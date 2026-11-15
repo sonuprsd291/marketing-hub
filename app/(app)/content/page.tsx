@@ -1,10 +1,10 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db, contentIdeas, clients } from "@/lib/db";
-import { clientOptions, findClient, one, type SP } from "@/lib/queries";
+import { clientOptions, findClient, one, selectedClientId, type SP } from "@/lib/queries";
 import { isConfigured } from "@/lib/settings";
 import { prettyDate } from "@/lib/dates";
 import { PageHeader, Card, Badge, statusTone, Empty, Flash, Field, Tabs } from "@/components/ui";
-import { ClientPicker, SubmitButton } from "@/components/client-widgets";
+import { SubmitButton } from "@/components/client-widgets";
 import { generateIdeas, createAdCopy, setIdeaStatus, ideaToPost } from "../actions";
 
 const TYPE_LABEL: Record<string, string> = {
@@ -17,7 +17,7 @@ const TYPE_LABEL: Record<string, string> = {
 export default async function ContentPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const options = await clientOptions();
-  const client = await findClient(one(sp.client));
+  const client = await findClient(await selectedClientId(sp));
   const view = one(sp.view) === "done" ? "done" : "open";
   const type = one(sp.type);
   const base = new URLSearchParams(client ? { client: client.id } : {});
@@ -43,7 +43,6 @@ export default async function ContentPage({ searchParams }: { searchParams: SP }
       <PageHeader
         title="Content & Copy"
         description="SEO tasks generated from Search Console data, plus AI ad copy. Approve, assign, and tick off."
-        actions={<ClientPicker clients={options} />}
       />
       <Flash sp={sp} />
 

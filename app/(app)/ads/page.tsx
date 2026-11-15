@@ -1,20 +1,18 @@
 import Link from "next/link";
 import { eq, or, isNotNull } from "drizzle-orm";
 import { db, clients, campaignStats } from "@/lib/db";
-import { clientOptions, findClient, one, type SP } from "@/lib/queries";
+import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
 import { lastNDays, daysAgo, prettyRange } from "@/lib/dates";
 import { totalsFor, totalsByClient, derived, dailySeries, toChart, emptyTotals, type Source } from "@/lib/metrics";
 import { money, num, pct } from "@/lib/format";
 import { PageHeader, Card, Stat, Table, Empty, Flash, Delta, Tabs } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
-import { ClientPicker } from "@/components/client-widgets";
 import { CampaignTable } from "@/components/campaign-table";
 
 export default async function AdsPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const days = one(sp.range) === "30" ? 30 : 7;
-  const options = await clientOptions();
-  const client = await findClient(one(sp.client));
+  const client = await findClient(await selectedClientId(sp));
   const { current, previous } = lastNDays(days);
   const qs = (r: number) => `/ads?${new URLSearchParams({ ...(client ? { client: client.id } : {}), range: String(r) })}`;
 
@@ -23,7 +21,6 @@ export default async function AdsPage({ searchParams }: { searchParams: SP }) {
       <PageHeader
         title="Paid Ads"
         description={`Meta & Google Ads · ${prettyRange(current)} vs previous ${days} days`}
-        actions={<ClientPicker clients={options} />}
       />
       <Tabs active={String(days)} items={[{ key: "7", label: "Last 7 days", href: qs(7) }, { key: "30", label: "Last 30 days", href: qs(30) }]} />
       <Flash sp={sp} />

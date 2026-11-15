@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { and, count, desc, eq } from "drizzle-orm";
 import { db, alerts, reports, socialPosts, contentIdeas, jobRuns, clients } from "@/lib/db";
-import { activeClients, type SP } from "@/lib/queries";
+import { activeClients, selectedClientId, type SP } from "@/lib/queries";
 import { lastNDays, lagRange, daysAgo, prettyDate } from "@/lib/dates";
 import { totalsByClient, addTotals, emptyTotals, derived, dailySeries, toChart } from "@/lib/metrics";
 import { money, num } from "@/lib/format";
@@ -10,7 +10,10 @@ import { TrendChart } from "@/components/charts";
 
 export default async function Dashboard({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
-  const list = await activeClients();
+  const all = await activeClients();
+  const selected = await selectedClientId(sp);
+  const scoped = all.filter((c) => c.id === selected);
+  const list = scoped.length ? scoped : all;
   const ids = list.map((c) => c.id);
   const { current, previous } = lastNDays(7);
   const chartRange = { start: daysAgo(30), end: daysAgo(1) };
@@ -44,7 +47,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
 
   return (
     <>
-      <PageHeader title="Dashboard" description={`All active clients · last 7 days vs previous 7 days`} />
+      <PageHeader title="Dashboard" description={`${scoped.length ? scoped[0].name : "All active clients"} · last 7 days vs previous 7 days`} />
       <Flash sp={sp} />
 
       {!list.length ? (

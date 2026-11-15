@@ -1,11 +1,11 @@
 import { and, asc, desc, eq, gte, inArray } from "drizzle-orm";
 import { format, addDays, startOfDay, isSameDay } from "date-fns";
 import { db, socialPosts, clients, type SocialPost } from "@/lib/db";
-import { clientOptions, findClient, one, type SP } from "@/lib/queries";
+import { clientOptions, findClient, one, selectedClientId, type SP } from "@/lib/queries";
 import { isConfigured } from "@/lib/settings";
 import { prettyDate, sinceDays } from "@/lib/dates";
 import { PageHeader, Card, Badge, statusTone, Empty, Flash, Field } from "@/components/ui";
-import { ClientPicker, SubmitButton } from "@/components/client-widgets";
+import { SubmitButton } from "@/components/client-widgets";
 import { savePost, postAction, aiGeneratePosts } from "../actions";
 
 const local = (d: Date | null) => (d ? format(d, "yyyy-MM-dd'T'HH:mm") : "");
@@ -13,7 +13,7 @@ const local = (d: Date | null) => (d ? format(d, "yyyy-MM-dd'T'HH:mm") : "");
 export default async function SocialPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const options = await clientOptions();
-  const client = await findClient(one(sp.client));
+  const client = await findClient(await selectedClientId(sp));
   const editing = one(sp.edit) ? await db.query.socialPosts.findFirst({ where: eq(socialPosts.id, one(sp.edit)!) }) : null;
   const filter = client ? eq(socialPosts.clientId, client.id) : undefined;
   const here = client ? `/social?client=${client.id}` : "/social";
@@ -36,7 +36,7 @@ export default async function SocialPage({ searchParams }: { searchParams: SP })
 
   return (
     <>
-      <PageHeader title="Social Planner" description="Write or AI-generate posts, approve them, and they publish to Facebook & Instagram on schedule." actions={<ClientPicker clients={options} />} />
+      <PageHeader title="Social Planner" description="Write or AI-generate posts, approve them, and they publish to Facebook & Instagram on schedule." />
       <Flash sp={sp} />
 
       <div className="mb-6 grid grid-cols-7 gap-2">

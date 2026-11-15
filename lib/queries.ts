@@ -1,5 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
+import { cookies } from "next/headers";
 import { db, clients } from "./db";
 
 export const clientOptions = () =>
@@ -21,3 +22,11 @@ export async function findClient(id: string | undefined | null) {
 
 export type SP = Promise<Record<string, string | string[] | undefined>>;
 export const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+
+/** Cookie holding the globally selected client (sidebar switcher). */
+export const CLIENT_COOKIE = "mh_client";
+
+/** Selected client: an explicit ?client= link wins, otherwise the sidebar selection. */
+export async function selectedClientId(sp?: Record<string, string | string[] | undefined>) {
+  return one(sp?.client) ?? (await cookies()).get(CLIENT_COOKIE)?.value ?? null;
+}

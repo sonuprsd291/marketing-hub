@@ -1,16 +1,16 @@
 import Link from "next/link";
 import { desc, eq, and } from "drizzle-orm";
 import { db, reports, clients } from "@/lib/db";
-import { clientOptions, findClient, one, type SP } from "@/lib/queries";
+import { clientOptions, findClient, one, selectedClientId, type SP } from "@/lib/queries";
 import { prettyDate, prettyRange } from "@/lib/dates";
 import { PageHeader, Card, Badge, statusTone, Table, Empty, Flash, Field } from "@/components/ui";
-import { ClientPicker, SubmitButton } from "@/components/client-widgets";
+import { SubmitButton } from "@/components/client-widgets";
 import { createReport } from "../actions";
 
 export default async function ReportsPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const options = await clientOptions();
-  const client = await findClient(one(sp.client));
+  const client = await findClient(await selectedClientId(sp));
   const status = one(sp.status);
   const list = await db
     .select({ r: reports, clientName: clients.name })
@@ -25,7 +25,6 @@ export default async function ReportsPage({ searchParams }: { searchParams: SP }
       <PageHeader
         title="Reports"
         description="Weekly & monthly client reports with AI-written summaries. Drafts wait for your approval unless the client is on auto-send."
-        actions={<ClientPicker clients={options} />}
       />
       <Flash sp={sp} />
       <Card title="Generate a report" className="mb-6">

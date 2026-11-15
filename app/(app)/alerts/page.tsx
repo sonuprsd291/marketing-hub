@@ -1,16 +1,15 @@
 import Link from "next/link";
 import { and, desc, eq } from "drizzle-orm";
 import { db, alerts, clients } from "@/lib/db";
-import { clientOptions, findClient, one, type SP } from "@/lib/queries";
+import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
 import { prettyDate } from "@/lib/dates";
 import { PageHeader, Card, Badge, statusTone, Table, Empty, Flash, Tabs } from "@/components/ui";
-import { ClientPicker, SubmitButton } from "@/components/client-widgets";
+import { SubmitButton } from "@/components/client-widgets";
 import { resolveAlert } from "../actions";
 
 export default async function AlertsPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
-  const options = await clientOptions();
-  const client = await findClient(one(sp.client));
+  const client = await findClient(await selectedClientId(sp));
   const showResolved = one(sp.view) === "resolved";
   const base: Record<string, string> = client ? { client: client.id } : {};
   const here = `/alerts?${new URLSearchParams({ ...base, ...(showResolved ? { view: "resolved" } : {}) })}`;
@@ -30,7 +29,6 @@ export default async function AlertsPage({ searchParams }: { searchParams: SP })
         description="Raised by the daily check: spend stopping, zero-lead days, CPL / CPC spikes, low CTR, budget overspend and organic traffic drops."
         actions={
           <>
-            <ClientPicker clients={options} />
             {!showResolved && list.length > 0 && (
               <form action={resolveAlert}>
                 {client && <input type="hidden" name="clientId" value={client.id} />}

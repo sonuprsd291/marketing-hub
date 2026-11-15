@@ -1,22 +1,21 @@
 import Link from "next/link";
 import { isNotNull } from "drizzle-orm";
 import { db, clients } from "@/lib/db";
-import { clientOptions, findClient, one, type SP } from "@/lib/queries";
+import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { lastNDays, lagRange, daysAgo, prettyRange } from "@/lib/dates";
 import { totalsFor, totalsByClient, derived, dailySeries, toChart, emptyTotals } from "@/lib/metrics";
 import { seoOpportunities, expectedCtr } from "@/lib/jobs/content";
 import { num, pct } from "@/lib/format";
 import { PageHeader, Card, Stat, Table, Empty, Flash, Delta } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
-import { ClientPicker, SubmitButton } from "@/components/client-widgets";
+import { SubmitButton } from "@/components/client-widgets";
 import { generateIdeas } from "../actions";
 
 const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, "") || "/";
 
 export default async function SeoPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
-  const options = await clientOptions();
-  const client = await findClient(one(sp.client));
+  const client = await findClient(await selectedClientId(sp));
   const { current, previous } = lastNDays(7);
   const cur = lagRange(current);
   const prev = lagRange(previous);
@@ -25,7 +24,6 @@ export default async function SeoPage({ searchParams }: { searchParams: SP }) {
     <PageHeader
       title="SEO"
       description={`Search Console & opportunities · ${prettyRange(cur)} (data lags ~2 days)`}
-      actions={<ClientPicker clients={options} />}
     />
   );
 

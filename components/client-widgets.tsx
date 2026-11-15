@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useTransition } from "react";
 import { useFormStatus } from "react-dom";
+import { setActiveClient } from "@/app/(app)/actions";
 import {
   LayoutDashboard,
   Users,
@@ -15,6 +17,7 @@ import {
   Zap,
   Settings,
   Loader2,
+  ChevronsUpDown,
 } from "lucide-react";
 import { cn } from "@/lib/format";
 
@@ -95,37 +98,59 @@ export function SubmitButton({
   );
 }
 
-export function ClientPicker({
-  clients,
-  param = "client",
-  allLabel = "All clients",
-}: {
-  clients: { id: string; name: string }[];
-  param?: string;
-  allLabel?: string;
-}) {
+export function ClientSwitcher({ clients, selected }: { clients: { id: string; name: string }[]; selected: string | null }) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
-  return (
-    <select
-      className="input w-56"
-      value={sp.get(param) ?? ""}
-      onChange={(e) => {
+  const [pending, startTransition] = useTransition();
+  const onClientPage = /^\/clients\/([0-9a-f-]{36})/i.exec(pathname)?.[1] ?? null;
+  const fromUrl = sp.get("client") ?? onClientPage;
+  const known = (id: string | null) => Boolean(id && clients.some((c) => c.id === id));
+  const current = known(fromUrl) ? fromUrl! : known(selected) ? selected! : "";
+
+  // Opening a client page or a ?client= link makes that client the active one everywhere.
+  useEffect(() => {
+    if (known(fromUrl) && fromUrl !== selected) startTransition(() => setActiveClient(fromUrl));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fromUrl, selected]);
+
+  function choose(id: string) {
+    startTransition(async () => {
+      await setActiveClient(id || null);
+      if (onClientPage) {
+        router.push(id ? `/clients/${id}` : "/clients");
+      } else {
         const next = new URLSearchParams(sp.toString());
-        if (e.target.value) next.set(param, e.target.value);
-        else next.delete(param);
-        next.delete("ok");
-        next.delete("error");
-        router.push(`${pathname}?${next}`);
-      }}
-    >
-      <option value="">{allLabel}</option>
-      {clients.map((c) => (
-        <option key={c.id} value={c.id}>
-          {c.name}
-        </option>
-      ))}
-    </select>
+        for (const k of ["client", "ok", "error", "edit"]) next.delete(k);
+        router.push(next.size ? `${pathname}?${next}` : pathname);
+      }
+      router.refresh();
+    });
+  }
+
+  return (
+    <div className="mb-5 px-1">
+      <label className="mb-1 block px-2 text-[11px] font-medium uppercase tracking-wide text-gray-500">Client</label>
+      <div className="relative">
+        <select
+          value={current}
+          disabled={pending}
+          onChange={(e) => choose(e.target.value)}
+          className="w-full appearance-none rounded-lg border border-white/10 bg-white/5 py-2 pl-3 pr-8 text-sm font-medium text-white outline-none hover:bg-white/10 focus:border-indigo-400 disabled:opacity-60"
+        >
+          <option value="" className="text-gray-900">All clients</option>
+          {clients.map((c) => (
+            <option key={c.id} value={c.id} className="text-gray-900">
+              {c.name}
+            </option>
+          ))}
+        </select>
+        {pending ? (
+          <Loader2 className="pointer-events-none absolute right-2.5 top-2.5 size-4 animate-spin text-gray-400" />
+        ) : (
+          <ChevronsUpDown className="pointer-events-none absolute right-2.5 top-2.5 size-4 text-gray-400" />
+        )}
+      </div>
+    </div>
   );
 }

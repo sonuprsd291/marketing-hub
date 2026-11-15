@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -14,6 +15,7 @@ import { generateReport, sendReport } from "@/lib/jobs/reports";
 import { generateContentIdeas, generateAdCopy } from "@/lib/jobs/content";
 import { generateSocialPosts, publishPost, PLATFORMS, type Platform } from "@/lib/jobs/social";
 import { metaMe } from "@/lib/integrations/meta";
+import { CLIENT_COOKIE } from "@/lib/queries";
 import { sendEmail } from "@/lib/email";
 
 // ─── helpers ────────────────────────────────────────────
@@ -38,6 +40,17 @@ const numOrUndef = (fd: FormData, k: string) => {
   const v = str(fd, k);
   return v === null || Number.isNaN(Number(v)) ? undefined : Number(v);
 };
+
+// ─── global client selection ──────────────────────────
+export async function setActiveClient(id: string | null) {
+  await requireUser();
+  const jar = await cookies();
+  if (id && /^[0-9a-f-]{36}$/i.test(id)) {
+    jar.set(CLIENT_COOKIE, id, { path: "/", sameSite: "lax", httpOnly: true, maxAge: 60 * 60 * 24 * 365 });
+  } else {
+    jar.delete(CLIENT_COOKIE);
+  }
+}
 
 // ─── auth ───────────────────────────────────────────────
 export async function logout() {
