@@ -1,0 +1,158 @@
+import Link from "next/link";
+import { and, count, desc, eq } from "drizzle-orm";
+import { db, alerts, reports, socialPosts, contentIdeas, jobRuns, clients } from "@/lib/db";
+import { activeClients, type SP } from "@/lib/queries";
+import { lastNDays, lagRange, daysAgo, prettyDate } from "@/lib/dates";
+import { totalsByClient, addTotals, emptyTotals, derived, dailySeries, toChart } from "@/lib/metrics";
+import { money, num } from "@/lib/format";
+import { PageHeader, Card, Stat, Badge, statusTone, Table, Empty, Delta, Flash } from "@/components/ui";
+import { TrendChart } from "@/components/charts";
+
+export default async function Dashboard({ searchParams }: { searchParams: SP }) {
+  const sp = await searchParams;
+  const list = await activeClients();
+  const ids = list.map((c) => c.id);
+  const { current, previous } = lastNDays(7);
+  const chartRange = { start: daysAgo(30), end: daysAgo(1) };
+
+  const [adsCur, adsPrev, seoCur, seoPrev, gaCur, gaPrev, series, openAlerts, [draftReports], [draftPosts], [newIdeas], runs] =
+    await Promise.all([
+      totalsByClient(["meta", "google_ads"], current, ids),
+      totalsByClient(["meta", "google_ads"], previous, ids),
+      totalsByClient("gsc", lagRange(current), ids),
+      totalsByClient("gsc", lagRange(previous), ids),
+      totalsByClient("ga4", current, ids),
+      totalsByClient("ga4", previous, ids),
+      dailySeries(null, ["meta", "google_ads"], chartRange),
+      db
+        .select({ id: alerts.id, message: alerts.message, severity: alerts.severity, day: alerts.day, client: clients.name, clientId: clients.id })
+        .from(alerts)
+        .innerJoin(clients, eq(alerts.clientId, clients.id))
+        .where(eq(alerts.resolved, false))
+        .orderBy(desc(alerts.createdAt))
+        .limit(6),
+      db.select({ n: count() }).from(reports).where(eq(reports.status, "draft")),
+      db.select({ n: count() }).from(socialPosts).where(eq(socialPosts.status, "draft")),
+      db.select({ n: count() }).from(contentIdeas).where(and(eq(contentIdeas.status, "new"))),
+      db.select().from(jobRuns).orderBy(desc(jobRuns.startedAt)).limit(5),
+    ]);
+
+  const sum = (m: Map<string, ReturnType<typeof emptyTotals>>) => [...m.values()].reduce(addTotals, emptyTotals());
+  const A = sum(adsCur), Ap = sum(adsPrev), S = sum(seoCur), Sp = sum(seoPrev), G = sum(gaCur), Gp = sum(gaPrev);
+  // Mixed-currency agencies: totals use the first client's currency as display currency.
+  const cur = list[0]?.currency ?? "INR";
+
+  return (
+    <>
+      <PageHeader title="Dashboard" description={`All active clients · last 7 days vs previous 7 days`} />
+      <Flash sp={sp} />
+
+      {!list.length ? (
+        <Card>
+          <Empty title="No clients yet">
+            <Link href="/clients/new" className="link">Add your first client</Link>, connect Google & Meta in{" "}
+            <Link href="/settings" className="link">Settings</Link>, then hit “Sync now”.
+          </Empty>
+        </Card>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+            <Stat label="Ad spend" value={money(A.spend, cur)} cur={A.spend} prev={Ap.spend} />
+            <Stat label="Leads / conversions" value={num(A.leads, 1)} cur={A.leads} prev={Ap.leads} />
+            <Stat label="Blended CPL" value={money(derived(A).cpl, cur)} cur={derived(A).cpl} prev={derived(Ap).cpl} invert />
+            <Stat label="Organic clicks" value={num(S.clicks)} cur={S.clicks} prev={Sp.clicks} hint="GSC, 2-day lag" />
+            <Stat label="Website sessions" value={num(G.sessions)} cur={G.sessions} prev={Gp.sessions} />
+          </div>
+
+          <div className="mt-6 grid gap-6 xl:grid-cols-3">
+            <Card title="Ad spend & leads — last 30 days" className="xl:col-span-2">
+              <TrendChart
+                data={toChart(series, chartRange, { spend: (t) => t.spend, leads: (t) => t.leads })}
+                series={[
+                  { key: "spend", label: "Spend", color: "#6366f1", type: "bar" },
+                  { key: "leads", label: "Leads", color: "#10b981", axis: "right" },
+                ]}
+              />
+            </Card>
+            <Card title="Needs your attention">
+              <ul className="space-y-3 text-sm">
+                <QueueItem href="/reports" label="Reports waiting for approval" n={draftReports.n} />
+                <QueueItem href="/social" label="Social posts waiting for approval" n={draftPosts.n} />
+                <QueueItem href="/content" label="New content / SEO tasks" n={newIdeas.n} />
+                <QueueItem href="/alerts" label="Open alerts" n={openAlerts.length} />
+              </ul>
+              <div className="mt-5 border-t border-gray-100 pt-4">
+                <div className="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">Latest automation runs</div>
+                {runs.length ? (
+                  <ul className="space-y-1.5 text-xs">
+                    {runs.map((r) => (
+                      <li key={r.id} className="flex items-center justify-between gap-2">
+                        <span className="truncate text-gray-600">{r.job} · {prettyDate(r.startedAt)}</span>
+                        <Badge tone={statusTone(r.status)}>{r.status}</Badge>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-gray-400">No runs yet — see <Link href="/automation" className="link">Automation</Link>.</p>
+                )}
+              </div>
+            </Card>
+          </div>
+
+          <Card title="Clients" className="mt-6" padded={false}>
+            <Table head={["Client", "Ad spend", "Leads", "CPL", "Organic clicks", "Sessions", "Last sync"]} align={["left", "right", "right", "right", "right", "right", "right"]}>
+              {list.map((c) => {
+                const a = adsCur.get(c.id) ?? emptyTotals();
+                const ap = adsPrev.get(c.id) ?? emptyTotals();
+                const s = seoCur.get(c.id) ?? emptyTotals();
+                const spv = seoPrev.get(c.id) ?? emptyTotals();
+                const g = gaCur.get(c.id) ?? emptyTotals();
+                const gp = gaPrev.get(c.id) ?? emptyTotals();
+                return (
+                  <tr key={c.id} className="hover:bg-gray-50">
+                    <td><Link href={`/clients/${c.id}`} className="font-medium hover:text-indigo-600">{c.name}</Link></td>
+                    <td className="text-right tabular-nums">{money(a.spend, c.currency)} <Delta cur={a.spend} prev={ap.spend} /></td>
+                    <td className="text-right tabular-nums">{num(a.leads, 1)} <Delta cur={a.leads} prev={ap.leads} /></td>
+                    <td className="text-right tabular-nums">{a.leads ? money(derived(a).cpl, c.currency) : "—"}</td>
+                    <td className="text-right tabular-nums">{num(s.clicks)} <Delta cur={s.clicks} prev={spv.clicks} /></td>
+                    <td className="text-right tabular-nums">{num(g.sessions)} <Delta cur={g.sessions} prev={gp.sessions} /></td>
+                    <td className="text-right text-xs text-gray-500">{prettyDate(c.lastSyncedAt)}</td>
+                  </tr>
+                );
+              })}
+            </Table>
+          </Card>
+
+          <Card title="Open alerts" className="mt-6" actions={<Link href="/alerts" className="link text-xs">View all</Link>}>
+            {openAlerts.length ? (
+              <ul className="divide-y divide-gray-100 text-sm">
+                {openAlerts.map((a) => (
+                  <li key={a.id} className="flex items-start gap-3 py-2.5">
+                    <Badge tone={statusTone(a.severity)}>{a.severity}</Badge>
+                    <div>
+                      <Link href={`/clients/${a.clientId}`} className="font-medium hover:text-indigo-600">{a.client}</Link>
+                      <span className="text-gray-600"> — {a.message}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-gray-500">All clear. 🎉</p>
+            )}
+          </Card>
+        </>
+      )}
+    </>
+  );
+}
+
+function QueueItem({ href, label, n }: { href: string; label: string; n: number }) {
+  return (
+    <li>
+      <Link href={href} className="flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-gray-50">
+        <span className="text-gray-700">{label}</span>
+        <span className={n ? "rounded-full bg-indigo-600 px-2 text-xs font-semibold text-white" : "text-xs text-gray-400"}>{n}</span>
+      </Link>
+    </li>
+  );
+}

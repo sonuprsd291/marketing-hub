@@ -1,0 +1,23 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { getSession } from "@/lib/auth";
+import { exchangeGoogleCode } from "@/lib/integrations/google";
+
+export async function GET(request: NextRequest) {
+  const to = (q: string) => NextResponse.redirect(new URL(`/settings?${q}`, request.url));
+  if (!(await getSession())) return NextResponse.redirect(new URL("/login", request.url));
+  const { searchParams } = request.nextUrl;
+  const error = searchParams.get("error");
+  if (error) return to(`error=${encodeURIComponent(`Google: ${error}`)}`);
+  const state = searchParams.get("state");
+  if (!state || state !== request.cookies.get("g_oauth_state")?.value) {
+    return to("error=OAuth+state+mismatch+—+please+try+again");
+  }
+  try {
+    await exchangeGoogleCode(searchParams.get("code") ?? "");
+  } catch (e) {
+    return to(`error=${encodeURIComponent(e instanceof Error ? e.message : String(e))}`);
+  }
+  const res = to("ok=Google+connected");
+  res.cookies.delete("g_oauth_state");
+  return res;
+}

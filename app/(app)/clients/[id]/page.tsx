@@ -1,0 +1,201 @@
+import Link from "next/link";
+import { and, desc, eq, gte } from "drizzle-orm";
+import { db, campaignStats, keywordStats, alerts, reports, socialPosts } from "@/lib/db";
+import { getClientOr404, type SP } from "@/lib/queries";
+import { lastNDays, lagRange, daysAgo, prettyDate, prettyRange, sinceDays } from "@/lib/dates";
+import { totalsFor, derived, dailySeries, toChart } from "@/lib/metrics";
+import { money, num, pct } from "@/lib/format";
+import { PageHeader, Card, Stat, Badge, statusTone, Table, Empty, Flash } from "@/components/ui";
+import { TrendChart } from "@/components/charts";
+import { SubmitButton } from "@/components/client-widgets";
+import { CampaignTable } from "@/components/campaign-table";
+import { syncClientNow, createReport, generateIdeas } from "../../actions";
+
+export default async function ClientPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
+  const c = await getClientOr404((await params).id);
+  const sp = await searchParams;
+  const { current, previous } = lastNDays(7);
+  const chart = { start: daysAgo(30), end: daysAgo(1) };
+  const here = `/clients/${c.id}`;
+
+  const [ads, adsPrev, seo, seoPrev, ga, gaPrev, adsSeries, seoSeries, campaigns, keywords, openAlerts, recentReports, upcoming] =
+    await Promise.all([
+      totalsFor(c.id, ["meta", "google_ads"], current),
+      totalsFor(c.id, ["meta", "google_ads"], previous),
+      totalsFor(c.id, "gsc", lagRange(current)),
+      totalsFor(c.id, "gsc", lagRange(previous)),
+      totalsFor(c.id, "ga4", current),
+      totalsFor(c.id, "ga4", previous),
+      dailySeries(c.id, ["meta", "google_ads"], chart),
+      dailySeries(c.id, ["gsc"], lagRange(chart)),
+      db.select().from(campaignStats).where(eq(campaignStats.clientId, c.id)),
+      db.select().from(keywordStats).where(eq(keywordStats.clientId, c.id)).orderBy(desc(keywordStats.clicks)).limit(10),
+      db.select().from(alerts).where(and(eq(alerts.clientId, c.id), eq(alerts.resolved, false))).orderBy(desc(alerts.createdAt)).limit(5),
+      db.select().from(reports).where(eq(reports.clientId, c.id)).orderBy(desc(reports.createdAt)).limit(5),
+      db.select().from(socialPosts).where(and(eq(socialPosts.clientId, c.id), gte(socialPosts.createdAt, sinceDays(30)))).orderBy(desc(socialPosts.createdAt)).limit(5),
+    ]);
+
+  const m = (v: number) => money(v, c.currency);
+  const hasAds = Boolean(c.metaAdAccountId || c.googleAdsCustomerId);
+  const nothingConnected = !c.gscSiteUrl && !c.ga4PropertyId && !hasAds;
+
+  return (
+    <>
+      <PageHeader
+        title={c.name}
+        description={
+          <>
+            {c.website && <a href={c.website} target="_blank" className="link">{c.website.replace(/^https?:\/\//, "")}</a>}
+            {c.website && " · "}Last synced {prettyDate(c.lastSyncedAt)} · {prettyRange(current)}
+          </>
+        }
+        actions={
+          <>
+            <form action={syncClientNow}>
+              <input type="hidden" name="clientId" value={c.id} />
+              <input type="hidden" name="returnTo" value={here} />
+              <SubmitButton className="btn-primary" pendingText="Syncing…">↻ Sync now</SubmitButton>
+            </form>
+            <form action={createReport}>
+              <input type="hidden" name="clientId" value={c.id} />
+              <input type="hidden" name="type" value="weekly" />
+              <input type="hidden" name="returnTo" value={here} />
+              <SubmitButton pendingText="Building…">Weekly report</SubmitButton>
+            </form>
+            <form action={createReport}>
+              <input type="hidden" name="clientId" value={c.id} />
+              <input type="hidden" name="type" value="monthly" />
+              <input type="hidden" name="returnTo" value={here} />
+              <SubmitButton pendingText="Building…">Monthly report</SubmitButton>
+            </form>
+            <Link href={`/clients/${c.id}/edit`} className="btn">Edit</Link>
+          </>
+        }
+      />
+      <Flash sp={sp} />
+
+      {nothingConnected && (
+        <Card className="mb-6">
+          <Empty title="No channels connected">
+            <Link href={`/clients/${c.id}/edit`} className="link">Add Search Console, GA4, Meta or Google Ads IDs</Link> to start pulling data.
+          </Empty>
+        </Card>
+      )}
+
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+        <Stat label="Ad spend (7d)" value={m(ads.spend)} cur={ads.spend} prev={adsPrev.spend} />
+        <Stat label="Leads / conv." value={num(ads.leads, 1)} cur={ads.leads} prev={adsPrev.leads} />
+        <Stat label="Cost per lead" value={ads.leads ? m(derived(ads).cpl) : "—"} cur={derived(ads).cpl} prev={derived(adsPrev).cpl} invert />
+        <Stat label="Organic clicks" value={num(seo.clicks)} cur={seo.clicks} prev={seoPrev.clicks} hint={`pos ${derived(seo).position.toFixed(1)}`} />
+        <Stat label="Sessions" value={num(ga.sessions)} cur={ga.sessions} prev={gaPrev.sessions} hint={`${num(ga.conversions, 1)} key events`} />
+      </div>
+
+      <div className="mt-6 grid gap-6 xl:grid-cols-2">
+        {hasAds && (
+          <Card title="Paid media — last 30 days">
+            <TrendChart
+              data={toChart(adsSeries, chart, { spend: (t) => t.spend, leads: (t) => t.leads })}
+              series={[
+                { key: "spend", label: "Spend", color: "#6366f1", type: "bar" },
+                { key: "leads", label: "Leads", color: "#10b981", axis: "right" },
+              ]}
+            />
+          </Card>
+        )}
+        {c.gscSiteUrl && (
+          <Card title="Organic search — last 30 days" actions={<Link href={`/seo?client=${c.id}`} className="link text-xs">SEO details</Link>}>
+            <TrendChart
+              data={toChart(seoSeries, lagRange(chart), { clicks: (t) => t.clicks, impressions: (t) => t.impressions })}
+              series={[
+                { key: "clicks", label: "Clicks", color: "#0ea5e9" },
+                { key: "impressions", label: "Impressions", color: "#cbd5e1", axis: "right" },
+              ]}
+            />
+          </Card>
+        )}
+      </div>
+
+      {hasAds && (
+        <Card title="Campaigns — last 7 days" className="mt-6" padded={false} actions={<Link href={`/ads?client=${c.id}`} className="link text-xs">Paid ads details</Link>}>
+          {campaigns.length ? <CampaignTable rows={campaigns} currency={c.currency} /> : <p className="p-5 text-sm text-gray-500">No campaign data yet — run a sync.</p>}
+        </Card>
+      )}
+
+      <div className="mt-6 grid gap-6 xl:grid-cols-2">
+        {c.gscSiteUrl && (
+          <Card
+            title="Top search terms (28 days)"
+            padded={false}
+            actions={
+              <form action={generateIdeas}>
+                <input type="hidden" name="clientId" value={c.id} />
+                <input type="hidden" name="returnTo" value={here} />
+                <SubmitButton className="btn btn-sm" pendingText="Thinking…">✨ Generate SEO tasks</SubmitButton>
+              </form>
+            }
+          >
+            {keywords.length ? (
+              <Table head={["Query", "Clicks", "Impr.", "CTR", "Pos."]} align={["left", "right", "right", "right", "right"]}>
+                {keywords.map((k) => (
+                  <tr key={k.id}>
+                    <td className="max-w-xs truncate">{k.query}</td>
+                    <td className="text-right tabular-nums">{num(k.clicks)}</td>
+                    <td className="text-right tabular-nums">{num(k.impressions)}</td>
+                    <td className="text-right tabular-nums">{pct(k.ctr)}</td>
+                    <td className="text-right tabular-nums">{k.position.toFixed(1)}</td>
+                  </tr>
+                ))}
+              </Table>
+            ) : (
+              <p className="p-5 text-sm text-gray-500">No keyword data yet — run a sync.</p>
+            )}
+          </Card>
+        )}
+        <Card title="Open alerts" actions={<Link href="/alerts" className="link text-xs">All alerts</Link>}>
+          {openAlerts.length ? (
+            <ul className="space-y-2.5 text-sm">
+              {openAlerts.map((a) => (
+                <li key={a.id} className="flex gap-2">
+                  <Badge tone={statusTone(a.severity)}>{a.severity}</Badge>
+                  <span>{a.message}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-gray-500">No open alerts.</p>
+          )}
+        </Card>
+        <Card title="Recent reports" actions={<Link href="/reports" className="link text-xs">All reports</Link>}>
+          {recentReports.length ? (
+            <ul className="space-y-2 text-sm">
+              {recentReports.map((r) => (
+                <li key={r.id} className="flex items-center justify-between">
+                  <Link href={`/reports/${r.id}`} className="hover:text-indigo-600">
+                    {r.type === "weekly" ? "Weekly" : "Monthly"} · {prettyRange({ start: r.periodStart, end: r.periodEnd })}
+                  </Link>
+                  <Badge tone={statusTone(r.status)}>{r.status}</Badge>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-gray-500">No reports yet.</p>
+          )}
+        </Card>
+        <Card title="Social posts (30 days)" actions={<Link href={`/social?client=${c.id}`} className="link text-xs">Planner</Link>}>
+          {upcoming.length ? (
+            <ul className="space-y-2 text-sm">
+              {upcoming.map((p) => (
+                <li key={p.id} className="flex items-center justify-between gap-3">
+                  <span className="truncate text-gray-700">{p.content.split("\n")[0]}</span>
+                  <Badge tone={statusTone(p.status)}>{p.status}</Badge>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-gray-500">No posts yet.</p>
+          )}
+        </Card>
+      </div>
+    </>
+  );
+}

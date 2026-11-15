@@ -1,0 +1,229 @@
+import { and, eq, sql } from "drizzle-orm";
+import { db, metricsDaily, keywordStats, pageStats, campaignStats, clients, type Client } from "../db";
+import { daysAgo } from "../dates";
+import { gscQuery, ga4Daily, googleAdsSearch, adsMetrics, type GscRow } from "../integrations/google";
+import { metaDailyInsights, metaCampaignInsights } from "../integrations/meta";
+import type { Source } from "../metrics";
+
+const HISTORY_DAYS = 60;
+
+type DailyRow = Partial<Omit<typeof metricsDaily.$inferInsert, "clientId" | "source">> & { date: string };
+
+async function upsertDaily(clientId: string, source: Source, rows: DailyRow[]) {
+  for (let i = 0; i < rows.length; i += 200) {
+    const chunk = rows.slice(i, i + 200).map((r) => ({ clientId, source, ...r }));
+    if (!chunk.length) continue;
+    await db
+      .insert(metricsDaily)
+      .values(chunk)
+      .onConflictDoUpdate({
+        target: [metricsDaily.clientId, metricsDaily.source, metricsDaily.date],
+        set: {
+          impressions: sql`excluded.impressions`,
+          clicks: sql`excluded.clicks`,
+          positionSum: sql`excluded.position_sum`,
+          sessions: sql`excluded.sessions`,
+          users: sql`excluded.users`,
+          conversions: sql`excluded.conversions`,
+          spend: sql`excluded.spend`,
+          leads: sql`excluded.leads`,
+          revenue: sql`excluded.revenue`,
+        },
+      });
+  }
+}
+
+async function insertChunks<T extends Record<string, unknown>>(table: Parameters<typeof db.insert>[0], rows: T[]) {
+  for (let i = 0; i < rows.length; i += 300) {
+    const chunk = rows.slice(i, i + 300);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    if (chunk.length) await db.insert(table).values(chunk as any);
+  }
+}
+
+function mergePeriods(cur: GscRow[], prev: GscRow[]) {
+  const prevMap = new Map(prev.map((r) => [r.keys[0], r]));
+  return cur.map((r) => ({
+    key: r.keys[0],
+    clicks: r.clicks,
+    impressions: r.impressions,
+    ctr: r.ctr * 100,
+    position: r.position,
+    prevClicks: prevMap.get(r.keys[0])?.clicks ?? 0,
+    prevPosition: prevMap.get(r.keys[0])?.position ?? null,
+  }));
+}
+
+export async function syncGsc(c: Client) {
+  if (!c.gscSiteUrl) return null;
+  const daily = await gscQuery(c.gscSiteUrl, {
+    startDate: daysAgo(HISTORY_DAYS),
+    endDate: daysAgo(1),
+    dimensions: ["date"],
+    rowLimit: 500,
+  });
+  await upsertDaily(
+    c.id,
+    "gsc",
+    daily.map((r) => ({
+      date: r.keys[0],
+      clicks: r.clicks,
+      impressions: r.impressions,
+      positionSum: r.position * r.impressions,
+    })),
+  );
+
+  // 28-day snapshot vs previous 28 days (shifted for GSC data lag)
+  const cur = { startDate: daysAgo(30), endDate: daysAgo(3) };
+  const prev = { startDate: daysAgo(58), endDate: daysAgo(31) };
+  const [qCur, qPrev, pCur, pPrev] = await Promise.all([
+    gscQuery(c.gscSiteUrl, { ...cur, dimensions: ["query"], rowLimit: 1000 }),
+    gscQuery(c.gscSiteUrl, { ...prev, dimensions: ["query"], rowLimit: 1000 }),
+    gscQuery(c.gscSiteUrl, { ...cur, dimensions: ["page"], rowLimit: 500 }),
+    gscQuery(c.gscSiteUrl, { ...prev, dimensions: ["page"], rowLimit: 500 }),
+  ]);
+
+  // Pages that lost all traffic still matter for refresh detection.
+  const pageRows = mergePeriods(pCur, pPrev);
+  const seen = new Set(pageRows.map((p) => p.key));
+  for (const p of pPrev) {
+    if (!seen.has(p.keys[0]) && p.clicks >= 20) {
+      pageRows.push({ key: p.keys[0], clicks: 0, impressions: 0, ctr: 0, position: 0, prevClicks: p.clicks, prevPosition: p.position });
+    }
+  }
+
+  await db.transaction(async (tx) => {
+    await tx.delete(keywordStats).where(eq(keywordStats.clientId, c.id));
+    await tx.delete(pageStats).where(eq(pageStats.clientId, c.id));
+  });
+  await insertChunks(
+    keywordStats,
+    mergePeriods(qCur, qPrev).map(({ key, ...r }) => ({ clientId: c.id, query: key, ...r })),
+  );
+  await insertChunks(
+    pageStats,
+    pageRows.map((r) => ({ clientId: c.id, page: r.key, clicks: r.clicks, impressions: r.impressions, ctr: r.ctr, position: r.position, prevClicks: r.prevClicks })),
+  );
+  return `${daily.length} days, ${qCur.length} keywords, ${pCur.length} pages`;
+}
+
+export async function syncGa4(c: Client) {
+  if (!c.ga4PropertyId) return null;
+  const rows = await ga4Daily(c.ga4PropertyId, daysAgo(HISTORY_DAYS), daysAgo(1));
+  await upsertDaily(
+    c.id,
+    "ga4",
+    rows.map((r) => ({ date: r.date, sessions: r.sessions, users: r.users, conversions: r.keyEvents, revenue: r.revenue })),
+  );
+  return `${rows.length} days`;
+}
+
+export async function syncMeta(c: Client) {
+  if (!c.metaAdAccountId) return null;
+  const daily = await metaDailyInsights(c.metaAdAccountId, daysAgo(HISTORY_DAYS), daysAgo(1));
+  await upsertDaily(
+    c.id,
+    "meta",
+    daily.map((r) => ({
+      date: r.date,
+      spend: r.spend,
+      impressions: r.impressions,
+      clicks: r.clicks,
+      leads: r.leads,
+      conversions: r.purchases,
+      revenue: r.revenue,
+    })),
+  );
+  const campaigns = await metaCampaignInsights(c.metaAdAccountId, daysAgo(7), daysAgo(1));
+  await db.delete(campaignStats).where(and(eq(campaignStats.clientId, c.id), eq(campaignStats.platform, "meta")));
+  await insertChunks(
+    campaignStats,
+    campaigns.map((r) => ({
+      clientId: c.id,
+      platform: "meta",
+      campaignId: r.campaignId,
+      name: r.name,
+      status: r.status,
+      spend: r.spend,
+      impressions: r.impressions,
+      clicks: r.clicks,
+      leads: r.leads,
+      revenue: r.revenue,
+    })),
+  );
+  return `${daily.length} days, ${campaigns.length} campaigns`;
+}
+
+export async function googleAdsCampaigns(customerId: string, start: string, end: string) {
+  const rows = await googleAdsSearch(
+    customerId,
+    `SELECT campaign.id, campaign.name, campaign.status, metrics.cost_micros, metrics.impressions,
+            metrics.clicks, metrics.conversions, metrics.conversions_value
+     FROM campaign
+     WHERE segments.date BETWEEN '${start}' AND '${end}' AND campaign.status != 'REMOVED'`,
+  );
+  return rows
+    .map((r) => ({ campaignId: String(r.campaign?.id), name: r.campaign?.name ?? "", status: r.campaign?.status ?? null, ...adsMetrics(r.metrics) }))
+    .filter((r) => r.impressions > 0 || r.spend > 0);
+}
+
+export async function syncGoogleAds(c: Client) {
+  if (!c.googleAdsCustomerId) return null;
+  const rows = await googleAdsSearch(
+    c.googleAdsCustomerId,
+    `SELECT segments.date, metrics.cost_micros, metrics.impressions, metrics.clicks,
+            metrics.conversions, metrics.conversions_value
+     FROM customer
+     WHERE segments.date BETWEEN '${daysAgo(HISTORY_DAYS)}' AND '${daysAgo(1)}'`,
+  );
+  await upsertDaily(
+    c.id,
+    "google_ads",
+    rows.map((r) => {
+      const m = adsMetrics(r.metrics);
+      // Google Ads "conversions" are the lead/sale actions advertisers optimise for.
+      return { date: r.segments!.date!, spend: m.spend, impressions: m.impressions, clicks: m.clicks, leads: m.conversions, conversions: m.conversions, revenue: m.revenue };
+    }),
+  );
+  const campaigns = await googleAdsCampaigns(c.googleAdsCustomerId, daysAgo(7), daysAgo(1));
+  await db.delete(campaignStats).where(and(eq(campaignStats.clientId, c.id), eq(campaignStats.platform, "google_ads")));
+  await insertChunks(
+    campaignStats,
+    campaigns.map((r) => ({
+      clientId: c.id,
+      platform: "google_ads",
+      campaignId: r.campaignId,
+      name: r.name,
+      status: r.status,
+      spend: r.spend,
+      impressions: r.impressions,
+      clicks: r.clicks,
+      leads: r.conversions,
+      revenue: r.revenue,
+    })),
+  );
+  return `${rows.length} days, ${campaigns.length} campaigns`;
+}
+
+export type SyncResult = { source: Source; ok: boolean; message: string };
+
+/** Sync every connected source for a client. One failing source never blocks the others. */
+export async function syncClient(c: Client): Promise<SyncResult[]> {
+  const tasks: [Source, (c: Client) => Promise<string | null>][] = [
+    ["gsc", syncGsc],
+    ["ga4", syncGa4],
+    ["meta", syncMeta],
+    ["google_ads", syncGoogleAds],
+  ];
+  const results: SyncResult[] = [];
+  for (const [source, fn] of tasks) {
+    try {
+      const msg = await fn(c);
+      if (msg !== null) results.push({ source, ok: true, message: msg });
+    } catch (e) {
+      results.push({ source, ok: false, message: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  await db.update(clients).set({ lastSyncedAt: new Date() }).where(eq(clients.id, c.id));
+  return results;
+}

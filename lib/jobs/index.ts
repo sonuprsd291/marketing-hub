@@ -1,0 +1,104 @@
+import { eq } from "drizzle-orm";
+import { db, clients, jobRuns, type Alert } from "../db";
+import { syncClient } from "./sync";
+import { runAlerts } from "./alerts";
+import { generateReport, sendReport } from "./reports";
+import { generateContentIdeas } from "./content";
+import { publishDuePosts } from "./social";
+import { sendEmail } from "../email";
+import { getSetting, SETTING_KEYS, isConfigured, agencyName } from "../settings";
+
+export const JOBS = {
+  daily: { label: "Daily sync + alerts", schedule: "Every day 07:00", description: "Pulls yesterday's data from Search Console, GA4, Meta Ads and Google Ads for every active client, then checks for problems and emails you an alert digest." },
+  publish: { label: "Publish scheduled posts", schedule: "Every 15 minutes", description: "Publishes approved social posts whose scheduled time has arrived." },
+  weekly: { label: "Weekly reports + content ideas", schedule: "Mondays 09:00", description: "Creates weekly reports for every client (sent automatically for auto-send clients, otherwise queued for your approval) and generates fresh SEO content tasks." },
+  monthly: { label: "Monthly reports", schedule: "1st of month 09:00", description: "Creates last month's report for every client." },
+} as const;
+
+export type JobName = keyof typeof JOBS;
+
+const activeClients = () => db.select().from(clients).where(eq(clients.active, true));
+
+async function logRun<T>(job: string, fn: () => Promise<{ status: "success" | "partial" | "error"; message: string; value?: T }>) {
+  const [run] = await db.insert(jobRuns).values({ job, status: "running" }).returning();
+  try {
+    const r = await fn();
+    await db.update(jobRuns).set({ status: r.status, message: r.message, finishedAt: new Date() }).where(eq(jobRuns.id, run.id));
+    return r;
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    await db.update(jobRuns).set({ status: "error", message, finishedAt: new Date() }).where(eq(jobRuns.id, run.id));
+    return { status: "error" as const, message };
+  }
+}
+
+async function emailAlertDigest(items: { client: string; alert: Alert }[]) {
+  const to = (await getSetting(SETTING_KEYS.alertEmail)) || process.env.ALERT_EMAIL;
+  if (!to || !items.length || !isConfigured.smtp()) return;
+  const rows = items
+    .map(
+      ({ client, alert }) =>
+        `<tr><td style="padding:8px;border-top:1px solid #eee"><strong>${client}</strong></td><td style="padding:8px;border-top:1px solid #eee;color:${alert.severity === "critical" ? "#dc2626" : "#d97706"}">${alert.severity}</td><td style="padding:8px;border-top:1px solid #eee">${alert.message}</td></tr>`,
+    )
+    .join("");
+  await sendEmail({
+    to,
+    subject: `⚠️ ${items.length} marketing alert${items.length > 1 ? "s" : ""} need attention`,
+    html: `<div style="font-family:Arial,sans-serif"><h2>${await agencyName()} — daily alerts</h2><table style="border-collapse:collapse;font-size:14px">${rows}</table><p><a href="${process.env.APP_URL ?? ""}/alerts">Open alerts</a></p></div>`,
+  });
+}
+
+export async function runJob(name: JobName) {
+  switch (name) {
+    case "daily":
+      return logRun("daily", async () => {
+        const list = await activeClients();
+        const failures: string[] = [];
+        const newAlerts: { client: string; alert: Alert }[] = [];
+        for (const c of list) {
+          const results = await syncClient(c);
+          for (const r of results.filter((r) => !r.ok)) failures.push(`${c.name}/${r.source}: ${r.message}`);
+          try {
+            for (const a of await runAlerts(c)) newAlerts.push({ client: c.name, alert: a });
+          } catch (e) {
+            failures.push(`${c.name}/alerts: ${e instanceof Error ? e.message : e}`);
+          }
+        }
+        await emailAlertDigest(newAlerts).catch((e) => failures.push(`alert email: ${e.message}`));
+        return {
+          status: failures.length ? "partial" : "success",
+          message: `${list.length} clients synced, ${newAlerts.length} new alerts${failures.length ? `. Errors: ${failures.join("; ")}` : ""}`,
+        };
+      });
+    case "publish":
+      return logRun("publish", async () => {
+        const r = await publishDuePosts();
+        return { status: r.failed ? "partial" : "success", message: `${r.published} published, ${r.failed} failed` };
+      });
+    case "weekly":
+    case "monthly":
+      return logRun(name, async () => {
+        const list = await activeClients();
+        const errors: string[] = [];
+        let made = 0;
+        let ideas = 0;
+        for (const c of list) {
+          try {
+            await generateReport(c.id, name);
+            made++;
+          } catch (e) {
+            errors.push(`${c.name}: ${e instanceof Error ? e.message : e}`);
+          }
+          if (name === "weekly" && c.gscSiteUrl) {
+            ideas += await generateContentIdeas(c.id).catch(() => 0);
+          }
+        }
+        return {
+          status: errors.length ? "partial" : "success",
+          message: `${made} ${name} reports created${name === "weekly" ? `, ${ideas} content ideas` : ""}${errors.length ? `. Errors: ${errors.join("; ")}` : ""}`,
+        };
+      });
+  }
+}
+
+export { syncClient, runAlerts, generateReport, sendReport, generateContentIdeas, publishDuePosts };

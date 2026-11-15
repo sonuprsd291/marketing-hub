@@ -1,0 +1,128 @@
+import { and, between, eq, inArray, sql, asc } from "drizzle-orm";
+import { db, metricsDaily } from "./db";
+import { shift, type Range } from "./dates";
+import { safeDiv } from "./format";
+
+export type Source = "gsc" | "ga4" | "meta" | "google_ads";
+export const SOURCE_LABEL: Record<Source, string> = {
+  gsc: "Search Console",
+  ga4: "Google Analytics",
+  meta: "Meta Ads",
+  google_ads: "Google Ads",
+};
+
+export type Totals = {
+  impressions: number;
+  clicks: number;
+  positionSum: number;
+  sessions: number;
+  users: number;
+  conversions: number;
+  spend: number;
+  leads: number;
+  revenue: number;
+};
+
+export const emptyTotals = (): Totals => ({
+  impressions: 0,
+  clicks: 0,
+  positionSum: 0,
+  sessions: 0,
+  users: 0,
+  conversions: 0,
+  spend: 0,
+  leads: 0,
+  revenue: 0,
+});
+
+const sums = {
+  impressions: sql<number>`coalesce(sum(${metricsDaily.impressions}),0)::float`,
+  clicks: sql<number>`coalesce(sum(${metricsDaily.clicks}),0)::float`,
+  positionSum: sql<number>`coalesce(sum(${metricsDaily.positionSum}),0)::float`,
+  sessions: sql<number>`coalesce(sum(${metricsDaily.sessions}),0)::float`,
+  users: sql<number>`coalesce(sum(${metricsDaily.users}),0)::float`,
+  conversions: sql<number>`coalesce(sum(${metricsDaily.conversions}),0)::float`,
+  spend: sql<number>`coalesce(sum(${metricsDaily.spend}),0)::float`,
+  leads: sql<number>`coalesce(sum(${metricsDaily.leads}),0)::float`,
+  revenue: sql<number>`coalesce(sum(${metricsDaily.revenue}),0)::float`,
+};
+
+/** Totals per client for one source over a date range. */
+export async function totalsByClient(source: Source | Source[], range: Range, clientIds?: string[]) {
+  const sources = Array.isArray(source) ? source : [source];
+  const rows = await db
+    .select({ clientId: metricsDaily.clientId, ...sums })
+    .from(metricsDaily)
+    .where(
+      and(
+        inArray(metricsDaily.source, sources),
+        between(metricsDaily.date, range.start, range.end),
+        clientIds ? inArray(metricsDaily.clientId, clientIds.length ? clientIds : ["00000000-0000-0000-0000-000000000000"]) : undefined,
+      ),
+    )
+    .groupBy(metricsDaily.clientId);
+  const map = new Map<string, Totals>();
+  for (const { clientId, ...t } of rows) map.set(clientId, t);
+  return map;
+}
+
+export async function totalsFor(clientId: string, source: Source | Source[], range: Range): Promise<Totals> {
+  return (await totalsByClient(source, range, [clientId])).get(clientId) ?? emptyTotals();
+}
+
+export function addTotals(a: Totals, b: Totals): Totals {
+  const out = emptyTotals();
+  for (const k of Object.keys(out) as (keyof Totals)[]) out[k] = a[k] + b[k];
+  return out;
+}
+
+export const derived = (t: Totals) => ({
+  ctr: safeDiv(t.clicks, t.impressions) * 100,
+  cpc: safeDiv(t.spend, t.clicks),
+  cpl: safeDiv(t.spend, t.leads),
+  roas: safeDiv(t.revenue, t.spend),
+  position: safeDiv(t.positionSum, t.impressions),
+  convRate: safeDiv(t.conversions, t.sessions) * 100,
+});
+
+export async function dailySeries(clientId: string | null, sources: Source[], range: Range) {
+  const rows = await db
+    .select({ date: metricsDaily.date, source: metricsDaily.source, ...sums })
+    .from(metricsDaily)
+    .where(
+      and(
+        clientId ? eq(metricsDaily.clientId, clientId) : undefined,
+        inArray(metricsDaily.source, sources),
+        between(metricsDaily.date, range.start, range.end),
+      ),
+    )
+    .groupBy(metricsDaily.date, metricsDaily.source)
+    .orderBy(asc(metricsDaily.date));
+  return rows;
+}
+
+type DailyRow = Awaited<ReturnType<typeof dailySeries>>[number];
+
+/**
+ * Turn daily rows into chart points (one per day, empty days filled).
+ * Each field sums across all sources present for that date; `derive` can
+ * compute ratios from the summed totals.
+ */
+export function toChart(
+  rows: DailyRow[],
+  range: Range,
+  fields: Record<string, (t: Totals) => number>,
+) {
+  const byDate = new Map<string, Totals>();
+  for (const r of rows) {
+    byDate.set(r.date, addTotals(byDate.get(r.date) ?? emptyTotals(), r));
+  }
+  const points: Record<string, number | string>[] = [];
+  for (let d = range.start; d <= range.end; d = shift(d, 1)) {
+    const t = byDate.get(d) ?? emptyTotals();
+    const point: Record<string, number | string> = { date: d.slice(5) };
+    for (const [key, fn] of Object.entries(fields)) point[key] = Math.round(fn(t) * 100) / 100;
+    points.push(point);
+  }
+  return points;
+}

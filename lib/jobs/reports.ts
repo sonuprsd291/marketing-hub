@@ -1,0 +1,204 @@
+import { and, between, desc, eq, gte } from "drizzle-orm";
+import { db, clients, reports, keywordStats, socialPosts, alerts, type Client, type Report } from "../db";
+import { lastMonth, lastNDays, lagRange, type Range, prettyRange } from "../dates";
+import { totalsFor, derived, type Totals } from "../metrics";
+import { metaCampaignInsights } from "../integrations/meta";
+import { googleAdsCampaigns } from "./sync";
+import { aiComplete, brandContext } from "../ai";
+import { isConfigured, agencyName, getSetting, SETTING_KEYS } from "../settings";
+import { sendEmail, parseEmails } from "../email";
+import { changeLabel, money, num, pct } from "../format";
+import { renderReportHtml } from "../report-html";
+
+export type ChannelBlock = { cur: Totals; prev: Totals };
+export type CampaignLine = { name: string; spend: number; clicks: number; impressions: number; leads: number; revenue: number };
+
+export type ReportData = {
+  type: "weekly" | "monthly";
+  client: { name: string; currency: string; website: string | null };
+  period: Range;
+  previous: Range;
+  seoPeriod: Range;
+  seo?: ChannelBlock & { topKeywords: { query: string; clicks: number; impressions: number; position: number }[] };
+  analytics?: ChannelBlock;
+  meta?: ChannelBlock & { campaigns: CampaignLine[] };
+  googleAds?: ChannelBlock & { campaigns: CampaignLine[] };
+  social: { published: number };
+  alerts: { message: string; severity: string }[];
+};
+
+export async function buildReportData(c: Client, type: "weekly" | "monthly"): Promise<ReportData> {
+  const { current, previous } = type === "weekly" ? lastNDays(7) : lastMonth();
+  const seoCur = type === "weekly" ? lagRange(current) : current;
+  const seoPrev = type === "weekly" ? lagRange(previous) : previous;
+
+  const data: ReportData = {
+    type,
+    client: { name: c.name, currency: c.currency, website: c.website },
+    period: current,
+    previous,
+    seoPeriod: seoCur,
+    social: { published: 0 },
+    alerts: [],
+  };
+
+  if (c.gscSiteUrl) {
+    const [cur, prev, kw] = await Promise.all([
+      totalsFor(c.id, "gsc", seoCur),
+      totalsFor(c.id, "gsc", seoPrev),
+      db.select().from(keywordStats).where(eq(keywordStats.clientId, c.id)).orderBy(desc(keywordStats.clicks)).limit(10),
+    ]);
+    data.seo = {
+      cur,
+      prev,
+      topKeywords: kw.map((k) => ({ query: k.query, clicks: k.clicks, impressions: k.impressions, position: k.position })),
+    };
+  }
+  if (c.ga4PropertyId) {
+    data.analytics = { cur: await totalsFor(c.id, "ga4", current), prev: await totalsFor(c.id, "ga4", previous) };
+  }
+  if (c.metaAdAccountId) {
+    let campaigns: CampaignLine[] = [];
+    try {
+      campaigns = (await metaCampaignInsights(c.metaAdAccountId, current.start, current.end))
+        .sort((a, b) => b.spend - a.spend)
+        .slice(0, 8);
+    } catch {}
+    data.meta = { cur: await totalsFor(c.id, "meta", current), prev: await totalsFor(c.id, "meta", previous), campaigns };
+  }
+  if (c.googleAdsCustomerId) {
+    let campaigns: CampaignLine[] = [];
+    try {
+      campaigns = (await googleAdsCampaigns(c.googleAdsCustomerId, current.start, current.end))
+        .map((r) => ({ ...r, leads: r.conversions }))
+        .sort((a, b) => b.spend - a.spend)
+        .slice(0, 8);
+    } catch {}
+    data.googleAds = {
+      cur: await totalsFor(c.id, "google_ads", current),
+      prev: await totalsFor(c.id, "google_ads", previous),
+      campaigns,
+    };
+  }
+
+  const start = new Date(current.start + "T00:00:00");
+  const end = new Date(current.end + "T23:59:59");
+  const posts = await db
+    .select({ id: socialPosts.id })
+    .from(socialPosts)
+    .where(and(eq(socialPosts.clientId, c.id), eq(socialPosts.status, "published"), between(socialPosts.publishedAt, start, end)));
+  data.social.published = posts.length;
+
+  data.alerts = (
+    await db
+      .select({ message: alerts.message, severity: alerts.severity })
+      .from(alerts)
+      .where(and(eq(alerts.clientId, c.id), gte(alerts.day, current.start)))
+      .limit(10)
+  ).map((a) => a);
+  return data;
+}
+
+/** Plain-language KPI lines used both as AI input and as a no-AI fallback summary. */
+export function kpiLines(d: ReportData): string[] {
+  const m = (v: number) => money(v, d.client.currency);
+  const lines: string[] = [];
+  if (d.seo) {
+    const c = derived(d.seo.cur);
+    lines.push(
+      `Organic search: ${num(d.seo.cur.clicks)} clicks (${changeLabel(d.seo.cur.clicks, d.seo.prev.clicks)}), ${num(d.seo.cur.impressions)} impressions (${changeLabel(d.seo.cur.impressions, d.seo.prev.impressions)}), avg position ${c.position.toFixed(1)} (previously ${derived(d.seo.prev).position.toFixed(1)}).`,
+    );
+  }
+  if (d.analytics) {
+    lines.push(
+      `Website: ${num(d.analytics.cur.sessions)} sessions (${changeLabel(d.analytics.cur.sessions, d.analytics.prev.sessions)}), ${num(d.analytics.cur.users)} users, ${num(d.analytics.cur.conversions, 1)} key events (${changeLabel(d.analytics.cur.conversions, d.analytics.prev.conversions)}).`,
+    );
+  }
+  for (const [label, block] of [["Meta Ads", d.meta], ["Google Ads", d.googleAds]] as const) {
+    if (!block) continue;
+    const c = derived(block.cur);
+    const p = derived(block.prev);
+    lines.push(
+      `${label}: spend ${m(block.cur.spend)} (${changeLabel(block.cur.spend, block.prev.spend)}), ${num(block.cur.leads, 1)} leads/conversions (${changeLabel(block.cur.leads, block.prev.leads)}), CPL ${m(c.cpl)} (previously ${m(p.cpl)}), CTR ${pct(c.ctr)}${block.cur.revenue ? `, ROAS ${c.roas.toFixed(2)}x` : ""}.`,
+    );
+    if (block.campaigns.length) {
+      const top = block.campaigns[0];
+      lines.push(`  Top ${label} campaign: ${top.name} — ${m(top.spend)} spend, ${num(top.leads, 1)} results.`);
+    }
+  }
+  if (d.social.published) lines.push(`Social: ${d.social.published} posts published.`);
+  if (d.alerts.length) lines.push(`Issues flagged this period: ${d.alerts.map((a) => a.message).join(" | ")}`);
+  return lines;
+}
+
+async function writeSummary(c: Client, d: ReportData): Promise<string> {
+  const lines = kpiLines(d);
+  if (!isConfigured.ai()) {
+    return `### Performance summary\n${lines.map((l) => `- ${l.trim()}`).join("\n")}\n\n### Next steps\n- We'll keep optimising the channels above and report back next ${d.type === "weekly" ? "week" : "month"}.`;
+  }
+  return aiComplete(
+    `You are a senior performance-marketing strategist at an agency writing the ${d.type} report for a client.
+Write for a busy business owner: plain English, specific, honest. Use ONLY the numbers given; never invent data.
+Format in Markdown with exactly these sections:
+### Summary (2-3 sentences: what happened overall)
+### Wins (2-4 bullets)
+### Watch-outs (1-3 bullets; say what we are doing about each)
+### Next ${d.type === "weekly" ? "week" : "month"} (3-5 concrete action bullets)
+No preamble, no sign-off. Under 280 words.`,
+    `${brandContext(c)}\nReporting period: ${prettyRange(d.period)} (compared with ${prettyRange(d.previous)})\n\nData:\n${lines.join("\n")}`,
+    { maxTokens: 900 },
+  );
+}
+
+export async function generateReport(clientId: string, type: "weekly" | "monthly"): Promise<Report> {
+  const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId) });
+  if (!c) throw new Error("Client not found");
+  const data = await buildReportData(c, type);
+  let summary: string;
+  try {
+    summary = await writeSummary(c, data);
+  } catch (e) {
+    summary = `### Performance summary\n${kpiLines(data).map((l) => `- ${l.trim()}`).join("\n")}`;
+    console.error("AI summary failed", e);
+  }
+  const [report] = await db
+    .insert(reports)
+    .values({ clientId: c.id, type, periodStart: data.period.start, periodEnd: data.period.end, data, summary })
+    .returning();
+  if (c.autoSendReports && parseEmails(c.reportEmails).length) {
+    await sendReport(report.id).catch(() => {});
+  }
+  return report;
+}
+
+export async function reportHtml(r: Report, c: Client) {
+  return renderReportHtml({
+    agency: await agencyName(),
+    footer: await getSetting(SETTING_KEYS.reportFooter),
+    data: r.data as ReportData,
+    summary: r.summary ?? "",
+    clientName: c.name,
+  });
+}
+
+export async function sendReport(reportId: string) {
+  const r = await db.query.reports.findFirst({ where: eq(reports.id, reportId) });
+  if (!r) throw new Error("Report not found");
+  const c = await db.query.clients.findFirst({ where: eq(clients.id, r.clientId) });
+  if (!c) throw new Error("Client not found");
+  const to = parseEmails(c.reportEmails);
+  if (!to.length) throw new Error(`${c.name} has no report email addresses`);
+  const d = r.data as ReportData;
+  try {
+    await sendEmail({
+      to,
+      subject: `${c.name} — ${d.type === "weekly" ? "Weekly" : "Monthly"} marketing report (${prettyRange(d.period)})`,
+      html: await reportHtml(r, c),
+    });
+    await db.update(reports).set({ status: "sent", sentAt: new Date(), sentTo: to.join(", "), error: null }).where(eq(reports.id, r.id));
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    await db.update(reports).set({ status: "failed", error: msg }).where(eq(reports.id, r.id));
+    throw e;
+  }
+}

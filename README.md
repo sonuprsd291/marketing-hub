@@ -1,73 +1,115 @@
 # Marketing Hub
 
-A complete marketing automation platform for agencies — SEO, Paid Ads, Social Media, and automated client reporting in one place.
+Agency automation for client marketing: **SEO, Paid Ads, Social Media and client reporting in one app.**
+Add a client once, connect their accounts, and the app pulls data daily, flags problems, writes reports,
+generates content tasks and publishes posts on schedule. You approve; it does the legwork.
 
 ## What it does
 
-- **Client Management** — Add clients, connect their Google/Meta/Instagram accounts
-- **SEO Automation** — Weekly GSC + GA4 pulls, AI-written summaries, rank tracking
-- **Paid Ads** — Meta Ads + Google Ads reporting, budget alerts, performance trends  
-- **Social Planner** — Write, schedule, and publish posts across all platforms
-- **Auto Reports** — Weekly + monthly reports emailed to clients automatically
-- **Alerts** — CTR drops, zero leads, budget spikes → notified instantly
+| Module | What you get |
+|---|---|
+| **Dashboard** | All clients at a glance: spend, leads, CPL, organic clicks, sessions (7d vs prior 7d), approval queue, open alerts |
+| **Clients** | Per-client page with KPIs, 30-day charts, campaigns, top keywords, reports, posts. One-click **Sync now** |
+| **SEO** | Search Console clicks/impressions/CTR/position, quick wins (pos 4–7), striking distance (8–20), low-CTR pages, pages losing traffic |
+| **Paid Ads** | Meta + Google Ads: spend, leads, CPL, CTR, CPC, ROAS with trends; campaign table flagging spend with no results |
+| **Social Planner** | Compose or **AI-generate** posts (from a topic or by repurposing any URL), approve, schedule, auto-publish to Facebook & Instagram |
+| **Content & Copy** | AI-written SEO tasks (new title/meta, new articles, refresh briefs) from real GSC data + Meta/Google ad copy generator |
+| **Reports** | Weekly & monthly client reports with AI summary (wins, watch-outs, next steps). Edit, approve, email — or auto-send |
+| **Alerts** | Daily checks: spend stopped, zero-lead days, CPL/CPC spikes, low CTR, budget cap, organic traffic drops. Emailed digest |
+| **Automation** | Scheduled jobs with run history and **Run now** buttons |
 
-## Tech Stack
+### Automation schedule
 
-- **Frontend/Backend** — Next.js 15 (App Router) + TypeScript
-- **UI** — Tailwind CSS + shadcn/ui + Recharts
-- **Database** — PostgreSQL + Prisma ORM
-- **Auth** — NextAuth.js
-- **APIs** — Google Search Console, GA4, Google Ads, Meta Marketing API, Instagram Graph API
-- **Social Publishing** — Ayrshare
-- **AI** — OpenAI / Gemini (content + summaries)
+| Job | When | Does |
+|---|---|---|
+| `daily` | 07:00 | Sync GSC, GA4, Meta Ads, Google Ads for every active client → run alert checks → email you the digest |
+| `publish` | every 15 min | Publish approved posts whose time has come |
+| `weekly` | Mon 09:00 | Weekly report per client (auto-sent or queued for approval) + new SEO content tasks |
+| `monthly` | 1st, 09:00 | Last month's report per client |
 
-## Getting Started
+Per client you choose: **auto-send reports** and **auto-schedule AI posts** — otherwise everything waits in an approval queue.
+
+## Stack
+
+Next.js 16 (App Router, server actions) · TypeScript · Tailwind v4 · PostgreSQL + Drizzle ORM · Recharts.
+Direct API integrations (no third-party middleware): Search Console, GA4 Data API, Google Ads API (REST), Meta Marketing & Graph API.
+AI via any OpenAI-compatible endpoint (OpenRouter by default — Gemini, GPT, Claude, Llama…). Email via SMTP.
+
+## Quick start (local)
 
 ```bash
-# Install dependencies
-npm install
-
-# Set up environment variables
-cp .env.example .env.local
-
-# Set up database
-npx prisma migrate dev
-
-# Run dev server
-npm run dev
+npm install --legacy-peer-deps
+cp .env.example .env          # fill DATABASE_URL, AUTH_SECRET, ADMIN_EMAIL/PASSWORD at minimum
+npm run db:migrate            # create tables
+npm run seed:demo             # optional: demo client with 60 days of fake data
+npm run dev                   # http://localhost:3000 — log in with ADMIN_EMAIL / ADMIN_PASSWORD
 ```
 
-## Project Structure
+## Connecting accounts (one time, agency-level)
+
+**Google (Search Console + GA4 + Google Ads)**
+1. Google Cloud Console → create a project → enable *Google Search Console API*, *Google Analytics Data API*, *Google Ads API*.
+2. OAuth consent screen (External, add yourself as test user or publish) → Credentials → *OAuth client ID* (Web).
+   Authorised redirect URI: `{APP_URL}/api/google/callback`.
+3. Put the client ID/secret in `.env`. For Google Ads also add `GOOGLE_ADS_DEVELOPER_TOKEN` (Google Ads → Tools → API Center)
+   and `GOOGLE_ADS_LOGIN_CUSTOMER_ID` (your MCC ID) if clients sit under a manager account.
+4. In the app: **Settings → Connect Google** with the account that has access to your clients' properties.
+
+**Meta (Ads + Pages + Instagram)**
+1. Meta Business Settings → Users → **System users** → Add (Admin).
+2. Assign assets: each client's ad account, Facebook Page and Instagram account.
+3. Generate token (your Meta app) with: `ads_read, pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic, instagram_content_publish, business_management`.
+4. In the app: **Settings → paste token → Save & test**. Settings then lists every ad account, Page and Instagram ID you can copy into clients.
+
+**AI** — set `AI_API_KEY` (OpenRouter key works out of the box). Optional `AI_MODEL` / `AI_BASE_URL`.
+**Email** — set `SMTP_*`. Gmail/Workspace: `smtp.gmail.com`, port 587, an App Password.
+
+Then: **Clients → Add client** → paste IDs → **Sync now**.
+
+## Deploy on a VPS (Hostinger etc.)
+
+**Option A — Docker (recommended):**
+```bash
+git clone https://github.com/sonuprsd291/marketing-hub.git && cd marketing-hub
+cp .env.example .env && nano .env      # APP_URL=https://hub.yourdomain.com, secrets, keys; also add POSTGRES_PASSWORD=...
+docker compose up -d --build           # app + Postgres + scheduler
+```
+Put Nginx/Caddy in front for HTTPS (proxy to `127.0.0.1:3000`). Example Caddyfile: `hub.yourdomain.com { reverse_proxy 127.0.0.1:3000 }`.
+
+**Option B — Node + PM2:**
+```bash
+npm ci --legacy-peer-deps && npm run db:migrate && npm run build
+pm2 start "npm start" --name marketing-hub
+crontab -e    # paste the lines shown on the app's Automation page
+```
+
+**Vercel** also works (`vercel.json` defines the crons; use a hosted Postgres like Neon).
+
+## Useful commands
+
+| Command | |
+|---|---|
+| `npm run create-user -- email 'password' "Name"` | Add a teammate / reset a password |
+| `npm run db:generate` | Create a migration after editing `lib/db/schema.ts` |
+| `npm run db:migrate` | Apply migrations |
+| `curl -H "Authorization: Bearer $CRON_SECRET" $APP_URL/api/cron/daily` | Trigger a job manually |
+
+## Project layout
 
 ```
-app/
-  dashboard/        # Unified metrics overview
-  clients/          # Client list + individual client pages
-  seo/              # SEO reports and keyword tracking
-  ads/              # Meta + Google Ads management
-  social/           # Social media planner + calendar
-  reports/          # Generated reports + history
-  settings/         # API connections + account settings
-lib/
-  api/
-    google/         # GSC + GA4 + Google Ads API clients
-    meta/           # Meta Marketing API client
-    gsc/            # Search Console helpers
-    instagram/      # Instagram Graph API client
-  automation/       # Scheduled jobs (reports, alerts, content)
-  db/               # Prisma client + db helpers
-prisma/
-  schema.prisma     # Database schema
+app/(app)/           dashboard, clients, seo, ads, social, content, reports, alerts, automation, settings
+app/(app)/actions.ts all server actions (forms)
+app/api/             google OAuth, cron endpoints, printable report HTML
+lib/db/              Drizzle schema + client
+lib/integrations/    google.ts (GSC, GA4, Ads), meta.ts (insights, publishing)
+lib/jobs/            sync, alerts, reports, content, social, job runner
+lib/report-html.ts   email-safe report template
+scripts/             create-user, seed-demo
 ```
 
-## Automation Jobs
+## Notes
 
-| Job | Frequency | What it does |
-|-----|-----------|--------------|
-| SEO Data Pull | Weekly (Mon) | Pulls GSC + GA4 for all active clients |
-| SEO Report | Weekly (Mon) | Generates AI summary + emails client |
-| Ads Report | Weekly (Mon) | Meta + Google Ads KPIs + AI summary |
-| Monthly Report | 1st of month | Full performance PDF to client |
-| Daily Alerts | Daily | CTR drops, budget spikes, zero leads |
-| Content Ideas | Weekly | AI-generated from ranking opportunities |
-| Social Repurpose | On blog publish | Captions from new WordPress posts |
+- Search Console data lags ~2 days; SEO comparisons are shifted accordingly.
+- Meta "leads" = first match of `lead` → `onsite_conversion.lead_grouped` → pixel lead (no double counting). Google Ads "leads" = conversions.
+- Instagram publishing needs a public image URL. Facebook can post text, links or images.
+- API versions are configurable (`GOOGLE_ADS_API_VERSION`, `META_API_VERSION`) — bump them when platforms sunset old versions.

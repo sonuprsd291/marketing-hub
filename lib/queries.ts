@@ -1,0 +1,23 @@
+import { asc, eq } from "drizzle-orm";
+import { notFound } from "next/navigation";
+import { db, clients } from "./db";
+
+export const clientOptions = () =>
+  db.select({ id: clients.id, name: clients.name }).from(clients).orderBy(asc(clients.name));
+
+export const activeClients = () => db.select().from(clients).where(eq(clients.active, true)).orderBy(asc(clients.name));
+
+export async function getClientOr404(id: string | undefined | null) {
+  if (!id || !/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  const c = await db.query.clients.findFirst({ where: eq(clients.id, id) });
+  if (!c) notFound();
+  return c;
+}
+
+export async function findClient(id: string | undefined | null) {
+  if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+  return (await db.query.clients.findFirst({ where: eq(clients.id, id) })) ?? null;
+}
+
+export type SP = Promise<Record<string, string | string[] | undefined>>;
+export const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);

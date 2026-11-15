@@ -1,0 +1,46 @@
+# One-command deploy on a VPS:  docker compose up -d --build
+# Reads secrets from .env (copy .env.example → .env first).
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-this-db-password}
+      POSTGRES_DB: marketing_hub
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hub -d marketing_hub"]
+      interval: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://hub:${POSTGRES_PASSWORD:-change-this-db-password}@db:5432/marketing_hub
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Runs the automation schedule (daily sync/alerts, post publishing, reports).
+  cron:
+    image: alpine:3.20
+    restart: unless-stopped
+    env_file: .env
+    depends_on: [app]
+    command: >
+      sh -c 'apk add --no-cache curl tzdata >/dev/null &&
+      printf "%s\n"
+      "0 7 * * *    curl -fsS -H \"Authorization: Bearer $$CRON_SECRET\" http://app:3000/api/cron/daily"
+      "*/15 * * * * curl -fsS -H \"Authorization: Bearer $$CRON_SECRET\" http://app:3000/api/cron/publish"
+      "0 9 * * 1    curl -fsS -H \"Authorization: Bearer $$CRON_SECRET\" http://app:3000/api/cron/weekly"
+      "0 9 1 * *    curl -fsS -H \"Authorization: Bearer $$CRON_SECRET\" http://app:3000/api/cron/monthly"
+      > /etc/crontabs/root && crond -f -l 8'
+
+volumes:
+  pgdata:

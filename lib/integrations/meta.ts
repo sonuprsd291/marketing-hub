@@ -1,0 +1,170 @@
+import { getIntegration } from "../settings";
+import { jsonFetch } from "./http";
+
+const graph = () => `https://graph.facebook.com/${process.env.META_API_VERSION || "v26.0"}`;
+
+export async function metaToken(): Promise<string> {
+  const integ = await getIntegration("meta");
+  const token = integ?.accessToken || process.env.META_ACCESS_TOKEN;
+  if (!token) throw new Error("Meta is not connected. Add a system user token in Settings.");
+  return token;
+}
+
+async function mget<T>(path: string, params: Record<string, string> = {}, token?: string) {
+  const qs = new URLSearchParams({ ...params, access_token: token ?? (await metaToken()) });
+  return jsonFetch<T>("meta", `${graph()}/${path}?${qs}`);
+}
+
+async function mpost<T>(path: string, params: Record<string, string>, token: string) {
+  return jsonFetch<T>("meta", `${graph()}/${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ ...params, access_token: token }),
+  });
+}
+
+/** Follow Graph API cursor pagination. */
+async function mgetAll<T>(path: string, params: Record<string, string>): Promise<T[]> {
+  const out: T[] = [];
+  let res = await mget<{ data: T[]; paging?: { next?: string } }>(path, params);
+  out.push(...res.data);
+  while (res.paging?.next) {
+    res = await jsonFetch("meta", res.paging.next);
+    out.push(...res.data);
+  }
+  return out;
+}
+
+export const actId = (id: string) => (id.startsWith("act_") ? id : `act_${id}`);
+
+type Action = { action_type: string; value: string };
+type InsightRow = {
+  date_start: string;
+  spend?: string;
+  impressions?: string;
+  clicks?: string;
+  inline_link_clicks?: string;
+  actions?: Action[];
+  action_values?: Action[];
+  campaign_id?: string;
+  campaign_name?: string;
+};
+
+// First match wins so the same lead is not counted twice.
+const LEAD_TYPES = ["lead", "onsite_conversion.lead_grouped", "offsite_conversion.fb_pixel_lead", "onsite_web_lead"];
+const PURCHASE_TYPES = ["omni_purchase", "purchase", "offsite_conversion.fb_pixel_purchase"];
+
+function pick(actions: Action[] | undefined, types: string[]) {
+  if (!actions) return 0;
+  for (const t of types) {
+    const a = actions.find((x) => x.action_type === t);
+    if (a) return Number(a.value) || 0;
+  }
+  return 0;
+}
+
+function normalize(r: InsightRow) {
+  return {
+    spend: Number(r.spend ?? 0),
+    impressions: Number(r.impressions ?? 0),
+    clicks: Number(r.inline_link_clicks ?? r.clicks ?? 0),
+    leads: pick(r.actions, LEAD_TYPES),
+    purchases: pick(r.actions, PURCHASE_TYPES),
+    revenue: pick(r.action_values, PURCHASE_TYPES),
+  };
+}
+
+const FIELDS = "spend,impressions,clicks,inline_link_clicks,actions,action_values";
+
+export async function metaDailyInsights(adAccountId: string, since: string, until: string) {
+  const rows = await mgetAll<InsightRow>(`${actId(adAccountId)}/insights`, {
+    level: "account",
+    fields: FIELDS,
+    time_range: JSON.stringify({ since, until }),
+    time_increment: "1",
+    limit: "500",
+  });
+  return rows.map((r) => ({ date: r.date_start, ...normalize(r) }));
+}
+
+export async function metaCampaignInsights(adAccountId: string, since: string, until: string) {
+  const [rows, campaigns] = await Promise.all([
+    mgetAll<InsightRow>(`${actId(adAccountId)}/insights`, {
+      level: "campaign",
+      fields: `campaign_id,campaign_name,${FIELDS}`,
+      time_range: JSON.stringify({ since, until }),
+      limit: "500",
+    }),
+    mgetAll<{ id: string; effective_status: string }>(`${actId(adAccountId)}/campaigns`, {
+      fields: "id,effective_status",
+      limit: "500",
+    }),
+  ]);
+  const status = new Map(campaigns.map((c) => [c.id, c.effective_status]));
+  return rows.map((r) => ({
+    campaignId: r.campaign_id!,
+    name: r.campaign_name ?? r.campaign_id!,
+    status: status.get(r.campaign_id!) ?? null,
+    ...normalize(r),
+  }));
+}
+
+// ─── Asset discovery (Settings helper) ──────────────────
+export async function metaListAdAccounts() {
+  return mgetAll<{ id: string; account_id: string; name: string; currency: string }>("me/adaccounts", {
+    fields: "id,account_id,name,currency",
+    limit: "200",
+  });
+}
+
+export async function metaListPages() {
+  return mgetAll<{ id: string; name: string; instagram_business_account?: { id: string; username?: string } }>(
+    "me/accounts",
+    { fields: "id,name,instagram_business_account{id,username}", limit: "200" },
+  );
+}
+
+export async function metaMe() {
+  return mget<{ id: string; name: string }>("me", { fields: "id,name" });
+}
+
+// ─── Publishing ─────────────────────────────────────────
+async function pageToken(pageId: string) {
+  const res = await mget<{ access_token?: string }>(pageId, { fields: "access_token" });
+  return res.access_token ?? (await metaToken());
+}
+
+export async function publishToFacebook(pageId: string, post: { message: string; link?: string | null; imageUrl?: string | null }) {
+  const token = await pageToken(pageId);
+  if (post.imageUrl) {
+    const caption = post.link ? `${post.message}\n\n${post.link}` : post.message;
+    const res = await mpost<{ id: string; post_id?: string }>(`${pageId}/photos`, { url: post.imageUrl, caption }, token);
+    return res.post_id ?? res.id;
+  }
+  const params: Record<string, string> = { message: post.message };
+  if (post.link) params.link = post.link;
+  const res = await mpost<{ id: string }>(`${pageId}/feed`, params, token);
+  return res.id;
+}
+
+export async function publishToInstagram(
+  igUserId: string,
+  pageId: string | null,
+  post: { caption: string; imageUrl: string },
+) {
+  const token = pageId ? await pageToken(pageId) : await metaToken();
+  const container = await mpost<{ id: string }>(
+    `${igUserId}/media`,
+    { image_url: post.imageUrl, caption: post.caption },
+    token,
+  );
+  // Image containers are usually ready immediately; poll briefly just in case.
+  for (let i = 0; i < 10; i++) {
+    const s = await mget<{ status_code?: string }>(container.id, { fields: "status_code" }, token);
+    if (!s.status_code || s.status_code === "FINISHED") break;
+    if (s.status_code === "ERROR") throw new Error("Instagram rejected the media (check image URL/format)");
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  const res = await mpost<{ id: string }>(`${igUserId}/media_publish`, { creation_id: container.id }, token);
+  return res.id;
+}

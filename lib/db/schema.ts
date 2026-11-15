@@ -1,0 +1,256 @@
+import {
+  pgTable,
+  uuid,
+  text,
+  boolean,
+  timestamp,
+  date,
+  integer,
+  doublePrecision,
+  jsonb,
+  serial,
+  uniqueIndex,
+  index,
+} from "drizzle-orm/pg-core";
+
+export type Thresholds = {
+  /** Max acceptable cost per lead (client currency). Alert when exceeded. */
+  cplMax?: number;
+  /** Min acceptable Meta CTR in %. */
+  ctrMin?: number;
+  /** Alert when a day spends this much with zero leads. */
+  zeroLeadSpend?: number;
+  /** Alert when daily spend exceeds this. */
+  dailySpendMax?: number;
+};
+
+// ─── Users ──────────────────────────────────────────────
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: text("email").notNull().unique(),
+  name: text("name"),
+  passwordHash: text("password_hash").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ─── Clients ────────────────────────────────────────────
+export const clients = pgTable("clients", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  website: text("website"),
+  industry: text("industry"),
+  contactName: text("contact_name"),
+  /** Comma-separated list of report recipients */
+  reportEmails: text("report_emails"),
+  currency: text("currency").notNull().default("INR"),
+  brandVoice: text("brand_voice"),
+  goals: text("goals"),
+  active: boolean("active").notNull().default(true),
+  /** Send reports without manual approval */
+  autoSendReports: boolean("auto_send_reports").notNull().default(false),
+  /** Publish AI-generated social posts without manual approval */
+  autoPublishSocial: boolean("auto_publish_social").notNull().default(false),
+
+  // Platform connections
+  gscSiteUrl: text("gsc_site_url"),
+  ga4PropertyId: text("ga4_property_id"),
+  metaAdAccountId: text("meta_ad_account_id"),
+  googleAdsCustomerId: text("google_ads_customer_id"),
+  facebookPageId: text("facebook_page_id"),
+  instagramAccountId: text("instagram_account_id"),
+
+  thresholds: jsonb("thresholds").$type<Thresholds>().notNull().default({}),
+  lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ─── Integrations (agency-level OAuth / tokens) ─────────
+export const integrations = pgTable("integrations", {
+  provider: text("provider").primaryKey(), // google | meta
+  accessToken: text("access_token"),
+  refreshToken: text("refresh_token"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  accountLabel: text("account_label"),
+  data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ─── Key/value settings ─────────────────────────────────
+export const settings = pgTable("settings", {
+  key: text("key").primaryKey(),
+  value: text("value"),
+});
+
+// ─── Daily metrics (one row per client/source/day) ──────
+export const metricsDaily = pgTable(
+  "metrics_daily",
+  {
+    id: serial("id").primaryKey(),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    source: text("source").notNull(), // gsc | ga4 | meta | google_ads
+    date: date("date", { mode: "string" }).notNull(),
+    impressions: integer("impressions").notNull().default(0),
+    clicks: integer("clicks").notNull().default(0),
+    /** GSC: impression-weighted position sum (position * impressions) */
+    positionSum: doublePrecision("position_sum").notNull().default(0),
+    sessions: integer("sessions").notNull().default(0),
+    users: integer("users").notNull().default(0),
+    conversions: doublePrecision("conversions").notNull().default(0),
+    spend: doublePrecision("spend").notNull().default(0),
+    leads: doublePrecision("leads").notNull().default(0),
+    revenue: doublePrecision("revenue").notNull().default(0),
+  },
+  (t) => [uniqueIndex("metrics_daily_uniq").on(t.clientId, t.source, t.date)],
+);
+
+// ─── SEO snapshots (replaced on each sync) ──────────────
+export const keywordStats = pgTable(
+  "keyword_stats",
+  {
+    id: serial("id").primaryKey(),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    query: text("query").notNull(),
+    clicks: integer("clicks").notNull().default(0),
+    impressions: integer("impressions").notNull().default(0),
+    ctr: doublePrecision("ctr").notNull().default(0),
+    position: doublePrecision("position").notNull().default(0),
+    prevClicks: integer("prev_clicks").notNull().default(0),
+    prevPosition: doublePrecision("prev_position"),
+  },
+  (t) => [index("keyword_stats_client").on(t.clientId)],
+);
+
+export const pageStats = pgTable(
+  "page_stats",
+  {
+    id: serial("id").primaryKey(),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    page: text("page").notNull(),
+    clicks: integer("clicks").notNull().default(0),
+    impressions: integer("impressions").notNull().default(0),
+    ctr: doublePrecision("ctr").notNull().default(0),
+    position: doublePrecision("position").notNull().default(0),
+    prevClicks: integer("prev_clicks").notNull().default(0),
+  },
+  (t) => [index("page_stats_client").on(t.clientId)],
+);
+
+// ─── Campaign snapshot (last 7 days, replaced on sync) ──
+export const campaignStats = pgTable(
+  "campaign_stats",
+  {
+    id: serial("id").primaryKey(),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    platform: text("platform").notNull(), // meta | google_ads
+    campaignId: text("campaign_id").notNull(),
+    name: text("name").notNull(),
+    status: text("status"),
+    spend: doublePrecision("spend").notNull().default(0),
+    impressions: integer("impressions").notNull().default(0),
+    clicks: integer("clicks").notNull().default(0),
+    leads: doublePrecision("leads").notNull().default(0),
+    revenue: doublePrecision("revenue").notNull().default(0),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("campaign_stats_client").on(t.clientId)],
+);
+
+// ─── Reports ────────────────────────────────────────────
+export type ReportStatus = "draft" | "sent" | "failed";
+
+export const reports = pgTable("reports", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id")
+    .notNull()
+    .references(() => clients.id, { onDelete: "cascade" }),
+  type: text("type").notNull(), // weekly | monthly
+  periodStart: date("period_start", { mode: "string" }).notNull(),
+  periodEnd: date("period_end", { mode: "string" }).notNull(),
+  data: jsonb("data").$type<Record<string, unknown>>().notNull(),
+  summary: text("summary"),
+  status: text("status").$type<ReportStatus>().notNull().default("draft"),
+  sentAt: timestamp("sent_at", { withTimezone: true }),
+  sentTo: text("sent_to"),
+  error: text("error"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ─── Social posts ───────────────────────────────────────
+export type PostStatus = "draft" | "scheduled" | "published" | "failed";
+
+export const socialPosts = pgTable("social_posts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id")
+    .notNull()
+    .references(() => clients.id, { onDelete: "cascade" }),
+  platforms: text("platforms").array().notNull(), // facebook | instagram
+  content: text("content").notNull(),
+  imageUrl: text("image_url"),
+  link: text("link"),
+  scheduledAt: timestamp("scheduled_at", { withTimezone: true }),
+  status: text("status").$type<PostStatus>().notNull().default("draft"),
+  source: text("source").notNull().default("manual"), // manual | ai
+  results: jsonb("results").$type<Record<string, unknown>>().notNull().default({}),
+  error: text("error"),
+  publishedAt: timestamp("published_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ─── Content ideas / SEO tasks ──────────────────────────
+export const contentIdeas = pgTable("content_ideas", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id")
+    .notNull()
+    .references(() => clients.id, { onDelete: "cascade" }),
+  type: text("type").notNull(), // blog | refresh | ctr_fix | ad_copy
+  title: text("title").notNull(),
+  brief: text("brief"),
+  keywords: text("keywords").array().notNull().default([]),
+  data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
+  status: text("status").notNull().default("new"), // new | approved | done | dismissed
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ─── Alerts ─────────────────────────────────────────────
+export const alerts = pgTable(
+  "alerts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    severity: text("severity").notNull().default("warning"), // info | warning | critical
+    message: text("message").notNull(),
+    day: date("day", { mode: "string" }).notNull(),
+    resolved: boolean("resolved").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("alerts_dedupe").on(t.clientId, t.type, t.day)],
+);
+
+// ─── Job log ────────────────────────────────────────────
+export const jobRuns = pgTable("job_runs", {
+  id: serial("id").primaryKey(),
+  job: text("job").notNull(),
+  status: text("status").notNull(), // success | partial | error
+  message: text("message"),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+});
+
+export type Client = typeof clients.$inferSelect;
+export type NewClient = typeof clients.$inferInsert;
+export type Report = typeof reports.$inferSelect;
+export type SocialPost = typeof socialPosts.$inferSelect;
+export type ContentIdea = typeof contentIdeas.$inferSelect;
+export type Alert = typeof alerts.$inferSelect;
