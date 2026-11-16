@@ -37,6 +37,16 @@ AI via any OpenAI-compatible endpoint (OpenRouter by default — Gemini, GPT, Cl
 
 ## Quick start (local)
 
+**Mac — one command** (installs Node + PostgreSQL via Homebrew if missing, creates the database, `.env`, your login and demo data, then starts the app):
+
+```bash
+git clone https://github.com/sonuprsd291/marketing-hub.git && cd marketing-hub && bash scripts/setup-local.sh
+```
+
+Next time, just run `npm run dev` in the folder.
+
+**Manual:**
+
 ```bash
 npm install --legacy-peer-deps
 cp .env.example .env          # fill DATABASE_URL, AUTH_SECRET, ADMIN_EMAIL/PASSWORD at minimum
