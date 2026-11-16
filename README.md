@@ -151,3 +151,9 @@ For existing databases, apply the additive migration with `node scripts/migrate-
 Ecommerce dashboards use GA4 ecommerce purchase events and purchase revenue. Marketing efficiency is GA4 purchase revenue divided by spend in connected ad accounts. Meta and Google purchase attribution is displayed separately; it is not deduplicated store sales. Google purchase metrics include only conversion actions categorized as PURCHASE. This app does not yet ingest store fulfilled orders, COGS, customer retention or profit.
 
 Run ecommerce checks with `node --conditions=react-server --import tsx --test scripts/test-ecommerce-reporting.mjs`.
+
+### Updating an existing local installation
+
+Back up uncommitted source changes before pulling an update; do not use `git reset --hard` on a working copy with unfinished work. `npm run db:migrate` reconciles the known reporting migration if an earlier local release already added those columns, then applies remaining Drizzle migrations. It does not clear client data.
+
+Website integration regression checks: `node --conditions=react-server --import tsx --test scripts/test-site-connections.mjs`. These use mocked APIs, not a live Shopify or WordPress store. Live article publishing and store dashboard/report panels remain separate follow-up work; this release sends website content as drafts.

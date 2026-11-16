@@ -49,3 +49,15 @@ test('account discovery coalesces requests, refreshes explicitly, and retries re
   await assert.rejects(memoAssets('retry',async()=>{throw Error('offline')}));
   await memoAssets('retry',read);assert.equal(requests,4);
 });
+
+test('deleted remembered client cannot lock the app; explicit invalid client links still fail closed',async()=>{
+  const db={query:{clients:{findFirst:async({where})=>where===A?{id:A}:undefined}}};
+  const {selectedClientId}=load('lib/queries.ts',{
+    react:{cache:fn=>fn},'drizzle-orm':{asc:x=>x,eq:(_,id)=>id},'next/navigation':{notFound:()=>{throw Error('NOT_FOUND')}},'next/headers':{cookies:async()=>({get:()=>({value:B})})},'./db':{db,clients:{id:'id'}},
+  });
+  assert.equal(await selectedClientId(),null);
+  assert.equal(await selectedClientId({}),null);
+  assert.equal(await selectedClientId({client:A}),A);
+  assert.equal(await selectedClientId({client:''}),null);
+  await assert.rejects(selectedClientId({client:B}),/NOT_FOUND/);
+});

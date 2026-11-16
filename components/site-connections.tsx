@@ -18,8 +18,10 @@ export function SiteConnections({ clientId, connections }: { clientId: string; c
     <div id="site-connections" className="mt-8 space-y-6">
       <h2 className="text-lg font-semibold">Website & store</h2>
       <p className="-mt-4 text-sm text-gray-500">
-        Pull real orders and revenue into reports, and send content to the site as drafts. Credentials are tested before saving and stored encrypted.
+        Sync store orders and revenue, and send content to the site as drafts. Credentials are tested before saving and stored encrypted.
       </p>
+
+      <p className="text-xs text-gray-500">The dashboard currently shows GA4 purchase metrics. Store sales panels and report integration are a separate next step.</p>
 
       <Card title="Shopify" actions={<Status c={shopify} />}>
         <form action={saveSiteConnection} className="grid gap-4 md:grid-cols-2">

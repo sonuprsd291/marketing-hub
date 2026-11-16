@@ -118,7 +118,9 @@ export async function deleteClient(fd: FormData) {
   await requireUser();
   const id = str(fd, "id")!;
   await db.delete(clients).where(eq(clients.id, id));
-  back(null, "/clients", { ok: "Client deleted" });
+  const jar = await cookies();
+  if (jar.get(CLIENT_COOKIE)?.value === id) jar.delete(CLIENT_COOKIE);
+  back(null, "/clients?client=", { ok: "Client deleted" });
 }
 
 export async function syncClientNow(fd: FormData) {

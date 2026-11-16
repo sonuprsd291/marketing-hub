@@ -1,4 +1,4 @@
-import { formatInTimeZone } from "date-fns-tz";
+import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { jsonFetch } from "./http";
 
 const VERSION = () => process.env.SHOPIFY_API_VERSION || "2026-07";
@@ -6,8 +6,11 @@ const VERSION = () => process.env.SHOPIFY_API_VERSION || "2026-07";
 export type ShopifyCreds = { shop: string; clientId?: string | null; secret: string };
 type TokenCache = { token?: string; expiresAt?: number };
 
-export const normalizeShop = (s: string) =>
-  s.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+export const normalizeShop = (input: string) => {
+  const shop=input.trim().toLowerCase().replace(/^https:\/\//, "").replace(/\/+$/, "");
+  if(!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(shop))throw new Error("Use the store's permanent brand.myshopify.com hostname.");
+  return shop;
+};
 
 /**
  * Two ways to authenticate:
@@ -22,6 +25,8 @@ async function accessToken(c: ShopifyCreds, cache: TokenCache): Promise<string> 
     `https://${normalizeShop(c.shop)}/admin/oauth/access_token`,
     {
       method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(25000),
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ grant_type: "client_credentials", client_id: c.clientId, client_secret: c.secret }),
     },
@@ -37,10 +42,11 @@ export function shopifyClient(c: ShopifyCreds) {
     const res = await jsonFetch<{ data?: T; errors?: { message: string }[] }>(
       "shopify",
       `https://${normalizeShop(c.shop)}/admin/api/${VERSION()}/graphql.json`,
-      { method: "POST", headers: { "X-Shopify-Access-Token": await accessToken(c, cache) }, json: { query, variables } },
+      { method: "POST", redirect: "error", signal: AbortSignal.timeout(25000), headers: { "X-Shopify-Access-Token": await accessToken(c, cache) }, json: { query, variables } },
     );
     if (res.errors?.length) throw new Error(`[shopify] ${res.errors.map((e) => e.message).join("; ")}`);
-    return res.data as T;
+    if (!res.data) throw new Error("Shopify returned no API data.");
+    return res.data;
   }
 
   return {
@@ -55,7 +61,11 @@ export function shopifyClient(c: ShopifyCreds) {
     async dailyOrders(since: string, until: string, timezone: string) {
       const days = new Map<string, { orders: number; revenue: number }>();
       let after: string | null = null;
-      const q = `created_at:>=${since} created_at:<=${until}T23:59:59 -status:cancelled test:false`;
+      const nextDay = new Date(new Date(`${until}T00:00:00Z`).getTime() + 86400000).toISOString().slice(0, 10);
+      const start = fromZonedTime(`${since}T00:00:00`, timezone).toISOString();
+      const end = fromZonedTime(`${nextDay}T00:00:00`, timezone).toISOString();
+      const q = `created_at:>='${start}' created_at:<'${end}' -status:cancelled test:false`;
+      const cursors = new Set<string>();
       do {
         type Page = { orders: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: { createdAt: string; currentTotalPriceSet: { shopMoney: { amount: string } } }[] } };
         const d: Page = await gql<Page>(
@@ -71,6 +81,8 @@ export function shopifyClient(c: ShopifyCreds) {
           days.set(day, cur);
         }
         after = d.orders.pageInfo.hasNextPage ? d.orders.pageInfo.endCursor : null;
+        if (d.orders.pageInfo.hasNextPage && (!after || cursors.has(after))) throw new Error("Shopify pagination was incomplete; no partial order totals were saved.");
+        if (after) cursors.add(after);
       } while (after);
       return [...days.entries()].map(([date, v]) => ({ date, ...v }));
     },

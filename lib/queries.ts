@@ -32,6 +32,11 @@ export async function selectedClientId(sp?: Record<string, string | string[] | u
   const id = one(sp?.client) ?? (await cookies()).get(CLIENT_COOKIE)?.value ?? null;
   if (!id) return null;
   // Never turn a broken/deleted client link into an agency-wide data view.
-  if (!(await findClient(id))) notFound();
+  if (!(await findClient(id))) {
+    // A stale remembered selection must not break the shared layout on every route.
+    // Explicit invalid/deleted links still fail closed instead of displaying all clients.
+    if (sp?.client !== undefined) notFound();
+    return null;
+  }
   return id;
 }

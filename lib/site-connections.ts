@@ -4,7 +4,7 @@ import { db, siteConnections, type Client, type SiteConnection, type SiteProvide
 import { seal, open } from "./secret-box";
 import { shopifyClient, normalizeShop } from "./integrations/shopify";
 import { wordpressClient, normalizeSite } from "./integrations/wordpress";
-import { daysAgo } from "./dates";
+import { daysAgo, shift } from "./dates";
 import { upsertDaily } from "./jobs/sync";
 
 const PURPOSE = "site-connection";
@@ -53,6 +53,8 @@ export async function saveConnection(input: {
   syncOrders: boolean;
 }) {
   const existing = await getConnection(input.clientId, input.provider);
+  const normalized = input.provider === "shopify" ? normalizeShop(input.siteUrl) : normalizeSite(input.siteUrl);
+  if(existing && !input.secret && (existing.siteUrl !== normalized || existing.username !== input.username))throw new Error("Enter credentials again when changing the site or login. Saved credentials are only reused for the same destination.");
   const secret = input.secret ?? (existing ? open(PURPOSE, existing.secret) : null);
   if (!secret) throw new Error(input.provider === "shopify" ? "Enter the client secret or Admin API access token." : "Enter the application password.");
 
@@ -110,10 +112,13 @@ export async function syncStoreOrders(c: Client, source: "shopify" | "woocommerc
       source === "shopify"
         ? await shopifyFor(conn).dailyOrders(daysAgo(60), daysAgo(1), data.timezone || "UTC")
         : await wordpressFor(conn).dailyOrders(daysAgo(60), daysAgo(1));
+    const byDate = new Map(rows.map(row => [row.date, row]));
+    const complete = [];
+    for (let day = daysAgo(60); day <= daysAgo(1); day = shift(day, 1)) complete.push(byDate.get(day) ?? {date: day, orders: 0, revenue: 0});
     await upsertDaily(
       c.id,
       source,
-      rows.map((r) => ({ date: r.date, purchases: r.orders, purchaseRevenue: r.revenue })),
+      complete.map((r) => ({ date: r.date, purchases: r.orders, purchaseRevenue: r.revenue })),
     );
     await db
       .update(siteConnections)
