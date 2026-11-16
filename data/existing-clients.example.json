@@ -1,0 +1,14 @@
+[
+  {
+    "name": "Example Client",
+    "website": "https://example.com",
+    "industry": "Your client's industry",
+    "currency": "INR",
+    "gscSiteUrl": "https://example.com/",
+    "ga4PropertyId": "",
+    "metaAdAccountId": "",
+    "googleAdsCustomerId": "",
+    "goals": "What this client wants from marketing",
+    "brandVoice": "How this brand writes and speaks"
+  }
+]

@@ -1,11 +1,11 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { db, reports, clients } from "@/lib/db";
 import { reportHtml } from "@/lib/jobs/reports";
 import { parseEmails } from "@/lib/email";
 import { isConfigured } from "@/lib/settings";
 import { prettyDate, prettyRange } from "@/lib/dates";
-import type { SP } from "@/lib/queries";
+import { selectedClientId, type SP } from "@/lib/queries";
 import { PageHeader, Card, Badge, statusTone, Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { saveReportSummary, sendReportNow, deleteReport } from "../../actions";
@@ -13,12 +13,13 @@ import { saveReportSummary, sendReportNow, deleteReport } from "../../actions";
 export default async function ReportPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
-  const r = await db.query.reports.findFirst({ where: eq(reports.id, id) });
+  const selected = await selectedClientId(await searchParams);
+  const r = await db.query.reports.findFirst({ where: and(eq(reports.id, id), selected ? eq(reports.clientId, selected) : undefined) });
   if (!r) notFound();
   const c = (await db.query.clients.findFirst({ where: eq(clients.id, r.clientId) }))!;
   const html = await reportHtml(r, c);
   const to = parseEmails(c.reportEmails);
-  const here = `/reports/${r.id}`;
+  const here = `/reports/${r.id}?client=${r.clientId}`;
 
   return (
     <>
@@ -48,8 +49,8 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
             {r.error && <p className="mb-3 rounded bg-red-50 px-2 py-1.5 text-xs text-red-700">{r.error}</p>}
             {!to.length ? (
               <p className="text-sm text-amber-700">This client has no report recipients. Add emails on the client’s settings.</p>
-            ) : !isConfigured.smtp() ? (
-              <p className="text-sm text-amber-700">Email isn’t configured — set SMTP_* env vars.</p>
+            ) : !(await isConfigured.smtp()) ? (
+              <p className="text-sm text-amber-700">Email isn’t configured — add your email delivery details in Settings.</p>
             ) : (
               <form action={sendReportNow} className="mt-2 space-y-3">
                 <input type="hidden" name="id" value={r.id} />

@@ -1,3 +1,4 @@
+import { PasswordInput } from "@/components/password-input";
 import { login } from "./actions";
 import { SubmitButton } from "@/components/client-widgets";
 
@@ -15,10 +16,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <span className="label">Email</span>
           <input name="email" type="email" required autoComplete="email" className="input" />
         </label>
-        <label className="mt-3 block">
-          <span className="label">Password</span>
-          <input name="password" type="password" required autoComplete="current-password" className="input" />
-        </label>
+        <div className="mt-3">
+          <label htmlFor="login-password" className="label">Password</label>
+          <PasswordInput id="login-password" name="password" required autoComplete="current-password" className="input" />
+        </div>
         <SubmitButton className="btn-primary mt-6 w-full" pendingText="Signing in…">
           Sign in
         </SubmitButton>

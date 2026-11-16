@@ -43,7 +43,7 @@ export async function generateContentIdeas(clientId: string) {
   if (!ctrFixes.length && !striking.length && !declining.length) return 0;
 
   let ideas: AiIdeas;
-  if (isConfigured.ai()) {
+  if (await isConfigured.ai()) {
     ideas = await aiJson<AiIdeas>(
       `You are an SEO strategist. Using real Google Search Console data, produce actionable content tasks.
 Return JSON: {"ctrFixes":[{"page","title"(<=60 chars),"metaDescription"(<=155 chars),"reason"}],

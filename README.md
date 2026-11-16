@@ -61,9 +61,14 @@ npm run dev                   # http://localhost:3000 — log in with ADMIN_EMAI
 1. Google Cloud Console → create a project → enable *Google Search Console API*, *Google Analytics Data API*, *Google Ads API*.
 2. OAuth consent screen (External, add yourself as test user or publish) → Credentials → *OAuth client ID* (Web).
    Authorised redirect URI: `{APP_URL}/api/google/callback`.
-3. Put the client ID/secret in `.env`. For Google Ads also add `GOOGLE_ADS_DEVELOPER_TOKEN` (Google Ads → Tools → API Center)
-   and `GOOGLE_ADS_LOGIN_CUSTOMER_ID` (your MCC ID) if clients sit under a manager account.
-4. In the app: **Settings → Connect Google** with the account that has access to your clients' properties.
+3. In **Settings → Google**, save your Web application OAuth client ID and secret. For Google Ads, add the optional MCC ID if clients are accessed through a manager account. Google sunset developer tokens on 9 September 2026; access is now controlled by the Cloud project that owns your OAuth client. Open that project’s Google Ads API Overview page and verify Explorer, Basic or Standard access for production accounts. If the project has Test access, expand Upgrade access level and apply for Explorer.
+4. Enable the **Google Analytics Admin API** too; it lists the GA4 properties available to your account.
+5. Enter your agency Google email in Settings (or set `GOOGLE_ACCOUNT_EMAIL`), then click **Connect**. Google handles sign-in; no Google password is stored in Marketing Hub. Grant all requested permissions.
+6. Settings lists Search Console properties, GA4 properties and Google Ads accounts, including MCC descendants. In **Clients → Add/Edit → Connections**, choose the matching property/account for that client, save, then click **Sync now**.
+
+Google settings saved in the UI are encrypted with AES-256-GCM using a key derived from `AUTH_SECRET` (minimum 32 characters); back up that secret with the database. Blank password fields keep the existing values. Changing the OAuth client ID or agency Google email requires reconnecting. Existing `.env` Google values remain supported as defaults. To replace the OAuth client secret, enter the replacement and save. Disconnect removes Google OAuth tokens; it keeps the app credentials for reconnecting.
+
+For an OAuth consent screen in Testing, add the agency email as a test user. Testing authorisations with these scopes may expire after seven days. Publish/verify the OAuth app as Google requires for ongoing production use. The authorised redirect URI shown in Settings must match exactly, including protocol and port.
 
 **Meta (Ads + Pages + Instagram)**
 1. Meta Business Settings → Users → **System users** → Add (Admin).
@@ -71,8 +76,10 @@ npm run dev                   # http://localhost:3000 — log in with ADMIN_EMAI
 3. Generate token (your Meta app) with: `ads_read, pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic, instagram_content_publish, business_management`.
 4. In the app: **Settings → paste token → Save & test**. Settings then lists every ad account, Page and Instagram ID you can copy into clients.
 
-**AI** — set `AI_API_KEY` (OpenRouter key works out of the box). Optional `AI_MODEL` / `AI_BASE_URL`.
-**Email** — set `SMTP_*`. Gmail/Workspace: `smtp.gmail.com`, port 587, an App Password.
+**AI** — in **Settings → AI**, enter the API key, OpenAI-compatible API base URL and model, then save. The connection test makes a small request using those saved values. Environment variables `AI_API_KEY`, `AI_MODEL` and `AI_BASE_URL` remain supported as defaults.
+**Email** — in **Settings → Email delivery**, enter the SMTP host, port, username, password and From address, then save. Gmail/Workspace: `smtp.gmail.com`, port 587 and an app password. Use **Test SMTP connection** to check login without sending, or **Send test email** to send to the specified recipient. Environment variables `SMTP_*` remain supported as defaults.
+
+AI and email credentials are encrypted in the database with keys derived from `AUTH_SECRET`. Keep that secret in your database backup/recovery plan. Password fields are never pre-filled; blank fields retain existing secrets. Each service can be disabled without deleting its saved configuration. Changes take effect on the next request, including scheduled jobs, without restarting the app.
 
 Then: **Clients → Add client** → paste IDs → **Sync now**.
 
@@ -123,3 +130,14 @@ scripts/             create-user, seed-demo
 - Meta "leads" = first match of `lead` → `onsite_conversion.lead_grouped` → pixel lead (no double counting). Google Ads "leads" = conversions.
 - Instagram publishing needs a public image URL. Facebook can post text, links or images.
 - API versions are configurable (`GOOGLE_ADS_API_VERSION`, `META_API_VERSION`) — bump them when platforms sunset old versions.
+
+
+## 30-day local trial (macOS)
+
+Run `node scripts/import-existing-clients.mjs` to add the clients listed in `data/existing-clients.json` (copy `data/existing-clients.example.json` and fill it in; the real file is gitignored) without duplicating existing clients. Existing records are preserved. Demo clients are made inactive. New real clients require approval for reports and social posts; no recipients are assumed.
+
+Run `node scripts/install-local-trial.mjs` to install a per-user macOS LaunchAgent. It checks every 15 minutes while the Mac is awake and signed in, starts the local app if needed, and stops running jobs after 30 days. It waits for a Google or Meta integration before syncing. Finish Google, Meta, AI and email setup in Settings to test the corresponding channels. The Automation page displays the trial window and latest status.
+
+The trial runs daily sync at/after 07:00 IST, publishing checks every 15 minutes, weekly draft reports on Mondays at/after 09:00 and monthly reports from the 4th at/after 09:00 (to allow Search Console data to settle). First eligible runs happen on the next check. Missed sleep periods are not replayed individually. At least one active client must have recent metrics before report jobs run; inspect each source's coverage in the app before approving reports. Service tests and client sends are explicit buttons in the app.
+
+State and logs are in `.local-trial/` and are excluded from Git. Inspect status with `node scripts/local-trial.mjs status`. Stop scheduling with `launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.dbs.marketing-hub.local-trial.plist`. Stopping the scheduler does not stop the app or PostgreSQL. Back up the local database and `.env` before ending the trial.

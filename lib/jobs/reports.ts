@@ -133,7 +133,7 @@ export function kpiLines(d: ReportData): string[] {
 
 async function writeSummary(c: Client, d: ReportData): Promise<string> {
   const lines = kpiLines(d);
-  if (!isConfigured.ai()) {
+  if (!(await isConfigured.ai())) {
     return `### Performance summary\n${lines.map((l) => `- ${l.trim()}`).join("\n")}\n\n### Next steps\n- We'll keep optimising the channels above and report back next ${d.type === "weekly" ? "week" : "month"}.`;
   }
   return aiComplete(

@@ -85,13 +85,14 @@ export const derived = (t: Totals) => ({
   convRate: safeDiv(t.conversions, t.sessions) * 100,
 });
 
-export async function dailySeries(clientId: string | null, sources: Source[], range: Range) {
+export async function dailySeries(clientId: string | null, sources: Source[], range: Range, clientIds?: string[]) {
   const rows = await db
     .select({ date: metricsDaily.date, source: metricsDaily.source, ...sums })
     .from(metricsDaily)
     .where(
       and(
         clientId ? eq(metricsDaily.clientId, clientId) : undefined,
+        clientIds ? inArray(metricsDaily.clientId, clientIds.length ? clientIds : ["00000000-0000-0000-0000-000000000000"]) : undefined,
         inArray(metricsDaily.source, sources),
         between(metricsDaily.date, range.start, range.end),
       ),

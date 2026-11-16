@@ -1,13 +1,14 @@
-import Link from "next/link";
-import { asc } from "drizzle-orm";
+import Link from "@/components/client-link";
+import { asc, eq } from "drizzle-orm";
 import { db, clients } from "@/lib/db";
 import { prettyDate } from "@/lib/dates";
-import type { SP } from "@/lib/queries";
+import { selectedClientId, type SP } from "@/lib/queries";
 import { PageHeader, Card, Table, Badge, Empty, Flash } from "@/components/ui";
 
 export default async function ClientsPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
-  const list = await db.select().from(clients).orderBy(asc(clients.name));
+  const selected = await selectedClientId(sp);
+  const list = await db.select().from(clients).where(selected ? eq(clients.id, selected) : undefined).orderBy(asc(clients.name));
   return (
     <>
       <PageHeader

@@ -34,7 +34,7 @@ async function logRun<T>(job: string, fn: () => Promise<{ status: "success" | "p
 
 async function emailAlertDigest(items: { client: string; alert: Alert }[]) {
   const to = (await getSetting(SETTING_KEYS.alertEmail)) || process.env.ALERT_EMAIL;
-  if (!to || !items.length || !isConfigured.smtp()) return;
+  if (!to || !items.length || !(await isConfigured.smtp())) return;
   const rows = items
     .map(
       ({ client, alert }) =>

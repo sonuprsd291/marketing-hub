@@ -15,8 +15,11 @@ import { generateReport, sendReport } from "@/lib/jobs/reports";
 import { generateContentIdeas, generateAdCopy } from "@/lib/jobs/content";
 import { generateSocialPosts, publishPost, PLATFORMS, type Platform } from "@/lib/jobs/social";
 import { metaMe } from "@/lib/integrations/meta";
+import { getGoogleConfig, saveGoogleConfig } from "@/lib/google-config";
 import { CLIENT_COOKIE } from "@/lib/queries";
-import { sendEmail } from "@/lib/email";
+import { sendEmail, verifyEmailConnection } from "@/lib/email";
+import { getAiConfig, getEmailConfig, saveAiConfig, saveEmailConfig } from "@/lib/service-config";
+import { aiComplete } from "@/lib/ai";
 
 // ─── helpers ────────────────────────────────────────────
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -335,6 +338,100 @@ export async function runJobNow(fd: FormData) {
 }
 
 // ─── settings ───────────────────────────────────────────
+export async function saveAiSettings(fd: FormData) {
+  await requireUser();
+  let error: string | null = null;
+  try {
+    const previous = await getAiConfig();
+    const baseUrl = (str(fd, "aiBaseUrl") ?? "").replace(/\/+$/, "");
+    const url = new URL(baseUrl);
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) throw new Error("Use an HTTPS API base URL, or HTTP for a local provider.");
+    if (url.username || url.password || url.search || url.hash) throw new Error("Enter the API base URL without credentials, query parameters or fragments.");
+    const config = {
+      enabled: fd.get("aiEnabled") === "on",
+      apiKey: str(fd, "aiApiKey") ?? previous.apiKey,
+      baseUrl,
+      model: str(fd, "aiModel") ?? "",
+    };
+    if (!config.model) throw new Error("Enter a model name.");
+    if (config.enabled && !config.apiKey) throw new Error("Enter your AI API key.");
+    await saveAiConfig(config);
+  } catch (e) { error = e instanceof Error ? e.message : "Could not save AI settings"; }
+  back(fd, "/settings", error ? { error } : { ok: "AI settings saved" });
+}
+
+export async function saveEmailSettings(fd: FormData) {
+  await requireUser();
+  let error: string | null = null;
+  try {
+    const previous = await getEmailConfig();
+    const config = {
+      enabled: fd.get("emailEnabled") === "on",
+      host: str(fd, "smtpHost") ?? "",
+      port: Number(str(fd, "smtpPort") ?? 587),
+      user: str(fd, "smtpUser") ?? "",
+      password: String(fd.get("smtpPassword") ?? "") || previous.password,
+      from: str(fd, "smtpFrom") ?? "",
+    };
+    if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) throw new Error("Enter an SMTP port between 1 and 65535.");
+    if ([config.host, config.user, config.from].some(v => /[\r\n]/.test(v))) throw new Error("Email fields must not contain line breaks.");
+    if (config.host && !/^[a-zA-Z0-9.:-]+$/.test(config.host)) throw new Error("Enter an SMTP hostname, without https:// or a path.");
+    const address = /<([^<>]+)>$/.exec(config.from)?.[1] ?? config.from;
+    if (config.from && !z.email().safeParse(address).success) throw new Error("Enter a valid From email, optionally as Agency Name <email@example.com>.");
+    if (config.enabled && (!config.host || !config.user || !config.password || !config.from)) throw new Error("Fill in the SMTP host, username, password and From address.");
+    await saveEmailConfig(config);
+  } catch (e) { error = e instanceof Error ? e.message : "Could not save email settings"; }
+  back(fd, "/settings", error ? { error } : { ok: "Email settings saved. You can test the connection below." });
+}
+
+export async function testAiConnection(fd: FormData) {
+  await requireUser();
+  let msg: { ok?: string; error?: string };
+  try {
+    const reply = await aiComplete("Reply with OK only.", "Connection test", { maxTokens: 16 });
+    msg = reply ? { ok: "AI connection is working" } : { error: "AI returned an empty response. Check your model." };
+  } catch { msg = { error: "AI test failed. Check the API key, base URL, model and provider balance." }; }
+  back(fd, "/settings", msg);
+}
+
+export async function testEmailConnection(fd: FormData) {
+  await requireUser();
+  let msg: { ok?: string; error?: string };
+  try {
+    await verifyEmailConnection();
+    msg = { ok: "SMTP connection and login are working. No email was sent." };
+  } catch { msg = { error: "SMTP test failed. Check the host, port, username and password or app password." }; }
+  back(fd, "/settings", msg);
+}
+
+export async function saveGoogleCredentials(fd: FormData) {
+  await requireUser();
+  let error: string | null = null;
+  try {
+    const previous = await getGoogleConfig();
+    const config = {
+      clientId: str(fd, "googleClientId") ?? "",
+      clientSecret: str(fd, "googleClientSecret") ?? previous.clientSecret,
+      developerToken: previous.developerToken, // Legacy saved value; current Ads API ignores developer tokens.
+      loginCustomerId: (str(fd, "googleLoginCustomerId") ?? "").replace(/[\s-]/g, ""),
+      accountEmail: (str(fd, "googleAccountEmail") ?? "").toLowerCase(),
+    };
+    if (!config.clientId.endsWith(".apps.googleusercontent.com")) throw new Error("Enter a valid Google Web application OAuth client ID.");
+    if (!config.clientSecret) throw new Error("Enter the OAuth client secret.");
+    if (config.clientId !== previous.clientId && !str(fd, "googleClientSecret")) throw new Error("Enter the matching secret when changing the OAuth client ID.");
+    if (!z.email().safeParse(config.accountEmail).success) throw new Error("Enter a valid agency Google email.");
+    if (config.loginCustomerId && !/^\d{10}$/.test(config.loginCustomerId)) throw new Error("Google Ads manager ID must contain 10 digits.");
+    await saveGoogleConfig(config);
+    if (config.clientId !== previous.clientId || config.accountEmail !== previous.accountEmail) {
+      await saveIntegration("google", { accessToken: null, refreshToken: null, expiresAt: null, accountLabel: null });
+    }
+  } catch (e) {
+    console.error("Could not save Google configuration", e instanceof Error ? e.name : "Error");
+    error = e instanceof Error ? e.message : "Could not save Google credentials";
+  }
+  back(fd, "/settings", error ? { error } : { ok: "Google credentials saved. Connect your agency Google account below." });
+}
+
 export async function saveMetaToken(fd: FormData) {
   await requireUser();
   const token = str(fd, "token");

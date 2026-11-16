@@ -1,0 +1,57 @@
+import "server-only";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { getSetting, setSetting } from "./settings";
+
+export type AiConfig = { enabled: boolean; apiKey: string; baseUrl: string; model: string };
+export type EmailConfig = { enabled: boolean; host: string; port: number; user: string; password: string; from: string };
+
+type Service = "ai" | "email";
+function encryptionKey(service: Service) {
+  const secret = process.env.AUTH_SECRET;
+  if (!secret || secret.length < 32) throw new Error("AUTH_SECRET must contain at least 32 characters to save credentials.");
+  return createHash("sha256").update(`marketing-hub:${service}-config:${secret}`).digest();
+}
+
+async function read<T>(service: Service): Promise<Partial<T>> {
+  const value = await getSetting(`${service}_connection_config`);
+  if (!value) return {};
+  const [version, iv, tag, body] = value.split(":");
+  if (version !== "v1" || !iv || !tag || !body) throw new Error(`Saved ${service} settings are invalid.`);
+  const decipher = createDecipheriv("aes-256-gcm", encryptionKey(service), Buffer.from(iv, "base64"));
+  decipher.setAuthTag(Buffer.from(tag, "base64"));
+  return JSON.parse(Buffer.concat([decipher.update(Buffer.from(body, "base64")), decipher.final()]).toString("utf8"));
+}
+
+async function write(service: Service, config: AiConfig | EmailConfig) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", encryptionKey(service), iv);
+  const body = Buffer.concat([cipher.update(JSON.stringify(config), "utf8"), cipher.final()]);
+  await setSetting(`${service}_connection_config`, ["v1", iv.toString("base64"), cipher.getAuthTag().toString("base64"), body.toString("base64")].join(":"));
+}
+
+export async function getAiConfig(): Promise<AiConfig> {
+  const saved = await read<AiConfig>("ai");
+  return {
+    enabled: saved.enabled ?? true,
+    apiKey: saved.apiKey ?? process.env.AI_API_KEY ?? "",
+    baseUrl: saved.baseUrl ?? process.env.AI_BASE_URL ?? "https://openrouter.ai/api/v1",
+    model: saved.model ?? process.env.AI_MODEL ?? "google/gemini-2.5-flash",
+  };
+}
+
+export async function getEmailConfig(): Promise<EmailConfig> {
+  const saved = await read<EmailConfig>("email");
+  return {
+    enabled: saved.enabled ?? true,
+    host: saved.host ?? process.env.SMTP_HOST ?? "",
+    port: saved.port ?? Number(process.env.SMTP_PORT || 587),
+    user: saved.user ?? process.env.SMTP_USER ?? "",
+    password: saved.password ?? process.env.SMTP_PASS ?? "",
+    from: saved.from ?? process.env.SMTP_FROM ?? process.env.SMTP_USER ?? "",
+  };
+}
+
+export const saveAiConfig = (config: AiConfig) => write("ai", config);
+export const saveEmailConfig = (config: EmailConfig) => write("email", config);
+export const aiReady = (config: AiConfig) => Boolean(config.enabled && config.apiKey && config.baseUrl && config.model);
+export const emailReady = (config: EmailConfig) => Boolean(config.enabled && config.host && config.port && config.user && config.password && config.from);

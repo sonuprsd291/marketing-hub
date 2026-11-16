@@ -1,7 +1,7 @@
 /**
  * Adds a demo client with 60 days of realistic fake data so you can explore
  * every screen before connecting real accounts.   npm run seed:demo
- * Remove it any time by deleting the "Demo — Lorecraft Skincare" client.
+ * Remove it any time by deleting the "Demo — Sunrise Botanicals" client.
  */
 import "dotenv/config";
 import { db, clients, metricsDaily, keywordStats, pageStats, campaignStats, socialPosts, alerts } from "../lib/db";
@@ -14,14 +14,14 @@ async function main() {
   const [c] = await db
     .insert(clients)
     .values({
-      name: "Demo — Lorecraft Skincare",
-      website: "https://lorecraftskincare.com",
+      name: "Demo — Sunrise Botanicals",
+      website: "https://example.com",
       industry: "D2C skincare",
       reportEmails: "owner@example.com",
       currency: "INR",
-      brandVoice: "Warm, rooted in Indian heritage, honest about ingredients. No hype.",
-      goals: "120 leads/month under ₹250 CPL; rank for mahua moisturiser terms.",
-      gscSiteUrl: "sc-domain:lorecraftskincare.com",
+      brandVoice: "Warm, practical, honest about ingredients. No hype.",
+      goals: "120 leads/month under ₹250 CPL; rank for natural moisturiser terms.",
+      gscSiteUrl: "sc-domain:example.com",
       ga4PropertyId: "000000000",
       metaAdAccountId: "000000000000",
       googleAdsCustomerId: "0000000000",
@@ -46,7 +46,7 @@ async function main() {
   }
   await db.insert(metricsDaily).values(rows);
 
-  const kws = ["mahua moisturiser", "mahua oil benefits for skin", "ayurvedic face cream", "natural moisturiser for dry skin", "lorecraft", "mahua butter", "heritage skincare india", "best moisturiser for winter india", "chemical free face cream", "mahua flower uses"];
+  const kws = ["herbal moisturiser", "aloe oil benefits for skin", "ayurvedic face cream", "natural moisturiser for dry skin", "sunrise botanicals", "shea butter cream", "herbal skincare india", "best moisturiser for winter india", "chemical free face cream", "aloe vera uses"];
   await db.insert(keywordStats).values(
     kws.map((q, i) => {
       const position = [6.2, 9.4, 14.8, 11.3, 1.2, 4.8, 17.5, 12.6, 8.9, 5.5][i];
@@ -56,20 +56,20 @@ async function main() {
     }),
   );
   await db.insert(pageStats).values([
-    { clientId: c.id, page: "https://lorecraftskincare.com/", clicks: 320, impressions: 5400, ctr: 5.9, position: 4.1, prevClicks: 290 },
-    { clientId: c.id, page: "https://lorecraftskincare.com/products/mahua-moisturiser", clicks: 40, impressions: 4200, ctr: 0.95, position: 5.2, prevClicks: 52 },
-    { clientId: c.id, page: "https://lorecraftskincare.com/blog/mahua-oil-benefits", clicks: 18, impressions: 3100, ctr: 0.58, position: 8.7, prevClicks: 64 },
-    { clientId: c.id, page: "https://lorecraftskincare.com/blog/winter-skincare-routine", clicks: 22, impressions: 900, ctr: 2.4, position: 12.1, prevClicks: 25 },
+    { clientId: c.id, page: "https://example.com/", clicks: 320, impressions: 5400, ctr: 5.9, position: 4.1, prevClicks: 290 },
+    { clientId: c.id, page: "https://example.com/products/herbal-moisturiser", clicks: 40, impressions: 4200, ctr: 0.95, position: 5.2, prevClicks: 52 },
+    { clientId: c.id, page: "https://example.com/blog/aloe-oil-benefits", clicks: 18, impressions: 3100, ctr: 0.58, position: 8.7, prevClicks: 64 },
+    { clientId: c.id, page: "https://example.com/blog/winter-skincare-routine", clicks: 22, impressions: 900, ctr: 2.4, position: 12.1, prevClicks: 25 },
   ]);
   await db.insert(campaignStats).values([
     { clientId: c.id, platform: "meta", campaignId: "1", name: "Lead Gen — Free Skin Consultation", status: "ACTIVE", spend: 9800, impressions: 410000, clicks: 5200, leads: 41, revenue: 0 },
     { clientId: c.id, platform: "meta", campaignId: "2", name: "Retargeting — Website Visitors 30d", status: "ACTIVE", spend: 3200, impressions: 98000, clicks: 1800, leads: 9, revenue: 21000 },
-    { clientId: c.id, platform: "meta", campaignId: "3", name: "Awareness — Mahua Story Reels", status: "ACTIVE", spend: 1400, impressions: 120000, clicks: 600, leads: 0, revenue: 0 },
+    { clientId: c.id, platform: "meta", campaignId: "3", name: "Awareness — Brand Story Reels", status: "ACTIVE", spend: 1400, impressions: 120000, clicks: 600, leads: 0, revenue: 0 },
     { clientId: c.id, platform: "google_ads", campaignId: "4", name: "Search — Brand", status: "ENABLED", spend: 2100, impressions: 6000, clicks: 640, leads: 12, revenue: 0 },
     { clientId: c.id, platform: "google_ads", campaignId: "5", name: "Search — Natural Moisturiser", status: "ENABLED", spend: 4800, impressions: 21000, clicks: 300, leads: 9, revenue: 0 },
   ]);
   await db.insert(socialPosts).values([
-    { clientId: c.id, platforms: ["facebook", "instagram"], content: "Your grandmother knew something about mahua. 🌼\n\nCold winters, dry skin — and a jar of mahua butter on the shelf.\n\nWe bottled that wisdom. Tap the link to try it.\n\n#mahua #ayurveda #skincare", imageUrl: "https://images.unsplash.com/photo-1556228578-8c89e6adf883?w=800", status: "draft", source: "ai" },
+    { clientId: c.id, platforms: ["facebook", "instagram"], content: "Your grandmother knew something about aloe. 🌿\n\nCold winters, dry skin — and a jar of aloe gel on the shelf.\n\nWe bottled that wisdom. Tap the link to try it.\n\n#aloe #herbal #skincare", imageUrl: "https://images.unsplash.com/photo-1556228578-8c89e6adf883?w=800", status: "draft", source: "ai" },
     { clientId: c.id, platforms: ["facebook"], content: "3 winter skincare mistakes we see every year (and the fix) 👇", status: "scheduled", scheduledAt: new Date(Date.now() + 2 * 864e5), source: "manual" },
   ]);
 

@@ -1,3 +1,4 @@
+import { getGoogleConfig } from "../google-config";
 import { getIntegration, saveIntegration } from "../settings";
 import { jsonFetch } from "./http";
 
@@ -15,17 +16,19 @@ export function googleRedirectUri() {
   return `${process.env.APP_URL || "http://localhost:3000"}/api/google/callback`;
 }
 
-export function googleAuthUrl(state: string) {
+export async function googleAuthUrl(state: string) {
+  const config = await getGoogleConfig();
   const params = new URLSearchParams({
-    client_id: process.env.GOOGLE_CLIENT_ID!,
+    client_id: config.clientId,
     redirect_uri: googleRedirectUri(),
     response_type: "code",
     scope: SCOPES.join(" "),
     access_type: "offline",
-    prompt: "consent",
+    prompt: "consent select_account",
     include_granted_scopes: "true",
     state,
   });
+  if (config.accountEmail) params.set("login_hint", config.accountEmail);
   return `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
 }
 
@@ -37,33 +40,39 @@ type TokenResponse = {
 };
 
 export async function exchangeGoogleCode(code: string) {
+  const config = await getGoogleConfig();
   const tokens = await jsonFetch<TokenResponse>("google-oauth", "https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       code,
-      client_id: process.env.GOOGLE_CLIENT_ID!,
-      client_secret: process.env.GOOGLE_CLIENT_SECRET!,
+      client_id: config.clientId,
+      client_secret: config.clientSecret,
       redirect_uri: googleRedirectUri(),
       grant_type: "authorization_code",
     }),
   });
-  let email: string | null = null;
-  if (tokens.id_token) {
-    try {
-      email = JSON.parse(Buffer.from(tokens.id_token.split(".")[1], "base64url").toString()).email ?? null;
-    } catch {}
+  const profile = await jsonFetch<{ email?: string; email_verified?: boolean }>(
+    "google-profile", "https://openidconnect.googleapis.com/v1/userinfo",
+    { headers: { Authorization: `Bearer ${tokens.access_token}` } },
+  );
+  const email = profile.email?.toLowerCase();
+  if (!email || !profile.email_verified || (config.accountEmail && email !== config.accountEmail.toLowerCase())) {
+    throw new Error(`Connect using ${config.accountEmail}. No account changes were saved.`);
   }
   const existing = await getIntegration("google");
+  const refreshToken = tokens.refresh_token ?? (existing?.accountLabel === email ? existing.refreshToken : null);
+  if (!refreshToken) throw new Error("Google did not return offline access. Reconnect and grant all requested permissions.");
   await saveIntegration("google", {
     accessToken: tokens.access_token,
-    refreshToken: tokens.refresh_token ?? existing?.refreshToken ?? null,
+    refreshToken,
     expiresAt: new Date(Date.now() + (tokens.expires_in - 60) * 1000),
     accountLabel: email,
   });
 }
 
 export async function googleAccessToken(): Promise<string> {
+  const config = await getGoogleConfig();
   const integ = await getIntegration("google");
   if (!integ?.refreshToken) throw new Error("Google is not connected. Connect it in Settings.");
   if (integ.accessToken && integ.expiresAt && integ.expiresAt.getTime() > Date.now()) {
@@ -73,8 +82,8 @@ export async function googleAccessToken(): Promise<string> {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
-      client_id: process.env.GOOGLE_CLIENT_ID!,
-      client_secret: process.env.GOOGLE_CLIENT_SECRET!,
+      client_id: config.clientId,
+      client_secret: config.clientSecret,
       refresh_token: integ.refreshToken,
       grant_type: "refresh_token",
     }),
@@ -148,6 +157,8 @@ export async function ga4Daily(propertyId: string, startDate: string, endDate: s
 type AdsRow = {
   segments?: { date?: string };
   campaign?: { id?: string; name?: string; status?: string };
+  customer?: { id?: string; descriptiveName?: string; currencyCode?: string; manager?: boolean };
+  customerClient?: { id?: string; descriptiveName?: string; currencyCode?: string; manager?: boolean; level?: string };
   metrics?: {
     costMicros?: string;
     impressions?: string;
@@ -157,16 +168,15 @@ type AdsRow = {
   };
 };
 
-export async function googleAdsSearch(customerId: string, query: string): Promise<AdsRow[]> {
+export async function googleAdsSearch(customerId: string, query: string, loginCustomerId?: string): Promise<AdsRow[]> {
+  const config = await getGoogleConfig();
   const cid = customerId.replace(/-/g, "");
   const token = await googleAccessToken();
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
-    "developer-token": process.env.GOOGLE_ADS_DEVELOPER_TOKEN || "",
   };
-  if (process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID) {
-    headers["login-customer-id"] = process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID.replace(/-/g, "");
-  }
+  const manager = loginCustomerId ?? config.loginCustomerId;
+  if (manager) headers["login-customer-id"] = manager.replace(/-/g, "");
   const rows: AdsRow[] = [];
   let pageToken: string | undefined;
   do {
@@ -188,3 +198,72 @@ export const adsMetrics = (m: AdsRow["metrics"]) => ({
   conversions: Number(m?.conversions ?? 0),
   revenue: Number(m?.conversionsValue ?? 0),
 });
+
+
+/** Discover properties from every Analytics account accessible to this Google login. */
+export async function ga4ListProperties() {
+  const properties: { id: string; name: string; account: string }[] = [];
+  let pageToken = "";
+  do {
+    const qs = new URLSearchParams({ pageSize: "200", ...(pageToken ? { pageToken } : {}) });
+    const res = await gget<{
+      accountSummaries?: { displayName?: string; account: string; propertySummaries?: { property: string; displayName?: string }[] }[];
+      nextPageToken?: string;
+    }>("ga4-admin", `https://analyticsadmin.googleapis.com/v1beta/accountSummaries?${qs}`);
+    for (const account of res.accountSummaries ?? []) {
+      for (const property of account.propertySummaries ?? []) {
+        properties.push({ id: property.property.replace(/^properties\//, ""), name: property.displayName ?? property.property, account: account.displayName ?? account.account });
+      }
+    }
+    pageToken = res.nextPageToken ?? "";
+  } while (pageToken);
+  return properties;
+}
+
+export type GoogleAdsAccount = { id: string; name: string; currency: string; manager: boolean };
+export async function googleAdsListAccounts() {
+  const config = await getGoogleConfig();
+  const token = await googleAccessToken();
+  const accessible = await jsonFetch<{ resourceNames?: string[] }>(
+    "google-ads", `https://googleads.googleapis.com/${ADS_VERSION()}/customers:listAccessibleCustomers`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  // An MCC query includes descendants; without an MCC, inspect each directly accessible account.
+  const roots = config.loginCustomerId ? [config.loginCustomerId] : (accessible.resourceNames ?? []).map(r => r.replace("customers/", ""));
+  const accounts = new Map<string, GoogleAdsAccount>();
+  const errors: string[] = [];
+  for (const root of roots) {
+    try {
+      const info = await googleAdsSearch(root,
+        "SELECT customer.id, customer.descriptive_name, customer.currency_code, customer.manager FROM customer LIMIT 1", root);
+      const customer = info[0]?.customer;
+      if (!customer?.id) throw new Error("Account details unavailable");
+      accounts.set(String(customer.id), { id: String(customer.id), name: customer.descriptiveName || String(customer.id), currency: customer.currencyCode ?? "", manager: Boolean(customer.manager) });
+      if (!customer.manager) continue;
+      const rows = await googleAdsSearch(root,
+        "SELECT customer_client.id, customer_client.descriptive_name, customer_client.currency_code, customer_client.manager, customer_client.level FROM customer_client", root);
+      for (const row of rows) {
+        const a = row.customerClient;
+        if (a?.id) accounts.set(String(a.id), { id: String(a.id), name: a.descriptiveName || String(a.id), currency: a.currencyCode ?? "", manager: Boolean(a.manager) });
+      }
+    } catch {
+      errors.push(`Could not read account ${root}. Check Cloud project production access (Explorer or higher), Google Ads permissions and the manager account ID.`);
+    }
+  }
+  return { accounts: [...accounts.values()], errors };
+}
+
+export async function discoverGoogleAssets() {
+  const integration = await getIntegration("google");
+  if (!integration?.refreshToken) return null;
+  const [sites, properties, ads] = await Promise.allSettled([gscListSites(), ga4ListProperties(), googleAdsListAccounts()]);
+  const error = (r: PromiseRejectedResult) => r.reason instanceof Error ? r.reason.message : "Could not load accounts";
+  return {
+    sites: sites.status === "fulfilled" ? sites.value : [],
+    properties: properties.status === "fulfilled" ? properties.value : [],
+    ads: ads.status === "fulfilled" ? ads.value.accounts : [],
+    errors: [sites.status === "rejected" ? `Search Console: ${error(sites)}` : "",
+      properties.status === "rejected" ? `GA4: ${error(properties)}` : "",
+      ...(ads.status === "fulfilled" ? ads.value.errors : [`Google Ads: ${error(ads)}`])].filter(Boolean),
+  };
+}

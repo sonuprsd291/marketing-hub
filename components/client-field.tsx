@@ -1,0 +1,8 @@
+import { Field } from "./ui";
+
+/** A scoped workspace cannot accidentally create content for another client. */
+export function ClientField({ options, clientId, value = "" }: { options: { id: string; name: string }[]; clientId?: string | null; value?: string }) {
+  const client = options.find(c => c.id === clientId);
+  if (client) return <div className="client-field"><span className="workspace-avatar">{client.name.slice(0, 2).toUpperCase()}</span><div><span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">Creating for</span><span className="text-sm font-semibold">{client.name}</span></div><input type="hidden" name="clientId" value={client.id}/></div>;
+  return <Field label="Client"><select name="clientId" defaultValue={value} required className="input"><option value="">Select client…</option>{options.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>;
+}

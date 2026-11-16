@@ -1,9 +1,10 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/client-link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useTransition } from "react";
+import { useTransition } from "react";
 import { useFormStatus } from "react-dom";
+import { clientSwitchHref } from "@/lib/client-scope";
 import { setActiveClient } from "@/app/(app)/actions";
 import {
   LayoutDashboard,
@@ -37,7 +38,7 @@ const NAV = [
 export function SidebarNav({ counts }: { counts: Record<string, number> }) {
   const pathname = usePathname();
   return (
-    <nav className="space-y-0.5">
+    <nav aria-label="Main navigation" className="space-y-1">
       {NAV.map(({ href, label, icon: Icon }) => {
         const active = pathname === href || pathname.startsWith(href + "/");
         const count = counts[href];
@@ -45,8 +46,9 @@ export function SidebarNav({ counts }: { counts: Record<string, number> }) {
           <Link
             key={href}
             href={href}
+            aria-current={active ? "page" : undefined}
             className={cn(
-              "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition",
+              "nav-item flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition",
               active ? "bg-white/10 text-white" : "text-gray-400 hover:bg-white/5 hover:text-gray-100",
             )}
           >
@@ -104,35 +106,30 @@ export function ClientSwitcher({ clients, selected }: { clients: { id: string; n
   const sp = useSearchParams();
   const [pending, startTransition] = useTransition();
   const onClientPage = /^\/clients\/([0-9a-f-]{36})/i.exec(pathname)?.[1] ?? null;
-  const fromUrl = sp.get("client") ?? onClientPage;
+  const fromUrl = onClientPage ?? sp.get("client");
   const known = (id: string | null) => Boolean(id && clients.some((c) => c.id === id));
-  const current = known(fromUrl) ? fromUrl! : known(selected) ? selected! : "";
-
-  // Opening a client page or a ?client= link makes that client the active one everywhere.
-  useEffect(() => {
-    if (known(fromUrl) && fromUrl !== selected) startTransition(() => setActiveClient(fromUrl));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fromUrl, selected]);
+  const current = fromUrl === "" ? "" : known(fromUrl) ? fromUrl! : known(selected) ? selected! : "";
 
   function choose(id: string) {
+    const fields = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("main form input:not([type=hidden]), main form textarea, main form select");
+    const dirty = [...fields].some(field => {
+      if (field instanceof HTMLInputElement && ["checkbox", "radio"].includes(field.type)) return field.checked !== field.defaultChecked;
+      if (field instanceof HTMLSelectElement) return [...field.options].some(option => option.selected !== option.defaultSelected && (option.defaultSelected || field.value !== field.options[0]?.value));
+      return field.value !== (field as HTMLInputElement | HTMLTextAreaElement).defaultValue;
+    });
+    if (dirty && !window.confirm("Switch clients and discard unsaved form changes?")) return;
     startTransition(async () => {
       await setActiveClient(id || null);
-      if (onClientPage) {
-        router.push(id ? `/clients/${id}` : "/clients");
-      } else {
-        const next = new URLSearchParams(sp.toString());
-        for (const k of ["client", "ok", "error", "edit"]) next.delete(k);
-        router.push(next.size ? `${pathname}?${next}` : pathname);
-      }
-      router.refresh();
+      router.push(clientSwitchHref(pathname, sp.toString(), id || null));
     });
   }
 
   return (
-    <div className="mb-5 px-1">
+    <div className="mb-7 px-1">
       <label className="mb-1 block px-2 text-[11px] font-medium uppercase tracking-wide text-gray-500">Client</label>
       <div className="relative">
         <select
+          aria-label="Select client workspace"
           value={current}
           disabled={pending}
           onChange={(e) => choose(e.target.value)}

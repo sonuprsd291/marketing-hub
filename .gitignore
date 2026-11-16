@@ -40,3 +40,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Local trial state and logs
+.local-trial/
+
+# Real client definitions (keep private; template is data/existing-clients.example.json)
+data/*
+!data/existing-clients.example.json

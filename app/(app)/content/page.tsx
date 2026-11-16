@@ -1,3 +1,4 @@
+import { ClientField } from "@/components/client-field";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db, contentIdeas, clients } from "@/lib/db";
 import { clientOptions, findClient, one, selectedClientId, type SP } from "@/lib/queries";
@@ -20,7 +21,7 @@ export default async function ContentPage({ searchParams }: { searchParams: SP }
   const client = await findClient(await selectedClientId(sp));
   const view = one(sp.view) === "done" ? "done" : "open";
   const type = one(sp.type);
-  const base = new URLSearchParams(client ? { client: client.id } : {});
+  const base = new URLSearchParams({ client: client?.id ?? "" });
   const link = (extra: Record<string, string>) => `/content?${new URLSearchParams({ ...Object.fromEntries(base), ...extra })}`;
   const here = link({ view, ...(type ? { type } : {}) });
 
@@ -50,22 +51,22 @@ export default async function ContentPage({ searchParams }: { searchParams: SP }
         <Card title="Generate SEO content tasks">
           <form action={generateIdeas} className="space-y-3">
             <input type="hidden" name="returnTo" value={here} />
-            <ClientSelect options={options} value={client?.id ?? ""} />
+            <ClientField options={options} clientId={client?.id} />
             <p className="text-xs text-gray-500">
-              Finds low-CTR pages, striking-distance keywords and declining pages from the last Search Console sync, then writes titles, meta descriptions and briefs{isConfigured.ai() ? " with AI" : " (set AI_API_KEY for AI-written briefs)"}.
+              Finds low-CTR pages, striking-distance keywords and declining pages from the last Search Console sync, then writes titles, meta descriptions and briefs{(await isConfigured.ai()) ? " with AI" : " (configure AI in Settings for AI-written briefs)"}.
             </p>
             <SubmitButton className="btn-primary" pendingText="Analysing…">Find opportunities</SubmitButton>
           </form>
         </Card>
         <Card title="✨ Ad copy generator">
           <span id="ad-copy" />
-          {!isConfigured.ai() ? (
-            <Empty title="AI not configured">Set AI_API_KEY to generate ad copy.</Empty>
+          {!(await isConfigured.ai()) ? (
+            <Empty title="AI not configured">Add your AI API key in Settings to generate ad copy.</Empty>
           ) : (
             <form action={createAdCopy} className="space-y-3">
               <input type="hidden" name="returnTo" value={here} />
               <div className="grid gap-3 md:grid-cols-2">
-                <ClientSelect options={options} value={client?.id ?? ""} />
+                <ClientField options={options} clientId={client?.id} />
                 <Field label="Platform">
                   <select name="platform" className="input">
                     <option value="meta">Meta (FB/IG)</option>
@@ -128,16 +129,5 @@ export default async function ContentPage({ searchParams }: { searchParams: SP }
         </div>
       )}
     </>
-  );
-}
-
-function ClientSelect({ options, value }: { options: { id: string; name: string }[]; value: string }) {
-  return (
-    <Field label="Client">
-      <select name="clientId" defaultValue={value} required className="input">
-        <option value="">Select client…</option>
-        {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-      </select>
-    </Field>
   );
 }

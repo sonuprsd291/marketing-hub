@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { eq } from "drizzle-orm";
 import { db, settings, integrations } from "./db";
 
@@ -7,10 +8,10 @@ export const SETTING_KEYS = {
   reportFooter: "report_footer",
 } as const;
 
-export async function getSetting(key: string): Promise<string | null> {
+export const getSetting = cache(async (key: string): Promise<string | null> => {
   const row = await db.query.settings.findFirst({ where: eq(settings.key, key) });
   return row?.value ?? null;
-}
+});
 
 export async function getSettings(): Promise<Record<string, string>> {
   const rows = await db.select().from(settings);
@@ -46,8 +47,12 @@ export async function saveIntegration(
 }
 
 export const isConfigured = {
-  ai: () => Boolean(process.env.AI_API_KEY),
-  smtp: () => Boolean(process.env.SMTP_HOST && process.env.SMTP_USER),
-  googleApp: () => Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
-  googleAds: () => Boolean(process.env.GOOGLE_ADS_DEVELOPER_TOKEN),
+  ai: async () => {
+    const { getAiConfig, aiReady } = await import("./service-config");
+    return aiReady(await getAiConfig());
+  },
+  smtp: async () => {
+    const { getEmailConfig, emailReady } = await import("./service-config");
+    return emailReady(await getEmailConfig());
+  },
 };

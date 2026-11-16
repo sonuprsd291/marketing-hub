@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/client-link";
 import { and, desc, eq, gte } from "drizzle-orm";
 import { db, campaignStats, keywordStats, alerts, reports, socialPosts } from "@/lib/db";
 import { getClientOr404, type SP } from "@/lib/queries";

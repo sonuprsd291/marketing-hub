@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { desc } from "drizzle-orm";
 import { db, jobRuns } from "@/lib/db";
 import { JOBS, type JobName } from "@/lib/jobs";
@@ -16,11 +18,18 @@ const CRON: Record<JobName, string> = {
 
 export default async function AutomationPage({ searchParams }: { searchParams: SP }) {
   const runs = await db.select().from(jobRuns).orderBy(desc(jobRuns.startedAt)).limit(40);
+  let trial: { startedAt: string; endsAt: string; lastStatus: string } | null = null;
+  try { trial = JSON.parse(await readFile(path.join(process.cwd(), ".local-trial/state.json"), "utf8")); } catch { /* No local trial configured. */ }
   const app = process.env.APP_URL || "https://your-domain.com";
   return (
     <>
-      <PageHeader title="Automation" description="Everything below runs on schedule. Use “Run now” to trigger a job immediately." />
+      <PageHeader title="Automation" description="Agency-wide schedules and run history. Manual jobs below apply to every active client." />
       <Flash sp={await searchParams} />
+      {trial && <Card title="30-day local trial" className="mb-6">
+        <p className="text-sm">{prettyDate(trial.startedAt)} to {prettyDate(trial.endsAt)} · {new Date(trial.endsAt) > new Date() ? "Active" : "Ended"}</p>
+        <p className="mt-2 text-sm text-gray-600">{trial.lastStatus}</p>
+        <p className="mt-2 text-xs text-gray-500">Checks every 15 minutes while this Mac is awake and signed in. Monthly reports run from the 4th to allow Search Console data to settle. Reports and posts follow each client’s approval settings.</p>
+      </Card>}
       <div className="grid gap-4 md:grid-cols-2">
         {(Object.entries(JOBS) as [JobName, (typeof JOBS)[JobName]][]).map(([key, job]) => (
           <Card key={key}>

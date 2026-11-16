@@ -1,7 +1,8 @@
-import Link from "next/link";
-import { and, count, desc, eq } from "drizzle-orm";
+import { getSetting, getIntegration } from "@/lib/settings";
+import Link from "@/components/client-link";
+import { and, count, desc, eq, inArray } from "drizzle-orm";
 import { db, alerts, reports, socialPosts, contentIdeas, jobRuns, clients } from "@/lib/db";
-import { activeClients, selectedClientId, type SP } from "@/lib/queries";
+import { activeClients, findClient, selectedClientId, type SP } from "@/lib/queries";
 import { lastNDays, lagRange, daysAgo, prettyDate } from "@/lib/dates";
 import { totalsByClient, addTotals, emptyTotals, derived, dailySeries, toChart } from "@/lib/metrics";
 import { money, num } from "@/lib/format";
@@ -10,10 +11,11 @@ import { TrendChart } from "@/components/charts";
 
 export default async function Dashboard({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
-  const all = await activeClients();
+  const [all, baseline, google] = await Promise.all([activeClients(), getSetting("trial_search_baseline"), getIntegration("google")]);
   const selected = await selectedClientId(sp);
-  const scoped = all.filter((c) => c.id === selected);
-  const list = scoped.length ? scoped : all;
+  const chosen = await findClient(selected);
+  const scoped = chosen ? [chosen] : [];
+  const list = selected ? scoped : all;
   const ids = list.map((c) => c.id);
   const { current, previous } = lastNDays(7);
   const chartRange = { start: daysAgo(30), end: daysAgo(1) };
@@ -26,18 +28,18 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
       totalsByClient("gsc", lagRange(previous), ids),
       totalsByClient("ga4", current, ids),
       totalsByClient("ga4", previous, ids),
-      dailySeries(null, ["meta", "google_ads"], chartRange),
+      dailySeries(scoped.length ? scoped[0].id : null, ["meta", "google_ads"], chartRange, ids),
       db
         .select({ id: alerts.id, message: alerts.message, severity: alerts.severity, day: alerts.day, client: clients.name, clientId: clients.id })
         .from(alerts)
         .innerJoin(clients, eq(alerts.clientId, clients.id))
-        .where(eq(alerts.resolved, false))
+        .where(and(eq(alerts.resolved, false), inArray(alerts.clientId, ids.length ? ids : ["00000000-0000-0000-0000-000000000000"])))
         .orderBy(desc(alerts.createdAt))
         .limit(6),
-      db.select({ n: count() }).from(reports).where(eq(reports.status, "draft")),
-      db.select({ n: count() }).from(socialPosts).where(eq(socialPosts.status, "draft")),
-      db.select({ n: count() }).from(contentIdeas).where(and(eq(contentIdeas.status, "new"))),
-      db.select().from(jobRuns).orderBy(desc(jobRuns.startedAt)).limit(5),
+      db.select({ n: count() }).from(reports).where(and(eq(reports.status, "draft"), inArray(reports.clientId, ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]))),
+      db.select({ n: count() }).from(socialPosts).where(and(eq(socialPosts.status, "draft"), inArray(socialPosts.clientId, ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]))),
+      db.select({ n: count() }).from(contentIdeas).where(and(eq(contentIdeas.status, "new"), inArray(contentIdeas.clientId, ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]))),
+      selected ? Promise.resolve([]) : db.select().from(jobRuns).orderBy(desc(jobRuns.startedAt)).limit(5),
     ]);
 
   const sum = (m: Map<string, ReturnType<typeof emptyTotals>>) => [...m.values()].reduce(addTotals, emptyTotals());
@@ -49,6 +51,9 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
     <>
       <PageHeader title="Dashboard" description={`${scoped.length ? scoped[0].name : "All active clients"} · last 7 days vs previous 7 days`} />
       <Flash sp={sp} />
+      {baseline && !google?.refreshToken && <div className="mb-5 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+        Search Console baseline through {baseline} is loaded for your three brands. <Link href="/settings" className="font-medium underline">Connect Google in Settings</Link> to refresh Search Console and start GA4 syncing. Ads data needs its account connection too.
+      </div>}
 
       {!list.length ? (
         <Card>
@@ -59,7 +64,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
         </Card>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-4 xl:grid-cols-3 2xl:grid-cols-5">
             <Stat label="Ad spend" value={money(A.spend, cur)} cur={A.spend} prev={Ap.spend} />
             <Stat label="Leads / conversions" value={num(A.leads, 1)} cur={A.leads} prev={Ap.leads} />
             <Stat label="Blended CPL" value={money(derived(A).cpl, cur)} cur={derived(A).cpl} prev={derived(Ap).cpl} invert />
@@ -84,7 +89,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
                 <QueueItem href="/content" label="New content / SEO tasks" n={newIdeas.n} />
                 <QueueItem href="/alerts" label="Open alerts" n={openAlerts.length} />
               </ul>
-              <div className="mt-5 border-t border-gray-100 pt-4">
+              {!selected && <div className="mt-5 border-t border-gray-100 pt-4">
                 <div className="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">Latest automation runs</div>
                 {runs.length ? (
                   <ul className="space-y-1.5 text-xs">
@@ -98,7 +103,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
                 ) : (
                   <p className="text-xs text-gray-400">No runs yet — see <Link href="/automation" className="link">Automation</Link>.</p>
                 )}
-              </div>
+              </div>}
             </Card>
           </div>
 

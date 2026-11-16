@@ -1,20 +1,21 @@
-import { isConfigured } from "./settings";
+import { getAiConfig, aiReady } from "./service-config";
 
 /**
  * OpenAI-compatible chat client. Works with OpenRouter (default), OpenAI,
  * Groq, or Gemini's OpenAI-compatible endpoint — set AI_BASE_URL / AI_MODEL.
  */
 export async function aiComplete(system: string, user: string, opts: { json?: boolean; maxTokens?: number } = {}) {
-  if (!isConfigured.ai()) throw new Error("AI is not configured (set AI_API_KEY)");
-  const base = (process.env.AI_BASE_URL || "https://openrouter.ai/api/v1").replace(/\/$/, "");
+  const config = await getAiConfig();
+  if (!aiReady(config)) throw new Error("AI is not configured. Add your API key in Settings.");
+  const base = config.baseUrl.replace(/\/$/, "");
   const res = await fetch(`${base}/chat/completions`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${process.env.AI_API_KEY}`,
+      Authorization: `Bearer ${config.apiKey}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: process.env.AI_MODEL || "google/gemini-2.5-flash",
+      model: config.model,
       messages: [
         { role: "system", content: system },
         { role: "user", content: user },
@@ -24,6 +25,7 @@ export async function aiComplete(system: string, user: string, opts: { json?: bo
       ...(opts.json ? { response_format: { type: "json_object" } } : {}),
     }),
     cache: "no-store",
+    signal: AbortSignal.timeout(60000),
   });
   if (!res.ok) throw new Error(`AI request failed: ${res.status} ${(await res.text()).slice(0, 200)}`);
   const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };

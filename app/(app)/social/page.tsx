@@ -1,3 +1,5 @@
+import Link from "@/components/client-link";
+import { ClientField } from "@/components/client-field";
 import { and, asc, desc, eq, gte, inArray } from "drizzle-orm";
 import { format, addDays, startOfDay, isSameDay } from "date-fns";
 import { db, socialPosts, clients, type SocialPost } from "@/lib/db";
@@ -14,9 +16,9 @@ export default async function SocialPage({ searchParams }: { searchParams: SP })
   const sp = await searchParams;
   const options = await clientOptions();
   const client = await findClient(await selectedClientId(sp));
-  const editing = one(sp.edit) ? await db.query.socialPosts.findFirst({ where: eq(socialPosts.id, one(sp.edit)!) }) : null;
+  const editing = one(sp.edit) && /^[0-9a-f-]{36}$/i.test(one(sp.edit)!) ? await db.query.socialPosts.findFirst({ where: and(eq(socialPosts.id, one(sp.edit)!), client ? eq(socialPosts.clientId, client.id) : undefined) }) : null;
   const filter = client ? eq(socialPosts.clientId, client.id) : undefined;
-  const here = client ? `/social?client=${client.id}` : "/social";
+  const here = client ? `/social?client=${client.id}` : "/social?client=";
 
   const select = db
     .select({ post: socialPosts, clientName: clients.name })
@@ -39,12 +41,12 @@ export default async function SocialPage({ searchParams }: { searchParams: SP })
       <PageHeader title="Social Planner" description="Write or AI-generate posts, approve them, and they publish to Facebook & Instagram on schedule." />
       <Flash sp={sp} />
 
-      <div className="mb-6 grid grid-cols-7 gap-2">
+      <div className="planner-week mb-6 grid grid-cols-7 gap-2">
         {week.map((d) => {
           const items = scheduled.filter((s) => s.post.scheduledAt && isSameDay(s.post.scheduledAt, d));
           return (
-            <div key={d.toISOString()} className="min-h-24 rounded-xl border border-gray-200 bg-white p-2.5">
-              <div className="text-xs font-semibold text-gray-500">{format(d, "EEE d")}</div>
+            <div key={d.toISOString()} className="calendar-day min-h-28 rounded-2xl border border-slate-200/70 bg-white/80 p-3">
+              <div className="text-xs font-semibold text-gray-500"><span className="block text-[10px] uppercase tracking-wider">{format(d, "EEE")}</span><span className="mt-1 block text-xl font-semibold text-slate-800">{format(d, "d")}</span></div>
               <ul className="mt-1.5 space-y-1">
                 {items.map(({ post, clientName }) => (
                   <li key={post.id} className="truncate rounded bg-blue-50 px-1.5 py-0.5 text-[11px] text-blue-800" title={post.content}>
@@ -59,10 +61,10 @@ export default async function SocialPage({ searchParams }: { searchParams: SP })
 
       <div className="grid gap-6 xl:grid-cols-2">
         <Card title={editing ? "Edit post" : "Compose post"}>
-          <form action={savePost} className="space-y-3">
+          <form key={`${client?.id ?? "all"}:${editing?.id ?? "new"}`} action={savePost} className="space-y-3">
             {editing && <input type="hidden" name="id" value={editing.id} />}
             <input type="hidden" name="returnTo" value={here} />
-            <ClientSelect name="clientId" options={options} value={defaultClient} />
+            <ClientField options={options} clientId={client?.id} value={defaultClient} />
             <Field label="Post text">
               <textarea name="content" rows={6} required defaultValue={editing?.content} className="input" placeholder="Hook line…" />
             </Field>
@@ -89,12 +91,12 @@ export default async function SocialPage({ searchParams }: { searchParams: SP })
         </Card>
 
         <Card title="✨ AI post generator">
-          {!isConfigured.ai() ? (
-            <Empty title="AI not configured">Set AI_API_KEY in your environment to generate posts.</Empty>
+          {!(await isConfigured.ai()) ? (
+            <Empty title="AI not configured">Add your AI API key in Settings to generate posts.</Empty>
           ) : (
             <form action={aiGeneratePosts} className="space-y-3">
               <input type="hidden" name="returnTo" value={here} />
-              <ClientSelect name="clientId" options={options} value={client?.id ?? ""} />
+              <ClientField options={options} clientId={client?.id} />
               <Field label="Repurpose a URL" hint="Blog post, product page, case study — AI reads it and writes posts.">
                 <input name="url" type="url" className="input" placeholder="https://client.com/blog/new-article" />
               </Field>
@@ -118,17 +120,6 @@ export default async function SocialPage({ searchParams }: { searchParams: SP })
       <PostSection title="Scheduled" posts={scheduled} here={here} empty="Nothing scheduled." />
       <PostSection title="Published (30 days)" posts={recent} here={here} empty="Nothing published yet." />
     </>
-  );
-}
-
-function ClientSelect({ name, options, value }: { name: string; options: { id: string; name: string }[]; value: string }) {
-  return (
-    <Field label="Client">
-      <select name={name} defaultValue={value} required className="input">
-        <option value="">Select client…</option>
-        {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-      </select>
-    </Field>
   );
 }
 
@@ -183,7 +174,7 @@ function PostSection({ title, posts, here, empty }: { title: string; posts: { po
                   )}
                   {post.status === "scheduled" && <SubmitButton name="action" value="unschedule" className="btn btn-sm">Unschedule</SubmitButton>}
                   <SubmitButton name="action" value="publish" className="btn btn-sm" confirm="Publish now?">Publish now</SubmitButton>
-                  <a href={`/social?edit=${post.id}`} className="btn btn-sm">Edit</a>
+                  <Link href={`${here}${here.includes("?") ? "&" : "?"}edit=${post.id}`} className="btn btn-sm">Edit</Link>
                   <SubmitButton name="action" value="delete" className="btn-danger btn-sm" confirm="Delete this post?">Delete</SubmitButton>
                 </form>
               )}

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/client-link";
 import { change, cn } from "@/lib/format";
 
 export function PageHeader({
@@ -13,8 +13,8 @@ export function PageHeader({
   return (
     <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        {description && <p className="mt-1 text-sm text-gray-500">{description}</p>}
+        <h1 className="text-3xl font-semibold tracking-tight text-slate-900 sm:text-[34px]">{title}</h1>
+        {description && <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-500">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -35,14 +35,14 @@ export function Card({
   padded?: boolean;
 }) {
   return (
-    <section className={cn("rounded-xl border border-gray-200 bg-white shadow-sm", className)}>
+    <section className={cn("hub-card rounded-2xl border border-slate-200/80 bg-white", className)}>
       {(title || actions) && (
-        <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-3">
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-6 py-4">
           <h2 className="text-sm font-semibold text-gray-800">{title}</h2>
           {actions && <div className="flex items-center gap-2">{actions}</div>}
         </div>
       )}
-      <div className={padded ? "p-5" : ""}>{children}</div>
+      <div className={padded ? "p-5 sm:p-6" : ""}>{children}</div>
     </section>
   );
 }
@@ -53,7 +53,7 @@ export function Delta({ cur, prev, invert = false }: { cur: number; prev: number
   if (Math.abs(c) < 0.5) return <span className="text-xs text-gray-400">±0%</span>;
   const good = invert ? c < 0 : c > 0;
   return (
-    <span className={cn("text-xs font-semibold", good ? "text-emerald-600" : "text-red-600")}>
+    <span className={cn("shrink-0 whitespace-nowrap text-xs font-semibold", good ? "text-emerald-600" : "text-red-600")}>
       {c > 0 ? "▲" : "▼"} {Math.abs(c).toFixed(1)}%
     </span>
   );
@@ -75,10 +75,10 @@ export function Stat({
   hint?: string;
 }) {
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+    <div className="stat-card rounded-2xl border border-slate-200/80 bg-white p-5">
       <div className="text-xs font-medium uppercase tracking-wide text-gray-500">{label}</div>
       <div className="mt-1.5 text-2xl font-semibold tabular-nums">{value}</div>
-      <div className="mt-1 flex items-center gap-2">
+      <div className="mt-1 flex flex-wrap items-center gap-2">
         {cur !== undefined && prev !== undefined && <Delta cur={cur} prev={prev} invert={invert} />}
         {hint && <span className="text-xs text-gray-400">{hint}</span>}
       </div>
@@ -125,7 +125,7 @@ export const statusTone = (s: string): keyof typeof tones =>
 
 export function Empty({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
-    <div className="rounded-lg border border-dashed border-gray-300 px-6 py-10 text-center">
+    <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-6 py-10 text-center">
       <p className="text-sm font-medium text-gray-700">{title}</p>
       {children && <div className="mt-2 text-sm text-gray-500">{children}</div>}
     </div>
@@ -169,13 +169,13 @@ export function Flash({ sp }: { sp: { ok?: string | string[]; error?: string | s
 
 export function Tabs({ items, active }: { items: { href: string; label: string; key: string }[]; active: string }) {
   return (
-    <div className="mb-5 flex gap-1 border-b border-gray-200">
+    <div className="mb-5 flex gap-1 overflow-x-auto border-b border-gray-200">
       {items.map((t) => (
         <Link
           key={t.key}
           href={t.href}
           className={cn(
-            "-mb-px border-b-2 px-3 py-2 text-sm font-medium",
+            "-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium",
             t.key === active ? "border-indigo-600 text-indigo-700" : "border-transparent text-gray-500 hover:text-gray-800",
           )}
         >

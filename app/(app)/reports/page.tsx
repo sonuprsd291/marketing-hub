@@ -1,4 +1,5 @@
-import Link from "next/link";
+import { ClientField } from "@/components/client-field";
+import Link from "@/components/client-link";
 import { desc, eq, and } from "drizzle-orm";
 import { db, reports, clients } from "@/lib/db";
 import { clientOptions, findClient, one, selectedClientId, type SP } from "@/lib/queries";
@@ -29,14 +30,9 @@ export default async function ReportsPage({ searchParams }: { searchParams: SP }
       <Flash sp={sp} />
       <Card title="Generate a report" className="mb-6">
         <form action={createReport} className="flex flex-wrap items-end gap-3">
-          <input type="hidden" name="returnTo" value="/reports" />
+          <input type="hidden" name="returnTo" value={client ? `/reports?client=${client.id}` : "/reports?client="} />
           <div className="w-64">
-            <Field label="Client">
-              <select name="clientId" required defaultValue={client?.id ?? ""} className="input">
-                <option value="">Select client…</option>
-                {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-              </select>
-            </Field>
+            <ClientField options={options} clientId={client?.id} />
           </div>
           <div className="w-48">
             <Field label="Type">
@@ -52,7 +48,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: SP }
 
       <div className="mb-3 flex gap-2 text-sm">
         {[["", "All"], ["draft", "Awaiting approval"], ["sent", "Sent"], ["failed", "Failed"]].map(([k, l]) => (
-          <Link key={k} href={`/reports?${new URLSearchParams({ ...(client ? { client: client.id } : {}), ...(k ? { status: k } : {}) })}`} className={status === k || (!status && !k) ? "btn-primary btn-sm" : "btn btn-sm"}>
+          <Link key={k} href={`/reports?${new URLSearchParams({ ...({ client: client?.id ?? "" }), ...(k ? { status: k } : {}) })}`} className={status === k || (!status && !k) ? "btn-primary btn-sm" : "btn btn-sm"}>
             {l}
           </Link>
         ))}
@@ -71,7 +67,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: SP }
                   {r.error && <div className="mt-1 max-w-xs truncate text-xs text-red-600" title={r.error}>{r.error}</div>}
                 </td>
                 <td className="text-xs text-gray-500">{prettyDate(r.createdAt)}</td>
-                <td className="text-right"><Link href={`/reports/${r.id}`} className="link">Open →</Link></td>
+                <td className="text-right"><Link href={`/reports/${r.id}?client=${r.clientId}`} className="link">Open →</Link></td>
               </tr>
             ))}
           </Table>

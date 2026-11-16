@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/client-link";
 import { and, desc, eq } from "drizzle-orm";
 import { db, alerts, clients } from "@/lib/db";
 import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
@@ -11,7 +11,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: SP })
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
   const showResolved = one(sp.view) === "resolved";
-  const base: Record<string, string> = client ? { client: client.id } : {};
+  const base: Record<string, string> = { client: client?.id ?? "" };
   const here = `/alerts?${new URLSearchParams({ ...base, ...(showResolved ? { view: "resolved" } : {}) })}`;
 
   const list = await db

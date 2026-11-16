@@ -1,9 +1,11 @@
+import { googleAssets } from "@/lib/asset-discovery";
 import type { Client } from "@/lib/db";
 import { saveClient } from "@/app/(app)/actions";
 import { Card, Field } from "./ui";
 import { SubmitButton } from "./client-widgets";
 
-export function ClientForm({ client }: { client?: Client }) {
+export async function ClientForm({ client }: { client?: Client }) {
+  const assets = await googleAssets();
   const c = client;
   const th = c?.thresholds ?? {};
   return (
@@ -46,20 +48,24 @@ export function ClientForm({ client }: { client?: Client }) {
 
       <Card title="Connections">
         <p className="mb-4 text-xs text-gray-500">
-          Leave blank to skip a channel. Connect your agency Google & Meta accounts in Settings first — Settings also lists the IDs you have access to.
+          Leave blank to skip a channel. Connect your agency Google & Meta accounts in Settings first — choose from the available Google properties below, or enter an ID manually.
         </p>
+        {assets?.errors.length ? <p className="mb-3 text-xs text-amber-700">Some Google accounts could not be loaded. Check Settings for details, or enter the property ID manually.</p> : null}
+        <datalist id="google-gsc-properties">{assets?.sites.map(x => <option key={x.siteUrl} value={x.siteUrl}>{x.permissionLevel}</option>)}</datalist>
+        <datalist id="google-ga4-properties">{assets?.properties.map(x => <option key={x.id} value={x.id}>{x.name} · {x.account}</option>)}</datalist>
+        <datalist id="google-ads-accounts">{assets?.ads.filter(x => !x.manager).map(x => <option key={x.id} value={x.id}>{x.name} · {x.currency}</option>)}</datalist>
         <div className="grid gap-4 md:grid-cols-2">
           <Field label="Search Console property" hint="Exactly as in GSC: https://example.com/ or sc-domain:example.com">
-            <input name="gscSiteUrl" defaultValue={c?.gscSiteUrl ?? ""} className="input" />
+            <input list="google-gsc-properties" name="gscSiteUrl" defaultValue={c?.gscSiteUrl ?? ""} className="input" />
           </Field>
           <Field label="GA4 property ID" hint="Numeric, from GA4 Admin → Property details">
-            <input name="ga4PropertyId" defaultValue={c?.ga4PropertyId ?? ""} className="input" placeholder="123456789" />
+            <input list="google-ga4-properties" name="ga4PropertyId" defaultValue={c?.ga4PropertyId ?? ""} className="input" placeholder="123456789" />
           </Field>
           <Field label="Meta ad account ID" hint="Numbers only (act_ prefix optional)">
             <input name="metaAdAccountId" defaultValue={c?.metaAdAccountId ?? ""} className="input" />
           </Field>
           <Field label="Google Ads customer ID" hint="123-456-7890">
-            <input name="googleAdsCustomerId" defaultValue={c?.googleAdsCustomerId ?? ""} className="input" />
+            <input list="google-ads-accounts" name="googleAdsCustomerId" defaultValue={c?.googleAdsCustomerId ?? ""} className="input" />
           </Field>
           <Field label="Facebook Page ID" hint="For publishing posts">
             <input name="facebookPageId" defaultValue={c?.facebookPageId ?? ""} className="input" />

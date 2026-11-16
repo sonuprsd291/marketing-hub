@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/client-link";
 import { isNotNull } from "drizzle-orm";
 import { db, clients } from "@/lib/db";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";

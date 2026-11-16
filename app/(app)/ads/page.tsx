@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/client-link";
 import { eq, or, isNotNull } from "drizzle-orm";
 import { db, clients, campaignStats } from "@/lib/db";
 import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
@@ -14,7 +14,7 @@ export default async function AdsPage({ searchParams }: { searchParams: SP }) {
   const days = one(sp.range) === "30" ? 30 : 7;
   const client = await findClient(await selectedClientId(sp));
   const { current, previous } = lastNDays(days);
-  const qs = (r: number) => `/ads?${new URLSearchParams({ ...(client ? { client: client.id } : {}), range: String(r) })}`;
+  const qs = (r: number) => `/ads?${new URLSearchParams({ ...({ client: client?.id ?? "" }), range: String(r) })}`;
 
   const header = (
     <>

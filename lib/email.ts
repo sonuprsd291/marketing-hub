@@ -1,23 +1,38 @@
 import nodemailer from "nodemailer";
-import { isConfigured } from "./settings";
+import { getEmailConfig, emailReady } from "./service-config";
 
-let transporter: ReturnType<typeof nodemailer.createTransport> | null = null;
+async function configuredTransport() {
+  const config = await getEmailConfig();
+  if (!emailReady(config)) throw new Error("Email is not configured. Add your email delivery details in Settings.");
+  // Build from the current settings so saving a new password or host takes effect immediately.
+  const transporter = nodemailer.createTransport({
+    host: config.host,
+    port: config.port,
+    secure: config.port === 465,
+    auth: { user: config.user, pass: config.password },
+    connectionTimeout: 15000,
+    greetingTimeout: 15000,
+    socketTimeout: 30000,
+  });
+  return { config, transporter };
+}
+
+export async function verifyEmailConnection() {
+  const { transporter } = await configuredTransport();
+  try {
+    await transporter.verify();
+  } finally {
+    transporter.close();
+  }
+}
 
 export async function sendEmail(opts: { to: string | string[]; subject: string; html: string; text?: string }) {
-  if (!isConfigured.smtp()) throw new Error("Email is not configured (set SMTP_* env vars)");
-  transporter ??= nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
-    port: Number(process.env.SMTP_PORT || 587),
-    secure: Number(process.env.SMTP_PORT) === 465,
-    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
-  });
-  await transporter.sendMail({
-    from: process.env.SMTP_FROM || process.env.SMTP_USER,
-    to: opts.to,
-    subject: opts.subject,
-    html: opts.html,
-    text: opts.text,
-  });
+  const { config, transporter } = await configuredTransport();
+  try {
+    await transporter.sendMail({ from: config.from, ...opts });
+  } finally {
+    transporter.close();
+  }
 }
 
 export const parseEmails = (s: string | null | undefined) =>

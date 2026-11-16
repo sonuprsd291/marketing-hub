@@ -1,5 +1,9 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
+
+const subscribeMotion = (cb: () => void) => { const m = window.matchMedia("(prefers-reduced-motion: reduce)"); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); };
+
 import {
   ResponsiveContainer,
   ComposedChart,
@@ -15,6 +19,7 @@ import {
 export type Series = { key: string; label: string; color: string; type?: "line" | "bar"; axis?: "left" | "right" };
 
 export function TrendChart({ data, series, height = 260 }: { data: Record<string, number | string>[]; series: Series[]; height?: number }) {
+  const reduceMotion = useSyncExternalStore(subscribeMotion, () => window.matchMedia("(prefers-reduced-motion: reduce)").matches, () => true);
   const hasRight = series.some((s) => s.axis === "right");
   return (
     <div style={{ height }}>
@@ -30,9 +35,9 @@ export function TrendChart({ data, series, height = 260 }: { data: Record<string
           <Legend wrapperStyle={{ fontSize: 12 }} />
           {series.map((s) =>
             s.type === "bar" ? (
-              <Bar key={s.key} yAxisId={s.axis ?? "left"} dataKey={s.key} name={s.label} fill={s.color} radius={[3, 3, 0, 0]} maxBarSize={18} />
+              <Bar isAnimationActive={!reduceMotion} animationDuration={300} key={s.key} yAxisId={s.axis ?? "left"} dataKey={s.key} name={s.label} fill={s.color} radius={[3, 3, 0, 0]} maxBarSize={18} />
             ) : (
-              <Line key={s.key} yAxisId={s.axis ?? "left"} type="monotone" dataKey={s.key} name={s.label} stroke={s.color} strokeWidth={2} dot={false} />
+              <Line isAnimationActive={!reduceMotion} animationDuration={300} key={s.key} yAxisId={s.axis ?? "left"} type="monotone" dataKey={s.key} name={s.label} stroke={s.color} strokeWidth={2} dot={false} />
             ),
           )}
         </ComposedChart>

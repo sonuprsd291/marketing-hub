@@ -111,12 +111,13 @@ async function publishOne(c: Client, platform: Platform, post: SocialPost) {
 /** Publish every scheduled post whose time has come. */
 export async function publishDuePosts() {
   const due = await db
-    .select()
+    .select({ post: socialPosts })
     .from(socialPosts)
-    .where(and(eq(socialPosts.status, "scheduled"), lte(socialPosts.scheduledAt, new Date())));
+    .innerJoin(clients, eq(clients.id, socialPosts.clientId))
+    .where(and(eq(clients.active, true), eq(socialPosts.status, "scheduled"), lte(socialPosts.scheduledAt, new Date())));
   const out = { published: 0, failed: 0 };
-  for (const p of due) {
-    const r = await publishPost(p);
+  for (const { post } of due) {
+    const r = await publishPost(post);
     if (r.status === "published") out.published++;
     else out.failed++;
   }
