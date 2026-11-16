@@ -8,6 +8,20 @@
       "when": 1794775715507,
       "tag": "0000_careless_skreet",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1794831355138,
+      "tag": "0001_spotty_frank_castle",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794833287885,
+      "tag": "0002_large_ulik",
+      "breakpoints": true
     }
   ]
 }

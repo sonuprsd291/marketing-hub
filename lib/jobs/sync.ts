@@ -1,3 +1,4 @@
+import { syncStoreOrders } from "../site-connections";
 import { and, eq, sql } from "drizzle-orm";
 import { db, metricsDaily, keywordStats, pageStats, campaignStats, clients, type Client } from "../db";
 import { daysAgo } from "../dates";
@@ -9,7 +10,7 @@ const HISTORY_DAYS = 60;
 
 type DailyRow = Partial<Omit<typeof metricsDaily.$inferInsert, "clientId" | "source">> & { date: string };
 
-async function upsertDaily(clientId: string, source: Source, rows: DailyRow[]) {
+export async function upsertDaily(clientId: string, source: Source, rows: DailyRow[]) {
   for (let i = 0; i < rows.length; i += 200) {
     const chunk = rows.slice(i, i + 200).map((r) => ({ clientId, source, ...r }));
     if (!chunk.length) continue;
@@ -28,6 +29,8 @@ async function upsertDaily(clientId: string, source: Source, rows: DailyRow[]) {
           spend: sql`excluded.spend`,
           leads: sql`excluded.leads`,
           revenue: sql`excluded.revenue`,
+          purchases: sql`excluded.purchases`,
+          purchaseRevenue: sql`excluded.purchase_revenue`,
         },
       });
   }
@@ -113,7 +116,7 @@ export async function syncGa4(c: Client) {
   await upsertDaily(
     c.id,
     "ga4",
-    rows.map((r) => ({ date: r.date, sessions: r.sessions, users: r.users, conversions: r.keyEvents, revenue: r.revenue })),
+    rows.map((r) => ({ date: r.date, sessions: r.sessions, users: r.users, conversions: r.keyEvents, revenue: r.revenue, purchases: r.purchases, purchaseRevenue: r.purchaseRevenue })),
   );
   return `${rows.length} days`;
 }
@@ -132,6 +135,8 @@ export async function syncMeta(c: Client) {
       leads: r.leads,
       conversions: r.purchases,
       revenue: r.revenue,
+      purchases: r.purchases,
+      purchaseRevenue: r.revenue,
     })),
   );
   const campaigns = await metaCampaignInsights(c.metaAdAccountId, daysAgo(7), daysAgo(1));
@@ -149,22 +154,40 @@ export async function syncMeta(c: Client) {
       clicks: r.clicks,
       leads: r.leads,
       revenue: r.revenue,
+      purchases: r.purchases,
+      purchaseRevenue: r.revenue,
     })),
   );
   return `${daily.length} days, ${campaigns.length} campaigns`;
 }
 
+/** Restrict ecommerce results to purchase conversion actions, never all key events. */
+export async function googlePurchaseRows(customerId: string, start: string, end: string, level: "campaign" | "daily") {
+  const rows = await googleAdsSearch(customerId,
+    `SELECT ${level === "campaign" ? "campaign.id" : "segments.date"}, segments.conversion_action_category, metrics.conversions, metrics.conversions_value
+     FROM ${level === "campaign" ? "campaign" : "customer"}
+     WHERE segments.date BETWEEN '${start}' AND '${end}' AND segments.conversion_action_category = 'PURCHASE'`);
+  const grouped = new Map<string, {purchases: number; purchaseRevenue: number}>();
+  for (const row of rows) {
+    const key = level === "campaign" ? String(row.campaign?.id) : row.segments!.date!;
+    const old = grouped.get(key) ?? {purchases: 0, purchaseRevenue: 0};
+    const m = adsMetrics(row.metrics);
+    grouped.set(key, {purchases: old.purchases + m.conversions, purchaseRevenue: old.purchaseRevenue + m.revenue});
+  }
+  return grouped;
+}
 export async function googleAdsCampaigns(customerId: string, start: string, end: string) {
-  const rows = await googleAdsSearch(
-    customerId,
-    `SELECT campaign.id, campaign.name, campaign.status, metrics.cost_micros, metrics.impressions,
-            metrics.clicks, metrics.conversions, metrics.conversions_value
-     FROM campaign
-     WHERE segments.date BETWEEN '${start}' AND '${end}' AND campaign.status != 'REMOVED'`,
-  );
-  return rows
-    .map((r) => ({ campaignId: String(r.campaign?.id), name: r.campaign?.name ?? "", status: r.campaign?.status ?? null, ...adsMetrics(r.metrics) }))
-    .filter((r) => r.impressions > 0 || r.spend > 0);
+  const [rows, purchases] = await Promise.all([
+    googleAdsSearch(customerId,
+      `SELECT campaign.id, campaign.name, campaign.status, metrics.cost_micros, metrics.impressions,
+              metrics.clicks, metrics.conversions, metrics.conversions_value
+       FROM campaign
+       WHERE segments.date BETWEEN '${start}' AND '${end}' AND campaign.status != 'REMOVED'`),
+    googlePurchaseRows(customerId, start, end, "campaign"),
+  ]);
+  return rows.map(r => ({ campaignId: String(r.campaign?.id), name: r.campaign?.name ?? "", status: r.campaign?.status ?? null,
+    ...adsMetrics(r.metrics), ...(purchases.get(String(r.campaign?.id)) ?? {purchases: 0, purchaseRevenue: 0}) }))
+    .filter(r => r.impressions > 0 || r.spend > 0);
 }
 
 export async function syncGoogleAds(c: Client) {
@@ -176,13 +199,14 @@ export async function syncGoogleAds(c: Client) {
      FROM customer
      WHERE segments.date BETWEEN '${daysAgo(HISTORY_DAYS)}' AND '${daysAgo(1)}'`,
   );
+  const purchases = await googlePurchaseRows(c.googleAdsCustomerId, daysAgo(HISTORY_DAYS), daysAgo(1), "daily");
   await upsertDaily(
     c.id,
     "google_ads",
     rows.map((r) => {
       const m = adsMetrics(r.metrics);
       // Google Ads "conversions" are the lead/sale actions advertisers optimise for.
-      return { date: r.segments!.date!, spend: m.spend, impressions: m.impressions, clicks: m.clicks, leads: m.conversions, conversions: m.conversions, revenue: m.revenue };
+      return { date: r.segments!.date!, spend: m.spend, impressions: m.impressions, clicks: m.clicks, leads: m.conversions, conversions: m.conversions, revenue: m.revenue, ...(purchases.get(r.segments!.date!) ?? {purchases: 0, purchaseRevenue: 0}) };
     }),
   );
   const campaigns = await googleAdsCampaigns(c.googleAdsCustomerId, daysAgo(7), daysAgo(1));
@@ -200,6 +224,8 @@ export async function syncGoogleAds(c: Client) {
       clicks: r.clicks,
       leads: r.conversions,
       revenue: r.revenue,
+      purchases: r.purchases,
+      purchaseRevenue: r.purchaseRevenue,
     })),
   );
   return `${rows.length} days, ${campaigns.length} campaigns`;
@@ -214,6 +240,8 @@ export async function syncClient(c: Client): Promise<SyncResult[]> {
     ["ga4", syncGa4],
     ["meta", syncMeta],
     ["google_ads", syncGoogleAds],
+    ["shopify", (c) => syncStoreOrders(c, "shopify")],
+    ["woocommerce", (c) => syncStoreOrders(c, "woocommerce")],
   ];
   const results: SyncResult[] = [];
   for (const [source, fn] of tasks) {

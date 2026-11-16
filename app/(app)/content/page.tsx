@@ -6,7 +6,8 @@ import { isConfigured } from "@/lib/settings";
 import { prettyDate } from "@/lib/dates";
 import { PageHeader, Card, Badge, statusTone, Empty, Flash, Field, Tabs } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
-import { generateIdeas, createAdCopy, setIdeaStatus, ideaToPost } from "../actions";
+import { generateIdeas, createAdCopy, setIdeaStatus, ideaToPost, sendIdeaToSite } from "../actions";
+import { siteConnections } from "@/lib/db";
 
 const TYPE_LABEL: Record<string, string> = {
   ctr_fix: "Title & meta fix",
@@ -38,6 +39,9 @@ export default async function ContentPage({ searchParams }: { searchParams: SP }
     )
     .orderBy(desc(contentIdeas.createdAt))
     .limit(100);
+
+  const sites = await db.select({ clientId: siteConnections.clientId, provider: siteConnections.provider }).from(siteConnections);
+  const hasSite = (clientId: string, p: string) => sites.some((x) => x.clientId === clientId && x.provider === p);
 
   return (
     <>
@@ -123,7 +127,18 @@ export default async function ContentPage({ searchParams }: { searchParams: SP }
                 {idea.status !== "dismissed" && idea.status !== "done" && <SubmitButton name="status" value="dismissed" className="btn btn-sm">Dismiss</SubmitButton>}
                 {view === "done" && <SubmitButton name="status" value="new" className="btn btn-sm">Reopen</SubmitButton>}
                 <SubmitButton className="btn btn-sm" formAction={ideaToPost}>→ Social draft</SubmitButton>
+                {(idea.type === "blog" || idea.type === "refresh") && hasSite(idea.clientId, "wordpress") && (
+                  <SubmitButton className="btn btn-sm" name="site" value="wordpress" formAction={sendIdeaToSite} pendingText="Sending…">→ WordPress draft</SubmitButton>
+                )}
+                {idea.type === "blog" && hasSite(idea.clientId, "shopify") && (
+                  <SubmitButton className="btn btn-sm" name="site" value="shopify" formAction={sendIdeaToSite} pendingText="Sending…">→ Shopify blog draft</SubmitButton>
+                )}
               </form>
+              {(idea.data as { sentTo?: { provider: string; url: string } }).sentTo && (
+                <a href={(idea.data as { sentTo: { url: string } }).sentTo.url} target="_blank" className="link mt-2 inline-block text-xs">
+                  Draft created in {(idea.data as { sentTo: { provider: string } }).sentTo.provider} — open to review →
+                </a>
+              )}
             </Card>
           ))}
         </div>

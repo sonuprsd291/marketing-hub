@@ -1,3 +1,5 @@
+import { EcommerceDashboard } from "@/components/ecommerce-dashboard";
+import { isEcommerce, reportingFor, type ReportingConfig } from "@/lib/client-reporting";
 import { getSetting, getIntegration } from "@/lib/settings";
 import Link from "@/components/client-link";
 import { and, count, desc, eq, inArray } from "drizzle-orm";
@@ -14,6 +16,8 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
   const [all, baseline, google] = await Promise.all([activeClients(), getSetting("trial_search_baseline"), getIntegration("google")]);
   const selected = await selectedClientId(sp);
   const chosen = await findClient(selected);
+  if (chosen && isEcommerce(chosen)) return <EcommerceDashboard client={chosen} sp={sp} />;
+  const show = (section: ReportingConfig["sections"][number]) => !chosen || reportingFor(chosen).sections.includes(section);
   const scoped = chosen ? [chosen] : [];
   const list = selected ? scoped : all;
   const ids = list.map((c) => c.id);
@@ -65,15 +69,15 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
       ) : (
         <>
           <div className="grid grid-cols-2 gap-4 xl:grid-cols-3 2xl:grid-cols-5">
-            <Stat label="Ad spend" value={money(A.spend, cur)} cur={A.spend} prev={Ap.spend} />
-            <Stat label="Leads / conversions" value={num(A.leads, 1)} cur={A.leads} prev={Ap.leads} />
-            <Stat label="Blended CPL" value={money(derived(A).cpl, cur)} cur={derived(A).cpl} prev={derived(Ap).cpl} invert />
-            <Stat label="Organic clicks" value={num(S.clicks)} cur={S.clicks} prev={Sp.clicks} hint="GSC, 2-day lag" />
-            <Stat label="Website sessions" value={num(G.sessions)} cur={G.sessions} prev={Gp.sessions} />
+{show("paid_ads") && <Stat label="Ad spend" value={money(A.spend, cur)} cur={A.spend} prev={Ap.spend} />}
+{show("paid_ads") && <Stat label="Leads / conversions" value={num(A.leads, 1)} cur={A.leads} prev={Ap.leads} />}
+{show("paid_ads") && <Stat label="Blended CPL" value={money(derived(A).cpl, cur)} cur={derived(A).cpl} prev={derived(Ap).cpl} invert />}
+{show("seo") && <Stat label="Organic clicks" value={num(S.clicks)} cur={S.clicks} prev={Sp.clicks} hint="GSC, 2-day lag" />}
+{show("analytics") && <Stat label="Website sessions" value={num(G.sessions)} cur={G.sessions} prev={Gp.sessions} />}
           </div>
 
-          <div className="mt-6 grid gap-6 xl:grid-cols-3">
-            <Card title="Ad spend & leads — last 30 days" className="xl:col-span-2">
+          <div className={show("paid_ads") ? "mt-6 grid gap-6 xl:grid-cols-3" : "mt-6 grid gap-6"}>
+            {show("paid_ads") && <Card title="Ad spend & leads — last 30 days" className="xl:col-span-2">
               <TrendChart
                 data={toChart(series, chartRange, { spend: (t) => t.spend, leads: (t) => t.leads })}
                 series={[
@@ -81,7 +85,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
                   { key: "leads", label: "Leads", color: "#10b981", axis: "right" },
                 ]}
               />
-            </Card>
+            </Card>}
             <Card title="Needs your attention">
               <ul className="space-y-3 text-sm">
                 <QueueItem href="/reports" label="Reports waiting for approval" n={draftReports.n} />
@@ -107,8 +111,8 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
             </Card>
           </div>
 
-          <Card title="Clients" className="mt-6" padded={false}>
-            <Table head={["Client", "Ad spend", "Leads", "CPL", "Organic clicks", "Sessions", "Last sync"]} align={["left", "right", "right", "right", "right", "right", "right"]}>
+          {!chosen && <Card title="Clients" className="mt-6" padded={false}>
+            <Table head={["Client", "Ad spend", "Results", "Cost / result", "Organic clicks", "Sessions", "Last sync"]} align={["left", "right", "right", "right", "right", "right", "right"]}>
               {list.map((c) => {
                 const a = adsCur.get(c.id) ?? emptyTotals();
                 const ap = adsPrev.get(c.id) ?? emptyTotals();
@@ -116,12 +120,14 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
                 const spv = seoPrev.get(c.id) ?? emptyTotals();
                 const g = gaCur.get(c.id) ?? emptyTotals();
                 const gp = gaPrev.get(c.id) ?? emptyTotals();
+                const results = isEcommerce(c) ? a.purchases : a.leads;
+                const oldResults = isEcommerce(c) ? ap.purchases : ap.leads;
                 return (
                   <tr key={c.id} className="hover:bg-gray-50">
                     <td><Link href={`/clients/${c.id}`} className="font-medium hover:text-indigo-600">{c.name}</Link></td>
                     <td className="text-right tabular-nums">{money(a.spend, c.currency)} <Delta cur={a.spend} prev={ap.spend} /></td>
-                    <td className="text-right tabular-nums">{num(a.leads, 1)} <Delta cur={a.leads} prev={ap.leads} /></td>
-                    <td className="text-right tabular-nums">{a.leads ? money(derived(a).cpl, c.currency) : "—"}</td>
+                    <td className="text-right tabular-nums">{num(results, 1)} <span className="text-[10px] text-slate-400">{isEcommerce(c)?"purchases":"leads / conv."}</span> <Delta cur={results} prev={oldResults} /></td>
+                    <td className="text-right tabular-nums">{results ? money(a.spend/results, c.currency) : "—"}</td>
                     <td className="text-right tabular-nums">{num(s.clicks)} <Delta cur={s.clicks} prev={spv.clicks} /></td>
                     <td className="text-right tabular-nums">{num(g.sessions)} <Delta cur={g.sessions} prev={gp.sessions} /></td>
                     <td className="text-right text-xs text-gray-500">{prettyDate(c.lastSyncedAt)}</td>
@@ -129,9 +135,9 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
                 );
               })}
             </Table>
-          </Card>
+          </Card>}
 
-          <Card title="Open alerts" className="mt-6" actions={<Link href="/alerts" className="link text-xs">View all</Link>}>
+          {show("alerts") && <Card title="Open alerts" className="mt-6" actions={<Link href="/alerts" className="link text-xs">View all</Link>}>
             {openAlerts.length ? (
               <ul className="divide-y divide-gray-100 text-sm">
                 {openAlerts.map((a) => (
@@ -147,7 +153,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
             ) : (
               <p className="text-sm text-gray-500">All clear. 🎉</p>
             )}
-          </Card>
+          </Card>}
         </>
       )}
     </>

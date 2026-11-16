@@ -1,3 +1,4 @@
+import { isEcommerce, purchaseStats } from "./client-reporting";
 import type { ReportData, ChannelBlock, CampaignLine } from "./jobs/reports";
 import { derived } from "./metrics";
 import { change, money, num, pct } from "./format";
@@ -58,7 +59,18 @@ function kpiTable(title: string, rows: Row[]) {
   </table>`;
 }
 
-function adsRows(b: ChannelBlock, cur: string): Row[] {
+function adsRows(b: ChannelBlock, cur: string, ecommerce = false): Row[] {
+  if (ecommerce) {
+    const c = purchaseStats(b.cur), p = purchaseStats(b.prev);
+    const m = (n: number | null) => n === null ? "—" : money(n, cur);
+    return [
+      ["Spend",m(b.cur.spend),m(b.prev.spend),delta(b.cur.spend,b.prev.spend)],
+      ["Attributed purchases",num(b.cur.purchases,1),num(b.prev.purchases,1),delta(b.cur.purchases,b.prev.purchases)],
+      ["Purchase value",m(b.cur.purchaseRevenue),m(b.prev.purchaseRevenue),delta(b.cur.purchaseRevenue,b.prev.purchaseRevenue)],
+      ["Purchase CPA",m(c.cpa),m(p.cpa),c.cpa !== null && p.cpa !== null ? delta(c.cpa,p.cpa,true) : "—"],
+      ["Purchase ROAS",c.roas === null ? "—" : c.roas.toFixed(2)+"x",p.roas === null ? "—" : p.roas.toFixed(2)+"x",c.roas !== null && p.roas !== null ? delta(c.roas,p.roas) : "—"],
+    ];
+  }
   const c = derived(b.cur);
   const p = derived(b.prev);
   const m = (v: number) => money(v, cur);
@@ -77,16 +89,17 @@ function adsRows(b: ChannelBlock, cur: string): Row[] {
   return rows;
 }
 
-function campaignTable(campaigns: CampaignLine[], cur: string) {
+function campaignTable(campaigns: CampaignLine[], cur: string, ecommerce = false) {
+  const result = (c: CampaignLine) => ecommerce ? c.purchases ?? 0 : c.leads;
   if (!campaigns.length) return "";
   return `
   <p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">Campaigns</p>
   <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px">
-    <tr style="color:#6b7280;font-size:11px;text-transform:uppercase"><td style="padding:4px 0">Campaign</td><td align="right">Spend</td><td align="right">Clicks</td><td align="right">Results</td><td align="right">Cost/result</td></tr>
+    <tr style="color:#6b7280;font-size:11px;text-transform:uppercase"><td style="padding:4px 0">Campaign</td><td align="right">Spend</td><td align="right">Clicks</td><td align="right">${ecommerce ? "Purchases" : "Results"}</td><td align="right">${ecommerce ? "Purchase CPA" : "Cost/result"}</td></tr>
     ${campaigns
       .map(
         (c) =>
-          `<tr style="border-top:1px solid #f3f4f6"><td style="padding:7px 8px 7px 0">${esc(c.name)}</td><td align="right">${money(c.spend, cur)}</td><td align="right">${num(c.clicks)}</td><td align="right">${num(c.leads, 1)}</td><td align="right">${c.leads ? money(c.spend / c.leads, cur) : "—"}</td></tr>`,
+          `<tr style="border-top:1px solid #f3f4f6"><td style="padding:7px 8px 7px 0">${esc(c.name)}</td><td align="right">${money(c.spend, cur)}</td><td align="right">${num(c.clicks)}</td><td align="right">${num(result(c), 1)}</td><td align="right">${result(c) ? money(c.spend / result(c), cur) : "—"}</td></tr>`,
       )
       .join("")}
   </table>`;
@@ -103,8 +116,19 @@ export function renderReportHtml(opts: {
   const cur = d.client.currency;
   const sections: string[] = [];
 
-  if (d.meta) sections.push(kpiTable("Meta Ads (Facebook & Instagram)", adsRows(d.meta, cur)) + campaignTable(d.meta.campaigns, cur));
-  if (d.googleAds) sections.push(kpiTable("Google Ads", adsRows(d.googleAds, cur)) + campaignTable(d.googleAds.campaigns, cur));
+  const ecommerce = isEcommerce(d.client);
+  if (d.ecommerce) {
+    const e=d.ecommerce,c=purchaseStats(e.cur),p=purchaseStats(e.prev),m=(n:number|null)=>n===null?"—":money(n,cur);
+    sections.push(kpiTable("Ecommerce · GA4 purchase measurement",[
+      ["Purchase revenue",m(e.cur.purchaseRevenue),m(e.prev.purchaseRevenue),delta(e.cur.purchaseRevenue,e.prev.purchaseRevenue)],
+      ["Purchases",num(e.cur.purchases),num(e.prev.purchases),delta(e.cur.purchases,e.prev.purchases)],
+      ["Average order value",m(c.aov),m(p.aov),c.aov!==null&&p.aov!==null?delta(c.aov,p.aov):"—"],
+      ["Tracked ad spend",m(e.spend),m(e.previousSpend),delta(e.spend,e.previousSpend)],
+      ["Revenue / tracked ad spend",e.spend>0?(e.cur.purchaseRevenue/e.spend).toFixed(2)+"x":"—",e.previousSpend>0?(e.prev.purchaseRevenue/e.previousSpend).toFixed(2)+"x":"—","—"],
+    ])+'<p style="font-size:12px;color:#64748b">GA4 tracked purchases are not fulfilled store orders or profit. Ad platform attribution can overlap; channel purchases must not be added together.</p>');
+  }
+  if (d.meta) sections.push(kpiTable("Meta Ads (Facebook & Instagram)", adsRows(d.meta, cur, ecommerce)) + campaignTable(d.meta.campaigns, cur, ecommerce));
+  if (d.googleAds) sections.push(kpiTable("Google Ads", adsRows(d.googleAds, cur, ecommerce)) + campaignTable(d.googleAds.campaigns, cur, ecommerce));
   if (d.seo) {
     const c = derived(d.seo.cur);
     const p = derived(d.seo.prev);
@@ -142,7 +166,7 @@ export function renderReportHtml(opts: {
       ]),
     );
   }
-  if (d.social.published) {
+  if (d.social.included || d.social.published) {
     sections.push(
       `<h2 style="font-size:16px;margin:28px 0 10px;color:#111827;border-bottom:2px solid #e5e7eb;padding-bottom:6px">Social media</h2><p>${d.social.published} posts published this period.</p>`,
     );

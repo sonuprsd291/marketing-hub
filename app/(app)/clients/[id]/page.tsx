@@ -1,3 +1,5 @@
+import { isEcommerce } from "@/lib/client-reporting";
+import { EcommerceDashboard } from "@/components/ecommerce-dashboard";
 import Link from "@/components/client-link";
 import { and, desc, eq, gte } from "drizzle-orm";
 import { db, campaignStats, keywordStats, alerts, reports, socialPosts } from "@/lib/db";
@@ -14,6 +16,7 @@ import { syncClientNow, createReport, generateIdeas } from "../../actions";
 export default async function ClientPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   const c = await getClientOr404((await params).id);
   const sp = await searchParams;
+  if (isEcommerce(c)) return <EcommerceDashboard client={c} sp={sp} />;
   const { current, previous } = lastNDays(7);
   const chart = { start: daysAgo(30), end: daysAgo(1) };
   const here = `/clients/${c.id}`;

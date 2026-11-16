@@ -1,3 +1,4 @@
+import { reportDue, reportingFor } from "../client-reporting";
 import { eq } from "drizzle-orm";
 import { db, clients, jobRuns, type Alert } from "../db";
 import { syncClient } from "./sync";
@@ -84,12 +85,11 @@ export async function runJob(name: JobName) {
         let ideas = 0;
         for (const c of list) {
           try {
-            await generateReport(c.id, name);
-            made++;
+            if (reportDue(c, name)) { await generateReport(c.id, name); made++; }
           } catch (e) {
             errors.push(`${c.name}: ${e instanceof Error ? e.message : e}`);
           }
-          if (name === "weekly" && c.gscSiteUrl) {
+          if (name === "weekly" && c.gscSiteUrl && reportingFor(c).sections.includes("seo")) {
             ideas += await generateContentIdeas(c.id).catch(() => 0);
           }
         }

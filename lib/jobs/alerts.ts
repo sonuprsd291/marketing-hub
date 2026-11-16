@@ -1,3 +1,4 @@
+import { isEcommerce, reportingFor } from "../client-reporting";
 import { db, alerts, type Client } from "../db";
 import { daysAgo, lagRange, lastNDays } from "../dates";
 import { totalsFor, derived, type Totals } from "../metrics";
@@ -14,6 +15,9 @@ const perDay = (t: Totals, days: number) => {
 /** Evaluate yesterday's performance against thresholds and the prior 7-day baseline. */
 export async function evaluateAlerts(c: Client): Promise<NewAlert[]> {
   const th = c.thresholds ?? {};
+  if (!reportingFor(c).sections.includes("alerts")) return [];
+  const ecommerce = isEcommerce(c);
+  const resultLabel = ecommerce ? "purchases" : "leads";
   const y = { start: daysAgo(1), end: daysAgo(1) };
   const base = { start: daysAgo(8), end: daysAgo(2) };
   const out: NewAlert[] = [];
@@ -23,6 +27,7 @@ export async function evaluateAlerts(c: Client): Promise<NewAlert[]> {
 
   if (c.metaAdAccountId) {
     const [yt, bt] = await Promise.all([totalsFor(c.id, "meta", y), totalsFor(c.id, "meta", base)]);
+    if (ecommerce) { yt.leads = yt.purchases; bt.leads = bt.purchases; }
     const avg = perDay(bt, 7);
     totalSpend += yt.spend;
     const yd = derived(yt);
@@ -33,13 +38,13 @@ export async function evaluateAlerts(c: Client): Promise<NewAlert[]> {
     }
     const zeroLeadLimit = th.zeroLeadSpend ?? 500;
     if (yt.spend >= zeroLeadLimit && yt.leads === 0 && bt.leads > 0) {
-      out.push({ type: "meta_zero_leads", severity: "critical", message: `Meta spent ${m(yt.spend)} yesterday with zero leads (usually ${(avg.leads).toFixed(1)}/day).` });
+      out.push({ type: "meta_zero_leads", severity: "critical", message: `Meta spent ${m(yt.spend)} yesterday with zero ${resultLabel} (usually ${(avg.leads).toFixed(1)}/day).` });
     }
     if (yt.leads > 0) {
       if (th.cplMax && yd.cpl > th.cplMax) {
-        out.push({ type: "meta_cpl_high", severity: "critical", message: `Meta CPL was ${m(yd.cpl)} yesterday — above your ${m(th.cplMax)} limit.` });
+        out.push({ type: "meta_cpl_high", severity: "critical", message: `Meta ${ecommerce ? "purchase CPA" : "CPL"} was ${m(yd.cpl)} yesterday — above your ${m(th.cplMax)} limit.` });
       } else if (bd.cpl > 0 && yd.cpl > bd.cpl * 1.5 && yt.spend >= zeroLeadLimit / 2) {
-        out.push({ type: "meta_cpl_spike", severity: "warning", message: `Meta CPL jumped to ${m(yd.cpl)} (7-day avg ${m(bd.cpl)}).` });
+        out.push({ type: "meta_cpl_spike", severity: "warning", message: `Meta ${ecommerce ? "purchase CPA" : "CPL"} jumped to ${m(yd.cpl)} (7-day avg ${m(bd.cpl)}).` });
       }
     }
     const ctrMin = th.ctrMin ?? 0.8;
@@ -50,6 +55,7 @@ export async function evaluateAlerts(c: Client): Promise<NewAlert[]> {
 
   if (c.googleAdsCustomerId) {
     const [yt, bt] = await Promise.all([totalsFor(c.id, "google_ads", y), totalsFor(c.id, "google_ads", base)]);
+    if (ecommerce) { yt.leads = yt.purchases; bt.leads = bt.purchases; }
     const avg = perDay(bt, 7);
     totalSpend += yt.spend;
     if (avg.spend > 0 && yt.spend === 0) {
@@ -64,7 +70,7 @@ export async function evaluateAlerts(c: Client): Promise<NewAlert[]> {
       out.push({ type: "gads_cost_spike", severity: "warning", message: `Google Ads spent ${m(yt.spend)} yesterday vs ${m(avg.spend)}/day average.` });
     }
     if (yt.spend >= (th.zeroLeadSpend ?? 500) && yt.leads === 0 && bt.leads > 0) {
-      out.push({ type: "gads_zero_conv", severity: "critical", message: `Google Ads spent ${m(yt.spend)} yesterday with zero conversions.` });
+      out.push({ type: "gads_zero_conv", severity: "critical", message: `Google Ads spent ${m(yt.spend)} yesterday with zero ${ecommerce ? "purchases" : "conversions"}.` });
     }
   }
 

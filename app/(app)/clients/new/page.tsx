@@ -5,7 +5,7 @@ import { ClientForm } from "@/components/client-form";
 export default async function NewClientPage({ searchParams }: { searchParams: SP }) {
   return (
     <div className="max-w-4xl">
-      <PageHeader title="Add client" description="Fill what you have — channels can be connected later." />
+      <PageHeader title="Create a client workspace" description="Choose the business model, shape the reporting and connect the channels that matter." />
       <Flash sp={await searchParams} />
       <ClientForm />
     </div>

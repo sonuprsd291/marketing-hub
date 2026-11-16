@@ -134,10 +134,20 @@ scripts/             create-user, seed-demo
 
 ## 30-day local trial (macOS)
 
-Run `node scripts/import-existing-clients.mjs` to add the clients listed in `data/existing-clients.json` (copy `data/existing-clients.example.json` and fill it in; the real file is gitignored) without duplicating existing clients. Existing records are preserved. Demo clients are made inactive. New real clients require approval for reports and social posts; no recipients are assumed.
+Run `node scripts/import-existing-clients.mjs` to add the clients listed in `data/existing-clients.json` (copy `data/existing-clients.example.json`; the real file is gitignored) without duplicating existing clients. Existing records are preserved. Demo clients are made inactive. New real clients require approval for reports and social posts; no recipients are assumed.
 
 Run `node scripts/install-local-trial.mjs` to install a per-user macOS LaunchAgent. It checks every 15 minutes while the Mac is awake and signed in, starts the local app if needed, and stops running jobs after 30 days. It waits for a Google or Meta integration before syncing. Finish Google, Meta, AI and email setup in Settings to test the corresponding channels. The Automation page displays the trial window and latest status.
 
 The trial runs daily sync at/after 07:00 IST, publishing checks every 15 minutes, weekly draft reports on Mondays at/after 09:00 and monthly reports from the 4th at/after 09:00 (to allow Search Console data to settle). First eligible runs happen on the next check. Missed sleep periods are not replayed individually. At least one active client must have recent metrics before report jobs run; inspect each source's coverage in the app before approving reports. Service tests and client sends are explicit buttons in the app.
 
 State and logs are in `.local-trial/` and are excluded from Git. Inspect status with `node scripts/local-trial.mjs status`. Stop scheduling with `launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.dbs.marketing-hub.local-trial.plist`. Stopping the scheduler does not stop the app or PostgreSQL. Back up the local database and `.env` before ending the trial.
+
+## Client onboarding and ecommerce reporting
+
+New clients use a four-step onboarding flow: business model, reporting modules and cadence, channel connections, and review. Existing clients can change these under Edit client. Weekly/monthly jobs respect each client’s report cadence; manual report generation remains available. Automatic delivery and social scheduling stay off for new clients.
+
+For existing databases, apply the additive migration with `node scripts/migrate-client-reporting.mjs` before deploying this version. Fresh databases can use the normal Drizzle migrations. Resync clients after migration to populate purchase fields.
+
+Ecommerce dashboards use GA4 ecommerce purchase events and purchase revenue. Marketing efficiency is GA4 purchase revenue divided by spend in connected ad accounts. Meta and Google purchase attribution is displayed separately; it is not deduplicated store sales. Google purchase metrics include only conversion actions categorized as PURCHASE. This app does not yet ingest store fulfilled orders, COGS, customer retention or profit.
+
+Run ecommerce checks with `node --conditions=react-server --import tsx --test scripts/test-ecommerce-reporting.mjs`.

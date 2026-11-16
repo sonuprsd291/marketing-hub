@@ -3,12 +3,14 @@ import { db, metricsDaily } from "./db";
 import { shift, type Range } from "./dates";
 import { safeDiv } from "./format";
 
-export type Source = "gsc" | "ga4" | "meta" | "google_ads";
+export type Source = "gsc" | "ga4" | "meta" | "google_ads" | "shopify" | "woocommerce";
 export const SOURCE_LABEL: Record<Source, string> = {
   gsc: "Search Console",
   ga4: "Google Analytics",
   meta: "Meta Ads",
   google_ads: "Google Ads",
+  shopify: "Shopify",
+  woocommerce: "WooCommerce",
 };
 
 export type Totals = {
@@ -21,6 +23,8 @@ export type Totals = {
   spend: number;
   leads: number;
   revenue: number;
+  purchases: number;
+  purchaseRevenue: number;
 };
 
 export const emptyTotals = (): Totals => ({
@@ -33,9 +37,13 @@ export const emptyTotals = (): Totals => ({
   spend: 0,
   leads: 0,
   revenue: 0,
+  purchases: 0,
+  purchaseRevenue: 0,
 });
 
 const sums = {
+  purchases: sql<number>`coalesce(sum(${metricsDaily.purchases}),0)::float`,
+  purchaseRevenue: sql<number>`coalesce(sum(${metricsDaily.purchaseRevenue}),0)::float`,
   impressions: sql<number>`coalesce(sum(${metricsDaily.impressions}),0)::float`,
   clicks: sql<number>`coalesce(sum(${metricsDaily.clicks}),0)::float`,
   positionSum: sql<number>`coalesce(sum(${metricsDaily.positionSum}),0)::float`,

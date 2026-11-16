@@ -1,3 +1,4 @@
+import type { BusinessType, ReportingConfig } from "../client-reporting";
 import {
   pgTable,
   uuid,
@@ -39,6 +40,8 @@ export const clients = pgTable("clients", {
   name: text("name").notNull(),
   website: text("website"),
   industry: text("industry"),
+  businessType: text("business_type").$type<BusinessType>().notNull().default("lead_gen"),
+  reporting: jsonb("reporting").$type<ReportingConfig>(),
   contactName: text("contact_name"),
   /** Comma-separated list of report recipients */
   reportEmails: text("report_emails"),
@@ -102,6 +105,8 @@ export const metricsDaily = pgTable(
     spend: doublePrecision("spend").notNull().default(0),
     leads: doublePrecision("leads").notNull().default(0),
     revenue: doublePrecision("revenue").notNull().default(0),
+    purchases: doublePrecision("purchases").notNull().default(0),
+    purchaseRevenue: doublePrecision("purchase_revenue").notNull().default(0),
   },
   (t) => [uniqueIndex("metrics_daily_uniq").on(t.clientId, t.source, t.date)],
 );
@@ -159,6 +164,8 @@ export const campaignStats = pgTable(
     clicks: integer("clicks").notNull().default(0),
     leads: doublePrecision("leads").notNull().default(0),
     revenue: doublePrecision("revenue").notNull().default(0),
+    purchases: doublePrecision("purchases").notNull().default(0),
+    purchaseRevenue: doublePrecision("purchase_revenue").notNull().default(0),
     syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("campaign_stats_client").on(t.clientId)],
@@ -254,3 +261,30 @@ export type Report = typeof reports.$inferSelect;
 export type SocialPost = typeof socialPosts.$inferSelect;
 export type ContentIdea = typeof contentIdeas.$inferSelect;
 export type Alert = typeof alerts.$inferSelect;
+
+// ─── Per-client website / store connections ─────────────
+export type SiteProvider = "shopify" | "wordpress";
+export const siteConnections = pgTable(
+  "site_connections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    provider: text("provider").$type<SiteProvider>().notNull(),
+    /** Shopify: shop.myshopify.com · WordPress: https://site.com */
+    siteUrl: text("site_url").notNull(),
+    /** Shopify: client ID (blank when using an shpat_ token) · WordPress: username */
+    username: text("username"),
+    /** Encrypted: Shopify client secret or shpat_ token · WordPress application password */
+    secret: text("secret").notNull(),
+    /** Sync orders into conversion data (Shopify orders / WooCommerce orders) */
+    syncOrders: boolean("sync_orders").notNull().default(true),
+    status: text("status").notNull().default("ok"), // ok | error
+    lastError: text("last_error"),
+    data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("site_connections_client_provider").on(t.clientId, t.provider)],
+);
+export type SiteConnection = typeof siteConnections.$inferSelect;

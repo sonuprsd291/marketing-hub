@@ -1,0 +1,147 @@
+import "server-only";
+import { and, eq } from "drizzle-orm";
+import { db, siteConnections, type Client, type SiteConnection, type SiteProvider } from "./db";
+import { seal, open } from "./secret-box";
+import { shopifyClient, normalizeShop } from "./integrations/shopify";
+import { wordpressClient, normalizeSite } from "./integrations/wordpress";
+import { daysAgo } from "./dates";
+import { upsertDaily } from "./jobs/sync";
+
+const PURPOSE = "site-connection";
+
+export async function getConnections(clientId: string) {
+  return db.select().from(siteConnections).where(eq(siteConnections.clientId, clientId));
+}
+
+export async function getConnection(clientId: string, provider: SiteProvider) {
+  const [row] = await db
+    .select()
+    .from(siteConnections)
+    .where(and(eq(siteConnections.clientId, clientId), eq(siteConnections.provider, provider)));
+  return row ?? null;
+}
+
+/** Public view of a connection — never includes the secret. */
+export const publicView = (c: SiteConnection) => ({
+  provider: c.provider,
+  siteUrl: c.siteUrl,
+  username: c.username,
+  syncOrders: c.syncOrders,
+  status: c.status,
+  lastError: c.lastError,
+  data: c.data as { name?: string; currency?: string; timezone?: string; woocommerce?: boolean; blogs?: { id: string; title: string }[]; lastSync?: string },
+  updatedAt: c.updatedAt,
+});
+
+export function shopifyFor(c: SiteConnection) {
+  return shopifyClient({ shop: c.siteUrl, clientId: c.username, secret: open(PURPOSE, c.secret) });
+}
+export function wordpressFor(c: SiteConnection) {
+  return wordpressClient({ siteUrl: c.siteUrl, username: c.username ?? "", appPassword: open(PURPOSE, c.secret) });
+}
+
+/**
+ * Test credentials, then save. A blank secret keeps the stored one.
+ * Throws with a readable message when the test fails (nothing is saved).
+ */
+export async function saveConnection(input: {
+  clientId: string;
+  provider: SiteProvider;
+  siteUrl: string;
+  username: string | null;
+  secret: string | null;
+  syncOrders: boolean;
+}) {
+  const existing = await getConnection(input.clientId, input.provider);
+  const secret = input.secret ?? (existing ? open(PURPOSE, existing.secret) : null);
+  if (!secret) throw new Error(input.provider === "shopify" ? "Enter the client secret or Admin API access token." : "Enter the application password.");
+
+  let siteUrl: string;
+  let data: Record<string, unknown>;
+  if (input.provider === "shopify") {
+    siteUrl = normalizeShop(input.siteUrl);
+    if (!/\.myshopify\.com$/.test(siteUrl)) throw new Error("Use the store's myshopify.com address, e.g. brand.myshopify.com");
+    const client = shopifyClient({ shop: siteUrl, clientId: input.username, secret });
+    const shop = await client.shop();
+    let blogs: { id: string; title: string }[] = [];
+    try {
+      blogs = await client.blogs();
+    } catch {}
+    data = { name: shop.name, currency: shop.currencyCode, timezone: shop.ianaTimezone, domain: shop.primaryDomain.url, blogs };
+  } else {
+    siteUrl = normalizeSite(input.siteUrl);
+    if (!input.username) throw new Error("Enter the WordPress username.");
+    const wp = wordpressClient({ siteUrl, username: input.username, appPassword: secret });
+    const me = await wp.me();
+    data = { name: me.name, woocommerce: await wp.hasWooCommerce() };
+  }
+
+  const values = {
+    clientId: input.clientId,
+    provider: input.provider,
+    siteUrl,
+    username: input.username,
+    secret: seal(PURPOSE, secret),
+    syncOrders: input.syncOrders,
+    status: "ok",
+    lastError: null,
+    data,
+    updatedAt: new Date(),
+  };
+  await db
+    .insert(siteConnections)
+    .values(values)
+    .onConflictDoUpdate({ target: [siteConnections.clientId, siteConnections.provider], set: values });
+  return data;
+}
+
+export async function removeConnection(clientId: string, provider: SiteProvider) {
+  await db.delete(siteConnections).where(and(eq(siteConnections.clientId, clientId), eq(siteConnections.provider, provider)));
+}
+
+/** Daily order counts + revenue into metrics_daily (source shopify | woocommerce). */
+export async function syncStoreOrders(c: Client, source: "shopify" | "woocommerce"): Promise<string | null> {
+  const conn = await getConnection(c.id, source === "shopify" ? "shopify" : "wordpress");
+  if (!conn || !conn.syncOrders) return null;
+  const data = publicView(conn).data;
+  if (source === "woocommerce" && !data.woocommerce) return null;
+  try {
+    const rows =
+      source === "shopify"
+        ? await shopifyFor(conn).dailyOrders(daysAgo(60), daysAgo(1), data.timezone || "UTC")
+        : await wordpressFor(conn).dailyOrders(daysAgo(60), daysAgo(1));
+    await upsertDaily(
+      c.id,
+      source,
+      rows.map((r) => ({ date: r.date, purchases: r.orders, purchaseRevenue: r.revenue })),
+    );
+    await db
+      .update(siteConnections)
+      .set({ status: "ok", lastError: null, data: { ...data, lastSync: new Date().toISOString() } })
+      .where(eq(siteConnections.id, conn.id));
+    return `${rows.length} days with orders`;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    await db.update(siteConnections).set({ status: "error", lastError: msg }).where(eq(siteConnections.id, conn.id));
+    throw e;
+  }
+}
+
+/** Send an article to the client's site as a draft (or live when publish = true). */
+export async function sendArticle(
+  clientId: string,
+  provider: SiteProvider,
+  article: { title: string; html: string; summary?: string; tags?: string[]; publish?: boolean },
+) {
+  const conn = await getConnection(clientId, provider);
+  if (!conn) throw new Error(`This client has no ${provider === "shopify" ? "Shopify" : "WordPress"} connection.`);
+  if (provider === "wordpress") {
+    const post = await wordpressFor(conn).createPost({ title: article.title, html: article.html, excerpt: article.summary, publish: article.publish });
+    return { id: String(post.id), url: `${normalizeSite(conn.siteUrl)}/wp-admin/post.php?post=${post.id}&action=edit`, status: post.status };
+  }
+  const blog = publicView(conn).data.blogs?.[0];
+  if (!blog) throw new Error("No blog found on this Shopify store — create one under Online Store → Blog posts, then re-save the connection.");
+  const a = await shopifyFor(conn).createArticle({ blogId: blog.id, ...article });
+  const numericId = a.id.split("/").pop();
+  return { id: a.id, url: `https://${conn.siteUrl}/admin/articles/${numericId}`, status: article.publish ? "published" : "draft" };
+}

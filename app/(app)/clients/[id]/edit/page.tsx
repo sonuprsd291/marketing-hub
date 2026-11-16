@@ -3,6 +3,8 @@ import { PageHeader, Flash, Card } from "@/components/ui";
 import { ClientForm } from "@/components/client-form";
 import { SubmitButton } from "@/components/client-widgets";
 import { deleteClient } from "../../../actions";
+import { SiteConnections } from "@/components/site-connections";
+import { getConnections } from "@/lib/site-connections";
 
 export default async function EditClientPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   const c = await getClientOr404((await params).id);
@@ -11,6 +13,7 @@ export default async function EditClientPage({ params, searchParams }: { params:
       <PageHeader title={`Edit ${c.name}`} />
       <Flash sp={await searchParams} />
       <ClientForm client={c} />
+      <SiteConnections clientId={c.id} connections={await getConnections(c.id)} />
       <Card title="Danger zone" className="mt-8">
         <form action={deleteClient} className="flex items-center justify-between gap-4">
           <input type="hidden" name="id" value={c.id} />

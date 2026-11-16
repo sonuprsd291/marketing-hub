@@ -1,3 +1,4 @@
+import { isEcommerce } from "@/lib/client-reporting";
 import Link from "@/components/client-link";
 import { eq, or, isNotNull } from "drizzle-orm";
 import { db, clients, campaignStats } from "@/lib/db";
@@ -53,20 +54,21 @@ export default async function AdsPage({ searchParams }: { searchParams: SP }) {
         {header}
         <Card padded={false} title="All ad accounts">
           {rows.length ? (
-            <Table head={["Client", "Platform", "Spend", "Leads / conv.", "CPL", "CTR", "CPC", "ROAS"]} align={["left", "left", "right", "right", "right", "right", "right", "right"]}>
+            <Table head={["Client", "Platform", "Spend", "Results", "Cost / result", "CTR", "CPC", "ROAS"]} align={["left", "left", "right", "right", "right", "right", "right", "right"]}>
               {rows.map(({ c, src, label, t, p }) => {
                 const d = derived(t);
-                const dp = derived(p);
+                const results=isEcommerce(c)?t.purchases:t.leads;
+                const oldResults=isEcommerce(c)?p.purchases:p.leads;
                 return (
                   <tr key={c.id + src} className="hover:bg-gray-50">
                     <td><Link href={`/ads?client=${c.id}&range=${days}`} className="font-medium hover:text-indigo-600">{c.name}</Link></td>
                     <td className="text-gray-600">{label}</td>
                     <td className="text-right tabular-nums">{money(t.spend, c.currency)} <Delta cur={t.spend} prev={p.spend} /></td>
-                    <td className="text-right tabular-nums">{num(t.leads, 1)} <Delta cur={t.leads} prev={p.leads} /></td>
-                    <td className="text-right tabular-nums">{t.leads ? money(d.cpl, c.currency) : "—"} {t.leads > 0 && p.leads > 0 && <Delta cur={d.cpl} prev={dp.cpl} invert />}</td>
+                    <td className="text-right tabular-nums">{num(results, 1)} <span className="text-[10px] text-slate-400">{isEcommerce(c)?"purchases":"leads / conv."}</span> <Delta cur={results} prev={oldResults} /></td>
+                    <td className="text-right tabular-nums">{results ? money(t.spend/results, c.currency) : "—"}</td>
                     <td className="text-right tabular-nums">{pct(d.ctr)}</td>
                     <td className="text-right tabular-nums">{money(d.cpc, c.currency)}</td>
-                    <td className="text-right tabular-nums">{t.revenue ? `${d.roas.toFixed(2)}x` : "—"}</td>
+                    <td className="text-right tabular-nums">{t.spend ? `${((isEcommerce(c)?t.purchaseRevenue:t.revenue)/t.spend).toFixed(2)}x` : "—"}</td>
                   </tr>
                 );
               })}
@@ -87,6 +89,7 @@ export default async function AdsPage({ searchParams }: { searchParams: SP }) {
     db.select().from(campaignStats).where(eq(campaignStats.clientId, client.id)),
   ]);
   const m = (v: number) => money(v, client.currency);
+  const ecommerce = isEcommerce(client);
 
   return (
     <>
@@ -103,16 +106,16 @@ export default async function AdsPage({ searchParams }: { searchParams: SP }) {
                 <h2 className="mb-3 text-sm font-semibold text-gray-700">{s === "meta" ? "Meta Ads" : "Google Ads"}</h2>
                 <div className="grid grid-cols-2 gap-4 lg:grid-cols-6">
                   <Stat label="Spend" value={m(t.spend)} cur={t.spend} prev={p.spend} />
-                  <Stat label="Leads / conv." value={num(t.leads, 1)} cur={t.leads} prev={p.leads} />
-                  <Stat label="Cost per lead" value={t.leads ? m(d.cpl) : "—"} cur={d.cpl} prev={dp.cpl} invert />
+                  <Stat label={ecommerce?"Attributed purchases":"Leads / conv."} value={num(ecommerce?t.purchases:t.leads, 1)} cur={ecommerce?t.purchases:t.leads} prev={ecommerce?p.purchases:p.leads} />
+                  <Stat label={ecommerce?"Purchase CPA":"Cost per lead"} value={ecommerce?(t.purchases?m(t.spend/t.purchases):"—"):(t.leads?m(d.cpl):"—")} hint={ecommerce?"Spend / attributed purchases":undefined} />
                   <Stat label="CTR" value={pct(d.ctr)} cur={d.ctr} prev={dp.ctr} />
                   <Stat label="CPC" value={m(d.cpc)} cur={d.cpc} prev={dp.cpc} invert />
-                  <Stat label="ROAS" value={t.revenue ? `${d.roas.toFixed(2)}x` : "—"} cur={d.roas} prev={dp.roas} hint={t.revenue ? m(t.revenue) : "no revenue tracked"} />
+                  <Stat label={ecommerce?"Purchase ROAS":"ROAS"} value={t.spend?`${((ecommerce?t.purchaseRevenue:t.revenue)/t.spend).toFixed(2)}x`:"—"} hint={m(ecommerce?t.purchaseRevenue:t.revenue)} />
                 </div>
               </div>
             );
           })}
-          <Card title={`Daily spend, leads & CPL`}>
+          {!ecommerce && <Card title={`Daily spend, leads & CPL`}>
             <TrendChart
               data={toChart(series, chart, { spend: (t) => t.spend, leads: (t) => t.leads, cpl: (t) => (t.leads ? t.spend / t.leads : 0) })}
               series={[
@@ -121,9 +124,9 @@ export default async function AdsPage({ searchParams }: { searchParams: SP }) {
                 { key: "leads", label: "Leads", color: "#10b981", axis: "right" },
               ]}
             />
-          </Card>
+          </Card>}
           <Card title="Campaigns — last 7 days" className="mt-6" padded={false} actions={<Link href={`/content?client=${client.id}#ad-copy`} className="link text-xs">✨ Write new ad copy</Link>}>
-            {campaigns.length ? <CampaignTable rows={campaigns} currency={client.currency} /> : <p className="p-5 text-sm text-gray-500">No campaign data yet — sync this client.</p>}
+            {campaigns.length ? <CampaignTable rows={campaigns} currency={client.currency} ecommerce={ecommerce} /> : <p className="p-5 text-sm text-gray-500">No campaign data yet — sync this client.</p>}
           </Card>
         </>
       )}

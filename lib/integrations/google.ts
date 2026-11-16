@@ -25,10 +25,10 @@ export async function googleAuthUrl(state: string) {
     scope: SCOPES.join(" "),
     access_type: "offline",
     prompt: "consent select_account",
+    login_hint: config.accountEmail,
     include_granted_scopes: "true",
     state,
   });
-  if (config.accountEmail) params.set("login_hint", config.accountEmail);
   return `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
 }
 
@@ -57,7 +57,7 @@ export async function exchangeGoogleCode(code: string) {
     { headers: { Authorization: `Bearer ${tokens.access_token}` } },
   );
   const email = profile.email?.toLowerCase();
-  if (!email || !profile.email_verified || (config.accountEmail && email !== config.accountEmail.toLowerCase())) {
+  if (!email || !profile.email_verified || email !== config.accountEmail.toLowerCase()) {
     throw new Error(`Connect using ${config.accountEmail}. No account changes were saved.`);
   }
   const existing = await getIntegration("google");
@@ -141,15 +141,15 @@ export async function ga4Daily(propertyId: string, startDate: string, endDate: s
       json: {
         dateRanges: [{ startDate, endDate }],
         dimensions: [{ name: "date" }],
-        metrics: [{ name: "sessions" }, { name: "totalUsers" }, { name: "keyEvents" }, { name: "totalRevenue" }],
+        metrics: [{ name: "sessions" }, { name: "totalUsers" }, { name: "keyEvents" }, { name: "totalRevenue" }, { name: "ecommercePurchases" }, { name: "purchaseRevenue" }],
         limit: 1000,
       },
     },
   );
   return (res.rows ?? []).map((r) => {
     const d = r.dimensionValues[0].value; // YYYYMMDD
-    const [sessions, users, keyEvents, revenue] = r.metricValues.map((m) => Number(m.value) || 0);
-    return { date: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`, sessions, users, keyEvents, revenue };
+    const [sessions, users, keyEvents, revenue, purchases, purchaseRevenue] = r.metricValues.map((m) => Number(m.value) || 0);
+    return { date: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`, sessions, users, keyEvents, revenue, purchases, purchaseRevenue };
   });
 }
 

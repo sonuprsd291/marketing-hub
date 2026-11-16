@@ -1,3 +1,4 @@
+import { isEcommerce, reportingFor, purchaseStats } from "../client-reporting";
 import { and, between, desc, eq, gte } from "drizzle-orm";
 import { db, clients, reports, keywordStats, socialPosts, alerts, type Client, type Report } from "../db";
 import { lastMonth, lastNDays, lagRange, type Range, prettyRange } from "../dates";
@@ -11,38 +12,41 @@ import { changeLabel, money, num, pct } from "../format";
 import { renderReportHtml } from "../report-html";
 
 export type ChannelBlock = { cur: Totals; prev: Totals };
-export type CampaignLine = { name: string; spend: number; clicks: number; impressions: number; leads: number; revenue: number };
+export type CampaignLine = { name: string; spend: number; clicks: number; impressions: number; leads: number; revenue: number; purchases?: number; purchaseRevenue?: number };
 
 export type ReportData = {
   type: "weekly" | "monthly";
-  client: { name: string; currency: string; website: string | null };
+  client: { name: string; currency: string; website: string | null; businessType?: string };
   period: Range;
   previous: Range;
   seoPeriod: Range;
   seo?: ChannelBlock & { topKeywords: { query: string; clicks: number; impressions: number; position: number }[] };
   analytics?: ChannelBlock;
+  ecommerce?: ChannelBlock & {spend: number; previousSpend: number};
   meta?: ChannelBlock & { campaigns: CampaignLine[] };
   googleAds?: ChannelBlock & { campaigns: CampaignLine[] };
-  social: { published: number };
+  social: { published: number; included?: boolean };
   alerts: { message: string; severity: string }[];
 };
 
 export async function buildReportData(c: Client, type: "weekly" | "monthly"): Promise<ReportData> {
+  const config = reportingFor(c);
+  const show = (section: typeof config.sections[number]) => config.sections.includes(section);
   const { current, previous } = type === "weekly" ? lastNDays(7) : lastMonth();
   const seoCur = type === "weekly" ? lagRange(current) : current;
   const seoPrev = type === "weekly" ? lagRange(previous) : previous;
 
   const data: ReportData = {
     type,
-    client: { name: c.name, currency: c.currency, website: c.website },
+    client: { name: c.name, currency: c.currency, website: c.website, businessType: c.businessType },
     period: current,
     previous,
     seoPeriod: seoCur,
-    social: { published: 0 },
+    social: { published: 0, included: show("social") },
     alerts: [],
   };
 
-  if (c.gscSiteUrl) {
+  if (c.gscSiteUrl && show("seo")) {
     const [cur, prev, kw] = await Promise.all([
       totalsFor(c.id, "gsc", seoCur),
       totalsFor(c.id, "gsc", seoPrev),
@@ -54,19 +58,20 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
       topKeywords: kw.map((k) => ({ query: k.query, clicks: k.clicks, impressions: k.impressions, position: k.position })),
     };
   }
-  if (c.ga4PropertyId) {
+  if (c.ga4PropertyId && show("analytics")) {
     data.analytics = { cur: await totalsFor(c.id, "ga4", current), prev: await totalsFor(c.id, "ga4", previous) };
   }
-  if (c.metaAdAccountId) {
+  if (c.metaAdAccountId && show("paid_ads")) {
     let campaigns: CampaignLine[] = [];
     try {
       campaigns = (await metaCampaignInsights(c.metaAdAccountId, current.start, current.end))
+        .map(r => ({...r,purchaseRevenue:r.revenue}))
         .sort((a, b) => b.spend - a.spend)
         .slice(0, 8);
     } catch {}
     data.meta = { cur: await totalsFor(c.id, "meta", current), prev: await totalsFor(c.id, "meta", previous), campaigns };
   }
-  if (c.googleAdsCustomerId) {
+  if (c.googleAdsCustomerId && show("paid_ads")) {
     let campaigns: CampaignLine[] = [];
     try {
       campaigns = (await googleAdsCampaigns(c.googleAdsCustomerId, current.start, current.end))
@@ -81,13 +86,18 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
     };
   }
 
+  if (show("ecommerce") && c.ga4PropertyId) {
+    const sources = [c.metaAdAccountId && "meta", c.googleAdsCustomerId && "google_ads"].filter(Boolean) as ("meta" | "google_ads")[];
+    const [cur, prev, ad, oldAd] = await Promise.all([totalsFor(c.id,"ga4",current), totalsFor(c.id,"ga4",previous), totalsFor(c.id,sources,current), totalsFor(c.id,sources,previous)]);
+    data.ecommerce = {cur, prev, spend:ad.spend, previousSpend:oldAd.spend};
+  }
   const start = new Date(current.start + "T00:00:00");
   const end = new Date(current.end + "T23:59:59");
   const posts = await db
     .select({ id: socialPosts.id })
     .from(socialPosts)
     .where(and(eq(socialPosts.clientId, c.id), eq(socialPosts.status, "published"), between(socialPosts.publishedAt, start, end)));
-  data.social.published = posts.length;
+  data.social.published = show("social") ? posts.length : 0;
 
   data.alerts = (
     await db
@@ -96,6 +106,7 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
       .where(and(eq(alerts.clientId, c.id), gte(alerts.day, current.start)))
       .limit(10)
   ).map((a) => a);
+  if (!show("alerts")) data.alerts = [];
   return data;
 }
 
@@ -103,6 +114,10 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
 export function kpiLines(d: ReportData): string[] {
   const m = (v: number) => money(v, d.client.currency);
   const lines: string[] = [];
+  if (d.ecommerce) {
+    const e = d.ecommerce, s = purchaseStats(e.cur);
+    lines.push(`Ecommerce (GA4): ${num(e.cur.purchases)} purchases; purchase revenue ${m(e.cur.purchaseRevenue)} (${changeLabel(e.cur.purchaseRevenue,e.prev.purchaseRevenue)}); AOV ${s.aov === null ? "unavailable" : m(s.aov)}; tracked ad spend ${m(e.spend)}; revenue / tracked ad spend ${e.spend > 0 ? (e.cur.purchaseRevenue/e.spend).toFixed(2)+"x" : "unavailable"}. GA4 is tracked website activity, not store fulfilled orders or profit.`);
+  }
   if (d.seo) {
     const c = derived(d.seo.cur);
     lines.push(
@@ -116,6 +131,11 @@ export function kpiLines(d: ReportData): string[] {
   }
   for (const [label, block] of [["Meta Ads", d.meta], ["Google Ads", d.googleAds]] as const) {
     if (!block) continue;
+    if (isEcommerce(d.client)) {
+      const cur = purchaseStats(block.cur), prev = purchaseStats(block.prev);
+      lines.push(`${label}: spend ${m(block.cur.spend)}, ${num(block.cur.purchases,1)} attributed purchases (previous ${num(block.prev.purchases,1)}), purchase value ${m(block.cur.purchaseRevenue)}, purchase CPA ${cur.cpa === null ? "unavailable" : m(cur.cpa)}, purchase ROAS ${cur.roas === null ? "unavailable" : cur.roas.toFixed(2)+"x"} (previous ${prev.roas === null ? "unavailable" : prev.roas.toFixed(2)+"x"}). Attribution may overlap other platforms; do not add platform purchases together.`);
+      continue;
+    }
     const c = derived(block.cur);
     const p = derived(block.prev);
     lines.push(

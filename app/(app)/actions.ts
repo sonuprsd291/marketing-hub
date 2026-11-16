@@ -1,5 +1,6 @@
 "use server";
 
+import { businessTypeSchema, reportingSchema } from "@/lib/client-reporting";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
@@ -17,6 +18,7 @@ import { generateSocialPosts, publishPost, PLATFORMS, type Platform } from "@/li
 import { metaMe } from "@/lib/integrations/meta";
 import { getGoogleConfig, saveGoogleConfig } from "@/lib/google-config";
 import { CLIENT_COOKIE } from "@/lib/queries";
+import { saveConnection, removeConnection, sendArticle } from "@/lib/site-connections";
 import { sendEmail, verifyEmailConnection } from "@/lib/email";
 import { getAiConfig, getEmailConfig, saveAiConfig, saveEmailConfig } from "@/lib/service-config";
 import { aiComplete } from "@/lib/ai";
@@ -68,6 +70,10 @@ export async function saveClient(fd: FormData) {
   const name = str(fd, "name");
   if (!name) back(fd, id ? `/clients/${id}/edit` : "/clients/new", { error: "Client name is required" });
 
+  const businessType = businessTypeSchema.safeParse(str(fd, "businessType") ?? "lead_gen");
+  const reporting = reportingSchema.safeParse({ sections: fd.getAll("reportSections"), cadence: str(fd, "reportCadence") ?? "both" });
+  if (!businessType.success || !reporting.success) back(fd, id ? `/clients/${id}/edit` : "/clients/new", { error: "Choose a business type, at least one reporting module and a valid report schedule." });
+  if (!/^[A-Za-z]{3}$/.test(str(fd, "currency") ?? "INR")) back(fd, id ? `/clients/${id}/edit` : "/clients/new", { error: "Currency must be a three-letter code, such as INR." });
   const thresholds: Thresholds = {
     cplMax: numOrUndef(fd, "cplMax"),
     ctrMin: numOrUndef(fd, "ctrMin"),
@@ -76,6 +82,8 @@ export async function saveClient(fd: FormData) {
   };
   const values = {
     name: name!,
+    businessType: businessType.data!,
+    reporting: reporting.data!,
     website: str(fd, "website"),
     industry: str(fd, "industry"),
     contactName: str(fd, "contactName"),
@@ -474,4 +482,69 @@ export async function sendTestEmail(fd: FormData) {
     msg = { error: errMsg(e) };
   }
   back(fd, "/settings", msg);
+}
+
+// ─── website / store connections (per client) ───────────
+export async function saveSiteConnection(fd: FormData) {
+  await requireUser();
+  const clientId = str(fd, "clientId")!;
+  const provider = str(fd, "provider") === "shopify" ? "shopify" : "wordpress";
+  const here = `/clients/${clientId}/edit#site-connections`;
+  let msg: { ok?: string; error?: string };
+  try {
+    const data = await saveConnection({
+      clientId,
+      provider,
+      siteUrl: str(fd, "siteUrl") ?? "",
+      username: str(fd, "username"),
+      secret: str(fd, "secret"),
+      syncOrders: fd.get("syncOrders") === "on",
+    });
+    const label = provider === "shopify" ? "Shopify" : "WordPress";
+    const extra = provider === "wordpress" ? (data.woocommerce ? " · WooCommerce found" : " · WooCommerce not detected") : "";
+    msg = { ok: `${label} connected: ${String(data.name ?? "")}${extra}. Click “Sync now” on the client to pull orders.` };
+  } catch (e) {
+    msg = { error: `Connection failed — nothing saved. ${errMsg(e)}` };
+  }
+  back(fd, here, msg);
+}
+
+export async function removeSiteConnection(fd: FormData) {
+  await requireUser();
+  const clientId = str(fd, "clientId")!;
+  await removeConnection(clientId, str(fd, "provider") === "shopify" ? "shopify" : "wordpress");
+  back(fd, `/clients/${clientId}/edit#site-connections`, { ok: "Connection removed" });
+}
+
+const toHtml = (text: string) =>
+  text
+    .split(/\n{2,}/)
+    .map((p) => `<p>${p.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>")}</p>`)
+    .join("\n");
+
+/** Send a content idea to the client's website as a DRAFT (never published live from here). */
+export async function sendIdeaToSite(fd: FormData) {
+  await requireUser();
+  const provider = str(fd, "site") === "shopify" ? "shopify" : "wordpress";
+  const idea = await db.query.contentIdeas.findFirst({ where: eq(contentIdeas.id, str(fd, "id")!) });
+  if (!idea) back(fd, "/content", { error: "Idea not found" });
+  let msg: { ok?: string; error?: string };
+  try {
+    const keywords = idea!.keywords.length ? `\n\nTarget keywords: ${idea!.keywords.join(", ")}` : "";
+    const res = await sendArticle(idea!.clientId, provider, {
+      title: idea!.title,
+      html: toHtml(`${idea!.brief ?? ""}${keywords}`),
+      summary: (idea!.brief ?? "").slice(0, 280),
+      tags: idea!.keywords,
+      publish: false,
+    });
+    await db
+      .update(contentIdeas)
+      .set({ status: "approved", data: { ...(idea!.data ?? {}), sentTo: { provider, ...res, at: new Date().toISOString() } } })
+      .where(eq(contentIdeas.id, idea!.id));
+    msg = { ok: `Draft created in ${provider === "shopify" ? "Shopify" : "WordPress"} — review and publish it there.` };
+  } catch (e) {
+    msg = { error: errMsg(e) };
+  }
+  back(fd, "/content", msg);
 }
