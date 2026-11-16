@@ -50,7 +50,7 @@ if ! command -v psql >/dev/null 2>&1; then
 fi
 if ! pg_isready -q -h localhost 2>/dev/null; then
   if [[ -n "${PG_FORMULA:-}" ]]; then
-    echo "  Starting $PG_FORMULA…"
+    echo "  Starting ${PG_FORMULA}…"
     brew services start "$PG_FORMULA" >/dev/null
   fi
   for _ in $(seq 1 20); do pg_isready -q -h localhost && break; sleep 1; done
