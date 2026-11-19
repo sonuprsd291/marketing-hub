@@ -2,6 +2,10 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { db, clients, keywordStats, pageStats, contentIdeas, type Client } from "../db";
 import { aiJson, brandContext } from "../ai";
 import { isConfigured } from "../settings";
+import { clientImpressionAnomaly } from "../seo-anomaly-db";
+
+/** Max open (new) ideas per client so triage stays possible. */
+export const MAX_OPEN_IDEAS = 15;
 
 import { expectedCtr, seoChecks, SEO_RULES, LEGACY_SEO_PROMPT } from "../opportunity-rules";
 export {expectedCtr} from "../opportunity-rules";
@@ -33,7 +37,9 @@ type AiIdeas = {
 export async function generateContentIdeas(clientId: string) {
   const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId) });
   if (!c) throw new Error("Client not found");
-  const { ctrFixes, striking, declining } = await seoOpportunities(c.id);
+  const anomaly = await clientImpressionAnomaly(c.id).catch(() => null);
+  const { ctrFixes: rawCtr, striking, declining } = await seoOpportunities(c.id);
+  const ctrFixes = anomaly?.spike ? [] : rawCtr; // CTR is unreliable while impressions are inflated
   if (!ctrFixes.length && !striking.length && !declining.length) return 0;
 
   let ideas: AiIdeas;
@@ -73,14 +79,30 @@ ${declining.map((p) => `${p.page} | ${p.clicks} | ${p.prevClicks}`).join("\n") |
   }
 
   const existing = await db
-    .select({ title: contentIdeas.title, type: contentIdeas.type, data: contentIdeas.data })
+    .select({ title: contentIdeas.title, type: contentIdeas.type, status: contentIdeas.status, data: contentIdeas.data })
     .from(contentIdeas)
     .where(and(eq(contentIdeas.clientId, c.id), inArray(contentIdeas.status, ["new", "approved"])));
+  const normPage = (u?: string) => (u ?? "").replace(/^https?:\/\/(www\.)?/, "").replace(/[/?#].*$/, (m) => m).replace(/\/$/, "");
   const taken = new Set(existing.map((e) => `${e.type}:${(e.data as { page?: string }).page ?? e.title}`));
+  // One open page-level item per page across ctr_fix and refresh.
+  const pagesTaken = new Set(existing.filter((e) => e.type === "ctr_fix" || e.type === "refresh").map((e) => normPage((e.data as { page?: string }).page)));
+  const room = Math.max(0, MAX_OPEN_IDEAS - existing.filter((e) => e.status === "new").length);
 
   const rows: (typeof contentIdeas.$inferInsert)[] = [];
-  for (const f of ideas.ctrFixes ?? []) {
-    if (taken.has(`ctr_fix:${f.page}`)) continue;
+  const claimPage = (page: string) => { const k = normPage(page); if (pagesTaken.has(k)) return false; pagesTaken.add(k); return true; };
+  // Highest-value first: traffic losses, then CTR fixes, then new articles.
+  for (const r of ideas.refreshes ?? []) {
+    if (taken.has(`refresh:${r.page}`) || !claimPage(r.page)) continue;
+    rows.push({
+      clientId: c.id,
+      type: "refresh",
+      title: `Refresh ${r.page.replace(/^https?:\/\/[^/]+/, "") || "/"}`,
+      brief: r.brief,
+      data: { page: r.page },
+    });
+  }
+  for (const f of anomaly?.spike ? [] : ideas.ctrFixes ?? []) {
+    if (taken.has(`ctr_fix:${f.page}`) || !claimPage(f.page)) continue;
     const stat = ctrFixes.find((p) => p.page === f.page);
     rows.push({
       clientId: c.id,
@@ -94,16 +116,7 @@ ${declining.map((p) => `${p.page} | ${p.clicks} | ${p.prevClicks}`).join("\n") |
     if (taken.has(`blog:${b.title}`)) continue;
     rows.push({ clientId: c.id, type: "blog", title: b.title, brief: b.brief, keywords: b.keywords ?? [] });
   }
-  for (const r of ideas.refreshes ?? []) {
-    if (taken.has(`refresh:${r.page}`)) continue;
-    rows.push({
-      clientId: c.id,
-      type: "refresh",
-      title: `Refresh ${r.page.replace(/^https?:\/\/[^/]+/, "") || "/"}`,
-      brief: r.brief,
-      data: { page: r.page },
-    });
-  }
+  rows.length = Math.min(rows.length, room);
   if (rows.length) await db.insert(contentIdeas).values(rows);
   return rows.length;
 }

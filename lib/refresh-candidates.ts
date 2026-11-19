@@ -5,18 +5,20 @@ import {seoForRange} from './range-details';
 import {gscQuery} from './integrations/google';
 import {seoChecks,expectedCtr} from './opportunity-rules';
 import {clientPage} from './ctr-rewriter';
+import {clientImpressionAnomaly} from './seo-anomaly-db';
 
 export type RefreshQuery={query:string;clicks:number;impressions:number;position:number;ctr:number};
 export type RefreshCandidate={page:string;clicks:number;prevClicks:number;impressions:number;ctr:number;position:number;score:number;reasons:string[];suggestions:string[];queries:RefreshQuery[];ctrFix:boolean};
 const pct=(n:number)=>`${Math.round(n*10)/10}%`;
 /** Evidence-only: every reason and suggestion below is derived from the supplied Search Console numbers. */
-export async function refreshCandidates(c:Client,current:Range,previous:Range,limit=10):Promise<{items:RefreshCandidate[];error:string|null}>{
+export async function refreshCandidates(c:Client,current:Range,previous:Range,limit=10):Promise<{items:RefreshCandidate[];error:string|null;notice?:string|null}>{
  if(!c.gscSiteUrl)return {items:[],error:'Connect Search Console to find pages that need a refresh.'};
+ const anomaly=await clientImpressionAnomaly(c.id).catch(()=>null);
  const r=await seoForRange(c,current,previous);
  if(!r?.data)return {items:[],error:r?.error??'Search Console data is unavailable for these dates.'};
  const picked=r.data.pages.map(p=>{
   const reasons:string[]=[];let score=0;
-  const decl=seoChecks.declining(p),ctr=seoChecks.ctr(p),striking=p.position>=8&&p.position<=20&&p.impressions>=30,quick=p.position>3&&p.position<8&&p.impressions>=100;
+  const decl=seoChecks.declining(p),ctr=!anomaly?.spike&&seoChecks.ctr(p),striking=p.position>=8&&p.position<=20&&p.impressions>=30,quick=p.position>3&&p.position<8&&p.impressions>=100;
   if(decl){const lost=p.prevClicks-p.clicks;score+=lost*3;reasons.push(`Clicks fell from ${p.prevClicks} to ${p.clicks} (${Math.round((1-p.clicks/p.prevClicks)*100)}% down) versus the previous period.`);}
   if(ctr){const exp=expectedCtr(p.position);score+=p.impressions*Math.max(0,exp-p.ctr)/100;reasons.push(`CTR is ${pct(p.ctr)} at average position ${p.position.toFixed(1)}; pages at that position typically earn about ${pct(exp)}.`);}
   if(striking){score+=p.impressions*0.05;reasons.push(`Average position ${p.position.toFixed(1)} with ${p.impressions} impressions: close enough to page one that stronger coverage could move it up.`);}
@@ -42,5 +44,5 @@ export async function refreshCandidates(c:Client,current:Range,previous:Range,li
   if(!suggestions.length)suggestions.push('Review the page against the queries above and fill any questions it does not yet answer.');
   return [{page:p.page,clicks:p.clicks,prevClicks:p.prevClicks,impressions:p.impressions,ctr:p.ctr,position:p.position,score,reasons,suggestions,queries,ctrFix}];
  });
- return {items,error:null};
+ return {items,error:null,notice:anomaly?.spike?anomaly.note:null};
 }

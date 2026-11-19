@@ -4,6 +4,7 @@ import {db,clients,contentIdeas,ctrAutomations,ctrAutoRuns,type Client} from './
 import {automationDue,editorialError,localDay,shiftDay} from './editorial-policy';
 import {seoForRange} from './range-details';
 import {seoChecks} from './opportunity-rules';
+import {clientImpressionAnomaly} from './seo-anomaly-db';
 import {clientPage,ctrEvidence,writeCtrVariants} from './ctr-rewriter';
 
 const COOLDOWN_DAYS=60;
@@ -27,7 +28,7 @@ export async function ctrCandidates(c:Client,now:Date){
  const since=new Date(now.getTime()-COOLDOWN_DAYS*86400000);
  const [runs,ideas]=await Promise.all([db.select({page:ctrAutoRuns.page}).from(ctrAutoRuns).where(and(eq(ctrAutoRuns.clientId,c.id),gte(ctrAutoRuns.createdAt,since))),db.select({data:contentIdeas.data}).from(contentIdeas).where(and(eq(contentIdeas.clientId,c.id),eq(contentIdeas.type,'ctr_rewrite'),gte(contentIdeas.createdAt,since)))]);
  const skip=new Set([...runs.map(x=>x.page),...ideas.map(x=>String(x.data.page??''))]);
- return {period:{start,end},pages:(r?.data?.pages??[]).filter(seoChecks.ctr).sort((a,b)=>b.impressions-a.impressions).map(p=>p.page).filter(p=>{try{return !skip.has(clientPage(c,p));}catch{return false;}})};
+ return {period:{start,end},pages:((await clientImpressionAnomaly(c.id).catch(()=>null))?.spike?[]:(r?.data?.pages??[])).filter(seoChecks.ctr).sort((a,b)=>b.impressions-a.impressions).map(p=>p.page).filter(p=>{try{return !skip.has(clientPage(c,p));}catch{return false;}})};
 }
 /** One page per worker tick keeps each tick inside the cron time budget. Never applies anything to a website. */
 export async function runCtrAutomation(now=new Date()){

@@ -3,6 +3,7 @@ import {db,contentIdeas,siteContentSnapshots,ctrAutomations,ctrAutoRuns} from '@
 import {selectedClientId,findClient,clientOptions,one,type SP} from '@/lib/queries';
 import {selectedRange,rangeQuery} from '@/lib/date-range';
 import {seoForRange} from '@/lib/range-details';
+import {clientImpressionAnomaly} from '@/lib/seo-anomaly-db';
 import {seoChecks,SEO_RULES} from '@/lib/opportunity-rules';
 import {clientPage} from '@/lib/ctr-rewriter';
 import {formatInTimeZone} from 'date-fns-tz';
@@ -21,11 +22,13 @@ export async function CtrRewriter({searchParams}:{searchParams:SP}){
  const {current,previous}=selectedRange(sp,30),range=rangeQuery(sp);
  const [auto,autoRuns]=await Promise.all([db.query.ctrAutomations.findFirst({where:eq(ctrAutomations.clientId,c.id)}),db.select().from(ctrAutoRuns).where(eq(ctrAutoRuns.clientId,c.id)).orderBy(desc(ctrAutoRuns.createdAt)).limit(5)]);
  const [search,rows,snapshots]=await Promise.all([seoForRange(c,current,previous),db.select().from(contentIdeas).where(and(eq(contentIdeas.clientId,c.id),eq(contentIdeas.type,'ctr_rewrite'))).orderBy(desc(contentIdeas.createdAt)).limit(50),db.select().from(siteContentSnapshots).where(eq(siteContentSnapshots.clientId,c.id))]);
+ const anomaly=await clientImpressionAnomaly(c.id).catch(()=>null);
  const candidates=(search?.data?.pages??[]).filter(seoChecks.ctr).sort((a,b)=>b.impressions-a.impressions).slice(0,12);
  let selectedPage='';try{if(one(sp.page))selectedPage=clientPage(c,one(sp.page)!);}catch{}
  const published=snapshots.flatMap(s=>s.articles).find(a=>a.url===selectedPage);
  const fields=()=> <><input type="hidden" name="clientId" value={c.id}/><input type="hidden" name="range" value="custom"/><input type="hidden" name="start" value={current.start}/><input type="hidden" name="end" value={current.end}/></>;
  return <div className="ctr-workspace"><PageHeader title="CTR Rewriter" description={`${c.name} · Turn search impressions into clearer, more relevant search snippets.`}/><DateToolbar defaultDays={30} compare={false} description="Search Console evidence for title and description suggestions"/><Flash sp={sp}/>
+ {anomaly?.spike&&<div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"><strong>CTR data looks unreliable.</strong> {anomaly.note} The weekly automation is paused for this client until it normalises.</div>}
  <Card title="Pages worth reviewing" className="mb-6" actions={<Link href="/settings?tab=rules" className="link text-xs">How pages are selected ↗</Link>} padded={false}>
  {search?.error?<div className="p-5 text-sm text-amber-700">{search.error} You can still enter a page manually below.</div>:!c.gscSiteUrl?<div className="p-5 text-sm text-slate-500">Connect Search Console to find low-CTR pages, or start manually below.</div>:!candidates.length?<div className="p-5 text-sm text-slate-500">No pages match the low-CTR review criteria in these dates. You can rewrite any page below.</div>:<Table head={['Page','Impressions','CTR','Avg. position','']} align={['left','right','right','right','left']}>{candidates.map(p=><tr key={p.page}><td><a href={p.page} target="_blank" rel="noreferrer" className="link ctr-page-url">{p.page}</a></td><td className="text-right">{p.impressions.toLocaleString()}</td><td className="text-right">{p.ctr.toFixed(2)}%</td><td className="text-right">{p.position.toFixed(1)}</td><td><Link className="btn btn-sm" href={`/seo/ctr-rewriter?client=${c.id}&${range}&page=${encodeURIComponent(p.page)}#rewrite-snippet`}>Rewrite</Link></td></tr>)}</Table>}
  <p className="ctr-footnote">Review candidates: at least {SEO_RULES.ctr.minImpressions} impressions, average position {SEO_RULES.ctr.minPosition}–{SEO_RULES.ctr.maxPosition}, and CTR below the position-based heuristic. Low CTR can have several causes; a rewrite is an experiment.</p></Card>
