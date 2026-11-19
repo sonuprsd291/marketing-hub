@@ -9,6 +9,8 @@ import { generateContentIdeas } from "./content";
 import { measureOutcomes } from "../seo-outcomes";
 import { emailSeoDigest } from "../seo-digest";
 import { emailPaidDigest } from "../paid-digest";
+import { emailSocialDigest } from "../social-digest";
+import { measureSocialOutcomes } from "../social-outcomes";
 import { measurePaidOutcomes } from "../paid-outcomes";
 import { publishDuePosts } from "./social";
 import { sendEmail } from "../email";
@@ -77,6 +79,7 @@ export async function runJob(name: JobName) {
           }
         }
         await measurePaidOutcomes().catch((e) => failures.push(`paid outcomes: ${e instanceof Error ? e.message : e}`));
+        await measureSocialOutcomes().catch((e) => failures.push(`social outcomes: ${e instanceof Error ? e.message : e}`));
         await measureOutcomes().catch((e) => failures.push(`outcomes: ${e instanceof Error ? e.message : e}`));
         await emailAlertDigest(newAlerts).catch((e) => failures.push(`alert email: ${e.message}`));
         return {
@@ -107,6 +110,7 @@ export async function runJob(name: JobName) {
           }
         }
         if (name === "weekly") await emailPaidDigest().catch((e) => errors.push(`paid digest: ${e instanceof Error ? e.message : e}`));
+        if (name === "weekly") await emailSocialDigest().catch((e) => errors.push(`social digest: ${e instanceof Error ? e.message : e}`));
         if (name === "weekly") await emailSeoDigest().catch((e) => errors.push(`seo digest: ${e instanceof Error ? e.message : e}`));
         return {
           status: errors.length ? "partial" : "success",

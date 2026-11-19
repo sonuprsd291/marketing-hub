@@ -169,3 +169,34 @@ export async function undoSeoIdea(fd:FormData) {
   }catch(error){message={error:errorText(error)};}
   finish(fd,message);
 }
+
+export async function saveSocialSettings(fd:FormData) {
+  await requirePermission("publish_content");
+  let message:{ok?:string;error?:string};
+  try {
+    const {c}=await context(fd);
+    const {socialAutoKey,socialBannedKey}=await import("@/lib/social-settings");
+    const {parseBanned}=await import("@/lib/social-check");
+    const auto=field(fd,"auto")==="1";
+    const banned=parseBanned(field(fd,"banned").slice(0,2000)).join("\n");
+    await setSetting(socialAutoKey(c.id),auto?"1":"0");
+    await setSetting(socialBannedKey(c.id),banned);
+    message={ok:auto?"Saved. Auto mode is on: AI drafts that pass every check are scheduled for you. Nothing is posted without a schedule you can see and unschedule.":"Saved. Auto mode is off: every post waits for your approval."};
+  }catch(error){message={error:errorText(error)};}
+  finish(fd,message);
+}
+
+export async function setPostImage(fd:FormData) {
+  await requirePermission("edit_content");
+  let message:{ok?:string;error?:string};
+  try {
+    const {c}=await context(fd),id=z.uuid().parse(field(fd,"id"));
+    const imageUrl=z.url().refine(v=>new URL(v).protocol==="https:","Image URL must start with https://").parse(field(fd,"imageUrl"));
+    const post=await db.query.socialPosts.findFirst({where:and(eq(socialPosts.id,id),eq(socialPosts.clientId,c.id))});
+    if(!post)throw new Error("Post not found.");
+    if(post.status==="published")throw new Error("This post is already published.");
+    await db.update(socialPosts).set({imageUrl,...(post.status==="failed"?{status:"draft" as const,error:null}:{})}).where(eq(socialPosts.id,id));
+    message={ok:"Image added."};
+  }catch(error){message={error:errorText(error)};}
+  finish(fd,message);
+}

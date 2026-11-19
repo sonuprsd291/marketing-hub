@@ -217,7 +217,12 @@ export async function savePost(fd: FormData) {
   if (!parsed.success) back(fd, "/social", { error: parsed.error.issues[0].message });
   const v = parsed.data!;
   if (intent === "schedule" && !v.scheduledAt) back(fd, "/social", { error: "Pick a date/time to schedule" });
-  if (v.platforms.includes("instagram") && !v.imageUrl) back(fd, "/social", { error: "Instagram posts need an image URL" });
+  if (intent !== "draft") {
+    const { postIssues } = await import("@/lib/social-guard");
+    const { blockerText } = await import("@/lib/social-check");
+    const bad = blockerText(await postIssues({ ...v, clientId: v.clientId }));
+    if (bad) back(fd, "/social", { error: `Cannot ${intent === "schedule" ? "schedule" : "publish"}: ${bad}` });
+  }
 
   const id = str(fd, "id");
   if(id){const previous=await db.query.socialPosts.findFirst({where:eq(socialPosts.id,id)});if(previous&&!['draft','failed'].includes(previous.status))await requirePermission("publish_content");}
@@ -245,6 +250,12 @@ export async function postAction(fd: FormData) {
   if (action === "delete") {
     await db.delete(socialPosts).where(eq(socialPosts.id, id));
     back(fd, "/social", { ok: "Post deleted" });
+  }
+  if (action === "approve" || action === "publish") {
+    const { postIssuesFor } = await import("@/lib/social-guard");
+    const { blockerText } = await import("@/lib/social-check");
+    const bad = blockerText(await postIssuesFor(post!));
+    if (bad) back(fd, "/social", { error: `Cannot ${action}: ${bad}` });
   }
   if (action === "approve") {
     const when = str(fd, "scheduledAt");

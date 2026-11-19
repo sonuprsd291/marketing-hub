@@ -7,7 +7,7 @@ export const CHANNELS = [
     {slug:"",label:"Overview"},{slug:"reports",label:"Reports"},{slug:"google",label:"Google Ads"},{slug:"meta",label:"Meta Ads"},{slug:"opportunities",label:"Paid Inbox (AI)"},{slug:"ad-copy",label:"Ad Copy"},
   ]},
   { key:"social" as const, label:"Social Media", root:"/social", description:"Connected platforms, content and publishing.", items:[
-    {slug:"",label:"Overview"},{slug:"opportunities",label:"Opportunities (AI)"},{slug:"tasks",label:"Tasks (AI)"},{slug:"calendar",label:"Content Calendar"},{slug:"create",label:"Content Creation"},
+    {slug:"",label:"Overview"},{slug:"opportunities",label:"Social Inbox (AI)"},{slug:"calendar",label:"Content Calendar"},{slug:"create",label:"Content Creation"},
   ]},
 ];
 export const channelConfig=(channel:Channel)=>CHANNELS.find(c=>c.key===channel)!;

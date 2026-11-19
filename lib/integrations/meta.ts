@@ -168,3 +168,24 @@ export async function publishToInstagram(
   const res = await mpost<{ id: string }>(`${igUserId}/media_publish`, { creation_id: container.id }, token);
   return res.id;
 }
+
+// ─── Post engagement ────────────────────────────────────
+export type PostEngagement = { reach: number | null; likes: number; comments: number; shares: number };
+
+/** Likes, comments and (when the token allows) reach for one published post. Reach is null without read_insights. */
+export async function metaPostEngagement(platform: "facebook" | "instagram", postId: string, pageId: string | null): Promise<PostEngagement> {
+  const token = pageId ? await pageToken(pageId) : await metaToken();
+  const tryReach = async (path: string, metric: string) => {
+    try {
+      const r = await mget<{ data?: { values?: { value: number }[] }[] }>(`${path}/insights`, { metric }, token);
+      return r.data?.[0]?.values?.[0]?.value ?? null;
+    } catch { return null; }
+  };
+  if (platform === "facebook") {
+    const r = await mget<{ likes?: { summary?: { total_count?: number } }; comments?: { summary?: { total_count?: number } }; shares?: { count?: number } }>(
+      postId, { fields: "likes.summary(true).limit(0),comments.summary(true).limit(0),shares" }, token);
+    return { likes: r.likes?.summary?.total_count ?? 0, comments: r.comments?.summary?.total_count ?? 0, shares: r.shares?.count ?? 0, reach: await tryReach(postId, "post_impressions_unique") };
+  }
+  const r = await mget<{ like_count?: number; comments_count?: number }>(postId, { fields: "like_count,comments_count" }, token);
+  return { likes: r.like_count ?? 0, comments: r.comments_count ?? 0, shares: 0, reach: await tryReach(postId, "reach") };
+}

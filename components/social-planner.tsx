@@ -11,6 +11,12 @@ import { prettyDate, prettyRange } from "@/lib/dates";
 import { PageHeader, Card, Badge, statusTone, Empty, Flash, Field } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { savePost, postAction, aiGeneratePosts } from "@/app/(app)/actions";
+import { saveSocialSettings, setPostImage } from "@/app/(app)/channels/actions";
+import { postIssuesFor } from "@/lib/social-guard";
+import { suggestSlot, calendarGaps, blockers, type PostIssue } from "@/lib/social-check";
+import { socialAutoOn, socialBannedKey } from "@/lib/social-settings";
+import { clientBestHour, engagementScore, type PostOutcome } from "@/lib/social-outcomes";
+import { getSetting } from "@/lib/settings";
 
 const local = (d: Date | null) => (d ? format(d, "yyyy-MM-dd'T'HH:mm") : "");
 
@@ -37,6 +43,13 @@ export async function SocialPlanner({ searchParams, mode }: { searchParams: SP; 
       .orderBy(desc(socialPosts.publishedAt)),
   ]);
 
+  const issues = new Map<string, PostIssue[]>();
+  await Promise.all([...drafts, ...scheduled].map(async ({ post }) => { issues.set(post.id, await postIssuesFor(post)); }));
+  const bestHr = client ? await clientBestHour(client.id) : null;
+  const slot = suggestSlot(scheduled.map((s) => s.post.scheduledAt!).filter(Boolean), new Date(), bestHr, 330);
+  const autoOn = client ? await socialAutoOn(client.id) : false;
+  const bannedRaw = client ? (await getSetting(socialBannedKey(client.id))) ?? "" : "";
+  const gaps = mode === "calendar" ? calendarGaps(scheduled.map((s) => s.post.scheduledAt!).filter(Boolean), parseISO(current.start), Math.min(days, 14)) : [];
   const week = Array.from({ length: Math.min(days,31) }, (_, i) => addDays(parseISO(current.start), i));
   const defaultClient = editing?.clientId ?? client?.id ?? "";
 
@@ -54,6 +67,7 @@ export async function SocialPlanner({ searchParams, mode }: { searchParams: SP; 
           return (
             <div key={d.toISOString()} className="calendar-day min-h-28 rounded-2xl border border-slate-200/70 bg-white/80 p-3">
               <div className="text-xs font-semibold text-gray-500"><span className="block text-[10px] uppercase tracking-wider">{format(d, "EEE")}</span><span className="mt-1 block text-xl font-semibold text-slate-800">{format(d, "d")}</span></div>
+              {!items.length&&gaps.includes(format(d,"yyyy-MM-dd"))&&<p className="mt-1.5 text-[10px] font-medium text-amber-700">No post</p>}
               <ul className="mt-1.5 space-y-1">
                 {items.map(({ post, clientName }) => (
                   <li key={post.id} className="truncate rounded bg-blue-50 px-1.5 py-0.5 text-[11px] text-blue-800" title={post.content}>
@@ -124,8 +138,10 @@ export async function SocialPlanner({ searchParams, mode }: { searchParams: SP; 
         </Card>
       </div>}
 
-      <PostSection title="Needs approval" posts={drafts} here={here} empty="Nothing waiting for approval." />
-      {mode==="calendar"&&<PostSection title="Scheduled" posts={scheduled} here={here} empty="Nothing scheduled." />}
+      {mode==="calendar"&&gaps.length>0&&<p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"><strong>{gaps.length} day{gaps.length===1?"":"s"} with nothing scheduled</strong> in this range. {bestHr!==null?`Suggested time from your past results: ${String(bestHr).padStart(2,"0")}:00 IST.`:"Suggested time: 10:00 IST until there are enough past results."}</p>}
+      {mode==="calendar"&&client&&<Card title={`Safety and auto mode · ${client.name}`} className="mb-6"><form action={saveSocialSettings} className="grid gap-3 md:grid-cols-2"><input type="hidden" name="channel" value="social"/><input type="hidden" name="clientId" value={client.id}/><input type="hidden" name="returnTo" value={here}/><Field label="Words this client never allows" hint="One per line or comma separated. Posts containing them are blocked."><textarea name="banned" rows={3} defaultValue={bannedRaw} className="input" placeholder="skin lightening&#10;guaranteed results"/></Field><div><span className="label">Auto mode</span><label className="mt-1.5 flex items-start gap-2 text-sm"><input type="checkbox" name="auto" value="1" defaultChecked={autoOn} className="mt-1 size-4 rounded border-gray-300"/><span>Schedule AI drafts that pass every check, at the next free time. Off by default. Posts that fail a check stay in “Needs approval”.</span></label><SubmitButton permission="publish_content" className="btn btn-sm mt-3">Save</SubmitButton></div></form></Card>}
+      <PostSection title="Needs approval" posts={drafts} here={here} empty="Nothing waiting for approval." issues={issues} slot={slot} />
+      {mode==="calendar"&&<PostSection title="Scheduled" posts={scheduled} here={here} empty="Nothing scheduled." issues={issues} slot={slot} />}
       {mode==="calendar"&&<PostSection title="Published · selected dates" posts={recent} here={here} empty="Nothing published yet." />}
     </>
   );
@@ -146,7 +162,7 @@ function PlatformChecks({ selected }: { selected: string[] }) {
   );
 }
 
-function PostSection({ title, posts, here, empty }: { title: string; posts: { post: SocialPost; clientName: string }[]; here: string; empty: string }) {
+function PostSection({ title, posts, here, empty, issues, slot }: { title: string; posts: { post: SocialPost; clientName: string }[]; here: string; empty: string; issues?: Map<string, PostIssue[]>; slot?: Date }) {
   return (
     <Card title={`${title} (${posts.length})`} className="mt-6">
       {!posts.length ? (
@@ -168,6 +184,15 @@ function PostSection({ title, posts, here, empty }: { title: string; posts: { po
               <p className="line-clamp-6 whitespace-pre-line text-sm text-gray-700">{post.content}</p>
               {typeof post.results.visualBrief==="string"&&<details className="mt-3 rounded-lg bg-violet-50/60 p-3"><summary className="cursor-pointer text-xs font-medium text-violet-700">AI visual brief</summary><p className="mt-2 whitespace-pre-line text-xs leading-6 text-slate-600">{post.results.visualBrief}</p></details>}
               {post.error && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{post.error}</p>}
+              {(() => {
+                const list = issues?.get(post.id) ?? [];
+                if (!list.length) return post.status === "published" ? null : <p className="mt-2 text-xs text-emerald-700">Ready: passed every check.</p>;
+                return <ul className="mt-2 space-y-0.5 text-xs">{list.map((i, n) => <li key={n} className={i.level === "block" ? "text-red-700" : "text-amber-700"}>{i.level === "block" ? "Fix: " : "Check: "}{i.message}</li>)}</ul>;
+              })()}
+              {post.status !== "published" && (issues?.get(post.id) ?? []).some((i) => i.code === "needs_image" || i.code === "image_url") && (
+                <form action={setPostImage} className="mt-2 flex gap-1.5"><input type="hidden" name="channel" value="social"/><input type="hidden" name="clientId" value={post.clientId}/><input type="hidden" name="id" value={post.id}/><input type="hidden" name="returnTo" value={here}/><input name="imageUrl" type="url" required placeholder="https:// image link" className="input py-1 text-xs"/><SubmitButton className="btn btn-sm">Add image</SubmitButton></form>
+              )}
+              {post.status === "published" && <OutcomeLine results={post.results} />}
               <div className="mt-auto pt-3 text-xs text-gray-500">
                 {post.status === "published" ? `Published ${prettyDate(post.publishedAt)}` : post.scheduledAt ? `Scheduled ${prettyDate(post.scheduledAt)}` : "Not scheduled"}
               </div>
@@ -177,7 +202,7 @@ function PostSection({ title, posts, here, empty }: { title: string; posts: { po
                   <input type="hidden" name="returnTo" value={here} />
                   {post.status !== "scheduled" && (
                     <>
-                      <input type="datetime-local" name="scheduledAt" defaultValue={local(post.scheduledAt)} className="input w-auto py-1 text-xs" />
+                      <input type="datetime-local" name="scheduledAt" defaultValue={local(post.scheduledAt ?? slot ?? null)} className="input w-auto py-1 text-xs" />
                       <SubmitButton permission="publish_content" name="action" value="approve" className="btn-primary btn-sm">Approve</SubmitButton>
                     </>
                   )}
@@ -193,4 +218,18 @@ function PostSection({ title, posts, here, empty }: { title: string; posts: { po
       )}
     </Card>
   );
+}
+
+function OutcomeLine({ results }: { results: Record<string, unknown> }) {
+  const r = results as { outcome3?: Record<string, PostOutcome>; outcome14?: Record<string, PostOutcome> };
+  const show = (label: string, o?: Record<string, PostOutcome>) => {
+    if (!o) return null;
+    const vals = Object.values(o);
+    const ok = vals.filter((v) => v.likes !== undefined);
+    if (!ok.length) return <p className="mt-1 text-xs text-slate-500">{label}: could not read results{vals[0]?.note ? ` (${vals[0].note})` : ""}</p>;
+    const likes = ok.reduce((a, v) => a + (v.likes ?? 0), 0), comments = ok.reduce((a, v) => a + (v.comments ?? 0), 0);
+    const reachVals = ok.map((v) => v.reach).filter((v): v is number => typeof v === "number");
+    return <p className="mt-1 text-xs text-slate-600">{label}: {likes} likes · {comments} comments · {reachVals.length ? `${reachVals.reduce((a, b) => a + b, 0)} reach` : "reach unavailable"} · score {ok.reduce((a, v) => a + engagementScore(v), 0)}</p>;
+  };
+  return <>{show("Day 3", r.outcome3)}{show("Day 14", r.outcome14)}</>;
 }

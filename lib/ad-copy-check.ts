@@ -18,6 +18,9 @@ const RISKY: [RegExp, string][] = [
   [/\bfree\b/i, "“Free” must be exactly true and stated clearly"],
 ];
 
+/** Risky-claim problems found in one piece of text. */
+export const riskyClaims = (text: string) => RISKY.filter(([re]) => re.test(text)).map(([, why]) => why);
+
 export function checkAdCopy(copy: AdCopy, platform: "google" | "meta"): AdIssue[] {
   const out: AdIssue[] = [];
   const add = (text: string, problem: string) => out.push({ text, problem });

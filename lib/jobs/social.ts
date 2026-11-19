@@ -1,7 +1,11 @@
 import { and, eq, inArray, lte } from "drizzle-orm";
-import { addDays, setHours, setMinutes, startOfDay } from "date-fns";
+import { addDays } from "date-fns";
 import { db, clients, socialPosts, type Client, type SocialPost } from "../db";
 import { aiJson, brandContext } from "../ai";
+import { postIssuesFor, postIssues } from "../social-guard";
+import { blockerText, suggestSlot } from "../social-check";
+import { socialAutoOn } from "../social-settings";
+import { clientBestHour } from "../social-outcomes";
 import { publishToFacebook, publishToInstagram } from "../integrations/meta";
 
 export const PLATFORMS = ["facebook", "instagram"] as const;
@@ -53,26 +57,47 @@ Return JSON {"posts":[{"content","angle","visualBrief"}]}.`,
     3000,
   );
 
-  // Auto-publish clients get posts scheduled one per day at 10:00; others land as drafts for approval.
-  const base = startOfDay(addDays(new Date(), 1));
-  const rows = res.posts.slice(0, count).map((p, i) => ({
-    clientId: c.id,
-    // Instagram cannot publish without an image, so AI drafts without one target the other platforms only.
-    platforms: input.platforms.filter((pl) => pl !== "instagram" || image).length ? input.platforms.filter((pl) => pl !== "instagram" || image) : input.platforms,
-    content: p.content.trim(),
-    imageUrl: image,
-    link: input.url ?? null,
-    source: "ai",
-    results: {angle:p.angle??"",visualBrief:p.visualBrief??""},
-    status: c.autoPublishSocial && input.allowScheduling!==false ? ("scheduled" as const) : ("draft" as const),
-    scheduledAt: c.autoPublishSocial && input.allowScheduling!==false ? setMinutes(setHours(addDays(base, i), 10), 0) : null,
-  }));
+  // Drafts land for approval. With auto mode on (per client, default off) only posts that pass every check are scheduled.
+  const auto = (c.autoPublishSocial || (await socialAutoOn(c.id))) && input.allowScheduling !== false;
+  const platformsFor = input.platforms.filter((pl) => pl !== "instagram" || image).length ? input.platforms.filter((pl) => pl !== "instagram" || image) : input.platforms;
+  const taken = auto
+    ? (await db.select({ at: socialPosts.scheduledAt }).from(socialPosts).where(and(eq(socialPosts.clientId, c.id), eq(socialPosts.status, "scheduled")))).flatMap((r) => (r.at ? [r.at] : []))
+    : [];
+  const hour = auto ? await clientBestHour(c.id) : null;
+  const rows = [];
+  for (const p of res.posts.slice(0, count)) {
+    const row = {
+      clientId: c.id,
+      // Instagram cannot publish without an image, so AI drafts without one target the other platforms only.
+      platforms: platformsFor,
+      content: p.content.trim(),
+      imageUrl: image,
+      link: input.url ?? null,
+      source: "ai",
+      results: { angle: p.angle ?? "", visualBrief: p.visualBrief ?? "" } as Record<string, unknown>,
+      status: "draft" as "draft" | "scheduled",
+      scheduledAt: null as Date | null,
+    };
+    if (auto && !blockerText(await postIssues(row))) {
+      const slot = suggestSlot(taken, addDays(new Date(), 0), hour, 330);
+      taken.push(slot);
+      row.status = "scheduled";
+      row.scheduledAt = slot;
+      row.results = { ...row.results, autoScheduled: true };
+    }
+    rows.push(row);
+  }
   return db.insert(socialPosts).values(rows).returning();
 }
 
 export async function publishPost(post: SocialPost) {
   const c = await db.query.clients.findFirst({ where: eq(clients.id, post.clientId) });
   if (!c) throw new Error("Client not found");
+  const blocked = blockerText(await postIssuesFor(post));
+  if (blocked) {
+    const [failed] = await db.update(socialPosts).set({ status: "failed", error: blocked }).where(eq(socialPosts.id, post.id)).returning();
+    return failed;
+  }
   const results: Record<string, unknown> = { ...(post.results ?? {}) };
   const errors: string[] = [];
 
