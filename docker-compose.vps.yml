@@ -1,0 +1,7 @@
+# VPS override: use with  docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d --build
+# Binds the app to 127.0.0.1:3010 so it never clashes with ERPNext/n8n on the same server.
+services:
+  app:
+    ports: !override
+      - "127.0.0.1:3010:3000"
+    command: ["sh","-c","npm run db:migrate && npx next start -p 3000"]

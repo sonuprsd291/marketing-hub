@@ -1,75 +1,43 @@
 import "server-only";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
-import { eq, count } from "drizzle-orm";
+import { eq, count, sql } from "drizzle-orm";
 import { db, users } from "./db";
-
-export const SESSION_COOKIE = "mh_session";
-const MAX_AGE = 60 * 60 * 24 * 30; // 30 days
-
-function secret() {
-  const s = process.env.AUTH_SECRET;
-  if (!s || s.length < 16) throw new Error("AUTH_SECRET must be set (min 16 chars)");
-  return new TextEncoder().encode(s);
+import { hasPermission, isRole, type Permission } from "./permissions";
+export const SESSION_COOKIE="mh_session";
+const MAX_AGE=60*60*24*30;
+function secret(){const s=process.env.AUTH_SECRET;if(!s||s.length<16)throw new Error("AUTH_SECRET must be set (min 16 chars)");return new TextEncoder().encode(s);}
+export async function createSession(user:{id:string;email:string;sessionVersion?:number}) {
+  const token=await new SignJWT({sv:user.sessionVersion??0}).setProtectedHeader({alg:"HS256"}).setSubject(user.id).setIssuedAt().setExpirationTime(`${MAX_AGE}s`).sign(secret());
+  (await cookies()).set(SESSION_COOKIE,token,{httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"lax",path:"/",maxAge:MAX_AGE});
 }
-
-export async function createSession(user: { id: string; email: string }) {
-  const token = await new SignJWT({ email: user.email })
-    .setProtectedHeader({ alg: "HS256" })
-    .setSubject(user.id)
-    .setIssuedAt()
-    .setExpirationTime(`${MAX_AGE}s`)
-    .sign(secret());
-  (await cookies()).set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: MAX_AGE,
-  });
-}
-
-export async function destroySession() {
-  (await cookies()).delete(SESSION_COOKIE);
-}
-
-export async function getSession() {
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  if (!token) return null;
+export async function destroySession(){(await cookies()).delete(SESSION_COOKIE);}
+/** Authorization always uses the current DB account, never a role supplied in a JWT. */
+export const getSession=cache(async()=>{
+  const token=(await cookies()).get(SESSION_COOKIE)?.value;if(!token)return null;
   try {
-    const { payload } = await jwtVerify(token, secret());
-    return { userId: payload.sub as string, email: payload.email as string };
-  } catch {
-    return null;
-  }
-}
-
-export async function requireUser() {
-  const session = await getSession();
-  if (!session) redirect("/login");
-  return session;
-}
-
-/**
- * Verify credentials. If no users exist yet, the first login matching
- * ADMIN_EMAIL / ADMIN_PASSWORD creates the admin account.
- */
-export async function verifyLogin(email: string, password: string) {
-  const normalized = email.trim().toLowerCase();
-  const user = await db.query.users.findFirst({ where: eq(users.email, normalized) });
-  if (user) {
-    return (await bcrypt.compare(password, user.passwordHash)) ? user : null;
-  }
-  const [{ value: total }] = await db.select({ value: count() }).from(users);
-  const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
-  if (total === 0 && adminEmail && normalized === adminEmail && password === process.env.ADMIN_PASSWORD) {
-    const [created] = await db
-      .insert(users)
-      .values({ email: normalized, name: "Admin", passwordHash: await bcrypt.hash(password, 10) })
-      .returning();
-    return created;
-  }
-  return null;
+    const {payload}=await jwtVerify(token,secret(),{algorithms:["HS256"]});
+    if(typeof payload.sub!=="string"||! /^[0-9a-f-]{36}$/i.test(payload.sub))return null;
+    const version=payload.sv??0;if(typeof version!=="number"||!Number.isInteger(version))return null;
+    const user=await db.query.users.findFirst({where:eq(users.id,payload.sub)});
+    if(!user||!user.active||!isRole(user.role)||user.sessionVersion!==version)return null;
+    return {userId:user.id,email:user.email,name:user.name??user.email.split("@")[0],role:user.role,sessionVersion:user.sessionVersion};
+  }catch{return null;}
+});
+export async function requireUser(){const session=await getSession();if(!session)redirect("/login");return session;}
+export async function requirePermission(permission:Permission){const user=await requireUser();if(!hasPermission(user.role,permission))redirect("/forbidden");return user;}
+export async function verifyLogin(email:string,password:string){
+  const normalized=email.trim().toLowerCase();
+  const user=await db.query.users.findFirst({where:sql`lower(${users.email}) = ${normalized}`});
+  if(user){if(!user.active||!await bcrypt.compare(password,user.passwordHash))return null;await db.update(users).set({lastLoginAt:new Date()}).where(eq(users.id,user.id));return user;}
+  const adminEmail=process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  if(!adminEmail||normalized!==adminEmail||password!==process.env.ADMIN_PASSWORD)return null;
+  return db.transaction(async tx=>{
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('marketing-hub-first-owner'))`);
+    const [{value:total}]=await tx.select({value:count()}).from(users);if(total!==0)return null;
+    const [created]=await tx.insert(users).values({email:normalized,name:"Admin",role:"owner",passwordHash:await bcrypt.hash(password,12),lastLoginAt:new Date()}).returning();return created;
+  });
 }

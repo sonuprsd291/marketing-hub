@@ -4,6 +4,7 @@
  */
 import "dotenv/config";
 import bcrypt from "bcryptjs";
+import { count, sql } from "drizzle-orm";
 import { db, users } from "../lib/db";
 
 async function main() {
@@ -13,10 +14,11 @@ async function main() {
     process.exit(1);
   }
   const passwordHash = await bcrypt.hash(password, 10);
+  const [{total}]=await db.select({total:count()}).from(users);
   await db
     .insert(users)
-    .values({ email: email.toLowerCase(), passwordHash, name })
-    .onConflictDoUpdate({ target: users.email, set: { passwordHash, name } });
+    .values({ email: email.toLowerCase(), passwordHash, name, role:total===0?"owner":"viewer" })
+    .onConflictDoUpdate({ target: users.email, set: { passwordHash, name, sessionVersion:sql`${users.sessionVersion}+1` } });
   console.log(`✔ User ${email} ready`);
   process.exit(0);
 }

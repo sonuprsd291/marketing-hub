@@ -113,7 +113,7 @@ export async function dailySeries(clientId: string | null, sources: Source[], ra
 type DailyRow = Awaited<ReturnType<typeof dailySeries>>[number];
 
 /**
- * Turn daily rows into chart points (one per day, empty days filled).
+ * Turn daily rows into chart points (one per day, dates without imported rows left unavailable).
  * Each field sums across all sources present for that date; `derive` can
  * compute ratios from the summed totals.
  */
@@ -126,11 +126,11 @@ export function toChart(
   for (const r of rows) {
     byDate.set(r.date, addTotals(byDate.get(r.date) ?? emptyTotals(), r));
   }
-  const points: Record<string, number | string>[] = [];
+  const points: Record<string, number | string | null>[] = [];
   for (let d = range.start; d <= range.end; d = shift(d, 1)) {
     const t = byDate.get(d) ?? emptyTotals();
-    const point: Record<string, number | string> = { date: d.slice(5) };
-    for (const [key, fn] of Object.entries(fields)) point[key] = Math.round(fn(t) * 100) / 100;
+    const point: Record<string, number | string | null> = { date: d.slice(5) };
+    for (const [key, fn] of Object.entries(fields)) point[key] = byDate.has(d) ? Math.round(fn(t) * 100) / 100 : null;
     points.push(point);
   }
   return points;

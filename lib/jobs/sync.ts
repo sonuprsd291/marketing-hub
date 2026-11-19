@@ -1,3 +1,4 @@
+import { recordSourceSync } from "../data-history";
 import { syncStoreOrders } from "../site-connections";
 import { and, eq, sql } from "drizzle-orm";
 import { db, metricsDaily, keywordStats, pageStats, campaignStats, clients, type Client } from "../db";
@@ -247,8 +248,9 @@ export async function syncClient(c: Client): Promise<SyncResult[]> {
   for (const [source, fn] of tasks) {
     try {
       const msg = await fn(c);
-      if (msg !== null) results.push({ source, ok: true, message: msg });
+      if (msg !== null) { await recordSourceSync(c.id,source,true).catch(()=>{}); results.push({ source, ok: true, message: msg }); }
     } catch (e) {
+      await recordSourceSync(c.id,source,false).catch(()=>{});
       results.push({ source, ok: false, message: e instanceof Error ? e.message : String(e) });
     }
   }

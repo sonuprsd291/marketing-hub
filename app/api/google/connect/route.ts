@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 import { randomBytes } from "node:crypto";
+import { hasPermission } from "@/lib/permissions";
 import { getSession } from "@/lib/auth";
 import { googleAuthUrl } from "@/lib/integrations/google";
 import { getGoogleConfig } from "@/lib/google-config";
 
 export async function GET(request: Request) {
-  if (!(await getSession())) return NextResponse.redirect(new URL("/login", request.url));
+  const user=await getSession();
+  if(!user)return NextResponse.redirect(new URL("/login",request.url));
+  if(!hasPermission(user.role,"manage_settings"))return new Response("Forbidden",{status:403});
   const config = await getGoogleConfig();
   if (!config.clientId || !config.clientSecret) {
     return NextResponse.redirect(new URL("/settings?error=Save+your+Google+OAuth+client+ID+and+secret+first", request.url));

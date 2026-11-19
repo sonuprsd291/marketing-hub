@@ -1,3 +1,7 @@
+import { DateToolbar } from "@/components/date-toolbar";
+import { DataCoverage } from "@/components/data-coverage";
+import { selectedRange } from "@/lib/date-range";
+import { channelCondition } from "@/lib/channel-data";
 import { EcommerceDashboard } from "@/components/ecommerce-dashboard";
 import { isEcommerce, reportingFor, type ReportingConfig } from "@/lib/client-reporting";
 import { getSetting, getIntegration } from "@/lib/settings";
@@ -5,7 +9,7 @@ import Link from "@/components/client-link";
 import { and, count, desc, eq, inArray } from "drizzle-orm";
 import { db, alerts, reports, socialPosts, contentIdeas, jobRuns, clients } from "@/lib/db";
 import { activeClients, findClient, selectedClientId, type SP } from "@/lib/queries";
-import { lastNDays, lagRange, daysAgo, prettyDate } from "@/lib/dates";
+import { prettyDate, prettyRange } from "@/lib/dates";
 import { totalsByClient, addTotals, emptyTotals, derived, dailySeries, toChart } from "@/lib/metrics";
 import { money, num } from "@/lib/format";
 import { PageHeader, Card, Stat, Badge, statusTone, Table, Empty, Delta, Flash } from "@/components/ui";
@@ -21,15 +25,15 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
   const scoped = chosen ? [chosen] : [];
   const list = selected ? scoped : all;
   const ids = list.map((c) => c.id);
-  const { current, previous } = lastNDays(7);
-  const chartRange = { start: daysAgo(30), end: daysAgo(1) };
+  const { current, previous } = selectedRange(sp);
+  const chartRange = current;
 
   const [adsCur, adsPrev, seoCur, seoPrev, gaCur, gaPrev, series, openAlerts, [draftReports], [draftPosts], [newIdeas], runs] =
     await Promise.all([
       totalsByClient(["meta", "google_ads"], current, ids),
       totalsByClient(["meta", "google_ads"], previous, ids),
-      totalsByClient("gsc", lagRange(current), ids),
-      totalsByClient("gsc", lagRange(previous), ids),
+      totalsByClient("gsc", current, ids),
+      totalsByClient("gsc", previous, ids),
       totalsByClient("ga4", current, ids),
       totalsByClient("ga4", previous, ids),
       dailySeries(scoped.length ? scoped[0].id : null, ["meta", "google_ads"], chartRange, ids),
@@ -42,7 +46,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
         .limit(6),
       db.select({ n: count() }).from(reports).where(and(eq(reports.status, "draft"), inArray(reports.clientId, ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]))),
       db.select({ n: count() }).from(socialPosts).where(and(eq(socialPosts.status, "draft"), inArray(socialPosts.clientId, ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]))),
-      db.select({ n: count() }).from(contentIdeas).where(and(eq(contentIdeas.status, "new"), inArray(contentIdeas.clientId, ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]))),
+      db.select({ n: count() }).from(contentIdeas).where(and(channelCondition("seo"),eq(contentIdeas.status, "new"), inArray(contentIdeas.clientId, ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]))),
       selected ? Promise.resolve([]) : db.select().from(jobRuns).orderBy(desc(jobRuns.startedAt)).limit(5),
     ]);
 
@@ -53,8 +57,11 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
 
   return (
     <>
-      <PageHeader title="Dashboard" description={`${scoped.length ? scoped[0].name : "All active clients"} · last 7 days vs previous 7 days`} />
+      <PageHeader title={chosen ? "Performance overview" : "Agency overview"} description={`${scoped.length ? scoped[0].name : "All active clients"} · ${prettyRange(current)}`} />
+      <DateToolbar/>
+      <DataCoverage clientIds={ids} range={current}/>
       <Flash sp={sp} />
+      <section className="overview-banner"><div><div className="overview-banner-label">The bigger picture</div><h2>{chosen ? "A clear view. A sharper next move." : "Good work starts with a clear overview."}</h2><p>{chosen ? "Search, media and content performance, brought together for this client." : `${draftReports.n} reports and ${draftPosts.n} social posts waiting for approval. ${newIdeas.n} new content opportunities to explore.`}</p></div><div className="overview-banner-actions"><Link href="/reports" className="btn">Review reports ↗</Link><Link href={chosen ? "/content" : "/clients"} className="btn-primary">{chosen ? "Find opportunities" : "Explore clients"} ↗</Link></div></section>
       {baseline && !google?.refreshToken && <div className="mb-5 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
         Search Console baseline through {baseline} is loaded for your three brands. <Link href="/settings" className="font-medium underline">Connect Google in Settings</Link> to refresh Search Console and start GA4 syncing. Ads data needs its account connection too.
       </div>}
@@ -72,16 +79,16 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
 {show("paid_ads") && <Stat label="Ad spend" value={money(A.spend, cur)} cur={A.spend} prev={Ap.spend} />}
 {show("paid_ads") && <Stat label="Leads / conversions" value={num(A.leads, 1)} cur={A.leads} prev={Ap.leads} />}
 {show("paid_ads") && <Stat label="Blended CPL" value={money(derived(A).cpl, cur)} cur={derived(A).cpl} prev={derived(Ap).cpl} invert />}
-{show("seo") && <Stat label="Organic clicks" value={num(S.clicks)} cur={S.clicks} prev={Sp.clicks} hint="GSC, 2-day lag" />}
+{show("seo") && <Stat label="Organic clicks" value={num(S.clicks)} cur={S.clicks} prev={Sp.clicks} hint="Latest days may be incomplete" />}
 {show("analytics") && <Stat label="Website sessions" value={num(G.sessions)} cur={G.sessions} prev={Gp.sessions} />}
           </div>
 
           <div className={show("paid_ads") ? "mt-6 grid gap-6 xl:grid-cols-3" : "mt-6 grid gap-6"}>
-            {show("paid_ads") && <Card title="Ad spend & leads — last 30 days" className="xl:col-span-2">
+            {show("paid_ads") && <Card title={`Ad spend & leads · ${prettyRange(current)}`} className="xl:col-span-2">
               <TrendChart
                 data={toChart(series, chartRange, { spend: (t) => t.spend, leads: (t) => t.leads })}
                 series={[
-                  { key: "spend", label: "Spend", color: "#6366f1", type: "bar" },
+                  { key: "spend", label: "Spend", color: "#1746FF", type: "bar" },
                   { key: "leads", label: "Leads", color: "#10b981", axis: "right" },
                 ]}
               />
@@ -90,7 +97,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
               <ul className="space-y-3 text-sm">
                 <QueueItem href="/reports" label="Reports waiting for approval" n={draftReports.n} />
                 <QueueItem href="/social" label="Social posts waiting for approval" n={draftPosts.n} />
-                <QueueItem href="/content" label="New content / SEO tasks" n={newIdeas.n} />
+                <QueueItem href="/seo/opportunities" label="SEO opportunities to review" n={newIdeas.n} />
                 <QueueItem href="/alerts" label="Open alerts" n={openAlerts.length} />
               </ul>
               {!selected && <div className="mt-5 border-t border-gray-100 pt-4">

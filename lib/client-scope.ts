@@ -1,3 +1,4 @@
+import { dateScopedHref } from "./date-range";
 /** Shared URL rules used by navigation and regression tests. */
 export function scopedHref(href: string, clientId: string | null) {
   if (!href.startsWith("/") || href.startsWith("//") || href.startsWith("/api/")) return href;
@@ -9,10 +10,10 @@ export function scopedHref(href: string, clientId: string | null) {
 
 export function clientSwitchHref(pathname: string, search: string, clientId: string | null) {
   // Record IDs and editors belong to the old workspace.
-  if (/^\/clients\/[^/]+/.test(pathname)) return scopedHref(clientId ? `/clients/${clientId}` : "/clients", clientId);
-  if (/^\/reports\/[^/]+/.test(pathname)) return scopedHref("/reports", clientId);
+  if (/^\/clients\/[^/]+/.test(pathname)) return dateScopedHref(scopedHref(clientId ? `/clients/${clientId}` : "/clients", clientId), search);
+  if (/^\/reports\/[^/]+/.test(pathname)) return dateScopedHref(scopedHref("/reports", clientId), search);
   const params = new URLSearchParams(search);
-  for (const key of ["client", "edit", "ok", "error"]) params.delete(key);
+  for (const key of ["client", "edit", "brief", "ok", "error"]) params.delete(key);
   params.set("client", clientId ?? "");
   return `${pathname}?${params}`;
 }

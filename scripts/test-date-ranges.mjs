@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+const require=createRequire(import.meta.url);
+const {selectedRange,validDay,timestampBounds,dateScopedHref}=require('../lib/date-range.ts');
+const {shift,today}=require('../lib/dates.ts');
+const {differenceInCalendarDays}=require('date-fns');
+test('inclusive custom dates compare against an equal preceding period, including leap day',()=>{
+ const r=selectedRange({range:'custom',start:'2024-02-28',end:'2024-03-01'});
+ assert.deepEqual(r.current,{start:'2024-02-28',end:'2024-03-01'});assert.equal(r.days,3);
+ assert.deepEqual(r.previous,{start:'2024-02-25',end:'2024-02-27'});
+ const bounds=timestampBounds(r.current);assert.equal(differenceInCalendarDays(bounds.end,bounds.start),3);
+});
+test('invalid, reversed, excessive and future ranges fail safely rather than changing query bounds',()=>{
+ for(const [start,end] of [['2024-02-30','2024-03-01'],['2024-03-02','2024-03-01'],['2020-01-01','2024-03-01'],[today(),shift(today(),1)]])assert.ok(selectedRange({range:'custom',start,end}).warning);
+ assert.equal(validDay('2024-02-29'),true);assert.equal(validDay('2023-02-29'),false);
+ assert.ok(selectedRange({range:"custom",start:"2024-01-01' OR 1=1--",end:'2024-03-01'}).warning);
+});
+test('presets cover complete days; social planning supports future dates explicitly',()=>{
+ for(const days of [7,30,90]){const r=selectedRange({range:String(days)});assert.equal(r.days,days);assert.equal(r.current.end,shift(today(),-1));assert.equal(r.previous.end,shift(r.current.start,-1));}
+ const future=selectedRange({range:'upcoming'},7,true);assert.equal(future.current.start,today());assert.equal(future.current.end,shift(today(),6));
+ assert.equal(selectedRange({range:'custom',start:today(),end:shift(today(),6)},7,true).warning,null);
+});
+test('dates survive navigation without overwriting an explicit period or leaking onto configuration and report snapshots',()=>{
+ const query='client=abc&range=custom&start=2024-01-01&end=2024-01-31';
+ for(const route of ['/dashboard','/ads','/seo','/social','/content','/reports','/alerts','/automation','/clients/uuid']){const url=new URL(dateScopedHref(route,query),'https://hub.local');assert.equal(url.searchParams.get('start'),'2024-01-01');assert.equal(url.searchParams.get('end'),'2024-01-31');}
+ assert.equal(dateScopedHref('/ads?range=7',query),'/ads?range=7');
+ for(const route of ['/settings','/clients/new','/clients/uuid/edit','/reports/snapshot','https://example.com'])assert.equal(dateScopedHref(route,query),route);
+});
+function load(file,mocks){const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:id=>{if(id in mocks)return mocks[id];throw Error('Unexpected '+id)},Map,Promise});return exports;}
+test('campaign detail requests use the selected period for both platforms, without relabeling fixed snapshots',async()=>{
+ const calls=[];
+ const metrics={campaignId:'1',name:'test',status:'ACTIVE',spend:12,impressions:100,clicks:2,revenue:30,purchases:1};
+ const api=load('lib/range-details.ts',{'server-only':{},'./integrations/meta':{metaCampaignInsights:async(...args)=>{calls.push(args);return [{...metrics,leads:2}]}},'./integrations/google':{gscQuery:async()=>[]},'./jobs/sync':{googleAdsCampaigns:async(...args)=>{calls.push(args);return [{...metrics,conversions:3,purchaseRevenue:20}]}},'./asset-memo':{memoAssets:(_key,fn)=>fn()},'./opportunity-rules':require('../lib/opportunity-rules.ts')});
+ const result=await api.campaignsForRange({metaAdAccountId:'meta-id',googleAdsCustomerId:'google-id'},{start:'2024-01-01',end:'2024-01-31'});
+ assert.deepEqual(calls,[['meta-id','2024-01-01','2024-01-31'],['google-id','2024-01-01','2024-01-31']]);assert.equal(result.rows.length,2);assert.equal(result.rows[0].purchaseRevenue,30);assert.equal(result.rows[1].purchaseRevenue,20);
+});
+test('SEO detail and comparison requests use the exact selected periods',async()=>{
+ const calls=[];
+ const api=load('lib/range-details.ts',{'server-only':{},'./integrations/meta':{},'./integrations/google':{gscQuery:async(site,query)=>{calls.push({site,...query});return [{keys:['term'],clicks:5,impressions:100,ctr:.05,position:6}]}},'./jobs/sync':{},'./asset-memo':{memoAssets:(_key,fn)=>fn()},'./opportunity-rules':require('../lib/opportunity-rules.ts')});
+ const r=await api.seoForRange({gscSiteUrl:'https://example.com/'},{start:'2024-02-01',end:'2024-02-29'},{start:'2024-01-03',end:'2024-01-31'});
+ assert.equal(calls.length,4);assert.equal(calls[0].startDate,'2024-02-01');assert.equal(calls[1].startDate,'2024-01-03');assert.equal(calls[2].dimensions[0],'page');assert.equal(r.data.keywords[0].prevClicks,5);
+});
+
+test('charts distinguish a missing imported day from a recorded zero',()=>{
+  const {toChart,emptyTotals}=require('../lib/metrics.ts');
+  const points=toChart([{...emptyTotals(),date:'2024-01-02',source:'ga4'}],{start:'2024-01-01',end:'2024-01-03'},{purchases:t=>t.purchases});
+  assert.deepEqual(points.map(p=>p.purchases),[null,0,null]);
+});

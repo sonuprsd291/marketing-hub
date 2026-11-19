@@ -5,6 +5,7 @@ import * as schema from "./schema";
 const globalForDb = globalThis as unknown as {
   pool?: Pool;
   db?: NodePgDatabase<typeof schema>;
+  dbSchema?: typeof schema;
 };
 
 function create() {
@@ -19,7 +20,8 @@ function create() {
 /** Lazily created so `next build` never needs a database. */
 export const db = new Proxy({} as NodePgDatabase<typeof schema>, {
   get(_t, prop) {
-    globalForDb.db ??= create();
+    // Rebuild when the schema module is reloaded (dev hot reload), so new tables are visible without a restart.
+    if (!globalForDb.db || globalForDb.dbSchema !== schema) { globalForDb.db = create(); globalForDb.dbSchema = schema; }
     return Reflect.get(globalForDb.db, prop, globalForDb.db);
   },
 });

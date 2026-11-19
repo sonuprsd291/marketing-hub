@@ -35,7 +35,7 @@ test('GA4 requests ecommerce purchases separately from generic key events',async
   const [row]=await api.ga4Daily('123','2026-11-01','2026-11-15');assert.equal(row.purchases,10);assert.equal(row.keyEvents,35);assert.equal(row.purchaseRevenue,10000);
 });
 test('Google purchase import filters conversion categories and aggregates purchase actions',async()=>{
-  const api=load('lib/jobs/sync.ts',{'drizzle-orm':{},'../db':{},'../dates':{},'../integrations/meta':{},'../site-connections':{syncStoreOrders:async()=>null},'../integrations/google':{
+  const api=load('lib/jobs/sync.ts',{'drizzle-orm':{},'../db':{},'../dates':{},'../integrations/meta':{},'../data-history':{recordSourceSync:async()=>{}},'../site-connections':{syncStoreOrders:async()=>null},'../integrations/google':{
     googleAdsSearch:async(_id,q)=>{assert.ok(q.includes("segments.conversion_action_category = 'PURCHASE'"));assert.ok(q.split("FROM")[0].includes("segments.conversion_action_category"));return [{segments:{date:'2026-11-15'},metrics:{conversions:2,conversionsValue:200}},{segments:{date:'2026-11-15'},metrics:{conversions:3,conversionsValue:600}}];},adsMetrics:m=>({conversions:m.conversions,revenue:m.conversionsValue})
   }});
   const rows=await api.googlePurchaseRows('123','2026-11-01','2026-11-15','daily');assert.equal(rows.get('2026-11-15').purchases,5);assert.equal(rows.get('2026-11-15').purchaseRevenue,800);

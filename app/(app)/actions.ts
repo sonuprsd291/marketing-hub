@@ -6,7 +6,7 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { requireUser, destroySession } from "@/lib/auth";
+import { requireUser, requirePermission, destroySession } from "@/lib/auth";
 import { db, clients, reports, socialPosts, contentIdeas, alerts, type Thresholds } from "@/lib/db";
 import { saveIntegration, setSetting, SETTING_KEYS } from "@/lib/settings";
 import { runJob, JOBS, type JobName } from "@/lib/jobs";
@@ -22,6 +22,8 @@ import { saveConnection, removeConnection, sendArticle } from "@/lib/site-connec
 import { sendEmail, verifyEmailConnection } from "@/lib/email";
 import { getAiConfig, getEmailConfig, saveAiConfig, saveEmailConfig } from "@/lib/service-config";
 import { aiComplete } from "@/lib/ai";
+import { hasPermission } from "@/lib/permissions";
+import { articleToHtml } from "@/lib/article-html";
 
 // ─── helpers ────────────────────────────────────────────
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -65,7 +67,7 @@ export async function logout() {
 
 // ─── clients ────────────────────────────────────────────
 export async function saveClient(fd: FormData) {
-  await requireUser();
+  await requirePermission("manage_clients");
   const id = str(fd, "id");
   const name = str(fd, "name");
   if (!name) back(fd, id ? `/clients/${id}/edit` : "/clients/new", { error: "Client name is required" });
@@ -104,6 +106,7 @@ export async function saveClient(fd: FormData) {
     updatedAt: new Date(),
   };
 
+  const oldClient = id ? await db.query.clients.findFirst({where:eq(clients.id,id)}) : null;
   let clientId = id;
   if (id) {
     await db.update(clients).set(values).where(eq(clients.id, id));
@@ -111,11 +114,13 @@ export async function saveClient(fd: FormData) {
     const [row] = await db.insert(clients).values(values).returning({ id: clients.id });
     clientId = row.id;
   }
+  const {recordSourceLink}=await import("@/lib/data-history");
+  await Promise.all(([ ["gsc","gscSiteUrl"], ["ga4","ga4PropertyId"], ["meta","metaAdAccountId"], ["google_ads","googleAdsCustomerId"], ["facebook","facebookPageId"], ["instagram","instagramAccountId"] ] as const).map(([source,field])=>recordSourceLink(clientId!,source,values[field],oldClient?.[field]??null)));
   back(null, `/clients/${clientId}`, { ok: id ? "Client updated" : "Client created — click “Sync now” to pull data" });
 }
 
 export async function deleteClient(fd: FormData) {
-  await requireUser();
+  await requirePermission("manage_clients");
   const id = str(fd, "id")!;
   await db.delete(clients).where(eq(clients.id, id));
   const jar = await cookies();
@@ -124,7 +129,7 @@ export async function deleteClient(fd: FormData) {
 }
 
 export async function syncClientNow(fd: FormData) {
-  await requireUser();
+  await requirePermission("sync_data");
   const id = str(fd, "clientId")!;
   const c = await db.query.clients.findFirst({ where: eq(clients.id, id) });
   if (!c) back(fd, "/clients", { error: "Client not found" });
@@ -144,7 +149,7 @@ export async function syncClientNow(fd: FormData) {
 
 // ─── reports ────────────────────────────────────────────
 export async function createReport(fd: FormData) {
-  await requireUser();
+  await requirePermission("generate_reports");
   const clientId = str(fd, "clientId");
   const type = str(fd, "type") === "monthly" ? "monthly" : "weekly";
   if (!clientId) back(fd, "/reports", { error: "Pick a client" });
@@ -160,14 +165,14 @@ export async function createReport(fd: FormData) {
 }
 
 export async function saveReportSummary(fd: FormData) {
-  await requireUser();
+  await requirePermission("edit_content");
   const id = str(fd, "id")!;
   await db.update(reports).set({ summary: String(fd.get("summary") ?? "") }).where(eq(reports.id, id));
   back(fd, `/reports/${id}`, { ok: "Summary saved" });
 }
 
 export async function sendReportNow(fd: FormData) {
-  await requireUser();
+  await requirePermission("send_reports");
   const id = str(fd, "id")!;
   let msg: { ok?: string; error?: string };
   try {
@@ -180,7 +185,7 @@ export async function sendReportNow(fd: FormData) {
 }
 
 export async function deleteReport(fd: FormData) {
-  await requireUser();
+  await requirePermission("delete_content");
   await db.delete(reports).where(eq(reports.id, str(fd, "id")!));
   back(null, "/reports", { ok: "Report deleted" });
 }
@@ -196,8 +201,9 @@ const postSchema = z.object({
 });
 
 export async function savePost(fd: FormData) {
-  await requireUser();
-  const intent = str(fd, "intent") ?? "draft"; // draft | schedule | publish
+  await requirePermission("edit_content");
+  const intent = str(fd, "intent") ?? "draft";
+  if(intent!=="draft")await requirePermission("publish_content"); // draft | schedule | publish
   const scheduled = str(fd, "scheduledAt");
   const parsed = postSchema.safeParse({
     clientId: str(fd, "clientId"),
@@ -213,6 +219,7 @@ export async function savePost(fd: FormData) {
   if (v.platforms.includes("instagram") && !v.imageUrl) back(fd, "/social", { error: "Instagram posts need an image URL" });
 
   const id = str(fd, "id");
+  if(id){const previous=await db.query.socialPosts.findFirst({where:eq(socialPosts.id,id)});if(previous&&!['draft','failed'].includes(previous.status))await requirePermission("publish_content");}
   const values = { ...v, status: intent === "schedule" ? ("scheduled" as const) : ("draft" as const) };
   const [post] = id
     ? await db.update(socialPosts).set(values).where(eq(socialPosts.id, id)).returning()
@@ -226,9 +233,11 @@ export async function savePost(fd: FormData) {
 }
 
 export async function postAction(fd: FormData) {
-  await requireUser();
+  await requirePermission("edit_content");
   const id = str(fd, "id")!;
   const action = str(fd, "action");
+  if(["approve","publish","unschedule"].includes(action??""))await requirePermission("publish_content");
+  if(action==="delete")await requirePermission("delete_content");
   const post = await db.query.socialPosts.findFirst({ where: eq(socialPosts.id, id) });
   if (!post) back(fd, "/social", { error: "Post not found" });
 
@@ -254,7 +263,7 @@ export async function postAction(fd: FormData) {
 }
 
 export async function aiGeneratePosts(fd: FormData) {
-  await requireUser();
+  const user=await requirePermission("edit_content");
   const clientId = str(fd, "clientId");
   const platforms = fd.getAll("platforms").map(String).filter((p): p is Platform => (PLATFORMS as readonly string[]).includes(p));
   if (!clientId) back(fd, "/social", { error: "Pick a client" });
@@ -266,6 +275,7 @@ export async function aiGeneratePosts(fd: FormData) {
       url: str(fd, "url") ?? undefined,
       count: Number(str(fd, "count") ?? 3),
       platforms,
+      allowScheduling:hasPermission(user.role,"publish_content"),
     });
     const scheduled = posts.filter((p) => p.status === "scheduled").length;
     msg = { ok: scheduled ? `${posts.length} posts created and auto-scheduled` : `${posts.length} draft posts created — review and approve below` };
@@ -277,7 +287,7 @@ export async function aiGeneratePosts(fd: FormData) {
 
 // ─── content ────────────────────────────────────────────
 export async function generateIdeas(fd: FormData) {
-  await requireUser();
+  await requirePermission("edit_content");
   const clientId = str(fd, "clientId");
   if (!clientId) back(fd, "/content", { error: "Pick a client" });
   let msg: { ok?: string; error?: string };
@@ -291,7 +301,7 @@ export async function generateIdeas(fd: FormData) {
 }
 
 export async function createAdCopy(fd: FormData) {
-  await requireUser();
+  await requirePermission("edit_content");
   const clientId = str(fd, "clientId");
   const offer = str(fd, "offer");
   if (!clientId || !offer) back(fd, "/content", { error: "Pick a client and describe the offer" });
@@ -307,7 +317,7 @@ export async function createAdCopy(fd: FormData) {
 }
 
 export async function setIdeaStatus(fd: FormData) {
-  await requireUser();
+  await requirePermission("edit_content");
   const status = str(fd, "status");
   if (!status || !["new", "approved", "done", "dismissed"].includes(status)) back(fd, "/content", { error: "Bad status" });
   await db.update(contentIdeas).set({ status: status! }).where(eq(contentIdeas.id, str(fd, "id")!));
@@ -315,7 +325,7 @@ export async function setIdeaStatus(fd: FormData) {
 }
 
 export async function ideaToPost(fd: FormData) {
-  await requireUser();
+  await requirePermission("edit_content");
   const idea = await db.query.contentIdeas.findFirst({ where: eq(contentIdeas.id, str(fd, "id")!) });
   if (!idea) back(fd, "/content", { error: "Not found" });
   await db.insert(socialPosts).values({
@@ -329,7 +339,7 @@ export async function ideaToPost(fd: FormData) {
 
 // ─── alerts ─────────────────────────────────────────────
 export async function resolveAlert(fd: FormData) {
-  await requireUser();
+  await requirePermission("edit_content");
   const id = str(fd, "id");
   const clientId = str(fd, "clientId");
   if (id) await db.update(alerts).set({ resolved: true }).where(eq(alerts.id, id));
@@ -340,7 +350,7 @@ export async function resolveAlert(fd: FormData) {
 
 // ─── automation ─────────────────────────────────────────
 export async function runJobNow(fd: FormData) {
-  await requireUser();
+  await requirePermission("run_automation");
   const name = str(fd, "job") as JobName;
   if (!(name in JOBS)) back(fd, "/automation", { error: "Unknown job" });
   const r = await runJob(name);
@@ -349,7 +359,7 @@ export async function runJobNow(fd: FormData) {
 
 // ─── settings ───────────────────────────────────────────
 export async function saveAiSettings(fd: FormData) {
-  await requireUser();
+  await requirePermission("manage_settings");
   let error: string | null = null;
   try {
     const previous = await getAiConfig();
@@ -371,7 +381,7 @@ export async function saveAiSettings(fd: FormData) {
 }
 
 export async function saveEmailSettings(fd: FormData) {
-  await requireUser();
+  await requirePermission("manage_settings");
   let error: string | null = null;
   try {
     const previous = await getEmailConfig();
@@ -395,7 +405,7 @@ export async function saveEmailSettings(fd: FormData) {
 }
 
 export async function testAiConnection(fd: FormData) {
-  await requireUser();
+  await requirePermission("manage_settings");
   let msg: { ok?: string; error?: string };
   try {
     const reply = await aiComplete("Reply with OK only.", "Connection test", { maxTokens: 16 });
@@ -405,7 +415,7 @@ export async function testAiConnection(fd: FormData) {
 }
 
 export async function testEmailConnection(fd: FormData) {
-  await requireUser();
+  await requirePermission("manage_settings");
   let msg: { ok?: string; error?: string };
   try {
     await verifyEmailConnection();
@@ -415,7 +425,7 @@ export async function testEmailConnection(fd: FormData) {
 }
 
 export async function saveGoogleCredentials(fd: FormData) {
-  await requireUser();
+  await requirePermission("manage_settings");
   let error: string | null = null;
   try {
     const previous = await getGoogleConfig();
@@ -443,7 +453,7 @@ export async function saveGoogleCredentials(fd: FormData) {
 }
 
 export async function saveMetaToken(fd: FormData) {
-  await requireUser();
+  await requirePermission("manage_settings");
   const token = str(fd, "token");
   if (!token) back(fd, "/settings", { error: "Paste a token" });
   await saveIntegration("meta", { accessToken: token });
@@ -459,14 +469,14 @@ export async function saveMetaToken(fd: FormData) {
 }
 
 export async function disconnect(fd: FormData) {
-  await requireUser();
+  await requirePermission("manage_settings");
   const provider = str(fd, "provider") === "google" ? "google" : "meta";
   await saveIntegration(provider, { accessToken: null, refreshToken: null, expiresAt: null, accountLabel: null });
   back(fd, "/settings", { ok: `${provider === "google" ? "Google" : "Meta"} disconnected` });
 }
 
 export async function saveAgencySettings(fd: FormData) {
-  await requireUser();
+  await requirePermission("manage_settings");
   await setSetting(SETTING_KEYS.agencyName, str(fd, "agencyName") ?? "");
   await setSetting(SETTING_KEYS.alertEmail, str(fd, "alertEmail") ?? "");
   await setSetting(SETTING_KEYS.reportFooter, str(fd, "reportFooter") ?? "");
@@ -474,7 +484,7 @@ export async function saveAgencySettings(fd: FormData) {
 }
 
 export async function sendTestEmail(fd: FormData) {
-  const user = await requireUser();
+  const user = await requirePermission("manage_settings");
   const to = str(fd, "to") ?? user.email;
   let msg: { ok?: string; error?: string };
   try {
@@ -488,7 +498,7 @@ export async function sendTestEmail(fd: FormData) {
 
 // ─── website / store connections (per client) ───────────
 export async function saveSiteConnection(fd: FormData) {
-  await requireUser();
+  await requirePermission("manage_clients");
   const clientId = str(fd, "clientId")!;
   const provider = str(fd, "provider") === "shopify" ? "shopify" : "wordpress";
   const here = `/clients/${clientId}/edit#site-connections`;
@@ -512,37 +522,34 @@ export async function saveSiteConnection(fd: FormData) {
 }
 
 export async function removeSiteConnection(fd: FormData) {
-  await requireUser();
+  await requirePermission("manage_clients");
   const clientId = str(fd, "clientId")!;
   await removeConnection(clientId, str(fd, "provider") === "shopify" ? "shopify" : "wordpress");
   back(fd, `/clients/${clientId}/edit#site-connections`, { ok: "Connection removed" });
 }
 
-const toHtml = (text: string) =>
-  text
-    .split(/\n{2,}/)
-    .map((p) => `<p>${p.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>")}</p>`)
-    .join("\n");
-
 /** Send a content idea to the client's website as a DRAFT (never published live from here). */
 export async function sendIdeaToSite(fd: FormData) {
-  await requireUser();
+  await requirePermission("edit_content");
   const provider = str(fd, "site") === "shopify" ? "shopify" : "wordpress";
   const idea = await db.query.contentIdeas.findFirst({ where: eq(contentIdeas.id, str(fd, "id")!) });
   if (!idea) back(fd, "/content", { error: "Idea not found" });
   let msg: { ok?: string; error?: string };
   try {
+    const fullArticle=String(fd.get("article")??idea!.data.article??"");
+    const body=fullArticle||idea!.brief||"";
+    const title=String(fd.get("title")??idea!.title).slice(0,180);
     const keywords = idea!.keywords.length ? `\n\nTarget keywords: ${idea!.keywords.join(", ")}` : "";
     const res = await sendArticle(idea!.clientId, provider, {
-      title: idea!.title,
-      html: toHtml(`${idea!.brief ?? ""}${keywords}`),
-      summary: (idea!.brief ?? "").slice(0, 280),
+      title,
+      html: articleToHtml(fullArticle?body:`${body}${keywords}`),
+      summary: body.slice(0,280),
       tags: idea!.keywords,
       publish: false,
     });
     await db
       .update(contentIdeas)
-      .set({ status: "approved", data: { ...(idea!.data ?? {}), sentTo: { provider, ...res, at: new Date().toISOString() } } })
+      .set({ title, status: "approved", data: { ...(idea!.data ?? {}), ...(fd.get("article")?{article:String(fd.get("article"))}:{}), sentTo: { provider, ...res, at: new Date().toISOString() } } })
       .where(eq(contentIdeas.id, idea!.id));
     msg = { ok: `Draft created in ${provider === "shopify" ? "Shopify" : "WordPress"} — review and publish it there.` };
   } catch (e) {

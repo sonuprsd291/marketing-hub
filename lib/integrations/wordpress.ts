@@ -16,21 +16,30 @@ export function wordpressClient(c: WpCreds) {
   const call = <T>(path: string, init: RequestInit & { json?: unknown } = {}) =>
     jsonFetch<T>("wordpress", `${base}${path}`, { ...init, redirect: "error", signal: AbortSignal.timeout(25000), headers: { Authorization: auth, ...init.headers } });
 
-  async function all<T>(path: string): Promise<T[]> {
+  async function all<T>(path: string, signal?:AbortSignal, strict=false): Promise<T[]> {
     const out: T[] = [];
     for (let page = 1; page <= 50; page++) {
       const sep = path.includes("?") ? "&" : "?";
-      const res = await fetch(`${base}${path}${sep}per_page=100&page=${page}`, { headers: { Authorization: auth }, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(25000) });
+      const res = await fetch(`${base}${path}${sep}per_page=100&page=${page}`, { headers: c.username&&c.appPassword?{ Authorization: auth }:{}, cache: "no-store", redirect: "error", signal: signal?AbortSignal.any([signal,AbortSignal.timeout(25000)]):AbortSignal.timeout(25000) });
       if (!res.ok) throw new Error(`[wordpress] ${res.status}: ${(await res.text()).slice(0, 200)}`);
-      out.push(...((await res.json()) as T[]));
-      const pages=Number(res.headers.get("x-wp-totalpages") ?? 1);
+      const batch=(await res.json()) as T[];out.push(...batch);
+      const total=res.headers.get("x-wp-totalpages");
+      if(strict&&(!Array.isArray(batch)||total===null&&batch.length>=100))throw new Error('Article pagination metadata is missing.');
+      const pages=Number(total ?? 1);
+      if(!Number.isInteger(pages)||pages<0)throw new Error('Invalid pagination metadata.');
       if(page>=pages)break;
-      if(page===50)throw new Error("WooCommerce has more than 5,000 orders in this period; sync stopped rather than saving partial totals.");
+      if(page===50)throw new Error("This website has more than 5,000 records; sync stopped rather than saving a partial inventory.");
     }
     return out;
   }
 
   return {
+    async publishedArticles() {
+      type Post={id:number;link:string;title:{rendered:string};content:{rendered:string;protected?:boolean};date_gmt:string};
+      const rows=await all<Post>('/wp/v2/posts?status=publish&orderby=id&order=asc&_fields=id,link,title,content,date_gmt',AbortSignal.timeout(60000),true);
+      if(rows.some(p=>p.content.protected&&!p.content.rendered))throw new Error('A published article body is protected.');
+      return rows.map(p=>({id:String(p.id),url:p.link,title:p.title.rendered,body:p.content.rendered,keywords:[] as string[],publishedAt:p.date_gmt?p.date_gmt+'Z':null}));
+    },
     /** Verifies the login can write posts. */
     async me() {
       return call<{ id: number; name: string; capabilities?: Record<string, boolean> }>("/wp/v2/users/me?context=edit");

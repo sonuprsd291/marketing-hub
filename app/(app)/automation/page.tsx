@@ -1,6 +1,8 @@
+import { DateToolbar } from "@/components/date-toolbar";
+import { selectedRange, timestampBounds } from "@/lib/date-range";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { desc } from "drizzle-orm";
+import { desc, and, gte, lt } from "drizzle-orm";
 import { db, jobRuns } from "@/lib/db";
 import { JOBS, type JobName } from "@/lib/jobs";
 import { prettyDate } from "@/lib/dates";
@@ -10,6 +12,7 @@ import { SubmitButton } from "@/components/client-widgets";
 import { runJobNow } from "../actions";
 
 const CRON: Record<JobName, string> = {
+  editorial: "*/15 * * * *",
   daily: "0 7 * * *",
   publish: "*/15 * * * *",
   weekly: "0 9 * * 1",
@@ -17,14 +20,17 @@ const CRON: Record<JobName, string> = {
 };
 
 export default async function AutomationPage({ searchParams }: { searchParams: SP }) {
-  const runs = await db.select().from(jobRuns).orderBy(desc(jobRuns.startedAt)).limit(40);
+  const sp=await searchParams;
+  const {current}=selectedRange(sp,30), bounds=timestampBounds(current);
+  const runs = await db.select().from(jobRuns).where(and(gte(jobRuns.startedAt,bounds.start),lt(jobRuns.startedAt,bounds.end))).orderBy(desc(jobRuns.startedAt)).limit(40);
   let trial: { startedAt: string; endsAt: string; lastStatus: string } | null = null;
   try { trial = JSON.parse(await readFile(path.join(process.cwd(), ".local-trial/state.json"), "utf8")); } catch { /* No local trial configured. */ }
   const app = process.env.APP_URL || "https://your-domain.com";
   return (
     <>
       <PageHeader title="Automation" description="Agency-wide schedules and run history. Manual jobs below apply to every active client." />
-      <Flash sp={await searchParams} />
+      <DateToolbar defaultDays={30} description="Run history by start date · schedules stay current" compare={false}/>
+      <Flash sp={sp} />
       {trial && <Card title="30-day local trial" className="mb-6">
         <p className="text-sm">{prettyDate(trial.startedAt)} to {prettyDate(trial.endsAt)} · {new Date(trial.endsAt) > new Date() ? "Active" : "Ended"}</p>
         <p className="mt-2 text-sm text-gray-600">{trial.lastStatus}</p>
@@ -41,14 +47,15 @@ export default async function AutomationPage({ searchParams }: { searchParams: S
               </div>
               <form action={runJobNow}>
                 <input type="hidden" name="job" value={key} />
-                <SubmitButton className="btn-primary whitespace-nowrap" pendingText="Running…">Run now</SubmitButton>
+                <SubmitButton permission="run_automation" className="btn-primary whitespace-nowrap" pendingText="Running…">Run now</SubmitButton>
               </form>
             </div>
           </Card>
         ))}
       </div>
 
-      <Card title="Scheduling setup" className="mt-6">
+      <Card title="Advanced scheduling" className="mt-6">
+        <details className="setup-details"><summary className="text-xs font-medium text-slate-600">View server and deployment configuration</summary><div className="mt-4">
         <p className="text-sm text-gray-600">
           Jobs are triggered by calling <code className="rounded bg-gray-100 px-1">/api/cron/&lt;job&gt;</code> with your <code className="rounded bg-gray-100 px-1">CRON_SECRET</code>. On a VPS, add these lines with <code className="rounded bg-gray-100 px-1">crontab -e</code>:
         </p>
@@ -58,6 +65,7 @@ export default async function AutomationPage({ searchParams }: { searchParams: S
   .join("\n")}
         </pre>
         <p className="mt-2 text-xs text-gray-500">On Vercel, <code>vercel.json</code> already defines these crons (Vercel sends the secret automatically). Times use the server’s timezone — set <code>TZ=Asia/Kolkata</code> for IST.</p>
+        </div></details>
       </Card>
 
       <Card title="Run history" className="mt-6" padded={false}>

@@ -31,7 +31,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
             <a href={`/api/reports/${r.id}/html`} target="_blank" className="btn">Open / save as PDF</a>
             <form action={deleteReport}>
               <input type="hidden" name="id" value={r.id} />
-              <SubmitButton className="btn-danger" confirm="Delete this report?">Delete</SubmitButton>
+              <SubmitButton permission="delete_content" className="btn-danger" confirm="Delete this report?">Delete</SubmitButton>
             </form>
           </>
         }
@@ -56,7 +56,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
                 <input type="hidden" name="id" value={r.id} />
                 <input type="hidden" name="returnTo" value={here} />
                 <p className="text-sm text-gray-600">Recipients: <span className="font-medium">{to.join(", ")}</span></p>
-                <SubmitButton className="btn-primary w-full" pendingText="Sending…" confirm={`Email this report to ${to.join(", ")}?`}>
+                <SubmitButton permission="send_reports" className="btn-primary w-full" pendingText="Sending…" confirm={`Email this report to ${to.join(", ")}?`}>
                   {r.status === "sent" ? "Re-send report" : "Approve & send"}
                 </SubmitButton>
               </form>

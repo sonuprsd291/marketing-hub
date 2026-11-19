@@ -1,10 +1,15 @@
+import {Can} from "@/components/permissions";
+import { campaignsForRange, seoForRange } from "@/lib/range-details";
+import { DateToolbar } from "@/components/date-toolbar";
+import { DataCoverage } from "@/components/data-coverage";
+import { selectedRange, rangeQuery, timestampBounds } from "@/lib/date-range";
 import { isEcommerce } from "@/lib/client-reporting";
 import { EcommerceDashboard } from "@/components/ecommerce-dashboard";
 import Link from "@/components/client-link";
-import { and, desc, eq, gte } from "drizzle-orm";
-import { db, campaignStats, keywordStats, alerts, reports, socialPosts } from "@/lib/db";
+import { and, desc, eq, gte, lt } from "drizzle-orm";
+import { db, alerts, reports, socialPosts } from "@/lib/db";
 import { getClientOr404, type SP } from "@/lib/queries";
-import { lastNDays, lagRange, daysAgo, prettyDate, prettyRange, sinceDays } from "@/lib/dates";
+import { prettyDate, prettyRange } from "@/lib/dates";
 import { totalsFor, derived, dailySeries, toChart } from "@/lib/metrics";
 import { money, num, pct } from "@/lib/format";
 import { PageHeader, Card, Stat, Badge, statusTone, Table, Empty, Flash } from "@/components/ui";
@@ -17,27 +22,28 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
   const c = await getClientOr404((await params).id);
   const sp = await searchParams;
   if (isEcommerce(c)) return <EcommerceDashboard client={c} sp={sp} />;
-  const { current, previous } = lastNDays(7);
-  const chart = { start: daysAgo(30), end: daysAgo(1) };
-  const here = `/clients/${c.id}`;
+  const { current, previous } = selectedRange(sp);
+  const chart = current;
+  const here = `/clients/${c.id}?${rangeQuery(sp)}`;
 
-  const [ads, adsPrev, seo, seoPrev, ga, gaPrev, adsSeries, seoSeries, campaigns, keywords, openAlerts, recentReports, upcoming] =
+  const [ads, adsPrev, seo, seoPrev, ga, gaPrev, adsSeries, seoSeries, campaignDetail, seoDetail, openAlerts, recentReports, upcoming] =
     await Promise.all([
       totalsFor(c.id, ["meta", "google_ads"], current),
       totalsFor(c.id, ["meta", "google_ads"], previous),
-      totalsFor(c.id, "gsc", lagRange(current)),
-      totalsFor(c.id, "gsc", lagRange(previous)),
+      totalsFor(c.id, "gsc", current),
+      totalsFor(c.id, "gsc", previous),
       totalsFor(c.id, "ga4", current),
       totalsFor(c.id, "ga4", previous),
       dailySeries(c.id, ["meta", "google_ads"], chart),
-      dailySeries(c.id, ["gsc"], lagRange(chart)),
-      db.select().from(campaignStats).where(eq(campaignStats.clientId, c.id)),
-      db.select().from(keywordStats).where(eq(keywordStats.clientId, c.id)).orderBy(desc(keywordStats.clicks)).limit(10),
+      dailySeries(c.id, ["gsc"], chart),
+      campaignsForRange(c,current),
+      seoForRange(c,current,previous),
       db.select().from(alerts).where(and(eq(alerts.clientId, c.id), eq(alerts.resolved, false))).orderBy(desc(alerts.createdAt)).limit(5),
       db.select().from(reports).where(eq(reports.clientId, c.id)).orderBy(desc(reports.createdAt)).limit(5),
-      db.select().from(socialPosts).where(and(eq(socialPosts.clientId, c.id), gte(socialPosts.createdAt, sinceDays(30)))).orderBy(desc(socialPosts.createdAt)).limit(5),
+      db.select().from(socialPosts).where(and(eq(socialPosts.clientId, c.id), gte(socialPosts.createdAt, timestampBounds(current).start), lt(socialPosts.createdAt,timestampBounds(current).end))).orderBy(desc(socialPosts.createdAt)).limit(5),
     ]);
 
+  const campaigns=campaignDetail.rows, keywords=seoDetail?.data?.keywords.slice().sort((a,b)=>b.clicks-a.clicks).slice(0,10)??[];
   const m = (v: number) => money(v, c.currency);
   const hasAds = Boolean(c.metaAdAccountId || c.googleAdsCustomerId);
   const nothingConnected = !c.gscSiteUrl && !c.ga4PropertyId && !hasAds;
@@ -71,10 +77,12 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
               <input type="hidden" name="returnTo" value={here} />
               <SubmitButton pendingText="Building…">Monthly report</SubmitButton>
             </form>
-            <Link href={`/clients/${c.id}/edit`} className="btn">Edit</Link>
+            <Can permission="manage_clients"><Link href={`/clients/${c.id}/edit`} className="btn">Edit</Link></Can>
           </>
         }
       />
+      <DateToolbar/>
+      <DataCoverage clientIds={[c.id]} range={current}/>
       <Flash sp={sp} />
 
       {nothingConnected && (
@@ -93,22 +101,23 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
         <Stat label="Sessions" value={num(ga.sessions)} cur={ga.sessions} prev={gaPrev.sessions} hint={`${num(ga.conversions, 1)} key events`} />
       </div>
 
+      {seoDetail?.error&&<p className="mt-6 text-xs text-amber-700">{seoDetail.error}</p>}
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
         {hasAds && (
-          <Card title="Paid media — last 30 days">
+          <Card title={`Paid media · ${prettyRange(current)}`}>
             <TrendChart
               data={toChart(adsSeries, chart, { spend: (t) => t.spend, leads: (t) => t.leads })}
               series={[
-                { key: "spend", label: "Spend", color: "#6366f1", type: "bar" },
+                { key: "spend", label: "Spend", color: "#1746FF", type: "bar" },
                 { key: "leads", label: "Leads", color: "#10b981", axis: "right" },
               ]}
             />
           </Card>
         )}
         {c.gscSiteUrl && (
-          <Card title="Organic search — last 30 days" actions={<Link href={`/seo?client=${c.id}`} className="link text-xs">SEO details</Link>}>
+          <Card title={`Organic search · ${prettyRange(current)}`} actions={<Link href={`/seo?client=${c.id}`} className="link text-xs">SEO details</Link>}>
             <TrendChart
-              data={toChart(seoSeries, lagRange(chart), { clicks: (t) => t.clicks, impressions: (t) => t.impressions })}
+              data={toChart(seoSeries, chart, { clicks: (t) => t.clicks, impressions: (t) => t.impressions })}
               series={[
                 { key: "clicks", label: "Clicks", color: "#0ea5e9" },
                 { key: "impressions", label: "Impressions", color: "#cbd5e1", axis: "right" },
@@ -119,15 +128,18 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
       </div>
 
       {hasAds && (
-        <Card title="Campaigns — last 7 days" className="mt-6" padded={false} actions={<Link href={`/ads?client=${c.id}`} className="link text-xs">Paid ads details</Link>}>
+        <Card title="Campaigns · selected dates" className="mt-6" padded={false} actions={<Link href={`/ads?client=${c.id}`} className="link text-xs">Paid ads details</Link>}>
+          {campaignDetail.errors.map(error=><p key={error} className="p-4 text-xs text-amber-700">{error}</p>)}
+          {campaignDetail.errors.map(error=><p key={error} className="px-5 py-3 text-xs text-amber-700">{error}</p>)}
           {campaigns.length ? <CampaignTable rows={campaigns} currency={c.currency} /> : <p className="p-5 text-sm text-gray-500">No campaign data yet — run a sync.</p>}
         </Card>
       )}
 
+      {seoDetail?.error&&<p className="mt-6 text-xs text-amber-700">{seoDetail.error}</p>}
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
         {c.gscSiteUrl && (
           <Card
-            title="Top search terms (28 days)"
+            title="Top search terms · selected dates"
             padded={false}
             actions={
               <form action={generateIdeas}>
@@ -137,6 +149,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
               </form>
             }
           >
+            {seoDetail?.error&&<p className="p-4 text-xs text-amber-700">{seoDetail.error}</p>}
             {keywords.length ? (
               <Table head={["Query", "Clicks", "Impr.", "CTR", "Pos."]} align={["left", "right", "right", "right", "right"]}>
                 {keywords.map((k) => (
@@ -184,7 +197,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
             <p className="text-sm text-gray-500">No reports yet.</p>
           )}
         </Card>
-        <Card title="Social posts (30 days)" actions={<Link href={`/social?client=${c.id}`} className="link text-xs">Planner</Link>}>
+        <Card title="Social posts · selected dates" actions={<Link href={`/social?client=${c.id}`} className="link text-xs">Planner</Link>}>
           {upcoming.length ? (
             <ul className="space-y-2 text-sm">
               {upcoming.map((p) => (

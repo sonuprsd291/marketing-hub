@@ -5,6 +5,20 @@ import { getSetting, setSetting } from "./settings";
 export type AiConfig = { enabled: boolean; apiKey: string; baseUrl: string; model: string };
 export type EmailConfig = { enabled: boolean; host: string; port: number; user: string; password: string; from: string };
 
+export type AiPreset = "gemini" | "groq" | "openrouter" | "openai" | "ollama" | "custom";
+export type AiProvider = { id: string; label: string; preset: AiPreset; tier: "free" | "paid"; priority: number; enabled: boolean; apiKey: string; baseUrl: string; model: string };
+type AiStore = Partial<AiConfig> & { providers?: AiProvider[] };
+export const AI_PRESETS: Record<AiPreset, { label: string; baseUrl: string; model: string; tier: "free" | "paid" }> = {
+  gemini: { label: "Google Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash", tier: "free" },
+  groq: { label: "Groq", baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", tier: "free" },
+  openrouter: { label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "meta-llama/llama-3.3-70b-instruct:free", tier: "free" },
+  openai: { label: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", tier: "paid" },
+  ollama: { label: "Local Ollama", baseUrl: "http://127.0.0.1:11434/v1", model: "gemma3:4b", tier: "free" },
+  custom: { label: "Custom (OpenAI-compatible)", baseUrl: "", model: "", tier: "free" },
+};
+export const isLocalUrl = (url: string) => { try { return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname); } catch { return false; } };
+export const presetFor = (baseUrl: string): AiPreset => (Object.entries(AI_PRESETS).find(([k, v]) => k !== "custom" && v.baseUrl && baseUrl.replace(/\/+$/, "").startsWith(v.baseUrl.replace(/\/+$/, "")))?.[0] as AiPreset | undefined) ?? "custom";
+
 type Service = "ai" | "email";
 function encryptionKey(service: Service) {
   const secret = process.env.AUTH_SECRET;
@@ -22,7 +36,7 @@ async function read<T>(service: Service): Promise<Partial<T>> {
   return JSON.parse(Buffer.concat([decipher.update(Buffer.from(body, "base64")), decipher.final()]).toString("utf8"));
 }
 
-async function write(service: Service, config: AiConfig | EmailConfig) {
+async function write(service: Service, config: AiConfig | AiStore | EmailConfig) {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", encryptionKey(service), iv);
   const body = Buffer.concat([cipher.update(JSON.stringify(config), "utf8"), cipher.final()]);
@@ -30,7 +44,11 @@ async function write(service: Service, config: AiConfig | EmailConfig) {
 }
 
 export async function getAiConfig(): Promise<AiConfig> {
-  const saved = await read<AiConfig>("ai");
+  const saved = await read<AiStore>("ai");
+  if (saved.providers) {
+    const list = sortProviders(saved.providers), first = list.find(providerReady) ?? list[0];
+    return { enabled: (saved.enabled ?? true) && Boolean(first?.enabled), apiKey: first?.apiKey ?? "", baseUrl: first?.baseUrl ?? "", model: first?.model ?? "" };
+  }
   return {
     enabled: saved.enabled ?? true,
     apiKey: saved.apiKey ?? process.env.AI_API_KEY ?? "",
@@ -38,6 +56,18 @@ export async function getAiConfig(): Promise<AiConfig> {
     model: saved.model ?? process.env.AI_MODEL ?? "google/gemini-2.5-flash",
   };
 }
+
+const sortProviders = (list: AiProvider[]) => list.map((p, i) => ({ p, i })).sort((a, b) => (a.p.tier === b.p.tier ? 0 : a.p.tier === "free" ? -1 : 1) || a.p.priority - b.p.priority || a.i - b.i).map(x => x.p);
+export const providerReady = (p: Pick<AiProvider, "enabled" | "apiKey" | "baseUrl" | "model">) => Boolean(p.enabled && p.baseUrl && p.model && (p.apiKey || isLocalUrl(p.baseUrl)));
+/** Providers in call order: free ones first, paid ones last as a fallback. Legacy single-provider settings are read as one provider. */
+export async function getAiProviders(): Promise<{ enabled: boolean; providers: AiProvider[] }> {
+  const saved = await read<AiStore>("ai");
+  if (saved.providers) return { enabled: saved.enabled ?? true, providers: sortProviders(saved.providers) };
+  const legacy = await getAiConfig();
+  const preset = presetFor(legacy.baseUrl);
+  return { enabled: legacy.enabled, providers: [{ id: "default", label: AI_PRESETS[preset].label, preset, tier: AI_PRESETS[preset].tier, priority: 1, enabled: true, apiKey: legacy.apiKey, baseUrl: legacy.baseUrl, model: legacy.model }] };
+}
+export const saveAiProviders = (enabled: boolean, providers: AiProvider[]) => write("ai", { enabled, providers });
 
 export async function getEmailConfig(): Promise<EmailConfig> {
   const saved = await read<EmailConfig>("email");
@@ -53,5 +83,5 @@ export async function getEmailConfig(): Promise<EmailConfig> {
 
 export const saveAiConfig = (config: AiConfig) => write("ai", config);
 export const saveEmailConfig = (config: EmailConfig) => write("email", config);
-export const aiReady = (config: AiConfig) => Boolean(config.enabled && config.apiKey && config.baseUrl && config.model);
+export const aiReady = (config: AiConfig) => Boolean(config.enabled && config.baseUrl && config.model && (config.apiKey || isLocalUrl(config.baseUrl)));
 export const emailReady = (config: EmailConfig) => Boolean(config.enabled && config.host && config.port && config.user && config.password && config.from);

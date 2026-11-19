@@ -1,0 +1,15 @@
+import {CtrRewriter} from "@/components/ctr-rewriter";
+import {ArticleWorkspace} from "@/components/article-workspace";
+import {notFound} from "next/navigation";
+import {ChannelWorkbench} from "@/components/channel-workbench";
+import {ChannelReports} from "@/components/channel-reports";
+import type {SP} from "@/lib/queries";
+export const maxDuration=600;
+export default async function ChannelSection({params,searchParams}:{params:Promise<{section:string}>;searchParams:SP}) {
+ const {section}=await params;
+ if(section==="ctr-rewriter")return <CtrRewriter searchParams={searchParams}/>;
+ if(section==="article-drafting")return <ArticleWorkspace searchParams={searchParams}/>;
+ if(section==="reports")return <ChannelReports channel="seo" searchParams={searchParams}/>;
+ if(!["opportunities", "tasks", "article-drafting", "content-refresh", "gmb"].includes(section))notFound();
+ return <ChannelWorkbench channel="seo" mode={section as "opportunities"|"tasks"|"article-drafting"|"content-refresh"|"gmb"} searchParams={searchParams}/>;
+}

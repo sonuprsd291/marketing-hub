@@ -1,0 +1,33 @@
+import "server-only";
+import { metaCampaignInsights } from "./integrations/meta";
+import { gscQuery } from "./integrations/google";
+import { googleAdsCampaigns } from "./jobs/sync";
+import { memoAssets } from "./asset-memo";
+import { seoChecks, SEO_RULES } from "./opportunity-rules";
+import type { Client } from "./db";
+import type { Range } from "./dates";
+type CampaignMetrics={campaignId:string;name:string;status:string|null;spend:number;impressions:number;clicks:number;leads:number;revenue:number;purchases:number;purchaseRevenue:number};
+
+/** Read-only, date-specific detail requests. Never relabel a saved snapshot as another period. */
+export async function campaignsForRange(client:Client,range:Range,platform?:"meta"|"google_ads") {
+  const tasks: {platform:string;asset:string;load:()=>Promise<CampaignMetrics[]>}[] = [client.metaAdAccountId ? {platform:"meta",asset:client.metaAdAccountId,load:async()=>(await metaCampaignInsights(client.metaAdAccountId!,range.start,range.end)).map(r=>({...r,purchaseRevenue:r.revenue}))}:null,client.googleAdsCustomerId?{platform:"google_ads",asset:client.googleAdsCustomerId,load:async()=>(await googleAdsCampaigns(client.googleAdsCustomerId!,range.start,range.end)).map(r=>({...r,leads:r.conversions}))}:null].filter(t=>t!==null).filter(t=>!platform||t.platform===platform);
+  const blocks=await Promise.all(tasks.map(async task=>{
+    try { const rows=await memoAssets(`campaign-range:${task.platform}:${task.asset}:${range.start}:${range.end}`,task.load);return {rows:rows.map((r,i)=>({id:`${task.platform}:${r.campaignId}:${i}`,platform:task.platform,campaignId:r.campaignId,name:r.name,status:r.status,spend:r.spend,impressions:r.impressions,clicks:r.clicks,leads:r.leads,revenue:r.revenue,purchases:r.purchases,purchaseRevenue:r.purchaseRevenue})),error:null}; }
+    catch {return {rows:[],error:`${task.platform==="meta"?"Meta Ads":"Google Ads"} campaign details are unavailable for this period. Check the connection or try again.`};}
+  }));
+  return {rows:blocks.flatMap(b=>b.rows),errors:blocks.flatMap(b=>b.error?[b.error]:[])};
+}
+export async function seoForRange(client:Client,current:Range,previous:Range) {
+  if(!client.gscSiteUrl)return null;
+  try {
+    const result=await memoAssets(`seo-range:${client.gscSiteUrl}:${current.start}:${current.end}`,async()=>{
+      const query=(range:Range,dimension:string)=>gscQuery(client.gscSiteUrl!,{startDate:range.start,endDate:range.end,dimensions:[dimension],rowLimit:25000});
+      const [curK,prevK,curP,prevP]=await Promise.all([query(current,"query"),query(previous,"query"),query(current,"page"),query(previous,"page")]);
+      function combine(cur:typeof curK,prev:typeof curK) { const old=new Map(prev.map(r=>[r.keys[0],r])); return cur.map((r,id)=>({id,term:r.keys[0],clicks:r.clicks,impressions:r.impressions,ctr:r.ctr*100,position:r.position,prevClicks:old.get(r.keys[0])?.clicks??0,prevPosition:old.get(r.keys[0])?.position??null})); }
+      const keywords=combine(curK,prevK).map(r=>({...r,query:r.term}));
+      const pages=combine(curP,prevP).map(r=>({...r,page:r.term}));
+      return {keywords,pages,quickWins:keywords.filter(seoChecks.quickWin).slice(0,SEO_RULES.quickWin.limit),striking:keywords.filter(seoChecks.striking).slice(0,SEO_RULES.striking.limit),ctrFixes:pages.filter(seoChecks.ctr).slice(0,SEO_RULES.ctr.limit),declining:pages.filter(seoChecks.declining).sort((a,b)=>(b.prevClicks-b.clicks)-(a.prevClicks-a.clicks)).slice(0,SEO_RULES.declining.limit)};
+    });
+    return {data:result,error:null};
+  }catch{return {data:null,error:"Search Console detail tables are unavailable for these dates. Daily totals remain based on imported history. Check access or try again."};}
+}

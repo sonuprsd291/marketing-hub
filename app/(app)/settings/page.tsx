@@ -1,4 +1,10 @@
-import { getAiConfig, getEmailConfig, aiReady, emailReady } from "@/lib/service-config";
+import {db,clients} from "@/lib/db";
+import {isEcommerce,reportingFor} from "@/lib/client-reporting";
+import {redirect} from "next/navigation";
+import {AccountSettings} from "@/components/account-settings";
+import {hasPermission} from "@/lib/permissions";
+import { getAiProviders, getEmailConfig, providerReady, emailReady, AI_PRESETS } from "@/lib/service-config";
+import { cachedModels, lastUsedProvider } from "@/lib/ai";
 import { PasswordInput } from "@/components/password-input";
 import { getGoogleConfig } from "@/lib/google-config";
 import { getIntegration, getSettings, SETTING_KEYS } from "@/lib/settings";
@@ -8,31 +14,34 @@ import { requireUser } from "@/lib/auth";
 import type { SP } from "@/lib/queries";
 import { PageHeader, Card, Badge, Flash, Field, Table } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
-import { saveAiSettings, saveEmailSettings, testAiConnection, testEmailConnection, saveGoogleCredentials, saveMetaToken, disconnect, saveAgencySettings, sendTestEmail } from "../actions";
+import { saveAiProvider, removeAiProvider, saveAiGlobal, testAiProvider, loadAiModels, testAiChain } from "./ai-actions";
+import { saveEmailSettings, testEmailConnection, saveGoogleCredentials, saveMetaToken, disconnect, saveAgencySettings, sendTestEmail } from "../actions";
 
-export default async function SettingsPage({ searchParams }: { searchParams: SP }) {
-  const user = await requireUser();
-  const [google, meta, s] = await Promise.all([getIntegration("google"), getIntegration("meta"), getSettings()]);
-  const googleOn = Boolean(google?.refreshToken);
-  const metaOn = Boolean(meta?.accessToken || process.env.META_ACCESS_TOKEN);
-  const [config, ai, email] = await Promise.all([getGoogleConfig(), getAiConfig(), getEmailConfig()]);
-  const sp = await searchParams;
-  const force = Boolean(sp.refresh);
-  const [assets, metaDiscovery] = await Promise.all([googleAssets(force), metaAssets(force)]);
-  const { adAccounts, pages } = metaDiscovery;
-
-
-  return (
-    <div className="max-w-5xl">
-      <PageHeader title="Settings" description="Connect your agency accounts once — every client uses them." />
-      <p className="mb-5 text-xs text-slate-500">Account lists refresh every 5 minutes. Use Refresh accounts to check new access immediately.</p>
-      <Flash sp={sp} />
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card title="Google (Search Console, GA4, Google Ads)" actions={googleOn ? <Badge tone="green">Connected</Badge> : <Badge tone="amber">Not connected</Badge>}>
+import {OpportunityRules} from "@/components/opportunity-rules";
+import {SETTINGS_TABS,settingsTab} from "@/lib/settings-navigation";
+export default async function SettingsPage({searchParams}:{searchParams:SP}) {
+  const user=await requireUser(),sp=await searchParams;
+  const manager=hasPermission(user.role,"manage_settings");
+  const tab=settingsTab(Array.isArray(sp.tab)?sp.tab[0]:sp.tab,manager);
+  if(tab==="team")redirect("/settings/team");
+  const selected=SETTINGS_TABS.find(t=>t.id===tab)!;
+  if(tab==="rules"){
+    const list=await db.select({id:clients.id,name:clients.name,currency:clients.currency,businessType:clients.businessType,reporting:clients.reporting,active:clients.active,thresholds:clients.thresholds}).from(clients).orderBy(clients.name);
+    return <><PageHeader title={selected.label} description={selected.description}/><OpportunityRules clients={list.map(c=>({...c,ecommerce:isEcommerce(c),alertsEnabled:reportingFor(c).sections.includes("alerts")}))}/></>;
+  }
+  if(tab==="account")return <><PageHeader title={selected.label} description={selected.description}/><Flash sp={sp}/><AccountSettings user={user}/></>;
+  const [google,meta,s]=await Promise.all([tab==="connections"?getIntegration("google"):null,tab==="connections"?getIntegration("meta"):null,tab==="general"?getSettings():{} as Record<string,string>]);
+  const googleOn=Boolean(google?.refreshToken),metaOn=Boolean(meta?.accessToken||process.env.META_ACCESS_TOKEN);
+  const [config,ai,email]=await Promise.all([tab==="connections"?getGoogleConfig():null,tab==="ai"?getAiProviders():null,tab==="email"?getEmailConfig():null]);
+  const aiModels:Record<string,string[]>=ai?Object.fromEntries(await Promise.all(ai.providers.map(async p=>[p.id,await cachedModels(p.id)]))):{};
+  const aiLast=ai?await lastUsedProvider():null;
+  const [assets,metaDiscovery]=await Promise.all([tab==="accounts"?googleAssets(Boolean(sp.refresh)):null,tab==="accounts"?metaAssets(Boolean(sp.refresh)):null]);
+  const adAccounts=metaDiscovery?.adAccounts??{},pages=metaDiscovery?.pages??{};
+  return <div className="settings-page"><PageHeader title={selected.label} description={selected.description}/><Flash sp={sp}/>
+{tab==="connections"&&config&&<div className="grid gap-6 xl:grid-cols-2">        <Card id="settings-google" title="Google (Search Console, GA4, Google Ads)" actions={googleOn ? <Badge tone="green">Connected</Badge> : <Badge tone="amber">Not connected</Badge>}>
           <div className="space-y-4 text-sm">
             <p className="text-gray-600">Connect one agency Google account, then choose its properties and ad accounts for each client.</p>
-            <form action={saveGoogleCredentials} className="space-y-3">
+            <form action={saveGoogleCredentials} className="space-y-3"><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
               <Field label="Agency Google email">
                 <input name="googleAccountEmail" type="email" required defaultValue={config.accountEmail} className="input" autoComplete="off" />
               </Field>
@@ -48,8 +57,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: SP 
               <SubmitButton className="btn-primary" pendingText="Saving…">Save Google credentials</SubmitButton>
               <p className="text-xs text-gray-500">Saved credentials are encrypted. Secrets are never filled back into this form.</p>
             </form>
-            <div className="rounded-lg bg-gray-50 p-3 text-xs text-gray-600">
-              <p className="font-medium text-gray-800">One-time Google Cloud setup</p>
+            <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600">
+              <summary className="font-medium text-gray-800">One-time Google Cloud setup</summary>
               <ol className="mt-2 list-decimal space-y-2 pl-4">
                 <li>Enable Search Console API, Google Analytics Data API, Google Analytics Admin API and Google Ads API in your Google Cloud project.</li>
                 <li>Create a Web application OAuth client. Add this exact authorised redirect URI: <code className="mt-1 block break-all">{googleRedirectUri()}</code></li>
@@ -58,13 +67,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: SP 
                 <li>Save the credentials above, connect Google below and grant the requested permissions.</li>
               </ol>
               <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer" className="link mt-3 inline-block">Open Google Cloud credentials</a>
-            </div>
+            </details>
             {googleOn && <p>Signed in as <strong>{google?.accountLabel ?? "Google account"}</strong>.</p>}
             {config.clientId && config.clientSecret ? (
               <div className="flex flex-wrap gap-2">
                 <a href="/api/google/connect" className="btn-primary">{googleOn ? "Reconnect Google" : `Connect ${config.accountEmail || "Google"}`}</a>
-                {googleOn && <a href="/settings?refresh=1" className="btn">Refresh accounts</a>}
-                {googleOn && <form action={disconnect}>
+                {googleOn && <a href="/settings?tab=accounts&refresh=1" className="btn">Refresh accounts</a>}
+                {googleOn && <form action={disconnect}><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
                   <input type="hidden" name="provider" value="google" />
                   <SubmitButton className="btn">Disconnect</SubmitButton>
                 </form>}
@@ -73,21 +82,21 @@ export default async function SettingsPage({ searchParams }: { searchParams: SP 
           </div>
         </Card>
 
-        <Card title="Meta (Ads, Facebook Pages, Instagram)" actions={metaOn ? <Badge tone="green">Connected</Badge> : <Badge tone="amber">Not connected</Badge>}>
+        <Card id="settings-meta" title="Meta (Ads, Facebook Pages, Instagram)" actions={metaOn ? <Badge tone="green">Connected</Badge> : <Badge tone="amber">Not connected</Badge>}>
           <div className="space-y-3 text-sm">
             {meta?.accountLabel && <p>Connected as <strong>{meta.accountLabel}</strong>.</p>}
             <p className="text-gray-600">
               Create a <strong>System User</strong> in Meta Business Settings, assign it your clients’ ad accounts, Pages and Instagram accounts, then generate a token with{" "}
-              <code className="text-xs">ads_read, pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic, instagram_content_publish, business_management</code>.
+              <code className="text-xs">ads_read, pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic, instagram_content_publish, instagram_manage_insights, read_insights, business_management</code>.
             </p>
-            <form action={saveMetaToken} className="space-y-2">
+            <form action={saveMetaToken} className="space-y-2"><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
               <input name="token" type="password" placeholder="Paste system user access token" className="input" />
               <div className="flex gap-2">
                 <SubmitButton className="btn-primary" pendingText="Testing…">Save & test</SubmitButton>
               </div>
             </form>
             {meta?.accessToken && (
-              <form action={disconnect}>
+              <form action={disconnect}><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
                 <input type="hidden" name="provider" value="meta" />
                 <SubmitButton className="btn btn-sm">Disconnect</SubmitButton>
               </form>
@@ -95,31 +104,40 @@ export default async function SettingsPage({ searchParams }: { searchParams: SP 
           </div>
         </Card>
 
-        <Card title="AI" actions={aiReady(ai) ? <Badge tone="green">Configured</Badge> : <Badge tone="amber">Off</Badge>}>
-          <p className="mb-4 text-sm text-gray-600">Use an OpenAI-compatible provider for report summaries, posts, SEO briefs and ad copy.</p>
-          <form action={saveAiSettings} className="space-y-3">
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="aiEnabled" defaultChecked={ai.enabled} /> Enable AI</label>
-            <div><label htmlFor="ai-api-key" className="label">API key</label>
-              <PasswordInput id="ai-api-key" name="aiApiKey" autoComplete="new-password" placeholder={ai.apiKey ? "API key saved — leave blank to keep" : "Paste your API key"} />
-            </div>
-            <Field label="API base URL" hint="OpenRouter: https://openrouter.ai/api/v1 · OpenAI: https://api.openai.com/v1">
-              <input name="aiBaseUrl" type="url" required defaultValue={ai.baseUrl} className="input" />
-            </Field>
-            <Field label="Model" hint="Enter the exact model name from your provider.">
-              <input name="aiModel" required defaultValue={ai.model} className="input" />
-            </Field>
-            <SubmitButton className="btn-primary" pendingText="Saving…">Save AI settings</SubmitButton>
-          </form>
-          {aiReady(ai) && <form action={testAiConnection} className="mt-3">
-            <SubmitButton className="btn" pendingText="Testing…">Test AI connection</SubmitButton>
-            <p className="mt-1 text-xs text-gray-500">Uses the saved settings and makes a small request to your provider.</p>
-          </form>}
-          <p className="mt-3 text-xs text-gray-500">Your API key is encrypted. Leave it blank to keep the saved key. Turn off Enable AI to pause AI generation.</p>
+</div>}
+{tab==="ai"&&ai&&<div className="settings-form-panel">        <Card id="settings-ai" title="AI providers" actions={ai.enabled&&ai.providers.some(providerReady) ? <Badge tone="green">{ai.providers.filter(providerReady).length} active</Badge> : <Badge tone="amber">Off</Badge>}>
+          <p className="mb-3 text-sm text-gray-600">Add as many OpenAI-compatible providers as you like. Requests go to the <strong>free</strong> providers first, in priority order; <strong>paid</strong> providers are used only as a fallback when a free one is rate-limited, down or out of quota.</p>
+          <form action={saveAiGlobal} className="mb-4 flex flex-wrap items-center gap-4"><label className="flex items-center gap-2 text-sm"><input type="checkbox" name="enabled" defaultChecked={ai.enabled}/> Enable AI</label><SubmitButton className="btn btn-sm" pendingText="Saving…">Save</SubmitButton><span className="text-xs text-gray-500">{aiLast?`Last answered by ${aiLast.label} (${aiLast.model}).`:"No AI request recorded yet."}</span></form>
+          <div className="space-y-3">{ai.providers.map(p=><details key={p.id} className="rounded-lg border border-gray-200 p-3" open={ai.providers.length===1}>
+            <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm font-semibold">{p.label}<Badge tone={p.tier==="paid"?"amber":"green"}>{p.tier==="paid"?"Paid · fallback":"Free"}</Badge><span className="text-xs font-normal text-gray-500">{p.model}</span>{!providerReady(p)&&<Badge tone="gray">Inactive</Badge>}</summary>
+            <form action={saveAiProvider} className="mt-3 space-y-3"><input type="hidden" name="providerId" value={p.id}/>
+              <div className="grid gap-3 sm:grid-cols-2"><Field label="Name"><input name="label" defaultValue={p.label} maxLength={40} className="input"/></Field>
+              <Field label="Type"><select name="preset" defaultValue={p.preset} className="input">{Object.entries(AI_PRESETS).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</select></Field></div>
+              <div><label htmlFor={`key-${p.id}`} className="label">API key</label><PasswordInput id={`key-${p.id}`} name="apiKey" autoComplete="new-password" placeholder={p.apiKey?"Key saved — leave blank to keep":"Paste the API key"}/></div>
+              <Field label="API base URL"><input name="baseUrl" type="url" defaultValue={p.baseUrl} className="input"/></Field>
+              <Field label="Model" hint={aiModels[p.id]?.length?`${aiModels[p.id].length} models loaded. Pick from the list or type a name.`:"Press “Load models” to list what this key can use, or type the exact model name."}><input name="model" list={`models-${p.id}`} defaultValue={p.model} required className="input"/><datalist id={`models-${p.id}`}>{(aiModels[p.id]??[]).map(m=><option key={m} value={m}/>)}</datalist></Field>
+              <div className="grid gap-3 sm:grid-cols-3"><Field label="Cost"><select name="tier" defaultValue={p.tier} className="input"><option value="free">Free (tried first)</option><option value="paid">Paid (fallback only)</option></select></Field>
+              <Field label="Priority" hint="Lower is tried first."><input type="number" name="priority" min={1} max={99} defaultValue={p.priority} className="input"/></Field>
+              <label className="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" name="enabled" defaultChecked={p.enabled}/> Enabled</label></div>
+              <div className="flex flex-wrap gap-2"><SubmitButton className="btn-primary btn-sm" pendingText="Saving…">Save provider</SubmitButton><SubmitButton className="btn btn-sm" formAction={testAiProvider} pendingText="Testing…">Test</SubmitButton><SubmitButton className="btn btn-sm" formAction={loadAiModels} pendingText="Loading…">Load models</SubmitButton><SubmitButton className="btn btn-sm" formAction={removeAiProvider} pendingText="Removing…">Remove</SubmitButton></div>
+            </form></details>)}</div>
+          <details className="mt-4 rounded-lg border border-dashed border-gray-300 p-3" open={ai.providers.length===0}><summary className="cursor-pointer text-sm font-semibold">+ Add a provider</summary>
+            <form action={saveAiProvider} className="mt-3 space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2"><Field label="Provider" hint="Base URL and a starter model are filled in for you; change the model after saving with Load models."><select name="preset" defaultValue="gemini" className="input">{Object.entries(AI_PRESETS).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</select></Field>
+              <Field label="Name (optional)"><input name="label" maxLength={40} className="input" placeholder="e.g. Gemini free"/></Field></div>
+              <div><label htmlFor="key-new" className="label">API key</label><PasswordInput id="key-new" name="apiKey" autoComplete="new-password" placeholder="Paste the API key"/></div>
+              <div className="grid gap-3 sm:grid-cols-2"><Field label="API base URL (custom only)"><input name="baseUrl" type="url" className="input" placeholder="Leave blank for the provider default"/></Field><Field label="Model (optional)"><input name="model" className="input" placeholder="Leave blank for the starter model"/></Field></div>
+              <div className="grid gap-3 sm:grid-cols-2"><Field label="Cost"><select name="tier" defaultValue="free" className="input"><option value="free">Free (tried first)</option><option value="paid">Paid (fallback only)</option></select></Field><Field label="Priority" hint="Lower is tried first."><input type="number" name="priority" min={1} max={99} defaultValue={ai.providers.length+1} className="input"/></Field></div>
+              <SubmitButton className="btn-primary" pendingText="Saving…">Add provider</SubmitButton>
+            </form></details>
+          {ai.providers.some(providerReady)&&<form action={testAiChain} className="mt-4"><SubmitButton className="btn" pendingText="Testing…">Test the full fallback chain</SubmitButton><p className="mt-1 text-xs text-gray-500">Sends one small request the way the app does and shows which provider answered.</p></form>}
+          <p className="mt-3 text-xs text-gray-500">API keys are encrypted and never shown again. A provider that fails is skipped for a minute. Free tiers are rate-limited, and a paid provider is charged per use, so check its balance. Models listed by “Load models” come from the provider itself.</p>
         </Card>
 
-        <Card title="Email delivery" actions={emailReady(email) ? <Badge tone="green">Configured</Badge> : <Badge tone="amber">Off</Badge>}>
+</div>}
+        {tab==="email"&&email&&<div className="settings-form-panel">        <Card id="settings-email" title="Email delivery" actions={emailReady(email) ? <Badge tone="green">Configured</Badge> : <Badge tone="amber">Off</Badge>}>
           <p className="mb-4 text-sm text-gray-600">Set the email account used for client reports and your alert digest.</p>
-          <form action={saveEmailSettings} className="space-y-3">
+          <form action={saveEmailSettings} className="space-y-3"><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="emailEnabled" defaultChecked={email.enabled} /> Enable email delivery</label>
             <div className="grid grid-cols-3 gap-3">
               <div className="col-span-2"><Field label="SMTP host"><input name="smtpHost" defaultValue={email.host} placeholder="smtp.gmail.com" className="input" /></Field></div>
@@ -136,18 +154,17 @@ export default async function SettingsPage({ searchParams }: { searchParams: SP 
             <SubmitButton className="btn-primary" pendingText="Saving…">Save email settings</SubmitButton>
           </form>
           {emailReady(email) && <div className="mt-3 space-y-3">
-            <form action={testEmailConnection}><SubmitButton className="btn" pendingText="Testing…">Test SMTP connection</SubmitButton></form>
-            <form action={sendTestEmail} className="flex flex-wrap items-end gap-2">
+            <form action={testEmailConnection}><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/><SubmitButton className="btn" pendingText="Testing…">Test SMTP connection</SubmitButton></form>
+            <form action={sendTestEmail} className="flex flex-wrap items-end gap-2"><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
               <Field label="Test email recipient"><input name="to" type="email" required defaultValue={user.email} className="input" /></Field>
               <SubmitButton className="btn" pendingText="Sending…">Send test email</SubmitButton>
             </form>
           </div>}
           <p className="mt-3 text-xs text-gray-500">Your password is encrypted. Leave it blank to keep it. Tests use saved settings.</p>
         </Card>
-      </div>
-
-      <Card title="Agency" className="mt-6">
-        <form action={saveAgencySettings} className="grid gap-4 md:grid-cols-3">
+</div>}
+{tab==="general"&&<>      <Card id="settings-agency" title="Agency" className="mt-6">
+        <form action={saveAgencySettings} className="grid gap-4 md:grid-cols-3"><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
           <Field label="Agency name" hint="Shown on reports and in the app">
             <input name="agencyName" defaultValue={s[SETTING_KEYS.agencyName] ?? ""} className="input" />
           </Field>
@@ -163,6 +180,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: SP 
         </form>
       </Card>
 
+</>}
+{tab==="accounts"&&<><div className="settings-account-note"><p>Account lists are cached for 5 minutes. Refresh to check newly granted access.</p><a href="/settings?tab=accounts&refresh=1" className="btn">Refresh accounts ↻</a></div>      <div id="settings-accounts" className="section-anchor"/>
       {assets && <>
         {assets.errors.length > 0 && <Card title="Google connection checks" className="mt-6">
           <ul className="list-disc space-y-2 pl-4 text-sm text-amber-700">{assets.errors.map(e => <li key={e}>{e}</li>)}</ul>
@@ -205,7 +224,6 @@ export default async function SettingsPage({ searchParams }: { searchParams: SP 
             </Table>
           )}
         </Card>
-      )}
-    </div>
-  );
+      )}</>}
+</div>;
 }

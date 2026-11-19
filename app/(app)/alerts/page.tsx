@@ -1,5 +1,7 @@
+import { DateToolbar } from "@/components/date-toolbar";
+import { selectedRange, rangeQuery } from "@/lib/date-range";
 import Link from "@/components/client-link";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, between } from "drizzle-orm";
 import { db, alerts, clients } from "@/lib/db";
 import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
 import { prettyDate } from "@/lib/dates";
@@ -10,15 +12,16 @@ import { resolveAlert } from "../actions";
 export default async function AlertsPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
+  const {current}=selectedRange(sp,30);
   const showResolved = one(sp.view) === "resolved";
-  const base: Record<string, string> = { client: client?.id ?? "" };
+  const base: Record<string, string> = { ...Object.fromEntries(rangeQuery(sp)), client: client?.id ?? "" };
   const here = `/alerts?${new URLSearchParams({ ...base, ...(showResolved ? { view: "resolved" } : {}) })}`;
 
   const list = await db
     .select({ a: alerts, clientName: clients.name })
     .from(alerts)
     .innerJoin(clients, eq(alerts.clientId, clients.id))
-    .where(and(eq(alerts.resolved, showResolved), client ? eq(alerts.clientId, client.id) : undefined))
+    .where(and(between(alerts.day,current.start,current.end),eq(alerts.resolved, showResolved), client ? eq(alerts.clientId, client.id) : undefined))
     .orderBy(desc(alerts.createdAt))
     .limit(200);
 
@@ -39,6 +42,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: SP })
           </>
         }
       />
+      <DateToolbar defaultDays={30} description="Alerts by event date" compare={false}/>
       <Flash sp={sp} />
       <Tabs
         active={showResolved ? "resolved" : "open"}

@@ -2,7 +2,7 @@ import type { campaignStats } from "@/lib/db";
 import { money, num, pct, safeDiv } from "@/lib/format";
 import { Table, Badge } from "./ui";
 
-type Row = typeof campaignStats.$inferSelect;
+type Row = Omit<typeof campaignStats.$inferSelect,"id"|"clientId"|"syncedAt"> & {id:string|number};
 
 export function CampaignTable({ rows, currency, ecommerce = false }: { rows: Row[]; currency: string; ecommerce?: boolean }) {
   const sorted = [...rows].sort((a, b) => b.spend - a.spend);

@@ -1,5 +1,8 @@
+import {Select} from "@/components/select";
+import { DateToolbar } from "@/components/date-toolbar";
+import { selectedRange, rangeQuery, timestampBounds } from "@/lib/date-range";
 import { ClientField } from "@/components/client-field";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, gte, lt } from "drizzle-orm";
 import { db, contentIdeas, clients } from "@/lib/db";
 import { clientOptions, findClient, one, selectedClientId, type SP } from "@/lib/queries";
 import { isConfigured } from "@/lib/settings";
@@ -18,11 +21,13 @@ const TYPE_LABEL: Record<string, string> = {
 
 export default async function ContentPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
+  const {current}=selectedRange(sp,30);
+  const bounds=timestampBounds(current);
   const options = await clientOptions();
   const client = await findClient(await selectedClientId(sp));
   const view = one(sp.view) === "done" ? "done" : "open";
   const type = one(sp.type);
-  const base = new URLSearchParams({ client: client?.id ?? "" });
+  const base = new URLSearchParams({...Object.fromEntries(rangeQuery(sp)), client: client?.id ?? "" });
   const link = (extra: Record<string, string>) => `/content?${new URLSearchParams({ ...Object.fromEntries(base), ...extra })}`;
   const here = link({ view, ...(type ? { type } : {}) });
 
@@ -32,6 +37,7 @@ export default async function ContentPage({ searchParams }: { searchParams: SP }
     .innerJoin(clients, eq(contentIdeas.clientId, clients.id))
     .where(
       and(
+        gte(contentIdeas.createdAt,bounds.start), lt(contentIdeas.createdAt,bounds.end),
         client ? eq(contentIdeas.clientId, client.id) : undefined,
         inArray(contentIdeas.status, view === "open" ? ["new", "approved"] : ["done", "dismissed"]),
         type && TYPE_LABEL[type] ? eq(contentIdeas.type, type) : undefined,
@@ -49,6 +55,7 @@ export default async function ContentPage({ searchParams }: { searchParams: SP }
         title="Content & Copy"
         description="SEO tasks generated from Search Console data, plus AI ad copy. Approve, assign, and tick off."
       />
+      <DateToolbar defaultDays={30} description="Content tasks by creation date" compare={false}/>
       <Flash sp={sp} />
 
       <div className="mb-6 grid gap-6 xl:grid-cols-2">
@@ -72,10 +79,10 @@ export default async function ContentPage({ searchParams }: { searchParams: SP }
               <div className="grid gap-3 md:grid-cols-2">
                 <ClientField options={options} clientId={client?.id} />
                 <Field label="Platform">
-                  <select name="platform" className="input">
+                  <Select aria-label="Platform" name="platform" className="input">
                     <option value="meta">Meta (FB/IG)</option>
                     <option value="google">Google Search</option>
-                  </select>
+                  </Select>
                 </Field>
               </div>
               <Field label="Offer / product">

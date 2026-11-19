@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import ts from 'typescript';
 import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -11,7 +13,9 @@ function load(file, mocks = {}) {
   vm.runInNewContext(js, {exports,require:id => { if (id in mocks) return mocks[id]; throw Error('Unexpected import '+id); },URL,URLSearchParams,Date,Map,Promise});
   return exports;
 }
-const {scopedHref, clientSwitchHref} = load('lib/client-scope.ts');
+const dates=load('lib/dates.ts',{'date-fns':require('date-fns')});
+const dateRange=load('lib/date-range.ts',{'date-fns':require('date-fns'),'./dates':dates});
+const {scopedHref, clientSwitchHref} = load('lib/client-scope.ts',{'./date-range':dateRange});
 const A='b11a0d23-b727-4065-9205-2b43731c8ddd', B='4fea2b22-6f9f-4cf8-8425-f3a9fdbdffae';
 test('navigation carries the selected client through sections and preserves filters',()=>{
   for (const route of ['/dashboard','/clients','/seo','/ads','/social','/content','/reports','/alerts']) assert.equal(new URL(scopedHref(route+'?range=30#results', B),'https://hub.local').searchParams.get('client'),B);

@@ -28,7 +28,7 @@ export async function fetchPageText(url: string) {
 /** Generate a batch of social posts from a topic or a URL (e.g. a new blog post). */
 export async function generateSocialPosts(
   clientId: string,
-  input: { topic?: string; url?: string; count: number; platforms: Platform[] },
+  input: { topic?: string; url?: string; count: number; platforms: Platform[]; allowScheduling?:boolean },
 ) {
   const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId) });
   if (!c) throw new Error("Client not found");
@@ -42,12 +42,13 @@ export async function generateSocialPosts(
   if (!source.trim()) throw new Error("Give a topic or a URL");
   const count = Math.min(Math.max(input.count, 1), 10);
 
-  const res = await aiJson<{ posts: { content: string; angle?: string }[] }>(
+  const res = await aiJson<{ posts: { content: string; angle?: string; visualBrief?: string }[] }>(
     `You are a social media manager. Write ${count} distinct, ready-to-publish posts for ${input.platforms.join(" and ")}.
 Each post: strong hook in the first line, value in the middle, one clear call to action, 3-6 relevant hashtags at the end.
 Vary the angle (tip, story, question, stat, behind-the-scenes, offer). Match the brand voice. 60-180 words each.
 ${input.url ? "Mention that the full article is at the link in bio / below." : ""}
-Return JSON {"posts":[{"content","angle"}]}.`,
+Include a concrete visual brief for each post (subject, composition, suggested overlay text and format). Do not claim an image was generated.
+Return JSON {"posts":[{"content","angle","visualBrief"}]}.`,
     `${brandContext(c)}\n\n${source}`,
     3000,
   );
@@ -61,8 +62,9 @@ Return JSON {"posts":[{"content","angle"}]}.`,
     imageUrl: image,
     link: input.url ?? null,
     source: "ai",
-    status: c.autoPublishSocial ? ("scheduled" as const) : ("draft" as const),
-    scheduledAt: c.autoPublishSocial ? setMinutes(setHours(addDays(base, i), 10), 0) : null,
+    results: {angle:p.angle??"",visualBrief:p.visualBrief??""},
+    status: c.autoPublishSocial && input.allowScheduling!==false ? ("scheduled" as const) : ("draft" as const),
+    scheduledAt: c.autoPublishSocial && input.allowScheduling!==false ? setMinutes(setHours(addDays(base, i), 10), 0) : null,
   }));
   return db.insert(socialPosts).values(rows).returning();
 }

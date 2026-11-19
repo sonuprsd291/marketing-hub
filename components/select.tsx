@@ -1,0 +1,61 @@
+"use client";
+import {Children,isValidElement,useEffect,useId,useMemo,useRef,useState,type ReactNode,type SelectHTMLAttributes,type KeyboardEvent} from "react";
+import {createPortal} from "react-dom";
+import {Check,ChevronDown,Search,X} from "lucide-react";
+import {cn} from "@/lib/format";
+
+type Option={value:string;label:string;disabled:boolean;group?:string};
+type Props=Omit<SelectHTMLAttributes<HTMLSelectElement>,"multiple"|"size">&{searchable?:boolean;menuLabel?:string;allowCustom?:boolean};
+function textOf(node:ReactNode):string{return Children.toArray(node).map(n=>isValidElement(n)?textOf((n.props as {children?:ReactNode}).children):String(n)).join("");}
+function optionsOf(children:ReactNode,group?:string):Option[]{return Children.toArray(children).flatMap(child=>{if(!isValidElement(child))return [];const p=child.props as {value?:string|number;children?:ReactNode;disabled?:boolean;label?:string};if(child.type==="option")return [{value:String(p.value??textOf(p.children)),label:p.label??textOf(p.children),disabled:Boolean(p.disabled),group}];return optionsOf(p.children,child.type==="optgroup"?p.label:group);});}
+
+function OptionRow({option,index,id,highlighted,selected,showGroup,onSelect,onHighlight}:{option:Option;index:number;id:string;highlighted:boolean;selected:boolean;showGroup:boolean;onSelect:(value:string,disabled:boolean)=>void;onHighlight:(value:string)=>void}){
+ return <div role="option" id={`${id}-${index}`} data-option-index={index} aria-selected={selected} aria-disabled={option.disabled||undefined} className={cn("dbs-select-option",highlighted&&"is-highlighted",selected&&"is-selected",option.disabled&&"is-disabled")} onPointerMove={()=>{if(!option.disabled)onHighlight(option.value);}} onPointerDown={event=>event.preventDefault()} onClick={event=>{event.preventDefault();event.stopPropagation();onSelect(option.value,option.disabled);}}>{showGroup&&<span className="dbs-select-group">{option.group}</span>}<span className="dbs-select-option-text">{option.label}</span>{selected&&<Check size={15} aria-hidden="true"/>}</div>;
+}
+
+/** Custom listbox UI backed by a real select for FormData, required validation and existing change handlers. */
+export function Select({children,value,defaultValue,onChange,className,disabled,id,name,required,searchable,menuLabel,allowCustom=false,...props}:Props){
+ const uid=useId().replace(/:/g,""),controlId=id??`select-${uid}`,listId=`${controlId}-list`;
+ const native=useRef<HTMLSelectElement>(null),trigger=useRef<HTMLButtonElement>(null),panel=useRef<HTMLDivElement>(null),search=useRef<HTMLInputElement>(null);
+ const baseOptions=useMemo(()=>optionsOf(children),[children]),[uncontrolled,setUncontrolled]=useState(String(defaultValue??baseOptions.find(o=>!o.disabled)?.value??""));
+ const [initialValue]=useState(String(value??defaultValue??baseOptions.find(o=>!o.disabled)?.value??""));
+ const candidate=String(value??uncontrolled);
+ const options:Option[]=useMemo(()=>allowCustom&&candidate&&!baseOptions.some(o=>o.value===candidate)?[...baseOptions,{value:candidate,label:candidate,disabled:false}]:baseOptions,[baseOptions,allowCustom,candidate]);
+ const selected=options.find(o=>o.value===candidate)??options[0];
+ const [invalid,setInvalid]=useState(false);
+ const [open,setOpen]=useState(false),[query,setQuery]=useState(""),[active,setActive]=useState<string|null>(null),[position,setPosition]=useState({left:0,top:0,width:280,maxHeight:340});
+ const buffer=useRef({text:"",at:0});
+ const canSearch=searchable??(allowCustom||options.length>=6);
+ const customValue=query.trim();
+ const customOption:Option|null=allowCustom&&customValue&&!options.some(o=>o.value===customValue)?{value:customValue,label:`Use “${customValue}”`,disabled:false}:null;
+ const matches:Option[]=[...options.filter(o=>`${o.label} ${o.group??""}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())),...(customOption?[customOption]:[])];
+ const enabled=matches.filter(o=>!o.disabled);
+ const highlighted=enabled.find(o=>o.value===active)??enabled[0];
+ const label=props["aria-label"]??menuLabel??name??"Choose an option";
+ function place(){const box=trigger.current?.getBoundingClientRect();if(!box)return;const width=Math.min(Math.max(box.width,canSearch?300:240),window.innerWidth-24);const below=(window.visualViewport?.height??window.innerHeight)+(window.visualViewport?.offsetTop??0)-box.bottom-12,above=box.top-12;const desired=Math.min(360,options.length*42+20+(canSearch?88:30));const up=below<Math.min(desired,220)&&above>below;const maxHeight=Math.max(100,Math.min(360,up?above:below));setPosition({left:Math.max(12,Math.min(box.left,window.innerWidth-width-12)),top:up?Math.max(12,box.top-Math.min(desired,maxHeight)-8):box.bottom+8,width,maxHeight});}
+ function show(last=false){if(disabled)return;setQuery("");setActive((last?options.filter(o=>!o.disabled).at(-1):selected)?.value??null);place();setOpen(true);}
+ function close(focus=false){setOpen(false);if(focus)trigger.current?.focus();}
+ function handleChoose(optionValue:string,optionDisabled=false){if(optionDisabled||disabled)return;const node=native.current;if(node){node.value=optionValue;node.dispatchEvent(new Event("change",{bubbles:true}));}close(true);}
+ function keydown(event:KeyboardEvent<HTMLElement>){
+  if(event.key==="Escape"&&open){event.preventDefault();event.stopPropagation();close(true);return;}
+  if(event.key==="Tab"){if(open&&event.target===search.current)trigger.current?.focus();close();return;}
+  if(["ArrowDown","ArrowUp","Home","End"].includes(event.key)){
+   if(event.target===search.current&&["Home","End"].includes(event.key))return;
+   event.preventDefault();if(!open){show(event.key==="ArrowUp"||event.key==="End");return;}
+   const index=enabled.findIndex(o=>o.value===highlighted?.value);const next=event.key==="Home"?0:event.key==="End"?enabled.length-1:(index+(event.key==="ArrowDown"?1:-1)+enabled.length)%enabled.length;setActive(enabled[next]?.value??null);return;
+  }
+  if(event.key==="Enter"||(event.key===" "&&event.target!==search.current)){event.preventDefault();if(open&&highlighted)handleChoose(highlighted.value,highlighted.disabled);else if(!open)show();return;}
+  if(!open&&event.key.length===1&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();const now=event.timeStamp;buffer.current={text:(now-buffer.current.at>700?"":buffer.current.text)+event.key.toLocaleLowerCase(),at:now};const found=options.find(o=>!o.disabled&&o.label.toLocaleLowerCase().startsWith(buffer.current.text));if(found)handleChoose(found.value,found.disabled);}
+ }
+ useEffect(()=>{if(!open)return;const pointer=(e:PointerEvent)=>{if(!panel.current?.contains(e.target as Node)&&!trigger.current?.contains(e.target as Node))close();};const resize=()=>place();const scroll=(e:Event)=>{if(!panel.current?.contains(e.target as Node))place();};window.visualViewport?.addEventListener("resize",resize);document.addEventListener("pointerdown",pointer,true);window.addEventListener("resize",resize);document.addEventListener("scroll",scroll,true);if(canSearch)search.current?.focus();return()=>{window.visualViewport?.removeEventListener("resize",resize);document.removeEventListener("pointerdown",pointer,true);window.removeEventListener("resize",resize);document.removeEventListener("scroll",scroll,true);};});
+ useEffect(()=>{if(open&&highlighted)panel.current?.querySelector<HTMLElement>(`[data-option-index="${options.findIndex(o=>o.value===highlighted.value)}"]`)?.scrollIntoView({block:"nearest"});},[open,highlighted,options]);
+ useEffect(()=>{const form=native.current?.form;if(!form)return;const reset=()=>{setUncontrolled(String(defaultValue??options.find(o=>!o.disabled)?.value??""));close();};form.addEventListener("reset",reset);return()=>form.removeEventListener("reset",reset);},[defaultValue,options]);
+ const activeId=highlighted?`${listId}-${options.findIndex(o=>o.value===highlighted.value)}`:undefined;
+ return <span className="dbs-select">
+
+  <button {...{"aria-label":props["aria-label"],"aria-labelledby":props["aria-labelledby"],"aria-describedby":[props["aria-describedby"],invalid?`${controlId}-error`:null].filter(Boolean).join(" ")||undefined}} ref={trigger} id={controlId} type="button" role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-controls={open?listId:undefined} aria-activedescendant={open?activeId:undefined} aria-required={required||undefined} aria-invalid={invalid||props["aria-invalid"]||undefined} disabled={disabled} className={cn("dbs-select-trigger",className)} onClick={()=>open?close():show()} onKeyDown={keydown}><span className={cn("dbs-select-value",!selected?.value&&"is-placeholder")}>{selected?.label??"Choose an option"}</span><ChevronDown size={15} aria-hidden="true" className="dbs-select-chevron"/></button>
+  <select {...props} ref={native} data-initial-value={initialValue} name={name} value={selected?.value??""} disabled={disabled} required={required} aria-hidden="true" tabIndex={-1} className="dbs-select-native" onInvalid={e=>{e.preventDefault();setInvalid(true);trigger.current?.focus();show();}} onChange={e=>{setInvalid(Boolean(required&&!e.target.value));setUncontrolled(e.target.value);onChange?.(e);}}>{children}{allowCustom&&candidate&&!baseOptions.some(o=>o.value===candidate)&&<option value={candidate}>{candidate}</option>}{customOption&&<option value={customOption.value}>{customOption.value}</option>}</select>
+  {invalid&&<span id={`${controlId}-error`} className="dbs-select-error" role="alert">Choose an option to continue.</span>}
+  {open&&!disabled&&createPortal(<div ref={panel} className="dbs-select-popover" style={{left:position.left,top:position.top,width:position.width,maxHeight:position.maxHeight}} onKeyDown={keydown}><div className="dbs-select-menu-heading"><span>{menuLabel??label}</span><button type="button" aria-label="Close options" onClick={()=>close(true)}><X size={13}/></button></div>{canSearch&&<div className="dbs-select-search"><Search size={15} aria-hidden="true"/><input ref={search} type="search" aria-label={`Search ${label}`} placeholder="Search options…" value={query} onChange={e=>{setQuery(e.target.value);setActive(null);}} aria-controls={listId} aria-activedescendant={activeId}/></div>}<div id={listId} role="listbox" aria-label={label} className="dbs-select-options">{matches.length?matches.map((o,index)=><OptionRow key={`${o.value}:${index}`} option={o} index={options.findIndex(x=>x.value===o.value)} id={listId} highlighted={highlighted?.value===o.value} selected={selected?.value===o.value} showGroup={Boolean(o.group&&(index===0||matches[index-1].group!==o.group))} onSelect={handleChoose} onHighlight={setActive}/>):<div className="dbs-select-empty" role="status">No matching options</div>}</div></div>,document.body)}
+ </span>;
+}

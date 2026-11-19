@@ -1,0 +1,18 @@
+import 'server-only';
+import type {Client} from './db';
+import {clientPage} from './ctr-rewriter';
+const decode=(v:string)=>v.replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#0?39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&nbsp;/g,' ');
+/** Reads a public page on this client's own website as Markdown-ish text (headings, paragraphs, list items). */
+export async function readPageMarkdown(c:Pick<Client,'website'|'gscSiteUrl'>,page:string,max=14000){
+ const url=clientPage(c,page);
+ const res=await fetch(url,{signal:AbortSignal.timeout(20000),headers:{'user-agent':'MarketingHubRefresh/1.0'}});
+ if(!res.ok)throw new Error('PAGE_UNREADABLE');
+ clientPage(c,res.url);
+ let html=(await res.text()).slice(0,600000);
+ html=html.replace(/<(script|style|noscript|svg|nav|footer|header|form)[\s\S]*?<\/\1>/gi,' ');
+ const main=/<main[\s\S]*?<\/main>/i.exec(html)?.[0]??/<article[\s\S]*?<\/article>/i.exec(html)?.[0]??html;
+ const text=decode(main.replace(/<h([1-3])[^>]*>([\s\S]*?)<\/h\1>/gi,(_m,l,t)=>`\n${'#'.repeat(Number(l))} ${t.replace(/<[^>]+>/g,'')}\n`).replace(/<li[^>]*>/gi,'\n- ').replace(/<\/(p|div|section|tr)>/gi,'\n').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]+>/g,' ')).replace(/[ \t]+/g,' ').replace(/\n\s*\n+/g,'\n').trim();
+ if(text.length<200)throw new Error('PAGE_UNREADABLE');
+ const title=decode(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1]??'').replace(/\s+/g,' ').trim();
+ return {url,title,text:text.slice(0,max)};
+}

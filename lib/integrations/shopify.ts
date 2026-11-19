@@ -38,11 +38,11 @@ async function accessToken(c: ShopifyCreds, cache: TokenCache): Promise<string> 
 
 export function shopifyClient(c: ShopifyCreds) {
   const cache: TokenCache = {};
-  async function gql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
+  async function gql<T>(query: string, variables: Record<string, unknown> = {}, signal?:AbortSignal): Promise<T> {
     const res = await jsonFetch<{ data?: T; errors?: { message: string }[] }>(
       "shopify",
       `https://${normalizeShop(c.shop)}/admin/api/${VERSION()}/graphql.json`,
-      { method: "POST", redirect: "error", signal: AbortSignal.timeout(25000), headers: { "X-Shopify-Access-Token": await accessToken(c, cache) }, json: { query, variables } },
+      { method: "POST", redirect: "error", signal: signal?AbortSignal.any([signal,AbortSignal.timeout(25000)]):AbortSignal.timeout(25000), headers: { "X-Shopify-Access-Token": await accessToken(c, cache) }, json: { query, variables } },
     );
     if (res.errors?.length) throw new Error(`[shopify] ${res.errors.map((e) => e.message).join("; ")}`);
     if (!res.data) throw new Error("Shopify returned no API data.");
@@ -87,6 +87,20 @@ export function shopifyClient(c: ShopifyCreds) {
       return [...days.entries()].map(([date, v]) => ({ date, ...v }));
     },
 
+    async publishedArticles() {
+      const all:{id:string;title:string;url:string;body:string;keywords:string[];publishedAt:string|null}[]=[];
+      let after:string|null=null;const seen=new Set<string>();const signal=AbortSignal.timeout(60000);
+      const shop=await gql<{shop:{primaryDomain:{url:string}}}>('{shop{primaryDomain{url}}}',{},signal);
+      do {
+        type Page={articles:{nodes:{id:string;title:string;body:string;handle:string;tags:string[];isPublished:boolean;publishedAt:string|null;blog:{handle:string}}[];pageInfo:{hasNextPage:boolean;endCursor:string|null}}};
+        const d:Page=await gql<Page>(`query PublishedInventory($after:String){articles(first:100,after:$after){nodes{id title body handle tags isPublished publishedAt blog{handle}} pageInfo{hasNextPage endCursor}}}`,{after},signal);
+        for(const a of d.articles.nodes)if(a.isPublished&&a.publishedAt&&new Date(a.publishedAt)<=new Date())all.push({id:a.id,title:a.title,body:a.body,keywords:a.tags,publishedAt:a.publishedAt,url:new URL(`/blogs/${encodeURIComponent(a.blog.handle)}/${encodeURIComponent(a.handle)}`,shop.shop.primaryDomain.url).toString()});
+        if(!d.articles.pageInfo.hasNextPage)break;
+        after=d.articles.pageInfo.endCursor;
+        if(!after||seen.has(after)||seen.size>=49)throw new Error('Article pagination incomplete.');seen.add(after);
+      }while(after);
+      return all;
+    },
     async blogs() {
       const d = await gql<{ blogs: { nodes: { id: string; title: string }[] } }>(`{ blogs(first: 20) { nodes { id title } } }`);
       return d.blogs.nodes;

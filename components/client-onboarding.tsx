@@ -1,4 +1,6 @@
 "use client";
+import {Select} from "@/components/select";
+
 
 import { useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Store, Target, MapPin, BriefcaseBusiness, ShieldCheck, Sparkles } from "lucide-react";
@@ -63,23 +65,20 @@ export function ClientOnboarding({client: c, assets}: {client?: Client; assets: 
       <div className="grid gap-3 sm:grid-cols-2">{REPORT_SECTIONS.map(section=><label key={section.id} className={`report-option ${reporting.sections.includes(section.id)?"selected":""}`}><input type="checkbox" checked={reporting.sections.includes(section.id)} onChange={event=>setReporting({...reporting,sections:event.target.checked?[...reporting.sections,section.id]:reporting.sections.filter(s=>s!==section.id)})} className="mt-0.5 size-4 accent-indigo-600"/><span><span className="block text-sm font-semibold">{section.label}</span><span className="mt-1 block text-xs leading-relaxed text-slate-500">{section.detail}</span></span></label>)}</div>
       {!reporting.sections.length&&<p role="alert" className="text-sm text-red-600">Choose at least one reporting module.</p>}
       <Card title="Delivery preferences"><div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Report schedule"><select name="reportCadence" value={reporting.cadence} onChange={e=>setReporting({...reporting,cadence:e.target.value as ReportingConfig["cadence"]})} className="input"><option value="both">Weekly + monthly</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="manual">Only when I generate a report</option></select></Field>
+        <Field label="Report schedule"><Select aria-label="Report schedule" name="reportCadence" value={reporting.cadence} onChange={e=>setReporting({...reporting,cadence:e.target.value as ReportingConfig["cadence"]})} className="input"><option value="both">Weekly + monthly</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="manual">Only when I generate a report</option></Select></Field>
         <Field label="Contact name"><input name="contactName" defaultValue={c?.contactName??""} className="input"/></Field>
         <div className="sm:col-span-2"><Field label="Report recipients" hint="Comma-separated emails. Reports remain drafts until approved."><input name="reportEmails" defaultValue={c?.reportEmails??""} placeholder="owner@brand.com" className="input"/></Field></div>
       </div></Card>
       <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-4 text-xs leading-relaxed text-indigo-800"><Sparkles size={15} className="mb-2"/>Ecommerce reporting uses GA4 purchase data for website performance. Meta and Google attribution are shown separately, since the same sale may be attributed by both platforms. Store profit and fulfilled orders require a store integration.</div>
     </div>
     <div data-step="2" hidden={step!==2} className="space-y-6">
-      <Card title="Measurement & channels"><p className="mb-5 text-sm text-slate-500">Use the accounts already connected to your agency, or leave a channel blank and connect it later.</p>
+      <Card title="Measurement & channels"><p className="mb-5 text-sm text-slate-500">Search your agency’s connected accounts, or type a property / account ID and choose “Use” to enter it manually. Leave a channel unconnected to set it up later.</p>
         {assets?.errors.length?<p className="mb-3 text-xs text-amber-700">Some account lists are unavailable. You can enter an ID manually or refresh accounts in Settings.</p>:null}
-        <datalist id="google-gsc-properties">{assets?.sites.map(x=><option key={x.siteUrl} value={x.siteUrl}>{x.permissionLevel}</option>)}</datalist>
-        <datalist id="google-ga4-properties">{assets?.properties.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</datalist>
-        <datalist id="google-ads-accounts">{assets?.ads.filter(x=>!x.manager).map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</datalist>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Search Console property"><input list="google-gsc-properties" name="gscSiteUrl" defaultValue={c?.gscSiteUrl??""} className="input" placeholder="https://example.com/"/></Field>
-          <Field label="GA4 property ID" hint={business==="ecommerce"?"Enable purchase tracking in this property for ecommerce metrics.":"Google Analytics property number"}><input list="google-ga4-properties" name="ga4PropertyId" defaultValue={c?.ga4PropertyId??""} className="input"/></Field>
+          <Field label="Search Console property"><Select aria-label="Search Console property" allowCustom searchable name="gscSiteUrl" defaultValue={c?.gscSiteUrl??""}><option value="">Not connected</option>{assets?.sites.map(x=><option key={x.siteUrl} value={x.siteUrl}>{x.siteUrl} · {x.permissionLevel}</option>)}</Select></Field>
+          <Field label="GA4 property ID" hint={business==="ecommerce"?"Enable purchase tracking in this property for ecommerce metrics.":"Google Analytics property number"}><Select aria-label="GA4 property ID" allowCustom searchable name="ga4PropertyId" defaultValue={c?.ga4PropertyId??""}><option value="">Not connected</option>{assets?.properties.map(x=><option key={x.id} value={x.id}>{x.name} · {x.id}</option>)}</Select></Field>
           <Field label="Meta ad account ID"><input name="metaAdAccountId" defaultValue={c?.metaAdAccountId??""} className="input"/></Field>
-          <Field label="Google Ads customer ID"><input list="google-ads-accounts" name="googleAdsCustomerId" defaultValue={c?.googleAdsCustomerId??""} className="input"/></Field>
+          <Field label="Google Ads customer ID"><Select aria-label="Google Ads customer ID" allowCustom searchable name="googleAdsCustomerId" defaultValue={c?.googleAdsCustomerId??""}><option value="">Not connected</option>{assets?.ads.filter(x=>!x.manager).map(x=><option key={x.id} value={x.id}>{x.name} · {x.id}</option>)}</Select></Field>
           <Field label="Facebook Page ID"><input name="facebookPageId" defaultValue={c?.facebookPageId??""} className="input"/></Field>
           <Field label="Instagram professional account ID"><input name="instagramAccountId" defaultValue={c?.instagramAccountId??""} className="input"/></Field>
         </div>

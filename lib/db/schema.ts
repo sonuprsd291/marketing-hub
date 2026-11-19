@@ -1,3 +1,5 @@
+import { sql } from "drizzle-orm";
+import type { UserRole } from "../permissions";
 import type { BusinessType, ReportingConfig } from "../client-reporting";
 import {
   pgTable,
@@ -12,6 +14,7 @@ import {
   serial,
   uniqueIndex,
   index,
+  check,
 } from "drizzle-orm/pg-core";
 
 export type Thresholds = {
@@ -31,8 +34,12 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   name: text("name"),
   passwordHash: text("password_hash").notNull(),
+  role: text("role").$type<UserRole>().notNull().default("viewer"),
+  active: boolean("active").notNull().default(true),
+  sessionVersion: integer("session_version").notNull().default(0),
+  lastLoginAt: timestamp("last_login_at", {withTimezone:true}),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, t=>[check("users_role_valid",sql`${t.role} in ('owner','admin','editor','viewer')`),uniqueIndex("users_single_owner").on(t.role).where(sql`${t.role}='owner'`),uniqueIndex("users_email_normalized").on(sql`lower(${t.email})`)]);
 
 // ─── Clients ────────────────────────────────────────────
 export const clients = pgTable("clients", {
@@ -288,3 +295,80 @@ export const siteConnections = pgTable(
   (t) => [uniqueIndex("site_connections_client_provider").on(t.clientId, t.provider)],
 );
 export type SiteConnection = typeof siteConnections.$inferSelect;
+
+// Expiring, one-use team invitations. The raw bearer token is never persisted.
+export const teamInvites=pgTable("team_invites",{
+ id:uuid("id").primaryKey().defaultRandom(),
+ email:text("email").notNull(),
+ name:text("name"),
+ role:text("role").$type<Exclude<UserRole,"owner">>().notNull(),
+ tokenHash:text("token_hash").notNull().unique(),
+ invitedBy:uuid("invited_by").notNull().references(()=>users.id,{onDelete:"cascade"}),
+ expiresAt:timestamp("expires_at",{withTimezone:true}).notNull(),
+ usedAt:timestamp("used_at",{withTimezone:true}),
+ revokedAt:timestamp("revoked_at",{withTimezone:true}),
+ createdAt:timestamp("created_at",{withTimezone:true}).notNull().defaultNow(),
+},t=>[check("team_invites_role_valid",sql`${t.role} in ('admin','editor','viewer')`),uniqueIndex("team_invites_pending_email").on(t.email).where(sql`${t.usedAt} is null and ${t.revokedAt} is null`)]);
+
+// Durable editorial queue. A unique occurrence prevents recurring runs making duplicate topics.
+export const editorialEntries=pgTable('editorial_entries',{
+ id:uuid('id').primaryKey().defaultRandom(),
+ clientId:uuid('client_id').notNull().references(()=>clients.id,{onDelete:'cascade'}),
+ title:text('title').notNull(),brief:text('brief').notNull().default(''),
+ keywords:text('keywords').array().notNull().default([]),
+ weekStart:date('week_start',{mode:'string'}).notNull(),
+ status:text('status').notNull().default('topic'),
+ article:text('article').notNull().default(''),
+ data:jsonb('data').$type<Record<string,unknown>>().notNull().default({}),
+ scheduledAt:timestamp('scheduled_at',{withTimezone:true}),
+ provider:text('provider').$type<SiteProvider>(),
+ blogId:text('blog_id'),
+ occurrence:text('occurrence').unique(),
+ error:text('error'),
+ createdAt:timestamp('created_at',{withTimezone:true}).notNull().defaultNow(),
+ updatedAt:timestamp('updated_at',{withTimezone:true}).notNull().defaultNow(),
+});
+export const editorialAutomations=pgTable('editorial_automations',{
+ clientId:uuid('client_id').primaryKey().references(()=>clients.id,{onDelete:'cascade'}),
+ enabled:boolean('enabled').notNull().default(false),
+ days:jsonb('days').$type<number[]>().notNull().default([]),
+ time:text('time').notNull().default('09:00'),
+ timezone:text('timezone').notNull().default('Asia/Kolkata'),
+ provider:text('provider').$type<SiteProvider>(),blogId:text('blog_id'),
+ deliver:boolean('deliver').notNull().default(false),
+ focus:text('focus').notNull().default(''),
+ enabledAt:timestamp('enabled_at',{withTimezone:true}).notNull().defaultNow(),
+ updatedAt:timestamp('updated_at',{withTimezone:true}).notNull().defaultNow(),
+});
+export type EditorialEntry=typeof editorialEntries.$inferSelect;
+
+// Public website copy only; credentials remain in site_connections.
+export const siteContentSnapshots=pgTable('site_content_snapshots',{
+ clientId:uuid('client_id').notNull().references(()=>clients.id,{onDelete:'cascade'}),
+ provider:text('provider').notNull(),siteUrl:text('site_url').notNull(),
+ articles:jsonb('articles').$type<import('../content-overlap').PublishedArticle[]>().notNull().default([]),
+ complete:boolean('complete').notNull().default(false),
+ error:text('error'),checkedAt:timestamp('checked_at',{withTimezone:true}).notNull().defaultNow(),
+},t=>[uniqueIndex('site_content_snapshots_client_provider').on(t.clientId,t.provider)]);
+
+// Weekly CTR suggestions. Creates review-only rewrites; it never edits a live website.
+export const ctrAutomations=pgTable('ctr_automations',{
+ clientId:uuid('client_id').primaryKey().references(()=>clients.id,{onDelete:'cascade'}),
+ enabled:boolean('enabled').notNull().default(false),
+ days:jsonb('days').$type<number[]>().notNull().default([]),
+ time:text('time').notNull().default('09:00'),
+ timezone:text('timezone').notNull().default('Asia/Kolkata'),
+ pagesPerRun:integer('pages_per_run').notNull().default(2),
+ enabledAt:timestamp('enabled_at',{withTimezone:true}).notNull().defaultNow(),
+ updatedAt:timestamp('updated_at',{withTimezone:true}).notNull().defaultNow(),
+});
+export const ctrAutoRuns=pgTable('ctr_auto_runs',{
+ id:uuid('id').primaryKey().defaultRandom(),
+ clientId:uuid('client_id').notNull().references(()=>clients.id,{onDelete:'cascade'}),
+ page:text('page').notNull(),
+ runDay:date('run_day',{mode:'string'}).notNull(),
+ status:text('status').notNull().default('running'),
+ ideaId:uuid('idea_id'),
+ error:text('error'),
+ createdAt:timestamp('created_at',{withTimezone:true}).notNull().defaultNow(),
+},t=>[uniqueIndex('ctr_auto_runs_client_page_day').on(t.clientId,t.page,t.runDay),index('ctr_auto_runs_client_created').on(t.clientId,t.createdAt)]);

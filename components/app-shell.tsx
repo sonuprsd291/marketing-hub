@@ -2,16 +2,20 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { useState, useEffect, useRef } from "react";
-import { Menu, X, ArrowUpRight, Layers3, Sparkles } from "lucide-react";
+import { Menu, X, ArrowUpRight, Layers3, Bell, Plus, ChevronRight, LogOut } from "lucide-react";
+import { RoleContext, Can } from "./permissions";
+import { ROLE_LABEL, type UserRole } from "@/lib/permissions";
+import { channelPage } from "@/lib/channel-navigation";
+import { CommandMenu } from "./command-menu";
 import { ClientScope } from "./client-link";
 import Link from "./client-link";
 import { ClientSwitcher, SidebarNav } from "./client-widgets";
 import { logout } from "@/app/(app)/actions";
 
 type Count = { clientId: string; n: number };
-export function AppShell({ children, options, selected, name, email, counts }: {
+export function AppShell({ children, options, selected, name, email, counts, role }: {
   children: React.ReactNode; options: { id: string; name: string }[];
-  selected: string | null; name: string; email: string; counts: Record<string, Count[]>;
+  selected: string | null; name: string; email: string; counts: Record<string, Count[]>; role:UserRole;
 }) {
   const pathname = usePathname();
   const search = useSearchParams();
@@ -19,7 +23,7 @@ export function AppShell({ children, options, selected, name, email, counts }: {
   const current = detail ?? search.get("client") ?? selected;
   const client = options.find(c => c.id === current);
   const scope = client?.id ?? null;
-  const agency = pathname === "/settings" || pathname === "/automation" || pathname === "/clients/new";
+  const agency = pathname.startsWith("/settings") || pathname === "/automation" || pathname === "/clients/new";
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLElement>(null);
@@ -41,36 +45,36 @@ export function AppShell({ children, options, selected, name, email, counts }: {
     window.addEventListener("keydown", keydown);
     return () => { document.body.style.overflow = previous; window.removeEventListener("keydown", keydown); };
   }, [open]);
+  const channel = channelPage(pathname);
+  const pageName = pathname==="/settings/team"?"Settings / Team & roles":channel ? `${channel.channel.label} / ${channel.label.replace(" (AI)","")}` : ({ dashboard: "Overview", clients: "Clients", seo: "Search performance", ads: "Paid media", social: "Social planner", content: "Content studio", reports: "Reports", alerts: "Alerts", automation: "Automation", settings: "Settings" } as Record<string, string>)[pathname.split("/")[1]] ?? "Workspace";
   const badges = Object.fromEntries(Object.entries(counts).map(([route, rows]) => [route, rows.reduce((n, row) => n + (!scope || row.clientId === scope ? row.n : 0), 0)]));
   return (
-    <ClientScope value={scope}>
+    <RoleContext value={role}><ClientScope value={scope}>
       <div className="hub-shell">
         <a href="#main-content" className="skip-link">Skip to content</a>
         {open && <button aria-label="Close navigation" className="drawer-backdrop" onClick={() => { setOpen(false); menu.current?.focus(); }} />}
         <aside ref={drawer} id="hub-navigation" className={`hub-sidebar no-print ${open ? "is-open" : ""}`} onClick={e => { if ((e.target as HTMLElement).closest("a")) setOpen(false); }}>
-          <div className="mb-8 flex items-center gap-3 px-3">
-            <span className="brand-mark"><Layers3 size={21} /></span>
-            <div className="min-w-0"><div className="text-[10px] font-semibold uppercase tracking-[.2em] text-indigo-300">Marketing Hub</div><div className="mt-1 truncate text-sm font-semibold text-white">{name}</div></div>
+          <div className="sidebar-brand">
+            <span className="brand-mark" aria-label="DBS">dbs<span aria-hidden="true" className="brand-spark">✦</span></span>
+            <div className="min-w-0"><div className="brand-title">Marketing Hub<span>PRO</span></div><div className="brand-agency">{name}</div></div>
             <button className="ml-auto lg:hidden" aria-label="Close navigation" onClick={() => { setOpen(false); menu.current?.focus(); }}><X size={19}/></button>
           </div>
           <ClientSwitcher clients={options} selected={scope} />
-          <div className="mb-3 px-4 text-[10px] font-semibold uppercase tracking-[.18em] text-slate-500">Workspace</div>
           <SidebarNav counts={badges} />
           <div className="sidebar-footer">
-            <div className="mb-3 flex items-center gap-2 text-xs text-slate-400"><span className="size-1.5 rounded-full bg-emerald-400"/> Your growth workspace</div>
-            <div className="truncate text-xs text-slate-300">{email}</div>
-            <form action={logout}><button className="mt-2 text-xs text-slate-400 hover:text-white">Sign out ↗</button></form>
+            <Can permission="manage_clients"><Link href="/clients/new" className="sidebar-add"><Plus size={16}/> Add client <ArrowUpRight size={14}/></Link></Can>
+            <div className="sidebar-account"><span className="account-avatar">{email.slice(0, 1).toUpperCase()}</span><div className="min-w-0"><p>{ROLE_LABEL[role]} account</p><span className="block truncate">{email}</span></div><form action={logout}><button aria-label="Sign out" title="Sign out"><LogOut size={15}/></button></form></div>
           </div>
         </aside>
         <div className="hub-workspace" inert={open || undefined}>
           <header className="hub-topbar no-print">
             <button ref={menu} className="btn lg:hidden" onClick={() => setOpen(true)} aria-label="Open navigation" aria-expanded={open} aria-controls="hub-navigation"><Menu size={18}/></button>
-            <div className="flex min-w-0 items-center gap-2.5"><span className="workspace-avatar">{agency ? <Layers3 size={16}/> : client ? client.name.slice(0, 2).toUpperCase() : <Layers3 size={16}/>}</span><div className="min-w-0"><p className="truncate text-sm font-semibold">{agency ? "Agency workspace" : client?.name ?? "All clients"}</p><p className="text-[11px] text-slate-500">{agency ? "Shared connections & operations" : client ? "Client workspace" : "Agency overview"}</p></div></div>
-            <div className="ml-auto flex items-center gap-3"><span className="hidden items-center gap-1.5 text-xs text-slate-500 sm:flex"><Sparkles size={13} className="text-indigo-500"/> Built for momentum</span>{client && !agency && <Link href={`/clients/${client.id}`} className="btn btn-sm whitespace-nowrap">Client details <ArrowUpRight size={13}/></Link>}</div>
+            <div className="topbar-breadcrumb"><span className="workspace-avatar">{agency ? <Layers3 size={15}/> : client ? client.name.slice(0, 2).toUpperCase() : <Layers3 size={15}/>}</span><span className="breadcrumb-client">{agency ? "Agency" : client?.name ?? "All clients"}</span><ChevronRight size={13}/><span>{pageName}</span></div>
+            <div className="topbar-actions"><CommandMenu clients={options}/><Link href="/alerts" className="icon-button notification-button" aria-label={`${badges["/alerts"] || 0} open alerts`}><Bell size={18}/>{Boolean(badges["/alerts"]) && <span/>}</Link>{client && !agency && <Can permission="manage_clients"><Link href={`/clients/${client.id}/edit`} className="btn btn-sm workspace-settings">Client settings <ArrowUpRight size={13}/></Link></Can>}</div>
           </header>
-          <main id="main-content" className="hub-main" key={`${scope ?? "all"}:${pathname}`}><div className="page-enter">{children}</div></main>
+          <main id="main-content" className="hub-main" key={`${scope ?? "all"}:${pathname}`}><div className="page-enter">{role==="viewer"&&<div className="role-notice">Viewer access · You can explore all client data and reports. Editing and publishing are disabled.</div>}{children}</div></main>
         </div>
       </div>
-    </ClientScope>
+    </ClientScope></RoleContext>
   );
 }

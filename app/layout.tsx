@@ -1,5 +1,12 @@
+import "./article-studio.css";
 import type { Metadata } from "next";
 import "./globals.css";
+import "./channel-workspace.css";
+import "./team-access.css";
+import "./settings-workspace.css";
+import "./dbs-brand.css";
+import "./select.css";
+import "./social-insights.css";
 
 export const metadata: Metadata = {
   title: "Marketing Hub",

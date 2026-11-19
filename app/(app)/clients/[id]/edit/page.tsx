@@ -1,3 +1,4 @@
+import {requirePermission} from "@/lib/auth";
 import { getClientOr404, type SP } from "@/lib/queries";
 import { PageHeader, Flash, Card } from "@/components/ui";
 import { ClientForm } from "@/components/client-form";
@@ -7,6 +8,7 @@ import { SiteConnections } from "@/components/site-connections";
 import { getConnections } from "@/lib/site-connections";
 
 export default async function EditClientPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
+  await requirePermission("manage_clients");
   const c = await getClientOr404((await params).id);
   return (
     <div className="max-w-4xl">

@@ -116,7 +116,7 @@ export async function gscListSites() {
 
 export async function gscQuery(
   siteUrl: string,
-  body: { startDate: string; endDate: string; dimensions: string[]; rowLimit?: number },
+  body: { startDate: string; endDate: string; dimensions: string[]; rowLimit?: number; dimensionFilterGroups?:{groupType:"and";filters:{dimension:"page";operator:"equals";expression:string}[]}[] },
 ) {
   const res = await gget<{ rows?: GscRow[] }>(
     "search-console",

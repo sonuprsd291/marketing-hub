@@ -1,0 +1,7 @@
+.role-notice { margin-bottom: 22px; padding: 12px 16px; background: #eef1fa; color: #6a7494; border: 1px solid #dde1f1; border-radius: 9px; font-size: 11px; }
+.role-card { padding: 19px; background: white; border: 1px solid #e3e6ef; border-radius: 11px; }
+.role-card p { margin-top: 12px; font-size: 11px; line-height: 1.8; color: #7d8398; }
+.team-member { padding: 20px; border: 1px solid #e7eaf2; border-radius: 11px; background: #fcfcfe; }
+.team-member-heading { display: flex; align-items: center; gap: 11px; flex-wrap: wrap; }
+.invite-result { padding: 20px; margin-top: 22px; border: 1px solid #d0d8f1; border-radius: 11px; background: #f2f5fd; }
+@media(max-width:639px) { .team-member { padding: 16px; } .team-member-heading { gap: 8px; } }

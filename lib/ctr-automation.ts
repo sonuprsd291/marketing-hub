@@ -1,0 +1,61 @@
+import 'server-only';
+import {and,eq,gte,lt} from 'drizzle-orm';
+import {db,clients,contentIdeas,ctrAutomations,ctrAutoRuns,type Client} from './db';
+import {automationDue,editorialError,localDay,shiftDay} from './editorial-policy';
+import {seoForRange} from './range-details';
+import {seoChecks} from './opportunity-rules';
+import {clientPage,ctrEvidence,writeCtrVariants} from './ctr-rewriter';
+
+const COOLDOWN_DAYS=60;
+const decode=(v:string)=>v.replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#0?39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/\s+/g,' ').trim();
+/** Reads the public page's current title, description and visible text. Same-client HTTPS pages only. */
+export async function readPageSnippet(c:Pick<Client,'website'|'gscSiteUrl'>,page:string){
+ const url=clientPage(c,page);
+ const res=await fetch(url,{signal:AbortSignal.timeout(15000),headers:{'user-agent':'MarketingHubCTR/1.0'}});
+ if(!res.ok)throw new Error('PAGE_UNREADABLE');
+ clientPage(c,res.url);
+ const html=(await res.text()).slice(0,400000);
+ const title=decode(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1]??'');
+ const description=decode(/<meta[^>]+name=["']description["'][^>]*content=["']([^"']*)["']/i.exec(html)?.[1]??/<meta[^>]+content=["']([^"']*)["'][^>]*name=["']description["']/i.exec(html)?.[1]??'');
+ const text=decode(html.replace(/<(script|style|noscript|svg)[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]+>/g,' ')).slice(0,1800);
+ if(title.length<5||text.length<80)throw new Error('PAGE_UNREADABLE');
+ return {url,title:title.slice(0,200),description:description.slice(0,1000),text};
+}
+export async function ctrCandidates(c:Client,now:Date){
+ const end=shiftDay(localDay(now,'Asia/Kolkata'),-3),start=shiftDay(end,-27);
+ const r=await seoForRange(c,{start,end},{start:shiftDay(start,-28),end:shiftDay(start,-1)});
+ const since=new Date(now.getTime()-COOLDOWN_DAYS*86400000);
+ const [runs,ideas]=await Promise.all([db.select({page:ctrAutoRuns.page}).from(ctrAutoRuns).where(and(eq(ctrAutoRuns.clientId,c.id),gte(ctrAutoRuns.createdAt,since))),db.select({data:contentIdeas.data}).from(contentIdeas).where(and(eq(contentIdeas.clientId,c.id),eq(contentIdeas.type,'ctr_rewrite'),gte(contentIdeas.createdAt,since)))]);
+ const skip=new Set([...runs.map(x=>x.page),...ideas.map(x=>String(x.data.page??''))]);
+ return {period:{start,end},pages:(r?.data?.pages??[]).filter(seoChecks.ctr).sort((a,b)=>b.impressions-a.impressions).map(p=>p.page).filter(p=>{try{return !skip.has(clientPage(c,p));}catch{return false;}})};
+}
+/** One page per worker tick keeps each tick inside the cron time budget. Never applies anything to a website. */
+export async function runCtrAutomation(now=new Date()){
+ await db.update(ctrAutoRuns).set({status:'error',error:'Generation was interrupted. It will not retry automatically.'}).where(and(eq(ctrAutoRuns.status,'running'),lt(ctrAutoRuns.createdAt,new Date(now.getTime()-15*60000))));
+ const configs=await db.select({config:ctrAutomations,client:clients}).from(ctrAutomations).innerJoin(clients,eq(clients.id,ctrAutomations.clientId)).where(and(eq(ctrAutomations.enabled,true),eq(clients.active,true)));
+ for(const {config,client} of configs){
+  const day=automationDue(now,config);if(!day||!client.gscSiteUrl||!client.website)continue;
+  const used=await db.select({id:ctrAutoRuns.id}).from(ctrAutoRuns).where(and(eq(ctrAutoRuns.clientId,client.id),eq(ctrAutoRuns.runDay,day)));
+  if(used.length>=config.pagesPerRun)continue;
+  const {pages,period}=await ctrCandidates(client,now).catch(()=>({pages:[] as string[],period:null}));
+  for(const page of pages.slice(0,6)){
+   const [run]=await db.insert(ctrAutoRuns).values({clientId:client.id,page,runDay:day}).onConflictDoNothing().returning();
+   if(!run)continue;
+   try{
+    const snap=await readPageSnippet(client,page);
+    const evidence=await ctrEvidence(client,snap.url,period!);
+    const keywords=evidence.queries.slice(0,8).map(q=>q.query);
+    const brief=`Improve this page's search snippet. Use only these facts from the live page. Visible text excerpt: ${snap.text}`;
+    const result=await writeCtrVariants(client,{page:snap.url,title:snap.title,description:snap.description,keywords:keywords.join(', '),brief},period!);
+    const [idea]=await db.insert(contentIdeas).values({clientId:client.id,type:'ctr_rewrite',title:snap.title,brief,keywords,status:'new',data:{channel:'seo',kind:'ctr_rewrite',page:result.page,currentTitle:snap.title,currentDescription:snap.description,evidence:result.evidence,variants:result.variants,automation:true,runDay:day,generatedAt:new Date().toISOString()}}).returning();
+    await db.update(ctrAutoRuns).set({status:'done',ideaId:idea.id}).where(eq(ctrAutoRuns.id,run.id));
+    return {generated:1,errors:[] as string[]};
+   }catch(e){
+    const msg=e instanceof Error&&e.message==='PAGE_UNREADABLE'?'The page could not be read. Skipped.':editorialError(e).replace('Topic discovery could not finish.','CTR suggestions could not be created.');
+    await db.update(ctrAutoRuns).set({status:'error',error:msg}).where(eq(ctrAutoRuns.id,run.id));
+    return {generated:0,errors:[`${client.name}: ${msg}`]};
+   }
+  }
+ }
+ return {generated:0,errors:[] as string[]};
+}

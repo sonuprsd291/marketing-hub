@@ -1,30 +1,35 @@
+import { DateToolbar } from "@/components/date-toolbar";
+import { DataCoverage } from "@/components/data-coverage";
+import { selectedRange } from "@/lib/date-range";
 import Link from "@/components/client-link";
 import { isNotNull } from "drizzle-orm";
 import { db, clients } from "@/lib/db";
-import { findClient, selectedClientId, type SP } from "@/lib/queries";
-import { lastNDays, lagRange, daysAgo, prettyRange } from "@/lib/dates";
+import { activeClients, findClient, selectedClientId, type SP } from "@/lib/queries";
+import { prettyRange } from "@/lib/dates";
 import { totalsFor, totalsByClient, derived, dailySeries, toChart, emptyTotals } from "@/lib/metrics";
-import { seoOpportunities, expectedCtr } from "@/lib/jobs/content";
+import { seoForRange } from "@/lib/range-details";
+import { expectedCtr } from "@/lib/jobs/content";
 import { num, pct } from "@/lib/format";
 import { PageHeader, Card, Stat, Table, Empty, Flash, Delta } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
-import { SubmitButton } from "@/components/client-widgets";
-import { generateIdeas } from "../actions";
 
 const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, "") || "/";
 
 export default async function SeoPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
-  const { current, previous } = lastNDays(7);
-  const cur = lagRange(current);
-  const prev = lagRange(previous);
+  const { current:cur, previous:prev } = selectedRange(sp);
+  const coverageIds=client?[client.id]:(await activeClients()).map(c=>c.id);
 
   const header = (
+    <>
     <PageHeader
-      title="SEO"
-      description={`Search Console & opportunities · ${prettyRange(cur)} (data lags ~2 days)`}
+      title="SEO · Overview"
+      description={`Search Console & opportunities · ${prettyRange(cur)} (latest days may be incomplete)`}
     />
+    <DateToolbar description="Search Console performance"/>
+    <DataCoverage clientIds={coverageIds} range={cur} sources={["gsc"]}/>
+    </>
   );
 
   if (!client) {
@@ -59,18 +64,20 @@ export default async function SeoPage({ searchParams }: { searchParams: SP }) {
     );
   }
 
-  const chart = lagRange({ start: daysAgo(56), end: daysAgo(1) });
-  const [t, p, series, opp] = await Promise.all([
+  const chart = cur;
+  const [t, p, series, detail] = await Promise.all([
     totalsFor(client.id, "gsc", cur),
     totalsFor(client.id, "gsc", prev),
     dailySeries(client.id, ["gsc"], chart),
-    seoOpportunities(client.id),
+    seoForRange(client,cur,prev),
   ]);
 
+  const opp=detail?.data??{keywords:[],pages:[],ctrFixes:[],striking:[],declining:[],quickWins:[]};
   return (
     <>
       {header}
       <Flash sp={sp} />
+      {detail?.error&&<p role="status" className="mb-5 rounded-lg bg-amber-50 p-4 text-xs text-amber-800">{detail.error}</p>}
       {!client.gscSiteUrl ? (
         <Card><Empty title={`${client.name} has no Search Console property`}><Link href={`/clients/${client.id}/edit`} className="link">Add one</Link></Empty></Card>
       ) : (
@@ -83,14 +90,10 @@ export default async function SeoPage({ searchParams }: { searchParams: SP }) {
           </div>
 
           <Card
-            title="Clicks & impressions — 8 weeks"
+            title={`Clicks & impressions · ${prettyRange(cur)}`}
             className="mt-6"
             actions={
-              <form action={generateIdeas}>
-                <input type="hidden" name="clientId" value={client.id} />
-                <input type="hidden" name="returnTo" value="/content" />
-                <SubmitButton className="btn-primary btn-sm" pendingText="Thinking…">✨ Turn opportunities into tasks</SubmitButton>
-              </form>
+              <Link href={`/seo/opportunities?client=${client.id}`} className="btn-primary btn-sm">Explore AI opportunities ↗</Link>
             }
           >
             <TrendChart
@@ -102,7 +105,7 @@ export default async function SeoPage({ searchParams }: { searchParams: SP }) {
             />
           </Card>
 
-          <div className="mt-6 grid gap-6 xl:grid-cols-2">
+          {detail?.data && <div className="mt-6 grid gap-6 xl:grid-cols-2">
             <Card title="Quick wins — positions 4–7" padded={false}>
               <KwTable rows={opp.quickWins} hint="Small on-page improvements can push these into the top 3." />
             </Card>
@@ -138,10 +141,10 @@ export default async function SeoPage({ searchParams }: { searchParams: SP }) {
                 </Table>
               ) : <p className="p-5 text-sm text-gray-500">No pages are declining significantly.</p>}
             </Card>
-            <Card title="Top queries (28 days)" padded={false}>
+            <Card title="Top queries · selected dates" padded={false}>
               <KwTable rows={opp.keywords.slice().sort((a, b) => b.clicks - a.clicks).slice(0, 25)} />
             </Card>
-            <Card title="Top pages (28 days)" padded={false}>
+            <Card title="Top pages · selected dates" padded={false}>
               <Table head={["Page", "Clicks", "Impr.", "CTR", "Pos."]} align={["left", "right", "right", "right", "right"]}>
                 {opp.pages.slice().sort((a, b) => b.clicks - a.clicks).slice(0, 25).map((r) => (
                   <tr key={r.id}>
@@ -154,8 +157,8 @@ export default async function SeoPage({ searchParams }: { searchParams: SP }) {
                 ))}
               </Table>
             </Card>
-          </div>
-          <p className="mt-4 text-xs text-gray-400">Generated tasks appear in <Link href={`/content?client=${client.id}`} className="link">Content & Copy</Link>.</p>
+          </div>}
+          <p className="mt-4 text-xs text-gray-400">Review AI suggestions in <Link href={`/seo/opportunities?client=${client.id}`} className="link">Opportunities</Link>, then move approved work into <Link href={`/seo/tasks?client=${client.id}`} className="link">Tasks</Link>.</p>
         </>
       )}
     </>

@@ -1,6 +1,9 @@
+import {Select} from "@/components/select";
+import { DateToolbar } from "@/components/date-toolbar";
+import { selectedRange, rangeQuery } from "@/lib/date-range";
 import { ClientField } from "@/components/client-field";
 import Link from "@/components/client-link";
-import { desc, eq, and } from "drizzle-orm";
+import { desc, eq, and, lte, gte } from "drizzle-orm";
 import { db, reports, clients } from "@/lib/db";
 import { clientOptions, findClient, one, selectedClientId, type SP } from "@/lib/queries";
 import { prettyDate, prettyRange } from "@/lib/dates";
@@ -13,11 +16,12 @@ export default async function ReportsPage({ searchParams }: { searchParams: SP }
   const options = await clientOptions();
   const client = await findClient(await selectedClientId(sp));
   const status = one(sp.status);
+  const {current}=selectedRange(sp,30);
   const list = await db
     .select({ r: reports, clientName: clients.name })
     .from(reports)
     .innerJoin(clients, eq(reports.clientId, clients.id))
-    .where(and(client ? eq(reports.clientId, client.id) : undefined, status ? eq(reports.status, status as "draft") : undefined))
+    .where(and(lte(reports.periodStart,current.end),gte(reports.periodEnd,current.start),client ? eq(reports.clientId, client.id) : undefined, status ? eq(reports.status, status as "draft") : undefined))
     .orderBy(desc(reports.createdAt))
     .limit(100);
 
@@ -27,7 +31,9 @@ export default async function ReportsPage({ searchParams }: { searchParams: SP }
         title="Reports"
         description="Weekly & monthly client reports with AI-written summaries. Drafts wait for your approval unless the client is on auto-send."
       />
+      <DateToolbar defaultDays={30} description="Reports whose reporting period overlaps these dates" compare={false}/>
       <Flash sp={sp} />
+      <div className="workflow-summary"><div><span>Reports in this view</span><strong>{list.length}</strong></div><div><span>Awaiting approval</span><strong>{list.filter(({r})=>r.status === "draft").length}</strong></div><div><span>Delivered</span><strong>{list.filter(({r})=>r.status === "sent").length}</strong></div><div><span>Need attention</span><strong>{list.filter(({r})=>r.status === "failed").length}</strong></div></div>
       <Card title="Generate a report" className="mb-6">
         <form action={createReport} className="flex flex-wrap items-end gap-3">
           <input type="hidden" name="returnTo" value={client ? `/reports?client=${client.id}` : "/reports?client="} />
@@ -36,19 +42,19 @@ export default async function ReportsPage({ searchParams }: { searchParams: SP }
           </div>
           <div className="w-48">
             <Field label="Type">
-              <select name="type" className="input">
+              <Select aria-label="Report type" name="type" className="input">
                 <option value="weekly">Weekly (last 7 days)</option>
                 <option value="monthly">Monthly (last month)</option>
-              </select>
+              </Select>
             </Field>
           </div>
           <SubmitButton className="btn-primary" pendingText="Building report…">Generate</SubmitButton>
         </form>
       </Card>
 
-      <div className="mb-3 flex gap-2 text-sm">
+      <div className="mb-4 flex flex-wrap gap-2 text-sm">
         {[["", "All"], ["draft", "Awaiting approval"], ["sent", "Sent"], ["failed", "Failed"]].map(([k, l]) => (
-          <Link key={k} href={`/reports?${new URLSearchParams({ ...({ client: client?.id ?? "" }), ...(k ? { status: k } : {}) })}`} className={status === k || (!status && !k) ? "btn-primary btn-sm" : "btn btn-sm"}>
+          <Link key={k} href={`/reports?${new URLSearchParams({ ...Object.fromEntries(rangeQuery(sp)), ...({ client: client?.id ?? "" }), ...(k ? { status: k } : {}) })}`} className={status === k || (!status && !k) ? "btn-primary btn-sm" : "btn btn-sm"}>
             {l}
           </Link>
         ))}

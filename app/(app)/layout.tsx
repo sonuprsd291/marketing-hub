@@ -15,5 +15,5 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     db.select({ clientId: socialPosts.clientId, n: count() }).from(socialPosts).where(eq(socialPosts.status, "draft")).groupBy(socialPosts.clientId),
     db.select({ clientId: contentIdeas.clientId, n: count() }).from(contentIdeas).where(eq(contentIdeas.status, "new")).groupBy(contentIdeas.clientId),
   ]);
-  return <AppShell options={options} selected={selected} name={name} email={user.email} counts={{ "/alerts": a, "/reports": r, "/social": p, "/content": i }}>{children}</AppShell>;
+  return <AppShell options={options} selected={selected} name={name} email={user.email} role={user.role} counts={{ "/alerts": a, "/reports": r, "/social": p, "/content": i }}>{children}</AppShell>;
 }

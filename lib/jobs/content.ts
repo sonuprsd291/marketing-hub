@@ -3,14 +3,8 @@ import { db, clients, keywordStats, pageStats, contentIdeas, type Client } from 
 import { aiJson, brandContext } from "../ai";
 import { isConfigured } from "../settings";
 
-/** Rough organic CTR benchmark by position (%). */
-export function expectedCtr(position: number) {
-  const curve = [0, 28, 15, 11, 8, 6, 5, 4, 3.2, 2.6, 2.2];
-  if (position <= 1) return curve[1];
-  if (position <= 10) return curve[Math.round(position)];
-  if (position <= 20) return 1;
-  return 0.5;
-}
+import { expectedCtr, seoChecks, SEO_RULES, LEGACY_SEO_PROMPT } from "../opportunity-rules";
+export {expectedCtr} from "../opportunity-rules";
 
 export async function seoOpportunities(clientId: string) {
   const [keywords, pages] = await Promise.all([
@@ -18,14 +12,14 @@ export async function seoOpportunities(clientId: string) {
     db.select().from(pageStats).where(eq(pageStats.clientId, clientId)).orderBy(desc(pageStats.impressions)),
   ]);
   const ctrFixes = pages
-    .filter((p) => p.position >= 1.5 && p.position <= 15 && p.impressions >= 100 && p.ctr < expectedCtr(p.position) * 0.6)
-    .slice(0, 6);
-  const striking = keywords.filter((k) => k.position >= 8 && k.position <= 20 && k.impressions >= 30).slice(0, 15);
+    .filter(seoChecks.ctr)
+    .slice(0, SEO_RULES.ctr.limit);
+  const striking = keywords.filter(seoChecks.striking).slice(0, SEO_RULES.striking.limit);
   const declining = pages
-    .filter((p) => p.prevClicks >= 20 && p.clicks < p.prevClicks * 0.7)
+    .filter(seoChecks.declining)
     .sort((a, b) => b.prevClicks - b.clicks - (a.prevClicks - a.clicks))
-    .slice(0, 6);
-  const quickWins = keywords.filter((k) => k.position > 3 && k.position < 8 && k.impressions >= 50).slice(0, 10);
+    .slice(0, SEO_RULES.declining.limit);
+  const quickWins = keywords.filter(seoChecks.quickWin).slice(0, SEO_RULES.quickWin.limit);
   return { keywords, pages, ctrFixes, striking, declining, quickWins };
 }
 
@@ -45,11 +39,7 @@ export async function generateContentIdeas(clientId: string) {
   let ideas: AiIdeas;
   if (await isConfigured.ai()) {
     ideas = await aiJson<AiIdeas>(
-      `You are an SEO strategist. Using real Google Search Console data, produce actionable content tasks.
-Return JSON: {"ctrFixes":[{"page","title"(<=60 chars),"metaDescription"(<=155 chars),"reason"}],
-"blogIdeas":[{"title","brief"(3-5 sentences: angle, sections to cover, search intent),"keywords":[...]}] (3-5 ideas, cluster related keywords),
-"refreshes":[{"page","brief"(what to update and why)}]}.
-Match the brand voice. Only use pages/keywords provided.`,
+      LEGACY_SEO_PROMPT,
       `${brandContext(c)}
 
 Pages with below-expected CTR (page | position | impressions | ctr%):

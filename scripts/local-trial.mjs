@@ -52,17 +52,16 @@ if (mode === 'init') {
     if (!lock.rows[0].acquired) process.exitCode = 0;
     else {
       const connected = await client.query("select exists(select 1 from integrations where (provider='google' and refresh_token is not null) or (provider='meta' and access_token is not null)) as ready");
-      if (!connected.rows[0].ready && !process.env.META_ACCESS_TOKEN) {
-        state.lastStatus = 'Waiting for Google or Meta connection in Settings';
-      } else if (!process.env.CRON_SECRET) {
+      if (!process.env.CRON_SECRET) {
         state.lastStatus = 'CRON_SECRET is missing';
       } else {
         const now = new Date();
         const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23', weekday: 'short' }).formatToParts(now).map(p => [p.type, p.value]));
         const day = `${parts.year}-${parts.month}-${parts.day}`;
-        const plans = [['daily', day, Number(parts.hour) >= 7], ['publish', String(Math.floor(Date.now() / 900000)), true], ['weekly', day, parts.weekday === 'Mon' && Number(parts.hour) >= 9], ['monthly', `${parts.year}-${parts.month}`, Number(parts.day) >= 4 && Number(parts.hour) >= 9]];
+        const plans = [['daily', day, Number(parts.hour) >= 7], ['publish', String(Math.floor(Date.now() / 900000)), true], ['editorial', String(Math.floor(Date.now() / 900000)), true], ['weekly', day, parts.weekday === 'Mon' && Number(parts.hour) >= 9], ['monthly', `${parts.year}-${parts.month}`, Number(parts.day) >= 4 && Number(parts.hour) >= 9]];
         for (const [job, key, due] of plans) {
           if (!due || state.jobs[job] === key) continue;
+          if (job !== 'editorial' && !connected.rows[0].ready && !process.env.META_ACCESS_TOKEN) continue;
           if (job === 'weekly' || job === 'monthly') {
             const coverage = await client.query('select exists(select 1 from metrics_daily m join clients c on c.id=m.client_id where c.active and m.date >= current_date - 7) as ready');
             if (!coverage.rows[0].ready) continue;

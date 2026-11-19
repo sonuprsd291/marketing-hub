@@ -1,8 +1,12 @@
 "use client";
+import {Select} from "@/components/select";
+
 
 import Link from "@/components/client-link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTransition } from "react";
+import { useAllowed } from "./permissions";
+import type { Permission } from "@/lib/permissions";
 import { useFormStatus } from "react-dom";
 import { clientSwitchHref } from "@/lib/client-scope";
 import { setActiveClient } from "@/app/(app)/actions";
@@ -12,56 +16,45 @@ import {
   Search,
   Megaphone,
   CalendarDays,
-  Lightbulb,
   FileText,
   Bell,
   Zap,
   Settings,
   Loader2,
-  ChevronsUpDown,
+  ChevronDown,
 } from "lucide-react";
+import { CHANNELS } from "@/lib/channel-navigation";
 import { cn } from "@/lib/format";
 
-const NAV = [
+const CORE_NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/clients", label: "Clients", icon: Users },
-  { href: "/seo", label: "SEO", icon: Search },
-  { href: "/ads", label: "Paid Ads", icon: Megaphone },
-  { href: "/social", label: "Social Planner", icon: CalendarDays },
-  { href: "/content", label: "Content & Copy", icon: Lightbulb },
-  { href: "/reports", label: "Reports", icon: FileText },
+  { href: "/reports", label: "Agency Reports", icon: FileText },
   { href: "/alerts", label: "Alerts", icon: Bell },
   { href: "/automation", label: "Automation", icon: Zap },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
+const CHANNEL_ICONS = { seo: Search, paid: Megaphone, social: CalendarDays };
+export const NAV = [...CORE_NAV,{href:"/settings/team",label:"Settings · Team & roles",icon:Users},...CHANNELS.flatMap(channel=>channel.items.map(item=>({href:`${channel.root}${item.slug?`/${item.slug}`:""}`,label:`${channel.label} · ${item.label}`,icon:CHANNEL_ICONS[channel.key]})))];
 
 export function SidebarNav({ counts }: { counts: Record<string, number> }) {
   const pathname = usePathname();
-  return (
-    <nav aria-label="Main navigation" className="space-y-1">
-      {NAV.map(({ href, label, icon: Icon }) => {
-        const active = pathname === href || pathname.startsWith(href + "/");
-        const count = counts[href];
-        return (
-          <Link
-            key={href}
-            href={href}
-            aria-current={active ? "page" : undefined}
-            className={cn(
-              "nav-item flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition",
-              active ? "bg-white/10 text-white" : "text-gray-400 hover:bg-white/5 hover:text-gray-100",
-            )}
-          >
-            <Icon className="size-4" />
-            <span className="flex-1">{label}</span>
-            {count ? (
-              <span className="rounded-full bg-indigo-500 px-1.5 text-[11px] font-semibold text-white">{count}</span>
-            ) : null}
-          </Link>
-        );
-      })}
-    </nav>
-  );
+  function core(href:string,label:string,Icon:typeof Search) {
+    const active=pathname===href||(href!=="/reports"&&pathname.startsWith(href+"/"));
+    return <Link key={href} href={href} aria-current={active?"page":undefined} className={cn("nav-item flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition",active?"text-white":"text-gray-400")}><Icon className="size-4"/><span className="flex-1">{label}</span>{Boolean(counts[href])&&<span className="rounded-full px-1.5 text-[11px]">{counts[href]}</span>}</Link>;
+  }
+  return <nav aria-label="Main navigation" className="space-y-1">
+    <p className="nav-group-label">Workspace</p>
+    {CORE_NAV.slice(0,2).map(item=>core(item.href,item.label,item.icon))}
+    <p className="nav-group-label">Growth channels</p>
+    {CHANNELS.map(channel=>{
+      const active=pathname===channel.root||pathname.startsWith(channel.root+"/");
+      const Icon=CHANNEL_ICONS[channel.key];
+      return <details key={`${channel.key}:${active}`} open={active||undefined} className={`channel-nav ${active?"channel-active":""}`}><summary><Icon size={16}/><span>{channel.label}</span><ChevronDown size={13}/></summary><div className="channel-submenu">{channel.items.map(item=>{const href=`${channel.root}${item.slug?`/${item.slug}`:""}`;return <Link key={href} href={href} aria-current={pathname===href?"page":undefined}><span className="submenu-dot"/>{item.label}</Link>;})}</div></details>;
+    })}
+    <p className="nav-group-label">Insights & operations</p>
+    {CORE_NAV.slice(2).map(item=>core(item.href,item.label,item.icon))}
+  </nav>;
 }
 
 export function SubmitButton({
@@ -72,7 +65,9 @@ export function SubmitButton({
   value,
   confirm,
   formAction,
+  permission="edit_content",
 }: {
+  permission?: Permission;
   formAction?: (fd: FormData) => void | Promise<void>;
   children: React.ReactNode;
   className?: string;
@@ -82,12 +77,14 @@ export function SubmitButton({
   confirm?: string;
 }) {
   const { pending } = useFormStatus();
+  const allowed=useAllowed(permission);
   return (
     <button
       type="submit"
       name={name}
       value={value}
-      disabled={pending}
+      disabled={pending||!allowed}
+      title={!allowed?"Your role does not have permission for this action.":undefined}
       formAction={formAction}
       className={className}
       onClick={(e) => {
@@ -114,6 +111,7 @@ export function ClientSwitcher({ clients, selected }: { clients: { id: string; n
     const fields = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("main form input:not([type=hidden]), main form textarea, main form select");
     const dirty = [...fields].some(field => {
       if (field instanceof HTMLInputElement && ["checkbox", "radio"].includes(field.type)) return field.checked !== field.defaultChecked;
+      if (field instanceof HTMLSelectElement && field.dataset.initialValue!==undefined) return field.value!==field.dataset.initialValue;
       if (field instanceof HTMLSelectElement) return [...field.options].some(option => option.selected !== option.defaultSelected && (option.defaultSelected || field.value !== field.options[0]?.value));
       return field.value !== (field as HTMLInputElement | HTMLTextAreaElement).defaultValue;
     });
@@ -125,10 +123,11 @@ export function ClientSwitcher({ clients, selected }: { clients: { id: string; n
   }
 
   return (
-    <div className="mb-7 px-1">
-      <label className="mb-1 block px-2 text-[11px] font-medium uppercase tracking-wide text-gray-500">Client</label>
+    <div className="client-switcher">
+      <label className="mb-1 block px-2 text-[11px] font-medium uppercase tracking-wide text-gray-500">Client workspace</label>
       <div className="relative">
-        <select
+        <Select
+          searchable menuLabel="Switch workspace"
           aria-label="Select client workspace"
           value={current}
           disabled={pending}
@@ -141,12 +140,8 @@ export function ClientSwitcher({ clients, selected }: { clients: { id: string; n
               {c.name}
             </option>
           ))}
-        </select>
-        {pending ? (
-          <Loader2 className="pointer-events-none absolute right-2.5 top-2.5 size-4 animate-spin text-gray-400" />
-        ) : (
-          <ChevronsUpDown className="pointer-events-none absolute right-2.5 top-2.5 size-4 text-gray-400" />
-        )}
+        </Select>
+
       </div>
     </div>
   );

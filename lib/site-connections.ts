@@ -1,6 +1,8 @@
 import "server-only";
+import {checkArticle,assertArticleClear,type DuplicateReview} from "./editorial-duplicates";
+import {editorialError} from "./editorial-policy";
 import { and, eq } from "drizzle-orm";
-import { db, siteConnections, type Client, type SiteConnection, type SiteProvider } from "./db";
+import { db, siteConnections, clients, type Client, type SiteConnection, type SiteProvider } from "./db";
 import { seal, open } from "./secret-box";
 import { shopifyClient, normalizeShop } from "./integrations/shopify";
 import { wordpressClient, normalizeSite } from "./integrations/wordpress";
@@ -78,6 +80,7 @@ export async function saveConnection(input: {
     data = { name: me.name, woocommerce: await wp.hasWooCommerce() };
   }
 
+  data = {...data, linkedAt: existing ? (existing.siteUrl === siteUrl ? existing.data.linkedAt ?? null : new Date().toISOString()) : new Date().toISOString(), ...(existing?.siteUrl === siteUrl && existing.data.lastSync ? {lastSync: existing.data.lastSync} : {})};
   const values = {
     clientId: input.clientId,
     provider: input.provider,
@@ -136,15 +139,20 @@ export async function syncStoreOrders(c: Client, source: "shopify" | "woocommerc
 export async function sendArticle(
   clientId: string,
   provider: SiteProvider,
-  article: { title: string; html: string; summary?: string; tags?: string[]; publish?: boolean },
+  article: { title: string; html: string; summary?: string; tags?: string[]; publish?: boolean; blogId?: string; brief?:string; duplicateReview?:DuplicateReview },
 ) {
+  const c=await db.query.clients.findFirst({where:eq(clients.id,clientId)});
+  if(!c)throw new Error("Client not found.");
+  const {review}=await checkArticle(c,{title:article.title,keywords:article.tags??[],brief:article.brief??"",article:article.html},article.duplicateReview);
+  try{assertArticleClear(review);}catch(e){throw new Error(editorialError(e));}
   const conn = await getConnection(clientId, provider);
   if (!conn) throw new Error(`This client has no ${provider === "shopify" ? "Shopify" : "WordPress"} connection.`);
   if (provider === "wordpress") {
     const post = await wordpressFor(conn).createPost({ title: article.title, html: article.html, excerpt: article.summary, publish: article.publish });
     return { id: String(post.id), url: `${normalizeSite(conn.siteUrl)}/wp-admin/post.php?post=${post.id}&action=edit`, status: post.status };
   }
-  const blog = publicView(conn).data.blogs?.[0];
+  const blogs = publicView(conn).data.blogs;
+  const blog = article.blogId ? blogs?.find(b=>b.id===article.blogId) : blogs?.[0];
   if (!blog) throw new Error("No blog found on this Shopify store — create one under Online Store → Blog posts, then re-save the connection.");
   const a = await shopifyFor(conn).createArticle({ blogId: blog.id, ...article });
   const numericId = a.id.split("/").pop();
