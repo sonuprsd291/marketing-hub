@@ -172,7 +172,7 @@ async function writeSummary(c: Client, d: ReportData): Promise<string> {
   }
   return aiComplete(
     `You are a senior performance-marketing strategist at an agency writing the ${d.type} report for a client.
-Write for a busy business owner: plain English, specific, honest. Use ONLY the numbers given, exactly as given; never invent data.
+Write for a busy business owner who is not a marketer: plain English, specific, honest. Avoid jargon and acronyms (say "cost per enquiry" not CPL, "click rate" not CTR, "return on ad spend" not ROAS) and explain what each number means for their business in one clause. Use ONLY the numbers given, exactly as given; never invent data.
 Rules: a channel marked NO DATA is reported as "no data available this period", never as zero results or poor performance. Never call a channel new, launched or a "start" unless the data says so. Never say we are analysing, reviewing or optimising something unless a listed figure shows it needs it. Take CTR only from the channel totals line, not from single-day checks. Do not recommend actions for channels without data except connecting or verifying tracking.
 Format in Markdown with exactly these sections:
 ### Summary (2-3 sentences: what happened overall)

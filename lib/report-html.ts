@@ -33,6 +33,20 @@ export function markdownToHtml(md: string) {
   return out.join("\n");
 }
 
+/** Splits the AI summary into coloured blocks: wins green, watch-outs amber, next steps blue. */
+export function summaryHtml(md: string) {
+  const parts = md.split(/^###\s+/m).filter((p) => p.trim());
+  if (!parts.length) return "";
+  return parts.map((part) => {
+    const nl = part.indexOf("\n");
+    const title = (nl === -1 ? part : part.slice(0, nl)).trim();
+    const body = nl === -1 ? "" : part.slice(nl + 1);
+    const t = title.toLowerCase();
+    const [bar, bg] = /win|good|went well/.test(t) ? ["#059669", "#ecfdf5"] : /watch|risk|concern/.test(t) ? ["#d97706", "#fffbeb"] : /next|plan|action/.test(t) ? ["#2563eb", "#eff6ff"] : ["#6366f1", "#f5f3ff"];
+    return `<div style="border-left:4px solid ${bar};background:${bg};padding:12px 16px;margin:14px 0;border-radius:6px"><div style="font-size:13px;font-weight:700;color:${bar};text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px">${esc(title)}</div>${markdownToHtml(body)}</div>`;
+  }).join("\n");
+}
+
 function delta(a: number, b: number, invert = false) {
   const c = change(a, b);
   if (c === null) return '<span style="color:#6b7280">new</span>';
@@ -48,12 +62,12 @@ function kpiTable(title: string, rows: Row[]) {
   <h2 style="font-size:16px;margin:28px 0 10px;color:#111827;border-bottom:2px solid #e5e7eb;padding-bottom:6px">${esc(title)}</h2>
   <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px">
     <tr style="color:#6b7280;font-size:12px;text-transform:uppercase;letter-spacing:.04em">
-      <td style="padding:6px 0">Metric</td><td align="right">This period</td><td align="right">Previous</td><td align="right">Change</td>
+      <td style="padding:6px 0"></td><td align="right">This period</td><td align="right">Previous</td><td align="right">Change</td>
     </tr>
     ${rows
       .map(
         ([l, c, p, d]) =>
-          `<tr style="border-top:1px solid #f3f4f6"><td style="padding:9px 0">${esc(l)}</td><td align="right"><strong>${c}</strong></td><td align="right" style="color:#6b7280">${p}</td><td align="right">${d}</td></tr>`,
+          `<tr style="border-top:1px solid #f3f4f6"><td style="padding:9px 0">${esc(l.split("|")[0])}${l.includes("|") ? `<div style="font-size:11px;color:#9ca3af">${esc(l.split("|")[1])}</div>` : ""}</td><td align="right"><strong>${c}</strong></td><td align="right" style="color:#6b7280">${p}</td><td align="right">${d}</td></tr>`,
       )
       .join("")}
   </table>`;
@@ -67,8 +81,8 @@ function adsRows(b: ChannelBlock, cur: string, ecommerce = false): Row[] {
       ["Spend",m(b.cur.spend),m(b.prev.spend),delta(b.cur.spend,b.prev.spend)],
       ["Attributed purchases",num(b.cur.purchases,1),num(b.prev.purchases,1),delta(b.cur.purchases,b.prev.purchases)],
       ["Purchase value",m(b.cur.purchaseRevenue),m(b.prev.purchaseRevenue),delta(b.cur.purchaseRevenue,b.prev.purchaseRevenue)],
-      ["Purchase CPA",m(c.cpa),m(p.cpa),c.cpa !== null && p.cpa !== null ? delta(c.cpa,p.cpa,true) : "—"],
-      ["Purchase ROAS",c.roas === null ? "—" : c.roas.toFixed(2)+"x",p.roas === null ? "—" : p.roas.toFixed(2)+"x",c.roas !== null && p.roas !== null ? delta(c.roas,p.roas) : "—"],
+      ["Cost per purchase|what each sale costs in ads",m(c.cpa),m(p.cpa),c.cpa !== null && p.cpa !== null ? delta(c.cpa,p.cpa,true) : "—"],
+      ["Purchase ROAS|purchase value earned for every 1 spent",c.roas === null ? "—" : c.roas.toFixed(2)+"x",p.roas === null ? "—" : p.roas.toFixed(2)+"x",c.roas !== null && p.roas !== null ? delta(c.roas,p.roas) : "—"],
     ];
   }
   const c = derived(b.cur);
@@ -76,15 +90,15 @@ function adsRows(b: ChannelBlock, cur: string, ecommerce = false): Row[] {
   const m = (v: number) => money(v, cur);
   const rows: Row[] = [
     ["Spend", m(b.cur.spend), m(b.prev.spend), delta(b.cur.spend, b.prev.spend)],
-    ["Leads / conversions", num(b.cur.leads, 1), num(b.prev.leads, 1), delta(b.cur.leads, b.prev.leads)],
-    ["Cost per lead", m(c.cpl), m(p.cpl), delta(c.cpl, p.cpl, true)],
+    ["Enquiries / conversions|people who contacted or signed up", num(b.cur.leads, 1), num(b.prev.leads, 1), delta(b.cur.leads, b.prev.leads)],
+    ["Cost per lead|what each enquiry costs us", m(c.cpl), m(p.cpl), delta(c.cpl, p.cpl, true)],
     ["Clicks", num(b.cur.clicks), num(b.prev.clicks), delta(b.cur.clicks, b.prev.clicks)],
-    ["CTR", pct(c.ctr), pct(p.ctr), delta(c.ctr, p.ctr)],
-    ["Cost per click", m(c.cpc), m(p.cpc), delta(c.cpc, p.cpc, true)],
+    ["Click-through rate|share of people who saw the ad and clicked", pct(c.ctr), pct(p.ctr), delta(c.ctr, p.ctr)],
+    ["Cost per click|what each visit to your site costs", m(c.cpc), m(p.cpc), delta(c.cpc, p.cpc, true)],
   ];
   if (b.cur.revenue || b.prev.revenue) {
     rows.push(["Revenue", m(b.cur.revenue), m(b.prev.revenue), delta(b.cur.revenue, b.prev.revenue)]);
-    rows.push(["ROAS", `${c.roas.toFixed(2)}x`, `${p.roas.toFixed(2)}x`, delta(c.roas, p.roas)]);
+    rows.push(["Return on ad spend|revenue earned for every 1 spent", `${c.roas.toFixed(2)}x`, `${p.roas.toFixed(2)}x`, delta(c.roas, p.roas)]);
   }
   return rows;
 }
@@ -103,6 +117,21 @@ function campaignTable(campaigns: CampaignLine[], cur: string, ecommerce = false
       )
       .join("")}
   </table>`;
+}
+
+function headlineCards(d: ReportData, cur: string, ecommerce: boolean) {
+  const out: { label: string; value: string; delta: string }[] = [];
+  const add = (label: string, c: number, p: number, value: string, invert = false) => { if (c || p) out.push({ label, value, delta: delta(c, p, invert) + ' <span style="color:#9ca3af">vs previous</span>' }); };
+  if (ecommerce && d.ecommerce) add("Purchases", d.ecommerce.cur.purchases, d.ecommerce.prev.purchases, num(d.ecommerce.cur.purchases));
+  else {
+    const blocks = [d.meta, d.googleAds].filter(Boolean) as ChannelBlock[];
+    const sum = (k: "leads" | "spend", which: "cur" | "prev") => blocks.reduce((a, b) => a + b[which][k], 0);
+    if (blocks.length) add("Enquiries", sum("leads", "cur"), sum("leads", "prev"), num(sum("leads", "cur"), 1));
+    if (blocks.length) add("Ad spend", sum("spend", "cur"), sum("spend", "prev"), money(sum("spend", "cur"), cur), true);
+  }
+  if (d.seo) add("Google clicks", d.seo.cur.clicks, d.seo.prev.clicks, num(d.seo.cur.clicks));
+  if (d.analytics) add("Website visits", d.analytics.cur.sessions, d.analytics.prev.sessions, num(d.analytics.cur.sessions));
+  return out.slice(0, 4);
 }
 
 export function renderReportHtml(opts: {
@@ -127,17 +156,21 @@ export function renderReportHtml(opts: {
       ["Revenue / tracked ad spend",e.spend>0?(e.cur.purchaseRevenue/e.spend).toFixed(2)+"x":"—",e.previousSpend>0?(e.prev.purchaseRevenue/e.previousSpend).toFixed(2)+"x":"—","—"],
     ])+'<p style="font-size:12px;color:#64748b">GA4 tracked purchases are not fulfilled store orders or profit. Ad platform attribution can overlap; channel purchases must not be added together.</p>');
   }
-  if (d.meta) sections.push(kpiTable("Meta Ads (Facebook & Instagram)", adsRows(d.meta, cur, ecommerce)) + campaignTable(d.meta.campaigns, cur, ecommerce));
-  if (d.googleAds) sections.push(kpiTable("Google Ads", adsRows(d.googleAds, cur, ecommerce)) + campaignTable(d.googleAds.campaigns, cur, ecommerce));
+  const blank = (b?: ChannelBlock) => !b || [b.cur, b.prev].every((t) => !t.spend && !t.clicks && !t.impressions && !t.leads && !t.purchases);
+  const noData: string[] = [];
+  if (d.meta && blank(d.meta)) noData.push("Meta Ads (Facebook & Instagram)");
+  if (d.googleAds && blank(d.googleAds)) noData.push("Google Ads");
+  if (d.meta && !blank(d.meta)) sections.push(kpiTable("Meta Ads (Facebook & Instagram)", adsRows(d.meta, cur, ecommerce)) + campaignTable(d.meta.campaigns, cur, ecommerce));
+  if (d.googleAds && !blank(d.googleAds)) sections.push(kpiTable("Google Ads", adsRows(d.googleAds, cur, ecommerce)) + campaignTable(d.googleAds.campaigns, cur, ecommerce));
   if (d.seo) {
     const c = derived(d.seo.cur);
     const p = derived(d.seo.prev);
     sections.push(
       kpiTable(`Organic Search (SEO) · ${prettyRange(d.seoPeriod)}`, [
-        ["Clicks from Google", num(d.seo.cur.clicks), num(d.seo.prev.clicks), delta(d.seo.cur.clicks, d.seo.prev.clicks)],
-        ["Impressions", num(d.seo.cur.impressions), num(d.seo.prev.impressions), delta(d.seo.cur.impressions, d.seo.prev.impressions)],
-        ["Click-through rate", pct(c.ctr), pct(p.ctr), delta(c.ctr, p.ctr)],
-        ["Average position", c.position.toFixed(1), p.position.toFixed(1), delta(c.position, p.position, true)],
+        ["Clicks from Google|visits from search results", num(d.seo.cur.clicks), num(d.seo.prev.clicks), delta(d.seo.cur.clicks, d.seo.prev.clicks)],
+        ["Times shown on Google|how often your site appeared in search", num(d.seo.cur.impressions), num(d.seo.prev.impressions), delta(d.seo.cur.impressions, d.seo.prev.impressions)],
+        ["Click-through rate|share of searchers who clicked", pct(c.ctr), pct(p.ctr), delta(c.ctr, p.ctr)],
+        ["Average Google position|1 is the top of page one", c.position.toFixed(1), p.position.toFixed(1), delta(c.position, p.position, true)],
       ]) +
         (d.seo.topKeywords.length
           ? `<p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">Top search terms (last 28 days)</p>
@@ -157,9 +190,9 @@ export function renderReportHtml(opts: {
     const a = d.analytics;
     sections.push(
       kpiTable("Website (Google Analytics)", [
-        ["Sessions", num(a.cur.sessions), num(a.prev.sessions), delta(a.cur.sessions, a.prev.sessions)],
-        ["Users", num(a.cur.users), num(a.prev.users), delta(a.cur.users, a.prev.users)],
-        ["Key events (conversions)", num(a.cur.conversions, 1), num(a.prev.conversions, 1), delta(a.cur.conversions, a.prev.conversions)],
+        ["Website visits|sessions", num(a.cur.sessions), num(a.prev.sessions), delta(a.cur.sessions, a.prev.sessions)],
+        ["Visitors|unique people", num(a.cur.users), num(a.prev.users), delta(a.cur.users, a.prev.users)],
+        ["Goal completions|calls, forms, purchases and similar", num(a.cur.conversions, 1), num(a.prev.conversions, 1), delta(a.cur.conversions, a.prev.conversions)],
         ...(a.cur.revenue || a.prev.revenue
           ? ([["Revenue", money(a.cur.revenue, cur), money(a.prev.revenue, cur), delta(a.cur.revenue, a.prev.revenue)]] as Row[])
           : []),
@@ -172,7 +205,11 @@ export function renderReportHtml(opts: {
     );
   }
 
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(opts.clientName)} report</title></head>
+  const cards = headlineCards(d, cur, ecommerce);
+  const cardsHtml = cards.length ? `<table width="100%" cellpadding="0" cellspacing="8" style="margin:18px -4px 4px"><tr>${cards.map((c) => `<td width="${Math.floor(100 / cards.length)}%" valign="top" style="background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;padding:12px 14px"><div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.04em">${esc(c.label)}</div><div style="font-size:22px;font-weight:700;color:#111827;margin:4px 0">${c.value}</div><div style="font-size:12px">${c.delta}</div></td>`).join("")}</tr></table>` : "";
+  const noDataHtml = noData.length ? `<p style="margin:22px 0 0;font-size:12px;color:#9ca3af">No data available this period: ${noData.map(esc).join(", ")}.</p>` : "";
+  const glossary = `<p style="margin:24px 0 0;padding:12px 14px;background:#f9fafb;border-radius:8px;font-size:12px;color:#6b7280;line-height:1.5"><strong style="color:#374151">Plain-English guide.</strong> An <em>enquiry</em> is a lead or conversion. <em>Click-through rate</em> is the share of people who clicked after seeing something. <em>Return on ad spend</em> is revenue earned for each 1 spent on ads. Green arrows mean the change helps you, red means it needs attention. Figures compare with the previous period shown at the top.</p>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(opts.clientName)} report</title><style>*{-webkit-print-color-adjust:exact;print-color-adjust:exact}@media print{body{background:#fff!important}tr{page-break-inside:avoid}h2{page-break-after:avoid}}</style></head>
 <body style="margin:0;background:#f3f4f6;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1f2937">
 <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
 <table width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%;background:#ffffff;border-radius:12px;overflow:hidden">
@@ -182,8 +219,11 @@ export function renderReportHtml(opts: {
     <div style="font-size:13px;opacity:.8;margin-top:4px">${prettyRange(d.period)} · compared with ${prettyRange(d.previous)}</div>
   </td></tr>
   <tr><td style="padding:8px 28px 28px;font-size:14px">
-    ${markdownToHtml(opts.summary)}
+    ${cardsHtml}
+    ${summaryHtml(opts.summary)}
     ${sections.join("\n")}
+    ${noDataHtml}
+    ${glossary}
   </td></tr>
   <tr><td style="padding:16px 28px;background:#f9fafb;color:#6b7280;font-size:12px">${esc(opts.footer || `Prepared by ${opts.agency}. Reply to this email with any questions.`)}</td></tr>
 </table></td></tr></table></body></html>`;
