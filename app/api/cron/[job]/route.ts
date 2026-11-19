@@ -6,8 +6,7 @@ export const maxDuration = 300;
 async function handle(request: NextRequest, { params }: { params: Promise<{ job: string }> }) {
   const secret = process.env.CRON_SECRET;
   const auth = request.headers.get("authorization");
-  const key = request.nextUrl.searchParams.get("key");
-  if (!secret || (auth !== `Bearer ${secret}` && key !== secret)) {
+  if (!secret || auth !== `Bearer ${secret}`) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   const { job } = await params;

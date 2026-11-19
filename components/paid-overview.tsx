@@ -73,7 +73,7 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
                     <td className="text-right tabular-nums">{results ? money(t.spend/results, c.currency) : "—"}</td>
                     <td className="text-right tabular-nums">{pct(d.ctr)}</td>
                     <td className="text-right tabular-nums">{money(d.cpc, c.currency)}</td>
-                    <td className="text-right tabular-nums">{t.spend ? `${((isEcommerce(c)?t.purchaseRevenue:t.revenue)/t.spend).toFixed(2)}x` : "—"}</td>
+                    <td className="text-right tabular-nums">{t.spend && (isEcommerce(c)?t.purchaseRevenue:t.revenue) > 0 ? `${((isEcommerce(c)?t.purchaseRevenue:t.revenue)/t.spend).toFixed(2)}x` : "—"}</td>
                   </tr>
                 );
               })}
@@ -116,7 +116,7 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
                   <Stat label={ecommerce?"Purchase CPA":"Cost per lead"} value={ecommerce?(t.purchases?m(t.spend/t.purchases):"—"):(t.leads?m(d.cpl):"—")} hint={ecommerce?"Spend / attributed purchases":undefined} />
                   <Stat label="CTR" value={pct(d.ctr)} cur={d.ctr} prev={dp.ctr} />
                   <Stat label="CPC" value={m(d.cpc)} cur={d.cpc} prev={dp.cpc} invert />
-                  <Stat label={ecommerce?"Purchase ROAS":"ROAS"} value={t.spend?`${((ecommerce?t.purchaseRevenue:t.revenue)/t.spend).toFixed(2)}x`:"—"} hint={m(ecommerce?t.purchaseRevenue:t.revenue)} />
+                  <Stat label={ecommerce?"Purchase ROAS":"ROAS"} value={t.spend&&(ecommerce?t.purchaseRevenue:t.revenue)>0?`${((ecommerce?t.purchaseRevenue:t.revenue)/t.spend).toFixed(2)}x`:"—"} hint={m(ecommerce?t.purchaseRevenue:t.revenue)} />
                 </div>
               </div>
             );

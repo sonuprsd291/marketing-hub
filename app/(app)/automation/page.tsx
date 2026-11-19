@@ -1,3 +1,4 @@
+import { today } from "@/lib/dates";
 import { DateToolbar } from "@/components/date-toolbar";
 import { selectedRange, timestampBounds } from "@/lib/date-range";
 import { readFile } from "node:fs/promises";
@@ -21,7 +22,7 @@ const CRON: Record<JobName, string> = {
 
 export default async function AutomationPage({ searchParams }: { searchParams: SP }) {
   const sp=await searchParams;
-  const {current}=selectedRange(sp,30), bounds=timestampBounds(current);
+  const {current}=selectedRange(sp,30), bounds=timestampBounds({...current,end:current.end<today()?today():current.end});
   const runs = await db.select().from(jobRuns).where(and(gte(jobRuns.startedAt,bounds.start),lt(jobRuns.startedAt,bounds.end))).orderBy(desc(jobRuns.startedAt)).limit(40);
   let trial: { startedAt: string; endsAt: string; lastStatus: string } | null = null;
   try { trial = JSON.parse(await readFile(path.join(process.cwd(), ".local-trial/state.json"), "utf8")); } catch { /* No local trial configured. */ }

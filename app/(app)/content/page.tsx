@@ -1,3 +1,4 @@
+import { today } from "@/lib/dates";
 import {Select} from "@/components/select";
 import { DateToolbar } from "@/components/date-toolbar";
 import { selectedRange, rangeQuery, timestampBounds } from "@/lib/date-range";
@@ -22,7 +23,7 @@ const TYPE_LABEL: Record<string, string> = {
 export default async function ContentPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const {current}=selectedRange(sp,30);
-  const bounds=timestampBounds(current);
+  const bounds=timestampBounds({...current,end:current.end<today()?today():current.end});
   const options = await clientOptions();
   const client = await findClient(await selectedClientId(sp));
   const view = one(sp.view) === "done" ? "done" : "open";

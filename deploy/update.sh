@@ -24,8 +24,17 @@ if [ "$REQ" = 0 ] && [ $((10#$(date +%M) % 10)) -ne 0 ]; then status available "
 rm -f "$U/request"
 status updating "Updating…"
 echo "$(date -Is) updating $(git rev-parse --short HEAD) -> $(git rev-parse --short origin/main)"
+TARGET=$(git rev-parse origin/main); PREV=$(git rev-parse HEAD)
+if [ "$REQ" = 0 ] && [ "$(cat "$U/failed" 2>/dev/null || true)" = "$TARGET" ]; then status error "Update $(git rev-parse --short "$TARGET") failed earlier – click Update now to retry"; exit 0; fi
+rm -f "$U/failed"
+[ -x deploy/backup.sh ] && ./deploy/backup.sh || echo "backup skipped/failed"
 git merge --ff-only origin/main
 C="docker compose -f docker-compose.yml -f docker-compose.vps.yml"
 [ -f docker-compose.traefik.yml ] && C="$C -f docker-compose.traefik.yml"
 if $C up -d --build app cron; then docker image prune -f >/dev/null; status current "Updated"; echo "$(date -Is) done"
-else status error "Build failed – see /var/log/mh-update.log"; fi
+else
+  echo "$TARGET" > "$U/failed"
+  echo "$(date -Is) build failed – rolling back to $PREV"
+  git reset --hard "$PREV"
+  if $C up -d --build app cron; then status error "Update failed – rolled back to $(git rev-parse --short HEAD)"; else status error "Update failed and rollback build failed – see /var/log/mh-update.log"; fi
+fi

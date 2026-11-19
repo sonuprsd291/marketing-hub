@@ -1,6 +1,6 @@
 import {runEditorial} from "../editorial";
 import { reportDue, reportingFor } from "../client-reporting";
-import { eq } from "drizzle-orm";
+import { and, eq, gt } from "drizzle-orm";
 import { db, clients, jobRuns, type Alert } from "../db";
 import { syncClient } from "./sync";
 import { runAlerts } from "./alerts";
@@ -23,6 +23,10 @@ export type JobName = keyof typeof JOBS;
 const activeClients = () => db.select().from(clients).where(eq(clients.active, true));
 
 async function logRun<T>(job: string, fn: () => Promise<{ status: "success" | "partial" | "error"; message: string; value?: T }>) {
+  // Overlap guard: skip if the same job started within the last 30 min and is still running.
+  const since = new Date(Date.now() - 30 * 60 * 1000);
+  const [busy] = await db.select({ id: jobRuns.id }).from(jobRuns).where(and(eq(jobRuns.job, job), eq(jobRuns.status, "running"), gt(jobRuns.startedAt, since))).limit(1);
+  if (busy) return { status: "success" as const, message: `${job} skipped: previous run still in progress` };
   const [run] = await db.insert(jobRuns).values({ job, status: "running" }).returning();
   try {
     const r = await fn();
