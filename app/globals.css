@@ -270,3 +270,6 @@ input[type=checkbox], input[type=radio] { accent-color: #4f72e6; }
 .coverage-content td span.block { font-size: 9px; margin-top: 3px; }
 .coverage-warning { color: #a16a27 !important; }
 @media(max-width:639px) { .date-toolbar { padding: 14px; gap: 12px; } .date-controls { width: 100%; } .date-controls > select { flex: 1; } .data-coverage > summary > span:nth-last-child(1) { flex-basis: 100%; margin-left: 14px; } }
+
+/* DBS brand palette overrides (kept here so Tailwind processes @theme under Turbopack) */
+@theme inline{--color-indigo-50:#eaf1ff;--color-indigo-100:#dbe6ff;--color-indigo-200:#c9d8ff;--color-indigo-300:#8aa6ff;--color-indigo-400:#4f79ff;--color-indigo-500:#1746ff;--color-indigo-600:#1746ff;--color-indigo-700:#0f33c7;--color-indigo-800:#0a1f7a}

@@ -1,6 +1,6 @@
 /* DBS brand system. Palette sampled from marketingwithdbs.com: electric blue, navy, ink and ice. */
 :root{--dbs-blue:#1746ff;--dbs-blue-hover:#0f33c7;--dbs-navy:#0a1f7a;--dbs-ink:#0b0b0f;--dbs-ice:#eaf1ff;--dbs-canvas:#f4f7ff;--dbs-slate:#4a5578;--hub-ink:#111b39;--hub-muted:#596782;--hub-line:#dfe7f5;--hub-accent:var(--dbs-blue)}
-@theme inline{--color-indigo-50:#eaf1ff;--color-indigo-100:#dbe6ff;--color-indigo-200:#c9d8ff;--color-indigo-300:#8aa6ff;--color-indigo-400:#4f79ff;--color-indigo-500:#1746ff;--color-indigo-600:#1746ff;--color-indigo-700:#0f33c7;--color-indigo-800:#0a1f7a}
+
 body{background:var(--dbs-canvas);color:var(--hub-ink)}
 ::selection{background:#c9d8ff;color:#0a1f7a}:focus-visible{outline:3px solid #4f79ff;outline-offset:3px}
 .hub-main{background:radial-gradient(ellipse at 95% 0,#1746ff06,transparent 48%);padding-top:36px}
