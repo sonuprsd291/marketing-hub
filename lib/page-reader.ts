@@ -14,5 +14,6 @@ export async function readPageMarkdown(c:Pick<Client,'website'|'gscSiteUrl'>,pag
  const text=decode(main.replace(/<h([1-3])[^>]*>([\s\S]*?)<\/h\1>/gi,(_m,l,t)=>`\n${'#'.repeat(Number(l))} ${t.replace(/<[^>]+>/g,'')}\n`).replace(/<li[^>]*>/gi,'\n- ').replace(/<\/(p|div|section|tr)>/gi,'\n').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]+>/g,' ')).replace(/[ \t]+/g,' ').replace(/\n\s*\n+/g,'\n').trim();
  if(text.length<200)throw new Error('PAGE_UNREADABLE');
  const title=decode(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1]??'').replace(/\s+/g,' ').trim();
- return {url,title,text:text.slice(0,max)};
+ const description=decode(/<meta[^>]+name=["']description["'][^>]*content=["']([^"']*)["']/i.exec(html)?.[1]??/<meta[^>]+content=["']([^"']*)["'][^>]*name=["']description["']/i.exec(html)?.[1]??'').replace(/\s+/g,' ').trim();
+ return {url,title,description,text:text.slice(0,max)};
 }
