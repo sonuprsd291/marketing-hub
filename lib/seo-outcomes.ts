@@ -18,18 +18,22 @@ export async function measureOutcomes(): Promise<number> {
   const rows = await db.select().from(contentIdeas).where(and(eq(contentIdeas.status, "done"), inArray(contentIdeas.type, ["ctr_fix", "refresh"])));
   let n = 0;
   for (const idea of rows) {
-    const data = idea.data as { page?: string; doneAt?: string; outcome?: unknown };
-    if (!data.page || !data.doneAt || data.outcome) continue;
-    const w = outcomeWindows(data.doneAt);
-    if (!w) continue;
+    const data = idea.data as { page?: string; doneAt?: string; outcome?: unknown; outcome28?: unknown };
+    if (!data.page || !data.doneAt) continue;
     const c = await db.query.clients.findFirst({ where: eq(clients.id, idea.clientId) });
     if (!c?.gscSiteUrl) continue;
-    try {
-      const [before, after] = await Promise.all([pageStats(c.gscSiteUrl, data.page, w.before), pageStats(c.gscSiteUrl, data.page, w.after)]);
-      const outcome = { before, after, verdict: judgeOutcome(idea.type, before, after), measuredAt: new Date().toISOString(), windows: w };
-      await db.update(contentIdeas).set({ data: { ...idea.data, outcome } }).where(eq(contentIdeas.id, idea.id));
-      n++;
-    } catch { /* retry next run */ }
+    for (const [key, days] of [["outcome", 14], ["outcome28", 28]] as const) {
+      if ((data as Record<string, unknown>)[key]) continue;
+      const w = outcomeWindows(data.doneAt, new Date(), days);
+      if (!w) continue;
+      try {
+        const [before, after] = await Promise.all([pageStats(c.gscSiteUrl, data.page, w.before), pageStats(c.gscSiteUrl, data.page, w.after)]);
+        const outcome = { before, after, days, verdict: judgeOutcome(idea.type, before, after), measuredAt: new Date().toISOString(), windows: w };
+        idea.data = { ...idea.data, [key]: outcome };
+        await db.update(contentIdeas).set({ data: idea.data }).where(eq(contentIdeas.id, idea.id));
+        n++;
+      } catch { /* retry next run */ }
+    }
   }
   return n;
 }

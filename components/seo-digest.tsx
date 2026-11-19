@@ -29,10 +29,10 @@ export async function SeoDigest({ clientId }: { clientId?: string }) {
       </div>
       {measured.length > 0 && (
         <ul className="mt-4 divide-y divide-slate-100 text-sm">
-          {measured.map((r) => { const o = (r.data as { outcome: Outcome }).outcome; return (
+          {measured.map((r) => { const d = r.data as { outcome: Outcome; outcome28?: Outcome }; const o = d.outcome28 ?? d.outcome; const days = d.outcome28 ? 28 : 14; return (
             <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <span className="truncate">{r.title}</span>
-              <span className={TONE[o.verdict] ?? ""}>{LABEL[o.verdict] ?? o.verdict} · clicks {o.before.clicks} → {o.after.clicks} · CTR {o.before.ctr.toFixed(2)}% → {o.after.ctr.toFixed(2)}%</span>
+              <span className={TONE[o.verdict] ?? ""}>{LABEL[o.verdict] ?? o.verdict} ({days}d) · clicks {o.before.clicks} → {o.after.clicks} · CTR {o.before.ctr.toFixed(2)}% → {o.after.ctr.toFixed(2)}%</span>
             </li>); })}
         </ul>
       )}

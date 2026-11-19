@@ -10,6 +10,8 @@ import { selectedRange, validDay } from "@/lib/date-range";
 import { ideaChannel } from "@/lib/channel-navigation";
 import { generateAdCopy } from "@/lib/jobs/content";
 import { getSetting, setSetting } from "@/lib/settings";
+import { applySeoToSite, undoSeoApply } from "@/lib/seo-publish";
+import { seoToolLink } from "@/lib/seo-tools";
 import { refreshCandidates } from "@/lib/refresh-candidates";
 import { readPageMarkdown } from "@/lib/page-reader";
 import { editorialError } from "@/lib/editorial-policy";
@@ -125,6 +127,45 @@ export async function setSeoAutoApprove(fd:FormData) {
     const {c}=await context(fd),on=field(fd,"on")==="1";
     await setSetting(`seo_auto_approve:${c.id}`,on?"1":"0");
     message={ok:on?"Auto-approve is on: title and meta rewrites for this client now go straight to the task queue. Nothing is published to the website.":"Auto-approve is off."};
+  }catch(error){message={error:errorText(error)};}
+  finish(fd,message);
+}
+
+export async function approveSeoIdea(fd:FormData) {
+  await requirePermission("edit_content");
+  let dest:string|null=null,message:{ok?:string;error?:string}={};
+  try {
+    const {channel,c}=await context(fd),id=z.uuid().parse(field(fd,"id"));
+    const idea=await db.query.contentIdeas.findFirst({where:and(eq(contentIdeas.id,id),eq(contentIdeas.clientId,c.id))});
+    if(!idea||ideaChannel(idea)!==channel)throw new Error("Item not found for this client.");
+    await db.update(contentIdeas).set({status:"approved"}).where(eq(contentIdeas.id,id));
+    dest=seoToolLink(idea)?.href??null;
+    message={ok:"Approved."};
+  }catch(error){message={error:errorText(error)};}
+  if(dest&&!message.error)redirect(dest);
+  finish(fd,message);
+}
+export async function applySeoIdea(fd:FormData) {
+  await requirePermission("edit_content");
+  let message:{ok?:string;error?:string};
+  try {
+    const {c}=await context(fd),id=z.uuid().parse(field(fd,"id"));
+    const idea=await db.query.contentIdeas.findFirst({where:and(eq(contentIdeas.id,id),eq(contentIdeas.clientId,c.id))});
+    if(!idea)throw new Error("Item not found for this client.");
+    const r=await applySeoToSite(id);
+    message={ok:`Applied to Shopify (${r.target}). The previous title and description are saved, so you can undo it. Results are measured after 14 and 28 days.`};
+  }catch(error){message={error:errorText(error)};}
+  finish(fd,message);
+}
+export async function undoSeoIdea(fd:FormData) {
+  await requirePermission("edit_content");
+  let message:{ok?:string;error?:string};
+  try {
+    const {c}=await context(fd),id=z.uuid().parse(field(fd,"id"));
+    const idea=await db.query.contentIdeas.findFirst({where:and(eq(contentIdeas.id,id),eq(contentIdeas.clientId,c.id))});
+    if(!idea)throw new Error("Item not found for this client.");
+    await undoSeoApply(id);
+    message={ok:"Restored the previous title and description on Shopify."};
   }catch(error){message={error:errorText(error)};}
   finish(fd,message);
 }

@@ -1,7 +1,7 @@
 export type Channel = "seo" | "paid" | "social";
 export const CHANNELS = [
   { key:"seo" as const, label:"SEO", root:"/seo", description:"Search visibility, content and local presence.", items:[
-    {slug:"",label:"Overview"},{slug:"reports",label:"Reports"},{slug:"opportunities",label:"Opportunities (AI)"},{slug:"tasks",label:"Tasks (AI)"},{slug:"article-drafting",label:"Article Drafting"},{slug:"ctr-rewriter",label:"CTR Rewriter"},{slug:"content-refresh",label:"Content Refresh"},{slug:"gmb",label:"GMB"},
+    {slug:"",label:"Overview"},{slug:"reports",label:"Reports"},{slug:"opportunities",label:"SEO Inbox (AI)"},{slug:"article-drafting",label:"Article Drafting"},{slug:"ctr-rewriter",label:"CTR Rewriter"},{slug:"content-refresh",label:"Content Refresh"},{slug:"gmb",label:"GMB"},
   ]},
   { key:"paid" as const, label:"Paid", root:"/ads", description:"Paid media performance and creative operations.", items:[
     {slug:"",label:"Overview"},{slug:"reports",label:"Reports"},{slug:"google",label:"Google Ads"},{slug:"meta",label:"Meta Ads"},{slug:"opportunities",label:"Opportunities (AI)"},{slug:"tasks",label:"Tasks (AI)"},{slug:"ad-copy",label:"Ad Copy"},

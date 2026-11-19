@@ -20,3 +20,17 @@ export function findCoverage(targets: string[], rows: PageQuery[], maxPosition =
 export function coveredQueries(rows: PageQuery[], maxPosition = 10, minImpressions = 50, limit = 30) {
   return rows.filter((r) => r.position <= maxPosition && r.impressions >= minImpressions).sort((a, b) => b.impressions - a.impressions).slice(0, limit).map((r) => ({ query: r.query, page: r.page, position: Math.round(r.position * 10) / 10 }));
 }
+
+const samePage = (a: string, b: string) => a.replace(/\/$/, "") === b.replace(/\/$/, "");
+
+/** Top search queries of one page, plus other pages of the same site that also rank for those queries. */
+export function pageQueryOverview(rows: PageQuery[], page: string, minImpressions = 50) {
+  const mine = rows.filter((r) => samePage(r.page, page)).sort((a, b) => b.impressions - a.impressions);
+  const topQueries = mine.slice(0, 3).map((r) => r.query);
+  const competing: { query: string; page: string; position: number; myPosition: number }[] = [];
+  for (const m of mine.filter((r) => r.impressions >= minImpressions).slice(0, 10)) {
+    const other = rows.filter((r) => !samePage(r.page, page) && r.query === m.query && r.impressions >= 30 && r.position <= m.position + 3).sort((a, b) => a.position - b.position)[0];
+    if (other) competing.push({ query: m.query, page: other.page, position: other.position, myPosition: m.position });
+  }
+  return { topQueries, competing: competing.slice(0, 3) };
+}

@@ -13,10 +13,10 @@ export function judgeOutcome(type: string, before: PageStats, after: PageStats):
 }
 
 /** Day offsets (ISO dates) for the 14 days before and 14 days after a change; null until enough time passed. */
-export function outcomeWindows(doneAt: string, now = new Date()) {
+export function outcomeWindows(doneAt: string, now = new Date(), days = 14) {
   const d = new Date(doneAt);
   if (Number.isNaN(d.getTime())) return null;
   const day = (offset: number) => new Date(d.getTime() + offset * 86400000).toISOString().slice(0, 10);
-  if (now.getTime() < d.getTime() + 17 * 86400000) return null; // 14 days + Search Console lag
-  return { before: { start: day(-14), end: day(-1) }, after: { start: day(1), end: day(14) } };
+  if (now.getTime() < d.getTime() + (days + 3) * 86400000) return null; // window + Search Console lag
+  return { before: { start: day(-days), end: day(-1) }, after: { start: day(1), end: day(days) } };
 }

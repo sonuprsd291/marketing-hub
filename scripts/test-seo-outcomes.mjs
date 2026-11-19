@@ -21,4 +21,6 @@ test("windows wait 17 days", () => {
   const w = outcomeWindows(done, new Date("2026-11-20T00:00:00Z"));
   assert.equal(w.before.start, "2026-10-18");
   assert.equal(w.after.end, "2026-11-15");
+  assert.equal(outcomeWindows(done, new Date("2026-11-20T00:00:00Z"), 28), null);
+  assert.equal(outcomeWindows(done, new Date("2026-12-05T00:00:00Z"), 28).after.end, "2026-11-29");
 });

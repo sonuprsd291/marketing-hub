@@ -28,7 +28,7 @@ export default async function SeoPage({ searchParams }: { searchParams: SP }) {
       title="SEO · Overview"
       description={`Search Console & opportunities · ${prettyRange(cur)} (latest days may be incomplete)`}
     />
-    <DateToolbar description="Search Console performance"/>
+    <DateToolbar description="Search Console performance · final data, about 3 days behind"/>
     <SeoDigest clientId={client?.id}/>
     <DataCoverage clientIds={coverageIds} range={cur} sources={["gsc"]}/>
     </>

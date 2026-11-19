@@ -101,6 +101,42 @@ export function shopifyClient(c: ShopifyCreds) {
       }while(after);
       return all;
     },
+    /** Finds the product, collection, page or blog article behind a storefront URL path. */
+    async findSeoTarget(path: string) {
+      const clean = path.replace(/[?#].*$/, "").replace(/\/+$/, "");
+      const parts = clean.split("/").filter(Boolean);
+      const handle = parts[parts.length - 1];
+      if (!handle) return null;
+      const kind = parts[0] === "products" ? "products" : parts[0] === "collections" && parts.length === 2 ? "collections" : parts[0] === "pages" ? "pages" : parts[0] === "blogs" ? "articles" : null;
+      if (!kind) return null;
+      const d = await gql<Record<string, { nodes: { id: string; title: string }[] }>>(
+        `query($q:String!){ ${kind}(first:1, query:$q){ nodes{ id title } } }`,
+        { q: `handle:${JSON.stringify(handle)}` },
+      );
+      const node = d[kind]?.nodes?.[0];
+      return node ? { id: node.id, title: node.title, kind } : null;
+    },
+
+    /** Reads the SEO title and description (global.title_tag / global.description_tag). */
+    async getSeo(id: string) {
+      const d = await gql<{ node: { t: { value: string } | null; d: { value: string } | null } | null }>(
+        `query($id:ID!){ node(id:$id){ ... on Product{ t:metafield(namespace:"global",key:"title_tag"){value} d:metafield(namespace:"global",key:"description_tag"){value} } ... on Collection{ t:metafield(namespace:"global",key:"title_tag"){value} d:metafield(namespace:"global",key:"description_tag"){value} } ... on Page{ t:metafield(namespace:"global",key:"title_tag"){value} d:metafield(namespace:"global",key:"description_tag"){value} } ... on Article{ t:metafield(namespace:"global",key:"title_tag"){value} d:metafield(namespace:"global",key:"description_tag"){value} } } }`,
+        { id },
+      );
+      return { title: d.node?.t?.value ?? "", description: d.node?.d?.value ?? "" };
+    },
+
+    /** Writes the SEO title and description. An empty value clears the override. */
+    async setSeo(id: string, v: { title: string; description: string }) {
+      const d = await gql<{ metafieldsSet: { userErrors: { message: string }[] } }>(
+        `mutation($m:[MetafieldsSetInput!]!){ metafieldsSet(metafields:$m){ userErrors{ message } } }`,
+        { m: [
+          { ownerId: id, namespace: "global", key: "title_tag", type: "single_line_text_field", value: v.title },
+          { ownerId: id, namespace: "global", key: "description_tag", type: "single_line_text_field", value: v.description },
+        ] },
+      );
+      if (d.metafieldsSet.userErrors.length) throw new Error(d.metafieldsSet.userErrors.map((e) => e.message).join("; "));
+    },
     async blogs() {
       const d = await gql<{ blogs: { nodes: { id: string; title: string }[] } }>(`{ blogs(first: 20) { nodes { id title } } }`);
       return d.blogs.nodes;
