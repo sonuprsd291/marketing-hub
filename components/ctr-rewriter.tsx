@@ -29,7 +29,7 @@ export async function CtrRewriter({searchParams}:{searchParams:SP}){
  const published=snapshots.flatMap(s=>s.articles).find(a=>a.url===selectedPage);
  const live=selectedPage?await readPageMarkdown(c,selectedPage,1500).catch(()=>null):null;
  const prefillTitle=published?.title||live?.title||'';
- const prefillBrief=live?live.text.replace(/\s+/g,' ').slice(0,600):'';
+ const prefillBrief=live?live.text.split('\n').map(l=>l.replace(/^[-#\s]+/,'').trim()).filter(l=>l.length>=60&&!/skip to|open media|modal|cookie|add to cart/i.test(l)).join(' ').slice(0,600):'';
  const fields=()=> <><input type="hidden" name="clientId" value={c.id}/><input type="hidden" name="range" value="custom"/><input type="hidden" name="start" value={current.start}/><input type="hidden" name="end" value={current.end}/></>;
  return <div className="ctr-workspace"><PageHeader title="CTR Rewriter" description={`${c.name} · Turn search impressions into clearer, more relevant search snippets.`}/><DateToolbar defaultDays={30} compare={false} description="Search Console evidence for title and description suggestions"/><Flash sp={sp}/>
  {anomaly?.spike&&<div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"><strong>CTR data looks unreliable.</strong> {anomaly.note} The weekly automation is paused for this client until it normalises.</div>}

@@ -1,7 +1,8 @@
 import 'server-only';
 import type {Client} from './db';
 import {clientPage} from './ctr-rewriter';
-const decode=(v:string)=>v.replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#0?39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&nbsp;/g,' ');
+const ENT:Record<string,string>={amp:'&',quot:'"',apos:"'",lt:'<',gt:'>',nbsp:' ',ndash:'–',mdash:'—',rsquo:'’',lsquo:'‘',ldquo:'“',rdquo:'”',hellip:'…',rupee:'₹',copy:'©',reg:'®',trade:'™'};
+const decode=(v:string)=>v.replace(/&#x([0-9a-f]+);/gi,(_m,h)=>String.fromCodePoint(parseInt(h,16))).replace(/&#(\d+);/g,(_m,d)=>String.fromCodePoint(Number(d))).replace(/&([a-z]+);/gi,(m,n)=>ENT[n.toLowerCase()]??m);
 /** Reads a public page on this client's own website as Markdown-ish text (headings, paragraphs, list items). */
 export async function readPageMarkdown(c:Pick<Client,'website'|'gscSiteUrl'>,page:string,max=14000){
  const url=clientPage(c,page);
