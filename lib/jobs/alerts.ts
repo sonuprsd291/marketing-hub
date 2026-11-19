@@ -49,7 +49,7 @@ export async function evaluateAlerts(c: Client): Promise<NewAlert[]> {
       }
     }
     const ctrMin = th.ctrMin ?? ALERT_RULES.metaCtrMin;
-    if (yt.impressions >= ALERT_RULES.minMetaImpressions && yd.ctr < ctrMin) {
+    if (yt.impressions >= ALERT_RULES.minMetaImpressions && yd.ctr < ctrMin * 0.9) {
       out.push({ type: "meta_low_ctr", severity: "warning", message: `Meta link CTR was ${pct(yd.ctr)} yesterday (target ≥ ${pct(ctrMin)}). Creatives may be fatiguing.` });
     }
   }

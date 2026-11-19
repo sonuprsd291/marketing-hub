@@ -9,6 +9,7 @@ import { aiJson, brandContext } from "./ai";
 import { analysisFacts } from "./channel-data";
 import { selectedRange } from "./date-range";
 import { channelConfig, type Channel } from "./channel-navigation";
+import { belowEvidenceFloor } from "./evidence-floor";
 import { channelPlanPrompt, RULESET_VERSION, REVIEW_RULES } from "./opportunity-rules";
 export const channelPlanSchema=z.object({items:z.array(z.object({title:z.string().min(3).max(180),brief:z.string().min(10).max(5000),keywords:z.array(z.string().max(100)).max(12).optional()})).min(1).max(6)});
 export async function generateChannelPlan(fd:FormData,tasks=false):Promise<never> {
@@ -25,7 +26,10 @@ export async function generateChannelPlan(fd:FormData,tasks=false):Promise<never
     const facts=await analysisFacts(client,type,current,previous);
     const system=channelPlanPrompt(type,tasks);
     const evidence=`${brandContext(client)}\nFocus: ${brief}\nSelected-period evidence:\n${JSON.stringify(facts).slice(0,22000)}`;
-    const result=channelPlanSchema.parse(await aiJson(system,evidence,2600));
+    const parsed=channelPlanSchema.parse(await aiJson(system,evidence,2600));
+    const kept=parsed.items.filter(i=>!belowEvidenceFloor(`${i.title} ${i.brief}`));
+    if(!kept.length)throw new Error("The AI only found changes based on very small numbers (under 10 clicks or 100 impressions), so nothing was saved. Try a longer date range.");
+    const result={items:kept};
     await db.insert(contentIdeas).values(result.items.map(item=>({clientId:client.id,type:tasks?"channel_task":"channel_opportunity",title:item.title,brief:item.brief,keywords:item.keywords??[],status:tasks?"approved":"new",data:{channel:type,kind:tasks?"task":"opportunity",period:current,source:"ai",analysis:{version:RULESET_VERSION,system,evidence,checks:REVIEW_RULES.filter(r=>r.channel===type&&r.kind!=="Performance alert").map(r=>r.id)}}})));
     message={ok:`${result.items.length} AI ${tasks?"tasks added to your queue":"opportunities saved for review"}.`};
   }catch(error){message={error:error instanceof Error?error.message:"AI generation failed. Try again."};}

@@ -111,6 +111,11 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
 }
 
 /** Plain-language KPI lines used both as AI input and as a no-AI fallback summary. */
+function emptyTotals(t: Record<string, unknown> | undefined | null): boolean {
+  if (!t) return true;
+  return Object.values(t).every((v) => typeof v !== "number" || v === 0);
+}
+
 export function kpiLines(d: ReportData): string[] {
   const m = (v: number) => money(v, d.client.currency);
   const lines: string[] = [];
@@ -131,6 +136,14 @@ export function kpiLines(d: ReportData): string[] {
   }
   for (const [label, block] of [["Meta Ads", d.meta], ["Google Ads", d.googleAds]] as const) {
     if (!block) continue;
+    if (emptyTotals(block.cur as never)) {
+      lines.push(`${label}: NO DATA imported for this period (account not connected, no delivery, or sync pending). Do not describe this as zero performance, a failure, or a new campaign, and do not recommend actions for it.`);
+      continue;
+    }
+    if (emptyTotals(block.prev as never)) {
+      lines.push(`${label}: current period spend ${m(block.cur.spend)}, ${num(block.cur.leads, 1)} leads/conversions, CTR ${pct(derived(block.cur).ctr)}. Previous period: NO DATA, so make no comparison and do not call the channel new or newly launched.`);
+      continue;
+    }
     if (isEcommerce(d.client)) {
       const cur = purchaseStats(block.cur), prev = purchaseStats(block.prev);
       lines.push(`${label}: spend ${m(block.cur.spend)}, ${num(block.cur.purchases,1)} attributed purchases (previous ${num(block.prev.purchases,1)}), purchase value ${m(block.cur.purchaseRevenue)}, purchase CPA ${cur.cpa === null ? "unavailable" : m(cur.cpa)}, purchase ROAS ${cur.roas === null ? "unavailable" : cur.roas.toFixed(2)+"x"} (previous ${prev.roas === null ? "unavailable" : prev.roas.toFixed(2)+"x"}). Attribution may overlap other platforms; do not add platform purchases together.`);
@@ -147,7 +160,7 @@ export function kpiLines(d: ReportData): string[] {
     }
   }
   if (d.social.published) lines.push(`Social: ${d.social.published} posts published.`);
-  if (d.alerts.length) lines.push(`Issues flagged this period: ${d.alerts.map((a) => a.message).join(" | ")}`);
+  if (d.alerts.length) lines.push(`Single-day automated checks flagged (daily figures, not weekly totals, so they may differ from the totals above): ${d.alerts.map((a) => a.message).join(" | ")}`);
   return lines;
 }
 
@@ -158,7 +171,8 @@ async function writeSummary(c: Client, d: ReportData): Promise<string> {
   }
   return aiComplete(
     `You are a senior performance-marketing strategist at an agency writing the ${d.type} report for a client.
-Write for a busy business owner: plain English, specific, honest. Use ONLY the numbers given; never invent data.
+Write for a busy business owner: plain English, specific, honest. Use ONLY the numbers given, exactly as given; never invent data.
+Rules: a channel marked NO DATA is reported as "no data available this period", never as zero results or poor performance. Never call a channel new, launched or a "start" unless the data says so. Never say we are analysing, reviewing or optimising something unless a listed figure shows it needs it. Take CTR only from the channel totals line, not from single-day checks. Do not recommend actions for channels without data except connecting or verifying tracking.
 Format in Markdown with exactly these sections:
 ### Summary (2-3 sentences: what happened overall)
 ### Wins (2-4 bullets)
