@@ -66,7 +66,9 @@ export function SubmitButton({
   confirm,
   formAction,
   permission="edit_content",
+  blockedReason,
 }: {
+  blockedReason?: string;
   permission?: Permission;
   formAction?: (fd: FormData) => void | Promise<void>;
   children: React.ReactNode;
@@ -83,8 +85,8 @@ export function SubmitButton({
       type="submit"
       name={name}
       value={value}
-      disabled={pending||!allowed}
-      title={!allowed?"Your role does not have permission for this action.":undefined}
+      disabled={pending||!allowed||!!blockedReason}
+      title={!allowed?"Your role does not have permission for this action.":blockedReason}
       formAction={formAction}
       className={className}
       onClick={(e) => {

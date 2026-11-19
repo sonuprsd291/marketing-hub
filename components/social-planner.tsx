@@ -196,22 +196,25 @@ function PostSection({ title, posts, here, empty, issues, slot }: { title: strin
               <div className="mt-auto pt-3 text-xs text-gray-500">
                 {post.status === "published" ? `Published ${prettyDate(post.publishedAt)}` : post.scheduledAt ? `Scheduled ${prettyDate(post.scheduledAt)}` : "Not scheduled"}
               </div>
-              {post.status !== "published" && (
+              {post.status !== "published" && (() => {
+                const blocked = blockers(issues?.get(post.id) ?? []).map((i) => i.message).join("; ") || undefined;
+                return (
                 <form action={postAction} className="mt-2 flex flex-wrap items-center gap-1.5">
                   <input type="hidden" name="id" value={post.id} />
                   <input type="hidden" name="returnTo" value={here} />
                   {post.status !== "scheduled" && (
                     <>
                       <input type="datetime-local" name="scheduledAt" defaultValue={local(post.scheduledAt ?? slot ?? null)} className="input w-auto py-1 text-xs" />
-                      <SubmitButton permission="publish_content" name="action" value="approve" className="btn-primary btn-sm">Approve</SubmitButton>
+                      <SubmitButton permission="publish_content" name="action" value="approve" className="btn-primary btn-sm disabled:opacity-50" blockedReason={blocked}>Approve</SubmitButton>
                     </>
                   )}
                   {post.status === "scheduled" && <SubmitButton permission="publish_content" name="action" value="unschedule" className="btn btn-sm">Unschedule</SubmitButton>}
-                  <SubmitButton permission="publish_content" name="action" value="publish" className="btn btn-sm" confirm="Publish now?">Publish now</SubmitButton>
+                  <SubmitButton permission="publish_content" name="action" value="publish" className="btn btn-sm disabled:opacity-50" blockedReason={blocked} confirm="Publish now?">Publish now</SubmitButton>
                   <Link href={`${here}${here.includes("?") ? "&" : "?"}edit=${post.id}`} className="btn btn-sm">Edit</Link>
                   <SubmitButton permission="delete_content" name="action" value="delete" className="btn-danger btn-sm" confirm="Delete this post?">Delete</SubmitButton>
                 </form>
-              )}
+                );
+              })()}
             </article>
           ))}
         </div>

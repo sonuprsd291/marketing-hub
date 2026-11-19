@@ -28,7 +28,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
   const { current, previous } = selectedRange(sp);
   const chartRange = current;
 
-  const [adsCur, adsPrev, seoCur, seoPrev, gaCur, gaPrev, series, openAlerts, [draftReports], [draftPosts], [newIdeas], runs] =
+  const [adsCur, adsPrev, seoCur, seoPrev, gaCur, gaPrev, series, openAlerts, [draftReports], [draftPosts], [newIdeas], [paidIdeas], [socialIdeas], [failedPosts], runs] =
     await Promise.all([
       totalsByClient(["meta", "google_ads"], current, ids),
       totalsByClient(["meta", "google_ads"], previous, ids),
@@ -47,6 +47,9 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
       db.select({ n: count() }).from(reports).where(and(eq(reports.status, "draft"), inArray(reports.clientId, ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]))),
       db.select({ n: count() }).from(socialPosts).where(and(eq(socialPosts.status, "draft"), inArray(socialPosts.clientId, ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]))),
       db.select({ n: count() }).from(contentIdeas).where(and(channelCondition("seo"),eq(contentIdeas.status, "new"), inArray(contentIdeas.clientId, ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]))),
+      db.select({ n: count() }).from(contentIdeas).where(and(channelCondition("paid"),eq(contentIdeas.status, "new"), inArray(contentIdeas.clientId, ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]))),
+      db.select({ n: count() }).from(contentIdeas).where(and(channelCondition("social"),eq(contentIdeas.status, "new"), inArray(contentIdeas.clientId, ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]))),
+      db.select({ n: count() }).from(socialPosts).where(and(eq(socialPosts.status, "failed"), inArray(socialPosts.clientId, ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]))),
       selected ? Promise.resolve([]) : db.select().from(jobRuns).orderBy(desc(jobRuns.startedAt)).limit(5),
     ]);
 
@@ -61,7 +64,23 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
       <DateToolbar/>
       <DataCoverage clientIds={ids} range={current}/>
       <Flash sp={sp} />
-      <section className="overview-banner"><div><div className="overview-banner-label">The bigger picture</div><h2>{chosen ? "A clear view. A sharper next move." : "Good work starts with a clear overview."}</h2><p>{chosen ? "Search, media and content performance, brought together for this client." : `${draftReports.n} reports and ${draftPosts.n} social posts waiting for approval. ${newIdeas.n} new content opportunities to explore.`}</p></div><div className="overview-banner-actions"><Link href="/reports" className="btn">Review reports ↗</Link><Link href={chosen ? "/content" : "/clients"} className="btn-primary">{chosen ? "Find opportunities" : "Explore clients"} ↗</Link></div></section>
+      <section aria-labelledby="attention-title" className="mb-6 rounded-2xl border border-slate-200 bg-white p-5">
+        <h2 id="attention-title" className="text-sm font-semibold text-slate-900">Needs your attention</h2>
+        {(() => {
+          const q = chosen ? `?client=${chosen.id}` : "";
+          const items = [
+            { n: failedPosts.n, label: "failed social posts", href: `/social/calendar${q}`, urgent: true },
+            { n: openAlerts.length, label: "open alerts", href: `/alerts${q}`, urgent: true },
+            { n: draftReports.n, label: "reports to approve", href: `/reports${q}` },
+            { n: draftPosts.n, label: "social posts to approve", href: `/social/calendar${q}` },
+            { n: newIdeas.n, label: "SEO ideas to review", href: `/seo/opportunities${q}` },
+            { n: paidIdeas.n, label: "paid ideas to review", href: `/ads/opportunities${q}` },
+            { n: socialIdeas.n, label: "social ideas to review", href: `/social/opportunities${q}` },
+          ].filter((i) => i.n > 0);
+          if (!items.length) return <p className="mt-2 text-sm text-emerald-700">All clear. Nothing is waiting for you.</p>;
+          return <ul className="mt-3 flex flex-wrap gap-2">{items.map((i) => <li key={i.label}><Link href={i.href} className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm transition hover:shadow-sm ${i.urgent ? "border-red-200 bg-red-50 text-red-800" : "border-indigo-100 bg-indigo-50 text-indigo-900"}`}><strong>{i.n}</strong> {i.label} <span aria-hidden="true">→</span></Link></li>)}</ul>;
+        })()}
+      </section>
       {baseline && !google?.refreshToken && <div className="mb-5 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
         Search Console baseline through {baseline} is loaded for your three brands. <Link href="/settings" className="font-medium underline">Connect Google in Settings</Link> to refresh Search Console and start GA4 syncing. Ads data needs its account connection too.
       </div>}

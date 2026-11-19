@@ -1,6 +1,7 @@
 import { ArrowUpRight, Inbox } from "lucide-react";
 import Link from "@/components/client-link";
 import { change, cn } from "@/lib/format";
+import { FlashView } from "@/components/flash";
 
 export function PageHeader({
   title,
@@ -78,13 +79,15 @@ export function Stat({
   invert?: boolean;
   hint?: string;
 }) {
+  const noData = cur === 0 && prev === 0;
   return (
     <div className="stat-card">
       <div className="stat-label">{label}<ArrowUpRight size={14} aria-hidden="true" /></div>
-      <div className="stat-value">{value}</div>
+      <div className="stat-value">{noData ? "—" : value}</div>
       <div className="mt-1 flex flex-wrap items-center gap-2">
-        {cur !== undefined && prev !== undefined && <Delta cur={cur} prev={prev} invert={invert} />}
-        {hint && <span className="text-xs text-gray-400">{hint}</span>}
+        {noData && <span className="text-xs text-gray-400">No data in this period</span>}
+        {!noData && cur !== undefined && prev !== undefined && <Delta cur={cur} prev={prev} invert={invert} />}
+        {hint && !noData && <span className="text-xs text-gray-400">{hint}</span>}
       </div>
     </div>
   );
@@ -160,16 +163,7 @@ export function Flash({ sp }: { sp: { ok?: string | string[]; error?: string | s
   const ok = Array.isArray(sp.ok) ? sp.ok[0] : sp.ok;
   const error = Array.isArray(sp.error) ? sp.error[0] : sp.error;
   if (!ok && !error) return null;
-  return (
-    <div
-      className={cn(
-        "mb-5 rounded-lg border px-4 py-3 text-sm",
-        error ? "border-red-200 bg-red-50 text-red-800" : "border-emerald-200 bg-emerald-50 text-emerald-800",
-      )}
-    >
-      <span role={error ? "alert" : "status"}>{error ?? ok}</span>
-    </div>
-  );
+  return <FlashView ok={ok} error={error} />;
 }
 
 export function Tabs({ items, active }: { items: { href: string; label: string; key: string }[]; active: string }) {
