@@ -160,7 +160,8 @@ export function kpiLines(d: ReportData): string[] {
     }
   }
   if (d.social.published) lines.push(`Social: ${d.social.published} posts published.`);
-  if (d.alerts.length) lines.push(`Single-day automated checks flagged (daily figures, not weekly totals, so they may differ from the totals above): ${d.alerts.map((a) => a.message).join(" | ")}`);
+  const dayAlerts = d.alerts.filter((a) => !/\bCTR\b/i.test(a.message));
+  if (dayAlerts.length) lines.push(`Single-day automated checks flagged (daily figures, not weekly totals, so they may differ from the totals above): ${dayAlerts.map((a) => a.message).join(" | ")}`);
   return lines;
 }
 
