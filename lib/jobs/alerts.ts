@@ -27,8 +27,10 @@ export async function evaluateAlerts(c: Client): Promise<NewAlert[]> {
   let totalSpend = 0;
 
   if (c.metaAdAccountId) {
-    const [yt, bt] = await Promise.all([totalsFor(c.id, "meta", y), totalsFor(c.id, "meta", base)]);
-    if (ecommerce) { yt.leads = yt.purchases; bt.leads = bt.purchases; }
+    const dayBefore = { start: daysAgo(2), end: daysAgo(2) };
+    const [yt, bt, y2t] = await Promise.all([totalsFor(c.id, "meta", y), totalsFor(c.id, "meta", base), totalsFor(c.id, "meta", dayBefore)]);
+    if (ecommerce) { yt.leads = yt.purchases; bt.leads = bt.purchases; y2t.leads = y2t.purchases; }
+    const y2d = derived(y2t);
     const avg = perDay(bt, 7);
     totalSpend += yt.spend;
     const yd = derived(yt);
@@ -44,12 +46,12 @@ export async function evaluateAlerts(c: Client): Promise<NewAlert[]> {
     if (yt.leads > 0) {
       if (th.cplMax && yd.cpl > th.cplMax) {
         out.push({ type: "meta_cpl_high", severity: "critical", message: `Meta ${ecommerce ? "purchase CPA" : "CPL"} was ${m(yd.cpl)} yesterday — above your ${m(th.cplMax)} limit.` });
-      } else if (bd.cpl > 0 && yd.cpl > bd.cpl * ALERT_RULES.costRatio && yt.spend >= zeroLeadLimit * ALERT_RULES.costSpikeSpendRatio) {
+      } else if (bd.cpl > 0 && yd.cpl > bd.cpl * ALERT_RULES.costRatio && yt.spend >= zeroLeadLimit * ALERT_RULES.costSpikeSpendRatio && y2t.leads > 0 && y2d.cpl > bd.cpl * ALERT_RULES.costRatio) {
         out.push({ type: "meta_cpl_spike", severity: "warning", message: `Meta ${ecommerce ? "purchase CPA" : "CPL"} jumped to ${m(yd.cpl)} (7-day avg ${m(bd.cpl)}).` });
       }
     }
     const ctrMin = th.ctrMin ?? ALERT_RULES.metaCtrMin;
-    if (yt.impressions >= ALERT_RULES.minMetaImpressions && yd.ctr < ctrMin * 0.9) {
+    if (yt.impressions >= ALERT_RULES.minMetaImpressions && yd.ctr < ctrMin * 0.9 && y2t.impressions >= ALERT_RULES.minMetaImpressions && y2d.ctr < ctrMin * 0.9) {
       out.push({ type: "meta_low_ctr", severity: "warning", message: `Meta link CTR was ${pct(yd.ctr)} yesterday (target ≥ ${pct(ctrMin)}). Creatives may be fatiguing.` });
     }
   }
@@ -77,6 +79,22 @@ export async function evaluateAlerts(c: Client): Promise<NewAlert[]> {
 
   if (th.dailySpendMax && totalSpend > th.dailySpendMax) {
     out.push({ type: "budget_overspend", severity: "warning", message: `Total ad spend yesterday was ${m(totalSpend)} — above the ${m(th.dailySpendMax)} daily cap.` });
+  }
+
+  if (th.monthlyBudget && (c.metaAdAccountId || c.googleAdsCustomerId)) {
+    const yesterday = daysAgo(1);
+    const elapsed = Number(yesterday.slice(8, 10));
+    const monthDays = new Date(Number(yesterday.slice(0, 4)), Number(yesterday.slice(5, 7)), 0).getDate();
+    if (elapsed >= 5) {
+      const sources = [c.metaAdAccountId && "meta", c.googleAdsCustomerId && "google_ads"].filter(Boolean) as ("meta" | "google_ads")[];
+      const mtd = (await totalsFor(c.id, sources, { start: `${yesterday.slice(0, 8)}01`, end: yesterday })).spend;
+      const projected = (mtd / elapsed) * monthDays;
+      if (projected > th.monthlyBudget * 1.1) {
+        out.push({ type: "budget_pacing_over", severity: "warning", message: `Ad spend is on track for ${m(projected)} this month against a ${m(th.monthlyBudget)} budget (${m(mtd)} spent in ${elapsed} days).` });
+      } else if (elapsed >= 10 && projected < th.monthlyBudget * 0.6) {
+        out.push({ type: "budget_pacing_under", severity: "info", message: `Ad spend is on track for only ${m(projected)} of the ${m(th.monthlyBudget)} monthly budget (${m(mtd)} spent in ${elapsed} days). Check for stalled campaigns.` });
+      }
+    }
   }
 
   if (c.gscSiteUrl) {

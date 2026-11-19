@@ -1,6 +1,7 @@
 import { campaignsForRange } from "@/lib/range-details";
 import { DateToolbar } from "@/components/date-toolbar";
 import { DataCoverage } from "@/components/data-coverage";
+import { PaidDataGaps } from "@/components/paid-data-gaps";
 import { selectedRange, rangeQuery } from "@/lib/date-range";
 import { isEcommerce } from "@/lib/client-reporting";
 import Link from "@/components/client-link";
@@ -29,6 +30,7 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
       />
       <DateToolbar/>
       <DataCoverage clientIds={coverageIds} range={current} sources={platform?[platform]:["meta","google_ads"]}/>
+      <PaidDataGaps clientIds={coverageIds} platform={platform}/>
       <Flash sp={sp} />
     </>
   );

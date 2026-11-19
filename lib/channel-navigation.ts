@@ -4,7 +4,7 @@ export const CHANNELS = [
     {slug:"",label:"Overview"},{slug:"reports",label:"Reports"},{slug:"opportunities",label:"SEO Inbox (AI)"},{slug:"article-drafting",label:"Article Drafting"},{slug:"ctr-rewriter",label:"CTR Rewriter"},{slug:"content-refresh",label:"Content Refresh"},{slug:"gmb",label:"GMB"},
   ]},
   { key:"paid" as const, label:"Paid", root:"/ads", description:"Paid media performance and creative operations.", items:[
-    {slug:"",label:"Overview"},{slug:"reports",label:"Reports"},{slug:"google",label:"Google Ads"},{slug:"meta",label:"Meta Ads"},{slug:"opportunities",label:"Opportunities (AI)"},{slug:"tasks",label:"Tasks (AI)"},{slug:"ad-copy",label:"Ad Copy"},
+    {slug:"",label:"Overview"},{slug:"reports",label:"Reports"},{slug:"google",label:"Google Ads"},{slug:"meta",label:"Meta Ads"},{slug:"opportunities",label:"Paid Inbox (AI)"},{slug:"ad-copy",label:"Ad Copy"},
   ]},
   { key:"social" as const, label:"Social Media", root:"/social", description:"Connected platforms, content and publishing.", items:[
     {slug:"",label:"Overview"},{slug:"opportunities",label:"Opportunities (AI)"},{slug:"tasks",label:"Tasks (AI)"},{slug:"calendar",label:"Content Calendar"},{slug:"create",label:"Content Creation"},

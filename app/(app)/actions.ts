@@ -81,6 +81,7 @@ export async function saveClient(fd: FormData) {
     ctrMin: numOrUndef(fd, "ctrMin"),
     zeroLeadSpend: numOrUndef(fd, "zeroLeadSpend"),
     dailySpendMax: numOrUndef(fd, "dailySpendMax"),
+    monthlyBudget: numOrUndef(fd, "monthlyBudget"),
   };
   const values = {
     name: name!,

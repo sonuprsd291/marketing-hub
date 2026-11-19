@@ -20,3 +20,14 @@ export function outcomeWindows(doneAt: string, now = new Date(), days = 14) {
   if (now.getTime() < d.getTime() + (days + 3) * 86400000) return null; // window + Search Console lag
   return { before: { start: day(-days), end: day(-1) }, after: { start: day(1), end: day(days) } };
 }
+
+export type PaidTotals = { spend: number; leads: number; clicks: number; impressions: number; revenue: number };
+/** Paid change verdict: cost per result (lower is better) when both sides have enough results, else not enough data. */
+export function judgePaid(before: PaidTotals, after: PaidTotals): Verdict {
+  if (before.leads < 10 || after.leads < 10 || before.spend <= 0 || after.spend <= 0) return "not_enough_data";
+  const b = before.spend / before.leads, a = after.spend / after.leads;
+  const delta = (a - b) / b;
+  if (delta <= -0.1) return "improved";
+  if (delta >= 0.1) return "worse";
+  return "no_change";
+}

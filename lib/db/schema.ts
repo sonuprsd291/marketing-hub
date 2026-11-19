@@ -26,6 +26,8 @@ export type Thresholds = {
   zeroLeadSpend?: number;
   /** Alert when daily spend exceeds this. */
   dailySpendMax?: number;
+  /** Planned monthly ad budget; drives pacing alerts. */
+  monthlyBudget?: number;
 };
 
 // ─── Users ──────────────────────────────────────────────
