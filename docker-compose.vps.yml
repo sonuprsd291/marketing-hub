@@ -5,3 +5,5 @@ services:
     ports: !override
       - "127.0.0.1:3010:3000"
     command: ["sh","-c","npm run db:migrate && npx next start -p 3000"]
+    volumes:
+      - ./.update:/updates

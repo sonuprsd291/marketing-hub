@@ -14,6 +14,8 @@ import { requireUser } from "@/lib/auth";
 import type { SP } from "@/lib/queries";
 import { PageHeader, Card, Badge, Flash, Field, Table } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
+import {updateNow} from "./update-actions";
+import {readUpdateStatus} from "@/lib/updates";
 import { saveAiProvider, removeAiProvider, saveAiGlobal, testAiProvider, loadAiModels, testAiChain } from "./ai-actions";
 import { saveEmailSettings, testEmailConnection, saveGoogleCredentials, saveMetaToken, disconnect, saveAgencySettings, sendTestEmail } from "../actions";
 
@@ -30,6 +32,17 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
     return <><PageHeader title={selected.label} description={selected.description}/><OpportunityRules clients={list.map(c=>({...c,ecommerce:isEcommerce(c),alertsEnabled:reportingFor(c).sections.includes("alerts")}))}/></>;
   }
   if(tab==="account")return <><PageHeader title={selected.label} description={selected.description}/><Flash sp={sp}/><AccountSettings user={user}/></>;
+  if(tab==="updates"){
+    const u=await readUpdateStatus();
+    return <div className="settings-page"><PageHeader title={selected.label} description={selected.description}/><Flash sp={sp}/><div className="settings-form-panel"><Card title="Software version" actions={!u?<Badge tone="amber">Not set up</Badge>:u.state==="updating"?<Badge tone="amber">Updating</Badge>:u.state==="error"?<Badge tone="red">Error</Badge>:u.behind>0?<Badge tone="amber">Update available</Badge>:<Badge tone="green">Up to date</Badge>}>
+      {!u?<p className="text-sm text-muted">Updates are managed by the VPS updater (deploy/update.sh), which isn&apos;t running for this install.</p>:<div className="space-y-3">
+        <p className="text-sm">Running <code>{u.current}</code>{u.behind>0&&<> · latest <code>{u.latest}</code>{u.latestTitle&&<> — {u.latestTitle}</>}</>}</p>
+        {u.state==="error"&&<p className="text-sm">{u.message}</p>}
+        <p className="text-xs text-muted">Last checked {new Date(u.checkedAt).toLocaleString()}. The server also updates itself automatically every 10 minutes.</p>
+        <form action={updateNow}><SubmitButton className="btn-primary" pendingText="Requesting…">Update now</SubmitButton></form>
+      </div>}
+    </Card></div></div>;
+  }
   const [google,meta,s]=await Promise.all([tab==="connections"?getIntegration("google"):null,tab==="connections"?getIntegration("meta"):null,tab==="general"?getSettings():{} as Record<string,string>]);
   const googleOn=Boolean(google?.refreshToken),metaOn=Boolean(meta?.accessToken||process.env.META_ACCESS_TOKEN);
   const [config,ai,email]=await Promise.all([tab==="connections"?getGoogleConfig():null,tab==="ai"?getAiProviders():null,tab==="email"?getEmailConfig():null]);

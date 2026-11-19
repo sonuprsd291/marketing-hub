@@ -47,3 +47,6 @@ next-env.d.ts
 # Real client definitions (keep private; template is data/existing-clients.example.json)
 data/*
 !data/existing-clients.example.json
+
+# VPS updater state
+/.update/

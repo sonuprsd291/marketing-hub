@@ -1,15 +1,31 @@
 #!/usr/bin/env bash
-# Auto-update: pulls origin/main and rebuilds only when there is something new.
-# Cron (as root):  */10 * * * * /opt/marketing-hub/deploy/update.sh >> /var/log/mh-update.log 2>&1
+# VPS updater. Run every minute from cron (as root):
+#   * * * * * /opt/marketing-hub/deploy/update.sh >> /var/log/mh-update.log 2>&1
+# - Always refreshes .update/status.json (shown in Settings > Updates).
+# - Updates immediately when the "Update now" button created .update/request.
+# - Otherwise auto-updates every 10 minutes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 exec 9>/tmp/mh-update.lock; flock -n 9 || exit 0
-git fetch -q origin main
-[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] && exit 0
+U=.update; mkdir -p "$U"
+status(){ # state message
+  local cur lat behind subj
+  cur=$(git rev-parse --short HEAD); lat=$(git rev-parse --short origin/main 2>/dev/null || echo "$cur")
+  behind=$(git rev-list --count HEAD..origin/main 2>/dev/null || echo 0)
+  subj=$(git log -1 --format=%s origin/main 2>/dev/null | tr -d '"\\' | cut -c1-120)
+  printf '{"state":"%s","message":"%s","current":"%s","latest":"%s","behind":%s,"latestTitle":"%s","checkedAt":"%s"}\n' \
+    "$1" "${2:-}" "$cur" "$lat" "$behind" "$subj" "$(date -u +%FT%TZ)" > "$U/status.json.tmp"
+  chmod 644 "$U/status.json.tmp"; mv "$U/status.json.tmp" "$U/status.json"
+}
+git fetch -q origin main || { status error "Could not reach GitHub"; exit 0; }
+REQ=0; [ -f "$U/request" ] && REQ=1
+if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ]; then rm -f "$U/request"; status current "Up to date"; exit 0; fi
+if [ "$REQ" = 0 ] && [ $((10#$(date +%M) % 10)) -ne 0 ]; then status available "Update available"; exit 0; fi
+rm -f "$U/request"
+status updating "Updating…"
 echo "$(date -Is) updating $(git rev-parse --short HEAD) -> $(git rev-parse --short origin/main)"
 git merge --ff-only origin/main
 C="docker compose -f docker-compose.yml -f docker-compose.vps.yml"
 [ -f docker-compose.traefik.yml ] && C="$C -f docker-compose.traefik.yml"
-$C up -d --build app cron
-docker image prune -f >/dev/null
-echo "$(date -Is) done"
+if $C up -d --build app cron; then docker image prune -f >/dev/null; status current "Updated"; echo "$(date -Is) done"
+else status error "Build failed – see /var/log/mh-update.log"; fi

@@ -5,6 +5,7 @@ export const SETTINGS_TABS=[
  {id:"ai",label:"AI provider",description:"Choose the provider and model used for AI writing and analysis."},
  {id:"rules",label:"Opportunity rules",description:"Inspect every discovery check, trigger, AI prompt and performance-alert rule currently implemented."},
  {id:"email",label:"Email delivery",description:"Configure and test email delivery for reports and alerts."},
+ {id:"updates",label:"Updates",description:"See the running version and install the latest update."},
  {id:"team",label:"Team & roles",description:"Manage agency-wide access and invitation links."},
  {id:"account",label:"My account",description:"Manage your name, password and personal account access."},
 ] as const;
