@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db, clients, keywordStats, pageStats, contentIdeas, type Client } from "../db";
 import { aiJson, brandContext } from "../ai";
-import { isConfigured } from "../settings";
+import { isConfigured, getSetting } from "../settings";
 import { clientImpressionAnomaly } from "../seo-anomaly-db";
 
 /** Max open (new) ideas per client so triage stays possible. */
@@ -117,6 +117,10 @@ ${declining.map((p) => `${p.page} | ${p.clicks} | ${p.prevClicks}`).join("\n") |
     rows.push({ clientId: c.id, type: "blog", title: b.title, brief: b.brief, keywords: b.keywords ?? [] });
   }
   rows.length = Math.min(rows.length, room);
+  // Per-client auto mode: low-risk title/meta rewrites go straight to the task queue.
+  if ((await getSetting(`seo_auto_approve:${c.id}`)) === "1" && !anomaly?.spike) {
+    for (const r of rows) if (r.type === "ctr_fix") { r.status = "approved"; r.data = { ...(r.data as object), auto: true }; }
+  }
   if (rows.length) await db.insert(contentIdeas).values(rows);
   return rows.length;
 }

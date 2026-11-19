@@ -105,7 +105,7 @@ export async function runEditorial(now=new Date()){
  await tx.update(editorialEntries).set({title:topic.title,brief:topic.brief,keywords:topic.keywords,scheduledAt:scheduledInstant(day,config.time,config.timezone),provider:config.provider,blogId:config.blogId,data:{...topic.data,timezone:config.timezone,autoDeliver:config.deliver},status:'planned',updatedAt:now}).where(eq(editorialEntries.id,reserved.id));
  await tx.delete(editorialEntries).where(eq(editorialEntries.id,topic.id));
  });
- }catch(e){await db.update(editorialEntries).set({status:'error',error:'Automatic topic discovery failed. Add a topic manually or retry discovery.',updatedAt:now}).where(eq(editorialEntries.id,reserved.id));throw e;}
+ }catch(e){await db.update(editorialEntries).set({status:'error',error:`Automatic topic discovery failed (${editorialError(e).slice(0,160)}). Add a topic manually or retry discovery.`,updatedAt:now}).where(eq(editorialEntries.id,reserved.id));throw e;}
  }catch{errors.push(`${client.name}: topic discovery failed`);}
  }
  // Keep the combined discovery + generation work within the cron route's 300-second budget.

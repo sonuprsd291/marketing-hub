@@ -1,0 +1,42 @@
+import { and, desc, eq, gte, inArray } from "drizzle-orm";
+import { db, contentIdeas } from "@/lib/db";
+import { Card } from "./ui";
+import Link from "./client-link";
+
+const LABEL: Record<string, string> = { improved: "Improved", worse: "Got worse", no_change: "No clear change", not_enough_data: "Too little data" };
+const TONE: Record<string, string> = { improved: "text-emerald-700", worse: "text-red-700", no_change: "text-slate-600", not_enough_data: "text-slate-500" };
+
+type Outcome = { verdict: string; before: { clicks: number; ctr: number }; after: { clicks: number; ctr: number } };
+
+/** What changed and what it did: shipped work, measured results and what is waiting for approval. */
+export async function SeoDigest({ clientId }: { clientId?: string }) {
+  const week = new Date(Date.now() - 7 * 86400000);
+  const scope = clientId ? eq(contentIdeas.clientId, clientId) : undefined;
+  const rows = await db.select().from(contentIdeas).where(and(scope, inArray(contentIdeas.type, ["ctr_fix", "refresh", "blog"]))).orderBy(desc(contentIdeas.createdAt)).limit(400);
+  const waiting = rows.filter((r) => r.status === "new").length;
+  const todo = rows.filter((r) => r.status === "approved").length;
+  const doneWeek = rows.filter((r) => r.status === "done" && typeof r.data.doneAt === "string" && new Date(String(r.data.doneAt)) >= week);
+  const measured = rows.filter((r) => (r.data as { outcome?: Outcome }).outcome).slice(0, 6);
+  const auto = rows.filter((r) => r.data.auto === true && r.status !== "dismissed").length;
+  const base = `/seo/opportunities${clientId ? `?client=${clientId}` : ""}`;
+  return (
+    <Card title="SEO digest" className="mb-6" actions={<Link href={base} className="link text-xs">Open inbox ↗</Link>}>
+      <div className="grid gap-4 text-sm sm:grid-cols-4">
+        <div><div className="text-2xl font-semibold">{waiting}</div><div className="text-xs text-slate-500">waiting for your approval</div></div>
+        <div><div className="text-2xl font-semibold">{todo}</div><div className="text-xs text-slate-500">approved, to do{auto ? ` (${auto} auto-approved)` : ""}</div></div>
+        <div><div className="text-2xl font-semibold">{doneWeek.length}</div><div className="text-xs text-slate-500">completed in the last 7 days</div></div>
+        <div><div className="text-2xl font-semibold">{measured.length}</div><div className="text-xs text-slate-500">with a measured result</div></div>
+      </div>
+      {measured.length > 0 && (
+        <ul className="mt-4 divide-y divide-slate-100 text-sm">
+          {measured.map((r) => { const o = (r.data as { outcome: Outcome }).outcome; return (
+            <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <span className="truncate">{r.title}</span>
+              <span className={TONE[o.verdict] ?? ""}>{LABEL[o.verdict] ?? o.verdict} · clicks {o.before.clicks} → {o.after.clicks} · CTR {o.before.ctr.toFixed(2)}% → {o.after.ctr.toFixed(2)}%</span>
+            </li>); })}
+        </ul>
+      )}
+      <p className="mt-3 text-xs text-slate-500">Results compare the same page for 14 days before and 14 days after you mark work complete. They appear about 17 days later, once Search Console data is final.</p>
+    </Card>
+  );
+}

@@ -57,7 +57,8 @@ Return JSON {"posts":[{"content","angle","visualBrief"}]}.`,
   const base = startOfDay(addDays(new Date(), 1));
   const rows = res.posts.slice(0, count).map((p, i) => ({
     clientId: c.id,
-    platforms: input.platforms,
+    // Instagram cannot publish without an image, so AI drafts without one target the other platforms only.
+    platforms: input.platforms.filter((pl) => pl !== "instagram" || image).length ? input.platforms.filter((pl) => pl !== "instagram" || image) : input.platforms,
     content: p.content.trim(),
     imageUrl: image,
     link: input.url ?? null,

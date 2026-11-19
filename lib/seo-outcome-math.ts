@@ -1,0 +1,22 @@
+export type PageStats = { clicks: number; impressions: number; ctr: number; position: number };
+export type Verdict = "improved" | "worse" | "no_change" | "not_enough_data";
+
+/** Judge a change by comparing the same page before and after. CTR for title/meta fixes, clicks otherwise. */
+export function judgeOutcome(type: string, before: PageStats, after: PageStats): Verdict {
+  if (before.impressions < 100 && after.impressions < 100) return "not_enough_data";
+  const rel = (a: number, b: number) => (b === 0 ? (a > 0 ? 1 : 0) : (a - b) / b);
+  const delta = type === "ctr_fix" ? rel(after.ctr, before.ctr) : rel(after.clicks, before.clicks);
+  const threshold = type === "ctr_fix" ? 0.1 : 0.15;
+  if (delta >= threshold) return "improved";
+  if (delta <= -threshold) return "worse";
+  return "no_change";
+}
+
+/** Day offsets (ISO dates) for the 14 days before and 14 days after a change; null until enough time passed. */
+export function outcomeWindows(doneAt: string, now = new Date()) {
+  const d = new Date(doneAt);
+  if (Number.isNaN(d.getTime())) return null;
+  const day = (offset: number) => new Date(d.getTime() + offset * 86400000).toISOString().slice(0, 10);
+  if (now.getTime() < d.getTime() + 17 * 86400000) return null; // 14 days + Search Console lag
+  return { before: { start: day(-14), end: day(-1) }, after: { start: day(1), end: day(14) } };
+}

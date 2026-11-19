@@ -12,6 +12,7 @@ import { expectedCtr } from "@/lib/jobs/content";
 import { num, pct } from "@/lib/format";
 import { PageHeader, Card, Stat, Table, Empty, Flash, Delta } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
+import { SeoDigest } from "@/components/seo-digest";
 
 const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, "") || "/";
 
@@ -28,6 +29,7 @@ export default async function SeoPage({ searchParams }: { searchParams: SP }) {
       description={`Search Console & opportunities · ${prettyRange(cur)} (latest days may be incomplete)`}
     />
     <DateToolbar description="Search Console performance"/>
+    <SeoDigest clientId={client?.id}/>
     <DataCoverage clientIds={coverageIds} range={cur} sources={["gsc"]}/>
     </>
   );

@@ -48,7 +48,7 @@ export async function updateChannelWork(fd:FormData) {
     if(!idea||ideaChannel(idea)!==channel)throw new Error("Work item not found in this client/channel.");
     const status=z.enum(["new","approved","done","dismissed"]).parse(field(fd,"status"));
     const owner=z.string().max(120).parse(field(fd,"owner")),due=field(fd,"due");if(due&&!validDay(due))throw new Error("Choose a valid due date.");
-    await db.update(contentIdeas).set({status,...(fd.has("owner")?{data:{...idea.data,owner,due:due||null}}:{})}).where(and(eq(contentIdeas.id,id),eq(contentIdeas.clientId,c.id)));
+    const base:Record<string,unknown>={...idea.data};if(fd.has("owner")){base.owner=owner;base.due=due||null;}if(status==="done"&&idea.status!=="done"){base.doneAt=new Date().toISOString();delete base.outcome;}if(status!=="done"&&idea.status==="done")delete base.doneAt;await db.update(contentIdeas).set({status,data:base}).where(and(eq(contentIdeas.id,id),eq(contentIdeas.clientId,c.id)));
     message={ok:status==="approved"?"Added to the task queue.":`Work item marked ${status}.`};
   }catch(error){message={error:errorText(error)};}
   finish(fd,message);
@@ -95,7 +95,7 @@ export async function saveGmbProfile(fd:FormData) {
 export async function draftGmbContent(fd:FormData) {
   await requirePermission("edit_content");
   let message:{ok?:string;error?:string};
-  try {const {c,current}=await context(fd),kind=z.enum(["post","review_reply","local_tasks"]).parse(field(fd,"kind")),brief=z.string().min(5).max(10000).parse(field(fd,"brief"));const profile=await getSetting(`gmb_profile:${c.id}`);const body=await aiComplete(`Draft a Google Business Profile ${kind.replaceAll("_"," ")}. Use the provided facts only. Never invent opening hours, addresses, offers, service claims or review details. ${kind==="review_reply"?"Reply politely to the supplied review without disclosing private customer information.":kind==="local_tasks"?"Write an actionable local visibility checklist.":"Write a concise post and CTA."} Return plain text for human review.`,`${brandContext(c)}\nSaved public profile reference: ${profile??"Not provided"}\nUser context:\n${brief}`,{maxTokens:1000});if(!body)throw new Error("AI returned no draft.");await db.insert(contentIdeas).values({clientId:c.id,type:"gmb_draft",title:kind==="post"?"Google Business post draft":kind==="review_reply"?"Review reply draft":"Local visibility task plan",brief:body,status:"new",data:{channel:"seo",kind:"gmb",draftType:kind,period:current,source:"ai"}});message={ok:"GMB draft saved for review. Publish manually in Google Business Profile."};}catch(error){message={error:errorText(error)};}
+  try {const {c,current}=await context(fd),kind=z.enum(["post","review_reply","local_tasks"]).parse(field(fd,"kind")),brief=z.string().min(5).max(10000).parse(field(fd,"brief"));const profile=await getSetting(`gmb_profile:${c.id}`);const body=await aiComplete(`Draft a Google Business Profile ${kind.replaceAll("_"," ")}. Use the provided facts only. Never invent opening hours, addresses, offers, service claims or review details. ${kind==="review_reply"?"Reply politely to the supplied review without disclosing private customer information.":kind==="local_tasks"?"Write an actionable local visibility checklist. For businesses in India prioritise Google Business Profile, JustDial, Sulekha, IndiaMART where relevant, and Google Maps citations; never suggest Yelp.":"Write a concise post and CTA."} Return plain text for human review.`,`${brandContext(c)}\nSaved public profile reference: ${profile??"Not provided"}\nUser context:\n${brief}`,{maxTokens:1000});if(!body)throw new Error("AI returned no draft.");await db.insert(contentIdeas).values({clientId:c.id,type:"gmb_draft",title:kind==="post"?"Google Business post draft":kind==="review_reply"?"Review reply draft":"Local visibility task plan",brief:body,status:"new",data:{channel:"seo",kind:"gmb",draftType:kind,period:current,source:"ai"}});message={ok:"GMB draft saved for review. Publish manually in Google Business Profile."};}catch(error){message={error:errorText(error)};}
   finish(fd,message);
 }
 
@@ -115,5 +115,16 @@ export async function createRefreshDraft(fd:FormData) {
     await db.insert(contentIdeas).values({clientId:c.id,type:"refresh",title:live.title||item.page,brief:evidence,keywords:item.queries.slice(0,8).map(q=>q.query),status:"new",data:{channel:"seo",kind:"refresh",article:body,sourceUrl:item.page,period:current,reasons:item.reasons,suggestions:item.suggestions,source:"ai",fromEvidence:true}});
     message={ok:"Refreshed draft created with all suggestions applied. Review the change log and verify flagged facts."};
   }catch(error){message={error:error instanceof Error&&!["TimeoutError","AbortError","SyntaxError"].includes(error.name)&&!error.message.startsWith("AI request failed")&&error.message!=="fetch failed"?errorText(error):editorialError(error).replace("Topic discovery could not finish.","The refreshed draft could not be created.")};}
+  finish(fd,message);
+}
+
+export async function setSeoAutoApprove(fd:FormData) {
+  await requirePermission("edit_content");
+  let message:{ok?:string;error?:string};
+  try {
+    const {c}=await context(fd),on=field(fd,"on")==="1";
+    await setSetting(`seo_auto_approve:${c.id}`,on?"1":"0");
+    message={ok:on?"Auto-approve is on: title and meta rewrites for this client now go straight to the task queue. Nothing is published to the website.":"Auto-approve is off."};
+  }catch(error){message={error:errorText(error)};}
   finish(fd,message);
 }

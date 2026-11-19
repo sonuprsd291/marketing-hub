@@ -6,6 +6,7 @@ import { syncClient } from "./sync";
 import { runAlerts } from "./alerts";
 import { generateReport, sendReport } from "./reports";
 import { generateContentIdeas } from "./content";
+import { measureOutcomes } from "../seo-outcomes";
 import { publishDuePosts } from "./social";
 import { sendEmail } from "../email";
 import { getSetting, SETTING_KEYS, isConfigured, agencyName } from "../settings";
@@ -72,6 +73,7 @@ export async function runJob(name: JobName) {
             failures.push(`${c.name}/alerts: ${e instanceof Error ? e.message : e}`);
           }
         }
+        await measureOutcomes().catch((e) => failures.push(`outcomes: ${e instanceof Error ? e.message : e}`));
         await emailAlertDigest(newAlerts).catch((e) => failures.push(`alert email: ${e.message}`));
         return {
           status: failures.length ? "partial" : "success",

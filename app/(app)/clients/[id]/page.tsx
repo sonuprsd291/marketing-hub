@@ -97,7 +97,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
         <Stat label="Ad spend (7d)" value={m(ads.spend)} cur={ads.spend} prev={adsPrev.spend} />
         <Stat label="Leads / conv." value={num(ads.leads, 1)} cur={ads.leads} prev={adsPrev.leads} />
         <Stat label="Cost per lead" value={ads.leads ? m(derived(ads).cpl) : "—"} cur={derived(ads).cpl} prev={derived(adsPrev).cpl} invert />
-        <Stat label="Organic clicks" value={num(seo.clicks)} cur={seo.clicks} prev={seoPrev.clicks} hint={`pos ${derived(seo).position.toFixed(1)}`} />
+        <Stat label="Organic clicks" value={num(seo.clicks)} cur={seo.clicks} prev={seoPrev.clicks} hint={`pos ${derived(seo).position.toFixed(1)} · final data, ~3 days behind`} />
         <Stat label="Sessions" value={num(ga.sessions)} cur={ga.sessions} prev={gaPrev.sessions} hint={`${num(ga.conversions, 1)} key events`} />
       </div>
 
