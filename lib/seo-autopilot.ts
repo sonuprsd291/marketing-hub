@@ -52,6 +52,7 @@ async function refreshWeekly(c: Client, day: string, week: string) {
   const since = new Date(Date.now() - 60 * 86400000);
   const recent = await db.select({ data: contentIdeas.data }).from(contentIdeas).where(and(eq(contentIdeas.clientId, c.id), eq(contentIdeas.type, "refresh"), gte(contentIdeas.createdAt, since)));
   const skip = new Set(recent.map((r) => String(r.data.sourceUrl ?? "")));
+  try { const v = JSON.parse((await getSetting(`refresh_dismissed:${c.id}`)) ?? "[]"); if (Array.isArray(v)) for (const p of v) skip.add(String(p)); } catch { /* ignore */ }
   const { items, error } = await refreshCandidates(c, current, previous, 12);
   if (error && !items.length) throw new Error(error);
   const item = items.find((i) => !skip.has(i.page));

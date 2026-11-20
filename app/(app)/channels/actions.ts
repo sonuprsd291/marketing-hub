@@ -1,5 +1,5 @@
 "use server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -240,6 +240,57 @@ export async function deleteChannelDraft(fd:FormData) {
   let message:{ok?:string;error?:string};
   try {const {idea}=await ownedIdea(fd);await db.delete(contentIdeas).where(eq(contentIdeas.id,idea.id));message={ok:"Draft deleted."};}
   catch(error){message={error:errorText(error)};}
+  finish(fd,message);
+}
+
+const modeSchema=z.enum(["opportunities","tasks","article-drafting","content-refresh","ad-copy","gmb"]);
+type Idea=typeof contentIdeas.$inferSelect;
+function inScope(idea:Idea,mode:string,state:string){
+  if(mode==="article-drafting")return idea.type==="blog";
+  if(mode==="content-refresh")return idea.type==="refresh";
+  if(mode==="ad-copy")return idea.type==="ad_copy";
+  if(mode==="gmb")return idea.type==="gmb_draft";
+  const want=state==="done"?"done":state==="approved"?"approved":state==="dismissed"?"dismissed":mode==="tasks"?"approved":"new";
+  if(idea.status!==want)return false;
+  if(mode==="opportunities")return !["article","refresh","gmb","ctr_rewrite"].includes(String(idea.data.kind))&&idea.type!=="ad_copy";
+  return true;
+}
+async function scopedIds(fd:FormData){
+  const {channel,c}=await context(fd),mode=modeSchema.parse(field(fd,"mode")),state=field(fd,"state");
+  const all=await db.select().from(contentIdeas).where(eq(contentIdeas.clientId,c.id));
+  return {c,mode,ids:all.filter(i=>ideaChannel(i)===channel&&inScope(i,mode,state)).map(i=>i.id)};
+}
+/** Fresh start: permanently deletes every saved item shown in this list (this client and channel only). */
+export async function deleteAllChannelWork(fd:FormData) {
+  await requirePermission("delete_content");
+  let message:{ok?:string;error?:string};
+  try {const {ids}=await scopedIds(fd);if(!ids.length)throw new Error("Nothing to delete here.");await db.delete(contentIdeas).where(inArray(contentIdeas.id,ids));message={ok:`Deleted ${ids.length} item${ids.length===1?"":"s"}.`};}
+  catch(error){message={error:errorText(error)};}
+  finish(fd,message);
+}
+/** Moves every item in the current review list to Dismissed (reversible with Reopen). */
+export async function dismissAllChannelWork(fd:FormData) {
+  await requirePermission("edit_content");
+  let message:{ok?:string;error?:string};
+  try {const {mode,ids}=await scopedIds(fd);if(mode!=="opportunities"&&mode!=="tasks")throw new Error("Dismiss all only applies to review and task lists.");if(!ids.length)throw new Error("Nothing to dismiss here.");await db.update(contentIdeas).set({status:"dismissed"}).where(inArray(contentIdeas.id,ids));message={ok:`Dismissed ${ids.length} item${ids.length===1?"":"s"}.`};}
+  catch(error){message={error:errorText(error)};}
+  finish(fd,message);
+}
+const dismissedKey=(clientId:string)=>`refresh_dismissed:${clientId}`;
+/** Hides suggested pages on Content Refresh (and from the weekly autopilot): one page, all, or restore. */
+export async function dismissRefreshPages(fd:FormData) {
+  await requirePermission("edit_content");
+  let message:{ok?:string;error?:string};
+  try {
+    const {c,current,previous}=await context(fd),action=z.enum(["one","all","restore"]).parse(field(fd,"action"));
+    let list:string[]=[];try{const v=JSON.parse((await getSetting(dismissedKey(c.id)))??"[]");if(Array.isArray(v))list=v.map(String);}catch{}
+    if(action==="restore"){list=[];message={ok:"Dismissed pages restored."};}
+    else{
+      const pages=action==="one"?[z.string().min(1).max(2000).parse(field(fd,"page"))]:(await refreshCandidates(c,current,previous,50)).items.map(i=>i.page);
+      list=[...new Set([...list,...pages])].slice(-500);message={ok:`Dismissed ${pages.length} page${pages.length===1?"":"s"}.`};
+    }
+    await setSetting(dismissedKey(c.id),JSON.stringify(list));
+  }catch(error){message={error:errorText(error)};}
   finish(fd,message);
 }
 
