@@ -248,6 +248,8 @@ export async function postAction(fd: FormData) {
   if (!post) back(fd, "/social", { error: "Post not found" });
 
   if (action === "delete") {
+    const { deleteMedia, mediaIdOf } = await import("@/lib/media");
+    await deleteMedia(mediaIdOf(post!.results));
     await db.delete(socialPosts).where(eq(socialPosts.id, id));
     back(fd, "/social", { ok: "Post deleted" });
   }

@@ -3,6 +3,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // Internal dashboard: every page is per-request (auth + live DB data),
   // so we use the classic dynamic rendering model.
+  experimental: { serverActions: { bodySizeLimit: "10mb" } },
   serverExternalPackages: ["pg", "nodemailer"],
   async headers() {
     return [

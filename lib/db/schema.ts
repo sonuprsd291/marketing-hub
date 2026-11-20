@@ -13,6 +13,7 @@ import {
   jsonb,
   serial,
   uniqueIndex,
+  customType,
   index,
   check,
 } from "drizzle-orm/pg-core";
@@ -202,6 +203,19 @@ export const reports = pgTable("reports", {
 
 // ─── Social posts ───────────────────────────────────────
 export type PostStatus = "draft" | "scheduled" | "published" | "failed";
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+
+/** Images uploaded for social posts. Served from /api/media/<id> and deleted once the post is published. */
+export const mediaUploads = pgTable("media_uploads", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull(),
+  filename: text("filename").notNull(),
+  contentType: text("content_type").notNull(),
+  size: integer("size").notNull(),
+  data: bytea("data").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const socialPosts = pgTable("social_posts", {
   id: uuid("id").primaryKey().defaultRandom(),

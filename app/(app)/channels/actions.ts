@@ -195,8 +195,35 @@ export async function setPostImage(fd:FormData) {
     const post=await db.query.socialPosts.findFirst({where:and(eq(socialPosts.id,id),eq(socialPosts.clientId,c.id))});
     if(!post)throw new Error("Post not found.");
     if(post.status==="published")throw new Error("This post is already published.");
+    const {deleteMedia,mediaIdOf}=await import("@/lib/media");
+    const oldMedia=mediaIdOf(post.results);
+    if(oldMedia){await deleteMedia(oldMedia);const {mediaId:_m,...rest}=(post.results??{}) as Record<string,unknown>;await db.update(socialPosts).set({results:rest}).where(eq(socialPosts.id,id));}
     await db.update(socialPosts).set({imageUrl,...(post.status==="failed"?{status:"draft" as const,error:null}:{})}).where(eq(socialPosts.id,id));
     message={ok:"Image added."};
+  }catch(error){message={error:errorText(error)};}
+  finish(fd,message);
+}
+
+export async function uploadPostImage(fd:FormData) {
+  await requirePermission("edit_content");
+  let message:{ok?:string;error?:string};
+  try {
+    const {c}=await context(fd),id=z.uuid().parse(field(fd,"id"));
+    const {sniffImage,MAX_IMAGE_BYTES,mediaUrl,mediaIdOf,deleteMedia}=await import("@/lib/media");
+    const {mediaUploads}=await import("@/lib/db");
+    const file=fd.get("file");
+    if(!(file instanceof File)||!file.size)throw new Error("Choose an image file first.");
+    if(file.size>MAX_IMAGE_BYTES)throw new Error("Image is larger than 8 MB. Use a smaller file.");
+    const data=Buffer.from(await file.arrayBuffer());
+    const type=sniffImage(data);
+    if(!type)throw new Error("Only JPEG or PNG images are supported (Instagram does not accept other formats).");
+    const post=await db.query.socialPosts.findFirst({where:and(eq(socialPosts.id,id),eq(socialPosts.clientId,c.id))});
+    if(!post)throw new Error("Post not found.");
+    if(post.status==="published")throw new Error("This post is already published.");
+    const [row]=await db.insert(mediaUploads).values({clientId:c.id,filename:file.name.slice(0,120),contentType:type,size:file.size,data}).returning({id:mediaUploads.id});
+    await deleteMedia(mediaIdOf(post.results));
+    await db.update(socialPosts).set({imageUrl:mediaUrl(row.id),results:{...(post.results??{}),mediaId:row.id},...(post.status==="failed"?{status:"draft" as const,error:null}:{})}).where(eq(socialPosts.id,id));
+    message={ok:"Image uploaded. It is deleted automatically after the post is published."};
   }catch(error){message={error:errorText(error)};}
   finish(fd,message);
 }

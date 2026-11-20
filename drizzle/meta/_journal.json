@@ -50,6 +50,13 @@
       "when": 1795074770542,
       "tag": "0006_ctr_automation",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795170000000,
+      "tag": "0007_media_uploads",
+      "breakpoints": true
     }
   ]
 }

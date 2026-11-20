@@ -11,7 +11,7 @@ import { prettyDate, prettyRange } from "@/lib/dates";
 import { PageHeader, Card, Badge, statusTone, Empty, Flash, Field } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { savePost, postAction, aiGeneratePosts } from "@/app/(app)/actions";
-import { saveSocialSettings, setPostImage } from "@/app/(app)/channels/actions";
+import { saveSocialSettings, setPostImage, uploadPostImage } from "@/app/(app)/channels/actions";
 import { postIssuesFor } from "@/lib/social-guard";
 import { suggestSlot, calendarGaps, blockers, type PostIssue } from "@/lib/social-check";
 import { socialAutoOn, socialBannedKey } from "@/lib/social-settings";
@@ -189,8 +189,18 @@ function PostSection({ title, posts, here, empty, issues, slot }: { title: strin
                 if (!list.length) return post.status === "published" ? null : <p className="mt-2 text-xs text-emerald-700">Ready: passed every check.</p>;
                 return <ul className="mt-2 space-y-0.5 text-xs">{list.map((i, n) => <li key={n} className={i.level === "block" ? "text-red-700" : "text-amber-700"}>{i.level === "block" ? "Fix: " : "Check: "}{i.message}</li>)}</ul>;
               })()}
-              {post.status !== "published" && (issues?.get(post.id) ?? []).some((i) => i.code === "needs_image" || i.code === "image_url") && (
-                <form action={setPostImage} className="mt-2 flex gap-1.5"><input type="hidden" name="channel" value="social"/><input type="hidden" name="clientId" value={post.clientId}/><input type="hidden" name="id" value={post.id}/><input type="hidden" name="returnTo" value={here}/><input name="imageUrl" type="url" required placeholder="https:// image link" className="input py-1 text-xs"/><SubmitButton className="btn btn-sm">Add image</SubmitButton></form>
+              {post.imageUrl && post.status !== "published" && <img src={post.imageUrl} alt="Post image" className="mt-2 h-24 w-24 rounded-lg border border-slate-200 object-cover" />}
+              {post.status !== "published" && (
+                <details className="mt-2 text-xs" open={(issues?.get(post.id) ?? []).some((i) => i.code === "needs_image" || i.code === "image_url")}>
+                  <summary className="cursor-pointer font-medium text-indigo-700">{post.imageUrl ? "Replace image" : "Add image"}</summary>
+                  <form action={uploadPostImage} className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <input type="hidden" name="channel" value="social"/><input type="hidden" name="clientId" value={post.clientId}/><input type="hidden" name="id" value={post.id}/><input type="hidden" name="returnTo" value={here}/>
+                    <input name="file" type="file" accept="image/jpeg,image/png" required className="max-w-full text-xs file:mr-2 file:rounded-md file:border file:border-slate-200 file:bg-white file:px-2 file:py-1"/>
+                    <SubmitButton className="btn btn-sm" pendingText="Uploading…">Upload</SubmitButton>
+                  </form>
+                  <p className="mt-1 text-slate-500">JPEG or PNG, up to 8 MB. The file is deleted automatically after the post is published.</p>
+                  <form action={setPostImage} className="mt-2 flex gap-1.5"><input type="hidden" name="channel" value="social"/><input type="hidden" name="clientId" value={post.clientId}/><input type="hidden" name="id" value={post.id}/><input type="hidden" name="returnTo" value={here}/><input name="imageUrl" type="url" required placeholder="…or paste an https:// image link" className="input py-1 text-xs"/><SubmitButton className="btn btn-sm">Use link</SubmitButton></form>
+                </details>
               )}
               {post.status === "published" && <OutcomeLine results={post.results} />}
               <div className="mt-auto pt-3 text-xs text-gray-500">

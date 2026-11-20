@@ -2,6 +2,7 @@ import { and, eq, inArray, lte } from "drizzle-orm";
 import { addDays } from "date-fns";
 import { db, clients, socialPosts, type Client, type SocialPost } from "../db";
 import { aiJson, brandContext } from "../ai";
+import { deleteMedia, mediaIdOf } from "../media";
 import { postIssuesFor, postIssues } from "../social-guard";
 import { blockerText, suggestSlot } from "../social-check";
 import { socialAutoOn } from "../social-settings";
@@ -123,6 +124,14 @@ export async function publishPost(post: SocialPost) {
     })
     .where(eq(socialPosts.id, post.id))
     .returning();
+  // The uploaded image is only needed until the platforms have fetched it.
+  const mediaId = mediaIdOf(results);
+  if (ok && mediaId) {
+    await deleteMedia(mediaId);
+    const { mediaId: _gone, ...rest } = results;
+    const [clean] = await db.update(socialPosts).set({ imageUrl: null, results: { ...rest, imageRemoved: true } }).where(eq(socialPosts.id, post.id)).returning();
+    return clean;
+  }
   return updated;
 }
 
