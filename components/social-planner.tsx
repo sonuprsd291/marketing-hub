@@ -3,7 +3,7 @@ import { selectedRange, rangeQuery, timestampBounds } from "@/lib/date-range";
 import Link from "@/components/client-link";
 import { ClientField } from "@/components/client-field";
 import { and, asc, desc, eq, gte, lt, inArray } from "drizzle-orm";
-import { format, addDays, parseISO, isSameDay } from "date-fns";
+import { format, addDays, parseISO, isSameDay, startOfDay } from "date-fns";
 import { db, socialPosts, clients, type SocialPost } from "@/lib/db";
 import { clientOptions, findClient, one, selectedClientId, type SP } from "@/lib/queries";
 import { isConfigured } from "@/lib/settings";
@@ -49,35 +49,45 @@ export async function SocialPlanner({ searchParams, mode }: { searchParams: SP; 
   const slot = suggestSlot(scheduled.map((s) => s.post.scheduledAt!).filter(Boolean), new Date(), bestHr, 330);
   const autoOn = client ? await socialAutoOn(client.id) : false;
   const bannedRaw = client ? (await getSetting(socialBannedKey(client.id))) ?? "" : "";
-  const gaps = mode === "calendar" ? calendarGaps(scheduled.map((s) => s.post.scheduledAt!).filter(Boolean), parseISO(current.start), Math.min(days, 14)) : [];
+  const today0 = startOfDay(new Date());
+  const rangeStart = parseISO(current.start), rangeEnd = addDays(rangeStart, days);
+  const gapStart = rangeStart > today0 ? rangeStart : today0;
+  const gapDays = Math.max(0, Math.min(14, Math.ceil((rangeEnd.getTime() - gapStart.getTime()) / 86400000)));
+  const gaps = mode === "calendar" ? calendarGaps(scheduled.map((s) => s.post.scheduledAt!).filter(Boolean), gapStart, gapDays) : [];
   const week = Array.from({ length: Math.min(days,31) }, (_, i) => addDays(parseISO(current.start), i));
   const defaultClient = editing?.clientId ?? client?.id ?? "";
 
   return (
     <>
       <PageHeader title={mode==="calendar"?"Social Media · Content Calendar":"Social Media · Content Creation"} description={mode==="calendar"?"Review your calendar, schedule content and manage approvals.":"Create posts, captions, hashtags and visual briefs with AI. Review every draft before publishing."} actions={<Link href={mode==="calendar"?"/social/create":"/social/calendar"} className="btn">{mode==="calendar"?"Create content ↗":"Open calendar ↗"}</Link>}/>
-      {mode==="calendar"&&<DateToolbar allowFuture description="Scheduled and published posts use these dates · approval queue includes all pending drafts" compare={false}/>}
+      {mode==="calendar"&&<DateToolbar allowFuture description="Calendar shows scheduled and published posts for these dates. “Needs approval” below always lists every pending draft." compare={false}/>}
       <Flash sp={sp} />
 
       {mode==="calendar"&&<><div className="planner-summary"><div><span className="planner-dot"/>Content pipeline</div><span><strong>{drafts.length}</strong> need approval</span><span><strong>{scheduled.length}</strong> scheduled</span><span><strong>{recent.length}</strong> published</span><span className="ml-auto">{prettyRange(current)}</span></div>
       {days>31&&<p className="mb-3 text-xs text-slate-500">Calendar shows the first 31 days. Lists below use the full selected range.</p>}
-      <div className="planner-week mb-6 grid grid-cols-7 gap-2">
-        {week.map((d) => {
-          const items = scheduled.filter((s) => s.post.scheduledAt && isSameDay(s.post.scheduledAt, d));
-          return (
-            <div key={d.toISOString()} className="calendar-day min-h-28 rounded-2xl border border-slate-200/70 bg-white/80 p-3">
-              <div className="text-xs font-semibold text-gray-500"><span className="block text-[10px] uppercase tracking-wider">{format(d, "EEE")}</span><span className="mt-1 block text-xl font-semibold text-slate-800">{format(d, "d")}</span></div>
-              {!items.length&&gaps.includes(format(d,"yyyy-MM-dd"))&&<p className="mt-1.5 text-[10px] font-medium text-amber-700">No post</p>}
-              <ul className="mt-1.5 space-y-1">
-                {items.map(({ post, clientName }) => (
-                  <li key={post.id} className="truncate rounded bg-blue-50 px-1.5 py-0.5 text-[11px] text-blue-800" title={post.content}>
-                    {format(post.scheduledAt!, "HH:mm")} · {clientName}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          );
-        })}
+      <div className="mb-6">
+        <div className="mb-1 grid grid-cols-7 gap-2 text-center text-[11px] font-semibold uppercase tracking-wider text-slate-400">{["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map((w) => <div key={w}>{w}</div>)}</div>
+        <div className="grid grid-cols-7 gap-2">
+          {Array.from({ length: (week[0].getDay() + 6) % 7 }, (_, i) => <div key={`pad${i}`} aria-hidden="true" />)}
+          {week.map((d) => {
+            const items = scheduled.filter((s) => s.post.scheduledAt && isSameDay(s.post.scheduledAt, d));
+            const isToday = isSameDay(d, today0), past = d < today0;
+            return (
+              <div key={d.toISOString()} className={`min-h-[84px] rounded-xl border p-2 ${isToday ? "border-indigo-400 bg-indigo-50 ring-1 ring-indigo-300" : past ? "border-slate-100 bg-slate-50/60" : "border-slate-200 bg-white"}`}>
+                <div className={`flex items-center justify-between text-sm font-semibold ${past ? "text-slate-400" : "text-slate-800"}`}>
+                  <span>{format(d, "d")}{d.getDate() === 1 || d === week[0] ? <span className="ml-1 text-[10px] font-medium uppercase text-slate-400">{format(d, "MMM")}</span> : null}</span>
+                  {isToday && <span className="rounded-full bg-indigo-600 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-white">Today</span>}
+                </div>
+                <ul className="mt-1 space-y-1">
+                  {items.map(({ post, clientName }) => (
+                    <li key={post.id} className="truncate rounded bg-blue-50 px-1.5 py-0.5 text-[11px] text-blue-800" title={post.content}>{format(post.scheduledAt!, "HH:mm")} · {clientName}</li>
+                  ))}
+                </ul>
+                {!items.length && !past && gaps.includes(format(d, "yyyy-MM-dd")) && <p className="mt-2 text-[10px] text-slate-300">Free</p>}
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       </>}
@@ -138,7 +148,7 @@ export async function SocialPlanner({ searchParams, mode }: { searchParams: SP; 
         </Card>
       </div>}
 
-      {mode==="calendar"&&gaps.length>0&&<p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"><strong>{gaps.length} day{gaps.length===1?"":"s"} with nothing scheduled</strong> in this range. {bestHr!==null?`Suggested time from your past results: ${String(bestHr).padStart(2,"0")}:00 IST.`:"Suggested time: 10:00 IST until there are enough past results."}</p>}
+      {mode==="calendar"&&gaps.length>0&&<p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"><strong>{gaps.length} upcoming day{gaps.length===1?"":"s"} with nothing scheduled.</strong> {bestHr!==null?`Suggested time from your past results: ${String(bestHr).padStart(2,"0")}:00 IST.`:"Suggested time: 10:00 IST until there are enough past results."}</p>}
       {mode==="calendar"&&client&&<Card title={`Safety and auto mode · ${client.name}`} className="mb-6"><form action={saveSocialSettings} className="grid gap-3 md:grid-cols-2"><input type="hidden" name="channel" value="social"/><input type="hidden" name="clientId" value={client.id}/><input type="hidden" name="returnTo" value={here}/><Field label="Words this client never allows" hint="One per line or comma separated. Posts containing them are blocked."><textarea name="banned" rows={3} defaultValue={bannedRaw} className="input" placeholder="skin lightening&#10;guaranteed results"/></Field><div><span className="label">Auto mode</span><label className="mt-1.5 flex items-start gap-2 text-sm"><input type="checkbox" name="auto" value="1" defaultChecked={autoOn} className="mt-1 size-4 rounded border-gray-300"/><span>Schedule AI drafts that pass every check, at the next free time. Off by default. Posts that fail a check stay in “Needs approval”.</span></label><SubmitButton permission="publish_content" className="btn btn-sm mt-3">Save</SubmitButton></div></form></Card>}
       <PostSection title="Needs approval" posts={drafts} here={here} empty="Nothing waiting for approval." issues={issues} slot={slot} />
       {mode==="calendar"&&<PostSection title="Scheduled" posts={scheduled} here={here} empty="Nothing scheduled." issues={issues} slot={slot} />}
