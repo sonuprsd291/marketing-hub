@@ -1,3 +1,4 @@
+import { pendingApprovals } from "@/lib/seo-autopilot";
 import { DateToolbar } from "@/components/date-toolbar";
 import { DataCoverage } from "@/components/data-coverage";
 import { selectedRange } from "@/lib/date-range";
@@ -58,6 +59,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
   // Mixed-currency agencies: totals use the first client's currency as display currency.
   const cur = list[0]?.currency ?? "INR";
 
+  const approvalsN = (await pendingApprovals().catch(() => [])).filter((x) => !ids.length || ids.includes(x.clientId)).length;
   return (
     <>
       <PageHeader title={chosen ? "Performance overview" : "Agency overview"} description={`${scoped.length ? scoped[0].name : "All active clients"} · ${prettyRange(current)}`} />
@@ -71,6 +73,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
           const items = [
             { n: failedPosts.n, label: "failed social posts", href: `/social/calendar${q}`, urgent: true },
             { n: openAlerts.length, label: "open alerts", href: `/alerts${q}`, urgent: true },
+            { n: approvalsN, label: "automated drafts to approve", href: `/approvals${q}` },
             { n: draftReports.n, label: "reports to approve", href: `/reports${q}` },
             { n: draftPosts.n, label: "social posts to approve", href: `/social/calendar${q}` },
             { n: newIdeas.n, label: "SEO ideas to review", href: `/seo/opportunities${q}` },

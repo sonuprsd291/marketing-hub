@@ -18,6 +18,7 @@ import {
   CalendarDays,
   FileText,
   Bell,
+  CheckCircle2,
   Zap,
   Settings,
   Loader2,
@@ -29,6 +30,7 @@ import { cn } from "@/lib/format";
 const CORE_NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/clients", label: "Clients", icon: Users },
+  { href: "/approvals", label: "Approvals", icon: CheckCircle2 },
   { href: "/reports", label: "Agency Reports", icon: FileText },
   { href: "/alerts", label: "Alerts", icon: Bell },
   { href: "/automation", label: "Automation", icon: Zap },

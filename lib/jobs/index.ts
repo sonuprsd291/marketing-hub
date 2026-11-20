@@ -1,4 +1,5 @@
 import {runEditorial} from "../editorial";
+import {runSeoAutopilot} from "../seo-autopilot";
 import { reportDue, reportingFor } from "../client-reporting";
 import { and, eq, gt } from "drizzle-orm";
 import { db, clients, jobRuns, type Alert } from "../db";
@@ -18,7 +19,7 @@ import { sendEmail } from "../email";
 import { getSetting, SETTING_KEYS, isConfigured, agencyName } from "../settings";
 
 export const JOBS = {
-  editorial: {label:"Article drafting + CTR suggestions",schedule:"Every 15 minutes",description:"Generates planned articles, delivers scheduled website drafts runs explicitly enabled per-client editorial automations and weekly CTR title/description suggestions. Never publishes articles or edits live pages."},
+  editorial: {label:"Article drafting, CTR, refresh and Google Business drafts",schedule:"Every 15 minutes",description:"Generates planned articles, delivers scheduled website drafts runs explicitly enabled per-client editorial automations and weekly CTR title/description suggestions. Never publishes articles or edits live pages."},
   daily: { label: "Daily sync + alerts", schedule: "Every day 07:00", description: "Pulls yesterday's data from Search Console, GA4, Meta Ads and Google Ads for every active client, then checks for problems and emails you an alert digest." },
   publish: { label: "Publish scheduled posts", schedule: "Every 15 minutes", description: "Publishes approved social posts whose scheduled time has arrived." },
   weekly: { label: "Weekly reports + content ideas", schedule: "Mondays 09:00", description: "Creates weekly reports for every client (sent automatically for auto-send clients, otherwise queued for your approval) and generates fresh SEO content tasks." },
@@ -64,7 +65,11 @@ async function emailAlertDigest(items: { client: string; alert: Alert }[]) {
 
 export async function runJob(name: JobName) {
   switch (name) {
-    case "editorial": return logRun("editorial",()=>runEditorial());
+    case "editorial": return logRun("editorial",async()=>{
+      const r=await runEditorial();
+      try{const a=await runSeoAutopilot();return {status:a.errors.length?"partial" as const:r.status,message:`${r.message}. Autopilot: ${a.generated} weekly draft${a.generated===1?"":"s"} ready for approval${a.errors.length?`. ${a.errors.join("; ")}`:""}`};}
+      catch{return {status:"partial" as const,message:`${r.message}. Autopilot could not run.`};}
+    });
     case "daily":
       return logRun("daily", async () => {
         const list = await activeClients();
