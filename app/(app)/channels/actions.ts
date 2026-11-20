@@ -8,7 +8,7 @@ import { requirePermission } from "@/lib/auth";
 import { aiJson, aiComplete, brandContext } from "@/lib/ai";
 import { selectedRange, validDay } from "@/lib/date-range";
 import { ideaChannel } from "@/lib/channel-navigation";
-import { generateAdCopy } from "@/lib/jobs/content";
+import { generateAdCopy, improveAdCopy, restoreAdCopy } from "@/lib/jobs/content";
 import { getSetting, setSetting } from "@/lib/settings";
 import { applySeoToSite, undoSeoApply } from "@/lib/seo-publish";
 import { seoToolLink } from "@/lib/seo-tools";
@@ -225,5 +225,40 @@ export async function uploadPostImage(fd:FormData) {
     await db.update(socialPosts).set({imageUrl:mediaUrl(row.id),results:{...(post.results??{}),mediaId:row.id},...(post.status==="failed"?{status:"draft" as const,error:null}:{})}).where(eq(socialPosts.id,id));
     message={ok:"Image uploaded. It is deleted automatically after the post is published."};
   }catch(error){message={error:errorText(error)};}
+  finish(fd,message);
+}
+
+async function ownedIdea(fd:FormData){
+  const {channel,c}=await context(fd),id=z.uuid().parse(field(fd,"id"));
+  const idea=await db.query.contentIdeas.findFirst({where:and(eq(contentIdeas.id,id),eq(contentIdeas.clientId,c.id))});
+  if(!idea||ideaChannel(idea)!==channel)throw new Error("Draft not found.");
+  return {c,idea};
+}
+
+export async function deleteChannelDraft(fd:FormData) {
+  await requirePermission("delete_content");
+  let message:{ok?:string;error?:string};
+  try {const {idea}=await ownedIdea(fd);await db.delete(contentIdeas).where(eq(contentIdeas.id,idea.id));message={ok:"Draft deleted."};}
+  catch(error){message={error:errorText(error)};}
+  finish(fd,message);
+}
+
+export async function improveChannelAdCopy(fd:FormData) {
+  await requirePermission("edit_content");
+  let message:{ok?:string;error?:string};
+  try {
+    const {c,idea}=await ownedIdea(fd);
+    if(idea.type!=="ad_copy")throw new Error("Only ad copy can be improved this way.");
+    await improveAdCopy(c,idea);
+    message={ok:"Ad copy improved using your ad data. The changes and reasons are listed on the draft, and you can restore the earlier version."};
+  }catch(error){message={error:errorText(error)};}
+  finish(fd,message);
+}
+
+export async function restoreChannelAdCopy(fd:FormData) {
+  await requirePermission("edit_content");
+  let message:{ok?:string;error?:string};
+  try {const {idea}=await ownedIdea(fd);await restoreAdCopy(idea);message={ok:"Earlier version restored."};}
+  catch(error){message={error:errorText(error)};}
   finish(fd,message);
 }

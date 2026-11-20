@@ -1,8 +1,9 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { db, clients, keywordStats, pageStats, contentIdeas, type Client } from "../db";
+import { db, clients, keywordStats, pageStats, contentIdeas, type Client, type ContentIdea } from "../db";
 import { aiJson, brandContext } from "../ai";
 import { isConfigured, getSetting } from "../settings";
 import { clientImpressionAnomaly } from "../seo-anomaly-db";
+import { adDataFacts, DATA_RULES } from "../ad-data";
 
 /** Max open (new) ideas per client so triage stays possible. */
 export const MAX_OPEN_IDEAS = 15;
@@ -125,24 +126,54 @@ ${declining.map((p) => `${p.page} | ${p.clicks} | ${p.prevClicks}`).join("\n") |
   return rows.length;
 }
 
-/** AI ad copy variants for Meta / Google, saved as a content idea. */
+type AdCopy = { headlines: string[]; primaryTexts?: string[]; descriptions?: string[]; insights?: string[]; changes?: { change: string; reason: string }[] };
+const adShape = (platform: "meta" | "google") => platform === "google"
+  ? `"headlines":[10 items, each <=30 chars],"descriptions":[4 items, each <=90 chars]`
+  : `"headlines":[5 items, <=40 chars],"primaryTexts":[3 variations: one short, one story-led, one benefit list; each <=500 chars]`;
+const adBrief = (copy: AdCopy) => [
+  "Headlines:",
+  ...copy.headlines.map((h) => `- ${h}`),
+  ...(copy.primaryTexts?.length ? ["", "Primary texts:", ...copy.primaryTexts.map((t) => `- ${t}`)] : []),
+  ...(copy.descriptions?.length ? ["", "Descriptions:", ...copy.descriptions.map((t) => `- ${t}`)] : []),
+].join("\n");
+
+/** AI ad copy variants for Meta / Google, grounded in the client's real ad data, saved as a content idea. */
 export async function generateAdCopy(c: Client, input: { offer: string; platform: "meta" | "google"; audience?: string }) {
-  type Copy = { headlines: string[]; primaryTexts?: string[]; descriptions?: string[] };
-  const copy = await aiJson<Copy>(
-    input.platform === "google"
-      ? `You write Google Search responsive ad copy. Return JSON {"headlines":[10 items, each <=30 chars],"descriptions":[4 items, each <=90 chars]}.`
-      : `You write high-converting Meta (Facebook/Instagram) ad copy. Return JSON {"headlines":[5 items, <=40 chars],"primaryTexts":[3 variations: one short, one story-led, one benefit list; each <=500 chars]}.`,
-    `${brandContext(c)}\nOffer / product: ${input.offer}\nTarget audience: ${input.audience || "not specified"}`,
+  const facts = await adDataFacts(c, input.platform).catch(() => ({ text: "", has: false }));
+  const copy = await aiJson<AdCopy>(
+    `You write ${input.platform === "google" ? "Google Search responsive ad copy" : "high-converting Meta (Facebook/Instagram) ad copy"}. Return JSON {${adShape(input.platform)},"insights":[up to 3 short strings saying how the performance data shaped the copy; empty if no data]}. ${DATA_RULES}`,
+    `${brandContext(c)}\nOffer / product: ${input.offer}\nTarget audience: ${input.audience || "not specified"}\n\nPerformance data:\n${facts.has ? facts.text : "None available yet. Write from the brand profile only."}`,
   );
-  const brief = [
-    "Headlines:",
-    ...copy.headlines.map((h) => `- ${h}`),
-    ...(copy.primaryTexts?.length ? ["", "Primary texts:", ...copy.primaryTexts.map((t) => `- ${t}`)] : []),
-    ...(copy.descriptions?.length ? ["", "Descriptions:", ...copy.descriptions.map((t) => `- ${t}`)] : []),
-  ].join("\n");
   const [row] = await db
     .insert(contentIdeas)
-    .values({ clientId: c.id, type: "ad_copy", title: `${input.platform === "google" ? "Google" : "Meta"} ad copy: ${input.offer.slice(0, 80)}`, brief, data: { ...copy, ...input } })
+    .values({ clientId: c.id, type: "ad_copy", title: `${input.platform === "google" ? "Google" : "Meta"} ad copy: ${input.offer.slice(0, 80)}`, brief: adBrief(copy), data: { ...copy, ...input, usedData: facts.has } })
     .returning();
   return row;
+}
+
+/** Revises an existing ad-copy draft using current ad performance. The previous text is kept so it can be restored. */
+export async function improveAdCopy(c: Client, idea: ContentIdea) {
+  const d = idea.data as Record<string, unknown>;
+  const platform = d.platform === "google" ? "google" : "meta";
+  const facts = await adDataFacts(c, platform);
+  if (!facts.has) throw new Error("There is no ad or search data for this client yet, so there is nothing to base changes on.");
+  const copy = await aiJson<AdCopy>(
+    `You are improving existing ${platform === "google" ? "Google Search" : "Meta"} ad copy using real performance data. Keep the offer, brand voice and the same number of items. Return JSON {${adShape(platform)},"changes":[up to 5 objects {"change":what you changed,"reason":why, citing a number or fact from the data}]}. Only change what the data supports; leave strong lines as they are. ${DATA_RULES}`,
+    `${brandContext(c)}\nOffer / product: ${String(d.offer ?? idea.title)}\nTarget audience: ${String(d.audience || "not specified")}\n\nCurrent copy:\n${idea.brief ?? ""}\n\nPerformance data:\n${facts.text}`,
+  );
+  const prev = { headlines: d.headlines, primaryTexts: d.primaryTexts, descriptions: d.descriptions };
+  const [row] = await db.update(contentIdeas).set({
+    brief: adBrief(copy),
+    data: { ...d, headlines: copy.headlines, primaryTexts: copy.primaryTexts, descriptions: copy.descriptions, changes: copy.changes ?? [], previousBrief: idea.brief, previous: prev, improvedAt: new Date().toISOString() },
+  }).where(eq(contentIdeas.id, idea.id)).returning();
+  return row;
+}
+
+/** Puts back the text from before the last data-based improvement. */
+export async function restoreAdCopy(idea: ContentIdea) {
+  const d = idea.data as Record<string, unknown>;
+  if (typeof d.previousBrief !== "string") throw new Error("There is no earlier version to restore.");
+  const { previousBrief, previous, changes, improvedAt, ...rest } = d;
+  const prev = (previous ?? {}) as Record<string, unknown>;
+  await db.update(contentIdeas).set({ brief: previousBrief, data: { ...rest, ...prev } }).where(eq(contentIdeas.id, idea.id));
 }
