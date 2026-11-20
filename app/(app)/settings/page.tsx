@@ -15,7 +15,9 @@ import type { SP } from "@/lib/queries";
 import { PageHeader, Card, Badge, Flash, Field, Table } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import {updateNow} from "./update-actions";
-import {readUpdateStatus} from "@/lib/updates";
+import {readUpdateStatus,readUpdateProgress} from "@/lib/updates";
+import {isActive} from "@/lib/update-progress";
+import {UpdateProgressCard} from "@/components/update-progress";
 import { saveBingSettings, testBingSettings, removeBingSettings } from "./bing-actions";
 import { getBingKey } from "@/lib/service-config";
 import { saveAiProvider, removeAiProvider, saveAiGlobal, testAiProvider, loadAiModels, testAiChain } from "./ai-actions";
@@ -35,13 +37,13 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   }
   if(tab==="account")return <><PageHeader title={selected.label} description={selected.description}/><Flash sp={sp}/><AccountSettings user={user}/></>;
   if(tab==="updates"){
-    const u=await readUpdateStatus();
-    return <div className="settings-page"><PageHeader title={selected.label} description={selected.description}/><Flash sp={sp}/><div className="settings-form-panel"><Card title="Software version" actions={!u?<Badge tone="amber">Not set up</Badge>:u.state==="updating"?<Badge tone="amber">Updating</Badge>:u.state==="error"?<Badge tone="red">Error</Badge>:u.behind>0?<Badge tone="amber">Update available</Badge>:<Badge tone="green">Up to date</Badge>}>
+    const u=await readUpdateStatus(),prog=await readUpdateProgress(),busy=!!prog&&isActive(prog.stage);
+    return <div className="settings-page"><PageHeader title={selected.label} description={selected.description}/><Flash sp={sp}/><div className="settings-form-panel"><Card title="Software version" actions={!u?<Badge tone="amber">Not set up</Badge>:busy?<Badge tone="amber">Updating</Badge>:u.state==="error"?<Badge tone="red">Error</Badge>:u.behind>0?<Badge tone="amber">Update available</Badge>:<Badge tone="green">Up to date</Badge>}>
       {!u?<p className="text-sm text-muted">Updates are managed by the VPS updater (deploy/update.sh), which isn&apos;t running for this install.</p>:<div className="space-y-3">
         <p className="text-sm">Running <code>{u.current}</code>{u.behind>0&&<> · latest <code>{u.latest}</code>{u.latestTitle&&<> — {u.latestTitle}</>}</>}</p>
         {u.state==="error"&&<p className="text-sm">{u.message}</p>}
         <p className="text-xs text-muted">Last checked {new Date(u.checkedAt).toLocaleString()}. The server also updates itself automatically every 10 minutes.</p>
-        <form action={updateNow}><SubmitButton className="btn-primary" pendingText="Requesting…">Update now</SubmitButton></form>
+        {busy&&prog?<UpdateProgressCard initial={prog}/>:<form action={updateNow}><SubmitButton className="btn-primary" pendingText="Requesting…">Update now</SubmitButton></form>}
       </div>}
     </Card></div></div>;
   }
