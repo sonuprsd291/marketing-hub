@@ -67,6 +67,6 @@ export async function submitSitemaps(fd: FormData) {
   const c = await client(fd);
   const out: string[] = [];
   try { await submitSitemapToGoogle(c); out.push("Sitemap submitted to Google."); } catch (e) { out.push(text(e)); }
-  try { await submitUrlsToBing(c, [new URL(c.website ?? "").origin + "/sitemap.xml"]); out.push("Sitemap sent to Bing."); } catch (e) { out.push(text(e)); }
+  try { await submitUrlsToBing(c, [c.sitemapUrl || new URL(c.website ?? "").origin + "/sitemap.xml"]); out.push("Sitemap sent to Bing."); } catch (e) { out.push(text(e)); }
   done(c.id, { ok: out.join(" ") });
 }

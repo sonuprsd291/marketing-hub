@@ -76,6 +76,14 @@ export async function saveClient(fd: FormData) {
   const reporting = reportingSchema.safeParse({ sections: fd.getAll("reportSections"), cadence: str(fd, "reportCadence") ?? "both" });
   if (!businessType.success || !reporting.success) back(fd, id ? `/clients/${id}/edit` : "/clients/new", { error: "Choose a business type, at least one reporting module and a valid report schedule." });
   if (!/^[A-Za-z]{3}$/.test(str(fd, "currency") ?? "INR")) back(fd, id ? `/clients/${id}/edit` : "/clients/new", { error: "Currency must be a three-letter code, such as INR." });
+  const sitemapRaw = str(fd, "sitemapUrl");
+  if (sitemapRaw) {
+    try {
+      const u = new URL(sitemapRaw), site = str(fd, "website") ? new URL(str(fd, "website")!) : null;
+      if (u.protocol !== "https:" && u.protocol !== "http:") throw new Error("protocol");
+      if (site && u.host.replace(/^www\./, "") !== site.host.replace(/^www\./, "")) throw new Error("host");
+    } catch { back(fd, id ? `/clients/${id}/edit` : "/clients/new", { error: "Enter a full sitemap URL on the client's own website, such as https://example.com/sitemap.xml." }); }
+  }
   const thresholds: Thresholds = {
     cplMax: numOrUndef(fd, "cplMax"),
     ctrMin: numOrUndef(fd, "ctrMin"),
@@ -88,6 +96,7 @@ export async function saveClient(fd: FormData) {
     businessType: businessType.data!,
     reporting: reporting.data!,
     website: str(fd, "website"),
+    sitemapUrl: sitemapRaw,
     industry: str(fd, "industry"),
     contactName: str(fd, "contactName"),
     reportEmails: str(fd, "reportEmails"),

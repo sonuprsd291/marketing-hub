@@ -54,6 +54,7 @@ export function ClientOnboarding({client: c, assets}: {client?: Client; assets: 
       <Card title="Brand essentials"><div className="grid gap-4 sm:grid-cols-2">
         <Field label="Client / brand name"><input name="name" required defaultValue={c?.name} placeholder="Your client's brand" className="input"/></Field>
         <Field label="Website"><input name="website" type="url" defaultValue={c?.website??""} placeholder="https://example.com" className="input"/></Field>
+        <Field label="Sitemap URL" hint="Optional. Used as the reference list of the latest pages for internal links, audits and drafts. Leave empty to auto-detect /sitemap.xml."><input name="sitemapUrl" type="url" defaultValue={c?.sitemapUrl??""} placeholder="https://example.com/sitemap_index.xml" className="input"/></Field>
         <Field label="Industry"><input name="industry" defaultValue={c?.industry??""} placeholder="Beauty, home, healthcare…" className="input"/></Field>
         <Field label="Reporting currency" hint="Match the currency of the connected accounts."><input name="currency" required pattern="[A-Za-z]{3}" maxLength={3} defaultValue={c?.currency??"INR"} className="input"/></Field>
         <Field label="Brand voice"><textarea name="brandVoice" rows={3} defaultValue={c?.brandVoice??""} placeholder="How should your brand sound?" className="input"/></Field>

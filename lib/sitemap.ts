@@ -46,14 +46,15 @@ async function get(url: string): Promise<string | null> {
 }
 
 /** All page URLs from the site's sitemap (follows sitemap indexes, capped). Cached for 6 hours. Empty when none is found. */
-export async function fetchSitemapUrls(website: string): Promise<string[]> {
+export async function fetchSitemapUrls(website: string, sitemapUrl?: string | null): Promise<string[]> {
   let origin: string;
   try { origin = new URL(website).origin; } catch { return []; }
-  const hit = cache.get(origin);
+  const key = `${origin}|${sitemapUrl ?? ""}`;
+  const hit = cache.get(key);
   if (hit && Date.now() - hit.at < 6 * 3600_000) return hit.urls;
-  const roots = new Set<string>([`${origin}/sitemap.xml`, `${origin}/sitemap_index.xml`]);
-  const robots = await get(`${origin}/robots.txt`);
-  for (const m of robots?.matchAll(/^\s*sitemap:\s*(\S+)/gim) ?? []) roots.add(m[1]);
+  const roots = new Set<string>(sitemapUrl ? [sitemapUrl] : []);
+  if (!sitemapUrl) { roots.add(`${origin}/sitemap.xml`); roots.add(`${origin}/sitemap_index.xml`); }
+  if (!sitemapUrl) { const robots = await get(`${origin}/robots.txt`); for (const m of robots?.matchAll(/^\s*sitemap:\s*(\S+)/gim) ?? []) roots.add(m[1]); }
   const urls = new Set<string>(), queue = [...roots], done = new Set<string>();
   while (queue.length && done.size < 12 && urls.size < 3000) {
     const next = queue.shift()!;
@@ -66,6 +67,6 @@ export async function fetchSitemapUrls(website: string): Promise<string[]> {
     parsed.sitemaps.filter((s) => { try { return new URL(s).origin === origin; } catch { return false; } }).forEach((s) => queue.push(s));
   }
   const out = [...urls];
-  cache.set(origin, { at: Date.now(), urls: out });
+  if (out.length) cache.set(key, { at: Date.now(), urls: out });
   return out;
 }

@@ -64,6 +64,13 @@
       "when": 1795260000000,
       "tag": "0008_seo_issues",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795270000000,
+      "tag": "0009_client_sitemap",
+      "breakpoints": true
     }
   ]
 }

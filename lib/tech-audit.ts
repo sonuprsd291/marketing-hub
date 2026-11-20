@@ -56,7 +56,7 @@ export async function auditSite(c: Client): Promise<AuditResult> {
   const started = new Date(), origin = new URL(c.website).origin, notes: string[] = [];
   const robotsRes = await fetch(`${origin}/robots.txt`, { headers: UA, signal: AbortSignal.timeout(10000), redirect: "follow" }).catch(() => null);
   const robots = robotsRes?.ok ? await robotsRes.text() : null;
-  const sitemapUrls = await fetchSitemapUrls(origin).catch(() => []);
+  const sitemapUrls = await fetchSitemapUrls(origin, c.sitemapUrl).catch(() => []);
   const urls = [...new Set([origin + "/", ...sitemapUrls])].slice(0, MAX_PAGES);
   const rows: Row[] = robotsIssues(robots, sitemapUrls.length > 0, origin.startsWith("https://")).map((f) => row("site", origin + "/", f));
   const facts: { url: string; title: string; description: string }[] = [];

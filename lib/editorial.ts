@@ -45,7 +45,7 @@ export async function generateEditorial(id:string,clientId:string){
  await db.update(editorialEntries).set({data:{...entry.data,duplicateReview:review}}).where(eq(editorialEntries.id,id));
  assertArticleClear(review);
  const evidence=await editorialEvidence(c);
- const sitemapUrls=c.website?await fetchSitemapUrls(c.website).catch(()=>[] as string[]):[];
+ const sitemapUrls=c.website?await fetchSitemapUrls(c.website,c.sitemapUrl).catch(()=>[] as string[]):[];
  const candidates=rankLinkCandidates([...sitemapUrls,...inventory.articles.map(a=>a.url)],c.website??'',[entry.title,...entry.keywords,entry.brief??''],30);
  evidence.urls=internalUrls([...candidates,...evidence.urls],c.website??'');
  const linkChoices=evidence.urls.map(url=>({url,about:tokens(decodeURIComponent(new URL(url).pathname)).join(' ')||'home'}));

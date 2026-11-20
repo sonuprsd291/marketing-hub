@@ -51,7 +51,7 @@ export async function approveDraft(fd: FormData) {
         try { await submitSitemapToGoogle(c); out.push("sitemap sent to Google"); } catch { /* optional */ }
         try {
           const rows = await db.select().from(seoIssues).where(and(eq(seoIssues.clientId, c.id), inArray(seoIssues.status, ["fixed", "awaiting_approval"])));
-          const urls = [...new Set([...rows.map((r) => r.url), ...(c.website ? [new URL(c.website).origin + "/sitemap.xml"] : [])].filter((u) => u.startsWith("https://")))];
+          const urls = [...new Set([...rows.map((r) => r.url), ...(c.sitemapUrl ? [c.sitemapUrl] : c.website ? [new URL(c.website).origin + "/sitemap.xml"] : [])].filter((u) => u.startsWith("https://")))];
           if (urls.length) { await submitUrlsToBing(c, urls); out.push(`${urls.length} URLs sent to Bing`); }
         } catch { /* optional */ }
         consoleNote = out.join(", ");
