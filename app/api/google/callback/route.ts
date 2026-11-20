@@ -3,10 +3,12 @@ import { hasPermission } from "@/lib/permissions";
 import { getSession } from "@/lib/auth";
 import { exchangeGoogleCode } from "@/lib/integrations/google";
 
+const base=(r:Request)=>process.env.APP_URL||r.url;
+
 export async function GET(request: NextRequest) {
-  const to = (q: string) => NextResponse.redirect(new URL(`/settings?tab=connections&${q}`, request.url));
+  const to = (q: string) => NextResponse.redirect(new URL(`/settings?tab=connections&${q}`, base(request)));
   const user=await getSession();
-  if(!user)return NextResponse.redirect(new URL("/login",request.url));
+  if(!user)return NextResponse.redirect(new URL("/login",base(request)));
   if(!hasPermission(user.role,"manage_settings"))return new Response("Forbidden",{status:403});
   const { searchParams } = request.nextUrl;
   const error = searchParams.get("error");
