@@ -1,0 +1,110 @@
+import "server-only";
+import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { db, seoIssues, type Client } from "./db";
+import { fetchSitemapUrls } from "./sitemap";
+import { analyzePage, duplicates, extract, robotsIssues, type Found } from "./tech-rules";
+import { gscInspect, gscSitemaps } from "./integrations/google";
+import { getBingKey } from "./service-config";
+import { bingSites, matchSite, bingCrawlIssues } from "./integrations/bing";
+
+const UA = { "user-agent": "MarketingHubAudit/1.0 (+technical SEO check)" };
+const MAX_PAGES = 120;
+
+function sameOrigin(a: string, b: string) { try { return new URL(a).host.replace(/^www\./, "") === new URL(b).host.replace(/^www\./, ""); } catch { return false; } }
+
+async function fetchPage(url: string, origin: string) {
+  let current = url, hops = 0;
+  for (; hops <= 5; hops++) {
+    let res: Response;
+    try { res = await fetch(current, { redirect: "manual", headers: UA, signal: AbortSignal.timeout(12000), cache: "no-store" }); } catch { return { status: 0, hops, finalUrl: current, html: "", headerNoindex: false }; }
+    if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
+      const next = new URL(res.headers.get("location")!, current).toString();
+      if (!sameOrigin(next, origin) || !/^https?:/.test(next)) return { status: 200, hops: hops + 1, finalUrl: next, html: "", headerNoindex: false };
+      current = next; continue;
+    }
+    const type = res.headers.get("content-type") ?? "";
+    const html = res.ok && /html/i.test(type) ? (await res.text()).slice(0, 600000) : "";
+    return { status: res.status, hops, finalUrl: current, html, headerNoindex: /noindex/i.test(res.headers.get("x-robots-tag") ?? "") };
+  }
+  return { status: 200, hops, finalUrl: current, html: "", headerNoindex: false };
+}
+
+type Row = { source: "site" | "gsc" | "bing"; kind: string; severity: string; url: string; title: string; detail: Record<string, unknown> };
+const row = (source: Row["source"], url: string, f: Found): Row => ({ source, kind: f.kind, severity: f.severity, url, title: f.title, detail: f.detail ?? {} });
+
+/** Stores what was found; anything of this source seen before and not found now is marked fixed (verified by the rescan). */
+async function save(clientId: string, source: Row["source"], rows: Row[], scope: (url: string) => boolean, started: Date) {
+  for (let i = 0; i < rows.length; i += 100) {
+    const chunk = rows.slice(i, i + 100).map((r) => ({ clientId, ...r }));
+    if (!chunk.length) continue;
+    await db.insert(seoIssues).values(chunk).onConflictDoUpdate({
+      target: [seoIssues.clientId, seoIssues.source, seoIssues.kind, seoIssues.url],
+      set: { severity: sql`excluded.severity`, title: sql`excluded.title`, detail: sql`excluded.detail`, lastSeen: new Date(), status: sql`case when ${seoIssues.status} in ('fixed') then 'open' else ${seoIssues.status} end`, resolvedAt: sql`case when ${seoIssues.status} = 'fixed' then null else ${seoIssues.resolvedAt} end` },
+    });
+  }
+  const stale = await db.select({ id: seoIssues.id, url: seoIssues.url }).from(seoIssues).where(and(eq(seoIssues.clientId, clientId), eq(seoIssues.source, source), inArray(seoIssues.status, ["open", "awaiting_approval"]), lt(seoIssues.lastSeen, started)));
+  const ids = stale.filter((s) => scope(s.url)).map((s) => s.id);
+  if (ids.length) await db.update(seoIssues).set({ status: "fixed", resolvedAt: new Date() }).where(inArray(seoIssues.id, ids));
+  return ids.length;
+}
+
+export type AuditResult = { pages: number; found: number; fixed: number; notes: string[] };
+
+/** Crawls the client's sitemap (up to 120 pages) and applies the technical rules. Read-only: nothing on the website is changed. */
+export async function auditSite(c: Client): Promise<AuditResult> {
+  if (!c.website) throw new Error("Add the client's website first.");
+  const started = new Date(), origin = new URL(c.website).origin, notes: string[] = [];
+  const robotsRes = await fetch(`${origin}/robots.txt`, { headers: UA, signal: AbortSignal.timeout(10000), redirect: "follow" }).catch(() => null);
+  const robots = robotsRes?.ok ? await robotsRes.text() : null;
+  const sitemapUrls = await fetchSitemapUrls(origin).catch(() => []);
+  const urls = [...new Set([origin + "/", ...sitemapUrls])].slice(0, MAX_PAGES);
+  const rows: Row[] = robotsIssues(robots, sitemapUrls.length > 0, origin.startsWith("https://")).map((f) => row("site", origin + "/", f));
+  const facts: { url: string; title: string; description: string }[] = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: 5 }, async () => {
+    while (next < urls.length) {
+      const url = urls[next++];
+      const p = await fetchPage(url, origin);
+      for (const f of analyzePage({ url, ...p })) rows.push(row("site", url, f));
+      if (p.html) { const e = extract(p.html); facts.push({ url, title: e.title, description: e.description }); }
+    }
+  }));
+  for (const d of duplicates(facts)) rows.push(row("site", d.url, d.found));
+  if (sitemapUrls.length > MAX_PAGES) notes.push(`Checked the first ${MAX_PAGES} of ${sitemapUrls.length} sitemap pages.`);
+  const scanned = new Set(urls);
+  const fixed = await save(c.id, "site", rows, (u) => u === "" || scanned.has(u) || u === origin + "/", started);
+  return { pages: urls.length, found: rows.length, fixed, notes };
+}
+
+/** Google Search Console: sitemap problems plus URL Inspection on the pages most worth checking. */
+export async function auditGoogle(c: Client, pages: string[], limit = 25): Promise<AuditResult> {
+  if (!c.gscSiteUrl) throw new Error("Connect Search Console for this client first.");
+  const started = new Date(), rows: Row[] = [], notes: string[] = [];
+  const maps = await gscSitemaps(c.gscSiteUrl).catch(() => []);
+  if (!maps.length) rows.push(row("gsc", "", { kind: "gsc_no_sitemap", severity: "high", title: "No sitemap submitted to Google Search Console" }));
+  for (const m of maps) if (m.errors > 0) rows.push(row("gsc", m.path, { kind: "gsc_sitemap_errors", severity: "high", title: `Sitemap has ${m.errors} error${m.errors === 1 ? "" : "s"} in Search Console`, detail: { warnings: m.warnings } }));
+  const checked: string[] = [];
+  for (const url of pages.slice(0, limit)) {
+    try {
+      const r = await gscInspect(c.gscSiteUrl, url);
+      checked.push(url);
+      if (r.verdict && r.verdict !== "PASS") rows.push(row("gsc", url, { kind: "gsc_not_indexed", severity: /not found|404|5xx|blocked|noindex/i.test(r.coverage) ? "high" : "medium", title: `Google: ${r.coverage || "not indexed"}`, detail: r as unknown as Record<string, unknown> }));
+      else if (r.googleCanonical && r.userCanonical && r.googleCanonical !== r.userCanonical) rows.push(row("gsc", url, { kind: "gsc_canonical_differs", severity: "medium", title: "Google chose a different canonical than the page declares", detail: r as unknown as Record<string, unknown> }));
+    } catch (e) { notes.push(e instanceof Error ? e.message.slice(0, 120) : "Inspection failed."); break; }
+  }
+  const fixed = await save(c.id, "gsc", rows, (u) => u === "" || u.includes("sitemap") || checked.includes(u), started);
+  return { pages: checked.length, found: rows.length, fixed, notes };
+}
+
+/** Bing Webmaster: crawl issues Bing reports for the matched site. */
+export async function auditBing(c: Client): Promise<AuditResult> {
+  const key = await getBingKey();
+  if (!key || !c.website) throw new Error("Connect Bing Webmaster in Settings first.");
+  const site = matchSite(await bingSites(key), c.website);
+  if (!site) throw new Error("This website is not verified in the connected Bing account.");
+  const started = new Date();
+  const issues = await bingCrawlIssues(key, site.url);
+  const rows = issues.map((i) => row("bing", i.url, { kind: "bing_crawl_issue", severity: i.httpCode >= 400 ? "high" : "medium", title: i.httpCode >= 400 ? `Bing sees HTTP ${i.httpCode}` : "Bing reports a crawl or index issue", detail: { httpCode: i.httpCode, flags: i.issues, inLinks: i.inLinks } }));
+  const fixed = await save(c.id, "bing", rows, () => true, started);
+  return { pages: issues.length, found: rows.length, fixed, notes: [] };
+}

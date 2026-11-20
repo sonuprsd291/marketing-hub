@@ -9,12 +9,13 @@ import { pendingApprovals, getAutopilot } from "@/lib/seo-autopilot";
 import { APPROVAL_LABEL, type ApprovalKind } from "@/lib/seo-autopilot-policy";
 import { approveDraft, rejectDraft, saveAutopilotSettings } from "./actions";
 
-const TOOL: Record<ApprovalKind, string> = { article: "/seo/article-drafting", refresh: "/seo/content-refresh", ctr: "/seo/ctr-rewriter", gmb: "/seo/gmb" };
+const TOOL: Record<ApprovalKind, string> = { article: "/seo/article-drafting", refresh: "/seo/content-refresh", ctr: "/seo/ctr-rewriter", gmb: "/seo/gmb", technical: "/seo/technical" };
 const WHAT: Record<ApprovalKind, string> = {
   article: "Review it, then schedule it. It is delivered to the website as a draft, never published live.",
   refresh: "Approving sends the rewritten page to the website as a draft for you to publish.",
   ctr: "Approving marks the new title and description as accepted. You apply them from the CTR Rewriter.",
   gmb: "Approving marks the posts as accepted. Copy them into Google Business Profile to publish.",
+  technical: "Approving resubmits the sitemap to Google and fixed URLs to Bing. Fix the open issues in Technical.",
 };
 
 export default async function ApprovalsPage({ searchParams }: { searchParams: SP }) {
@@ -61,6 +62,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: SP
                   <input type="hidden" name="clientId" value={c.id} />
                   <span className="min-w-40 font-medium text-gray-900">{c.name}</span>
                   <label className="flex items-center gap-2"><input type="checkbox" name="refresh" defaultChecked={v.refresh} disabled={!c.gscSiteUrl} /> Content refresh (1 page a week){!c.gscSiteUrl && <span className="text-xs text-gray-500"> · needs Search Console</span>}</label>
+                  <label className="flex items-center gap-2"><input type="checkbox" name="technical" defaultChecked={v.technical} /> Technical scan (weekly)</label>
                   <label className="flex items-center gap-2"><input type="checkbox" name="gmb" defaultChecked={v.gmb} /> Google Business posts (weekly)</label>
                   <SubmitButton className="btn btn-sm" pendingText="Saving…">Save</SubmitButton>
                 </form>

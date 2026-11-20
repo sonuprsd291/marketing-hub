@@ -1,0 +1,94 @@
+/** Pure technical SEO rules. No network or database access. */
+export type Severity = "high" | "medium" | "low";
+export type Found = { kind: string; severity: Severity; title: string; detail?: Record<string, unknown> };
+export type PageFacts = { url: string; status: number; hops: number; finalUrl: string; html: string; headerNoindex?: boolean };
+
+const text = (html: string) => html.replace(/<(script|style|noscript|svg)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+const dec = (v: string) => v.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/\s+/g, " ").trim();
+const attr = (tag: string, name: string) => new RegExp(`${name}\\s*=\\s*("([^"]*)"|'([^']*)')`, "i").exec(tag)?.slice(2, 4).find((x) => x !== undefined);
+
+export function extract(html: string) {
+  const head = html.slice(0, 200000);
+  const title = dec(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1] ?? "");
+  const metas = [...head.matchAll(/<meta\b[^>]*>/gi)].map((m) => m[0]);
+  const meta = (name: string) => { const t = metas.find((m) => attr(m, "name")?.toLowerCase() === name); return t ? dec(attr(t, "content") ?? "") : ""; };
+  const canonical = (() => { const l = [...head.matchAll(/<link\b[^>]*>/gi)].map((m) => m[0]).find((t) => attr(t, "rel")?.toLowerCase().split(/\s+/).includes("canonical")); return l ? attr(l, "href") ?? "" : ""; })();
+  const imgs = [...html.matchAll(/<img\b[^>]*>/gi)].map((m) => m[0]);
+  return {
+    title, description: meta("description"), robots: meta("robots").toLowerCase(), canonical,
+    h1: [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)].map((m) => dec(text(m[1]))).filter(Boolean),
+    imagesTotal: imgs.length, imagesNoAlt: imgs.filter((t) => { const a = attr(t, "alt"); return a === undefined || (a.trim() === "" && !/role\s*=\s*["']presentation/i.test(t)); }).length,
+    words: text(html).split(/\s+/).filter(Boolean).length,
+    mixed: /\b(?:src|href)\s*=\s*["']http:\/\/(?!schemas\.|www\.w3\.org)/i.test(html),
+  };
+}
+
+const sameUrl = (a: string, b: string) => { try { const x = new URL(a), y = new URL(b); return x.host.replace(/^www\./, "") === y.host.replace(/^www\./, "") && x.pathname.replace(/\/$/, "") === y.pathname.replace(/\/$/, ""); } catch { return false; } };
+
+export function analyzePage(p: PageFacts): Found[] {
+  const out: Found[] = [];
+  if (p.status >= 400 || p.status === 0) return [{ kind: "http_error", severity: "high", title: p.status ? `Page returns HTTP ${p.status}` : "Page could not be reached", detail: { status: p.status } }];
+  if (p.hops > 1) out.push({ kind: "redirect_chain", severity: "medium", title: `Redirect chain (${p.hops} hops)`, detail: { hops: p.hops, finalUrl: p.finalUrl } });
+  else if (p.hops === 1) out.push({ kind: "redirect_in_sitemap", severity: "low", title: "Sitemap lists a URL that redirects", detail: { finalUrl: p.finalUrl } });
+  if (!/html/i.test(p.html.slice(0, 2000)) && !/<head|<body/i.test(p.html.slice(0, 5000))) return out;
+  const e = extract(p.html);
+  if (p.headerNoindex || /noindex/.test(e.robots)) out.push({ kind: "noindex", severity: "high", title: "Page is blocked from search (noindex)", detail: { robots: e.robots, header: Boolean(p.headerNoindex) } });
+  if (!e.title) out.push({ kind: "missing_title", severity: "high", title: "Missing title tag" });
+  else if (e.title.length > 65) out.push({ kind: "title_long", severity: "low", title: `Title too long (${e.title.length} characters)`, detail: { title: e.title } });
+  else if (e.title.length < 20) out.push({ kind: "title_short", severity: "low", title: `Title too short (${e.title.length} characters)`, detail: { title: e.title } });
+  if (!e.description) out.push({ kind: "missing_meta", severity: "medium", title: "Missing meta description", detail: { title: e.title } });
+  else if (e.description.length > 165) out.push({ kind: "meta_long", severity: "low", title: `Meta description too long (${e.description.length} characters)`, detail: { description: e.description } });
+  if (!e.h1.length) out.push({ kind: "missing_h1", severity: "medium", title: "Missing H1 heading" });
+  else if (e.h1.length > 1) out.push({ kind: "multiple_h1", severity: "low", title: `${e.h1.length} H1 headings on one page`, detail: { h1: e.h1.slice(0, 4) } });
+  if (!e.canonical) out.push({ kind: "missing_canonical", severity: "low", title: "No canonical tag" });
+  else if (!sameUrl(e.canonical, p.finalUrl || p.url)) out.push({ kind: "canonical_mismatch", severity: "medium", title: "Canonical points to a different URL", detail: { canonical: e.canonical } });
+  if (e.imagesNoAlt > 0) out.push({ kind: "images_no_alt", severity: "low", title: `${e.imagesNoAlt} of ${e.imagesTotal} images have no alt text`, detail: { missing: e.imagesNoAlt, total: e.imagesTotal } });
+  if (e.words < 200) out.push({ kind: "thin_content", severity: "medium", title: `Thin content (${e.words} words)`, detail: { words: e.words } });
+  if (p.url.startsWith("https://") && e.mixed) out.push({ kind: "mixed_content", severity: "medium", title: "HTTPS page loads insecure (http://) resources" });
+  return out;
+}
+
+/** Duplicate titles/descriptions across pages. */
+export function duplicates(pages: { url: string; title: string; description: string }[]): { url: string; found: Found }[] {
+  const out: { url: string; found: Found }[] = [];
+  for (const [field, kind, label] of [["title", "duplicate_title", "title"], ["description", "duplicate_meta", "meta description"]] as const) {
+    const by = new Map<string, string[]>();
+    for (const p of pages) { const v = p[field].toLowerCase(); if (v.length > 10) by.set(v, [...(by.get(v) ?? []), p.url]); }
+    for (const [v, urls] of by) if (urls.length > 1) for (const url of urls) out.push({ url, found: { kind, severity: "medium", title: `Same ${label} as ${urls.length - 1} other page${urls.length > 2 ? "s" : ""}`, detail: { value: v.slice(0, 200), others: urls.filter((u) => u !== url).slice(0, 5) } } });
+  }
+  return out;
+}
+
+export function robotsIssues(robots: string | null, sitemapFound: boolean, https: boolean): Found[] {
+  const out: Found[] = [];
+  if (!https) out.push({ kind: "not_https", severity: "high", title: "Website is not served over HTTPS" });
+  if (robots === null) out.push({ kind: "robots_missing", severity: "medium", title: "robots.txt is missing" });
+  else if (/user-agent:\s*\*[\s\S]*?disallow:\s*\/\s*$/im.test(robots.split(/\n\s*\n/).find((b) => /user-agent:\s*\*/i.test(b)) ?? "")) out.push({ kind: "robots_blocks_all", severity: "high", title: "robots.txt blocks the whole site for all crawlers" });
+  if (!sitemapFound) out.push({ kind: "sitemap_missing", severity: "high", title: "No XML sitemap found" });
+  return out;
+}
+
+export const KIND_ADVICE: Record<string, string> = {
+  http_error: "Restore the page or 301-redirect it to the closest relevant page; remove it from the sitemap and internal links.",
+  redirect_chain: "Point the original URL straight to the final URL with one 301 and update internal links.",
+  redirect_in_sitemap: "List only final, indexable URLs in the sitemap.",
+  noindex: "Remove the noindex directive if the page should rank.",
+  missing_title: "Add a unique title of 30-60 characters led by the main keyword.",
+  title_long: "Shorten the title to under 60 characters so it is not cut off in results.",
+  title_short: "Expand the title to 30-60 characters with the main keyword.",
+  missing_meta: "Add a meta description of 120-155 characters that answers the query and invites the click.",
+  meta_long: "Shorten the meta description to under 155 characters.",
+  missing_h1: "Add one H1 that states the page topic.",
+  multiple_h1: "Keep one H1 and turn the others into H2s.",
+  missing_canonical: "Add a self-referencing canonical tag.",
+  canonical_mismatch: "Make the canonical point to this page unless it is deliberately a duplicate.",
+  images_no_alt: "Add short descriptive alt text to meaningful images.",
+  thin_content: "Expand the page to fully answer the topic, or merge/noindex it.",
+  mixed_content: "Change http:// resources to https://.",
+  duplicate_title: "Give each page a unique title.",
+  duplicate_meta: "Give each page a unique meta description.",
+  robots_missing: "Add a robots.txt that allows crawling and lists the sitemap.",
+  robots_blocks_all: "Remove 'Disallow: /' for all crawlers.",
+  sitemap_missing: "Generate an XML sitemap and submit it to Google and Bing.",
+  not_https: "Install an SSL certificate and redirect all HTTP URLs to HTTPS.",
+};

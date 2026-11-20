@@ -1,0 +1,25 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { analyzePage, duplicates, robotsIssues } from "../lib/tech-rules.ts";
+
+const good = `<html><head><title>White label water bottles: pricing and MOQ guide</title><meta name="description" content="${"x".repeat(130)}"><link rel="canonical" href="https://a.com/p"></head><body><h1>Guide</h1>${"word ".repeat(250)}<img src="a.jpg" alt="bottle"></body></html>`;
+const kinds = (f) => f.map((x) => x.kind).sort();
+test("a healthy page has no issues", () => assert.deepEqual(analyzePage({ url: "https://a.com/p", status: 200, hops: 0, finalUrl: "https://a.com/p", html: good }), []));
+test("errors short-circuit", () => assert.deepEqual(kinds(analyzePage({ url: "https://a.com/x", status: 404, hops: 0, finalUrl: "", html: "" })), ["http_error"]));
+test("thin, untitled, noindex page is flagged", () => {
+  const f = kinds(analyzePage({ url: "https://a.com/x", status: 200, hops: 2, finalUrl: "https://a.com/y", html: `<html><head><meta name="robots" content="noindex"></head><body><img src="a.jpg"><p>short</p></body></html>` }));
+  for (const k of ["redirect_chain", "noindex", "missing_title", "missing_meta", "missing_h1", "missing_canonical", "images_no_alt", "thin_content"]) assert.ok(f.includes(k), k);
+});
+test("canonical to another URL is flagged, www and trailing slash are not", () => {
+  assert.ok(kinds(analyzePage({ url: "https://a.com/p", status: 200, hops: 0, finalUrl: "https://a.com/p", html: good.replace("https://a.com/p", "https://a.com/other") })).includes("canonical_mismatch"));
+  assert.ok(!kinds(analyzePage({ url: "https://a.com/p", status: 200, hops: 0, finalUrl: "https://a.com/p", html: good.replace("https://a.com/p", "https://www.a.com/p/") })).includes("canonical_mismatch"));
+});
+test("duplicate titles are found across pages", () => {
+  const d = duplicates([{ url: "1", title: "Same long title here", description: "" }, { url: "2", title: "same long title here", description: "" }, { url: "3", title: "Unique one over here", description: "" }]);
+  assert.deepEqual(d.map((x) => x.url).sort(), ["1", "2"]);
+});
+test("robots and sitemap site checks", () => {
+  assert.deepEqual(kinds(robotsIssues("User-agent: *\nDisallow: /", true, true)), ["robots_blocks_all"]);
+  assert.deepEqual(kinds(robotsIssues("User-agent: *\nDisallow: /admin", true, true)), []);
+  assert.deepEqual(kinds(robotsIssues(null, false, false)), ["not_https", "robots_missing", "sitemap_missing"]);
+});

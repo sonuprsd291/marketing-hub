@@ -250,6 +250,28 @@ export const contentIdeas = pgTable("content_ideas", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// ─── Technical SEO issues (site crawl, Google Search Console, Bing Webmaster) ──
+export const seoIssues = pgTable(
+  "seo_issues",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    source: text("source").notNull(), // site | gsc | bing
+    kind: text("kind").notNull(),
+    severity: text("severity").notNull().default("medium"), // high | medium | low
+    url: text("url").notNull().default(""),
+    title: text("title").notNull(),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
+    status: text("status").notNull().default("open"), // open | awaiting_approval | fixed | ignored
+    fix: jsonb("fix").$type<Record<string, unknown>>().notNull().default({}),
+    firstSeen: timestamp("first_seen", { withTimezone: true }).notNull().defaultNow(),
+    lastSeen: timestamp("last_seen", { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("seo_issues_uniq").on(t.clientId, t.source, t.kind, t.url)],
+);
+export type SeoIssue = typeof seoIssues.$inferSelect;
+
 // ─── Alerts ─────────────────────────────────────────────
 export const alerts = pgTable(
   "alerts",

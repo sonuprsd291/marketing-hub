@@ -1,4 +1,5 @@
 import {CtrRewriter} from "@/components/ctr-rewriter";
+import {TechnicalSeo} from "@/components/technical-seo";
 import {ArticleWorkspace} from "@/components/article-workspace";
 import {notFound} from "next/navigation";
 import {ChannelWorkbench} from "@/components/channel-workbench";
@@ -9,6 +10,7 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  const {section}=await params;
  if(section==="ctr-rewriter")return <CtrRewriter searchParams={searchParams}/>;
  if(section==="article-drafting")return <ArticleWorkspace searchParams={searchParams}/>;
+ if(section==="technical")return <TechnicalSeo searchParams={searchParams}/>;
  if(section==="reports")return <ChannelReports channel="seo" searchParams={searchParams}/>;
  if(!["opportunities", "tasks", "article-drafting", "content-refresh", "gmb"].includes(section))notFound();
  return <ChannelWorkbench channel="seo" mode={section as "opportunities"|"tasks"|"article-drafting"|"content-refresh"|"gmb"} searchParams={searchParams}/>;

@@ -8,6 +8,9 @@ import { requirePermission } from "@/lib/auth";
 import { getConnections, sendArticle } from "@/lib/site-connections";
 import { articleToHtml } from "@/lib/article-html";
 import { saveAutopilot, getAutopilot } from "@/lib/seo-autopilot";
+import { submitSitemapToGoogle, submitUrlsToBing } from "@/lib/tech-fix";
+import { seoIssues } from "@/lib/db";
+import { inArray } from "drizzle-orm";
 import { approvalKind } from "@/lib/seo-autopilot-policy";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
@@ -40,8 +43,22 @@ export async function approveDraft(fd: FormData) {
       const res = await sendArticle(idea.clientId, provider, { title: idea.title.slice(0, 180), html: articleToHtml(article), summary: article.slice(0, 280), tags: idea.keywords, publish: false });
       sentTo = { provider, ...res, at: new Date().toISOString() };
     }
+    let consoleNote = "";
+    if (kind === "technical") {
+      const c = await db.query.clients.findFirst({ where: eq(clients.id, idea.clientId) });
+      if (c) {
+        const out: string[] = [];
+        try { await submitSitemapToGoogle(c); out.push("sitemap sent to Google"); } catch { /* optional */ }
+        try {
+          const rows = await db.select().from(seoIssues).where(and(eq(seoIssues.clientId, c.id), inArray(seoIssues.status, ["fixed", "awaiting_approval"])));
+          const urls = [...new Set([...rows.map((r) => r.url), ...(c.website ? [new URL(c.website).origin + "/sitemap.xml"] : [])].filter((u) => u.startsWith("https://")))];
+          if (urls.length) { await submitUrlsToBing(c, urls); out.push(`${urls.length} URLs sent to Bing`); }
+        } catch { /* optional */ }
+        consoleNote = out.join(", ");
+      }
+    }
     await db.update(contentIdeas).set({ status: "approved", data: { ...idea.data, approvedAt: new Date().toISOString(), ...(sentTo ? { sentTo } : {}) } }).where(and(eq(contentIdeas.id, id), eq(contentIdeas.status, "new")));
-    msg = { ok: sentTo ? "Approved. A draft was created on the website. Review and publish it there." : kind === "ctr" ? "Approved. Open the CTR Rewriter to apply the wording you want." : "Approved. Copy it into Google Business Profile to publish." };
+    msg = { ok: kind === "technical" ? `Approved${consoleNote ? `: ${consoleNote}` : ""}. Open Technical to work through the open issues.` : sentTo ? "Approved. A draft was created on the website. Review and publish it there." : kind === "ctr" ? "Approved. Open the CTR Rewriter to apply the wording you want." : "Approved. Copy it into Google Business Profile to publish." };
   } catch (e) { msg = { error: text(e) }; }
   done(msg);
 }
@@ -65,7 +82,7 @@ export async function saveAutopilotSettings(fd: FormData) {
     const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId) });
     if (!c) throw new Error("Client not found.");
     const prev = await getAutopilot(clientId);
-    const next = { refresh: fd.get("refresh") === "on", gmb: fd.get("gmb") === "on" };
+    const next = { refresh: fd.get("refresh") === "on", gmb: fd.get("gmb") === "on", technical: fd.get("technical") === "on" };
     await saveAutopilot(clientId, { ...prev, ...next });
     msg = { ok: `Autopilot saved for ${c.name}. Drafts will wait here for your approval.` };
   } catch (e) { msg = { error: text(e) }; }

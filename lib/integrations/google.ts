@@ -6,6 +6,7 @@ const SCOPES = [
   "openid",
   "email",
   "https://www.googleapis.com/auth/webmasters.readonly",
+  "https://www.googleapis.com/auth/webmasters",
   "https://www.googleapis.com/auth/analytics.readonly",
   "https://www.googleapis.com/auth/adwords",
 ];
@@ -124,6 +125,26 @@ export async function gscQuery(
     { method: "POST", json: { dataState: "final", ...body } },
   );
   return res.rows ?? [];
+}
+
+export type GscInspection = { verdict: string; coverage: string; robots: string; indexing: string; fetch: string; googleCanonical: string; userCanonical: string; lastCrawl: string };
+/** URL Inspection API: how Google currently sees one page. Quota is about 2,000 inspections a day per site. */
+export async function gscInspect(siteUrl: string, url: string): Promise<GscInspection> {
+  const r = await gget<{ inspectionResult?: { indexStatusResult?: Record<string, string> } }>("search-console", "https://searchconsole.googleapis.com/v1/urlInspection/index:inspect", { method: "POST", json: { inspectionUrl: url, siteUrl, languageCode: "en-US" } });
+  const x = r.inspectionResult?.indexStatusResult ?? {};
+  return { verdict: x.verdict ?? "", coverage: x.coverageState ?? "", robots: x.robotsTxtState ?? "", indexing: x.indexingState ?? "", fetch: x.pageFetchState ?? "", googleCanonical: x.googleCanonical ?? "", userCanonical: x.userCanonical ?? "", lastCrawl: x.lastCrawlTime ?? "" };
+}
+export type GscSitemap = { path: string; errors: number; warnings: number; pending: boolean; lastDownloaded: string };
+export async function gscSitemaps(siteUrl: string): Promise<GscSitemap[]> {
+  const r = await gget<{ sitemap?: { path: string; errors?: string; warnings?: string; isPending?: boolean; lastDownloaded?: string }[] }>("search-console", `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(siteUrl)}/sitemaps`);
+  return (r.sitemap ?? []).map((s) => ({ path: s.path, errors: Number(s.errors ?? 0), warnings: Number(s.warnings ?? 0), pending: Boolean(s.isPending), lastDownloaded: s.lastDownloaded ?? "" }));
+}
+/** Needs the write scope. Accounts connected before this feature must reconnect Google once. */
+export async function gscSubmitSitemap(siteUrl: string, sitemapUrl: string) {
+  const token = await googleAccessToken();
+  const res = await fetch(`https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(siteUrl)}/sitemaps/${encodeURIComponent(sitemapUrl)}`, { method: "PUT", headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: AbortSignal.timeout(20000) });
+  if (res.status === 403) throw new Error("Google needs permission to submit sitemaps. Reconnect Google in Settings > Connections once, then try again.");
+  if (!res.ok) throw new Error(`Google could not submit the sitemap (${res.status}).`);
 }
 
 // ─── GA4 Data API ───────────────────────────────────────

@@ -8,8 +8,8 @@ export type BingRow = { key: string; clicks: number; impressions: number; positi
 type Raw = Record<string, unknown>;
 async function call(apiKey: string, method: string, params: Record<string, string> = {}): Promise<Raw[]> {
   const url = `${BASE}/${method}?${new URLSearchParams({ apikey: apiKey, ...params })}`;
-  const res = await jsonFetch<{ d?: Raw[] | null; Message?: string }>("Bing Webmaster", url, { signal: AbortSignal.timeout(30000) });
-  return Array.isArray(res?.d) ? res.d : [];
+  const res = await jsonFetch<{ d?: Raw[] | Raw | null; Message?: string }>("Bing Webmaster", url, { signal: AbortSignal.timeout(30000) });
+  return Array.isArray(res?.d) ? res.d : res?.d && typeof res.d === "object" ? [res.d] : [];
 }
 /** Bing returns dates as "/Date(1700000000000)/" in UTC. */
 export function bingDate(value: unknown): string | null {
@@ -48,3 +48,18 @@ async function rows(apiKey: string, method: "GetQueryStats" | "GetPageStats", si
 }
 export const bingQueries = (k: string, s: string, since: string) => rows(k, "GetQueryStats", s, since);
 export const bingPages = (k: string, s: string, since: string) => rows(k, "GetPageStats", s, since);
+
+export type BingCrawlIssue = { url: string; httpCode: number; issues: number; inLinks: number };
+/** Pages Bing could not crawl or index cleanly. */
+export async function bingCrawlIssues(apiKey: string, siteUrl: string): Promise<BingCrawlIssue[]> {
+  return (await call(apiKey, "GetCrawlIssues", { siteUrl })).map((r) => ({ url: String(r.Url ?? ""), httpCode: num(r.HttpCode), issues: num(r.Issues), inLinks: num(r.InLinks) })).filter((r) => r.url);
+}
+/** Submits up to 500 URLs to Bing for (re)indexing. Daily quota applies. */
+export async function bingSubmitUrls(apiKey: string, siteUrl: string, urlList: string[]) {
+  const url = `${BASE}/SubmitUrlBatch?${new URLSearchParams({ apikey: apiKey })}`;
+  await jsonFetch("Bing Webmaster", url, { method: "POST", json: { siteUrl, urlList: urlList.slice(0, 500) }, signal: AbortSignal.timeout(30000) });
+}
+export async function bingSubmitQuota(apiKey: string, siteUrl: string): Promise<{ daily: number; monthly: number }> {
+  const r = (await call(apiKey, "GetUrlSubmissionQuota", { siteUrl }))[0] as Raw | undefined;
+  return { daily: num(r?.DailyQuota), monthly: num(r?.MonthlyQuota) };
+}

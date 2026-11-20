@@ -1,0 +1,87 @@
+import Link from "@/components/client-link";
+import { and, desc, eq, ne } from "drizzle-orm";
+import { db, seoIssues, type SeoIssue } from "@/lib/db";
+import { findClient, selectedClientId, type SP } from "@/lib/queries";
+import { getConnections } from "@/lib/site-connections";
+import { getBingKey } from "@/lib/service-config";
+import { KIND_ADVICE } from "@/lib/tech-rules";
+import { PageHeader, Card, Badge, Empty, Flash } from "@/components/ui";
+import { SubmitButton } from "@/components/client-widgets";
+import { scanTechnical, planIssue, markIssue, applyIssueMeta, fixIssueAlt, resubmitBing, submitFixedToBing, submitSitemaps } from "@/app/(app)/seo/technical-actions/actions";
+
+const SOURCE = { site: "Website", gsc: "Google", bing: "Bing" } as const;
+const tone = { high: "red", medium: "amber", low: "gray" } as const;
+const META_KINDS = ["missing_title", "title_long", "title_short", "missing_meta", "meta_long", "duplicate_title", "duplicate_meta"];
+const path = (u: string) => (u.replace(/^https?:\/\/[^/]+/, "") || "/");
+
+export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
+  const sp = await searchParams;
+  const client = await findClient(await selectedClientId(sp));
+  if (!client) return <><PageHeader title="Technical SEO" description="Google Search Console, Bing Webmaster and website health." /><Empty title="Choose a client">Pick a client in the top bar to scan its website.</Empty></>;
+  const [issues, conns, bingKey] = await Promise.all([
+    db.select().from(seoIssues).where(and(eq(seoIssues.clientId, client.id), ne(seoIssues.status, "ignored"))).orderBy(desc(seoIssues.lastSeen)),
+    getConnections(client.id), getBingKey(),
+  ]);
+  const open = issues.filter((i) => i.status === "open" || i.status === "awaiting_approval");
+  const fixed = issues.filter((i) => i.status === "fixed");
+  const shopify = conns.some((c) => c.provider === "shopify"), wordpress = conns.some((c) => c.provider === "wordpress");
+  const by = new Map<string, SeoIssue[]>();
+  for (const i of open) by.set(`${i.source}:${i.kind}`, [...(by.get(`${i.source}:${i.kind}`) ?? []), i]);
+  const groups = [...by].sort((a, b) => Math.min(...a[1].map((i) => "high medium low".indexOf(i.severity))) - Math.min(...b[1].map((i) => "high medium low".indexOf(i.severity))) || b[1].length - a[1].length);
+  const hid = <input type="hidden" name="clientId" value={client.id} />;
+  const last = issues.reduce<Date | null>((m, i) => (!m || i.lastSeen > m ? i.lastSeen : m), null);
+  return (
+    <>
+      <PageHeader title="Technical SEO" description={`${client.name} · Website crawl, Google Search Console and Bing Webmaster in one place. Scans are read-only. Fixes happen only when you press a button, or from Approvals.`}
+        actions={<form action={scanTechnical} className="flex gap-2">{hid}<input type="hidden" name="scope" value="all" /><SubmitButton className="btn btn-primary" pendingText="Scanning… this can take a few minutes">Scan everything</SubmitButton></form>} />
+      <Flash sp={sp} />
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+        <Card title="Open issues"><div className="text-2xl font-semibold">{open.length}</div><p className="text-xs text-gray-500">{open.filter((i) => i.severity === "high").length} high priority</p></Card>
+        <Card title="Fixed (verified)"><div className="text-2xl font-semibold text-emerald-700">{fixed.length}</div><p className="text-xs text-gray-500">Gone on the latest scan</p></Card>
+        <Card title="Connections"><div className="flex flex-wrap gap-1.5 text-xs"><Badge tone={client.website ? "green" : "amber"}>Website</Badge><Badge tone={client.gscSiteUrl ? "green" : "amber"}>Search Console</Badge><Badge tone={bingKey ? "green" : "amber"}>Bing</Badge><Badge tone={shopify || wordpress ? "green" : "gray"}>{shopify ? "Shopify" : wordpress ? "WordPress" : "No site login"}</Badge></div></Card>
+        <Card title="Last scan"><div className="text-sm">{last ? last.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) : "Never"}</div></Card>
+      </div>
+      <Card title="Console actions" className="mt-6">
+        <div className="flex flex-wrap gap-2">
+          {(["site", "google", "bing"] as const).map((s) => <form key={s} action={scanTechnical}>{hid}<input type="hidden" name="scope" value={s} /><SubmitButton className="btn btn-sm" pendingText="Scanning…">Scan {s === "site" ? "website" : s === "google" ? "Google" : "Bing"} only</SubmitButton></form>)}
+          <form action={submitSitemaps}>{hid}<SubmitButton className="btn btn-sm" pendingText="Submitting…">Resubmit sitemap to Google and Bing</SubmitButton></form>
+          <form action={submitFixedToBing}>{hid}<SubmitButton className="btn btn-sm" pendingText="Submitting…">Send fixed URLs to Bing for re-crawl</SubmitButton></form>
+        </div>
+        <p className="mt-2 text-xs text-gray-500">Google sitemap submission needs Google reconnected once after this update (Settings &gt; Connections), because it needs permission to write to Search Console. Website fixes: meta titles and descriptions apply automatically on Shopify; image alt text applies on WordPress. Everything else shows an exact AI fix plan to apply manually.</p>
+      </Card>
+      <div className="mt-6 space-y-3">
+        {!groups.length ? <Card><Empty title={issues.length ? "No open issues" : "No scan yet"}>{issues.length ? "Everything found earlier is fixed." : "Press Scan everything to check the website, Google and Bing."}</Empty></Card> : groups.map(([key, rows]) => {
+          const [source, kind] = key.split(":"), top = rows[0];
+          return (
+            <details key={key} className="rounded-xl border border-gray-200 bg-white p-4" open={rows.some((r) => r.severity === "high") && groups.length < 6}>
+              <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm"><Badge tone={tone[top.severity as keyof typeof tone] ?? "gray"}>{top.severity}</Badge><Badge tone="blue">{SOURCE[source as keyof typeof SOURCE]}</Badge><span className="font-medium text-gray-900">{top.title.replace(/\d+/g, "N")}</span><span className="text-gray-500">· {rows.length} page{rows.length === 1 ? "" : "s"}</span></summary>
+              {KIND_ADVICE[kind] && <p className="mt-2 text-xs text-gray-600">{KIND_ADVICE[kind]}</p>}
+              <ul className="mt-3 divide-y divide-gray-100">
+                {rows.slice(0, 40).map((i) => {
+                  const fix = i.fix as { steps?: string[]; title?: string; description?: string; redirectTo?: string; applied?: { at: string } };
+                  return (
+                    <li key={i.id} className="py-3 text-sm">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0"><span className="break-all font-medium">{i.url ? path(i.url) : "Whole site"}</span> {i.status === "awaiting_approval" && <Badge tone="amber">applied · rescan to verify</Badge>}<p className="text-xs text-gray-500">{i.title}</p></div>
+                        <div className="flex flex-wrap gap-1.5">
+                          <form action={planIssue}><input type="hidden" name="id" value={i.id} /><SubmitButton className="btn btn-sm" pendingText="Thinking…">{fix.steps ? "Redo AI plan" : "AI fix plan"}</SubmitButton></form>
+                          {META_KINDS.includes(kind) && shopify && (fix.title || fix.description) && <form action={applyIssueMeta}><input type="hidden" name="id" value={i.id} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Applying…" confirm="Apply this title/description to the live Shopify page?">Apply to site</SubmitButton></form>}
+                          {kind === "images_no_alt" && wordpress && <form action={fixIssueAlt}><input type="hidden" name="id" value={i.id} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Adding alt text…" confirm="Write AI alt text to this page's images in WordPress?">Add alt text</SubmitButton></form>}
+                          {i.url.startsWith("https://") && bingKey && <form action={resubmitBing}><input type="hidden" name="id" value={i.id} /><SubmitButton className="btn btn-sm" pendingText="Sending…">Resubmit to Bing</SubmitButton></form>}
+                          <form action={markIssue}><input type="hidden" name="id" value={i.id} /><input type="hidden" name="status" value="fixed" /><SubmitButton className="btn btn-sm" pendingText="…">Mark fixed</SubmitButton></form>
+                          <form action={markIssue}><input type="hidden" name="id" value={i.id} /><input type="hidden" name="status" value="ignored" /><SubmitButton className="btn btn-sm" pendingText="…">Ignore</SubmitButton></form>
+                        </div>
+                      </div>
+                      {fix.steps && <div className="mt-2 rounded-lg bg-gray-50 p-3 text-xs text-gray-700"><ol className="list-decimal space-y-1 pl-4">{fix.steps.map((s) => <li key={s}>{s}</li>)}</ol>{fix.title && <p className="mt-2"><strong>Suggested title:</strong> {fix.title}</p>}{fix.description && <p className="mt-1"><strong>Suggested description:</strong> {fix.description}</p>}{fix.redirectTo && <p className="mt-1"><strong>Redirect to:</strong> {fix.redirectTo}</p>}</div>}
+                    </li>
+                  );
+                })}
+              </ul>
+              {rows.length > 40 && <p className="mt-2 text-xs text-gray-500">Showing 40 of {rows.length}.</p>}
+            </details>
+          );
+        })}
+      </div>
+    </>
+  );
+}

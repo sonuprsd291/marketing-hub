@@ -45,6 +45,17 @@ export function wordpressClient(c: WpCreds) {
       return call<{ id: number; name: string; capabilities?: Record<string, boolean> }>("/wp/v2/users/me?context=edit");
     },
 
+    /** Finds a media item by its image file name. Returns null when none or several match. */
+    async mediaByFile(fileName: string) {
+      const rows = await call<{ id: number; source_url: string; alt_text: string }[]>(`/wp/v2/media?search=${encodeURIComponent(fileName.replace(/\.[a-z0-9]+$/i, "").replace(/-\d+x\d+$/, ""))}&per_page=20&_fields=id,source_url,alt_text`);
+      const base = fileName.replace(/-\d+x\d+(?=\.)/, "");
+      const hit = rows.filter((r) => r.source_url.split("/").pop() === base);
+      return hit.length === 1 ? hit[0] : null;
+    },
+    async setMediaAlt(id: number, alt: string) {
+      return call<{ id: number; alt_text: string }>(`/wp/v2/media/${id}`, { method: "POST", json: { alt_text: alt } });
+    },
+
     async hasWooCommerce() {
       try {
         await call("/wc/v3/system_status");

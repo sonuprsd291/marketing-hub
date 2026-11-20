@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { parseAutopilot, autopilotReady, approvalKind, failMarkerKey, digestMarkerKey, autopilotKey } from "../lib/seo-autopilot-policy.ts";
 
 test("autopilot is off unless explicitly enabled", () => {
-  assert.deepEqual(parseAutopilot(null), { refresh: false, gmb: false });
-  assert.deepEqual(parseAutopilot("not json"), { refresh: false, gmb: false });
-  assert.deepEqual(parseAutopilot('{"refresh":"yes","gmb":true}'), { refresh: false, gmb: true });
+  assert.deepEqual(parseAutopilot(null), { refresh: false, gmb: false, technical: false });
+  assert.deepEqual(parseAutopilot("not json"), { refresh: false, gmb: false, technical: false });
+  assert.deepEqual(parseAutopilot('{"refresh":"yes","gmb":true}'), { refresh: false, gmb: true, technical: false });
 });
 test("weekly run waits for Monday 09:00 and may catch up later in the week", () => {
   assert.equal(autopilotReady("2026-11-16", "2026-11-16", 8), false);
@@ -17,6 +17,7 @@ test("approval kinds map every automated draft type", () => {
   assert.equal(approvalKind({ type: "ctr_rewrite", data: { kind: "ctr_rewrite" } }), "ctr");
   assert.equal(approvalKind({ type: "gmb_draft", data: { kind: "gmb" } }), "gmb");
   assert.equal(approvalKind({ type: "blog", data: { kind: "article" } }), "article");
+  assert.equal(approvalKind({ type: "technical_report", data: { kind: "technical" } }), "technical");
   assert.equal(approvalKind({ type: "ad_copy", data: {} }), null);
 });
 test("markers are scoped per client, kind and week", () => {
