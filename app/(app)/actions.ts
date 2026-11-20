@@ -18,6 +18,7 @@ import { generateSocialPosts, publishPost, PLATFORMS, type Platform } from "@/li
 import { metaMe } from "@/lib/integrations/meta";
 import { getGoogleConfig, saveGoogleConfig } from "@/lib/google-config";
 import { CLIENT_COOKIE } from "@/lib/queries";
+import { sitemapList, sameSite } from "@/lib/sitemap";
 import { saveConnection, removeConnection, sendArticle } from "@/lib/site-connections";
 import { sendEmail, verifyEmailConnection } from "@/lib/email";
 import { getAiConfig, getEmailConfig, saveAiConfig, saveEmailConfig } from "@/lib/service-config";
@@ -76,13 +77,12 @@ export async function saveClient(fd: FormData) {
   const reporting = reportingSchema.safeParse({ sections: fd.getAll("reportSections"), cadence: str(fd, "reportCadence") ?? "both" });
   if (!businessType.success || !reporting.success) back(fd, id ? `/clients/${id}/edit` : "/clients/new", { error: "Choose a business type, at least one reporting module and a valid report schedule." });
   if (!/^[A-Za-z]{3}$/.test(str(fd, "currency") ?? "INR")) back(fd, id ? `/clients/${id}/edit` : "/clients/new", { error: "Currency must be a three-letter code, such as INR." });
-  const sitemapRaw = str(fd, "sitemapUrl");
-  if (sitemapRaw) {
-    try {
-      const u = new URL(sitemapRaw), site = str(fd, "website") ? new URL(str(fd, "website")!) : null;
-      if (u.protocol !== "https:" && u.protocol !== "http:") throw new Error("protocol");
-      if (site && u.host.replace(/^www\./, "") !== site.host.replace(/^www\./, "")) throw new Error("host");
-    } catch { back(fd, id ? `/clients/${id}/edit` : "/clients/new", { error: "Enter a full sitemap URL on the client's own website, such as https://example.com/sitemap.xml." }); }
+  const sitemapList_ = sitemapList(str(fd, "sitemapUrl"));
+  const sitemapRaw = sitemapList_.length ? sitemapList_.join("\n") : null;
+  for (const raw of sitemapList_) {
+    let ok = false;
+    try { const u = new URL(raw); ok = /^https?:$/.test(u.protocol) && (!str(fd, "website") || sameSite(raw, str(fd, "website")!)); } catch { ok = false; }
+    if (!ok) back(fd, id ? `/clients/${id}/edit` : "/clients/new", { error: `"${raw.slice(0, 80)}" is not a valid sitemap URL on the client's website (subdomains are fine). Enter full URLs such as https://example.com/sitemap.xml, one per line.` });
   }
   const thresholds: Thresholds = {
     cplMax: numOrUndef(fd, "cplMax"),

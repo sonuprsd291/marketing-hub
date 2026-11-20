@@ -1,5 +1,6 @@
 "use server";
 import { and, eq, inArray } from "drizzle-orm";
+import { sitemapList } from "@/lib/sitemap";
 import { z } from "zod";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -67,6 +68,6 @@ export async function submitSitemaps(fd: FormData) {
   const c = await client(fd);
   const out: string[] = [];
   try { await submitSitemapToGoogle(c); out.push("Sitemap submitted to Google."); } catch (e) { out.push(text(e)); }
-  try { await submitUrlsToBing(c, [c.sitemapUrl || new URL(c.website ?? "").origin + "/sitemap.xml"]); out.push("Sitemap sent to Bing."); } catch (e) { out.push(text(e)); }
+  try { await submitUrlsToBing(c, (sitemapList(c.sitemapUrl).length ? sitemapList(c.sitemapUrl) : [new URL(c.website ?? "").origin + "/sitemap.xml"])); out.push("Sitemap sent to Bing."); } catch (e) { out.push(text(e)); }
   done(c.id, { ok: out.join(" ") });
 }

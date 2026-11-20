@@ -10,7 +10,7 @@ import { bingSites, matchSite, bingSubmitUrls } from "./integrations/bing";
 import { gscSubmitSitemap } from "./integrations/google";
 import { getConnection, wordpressFor } from "./site-connections";
 import { applySeoToSite } from "./seo-publish";
-import { fetchSitemapUrls } from "./sitemap";
+import { fetchSitemapUrls, sitemapList } from "./sitemap";
 
 const planSchema = z.object({ steps: z.array(z.string().min(3).max(300)).min(1).max(6), title: z.string().max(70).optional(), description: z.string().max(320).optional(), redirectTo: z.string().max(500).optional() });
 
@@ -48,7 +48,8 @@ export async function submitUrlsToBing(c: Client, urls: string[]) {
 /** Console action: (re)submit the sitemap to Google Search Console. */
 export async function submitSitemapToGoogle(c: Client) {
   if (!c.gscSiteUrl || !c.website) throw new Error("Connect Search Console for this client first.");
-  await gscSubmitSitemap(c.gscSiteUrl, c.sitemapUrl || `${new URL(c.website).origin}/sitemap.xml`);
+  const maps = sitemapList(c.sitemapUrl);
+  for (const m of maps.length ? maps : [`${new URL(c.website).origin}/sitemap.xml`]) await gscSubmitSitemap(c.gscSiteUrl, m);
 }
 
 /** Website action: apply a planned title/description to a Shopify page (undoable from CTR Rewriter). */

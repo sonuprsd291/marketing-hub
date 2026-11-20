@@ -36,6 +36,16 @@ export function rankLinkCandidates(urls: string[], website: string, topic: strin
   return scored.sort((a, b) => b.score - a.score).slice(0, limit).map((s) => s.url);
 }
 
+/** Client sitemap field: one or more URLs separated by new lines, commas or spaces. */
+export const sitemapList = (raw?: string | null) => [...new Set((raw ?? "").split(/[\n,\s]+/).map((x) => x.trim()).filter(Boolean))].slice(0, 10);
+/** Same site, allowing www and subdomains such as blog.example.com. */
+export function sameSite(url: string, website: string) {
+  try {
+    const a = new URL(url).hostname.replace(/^www\./, ""), b = new URL(website).hostname.replace(/^www\./, "");
+    return a === b || a.endsWith("." + b);
+  } catch { return false; }
+}
+
 const cache = new Map<string, { at: number; urls: string[] }>();
 
 async function get(url: string): Promise<string | null> {
@@ -49,14 +59,14 @@ async function get(url: string): Promise<string | null> {
 export async function fetchSitemapUrls(website: string, sitemapUrl?: string | null): Promise<string[]> {
   let origin: string;
   try { origin = new URL(website).origin; } catch { return []; }
-  const key = `${origin}|${sitemapUrl ?? ""}`;
+  const listed = sitemapList(sitemapUrl), key = `${origin}|${listed.join(" ")}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < 6 * 3600_000) return hit.urls;
-  const roots = new Set<string>(sitemapUrl ? [sitemapUrl] : []);
-  if (!sitemapUrl) { roots.add(`${origin}/sitemap.xml`); roots.add(`${origin}/sitemap_index.xml`); }
-  if (!sitemapUrl) { const robots = await get(`${origin}/robots.txt`); for (const m of robots?.matchAll(/^\s*sitemap:\s*(\S+)/gim) ?? []) roots.add(m[1]); }
+  const roots = new Set<string>(listed);
+  if (!listed.length) { roots.add(`${origin}/sitemap.xml`); roots.add(`${origin}/sitemap_index.xml`); }
+  if (!listed.length) { const robots = await get(`${origin}/robots.txt`); for (const m of robots?.matchAll(/^\s*sitemap:\s*(\S+)/gim) ?? []) roots.add(m[1]); }
   const urls = new Set<string>(), queue = [...roots], done = new Set<string>();
-  while (queue.length && done.size < 12 && urls.size < 3000) {
+  while (queue.length && done.size < 20 && urls.size < 3000) {
     const next = queue.shift()!;
     if (done.has(next)) continue;
     done.add(next);
@@ -64,7 +74,7 @@ export async function fetchSitemapUrls(website: string, sitemapUrl?: string | nu
     if (!xml) continue;
     const parsed = parseSitemapXml(xml);
     parsed.urls.forEach((u) => urls.add(u));
-    parsed.sitemaps.filter((s) => { try { return new URL(s).origin === origin; } catch { return false; } }).forEach((s) => queue.push(s));
+    parsed.sitemaps.filter((s) => { return sameSite(s, origin); }).forEach((s) => queue.push(s));
   }
   const out = [...urls];
   if (out.length) cache.set(key, { at: Date.now(), urls: out });
