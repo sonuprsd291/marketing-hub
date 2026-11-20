@@ -5,6 +5,7 @@ import { getSetting, setSetting } from "./settings";
 export type AiConfig = { enabled: boolean; apiKey: string; baseUrl: string; model: string };
 export type EmailConfig = { enabled: boolean; host: string; port: number; user: string; password: string; from: string };
 
+export type BingConfig = { apiKey: string };
 export type AiPreset = "gemini" | "groq" | "openrouter" | "openai" | "ollama" | "custom";
 export type AiProvider = { id: string; label: string; preset: AiPreset; tier: "free" | "paid"; priority: number; enabled: boolean; apiKey: string; baseUrl: string; model: string };
 type AiStore = Partial<AiConfig> & { providers?: AiProvider[] };
@@ -19,7 +20,7 @@ export const AI_PRESETS: Record<AiPreset, { label: string; baseUrl: string; mode
 export const isLocalUrl = (url: string) => { try { return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname); } catch { return false; } };
 export const presetFor = (baseUrl: string): AiPreset => (Object.entries(AI_PRESETS).find(([k, v]) => k !== "custom" && v.baseUrl && baseUrl.replace(/\/+$/, "").startsWith(v.baseUrl.replace(/\/+$/, "")))?.[0] as AiPreset | undefined) ?? "custom";
 
-type Service = "ai" | "email";
+type Service = "ai" | "email" | "bing";
 function encryptionKey(service: Service) {
   const secret = process.env.AUTH_SECRET;
   if (!secret || secret.length < 32) throw new Error("AUTH_SECRET must contain at least 32 characters to save credentials.");
@@ -36,7 +37,7 @@ async function read<T>(service: Service): Promise<Partial<T>> {
   return JSON.parse(Buffer.concat([decipher.update(Buffer.from(body, "base64")), decipher.final()]).toString("utf8"));
 }
 
-async function write(service: Service, config: AiConfig | AiStore | EmailConfig) {
+async function write(service: Service, config: AiConfig | AiStore | EmailConfig | BingConfig) {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", encryptionKey(service), iv);
   const body = Buffer.concat([cipher.update(JSON.stringify(config), "utf8"), cipher.final()]);
@@ -85,3 +86,8 @@ export const saveAiConfig = (config: AiConfig) => write("ai", config);
 export const saveEmailConfig = (config: EmailConfig) => write("email", config);
 export const aiReady = (config: AiConfig) => Boolean(config.enabled && config.baseUrl && config.model && (config.apiKey || isLocalUrl(config.baseUrl)));
 export const emailReady = (config: EmailConfig) => Boolean(config.enabled && config.host && config.port && config.user && config.password && config.from);
+
+export async function getBingKey(): Promise<string> {
+  try { return (await read<BingConfig>("bing")).apiKey ?? process.env.BING_WEBMASTER_API_KEY ?? ""; } catch { return process.env.BING_WEBMASTER_API_KEY ?? ""; }
+}
+export async function saveBingKey(apiKey: string) { await write("bing", { apiKey }); }

@@ -1,0 +1,50 @@
+import { jsonFetch } from "./http";
+
+const BASE = "https://ssl.bing.com/webmaster/api.svc/json";
+export type BingSite = { url: string; verified: boolean };
+export type BingDay = { date: string; clicks: number; impressions: number };
+export type BingRow = { key: string; clicks: number; impressions: number; position: number };
+
+type Raw = Record<string, unknown>;
+async function call(apiKey: string, method: string, params: Record<string, string> = {}): Promise<Raw[]> {
+  const url = `${BASE}/${method}?${new URLSearchParams({ apikey: apiKey, ...params })}`;
+  const res = await jsonFetch<{ d?: Raw[] | null; Message?: string }>("Bing Webmaster", url, { signal: AbortSignal.timeout(30000) });
+  return Array.isArray(res?.d) ? res.d : [];
+}
+/** Bing returns dates as "/Date(1700000000000)/" in UTC. */
+export function bingDate(value: unknown): string | null {
+  const ms = /\/Date\((-?\d+)/.exec(String(value ?? ""))?.[1];
+  return ms ? new Date(Number(ms)).toISOString().slice(0, 10) : null;
+}
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+export const hostOf = (value: string) => { try { return new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`).hostname.replace(/^www\./, "").toLowerCase(); } catch { return ""; } };
+
+export async function bingSites(apiKey: string): Promise<BingSite[]> {
+  return (await call(apiKey, "GetUserSites")).map((r) => ({ url: String(r.Url ?? ""), verified: r.IsVerified !== false })).filter((s) => s.url);
+}
+/** Finds the verified Bing site that matches a client's website host. */
+export function matchSite(sites: BingSite[], website: string | null | undefined): BingSite | null {
+  const host = hostOf(website ?? "");
+  return host ? sites.find((s) => hostOf(s.url) === host) ?? null : null;
+}
+export async function bingTraffic(apiKey: string, siteUrl: string): Promise<BingDay[]> {
+  const out: BingDay[] = [];
+  for (const r of await call(apiKey, "GetRankAndTrafficStats", { siteUrl })) {
+    const date = bingDate(r.Date);
+    if (date) out.push({ date, clicks: num(r.Clicks), impressions: num(r.Impressions) });
+  }
+  return out;
+}
+async function rows(apiKey: string, method: "GetQueryStats" | "GetPageStats", siteUrl: string, since: string): Promise<BingRow[]> {
+  const map = new Map<string, { clicks: number; impressions: number; pos: number; w: number }>();
+  for (const r of await call(apiKey, method, { siteUrl })) {
+    const date = bingDate(r.Date), key = String(r.Query ?? "");
+    if (!key || (date && date < since)) continue;
+    const o = map.get(key) ?? { clicks: 0, impressions: 0, pos: 0, w: 0 }, imp = num(r.Impressions);
+    o.clicks += num(r.Clicks); o.impressions += imp; o.pos += num(r.AvgImpressionPosition) * Math.max(imp, 1); o.w += Math.max(imp, 1);
+    map.set(key, o);
+  }
+  return [...map].map(([key, o]) => ({ key, clicks: o.clicks, impressions: o.impressions, position: o.w ? o.pos / o.w : 0 })).sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions);
+}
+export const bingQueries = (k: string, s: string, since: string) => rows(k, "GetQueryStats", s, since);
+export const bingPages = (k: string, s: string, since: string) => rows(k, "GetPageStats", s, since);

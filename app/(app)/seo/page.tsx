@@ -12,6 +12,7 @@ import { expectedCtr } from "@/lib/jobs/content";
 import { num, pct } from "@/lib/format";
 import { PageHeader, Card, Stat, Table, Empty, Flash, Delta } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
+import { BingPanel } from "@/components/bing-panel";
 import { SeoDigest } from "@/components/seo-digest";
 
 const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, "") || "/";
@@ -160,6 +161,7 @@ export default async function SeoPage({ searchParams }: { searchParams: SP }) {
               </Table>
             </Card>
           </div>}
+          <BingPanel client={client} cur={cur} prev={prev} />
           <p className="mt-4 text-xs text-gray-400">Review AI suggestions in <Link href={`/seo/opportunities?client=${client.id}`} className="link">Opportunities</Link>, then move approved work into <Link href={`/seo/tasks?client=${client.id}`} className="link">Tasks</Link>.</p>
         </>
       )}

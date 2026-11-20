@@ -16,6 +16,8 @@ import { PageHeader, Card, Badge, Flash, Field, Table } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import {updateNow} from "./update-actions";
 import {readUpdateStatus} from "@/lib/updates";
+import { saveBingSettings, testBingSettings, removeBingSettings } from "./bing-actions";
+import { getBingKey } from "@/lib/service-config";
 import { saveAiProvider, removeAiProvider, saveAiGlobal, testAiProvider, loadAiModels, testAiChain } from "./ai-actions";
 import { saveEmailSettings, testEmailConnection, saveGoogleCredentials, saveMetaToken, disconnect, saveAgencySettings, sendTestEmail } from "../actions";
 
@@ -45,6 +47,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   }
   const [google,meta,s]=await Promise.all([tab==="connections"?getIntegration("google"):null,tab==="connections"?getIntegration("meta"):null,tab==="general"?getSettings():{} as Record<string,string>]);
   const googleOn=Boolean(google?.refreshToken),metaOn=Boolean(meta?.accessToken||process.env.META_ACCESS_TOKEN);
+  const bingOn=tab==="connections"?Boolean(await getBingKey()):false;
   const [config,ai,email]=await Promise.all([tab==="connections"?getGoogleConfig():null,tab==="ai"?getAiProviders():null,tab==="email"?getEmailConfig():null]);
   const aiModels:Record<string,string[]>=ai?Object.fromEntries(await Promise.all(ai.providers.map(async p=>[p.id,await cachedModels(p.id)]))):{};
   const aiLast=ai?await lastUsedProvider():null;
@@ -118,6 +121,13 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
         </Card>
 
 </div>}
+{tab==="connections"&&<Card id="settings-bing" title="Bing Webmaster Tools" className="mt-6" actions={bingOn ? <Badge tone="green">Connected</Badge> : <Badge tone="amber">Not connected</Badge>}>
+  <div className="space-y-3 text-sm">
+    <p className="text-gray-600">Adds Bing clicks and impressions to SEO. In Bing Webmaster Tools open Settings &gt; API access &gt; API Key &gt; Generate Key, then paste it here. Each client is matched automatically by its website, so the site must be verified in the same Bing account.</p>
+    <form action={saveBingSettings} className="flex flex-wrap items-end gap-3"><div className="min-w-72 flex-1"><Field label="API key"><PasswordInput name="apiKey" placeholder={bingOn?"Saved. Paste a new key to replace it":"Paste API key"} /></Field></div><SubmitButton className="btn btn-primary" pendingText="Checking…">{bingOn?"Replace key":"Connect"}</SubmitButton></form>
+    {bingOn&&<div className="flex gap-2"><form action={testBingSettings}><SubmitButton className="btn btn-sm" pendingText="Testing…">Test connection</SubmitButton></form><form action={removeBingSettings}><SubmitButton className="btn btn-sm" confirm="Disconnect Bing Webmaster?">Disconnect</SubmitButton></form></div>}
+  </div>
+</Card>}
 {tab==="ai"&&ai&&<div className="settings-form-panel">        <Card id="settings-ai" title="AI providers" actions={ai.enabled&&ai.providers.some(providerReady) ? <Badge tone="green">{ai.providers.filter(providerReady).length} active</Badge> : <Badge tone="amber">Off</Badge>}>
           <p className="mb-3 text-sm text-gray-600">Add as many OpenAI-compatible providers as you like. Requests go to the <strong>free</strong> providers first, in priority order; <strong>paid</strong> providers are used only as a fallback when a free one is rate-limited, down or out of quota.</p>
           <form action={saveAiGlobal} className="mb-4 flex flex-wrap items-center gap-4"><label className="flex items-center gap-2 text-sm"><input type="checkbox" name="enabled" defaultChecked={ai.enabled}/> Enable AI</label><SubmitButton className="btn btn-sm" pendingText="Saving…">Save</SubmitButton><span className="text-xs text-gray-500">{aiLast?`Last answered by ${aiLast.label} (${aiLast.model}).`:"No AI request recorded yet."}</span></form>

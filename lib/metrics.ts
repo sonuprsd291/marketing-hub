@@ -3,12 +3,13 @@ import { db, metricsDaily } from "./db";
 import { shift, type Range } from "./dates";
 import { safeDiv } from "./format";
 
-export type Source = "gsc" | "ga4" | "meta" | "google_ads" | "shopify" | "woocommerce";
+export type Source = "gsc" | "ga4" | "meta" | "google_ads" | "bing" | "shopify" | "woocommerce";
 export const SOURCE_LABEL: Record<Source, string> = {
   gsc: "Search Console",
   ga4: "Google Analytics",
   meta: "Meta Ads",
   google_ads: "Google Ads",
+  bing: "Bing Webmaster",
   shopify: "Shopify",
   woocommerce: "WooCommerce",
 };

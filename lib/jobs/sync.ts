@@ -4,6 +4,8 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, metricsDaily, keywordStats, pageStats, campaignStats, clients, type Client } from "../db";
 import { daysAgo } from "../dates";
 import { gscQuery, ga4Daily, googleAdsSearch, adsMetrics, type GscRow } from "../integrations/google";
+import { getBingKey } from "../service-config";
+import { bingSites, matchSite, bingTraffic } from "../integrations/bing";
 import { metaDailyInsights, metaCampaignInsights } from "../integrations/meta";
 import type { Source } from "../metrics";
 
@@ -109,6 +111,18 @@ export async function syncGsc(c: Client) {
     pageRows.map((r) => ({ clientId: c.id, page: r.key, clicks: r.clicks, impressions: r.impressions, ctr: r.ctr, position: r.position, prevClicks: r.prevClicks })),
   );
   return `${daily.length} days, ${qCur.length} keywords, ${pCur.length} pages`;
+}
+
+/** Bing Webmaster: clicks and impressions per day. The client's site is matched to a verified Bing site by website host. */
+export async function syncBing(c: Client) {
+  const key = await getBingKey();
+  if (!key || !c.website) return null;
+  const site = matchSite(await bingSites(key), c.website);
+  if (!site) return null;
+  const since = daysAgo(HISTORY_DAYS);
+  const rows = (await bingTraffic(key, site.url)).filter((r) => r.date >= since && r.date <= daysAgo(0));
+  await upsertDaily(c.id, "bing", rows.map((r) => ({ date: r.date, clicks: r.clicks, impressions: r.impressions })));
+  return `${rows.length} days`;
 }
 
 export async function syncGa4(c: Client) {
@@ -239,6 +253,7 @@ export async function syncClient(c: Client): Promise<SyncResult[]> {
   const tasks: [Source, (c: Client) => Promise<string | null>][] = [
     ["gsc", syncGsc],
     ["ga4", syncGa4],
+    ["bing", syncBing],
     ["meta", syncMeta],
     ["google_ads", syncGoogleAds],
     ["shopify", (c) => syncStoreOrders(c, "shopify")],
