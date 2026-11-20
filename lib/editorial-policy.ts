@@ -17,6 +17,24 @@ export function automationDue(now:Date,config:{timezone:string;time:string;days:
  const weekday=new Date(`${day}T12:00:00Z`).getUTCDay();
  return config.days.includes(weekday)&&now>=due&&due>=config.enabledAt?day:null;
 }
+/** Shared writing standard for every long-form SEO tool: article drafting, manual drafts and refreshes. */
+export const CONTENT_STANDARD=`GOAL: fully satisfy the searcher. After reading, nobody should need another page: cover every sub-question a person (and an AI assistant) expects for this topic, concisely but in real detail. Every paragraph must add value; no filler, no generic padding, no keyword stuffing.
+
+STRUCTURE (article body, no H1; the website supplies the title):
+1. Opening direct answer: 2-3 sentences (40-60 words) that answer the main query immediately, with the primary keyword. Then "Key takeaways" as 3-5 bullet points.
+2. 5-8 H2 sections. Headings must be specific and meaningful, naming the actual subject, question or outcome (for example "How much does white label packaged water cost per bottle?" not "Pricing"). NEVER use generic headings such as Introduction, Overview, Conclusion, Final thoughts, Benefits, Tips, Understanding X, Everything you need to know. Use question-style headings where people really ask them. Use H3 for sub-points.
+3. Begin each section with a one or two sentence answer to its heading, then support it with detail.
+4. Make the content rich: use bullet or numbered lists for features, steps and criteria; include at least one Markdown table (comparison, options, specs, checklist or cost factors) with a clear header row; use short paragraphs; bold key terms sparingly. Add a step-by-step list where the topic involves a process.
+5. Include a "Frequently asked questions" H2 with 4-6 real questions people ask (People Also Ask style), each as an H3 question followed by a direct 40-70 word answer.
+6. End with a specific, business-appropriate next step (a CTA section with a meaningful heading), not a generic conclusion.
+
+AEO/GEO: state facts plainly and self-contained so each passage can be quoted on its own; define key terms the first time; use consistent entity names (brand, product, place); prefer concrete specifics (numbers, ranges, steps, criteria) over vague claims; mention the business naturally where relevant.
+
+TRUTH: use only verified facts from the brief and business profile; general, widely-known information is fine. Mark anything uncertain [VERIFY]. Never invent certifications, prices, statistics, studies, customer stories, dates, awards or results. Search Console data shows audience interest, not proof of product claims.
+
+INTERNAL LINKS: from internalLinkChoices pick 4-6 pages that are genuinely relevant and link to them with descriptive, natural keyword anchor text (2-5 words describing the destination, never "click here" or the bare URL), placed in the sentence where the reader would want that page. Use each URL at most once, spread across sections, not in the first sentence or in headings. Use the exact URL given. Never invent URLs; link fewer if few are relevant. No images, raw HTML or external links.
+
+LENGTH: as long as needed to be complete and no longer (normally 1400-2000 words). seoTitle-type fields: 50-60 characters with the primary keyword near the start.`;
 export function internalUrls(urls:string[],website:string){
  let host:string;try{host=new URL(website).hostname.replace(/^www\./,'');}catch{return [];}
  return [...new Set(urls.filter(value=>{try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&u.hostname.replace(/^www\./,'')===host;}catch{return false;}}))].slice(0,40);
