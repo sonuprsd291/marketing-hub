@@ -284,7 +284,7 @@ export async function dismissRefreshPages(fd:FormData) {
   try {
     const {c,current,previous}=await context(fd),action=z.enum(["one","all","restore"]).parse(field(fd,"action"));
     let list:string[]=[];try{const v=JSON.parse((await getSetting(dismissedKey(c.id)))??"[]");if(Array.isArray(v))list=v.map(String);}catch{}
-    if(action==="restore"){list=[];message={ok:"Dismissed pages restored."};}
+    if(action==="restore"){list=[];message={ok:"Dismissed pages restored and the analysis re-run with the latest Search Console data."};}
     else{
       const pages=action==="one"?[z.string().min(1).max(2000).parse(field(fd,"page"))]:(await refreshCandidates(c,current,previous,50)).items.map(i=>i.page);
       list=[...new Set([...list,...pages])].slice(-500);message={ok:`Dismissed ${pages.length} page${pages.length===1?"":"s"}.`};
