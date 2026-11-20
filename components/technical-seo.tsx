@@ -4,7 +4,7 @@ import { db, seoIssues, type SeoIssue } from "@/lib/db";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { getConnections } from "@/lib/site-connections";
 import { getBingKey } from "@/lib/service-config";
-import { KIND_ADVICE } from "@/lib/tech-rules";
+import { KIND_ADVICE, KIND_LABEL } from "@/lib/tech-rules";
 import { PageHeader, Card, Badge, Empty, Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { scanTechnical, planIssue, markIssue, applyIssueMeta, fixIssueAlt, resubmitBing, submitFixedToBing, submitSitemaps } from "@/app/(app)/seo/technical-actions/actions";
@@ -54,7 +54,7 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
           const [source, kind] = key.split(":"), top = rows[0];
           return (
             <details key={key} className="rounded-xl border border-gray-200 bg-white p-4" open={rows.some((r) => r.severity === "high") && groups.length < 6}>
-              <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm"><Badge tone={tone[top.severity as keyof typeof tone] ?? "gray"}>{top.severity}</Badge><Badge tone="blue">{SOURCE[source as keyof typeof SOURCE]}</Badge><span className="font-medium text-gray-900">{top.title.replace(/\d+/g, "N")}</span><span className="text-gray-500">· {rows.length} page{rows.length === 1 ? "" : "s"}</span></summary>
+              <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm"><Badge tone={tone[top.severity as keyof typeof tone] ?? "gray"}>{top.severity}</Badge><Badge tone="blue">{SOURCE[source as keyof typeof SOURCE]}</Badge><span className="font-medium text-gray-900">{KIND_LABEL[kind] ?? top.title}</span><span className="text-gray-500">· {rows.length} page{rows.length === 1 ? "" : "s"}</span></summary>
               {KIND_ADVICE[kind] && <p className="mt-2 text-xs text-gray-600">{KIND_ADVICE[kind]}</p>}
               <ul className="mt-3 divide-y divide-gray-100">
                 {rows.slice(0, 40).map((i) => {

@@ -92,3 +92,14 @@ export const KIND_ADVICE: Record<string, string> = {
   sitemap_missing: "Generate an XML sitemap and submit it to Google and Bing.",
   not_https: "Install an SSL certificate and redirect all HTTP URLs to HTTPS.",
 };
+
+export const KIND_LABEL: Record<string, string> = {
+  http_error: "Pages returning errors (404 / 5xx)", redirect_chain: "Redirect chains", redirect_in_sitemap: "Sitemap lists URLs that redirect",
+  noindex: "Pages blocked from search (noindex)", missing_title: "Missing title tag", title_long: "Title too long", title_short: "Title too short",
+  missing_meta: "Missing meta description", meta_long: "Meta description too long", missing_h1: "Missing H1 heading", multiple_h1: "More than one H1 heading",
+  missing_canonical: "No canonical tag", canonical_mismatch: "Canonical points to a different URL", images_no_alt: "Images without alt text",
+  thin_content: "Thin content (under 200 words)", mixed_content: "Insecure (http) resources on HTTPS pages", duplicate_title: "Duplicate titles",
+  duplicate_meta: "Duplicate meta descriptions", robots_missing: "robots.txt missing", robots_blocks_all: "robots.txt blocks the whole site",
+  sitemap_missing: "No XML sitemap", not_https: "Site not on HTTPS", gsc_no_sitemap: "No sitemap in Search Console", gsc_sitemap_errors: "Sitemap errors in Search Console",
+  gsc_not_indexed: "Google: page not indexed", gsc_canonical_differs: "Google chose a different canonical", bing_crawl_issue: "Bing crawl issues",
+};
