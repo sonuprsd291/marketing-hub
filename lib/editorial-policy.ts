@@ -27,9 +27,26 @@ export function restrictLinks(markdown:string,allowed:string[]){
  return markdown.replace(/!?\[([^\]]*)\]\(([^\s)]+)(?:\s+"[^"]*")?\)/g,(_whole,label:string,url:string)=>safe.has(url)?`[${label}](${url})`:label);
 }
 export const articleOutput=z.object({title:z.string().min(5).max(180),seoTitle:z.string().min(5).max(90),metaDescription:z.string().min(20).max(200),slug:z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(180),article:z.string().min(1200).max(60000)});
+const GENERIC_HEADING=/^(introduction|overview|conclusion|summary|final thoughts?|benefits|tips|key points|background|getting started|understanding .{0,30}|everything you need to know.*|what is .{0,3})$/i;
+/** H2/H3 headings that say nothing specific about the topic. */
+export function genericHeadings(article:string){
+ return [...article.matchAll(/^#{2,3}\s+(.+?)\s*$/gm)].map(m=>m[1].replace(/[*_`]/g,'').trim()).filter(h=>GENERIC_HEADING.test(h));
+}
 export function articleChecks(article:string,keyword:string,metaDescription:string){
  const words=article.split(/\s+/).filter(Boolean).length;
- return [{label:'At least 700 words',pass:words>=700},{label:'Clear section headings',pass:/^##\s/m.test(article)},{label:'Primary keyword in copy',pass:!!keyword&&article.toLowerCase().includes(keyword.toLowerCase())},{label:'Meta description: 120–160 characters',pass:metaDescription.length>=120&&metaDescription.length<=160},{label:'Internal links included',pass:/\[[^\]]+\]\(https:\/\//.test(article)}];
+ const links=new Set([...article.matchAll(/\[[^\]]+\]\((https:\/\/[^)\s]+)/g)].map(m=>m[1])).size;
+ const faq=/^#{2,3}\s+.*(faq|frequently asked|questions)/im.test(article);
+ return [
+  {label:'At least 1,000 words',pass:words>=1000},
+  {label:'Clear section headings',pass:/^##\s/m.test(article)},
+  {label:'Specific headings (no generic ones)',pass:genericHeadings(article).length===0},
+  {label:'Primary keyword in copy',pass:!!keyword&&article.toLowerCase().includes(keyword.toLowerCase())},
+  {label:'Bullet or numbered lists',pass:/^\s*(?:[-*]|\d+\.)\s+\S/m.test(article)},
+  {label:'Comparison table',pass:/^\|.+\|\s*\n\|[\s:|-]+\|/m.test(article)},
+  {label:'FAQ section for answer engines',pass:faq},
+  {label:'3+ internal links',pass:links>=3},
+  {label:'Meta description: 120–160 characters',pass:metaDescription.length>=120&&metaDescription.length<=160},
+ ];
 }
 
 /** Safe user-facing diagnostics: never include provider response bodies, keys or prompts. */

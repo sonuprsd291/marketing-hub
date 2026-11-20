@@ -13,6 +13,7 @@ import {runCtrAutomation} from './ctr-automation';
 import {gscQuery} from './integrations/google';
 import {findCoverage,coveredQueries,type PageQuery} from './cannibalization';
 import {z} from 'zod';
+import {fetchSitemapUrls,rankLinkCandidates,tokens} from './sitemap';
 
 export async function editorialEvidence(c:Client,now=new Date()){
  const end=shiftDay(localDay(now,'Asia/Kolkata'),-3),start=shiftDay(end,-27);
@@ -34,6 +35,25 @@ export async function discoverEditorial(c:Client,weekStart:string,focus:string,c
  const values=result.topics.slice(0,count).map((topic,index)=>({clientId:c.id,title:topic.title,brief:topic.brief,keywords:topic.keywords,weekStart,status:'topic',occurrence:occurrence?`${occurrence}:${index}`:null,data:{duplicateReview:duplicateReviews[index],coverage:findCoverage([topic.query??'',...topic.keywords].filter(Boolean),pageQueries),source:'ai',reason:topic.reason,evidence:{period:evidence.period,fetchedAt:evidence.fetchedAt,notice:evidence.notice,...(topic.query&&known.has(topic.query)?{query:known.get(topic.query)}:{})},urls:evidence.urls}}));
  return db.insert(editorialEntries).values(values).onConflictDoNothing().returning();
 }
+const ARTICLE_PROMPT=`You are a senior SEO, AEO (answer engine) and GEO (generative engine) content writer. Write the best possible article for the given topic as JSON: {title,seoTitle,metaDescription,slug,article}. article is Markdown.
+
+GOAL: fully satisfy the searcher. After reading, nobody should need another page: cover every sub-question a person (and an AI assistant) expects for this topic, concisely but in real detail. Every paragraph must add value; no filler, no generic padding, no keyword stuffing.
+
+STRUCTURE (article body, no H1; the website supplies the title):
+1. Opening direct answer: 2-3 sentences (40-60 words) that answer the main query immediately, with the primary keyword. Then "Key takeaways" as 3-5 bullet points.
+2. 5-8 H2 sections. Headings must be specific and meaningful, naming the actual subject, question or outcome (for example "How much does white label packaged water cost per bottle?" not "Pricing"). NEVER use generic headings such as Introduction, Overview, Conclusion, Final thoughts, Benefits, Tips, Understanding X, Everything you need to know. Use question-style headings where people really ask them. Use H3 for sub-points.
+3. Begin each section with a one or two sentence answer to its heading, then support it with detail.
+4. Make the content rich: use bullet or numbered lists for features, steps and criteria; include at least one Markdown table (comparison, options, specs, checklist or cost factors) with a clear header row; use short paragraphs; bold key terms sparingly. Add a step-by-step list where the topic involves a process.
+5. Include a "Frequently asked questions" H2 with 4-6 real questions people ask (People Also Ask style), each as an H3 question followed by a direct 40-70 word answer.
+6. End with a specific, business-appropriate next step (a CTA section with a meaningful heading), not a generic conclusion.
+
+AEO/GEO: state facts plainly and self-contained so each passage can be quoted on its own; define key terms the first time; use consistent entity names (brand, product, place); prefer concrete specifics (numbers, ranges, steps, criteria) over vague claims; mention the business naturally where relevant.
+
+TRUTH: use only verified facts from the brief and business profile; general, widely-known information is fine. Mark anything uncertain [VERIFY]. Never invent certifications, prices, statistics, studies, customer stories, dates, awards or results. Search Console data shows audience interest, not proof of product claims.
+
+INTERNAL LINKS: from internalLinkChoices pick 4-6 pages that are genuinely relevant and link to them with descriptive, natural keyword anchor text (2-5 words describing the destination, never "click here" or the bare URL), placed in the sentence where the reader would want that page. Use each URL at most once, spread across sections, not in the first sentence or in headings. Use the exact URL given. Never invent URLs; link fewer if few are relevant. No images, raw HTML or external links.
+
+LENGTH: 1400-2000 words, as long as needed to be complete and no longer. seoTitle 50-60 characters with the primary keyword near the start; metaDescription 120-160 characters, specific and benefit-led; slug lowercase hyphenated.`;
 export async function generateEditorial(id:string,clientId:string){
  const [entry]=await db.update(editorialEntries).set({status:'writing',error:null,updatedAt:new Date()}).where(and(eq(editorialEntries.id,id),eq(editorialEntries.clientId,clientId),inArray(editorialEntries.status,['topic','planned','review','error']))).returning();
  if(!entry)throw new Error('This article is already processing, scheduled or delivered. Refresh the page.');
@@ -43,8 +63,11 @@ export async function generateEditorial(id:string,clientId:string){
  await db.update(editorialEntries).set({data:{...entry.data,duplicateReview:review}}).where(eq(editorialEntries.id,id));
  assertArticleClear(review);
  const evidence=await editorialEvidence(c);
- evidence.urls=internalUrls([...evidence.urls,...inventory.articles.map(a=>a.url)],c.website??'');
- const result=articleOutput.parse(await aiJson(`Write a complete SEO article as JSON: {title,seoTitle,metaDescription,slug,article}. article is Markdown, 900–1400 words with a useful introduction, H2/H3 sections, natural keyword use, practical examples, relevant FAQs and a business-appropriate CTA. Do not include an H1 in body; the website supplies the title. No keyword stuffing. Use only verified facts from the brief and business profile; mark uncertain claims [VERIFY]. Do not invent certifications, prices, statistics, customer stories, dates or results. Link contextually to 2–4 relevant URLs from allowedInternalUrls using descriptive Markdown anchor text. Never invent URLs; use fewer links if none fit. Do not add images, raw HTML or external links. seoTitle ideally 50–60 characters, metaDescription 120–160 characters, slug lowercase hyphenated. Search Console is evidence of audience interests, not proof of product claims.`,JSON.stringify({business:brandContext(c),businessType:c.businessType,title:entry.title,keywords:entry.keywords,brief:entry.brief,allowedInternalUrls:evidence.urls,evidence:entry.data.evidence}),4500,{timeoutMs:180000,jsonSchema:z.toJSONSchema(articleOutput)}));
+ const sitemapUrls=c.website?await fetchSitemapUrls(c.website).catch(()=>[] as string[]):[];
+ const candidates=rankLinkCandidates([...sitemapUrls,...inventory.articles.map(a=>a.url)],c.website??'',[entry.title,...entry.keywords,entry.brief??''],30);
+ evidence.urls=internalUrls([...candidates,...evidence.urls],c.website??'');
+ const linkChoices=evidence.urls.map(url=>({url,about:tokens(decodeURIComponent(new URL(url).pathname)).join(' ')||'home'}));
+ const result=articleOutput.parse(await aiJson(ARTICLE_PROMPT,JSON.stringify({business:brandContext(c),businessType:c.businessType,title:entry.title,keywords:entry.keywords,brief:entry.brief,internalLinkChoices:linkChoices,evidence:entry.data.evidence}),7000,{timeoutMs:240000,jsonSchema:z.toJSONSchema(articleOutput)}));
  const article=restrictLinks(result.article,evidence.urls);
  const fullReview={...review,matches:[...new Map([...review.matches,...contentMatches(result.title,entry.keywords,article,inventory.articles)].map(m=>[m.url,m])).values()]};
  const [saved]=await db.update(editorialEntries).set({title:result.title,article,status:'review',error:null,data:{...entry.data,duplicateReview:fullReview,seoTitle:result.seoTitle,metaDescription:result.metaDescription,slug:result.slug,urls:evidence.urls,generatedAt:new Date().toISOString(),modelSource:'configured AI provider'},updatedAt:new Date()}).where(and(eq(editorialEntries.id,id),eq(editorialEntries.status,'writing'))).returning();
