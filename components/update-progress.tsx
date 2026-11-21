@@ -28,20 +28,19 @@ export function UpdateProgressCard({ initial }: { initial: UpdateProgress }) {
     return () => clearInterval(t);
   }, [done]);
 
-  if (done) return <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900" role="status">Updated to <code>{done}</code>. Refreshing…</div>;
-  if (p.stage === "error") return <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900" role="alert"><strong>Update failed.</strong> {p.message}</div>;
+  if (done) return <div className="upd-ok" role="status"><strong>Updated to <code>{done}</code></strong> · refreshing the page…</div>;
+  if (p.stage === "error") return <div className="upd-fail" role="alert"><strong>Update failed.</strong> {p.message}</div>;
   const elapsed = p.startedAt ? Math.max(0, Math.round((now - Date.parse(p.startedAt)) / 1000)) : p.elapsedSec;
-  const idx = STAGES.findIndex((s) => s.key === p.stage);
-  return <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4" role="status" aria-live="polite">
-    <div className="flex items-center justify-between text-sm"><strong>Updating to <code>{p.target}</code></strong><span className="tabular-nums text-xs text-slate-600">{fmtElapsed(elapsed)}</span></div>
-    <ol className="space-y-1.5 text-sm">{STAGES.map((s, i) => {
-      const state = i < idx ? "done" : i === idx ? "now" : "todo";
-      return <li key={s.key} className={state === "todo" ? "text-slate-400" : state === "now" ? "font-semibold text-slate-900" : "text-emerald-700"}>
-        <span aria-hidden className="mr-2 inline-block w-4 text-center">{state === "done" ? "✓" : state === "now" ? "●" : "○"}</span>{s.label}{state === "now" && s.key !== "done" ? "…" : ""}
-      </li>;
+  const idx = Math.max(0, STAGES.findIndex((s) => s.key === p.stage));
+  return <div className="upd" role="status" aria-live="polite">
+    <div className="upd-top"><div><div className="upd-eyebrow">Marketing Hub · software update</div><h3>Updating to <code>{p.target}</code></h3>{p.latestTitle && <p className="mt-1 text-xs" style={{ color: "#b9c8f5" }}>{p.latestTitle}</p>}</div><span className="upd-timer">{fmtElapsed(elapsed)}</span></div>
+    <div className="upd-bar" aria-hidden><span style={{ width: `${Math.max(6, (idx / (STAGES.length - 1)) * 100)}%` }} /></div>
+    <ol className="upd-steps">{STAGES.map((s, i) => {
+      const state = i < idx ? "is-done" : i === idx ? "is-now" : "";
+      return <li key={s.key} className={`upd-step ${state}`} aria-current={i === idx ? "step" : undefined}><span className="upd-dot" aria-hidden>{i < idx ? "✓" : ""}</span><span>{s.label}{i === idx && s.key !== "done" ? "…" : ""}</span></li>;
     })}</ol>
-    {offline && <p className="text-xs text-slate-600">The app is restarting. This page reconnects by itself.</p>}
-    {p.slow && <p className="text-sm text-red-700"><strong>This is taking longer than expected</strong> (over 12 minutes). Check the server log at /var/log/mh-update.log, or ask for help.</p>}
-    <p className="text-xs text-slate-600">Keep this page open or come back later; progress is kept if you reload.</p>
+    {offline && <p className="upd-note">The app is restarting for a moment. This page reconnects by itself.</p>}
+    {p.slow && <div className="upd-warn" role="alert"><strong>This is taking longer than expected</strong> (over 12 minutes). Check /var/log/mh-update.log on the server, or ask for help.</div>}
+    <p className="upd-note">Keep this page open or come back later. Progress is kept if you reload.</p>
   </div>;
 }
