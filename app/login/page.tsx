@@ -7,9 +7,13 @@ export const dynamic = "force-dynamic";
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { error } = await searchParams;
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-950 px-4">
+    <div className="login-bg flex min-h-screen flex-col items-center justify-center gap-6 px-4">
+      <div className="flex items-center gap-3 text-white">
+        <span className="brand-mark" aria-label="DBS">dbs<span aria-hidden="true" className="brand-spark">✦</span></span>
+        <div><div className="text-base font-bold leading-tight tracking-tight">Marketing Hub</div><div className="text-[11px] leading-tight text-[#9eacd0]">Marketing With DBS</div></div>
+      </div>
       <form action={login} className="w-full max-w-sm rounded-2xl bg-white p-8 shadow-xl">
-        <div className="text-xs font-semibold uppercase tracking-widest text-indigo-600">Marketing Hub</div>
+        <div className="page-eyebrow">Welcome back</div>
         <h1 className="mt-1 text-xl font-semibold">Sign in</h1>
         {error && <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         <label className="mt-5 block">

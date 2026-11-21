@@ -48,3 +48,7 @@ body{background:var(--dbs-canvas);color:var(--hub-ink)}
 .upd-fail{border:1px solid #f3b9b9;background:#fff3f3;color:#8a1c1c}
 @media(max-width:639px){.upd{padding:20px}.upd-top{flex-direction:column;gap:12px}.upd-steps{grid-template-columns:1fr;gap:12px}.upd-step{flex-direction:row;align-items:center;gap:12px;font-size:13px}}
 @media(prefers-reduced-motion:reduce){.upd-step.is-now .upd-dot{animation:none}.upd-bar>span{transition:none}}
+
+/* Login: same navy canvas as the sidebar, with the DBS mark. */
+.login-bg{background:radial-gradient(ellipse at 0 0,#1746ff33,transparent 45%),radial-gradient(ellipse at 100% 100%,#0a1f7a70,transparent 50%),#0b0d19}
+.login-bg .brand-mark{display:grid;place-items:center;color:#fff;width:44px;height:44px;font-size:20px}
