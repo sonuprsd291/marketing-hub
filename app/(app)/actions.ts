@@ -1,6 +1,7 @@
 "use server";
 
 import { businessTypeSchema, reportingSchema } from "@/lib/client-reporting";
+import { parseWebsiteType } from "@/lib/website-type";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
@@ -96,6 +97,7 @@ export async function saveClient(fd: FormData) {
     businessType: businessType.data!,
     reporting: reporting.data!,
     website: str(fd, "website"),
+    websiteType: parseWebsiteType(str(fd, "websiteType")),
     sitemapUrl: sitemapRaw,
     industry: str(fd, "industry"),
     contactName: str(fd, "contactName"),

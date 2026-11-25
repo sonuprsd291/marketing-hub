@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { UserRole } from "../permissions";
 import type { BusinessType, ReportingConfig } from "../client-reporting";
+import type { WebsiteType } from "../website-type";
 import {
   pgTable,
   uuid,
@@ -49,6 +50,8 @@ export const clients = pgTable("clients", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
   website: text("website"),
+  /** Platform the client's website runs on; null = not set. */
+  websiteType: text("website_type").$type<WebsiteType>(),
   sitemapUrl: text("sitemap_url"),
   industry: text("industry"),
   businessType: text("business_type").$type<BusinessType>().notNull().default("lead_gen"),

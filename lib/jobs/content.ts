@@ -4,6 +4,8 @@ import { aiJson, brandContext } from "../ai";
 import { isConfigured, getSetting } from "../settings";
 import { clientImpressionAnomaly } from "../seo-anomaly-db";
 import { adDataFacts, DATA_RULES } from "../ad-data";
+import { completedCtrPages } from "../ctr-done";
+import { pageKey } from "../ctr-helpers";
 
 /** Max open (new) ideas per client so triage stays possible. */
 export const MAX_OPEN_IDEAS = 15;
@@ -40,7 +42,9 @@ export async function generateContentIdeas(clientId: string) {
   if (!c) throw new Error("Client not found");
   const anomaly = await clientImpressionAnomaly(c.id).catch(() => null);
   const { ctrFixes: rawCtr, striking, declining } = await seoOpportunities(c.id);
-  const ctrFixes = anomaly?.spike ? [] : rawCtr; // CTR is unreliable while impressions are inflated
+  // Pages whose title/description work is already done are not suggested again.
+  const completed = await completedCtrPages(c.id);
+  const ctrFixes = anomaly?.spike ? [] : rawCtr.filter((p) => !completed.has(pageKey(p.page))); // CTR is unreliable while impressions are inflated
   if (!ctrFixes.length && !striking.length && !declining.length) return 0;
 
   let ideas: AiIdeas;
@@ -103,7 +107,7 @@ ${declining.map((p) => `${p.page} | ${p.clicks} | ${p.prevClicks}`).join("\n") |
     });
   }
   for (const f of anomaly?.spike ? [] : ideas.ctrFixes ?? []) {
-    if (taken.has(`ctr_fix:${f.page}`) || !claimPage(f.page)) continue;
+    if (completed.has(pageKey(f.page)) || taken.has(`ctr_fix:${f.page}`) || !claimPage(f.page)) continue;
     const stat = ctrFixes.find((p) => p.page === f.page);
     rows.push({
       clientId: c.id,
