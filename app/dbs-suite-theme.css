@@ -1,0 +1,106 @@
+/* DBS Easy Suite look: royal blue on cool greys, navy sidebar, soft cards, white-pill tabs.
+   Loaded last so it overrides the older dbs-brand.css electric-blue layer. */
+:root{--dbs-blue:#2563eb;--dbs-blue-hover:#1d4ed8;--dbs-navy:#0b1b3a;--dbs-ice:#eef3fd;--dbs-canvas:#f7f8fb;
+--hub-ink:#0f172a;--hub-muted:#5f6b85;--hub-line:#e8ebf2;--hub-accent:#2563eb;
+--shadow-card:0 1px 2px rgb(16 24 40 / .04),0 4px 16px -8px rgb(16 24 40 / .08);
+--shadow-lift:0 16px 32px -12px rgb(30 64 175 / .18),0 4px 10px -4px rgb(16 24 40 / .08);
+--page-glow:radial-gradient(900px 380px at 85% -160px,rgb(59 130 246 / .10),transparent 70%),radial-gradient(700px 300px at 0% -120px,rgb(99 102 241 / .06),transparent 70%)}
+
+body{background:#f7f8fb;color:#0f172a;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+h1,h2,h3,h4{font-family:var(--font-heading)}
+::selection{background:#bfd6fe;color:#1e3a8a}
+:focus-visible{outline:3px solid #3b82f6;outline-offset:3px}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
+
+/* Navy sidebar */
+.hub-sidebar{background:linear-gradient(180deg,#0d2149 0%,#0b1b3a 55%);border-right-color:#ffffff14}
+.client-switcher{border-color:#ffffff14;background:#ffffff12}
+.client-switcher select option{color:#0f172a}
+.nav-group-label{color:#9aa8c7}
+.nav-item{color:#c3cde4;border-radius:10px}
+.nav-item:hover{background:#ffffff12;color:#fff}
+.nav-item[aria-current=page]{background:#ffffff24;color:#fff;box-shadow:none}
+.nav-item[aria-current=page]:before{background:linear-gradient(180deg,#60a5fa,#3b82f6);box-shadow:0 0 12px rgb(96 165 250 / .7)}
+.nav-item span:last-child:not(.flex-1){background:#ffffff1c;color:#e7ecf7}
+.channel-nav>summary{color:#c3cde4}
+.channel-nav.channel-active>summary{background:#3b82f633;color:#fff}
+.channel-submenu{border-left-color:#ffffff1f}
+.channel-submenu a{color:#b4c0da}
+.channel-submenu a[aria-current=page]{background:#2563eb;color:#fff;box-shadow:0 4px 16px #2563eb40}
+.channel-submenu a:hover{background:#ffffff14;color:#fff}
+.sidebar-add{border-color:#ffffff30;background:#ffffff0a;color:#c3cde4}
+.sidebar-add:hover{background:#ffffff18;border-color:#93bbfd;color:#fff}
+.brand-mark,.login-bg .brand-mark{background:linear-gradient(180deg,#3b82f6,#2563eb);box-shadow:0 6px 22px #2563eb55,inset 0 1px #ffffff36}
+.brand-title span{color:#bfd6fe;border-color:#93bbfd40;background:#3b82f61c}
+.account-avatar{background:#3b82f629;border-color:#93bbfd55;color:#dbe8fe}
+.login-bg{background:radial-gradient(ellipse at 0 0,#3b82f633,transparent 45%),radial-gradient(ellipse at 100% 100%,#1e3a8a70,transparent 50%),#0b1b3a}
+
+/* Page + topbar */
+.hub-main{background:var(--page-glow) no-repeat}
+.hub-topbar{background:#ffffffee;border-bottom-color:#e8ebf2;box-shadow:none}
+.topbar-breadcrumb>span:last-child{color:#0f172a}
+.workspace-avatar{background:#eef3fd;border-color:#dbe8fe;color:#2563eb}
+.notification-button span{background:#2563eb}
+.icon-button:hover{background:#eef3fd;color:#2563eb}
+.page-eyebrow{color:#2563eb}
+.page-heading h1{font-weight:800;letter-spacing:-.025em;color:#0f172a}
+.page-heading p{color:#5f6b85}
+
+/* Buttons */
+.btn-primary{background:linear-gradient(180deg,#3b82f6,#2563eb);border-color:#2563eb;box-shadow:0 1px 2px rgb(37 99 235 / .3),inset 0 1px 0 rgb(255 255 255 / .14)}
+.btn-primary:hover{background:linear-gradient(180deg,#2f74ec,#1d4ed8);border-color:#1d4ed8;box-shadow:0 6px 16px -6px rgb(37 99 235 / .65),inset 0 1px 0 rgb(255 255 255 / .14)}
+.btn{border-color:#dfe4ee;color:#334155}
+.btn:hover{background:#eef3fd;border-color:#bfd6fe;color:#1d4ed8}
+.link{color:#2563eb}.link:hover{color:#1d4ed8}
+.btn:active,.btn-primary:active,button:not(:disabled):active{transform:scale(.97)}
+
+/* Inputs: calm border, blue halo */
+.input{border-color:#dfe4ee;border-radius:10px}
+.input:focus,input:focus-visible,select:focus-visible,textarea:focus-visible{border-color:#3b7cf6;box-shadow:0 0 0 3px rgb(59 124 246 / .18)}
+.input[type=checkbox],input[type=checkbox],input[type=radio]{accent-color:#2563eb}
+.label{color:#334155}
+
+/* Cards */
+.hub-card,.portfolio-card,.rule-card,.date-toolbar{border-color:#e8ebf2;border-radius:14px;box-shadow:var(--shadow-card)}
+.card-heading{background:#fff;border-bottom-color:#eef0f6}
+.card-heading h2{color:#0f172a}
+.portfolio-card:hover,.stat-card:hover{border-color:#bfd6fe;box-shadow:var(--shadow-lift);transform:translateY(-2px)}
+.stat-card{--stat-accent:#2563eb;--stat-tint:#eef3fd;border-color:#e8ebf2;background:#fff;box-shadow:var(--shadow-card)}
+.stat-card:nth-child(4n+2){--stat-accent:#059669;--stat-tint:#e6f8ef}
+.stat-card:nth-child(4n+3){--stat-accent:#d97706;--stat-tint:#fff4e0}
+.stat-card:nth-child(4n+4){--stat-accent:#7c3aed;--stat-tint:#f1ebff}
+.stat-label{color:#5f6b85}.stat-value{color:#0f172a}
+.data-table thead{background:#f7f8fb}.data-table th{color:#5f6b85}
+.data-table tbody tr:hover{background:#f3f6fd}
+.empty-icon{background:linear-gradient(180deg,#eef4ff,#e3ecff);border-color:#dbe8fe;color:#2563eb}
+
+/* Banners keep the dark hero look, now on suite navy/blue */
+.overview-banner,.rules-intro{border-color:#1e40af;background:radial-gradient(ellipse at 95% 10%,#3b82f680,transparent 58%),linear-gradient(115deg,#0d2149,#1e3a8a)}
+.overview-banner .btn-primary{color:#2563eb}
+.upd{border-color:#1e40af;background:radial-gradient(ellipse at 95% 0,#3b82f680,transparent 58%),linear-gradient(115deg,#1e3a8a,#0d2149 70%,#0b1b3a)}
+.upd-bar>span{background:linear-gradient(90deg,#3b82f6,#bfd6fe)}
+.upd-step.is-now .upd-dot{background:#2563eb}
+.upd-ok{background:linear-gradient(135deg,#eef3fd,#f7faff);color:#1e3a8a;border-color:#bfd6fe}
+
+/* Settings tabs and segmented controls: white pill on a soft track */
+.settings-workspace{--settings-accent:#2563eb;--settings-border:#e8ebf2}
+.settings-navigation nav a.active{background:#2563eb;border-color:#2563eb;box-shadow:0 4px 12px #2563eb33}
+.settings-navigation nav a:hover:not(.active){background:#eef3fd;color:#2563eb}
+.view-toggle{background:#eef2f8}.view-toggle button[aria-pressed=true]{color:#2563eb;background:#fff;box-shadow:0 1px 3px rgb(16 24 40 / .12)}
+[role=tablist]{background:#f0f2f7;border-color:transparent}
+[role=tablist] [aria-selected=true]{background:#fff;color:#0f172a;box-shadow:0 1px 3px rgb(16 24 40 / .12)}
+
+/* Misc blue accents */
+.date-toolbar-icon,.portfolio-avatar,.platform-icon,.manual-task-panel,.client-field,.role-notice{background:#eef3fd;border-color:#dbe8fe;color:#2563eb}
+.date-controls>select,.custom-date-panel>summary{background:#f3f6fd;border-color:#dbe8fe;color:#1e40af}
+.coverage-dot,.overview-period>span:first-child{background:#2563eb}
+.rules-metrics strong,.ctr-benchmarks strong,.analysis-details{color:#2563eb}
+.rule-type.fixed{background:#eef3fd;color:#2563eb}
+.rule-card[open]{border-color:#bfd6fe}.rule-card[open]>summary{background:#f3f6fd}
+.business-option.selected,.report-option.selected{background:#eef3fd;border-color:#93bbfd;box-shadow:0 0 0 1px #2563eb14}
+.onboarding-step.current{background:#eef3fd;color:#2563eb}.current .step-number{background:#2563eb;border-color:#2563eb}
+.channel-workflow .current{color:#2563eb;background:#eef3fd}
+.command-result:hover,.command-result:focus{background:#eef3fd;color:#2563eb}
+.calendar-day:first-child{background:#eef3fd;border-color:#93bbfd}
+
+@media (prefers-reduced-motion:reduce){.btn:active,.btn-primary:active,button:active,.stat-card:hover,.portfolio-card:hover{transform:none}}

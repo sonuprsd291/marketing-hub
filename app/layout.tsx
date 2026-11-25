@@ -7,6 +7,7 @@ import "./settings-workspace.css";
 import "./dbs-brand.css";
 import "./select.css";
 import "./social-insights.css";
+import "./dbs-suite-theme.css";
 
 export const metadata: Metadata = {
   title: { default: "Marketing Hub · DBS", template: "%s · Marketing Hub" },
@@ -17,11 +18,19 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "Marketing Hub", statusBarStyle: "black-translucent" },
 };
 
-export const viewport: Viewport = { themeColor: "#1746ff" };
+export const viewport: Viewport = { themeColor: "#2563eb" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className="h-full">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap"
+          rel="stylesheet"
+        />
+      </head>
       <body className="min-h-full">{children}</body>
     </html>
   );
