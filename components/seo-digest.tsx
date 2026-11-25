@@ -10,7 +10,7 @@ type Outcome = { verdict: string; before: { clicks: number; ctr: number }; after
 
 /** What changed and what it did: shipped work, measured results and what is waiting for approval. */
 export async function SeoDigest({ clientId }: { clientId?: string }) {
-  const week = new Date(Date.now() - 7 * 86400000);
+  const week = new Date(new Date().getTime() - 7 * 86400000);
   const scope = clientId ? eq(contentIdeas.clientId, clientId) : undefined;
   const rows = await db.select().from(contentIdeas).where(and(scope, inArray(contentIdeas.type, ["ctr_fix", "refresh", "blog"]))).orderBy(desc(contentIdeas.createdAt)).limit(400);
   const waiting = rows.filter((r) => r.status === "new").length;

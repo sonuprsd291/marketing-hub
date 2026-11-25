@@ -4,9 +4,12 @@ import { X } from "lucide-react";
 
 /** Result banner for server actions: dismissible, success auto-hides, and the message is removed from the address so a refresh does not repeat it. */
 export function FlashView({ ok, error }: { ok?: string; error?: string }) {
+  const message = `${ok ?? ""}|${error ?? ""}`;
   const [open, setOpen] = useState(true);
+  const [shown, setShown] = useState(message);
+  // A new message re-opens the banner (state derived during render, not in an effect).
+  if (shown !== message) { setShown(message); setOpen(true); }
   useEffect(() => {
-    setOpen(true);
     const url = new URL(window.location.href);
     if (url.searchParams.has("ok") || url.searchParams.has("error")) {
       url.searchParams.delete("ok"); url.searchParams.delete("error");
