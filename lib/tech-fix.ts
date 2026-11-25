@@ -11,6 +11,7 @@ import { gscSubmitSitemap } from "./integrations/google";
 import { getConnection, wordpressFor } from "./site-connections";
 import { applySeoToSite } from "./seo-publish";
 import { fetchSitemapUrls, sitemapList } from "./sitemap";
+import { safeFetch } from "./safe-fetch";
 
 const planSchema = z.object({ steps: z.array(z.string().min(3).max(300)).min(1).max(6), title: z.string().max(70).optional(), description: z.string().max(320).optional(), redirectTo: z.string().max(500).optional() });
 
@@ -70,7 +71,7 @@ export async function fixImageAlt(c: Client, issue: SeoIssue) {
   const conn = await getConnection(c.id, "wordpress");
   if (!conn) throw new Error("Connect this client's WordPress site first.");
   const wp = wordpressFor(conn);
-  const res = await fetch(issue.url, { headers: { "user-agent": "MarketingHubAudit/1.0" }, signal: AbortSignal.timeout(15000) });
+  const res = await safeFetch(issue.url, { headers: { "user-agent": "MarketingHubAudit/1.0" }, signal: AbortSignal.timeout(15000) });
   const html = await res.text();
   const title = /<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(html)?.[1]?.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() ?? "";
   const missing = [...html.matchAll(/<img\b[^>]*>/gi)].map((m) => m[0]).filter((t) => !/\balt\s*=\s*["'][^"']+["']/i.test(t)).map((t) => /\bsrc\s*=\s*["']([^"']+)["']/i.exec(t)?.[1]).filter((x): x is string => Boolean(x)).slice(0, 12);

@@ -24,6 +24,7 @@ generates content tasks and publishes posts on schedule. You approve; it does th
 |---|---|---|
 | `daily` | 07:00 | Sync GSC, GA4, Meta Ads, Google Ads for every active client → run alert checks → email you the digest |
 | `publish` | every 15 min | Publish approved posts whose time has come |
+| `editorial` | every 15 min | Generate planned articles, deliver scheduled website drafts, weekly CTR suggestions (never publishes live) |
 | `weekly` | Mon 09:00 | Weekly report per client (auto-sent or queued for approval) + new SEO content tasks |
 | `monthly` | 1st, 09:00 | Last month's report per client |
 
@@ -100,13 +101,14 @@ pm2 start "npm start" --name marketing-hub
 crontab -e    # paste the lines shown on the app's Automation page
 ```
 
-**Vercel** also works (`vercel.json` defines the crons; use a hosted Postgres like Neon).
+**Vercel** also works (`vercel.json` defines the crons; use a hosted Postgres like Neon). Vercel schedules are in **UTC**: `30 1 * * *` is 07:00 IST. The bundled Docker cron uses the server `TZ` instead, so check which one your deployment uses.
 
 ## Useful commands
 
 | Command | |
 |---|---|
-| `npm run create-user -- email 'password' "Name"` | Add a teammate / reset a password |
+| `npm run create-user -- email 'password' "Name"` | Add a teammate / reset a password from the server (use this if email isn't set up) |
+| `npm test` | Run all `scripts/test-*.mjs` checks (also run by CI) |
 | `npm run db:generate` | Create a migration after editing `lib/db/schema.ts` |
 | `npm run db:migrate` | Apply migrations |
 | `curl -H "Authorization: Bearer $CRON_SECRET" $APP_URL/api/cron/daily` | Trigger a job manually |
@@ -173,3 +175,10 @@ The article studio uses three focused tabs: Topics, Drafts and Schedule. Existin
 ### Article originality policy
 
 Related topics, shared keywords and AI similarity opinions do not block drafting or website draft delivery. Existing published articles provide context for new audiences, questions, use cases and buying stages. "Write article with AI" remains the main action; related reading and refreshing are optional. Only an exact normalized published title or substantial copied body text (80% of the proposed article's five-word shingles, for articles of 100+ words) blocks the new copy. A small quotation in a longer original article is not treated as a duplicate of the shorter source. Incomplete website coverage is informational, not a lockout. Old broad AI classifications are discarded. Human review is still required.
+
+## Sign-in security
+
+- **Forgot password:** the login page links to `/forgot-password`. It emails a single-use link (valid 1 hour) and signs out every other session when the password changes. It needs email delivery configured in Settings and `APP_URL` set; if email isn't configured, use `npm run create-user -- email 'new password'` on the server.
+- **Rate limiting:** failed logins and reset requests are counted in Postgres (5 per account, 20 per IP, per 15 minutes), so restarts don't clear them. Set `TRUSTED_PROXY_HOPS` to the number of reverse proxies in front of the app (default 1) so the real visitor IP is used.
+- **First admin:** `ADMIN_EMAIL` / `ADMIN_PASSWORD` only create the very first owner. The password must be 12+ characters and cannot be `change-me`.
+- **Outbound fetches:** pages the app reads from client websites (audits, sitemaps, CTR/refresh, repurpose-from-URL) are refused if they resolve to localhost, private networks or cloud metadata addresses.

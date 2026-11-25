@@ -1,4 +1,5 @@
 import 'server-only';
+import {safeFetch} from './safe-fetch';
 import {and,eq,gte,lt} from 'drizzle-orm';
 import {db,clients,contentIdeas,ctrAutomations,ctrAutoRuns,type Client} from './db';
 import {automationDue,editorialError,localDay,shiftDay} from './editorial-policy';
@@ -12,7 +13,7 @@ const decode=(v:string)=>v.replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(
 /** Reads the public page's current title, description and visible text. Same-client HTTPS pages only. */
 export async function readPageSnippet(c:Pick<Client,'website'|'gscSiteUrl'>,page:string){
  const url=clientPage(c,page);
- const res=await fetch(url,{signal:AbortSignal.timeout(15000),headers:{'user-agent':'MarketingHubCTR/1.0'}});
+ const res=await safeFetch(url,{signal:AbortSignal.timeout(15000),headers:{'user-agent':'MarketingHubCTR/1.0'}});
  if(!res.ok)throw new Error('PAGE_UNREADABLE');
  clientPage(c,res.url);
  const html=(await res.text()).slice(0,400000);

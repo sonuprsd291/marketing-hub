@@ -1,11 +1,12 @@
+import Link from "next/link";
 import { PasswordInput } from "@/components/password-input";
 import { login } from "./actions";
 import { SubmitButton } from "@/components/client-widgets";
 
 export const dynamic = "force-dynamic";
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  const { error } = await searchParams;
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
+  const { error, ok } = await searchParams;
   return (
     <div className="login-bg flex min-h-screen flex-col items-center justify-center gap-6 px-4">
       <div className="flex items-center gap-3 text-white">
@@ -15,6 +16,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <form action={login} className="w-full max-w-sm rounded-2xl bg-white p-8 shadow-xl">
         <div className="page-eyebrow">Welcome back</div>
         <h1 className="mt-1 text-xl font-semibold">Sign in</h1>
+        {ok && <p className="mt-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">{ok}</p>}
         {error && <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         <label className="mt-5 block">
           <span className="label">Email</span>
@@ -27,6 +29,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <SubmitButton className="btn-primary mt-6 w-full" pendingText="Signing in…">
           Sign in
         </SubmitButton>
+        <Link href="/forgot-password" className="link mt-4 block text-center text-sm">Forgot password?</Link>
       </form>
     </div>
   );

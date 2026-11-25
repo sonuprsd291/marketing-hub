@@ -7,5 +7,5 @@ COPY . .
 RUN npm run build
 ENV NODE_ENV=production PORT=3000
 EXPOSE 3000
-# Apply DB migrations, then start
-CMD ["sh", "-c", "npx drizzle-kit migrate && npx next start -p ${PORT}"]
+# Apply DB migrations with the project migrator (same one the VPS compose uses), then start
+CMD ["sh", "-c", "node scripts/migrate.mjs && npx next start -p ${PORT}"]

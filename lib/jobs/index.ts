@@ -16,6 +16,7 @@ import { measureSocialOutcomes } from "../social-outcomes";
 import { measurePaidOutcomes } from "../paid-outcomes";
 import { publishDuePosts } from "./social";
 import { sendEmail } from "../email";
+import { escapeHtml } from "../html";
 import { getSetting, SETTING_KEYS, isConfigured, agencyName } from "../settings";
 
 export const JOBS = {
@@ -53,13 +54,13 @@ async function emailAlertDigest(items: { client: string; alert: Alert }[]) {
   const rows = items
     .map(
       ({ client, alert }) =>
-        `<tr><td style="padding:8px;border-top:1px solid #eee"><strong>${client}</strong></td><td style="padding:8px;border-top:1px solid #eee;color:${alert.severity === "critical" ? "#dc2626" : "#d97706"}">${alert.severity}</td><td style="padding:8px;border-top:1px solid #eee">${alert.message}</td></tr>`,
+        `<tr><td style="padding:8px;border-top:1px solid #eee"><strong>${escapeHtml(client)}</strong></td><td style="padding:8px;border-top:1px solid #eee;color:${alert.severity === "critical" ? "#dc2626" : "#d97706"}">${escapeHtml(alert.severity)}</td><td style="padding:8px;border-top:1px solid #eee">${alert.message}</td></tr>`,
     )
     .join("");
   await sendEmail({
     to,
     subject: `⚠️ ${items.length} marketing alert${items.length > 1 ? "s" : ""} need attention`,
-    html: `<div style="font-family:Arial,sans-serif"><h2>${await agencyName()} — daily alerts</h2><table style="border-collapse:collapse;font-size:14px">${rows}</table><p><a href="${process.env.APP_URL ?? ""}/alerts">Open alerts</a></p></div>`,
+    html: `<div style="font-family:Arial,sans-serif"><h2>${escapeHtml(await agencyName())} — daily alerts</h2><table style="border-collapse:collapse;font-size:14px">${rows}</table><p><a href="${process.env.APP_URL ?? ""}/alerts">Open alerts</a></p></div>`,
   });
 }
 
