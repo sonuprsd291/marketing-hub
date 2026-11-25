@@ -2,6 +2,7 @@
 
 import { businessTypeSchema, reportingSchema } from "@/lib/client-reporting";
 import { parseWebsiteType } from "@/lib/website-type";
+import { parseBusinessProfile } from "@/lib/business-profile";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
@@ -105,6 +106,7 @@ export async function saveClient(fd: FormData) {
     currency: (str(fd, "currency") ?? "INR").toUpperCase(),
     brandVoice: str(fd, "brandVoice"),
     goals: str(fd, "goals"),
+    businessProfile: parseBusinessProfile((n) => fd.get(n)),
     gscSiteUrl: str(fd, "gscSiteUrl"),
     ga4PropertyId: str(fd, "ga4PropertyId")?.replace(/^properties\//, "") ?? null,
     metaAdAccountId: str(fd, "metaAdAccountId")?.replace(/^act_/, "") ?? null,
