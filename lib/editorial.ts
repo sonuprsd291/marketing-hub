@@ -8,7 +8,7 @@ import {aiJson,brandContext} from './ai';
 import {seoForRange} from './range-details';
 import {articleToHtml} from './article-html';
 import {sendArticle} from './site-connections';
-import {CONTENT_STANDARD,articleOutput,automationDue,internalUrls,localDay,monday,restrictLinks,shiftDay,scheduledInstant,editorialError} from './editorial-policy';
+import {CONTENT_STANDARD,articleOutput,articleQuality,automationDue,internalUrls,localDay,monday,restrictLinks,shiftDay,scheduledInstant,editorialError} from './editorial-policy';
 import {runCtrAutomation} from './ctr-automation';
 import {gscQuery} from './integrations/google';
 import {findCoverage,coveredQueries,type PageQuery} from './cannibalization';
@@ -37,7 +37,7 @@ export async function discoverEditorial(c:Client,weekStart:string,focus:string,c
  const values=result.topics.slice(0,count).map((topic,index)=>({clientId:c.id,title:topic.title,brief:topic.brief,keywords:topic.keywords,weekStart,status:'topic',occurrence:occurrence?`${occurrence}:${index}`:null,data:{duplicateReview:duplicateReviews[index],coverage:findCoverage([topic.query??'',...topic.keywords].filter(Boolean),pageQueries),source:'ai',reason:topic.reason,evidence:{period:evidence.period,fetchedAt:evidence.fetchedAt,notice:evidence.notice,...(topic.query&&known.has(topic.query)?{query:known.get(topic.query)}:{})},urls:evidence.urls}}));
  return db.insert(editorialEntries).values(values).onConflictDoNothing().returning();
 }
-const ARTICLE_PROMPT=`You are a senior SEO, AEO (answer engine) and GEO (generative engine) content writer. Write the best possible article for the given topic as JSON: {title,seoTitle,metaDescription,slug,article}. article is Markdown with no H1 (the website supplies the title). metaDescription 120-160 characters, specific and benefit-led; slug lowercase hyphenated.\n\n${CONTENT_STANDARD}`;
+const ARTICLE_PROMPT=`You are a senior SEO, AEO (answer engine) and GEO (generative engine) content writer. Write the best possible article for the given topic as JSON: {title,seoTitle,metaDescription,slug,article,factsNeeded}. article is Markdown with no H1 (the website supplies the title). metaDescription 120-160 characters, specific and benefit-led; slug lowercase hyphenated. The title must contain the primary keyword and promise something specific (never start with Navigating, Unlocking or Understanding). If the input contains revise, return the same article rewritten to fix every listed problem while keeping what already works.\n\n${CONTENT_STANDARD}`;
 export async function generateEditorial(id:string,clientId:string){
  const [entry]=await db.update(editorialEntries).set({status:'writing',error:null,updatedAt:new Date()}).where(and(eq(editorialEntries.id,id),eq(editorialEntries.clientId,clientId),inArray(editorialEntries.status,['topic','planned','review','error']))).returning();
  if(!entry)throw new Error('This article is already processing, scheduled or delivered. Refresh the page.');
@@ -51,10 +51,22 @@ export async function generateEditorial(id:string,clientId:string){
  const candidates=rankLinkCandidates([...sitemapUrls,...inventory.articles.map(a=>a.url)],c.website??'',[entry.title,...entry.keywords,entry.brief??''],30);
  evidence.urls=internalUrls([...candidates,...evidence.urls],c.website??'');
  const linkChoices=evidence.urls.map(url=>({url,about:tokens(decodeURIComponent(new URL(url).pathname)).join(' ')||'home'}));
- const result=articleOutput.parse(await aiJson(ARTICLE_PROMPT,JSON.stringify({business:brandContext(c),businessType:c.businessType,title:entry.title,keywords:entry.keywords,brief:entry.brief,internalLinkChoices:linkChoices,evidence:entry.data.evidence}),7000,{timeoutMs:240000,jsonSchema:z.toJSONSchema(articleOutput)}));
+ const input={business:brandContext(c),businessType:c.businessType,title:entry.title,primaryKeyword:entry.keywords[0]??null,keywords:entry.keywords,brief:entry.brief,internalLinkChoices:linkChoices,evidence:entry.data.evidence};
+ const began=Date.now();
+ let result=articleOutput.parse(await aiJson(ARTICLE_PROMPT,JSON.stringify(input),7000,{timeoutMs:240000,jsonSchema:z.toJSONSchema(articleOutput)}));
+ let quality=articleQuality(result.article),revised=false;
+ // One corrective pass when the draft is thin or generic. Skipped when the first call was slow, to stay inside the cron time budget.
+ if(quality.blocking&&Date.now()-began<110000){
+ try{
+ const second=articleOutput.parse(await aiJson(ARTICLE_PROMPT,JSON.stringify({...input,revise:{problems:quality.problems,previousArticle:result.article}}),7000,{timeoutMs:150000,jsonSchema:z.toJSONSchema(articleOutput)}));
+ const q2=articleQuality(second.article);
+ if(q2.problems.length<=quality.problems.length&&q2.words>=quality.words){result=second;quality=q2;revised=true;}
+ }catch{/* keep the first draft; the checks below still show its problems */}
+ }
+
  const article=restrictLinks(result.article,evidence.urls);
  const fullReview={...review,matches:[...new Map([...review.matches,...contentMatches(result.title,entry.keywords,article,inventory.articles)].map(m=>[m.url,m])).values()]};
- const [saved]=await db.update(editorialEntries).set({title:result.title,article,status:'review',error:null,data:{...entry.data,duplicateReview:fullReview,seoTitle:result.seoTitle,metaDescription:result.metaDescription,slug:result.slug,urls:evidence.urls,generatedAt:new Date().toISOString(),modelSource:'configured AI provider'},updatedAt:new Date()}).where(and(eq(editorialEntries.id,id),eq(editorialEntries.status,'writing'))).returning();
+ const [saved]=await db.update(editorialEntries).set({title:result.title,article,status:'review',error:null,data:{...entry.data,duplicateReview:fullReview,seoTitle:result.seoTitle,metaDescription:result.metaDescription,slug:result.slug,urls:evidence.urls,generatedAt:new Date().toISOString(),modelSource:'configured AI provider',factsNeeded:result.factsNeeded??[],quality:{problems:quality.problems,revised}},updatedAt:new Date()}).where(and(eq(editorialEntries.id,id),eq(editorialEntries.status,'writing'))).returning();
  if(!saved)throw new Error('Generation expired. Please retry.');
  return saved;
  }catch(e){await db.update(editorialEntries).set({status:'error',error:`${editorialError(e)} Your previous copy has been retained.`,updatedAt:new Date()}).where(and(eq(editorialEntries.id,id),eq(editorialEntries.status,'writing')));throw e;}
