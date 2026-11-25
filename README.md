@@ -182,3 +182,13 @@ Related topics, shared keywords and AI similarity opinions do not block drafting
 - **Rate limiting:** failed logins and reset requests are counted in Postgres (5 per account, 20 per IP, per 15 minutes), so restarts don't clear them. Set `TRUSTED_PROXY_HOPS` to the number of reverse proxies in front of the app (default 1) so the real visitor IP is used.
 - **First admin:** `ADMIN_EMAIL` / `ADMIN_PASSWORD` only create the very first owner. The password must be 12+ characters and cannot be `change-me`.
 - **Outbound fetches:** pages the app reads from client websites (audits, sitemaps, CTR/refresh, repurpose-from-URL) are refused if they resolve to localhost, private networks or cloud metadata addresses.
+
+### CTR Rewriter: target keyword, progress and history
+
+- **Target keyword (required):** pick the keyword a page is meant to rank for. It comes from the page's Search Console queries; keywords another page of the site already ranks for as well or better are flagged with a warning and are kept out of the AI's focus. Every title and every description must contain the exact phrase, enforced when options are generated (the AI is retried, then the request is refused) and again when you save an edited version. The weekly automation picks the top query that no other page owns.
+- **Mark as done:** a progress bar shows rewrites done vs in progress. Done rewrites move to **Completed rewrites** at the bottom, with before/after text, the metrics when suggested, and the measured 14- and 28-day results (CTR before vs after). Pages with a completed rewrite (or a completed title & meta task) are hidden from "Pages worth reviewing", the weekly automation and the daily SEO ideas. **Reopen** puts one back in progress and clears its results.
+- **Delete:** every saved or completed rewrite can be deleted (needs delete permission). Deleting a completed one removes its tracking and lets the page be suggested again; the automation's 60-day cooldown for that page still applies.
+
+### Website type
+
+Each client has a **Website type** (Custom, WordPress, WordPress & WooCommerce, Shopify) on the client form. It tailors the "how to apply this title and description" instructions, hides "Apply to Shopify" for non-Shopify clients, and is passed to the AI as context. Existing clients start as "Not set" and behave as before.

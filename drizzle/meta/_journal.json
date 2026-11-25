@@ -78,6 +78,13 @@
       "when": 1795360000000,
       "tag": "0010_auth_throttle_password_reset",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795450000000,
+      "tag": "0011_website_type",
+      "breakpoints": true
     }
   ]
 }

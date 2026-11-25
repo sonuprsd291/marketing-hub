@@ -1,5 +1,6 @@
 import { getAiProviders, providerReady, type AiProvider } from "./service-config";
 import { getSetting, setSetting } from "./settings";
+import { websiteTypeLabel } from "./website-type";
 
 type Opts = { json?: boolean; maxTokens?: number; timeoutMs?: number; jsonSchema?: Record<string,unknown> };
 const cooldown = new Map<string, number>();
@@ -98,10 +99,11 @@ export async function aiJson<T>(system: string, user: string, maxTokens = 2000, 
   return JSON.parse(start > 0 ? cleaned.slice(start) : cleaned) as T;
 }
 
-export const brandContext = (c: { name: string; industry?: string | null; brandVoice?: string | null; goals?: string | null; website?: string | null }) =>
+export const brandContext = (c: { name: string; industry?: string | null; brandVoice?: string | null; goals?: string | null; website?: string | null; websiteType?: string | null }) =>
   [
     `Brand: ${c.name}`,
     c.website && `Website: ${c.website}`,
+    websiteTypeLabel(c.websiteType) && `Website platform: ${websiteTypeLabel(c.websiteType)}`,
     c.industry && `Industry: ${c.industry}`,
     c.brandVoice && `Brand voice: ${c.brandVoice}`,
     c.goals && `Marketing goals: ${c.goals}`,
