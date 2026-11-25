@@ -1,12 +1,13 @@
 import 'server-only';
 import type {Client} from './db';
 import {clientPage} from './ctr-rewriter';
+import {safeFetch} from './safe-fetch';
 const ENT:Record<string,string>={amp:'&',quot:'"',apos:"'",lt:'<',gt:'>',nbsp:' ',ndash:'–',mdash:'—',rsquo:'’',lsquo:'‘',ldquo:'“',rdquo:'”',hellip:'…',rupee:'₹',copy:'©',reg:'®',trade:'™'};
 const decode=(v:string)=>v.replace(/&#x([0-9a-f]+);/gi,(_m,h)=>String.fromCodePoint(parseInt(h,16))).replace(/&#(\d+);/g,(_m,d)=>String.fromCodePoint(Number(d))).replace(/&([a-z]+);/gi,(m,n)=>ENT[n.toLowerCase()]??m);
 /** Reads a public page on this client's own website as Markdown-ish text (headings, paragraphs, list items). */
 export async function readPageMarkdown(c:Pick<Client,'website'|'gscSiteUrl'>,page:string,max=14000){
  const url=clientPage(c,page);
- const res=await fetch(url,{signal:AbortSignal.timeout(20000),headers:{'user-agent':'MarketingHubRefresh/1.0'}});
+ const res=await safeFetch(url,{signal:AbortSignal.timeout(20000),headers:{'user-agent':'MarketingHubRefresh/1.0'}});
  if(!res.ok)throw new Error('PAGE_UNREADABLE');
  clientPage(c,res.url);
  let html=(await res.text()).slice(0,600000);

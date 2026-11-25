@@ -6,6 +6,7 @@ import { analyzePage, duplicates, extract, robotsIssues, type Found } from "./te
 import { gscInspect, gscSitemaps } from "./integrations/google";
 import { getBingKey } from "./service-config";
 import { bingSites, matchSite, bingCrawlIssues } from "./integrations/bing";
+import { assertPublicUrl, safeFetch } from "./safe-fetch";
 
 const UA = { "user-agent": "MarketingHubAudit/1.0 (+technical SEO check)" };
 const MAX_PAGES = 120;
@@ -16,7 +17,7 @@ async function fetchPage(url: string, origin: string) {
   let current = url, hops = 0;
   for (; hops <= 5; hops++) {
     let res: Response;
-    try { res = await fetch(current, { redirect: "manual", headers: UA, signal: AbortSignal.timeout(12000), cache: "no-store" }); } catch { return { status: 0, hops, finalUrl: current, html: "", headerNoindex: false }; }
+    try { await assertPublicUrl(current); res = await fetch(current, { redirect: "manual", headers: UA, signal: AbortSignal.timeout(12000), cache: "no-store" }); } catch { return { status: 0, hops, finalUrl: current, html: "", headerNoindex: false }; }
     if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
       const next = new URL(res.headers.get("location")!, current).toString();
       if (!sameOrigin(next, origin) || !/^https?:/.test(next)) return { status: 200, hops: hops + 1, finalUrl: next, html: "", headerNoindex: false };
@@ -54,7 +55,7 @@ export type AuditResult = { pages: number; found: number; fixed: number; notes: 
 export async function auditSite(c: Client): Promise<AuditResult> {
   if (!c.website) throw new Error("Add the client's website first.");
   const started = new Date(), origin = new URL(c.website).origin, notes: string[] = [];
-  const robotsRes = await fetch(`${origin}/robots.txt`, { headers: UA, signal: AbortSignal.timeout(10000), redirect: "follow" }).catch(() => null);
+  const robotsRes = await safeFetch(`${origin}/robots.txt`, { headers: UA, signal: AbortSignal.timeout(10000) }).catch(() => null);
   const robots = robotsRes?.ok ? await robotsRes.text() : null;
   const sitemapUrls = await fetchSitemapUrls(origin, c.sitemapUrl).catch(() => []);
   const urls = [...new Set([origin + "/", ...sitemapUrls])].slice(0, MAX_PAGES);

@@ -1,16 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { JOBS, runJob, type JobName } from "@/lib/jobs";
+import { sameSecret } from "@/lib/auth";
 
 export const maxDuration = 300;
 
 async function handle(request: NextRequest, { params }: { params: Promise<{ job: string }> }) {
   const secret = process.env.CRON_SECRET;
   const auth = request.headers.get("authorization");
-  if (!secret || auth !== `Bearer ${secret}`) {
+  // Header-only secret, compared in constant time. GET stays enabled because Vercel Cron and the bundled curl cron use it.
+  if (!secret || secret.length < 16 || !auth || !sameSecret(auth, `Bearer ${secret}`)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   const { job } = await params;
-  if (!(job in JOBS)) return NextResponse.json({ error: `unknown job: ${job}` }, { status: 404 });
+  if (!Object.prototype.hasOwnProperty.call(JOBS, job)) return NextResponse.json({ error: `unknown job: ${job}` }, { status: 404 });
   const result = await runJob(job as JobName);
   return NextResponse.json({ job, ...result }, { status: result.status === "error" ? 500 : 200 });
 }

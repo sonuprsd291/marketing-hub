@@ -1,4 +1,5 @@
 /** Reads a website's sitemap so new articles can link to real, relevant pages. */
+import { safeFetch } from "./safe-fetch";
 
 export function parseSitemapXml(xml: string): { urls: string[]; sitemaps: string[] } {
   const urls: string[] = [], sitemaps: string[] = [];
@@ -50,7 +51,7 @@ const cache = new Map<string, { at: number; urls: string[] }>();
 
 async function get(url: string): Promise<string | null> {
   try {
-    const r = await fetch(url, { signal: AbortSignal.timeout(8000), headers: { "User-Agent": "MarketingHubBot/1.0" } });
+    const r = await safeFetch(url, { signal: AbortSignal.timeout(8000), headers: { "User-Agent": "MarketingHubBot/1.0" } });
     return r.ok ? (await r.text()).slice(0, 5_000_000) : null;
   } catch { return null; }
 }

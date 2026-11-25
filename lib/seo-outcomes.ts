@@ -15,16 +15,18 @@ async function pageStats(site: string, page: string, w: { start: string; end: st
 
 /** Measures finished SEO work 14 days after it was marked done. Safe to run daily. */
 export async function measureOutcomes(): Promise<number> {
-  const rows = await db.select().from(contentIdeas).where(and(eq(contentIdeas.status, "done"), inArray(contentIdeas.type, ["ctr_fix", "refresh"])));
+  const rows = await db.select().from(contentIdeas).where(and(eq(contentIdeas.status, "done"), inArray(contentIdeas.type, ["ctr_fix", "ctr_rewrite", "refresh"])));
   let n = 0;
   for (const idea of rows) {
-    const data = idea.data as { page?: string; doneAt?: string; outcome?: unknown; outcome28?: unknown };
-    if (!data.page || !data.doneAt) continue;
+    const data = idea.data as { page?: string; doneAt?: string; appliedAt?: string; outcome?: unknown; outcome28?: unknown };
+    // Rewrites marked applied before progress tracking existed only have appliedAt.
+    const doneAt = data.doneAt ?? (idea.type === "ctr_rewrite" ? data.appliedAt : undefined);
+    if (!data.page || !doneAt) continue;
     const c = await db.query.clients.findFirst({ where: eq(clients.id, idea.clientId) });
     if (!c?.gscSiteUrl) continue;
     for (const [key, days] of [["outcome", 14], ["outcome28", 28]] as const) {
       if ((data as Record<string, unknown>)[key]) continue;
-      const w = outcomeWindows(data.doneAt, new Date(), days);
+      const w = outcomeWindows(doneAt, new Date(), days);
       if (!w) continue;
       try {
         const [before, after] = await Promise.all([pageStats(c.gscSiteUrl, data.page, w.before), pageStats(c.gscSiteUrl, data.page, w.after)]);

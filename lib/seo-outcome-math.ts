@@ -5,8 +5,9 @@ export type Verdict = "improved" | "worse" | "no_change" | "not_enough_data";
 export function judgeOutcome(type: string, before: PageStats, after: PageStats): Verdict {
   if (before.impressions < 100 && after.impressions < 100) return "not_enough_data";
   const rel = (a: number, b: number) => (b === 0 ? (a > 0 ? 1 : 0) : (a - b) / b);
-  const delta = type === "ctr_fix" ? rel(after.ctr, before.ctr) : rel(after.clicks, before.clicks);
-  const threshold = type === "ctr_fix" ? 0.1 : 0.15;
+  const titleMeta = type === "ctr_fix" || type === "ctr_rewrite";
+  const delta = titleMeta ? rel(after.ctr, before.ctr) : rel(after.clicks, before.clicks);
+  const threshold = titleMeta ? 0.1 : 0.15;
   if (delta >= threshold) return "improved";
   if (delta <= -threshold) return "worse";
   return "no_change";

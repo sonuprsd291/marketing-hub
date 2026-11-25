@@ -1,13 +1,29 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { jwtVerify } from "jose";
 
-/** Optimistic auth check: bounce visitors without a session cookie to /login. */
-export function proxy(request: NextRequest) {
-  if (!request.cookies.has("mh_session")) {
+/**
+ * First-line auth check: visitors without a valid, unexpired session token are sent to /login.
+ * This checks the signature and expiry only. Pages and server actions still load the account from the
+ * database (getSession / requireUser / requirePermission), which is what enforces roles and revoked sessions.
+ */
+async function hasValidToken(token: string | undefined) {
+  const secret = process.env.AUTH_SECRET;
+  if (!token || !secret || secret.length < 16) return false;
+  try {
+    await jwtVerify(token, new TextEncoder().encode(secret), { algorithms: ["HS256"] });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function proxy(request: NextRequest) {
+  if (!(await hasValidToken(request.cookies.get("mh_session")?.value))) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/((?!login|join|api/cron|api/media|_next/static|_next/image|favicon.ico|icon|apple-icon|manifest.webmanifest|icon-).*)"],
+  matcher: ["/((?!login|forgot-password|reset-password|join|api/cron|api/media|_next/static|_next/image|favicon.ico|icon|apple-icon|manifest.webmanifest|icon-).*)"],
 };

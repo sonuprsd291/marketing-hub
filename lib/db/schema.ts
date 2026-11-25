@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { UserRole } from "../permissions";
 import type { BusinessType, ReportingConfig } from "../client-reporting";
+import type { WebsiteType } from "../website-type";
 import {
   pgTable,
   uuid,
@@ -49,6 +50,8 @@ export const clients = pgTable("clients", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
   website: text("website"),
+  /** Platform the client's website runs on; null = not set. */
+  websiteType: text("website_type").$type<WebsiteType>(),
   sitemapUrl: text("sitemap_url"),
   industry: text("industry"),
   businessType: text("business_type").$type<BusinessType>().notNull().default("lead_gen"),
@@ -411,3 +414,22 @@ export const ctrAutoRuns=pgTable('ctr_auto_runs',{
  error:text('error'),
  createdAt:timestamp('created_at',{withTimezone:true}).notNull().defaultNow(),
 },t=>[uniqueIndex('ctr_auto_runs_client_page_day').on(t.clientId,t.page,t.runDay),index('ctr_auto_runs_client_created').on(t.clientId,t.createdAt)]);
+
+// ─── Login protection and password reset ────────────────
+/** One row per failed login or password-reset request, used for rate limiting that survives restarts. */
+export const authAttempts = pgTable("auth_attempts", {
+  id: serial("id").primaryKey(),
+  kind: text("kind").$type<"login" | "reset">().notNull(),
+  key: text("key").notNull(),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [index("auth_attempts_lookup").on(t.kind, t.key, t.at)]);
+
+/** Single-use password reset links. Only a SHA-256 hash of the token is stored. */
+export const passwordResetTokens = pgTable("password_reset_tokens", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [index("password_reset_tokens_user").on(t.userId)]);

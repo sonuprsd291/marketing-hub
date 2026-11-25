@@ -8,6 +8,7 @@ import type { Client } from "@/lib/db";
 import type { googleAssets } from "@/lib/asset-discovery";
 import { BUSINESS_TYPES, REPORT_SECTIONS, reportingDefaults, reportingFor, type BusinessType, type ReportingConfig } from "@/lib/client-reporting";
 import { saveClient } from "@/app/(app)/actions";
+import { WEBSITE_TYPES } from "@/lib/website-type";
 import { Card, Field } from "./ui";
 import { SubmitButton } from "./client-widgets";
 
@@ -54,6 +55,7 @@ export function ClientOnboarding({client: c, assets}: {client?: Client; assets: 
       <Card title="Brand essentials"><div className="grid gap-4 sm:grid-cols-2">
         <Field label="Client / brand name"><input name="name" required defaultValue={c?.name} placeholder="Your client's brand" className="input"/></Field>
         <Field label="Website"><input name="website" type="url" defaultValue={c?.website??""} placeholder="https://example.com" className="input"/></Field>
+        <Field label="Website type" hint="What the site is built on. Used to tailor how SEO changes are applied (plugin fields, Shopify, or code)."><select name="websiteType" defaultValue={c?.websiteType??""} className="input"><option value="">Not set</option>{WEBSITE_TYPES.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></Field>
         <Field label="Sitemap URLs" hint="Optional. One per line. Used as the reference list of the latest pages for internal links, audits and drafts. A sitemap index is followed automatically. Leave empty to auto-detect."><textarea name="sitemapUrl" rows={3} defaultValue={c?.sitemapUrl??""} placeholder={"https://example.com/sitemap_index.xml\nhttps://blog.example.com/sitemap.xml"} className="input"/></Field>
         <Field label="Industry"><input name="industry" defaultValue={c?.industry??""} placeholder="Beauty, home, healthcare…" className="input"/></Field>
         <Field label="Reporting currency" hint="Match the currency of the connected accounts."><input name="currency" required pattern="[A-Za-z]{3}" maxLength={3} defaultValue={c?.currency??"INR"} className="input"/></Field>

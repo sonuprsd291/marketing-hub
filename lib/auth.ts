@@ -4,10 +4,13 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { eq, count, sql } from "drizzle-orm";
 import { db, users } from "./db";
 import { hasPermission, isRole, type Permission } from "./permissions";
 export const SESSION_COOKIE="mh_session";
+/** Constant-time string comparison (hashes first so lengths never leak). */
+export function sameSecret(a:string,b:string){return timingSafeEqual(createHash("sha256").update(a).digest(),createHash("sha256").update(b).digest());}
 const MAX_AGE=60*60*24*30;
 function secret(){const s=process.env.AUTH_SECRET;if(!s||s.length<16)throw new Error("AUTH_SECRET must be set (min 16 chars)");return new TextEncoder().encode(s);}
 export async function createSession(user:{id:string;email:string;sessionVersion?:number}) {
@@ -34,7 +37,9 @@ export async function verifyLogin(email:string,password:string){
   const user=await db.query.users.findFirst({where:sql`lower(${users.email}) = ${normalized}`});
   if(user){if(!user.active||!await bcrypt.compare(password,user.passwordHash))return null;await db.update(users).set({lastLoginAt:new Date()}).where(eq(users.id,user.id));return user;}
   const adminEmail=process.env.ADMIN_EMAIL?.trim().toLowerCase();
-  if(!adminEmail||normalized!==adminEmail||password!==process.env.ADMIN_PASSWORD)return null;
+  const adminPassword=process.env.ADMIN_PASSWORD??"";
+  // First-owner bootstrap only: needs the configured email, a matching strong password (never the example value).
+  if(!adminEmail||normalized!==adminEmail||!sameSecret(password,adminPassword)||adminPassword==="change-me"||adminPassword.length<12)return null;
   return db.transaction(async tx=>{
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('marketing-hub-first-owner'))`);
     const [{value:total}]=await tx.select({value:count()}).from(users);if(total!==0)return null;

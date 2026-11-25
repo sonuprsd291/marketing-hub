@@ -3,6 +3,7 @@ import { addDays } from "date-fns";
 import { db, clients, socialPosts, type Client, type SocialPost } from "../db";
 import { aiJson, brandContext } from "../ai";
 import { deleteMedia, mediaIdOf } from "../media";
+import { safeFetch } from "../safe-fetch";
 import { postIssuesFor, postIssues } from "../social-guard";
 import { blockerText, suggestSlot } from "../social-check";
 import { socialAutoOn } from "../social-settings";
@@ -14,7 +15,7 @@ export type Platform = (typeof PLATFORMS)[number];
 
 /** Fetch a page and reduce it to readable text for repurposing. */
 export async function fetchPageText(url: string) {
-  const res = await fetch(url, { headers: { "User-Agent": "MarketingHubBot/1.0" }, cache: "no-store" });
+  const res = await safeFetch(url, { headers: { "User-Agent": "MarketingHubBot/1.0" }, cache: "no-store" });
   if (!res.ok) throw new Error(`Could not fetch ${url} (${res.status})`);
   const html = await res.text();
   const title = /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1]?.trim() ?? "";

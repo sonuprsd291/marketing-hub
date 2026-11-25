@@ -17,6 +17,7 @@ import { TrendChart } from "@/components/charts";
 import { SubmitButton } from "@/components/client-widgets";
 import { CampaignTable } from "@/components/campaign-table";
 import { syncClientNow, createReport, generateIdeas } from "../../actions";
+import { websiteTypeLabel } from "@/lib/website-type";
 
 export default async function ClientPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   const c = await getClientOr404((await params).id);
@@ -55,7 +56,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
         description={
           <>
             {c.website && <a href={c.website} target="_blank" className="link">{c.website.replace(/^https?:\/\//, "")}</a>}
-            {c.website && " · "}Last synced {prettyDate(c.lastSyncedAt)} · {prettyRange(current)}
+            {c.website && " · "}{websiteTypeLabel(c.websiteType) && <>{websiteTypeLabel(c.websiteType)} site · </>}Last synced {prettyDate(c.lastSyncedAt)} · {prettyRange(current)}
           </>
         }
         actions={
