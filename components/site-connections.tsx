@@ -1,18 +1,22 @@
 import type { SiteConnection } from "@/lib/db";
 import { publicView } from "@/lib/site-connections";
 import { prettyDate } from "@/lib/dates";
+import { visibleProviders } from "@/lib/site-providers";
+import { websiteTypeLabel } from "@/lib/website-type";
 import { saveSiteConnection, removeSiteConnection } from "@/app/(app)/actions";
 import { Card, Badge, Field } from "./ui";
 import { SubmitButton } from "./client-widgets";
 import { PasswordInput } from "./password-input";
 
-export function SiteConnections({ clientId, connections }: { clientId: string; connections: SiteConnection[] }) {
+export function SiteConnections({ clientId, connections, websiteType }: { clientId: string; connections: SiteConnection[]; websiteType?: string | null }) {
   const find = (p: string) => {
     const c = connections.find((x) => x.provider === p);
     return c ? publicView(c) : null;
   };
   const shopify = find("shopify");
   const wp = find("wordpress");
+  const show = visibleProviders(websiteType, [shopify && "shopify", wp && "wordpress"].filter(Boolean) as ("shopify" | "wordpress")[]);
+  const typeLabel = websiteTypeLabel(websiteType);
 
   return (
     <div id="site-connections" className="mt-8 space-y-6">
@@ -23,7 +27,14 @@ export function SiteConnections({ clientId, connections }: { clientId: string; c
 
       <p className="text-xs text-gray-500">The dashboard currently shows GA4 purchase metrics. Store sales panels and report integration are a separate next step.</p>
 
-      <Card title="Shopify" actions={<Status c={shopify} />}>
+      {typeLabel && (
+        <p className="text-xs text-gray-500">
+          Website type: <strong>{typeLabel}</strong>.{" "}
+          {show.length === 0 ? "No store or CMS connection is needed for this type." : "Only the matching connection is shown."} Change the type in the client details above and save.
+        </p>
+      )}
+
+      {show.includes("shopify") && <Card title="Shopify" actions={<Status c={shopify} />}>
         <form action={saveSiteConnection} className="grid gap-4 md:grid-cols-2">
           <input type="hidden" name="clientId" value={clientId} />
           <input type="hidden" name="provider" value="shopify" />
@@ -51,9 +62,9 @@ export function SiteConnections({ clientId, connections }: { clientId: string; c
           </p>
         )}
         {shopify?.lastError && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{shopify.lastError}</p>}
-      </Card>
+      </Card>}
 
-      <Card title="WordPress / WooCommerce" actions={<Status c={wp} />}>
+      {show.includes("wordpress") && <Card title="WordPress / WooCommerce" actions={<Status c={wp} />}>
         <form action={saveSiteConnection} className="grid gap-4 md:grid-cols-2">
           <input type="hidden" name="clientId" value={clientId} />
           <input type="hidden" name="provider" value="wordpress" />
@@ -81,7 +92,7 @@ export function SiteConnections({ clientId, connections }: { clientId: string; c
           </p>
         )}
         {wp?.lastError && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{wp.lastError}</p>}
-      </Card>
+      </Card>}
     </div>
   );
 }
