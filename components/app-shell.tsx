@@ -63,7 +63,7 @@ export function AppShell({ children, options, selected, name, email, counts, rol
           <SidebarNav counts={badges} />
           <div className="sidebar-footer">
             <Can permission="manage_clients"><Link href="/clients/new" className="sidebar-add"><Plus size={16}/> Add client <ArrowUpRight size={14}/></Link></Can>
-            <div className="sidebar-account"><span className="account-avatar">{email.slice(0, 1).toUpperCase()}</span><div className="min-w-0"><p>{ROLE_LABEL[role]} account</p><span className="block truncate">{email}</span></div><form action={logout}><button aria-label="Sign out" title="Sign out"><LogOut size={15}/></button></form></div>
+            <div className="sidebar-account"><Link href="/settings?tab=account" className="sidebar-account-link" title="Account settings"><span className="account-avatar">{email.slice(0, 1).toUpperCase()}</span><div className="min-w-0"><p>{ROLE_LABEL[role]} account</p><span className="block truncate">{email}</span></div></Link><form action={logout}><button aria-label="Sign out" title="Sign out"><LogOut size={15}/></button></form></div>
           </div>
         </aside>
         <div className="hub-workspace" inert={open || undefined}>

@@ -12,3 +12,28 @@
 @media(prefers-reduced-motion:reduce){.rule-expand,.settings-navigation nav a{transition:none}}
 .client-rule-overrides{margin-top:28px;background:white;border:1px solid var(--settings-border);border-radius:12px;padding:22px}.client-rule-overrides h2{font-size:13px;font-weight:600;color:#5b6380}.client-rule-overrides>p{font-size:11px;line-height:1.9;color:#616984;margin:8px 0 18px}.client-rule-overrides table{min-width:720px;width:100%;text-align:left;border-collapse:collapse}.client-rule-overrides th{font-size:9px;letter-spacing:.04em;text-transform:uppercase;font-weight:500;color:#6e7690;padding:12px 10px;border-bottom:1px solid #e7eaf5}.client-rule-overrides td{padding:16px 10px;border-bottom:1px solid #eef1f8;font-size:11px;color:#5e6682;vertical-align:top}.client-rule-overrides td strong{font-size:11px;font-weight:600;color:#727d9f}.client-rule-overrides td span,.client-rule-overrides small{display:block;margin-top:5px;font-size:9px;color:#6f7790}.client-rule-overrides tr:last-child td{border-bottom:0}
 .settings-workspace,.settings-content{min-width:0}.client-rule-overrides .overflow-x-auto{position:relative;max-width:100%;overflow-x:auto}.client-rule-overrides th{position:relative}
+
+/* Grouped settings: side menu on desktop, scrolling chips on small screens */
+@media(min-width:1024px){
+.settings-workspace{display:grid;grid-template-columns:220px minmax(0,1fr);gap:36px;align-items:start}
+.settings-navigation{position:sticky;top:92px;margin:0;border:0}
+.settings-navigation .settings-context{flex-direction:column;align-items:flex-start;gap:4px;margin-bottom:16px}
+.settings-navigation nav{flex-direction:column;gap:18px;overflow:visible;white-space:normal}
+.settings-group{display:flex;flex-direction:column;gap:2px}
+.settings-group-label{font-size:10px;text-transform:uppercase;letter-spacing:.13em;font-weight:650;color:#8591ad;padding:0 12px 6px}
+.settings-navigation nav a{padding:9px 12px;border:0;border-radius:9px;font-size:13px}
+.settings-navigation nav a.active{background:#2563eb;color:#fff}
+.settings-navigation nav a:hover:not(.active){background:#eef3fd;color:#2563eb}
+}
+@media(max-width:1023px){
+.settings-navigation nav{align-items:center}
+.settings-group{display:flex;align-items:center;gap:8px}
+.settings-group-label{display:none}
+}
+.account-settings{display:grid;gap:24px;max-width:790px}
+.account-capabilities{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));font-size:13px}
+.account-capabilities li{display:flex;gap:9px;align-items:flex-start;color:#334155}
+.account-capabilities li>span:first-child{font-weight:700;color:#059669;width:14px;flex-shrink:0}
+.account-capabilities li.no{color:#8591ad}.account-capabilities li.no>span:first-child{color:#b3bccf}
+.sidebar-account-link{display:flex;align-items:center;gap:9px;min-width:0;flex:1;border-radius:10px}
+.sidebar-account-link:hover p{color:#fff}
