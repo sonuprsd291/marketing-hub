@@ -18,6 +18,7 @@ import { SubmitButton } from "@/components/client-widgets";
 import { CampaignTable } from "@/components/campaign-table";
 import { syncClientNow, createReport, generateIdeas } from "../../actions";
 import { websiteTypeLabel } from "@/lib/website-type";
+import { missingProfile, profileProgress } from "@/lib/business-profile";
 
 export default async function ClientPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   const c = await getClientOr404((await params).id);
@@ -49,8 +50,18 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
   const hasAds = Boolean(c.metaAdAccountId || c.googleAdsCustomerId);
   const nothingConnected = !c.gscSiteUrl && !c.ga4PropertyId && !hasAds;
 
+  const profileGaps = missingProfile(c.businessProfile), profileDone = profileProgress(c.businessProfile);
+
   return (
     <>
+      {profileGaps.length > 0 && (
+        <Can permission="manage_clients">
+          <div role="note" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            <strong>AI marketing profile is {profileDone.done} of {profileDone.total} complete.</strong> Articles, posts, ads and rewrites for this client will be generic until you add: {profileGaps.map((f) => f.label.toLowerCase()).join(", ")}.{" "}
+            <Link href={`/clients/${c.id}/edit`} className="link">Complete the profile</Link>
+          </div>
+        </Can>
+      )}
       <PageHeader
         title={c.name}
         description={

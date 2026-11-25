@@ -9,10 +9,12 @@ import type { googleAssets } from "@/lib/asset-discovery";
 import { BUSINESS_TYPES, REPORT_SECTIONS, reportingDefaults, reportingFor, type BusinessType, type ReportingConfig } from "@/lib/client-reporting";
 import { saveClient } from "@/app/(app)/actions";
 import { WEBSITE_TYPES } from "@/lib/website-type";
+import { PROFILE_FIELDS, profileProgress, type BusinessProfile } from "@/lib/business-profile";
 import { Card, Field } from "./ui";
 import { SubmitButton } from "./client-widgets";
 
-const steps = ["Business", "Reporting", "Connections", "Review"];
+const steps = ["Business", "Marketing profile", "Reporting", "Connections", "Review"];
+const LAST = steps.length - 1;
 const icons = {store: Store, target: Target, map: MapPin, briefcase: BriefcaseBusiness};
 export function ClientOnboarding({client: c, assets}: {client?: Client; assets: Awaited<ReturnType<typeof googleAssets>>}) {
   const [step, setStep] = useState(0);
@@ -22,24 +24,26 @@ export function ClientOnboarding({client: c, assets}: {client?: Client; assets: 
   const form = useRef<HTMLFormElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const th = c?.thresholds ?? {};
+  const [profile, setProfile] = useState<BusinessProfile>(c?.businessProfile ?? {});
+  const progress = profileProgress(profile);
   function move(next: number) {
     if (next > step) {
       const fields = form.current?.querySelectorAll<HTMLInputElement>(`[data-step="${step}"] input, [data-step="${step}"] select, [data-step="${step}"] textarea`);
       const invalid = [...(fields ?? [])].find(el => !el.checkValidity());
       if (invalid) { invalid.reportValidity(); return; }
-      if (step === 1 && !reporting.sections.length) return;
+      if (step === 2 && !reporting.sections.length) return;
     }
-    if (next === 3 && form.current) setReview(Object.fromEntries([...new FormData(form.current)].map(([k,v])=>[k,String(v)])));
+    if (next === LAST && form.current) setReview(Object.fromEntries([...new FormData(form.current)].map(([k,v])=>[k,String(v)])));
     setStep(next);
     requestAnimationFrame(() => heading.current?.focus());
   }
   function chooseBusiness(type: BusinessType) { setBusiness(type); setReporting({...reporting, sections: reportingDefaults(type).sections}); }
   const connected = ["gscSiteUrl", "ga4PropertyId", "metaAdAccountId", "googleAdsCustomerId", "facebookPageId", "instagramAccountId"].filter(k => review[k]);
   return <form ref={form} action={saveClient} noValidate className="space-y-6" onSubmit={event => {
-    if (step < 3) { event.preventDefault(); move(step + 1); return; }
+    if (step < LAST) { event.preventDefault(); move(step + 1); return; }
     const invalid = [...(form.current?.querySelectorAll<HTMLInputElement>("input,select,textarea") ?? [])].find(el=>!el.checkValidity());
     if (invalid) { event.preventDefault(); setStep(Number(invalid.closest<HTMLElement>("[data-step]")?.dataset.step ?? 0)); requestAnimationFrame(()=>invalid.reportValidity()); }
-    else if (!reporting.sections.length) { event.preventDefault();setStep(1); }
+    else if (!reporting.sections.length) { event.preventDefault();setStep(2); }
   }}>
     {c && <input type="hidden" name="id" value={c.id}/>}
     <input type="hidden" name="businessType" value={business}/>
@@ -47,7 +51,7 @@ export function ClientOnboarding({client: c, assets}: {client?: Client; assets: 
     <div className="onboarding-steps" aria-label="Client onboarding progress">
       {steps.map((label,i)=><button key={label} type="button" onClick={()=>move(i)} disabled={i>step} aria-current={step===i?"step":undefined} className={`onboarding-step ${step===i?"current":""}`}><span className="step-number">{i<step?<Check size={15}/>:i+1}</span><span>{label}</span></button>)}
     </div>
-    <div className="flex items-center justify-between"><div><p className="mb-1 text-[10px] font-semibold uppercase tracking-[.18em] text-indigo-500">Step {step+1} of 4</p><h2 ref={heading} tabIndex={-1} className="text-xl font-semibold outline-none">{["Start with the business", "Build the right report", "Connect your channels", "Ready for your workspace"][step]}</h2></div><span className="hidden text-xs text-slate-400 sm:block">{c?"Client preferences":"A workspace that fits your client"}</span></div>
+    <div className="flex items-center justify-between"><div><p className="mb-1 text-[10px] font-semibold uppercase tracking-[.18em] text-indigo-500">Step {step+1} of {steps.length}</p><h2 ref={heading} tabIndex={-1} className="text-xl font-semibold outline-none">{["Start with the business", "Teach the AI your business", "Build the right report", "Connect your channels", "Ready for your workspace"][step]}</h2></div><span className="hidden text-xs text-slate-400 sm:block">{c?"Client preferences":"A workspace that fits your client"}</span></div>
     <div data-step="0" hidden={step!==0} className="space-y-6">
       <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Business type">
         {BUSINESS_TYPES.map(type=>{const Icon=icons[type.icon];return <label key={type.id} className={`business-option ${business===type.id?"selected":""}`}><input type="radio" name="businessChoice" value={type.id} checked={business===type.id} onChange={()=>chooseBusiness(type.id)} className="sr-only"/><span className="workspace-avatar"><Icon size={18}/></span><span><span className="block text-sm font-semibold">{type.label}</span><span className="mt-1 block text-xs leading-relaxed text-slate-500">{type.detail}</span></span><span className="ml-auto text-indigo-500">{business===type.id&&<Check size={17}/>}</span></label>})}
@@ -64,6 +68,12 @@ export function ClientOnboarding({client: c, assets}: {client?: Client; assets: 
       </div></Card>
     </div>
     <div data-step="1" hidden={step!==1} className="space-y-6">
+      <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-4 text-xs leading-relaxed text-indigo-800"><Sparkles size={15} className="mb-2"/>Everything the AI writes, plans and automates for this client starts here. Be specific and factual: it will only state facts you supply, and anything missing gets marked for verification. <strong>{progress.done} of {progress.total} essentials filled in.</strong></div>
+      <Card title="Marketing profile"><div className="grid gap-4 sm:grid-cols-2">
+        {PROFILE_FIELDS.map(f=><div key={f.key} className={f.rows>=3?"sm:col-span-2":""}><Field label={`${f.label}${"essential" in f&&f.essential?" *":""}`} hint={f.hint}><textarea name={`profile_${f.key}`} rows={f.rows} maxLength={1200} value={profile[f.key]??""} onChange={e=>setProfile({...profile,[f.key]:e.target.value})} placeholder={f.placeholder} className="input"/></Field></div>)}
+      </div><p className="mt-3 text-xs text-slate-500">* Essential. You can save without them, but articles, posts, ads and rewrites will be more generic until they are filled in.</p></Card>
+    </div>
+    <div data-step="2" hidden={step!==2} className="space-y-6">
       <p className="text-sm text-slate-500">Choose the modules for this client’s dashboard and reports. You can change these later.</p>
       <div className="grid gap-3 sm:grid-cols-2">{REPORT_SECTIONS.map(section=><label key={section.id} className={`report-option ${reporting.sections.includes(section.id)?"selected":""}`}><input type="checkbox" checked={reporting.sections.includes(section.id)} onChange={event=>setReporting({...reporting,sections:event.target.checked?[...reporting.sections,section.id]:reporting.sections.filter(s=>s!==section.id)})} className="mt-0.5 size-4 accent-indigo-600"/><span><span className="block text-sm font-semibold">{section.label}</span><span className="mt-1 block text-xs leading-relaxed text-slate-500">{section.detail}</span></span></label>)}</div>
       {!reporting.sections.length&&<p role="alert" className="text-sm text-red-600">Choose at least one reporting module.</p>}
@@ -74,7 +84,7 @@ export function ClientOnboarding({client: c, assets}: {client?: Client; assets: 
       </div></Card>
       <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-4 text-xs leading-relaxed text-indigo-800"><Sparkles size={15} className="mb-2"/>Ecommerce reporting uses GA4 purchase data for website performance. Meta and Google attribution are shown separately, since the same sale may be attributed by both platforms. Store profit and fulfilled orders require a store integration.</div>
     </div>
-    <div data-step="2" hidden={step!==2} className="space-y-6">
+    <div data-step="3" hidden={step!==3} className="space-y-6">
       <Card title="Measurement & channels"><p className="mb-5 text-sm text-slate-500">Search your agency’s connected accounts, or type a property / account ID and choose “Use” to enter it manually. Leave a channel unconnected to set it up later.</p>
         {assets?.errors.length?<p className="mb-3 text-xs text-amber-700">Some account lists are unavailable. You can enter an ID manually or refresh accounts in Settings.</p>:null}
         <div className="grid gap-4 sm:grid-cols-2">
@@ -87,12 +97,12 @@ export function ClientOnboarding({client: c, assets}: {client?: Client; assets: 
         </div>
       </Card>
     </div>
-    <div data-step="3" hidden={step!==3} className="space-y-6">
-      <Card title={review.name||"New client"}><div className="grid gap-5 sm:grid-cols-3"><div><p className="label">Business model</p><p className="text-sm font-semibold">{BUSINESS_TYPES.find(t=>t.id===business)?.label}</p></div><div><p className="label">Reporting</p><p className="text-sm font-semibold">{reporting.sections.length} modules · {reporting.cadence==="both"?"Weekly + monthly":reporting.cadence}</p></div><div><p className="label">Channels</p><p className="text-sm font-semibold">{connected.length} configured</p></div></div><div className="mt-5 flex flex-wrap gap-2">{REPORT_SECTIONS.filter(s=>reporting.sections.includes(s.id)).map(s=><span key={s.id} className="rounded-full bg-indigo-50 px-3 py-1 text-xs text-indigo-700">{s.label}</span>)}</div>{reporting.sections.includes("ecommerce")&&!review.ga4PropertyId&&<p className="mt-4 text-xs text-amber-700">Connect GA4 later to populate website purchase metrics.</p>}</Card>
+    <div data-step="4" hidden={step!==4} className="space-y-6">
+      <Card title={review.name||"New client"}><div className="grid gap-5 sm:grid-cols-4"><div><p className="label">Business model</p><p className="text-sm font-semibold">{BUSINESS_TYPES.find(t=>t.id===business)?.label}</p></div><div><p className="label">Reporting</p><p className="text-sm font-semibold">{reporting.sections.length} modules · {reporting.cadence==="both"?"Weekly + monthly":reporting.cadence}</p></div><div><p className="label">Channels</p><p className="text-sm font-semibold">{connected.length} configured</p></div><div><p className="label">AI profile</p><p className="text-sm font-semibold">{progress.done} of {progress.total} essentials</p></div></div><div className="mt-5 flex flex-wrap gap-2">{REPORT_SECTIONS.filter(s=>reporting.sections.includes(s.id)).map(s=><span key={s.id} className="rounded-full bg-indigo-50 px-3 py-1 text-xs text-indigo-700">{s.label}</span>)}</div>{reporting.sections.includes("ecommerce")&&!review.ga4PropertyId&&<p className="mt-4 text-xs text-amber-700">Connect GA4 later to populate website purchase metrics.</p>}</Card>
       <Card title="Approval & automation"><div className="space-y-4"><Toggle name="active" checked={c?.active??true} label="Keep this client active" hint="Include in scheduled syncs and monitoring."/><Toggle name="autoSendReports" checked={c?.autoSendReports??false} label="Automatically email reports" hint="Off by default. Turn on only when you're ready to send without approval."/><Toggle name="autoPublishSocial" checked={c?.autoPublishSocial??false} label="Automatically schedule AI posts" hint="Off by default. Approved drafts are the recommended starting point."/></div><div className="mt-5 flex items-center gap-2 text-xs text-slate-500"><ShieldCheck size={15}/> Your delivery preferences stay under your control.</div></Card>
       <details className="hub-card rounded-2xl border border-slate-200 bg-white p-5"><summary className="cursor-pointer text-sm font-semibold">Advanced alert thresholds</summary><div className="mt-4 grid gap-4 sm:grid-cols-2"><Field label={business==="ecommerce"?"Max purchase CPA":"Max cost per lead"}><input name="cplMax" type="number" min={0} step="any" defaultValue={th.cplMax??""} className="input"/></Field><Field label="Minimum Meta CTR %"><input name="ctrMin" type="number" min={0} step="any" defaultValue={th.ctrMin??""} className="input"/></Field><Field label={business==="ecommerce"?"Spend with no purchases":"Spend with no leads"}><input name="zeroLeadSpend" type="number" min={0} step="any" defaultValue={th.zeroLeadSpend??""} className="input"/></Field><Field label="Daily spend cap"><input name="dailySpendMax" type="number" min={0} step="any" defaultValue={th.dailySpendMax??""} className="input"/></Field><Field label="Monthly ad budget"><input name="monthlyBudget" type="number" min={0} step="any" defaultValue={th.monthlyBudget??""} className="input"/></Field></div></details>
     </div>
-    <div className="flex items-center justify-between border-t border-slate-200 pt-5"><button type="button" disabled={step===0} onClick={()=>move(step-1)} className="btn"><ArrowLeft size={15}/> Back</button><span className="hidden text-xs text-slate-400 sm:block">{step===3?"Everything can be edited later":"Your choices carry through to the next step"}</span>{step<3?<button type="button" onClick={()=>move(step+1)} disabled={step===1&&!reporting.sections.length} className="btn-primary">Continue <ArrowRight size={15}/></button>:<SubmitButton className="btn-primary" pendingText="Saving workspace…">{c?"Save preferences":"Create workspace"}<Check size={15}/></SubmitButton>}</div>
+    <div className="flex items-center justify-between border-t border-slate-200 pt-5"><button type="button" disabled={step===0} onClick={()=>move(step-1)} className="btn"><ArrowLeft size={15}/> Back</button><span className="hidden text-xs text-slate-400 sm:block">{step===LAST?"Everything can be edited later":"Your choices carry through to the next step"}</span>{step<LAST?<button type="button" onClick={()=>move(step+1)} disabled={step===2&&!reporting.sections.length} className="btn-primary">Continue <ArrowRight size={15}/></button>:<SubmitButton className="btn-primary" pendingText="Saving workspace…">{c?"Save preferences":"Create workspace"}<Check size={15}/></SubmitButton>}</div>
   </form>;
 }
 function Toggle({name,checked,label,hint}:{name:string;checked:boolean;label:string;hint:string}) {return <label className="flex items-start gap-3"><input type="checkbox" name={name} defaultChecked={checked} className="mt-1 size-4 accent-indigo-600"/><span><span className="block text-sm font-medium">{label}</span><span className="mt-1 block text-xs text-slate-500">{hint}</span></span></label>;}

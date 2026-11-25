@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { UserRole } from "../permissions";
 import type { BusinessType, ReportingConfig } from "../client-reporting";
 import type { WebsiteType } from "../website-type";
+import type { BusinessProfile } from "../business-profile";
 import {
   pgTable,
   uuid,
@@ -62,6 +63,8 @@ export const clients = pgTable("clients", {
   currency: text("currency").notNull().default("INR"),
   brandVoice: text("brand_voice"),
   goals: text("goals"),
+  /** Marketing profile the AI reads before writing or automating anything for this client. */
+  businessProfile: jsonb("business_profile").$type<BusinessProfile>(),
   active: boolean("active").notNull().default(true),
   /** Send reports without manual approval */
   autoSendReports: boolean("auto_send_reports").notNull().default(false),

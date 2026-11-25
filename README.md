@@ -192,3 +192,7 @@ Related topics, shared keywords and AI similarity opinions do not block drafting
 ### Website type
 
 Each client has a **Website type** (Custom, WordPress, WordPress & WooCommerce, Shopify) on the client form. It tailors the "how to apply this title and description" instructions, hides "Apply to Shopify" for non-Shopify clients, and is passed to the AI as context. Existing clients start as "Not set" and behave as before.
+
+## Client marketing profile
+
+Each client has a **Marketing profile** step in onboarding and Edit client. Thirteen fields (what you sell, target customers, markets, differentiators, customer problems, key facts and numbers, certifications, pricing, conversion action, priority keywords, competitors, languages, never-say rules) are stored in `clients.business_profile` and added to every AI prompt through `brandContext` (`lib/business-profile.ts`). Five are marked essential; the client page shows a warning until they are filled in. The AI states only facts supplied here and treats "Never say or do" as a hard rule.

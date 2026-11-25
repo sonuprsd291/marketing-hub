@@ -1,5 +1,6 @@
 import { getAiProviders, providerReady, type AiProvider } from "./service-config";
 import { getSetting, setSetting } from "./settings";
+import { profileContext, type BusinessProfile } from "./business-profile";
 import { websiteTypeLabel } from "./website-type";
 
 type Opts = { json?: boolean; maxTokens?: number; timeoutMs?: number; jsonSchema?: Record<string,unknown> };
@@ -99,7 +100,7 @@ export async function aiJson<T>(system: string, user: string, maxTokens = 2000, 
   return JSON.parse(start > 0 ? cleaned.slice(start) : cleaned) as T;
 }
 
-export const brandContext = (c: { name: string; industry?: string | null; brandVoice?: string | null; goals?: string | null; website?: string | null; websiteType?: string | null }) =>
+export const brandContext = (c: { name: string; industry?: string | null; brandVoice?: string | null; goals?: string | null; website?: string | null; websiteType?: string | null; businessProfile?: BusinessProfile | null }) =>
   [
     `Brand: ${c.name}`,
     c.website && `Website: ${c.website}`,
@@ -107,6 +108,7 @@ export const brandContext = (c: { name: string; industry?: string | null; brandV
     c.industry && `Industry: ${c.industry}`,
     c.brandVoice && `Brand voice: ${c.brandVoice}`,
     c.goals && `Marketing goals: ${c.goals}`,
+    ...profileContext(c.businessProfile),
   ]
     .filter(Boolean)
     .join("\n");
