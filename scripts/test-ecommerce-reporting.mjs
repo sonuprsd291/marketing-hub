@@ -51,3 +51,11 @@ test('ecommerce report shows purchase KPIs without CPL and remains compatible wi
   assert.ok(html.includes('Purchase ROAS'));assert.ok(html.includes('5.00x'));assert.ok(!html.includes('Cost per lead'));assert.ok(!html.includes('Infinity'));assert.ok(!html.includes('NaN'));
   delete data.ecommerce;delete data.client.businessType;const old=renderReportHtml({agency:'Agency',footer:null,data,summary:'',clientName:'Old report'});assert.ok(old.includes('Cost per lead'));
 });
+test('report shows the SEO work done: fixes live, health, results, Bing, in plain words',()=>{
+  const data={type:'weekly',client:{name:'Acme',currency:'INR',website:null},period:{start:'2026-11-01',end:'2026-11-07'},previous:{start:'2026-10-25',end:'2026-10-31'},seoPeriod:{start:'2026-11-01',end:'2026-11-07'},social:{published:0},alerts:[],
+    seoWork:{verified:3,inProgress:1,items:[{page:'/about/',what:'SEO title',before:'About',after:'About Acme <Bottles>'},{page:'/blog/a/',what:'Page text improved',before:'2 sections rewritten',after:'New words'}],results:{pages:2,clicks:14,improved:2,worse:0},health:{now:82,before:70,fixed:4,open:3},bing:{cur:{...emptyTotals(),clicks:9,impressions:300},prev:{...emptyTotals(),clicks:5,impressions:200}}}};
+  const html=renderReportHtml({agency:'Agency',footer:null,data,summary:'',clientName:'Acme'});
+  assert.match(html,/SEO work this period/);assert.match(html,/82\/100/);assert.match(html,/\+14/);assert.match(html,/Bing search/);
+  assert.ok(html.includes('About Acme &lt;Bottles&gt;'),'escaped');assert.match(html,/and 1 more/);assert.match(html,/2 sections rewritten/);
+  delete data.seoWork;assert.doesNotMatch(renderReportHtml({agency:'A',footer:null,data,summary:'',clientName:'Acme'}),/SEO work this period/);
+});

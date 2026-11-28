@@ -186,6 +186,7 @@ export function renderReportHtml(opts: {
           : ""),
     );
   }
+  if (d.seoWork) sections.push(seoWorkHtml(d.seoWork));
   if (d.analytics) {
     const a = d.analytics;
     sections.push(
@@ -227,4 +228,29 @@ export function renderReportHtml(opts: {
   </td></tr>
   <tr><td style="padding:16px 28px;background:#f9fafb;color:#6b7280;font-size:12px">${esc(opts.footer || `Prepared by ${opts.agency}. Reply to this email with any questions.`)}</td></tr>
 </table></td></tr></table></body></html>`;
+}
+
+/** Client report: what was changed on the website, what it achieved, and site health. Plain language. */
+function seoWorkHtml(w: NonNullable<ReportData["seoWork"]>) {
+  const card = (label: string, value: string, note: string) => `<td width="33%" valign="top" style="background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;padding:12px 14px"><div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.04em">${esc(label)}</div><div style="font-size:22px;font-weight:700;color:#111827;margin:4px 0">${value}</div><div style="font-size:12px;color:#6b7280">${note}</div></td>`;
+  const healthDelta = w.health.now - w.health.before;
+  const healthNote = healthDelta ? `<span style="color:${healthDelta > 0 ? "#059669" : "#dc2626"};font-weight:600">${healthDelta > 0 ? "▲" : "▼"} ${Math.abs(healthDelta)}</span> from ${w.health.before}` : `same as before`;
+  const resultValue = w.results.pages ? `${w.results.clicks >= 0 ? "+" : ""}${num(w.results.clicks)}` : "—";
+  const resultNote = w.results.pages ? `clicks per 28 days on ${w.results.pages} fixed page${w.results.pages === 1 ? "" : "s"}` : "measured 28 days after each fix";
+  const items = w.items.length ? `<p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">Changes made on the website</p>
+    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px">
+      <tr style="color:#6b7280;font-size:11px;text-transform:uppercase"><td style="padding:4px 0">Page</td><td>Change</td><td>Now reads</td></tr>
+      ${w.items.map((i) => `<tr style="border-top:1px solid #f3f4f6" valign="top"><td style="padding:7px 8px 7px 0;color:#374151;word-break:break-all">${esc(i.page)}</td><td style="padding:7px 8px 7px 0">${esc(i.what)}${i.before ? `<div style="font-size:11px;color:#9ca3af">${i.what === "Page text improved" ? esc(i.before) : `was: ${esc(i.before)}`}</div>` : ""}</td><td style="padding:7px 0">${esc(i.after)}</td></tr>`).join("")}
+    </table>${w.verified > w.items.length ? `<p style="font-size:12px;color:#9ca3af;margin:6px 0 0">and ${w.verified - w.items.length} more.</p>` : ""}` : `<p style="margin:14px 0 0;font-size:13px;color:#6b7280">No website changes went live this period${w.inProgress ? `; ${w.inProgress} are in progress` : ""}.</p>`;
+  const bing = w.bing ? kpiTable("Bing search", [
+    ["Clicks from Bing", num(w.bing.cur.clicks), num(w.bing.prev.clicks), delta(w.bing.cur.clicks, w.bing.prev.clicks)],
+    ["Times shown on Bing", num(w.bing.cur.impressions), num(w.bing.prev.impressions), delta(w.bing.cur.impressions, w.bing.prev.impressions)],
+  ]) : "";
+  return `<h2 style="font-size:16px;margin:28px 0 10px;color:#111827;border-bottom:2px solid #e5e7eb;padding-bottom:6px">SEO work this period</h2>
+  <table width="100%" cellpadding="0" cellspacing="8" style="margin:0 -4px"><tr>
+    ${card("Fixes live", num(w.verified), `checked on the live site${w.inProgress ? ` · ${w.inProgress} in progress` : ""}`)}
+    ${card("Site health", `${w.health.now}/100`, `${healthNote} · ${w.health.fixed} issue${w.health.fixed === 1 ? "" : "s"} fixed`)}
+    ${card("Results so far", resultValue, resultNote)}
+  </tr></table>
+  ${items}${bing}`;
 }

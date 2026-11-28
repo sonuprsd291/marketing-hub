@@ -10,6 +10,8 @@ import { isConfigured, agencyName, getSetting, SETTING_KEYS } from "../settings"
 import { sendEmail, parseEmails } from "../email";
 import { changeLabel, money, num, pct } from "../format";
 import { renderReportHtml } from "../report-html";
+import { seoWorkFor, type SeoWork } from "../report-seo-work";
+import { offers } from "../client-services";
 
 export type ChannelBlock = { cur: Totals; prev: Totals };
 export type CampaignLine = { name: string; spend: number; clicks: number; impressions: number; leads: number; revenue: number; purchases?: number; purchaseRevenue?: number };
@@ -21,6 +23,8 @@ export type ReportData = {
   previous: Range;
   seoPeriod: Range;
   seo?: ChannelBlock & { topKeywords: { query: string; clicks: number; impressions: number; position: number }[] };
+  /** What the agency changed on the website this period and what it achieved (SEO clients only). */
+  seoWork?: SeoWork;
   analytics?: ChannelBlock;
   ecommerce?: ChannelBlock & {spend: number; previousSpend: number};
   meta?: ChannelBlock & { campaigns: CampaignLine[] };
@@ -58,6 +62,7 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
       topKeywords: kw.map((k) => ({ query: k.query, clicks: k.clicks, impressions: k.impressions, position: k.position })),
     };
   }
+  if (show("seo") && offers(c, "seo")) data.seoWork = await seoWorkFor(c, current, seoCur, seoPrev).catch(() => undefined);
   if (c.ga4PropertyId && show("analytics")) {
     data.analytics = { cur: await totalsFor(c.id, "ga4", current), prev: await totalsFor(c.id, "ga4", previous) };
   }
@@ -128,6 +133,11 @@ export function kpiLines(d: ReportData): string[] {
     lines.push(
       `Organic search: ${num(d.seo.cur.clicks)} clicks (${changeLabel(d.seo.cur.clicks, d.seo.prev.clicks)}), ${num(d.seo.cur.impressions)} impressions (${changeLabel(d.seo.cur.impressions, d.seo.prev.impressions)}), avg position ${c.position.toFixed(1)} (previously ${derived(d.seo.prev).position.toFixed(1)}).`,
     );
+  }
+  if (d.seoWork) {
+    const w = d.seoWork;
+    lines.push(`SEO work: ${w.verified} website fixes went live and were confirmed on the site this period${w.items.length ? ` (e.g. ${w.items.slice(0, 3).map((i) => `${i.what} on ${i.page}`).join("; ")})` : ""}; ${w.inProgress} more in progress. Site health score ${w.health.now}/100 (was ${w.health.before}); ${w.health.fixed} issue${w.health.fixed === 1 ? "" : "s"} fixed, ${w.health.open} still open.${w.results.pages ? ` Pages fixed at least 28 days ago: ${w.results.clicks >= 0 ? "+" : ""}${w.results.clicks} clicks per 28 days across ${w.results.pages} pages.` : " Click results are measured 28 days after each fix."}`);
+    if (w.bing) lines.push(`Bing: ${num(w.bing.cur.clicks)} clicks (${changeLabel(w.bing.cur.clicks, w.bing.prev.clicks)}), ${num(w.bing.cur.impressions)} impressions.`);
   }
   if (d.analytics) {
     lines.push(
