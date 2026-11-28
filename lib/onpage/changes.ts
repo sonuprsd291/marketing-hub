@@ -35,7 +35,27 @@ async function loadRouteContext(c: Client): Promise<RouteContext> {
   const [shop, wp, repo] = await Promise.all([getConnection(c.id, "shopify"), getConnection(c.id, "wordpress"), getRepo(c.id)]);
   let plugin = wp ? publicView(wp).data.dbsPlugin ?? null : null;
   if (wp && !plugin) plugin = await refreshWpPlugin(wp).catch(() => null);
-  return { websiteType: c.websiteType ?? null, shopify: Boolean(shop), wordpressPlugin: Boolean(plugin), github: Boolean(repo && repo.status === "ok") };
+  return { websiteType: c.websiteType ?? null, shopify: Boolean(shop), wordpressPlugin: Boolean(plugin), github: Boolean(repo && repo.status === "ok"), wordpressParts: c.websiteType === "hybrid" ? await wordpressParts(c.id, wp?.siteUrl, c.website) : [] };
+}
+
+/** Hybrid sites: which addresses WordPress serves. Saved per client; defaults to the WordPress site address if it has a path or its own host, else /blog/. */
+export async function wordpressParts(clientId: string, wpSite?: string | null, website?: string | null): Promise<string[]> {
+  const saved = await getSetting(`wp_parts:${clientId}`).catch(() => null);
+  if (saved?.trim()) return saved.split(/\n+/).map((x) => x.trim()).filter(Boolean);
+  if (wpSite) {
+    try {
+      const u = new URL(wpSite), host = (h: string) => h.replace(/^www\./, "").toLowerCase();
+      const own = website ? host(new URL(website).host) !== host(u.host) : false;
+      if (own || u.pathname.replace(/\/+$/, "")) return [wpSite]; // blog.example.com or example.com/blog
+    } catch { /* fall through */ }
+  }
+  return ["/blog/"];
+}
+export async function saveWordpressParts(clientId: string, raw: string) {
+  const list = raw.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean).slice(0, 20);
+  await setSetting(`wp_parts:${clientId}`, list.join("\n"));
+  ctxCache.delete(clientId);
+  return list;
 }
 
 /* ─── Proposing ──────────────────────────────────────────────────── */
@@ -54,7 +74,7 @@ export async function proposeChange(p: Proposal) {
   if (before === undefined && p.field !== "redirect" && p.field !== "content") before = await fetchPage(url).then((h) => extractField(h, p.field, target) ?? "").catch(() => "");
   before = before ?? "";
   if (p.field !== "schema" && p.field !== "content" && before && norm(before) === norm(after)) throw new Error(`The page already shows this ${FIELDS[p.field].label.toLowerCase()}.`);
-  const route = pickRoute(await routeContext(c), p.field, before, after);
+  const route = pickRoute(await routeContext(c), p.field, before, after, p.field === "redirect" ? target.from ?? url : url);
   const key = changeKey(url, p.field, target);
   const open = (await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, c.id), eq(seoChanges.field, p.field), inArray(seoChanges.status, ["draft", "failed", "manual"])))).find((r) => changeKey(r.url, r.field, r.target) === key);
   const values = { url, field: p.field, target, before, after, reason: (p.reason ?? "").slice(0, 4000), source: p.source ?? "manual", sourceId: p.sourceId ?? null, route, status: "draft" as const, error: null, applied: {} };
@@ -79,7 +99,7 @@ export async function approveChange(id: string, by: string, editedAfter?: string
   const { ch, c } = await load(id);
   if (!["draft", "failed", "manual"].includes(ch.status)) throw new Error("This change is not waiting for approval.");
   const after = editedAfter !== undefined && editedAfter.trim() ? cleanValue(ch.field, editedAfter) : ch.after;
-  const route = pickRoute(await routeContext(c), ch.field, ch.before, after);
+  const route = pickRoute(await routeContext(c), ch.field, ch.before, after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url);
   const row = await save(id, { after, route, status: "approved", approvedAt: new Date(), approvedBy: by, error: null });
   return goLive(row, c);
 }

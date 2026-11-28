@@ -15,7 +15,7 @@ export function SiteConnections({ clientId, connections, websiteType }: { client
   const shopify = find("shopify");
   const wp = find("wordpress");
   // Only the connection that matches the website type (plus anything already connected, so it can be removed).
-  const isWp = websiteType === "wordpress" || websiteType === "woocommerce";
+  const isWp = websiteType === "wordpress" || websiteType === "woocommerce" || websiteType === "hybrid";
   const showShopify = !websiteType || websiteType === "shopify" || Boolean(shopify);
   const showWp = !websiteType || isWp || Boolean(wp);
 

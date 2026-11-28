@@ -10,6 +10,7 @@ import { SiteConnections } from "@/components/site-connections";
 import { getConnections, publicView } from "@/lib/site-connections";
 import { OnpageRoutes } from "@/components/onpage-routes";
 import { getRepo } from "@/lib/onpage/repos";
+import { wordpressParts } from "@/lib/onpage/changes";
 import { BUSINESS_TYPES } from "@/lib/client-reporting";
 import { profileProgress } from "@/lib/business-profile";
 import { websiteTypeLabel } from "@/lib/website-type";
@@ -38,7 +39,7 @@ export default async function EditClientPage({ params, searchParams }: { params:
   // Only the channels that matter for the services provided count.
   const relevant: [boolean, unknown, string][] = [[seo, c.gscSiteUrl, "Search Console"], [true, c.ga4PropertyId, "GA4"], [sv.includes("google_ads"), c.googleAdsCustomerId, "Google Ads"], [sv.includes("meta_ads"), c.metaAdAccountId, "Meta Ads"], [social, c.facebookPageId, "Facebook"], [social, c.instagramAccountId, "Instagram"]];
   const wanted = relevant.filter((r) => r[0]), channels = wanted.filter((r) => r[1]).map((r) => r[2]);
-  const publishing = plugin ? `WordPress plugin v${plugin.version}` : shop ? "Shopify" : repo?.status === "ok" ? "GitHub" : wp ? "WordPress (plugin not installed)" : "Manual";
+  const publishing = c.websiteType === "hybrid" ? `${plugin ? "WordPress plugin" : "WordPress (no plugin)"} + ${repo?.status === "ok" ? "GitHub" : "manual"}` : plugin ? `WordPress plugin v${plugin.version}` : shop ? "Shopify" : repo?.status === "ok" ? "GitHub" : wp ? "WordPress (plugin not installed)" : "Manual";
   const nav = NAV.filter((n) => seo || n[0] !== "onpage-routes");
   const groups = [...new Set(nav.map((n) => n[2]))];
   return (
@@ -49,7 +50,7 @@ export default async function EditClientPage({ params, searchParams }: { params:
         <Summary label="Status" value={c.active ? "Active" : "Paused"} tone={c.active ? "green" : "gray"} sub={`${servicesLabel(sv)} · ${websiteTypeLabel(c.websiteType) || "platform not set"}`} href="#business" />
         <Summary label="AI profile" value={`${progress.done} of ${progress.total} essentials`} tone={progress.done >= progress.total ? "green" : "amber"} sub={progress.done >= progress.total ? "Complete" : "Fill in for less generic AI output"} href="#ai-profile" />
         <Summary label="Channels" value={`${channels.length} of ${wanted.length} connected`} tone={channels.length ? "blue" : "gray"} sub={channels.join(", ") || "None yet"} href="#channels" />
-        {seo ? <Summary label="SEO fixes go live via" value={publishing} tone={publishing === "Manual" || publishing.includes("not installed") ? "amber" : "green"} sub="Always after your approval" href="#onpage-routes" /> : <Summary label="Business" value={BUSINESS_TYPES.find((t) => t.id === c.businessType)?.label ?? "Business"} tone="gray" sub="No SEO service, so no SEO publishing" href="#business" />}
+        {seo ? <Summary label="SEO fixes go live via" value={publishing} tone={publishing === "Manual" || /not installed|no plugin|manual/.test(publishing) ? "amber" : "green"} sub="Always after your approval" href="#onpage-routes" /> : <Summary label="Business" value={BUSINESS_TYPES.find((t) => t.id === c.businessType)?.label ?? "Business"} tone="gray" sub="No SEO service, so no SEO publishing" href="#business" />}
       </div>
       <div className="grid gap-8 lg:grid-cols-[190px_minmax(0,1fr)]">
         <nav aria-label="Client settings sections" className="hidden lg:block">
@@ -66,7 +67,7 @@ export default async function EditClientPage({ params, searchParams }: { params:
           <ClientIntakeCard client={c} />
           <ClientForm client={c} />
           <SiteConnections clientId={c.id} connections={conns} websiteType={c.websiteType} />
-          {seo && <OnpageRoutes clientId={c.id} connections={conns} repo={repo} websiteType={c.websiteType} />}
+          {seo && <OnpageRoutes clientId={c.id} connections={conns} repo={repo} websiteType={c.websiteType} wordpressParts={c.websiteType === "hybrid" ? await wordpressParts(c.id, conns.find((x) => x.provider === "wordpress")?.siteUrl, c.website) : []} />}
           <div id="danger" className="scroll-mt-24">
             <Card title="Danger zone">
               <form action={deleteClient} className="flex flex-wrap items-center justify-between gap-4">

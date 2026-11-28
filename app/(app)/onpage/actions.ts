@@ -8,7 +8,7 @@ import { saveSeoAutopilot } from "@/lib/onpage/autopilot-settings";
 import { requirePermission } from "@/lib/auth";
 import { getConnection, refreshWpPlugin } from "@/lib/site-connections";
 import { saveRepo, removeRepo } from "@/lib/onpage/repos";
-import { approveChange, rejectChange, reopenChange, rollbackChange, verifyChange, flushRepo, proposeChange, notifySearchEngines } from "@/lib/onpage/changes";
+import { approveChange, rejectChange, reopenChange, rollbackChange, verifyChange, flushRepo, proposeChange, notifySearchEngines, saveWordpressParts } from "@/lib/onpage/changes";
 import { proposeFromIssue, proposeRefresh } from "@/lib/onpage/proposals";
 import { ROUTE_LABEL } from "@/lib/onpage/fields";
 import { editPlan, parsePlan, planMarkdown, type PageBlock } from "@/lib/onpage/blocks";
@@ -259,4 +259,16 @@ export async function resubmitOnpage(fd: FormData) {
     msg = { ok: `${x.bing}. ${x.google}.` };
   } catch (e) { msg = { error: text(e) }; }
   back(fd, msg, "/seo/changes");
+}
+
+/** Hybrid sites: which addresses WordPress serves (the rest is custom code). */
+export async function saveWordpressPartsAction(fd: FormData) {
+  await requirePermission("manage_clients");
+  let msg: { ok?: string; error?: string };
+  try {
+    const id = z.uuid().parse(field(fd, "clientId"));
+    const list = await saveWordpressParts(id, String(fd.get("parts") ?? ""));
+    msg = { ok: list.length ? `Saved. WordPress handles: ${list.join(", ")}.` : "Cleared. The default (/blog/ or the WordPress site address) is used." };
+  } catch (e) { msg = { error: text(e) }; }
+  back(fd, msg, "/clients");
 }

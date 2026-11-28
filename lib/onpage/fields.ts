@@ -1,6 +1,7 @@
 /** On-page change fields, their limits and which website route can apply them. Pure: no server imports. */
 import type { ChangeField, ChangeRoute } from "../db/schema";
 import { isBlocksValue } from "./blocks";
+import { isWordpressPart } from "../website-type";
 
 export const FIELDS: Record<ChangeField, { label: string; max: number; hint: string }> = {
   title: { label: "SEO title", max: 70, hint: "The <title> shown in search results." },
@@ -27,14 +28,16 @@ export const ROUTE_SUPPORT: Record<Exclude<ChangeRoute, "manual">, ChangeField[]
 
 export const ROUTE_LABEL: Record<ChangeRoute, string> = { wordpress: "WordPress plugin", shopify: "Shopify", github: "GitHub pull request", manual: "Manual task" };
 
-export type RouteContext = { websiteType: string | null; shopify: boolean; wordpressPlugin: boolean; github: boolean };
+export type RouteContext = { websiteType: string | null; shopify: boolean; wordpressPlugin: boolean; github: boolean; wordpressParts?: string[] };
 
 /** Picks how a change reaches the live site. Website type first, then any connection that can do it. */
-export function pickRoute(ctx: RouteContext, field: ChangeField, before = "", after = ""): ChangeRoute {
+export function pickRoute(ctx: RouteContext, field: ChangeField, before = "", after = "", url = ""): ChangeRoute {
   // Page content goes live automatically only as text-block edits (plugin 1.3), which keep the page design.
   if (field === "content" && !isBlocksValue(after)) return "manual";
   const can = (r: Exclude<ChangeRoute, "manual">) => ROUTE_SUPPORT[r].includes(field) && (r !== "github" || before.trim().length > 0);
   const order: Exclude<ChangeRoute, "manual">[] =
+    // Hybrid: the WordPress part (blog) goes through the plugin; custom pages only through GitHub.
+    ctx.websiteType === "hybrid" ? (isWordpressPart(url, ctx.wordpressParts ?? []) ? ["wordpress"] : ["github"]) :
     ctx.websiteType === "shopify" ? ["shopify", "github"] : ctx.websiteType === "wordpress" || ctx.websiteType === "woocommerce" ? ["wordpress", "github"] : ["github", "wordpress", "shopify"];
   for (const r of order) {
     const connected = r === "shopify" ? ctx.shopify : r === "wordpress" ? ctx.wordpressPlugin : ctx.github;

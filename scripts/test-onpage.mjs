@@ -221,3 +221,19 @@ test("client services hide channels, pages and report modules the agency doesn't
   assert.deepEqual(reportingFor({ businessType: "lead_gen", services: ["seo"] }).sections, ["seo", "analytics", "alerts"]);
   assert.deepEqual(reportingFor({ businessType: "lead_gen", services: ["social"], reporting: { sections: ["seo"], cadence: "weekly" } }).sections, ["analytics"]);
 });
+
+test("hybrid sites: WordPress addresses go through the plugin, custom pages through GitHub", async () => {
+  const { isWordpressPart } = await import("../lib/website-type.ts");
+  assert.ok(isWordpressPart("https://www.x.com/blog/post-a/", ["/blog/"]));
+  assert.ok(isWordpressPart("https://www.x.com/blog", ["/blog"]));
+  assert.ok(!isWordpressPart("https://www.x.com/blogger/", ["/blog/"]));
+  assert.ok(!isWordpressPart("https://www.x.com/services/", ["/blog/"]));
+  assert.ok(isWordpressPart("https://blog.x.com/a/", ["https://blog.x.com/"]));
+  assert.ok(isWordpressPart("https://x.com/news/a/", ["https://www.x.com/news/"]));
+  assert.ok(!isWordpressPart("https://x.com/a/", ["https://blog.x.com/"]));
+  const ctx = { websiteType: "hybrid", shopify: false, wordpressPlugin: true, github: true, wordpressParts: ["/blog/"] };
+  assert.equal(pickRoute(ctx, "title", "Old", "New", "https://x.com/blog/a/"), "wordpress");
+  assert.equal(pickRoute(ctx, "title", "Old", "New", "https://x.com/services/"), "github");
+  assert.equal(pickRoute({ ...ctx, github: false }, "title", "Old", "New", "https://x.com/services/"), "manual");
+  assert.equal(pickRoute({ ...ctx, wordpressPlugin: false }, "title", "Old", "New", "https://x.com/blog/a/"), "manual");
+});

@@ -54,8 +54,8 @@ test("rewrites are judged on CTR like title and meta fixes", () => {
   assert.equal(judgeOutcome("ctr_rewrite", s(1), s(0.8)), "worse");
 });
 
-test("website types: four options, unknown values mean not set", () => {
-  assert.deepEqual(WEBSITE_TYPES.map((t) => t.label), ["Custom", "WordPress", "WordPress & WooCommerce", "Shopify"]);
+test("website types: five options, unknown values mean not set", () => {
+  assert.deepEqual(WEBSITE_TYPES.map((t) => t.label), ["Custom", "WordPress", "WordPress & WooCommerce", "Hybrid: custom pages + WordPress blog", "Shopify"]);
   assert.equal(parseWebsiteType("shopify"), "shopify");
   assert.equal(parseWebsiteType(""), null);
   assert.equal(parseWebsiteType("wix"), null);

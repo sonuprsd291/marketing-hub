@@ -4,20 +4,29 @@ import { publicRepo } from "@/lib/onpage/repos";
 import { Card, Badge, Field } from "./ui";
 import { SubmitButton } from "./client-widgets";
 import { PasswordInput } from "./password-input";
-import { checkWpPlugin, saveRepoConnection, removeRepoConnection } from "@/app/(app)/onpage/actions";
+import { checkWpPlugin, saveRepoConnection, removeRepoConnection, saveWordpressPartsAction } from "@/app/(app)/onpage/actions";
 
 /** Client edit page: how approved on-page SEO changes reach this client's website. */
-export function OnpageRoutes({ clientId, connections, repo, websiteType }: { clientId: string; connections: SiteConnection[]; repo: RepoConnection | null; websiteType?: string | null }) {
+export function OnpageRoutes({ clientId, connections, repo, websiteType, wordpressParts = [] }: { clientId: string; connections: SiteConnection[]; repo: RepoConnection | null; websiteType?: string | null; wordpressParts?: string[] }) {
   const wpRow = connections.find((c) => c.provider === "wordpress");
   const wp = wpRow ? publicView(wpRow) : null, plugin = wp?.data.dbsPlugin ?? null;
   const r = repo ? publicRepo(repo) : null;
-  const isWp = websiteType === "wordpress" || websiteType === "woocommerce";
-  const showPlugin = !websiteType || isWp || Boolean(plugin), showGithub = !websiteType || websiteType === "custom" || Boolean(r);
+  const hybrid = websiteType === "hybrid", isWp = websiteType === "wordpress" || websiteType === "woocommerce" || hybrid;
+  const showPlugin = !websiteType || isWp || Boolean(plugin), showGithub = !websiteType || websiteType === "custom" || hybrid || Boolean(r);
   const back = `/clients/${clientId}/edit#onpage-routes`;
   return (
     <div id="onpage-routes" className="scroll-mt-24 space-y-6">
       <div className="border-b border-slate-200 pb-3"><h2 className="text-lg font-semibold">SEO publishing</h2>
       <p className="mt-0.5 text-sm text-gray-500">WordPress sites use the DBS SEO Connector plugin, Shopify stores use the connection above, and custom-built sites get GitHub pull requests. Anything else becomes a manual task. Nothing goes live without approval.</p></div>
+
+      {hybrid && <Card title="Which pages are WordPress?" actions={<Badge tone="indigo">Hybrid site</Badge>}>
+        <form action={saveWordpressPartsAction} className="space-y-3">
+          <input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="back" value={back} />
+          <p className="text-sm text-gray-600">Fixes on these addresses go live through the WordPress plugin. Every other page (services, business pages) is custom code and goes through a GitHub pull request, or becomes a manual task if GitHub isn&rsquo;t connected.</p>
+          <Field label="WordPress addresses" hint="One per line: a path such as /blog/ or a full address such as https://blog.example.com/"><textarea name="parts" rows={3} defaultValue={wordpressParts.join("\n")} className="input font-mono text-xs" placeholder={"/blog/\nhttps://blog.example.com/"} /></Field>
+          <SubmitButton permission="manage_clients" className="btn btn-sm" pendingText="Saving…">Save WordPress addresses</SubmitButton>
+        </form>
+      </Card>}
 
       {showPlugin && <Card title="DBS SEO Connector (WordPress)" actions={!wp ? <Badge>Connect WordPress first</Badge> : plugin ? <Badge tone="green">Installed · v{plugin.version}</Badge> : <Badge tone="amber">Not installed</Badge>}>
         <ol className="list-decimal space-y-1 pl-5 text-sm text-gray-700">
