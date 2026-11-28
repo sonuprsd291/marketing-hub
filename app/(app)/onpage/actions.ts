@@ -163,8 +163,10 @@ export async function sendCtrToApprovals(fd: FormData) {
   let msg: { ok?: string; error?: string };
   try {
     const idea = await db.query.contentIdeas.findFirst({ where: eq(contentIdeas.id, z.uuid().parse(field(fd, "id"))) });
-    if (!idea || idea.type !== "ctr_fix") throw new Error("This suggestion was not found.");
-    const d = idea.data as { page?: string; title?: string; metaDescription?: string };
+    if (!idea || (idea.type !== "ctr_fix" && idea.type !== "ctr_rewrite")) throw new Error("This suggestion was not found.");
+    const sel = idea.data.selected as { title?: string; description?: string } | undefined;
+    if (idea.type === "ctr_rewrite" && !sel) throw new Error("Choose one of the three options first.");
+    const d = (idea.type === "ctr_rewrite" ? { page: idea.data.page, title: sel?.title, metaDescription: sel?.description } : idea.data) as { page?: string; title?: string; metaDescription?: string };
     if (!d.page) throw new Error("This suggestion has no page address.");
     const reason = `CTR Rewriter: ${String((idea.data as { reason?: string }).reason ?? idea.brief ?? "").slice(0, 300)}`.trim();
     let n = 0; const notes: string[] = [];
@@ -173,6 +175,7 @@ export async function sendCtrToApprovals(fd: FormData) {
       try { await proposeChange({ clientId: idea.clientId, url: d.page, field: f, after: v, reason, source: "ctr", sourceId: idea.id }); n++; } catch (e) { notes.push(text(e)); }
     }
     if (!n) throw new Error(notes[0] ?? "Nothing to send.");
+    await db.update(contentIdeas).set({ data: { ...idea.data, sentToApprovalsAt: new Date().toISOString() } }).where(eq(contentIdeas.id, idea.id));
     msg = { ok: `${n} change${n === 1 ? "" : "s"} saved to Approvals.${notes.length ? ` ${notes.join(" ")}` : ""}` };
   } catch (e) { msg = { error: text(e) }; }
   back(fd, msg, "/seo/ctr-rewriter");

@@ -4,6 +4,7 @@ import { db, seoChanges, seoIssues, type Client } from "@/lib/db";
 import { getSeoAutopilot } from "@/lib/onpage/autopilot-settings";
 import { healthScore, changeResults } from "@/lib/onpage/scores";
 import { Card, Badge } from "@/components/ui";
+import { Steps, withCurrent } from "@/components/steps";
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000);
 const tone = (n: number) => (n >= 80 ? "text-emerald-700" : n >= 50 ? "text-amber-700" : "text-red-700");
@@ -26,8 +27,16 @@ export async function SeoHome({ clients }: { clients: Client[] }) {
   const verified = changes.filter((c) => c.status === "verified").length;
   const results = changeResults(changes);
   const on = autopilot ? (["technical", "ctr", "refresh", "articles", "gmb"] as const).filter((k) => autopilot[k]).length : null;
+  const steps = withCurrent([
+    { title: "Autopilot prepares", text: "Every Monday: fixes, rewrites, refresh, posts", href: `/seo/approvals${q}#autopilot`, count: on === null ? undefined : on ? `${on}/5 on` : undefined },
+    { title: "You approve", text: "Before → after, edit, approve", href: `/seo/approvals${q}`, count: waiting },
+    { title: "It goes live", text: "Plugin, Shopify or pull request", href: `/seo/changes${q}`, count: moving },
+    { title: "Verified", text: "Checked on the live page", href: `/seo/changes${q}${q ? "&" : "?"}status=done`, count: verified || undefined },
+    { title: "Results", text: "Clicks gained after 28 days", href: `/seo/changes${q}${q ? "&" : "?"}status=done` },
+  ], [on === null ? waiting + moving + verified > 0 : on > 0, waiting === 0 && (verified + moving) > 0, moving === 0 && verified > 0, verified > 0 && moving === 0, results.pages > 0]);
   return (
     <div className="mb-6 space-y-4">
+      <Steps steps={steps} label="Your weekly SEO flow" />
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <Card title="Technical health">
           <div className={`text-3xl font-semibold ${tone(health.score)}`}>{issues.length ? health.score : "—"}<span className="text-base text-gray-400">/100</span></div>

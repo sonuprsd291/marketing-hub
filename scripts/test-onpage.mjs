@@ -151,3 +151,10 @@ test("health score and results for SEO Home", async () => {
   ]);
   assert.deepEqual(r, { pages: 2, clicks: 12, improved: 1, worse: 1 });
 });
+
+test("step-by-step guide: one current step, done before it, to-do after it", async () => {
+  const { withCurrent } = await import("../lib/steps-state.ts");
+  const s = withCurrent([{ title: "a" }, { title: "b" }, { title: "c" }, { title: "d" }], [true, false, true, false]);
+  assert.deepEqual(s.map((x) => x.state), ["done", "now", "todo", "todo"]);
+  assert.deepEqual(withCurrent([{ title: "a" }, { title: "b" }], [true, true]).map((x) => x.state), ["done", "done"]);
+});

@@ -11,6 +11,7 @@ import { APPROVAL_LABEL, type ApprovalKind } from "@/lib/seo-autopilot-policy";
 import { listChanges } from "@/lib/onpage/changes";
 import { OnpageApprovals } from "@/components/onpage";
 import { SeoAutopilotPanel } from "@/components/seo-autopilot-panel";
+import { Steps, withCurrent } from "@/components/steps";
 import { approveDraft, rejectDraft, approveArticle, rejectArticle } from "@/app/(app)/approvals/actions";
 
 const TOOL: Record<ApprovalKind, string> = { article: "/seo/article-drafting", refresh: "/seo/content-refresh", ctr: "/seo/ctr-rewriter", gmb: "/seo/gmb", technical: "/seo/technical" };
@@ -31,16 +32,27 @@ export async function ApprovalsView({ searchParams, base = "/seo/approvals" }: {
   const idea = new Map(ideas.map((i) => [i.id, i])), article = new Map(articles.map((a) => [a.id, a]));
   const scoped = client ? list.filter((c) => c.id === client.id) : list;
   const total = changes.length + items.length;
+  const recent = await listChanges(client?.id ?? null, ["approved", "queued", "live", "manual", "verified"], 300);
+  const moving = recent.filter((r) => r.status !== "verified").length, verifiedN = recent.filter((r) => r.status === "verified").length;
+  const q = client ? `?client=${client.id}` : "";
+  const steps = withCurrent([
+    { title: "Check", text: "Now on the site vs the new version", href: "#website-changes", count: total },
+    { title: "Edit if needed", text: "Change the wording before approving" },
+    { title: "Approve", text: "One click, or Approve all per client" },
+    { title: "Goes live", text: "Sent to the site and checked on the page", href: `/seo/changes${q}`, count: moving },
+    { title: "Results", text: "Clicks 28 days later", href: `/seo/changes${q}${q ? "&" : "?"}status=done`, count: verifiedN || undefined },
+  ], [total === 0, total === 0, total === 0, total === 0 && moving === 0, false]);
   const hid = (id: string) => <><input type="hidden" name="id" value={id} /><input type="hidden" name="back" value={back} /></>;
   return (
     <>
       <PageHeader title="To approve" description={`${client ? `${client.name} · ` : ""}Everything the SEO tools and the weekly autopilot prepared. Check it, edit if needed, approve. Approved items go live, are checked on the live page, and can be rolled back from History & results.`}
         actions={<Link href={`/seo/changes${client ? `?client=${client.id}` : ""}`} className="btn">History &amp; results</Link>} />
       <Flash sp={sp} />
+      <Steps steps={steps} />
       {!total && <Card className="mb-6"><Empty title="You're all caught up">Nothing is waiting. The autopilot fills this list every Monday; you can also send items here from Technical, Content and the CTR Rewriter.</Empty></Card>}
 
       {changes.length > 0 && (
-        <Card title={`Website changes (${changes.length})`} className="mb-6">
+        <Card id="website-changes" title={`Website changes (${changes.length})`} className="mb-6">
           <p className="mb-4 text-sm text-gray-600">What is on the site now, and what replaces it. Edit the new value if needed, then approve.</p>
           <OnpageApprovals rows={changes} names={names} back={back} />
         </Card>

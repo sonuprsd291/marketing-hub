@@ -51,7 +51,7 @@ export async function approveDraft(fd: FormData) {
       let n = 0; const notes: string[] = [];
       for (const [f, value] of [["title", v.title], ["meta", v.description]] as const) { try { await proposeChange({ clientId: idea.clientId, url: page, field: f, after: value, reason: `CTR Rewriter: chosen option for “${String(idea.data.targetKeyword ?? "")}”.`, source: "ctr", sourceId: idea.id }); n++; } catch (e) { notes.push(text(e)); } }
       if (!n) throw new Error(notes[0] ?? "Nothing to send.");
-      await db.update(contentIdeas).set({ status: "approved", data: { ...idea.data, selected: { ...v, index: Number(field(fd, "variant") || 0), reviewedAt: new Date().toISOString() } } }).where(eq(contentIdeas.id, idea.id));
+      await db.update(contentIdeas).set({ status: "approved", data: { ...idea.data, selected: { ...v, index: Number(field(fd, "variant") || 0), reviewedAt: new Date().toISOString() }, sentToApprovalsAt: new Date().toISOString() } }).where(eq(contentIdeas.id, idea.id));
       done({ ok: "The new title and description are in On-page changes above. Approve them there to put them live." });
     }
     let sentTo: Record<string, unknown> | undefined;

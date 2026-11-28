@@ -9,6 +9,8 @@ import { SubmitButton } from "@/components/client-widgets";
 import { scanTechnical, planIssue, markIssue, resubmitBing, submitFixedToBing, submitSitemaps } from "@/app/(app)/seo/technical-actions/actions";
 import { sendIssueToApprovals, sendGroupToApprovals } from "@/app/(app)/onpage/actions";
 import { PROPOSABLE } from "@/lib/onpage/proposals";
+import { Steps, withCurrent } from "@/components/steps";
+import { seoChanges } from "@/lib/db";
 
 const SOURCE = { site: "Website", gsc: "Google", bing: "Bing" } as const;
 const tone = { high: "red", medium: "amber", low: "gray" } as const;
@@ -30,12 +32,23 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
   const groups = [...by].sort((a, b) => Math.min(...a[1].map((i) => "high medium low".indexOf(i.severity))) - Math.min(...b[1].map((i) => "high medium low".indexOf(i.severity))) || b[1].length - a[1].length);
   const hid = <input type="hidden" name="clientId" value={client.id} />;
   const last = issues.reduce<Date | null>((m, i) => (!m || i.lastSeen > m ? i.lastSeen : m), null);
+  const changes = await db.select({ status: seoChanges.status }).from(seoChanges).where(and(eq(seoChanges.clientId, client.id), eq(seoChanges.source, "technical")));
+  const toSend = open.filter((i) => i.status === "open" && PROPOSABLE.includes(i.kind)).length;
+  const waiting = changes.filter((c) => c.status === "draft" || c.status === "failed").length, verifiedN = changes.filter((c) => c.status === "verified").length;
+  const steps = withCurrent([
+    { title: "Scan", text: "Website, Google and Bing", href: "#scan" },
+    { title: "Review issues", text: "Grouped by type, worst first", href: "#issues", count: open.length },
+    { title: "Send fixes", text: "AI writes each fix for approval", href: "#issues", count: toSend },
+    { title: "Approve", text: "Check before → after in To approve", href: `/seo/approvals?client=${client.id}`, count: waiting },
+    { title: "Verified live", text: "Checked on the page, then rescan", href: `/seo/changes?client=${client.id}&status=done`, count: verifiedN || undefined },
+  ], [issues.length > 0, issues.length > 0, issues.length > 0 && toSend === 0, issues.length > 0 && toSend === 0 && waiting === 0, issues.length > 0 && open.length === 0]);
   return (
     <>
       <PageHeader title="Technical SEO" description={`${client.name} · Website crawl, Google Search Console and Bing Webmaster in one place. Scans are read-only. Fixes happen only when you press a button, or from Approvals.`}
         actions={<form action={scanTechnical} className="flex gap-2">{hid}<input type="hidden" name="scope" value="all" /><SubmitButton className="btn btn-primary" pendingText="Scanning… this can take a few minutes">Scan everything</SubmitButton></form>} />
       <Flash sp={sp} />
-      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+      <Steps steps={steps} />
+      <div id="scan" className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <Card title="Open issues"><div className="text-2xl font-semibold">{open.length}</div><p className="text-xs text-gray-500">{open.filter((i) => i.severity === "high").length} high priority</p></Card>
         <Card title="Fixed (verified)"><div className="text-2xl font-semibold text-emerald-700">{fixed.length}</div><p className="text-xs text-gray-500">Gone on the latest scan</p></Card>
         <Card title="Connections"><div className="flex flex-wrap gap-1.5 text-xs"><Badge tone={client.website ? "green" : "amber"}>Website</Badge><Badge tone={client.gscSiteUrl ? "green" : "amber"}>Search Console</Badge><Badge tone={bingKey ? "green" : "amber"}>Bing</Badge><Badge tone={shopify || wordpress ? "green" : "gray"}>{shopify ? "Shopify" : wordpress ? "WordPress" : "No site login"}</Badge></div></Card>
@@ -49,7 +62,7 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
         </div>
         <p className="mt-2 text-xs text-gray-500">Google sitemap submission needs Google reconnected once after this update (Settings &gt; Connections), because it needs permission to write to Search Console. Website fixes: “Send to approvals” has the AI write the fix (title, description, H1, image alt text, canonical or a redirect) and saves it in Approvals. Nothing changes on the website until you approve it there; it then goes live through the DBS WordPress plugin, Shopify or a GitHub pull request, or is listed as a manual task.</p>
       </Card>
-      <div className="mt-6 space-y-3">
+      <div id="issues" className="mt-6 space-y-3">
         {!groups.length ? <Card><Empty title={issues.length ? "No open issues" : "No scan yet"}>{issues.length ? "Everything found earlier is fixed." : "Press Scan everything to check the website, Google and Bing."}</Empty></Card> : groups.map(([key, rows]) => {
           const [source, kind] = key.split(":"), top = rows[0];
           return (

@@ -113,3 +113,18 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
 .row-menu-panel{position:absolute;right:0;top:calc(100% + 6px);z-index:30;min-width:190px;padding:6px;border:1px solid #dfe4ee;border-radius:12px;background:#fff;box-shadow:0 12px 32px -8px rgb(15 23 42 / .22)}
 .row-menu-panel button{display:block;width:100%;text-align:left;border:0;background:none;border-radius:8px;padding:8px 10px;font-size:12px;font-weight:500;color:#334155;box-shadow:none;min-height:0}
 .row-menu-panel button:hover{background:#eef3fd;color:#1d4ed8}
+/* Step-by-step guide at the top of SEO tools */
+.seo-steps ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;list-style:none;margin:0;padding:0}
+.seo-step>a,.seo-step>div{display:flex;gap:10px;align-items:flex-start;height:100%;padding:12px 14px;border:1px solid #e3e8f2;border-radius:14px;background:#fff;color:inherit;text-decoration:none;transition:border-color .15s,box-shadow .15s}
+.seo-step>a:hover{border-color:#bfd6fe;box-shadow:0 6px 18px -10px rgb(37 99 235 / .45)}
+.seo-step-num{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:999px;border:1.5px solid #cdd6e6;font-size:12px;font-weight:700;color:#64748b;background:#fff}
+.seo-step-title{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:650;color:#0f172a;line-height:1.3}
+.seo-step-text{display:block;margin-top:3px;font-size:11.5px;line-height:1.4;color:#64748b}
+.seo-step-count{border-radius:999px;background:#fef3c7;color:#92400e;padding:0 7px;font-size:11px;font-weight:700}
+.seo-step.is-done .seo-step-num{background:#2563eb;border-color:#2563eb;color:#fff}
+.seo-step.is-done .seo-step-title{color:#334155}
+.seo-step.is-now>a,.seo-step.is-now>div{border-color:#2563eb;background:linear-gradient(180deg,#f5f8ff,#fff);box-shadow:0 0 0 3px rgb(37 99 235 / .12)}
+.seo-step.is-now .seo-step-num{background:#fff;border-color:#2563eb;color:#2563eb}
+.seo-step.is-todo .seo-step-title{color:#475569}
+.seo-step-chip{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:999px;background:#eaf1ff;color:#1d4ed8;font-size:11px;font-weight:700}
+@media(max-width:640px){.seo-steps ol{grid-template-columns:1fr}}
