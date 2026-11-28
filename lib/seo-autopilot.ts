@@ -100,7 +100,7 @@ export async function runSeoAutopilot(now = new Date()) {
   const day = localDay(now, AUTOPILOT_TZ), week = monday(day);
   if (!autopilotReady(day, week, await hourIn(now))) return { generated: 0, errors: [] as string[] };
   const list = await db.select().from(clients).where(eq(clients.active, true));
-  const todo: { c: Client; kind: "refresh" | "gmb" | "technical" | "fixes" | "links" | "products" | "ideas" }[] = [];
+  const todo: { c: Client; kind: Kind }[] = [];
   for (const c of list) {
     if (!offers(c, "seo")) continue; // SEO isn't a service for this client
     const cfg = await getAutopilot(c.id);
@@ -112,7 +112,15 @@ export async function runSeoAutopilot(now = new Date()) {
     }
   }
   if (!todo.length) { await sendDigestOnce(week).catch(() => {}); return { generated: 0, errors: [] as string[] }; }
-  const { c, kind } = todo[0];
+  // One job per client at a time, up to 3 clients in parallel, so one slow client never holds up the rest.
+  const picks: typeof todo = [];
+  for (const t of todo) if (!picks.some((p) => p.c.id === t.c.id) && picks.length < 3) picks.push(t);
+  const results = await Promise.all(picks.map(({ c, kind }) => runJob(c, kind, day, week)));
+  return { generated: results.reduce((n, r) => n + r.generated, 0), errors: results.flatMap((r) => r.errors) };
+}
+
+type Kind = "refresh" | "gmb" | "technical" | "fixes" | "links" | "products" | "ideas";
+async function runJob(c: Client, kind: Kind, day: string, week: string) {
   try {
     let made = false;
     if (kind === "fixes") {

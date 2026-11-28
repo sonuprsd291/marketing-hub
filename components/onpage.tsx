@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import Link from "@/components/client-link";
 import sanitizeHtml from "sanitize-html";
 import type { SeoChange } from "@/lib/db";
@@ -51,8 +52,10 @@ export function OnpageApprovals({ rows, names, back }: { rows: SeoChange[]; name
             {list.length > 1 && <form action={approveAllOnpage}><input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="Approving…" confirm={`Approve all ${list.length} {list.length===1?"change":"changes"} for ${names.get(clientId) ?? "this client"} as written and send them to the website?`}>Approve all ({list.length})</SubmitButton></form>}
           </div>
           <ul className="space-y-3">
-            {list.map((r) => (
-              <li key={r.id} className="rounded-xl border border-gray-200 bg-white p-4">
+            {[...list].sort((a, b) => a.url.localeCompare(b.url)).map((r, i, all) => (<Fragment key={r.id}>
+              {/* Several changes on one page: one click approves them together. */}
+              {(i === 0 || all[i - 1].url !== r.url) && all.filter((x) => x.url === r.url && x.status === "draft").length > 1 && <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm"><span className="min-w-0 break-all font-medium text-slate-800">{path(r.url)} <span className="font-normal text-slate-500">· {all.filter((x) => x.url === r.url).length} changes on this page</span></span><form action={approveAllOnpage}><input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="url" value={r.url} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm btn-primary" permission="publish_content" pendingText="Approving…">Approve all {all.filter((x) => x.url === r.url && x.status === "draft").length} on this page</SubmitButton></form></li>}
+              <li className="rounded-xl border border-gray-200 bg-white p-4">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <Badge tone="blue">{FIELDS[r.field].label}</Badge>
                   <a href={r.field === "redirect" ? r.target.from ?? r.url : r.url} target="_blank" rel="noreferrer" className="break-all font-medium text-gray-900 hover:underline">{path(r.field === "redirect" ? r.target.from ?? r.url : r.url)}</a>
@@ -103,7 +106,7 @@ export function OnpageApprovals({ rows, names, back }: { rows: SeoChange[]; name
                 </form>
                 )}
               </li>
-            ))}
+            </Fragment>))}
           </ul>
         </div>
       ))}

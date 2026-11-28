@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { db, seoIssues, type Client } from "./db";
 import { fetchSitemapUrls } from "./sitemap";
-import { analyzePage, duplicates, extract, robotsIssues, type Found } from "./tech-rules";
+import { analyzePage, duplicates, extract, robotsIssues, themeImages, type Found } from "./tech-rules";
 import { gscInspect, gscSitemaps } from "./integrations/google";
 import { getBingKey } from "./service-config";
 import { bingSites, matchSite, bingCrawlIssues } from "./integrations/bing";
@@ -60,17 +60,31 @@ export async function auditSite(c: Client): Promise<AuditResult> {
   const sitemapUrls = await fetchSitemapUrls(origin, c.sitemapUrl).catch(() => []);
   const urls = [...new Set([origin + "/", ...sitemapUrls])].slice(0, MAX_PAGES);
   const rows: Row[] = robotsIssues(robots, sitemapUrls.length > 0, origin.startsWith("https://")).map((f) => row("site", origin + "/", f));
-  const facts: { url: string; title: string; description: string }[] = [];
+  const facts: { url: string; title: string; description: string; noAlt: string[] }[] = [];
   let next = 0;
   await Promise.all(Array.from({ length: 5 }, async () => {
     while (next < urls.length) {
       const url = urls[next++];
       const p = await fetchPage(url, origin);
       for (const f of analyzePage({ url, ...p })) rows.push(row("site", url, f));
-      if (p.html) { const e = extract(p.html); facts.push({ url, title: e.title, description: e.description }); }
+      if (p.html) { const e = extract(p.html); facts.push({ url, title: e.title, description: e.description, noAlt: e.noAltSrcs }); }
     }
   }));
   for (const d of duplicates(facts)) rows.push(row("site", d.url, d.found));
+  // Theme images (same image without alt on many pages): one site-wide issue; per-page issues keep only the page's own images.
+  const theme = themeImages(facts);
+  if (theme.size) {
+    const own = new Map(facts.map((f) => [f.url, f.noAlt.filter((k) => !theme.has(k)).length]));
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const r = rows[i];
+      if (r.kind !== "images_no_alt" || !own.has(r.url)) continue;
+      const n = own.get(r.url)!;
+      if (!n) { rows.splice(i, 1); continue; }
+      const total = Number((r.detail as { total?: number }).total ?? n);
+      rows[i] = { ...r, title: `${n} of ${total} images have no alt text (plus ${theme.size} theme image${theme.size === 1 ? "" : "s"})`, detail: { ...r.detail, missing: n, theme: theme.size } };
+    }
+    rows.push(row("site", origin + "/", { kind: "theme_images_no_alt", severity: "low", title: `${theme.size} theme image${theme.size === 1 ? "" : "s"} without alt text, repeated on ${Math.max(...[...theme].map((k) => facts.filter((f) => f.noAlt.includes(k)).length))} pages`, detail: { images: [...theme].slice(0, 30) } }));
+  }
   if (sitemapUrls.length > MAX_PAGES) notes.push(`Checked the first ${MAX_PAGES} of ${sitemapUrls.length} sitemap pages.`);
   const scanned = new Set(urls);
   const fixed = await save(c.id, "site", rows, (u) => u === "" || scanned.has(u) || u === origin + "/", started);

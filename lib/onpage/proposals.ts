@@ -1,5 +1,5 @@
 import "server-only";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, seoIssues, contentIdeas, clients } from "../db";
 import { articleToHtml } from "../article-html";
@@ -13,6 +13,7 @@ import { proposeChange } from "./changes";
 import { extractField, decode } from "./verify";
 import { parsePlan, PAGE_TYPE_LABEL, type BlocksPlan, type PageStructure } from "./blocks";
 import { imagesWithoutAlt, altWithoutAi, altFromContext } from "../alt-text";
+import { imageKey } from "../tech-rules";
 
 const TITLE = ["missing_title", "title_long", "title_short", "duplicate_title"];
 const META = ["missing_meta", "meta_long", "duplicate_meta"];
@@ -48,7 +49,10 @@ export async function proposeFromIssue(issueId: string) {
     } else {
       // 1) Clues already on the page: caption, title attribute or a meaningful file name ("gable-top-carton-500ml.jpg").
       // 2) Only images with none of those go to the AI, with their nearby heading and text. 3) No AI: use the heading they sit under.
-      const imgs = imagesWithoutAlt(html, issue.url, 30);
+      // Theme images (logo, icons…) are a separate site-wide issue: fixed once in the media library, not per page.
+      const themeRow = await db.query.seoIssues.findFirst({ where: and(eq(seoIssues.clientId, c.id), eq(seoIssues.kind, "theme_images_no_alt")) });
+      const theme = new Set(((themeRow?.detail as { images?: string[] } | undefined)?.images ?? []));
+      const imgs = imagesWithoutAlt(html, issue.url, 40).filter((i) => !theme.has(imageKey(i.src))).slice(0, 30);
       if (!imgs.length) throw new Error("No images without alt text were found on the live page. Rescan to refresh this issue.");
       const alts = new Map<string, { alt: string; how: string }>();
       for (const i of imgs) { const a = altWithoutAi(i); if (a) alts.set(i.src, { alt: a, how: i.caption && a === i.caption ? "from its caption" : i.title && a === i.title ? "from its title" : "from its file name" }); }

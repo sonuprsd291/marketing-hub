@@ -88,3 +88,15 @@ test('hybrid sites: exact addresses from a WordPress sitemap route to WordPress;
   assert.equal(isWordpressPart('https://gabletoppak.com/services/', parts), false);
   assert.equal(isWordpressPart('https://gabletoppak.com/post-sitemap.xml', ['https://gabletoppak.com/post-sitemap.xml']), false);
 });
+
+import { themeImages, extract } from '../lib/tech-rules.ts';
+test('auto-undo allows for a site-wide quiet week', () => {
+  assert.equal(shouldAutoUndo({ clicks: 100 }, { clicks: 60 }, { before: 1000, after: 600 }), false); // whole site fell 40%
+  assert.equal(shouldAutoUndo({ clicks: 100 }, { clicks: 60 }, { before: 1000, after: 1000 }), true);
+});
+test('images missing alt on many pages are theme images, reported once', () => {
+  const e = extract('<img src="https://s.com/wp-content/uploads/logo-300x100.png"><img src="/a.jpg" alt="ok"><img src="/own.jpg">');
+  assert.deepEqual(e.noAltSrcs.sort(), ['/own.jpg', '/wp-content/uploads/logo.png']);
+  const pages = Array.from({ length: 10 }, (_, i) => ({ url: `/p${i}`, noAlt: ['/logo.png', ...(i < 2 ? ['/own.jpg'] : [])] }));
+  assert.deepEqual([...themeImages(pages)], ['/logo.png']);
+});

@@ -120,7 +120,9 @@ export async function releaseOnpage(fd: FormData) {
 export async function approveAllOnpage(fd: FormData) {
   const user = await requirePermission("publish_content");
   const clientId = z.uuid().parse(field(fd, "clientId"));
-  const rows = await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, clientId), eq(seoChanges.status, "draft")));
+  // Optional url: approve every waiting change on one page only.
+  const url = field(fd, "url");
+  const rows = (await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, clientId), eq(seoChanges.status, "draft")))).filter((r) => !url || r.url === url);
   let live = 0, failed = 0, other = 0;
   for (const r of rows) {
     try { const x = await approveChange(r.id, user.email); if (x.status === "failed") failed++; else if (x.status === "live" || x.status === "verified") live++; else other++; } catch { failed++; }

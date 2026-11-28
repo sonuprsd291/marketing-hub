@@ -7,6 +7,7 @@ import { approveChange, holdChange, rollbackChange } from "./onpage/changes";
 import { outcomeWindows } from "./seo-outcome-math";
 import { pageStats } from "./seo-outcomes";
 import { today } from "./dates";
+import { gscQuery } from "./integrations/google";
 
 const BY = "Autopilot";
 
@@ -48,8 +49,9 @@ export async function autoUndoCheck(limit = 30) {
     if (!c?.gscSiteUrl) { await db.update(seoChanges).set({ applied: { ...ch.applied, autoCheck: { at: new Date().toISOString(), result: "no Search Console" } } }).where(eq(seoChanges.id, ch.id)); continue; }
     try {
       const page = ch.field === "redirect" ? ch.after : ch.url;
-      const [before, after] = await Promise.all([pageStats(c.gscSiteUrl, page, w.before), pageStats(c.gscSiteUrl, page, w.after)]);
-      const drop = shouldAutoUndo(before, after);
+      const site = async (r: { start: string; end: string }) => (await gscQuery(c.gscSiteUrl!, { startDate: r.start, endDate: r.end, dimensions: [], rowLimit: 1 }))[0]?.clicks ?? 0;
+      const [before, after, siteBefore, siteAfter] = await Promise.all([pageStats(c.gscSiteUrl, page, w.before), pageStats(c.gscSiteUrl, page, w.after), site(w.before), site(w.after)]);
+      const drop = shouldAutoUndo(before, after, { before: siteBefore, after: siteAfter });
       let result = drop ? "undone" : "kept";
       if (drop) {
         try { await rollbackChange(ch.id); undone++; }

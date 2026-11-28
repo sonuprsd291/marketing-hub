@@ -7,6 +7,21 @@ const text = (html: string) => html.replace(/<(script|style|noscript|svg)[\s\S]*
 const dec = (v: string) => v.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/\s+/g, " ").trim();
 const attr = (tag: string, name: string) => new RegExp(`${name}\\s*=\\s*("([^"]*)"|'([^']*)')`, "i").exec(tag)?.slice(2, 4).find((x) => x !== undefined);
 
+const noAlt = (t: string) => { const a = attr(t, "alt"); return a === undefined || (a.trim() === "" && !/role\s*=\s*["']presentation/i.test(t)); };
+/** Same image whatever size or CDN query: host-less path without size suffix. */
+export const imageKey = (src: string) => src.replace(/^https?:\/\/[^/]+/i, "").replace(/[?#].*$/, "").replace(/-\d{2,4}x\d{2,4}(?=\.\w+$)/, "").toLowerCase();
+
+/**
+ * Images without alt text that appear on many pages (logo, icons, footer, "related posts" thumbnails) come from the theme.
+ * They are reported once for the whole site instead of on every page, where they would bury the real per-page problems.
+ */
+export function themeImages(pages: { url: string; noAlt: string[] }[], minShare = 0.3, minPages = 5): Set<string> {
+  const count = new Map<string, number>();
+  for (const p of pages) for (const k of new Set(p.noAlt)) count.set(k, (count.get(k) ?? 0) + 1);
+  const need = Math.max(minPages, Math.ceil(pages.length * minShare));
+  return new Set([...count].filter(([, n]) => n >= need).map(([k]) => k));
+}
+
 export function extract(html: string) {
   const head = html.slice(0, 200000);
   const title = dec(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1] ?? "");
@@ -17,7 +32,8 @@ export function extract(html: string) {
   return {
     title, description: meta("description"), robots: meta("robots").toLowerCase(), canonical,
     h1: [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)].map((m) => dec(text(m[1]))).filter(Boolean),
-    imagesTotal: imgs.length, imagesNoAlt: imgs.filter((t) => { const a = attr(t, "alt"); return a === undefined || (a.trim() === "" && !/role\s*=\s*["']presentation/i.test(t)); }).length,
+    imagesTotal: imgs.length, imagesNoAlt: imgs.filter(noAlt).length,
+    noAltSrcs: [...new Set(imgs.filter(noAlt).map((t) => imageKey(attr(t, "data-src") || attr(t, "src") || "")).filter(Boolean))],
     words: text(html).split(/\s+/).filter(Boolean).length,
     mixed: /\b(?:src|href)\s*=\s*["']http:\/\/(?!schemas\.|www\.w3\.org)/i.test(html),
   };
@@ -83,6 +99,7 @@ export const KIND_ADVICE: Record<string, string> = {
   missing_canonical: "Add a self-referencing canonical tag.",
   canonical_mismatch: "Make the canonical point to this page unless it is deliberately a duplicate.",
   images_no_alt: "Add short descriptive alt text to meaningful images.",
+  theme_images_no_alt: "These images come from the theme (header, footer, sidebar or related-post blocks) and appear on many pages. Set their alt text once: in WordPress, Media Library → open the image → Alternative Text (theme logos: Appearance → Customize → Site Identity); on Shopify, the theme editor or Files. One change fixes every page.",
   thin_content: "Expand the page to fully answer the topic, or merge/noindex it.",
   mixed_content: "Change http:// resources to https://.",
   duplicate_title: "Give each page a unique title.",
@@ -97,7 +114,7 @@ export const KIND_LABEL: Record<string, string> = {
   http_error: "Pages returning errors (404 / 5xx)", redirect_chain: "Redirect chains", redirect_in_sitemap: "Sitemap lists URLs that redirect",
   noindex: "Pages blocked from search (noindex)", missing_title: "Missing title tag", title_long: "Title too long", title_short: "Title too short",
   missing_meta: "Missing meta description", meta_long: "Meta description too long", missing_h1: "Missing H1 heading", multiple_h1: "More than one H1 heading",
-  missing_canonical: "No canonical tag", canonical_mismatch: "Canonical points to a different URL", images_no_alt: "Images without alt text",
+  missing_canonical: "No canonical tag", canonical_mismatch: "Canonical points to a different URL", images_no_alt: "Images without alt text", theme_images_no_alt: "Theme images without alt text (on every page)",
   thin_content: "Thin content (under 200 words)", mixed_content: "Insecure (http) resources on HTTPS pages", duplicate_title: "Duplicate titles",
   duplicate_meta: "Duplicate meta descriptions", robots_missing: "robots.txt missing", robots_blocks_all: "robots.txt blocks the whole site",
   sitemap_missing: "No XML sitemap", not_https: "Site not on HTTPS", gsc_no_sitemap: "No sitemap in Search Console", gsc_sitemap_errors: "Sitemap errors in Search Console",

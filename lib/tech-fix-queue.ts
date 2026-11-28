@@ -26,26 +26,34 @@ export async function queueFixAll(clientId: string, filter?: { source?: string; 
 export async function runFixQueues(budgetMs = 70_000) {
   const started = Date.now();
   const list = await db.select().from(clients).where(eq(clients.active, true));
+  const waiting: typeof list = [];
+  for (const c of list) if ((await fixQueue(c.id)).length) waiting.push(c);
+  // Up to 3 clients in parallel, each with the same time budget.
   let made = 0;
-  for (const c of list) {
-    let queue = await fixQueue(c.id);
-    if (!queue.length) continue;
-    const open = new Map((await db.select().from(seoIssues).where(and(inArray(seoIssues.id, queue.slice(0, 500)), eq(seoIssues.status, "open")))).map((i) => [i.id, i]));
-    queue = queue.filter((id) => open.has(id));
-    while (queue.length && Date.now() - started < budgetMs) {
-      const first = open.get(queue[0])!;
-      const batch = isTitleMeta(first.kind) ? queue.filter((id) => isTitleMeta(open.get(id)!.kind)).slice(0, 8) : [queue[0]];
-      const doneIds = batch;
-      try {
-        if (isTitleMeta(first.kind)) { const r = await proposeTitleMetaBatch(batch); made += r.made; }
-        else made += await proposeFromIssue(first.id);
-      } catch { /* one failed issue never blocks the rest; it stays open for a manual look */ }
-      // Whatever this step drafted follows the Technical fixes switches.
-      await advanceChanges(c, "technical", await draftsFor(c.id, "technical", doneIds)).catch(() => {});
-      queue = queue.filter((id) => !doneIds.includes(id));
-      await saveQueue(c.id, queue);
-    }
-    if (Date.now() - started >= budgetMs) break;
+  for (let i = 0; i < waiting.length && Date.now() - started < budgetMs; i += 3) {
+    const got = await Promise.all(waiting.slice(i, i + 3).map((c) => runClientQueue(c, started, budgetMs)));
+    made += got.reduce((a, b) => a + b, 0);
+  }
+  return made;
+}
+
+async function runClientQueue(c: typeof clients.$inferSelect, started: number, budgetMs: number) {
+  let made = 0;
+  let queue = await fixQueue(c.id);
+  const open = new Map((await db.select().from(seoIssues).where(and(inArray(seoIssues.id, queue.slice(0, 500)), eq(seoIssues.status, "open")))).map((i) => [i.id, i]));
+  queue = queue.filter((id) => open.has(id));
+  if (!queue.length) { await saveQueue(c.id, []); return 0; }
+  while (queue.length && Date.now() - started < budgetMs) {
+    const first = open.get(queue[0])!;
+    const batch = isTitleMeta(first.kind) ? queue.filter((id) => isTitleMeta(open.get(id)!.kind)).slice(0, 8) : [queue[0]];
+    try {
+      if (isTitleMeta(first.kind)) made += (await proposeTitleMetaBatch(batch)).made;
+      else made += await proposeFromIssue(first.id);
+    } catch { /* one failed issue never blocks the rest; it stays open for a manual look */ }
+    // Whatever this step drafted follows the Technical fixes switches.
+    await advanceChanges(c, "technical", await draftsFor(c.id, "technical", batch)).catch(() => {});
+    queue = queue.filter((id) => !batch.includes(id));
+    await saveQueue(c.id, queue);
   }
   return made;
 }
