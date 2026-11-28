@@ -7,8 +7,8 @@ import { selectedRange, rangeQuery, timestampBounds } from "@/lib/date-range";
 import { isEcommerce } from "@/lib/client-reporting";
 import { EcommerceDashboard } from "@/components/ecommerce-dashboard";
 import Link from "@/components/client-link";
-import { and, desc, eq, gte, lt } from "drizzle-orm";
-import { db, alerts, reports, socialPosts } from "@/lib/db";
+import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { db, alerts, reports, socialPosts, seoIssues, seoChanges } from "@/lib/db";
 import { getClientOr404, type SP } from "@/lib/queries";
 import { prettyDate, prettyRange } from "@/lib/dates";
 import { totalsFor, derived, dailySeries, toChart } from "@/lib/metrics";
@@ -21,6 +21,8 @@ import { syncClientNow, createReport, generateIdeas } from "../../actions";
 import { websiteTypeLabel } from "@/lib/website-type";
 import { missingProfile, profileProgress } from "@/lib/business-profile";
 
+const daysAgo = (n: number) => new Date(Date.now() - n * 86400000);
+
 export default async function ClientPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   const c = await getClientOr404((await params).id);
   const sp = await searchParams;
@@ -29,7 +31,9 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
   const chart = current;
   const here = `/clients/${c.id}?${rangeQuery(sp)}`;
 
-  const [ads, adsPrev, seo, seoPrev, ga, gaPrev, adsSeries, seoSeries, campaignDetail, seoDetail, openAlerts, recentReports, upcoming] =
+  const count = (q: Promise<{ n: number }[]>) => q.then((r) => r[0]?.n ?? 0).catch(() => 0);
+  const monthAgo = daysAgo(30);
+  const [ads, adsPrev, seo, seoPrev, ga, gaPrev, adsSeries, seoSeries, campaignDetail, seoDetail, openAlerts, recentReports, upcoming, gaSeries, toApprove, openIssues, highIssues, verified] =
     await Promise.all([
       totalsFor(c.id, ["meta", "google_ads"], current),
       totalsFor(c.id, ["meta", "google_ads"], previous),
@@ -44,6 +48,11 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
       db.select().from(alerts).where(and(eq(alerts.clientId, c.id), eq(alerts.resolved, false))).orderBy(desc(alerts.createdAt)).limit(5),
       db.select().from(reports).where(eq(reports.clientId, c.id)).orderBy(desc(reports.createdAt)).limit(5),
       db.select().from(socialPosts).where(and(eq(socialPosts.clientId, c.id), gte(socialPosts.createdAt, timestampBounds(current).start), lt(socialPosts.createdAt,timestampBounds(current).end))).orderBy(desc(socialPosts.createdAt)).limit(5),
+      dailySeries(c.id, ["ga4"], chart),
+      count(db.select({ n: sql<number>`count(*)::int` }).from(seoChanges).where(and(eq(seoChanges.clientId, c.id), inArray(seoChanges.status, ["draft", "failed"])))),
+      count(db.select({ n: sql<number>`count(*)::int` }).from(seoIssues).where(and(eq(seoIssues.clientId, c.id), eq(seoIssues.status, "open")))),
+      count(db.select({ n: sql<number>`count(*)::int` }).from(seoIssues).where(and(eq(seoIssues.clientId, c.id), eq(seoIssues.status, "open"), eq(seoIssues.severity, "high")))),
+      count(db.select({ n: sql<number>`count(*)::int` }).from(seoChanges).where(and(eq(seoChanges.clientId, c.id), eq(seoChanges.status, "verified"), gte(seoChanges.verifiedAt, monthAgo)))),
     ]);
 
   const campaigns=campaignDetail.rows, keywords=seoDetail?.data?.keywords.slice().sort((a,b)=>b.clicks-a.clicks).slice(0,10)??[];
@@ -107,15 +116,23 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
         </Card>
       )}
 
-      <div className={`grid grid-cols-2 gap-4 ${["", "lg:grid-cols-1", "lg:grid-cols-2", "lg:grid-cols-3", "lg:grid-cols-4", "lg:grid-cols-5"][1 + (offerAds ? 3 : 0) + (offerSeo ? 1 : 0)]}`}>
-        {offerAds && <Stat label="Ad spend (7d)" value={m(ads.spend)} cur={ads.spend} prev={adsPrev.spend} />}
-        {offerAds && <Stat label="Leads / conv." value={num(ads.leads, 1)} cur={ads.leads} prev={adsPrev.leads} />}
-        {offerAds && <Stat label="Cost per lead" value={ads.leads ? m(derived(ads).cpl) : "—"} cur={derived(ads).cpl} prev={derived(adsPrev).cpl} invert />}
-        {offerSeo && <Stat label="Organic clicks" value={num(seo.clicks)} cur={seo.clicks} prev={seoPrev.clicks} hint={`pos ${derived(seo).position.toFixed(1)} · final data, ~3 days behind`} />}
-        <Stat label="Sessions" value={num(ga.sessions)} cur={ga.sessions} prev={gaPrev.sessions} hint={`${num(ga.conversions, 1)} key events`} />
-      </div>
+      {(() => {
+        // With no paid media, the SEO and website numbers get the room instead of leaving gaps.
+        const tiles = [
+          offerAds && <Stat key="spend" label="Ad spend" value={m(ads.spend)} cur={ads.spend} prev={adsPrev.spend} />,
+          offerAds && <Stat key="leads" label="Leads / conv." value={num(ads.leads, 1)} cur={ads.leads} prev={adsPrev.leads} />,
+          offerAds && <Stat key="cpl" label="Cost per lead" value={ads.leads ? m(derived(ads).cpl) : "—"} cur={derived(ads).cpl} prev={derived(adsPrev).cpl} invert />,
+          offerSeo && <Stat key="clicks" label="Organic clicks" value={num(seo.clicks)} cur={seo.clicks} prev={seoPrev.clicks} hint={offerAds ? `pos ${derived(seo).position.toFixed(1)} · ~3 days behind` : "Final data, ~3 days behind"} />,
+          offerSeo && !offerAds && <Stat key="impr" label="Impressions" value={num(seo.impressions)} cur={seo.impressions} prev={seoPrev.impressions} hint="Times you appeared in Google" />,
+          offerSeo && !offerAds && <Stat key="pos" label="Average position" value={seo.impressions ? derived(seo).position.toFixed(1) : "—"} cur={derived(seo).position} prev={derived(seoPrev).position} invert hint="Lower is better" />,
+          offerSeo && !offerAds && <Stat key="ctr" label="Search CTR" value={seo.impressions ? pct(derived(seo).ctr) : "—"} cur={derived(seo).ctr} prev={derived(seoPrev).ctr} hint="Clicks ÷ impressions" />,
+          <Stat key="sessions" label="Sessions" value={num(ga.sessions)} cur={ga.sessions} prev={gaPrev.sessions} hint={offerAds ? `${num(ga.conversions, 1)} key events` : `${num(ga.users)} users`} />,
+          !offerAds && <Stat key="events" label="Key events" value={num(ga.conversions, 1)} cur={ga.conversions} prev={gaPrev.conversions} hint={ga.sessions ? `${pct(derived(ga).convRate)} of sessions` : "Set up key events in GA4"} />,
+        ].filter(Boolean);
+        const cols = ["", "lg:grid-cols-1", "lg:grid-cols-2", "lg:grid-cols-3", "lg:grid-cols-4", "lg:grid-cols-5", "lg:grid-cols-3 2xl:grid-cols-6"][Math.min(tiles.length, 6)];
+        return <div className={`grid grid-cols-2 gap-4 ${cols}`}>{tiles}</div>;
+      })()}
 
-      {seoDetail?.error&&<p className="mt-6 text-xs text-amber-700">{seoDetail.error}</p>}
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
         {hasAds && (
           <Card title={`Paid media · ${prettyRange(current)}`}>
@@ -129,12 +146,23 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
           </Card>
         )}
         {offerSeo && c.gscSiteUrl && (
-          <Card title={`Organic search · ${prettyRange(current)}`} actions={<Link href={`/seo?client=${c.id}`} className="link text-xs">SEO details</Link>}>
+          <Card className={!hasAds && !c.ga4PropertyId ? "xl:col-span-2" : undefined} title={`Organic search · ${prettyRange(current)}`} actions={<Link href={`/seo?client=${c.id}`} className="link text-xs">SEO details</Link>}>
             <TrendChart
               data={toChart(seoSeries, chart, { clicks: (t) => t.clicks, impressions: (t) => t.impressions })}
               series={[
                 { key: "clicks", label: "Clicks", color: "#0ea5e9" },
                 { key: "impressions", label: "Impressions", color: "#cbd5e1", axis: "right" },
+              ]}
+            />
+          </Card>
+        )}
+        {!hasAds && c.ga4PropertyId && (
+          <Card className={offerSeo && c.gscSiteUrl ? undefined : "xl:col-span-2"} title={`Website traffic · ${prettyRange(current)}`}>
+            <TrendChart
+              data={toChart(gaSeries, chart, { sessions: (t) => t.sessions, events: (t) => t.conversions })}
+              series={[
+                { key: "sessions", label: "Sessions", color: "#16a34a", type: "bar" },
+                { key: "events", label: "Key events", color: "#f59e0b", axis: "right" },
               ]}
             />
           </Card>
@@ -149,7 +177,6 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
         </Card>
       )}
 
-      {seoDetail?.error&&<p className="mt-6 text-xs text-amber-700">{seoDetail.error}</p>}
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
         {c.gscSiteUrl && (
           <Card
@@ -179,6 +206,16 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
             ) : (
               <p className="p-5 text-sm text-gray-500">No keyword data yet — run a sync.</p>
             )}
+          </Card>
+        )}
+        {offerSeo && (
+          <Card title="SEO work" actions={<Link href={`/seo?client=${c.id}`} className="link text-xs">SEO Home</Link>}>
+            <div className="grid grid-cols-3 gap-3">
+              <Link href={`/seo/approvals?client=${c.id}`} className="rounded-xl bg-amber-50 p-3 hover:bg-amber-100"><p className="text-2xl font-semibold tabular-nums text-amber-900">{toApprove}</p><p className="mt-1 text-xs text-amber-800">changes to approve</p></Link>
+              <Link href={`/seo/technical?client=${c.id}`} className="rounded-xl bg-slate-50 p-3 hover:bg-slate-100"><p className="text-2xl font-semibold tabular-nums text-slate-900">{openIssues}</p><p className="mt-1 text-xs text-slate-600">open technical issues{highIssues ? ` · ${highIssues} high` : ""}</p></Link>
+              <Link href={`/seo/changes?client=${c.id}&status=all`} className="rounded-xl bg-emerald-50 p-3 hover:bg-emerald-100"><p className="text-2xl font-semibold tabular-nums text-emerald-900">{verified}</p><p className="mt-1 text-xs text-emerald-800">fixes live in 30 days</p></Link>
+            </div>
+            <p className="mt-3 text-xs text-gray-500">{toApprove ? "Approve the waiting changes to send them to the website." : openIssues ? "Send the open issues to approvals from Technical to fix them." : "Nothing waiting. The weekly scan keeps checking the site."}</p>
           </Card>
         )}
         <Card title="Open alerts" actions={<Link href="/alerts" className="link text-xs">All alerts</Link>}>
