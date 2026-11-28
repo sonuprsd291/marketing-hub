@@ -1,3 +1,4 @@
+import { Steps, atStep } from "@/components/steps";
 import { DateToolbar } from "@/components/date-toolbar";
 import { selectedRange, rangeQuery, timestampBounds } from "@/lib/date-range";
 import Link from "@/components/client-link";
@@ -62,6 +63,12 @@ export async function SocialPlanner({ searchParams, mode }: { searchParams: SP; 
       <PageHeader title={mode==="calendar"?"Social Media · Content Calendar":"Social Media · Content Creation"} description={mode==="calendar"?"Review your calendar, schedule content and manage approvals.":"Create posts, captions, hashtags and visual briefs with AI. Review every draft before publishing."} actions={<Link href={mode==="calendar"?"/social/create":"/social/calendar"} className="btn">{mode==="calendar"?"Create content ↗":"Open calendar ↗"}</Link>}/>
       {mode==="calendar"&&<DateToolbar allowFuture description="Calendar shows scheduled and published posts for these dates. “Needs approval” below always lists every pending draft." compare={false}/>}
       <Flash sp={sp} />
+      <Steps steps={atStep([
+        { title: "Write", text: "Post, caption and hashtags with AI", href: `/social/create${client ? `?client=${client.id}` : ""}` },
+        { title: "Approve", text: "Check each draft in the calendar", href: `/social/calendar${client ? `?client=${client.id}` : ""}#approval`, count: drafts.length },
+        { title: "Scheduled", text: "Goes out at the chosen time", href: `/social/calendar${client ? `?client=${client.id}` : ""}#scheduled`, count: scheduled.length || undefined },
+        { title: "Published", text: "Results in Social overview", href: `/social${client ? `?client=${client.id}` : ""}` },
+      ], [false, drafts.length === 0, false, false], mode === "create" ? 1 : 2)} />
 
       {mode==="calendar"&&<><div className="planner-summary"><div><span className="planner-dot"/>Content pipeline</div><span><strong>{drafts.length}</strong> need approval</span><span><strong>{scheduled.length}</strong> scheduled</span><span><strong>{recent.length}</strong> published</span><span className="ml-auto">{prettyRange(current)}</span></div>
       {days>31&&<p className="mb-3 text-xs text-slate-500">Calendar shows the first 31 days. Lists below use the full selected range.</p>}
@@ -174,7 +181,7 @@ function PlatformChecks({ selected }: { selected: string[] }) {
 
 function PostSection({ title, posts, here, empty, issues, slot }: { title: string; posts: { post: SocialPost; clientName: string }[]; here: string; empty: string; issues?: Map<string, PostIssue[]>; slot?: Date }) {
   return (
-    <Card title={`${title} (${posts.length})`} className="mt-6">
+    <Card id={title.startsWith("Needs") ? "approval" : title === "Scheduled" ? "scheduled" : undefined} title={`${title} (${posts.length})`} className="mt-6">
       {!posts.length ? (
         <p className="text-sm text-gray-500">{empty}</p>
       ) : (
