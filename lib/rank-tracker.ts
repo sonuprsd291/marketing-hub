@@ -1,0 +1,84 @@
+import "server-only";
+import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { db, clients, rankKeywords, rankHistory, keywordStats, alerts, type Client } from "./db";
+import { gscQuery } from "./integrations/google";
+import { daysAgo, today } from "./dates";
+import { dailyRanks, keywordRegexes, normKeyword, summarise, isBigDrop, bucketOf, type RankPoint, type RankSummary } from "./rank-math";
+
+export const MAX_KEYWORDS = 200;
+
+/** Pulls daily Google positions for this client's tracked keywords from Search Console and stores them. */
+export async function syncRanks(c: Pick<Client, "id" | "gscSiteUrl">, days = 10, only?: string[]) {
+  if (!c.gscSiteUrl) return null;
+  const list = only ?? (await db.select({ keyword: rankKeywords.keyword }).from(rankKeywords).where(eq(rankKeywords.clientId, c.id))).map((k) => k.keyword);
+  if (!list.length) return "0 keywords";
+  const ids = new Map((await db.select().from(rankKeywords).where(and(eq(rankKeywords.clientId, c.id), inArray(rankKeywords.keyword, list)))).map((k) => [k.keyword, k.id]));
+  const range = { startDate: daysAgo(days + 2), endDate: daysAgo(2) };
+  let saved = 0;
+  for (const expression of keywordRegexes(list)) {
+    const rows = await gscQuery(c.gscSiteUrl, { ...range, dimensions: ["date", "query", "page"], rowLimit: 25000, dimensionFilterGroups: [{ groupType: "and", filters: [{ dimension: "query", operator: "includingRegex", expression }] }] });
+    const values = dailyRanks(rows).flatMap((r) => { const keywordId = ids.get(normKeyword(r.query)); return keywordId ? [{ keywordId, date: r.date, position: r.position, clicks: r.clicks, impressions: r.impressions, page: r.page }] : []; });
+    for (let i = 0; i < values.length; i += 500) {
+      await db.insert(rankHistory).values(values.slice(i, i + 500)).onConflictDoUpdate({
+        target: [rankHistory.keywordId, rankHistory.date],
+        set: { position: sql`excluded.position`, clicks: sql`excluded.clicks`, impressions: sql`excluded.impressions`, page: sql`excluded.page` },
+      });
+    }
+    saved += values.length;
+  }
+  return `${list.length} keywords, ${saved} daily positions`;
+}
+
+/** Adds keywords (already cleaned) and loads their last 90 days so the chart starts full. */
+export async function addKeywords(c: Client, keywords: string[]) {
+  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(rankKeywords).where(eq(rankKeywords.clientId, c.id));
+  const room = Math.max(0, MAX_KEYWORDS - n);
+  const fresh = keywords.slice(0, room);
+  if (!fresh.length) return { added: 0, skipped: keywords.length };
+  const rows = await db.insert(rankKeywords).values(fresh.map((keyword) => ({ clientId: c.id, keyword }))).onConflictDoNothing().returning();
+  // Keywords stay saved even if Search Console can't be read right now; the daily sync fills them in.
+  const syncError: string | null = rows.length && c.gscSiteUrl ? await syncRanks(c, 90, rows.map((r) => r.keyword)).then(() => null, (e: unknown) => (e instanceof Error ? e.message : String(e))) : null;
+  return { added: rows.length, skipped: keywords.length - rows.length, syncError };
+}
+
+export const removeKeyword = (clientId: string, id: string) => db.delete(rankKeywords).where(and(eq(rankKeywords.clientId, clientId), eq(rankKeywords.id, id)));
+
+export type TrackedKeyword = { id: string; keyword: string; createdAt: Date } & RankSummary;
+
+/** Every tracked keyword with its current position, change and 90-day history. */
+export async function rankTable(clientId: string): Promise<TrackedKeyword[]> {
+  const kws = await db.select().from(rankKeywords).where(eq(rankKeywords.clientId, clientId)).orderBy(asc(rankKeywords.keyword));
+  if (!kws.length) return [];
+  const hist = await db.select().from(rankHistory).where(and(inArray(rankHistory.keywordId, kws.map((k) => k.id)), gte(rankHistory.date, daysAgo(95)))).orderBy(asc(rankHistory.date));
+  const by = new Map<string, RankPoint[]>();
+  for (const h of hist) { const list = by.get(h.keywordId) ?? []; list.push({ date: String(h.date), position: h.position, clicks: h.clicks, impressions: h.impressions, page: h.page }); by.set(h.keywordId, list); }
+  // Search Console is about 2 days behind, so "this week" ends at its latest final day.
+  const end = daysAgo(2);
+  return kws.map((k) => ({ id: k.id, keyword: k.keyword, createdAt: k.createdAt, ...summarise(by.get(k.id) ?? [], end) }));
+}
+
+/** Keywords worth tracking that aren't tracked yet: page 2 (easy wins) first, then high-impression page-1 terms. */
+export async function suggestKeywords(clientId: string, limit = 15) {
+  const tracked = new Set((await db.select({ k: rankKeywords.keyword }).from(rankKeywords).where(eq(rankKeywords.clientId, clientId))).map((r) => r.k));
+  const rows = await db.select().from(keywordStats).where(and(eq(keywordStats.clientId, clientId), gte(keywordStats.impressions, 30))).orderBy(desc(keywordStats.impressions)).limit(400);
+  const fresh = rows.filter((r) => !tracked.has(normKeyword(r.query)) && r.query.length <= 120);
+  const striking = fresh.filter((r) => r.position > 10 && r.position <= 20);
+  const page1 = fresh.filter((r) => r.position > 3 && r.position <= 10);
+  return [...striking, ...page1].slice(0, limit).map((r) => ({ keyword: normKeyword(r.query), position: Math.round(r.position * 10) / 10, impressions: r.impressions, clicks: r.clicks, easy: r.position > 10 }));
+}
+
+/** Daily: refresh positions, then raise one alert per client listing big drops (shows in Alerts and the daily email). */
+export async function dailyRankCheck(c: Client) {
+  const msg = await syncRanks(c);
+  if (msg === null) return null;
+  const drops = (await rankTable(c.id)).filter(isBigDrop);
+  if (drops.length) {
+    const list = drops.slice(0, 5).map((d) => `“${d.keyword}” ${d.previous} → ${d.current}`).join(", ");
+    await db.insert(alerts).values({ clientId: c.id, type: "rank_drop", severity: drops.some((d) => bucketOf(d.previous) === "top3" || bucketOf(d.previous) === "top10") ? "warning" : "info", message: `Google rankings dropped for ${drops.length} tracked keyword${drops.length === 1 ? "" : "s"}: ${list}${drops.length > 5 ? "…" : ""}`, day: today() }).onConflictDoNothing();
+  }
+  return msg;
+}
+
+export async function clientForRanks(id: string) {
+  return db.query.clients.findFirst({ where: eq(clients.id, id) });
+}

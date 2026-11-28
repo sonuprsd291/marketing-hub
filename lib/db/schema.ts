@@ -18,6 +18,7 @@ import {
   customType,
   index,
   check,
+  primaryKey,
 } from "drizzle-orm/pg-core";
 
 export type Thresholds = {
@@ -513,3 +514,31 @@ export const aiUsage = pgTable(
   },
   (t) => [index("ai_usage_at_idx").on(t.at), index("ai_usage_provider_at_idx").on(t.providerId, t.at)],
 );
+
+// ─── Rank tracking: keywords a client wants to watch, and their daily Google position ──
+export const rankKeywords = pgTable(
+  "rank_keywords",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    keyword: text("keyword").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("rank_keywords_client_keyword").on(t.clientId, t.keyword)],
+);
+
+export const rankHistory = pgTable(
+  "rank_history",
+  {
+    keywordId: uuid("keyword_id").notNull().references(() => rankKeywords.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    position: doublePrecision("position").notNull(),
+    clicks: integer("clicks").notNull().default(0),
+    impressions: integer("impressions").notNull().default(0),
+    /** The page Google showed most for this keyword that day. */
+    page: text("page"),
+  },
+  (t) => [primaryKey({ columns: [t.keywordId, t.date] })],
+);
+export type RankKeyword = typeof rankKeywords.$inferSelect;
+export type RankHistory = typeof rankHistory.$inferSelect;

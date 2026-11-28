@@ -69,6 +69,8 @@ function blocksMarker(after: string): string | null {
 /** True when the page now shows the approved value. */
 export function isLive(html: string, field: ChangeField, after: string, target: Record<string, string> = {}): boolean {
   if (field === "content") {
+    // Internal links: live when every new link is on the page (the words themselves don't change).
+    if (target.hrefs) { const hrefs = [...html.matchAll(/href\s*=\s*["']([^"']+)["']/gi)].map((m) => decode(m[1]).replace(/\/+$/, "")); return target.hrefs.split(" ").filter(Boolean).every((h) => hrefs.some((x) => x === h.replace(/\/+$/, "") || x.endsWith(new URL(h).pathname.replace(/\/+$/, "")) && new URL(h).pathname !== "/")); }
     const tight = (s: string) => norm(s).replace(/\s+([.,!?;:)])/g, "$1").replace(/([(])\s+/g, "$1");
     const m = tight(blocksMarker(after) ?? contentMarker(after));
     return m.length > 20 && tight(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ")).includes(m);

@@ -1,0 +1,51 @@
+"use server";
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { db, clients } from "@/lib/db";
+import { requirePermission } from "@/lib/auth";
+import { scanInternalLinks, sendLinks, dismissLinks } from "@/lib/internal-links";
+
+const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
+const text = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.").slice(0, 300);
+function done(clientId: string, msg: { ok?: string; error?: string }): never {
+  const q = new URLSearchParams({ client: clientId });
+  if (msg.ok) q.set("ok", msg.ok);
+  if (msg.error) q.set("error", msg.error);
+  revalidatePath("/seo/internal-links");
+  redirect(`/seo/internal-links?${q}`);
+}
+async function client(fd: FormData) {
+  const c = await db.query.clients.findFirst({ where: eq(clients.id, z.uuid().parse(field(fd, "clientId"))) });
+  if (!c) throw new Error("Client not found.");
+  return c;
+}
+const ids = (fd: FormData) => fd.getAll("link").map(String).filter((x) => /^[a-z0-9]{1,16}$/.test(x)).slice(0, 100);
+
+export async function scanLinks(fd: FormData) {
+  await requirePermission("edit_content");
+  const c = await client(fd);
+  let msg: { ok?: string; error?: string };
+  try { const s = await scanInternalLinks(c); msg = { ok: `Checked ${s.checked} pages · ${s.items.length} link opportunit${s.items.length === 1 ? "y" : "ies"} found.` }; }
+  catch (e) { msg = { error: text(e) }; }
+  done(c.id, msg);
+}
+
+export async function sendLinksToApprovals(fd: FormData) {
+  await requirePermission("edit_content");
+  const c = await client(fd);
+  let msg: { ok?: string; error?: string };
+  try {
+    const r = await sendLinks(c, ids(fd));
+    msg = { ok: `Sent to To approve: ${r.auto ? `${r.auto} page${r.auto === 1 ? "" : "s"} that go live through the plugin` : ""}${r.auto && r.manual ? " and " : ""}${r.manual ? `${r.manual} manual task${r.manual === 1 ? "" : "s"}` : ""}.${r.notes.length ? ` ${r.notes[0]}` : ""}` };
+  } catch (e) { msg = { error: text(e) }; }
+  done(c.id, msg);
+}
+
+export async function dismissLinkIdeas(fd: FormData) {
+  await requirePermission("edit_content");
+  const c = await client(fd);
+  await dismissLinks(c.id, ids(fd));
+  done(c.id, { ok: "Dismissed." });
+}

@@ -49,7 +49,7 @@ export async function ApprovalsView({ searchParams, base = "/seo/approvals", emb
         actions={<Link href={`/seo/changes${client ? `?client=${client.id}` : ""}`} className="btn">History &amp; results</Link>} />
       <Flash sp={sp} />
       <Steps steps={steps} /></>}
-      {!total && <Card className="mb-6"><Empty title="You're all caught up">Nothing is waiting. The autopilot fills this list every Monday; you can also send items here from Technical, Content and the CTR Rewriter.</Empty></Card>}
+      {!total && <Card className="mb-6"><Empty title="You're all caught up">Nothing is waiting. The autopilot fills this list every Monday; you can also send items here from Technical, Content and the CTR rewriter.</Empty></Card>}
 
       {changes.length > 0 && (
         <Card id="website-changes" title={`Website changes (${changes.length})`} className="mb-6">

@@ -1,4 +1,5 @@
 import { recordSourceSync } from "../data-history";
+import { dailyRankCheck } from "../rank-tracker";
 import { syncStoreOrders } from "../site-connections";
 import { and, eq, sql } from "drizzle-orm";
 import { db, metricsDaily, keywordStats, pageStats, campaignStats, clients, type Client } from "../db";
@@ -269,6 +270,8 @@ export async function syncClient(c: Client): Promise<SyncResult[]> {
       results.push({ source, ok: false, message: e instanceof Error ? e.message : String(e) });
     }
   }
+  // Tracked keyword positions come from the same Search Console data; a failure here never blocks the sync.
+  if (results.some((r) => r.source === "gsc" && r.ok)) await dailyRankCheck(c).catch(() => null);
   await db.update(clients).set({ lastSyncedAt: new Date() }).where(eq(clients.id, c.id));
   return results;
 }

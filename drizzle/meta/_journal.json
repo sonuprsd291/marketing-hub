@@ -113,6 +113,13 @@
       "when": 1795860612817,
       "tag": "0015_ai_usage",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795889545272,
+      "tag": "0016_rank_tracking",
+      "breakpoints": true
     }
   ]
 }

@@ -80,7 +80,7 @@ export async function OnpageChanges({ searchParams }: { searchParams: SP }) {
         {FILTERS.map((f) => <Link key={f.key} href={`/seo/changes?${new URLSearchParams({ ...(client ? { client: client.id } : {}), status: f.key })}`} className={`btn btn-sm ${f.key === filter.key ? "btn-primary" : ""}`}>{f.label}</Link>)}
       </div>
       <Card>
-        {!rows.length ? <Empty title="No changes here">Send fixes from Technical (Google &amp; Bing) or the CTR Rewriter, or add one by hand. They wait in Approvals until you approve them.</Empty> : <OnpageLog rows={rows} back={back} showClient={!client} names={nameMap} />}
+        {!rows.length ? <Empty title="No changes here">Send fixes from Technical (Google &amp; Bing) or the CTR rewriter, or add one by hand. They wait in Approvals until you approve them.</Empty> : <OnpageLog rows={rows} back={back} showClient={!client} names={nameMap} />}
       </Card>
     </>
   );

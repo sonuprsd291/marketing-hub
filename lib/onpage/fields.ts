@@ -66,4 +66,4 @@ export function cleanValue(field: ChangeField, raw: string): string {
 
 /** One open change per page + field + target, so repeated suggestions update the same draft. */
 export const changeKey = (url: string, field: ChangeField, target: Record<string, string> = {}) =>
-  `${url.replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase()}|${field}|${target.src ?? target.from ?? ""}`;
+  `${url.replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase()}|${field}|${target.src ?? target.from ?? target.purpose ?? ""}`;

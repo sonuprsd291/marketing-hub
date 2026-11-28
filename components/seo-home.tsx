@@ -67,7 +67,7 @@ export async function SeoHome({ clients }: { clients: Client[] }) {
           <Link href={`/seo/approvals${q}#autopilot`} className="text-blue-700 hover:underline">Settings</Link>
           <span className="hidden h-4 w-px bg-gray-200 md:block" />
           <span className="text-gray-500">Tools:</span>
-          {[["CTR Rewriter", "ctr-rewriter"], ["Improve a page", "content?tab=refresh"], ["Write an article", "content?tab=articles"], ["Google Business", "gmb"], ["AI ideas (SEO Inbox)", "opportunities"]].map(([label, slug]) => (
+          {[["Rankings", "rankings"], ["CTR rewriter", "ctr-rewriter"], ["Improve a page", "content?tab=refresh"], ["Write an article", "content?tab=articles"], ["Internal links", "internal-links"], ...(!one || ["shopify", "woocommerce"].includes(one.websiteType ?? "") ? [["Product SEO", "products"]] : []), ["Google Business Profile", "gmb"], ["SEO ideas", "opportunities"]].map(([label, slug]) => (
             <Link key={slug} href={`/seo/${slug}${one ? `${slug.includes("?") ? "&" : "?"}client=${one.id}` : ""}`} className="btn btn-sm">{label}</Link>
           ))}
         </div>

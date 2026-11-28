@@ -2,9 +2,9 @@ export type Channel = "seo" | "paid" | "social";
 export type ChannelItem = { slug: string; label: string; hidden?: boolean; match?: string[] };
 export const CHANNELS: { key: Channel; label: string; root: string; description: string; items: ChannelItem[] }[] = [
   { key:"seo", label:"SEO", root:"/seo", description:"Search visibility, content and local presence.", items:[
-    {slug:"",label:"SEO Home"},{slug:"performance",label:"Search performance"},{slug:"approvals",label:"To approve"},{slug:"content",label:"Content",match:["article-drafting","content-refresh","ctr-rewriter","gmb"]},{slug:"technical",label:"Technical SEO"},{slug:"changes",label:"History & results"},{slug:"reports",label:"SEO report"},
+    {slug:"",label:"SEO Home"},{slug:"performance",label:"Search performance"},{slug:"rankings",label:"Rankings"},{slug:"approvals",label:"To approve"},{slug:"content",label:"Content",match:["article-drafting","content-refresh","ctr-rewriter","gmb","internal-links","products"]},{slug:"technical",label:"Technical SEO"},{slug:"changes",label:"History & results"},{slug:"reports",label:"SEO report"},
     // Tools opened from cards on SEO Home and in Content; kept out of the menu.
-    {slug:"article-drafting",label:"Article studio",hidden:true},{slug:"content-refresh",label:"Content refresh",hidden:true},{slug:"ctr-rewriter",label:"CTR rewriter",hidden:true},{slug:"opportunities",label:"SEO ideas",hidden:true},{slug:"gmb",label:"Google Business Profile",hidden:true},
+    {slug:"article-drafting",label:"Article studio",hidden:true},{slug:"content-refresh",label:"Content refresh",hidden:true},{slug:"ctr-rewriter",label:"CTR rewriter",hidden:true},{slug:"opportunities",label:"SEO ideas",hidden:true},{slug:"gmb",label:"Google Business Profile",hidden:true},{slug:"internal-links",label:"Internal links",hidden:true},{slug:"products",label:"Product SEO",hidden:true},
   ]},
   { key:"paid", label:"Paid", root:"/ads", description:"Paid media performance and creative operations.", items:[
     {slug:"",label:"Ads overview"},{slug:"google",label:"Google Ads"},{slug:"meta",label:"Meta Ads"},{slug:"opportunities",label:"Ad ideas"},{slug:"ad-copy",label:"Ad copy"},{slug:"reports",label:"Ads report"},
