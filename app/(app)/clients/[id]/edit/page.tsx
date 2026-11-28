@@ -12,6 +12,7 @@ import { getRepo } from "@/lib/onpage/repos";
 import { BUSINESS_TYPES } from "@/lib/client-reporting";
 import { profileProgress } from "@/lib/business-profile";
 import { websiteTypeLabel } from "@/lib/website-type";
+import { servicesOf, servicesLabel } from "@/lib/client-services";
 
 const NAV: [string, string, string][] = [
   ["business", "Business", "Client details"],
@@ -31,18 +32,22 @@ export default async function EditClientPage({ params, searchParams }: { params:
   const progress = profileProgress(c.businessProfile ?? {});
   const wp = conns.find((x) => x.provider === "wordpress"), shop = conns.find((x) => x.provider === "shopify");
   const plugin = wp ? publicView(wp).data.dbsPlugin : null;
-  const channels = [c.gscSiteUrl && "Search Console", c.ga4PropertyId && "GA4", c.googleAdsCustomerId && "Google Ads", c.metaAdAccountId && "Meta Ads", c.facebookPageId && "Facebook", c.instagramAccountId && "Instagram"].filter(Boolean) as string[];
+  const sv = servicesOf(c), seo = sv.includes("seo"), social = sv.includes("social") || sv.includes("meta_ads");
+  // Only the channels that matter for the services provided count.
+  const relevant: [boolean, unknown, string][] = [[seo, c.gscSiteUrl, "Search Console"], [true, c.ga4PropertyId, "GA4"], [sv.includes("google_ads"), c.googleAdsCustomerId, "Google Ads"], [sv.includes("meta_ads"), c.metaAdAccountId, "Meta Ads"], [social, c.facebookPageId, "Facebook"], [social, c.instagramAccountId, "Instagram"]];
+  const wanted = relevant.filter((r) => r[0]), channels = wanted.filter((r) => r[1]).map((r) => r[2]);
   const publishing = plugin ? `WordPress plugin v${plugin.version}` : shop ? "Shopify" : repo?.status === "ok" ? "GitHub" : wp ? "WordPress (plugin not installed)" : "Manual";
-  const groups = [...new Set(NAV.map((n) => n[2]))];
+  const nav = NAV.filter((n) => seo || n[0] !== "onpage-routes");
+  const groups = [...new Set(nav.map((n) => n[2]))];
   return (
     <div className="max-w-6xl">
       <PageHeader title={`Edit ${c.name}`} description={c.website ? <a href={c.website} target="_blank" rel="noreferrer" className="hover:underline">{c.website.replace(/^https?:\/\//, "")} ↗</a> : "No website set"} actions={<Link href={`/clients/${c.id}`} className="btn">Open client dashboard</Link>} />
       <Flash sp={await searchParams} />
       <div className="mb-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Summary label="Status" value={c.active ? "Active" : "Paused"} tone={c.active ? "green" : "gray"} sub={`${BUSINESS_TYPES.find((t) => t.id === c.businessType)?.label ?? "Business"} · ${websiteTypeLabel(c.websiteType) || "platform not set"}`} href="#business" />
+        <Summary label="Status" value={c.active ? "Active" : "Paused"} tone={c.active ? "green" : "gray"} sub={`${servicesLabel(sv)} · ${websiteTypeLabel(c.websiteType) || "platform not set"}`} href="#business" />
         <Summary label="AI profile" value={`${progress.done} of ${progress.total} essentials`} tone={progress.done >= progress.total ? "green" : "amber"} sub={progress.done >= progress.total ? "Complete" : "Fill in for less generic AI output"} href="#ai-profile" />
-        <Summary label="Channels" value={`${channels.length} of 6 connected`} tone={channels.length ? "blue" : "gray"} sub={channels.join(", ") || "None yet"} href="#channels" />
-        <Summary label="SEO fixes go live via" value={publishing} tone={publishing === "Manual" || publishing.includes("not installed") ? "amber" : "green"} sub="Always after your approval" href="#onpage-routes" />
+        <Summary label="Channels" value={`${channels.length} of ${wanted.length} connected`} tone={channels.length ? "blue" : "gray"} sub={channels.join(", ") || "None yet"} href="#channels" />
+        {seo ? <Summary label="SEO fixes go live via" value={publishing} tone={publishing === "Manual" || publishing.includes("not installed") ? "amber" : "green"} sub="Always after your approval" href="#onpage-routes" /> : <Summary label="Business" value={BUSINESS_TYPES.find((t) => t.id === c.businessType)?.label ?? "Business"} tone="gray" sub="No SEO service, so no SEO publishing" href="#business" />}
       </div>
       <div className="grid gap-8 lg:grid-cols-[190px_minmax(0,1fr)]">
         <nav aria-label="Client settings sections" className="hidden lg:block">
@@ -50,7 +55,7 @@ export default async function EditClientPage({ params, searchParams }: { params:
             {groups.map((g) => (
               <div key={g}>
                 <p className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-[.14em] text-slate-400">{g}</p>
-                {NAV.filter((n) => n[2] === g).map(([id, label]) => <a key={id} href={`#${id}`} className={`block rounded-md px-2 py-1.5 hover:bg-slate-100 ${id === "danger" ? "text-red-600" : "text-slate-700"}`}>{label}</a>)}
+                {nav.filter((n) => n[2] === g).map(([id, label]) => <a key={id} href={`#${id}`} className={`block rounded-md px-2 py-1.5 hover:bg-slate-100 ${id === "danger" ? "text-red-600" : "text-slate-700"}`}>{label}</a>)}
               </div>
             ))}
           </div>
@@ -58,7 +63,7 @@ export default async function EditClientPage({ params, searchParams }: { params:
         <div className="min-w-0 space-y-12">
           <ClientForm client={c} />
           <SiteConnections clientId={c.id} connections={conns} websiteType={c.websiteType} />
-          <OnpageRoutes clientId={c.id} connections={conns} repo={repo} websiteType={c.websiteType} />
+          {seo && <OnpageRoutes clientId={c.id} connections={conns} repo={repo} websiteType={c.websiteType} />}
           <div id="danger" className="scroll-mt-24">
             <Card title="Danger zone">
               <form action={deleteClient} className="flex flex-wrap items-center justify-between gap-4">

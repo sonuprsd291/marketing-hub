@@ -1,4 +1,5 @@
 import "server-only";
+import { offers } from "./client-services";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { db, clients, contentIdeas, editorialEntries, seoIssues, seoChanges, type Client } from "./db";
 import { FIELDS } from "./onpage/fields";
@@ -85,6 +86,7 @@ export async function runSeoAutopilot(now = new Date()) {
   const list = await db.select().from(clients).where(eq(clients.active, true));
   const todo: { c: Client; kind: "refresh" | "gmb" | "technical" | "fixes" }[] = [];
   for (const c of list) {
+    if (!offers(c, "seo")) continue; // SEO isn't a service for this client
     const cfg = await getAutopilot(c.id);
     for (const kind of ["technical", "fixes", "refresh", "gmb"] as const) {
       const on = kind === "fixes" ? cfg.technical : cfg[kind];

@@ -6,6 +6,7 @@ import { Menu, X, ArrowUpRight, Layers3, Bell, Plus, ChevronRight, LogOut } from
 import { RoleContext, Can } from "./permissions";
 import { ROLE_LABEL, type UserRole } from "@/lib/permissions";
 import { channelPage } from "@/lib/channel-navigation";
+import { servicesOf, channelOffered } from "@/lib/client-services";
 import { CommandMenu } from "./command-menu";
 import { ClientScope } from "./client-link";
 import Link from "./client-link";
@@ -14,7 +15,7 @@ import { logout } from "@/app/(app)/actions";
 
 type Count = { clientId: string; n: number };
 export function AppShell({ children, options, selected, name, email, counts, role }: {
-  children: React.ReactNode; options: { id: string; name: string }[];
+  children: React.ReactNode; options: { id: string; name: string; services?: unknown }[];
   selected: string | null; name: string; email: string; counts: Record<string, Count[]>; role:UserRole;
 }) {
   const pathname = usePathname();
@@ -47,6 +48,10 @@ export function AppShell({ children, options, selected, name, email, counts, rol
   }, [open]);
   const channel = channelPage(pathname);
   const pageName = pathname==="/settings/team"?"Settings / Team & roles":channel ? `${channel.channel.label} / ${channel.label.replace(" (AI)","")}` : ({ dashboard: "Overview", clients: "Clients", seo: "Search performance", ads: "Paid media", social: "Social planner", content: "Content studio", reports: "Reports", alerts: "Alerts", automation: "Automation", settings: "Settings" } as Record<string, string>)[pathname.split("/")[1]] ?? "Workspace";
+  // A page for a service this client doesn't get from the agency (e.g. an old link): say so instead of hiding it silently.
+  const area = pathname.startsWith("/seo") ? "seo" : pathname.startsWith("/ads") ? "paid" : pathname.startsWith("/social") ? "social" : null;
+  const areaSlug = area === "paid" ? pathname.split("/")[2] ?? "" : "";
+  const offNote = client && area && !channelOffered(servicesOf(client), area, areaSlug) ? `${area === "seo" ? "SEO" : area === "social" ? "Social media" : areaSlug === "google" ? "Google Ads" : areaSlug === "meta" ? "Meta Ads" : "Paid ads"} isn't one of the services you provide to ${client.name}, so it's hidden from the menu.` : null;
   const badges = Object.fromEntries(Object.entries(counts).map(([route, rows]) => [route, rows.reduce((n, row) => n + (!scope || row.clientId === scope ? row.n : 0), 0)]));
   return (
     <RoleContext value={role}><ClientScope value={scope}>
@@ -60,7 +65,7 @@ export function AppShell({ children, options, selected, name, email, counts, rol
             <button className="ml-auto lg:hidden" aria-label="Close navigation" onClick={() => { setOpen(false); menu.current?.focus(); }}><X size={19}/></button>
           </div>
           <ClientSwitcher clients={options} selected={scope} />
-          <SidebarNav counts={badges} />
+          <SidebarNav counts={badges} services={client ? servicesOf(client) : null} />
           <div className="sidebar-footer">
             <Can permission="manage_clients"><Link href="/clients/new" className="sidebar-add"><Plus size={16}/> Add client <ArrowUpRight size={14}/></Link></Can>
             <div className="sidebar-account"><Link href="/settings?tab=account" className="sidebar-account-link" title="Account settings"><span className="account-avatar">{email.slice(0, 1).toUpperCase()}</span><div className="min-w-0"><p>{ROLE_LABEL[role]} account</p><span className="block truncate">{email}</span></div></Link><form action={logout}><button aria-label="Sign out" title="Sign out"><LogOut size={15}/></button></form></div>
@@ -72,7 +77,7 @@ export function AppShell({ children, options, selected, name, email, counts, rol
             <div className="topbar-breadcrumb"><span className="workspace-avatar">{agency ? <Layers3 size={15}/> : client ? client.name.slice(0, 2).toUpperCase() : <Layers3 size={15}/>}</span><span className="breadcrumb-client">{agency ? "Agency" : client?.name ?? "All clients"}</span><ChevronRight size={13}/><span>{pageName}</span></div>
             <div className="topbar-actions"><CommandMenu clients={options}/><Link href="/alerts" className="icon-button notification-button" aria-label={`${badges["/alerts"] || 0} open alerts`}><Bell size={18}/>{Boolean(badges["/alerts"]) && <span/>}</Link>{client && !agency && <Can permission="manage_clients"><Link href={`/clients/${client.id}/edit`} className="btn btn-sm workspace-settings">Client settings <ArrowUpRight size={13}/></Link></Can>}</div>
           </header>
-          <main id="main-content" className="hub-main" key={`${scope ?? "all"}:${pathname}`}><div className="page-enter">{role==="viewer"&&<div className="role-notice">Viewer access · You can explore all client data and reports. Editing and publishing are disabled.</div>}{children}</div></main>
+          <main id="main-content" className="hub-main" key={`${scope ?? "all"}:${pathname}`}><div className="page-enter">{role==="viewer"&&<div className="role-notice">Viewer access · You can explore all client data and reports. Editing and publishing are disabled.</div>}{offNote&&<div className="mb-5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">{offNote} <Link href={`/clients/${client!.id}/edit#business`} className="font-semibold underline">Change services</Link></div>}{children}</div></main>
         </div>
       </div>
     </ClientScope></RoleContext>

@@ -24,6 +24,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { CHANNELS, menuItems, activeMenuHref } from "@/lib/channel-navigation";
+import { channelOffered, type ServiceId } from "@/lib/client-services";
 import { cn } from "@/lib/format";
 
 const CORE_NAV = [
@@ -37,7 +38,7 @@ const CORE_NAV = [
 const CHANNEL_ICONS = { seo: Search, paid: Megaphone, social: CalendarDays };
 export const NAV = [...CORE_NAV,{href:"/settings/team",label:"Settings · Team & roles",icon:Users},...CHANNELS.flatMap(channel=>channel.items.map(item=>({href:`${channel.root}${item.slug?`/${item.slug}`:""}`,label:`${channel.label} · ${item.label}`,icon:CHANNEL_ICONS[channel.key]})))];
 
-export function SidebarNav({ counts }: { counts: Record<string, number> }) {
+export function SidebarNav({ counts, services }: { counts: Record<string, number>; services?: ServiceId[] | null }) {
   const pathname = usePathname();
   function core(href:string,label:string,Icon:typeof Search) {
     const active=pathname===href||(href!=="/reports"&&pathname.startsWith(href+"/"));
@@ -47,10 +48,10 @@ export function SidebarNav({ counts }: { counts: Record<string, number> }) {
     <p className="nav-group-label">Workspace</p>
     {CORE_NAV.slice(0,2).map(item=>core(item.href,item.label,item.icon))}
     <p className="nav-group-label">Growth channels</p>
-    {CHANNELS.map(channel=>{
+    {CHANNELS.filter(channel=>!services||channelOffered(services,channel.key)).map(channel=>{
       const active=pathname===channel.root||pathname.startsWith(channel.root+"/");
       const Icon=CHANNEL_ICONS[channel.key];
-      return <details key={`${channel.key}:${active}`} open={active||undefined} className={`channel-nav ${active?"channel-active":""}`}><summary><Icon size={16}/><span>{channel.label}</span><ChevronDown size={13}/></summary><div className="channel-submenu">{menuItems(channel).map(item=>{const href=`${channel.root}${item.slug?`/${item.slug}`:""}`;const n=counts[href]??0;return <Link key={href} href={href} aria-current={activeMenuHref(channel.root,channel.items,pathname)===href?"page":undefined}><span className="submenu-dot"/>{item.label}{n>0&&<span className="ml-auto rounded-full bg-amber-400 px-1.5 text-[10px] font-semibold text-slate-900">{n}</span>}</Link>;})}</div></details>;
+      return <details key={`${channel.key}:${active}`} open={active||undefined} className={`channel-nav ${active?"channel-active":""}`}><summary><Icon size={16}/><span>{channel.label}</span><ChevronDown size={13}/></summary><div className="channel-submenu">{menuItems(channel).filter(item=>!services||channelOffered(services,channel.key,item.slug)).map(item=>{const href=`${channel.root}${item.slug?`/${item.slug}`:""}`;const n=counts[href]??0;return <Link key={href} href={href} aria-current={activeMenuHref(channel.root,channel.items,pathname)===href?"page":undefined}><span className="submenu-dot"/>{item.label}{n>0&&<span className="ml-auto rounded-full bg-amber-400 px-1.5 text-[10px] font-semibold text-slate-900">{n}</span>}</Link>;})}</div></details>;
     })}
     <p className="nav-group-label">Insights & operations</p>
     {CORE_NAV.slice(2).map(item=>core(item.href,item.label,item.icon))}

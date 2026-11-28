@@ -1,4 +1,5 @@
 import {Can} from "@/components/permissions";
+import { servicesOf } from "@/lib/client-services";
 import { campaignsForRange, seoForRange } from "@/lib/range-details";
 import { DateToolbar } from "@/components/date-toolbar";
 import { DataCoverage } from "@/components/data-coverage";
@@ -47,8 +48,9 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
 
   const campaigns=campaignDetail.rows, keywords=seoDetail?.data?.keywords.slice().sort((a,b)=>b.clicks-a.clicks).slice(0,10)??[];
   const m = (v: number) => money(v, c.currency);
-  const hasAds = Boolean(c.metaAdAccountId || c.googleAdsCustomerId);
-  const nothingConnected = !c.gscSiteUrl && !c.ga4PropertyId && !hasAds;
+  const sv = servicesOf(c), offerSeo = sv.includes("seo"), offerAds = sv.includes("google_ads") || sv.includes("meta_ads"), offerSocial = sv.includes("social");
+  const hasAds = offerAds && Boolean((sv.includes("meta_ads") && c.metaAdAccountId) || (sv.includes("google_ads") && c.googleAdsCustomerId));
+  const nothingConnected = !(offerSeo && c.gscSiteUrl) && !c.ga4PropertyId && !hasAds;
 
   const profileGaps = missingProfile(c.businessProfile), profileDone = profileProgress(c.businessProfile);
 
@@ -105,11 +107,11 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
         </Card>
       )}
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <Stat label="Ad spend (7d)" value={m(ads.spend)} cur={ads.spend} prev={adsPrev.spend} />
-        <Stat label="Leads / conv." value={num(ads.leads, 1)} cur={ads.leads} prev={adsPrev.leads} />
-        <Stat label="Cost per lead" value={ads.leads ? m(derived(ads).cpl) : "—"} cur={derived(ads).cpl} prev={derived(adsPrev).cpl} invert />
-        <Stat label="Organic clicks" value={num(seo.clicks)} cur={seo.clicks} prev={seoPrev.clicks} hint={`pos ${derived(seo).position.toFixed(1)} · final data, ~3 days behind`} />
+      <div className={`grid grid-cols-2 gap-4 ${["", "lg:grid-cols-1", "lg:grid-cols-2", "lg:grid-cols-3", "lg:grid-cols-4", "lg:grid-cols-5"][1 + (offerAds ? 3 : 0) + (offerSeo ? 1 : 0)]}`}>
+        {offerAds && <Stat label="Ad spend (7d)" value={m(ads.spend)} cur={ads.spend} prev={adsPrev.spend} />}
+        {offerAds && <Stat label="Leads / conv." value={num(ads.leads, 1)} cur={ads.leads} prev={adsPrev.leads} />}
+        {offerAds && <Stat label="Cost per lead" value={ads.leads ? m(derived(ads).cpl) : "—"} cur={derived(ads).cpl} prev={derived(adsPrev).cpl} invert />}
+        {offerSeo && <Stat label="Organic clicks" value={num(seo.clicks)} cur={seo.clicks} prev={seoPrev.clicks} hint={`pos ${derived(seo).position.toFixed(1)} · final data, ~3 days behind`} />}
         <Stat label="Sessions" value={num(ga.sessions)} cur={ga.sessions} prev={gaPrev.sessions} hint={`${num(ga.conversions, 1)} key events`} />
       </div>
 
@@ -126,7 +128,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
             />
           </Card>
         )}
-        {c.gscSiteUrl && (
+        {offerSeo && c.gscSiteUrl && (
           <Card title={`Organic search · ${prettyRange(current)}`} actions={<Link href={`/seo?client=${c.id}`} className="link text-xs">SEO details</Link>}>
             <TrendChart
               data={toChart(seoSeries, chart, { clicks: (t) => t.clicks, impressions: (t) => t.impressions })}
@@ -209,7 +211,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
             <p className="text-sm text-gray-500">No reports yet.</p>
           )}
         </Card>
-        <Card title="Social posts · selected dates" actions={<Link href={`/social?client=${c.id}`} className="link text-xs">Planner</Link>}>
+        {offerSocial && <Card title="Social posts · selected dates" actions={<Link href={`/social?client=${c.id}`} className="link text-xs">Planner</Link>}>
           {upcoming.length ? (
             <ul className="space-y-2 text-sm">
               {upcoming.map((p) => (
@@ -222,7 +224,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
           ) : (
             <p className="text-sm text-gray-500">No posts yet.</p>
           )}
-        </Card>
+        </Card>}
       </div>
     </>
   );

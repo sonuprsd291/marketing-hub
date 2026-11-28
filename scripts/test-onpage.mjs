@@ -206,3 +206,18 @@ test("content refresh by text block: safe plan, page-type rules, routing and ver
   assert.ok(isLive(live, "content", value));
   assert.ok(!isLive("<p>Old text only</p>", "content", value));
 });
+
+test("client services hide channels, pages and report modules the agency doesn't provide", async () => {
+  const { servicesOf, channelOffered, sectionAllowed } = await import("../lib/client-services.ts");
+  const { reportingFor } = await import("../lib/client-reporting.ts");
+  assert.equal(servicesOf({}).length, 4); // not set = everything
+  assert.equal(servicesOf({ services: [] }).length, 4);
+  const s = servicesOf({ services: ["seo", "meta_ads", "nope"] });
+  assert.equal(s.length, 4, "invalid lists fall back to everything");
+  const ok = servicesOf({ services: ["seo", "meta_ads"] });
+  assert.ok(channelOffered(ok, "seo") && channelOffered(ok, "paid") && channelOffered(ok, "paid", "meta"));
+  assert.ok(!channelOffered(ok, "paid", "google") && !channelOffered(ok, "social"));
+  assert.ok(!sectionAllowed(["seo"], "paid_ads") && sectionAllowed(["seo"], "analytics"));
+  assert.deepEqual(reportingFor({ businessType: "lead_gen", services: ["seo"] }).sections, ["seo", "analytics", "alerts"]);
+  assert.deepEqual(reportingFor({ businessType: "lead_gen", services: ["social"], reporting: { sections: ["seo"], cadence: "weekly" } }).sections, ["analytics"]);
+});

@@ -119,8 +119,8 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
             <Card title="Needs your attention">
               <ul className="space-y-3 text-sm">
                 <QueueItem href="/reports" label="Reports waiting for approval" n={draftReports.n} />
-                <QueueItem href="/social" label="Social posts waiting for approval" n={draftPosts.n} />
-                <QueueItem href="/seo/opportunities" label="SEO opportunities to review" n={newIdeas.n} />
+                {show("social") && <QueueItem href="/social" label="Social posts waiting for approval" n={draftPosts.n} />}
+                {show("seo") && <QueueItem href="/seo/opportunities" label="SEO opportunities to review" n={newIdeas.n} />}
                 <QueueItem href="/alerts" label="Open alerts" n={openAlerts.length} />
               </ul>
               {!selected && <div className="mt-5 border-t border-gray-100 pt-4">

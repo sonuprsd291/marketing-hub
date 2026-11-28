@@ -65,6 +65,8 @@ export const clients = pgTable("clients", {
   goals: text("goals"),
   /** Marketing profile the AI reads before writing or automating anything for this client. */
   businessProfile: jsonb("business_profile").$type<BusinessProfile>(),
+  /** Services the agency provides (seo, google_ads, meta_ads, social). Null = all. Others are hidden in the dashboard. */
+  services: jsonb("services").$type<string[]>(),
   active: boolean("active").notNull().default(true),
   /** Send reports without manual approval */
   autoSendReports: boolean("auto_send_reports").notNull().default(false),

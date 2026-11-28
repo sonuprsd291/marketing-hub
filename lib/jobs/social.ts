@@ -1,4 +1,5 @@
 import { and, eq, inArray, lte } from "drizzle-orm";
+import { offers } from "../client-services";
 import { addDays } from "date-fns";
 import { db, clients, socialPosts, type Client, type SocialPost } from "../db";
 import { aiJson, brandContext } from "../ai";
@@ -60,7 +61,7 @@ Return JSON {"posts":[{"content","angle","visualBrief"}]}.`,
   );
 
   // Drafts land for approval. With auto mode on (per client, default off) only posts that pass every check are scheduled.
-  const auto = (c.autoPublishSocial || (await socialAutoOn(c.id))) && input.allowScheduling !== false;
+  const auto = offers(c, "social") && (c.autoPublishSocial || (await socialAutoOn(c.id))) && input.allowScheduling !== false;
   const platformsFor = input.platforms.filter((pl) => pl !== "instagram" || image).length ? input.platforms.filter((pl) => pl !== "instagram" || image) : input.platforms;
   const taken = auto
     ? (await db.select({ at: socialPosts.scheduledAt }).from(socialPosts).where(and(eq(socialPosts.clientId, c.id), eq(socialPosts.status, "scheduled")))).flatMap((r) => (r.at ? [r.at] : []))

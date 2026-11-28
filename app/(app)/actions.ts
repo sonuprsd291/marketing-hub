@@ -1,5 +1,6 @@
 "use server";
 
+import { servicesSchema } from "@/lib/client-services";
 import { businessTypeSchema, reportingSchema } from "@/lib/client-reporting";
 import { parseWebsiteType } from "@/lib/website-type";
 import { parseBusinessProfile } from "@/lib/business-profile";
@@ -97,6 +98,7 @@ export async function saveClient(fd: FormData) {
     name: name!,
     businessType: businessType.data!,
     reporting: reporting.data!,
+    services: (() => { const s = servicesSchema.safeParse(fd.getAll("services")); return s.success && s.data.length ? [...new Set(s.data)] : null; })(),
     website: str(fd, "website"),
     websiteType: parseWebsiteType(str(fd, "websiteType")),
     sitemapUrl: sitemapRaw,

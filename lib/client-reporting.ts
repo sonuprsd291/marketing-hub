@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { servicesOf, sectionAllowed } from "./client-services";
 
 export const BUSINESS_TYPES = [
   { id: "ecommerce", label: "Ecommerce / D2C", detail: "Online sales, purchases, revenue and return on ad spend", icon: "store" },
@@ -24,9 +25,12 @@ export type ReportingConfig = z.infer<typeof reportingSchema>;
 export function reportingDefaults(type: string): ReportingConfig {
   return { sections: type === "ecommerce" ? ["ecommerce", "paid_ads", "seo", "analytics", "social", "alerts"] : ["paid_ads", "seo", "analytics", "social", "alerts"], cadence: "both" };
 }
-export function reportingFor(client: {businessType?: string; reporting?: unknown}): ReportingConfig {
+export function reportingFor(client: {businessType?: string; reporting?: unknown; services?: unknown}): ReportingConfig {
   const result = reportingSchema.safeParse(client.reporting);
-  return result.success ? result.data : reportingDefaults(client.businessType ?? "lead_gen");
+  const config = result.success ? result.data : reportingDefaults(client.businessType ?? "lead_gen");
+  // Modules for services the agency doesn't provide are never shown or reported.
+  const services = servicesOf(client), sections = config.sections.filter((s) => sectionAllowed(services, s));
+  return { ...config, sections: sections.length ? sections : ["analytics"] };
 }
 export function reportDue(client: {businessType?: string; reporting?: unknown}, cadence: "weekly" | "monthly") {
   const config = reportingFor(client); return config.cadence === "both" || config.cadence === cadence;
