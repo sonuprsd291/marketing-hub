@@ -87,7 +87,8 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
                         <div className="min-w-0"><span className="break-all font-medium">{i.url ? path(i.url) : "Whole site"}</span> {i.status === "awaiting_approval" && <Badge tone="amber">{(i.fix as { proposed?: unknown }).proposed ? "in Approvals" : "applied · rescan to verify"}</Badge>}<p className="text-xs text-gray-500">{i.title}</p></div>
                         <div className="flex flex-wrap items-center gap-1.5">
                           {PROPOSABLE.includes(kind) && i.status === "open" && <form action={sendIssueToApprovals}><input type="hidden" name="id" value={i.id} /><input type="hidden" name="back" value={`/seo/technical?client=${client.id}`} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Writing fix…">Send to approvals</SubmitButton></form>}
-                          <form action={planIssue}><input type="hidden" name="id" value={i.id} /><SubmitButton className="btn btn-sm" pendingText="Thinking…">{fix.steps ? "Redo AI plan" : "AI fix plan"}</SubmitButton></form>
+                          {/* A fix plan only where the automation cannot do the fix itself. */}
+                          {!PROPOSABLE.includes(kind) && <form action={planIssue}><input type="hidden" name="id" value={i.id} /><SubmitButton className="btn btn-sm" pendingText="Thinking…">{fix.steps ? "Redo fix plan" : "How to fix"}</SubmitButton></form>}
                           <details className="row-menu">
                             <summary className="btn btn-sm" aria-label="More actions">More ▾</summary>
                             <div className="row-menu-panel">
@@ -98,7 +99,7 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
                           </details>
                         </div>
                       </div>
-                      {fix.steps && <div className="mt-2 rounded-lg bg-gray-50 p-3 text-xs text-gray-700"><ol className="list-decimal space-y-1 pl-4">{fix.steps.map((s) => <li key={s}>{s}</li>)}</ol>{fix.title && <p className="mt-2"><strong>Suggested title:</strong> {fix.title}</p>}{fix.description && <p className="mt-1"><strong>Suggested description:</strong> {fix.description}</p>}{fix.redirectTo && <p className="mt-1"><strong>Redirect to:</strong> {fix.redirectTo}</p>}</div>}
+                      {fix.steps && !PROPOSABLE.includes(kind) && <div className="mt-2 rounded-lg bg-gray-50 p-3 text-xs text-gray-700"><ol className="list-decimal space-y-1 pl-4">{fix.steps.map((s) => <li key={s}>{s}</li>)}</ol>{fix.title && <p className="mt-2"><strong>Suggested title:</strong> {fix.title}</p>}{fix.description && <p className="mt-1"><strong>Suggested description:</strong> {fix.description}</p>}{fix.redirectTo && <p className="mt-1"><strong>Redirect to:</strong> {fix.redirectTo}</p>}</div>}
                     </li>
                   );
                 })}

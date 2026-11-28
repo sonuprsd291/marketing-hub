@@ -78,8 +78,11 @@ export async function queueAllFixes(fd: FormData) {
   await requirePermission("edit_content");
   const c = await client(fd);
   const kind = field(fd, "kind") || undefined, source = field(fd, "source") || undefined;
+  // done() redirects, so it must run outside the try (a redirect is thrown and would be caught as an error).
+  let msg: { ok?: string; error?: string };
   try {
     const n = await queueFixAll(c.id, { kind, source });
-    done(c.id, n ? { ok: `${n} issue${n === 1 ? "" : "s"} queued. Fixes are prepared every 15 minutes (titles and descriptions 8 pages at a time) and land in To approve, or go further if Technical fixes is set to auto-approve / auto go-live.` } : { error: "Nothing fixable is open." });
-  } catch (e) { done(c.id, { error: text(e) }); }
+    msg = n ? { ok: `${n} issue${n === 1 ? "" : "s"} queued. Fixes are prepared every 15 minutes (titles and descriptions 8 pages at a time) and land in To approve, or go further if Technical fixes is set to auto-approve / auto go-live.` } : { error: "Nothing fixable is open." };
+  } catch (e) { msg = { error: text(e) }; }
+  done(c.id, msg);
 }
