@@ -7,17 +7,19 @@ import { PasswordInput } from "./password-input";
 import { checkWpPlugin, saveRepoConnection, removeRepoConnection } from "@/app/(app)/onpage/actions";
 
 /** Client edit page: how approved on-page SEO changes reach this client's website. */
-export function OnpageRoutes({ clientId, connections, repo }: { clientId: string; connections: SiteConnection[]; repo: RepoConnection | null }) {
+export function OnpageRoutes({ clientId, connections, repo, websiteType }: { clientId: string; connections: SiteConnection[]; repo: RepoConnection | null; websiteType?: string | null }) {
   const wpRow = connections.find((c) => c.provider === "wordpress");
   const wp = wpRow ? publicView(wpRow) : null, plugin = wp?.data.dbsPlugin ?? null;
   const r = repo ? publicRepo(repo) : null;
+  const isWp = websiteType === "wordpress" || websiteType === "woocommerce";
+  const showPlugin = !websiteType || isWp || Boolean(plugin), showGithub = !websiteType || websiteType === "custom" || Boolean(r);
   const back = `/clients/${clientId}/edit#onpage-routes`;
   return (
     <div id="onpage-routes" className="scroll-mt-24 space-y-6">
       <div className="border-b border-slate-200 pb-3"><h2 className="text-lg font-semibold">SEO publishing</h2>
       <p className="mt-0.5 text-sm text-gray-500">WordPress sites use the DBS SEO Connector plugin, Shopify stores use the connection above, and custom-built sites get GitHub pull requests. Anything else becomes a manual task. Nothing goes live without approval.</p></div>
 
-      <Card title="DBS SEO Connector (WordPress)" actions={!wp ? <Badge>Connect WordPress first</Badge> : plugin ? <Badge tone="green">Installed · v{plugin.version}</Badge> : <Badge tone="amber">Not installed</Badge>}>
+      {showPlugin && <Card title="DBS SEO Connector (WordPress)" actions={!wp ? <Badge>Connect WordPress first</Badge> : plugin ? <Badge tone="green">Installed · v{plugin.version}</Badge> : <Badge tone="amber">Not installed</Badge>}>
         <ol className="list-decimal space-y-1 pl-5 text-sm text-gray-700">
           <li><a href="/api/wp-plugin" className="text-blue-700 hover:underline">Download the plugin (.zip)</a>.</li>
           <li>In WordPress: Plugins → Add New → Upload Plugin, choose the file, then Activate.</li>
@@ -25,9 +27,10 @@ export function OnpageRoutes({ clientId, connections, repo }: { clientId: string
         </ol>
         {plugin && <p className="mt-3 text-xs text-gray-500">Writes SEO fields to {plugin.engine === "none" ? "its own tags (no SEO plugin found)" : plugin.engine === "yoast" ? "Yoast SEO" : plugin.engine === "rankmath" ? "Rank Math" : "SEOPress"} · {plugin.admin ? "administrator login" : "editor login: redirects and home-page schema unavailable"} · checked {new Date(plugin.checkedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}</p>}
         {wp && <form action={checkWpPlugin} className="mt-3"><input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="Checking…">Check plugin</SubmitButton></form>}
-      </Card>
+      </Card>}
 
-      <Card title="GitHub (custom-built websites)" actions={r ? <Badge tone={r.status === "ok" ? "green" : "red"}>{r.status === "ok" ? "Connected" : "Error"}</Badge> : <Badge>Not connected</Badge>}>
+      {websiteType === "shopify" && <Card title="Shopify"><p className="text-sm text-gray-600">Approved titles, descriptions, product image alt text and redirects go live through the Shopify connection above. Nothing else to set up here.</p></Card>}
+      {showGithub && <Card title="GitHub (custom-built websites)" actions={r ? <Badge tone={r.status === "ok" ? "green" : "red"}>{r.status === "ok" ? "Connected" : "Error"}</Badge> : <Badge>Not connected</Badge>}>
         <form action={saveRepoConnection} className="grid gap-4 md:grid-cols-2">
           <input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="back" value={back} />
           <Field label="Repository" hint="owner/name, e.g. acme/website"><input name="repo" required defaultValue={r?.repo ?? ""} className="input" placeholder="owner/website" /></Field>
@@ -41,7 +44,7 @@ export function OnpageRoutes({ clientId, connections, repo }: { clientId: string
         </form>
         <p className="mt-3 text-xs text-gray-500">The app never pushes to the live branch. It finds the exact current text in the code and changes only that, on a separate branch, then opens a pull request for your developer to merge. Text it can&apos;t find exactly once becomes a manual task.</p>
         {r?.lastError && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{r.lastError}</p>}
-      </Card>
+      </Card>}
     </div>
   );
 }

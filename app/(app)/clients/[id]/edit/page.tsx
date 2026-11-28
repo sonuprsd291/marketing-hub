@@ -57,8 +57,8 @@ export default async function EditClientPage({ params, searchParams }: { params:
         </nav>
         <div className="min-w-0 space-y-12">
           <ClientForm client={c} />
-          <SiteConnections clientId={c.id} connections={conns} />
-          <OnpageRoutes clientId={c.id} connections={conns} repo={repo} />
+          <SiteConnections clientId={c.id} connections={conns} websiteType={c.websiteType} />
+          <OnpageRoutes clientId={c.id} connections={conns} repo={repo} websiteType={c.websiteType} />
           <div id="danger" className="scroll-mt-24">
             <Card title="Danger zone">
               <form action={deleteClient} className="flex flex-wrap items-center justify-between gap-4">

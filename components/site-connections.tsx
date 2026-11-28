@@ -3,16 +3,21 @@ import { publicView } from "@/lib/site-connections";
 import { prettyDate } from "@/lib/dates";
 import { saveSiteConnection, removeSiteConnection } from "@/app/(app)/actions";
 import { Card, Badge, Field } from "./ui";
+import { websiteTypeLabel } from "@/lib/website-type";
 import { SubmitButton } from "./client-widgets";
 import { PasswordInput } from "./password-input";
 
-export function SiteConnections({ clientId, connections }: { clientId: string; connections: SiteConnection[] }) {
+export function SiteConnections({ clientId, connections, websiteType }: { clientId: string; connections: SiteConnection[]; websiteType?: string | null }) {
   const find = (p: string) => {
     const c = connections.find((x) => x.provider === p);
     return c ? publicView(c) : null;
   };
   const shopify = find("shopify");
   const wp = find("wordpress");
+  // Only the connection that matches the website type (plus anything already connected, so it can be removed).
+  const isWp = websiteType === "wordpress" || websiteType === "woocommerce";
+  const showShopify = !websiteType || websiteType === "shopify" || Boolean(shopify);
+  const showWp = !websiteType || isWp || Boolean(wp);
 
   return (
     <div id="site-connections" className="scroll-mt-24 space-y-6">
@@ -21,9 +26,10 @@ export function SiteConnections({ clientId, connections }: { clientId: string; c
         Sync store orders and revenue, and send content to the site as drafts. Credentials are tested before saving and stored encrypted.
       </p></div>
 
-      <p className="text-xs text-gray-500">The dashboard currently shows GA4 purchase metrics. Store sales panels and report integration are a separate next step.</p>
+      {websiteType ? <p className="text-xs text-gray-500">Showing what fits a <strong>{websiteTypeLabel(websiteType)}</strong> website. Change “Website type” under <a href="#business" className="text-blue-700 hover:underline">Business</a> to see other options.</p> : <p className="text-xs text-gray-500">Set “Website type” under <a href="#business" className="text-blue-700 hover:underline">Business</a> to see only the connection this site needs.</p>}
+      {!showShopify && !showWp && <Card><p className="text-sm text-gray-600">A custom-built website has no store or CMS connection. Approved SEO fixes reach it through a GitHub pull request; set that up under <a href="#onpage-routes" className="text-blue-700 hover:underline">SEO publishing</a>.</p></Card>}
 
-      <Card title="Shopify" actions={<Status c={shopify} />}>
+      {showShopify && <Card title="Shopify" actions={<Status c={shopify} />}>
         <form action={saveSiteConnection} className="grid gap-4 md:grid-cols-2">
           <input type="hidden" name="clientId" value={clientId} />
           <input type="hidden" name="provider" value="shopify" />
@@ -51,9 +57,9 @@ export function SiteConnections({ clientId, connections }: { clientId: string; c
           </p>
         )}
         {shopify?.lastError && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{shopify.lastError}</p>}
-      </Card>
+      </Card>}
 
-      <Card title="WordPress / WooCommerce" actions={<Status c={wp} />}>
+      {showWp && <Card title="WordPress / WooCommerce" actions={<Status c={wp} />}>
         <form action={saveSiteConnection} className="grid gap-4 md:grid-cols-2">
           <input type="hidden" name="clientId" value={clientId} />
           <input type="hidden" name="provider" value="wordpress" />
@@ -81,7 +87,7 @@ export function SiteConnections({ clientId, connections }: { clientId: string; c
           </p>
         )}
         {wp?.lastError && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{wp.lastError}</p>}
-      </Card>
+      </Card>}
     </div>
   );
 }
