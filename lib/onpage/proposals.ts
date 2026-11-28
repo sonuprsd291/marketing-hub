@@ -1,7 +1,10 @@
 import "server-only";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { db, seoIssues } from "../db";
+import { db, seoIssues, contentIdeas, clients } from "../db";
+import { articleToHtml } from "../article-html";
+import { readPageMarkdown } from "../page-reader";
+import { splitRefresh } from "./refresh-split";
 import { aiJson, brandContext } from "../ai";
 import { safeFetch } from "../safe-fetch";
 import { planFix, issueWithClient } from "../tech-fix";
@@ -64,4 +67,21 @@ export async function proposeFromIssue(issueId: string) {
   }
   await db.update(seoIssues).set({ status: "awaiting_approval", fix: { ...issue.fix, proposed: { at: new Date().toISOString(), changeIds: ids } } }).where(eq(seoIssues.id, issue.id));
   return ids.length;
+}
+
+/** Content Refresh: turns a refreshed draft into one "page content" change for the existing page. Nothing changes until it is approved. */
+export async function proposeRefresh(ideaId: string) {
+  const idea = await db.query.contentIdeas.findFirst({ where: eq(contentIdeas.id, ideaId) });
+  if (!idea || idea.type !== "refresh") throw new Error("This refresh draft was not found.");
+  const url = String(idea.data.sourceUrl ?? "");
+  if (!/^https?:\/\//.test(url)) throw new Error("This draft has no page address. Refresh it from Content Refresh.");
+  const { body, changeLog, facts } = splitRefresh(String(idea.data.article ?? ""));
+  if (body.length < 200) throw new Error("The refreshed text is too short to replace the page.");
+  const c = await db.query.clients.findFirst({ where: eq(clients.id, idea.clientId) });
+  if (!c) throw new Error("Client not found.");
+  const before = await readPageMarkdown(c, url, 20000).then((p) => p.text.slice(0, 20000)).catch(() => "");
+  const reason = [`Content refresh: ${(idea.brief ?? "").split("\n")[0].slice(0, 300)}`, changeLog && `Changes:\n${changeLog.slice(0, 1800)}`, facts && `Check these facts before approving:\n${facts.slice(0, 1200)}`].filter(Boolean).join("\n\n");
+  const ch = await proposeChange({ clientId: idea.clientId, url, field: "content", after: articleToHtml(body), before, reason, source: "refresh", sourceId: idea.id });
+  await db.update(contentIdeas).set({ status: "approved", data: { ...idea.data, changeId: ch.id, sentToApprovalsAt: new Date().toISOString() } }).where(eq(contentIdeas.id, idea.id));
+  return ch;
 }

@@ -1,6 +1,6 @@
 import "server-only";
 import { and, eq, inArray } from "drizzle-orm";
-import { db, clients, contentIdeas } from "./db";
+import { db, clients, contentIdeas, seoChanges } from "./db";
 import { gscQuery } from "./integrations/google";
 import { judgeOutcome, outcomeWindows, type PageStats } from "./seo-outcome-math";
 
@@ -36,6 +36,25 @@ export async function measureOutcomes(): Promise<number> {
         n++;
       } catch { /* retry next run */ }
     }
+  }
+  return n;
+}
+
+/** 28 days after an on-page change went live: page clicks before vs after (Search Console). One measurement per change. */
+export async function measureChangeOutcomes(limit = 40): Promise<number> {
+  const rows = (await db.select().from(seoChanges).where(inArray(seoChanges.status, ["verified", "live"]))).filter((r) => r.appliedAt && !r.applied.outcome28).slice(0, limit);
+  let n = 0;
+  for (const ch of rows) {
+    const c = await db.query.clients.findFirst({ where: eq(clients.id, ch.clientId) });
+    if (!c?.gscSiteUrl) continue;
+    const w = outcomeWindows(ch.appliedAt!.toISOString(), new Date(), 28);
+    if (!w) continue;
+    try {
+      const page = ch.field === "redirect" ? ch.after : ch.url;
+      const [before, after] = await Promise.all([pageStats(c.gscSiteUrl, page, w.before), pageStats(c.gscSiteUrl, page, w.after)]);
+      await db.update(seoChanges).set({ applied: { ...ch.applied, outcome28: { before, after, verdict: judgeOutcome("refresh", before, after), measuredAt: new Date().toISOString(), windows: w } } }).where(eq(seoChanges.id, ch.id));
+      n++;
+    } catch { /* retry next run */ }
   }
   return n;
 }

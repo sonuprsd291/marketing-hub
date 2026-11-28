@@ -1,4 +1,5 @@
 import 'server-only';
+import {proposeChange} from './onpage/changes';
 import {safeFetch} from './safe-fetch';
 import {and,eq,gte,lt} from 'drizzle-orm';
 import {db,clients,contentIdeas,ctrAutomations,ctrAutoRuns,type Client} from './db';
@@ -58,6 +59,14 @@ export async function runCtrAutomation(now=new Date()){
     const result=await writeCtrVariants(client,{page:snap.url,title:snap.title,description:snap.description,keywords:keywords.join(', '),brief,targetKeyword:target},period!);
     const [idea]=await db.insert(contentIdeas).values({clientId:client.id,type:'ctr_rewrite',title:snap.title,brief,keywords,status:'new',data:{channel:'seo',kind:'ctr_rewrite',page:result.page,currentTitle:snap.title,currentDescription:snap.description,evidence:result.evidence,variants:result.variants,targetKeyword:result.targetKeyword,targetElsewhere:result.targetElsewhere,avoid:result.avoid,automation:true,runDay:day,generatedAt:new Date().toISOString()}}).returning();
     await db.update(ctrAutoRuns).set({status:'done',ideaId:idea.id}).where(eq(ctrAutoRuns.id,run.id));
+    // The first option is the clear keyword-led one: it goes straight to Approvals; the other two stay in the CTR Rewriter.
+    const best=result.variants[0];
+    if(best){
+     const reason=`CTR Rewriter (automatic): option 1 of 3, target keyword “${result.targetKeyword}”. ${best.reason}`.slice(0,900);
+     let sent=0;
+     for(const [field,value] of [['title',best.title],['meta',best.description]] as const){try{await proposeChange({clientId:client.id,url:result.page,field,after:value,reason,source:'ctr',sourceId:idea.id});sent++;}catch{}}
+     if(sent)await db.update(contentIdeas).set({status:'approved',data:{...idea.data,selected:{title:best.title,description:best.description,index:0,reviewedAt:new Date().toISOString(),auto:true}}}).where(eq(contentIdeas.id,idea.id));
+    }
     return {generated:1,errors:[] as string[]};
    }catch(e){
     const known:Record<string,string>={PAGE_UNREADABLE:'The page could not be read. Skipped.',NO_TARGET_KEYWORD:'Every search query for this page is targeted by another page, so no safe target keyword was found. Choose one manually in the CTR Rewriter. Skipped.',CTR_KEYWORD_MISSING:'The AI could not include the target keyword in every option. Skipped.'};

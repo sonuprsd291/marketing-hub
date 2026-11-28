@@ -1,4 +1,3 @@
-import Link from "@/components/client-link";
 import { and, desc, eq, ne } from "drizzle-orm";
 import { db, seoIssues, type SeoIssue } from "@/lib/db";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";

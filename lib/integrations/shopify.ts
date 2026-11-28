@@ -160,6 +160,20 @@ export function shopifyClient(c: ShopifyCreds) {
       const d = await gql<{ urlRedirectDelete: { userErrors: { message: string }[] } }>(`mutation($id:ID!){ urlRedirectDelete(id:$id){ userErrors{ message } } }`, { id });
       if (d.urlRedirectDelete.userErrors.length) throw new Error(d.urlRedirectDelete.userErrors.map((e) => e.message).join("; "));
     },
+    /** Main text of a product, collection, page or blog article (HTML). */
+    async getBody(id: string) {
+      const d = await gql<{ node: { body?: string; descriptionHtml?: string } | null }>(
+        `query($id:ID!){ node(id:$id){ ... on Product{ descriptionHtml } ... on Collection{ descriptionHtml } ... on Page{ body } ... on Article{ body } } }`, { id });
+      return d.node?.body ?? d.node?.descriptionHtml ?? "";
+    },
+    async setBody(id: string, kind: string, html: string) {
+      const errs = (x: { userErrors: { message: string }[] } | undefined) => { if (!x) throw new Error("Shopify did not accept the update."); if (x.userErrors.length) throw new Error(x.userErrors.map((e) => e.message).join("; ")); };
+      if (kind === "products") errs((await gql<{ productUpdate: { userErrors: { message: string }[] } }>(`mutation($p:ProductUpdateInput!){ productUpdate(product:$p){ userErrors{ message } } }`, { p: { id, descriptionHtml: html } })).productUpdate);
+      else if (kind === "collections") errs((await gql<{ collectionUpdate: { userErrors: { message: string }[] } }>(`mutation($i:CollectionInput!){ collectionUpdate(input:$i){ userErrors{ message } } }`, { i: { id, descriptionHtml: html } })).collectionUpdate);
+      else if (kind === "pages") errs((await gql<{ pageUpdate: { userErrors: { message: string }[] } }>(`mutation($id:ID!,$p:PageUpdateInput!){ pageUpdate(id:$id,page:$p){ userErrors{ message } } }`, { id, p: { body: html } })).pageUpdate);
+      else if (kind === "articles") errs((await gql<{ articleUpdate: { userErrors: { message: string }[] } }>(`mutation($id:ID!,$a:ArticleUpdateInput!){ articleUpdate(id:$id,article:$a){ userErrors{ message } } }`, { id, a: { body: html } })).articleUpdate);
+      else throw new Error("This kind of Shopify page has no editable text.");
+    },
     async blogs() {
       const d = await gql<{ blogs: { nodes: { id: string; title: string }[] } }>(`{ blogs(first: 20) { nodes { id title } } }`);
       return d.blogs.nodes;

@@ -48,8 +48,16 @@ export function extractField(html: string, field: ChangeField, target: Record<st
 const canonUrl = (u: string) => { try { const x = new URL(u); return `${x.protocol}//${x.host.replace(/^www\./, "")}${x.pathname.replace(/\/+$/, "")}${x.search}`.toLowerCase(); } catch { return u.trim().toLowerCase(); } };
 const sortKeys = (v: unknown): unknown => Array.isArray(v) ? v.map(sortKeys) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)).map(([k, x]) => [k, sortKeys(x)])) : v;
 
+/** A distinctive sentence from new page content, used to recognise it on the live page. */
+export function contentMarker(afterHtml: string): string {
+  const text = decode(afterHtml.replace(/<\/(p|h[1-6]|li|td|th|blockquote)>/gi, "\n").replace(/<[^>]+>/g, " "));
+  const lines = text.split(/\n|(?<=[.!?])\s+/).map((l) => l.replace(/\s+/g, " ").trim()).filter((l) => l.length >= 40 && l.length <= 300);
+  return (lines.sort((a, b) => b.length - a.length)[0] ?? text.replace(/\s+/g, " ").trim().slice(0, 120)).slice(0, 160);
+}
+
 /** True when the page now shows the approved value. */
 export function isLive(html: string, field: ChangeField, after: string, target: Record<string, string> = {}): boolean {
+  if (field === "content") { const m = norm(contentMarker(after)); return m.length > 20 && norm(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ")).includes(m); }
   const cur = extractField(html, field, target);
   if (field === "schema") {
     let want: string;

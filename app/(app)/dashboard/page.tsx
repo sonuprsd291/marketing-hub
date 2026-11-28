@@ -74,7 +74,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
           const items = [
             { n: failedPosts.n, label: "failed social posts", href: `/social/calendar${q}`, urgent: true },
             { n: openAlerts.length, label: "open alerts", href: `/alerts${q}`, urgent: true },
-            { n: approvalsN, label: "automated drafts to approve", href: `/approvals${q}` },
+            { n: approvalsN, label: "SEO items to approve", href: `/seo/approvals${q}` },
             { n: draftReports.n, label: "reports to approve", href: `/reports${q}` },
             { n: draftPosts.n, label: "social posts to approve", href: `/social/calendar${q}` },
             { n: newIdeas.n, label: "SEO ideas to review", href: `/seo/opportunities${q}` },

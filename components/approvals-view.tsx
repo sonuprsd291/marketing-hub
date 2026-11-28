@@ -1,0 +1,99 @@
+import Link from "@/components/client-link";
+import { eq, inArray } from "drizzle-orm";
+import { db, clients, contentIdeas, editorialEntries } from "@/lib/db";
+import { findClient, selectedClientId, type SP } from "@/lib/queries";
+import { prettyDate } from "@/lib/dates";
+import { PageHeader, Card, Badge, Empty, Flash } from "@/components/ui";
+import { SubmitButton } from "@/components/client-widgets";
+import { CopyText } from "@/components/channel-tools";
+import { pendingApprovals } from "@/lib/seo-autopilot";
+import { APPROVAL_LABEL, type ApprovalKind } from "@/lib/seo-autopilot-policy";
+import { listChanges } from "@/lib/onpage/changes";
+import { OnpageApprovals } from "@/components/onpage";
+import { SeoAutopilotPanel } from "@/components/seo-autopilot-panel";
+import { approveDraft, rejectDraft, approveArticle, rejectArticle } from "@/app/(app)/approvals/actions";
+
+const TOOL: Record<ApprovalKind, string> = { article: "/seo/article-drafting", refresh: "/seo/content-refresh", ctr: "/seo/ctr-rewriter", gmb: "/seo/gmb", technical: "/seo/technical" };
+const excerpt = (s: string, n = 600) => { const t = s.replace(/^#+\s*/gm, "").replace(/[*_`>]/g, "").replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
+
+/** SEO > To approve: one inbox for everything the tools and the autopilot prepared. */
+export async function ApprovalsView({ searchParams, base = "/seo/approvals" }: { searchParams: SP; base?: string }) {
+  const sp = await searchParams;
+  const client = await findClient(await selectedClientId(sp));
+  const [items, list, changes] = await Promise.all([pendingApprovals(client?.id), db.select().from(clients).where(eq(clients.active, true)), listChanges(client?.id ?? null, ["draft", "failed"], 300)]);
+  const names = new Map(list.map((c) => [c.id, c.name]));
+  const back = `${base}${client ? `?client=${client.id}` : ""}`;
+  const ideaIds = items.filter((i) => i.source === "idea").map((i) => i.id), articleIds = items.filter((i) => i.source === "article").map((i) => i.id);
+  const [ideas, articles] = await Promise.all([
+    ideaIds.length ? db.select().from(contentIdeas).where(inArray(contentIdeas.id, ideaIds)) : [],
+    articleIds.length ? db.select().from(editorialEntries).where(inArray(editorialEntries.id, articleIds)) : [],
+  ]);
+  const idea = new Map(ideas.map((i) => [i.id, i])), article = new Map(articles.map((a) => [a.id, a]));
+  const scoped = client ? list.filter((c) => c.id === client.id) : list;
+  const total = changes.length + items.length;
+  const hid = (id: string) => <><input type="hidden" name="id" value={id} /><input type="hidden" name="back" value={back} /></>;
+  return (
+    <>
+      <PageHeader title="To approve" description={`${client ? `${client.name} · ` : ""}Everything the SEO tools and the weekly autopilot prepared. Check it, edit if needed, approve. Approved items go live, are checked on the live page, and can be rolled back from History & results.`}
+        actions={<Link href={`/seo/changes${client ? `?client=${client.id}` : ""}`} className="btn">History &amp; results</Link>} />
+      <Flash sp={sp} />
+      {!total && <Card className="mb-6"><Empty title="You're all caught up">Nothing is waiting. The autopilot fills this list every Monday; you can also send items here from Technical, Content and the CTR Rewriter.</Empty></Card>}
+
+      {changes.length > 0 && (
+        <Card title={`Website changes (${changes.length})`} className="mb-6">
+          <p className="mb-4 text-sm text-gray-600">What is on the site now, and what replaces it. Edit the new value if needed, then approve.</p>
+          <OnpageApprovals rows={changes} names={names} back={back} />
+        </Card>
+      )}
+
+      {items.length > 0 && (
+        <Card title={`Content and posts (${items.length})`} className="mb-6">
+          <ul className="space-y-3">
+            {items.map((i) => {
+              const row = i.source === "idea" ? idea.get(i.id) : null, art = i.source === "article" ? article.get(i.id) : null;
+              const text = art?.article ?? String(row?.data.article ?? row?.brief ?? "");
+              const variants = (row?.data.variants ?? []) as { title: string; description: string; angle?: string }[];
+              return (
+                <li key={`${i.source}:${i.id}`} className="rounded-xl border border-gray-200 bg-white p-4">
+                  <div className="flex flex-wrap items-center gap-2 text-sm"><Badge tone="blue">{APPROVAL_LABEL[i.kind]}</Badge><span className="font-medium text-gray-900">{i.title}</span><span className="text-xs text-gray-500">· {i.clientName} · {prettyDate(i.createdAt.toISOString().slice(0, 10))}{i.automated ? " · autopilot" : ""}</span></div>
+                  {art?.error && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{art.error}</p>}
+                  {i.kind === "ctr" && variants.length > 0 ? (
+                    <div className="mt-3 grid gap-2 md:grid-cols-3">
+                      {variants.map((v, n) => (
+                        <form key={n} action={approveDraft} className="rounded-lg border border-gray-200 p-3 text-sm">
+                          {hid(i.id)}<input type="hidden" name="variant" value={n} />
+                          <div className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Option {n + 1}{n === 0 ? " · recommended" : ""}{v.angle ? ` · ${v.angle}` : ""}</div>
+                          <div className="mt-1 font-medium text-blue-800">{v.title}</div><div className="mt-1 text-xs text-gray-600">{v.description}</div>
+                          <SubmitButton className={`btn btn-sm mt-2 ${n === 0 ? "btn-primary" : ""}`} pendingText="Saving…">Use this one</SubmitButton>
+                        </form>
+                      ))}
+                    </div>
+                  ) : text ? (
+                    <details className="mt-2"><summary className="cursor-pointer text-xs text-blue-700">Preview</summary><p className="mt-2 whitespace-pre-wrap rounded-lg bg-gray-50 p-3 text-sm text-gray-700">{excerpt(text, 1500)}</p></details>
+                  ) : null}
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    {i.kind === "article" && art && <>
+                      <form action={approveArticle}>{hid(i.id)}<input type="hidden" name="publish" value="1" /><SubmitButton className="btn btn-sm btn-primary" permission="publish_content" pendingText="Publishing…" confirm="Publish this article on the website now?">Approve &amp; publish</SubmitButton></form>
+                      <form action={approveArticle}>{hid(i.id)}<input type="hidden" name="publish" value="0" /><SubmitButton className="btn btn-sm" permission="publish_content" pendingText="Sending…">Send as website draft</SubmitButton></form>
+                      <form action={rejectArticle}>{hid(i.id)}<SubmitButton className="btn btn-sm" pendingText="…">Reject</SubmitButton></form>
+                    </>}
+                    {i.kind === "refresh" && <form action={approveDraft}>{hid(i.id)}<SubmitButton className="btn btn-sm btn-primary" pendingText="Preparing…">Review as page update</SubmitButton></form>}
+                    {i.kind === "gmb" && <><form action={approveDraft}>{hid(i.id)}<SubmitButton className="btn btn-sm btn-primary" pendingText="Approving…">Approve</SubmitButton></form><CopyText text={text} label="Copy posts" /><a href="https://business.google.com/" target="_blank" rel="noreferrer" className="btn btn-sm">Open Google Business ↗</a></>}
+                    {i.kind === "technical" && <form action={approveDraft}>{hid(i.id)}<SubmitButton className="btn btn-sm btn-primary" pendingText="Approving…">Approve</SubmitButton></form>}
+                    {i.source === "idea" && <form action={rejectDraft}>{hid(i.id)}<SubmitButton className="btn btn-sm" pendingText="…">Reject</SubmitButton></form>}
+                    <Link href={`${TOOL[i.kind]}?client=${i.clientId}`} className="btn btn-sm">Edit in tool</Link>
+                    <span className="text-xs text-gray-500">{i.kind === "article" ? "Publishes a new post on the website." : i.kind === "refresh" ? "Moves it to Website changes above, with before and after." : i.kind === "gmb" ? "Copy the posts into Google Business Profile." : i.kind === "ctr" ? "Your choice goes to Website changes for the final approval." : "Resubmits the sitemap to Google and fixed URLs to Bing."}</span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+      )}
+
+      <div id="autopilot"><Card title="Weekly autopilot">
+        <SeoAutopilotPanel clients={scoped} back={back} />
+      </Card></div>
+    </>
+  );
+}

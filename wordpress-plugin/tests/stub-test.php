@@ -25,7 +25,7 @@ function wp_update_post($a, $e = false) { $a = array_map(function ($v) { return 
 function wp_slash($v) { return is_array($v) ? array_map('wp_slash', $v) : (is_string($v) ? addslashes($v) : $v); }
 function sanitize_text_field($s) { return trim(preg_replace('/\s+/', ' ', strip_tags($s))); }
 function esc_url_raw($s) { return $s; } function esc_html($s) { return htmlspecialchars($s, ENT_QUOTES); } function esc_attr($s) { return htmlspecialchars($s, ENT_QUOTES); }
-function wp_strip_all_tags($s) { return strip_tags($s); }
+function wp_strip_all_tags($s) { return strip_tags($s); } function wp_kses_post($s) { return preg_replace('#<script[\s\S]*?</script>#i', '', $s); }
 function wp_json_encode($d, $f = 0) { return json_encode($d, $f); }
 function attachment_url_to_postid($u) { return strpos($u, 'photo.jpg') !== false && strpos($u, '-300x200') === false ? 55 : 0; }
 function clean_post_cache() {} function get_permalink($id) { return 'https://www.example.com/about/'; }
@@ -74,6 +74,17 @@ ok(is_wp_error(apply('redirect', 'https://example.com/', array('from' => 'https:
 $r = apply('redirect', '', array('from' => 'https://example.com/old-page/'));
 ok($r['before'] === 'https://example.com/new/' && !isset(get_option('dbs_seo_redirects')['/old-page']), 'redirect removed on rollback');
 
+$GLOBALS['caps']['unfiltered_html'] = false;
+$old = $GLOBALS['posts'][10]['post_content'];
+$r = apply('content', '<h2>New</h2><p>Fresh text</p><script>x()</script>');
+ok(!is_wp_error($r) && $r['before'] === $old && $GLOBALS['posts'][10]['post_content'] === '<h2>New</h2><p>Fresh text</p>', 'content replaced (scripts removed for non-admins), old content returned');
+apply('content', $old);
+ok($GLOBALS['posts'][10]['post_content'] === $old, 'content rolled back');
+ok(is_wp_error(apply('content', '<p> </p>')), 'empty content refused');
+update_post_meta(10, '_elementor_edit_mode', 'builder');
+$r = apply('content', '<p>x</p>');
+ok(is_wp_error($r) && strpos($r->message, 'Elementor') !== false, 'page-builder page refused');
+delete_post_meta(10, '_elementor_edit_mode');
 ok(is_wp_error(apply('title', 'x', array(), 'https://other.com/about/')), 'other site refused');
 ok(is_wp_error(apply('title', 'x', array(), 'https://example.com/missing/')), 'unknown page refused');
 $GLOBALS['caps']['edit_post'] = false;

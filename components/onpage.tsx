@@ -1,4 +1,5 @@
 import Link from "@/components/client-link";
+import sanitizeHtml from "sanitize-html";
 import type { SeoChange } from "@/lib/db";
 import { FIELDS, ROUTE_LABEL } from "@/lib/onpage/fields";
 import { Badge } from "@/components/ui";
@@ -51,9 +52,22 @@ export function OnpageApprovals({ rows, names, back }: { rows: SeoChange[]; name
                   <Badge tone={r.route === "manual" ? "gray" : "indigo"}>{ROUTE_LABEL[r.route ?? "manual"]}</Badge>
                   {r.status === "failed" && <Badge tone="red">Failed last time</Badge>}
                 </div>
-                {r.reason && <p className="mt-1 text-xs text-gray-500">{r.reason}</p>}
+                {r.reason && <p className="mt-1 whitespace-pre-wrap text-xs text-gray-500">{r.reason}</p>}
                 {r.error && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{r.error}</p>}
                 {r.field === "alt" && r.target.src && <p className="mt-1 break-all text-xs text-gray-500">Image: {r.target.src.split("/").pop()}</p>}
+                {r.field === "content" ? (
+                  <form className="mt-3 grid gap-3 md:grid-cols-2">
+                    <input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} />
+                    <div className="rounded-lg bg-gray-50 p-3 text-sm"><div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Now on the site</div><div className="max-h-96 overflow-auto whitespace-pre-wrap text-xs text-gray-700">{r.before || "Could not read the live page."}</div></div>
+                    <div className="rounded-lg border border-blue-100 bg-blue-50/40 p-3 text-sm"><div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-blue-700">Updated page</div><div className="page-preview max-h-96 overflow-auto" dangerouslySetInnerHTML={{ __html: sanitizeHtml(r.after, { allowedTags: ["p", "h2", "h3", "h4", "ul", "ol", "li", "strong", "em", "blockquote", "a", "br", "table", "thead", "tbody", "tr", "th", "td", "span"], allowedAttributes: { a: ["href"] }, allowedSchemes: ["https"] }) }} /></div>
+                    <div className="flex flex-wrap items-center gap-2 md:col-span-2">
+                      <SubmitButton formAction={approveOnpage} permission="publish_content" className="btn btn-sm btn-primary" pendingText="Updating…" confirm={r.route === "manual" ? undefined : "Replace the live page text with this version? The old version is kept for rollback."}>{r.route === "manual" ? "Approve as manual task" : "Approve & update page"}</SubmitButton>
+                      <SubmitButton formAction={rejectOnpage} className="btn btn-sm" pendingText="…">Reject</SubmitButton>
+                      {r.source === "refresh" && <Link href={`/seo/content-refresh?client=${r.clientId}`} className="btn btn-sm">Edit text</Link>}
+                      <span className="text-xs text-gray-500">{ROUTE_NOTE[r.route ?? "manual"]} Page-builder pages (Elementor, Divi…) are refused safely.</span>
+                    </div>
+                  </form>
+                ) : (
                 <form className="mt-3 grid gap-3 md:grid-cols-2">
                   <input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} />
                   <div className="rounded-lg bg-gray-50 p-3 text-sm"><div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Now on the site</div><Value v={r.before} field={r.field} /></div>
@@ -64,11 +78,12 @@ export function OnpageApprovals({ rows, names, back }: { rows: SeoChange[]; name
                       : <textarea id={`after-${r.id}`} name="after" defaultValue={r.field === "schema" ? (() => { try { return JSON.stringify(JSON.parse(r.after), null, 2); } catch { return r.after; } })() : r.after} rows={r.field === "schema" ? 8 : r.field === "meta" ? 3 : 2} maxLength={FIELDS[r.field].max * (r.field === "schema" ? 2 : 1)} className="input w-full font-normal" />}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 md:col-span-2">
-                    <SubmitButton formAction={approveOnpage} className="btn btn-sm btn-primary" pendingText="Sending…" confirm={r.route === "manual" ? undefined : `Approve and send this ${FIELDS[r.field].label.toLowerCase()} to the website?`}>{r.route === "manual" ? "Approve as manual task" : "Approve & go live"}</SubmitButton>
+                    <SubmitButton formAction={approveOnpage} permission="publish_content" className="btn btn-sm btn-primary" pendingText="Sending…" confirm={r.route === "manual" ? undefined : `Approve and send this ${FIELDS[r.field].label.toLowerCase()} to the website?`}>{r.route === "manual" ? "Approve as manual task" : "Approve & go live"}</SubmitButton>
                     <SubmitButton formAction={rejectOnpage} className="btn btn-sm" pendingText="…">Reject</SubmitButton>
                     <span className="text-xs text-gray-500">{ROUTE_NOTE[r.route ?? "manual"]}</span>
                   </div>
                 </form>
+                )}
               </li>
             ))}
           </ul>
@@ -100,6 +115,7 @@ export function OnpageLog({ rows, back, showClient, names }: { rows: SeoChange[]
                   <div className="text-gray-500 line-through decoration-gray-300"><Value v={r.field === "schema" ? (r.before ? "previous schema" : "") : r.before} field={r.field === "schema" ? "title" : r.field} /></div>
                   <div className="mt-1 text-gray-900"><Value v={r.field === "schema" ? "new schema (JSON-LD)" : r.after} field={r.field === "schema" ? "title" : r.field} /></div>
                   {r.error && <div className="mt-1 text-red-700">{r.error}</div>}
+                  {(() => { const o = r.applied.outcome28 as { before: { clicks: number }; after: { clicks: number }; verdict: string } | undefined; return o ? <div className={`mt-1 font-medium ${o.verdict === "improved" ? "text-emerald-700" : o.verdict === "worse" ? "text-red-700" : "text-gray-600"}`}>28 days: {o.before.clicks} → {o.after.clicks} clicks</div> : null; })()}
                   {pr && <a href={pr} target="_blank" rel="noreferrer" className="mt-1 inline-block text-blue-700 hover:underline">Pull request #{String(r.applied.pr)}</a>}
                   {revert && <a href={revert} target="_blank" rel="noreferrer" className="ml-2 mt-1 inline-block text-blue-700 hover:underline">Rollback PR #{String(r.applied.revertPr)}</a>}
                 </td>
@@ -109,7 +125,7 @@ export function OnpageLog({ rows, back, showClient, names }: { rows: SeoChange[]
                   <div className="flex flex-wrap justify-end gap-1.5">
                     {(r.status === "live" || r.status === "manual") && <form action={verifyOnpage}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="Checking…">Check now</SubmitButton></form>}
                     {(r.status === "live" || r.status === "verified" || (r.status === "queued" && Boolean(r.applied.edit))) && r.route !== "manual" && <form action={rollbackOnpage}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="Rolling back…" confirm={`Restore the previous ${FIELDS[r.field].label.toLowerCase()} on the website?`}>Roll back</SubmitButton></form>}
-                    {(r.status === "draft" || r.status === "failed") && <Link href={`/approvals?client=${r.clientId}`} className="btn btn-sm">Review</Link>}
+                    {(r.status === "draft" || r.status === "failed") && <Link href={`/seo/approvals?client=${r.clientId}`} className="btn btn-sm">Review</Link>}
                   </div>
                 </td>
               </tr>

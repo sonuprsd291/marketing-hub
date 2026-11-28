@@ -1,6 +1,8 @@
 import {CtrRewriter} from "@/components/ctr-rewriter";
 import {TechnicalSeo} from "@/components/technical-seo";
 import {OnpageChanges} from "@/components/onpage-page";
+import {ApprovalsView} from "@/components/approvals-view";
+import {ContentHub} from "@/components/content-hub";
 import {ArticleWorkspace} from "@/components/article-workspace";
 import {notFound} from "next/navigation";
 import {ChannelWorkbench} from "@/components/channel-workbench";
@@ -13,6 +15,8 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  if(section==="article-drafting")return <ArticleWorkspace searchParams={searchParams}/>;
  if(section==="technical")return <TechnicalSeo searchParams={searchParams}/>;
  if(section==="changes")return <OnpageChanges searchParams={searchParams}/>;
+ if(section==="approvals")return <ApprovalsView searchParams={searchParams}/>;
+ if(section==="content")return <ContentHub searchParams={searchParams}/>;
  if(section==="reports")return <ChannelReports channel="seo" searchParams={searchParams}/>;
  if(!["opportunities", "tasks", "article-drafting", "content-refresh", "gmb"].includes(section))notFound();
  return <ChannelWorkbench channel="seo" mode={section as "opportunities"|"tasks"|"article-drafting"|"content-refresh"|"gmb"} searchParams={searchParams}/>;

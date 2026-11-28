@@ -4,11 +4,12 @@ import {createRequire} from 'node:module';
 import fs from 'node:fs';import vm from 'node:vm';import ts from 'typescript';
 const require=createRequire(import.meta.url);
 const navigation=require('../lib/channel-navigation.ts');
-const {CHANNELS,channelPage,ideaChannel,exportCsv}=navigation;
+const {CHANNELS,channelPage,ideaChannel,exportCsv,menuItems,activeMenuHref}=navigation;
 test('growth navigation has every requested subsection and unambiguous active pages',()=>{
  assert.deepEqual(CHANNELS.map(c=>c.label),['SEO','Paid','Social Media']);
  for(const c of CHANNELS)for(const item of c.items){const path=c.root+(item.slug?'/'+item.slug:'');assert.equal(channelPage(path).channel.key,c.key);assert.equal(channelPage(path).slug,item.slug);}
- assert.equal(CHANNELS[0].items.length,9);assert.ok(CHANNELS[0].items.some(i=>i.slug==="changes"));assert.ok(CHANNELS[0].items.some(i=>i.slug==='ctr-rewriter'&&i.label==='CTR Rewriter'));assert.equal(CHANNELS[1].items.length,6);assert.equal(CHANNELS[2].items.length,4);
+ assert.deepEqual(menuItems(CHANNELS[0]).map(i=>i.label),["SEO Home","To approve","Content","Technical","History & results","Reports"]);assert.ok(CHANNELS[0].items.some(i=>i.slug==="changes"));
+ assert.equal(activeMenuHref('/seo',CHANNELS[0].items,'/seo/article-drafting'),'/seo/content');assert.equal(activeMenuHref('/seo',CHANNELS[0].items,'/seo'),'/seo');assert.equal(activeMenuHref('/seo',CHANNELS[0].items,'/seo/ctr-rewriter'),null);assert.equal(activeMenuHref('/seo',CHANNELS[0].items,'/ads'),null);assert.ok(CHANNELS[0].items.some(i=>i.slug==='ctr-rewriter'&&i.label==='CTR Rewriter'));assert.equal(CHANNELS[1].items.length,6);assert.equal(CHANNELS[2].items.length,4);
  assert.equal(channelPage('/seo/unknown'),null);
 });
 test('legacy briefs retain their channels; tagged AI work is separated by channel',()=>{

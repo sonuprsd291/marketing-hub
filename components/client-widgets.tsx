@@ -18,19 +18,17 @@ import {
   CalendarDays,
   FileText,
   Bell,
-  CheckCircle2,
   Zap,
   Settings,
   Loader2,
   ChevronDown,
 } from "lucide-react";
-import { CHANNELS } from "@/lib/channel-navigation";
+import { CHANNELS, menuItems, activeMenuHref } from "@/lib/channel-navigation";
 import { cn } from "@/lib/format";
 
 const CORE_NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/clients", label: "Clients", icon: Users },
-  { href: "/approvals", label: "Approvals", icon: CheckCircle2 },
   { href: "/reports", label: "Agency Reports", icon: FileText },
   { href: "/alerts", label: "Alerts", icon: Bell },
   { href: "/automation", label: "Automation", icon: Zap },
@@ -52,7 +50,7 @@ export function SidebarNav({ counts }: { counts: Record<string, number> }) {
     {CHANNELS.map(channel=>{
       const active=pathname===channel.root||pathname.startsWith(channel.root+"/");
       const Icon=CHANNEL_ICONS[channel.key];
-      return <details key={`${channel.key}:${active}`} open={active||undefined} className={`channel-nav ${active?"channel-active":""}`}><summary><Icon size={16}/><span>{channel.label}</span><ChevronDown size={13}/></summary><div className="channel-submenu">{channel.items.map(item=>{const href=`${channel.root}${item.slug?`/${item.slug}`:""}`;return <Link key={href} href={href} aria-current={pathname===href?"page":undefined}><span className="submenu-dot"/>{item.label}</Link>;})}</div></details>;
+      return <details key={`${channel.key}:${active}`} open={active||undefined} className={`channel-nav ${active?"channel-active":""}`}><summary><Icon size={16}/><span>{channel.label}</span><ChevronDown size={13}/></summary><div className="channel-submenu">{menuItems(channel).map(item=>{const href=`${channel.root}${item.slug?`/${item.slug}`:""}`;const n=counts[href]??0;return <Link key={href} href={href} aria-current={activeMenuHref(channel.root,channel.items,pathname)===href?"page":undefined}><span className="submenu-dot"/>{item.label}{n>0&&<span className="ml-auto rounded-full bg-amber-400 px-1.5 text-[10px] font-semibold text-slate-900">{n}</span>}</Link>;})}</div></details>;
     })}
     <p className="nav-group-label">Insights & operations</p>
     {CORE_NAV.slice(2).map(item=>core(item.href,item.label,item.icon))}

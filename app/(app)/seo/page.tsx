@@ -14,6 +14,8 @@ import { PageHeader, Card, Stat, Table, Empty, Flash, Delta } from "@/components
 import { TrendChart } from "@/components/charts";
 import { BingPanel } from "@/components/bing-panel";
 import { SeoDigest } from "@/components/seo-digest";
+import { SeoHome } from "@/components/seo-home";
+import { eq } from "drizzle-orm";
 
 const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, "") || "/";
 
@@ -26,10 +28,11 @@ export default async function SeoPage({ searchParams }: { searchParams: SP }) {
   const header = (
     <>
     <PageHeader
-      title="SEO · Overview"
+      title="SEO Home"
       description={`Search Console & opportunities · ${prettyRange(cur)} (latest days may be incomplete)`}
     />
     <DateToolbar description="Search Console performance · final data, about 3 days behind"/>
+    <SeoHome clients={client ? [client] : await db.select().from(clients).where(eq(clients.active, true))}/>
     <SeoDigest clientId={client?.id}/>
     <DataCoverage clientIds={coverageIds} range={cur} sources={["gsc"]}/>
     </>
@@ -115,7 +118,7 @@ export default async function SeoPage({ searchParams }: { searchParams: SP }) {
             <Card title="Striking distance — positions 8–20" padded={false}>
               <KwTable rows={opp.striking} hint="Page 2 terms: expand content, add internal links." />
             </Card>
-            <Card title="Low-CTR pages (rewrite title & meta)" padded={false}>
+            <Card title="Low-CTR pages (rewrite title & meta)" padded={false} actions={<Link href={`/seo/ctr-rewriter?client=${client.id}`} className="btn btn-sm">Rewrite snippets</Link>}>
               {opp.ctrFixes.length ? (
                 <Table head={["Page", "Pos.", "Impr.", "CTR", "Expected"]} align={["left", "right", "right", "right", "right"]}>
                   {opp.ctrFixes.map((r) => (
@@ -130,7 +133,7 @@ export default async function SeoPage({ searchParams }: { searchParams: SP }) {
                 </Table>
               ) : <p className="p-5 text-sm text-gray-500">No obvious CTR problems. 👍</p>}
             </Card>
-            <Card title="Pages losing traffic (refresh these)" padded={false}>
+            <Card title="Pages losing traffic (refresh these)" padded={false} actions={<Link href={`/seo/content?client=${client.id}&tab=refresh`} className="btn btn-sm">Improve pages</Link>}>
               {opp.declining.length ? (
                 <Table head={["Page", "Clicks now", "Before", "Change"]} align={["left", "right", "right", "right"]}>
                   {opp.declining.map((r) => (

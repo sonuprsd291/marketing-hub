@@ -8,7 +8,7 @@ import { syncClient } from "./sync";
 import { runAlerts } from "./alerts";
 import { generateReport, sendReport } from "./reports";
 import { generateContentIdeas } from "./content";
-import { measureOutcomes } from "../seo-outcomes";
+import { measureOutcomes, measureChangeOutcomes } from "../seo-outcomes";
 import { emailSeoDigest } from "../seo-digest";
 import { emailPaidDigest } from "../paid-digest";
 import { cleanupMedia } from "../media";
@@ -92,6 +92,7 @@ export async function runJob(name: JobName) {
         await cleanupMedia().catch(() => {});
         await measureSocialOutcomes().catch((e) => failures.push(`social outcomes: ${e instanceof Error ? e.message : e}`));
         await measureOutcomes().catch((e) => failures.push(`outcomes: ${e instanceof Error ? e.message : e}`));
+        await measureChangeOutcomes().catch((e) => failures.push(`on-page results: ${e instanceof Error ? e.message : e}`));
         await emailAlertDigest(newAlerts).catch((e) => failures.push(`alert email: ${e.message}`));
         return {
           status: failures.length ? "partial" : "success",

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: DBS SEO Connector
  * Description: Lets DBS Marketing Hub apply approved on-page SEO fixes (titles, meta descriptions, H1s, image alt text, canonical, indexing, schema, social tags and 301 redirects). Works with Yoast SEO, Rank Math and SEOPress, or on its own.
- * Version: 1.0.0
+ * Version: 1.1.0
  * Requires at least: 5.9
  * Requires PHP: 7.4
  * Author: Marketing With DBS
@@ -11,7 +11,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('DBS_SEO_VERSION', '1.0.0');
+define('DBS_SEO_VERSION', '1.1.0');
 
 /* ─── Which SEO plugin stores the fields ─────────────────────────── */
 
@@ -220,6 +220,16 @@ function dbs_seo_apply(WP_REST_Request $req) {
 			}
 			if (is_wp_error($r)) return $r;
 			break;
+		case 'content':
+			$builder = dbs_seo_page_builder($id);
+			if ($builder) return new WP_Error('dbs_seo_builder', 'This page is built with ' . $builder . ', so its text lives in the builder, not the post content. Update it in ' . $builder . ' instead.', array('status' => 409));
+			$post = get_post($id);
+			$before = $post->post_content;
+			$html = current_user_can('unfiltered_html') ? $value : wp_kses_post($value);
+			if (trim(wp_strip_all_tags($html)) === '') return new WP_Error('dbs_seo_value', 'The new content is empty.', array('status' => 400));
+			$r = wp_update_post(wp_slash(array('ID' => $id, 'post_content' => $html)), true); // WordPress also keeps a revision
+			if (is_wp_error($r)) return $r;
+			break;
 		case 'alt':
 			$src = isset($target['src']) ? (string) $target['src'] : '';
 			if ($src === '') return new WP_Error('dbs_seo_value', 'Missing image address.', array('status' => 400));
@@ -251,6 +261,17 @@ function dbs_seo_clean_schema($raw) {
 	return wp_json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP);
 }
 
+/** Name of the page builder that owns this page's layout, or '' when the post content is the page text. */
+function dbs_seo_page_builder($id) {
+	if (get_post_meta($id, '_elementor_edit_mode', true) === 'builder') return 'Elementor';
+	if (get_post_meta($id, '_et_pb_use_builder', true) === 'on') return 'Divi';
+	if (get_post_meta($id, '_fl_builder_enabled', true)) return 'Beaver Builder';
+	if (get_post_meta($id, '_bricks_page_content_2', true)) return 'Bricks';
+	if (get_post_meta($id, 'ct_builder_shortcodes', true) || get_post_meta($id, '_ct_builder_json', true)) return 'Oxygen';
+	if (get_post_meta($id, '_wpb_vc_js_status', true) === 'true') return 'WPBakery';
+	return '';
+}
+
 /* ─── REST API (authenticated with a WordPress Application Password) ─ */
 
 add_action('rest_api_init', function () {
@@ -258,7 +279,7 @@ add_action('rest_api_init', function () {
 		'methods' => 'GET',
 		'permission_callback' => function () { return current_user_can('edit_posts'); },
 		'callback' => function () {
-			return array('plugin' => 'dbs-seo-connector', 'version' => DBS_SEO_VERSION, 'engine' => dbs_seo_engine(), 'wordpress' => get_bloginfo('version'), 'home' => home_url('/'), 'admin' => current_user_can('manage_options'), 'redirects' => count(dbs_seo_redirects()));
+			return array('plugin' => 'dbs-seo-connector', 'version' => DBS_SEO_VERSION, 'fields' => array('title', 'meta', 'h1', 'alt', 'canonical', 'noindex', 'schema', 'og_title', 'og_description', 'redirect', 'content'), 'engine' => dbs_seo_engine(), 'wordpress' => get_bloginfo('version'), 'home' => home_url('/'), 'admin' => current_user_can('manage_options'), 'redirects' => count(dbs_seo_redirects()));
 		},
 	));
 	register_rest_route('dbs-seo/v1', '/apply', array(
@@ -267,7 +288,7 @@ add_action('rest_api_init', function () {
 		'callback' => 'dbs_seo_apply',
 		'args' => array(
 			'url' => array('required' => true, 'type' => 'string'),
-			'field' => array('required' => true, 'type' => 'string', 'enum' => array('title', 'meta', 'h1', 'alt', 'canonical', 'noindex', 'schema', 'og_title', 'og_description', 'redirect')),
+			'field' => array('required' => true, 'type' => 'string', 'enum' => array('title', 'meta', 'h1', 'alt', 'canonical', 'noindex', 'schema', 'og_title', 'og_description', 'redirect', 'content')),
 			'value' => array('required' => true, 'type' => 'string'),
 			'target' => array('required' => false, 'type' => 'object'),
 		),

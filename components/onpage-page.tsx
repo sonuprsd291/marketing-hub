@@ -34,8 +34,8 @@ export async function OnpageChanges({ searchParams }: { searchParams: SP }) {
   const hid = client ? <input type="hidden" name="clientId" value={client.id} /> : null;
   return (
     <>
-      <PageHeader title="On-page changes" description={`${client ? `${client.name} · ` : ""}Every SEO change: what was on the site, what replaced it, how it went live and whether it's verified. Nothing goes live without approval, and every live change can be rolled back.`}
-        actions={<Link href={`/approvals${client ? `?client=${client.id}` : ""}`} className="btn btn-primary">Open Approvals</Link>} />
+      <PageHeader title="History & results" description={`${client ? `${client.name} · ` : ""}Every website change: what was there before, what replaced it, how it went live, whether it is verified, and its clicks 28 days later. Every live change can be rolled back.`}
+        actions={<Link href={`/seo/approvals${client ? `?client=${client.id}` : ""}`} className="btn btn-primary">To approve</Link>} />
       <Flash sp={sp} />
       {client && (
         <div className="mb-6 grid gap-4 lg:grid-cols-3">

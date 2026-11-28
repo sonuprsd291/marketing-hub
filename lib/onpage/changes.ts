@@ -1,6 +1,7 @@
 import "server-only";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { db, clients, seoChanges, type Client, type SeoChange, type ChangeField, type ChangeRoute } from "../db";
+import { db, clients, seoChanges, contentIdeas, seoIssues, type Client, type SeoChange, type ChangeField, type ChangeRoute } from "../db";
+import { submitUrlsToBing } from "../tech-fix";
 import { safeFetch } from "../safe-fetch";
 import { getConnection, shopifyFor, wordpressFor, publicView, refreshWpPlugin } from "../site-connections";
 import { cleanValue, changeKey, pickRoute, ROUTE_LABEL, type RouteContext, FIELDS } from "./fields";
@@ -48,13 +49,13 @@ export async function proposeChange(p: Proposal) {
   if (p.field === "redirect") target.from = target.from ?? url;
   const after = cleanValue(p.field, p.after);
   let before = p.before;
-  if (before === undefined && p.field !== "redirect") before = await fetchPage(url).then((h) => extractField(h, p.field, target) ?? "").catch(() => "");
+  if (before === undefined && p.field !== "redirect" && p.field !== "content") before = await fetchPage(url).then((h) => extractField(h, p.field, target) ?? "").catch(() => "");
   before = before ?? "";
-  if (p.field !== "schema" && before && norm(before) === norm(after)) throw new Error(`The page already shows this ${FIELDS[p.field].label.toLowerCase()}.`);
+  if (p.field !== "schema" && p.field !== "content" && before && norm(before) === norm(after)) throw new Error(`The page already shows this ${FIELDS[p.field].label.toLowerCase()}.`);
   const route = pickRoute(await routeContext(c), p.field, before);
   const key = changeKey(url, p.field, target);
   const open = (await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, c.id), eq(seoChanges.field, p.field), inArray(seoChanges.status, ["draft", "failed", "manual"])))).find((r) => changeKey(r.url, r.field, r.target) === key);
-  const values = { url, field: p.field, target, before, after, reason: (p.reason ?? "").slice(0, 1000), source: p.source ?? "manual", sourceId: p.sourceId ?? null, route, status: "draft" as const, error: null, applied: {} };
+  const values = { url, field: p.field, target, before, after, reason: (p.reason ?? "").slice(0, 4000), source: p.source ?? "manual", sourceId: p.sourceId ?? null, route, status: "draft" as const, error: null, applied: {} };
   if (open) { const [row] = await db.update(seoChanges).set(values).where(eq(seoChanges.id, open.id)).returning(); return row; }
   const [row] = await db.insert(seoChanges).values({ clientId: c.id, ...values }).returning();
   return row;
@@ -129,6 +130,11 @@ async function applyShopify(c: Client, ch: SeoChange, value: string) {
   const path = new URL(ch.url).pathname;
   const target = await shop.findSeoTarget(path);
   if (!target) throw new Error(`No Shopify product, collection, page or blog article matches ${path}.`);
+  if (ch.field === "content") {
+    const before = await shop.getBody(target.id);
+    await shop.setBody(target.id, target.kind, value);
+    return { provider: "shopify", before, targetId: target.id, kind: target.kind };
+  }
   if (ch.field === "alt") {
     if (target.kind !== "products") throw new Error("Shopify alt text can be set automatically on product images only. Other images live in the page content.");
     const media = (await shop.productImages(target.id)).find((m) => imageKey(m.url) === imageKey(ch.target.src ?? ""));
@@ -235,7 +241,21 @@ export async function verifyChange(ch: SeoChange) {
     ok = isLive(await fetchPage(ch.url, true), ch.field, ch.after, ch.target);
   }
   if (!ok) return ch;
-  return save(ch.id, { status: "verified", verifiedAt: new Date(), error: null });
+  const row = await save(ch.id, { status: "verified", verifiedAt: new Date(), error: null });
+  await markSourceDone(row).catch(() => {});
+  return row;
+}
+
+/** Closes the item that produced a verified change, so it isn't suggested again and its results get measured. */
+async function markSourceDone(ch: SeoChange) {
+  if (!ch.sourceId) return;
+  const now = new Date().toISOString();
+  if (ch.source === "ctr" || ch.source === "refresh") {
+    const idea = await db.query.contentIdeas.findFirst({ where: eq(contentIdeas.id, ch.sourceId) });
+    if (idea && idea.status !== "done") await db.update(contentIdeas).set({ status: "done", data: { ...idea.data, appliedAt: idea.data.appliedAt ?? now, doneAt: idea.data.doneAt ?? now, liveVia: "onpage" } }).where(eq(contentIdeas.id, idea.id));
+  } else if (ch.source === "technical") {
+    await db.update(seoIssues).set({ status: "fixed", resolvedAt: new Date() }).where(eq(seoIssues.id, ch.sourceId));
+  }
 }
 
 /* ─── Rolling back ───────────────────────────────────────────────── */
@@ -256,7 +276,8 @@ export async function rollbackChange(id: string) {
     if (ch.field === "redirect") {
       if (ch.applied.redirectId) await shop.deleteRedirect(String(ch.applied.redirectId));
       if (before) await shop.createRedirect(new URL(ch.target.from ?? ch.url).pathname, new URL(before, ch.url).pathname);
-    } else if (ch.field === "alt") await shop.setMediaAlt(String(ch.applied.mediaId), before);
+    } else if (ch.field === "content") await shop.setBody(String(ch.applied.targetId), String(ch.applied.kind), before);
+    else if (ch.field === "alt") await shop.setMediaAlt(String(ch.applied.mediaId), before);
     else {
       const cur = await shop.getSeo(String(ch.applied.targetId));
       await shop.setSeo(String(ch.applied.targetId), ch.field === "title" ? { ...cur, title: before } : { ...cur, description: before });
@@ -291,7 +312,16 @@ export async function runOnpageJobs() {
   const weekAgo = new Date(Date.now() - 7 * 86400000);
   const toCheck = await db.select().from(seoChanges).where(or(and(eq(seoChanges.status, "live"), or(isNull(seoChanges.appliedAt), sql`${seoChanges.appliedAt} > ${weekAgo}`)), and(eq(seoChanges.status, "manual"), sql`${seoChanges.approvedAt} > ${weekAgo}`))).orderBy(desc(seoChanges.appliedAt)).limit(40);
   let verified = 0;
-  for (const ch of toCheck) { const r = await verifyChange(ch).catch(() => ch); if (r.status === "verified") verified++; }
+  const byClient = new Map<string, string[]>();
+  for (const ch of toCheck) {
+    const r = await verifyChange(ch).catch(() => ch);
+    if (r.status === "verified") { verified++; if (r.url.startsWith("https://")) byClient.set(r.clientId, [...(byClient.get(r.clientId) ?? []), r.url]); }
+  }
+  // Ask Bing to re-crawl pages whose fixes are now live (optional: needs the Bing key and a verified site).
+  for (const [clientId, urls] of byClient) {
+    const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId) });
+    if (c) await submitUrlsToBing(c, urls).catch(() => {});
+  }
   if (verified) notes.push(`${verified} change${verified === 1 ? "" : "s"} verified live`);
   // Live for a day but still not visible: usually a page builder, theme or cache overrides the field.
   const dayAgo = new Date(Date.now() - 86400000);

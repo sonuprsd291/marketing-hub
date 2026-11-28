@@ -17,8 +17,8 @@ export const FIELDS: Record<ChangeField, { label: string; max: number; hint: str
 
 /** What each route can write automatically. Everything else becomes a manual task. */
 export const ROUTE_SUPPORT: Record<Exclude<ChangeRoute, "manual">, ChangeField[]> = {
-  wordpress: ["title", "meta", "h1", "alt", "canonical", "noindex", "schema", "og_title", "og_description", "redirect"],
-  shopify: ["title", "meta", "alt", "redirect"],
+  wordpress: ["title", "meta", "h1", "alt", "canonical", "noindex", "schema", "og_title", "og_description", "redirect", "content"],
+  shopify: ["title", "meta", "alt", "redirect", "content"],
   // GitHub edits find the current text in the code and replace it, so the field must already have a value.
   github: ["title", "meta", "h1", "alt", "canonical", "og_title", "og_description"],
 };
@@ -42,6 +42,7 @@ export function pickRoute(ctx: RouteContext, field: ChangeField, before = ""): C
 /** Normalises and checks a proposed value. Throws a readable error. */
 export function cleanValue(field: ChangeField, raw: string): string {
   let v = field === "schema" || field === "content" ? raw.trim() : raw.replace(/\s+/g, " ").trim();
+  if (field === "content" && v.replace(/<[^>]+>/g, " ").trim().length < 50) throw new Error("The new page content is too short.");
   if (field === "noindex") { v = v.toLowerCase(); if (v !== "index" && v !== "noindex") throw new Error("Indexing must be index or noindex."); }
   if (field === "canonical" || field === "redirect") { const u = new URL(v); if (!/^https?:$/.test(u.protocol)) throw new Error("Use an http(s) address."); v = u.toString(); }
   if (field === "schema") {

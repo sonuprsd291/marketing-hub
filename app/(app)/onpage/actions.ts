@@ -3,18 +3,19 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { db, seoChanges, seoIssues, contentIdeas } from "@/lib/db";
+import { db, seoChanges, seoIssues, contentIdeas, clients } from "@/lib/db";
+import { saveSeoAutopilot } from "@/lib/onpage/autopilot-settings";
 import { requirePermission } from "@/lib/auth";
 import { getConnection, refreshWpPlugin } from "@/lib/site-connections";
 import { saveRepo, removeRepo } from "@/lib/onpage/repos";
 import { approveChange, rejectChange, rollbackChange, verifyChange, flushRepo, proposeChange } from "@/lib/onpage/changes";
-import { proposeFromIssue } from "@/lib/onpage/proposals";
+import { proposeFromIssue, proposeRefresh } from "@/lib/onpage/proposals";
 import { ROUTE_LABEL } from "@/lib/onpage/fields";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const text = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 /** Redirects back to the page the form came from (same-site paths only). */
-function back(fd: FormData, msg: { ok?: string; error?: string }, fallback = "/approvals"): never {
+function back(fd: FormData, msg: { ok?: string; error?: string }, fallback = "/seo/approvals"): never {
   const raw = field(fd, "back");
   const to = raw.startsWith("/") && !raw.startsWith("//") ? raw : fallback;
   const [path, hash] = to.split("#");
@@ -175,4 +176,34 @@ export async function sendCtrToApprovals(fd: FormData) {
     msg = { ok: `${n} change${n === 1 ? "" : "s"} saved to Approvals.${notes.length ? ` ${notes.join(" ")}` : ""}` };
   } catch (e) { msg = { error: text(e) }; }
   back(fd, msg, "/seo/ctr-rewriter");
+}
+
+/** Content Refresh: saves any edits, then turns the refreshed draft into a "page content" change in Approvals. */
+export async function sendRefreshToApprovals(fd: FormData) {
+  await requirePermission("edit_content");
+  let msg: { ok?: string; error?: string }, clientId = "";
+  try {
+    const idea = await db.query.contentIdeas.findFirst({ where: eq(contentIdeas.id, z.uuid().parse(field(fd, "id"))) });
+    if (!idea || idea.type !== "refresh") throw new Error("This refresh draft was not found.");
+    clientId = idea.clientId;
+    const edited = String(fd.get("article") ?? "").trim();
+    if (edited && edited !== idea.data.article) await db.update(contentIdeas).set({ data: { ...idea.data, article: edited } }).where(eq(contentIdeas.id, idea.id));
+    await proposeRefresh(idea.id);
+    msg = { ok: "Saved to Approvals as an update to the existing page. Nothing changes on the website until you approve it." };
+  } catch (e) { msg = { error: text(e) }; }
+  back(fd, msg, `/seo/content-refresh${clientId ? `?client=${clientId}` : ""}`);
+}
+
+/** One switchboard for every SEO automation of a client. */
+export async function saveSeoAutopilotSettings(fd: FormData) {
+  await requirePermission("run_automation");
+  let msg: { ok?: string; error?: string };
+  try {
+    const c = await db.query.clients.findFirst({ where: eq(clients.id, z.uuid().parse(field(fd, "clientId"))) });
+    if (!c) throw new Error("Client not found.");
+    const on = (k: string) => fd.get(k) === "on";
+    await saveSeoAutopilot(c, { technical: on("technical"), ctr: on("ctr"), ctrPages: Number(field(fd, "ctrPages") || 2), refresh: on("refresh"), articles: on("articles"), gmb: on("gmb") });
+    msg = { ok: `Autopilot saved for ${c.name}. Every Monday from 9:00 its work lands in To approve; nothing goes live without you.` };
+  } catch (e) { msg = { error: text(e) }; }
+  back(fd, msg, "/seo/approvals");
 }

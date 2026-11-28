@@ -1,12 +1,14 @@
 import "server-only";
 import { and, eq, gte, sql } from "drizzle-orm";
-import { db, clients, contentIdeas, editorialEntries, seoIssues, type Client } from "./db";
+import { db, clients, contentIdeas, editorialEntries, seoIssues, seoChanges, type Client } from "./db";
+import { FIELDS } from "./onpage/fields";
 import { getSetting, setSetting, SETTING_KEYS, isConfigured, agencyName } from "./settings";
 import { localDay, monday, shiftDay, editorialError } from "./editorial-policy";
 import { refreshCandidates } from "./refresh-candidates";
 import { buildRefreshDraft, buildGmbDraft } from "./content-drafts";
 import { auditSite, auditGoogle, auditBing } from "./tech-audit";
 import { sendEmail } from "./email";
+import { PROPOSABLE, proposeFromIssue, proposeRefresh } from "./onpage/proposals";
 import { AUTOPILOT_TZ, autopilotKey, autopilotReady, parseAutopilot, failMarkerKey, digestMarkerKey, GMB_WEEKLY_BRIEF, approvalKind, APPROVAL_LABEL, type AutopilotConfig, type ApprovalKind } from "./seo-autopilot-policy";
 
 export async function getAutopilot(clientId: string): Promise<AutopilotConfig> { return parseAutopilot(await getSetting(autopilotKey(clientId))); }
@@ -30,18 +32,28 @@ export async function pendingApprovals(clientId?: string): Promise<ApprovalItem[
 }
 
 /** Weekly scan of website, Google and Bing. Writes one summary for approval; approving it also resubmits sitemaps and fixed URLs. */
-async function technicalWeekly(c: Client, week: string) {
-  const notes: string[] = [];
-  if (c.website) await auditSite(c).catch((e) => notes.push(String(e instanceof Error ? e.message : e)));
-  if (c.gscSiteUrl) { const high = await db.select({ url: seoIssues.url }).from(seoIssues).where(and(eq(seoIssues.clientId, c.id), eq(seoIssues.source, "site"), eq(seoIssues.severity, "high"), eq(seoIssues.status, "open"))); await auditGoogle(c, [...new Set([...(c.website ? [new URL(c.website).origin + "/"] : []), ...high.map((h) => h.url)])].filter((u) => u.startsWith("http"))).catch((e) => notes.push(String(e instanceof Error ? e.message : e))); }
+async function technicalWeekly(c: Client) {
+  if (c.website) await auditSite(c).catch(() => {});
+  if (c.gscSiteUrl) { const high = await db.select({ url: seoIssues.url }).from(seoIssues).where(and(eq(seoIssues.clientId, c.id), eq(seoIssues.source, "site"), eq(seoIssues.severity, "high"), eq(seoIssues.status, "open"))); await auditGoogle(c, [...new Set([...(c.website ? [new URL(c.website).origin + "/"] : []), ...high.map((h) => h.url)])].filter((u) => u.startsWith("http"))).catch(() => {}); }
   await auditBing(c).catch(() => {});
-  const open = await db.select().from(seoIssues).where(and(eq(seoIssues.clientId, c.id), eq(seoIssues.status, "open")));
-  const fixedWeek = await db.select({ id: seoIssues.id }).from(seoIssues).where(and(eq(seoIssues.clientId, c.id), eq(seoIssues.status, "fixed"), gte(seoIssues.resolvedAt, new Date(Date.now() - 7 * 86400000))));
-  if (!open.length && !fixedWeek.length) return false;
-  const high = open.filter((i) => i.severity === "high");
-  const brief = `${open.length} open technical issues (${high.length} high priority); ${fixedWeek.length} fixed this week.\n${high.slice(0, 8).map((i) => `- ${i.title}${i.url ? ` (${i.url})` : ""}`).join("\n")}${notes.length ? `\nNotes: ${notes.join(" ")}` : ""}`;
-  await db.insert(contentIdeas).values({ clientId: c.id, type: "technical_report", title: `Technical SEO scan: ${open.length} open, ${fixedWeek.length} fixed`, brief, status: "new", data: { channel: "seo", kind: "technical", automation: true, autopilotWeek: week, autopilotKind: "technical", open: open.length, high: high.length } });
   return true;
+}
+
+const FIXES_PER_WEEK = 15, FIXES_PER_TICK = 4;
+/** After the weekly scan: the AI writes fixes for open issues, a few per worker tick, into Approvals. Returns true when the week's quota is done. */
+async function technicalFixes(c: Client, week: string) {
+  const key = `seo_autopilot_fixcount:${c.id}:${week}`;
+  const done = Number((await getSetting(key)) ?? 0);
+  const severity = { high: 0, medium: 1, low: 2 } as Record<string, number>;
+  const open = (await db.select().from(seoIssues).where(and(eq(seoIssues.clientId, c.id), eq(seoIssues.status, "open"))))
+    .filter((i) => PROPOSABLE.includes(i.kind) && (i.fix as { autopilotSkipped?: string }).autopilotSkipped !== week).sort((x, y) => (severity[x.severity] ?? 3) - (severity[y.severity] ?? 3));
+  let made = 0;
+  for (const issue of open.slice(0, Math.min(FIXES_PER_TICK, FIXES_PER_WEEK - done))) {
+    try { made += await proposeFromIssue(issue.id); } catch { await db.update(seoIssues).set({ fix: { ...issue.fix, autopilotSkipped: week } }).where(eq(seoIssues.id, issue.id)); }
+  }
+  const total = done + Math.max(made, open.length ? 1 : 0);
+  await setSetting(key, String(total));
+  return { made, finished: total >= FIXES_PER_WEEK || open.length <= FIXES_PER_TICK };
 }
 
 async function hourIn(now: Date) { return Number(new Intl.DateTimeFormat("en-GB", { timeZone: AUTOPILOT_TZ, hour: "2-digit", hour12: false }).format(now)) % 24; }
@@ -57,7 +69,9 @@ async function refreshWeekly(c: Client, day: string, week: string) {
   if (error && !items.length) throw new Error(error);
   const item = items.find((i) => !skip.has(i.page));
   if (!item) return false;
-  await buildRefreshDraft(c, current, item, { automation: true, autopilotWeek: week, autopilotKind: "refresh" });
+  const idea = await buildRefreshDraft(c, current, item, { automation: true, autopilotWeek: week, autopilotKind: "refresh" });
+  // Goes straight to Approvals as an update of the existing page; if that fails the draft stays in Content Refresh.
+  await proposeRefresh(idea.id).catch(() => {});
   return true;
 }
 
@@ -69,16 +83,25 @@ export async function runSeoAutopilot(now = new Date()) {
   const day = localDay(now, AUTOPILOT_TZ), week = monday(day);
   if (!autopilotReady(day, week, await hourIn(now))) return { generated: 0, errors: [] as string[] };
   const list = await db.select().from(clients).where(eq(clients.active, true));
-  const todo: { c: Client; kind: "refresh" | "gmb" | "technical" }[] = [];
+  const todo: { c: Client; kind: "refresh" | "gmb" | "technical" | "fixes" }[] = [];
   for (const c of list) {
     const cfg = await getAutopilot(c.id);
-    for (const kind of ["technical", "refresh", "gmb"] as const) if (cfg[kind] && !(await getSetting(failMarkerKey(c.id, kind, week)))) todo.push({ c, kind });
+    for (const kind of ["technical", "fixes", "refresh", "gmb"] as const) {
+      const on = kind === "fixes" ? cfg.technical : cfg[kind];
+      if (!on || (await getSetting(failMarkerKey(c.id, kind, week)))) continue;
+      if (kind === "fixes" && !(await getSetting(failMarkerKey(c.id, "technical", week)))) continue; // scan first
+      todo.push({ c, kind });
+    }
   }
   if (!todo.length) { await sendDigestOnce(week).catch(() => {}); return { generated: 0, errors: [] as string[] }; }
   const { c, kind } = todo[0];
   try {
     let made = false;
-    if (kind === "technical") made = await technicalWeekly(c, week);
+    if (kind === "fixes") {
+      const r = await technicalFixes(c, week);
+      if (!r.finished) return { generated: r.made, errors: [] as string[] };
+      made = r.made > 0;
+    } else if (kind === "technical") made = await technicalWeekly(c);
     else if (kind === "refresh") made = c.gscSiteUrl ? await refreshWeekly(c, day, week) : false;
     else {
       if (!(await getSetting(`gmb_profile:${c.id}`))) made = false;
@@ -98,12 +121,20 @@ export async function sendDigestOnce(week: string): Promise<boolean> {
   const to = (await getSetting(SETTING_KEYS.alertEmail)) || process.env.ALERT_EMAIL;
   if (!to || !(await isConfigured.smtp())) return false;
   const items = await pendingApprovals();
+  const changes = await db.select({ clientId: seoChanges.clientId, field: seoChanges.field }).from(seoChanges).where(eq(seoChanges.status, "draft"));
   await setSetting(digestMarkerKey(week), "sent");
-  if (!items.length) return false;
-  const by = new Map<string, ApprovalItem[]>();
-  for (const i of items) by.set(i.clientName, [...(by.get(i.clientName) ?? []), i]);
-  const body = [...by].map(([n, rows]) => `<h3 style="margin:16px 0 4px">${esc(n)}</h3><ul style="margin:0;padding-left:18px">${rows.map((r) => `<li>${APPROVAL_LABEL[r.kind]}: ${esc(r.title.slice(0, 90))}</li>`).join("")}</ul>`).join("");
+  if (!items.length && !changes.length) return false;
+  const names = new Map((await db.select({ id: clients.id, name: clients.name }).from(clients)).map((c) => [c.id, c.name]));
+  const by = new Map<string, string[]>();
+  const add = (clientId: string, line: string) => { const n = names.get(clientId) ?? "Client"; by.set(n, [...(by.get(n) ?? []), line]); };
+  const perClient = new Map<string, Map<string, number>>();
+  for (const ch of changes) { const m = perClient.get(ch.clientId) ?? new Map<string, number>(); m.set(FIELDS[ch.field].label, (m.get(FIELDS[ch.field].label) ?? 0) + 1); perClient.set(ch.clientId, m); }
+  for (const [clientId, m] of perClient) add(clientId, `Website changes: ${[...m].map(([l, n]) => `${n} × ${l.toLowerCase()}`).join(", ")}`);
+  for (const i of items) add(i.clientId, `${APPROVAL_LABEL[i.kind]}: ${i.title.slice(0, 90)}`);
+  const total = items.length + changes.length;
+  const body = [...by].map(([n, rows]) => `<h3 style="margin:16px 0 4px">${esc(n)}</h3><ul style="margin:0;padding-left:18px">${rows.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>`).join("");
   const base = process.env.APP_URL || "";
-  await sendEmail({ to, subject: `${items.length} SEO draft${items.length === 1 ? "" : "s"} ready for your approval`, html: `<div style="font-family:Arial,sans-serif"><h2>${esc(await agencyName())} — drafts ready for approval</h2><p>Nothing has been published. Review each draft and approve it to send it to the website as a draft.</p>${body}${base ? `<p><a href="${base}/approvals">Open the approvals queue</a></p>` : ""}</div>` });
+  const subject = by.size === 1 ? `${[...by.keys()][0]}: ${total} SEO item${total === 1 ? "" : "s"} ready for approval` : `${total} SEO items ready for approval`;
+  await sendEmail({ to, subject, html: `<div style="font-family:Arial,sans-serif"><h2>${esc(await agencyName())}: this week's SEO work is ready</h2><p>Nothing is live yet. Open the list, check each item, and approve. Approved changes go live and are verified automatically.</p>${body}${base ? `<p><a href="${base}/seo/approvals" style="display:inline-block;background:#1746ff;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Open To approve</a></p>` : ""}</div>` });
   return true;
 }

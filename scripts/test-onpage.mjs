@@ -115,3 +115,39 @@ test("zip writer produces a valid archive header and crc", () => {
   assert.equal(z.readUInt32LE(0), 0x04034b50);
   assert.equal(z.readUInt32LE(z.length - 22), 0x06054b50);
 });
+
+test("content changes are recognised on the live page by a distinctive sentence", async () => {
+  const { contentMarker } = await import("../lib/onpage/verify.ts");
+  const after = "<h2>Why PLA</h2><p>Short.</p><p>Our bottles are made from plant-based PLA and are collected for industrial composting in Delhi.</p>";
+  assert.equal(contentMarker(after), "Our bottles are made from plant-based PLA and are collected for industrial composting in Delhi.");
+  assert.ok(isLive(`<main><p>Our bottles are made from plant-based <b>PLA</b> and are collected for industrial composting in Delhi.</p></main>`, "content", after));
+  assert.ok(!isLive(`<main><p>Old page text only, nothing new here at all.</p></main>`, "content", after));
+  assert.throws(() => cleanValue("content", "<p>tiny</p>"), /too short/);
+  assert.equal(pickRoute({ websiteType: "wordpress", shopify: false, wordpressPlugin: true, github: false }, "content"), "wordpress");
+  assert.equal(pickRoute({ websiteType: "custom", shopify: false, wordpressPlugin: false, github: true }, "content", "x"), "manual");
+});
+
+test("refresh drafts keep the change log and fact list out of the published page", async () => {
+  const { splitRefresh } = await import("../lib/onpage/refresh-split.ts");
+  const r = splitRefresh("Intro paragraph.\n\n## Benefits\nText.\n\n## Change log\n- Rewrote intro\n\n## Facts to verify\n- Compostable claim");
+  assert.equal(r.body, "Intro paragraph.\n\n## Benefits\nText.");
+  assert.equal(r.changeLog, "- Rewrote intro"); assert.equal(r.facts, "- Compostable claim");
+  assert.deepEqual(splitRefresh("Only body"), { body: "Only body", changeLog: "", facts: "" });
+});
+
+test("health score and results for SEO Home", async () => {
+  const { healthScore, changeResults } = await import("../lib/onpage/scores.ts");
+  assert.equal(healthScore([]).score, 100);
+  const one = healthScore([{ kind: "missing_h1", source: "site", severity: "medium" }]);
+  assert.equal(one.score, 97);
+  const many = healthScore(Array.from({ length: 87 }, () => ({ kind: "missing_h1", source: "site", severity: "medium" })).concat([{ kind: "noindex", source: "site", severity: "high" }]));
+  assert.equal(many.score, 100 - 6 - 6); assert.equal(many.groups, 2); assert.equal(many.high, 1);
+  assert.equal(healthScore(Array.from({ length: 20 }, (_, i) => ({ kind: `k${i}`, source: "site", severity: "high" }))).score, 0);
+  const r = changeResults([
+    { url: "https://a.com/x/", field: "title", after: "", applied: { outcome28: { before: { clicks: 10 }, after: { clicks: 25 }, verdict: "improved" } } },
+    { url: "https://a.com/x", field: "meta", after: "", applied: { outcome28: { before: { clicks: 10 }, after: { clicks: 25 }, verdict: "improved" } } },
+    { url: "https://a.com/y", field: "h1", after: "", applied: { outcome28: { before: { clicks: 8 }, after: { clicks: 5 }, verdict: "worse" } } },
+    { url: "https://a.com/z", field: "alt", after: "", applied: {} },
+  ]);
+  assert.deepEqual(r, { pages: 2, clicks: 12, improved: 1, worse: 1 });
+});

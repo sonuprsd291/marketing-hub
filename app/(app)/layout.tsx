@@ -19,5 +19,5 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     db.select({ clientId: seoChanges.clientId, n: count() }).from(seoChanges).where(eq(seoChanges.status, "draft")).groupBy(seoChanges.clientId).catch(() => []),
   ]);
   const apAll = [...[...ap, ...oc].reduce((m, x) => m.set(x.clientId, (m.get(x.clientId) ?? 0) + Number(x.n)), new Map<string, number>())].map(([clientId, n]) => ({ clientId, n }));
-  return <AppShell options={options} selected={selected} name={name} email={user.email} role={user.role} counts={{ "/alerts": a, "/reports": r, "/social": p, "/content": i, "/approvals": apAll }}>{children}</AppShell>;
+  return <AppShell options={options} selected={selected} name={name} email={user.email} role={user.role} counts={{ "/alerts": a, "/reports": r, "/social": p, "/content": i, "/seo/approvals": apAll }}>{children}</AppShell>;
 }
