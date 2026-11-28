@@ -478,8 +478,30 @@ export async function nudgePluginUpdates(force = false) {
   return out;
 }
 
+/**
+ * Changes waiting for a GitHub pull request that now belong to WordPress (e.g. a hybrid site's posts were
+ * recognised from its WordPress sitemap after approval) go live through the plugin instead.
+ * Only changes not yet in an open pull request are moved.
+ */
+export async function rerouteQueued() {
+  const rows = (await db.select().from(seoChanges).where(and(eq(seoChanges.status, "queued"), eq(seoChanges.route, "github")))).filter((r) => !r.applied.prUrl && !r.applied.pr);
+  let moved = 0;
+  for (const ch of rows) {
+    const c = await db.query.clients.findFirst({ where: eq(clients.id, ch.clientId) });
+    if (!c) continue;
+    const route = pickRoute(await routeContext(c), ch.field, ch.before, ch.after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url);
+    if (route !== "wordpress") continue;
+    const row = await save(ch.id, { route, status: "approved" });
+    await goLive(row, c).catch(() => null);
+    moved++;
+  }
+  return moved;
+}
+
 export async function runOnpageJobs() {
   const notes: string[] = [];
+  const moved = await rerouteQueued().catch(() => 0);
+  if (moved) notes.push(`${moved} change${moved === 1 ? "" : "s"} moved from GitHub to the WordPress plugin`);
   notes.push(...(await nudgePluginUpdates().catch(() => [])));
   const repos = await db.selectDistinct({ clientId: seoChanges.clientId }).from(seoChanges).where(eq(seoChanges.status, "queued"));
   for (const r of repos) { try { const n = await flushRepo(r.clientId); if (n) notes.push(`${n} change${n === 1 ? "" : "s"} added to a pull request`); } catch (e) { notes.push(`GitHub: ${errText(e)}`); } }
