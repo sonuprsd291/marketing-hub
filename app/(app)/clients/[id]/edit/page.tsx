@@ -1,30 +1,85 @@
 import {requirePermission} from "@/lib/auth";
 import { getClientOr404, type SP } from "@/lib/queries";
-import { PageHeader, Flash, Card } from "@/components/ui";
+import { PageHeader, Flash, Card, Badge } from "@/components/ui";
 import { ClientForm } from "@/components/client-form";
 import { SubmitButton } from "@/components/client-widgets";
+import Link from "@/components/client-link";
 import { deleteClient } from "../../../actions";
 import { SiteConnections } from "@/components/site-connections";
-import { getConnections } from "@/lib/site-connections";
+import { getConnections, publicView } from "@/lib/site-connections";
 import { OnpageRoutes } from "@/components/onpage-routes";
 import { getRepo } from "@/lib/onpage/repos";
+import { BUSINESS_TYPES } from "@/lib/client-reporting";
+import { profileProgress } from "@/lib/business-profile";
+import { websiteTypeLabel } from "@/lib/website-type";
+
+const NAV: [string, string, string][] = [
+  ["business", "Business", "Client details"],
+  ["ai-profile", "AI profile", "Client details"],
+  ["reporting", "Reporting", "Client details"],
+  ["channels", "Analytics & ads", "Client details"],
+  ["automation", "Automation & alerts", "Client details"],
+  ["site-connections", "Website & store", "Connections"],
+  ["onpage-routes", "SEO publishing", "Connections"],
+  ["danger", "Delete client", "Danger zone"],
+];
 
 export default async function EditClientPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   await requirePermission("manage_clients");
   const c = await getClientOr404((await params).id);
+  const [conns, repo] = await Promise.all([getConnections(c.id), getRepo(c.id)]);
+  const progress = profileProgress(c.businessProfile ?? {});
+  const wp = conns.find((x) => x.provider === "wordpress"), shop = conns.find((x) => x.provider === "shopify");
+  const plugin = wp ? publicView(wp).data.dbsPlugin : null;
+  const channels = [c.gscSiteUrl && "Search Console", c.ga4PropertyId && "GA4", c.googleAdsCustomerId && "Google Ads", c.metaAdAccountId && "Meta Ads", c.facebookPageId && "Facebook", c.instagramAccountId && "Instagram"].filter(Boolean) as string[];
+  const publishing = plugin ? `WordPress plugin v${plugin.version}` : shop ? "Shopify" : repo?.status === "ok" ? "GitHub" : wp ? "WordPress (plugin not installed)" : "Manual";
+  const groups = [...new Set(NAV.map((n) => n[2]))];
   return (
-    <div className="max-w-4xl">
-      <PageHeader title={`Edit ${c.name}`} />
+    <div className="max-w-6xl">
+      <PageHeader title={`Edit ${c.name}`} description={c.website ? <a href={c.website} target="_blank" rel="noreferrer" className="hover:underline">{c.website.replace(/^https?:\/\//, "")} ↗</a> : "No website set"} actions={<Link href={`/clients/${c.id}`} className="btn">Open client dashboard</Link>} />
       <Flash sp={await searchParams} />
-      <ClientForm client={c} />
-      {await (async () => { const conns = await getConnections(c.id); return <><SiteConnections clientId={c.id} connections={conns} /><OnpageRoutes clientId={c.id} connections={conns} repo={await getRepo(c.id)} /></>; })()}
-      <Card title="Danger zone" className="mt-8">
-        <form action={deleteClient} className="flex items-center justify-between gap-4">
-          <input type="hidden" name="id" value={c.id} />
-          <p className="text-sm text-gray-600">Deletes the client and all of its data, reports, posts and alerts.</p>
-          <SubmitButton className="btn-danger" confirm={`Delete ${c.name} and all its data?`}>Delete client</SubmitButton>
-        </form>
-      </Card>
+      <div className="mb-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Summary label="Status" value={c.active ? "Active" : "Paused"} tone={c.active ? "green" : "gray"} sub={`${BUSINESS_TYPES.find((t) => t.id === c.businessType)?.label ?? "Business"} · ${websiteTypeLabel(c.websiteType) || "platform not set"}`} href="#business" />
+        <Summary label="AI profile" value={`${progress.done} of ${progress.total} essentials`} tone={progress.done >= progress.total ? "green" : "amber"} sub={progress.done >= progress.total ? "Complete" : "Fill in for less generic AI output"} href="#ai-profile" />
+        <Summary label="Channels" value={`${channels.length} of 6 connected`} tone={channels.length ? "blue" : "gray"} sub={channels.join(", ") || "None yet"} href="#channels" />
+        <Summary label="SEO fixes go live via" value={publishing} tone={publishing === "Manual" || publishing.includes("not installed") ? "amber" : "green"} sub="Always after your approval" href="#onpage-routes" />
+      </div>
+      <div className="grid gap-8 lg:grid-cols-[190px_minmax(0,1fr)]">
+        <nav aria-label="Client settings sections" className="hidden lg:block">
+          <div className="sticky top-24 space-y-5 text-sm">
+            {groups.map((g) => (
+              <div key={g}>
+                <p className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-[.14em] text-slate-400">{g}</p>
+                {NAV.filter((n) => n[2] === g).map(([id, label]) => <a key={id} href={`#${id}`} className={`block rounded-md px-2 py-1.5 hover:bg-slate-100 ${id === "danger" ? "text-red-600" : "text-slate-700"}`}>{label}</a>)}
+              </div>
+            ))}
+          </div>
+        </nav>
+        <div className="min-w-0 space-y-12">
+          <ClientForm client={c} />
+          <SiteConnections clientId={c.id} connections={conns} />
+          <OnpageRoutes clientId={c.id} connections={conns} repo={repo} />
+          <div id="danger" className="scroll-mt-24">
+            <Card title="Danger zone">
+              <form action={deleteClient} className="flex flex-wrap items-center justify-between gap-4">
+                <input type="hidden" name="id" value={c.id} />
+                <p className="text-sm text-gray-600">Deletes the client and all of its data, reports, posts and alerts. This cannot be undone.</p>
+                <SubmitButton className="btn-danger" confirm={`Delete ${c.name} and all its data?`}>Delete client</SubmitButton>
+              </form>
+            </Card>
+          </div>
+        </div>
+      </div>
     </div>
+  );
+}
+
+function Summary({ label, value, sub, tone, href }: { label: string; value: string; sub: string; tone: "green" | "amber" | "blue" | "gray"; href: string }) {
+  return (
+    <a href={href} className="rounded-xl border border-slate-200 bg-white p-4 transition hover:border-slate-300 hover:shadow-sm">
+      <p className="text-[10px] font-semibold uppercase tracking-[.14em] text-slate-400">{label}</p>
+      <div className="mt-1"><Badge tone={tone}>{value}</Badge></div>
+      <p className="mt-2 truncate text-xs text-slate-500" title={sub}>{sub}</p>
+    </a>
   );
 }

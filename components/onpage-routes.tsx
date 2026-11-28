@@ -13,9 +13,9 @@ export function OnpageRoutes({ clientId, connections, repo }: { clientId: string
   const r = repo ? publicRepo(repo) : null;
   const back = `/clients/${clientId}/edit#onpage-routes`;
   return (
-    <div id="onpage-routes" className="mt-8 space-y-6">
-      <h2 className="text-lg font-semibold">On-page SEO: how approved fixes go live</h2>
-      <p className="-mt-4 text-sm text-gray-500">WordPress sites use the DBS SEO Connector plugin, Shopify stores use the connection above, and custom-built sites get GitHub pull requests. Anything else becomes a manual task. Nothing goes live without approval.</p>
+    <div id="onpage-routes" className="scroll-mt-24 space-y-6">
+      <div className="border-b border-slate-200 pb-3"><h2 className="text-lg font-semibold">SEO publishing</h2>
+      <p className="mt-0.5 text-sm text-gray-500">WordPress sites use the DBS SEO Connector plugin, Shopify stores use the connection above, and custom-built sites get GitHub pull requests. Anything else becomes a manual task. Nothing goes live without approval.</p></div>
 
       <Card title="DBS SEO Connector (WordPress)" actions={!wp ? <Badge>Connect WordPress first</Badge> : plugin ? <Badge tone="green">Installed · v{plugin.version}</Badge> : <Badge tone="amber">Not installed</Badge>}>
         <ol className="list-decimal space-y-1 pl-5 text-sm text-gray-700">

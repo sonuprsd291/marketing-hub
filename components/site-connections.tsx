@@ -15,11 +15,11 @@ export function SiteConnections({ clientId, connections }: { clientId: string; c
   const wp = find("wordpress");
 
   return (
-    <div id="site-connections" className="mt-8 space-y-6">
-      <h2 className="text-lg font-semibold">Website & store</h2>
-      <p className="-mt-4 text-sm text-gray-500">
+    <div id="site-connections" className="scroll-mt-24 space-y-6">
+      <div className="border-b border-slate-200 pb-3"><h2 className="text-lg font-semibold">Website & store</h2>
+      <p className="mt-0.5 text-sm text-gray-500">
         Sync store orders and revenue, and send content to the site as drafts. Credentials are tested before saving and stored encrypted.
-      </p>
+      </p></div>
 
       <p className="text-xs text-gray-500">The dashboard currently shows GA4 purchase metrics. Store sales panels and report integration are a separate next step.</p>
 
