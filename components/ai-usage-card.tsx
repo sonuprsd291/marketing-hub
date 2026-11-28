@@ -3,6 +3,7 @@ import { Card, Badge } from "./ui";
 import type { AiProvider } from "@/lib/service-config";
 import { usageSummary, providerBalance, monthSpend, monthStart } from "@/lib/ai-usage";
 import { usd, tokens } from "@/lib/ai-usage-shared";
+import { effectivePrices } from "@/lib/ai-prices";
 
 const PERIODS = { today: "Last 24 hours", "7d": "Last 7 days", month: "This month", "30d": "Last 30 days" } as const;
 type Period = keyof typeof PERIODS;
@@ -11,11 +12,13 @@ const since = (p: Period) => p === "today" ? new Date(Date.now() - 86400000) : p
 /** Settings → AI provider: tokens used, estimated cost, live balances and monthly caps. */
 export async function AiUsageCard({ providers, period: raw }: { providers: AiProvider[]; period?: string }) {
   const period: Period = raw && raw in PERIODS ? (raw as Period) : "month";
-  const [sum, balances, spends] = await Promise.all([
+  const [sum, balances, spends, priced] = await Promise.all([
     usageSummary(since(period)),
     Promise.all(providers.map(async (p) => [p.id, await providerBalance(p)] as const)),
     Promise.all(providers.map(async (p) => [p.id, await monthSpend(p.id).catch(() => 0)] as const)),
+    Promise.all(providers.map(async (p) => [p.id, await effectivePrices(p).catch(() => null)] as const)),
   ]);
+  const price = Object.fromEntries(priced);
   const bal = Object.fromEntries(balances), spent = Object.fromEntries(spends);
   const total = sum.byProvider.reduce((a, r) => ({ requests: a.requests + r.requests, tokens: a.tokens + r.promptTokens + r.completionTokens, cost: a.cost + r.costUsd }), { requests: 0, tokens: 0, cost: 0 });
   const rows = providers.map((p) => ({ p, u: sum.byProvider.find((r) => r.providerId === p.id) }));
@@ -42,7 +45,7 @@ export async function AiUsageCard({ providers, period: raw }: { providers: AiPro
                   <td className="py-2.5 pr-3 text-right tabular-nums">{(u?.requests ?? 0).toLocaleString("en-IN")}</td>
                   <td className="py-2.5 pr-3 text-right tabular-nums">{tokens(u?.promptTokens ?? 0)}</td>
                   <td className="py-2.5 pr-3 text-right tabular-nums">{tokens(u?.completionTokens ?? 0)}</td>
-                  <td className="py-2.5 pr-3 text-right tabular-nums">{p.tier === "paid" ? (p.priceIn || p.priceOut ? usd(u?.costUsd ?? 0) : <span className="text-xs text-amber-700">add prices</span>) : "free"}</td>
+                  <td className="py-2.5 pr-3 text-right tabular-nums">{p.tier === "paid" ? (price[p.id]?.priceIn != null ? usd(u?.costUsd ?? 0) : <span className="text-xs text-amber-700">add prices</span>) : "free"}</td>
                   <td className="py-2.5 pr-3 text-xs">
                     {p.tier === "paid" && <div>{usd(used)} estimated this month{cap ? <> of {usd(cap)} cap</> : <span className="text-gray-400"> · no cap</span>}</div>}
                     {cap > 0 && <div className="mt-1 h-1.5 w-40 rounded-full bg-gray-100"><div className={`h-1.5 rounded-full ${pct >= 100 ? "bg-red-500" : pct >= 80 ? "bg-amber-500" : "bg-emerald-500"}`} style={{ width: `${pct}%` }} /></div>}

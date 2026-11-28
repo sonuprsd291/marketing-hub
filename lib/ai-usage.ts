@@ -3,12 +3,14 @@ import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { db, aiUsage } from "./db";
 import type { AiProvider } from "./service-config";
 import { costUsd } from "./ai-usage-shared";
+import { effectivePrices } from "./ai-prices";
 
 export const monthStart = (d = new Date()) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
 
 /** Saves one AI request. Never throws: tracking must not break the feature that used AI. */
 export async function recordUsage(p: AiProvider, u: { feature: string; client: string | null; promptTokens: number; completionTokens: number; estimated: boolean }) {
-  const cost = costUsd(p, u.promptTokens, u.completionTokens);
+  const prices = await effectivePrices(p).catch(() => ({ priceIn: p.priceIn, priceOut: p.priceOut }));
+  const cost = costUsd({ tier: p.tier, ...prices }, u.promptTokens, u.completionTokens);
   spendCache.delete(p.id);
   await db.insert(aiUsage).values({ providerId: p.id, providerLabel: p.label, model: p.model, tier: p.tier, feature: u.feature, client: u.client, promptTokens: u.promptTokens, completionTokens: u.completionTokens, estimated: u.estimated, costUsd: cost }).catch(() => {});
 }

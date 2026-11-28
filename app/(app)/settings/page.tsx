@@ -1,4 +1,5 @@
 import {db,clients} from "@/lib/db";
+import { autoPrice } from "@/lib/ai-prices";
 import { AiUsageCard } from "@/components/ai-usage-card";
 import {isEcommerce,reportingFor} from "@/lib/client-reporting";
 import {redirect} from "next/navigation";
@@ -54,6 +55,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const [config,ai,email]=await Promise.all([tab==="connections"?getGoogleConfig():null,tab==="ai"?getAiProviders():null,tab==="email"?getEmailConfig():null]);
   const aiModels:Record<string,string[]>=ai?Object.fromEntries(await Promise.all(ai.providers.map(async p=>[p.id,await cachedModels(p.id)]))):{};
   const aiLast=ai?await lastUsedProvider():null;
+  const aiAuto:Record<string,{in:number;out:number}|null>=ai?Object.fromEntries(await Promise.all(ai.providers.map(async p=>[p.id,await autoPrice(p).catch(()=>null)]))):{};
   const [assets,metaDiscovery]=await Promise.all([tab==="accounts"?googleAssets(Boolean(sp.refresh)):null,tab==="accounts"?metaAssets(Boolean(sp.refresh)):null]);
   const adAccounts=metaDiscovery?.adAccounts??{},pages=metaDiscovery?.pages??{};
   return <div className="settings-page"><PageHeader title={selected.label} description={selected.description}/><Flash sp={sp}/>
@@ -145,9 +147,9 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
               <div className="grid gap-3 sm:grid-cols-3"><Field label="Cost"><select name="tier" defaultValue={p.tier} className="input"><option value="free">Free (tried first)</option><option value="paid">Paid (fallback only)</option></select></Field>
               <Field label="Priority" hint="Lower is tried first."><input type="number" name="priority" min={1} max={99} defaultValue={p.priority} className="input"/></Field>
               <label className="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" name="enabled" defaultChecked={p.enabled}/> Enabled</label></div>
-              <div className="rounded-lg bg-gray-50 p-3"><p className="mb-2 text-xs font-semibold text-gray-600">Billing {p.tier==="paid"?"":"(only used if you mark this provider Paid)"}</p><div className="grid gap-3 sm:grid-cols-3">
-                <Field label="Input price" hint="US$ per 1M tokens, from the provider's pricing page"><input name="priceIn" type="number" step="0.001" min={0} defaultValue={p.priceIn??""} placeholder={p.preset==="openai"?"e.g. 0.15":""} className="input"/></Field>
-                <Field label="Output price" hint="US$ per 1M tokens"><input name="priceOut" type="number" step="0.001" min={0} defaultValue={p.priceOut??""} placeholder={p.preset==="openai"?"e.g. 0.60":""} className="input"/></Field>
+              <div className="rounded-lg bg-gray-50 p-3"><p className="mb-2 text-xs font-semibold text-gray-600">Billing {p.tier==="paid"?"":"(only used if you mark this provider Paid)"}</p>{aiAuto[p.id]&&p.priceIn==null&&<p className="mb-2 text-xs text-emerald-700">Prices are filled in automatically from the public model price list (updated daily). Type your own only if your rate is different.</p>}<div className="grid gap-3 sm:grid-cols-3">
+                <Field label="Input price" hint={aiAuto[p.id]?`US$ per 1M tokens. Blank = automatic (${aiAuto[p.id]!.in} for ${p.model})`:"US$ per 1M tokens, from the provider's pricing page"}><input name="priceIn" type="number" step="0.0001" min={0} defaultValue={p.priceIn??""} placeholder={aiAuto[p.id]?`Auto: ${aiAuto[p.id]!.in}`:""} className="input"/></Field>
+                <Field label="Output price" hint={aiAuto[p.id]?`Blank = automatic (${aiAuto[p.id]!.out})`:"US$ per 1M tokens"}><input name="priceOut" type="number" step="0.0001" min={0} defaultValue={p.priceOut??""} placeholder={aiAuto[p.id]?`Auto: ${aiAuto[p.id]!.out}`:""} className="input"/></Field>
                 <Field label="Monthly cap" hint="US$. Stops using this provider for the month when reached. Blank = no cap."><input name="monthlyCapUsd" type="number" step="0.5" min={0} defaultValue={p.monthlyCapUsd??""} className="input"/></Field></div>
                 {p.preset==="openai"&&<div className="mt-3"><label htmlFor={`admin-${p.id}`} className="label">OpenAI Admin key (optional)</label><PasswordInput id={`admin-${p.id}`} name="adminKey" autoComplete="new-password" placeholder={p.adminKey?"Admin key saved. Leave blank to keep, or type - to remove":"sk-admin-… only to read your real billed cost"}/><p className="mt-1 text-xs text-gray-500">OpenAI → Settings → Organization → Admin keys. It is only used to read costs, never to make requests, and is stored encrypted.</p></div>}
               </div>

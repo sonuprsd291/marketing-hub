@@ -265,3 +265,13 @@ test("Shopify scopes: only what the client needs is required; write includes rea
   assert.equal(scopeForChange("redirect", ""), "write_online_store_navigation");
   assert.equal(scopeForChange("alt", "products"), "write_products");
 });
+
+test("AI prices are found in the public price list by provider and model", async () => {
+  const { findPrice } = await import("../lib/ai-usage-shared.ts");
+  const list = { "openai/gpt-4o-mini": { in: 0.15, out: 0.6 }, "google/gemini-2.5-flash": { in: 0.3, out: 2.5 } };
+  assert.deepEqual(findPrice(list, "openai", "gpt-4o-mini"), { in: 0.15, out: 0.6 });
+  assert.deepEqual(findPrice(list, "openai", "gpt-4o-mini-2024-07-18"), { in: 0.15, out: 0.6 });
+  assert.deepEqual(findPrice(list, "gemini", "models/gemini-2.5-flash"), { in: 0.3, out: 2.5 });
+  assert.deepEqual(findPrice(list, "openrouter", "openai/gpt-4o-mini"), { in: 0.15, out: 0.6 });
+  assert.equal(findPrice(list, "ollama", "gemma3:4b"), null);
+});

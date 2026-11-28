@@ -33,3 +33,15 @@ export function costUsd(p: { tier: string; priceIn?: number; priceOut?: number }
 
 export const usd = (v: number) => (v === 0 ? "$0" : v < 0.01 ? "<$0.01" : `$${v.toFixed(v < 10 ? 2 : 0)}`);
 export const tokens = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+
+const PRICE_PREFIX: Record<string, string[]> = { openai: ["openai/"], gemini: ["google/"], openrouter: [""], groq: ["meta-llama/", ""], custom: ["", "openai/", "google/", "anthropic/", "mistralai/", "meta-llama/"] };
+/** Looks a provider's model up in a price list keyed like OpenRouter's (openai/gpt-4o-mini, google/gemini-2.5-flash). */
+export function findPrice(prices: Record<string, { in: number; out: number }>, preset: string, model: string) {
+  const m = model.replace(/^models\//, "");
+  if (!m) return null;
+  for (const pre of PRICE_PREFIX[preset] ?? [""]) {
+    const hit = prices[pre + m] ?? prices[pre + m.replace(/-\d{4}-\d{2}-\d{2}$/, "")];
+    if (hit) return hit;
+  }
+  return null;
+}
