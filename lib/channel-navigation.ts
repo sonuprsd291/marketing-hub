@@ -2,7 +2,7 @@ export type Channel = "seo" | "paid" | "social";
 export type ChannelItem = { slug: string; label: string; hidden?: boolean; match?: string[] };
 export const CHANNELS: { key: Channel; label: string; root: string; description: string; items: ChannelItem[] }[] = [
   { key:"seo", label:"SEO", root:"/seo", description:"Search visibility, content and local presence.", items:[
-    {slug:"",label:"SEO Home"},{slug:"approvals",label:"To approve"},{slug:"content",label:"Content",match:["article-drafting","content-refresh"]},{slug:"technical",label:"Technical"},{slug:"changes",label:"History & results"},{slug:"reports",label:"Reports"},
+    {slug:"",label:"SEO Home"},{slug:"performance",label:"Search performance"},{slug:"approvals",label:"To approve"},{slug:"content",label:"Content",match:["article-drafting","content-refresh"]},{slug:"technical",label:"Technical"},{slug:"changes",label:"History & results"},{slug:"reports",label:"Reports"},
     // Tools opened from cards on SEO Home and in Content; kept out of the menu.
     {slug:"article-drafting",label:"Article Drafting",hidden:true},{slug:"content-refresh",label:"Content Refresh",hidden:true},{slug:"ctr-rewriter",label:"CTR Rewriter",hidden:true},{slug:"opportunities",label:"SEO Inbox (AI)",hidden:true},{slug:"gmb",label:"GMB",hidden:true},
   ]},

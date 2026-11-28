@@ -146,7 +146,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
           </Card>
         )}
         {offerSeo && c.gscSiteUrl && (
-          <Card className={!hasAds && !c.ga4PropertyId ? "xl:col-span-2" : undefined} title={`Organic search · ${prettyRange(current)}`} actions={<Link href={`/seo?client=${c.id}`} className="link text-xs">SEO details</Link>}>
+          <Card className={!hasAds && !c.ga4PropertyId ? "xl:col-span-2" : undefined} title={`Organic search · ${prettyRange(current)}`} actions={<Link href={`/seo/performance?client=${c.id}`} className="link text-xs">Search performance</Link>}>
             <TrendChart
               data={toChart(seoSeries, chart, { clicks: (t) => t.clicks, impressions: (t) => t.impressions })}
               series={[
