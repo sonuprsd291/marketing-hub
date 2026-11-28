@@ -30,6 +30,9 @@ function wp_json_encode($d, $f = 0) { return json_encode($d, $f); }
 function attachment_url_to_postid($u) { return strpos($u, 'photo.jpg') !== false && strpos($u, '-300x200') === false ? 55 : 0; }
 function clean_post_cache() {} function get_permalink($id) { return 'https://www.example.com/about/'; }
 function get_bloginfo() { return '6.8'; }
+function wp_kses($s, $allowed) { return strip_tags($s, array_keys($allowed)); }
+function wpautop($t) { return implode("\n", array_map(function ($c) { return '<p>' . trim($c) . '</p>'; }, preg_split('/\n\s*\n/', trim($t)))); }
+require __DIR__ . '/wp/blocks.php';
 require __DIR__ . '/../dbs-seo-connector/dbs-seo-connector.php';
 
 $fails = 0;
@@ -108,9 +111,12 @@ $GLOBALS['posts'][10]['post_title'] = 'About';
 
 $GLOBALS['caps']['unfiltered_html'] = false;
 $old = $GLOBALS['posts'][10]['post_content'];
+$r = apply('content', '<h2>New</h2><p>Fresh text</p>');
+ok(is_wp_error($r) && $r->code === 'dbs_seo_layout' && $GLOBALS['posts'][10]['post_content'] === $old, 'whole-content replace refused on a page with images');
+$GLOBALS['posts'][10]['post_content'] = $old = '<h2>Plain</h2><p>Only words here.</p>';
 $r = apply('content', '<h2>New</h2><p>Fresh text</p><script>x()</script>');
 ok(!is_wp_error($r) && $r['before'] === $old && $GLOBALS['posts'][10]['post_content'] === '<h2>New</h2><p>Fresh text</p>', 'content replaced (scripts removed for non-admins), old content returned');
-apply('content', $old);
+apply('content', $old, array('rollback' => true));
 ok($GLOBALS['posts'][10]['post_content'] === $old, 'content rolled back');
 ok(is_wp_error(apply('content', '<p> </p>')), 'empty content refused');
 update_post_meta(10, '_elementor_edit_mode', 'builder');
@@ -121,4 +127,5 @@ ok(is_wp_error(apply('title', 'x', array(), 'https://other.com/about/')), 'other
 ok(is_wp_error(apply('title', 'x', array(), 'https://example.com/missing/')), 'unknown page refused');
 $GLOBALS['caps']['edit_post'] = false;
 ok(is_wp_error(apply('title', 'x')), 'no edit permission refused');
+require __DIR__ . '/blocks-test.php';
 exit($fails ? 1 : 0);

@@ -55,9 +55,24 @@ export function contentMarker(afterHtml: string): string {
   return (lines.sort((a, b) => b.length - a.length)[0] ?? text.replace(/\s+/g, " ").trim().slice(0, 120)).slice(0, 160);
 }
 
+/** For a text-block refresh, the longest piece of new text (null for other values). */
+function blocksMarker(after: string): string | null {
+  if (!after.trimStart().startsWith("{")) return null;
+  try {
+    const p = JSON.parse(after) as { mode?: string; edits?: { html?: string }[]; insert?: { items?: { html?: string }[] } };
+    if (p.mode !== "blocks") return null;
+    const texts = [...(p.edits ?? []), ...(p.insert?.items ?? [])].map((x) => decode(String(x.html ?? "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim());
+    return (texts.sort((a, b) => b.length - a.length)[0] ?? "").slice(0, 160);
+  } catch { return null; }
+}
+
 /** True when the page now shows the approved value. */
 export function isLive(html: string, field: ChangeField, after: string, target: Record<string, string> = {}): boolean {
-  if (field === "content") { const m = norm(contentMarker(after)); return m.length > 20 && norm(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ")).includes(m); }
+  if (field === "content") {
+    const tight = (s: string) => norm(s).replace(/\s+([.,!?;:)])/g, "$1").replace(/([(])\s+/g, "$1");
+    const m = tight(blocksMarker(after) ?? contentMarker(after));
+    return m.length > 20 && tight(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ")).includes(m);
+  }
   const cur = extractField(html, field, target);
   if (field === "schema") {
     let want: string;

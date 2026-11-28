@@ -10,6 +10,7 @@ import { safeFetch } from "../safe-fetch";
 import { planFix, issueWithClient } from "../tech-fix";
 import { proposeChange } from "./changes";
 import { extractField, decode } from "./verify";
+import { parsePlan, PAGE_TYPE_LABEL, type BlocksPlan, type PageStructure } from "./blocks";
 
 const TITLE = ["missing_title", "title_long", "title_short", "duplicate_title"];
 const META = ["missing_meta", "meta_long", "duplicate_meta"];
@@ -69,19 +70,35 @@ export async function proposeFromIssue(issueId: string) {
   return ids.length;
 }
 
+type BlockDraft = { plan: BlocksPlan; structure: Pick<PageStructure, "blocks" | "builder" | "kept">; changeLog?: string[]; facts?: string[] };
+
 /** Content Refresh: turns a refreshed draft into one "page content" change for the existing page. Nothing changes until it is approved. */
 export async function proposeRefresh(ideaId: string) {
   const idea = await db.query.contentIdeas.findFirst({ where: eq(contentIdeas.id, ideaId) });
   if (!idea || idea.type !== "refresh") throw new Error("This refresh draft was not found.");
   const url = String(idea.data.sourceUrl ?? "");
   if (!/^https?:\/\//.test(url)) throw new Error("This draft has no page address. Refresh it from Content Refresh.");
-  const { body, changeLog, facts } = splitRefresh(String(idea.data.article ?? ""));
-  if (body.length < 200) throw new Error("The refreshed text is too short to replace the page.");
-  const c = await db.query.clients.findFirst({ where: eq(clients.id, idea.clientId) });
-  if (!c) throw new Error("Client not found.");
-  const before = await readPageMarkdown(c, url, 20000).then((p) => p.text.slice(0, 20000)).catch(() => "");
-  const reason = [`Content refresh: ${(idea.brief ?? "").split("\n")[0].slice(0, 300)}`, changeLog && `Changes:\n${changeLog.slice(0, 1800)}`, facts && `Check these facts before approving:\n${facts.slice(0, 1200)}`].filter(Boolean).join("\n\n");
-  const ch = await proposeChange({ clientId: idea.clientId, url, field: "content", after: articleToHtml(body), before, reason, source: "refresh", sourceId: idea.id });
+  const head = `Content refresh: ${(idea.brief ?? "").split("\n")[0].slice(0, 300)}`;
+  const bd = idea.data.blocks as BlockDraft | undefined;
+  let ch;
+  if (bd && parsePlan(bd.plan)) {
+    // Text-block edits: only the words inside the listed blocks change; the page design stays as it is.
+    const p = bd.plan;
+    const reason = [head, `${PAGE_TYPE_LABEL[p.pageType]} · ${p.edits.length} text block${p.edits.length === 1 ? "" : "s"} changed${p.insert ? ` · 1 new section (${p.insert.items.length} parts)` : ""}. Images, buttons and layout are not touched.`,
+      bd.changeLog?.length && `Changes:\n${bd.changeLog.map((x) => `- ${x}`).join("\n").slice(0, 1800)}`, bd.facts?.length && `Check these facts before approving:\n${bd.facts.map((x) => `- ${x}`).join("\n").slice(0, 1200)}`].filter(Boolean).join("\n\n");
+    const before = bd.structure.blocks.map((b) => b.text).join("\n\n").slice(0, 20000);
+    ch = await proposeChange({ clientId: idea.clientId, url, field: "content", after: JSON.stringify(p), before, reason, source: "refresh", sourceId: idea.id });
+  } else {
+    // No text-block access (not WordPress, older plugin or a page builder): the draft becomes a manual task, never a whole-page replace.
+    const { body, changeLog, facts } = splitRefresh(String(idea.data.article ?? ""));
+    if (body.length < 200) throw new Error("The refreshed text is too short.");
+    const c = await db.query.clients.findFirst({ where: eq(clients.id, idea.clientId) });
+    if (!c) throw new Error("Client not found.");
+    const before = await readPageMarkdown(c, url, 20000).then((p) => p.text.slice(0, 20000)).catch(() => "");
+    const why = typeof idea.data.blockNote === "string" && idea.data.blockNote ? idea.data.blockNote : "This website can't be edited block by block automatically.";
+    const reason = [head, `Manual update: ${why} Copy the changed text into the page by hand so its design stays as it is.`, changeLog && `Changes:\n${changeLog.slice(0, 1800)}`, facts && `Check these facts before approving:\n${facts.slice(0, 1200)}`].filter(Boolean).join("\n\n");
+    ch = await proposeChange({ clientId: idea.clientId, url, field: "content", after: articleToHtml(body), before, reason, source: "refresh", sourceId: idea.id });
+  }
   await db.update(contentIdeas).set({ status: "approved", data: { ...idea.data, changeId: ch.id, sentToApprovalsAt: new Date().toISOString() } }).where(eq(contentIdeas.id, idea.id));
   return ch;
 }

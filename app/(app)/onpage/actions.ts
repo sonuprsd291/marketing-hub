@@ -8,9 +8,10 @@ import { saveSeoAutopilot } from "@/lib/onpage/autopilot-settings";
 import { requirePermission } from "@/lib/auth";
 import { getConnection, refreshWpPlugin } from "@/lib/site-connections";
 import { saveRepo, removeRepo } from "@/lib/onpage/repos";
-import { approveChange, rejectChange, reopenChange, rollbackChange, verifyChange, flushRepo, proposeChange } from "@/lib/onpage/changes";
+import { approveChange, rejectChange, reopenChange, rollbackChange, verifyChange, flushRepo, proposeChange, notifySearchEngines } from "@/lib/onpage/changes";
 import { proposeFromIssue, proposeRefresh } from "@/lib/onpage/proposals";
 import { ROUTE_LABEL } from "@/lib/onpage/fields";
+import { editPlan, parsePlan, planMarkdown, type PageBlock } from "@/lib/onpage/blocks";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const text = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
@@ -196,10 +197,38 @@ export async function sendRefreshToApprovals(fd: FormData) {
     const idea = await db.query.contentIdeas.findFirst({ where: eq(contentIdeas.id, z.uuid().parse(field(fd, "id"))) });
     if (!idea || idea.type !== "refresh") throw new Error("This refresh draft was not found.");
     clientId = idea.clientId;
-    const edited = String(fd.get("article") ?? "").trim();
-    if (edited && edited !== idea.data.article) await db.update(contentIdeas).set({ data: { ...idea.data, article: edited } }).where(eq(contentIdeas.id, idea.id));
+    if (fd.get("blocksForm")) await saveBlockEdits(idea, fd);
+    else {
+      const edited = String(fd.get("article") ?? "").trim();
+      if (edited && edited !== idea.data.article) await db.update(contentIdeas).set({ data: { ...idea.data, article: edited } }).where(eq(contentIdeas.id, idea.id));
+    }
     await proposeRefresh(idea.id);
     msg = { ok: "Saved to Approvals as an update to the existing page. Nothing changes on the website until you approve it." };
+  } catch (e) { msg = { error: text(e) }; }
+  back(fd, msg, `/seo/content-refresh${clientId ? `?client=${clientId}` : ""}`);
+}
+
+type Idea = NonNullable<Awaited<ReturnType<typeof db.query.contentIdeas.findFirst>>>;
+/** Saves a reviewer's per-block edits of a text-block refresh draft. */
+async function saveBlockEdits(idea: Idea, fd: FormData) {
+  const bd = idea.data.blocks as { plan: unknown; structure: { blocks: PageBlock[] }; changeLog?: string[]; facts?: string[] } | undefined;
+  const plan = bd ? parsePlan(bd.plan) : null;
+  if (!bd || !plan) throw new Error("This draft has no text blocks to edit.");
+  const next = editPlan(plan, (k) => { const v = fd.get(k); return v === null ? null : String(v); });
+  const article = [planMarkdown(bd.structure, next), bd.changeLog?.length && `## Change log\n${bd.changeLog.map((x) => `- ${x}`).join("\n")}`, bd.facts?.length && `## Facts to verify\n${bd.facts.map((x) => `- ${x}`).join("\n")}`].filter(Boolean).join("\n\n");
+  await db.update(contentIdeas).set({ data: { ...idea.data, article, blocks: { ...bd, plan: next } } }).where(eq(contentIdeas.id, idea.id));
+}
+
+/** Content Refresh: saves per-block edits without sending anything. */
+export async function saveRefreshBlocks(fd: FormData) {
+  await requirePermission("edit_content");
+  let msg: { ok?: string; error?: string }, clientId = "";
+  try {
+    const idea = await db.query.contentIdeas.findFirst({ where: eq(contentIdeas.id, z.uuid().parse(field(fd, "id"))) });
+    if (!idea || idea.type !== "refresh") throw new Error("This refresh draft was not found.");
+    clientId = idea.clientId;
+    await saveBlockEdits(idea, fd);
+    msg = { ok: "Draft saved." };
   } catch (e) { msg = { error: text(e) }; }
   back(fd, msg, `/seo/content-refresh${clientId ? `?client=${clientId}` : ""}`);
 }
@@ -216,4 +245,18 @@ export async function saveSeoAutopilotSettings(fd: FormData) {
     msg = { ok: `Autopilot saved for ${c.name}. Every Monday from 9:00 its work lands in To approve; nothing goes live without you.` };
   } catch (e) { msg = { error: text(e) }; }
   back(fd, msg, "/seo/approvals");
+}
+
+/** History: send a live page to Bing again and resubmit the sitemap to Google. */
+export async function resubmitOnpage(fd: FormData) {
+  await requirePermission("run_automation");
+  let msg: { ok?: string; error?: string };
+  try {
+    const ch = await db.query.seoChanges.findFirst({ where: eq(seoChanges.id, z.uuid().parse(field(fd, "id"))) });
+    if (!ch || !["live", "verified"].includes(ch.status)) throw new Error("Only changes that are live can be resubmitted.");
+    const r = await notifySearchEngines(ch, true);
+    const x = r.applied.indexing as Record<string, string>;
+    msg = { ok: `${x.bing}. ${x.google}.` };
+  } catch (e) { msg = { error: text(e) }; }
+  back(fd, msg, "/seo/changes");
 }

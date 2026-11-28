@@ -49,6 +49,10 @@ export function wordpressClient(c: WpCreds) {
     dbsApply(p: { url: string; field: string; value: string; target?: Record<string, string> }) {
       return call<{ before: string; object: Record<string, unknown>; engine: string }>("/dbs-seo/v1/apply", { method: "POST", json: { ...p, target: p.target ?? {} } });
     },
+    /** The page's type, builder and editable text blocks (plugin 1.3+). */
+    dbsStructure(url: string) {
+      return call<import("../onpage/blocks").PageStructure>(`/dbs-seo/v1/structure?url=${encodeURIComponent(url)}`);
+    },
     /** Verifies the login can write posts. */
     async me() {
       return call<{ id: number; name: string; capabilities?: Record<string, boolean> }>("/wp/v2/users/me?context=edit");

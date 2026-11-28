@@ -123,7 +123,7 @@ test("content changes are recognised on the live page by a distinctive sentence"
   assert.ok(isLive(`<main><p>Our bottles are made from plant-based <b>PLA</b> and are collected for industrial composting in Delhi.</p></main>`, "content", after));
   assert.ok(!isLive(`<main><p>Old page text only, nothing new here at all.</p></main>`, "content", after));
   assert.throws(() => cleanValue("content", "<p>tiny</p>"), /too short/);
-  assert.equal(pickRoute({ websiteType: "wordpress", shopify: false, wordpressPlugin: true, github: false }, "content"), "wordpress");
+  assert.equal(pickRoute({ websiteType: "wordpress", shopify: false, wordpressPlugin: true, github: false }, "content", "", after), "manual"); // whole-page replace is never automatic
   assert.equal(pickRoute({ websiteType: "custom", shopify: false, wordpressPlugin: false, github: true }, "content", "x"), "manual");
 });
 
@@ -157,4 +157,52 @@ test("step-by-step guide: one current step, done before it, to-do after it", asy
   const s = withCurrent([{ title: "a" }, { title: "b" }, { title: "c" }, { title: "d" }], [true, false, true, false]);
   assert.deepEqual(s.map((x) => x.state), ["done", "now", "todo", "todo"]);
   assert.deepEqual(withCurrent([{ title: "a" }, { title: "b" }], [true, true]).map((x) => x.state), ["done", "done"]);
+});
+
+test("content refresh by text block: safe plan, page-type rules, routing and verification", async () => {
+  const { cleanPlan, editPlan, pageTypeOf, planMarker, pluginPayload, parsePlan, cleanHtml, planMarkdown } = await import("../lib/onpage/blocks.ts");
+  const s = { object: "page", front: false, builder: "gutenberg", editable: true, reason: "", hash: "h1", kept: 4, canInsert: true, blocks: [
+    { id: "b:0", kind: "heading", level: 1, html: "Refillable bottles", text: "Refillable bottles" },
+    { id: "b:1", kind: "paragraph", html: 'We serve <a href="/hotels/">120 hotels</a>. Call +91 98765 43210.', text: "We serve 120 hotels. Call +91 98765 43210." },
+    { id: "b:2", kind: "paragraph", html: "Glass lasts years and is easy to wash after every use.", text: "Glass lasts years and is easy to wash after every use." },
+  ] };
+  assert.equal(pageTypeOf(s, "https://x.com/about/"), "page");
+  assert.equal(pageTypeOf({ object: "post", front: false }, "https://x.com/blog/a/"), "article");
+  assert.equal(pageTypeOf({ object: "product", front: false }, "https://x.com/p/a/"), "product");
+  assert.equal(pageTypeOf({ object: "page", front: true }, "https://x.com/home/"), "home");
+  const { plan, dropped, newFacts } = cleanPlan(s, "page", { edits: [
+    { id: "b:0", html: "Refillable glass bottles for hotels" },
+    { id: "b:1", html: "We serve 120 hotels. Call us." }, // drops the phone number and the link
+    { id: "b:2", html: "Glass lasts for years and is easy to wash after each use <script>x</script>." },
+    { id: "b:9", html: "nope" },
+  ], newSection: { after: "b:2", items: [{ kind: "heading", html: "FAQ" }, { kind: "paragraph", html: "Since 2015 we have refilled 5,000 bottles." }] } });
+  assert.deepEqual(plan.edits.map((e) => e.id), ["b:0", "b:2"]);
+  assert.ok(dropped.some((d) => d.includes("9876543210")) && dropped.some((d) => d.includes("b:9")));
+  assert.ok(!plan.edits[1].html.includes("script"));
+  assert.equal(plan.insert.items.length, 2);
+  assert.deepEqual(newFacts.sort(), ["2015", "5000"]);
+  // home and product pages never get new sections; big rewrites are refused
+  const home = cleanPlan({ ...s, front: true }, "home", { edits: [{ id: "b:2", html: "Glass lasts years and is easy to wash after every use, and it also keeps water tasting fresh and clean all day long for every guest." }], newSection: { items: [{ kind: "paragraph", html: "More text" }] } });
+  assert.equal(home.plan.edits.length, 0); assert.equal(home.plan.insert, undefined); assert.equal(home.dropped.length, 2);
+  assert.equal(cleanPlan({ ...s, builder: "elementor", canInsert: false }, "article", { newSection: { items: [{ kind: "paragraph", html: "Extra words" }] } }).plan.insert, undefined);
+  assert.equal(cleanHtml('<p class="x">Hi <a href="javascript:alert(1)" onclick="y">there</a> <img src=x></p>', "paragraph"), "Hi <a>there</a>");
+  // reviewer edits: keep as is, change text, drop section
+  const values = { "skip:b:0": "on", "edit:b:2": "Glass lasts for years.\nEasy to wash.", "skip:insert": "on" };
+  const next = editPlan(plan, (k) => values[k] ?? null);
+  assert.deepEqual(next.edits.map((e) => e.html), ["Glass lasts for years. Easy to wash."]); assert.equal(next.insert, undefined);
+  assert.throws(() => editPlan(plan, (k) => (k.startsWith("skip:") ? "on" : null)), /Nothing is left/);
+  assert.match(planMarkdown(s, plan), /^## Refillable glass bottles for hotels[\s\S]*## FAQ/);
+  const value = JSON.stringify(plan);
+  assert.ok(parsePlan(value) && !parsePlan("<p>hello</p>"));
+  assert.deepEqual(JSON.parse(pluginPayload(plan)).edits[0], { id: "b:0", html: "Refillable glass bottles for hotels" });
+  // only text-block plans go live automatically; a whole-page rewrite is always a manual task
+  const ctx = { websiteType: "wordpress", shopify: true, wordpressPlugin: true, github: false };
+  assert.equal(pickRoute(ctx, "content", "", value), "wordpress");
+  assert.equal(pickRoute(ctx, "content", "", "<p>whole page</p>"), "manual");
+  assert.equal(pickRoute({ ...ctx, websiteType: "shopify" }, "content", "", "<p>x</p>"), "manual");
+  assert.equal(cleanValue("content", value), value);
+  const live = `<html><body><h1>Refillable glass bottles for hotels</h1><p>Glass lasts for years and is <em>easy</em> to wash after each use.</p></body></html>`;
+  assert.ok(planMarker(plan).length > 20);
+  assert.ok(isLive(live, "content", value));
+  assert.ok(!isLive("<p>Old text only</p>", "content", value));
 });

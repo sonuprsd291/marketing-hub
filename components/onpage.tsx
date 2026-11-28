@@ -2,9 +2,11 @@ import Link from "@/components/client-link";
 import sanitizeHtml from "sanitize-html";
 import type { SeoChange } from "@/lib/db";
 import { FIELDS, ROUTE_LABEL } from "@/lib/onpage/fields";
+import { parsePlan, textOf } from "@/lib/onpage/blocks";
+import { BlocksDiff } from "@/components/refresh-blocks";
 import { Badge } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
-import { approveOnpage, rejectOnpage, approveAllOnpage, rollbackOnpage, verifyOnpage, reopenOnpage } from "@/app/(app)/onpage/actions";
+import { approveOnpage, rejectOnpage, approveAllOnpage, rollbackOnpage, verifyOnpage, reopenOnpage, resubmitOnpage } from "@/app/(app)/onpage/actions";
 
 const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, "") || "/";
 export const STATUS: Record<SeoChange["status"], { label: string; tone: "gray" | "green" | "red" | "amber" | "blue" | "indigo" }> = {
@@ -27,6 +29,11 @@ const ROUTE_NOTE = {
 
 function Value({ v, field }: { v: string; field: SeoChange["field"] }) {
   if (!v) return <span className="italic text-gray-400">empty</span>;
+  if (field === "content") {
+    const p = parsePlan(v);
+    const t = p ? `${p.edits.length} text block${p.edits.length === 1 ? "" : "s"} changed${p.insert ? " + 1 new section" : ""}: “${textOf(p.edits[0]?.html ?? p.insert?.items[0]?.html ?? "").slice(0, 120)}…”` : v.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    return <span className="break-words">{t.length > 220 ? `${t.slice(0, 220)}…` : t}</span>;
+  }
   if (field === "schema") return <code className="block max-h-40 overflow-auto whitespace-pre-wrap break-all text-[11px]">{(() => { try { return JSON.stringify(JSON.parse(v), null, 1); } catch { return v; } })()}</code>;
   return <span className="break-words">{v}</span>;
 }
@@ -55,7 +62,18 @@ export function OnpageApprovals({ rows, names, back }: { rows: SeoChange[]; name
                 {r.reason && <p className="mt-1 whitespace-pre-wrap text-xs text-gray-500">{r.reason}</p>}
                 {r.error && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{r.error}</p>}
                 {r.field === "alt" && r.target.src && <p className="mt-1 break-all text-xs text-gray-500">Image: {r.target.src.split("/").pop()}</p>}
-                {r.field === "content" ? (
+                {r.field === "content" && parsePlan(r.after) ? (
+                  <form className="mt-3 space-y-3">
+                    <input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} />
+                    <BlocksDiff plan={parsePlan(r.after)!} />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <SubmitButton formAction={approveOnpage} permission="publish_content" className="btn btn-sm btn-primary" pendingText="Updating…" confirm={r.route === "manual" ? undefined : "Change the text of these blocks on the live page? Images, buttons and layout stay as they are, and the old version is kept for rollback."}>{r.route === "manual" ? "Approve as manual task" : "Approve & update text"}</SubmitButton>
+                      <SubmitButton formAction={rejectOnpage} className="btn btn-sm" pendingText="…" confirm="Reject this change? Nothing will change on the website. You can reopen it later from History & results.">Reject</SubmitButton>
+                      {r.source === "refresh" && <Link href={`/seo/content-refresh?client=${r.clientId}`} className="btn btn-sm">Edit text</Link>}
+                      <span className="text-xs text-gray-500">{ROUTE_NOTE[r.route ?? "manual"]} If the page was edited since this draft, it is refused safely.</span>
+                    </div>
+                  </form>
+                ) : r.field === "content" ? (
                   <form className="mt-3 grid gap-3 md:grid-cols-2">
                     <input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} />
                     <div className="rounded-lg bg-gray-50 p-3 text-sm"><div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Now on the site</div><div className="max-h-96 overflow-auto whitespace-pre-wrap text-xs text-gray-700">{r.before || "Could not read the live page."}</div></div>
@@ -64,7 +82,7 @@ export function OnpageApprovals({ rows, names, back }: { rows: SeoChange[]; name
                       <SubmitButton formAction={approveOnpage} permission="publish_content" className="btn btn-sm btn-primary" pendingText="Updating…" confirm={r.route === "manual" ? undefined : "Replace the live page text with this version? The old version is kept for rollback."}>{r.route === "manual" ? "Approve as manual task" : "Approve & update page"}</SubmitButton>
                       <SubmitButton formAction={rejectOnpage} className="btn btn-sm" pendingText="…" confirm="Reject this change? Nothing will change on the website. You can reopen it later from History & results.">Reject</SubmitButton>
                       {r.source === "refresh" && <Link href={`/seo/content-refresh?client=${r.clientId}`} className="btn btn-sm">Edit text</Link>}
-                      <span className="text-xs text-gray-500">{ROUTE_NOTE[r.route ?? "manual"]} Page-builder pages (Elementor, Divi…) are refused safely.</span>
+                      <span className="text-xs text-gray-500">{ROUTE_NOTE[r.route ?? "manual"]}{r.route === "manual" ? " Copy the new text into the page by hand so its design stays as it is." : ""}</span>
                     </div>
                   </form>
                 ) : (
@@ -115,6 +133,7 @@ export function OnpageLog({ rows, back, showClient, names }: { rows: SeoChange[]
                   <div className="text-gray-500 line-through decoration-gray-300"><Value v={r.field === "schema" ? (r.before ? "previous schema" : "") : r.before} field={r.field === "schema" ? "title" : r.field} /></div>
                   <div className="mt-1 text-gray-900"><Value v={r.field === "schema" ? "new schema (JSON-LD)" : r.after} field={r.field === "schema" ? "title" : r.field} /></div>
                   {r.error && <div className="mt-1 text-red-700">{r.error}</div>}
+                  {(() => { const x = r.applied.indexing as { bing?: string; google?: string } | undefined; return x ? <div className="mt-1 text-gray-500">{[x.bing, x.google].filter(Boolean).join(" · ")}</div> : null; })()}
                   {(() => { const o = r.applied.outcome28 as { before: { clicks: number }; after: { clicks: number }; verdict: string } | undefined; return o ? <div className={`mt-1 font-medium ${o.verdict === "improved" ? "text-emerald-700" : o.verdict === "worse" ? "text-red-700" : "text-gray-600"}`}>28 days: {o.before.clicks} → {o.after.clicks} clicks</div> : null; })()}
                   {pr && <a href={pr} target="_blank" rel="noreferrer" className="mt-1 inline-block text-blue-700 hover:underline">Pull request #{String(r.applied.pr)}</a>}
                   {revert && <a href={revert} target="_blank" rel="noreferrer" className="ml-2 mt-1 inline-block text-blue-700 hover:underline">Rollback PR #{String(r.applied.revertPr)}</a>}
@@ -123,6 +142,7 @@ export function OnpageLog({ rows, back, showClient, names }: { rows: SeoChange[]
                 <td className="whitespace-nowrap py-3 pr-3 text-xs text-gray-500">{when.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}{r.approvedBy && <div>by {r.approvedBy}</div>}{r.status === "rejected" && r.applied.rejectedBy ? <div>rejected by {String(r.applied.rejectedBy)}</div> : null}</td>
                 <td className="py-3">
                   <div className="flex flex-wrap justify-end gap-1.5">
+                    {(r.status === "live" || r.status === "verified") && <form action={resubmitOnpage}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} /><SubmitButton permission="run_automation" className="btn btn-sm" pendingText="Sending…">Resubmit to Bing & Google</SubmitButton></form>}
                     {(r.status === "live" || r.status === "manual") && <form action={verifyOnpage}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="Checking…">Check now</SubmitButton></form>}
                     {(r.status === "live" || r.status === "verified" || (r.status === "queued" && Boolean(r.applied.edit))) && r.route !== "manual" && <form action={rollbackOnpage}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="Rolling back…" confirm={`Restore the previous ${FIELDS[r.field].label.toLowerCase()} on the website?`}>Roll back</SubmitButton></form>}
                     {r.status === "rejected" && <form action={reopenOnpage}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="Reopening…">Reopen</SubmitButton></form>}

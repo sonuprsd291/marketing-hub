@@ -2,7 +2,7 @@
 /**
  * Plugin Name: DBS SEO Connector
  * Description: Lets DBS Marketing Hub apply approved on-page SEO fixes (titles, meta descriptions, H1s, image alt text, canonical, indexing, schema, social tags and 301 redirects). Works with Yoast SEO, Rank Math and SEOPress, or on its own.
- * Version: 1.2.0
+ * Version: 1.3.0
  * Requires at least: 5.9
  * Requires PHP: 7.4
  * Author: Marketing With DBS
@@ -11,7 +11,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('DBS_SEO_VERSION', '1.2.0');
+define('DBS_SEO_VERSION', '1.3.0');
 
 /* ─── Which SEO plugin stores the fields ─────────────────────────── */
 
@@ -228,11 +228,18 @@ function dbs_seo_apply(WP_REST_Request $req) {
 			}
 			if (is_wp_error($r)) return $r;
 			break;
+		case 'content_blocks':
+			$r = dbs_seo_apply_blocks($id, $value);
+			if (is_wp_error($r)) return $r;
+			dbs_seo_purge($id);
+			return array('before' => $r['before'], 'object' => array_merge($obj, array('restore' => $r['restore'])), 'engine' => $engine, 'changed' => isset($r['changed']) ? $r['changed'] : 0);
 		case 'content':
 			$builder = dbs_seo_page_builder($id);
 			if ($builder) return new WP_Error('dbs_seo_builder', 'This page is built with ' . $builder . ', so its text lives in the builder, not the post content. Update it in ' . $builder . ' instead.', array('status' => 409));
 			$post = get_post($id);
 			$before = $post->post_content;
+			// Replacing the whole content would drop images, buttons and layout blocks. Only an undo may do that.
+			if (empty($target['rollback']) && dbs_seo_has_layout($before)) return new WP_Error('dbs_seo_layout', 'This page has images, buttons or layout blocks, so its whole content cannot be replaced. Update the app; it now edits only the text inside each block.', array('status' => 409));
 			$html = current_user_can('unfiltered_html') ? $value : wp_kses_post($value);
 			if (trim(wp_strip_all_tags($html)) === '') return new WP_Error('dbs_seo_value', 'The new content is empty.', array('status' => 400));
 			$r = wp_update_post(wp_slash(array('ID' => $id, 'post_content' => $html)), true); // WordPress also keeps a revision
@@ -336,10 +343,267 @@ function dbs_seo_elementor_h1($id, $text, $target) {
 	$node['settings']['header_size'] = !empty($target['tag']) && preg_match('/^(h[1-6]|div|span|p)$/', $target['tag']) ? $target['tag'] : 'h1';
 	unset($node);
 	update_post_meta($id, '_elementor_data', wp_slash(wp_json_encode($data)));
+	dbs_seo_elementor_flush($id);
+	return array('before' => $pick['text'], 'restore' => $restore);
+}
+
+/* ─── Text blocks: read the page's structure and edit only the words inside it ───
+ * Images, buttons, columns, spacing and styles are never touched: the app changes the text
+ * inside headings, paragraphs and list items, keyed by block id, and the page keeps its design. */
+
+/** Inline formatting the app may send inside a block. */
+function dbs_seo_inline_tags($blocky = false) {
+	$t = array('a' => array('href' => true, 'title' => true, 'target' => true, 'rel' => true), 'strong' => array(), 'em' => array(), 'b' => array(), 'i' => array(), 'br' => array(), 'span' => array('class' => true, 'style' => true), 'mark' => array('class' => true, 'style' => true), 'code' => array(), 'sub' => array(), 'sup' => array());
+	if ($blocky) $t += array('p' => array(), 'ul' => array(), 'ol' => array(), 'li' => array());
+	return $t;
+}
+
+function dbs_seo_text($html) { return trim(preg_replace('/\s+/', ' ', html_entity_decode(wp_strip_all_tags((string) $html), ENT_QUOTES, 'UTF-8'))); }
+
+/** Text that must not be rewritten: shortcodes and embedded forms. */
+function dbs_seo_locked($inner) { return (bool) preg_match('/\[[a-z][\w-]*[\s\]\/]|<(img|iframe|form|input|button|script|svg|video|audio)\b/i', $inner); }
+
+/** Blocks whose text is somebody's words or a control, never rewritten. */
+function dbs_seo_gb_skip($name) { return in_array($name, array('core/quote', 'core/pullquote', 'core/buttons', 'core/button', 'core/table', 'core/code', 'core/preformatted', 'core/html', 'core/shortcode', 'core/block', 'core/navigation', 'core/form'), true) || strpos((string) $name, 'woocommerce/') === 0; }
+
+function dbs_seo_gb_collect($blocks, $path, &$out, &$kept) {
+	foreach ($blocks as $i => $b) {
+		$p = $path === '' ? (string) $i : $path . '.' . $i;
+		$name = $b['blockName'];
+		if ($name === null) continue; // whitespace between blocks (or classic HTML, left alone)
+		$leaf = empty($b['innerBlocks']);
+		if ($leaf && in_array($name, array('core/paragraph', 'core/heading', 'core/list-item'), true)) {
+			$tag = $name === 'core/paragraph' ? 'p' : ($name === 'core/heading' ? 'h[1-6]' : 'li');
+			if (preg_match('#^\s*<(' . $tag . ')\b[^>]*>([\s\S]*)</\1>\s*$#i', $b['innerHTML'], $m) && !dbs_seo_locked($m[2]) && dbs_seo_text($m[2]) !== '') {
+				$kind = $name === 'core/paragraph' ? 'paragraph' : ($name === 'core/heading' ? 'heading' : 'item');
+				$row = array('id' => 'b:' . $p, 'kind' => $kind, 'html' => trim($m[2]), 'text' => dbs_seo_text($m[2]));
+				if ($kind === 'heading') $row['level'] = (int) substr($m[1], 1);
+				$out[] = $row;
+			} else $kept++;
+			continue;
+		}
+		if ($leaf && $name === 'core/list') { // lists saved before WordPress 6.1 keep their items as plain HTML
+			preg_match_all('#<li\b[^>]*>([\s\S]*?)</li>#i', $b['innerHTML'], $mm);
+			foreach ($mm[1] as $n => $inner) {
+				if (preg_match('#<(li|ul|ol)\b#i', $inner) || dbs_seo_locked($inner) || dbs_seo_text($inner) === '') continue;
+				$out[] = array('id' => 'b:' . $p . '#' . $n, 'kind' => 'item', 'html' => trim($inner), 'text' => dbs_seo_text($inner));
+			}
+			continue;
+		}
+		if (dbs_seo_gb_skip($name) || $leaf) { $kept++; continue; }
+		dbs_seo_gb_collect($b['innerBlocks'], $p, $out, $kept);
+	}
+}
+
+/** Classic editor content: top-level p / h1-h6 / li elements that hold only text. Quotes are left alone. */
+function dbs_seo_classic_matches($content) {
+	$skip = array();
+	if (preg_match_all('#<(blockquote|table|form|pre)\b[\s\S]*?</\1>#i', $content, $q, PREG_OFFSET_CAPTURE)) foreach ($q[0] as $x) $skip[] = array($x[1], $x[1] + strlen($x[0]));
+	preg_match_all('#<(p|h[1-6]|li)\b[^>]*>((?:(?!<(?:p|h[1-6]|li|div|ul|ol|table|figure|section|blockquote)\b)[\s\S])*?)</\1>#i', $content, $m, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+	$out = array();
+	foreach ($m as $x) {
+		$at = $x[0][1];
+		foreach ($skip as $r) if ($at >= $r[0] && $at < $r[1]) continue 2;
+		if (dbs_seo_locked($x[2][0]) || dbs_seo_text($x[2][0]) === '') continue;
+		$out[] = array('tag' => strtolower($x[1][0]), 'start' => $x[2][1], 'len' => strlen($x[2][0]), 'inner' => $x[2][0]);
+	}
+	return $out;
+}
+
+function dbs_seo_elementor_text($elements, &$out, &$kept) {
+	foreach ((array) $elements as $el) {
+		if (!is_array($el)) continue;
+		if (isset($el['elType']) && $el['elType'] === 'widget') {
+			$type = isset($el['widgetType']) ? $el['widgetType'] : '';
+			$st = isset($el['settings']) && is_array($el['settings']) ? $el['settings'] : array();
+			$key = $type === 'heading' ? 'title' : ($type === 'text-editor' ? 'editor' : '');
+			if ($key && !empty($el['id']) && isset($st[$key]) && !dbs_seo_locked($st[$key]) && dbs_seo_text($st[$key]) !== '') {
+				$row = array('id' => 'e:' . $el['id'], 'kind' => $type === 'heading' ? 'heading' : 'text', 'html' => trim((string) $st[$key]), 'text' => dbs_seo_text($st[$key]));
+				if ($type === 'heading') $row['level'] = (int) substr(!empty($st['header_size']) && preg_match('/^h[1-6]$/', $st['header_size']) ? $st['header_size'] : 'h2', 1);
+				$out[] = $row;
+			} else $kept++;
+		}
+		if (!empty($el['elements'])) dbs_seo_elementor_text($el['elements'], $out, $kept);
+	}
+}
+
+/** What the page is, how it is built, and its editable text blocks in reading order. */
+function dbs_seo_structure_of($url) {
+	$obj = dbs_seo_resolve($url);
+	if (is_wp_error($obj)) return $obj;
+	if ($obj['type'] === 'home') return array('object' => 'home', 'front' => true, 'builder' => 'none', 'editable' => false, 'reason' => 'This home page shows your latest posts, so it has no page text to edit.', 'blocks' => array(), 'kept' => 0, 'hash' => '');
+	$id = $obj['id'];
+	if (!current_user_can('edit_post', $id)) return new WP_Error('dbs_seo_forbidden', 'This login cannot edit that page.', array('status' => 403));
+	$post = get_post($id);
+	$front = get_option('show_on_front') === 'page' && (int) get_option('page_on_front') === (int) $id;
+	$builder = dbs_seo_page_builder($id);
+	$out = array(); $kept = 0; $reason = '';
+	if ($builder === 'Elementor') {
+		$raw = (string) get_post_meta($id, '_elementor_data', true);
+		$data = json_decode($raw, true);
+		if (is_array($data)) dbs_seo_elementor_text($data, $out, $kept); else $reason = 'The Elementor layout of this page could not be read.';
+		$hash = md5($raw); $kind = 'elementor';
+	} elseif ($builder) {
+		$reason = 'This page is built with ' . $builder . '. Its text lives inside ' . $builder . ', so update it there.';
+		$hash = ''; $kind = strtolower(str_replace(' ', '-', $builder));
+	} else {
+		$content = (string) $post->post_content;
+		$hash = md5($content);
+		if (strpos($content, '<!-- wp:') !== false) { $kind = 'gutenberg'; dbs_seo_gb_collect(parse_blocks($content), '', $out, $kept); }
+		else {
+			$kind = 'classic';
+			if (stripos($content, '<p') === false && function_exists('wpautop')) $content = wpautop($content);
+			foreach (dbs_seo_classic_matches($content) as $n => $x) {
+				$row = array('id' => 'c:' . $n, 'kind' => $x['tag'] === 'p' ? 'paragraph' : ($x['tag'] === 'li' ? 'item' : 'heading'), 'html' => trim($x['inner']), 'text' => dbs_seo_text($x['inner']));
+				if ($row['kind'] === 'heading') $row['level'] = (int) substr($x['tag'], 1);
+				$out[] = $row;
+			}
+			$kept = preg_match_all('#<(img|figure|iframe|form|table|blockquote)\b|\[[a-z][\w-]*#i', $content);
+		}
+	}
+	if (!$reason && !$out) $reason = 'No editable text was found on this page. Its text may come from the theme or a template.';
+	return array('object' => $post->post_type, 'id' => $id, 'front' => $front, 'title' => $post->post_title, 'builder' => $kind, 'editable' => !$reason, 'reason' => $reason, 'hash' => $hash, 'blocks' => $out, 'kept' => (int) $kept, 'canInsert' => $kind === 'gutenberg' || $kind === 'classic');
+}
+
+/** New section markup in the page's own format (heading + paragraphs / list). */
+function dbs_seo_section_markup($items, $gutenberg) {
+	$html = '';
+	foreach ((array) $items as $it) {
+		$kind = isset($it['kind']) ? $it['kind'] : 'paragraph';
+		$inner = wp_kses(isset($it['html']) ? (string) $it['html'] : '', dbs_seo_inline_tags());
+		if (dbs_seo_text($inner) === '') continue;
+		if ($kind === 'heading') {
+			$lv = isset($it['level']) ? max(2, min(4, (int) $it['level'])) : 2;
+			$h = '<h' . $lv . ($gutenberg ? ' class="wp-block-heading"' : '') . '>' . $inner . '</h' . $lv . '>';
+			$html .= $gutenberg ? '<!-- wp:heading' . ($lv !== 2 ? ' {"level":' . $lv . '}' : '') . " -->\n" . $h . "\n<!-- /wp:heading -->\n\n" : $h . "\n\n";
+		} else {
+			$html .= $gutenberg ? "<!-- wp:paragraph -->\n<p>" . $inner . "</p>\n<!-- /wp:paragraph -->\n\n" : '<p>' . $inner . "</p>\n\n";
+		}
+	}
+	return $html;
+}
+
+function &dbs_seo_gb_node(&$blocks, $path) {
+	$parts = explode('.', $path);
+	$node = &$blocks[(int) array_shift($parts)];
+	foreach ($parts as $k) $node = &$node['innerBlocks'][(int) $k];
+	return $node;
+}
+
+/**
+ * field "content_blocks": value is JSON.
+ *   Edit:    {"hash": "...", "edits": [{"id": "b:3", "html": "New words"}], "insert": {"after": "b:5", "items": [{"kind": "heading", "html": "..."}, ...]}}
+ *   Restore: {"restore": "<exact earlier content>", "kind": "post_content"|"elementor", "hash": "<hash after our change>"}
+ * @return array|WP_Error
+ */
+function dbs_seo_apply_blocks($id, $value) {
+	$v = json_decode($value, true);
+	if (!is_array($v)) return new WP_Error('dbs_seo_value', 'The text changes could not be read.', array('status' => 400));
+	$builder = dbs_seo_page_builder($id);
+	$isEl = $builder === 'Elementor';
+	if ($builder && !$isEl) return new WP_Error('dbs_seo_builder', 'This page is built with ' . $builder . '. Update its text in ' . $builder . '.', array('status' => 409));
+	$post = get_post($id);
+	$current = $isEl ? (string) get_post_meta($id, '_elementor_data', true) : (string) $post->post_content;
+
+	if (isset($v['restore'])) { // rollback: put the exact earlier content back, unless someone edited the page since
+		if (!empty($v['hash']) && $v['hash'] !== md5($current) && empty($v['force'])) return new WP_Error('dbs_seo_changed', 'This page was edited after the change went live, so undoing it would also wipe those later edits. Restore it from the WordPress revisions instead.', array('status' => 409));
+		$kind = isset($v['kind']) ? $v['kind'] : 'post_content';
+		if ($kind === 'elementor') { update_post_meta($id, '_elementor_data', wp_slash((string) $v['restore'])); dbs_seo_elementor_flush($id); }
+		else { $r = wp_update_post(wp_slash(array('ID' => $id, 'post_content' => (string) $v['restore'])), true); if (is_wp_error($r)) return $r; }
+		return array('before' => $current, 'restore' => array('kind' => $kind, 'hash' => md5((string) $v['restore'])));
+	}
+
+	if (empty($v['hash']) || $v['hash'] !== md5($current)) return new WP_Error('dbs_seo_changed', 'This page changed after the draft was written. Run the content refresh again so it edits the current version.', array('status' => 409));
+	$edits = array();
+	foreach ((array) (isset($v['edits']) ? $v['edits'] : array()) as $e) {
+		if (empty($e['id']) || !isset($e['html'])) continue;
+		$html = wp_kses((string) $e['html'], dbs_seo_inline_tags($isEl && strpos($e['id'], 'e:') === 0));
+		if (dbs_seo_text($html) === '') return new WP_Error('dbs_seo_value', 'A text block would become empty (' . $e['id'] . ').', array('status' => 400));
+		$edits[(string) $e['id']] = $html;
+	}
+	$insert = isset($v['insert']) && is_array($v['insert']) && !empty($v['insert']['items']) ? $v['insert'] : null;
+	if (!$edits && !$insert) return new WP_Error('dbs_seo_value', 'No text changes were sent.', array('status' => 400));
+	$done = array();
+
+	if ($isEl) {
+		if ($insert) return new WP_Error('dbs_seo_builder', 'New sections cannot be added to an Elementor page automatically. Add them in Elementor.', array('status' => 409));
+		$data = json_decode($current, true);
+		if (!is_array($data)) return new WP_Error('dbs_seo_elementor', 'The Elementor layout of this page could not be read.', array('status' => 409));
+		$walk = function (&$els) use (&$walk, &$edits, &$done) {
+			foreach ($els as &$el) {
+				if (!is_array($el)) continue;
+				$key = isset($el['id']) ? 'e:' . $el['id'] : '';
+				if ($key && isset($edits[$key]) && isset($el['widgetType'])) {
+					$f = $el['widgetType'] === 'heading' ? 'title' : ($el['widgetType'] === 'text-editor' ? 'editor' : '');
+					if ($f) { $el['settings'][$f] = $f === 'title' ? wp_kses($edits[$key], dbs_seo_inline_tags()) : $edits[$key]; $done[$key] = true; }
+				}
+				if (!empty($el['elements'])) $walk($el['elements']);
+			}
+		};
+		$walk($data);
+		$missing = array_diff(array_keys($edits), array_keys($done));
+		if ($missing) return new WP_Error('dbs_seo_changed', 'Some text blocks were not found on the page (' . implode(', ', $missing) . '). Run the content refresh again.', array('status' => 409));
+		$new = wp_json_encode($data);
+		update_post_meta($id, '_elementor_data', wp_slash($new));
+		dbs_seo_elementor_flush($id);
+		return array('before' => $current, 'restore' => array('kind' => 'elementor', 'hash' => md5($new)), 'changed' => count($done));
+	}
+
+	if (strpos($current, '<!-- wp:') !== false) {
+		$blocks = parse_blocks($current);
+		foreach ($edits as $key => $html) {
+			if (!preg_match('/^b:(\d+(?:\.\d+)*)(?:#(\d+))?$/', $key, $m)) return new WP_Error('dbs_seo_value', 'Unknown text block ' . $key . '.', array('status' => 400));
+			$node = &dbs_seo_gb_node($blocks, $m[1]);
+			if (!is_array($node) || !empty($node['innerBlocks']) || !isset($node['innerHTML'])) { unset($node); return new WP_Error('dbs_seo_changed', 'Text block ' . $key . ' was not found. Run the content refresh again.', array('status' => 409)); }
+			if (isset($m[2])) {
+				$n = -1; $want = (int) $m[2];
+				$new = preg_replace_callback('#(<li\b[^>]*>)([\s\S]*?)(</li>)#i', function ($x) use (&$n, $want, $html) { $n++; return $n === $want ? $x[1] . $html . $x[3] : $x[0]; }, $node['innerHTML']);
+			} else {
+				$tag = $node['blockName'] === 'core/paragraph' ? 'p' : ($node['blockName'] === 'core/heading' ? 'h[1-6]' : ($node['blockName'] === 'core/list-item' ? 'li' : ''));
+				$new = $tag ? preg_replace('#^(\s*<(' . $tag . ')\b[^>]*>)[\s\S]*(</\2>\s*)$#i', '${1}' . str_replace(array('\\', '$'), array('\\\\', '\\$'), $html) . '${3}', $node['innerHTML'], 1, $cnt) : null;
+				if (!$tag || !$cnt) { unset($node); return new WP_Error('dbs_seo_changed', 'Text block ' . $key . ' is not a heading, paragraph or list item.', array('status' => 409)); }
+			}
+			$node['innerHTML'] = $new;
+			$node['innerContent'] = array($new);
+			unset($node);
+			$done[$key] = true;
+		}
+		if ($insert) {
+			$top = isset($insert['after']) && preg_match('/^b:(\d+)/', (string) $insert['after'], $m) ? (int) $m[1] : count($blocks) - 1;
+			$extra = parse_blocks(dbs_seo_section_markup($insert['items'], true));
+			array_splice($blocks, $top + 1, 0, array_merge(array(array('blockName' => null, 'attrs' => array(), 'innerBlocks' => array(), 'innerHTML' => "\n\n", 'innerContent' => array("\n\n"))), $extra));
+		}
+		$content = serialize_blocks($blocks);
+	} else {
+		$base = stripos($current, '<p') === false && function_exists('wpautop') ? wpautop($current) : $current;
+		$found = dbs_seo_classic_matches($base);
+		$content = $base;
+		$ins = null;
+		if ($insert && isset($insert['after']) && preg_match('/^c:(\d+)$/', (string) $insert['after'], $m) && isset($found[(int) $m[1]])) $ins = (int) $m[1];
+		for ($n = count($found) - 1; $n >= 0; $n--) { // from the end, so earlier offsets stay valid
+			$x = $found[$n];
+			if ($ins === $n) { $close = strpos($content, '</' . $x['tag'] . '>', $x['start'] + $x['len']); $at = $close + strlen('</' . $x['tag'] . '>'); $content = substr($content, 0, $at) . "\n\n" . dbs_seo_section_markup($insert['items'], false) . substr($content, $at); }
+			if (isset($edits['c:' . $n])) { $content = substr($content, 0, $x['start']) . $edits['c:' . $n] . substr($content, $x['start'] + $x['len']); $done['c:' . $n] = true; }
+		}
+		if ($insert && $ins === null) $content = rtrim($content) . "\n\n" . dbs_seo_section_markup($insert['items'], false);
+	}
+	$missing = array_diff(array_keys($edits), array_keys($done));
+	if ($missing) return new WP_Error('dbs_seo_changed', 'Some text blocks were not found on the page (' . implode(', ', $missing) . '). Run the content refresh again.', array('status' => 409));
+	$r = wp_update_post(wp_slash(array('ID' => $id, 'post_content' => $content)), true); // WordPress also keeps a revision
+	if (is_wp_error($r)) return $r;
+	$saved = (string) get_post($id)->post_content;
+	return array('before' => $current, 'restore' => array('kind' => 'post_content', 'hash' => md5($saved)), 'changed' => count($done));
+}
+
+function dbs_seo_elementor_flush($id) {
 	delete_post_meta($id, '_elementor_css');
 	delete_post_meta($id, '_elementor_element_cache');
 	if (class_exists('\\Elementor\\Plugin') && isset(\Elementor\Plugin::$instance->files_manager)) \Elementor\Plugin::$instance->files_manager->clear_cache();
-	return array('before' => $pick['text'], 'restore' => $restore);
+}
+
+/** True when the post content holds more than plain text (images, buttons, columns, embeds, shortcodes). */
+function dbs_seo_has_layout($content) {
+	return (bool) preg_match('#<(img|iframe|form|figure|video|table|button)\b|<!-- wp:(?!paragraph\b|heading\b|list\b|list-item\b|freeform\b)[a-z]|\[[a-z][\w-]*[\s\]/]#i', (string) $content);
 }
 
 /* ─── REST API (authenticated with a WordPress Application Password) ─ */
@@ -349,8 +613,14 @@ add_action('rest_api_init', function () {
 		'methods' => 'GET',
 		'permission_callback' => function () { return current_user_can('edit_posts'); },
 		'callback' => function () {
-			return array('plugin' => 'dbs-seo-connector', 'version' => DBS_SEO_VERSION, 'fields' => array('title', 'meta', 'h1', 'alt', 'canonical', 'noindex', 'schema', 'og_title', 'og_description', 'redirect', 'content'), 'engine' => dbs_seo_engine(), 'wordpress' => get_bloginfo('version'), 'home' => home_url('/'), 'admin' => current_user_can('manage_options'), 'redirects' => count(dbs_seo_redirects()));
+			return array('plugin' => 'dbs-seo-connector', 'version' => DBS_SEO_VERSION, 'fields' => array('title', 'meta', 'h1', 'alt', 'canonical', 'noindex', 'schema', 'og_title', 'og_description', 'redirect', 'content', 'content_blocks', 'structure'), 'engine' => dbs_seo_engine(), 'wordpress' => get_bloginfo('version'), 'home' => home_url('/'), 'admin' => current_user_can('manage_options'), 'redirects' => count(dbs_seo_redirects()));
 		},
+	));
+	register_rest_route('dbs-seo/v1', '/structure', array(
+		'methods' => 'GET',
+		'permission_callback' => function () { return current_user_can('edit_posts'); },
+		'callback' => function (WP_REST_Request $req) { return dbs_seo_structure_of((string) $req->get_param('url')); },
+		'args' => array('url' => array('required' => true, 'type' => 'string')),
 	));
 	register_rest_route('dbs-seo/v1', '/apply', array(
 		'methods' => 'POST',
@@ -358,7 +628,7 @@ add_action('rest_api_init', function () {
 		'callback' => 'dbs_seo_apply',
 		'args' => array(
 			'url' => array('required' => true, 'type' => 'string'),
-			'field' => array('required' => true, 'type' => 'string', 'enum' => array('title', 'meta', 'h1', 'alt', 'canonical', 'noindex', 'schema', 'og_title', 'og_description', 'redirect', 'content')),
+			'field' => array('required' => true, 'type' => 'string', 'enum' => array('title', 'meta', 'h1', 'alt', 'canonical', 'noindex', 'schema', 'og_title', 'og_description', 'redirect', 'content', 'content_blocks')),
 			'value' => array('required' => true, 'type' => 'string'),
 			'target' => array('required' => false, 'type' => 'object'),
 		),

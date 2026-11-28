@@ -1,12 +1,14 @@
 import "server-only";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db, clients, seoChanges, contentIdeas, seoIssues, type Client, type SeoChange, type ChangeField, type ChangeRoute } from "../db";
-import { submitUrlsToBing } from "../tech-fix";
+import { submitUrlsToBing, submitSitemapToGoogle } from "../tech-fix";
+import { getSetting, setSetting } from "../settings";
 import { safeFetch } from "../safe-fetch";
 import { getConnection, shopifyFor, wordpressFor, publicView, refreshWpPlugin } from "../site-connections";
 import { cleanValue, changeKey, pickRoute, ROUTE_LABEL, type RouteContext, FIELDS } from "./fields";
 import { extractField, isLive, imageKey, norm } from "./verify";
 import { readTarball, locate, applyEdit, type Edit } from "./code-edit";
+import { parsePlan, pluginPayload, type PageStructure } from "./blocks";
 import { getRepo, repoClient } from "./repos";
 
 const OPEN: SeoChange["status"][] = ["draft", "approved", "queued", "manual", "failed"];
@@ -52,7 +54,7 @@ export async function proposeChange(p: Proposal) {
   if (before === undefined && p.field !== "redirect" && p.field !== "content") before = await fetchPage(url).then((h) => extractField(h, p.field, target) ?? "").catch(() => "");
   before = before ?? "";
   if (p.field !== "schema" && p.field !== "content" && before && norm(before) === norm(after)) throw new Error(`The page already shows this ${FIELDS[p.field].label.toLowerCase()}.`);
-  const route = pickRoute(await routeContext(c), p.field, before);
+  const route = pickRoute(await routeContext(c), p.field, before, after);
   const key = changeKey(url, p.field, target);
   const open = (await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, c.id), eq(seoChanges.field, p.field), inArray(seoChanges.status, ["draft", "failed", "manual"])))).find((r) => changeKey(r.url, r.field, r.target) === key);
   const values = { url, field: p.field, target, before, after, reason: (p.reason ?? "").slice(0, 4000), source: p.source ?? "manual", sourceId: p.sourceId ?? null, route, status: "draft" as const, error: null, applied: {} };
@@ -77,7 +79,7 @@ export async function approveChange(id: string, by: string, editedAfter?: string
   const { ch, c } = await load(id);
   if (!["draft", "failed", "manual"].includes(ch.status)) throw new Error("This change is not waiting for approval.");
   const after = editedAfter !== undefined && editedAfter.trim() ? cleanValue(ch.field, editedAfter) : ch.after;
-  const route = pickRoute(await routeContext(c), ch.field, ch.before);
+  const route = pickRoute(await routeContext(c), ch.field, ch.before, after);
   const row = await save(id, { after, route, status: "approved", approvedAt: new Date(), approvedBy: by, error: null });
   return goLive(row, c);
 }
@@ -122,17 +124,32 @@ export const olderThan = (v: string, min: string) => {
   return false;
 };
 
+async function needPlugin(conn: NonNullable<Awaited<ReturnType<typeof getConnection>>>, need: string) {
+  let v = publicView(conn).data.dbsPlugin?.version ?? "0";
+  if (olderThan(v, need)) v = (await refreshWpPlugin(conn).catch(() => null))?.version ?? v;
+  if (olderThan(v, need)) throw new Error(`Update the DBS SEO Connector plugin on this site to version ${need} or newer (download it from Clients > Edit), then approve again.`);
+}
+
+/** The page's type, builder and editable text blocks, or a plain reason why they can't be read. */
+export async function wpPageStructure(c: Client, url: string): Promise<{ structure: PageStructure } | { reason: string }> {
+  const conn = await getConnection(c.id, "wordpress");
+  if (!conn) return { reason: "WordPress is not connected for this client." };
+  try { await needPlugin(conn, "1.3.0"); } catch { return { reason: "Update the DBS SEO Connector plugin to 1.3 (Clients > Edit) so refreshes can edit the page text in place." }; }
+  try { return { structure: await wordpressFor(conn).dbsStructure(url) }; }
+  catch (e) { return { reason: `The page structure could not be read: ${errText(e)}` }; }
+}
+
 async function applyWordpress(c: Client, ch: SeoChange, value: string) {
   const conn = await getConnection(c.id, "wordpress");
   if (!conn) throw new Error("WordPress is not connected for this client.");
-  // H1 changes on Elementor pages and page-content updates need plugin 1.2+; older versions would edit the hidden post title.
-  const need = ch.field === "h1" ? "1.2.0" : ch.field === "content" ? "1.1.0" : null;
-  if (need) {
-    let v = publicView(conn).data.dbsPlugin?.version ?? "0";
-    if (olderThan(v, need)) v = (await refreshWpPlugin(conn).catch(() => null))?.version ?? v;
-    if (olderThan(v, need)) throw new Error(`Update the DBS SEO Connector plugin on this site to version ${need} or newer (download it from Clients > Edit), then approve again.`);
-  }
-  const out = await wordpressFor(conn).dbsApply({ url: ch.url, field: ch.field, value, target: ch.target });
+  // H1 changes on Elementor pages need plugin 1.2+ (older versions would edit the hidden post title); text-block refreshes need 1.3.
+  const plan = ch.field === "content" ? parsePlan(value) : null;
+  if (ch.field === "content" && !plan) throw new Error("This draft replaces the whole page, which would drop its images, buttons and layout. Run the content refresh again so it edits the text blocks only.");
+  const need = ch.field === "h1" ? "1.2.0" : plan ? "1.3.0" : null;
+  if (need) await needPlugin(conn, need);
+  const out = plan
+    ? await wordpressFor(conn).dbsApply({ url: ch.url, field: "content_blocks", value: pluginPayload(plan), target: {} })
+    : await wordpressFor(conn).dbsApply({ url: ch.url, field: ch.field, value, target: ch.target });
   return { provider: "wordpress", before: out.before, object: out.object, engine: out.engine };
 }
 
@@ -263,9 +280,30 @@ export async function verifyChange(ch: SeoChange) {
     ok = isLive(await fetchPage(ch.url, true), ch.field, ch.after, ch.target);
   }
   if (!ok) return ch;
-  const row = await save(ch.id, { status: "verified", verifiedAt: new Date(), error: null });
+  let row = await save(ch.id, { status: "verified", verifiedAt: new Date(), error: null });
   await markSourceDone(row).catch(() => {});
+  row = await notifySearchEngines(row).catch(() => row);
   return row;
+}
+
+/**
+ * Tells search engines a fixed page changed: Bing re-crawls the URL (Bing Webmaster URL submission), and the
+ * sitemap is resubmitted to Google Search Console (at most every 6 hours per site). Google has no API to request
+ * indexing of a normal page, so History also links to Search Console's URL inspection for a manual request.
+ */
+export async function notifySearchEngines(ch: SeoChange, force = false): Promise<SeoChange> {
+  const c = await db.query.clients.findFirst({ where: eq(clients.id, ch.clientId) });
+  if (!c) return ch;
+  const url = ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url;
+  const out: Record<string, string> = { at: new Date().toISOString() };
+  try { await submitUrlsToBing(c, [url]); out.bing = "Sent to Bing for re-crawl"; } catch (e) { out.bing = `Bing: ${errText(e)}`; }
+  const key = `gsc_sitemap_ping:${c.id}`, last = Number(await getSetting(key).catch(() => null)) || 0;
+  if (!force && Date.now() - last < 6 * 3600_000) out.google = "Google sitemap already resubmitted in the last 6 hours";
+  else {
+    try { await submitSitemapToGoogle(c); await setSetting(key, String(Date.now())); out.google = "Sitemap resubmitted to Google"; }
+    catch (e) { out.google = `Google: ${errText(e)}`; }
+  }
+  return save(ch.id, { applied: { ...ch.applied, indexing: out } });
 }
 
 /** Closes the item that produced a verified change, so it isn't suggested again and its results get measured. */
@@ -291,8 +329,13 @@ export async function rollbackChange(id: string) {
     if (!conn) throw new Error("WordPress is not connected for this client.");
     if (ch.field === "h1" && !before) throw new Error("The previous heading was not recorded, so it can't be restored automatically.");
     // Elementor H1 changes record which widget and tag they changed, so rollback restores exactly that.
-    const el = (ch.applied.object as { elementor?: { element?: string; tag?: string; raw?: string } } | undefined)?.elementor;
-    await wordpressFor(conn).dbsApply({ url: ch.url, field: ch.field, value: before, target: { ...ch.target, ...(el?.element ? { element: el.element, tag: el.tag ?? "h2", raw: el.raw ?? "" } : {}) } });
+    const obj = ch.applied.object as { elementor?: { element?: string; tag?: string; raw?: string }; restore?: { kind?: string; hash?: string } } | undefined;
+    const el = obj?.elementor;
+    if (ch.field === "content" && parsePlan(ch.after)) {
+      // Text-block refresh: put back the exact earlier content. The plugin refuses if the page was edited since.
+      if (!obj?.restore || typeof ch.applied.before !== "string") throw new Error("The earlier page content was not recorded. Restore it from the WordPress revisions.");
+      await wordpressFor(conn).dbsApply({ url: ch.url, field: "content_blocks", value: JSON.stringify({ restore: ch.applied.before, kind: obj.restore.kind ?? "post_content", hash: obj.restore.hash ?? "" }), target: {} });
+    } else await wordpressFor(conn).dbsApply({ url: ch.url, field: ch.field, value: before, target: { ...ch.target, ...(ch.field === "content" ? { rollback: "1" } : {}), ...(el?.element ? { element: el.element, tag: el.tag ?? "h2", raw: el.raw ?? "" } : {}) } });
   } else if (ch.route === "shopify") {
     const conn = await getConnection(c.id, "shopify");
     if (!conn) throw new Error("Shopify is not connected for this client.");
@@ -336,16 +379,8 @@ export async function runOnpageJobs() {
   const weekAgo = new Date(Date.now() - 7 * 86400000);
   const toCheck = await db.select().from(seoChanges).where(or(and(eq(seoChanges.status, "live"), or(isNull(seoChanges.appliedAt), sql`${seoChanges.appliedAt} > ${weekAgo}`)), and(eq(seoChanges.status, "manual"), sql`${seoChanges.approvedAt} > ${weekAgo}`))).orderBy(desc(seoChanges.appliedAt)).limit(40);
   let verified = 0;
-  const byClient = new Map<string, string[]>();
-  for (const ch of toCheck) {
-    const r = await verifyChange(ch).catch(() => ch);
-    if (r.status === "verified") { verified++; if (r.url.startsWith("https://")) byClient.set(r.clientId, [...(byClient.get(r.clientId) ?? []), r.url]); }
-  }
-  // Ask Bing to re-crawl pages whose fixes are now live (optional: needs the Bing key and a verified site).
-  for (const [clientId, urls] of byClient) {
-    const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId) });
-    if (c) await submitUrlsToBing(c, urls).catch(() => {});
-  }
+  // Verified changes are sent to Bing and Google by verifyChange itself.
+  for (const ch of toCheck) if ((await verifyChange(ch).catch(() => ch)).status === "verified") verified++;
   if (verified) notes.push(`${verified} change${verified === 1 ? "" : "s"} verified live`);
   // Live for a day but still not visible: usually a page builder, theme or cache overrides the field.
   const dayAgo = new Date(Date.now() - 86400000);
