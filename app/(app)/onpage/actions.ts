@@ -6,7 +6,9 @@ import { revalidatePath } from "next/cache";
 import { db, seoChanges, seoIssues, contentIdeas, clients } from "@/lib/db";
 import { saveSeoAutopilot } from "@/lib/onpage/autopilot-settings";
 import { requirePermission } from "@/lib/auth";
-import { getConnection, refreshWpPlugin } from "@/lib/site-connections";
+import { getConnection, refreshWpPlugin, wordpressFor } from "@/lib/site-connections";
+import { pluginVersion, updateUrl } from "@/lib/wp-plugin";
+import { olderThan } from "@/lib/onpage/changes";
 import { saveRepo, removeRepo } from "@/lib/onpage/repos";
 import { approveChange, rejectChange, reopenChange, rollbackChange, verifyChange, flushRepo, proposeChange, notifySearchEngines, saveWordpressParts } from "@/lib/onpage/changes";
 import { proposeFromIssue, proposeRefresh } from "@/lib/onpage/proposals";
@@ -269,6 +271,26 @@ export async function saveWordpressPartsAction(fd: FormData) {
     const id = z.uuid().parse(field(fd, "clientId"));
     const list = await saveWordpressParts(id, String(fd.get("parts") ?? ""));
     msg = { ok: list.length ? `Saved. WordPress handles: ${list.join(", ")}.` : "Cleared. The default (/blog/ or the WordPress site address) is used." };
+  } catch (e) { msg = { error: text(e) }; }
+  back(fd, msg, "/clients");
+}
+
+/** Asks the client's WordPress site to update the DBS SEO Connector now (plugin 1.4+). */
+export async function updateWpPluginNow(fd: FormData) {
+  await requirePermission("manage_clients");
+  let msg: { ok?: string; error?: string };
+  try {
+    const conn = await getConnection(z.uuid().parse(field(fd, "clientId")), "wordpress");
+    if (!conn) throw new Error("Connect WordPress first.");
+    const p = await refreshWpPlugin(conn), latest = await pluginVersion();
+    if (!p) throw new Error("The plugin is not installed on this site yet.");
+    if (!olderThan(p.version, latest)) msg = { ok: `The site already has the latest version (${p.version}).` };
+    else if (olderThan(p.version, "1.4.0")) throw new Error(`This site has version ${p.version}, which can't update itself. Download the plugin below and upload it once (Plugins → Add New → Upload Plugin → Replace current). From 1.4 on, updates are automatic.`);
+    else {
+      if (!updateUrl()) throw new Error("Set APP_URL on the server so sites can download updates.");
+      const r = await wordpressFor(conn).dbsUpdate(updateUrl());
+      msg = r.blocked ? { error: "Automatic updates are turned off on this WordPress site (DISALLOW_FILE_MODS or AUTOMATIC_UPDATER_DISABLED). Update the plugin by hand." } : { ok: `Update started: ${r.version} → ${r.latest}. WordPress installs it in the background within a minute or two; click Check plugin to confirm.` };
+    }
   } catch (e) { msg = { error: text(e) }; }
   back(fd, msg, "/clients");
 }

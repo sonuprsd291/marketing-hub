@@ -4,13 +4,15 @@ import { publicRepo } from "@/lib/onpage/repos";
 import { Card, Badge, Field } from "./ui";
 import { SubmitButton } from "./client-widgets";
 import { PasswordInput } from "./password-input";
-import { checkWpPlugin, saveRepoConnection, removeRepoConnection, saveWordpressPartsAction } from "@/app/(app)/onpage/actions";
+import { checkWpPlugin, saveRepoConnection, removeRepoConnection, saveWordpressPartsAction, updateWpPluginNow } from "@/app/(app)/onpage/actions";
 
 /** Client edit page: how approved on-page SEO changes reach this client's website. */
-export function OnpageRoutes({ clientId, connections, repo, websiteType, wordpressParts = [] }: { clientId: string; connections: SiteConnection[]; repo: RepoConnection | null; websiteType?: string | null; wordpressParts?: string[] }) {
+export function OnpageRoutes({ clientId, connections, repo, websiteType, wordpressParts = [], latestPlugin = "" }: { clientId: string; connections: SiteConnection[]; repo: RepoConnection | null; websiteType?: string | null; wordpressParts?: string[]; latestPlugin?: string }) {
   const wpRow = connections.find((c) => c.provider === "wordpress");
   const wp = wpRow ? publicView(wpRow) : null, plugin = wp?.data.dbsPlugin ?? null;
   const r = repo ? publicRepo(repo) : null;
+  const older = (v: string, min: string) => { const a = v.split(".").map(Number), b = min.split(".").map(Number); for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) < (b[i] || 0); return false; };
+  const outdated = Boolean(plugin && latestPlugin && older(plugin.version, latestPlugin)), selfUpdating = Boolean(plugin && !older(plugin.version, "1.4.0"));
   const hybrid = websiteType === "hybrid", isWp = websiteType === "wordpress" || websiteType === "woocommerce" || hybrid;
   const showPlugin = !websiteType || isWp || Boolean(plugin), showGithub = !websiteType || websiteType === "custom" || hybrid || Boolean(r);
   const back = `/clients/${clientId}/edit#onpage-routes`;
@@ -28,14 +30,15 @@ export function OnpageRoutes({ clientId, connections, repo, websiteType, wordpre
         </form>
       </Card>}
 
-      {showPlugin && <Card title="DBS SEO Connector (WordPress)" actions={!wp ? <Badge>Connect WordPress first</Badge> : plugin ? <Badge tone="green">Installed · v{plugin.version}</Badge> : <Badge tone="amber">Not installed</Badge>}>
+      {showPlugin && <Card title="DBS SEO Connector (WordPress)" actions={!wp ? <Badge>Connect WordPress first</Badge> : plugin ? <Badge tone={outdated ? "amber" : "green"}>{outdated ? `v${plugin.version} · update to ${latestPlugin}` : `Up to date · v${plugin.version}`}</Badge> : <Badge tone="amber">Not installed</Badge>}>
         <ol className="list-decimal space-y-1 pl-5 text-sm text-gray-700">
           <li><a href="/api/wp-plugin" className="text-blue-700 hover:underline">Download the plugin (.zip)</a>.</li>
           <li>In WordPress: Plugins → Add New → Upload Plugin, choose the file, then Activate.</li>
           <li>Click “Check plugin” below. It uses the WordPress login saved above. Use an Administrator login if you want redirects and home-page schema.</li>
         </ol>
         {plugin && <p className="mt-3 text-xs text-gray-500">Writes SEO fields to {plugin.engine === "none" ? "its own tags (no SEO plugin found)" : plugin.engine === "yoast" ? "Yoast SEO" : plugin.engine === "rankmath" ? "Rank Math" : "SEOPress"} · {plugin.admin ? "administrator login" : "editor login: redirects and home-page schema unavailable"} · checked {new Date(plugin.checkedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}</p>}
-        {wp && <form action={checkWpPlugin} className="mt-3"><input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="Checking…">Check plugin</SubmitButton></form>}
+        {plugin && <p className={`mt-3 rounded-lg px-3 py-2 text-xs ${outdated && !selfUpdating ? "bg-amber-50 text-amber-900" : "bg-slate-50 text-slate-600"}`}>{selfUpdating ? <>Updates install automatically: WordPress checks twice a day and the app nudges outdated sites daily.{outdated ? " An update is on its way." : ""}</> : <>Version {plugin.version} can&rsquo;t update itself. Upload the plugin above once (Plugins → Add New → Upload Plugin → <b>Replace current with uploaded</b>). From then on, updates are automatic.</>}</p>}
+        {wp && <div className="mt-3 flex flex-wrap gap-2"><form action={checkWpPlugin}><input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="Checking…">Check plugin</SubmitButton></form>{outdated && selfUpdating && <form action={updateWpPluginNow}><input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="back" value={back} /><SubmitButton permission="manage_clients" className="btn-primary btn-sm" pendingText="Starting…">Update now</SubmitButton></form>}</div>}
       </Card>}
 
       {websiteType === "shopify" && <Card title="Shopify"><p className="text-sm text-gray-600">Approved titles, descriptions, product image alt text and redirects go live through the Shopify connection above. Nothing else to set up here.</p></Card>}

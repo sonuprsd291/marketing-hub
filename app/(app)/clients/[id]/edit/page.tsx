@@ -11,6 +11,7 @@ import { getConnections, publicView } from "@/lib/site-connections";
 import { OnpageRoutes } from "@/components/onpage-routes";
 import { getRepo } from "@/lib/onpage/repos";
 import { wordpressParts } from "@/lib/onpage/changes";
+import { pluginVersion } from "@/lib/wp-plugin";
 import { BUSINESS_TYPES } from "@/lib/client-reporting";
 import { profileProgress } from "@/lib/business-profile";
 import { websiteTypeLabel } from "@/lib/website-type";
@@ -67,7 +68,7 @@ export default async function EditClientPage({ params, searchParams }: { params:
           <ClientIntakeCard client={c} />
           <ClientForm client={c} />
           <SiteConnections clientId={c.id} connections={conns} websiteType={c.websiteType} />
-          {seo && <OnpageRoutes clientId={c.id} connections={conns} repo={repo} websiteType={c.websiteType} wordpressParts={c.websiteType === "hybrid" ? await wordpressParts(c.id, conns.find((x) => x.provider === "wordpress")?.siteUrl, c.website) : []} />}
+          {seo && <OnpageRoutes clientId={c.id} connections={conns} repo={repo} websiteType={c.websiteType} latestPlugin={await pluginVersion()} wordpressParts={c.websiteType === "hybrid" ? await wordpressParts(c.id, conns.find((x) => x.provider === "wordpress")?.siteUrl, c.website) : []} />}
           <div id="danger" className="scroll-mt-24">
             <Card title="Danger zone">
               <form action={deleteClient} className="flex flex-wrap items-center justify-between gap-4">

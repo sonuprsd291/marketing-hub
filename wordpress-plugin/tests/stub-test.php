@@ -8,7 +8,15 @@ if ($GLOBALS['engine_const'] === 'rankmath') define('RANK_MATH_VERSION', '1');
 class WP_Error { public $code; public $message; function __construct($c, $m, $d = null) { $this->code = $c; $this->message = $m; } }
 class WP_REST_Request { private $p; function __construct($p) { $this->p = $p; } function get_param($k) { return isset($this->p[$k]) ? $this->p[$k] : null; } }
 function is_wp_error($x) { return $x instanceof WP_Error; }
-function add_action() {} function add_filter() {} function do_action() {} function register_rest_route() {}
+function add_action() {} function add_filter($tag, $cb, $p = 10, $n = 1) { $GLOBALS['filters'][$tag][] = $cb; } function do_action() {} function register_rest_route() {}
+function apply_filters_test($tag, ...$args) { foreach ($GLOBALS['filters'][$tag] ?? array() as $cb) $args[0] = $cb(...$args); return $args[0]; }
+define('HOUR_IN_SECONDS', 3600);
+function get_transient($k) { return $GLOBALS['transients'][$k] ?? false; } function set_transient($k, $v, $t = 0) { $GLOBALS['transients'][$k] = $v; } function delete_transient($k) { unset($GLOBALS['transients'][$k]); }
+function delete_site_transient($k) { $GLOBALS['deleted_site'][] = $k; }
+function wp_remote_get($u, $a = array()) { $GLOBALS['fetched'][] = $u; return $GLOBALS['remote'] ?? new WP_Error('x', 'offline'); }
+function wp_remote_retrieve_response_code($r) { return $r['code']; } function wp_remote_retrieve_body($r) { return $r['body']; }
+function plugin_basename($f) { return 'dbs-seo-connector/dbs-seo-connector.php'; }
+function wp_next_scheduled($h) { return false; } function wp_schedule_single_event($t, $h) { $GLOBALS['scheduled'][] = $h; } function spawn_cron() { $GLOBALS['spawned'] = true; }
 function home_url($p = '/') { return 'https://www.example.com' . $p; }
 function wp_parse_url($u, $c = -1) { return parse_url($u, $c); }
 function untrailingslashit($s) { return rtrim($s, '/'); }
@@ -128,4 +136,5 @@ ok(is_wp_error(apply('title', 'x', array(), 'https://example.com/missing/')), 'u
 $GLOBALS['caps']['edit_post'] = false;
 ok(is_wp_error(apply('title', 'x')), 'no edit permission refused');
 require __DIR__ . '/blocks-test.php';
+require __DIR__ . '/updater-test.php';
 exit($fails ? 1 : 0);

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: DBS SEO Connector
  * Description: Lets DBS Marketing Hub apply approved on-page SEO fixes (titles, meta descriptions, H1s, image alt text, canonical, indexing, schema, social tags and 301 redirects). Works with Yoast SEO, Rank Math and SEOPress, or on its own.
- * Version: 1.3.0
+ * Version: 1.4.0
  * Requires at least: 5.9
  * Requires PHP: 7.4
  * Author: Marketing With DBS
@@ -11,7 +11,9 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('DBS_SEO_VERSION', '1.3.0');
+define('DBS_SEO_VERSION', '1.4.0');
+// Where updates come from. Filled in by DBS Marketing Hub when the plugin is downloaded; the app can also set it.
+define('DBS_SEO_UPDATE_URL', '');
 
 /* ─── Which SEO plugin stores the fields ─────────────────────────── */
 
@@ -606,6 +608,76 @@ function dbs_seo_has_layout($content) {
 	return (bool) preg_match('#<(img|iframe|form|figure|video|table|button)\b|<!-- wp:(?!paragraph\b|heading\b|list\b|list-item\b|freeform\b)[a-z]|\[[a-z][\w-]*[\s\]/]#i', (string) $content);
 }
 
+/* ─── Automatic updates from DBS Marketing Hub ───────────────────────
+ * WordPress checks for plugin updates twice a day. This plugin tells WordPress about new versions published by
+ * the app and opts itself into WordPress's automatic background updates, so client sites stay current. */
+
+function dbs_seo_update_url() {
+	$u = (string) get_option('dbs_seo_update_url', '');
+	if ($u === '') $u = DBS_SEO_UPDATE_URL;
+	return preg_match('#^https://#i', $u) ? $u : '';
+}
+
+/** Latest release info from the app (cached for 6 hours). */
+function dbs_seo_release($fresh = false) {
+	$url = dbs_seo_update_url();
+	if ($url === '') return null;
+	$cached = $fresh ? false : get_transient('dbs_seo_release');
+	if (is_array($cached)) return $cached;
+	$res = wp_remote_get($url, array('timeout' => 10, 'headers' => array('Accept' => 'application/json')));
+	if (is_wp_error($res) || (int) wp_remote_retrieve_response_code($res) !== 200) return null;
+	$info = json_decode(wp_remote_retrieve_body($res), true);
+	if (!is_array($info) || empty($info['version']) || empty($info['download_url']) || !preg_match('#^https://#i', $info['download_url'])) return null;
+	set_transient('dbs_seo_release', $info, 6 * HOUR_IN_SECONDS);
+	return $info;
+}
+
+function dbs_seo_basename() { return plugin_basename(__FILE__); }
+
+add_filter('pre_set_site_transient_update_plugins', function ($transient) {
+	if (!is_object($transient)) return $transient;
+	$info = dbs_seo_release();
+	if (!$info) return $transient;
+	$item = (object) array('id' => 'dbs-seo-connector', 'slug' => 'dbs-seo-connector', 'plugin' => dbs_seo_basename(), 'new_version' => $info['version'], 'url' => isset($info['homepage']) ? $info['homepage'] : '', 'package' => $info['download_url'], 'requires' => isset($info['requires']) ? $info['requires'] : '', 'requires_php' => isset($info['requires_php']) ? $info['requires_php'] : '', 'tested' => isset($info['tested']) ? $info['tested'] : '');
+	if (version_compare($info['version'], DBS_SEO_VERSION, '>')) $transient->response[dbs_seo_basename()] = $item;
+	else $transient->no_update[dbs_seo_basename()] = $item;
+	return $transient;
+});
+
+add_filter('plugins_api', function ($result, $action, $args) {
+	if ($action !== 'plugin_information' || !isset($args->slug) || $args->slug !== 'dbs-seo-connector') return $result;
+	$info = dbs_seo_release();
+	if (!$info) return $result;
+	return (object) array('name' => 'DBS SEO Connector', 'slug' => 'dbs-seo-connector', 'version' => $info['version'], 'author' => 'Marketing With DBS', 'download_link' => $info['download_url'], 'requires' => isset($info['requires']) ? $info['requires'] : '', 'requires_php' => isset($info['requires_php']) ? $info['requires_php'] : '', 'tested' => isset($info['tested']) ? $info['tested'] : '', 'last_updated' => isset($info['last_updated']) ? $info['last_updated'] : '', 'sections' => isset($info['sections']) && is_array($info['sections']) ? $info['sections'] : array());
+}, 10, 3);
+
+// Always take updates of this plugin automatically (WordPress installs them in the background).
+add_filter('auto_update_plugin', function ($update, $item) {
+	return (isset($item->plugin) && $item->plugin === dbs_seo_basename()) || (isset($item->slug) && $item->slug === 'dbs-seo-connector') ? true : $update;
+}, 10, 2);
+
+/** REST: the app asks for an update now. Refreshes the release info and starts WordPress's background updater. */
+function dbs_seo_request_update(WP_REST_Request $req) {
+	$url = (string) $req->get_param('update_url');
+	if ($url !== '') {
+		if (!preg_match('#^https://#i', $url)) return new WP_Error('dbs_seo_value', 'The update address must use https.', array('status' => 400));
+		update_option('dbs_seo_update_url', esc_url_raw($url), false);
+	}
+	delete_transient('dbs_seo_release');
+	$info = dbs_seo_release(true);
+	if (!$info) return new WP_Error('dbs_seo_update', 'The update information could not be loaded from DBS Marketing Hub.', array('status' => 502));
+	$newer = version_compare($info['version'], DBS_SEO_VERSION, '>');
+	$blocked = (defined('DISALLOW_FILE_MODS') && DISALLOW_FILE_MODS) || (defined('AUTOMATIC_UPDATER_DISABLED') && AUTOMATIC_UPDATER_DISABLED);
+	if ($newer && !$blocked) {
+		delete_site_transient('update_plugins');
+		if (function_exists('wp_update_plugins')) wp_update_plugins();
+		// Runs WordPress's own background updater (same as its twice-daily check), which keeps the plugin active.
+		if (!wp_next_scheduled('wp_maybe_auto_update')) wp_schedule_single_event(time(), 'wp_maybe_auto_update');
+		if (function_exists('spawn_cron')) spawn_cron();
+	}
+	return array('version' => DBS_SEO_VERSION, 'latest' => $info['version'], 'updating' => $newer && !$blocked, 'blocked' => $blocked);
+}
+
 /* ─── REST API (authenticated with a WordPress Application Password) ─ */
 
 add_action('rest_api_init', function () {
@@ -613,8 +685,14 @@ add_action('rest_api_init', function () {
 		'methods' => 'GET',
 		'permission_callback' => function () { return current_user_can('edit_posts'); },
 		'callback' => function () {
-			return array('plugin' => 'dbs-seo-connector', 'version' => DBS_SEO_VERSION, 'fields' => array('title', 'meta', 'h1', 'alt', 'canonical', 'noindex', 'schema', 'og_title', 'og_description', 'redirect', 'content', 'content_blocks', 'structure'), 'engine' => dbs_seo_engine(), 'wordpress' => get_bloginfo('version'), 'home' => home_url('/'), 'admin' => current_user_can('manage_options'), 'redirects' => count(dbs_seo_redirects()));
+			return array('plugin' => 'dbs-seo-connector', 'version' => DBS_SEO_VERSION, 'fields' => array('title', 'meta', 'h1', 'alt', 'canonical', 'noindex', 'schema', 'og_title', 'og_description', 'redirect', 'content', 'content_blocks', 'structure'), 'engine' => dbs_seo_engine(), 'wordpress' => get_bloginfo('version'), 'home' => home_url('/'), 'admin' => current_user_can('manage_options'), 'redirects' => count(dbs_seo_redirects()), 'updates' => dbs_seo_update_url() !== '', 'canUpdate' => current_user_can('update_plugins'));
 		},
+	));
+	register_rest_route('dbs-seo/v1', '/update', array(
+		'methods' => 'POST',
+		'permission_callback' => function () { return current_user_can('update_plugins'); },
+		'callback' => 'dbs_seo_request_update',
+		'args' => array('update_url' => array('required' => false, 'type' => 'string')),
 	));
 	register_rest_route('dbs-seo/v1', '/structure', array(
 		'methods' => 'GET',

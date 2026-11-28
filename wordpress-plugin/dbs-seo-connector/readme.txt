@@ -3,7 +3,7 @@ Contributors: marketingwithdbs
 Requires at least: 5.9
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.3.0
+Stable tag: 1.4.0
 License: GPLv2 or later
 
 Applies on-page SEO fixes approved in DBS Marketing Hub: SEO titles, meta descriptions, H1s, image alt text, canonical URLs, indexing, JSON-LD schema, social share tags, 301 redirects and refreshed page content. Works with Elementor headings; other page builders are refused safely.
@@ -14,6 +14,9 @@ Works with Yoast SEO, Rank Math or SEOPress. Without an SEO plugin it outputs th
 Authenticates with a WordPress Application Password over HTTPS.
 
 == Changelog ==
+
+= 1.4.0 =
+* Updates itself automatically from DBS Marketing Hub through WordPress's normal background updates. No more manual uploads after this version.
 
 = 1.3.0 =
 * Content refreshes edit only the text inside headings, paragraphs and list items (block editor, classic editor and Elementor). Images, buttons, columns and styles are never touched.

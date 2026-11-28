@@ -31,7 +31,7 @@ export const publicView = (c: SiteConnection) => ({
   syncOrders: c.syncOrders,
   status: c.status,
   lastError: c.lastError,
-  data: c.data as { name?: string; currency?: string; timezone?: string; woocommerce?: boolean; blogs?: { id: string; title: string }[]; lastSync?: string; dbsPlugin?: { version: string; engine: string; admin: boolean; checkedAt: string } | null },
+  data: c.data as { name?: string; currency?: string; timezone?: string; woocommerce?: boolean; blogs?: { id: string; title: string }[]; lastSync?: string; dbsPlugin?: { version: string; engine: string; admin: boolean; updates?: boolean; canUpdate?: boolean; checkedAt: string } | null },
   updatedAt: c.updatedAt,
 });
 
@@ -163,7 +163,7 @@ export async function sendArticle(
 /** Re-checks whether the DBS SEO Connector plugin is installed on a WordPress connection and stores the result. */
 export async function refreshWpPlugin(conn: SiteConnection) {
   const status = await wordpressFor(conn).dbsStatus();
-  const dbsPlugin = status ? { version: status.version, engine: status.engine, admin: status.admin, checkedAt: new Date().toISOString() } : null;
+  const dbsPlugin = status ? { version: status.version, engine: status.engine, admin: status.admin, updates: Boolean(status.updates), canUpdate: Boolean(status.canUpdate), checkedAt: new Date().toISOString() } : null;
   await db.update(siteConnections).set({ data: { ...conn.data, dbsPlugin } }).where(eq(siteConnections.id, conn.id));
   return dbsPlugin;
 }

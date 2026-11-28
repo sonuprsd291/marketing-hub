@@ -1,6 +1,7 @@
 import "server-only";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { db, clients, seoChanges, contentIdeas, seoIssues, type Client, type SeoChange, type ChangeField, type ChangeRoute } from "../db";
+import { db, clients, seoChanges, contentIdeas, seoIssues, siteConnections, type Client, type SeoChange, type ChangeField, type ChangeRoute } from "../db";
+import { pluginVersion, updateUrl } from "../wp-plugin";
 import { submitUrlsToBing, submitSitemapToGoogle } from "../tech-fix";
 import { getSetting, setSetting } from "../settings";
 import { safeFetch } from "../safe-fetch";
@@ -391,8 +392,30 @@ export async function rollbackChange(id: string) {
 
 /* ─── Background work (runs with the editorial job every 15 minutes) ─ */
 
+/**
+ * Keeps the DBS SEO Connector current on every connected WordPress site. Sites on 1.4+ update themselves through
+ * WordPress twice a day; this asks them to update right away (at most once a day per site).
+ */
+export async function nudgePluginUpdates(force = false) {
+  const latest = await pluginVersion(), url = updateUrl(), out: string[] = [];
+  if (!url) return out;
+  const conns = await db.select().from(siteConnections).where(eq(siteConnections.provider, "wordpress"));
+  for (const conn of conns) {
+    let p = publicView(conn).data.dbsPlugin;
+    if (p && Date.parse(p.checkedAt) < Date.now() - 6 * 3600_000) p = (await refreshWpPlugin(conn).catch(() => p)) ?? p; // pick up finished updates
+    if (!p || !olderThan(p.version, latest) || olderThan(p.version, "1.4.0")) continue;
+    const key = `wp_plugin_nudge:${conn.id}`;
+    if (!force && Number(await getSetting(key)) > Date.now() - 86400000) continue;
+    await setSetting(key, String(Date.now()));
+    try { const r = await wordpressFor(conn).dbsUpdate(url); out.push(r.blocked ? `${conn.siteUrl}: automatic updates are turned off on this site` : `${conn.siteUrl}: updating ${r.version} → ${r.latest}`); }
+    catch (e) { out.push(`${conn.siteUrl}: ${errText(e)}`); }
+  }
+  return out;
+}
+
 export async function runOnpageJobs() {
   const notes: string[] = [];
+  notes.push(...(await nudgePluginUpdates().catch(() => [])));
   const repos = await db.selectDistinct({ clientId: seoChanges.clientId }).from(seoChanges).where(eq(seoChanges.status, "queued"));
   for (const r of repos) { try { const n = await flushRepo(r.clientId); if (n) notes.push(`${n} change${n === 1 ? "" : "s"} added to a pull request`); } catch (e) { notes.push(`GitHub: ${errText(e)}`); } }
   try { await pollPullRequests(); } catch (e) { notes.push(`GitHub status: ${errText(e)}`); }
