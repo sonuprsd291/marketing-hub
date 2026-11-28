@@ -27,6 +27,7 @@ import { saveAiProvider, removeAiProvider, saveAiGlobal, testAiProvider, loadAiM
 import { saveEmailSettings, testEmailConnection, saveGoogleCredentials, saveMetaToken, disconnect, saveAgencySettings, sendTestEmail } from "../actions";
 
 import {OpportunityRules} from "@/components/opportunity-rules";
+import {AdsWriteCard} from "@/components/ads-write-card";
 import {SETTINGS_TABS,settingsTab} from "@/lib/settings-navigation";
 export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const user=await requireUser(),sp=await searchParams;
@@ -217,6 +218,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
       </Card>
 
 </>}
+{tab==="connections"&&<AdsWriteCard/>}
 {tab==="connections"&&<><h2 id="accounts" className="mt-8 mb-3 text-sm font-semibold text-slate-900">Connected accounts</h2><div className="settings-account-note"><p>Account lists are cached for 5 minutes. Refresh to check newly granted access.</p><a href="/settings?tab=connections&refresh=1#accounts" className="btn">Refresh accounts ↻</a></div>      <div id="settings-accounts" className="section-anchor"/>
       {assets && <>
         {assets.errors.length > 0 && <Card title="Google connection checks" className="mt-6">

@@ -1,0 +1,40 @@
+import Link from "@/components/client-link";
+import type { Client } from "@/lib/db";
+import { getPaidAutopilot, paidThisWeek } from "@/lib/paid-autopilot";
+import { Card, Badge } from "./ui";
+import { SubmitButton } from "./client-widgets";
+import { savePaidAutopilotAction, runPaidNow } from "@/app/(app)/ads/autopilot-actions/actions";
+
+const TYPE: Record<string, string> = { pacing: "Budget", cpl: "Cost per lead", no_leads: "No leads", ctr: "Click-through", fatigue: "Tired ad", negatives: "Negatives", keywords: "New keywords", organic_overlap: "SEO overlap", seo_topic: "SEO topic" };
+
+/** Ad ideas page: weekly paid checks for one client. Recommend-only until write access is set up. */
+export async function PaidAutopilotPanel({ client: c, back }: { client: Client; back: string }) {
+  const v = await getPaidAutopilot(c.id);
+  const rows: [keyof typeof v, string, string][] = [
+    ["budget", "Budget pacing", "Projects month-end spend against the monthly budget in Client settings."],
+    ["performance", "Week vs last week", "Cost per lead jumps, spend with no leads, falling click-through, per platform."],
+    ["tiredAds", "Tired Meta ads", "Ads seen 3+ times per person whose click-through dropped 25%+."],
+    ["searchTerms", "Google search terms", "Wasted terms to add as negatives; converting terms to add as keywords."],
+    ["ideas", "AI ad ideas", "3–5 ideas from the last 28 days of data."],
+    ["seoBridge", "SEO ↔ paid", "Paid terms you already rank top 3 for (test lower bids); converting terms with no organic ranking become SEO article topics."],
+  ];
+  return <Card id="paid-autopilot" title="Weekly paid autopilot" className="mt-6">
+    <p className="mb-3 text-sm text-slate-600">Every Monday from 9:00 India time these checks run and each finding lands in <strong>Ad ideas</strong> (SEO topics in SEO ideas). It recommends only: nothing changes in Meta or Google Ads. See <Link href="/settings?tab=connections#ads-write" className="link">Ads write access</Link> for letting it apply approved changes later.</p>
+    <form action={savePaidAutopilotAction} className="rounded-xl border border-gray-200 bg-white p-4">
+      <input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="back" value={back} />
+      <label className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-900"><input type="checkbox" name="on" defaultChecked={v.on} /> Run weekly for {c.name}</label>
+      <ul className="autopilot-jobs">{rows.map(([k, t, d]) => <li key={k}><label className="flex flex-1 items-start gap-2"><input type="checkbox" name={k} defaultChecked={Boolean(v[k])} className="mt-1" /><span><b>{t}</b><br /><span className="text-xs text-gray-500">{d}</span></span></label></li>)}</ul>
+      <div className="mt-3 flex flex-wrap gap-2"><SubmitButton className="btn btn-sm btn-primary" pendingText="Saving…">Save paid autopilot</SubmitButton><SubmitButton formAction={runPaidNow} className="btn btn-sm" pendingText="Checking…">Run checks now</SubmitButton></div>
+    </form>
+  </Card>;
+}
+
+/** Paid overview: this week's findings for one client. */
+export async function PaidThisWeek({ clientId }: { clientId: string }) {
+  const w = await paidThisWeek(clientId);
+  return <section className="this-week mb-6" aria-labelledby="paid-week">
+    <div className="this-week-head"><h2 id="paid-week">This week</h2><span>Paid autopilot{w.status ? ` · ${w.status.startsWith("error") ? "error" : "ran"}` : " · runs Monday 9:00"}</span><Link href={`/ads/opportunities?client=${clientId}#paid-autopilot`} className="ml-auto text-sm text-blue-700 hover:underline">Autopilot settings</Link></div>
+    {!w.rows.length ? <p className="text-sm text-slate-500">{w.status?.startsWith("error") ? w.status : "No findings yet this week. Turn on the paid autopilot or press Run checks now."}</p> :
+      <ul>{w.rows.map((r) => { const f = (r.data as { finding?: { type: string; severity: string }; channel?: string }); return <li key={r.id}><Link href={`/${f.channel === "seo" ? "seo" : "ads"}/opportunities?client=${clientId}`}><Badge tone={f.finding?.severity === "high" ? "red" : f.finding?.severity === "medium" ? "amber" : "gray"}>{TYPE[f.finding?.type ?? ""] ?? "Idea"}</Badge><span className="this-week-detail text-slate-800">{r.title}</span><span aria-hidden className="ml-auto text-slate-400">→</span></Link></li>; })}</ul>}
+  </section>;
+}

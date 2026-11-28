@@ -189,3 +189,11 @@ export async function metaPostEngagement(platform: "facebook" | "instagram", pos
   const r = await mget<{ like_count?: number; comments_count?: number }>(postId, { fields: "like_count,comments_count" }, token);
   return { likes: r.like_count ?? 0, comments: r.comments_count ?? 0, shares: 0, reach: await tryReach(postId, "reach") };
 }
+
+/** Ad-level delivery for spotting tired ads (frequency and click-through by ad). */
+export async function metaAdInsights(adAccountId: string, since: string, until: string) {
+  const rows = await mgetAll<InsightRow & { ad_id?: string; ad_name?: string; frequency?: string }>(`${actId(adAccountId)}/insights`, {
+    level: "ad", fields: `ad_id,ad_name,campaign_name,frequency,${FIELDS}`, time_range: JSON.stringify({ since, until }), limit: "500",
+  });
+  return rows.map((r) => ({ id: r.ad_id ?? "", name: r.ad_name ?? r.ad_id ?? "Ad", campaign: r.campaign_name ?? "", frequency: Number(r.frequency ?? 0), ...normalize(r) }));
+}

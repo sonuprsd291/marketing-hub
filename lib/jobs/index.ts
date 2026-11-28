@@ -1,6 +1,7 @@
 import {runEditorial} from "../editorial";
 import {runSeoAutopilot} from "../seo-autopilot";
 import {runFixQueues} from "../tech-fix-queue";
+import {runPaidAutopilot} from "../paid-autopilot";
 import {runOnpageJobs} from "../onpage/changes";
 import { reportDue, reportingFor } from "../client-reporting";
 import { and, eq, gt } from "drizzle-orm";
@@ -74,6 +75,7 @@ export async function runJob(name: JobName) {
       let onpage="";
       try{const n=await runOnpageJobs();if(n.length)onpage=` On-page: ${n.join("; ")}.`;}catch(e){onpage=` On-page checks failed: ${e instanceof Error?e.message:String(e)}.`;}
       try{const q=await runFixQueues();if(q)onpage+=` Fix queue: ${q} change${q===1?"":"s"} prepared.`;}catch{onpage+=" Fix queue could not run.";}
+      try{const p=await runPaidAutopilot();if(p.generated)onpage+=` Paid autopilot: ${p.generated} finding${p.generated===1?"":"s"}.`;if(p.errors.length)onpage+=` Paid autopilot: ${p.errors.join("; ")}.`;}catch{onpage+=" Paid autopilot could not run.";}
       try{const a=await runSeoAutopilot();return {status:a.errors.length?"partial" as const:r.status,message:`${r.message}. Autopilot: ${a.generated} weekly draft${a.generated===1?"":"s"} ready for approval${a.errors.length?`. ${a.errors.join("; ")}`:""}${onpage}`};}
       catch{return {status:"partial" as const,message:`${r.message}. Autopilot could not run.${onpage}`};}
     });

@@ -49,18 +49,21 @@ export function ideaTarget(item:{page?:string;tool?:string}):{page?:string;tool?
 }
 
 /** Weekly autopilot: 3–5 SEO ideas from this week's data, each tied to a page and the tool that fixes it. No form, no redirect. */
-export async function weeklySeoIdeas(client:typeof clients.$inferSelect,week:string){
+export async function weeklySeoIdeas(client:typeof clients.$inferSelect,week:string){return weeklyChannelIdeas(client,"seo",week);}
+
+/** Weekly ideas for one channel from the last 28 final days vs the 28 before. SEO ideas must name a tool. */
+export async function weeklyChannelIdeas(client:typeof clients.$inferSelect,channel:"seo"|"paid",week:string){
   const end=new Date();end.setDate(end.getDate()-3);
   const iso=(d:Date)=>d.toISOString().slice(0,10);
   const start=new Date(end);start.setDate(start.getDate()-27);
   const pend=new Date(start);pend.setDate(pend.getDate()-1);const pstart=new Date(pend);pstart.setDate(pstart.getDate()-27);
   const current={start:iso(start),end:iso(end)},previous={start:iso(pstart),end:iso(pend)};
-  const facts=await analysisFacts(client,"seo",current,previous);
-  const system=channelPlanPrompt("seo",false);
-  const evidence=`${brandContext(client)}\nFocus: this week's most valuable SEO actions.\nSelected-period evidence:\n${JSON.stringify(facts).slice(0,22000)}`;
+  const facts=await analysisFacts(client,channel,current,previous);
+  const system=channelPlanPrompt(channel,false);
+  const evidence=`${brandContext(client)}\nFocus: this week's most valuable ${channel==="seo"?"SEO":"paid ads"} actions.\nSelected-period evidence:\n${JSON.stringify(facts).slice(0,22000)}`;
   const parsed=channelPlanSchema.parse(await aiJson(system,evidence,2600));
-  const kept=parsed.items.filter(i=>!belowEvidenceFloor(`${i.title} ${i.brief}`)&&i.tool);
+  const kept=parsed.items.filter(i=>!belowEvidenceFloor(`${i.title} ${i.brief}`)&&(channel!=="seo"||i.tool));
   if(!kept.length)return 0;
-  await db.insert(contentIdeas).values(kept.map(item=>({clientId:client.id,type:"channel_opportunity",title:item.title,brief:item.brief,keywords:item.keywords??[],status:"new" as const,data:{channel:"seo",kind:"opportunity",period:current,source:"ai",autopilotWeek:week,...ideaTarget(item),analysis:{version:RULESET_VERSION,system,evidence,checks:REVIEW_RULES.filter(r=>r.channel==="seo"&&r.kind!=="Performance alert").map(r=>r.id)}}})));
+  await db.insert(contentIdeas).values(kept.map(item=>({clientId:client.id,type:"channel_opportunity",title:item.title,brief:item.brief,keywords:item.keywords??[],status:"new" as const,data:{channel,kind:"opportunity",period:current,source:"ai",autopilotWeek:week,...ideaTarget(item),analysis:{version:RULESET_VERSION,system,evidence,checks:REVIEW_RULES.filter(r=>r.channel===channel&&r.kind!=="Performance alert").map(r=>r.id)}}})));
   return kept.length;
 }
