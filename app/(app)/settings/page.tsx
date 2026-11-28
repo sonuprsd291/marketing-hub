@@ -1,4 +1,5 @@
 import {db,clients} from "@/lib/db";
+import { Select } from "@/components/select";
 import { autoPrice } from "@/lib/ai-prices";
 import { AiUsageCard } from "@/components/ai-usage-card";
 import {isEcommerce,reportingFor} from "@/lib/client-reporting";
@@ -143,7 +144,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
               <Field label="Type"><select name="preset" defaultValue={p.preset} className="input">{Object.entries(AI_PRESETS).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</select></Field></div>
               <div><label htmlFor={`key-${p.id}`} className="label">API key</label><PasswordInput id={`key-${p.id}`} name="apiKey" autoComplete="new-password" placeholder={p.apiKey?"Key saved — leave blank to keep":"Paste the API key"}/></div>
               <Field label="API base URL"><input name="baseUrl" type="url" defaultValue={p.baseUrl} className="input"/></Field>
-              <Field label="Model" hint={aiModels[p.id]?.length?`${aiModels[p.id].length} models loaded. Pick from the list or type a name.`:"Press “Load models” to list what this key can use, or type the exact model name."}><input name="model" list={`models-${p.id}`} defaultValue={p.model} required className="input"/><datalist id={`models-${p.id}`}>{(aiModels[p.id]??[]).map(m=><option key={m} value={m}/>)}</datalist></Field>
+              <Field label="Model" hint={aiModels[p.id]?.length?`${aiModels[p.id].length} models loaded. Click to search the list, or type a name and choose “Use”.`:"Press “Load models” to list what this key can use, or type the exact model name and choose “Use”."}><Select aria-label={`Model for ${p.label}`} name="model" required searchable allowCustom defaultValue={p.model}>{[...new Set([p.model,...(aiModels[p.id]??[])])].filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</Select></Field>
               <div className="grid gap-3 sm:grid-cols-3"><Field label="Cost"><select name="tier" defaultValue={p.tier} className="input"><option value="free">Free (tried first)</option><option value="paid">Paid (fallback only)</option></select></Field>
               <Field label="Priority" hint="Lower is tried first."><input type="number" name="priority" min={1} max={99} defaultValue={p.priority} className="input"/></Field>
               <label className="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" name="enabled" defaultChecked={p.enabled}/> Enabled</label></div>
