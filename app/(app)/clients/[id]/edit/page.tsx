@@ -2,6 +2,7 @@ import {requirePermission} from "@/lib/auth";
 import { getClientOr404, type SP } from "@/lib/queries";
 import { PageHeader, Flash, Card, Badge } from "@/components/ui";
 import { ClientForm } from "@/components/client-form";
+import { ClientIntakeCard } from "@/components/client-intake-card";
 import { SubmitButton } from "@/components/client-widgets";
 import Link from "@/components/client-link";
 import { deleteClient } from "../../../actions";
@@ -15,6 +16,7 @@ import { websiteTypeLabel } from "@/lib/website-type";
 import { servicesOf, servicesLabel } from "@/lib/client-services";
 
 const NAV: [string, string, string][] = [
+  ["onboarding", "Onboarding form", "Client details"],
   ["business", "Business", "Client details"],
   ["ai-profile", "AI profile", "Client details"],
   ["reporting", "Reporting", "Client details"],
@@ -61,6 +63,7 @@ export default async function EditClientPage({ params, searchParams }: { params:
           </div>
         </nav>
         <div className="min-w-0 space-y-12">
+          <ClientIntakeCard client={c} />
           <ClientForm client={c} />
           <SiteConnections clientId={c.id} connections={conns} websiteType={c.websiteType} />
           {seo && <OnpageRoutes clientId={c.id} connections={conns} repo={repo} websiteType={c.websiteType} />}
