@@ -5,6 +5,7 @@ import { getSeoAutopilot } from "@/lib/onpage/autopilot-settings";
 import { healthScore, changeResults } from "@/lib/onpage/scores";
 import { Card, Badge } from "@/components/ui";
 import { Steps, withCurrent } from "@/components/steps";
+import { ThisWeek } from "@/components/this-week";
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000);
 const tone = (n: number) => (n >= 80 ? "text-emerald-700" : n >= 50 ? "text-amber-700" : "text-red-700");
@@ -26,9 +27,10 @@ export async function SeoHome({ clients }: { clients: Client[] }) {
   const moving = changes.filter((c) => ["approved", "queued", "live", "manual"].includes(c.status)).length;
   const verified = changes.filter((c) => c.status === "verified").length;
   const results = changeResults(changes);
-  const on = autopilot ? (["technical", "ctr", "refresh", "articles", "gmb"] as const).filter((k) => autopilot[k]).length : null;
+  const JOBS = ["technical", "ctr", "refresh", "links", "products", "articles", "ideas", "gmb"] as const;
+  const on = autopilot ? JOBS.filter((k) => autopilot[k]).length : null;
   const steps = withCurrent([
-    { title: "Autopilot prepares", text: "Every Monday: fixes, rewrites, refresh, posts", href: `/seo/approvals${q}#autopilot`, count: on === null ? undefined : on ? `${on}/5 on` : undefined },
+    { title: "Autopilot prepares", text: "Every Monday: fixes, rewrites, links, products, articles", href: `/seo/approvals${q}#autopilot`, count: on === null ? undefined : on ? `${on}/${JOBS.length} on` : undefined },
     { title: "You approve", text: "Before → after, edit, approve", href: `/seo/approvals${q}`, count: waiting },
     { title: "It goes live", text: "Plugin, Shopify or pull request", href: `/seo/changes${q}`, count: moving },
     { title: "Verified", text: "Checked on the live page", href: `/seo/changes${q}${q ? "&" : "?"}status=done`, count: verified || undefined },
@@ -36,6 +38,7 @@ export async function SeoHome({ clients }: { clients: Client[] }) {
   ], [on === null ? waiting + moving + verified > 0 : on > 0, waiting === 0 && (verified + moving) > 0, moving === 0 && verified > 0, verified > 0 && moving === 0, results.pages > 0]);
   return (
     <div className="mb-6 space-y-4">
+      {one && <ThisWeek clientId={one.id} />}
       <Steps steps={steps} label="Your weekly SEO flow" />
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <Card title="Technical health">
@@ -63,7 +66,7 @@ export async function SeoHome({ clients }: { clients: Client[] }) {
       <Card>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm">
           <span className="font-medium text-gray-900">Weekly autopilot</span>
-          {on === null ? <span className="text-gray-600">Choose a client to see its settings.</span> : <Badge tone={on ? "green" : "gray"}>{on ? `${on} of 5 jobs on` : "Off"}</Badge>}
+          {on === null ? <span className="text-gray-600">Choose a client to see its settings.</span> : <Badge tone={on ? "green" : "gray"}>{on ? `${on} of ${JOBS.length} jobs on` : "Off"}</Badge>}
           <Link href={`/seo/approvals${q}#autopilot`} className="text-blue-700 hover:underline">Settings</Link>
           <span className="hidden h-4 w-px bg-gray-200 md:block" />
           <span className="text-gray-500">Tools:</span>

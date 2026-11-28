@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { db, clients, seoIssues } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { auditSite, auditGoogle, auditBing } from "@/lib/tech-audit";
+import { queueFixAll } from "@/lib/tech-fix-queue";
 import { planFix, setIssueStatus, submitUrlsToBing, submitSitemapToGoogle, applyMetaToSite, fixImageAlt, issueWithClient } from "@/lib/tech-fix";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
@@ -70,4 +71,15 @@ export async function submitSitemaps(fd: FormData) {
   try { await submitSitemapToGoogle(c); out.push("Sitemap submitted to Google."); } catch (e) { out.push(text(e)); }
   try { await submitUrlsToBing(c, (sitemapList(c.sitemapUrl).length ? sitemapList(c.sitemapUrl) : [new URL(c.website ?? "").origin + "/sitemap.xml"])); out.push("Sitemap sent to Bing."); } catch (e) { out.push(text(e)); }
   done(c.id, { ok: out.join(" ") });
+}
+
+/** "Fix all": queue every open fixable issue (or one group); the worker prepares them every 15 minutes. */
+export async function queueAllFixes(fd: FormData) {
+  await requirePermission("edit_content");
+  const c = await client(fd);
+  const kind = field(fd, "kind") || undefined, source = field(fd, "source") || undefined;
+  try {
+    const n = await queueFixAll(c.id, { kind, source });
+    done(c.id, n ? { ok: `${n} issue${n === 1 ? "" : "s"} queued. Fixes are prepared every 15 minutes (titles and descriptions 8 pages at a time) and land in To approve, or go further if Technical fixes is set to auto-approve / auto go-live.` } : { error: "Nothing fixable is open." });
+  } catch (e) { done(c.id, { error: text(e) }); }
 }

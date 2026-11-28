@@ -1,5 +1,6 @@
 import 'server-only';
 import {proposeChange} from './onpage/changes';
+import {advanceChanges} from './autopilot-advance';
 import {safeFetch} from './safe-fetch';
 import {and,eq,gte,lt} from 'drizzle-orm';
 import {db,clients,contentIdeas,ctrAutomations,ctrAutoRuns,type Client} from './db';
@@ -63,8 +64,10 @@ export async function runCtrAutomation(now=new Date()){
     const best=result.variants[0];
     if(best){
      const reason=`CTR Rewriter (automatic): option 1 of 3, target keyword “${result.targetKeyword}”. ${best.reason}`.slice(0,900);
-     let sent=0;
-     for(const [field,value] of [['title',best.title],['meta',best.description]] as const){try{await proposeChange({clientId:client.id,url:result.page,field,after:value,reason,source:'ctr',sourceId:idea.id});sent++;}catch{}}
+     let sent=0;const made=[];
+     for(const [field,value] of [['title',best.title],['meta',best.description]] as const){try{made.push(await proposeChange({clientId:client.id,url:result.page,field,after:value,reason,source:'ctr',sourceId:idea.id}));sent++;}catch{}}
+     // Autopilot switches: leave in To approve, approve and hold, or send live.
+     await advanceChanges(client,'ctr',made).catch(()=>{});
      if(sent)await db.update(contentIdeas).set({status:'approved',data:{...idea.data,selected:{title:best.title,description:best.description,index:0,reviewedAt:new Date().toISOString(),auto:true},sentToApprovalsAt:new Date().toISOString()}}).where(eq(contentIdeas.id,idea.id));
     }
     return {generated:1,errors:[] as string[]};

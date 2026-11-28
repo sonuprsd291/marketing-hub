@@ -51,3 +51,31 @@ test('product pages are found and their search listings checked', () => {
   const issues = productIssues(p, [p, { ...p, url: 'v' }]);
   assert.ok(issues.includes('Title very short')); assert.ok(issues.includes('No meta description')); assert.ok(issues.includes('Same title as another product')); assert.ok(issues.includes('1 image without alt text'));
 });
+
+import { altFromFilename, imagesWithoutAlt, altWithoutAi, altFromContext } from '../lib/alt-text.ts';
+import { shouldAutoUndo, parseAutopilot, modeName } from '../lib/seo-autopilot-policy.ts';
+test('alt text from meaningful file names; camera numbers, hashes and stock ids are rejected', () => {
+  assert.equal(altFromFilename('https://x.com/wp-content/uploads/2025/01/gable-top-carton-500ml-300x200.jpg'), 'Gable top carton 500ml');
+  assert.equal(altFromFilename('/files/Rose_Bath_Soap_400x.webp?v=12'), 'Rose bath soap');
+  assert.equal(altFromFilename('https://x.com/IMG_20240512_123456.jpg'), null);
+  assert.equal(altFromFilename('https://x.com/DSC0042.png'), null);
+  assert.equal(altFromFilename('https://x.com/WhatsApp-Image-2024-05-01-at-10.32.11-AM.jpeg'), null);
+  assert.equal(altFromFilename('https://x.com/a8f3c9d2e1b4.jpg'), null);
+  assert.equal(altFromFilename('https://x.com/pexels-photo-1234567.jpeg'), null);
+  assert.equal(altFromFilename('https://x.com/laptopScreenReplacement.png'), 'Laptop screen replacement');
+});
+test('images without alt keep their clues: caption first, then title, then file name; heading as last resort', () => {
+  const html = '<h2>Our cartons</h2><figure><img src="/u/IMG_1.jpg"><figcaption>Branded 500 ml carton</figcaption></figure><img src="/u/x.jpg" alt="ok"><img src="/u/oil-carton-1l.jpg"><img src="/u/DSC9.jpg">';
+  const imgs = imagesWithoutAlt(html, 'https://s.com/p');
+  assert.equal(imgs.length, 3); assert.equal(imgs[0].heading, 'Our cartons');
+  assert.equal(altWithoutAi(imgs[0]), 'Branded 500 ml carton');
+  assert.equal(altWithoutAi(imgs[1]), 'Oil carton 1l');
+  assert.equal(altWithoutAi(imgs[2]), null);
+  assert.equal(altFromContext(imgs[2], 'Cartons | Gable Top Pak'), 'Our cartons');
+});
+test('automatic go-live is undone only on a real drop', () => {
+  assert.equal(shouldAutoUndo({ clicks: 100 }, { clicks: 69 }), true);
+  assert.equal(shouldAutoUndo({ clicks: 100 }, { clicks: 75 }), false);
+  assert.equal(shouldAutoUndo({ clicks: 10 }, { clicks: 0 }), false);
+  assert.equal(modeName(parseAutopilot('{"modes":{"links":{"approve":true}}}').modes.links), 'approve');
+});

@@ -13,6 +13,8 @@ import { OnpageApprovals } from "@/components/onpage";
 import { SeoAutopilotPanel } from "@/components/seo-autopilot-panel";
 import { Steps, withCurrent } from "@/components/steps";
 import { approveDraft, rejectDraft, approveArticle, rejectArticle } from "@/app/(app)/approvals/actions";
+import { releaseOnpage, rejectOnpage } from "@/app/(app)/onpage/actions";
+import { FIELDS, ROUTE_LABEL } from "@/lib/onpage/fields";
 
 const TOOL: Record<ApprovalKind, string> = { article: "/seo/article-drafting", refresh: "/seo/content-refresh", ctr: "/seo/ctr-rewriter", gmb: "/seo/gmb", technical: "/seo/technical" };
 const excerpt = (s: string, n = 600) => { const t = s.replace(/^#+\s*/gm, "").replace(/[*_`>]/g, "").replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
@@ -21,7 +23,8 @@ const excerpt = (s: string, n = 600) => { const t = s.replace(/^#+\s*/gm, "").re
 export async function ApprovalsView({ searchParams, base = "/seo/approvals", embedded = false }: { searchParams: SP; base?: string; embedded?: boolean }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
-  const [items, list, changes] = await Promise.all([pendingApprovals(client?.id), db.select().from(clients).where(eq(clients.active, true)), listChanges(client?.id ?? null, ["draft", "failed"], 300)]);
+  const [items, list, changes, approvedRows] = await Promise.all([pendingApprovals(client?.id), db.select().from(clients).where(eq(clients.active, true)), listChanges(client?.id ?? null, ["draft", "failed"], 300), listChanges(client?.id ?? null, ["approved"], 300)]);
+  const held = approvedRows.filter((r) => r.applied.held);
   const names = new Map(list.map((c) => [c.id, c.name]));
   const back = `${base}${client ? `?client=${client.id}` : ""}${embedded ? `${client ? "&" : "?"}tab=website` : ""}`;
   const ideaIds = items.filter((i) => i.source === "idea").map((i) => i.id), articleIds = items.filter((i) => i.source === "article").map((i) => i.id);
@@ -31,7 +34,7 @@ export async function ApprovalsView({ searchParams, base = "/seo/approvals", emb
   ]);
   const idea = new Map(ideas.map((i) => [i.id, i])), article = new Map(articles.map((a) => [a.id, a]));
   const scoped = client ? list.filter((c) => c.id === client.id) : list;
-  const total = changes.length + items.length;
+  const total = changes.length + items.length + held.length;
   const recent = await listChanges(client?.id ?? null, ["approved", "queued", "live", "manual", "verified"], 300);
   const moving = recent.filter((r) => r.status !== "verified").length, verifiedN = recent.filter((r) => r.status === "verified").length;
   const q = client ? `?client=${client.id}` : "";
@@ -50,6 +53,22 @@ export async function ApprovalsView({ searchParams, base = "/seo/approvals", emb
       <Flash sp={sp} />
       <Steps steps={steps} /></>}
       {!total && <Card className="mb-6"><Empty title="You're all caught up">Nothing is waiting. The autopilot fills this list every Monday; you can also send items here from Technical, Content and the CTR rewriter.</Empty></Card>}
+
+      {held.length > 0 && (
+        <Card id="ready-to-go-live" title={`Approved by autopilot · ready to go live (${held.length})`} className="mb-6">
+          <p className="mb-4 text-sm text-gray-600">These were approved automatically (Auto-approve is on). Nothing has changed on the website yet. Press Go live to publish, or Reject.</p>
+          {[...new Set(held.map((h) => h.clientId))].map((cid) => { const rows = held.filter((h) => h.clientId === cid); return <div key={cid} className="mb-4">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-semibold text-slate-900">{names.get(cid) ?? "Client"} · {rows.length} change{rows.length === 1 ? "" : "s"}</span>
+              <form action={releaseOnpage}><input type="hidden" name="clientId" value={cid} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn-primary btn-sm" permission="publish_content" pendingText="Sending…" confirm={`Publish all ${rows.length} approved changes on the website?`}>Go live all ({rows.length})</SubmitButton></form></div>
+            <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">{rows.map((h) => <li key={h.id} className="flex flex-wrap items-center gap-3 p-3 text-sm">
+              <Badge tone="blue">{FIELDS[h.field].label}</Badge><a href={h.url} target="_blank" rel="noreferrer" className="link max-w-[260px] truncate">{h.url.replace(/^https?:\/\/[^/]+/, "") || "/"}</a>
+              <span className="min-w-0 flex-1 truncate text-slate-600" title={h.field === "content" ? "" : h.after}>{h.field === "content" ? h.reason.split("\n")[0] : <>→ {h.after}</>}</span>
+              <span className="text-xs text-slate-400">{ROUTE_LABEL[h.route ?? "manual"]}</span>
+              <form action={releaseOnpage}><input type="hidden" name="id" value={h.id} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" permission="publish_content" pendingText="…">Go live</SubmitButton></form>
+              <form action={rejectOnpage}><input type="hidden" name="id" value={h.id} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="…">Reject</SubmitButton></form>
+            </li>)}</ul></div>; })}
+        </Card>
+      )}
 
       {changes.length > 0 && (
         <Card id="website-changes" title={`Website changes (${changes.length})`} className="mb-6">

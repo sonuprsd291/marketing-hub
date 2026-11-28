@@ -3,9 +3,13 @@ import assert from "node:assert/strict";
 import { parseAutopilot, autopilotReady, approvalKind, failMarkerKey, digestMarkerKey, autopilotKey } from "../lib/seo-autopilot-policy.ts";
 
 test("autopilot is off unless explicitly enabled", () => {
-  assert.deepEqual(parseAutopilot(null), { refresh: false, gmb: false, technical: false });
-  assert.deepEqual(parseAutopilot("not json"), { refresh: false, gmb: false, technical: false });
-  assert.deepEqual(parseAutopilot('{"refresh":"yes","gmb":true}'), { refresh: false, gmb: true, technical: false });
+  const off = { approve: false, live: false }, modes = { technical: off, ctr: off, refresh: off, articles: off, links: off, products: off };
+  const base = { refresh: false, gmb: false, technical: false, links: false, products: false, ideas: false, modes };
+  assert.deepEqual(parseAutopilot(null), base);
+  assert.deepEqual(parseAutopilot("not json"), base);
+  assert.deepEqual(parseAutopilot('{"refresh":"yes","gmb":true}'), { ...base, gmb: true });
+  // Auto go-live always includes auto-approve.
+  assert.deepEqual(parseAutopilot('{"modes":{"ctr":{"live":true}}}').modes.ctr, { approve: true, live: true });
 });
 test("weekly run waits for Monday 09:00 and may catch up later in the week", () => {
   assert.equal(autopilotReady("2026-11-16", "2026-11-16", 8), false);

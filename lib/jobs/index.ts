@@ -1,5 +1,6 @@
 import {runEditorial} from "../editorial";
 import {runSeoAutopilot} from "../seo-autopilot";
+import {runFixQueues} from "../tech-fix-queue";
 import {runOnpageJobs} from "../onpage/changes";
 import { reportDue, reportingFor } from "../client-reporting";
 import { and, eq, gt } from "drizzle-orm";
@@ -9,6 +10,7 @@ import { runAlerts } from "./alerts";
 import { generateReport, sendReport } from "./reports";
 import { generateContentIdeas } from "./content";
 import { measureOutcomes, measureChangeOutcomes } from "../seo-outcomes";
+import { autoUndoCheck } from "../autopilot-advance";
 import { emailSeoDigest } from "../seo-digest";
 import { emailPaidDigest } from "../paid-digest";
 import { cleanupMedia } from "../media";
@@ -71,6 +73,7 @@ export async function runJob(name: JobName) {
       const r=await runEditorial();
       let onpage="";
       try{const n=await runOnpageJobs();if(n.length)onpage=` On-page: ${n.join("; ")}.`;}catch(e){onpage=` On-page checks failed: ${e instanceof Error?e.message:String(e)}.`;}
+      try{const q=await runFixQueues();if(q)onpage+=` Fix queue: ${q} change${q===1?"":"s"} prepared.`;}catch{onpage+=" Fix queue could not run.";}
       try{const a=await runSeoAutopilot();return {status:a.errors.length?"partial" as const:r.status,message:`${r.message}. Autopilot: ${a.generated} weekly draft${a.generated===1?"":"s"} ready for approval${a.errors.length?`. ${a.errors.join("; ")}`:""}${onpage}`};}
       catch{return {status:"partial" as const,message:`${r.message}. Autopilot could not run.${onpage}`};}
     });
@@ -93,6 +96,8 @@ export async function runJob(name: JobName) {
         await measureSocialOutcomes().catch((e) => failures.push(`social outcomes: ${e instanceof Error ? e.message : e}`));
         await measureOutcomes().catch((e) => failures.push(`outcomes: ${e instanceof Error ? e.message : e}`));
         await measureChangeOutcomes().catch((e) => failures.push(`on-page results: ${e instanceof Error ? e.message : e}`));
+        // Undo automatic go-live changes whose page lost 30%+ clicks in the next 14 days.
+        await autoUndoCheck().catch((e) => failures.push(`auto-undo: ${e instanceof Error ? e.message : e}`));
         await emailAlertDigest(newAlerts).catch((e) => failures.push(`alert email: ${e.message}`));
         return {
           status: failures.length ? "partial" : "success",

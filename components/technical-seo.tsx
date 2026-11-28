@@ -6,7 +6,8 @@ import { getBingKey } from "@/lib/service-config";
 import { KIND_ADVICE, KIND_LABEL } from "@/lib/tech-rules";
 import { PageHeader, Card, Badge, Empty, Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
-import { scanTechnical, planIssue, markIssue, resubmitBing, submitFixedToBing, submitSitemaps } from "@/app/(app)/seo/technical-actions/actions";
+import { scanTechnical, planIssue, markIssue, resubmitBing, submitFixedToBing, submitSitemaps, queueAllFixes } from "@/app/(app)/seo/technical-actions/actions";
+import { fixQueue } from "@/lib/tech-fix-queue";
 import { sendIssueToApprovals, sendGroupToApprovals } from "@/app/(app)/onpage/actions";
 import { PROPOSABLE } from "@/lib/onpage/proposals";
 import { Steps, withCurrent } from "@/components/steps";
@@ -34,6 +35,8 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
   for (const i of open) by.set(`${i.source}:${i.kind}`, [...(by.get(`${i.source}:${i.kind}`) ?? []), i]);
   const groups = [...by].sort((a, b) => Math.min(...a[1].map((i) => "high medium low".indexOf(i.severity))) - Math.min(...b[1].map((i) => "high medium low".indexOf(i.severity))) || b[1].length - a[1].length);
   const hid = <input type="hidden" name="clientId" value={client.id} />;
+  const queued = new Set(await fixQueue(client.id));
+  const fixable = issues.filter((i) => i.status === "open" && PROPOSABLE.includes(i.kind)).length;
   const last = issues.reduce<Date | null>((m, i) => (!m || i.lastSeen > m ? i.lastSeen : m), null);
   const scanAge = daysSince(last);
   const changes = await db.select({ status: seoChanges.status }).from(seoChanges).where(and(eq(seoChanges.clientId, client.id), eq(seoChanges.source, "technical")));
@@ -49,7 +52,7 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
   return (
     <>
       <PageHeader title="Technical SEO" description={`${client.name} · Website crawl, Google Search Console and Bing Webmaster in one place. Scans are read-only. Fixes happen only when you press a button, or from Approvals.`}
-        actions={<form action={scanTechnical} className="flex gap-2">{hid}<input type="hidden" name="scope" value="all" /><SubmitButton className="btn btn-primary" pendingText="Scanning… this can take a few minutes">Scan everything</SubmitButton></form>} />
+        actions={<div className="flex flex-wrap gap-2"><form action={scanTechnical}>{hid}<input type="hidden" name="scope" value="all" /><SubmitButton className="btn" pendingText="Scanning… this can take a few minutes">Scan everything</SubmitButton></form>{fixable > 0 && <form action={queueAllFixes}>{hid}<SubmitButton className="btn btn-primary" pendingText="Queuing…">Fix all {fixable} issues automatically</SubmitButton></form>}</div>} />
       <Flash sp={sp} />
       {scanAge !== null && scanAge > 7 && <div role="note" className="setup-notice"><span><strong>This scan is {scanAge} days old.</strong> Issues you fixed since then still show as open.</span><form action={scanTechnical}>{hid}<input type="hidden" name="scope" value="all" /><SubmitButton className="btn btn-sm" pendingText="Scanning…">Scan now</SubmitButton></form></div>}
       <Steps steps={steps} />
@@ -74,7 +77,7 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
             <details key={key} className="rounded-xl border border-gray-200 bg-white p-4" open={rows.some((r) => r.severity === "high") && groups.length < 6}>
               <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm"><Badge tone={tone[top.severity as keyof typeof tone] ?? "gray"}>{top.severity}</Badge><Badge tone="blue">{SOURCE[source as keyof typeof SOURCE]}</Badge><span className="font-medium text-gray-900">{KIND_LABEL[kind] ?? top.title}</span><span className="text-gray-500">· {rows.length} page{rows.length === 1 ? "" : "s"}</span></summary>
               {KIND_ADVICE[kind] && <p className="mt-2 text-xs text-gray-600">{KIND_ADVICE[kind]}</p>}
-              {PROPOSABLE.includes(kind) && rows.some((r) => r.status === "open") && <form action={sendGroupToApprovals} className="mt-2">{hid}<input type="hidden" name="source" value={source} /><input type="hidden" name="kind" value={kind} /><input type="hidden" name="back" value={`/seo/technical?client=${client.id}`} /><SubmitButton className="btn btn-sm" pendingText="Writing fixes… (up to a few minutes)">Send {Math.min(10, rows.filter((r) => r.status === "open").length)} to approvals</SubmitButton></form>}
+              {PROPOSABLE.includes(kind) && rows.some((r) => r.status === "open") && <div className="mt-2 flex flex-wrap items-center gap-2"><form action={sendGroupToApprovals} className="">{hid}<input type="hidden" name="source" value={source} /><input type="hidden" name="kind" value={kind} /><input type="hidden" name="back" value={`/seo/technical?client=${client.id}`} /><SubmitButton className="btn btn-sm" pendingText="Writing fixes… (up to a few minutes)">Send {Math.min(10, rows.filter((r) => r.status === "open").length)} to approvals</SubmitButton></form><form action={queueAllFixes}>{hid}<input type="hidden" name="source" value={source} /><input type="hidden" name="kind" value={kind} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Queuing…">Fix all {rows.filter((r) => r.status === "open").length} automatically</SubmitButton></form>{rows.some((r) => queued.has(r.id)) && <span className="text-xs text-amber-700">{rows.filter((r) => queued.has(r.id)).length} queued · prepared every 15 min</span>}</div>}
               <ul className="mt-3 divide-y divide-gray-100">
                 {rows.slice(0, 40).map((i) => {
                   const fix = i.fix as { steps?: string[]; title?: string; description?: string; redirectTo?: string; applied?: { at: string } };

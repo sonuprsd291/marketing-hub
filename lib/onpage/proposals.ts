@@ -8,9 +8,11 @@ import { splitRefresh } from "./refresh-split";
 import { aiJson, brandContext } from "../ai";
 import { safeFetch } from "../safe-fetch";
 import { planFix, issueWithClient } from "../tech-fix";
+import { readPageSnippet } from "../ctr-automation";
 import { proposeChange } from "./changes";
 import { extractField, decode } from "./verify";
 import { parsePlan, PAGE_TYPE_LABEL, type BlocksPlan, type PageStructure } from "./blocks";
+import { imagesWithoutAlt, altWithoutAi, altFromContext } from "../alt-text";
 
 const TITLE = ["missing_title", "title_long", "title_short", "duplicate_title"];
 const META = ["missing_meta", "meta_long", "duplicate_meta"];
@@ -44,18 +46,25 @@ export async function proposeFromIssue(issueId: string) {
         `${brandContext(c)}\nURL: ${issue.url}\nTitle: ${title}\nCurrent H1: ${current || "(none)"}\nPage text: ${text}`, 300));
       ids.push((await proposeChange({ ...base, field: "h1", after: h1, before: current, reason: issue.title })).id);
     } else {
-      const imgs = [...html.matchAll(/<img\b[^>]*>/gi)].map((m) => m[0]).filter((t) => !/\balt\s*=\s*["'][^"']+["']/i.test(t))
-        .map((t) => /\b(?:data-src|src)\s*=\s*["']([^"']+)["']/i.exec(t)?.[1]).filter((s): s is string => Boolean(s) && !s!.startsWith("data:"))
-        .map((s) => new URL(s, issue.url).toString());
-      const uniq = [...new Set(imgs)].slice(0, 15);
-      if (!uniq.length) throw new Error("No images without alt text were found on the live page. Rescan to refresh this issue.");
-      const out = z.object({ alts: z.array(z.object({ i: z.number().int(), alt: z.string().max(125) })) }).parse(await aiJson<unknown>(
-        `Write concise, literal alt text (under 120 characters) for each image from its file name and the page topic. Do not start with "image of". Use "" for decorative images (icons, spacers, logos repeated in the header). Never invent brands, people or claims. Output JSON {"alts":[{"i":index,"alt":"..."}]}.`,
-        `${brandContext(c)}\nPage: ${title}\nTopic text: ${text.slice(0, 800)}\nImages:\n${uniq.map((u, i) => `${i}: ${decodeURIComponent(new URL(u).pathname.split("/").pop() ?? "")}`).join("\n")}`, 1500));
-      for (const a of out.alts) {
-        const src = uniq[a.i];
-        if (!src || a.alt.trim().length < 3) continue;
-        try { ids.push((await proposeChange({ ...base, field: "alt", after: a.alt, before: "", target: { src }, reason: "Image has no alt text" })).id); } catch { /* skip one bad image */ }
+      // 1) Clues already on the page: caption, title attribute or a meaningful file name ("gable-top-carton-500ml.jpg").
+      // 2) Only images with none of those go to the AI, with their nearby heading and text. 3) No AI: use the heading they sit under.
+      const imgs = imagesWithoutAlt(html, issue.url, 30);
+      if (!imgs.length) throw new Error("No images without alt text were found on the live page. Rescan to refresh this issue.");
+      const alts = new Map<string, { alt: string; how: string }>();
+      for (const i of imgs) { const a = altWithoutAi(i); if (a) alts.set(i.src, { alt: a, how: i.caption && a === i.caption ? "from its caption" : i.title && a === i.title ? "from its title" : "from its file name" }); }
+      const unnamed = imgs.filter((i) => !alts.has(i.src));
+      if (unnamed.length) {
+        try {
+          const out = z.object({ alts: z.array(z.object({ i: z.number().int(), alt: z.string().max(125) })) }).parse(await aiJson<unknown>(
+            `Write concise, literal alt text (under 120 characters) for each image, using the heading it sits under, any nearby text and the page topic. Describe what the image most likely shows for a reader of this page. Do not start with "image of". Use "" only for clearly decorative images (icons, spacers, dividers). Never invent brands, people or claims. Output JSON {"alts":[{"i":index,"alt":"..."}]}.`,
+            `${brandContext(c)}\nPage: ${title}\nTopic text: ${text.slice(0, 600)}\nImages:\n${unnamed.map((u, i) => `${i}: file "${decodeURIComponent(new URL(u.src).pathname.split("/").pop() ?? "")}" · under heading "${u.heading}" · nearby text "${u.near.slice(0, 120)}"`).join("\n")}`, 1800));
+          for (const a of out.alts) { const u = unnamed[a.i]; if (u && a.alt.trim().length >= 3) alts.set(u.src, { alt: a.alt.trim(), how: "written from the page context" }); }
+        } catch {
+          for (const u of unnamed) { const a = altFromContext(u, title); if (a) alts.set(u.src, { alt: a, how: "from the heading it sits under (AI unavailable)" }); }
+        }
+      }
+      for (const [src, a] of alts) {
+        try { ids.push((await proposeChange({ ...base, field: "alt", after: a.alt, before: "", target: { src }, reason: `Image has no alt text. Suggested ${a.how}.` })).id); } catch { /* skip one bad image */ }
       }
       if (!ids.length) throw new Error("No useful alt text could be written (the images look decorative).");
     }
@@ -102,3 +111,48 @@ export async function proposeRefresh(ideaId: string) {
   await db.update(contentIdeas).set({ status: "approved", data: { ...idea.data, changeId: ch.id, sentToApprovalsAt: new Date().toISOString() } }).where(eq(contentIdeas.id, idea.id));
   return ch;
 }
+
+/**
+ * Titles and meta descriptions for many pages at once: one AI call per 8 pages instead of one per issue,
+ * and every page in the batch gets its own wording (fixes "duplicate title/description" groups properly).
+ */
+export async function proposeTitleMetaBatch(issueIds: string[]) {
+  const loaded = await Promise.all(issueIds.map((id) => issueWithClient(id).catch(() => null)));
+  const ok = loaded.filter((x): x is NonNullable<typeof x> => x !== null && (TITLE.includes(x.issue.kind) || META.includes(x.issue.kind)));
+  if (!ok.length) return { made: 0, done: [] as string[], failed: issueIds };
+  const c = ok[0].c;
+  const byUrl = new Map<string, { title: boolean; meta: boolean; issues: typeof ok }>();
+  for (const x of ok) { if (x.c.id !== c.id) continue; const e = byUrl.get(x.issue.url) ?? { title: false, meta: false, issues: [] }; e.title ||= TITLE.includes(x.issue.kind); e.meta ||= META.includes(x.issue.kind); e.issues.push(x); byUrl.set(x.issue.url, e); }
+  let made = 0;
+  const done: string[] = [], failed: string[] = [];
+  const urls = [...byUrl.keys()];
+  for (let i = 0; i < urls.length; i += 8) {
+    const chunk = urls.slice(i, i + 8);
+    const pages = await Promise.all(chunk.map(async (u) => { try { const s = await readPageSnippet(c, u); return { url: u, title: s.title, meta: s.description, text: s.text.slice(0, 700) }; } catch { return null; } }));
+    const readable = pages.filter((p): p is NonNullable<typeof p> => p !== null);
+    for (const u of chunk) if (!readable.some((p) => p.url === u)) failed.push(...byUrl.get(u)!.issues.map((x) => x.issue.id));
+    if (!readable.length) continue;
+    let out: { pages: { i: number; title?: string; meta?: string }[] };
+    try {
+      out = z.object({ pages: z.array(z.object({ i: z.number().int(), title: z.string().max(80).optional(), meta: z.string().max(200).optional() })) }).parse(await aiJson<unknown>(
+        `You fix search listings. For each page write what is asked: "title" (max 60 characters, the page's own topic first, its main search phrase naturally, brand at the end only if it fits) and/or "meta" (140–155 characters: what the page offers, one concrete detail from its text, a soft call to action). Every page must get DIFFERENT wording from the others, even when they are similar. Use only facts from the page text and brand context; follow its compliance and "avoid" rules. Output JSON {"pages":[{"i":index,"title":"...","meta":"..."}]}.`,
+        `${brandContext(c)}\nPages:\n${readable.map((p, n) => JSON.stringify({ i: n, url: p.url, need: [byUrl.get(p.url)!.title && "title", byUrl.get(p.url)!.meta && "meta"].filter(Boolean), currentTitle: p.title, currentMeta: p.meta, text: p.text })).join("\n")}`, 2600));
+    } catch { for (const p of readable) failed.push(...byUrl.get(p.url)!.issues.map((x) => x.issue.id)); continue; }
+    for (const [n, p] of readable.entries()) {
+      const want = byUrl.get(p.url)!, r = out.pages.find((x) => x.i === n), ids: string[] = [];
+      const reason = want.issues.map((x) => x.issue.title).join("; ");
+      for (const [field, value, before] of [["title", want.title ? r?.title : undefined, p.title], ["meta", want.meta ? r?.meta : undefined, p.meta]] as const) {
+        if (!value?.trim()) continue;
+        try { ids.push((await proposeChange({ clientId: c.id, url: p.url, field, after: value.trim(), before, reason, source: "technical", sourceId: want.issues[0].issue.id })).id); } catch { /* same as now */ }
+      }
+      made += ids.length;
+      for (const x of want.issues) {
+        if (!ids.length) { failed.push(x.issue.id); continue; }
+        await db.update(seoIssues).set({ status: "awaiting_approval", fix: { ...x.issue.fix, proposed: { at: new Date().toISOString(), changeIds: ids } } }).where(eq(seoIssues.id, x.issue.id));
+        done.push(x.issue.id);
+      }
+    }
+  }
+  return { made, done, failed };
+}
+export const isTitleMeta = (kind: string) => TITLE.includes(kind) || META.includes(kind);

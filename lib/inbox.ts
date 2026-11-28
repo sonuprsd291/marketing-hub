@@ -1,4 +1,4 @@
-import { and, count, eq, inArray } from "drizzle-orm";
+import { and, count, eq, inArray, or, sql } from "drizzle-orm";
 import { db, reports, socialPosts, contentIdeas, seoChanges } from "@/lib/db";
 import { channelCondition } from "@/lib/channel-data";
 import { pendingApprovals } from "@/lib/seo-autopilot";
@@ -27,7 +27,7 @@ export async function inboxCounts(ids: string[] | null) {
   const scope = ids ? (ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]) : null;
   const [approvals, drafts, rep, seoIdeas, paidIdeas, socialIdeas, posts] = await Promise.all([
     pendingApprovals().then((rows) => rows.map((r) => ({ clientId: r.clientId, n: 1 }))).catch(() => [] as Row[]),
-    db.select({ clientId: seoChanges.clientId, n: count() }).from(seoChanges).where(and(eq(seoChanges.status, "draft"), (scope ? inArray(seoChanges.clientId, scope) : undefined))).groupBy(seoChanges.clientId).catch(() => [] as Row[]),
+    db.select({ clientId: seoChanges.clientId, n: count() }).from(seoChanges).where(and(or(eq(seoChanges.status, "draft"), and(eq(seoChanges.status, "approved"), sql`${seoChanges.applied} ? 'held'`)), (scope ? inArray(seoChanges.clientId, scope) : undefined))).groupBy(seoChanges.clientId).catch(() => [] as Row[]),
     db.select({ clientId: reports.clientId, n: count() }).from(reports).where(and(eq(reports.status, "draft"), (scope ? inArray(reports.clientId, scope) : undefined))).groupBy(reports.clientId),
     db.select({ clientId: contentIdeas.clientId, n: count() }).from(contentIdeas).where(and(channelCondition("seo"), eq(contentIdeas.status, "new"), (scope ? inArray(contentIdeas.clientId, scope) : undefined))).groupBy(contentIdeas.clientId),
     db.select({ clientId: contentIdeas.clientId, n: count() }).from(contentIdeas).where(and(channelCondition("paid"), eq(contentIdeas.status, "new"), (scope ? inArray(contentIdeas.clientId, scope) : undefined))).groupBy(contentIdeas.clientId),

@@ -1,15 +1,30 @@
 /** Pure rules for the weekly SEO autopilot. No database or network access here. */
-export type AutopilotConfig = { refresh: boolean; gmb: boolean; technical: boolean };
-export const AUTOPILOT_OFF: AutopilotConfig = { refresh: false, gmb: false, technical: false };
+/** Jobs whose results can change a website: each has its own Auto-approve / Auto go-live switches. */
+export const AUTO_JOBS = ["technical", "ctr", "refresh", "articles", "links", "products"] as const;
+export type AutoJob = (typeof AUTO_JOBS)[number];
+export type JobMode = { approve: boolean; live: boolean };
+/** review = waits in To approve (default) · approve = approved automatically, you press Go live · live = goes live by itself. */
+export type ModeName = "review" | "approve" | "live";
+export type AutopilotConfig = { refresh: boolean; gmb: boolean; technical: boolean; links: boolean; products: boolean; ideas: boolean; modes: Record<AutoJob, JobMode> };
+const NO_MODES = Object.fromEntries(AUTO_JOBS.map((j) => [j, { approve: false, live: false }])) as Record<AutoJob, JobMode>;
+export const AUTOPILOT_OFF: AutopilotConfig = { refresh: false, gmb: false, technical: false, links: false, products: false, ideas: false, modes: NO_MODES };
 export const AUTOPILOT_TZ = "Asia/Kolkata";
 export const AUTOPILOT_START_HOUR = 9;
 export const autopilotKey = (clientId: string) => `seo_autopilot:${clientId}`;
+/** Auto go-live always includes auto-approve. */
+export const cleanMode = (m: Partial<JobMode> | undefined): JobMode => ({ approve: m?.approve === true || m?.live === true, live: m?.live === true });
+export const modeName = (m: JobMode): ModeName => (m.live ? "live" : m.approve ? "approve" : "review");
 export function parseAutopilot(raw: string | null | undefined): AutopilotConfig {
   try {
     const v = JSON.parse(raw ?? "{}") as Partial<AutopilotConfig>;
-    return { refresh: v.refresh === true, gmb: v.gmb === true, technical: v.technical === true };
+    const modes = Object.fromEntries(AUTO_JOBS.map((j) => [j, cleanMode(v.modes?.[j])])) as Record<AutoJob, JobMode>;
+    return { refresh: v.refresh === true, gmb: v.gmb === true, technical: v.technical === true, links: v.links === true, products: v.products === true, ideas: v.ideas === true, modes };
   } catch { return AUTOPILOT_OFF; }
 }
+
+/** Safety net for automatic go-live: undo when the page lost 30%+ clicks in the 14 days after (needs 20+ clicks before to judge). */
+export const AUTO_UNDO_DROP = 0.3, AUTO_UNDO_MIN_CLICKS = 20;
+export const shouldAutoUndo = (before: { clicks: number }, after: { clicks: number }) => before.clicks >= AUTO_UNDO_MIN_CLICKS && after.clicks <= before.clicks * (1 - AUTO_UNDO_DROP);
 /** Weekly runs start Monday 09:00 India time and may catch up any later day in that week. */
 export function autopilotReady(day: string, week: string, hour: number) {
   return day !== week || hour >= AUTOPILOT_START_HOUR;

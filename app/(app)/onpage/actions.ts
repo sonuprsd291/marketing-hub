@@ -4,13 +4,14 @@ import { z } from "zod";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db, seoChanges, seoIssues, contentIdeas, clients } from "@/lib/db";
-import { saveSeoAutopilot } from "@/lib/onpage/autopilot-settings";
+import { saveSeoAutopilot, type SeoAutopilot } from "@/lib/onpage/autopilot-settings";
+import { AUTO_JOBS } from "@/lib/seo-autopilot-policy";
 import { requirePermission } from "@/lib/auth";
 import { getConnection, refreshWpPlugin, wordpressFor } from "@/lib/site-connections";
 import { pluginVersion, updateUrl } from "@/lib/wp-plugin";
 import { olderThan } from "@/lib/onpage/changes";
 import { saveRepo, removeRepo } from "@/lib/onpage/repos";
-import { approveChange, rejectChange, reopenChange, rollbackChange, verifyChange, flushRepo, proposeChange, notifySearchEngines, saveWordpressParts } from "@/lib/onpage/changes";
+import { approveChange, releaseChange, listChanges, rejectChange, reopenChange, rollbackChange, verifyChange, flushRepo, proposeChange, notifySearchEngines, saveWordpressParts } from "@/lib/onpage/changes";
 import { proposeFromIssue, proposeRefresh } from "@/lib/onpage/proposals";
 import { ROUTE_LABEL } from "@/lib/onpage/fields";
 import { editPlan, parsePlan, planMarkdown, type PageBlock } from "@/lib/onpage/blocks";
@@ -98,6 +99,20 @@ export async function approveOnpage(fd: FormData) {
       : r.status === "live" ? { ok: "Approved and sent to the website. It will be verified once the page cache refreshes." }
       : r.status === "queued" ? { ok: r.applied.prUrl ? "Approved and added to a GitHub pull request." : "Approved. It will be added to this week's GitHub pull request within 15 minutes." }
       : { ok: `Approved as a manual task (${ROUTE_LABEL.manual}). Make the change on the website; it is marked verified when the page shows it.` };
+  } catch (e) { msg = { error: text(e) }; }
+  back(fd, msg);
+}
+
+/** Go live for changes the autopilot approved and held. One id, or every held change for a client (ids omitted). */
+export async function releaseOnpage(fd: FormData) {
+  const user = await requirePermission("publish_content");
+  let msg: { ok?: string; error?: string };
+  try {
+    const id = field(fd, "id");
+    const ids = id ? [z.uuid().parse(id)] : (await listChanges(z.uuid().parse(field(fd, "clientId")), ["approved"], 100)).filter((r) => r.applied.held).map((r) => r.id);
+    let ok = 0, failed = 0;
+    for (const x of ids) { try { const r = await releaseChange(x, user.email); if (r.status === "failed") failed++; else ok++; } catch { failed++; } }
+    msg = failed ? { error: `${ok} sent live, ${failed} could not be sent. See History & results.` } : { ok: `${ok} change${ok === 1 ? "" : "s"} sent to the website.` };
   } catch (e) { msg = { error: text(e) }; }
   back(fd, msg);
 }
@@ -243,8 +258,10 @@ export async function saveSeoAutopilotSettings(fd: FormData) {
     const c = await db.query.clients.findFirst({ where: eq(clients.id, z.uuid().parse(field(fd, "clientId"))) });
     if (!c) throw new Error("Client not found.");
     const on = (k: string) => fd.get(k) === "on";
-    await saveSeoAutopilot(c, { technical: on("technical"), ctr: on("ctr"), ctrPages: Number(field(fd, "ctrPages") || 2), refresh: on("refresh"), articles: on("articles"), gmb: on("gmb") });
-    msg = { ok: `Autopilot saved for ${c.name}. Every Monday from 9:00 its work lands in To approve; nothing goes live without you.` };
+    const modes = Object.fromEntries(AUTO_JOBS.map((j) => [j, { approve: on(`${j}_approve`), live: on(`${j}_live`) }])) as SeoAutopilot["modes"];
+    await saveSeoAutopilot(c, { technical: on("technical"), ctr: on("ctr"), ctrPages: Number(field(fd, "ctrPages") || 2), refresh: on("refresh"), articles: on("articles"), gmb: on("gmb"), links: on("links"), products: on("products"), ideas: on("ideas"), modes });
+    const live = AUTO_JOBS.filter((j) => modes[j].live && on(j === "technical" ? "technical" : j)).length;
+    msg = { ok: `Autopilot saved for ${c.name}. Runs every Monday from 9:00.${live ? ` ${live} job${live === 1 ? " goes" : "s go"} live automatically; a change is undone if its page loses 30%+ clicks in the next 14 days.` : " Nothing goes live without you."}` };
   } catch (e) { msg = { error: text(e) }; }
   back(fd, msg, "/seo/approvals");
 }

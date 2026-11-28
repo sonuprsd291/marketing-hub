@@ -13,6 +13,8 @@ import {runCtrAutomation} from './ctr-automation';
 import {gscQuery} from './integrations/google';
 import {findCoverage,coveredQueries,type PageQuery} from './cannibalization';
 import {z} from 'zod';
+import {getSetting} from './settings';
+import {autopilotKey,parseAutopilot} from './seo-autopilot-policy';
 import {fetchSitemapUrls,rankLinkCandidates,tokens} from './sitemap';
 
 export async function editorialEvidence(c:Client,now=new Date()){
@@ -77,7 +79,7 @@ export async function deliverEditorial(entry:EditorialEntry){
  const [claimed]=await db.update(editorialEntries).set({status:'delivering',updatedAt:new Date()}).where(and(eq(editorialEntries.id,entry.id),eq(editorialEntries.clientId,entry.clientId),eq(editorialEntries.status,'scheduled'))).returning();
  if(!claimed)return false;
  try{
- const result=await sendArticle(claimed.clientId,claimed.provider!,{title:claimed.title,html:articleToHtml(claimed.article),summary:String(claimed.data.metaDescription??''),tags:claimed.keywords,publish:false,blogId:claimed.blogId??undefined,brief:claimed.brief,duplicateReview:review});
+ const result=await sendArticle(claimed.clientId,claimed.provider!,{title:claimed.title,html:articleToHtml(claimed.article),summary:String(claimed.data.metaDescription??''),tags:claimed.keywords,publish:claimed.data.autoPublish===true,blogId:claimed.blogId??undefined,brief:claimed.brief,duplicateReview:review});
  await db.update(editorialEntries).set({status:'delivered',error:null,data:{...claimed.data,remote:{...result,provider:claimed.provider,at:new Date().toISOString()}},updatedAt:new Date()}).where(eq(editorialEntries.id,claimed.id));
  return true;
  }catch{
@@ -107,7 +109,7 @@ export async function runEditorial(now=new Date()){
  const topics=await discoverEditorial(client,monday(day),config.focus,1,occurrence);
  const topic=topics[0];if(!topic)throw new Error('No topic generated.');
  await db.transaction(async tx=>{
- await tx.update(editorialEntries).set({title:topic.title,brief:topic.brief,keywords:topic.keywords,scheduledAt:scheduledInstant(day,config.time,config.timezone),provider:config.provider,blogId:config.blogId,data:{...topic.data,timezone:config.timezone,autoDeliver:config.deliver},status:'planned',updatedAt:now}).where(eq(editorialEntries.id,reserved.id));
+ await tx.update(editorialEntries).set({title:topic.title,brief:topic.brief,keywords:topic.keywords,scheduledAt:scheduledInstant(day,config.time,config.timezone),provider:config.provider,blogId:config.blogId,data:{...topic.data,timezone:config.timezone,autoDeliver:config.deliver,autoPublish:config.deliver&&parseAutopilot(await getSetting(autopilotKey(client.id))).modes.articles.live},status:'planned',updatedAt:now}).where(eq(editorialEntries.id,reserved.id));
  await tx.delete(editorialEntries).where(eq(editorialEntries.id,topic.id));
  });
  }catch(e){await db.update(editorialEntries).set({status:'error',error:`Automatic topic discovery failed (${editorialError(e).slice(0,160)}). Add a topic manually or retry discovery.`,updatedAt:now}).where(eq(editorialEntries.id,reserved.id));throw e;}

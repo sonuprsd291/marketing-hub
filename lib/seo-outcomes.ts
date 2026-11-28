@@ -4,7 +4,7 @@ import { db, clients, contentIdeas, seoChanges } from "./db";
 import { gscQuery } from "./integrations/google";
 import { judgeOutcome, outcomeWindows, type PageStats } from "./seo-outcome-math";
 
-async function pageStats(site: string, page: string, w: { start: string; end: string }): Promise<PageStats> {
+export async function pageStats(site: string, page: string, w: { start: string; end: string }): Promise<PageStats> {
   const rows = await gscQuery(site, {
     startDate: w.start, endDate: w.end, dimensions: ["page"], rowLimit: 1,
     dimensionFilterGroups: [{ groupType: "and", filters: [{ dimension: "page", operator: "equals", expression: page }] }],

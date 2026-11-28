@@ -11,7 +11,7 @@ import { selectedRange } from "./date-range";
 import { channelConfig, type Channel } from "./channel-navigation";
 import { belowEvidenceFloor } from "./evidence-floor";
 import { channelPlanPrompt, RULESET_VERSION, REVIEW_RULES } from "./opportunity-rules";
-export const channelPlanSchema=z.object({items:z.array(z.object({title:z.string().min(3).max(180),brief:z.string().min(10).max(5000),keywords:z.array(z.string().max(100)).max(12).optional()})).min(1).max(6)});
+export const channelPlanSchema=z.object({items:z.array(z.object({title:z.string().min(3).max(180),brief:z.string().min(10).max(5000),keywords:z.array(z.string().max(100)).max(12).optional(),page:z.string().max(600).optional(),tool:z.enum(["ctr","refresh","article","links","technical"]).optional().catch(undefined)})).min(1).max(6)});
 export async function generateChannelPlan(fd:FormData,tasks=false):Promise<never> {
   await requirePermission("edit_content");
   let message:{ok?:string;error?:string}={};
@@ -30,7 +30,7 @@ export async function generateChannelPlan(fd:FormData,tasks=false):Promise<never
     const kept=parsed.items.filter(i=>!belowEvidenceFloor(`${i.title} ${i.brief}`));
     if(!kept.length)throw new Error("The AI only found changes based on very small numbers (under 10 clicks or 100 impressions), so nothing was saved. Try a longer date range.");
     const result={items:kept};
-    await db.insert(contentIdeas).values(result.items.map(item=>({clientId:client.id,type:tasks?"channel_task":"channel_opportunity",title:item.title,brief:item.brief,keywords:item.keywords??[],status:tasks?"approved":"new",data:{channel:type,kind:tasks?"task":"opportunity",period:current,source:"ai",analysis:{version:RULESET_VERSION,system,evidence,checks:REVIEW_RULES.filter(r=>r.channel===type&&r.kind!=="Performance alert").map(r=>r.id)}}})));
+    await db.insert(contentIdeas).values(result.items.map(item=>({clientId:client.id,type:tasks?"channel_task":"channel_opportunity",title:item.title,brief:item.brief,keywords:item.keywords??[],status:tasks?"approved":"new",data:{channel:type,kind:tasks?"task":"opportunity",period:current,source:"ai",...ideaTarget(item),analysis:{version:RULESET_VERSION,system,evidence,checks:REVIEW_RULES.filter(r=>r.channel===type&&r.kind!=="Performance alert").map(r=>r.id)}}})));
     message={ok:`${result.items.length} AI ${tasks?"tasks added to your queue":"opportunities saved for review"}.`};
   }catch(error){message={error:error instanceof Error?error.message:"AI generation failed. Try again."};}
   const fallback=`${channelConfig(type).root}/${tasks?"tasks":"opportunities"}`;
@@ -40,4 +40,27 @@ export async function generateChannelPlan(fd:FormData,tasks=false):Promise<never
   url.searchParams.delete("ok");url.searchParams.delete("error");
   if(message.ok)url.searchParams.set("ok",message.ok);if(message.error)url.searchParams.set("error",message.error.slice(0,350));
   revalidatePath("/","layout");redirect(url.pathname+url.search);
+}
+
+/** The page and tool an SEO idea points at (only real URLs are kept). */
+export function ideaTarget(item:{page?:string;tool?:string}):{page?:string;tool?:string}{
+  const page=item.page&&/^https?:\/\//.test(item.page)?item.page:undefined;
+  return {...(page?{page}:{}),...(item.tool?{tool:item.tool}:{})};
+}
+
+/** Weekly autopilot: 3–5 SEO ideas from this week's data, each tied to a page and the tool that fixes it. No form, no redirect. */
+export async function weeklySeoIdeas(client:typeof clients.$inferSelect,week:string){
+  const end=new Date();end.setDate(end.getDate()-3);
+  const iso=(d:Date)=>d.toISOString().slice(0,10);
+  const start=new Date(end);start.setDate(start.getDate()-27);
+  const pend=new Date(start);pend.setDate(pend.getDate()-1);const pstart=new Date(pend);pstart.setDate(pstart.getDate()-27);
+  const current={start:iso(start),end:iso(end)},previous={start:iso(pstart),end:iso(pend)};
+  const facts=await analysisFacts(client,"seo",current,previous);
+  const system=channelPlanPrompt("seo",false);
+  const evidence=`${brandContext(client)}\nFocus: this week's most valuable SEO actions.\nSelected-period evidence:\n${JSON.stringify(facts).slice(0,22000)}`;
+  const parsed=channelPlanSchema.parse(await aiJson(system,evidence,2600));
+  const kept=parsed.items.filter(i=>!belowEvidenceFloor(`${i.title} ${i.brief}`)&&i.tool);
+  if(!kept.length)return 0;
+  await db.insert(contentIdeas).values(kept.map(item=>({clientId:client.id,type:"channel_opportunity",title:item.title,brief:item.brief,keywords:item.keywords??[],status:"new" as const,data:{channel:"seo",kind:"opportunity",period:current,source:"ai",autopilotWeek:week,...ideaTarget(item),analysis:{version:RULESET_VERSION,system,evidence,checks:REVIEW_RULES.filter(r=>r.channel==="seo"&&r.kind!=="Performance alert").map(r=>r.id)}}})));
+  return kept.length;
 }

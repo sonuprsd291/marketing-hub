@@ -9,7 +9,12 @@ import { refreshCandidates } from "./refresh-candidates";
 import { buildRefreshDraft, buildGmbDraft } from "./content-drafts";
 import { auditSite, auditGoogle, auditBing } from "./tech-audit";
 import { sendEmail } from "./email";
-import { PROPOSABLE, proposeFromIssue, proposeRefresh } from "./onpage/proposals";
+import { proposeRefresh } from "./onpage/proposals";
+import { advanceChanges } from "./autopilot-advance";
+import { queueFixAll } from "./tech-fix-queue";
+import { scanInternalLinks, sendLinks, isSent } from "./internal-links";
+import { auditProducts, writeProductFixes } from "./product-seo";
+import { weeklySeoIdeas } from "./channel-plans";
 import { AUTOPILOT_TZ, autopilotKey, autopilotReady, parseAutopilot, failMarkerKey, digestMarkerKey, GMB_WEEKLY_BRIEF, approvalKind, APPROVAL_LABEL, type AutopilotConfig, type ApprovalKind } from "./seo-autopilot-policy";
 
 export async function getAutopilot(clientId: string): Promise<AutopilotConfig> { return parseAutopilot(await getSetting(autopilotKey(clientId))); }
@@ -40,24 +45,34 @@ async function technicalWeekly(c: Client) {
   return true;
 }
 
-const FIXES_PER_WEEK = 15, FIXES_PER_TICK = 4;
-/** After the weekly scan: the AI writes fixes for open issues, a few per worker tick, into Approvals. Returns true when the week's quota is done. */
-async function technicalFixes(c: Client, week: string) {
-  const key = `seo_autopilot_fixcount:${c.id}:${week}`;
-  const done = Number((await getSetting(key)) ?? 0);
-  const severity = { high: 0, medium: 1, low: 2 } as Record<string, number>;
-  const open = (await db.select().from(seoIssues).where(and(eq(seoIssues.clientId, c.id), eq(seoIssues.status, "open"))))
-    .filter((i) => PROPOSABLE.includes(i.kind) && (i.fix as { autopilotSkipped?: string }).autopilotSkipped !== week).sort((x, y) => (severity[x.severity] ?? 3) - (severity[y.severity] ?? 3));
-  let made = 0;
-  for (const issue of open.slice(0, Math.min(FIXES_PER_TICK, FIXES_PER_WEEK - done))) {
-    try { made += await proposeFromIssue(issue.id); } catch { await db.update(seoIssues).set({ fix: { ...issue.fix, autopilotSkipped: week } }).where(eq(seoIssues.id, issue.id)); }
-  }
-  const total = done + Math.max(made, open.length ? 1 : 0);
-  await setSetting(key, String(total));
-  return { made, finished: total >= FIXES_PER_WEEK || open.length <= FIXES_PER_TICK };
+/** After the weekly scan: every open fixable issue goes into the fix queue, which the worker clears over the following runs. */
+async function technicalFixes(c: Client) {
+  const n = await queueFixAll(c.id);
+  return { made: n, finished: true };
 }
 
 async function hourIn(now: Date) { return Number(new Intl.DateTimeFormat("en-GB", { timeZone: AUTOPILOT_TZ, hour: "2-digit", hour12: false }).format(now)) % 24; }
+
+/** Weekly: rescan for internal-link opportunities and send the best 5 new ones (per the job's approve / go-live switches). */
+async function linksWeekly(c: Client) {
+  const scan = await scanInternalLinks(c);
+  const fresh = scan.items.filter((i) => !isSent(scan, i)).slice(0, 5).map((i) => i.id);
+  if (!fresh.length) return false;
+  const r = await sendLinks(c, fresh);
+  await advanceChanges(c, "links", r.rows);
+  return r.rows.length > 0;
+}
+
+/** Weekly (Shopify / WooCommerce): recheck products and write fixes for the 10 busiest products with problems. */
+async function productsWeekly(c: Client) {
+  if (!["shopify", "woocommerce"].includes(c.websiteType ?? "")) return false;
+  const audit = await auditProducts(c, 40); // smaller weekly batch keeps one worker run short
+  const todo = audit.rows.filter((r) => r.issues.length && !r.sentAt).slice(0, 10).map((r) => r.url);
+  if (!todo.length) return false;
+  const r = await writeProductFixes(c, todo);
+  await advanceChanges(c, "products", r.rows);
+  return r.made > 0;
+}
 
 async function refreshWeekly(c: Client, day: string, week: string) {
   const end = shiftDay(day, -3), start = shiftDay(end, -27);
@@ -72,7 +87,8 @@ async function refreshWeekly(c: Client, day: string, week: string) {
   if (!item) return false;
   const idea = await buildRefreshDraft(c, current, item, { automation: true, autopilotWeek: week, autopilotKind: "refresh" });
   // Goes straight to Approvals as an update of the existing page; if that fails the draft stays in Content Refresh.
-  await proposeRefresh(idea.id).catch(() => {});
+  const ch = await proposeRefresh(idea.id).catch(() => null);
+  if (ch) await advanceChanges(c, "refresh", [ch]).catch(() => {});
   return true;
 }
 
@@ -84,11 +100,11 @@ export async function runSeoAutopilot(now = new Date()) {
   const day = localDay(now, AUTOPILOT_TZ), week = monday(day);
   if (!autopilotReady(day, week, await hourIn(now))) return { generated: 0, errors: [] as string[] };
   const list = await db.select().from(clients).where(eq(clients.active, true));
-  const todo: { c: Client; kind: "refresh" | "gmb" | "technical" | "fixes" }[] = [];
+  const todo: { c: Client; kind: "refresh" | "gmb" | "technical" | "fixes" | "links" | "products" | "ideas" }[] = [];
   for (const c of list) {
     if (!offers(c, "seo")) continue; // SEO isn't a service for this client
     const cfg = await getAutopilot(c.id);
-    for (const kind of ["technical", "fixes", "refresh", "gmb"] as const) {
+    for (const kind of ["technical", "fixes", "refresh", "links", "products", "ideas", "gmb"] as const) {
       const on = kind === "fixes" ? cfg.technical : cfg[kind];
       if (!on || (await getSetting(failMarkerKey(c.id, kind, week)))) continue;
       if (kind === "fixes" && !(await getSetting(failMarkerKey(c.id, "technical", week)))) continue; // scan first
@@ -100,11 +116,14 @@ export async function runSeoAutopilot(now = new Date()) {
   try {
     let made = false;
     if (kind === "fixes") {
-      const r = await technicalFixes(c, week);
+      const r = await technicalFixes(c);
       if (!r.finished) return { generated: r.made, errors: [] as string[] };
       made = r.made > 0;
     } else if (kind === "technical") made = await technicalWeekly(c);
     else if (kind === "refresh") made = c.gscSiteUrl ? await refreshWeekly(c, day, week) : false;
+    else if (kind === "links") made = c.gscSiteUrl ? await linksWeekly(c) : false;
+    else if (kind === "products") made = (await isConfigured.ai()) ? await productsWeekly(c) : false;
+    else if (kind === "ideas") made = c.gscSiteUrl && (await isConfigured.ai()) ? (await weeklySeoIdeas(c, week)) > 0 : false;
     else {
       if (!(await getSetting(`gmb_profile:${c.id}`))) made = false;
       else { await buildGmbDraft(c, { start: shiftDay(day, -27), end: day }, "post", GMB_WEEKLY_BRIEF, { automation: true, autopilotWeek: week, autopilotKind: "gmb" }); made = true; }

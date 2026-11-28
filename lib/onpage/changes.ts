@@ -106,6 +106,24 @@ export async function approveChange(id: string, by: string, editedAfter?: string
   return goLive(row, c);
 }
 
+/** Approved, but held until someone presses Go live (the autopilot's "auto-approve" setting). Nothing touches the website. */
+export async function holdChange(id: string, by: string) {
+  const { ch, c } = await load(id);
+  if (ch.status !== "draft") throw new Error("This change is not waiting for approval.");
+  const route = pickRoute(await routeContext(c), ch.field, ch.before, ch.after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url);
+  return save(id, { route, status: "approved", approvedAt: new Date(), approvedBy: by, error: null, applied: { ...ch.applied, held: true } });
+}
+
+/** Sends a held (approved) change to the website. */
+export async function releaseChange(id: string, by: string) {
+  const { ch, c } = await load(id);
+  if (ch.status !== "approved" || !ch.applied.held) throw new Error("This change is not waiting to go live.");
+  const applied = { ...ch.applied };
+  delete applied.held;
+  const row = await save(id, { applied, approvedBy: ch.approvedBy ? `${ch.approvedBy}, released by ${by}` : by });
+  return goLive(row, c);
+}
+
 async function goLive(ch: SeoChange, c: Client): Promise<SeoChange> {
   if (ch.route === "manual" || !ch.route) return save(ch.id, { status: "manual", error: null });
   if (ch.route === "github") {
@@ -116,7 +134,7 @@ async function goLive(ch: SeoChange, c: Client): Promise<SeoChange> {
   }
   try {
     const applied = ch.route === "wordpress" ? await applyWordpress(c, ch, ch.after) : await applyShopify(c, ch, ch.after);
-    const row = await save(ch.id, { status: "live", applied: { ...applied, at: new Date().toISOString() }, appliedAt: new Date(), error: null });
+    const row = await save(ch.id, { status: "live", applied: { ...ch.applied, ...applied, at: new Date().toISOString() }, appliedAt: new Date(), error: null });
     return (await verifyChange(row).catch(() => row)) ?? row;
   } catch (e) {
     if (e instanceof ManualReason) return save(ch.id, { status: "manual", route: "manual", error: e.message });
@@ -126,7 +144,7 @@ async function goLive(ch: SeoChange, c: Client): Promise<SeoChange> {
 
 export async function rejectChange(id: string, by = "") {
   const { ch } = await load(id);
-  if (!["draft", "failed", "manual"].includes(ch.status)) throw new Error("Only waiting changes can be rejected.");
+  if (!["draft", "failed", "manual"].includes(ch.status) && !(ch.status === "approved" && ch.applied.held)) throw new Error("Only waiting changes can be rejected.");
   return save(id, { status: "rejected", applied: { ...ch.applied, rejectedBy: by, rejectedAt: new Date().toISOString() } });
 }
 

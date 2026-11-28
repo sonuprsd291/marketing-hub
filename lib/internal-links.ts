@@ -7,6 +7,7 @@ import { getSetting, setSetting } from "./settings";
 import { sameSite } from "./sitemap";
 import { linkTargets, ideasForSource, pageBody, linkPhrase, samePage, type LinkIdea } from "./internal-links-math";
 import { proposeChange, routeContext, wpPageStructure } from "./onpage/changes";
+import type { SeoChange } from "./db";
 import { pickRoute } from "./onpage/fields";
 import { pageTypeOf, type BlockEdit, type BlocksPlan } from "./onpage/blocks";
 
@@ -72,7 +73,7 @@ export async function sendLinks(c: Client, ids: string[]) {
   for (const i of chosen) bySource.set(i.source, [...(bySource.get(i.source) ?? []), i]);
   const ctx = await routeContext(c);
   let auto = 0, manual = 0;
-  const notes: string[] = [];
+  const notes: string[] = [], rowsOut: SeoChange[] = [];
   for (const [source, links] of bySource) {
     const list = links.map((l) => `- Link “${l.anchor}” → ${l.target}\n  Where: ${l.snippet}`).join("\n");
     const reason = `Internal links: ${links.length} new link${links.length === 1 ? "" : "s"} from this page to pages Google already shows for these searches (positions ${links.map((l) => l.position).join(", ")}). Links pass authority and help Google understand what each page is about.\n\n${list}`;
@@ -95,17 +96,17 @@ export async function sendLinks(c: Client, ids: string[]) {
       } else if ("reason" in st) notes.push(st.reason);
     }
     if (plan) {
-      await proposeChange({ clientId: c.id, url: source, field: "content", after: JSON.stringify(plan), before: plan.edits.map((e) => e.before.replace(/<[^>]+>/g, "")).join("\n\n"), target, reason, source: "internal_links" });
+      rowsOut.push(await proposeChange({ clientId: c.id, url: source, field: "content", after: JSON.stringify(plan), before: plan.edits.map((e) => e.before.replace(/<[^>]+>/g, "")).join("\n\n"), target, reason, source: "internal_links" }));
       auto++;
     } else {
       const after = links.map((l) => `<p>${l.snippet.replace(/</g, "&lt;").replace(l.anchor, `<a href="${l.target}">${l.anchor}</a>`)}</p>`).join("\n");
-      await proposeChange({ clientId: c.id, url: source, field: "content", after, before: links.map((l) => l.snippet).join("\n\n"), target, reason: `${reason}\n\nManual update: add each link by hand in the page editor so the design stays as it is.`, source: "internal_links" });
+      rowsOut.push(await proposeChange({ clientId: c.id, url: source, field: "content", after, before: links.map((l) => l.snippet).join("\n\n"), target, reason: `${reason}\n\nManual update: add each link by hand in the page editor so the design stays as it is.`, source: "internal_links" }));
       manual++;
     }
   }
   s.sent = [...new Set([...s.sent, ...chosen.map((i) => i.id)])];
   await saveScan(c.id, s);
-  return { auto, manual, notes: [...new Set(notes)] };
+  return { auto, manual, notes: [...new Set(notes)], rows: rowsOut };
 }
 
 export const isSent = (s: LinkScan, i: LinkIdea) => s.sent.includes(i.id) || s.dismissed.includes(i.id);

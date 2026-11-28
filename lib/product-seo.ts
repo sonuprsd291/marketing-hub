@@ -7,6 +7,7 @@ import { getSetting, setSetting } from "./settings";
 import { fetchSitemapUrls } from "./sitemap";
 import { aiJson, brandContext } from "./ai";
 import { proposeChange } from "./onpage/changes";
+import type { SeoChange } from "./db";
 import { productUrls, readProduct, productIssues, productPriority, type ProductRow } from "./product-seo-math";
 import { samePage } from "./internal-links-math";
 
@@ -58,21 +59,21 @@ export async function writeProductFixes(c: Client, urls: string[]) {
   const user = [`Brand context:\n${brandContext(c)}`, "", "Products:", ...chosen.map((r) => JSON.stringify({ url: r.url, currentTitle: r.title, currentMeta: r.meta, h1: r.h1, searchQueries: r.queries, imagesWithoutAlt: r.images.filter((i) => !i.alt).slice(0, 4).map((i) => i.src) }))].join("\n");
   const out = await aiJson<AiOut>(system, user, 4000, { timeoutMs: 120000 });
   let made = 0;
-  const failed: string[] = [];
+  const failed: string[] = [], rowsOut: SeoChange[] = [];
   for (const r of chosen) {
     const p = out.products?.find((x) => samePage(x.url, r.url));
     if (!p) { failed.push(r.url); continue; }
     const why = `Product SEO: ${r.issues.join("; ") || "clearer search listing"}.${r.queries.length ? ` Searches for this page: ${r.queries.join(", ")}.` : ""}`;
-    const tries: Promise<unknown>[] = [];
+    const tries: Promise<SeoChange>[] = [];
     const title = p.title?.trim().slice(0, 70), meta = p.meta?.trim().slice(0, 320);
     if (title && title !== r.title) tries.push(proposeChange({ clientId: c.id, url: r.url, field: "title", after: title, before: r.title, reason: why, source: "product_seo" }));
     if (meta && meta !== r.meta) tries.push(proposeChange({ clientId: c.id, url: r.url, field: "meta", after: meta, before: r.meta, reason: why, source: "product_seo" }));
     for (const a of p.alts ?? []) if (a.alt?.trim() && r.images.some((i) => i.src === a.src && !i.alt)) tries.push(proposeChange({ clientId: c.id, url: r.url, field: "alt", after: a.alt.trim().slice(0, 250), before: "", target: { src: a.src }, reason: `${why} Image had no alt text.`, source: "product_seo" }));
     const results = await Promise.allSettled(tries);
-    made += results.filter((x) => x.status === "fulfilled").length;
+    for (const x of results) if (x.status === "fulfilled") { made++; rowsOut.push(x.value); }
     const row = audit.rows.find((x) => x.url === r.url);
     if (row) row.sentAt = new Date().toISOString();
   }
   await saveAudit(c.id, audit);
-  return { made, products: chosen.length - failed.length, failed };
+  return { made, products: chosen.length - failed.length, failed, rows: rowsOut };
 }
