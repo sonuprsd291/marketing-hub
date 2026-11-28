@@ -2,7 +2,7 @@
 /**
  * Plugin Name: DBS SEO Connector
  * Description: Lets DBS Marketing Hub apply approved on-page SEO fixes (titles, meta descriptions, H1s, image alt text, canonical, indexing, schema, social tags and 301 redirects). Works with Yoast SEO, Rank Math and SEOPress, or on its own.
- * Version: 1.1.0
+ * Version: 1.2.0
  * Requires at least: 5.9
  * Requires PHP: 7.4
  * Author: Marketing With DBS
@@ -11,7 +11,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('DBS_SEO_VERSION', '1.1.0');
+define('DBS_SEO_VERSION', '1.2.0');
 
 /* ─── Which SEO plugin stores the fields ─────────────────────────── */
 
@@ -210,6 +210,14 @@ function dbs_seo_apply(WP_REST_Request $req) {
 			$post = get_post($id);
 			$text = sanitize_text_field($value);
 			if ($text === '') return new WP_Error('dbs_seo_value', 'The heading cannot be empty.', array('status' => 400));
+			$builder = dbs_seo_page_builder($id);
+			if ($builder === 'Elementor') {
+				$r = dbs_seo_elementor_h1($id, $text, $target);
+				if (is_wp_error($r)) return $r;
+				dbs_seo_purge($id);
+				return array('before' => $r['before'], 'object' => array_merge($obj, array('elementor' => $r['restore'])), 'engine' => $engine);
+			}
+			if ($builder) return new WP_Error('dbs_seo_builder', 'This page is built with ' . $builder . '. Change the main heading to H1 in ' . $builder . '.', array('status' => 409));
 			if (preg_match('/<h1\b([^>]*)>([\s\S]*?)<\/h1>/i', $post->post_content, $m)) {
 				$before = trim(wp_strip_all_tags($m[2]));
 				$content = preg_replace('/<h1\b([^>]*)>[\s\S]*?<\/h1>/i', '<h1$1>' . esc_html($text) . '</h1>', $post->post_content, 1);
@@ -270,6 +278,68 @@ function dbs_seo_page_builder($id) {
 	if (get_post_meta($id, 'ct_builder_shortcodes', true) || get_post_meta($id, '_ct_builder_json', true)) return 'Oxygen';
 	if (get_post_meta($id, '_wpb_vc_js_status', true) === 'true') return 'WPBakery';
 	return '';
+}
+
+/* ─── Elementor: headings live in the _elementor_data layout, not in post_content ─── */
+
+/** Heading-like widgets in document order: array of array('path' => [...indexes], 'type', 'size', 'text'). */
+function dbs_seo_elementor_headings($elements, $path = array(), &$out = array()) {
+	foreach ((array) $elements as $i => $el) {
+		if (!is_array($el)) continue;
+		$p = array_merge($path, array($i));
+		$type = isset($el['widgetType']) ? $el['widgetType'] : '';
+		if (isset($el['elType']) && $el['elType'] === 'widget' && in_array($type, array('heading', 'theme-post-title', 'theme-page-title'), true)) {
+			$st = isset($el['settings']) && is_array($el['settings']) ? $el['settings'] : array();
+			$size = !empty($st['header_size']) ? $st['header_size'] : ($type === 'heading' ? 'h2' : 'h1');
+			$out[] = array('path' => $p, 'id' => isset($el['id']) ? $el['id'] : '', 'type' => $type, 'size' => $size, 'raw' => isset($st['title']) ? (string) $st['title'] : '', 'text' => isset($st['title']) ? trim(wp_strip_all_tags($st['title'])) : '');
+		}
+		if (!empty($el['elements'])) dbs_seo_elementor_headings($el['elements'], array_merge($p, array('elements')), $out);
+	}
+	return $out;
+}
+
+function &dbs_seo_elementor_node(&$data, $path) {
+	$node = &$data;
+	foreach ($path as $k) $node = &$node[$k];
+	return $node;
+}
+
+/**
+ * Sets the page's H1 inside Elementor: changes the existing H1 widget's text, or turns the first heading into an H1.
+ * Styling is untouched. $target may carry 'element' + 'tag' to restore an earlier state (rollback).
+ * @return array|WP_Error  array('before' => old text, 'restore' => array('element' => id, 'tag' => old tag))
+ */
+function dbs_seo_elementor_h1($id, $text, $target) {
+	$raw = get_post_meta($id, '_elementor_data', true);
+	$data = is_array($raw) ? $raw : json_decode((string) $raw, true);
+	if (!is_array($data)) return new WP_Error('dbs_seo_elementor', 'The Elementor layout of this page could not be read.', array('status' => 409));
+	$all = dbs_seo_elementor_headings($data);
+	$pick = null;
+	if (!empty($target['element'])) { foreach ($all as $h) if ($h['id'] === $target['element']) { $pick = $h; break; } }
+	if (!$pick) foreach ($all as $h) if ($h['size'] === 'h1') { $pick = $h; break; }
+	if (!$pick) foreach ($all as $h) if ($h['type'] === 'heading') { $pick = $h; break; }
+	if (!$pick) return new WP_Error('dbs_seo_elementor', 'This Elementor page has no heading widget. Its heading may come from a Theme Builder template, which is shared by other pages; add an H1 heading in Elementor instead.', array('status' => 409));
+	$node = &dbs_seo_elementor_node($data, $pick['path']);
+	if (!isset($node['settings']) || !is_array($node['settings'])) $node['settings'] = array();
+	$restore = array('element' => $pick['id'], 'tag' => $pick['size'], 'raw' => $pick['raw']);
+	if ($pick['type'] === 'heading') {
+		// On rollback, put back the original formatting (e.g. bold words) when the text matches it.
+		$raw = isset($target['raw']) ? (string) $target['raw'] : '';
+		$node['settings']['title'] = $raw !== '' && trim(wp_strip_all_tags($raw)) === $text ? wp_kses_post($raw) : esc_html($text);
+	} else {
+		// Post/Page Title widgets show the WordPress title.
+		$post = get_post($id);
+		$pick['text'] = $post->post_title;
+		$r = wp_update_post(wp_slash(array('ID' => $id, 'post_title' => $text)), true);
+		if (is_wp_error($r)) return $r;
+	}
+	$node['settings']['header_size'] = !empty($target['tag']) && preg_match('/^(h[1-6]|div|span|p)$/', $target['tag']) ? $target['tag'] : 'h1';
+	unset($node);
+	update_post_meta($id, '_elementor_data', wp_slash(wp_json_encode($data)));
+	delete_post_meta($id, '_elementor_css');
+	delete_post_meta($id, '_elementor_element_cache');
+	if (class_exists('\\Elementor\\Plugin') && isset(\Elementor\Plugin::$instance->files_manager)) \Elementor\Plugin::$instance->files_manager->clear_cache();
+	return array('before' => $pick['text'], 'restore' => $restore);
 }
 
 /* ─── REST API (authenticated with a WordPress Application Password) ─ */

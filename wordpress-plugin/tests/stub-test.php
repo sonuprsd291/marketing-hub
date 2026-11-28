@@ -25,7 +25,7 @@ function wp_update_post($a, $e = false) { $a = array_map(function ($v) { return 
 function wp_slash($v) { return is_array($v) ? array_map('wp_slash', $v) : (is_string($v) ? addslashes($v) : $v); }
 function sanitize_text_field($s) { return trim(preg_replace('/\s+/', ' ', strip_tags($s))); }
 function esc_url_raw($s) { return $s; } function esc_html($s) { return htmlspecialchars($s, ENT_QUOTES); } function esc_attr($s) { return htmlspecialchars($s, ENT_QUOTES); }
-function wp_strip_all_tags($s) { return strip_tags($s); } function wp_kses_post($s) { return preg_replace('#<script[\s\S]*?</script>#i', '', $s); }
+function wp_strip_all_tags($s) { return strip_tags($s); } function wp_kses_post($s) { if (strpos($s, '<script') === false) return $s; return preg_replace('#<script[\s\S]*?</script>#i', '', $s); }
 function wp_json_encode($d, $f = 0) { return json_encode($d, $f); }
 function attachment_url_to_postid($u) { return strpos($u, 'photo.jpg') !== false && strpos($u, '-300x200') === false ? 55 : 0; }
 function clean_post_cache() {} function get_permalink($id) { return 'https://www.example.com/about/'; }
@@ -73,6 +73,38 @@ ok(is_wp_error(apply('redirect', 'https://evil.com/', array('from' => 'https://e
 ok(is_wp_error(apply('redirect', 'https://example.com/', array('from' => 'https://example.com/'))), 'home page redirect refused');
 $r = apply('redirect', '', array('from' => 'https://example.com/old-page/'));
 ok($r['before'] === 'https://example.com/new/' && !isset(get_option('dbs_seo_redirects')['/old-page']), 'redirect removed on rollback');
+
+// Elementor: the H1 lives in _elementor_data
+$GLOBALS['posts'][10]['post_title'] = 'About';
+$layout = array(array('id' => 's1', 'elType' => 'container', 'elements' => array(
+	array('id' => 'w1', 'elType' => 'widget', 'widgetType' => 'image', 'settings' => array()),
+	array('id' => 'w2', 'elType' => 'widget', 'widgetType' => 'heading', 'settings' => array('title' => 'Welcome to <b>Acme</b>', 'typography_font_size' => array('size' => 48))),
+	array('id' => 'w3', 'elType' => 'widget', 'widgetType' => 'heading', 'settings' => array('title' => 'Second', 'header_size' => 'h3')),
+)));
+update_post_meta(10, '_elementor_edit_mode', 'builder');
+update_post_meta(10, '_elementor_data', wp_slash(json_encode($layout)));
+$contentBefore = $GLOBALS['posts'][10]['post_content'];
+$r = apply('h1', 'Plastic-free water for hotels');
+$d = json_decode(get_post_meta(10, '_elementor_data'), true);
+$w2 = $d[0]['elements'][1]['settings'];
+ok(!is_wp_error($r) && $r['before'] === 'Welcome to Acme' && $w2['header_size'] === 'h1' && $w2['title'] === 'Plastic-free water for hotels' && $w2['typography_font_size']['size'] === 48, 'elementor: first heading becomes the H1, styling kept');
+ok($r['object']['elementor'] === array('element' => 'w2', 'tag' => 'h2', 'raw' => 'Welcome to <b>Acme</b>') && $GLOBALS['posts'][10]['post_content'] === $contentBefore && $GLOBALS['posts'][10]['post_title'] === 'About', 'elementor: restore info returned, post untouched');
+$r2 = apply('h1', 'Better title');
+ok(json_decode(get_post_meta(10, '_elementor_data'), true)[0]['elements'][1]['settings']['title'] === 'Better title' && $r2['before'] === 'Plastic-free water for hotels', 'elementor: existing H1 text changed');
+apply('h1', 'Welcome to Acme', array('element' => 'w2', 'tag' => 'h2', 'raw' => 'Welcome to <b>Acme</b>'));
+$w2 = json_decode(get_post_meta(10, '_elementor_data'), true)[0]['elements'][1]['settings'];
+ok($w2['header_size'] === 'h2' && $w2['title'] === 'Welcome to <b>Acme</b>', 'elementor: rollback restores tag, text and formatting');
+update_post_meta(10, '_elementor_data', wp_slash(json_encode(array(array('id' => 'a', 'elType' => 'widget', 'widgetType' => 'theme-post-title', 'settings' => array())))));
+$r = apply('h1', 'Title via post title widget');
+ok(!is_wp_error($r) && $r['before'] === 'About' && $GLOBALS['posts'][10]['post_title'] === 'Title via post title widget', 'elementor: Post Title widget updates the WordPress title');
+update_post_meta(10, '_elementor_data', wp_slash(json_encode(array(array('id' => 'b', 'elType' => 'widget', 'widgetType' => 'image')))));
+$r = apply('h1', 'x heading');
+ok(is_wp_error($r) && strpos($r->message, 'Theme Builder') !== false, 'elementor: no heading widget is refused with a clear reason');
+delete_post_meta(10, '_elementor_edit_mode'); delete_post_meta(10, '_elementor_data');
+update_post_meta(10, '_et_pb_use_builder', 'on');
+ok(is_wp_error(apply('h1', 'x heading')), 'other page builders refuse H1 changes');
+delete_post_meta(10, '_et_pb_use_builder');
+$GLOBALS['posts'][10]['post_title'] = 'About';
 
 $GLOBALS['caps']['unfiltered_html'] = false;
 $old = $GLOBALS['posts'][10]['post_content'];

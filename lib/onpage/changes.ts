@@ -107,9 +107,22 @@ export async function rejectChange(id: string) {
 
 /* ─── WordPress (DBS SEO Connector plugin) ───────────────────────── */
 
+export const olderThan = (v: string, min: string) => {
+  const a = v.split(".").map((x) => Number(x) || 0), b = min.split(".").map((x) => Number(x) || 0);
+  for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) < (b[i] ?? 0);
+  return false;
+};
+
 async function applyWordpress(c: Client, ch: SeoChange, value: string) {
   const conn = await getConnection(c.id, "wordpress");
   if (!conn) throw new Error("WordPress is not connected for this client.");
+  // H1 changes on Elementor pages and page-content updates need plugin 1.2+; older versions would edit the hidden post title.
+  const need = ch.field === "h1" ? "1.2.0" : ch.field === "content" ? "1.1.0" : null;
+  if (need) {
+    let v = publicView(conn).data.dbsPlugin?.version ?? "0";
+    if (olderThan(v, need)) v = (await refreshWpPlugin(conn).catch(() => null))?.version ?? v;
+    if (olderThan(v, need)) throw new Error(`Update the DBS SEO Connector plugin on this site to version ${need} or newer (download it from Clients > Edit), then approve again.`);
+  }
   const out = await wordpressFor(conn).dbsApply({ url: ch.url, field: ch.field, value, target: ch.target });
   return { provider: "wordpress", before: out.before, object: out.object, engine: out.engine };
 }
@@ -268,7 +281,9 @@ export async function rollbackChange(id: string) {
     const conn = await getConnection(c.id, "wordpress");
     if (!conn) throw new Error("WordPress is not connected for this client.");
     if (ch.field === "h1" && !before) throw new Error("The previous heading was not recorded, so it can't be restored automatically.");
-    await wordpressFor(conn).dbsApply({ url: ch.url, field: ch.field, value: before, target: ch.target });
+    // Elementor H1 changes record which widget and tag they changed, so rollback restores exactly that.
+    const el = (ch.applied.object as { elementor?: { element?: string; tag?: string; raw?: string } } | undefined)?.elementor;
+    await wordpressFor(conn).dbsApply({ url: ch.url, field: ch.field, value: before, target: { ...ch.target, ...(el?.element ? { element: el.element, tag: el.tag ?? "h2", raw: el.raw ?? "" } : {}) } });
   } else if (ch.route === "shopify") {
     const conn = await getConnection(c.id, "shopify");
     if (!conn) throw new Error("Shopify is not connected for this client.");
