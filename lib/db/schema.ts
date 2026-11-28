@@ -492,3 +492,24 @@ export const repoConnections = pgTable("repo_connections", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 export type RepoConnection = typeof repoConnections.$inferSelect;
+
+/** One AI request: which provider answered, tokens used and the estimated cost (paid providers). */
+export const aiUsage = pgTable(
+  "ai_usage",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    providerId: text("provider_id").notNull(),
+    providerLabel: text("provider_label").notNull(),
+    model: text("model").notNull(),
+    tier: text("tier").notNull().default("free"),
+    feature: text("feature").notNull().default("Other"),
+    client: text("client"),
+    promptTokens: integer("prompt_tokens").notNull().default(0),
+    completionTokens: integer("completion_tokens").notNull().default(0),
+    /** True when the provider did not report tokens and they were estimated from the text length. */
+    estimated: boolean("estimated").notNull().default(false),
+    costUsd: doublePrecision("cost_usd").notNull().default(0),
+  },
+  (t) => [index("ai_usage_at_idx").on(t.at), index("ai_usage_provider_at_idx").on(t.providerId, t.at)],
+);

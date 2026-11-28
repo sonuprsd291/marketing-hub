@@ -1,5 +1,7 @@
 import { getAiProviders, providerReady, type AiProvider } from "./service-config";
 import { getSetting, setSetting } from "./settings";
+import { recordUsage, overCap } from "./ai-usage";
+import { classifyFeature, clientFromPrompt, estimateTokens } from "./ai-usage-shared";
 import { profileContext, type BusinessProfile } from "./business-profile";
 import { websiteTypeLabel } from "./website-type";
 
@@ -8,6 +10,7 @@ const cooldown = new Map<string, number>();
 let lastNoted = { key: "", at: 0 };
 
 /** One OpenAI-compatible request to one provider. Retries without strict JSON modes when a provider rejects them. */
+type Usage = { promptTokens: number; completionTokens: number; estimated: boolean };
 async function callProvider(p: Pick<AiProvider, "apiKey" | "baseUrl" | "model">, system: string, user: string, opts: Opts) {
   const base = p.baseUrl.replace(/\/$/, "");
   const formats: (Record<string, unknown> | null)[] = opts.jsonSchema
@@ -29,9 +32,13 @@ async function callProvider(p: Pick<AiProvider, "apiKey" | "baseUrl" | "model">,
       signal: AbortSignal.timeout(opts.timeoutMs ?? 60000),
     });
     if (res.ok) {
-      const data = (await res.json()) as { choices?: { finish_reason?: string; message?: { content?: string } }[] };
-      if (data.choices?.[0]?.finish_reason === "length") throw new Error("AI_OUTPUT_TRUNCATED");
-      return data.choices?.[0]?.message?.content?.trim() ?? "";
+      const data = (await res.json()) as { choices?: { finish_reason?: string; message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+      const text = data.choices?.[0]?.message?.content?.trim() ?? "";
+      // Tokens as reported by the provider; estimated from the text when it doesn't say.
+      const reported = typeof data.usage?.prompt_tokens === "number";
+      const usage: Usage = { promptTokens: reported ? data.usage!.prompt_tokens! : estimateTokens(system + user), completionTokens: typeof data.usage?.completion_tokens === "number" ? data.usage.completion_tokens : estimateTokens(text), estimated: !reported };
+      if (data.choices?.[0]?.finish_reason === "length") throw Object.assign(new Error("AI_OUTPUT_TRUNCATED"), { usage }); // still billed
+      return { text, usage };
     }
     last = `AI request failed: ${res.status} ${(await res.text()).slice(0, 200)}`;
     if (res.status !== 400) break; // only a 400 can mean "this provider rejects that response format"
@@ -60,16 +67,27 @@ export async function aiComplete(system: string, user: string, opts: Opts = {}) 
   const now = Date.now();
   const ordered = [...ready.filter(p => (cooldown.get(p.id) ?? 0) <= now), ...ready.filter(p => (cooldown.get(p.id) ?? 0) > now)];
   let lastError: unknown;
+  const feature = classifyFeature(system, user), client = clientFromPrompt(user);
+  let capped = 0;
   for (const p of ordered) {
+    // A paid provider that reached its monthly cap is skipped until next month.
+    if (await overCap(p)) { capped++; continue; }
     try {
-      const out = await callProvider(p, system, user, opts);
+      const { text: out, usage } = await callProvider(p, system, user, opts);
       cooldown.delete(p.id);
       await noteUsed(p);
+      await recordUsage(p, { feature, client, ...usage });
       return out;
     } catch (e) {
+      const billed = (e as { usage?: Usage }).usage;
+      if (billed) await recordUsage(p, { feature, client, ...billed });
       lastError = e;
       cooldown.set(p.id, Date.now() + 60000);
     }
+  }
+  if (capped) {
+    const before = lastError instanceof Error ? `${lastError.message} ` : "";
+    throw new Error(`${before}The paid provider was skipped because it reached its monthly spending cap. Raise the cap in Settings → AI provider, or try again when a free provider is available.`);
   }
   throw lastError;
 }
@@ -80,7 +98,7 @@ export async function cachedModels(id: string): Promise<string[]> {
 
 /** Test one provider on its own, with no fallback. */
 export async function testProvider(p: AiProvider) {
-  return callProvider(p, "Reply with OK only.", "Connection test", { maxTokens: 16, timeoutMs: 60000 });
+  return (await callProvider(p, "Reply with OK only.", "Connection test", { maxTokens: 16, timeoutMs: 60000 })).text;
 }
 
 /** Lists model ids from a provider's /models endpoint (OpenAI-compatible, Gemini compat, Groq, OpenRouter, Ollama). */

@@ -7,7 +7,15 @@ export type EmailConfig = { enabled: boolean; host: string; port: number; user: 
 
 export type BingConfig = { apiKey: string };
 export type AiPreset = "gemini" | "groq" | "openrouter" | "openai" | "ollama" | "custom";
-export type AiProvider = { id: string; label: string; preset: AiPreset; tier: "free" | "paid"; priority: number; enabled: boolean; apiKey: string; baseUrl: string; model: string };
+export type AiProvider = {
+  id: string; label: string; preset: AiPreset; tier: "free" | "paid"; priority: number; enabled: boolean; apiKey: string; baseUrl: string; model: string;
+  /** US dollars per 1 million input / output tokens, for the cost estimate (paid providers). */
+  priceIn?: number; priceOut?: number;
+  /** Stop using this paid provider for the rest of the month once its estimated cost reaches this (US dollars). */
+  monthlyCapUsd?: number;
+  /** OpenAI organisation Admin key, only to read the real billed cost. Never used for requests. */
+  adminKey?: string;
+};
 type AiStore = Partial<AiConfig> & { providers?: AiProvider[] };
 export const AI_PRESETS: Record<AiPreset, { label: string; baseUrl: string; model: string; tier: "free" | "paid" }> = {
   gemini: { label: "Google Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash", tier: "free" },

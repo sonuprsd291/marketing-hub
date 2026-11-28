@@ -1,4 +1,5 @@
 import {db,clients} from "@/lib/db";
+import { AiUsageCard } from "@/components/ai-usage-card";
 import {isEcommerce,reportingFor} from "@/lib/client-reporting";
 import {redirect} from "next/navigation";
 import {AccountSettings} from "@/components/account-settings";
@@ -144,6 +145,12 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
               <div className="grid gap-3 sm:grid-cols-3"><Field label="Cost"><select name="tier" defaultValue={p.tier} className="input"><option value="free">Free (tried first)</option><option value="paid">Paid (fallback only)</option></select></Field>
               <Field label="Priority" hint="Lower is tried first."><input type="number" name="priority" min={1} max={99} defaultValue={p.priority} className="input"/></Field>
               <label className="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" name="enabled" defaultChecked={p.enabled}/> Enabled</label></div>
+              <div className="rounded-lg bg-gray-50 p-3"><p className="mb-2 text-xs font-semibold text-gray-600">Billing {p.tier==="paid"?"":"(only used if you mark this provider Paid)"}</p><div className="grid gap-3 sm:grid-cols-3">
+                <Field label="Input price" hint="US$ per 1M tokens, from the provider's pricing page"><input name="priceIn" type="number" step="0.001" min={0} defaultValue={p.priceIn??""} placeholder={p.preset==="openai"?"e.g. 0.15":""} className="input"/></Field>
+                <Field label="Output price" hint="US$ per 1M tokens"><input name="priceOut" type="number" step="0.001" min={0} defaultValue={p.priceOut??""} placeholder={p.preset==="openai"?"e.g. 0.60":""} className="input"/></Field>
+                <Field label="Monthly cap" hint="US$. Stops using this provider for the month when reached. Blank = no cap."><input name="monthlyCapUsd" type="number" step="0.5" min={0} defaultValue={p.monthlyCapUsd??""} className="input"/></Field></div>
+                {p.preset==="openai"&&<div className="mt-3"><label htmlFor={`admin-${p.id}`} className="label">OpenAI Admin key (optional)</label><PasswordInput id={`admin-${p.id}`} name="adminKey" autoComplete="new-password" placeholder={p.adminKey?"Admin key saved. Leave blank to keep, or type - to remove":"sk-admin-… only to read your real billed cost"}/><p className="mt-1 text-xs text-gray-500">OpenAI → Settings → Organization → Admin keys. It is only used to read costs, never to make requests, and is stored encrypted.</p></div>}
+              </div>
               <div className="flex flex-wrap gap-2"><SubmitButton className="btn-primary btn-sm" pendingText="Saving…">Save provider</SubmitButton><SubmitButton className="btn btn-sm" formAction={testAiProvider} pendingText="Testing…">Test</SubmitButton><SubmitButton className="btn btn-sm" formAction={loadAiModels} pendingText="Loading…">Load models</SubmitButton><SubmitButton className="btn btn-sm" formAction={removeAiProvider} pendingText="Removing…">Remove</SubmitButton></div>
             </form></details>)}</div>
           <details className="mt-4 rounded-lg border border-dashed border-gray-300 p-3" open={ai.providers.length===0}><summary className="cursor-pointer text-sm font-semibold">+ Add a provider</summary>
@@ -158,6 +165,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
           {ai.providers.some(providerReady)&&<form action={testAiChain} className="mt-4"><SubmitButton className="btn" pendingText="Testing…">Test the full fallback chain</SubmitButton><p className="mt-1 text-xs text-gray-500">Sends one small request the way the app does and shows which provider answered.</p></form>}
           <p className="mt-3 text-xs text-gray-500">API keys are encrypted and never shown again. A provider that fails is skipped for a minute. Free tiers are rate-limited, and a paid provider is charged per use, so check its balance. Models listed by “Load models” come from the provider itself.</p>
         </Card>
+        <AiUsageCard providers={ai.providers} period={typeof sp.usage==="string"?sp.usage:undefined}/>
 
 </div>}
         {tab==="email"&&email&&<div className="settings-form-panel">        <Card id="settings-email" title="Email delivery" actions={emailReady(email) ? <Badge tone="green">Configured</Badge> : <Badge tone="amber">Off</Badge>}>

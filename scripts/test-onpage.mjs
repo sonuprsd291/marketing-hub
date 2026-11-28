@@ -237,3 +237,19 @@ test("hybrid sites: WordPress addresses go through the plugin, custom pages thro
   assert.equal(pickRoute({ ...ctx, github: false }, "title", "Old", "New", "https://x.com/services/"), "manual");
   assert.equal(pickRoute({ ...ctx, wordpressPlugin: false }, "title", "Old", "New", "https://x.com/blog/a/"), "manual");
 });
+
+test("AI usage: feature and client are recognised, costs use the provider's prices", async () => {
+  const { classifyFeature, clientFromPrompt, costUsd, usd, tokens } = await import("../lib/ai-usage-shared.ts");
+  assert.equal(classifyFeature("Reply with OK only.", "Connection test"), "Connection test");
+  assert.equal(classifyFeature("You are a senior SEO, AEO and GEO editor improving an EXISTING live page by editing its text blocks in place.", ""), "Content refresh");
+  assert.equal(classifyFeature("You are a technical SEO engineer. Give a precise fix", ""), "SEO fixes");
+  assert.equal(classifyFeature("You are an SEO snippet editor.", ""), "Titles & descriptions");
+  assert.equal(classifyFeature("You are a social media manager. Write 3 posts", ""), "Social posts");
+  assert.equal(classifyFeature("You write high-converting Meta (Facebook/Instagram) ad copy.", ""), "Ad copy");
+  assert.equal(clientFromPrompt("Brand: Not A Pet Bottle\nWebsite: x"), "Not A Pet Bottle");
+  assert.equal(clientFromPrompt('{"business":"Brand: Acme Co\\nIndustry: x"}'), "Acme Co");
+  assert.equal(clientFromPrompt("no brand here"), null);
+  assert.equal(costUsd({ tier: "paid", priceIn: 0.15, priceOut: 0.6 }, 1_000_000, 500_000), 0.45);
+  assert.equal(costUsd({ tier: "free", priceIn: 5, priceOut: 5 }, 1000, 1000), 0);
+  assert.equal(usd(0.004), "<$0.01"); assert.equal(tokens(15300), "15.3k");
+});
