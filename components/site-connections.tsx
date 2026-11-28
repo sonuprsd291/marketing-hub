@@ -1,13 +1,15 @@
 import type { SiteConnection } from "@/lib/db";
 import { publicView } from "@/lib/site-connections";
 import { prettyDate } from "@/lib/dates";
-import { saveSiteConnection, removeSiteConnection } from "@/app/(app)/actions";
+import { saveSiteConnection, removeSiteConnection, checkShopifyScopes } from "@/app/(app)/actions";
 import { Card, Badge, Field } from "./ui";
+import { ALL_SERVICES, type ServiceId } from "@/lib/client-services";
+import { SHOPIFY_SCOPES, neededScopes, hasScope } from "@/lib/shopify-scopes";
 import { websiteTypeLabel } from "@/lib/website-type";
 import { SubmitButton } from "./client-widgets";
 import { PasswordInput } from "./password-input";
 
-export function SiteConnections({ clientId, connections, websiteType }: { clientId: string; connections: SiteConnection[]; websiteType?: string | null }) {
+export function SiteConnections({ clientId, connections, websiteType, services = ALL_SERVICES }: { clientId: string; connections: SiteConnection[]; websiteType?: string | null; services?: ServiceId[] }) {
   const find = (p: string) => {
     const c = connections.find((x) => x.provider === p);
     return c ? publicView(c) : null;
@@ -39,7 +41,7 @@ export function SiteConnections({ clientId, connections, websiteType }: { client
           <Field label="Client ID (Dev Dashboard app)" hint="Leave blank if you're pasting an existing shpat_ Admin API token">
             <input name="username" defaultValue={shopify?.username ?? ""} className="input" autoComplete="off" />
           </Field>
-          <Field label="Client secret or shpat_ access token" hint={shopify ? "Leave blank to keep the saved one" : "Scopes needed: read_orders, read_content, write_content; for SEO fixes also write_products and write_online_store_navigation"}>
+          <Field label="Client secret or shpat_ access token" hint={shopify ? "Leave blank to keep the saved one" : "Needs the Admin API scopes listed after connecting; the app checks them for you"}>
             <PasswordInput name="secret" autoComplete="new-password" className="input" />
           </Field>
           <label className="flex items-center gap-2 self-end pb-2 text-sm">
@@ -57,6 +59,7 @@ export function SiteConnections({ clientId, connections, websiteType }: { client
           </p>
         )}
         {shopify?.lastError && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{shopify.lastError}</p>}
+        {shopify && <ShopifyScopes clientId={clientId} granted={shopify.data.scopes ?? null} checkedAt={shopify.data.scopesCheckedAt} services={services} syncOrders={shopify.syncOrders} />}
       </Card>}
 
       {showWp && <Card title="WordPress / WooCommerce" actions={<Status c={wp} />}>
@@ -102,5 +105,28 @@ function RemoveButton() {
     <SubmitButton className="btn" formAction={removeSiteConnection} confirm="Remove this connection? Synced order history is kept.">
       Disconnect
     </SubmitButton>
+  );
+}
+
+/** Shopify card: which Admin API permissions the token has, for what this client needs. */
+function ShopifyScopes({ clientId, granted, checkedAt, services, syncOrders }: { clientId: string; granted: string[] | null; checkedAt?: string; services: ServiceId[]; syncOrders: boolean }) {
+  const needed = neededScopes(services, syncOrders), missing = granted ? needed.filter((s) => !hasScope(granted, s.scope)) : [];
+  return (
+    <div className={`mt-4 rounded-lg border p-3 ${!granted ? "border-gray-200" : missing.length ? "border-amber-300 bg-amber-50/50" : "border-emerald-200 bg-emerald-50/40"}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold">Permissions (Admin API scopes)</p>
+        <form action={checkShopifyScopes}><input type="hidden" name="clientId" value={clientId} /><SubmitButton permission="manage_clients" className="btn btn-sm" pendingText="Checking…">Check permissions</SubmitButton></form>
+      </div>
+      {!granted ? <p className="mt-2 text-xs text-gray-600">Not checked yet. Click Check permissions.</p> : <>
+        <ul className="mt-2 space-y-1 text-xs">
+          {SHOPIFY_SCOPES.map((s) => {
+            const need = needed.some((n) => n.scope === s.scope), ok = hasScope(granted, s.scope);
+            return <li key={s.scope} className="flex items-start gap-2"><span className={ok ? "text-emerald-600" : need ? "text-red-600" : "text-gray-400"}>{ok ? "✓" : need ? "✗" : "–"}</span><span><code className="text-[11px]">{s.scope}</code> <span className="text-gray-500">· {s.use}{!need && !ok ? " (not needed for this client)" : ""}</span></span></li>;
+          })}
+        </ul>
+        {missing.length > 0 ? <p className="mt-2 text-xs text-amber-900"><strong>Missing {missing.map((m) => m.scope).join(", ")}.</strong> In Shopify: Settings → Apps and sales channels → Develop apps → your app → Configuration → Admin API scopes. Tick them, save, reinstall the app (Dev Dashboard apps: release a new version), then click Save &amp; re-test above. Until then, these changes become manual tasks.</p> : <p className="mt-2 text-xs text-emerald-800">Everything this client needs is allowed.</p>}
+        {checkedAt && <p className="mt-1 text-[10px] text-gray-400">Checked {new Date(checkedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}</p>}
+      </>}
+    </div>
   );
 }

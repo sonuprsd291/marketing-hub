@@ -67,7 +67,7 @@ export default async function EditClientPage({ params, searchParams }: { params:
         <div className="min-w-0 space-y-12">
           <ClientIntakeCard client={c} />
           <ClientForm client={c} />
-          <SiteConnections clientId={c.id} connections={conns} websiteType={c.websiteType} />
+          <SiteConnections clientId={c.id} connections={conns} websiteType={c.websiteType} services={sv} />
           {seo && <OnpageRoutes clientId={c.id} connections={conns} repo={repo} websiteType={c.websiteType} latestPlugin={await pluginVersion()} wordpressParts={c.websiteType === "hybrid" ? await wordpressParts(c.id, conns.find((x) => x.provider === "wordpress")?.siteUrl, c.website) : []} />}
           <div id="danger" className="scroll-mt-24">
             <Card title="Danger zone">

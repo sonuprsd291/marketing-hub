@@ -50,6 +50,11 @@ export function shopifyClient(c: ShopifyCreds) {
   }
 
   return {
+    /** Admin API scopes granted to this token (or app). */
+    async scopes() {
+      const d = await gql<{ currentAppInstallation: { accessScopes: { handle: string }[] } }>(`{ currentAppInstallation { accessScopes { handle } } }`);
+      return d.currentAppInstallation.accessScopes.map((s) => s.handle).sort();
+    },
     async shop() {
       const d = await gql<{ shop: { name: string; currencyCode: string; ianaTimezone: string; primaryDomain: { url: string } } }>(
         `{ shop { name currencyCode ianaTimezone primaryDomain { url } } }`,

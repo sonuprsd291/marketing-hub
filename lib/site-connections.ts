@@ -31,7 +31,7 @@ export const publicView = (c: SiteConnection) => ({
   syncOrders: c.syncOrders,
   status: c.status,
   lastError: c.lastError,
-  data: c.data as { name?: string; currency?: string; timezone?: string; woocommerce?: boolean; blogs?: { id: string; title: string }[]; lastSync?: string; dbsPlugin?: { version: string; engine: string; admin: boolean; updates?: boolean; canUpdate?: boolean; checkedAt: string } | null },
+  data: c.data as { name?: string; currency?: string; timezone?: string; woocommerce?: boolean; blogs?: { id: string; title: string }[]; lastSync?: string; scopes?: string[] | null; scopesCheckedAt?: string; dbsPlugin?: { version: string; engine: string; admin: boolean; updates?: boolean; canUpdate?: boolean; checkedAt: string } | null },
   updatedAt: c.updatedAt,
 });
 
@@ -71,7 +71,8 @@ export async function saveConnection(input: {
     try {
       blogs = await client.blogs();
     } catch {}
-    data = { name: shop.name, currency: shop.currencyCode, timezone: shop.ianaTimezone, domain: shop.primaryDomain.url, blogs };
+    const scopes = await client.scopes().catch(() => null);
+    data = { name: shop.name, currency: shop.currencyCode, timezone: shop.ianaTimezone, domain: shop.primaryDomain.url, blogs, scopes, scopesCheckedAt: new Date().toISOString() };
   } else {
     siteUrl = normalizeSite(input.siteUrl);
     if (!input.username) throw new Error("Enter the WordPress username.");
@@ -158,6 +159,13 @@ export async function sendArticle(
   const a = await shopifyFor(conn).createArticle({ blogId: blog.id, ...article });
   const numericId = a.id.split("/").pop();
   return { id: a.id, url: `https://${conn.siteUrl}/admin/articles/${numericId}`, status: article.publish ? "published" : "draft" };
+}
+
+/** Re-reads the Shopify token's scopes and stores them on the connection. */
+export async function refreshShopifyScopes(conn: SiteConnection) {
+  const scopes = await shopifyFor(conn).scopes();
+  await db.update(siteConnections).set({ data: { ...conn.data, scopes, scopesCheckedAt: new Date().toISOString() } }).where(eq(siteConnections.id, conn.id));
+  return scopes;
 }
 
 /** Re-checks whether the DBS SEO Connector plugin is installed on a WordPress connection and stores the result. */

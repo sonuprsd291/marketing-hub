@@ -22,7 +22,7 @@ import { metaMe } from "@/lib/integrations/meta";
 import { getGoogleConfig, saveGoogleConfig } from "@/lib/google-config";
 import { CLIENT_COOKIE } from "@/lib/queries";
 import { sitemapList, sameSite } from "@/lib/sitemap";
-import { saveConnection, removeConnection, sendArticle } from "@/lib/site-connections";
+import { saveConnection, removeConnection, sendArticle, getConnection, refreshShopifyScopes } from "@/lib/site-connections";
 import { sendEmail, verifyEmailConnection } from "@/lib/email";
 import { getAiConfig, getEmailConfig, saveAiConfig, saveEmailConfig } from "@/lib/service-config";
 import { aiComplete } from "@/lib/ai";
@@ -555,6 +555,18 @@ export async function removeSiteConnection(fd: FormData) {
   const clientId = str(fd, "clientId")!;
   await removeConnection(clientId, str(fd, "provider") === "shopify" ? "shopify" : "wordpress");
   back(fd, `/clients/${clientId}/edit#site-connections`, { ok: "Connection removed" });
+}
+
+/** Re-reads the Shopify token's Admin API scopes. */
+export async function checkShopifyScopes(fd: FormData) {
+  await requirePermission("manage_clients");
+  const clientId = str(fd, "clientId")!;
+  const conn = await getConnection(clientId, "shopify");
+  if (!conn) back(fd, `/clients/${clientId}/edit#site-connections`, { error: "Connect Shopify first." });
+  let msg: { ok?: string; error?: string };
+  try { const s = await refreshShopifyScopes(conn!); msg = { ok: `Permissions checked: ${s.length} scopes granted.` }; }
+  catch (e) { msg = { error: `Shopify didn't return the permissions: ${e instanceof Error ? e.message.slice(0, 200) : "unknown error"}` }; }
+  back(fd, `/clients/${clientId}/edit#site-connections`, msg);
 }
 
 /** Send a content idea to the client's website as a DRAFT (never published live from here). */

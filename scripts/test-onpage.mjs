@@ -253,3 +253,15 @@ test("AI usage: feature and client are recognised, costs use the provider's pric
   assert.equal(costUsd({ tier: "free", priceIn: 5, priceOut: 5 }, 1000, 1000), 0);
   assert.equal(usd(0.004), "<$0.01"); assert.equal(tokens(15300), "15.3k");
 });
+
+test("Shopify scopes: only what the client needs is required; write includes read", async () => {
+  const { missingScopes, scopeForChange, hasScope } = await import("../lib/shopify-scopes.ts");
+  assert.ok(hasScope(["write_content"], "read_content"));
+  assert.deepEqual(missingScopes(["write_content", "write_products"], ["seo"], false).map((s) => s.scope), ["write_online_store_navigation"]);
+  assert.deepEqual(missingScopes([], ["meta_ads"], true).map((s) => s.scope), ["read_orders"]);
+  assert.deepEqual(missingScopes([], ["social"], false), []);
+  assert.equal(scopeForChange("title", "products"), "write_products");
+  assert.equal(scopeForChange("meta", "pages"), "write_content");
+  assert.equal(scopeForChange("redirect", ""), "write_online_store_navigation");
+  assert.equal(scopeForChange("alt", "products"), "write_products");
+});

@@ -5,7 +5,8 @@ import { pluginVersion, updateUrl } from "../wp-plugin";
 import { submitUrlsToBing, submitSitemapToGoogle } from "../tech-fix";
 import { getSetting, setSetting } from "../settings";
 import { safeFetch } from "../safe-fetch";
-import { getConnection, shopifyFor, wordpressFor, publicView, refreshWpPlugin } from "../site-connections";
+import { getConnection, shopifyFor, wordpressFor, publicView, refreshWpPlugin, refreshShopifyScopes } from "../site-connections";
+import { scopeForChange, hasScope } from "../shopify-scopes";
 import { cleanValue, changeKey, pickRoute, ROUTE_LABEL, type RouteContext, FIELDS } from "./fields";
 import { extractField, isLive, imageKey, norm } from "./verify";
 import { readTarball, locate, applyEdit, type Edit } from "./code-edit";
@@ -118,6 +119,7 @@ async function goLive(ch: SeoChange, c: Client): Promise<SeoChange> {
     const row = await save(ch.id, { status: "live", applied: { ...applied, at: new Date().toISOString() }, appliedAt: new Date(), error: null });
     return (await verifyChange(row).catch(() => row)) ?? row;
   } catch (e) {
+    if (e instanceof ManualReason) return save(ch.id, { status: "manual", route: "manual", error: e.message });
     return save(ch.id, { status: "failed", error: errText(e) });
   }
 }
@@ -176,10 +178,22 @@ async function applyWordpress(c: Client, ch: SeoChange, value: string) {
 
 /* ─── Shopify ────────────────────────────────────────────────────── */
 
+/** A change that can't go live automatically for a setup reason: it becomes a manual task with this explanation. */
+class ManualReason extends Error {}
+
 async function applyShopify(c: Client, ch: SeoChange, value: string) {
   const conn = await getConnection(c.id, "shopify");
   if (!conn) throw new Error("Shopify is not connected for this client.");
   const shop = shopifyFor(conn);
+  // Check the token's Admin API scopes first, so a missing permission is explained instead of failing mid-way.
+  let granted = publicView(conn).data.scopes ?? null;
+  const need = async (kind: string) => {
+    const scope = scopeForChange(ch.field, kind);
+    if (!scope) return;
+    if (!granted || !hasScope(granted, scope)) granted = await refreshShopifyScopes(conn).catch(() => granted);
+    if (granted && !hasScope(granted, scope)) throw new ManualReason(`The Shopify app is missing the ${scope} permission, so this can't go live automatically. Add it in Shopify (Settings → Apps → Develop apps → your app → Configuration → Admin API scopes), reinstall the app, then click Save & re-test on the client's Edit page. Or make this change by hand.`);
+  };
+  if (ch.field === "redirect") await need("");
   if (ch.field === "redirect") {
     const from = new URL(ch.target.from ?? ch.url).pathname;
     const existing = await shop.findRedirect(from);
@@ -190,6 +204,7 @@ async function applyShopify(c: Client, ch: SeoChange, value: string) {
   const path = new URL(ch.url).pathname;
   const target = await shop.findSeoTarget(path);
   if (!target) throw new Error(`No Shopify product, collection, page or blog article matches ${path}.`);
+  await need(target.kind);
   if (ch.field === "content") {
     const before = await shop.getBody(target.id);
     await shop.setBody(target.id, target.kind, value);
