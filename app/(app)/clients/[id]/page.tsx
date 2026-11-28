@@ -10,15 +10,16 @@ import Link from "@/components/client-link";
 import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { db, alerts, reports, socialPosts, seoIssues, seoChanges } from "@/lib/db";
 import { getClientOr404, type SP } from "@/lib/queries";
-import { prettyDate, prettyRange } from "@/lib/dates";
+import { prettyRange } from "@/lib/dates";
 import { totalsFor, derived, dailySeries, toChart } from "@/lib/metrics";
 import { money, num, pct } from "@/lib/format";
-import { PageHeader, Card, Stat, Badge, statusTone, Table, Empty, Flash } from "@/components/ui";
+import { Card, Stat, Badge, statusTone, Table, Empty, Flash } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
 import { SubmitButton } from "@/components/client-widgets";
 import { CampaignTable } from "@/components/campaign-table";
-import { syncClientNow, createReport, generateIdeas } from "../../actions";
-import { websiteTypeLabel } from "@/lib/website-type";
+import { generateIdeas } from "../../actions";
+import { ClientHeader } from "@/components/client-header";
+import { SetupNotice } from "@/components/setup-notice";
 import { missingProfile, profileProgress } from "@/lib/business-profile";
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000);
@@ -26,7 +27,7 @@ const daysAgo = (n: number) => new Date(Date.now() - n * 86400000);
 export default async function ClientPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   const c = await getClientOr404((await params).id);
   const sp = await searchParams;
-  if (isEcommerce(c)) return <EcommerceDashboard client={c} sp={sp} />;
+  if (isEcommerce(c)) return <EcommerceDashboard client={c} sp={sp} workspace />;
   const { current, previous } = selectedRange(sp);
   const chart = current;
   const here = `/clients/${c.id}?${rangeQuery(sp)}`;
@@ -73,37 +74,8 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
           </div>
         </Can>
       )}
-      <PageHeader
-        title={c.name}
-        description={
-          <>
-            {c.website && <a href={c.website} target="_blank" className="link">{c.website.replace(/^https?:\/\//, "")}</a>}
-            {c.website && " · "}{websiteTypeLabel(c.websiteType) && <>{websiteTypeLabel(c.websiteType)} site · </>}Last synced {prettyDate(c.lastSyncedAt)} · {prettyRange(current)}
-          </>
-        }
-        actions={
-          <>
-            <form action={syncClientNow}>
-              <input type="hidden" name="clientId" value={c.id} />
-              <input type="hidden" name="returnTo" value={here} />
-              <SubmitButton className="btn-primary" pendingText="Syncing…">↻ Sync now</SubmitButton>
-            </form>
-            <form action={createReport}>
-              <input type="hidden" name="clientId" value={c.id} />
-              <input type="hidden" name="type" value="weekly" />
-              <input type="hidden" name="returnTo" value={here} />
-              <SubmitButton pendingText="Building…">Weekly report</SubmitButton>
-            </form>
-            <form action={createReport}>
-              <input type="hidden" name="clientId" value={c.id} />
-              <input type="hidden" name="type" value="monthly" />
-              <input type="hidden" name="returnTo" value={here} />
-              <SubmitButton pendingText="Building…">Monthly report</SubmitButton>
-            </form>
-            <Can permission="manage_clients"><Link href={`/clients/${c.id}/edit`} className="btn">Edit</Link></Can>
-          </>
-        }
-      />
+      <ClientHeader client={c} range={current} here={here} />
+      <SetupNotice client={c} />
       <DateToolbar/>
       <DataCoverage clientIds={[c.id]} range={current}/>
       <Flash sp={sp} />

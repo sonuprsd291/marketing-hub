@@ -16,6 +16,9 @@ const SOURCE = { site: "Website", gsc: "Google", bing: "Bing" } as const;
 const tone = { high: "red", medium: "amber", low: "gray" } as const;
 const path = (u: string) => (u.replace(/^https?:\/\/[^/]+/, "") || "/");
 
+/** Whole days since a timestamp (module level so render stays pure). */
+const daysSince = (d: Date | null) => (d ? Math.floor((Date.now() - d.getTime()) / 864e5) : null);
+
 export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
@@ -32,6 +35,7 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
   const groups = [...by].sort((a, b) => Math.min(...a[1].map((i) => "high medium low".indexOf(i.severity))) - Math.min(...b[1].map((i) => "high medium low".indexOf(i.severity))) || b[1].length - a[1].length);
   const hid = <input type="hidden" name="clientId" value={client.id} />;
   const last = issues.reduce<Date | null>((m, i) => (!m || i.lastSeen > m ? i.lastSeen : m), null);
+  const scanAge = daysSince(last);
   const changes = await db.select({ status: seoChanges.status }).from(seoChanges).where(and(eq(seoChanges.clientId, client.id), eq(seoChanges.source, "technical")));
   const toSend = open.filter((i) => i.status === "open" && PROPOSABLE.includes(i.kind)).length;
   const waiting = changes.filter((c) => c.status === "draft" || c.status === "failed").length, verifiedN = changes.filter((c) => c.status === "verified").length;
@@ -47,6 +51,7 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
       <PageHeader title="Technical SEO" description={`${client.name} · Website crawl, Google Search Console and Bing Webmaster in one place. Scans are read-only. Fixes happen only when you press a button, or from Approvals.`}
         actions={<form action={scanTechnical} className="flex gap-2">{hid}<input type="hidden" name="scope" value="all" /><SubmitButton className="btn btn-primary" pendingText="Scanning… this can take a few minutes">Scan everything</SubmitButton></form>} />
       <Flash sp={sp} />
+      {scanAge !== null && scanAge > 7 && <div role="note" className="setup-notice"><span><strong>This scan is {scanAge} days old.</strong> Issues you fixed since then still show as open.</span><form action={scanTechnical}>{hid}<input type="hidden" name="scope" value="all" /><SubmitButton className="btn btn-sm" pendingText="Scanning…">Scan now</SubmitButton></form></div>}
       <Steps steps={steps} />
       <div id="scan" className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <Card title="Open issues"><div className="text-2xl font-semibold">{open.length}</div><p className="text-xs text-gray-500">{open.filter((i) => i.severity === "high").length} high priority</p></Card>

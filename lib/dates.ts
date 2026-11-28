@@ -37,8 +37,9 @@ export const lagRange = (r: Range, lag = GSC_LAG_DAYS): Range => ({
 export const prettyRange = (r: Range) =>
   `${format(parseISO(r.start), "d MMM")} – ${format(parseISO(r.end), "d MMM yyyy")}`;
 
+/** Date and time; a date-only value ("2026-11-25") shows just the date instead of a made-up midnight time. */
 export const prettyDate = (d: Date | string | null | undefined) =>
-  d ? format(typeof d === "string" ? new Date(d) : d, "d MMM yyyy, HH:mm") : "—";
+  !d ? "—" : typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) ? format(parseISO(d), "d MMM yyyy") : format(typeof d === "string" ? new Date(d) : d, "d MMM yyyy, HH:mm");
 
 /** A Date `n` days before now (for timestamp filters). */
 export const sinceDays = (n: number) => new Date(Date.now() - n * 864e5);

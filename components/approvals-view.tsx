@@ -18,12 +18,12 @@ const TOOL: Record<ApprovalKind, string> = { article: "/seo/article-drafting", r
 const excerpt = (s: string, n = 600) => { const t = s.replace(/^#+\s*/gm, "").replace(/[*_`>]/g, "").replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
 
 /** SEO > To approve: one inbox for everything the tools and the autopilot prepared. */
-export async function ApprovalsView({ searchParams, base = "/seo/approvals" }: { searchParams: SP; base?: string }) {
+export async function ApprovalsView({ searchParams, base = "/seo/approvals", embedded = false }: { searchParams: SP; base?: string; embedded?: boolean }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
   const [items, list, changes] = await Promise.all([pendingApprovals(client?.id), db.select().from(clients).where(eq(clients.active, true)), listChanges(client?.id ?? null, ["draft", "failed"], 300)]);
   const names = new Map(list.map((c) => [c.id, c.name]));
-  const back = `${base}${client ? `?client=${client.id}` : ""}`;
+  const back = `${base}${client ? `?client=${client.id}` : ""}${embedded ? `${client ? "&" : "?"}tab=website` : ""}`;
   const ideaIds = items.filter((i) => i.source === "idea").map((i) => i.id), articleIds = items.filter((i) => i.source === "article").map((i) => i.id);
   const [ideas, articles] = await Promise.all([
     ideaIds.length ? db.select().from(contentIdeas).where(inArray(contentIdeas.id, ideaIds)) : [],
@@ -45,10 +45,10 @@ export async function ApprovalsView({ searchParams, base = "/seo/approvals" }: {
   const hid = (id: string) => <><input type="hidden" name="id" value={id} /><input type="hidden" name="back" value={back} /></>;
   return (
     <>
-      <PageHeader title="To approve" description={`${client ? `${client.name} · ` : ""}Everything the SEO tools and the weekly autopilot prepared. Check it, edit if needed, approve. Approved items go live, are checked on the live page, and can be rolled back from History & results.`}
+{!embedded && <>      <PageHeader title="To approve" description={`${client ? `${client.name} · ` : ""}Everything the SEO tools and the weekly autopilot prepared. Check it, edit if needed, approve. Approved items go live, are checked on the live page, and can be rolled back from History & results.`}
         actions={<Link href={`/seo/changes${client ? `?client=${client.id}` : ""}`} className="btn">History &amp; results</Link>} />
       <Flash sp={sp} />
-      <Steps steps={steps} />
+      <Steps steps={steps} /></>}
       {!total && <Card className="mb-6"><Empty title="You're all caught up">Nothing is waiting. The autopilot fills this list every Monday; you can also send items here from Technical, Content and the CTR Rewriter.</Empty></Card>}
 
       {changes.length > 0 && (
@@ -67,7 +67,7 @@ export async function ApprovalsView({ searchParams, base = "/seo/approvals" }: {
               const variants = (row?.data.variants ?? []) as { title: string; description: string; angle?: string }[];
               return (
                 <li key={`${i.source}:${i.id}`} className="rounded-xl border border-gray-200 bg-white p-4">
-                  <div className="flex flex-wrap items-center gap-2 text-sm"><Badge tone="blue">{APPROVAL_LABEL[i.kind]}</Badge><span className="font-medium text-gray-900">{i.title}</span><span className="text-xs text-gray-500">· {i.clientName} · {prettyDate(i.createdAt.toISOString().slice(0, 10))}{i.automated ? " · autopilot" : ""}</span></div>
+                  <div className="flex flex-wrap items-center gap-2 text-sm"><Badge tone="blue">{APPROVAL_LABEL[i.kind]}</Badge><span className="font-medium text-gray-900">{i.title}</span><span className="text-xs text-gray-500">{i.clientName} · {prettyDate(i.createdAt)}{i.automated ? " · autopilot" : ""}</span></div>
                   {art?.error && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{art.error}</p>}
                   {i.kind === "ctr" && variants.length > 0 ? (
                     <div className="mt-3 grid gap-2 md:grid-cols-3">

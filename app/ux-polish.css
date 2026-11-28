@@ -1,0 +1,43 @@
+/* Compact page chrome: the date bar and data-source line take one slim row each instead of a quarter of the page. */
+.date-toolbar{padding:8px 12px;margin-bottom:6px;gap:10px;box-shadow:none}
+.date-toolbar-icon{width:26px;height:26px;border-radius:7px}
+.date-toolbar-main{gap:9px}
+.date-toolbar-main p{font-size:12.5px}
+.date-toolbar-main span:not(.date-toolbar-icon){margin-top:1px}
+.date-controls > select,.custom-date-panel > summary{padding:6px 9px}
+.data-coverage{margin-bottom:18px;background:transparent;border:0}
+.data-coverage > summary{padding:2px 4px;gap:7px;font-size:10.5px}
+.data-coverage > summary::after{content:none}
+.data-coverage .coverage-more{margin-left:auto;color:#2563eb;font-weight:550}
+.data-coverage[open] .coverage-more{color:#64748b}
+.data-coverage[open]{background:#f7f8fb;border:1px solid #e4e7f2;border-radius:9px}
+.data-coverage .coverage-dot{background:#22c55e}
+.data-coverage.has-problems .coverage-dot{background:#f59e0b}
+@media(max-width:639px){
+  .date-toolbar-main span:not(.date-toolbar-icon){display:none}
+  .date-toolbar{padding:8px 10px}
+  .data-coverage > summary > span.coverage-warning{flex-basis:auto;margin-left:0}
+}
+
+/* Step guides: on phones show a one-line progress bar instead of a full screen of cards. */
+@media(max-width:640px){
+  .seo-steps ol{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+  .seo-steps ol::-webkit-scrollbar{display:none}
+  .seo-step{flex:none}
+  .seo-step>a,.seo-step>div{padding:6px 10px;border-radius:999px;align-items:center}
+  .seo-step-num{width:20px;height:20px;font-size:10.5px}
+  .seo-step-title{font-size:12px;white-space:nowrap}
+  .seo-step-text{display:none}
+  .seo-step.is-done,.seo-step.is-todo{opacity:.8}
+}
+
+/* Inbox tabs */
+.inbox-tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:18px;padding-bottom:2px;scrollbar-width:thin}
+.inbox-tabs a{display:inline-flex;align-items:center;gap:8px;flex:none;padding:8px 14px;border:1px solid #e3e8f2;border-radius:999px;background:#fff;font-size:13px;font-weight:550;color:#475569}
+.inbox-tabs a:hover{border-color:#bfd6fe;color:#1e293b}
+.inbox-tabs a.is-active{border-color:#2563eb;background:#eff5ff;color:#1d4ed8}
+.inbox-count{border-radius:999px;background:#fbbf24;color:#0f172a;padding:0 7px;font-size:11px;font-weight:700;line-height:18px}
+
+/* Shared notice strip for missing connections / stale scans */
+.setup-notice{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:16px;padding:10px 14px;border:1px solid #fcd34d;border-radius:12px;background:#fffbeb;font-size:13px;color:#78350f}
+.setup-notice a{font-weight:600;text-decoration:underline}

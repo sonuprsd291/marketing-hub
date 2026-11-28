@@ -6,6 +6,25 @@ import Link from "./client-link";
 import { useAllowed } from "./permissions";
 import { NAV } from "./client-widgets";
 
+const KEYWORDS: Record<string, string> = {
+  "/inbox": "approve approval approvals pending review waiting to do todo",
+  "/seo/approvals": "approve approval website changes pending",
+  "/reports": "approve approval weekly monthly pdf send client report",
+  "/seo/opportunities": "ideas suggestions ai inbox",
+  "/ads/opportunities": "ideas suggestions ai inbox",
+  "/social/opportunities": "ideas suggestions ai inbox",
+  "/seo/content": "article blog write draft content refresh",
+  "/seo/ctr-rewriter": "title meta description snippet ctr",
+  "/seo/content-refresh": "update page rewrite refresh",
+  "/seo/technical": "crawl audit errors sitemap bing scan",
+  "/seo/gmb": "google business profile gbp local maps",
+  "/seo/changes": "history rollback undo results live",
+  "/ads/ad-copy": "write ads headlines creative",
+  "/settings": "agency branding ai provider connections updates",
+  "/automation": "schedule jobs cron autopilot runs",
+  "/alerts": "warnings problems spend drop",
+};
+
 export function CommandMenu({ clients }: { clients: { id: string; name: string }[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -21,9 +40,12 @@ export function CommandMenu({ clients }: { clients: { id: string; name: string }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, []);
-  const match = (name: string) => name.toLowerCase().includes(query.trim().toLowerCase());
+  const q = query.trim().toLowerCase();
+  const match = (name: string) => name.toLowerCase().includes(q);
+  // Words people type that aren't in the page name ("approve" → Inbox and Reports, "ideas" → the AI inboxes).
+  const words = (href: string, label: string) => `${label} ${KEYWORDS[href] ?? ""}`;
   const manageTeam=useAllowed("manage_team");
-  const routes = NAV.filter(item => (item.href!=="/settings/team"||manageTeam)&&match(item.label));
+  const routes = NAV.filter(item => (item.href!=="/settings/team"||manageTeam)&&match(words(item.href,item.label)));
   const matches = clients.filter(client => match(client.name));
   return <>
     <button onClick={open} className="command-trigger" aria-label="Search pages and clients"><Search size={16}/><span>Jump to…</span><kbd>⌘ K</kbd></button>
@@ -38,9 +60,9 @@ export function CommandMenu({ clients }: { clients: { id: string; name: string }
     }} className="command-dialog" aria-labelledby="command-title" onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
       <div className="command-search"><Search size={20}/><label id="command-title" className="sr-only" htmlFor="workspace-search">Search pages and clients</label><input id="workspace-search" ref={input} value={query} onChange={e => setQuery(e.target.value)} placeholder="Where would you like to go?" autoComplete="off"/><button onClick={() => dialog.current?.close()} aria-label="Close search"><X size={18}/></button></div>
       <div className="command-results" onClick={event => { if ((event.target as HTMLElement).closest("a")) dialog.current?.close(); }}>
-        <p className="command-label">Pages</p>
+        {routes.length > 0 && <p className="command-label">Pages</p>}
         {routes.map(({href,label,icon:Icon}) => <Link key={href} href={href} className="command-result"><Icon size={17}/><span>{label}</span><ArrowUpRight size={14}/></Link>)}
-        <p className="command-label">Client workspaces</p>
+        {matches.length > 0 && <p className="command-label">Client workspaces</p>}
         {matches.map(c => <Link key={c.id} href={`/dashboard?client=${c.id}`} className="command-result"><Users size={17}/><span>{c.name}</span><ArrowUpRight size={14}/></Link>)}
         {!routes.length && !matches.length && <p className="p-5 text-sm text-slate-500">No matches. Try a client name or page.</p>}
         {match("Add client") && <Link href="/clients/new" className="command-result"><Plus size={17}/><span>Add a new client</span><ArrowUpRight size={14}/></Link>}

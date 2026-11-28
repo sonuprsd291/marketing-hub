@@ -1,20 +1,19 @@
-import {Can} from "./permissions";
 import { DateToolbar } from "@/components/date-toolbar";
 import { DataCoverage } from "@/components/data-coverage";
 import { selectedRange, rangeQuery } from "@/lib/date-range";
 import Link from "./client-link";
-import { syncClientNow } from "@/app/(app)/actions";
-import { SubmitButton } from "./client-widgets";
 import { and, count, desc, eq } from "drizzle-orm";
 import { db, reports, socialPosts, alerts, type Client } from "@/lib/db";
 import { reportingFor, purchaseStats } from "@/lib/client-reporting";
 import { prettyRange, prettyDate } from "@/lib/dates";
 import { dailySeries, totalsFor, toChart, type Source } from "@/lib/metrics";
 import { money, num, pct } from "@/lib/format";
-import { PageHeader, Stat, Card, Empty, Flash, Badge } from "./ui";
+import { Stat, Card, Empty, Flash, Badge } from "./ui";
+import { ClientHeader } from "./client-header";
+import { SetupNotice } from "./setup-notice";
 import { TrendChart } from "./charts";
 
-export async function EcommerceDashboard({client:c, sp}:{client:Client;sp:Record<string,string|string[]|undefined>}) {
+export async function EcommerceDashboard({client:c, sp, workspace=false}:{client:Client;sp:Record<string,string|string[]|undefined>;workspace?:boolean}) {
   const config=reportingFor(c), show=(section:typeof config.sections[number])=>config.sections.includes(section);
   const {current,previous}=selectedRange(sp), chart=current;
   const sources=[c.metaAdAccountId&&"meta",c.googleAdsCustomerId&&"google_ads"].filter(Boolean) as Source[];
@@ -30,11 +29,12 @@ export async function EcommerceDashboard({client:c, sp}:{client:Client;sp:Record
   const m=(n:number|null)=>n===null?"—":money(n,c.currency);
   const ratio=(a:number,b:number)=>b>0?`${(a/b).toFixed(2)}x`:"—";
   return <>
-    <PageHeader title="Ecommerce overview" description={`${c.name} · ${prettyRange(current)}`} actions={<><form action={syncClientNow}><input type="hidden" name="clientId" value={c.id}/><input type="hidden" name="returnTo" value={`/dashboard?client=${c.id}&${rangeQuery(sp)}`}/><SubmitButton className="btn btn-sm" pendingText="Syncing…">Sync now</SubmitButton></form><Can permission="manage_clients"><Link href={`/clients/${c.id}/edit`} className="btn btn-sm">Reporting preferences</Link></Can></>}/>
+    <ClientHeader client={c} range={current} here={`${workspace?`/clients/${c.id}`:`/dashboard`}?client=${c.id}&${rangeQuery(sp)}`} title={workspace?undefined:"Performance overview"}/>
+    <SetupNotice client={c}/>
     <DateToolbar/>
     <DataCoverage clientIds={[c.id]} range={current}/>
     <Flash sp={sp}/>
-    <section className="overview-banner"><div><div className="overview-banner-label">Workspace pulse</div><h2>{issues.length ? `${issues.length} performance alerts to review.` : "A clear view of your next move."}</h2><p>{drafts.n} reports waiting for review · {scheduled.n} posts scheduled. Open an alert to understand what changed, or plan your next piece of content.</p></div><div className="overview-banner-actions"><Link href={issues.length ? "/alerts" : "/reports"} className="btn">{issues.length ? "Review alerts" : "Review reports"} ↗</Link><Link href="/social" className="btn-primary">Plan content ↗</Link></div></section>
+    <section className="overview-banner"><div><div className="overview-banner-label">Workspace pulse</div><h2>{issues.length ? `${issues.length} performance ${issues.length===1?"alert":"alerts"} to review.` : "A clear view of your next move."}</h2><p>{drafts.n} {drafts.n===1?"report":"reports"} waiting for review · {scheduled.n} {scheduled.n===1?"post":"posts"} scheduled. Open an alert to understand what changed, or plan your next piece of content.</p></div><div className="overview-banner-actions"><Link href={issues.length ? "/alerts" : "/reports"} className="btn">{issues.length ? "Review alerts" : "Review reports"} ↗</Link><Link href="/social" className="btn-primary">Plan content ↗</Link></div></section>
     <div className="overview-period"><span/><span>Website sales · Google Analytics</span><span className="ml-auto">Last sync: {prettyDate(c.lastSyncedAt)}</span></div>
     {show("ecommerce")&&<>
       {!c.ga4PropertyId?<Card className="mb-6"><Empty title="Connect GA4 to see website purchase performance"><Link href={`/clients/${c.id}/edit`} className="link">Add your analytics property</Link></Empty></Card>:<div className="ecommerce-stats mb-6 grid grid-cols-2 gap-4 xl:grid-cols-3">

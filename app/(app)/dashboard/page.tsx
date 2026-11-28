@@ -4,6 +4,7 @@ import { DataCoverage } from "@/components/data-coverage";
 import { selectedRange } from "@/lib/date-range";
 import { channelCondition } from "@/lib/channel-data";
 import { EcommerceDashboard } from "@/components/ecommerce-dashboard";
+import { SetupNotice } from "@/components/setup-notice";
 import { isEcommerce, reportingFor, type ReportingConfig } from "@/lib/client-reporting";
 import { getSetting, getIntegration } from "@/lib/settings";
 import Link from "@/components/client-link";
@@ -66,6 +67,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
       <PageHeader title={chosen ? "Performance overview" : "Agency overview"} description={`${scoped.length ? scoped[0].name : "All active clients"} · ${prettyRange(current)}`} />
       <DateToolbar/>
       <DataCoverage clientIds={ids} range={current}/>
+      {chosen && <SetupNotice client={chosen} />}
       <Flash sp={sp} />
       <section aria-labelledby="attention-title" className="mb-6 rounded-2xl border border-slate-200 bg-white p-5">
         <h2 id="attention-title" className="text-sm font-semibold text-slate-900">Needs your attention</h2>
@@ -74,12 +76,12 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
           const items = [
             { n: failedPosts.n, label: "failed social posts", href: `/social/calendar${q}`, urgent: true },
             { n: openAlerts.length, label: "open alerts", href: `/alerts${q}`, urgent: true },
-            { n: approvalsN, label: "SEO items to approve", href: `/seo/approvals${q}` },
-            { n: draftReports.n, label: "reports to approve", href: `/reports${q}` },
-            { n: draftPosts.n, label: "social posts to approve", href: `/social/calendar${q}` },
-            { n: newIdeas.n, label: "SEO ideas to review", href: `/seo/opportunities${q}` },
-            { n: paidIdeas.n, label: "paid ideas to review", href: `/ads/opportunities${q}` },
-            { n: socialIdeas.n, label: "social ideas to review", href: `/social/opportunities${q}` },
+            { n: approvalsN, label: "SEO items to approve", href: `/inbox${q}${q ? "&" : "?"}tab=website` },
+            { n: draftReports.n, label: "reports to approve", href: `/inbox${q}${q ? "&" : "?"}tab=reports` },
+            { n: draftPosts.n, label: "social posts to approve", href: `/inbox${q}${q ? "&" : "?"}tab=social` },
+            { n: newIdeas.n, label: "SEO ideas to review", href: `/inbox${q}${q ? "&" : "?"}tab=seo-ideas` },
+            { n: paidIdeas.n, label: "paid ideas to review", href: `/inbox${q}${q ? "&" : "?"}tab=paid-ideas` },
+            { n: socialIdeas.n, label: "social ideas to review", href: `/inbox${q}${q ? "&" : "?"}tab=social` },
           ].filter((i) => i.n > 0);
           if (!items.length) return <p className="mt-2 text-sm text-emerald-700">All clear. Nothing is waiting for you.</p>;
           return <ul className="mt-3 flex flex-wrap gap-2">{items.map((i) => <li key={i.label}><Link href={i.href} className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm transition hover:shadow-sm ${i.urgent ? "border-red-200 bg-red-50 text-red-800" : "border-indigo-100 bg-indigo-50 text-indigo-900"}`}><strong>{i.n}</strong> {i.label} <span aria-hidden="true">→</span></Link></li>)}</ul>;

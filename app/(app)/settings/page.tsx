@@ -57,7 +57,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const aiModels:Record<string,string[]>=ai?Object.fromEntries(await Promise.all(ai.providers.map(async p=>[p.id,await cachedModels(p.id)]))):{};
   const aiLast=ai?await lastUsedProvider():null;
   const aiAuto:Record<string,{in:number;out:number}|null>=ai?Object.fromEntries(await Promise.all(ai.providers.map(async p=>[p.id,await autoPrice(p).catch(()=>null)]))):{};
-  const [assets,metaDiscovery]=await Promise.all([tab==="accounts"?googleAssets(Boolean(sp.refresh)):null,tab==="accounts"?metaAssets(Boolean(sp.refresh)):null]);
+  const [assets,metaDiscovery]=await Promise.all([tab==="connections"?googleAssets(Boolean(sp.refresh)):null,tab==="connections"?metaAssets(Boolean(sp.refresh)):null]);
   const adAccounts=metaDiscovery?.adAccounts??{},pages=metaDiscovery?.pages??{};
   return <div className="settings-page"><PageHeader title={selected.label} description={selected.description}/><Flash sp={sp}/>
 {tab==="connections"&&config&&<div className="grid gap-6 xl:grid-cols-2">        <Card id="settings-google" title="Google (Search Console, GA4, Google Ads)" actions={googleOn ? <Badge tone="green">Connected</Badge> : <Badge tone="amber">Not connected</Badge>}>
@@ -94,7 +94,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
             {config.clientId && config.clientSecret ? (
               <div className="flex flex-wrap gap-2">
                 <a href="/api/google/connect" className="btn-primary">{googleOn ? "Reconnect Google" : `Connect ${config.accountEmail || "Google"}`}</a>
-                {googleOn && <a href="/settings?tab=accounts&refresh=1" className="btn">Refresh accounts</a>}
+                {googleOn && <a href="/settings?tab=connections&refresh=1#accounts" className="btn">Refresh accounts</a>}
                 {googleOn && <form action={disconnect}><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
                   <input type="hidden" name="provider" value="google" />
                   <SubmitButton className="btn">Disconnect</SubmitButton>
@@ -217,7 +217,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
       </Card>
 
 </>}
-{tab==="accounts"&&<><div className="settings-account-note"><p>Account lists are cached for 5 minutes. Refresh to check newly granted access.</p><a href="/settings?tab=accounts&refresh=1" className="btn">Refresh accounts ↻</a></div>      <div id="settings-accounts" className="section-anchor"/>
+{tab==="connections"&&<><h2 id="accounts" className="mt-8 mb-3 text-sm font-semibold text-slate-900">Connected accounts</h2><div className="settings-account-note"><p>Account lists are cached for 5 minutes. Refresh to check newly granted access.</p><a href="/settings?tab=connections&refresh=1#accounts" className="btn">Refresh accounts ↻</a></div>      <div id="settings-accounts" className="section-anchor"/>
       {assets && <>
         {assets.errors.length > 0 && <Card title="Google connection checks" className="mt-6">
           <ul className="list-disc space-y-2 pl-4 text-sm text-amber-700">{assets.errors.map(e => <li key={e}>{e}</li>)}</ul>

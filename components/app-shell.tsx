@@ -47,7 +47,7 @@ export function AppShell({ children, options, selected, name, email, counts, rol
     return () => { document.body.style.overflow = previous; window.removeEventListener("keydown", keydown); };
   }, [open]);
   const channel = channelPage(pathname);
-  const pageName = pathname==="/settings/team"?"Settings / Team & roles":channel ? `${channel.channel.label} / ${channel.label.replace(" (AI)","")}` : ({ dashboard: "Overview", clients: "Clients", seo: "Search performance", ads: "Paid media", social: "Social planner", content: "Content studio", reports: "Reports", alerts: "Alerts", automation: "Automation", settings: "Settings" } as Record<string, string>)[pathname.split("/")[1]] ?? "Workspace";
+  const pageName = pathname==="/settings/team"?"Settings / Team & roles":channel ? `${channel.channel.label} / ${channel.label.replace(" (AI)","")}` : ({ dashboard: "Overview", inbox: "Inbox", clients: "Clients", seo: "Search performance", ads: "Paid media", social: "Social planner", content: "Content studio", reports: "Reports", alerts: "Alerts", automation: "Automation", settings: "Settings" } as Record<string, string>)[pathname.split("/")[1]] ?? "Workspace";
   // A page for a service this client doesn't get from the agency (e.g. an old link): say so instead of hiding it silently.
   const area = pathname.startsWith("/seo") ? "seo" : pathname.startsWith("/ads") ? "paid" : pathname.startsWith("/social") ? "social" : null;
   const areaSlug = area === "paid" ? pathname.split("/")[2] ?? "" : "";

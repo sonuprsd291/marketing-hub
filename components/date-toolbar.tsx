@@ -4,10 +4,10 @@ import {Select} from "@/components/select";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useTransition } from "react";
 import { CalendarDays, Loader2 } from "lucide-react";
-import { DATE_PRESETS, selectedRange } from "@/lib/date-range";
+import { DATE_PRESETS, DEFAULT_DAYS, selectedRange } from "@/lib/date-range";
 import { prettyRange, today } from "@/lib/dates";
 
-export function DateToolbar({ defaultDays=7, description="Metrics & charts", compare=true, allowFuture=false }: {defaultDays?:number;description?:string;compare?:boolean;allowFuture?:boolean}) {
+export function DateToolbar({ defaultDays=DEFAULT_DAYS, description="Metrics & charts", compare=true, allowFuture=false }: {defaultDays?:number;description?:string;compare?:boolean;allowFuture?:boolean}) {
   const router=useRouter(), pathname=usePathname(), search=useSearchParams();
   const selection=selectedRange({...(allowFuture?{range:"upcoming"}:{}),...Object.fromEntries(search)},defaultDays,allowFuture);
   const [pending,startTransition]=useTransition();

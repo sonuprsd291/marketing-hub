@@ -32,3 +32,23 @@ export function cn(...classes: (string | false | null | undefined)[]) {
 }
 
 export const safeDiv = (a: number, b: number) => (b ? a / b : 0);
+
+/** "1 client", "3 clients"; pass the plural for irregular words ("1 reply", "2 replies"). */
+export const plural = (n: number, word: string, many = `${word}s`) => (n === 1 ? word : many);
+/** "3 clients" with the count in front. */
+export const count = (n: number, word: string, many?: string) => `${n} ${plural(n, word, many)}`;
+
+/** Plain text from AI Markdown, for things pasted into tools that don't render it (Google Business, ads). */
+export function plainText(md: string) {
+  return md
+    .replace(/\r/g, "")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/__(.+?)__/g, "$1")
+    .replace(/(^|[^*\w])\*(?!\s)([^*\n]+?)\*(?!\w)/g, "$1$2")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, "$1 ($2)")
+    .replace(/^\s*[-*]\s+/gm, "• ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}

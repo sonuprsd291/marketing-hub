@@ -17,7 +17,7 @@ import { CampaignTable } from "@/components/campaign-table";
 
 export async function PaidOverview({ searchParams, platform }: { searchParams: SP; platform?: "meta"|"google_ads" }) {
   const sp = await searchParams;
-  const pageTitle=platform==="meta"?"Paid · Meta Ads":platform==="google_ads"?"Paid · Google Ads":"Paid · Overview";
+  const pageTitle=platform==="meta"?"Meta Ads":platform==="google_ads"?"Google Ads":"Ads overview";
   const client = await findClient(await selectedClientId(sp));
   const { current, previous, days } = selectedRange(sp);
   const coverageIds=client?[client.id]:(await activeClients()).map(c=>c.id);

@@ -10,7 +10,9 @@ export function validDay(value: string | undefined): value is string {
   return isValid(d) && format(d,"yyyy-MM-dd") === value;
 }
 /** Inclusive calendar dates; comparison always has the same number of days. */
-export function selectedRange(sp: Params = {}, defaultDays = 7, allowFuture=false) {
+/** Every page opens on the same period (last 30 days); a chosen period then follows you between pages via links. */
+export const DEFAULT_DAYS = 30;
+export function selectedRange(sp: Params = {}, defaultDays = DEFAULT_DAYS, allowFuture=false) {
   const preset = one(sp.range) ?? String(defaultDays);
   let current: Range;
   let warning: string | null = null;
