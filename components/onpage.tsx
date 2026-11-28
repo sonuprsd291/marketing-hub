@@ -4,7 +4,7 @@ import type { SeoChange } from "@/lib/db";
 import { FIELDS, ROUTE_LABEL } from "@/lib/onpage/fields";
 import { Badge } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
-import { approveOnpage, rejectOnpage, approveAllOnpage, rollbackOnpage, verifyOnpage } from "@/app/(app)/onpage/actions";
+import { approveOnpage, rejectOnpage, approveAllOnpage, rollbackOnpage, verifyOnpage, reopenOnpage } from "@/app/(app)/onpage/actions";
 
 const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, "") || "/";
 export const STATUS: Record<SeoChange["status"], { label: string; tone: "gray" | "green" | "red" | "amber" | "blue" | "indigo" }> = {
@@ -62,7 +62,7 @@ export function OnpageApprovals({ rows, names, back }: { rows: SeoChange[]; name
                     <div className="rounded-lg border border-blue-100 bg-blue-50/40 p-3 text-sm"><div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-blue-700">Updated page</div><div className="page-preview max-h-96 overflow-auto" dangerouslySetInnerHTML={{ __html: sanitizeHtml(r.after, { allowedTags: ["p", "h2", "h3", "h4", "ul", "ol", "li", "strong", "em", "blockquote", "a", "br", "table", "thead", "tbody", "tr", "th", "td", "span"], allowedAttributes: { a: ["href"] }, allowedSchemes: ["https"] }) }} /></div>
                     <div className="flex flex-wrap items-center gap-2 md:col-span-2">
                       <SubmitButton formAction={approveOnpage} permission="publish_content" className="btn btn-sm btn-primary" pendingText="Updating…" confirm={r.route === "manual" ? undefined : "Replace the live page text with this version? The old version is kept for rollback."}>{r.route === "manual" ? "Approve as manual task" : "Approve & update page"}</SubmitButton>
-                      <SubmitButton formAction={rejectOnpage} className="btn btn-sm" pendingText="…">Reject</SubmitButton>
+                      <SubmitButton formAction={rejectOnpage} className="btn btn-sm" pendingText="…" confirm="Reject this change? Nothing will change on the website. You can reopen it later from History & results.">Reject</SubmitButton>
                       {r.source === "refresh" && <Link href={`/seo/content-refresh?client=${r.clientId}`} className="btn btn-sm">Edit text</Link>}
                       <span className="text-xs text-gray-500">{ROUTE_NOTE[r.route ?? "manual"]} Page-builder pages (Elementor, Divi…) are refused safely.</span>
                     </div>
@@ -79,7 +79,7 @@ export function OnpageApprovals({ rows, names, back }: { rows: SeoChange[]; name
                   </div>
                   <div className="flex flex-wrap items-center gap-2 md:col-span-2">
                     <SubmitButton formAction={approveOnpage} permission="publish_content" className="btn btn-sm btn-primary" pendingText="Sending…" confirm={r.route === "manual" ? undefined : `Approve and send this ${FIELDS[r.field].label.toLowerCase()} to the website?`}>{r.route === "manual" ? "Approve as manual task" : "Approve & go live"}</SubmitButton>
-                    <SubmitButton formAction={rejectOnpage} className="btn btn-sm" pendingText="…">Reject</SubmitButton>
+                    <SubmitButton formAction={rejectOnpage} className="btn btn-sm" pendingText="…" confirm="Reject this change? Nothing will change on the website. You can reopen it later from History & results.">Reject</SubmitButton>
                     <span className="text-xs text-gray-500">{ROUTE_NOTE[r.route ?? "manual"]}</span>
                   </div>
                 </form>
@@ -102,7 +102,7 @@ export function OnpageLog({ rows, back, showClient, names }: { rows: SeoChange[]
         <tbody className="divide-y divide-gray-100">
           {rows.map((r) => {
             const pr = r.applied.prUrl as string | undefined, revert = r.applied.revertPrUrl as string | undefined;
-            const when = r.verifiedAt ?? r.appliedAt ?? r.approvedAt ?? r.createdAt;
+            const when = r.verifiedAt ?? r.appliedAt ?? r.approvedAt ?? (r.applied.rejectedAt ? new Date(String(r.applied.rejectedAt)) : r.createdAt);
             return (
               <tr key={r.id} className="align-top">
                 <td className="py-3 pr-3">
@@ -120,11 +120,12 @@ export function OnpageLog({ rows, back, showClient, names }: { rows: SeoChange[]
                   {revert && <a href={revert} target="_blank" rel="noreferrer" className="ml-2 mt-1 inline-block text-blue-700 hover:underline">Rollback PR #{String(r.applied.revertPr)}</a>}
                 </td>
                 <td className="py-3 pr-3"><Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge></td>
-                <td className="whitespace-nowrap py-3 pr-3 text-xs text-gray-500">{when.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}{r.approvedBy && <div>by {r.approvedBy}</div>}</td>
+                <td className="whitespace-nowrap py-3 pr-3 text-xs text-gray-500">{when.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}{r.approvedBy && <div>by {r.approvedBy}</div>}{r.status === "rejected" && r.applied.rejectedBy ? <div>rejected by {String(r.applied.rejectedBy)}</div> : null}</td>
                 <td className="py-3">
                   <div className="flex flex-wrap justify-end gap-1.5">
                     {(r.status === "live" || r.status === "manual") && <form action={verifyOnpage}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="Checking…">Check now</SubmitButton></form>}
                     {(r.status === "live" || r.status === "verified" || (r.status === "queued" && Boolean(r.applied.edit))) && r.route !== "manual" && <form action={rollbackOnpage}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="Rolling back…" confirm={`Restore the previous ${FIELDS[r.field].label.toLowerCase()} on the website?`}>Roll back</SubmitButton></form>}
+                    {r.status === "rejected" && <form action={reopenOnpage}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="Reopening…">Reopen</SubmitButton></form>}
                     {(r.status === "draft" || r.status === "failed") && <Link href={`/seo/approvals?client=${r.clientId}`} className="btn btn-sm">Review</Link>}
                   </div>
                 </td>

@@ -99,10 +99,19 @@ async function goLive(ch: SeoChange, c: Client): Promise<SeoChange> {
   }
 }
 
-export async function rejectChange(id: string) {
+export async function rejectChange(id: string, by = "") {
   const { ch } = await load(id);
   if (!["draft", "failed", "manual"].includes(ch.status)) throw new Error("Only waiting changes can be rejected.");
-  return save(id, { status: "rejected" });
+  return save(id, { status: "rejected", applied: { ...ch.applied, rejectedBy: by, rejectedAt: new Date().toISOString() } });
+}
+
+/** Puts a rejected change back in To approve. */
+export async function reopenChange(id: string) {
+  const { ch } = await load(id);
+  if (ch.status !== "rejected") throw new Error("Only rejected changes can be reopened.");
+  const applied = { ...ch.applied };
+  delete applied.rejectedBy; delete applied.rejectedAt;
+  return save(id, { status: "draft", applied, error: null });
 }
 
 /* ─── WordPress (DBS SEO Connector plugin) ───────────────────────── */

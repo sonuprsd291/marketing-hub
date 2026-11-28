@@ -8,7 +8,7 @@ import { saveSeoAutopilot } from "@/lib/onpage/autopilot-settings";
 import { requirePermission } from "@/lib/auth";
 import { getConnection, refreshWpPlugin } from "@/lib/site-connections";
 import { saveRepo, removeRepo } from "@/lib/onpage/repos";
-import { approveChange, rejectChange, rollbackChange, verifyChange, flushRepo, proposeChange } from "@/lib/onpage/changes";
+import { approveChange, rejectChange, reopenChange, rollbackChange, verifyChange, flushRepo, proposeChange } from "@/lib/onpage/changes";
 import { proposeFromIssue, proposeRefresh } from "@/lib/onpage/proposals";
 import { ROUTE_LABEL } from "@/lib/onpage/fields";
 
@@ -111,10 +111,17 @@ export async function approveAllOnpage(fd: FormData) {
 }
 
 export async function rejectOnpage(fd: FormData) {
+  const user = await requirePermission("edit_content");
+  let msg: { ok?: string; error?: string };
+  try { await rejectChange(z.uuid().parse(field(fd, "id")), user.email); msg = { ok: "Rejected. Nothing changed on the website. You can reopen it from History & results." }; } catch (e) { msg = { error: text(e) }; }
+  back(fd, msg);
+}
+
+export async function reopenOnpage(fd: FormData) {
   await requirePermission("edit_content");
   let msg: { ok?: string; error?: string };
-  try { await rejectChange(z.uuid().parse(field(fd, "id"))); msg = { ok: "Rejected. Nothing changed on the website." }; } catch (e) { msg = { error: text(e) }; }
-  back(fd, msg);
+  try { await reopenChange(z.uuid().parse(field(fd, "id"))); msg = { ok: "Reopened. It is back in To approve." }; } catch (e) { msg = { error: text(e) }; }
+  back(fd, msg, "/seo/changes");
 }
 
 export async function rollbackOnpage(fd: FormData) {
