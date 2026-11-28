@@ -9,7 +9,7 @@ const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =
 const rel = (f) => path.relative(root, f).split(path.sep).join("/");
 const AUTH = /\b(requireUser|requirePermission|getSession|requireClientAccess|assertClient\w*|require\w*Access|can\w+Client\w*)\s*\(/;
 // Public on purpose: pre-login flows and token/secret-protected endpoints (checked separately below).
-const PUBLIC_ACTIONS = new Set(["app/login/actions.ts", "app/join/[token]/actions.ts", "app/forgot-password/actions.ts", "app/reset-password/[token]/actions.ts"]);
+const PUBLIC_ACTIONS = new Set(["app/login/actions.ts", "app/join/[token]/actions.ts", "app/forgot-password/actions.ts", "app/reset-password/[token]/actions.ts", "app/onboard/[token]/actions.ts"]); // onboard: protected by the private link token
 const PUBLIC_ROUTES = new Set(["app/api/media/[id]/route.ts"]);
 
 test("every server action file requires a signed-in user or is a known public flow", () => {
