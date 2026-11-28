@@ -12,8 +12,10 @@
 if (!defined('ABSPATH')) exit;
 
 define('DBS_SEO_VERSION', '1.4.0');
-// Where updates come from. Filled in by DBS Marketing Hub when the plugin is downloaded; the app can also set it.
+// Where updates come from, and the public key every update must be signed with. Both are filled in by
+// DBS Marketing Hub when the plugin is downloaded. Without them the plugin never updates itself.
 define('DBS_SEO_UPDATE_URL', '');
+define('DBS_SEO_UPDATE_KEY', '');
 
 /* ─── Which SEO plugin stores the fields ─────────────────────────── */
 
@@ -613,10 +615,14 @@ function dbs_seo_has_layout($content) {
  * the app and opts itself into WordPress's automatic background updates, so client sites stay current. */
 
 function dbs_seo_update_url() {
-	$u = (string) get_option('dbs_seo_update_url', '');
-	if ($u === '') $u = DBS_SEO_UPDATE_URL;
-	return preg_match('#^https://#i', $u) ? $u : '';
+	// Fixed at download time; it cannot be changed from the site or over the REST API.
+	return preg_match('#^https://#i', DBS_SEO_UPDATE_URL) && strlen((string) base64_decode(DBS_SEO_UPDATE_KEY, true)) === 32 ? DBS_SEO_UPDATE_URL : '';
 }
+
+function dbs_seo_host($u) { return strtolower((string) wp_parse_url($u, PHP_URL_HOST)); }
+
+/** The signed message for one release: plugin, version and the SHA-256 of the exact zip. */
+function dbs_seo_release_message($info) { return "dbs-seo-connector\n" . $info['version'] . "\n" . strtolower($info['sha256']); }
 
 /** Latest release info from the app (cached for 6 hours). */
 function dbs_seo_release($fresh = false) {
@@ -627,12 +633,42 @@ function dbs_seo_release($fresh = false) {
 	$res = wp_remote_get($url, array('timeout' => 10, 'headers' => array('Accept' => 'application/json')));
 	if (is_wp_error($res) || (int) wp_remote_retrieve_response_code($res) !== 200) return null;
 	$info = json_decode(wp_remote_retrieve_body($res), true);
-	if (!is_array($info) || empty($info['version']) || empty($info['download_url']) || !preg_match('#^https://#i', $info['download_url'])) return null;
+	if (!is_array($info) || empty($info['version']) || empty($info['download_url']) || empty($info['sha256']) || empty($info['signature'])) return null;
+	// The package must come from the same https host as the update address, and the release must be signed by the pinned key.
+	if (!preg_match('#^https://#i', $info['download_url']) || dbs_seo_host($info['download_url']) !== dbs_seo_host($url)) return null;
+	if (!preg_match('/^[0-9]+\.[0-9]+\.[0-9]+$/', (string) $info['version']) || !preg_match('/^[a-f0-9]{64}$/i', (string) $info['sha256'])) return null;
+	if (!dbs_seo_signature_ok($info)) return null;
 	set_transient('dbs_seo_release', $info, 6 * HOUR_IN_SECONDS);
 	return $info;
 }
 
+function dbs_seo_signature_ok($info) {
+	$sig = base64_decode((string) $info['signature'], true);
+	$key = base64_decode(DBS_SEO_UPDATE_KEY, true);
+	if (!function_exists('sodium_crypto_sign_verify_detached') || strlen((string) $sig) !== 64 || strlen((string) $key) !== 32) return false;
+	try { return sodium_crypto_sign_verify_detached($sig, dbs_seo_release_message($info), $key); } catch (\Throwable $e) { return false; }
+}
+
 function dbs_seo_basename() { return plugin_basename(__FILE__); }
+
+/**
+ * Before WordPress installs our update, download the zip ourselves and check it byte for byte against the signed
+ * SHA-256. Anything else (a swapped file, a tampered download, a different server) is refused and nothing is installed.
+ */
+add_filter('upgrader_pre_download', function ($reply, $package, $upgrader = null, $hook_extra = array()) {
+	$info = dbs_seo_release();
+	$ours = (isset($hook_extra['plugin']) && $hook_extra['plugin'] === dbs_seo_basename()) || ($info && $package === $info['download_url']);
+	if (!$ours) return $reply;
+	if (!$info || $package !== $info['download_url']) return new WP_Error('dbs_seo_update', 'DBS SEO Connector: update refused (unknown package).');
+	if (!function_exists('download_url')) require_once ABSPATH . 'wp-admin/includes/file.php';
+	$file = download_url($package, 60);
+	if (is_wp_error($file)) return $file;
+	if (!hash_equals(strtolower($info['sha256']), (string) hash_file('sha256', $file))) {
+		@unlink($file);
+		return new WP_Error('dbs_seo_update', 'DBS SEO Connector: update refused (file does not match its signature).');
+	}
+	return $file;
+}, 10, 4);
 
 add_filter('pre_set_site_transient_update_plugins', function ($transient) {
 	if (!is_object($transient)) return $transient;
@@ -658,11 +694,7 @@ add_filter('auto_update_plugin', function ($update, $item) {
 
 /** REST: the app asks for an update now. Refreshes the release info and starts WordPress's background updater. */
 function dbs_seo_request_update(WP_REST_Request $req) {
-	$url = (string) $req->get_param('update_url');
-	if ($url !== '') {
-		if (!preg_match('#^https://#i', $url)) return new WP_Error('dbs_seo_value', 'The update address must use https.', array('status' => 400));
-		update_option('dbs_seo_update_url', esc_url_raw($url), false);
-	}
+	if (dbs_seo_update_url() === '') return new WP_Error('dbs_seo_update', 'This copy of the plugin has no signed update source. Download it again from DBS Marketing Hub and upload it once.', array('status' => 409));
 	delete_transient('dbs_seo_release');
 	$info = dbs_seo_release(true);
 	if (!$info) return new WP_Error('dbs_seo_update', 'The update information could not be loaded from DBS Marketing Hub.', array('status' => 502));
@@ -692,7 +724,6 @@ add_action('rest_api_init', function () {
 		'methods' => 'POST',
 		'permission_callback' => function () { return current_user_can('update_plugins'); },
 		'callback' => 'dbs_seo_request_update',
-		'args' => array('update_url' => array('required' => false, 'type' => 'string')),
 	));
 	register_rest_route('dbs-seo/v1', '/structure', array(
 		'methods' => 'GET',

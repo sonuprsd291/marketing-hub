@@ -41,9 +41,11 @@ function get_bloginfo() { return '6.8'; }
 function wp_kses($s, $allowed) { return strip_tags($s, array_keys($allowed)); }
 function wpautop($t) { return implode("\n", array_map(function ($c) { return '<p>' . trim($c) . '</p>'; }, preg_split('/\n\s*\n/', trim($t)))); }
 require __DIR__ . '/wp/blocks.php';
-require __DIR__ . '/../dbs-seo-connector/dbs-seo-connector.php';
+require $GLOBALS['PLUGIN_FILE'] ?? __DIR__ . '/../dbs-seo-connector/dbs-seo-connector.php';
+function download_url($u, $t = 300) { $f = tempnam(sys_get_temp_dir(), 'dbs'); file_put_contents($f, $GLOBALS['package_bytes'][$u] ?? ''); return $f; }
 
 $fails = 0;
+if (!empty($GLOBALS['UPDATER_ONLY'])) { require __DIR__ . '/updater-test.php'; exit($fails ? 1 : 0); }
 function ok($cond, $msg) { global $fails; echo ($cond ? "ok   " : "FAIL ") . $msg . "\n"; if (!$cond) $fails++; }
 function apply($field, $value, $target = array(), $url = 'https://example.com/about/') { return dbs_seo_apply(new WP_REST_Request(array('url' => $url, 'field' => $field, 'value' => $value, 'target' => $target))); }
 
@@ -136,5 +138,6 @@ ok(is_wp_error(apply('title', 'x', array(), 'https://example.com/missing/')), 'u
 $GLOBALS['caps']['edit_post'] = false;
 ok(is_wp_error(apply('title', 'x')), 'no edit permission refused');
 require __DIR__ . '/blocks-test.php';
-require __DIR__ . '/updater-test.php';
+$GLOBALS['caps']['update_plugins'] = true;
+ok(dbs_seo_update_url() === '' && dbs_seo_release() === null && is_wp_error(dbs_seo_request_update(new WP_REST_Request(array()))), 'updates: a copy without the signing key never updates itself');
 exit($fails ? 1 : 0);

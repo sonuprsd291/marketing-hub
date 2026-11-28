@@ -403,11 +403,11 @@ export async function nudgePluginUpdates(force = false) {
   for (const conn of conns) {
     let p = publicView(conn).data.dbsPlugin;
     if (p && Date.parse(p.checkedAt) < Date.now() - 6 * 3600_000) p = (await refreshWpPlugin(conn).catch(() => p)) ?? p; // pick up finished updates
-    if (!p || !olderThan(p.version, latest) || olderThan(p.version, "1.4.0")) continue;
+    if (!p || !p.updates || !olderThan(p.version, latest) || olderThan(p.version, "1.4.0")) continue; // only copies with the signing key
     const key = `wp_plugin_nudge:${conn.id}`;
     if (!force && Number(await getSetting(key)) > Date.now() - 86400000) continue;
     await setSetting(key, String(Date.now()));
-    try { const r = await wordpressFor(conn).dbsUpdate(url); out.push(r.blocked ? `${conn.siteUrl}: automatic updates are turned off on this site` : `${conn.siteUrl}: updating ${r.version} → ${r.latest}`); }
+    try { const r = await wordpressFor(conn).dbsUpdate(); out.push(r.blocked ? `${conn.siteUrl}: automatic updates are turned off on this site` : `${conn.siteUrl}: updating ${r.version} → ${r.latest}`); }
     catch (e) { out.push(`${conn.siteUrl}: ${errText(e)}`); }
   }
   return out;

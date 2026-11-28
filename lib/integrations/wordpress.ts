@@ -50,8 +50,8 @@ export function wordpressClient(c: WpCreds) {
       return call<{ before: string; object: Record<string, unknown>; engine: string }>("/dbs-seo/v1/apply", { method: "POST", json: { ...p, target: p.target ?? {} } });
     },
     /** Asks the plugin (1.4+) to update itself now through WordPress's background updater. */
-    dbsUpdate(updateUrl: string) {
-      return call<{ version: string; latest: string; updating: boolean; blocked: boolean }>("/dbs-seo/v1/update", { method: "POST", json: { update_url: updateUrl } });
+    dbsUpdate() {
+      return call<{ version: string; latest: string; updating: boolean; blocked: boolean }>("/dbs-seo/v1/update", { method: "POST", json: {} });
     },
     /** The page's type, builder and editable text blocks (plugin 1.3+). */
     dbsStructure(url: string) {

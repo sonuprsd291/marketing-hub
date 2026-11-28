@@ -285,10 +285,10 @@ export async function updateWpPluginNow(fd: FormData) {
     const p = await refreshWpPlugin(conn), latest = await pluginVersion();
     if (!p) throw new Error("The plugin is not installed on this site yet.");
     if (!olderThan(p.version, latest)) msg = { ok: `The site already has the latest version (${p.version}).` };
-    else if (olderThan(p.version, "1.4.0")) throw new Error(`This site has version ${p.version}, which can't update itself. Download the plugin below and upload it once (Plugins → Add New → Upload Plugin → Replace current). From 1.4 on, updates are automatic.`);
+    else if (olderThan(p.version, "1.4.0") || !p.updates) throw new Error(`This copy of the plugin (${p.version}) can't update itself. Download the plugin below and upload it once (Plugins → Add New → Upload Plugin → Replace current). From 1.4 on, updates are automatic.`);
     else {
       if (!updateUrl()) throw new Error("Set APP_URL on the server so sites can download updates.");
-      const r = await wordpressFor(conn).dbsUpdate(updateUrl());
+      const r = await wordpressFor(conn).dbsUpdate();
       msg = r.blocked ? { error: "Automatic updates are turned off on this WordPress site (DISALLOW_FILE_MODS or AUTOMATIC_UPDATER_DISABLED). Update the plugin by hand." } : { ok: `Update started: ${r.version} → ${r.latest}. WordPress installs it in the background within a minute or two; click Check plugin to confirm.` };
     }
   } catch (e) { msg = { error: text(e) }; }

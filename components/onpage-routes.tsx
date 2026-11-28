@@ -12,7 +12,7 @@ export function OnpageRoutes({ clientId, connections, repo, websiteType, wordpre
   const wp = wpRow ? publicView(wpRow) : null, plugin = wp?.data.dbsPlugin ?? null;
   const r = repo ? publicRepo(repo) : null;
   const older = (v: string, min: string) => { const a = v.split(".").map(Number), b = min.split(".").map(Number); for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) < (b[i] || 0); return false; };
-  const outdated = Boolean(plugin && latestPlugin && older(plugin.version, latestPlugin)), selfUpdating = Boolean(plugin && !older(plugin.version, "1.4.0"));
+  const outdated = Boolean(plugin && latestPlugin && older(plugin.version, latestPlugin)), selfUpdating = Boolean(plugin && plugin.updates && !older(plugin.version, "1.4.0"));
   const hybrid = websiteType === "hybrid", isWp = websiteType === "wordpress" || websiteType === "woocommerce" || hybrid;
   const showPlugin = !websiteType || isWp || Boolean(plugin), showGithub = !websiteType || websiteType === "custom" || hybrid || Boolean(r);
   const back = `/clients/${clientId}/edit#onpage-routes`;
@@ -37,7 +37,7 @@ export function OnpageRoutes({ clientId, connections, repo, websiteType, wordpre
           <li>Click “Check plugin” below. It uses the WordPress login saved above. Use an Administrator login if you want redirects and home-page schema.</li>
         </ol>
         {plugin && <p className="mt-3 text-xs text-gray-500">Writes SEO fields to {plugin.engine === "none" ? "its own tags (no SEO plugin found)" : plugin.engine === "yoast" ? "Yoast SEO" : plugin.engine === "rankmath" ? "Rank Math" : "SEOPress"} · {plugin.admin ? "administrator login" : "editor login: redirects and home-page schema unavailable"} · checked {new Date(plugin.checkedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}</p>}
-        {plugin && <p className={`mt-3 rounded-lg px-3 py-2 text-xs ${outdated && !selfUpdating ? "bg-amber-50 text-amber-900" : "bg-slate-50 text-slate-600"}`}>{selfUpdating ? <>Updates install automatically: WordPress checks twice a day and the app nudges outdated sites daily.{outdated ? " An update is on its way." : ""}</> : <>Version {plugin.version} can&rsquo;t update itself. Upload the plugin above once (Plugins → Add New → Upload Plugin → <b>Replace current with uploaded</b>). From then on, updates are automatic.</>}</p>}
+        {plugin && <p className={`mt-3 rounded-lg px-3 py-2 text-xs ${outdated && !selfUpdating ? "bg-amber-50 text-amber-900" : "bg-slate-50 text-slate-600"}`}>{selfUpdating ? <>Updates install automatically: WordPress checks twice a day and the app nudges outdated sites daily.{outdated ? " An update is on its way." : ""}</> : <>This copy (v{plugin.version}) can&rsquo;t update itself. Download the plugin above and upload it once (Plugins → Add New → Upload Plugin → <b>Replace current with uploaded</b>). From then on, updates are automatic.</>}</p>}
         {wp && <div className="mt-3 flex flex-wrap gap-2"><form action={checkWpPlugin}><input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="Checking…">Check plugin</SubmitButton></form>{outdated && selfUpdating && <form action={updateWpPluginNow}><input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="back" value={back} /><SubmitButton permission="manage_clients" className="btn-primary btn-sm" pendingText="Starting…">Update now</SubmitButton></form>}</div>}
       </Card>}
 
