@@ -41,3 +41,18 @@
 /* Shared notice strip for missing connections / stale scans */
 .setup-notice{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:16px;padding:10px 14px;border:1px solid #fcd34d;border-radius:12px;background:#fffbeb;font-size:13px;color:#78350f}
 .setup-notice a{font-weight:600;text-decoration:underline}
+
+/* One type system: Plus Jakarta Sans for every heading, Inter for everything else, on a fixed size scale
+   (body 14px · secondary 13px · meta 12px). Stops headings, labels and buttons each picking their own font and weight. */
+.hub-main h1,.hub-main h2,.hub-main h3,.hub-main h4,.empty-title,.panel-subtitle,.seo-step-title,.page-heading h1{font-family:var(--font-heading);letter-spacing:-.01em}
+.hub-main h2{font-weight:650}
+.panel-subtitle{font-size:15px;font-weight:650;color:#0f172a;line-height:1.35}
+.empty-title{margin-top:4px;font-size:15px;font-weight:650;color:#1e293b}
+.page-heading p{font-size:14px}
+.hub-main strong,.hub-main b{font-weight:600}
+.hub-main .btn-sm{font-size:12px}
+.seo-step-title{font-weight:600}
+.seo-step-text{font-size:12px}
+.hub-main label .text-xs,.hub-main .text-xs{line-height:1.5}
+.inline-select{font:inherit;font-size:12.5px;font-weight:500;color:#334155;background:#fff;border:1px solid #dbe2ee;border-radius:8px;padding:2px 26px 2px 8px;line-height:1.6;vertical-align:baseline}
+.inline-select:focus{outline:2px solid #bfd6fe;border-color:#2563eb}

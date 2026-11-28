@@ -134,7 +134,7 @@ export function Empty({ title, children }: { title: string; children?: React.Rea
   return (
     <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-6 py-10 text-center">
       <span className="empty-icon"><Inbox size={21}/></span>
-      <p className="text-sm font-medium text-gray-700">{title}</p>
+      <p className="empty-title">{title}</p>
       {children && <div className="mt-2 text-sm text-gray-500">{children}</div>}
     </div>
   );
