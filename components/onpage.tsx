@@ -1,0 +1,122 @@
+import Link from "@/components/client-link";
+import type { SeoChange } from "@/lib/db";
+import { FIELDS, ROUTE_LABEL } from "@/lib/onpage/fields";
+import { Badge } from "@/components/ui";
+import { SubmitButton } from "@/components/client-widgets";
+import { approveOnpage, rejectOnpage, approveAllOnpage, rollbackOnpage, verifyOnpage } from "@/app/(app)/onpage/actions";
+
+const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, "") || "/";
+export const STATUS: Record<SeoChange["status"], { label: string; tone: "gray" | "green" | "red" | "amber" | "blue" | "indigo" }> = {
+  draft: { label: "Waiting for approval", tone: "amber" },
+  approved: { label: "Approved", tone: "blue" },
+  queued: { label: "In pull request", tone: "indigo" },
+  live: { label: "Live · checking", tone: "blue" },
+  verified: { label: "Verified live", tone: "green" },
+  failed: { label: "Failed", tone: "red" },
+  manual: { label: "Manual task", tone: "amber" },
+  rejected: { label: "Rejected", tone: "gray" },
+  rolled_back: { label: "Rolled back", tone: "gray" },
+};
+const ROUTE_NOTE = {
+  wordpress: "Goes live through the DBS SEO Connector plugin.",
+  shopify: "Goes live through the Shopify API.",
+  github: "Goes into this week's pull request; live after it is merged.",
+  manual: "No automatic route for this. Approving lists it as a task to make by hand.",
+} as const;
+
+function Value({ v, field }: { v: string; field: SeoChange["field"] }) {
+  if (!v) return <span className="italic text-gray-400">empty</span>;
+  if (field === "schema") return <code className="block max-h-40 overflow-auto whitespace-pre-wrap break-all text-[11px]">{(() => { try { return JSON.stringify(JSON.parse(v), null, 1); } catch { return v; } })()}</code>;
+  return <span className="break-words">{v}</span>;
+}
+
+/** Draft changes waiting for approval, with an editable new value. */
+export function OnpageApprovals({ rows, names, back }: { rows: SeoChange[]; names: Map<string, string>; back: string }) {
+  const byClient = new Map<string, SeoChange[]>();
+  for (const r of rows) byClient.set(r.clientId, [...(byClient.get(r.clientId) ?? []), r]);
+  return (
+    <div className="space-y-5">
+      {[...byClient].map(([clientId, list]) => (
+        <div key={clientId}>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-gray-900">{names.get(clientId) ?? "Client"} <span className="font-normal text-gray-500">· {list.length} change{list.length === 1 ? "" : "s"}</span></h3>
+            {list.length > 1 && <form action={approveAllOnpage}><input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="Approving…" confirm={`Approve all ${list.length} changes for ${names.get(clientId) ?? "this client"} as written and send them to the website?`}>Approve all ({list.length})</SubmitButton></form>}
+          </div>
+          <ul className="space-y-3">
+            {list.map((r) => (
+              <li key={r.id} className="rounded-xl border border-gray-200 bg-white p-4">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <Badge tone="blue">{FIELDS[r.field].label}</Badge>
+                  <a href={r.field === "redirect" ? r.target.from ?? r.url : r.url} target="_blank" rel="noreferrer" className="break-all font-medium text-gray-900 hover:underline">{path(r.field === "redirect" ? r.target.from ?? r.url : r.url)}</a>
+                  <Badge tone={r.route === "manual" ? "gray" : "indigo"}>{ROUTE_LABEL[r.route ?? "manual"]}</Badge>
+                  {r.status === "failed" && <Badge tone="red">Failed last time</Badge>}
+                </div>
+                {r.reason && <p className="mt-1 text-xs text-gray-500">{r.reason}</p>}
+                {r.error && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{r.error}</p>}
+                {r.field === "alt" && r.target.src && <p className="mt-1 break-all text-xs text-gray-500">Image: {r.target.src.split("/").pop()}</p>}
+                <form className="mt-3 grid gap-3 md:grid-cols-2">
+                  <input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} />
+                  <div className="rounded-lg bg-gray-50 p-3 text-sm"><div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Now on the site</div><Value v={r.before} field={r.field} /></div>
+                  <div className="rounded-lg border border-blue-100 bg-blue-50/40 p-3 text-sm">
+                    <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-blue-700" htmlFor={`after-${r.id}`}>Change to {r.field !== "schema" && r.field !== "redirect" && r.field !== "noindex" && <span className="font-normal normal-case text-gray-500">({r.after.length}/{FIELDS[r.field].max})</span>}</label>
+                    {r.field === "noindex"
+                      ? <select id={`after-${r.id}`} name="after" defaultValue={r.after} className="input"><option value="index">index</option><option value="noindex">noindex</option></select>
+                      : <textarea id={`after-${r.id}`} name="after" defaultValue={r.field === "schema" ? (() => { try { return JSON.stringify(JSON.parse(r.after), null, 2); } catch { return r.after; } })() : r.after} rows={r.field === "schema" ? 8 : r.field === "meta" ? 3 : 2} maxLength={FIELDS[r.field].max * (r.field === "schema" ? 2 : 1)} className="input w-full font-normal" />}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 md:col-span-2">
+                    <SubmitButton formAction={approveOnpage} className="btn btn-sm btn-primary" pendingText="Sending…" confirm={r.route === "manual" ? undefined : `Approve and send this ${FIELDS[r.field].label.toLowerCase()} to the website?`}>{r.route === "manual" ? "Approve as manual task" : "Approve & go live"}</SubmitButton>
+                    <SubmitButton formAction={rejectOnpage} className="btn btn-sm" pendingText="…">Reject</SubmitButton>
+                    <span className="text-xs text-gray-500">{ROUTE_NOTE[r.route ?? "manual"]}</span>
+                  </div>
+                </form>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** History of changes with status, links and rollback. */
+export function OnpageLog({ rows, back, showClient, names }: { rows: SeoChange[]; back: string; showClient?: boolean; names?: Map<string, string> }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead><tr className="border-b text-left text-xs uppercase tracking-wide text-gray-500"><th className="py-2 pr-3">Change</th><th className="py-2 pr-3">Before → after</th><th className="py-2 pr-3">Status</th><th className="py-2 pr-3">When</th><th className="py-2" /></tr></thead>
+        <tbody className="divide-y divide-gray-100">
+          {rows.map((r) => {
+            const pr = r.applied.prUrl as string | undefined, revert = r.applied.revertPrUrl as string | undefined;
+            const when = r.verifiedAt ?? r.appliedAt ?? r.approvedAt ?? r.createdAt;
+            return (
+              <tr key={r.id} className="align-top">
+                <td className="py-3 pr-3">
+                  <div className="font-medium text-gray-900">{FIELDS[r.field].label}</div>
+                  <a href={r.url} target="_blank" rel="noreferrer" className="break-all text-xs text-blue-700 hover:underline">{path(r.field === "redirect" ? r.target.from ?? r.url : r.url)}</a>
+                  {showClient && <div className="text-xs text-gray-500">{names?.get(r.clientId)}</div>}
+                  <div className="text-xs text-gray-500">{ROUTE_LABEL[r.route ?? "manual"]}{r.source !== "manual" ? ` · from ${r.source}` : ""}</div>
+                </td>
+                <td className="max-w-md py-3 pr-3 text-xs">
+                  <div className="text-gray-500 line-through decoration-gray-300"><Value v={r.field === "schema" ? (r.before ? "previous schema" : "") : r.before} field={r.field === "schema" ? "title" : r.field} /></div>
+                  <div className="mt-1 text-gray-900"><Value v={r.field === "schema" ? "new schema (JSON-LD)" : r.after} field={r.field === "schema" ? "title" : r.field} /></div>
+                  {r.error && <div className="mt-1 text-red-700">{r.error}</div>}
+                  {pr && <a href={pr} target="_blank" rel="noreferrer" className="mt-1 inline-block text-blue-700 hover:underline">Pull request #{String(r.applied.pr)}</a>}
+                  {revert && <a href={revert} target="_blank" rel="noreferrer" className="ml-2 mt-1 inline-block text-blue-700 hover:underline">Rollback PR #{String(r.applied.revertPr)}</a>}
+                </td>
+                <td className="py-3 pr-3"><Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge></td>
+                <td className="whitespace-nowrap py-3 pr-3 text-xs text-gray-500">{when.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}{r.approvedBy && <div>by {r.approvedBy}</div>}</td>
+                <td className="py-3">
+                  <div className="flex flex-wrap justify-end gap-1.5">
+                    {(r.status === "live" || r.status === "manual") && <form action={verifyOnpage}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="Checking…">Check now</SubmitButton></form>}
+                    {(r.status === "live" || r.status === "verified" || (r.status === "queued" && Boolean(r.applied.edit))) && r.route !== "manual" && <form action={rollbackOnpage}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="Rolling back…" confirm={`Restore the previous ${FIELDS[r.field].label.toLowerCase()} on the website?`}>Roll back</SubmitButton></form>}
+                    {(r.status === "draft" || r.status === "failed") && <Link href={`/approvals?client=${r.clientId}`} className="btn btn-sm">Review</Link>}
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}

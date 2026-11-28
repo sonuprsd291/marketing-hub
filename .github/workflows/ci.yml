@@ -22,3 +22,7 @@ jobs:
           DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
           AUTH_SECRET: ci-only-secret-ci-only-secret-0123456789
           CRON_SECRET: ci-only-cron-secret-0123456789
+      - name: WordPress plugin (lint + unit test)
+        run: |
+          php -l wordpress-plugin/dbs-seo-connector/dbs-seo-connector.php
+          for e in none yoast rankmath; do ENGINE=$e php wordpress-plugin/tests/stub-test.php; done

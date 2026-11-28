@@ -1,0 +1,178 @@
+"use server";
+import { and, eq } from "drizzle-orm";
+import { z } from "zod";
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { db, seoChanges, seoIssues, contentIdeas } from "@/lib/db";
+import { requirePermission } from "@/lib/auth";
+import { getConnection, refreshWpPlugin } from "@/lib/site-connections";
+import { saveRepo, removeRepo } from "@/lib/onpage/repos";
+import { approveChange, rejectChange, rollbackChange, verifyChange, flushRepo, proposeChange } from "@/lib/onpage/changes";
+import { proposeFromIssue } from "@/lib/onpage/proposals";
+import { ROUTE_LABEL } from "@/lib/onpage/fields";
+
+const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
+const text = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
+/** Redirects back to the page the form came from (same-site paths only). */
+function back(fd: FormData, msg: { ok?: string; error?: string }, fallback = "/approvals"): never {
+  const raw = field(fd, "back");
+  const to = raw.startsWith("/") && !raw.startsWith("//") ? raw : fallback;
+  const [path, hash] = to.split("#");
+  const u = new URL(path, "http://x");
+  u.searchParams.delete("ok"); u.searchParams.delete("error");
+  if (msg.ok) u.searchParams.set("ok", msg.ok.slice(0, 300));
+  if (msg.error) u.searchParams.set("error", msg.error.slice(0, 300));
+  revalidatePath("/", "layout");
+  redirect(`${u.pathname}${u.search}${hash ? `#${hash}` : ""}`);
+}
+
+/* ── Connections ───────────────────────────────────────────── */
+
+export async function checkWpPlugin(fd: FormData) {
+  await requirePermission("manage_clients");
+  let msg: { ok?: string; error?: string };
+  try {
+    const conn = await getConnection(z.uuid().parse(field(fd, "clientId")), "wordpress");
+    if (!conn) throw new Error("Connect WordPress first.");
+    const p = await refreshWpPlugin(conn);
+    msg = p ? { ok: `DBS SEO Connector ${p.version} found. Fields are written to ${p.engine === "none" ? "the plugin itself (no SEO plugin installed)" : p.engine}.${p.admin ? "" : " This login is not an administrator, so redirects and home-page schema are not available."}` } : { error: "The DBS SEO Connector plugin was not found on this site. Download it below, then upload it under Plugins → Add New → Upload Plugin." };
+  } catch (e) { msg = { error: text(e) }; }
+  back(fd, msg);
+}
+
+export async function saveRepoConnection(fd: FormData) {
+  await requirePermission("manage_clients");
+  let msg: { ok?: string; error?: string };
+  try {
+    await saveRepo({ clientId: z.uuid().parse(field(fd, "clientId")), repo: field(fd, "repo"), branch: field(fd, "branch"), token: field(fd, "token") || null, batching: field(fd, "batching") === "each" ? "each" : "weekly" });
+    msg = { ok: "GitHub connected. Approved changes for this client will go out as pull requests." };
+  } catch (e) { msg = { error: `GitHub not saved. ${text(e)}` }; }
+  back(fd, msg);
+}
+export async function removeRepoConnection(fd: FormData) {
+  await requirePermission("manage_clients");
+  await removeRepo(z.uuid().parse(field(fd, "clientId")));
+  back(fd, { ok: "GitHub disconnected." });
+}
+
+/* ── Proposing ─────────────────────────────────────────────── */
+
+/** Turns a Technical SEO issue into draft changes waiting in Approvals. Nothing changes on the website. */
+export async function sendIssueToApprovals(fd: FormData) {
+  await requirePermission("edit_content");
+  let msg: { ok?: string; error?: string };
+  try {
+    const n = await proposeFromIssue(z.uuid().parse(field(fd, "id")));
+    msg = { ok: `${n} change${n === 1 ? "" : "s"} saved to Approvals. Nothing has changed on the website yet.` };
+  } catch (e) { msg = { error: text(e) }; }
+  back(fd, msg, "/seo/technical");
+}
+
+/** A change typed in by hand (any field), saved as a draft for approval. */
+export async function proposeManualChange(fd: FormData) {
+  await requirePermission("edit_content");
+  let msg: { ok?: string; error?: string };
+  try {
+    const f = z.enum(["title", "meta", "h1", "alt", "canonical", "noindex", "schema", "og_title", "og_description", "redirect"]).parse(field(fd, "field"));
+    const src = field(fd, "src"), from = field(fd, "from");
+    await proposeChange({ clientId: z.uuid().parse(field(fd, "clientId")), url: field(fd, "url"), field: f, after: String(fd.get("after") ?? ""), target: f === "alt" ? { src } : f === "redirect" ? { from: from || field(fd, "url") } : {}, reason: field(fd, "reason"), source: "manual" });
+    msg = { ok: "Saved to Approvals." };
+  } catch (e) { msg = { error: text(e) }; }
+  back(fd, msg, "/seo/changes");
+}
+
+/* ── Approving, going live, rolling back ───────────────────── */
+
+export async function approveOnpage(fd: FormData) {
+  const user = await requirePermission("publish_content");
+  let msg: { ok?: string; error?: string };
+  try {
+    const edited = fd.get("after");
+    const r = await approveChange(z.uuid().parse(field(fd, "id")), user.email, typeof edited === "string" ? edited : undefined);
+    msg = r.status === "failed" ? { error: `Approved, but the website refused it: ${r.error}` }
+      : r.status === "verified" ? { ok: "Approved and live. Verified on the page." }
+      : r.status === "live" ? { ok: "Approved and sent to the website. It will be verified once the page cache refreshes." }
+      : r.status === "queued" ? { ok: r.applied.prUrl ? "Approved and added to a GitHub pull request." : "Approved. It will be added to this week's GitHub pull request within 15 minutes." }
+      : { ok: `Approved as a manual task (${ROUTE_LABEL.manual}). Make the change on the website; it is marked verified when the page shows it.` };
+  } catch (e) { msg = { error: text(e) }; }
+  back(fd, msg);
+}
+
+export async function approveAllOnpage(fd: FormData) {
+  const user = await requirePermission("publish_content");
+  const clientId = z.uuid().parse(field(fd, "clientId"));
+  const rows = await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, clientId), eq(seoChanges.status, "draft")));
+  let live = 0, failed = 0, other = 0;
+  for (const r of rows) {
+    try { const x = await approveChange(r.id, user.email); if (x.status === "failed") failed++; else if (x.status === "live" || x.status === "verified") live++; else other++; } catch { failed++; }
+  }
+  back(fd, failed ? { error: `${live} live, ${other} queued or manual, ${failed} failed. See the Changes page for details.` } : { ok: `${live} live, ${other} queued for a pull request or listed as manual tasks.` });
+}
+
+export async function rejectOnpage(fd: FormData) {
+  await requirePermission("edit_content");
+  let msg: { ok?: string; error?: string };
+  try { await rejectChange(z.uuid().parse(field(fd, "id"))); msg = { ok: "Rejected. Nothing changed on the website." }; } catch (e) { msg = { error: text(e) }; }
+  back(fd, msg);
+}
+
+export async function rollbackOnpage(fd: FormData) {
+  await requirePermission("publish_content");
+  let msg: { ok?: string; error?: string };
+  try {
+    const r = await rollbackChange(z.uuid().parse(field(fd, "id")));
+    msg = { ok: r.applied.revertPrUrl ? "Rollback pull request opened. Merge it to restore the previous version." : "Rolled back. The previous version is restored." };
+  } catch (e) { msg = { error: `Rollback failed: ${text(e)}` }; }
+  back(fd, msg, "/seo/changes");
+}
+
+export async function verifyOnpage(fd: FormData) {
+  await requirePermission("edit_content");
+  let msg: { ok?: string; error?: string };
+  try {
+    const ch = await db.query.seoChanges.findFirst({ where: eq(seoChanges.id, z.uuid().parse(field(fd, "id"))) });
+    if (!ch) throw new Error("Change not found.");
+    const r = await verifyChange(ch);
+    msg = r.status === "verified" ? { ok: "Verified: the live page shows the new version." } : { error: "The live page doesn't show it yet. Caches can take a few minutes; it's re-checked automatically every 15 minutes." };
+  } catch (e) { msg = { error: text(e) }; }
+  back(fd, msg, "/seo/changes");
+}
+
+export async function sendPrNow(fd: FormData) {
+  await requirePermission("publish_content");
+  let msg: { ok?: string; error?: string };
+  try { const n = await flushRepo(z.uuid().parse(field(fd, "clientId"))); msg = n ? { ok: `${n} change${n === 1 ? "" : "s"} added to the pull request.` } : { ok: "Nothing new to send. Changes that couldn't be found in the code are listed as manual tasks." }; } catch (e) { msg = { error: `GitHub: ${text(e)}` }; }
+  back(fd, msg, "/seo/changes");
+}
+
+
+/** Sends up to 10 open issues of one kind to Approvals (AI writes each fix; nothing goes live). */
+export async function sendGroupToApprovals(fd: FormData) {
+  await requirePermission("edit_content");
+  const clientId = z.uuid().parse(field(fd, "clientId")), source = field(fd, "source"), kind = field(fd, "kind");
+  const rows = (await db.select().from(seoIssues).where(and(eq(seoIssues.clientId, clientId), eq(seoIssues.source, source), eq(seoIssues.kind, kind), eq(seoIssues.status, "open")))).slice(0, 10);
+  let n = 0; const errs: string[] = [];
+  for (const r of rows) { try { n += await proposeFromIssue(r.id); } catch (e) { errs.push(text(e)); } }
+  back(fd, n ? { ok: `${n} change${n === 1 ? "" : "s"} from ${rows.length} page${rows.length === 1 ? "" : "s"} saved to Approvals.${errs.length ? ` ${errs.length} could not be prepared.` : ""}` } : { error: errs[0] ?? "Nothing to send." }, "/seo/technical");
+}
+
+/** CTR Rewriter: sends an approved title and description to Approvals as two on-page changes. */
+export async function sendCtrToApprovals(fd: FormData) {
+  await requirePermission("edit_content");
+  let msg: { ok?: string; error?: string };
+  try {
+    const idea = await db.query.contentIdeas.findFirst({ where: eq(contentIdeas.id, z.uuid().parse(field(fd, "id"))) });
+    if (!idea || idea.type !== "ctr_fix") throw new Error("This suggestion was not found.");
+    const d = idea.data as { page?: string; title?: string; metaDescription?: string };
+    if (!d.page) throw new Error("This suggestion has no page address.");
+    const reason = `CTR Rewriter: ${String((idea.data as { reason?: string }).reason ?? idea.brief ?? "").slice(0, 300)}`.trim();
+    let n = 0; const notes: string[] = [];
+    for (const [f, v] of [["title", d.title], ["meta", d.metaDescription]] as const) {
+      if (!v?.trim()) continue;
+      try { await proposeChange({ clientId: idea.clientId, url: d.page, field: f, after: v, reason, source: "ctr", sourceId: idea.id }); n++; } catch (e) { notes.push(text(e)); }
+    }
+    if (!n) throw new Error(notes[0] ?? "Nothing to send.");
+    msg = { ok: `${n} change${n === 1 ? "" : "s"} saved to Approvals.${notes.length ? ` ${notes.join(" ")}` : ""}` };
+  } catch (e) { msg = { error: text(e) }; }
+  back(fd, msg, "/seo/ctr-rewriter");
+}

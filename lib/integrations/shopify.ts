@@ -137,6 +137,29 @@ export function shopifyClient(c: ShopifyCreds) {
       );
       if (d.metafieldsSet.userErrors.length) throw new Error(d.metafieldsSet.userErrors.map((e) => e.message).join("; "));
     },
+    /** Images of one product with their alt text. */
+    async productImages(productId: string) {
+      const d = await gql<{ product: { media: { nodes: { id: string; alt: string | null; image?: { url: string } | null }[] } } | null }>(
+        `query($id:ID!){ product(id:$id){ media(first:100){ nodes{ id alt ... on MediaImage{ image{ url } } } } } }`, { id: productId });
+      return (d.product?.media.nodes ?? []).filter((n) => n.image?.url).map((n) => ({ id: n.id, alt: n.alt ?? "", url: n.image!.url }));
+    },
+    async setMediaAlt(mediaId: string, alt: string) {
+      const d = await gql<{ fileUpdate: { userErrors: { message: string }[] } }>(`mutation($f:[FileUpdateInput!]!){ fileUpdate(files:$f){ userErrors{ message } } }`, { f: [{ id: mediaId, alt }] });
+      if (d.fileUpdate.userErrors.length) throw new Error(d.fileUpdate.userErrors.map((e) => e.message).join("; "));
+    },
+    async findRedirect(path: string) {
+      const d = await gql<{ urlRedirects: { nodes: { id: string; path: string; target: string }[] } }>(`query($q:String!){ urlRedirects(first:5, query:$q){ nodes{ id path target } } }`, { q: `path:${JSON.stringify(path)}` });
+      return d.urlRedirects.nodes.find((n) => n.path.toLowerCase() === path.toLowerCase()) ?? null;
+    },
+    async createRedirect(path: string, target: string) {
+      const d = await gql<{ urlRedirectCreate: { urlRedirect: { id: string } | null; userErrors: { message: string }[] } }>(`mutation($r:UrlRedirectInput!){ urlRedirectCreate(urlRedirect:$r){ urlRedirect{ id } userErrors{ message } } }`, { r: { path, target } });
+      if (d.urlRedirectCreate.userErrors.length || !d.urlRedirectCreate.urlRedirect) throw new Error(d.urlRedirectCreate.userErrors.map((e) => e.message).join("; ") || "Shopify did not create the redirect.");
+      return d.urlRedirectCreate.urlRedirect.id;
+    },
+    async deleteRedirect(id: string) {
+      const d = await gql<{ urlRedirectDelete: { userErrors: { message: string }[] } }>(`mutation($id:ID!){ urlRedirectDelete(id:$id){ userErrors{ message } } }`, { id });
+      if (d.urlRedirectDelete.userErrors.length) throw new Error(d.urlRedirectDelete.userErrors.map((e) => e.message).join("; "));
+    },
     async blogs() {
       const d = await gql<{ blogs: { nodes: { id: string; title: string }[] } }>(`{ blogs(first: 20) { nodes { id title } } }`);
       return d.blogs.nodes;

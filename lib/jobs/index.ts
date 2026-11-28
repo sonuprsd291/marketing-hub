@@ -1,5 +1,6 @@
 import {runEditorial} from "../editorial";
 import {runSeoAutopilot} from "../seo-autopilot";
+import {runOnpageJobs} from "../onpage/changes";
 import { reportDue, reportingFor } from "../client-reporting";
 import { and, eq, gt } from "drizzle-orm";
 import { db, clients, jobRuns, type Alert } from "../db";
@@ -20,7 +21,7 @@ import { escapeHtml } from "../html";
 import { getSetting, SETTING_KEYS, isConfigured, agencyName } from "../settings";
 
 export const JOBS = {
-  editorial: {label:"Article drafting, CTR, refresh and Google Business drafts",schedule:"Every 15 minutes",description:"Generates planned articles, delivers scheduled website drafts runs explicitly enabled per-client editorial automations and weekly CTR title/description suggestions. Never publishes articles or edits live pages."},
+  editorial: {label:"Article drafting, CTR, refresh and Google Business drafts",schedule:"Every 15 minutes",description:"Generates planned articles, delivers scheduled website drafts runs explicitly enabled per-client editorial automations and weekly CTR title/description suggestions. Also sends approved on-page changes to GitHub pull requests and checks that approved changes are live. Never publishes articles, and never edits a live page without an approval."},
   daily: { label: "Daily sync + alerts", schedule: "Every day 07:00", description: "Pulls yesterday's data from Search Console, GA4, Meta Ads and Google Ads for every active client, then checks for problems and emails you an alert digest." },
   publish: { label: "Publish scheduled posts", schedule: "Every 15 minutes", description: "Publishes approved social posts whose scheduled time has arrived." },
   weekly: { label: "Weekly reports + content ideas", schedule: "Mondays 09:00", description: "Creates weekly reports for every client (sent automatically for auto-send clients, otherwise queued for your approval) and generates fresh SEO content tasks." },
@@ -68,8 +69,10 @@ export async function runJob(name: JobName) {
   switch (name) {
     case "editorial": return logRun("editorial",async()=>{
       const r=await runEditorial();
-      try{const a=await runSeoAutopilot();return {status:a.errors.length?"partial" as const:r.status,message:`${r.message}. Autopilot: ${a.generated} weekly draft${a.generated===1?"":"s"} ready for approval${a.errors.length?`. ${a.errors.join("; ")}`:""}`};}
-      catch{return {status:"partial" as const,message:`${r.message}. Autopilot could not run.`};}
+      let onpage="";
+      try{const n=await runOnpageJobs();if(n.length)onpage=` On-page: ${n.join("; ")}.`;}catch(e){onpage=` On-page checks failed: ${e instanceof Error?e.message:String(e)}.`;}
+      try{const a=await runSeoAutopilot();return {status:a.errors.length?"partial" as const:r.status,message:`${r.message}. Autopilot: ${a.generated} weekly draft${a.generated===1?"":"s"} ready for approval${a.errors.length?`. ${a.errors.join("; ")}`:""}${onpage}`};}
+      catch{return {status:"partial" as const,message:`${r.message}. Autopilot could not run.${onpage}`};}
     });
     case "daily":
       return logRun("daily", async () => {

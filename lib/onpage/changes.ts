@@ -1,0 +1,313 @@
+import "server-only";
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { db, clients, seoChanges, type Client, type SeoChange, type ChangeField, type ChangeRoute } from "../db";
+import { safeFetch } from "../safe-fetch";
+import { getConnection, shopifyFor, wordpressFor, publicView, refreshWpPlugin } from "../site-connections";
+import { cleanValue, changeKey, pickRoute, ROUTE_LABEL, type RouteContext, FIELDS } from "./fields";
+import { extractField, isLive, imageKey, norm } from "./verify";
+import { readTarball, locate, applyEdit, type Edit } from "./code-edit";
+import { getRepo, repoClient } from "./repos";
+
+const OPEN: SeoChange["status"][] = ["draft", "approved", "queued", "manual", "failed"];
+const UA = { "user-agent": "DBS-MarketingHub-Verify/1.0 (+https://marketingwithdbs.com)" };
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 500);
+
+async function fetchPage(url: string, bust = false) {
+  const u = new URL(url);
+  if (bust) u.searchParams.set("dbs_verify", String(Date.now()));
+  const res = await safeFetch(u, { headers: UA, signal: AbortSignal.timeout(20000) });
+  if (!res.ok) throw new Error(`The page returned HTTP ${res.status}.`);
+  return (await res.text()).slice(0, 3_000_000);
+}
+
+const ctxCache = new Map<string, { at: number; ctx: RouteContext }>();
+export async function routeContext(c: Client): Promise<RouteContext> {
+  const hit = ctxCache.get(c.id);
+  if (hit && Date.now() - hit.at < 60_000) return hit.ctx;
+  const ctx = await loadRouteContext(c);
+  ctxCache.set(c.id, { at: Date.now(), ctx });
+  return ctx;
+}
+async function loadRouteContext(c: Client): Promise<RouteContext> {
+  const [shop, wp, repo] = await Promise.all([getConnection(c.id, "shopify"), getConnection(c.id, "wordpress"), getRepo(c.id)]);
+  let plugin = wp ? publicView(wp).data.dbsPlugin ?? null : null;
+  if (wp && !plugin) plugin = await refreshWpPlugin(wp).catch(() => null);
+  return { websiteType: c.websiteType ?? null, shopify: Boolean(shop), wordpressPlugin: Boolean(plugin), github: Boolean(repo && repo.status === "ok") };
+}
+
+/* ─── Proposing ──────────────────────────────────────────────────── */
+
+export type Proposal = { clientId: string; url: string; field: ChangeField; after: string; target?: Record<string, string>; reason?: string; source?: string; sourceId?: string; before?: string };
+
+/** Saves a proposed change as a draft (nothing touches the website). Repeated proposals for the same spot update the open draft. */
+export async function proposeChange(p: Proposal) {
+  const c = await db.query.clients.findFirst({ where: eq(clients.id, p.clientId) });
+  if (!c) throw new Error("Client not found.");
+  const url = new URL(p.url).toString(), target = p.target ?? {};
+  if (p.field === "alt" && !target.src) throw new Error("Alt text needs the image address.");
+  if (p.field === "redirect") target.from = target.from ?? url;
+  const after = cleanValue(p.field, p.after);
+  let before = p.before;
+  if (before === undefined && p.field !== "redirect") before = await fetchPage(url).then((h) => extractField(h, p.field, target) ?? "").catch(() => "");
+  before = before ?? "";
+  if (p.field !== "schema" && before && norm(before) === norm(after)) throw new Error(`The page already shows this ${FIELDS[p.field].label.toLowerCase()}.`);
+  const route = pickRoute(await routeContext(c), p.field, before);
+  const key = changeKey(url, p.field, target);
+  const open = (await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, c.id), eq(seoChanges.field, p.field), inArray(seoChanges.status, ["draft", "failed", "manual"])))).find((r) => changeKey(r.url, r.field, r.target) === key);
+  const values = { url, field: p.field, target, before, after, reason: (p.reason ?? "").slice(0, 1000), source: p.source ?? "manual", sourceId: p.sourceId ?? null, route, status: "draft" as const, error: null, applied: {} };
+  if (open) { const [row] = await db.update(seoChanges).set(values).where(eq(seoChanges.id, open.id)).returning(); return row; }
+  const [row] = await db.insert(seoChanges).values({ clientId: c.id, ...values }).returning();
+  return row;
+}
+
+/* ─── Approving and going live ───────────────────────────────────── */
+
+async function load(id: string) {
+  const ch = await db.query.seoChanges.findFirst({ where: eq(seoChanges.id, id) });
+  if (!ch) throw new Error("Change not found.");
+  const c = await db.query.clients.findFirst({ where: eq(clients.id, ch.clientId) });
+  if (!c) throw new Error("Client not found.");
+  return { ch, c };
+}
+const save = (id: string, set: Partial<typeof seoChanges.$inferInsert>) => db.update(seoChanges).set(set).where(eq(seoChanges.id, id)).returning().then((r) => r[0]);
+
+/** Approves a draft (optionally edited) and sends it to the website by the best available route. */
+export async function approveChange(id: string, by: string, editedAfter?: string) {
+  const { ch, c } = await load(id);
+  if (!["draft", "failed", "manual"].includes(ch.status)) throw new Error("This change is not waiting for approval.");
+  const after = editedAfter !== undefined && editedAfter.trim() ? cleanValue(ch.field, editedAfter) : ch.after;
+  const route = pickRoute(await routeContext(c), ch.field, ch.before);
+  const row = await save(id, { after, route, status: "approved", approvedAt: new Date(), approvedBy: by, error: null });
+  return goLive(row, c);
+}
+
+async function goLive(ch: SeoChange, c: Client): Promise<SeoChange> {
+  if (ch.route === "manual" || !ch.route) return save(ch.id, { status: "manual", error: null });
+  if (ch.route === "github") {
+    const row = await save(ch.id, { status: "queued" });
+    const repo = await getRepo(c.id);
+    if (repo?.batching === "each") { await flushRepo(c.id).catch(() => {}); return (await load(ch.id)).ch; }
+    return row;
+  }
+  try {
+    const applied = ch.route === "wordpress" ? await applyWordpress(c, ch, ch.after) : await applyShopify(c, ch, ch.after);
+    const row = await save(ch.id, { status: "live", applied: { ...applied, at: new Date().toISOString() }, appliedAt: new Date(), error: null });
+    return (await verifyChange(row).catch(() => row)) ?? row;
+  } catch (e) {
+    return save(ch.id, { status: "failed", error: errText(e) });
+  }
+}
+
+export async function rejectChange(id: string) {
+  const { ch } = await load(id);
+  if (!["draft", "failed", "manual"].includes(ch.status)) throw new Error("Only waiting changes can be rejected.");
+  return save(id, { status: "rejected" });
+}
+
+/* ─── WordPress (DBS SEO Connector plugin) ───────────────────────── */
+
+async function applyWordpress(c: Client, ch: SeoChange, value: string) {
+  const conn = await getConnection(c.id, "wordpress");
+  if (!conn) throw new Error("WordPress is not connected for this client.");
+  const out = await wordpressFor(conn).dbsApply({ url: ch.url, field: ch.field, value, target: ch.target });
+  return { provider: "wordpress", before: out.before, object: out.object, engine: out.engine };
+}
+
+/* ─── Shopify ────────────────────────────────────────────────────── */
+
+async function applyShopify(c: Client, ch: SeoChange, value: string) {
+  const conn = await getConnection(c.id, "shopify");
+  if (!conn) throw new Error("Shopify is not connected for this client.");
+  const shop = shopifyFor(conn);
+  if (ch.field === "redirect") {
+    const from = new URL(ch.target.from ?? ch.url).pathname;
+    const existing = await shop.findRedirect(from);
+    if (existing) await shop.deleteRedirect(existing.id);
+    const redirectId = value ? await shop.createRedirect(from, new URL(value).pathname + new URL(value).search) : null;
+    return { provider: "shopify", before: existing?.target ?? "", redirectId };
+  }
+  const path = new URL(ch.url).pathname;
+  const target = await shop.findSeoTarget(path);
+  if (!target) throw new Error(`No Shopify product, collection, page or blog article matches ${path}.`);
+  if (ch.field === "alt") {
+    if (target.kind !== "products") throw new Error("Shopify alt text can be set automatically on product images only. Other images live in the page content.");
+    const media = (await shop.productImages(target.id)).find((m) => imageKey(m.url) === imageKey(ch.target.src ?? ""));
+    if (!media) throw new Error("That image is not one of this product's images.");
+    await shop.setMediaAlt(media.id, value);
+    return { provider: "shopify", before: media.alt, mediaId: media.id, targetId: target.id };
+  }
+  const cur = await shop.getSeo(target.id);
+  const next = ch.field === "title" ? { ...cur, title: value } : { ...cur, description: value };
+  await shop.setSeo(target.id, next);
+  return { provider: "shopify", before: ch.field === "title" ? cur.title : cur.description, targetId: target.id, kind: target.kind };
+}
+
+/* ─── GitHub (batched pull requests) ─────────────────────────────── */
+
+const isoWeek = (d = new Date()) => {
+  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const day = t.getUTCDay() || 7;
+  t.setUTCDate(t.getUTCDate() + 4 - day);
+  const y = t.getUTCFullYear(), w = Math.ceil(((t.getTime() - Date.UTC(y, 0, 1)) / 86400000 + 1) / 7);
+  return `${y}-w${String(w).padStart(2, "0")}`;
+};
+
+function prBody(c: Client, rows: SeoChange[]) {
+  const lines = rows.map((r) => `| ${FIELDS[r.field].label} | ${new URL(r.url).pathname} | ${(r.before || "—").replace(/\|/g, "\\|").slice(0, 80)} | ${r.after.replace(/\|/g, "\\|").slice(0, 80)} | \`${String((r.applied.edit as Edit | undefined)?.path ?? "")}\` |`);
+  return [
+    `On-page SEO fixes for **${c.name}**, approved in DBS Marketing Hub.`,
+    "",
+    "| Field | Page | Before | After | File |", "|---|---|---|---|---|", ...lines,
+    "",
+    "Each change replaces one exact piece of text. Merge to put the fixes live; Marketing Hub checks the live pages afterwards and marks them verified.",
+  ].join("\n");
+}
+
+/** Puts every queued change for a client into its pull request (one per week, or one per change). */
+export async function flushRepo(clientId: string) {
+  const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId) });
+  const repo = await getRepo(clientId);
+  if (!c || !repo) return 0;
+  const queued = (await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, clientId), eq(seoChanges.status, "queued")))).filter((r) => !r.applied.pr).slice(0, 30);
+  if (!queued.length) return 0;
+  const gh = repoClient(repo);
+  const groups = repo.batching === "each" ? queued.map((q) => ({ branch: `dbs-seo/change-${q.id.slice(0, 8)}`, rows: [q] })) : [{ branch: `dbs-seo/week-${isoWeek()}`, rows: queued }];
+  let sent = 0;
+  for (const g of groups) {
+    let branch = g.branch, pr = await gh.findOpenPr(branch).catch(() => null);
+    if (!pr && await gh.branchExists(branch)) branch = `${branch}-${Date.now().toString(36)}`;
+    const exists = pr ? true : await gh.branchExists(branch);
+    const files = readTarball(await gh.tarball(exists ? branch : repo.branch));
+    const touched = new Map<string, string>(), ok: { row: SeoChange; edit: Edit }[] = [];
+    for (const row of g.rows) {
+      const found = locate(files, row.field, row.url, row.before, row.after, row.target);
+      if (!found.ok) { await save(row.id, { status: "manual", error: `Not changed in code: ${found.reason}` }); continue; }
+      try {
+        const text = touched.get(found.edit.path) ?? files.get(found.edit.path)!;
+        touched.set(found.edit.path, applyEdit(text, found.edit));
+        files.set(found.edit.path, touched.get(found.edit.path)!);
+        ok.push({ row, edit: found.edit });
+      } catch (e) { await save(row.id, { status: "manual", error: errText(e) }); }
+    }
+    if (!ok.length) continue;
+    if (!exists) await gh.createBranch(branch, await gh.branchSha(repo.branch));
+    for (const [path, text] of touched) {
+      const cur = await gh.getFile(path, branch);
+      await gh.putFile(path, branch, text, cur.sha, `SEO: update ${path} (DBS Marketing Hub)`);
+    }
+    for (const { row, edit } of ok) await save(row.id, { applied: { provider: "github", branch, edit, at: new Date().toISOString() } });
+    if (!pr) pr = await gh.openPr({ title: repo.batching === "each" ? `SEO: ${FIELDS[ok[0].row.field].label} on ${new URL(ok[0].row.url).pathname}` : `SEO fixes for ${c.name} (${isoWeek()})`, head: branch, base: repo.branch, body: prBody(c, ok.map((o) => o.row)) });
+    const inPr = await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, clientId), sql`${seoChanges.applied}->>'branch' = ${branch}`));
+    for (const r of inPr) if (!r.applied.pr) await save(r.id, { applied: { ...r.applied, pr: pr.number, prUrl: pr.html_url } });
+    await gh.updatePr(pr.number, prBody(c, (await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, clientId), sql`${seoChanges.applied}->>'branch' = ${branch}`))).filter((r) => r.status === "queued"))).catch(() => {});
+    sent += ok.length;
+  }
+  return sent;
+}
+
+/** Moves queued GitHub changes on when their pull request is merged or closed. */
+async function pollPullRequests() {
+  const rows = (await db.select().from(seoChanges).where(eq(seoChanges.status, "queued"))).filter((r) => r.applied.pr);
+  const byPr = new Map<string, SeoChange[]>();
+  for (const r of rows) { const k = `${r.clientId}#${r.applied.pr}`; byPr.set(k, [...(byPr.get(k) ?? []), r]); }
+  for (const [, list] of byPr) {
+    const repo = await getRepo(list[0].clientId);
+    if (!repo) continue;
+    const pr = await repoClient(repo).getPr(Number(list[0].applied.pr)).catch(() => null);
+    if (!pr) continue;
+    for (const r of list) {
+      if (pr.merged) await save(r.id, { status: "live", appliedAt: pr.merged_at ? new Date(pr.merged_at) : new Date() });
+      else if (pr.state === "closed") await save(r.id, { status: "failed", error: "The pull request was closed without merging." });
+    }
+  }
+}
+
+/* ─── Verifying ──────────────────────────────────────────────────── */
+
+/** Checks the live page. Verified when the website shows the approved value. */
+export async function verifyChange(ch: SeoChange) {
+  let ok = false;
+  if (ch.field === "redirect") {
+    const res = await safeFetch(ch.target.from ?? ch.url, { headers: UA, redirect: "manual", signal: AbortSignal.timeout(15000) }).catch(() => null);
+    const loc = res?.headers.get("location");
+    ok = Boolean(res && res.status >= 300 && res.status < 400 && loc && new URL(loc, ch.url).toString().replace(/\/+$/, "") === ch.after.replace(/\/+$/, ""));
+  } else {
+    ok = isLive(await fetchPage(ch.url, true), ch.field, ch.after, ch.target);
+  }
+  if (!ok) return ch;
+  return save(ch.id, { status: "verified", verifiedAt: new Date(), error: null });
+}
+
+/* ─── Rolling back ───────────────────────────────────────────────── */
+
+export async function rollbackChange(id: string) {
+  const { ch, c } = await load(id);
+  if (!["live", "verified", "queued"].includes(ch.status)) throw new Error("Only changes that went live (or are in a pull request) can be rolled back.");
+  const before = String(ch.applied.before ?? ch.before ?? "");
+  if (ch.route === "wordpress") {
+    const conn = await getConnection(c.id, "wordpress");
+    if (!conn) throw new Error("WordPress is not connected for this client.");
+    if (ch.field === "h1" && !before) throw new Error("The previous heading was not recorded, so it can't be restored automatically.");
+    await wordpressFor(conn).dbsApply({ url: ch.url, field: ch.field, value: before, target: ch.target });
+  } else if (ch.route === "shopify") {
+    const conn = await getConnection(c.id, "shopify");
+    if (!conn) throw new Error("Shopify is not connected for this client.");
+    const shop = shopifyFor(conn);
+    if (ch.field === "redirect") {
+      if (ch.applied.redirectId) await shop.deleteRedirect(String(ch.applied.redirectId));
+      if (before) await shop.createRedirect(new URL(ch.target.from ?? ch.url).pathname, new URL(before, ch.url).pathname);
+    } else if (ch.field === "alt") await shop.setMediaAlt(String(ch.applied.mediaId), before);
+    else {
+      const cur = await shop.getSeo(String(ch.applied.targetId));
+      await shop.setSeo(String(ch.applied.targetId), ch.field === "title" ? { ...cur, title: before } : { ...cur, description: before });
+    }
+  } else if (ch.route === "github") {
+    const repo = await getRepo(c.id);
+    const edit = ch.applied.edit as Edit | undefined;
+    if (!repo || !edit) throw new Error("This change has no recorded code edit to undo.");
+    const gh = repoClient(repo), reverse: Edit = { path: edit.path, before: edit.after, after: edit.before };
+    if (ch.status === "queued") {
+      const branch = String(ch.applied.branch), f = await gh.getFile(edit.path, branch);
+      await gh.putFile(edit.path, branch, applyEdit(f.text, reverse), f.sha, `SEO: undo change in ${edit.path}`);
+    } else {
+      const branch = `dbs-seo/revert-${ch.id.slice(0, 8)}-${Date.now().toString(36)}`;
+      await gh.createBranch(branch, await gh.branchSha(repo.branch));
+      const f = await gh.getFile(edit.path, branch);
+      await gh.putFile(edit.path, branch, applyEdit(f.text, reverse), f.sha, `SEO: roll back ${FIELDS[ch.field].label} on ${new URL(ch.url).pathname}`);
+      const pr = await gh.openPr({ title: `Roll back SEO change: ${FIELDS[ch.field].label} on ${new URL(ch.url).pathname}`, head: branch, base: repo.branch, body: `Restores the previous ${FIELDS[ch.field].label.toLowerCase()} (rolled back in DBS Marketing Hub).` });
+      await save(ch.id, { applied: { ...ch.applied, revertPr: pr.number, revertPrUrl: pr.html_url } });
+    }
+  } else throw new Error("Manual changes have to be undone on the website by hand.");
+  return save(ch.id, { status: "rolled_back", rolledBackAt: new Date() });
+}
+
+/* ─── Background work (runs with the editorial job every 15 minutes) ─ */
+
+export async function runOnpageJobs() {
+  const notes: string[] = [];
+  const repos = await db.selectDistinct({ clientId: seoChanges.clientId }).from(seoChanges).where(eq(seoChanges.status, "queued"));
+  for (const r of repos) { try { const n = await flushRepo(r.clientId); if (n) notes.push(`${n} change${n === 1 ? "" : "s"} added to a pull request`); } catch (e) { notes.push(`GitHub: ${errText(e)}`); } }
+  try { await pollPullRequests(); } catch (e) { notes.push(`GitHub status: ${errText(e)}`); }
+  const weekAgo = new Date(Date.now() - 7 * 86400000);
+  const toCheck = await db.select().from(seoChanges).where(or(and(eq(seoChanges.status, "live"), or(isNull(seoChanges.appliedAt), sql`${seoChanges.appliedAt} > ${weekAgo}`)), and(eq(seoChanges.status, "manual"), sql`${seoChanges.approvedAt} > ${weekAgo}`))).orderBy(desc(seoChanges.appliedAt)).limit(40);
+  let verified = 0;
+  for (const ch of toCheck) { const r = await verifyChange(ch).catch(() => ch); if (r.status === "verified") verified++; }
+  if (verified) notes.push(`${verified} change${verified === 1 ? "" : "s"} verified live`);
+  // Live for a day but still not visible: usually a page builder, theme or cache overrides the field.
+  const dayAgo = new Date(Date.now() - 86400000);
+  await db.update(seoChanges).set({ error: "Sent to the website, but the live page still doesn't show it after 24 hours. A page builder, the theme or a cache may be overriding this field; check the page, then use Check now." })
+    .where(and(eq(seoChanges.status, "live"), isNull(seoChanges.error), sql`${seoChanges.appliedAt} < ${dayAgo}`));
+  return notes;
+}
+
+/* ─── Reading ────────────────────────────────────────────────────── */
+
+export async function listChanges(clientId: string | null, statuses?: SeoChange["status"][], limit = 200) {
+  const where = [clientId ? eq(seoChanges.clientId, clientId) : undefined, statuses ? inArray(seoChanges.status, statuses) : undefined].filter(Boolean);
+  return db.select().from(seoChanges).where(where.length ? and(...where) : undefined).orderBy(desc(seoChanges.createdAt)).limit(limit);
+}
+export const countDrafts = async () => (await db.select({ n: sql<number>`count(*)::int` }).from(seoChanges).where(eq(seoChanges.status, "draft")))[0]?.n ?? 0;
+export { ROUTE_LABEL, OPEN as OPEN_STATUSES };
+export type { ChangeRoute };
+
+

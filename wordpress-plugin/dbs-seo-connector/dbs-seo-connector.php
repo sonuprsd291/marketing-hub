@@ -1,0 +1,336 @@
+<?php
+/**
+ * Plugin Name: DBS SEO Connector
+ * Description: Lets DBS Marketing Hub apply approved on-page SEO fixes (titles, meta descriptions, H1s, image alt text, canonical, indexing, schema, social tags and 301 redirects). Works with Yoast SEO, Rank Math and SEOPress, or on its own.
+ * Version: 1.0.0
+ * Requires at least: 5.9
+ * Requires PHP: 7.4
+ * Author: Marketing With DBS
+ * License: GPL-2.0-or-later
+ */
+
+if (!defined('ABSPATH')) exit;
+
+define('DBS_SEO_VERSION', '1.0.0');
+
+/* ─── Which SEO plugin stores the fields ─────────────────────────── */
+
+function dbs_seo_engine() {
+	if (defined('WPSEO_VERSION')) return 'yoast';
+	if (defined('RANK_MATH_VERSION') || class_exists('RankMath')) return 'rankmath';
+	if (defined('SEOPRESS_VERSION')) return 'seopress';
+	return 'none';
+}
+
+function dbs_seo_meta_key($engine, $field) {
+	$map = array(
+		'yoast'    => array('title' => '_yoast_wpseo_title', 'meta' => '_yoast_wpseo_metadesc', 'canonical' => '_yoast_wpseo_canonical', 'og_title' => '_yoast_wpseo_opengraph-title', 'og_description' => '_yoast_wpseo_opengraph-description'),
+		'rankmath' => array('title' => 'rank_math_title', 'meta' => 'rank_math_description', 'canonical' => 'rank_math_canonical_url', 'og_title' => 'rank_math_facebook_title', 'og_description' => 'rank_math_facebook_description'),
+		'seopress' => array('title' => '_seopress_titles_title', 'meta' => '_seopress_titles_desc', 'canonical' => '_seopress_robots_canonical', 'og_title' => '_seopress_social_fb_title', 'og_description' => '_seopress_social_fb_desc'),
+		'none'     => array('title' => '_dbs_seo_title', 'meta' => '_dbs_seo_meta', 'canonical' => '_dbs_seo_canonical', 'og_title' => '_dbs_seo_og_title', 'og_description' => '_dbs_seo_og_description'),
+	);
+	return isset($map[$engine][$field]) ? $map[$engine][$field] : null;
+}
+
+/* ─── Find the post behind a public URL ──────────────────────────── */
+
+function dbs_seo_same_site($url) {
+	$a = wp_parse_url(home_url('/'), PHP_URL_HOST);
+	$b = wp_parse_url($url, PHP_URL_HOST);
+	if (!$a || !$b) return false;
+	return preg_replace('/^www\./i', '', strtolower($a)) === preg_replace('/^www\./i', '', strtolower($b));
+}
+
+function dbs_seo_path($url) {
+	$p = wp_parse_url($url, PHP_URL_PATH);
+	$p = '/' . trim((string) $p, '/');
+	return strtolower(untrailingslashit($p) === '' ? '/' : untrailingslashit($p));
+}
+
+/** @return array|WP_Error  array('type' => 'post'|'home', 'id' => int) */
+function dbs_seo_resolve($url) {
+	if (!is_string($url) || !preg_match('#^https?://#i', $url) || !dbs_seo_same_site($url)) {
+		return new WP_Error('dbs_seo_url', 'The address does not belong to this website.', array('status' => 400));
+	}
+	$path = dbs_seo_path($url);
+	$home_path = dbs_seo_path(home_url('/'));
+	if ($path === $home_path) {
+		if (get_option('show_on_front') === 'page' && (int) get_option('page_on_front')) return array('type' => 'post', 'id' => (int) get_option('page_on_front'));
+		return array('type' => 'home', 'id' => 0);
+	}
+	$id = url_to_postid($url);
+	if (!$id && function_exists('wc_get_page_id')) {
+		$shop = (int) wc_get_page_id('shop');
+		if ($shop > 0 && dbs_seo_path(get_permalink($shop)) === $path) $id = $shop;
+	}
+	if (!$id) return new WP_Error('dbs_seo_not_found', 'No post, page or product matches this address. Category and tag archives are not supported yet.', array('status' => 404));
+	return array('type' => 'post', 'id' => (int) $id);
+}
+
+/* ─── Read and write one field ───────────────────────────────────── */
+
+function dbs_seo_robots_get($engine, $id) {
+	if ($engine === 'yoast') return get_post_meta($id, '_yoast_wpseo_meta-robots-noindex', true) === '1' ? 'noindex' : 'index';
+	if ($engine === 'rankmath') { $r = get_post_meta($id, 'rank_math_robots', true); return is_array($r) && in_array('noindex', $r, true) ? 'noindex' : 'index'; }
+	if ($engine === 'seopress') return get_post_meta($id, '_seopress_robots_index', true) === 'yes' ? 'noindex' : 'index';
+	return get_post_meta($id, '_dbs_seo_noindex', true) === '1' ? 'noindex' : 'index';
+}
+
+function dbs_seo_robots_set($engine, $id, $value) {
+	$no = $value === 'noindex';
+	if ($engine === 'yoast') update_post_meta($id, '_yoast_wpseo_meta-robots-noindex', $no ? '1' : '2');
+	elseif ($engine === 'rankmath') {
+		$r = get_post_meta($id, 'rank_math_robots', true);
+		$r = is_array($r) ? array_values(array_diff($r, array('index', 'noindex'))) : array();
+		$r[] = $no ? 'noindex' : 'index';
+		update_post_meta($id, 'rank_math_robots', $r);
+	} elseif ($engine === 'seopress') { if ($no) update_post_meta($id, '_seopress_robots_index', 'yes'); else delete_post_meta($id, '_seopress_robots_index'); }
+	else { if ($no) update_post_meta($id, '_dbs_seo_noindex', '1'); else delete_post_meta($id, '_dbs_seo_noindex'); }
+}
+
+function dbs_seo_image_key($src) {
+	$p = wp_parse_url($src, PHP_URL_PATH);
+	$f = strtolower(rawurldecode(basename((string) $p)));
+	$f = preg_replace('/-\d+x\d+(?=\.[a-z0-9]+$)/', '', $f);
+	return preg_replace('/-scaled(?=\.[a-z0-9]+$)/', '', $f);
+}
+
+function dbs_seo_attachment($src) {
+	$id = attachment_url_to_postid($src);
+	if (!$id) $id = attachment_url_to_postid(preg_replace('/-\d+x\d+(?=\.[a-z0-9]+$)/i', '', $src));
+	if (!$id) $id = attachment_url_to_postid(preg_replace('/(\.[a-z0-9]+)$/i', '-scaled$1', preg_replace('/-\d+x\d+(?=\.[a-z0-9]+$)/i', '', $src)));
+	return (int) $id;
+}
+
+/** Current alt of the first matching <img> in the content, or null when the image is not in the content. */
+function dbs_seo_content_alt_get($content, $src) {
+	$key = dbs_seo_image_key($src);
+	if (!preg_match_all('/<img\b[^>]*>/i', $content, $all)) return null;
+	foreach ($all[0] as $tag) {
+		if (preg_match('/\bsrc\s*=\s*["\']([^"\']+)["\']/i', $tag, $s) && dbs_seo_image_key($s[1]) === $key) {
+			return preg_match('/\balt\s*=\s*"([^"]*)"|\balt\s*=\s*\'([^\']*)\'/i', $tag, $a) ? html_entity_decode(isset($a[2]) && $a[2] !== '' ? $a[2] : $a[1], ENT_QUOTES) : '';
+		}
+	}
+	return null;
+}
+
+/** Sets alt on every <img> in the content whose file name matches. Returns the new content. */
+function dbs_seo_content_alt($content, $src, $alt) {
+	$key = dbs_seo_image_key($src);
+	return preg_replace_callback('/<img\b[^>]*>/i', function ($m) use ($key, $alt) {
+		$tag = $m[0];
+		if (!preg_match('/\bsrc\s*=\s*["\']([^"\']+)["\']/i', $tag, $s) || dbs_seo_image_key($s[1]) !== $key) return $tag;
+		$a = 'alt="' . esc_attr($alt) . '"';
+		return preg_match('/\balt\s*=\s*("[^"]*"|\'[^\']*\')/i', $tag) ? preg_replace('/\balt\s*=\s*("[^"]*"|\'[^\']*\')/i', $a, $tag, 1) : preg_replace('/^<img\b/i', '<img ' . $a, $tag, 1);
+	}, $content);
+}
+
+function dbs_seo_redirects() {
+	$r = get_option('dbs_seo_redirects', array());
+	return is_array($r) ? $r : array();
+}
+
+function dbs_seo_purge($id) {
+	if ($id) {
+		clean_post_cache($id);
+		if (function_exists('rocket_clean_post')) rocket_clean_post($id);
+		if (function_exists('w3tc_flush_post')) w3tc_flush_post($id);
+		if (function_exists('wp_cache_post_change')) wp_cache_post_change($id);
+		do_action('litespeed_purge_post', $id);
+		$url = get_permalink($id);
+		if ($url) { do_action('sg_cachepress_purge_url', $url); do_action('breeze_clear_all_cache'); }
+	} else {
+		if (function_exists('rocket_clean_domain')) rocket_clean_domain();
+		if (function_exists('w3tc_flush_all')) w3tc_flush_all();
+		do_action('litespeed_purge_all');
+	}
+}
+
+/**
+ * Writes one field and returns the value it replaced, so the app can roll it back.
+ * @return array|WP_Error
+ */
+function dbs_seo_apply(WP_REST_Request $req) {
+	$url = (string) $req->get_param('url');
+	$field = (string) $req->get_param('field');
+	$value = $req->get_param('value');
+	$value = is_string($value) ? $value : '';
+	$target = (array) $req->get_param('target');
+	$engine = dbs_seo_engine();
+
+	if ($field === 'redirect') {
+		if (!current_user_can('manage_options')) return new WP_Error('dbs_seo_forbidden', 'Redirects need an administrator login.', array('status' => 403));
+		$from = isset($target['from']) ? (string) $target['from'] : $url;
+		if (!dbs_seo_same_site($from)) return new WP_Error('dbs_seo_url', 'The old address does not belong to this website.', array('status' => 400));
+		if ($value !== '' && (!preg_match('#^https?://#i', $value) || !dbs_seo_same_site($value))) return new WP_Error('dbs_seo_url', 'Redirects can only point to pages on this website.', array('status' => 400));
+		$key = dbs_seo_path($from);
+		if ($key === '/') return new WP_Error('dbs_seo_url', 'The home page cannot be redirected.', array('status' => 400));
+		$all = dbs_seo_redirects();
+		$before = isset($all[$key]['to']) ? $all[$key]['to'] : '';
+		if ($value === '') unset($all[$key]); else $all[$key] = array('to' => esc_url_raw($value), 'at' => time());
+		update_option('dbs_seo_redirects', $all, false);
+		dbs_seo_purge(0);
+		return array('before' => $before, 'object' => array('type' => 'redirect', 'path' => $key), 'engine' => $engine);
+	}
+
+	$obj = dbs_seo_resolve($url);
+	if (is_wp_error($obj)) return $obj;
+
+	if ($obj['type'] === 'home') {
+		if ($field !== 'schema') return new WP_Error('dbs_seo_home', 'This home page shows latest posts; set its title and description in your SEO plugin settings.', array('status' => 400));
+		if (!current_user_can('manage_options')) return new WP_Error('dbs_seo_forbidden', 'The home page needs an administrator login.', array('status' => 403));
+		$before = (string) get_option('dbs_seo_home_schema', '');
+		if ($value === '') delete_option('dbs_seo_home_schema');
+		else { $s = dbs_seo_clean_schema($value); if (is_wp_error($s)) return $s; update_option('dbs_seo_home_schema', $s, false); }
+		dbs_seo_purge(0);
+		return array('before' => $before, 'object' => $obj, 'engine' => $engine);
+	}
+
+	$id = $obj['id'];
+	if (!current_user_can('edit_post', $id)) return new WP_Error('dbs_seo_forbidden', 'This login cannot edit that page.', array('status' => 403));
+	$before = '';
+
+	switch ($field) {
+		case 'title': case 'meta': case 'og_title': case 'og_description': case 'canonical':
+			$key = dbs_seo_meta_key($engine, $field);
+			$before = (string) get_post_meta($id, $key, true);
+			$clean = $field === 'canonical' ? esc_url_raw($value) : sanitize_text_field($value);
+			if ($clean === '') delete_post_meta($id, $key); else update_post_meta($id, $key, $clean);
+			break;
+		case 'noindex':
+			$before = dbs_seo_robots_get($engine, $id);
+			dbs_seo_robots_set($engine, $id, $value === 'noindex' ? 'noindex' : 'index');
+			break;
+		case 'schema':
+			$before = (string) get_post_meta($id, '_dbs_seo_schema', true);
+			if ($value === '') delete_post_meta($id, '_dbs_seo_schema');
+			else { $s = dbs_seo_clean_schema($value); if (is_wp_error($s)) return $s; update_post_meta($id, '_dbs_seo_schema', wp_slash($s)); }
+			break;
+		case 'h1':
+			$post = get_post($id);
+			$text = sanitize_text_field($value);
+			if ($text === '') return new WP_Error('dbs_seo_value', 'The heading cannot be empty.', array('status' => 400));
+			if (preg_match('/<h1\b([^>]*)>([\s\S]*?)<\/h1>/i', $post->post_content, $m)) {
+				$before = trim(wp_strip_all_tags($m[2]));
+				$content = preg_replace('/<h1\b([^>]*)>[\s\S]*?<\/h1>/i', '<h1$1>' . esc_html($text) . '</h1>', $post->post_content, 1);
+				$r = wp_update_post(wp_slash(array('ID' => $id, 'post_content' => $content)), true);
+			} else {
+				$before = $post->post_title;
+				$r = wp_update_post(wp_slash(array('ID' => $id, 'post_title' => $text)), true);
+			}
+			if (is_wp_error($r)) return $r;
+			break;
+		case 'alt':
+			$src = isset($target['src']) ? (string) $target['src'] : '';
+			if ($src === '') return new WP_Error('dbs_seo_value', 'Missing image address.', array('status' => 400));
+			$alt = sanitize_text_field($value);
+			$post = get_post($id);
+			$before = dbs_seo_content_alt_get($post->post_content, $src);
+			$att = dbs_seo_attachment($src);
+			if ($att) { if ($before === null) $before = (string) get_post_meta($att, '_wp_attachment_image_alt', true); update_post_meta($att, '_wp_attachment_image_alt', $alt); }
+			$before = (string) $before;
+			$content = dbs_seo_content_alt($post->post_content, $src, $alt);
+			if ($content !== $post->post_content) {
+				$r = wp_update_post(wp_slash(array('ID' => $id, 'post_content' => $content)), true);
+				if (is_wp_error($r)) return $r;
+			} elseif (!$att) {
+				return new WP_Error('dbs_seo_not_found', 'That image was not found in the media library or in this page\'s content. It may come from the theme.', array('status' => 404));
+			}
+			break;
+		default:
+			return new WP_Error('dbs_seo_field', 'Unsupported field.', array('status' => 400));
+	}
+	dbs_seo_purge($id);
+	return array('before' => $before, 'object' => $obj, 'engine' => $engine);
+}
+
+/** @return string|WP_Error  Re-encoded JSON that cannot break out of a <script> tag. */
+function dbs_seo_clean_schema($raw) {
+	$data = json_decode($raw, true);
+	if (!is_array($data)) return new WP_Error('dbs_seo_value', 'Structured data must be a JSON object or array.', array('status' => 400));
+	return wp_json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP);
+}
+
+/* ─── REST API (authenticated with a WordPress Application Password) ─ */
+
+add_action('rest_api_init', function () {
+	register_rest_route('dbs-seo/v1', '/status', array(
+		'methods' => 'GET',
+		'permission_callback' => function () { return current_user_can('edit_posts'); },
+		'callback' => function () {
+			return array('plugin' => 'dbs-seo-connector', 'version' => DBS_SEO_VERSION, 'engine' => dbs_seo_engine(), 'wordpress' => get_bloginfo('version'), 'home' => home_url('/'), 'admin' => current_user_can('manage_options'), 'redirects' => count(dbs_seo_redirects()));
+		},
+	));
+	register_rest_route('dbs-seo/v1', '/apply', array(
+		'methods' => 'POST',
+		'permission_callback' => function () { return current_user_can('edit_posts'); },
+		'callback' => 'dbs_seo_apply',
+		'args' => array(
+			'url' => array('required' => true, 'type' => 'string'),
+			'field' => array('required' => true, 'type' => 'string', 'enum' => array('title', 'meta', 'h1', 'alt', 'canonical', 'noindex', 'schema', 'og_title', 'og_description', 'redirect')),
+			'value' => array('required' => true, 'type' => 'string'),
+			'target' => array('required' => false, 'type' => 'object'),
+		),
+	));
+});
+
+/* ─── Front end: redirects, schema and (with no SEO plugin) head tags ─ */
+
+add_action('template_redirect', function () {
+	$all = dbs_seo_redirects();
+	if (!$all || is_admin()) return;
+	$path = dbs_seo_path('http://localhost' . (isset($_SERVER['REQUEST_URI']) ? wp_unslash($_SERVER['REQUEST_URI']) : '/'));
+	if (isset($all[$path]['to']) && dbs_seo_same_site($all[$path]['to'])) { wp_redirect($all[$path]['to'], 301, 'DBS SEO'); exit; }
+}, 0);
+
+function dbs_seo_current_id() { return is_singular() ? (int) get_queried_object_id() : ((is_front_page() && get_option('show_on_front') === 'page') ? (int) get_option('page_on_front') : 0); }
+
+add_action('wp_head', function () {
+	$id = dbs_seo_current_id();
+	$schema = $id ? get_post_meta($id, '_dbs_seo_schema', true) : ((is_front_page() || is_home()) ? get_option('dbs_seo_home_schema', '') : '');
+	if ($schema) echo "<script type=\"application/ld+json\" class=\"dbs-seo-schema\">" . $schema . "</script>\n"; // stored re-encoded with JSON_HEX_TAG
+	if (dbs_seo_engine() !== 'none' || !$id) return;
+	$meta = get_post_meta($id, '_dbs_seo_meta', true);
+	if ($meta) echo '<meta name="description" content="' . esc_attr($meta) . "\" />\n";
+	$ogt = get_post_meta($id, '_dbs_seo_og_title', true);
+	if ($ogt) echo '<meta property="og:title" content="' . esc_attr($ogt) . "\" />\n";
+	$ogd = get_post_meta($id, '_dbs_seo_og_description', true);
+	if ($ogd) echo '<meta property="og:description" content="' . esc_attr($ogd) . "\" />\n";
+}, 1);
+
+add_filter('pre_get_document_title', function ($t) {
+	if (dbs_seo_engine() !== 'none') return $t;
+	$id = dbs_seo_current_id();
+	$v = $id ? get_post_meta($id, '_dbs_seo_title', true) : '';
+	return $v ? $v : $t;
+}, 20);
+
+add_filter('get_canonical_url', function ($u, $post) {
+	if (dbs_seo_engine() !== 'none' || !$post) return $u;
+	$v = get_post_meta($post->ID, '_dbs_seo_canonical', true);
+	return $v ? $v : $u;
+}, 20, 2);
+
+add_filter('wp_robots', function ($r) {
+	if (dbs_seo_engine() !== 'none') return $r;
+	$id = dbs_seo_current_id();
+	if ($id && get_post_meta($id, '_dbs_seo_noindex', true) === '1') { $r['noindex'] = true; unset($r['index']); }
+	return $r;
+});
+
+/* ─── Settings screen: shows the connection status ───────────────── */
+
+add_action('admin_menu', function () {
+	add_options_page('DBS SEO Connector', 'DBS SEO', 'manage_options', 'dbs-seo-connector', function () {
+		$engine = dbs_seo_engine();
+		$names = array('yoast' => 'Yoast SEO', 'rankmath' => 'Rank Math', 'seopress' => 'SEOPress', 'none' => 'No SEO plugin (DBS SEO outputs the tags itself)');
+		echo '<div class="wrap"><h1>DBS SEO Connector</h1>';
+		echo '<p>Version ' . esc_html(DBS_SEO_VERSION) . '. Fields are written to: <strong>' . esc_html($names[$engine]) . '</strong>.</p>';
+		echo '<p>Changes are made only when they are approved in DBS Marketing Hub. Every change records the previous value so it can be rolled back.</p>';
+		echo '<h2>Connect</h2><ol><li>Go to <em>Users → Profile → Application Passwords</em> and create one named “DBS Marketing Hub”.</li><li>In Marketing Hub open <em>Clients → Edit → Site connections</em> and enter this site, your username and that password.</li></ol>';
+		$r = dbs_seo_redirects();
+		echo '<h2>Redirects managed by DBS (' . count($r) . ')</h2>';
+		if ($r) { echo '<table class="widefat striped"><thead><tr><th>From</th><th>To</th></tr></thead><tbody>'; foreach ($r as $from => $x) echo '<tr><td><code>' . esc_html($from) . '</code></td><td>' . esc_html($x['to']) . '</td></tr>'; echo '</tbody></table>'; }
+		echo '</div>';
+	});
+});

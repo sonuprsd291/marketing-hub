@@ -436,3 +436,57 @@ export const passwordResetTokens = pgTable("password_reset_tokens", {
   usedAt: timestamp("used_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [index("password_reset_tokens_user").on(t.userId)]);
+
+// ─── On-page SEO changes (draft → approved → live → verified, with rollback) ───
+export type ChangeField = "title" | "meta" | "h1" | "alt" | "canonical" | "noindex" | "schema" | "og_title" | "og_description" | "redirect" | "content";
+export type ChangeStatus = "draft" | "approved" | "queued" | "live" | "verified" | "failed" | "manual" | "rejected" | "rolled_back";
+export type ChangeRoute = "wordpress" | "shopify" | "github" | "manual";
+export const seoChanges = pgTable(
+  "seo_changes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    field: text("field").$type<ChangeField>().notNull(),
+    /** Extra address inside the page, e.g. { src } for an image's alt text or { from } for a redirect. */
+    target: jsonb("target").$type<Record<string, string>>().notNull().default({}),
+    before: text("before").notNull().default(""),
+    after: text("after").notNull(),
+    reason: text("reason").notNull().default(""),
+    source: text("source").notNull().default("manual"), // technical | ctr | refresh | manual | autopilot
+    sourceId: text("source_id"),
+    status: text("status").$type<ChangeStatus>().notNull().default("draft"),
+    route: text("route").$type<ChangeRoute>(),
+    /** What the website returned when the change went live (ids, previous value, PR link). Used for rollback. */
+    applied: jsonb("applied").$type<Record<string, unknown>>().notNull().default({}),
+    error: text("error"),
+    approvedBy: text("approved_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    appliedAt: timestamp("applied_at", { withTimezone: true }),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    rolledBackAt: timestamp("rolled_back_at", { withTimezone: true }),
+  },
+  (t) => [index("seo_changes_client_status").on(t.clientId, t.status)],
+);
+export type SeoChange = typeof seoChanges.$inferSelect;
+
+// ─── Per-client code repository (custom-built websites: changes go out as pull requests) ───
+export const repoConnections = pgTable("repo_connections", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull().unique().references(() => clients.id, { onDelete: "cascade" }),
+  provider: text("provider").notNull().default("github"),
+  /** owner/name */
+  repo: text("repo").notNull(),
+  /** Branch the live site deploys from. */
+  branch: text("branch").notNull().default("main"),
+  /** Encrypted fine-grained access token (contents + pull requests on this one repo). */
+  secret: text("secret").notNull(),
+  /** weekly = one batched pull request per week · each = one pull request per approved change */
+  batching: text("batching").notNull().default("weekly"),
+  status: text("status").notNull().default("ok"),
+  lastError: text("last_error"),
+  data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export type RepoConnection = typeof repoConnections.$inferSelect;

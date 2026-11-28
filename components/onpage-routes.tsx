@@ -1,0 +1,47 @@
+import type { SiteConnection, RepoConnection } from "@/lib/db";
+import { publicView } from "@/lib/site-connections";
+import { publicRepo } from "@/lib/onpage/repos";
+import { Card, Badge, Field } from "./ui";
+import { SubmitButton } from "./client-widgets";
+import { PasswordInput } from "./password-input";
+import { checkWpPlugin, saveRepoConnection, removeRepoConnection } from "@/app/(app)/onpage/actions";
+
+/** Client edit page: how approved on-page SEO changes reach this client's website. */
+export function OnpageRoutes({ clientId, connections, repo }: { clientId: string; connections: SiteConnection[]; repo: RepoConnection | null }) {
+  const wpRow = connections.find((c) => c.provider === "wordpress");
+  const wp = wpRow ? publicView(wpRow) : null, plugin = wp?.data.dbsPlugin ?? null;
+  const r = repo ? publicRepo(repo) : null;
+  const back = `/clients/${clientId}/edit#onpage-routes`;
+  return (
+    <div id="onpage-routes" className="mt-8 space-y-6">
+      <h2 className="text-lg font-semibold">On-page SEO: how approved fixes go live</h2>
+      <p className="-mt-4 text-sm text-gray-500">WordPress sites use the DBS SEO Connector plugin, Shopify stores use the connection above, and custom-built sites get GitHub pull requests. Anything else becomes a manual task. Nothing goes live without approval.</p>
+
+      <Card title="DBS SEO Connector (WordPress)" actions={!wp ? <Badge>Connect WordPress first</Badge> : plugin ? <Badge tone="green">Installed · v{plugin.version}</Badge> : <Badge tone="amber">Not installed</Badge>}>
+        <ol className="list-decimal space-y-1 pl-5 text-sm text-gray-700">
+          <li><a href="/api/wp-plugin" className="text-blue-700 hover:underline">Download the plugin (.zip)</a>.</li>
+          <li>In WordPress: Plugins → Add New → Upload Plugin, choose the file, then Activate.</li>
+          <li>Click “Check plugin” below. It uses the WordPress login saved above. Use an Administrator login if you want redirects and home-page schema.</li>
+        </ol>
+        {plugin && <p className="mt-3 text-xs text-gray-500">Writes SEO fields to {plugin.engine === "none" ? "its own tags (no SEO plugin found)" : plugin.engine === "yoast" ? "Yoast SEO" : plugin.engine === "rankmath" ? "Rank Math" : "SEOPress"} · {plugin.admin ? "administrator login" : "editor login: redirects and home-page schema unavailable"} · checked {new Date(plugin.checkedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}</p>}
+        {wp && <form action={checkWpPlugin} className="mt-3"><input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="Checking…">Check plugin</SubmitButton></form>}
+      </Card>
+
+      <Card title="GitHub (custom-built websites)" actions={r ? <Badge tone={r.status === "ok" ? "green" : "red"}>{r.status === "ok" ? "Connected" : "Error"}</Badge> : <Badge>Not connected</Badge>}>
+        <form action={saveRepoConnection} className="grid gap-4 md:grid-cols-2">
+          <input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="back" value={back} />
+          <Field label="Repository" hint="owner/name, e.g. acme/website"><input name="repo" required defaultValue={r?.repo ?? ""} className="input" placeholder="owner/website" /></Field>
+          <Field label="Live branch" hint="The branch your hosting deploys from"><input name="branch" defaultValue={r?.branch ?? "main"} className="input" /></Field>
+          <Field label="Access token" hint={r ? "Leave blank to keep the saved one" : <>GitHub → Settings → Developer settings → Fine-grained tokens. Only this repository; permissions <b>Contents</b> and <b>Pull requests</b>: Read and write.</>}><PasswordInput name="token" autoComplete="new-password" className="input" /></Field>
+          <Field label="Pull requests"><select name="batching" defaultValue={r?.batching ?? "weekly"} className="input"><option value="weekly">One batched pull request per week (recommended)</option><option value="each">One pull request per change</option></select></Field>
+          <div className="flex gap-2 md:col-span-2">
+            <SubmitButton className="btn-primary" pendingText="Testing…">{r ? "Save & re-test" : "Connect GitHub"}</SubmitButton>
+            {r && <SubmitButton className="btn" formAction={removeRepoConnection} confirm="Disconnect GitHub? Open pull requests stay on GitHub.">Disconnect</SubmitButton>}
+          </div>
+        </form>
+        <p className="mt-3 text-xs text-gray-500">The app never pushes to the live branch. It finds the exact current text in the code and changes only that, on a separate branch, then opens a pull request for your developer to merge. Text it can&apos;t find exactly once becomes a manual task.</p>
+        {r?.lastError && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{r.lastError}</p>}
+      </Card>
+    </div>
+  );
+}

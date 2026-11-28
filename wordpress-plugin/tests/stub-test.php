@@ -1,0 +1,81 @@
+<?php
+// Unit test for the DBS SEO Connector with WordPress functions stubbed in memory. Run: php wordpress-plugin/tests/stub-test.php
+define('ABSPATH', '/');
+$GLOBALS['meta'] = array(); $GLOBALS['opts'] = array(); $GLOBALS['posts'] = array(); $GLOBALS['caps'] = array('edit_posts' => true, 'edit_post' => true, 'manage_options' => true);
+$GLOBALS['engine_const'] = getenv('ENGINE') ?: 'none';
+if ($GLOBALS['engine_const'] === 'yoast') define('WPSEO_VERSION', '25');
+if ($GLOBALS['engine_const'] === 'rankmath') define('RANK_MATH_VERSION', '1');
+class WP_Error { public $code; public $message; function __construct($c, $m, $d = null) { $this->code = $c; $this->message = $m; } }
+class WP_REST_Request { private $p; function __construct($p) { $this->p = $p; } function get_param($k) { return isset($this->p[$k]) ? $this->p[$k] : null; } }
+function is_wp_error($x) { return $x instanceof WP_Error; }
+function add_action() {} function add_filter() {} function do_action() {} function register_rest_route() {}
+function home_url($p = '/') { return 'https://www.example.com' . $p; }
+function wp_parse_url($u, $c = -1) { return parse_url($u, $c); }
+function untrailingslashit($s) { return rtrim($s, '/'); }
+function get_option($k, $d = false) { return isset($GLOBALS['opts'][$k]) ? $GLOBALS['opts'][$k] : $d; }
+function update_option($k, $v, $a = null) { $GLOBALS['opts'][$k] = $v; return true; }
+function delete_option($k) { unset($GLOBALS['opts'][$k]); }
+function url_to_postid($u) { return parse_url($u, PHP_URL_PATH) === '/about/' ? 10 : 0; }
+function get_post_meta($id, $k, $s = false) { return isset($GLOBALS['meta'][$id][$k]) ? $GLOBALS['meta'][$id][$k] : ''; }
+function update_post_meta($id, $k, $v) { $GLOBALS['meta'][$id][$k] = is_string($v) ? stripslashes($v) : $v; }
+function delete_post_meta($id, $k) { unset($GLOBALS['meta'][$id][$k]); }
+function current_user_can($c) { return !empty($GLOBALS['caps'][$c]); }
+function get_post($id) { return (object) $GLOBALS['posts'][$id]; }
+function wp_update_post($a, $e = false) { $a = array_map(function ($v) { return is_string($v) ? stripslashes($v) : $v; }, $a); $GLOBALS['posts'][$a['ID']] = array_merge($GLOBALS['posts'][$a['ID']], $a); return $a['ID']; }
+function wp_slash($v) { return is_array($v) ? array_map('wp_slash', $v) : (is_string($v) ? addslashes($v) : $v); }
+function sanitize_text_field($s) { return trim(preg_replace('/\s+/', ' ', strip_tags($s))); }
+function esc_url_raw($s) { return $s; } function esc_html($s) { return htmlspecialchars($s, ENT_QUOTES); } function esc_attr($s) { return htmlspecialchars($s, ENT_QUOTES); }
+function wp_strip_all_tags($s) { return strip_tags($s); }
+function wp_json_encode($d, $f = 0) { return json_encode($d, $f); }
+function attachment_url_to_postid($u) { return strpos($u, 'photo.jpg') !== false && strpos($u, '-300x200') === false ? 55 : 0; }
+function clean_post_cache() {} function get_permalink($id) { return 'https://www.example.com/about/'; }
+function get_bloginfo() { return '6.8'; }
+require __DIR__ . '/../dbs-seo-connector/dbs-seo-connector.php';
+
+$fails = 0;
+function ok($cond, $msg) { global $fails; echo ($cond ? "ok   " : "FAIL ") . $msg . "\n"; if (!$cond) $fails++; }
+function apply($field, $value, $target = array(), $url = 'https://example.com/about/') { return dbs_seo_apply(new WP_REST_Request(array('url' => $url, 'field' => $field, 'value' => $value, 'target' => $target))); }
+
+$GLOBALS['posts'][10] = array('ID' => 10, 'post_title' => 'About', 'post_content' => '<p>Hi</p><img src="https://example.com/wp-content/uploads/photo-300x200.jpg" alt="old">');
+$e = $GLOBALS['engine_const'];
+$k = dbs_seo_meta_key(dbs_seo_engine(), 'title');
+ok(dbs_seo_engine() === $e, "engine detected: $e");
+
+$r = apply('title', 'New title');
+ok(!is_wp_error($r) && $r['before'] === '' && get_post_meta(10, $k) === 'New title', 'title written to ' . $k);
+$r = apply('title', '');
+ok($r['before'] === 'New title' && get_post_meta(10, $k) === '', 'title rollback to empty deletes the override');
+
+$r = apply('noindex', 'noindex');
+ok($r['before'] === 'index' && dbs_seo_robots_get($e, 10) === 'noindex', 'noindex set');
+apply('noindex', 'index');
+ok(dbs_seo_robots_get($e, 10) === 'index', 'noindex rolled back');
+
+$r = apply('h1', 'About Acme');
+ok($r['before'] === 'About' && $GLOBALS['posts'][10]['post_title'] === 'About Acme', 'h1 falls back to post title');
+$GLOBALS['posts'][10]['post_content'] = '<h1 class="x">Old <b>heading</b></h1>' . $GLOBALS['posts'][10]['post_content'];
+$r = apply('h1', 'New & improved');
+ok($r['before'] === 'Old heading' && strpos($GLOBALS['posts'][10]['post_content'], '<h1 class="x">New &amp; improved</h1>') === 0, 'h1 in content replaced');
+
+$r = apply('alt', 'Blue bottle', array('src' => 'https://example.com/wp-content/uploads/photo.jpg'));
+ok($r['before'] === 'old' && get_post_meta(55, '_wp_attachment_image_alt') === 'Blue bottle' && strpos($GLOBALS['posts'][10]['post_content'], 'alt="Blue bottle"') !== false, 'alt in media library and content');
+$r = apply('alt', 'x', array('src' => 'https://example.com/nothere.jpg'));
+ok(is_wp_error($r), 'unknown image is refused');
+
+$r = apply('schema', '{"@type":"Organization","name":"</script><script>alert(1)</script>"}');
+$s = get_post_meta(10, '_dbs_seo_schema');
+ok(!is_wp_error($r) && strpos($s, '</script>') === false && json_decode($s, true)['name'] === '</script><script>alert(1)</script>', 'schema stored without a script break-out');
+ok(is_wp_error(apply('schema', '{bad')), 'invalid schema refused');
+
+$r = apply('redirect', 'https://example.com/new/', array('from' => 'https://example.com/old-page/'));
+ok(!is_wp_error($r) && get_option('dbs_seo_redirects')['/old-page']['to'] === 'https://example.com/new/', 'redirect saved');
+ok(is_wp_error(apply('redirect', 'https://evil.com/', array('from' => 'https://example.com/x/'))), 'off-site redirect refused');
+ok(is_wp_error(apply('redirect', 'https://example.com/', array('from' => 'https://example.com/'))), 'home page redirect refused');
+$r = apply('redirect', '', array('from' => 'https://example.com/old-page/'));
+ok($r['before'] === 'https://example.com/new/' && !isset(get_option('dbs_seo_redirects')['/old-page']), 'redirect removed on rollback');
+
+ok(is_wp_error(apply('title', 'x', array(), 'https://other.com/about/')), 'other site refused');
+ok(is_wp_error(apply('title', 'x', array(), 'https://example.com/missing/')), 'unknown page refused');
+$GLOBALS['caps']['edit_post'] = false;
+ok(is_wp_error(apply('title', 'x')), 'no edit permission refused');
+exit($fails ? 1 : 0);

@@ -1,0 +1,117 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { gzipSync } from "node:zlib";
+import { pickRoute, cleanValue, changeKey, ROUTE_SUPPORT } from "../lib/onpage/fields.ts";
+import { extractField, isLive, imageKey } from "../lib/onpage/verify.ts";
+import { readTarball, locate, applyEdit } from "../lib/onpage/code-edit.ts";
+import { zipStore, crc32 } from "../lib/zip.ts";
+
+const page = `<html><head><title>Old Title &amp; Co</title><meta name="description" content="Old desc">
+<meta property="og:title" content="OG"><link rel="canonical" href="https://www.ex.com/about/"><meta name="robots" content="noindex,follow">
+<script type="application/ld+json">{"@type":"Organization","name":"Ex"}</script></head>
+<body><h1 class="x">About <b>us</b></h1><img src="/wp-content/uploads/Photo-300x200.jpg" alt=""><img src="/b.png" alt="Bee"></body></html>`;
+
+test("extracts on-page fields", () => {
+  assert.equal(extractField(page, "title"), "Old Title & Co");
+  assert.equal(extractField(page, "meta"), "Old desc");
+  assert.equal(extractField(page, "og_title"), "OG");
+  assert.equal(extractField(page, "h1"), "About us");
+  assert.equal(extractField(page, "canonical"), "https://www.ex.com/about/");
+  assert.equal(extractField(page, "noindex"), "noindex");
+  assert.equal(extractField(page, "alt", { src: "https://ex.com/wp-content/uploads/photo.jpg" }), "");
+  assert.equal(extractField(page, "alt", { src: "/b.png" }), "Bee");
+  assert.equal(extractField(page, "og_description"), null);
+  assert.equal(imageKey("https://x.com/a/My%20Pic-scaled.JPG"), "my pic.jpg");
+});
+
+test("verifies live values with normalisation", () => {
+  assert.ok(isLive(page, "title", "old title & co"));
+  assert.ok(!isLive(page, "title", "New"));
+  assert.ok(isLive(page, "canonical", "https://ex.com/about"));
+  assert.ok(isLive(page, "h1", "About us"));
+  assert.ok(isLive(page, "schema", '{"name":"Ex","@type":"Organization"}'));
+  assert.ok(isLive(page, "alt", "Bee", { src: "/b.png" }));
+  assert.ok(!isLive(page, "meta", "x"));
+});
+
+test("routes by website type and connection; github needs existing text", () => {
+  const ctx = { websiteType: "wordpress", shopify: false, wordpressPlugin: true, github: false };
+  assert.equal(pickRoute(ctx, "schema"), "wordpress");
+  assert.equal(pickRoute({ ...ctx, wordpressPlugin: false }, "title"), "manual");
+  assert.equal(pickRoute({ websiteType: "shopify", shopify: true, wordpressPlugin: false, github: false }, "schema"), "manual");
+  assert.equal(pickRoute({ websiteType: "shopify", shopify: true, wordpressPlugin: false, github: false }, "meta"), "shopify");
+  const custom = { websiteType: "custom", shopify: false, wordpressPlugin: false, github: true };
+  assert.equal(pickRoute(custom, "title", "Old"), "github");
+  assert.equal(pickRoute(custom, "meta", ""), "manual");
+  assert.equal(pickRoute(custom, "redirect", "x"), "manual");
+  assert.ok(!ROUTE_SUPPORT.github.includes("content"));
+});
+
+test("cleans and validates values", () => {
+  assert.equal(cleanValue("title", "  A   b "), "A b");
+  assert.throws(() => cleanValue("title", "x".repeat(71)), /too long/);
+  assert.throws(() => cleanValue("meta", "  "), /cannot be empty/);
+  assert.equal(cleanValue("alt", ""), "");
+  assert.equal(cleanValue("noindex", "NOINDEX"), "noindex");
+  assert.throws(() => cleanValue("schema", "{bad"), /valid JSON/);
+  assert.equal(cleanValue("schema", '{ "a": 1 }'), '{"a":1}');
+  assert.throws(() => cleanValue("redirect", "javascript:alert(1)"), /http/);
+  assert.equal(changeKey("https://ex.com/A/?q=1", "alt", { src: "x.jpg" }), "https://ex.com/a|alt|x.jpg");
+});
+
+function tar(files) {
+  const blocks = [];
+  const header = (name, size) => {
+    const h = Buffer.alloc(512);
+    h.write(name, 0); h.write("0000644\0", 100); h.write("0000000\0", 108); h.write("0000000\0", 116);
+    h.write(size.toString(8).padStart(11, "0") + "\0", 124); h.write("00000000000\0", 136); h.write("        ", 148); h.write("0", 156); h.write("ustar\0", 257); h.write("00", 263);
+    let sum = 0; for (const b of h) sum += b; h.write(sum.toString(8).padStart(6, "0") + "\0 ", 148);
+    return h;
+  };
+  for (const [name, text] of Object.entries(files)) {
+    const body = Buffer.from(text);
+    blocks.push(header(`acme-site-abc123/${name}`, body.length), body, Buffer.alloc((512 - (body.length % 512)) % 512));
+  }
+  blocks.push(Buffer.alloc(1024));
+  return gzipSync(Buffer.concat(blocks));
+}
+
+test("reads a GitHub tarball and skips build folders", () => {
+  const files = readTarball(tar({ "app/about/page.tsx": "<title>Hi</title>", "node_modules/x/index.js": "x", "logo.png": "bin" }));
+  assert.deepEqual([...files.keys()], ["app/about/page.tsx"]);
+});
+
+test("locates exact text once and refuses ambiguity", () => {
+  const files = new Map([
+    ["app/about/page.tsx", `export const metadata = { title: "About Old & Co", description: "Same text" };\n<img src="/img/team-640x480.jpg" />`],
+    ["app/contact/page.tsx", `export const metadata = { title: "Contact", description: "Same text" };`],
+    ["app/page.tsx", `<h1>Welcome</h1>`],
+  ]);
+  const a = locate(files, "title", "https://ex.com/about", "About Old & Co", "About Acme");
+  assert.ok(a.ok); assert.equal(a.edit.path, "app/about/page.tsx");
+  assert.match(applyEdit(files.get(a.edit.path), a.edit), /title: "About Acme"/);
+  const b = locate(files, "meta", "https://ex.com/about", "Same text", "New");
+  assert.ok(b.ok, "path words pick the about page"); assert.equal(b.edit.path, "app/about/page.tsx");
+  const c = locate(files, "meta", "https://ex.com/blog", "Same text", "New");
+  assert.ok(!c.ok); assert.match(c.reason, /2 places/);
+  const d = locate(files, "h1", "https://ex.com/", "Welcome", "Hello");
+  assert.ok(d.ok); assert.equal(d.edit.path, "app/page.tsx");
+  const e = locate(files, "alt", "https://ex.com/about", "", "Our team", { src: "https://ex.com/img/team.jpg" });
+  assert.ok(e.ok); assert.equal(e.edit.after, `<img alt="Our team" src="/img/team-640x480.jpg" />`);
+  assert.ok(!locate(files, "title", "https://ex.com/", "", "x").ok);
+  assert.ok(!locate(files, "schema", "https://ex.com/", "a", "b").ok);
+  assert.throws(() => applyEdit("no match here", a.edit), /changed since/);
+});
+
+test("html-escaped text in templates is found and replaced escaped", () => {
+  const files = new Map([["index.html", `<title>Tom &amp; Jerry</title>`]]);
+  const r = locate(files, "title", "https://ex.com/", "Tom & Jerry", "Tom & Co");
+  assert.ok(r.ok); assert.equal(applyEdit(files.get("index.html"), r.edit), "<title>Tom &amp; Co</title>");
+});
+
+test("zip writer produces a valid archive header and crc", () => {
+  assert.equal(crc32(Buffer.from("hello")), 0x3610a686);
+  const z = zipStore([{ name: "a/b.txt", data: Buffer.from("hi") }]);
+  assert.equal(z.readUInt32LE(0), 0x04034b50);
+  assert.equal(z.readUInt32LE(z.length - 22), 0x06054b50);
+});

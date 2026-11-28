@@ -8,6 +8,8 @@ import { SubmitButton } from "@/components/client-widgets";
 import { pendingApprovals, getAutopilot } from "@/lib/seo-autopilot";
 import { APPROVAL_LABEL, type ApprovalKind } from "@/lib/seo-autopilot-policy";
 import { approveDraft, rejectDraft, saveAutopilotSettings } from "./actions";
+import { listChanges } from "@/lib/onpage/changes";
+import { OnpageApprovals } from "@/components/onpage";
 
 const TOOL: Record<ApprovalKind, string> = { article: "/seo/article-drafting", refresh: "/seo/content-refresh", ctr: "/seo/ctr-rewriter", gmb: "/seo/gmb", technical: "/seo/technical" };
 const WHAT: Record<ApprovalKind, string> = {
@@ -21,7 +23,9 @@ const WHAT: Record<ApprovalKind, string> = {
 export default async function ApprovalsPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
-  const [items, list] = await Promise.all([pendingApprovals(client?.id), db.select().from(clients).where(eq(clients.active, true))]);
+  const [items, list, changes] = await Promise.all([pendingApprovals(client?.id), db.select().from(clients).where(eq(clients.active, true)), listChanges(client?.id ?? null, ["draft", "failed"], 200)]);
+  const names = new Map(list.map((c) => [c.id, c.name]));
+  const back = `/approvals${client ? `?client=${client.id}` : ""}`;
   const scoped = client ? list.filter((c) => c.id === client.id) : list;
   const cfgs = await Promise.all(scoped.map(async (c) => [c.id, await getAutopilot(c.id)] as const));
   const cfg = new Map(cfgs);
@@ -29,7 +33,13 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: SP
     <>
       <PageHeader title="Approvals" description="Drafts the automations have finished. Nothing goes to a website until you approve it, and approved items are created as website drafts, not published." />
       <Flash sp={sp} />
-      <Card title={`Waiting for your approval (${items.length})`}>
+      {changes.length > 0 && (
+        <Card title={`On-page changes (${changes.length})`} className="mb-6" actions={<Link href={`/seo/changes${client ? `?client=${client.id}` : ""}`} className="btn btn-sm">Change history</Link>}>
+          <p className="mb-4 text-sm text-gray-600">Each change shows what is on the site now and what replaces it. Edit the new value if needed. Approving sends it live by the route shown, records the old value for rollback, and checks the live page afterwards.</p>
+          <OnpageApprovals rows={changes} names={names} back={back} />
+        </Card>
+      )}
+      <Card title={`Drafts waiting for your approval (${items.length})`}>
         {!items.length ? <Empty title="Nothing is waiting">New drafts appear here after the weekly automation runs.</Empty> : (
           <ul className="divide-y divide-gray-100">
             {items.map((i) => (

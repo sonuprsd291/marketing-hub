@@ -31,7 +31,7 @@ export const publicView = (c: SiteConnection) => ({
   syncOrders: c.syncOrders,
   status: c.status,
   lastError: c.lastError,
-  data: c.data as { name?: string; currency?: string; timezone?: string; woocommerce?: boolean; blogs?: { id: string; title: string }[]; lastSync?: string },
+  data: c.data as { name?: string; currency?: string; timezone?: string; woocommerce?: boolean; blogs?: { id: string; title: string }[]; lastSync?: string; dbsPlugin?: { version: string; engine: string; admin: boolean; checkedAt: string } | null },
   updatedAt: c.updatedAt,
 });
 
@@ -77,7 +77,8 @@ export async function saveConnection(input: {
     if (!input.username) throw new Error("Enter the WordPress username.");
     const wp = wordpressClient({ siteUrl, username: input.username, appPassword: secret });
     const me = await wp.me();
-    data = { name: me.name, woocommerce: await wp.hasWooCommerce() };
+    const plugin = await wp.dbsStatus().catch(() => null);
+    data = { name: me.name, woocommerce: await wp.hasWooCommerce(), dbsPlugin: plugin ? { version: plugin.version, engine: plugin.engine, admin: plugin.admin, checkedAt: new Date().toISOString() } : null };
   }
 
   data = {...data, linkedAt: existing ? (existing.siteUrl === siteUrl ? existing.data.linkedAt ?? null : new Date().toISOString()) : new Date().toISOString(), ...(existing?.siteUrl === siteUrl && existing.data.lastSync ? {lastSync: existing.data.lastSync} : {})};
@@ -157,4 +158,12 @@ export async function sendArticle(
   const a = await shopifyFor(conn).createArticle({ blogId: blog.id, ...article });
   const numericId = a.id.split("/").pop();
   return { id: a.id, url: `https://${conn.siteUrl}/admin/articles/${numericId}`, status: article.publish ? "published" : "draft" };
+}
+
+/** Re-checks whether the DBS SEO Connector plugin is installed on a WordPress connection and stores the result. */
+export async function refreshWpPlugin(conn: SiteConnection) {
+  const status = await wordpressFor(conn).dbsStatus();
+  const dbsPlugin = status ? { version: status.version, engine: status.engine, admin: status.admin, checkedAt: new Date().toISOString() } : null;
+  await db.update(siteConnections).set({ data: { ...conn.data, dbsPlugin } }).where(eq(siteConnections.id, conn.id));
+  return dbsPlugin;
 }

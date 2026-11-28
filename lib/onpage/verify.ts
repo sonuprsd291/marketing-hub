@@ -1,0 +1,64 @@
+/** Reads on-page values out of HTML and checks whether an approved change is live. Pure: no server imports. */
+import type { ChangeField } from "../db/schema";
+
+const ENT: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", "#39": "'", ndash: "–", mdash: "—", hellip: "…", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“" };
+export const decode = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z0-9]+);/gi, (m, e: string) => {
+  if (e[0] === "#") { const n = e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : Number(e.slice(1)); return Number.isFinite(n) ? String.fromCodePoint(n) : m; }
+  return ENT[e.toLowerCase()] ?? m;
+});
+export const norm = (s: string) => decode(s.replace(/<[^>]+>/g, " ")).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
+
+const attr = (tag: string, name: string) => {
+  const m = new RegExp(`\\b${name}\\s*=\\s*("([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag);
+  return m ? decode(m[2] ?? m[3] ?? m[4] ?? "") : null;
+};
+const metaTags = (html: string) => [...html.matchAll(/<meta\b[^>]*>/gi)].map((m) => m[0]);
+const metaBy = (html: string, key: "name" | "property", value: string) => {
+  const tag = metaTags(html).find((t) => (attr(t, key) ?? "").toLowerCase() === value);
+  return tag ? attr(tag, "content") ?? "" : null;
+};
+/** File name of an image address without the WordPress size suffix (photo-300x200.jpg → photo.jpg). */
+export const imageKey = (src: string) => {
+  let p = src;
+  try { p = new URL(src, "https://x.invalid").pathname; } catch { /* keep raw */ }
+  return decodeURIComponent(p.split("/").pop() ?? "").toLowerCase().replace(/-\d+x\d+(?=\.[a-z0-9]+$)/, "").replace(/-scaled(?=\.[a-z0-9]+$)/, "");
+};
+
+/** The current value of one field on the page, or null when the page has none. */
+export function extractField(html: string, field: ChangeField, target: Record<string, string> = {}): string | null {
+  const head = html.split(/<\/head>/i)[0];
+  switch (field) {
+    case "title": { const m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(head); return m ? decode(m[1]).replace(/\s+/g, " ").trim() : null; }
+    case "meta": return metaBy(head, "name", "description");
+    case "og_title": return metaBy(head, "property", "og:title");
+    case "og_description": return metaBy(head, "property", "og:description");
+    case "h1": { const m = /<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(html); return m ? decode(m[1].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim() : null; }
+    case "canonical": { const tag = [...head.matchAll(/<link\b[^>]*>/gi)].map((m) => m[0]).find((t) => (attr(t, "rel") ?? "").toLowerCase().split(/\s+/).includes("canonical")); return tag ? attr(tag, "href") : null; }
+    case "noindex": { const r = metaBy(head, "name", "robots"); return r !== null && /noindex/i.test(r) ? "noindex" : "index"; }
+    case "alt": {
+      const key = imageKey(target.src ?? "");
+      const tag = [...html.matchAll(/<img\b[^>]*>/gi)].map((m) => m[0]).find((t) => imageKey(attr(t, "src") ?? attr(t, "data-src") ?? "") === key);
+      return tag ? attr(tag, "alt") ?? "" : null;
+    }
+    case "schema": return [...html.matchAll(/<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1].trim()).join("\n") || null;
+    default: return null;
+  }
+}
+
+const canonUrl = (u: string) => { try { const x = new URL(u); return `${x.protocol}//${x.host.replace(/^www\./, "")}${x.pathname.replace(/\/+$/, "")}${x.search}`.toLowerCase(); } catch { return u.trim().toLowerCase(); } };
+const sortKeys = (v: unknown): unknown => Array.isArray(v) ? v.map(sortKeys) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)).map(([k, x]) => [k, sortKeys(x)])) : v;
+
+/** True when the page now shows the approved value. */
+export function isLive(html: string, field: ChangeField, after: string, target: Record<string, string> = {}): boolean {
+  const cur = extractField(html, field, target);
+  if (field === "schema") {
+    let want: string;
+    try { want = JSON.stringify(sortKeys(JSON.parse(after))); } catch { return false; }
+    return [...html.matchAll(/<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)].some((m) => { try { return JSON.stringify(sortKeys(JSON.parse(m[1]))) === want; } catch { return false; } });
+  }
+  if (cur === null) return false;
+  if (field === "canonical") return canonUrl(cur) === canonUrl(after);
+  if (field === "noindex") return cur === after;
+  if (field === "h1") return norm(cur).includes(norm(after));
+  return norm(cur) === norm(after);
+}

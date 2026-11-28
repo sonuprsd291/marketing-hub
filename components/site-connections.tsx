@@ -33,7 +33,7 @@ export function SiteConnections({ clientId, connections }: { clientId: string; c
           <Field label="Client ID (Dev Dashboard app)" hint="Leave blank if you're pasting an existing shpat_ Admin API token">
             <input name="username" defaultValue={shopify?.username ?? ""} className="input" autoComplete="off" />
           </Field>
-          <Field label="Client secret or shpat_ access token" hint={shopify ? "Leave blank to keep the saved one" : "Scopes needed: read_orders, read_content, write_content"}>
+          <Field label="Client secret or shpat_ access token" hint={shopify ? "Leave blank to keep the saved one" : "Scopes needed: read_orders, read_content, write_content; for SEO fixes also write_products and write_online_store_navigation"}>
             <PasswordInput name="secret" autoComplete="new-password" className="input" />
           </Field>
           <label className="flex items-center gap-2 self-end pb-2 text-sm">

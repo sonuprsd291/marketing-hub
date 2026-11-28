@@ -7,11 +7,12 @@ import { getBingKey } from "@/lib/service-config";
 import { KIND_ADVICE, KIND_LABEL } from "@/lib/tech-rules";
 import { PageHeader, Card, Badge, Empty, Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
-import { scanTechnical, planIssue, markIssue, applyIssueMeta, fixIssueAlt, resubmitBing, submitFixedToBing, submitSitemaps } from "@/app/(app)/seo/technical-actions/actions";
+import { scanTechnical, planIssue, markIssue, resubmitBing, submitFixedToBing, submitSitemaps } from "@/app/(app)/seo/technical-actions/actions";
+import { sendIssueToApprovals, sendGroupToApprovals } from "@/app/(app)/onpage/actions";
+import { PROPOSABLE } from "@/lib/onpage/proposals";
 
 const SOURCE = { site: "Website", gsc: "Google", bing: "Bing" } as const;
 const tone = { high: "red", medium: "amber", low: "gray" } as const;
-const META_KINDS = ["missing_title", "title_long", "title_short", "missing_meta", "meta_long", "duplicate_title", "duplicate_meta"];
 const path = (u: string) => (u.replace(/^https?:\/\/[^/]+/, "") || "/");
 
 export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
@@ -47,7 +48,7 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
           <form action={submitSitemaps}>{hid}<SubmitButton className="btn btn-sm" pendingText="Submitting…">Resubmit sitemap to Google and Bing</SubmitButton></form>
           <form action={submitFixedToBing}>{hid}<SubmitButton className="btn btn-sm" pendingText="Submitting…">Send fixed URLs to Bing for re-crawl</SubmitButton></form>
         </div>
-        <p className="mt-2 text-xs text-gray-500">Google sitemap submission needs Google reconnected once after this update (Settings &gt; Connections), because it needs permission to write to Search Console. Website fixes: meta titles and descriptions apply automatically on Shopify; image alt text applies on WordPress. Everything else shows an exact AI fix plan to apply manually.</p>
+        <p className="mt-2 text-xs text-gray-500">Google sitemap submission needs Google reconnected once after this update (Settings &gt; Connections), because it needs permission to write to Search Console. Website fixes: “Send to approvals” has the AI write the fix (title, description, H1, image alt text, canonical or a redirect) and saves it in Approvals. Nothing changes on the website until you approve it there; it then goes live through the DBS WordPress plugin, Shopify or a GitHub pull request, or is listed as a manual task.</p>
       </Card>
       <div className="mt-6 space-y-3">
         {!groups.length ? <Card><Empty title={issues.length ? "No open issues" : "No scan yet"}>{issues.length ? "Everything found earlier is fixed." : "Press Scan everything to check the website, Google and Bing."}</Empty></Card> : groups.map(([key, rows]) => {
@@ -56,17 +57,17 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
             <details key={key} className="rounded-xl border border-gray-200 bg-white p-4" open={rows.some((r) => r.severity === "high") && groups.length < 6}>
               <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm"><Badge tone={tone[top.severity as keyof typeof tone] ?? "gray"}>{top.severity}</Badge><Badge tone="blue">{SOURCE[source as keyof typeof SOURCE]}</Badge><span className="font-medium text-gray-900">{KIND_LABEL[kind] ?? top.title}</span><span className="text-gray-500">· {rows.length} page{rows.length === 1 ? "" : "s"}</span></summary>
               {KIND_ADVICE[kind] && <p className="mt-2 text-xs text-gray-600">{KIND_ADVICE[kind]}</p>}
+              {PROPOSABLE.includes(kind) && rows.some((r) => r.status === "open") && <form action={sendGroupToApprovals} className="mt-2">{hid}<input type="hidden" name="source" value={source} /><input type="hidden" name="kind" value={kind} /><input type="hidden" name="back" value={`/seo/technical?client=${client.id}`} /><SubmitButton className="btn btn-sm" pendingText="Writing fixes… (up to a few minutes)">Send {Math.min(10, rows.filter((r) => r.status === "open").length)} to approvals</SubmitButton></form>}
               <ul className="mt-3 divide-y divide-gray-100">
                 {rows.slice(0, 40).map((i) => {
                   const fix = i.fix as { steps?: string[]; title?: string; description?: string; redirectTo?: string; applied?: { at: string } };
                   return (
                     <li key={i.id} className="py-3 text-sm">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0"><span className="break-all font-medium">{i.url ? path(i.url) : "Whole site"}</span> {i.status === "awaiting_approval" && <Badge tone="amber">applied · rescan to verify</Badge>}<p className="text-xs text-gray-500">{i.title}</p></div>
+                        <div className="min-w-0"><span className="break-all font-medium">{i.url ? path(i.url) : "Whole site"}</span> {i.status === "awaiting_approval" && <Badge tone="amber">{(i.fix as { proposed?: unknown }).proposed ? "in Approvals" : "applied · rescan to verify"}</Badge>}<p className="text-xs text-gray-500">{i.title}</p></div>
                         <div className="flex flex-wrap gap-1.5">
                           <form action={planIssue}><input type="hidden" name="id" value={i.id} /><SubmitButton className="btn btn-sm" pendingText="Thinking…">{fix.steps ? "Redo AI plan" : "AI fix plan"}</SubmitButton></form>
-                          {META_KINDS.includes(kind) && shopify && (fix.title || fix.description) && <form action={applyIssueMeta}><input type="hidden" name="id" value={i.id} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Applying…" confirm="Apply this title/description to the live Shopify page?">Apply to site</SubmitButton></form>}
-                          {kind === "images_no_alt" && wordpress && <form action={fixIssueAlt}><input type="hidden" name="id" value={i.id} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Adding alt text…" confirm="Write AI alt text to this page's images in WordPress?">Add alt text</SubmitButton></form>}
+                          {PROPOSABLE.includes(kind) && i.status === "open" && <form action={sendIssueToApprovals}><input type="hidden" name="id" value={i.id} /><input type="hidden" name="back" value={`/seo/technical?client=${client.id}`} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Writing fix…">Send to approvals</SubmitButton></form>}
                           {i.url.startsWith("https://") && bingKey && <form action={resubmitBing}><input type="hidden" name="id" value={i.id} /><SubmitButton className="btn btn-sm" pendingText="Sending…">Resubmit to Bing</SubmitButton></form>}
                           <form action={markIssue}><input type="hidden" name="id" value={i.id} /><input type="hidden" name="status" value="fixed" /><SubmitButton className="btn btn-sm" pendingText="…">Mark fixed</SubmitButton></form>
                           <form action={markIssue}><input type="hidden" name="id" value={i.id} /><input type="hidden" name="status" value="ignored" /><SubmitButton className="btn btn-sm" pendingText="…">Ignore</SubmitButton></form>

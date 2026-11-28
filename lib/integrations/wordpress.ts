@@ -40,6 +40,15 @@ export function wordpressClient(c: WpCreds) {
       if(rows.some(p=>p.content.protected&&!p.content.rendered))throw new Error('A published article body is protected.');
       return rows.map(p=>({id:String(p.id),url:p.link,title:p.title.rendered,body:p.content.rendered,keywords:[] as string[],publishedAt:p.date_gmt?p.date_gmt+'Z':null}));
     },
+    /** DBS SEO Connector plugin status, or null when the plugin is not installed. */
+    async dbsStatus() {
+      try { return await call<{ plugin: string; version: string; engine: "yoast" | "rankmath" | "seopress" | "none"; admin: boolean }>("/dbs-seo/v1/status"); }
+      catch (e) { if (/\b404\b|rest_no_route/.test(e instanceof Error ? e.message : "")) return null; throw e; }
+    },
+    /** Writes one on-page field through the DBS SEO Connector plugin. Returns the value it replaced. */
+    dbsApply(p: { url: string; field: string; value: string; target?: Record<string, string> }) {
+      return call<{ before: string; object: Record<string, unknown>; engine: string }>("/dbs-seo/v1/apply", { method: "POST", json: { ...p, target: p.target ?? {} } });
+    },
     /** Verifies the login can write posts. */
     async me() {
       return call<{ id: number; name: string; capabilities?: Record<string, boolean> }>("/wp/v2/users/me?context=edit");

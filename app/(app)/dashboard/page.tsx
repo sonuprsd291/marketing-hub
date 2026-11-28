@@ -8,7 +8,7 @@ import { isEcommerce, reportingFor, type ReportingConfig } from "@/lib/client-re
 import { getSetting, getIntegration } from "@/lib/settings";
 import Link from "@/components/client-link";
 import { and, count, desc, eq, inArray } from "drizzle-orm";
-import { db, alerts, reports, socialPosts, contentIdeas, jobRuns, clients } from "@/lib/db";
+import { db, alerts, reports, socialPosts, contentIdeas, jobRuns, clients, seoChanges } from "@/lib/db";
 import { activeClients, findClient, selectedClientId, type SP } from "@/lib/queries";
 import { prettyDate, prettyRange } from "@/lib/dates";
 import { totalsByClient, addTotals, emptyTotals, derived, dailySeries, toChart } from "@/lib/metrics";
@@ -59,7 +59,8 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
   // Mixed-currency agencies: totals use the first client's currency as display currency.
   const cur = list[0]?.currency ?? "INR";
 
-  const approvalsN = (await pendingApprovals().catch(() => [])).filter((x) => !ids.length || ids.includes(x.clientId)).length;
+  const draftChanges = await db.select({ clientId: seoChanges.clientId }).from(seoChanges).where(eq(seoChanges.status, "draft")).catch(() => []);
+  const approvalsN = (await pendingApprovals().catch(() => [])).filter((x) => !ids.length || ids.includes(x.clientId)).length + draftChanges.filter((x) => !ids.length || ids.includes(x.clientId)).length;
   return (
     <>
       <PageHeader title={chosen ? "Performance overview" : "Agency overview"} description={`${scoped.length ? scoped[0].name : "All active clients"} · ${prettyRange(current)}`} />
