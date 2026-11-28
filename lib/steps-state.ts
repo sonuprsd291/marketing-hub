@@ -6,3 +6,8 @@ export function withCurrent<T extends object>(steps: T[], done: boolean[]): (T &
   return steps.map((s, i) => ({ ...s, state: (first === -1 || i < first ? "done" : i === first ? "now" : "todo") as StepState }));
 }
 
+
+/** One-step-at-a-time pages: the step on screen is current; others show done or to do from the data. */
+export function atStep<T extends object>(steps: T[], done: boolean[], current: number): (T & { state: StepState })[] {
+  return steps.map((s, i) => ({ ...s, state: (i === current - 1 ? "now" : done[i] ? "done" : "todo") as StepState }));
+}

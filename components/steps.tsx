@@ -1,6 +1,6 @@
 import Link from "@/components/client-link";
 import type { StepState } from "@/lib/steps-state";
-export { withCurrent } from "@/lib/steps-state";
+export { withCurrent, atStep } from "@/lib/steps-state";
 
 export type Step = { title: string; text?: string; state: StepState; href?: string; count?: number | string };
 
