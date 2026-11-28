@@ -25,7 +25,7 @@ export function OnpageRoutes({ clientId, connections, repo, websiteType, wordpre
         <form action={saveWordpressPartsAction} className="space-y-3">
           <input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="back" value={back} />
           <p className="text-sm text-gray-600">Fixes on these addresses go live through the WordPress plugin. Every other page (services, business pages) is custom code and goes through a GitHub pull request, or becomes a manual task if GitHub isn&rsquo;t connected.</p>
-          <Field label="WordPress addresses" hint="One per line: a path such as /blog/ or a full address such as https://blog.example.com/"><textarea name="parts" rows={3} defaultValue={wordpressParts.join("\n")} className="input font-mono text-xs" placeholder={"/blog/\nhttps://blog.example.com/"} /></Field>
+          <Field label="WordPress addresses" hint="One per line: a folder such as /blog/, a full address such as https://blog.example.com/, or a WordPress sitemap such as https://example.com/post-sitemap.xml. WordPress sitemaps already listed in the client’s Sitemap setting (Rank Math, Yoast, AIOSEO or core) are detected automatically: every address in them, including new posts at the site root, goes through the plugin."><textarea name="parts" rows={3} defaultValue={wordpressParts.join("\n")} className="input font-mono text-xs" placeholder={"/blog/\nhttps://blog.example.com/"} /></Field>
           <SubmitButton permission="manage_clients" className="btn btn-sm" pendingText="Saving…">Save WordPress addresses</SubmitButton>
         </form>
       </Card>}

@@ -1,4 +1,5 @@
 import "server-only";
+import { fetchSitemapUrls, sitemapList } from "../sitemap";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db, clients, seoChanges, contentIdeas, seoIssues, siteConnections, type Client, type SeoChange, type ChangeField, type ChangeRoute } from "../db";
 import { pluginVersion, updateUrl } from "../wp-plugin";
@@ -37,7 +38,7 @@ async function loadRouteContext(c: Client): Promise<RouteContext> {
   const [shop, wp, repo] = await Promise.all([getConnection(c.id, "shopify"), getConnection(c.id, "wordpress"), getRepo(c.id)]);
   let plugin = wp ? publicView(wp).data.dbsPlugin ?? null : null;
   if (wp && !plugin) plugin = await refreshWpPlugin(wp).catch(() => null);
-  return { websiteType: c.websiteType ?? null, shopify: Boolean(shop), wordpressPlugin: Boolean(plugin), github: Boolean(repo && repo.status === "ok"), wordpressParts: c.websiteType === "hybrid" ? await wordpressParts(c.id, wp?.siteUrl, c.website) : [] };
+  return { websiteType: c.websiteType ?? null, shopify: Boolean(shop), wordpressPlugin: Boolean(plugin), github: Boolean(repo && repo.status === "ok"), wordpressParts: c.websiteType === "hybrid" ? await expandParts([...(await wordpressParts(c.id, wp?.siteUrl, c.website)), ...(await wordpressSitemaps(c.sitemapUrl))], c.website) : [] };
 }
 
 /** Hybrid sites: which addresses WordPress serves. Saved per client; defaults to the WordPress site address if it has a path or its own host, else /blog/. */
@@ -53,8 +54,39 @@ export async function wordpressParts(clientId: string, wpSite?: string | null, w
   }
   return ["/blog/"];
 }
+/**
+ * Hybrid sites whose WordPress posts sit at the site root (/post-name/) can't be described by a folder.
+ * A WordPress sitemap in the list (e.g. https://site.com/post-sitemap.xml) is read and every address in it
+ * counts as WordPress, so new posts are covered automatically.
+ */
+const wpSitemapCache = new Map<string, { at: number; wp: boolean }>();
+/** Sitemaps from the client's settings that WordPress generated (Rank Math, Yoast, All in One SEO or core). */
+async function wordpressSitemaps(raw: string | null) {
+  const out: string[] = [];
+  for (const url of sitemapList(raw)) {
+    const hit = wpSitemapCache.get(url);
+    let wp = hit && Date.now() - hit.at < 6 * 3600_000 ? hit.wp : null;
+    if (wp === null) {
+      wp = await safeFetch(url, { headers: UA, signal: AbortSignal.timeout(15000) }).then(async (r) => r.ok && /rank ?math|yoast|all in one seo|aioseo|wp-sitemap|wordpress|\/wp-content\//i.test((await r.text()).slice(0, 400_000))).catch(() => false);
+      wpSitemapCache.set(url, { at: Date.now(), wp });
+    }
+    if (wp) out.push(url);
+  }
+  return out;
+}
+
+async function expandParts(parts: string[], website: string | null) {
+  const out: string[] = [];
+  for (const p of parts) {
+    if (!/\.xml(\?|$)/i.test(p)) { out.push(p); continue; }
+    const urls = await fetchSitemapUrls(website ?? p, p).catch(() => [] as string[]);
+    out.push(...urls.map((u) => `=${u}`));
+  }
+  return out;
+}
+
 export async function saveWordpressParts(clientId: string, raw: string) {
-  const list = raw.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean).slice(0, 20);
+  const list = raw.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean).slice(0, 300);
   await setSetting(`wp_parts:${clientId}`, list.join("\n"));
   ctxCache.delete(clientId);
   return list;

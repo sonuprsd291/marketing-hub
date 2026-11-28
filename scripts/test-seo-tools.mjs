@@ -79,3 +79,12 @@ test('automatic go-live is undone only on a real drop', () => {
   assert.equal(shouldAutoUndo({ clicks: 10 }, { clicks: 0 }), false);
   assert.equal(modeName(parseAutopilot('{"modes":{"links":{"approve":true}}}').modes.links), 'approve');
 });
+
+import { isWordpressPart } from '../lib/website-type.ts';
+test('hybrid sites: exact addresses from a WordPress sitemap route to WordPress; others stay custom', () => {
+  const parts = ['/blog/', '=https://gabletoppak.com/how-gable-top-cartons-are-made/', 'https://gabletoppak.com/post-sitemap.xml'];
+  assert.equal(isWordpressPart('https://www.gabletoppak.com/how-gable-top-cartons-are-made', parts), true);
+  assert.equal(isWordpressPart('https://gabletoppak.com/blog/x/', parts), true);
+  assert.equal(isWordpressPart('https://gabletoppak.com/services/', parts), false);
+  assert.equal(isWordpressPart('https://gabletoppak.com/post-sitemap.xml', ['https://gabletoppak.com/post-sitemap.xml']), false);
+});

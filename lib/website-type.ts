@@ -28,9 +28,13 @@ export function isWordpressPart(url: string, parts: string[]): boolean {
   let u: URL;
   try { u = new URL(url); } catch { return false; }
   const host = (h: string) => h.replace(/^www\./, "").toLowerCase();
+  const norm = (x: URL) => `${host(x.host)}${x.pathname.replace(/\/+$/, "")}`.toLowerCase();
   return parts.some((raw) => {
     const p = raw.trim();
     if (!p) return false;
+    // "=https://site/page/": one exact address (expanded from a WordPress sitemap).
+    if (p.startsWith("=")) { try { return norm(new URL(p.slice(1))) === norm(u); } catch { return false; } }
+    if (/\.xml(\?|$)/i.test(p)) return false; // a sitemap entry is expanded into exact addresses before matching
     if (/^https?:\/\//i.test(p)) {
       try { const b = new URL(p); return host(b.host) === host(u.host) && u.pathname.startsWith(b.pathname.replace(/\/*$/, "/")) || (host(b.host) === host(u.host) && b.pathname === "/"); } catch { return false; }
     }
