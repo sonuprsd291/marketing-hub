@@ -104,3 +104,12 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
 .calendar-day:first-child{background:#eef3fd;border-color:#93bbfd}
 
 @media (prefers-reduced-motion:reduce){.btn:active,.btn-primary:active,button:active,.stat-card:hover,.portfolio-card:hover{transform:none}}
+/* A button with both .btn and .btn-primary must look primary (white text on blue), including on hover. */
+.btn.btn-primary{color:#fff;background:linear-gradient(180deg,#3b82f6,#2563eb);border-color:#2563eb;box-shadow:0 1px 2px rgb(37 99 235 / .3),inset 0 1px 0 rgb(255 255 255 / .14)}
+.btn.btn-primary:hover{color:#fff;background:linear-gradient(180deg,#2f74ec,#1d4ed8);border-color:#1d4ed8}
+/* Compact "More" menu for secondary row actions. */
+.row-menu{position:relative}
+.row-menu>summary{list-style:none;cursor:pointer}.row-menu>summary::-webkit-details-marker{display:none}
+.row-menu-panel{position:absolute;right:0;top:calc(100% + 6px);z-index:30;min-width:190px;padding:6px;border:1px solid #dfe4ee;border-radius:12px;background:#fff;box-shadow:0 12px 32px -8px rgb(15 23 42 / .22)}
+.row-menu-panel button{display:block;width:100%;text-align:left;border:0;background:none;border-radius:8px;padding:8px 10px;font-size:12px;font-weight:500;color:#334155;box-shadow:none;min-height:0}
+.row-menu-panel button:hover{background:#eef3fd;color:#1d4ed8}
