@@ -27,6 +27,7 @@ import { saveAiProvider, removeAiProvider, saveAiGlobal, testAiProvider, loadAiM
 import { saveEmailSettings, testEmailConnection, saveGoogleCredentials, saveMetaToken, disconnect, saveAgencySettings, sendTestEmail } from "../actions";
 
 import {OpportunityRules} from "@/components/opportunity-rules";
+import {AutomationSummary} from "@/components/automation-summary";
 import {AdsWriteCard} from "@/components/ads-write-card";
 import {SETTINGS_TABS,settingsTab} from "@/lib/settings-navigation";
 export default async function SettingsPage({searchParams}:{searchParams:SP}) {
@@ -37,7 +38,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const selected=SETTINGS_TABS.find(t=>t.id===tab)!;
   if(tab==="rules"){
     const list=await db.select({id:clients.id,name:clients.name,currency:clients.currency,businessType:clients.businessType,reporting:clients.reporting,active:clients.active,thresholds:clients.thresholds}).from(clients).orderBy(clients.name);
-    return <><PageHeader title={selected.label} description={selected.description}/><OpportunityRules clients={list.map(c=>({...c,ecommerce:isEcommerce(c),alertsEnabled:reportingFor(c).sections.includes("alerts")}))}/></>;
+    return <><PageHeader title={selected.label} description={selected.description}/>{(()=>{const rows=list.map(c=>({...c,ecommerce:isEcommerce(c),alertsEnabled:reportingFor(c).sections.includes("alerts")}));return <OpportunityRules clients={rows} summary={<AutomationSummary clients={rows}/>}/>;})()}</>;
   }
   if(tab==="account")return <><PageHeader title={selected.label} description={selected.description}/><Flash sp={sp}/><AccountSettings user={user}/></>;
   if(tab==="updates"){

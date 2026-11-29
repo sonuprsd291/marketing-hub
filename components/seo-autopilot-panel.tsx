@@ -19,7 +19,7 @@ function Modes({ job, mode }: { job: AutoJob; mode: { approve: boolean; live: bo
 export async function SeoAutopilotPanel({ clients, back }: { clients: Client[]; back: string }) {
   const rows = await Promise.all(clients.map(async (c) => ({ c, v: await getSeoAutopilot(c.id) })));
   return (
-    <div className="space-y-3">
+    <div id="autopilot" className="scroll-mt-24 space-y-3">
       <p className="text-sm text-gray-600">Every Monday from 9:00 India time each ticked job pulls fresh data and does its work. By default everything waits in <strong>To approve</strong>. <strong>Auto-approve</strong> skips that step and leaves a one-click <em>Go live</em>; <strong>Auto go-live</strong> publishes by itself, and any automatic change is undone if its page loses 30% or more clicks in the next 14 days. You get one email when the week&apos;s work is ready.</p>
       {rows.map(({ c, v }) => {
         const store = ["shopify", "woocommerce"].includes(c.websiteType ?? "");

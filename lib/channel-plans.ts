@@ -30,7 +30,7 @@ export async function generateChannelPlan(fd:FormData,tasks=false):Promise<never
     const kept=parsed.items.filter(i=>!belowEvidenceFloor(`${i.title} ${i.brief}`));
     if(!kept.length)throw new Error("The AI only found changes based on very small numbers (under 10 clicks or 100 impressions), so nothing was saved. Try a longer date range.");
     const result={items:kept};
-    await db.insert(contentIdeas).values(result.items.map(item=>({clientId:client.id,type:tasks?"channel_task":"channel_opportunity",title:item.title,brief:item.brief,keywords:item.keywords??[],status:tasks?"approved":"new",data:{channel:type,kind:tasks?"task":"opportunity",period:current,source:"ai",...ideaTarget(item),analysis:{version:RULESET_VERSION,system,evidence,checks:REVIEW_RULES.filter(r=>r.channel===type&&r.kind!=="Performance alert").map(r=>r.id)}}})));
+    await db.insert(contentIdeas).values(result.items.map(item=>({clientId:client.id,type:tasks?"channel_task":"channel_opportunity",title:item.title,brief:item.brief,keywords:item.keywords??[],status:tasks?"approved":"new",data:{channel:type,kind:tasks?"task":"opportunity",period:current,source:"ai",...ideaTarget(item),analysis:{version:RULESET_VERSION,system,evidence,checks:REVIEW_RULES.filter(r=>r.channel===type&&r.kind!=="Performance alert"&&r.kind!=="Weekly autopilot").map(r=>r.id)}}})));
     message={ok:`${result.items.length} AI ${tasks?"tasks added to your queue":"opportunities saved for review"}.`};
   }catch(error){message={error:error instanceof Error?error.message:"AI generation failed. Try again."};}
   const fallback=`${channelConfig(type).root}/${tasks?"tasks":"opportunities"}`;
@@ -64,6 +64,6 @@ export async function weeklyChannelIdeas(client:typeof clients.$inferSelect,chan
   const parsed=channelPlanSchema.parse(await aiJson(system,evidence,2600));
   const kept=parsed.items.filter(i=>!belowEvidenceFloor(`${i.title} ${i.brief}`)&&(channel!=="seo"||i.tool));
   if(!kept.length)return 0;
-  await db.insert(contentIdeas).values(kept.map(item=>({clientId:client.id,type:"channel_opportunity",title:item.title,brief:item.brief,keywords:item.keywords??[],status:"new" as const,data:{channel,kind:"opportunity",period:current,source:"ai",autopilotWeek:week,...ideaTarget(item),analysis:{version:RULESET_VERSION,system,evidence,checks:REVIEW_RULES.filter(r=>r.channel===channel&&r.kind!=="Performance alert").map(r=>r.id)}}})));
+  await db.insert(contentIdeas).values(kept.map(item=>({clientId:client.id,type:"channel_opportunity",title:item.title,brief:item.brief,keywords:item.keywords??[],status:"new" as const,data:{channel,kind:"opportunity",period:current,source:"ai",autopilotWeek:week,...ideaTarget(item),analysis:{version:RULESET_VERSION,system,evidence,checks:REVIEW_RULES.filter(r=>r.channel===channel&&r.kind!=="Performance alert"&&r.kind!=="Weekly autopilot").map(r=>r.id)}}})));
   return kept.length;
 }
