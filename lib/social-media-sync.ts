@@ -45,8 +45,15 @@ async function instagram(c: Client, token: string): Promise<Row[]> {
 }
 
 async function facebook(c: Client, token: string): Promise<Row[]> {
-  const list = await get<{ data: { id: string; message?: string; created_time: string; permalink_url?: string; shares?: { count?: number }; reactions?: { summary?: { total_count?: number } }; comments?: { summary?: { total_count?: number } }; attachments?: { data?: { media_type?: string; type?: string }[] } }[] }>(
-    `${c.facebookPageId}/posts`, { fields: "id,message,created_time,permalink_url,shares,reactions.summary(true).limit(0),comments.summary(true).limit(0),attachments{media_type,type}", limit: "50" }, token);
+  type FbPost = { id: string; message?: string; created_time: string; permalink_url?: string; shares?: { count?: number }; reactions?: { summary?: { total_count?: number } }; comments?: { summary?: { total_count?: number } }; attachments?: { data?: { media_type?: string; type?: string }[] } };
+  const params = { fields: "id,message,created_time,permalink_url,shares,reactions.summary(true).limit(0),comments.summary(true).limit(0),attachments{media_type,type}", limit: "50" };
+  // published_posts works with pages_read_engagement; /posts also needs pages_read_user_content.
+  let list: { data: FbPost[] };
+  try { list = await get<{ data: FbPost[] }>(`${c.facebookPageId}/published_posts`, params, token); }
+  catch (e) {
+    try { list = await get<{ data: FbPost[] }>(`${c.facebookPageId}/posts`, params, token); }
+    catch { throw new Error(/pages_read_user_content|#10\b/.test(String(e)) ? "Facebook posts need the pages_read_user_content permission on the Meta token (Instagram results are not affected)." : e instanceof Error ? e.message : String(e)); }
+  }
   const rows: Row[] = [];
   for (const p of list.data ?? []) {
     const a = p.attachments?.data?.[0], t = `${a?.media_type ?? ""} ${a?.type ?? ""}`.toLowerCase();
