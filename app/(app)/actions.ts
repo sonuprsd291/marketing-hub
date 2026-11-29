@@ -490,7 +490,9 @@ export async function saveMetaToken(fd: FormData) {
   try {
     const me = await metaMe();
     await saveIntegration("meta", { accessToken: token, accountLabel: me.name });
-    msg = { ok: `Meta connected as ${me.name}` };
+    const { checkMetaPermissions, missingPermissions } = await import("@/lib/meta-permissions");
+    const missing = missingPermissions(await checkMetaPermissions());
+    msg = missing.length ? { error: `Meta connected as ${me.name}, but the token is missing ${missing.map((m) => m.perm).join(", ")}. See Permissions below for what that affects.` } : { ok: `Meta connected as ${me.name}. All permissions granted.` };
   } catch (e) {
     msg = { error: `Token saved but test failed: ${errMsg(e)}` };
   }

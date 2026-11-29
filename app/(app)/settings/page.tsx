@@ -23,6 +23,8 @@ import {isActive} from "@/lib/update-progress";
 import {UpdateProgressCard} from "@/components/update-progress";
 import { saveBingSettings, testBingSettings, removeBingSettings } from "./bing-actions";
 import { getBingKey, getYoutubeKey } from "@/lib/service-config";
+import { prettyDate } from "@/lib/dates";
+import { checkMetaPermissions, missingPermissions, META_PERMISSIONS } from "@/lib/meta-permissions";
 import { saveYoutubeSettings } from "../social/idea-actions/actions";
 import { saveAiProvider, removeAiProvider, saveAiGlobal, testAiProvider, loadAiModels, testAiChain } from "./ai-actions";
 import { saveEmailSettings, testEmailConnection, saveGoogleCredentials, saveMetaToken, disconnect, saveAgencySettings, sendTestEmail } from "../actions";
@@ -57,6 +59,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const googleOn=Boolean(google?.refreshToken),metaOn=Boolean(meta?.accessToken||process.env.META_ACCESS_TOKEN);
   const bingOn=tab==="connections"?Boolean(await getBingKey()):false;
   const ytOn=tab==="connections"?Boolean(await getYoutubeKey()):false;
+  const metaPerms=tab==="connections"&&metaOn?await checkMetaPermissions().catch(()=>null):null;
   const [config,ai,email]=await Promise.all([tab==="connections"?getGoogleConfig():null,tab==="ai"?getAiProviders():null,tab==="email"?getEmailConfig():null]);
   const aiModels:Record<string,string[]>=ai?Object.fromEntries(await Promise.all(ai.providers.map(async p=>[p.id,await cachedModels(p.id)]))):{};
   const aiLast=ai?await lastUsedProvider():null;
@@ -113,8 +116,14 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
             {meta?.accountLabel && <p>Connected as <strong>{meta.accountLabel}</strong>.</p>}
             <p className="text-gray-600">
               Create a <strong>System User</strong> in Meta Business Settings, assign it your clients’ ad accounts, Pages and Instagram accounts, then generate a token with{" "}
-              <code className="text-xs">ads_read, ads_management (for Paid changes), pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic, instagram_content_publish, instagram_manage_insights, read_insights, business_management</code>.
+              <code className="text-xs">{META_PERMISSIONS.map(p=>p.perm).join(", ")}</code>.
             </p>
+            {metaOn&&metaPerms&&<div id="meta-permissions" className="rounded-lg border border-slate-200 p-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><strong>Permissions</strong><span className="text-xs text-slate-500">{metaPerms.granted?`${META_PERMISSIONS.length-missingPermissions(metaPerms).length} of ${META_PERMISSIONS.length} granted`:""}{metaPerms.expires?` · token expires ${prettyDate(metaPerms.expires.toISOString().slice(0,10))}`:metaPerms.granted?" · token does not expire":""}</span></div>
+              {metaPerms.error?<p className="text-xs text-red-700">{metaPerms.error}</p>:!metaPerms.granted?<p className="text-xs text-slate-500">Meta did not list the token’s permissions.</p>:
+              <ul className="space-y-1">{META_PERMISSIONS.map(p=>{const ok=metaPerms.granted!.has(p.perm);return <li key={p.perm} className="flex items-start gap-2 text-xs"><span className={ok?"text-green-700":"font-semibold text-red-700"}>{ok?"✓":"✗"}</span><span className="min-w-0"><code className={ok?"text-slate-700":"text-red-700"}>{p.perm}</code> <span className="text-slate-500">· {p.area} · {ok?p.feature:`Not granted: ${p.feature} won’t work.`}</span></span></li>;})}</ul>}
+              {missingPermissions(metaPerms).length>0&&<p className="mt-2 text-xs text-slate-600">To fix: Business Settings → System Users → Generate new token → tick the missing permissions → paste it below. Also check the System User has the Pages and Instagram accounts assigned.</p>}
+            </div>}
             <form action={saveMetaToken} className="space-y-2"><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
               <input name="token" type="password" placeholder="Paste system user access token" className="input" />
               <div className="flex gap-2">
