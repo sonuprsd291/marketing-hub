@@ -5,6 +5,7 @@ import { isConfigured, getSetting } from "../settings";
 import { clientImpressionAnomaly } from "../seo-anomaly-db";
 import { adDataFacts, DATA_RULES } from "../ad-data";
 import { GOOGLE_SHAPE, normalizeGoogle, googleBrief, type GoogleAssets } from "../google-ad-assets";
+import { META_SHAPE, normalizeMeta, metaBrief, type MetaAssets } from "../meta-ad-assets";
 import { completedCtrPages } from "../ctr-done";
 import { pageKey } from "../ctr-helpers";
 
@@ -134,17 +135,17 @@ ${declining.map((p) => `${p.page} | ${p.clicks} | ${p.prevClicks}`).join("\n") |
 type AdCopy = { headlines: string[]; primaryTexts?: string[]; descriptions?: string[]; insights?: string[]; changes?: { change: string; reason: string }[] };
 const adShape = (platform: "meta" | "google") => platform === "google"
   ? GOOGLE_SHAPE
-  : `"headlines":[5 items, <=40 chars],"primaryTexts":[3 variations: one short, one story-led, one benefit list; each <=500 chars]`;
+  : META_SHAPE;
 /** Pages Google sitelinks may point to: the client's real pages from Search Console, best first. */
 async function sitePages(c: Client) {
   const rows = await db.select({ page: pageStats.page }).from(pageStats).where(eq(pageStats.clientId, c.id)).orderBy(desc(pageStats.clicks)).limit(40).catch(() => []);
   const pages = rows.map((r) => r.page);
   if (!pages.length && c.website) pages.push(c.website);
-  return pages.length ? `\nWEBSITE PAGES (sitelink URLs must come from this list):\n${pages.join("\n")}` : "\nWEBSITE PAGES: none known; leave sitelink url empty.";
+  return pages.length ? `\nWEBSITE PAGES (sitelink and carousel URLs must come from this list):\n${pages.join("\n")}` : "\nWEBSITE PAGES: none known; leave sitelink and carousel url empty.";
 }
 /** Google copy is normalised into every asset type; Meta copy is kept as returned. */
-const finishCopy = (copy: AdCopy, platform: "meta" | "google"): AdCopy => platform === "google" ? { ...normalizeGoogle(copy as Record<string, unknown>), insights: copy.insights, changes: copy.changes } : copy;
-const adBrief = (copy: AdCopy, platform: "meta" | "google" = "meta") => platform === "google" ? googleBrief(copy as unknown as GoogleAssets) : [
+const finishCopy = (copy: AdCopy, platform: "meta" | "google"): AdCopy => ({ ...(platform === "google" ? normalizeGoogle(copy as Record<string, unknown>) : normalizeMeta(copy as Record<string, unknown>)), insights: copy.insights, changes: copy.changes });
+const adBrief = (copy: AdCopy, platform: "meta" | "google" = "meta") => platform === "google" ? googleBrief(copy as unknown as GoogleAssets) : (copy as unknown as MetaAssets).primaryTexts?.length ? metaBrief(copy as unknown as MetaAssets) : [
   "Headlines:",
   ...copy.headlines.map((h) => `- ${h}`),
   ...(copy.primaryTexts?.length ? ["", "Primary texts:", ...copy.primaryTexts.map((t) => `- ${t}`)] : []),
@@ -155,9 +156,9 @@ const adBrief = (copy: AdCopy, platform: "meta" | "google" = "meta") => platform
 export async function generateAdCopy(c: Client, input: { offer: string; platform: "meta" | "google"; audience?: string }) {
   const facts = await adDataFacts(c, input.platform).catch(() => ({ text: "", has: false }));
   const copy = finishCopy(await aiJson<AdCopy>(
-    `You write ${input.platform === "google" ? "a complete Google Ads asset set (responsive search ad, Performance Max text and all extensions/assets). Count characters carefully and stay within every limit" : "high-converting Meta (Facebook/Instagram) ad copy"}. Return JSON {${adShape(input.platform)},"insights":[up to 3 short strings saying how the performance data shaped the copy; empty if no data]}. ${DATA_RULES}`,
-    `${brandContext(c)}\nOffer / product: ${input.offer}\nTarget audience: ${input.audience || "not specified"}${input.platform === "google" ? await sitePages(c) : ""}\n\nPerformance data:\n${facts.has ? facts.text : "None available yet. Write from the brand profile only."}`,
-    input.platform === "google" ? 4000 : undefined,
+    `You write ${input.platform === "google" ? "a complete Google Ads asset set (responsive search ad, Performance Max text and all extensions/assets). Count characters carefully and stay within every limit" : "a complete set of high-converting Meta (Facebook + Instagram) ad text assets. Count characters carefully and stay within every limit"}. Return JSON {${adShape(input.platform)},"insights":[up to 3 short strings saying how the performance data shaped the copy; empty if no data]}. ${DATA_RULES}`,
+    `${brandContext(c)}\nOffer / product: ${input.offer}\nTarget audience: ${input.audience || "not specified"}${await sitePages(c)}\n\nPerformance data:\n${facts.has ? facts.text : "None available yet. Write from the brand profile only."}`,
+    4000,
   ), input.platform);
   const [row] = await db
     .insert(contentIdeas)
@@ -174,8 +175,8 @@ export async function improveAdCopy(c: Client, idea: ContentIdea) {
   if (!facts.has) throw new Error("There is no ad or search data for this client yet, so there is nothing to base changes on.");
   const copy = finishCopy(await aiJson<AdCopy>(
     `You are improving existing ${platform === "google" ? "Google Search" : "Meta"} ad copy using real performance data. Keep the offer, brand voice and the same number of items. Return JSON {${adShape(platform)},"changes":[up to 5 objects {"change":what you changed,"reason":why, citing a number or fact from the data}]}. Only change what the data supports; leave strong lines as they are. ${DATA_RULES}`,
-    `${brandContext(c)}\nOffer / product: ${String(d.offer ?? idea.title)}\nTarget audience: ${String(d.audience || "not specified")}${platform === "google" ? await sitePages(c) : ""}\n\nCurrent copy:\n${idea.brief ?? ""}\n\nPerformance data:\n${facts.text}`,
-    platform === "google" ? 4000 : undefined,
+    `${brandContext(c)}\nOffer / product: ${String(d.offer ?? idea.title)}\nTarget audience: ${String(d.audience || "not specified")}${await sitePages(c)}\n\nCurrent copy:\n${idea.brief ?? ""}\n\nPerformance data:\n${facts.text}`,
+    4000,
   ), platform);
   const { insights: _i, changes: _c, ...fresh } = copy;
   const prev = Object.fromEntries(Object.keys(fresh).map((k) => [k, d[k]]));

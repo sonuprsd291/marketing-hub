@@ -35,3 +35,26 @@ test('checks limits for every Google asset type', () => {
   assert.match(problems, /Short description is 61 characters \(max 60\)/);
   assert.match(problems, /Callout is 26 characters \(max 25\)/);
 });
+
+import { normalizeMeta, metaSections, metaBrief } from '../lib/meta-ad-assets.ts';
+test('normalises every Meta asset type safely and checks limits', () => {
+  const a = normalizeMeta({
+    primaryTexts: ['Short text', 'x'.repeat(501)], headlines: ['A headline that is definitely longer than forty chars'],
+    descriptions: ['Bulk orders welcome'], cta: 'get quote', ctaAlt: 'Buy it', displayLink: 'https://example.com/shop',
+    hooks: ['Still buying cartons the slow way?'], carousel: [{ headline: '500 ml', description: 'For milk and juice too long', url: 'ftp://x' }],
+    creatives: [{ format: 'Reel', idea: 'Filling line close-up', onImageText: 'Food-grade cartons' }],
+    leadForm: { headline: 'Get a quote', description: 'Tell us your volume', questions: ['Full name', 'Phone number'], thankYouHeadline: 'Thanks', thankYouText: 'We reply in a day' },
+    message: { greeting: 'Hi! How can we help?', questions: ['What sizes?'] }, audiences: ['Dairy plant owners'],
+  });
+  assert.equal(a.cta, 'GET_QUOTE');
+  assert.equal(a.ctaAlt, '', 'unknown CTA dropped');
+  assert.equal(a.displayLink, 'example.com');
+  assert.equal(a.carousel[0].url, '');
+  const titles = metaSections(a).map((s) => s.title);
+  for (const t of ['Primary text', 'Headlines', 'Descriptions', 'Call-to-action button', 'Display link', 'Video and Reel hooks', 'Carousel cards', 'Creative ideas', 'Instant form (lead ads)', 'WhatsApp / Messenger', 'Audience ideas']) assert.ok(titles.includes(t), t);
+  assert.match(metaBrief(a), /Call-to-action button:\n- Get quote/);
+  const problems = checkAdCopy(a, 'meta').map((i) => i.problem).join('\n');
+  assert.match(problems, /Primary text is 501 characters \(max 500\)/);
+  assert.match(problems, /Headline is \d+ characters \(max 40\)/);
+  assert.match(problems, /Carousel description is 27 characters \(max 20\)/);
+});

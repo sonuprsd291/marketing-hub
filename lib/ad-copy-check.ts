@@ -1,5 +1,6 @@
 /** Checks generated ad copy against platform limits and claims that need proof. */
 import { googleLimited, type GoogleAssets } from "./google-ad-assets";
+import { metaLimited, type MetaAssets } from "./meta-ad-assets";
 export type AdCopy = { headlines?: string[]; descriptions?: string[]; primaryTexts?: string[] } & Record<string, unknown>;
 export type AdIssue = { text: string; problem: string };
 
@@ -25,8 +26,8 @@ export const riskyClaims = (text: string) => RISKY.filter(([re]) => re.test(text
 export function checkAdCopy(copy: AdCopy, platform: "google" | "meta"): AdIssue[] {
   const out: AdIssue[] = [];
   const add = (text: string, problem: string) => out.push({ text, problem });
-  if (platform === "google") {
-    const all = googleLimited({ headlines: [], ...copy } as GoogleAssets);
+  {
+    const all = platform === "google" ? googleLimited({ headlines: [], ...copy } as GoogleAssets) : metaLimited({ headlines: [], primaryTexts: [], ...copy } as MetaAssets);
     for (const x of all) if (x.text.length > x.max) add(x.text, `${x.label} is ${x.text.length} characters (max ${x.max})`);
     for (const x of all) for (const [re, why] of RISKY) if (re.test(x.text)) add(x.text, why);
     return out;
