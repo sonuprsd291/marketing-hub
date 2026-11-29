@@ -1,5 +1,6 @@
 import "./article-studio.css";
 import type { Metadata, Viewport } from "next";
+import localFont from "next/font/local";
 import "./globals.css";
 import "./channel-workspace.css";
 import "./team-access.css";
@@ -19,19 +20,16 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "Marketing Hub", statusBarStyle: "black-translucent" },
 };
 
-export const viewport: Viewport = { themeColor: "#2563eb" };
+export const viewport: Viewport = { themeColor: "#2563eb", width: "device-width", initialScale: 1, viewportFit: "cover" };
+
+// Self-hosted variable fonts (SIL Open Font License): no request to Google, preloaded, and a size-matched
+// fallback while they load, so text shows immediately without a layout jump.
+const inter = localFont({ src: "./fonts/inter.woff2", variable: "--font-inter", weight: "100 900", display: "swap", fallback: ["ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "Roboto", "Arial", "sans-serif"] });
+const jakarta = localFont({ src: "./fonts/jakarta.woff2", variable: "--font-jakarta", weight: "200 800", display: "swap", fallback: ["ui-sans-serif", "system-ui", "sans-serif"] });
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="h-full">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap"
-          rel="stylesheet"
-        />
-      </head>
+    <html lang="en" className={`h-full ${inter.variable} ${jakarta.variable}`}>
       <body className="min-h-full">{children}</body>
     </html>
   );

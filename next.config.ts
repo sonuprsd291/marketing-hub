@@ -3,8 +3,15 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // Internal dashboard: every page is per-request (auth + live DB data),
   // so we use the classic dynamic rendering model.
-  experimental: { serverActions: { bodySizeLimit: "10mb" } },
+  experimental: {
+    serverActions: { bodySizeLimit: "10mb" },
+    // Reopening a page you saw in the last 30 s (back button, switching tabs) shows it instantly from memory.
+    // Any change you make through the app clears this, so you never see your own edits out of date.
+    staleTimes: { dynamic: 30, static: 180 },
+  },
   serverExternalPackages: ["pg", "nodemailer"],
+  compress: true,
+  poweredByHeader: false,
   async headers() {
     return [
       {

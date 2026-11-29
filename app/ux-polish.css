@@ -89,3 +89,34 @@
 .autopilot-jobs li:last-child{border-bottom:0}
 .autopilot-modes{display:flex;gap:14px;flex:none;padding-top:2px;font-size:12.5px;color:#334155}
 .autopilot-modes label{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+
+/* ── Phones and touch screens (2026 baseline: 44px touch targets, 16px form text, 12px minimum text) ── */
+@media (pointer:coarse){
+  .btn,.btn-primary,.btn-danger{min-height:44px}
+  .btn-sm{min-height:40px;padding-inline:14px}
+  .icon-button,.notification-button,.command-trigger,.sidebar-account button,.mobile-close{min-width:44px;min-height:44px}
+  .hub-main summary{min-height:40px;display:flex;align-items:center}
+  .hub-main details>summary.list-none{display:flex}
+  .hub-main a.link.text-xs,.hub-main a.link.block{display:inline-flex;align-items:center;min-height:36px}
+  .hub-main input[type=checkbox],.hub-main input[type=radio]{width:20px;height:20px}
+  .hub-main label:has(>input[type=checkbox]),.hub-main label:has(>input[type=radio]){min-height:40px}
+}
+@media (max-width:639px){
+  /* iOS zooms into any field under 16px; keep the page still while typing */
+  .input,.hub-main input:not([type=checkbox]):not([type=radio]),.hub-main textarea,.hub-main select{font-size:16px}
+  .hub-main [class*="text-[9px]"],.hub-main [class*="text-[10px]"],.hub-main [class*="text-[11px]"]{font-size:12px}
+  .coverage-content p,.custom-date-panel form p,.social-insights-grid small,.social-source-details,.social-data-caption{font-size:12px}
+  .hub-main{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+  .hub-main table{font-size:13px}
+  /* wide tables scroll sideways inside their card instead of stretching the page */
+  .hub-main .overflow-x-auto{-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+}
+/* Rendering work only for what is on screen in long lists */
+.hub-main .rule-list>*,.hub-main ul.grid>li{content-visibility:auto;contain-intrinsic-size:auto 120px}
+/* Taps respond immediately (no 300 ms delay, no grey flash) */
+a,button,summary,label,[role=button]{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+@media (prefers-reduced-motion:reduce){.page-enter{animation:none}}
+/* Thin progress bar at the top whenever the page is updating (date range, client switch, loading screen) */
+body:has([aria-busy=true],[role=status][aria-label^="Loading"])::before{content:"";position:fixed;inset:0 0 auto;height:3px;z-index:300;background:linear-gradient(90deg,transparent,#2563eb 30%,#60a5fa 50%,#2563eb 70%,transparent);background-size:200% 100%;animation:hub-progress 1s linear infinite;pointer-events:none}
+@keyframes hub-progress{from{background-position:100% 0}to{background-position:-100% 0}}
+@media (prefers-reduced-motion:reduce){body:has([aria-busy=true],[role=status][aria-label^="Loading"])::before{animation:none;background:#2563eb}}

@@ -89,6 +89,7 @@ export function SubmitButton({
       name={name}
       value={value}
       disabled={pending||!allowed||!!blockedReason}
+      aria-busy={pending||undefined}
       title={!allowed?"Your role does not have permission for this action.":blockedReason}
       formAction={formAction}
       className={className}
@@ -136,6 +137,7 @@ export function ClientSwitcher({ clients, selected }: { clients: { id: string; n
           aria-label="Select client workspace"
           value={current}
           disabled={pending}
+          aria-busy={pending}
           onChange={(e) => choose(e.target.value)}
           className="w-full appearance-none rounded-lg border border-white/10 bg-white/5 py-2 pl-3 pr-8 text-sm font-medium text-white outline-none hover:bg-white/10 focus:border-indigo-400 disabled:opacity-60"
         >

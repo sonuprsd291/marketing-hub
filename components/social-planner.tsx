@@ -73,24 +73,25 @@ export async function SocialPlanner({ searchParams, mode }: { searchParams: SP; 
       {mode==="calendar"&&<><div className="planner-summary"><div><span className="planner-dot"/>Content pipeline</div><span><strong>{drafts.length}</strong> need approval</span><span><strong>{scheduled.length}</strong> scheduled</span><span><strong>{recent.length}</strong> published</span><span className="ml-auto">{prettyRange(current)}</span></div>
       {days>31&&<p className="mb-3 text-xs text-slate-500">Calendar shows the first 31 days. Lists below use the full selected range.</p>}
       <div className="mb-6">
-        <div className="mb-1 grid grid-cols-7 gap-2 text-center text-[11px] font-semibold uppercase tracking-wider text-slate-400">{["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map((w) => <div key={w}>{w}</div>)}</div>
-        <div className="grid grid-cols-7 gap-2">
-          {Array.from({ length: (week[0].getDay() + 6) % 7 }, (_, i) => <div key={`pad${i}`} aria-hidden="true" />)}
+        <div className="mb-1 hidden grid-cols-7 gap-2 text-center text-[11px] font-semibold uppercase tracking-wider text-slate-400 sm:grid">{["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map((w) => <div key={w}>{w}</div>)}</div>
+        {/* Phones: one row per day (agenda). Tablets and up: 7-column month grid. */}
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-7">
+          {Array.from({ length: (week[0].getDay() + 6) % 7 }, (_, i) => <div key={`pad${i}`} aria-hidden="true" className="hidden sm:block" />)}
           {week.map((d) => {
             const items = [...scheduled, ...drafts].filter((s) => s.post.scheduledAt && isSameDay(s.post.scheduledAt, d));
             const isToday = isSameDay(d, today0), past = d < today0;
             return (
-              <div key={d.toISOString()} className={`min-h-[84px] rounded-xl border p-2 ${isToday ? "border-indigo-400 bg-indigo-50 ring-1 ring-indigo-300" : past ? "border-slate-100 bg-slate-50/60" : "border-slate-200 bg-white"}`}>
+              <div key={d.toISOString()} className={`${past && !items.length ? "hidden sm:block " : ""}rounded-xl border p-3 sm:min-h-[84px] sm:p-2 ${isToday ? "border-indigo-400 bg-indigo-50 ring-1 ring-indigo-300" : past ? "border-slate-100 bg-slate-50/60" : "border-slate-200 bg-white"}`}>
                 <div className={`flex items-center justify-between text-sm font-semibold ${past ? "text-slate-400" : "text-slate-800"}`}>
-                  <span>{format(d, "d")}{d.getDate() === 1 || d === week[0] ? <span className="ml-1 text-[10px] font-medium uppercase text-slate-400">{format(d, "MMM")}</span> : null}</span>
+                  <span><span className="mr-1 font-normal text-slate-500 sm:hidden">{format(d, "EEE")}</span>{format(d, "d")}{d.getDate() === 1 || d === week[0] ? <span className="ml-1 text-xs font-medium uppercase text-slate-400 sm:text-[10px]">{format(d, "MMM")}</span> : <span className="ml-1 text-xs font-medium uppercase text-slate-400 sm:hidden">{format(d, "MMM")}</span>}</span>
                   {isToday && <span className="rounded-full bg-indigo-600 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-white">Today</span>}
                 </div>
                 <ul className="mt-1 space-y-1">
                   {items.map(({ post, clientName }) => (
-                    <li key={post.id} className={`truncate rounded px-1.5 py-0.5 text-[11px] ${post.status === "scheduled" ? "bg-blue-50 text-blue-800" : "border border-dashed border-amber-300 bg-amber-50 text-amber-800"}`} title={`${post.status === "scheduled" ? "Scheduled" : "Draft, needs approval"}: ${post.content}`}>{format(post.scheduledAt!, "HH:mm")} · {post.status === "scheduled" ? "" : "Draft · "}{typeof post.results?.format === "string" ? `${post.results.format} · ` : ""}{clientName}</li>
+                    <li key={post.id} className={`truncate rounded px-2 py-1 text-sm sm:px-1.5 sm:py-0.5 sm:text-[11px] ${post.status === "scheduled" ? "bg-blue-50 text-blue-800" : "border border-dashed border-amber-300 bg-amber-50 text-amber-800"}`} title={`${post.status === "scheduled" ? "Scheduled" : "Draft, needs approval"}: ${post.content}`}>{format(post.scheduledAt!, "HH:mm")} · {post.status === "scheduled" ? "" : "Draft · "}{typeof post.results?.format === "string" ? `${post.results.format} · ` : ""}{clientName}</li>
                   ))}
                 </ul>
-                {!items.length && !past && gaps.includes(format(d, "yyyy-MM-dd")) && <p className="mt-2 text-[10px] text-slate-300">Free</p>}
+                {!items.length && !past && gaps.includes(format(d, "yyyy-MM-dd")) && <p className="mt-1 text-xs text-slate-400 sm:mt-2 sm:text-[10px] sm:text-slate-300">Free</p>}
               </div>
             );
           })}

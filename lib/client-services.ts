@@ -1,5 +1,4 @@
 /** Services the agency provides to a client. Anything not provided is hidden across the dashboard. Pure. */
-import { z } from "zod";
 
 export const SERVICES = [
   { id: "seo", label: "SEO", detail: "Search Console, technical fixes, content, Google Business Profile" },
@@ -9,12 +8,13 @@ export const SERVICES = [
 ] as const;
 export type ServiceId = (typeof SERVICES)[number]["id"];
 export const ALL_SERVICES = SERVICES.map((s) => s.id) as ServiceId[];
-export const servicesSchema = z.array(z.enum(ALL_SERVICES as [ServiceId, ...ServiceId[]]));
 
 /** The client's services. Not set (older clients) means everything, so nothing disappears unexpectedly. */
 export function servicesOf(c: { services?: unknown } | null | undefined): ServiceId[] {
-  const r = servicesSchema.safeParse(c?.services);
-  return r.success && r.data.length ? [...new Set(r.data)] : ALL_SERVICES;
+  // Plain check (no zod): this file is shared with the browser bundle.
+  const v = c?.services;
+  if (!Array.isArray(v) || !v.length || !v.every((x) => (ALL_SERVICES as string[]).includes(x))) return ALL_SERVICES;
+  return [...new Set(v as ServiceId[])];
 }
 export const offers = (c: { services?: unknown } | null | undefined, s: ServiceId) => servicesOf(c).includes(s);
 export const offersAds = (c: { services?: unknown } | null | undefined) => offers(c, "google_ads") || offers(c, "meta_ads");
