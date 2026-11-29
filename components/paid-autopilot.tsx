@@ -19,7 +19,7 @@ export async function PaidAutopilotPanel({ client: c, back }: { client: Client; 
     ["seoBridge", "SEO ↔ paid", "Paid terms you already rank top 3 for (test lower bids); converting terms with no organic ranking become SEO article topics."],
   ];
   return <Card id="paid-autopilot" title="Weekly paid autopilot" className="mt-6">
-    <p className="mb-3 text-sm text-slate-600">Every Monday from 9:00 India time these checks run and each finding lands in <strong>Ad ideas</strong> (SEO topics in SEO ideas). It recommends only: nothing changes in Meta or Google Ads. See <Link href="/settings?tab=connections#ads-write" className="link">Ads write access</Link> for letting it apply approved changes later.</p>
+    <p className="mb-3 text-sm text-slate-600">Every Monday from 9:00 India time these checks run and each finding lands in <strong>Ad ideas</strong> (SEO topics in SEO ideas). Negatives, new keywords, tired-ad pauses and budget pacing also become changes in <Link href={`/ads/changes?client=${c.id}`} className="link">Paid changes</Link>; what happens to them is set in Paid limits below.</p>
     <form action={savePaidAutopilotAction} className="rounded-xl border border-gray-200 bg-white p-4">
       <input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="back" value={back} />
       <label className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-900"><input type="checkbox" name="on" defaultChecked={v.on} /> Run weekly for {c.name}</label>

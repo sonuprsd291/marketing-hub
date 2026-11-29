@@ -542,3 +542,31 @@ export const rankHistory = pgTable(
 );
 export type RankKeyword = typeof rankKeywords.$inferSelect;
 export type RankHistory = typeof rankHistory.$inferSelect;
+
+// ─── Paid ads changes: every change the app makes in Meta / Google Ads, with what it replaced (for undo) ──
+export type AdAction = "pause_ad" | "add_negatives" | "add_keywords" | "budget_change" | "create_ad";
+export type AdChangeStatus = "draft" | "approved" | "live" | "failed" | "rolled_back" | "rejected";
+export const adChanges = pgTable(
+  "ad_changes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    platform: text("platform").notNull(), // meta | google_ads
+    action: text("action").$type<AdAction>().notNull(),
+    title: text("title").notNull(),
+    reason: text("reason").notNull().default(""),
+    /** What to change: ids, names, terms, amounts. */
+    target: jsonb("target").$type<Record<string, unknown>>().notNull().default({}),
+    /** Filled when applied: what it replaced and what was created, so it can be undone. */
+    applied: jsonb("applied").$type<Record<string, unknown>>().notNull().default({}),
+    status: text("status").$type<AdChangeStatus>().notNull().default("draft"),
+    source: text("source").notNull().default("autopilot"),
+    error: text("error"),
+    approvedBy: text("approved_by"),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    appliedAt: timestamp("applied_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("ad_changes_client_status").on(t.clientId, t.status)],
+);
+export type AdChange = typeof adChanges.$inferSelect;

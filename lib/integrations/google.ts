@@ -288,3 +288,18 @@ export async function discoverGoogleAssets() {
       ...(ads.status === "fulfilled" ? ads.value.errors : [`Google Ads: ${error(ads)}`])].filter(Boolean),
   };
 }
+
+/** Google Ads mutate (write) call, e.g. service "campaignCriteria". Used only by lib/ad-actions.ts after approval. */
+export async function googleAdsMutate<T = { results?: { resourceName: string }[] }>(customerId: string, service: string, operations: unknown[], extra: Record<string, unknown> = {}) {
+  const config = await getGoogleConfig();
+  const headers: Record<string, string> = { Authorization: `Bearer ${await googleAccessToken()}`, "Content-Type": "application/json" };
+  if (config.loginCustomerId) headers["login-customer-id"] = config.loginCustomerId.replace(/-/g, "");
+  const cid = customerId.replace(/-/g, "");
+  const r = await fetch(`https://googleads.googleapis.com/${ADS_VERSION()}/customers/${cid}/${service}:mutate`, { method: "POST", headers, body: JSON.stringify({ operations, ...extra }), cache: "no-store" });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const detail = JSON.stringify(j?.error?.details ?? []).match(/"message":\s*"([^"]+)"/)?.[1];
+    throw new Error(`Google Ads: ${detail ?? j?.error?.message ?? `HTTP ${r.status}`}`);
+  }
+  return j as T;
+}

@@ -110,7 +110,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
             {meta?.accountLabel && <p>Connected as <strong>{meta.accountLabel}</strong>.</p>}
             <p className="text-gray-600">
               Create a <strong>System User</strong> in Meta Business Settings, assign it your clients’ ad accounts, Pages and Instagram accounts, then generate a token with{" "}
-              <code className="text-xs">ads_read, pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic, instagram_content_publish, instagram_manage_insights, read_insights, business_management</code>.
+              <code className="text-xs">ads_read, ads_management (for Paid changes), pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic, instagram_content_publish, instagram_manage_insights, read_insights, business_management</code>.
             </p>
             <form action={saveMetaToken} className="space-y-2"><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
               <input name="token" type="password" placeholder="Paste system user access token" className="input" />

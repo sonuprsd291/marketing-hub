@@ -28,7 +28,7 @@ export function weekChecks(platform: string, cur: Totals, prev: Totals, currency
   return out;
 }
 
-export type AdRow = { id: string; name: string; campaign: string; impressions: number; clicks: number; frequency: number; spend: number };
+export type AdRow = { id: string; name: string; adsetId?: string; campaign: string; impressions: number; clicks: number; frequency: number; spend: number };
 /** Meta ads people have seen too often: frequency 3+ and click-through down 25%+ vs the week before. */
 export function tiredAds(cur: AdRow[], prev: AdRow[]): Finding[] {
   const before = new Map(prev.map((a) => [a.id, a]));
@@ -38,11 +38,11 @@ export function tiredAds(cur: AdRow[], prev: AdRow[]): Finding[] {
     return a.clicks / a.impressions < (b.clicks / b.impressions) * 0.75;
   }).sort((a, b) => b.spend - a.spend).slice(0, 5).map((a) => {
     const b = before.get(a.id)!;
-    return { type: "fatigue" as const, severity: "medium" as const, title: `Tired ad: “${a.name}”`, brief: `Shown ${a.frequency.toFixed(1)} times per person this week; CTR ${(a.clicks / a.impressions * 100).toFixed(2)}% vs ${(b.clicks / b.impressions * 100).toFixed(2)}% last week (campaign “${a.campaign}”). Write fresh copy in Ad copy and swap the creative.`, data: { adId: a.id, campaign: a.campaign } };
+    return { type: "fatigue" as const, severity: "medium" as const, title: `Tired ad: “${a.name}”`, brief: `Shown ${a.frequency.toFixed(1)} times per person this week; CTR ${(a.clicks / a.impressions * 100).toFixed(2)}% vs ${(b.clicks / b.impressions * 100).toFixed(2)}% last week (campaign “${a.campaign}”). Write fresh copy in Ad copy and swap the creative.`, data: { adId: a.id, adsetId: a.adsetId ?? "", adName: a.name, campaign: a.campaign } };
   });
 }
 
-export type TermRow = { term: string; status: string; clicks: number; cost: number; conversions: number; campaign: string };
+export type TermRow = { term: string; status: string; clicks: number; cost: number; conversions: number; campaign: string; campaignRn?: string; adGroupRn?: string };
 /** Google search terms: spend with no conversions → negatives; converting terms not yet keywords → add as keywords. */
 export function searchTermFindings(rows: TermRow[], currency = "INR"): Finding[] {
   const out: Finding[] = [];

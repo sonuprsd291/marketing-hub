@@ -5,6 +5,7 @@ import { servicesOf } from "@/lib/client-services";
 import { INBOX_SECTIONS, inboxCounts, sectionOffered, type InboxTab } from "@/lib/inbox";
 import { PageHeader, Card, Empty, Flash } from "@/components/ui";
 import { ApprovalsView } from "@/components/approvals-view";
+import { AdChangesView } from "@/components/ad-changes";
 import { count } from "@/lib/format";
 
 export const maxDuration = 300;
@@ -31,6 +32,7 @@ export default async function InboxPage({ searchParams }: { searchParams: SP }) 
     </nav>
     {tab === "website"
       ? <ApprovalsView searchParams={searchParams} base="/inbox" embedded />
+      : tab === "paid-changes" ? <AdChangesView clientId={client?.id ?? null} back={q("paid-changes")} embedded />
       : <Card>
           {counts[tab] > 0
             ? <div className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-sm font-semibold text-slate-900">{count(counts[tab], tab === "reports" ? "report" : tab === "social" ? "post or idea" : "idea", tab === "social" ? "posts and ideas" : undefined)} waiting</p><p className="mt-1 text-sm text-slate-500">{current.text}</p></div><Link href={current.href} className="btn-primary">{current.action} <ArrowUpRight size={14} /></Link></div>

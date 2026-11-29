@@ -192,8 +192,12 @@ export async function metaPostEngagement(platform: "facebook" | "instagram", pos
 
 /** Ad-level delivery for spotting tired ads (frequency and click-through by ad). */
 export async function metaAdInsights(adAccountId: string, since: string, until: string) {
-  const rows = await mgetAll<InsightRow & { ad_id?: string; ad_name?: string; frequency?: string }>(`${actId(adAccountId)}/insights`, {
-    level: "ad", fields: `ad_id,ad_name,campaign_name,frequency,${FIELDS}`, time_range: JSON.stringify({ since, until }), limit: "500",
+  const rows = await mgetAll<InsightRow & { ad_id?: string; ad_name?: string; adset_id?: string; frequency?: string }>(`${actId(adAccountId)}/insights`, {
+    level: "ad", fields: `ad_id,ad_name,adset_id,campaign_name,frequency,${FIELDS}`, time_range: JSON.stringify({ since, until }), limit: "500",
   });
-  return rows.map((r) => ({ id: r.ad_id ?? "", name: r.ad_name ?? r.ad_id ?? "Ad", campaign: r.campaign_name ?? "", frequency: Number(r.frequency ?? 0), ...normalize(r) }));
+  return rows.map((r) => ({ id: r.ad_id ?? "", name: r.ad_name ?? r.ad_id ?? "Ad", adsetId: r.adset_id ?? "", campaign: r.campaign_name ?? "", frequency: Number(r.frequency ?? 0), ...normalize(r) }));
 }
+
+/** Raw Graph calls for the paid write actions (lib/ad-actions.ts). Every change there is logged and can be undone. */
+export const metaGet = <T,>(path: string, params: Record<string, string> = {}) => mget<T>(path, params);
+export const metaPost = async <T,>(path: string, params: Record<string, string>) => mpost<T>(path, params, await metaToken());

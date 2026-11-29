@@ -7,7 +7,7 @@ export const CHANNELS: { key: Channel; label: string; root: string; description:
     {slug:"article-drafting",label:"Article studio",hidden:true},{slug:"content-refresh",label:"Content refresh",hidden:true},{slug:"ctr-rewriter",label:"CTR rewriter",hidden:true},{slug:"opportunities",label:"SEO ideas",hidden:true},{slug:"gmb",label:"Google Business Profile",hidden:true},{slug:"internal-links",label:"Internal links",hidden:true},{slug:"products",label:"Product SEO",hidden:true},
   ]},
   { key:"paid", label:"Paid", root:"/ads", description:"Paid media performance and creative operations.", items:[
-    {slug:"",label:"Ads overview"},{slug:"google",label:"Google Ads"},{slug:"meta",label:"Meta Ads"},{slug:"opportunities",label:"Ad ideas"},{slug:"ad-copy",label:"Ad copy"},{slug:"reports",label:"Ads report"},
+    {slug:"",label:"Ads overview"},{slug:"google",label:"Google Ads"},{slug:"meta",label:"Meta Ads"},{slug:"opportunities",label:"Ad ideas"},{slug:"changes",label:"Paid changes"},{slug:"ad-copy",label:"Ad copy"},{slug:"reports",label:"Ads report"},
   ]},
   { key:"social", label:"Social Media", root:"/social", description:"Connected platforms, content and publishing.", items:[
     {slug:"",label:"Social overview"},{slug:"calendar",label:"Content calendar"},{slug:"create",label:"Create posts"},{slug:"opportunities",label:"Social ideas"},
