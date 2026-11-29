@@ -2,6 +2,7 @@ import {runEditorial} from "../editorial";
 import {runSeoAutopilot} from "../seo-autopilot";
 import {runFixQueues} from "../tech-fix-queue";
 import {runPaidAutopilot} from "../paid-autopilot";
+import {runSocialAutopilot} from "../social-ideas";
 import {runOnpageJobs} from "../onpage/changes";
 import { reportDue, reportingFor } from "../client-reporting";
 import { and, eq, gt } from "drizzle-orm";
@@ -17,6 +18,7 @@ import { emailPaidDigest } from "../paid-digest";
 import { cleanupMedia } from "../media";
 import { emailSocialDigest } from "../social-digest";
 import { measureSocialOutcomes } from "../social-outcomes";
+import { syncAllSocialMedia } from "../social-media-sync";
 import { measurePaidOutcomes } from "../paid-outcomes";
 import { publishDuePosts } from "./social";
 import { sendEmail } from "../email";
@@ -76,6 +78,7 @@ export async function runJob(name: JobName) {
       try{const n=await runOnpageJobs();if(n.length)onpage=` On-page: ${n.join("; ")}.`;}catch(e){onpage=` On-page checks failed: ${e instanceof Error?e.message:String(e)}.`;}
       try{const q=await runFixQueues();if(q)onpage+=` Fix queue: ${q} change${q===1?"":"s"} prepared.`;}catch{onpage+=" Fix queue could not run.";}
       try{const p=await runPaidAutopilot();if(p.generated)onpage+=` Paid autopilot: ${p.generated} finding${p.generated===1?"":"s"}.`;if(p.errors.length)onpage+=` Paid autopilot: ${p.errors.join("; ")}.`;}catch{onpage+=" Paid autopilot could not run.";}
+      try{const so=await runSocialAutopilot();if(so.generated)onpage+=` Social ideas: ${so.generated}.`;if(so.errors.length)onpage+=` Social ideas: ${so.errors.join("; ")}.`;}catch{onpage+=" Social ideas could not run.";}
       try{const a=await runSeoAutopilot();return {status:a.errors.length?"partial" as const:r.status,message:`${r.message}. Autopilot: ${a.generated} weekly draft${a.generated===1?"":"s"} ready for approval${a.errors.length?`. ${a.errors.join("; ")}`:""}${onpage}`};}
       catch{return {status:"partial" as const,message:`${r.message}. Autopilot could not run.${onpage}`};}
     });
@@ -96,6 +99,7 @@ export async function runJob(name: JobName) {
         await measurePaidOutcomes().catch((e) => failures.push(`paid outcomes: ${e instanceof Error ? e.message : e}`));
         await cleanupMedia().catch(() => {});
         await measureSocialOutcomes().catch((e) => failures.push(`social outcomes: ${e instanceof Error ? e.message : e}`));
+        await syncAllSocialMedia().then((r) => { if (r.errors.length) failures.push(`post results: ${r.errors.slice(0, 3).join("; ")}`); }).catch((e) => failures.push(`post results: ${e instanceof Error ? e.message : e}`));
         await measureOutcomes().catch((e) => failures.push(`outcomes: ${e instanceof Error ? e.message : e}`));
         await measureChangeOutcomes().catch((e) => failures.push(`on-page results: ${e instanceof Error ? e.message : e}`));
         // Undo automatic go-live changes whose page lost 30%+ clicks in the next 14 days.

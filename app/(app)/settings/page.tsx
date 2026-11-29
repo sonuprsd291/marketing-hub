@@ -22,7 +22,8 @@ import {readUpdateStatus,readUpdateProgress} from "@/lib/updates";
 import {isActive} from "@/lib/update-progress";
 import {UpdateProgressCard} from "@/components/update-progress";
 import { saveBingSettings, testBingSettings, removeBingSettings } from "./bing-actions";
-import { getBingKey } from "@/lib/service-config";
+import { getBingKey, getYoutubeKey } from "@/lib/service-config";
+import { saveYoutubeSettings } from "../social/idea-actions/actions";
 import { saveAiProvider, removeAiProvider, saveAiGlobal, testAiProvider, loadAiModels, testAiChain } from "./ai-actions";
 import { saveEmailSettings, testEmailConnection, saveGoogleCredentials, saveMetaToken, disconnect, saveAgencySettings, sendTestEmail } from "../actions";
 
@@ -55,6 +56,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const [google,meta,s]=await Promise.all([tab==="connections"?getIntegration("google"):null,tab==="connections"?getIntegration("meta"):null,tab==="general"?getSettings():{} as Record<string,string>]);
   const googleOn=Boolean(google?.refreshToken),metaOn=Boolean(meta?.accessToken||process.env.META_ACCESS_TOKEN);
   const bingOn=tab==="connections"?Boolean(await getBingKey()):false;
+  const ytOn=tab==="connections"?Boolean(await getYoutubeKey()):false;
   const [config,ai,email]=await Promise.all([tab==="connections"?getGoogleConfig():null,tab==="ai"?getAiProviders():null,tab==="email"?getEmailConfig():null]);
   const aiModels:Record<string,string[]>=ai?Object.fromEntries(await Promise.all(ai.providers.map(async p=>[p.id,await cachedModels(p.id)]))):{};
   const aiLast=ai?await lastUsedProvider():null;
@@ -134,6 +136,13 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
     <p className="text-gray-600">Adds Bing clicks and impressions to SEO. In Bing Webmaster Tools open Settings &gt; API access &gt; API Key &gt; Generate Key, then paste it here. Each client is matched automatically by its website, so the site must be verified in the same Bing account.</p>
     <form action={saveBingSettings} className="flex flex-wrap items-end gap-3"><div className="min-w-72 flex-1"><Field label="API key"><PasswordInput name="apiKey" placeholder={bingOn?"Saved. Paste a new key to replace it":"Paste API key"} /></Field></div><SubmitButton className="btn btn-primary" pendingText="Checking…">{bingOn?"Replace key":"Connect"}</SubmitButton></form>
     {bingOn&&<div className="flex gap-2"><form action={testBingSettings}><SubmitButton className="btn btn-sm" pendingText="Testing…">Test connection</SubmitButton></form><form action={removeBingSettings}><SubmitButton className="btn btn-sm" confirm="Disconnect Bing Webmaster?">Disconnect</SubmitButton></form></div>}
+  </div>
+</Card>}
+{tab==="connections"&&<Card id="settings-youtube" title="YouTube Data API (social trends)" className="mt-6" actions={ytOn ? <Badge tone="green">Connected</Badge> : <Badge tone="gray">Optional</Badge>}>
+  <div className="space-y-3 text-sm">
+    <p className="text-gray-600">Lets Social ideas see which YouTube videos in India are rising for each client’s topics. Free. In Google Cloud (same project as above) open APIs &amp; Services → Library → enable “YouTube Data API v3”, then Credentials → Create credentials → API key, and paste it here. Restrict the key to YouTube Data API v3.</p>
+    <form action={saveYoutubeSettings} className="flex flex-wrap items-end gap-3"><div className="min-w-72 flex-1"><Field label="API key"><PasswordInput name="apiKey" placeholder={ytOn?"Saved. Paste a new key to replace it":"AIza…"} /></Field></div><SubmitButton className="btn btn-primary" pendingText="Testing…">Save &amp; test</SubmitButton></form>
+    {ytOn&&<form action={saveYoutubeSettings}><input type="hidden" name="remove" value="1"/><SubmitButton className="btn btn-sm" confirm="Remove the YouTube key?">Remove</SubmitButton></form>}
   </div>
 </Card>}
 {tab==="ai"&&ai&&<div className="settings-form-panel">        <Card id="settings-ai" title="AI providers" actions={ai.enabled&&ai.providers.some(providerReady) ? <Badge tone="green">{ai.providers.filter(providerReady).length} active</Badge> : <Badge tone="amber">Off</Badge>}>

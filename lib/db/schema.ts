@@ -570,3 +570,25 @@ export const adChanges = pgTable(
   (t) => [index("ad_changes_client_status").on(t.clientId, t.status)],
 );
 export type AdChange = typeof adChanges.$inferSelect;
+
+// ─── Social media results (every post on the account, not only Hub posts) ──
+export type MediaFormat = "reel" | "video" | "carousel" | "image" | "text" | "story";
+export const socialMedia = pgTable("social_media", {
+  id: serial("id").primaryKey(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  platform: text("platform").$type<"facebook" | "instagram">().notNull(),
+  mediaId: text("media_id").notNull(),
+  format: text("format").$type<MediaFormat>().notNull(),
+  caption: text("caption").notNull().default(""),
+  permalink: text("permalink"),
+  postedAt: timestamp("posted_at", { withTimezone: true }).notNull(),
+  views: integer("views"),
+  reach: integer("reach"),
+  likes: integer("likes").notNull().default(0),
+  comments: integer("comments").notNull().default(0),
+  shares: integer("shares"),
+  saves: integer("saves"),
+  watchTimeMs: integer("watch_time_ms"),
+  fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("social_media_uniq").on(t.clientId, t.platform, t.mediaId), index("social_media_client_posted").on(t.clientId, t.postedAt)]);
+export type SocialMedia = typeof socialMedia.$inferSelect;

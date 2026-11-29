@@ -77,7 +77,7 @@ export async function SocialPlanner({ searchParams, mode }: { searchParams: SP; 
         <div className="grid grid-cols-7 gap-2">
           {Array.from({ length: (week[0].getDay() + 6) % 7 }, (_, i) => <div key={`pad${i}`} aria-hidden="true" />)}
           {week.map((d) => {
-            const items = scheduled.filter((s) => s.post.scheduledAt && isSameDay(s.post.scheduledAt, d));
+            const items = [...scheduled, ...drafts].filter((s) => s.post.scheduledAt && isSameDay(s.post.scheduledAt, d));
             const isToday = isSameDay(d, today0), past = d < today0;
             return (
               <div key={d.toISOString()} className={`min-h-[84px] rounded-xl border p-2 ${isToday ? "border-indigo-400 bg-indigo-50 ring-1 ring-indigo-300" : past ? "border-slate-100 bg-slate-50/60" : "border-slate-200 bg-white"}`}>
@@ -87,7 +87,7 @@ export async function SocialPlanner({ searchParams, mode }: { searchParams: SP; 
                 </div>
                 <ul className="mt-1 space-y-1">
                   {items.map(({ post, clientName }) => (
-                    <li key={post.id} className="truncate rounded bg-blue-50 px-1.5 py-0.5 text-[11px] text-blue-800" title={post.content}>{format(post.scheduledAt!, "HH:mm")} · {clientName}</li>
+                    <li key={post.id} className={`truncate rounded px-1.5 py-0.5 text-[11px] ${post.status === "scheduled" ? "bg-blue-50 text-blue-800" : "border border-dashed border-amber-300 bg-amber-50 text-amber-800"}`} title={`${post.status === "scheduled" ? "Scheduled" : "Draft, needs approval"}: ${post.content}`}>{format(post.scheduledAt!, "HH:mm")} · {post.status === "scheduled" ? "" : "Draft · "}{typeof post.results?.format === "string" ? `${post.results.format} · ` : ""}{clientName}</li>
                   ))}
                 </ul>
                 {!items.length && !past && gaps.includes(format(d, "yyyy-MM-dd")) && <p className="mt-2 text-[10px] text-slate-300">Free</p>}

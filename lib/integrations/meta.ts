@@ -129,7 +129,7 @@ export async function metaMe() {
 }
 
 // ─── Publishing ─────────────────────────────────────────
-async function pageToken(pageId: string) {
+export async function pageToken(pageId: string) {
   const res = await mget<{ access_token?: string }>(pageId, { fields: "access_token" });
   return res.access_token ?? (await metaToken());
 }
