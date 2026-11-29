@@ -1,5 +1,6 @@
 /** Checks generated ad copy against platform limits and claims that need proof. */
-export type AdCopy = { headlines?: string[]; descriptions?: string[]; primaryTexts?: string[] };
+import { googleLimited, type GoogleAssets } from "./google-ad-assets";
+export type AdCopy = { headlines?: string[]; descriptions?: string[]; primaryTexts?: string[] } & Record<string, unknown>;
 export type AdIssue = { text: string; problem: string };
 
 const LIMITS = {
@@ -24,9 +25,13 @@ export const riskyClaims = (text: string) => RISKY.filter(([re]) => re.test(text
 export function checkAdCopy(copy: AdCopy, platform: "google" | "meta"): AdIssue[] {
   const out: AdIssue[] = [];
   const add = (text: string, problem: string) => out.push({ text, problem });
-  const hl = platform === "google" ? LIMITS.google.headline : LIMITS.meta.headline;
-  for (const h of copy.headlines ?? []) if (h.length > hl) add(h, `Headline is ${h.length} characters (max ${hl})`);
-  if (platform === "google") for (const d of copy.descriptions ?? []) if (d.length > LIMITS.google.description) add(d, `Description is ${d.length} characters (max ${LIMITS.google.description})`);
+  if (platform === "google") {
+    const all = googleLimited({ headlines: [], ...copy } as GoogleAssets);
+    for (const x of all) if (x.text.length > x.max) add(x.text, `${x.label} is ${x.text.length} characters (max ${x.max})`);
+    for (const x of all) for (const [re, why] of RISKY) if (re.test(x.text)) add(x.text, why);
+    return out;
+  }
+  for (const h of copy.headlines ?? []) if (h.length > LIMITS.meta.headline) add(h, `Headline is ${h.length} characters (max ${LIMITS.meta.headline})`);
   if (platform === "meta") for (const p of copy.primaryTexts ?? []) if (p.length > LIMITS.meta.primary) add(p, `Primary text is ${p.length} characters (max ${LIMITS.meta.primary})`);
   for (const t of [...(copy.headlines ?? []), ...(copy.descriptions ?? []), ...(copy.primaryTexts ?? [])]) {
     for (const [re, why] of RISKY) if (re.test(t)) add(t, why);
