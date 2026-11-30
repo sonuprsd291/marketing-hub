@@ -17,6 +17,8 @@ import { merchantListAccounts, merchantSearch } from "@/lib/integrations/google-
 import { assertPublicUrl } from "@/lib/safe-fetch";
 import { linkedinOrganizations } from "@/lib/integrations/linkedin";
 import { syncLinkedin } from "@/lib/linkedin";
+import { applyAutoLinks } from "@/lib/client-auto-link";
+import { parsePick } from "@/lib/client-match-rules";
 
 const f = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const err = (e: unknown) => (e instanceof Error ? e.message.slice(0, 300) : "Failed");
@@ -137,6 +139,22 @@ export async function saveLinkedinLink(fd: FormData) {
     msg = { ok: `LinkedIn page linked: ${org.name}. ${synced ?? ""}` };
   } catch (e) { msg = { error: `Not saved. ${err(e)}` }; }
   done(fd, edit(id), msg);
+}
+
+// ── Auto-link accounts (only what a person ticked) ───────────────────────────
+export async function confirmAutoLinks(fd: FormData) {
+  await requirePermission("manage_clients");
+  let msg: Msg, id = f(fd, "clientId");
+  try {
+    const c = await client(fd); id = c.id;
+    const picks = fd.getAll("pick").map((v) => parsePick(String(v))).filter((p) => p !== null);
+    if (!picks.length) throw new Error("Nothing ticked, so nothing was linked.");
+    const { linked, skipped } = await applyAutoLinks(c, picks);
+    msg = linked.length
+      ? { ok: `Linked ${linked.length}: ${linked.join("; ")}.${skipped.length ? ` Not linked (no longer a match or already set): ${skipped.join(", ")}.` : ""} Data arrives with the next sync, or click Sync now.` }
+      : { error: `Nothing linked. ${skipped.join(", ")} no longer matched or were already set. Run Find matches again.` };
+  } catch (e) { msg = { error: err(e) }; }
+  done(fd, edit(id), msg, "auto-link");
 }
 
 // ── Shared ───────────────────────────────────────────────────────────────────

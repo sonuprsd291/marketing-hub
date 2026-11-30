@@ -17,6 +17,7 @@ import { LeadSources } from "@/components/lead-sources";
 import { profileProgress } from "@/lib/business-profile";
 import { websiteTypeLabel } from "@/lib/website-type";
 import { servicesOf, servicesLabel } from "@/lib/client-services";
+import { AutoLinkCard } from "@/components/auto-link-card";
 
 const NAV: [string, string, string][] = [
   ["onboarding", "Onboarding form", "Client details"],
@@ -25,6 +26,7 @@ const NAV: [string, string, string][] = [
   ["reporting", "Reporting", "Client details"],
   ["channels", "Analytics & ads", "Client details"],
   ["automation", "Automation & alerts", "Client details"],
+  ["auto-link", "Auto-link accounts", "Connections"],
   ["site-connections", "Website & store", "Connections"],
   ["onpage-routes", "SEO publishing", "Connections"],
   ["lead-sources", "Leads & listings", "Connections"],
@@ -70,6 +72,7 @@ export default async function EditClientPage({ params, searchParams }: { params:
         <div className="min-w-0 space-y-12">
           <ClientIntakeCard client={c} />
           <ClientForm client={c} />
+          <AutoLinkCard client={c} run={sp.automatch === "1"} refresh={sp.refresh === "1"} />
           <SiteConnections clientId={c.id} connections={conns} websiteType={c.websiteType} services={sv} />
           {seo && <OnpageRoutes clientId={c.id} connections={conns} repo={repo} websiteType={c.websiteType} latestPlugin={await pluginVersion()} wordpressParts={c.websiteType === "hybrid" ? await wordpressParts(c.id, conns.find((x) => x.provider === "wordpress")?.siteUrl, c.website) : []} />}
           <LeadSources clientId={c.id} change={typeof sp.change === "string" ? sp.change : undefined} services={sv} ecommerce={isEcommerce(c)} />
