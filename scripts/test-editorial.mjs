@@ -35,7 +35,8 @@ const clients=fields('clients',['id','active']);
 const entries=fields('entries',['id','clientId','status','updatedAt','scheduledAt']);
 const configs=fields('configs',['enabled','clientId']);
 const sites=fields('sites',['clientId','provider']);
-function harness({failAI=false,failDelivery=false,enabled=false,autoDeliver=false}={}){
+function harness({failAI=false,failDelivery=false,enabled=false,autoDeliver=false,drafts=[]}={}){
+ const prompts=[];
  const store={clients:[{id:'client-a',name:'Brand A',website:'https://brand.example',active:true,gscSiteUrl:'sc-domain:brand.example'}],entries:[],configs:[],sites:[{clientId:'client-a',provider:'wordpress',data:{}}]};
  if(enabled)store.configs.push({clientId:'client-a',enabled:true,days:[3],time:'09:00',timezone:'Asia/Kolkata',enabledAt:new Date('2026-11-17'),deliver:autoDeliver,provider:'wordpress',focus:'Useful product guides'});
  const name=t=>Object.values(t)[0].name;
@@ -53,9 +54,9 @@ function harness({failAI=false,failDelivery=false,enabled=false,autoDeliver=fals
  delete(table){return{where:async predicate=>{store[name(table)]=store[name(table)].filter(r=>!predicate(r));}};},
  transaction:async fn=>fn(db),
  };
- const article=('Useful keyword product guidance and verified business facts. ').repeat(100)+'\n\n## Practical guidance\n[Products](https://brand.example/products) [Wrong](https://other.example/page)';
- const service=load('lib/editorial.ts',{'server-only':{},'./settings':{getSetting:async()=>null},'./seo-autopilot-policy':{autopilotKey:(id)=>'k'+id,parseAutopilot:()=>({modes:{articles:{approve:false,live:false}}})},'./sitemap':{fetchSitemapUrls:async()=>[],rankLinkCandidates:(u)=>u,tokens:(s)=>String(s).split(/[^a-z0-9]+/i).filter(Boolean)},'./integrations/google':{gscQuery:async()=>[]},'./cannibalization':{findCoverage:()=>null,coveredQueries:()=>[]},'./ctr-automation':{runCtrAutomation:async()=>({generated:0,errors:[]})},'./content-overlap':{contentMatches:()=>[]},'./published-content':{publishedInventory:async()=>({articles:[],complete:true,sources:[]})},'./editorial-duplicates':{assessTopics:async ts=>ts.map(()=>({complete:true,intentChecked:true,matches:[]})),checkArticle:async()=>({review:{complete:true,intentChecked:true,matches:[]},inventory:{articles:[]}}),assertArticleClear:()=>{}},'drizzle-orm':ops,'./db':{db,clients,editorialEntries:entries,editorialAutomations:configs,siteConnections:sites},'./ai':{brandContext:c=>c.name,aiJson:async(system)=>{aiCalls++;if(failAI)throw new Error('Model offline');if(system.includes('strategist'))return{topics:[{title:'Useful keyword guide',keywords:['keyword'],brief:'A useful, factual guide to the products.',reason:'Matches a supplied Search Console query.',query:'keyword'}]};return {title:'Useful keyword guide',seoTitle:'Useful keyword guide for your business',metaDescription:'A practical guide to choosing products with clear, factual information and useful tips for your everyday business needs and goals.',slug:'keyword-guide',article};}},'./range-details':{seoForRange:async()=>({data:{keywords:[{query:'keyword',clicks:12,impressions:500,position:9}],pages:[{page:'https://brand.example/products',clicks:10,impressions:200}]},error:null})},'./article-html':load('lib/article-html.ts'),'./site-connections':{sendArticle:async(client,provider,payload)=>{deliveries++;assert.equal(client,'client-a');assert.equal(provider,'wordpress');assert.equal(payload.publish,false);assert.match(payload.html,/<a href="https:\/\/brand.example\/products"/);if(failDelivery)throw new Error('Timeout after POST');return{id:'remote-1',url:'https://brand.example/wp-admin/post.php?post=1',status:'draft'};}},'./editorial-policy':policy});
- return {store,service,counts:()=>({aiCalls,deliveries})};
+ const article=('Useful keyword product guidance with 12 verified facts and a 3 week lead time. ').repeat(130)+'\n\n## Practical guidance\n[Products](https://brand.example/products) [Wrong](https://other.example/page)';
+ const service=load('lib/editorial.ts',{'server-only':{},'./settings':{getSetting:async()=>null},'./seo-autopilot-policy':{autopilotKey:(id)=>'k'+id,parseAutopilot:()=>({modes:{articles:{approve:false,live:false}}})},'./sitemap':{fetchSitemapUrls:async()=>[],rankLinkCandidates:(u)=>u,tokens:(s)=>String(s).split(/[^a-z0-9]+/i).filter(Boolean)},'./integrations/google':{gscQuery:async()=>[]},'./cannibalization':{findCoverage:()=>null,coveredQueries:()=>[]},'./ctr-automation':{runCtrAutomation:async()=>({generated:0,errors:[]})},'./content-overlap':{contentMatches:()=>[]},'./published-content':{publishedInventory:async()=>({articles:[],complete:true,sources:[]})},'./editorial-duplicates':{assessTopics:async ts=>ts.map(()=>({complete:true,intentChecked:true,matches:[]})),checkArticle:async()=>({review:{complete:true,intentChecked:true,matches:[]},inventory:{articles:[]}}),assertArticleClear:()=>{}},'drizzle-orm':ops,'./db':{db,clients,editorialEntries:entries,editorialAutomations:configs,siteConnections:sites},'./ai':{brandContext:c=>c.name,aiJson:async(system,input)=>{aiCalls++;prompts.push(JSON.parse(input));if(failAI)throw new Error('Model offline');if(system.includes('strategist'))return{topics:[{title:'Useful keyword guide',keywords:['keyword'],brief:'A useful, factual guide to the products.',reason:'Matches a supplied Search Console query.',query:'keyword'}]};return {title:'Useful keyword guide',seoTitle:'Useful keyword guide for your business',metaDescription:'A practical guide to choosing products with clear, factual information and useful tips for your everyday business needs and goals.',slug:'keyword-guide',article:drafts.length?drafts.shift():article};}},'./range-details':{seoForRange:async()=>({data:{keywords:[{query:'keyword',clicks:12,impressions:500,position:9}],pages:[{page:'https://brand.example/products',clicks:10,impressions:200}]},error:null})},'./article-html':load('lib/article-html.ts'),'./site-connections':{sendArticle:async(client,provider,payload)=>{deliveries++;assert.equal(client,'client-a');assert.equal(provider,'wordpress');assert.equal(payload.publish,false);assert.match(payload.html,/<a href="https:\/\/brand.example\/products"/);if(failDelivery)throw new Error('Timeout after POST');return{id:'remote-1',url:'https://brand.example/wp-admin/post.php?post=1',status:'draft'};}},'./editorial-policy':policy});
+ return {store,service,prompts,counts:()=>({aiCalls,deliveries})};
 }
 test('generation is atomically claimed, retains source evidence and removes invented links',async()=>{
  const h=harness();const [entry]=await h.service.discoverEditorial(h.store.clients[0],'2026-11-16','Business goal');
@@ -64,6 +65,24 @@ test('generation is atomically claimed, retains source evidence and removes inve
  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);assert.equal(h.counts().aiCalls,2);
  const saved=h.store.entries[0];assert.equal(saved.status,'review');assert.match(saved.article,/Products/);assert.doesNotMatch(saved.article,/other.example/);assert.equal(saved.data.slug,'keyword-guide');
  await assert.rejects(h.service.generateEditorial(entry.id,'client-b'),/already processing/);
+});
+test('a short first draft goes to the corrective pass instead of failing',async()=>{
+ const full=('Useful keyword product guidance with 12 verified facts and a 3 week lead time. ').repeat(130)+'\n\n[Products](https://brand.example/products)';
+ const h=harness({drafts:['Too short. '.repeat(40),full]});const [entry]=await h.service.discoverEditorial(h.store.clients[0],'2026-11-16','Business goal');
+ const saved=await h.service.generateEditorial(entry.id,'client-a');
+ assert.equal(h.counts().aiCalls,3);assert.ok(h.prompts[2].revise.problems.length>0);assert.match(h.prompts[2].revise.previousArticle,/Too short/);
+ assert.equal(saved.status,'review');assert.ok(saved.article.length>6000);assert.equal(saved.data.quality.revised,true);
+});
+test('generation fails only when the second attempt is still under 1,200 characters',async()=>{
+ const h=harness({drafts:['Too short. '.repeat(40),'Still short. '.repeat(50)]});const [entry]=await h.service.discoverEditorial(h.store.clients[0],'2026-11-16','Business goal');
+ await assert.rejects(h.service.generateEditorial(entry.id,'client-a'),/ARTICLE_TOO_SHORT/);
+ assert.equal(h.counts().aiCalls,3);const failed=h.store.entries[0];assert.equal(failed.status,'error');assert.match(failed.error,/too short, even after a second attempt/);
+});
+test('a short draft between 1,200 and 6,000 characters is retried and saved if the retry is no better',async()=>{
+ const shortDraft=('Minimum order is 500 units with a 2 week lead time. ').repeat(60);
+ const h=harness({drafts:[shortDraft,'Worse. '.repeat(10)]});const [entry]=await h.service.discoverEditorial(h.store.clients[0],'2026-11-16','Business goal');
+ const saved=await h.service.generateEditorial(entry.id,'client-a');
+ assert.equal(h.counts().aiCalls,3);assert.equal(saved.status,'review');assert.equal(saved.data.quality.revised,false);assert.ok(saved.data.quality.problems.length>0);
 });
 test('AI failure preserves saved copy and leaves explicit retry state',async()=>{
  const h=harness({failAI:true});h.store.entries.push({id:'entry',clientId:'client-a',status:'review',article:'Previous saved copy',data:{},updatedAt:new Date()});
