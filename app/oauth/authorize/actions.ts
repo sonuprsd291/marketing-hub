@@ -1,7 +1,9 @@
 "use server";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
-import { createCode, getClient, redirectMatches, SCOPE } from "@/lib/oauth";
+import { headers } from "next/headers";
+import { baseUrl, createCode, getClient, getWriteMode, redirectMatches, SCOPE, WRITE_SCOPE } from "@/lib/oauth";
+import { hasPermission } from "@/lib/permissions";
 
 const f = (fd: FormData, k: string) => String(fd.get(k) ?? "");
 
@@ -15,9 +17,10 @@ export async function decide(fd: FormData) {
   const back = new URL(redirectUri);
   if (state) back.searchParams.set("state", state);
   if (fd.get("decision") !== "allow") { back.searchParams.set("error", "access_denied"); redirect(back.toString()); }
-  const code = await createCode({ clientId, userId: session.userId, redirectUri, codeChallenge: challenge, scope: SCOPE, resource: f(fd, "resource") || null });
+  // Changes only when the agency allows them, the person ticked the box, and their role can edit.
+  const write = fd.get("write") === "on" && (await getWriteMode()) !== "off" && hasPermission(session.role, "edit_content");
+  const code = await createCode({ clientId, userId: session.userId, redirectUri, codeChallenge: challenge, scope: write ? `${SCOPE} ${WRITE_SCOPE}` : SCOPE, resource: f(fd, "resource") || null });
   back.searchParams.set("code", code);
-  back.searchParams.set("iss", process.env.APP_URL?.replace(/\/+$/, "") ?? "");
-  if (!back.searchParams.get("iss")) back.searchParams.delete("iss");
+  back.searchParams.set("iss", baseUrl(await headers()));
   redirect(back.toString());
 }

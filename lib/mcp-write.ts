@@ -1,0 +1,105 @@
+import "server-only";
+import { eq } from "drizzle-orm";
+import { db, socialPosts, contentIdeas, seoChanges, adChanges } from "./db";
+import { hasPermission, type Permission, type UserRole } from "./permissions";
+import { getWriteMode, hasWrite } from "./oauth";
+import { ToolError, resolveClient } from "./mcp-tools";
+import { generateSocialIdeas, ideaToPost, SOCIAL_IDEA } from "./social-ideas";
+import { generateAdCopy } from "./jobs/content";
+import { approveChange, rejectChange, releaseChange } from "./onpage/changes";
+import { approveAdChange, rejectAdChange } from "./ad-actions";
+
+/*
+ * Changes through the Claude connector. Each call checks, at the moment it runs:
+ * the connection was granted write access, the agency still allows that level, and the person's role allows the action.
+ * Approvals go through the same functions as the Hub buttons, so client limits and checks still apply.
+ */
+
+export type Who = { userId: string; email: string; name: string; role: UserRole; scope: string };
+const by = (w: Who) => `Claude · ${w.name}`;
+
+async function allow(w: Who, level: "drafts" | "approve", permission: Permission) {
+  if (!hasWrite(w.scope)) throw new ToolError("This Claude connection is read only. Reconnect and tick “Also let Claude make changes” to allow it.");
+  const mode = await getWriteMode();
+  if (mode === "off") throw new ToolError("Changes through Claude are switched off in the Hub (Settings → Connections → Claude connector).");
+  if (level === "approve" && mode !== "approve") throw new ToolError("The Hub allows Claude to create drafts only, not approve. An owner or admin can change this in Settings → Connections.");
+  if (!hasPermission(w.role, permission)) throw new ToolError(`Your Hub role can’t do this (${permission.replace("_", " ")}).`);
+}
+
+const uuid = (id: string) => { if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ToolError("That id is not valid. Get ids from approvals_waiting or ideas."); return id; };
+const istDate = (date?: string, time?: string) => {
+  if (!date) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || (time && !/^\d{2}:\d{2}$/.test(time))) throw new ToolError("Use date YYYY-MM-DD and time HH:MM (24h, India time).");
+  const d = new Date(`${date}T${time ?? "19:00"}:00+05:30`);
+  if (Number.isNaN(d.getTime())) throw new ToolError("Invalid date.");
+  return d;
+};
+
+export async function createSocialPost(w: Who, a: { client: string; text: string; platforms?: ("facebook" | "instagram")[]; date?: string; time?: string }) {
+  await allow(w, "drafts", "edit_content");
+  const c = await resolveClient(a.client);
+  const platforms = a.platforms?.length ? a.platforms : [c.facebookPageId ? "facebook" : null, c.instagramAccountId ? "instagram" : null].filter((x): x is "facebook" | "instagram" => !!x);
+  const [p] = await db.insert(socialPosts).values({ clientId: c.id, platforms: platforms.length ? platforms : ["facebook"], content: a.text.slice(0, 2200), scheduledAt: istDate(a.date, a.time), status: "draft", source: "ai", results: { createdBy: by(w) } }).returning();
+  return { created: "draft social post", id: p.id, client: c.name, plannedFor: p.scheduledAt, note: "It waits in the Hub’s calendar for approval. Instagram posts need an image added in the Hub." };
+}
+
+export async function findSocialIdeas(w: Who, a: { client: string; focus?: string; count?: number }) {
+  await allow(w, "drafts", "edit_content");
+  const c = await resolveClient(a.client);
+  const rows = await generateSocialIdeas(c, { focus: a.focus?.slice(0, 1000), count: a.count });
+  return { client: c.name, created: rows.length, ideas: rows.map((r) => ({ id: r.id, title: r.title, ...(r.data as Record<string, unknown>) })) };
+}
+
+export async function addIdeaToCalendar(w: Who, a: { idea_id: string }) {
+  await allow(w, "drafts", "edit_content");
+  const idea = await db.query.contentIdeas.findFirst({ where: eq(contentIdeas.id, uuid(a.idea_id)) });
+  if (!idea || idea.type !== SOCIAL_IDEA) throw new ToolError("Social idea not found.");
+  return { postId: await ideaToPost(idea), note: "Added to the calendar as a draft on its suggested date." };
+}
+
+export async function writeAdCopy(w: Who, a: { client: string; platform: "google" | "meta" | "both"; offer: string; audience?: string }) {
+  await allow(w, "drafts", "edit_content");
+  const c = await resolveClient(a.client);
+  const out = [];
+  for (const p of a.platform === "both" ? (["google", "meta"] as const) : [a.platform]) {
+    const idea = await generateAdCopy(c, { offer: a.offer.slice(0, 1500), platform: p, audience: a.audience?.slice(0, 1000) });
+    out.push({ platform: p, id: idea.id, copy: idea.brief });
+  }
+  return { client: c.name, saved: "Paid → Ad copy", results: out };
+}
+
+export async function decideWebsiteChange(w: Who, a: { id: string; decision: "approve" | "reject" }) {
+  await allow(w, "approve", a.decision === "approve" ? "publish_content" : "edit_content");
+  const ch = await db.query.seoChanges.findFirst({ where: eq(seoChanges.id, uuid(a.id)) });
+  if (!ch) throw new ToolError("Website change not found.");
+  try {
+    if (a.decision === "reject") { await rejectChange(ch.id, by(w)); return { id: ch.id, status: "rejected" }; }
+    const r = ch.status === "approved" && ch.applied.held ? await releaseChange(ch.id, by(w)) : await approveChange(ch.id, by(w));
+    return { id: ch.id, url: ch.url, field: ch.field, status: r?.status ?? "approved", error: r?.error ?? null };
+  } catch (e) { throw new ToolError(e instanceof Error ? e.message : "Could not update the change."); }
+}
+
+export async function decideAdChange(w: Who, a: { id: string; decision: "approve" | "reject" }) {
+  await allow(w, "approve", a.decision === "approve" ? "publish_content" : "edit_content");
+  const ch = await db.query.adChanges.findFirst({ where: eq(adChanges.id, uuid(a.id)) });
+  if (!ch) throw new ToolError("Ad-account change not found.");
+  try {
+    if (a.decision === "reject") { await rejectAdChange(ch.id); return { id: ch.id, status: "rejected" }; }
+    const r = await approveAdChange(ch.id, by(w));
+    return { id: ch.id, title: ch.title, status: r.status, error: r.error, note: r.status === "live" ? "Applied in the ad account. It can be undone in Paid changes." : "Not applied; see error." };
+  } catch (e) { throw new ToolError(e instanceof Error ? e.message : "Could not update the change."); }
+}
+
+export async function approveSocialPost(w: Who, a: { id: string; date?: string; time?: string }) {
+  await allow(w, "approve", "publish_content");
+  const post = await db.query.socialPosts.findFirst({ where: eq(socialPosts.id, uuid(a.id)) });
+  if (!post || post.status !== "draft") throw new ToolError("Draft post not found.");
+  const { postIssuesFor } = await import("./social-guard");
+  const { blockerText } = await import("./social-check");
+  const bad = blockerText(await postIssuesFor(post));
+  if (bad) throw new ToolError(`Can’t schedule: ${bad}`);
+  const when = istDate(a.date, a.time) ?? post.scheduledAt ?? new Date();
+  if (when.getTime() < Date.now() - 60000) throw new ToolError("That time is in the past. Give a future date and time.");
+  await db.update(socialPosts).set({ status: "scheduled", scheduledAt: when, error: null, results: { ...(post.results ?? {}), approvedBy: by(w) } }).where(eq(socialPosts.id, post.id));
+  return { id: post.id, status: "scheduled", publishesAt: when };
+}

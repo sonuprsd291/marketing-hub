@@ -1,4 +1,4 @@
-import { baseUrl, SCOPE } from "@/lib/oauth";
+import { baseUrl, SCOPE, WRITE_SCOPE } from "@/lib/oauth";
 
 // RFC 8414 authorization server metadata.
 export function GET(req: Request) {
@@ -13,6 +13,6 @@ export function GET(req: Request) {
     code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: ["none"],
     client_id_metadata_document_supported: true,
-    scopes_supported: [SCOPE],
+    scopes_supported: [SCOPE, WRITE_SCOPE],
   }, { headers: { "Cache-Control": "public, max-age=3600" } });
 }

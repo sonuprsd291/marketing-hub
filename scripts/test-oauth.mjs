@@ -23,3 +23,17 @@ test('client metadata documents only from Claude domains', () => {
   assert.equal(isCimdId('https://evil.com/meta.json'), false);
   assert.equal(isCimdId('http://claude.ai/x'), false);
 });
+
+import { baseUrl, hasWrite } from '../lib/oauth.ts';
+test('self-hosted address: APP_URL first, else the proxy headers', () => {
+  const old = process.env.APP_URL;
+  process.env.APP_URL = 'https://hub.agency-one.com/';
+  assert.equal(baseUrl(new Headers({ host: 'other.com' })), 'https://hub.agency-one.com');
+  delete process.env.APP_URL;
+  assert.equal(baseUrl(new Headers({ host: 'hub.agency-two.in', 'x-forwarded-proto': 'https' })), 'https://hub.agency-two.in');
+  assert.equal(baseUrl(new Request('http://localhost:3000/api/mcp', { headers: { host: 'hub.x.com', 'x-forwarded-proto': 'https' } })), 'https://hub.x.com');
+  assert.throws(() => baseUrl(new Headers({ host: 'evil.com/<script>' })));
+  if (old !== undefined) process.env.APP_URL = old;
+  assert.ok(hasWrite('hub:read hub:write'));
+  assert.equal(hasWrite('hub:read'), false);
+});

@@ -1,8 +1,9 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
-import { authenticate, baseUrl, SCOPE } from "@/lib/oauth";
+import { authenticate, baseUrl, getWriteMode, hasWrite, SCOPE, WRITE_SCOPE } from "@/lib/oauth";
 import * as T from "@/lib/mcp-tools";
+import * as W from "@/lib/mcp-write";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -22,9 +23,9 @@ async function run(fn: () => Promise<unknown>) {
   catch (e) { return { isError: true, content: [{ type: "text" as const, text: e instanceof T.ToolError ? e.message : "The Hub could not read that data. Try again shortly." }] }; }
 }
 
-function server() {
+function server(who: W.Who, mode: "off" | "drafts" | "approve") {
   const s = new McpServer({ name: "dbs-marketing-hub", title: "DBS Marketing Hub", version: "1.0.0" }, {
-    instructions: "Read-only access to the DBS Marketing Hub: the agency's clients and their SEO, paid ads and social media data. Start with list_clients, then call the specific tool with the client name. Money is in the client's currency (usually INR). Nothing can be changed through this connector; tell the user to approve or edit in the Hub.",
+    instructions: "Access to the DBS Marketing Hub: the agency's clients and their SEO, paid ads and social media data. Start with list_clients, then call the specific tool with the client name. Money is in the client's currency (usually INR). Changes are possible only if this connection was granted write access; always confirm with the user before calling a change tool.",
   });
   s.registerTool("list_clients", { title: "List clients", description: "All active clients with their website, services provided (SEO, paid, social) and which accounts are connected.", inputSchema: {}, annotations: READ }, () => run(T.listClients));
   s.registerTool("client_profile", { title: "Client profile", description: "A client's business profile: what they sell, audience, brand voice, goals, monthly ad budget.", inputSchema: { client: clientArg }, annotations: READ }, ({ client }) => run(async () => T.clientProfile(await T.resolveClient(client))));
@@ -38,13 +39,29 @@ function server() {
   s.registerTool("open_alerts", { title: "Open alerts", description: "Unresolved performance alerts (spend, leads, CPL, traffic drops and similar).", inputSchema: { client: optionalClient }, annotations: READ }, ({ client }) => run(async () => T.openAlerts(client ? await T.resolveClient(client) : null)));
   s.registerTool("change_history", { title: "Change history", description: "Website and ad-account changes made recently (live, undone, failed).", inputSchema: { client: clientArg, days: z.number().int().min(1).max(365).optional() }, annotations: READ }, ({ client, days }) => run(async () => T.history(await T.resolveClient(client), days)));
   s.registerTool("content_calendar", { title: "Content calendar", description: "Social posts scheduled or planned from yesterday to N days ahead (default 30).", inputSchema: { client: optionalClient, days: z.number().int().min(1).max(120).optional() }, annotations: READ }, ({ client, days }) => run(async () => T.calendar(client ? await T.resolveClient(client) : null, days)));
+  if (!hasWrite(who.scope) || mode === "off") return s;
+
+  // ── Changes (only on connections granted write access, and only as far as the agency allows) ──
+  const DRAFT = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
+  const APPLY = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true } as const;
+  const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("YYYY-MM-DD (India time).");
+  const time = z.string().regex(/^\d{2}:\d{2}$/).optional().describe("HH:MM 24h, India time. Default 19:00.");
+  s.registerTool("create_social_post", { title: "Create social post draft", description: "Creates a draft Facebook/Instagram post in the Hub calendar. It is not published: it waits for approval.", inputSchema: { client: clientArg, text: z.string().min(1).max(2200).describe("Full caption including hashtags."), platforms: z.array(z.enum(["facebook", "instagram"])).optional(), date, time }, annotations: DRAFT }, (a) => run(() => W.createSocialPost(who, a)));
+  s.registerTool("find_social_ideas", { title: "Find social ideas", description: "Runs the Hub’s idea finder (own best posts, competitors, trends, festivals, news) and saves new scored ideas. Takes about a minute.", inputSchema: { client: clientArg, focus: z.string().max(1000).optional(), count: z.number().int().min(3).max(10).optional() }, annotations: DRAFT }, (a) => run(() => W.findSocialIdeas(who, a)));
+  s.registerTool("add_idea_to_calendar", { title: "Add idea to calendar", description: "Turns a social idea (id from the ideas tool) into a draft post on its suggested date.", inputSchema: { idea_id: z.string() }, annotations: DRAFT }, (a) => run(() => W.addIdeaToCalendar(who, a)));
+  s.registerTool("write_ad_copy", { title: "Write ad copy", description: "Writes and saves a full Google and/or Meta ad asset set in Paid → Ad copy. Nothing changes in the ad accounts.", inputSchema: { client: clientArg, platform: z.enum(["google", "meta", "both"]), offer: z.string().min(2).max(1500).describe("Product, offer or details to advertise."), audience: z.string().max(1000).optional() }, annotations: DRAFT }, (a) => run(() => W.writeAdCopy(who, a)));
+  if (mode === "approve") {
+    s.registerTool("decide_website_change", { title: "Approve or reject a website change", description: "Approves (and applies, per the client’s setup) or rejects a waiting SEO website change. Id from approvals_waiting.", inputSchema: { id: z.string(), decision: z.enum(["approve", "reject"]) }, annotations: APPLY }, (a) => run(() => W.decideWebsiteChange(who, a)));
+    s.registerTool("decide_ad_change", { title: "Approve or reject an ad-account change", description: "Approves and applies a waiting Meta/Google Ads change (within the client’s Paid limits), or rejects it. Applied changes can be undone in the Hub.", inputSchema: { id: z.string(), decision: z.enum(["approve", "reject"]) }, annotations: APPLY }, (a) => run(() => W.decideAdChange(who, a)));
+    s.registerTool("approve_social_post", { title: "Approve and schedule a social post", description: "Approves a draft post and schedules it to publish at the given time (or its planned time).", inputSchema: { id: z.string(), date, time }, annotations: APPLY }, (a) => run(() => W.approveSocialPost(who, a)));
+  }
   return s;
 }
 
 function unauthorized(req: Request) {
   return new Response(JSON.stringify({ error: "invalid_token", error_description: "Sign in to the Marketing Hub to use this connector." }), {
     status: 401,
-    headers: { "Content-Type": "application/json", "WWW-Authenticate": `Bearer resource_metadata="${baseUrl(req)}/.well-known/oauth-protected-resource", scope="${SCOPE}"` },
+    headers: { "Content-Type": "application/json", "WWW-Authenticate": `Bearer resource_metadata="${baseUrl(req)}/.well-known/oauth-protected-resource", scope="${SCOPE} ${WRITE_SCOPE}"` },
   });
 }
 
@@ -53,7 +70,7 @@ async function handle(req: Request) {
   if (!who) return unauthorized(req);
   // Stateless: a fresh server per request, JSON responses (no long-lived streams to keep open).
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-  const s = server();
+  const s = server({ userId: who.userId, email: who.email, name: who.name, role: who.role, scope: who.scope }, await getWriteMode());
   await s.connect(transport);
   try { return await transport.handleRequest(req); }
   finally { void s.close(); }

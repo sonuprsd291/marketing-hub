@@ -25,8 +25,9 @@ import { saveBingSettings, testBingSettings, removeBingSettings } from "./bing-a
 import { getBingKey, getYoutubeKey } from "@/lib/service-config";
 import { prettyDate } from "@/lib/dates";
 import { CopyText } from "@/components/channel-tools";
-import { activeConnections } from "@/lib/oauth";
-import { revokeClaudeConnection } from "./claude/actions";
+import { activeConnections, baseUrl, getWriteMode, hasWrite } from "@/lib/oauth";
+import { headers as getHeaders } from "next/headers";
+import { revokeClaudeConnection, saveClaudeWriteMode } from "./claude/actions";
 import { checkMetaPermissions, missingPermissions, META_PERMISSIONS } from "@/lib/meta-permissions";
 import { saveYoutubeSettings } from "../social/idea-actions/actions";
 import { saveAiProvider, removeAiProvider, saveAiGlobal, testAiProvider, loadAiModels, testAiChain } from "./ai-actions";
@@ -37,7 +38,7 @@ import {AutomationSummary} from "@/components/automation-summary";
 import {AdsWriteCard} from "@/components/ads-write-card";
 import {SETTINGS_TABS,settingsTab} from "@/lib/settings-navigation";
 export default async function SettingsPage({searchParams}:{searchParams:SP}) {
-  const user=await requireUser(),sp=await searchParams;
+  const user=await requireUser(),sp=await searchParams,nextHeaders=await getHeaders();
   const manager=hasPermission(user.role,"manage_settings");
   const tab=settingsTab(Array.isArray(sp.tab)?sp.tab[0]:sp.tab,manager);
   if(tab==="team")redirect("/settings/team");
@@ -62,7 +63,9 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const googleOn=Boolean(google?.refreshToken),metaOn=Boolean(meta?.accessToken||process.env.META_ACCESS_TOKEN);
   const bingOn=tab==="connections"?Boolean(await getBingKey()):false;
   const ytOn=tab==="connections"?Boolean(await getYoutubeKey()):false;
-  const mcpEndpoint=`${(process.env.APP_URL||"").replace(/\/+$/,"")}/api/mcp`;
+  const hubBase=tab==="connections"?(()=>{try{return baseUrl(nextHeaders);}catch{return "";}})():"";
+  const mcpEndpoint=`${hubBase}/api/mcp`;
+  const claudeWrite=tab==="connections"?await getWriteMode():"off";
   const claudeConns=tab==="connections"?(await activeConnections()).filter(c=>c.userId===user.userId||hasPermission(user.role,"manage_settings")):[];
   const metaPerms=tab==="connections"&&metaOn?await checkMetaPermissions().catch(()=>null):null;
   const [config,ai,email]=await Promise.all([tab==="connections"?getGoogleConfig():null,tab==="ai"?getAiProviders():null,tab==="email"?getEmailConfig():null]);
@@ -154,13 +157,20 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
 </Card>}
 {tab==="connections"&&<Card id="settings-claude" title="Claude connector (MCP)" className="mt-6" actions={claudeConns.length?<Badge tone="green">{claudeConns.length} connected</Badge>:<Badge tone="gray">Not connected</Badge>}>
   <div className="space-y-3 text-sm">
-    <p className="text-gray-600">Lets Claude read the Hub in any chat: clients, KPIs, SEO, rankings, campaigns, social results, ideas, approvals waiting and alerts. <b>Read only</b>: it can’t approve, publish or change anything. Each person signs in with their own Hub account.</p>
+    <p className="text-gray-600">Lets Claude use this Hub in any chat: clients, KPIs, SEO, rankings, campaigns, social results, ideas, approvals waiting and alerts. Each person signs in with their own Hub account and their role’s permissions apply. Works on every self-hosted Hub: the address below is this server’s own.</p>
+    {(!hubBase.startsWith("https://")||!process.env.APP_URL)&&<p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-800">{!hubBase.startsWith("https://")?"Claude needs this Hub on HTTPS with a public domain. ":""}{!process.env.APP_URL?"Set APP_URL in the server’s .env to this Hub’s public address (e.g. https://hub.youragency.com) so sign-in always points to the right place.":""}</p>}
+    <p className="text-xs text-gray-500">Claude connects from Anthropic’s servers (IP range 160.79.104.0/21). If this server has a firewall or IP allow-list, allow that range for /api/mcp, /api/oauth and /.well-known.</p>
+    <form action={saveClaudeWriteMode} className="rounded-lg border border-slate-200 p-3"><p className="mb-2 font-medium text-slate-800">What may Claude change?</p>
+      <div className="grid gap-2">{([["off","Nothing (read only)","Claude can only look things up."],["drafts","Create drafts","Social post drafts, ad copy, social ideas, add ideas to the calendar. Everything still waits for approval in the Hub."],["approve","Drafts + approve","Also approve or reject waiting website, ad-account and social changes. Client limits and checks still apply; ad changes can be undone."]] as const).map(([v,l,d])=><label key={v} className="flex cursor-pointer gap-2"><input type="radio" name="mode" value={v} defaultChecked={claudeWrite===v} disabled={!manager}/><span><b>{l}</b> <span className="text-xs text-slate-500">· {d}</span></span></label>)}</div>
+      <p className="mt-2 text-xs text-slate-500">Each person still chooses “Also let Claude make changes” when connecting, and needs a role that can edit (approve needs publish rights). Lowering this applies to existing connections immediately.</p>
+      {manager&&<SubmitButton className="btn btn-sm btn-primary mt-2" permission="manage_settings" pendingText="Saving…">Save</SubmitButton>}
+    </form>
     <div className="flex flex-wrap items-center gap-2"><code className="rounded bg-slate-100 px-2 py-1 text-xs">{mcpEndpoint}</code><CopyText text={mcpEndpoint} label="Copy URL"/></div>
     <ol className="list-decimal space-y-1 pl-5 text-gray-600">
       <li><b>Claude app</b> (web, desktop, phone): Settings → Connectors → Add custom connector → name “Marketing Hub”, paste the URL above → Add → Connect → sign in and allow.</li>
       <li><b>Claude Code</b>: <code className="text-xs">claude mcp add --transport http marketing-hub {mcpEndpoint}</code>, then run <code className="text-xs">/mcp</code> and sign in.</li>
     </ol>
-    {claudeConns.length>0&&<ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">{claudeConns.map(c=><li key={c.id} className="flex flex-wrap items-center gap-3 px-3 py-2"><span className="min-w-0 flex-1"><b>{c.clientName}</b> · {c.email}<span className="block text-xs text-slate-500">Connected {prettyDate(c.createdAt.toISOString().slice(0,10))}{c.lastUsedAt?` · last used ${prettyDate(c.lastUsedAt.toISOString().slice(0,10))}`:" · not used yet"}</span></span><form action={revokeClaudeConnection}><input type="hidden" name="id" value={c.id}/><SubmitButton className="btn btn-sm" permission="edit_profile" confirm="Disconnect this Claude connection?">Disconnect</SubmitButton></form></li>)}</ul>}
+    {claudeConns.length>0&&<ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">{claudeConns.map(c=><li key={c.id} className="flex flex-wrap items-center gap-3 px-3 py-2"><span className="min-w-0 flex-1"><b>{c.clientName}</b> · {c.email} · {hasWrite(c.scope)?"read + changes":"read only"}<span className="block text-xs text-slate-500">Connected {prettyDate(c.createdAt.toISOString().slice(0,10))}{c.lastUsedAt?` · last used ${prettyDate(c.lastUsedAt.toISOString().slice(0,10))}`:" · not used yet"}</span></span><form action={revokeClaudeConnection}><input type="hidden" name="id" value={c.id}/><SubmitButton className="btn btn-sm" permission="edit_profile" confirm="Disconnect this Claude connection?">Disconnect</SubmitButton></form></li>)}</ul>}
   </div>
 </Card>}
 {tab==="connections"&&<Card id="settings-youtube" title="YouTube Data API (social trends)" className="mt-6" actions={ytOn ? <Badge tone="green">Connected</Badge> : <Badge tone="gray">Optional</Badge>}>

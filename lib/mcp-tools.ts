@@ -127,7 +127,7 @@ export async function ideas(c: Client | null, kind?: "social" | "seo" | "paid") 
   const channelOf = (r: (typeof rows)[number]) => (r.type === "social_idea" ? "social" : r.type === "ad_copy" ? "paid" : String((r.data as Record<string, unknown>)?.channel ?? "seo"));
   return rows.filter((r) => !kind || channelOf(r) === kind).slice(0, 60).map((r) => {
     const d = (r.data ?? {}) as Record<string, unknown>;
-    return { channel: channelOf(r), type: r.type, title: r.title, status: r.status, score: d.score ?? null, format: d.format ?? null, hook: d.hook ?? null, why: d.why ?? null, suggestedDate: d.date ?? null, brief: (r.brief ?? "").slice(0, 600), createdAt: r.createdAt };
+    return { id: r.id, channel: channelOf(r), type: r.type, title: r.title, status: r.status, score: d.score ?? null, format: d.format ?? null, hook: d.hook ?? null, why: d.why ?? null, suggestedDate: d.date ?? null, brief: (r.brief ?? "").slice(0, 600), createdAt: r.createdAt };
   });
 }
 
@@ -139,11 +139,12 @@ export async function approvals(c: Client | null) {
     db.select().from(adChanges).where(and(scope(adChanges.clientId), inArray(adChanges.status, ["draft", "approved", "failed"]))).orderBy(desc(adChanges.createdAt)).limit(50),
     db.select().from(socialPosts).where(and(scope(socialPosts.clientId), eq(socialPosts.status, "draft"))).orderBy(desc(socialPosts.createdAt)).limit(50),
   ]);
+  const names = new Map((await db.select({ id: clients.id, name: clients.name }).from(clients)).map((x) => [x.id, x.name]));
   return {
-    websiteChanges: web.map((x) => ({ url: x.url, field: x.field, before: String(x.before ?? "").slice(0, 300), after: String(x.after ?? "").slice(0, 300), reason: x.reason, status: x.status === "approved" ? "approved, waiting to go live" : "to approve", createdAt: x.createdAt })),
-    adAccountChanges: ads.map((x) => ({ platform: x.platform, action: x.action, title: x.title, reason: x.reason, status: x.status, error: x.error, createdAt: x.createdAt })),
-    socialPosts: posts.map((x) => ({ platforms: x.platforms, plannedFor: x.scheduledAt, text: x.content.slice(0, 500), createdAt: x.createdAt })),
-    note: "Approve these in the Hub (Inbox). This connector is read-only.",
+    websiteChanges: web.map((x) => ({ id: x.id, client: names.get(x.clientId), url: x.url, field: x.field, before: String(x.before ?? "").slice(0, 300), after: String(x.after ?? "").slice(0, 300), reason: x.reason, status: x.status === "approved" ? "approved, waiting to go live" : "to approve", createdAt: x.createdAt })),
+    adAccountChanges: ads.map((x) => ({ id: x.id, client: names.get(x.clientId), platform: x.platform, action: x.action, title: x.title, reason: x.reason, status: x.status, error: x.error, createdAt: x.createdAt })),
+    socialPosts: posts.map((x) => ({ id: x.id, client: names.get(x.clientId), platforms: x.platforms, plannedFor: x.scheduledAt, text: x.content.slice(0, 500), createdAt: x.createdAt })),
+    note: "Approve these in the Hub (Inbox), or with the approve tools if this connection has write access.",
   };
 }
 

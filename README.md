@@ -103,6 +103,15 @@ crontab -e    # paste the lines shown on the app's Automation page
 
 **Vercel** also works (`vercel.json` defines the crons; use a hosted Postgres like Neon). Vercel schedules are in **UTC**: `30 1 * * *` is 07:00 IST. The bundled Docker cron uses the server `TZ` instead, so check which one your deployment uses.
 
+## Claude connector (MCP)
+
+Every self-hosted Hub has its own connector at `{APP_URL}/api/mcp`, so Claude can use that Hub's data in any chat.
+
+- **Requirements:** a public HTTPS domain, and `APP_URL` in `.env` set to it (the VPS setup script does this). If a firewall or IP allow-list sits in front, allow Anthropic's range `160.79.104.0/21` for `/api/mcp`, `/api/oauth/*` and `/.well-known/*`. Without `APP_URL` the Hub falls back to the `Host` / `X-Forwarded-Proto` headers from the reverse proxy.
+- **Connect:** Claude → Settings → Connectors → Add custom connector → paste the URL → Connect, then sign in with a Hub account and allow. Claude Code: `claude mcp add --transport http marketing-hub {APP_URL}/api/mcp`, then `/mcp`.
+- **Access:** read only by default. An owner/admin chooses in Settings → Connections → Claude connector whether connections may also create drafts, or create drafts and approve changes. Each person opts in when connecting, and their Hub role still applies.
+- **Security:** OAuth 2.1 with PKCE; only Claude's callback addresses are accepted; codes and tokens are stored hashed; access tokens last 1 hour and refresh tokens rotate (30 days). Disconnect any connection in Settings.
+
 ## Useful commands
 
 | Command | |

@@ -13,6 +13,8 @@ import { isRole } from "./permissions";
  */
 
 export const SCOPE = "hub:read";
+export const WRITE_SCOPE = "hub:write";
+export const hasWrite = (scope: string) => scope.split(/\s+/).includes(WRITE_SCOPE);
 export const ACCESS_TTL_S = 60 * 60; // 1 hour
 const REFRESH_TTL_S = 30 * 24 * 60 * 60; // 30 days
 const CODE_TTL_S = 5 * 60;
@@ -21,14 +23,18 @@ export const sha256 = (v: string) => createHash("sha256").update(v).digest("hex"
 export const randomToken = () => randomBytes(32).toString("base64url");
 
 /** Public base URL of the Hub (e.g. https://app.marketingwithdbs.com), from APP_URL. */
-export function baseUrl(req?: Request) {
+export function baseUrl(req?: Request | Headers) {
   const env = process.env.APP_URL?.replace(/\/+$/, "");
   if (env) return env;
   if (!req) throw new Error("APP_URL is not set.");
-  const u = new URL(req.url);
-  return `${u.protocol}//${u.host}`;
+  // Self-hosted without APP_URL: use what the reverse proxy forwarded (nginx sets Host and X-Forwarded-Proto).
+  const h = req instanceof Headers ? req : req.headers;
+  const host = (h.get("x-forwarded-host") ?? h.get("host") ?? (req instanceof Request ? new URL(req.url).host : "")).split(",")[0].trim();
+  const proto = (h.get("x-forwarded-proto") ?? (req instanceof Request ? new URL(req.url).protocol.replace(":", "") : "https")).split(",")[0].trim();
+  if (!/^[A-Za-z0-9.-]+(:\d+)?$/.test(host)) throw new Error("Cannot work out this Hub's address. Set APP_URL.");
+  return `${proto === "http" ? "http" : "https"}://${host}`;
 }
-export const mcpUrl = (req?: Request) => `${baseUrl(req)}/api/mcp`;
+export const mcpUrl = (req?: Request | Headers) => `${baseUrl(req)}/api/mcp`;
 
 const HOSTED = ["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"];
 /** Claude's hosted callback, or a loopback callback on any port (Claude Code). Nothing else. */
@@ -134,15 +140,23 @@ export async function authenticate(req: Request) {
   const user = await db.query.users.findFirst({ where: eq(users.id, t.userId) });
   if (!user?.active || !isRole(user.role)) return null;
   if (!t.lastUsedAt || Date.now() - t.lastUsedAt.getTime() > 5 * 60000) await db.update(oauthTokens).set({ lastUsedAt: new Date() }).where(eq(oauthTokens.id, t.id));
-  return { userId: user.id, email: user.email, role: user.role, tokenId: t.id, clientName: t.clientName };
+  return { userId: user.id, email: user.email, role: user.role, tokenId: t.id, clientName: t.clientName, scope: t.scope, name: user.name ?? user.email };
 }
 
 /** Active Claude connections (one row per refresh chain head). */
 export const activeConnections = () =>
-  db.select({ id: oauthTokens.id, clientName: oauthTokens.clientName, userId: oauthTokens.userId, email: users.email, createdAt: oauthTokens.createdAt, lastUsedAt: oauthTokens.lastUsedAt, refreshExpiresAt: oauthTokens.refreshExpiresAt })
+  db.select({ id: oauthTokens.id, clientName: oauthTokens.clientName, scope: oauthTokens.scope, userId: oauthTokens.userId, email: users.email, createdAt: oauthTokens.createdAt, lastUsedAt: oauthTokens.lastUsedAt, refreshExpiresAt: oauthTokens.refreshExpiresAt })
     .from(oauthTokens).innerJoin(users, eq(users.id, oauthTokens.userId)).where(and(isNull(oauthTokens.revokedAt), gt(oauthTokens.refreshExpiresAt, new Date())));
 
 export async function revokeToken(id: string) { await db.update(oauthTokens).set({ revokedAt: new Date() }).where(eq(oauthTokens.id, id)); }
 export async function revokeAllForUser(userId: string) { await db.update(oauthTokens).set({ revokedAt: new Date() }).where(and(eq(oauthTokens.userId, userId), isNull(oauthTokens.revokedAt))); }
 /** Housekeeping: drop rows that can no longer be used. */
 export const pruneTokens = () => db.delete(oauthTokens).where(or(lt(oauthTokens.refreshExpiresAt, new Date()), lt(oauthTokens.revokedAt, new Date(Date.now() - 7 * 86400000))));
+
+/** Agency switch for changes through Claude: off (read only), drafts, or drafts + approvals. */
+export type ClaudeWriteMode = "off" | "drafts" | "approve";
+export async function getWriteMode(): Promise<ClaudeWriteMode> {
+  const { getSetting } = await import("./settings");
+  const v = await getSetting("claude_write_mode");
+  return v === "drafts" || v === "approve" ? v : "off";
+}
