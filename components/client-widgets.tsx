@@ -4,7 +4,7 @@ import {Select} from "@/components/select";
 
 import Link from "@/components/client-link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useTransition } from "react";
+import { useTransition, useRef, useEffect } from "react";
 import { useAllowed } from "./permissions";
 import type { Permission } from "@/lib/permissions";
 import { useFormStatus } from "react-dom";
@@ -23,6 +23,7 @@ import {
   Loader2,
   ChevronDown,
   Inbox,
+  MoreHorizontal,
 } from "lucide-react";
 import { CHANNELS, menuItems, activeMenuHref } from "@/lib/channel-navigation";
 import { channelOffered, type ServiceId } from "@/lib/client-services";
@@ -103,7 +104,7 @@ export function SubmitButton({
   );
 }
 
-export function ClientSwitcher({ clients, selected }: { clients: { id: string; name: string }[]; selected: string | null }) {
+export function ClientSwitcher({ clients, selected, compact = false }: { clients: { id: string; name: string }[]; selected: string | null; compact?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
@@ -129,8 +130,8 @@ export function ClientSwitcher({ clients, selected }: { clients: { id: string; n
   }
 
   return (
-    <div className="client-switcher">
-      <label className="mb-1 block px-2 text-[11px] font-medium uppercase tracking-wide text-gray-500">Client workspace</label>
+    <div className={compact ? "client-switcher-compact" : "client-switcher"}>
+      {!compact && <label className="mb-1 block px-2 text-[11px] font-medium uppercase tracking-wide text-gray-500">Client workspace</label>}
       <div className="relative">
         <Select
           searchable menuLabel="Switch workspace"
@@ -152,4 +153,33 @@ export function ClientSwitcher({ clients, selected }: { clients: { id: string; n
       </div>
     </div>
   );
+}
+
+/** Phones and tablets: bottom tab bar with the main areas; "More" opens the full menu. */
+export function MobileTabBar({ counts, services, onMore, moreOpen }: { counts: Record<string, number>; services?: ServiceId[] | null; onMore: () => void; moreOpen: boolean }) {
+  const pathname = usePathname();
+  const tabs = [
+    { href: "/dashboard", label: "Home", icon: LayoutDashboard, show: true },
+    { href: "/inbox", label: "Inbox", icon: Inbox, show: true },
+    ...CHANNELS.map((c) => ({ href: c.root, label: c.key === "social" ? "Social" : c.label, icon: CHANNEL_ICONS[c.key], show: !services || channelOffered(services, c.key) })),
+  ].filter((t) => t.show);
+  const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
+  return <nav aria-label="Main sections" className="mobile-tabbar no-print">
+    {tabs.map(({ href, label, icon: Icon }) => { const active = isActive(href), n = counts[href] ?? 0; return <Link key={href} href={href} aria-current={active ? "page" : undefined} className="mobile-tab"><span className="mobile-tab-icon"><Icon size={21} strokeWidth={active ? 2.3 : 1.9} />{n > 0 && <span className="mobile-tab-badge">{n > 99 ? "99+" : n}</span>}</span><span>{label}</span></Link>; })}
+    <button type="button" className="mobile-tab" aria-expanded={moreOpen} aria-controls="hub-navigation" onClick={onMore}><span className="mobile-tab-icon"><MoreHorizontal size={21} /></span><span>More</span></button>
+  </nav>;
+}
+
+/** Phones and tablets: the current channel's pages as a scrollable row of tabs under the top bar. */
+export function ChannelTabs({ counts, services }: { counts: Record<string, number>; services?: ServiceId[] | null }) {
+  const pathname = usePathname();
+  const channel = CHANNELS.find((c) => pathname === c.root || pathname.startsWith(c.root + "/"));
+  const ref = useRef<HTMLDivElement>(null);
+  const activeHref = channel ? activeMenuHref(channel.root, channel.items, pathname) : null;
+  useEffect(() => { ref.current?.querySelector<HTMLElement>("[aria-current=page]")?.scrollIntoView({ inline: "center", block: "nearest" }); }, [activeHref]);
+  if (!channel) return null;
+  const items = menuItems(channel).filter((i) => !services || channelOffered(services, channel.key, i.slug));
+  return <div ref={ref} className="channel-tabs no-print" role="navigation" aria-label={`${channel.label} pages`}>
+    {items.map((i) => { const href = `${channel.root}${i.slug ? `/${i.slug}` : ""}`, n = counts[href] ?? 0; return <Link key={href} href={href} aria-current={activeHref === href ? "page" : undefined} className="channel-tab">{i.label}{n > 0 && <span className="channel-tab-badge">{n}</span>}</Link>; })}
+  </div>;
 }
