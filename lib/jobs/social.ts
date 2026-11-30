@@ -10,8 +10,10 @@ import { blockerText, suggestSlot } from "../social-check";
 import { socialAutoOn } from "../social-settings";
 import { clientBestHour } from "../social-outcomes";
 import { publishToFacebook, publishToInstagram } from "../integrations/meta";
+import { publishToLinkedin } from "../integrations/linkedin";
+import { getLink } from "../client-integrations";
 
-export const PLATFORMS = ["facebook", "instagram"] as const;
+export const PLATFORMS = ["facebook", "instagram", "linkedin"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
 /** Fetch a page and reduce it to readable text for repurposing. */
@@ -138,6 +140,11 @@ export async function publishPost(post: SocialPost) {
 }
 
 async function publishOne(c: Client, platform: Platform, post: SocialPost) {
+  if (platform === "linkedin") {
+    const org = (await getLink(c.id, "linkedin"))?.config.orgId;
+    if (!org) throw new Error("No LinkedIn page linked to this client");
+    return publishToLinkedin(org, { text: post.content, link: post.link, imageUrl: post.imageUrl });
+  }
   if (platform === "facebook") {
     if (!c.facebookPageId) throw new Error("No Facebook Page ID on this client");
     return publishToFacebook(c.facebookPageId, { message: post.content, link: post.link, imageUrl: post.imageUrl });

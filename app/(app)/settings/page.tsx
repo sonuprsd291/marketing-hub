@@ -22,7 +22,8 @@ import {readUpdateStatus,readUpdateProgress} from "@/lib/updates";
 import {isActive} from "@/lib/update-progress";
 import {UpdateProgressCard} from "@/components/update-progress";
 import { saveBingSettings, testBingSettings, removeBingSettings } from "./bing-actions";
-import { getBingKey, getYoutubeKey } from "@/lib/service-config";
+import { getBingKey, getYoutubeKey, getLinkedinConfig } from "@/lib/service-config";
+import { saveLinkedinApp, disconnectLinkedin } from "./linkedin-actions";
 import { prettyDate } from "@/lib/dates";
 import { CopyText } from "@/components/channel-tools";
 import { activeConnections, baseUrl, getWriteMode, hasWrite } from "@/lib/oauth";
@@ -63,6 +64,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const googleOn=Boolean(google?.refreshToken),metaOn=Boolean(meta?.accessToken||process.env.META_ACCESS_TOKEN);
   const bingOn=tab==="connections"?Boolean(await getBingKey()):false;
   const ytOn=tab==="connections"?Boolean(await getYoutubeKey()):false;
+  const li=tab==="connections"?await getLinkedinConfig():{}, liApp=Boolean(li.clientId&&li.clientSecret), liOn=Boolean(li.accessToken);
   const hubBase=tab==="connections"?(()=>{try{return baseUrl(nextHeaders);}catch{return "";}})():"";
   const mcpEndpoint=`${hubBase}/api/mcp`;
   const claudeWrite=tab==="connections"?await getWriteMode():"off";
@@ -77,15 +79,16 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const adAccounts=metaDiscovery?.adAccounts??{},pages=metaDiscovery?.pages??{};
   return <div className="settings-page"><PageHeader title={selected.label} description={selected.description}/><Flash sp={sp}/>
 {tab==="connections"&&config&&<nav aria-label="Connections overview" className="conn-overview">{([
-  ["#settings-google","Google","Search Console · GA4 · Ads",googleOn?"on":"off",googleOn?"Connected":"Not connected"],
+  ["#settings-google","Google","Search Console · GA4 · Ads · Business Profile · Merchant",googleOn?"on":"off",googleOn?"Connected":"Not connected"],
   ["#settings-meta","Meta","Ads · Pages · Instagram",metaOn?(metaMissing.length?"warn":"on"):"off",metaOn?(metaMissing.length?`${metaMissing.length} permission${metaMissing.length===1?"":"s"} missing`:"Connected"):"Not connected"],
   ["#settings-bing","Bing","Webmaster Tools",bingOn?"on":"idle",bingOn?"Connected":"Optional"],
   ["#settings-youtube","YouTube","Social trends",ytOn?"on":"idle",ytOn?"Connected":"Optional"],
+  ["#linkedin","LinkedIn","Company pages",liOn?"on":"idle",liOn?"Connected":"Optional"],
   ["#settings-claude","Claude","Connector (MCP)",claudeConns.length?"on":"idle",claudeConns.length?`${claudeConns.length} connected`:"Not connected"],
 ] as const).map(([href,name,sub,state,label])=><a key={href} href={href} className="conn-tile"><span className={`conn-dot ${state==="on"?"is-on":state==="warn"?"is-warn":state==="off"?"is-off":""}`}/><span className="min-w-0 flex-1"><span className="flex items-center justify-between gap-2"><b>{name}</b><span className={`conn-tile-state ${state}`}>{label}</span></span><span className="block truncate text-xs text-slate-500">{sub}</span></span></a>)}</nav>}
 {tab==="connections"&&config&&<div className="grid gap-6 xl:grid-cols-2">        <Card id="settings-google" title="Google" actions={googleOn ? <Badge tone="green">Connected</Badge> : <Badge tone="amber">Not connected</Badge>}>
           <div className="space-y-4 text-sm">
-            <p className="text-gray-600">Search Console, Analytics (GA4) and Google Ads for all clients, through one agency Google account.</p>
+            <p className="text-gray-600">Search Console, Analytics (GA4), Google Ads, Business Profile and Merchant Center for all clients, through one agency Google account. Connected before December 2026? Reconnect once to allow Business Profile and Merchant Center.</p>
             {googleOn ? <div className="conn-status"><span className="conn-dot is-on"/><div className="min-w-0"><p className="font-medium text-slate-900">Signed in as {google?.accountLabel ?? "Google account"}</p><p className="text-xs text-slate-500">{assets ? `${assets.sites.length} Search Console sites · ${assets.properties.length} GA4 properties · ${assets.ads.length} Google Ads accounts` : "Choose properties per client below."}</p></div></div>
               : <div className="conn-status"><span className="conn-dot"/><p className="text-slate-700">{config.clientId && config.clientSecret ? "Credentials saved. Connect the agency Google account to start syncing." : "Step 1: save your Google Cloud OAuth credentials. Step 2: connect."}</p></div>}
             {config.clientId && config.clientSecret && <div className="flex flex-wrap gap-2">
@@ -164,6 +167,19 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
     <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary className="font-medium text-gray-800">How to get the key</summary><p className="mt-2">Google Cloud (same project as Google above) → APIs &amp; Services → Library → enable “YouTube Data API v3” → Credentials → Create credentials → API key. Restrict the key to YouTube Data API v3.</p></details>
     <form action={saveYoutubeSettings} className="flex flex-wrap items-end gap-3"><div className="min-w-72 flex-1"><Field label="API key"><PasswordInput name="apiKey" placeholder={ytOn?"Saved. Paste a new key to replace it":"AIza…"} /></Field></div><SubmitButton className="btn btn-primary" pendingText="Testing…">Save &amp; test</SubmitButton></form>
     {ytOn&&<form action={saveYoutubeSettings}><input type="hidden" name="remove" value="1"/><SubmitButton className="btn btn-sm" confirm="Remove the YouTube key?">Remove</SubmitButton></form>}
+  </div>
+</Card><Card id="linkedin" title="LinkedIn (company pages)" actions={liOn ? <Badge tone="green">Connected</Badge> : <Badge tone="gray">Optional</Badge>}>
+  <div className="space-y-3 text-sm">
+    <p className="text-gray-600">Page followers, post impressions, clicks and reactions per client, and posting to company pages from the Social planner. Pick each client&apos;s page in Client settings → Leads &amp; listings.</p>
+    {liOn&&<div className="conn-status"><span className="conn-dot is-on"/><p className="text-slate-700">Signed in · {li.name ?? "LinkedIn"}{li.refreshExpiresAt?` · renew by ${new Date(li.refreshExpiresAt).toLocaleDateString("en-IN",{dateStyle:"medium"})}`:li.expiresAt?` · expires ${new Date(li.expiresAt).toLocaleDateString("en-IN",{dateStyle:"medium"})}`:""}</p></div>}
+    <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600" open={!liApp}><summary className="font-medium text-gray-800">How to set it up (once)</summary><ol className="mt-2 list-decimal space-y-1 pl-4">
+      <li>linkedin.com/developers → Create app, linked to your agency&apos;s LinkedIn page.</li>
+      <li>Products tab → request <strong>Community Management API</strong> (LinkedIn reviews it; it needs a registered business).</li>
+      <li>Auth tab → add this redirect URL: <code className="break-all">{`${process.env.APP_URL || "http://localhost:3000"}/api/linkedin/callback`}</code></li>
+      <li>Paste the Client ID and Client Secret below, save, then Connect with a LinkedIn account that is an admin of the client pages.</li>
+    </ol></details>
+    <form action={saveLinkedinApp} className="grid gap-3 sm:grid-cols-2"><Field label="Client ID"><input name="clientId" defaultValue={li.clientId ?? ""} className="input" autoComplete="off"/></Field><Field label="Client Secret"><PasswordInput name="clientSecret" placeholder={liApp?"Saved. Paste a new one to replace it":""} autoComplete="new-password"/></Field><div className="sm:col-span-2"><SubmitButton permission="manage_settings" className="btn">Save app</SubmitButton></div></form>
+    <div className="flex flex-wrap gap-2">{liApp&&<a href="/api/linkedin/connect" className="btn btn-primary">{liOn?"Reconnect LinkedIn":"Connect LinkedIn"}</a>}{liOn&&<form action={disconnectLinkedin}><SubmitButton permission="manage_settings" className="btn" confirm="Sign out of LinkedIn? Syncing and LinkedIn posts stop until you reconnect.">Sign out</SubmitButton></form>}</div>
   </div>
 </Card></div></>}
 {tab==="connections"&&<h2 className="conn-section-title">Claude</h2>}

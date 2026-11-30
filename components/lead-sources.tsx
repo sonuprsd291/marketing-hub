@@ -6,7 +6,9 @@ import { merchantListAccounts, type MerchantAccount } from "@/lib/integrations/g
 import { prettyDate } from "@/lib/dates";
 import type { ExtraProvider } from "@/lib/db";
 import type { ServiceId } from "@/lib/client-services";
-import { saveSuiteLink, saveIndiamartLink, pullIndiamartNow, saveGbpLink, saveMerchantLink, removeClientLink, syncClientLink } from "@/app/(app)/clients/link-actions/actions";
+import { saveSuiteLink, saveIndiamartLink, pullIndiamartNow, saveGbpLink, saveMerchantLink, saveLinkedinLink, removeClientLink, syncClientLink } from "@/app/(app)/clients/link-actions/actions";
+import { linkedinOrganizations, type LinkedinOrg } from "@/lib/integrations/linkedin";
+import { getLinkedinConfig } from "@/lib/service-config";
 import { Card, Badge, Field } from "./ui";
 import { Select } from "./select";
 import { SubmitButton } from "./client-widgets";
@@ -19,13 +21,16 @@ import { PasswordInput } from "./password-input";
 export async function LeadSources({ clientId, change, services, ecommerce }: { clientId: string; change?: string; services: ServiceId[]; ecommerce: boolean }) {
   const links = new Map((await linksOf(clientId)).map((l) => [l.provider, l]));
   const pub = (p: ExtraProvider) => { const l = links.get(p); return l ? publicLink(l) : null; };
-  const suite = pub("dbs_suite"), im = pub("indiamart"), gbp = pub("gbp"), merchant = pub("merchant");
+  const suite = pub("dbs_suite"), im = pub("indiamart"), gbp = pub("gbp"), merchant = pub("merchant"), linkedin = pub("linkedin");
+  const liOn = Boolean((await getLinkedinConfig()).accessToken);
+  const pickLinkedin = liOn && (!linkedin || change === "linkedin");
   const suiteInbound = links.get("dbs_suite") ? !!suiteSecrets(links.get("dbs_suite")!).inboundKey : false;
   const google = !!(await getAgencyIntegration("google"))?.refreshToken;
 
   const pickGbp = google && (!gbp || change === "gbp"), pickMerchant = google && (!merchant || change === "merchant");
-  const [locations, accounts] = await Promise.all([
+  const [locations, orgs, accounts] = await Promise.all([
     pickGbp ? gbpListLocations().then((v) => ({ v, e: null as string | null })).catch((e) => ({ v: [] as GbpLocation[], e: e instanceof Error ? e.message : String(e) })) : null,
+    pickLinkedin ? linkedinOrganizations().then((v) => ({ v, e: null as string | null })).catch((e) => ({ v: [] as LinkedinOrg[], e: e instanceof Error ? e.message : String(e) })) : null,
     pickMerchant ? merchantListAccounts().then((v) => ({ v, e: null as string | null })).catch((e) => ({ v: [] as MerchantAccount[], e: e instanceof Error ? e.message : String(e) })) : null,
   ]);
   const id = <input type="hidden" name="clientId" value={clientId} />;
@@ -105,6 +110,21 @@ export async function LeadSources({ clientId, change, services, ecommerce }: { c
             <p className="text-xs text-gray-500">The first link registers this Hub&apos;s Google Cloud project with Merchant Center (Google requires it once; it needs Admin access and a verified website).</p>
           </form>}
       </Card>}
+
+      <Card title="LinkedIn company page" actions={<Status l={linkedin} />}>
+        {!liOn ? <p className="text-sm text-gray-600">Connect LinkedIn first in <a href="/settings?tab=connections#linkedin" className="link">Settings → Connections</a> (needs a LinkedIn app with the Community Management API).</p>
+          : linkedin && change !== "linkedin" ? <>
+          <p className="text-sm"><strong>{linkedin.config.name}</strong>{linkedin.config.followers && <span className="text-gray-500"> · {Number(linkedin.config.followers).toLocaleString("en-IN")} followers</span>}</p>
+          <p className="mt-1 text-xs text-gray-500">Post impressions, clicks and reactions sync daily. Tick LinkedIn when creating a post in the Social planner to publish here.</p>
+          <div className="mt-3 flex flex-wrap gap-2"><a href={changeHref("linkedin")} className="btn btn-sm">Change page</a>{linkedin.config.vanity && <a href={`https://www.linkedin.com/company/${linkedin.config.vanity}/`} target="_blank" rel="noreferrer" className="btn btn-sm">Open page ↗</a>}<form action={syncClientLink}>{id}<input type="hidden" name="provider" value="linkedin" /><SubmitButton permission="sync_data" className="btn btn-sm" pendingText="Syncing…">Sync now</SubmitButton></form><form action={removeClientLink}>{id}<input type="hidden" name="provider" value="linkedin" /><SubmitButton permission="manage_clients" className="btn btn-sm" confirm="Unlink this LinkedIn page?">Unlink</SubmitButton></form></div>
+          <Meta l={linkedin} />
+        </> : orgs?.e ? <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"><strong>Couldn&apos;t list LinkedIn pages.</strong> {orgs.e.slice(0, 300)}</div>
+          : !orgs?.v.length ? <p className="text-sm text-gray-600">The LinkedIn account connected in Settings isn&apos;t an admin of any company page. Ask the client to add it as a Super admin or Content admin (Page → Admin tools → Manage admins), then reload.</p> :
+          <form action={saveLinkedinLink} className="space-y-3">{id}
+            <Field label="Company page"><Select name="orgId" required searchable className="input" defaultValue={linkedin?.config.orgId ?? ""}><option value="">Choose…</option>{orgs.v.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</Select></Field>
+            <SubmitButton permission="manage_clients" className="btn-primary" pendingText="Linking…">Link page</SubmitButton>
+          </form>}
+      </Card>
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { syncStoreOrders } from "../site-connections";
 import { syncSuiteLeads } from "../crm-sync";
 import { syncGbp } from "../gbp";
 import { syncMerchant } from "../merchant";
+import { syncLinkedin } from "../linkedin";
 import { and, eq, sql } from "drizzle-orm";
 import { db, metricsDaily, keywordStats, pageStats, campaignStats, clients, type Client } from "../db";
 import { daysAgo } from "../dates";
@@ -266,6 +267,7 @@ export async function syncClient(c: Client): Promise<SyncResult[]> {
     ["business_suite", syncSuiteLeads],
     ["google_business", syncGbp],
     ["merchant_center", syncMerchant],
+    ["linkedin", syncLinkedin],
   ];
   const results: SyncResult[] = [];
   for (const [source, fn] of tasks) {

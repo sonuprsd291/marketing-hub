@@ -15,6 +15,8 @@ import { gbpListLocations } from "@/lib/integrations/google-business";
 import { syncMerchant } from "@/lib/merchant";
 import { merchantListAccounts, merchantSearch } from "@/lib/integrations/google-merchant";
 import { assertPublicUrl } from "@/lib/safe-fetch";
+import { linkedinOrganizations } from "@/lib/integrations/linkedin";
+import { syncLinkedin } from "@/lib/linkedin";
 
 const f = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const err = (e: unknown) => (e instanceof Error ? e.message.slice(0, 300) : "Failed");
@@ -123,6 +125,20 @@ export async function saveMerchantLink(fd: FormData) {
   done(fd, edit(id), msg);
 }
 
+export async function saveLinkedinLink(fd: FormData) {
+  await requirePermission("manage_clients");
+  let msg: Msg, id = f(fd, "clientId");
+  try {
+    const c = await client(fd); id = c.id;
+    const org = (await linkedinOrganizations()).find((o) => o.id === f(fd, "orgId"));
+    if (!org) throw new Error("Pick a page from the list.");
+    await saveLink(c.id, "linkedin", { orgId: org.id, name: org.name, ...(org.vanity ? { vanity: org.vanity } : {}) });
+    const synced = await syncLinkedin(c).catch((e) => `first sync failed: ${err(e)}`);
+    msg = { ok: `LinkedIn page linked: ${org.name}. ${synced ?? ""}` };
+  } catch (e) { msg = { error: `Not saved. ${err(e)}` }; }
+  done(fd, edit(id), msg);
+}
+
 // ── Shared ───────────────────────────────────────────────────────────────────
 const PROVIDERS: ExtraProvider[] = ["dbs_suite", "indiamart", "gbp", "merchant", "linkedin"];
 const LABEL: Record<ExtraProvider, string> = { dbs_suite: "Business Suite", indiamart: "IndiaMART", gbp: "Google Business Profile", merchant: "Merchant Center", linkedin: "LinkedIn page" };
@@ -140,8 +156,8 @@ export async function syncClientLink(fd: FormData) {
   let msg: Msg, id = f(fd, "clientId");
   try {
     const c = await client(fd); id = c.id;
-    const p = z.enum(["dbs_suite", "gbp", "merchant"]).parse(f(fd, "provider"));
-    const r = p === "dbs_suite" ? await syncSuiteLeads(c) : p === "gbp" ? await syncGbp(c) : await syncMerchant(c);
+    const p = z.enum(["dbs_suite", "gbp", "merchant", "linkedin"]).parse(f(fd, "provider"));
+    const r = p === "dbs_suite" ? await syncSuiteLeads(c) : p === "gbp" ? await syncGbp(c) : p === "merchant" ? await syncMerchant(c) : await syncLinkedin(c);
     msg = { ok: `${LABEL[p]}: ${r ?? "not connected"}` };
   } catch (e) { msg = { error: err(e) }; }
   done(fd, edit(id), msg);

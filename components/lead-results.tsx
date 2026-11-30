@@ -4,6 +4,7 @@ import { linksOf } from "@/lib/client-integrations";
 import { crmResults } from "@/lib/crm-sync";
 import { gbpSummary } from "@/lib/gbp";
 import { merchantSummary, STATUS_LABEL, issueLabel } from "@/lib/merchant";
+import { linkedinSummary } from "@/lib/linkedin";
 import { CHANNEL_LABEL, type Channel } from "@/lib/crm-attribution-math";
 import { money, num } from "@/lib/format";
 import { prettyRange } from "@/lib/dates";
@@ -17,13 +18,16 @@ const rate = (v: number | null) => (v === null ? "—" : `${Math.round(v * 100)}
  * Renders nothing for connections the client doesn't have.
  */
 export async function LeadResults({ client: c, range, prev }: { client: Client; range: Range; prev: Range }) {
-  const has = new Set((await linksOf(c.id)).map((l) => l.provider));
+  const links = await linksOf(c.id);
+  const has = new Set(links.map((l) => l.provider));
   const crm = has.has("dbs_suite") || has.has("indiamart");
-  if (!crm && !has.has("gbp") && !has.has("merchant")) return null;
-  const [leads, gbp, merchant] = await Promise.all([
+  if (!crm && !has.has("gbp") && !has.has("merchant") && !has.has("linkedin")) return null;
+  const li = links.find((l) => l.provider === "linkedin");
+  const [leads, gbp, merchant, linkedin] = await Promise.all([
     crm ? crmResults(c.id, range) : null,
     has.has("gbp") ? gbpSummary(c.id, range, prev) : null,
     has.has("merchant") ? merchantSummary(c.id, range, prev) : null,
+    li?.config.orgId ? linkedinSummary(c.id, range, prev) : null,
   ]);
   const m = (v: number) => money(v, c.currency);
   return (
@@ -73,6 +77,15 @@ export async function LeadResults({ client: c, range, prev }: { client: Client; 
             <a href={`https://merchants.google.com/mc/products/diagnostics`} target="_blank" rel="noreferrer" className="link mt-2 inline-block text-xs">Fix in Merchant Center ↗</a></div>}
         </Card>}
       </div>}
+
+      {linkedin && li && <Card title={`LinkedIn · ${li.config.name} · ${prettyRange(range)}`} actions={li.config.followers ? <span className="text-xs text-slate-500">{num(Number(li.config.followers))} followers</span> : undefined}>
+        {!linkedin.cur.days ? <p className="text-sm text-slate-500">No LinkedIn data for these dates yet.</p> : <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <Stat label="Impressions" value={num(linkedin.cur.impressions)} cur={linkedin.cur.impressions} prev={linkedin.old.impressions} />
+          <Stat label="Clicks" value={num(linkedin.cur.clicks)} cur={linkedin.cur.clicks} prev={linkedin.old.clicks} />
+          <Stat label="Reactions & comments" value={num(linkedin.cur.likes + linkedin.cur.comments)} cur={linkedin.cur.likes + linkedin.cur.comments} prev={linkedin.old.likes + linkedin.old.comments} hint={`${num(linkedin.cur.shares)} reposts`} />
+          <Stat label="Engagement rate" value={linkedin.engagementRate === null ? "—" : `${(linkedin.engagementRate * 100).toFixed(1)}%`} cur={linkedin.engagementRate ?? undefined} prev={linkedin.prevEngagementRate ?? undefined} hint="Clicks, reactions, comments, reposts ÷ impressions" />
+        </div>}
+      </Card>}
     </div>
   );
 }

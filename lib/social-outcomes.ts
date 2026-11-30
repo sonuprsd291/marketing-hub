@@ -31,6 +31,7 @@ export async function measureSocialOutcomes(now = new Date()) {
     for (const cp of due) {
       const bucket: Record<string, PostOutcome> = {};
       for (const platform of post.platforms as ("facebook" | "instagram")[]) {
+        if (platform !== "facebook" && platform !== "instagram") continue; // LinkedIn results come from the page's daily totals
         const id = (results[platform] as { id?: string } | undefined)?.id;
         if (!id) continue;
         try { bucket[platform] = { at: now.toISOString(), ...(await metaPostEngagement(platform, id, c.facebookPageId)) }; }

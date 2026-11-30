@@ -250,3 +250,17 @@ export async function merchantCenter(c: Client, a: { days?: number; start?: stri
     worstAffected: s.problemProducts.slice(0, 10).map((p) => ({ offerId: p.offerId, title: p.title, status: STATUS_LABEL[p.status ?? ""] ?? p.status, clicks30d: p.clicks30, issues: p.issues.map((i) => issueLabel(i.code)) })),
   };
 }
+
+export async function linkedinPage(c: Client, a: { days?: number; start?: string; end?: string }) {
+  const { linkedinSummary } = await import("./linkedin");
+  const { getLink } = await import("./client-integrations");
+  const link = await getLink(c.id, "linkedin");
+  if (!link?.config.orgId) throw new ToolError(`${c.name} has no LinkedIn page linked (Client settings → Leads & listings).`);
+  const r = range(a);
+  const s = await linkedinSummary(c.id, r, { start: r.prevStart, end: r.prevEnd });
+  return {
+    client: c.name, page: link.config.name, followers: link.config.followers ? Number(link.config.followers) : null, range: { start: r.start, end: r.end },
+    current: s.cur, previous: s.old, change: { impressions: pct(s.cur.impressions, s.old.impressions), clicks: pct(s.cur.clicks, s.old.clicks) },
+    engagementRatePct: s.engagementRate === null ? null : r2(s.engagementRate * 100), previousEngagementRatePct: s.prevEngagementRate === null ? null : r2(s.prevEngagementRate * 100),
+  };
+}

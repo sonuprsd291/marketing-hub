@@ -148,6 +148,13 @@
       "when": 1796062894168,
       "tag": "0020_lead_sources_gbp_merchant",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796063789251,
+      "tag": "0021_linkedin_daily",
+      "breakpoints": true
     }
   ]
 }

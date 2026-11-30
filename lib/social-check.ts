@@ -3,9 +3,9 @@ import { riskyClaims } from "./ad-copy-check";
 /** Pure pre-publish checks for one social post. "block" stops scheduling or publishing; "warn" is advice. */
 export type PostIssue = { level: "block" | "warn"; code: string; message: string };
 export type PostInput = { content: string; platforms: string[]; imageUrl?: string | null; link?: string | null };
-export type PostContext = { facebookPageId?: string | null; instagramAccountId?: string | null; banned?: string[] };
+export type PostContext = { facebookPageId?: string | null; instagramAccountId?: string | null; linkedinOrgId?: string | null; banned?: string[] };
 
-const LIMITS: Record<string, number> = { facebook: 63206, instagram: 2200 };
+const LIMITS: Record<string, number> = { facebook: 63206, instagram: 2200, linkedin: 3000 };
 const MAX_HASHTAGS = 30;
 
 export function parseBanned(raw: string | null | undefined): string[] {
@@ -26,6 +26,7 @@ export function checkPost(post: PostInput, ctx: PostContext = {}): PostIssue[] {
     if ((text.match(/#\w+/g) ?? []).length > MAX_HASHTAGS) add("block", "hashtags", `Instagram allows at most ${MAX_HASHTAGS} hashtags`);
     if (!ctx.instagramAccountId) add("block", "no_instagram", "No Instagram account connected for this client");
   }
+  if (post.platforms.includes("linkedin") && !ctx.linkedinOrgId) add("block", "no_linkedin", "No LinkedIn page linked for this client (Client settings → Leads & listings)");
   if (post.platforms.includes("facebook") && !ctx.facebookPageId) add("block", "no_facebook", "No Facebook Page connected for this client");
   if (post.imageUrl && !/^https:\/\//i.test(post.imageUrl)) add("block", "image_url", "Image URL must be a public https link");
   if (post.link && !/^https?:\/\/[^\s/]+\.[^\s/]+/i.test(post.link)) add("block", "bad_link", "Link is not a valid web address");

@@ -28,7 +28,7 @@ export const AI_PRESETS: Record<AiPreset, { label: string; baseUrl: string; mode
 export const isLocalUrl = (url: string) => { try { return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname); } catch { return false; } };
 export const presetFor = (baseUrl: string): AiPreset => (Object.entries(AI_PRESETS).find(([k, v]) => k !== "custom" && v.baseUrl && baseUrl.replace(/\/+$/, "").startsWith(v.baseUrl.replace(/\/+$/, "")))?.[0] as AiPreset | undefined) ?? "custom";
 
-type Service = "ai" | "email" | "bing" | "youtube";
+type Service = "ai" | "email" | "bing" | "youtube" | "linkedin";
 function encryptionKey(service: Service) {
   const secret = process.env.AUTH_SECRET;
   if (!secret || secret.length < 32) throw new Error("AUTH_SECRET must contain at least 32 characters to save credentials.");
@@ -45,7 +45,7 @@ async function read<T>(service: Service): Promise<Partial<T>> {
   return JSON.parse(Buffer.concat([decipher.update(Buffer.from(body, "base64")), decipher.final()]).toString("utf8"));
 }
 
-async function write(service: Service, config: AiConfig | AiStore | EmailConfig | BingConfig | { apiKey: string }) {
+async function write(service: Service, config: AiConfig | AiStore | EmailConfig | BingConfig | { apiKey: string } | LinkedinConfig) {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", encryptionKey(service), iv);
   const body = Buffer.concat([cipher.update(JSON.stringify(config), "utf8"), cipher.final()]);
@@ -105,3 +105,11 @@ export async function getYoutubeKey(): Promise<string> {
   try { return (await read<{ apiKey: string }>("youtube")).apiKey ?? process.env.YOUTUBE_API_KEY ?? ""; } catch { return process.env.YOUTUBE_API_KEY ?? ""; }
 }
 export async function saveYoutubeKey(apiKey: string) { await write("youtube", { apiKey }); }
+
+/** LinkedIn app (Community Management API) and the agency's sign-in, all encrypted together. */
+export type LinkedinConfig = { clientId?: string; clientSecret?: string; accessToken?: string; refreshToken?: string; expiresAt?: string; refreshExpiresAt?: string; name?: string };
+export async function getLinkedinConfig(): Promise<LinkedinConfig> {
+  try { return await read<LinkedinConfig>("linkedin"); } catch { return {}; }
+}
+export async function saveLinkedinConfig(patch: LinkedinConfig) { await write("linkedin", { ...(await getLinkedinConfig()), ...patch }); }
+export async function clearLinkedinSignIn() { const c = await getLinkedinConfig(); await write("linkedin", { clientId: c.clientId, clientSecret: c.clientSecret }); }

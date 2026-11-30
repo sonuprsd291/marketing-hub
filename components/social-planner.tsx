@@ -169,8 +169,8 @@ function PlatformChecks({ selected }: { selected: string[] }) {
   return (
     <div>
       <span className="label">Platforms</span>
-      <div className="flex gap-4 pt-1.5 text-sm">
-        {(["facebook", "instagram"] as const).map((p) => (
+      <div className="flex flex-wrap gap-4 pt-1.5 text-sm">
+        {(["facebook", "instagram", "linkedin"] as const).map((p) => (
           <label key={p} className="flex items-center gap-1.5 capitalize">
             <input type="checkbox" name="platforms" value={p} defaultChecked={selected.includes(p)} className="size-4 rounded border-gray-300" /> {p}
           </label>

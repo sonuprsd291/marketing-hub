@@ -52,3 +52,13 @@ test("IndiaMART times are IST in its own format", async () => {
   assert.equal(imTime(new Date("2026-11-30T18:31:05Z")), "01-12-202600:01:05");
   assert.equal(fromImTime("2026-12-01 00:01:05").toISOString(), "2026-11-30T18:31:05.000Z");
 });
+
+test("LinkedIn posts need a linked page and fit 3,000 characters; hashtags use LinkedIn's format", async () => {
+  const { checkPost } = await import("../lib/social-check.ts");
+  const codes = (p, ctx) => checkPost(p, ctx).map((i) => i.code);
+  assert.ok(codes({ content: "Hi", platforms: ["linkedin"] }, {}).includes("no_linkedin"));
+  assert.ok(!codes({ content: "Hi", platforms: ["linkedin"] }, { linkedinOrgId: "1" }).includes("no_linkedin"));
+  assert.ok(codes({ content: "x".repeat(3001), platforms: ["linkedin"] }, { linkedinOrgId: "1" }).includes("too_long"));
+  const { linkedinText } = await import("../lib/integrations/linkedin.ts");
+  assert.equal(linkedinText("Eco (paper) bottles #Kerala_Ban"), "Eco \\(paper\\) bottles {hashtag|\\#|Kerala_Ban}");
+});

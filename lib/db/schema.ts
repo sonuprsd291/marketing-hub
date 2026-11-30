@@ -724,3 +724,15 @@ export const merchantProducts = pgTable("merchant_products", {
   fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.clientId, t.offerId] })]);
 export type MerchantProduct = typeof merchantProducts.$inferSelect;
+
+/** LinkedIn company page: daily totals for the page's posts. */
+export const linkedinDaily = pgTable("linkedin_daily", {
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  date: date("date").notNull(),
+  impressions: integer("impressions").notNull().default(0),
+  uniqueImpressions: integer("unique_impressions").notNull().default(0),
+  clicks: integer("clicks").notNull().default(0),
+  likes: integer("likes").notNull().default(0),
+  comments: integer("comments").notNull().default(0),
+  shares: integer("shares").notNull().default(0),
+}, (t) => [primaryKey({ columns: [t.clientId, t.date] })]);
