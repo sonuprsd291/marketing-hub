@@ -13,15 +13,18 @@ import { PROFILE_FIELDS, profileProgress, type BusinessProfile } from "@/lib/bus
 import { SERVICES, servicesOf, sectionAllowed, type ServiceId } from "@/lib/client-services";
 import { Card, Field } from "./ui";
 import { SubmitButton } from "./client-widgets";
+import { WizardMatchPanel } from "./wizard-match-panel";
+import type { MatchAssets, MatchSlot } from "@/lib/client-match-rules";
 
 const steps = ["Business", "Marketing profile", "Reporting", "Connections", "Review"];
 const LAST = steps.length - 1;
 const icons = {store: Store, target: Target, map: MapPin, briefcase: BriefcaseBusiness};
-export function ClientOnboarding({client: c, assets}: {client?: Client; assets: Awaited<ReturnType<typeof googleAssets>>}) {
+export function ClientOnboarding({client: c, assets, match}: {client?: Client; assets: Awaited<ReturnType<typeof googleAssets>>; match?: {assets: MatchAssets; taken: Partial<Record<MatchSlot, string[]>>} | null}) {
   const [step, setStep] = useState(0);
   const [business, setBusiness] = useState<BusinessType>(c?.businessType ?? "lead_gen");
   const [reporting, setReporting] = useState<ReportingConfig>(reportingFor(c ?? {}));
   const [review, setReview] = useState<Record<string, string>>({});
+  const [snap, setSnap] = useState<{ values: Record<string, string>; n: number } | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const th = c?.thresholds ?? {};
@@ -38,6 +41,7 @@ export function ClientOnboarding({client: c, assets}: {client?: Client; assets: 
       if (invalid) { invalid.reportValidity(); return; }
       if (step === 2 && !sections.length) return;
     }
+    if (next === 3 && form.current) setSnap({ values: Object.fromEntries([...new FormData(form.current)].map(([k,v])=>[k,String(v)])), n: (snap?.n ?? 0) + 1 });
     if (next === LAST && form.current) setReview(Object.fromEntries([...new FormData(form.current)].map(([k,v])=>[k,String(v)])));
     setStep(next);
     requestAnimationFrame(() => heading.current?.focus());
@@ -97,6 +101,7 @@ export function ClientOnboarding({client: c, assets}: {client?: Client; assets: 
       {edit&&<SectionHead title="Analytics & ads" desc="Search Console, GA4, ad accounts and social profiles."/>}
       <Card title="Measurement & channels"><p className="mb-5 text-sm text-slate-500">Search your agency’s connected accounts, or type a property / account ID and choose “Use” to enter it manually. Leave a channel unconnected to set it up later.</p>
         {assets?.errors.length?<p className="mb-3 text-xs text-amber-700">Some account lists are unavailable. You can enter an ID manually or refresh accounts in Settings.</p>:null}
+        {!edit&&match&&snap&&step===3&&<div className="mb-5"><WizardMatchPanel key={snap.n} form={form} values={snap.values} assets={match.assets} taken={match.taken} services={services}/></div>}
         <div className="grid gap-4 sm:grid-cols-2">
           <div hidden={!has("seo")}><Field label="Search Console property"><Select aria-label="Search Console property" allowCustom searchable name="gscSiteUrl" defaultValue={c?.gscSiteUrl??""}><option value="">Not connected</option>{assets?.sites.map(x=><option key={x.siteUrl} value={x.siteUrl}>{x.siteUrl} · {x.permissionLevel}</option>)}</Select></Field></div>
           <Field label="GA4 property ID" hint={business==="ecommerce"?"Enable purchase tracking in this property for ecommerce metrics.":"Google Analytics property number"}><Select aria-label="GA4 property ID" allowCustom searchable name="ga4PropertyId" defaultValue={c?.ga4PropertyId??""}><option value="">Not connected</option>{assets?.properties.map(x=><option key={x.id} value={x.id}>{x.name} · {x.id}</option>)}</Select></Field>

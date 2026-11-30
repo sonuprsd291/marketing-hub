@@ -34,13 +34,13 @@ async function openSlots(c: Client): Promise<{ open: MatchSlot[]; linked: Set<Ma
   return { open: needed.filter(([s, need]) => need && !linked.has(s)).map(([s]) => s), linked };
 }
 
-/** Asset ids already linked to other clients, per slot. */
-async function takenElsewhere(clientId: string) {
+/** Asset ids already linked to other clients (all clients when `clientId` is omitted), per slot. */
+export async function takenElsewhere(clientId?: string) {
   const taken: Partial<Record<MatchSlot, Set<string>>> = {};
   const add = (s: MatchSlot, v: string | null | undefined) => { if (v) (taken[s] ??= new Set()).add(v); };
-  const others = await db.select({ gsc: clients.gscSiteUrl, ga4: clients.ga4PropertyId, google_ads: clients.googleAdsCustomerId, meta_ads: clients.metaAdAccountId, facebook: clients.facebookPageId, instagram: clients.instagramAccountId }).from(clients).where(ne(clients.id, clientId));
+  const others = await db.select({ gsc: clients.gscSiteUrl, ga4: clients.ga4PropertyId, google_ads: clients.googleAdsCustomerId, meta_ads: clients.metaAdAccountId, facebook: clients.facebookPageId, instagram: clients.instagramAccountId }).from(clients).where(clientId ? ne(clients.id, clientId) : undefined);
   for (const o of others) for (const s of Object.keys(COLUMN) as ColumnSlot[]) add(s, o[s]);
-  for (const l of await db.select().from(clientIntegrations).where(ne(clientIntegrations.clientId, clientId))) {
+  for (const l of await db.select().from(clientIntegrations).where(clientId ? ne(clientIntegrations.clientId, clientId) : undefined)) {
     if (l.provider === "gbp") add("gbp", l.config.location);
     if (l.provider === "merchant") add("merchant", l.config.accountId);
     if (l.provider === "linkedin") add("linkedin", l.config.orgId);
