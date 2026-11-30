@@ -8,7 +8,7 @@ import {aiJson,brandContext} from './ai';
 import {seoForRange} from './range-details';
 import {articleToHtml} from './article-html';
 import {sendArticle} from './site-connections';
-import {CONTENT_STANDARD,articleOutput,articleQuality,automationDue,internalUrls,localDay,monday,restrictLinks,shiftDay,scheduledInstant,editorialError} from './editorial-policy';
+import {ARTICLE_MIN_CHARS,CONTENT_STANDARD,articleDraft,articleOutput,articleQuality,automationDue,internalUrls,localDay,monday,restrictLinks,shiftDay,scheduledInstant,editorialError} from './editorial-policy';
 import {runCtrAutomation} from './ctr-automation';
 import {gscQuery} from './integrations/google';
 import {findCoverage,coveredQueries,type PageQuery} from './cannibalization';
@@ -53,16 +53,18 @@ export async function generateEditorial(id:string,clientId:string){
  const linkChoices=evidence.urls.map(url=>({url,about:tokens(decodeURIComponent(new URL(url).pathname)).join(' ')||'home'}));
  const input={business:brandContext(c),businessType:c.businessType,title:entry.title,primaryKeyword:entry.keywords[0]??null,keywords:entry.keywords,brief:entry.brief,internalLinkChoices:linkChoices,evidence:entry.data.evidence};
  const began=Date.now();
- let result=articleOutput.parse(await aiJson(ARTICLE_PROMPT,JSON.stringify(input),7000,{timeoutMs:240000,jsonSchema:z.toJSONSchema(articleOutput)}));
+ let result=articleDraft.parse(await aiJson(ARTICLE_PROMPT,JSON.stringify(input),7000,{timeoutMs:240000,jsonSchema:z.toJSONSchema(articleOutput)}));
  let quality=articleQuality(result.article),revised=false;
- // One corrective pass when the draft is thin or generic. Skipped when the first call was slow, to stay inside the cron time budget.
- if(quality.blocking&&Date.now()-began<110000){
+ // One corrective pass when the draft is short, thin or generic. Skipped when the first call was slow (to stay inside the cron time budget), unless the draft is too short to save at all.
+ const unusable=()=>result.article.trim().length<ARTICLE_MIN_CHARS;
+ if(quality.blocking&&(Date.now()-began<110000||unusable())){
  try{
- const second=articleOutput.parse(await aiJson(ARTICLE_PROMPT,JSON.stringify({...input,revise:{problems:quality.problems,previousArticle:result.article}}),7000,{timeoutMs:150000,jsonSchema:z.toJSONSchema(articleOutput)}));
+ const second=articleDraft.parse(await aiJson(ARTICLE_PROMPT,JSON.stringify({...input,revise:{problems:quality.problems,previousArticle:result.article}}),7000,{timeoutMs:150000,jsonSchema:z.toJSONSchema(articleOutput)}));
  const q2=articleQuality(second.article);
- if(q2.problems.length<=quality.problems.length&&q2.words>=quality.words){result=second;quality=q2;revised=true;}
+ if((unusable()&&second.article.trim().length>=ARTICLE_MIN_CHARS)||(q2.problems.length<=quality.problems.length&&q2.words>=quality.words)){result=second;quality=q2;revised=true;}
  }catch{/* keep the first draft; the checks below still show its problems */}
  }
+ if(unusable())throw new Error('ARTICLE_TOO_SHORT');
 
  const article=restrictLinks(result.article,evidence.urls);
  const fullReview={...review,matches:[...new Map([...review.matches,...contentMatches(result.title,entry.keywords,article,inventory.articles)].map(m=>[m.url,m])).values()]};

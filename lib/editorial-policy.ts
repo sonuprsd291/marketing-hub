@@ -51,6 +51,10 @@ export function restrictLinks(markdown:string,allowed:string[]){
  return markdown.replace(/!?\[([^\]]*)\]\(([^\s)]+)(?:\s+"[^"]*")?\)/g,(_whole,label:string,url:string)=>safe.has(url)?`[${label}](${url})`:label);
 }
 export const articleOutput=z.object({title:z.string().min(5).max(180),seoTitle:z.string().min(5).max(90),metaDescription:z.string().min(20).max(200),slug:z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(180),article:z.string().min(6000).max(60000),factsNeeded:z.array(z.string().min(3).max(160)).max(8).optional()});
+/** Shortest article ever saved (after the corrective pass) and the length a full draft should reach. */
+export const ARTICLE_MIN_CHARS=1200,ARTICLE_TARGET_CHARS=6000;
+/** Parses the AI reply without a length floor, so a short draft reaches the corrective pass instead of failing. */
+export const articleDraft=articleOutput.extend({article:z.string().min(1).max(60000)});
 const GENERIC_HEADING=/^(introduction|overview|conclusion|summary|final thoughts?|benefits|tips|key points|background|getting started|understanding .{0,30}|everything you need to know.*|what is .{0,3})$/i;
 /** H2/H3 headings that say nothing specific about the topic. */
 export function genericHeadings(article:string){
@@ -73,7 +77,9 @@ export function articleQuality(article:string){
  if(fillerCount>=5)problems.push(`Generic filler wording (${filler.slice(0,6).join(', ')}); rewrite those sentences with concrete facts.`);
  if(ratingOnly)problems.push('The table only rates items High/Medium/Low; replace it with real values such as typical ranges, minimums, lead times or specifications.');
  if(numbers<8)problems.push(`Only ${numbers} numbers or ranges in the whole article; add typical quantities, ranges, durations and named standards (mark unsure ones [VERIFY]).`);
- return {words,filler,fillerCount,ratingOnly,numbers,problems,blocking:words<1000||fillerCount>=8||ratingOnly};
+ const short=article.length<ARTICLE_TARGET_CHARS;
+ if(short&&words>=1300)problems.push(`Only ${article.length.toLocaleString()} characters; the article needs at least ${ARTICLE_TARGET_CHARS.toLocaleString()}.`);
+ return {words,filler,fillerCount,ratingOnly,numbers,short,problems,blocking:short||words<1000||fillerCount>=8||ratingOnly};
 }
 export function articleChecks(article:string,keyword:string,metaDescription:string){
  const words=article.split(/\s+/).filter(Boolean).length;
@@ -99,6 +105,7 @@ export function editorialError(error:unknown){
  const e=error as {name?:string;message?:string};
  if(e?.message==='DUPLICATE_CHECK_INCOMPLETE')return 'The published-article or search-intent check is incomplete. Refresh the website inventory and retry the duplicate check before creating a new article.';
  if(e?.message==='EXISTING_ARTICLE_OVERLAP')return 'This article uses an existing published title or substantially copies published text. Change the title or rewrite the copied sections; related subjects and shared keywords are allowed.';
+ if(e?.message==='ARTICLE_TOO_SHORT')return 'The AI wrote an article that was too short, even after a second attempt. Try again, add more detail to the brief, or choose a stronger model in Settings → AI.';
  if(e?.name==='TimeoutError'||e?.name==='AbortError')return 'The AI model took too long to respond. Try again, or choose a faster model in Settings → AI.';
  if(e?.message==='AI_OUTPUT_TRUNCATED')return 'The AI response stopped before it was complete. Try again with a shorter brief, or choose a model with a larger output limit.';
  if(e?.name==='SyntaxError'||e?.name==='ZodError')return 'The AI returned an unexpected response format. Please retry; if it continues, choose a model that supports structured JSON output in Settings → AI.';

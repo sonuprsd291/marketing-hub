@@ -15,7 +15,7 @@ test("thin generic article fails the right checks", () => {
   for (const l of ["At least 1,000 words", "Specific headings (no generic ones)", "Comparison table", "FAQ section for answer engines", "3+ internal links"]) assert.ok(failed.includes(l), l);
 });
 
-import { articleQuality } from "../lib/editorial-policy.ts";
+import { articleQuality, articleDraft, articleOutput, ARTICLE_MIN_CHARS } from "../lib/editorial-policy.ts";
 test("the generic carton-water style article is flagged as thin and filler-heavy", () => {
   const generic = "Choosing the right partner is crucial. Ensure quality. Leverage white label solutions to elevate your brand. Ensure compliance. It is crucial to ensure capacity.\n\n| Criteria | Importance Level | Notes |\n|---|---|---|\n| Quality | High | Essential |\n| Capacity | Medium | Important |\n| Compliance | High | Legal |\n" + "word ".repeat(300);
   const q = articleQuality(generic);
@@ -26,4 +26,13 @@ test("the generic carton-water style article is flagged as thin and filler-heavy
 test("a specific article has no quality problems", () => {
   const specific = ("Minimum order is 10,000 cartons with a 3 week lead time after artwork approval of 200 ml packs. " + "word ".repeat(40) + "\n").repeat(40);
   assert.deepEqual(articleQuality(specific).problems, []);
+});
+test("a short draft parses for the corrective pass and is marked blocking", () => {
+  const draft = { title: "Useful guide", seoTitle: "Useful guide title", metaDescription: "A practical guide with useful facts.", slug: "useful-guide", article: "Short draft. ".repeat(60) };
+  assert.equal(articleDraft.safeParse(draft).success, true);
+  assert.equal(articleOutput.safeParse(draft).success, false);
+  const q = articleQuality(draft.article);
+  assert.equal(q.short, true);
+  assert.equal(q.blocking, true);
+  assert.equal(ARTICLE_MIN_CHARS, 1200);
 });
