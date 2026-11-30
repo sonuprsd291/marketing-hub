@@ -48,13 +48,13 @@ export async function saveSuiteLink(fd: FormData) {
     const prev = old ? suiteSecrets(old) : { token: null, inboundKey: null };
     const token = f(fd, "token") || (old?.config.url === url ? prev.token : null);
     const inboundKey = f(fd, "inboundKey") || (old?.config.url === url ? prev.inboundKey : null);
-    if (!token) throw new Error("Paste a personal token from the Business Suite (My account → AI assistants → New token, read access).");
-    if (!/^dbs_pat_/.test(token)) throw new Error("That isn't a Business Suite personal token (it starts with dbs_pat_).");
+    if (!token) throw new Error("Paste the Marketing Hub key from that client's Business Suite (CRM → Settings → Website & tracking → Marketing Hub → Create key).");
+    if (!/^dbs_(mh|pat)_/.test(token)) throw new Error("That isn't a Marketing Hub key (it starts with dbs_mh_).");
     const t = await testSuite(url, token);
     if (inboundKey) {
       const check = new URL("/api/leads/inbound", url); await assertPublicUrl(check);
       const r = await fetch(check, { headers: { "X-CRM-Key": inboundKey }, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15_000) });
-      if (!r.ok) throw new Error("The inbound key was refused. Copy it from the Business Suite: CRM → Settings → Website tracking.");
+      if (!r.ok) throw new Error("The inbound key was refused. Copy it from that Business Suite: CRM → Settings → Website & tracking.");
     }
     await saveLink(c.id, "dbs_suite", { url, ...(f(fd, "label") ? { label: f(fd, "label") } : {}) }, JSON.stringify({ token, inboundKey }));
     const synced = await syncSuiteLeads(c).catch((e) => `first sync failed: ${err(e)}`);

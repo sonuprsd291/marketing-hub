@@ -45,14 +45,14 @@ export async function LeadSources({ clientId, change, services, ecommerce }: { c
       </div>
 
       <Card title="DBS Business Suite (CRM)" actions={<Status l={suite} />}>
-        <p className="mb-4 text-sm text-gray-600">Shows which campaign, ad, keyword or WhatsApp ad brought each lead, and which became paying customers. Needs Business Suite version with the Marketing Hub feed (update it from Settings → Updates).</p>
+        <p className="mb-4 text-sm text-gray-600">This client&apos;s own Business Suite (each client runs its own copy). Shows which campaign, ad, keyword or WhatsApp ad brought each lead, and which became paying customers. If the key option is missing there, update that Suite first (Settings → Updates).</p>
         <form action={saveSuiteLink} className="grid gap-4 md:grid-cols-2">
           {id}
-          <Field label="Business Suite address"><input name="url" required defaultValue={suite?.config.url ?? ""} className="input" placeholder="https://crm.clientname.com" /></Field>
-          <Field label="Personal token (read access)" hint={suite ? "Leave blank to keep the saved one" : <>An admin creates it in the Suite: My account → AI assistants → New token. Starts with dbs_pat_</>}>
-            <PasswordInput name="token" autoComplete="new-password" className="input" placeholder="dbs_pat_…" />
+          <Field label="This client's Business Suite address"><input name="url" required defaultValue={suite?.config.url ?? ""} className="input" placeholder="https://crm.clientname.com" /></Field>
+          <Field label="Marketing Hub key" hint={suite ? "Leave blank to keep the saved one" : <>In that Suite, an admin opens CRM → Settings → Website &amp; tracking → Marketing Hub → Create key. Read-only, starts with dbs_mh_</>}>
+            <PasswordInput name="token" autoComplete="new-password" className="input" placeholder="dbs_mh_…" />
           </Field>
-          <Field label="Inbound key (optional)" hint={suiteInbound ? "Saved. Leave blank to keep it" : "Only to send IndiaMART enquiries into the CRM. CRM → Settings → Website tracking"}>
+          <Field label="Inbound key (optional)" hint={suiteInbound ? "Saved. Leave blank to keep it" : "Only to send IndiaMART enquiries into the CRM. Same page in that Suite: Website & tracking → API key"}>
             <PasswordInput name="inboundKey" autoComplete="new-password" className="input" placeholder="crm_…" />
           </Field>
           <div className="flex flex-wrap items-end gap-2">
