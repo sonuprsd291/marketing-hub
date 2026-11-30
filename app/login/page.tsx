@@ -5,8 +5,9 @@ import { SubmitButton } from "@/components/client-widgets";
 
 export const dynamic = "force-dynamic";
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
-  const { error, ok } = await searchParams;
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string; next?: string }> }) {
+  const { error, ok, next } = await searchParams;
+  const forClaude = typeof next === "string" && next.startsWith("/oauth/authorize?");
   return (
     <div className="login-bg flex min-h-screen flex-col items-center justify-center gap-6 px-4">
       <div className="flex items-center gap-3 text-white">
@@ -16,6 +17,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <form action={login} className="w-full max-w-sm rounded-2xl bg-white p-8 shadow-xl">
         <div className="page-eyebrow">Welcome back</div>
         <h1 className="mt-1 text-xl font-semibold">Sign in</h1>
+        {forClaude && <><input type="hidden" name="next" value={next} /><p className="mt-2 text-sm text-slate-600">Sign in to connect Claude to the Marketing Hub.</p></>}
         {ok && <p className="mt-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">{ok}</p>}
         {error && <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         <label className="mt-5 block">

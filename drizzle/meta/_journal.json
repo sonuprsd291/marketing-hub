@@ -134,6 +134,13 @@
       "when": 1795979508309,
       "tag": "0018_social_media",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796024956406,
+      "tag": "0019_oauth_mcp",
+      "breakpoints": true
     }
   ]
 }

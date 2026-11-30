@@ -19,11 +19,14 @@ async function hasValidToken(token: string | undefined) {
 
 export async function proxy(request: NextRequest) {
   if (!(await hasValidToken(request.cookies.get("mh_session")?.value))) {
-    return NextResponse.redirect(new URL("/login", request.url));
+    const login = new URL("/login", request.url);
+    // Claude connector consent: come back to it after signing in.
+    if (request.nextUrl.pathname === "/oauth/authorize") login.searchParams.set("next", `${request.nextUrl.pathname}${request.nextUrl.search}`);
+    return NextResponse.redirect(login);
   }
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/((?!login|forgot-password|reset-password|join|onboard|api/wp-plugin/update|api/wp-plugin/download|api/cron|api/media|_next/static|_next/image|favicon.ico|icon|apple-icon|manifest.webmanifest|icon-).*)"],
+  matcher: ["/((?!login|\\.well-known|api/mcp|api/oauth|forgot-password|reset-password|join|onboard|api/wp-plugin/update|api/wp-plugin/download|api/cron|api/media|_next/static|_next/image|favicon.ico|icon|apple-icon|manifest.webmanifest|icon-).*)"],
 };

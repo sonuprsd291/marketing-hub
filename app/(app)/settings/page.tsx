@@ -24,6 +24,9 @@ import {UpdateProgressCard} from "@/components/update-progress";
 import { saveBingSettings, testBingSettings, removeBingSettings } from "./bing-actions";
 import { getBingKey, getYoutubeKey } from "@/lib/service-config";
 import { prettyDate } from "@/lib/dates";
+import { CopyText } from "@/components/channel-tools";
+import { activeConnections } from "@/lib/oauth";
+import { revokeClaudeConnection } from "./claude/actions";
 import { checkMetaPermissions, missingPermissions, META_PERMISSIONS } from "@/lib/meta-permissions";
 import { saveYoutubeSettings } from "../social/idea-actions/actions";
 import { saveAiProvider, removeAiProvider, saveAiGlobal, testAiProvider, loadAiModels, testAiChain } from "./ai-actions";
@@ -59,6 +62,8 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const googleOn=Boolean(google?.refreshToken),metaOn=Boolean(meta?.accessToken||process.env.META_ACCESS_TOKEN);
   const bingOn=tab==="connections"?Boolean(await getBingKey()):false;
   const ytOn=tab==="connections"?Boolean(await getYoutubeKey()):false;
+  const mcpEndpoint=`${(process.env.APP_URL||"").replace(/\/+$/,"")}/api/mcp`;
+  const claudeConns=tab==="connections"?(await activeConnections()).filter(c=>c.userId===user.userId||hasPermission(user.role,"manage_settings")):[];
   const metaPerms=tab==="connections"&&metaOn?await checkMetaPermissions().catch(()=>null):null;
   const [config,ai,email]=await Promise.all([tab==="connections"?getGoogleConfig():null,tab==="ai"?getAiProviders():null,tab==="email"?getEmailConfig():null]);
   const aiModels:Record<string,string[]>=ai?Object.fromEntries(await Promise.all(ai.providers.map(async p=>[p.id,await cachedModels(p.id)]))):{};
@@ -145,6 +150,17 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
     <p className="text-gray-600">Adds Bing clicks and impressions to SEO. In Bing Webmaster Tools open Settings &gt; API access &gt; API Key &gt; Generate Key, then paste it here. Each client is matched automatically by its website, so the site must be verified in the same Bing account.</p>
     <form action={saveBingSettings} className="flex flex-wrap items-end gap-3"><div className="min-w-72 flex-1"><Field label="API key"><PasswordInput name="apiKey" placeholder={bingOn?"Saved. Paste a new key to replace it":"Paste API key"} /></Field></div><SubmitButton className="btn btn-primary" pendingText="Checking…">{bingOn?"Replace key":"Connect"}</SubmitButton></form>
     {bingOn&&<div className="flex gap-2"><form action={testBingSettings}><SubmitButton className="btn btn-sm" pendingText="Testing…">Test connection</SubmitButton></form><form action={removeBingSettings}><SubmitButton className="btn btn-sm" confirm="Disconnect Bing Webmaster?">Disconnect</SubmitButton></form></div>}
+  </div>
+</Card>}
+{tab==="connections"&&<Card id="settings-claude" title="Claude connector (MCP)" className="mt-6" actions={claudeConns.length?<Badge tone="green">{claudeConns.length} connected</Badge>:<Badge tone="gray">Not connected</Badge>}>
+  <div className="space-y-3 text-sm">
+    <p className="text-gray-600">Lets Claude read the Hub in any chat: clients, KPIs, SEO, rankings, campaigns, social results, ideas, approvals waiting and alerts. <b>Read only</b>: it can’t approve, publish or change anything. Each person signs in with their own Hub account.</p>
+    <div className="flex flex-wrap items-center gap-2"><code className="rounded bg-slate-100 px-2 py-1 text-xs">{mcpEndpoint}</code><CopyText text={mcpEndpoint} label="Copy URL"/></div>
+    <ol className="list-decimal space-y-1 pl-5 text-gray-600">
+      <li><b>Claude app</b> (web, desktop, phone): Settings → Connectors → Add custom connector → name “Marketing Hub”, paste the URL above → Add → Connect → sign in and allow.</li>
+      <li><b>Claude Code</b>: <code className="text-xs">claude mcp add --transport http marketing-hub {mcpEndpoint}</code>, then run <code className="text-xs">/mcp</code> and sign in.</li>
+    </ol>
+    {claudeConns.length>0&&<ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">{claudeConns.map(c=><li key={c.id} className="flex flex-wrap items-center gap-3 px-3 py-2"><span className="min-w-0 flex-1"><b>{c.clientName}</b> · {c.email}<span className="block text-xs text-slate-500">Connected {prettyDate(c.createdAt.toISOString().slice(0,10))}{c.lastUsedAt?` · last used ${prettyDate(c.lastUsedAt.toISOString().slice(0,10))}`:" · not used yet"}</span></span><form action={revokeClaudeConnection}><input type="hidden" name="id" value={c.id}/><SubmitButton className="btn btn-sm" permission="edit_profile" confirm="Disconnect this Claude connection?">Disconnect</SubmitButton></form></li>)}</ul>}
   </div>
 </Card>}
 {tab==="connections"&&<Card id="settings-youtube" title="YouTube Data API (social trends)" className="mt-6" actions={ytOn ? <Badge tone="green">Connected</Badge> : <Badge tone="gray">Optional</Badge>}>

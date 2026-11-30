@@ -1,0 +1,174 @@
+import "server-only";
+import { and, desc, eq, gte, inArray, lte, sql, asc } from "drizzle-orm";
+import { db, clients, metricsDaily, keywordStats, pageStats, campaignStats, alerts, seoChanges, adChanges, socialPosts, contentIdeas, rankKeywords, rankHistory, socialMedia, type Client } from "./db";
+import { servicesOf } from "./client-services";
+import { scorePosts, formatStats, bestSlots, hookOf } from "./social-insights-math";
+
+/*
+ * Read-only data for the Claude connector. Every function returns small plain objects (no secrets, tokens,
+ * passwords or connection credentials) shaped for an assistant to read.
+ */
+
+export class ToolError extends Error {}
+
+const SAFE_CLIENT = (c: Client) => ({ id: c.id, name: c.name, website: c.website, industry: c.industry, services: servicesOf(c), currency: c.currency || "INR", connected: { searchConsole: !!c.gscSiteUrl, metaAds: !!c.metaAdAccountId, googleAds: !!c.googleAdsCustomerId, facebook: !!c.facebookPageId, instagram: !!c.instagramAccountId }, lastSyncedAt: c.lastSyncedAt });
+
+/** Finds a client by id or (part of) its name. */
+export async function resolveClient(ref: string): Promise<Client> {
+  const all = await db.select().from(clients).where(eq(clients.active, true));
+  const r = ref.trim().toLowerCase();
+  const exact = all.find((c) => c.id === ref || c.name.toLowerCase() === r);
+  if (exact) return exact;
+  const hits = all.filter((c) => c.name.toLowerCase().includes(r));
+  if (hits.length === 1) return hits[0];
+  throw new ToolError(hits.length ? `“${ref}” matches several clients: ${hits.map((c) => c.name).join(", ")}. Use the full name or id.` : `No active client matches “${ref}”. Use list_clients to see names.`);
+}
+
+export const listClients = async () => (await db.select().from(clients).where(eq(clients.active, true)).orderBy(asc(clients.name))).map(SAFE_CLIENT);
+
+export async function clientProfile(c: Client) {
+  return { ...SAFE_CLIENT(c), businessType: c.businessType, brandVoice: c.brandVoice, goals: c.goals, profile: c.businessProfile ?? {}, monthlyBudget: (c.thresholds as { monthlyBudget?: number } | null)?.monthlyBudget ?? null };
+}
+
+const day = (d: Date) => d.toISOString().slice(0, 10);
+/** Date range: explicit start/end (YYYY-MM-DD), or the last `days` days ending yesterday. */
+export function range(a: { days?: number; start?: string; end?: string }) {
+  const iso = /^\d{4}-\d{2}-\d{2}$/;
+  if (a.start && a.end) {
+    if (!iso.test(a.start) || !iso.test(a.end) || a.start > a.end) throw new ToolError("start and end must be YYYY-MM-DD with start ≤ end.");
+    const len = Math.round((Date.parse(a.end) - Date.parse(a.start)) / 86400000) + 1;
+    if (len > 731) throw new ToolError("Range is limited to 2 years.");
+    return { start: a.start, end: a.end, prevStart: day(new Date(Date.parse(a.start) - len * 86400000)), prevEnd: day(new Date(Date.parse(a.start) - 86400000)), days: len };
+  }
+  const days = Math.min(Math.max(Math.round(a.days ?? 30), 1), 365);
+  const end = new Date(Date.now() - 86400000), start = new Date(end.getTime() - (days - 1) * 86400000);
+  return { start: day(start), end: day(end), prevStart: day(new Date(start.getTime() - days * 86400000)), prevEnd: day(new Date(start.getTime() - 86400000)), days };
+}
+
+async function totals(clientId: string, start: string, end: string) {
+  const rows = await db.select({
+    source: metricsDaily.source, impressions: sql<number>`coalesce(sum(${metricsDaily.impressions}),0)::float`, clicks: sql<number>`coalesce(sum(${metricsDaily.clicks}),0)::float`,
+    positionSum: sql<number>`coalesce(sum(${metricsDaily.positionSum}),0)::float`, sessions: sql<number>`coalesce(sum(${metricsDaily.sessions}),0)::float`, users: sql<number>`coalesce(sum(${metricsDaily.users}),0)::float`,
+    conversions: sql<number>`coalesce(sum(${metricsDaily.conversions}),0)::float`, spend: sql<number>`coalesce(sum(${metricsDaily.spend}),0)::float`, leads: sql<number>`coalesce(sum(${metricsDaily.leads}),0)::float`,
+    revenue: sql<number>`coalesce(sum(${metricsDaily.revenue}),0)::float`, purchases: sql<number>`coalesce(sum(${metricsDaily.purchases}),0)::float`, purchaseRevenue: sql<number>`coalesce(sum(${metricsDaily.purchaseRevenue}),0)::float`, daysWithData: sql<number>`count(distinct ${metricsDaily.date})::int`,
+  }).from(metricsDaily).where(and(eq(metricsDaily.clientId, clientId), gte(metricsDaily.date, start), lte(metricsDaily.date, end))).groupBy(metricsDaily.source);
+  return Object.fromEntries(rows.map((r) => [r.source, r]));
+}
+const pct = (a: number, b: number) => (b ? Math.round(((a - b) / b) * 1000) / 10 : null);
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+function shape(src: string, t: Record<string, number>): Record<string, number | null> {
+  if (src === "gsc") return { clicks: t.clicks, impressions: t.impressions, ctrPct: t.impressions ? r2((t.clicks / t.impressions) * 100) : null, avgPosition: t.impressions ? r2(t.positionSum / t.impressions) : null };
+  if (src === "ga4") return { sessions: t.sessions, users: t.users, conversions: t.conversions, revenue: r2(t.revenue) };
+  return { spend: r2(t.spend), impressions: t.impressions, clicks: t.clicks, ctrPct: t.impressions ? r2((t.clicks / t.impressions) * 100) : null, cpc: t.clicks ? r2(t.spend / t.clicks) : null, leads: t.leads, costPerLead: t.leads ? r2(t.spend / t.leads) : null, purchases: t.purchases, purchaseRevenue: r2(t.purchaseRevenue), roas: t.spend ? r2(t.purchaseRevenue / t.spend) : null };
+}
+
+/** KPIs per data source for the range, with the previous period of equal length for comparison. */
+export async function performance(c: Client, a: { days?: number; start?: string; end?: string }) {
+  const r = range(a);
+  const [now, prev] = await Promise.all([totals(c.id, r.start, r.end), totals(c.id, r.prevStart, r.prevEnd)]);
+  const sources = Object.fromEntries(Object.keys(now).map((s) => {
+    const cur = shape(s, now[s] as unknown as Record<string, number>), before = prev[s] ? shape(s, prev[s] as unknown as Record<string, number>) : null;
+    const change = before ? Object.fromEntries(Object.entries(cur).map(([k, v]) => { const b = before[k]; return [k, typeof v === "number" && typeof b === "number" ? pct(v, b) : null]; })) : null;
+    return [s, { ...cur, changePct: change, daysWithData: now[s].daysWithData }];
+  }));
+  const paid = ["meta", "google_ads"].map((s) => now[s]).filter(Boolean);
+  const spend = paid.reduce((n, x) => n + x.spend, 0), leads = paid.reduce((n, x) => n + x.leads, 0);
+  return { client: c.name, currency: c.currency || "INR", period: { start: r.start, end: r.end, comparedWith: { start: r.prevStart, end: r.prevEnd } }, paidTotal: { spend: r2(spend), leads, costPerLead: leads ? r2(spend / leads) : null }, sources, note: "gsc = Google Search Console, ga4 = Google Analytics, meta / google_ads = ad platforms. Latest 2–3 days of Search Console data may be incomplete." };
+}
+
+/** Search Console queries and pages (last 28 days, with the previous 28) plus easy wins. */
+export async function seo(c: Client, limit = 25) {
+  const [q, p] = await Promise.all([
+    db.select().from(keywordStats).where(eq(keywordStats.clientId, c.id)).orderBy(desc(keywordStats.clicks)).limit(400),
+    db.select().from(pageStats).where(eq(pageStats.clientId, c.id)).orderBy(desc(pageStats.clicks)).limit(200),
+  ]);
+  const qq = (x: (typeof q)[number]) => ({ query: x.query, clicks: x.clicks, prevClicks: x.prevClicks, impressions: x.impressions, ctrPct: r2(x.ctr), position: r2(x.position), prevPosition: x.prevPosition != null ? r2(x.prevPosition) : null });
+  return {
+    client: c.name, window: "Search Console, last 28 days vs the 28 before",
+    topQueries: q.slice(0, limit).map(qq),
+    nearPageOne: q.filter((x) => x.position >= 8 && x.position <= 20 && x.impressions >= 30).sort((a, b) => b.impressions - a.impressions).slice(0, 15).map(qq),
+    lowCtr: q.filter((x) => x.position <= 10 && x.impressions >= 100 && x.ctr < 2).sort((a, b) => b.impressions - a.impressions).slice(0, 10).map(qq),
+    gaining: q.filter((x) => x.clicks >= 5 && x.clicks >= 1.5 * Math.max(1, x.prevClicks)).sort((a, b) => (b.clicks - b.prevClicks) - (a.clicks - a.prevClicks)).slice(0, 10).map(qq),
+    losing: q.filter((x) => x.prevClicks >= 10 && x.clicks <= 0.6 * x.prevClicks).sort((a, b) => (b.prevClicks - b.clicks) - (a.prevClicks - a.clicks)).slice(0, 10).map(qq),
+    topPages: p.slice(0, limit).map((x) => ({ page: x.page, clicks: x.clicks, prevClicks: x.prevClicks, impressions: x.impressions, ctrPct: r2(x.ctr), position: r2(x.position) })),
+  };
+}
+
+/** Tracked keywords with latest position and change over ~30 days. */
+export async function rankings(c: Client) {
+  const kws = await db.select().from(rankKeywords).where(eq(rankKeywords.clientId, c.id));
+  if (!kws.length) return { client: c.name, keywords: [], note: "No keywords are tracked yet (SEO → Rankings)." };
+  const hist = await db.select().from(rankHistory).where(and(inArray(rankHistory.keywordId, kws.map((k) => k.id)), gte(rankHistory.date, day(new Date(Date.now() - 40 * 86400000))))).orderBy(asc(rankHistory.date));
+  return { client: c.name, keywords: kws.map((k) => {
+    const h = hist.filter((x) => x.keywordId === k.id), last = h.at(-1), first = h.find((x) => x.position != null);
+    return { keyword: k.keyword, position: last?.position != null ? r2(last.position) : null, date: last?.date ?? null, page: last?.page ?? null, change30d: last?.position != null && first?.position != null ? r2(first.position - last.position) : null };
+  }).sort((a, b) => (a.position ?? 999) - (b.position ?? 999)) };
+}
+
+/** Campaigns with spend and results (latest sync). */
+export async function campaigns(c: Client, platform?: string) {
+  const rows = await db.select().from(campaignStats).where(and(eq(campaignStats.clientId, c.id), platform ? eq(campaignStats.platform, platform) : undefined)).orderBy(desc(campaignStats.spend)).limit(60);
+  return { client: c.name, currency: c.currency || "INR", note: "Campaign totals from the latest sync window.", campaigns: rows.map((x) => ({ platform: x.platform, name: x.name, status: x.status, spend: r2(x.spend), impressions: x.impressions, clicks: x.clicks, leads: x.leads, costPerLead: x.leads ? r2(x.spend / x.leads) : null, purchases: x.purchases, purchaseRevenue: r2(x.purchaseRevenue), roas: x.spend ? r2(x.purchaseRevenue / x.spend) : null, syncedAt: x.syncedAt })) };
+}
+
+/** Which of the client's own posts, formats, days and times beat its usual result. */
+export async function socialResults(c: Client) {
+  const media = await db.select().from(socialMedia).where(and(eq(socialMedia.clientId, c.id), gte(socialMedia.postedAt, new Date(Date.now() - 120 * 86400000))));
+  if (media.length < 4) return { client: c.name, note: "Not enough post results yet. Use Refresh post results in Social overview.", posts: media.length };
+  const scored = scorePosts(media).filter((p) => p.format !== "story").sort((a, b) => b.times - a.times);
+  const line = (p: (typeof scored)[number]) => ({ platform: p.platform, format: p.format, vsUsual: p.times, views: p.views, reach: p.reach, likes: p.likes, comments: p.comments, shares: p.shares, saves: p.saves, postedAt: p.postedAt.toISOString().slice(0, 10), hook: hookOf(p.caption), url: p.permalink });
+  return { client: c.name, posts: media.length, window: "last 120 days", topPosts: scored.slice(0, 8).map(line), weakestPosts: scored.slice(-5).map(line), formats: formatStats(media), bestSlotsIST: bestSlots(media) };
+}
+
+/** Ideas waiting (social, SEO, paid). */
+export async function ideas(c: Client | null, kind?: "social" | "seo" | "paid") {
+  const rows = await db.select().from(contentIdeas).where(and(c ? eq(contentIdeas.clientId, c.id) : undefined, inArray(contentIdeas.status, ["new", "approved"]))).orderBy(desc(contentIdeas.createdAt)).limit(150);
+  const channelOf = (r: (typeof rows)[number]) => (r.type === "social_idea" ? "social" : r.type === "ad_copy" ? "paid" : String((r.data as Record<string, unknown>)?.channel ?? "seo"));
+  return rows.filter((r) => !kind || channelOf(r) === kind).slice(0, 60).map((r) => {
+    const d = (r.data ?? {}) as Record<string, unknown>;
+    return { channel: channelOf(r), type: r.type, title: r.title, status: r.status, score: d.score ?? null, format: d.format ?? null, hook: d.hook ?? null, why: d.why ?? null, suggestedDate: d.date ?? null, brief: (r.brief ?? "").slice(0, 600), createdAt: r.createdAt };
+  });
+}
+
+/** Everything waiting for a person: website changes, ad-account changes, social posts. */
+export async function approvals(c: Client | null) {
+  const scope = <T extends { clientId: unknown }>(col: T["clientId"]) => (c ? eq(col as never, c.id) : undefined);
+  const [web, ads, posts] = await Promise.all([
+    db.select().from(seoChanges).where(and(scope(seoChanges.clientId), inArray(seoChanges.status, ["draft", "approved"]))).orderBy(desc(seoChanges.createdAt)).limit(100),
+    db.select().from(adChanges).where(and(scope(adChanges.clientId), inArray(adChanges.status, ["draft", "approved", "failed"]))).orderBy(desc(adChanges.createdAt)).limit(50),
+    db.select().from(socialPosts).where(and(scope(socialPosts.clientId), eq(socialPosts.status, "draft"))).orderBy(desc(socialPosts.createdAt)).limit(50),
+  ]);
+  return {
+    websiteChanges: web.map((x) => ({ url: x.url, field: x.field, before: String(x.before ?? "").slice(0, 300), after: String(x.after ?? "").slice(0, 300), reason: x.reason, status: x.status === "approved" ? "approved, waiting to go live" : "to approve", createdAt: x.createdAt })),
+    adAccountChanges: ads.map((x) => ({ platform: x.platform, action: x.action, title: x.title, reason: x.reason, status: x.status, error: x.error, createdAt: x.createdAt })),
+    socialPosts: posts.map((x) => ({ platforms: x.platforms, plannedFor: x.scheduledAt, text: x.content.slice(0, 500), createdAt: x.createdAt })),
+    note: "Approve these in the Hub (Inbox). This connector is read-only.",
+  };
+}
+
+export async function openAlerts(c: Client | null) {
+  const rows = await db.select().from(alerts).where(and(c ? eq(alerts.clientId, c.id) : undefined, eq(alerts.resolved, false))).orderBy(desc(alerts.createdAt)).limit(100);
+  const names = new Map((await db.select({ id: clients.id, name: clients.name }).from(clients)).map((x) => [x.id, x.name]));
+  return rows.map((a) => ({ client: names.get(a.clientId) ?? a.clientId, type: a.type, severity: a.severity, message: a.message, day: a.day, createdAt: a.createdAt }));
+}
+
+/** What was changed recently: website (SEO) and ad-account changes, including undone ones. */
+export async function history(c: Client, days = 30) {
+  const since = new Date(Date.now() - Math.min(Math.max(days, 1), 365) * 86400000);
+  const [web, ads] = await Promise.all([
+    db.select().from(seoChanges).where(and(eq(seoChanges.clientId, c.id), gte(seoChanges.createdAt, since), inArray(seoChanges.status, ["live", "verified", "rolled_back", "failed", "manual", "queued"]))).orderBy(desc(seoChanges.createdAt)).limit(100),
+    db.select().from(adChanges).where(and(eq(adChanges.clientId, c.id), gte(adChanges.createdAt, since), inArray(adChanges.status, ["live", "rolled_back", "rejected", "failed"]))).orderBy(desc(adChanges.createdAt)).limit(100),
+  ]);
+  return {
+    client: c.name, since: day(since),
+    website: web.map((x) => ({ url: x.url, field: x.field, after: String(x.after ?? "").slice(0, 200), status: x.status, appliedAt: x.appliedAt, rolledBackAt: x.rolledBackAt })),
+    adAccount: ads.map((x) => ({ platform: x.platform, action: x.action, title: x.title, status: x.status, appliedAt: x.appliedAt, approvedBy: x.approvedBy })),
+  };
+}
+
+export async function calendar(c: Client | null, days = 30) {
+  const from = new Date(Date.now() - 86400000), to = new Date(Date.now() + Math.min(Math.max(days, 1), 120) * 86400000);
+  const rows = await db.select().from(socialPosts).where(and(c ? eq(socialPosts.clientId, c.id) : undefined, gte(socialPosts.scheduledAt, from), lte(socialPosts.scheduledAt, to))).orderBy(asc(socialPosts.scheduledAt)).limit(200);
+  return rows.map((p) => ({ when: p.scheduledAt, status: p.status, platforms: p.platforms, format: (p.results as Record<string, unknown> | null)?.format ?? null, text: p.content.slice(0, 300) }));
+}

@@ -592,3 +592,36 @@ export const socialMedia = pgTable("social_media", {
   fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("social_media_uniq").on(t.clientId, t.platform, t.mediaId), index("social_media_client_posted").on(t.clientId, t.postedAt)]);
 export type SocialMedia = typeof socialMedia.$inferSelect;
+
+// ─── OAuth for the Claude connector (MCP). Secrets are stored only as SHA-256 hashes. ──
+export const oauthClients = pgTable("oauth_clients", {
+  id: text("id").primaryKey(), // random id (DCR) or the https URL of a Client ID Metadata Document
+  name: text("name").notNull().default("Claude"),
+  redirectUris: jsonb("redirect_uris").$type<string[]>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const oauthCodes = pgTable("oauth_codes", {
+  codeHash: text("code_hash").primaryKey(),
+  clientId: text("client_id").notNull(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  redirectUri: text("redirect_uri").notNull(),
+  codeChallenge: text("code_challenge").notNull(),
+  scope: text("scope").notNull(),
+  resource: text("resource"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+export const oauthTokens = pgTable("oauth_tokens", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: text("client_id").notNull(),
+  clientName: text("client_name").notNull().default("Claude"),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  accessHash: text("access_hash").notNull(),
+  refreshHash: text("refresh_hash").notNull(),
+  scope: text("scope").notNull(),
+  accessExpiresAt: timestamp("access_expires_at", { withTimezone: true }).notNull(),
+  refreshExpiresAt: timestamp("refresh_expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+}, (t) => [uniqueIndex("oauth_tokens_access").on(t.accessHash), uniqueIndex("oauth_tokens_refresh").on(t.refreshHash), index("oauth_tokens_user").on(t.userId)]);
+export type OauthToken = typeof oauthTokens.$inferSelect;
