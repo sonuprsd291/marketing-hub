@@ -1,6 +1,6 @@
 import "server-only";
 import { and, desc, eq, gte, inArray, lte, sql, asc } from "drizzle-orm";
-import { db, clients, metricsDaily, keywordStats, pageStats, campaignStats, alerts, seoChanges, adChanges, socialPosts, contentIdeas, rankKeywords, rankHistory, socialMedia, type Client } from "./db";
+import { db, clients, siteConnections, metricsDaily, keywordStats, pageStats, campaignStats, alerts, seoChanges, adChanges, socialPosts, contentIdeas, rankKeywords, rankHistory, socialMedia, type Client } from "./db";
 import { servicesOf } from "./client-services";
 import { scorePosts, formatStats, bestSlots, hookOf } from "./social-insights-math";
 
@@ -11,7 +11,31 @@ import { scorePosts, formatStats, bestSlots, hookOf } from "./social-insights-ma
 
 export class ToolError extends Error {}
 
-const SAFE_CLIENT = (c: Client) => ({ id: c.id, name: c.name, website: c.website, industry: c.industry, services: servicesOf(c), currency: c.currency || "INR", connected: { searchConsole: !!c.gscSiteUrl, metaAds: !!c.metaAdAccountId, googleAds: !!c.googleAdsCustomerId, facebook: !!c.facebookPageId, instagram: !!c.instagramAccountId }, lastSyncedAt: c.lastSyncedAt });
+type SiteLink = { provider: string; syncOrders: boolean; woocommerce: boolean };
+const SAFE_CLIENT = (c: Client, sites: SiteLink[] = []) => ({
+  id: c.id, name: c.name, website: c.website, industry: c.industry, services: servicesOf(c), currency: c.currency || "INR",
+  connected: {
+    searchConsole: !!c.gscSiteUrl, analytics: !!c.ga4PropertyId, metaAds: !!c.metaAdAccountId, googleAds: !!c.googleAdsCustomerId, facebook: !!c.facebookPageId, instagram: !!c.instagramAccountId,
+    /** Website the Hub can edit: "wordpress" | "shopify" | null */
+    website: sites.find((s) => s.provider === "wordpress")?.provider ?? sites.find((s) => s.provider === "shopify")?.provider ?? null,
+    /** Store whose orders sync into results: "shopify" | "woocommerce" | null */
+    store: sites.find((s) => s.provider === "shopify" && s.syncOrders) ? "shopify" : sites.find((s) => s.provider === "wordpress" && s.woocommerce && s.syncOrders) ? "woocommerce" : null,
+  },
+  lastSyncedAt: c.lastSyncedAt,
+});
+
+/** Connected websites/stores per client (provider and flags only — never URLs' credentials). */
+async function siteLinks(clientIds: string[]): Promise<Map<string, SiteLink[]>> {
+  const out = new Map<string, SiteLink[]>();
+  if (!clientIds.length) return out;
+  const rows = await db.select({ clientId: siteConnections.clientId, provider: siteConnections.provider, syncOrders: siteConnections.syncOrders, data: siteConnections.data }).from(siteConnections).where(inArray(siteConnections.clientId, clientIds));
+  for (const r of rows) {
+    const list = out.get(r.clientId) ?? [];
+    list.push({ provider: r.provider, syncOrders: r.syncOrders, woocommerce: !!(r.data as { woocommerce?: boolean } | null)?.woocommerce });
+    out.set(r.clientId, list);
+  }
+  return out;
+}
 
 /** Finds a client by id or (part of) its name. */
 export async function resolveClient(ref: string): Promise<Client> {
@@ -24,10 +48,14 @@ export async function resolveClient(ref: string): Promise<Client> {
   throw new ToolError(hits.length ? `“${ref}” matches several clients: ${hits.map((c) => c.name).join(", ")}. Use the full name or id.` : `No active client matches “${ref}”. Use list_clients to see names.`);
 }
 
-export const listClients = async () => (await db.select().from(clients).where(eq(clients.active, true)).orderBy(asc(clients.name))).map(SAFE_CLIENT);
+export async function listClients() {
+  const all = await db.select().from(clients).where(eq(clients.active, true)).orderBy(asc(clients.name));
+  const sites = await siteLinks(all.map((c) => c.id));
+  return all.map((c) => SAFE_CLIENT(c, sites.get(c.id)));
+}
 
 export async function clientProfile(c: Client) {
-  return { ...SAFE_CLIENT(c), businessType: c.businessType, brandVoice: c.brandVoice, goals: c.goals, profile: c.businessProfile ?? {}, monthlyBudget: (c.thresholds as { monthlyBudget?: number } | null)?.monthlyBudget ?? null };
+  return { ...SAFE_CLIENT(c, (await siteLinks([c.id])).get(c.id)), businessType: c.businessType, brandVoice: c.brandVoice, goals: c.goals, profile: c.businessProfile ?? {}, monthlyBudget: (c.thresholds as { monthlyBudget?: number } | null)?.monthlyBudget ?? null };
 }
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
