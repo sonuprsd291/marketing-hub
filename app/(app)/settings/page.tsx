@@ -68,6 +68,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const claudeWrite=tab==="connections"?await getWriteMode():"off";
   const claudeConns=tab==="connections"?(await activeConnections()).filter(c=>c.userId===user.userId||hasPermission(user.role,"manage_settings")):[];
   const metaPerms=tab==="connections"&&metaOn?await checkMetaPermissions().catch(()=>null):null;
+  const metaMissing=metaPerms?missingPermissions(metaPerms):[];
   const [config,ai,email]=await Promise.all([tab==="connections"?getGoogleConfig():null,tab==="ai"?getAiProviders():null,tab==="email"?getEmailConfig():null]);
   const aiModels:Record<string,string[]>=ai?Object.fromEntries(await Promise.all(ai.providers.map(async p=>[p.id,await cachedModels(p.id)]))):{};
   const aiLast=ai?await lastUsedProvider():null;
@@ -75,9 +76,26 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const [assets,metaDiscovery]=await Promise.all([tab==="connections"?googleAssets(Boolean(sp.refresh)):null,tab==="connections"?metaAssets(Boolean(sp.refresh)):null]);
   const adAccounts=metaDiscovery?.adAccounts??{},pages=metaDiscovery?.pages??{};
   return <div className="settings-page"><PageHeader title={selected.label} description={selected.description}/><Flash sp={sp}/>
-{tab==="connections"&&config&&<div className="grid gap-6 xl:grid-cols-2">        <Card id="settings-google" title="Google (Search Console, GA4, Google Ads)" actions={googleOn ? <Badge tone="green">Connected</Badge> : <Badge tone="amber">Not connected</Badge>}>
+{tab==="connections"&&config&&<nav aria-label="Connections overview" className="conn-overview">{([
+  ["#settings-google","Google","Search Console · GA4 · Ads",googleOn?"on":"off",googleOn?"Connected":"Not connected"],
+  ["#settings-meta","Meta","Ads · Pages · Instagram",metaOn?(metaMissing.length?"warn":"on"):"off",metaOn?(metaMissing.length?`${metaMissing.length} permission${metaMissing.length===1?"":"s"} missing`:"Connected"):"Not connected"],
+  ["#settings-bing","Bing","Webmaster Tools",bingOn?"on":"idle",bingOn?"Connected":"Optional"],
+  ["#settings-youtube","YouTube","Social trends",ytOn?"on":"idle",ytOn?"Connected":"Optional"],
+  ["#settings-claude","Claude","Connector (MCP)",claudeConns.length?"on":"idle",claudeConns.length?`${claudeConns.length} connected`:"Not connected"],
+] as const).map(([href,name,sub,state,label])=><a key={href} href={href} className="conn-tile"><span className={`conn-dot ${state==="on"?"is-on":state==="warn"?"is-warn":state==="off"?"is-off":""}`}/><span className="min-w-0 flex-1"><span className="flex items-center justify-between gap-2"><b>{name}</b><span className={`conn-tile-state ${state}`}>{label}</span></span><span className="block truncate text-xs text-slate-500">{sub}</span></span></a>)}</nav>}
+{tab==="connections"&&config&&<div className="grid gap-6 xl:grid-cols-2">        <Card id="settings-google" title="Google" actions={googleOn ? <Badge tone="green">Connected</Badge> : <Badge tone="amber">Not connected</Badge>}>
           <div className="space-y-4 text-sm">
-            <p className="text-gray-600">Connect one agency Google account, then choose its properties and ad accounts for each client.</p>
+            <p className="text-gray-600">Search Console, Analytics (GA4) and Google Ads for all clients, through one agency Google account.</p>
+            {googleOn ? <div className="conn-status"><span className="conn-dot is-on"/><div className="min-w-0"><p className="font-medium text-slate-900">Signed in as {google?.accountLabel ?? "Google account"}</p><p className="text-xs text-slate-500">{assets ? `${assets.sites.length} Search Console sites · ${assets.properties.length} GA4 properties · ${assets.ads.length} Google Ads accounts` : "Choose properties per client below."}</p></div></div>
+              : <div className="conn-status"><span className="conn-dot"/><p className="text-slate-700">{config.clientId && config.clientSecret ? "Credentials saved. Connect the agency Google account to start syncing." : "Step 1: save your Google Cloud OAuth credentials. Step 2: connect."}</p></div>}
+            {config.clientId && config.clientSecret && <div className="flex flex-wrap gap-2">
+              <a href="/api/google/connect" className={googleOn ? "btn" : "btn-primary"}>{googleOn ? "Reconnect" : `Connect ${config.accountEmail || "Google"}`}</a>
+              {googleOn && <a href="/settings?tab=connections&refresh=1#accounts" className="btn">Refresh accounts</a>}
+              {googleOn && <form action={disconnect}><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/><input type="hidden" name="provider" value="google" /><SubmitButton className="btn" confirm="Disconnect Google? Syncing stops for all clients.">Disconnect</SubmitButton></form>}
+            </div>}
+            <details className="conn-more" open={!(config.clientId && config.clientSecret) || undefined}>
+              <summary>Google Cloud credentials{config.clientId && config.clientSecret ? <span className="conn-more-hint">saved · {config.accountEmail}</span> : null}</summary>
+              <div className="mt-3 space-y-3">
             <form action={saveGoogleCredentials} className="space-y-3"><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
               <Field label="Agency Google email">
                 <input name="googleAccountEmail" type="email" required defaultValue={config.accountEmail} className="input" autoComplete="off" />
@@ -105,81 +123,69 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
               </ol>
               <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer" className="link mt-3 inline-block">Open Google Cloud credentials</a>
             </details>
-            {googleOn && <p>Signed in as <strong>{google?.accountLabel ?? "Google account"}</strong>.</p>}
-            {config.clientId && config.clientSecret ? (
-              <div className="flex flex-wrap gap-2">
-                <a href="/api/google/connect" className="btn-primary">{googleOn ? "Reconnect Google" : `Connect ${config.accountEmail || "Google"}`}</a>
-                {googleOn && <a href="/settings?tab=connections&refresh=1#accounts" className="btn">Refresh accounts</a>}
-                {googleOn && <form action={disconnect}><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
-                  <input type="hidden" name="provider" value="google" />
-                  <SubmitButton className="btn">Disconnect</SubmitButton>
-                </form>}
               </div>
-            ) : <p className="text-amber-700">Save your OAuth client ID and secret to enable Google sign-in.</p>}
+            </details>
           </div>
         </Card>
 
-        <Card id="settings-meta" title="Meta (Ads, Facebook Pages, Instagram)" actions={metaOn ? <Badge tone="green">Connected</Badge> : <Badge tone="amber">Not connected</Badge>}>
-          <div className="space-y-3 text-sm">
-            {meta?.accountLabel && <p>Connected as <strong>{meta.accountLabel}</strong>.</p>}
-            <p className="text-gray-600">
-              Create a <strong>System User</strong> in Meta Business Settings, assign it your clients’ ad accounts, Pages and Instagram accounts, then generate a token with{" "}
-              <code className="text-xs">{META_PERMISSIONS.map(p=>p.perm).join(", ")}</code>.
-            </p>
-            {metaOn&&metaPerms&&<div id="meta-permissions" className="rounded-lg border border-slate-200 p-3">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><strong>Permissions</strong><span className="text-xs text-slate-500">{metaPerms.granted?`${META_PERMISSIONS.length-missingPermissions(metaPerms).length} of ${META_PERMISSIONS.length} granted`:""}{metaPerms.expires?` · token expires ${prettyDate(metaPerms.expires.toISOString().slice(0,10))}`:metaPerms.granted?" · token does not expire":""}</span></div>
-              {metaPerms.error?<p className="text-xs text-red-700">{metaPerms.error}</p>:!metaPerms.granted?<p className="text-xs text-slate-500">Meta did not list the token’s permissions.</p>:
-              <ul className="space-y-1">{META_PERMISSIONS.map(p=>{const ok=metaPerms.granted!.has(p.perm);return <li key={p.perm} className="flex items-start gap-2 text-xs"><span className={ok?"text-green-700":"font-semibold text-red-700"}>{ok?"✓":"✗"}</span><span className="min-w-0"><code className={ok?"text-slate-700":"text-red-700"}>{p.perm}</code> <span className="text-slate-500">· {p.area} · {ok?p.feature:`Not granted: ${p.feature} won’t work.`}</span></span></li>;})}</ul>}
-              {missingPermissions(metaPerms).length>0&&<p className="mt-2 text-xs text-slate-600">To fix: Business Settings → System Users → Generate new token → tick the missing permissions → paste it below. Also check the System User has the Pages and Instagram accounts assigned.</p>}
-            </div>}
-            <form action={saveMetaToken} className="space-y-2"><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
-              <input name="token" type="password" placeholder="Paste system user access token" className="input" />
-              <div className="flex gap-2">
-                <SubmitButton className="btn-primary" pendingText="Testing…">Save & test</SubmitButton>
-              </div>
-            </form>
-            {meta?.accessToken && (
-              <form action={disconnect}><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
-                <input type="hidden" name="provider" value="meta" />
-                <SubmitButton className="btn btn-sm">Disconnect</SubmitButton>
+        <Card id="settings-meta" title="Meta" actions={metaOn ? (metaMissing.length ? <Badge tone="amber">{metaMissing.length} permission{metaMissing.length===1?"":"s"} missing</Badge> : <Badge tone="green">Connected</Badge>) : <Badge tone="amber">Not connected</Badge>}>
+          <div className="space-y-4 text-sm">
+            <p className="text-gray-600">Meta Ads, Facebook Pages and Instagram for all clients, through one System User token.</p>
+            {metaOn ? <div className="conn-status"><span className={`conn-dot ${metaMissing.length||metaPerms?.error?"is-warn":"is-on"}`}/><div className="min-w-0"><p className="font-medium text-slate-900">Connected as {meta?.accountLabel ?? "Meta"}</p><p className="text-xs text-slate-500">{metaPerms?.error ? metaPerms.error : metaPerms?.granted ? `${META_PERMISSIONS.length-metaMissing.length} of ${META_PERMISSIONS.length} permissions${metaPerms.expires?` · token expires ${prettyDate(metaPerms.expires.toISOString().slice(0,10))}`:" · token does not expire"}` : "Permissions could not be listed."} · {Object.keys(adAccounts).length} ad accounts · {Object.keys(pages).length} Pages</p></div></div>
+              : <div className="conn-status"><span className="conn-dot"/><p className="text-slate-700">Paste a System User token to connect. See “How to get the token” below.</p></div>}
+            {metaOn && metaMissing.length > 0 && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3"><p className="mb-1 font-medium text-amber-900">Missing permissions</p><ul className="space-y-1 text-xs text-amber-900">{metaMissing.map(p=><li key={p.perm}><code>{p.perm}</code> · {p.feature} won’t work.</li>)}</ul><p className="mt-2 text-xs text-amber-800">Generate a new token with these ticked and paste it below.</p></div>}
+            {metaOn && metaPerms?.granted && <details className="conn-more"><summary>All permissions<span className="conn-more-hint">what each one powers</span></summary><ul className="mt-2 space-y-1">{META_PERMISSIONS.map(p=>{const ok=metaPerms.granted!.has(p.perm);return <li key={p.perm} className="flex items-start gap-2 text-xs"><span className={ok?"text-green-700":"font-semibold text-red-700"}>{ok?"✓":"✗"}</span><span className="min-w-0"><code className={ok?"text-slate-700":"text-red-700"}>{p.perm}</code> <span className="text-slate-500">· {p.feature}</span></span></li>;})}</ul></details>}
+            <details className="conn-more" open={!metaOn || metaMissing.length > 0 || undefined}>
+              <summary>{metaOn ? "Replace token" : "Connect Meta"}</summary>
+              <form action={saveMetaToken} className="mt-3 space-y-2"><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
+                <input name="token" type="password" placeholder="Paste System User access token" className="input" autoComplete="off" />
+                <SubmitButton className="btn-primary" pendingText="Testing…">Save &amp; test</SubmitButton>
               </form>
-            )}
+              <details className="setup-details mt-3 rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary className="font-medium text-gray-800">How to get the token</summary>
+                <ol className="mt-2 list-decimal space-y-1 pl-4"><li>Meta Business Settings → Users → System Users → Add (Admin).</li><li>Assign assets: each client’s ad account, Facebook Page and Instagram account (full control).</li><li>Generate new token → pick your app → never expires → tick: <code className="break-words">{META_PERMISSIONS.map(p=>p.perm).join(", ")}</code>.</li><li>Paste it above and Save &amp; test. The permission check runs automatically.</li></ol>
+              </details>
+            </details>
+            {meta?.accessToken && <form action={disconnect}><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/><input type="hidden" name="provider" value="meta" /><SubmitButton className="btn btn-sm" confirm="Disconnect Meta? Ads, Pages and Instagram stop syncing for all clients.">Disconnect</SubmitButton></form>}
           </div>
         </Card>
 
 </div>}
-{tab==="connections"&&<Card id="settings-bing" title="Bing Webmaster Tools" className="mt-6" actions={bingOn ? <Badge tone="green">Connected</Badge> : <Badge tone="amber">Not connected</Badge>}>
+
+{tab==="connections"&&<><h2 className="conn-section-title">Optional data sources</h2><div className="grid gap-6 xl:grid-cols-2"><Card id="settings-bing" title="Bing Webmaster Tools" actions={bingOn ? <Badge tone="green">Connected</Badge> : <Badge tone="gray">Optional</Badge>}>
   <div className="space-y-3 text-sm">
-    <p className="text-gray-600">Adds Bing clicks and impressions to SEO. In Bing Webmaster Tools open Settings &gt; API access &gt; API Key &gt; Generate Key, then paste it here. Each client is matched automatically by its website, so the site must be verified in the same Bing account.</p>
+    <p className="text-gray-600">Adds Bing clicks and impressions to SEO. Clients are matched by website automatically.</p>
+    <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary className="font-medium text-gray-800">How to get the key</summary><p className="mt-2">Bing Webmaster Tools → Settings → API access → API Key → Generate. Each client’s site must be verified in the same Bing account.</p></details>
     <form action={saveBingSettings} className="flex flex-wrap items-end gap-3"><div className="min-w-72 flex-1"><Field label="API key"><PasswordInput name="apiKey" placeholder={bingOn?"Saved. Paste a new key to replace it":"Paste API key"} /></Field></div><SubmitButton className="btn btn-primary" pendingText="Checking…">{bingOn?"Replace key":"Connect"}</SubmitButton></form>
     {bingOn&&<div className="flex gap-2"><form action={testBingSettings}><SubmitButton className="btn btn-sm" pendingText="Testing…">Test connection</SubmitButton></form><form action={removeBingSettings}><SubmitButton className="btn btn-sm" confirm="Disconnect Bing Webmaster?">Disconnect</SubmitButton></form></div>}
   </div>
-</Card>}
-{tab==="connections"&&<Card id="settings-claude" title="Claude connector (MCP)" className="mt-6" actions={claudeConns.length?<Badge tone="green">{claudeConns.length} connected</Badge>:<Badge tone="gray">Not connected</Badge>}>
+</Card><Card id="settings-youtube" title="YouTube (social trends)" actions={ytOn ? <Badge tone="green">Connected</Badge> : <Badge tone="gray">Optional</Badge>}>
   <div className="space-y-3 text-sm">
-    <p className="text-gray-600">Lets Claude use this Hub in any chat: clients, KPIs, SEO, rankings, campaigns, social results, ideas, approvals waiting and alerts. Each person signs in with their own Hub account and their role’s permissions apply. Works on every self-hosted Hub: the address below is this server’s own.</p>
+    <p className="text-gray-600">Lets Social ideas see which YouTube videos in India are rising for each client’s topics. Free.</p>
+    <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary className="font-medium text-gray-800">How to get the key</summary><p className="mt-2">Google Cloud (same project as Google above) → APIs &amp; Services → Library → enable “YouTube Data API v3” → Credentials → Create credentials → API key. Restrict the key to YouTube Data API v3.</p></details>
+    <form action={saveYoutubeSettings} className="flex flex-wrap items-end gap-3"><div className="min-w-72 flex-1"><Field label="API key"><PasswordInput name="apiKey" placeholder={ytOn?"Saved. Paste a new key to replace it":"AIza…"} /></Field></div><SubmitButton className="btn btn-primary" pendingText="Testing…">Save &amp; test</SubmitButton></form>
+    {ytOn&&<form action={saveYoutubeSettings}><input type="hidden" name="remove" value="1"/><SubmitButton className="btn btn-sm" confirm="Remove the YouTube key?">Remove</SubmitButton></form>}
+  </div>
+</Card></div></>}
+{tab==="connections"&&<h2 className="conn-section-title">Claude</h2>}
+{tab==="connections"&&<Card id="settings-claude" title="Claude connector (MCP)" actions={claudeConns.length?<Badge tone="green">{claudeConns.length} connected</Badge>:<Badge tone="gray">Not connected</Badge>}>
+  <div className="space-y-3 text-sm">
+    <p className="text-gray-600">Use this Hub’s clients, results, SEO, paid and social data in any Claude chat. Each person signs in with their own Hub account; their role applies.</p>
     {(!hubBase.startsWith("https://")||!process.env.APP_URL)&&<p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-800">{!hubBase.startsWith("https://")?"Claude needs this Hub on HTTPS with a public domain. ":""}{!process.env.APP_URL?"Set APP_URL in the server’s .env to this Hub’s public address (e.g. https://hub.youragency.com) so sign-in always points to the right place.":""}</p>}
-    <p className="text-xs text-gray-500">Claude connects from Anthropic’s servers (IP range 160.79.104.0/21). If this server has a firewall or IP allow-list, allow that range for /api/mcp, /api/oauth and /.well-known.</p>
-    <form action={saveClaudeWriteMode} className="rounded-lg border border-slate-200 p-3"><p className="mb-2 font-medium text-slate-800">What may Claude change?</p>
-      <div className="grid gap-2">{([["off","Nothing (read only)","Claude can only look things up."],["drafts","Create drafts","Social post drafts, ad copy, social ideas, add ideas to the calendar. Everything still waits for approval in the Hub."],["approve","Drafts + approve","Also approve or reject waiting website, ad-account and social changes. Client limits and checks still apply; ad changes can be undone."]] as const).map(([v,l,d])=><label key={v} className="flex cursor-pointer gap-2"><input type="radio" name="mode" value={v} defaultChecked={claudeWrite===v} disabled={!manager}/><span><b>{l}</b> <span className="text-xs text-slate-500">· {d}</span></span></label>)}</div>
-      <p className="mt-2 text-xs text-slate-500">Each person still chooses “Also let Claude make changes” when connecting, and needs a role that can edit (approve needs publish rights). Lowering this applies to existing connections immediately.</p>
-      {manager&&<SubmitButton className="btn btn-sm btn-primary mt-2" permission="manage_settings" pendingText="Saving…">Save</SubmitButton>}
-    </form>
     <div className="flex flex-wrap items-center gap-2"><code className="rounded bg-slate-100 px-2 py-1 text-xs">{mcpEndpoint}</code><CopyText text={mcpEndpoint} label="Copy URL"/></div>
     <ol className="list-decimal space-y-1 pl-5 text-gray-600">
       <li><b>Claude app</b> (web, desktop, phone): Settings → Connectors → Add custom connector → name “Marketing Hub”, paste the URL above → Add → Connect → sign in and allow.</li>
       <li><b>Claude Code</b>: <code className="text-xs">claude mcp add --transport http marketing-hub {mcpEndpoint}</code>, then run <code className="text-xs">/mcp</code> and sign in.</li>
     </ol>
     {claudeConns.length>0&&<ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">{claudeConns.map(c=><li key={c.id} className="flex flex-wrap items-center gap-3 px-3 py-2"><span className="min-w-0 flex-1"><b>{c.clientName}</b> · {c.email} · {hasWrite(c.scope)?"read + changes":"read only"}<span className="block text-xs text-slate-500">Connected {prettyDate(c.createdAt.toISOString().slice(0,10))}{c.lastUsedAt?` · last used ${prettyDate(c.lastUsedAt.toISOString().slice(0,10))}`:" · not used yet"}</span></span><form action={revokeClaudeConnection}><input type="hidden" name="id" value={c.id}/><SubmitButton className="btn btn-sm" permission="edit_profile" confirm="Disconnect this Claude connection?">Disconnect</SubmitButton></form></li>)}</ul>}
+    <form action={saveClaudeWriteMode} className="rounded-lg border border-slate-200 p-3"><p className="mb-2 font-medium text-slate-800">What may Claude change? <span className="font-normal text-slate-500">· now: {claudeWrite==="off"?"nothing (read only)":claudeWrite==="drafts"?"drafts":"drafts + approve"}</span></p>
+      <div className="grid gap-2">{([["off","Nothing (read only)","Claude can only look things up."],["drafts","Create drafts","Social post drafts, ad copy, social ideas, add ideas to the calendar. Everything still waits for approval in the Hub."],["approve","Drafts + approve","Also approve or reject waiting website, ad-account and social changes. Client limits and checks still apply; ad changes can be undone."]] as const).map(([v,l,d])=><label key={v} className="flex cursor-pointer gap-2"><input type="radio" name="mode" value={v} defaultChecked={claudeWrite===v} disabled={!manager}/><span><b>{l}</b> <span className="text-xs text-slate-500">· {d}</span></span></label>)}</div>
+      <p className="mt-2 text-xs text-slate-500">Each person still chooses “Also let Claude make changes” when connecting, and needs a role that can edit (approve needs publish rights). Lowering this applies to existing connections immediately.</p>
+      {manager&&<SubmitButton className="btn btn-sm btn-primary mt-2" permission="manage_settings" pendingText="Saving…">Save</SubmitButton>}
+    </form>
+    <details className="conn-more"><summary>Self-hosting notes</summary><p className="mt-2 text-xs text-gray-500">The address above is this server’s own (from APP_URL), so every self-hosted Hub has its own connector. Claude connects from Anthropic’s servers (IP range 160.79.104.0/21): if this server has a firewall or IP allow-list, allow that range for /api/mcp, /api/oauth and /.well-known.</p></details>
   </div>
 </Card>}
-{tab==="connections"&&<Card id="settings-youtube" title="YouTube Data API (social trends)" className="mt-6" actions={ytOn ? <Badge tone="green">Connected</Badge> : <Badge tone="gray">Optional</Badge>}>
-  <div className="space-y-3 text-sm">
-    <p className="text-gray-600">Lets Social ideas see which YouTube videos in India are rising for each client’s topics. Free. In Google Cloud (same project as above) open APIs &amp; Services → Library → enable “YouTube Data API v3”, then Credentials → Create credentials → API key, and paste it here. Restrict the key to YouTube Data API v3.</p>
-    <form action={saveYoutubeSettings} className="flex flex-wrap items-end gap-3"><div className="min-w-72 flex-1"><Field label="API key"><PasswordInput name="apiKey" placeholder={ytOn?"Saved. Paste a new key to replace it":"AIza…"} /></Field></div><SubmitButton className="btn btn-primary" pendingText="Testing…">Save &amp; test</SubmitButton></form>
-    {ytOn&&<form action={saveYoutubeSettings}><input type="hidden" name="remove" value="1"/><SubmitButton className="btn btn-sm" confirm="Remove the YouTube key?">Remove</SubmitButton></form>}
-  </div>
-</Card>}
+
 {tab==="ai"&&ai&&<div className="settings-form-panel">        <Card id="settings-ai" title="AI providers" actions={ai.enabled&&ai.providers.some(providerReady) ? <Badge tone="green">{ai.providers.filter(providerReady).length} active</Badge> : <Badge tone="amber">Off</Badge>}>
           <p className="mb-3 text-sm text-gray-600">Add as many OpenAI-compatible providers as you like. Requests go to the <strong>free</strong> providers first, in priority order; <strong>paid</strong> providers are used only as a fallback when a free one is rate-limited, down or out of quota.</p>
           <form action={saveAiGlobal} className="mb-4 flex flex-wrap items-center gap-4"><label className="flex items-center gap-2 text-sm"><input type="checkbox" name="enabled" defaultChecked={ai.enabled}/> Enable AI</label><SubmitButton className="btn btn-sm" pendingText="Saving…">Save</SubmitButton><span className="text-xs text-gray-500">{aiLast?`Last answered by ${aiLast.label} (${aiLast.model}).`:"No AI request recorded yet."}</span></form>
