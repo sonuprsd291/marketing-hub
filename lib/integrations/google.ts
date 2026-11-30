@@ -9,6 +9,9 @@ const SCOPES = [
   "https://www.googleapis.com/auth/webmasters",
   "https://www.googleapis.com/auth/analytics.readonly",
   "https://www.googleapis.com/auth/adwords",
+  // Google Business Profile (reviews, replies, calls/directions) and Merchant Center (product feed, Shopping results)
+  "https://www.googleapis.com/auth/business.manage",
+  "https://www.googleapis.com/auth/content",
 ];
 
 const ADS_VERSION = () => process.env.GOOGLE_ADS_API_VERSION || "v26";
@@ -96,7 +99,7 @@ export async function googleAccessToken(): Promise<string> {
   return tokens.access_token;
 }
 
-async function gget<T>(service: string, url: string, init: RequestInit & { json?: unknown } = {}) {
+export async function gget<T>(service: string, url: string, init: RequestInit & { json?: unknown } = {}) {
   const token = await googleAccessToken();
   return jsonFetch<T>(service, url, {
     ...init,

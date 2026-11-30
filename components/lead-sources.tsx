@@ -1,0 +1,147 @@
+import { getIntegration as getAgencyIntegration } from "@/lib/settings";
+import { linksOf, publicLink, type PublicLink } from "@/lib/client-integrations";
+import { suiteSecrets } from "@/lib/crm-sync";
+import { gbpListLocations, type GbpLocation } from "@/lib/integrations/google-business";
+import { merchantListAccounts, type MerchantAccount } from "@/lib/integrations/google-merchant";
+import { prettyDate } from "@/lib/dates";
+import type { ExtraProvider } from "@/lib/db";
+import type { ServiceId } from "@/lib/client-services";
+import { saveSuiteLink, saveIndiamartLink, pullIndiamartNow, saveGbpLink, saveMerchantLink, removeClientLink, syncClientLink } from "@/app/(app)/clients/link-actions/actions";
+import { Card, Badge, Field } from "./ui";
+import { Select } from "./select";
+import { SubmitButton } from "./client-widgets";
+import { PasswordInput } from "./password-input";
+
+/**
+ * Client settings → “Leads & listings”: Business Suite (CRM), IndiaMART, Google Business Profile and Merchant Center.
+ * Google lists are loaded from Google only while a card is being set up, so the page stays fast.
+ */
+export async function LeadSources({ clientId, change, services, ecommerce }: { clientId: string; change?: string; services: ServiceId[]; ecommerce: boolean }) {
+  const links = new Map((await linksOf(clientId)).map((l) => [l.provider, l]));
+  const pub = (p: ExtraProvider) => { const l = links.get(p); return l ? publicLink(l) : null; };
+  const suite = pub("dbs_suite"), im = pub("indiamart"), gbp = pub("gbp"), merchant = pub("merchant");
+  const suiteInbound = links.get("dbs_suite") ? !!suiteSecrets(links.get("dbs_suite")!).inboundKey : false;
+  const google = !!(await getAgencyIntegration("google"))?.refreshToken;
+
+  const pickGbp = google && (!gbp || change === "gbp"), pickMerchant = google && (!merchant || change === "merchant");
+  const [locations, accounts] = await Promise.all([
+    pickGbp ? gbpListLocations().then((v) => ({ v, e: null as string | null })).catch((e) => ({ v: [] as GbpLocation[], e: e instanceof Error ? e.message : String(e) })) : null,
+    pickMerchant ? merchantListAccounts().then((v) => ({ v, e: null as string | null })).catch((e) => ({ v: [] as MerchantAccount[], e: e instanceof Error ? e.message : String(e) })) : null,
+  ]);
+  const id = <input type="hidden" name="clientId" value={clientId} />;
+  const changeHref = (p: string) => `/clients/${clientId}/edit?change=${p}#lead-sources`;
+  const local = services.includes("seo");
+
+  return (
+    <div id="lead-sources" className="scroll-mt-24 space-y-6">
+      <div className="border-b border-slate-200 pb-3">
+        <h2 className="text-lg font-semibold">Leads & listings</h2>
+        <p className="mt-0.5 text-sm text-gray-500">Where enquiries come from and whether they turn into sales. Keys are tested before saving and stored encrypted. No names, phone numbers or emails are kept in the Hub.</p>
+      </div>
+
+      <Card title="DBS Business Suite (CRM)" actions={<Status l={suite} />}>
+        <p className="mb-4 text-sm text-gray-600">Shows which campaign, ad, keyword or WhatsApp ad brought each lead, and which became paying customers. Needs Business Suite version with the Marketing Hub feed (update it from Settings → Updates).</p>
+        <form action={saveSuiteLink} className="grid gap-4 md:grid-cols-2">
+          {id}
+          <Field label="Business Suite address"><input name="url" required defaultValue={suite?.config.url ?? ""} className="input" placeholder="https://crm.clientname.com" /></Field>
+          <Field label="Personal token (read access)" hint={suite ? "Leave blank to keep the saved one" : <>An admin creates it in the Suite: My account → AI assistants → New token. Starts with dbs_pat_</>}>
+            <PasswordInput name="token" autoComplete="new-password" className="input" placeholder="dbs_pat_…" />
+          </Field>
+          <Field label="Inbound key (optional)" hint={suiteInbound ? "Saved. Leave blank to keep it" : "Only to send IndiaMART enquiries into the CRM. CRM → Settings → Website tracking"}>
+            <PasswordInput name="inboundKey" autoComplete="new-password" className="input" placeholder="crm_…" />
+          </Field>
+          <div className="flex flex-wrap items-end gap-2">
+            <SubmitButton permission="manage_clients" className="btn-primary" pendingText="Testing…">{suite ? "Save & re-test" : "Connect Business Suite"}</SubmitButton>
+            {suite && <Actions provider="dbs_suite" clientId={clientId} />}
+          </div>
+        </form>
+        <Meta l={suite} />
+      </Card>
+
+      <Card title="IndiaMART" actions={<Status l={im} />}>
+        <p className="mb-4 text-sm text-gray-600">New enquiries every 15 minutes. With the Business Suite inbound key saved above, each enquiry is created as a lead there (name, phone, product and message).</p>
+        <form action={saveIndiamartLink} className="grid gap-4 md:grid-cols-2">
+          {id}
+          <Field label="CRM key" hint={im ? "Leave blank to keep the saved one" : "IndiaMART Lead Manager → Import/Export Leads → CRM key (also emailed to the account owner)"}>
+            <PasswordInput name="key" autoComplete="new-password" className="input" />
+          </Field>
+          <label className="flex items-center gap-2 self-end pb-2 text-sm">
+            <input type="checkbox" name="forward" defaultChecked={im ? im.config.forward !== "0" : true} className="size-4 rounded border-gray-300" />
+            Send each enquiry to the Business Suite{!suiteInbound && " (works once its inbound key is saved above)"}
+          </label>
+          <div className="flex flex-wrap gap-2 md:col-span-2">
+            <SubmitButton permission="manage_clients" className="btn-primary" pendingText="Testing…">{im ? "Save" : "Connect IndiaMART"}</SubmitButton>
+            {im && <SubmitButton formAction={pullIndiamartNow} permission="sync_data" className="btn" pendingText="Asking IndiaMART…">Get new enquiries now</SubmitButton>}
+            {im && <SubmitButton permission="manage_clients" formAction={removeClientLink} name="provider" value="indiamart" className="btn" confirm="Disconnect IndiaMART? Enquiries already counted stay.">Disconnect</SubmitButton>}
+          </div>
+        </form>
+        {im?.config.pulledTo && <p className="mt-3 text-xs text-gray-500">Enquiries up to {prettyDate(im.config.pulledTo)}</p>}
+        {im?.lastError && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{im.lastError}</p>}
+      </Card>
+
+      {(local || gbp) && <Card title="Google Business Profile" actions={<Status l={gbp} />}>
+        {!google ? <NeedGoogle /> : gbp && change !== "gbp" ? <>
+          <p className="text-sm"><strong>{gbp.config.title}</strong>{gbp.config.address && <span className="text-gray-500"> · {gbp.config.address}</span>}</p>
+          <p className="mt-1 text-xs text-gray-500">Views, calls, website clicks, directions and reviews sync daily. Reply to reviews on SEO → Google Business Profile.</p>
+          <div className="mt-3 flex flex-wrap gap-2"><a href={changeHref("gbp")} className="btn btn-sm">Change location</a>{gbp.config.mapsUri && <a href={gbp.config.mapsUri} target="_blank" rel="noreferrer" className="btn btn-sm">Open on Maps ↗</a>}<form action={syncClientLink}>{id}<input type="hidden" name="provider" value="gbp" /><SubmitButton permission="sync_data" className="btn btn-sm" pendingText="Syncing…">Sync now</SubmitButton></form><form action={removeClientLink}>{id}<input type="hidden" name="provider" value="gbp" /><SubmitButton permission="manage_clients" className="btn btn-sm" confirm="Unlink this Google Business Profile?">Unlink</SubmitButton></form></div>
+          <Meta l={gbp} />
+        </> : locations?.e ? <GoogleError message={locations.e} what="Google Business Profile" /> : !locations?.v.length ? <p className="text-sm text-gray-600">The Google account connected in Settings doesn&apos;t manage any Business Profile. Ask the client to add it as a Manager in Google Business Profile → Business profile settings → Managers, then reload.</p> :
+          <form action={saveGbpLink} className="space-y-3">{id}
+            <Field label="Location"><Select name="location" required searchable className="input" defaultValue={gbp?.config.location ?? ""}><option value="">Choose…</option>{locations.v.map((l) => <option key={l.name} value={l.name}>{l.title}{l.address ? ` — ${l.address}` : ""}</option>)}</Select></Field>
+            <SubmitButton permission="manage_clients" className="btn-primary" pendingText="Linking…">Link location</SubmitButton>
+          </form>}
+      </Card>}
+
+      {(ecommerce || merchant) && <Card title="Google Merchant Center" actions={<Status l={merchant} />}>
+        {!google ? <NeedGoogle /> : merchant && change !== "merchant" ? <>
+          <p className="text-sm"><strong>{merchant.config.name}</strong> <span className="text-gray-500">· ID {merchant.config.accountId}</span></p>
+          <p className="mt-1 text-xs text-gray-500">Shopping clicks (ads and free listings) and products with problems sync daily.</p>
+          <div className="mt-3 flex flex-wrap gap-2"><a href={changeHref("merchant")} className="btn btn-sm">Change account</a><form action={syncClientLink}>{id}<input type="hidden" name="provider" value="merchant" /><SubmitButton permission="sync_data" className="btn btn-sm" pendingText="Syncing…">Sync now</SubmitButton></form><form action={removeClientLink}>{id}<input type="hidden" name="provider" value="merchant" /><SubmitButton permission="manage_clients" className="btn btn-sm" confirm="Unlink this Merchant Center account?">Unlink</SubmitButton></form></div>
+          <Meta l={merchant} />
+        </> : accounts?.e ? <GoogleError message={accounts.e} what="Merchant Center" /> : !accounts?.v.length ? <p className="text-sm text-gray-600">The Google account connected in Settings has no Merchant Center access. Ask the client to add it as an Admin user in Merchant Center → Settings → People and access, then reload.</p> :
+          <form action={saveMerchantLink} className="space-y-3">{id}
+            <Field label="Merchant Center account"><Select name="accountId" required searchable className="input" defaultValue={merchant?.config.accountId ?? ""}><option value="">Choose…</option>{accounts.v.map((a) => <option key={a.id} value={a.id}>{a.name} · {a.id}</option>)}</Select></Field>
+            <SubmitButton permission="manage_clients" className="btn-primary" pendingText="Linking…">Link account</SubmitButton>
+            <p className="text-xs text-gray-500">The first link registers this Hub&apos;s Google Cloud project with Merchant Center (Google requires it once; it needs Admin access and a verified website).</p>
+          </form>}
+      </Card>}
+    </div>
+  );
+}
+
+function Status({ l }: { l: PublicLink | null }) {
+  if (!l) return <Badge>Not connected</Badge>;
+  return l.lastError ? <Badge tone="red">Error</Badge> : <Badge tone="green">Connected</Badge>;
+}
+function Meta({ l }: { l: PublicLink | null }) {
+  if (!l) return null;
+  return <>
+    <p className="mt-3 text-xs text-gray-500">Last sync {l.lastSyncAt ? prettyDate(l.lastSyncAt.toISOString()) : "not yet"}</p>
+    {l.lastError && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{l.lastError}</p>}
+  </>;
+}
+function Actions({ provider, clientId }: { provider: ExtraProvider; clientId: string }) {
+  void clientId;
+  return <>
+    <SubmitButton formAction={syncClientLink} name="provider" value={provider} permission="sync_data" className="btn" pendingText="Syncing…">Sync now</SubmitButton>
+    <SubmitButton permission="manage_clients" formAction={removeClientLink} name="provider" value={provider} className="btn" confirm="Disconnect? Leads already pulled stay in reports.">Disconnect</SubmitButton>
+  </>;
+}
+function NeedGoogle() {
+  return <p className="text-sm text-gray-600">Connect Google first in <a href="/settings?tab=connections" className="link">Settings → Connections</a>. The same sign-in is used for Search Console, Analytics, Ads, Business Profile and Merchant Center.</p>;
+}
+/** Plain-language help for the usual first-time Google errors. */
+function GoogleError({ message, what }: { message: string; what: string }) {
+  const scope = /insufficient|scope|permission_denied|403/i.test(message), notEnabled = /has not been used|disabled|not enabled|SERVICE_DISABLED/i.test(message), quota = /quota|429|RESOURCE_EXHAUSTED/i.test(message);
+  return <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+    <p><strong>Couldn&apos;t read {what}.</strong> {quota && what === "Google Business Profile" ? "Google hasn't approved Business Profile API access for your Google Cloud project yet (quota is 0 until approved)." : notEnabled ? "The API is not switched on in your Google Cloud project." : scope ? "The Google sign-in doesn't include this permission yet." : ""}</p>
+    <ul className="list-disc pl-5 text-xs">
+      {what === "Google Business Profile" ? <>
+        <li>Request access once: Google’s “GBP API contact form” (Application for Basic API Access) with your Cloud project number. Approval usually takes a few days.</li>
+        <li>Then enable in Google Cloud → APIs: My Business Account Management, My Business Business Information, Business Profile Performance, and Google My Business API.</li>
+      </> : <li>Enable “Merchant API” in Google Cloud → APIs & Services.</li>}
+      <li>Reconnect Google in <a href="/settings?tab=connections" className="link">Settings → Connections</a> and tick every permission (Business Profile and Merchant Center were added).</li>
+    </ul>
+    <details className="text-xs"><summary className="cursor-pointer">Google’s message</summary><p className="mt-1 break-words">{message.slice(0, 400)}</p></details>
+  </div>;
+}

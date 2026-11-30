@@ -12,7 +12,8 @@ import { OnpageRoutes } from "@/components/onpage-routes";
 import { getRepo } from "@/lib/onpage/repos";
 import { wordpressParts } from "@/lib/onpage/changes";
 import { pluginVersion } from "@/lib/wp-plugin";
-import { BUSINESS_TYPES } from "@/lib/client-reporting";
+import { BUSINESS_TYPES, isEcommerce } from "@/lib/client-reporting";
+import { LeadSources } from "@/components/lead-sources";
 import { profileProgress } from "@/lib/business-profile";
 import { websiteTypeLabel } from "@/lib/website-type";
 import { servicesOf, servicesLabel } from "@/lib/client-services";
@@ -26,12 +27,14 @@ const NAV: [string, string, string][] = [
   ["automation", "Automation & alerts", "Client details"],
   ["site-connections", "Website & store", "Connections"],
   ["onpage-routes", "SEO publishing", "Connections"],
+  ["lead-sources", "Leads & listings", "Connections"],
   ["danger", "Delete client", "Danger zone"],
 ];
 
 export default async function EditClientPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   await requirePermission("manage_clients");
   const c = await getClientOr404((await params).id);
+  const sp = await searchParams;
   const [conns, repo] = await Promise.all([getConnections(c.id), getRepo(c.id)]);
   const progress = profileProgress(c.businessProfile ?? {});
   const wp = conns.find((x) => x.provider === "wordpress"), shop = conns.find((x) => x.provider === "shopify");
@@ -46,7 +49,7 @@ export default async function EditClientPage({ params, searchParams }: { params:
   return (
     <div className="max-w-6xl">
       <PageHeader title={`Edit ${c.name}`} description={c.website ? <a href={c.website} target="_blank" rel="noreferrer" className="hover:underline">{c.website.replace(/^https?:\/\//, "")} ↗</a> : "No website set"} actions={<Link href={`/clients/${c.id}`} className="btn">Open client dashboard</Link>} />
-      <Flash sp={await searchParams} />
+      <Flash sp={sp} />
       <div className="mb-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Summary label="Status" value={c.active ? "Active" : "Paused"} tone={c.active ? "green" : "gray"} sub={`${servicesLabel(sv)} · ${websiteTypeLabel(c.websiteType) || "platform not set"}`} href="#business" />
         <Summary label="AI profile" value={`${progress.done} of ${progress.total} essentials`} tone={progress.done >= progress.total ? "green" : "amber"} sub={progress.done >= progress.total ? "Complete" : "Fill in for less generic AI output"} href="#ai-profile" />
@@ -69,6 +72,7 @@ export default async function EditClientPage({ params, searchParams }: { params:
           <ClientForm client={c} />
           <SiteConnections clientId={c.id} connections={conns} websiteType={c.websiteType} services={sv} />
           {seo && <OnpageRoutes clientId={c.id} connections={conns} repo={repo} websiteType={c.websiteType} latestPlugin={await pluginVersion()} wordpressParts={c.websiteType === "hybrid" ? await wordpressParts(c.id, conns.find((x) => x.provider === "wordpress")?.siteUrl, c.website) : []} />}
+          <LeadSources clientId={c.id} change={typeof sp.change === "string" ? sp.change : undefined} services={sv} ecommerce={isEcommerce(c)} />
           <div id="danger" className="scroll-mt-24">
             <Card title="Danger zone">
               <form action={deleteClient} className="flex flex-wrap items-center justify-between gap-4">

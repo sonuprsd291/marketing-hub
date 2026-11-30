@@ -201,3 +201,52 @@ export async function calendar(c: Client | null, days = 30) {
   const rows = await db.select().from(socialPosts).where(and(c ? eq(socialPosts.clientId, c.id) : undefined, gte(socialPosts.scheduledAt, from), lte(socialPosts.scheduledAt, to))).orderBy(asc(socialPosts.scheduledAt)).limit(200);
   return rows.map((p) => ({ when: p.scheduledAt, status: p.status, platforms: p.platforms, format: (p.results as Record<string, unknown> | null)?.format ?? null, text: p.content.slice(0, 300) }));
 }
+
+// ─── Leads & listings (Business Suite, IndiaMART, Google Business Profile, Merchant Center) ──
+export async function leadResults(c: Client, a: { days?: number; start?: string; end?: string }) {
+  const { crmResults } = await import("./crm-sync");
+  const { linksOf } = await import("./client-integrations");
+  const has = new Set((await linksOf(c.id)).map((l) => l.provider));
+  if (!has.has("dbs_suite") && !has.has("indiamart")) throw new ToolError(`${c.name} has no Business Suite or IndiaMART connected (Client settings → Leads & listings).`);
+  const r = range(a);
+  const x = await crmResults(c.id, r);
+  return {
+    client: c.name, currency: c.currency || "INR", range: { start: r.start, end: r.end }, sources: x.origins,
+    total: { ...x.total, winRate: x.total.winRate === null ? null : Math.round(x.total.winRate * 100) },
+    byChannel: x.channels.map((ch) => ({ channel: ch.label, leads: ch.leads, won: ch.won, lost: ch.lost, winRatePct: ch.winRate === null ? null : Math.round(ch.winRate * 100), wonValue: r2(ch.wonValue), paid: r2(ch.paid), adSpend: ch.spend === null ? null : r2(ch.spend), costPerLead: ch.costPerLead === null ? null : r2(ch.costPerLead), costPerSale: ch.costPerSale === null ? null : r2(ch.costPerSale), returnOnSpend: ch.roas === null ? null : r2(ch.roas) })),
+    topCampaigns: x.campaigns.map((cp) => ({ campaign: cp.campaign, channel: cp.channel, leads: cp.leads, won: cp.won, wonValue: r2(cp.wonValue) })),
+    note: "Won value = invoiced amount, else the deal value. Win rate needs at least 3 closed leads. Ad spend appears only where a channel maps to one ad platform.",
+  };
+}
+
+export async function googleBusiness(c: Client, a: { days?: number; start?: string; end?: string }) {
+  const { gbpSummary } = await import("./gbp");
+  const { getLink } = await import("./client-integrations");
+  const link = await getLink(c.id, "gbp");
+  if (!link?.config.location) throw new ToolError(`${c.name} has no Google Business Profile linked (Client settings → Leads & listings).`);
+  const r = range(a);
+  const s = await gbpSummary(c.id, r, { start: r.prevStart, end: r.prevEnd });
+  return {
+    client: c.name, location: link.config.title, range: { start: r.start, end: r.end }, note: "Google publishes these figures 2–3 days late.",
+    current: s.cur, previous: s.old,
+    change: { calls: pct(s.cur.calls, s.old.calls), websiteClicks: pct(s.cur.websiteClicks, s.old.websiteClicks), directions: pct(s.cur.directions, s.old.directions), views: pct(s.cur.views, s.old.views) },
+    rating: { average: s.rating.avg === null ? null : r2(s.rating.avg), reviews: s.rating.n, atOrBelow3Stars: s.rating.low, newInRange: s.newReviews },
+    waitingForReply: s.waiting.map((w) => ({ rating: w.rating, reviewer: w.reviewer, comment: (w.comment ?? "").slice(0, 500), date: w.createdAt.toISOString().slice(0, 10), hasDraft: !!w.draft })),
+  };
+}
+
+export async function merchantCenter(c: Client, a: { days?: number; start?: string; end?: string }) {
+  const { merchantSummary, STATUS_LABEL, issueLabel } = await import("./merchant");
+  const { getLink } = await import("./client-integrations");
+  const link = await getLink(c.id, "merchant");
+  if (!link?.config.accountId) throw new ToolError(`${c.name} has no Merchant Center linked (Client settings → Leads & listings).`);
+  const r = range(a);
+  const s = await merchantSummary(c.id, r, { start: r.prevStart, end: r.prevEnd });
+  return {
+    client: c.name, account: link.config.name, range: { start: r.start, end: r.end },
+    current: s.cur, previous: s.old, change: { clicks: pct(s.cur.clicks, s.old.clicks), impressions: pct(s.cur.impressions, s.old.impressions) },
+    products: Object.fromEntries(Object.entries(s.statuses).map(([k, v]) => [STATUS_LABEL[k] ?? k, v])),
+    problems: s.issues.slice(0, 15).map((i) => ({ problem: issueLabel(i.code), blocksProduct: i.severity === "DISAPPROVED", products: i.products })),
+    worstAffected: s.problemProducts.slice(0, 10).map((p) => ({ offerId: p.offerId, title: p.title, status: STATUS_LABEL[p.status ?? ""] ?? p.status, clicks30d: p.clicks30, issues: p.issues.map((i) => issueLabel(i.code)) })),
+  };
+}

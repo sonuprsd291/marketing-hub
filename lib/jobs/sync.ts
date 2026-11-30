@@ -1,6 +1,9 @@
 import { recordSourceSync } from "../data-history";
 import { dailyRankCheck } from "../rank-tracker";
 import { syncStoreOrders } from "../site-connections";
+import { syncSuiteLeads } from "../crm-sync";
+import { syncGbp } from "../gbp";
+import { syncMerchant } from "../merchant";
 import { and, eq, sql } from "drizzle-orm";
 import { db, metricsDaily, keywordStats, pageStats, campaignStats, clients, type Client } from "../db";
 import { daysAgo } from "../dates";
@@ -247,11 +250,12 @@ export async function syncGoogleAds(c: Client) {
   return `${rows.length} days, ${campaigns.length} campaigns`;
 }
 
-export type SyncResult = { source: Source; ok: boolean; message: string };
+export type ExtraSource = "business_suite" | "indiamart" | "google_business" | "merchant_center" | "linkedin";
+export type SyncResult = { source: Source | ExtraSource; ok: boolean; message: string };
 
 /** Sync every connected source for a client. One failing source never blocks the others. */
 export async function syncClient(c: Client): Promise<SyncResult[]> {
-  const tasks: [Source, (c: Client) => Promise<string | null>][] = [
+  const tasks: [Source | ExtraSource, (c: Client) => Promise<string | null>][] = [
     ["gsc", syncGsc],
     ["ga4", syncGa4],
     ["bing", syncBing],
@@ -259,6 +263,9 @@ export async function syncClient(c: Client): Promise<SyncResult[]> {
     ["google_ads", syncGoogleAds],
     ["shopify", (c) => syncStoreOrders(c, "shopify")],
     ["woocommerce", (c) => syncStoreOrders(c, "woocommerce")],
+    ["business_suite", syncSuiteLeads],
+    ["google_business", syncGbp],
+    ["merchant_center", syncMerchant],
   ];
   const results: SyncResult[] = [];
   for (const [source, fn] of tasks) {

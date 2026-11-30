@@ -21,6 +21,7 @@ import { measureSocialOutcomes } from "../social-outcomes";
 import { syncAllSocialMedia } from "../social-media-sync";
 import { measurePaidOutcomes } from "../paid-outcomes";
 import { publishDuePosts } from "./social";
+import { pullAllIndiamart } from "../indiamart";
 import { sendEmail } from "../email";
 import { escapeHtml } from "../html";
 import { getSetting, SETTING_KEYS, isConfigured, agencyName } from "../settings";
@@ -28,7 +29,7 @@ import { getSetting, SETTING_KEYS, isConfigured, agencyName } from "../settings"
 export const JOBS = {
   editorial: {label:"Article drafting, CTR, refresh and Google Business drafts",schedule:"Every 15 minutes",description:"Generates planned articles, delivers scheduled website drafts runs explicitly enabled per-client editorial automations and weekly CTR title/description suggestions. Also sends approved on-page changes to GitHub pull requests and checks that approved changes are live. Never publishes articles, and never edits a live page without an approval."},
   daily: { label: "Daily sync + alerts", schedule: "Every day 07:00", description: "Pulls yesterday's data from Search Console, GA4, Meta Ads and Google Ads for every active client, then checks for problems and emails you an alert digest." },
-  publish: { label: "Publish scheduled posts", schedule: "Every 15 minutes", description: "Publishes approved social posts whose scheduled time has arrived." },
+  publish: { label: "Publish scheduled posts + IndiaMART enquiries", schedule: "Every 15 minutes", description: "Publishes approved social posts whose scheduled time has arrived, and pulls new IndiaMART enquiries (sent on to the client's Business Suite when connected)." },
   weekly: { label: "Weekly reports + content ideas", schedule: "Mondays 09:00", description: "Creates weekly reports for every client (sent automatically for auto-send clients, otherwise queued for your approval) and generates fresh SEO content tasks." },
   monthly: { label: "Monthly reports", schedule: "1st of month 09:00", description: "Creates last month's report for every client." },
 } as const;
@@ -113,7 +114,9 @@ export async function runJob(name: JobName) {
     case "publish":
       return logRun("publish", async () => {
         const r = await publishDuePosts();
-        return { status: r.failed ? "partial" : "success", message: `${r.published} published, ${r.failed} failed` };
+        // IndiaMART enquiries are pulled here too, so they reach the CRM within ~15 minutes.
+        const im = await pullAllIndiamart().catch((e) => [`IndiaMART: ${e instanceof Error ? e.message : e}`]);
+        return { status: r.failed ? "partial" : "success", message: `${r.published} published, ${r.failed} failed${im.length ? `. IndiaMART: ${im.join("; ")}` : ""}` };
       });
     case "weekly":
     case "monthly":

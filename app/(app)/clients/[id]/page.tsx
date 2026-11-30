@@ -20,6 +20,7 @@ import { CampaignTable } from "@/components/campaign-table";
 import { generateIdeas } from "../../actions";
 import { ClientHeader } from "@/components/client-header";
 import { SetupNotice } from "@/components/setup-notice";
+import { LeadResults } from "@/components/lead-results";
 import { missingProfile, profileProgress } from "@/lib/business-profile";
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000);
@@ -104,6 +105,8 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
         const cols = ["", "lg:grid-cols-1", "lg:grid-cols-2", "lg:grid-cols-3", "lg:grid-cols-4", "lg:grid-cols-5", "lg:grid-cols-3 2xl:grid-cols-6"][Math.min(tiles.length, 6)];
         return <div className={`grid grid-cols-2 gap-4 ${cols}`}>{tiles}</div>;
       })()}
+
+      <LeadResults client={c} range={current} prev={previous} />
 
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
         {hasAds && (

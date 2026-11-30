@@ -625,3 +625,102 @@ export const oauthTokens = pgTable("oauth_tokens", {
   revokedAt: timestamp("revoked_at", { withTimezone: true }),
 }, (t) => [uniqueIndex("oauth_tokens_access").on(t.accessHash), uniqueIndex("oauth_tokens_refresh").on(t.refreshHash), index("oauth_tokens_user").on(t.userId)]);
 export type OauthToken = typeof oauthTokens.$inferSelect;
+
+// ─── Extra per-client connections (DBS Business Suite, IndiaMART, Google Business Profile, Merchant Center, LinkedIn) ──
+export type ExtraProvider = "dbs_suite" | "indiamart" | "gbp" | "merchant" | "linkedin";
+export const clientIntegrations = pgTable("client_integrations", {
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  provider: text("provider").$type<ExtraProvider>().notNull(),
+  /** Non-secret settings: workspace URL, location / account ids, names shown in the UI */
+  config: jsonb("config").$type<Record<string, string>>().notNull().default({}),
+  /** Encrypted (lib/secret-box) API key or token; null for providers that use the agency's Google/LinkedIn sign-in */
+  secret: text("secret"),
+  lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
+  lastError: text("last_error"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.clientId, t.provider] })]);
+export type ClientIntegration = typeof clientIntegrations.$inferSelect;
+
+/** Leads from the client's CRM (DBS Business Suite) or IndiaMART, with campaign data only — no names, phones or emails. */
+export const crmLeads = pgTable("crm_leads", {
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  origin: text("origin").$type<"dbs_suite" | "indiamart">().notNull(),
+  externalId: text("external_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  channel: text("channel").notNull(),
+  source: text("source"),
+  stageName: text("stage_name"),
+  stageType: text("stage_type").$type<"open" | "won" | "lost">().notNull().default("open"),
+  stageChangedAt: timestamp("stage_changed_at", { withTimezone: true }),
+  value: doublePrecision("value").notNull().default(0),
+  invoiced: doublePrecision("invoiced").notNull().default(0),
+  paid: doublePrecision("paid").notNull().default(0),
+  campaign: text("campaign"),
+  adGroup: text("ad_group"),
+  ad: text("ad"),
+  term: text("term"),
+  landingPath: text("landing_path"),
+  formName: text("form_name"),
+  /** Product or requirement (IndiaMART) */
+  product: text("product"),
+  city: text("city"),
+  /** IndiaMART enquiry already sent on to the client's Business Suite (counted from there, not twice) */
+  forwarded: boolean("forwarded").notNull().default(false),
+}, (t) => [primaryKey({ columns: [t.clientId, t.origin, t.externalId] }), index("crm_leads_client_created").on(t.clientId, t.createdAt)]);
+export type CrmLead = typeof crmLeads.$inferSelect;
+
+/** Google Business Profile: daily actions (calls, website clicks, directions) and views. */
+export const gbpDaily = pgTable("gbp_daily", {
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  date: date("date").notNull(),
+  views: integer("views").notNull().default(0),
+  searchViews: integer("search_views").notNull().default(0),
+  mapsViews: integer("maps_views").notNull().default(0),
+  calls: integer("calls").notNull().default(0),
+  websiteClicks: integer("website_clicks").notNull().default(0),
+  directions: integer("directions").notNull().default(0),
+  bookings: integer("bookings").notNull().default(0),
+}, (t) => [primaryKey({ columns: [t.clientId, t.date] })]);
+
+/** Google reviews. A reply is drafted here and posted only when someone clicks “Post reply”. */
+export const gbpReviews = pgTable("gbp_reviews", {
+  name: text("name").primaryKey(), // accounts/…/locations/…/reviews/…
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  reviewer: text("reviewer"),
+  rating: integer("rating").notNull().default(0),
+  comment: text("comment"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }),
+  reply: text("reply"),
+  repliedAt: timestamp("replied_at", { withTimezone: true }),
+  draft: text("draft"),
+  draftedBy: text("drafted_by"),
+}, (t) => [index("gbp_reviews_client").on(t.clientId, t.createdAt)]);
+export type GbpReview = typeof gbpReviews.$inferSelect;
+
+/** Google Merchant Center: daily Shopping results and the latest product status snapshot. */
+export const merchantDaily = pgTable("merchant_daily", {
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  date: date("date").notNull(),
+  clicks: integer("clicks").notNull().default(0),
+  impressions: integer("impressions").notNull().default(0),
+  adClicks: integer("ad_clicks").notNull().default(0),
+  freeClicks: integer("free_clicks").notNull().default(0),
+  conversions: doublePrecision("conversions").notNull().default(0),
+  conversionValue: doublePrecision("conversion_value").notNull().default(0),
+}, (t) => [primaryKey({ columns: [t.clientId, t.date] })]);
+
+export const merchantProducts = pgTable("merchant_products", {
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  offerId: text("offer_id").notNull(),
+  title: text("title"),
+  /** ELIGIBLE | ELIGIBLE_LIMITED | PENDING | NOT_ELIGIBLE_OR_DISAPPROVED */
+  status: text("status"),
+  availability: text("availability"),
+  price: doublePrecision("price"),
+  clicks30: integer("clicks_30").notNull().default(0),
+  impressions30: integer("impressions_30").notNull().default(0),
+  issues: jsonb("issues").$type<{ code: string; attribute?: string; severity: string; resolution?: string }[]>().notNull().default([]),
+  fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.clientId, t.offerId] })]);
+export type MerchantProduct = typeof merchantProducts.$inferSelect;

@@ -1,0 +1,73 @@
+import "server-only";
+import { and, eq, gte, lte, inArray, sql } from "drizzle-orm";
+import { db, crmLeads, metricsDaily, type Client } from "./db";
+import { getLink, markLinkSync, secretOf } from "./client-integrations";
+import type { ClientIntegration } from "./db";
+import { suiteLeads } from "./integrations/dbs-suite";
+import { channelOf, campaignOf, byChannel, byCampaign, funnel, type LeadRow } from "./crm-attribution-math";
+
+/** The Business Suite link keeps two secrets: the read token (lead feed) and, optionally, the inbound key (to send IndiaMART enquiries in). */
+export function suiteSecrets(link: ClientIntegration): { token: string | null; inboundKey: string | null } {
+  const raw = secretOf(link);
+  if (!raw) return { token: null, inboundKey: null };
+  try { const v = JSON.parse(raw); return { token: v.token || null, inboundKey: v.inboundKey || null }; } catch { return { token: raw, inboundKey: null }; }
+}
+
+/** How far back leads are kept in step with the CRM (stage changes and payments on older leads included). */
+const WINDOW_DAYS = 400;
+
+const ts = (s: string | null | undefined) => { const d = s ? new Date(s.includes("T") || s.includes("Z") ? s : s.replace(" ", "T") + "Z") : null; return d && !isNaN(+d) ? d : null; };
+
+/** Pull every lead from the client's Business Suite for the last WINDOW_DAYS days. Returns null when not connected. */
+export async function syncSuiteLeads(c: Client): Promise<string | null> {
+  const link = await getLink(c.id, "dbs_suite");
+  if (!link) return null;
+  const token = suiteSecrets(link).token, base = link.config.url;
+  if (!token || !base) return null;
+  try {
+    const since = new Date(Date.now() - WINDOW_DAYS * 86400000).toISOString().slice(0, 10);
+    const { leads } = await suiteLeads(base, token, since);
+    const rows = leads.map((l) => ({
+      clientId: c.id, origin: "dbs_suite" as const, externalId: l.id,
+      createdAt: ts(l.createdAt) ?? new Date(), channel: channelOf(l), source: l.source,
+      stageName: l.stage.name || null, stageType: l.stage.type, stageChangedAt: ts(l.stageChangedAt),
+      value: l.value || 0, invoiced: l.invoiced || 0, paid: l.paid || 0,
+      campaign: campaignOf(l), adGroup: l.ad.group, ad: l.ad.name, term: l.utm.term, landingPath: l.landingPath, formName: l.formName,
+      product: null, city: null,
+    }));
+    await db.transaction(async (tx) => {
+      // Replace the whole window, so leads deleted or merged in the CRM disappear here too.
+      await tx.delete(crmLeads).where(and(eq(crmLeads.clientId, c.id), eq(crmLeads.origin, "dbs_suite"), gte(crmLeads.createdAt, new Date(since))));
+      for (let i = 0; i < rows.length; i += 300) if (rows.slice(i, i + 300).length) await tx.insert(crmLeads).values(rows.slice(i, i + 300)).onConflictDoNothing();
+    });
+    await markLinkSync(c.id, "dbs_suite", null);
+    const won = rows.filter((r) => r.stageType === "won").length;
+    return `${rows.length} leads, ${won} won`;
+  } catch (e) {
+    await markLinkSync(c.id, "dbs_suite", e instanceof Error ? e.message : String(e));
+    throw e;
+  }
+}
+
+export type CrmResults = Awaited<ReturnType<typeof crmResults>>;
+
+/** Lead → sale results for a date range (by the date each lead came in). */
+export async function crmResults(clientId: string, range: { start: string; end: string }) {
+  const start = new Date(`${range.start}T00:00:00Z`), end = new Date(`${range.end}T23:59:59.999Z`);
+  const [leads, spendRows] = await Promise.all([
+    db.select({ channel: crmLeads.channel, campaign: crmLeads.campaign, createdAt: crmLeads.createdAt, stageType: crmLeads.stageType, value: crmLeads.value, invoiced: crmLeads.invoiced, paid: crmLeads.paid, origin: crmLeads.origin })
+      .from(crmLeads).where(and(eq(crmLeads.clientId, clientId), eq(crmLeads.forwarded, false), gte(crmLeads.createdAt, start), lte(crmLeads.createdAt, end))),
+    db.select({ source: metricsDaily.source, spend: sql<number>`coalesce(sum(${metricsDaily.spend}),0)::float` }).from(metricsDaily)
+      .where(and(eq(metricsDaily.clientId, clientId), inArray(metricsDaily.source, ["google_ads", "meta"]), gte(metricsDaily.date, range.start), lte(metricsDaily.date, range.end)))
+      .groupBy(metricsDaily.source),
+  ]);
+  const spend = Object.fromEntries(spendRows.map((r) => [r.source, r.spend])) as { google_ads?: number; meta?: number };
+  const rows: LeadRow[] = leads;
+  return { total: funnel(rows), channels: byChannel(rows, spend), campaigns: byCampaign(rows), origins: [...new Set(leads.map((l) => l.origin))] };
+}
+
+/** True when the client has any CRM leads stored (shows the section even before the first lead in a range). */
+export async function hasCrmLeads(clientId: string) {
+  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(crmLeads).where(eq(crmLeads.clientId, clientId));
+  return (r?.n ?? 0) > 0;
+}
