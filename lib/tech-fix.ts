@@ -27,7 +27,8 @@ export async function planFix(c: Client, issue: SeoIssue) {
     `${brandContext(c)}\nIssue: ${issue.title}\nKind: ${issue.kind}\nURL: ${issue.url}\nDetail: ${JSON.stringify(issue.detail).slice(0, 1200)}\nStandard advice: ${KIND_ADVICE[issue.kind] ?? ""}\n${live}\nCandidates: ${JSON.stringify(candidates)}`, 1200);
   const plan = planSchema.parse(out);
   if (plan.redirectTo && !candidates.includes(plan.redirectTo)) delete plan.redirectTo;
-  await db.update(seoIssues).set({ fix: { ...plan, plannedAt: new Date().toISOString() } }).where(eq(seoIssues.id, issue.id));
+  const draft = (issue.fix as { draft?: unknown } | null)?.draft; // keep a page draft when the plan is redone
+  await db.update(seoIssues).set({ fix: { ...plan, plannedAt: new Date().toISOString(), ...(draft ? { draft } : {}) } }).where(eq(seoIssues.id, issue.id));
   return plan;
 }
 

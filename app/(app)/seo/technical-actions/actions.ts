@@ -8,6 +8,7 @@ import { db, clients, seoIssues } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { auditSite, auditGoogle, auditBing } from "@/lib/tech-audit";
 import { queueFixAll } from "@/lib/tech-fix-queue";
+import { draftThinContent } from "@/lib/thin-content";
 import { planFix, setIssueStatus, submitUrlsToBing, submitSitemapToGoogle, applyMetaToSite, fixImageAlt, issueWithClient } from "@/lib/tech-fix";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
@@ -50,6 +51,7 @@ async function onIssue(fd: FormData, fn: (x: Awaited<ReturnType<typeof issueWith
   done(clientId, msg);
 }
 export const planIssue = async (fd: FormData) => onIssue(fd, async ({ c, issue }) => { await planFix(c, issue); return "AI fix plan ready."; });
+export const draftIssueContent = async (fd: FormData) => onIssue(fd, async ({ c, issue }) => { const d = await draftThinContent(c, issue); return `Page draft ready: ${d.words} words (was ${d.before}).${d.toFill.length ? ` ${d.toFill.length} facts to fill in.` : ""} Copy it into the page yourself; nothing was changed on the website.`; });
 export const markIssue = async (fd: FormData) => onIssue(fd, async ({ issue }) => { const s = z.enum(["open", "fixed", "ignored"]).parse(field(fd, "status")); await setIssueStatus(issue.id, s); return s === "fixed" ? "Marked fixed. The next scan verifies it." : s === "ignored" ? "Ignored." : "Reopened."; });
 export const applyIssueMeta = async (fd: FormData) => onIssue(fd, async ({ c, issue }) => `Applied to ${await applyMetaToSite(c, issue)}. Rescan to verify.`);
 export const fixIssueAlt = async (fd: FormData) => onIssue(fd, async ({ c, issue }) => { const r = await fixImageAlt(c, issue); return `Added alt text to ${r.done} image${r.done === 1 ? "" : "s"}${r.skipped ? ` (${r.skipped} skipped)` : ""}. Rescan to verify.`; });
