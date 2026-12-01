@@ -49,7 +49,7 @@ export function OnpageApprovals({ rows, names, back }: { rows: SeoChange[]; name
         <div key={clientId}>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-gray-900">{names.get(clientId) ?? "Client"} <span className="font-normal text-gray-500">· {list.length} change{list.length === 1 ? "" : "s"}</span></h3>
-            {list.length > 1 && <form action={approveAllOnpage}><input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="Approving…" confirm={`Approve all ${list.length} {list.length===1?"change":"changes"} for ${names.get(clientId) ?? "this client"} as written and send them to the website?`}>Approve all ({list.length})</SubmitButton></form>}
+            {list.length > 1 && <form action={approveAllOnpage}><input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="Approving…" confirm={`Approve all ${list.length} ${list.length === 1 ? "change" : "changes"} for ${names.get(clientId) ?? "this client"} as written and send them to the website?`}>Approve all ({list.length})</SubmitButton></form>}
           </div>
           <ul className="space-y-3">
             {[...list].sort((a, b) => a.url.localeCompare(b.url)).map((r, i, all) => (<Fragment key={r.id}>
