@@ -1,6 +1,6 @@
 import Link from "@/components/client-link";
 import { and, desc, eq, gte, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
-import { CalendarClock, ListChecks, BarChart3, Plus } from "lucide-react";
+import { CalendarClock, ChevronDown, ListChecks, BarChart3, Plus } from "lucide-react";
 import { db, tasks, taskLogs, clients } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
@@ -107,7 +107,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
     </div>
 
     <Can permission="edit_content">
-      <section className="hub-card mb-3 rounded-2xl border border-slate-200/80 bg-white p-4" aria-label="Quick add a task">
+      <section className="hub-card task-add mb-5" aria-label="Add tasks">
         <form action={createTask} className="task-quick">
           <input type="hidden" name="back" value={here} /><input type="hidden" name="clientVisible" value="on" />
           <label className="block"><span className="label">New task</span><input name="title" required maxLength={200} className="input" placeholder="e.g. Design 6 Diwali posts" autoComplete="off" autoFocus={one(sp.ok) === "Task added."} /></label>
@@ -117,14 +117,13 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
           <label className="block"><span className="label">Due</span><input type="date" name="dueDate" className="input" defaultValue={due === "today" ? today : ""} /></label>
           <SubmitButton className="btn-primary h-[42px]" pendingText="Adding…"><Plus size={14} /> Add</SubmitButton>
         </form>
-      </section>
-      <details className="hub-card mb-3 rounded-2xl border border-slate-200/80 bg-white">
-        <summary className="cursor-pointer px-5 py-3 text-sm font-semibold text-slate-800"><ListChecks size={15} className="mr-1.5 inline" />Add a task with all details (brief, priority, estimate, repeats)</summary>
-        <div className="border-t border-slate-100 p-5"><TaskForm action={createTask} back={here} clients={clientList} members={people} clientId={client?.id} me={user.userId} submit="Add task" /></div>
+      <details className="disclosure">
+        <summary><span className="disclosure-icon"><ListChecks size={15} /></span><span className="disclosure-text"><strong>Add with full details</strong><small>Brief, priority, time estimate, repeats and deliverable link</small></span><ChevronDown size={16} className="disclosure-chevron" aria-hidden="true" /></summary>
+        <div className="disclosure-body"><TaskForm action={createTask} back={here} clients={clientList} members={people} clientId={client?.id} me={user.userId} submit="Add task" /></div>
       </details>
-      <details className="hub-card mb-5 rounded-2xl border border-slate-200/80 bg-white">
-        <summary className="cursor-pointer px-5 py-3 text-sm font-semibold text-slate-800"><CalendarClock size={15} className="mr-1.5 inline" />Add a month of work from a template</summary>
-        <form action={addTaskPack} className="grid gap-4 border-t border-slate-100 p-5 sm:grid-cols-2 lg:grid-cols-4">
+      <details className="disclosure">
+        <summary><span className="disclosure-icon"><CalendarClock size={15} /></span><span className="disclosure-text"><strong>Plan a month from a template</strong><small>Add a full month of standard retainer work for a client in one go</small></span><ChevronDown size={16} className="disclosure-chevron" aria-hidden="true" /></summary>
+        <form action={addTaskPack} className="disclosure-body grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <input type="hidden" name="back" value={here} />
           <label className="block"><span className="label">Client</span><Select name="clientId" className="input" defaultValue={client?.id ?? ""} searchable required><option value="">Choose a client</option>{clientList.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></label>
           <label className="block"><span className="label">Template</span><Select name="pack" className="input">{TASK_PACKS.map((p) => <option key={p.key} value={p.key}>{p.label} ({p.items.length})</option>)}</Select></label>
@@ -134,6 +133,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
           <div><SubmitButton className="btn-primary" pendingText="Adding…">Add tasks</SubmitButton></div>
         </form>
       </details>
+      </section>
     </Can>
 
     <div className="mb-3 flex flex-wrap gap-2" aria-label="Quick filters">
