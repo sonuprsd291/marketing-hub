@@ -2,11 +2,11 @@
 import { useEffect, useRef, useState } from "react";
 import Form from "next/form";
 import { useFormStatus } from "react-dom";
-import { ArrowRight, Check, Link as LinkIcon } from "lucide-react";
+import { ArrowRight, Check, Link as LinkIcon, Plus, X } from "lucide-react";
 import Link from "./client-link";
 import { useAllowed } from "./permissions";
 import { Select } from "./select";
-import { TASK_SERVICES, TASK_STATUSES, nextStep, deliverableError } from "@/lib/task-rules";
+import { TASK_SERVICES, TASK_STATUSES, nextStep, deliverableError, MAX_TASK_LINKS, type TaskLink } from "@/lib/task-rules";
 
 /** GET filter form that applies itself: dropdowns at once, search after a short pause. No "Filter" click needed. */
 export function AutoFilterForm({ action, className, children }: { action: string; className?: string; children: React.ReactNode }) {
@@ -68,4 +68,22 @@ export function ServiceTypeFields({ service = "seo", type = "" }: { service?: st
       <datalist id={`types-${current}`}>{types.map((t) => <option key={t} value={t} />)}</datalist>
     </label>
   </>;
+}
+
+/** Deliverable links editor: one row per piece of finished work (e.g. each article), with an optional label. */
+let linkKey = 0;
+const linkRow = (l?: TaskLink) => ({ key: linkKey++, url: l?.url ?? "", label: l?.label ?? "" });
+export function LinksField({ links }: { links: TaskLink[] }) {
+  const row = linkRow;
+  const [rows, setRows] = useState(() => (links.length ? links : [undefined]).map(row));
+  const set = (key: number, patch: Partial<{ url: string; label: string }>) => setRows((r) => r.map((x) => (x.key === key ? { ...x, ...patch } : x)));
+  return <fieldset className="task-links">
+    <legend className="label">Deliverable links <span className="font-normal text-slate-500">(at least one needed to mark done)</span></legend>
+    {rows.map((r, i) => <div key={r.key} className="task-link-row">
+      <input name="linkLabel" className="input" value={r.label} onChange={(e) => set(r.key, { label: e.target.value })} maxLength={80} placeholder={`Label, e.g. Article ${i + 1}`} aria-label={`Link ${i + 1} label`} />
+      <input name="linkUrl" type="url" className="input" value={r.url} onChange={(e) => set(r.key, { url: e.target.value })} maxLength={1000} placeholder="https://… (post, doc, design, page)" aria-label={`Link ${i + 1} address`} />
+      <button type="button" className="task-link-remove" aria-label={`Remove link ${i + 1}`} title="Remove" onClick={() => setRows((all) => all.length > 1 ? all.filter((x) => x.key !== r.key) : [row()])}><X size={15} /></button>
+    </div>)}
+    {rows.length < MAX_TASK_LINKS && <button type="button" className="task-link-add" onClick={() => setRows((all) => [...all, row()])}><Plus size={14} /> Add another link</button>}
+  </fieldset>;
 }

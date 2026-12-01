@@ -95,3 +95,21 @@ test("a task needs a deliverable link before it can be done", () => {
   assert.equal(deliverableError("done", "https://example.com/post"), null);
   for (const s of ["todo", "in_progress", "review", "client_review", "cancelled"]) assert.equal(deliverableError(s, null), null, s);
 });
+
+test("tasks hold several labelled deliverable links", async () => {
+  const { taskLinks, parseLinks, withMainLink, deliverableError, MAX_TASK_LINKS } = await import("../lib/task-rules.ts");
+  const links = parseLinks(["https://a.com/1", "  ", "https://b.com/2 "], ["Article 1", "ignored", ""]);
+  assert.deepEqual(links, [{ url: "https://a.com/1", label: "Article 1" }, { url: "https://b.com/2", label: null }]);
+  assert.throws(() => parseLinks(["not a link"], []), /Link 1/);
+  assert.throws(() => parseLinks(["javascript:alert(1)"], []), /Link 1/);
+  assert.throws(() => parseLinks(Array.from({ length: MAX_TASK_LINKS + 1 }, (_, i) => `https://x.com/${i}`), []), /up to/);
+  assert.deepEqual(parseLinks(["", ""], ["a", "b"]), []);
+  // Old tasks only have deliverableUrl
+  assert.deepEqual(taskLinks({ links: [], deliverableUrl: "https://old.com" }), [{ url: "https://old.com", label: null }]);
+  assert.deepEqual(taskLinks({ links: null, deliverableUrl: null }), []);
+  assert.equal(taskLinks({ links, deliverableUrl: "https://a.com/1" }).length, 2);
+  assert.deepEqual(withMainLink(links, "https://c.com"), [{ url: "https://c.com", label: "Article 1" }, { url: "https://b.com/2", label: null }]);
+  assert.deepEqual(withMainLink(links, ""), [{ url: "https://b.com/2", label: null }]);
+  assert.equal(deliverableError("done", links[0]?.url), null);
+  assert.ok(deliverableError("done", parseLinks([""], [])[0]?.url));
+});

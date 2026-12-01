@@ -1,7 +1,8 @@
 import { Select } from "./select";
 import { SubmitButton } from "./client-widgets";
-import { ServiceTypeFields } from "./task-widgets";
-import { TASK_PRIORITIES, TASK_STATUSES, RECURRENCES, fmtMinutes } from "@/lib/task-rules";
+import { ServiceTypeFields, LinksField } from "./task-widgets";
+import { TASK_PRIORITIES, TASK_STATUSES, RECURRENCES, fmtMinutes, taskLinks, type TaskLink } from "@/lib/task-rules";
+import { ExternalLink } from "lucide-react";
 import type { Task } from "@/lib/db";
 
 type Opt = { id: string; name: string };
@@ -41,7 +42,7 @@ export function TaskForm({ action, back, task, clients, members, clientId, me, s
       </label>
     </div>
     <label className="block"><span className="label">Details / brief</span><textarea name="description" rows={t ? 5 : 3} maxLength={5000} className="input" defaultValue={t?.description ?? ""} placeholder="What needs doing, links to the brief, references…" /></label>
-    <label className="block"><span className="label">Deliverable link <span className="font-normal text-slate-500">(required to mark done)</span></span><input name="deliverableUrl" type="url" required={t?.status === "done"} className="input" defaultValue={t?.deliverableUrl ?? ""} placeholder="https://… (post, doc, design, page)" /></label>
+    <LinksField links={t ? taskLinks(t) : []} />
     <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="clientVisible" defaultChecked={t ? t.clientVisible : true} /> Show in the client&apos;s report when done</label>
     <div className="flex flex-wrap gap-2">
       <SubmitButton className="btn-primary" pendingText="Saving…">{submit}</SubmitButton>
@@ -49,3 +50,14 @@ export function TaskForm({ action, back, task, clients, members, clientId, me, s
     </div>
   </form>;
 }
+
+/** Read-only list of a task's deliverable links. */
+export function LinkList({ links }: { links: TaskLink[] }) {
+  if (!links.length) return null;
+  return <ul className="space-y-1">{links.map((l, i) => <li key={`${i}:${l.url}`} className="min-w-0">
+    <a href={l.url} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1 text-sm text-indigo-600 hover:underline" title={l.url}>
+      <ExternalLink size={12} className="shrink-0" /><span className="truncate">{l.label || hostOf(l.url)}</span>
+    </a>
+  </li>)}</ul>;
+}
+const hostOf = (u: string) => { try { const x = new URL(u); return `${x.hostname.replace(/^www\./, "")}${x.pathname.length > 1 ? x.pathname : ""}`; } catch { return u; } };

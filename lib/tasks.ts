@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, between, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { db, tasks, taskLogs, users, clients, type Task } from "./db";
 import { localDay } from "./editorial-policy";
-import { OPEN_STATUSES, serviceLabel, summarizeWork, statusLabel, nextDue, type TaskStatus, type WorkTask } from "./task-rules";
+import { OPEN_STATUSES, serviceLabel, summarizeWork, statusLabel, nextDue, type TaskStatus, type WorkTask, taskLinks, type TaskLink } from "./task-rules";
 import type { Range } from "./dates";
 
 /** Today in IST (the agency's working day). */
@@ -37,7 +37,7 @@ export async function monthWork(range: Range, clientId: string | null) {
   return { done, open, summary, minutesByTask };
 }
 
-export type WorkDone = { done: number; byService: { label: string; n: number }[]; items: { title: string; service: string; day: string; link: string | null }[]; inProgress: number };
+export type WorkDone = { done: number; byService: { label: string; n: number }[]; items: { title: string; service: string; day: string; links: TaskLink[] }[]; inProgress: number };
 
 /** "Work completed" for a client report: finished, client-visible tasks in the period. */
 export async function workDoneFor(clientId: string, period: Range): Promise<WorkDone | undefined> {
@@ -52,7 +52,7 @@ export async function workDoneFor(clientId: string, period: Range): Promise<Work
   return {
     done: done.length,
     byService: [...counts].map(([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n),
-    items: done.slice(0, 40).map((t) => ({ title: t.title, service: serviceLabel(t.service), day: localDay(t.completedAt!, "Asia/Kolkata"), link: /^https?:\/\//.test(t.deliverableUrl ?? "") ? t.deliverableUrl : null })),
+    items: done.slice(0, 40).map((t) => ({ title: t.title, service: serviceLabel(t.service), day: localDay(t.completedAt!, "Asia/Kolkata"), links: taskLinks(t) })),
     inProgress: n,
   };
 }

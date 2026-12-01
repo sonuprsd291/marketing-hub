@@ -7,7 +7,7 @@ import { db, tasks, taskLogs, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { taskToday, changeTaskStatus } from "@/lib/tasks";
-import { SERVICE_KEYS, STATUS_KEYS, PRIORITY_KEYS, RECURRENCE_KEYS, TASK_PACKS, expandPack, parseMinutes, deliverableError } from "@/lib/task-rules";
+import { SERVICE_KEYS, STATUS_KEYS, PRIORITY_KEYS, RECURRENCE_KEYS, TASK_PACKS, expandPack, parseMinutes, deliverableError, parseLinks } from "@/lib/task-rules";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const optional = (v: string) => (v ? v : null);
@@ -34,18 +34,18 @@ const fields = z.object({
   dueDate: day.nullable(),
   estimateMinutes: z.number().int().positive().max(100000).nullable(),
   recurrence: z.enum(RECURRENCE_KEYS),
-  deliverableUrl: z.url({ protocol: /^https?$/ }).max(1000).nullable(),
   clientVisible: z.boolean(),
 });
 function readFields(fd: FormData) {
   const est = field(fd, "estimate");
   const minutes = est ? parseMinutes(est) ?? (() => { throw new Error("Estimate: use a time like 1h 30m or 90m."); })() : null;
-  return fields.parse({
+  const links = parseLinks(fd.getAll("linkUrl").map(String), fd.getAll("linkLabel").map(String));
+  return { ...fields.parse({
     title: field(fd, "title"), description: optional(field(fd, "description")), clientId: optional(field(fd, "clientId")),
     service: field(fd, "service") || "other", type: optional(field(fd, "type")), priority: field(fd, "priority") || "normal",
     assigneeId: optional(field(fd, "assigneeId")), dueDate: optional(field(fd, "dueDate")), estimateMinutes: minutes,
-    recurrence: field(fd, "recurrence") || "none", deliverableUrl: optional(field(fd, "deliverableUrl")), clientVisible: fd.get("clientVisible") !== null,
-  });
+    recurrence: field(fd, "recurrence") || "none", clientVisible: fd.get("clientVisible") !== null,
+  }), links, deliverableUrl: links[0]?.url ?? null };
 }
 async function checkClient(id: string | null) {
   if (!id) return;
