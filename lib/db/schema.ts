@@ -425,7 +425,7 @@ export const ctrAutoRuns=pgTable('ctr_auto_runs',{
 /** One row per failed login or password-reset request, used for rate limiting that survives restarts. */
 export const authAttempts = pgTable("auth_attempts", {
   id: serial("id").primaryKey(),
-  kind: text("kind").$type<"login" | "reset">().notNull(),
+  kind: text("kind").$type<"login" | "reset" | "register">().notNull(),
   key: text("key").notNull(),
   at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [index("auth_attempts_lookup").on(t.kind, t.key, t.at)]);

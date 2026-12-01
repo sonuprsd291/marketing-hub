@@ -12,6 +12,8 @@ export const SESSION_COOKIE="mh_session";
 /** Constant-time string comparison (hashes first so lengths never leak). */
 export function sameSecret(a:string,b:string){return timingSafeEqual(createHash("sha256").update(a).digest(),createHash("sha256").update(b).digest());}
 const MAX_AGE=60*60*24*30;
+/** A real bcrypt hash (cost 12) of a throwaway value; only used to equalise timing. */
+const DUMMY_HASH="$2a$12$C6UzMDM.H6dfI/f/IKcEeO5G0vvD6fPW9ZKuQ6LJzVt4RBpP8gS4W";
 function secret(){const s=process.env.AUTH_SECRET;if(!s||s.length<16)throw new Error("AUTH_SECRET must be set (min 16 chars)");return new TextEncoder().encode(s);}
 export async function createSession(user:{id:string;email:string;sessionVersion?:number}) {
   const token=await new SignJWT({sv:user.sessionVersion??0}).setProtectedHeader({alg:"HS256"}).setSubject(user.id).setIssuedAt().setExpirationTime(`${MAX_AGE}s`).sign(secret());
@@ -36,6 +38,8 @@ export async function verifyLogin(email:string,password:string){
   const normalized=email.trim().toLowerCase();
   const user=await db.query.users.findFirst({where:sql`lower(${users.email}) = ${normalized}`});
   if(user){if(!user.active||!await bcrypt.compare(password,user.passwordHash))return null;await db.update(users).set({lastLoginAt:new Date()}).where(eq(users.id,user.id));return user;}
+  // Unknown address: do the same bcrypt work so response time does not reveal which emails have accounts.
+  await bcrypt.compare(password,DUMMY_HASH);
   const adminEmail=process.env.ADMIN_EMAIL?.trim().toLowerCase();
   const adminPassword=process.env.ADMIN_PASSWORD??"";
   // First-owner bootstrap only: needs the configured email, a matching strong password (never the example value).

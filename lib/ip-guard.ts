@@ -37,6 +37,15 @@ function isPrivateV6(raw: string): boolean {
     const hi = parseInt(mappedHex[1], 16), lo = parseInt(mappedHex[2], 16);
     return isPrivateV4(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
   }
+  const full = expandV6(ip);
+  if (full) {
+    // Deprecated IPv4-compatible ::a.b.c.d (::/96, i.e. everything but :: and ::1 above): never a public address.
+    if (full.slice(0, 6).every((g) => g === 0)) return true;
+    // 6to4 2002:AABB:CCDD::/48 embeds the IPv4 address AA.BB.CC.DD.
+    if (full[0] === 0x2002) return isPrivateV4(v4FromGroups(full[1], full[2]));
+    // Teredo 2001:0::/32 ends with the client's IPv4 address, bitwise inverted.
+    if (full[0] === 0x2001 && full[1] === 0) return isPrivateV4(v4FromGroups(full[6] ^ 0xffff, full[7] ^ 0xffff));
+  }
   const first = parseInt(ip.split(":")[0] || "0", 16);
   return (
     (first & 0xfe00) === 0xfc00 || // unique local fc00::/7
@@ -45,4 +54,18 @@ function isPrivateV6(raw: string): boolean {
     ip.startsWith("64:ff9b:") || // NAT64
     ip.startsWith("2001:db8:") // documentation
   );
+}
+
+const v4FromGroups = (hi: number, lo: number) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+
+/** The eight 16-bit groups of an IPv6 address, or null when it cannot be parsed. */
+function expandV6(ip: string): number[] | null {
+  const halves = ip.split("::");
+  if (halves.length > 2) return null;
+  const parse = (part: string) => (part ? part.split(":") : []).map((g) => (/^[0-9a-f]{1,4}$/.test(g) ? parseInt(g, 16) : NaN));
+  const head = parse(halves[0]), tail = halves.length === 2 ? parse(halves[1]) : [];
+  if ([...head, ...tail].some(Number.isNaN)) return null;
+  const missing = 8 - head.length - tail.length;
+  if (missing < 0 || (halves.length === 1 && missing !== 0)) return null;
+  return [...head, ...Array(missing).fill(0), ...tail];
 }
