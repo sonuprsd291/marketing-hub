@@ -35,6 +35,8 @@ export const STATUS_KEYS = TASK_STATUSES.map((s) => s.key) as TaskStatus[];
 export const OPEN_STATUSES = TASK_STATUSES.filter((s) => s.open).map((s) => s.key) as TaskStatus[];
 export const statusLabel = (k: string) => TASK_STATUSES.find((s) => s.key === k)?.label ?? k;
 export const isOpen = (status: string) => (OPEN_STATUSES as string[]).includes(status);
+/** A task can only be Done once its deliverable link is filled in. Returns the error to show, or null. */
+export const deliverableError = (status: string, url: string | null | undefined) => status === "done" && !/^https?:\/\/\S+/i.test((url ?? "").trim()) ? "Add the deliverable link before marking this task done." : null;
 
 export const TASK_PRIORITIES = [
   { key: "low", label: "Low" },

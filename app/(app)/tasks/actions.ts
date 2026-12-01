@@ -7,7 +7,7 @@ import { db, tasks, taskLogs, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { taskToday } from "@/lib/tasks";
-import { SERVICE_KEYS, STATUS_KEYS, PRIORITY_KEYS, RECURRENCE_KEYS, TASK_PACKS, expandPack, nextDue, parseMinutes, statusLabel } from "@/lib/task-rules";
+import { SERVICE_KEYS, STATUS_KEYS, PRIORITY_KEYS, RECURRENCE_KEYS, TASK_PACKS, expandPack, nextDue, parseMinutes, statusLabel, deliverableError } from "@/lib/task-rules";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const optional = (v: string) => (v ? v : null);
@@ -66,6 +66,7 @@ export async function createTask(fd: FormData) {
     const f = readFields(fd);
     await checkClient(f.clientId);
     const status = z.enum(STATUS_KEYS).parse(field(fd, "status") || "todo");
+    const missing = deliverableError(status, f.deliverableUrl); if (missing) throw new Error(missing);
     const [t] = await db.insert(tasks).values({ ...f, status, createdBy: user.userId, completedAt: status === "done" ? new Date() : null }).returning({ id: tasks.id });
     await db.insert(taskLogs).values({ taskId: t.id, userId: user.userId, kind: "created", note: "Task created" });
     id = t.id;
@@ -79,6 +80,7 @@ export async function updateTask(fd: FormData) {
   try {
     const t = await getTask(field(fd, "id"));
     const f = readFields(fd);
+    const missing = deliverableError(t.status, f.deliverableUrl); if (missing) throw new Error("A finished task needs its deliverable link.");
     await checkClient(f.clientId);
     await db.update(tasks).set({ ...f, updatedAt: new Date() }).where(eq(tasks.id, t.id));
     if (t.assigneeId !== f.assigneeId) await db.insert(taskLogs).values({ taskId: t.id, userId: user.userId, kind: "status", note: f.assigneeId ? "Reassigned" : "Unassigned" });
@@ -95,6 +97,8 @@ export async function setTaskStatus(fd: FormData) {
     const t = await getTask(field(fd, "id"));
     const status = z.enum(STATUS_KEYS).parse(field(fd, "status"));
     if (status === t.status) done(to, {});
+    const missing = deliverableError(status, t.deliverableUrl);
+    if (missing) done(`/tasks/${t.id}`, { error: missing + " Fill it in below, save, then mark it done." });
     await db.transaction(async (tx) => {
       await tx.update(tasks).set({ status, updatedAt: new Date(), completedAt: status === "done" ? new Date() : null }).where(eq(tasks.id, t.id));
       await tx.insert(taskLogs).values({ taskId: t.id, userId: user.userId, kind: "status", note: `${statusLabel(t.status)} → ${statusLabel(status)}` });
