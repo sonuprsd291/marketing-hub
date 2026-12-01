@@ -6,8 +6,8 @@ import { revalidatePath } from "next/cache";
 import { db, tasks, taskLogs, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
-import { taskToday } from "@/lib/tasks";
-import { SERVICE_KEYS, STATUS_KEYS, PRIORITY_KEYS, RECURRENCE_KEYS, TASK_PACKS, expandPack, nextDue, parseMinutes, statusLabel } from "@/lib/task-rules";
+import { taskToday, changeTaskStatus } from "@/lib/tasks";
+import { SERVICE_KEYS, STATUS_KEYS, PRIORITY_KEYS, RECURRENCE_KEYS, TASK_PACKS, expandPack, parseMinutes } from "@/lib/task-rules";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const optional = (v: string) => (v ? v : null);
@@ -95,17 +95,7 @@ export async function setTaskStatus(fd: FormData) {
     const t = await getTask(field(fd, "id"));
     const status = z.enum(STATUS_KEYS).parse(field(fd, "status"));
     if (status === t.status) done(to, {});
-    await db.transaction(async (tx) => {
-      await tx.update(tasks).set({ status, updatedAt: new Date(), completedAt: status === "done" ? new Date() : null }).where(eq(tasks.id, t.id));
-      await tx.insert(taskLogs).values({ taskId: t.id, userId: user.userId, kind: "status", note: `${statusLabel(t.status)} → ${statusLabel(status)}` });
-      const due = status === "done" && t.status !== "done" ? nextDue(t.dueDate, t.recurrence, taskToday()) : null;
-      if (due) {
-        const copy = { clientId: t.clientId, title: t.title, description: t.description, service: t.service, type: t.type, priority: t.priority, assigneeId: t.assigneeId, estimateMinutes: t.estimateMinutes, recurrence: t.recurrence, clientVisible: t.clientVisible };
-        const [n] = await tx.insert(tasks).values({ ...copy, status: "todo", dueDate: due, createdBy: user.userId }).returning({ id: tasks.id });
-        await tx.insert(taskLogs).values({ taskId: n.id, userId: user.userId, kind: "created", note: "Repeats: created when the previous one was done" });
-        note = `Done. The next one is due ${due}.`;
-      } else if (status === "done") note = "Marked done.";
-    });
+    note = await changeTaskStatus(t, status, user.userId);
   } catch (e) { if (e && typeof e === "object" && "digest" in e) throw e; done(to, { error: message(e) }); }
   done(to, { ok: note });
 }

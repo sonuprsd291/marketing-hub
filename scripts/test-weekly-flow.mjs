@@ -1,0 +1,37 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mondayIdeaPlan, weeklyFlow } from "../lib/weekly-flow-policy.ts";
+
+const off = { technical: false, refresh: false, links: false, products: false, ideas: false, gmb: false };
+const base = { seo: true, paid: false, social: false, searchConsole: true, reports: { weekly: true, monthly: true, recipients: true, autoSend: false }, autopilot: { ...off }, paidChecks: false, socialIdeas: false, articles: false, ctr: false };
+
+test("Monday ideas run fully when no automation covers them", () => assert.deepEqual(mondayIdeaPlan(base), { run: true, ctr: true, refresh: true, articles: true }));
+test("autopilot SEO ideas replace the Monday ideas", () => assert.equal(mondayIdeaPlan({ ...base, autopilot: { ...off, ideas: true } }).run, false));
+test("CTR automation owns title and description rewrites", () => assert.equal(mondayIdeaPlan({ ...base, ctr: true }).ctr, false));
+test("autopilot page refresh owns pages losing traffic", () => assert.equal(mondayIdeaPlan({ ...base, autopilot: { ...off, refresh: true } }).refresh, false));
+test("no ideas without SEO service or Search Console", () => {
+  assert.equal(mondayIdeaPlan({ ...base, seo: false }).run, false);
+  assert.equal(mondayIdeaPlan({ ...base, searchConsole: false }).run, false);
+});
+
+test("flow lists only the services the client gets", () => {
+  const makers = weeklyFlow(base, "c1").map((r) => r.maker);
+  assert.ok(makers.includes("Autopilot: technical scan + fixes"));
+  assert.ok(!makers.includes("Paid autopilot") && !makers.includes("Weekly social ideas"));
+  const all = weeklyFlow({ ...base, paid: true, social: true }, "c1").map((r) => r.maker);
+  assert.ok(all.includes("Paid autopilot") && all.includes("Weekly social ideas"));
+});
+test("switched-on items are marked on and link to where the work lands", () => {
+  const r = weeklyFlow({ ...base, autopilot: { ...off, links: true } }, "c1").find((x) => x.maker === "Autopilot: internal links");
+  assert.equal(r.on, true); assert.equal(r.href, "/seo/approvals?client=c1");
+});
+test("Monday ideas row explains when autopilot replaces it", () => {
+  const r = weeklyFlow({ ...base, autopilot: { ...off, ideas: true } }, "c1").find((x) => x.maker === "Monday SEO ideas");
+  assert.equal(r.on, false); assert.match(r.makes, /Replaced by autopilot/);
+});
+test("reports say plainly when they can't be sent", () => {
+  const r = weeklyFlow({ ...base, reports: { ...base.reports, recipients: false } }, "c1").find((x) => x.maker === "Weekly report");
+  assert.match(r.makes, /No recipients set/);
+  const off2 = weeklyFlow({ ...base, reports: { ...base.reports, weekly: false } }, "c1").find((x) => x.maker === "Weekly report");
+  assert.equal(off2.on, false);
+});
