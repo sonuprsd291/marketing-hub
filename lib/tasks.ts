@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, between, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { db, tasks, taskLogs, users, clients, type Task } from "./db";
 import { localDay } from "./editorial-policy";
-import { OPEN_STATUSES, serviceLabel, summarizeWork, type WorkTask } from "./task-rules";
+import { OPEN_STATUSES, serviceLabel, summarizeWork, statusLabel, nextDue, type TaskStatus, type WorkTask } from "./task-rules";
 import type { Range } from "./dates";
 
 /** Today in IST (the agency's working day). */
@@ -60,4 +60,22 @@ export async function workDoneFor(clientId: string, period: Range): Promise<Work
 /** Clients the task forms can pick from (active ones, plus none = internal). */
 export async function taskClients() {
   return db.select({ id: clients.id, name: clients.name }).from(clients).where(or(eq(clients.active, true), isNull(clients.active))).orderBy(asc(clients.name));
+}
+
+/** Move a task to a new status, logged. Finishing a repeating task creates its next copy. Shared by the Hub and the Claude connector. */
+export async function changeTaskStatus(t: Task, status: TaskStatus, userId: string | null, by = ""): Promise<string> {
+  if (status === t.status) return "No change.";
+  let note = status === "done" ? "Marked done." : `Moved to ${statusLabel(status)}.`;
+  await db.transaction(async (tx) => {
+    await tx.update(tasks).set({ status, updatedAt: new Date(), completedAt: status === "done" ? new Date() : null }).where(eq(tasks.id, t.id));
+    await tx.insert(taskLogs).values({ taskId: t.id, userId, kind: "status", note: `${statusLabel(t.status)} → ${statusLabel(status)}${by}` });
+    const due = status === "done" && t.status !== "done" ? nextDue(t.dueDate, t.recurrence, taskToday()) : null;
+    if (due) {
+      const copy = { clientId: t.clientId, title: t.title, description: t.description, service: t.service, type: t.type, priority: t.priority, assigneeId: t.assigneeId, estimateMinutes: t.estimateMinutes, recurrence: t.recurrence, clientVisible: t.clientVisible };
+      const [n] = await tx.insert(tasks).values({ ...copy, status: "todo", dueDate: due, createdBy: userId }).returning({ id: tasks.id });
+      await tx.insert(taskLogs).values({ taskId: n.id, userId, kind: "created", note: "Repeats: created when the previous one was done" });
+      note = `Done. The next one is due ${due}.`;
+    }
+  });
+  return note;
 }
