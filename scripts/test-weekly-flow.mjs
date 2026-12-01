@@ -31,7 +31,13 @@ test("Monday ideas row explains when autopilot replaces it", () => {
 });
 test("reports say plainly when they can't be sent", () => {
   const r = weeklyFlow({ ...base, reports: { ...base.reports, recipients: false } }, "c1").find((x) => x.maker === "Weekly report");
-  assert.match(r.makes, /No recipients set/);
+  assert.match(r.warn, /No report recipients/);
+  assert.equal(weeklyFlow(base, "c1").find((x) => x.maker === "Weekly report").warn, undefined);
   const off2 = weeklyFlow({ ...base, reports: { ...base.reports, weekly: false } }, "c1").find((x) => x.maker === "Weekly report");
   assert.equal(off2.on, false);
+});
+test("every row belongs to a time group", () => {
+  const rows = weeklyFlow({ ...base, paid: true, social: true }, "c1");
+  assert.ok(rows.every((r) => ["monday", "autopilot", "custom", "monthly"].includes(r.group)));
+  assert.equal(rows.find((r) => r.maker === "Monthly report").group, "monthly");
 });
