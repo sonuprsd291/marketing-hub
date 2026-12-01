@@ -13,7 +13,7 @@
   .client-switcher-compact .dbs-select-value.is-placeholder{color:#0f1f3d}
   .hub-topbar .topbar-actions{margin-left:auto;gap:4px}
   .hub-topbar .topbar-actions>a:not(.notification-button),.hub-topbar .client-settings-link{display:none}
-  .hub-topbar .command-trigger{padding:0;width:40px;justify-content:center}
+  .hub-topbar .command-trigger{padding:0;width:40px;justify-content:center;border:0;background:none}
   .hub-topbar .command-trigger>:not(svg){display:none}
 
   .channel-tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:8px 12px;position:sticky;top:calc(56px + env(safe-area-inset-top));z-index:29;background:#ffffffee;backdrop-filter:blur(12px);border-bottom:1px solid #e8ebf2;scroll-snap-type:x proximity}
@@ -127,3 +127,4 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   /* Sticky form actions are easy to reach with a thumb */
   .hub-main form .btn-primary{min-height:46px}
 }
+@media (max-width:639px){.onboarding-step{font-size:11px!important}}
