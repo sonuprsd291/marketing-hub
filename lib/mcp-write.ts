@@ -18,7 +18,7 @@ import { approveAdChange, rejectAdChange } from "./ad-actions";
 export type Who = { userId: string; email: string; name: string; role: UserRole; scope: string };
 const by = (w: Who) => `Claude · ${w.name}`;
 
-async function allow(w: Who, level: "drafts" | "approve", permission: Permission) {
+export async function allowChange(w: Who, level: "drafts" | "approve", permission: Permission) {
   if (!hasWrite(w.scope)) throw new ToolError("This Claude connection is read only. Reconnect and tick “Also let Claude make changes” to allow it.");
   const mode = await getWriteMode();
   if (mode === "off") throw new ToolError("Changes through Claude are switched off in the Hub (Settings → Connections → Claude connector).");
@@ -36,7 +36,7 @@ const istDate = (date?: string, time?: string) => {
 };
 
 export async function createSocialPost(w: Who, a: { client: string; text: string; platforms?: ("facebook" | "instagram")[]; date?: string; time?: string }) {
-  await allow(w, "drafts", "edit_content");
+  await allowChange(w, "drafts", "edit_content");
   const c = await resolveClient(a.client);
   const platforms = a.platforms?.length ? a.platforms : [c.facebookPageId ? "facebook" : null, c.instagramAccountId ? "instagram" : null].filter((x): x is "facebook" | "instagram" => !!x);
   const [p] = await db.insert(socialPosts).values({ clientId: c.id, platforms: platforms.length ? platforms : ["facebook"], content: a.text.slice(0, 2200), scheduledAt: istDate(a.date, a.time), status: "draft", source: "ai", results: { createdBy: by(w) } }).returning();
@@ -44,21 +44,21 @@ export async function createSocialPost(w: Who, a: { client: string; text: string
 }
 
 export async function findSocialIdeas(w: Who, a: { client: string; focus?: string; count?: number }) {
-  await allow(w, "drafts", "edit_content");
+  await allowChange(w, "drafts", "edit_content");
   const c = await resolveClient(a.client);
   const rows = await generateSocialIdeas(c, { focus: a.focus?.slice(0, 1000), count: a.count });
   return { client: c.name, created: rows.length, ideas: rows.map((r) => ({ id: r.id, title: r.title, ...(r.data as Record<string, unknown>) })) };
 }
 
 export async function addIdeaToCalendar(w: Who, a: { idea_id: string }) {
-  await allow(w, "drafts", "edit_content");
+  await allowChange(w, "drafts", "edit_content");
   const idea = await db.query.contentIdeas.findFirst({ where: eq(contentIdeas.id, uuid(a.idea_id)) });
   if (!idea || idea.type !== SOCIAL_IDEA) throw new ToolError("Social idea not found.");
   return { postId: await ideaToPost(idea), note: "Added to the calendar as a draft on its suggested date." };
 }
 
 export async function writeAdCopy(w: Who, a: { client: string; platform: "google" | "meta" | "both"; offer: string; audience?: string }) {
-  await allow(w, "drafts", "edit_content");
+  await allowChange(w, "drafts", "edit_content");
   const c = await resolveClient(a.client);
   const out = [];
   for (const p of a.platform === "both" ? (["google", "meta"] as const) : [a.platform]) {
@@ -69,7 +69,7 @@ export async function writeAdCopy(w: Who, a: { client: string; platform: "google
 }
 
 export async function decideWebsiteChange(w: Who, a: { id: string; decision: "approve" | "reject" }) {
-  await allow(w, "approve", a.decision === "approve" ? "publish_content" : "edit_content");
+  await allowChange(w, "approve", a.decision === "approve" ? "publish_content" : "edit_content");
   const ch = await db.query.seoChanges.findFirst({ where: eq(seoChanges.id, uuid(a.id)) });
   if (!ch) throw new ToolError("Website change not found.");
   try {
@@ -80,7 +80,7 @@ export async function decideWebsiteChange(w: Who, a: { id: string; decision: "ap
 }
 
 export async function decideAdChange(w: Who, a: { id: string; decision: "approve" | "reject" }) {
-  await allow(w, "approve", a.decision === "approve" ? "publish_content" : "edit_content");
+  await allowChange(w, "approve", a.decision === "approve" ? "publish_content" : "edit_content");
   const ch = await db.query.adChanges.findFirst({ where: eq(adChanges.id, uuid(a.id)) });
   if (!ch) throw new ToolError("Ad-account change not found.");
   try {
@@ -91,7 +91,7 @@ export async function decideAdChange(w: Who, a: { id: string; decision: "approve
 }
 
 export async function approveSocialPost(w: Who, a: { id: string; date?: string; time?: string }) {
-  await allow(w, "approve", "publish_content");
+  await allowChange(w, "approve", "publish_content");
   const post = await db.query.socialPosts.findFirst({ where: eq(socialPosts.id, uuid(a.id)) });
   if (!post || post.status !== "draft") throw new ToolError("Draft post not found.");
   const { postIssuesFor } = await import("./social-guard");

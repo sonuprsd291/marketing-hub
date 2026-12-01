@@ -191,3 +191,16 @@ export function taskOrder(a: { dueDate: string | null; priority: string }, b: { 
   const ad = a.dueDate ?? "9999", bd = b.dueDate ?? "9999";
   return ad === bd ? priorityRank(a.priority) - priorityRank(b.priority) : ad < bd ? -1 : 1;
 }
+
+/** Finds the teammate a person means: "me", an email, or a name (or part of it). Only active members. */
+export function matchMember<T extends { id: string; name: string | null; email: string; active: boolean }>(members: T[], ref: string, meId: string): { member: T } | { error: string } {
+  const r = ref.trim().toLowerCase(), live = members.filter((m) => m.active);
+  if (!r) return { error: "Say who the task is for." };
+  if (r === "me" || r === "myself") { const me = live.find((m) => m.id === meId); return me ? { member: me } : { error: "Your account is not active." }; }
+  const exact = live.find((m) => m.email.toLowerCase() === r || (m.name ?? "").toLowerCase() === r);
+  if (exact) return { member: exact };
+  const hits = live.filter((m) => (m.name ?? "").toLowerCase().includes(r) || m.email.toLowerCase().split("@")[0].includes(r));
+  if (hits.length === 1) return { member: hits[0] };
+  if (!hits.length) return { error: `No active teammate matches “${ref}”.` };
+  return { error: `“${ref}” matches more than one teammate: ${hits.map((m) => m.name || m.email).join(", ")}. Use their email.` };
+}
