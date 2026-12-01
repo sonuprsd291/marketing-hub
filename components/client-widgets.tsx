@@ -27,6 +27,7 @@ import {
   MoreHorizontal,
 } from "lucide-react";
 import { CHANNELS, menuItems, activeMenuHref } from "@/lib/channel-navigation";
+import { isReportPath } from "@/lib/workspace-nav";
 import { channelOffered, type ServiceId } from "@/lib/client-services";
 import { cn } from "@/lib/format";
 
@@ -50,7 +51,7 @@ export const NAV = [...CORE_NAV,...MORE_NAV,{href:"/settings/team",label:"Settin
 export function SidebarNav({ counts, services }: { counts: Record<string, number>; services?: ServiceId[] | null }) {
   const pathname = usePathname();
   function core(href:string,label:string,Icon:typeof Search) {
-    const active=pathname===href||(href!=="/reports"&&pathname.startsWith(href+"/"))||(href==="/dashboard"&&pathname==="/alerts");
+    const active=href==="/reports"?isReportPath(pathname):(pathname===href||pathname.startsWith(href+"/"))&&!(href==="/tasks"&&isReportPath(pathname))||(href==="/dashboard"&&pathname==="/alerts");
     // Home carries the urgent count (open alerts); Approvals what is waiting; Tasks what is overdue.
     const n=href==="/dashboard"?counts["/alerts"]:counts[href];
     return <Link key={href} href={href} aria-current={active?"page":undefined} className={cn("nav-item flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition",active?"text-white":"text-gray-400")}><Icon className="size-4"/><span className="flex-1">{label}</span>{Boolean(n)&&<span className={cn("rounded-full px-1.5 text-[11px]",href==="/inbox"&&"bg-amber-400 font-semibold text-slate-900",(href==="/tasks"||href==="/dashboard")&&"bg-rose-500 font-semibold text-white")} aria-label={`${n} ${href==="/tasks"?"overdue":href==="/dashboard"?"open alerts":"waiting"}`}>{n}</span>}</Link>;

@@ -8,7 +8,7 @@ const {CHANNELS,channelPage,ideaChannel,exportCsv,menuItems,activeMenuHref}=navi
 test('growth navigation has every requested subsection and unambiguous active pages',()=>{
  assert.deepEqual(CHANNELS.map(c=>c.label),['SEO','Paid','Social Media']);
  for(const c of CHANNELS)for(const item of c.items){const path=c.root+(item.slug?'/'+item.slug:'');assert.equal(channelPage(path).channel.key,c.key);assert.equal(channelPage(path).slug,item.slug);}
- assert.deepEqual(menuItems(CHANNELS[0]).map(i=>i.label),["SEO Home","Search performance","Rankings","To approve","Content","Technical SEO","History & results","SEO report"]);assert.ok(CHANNELS[0].items.some(i=>i.slug==="changes"));
+ assert.deepEqual(menuItems(CHANNELS[0]).map(i=>i.label),["SEO Home","Search performance","Rankings","Content","Technical SEO","History & results"]);assert.deepEqual(menuItems(CHANNELS[1]).map(i=>i.label),["Ads overview","Google Ads","Meta Ads","Paid changes","Ad copy"]);assert.deepEqual(menuItems(CHANNELS[2]).map(i=>i.label),["Social overview","Content calendar","Create posts"]);assert.equal(activeMenuHref("/seo",CHANNELS[0].items,"/seo/approvals"),"/seo");assert.ok(CHANNELS[0].items.some(i=>i.slug==="changes"));
  assert.equal(activeMenuHref('/seo',CHANNELS[0].items,'/seo/article-drafting'),'/seo/content');assert.equal(activeMenuHref('/seo',CHANNELS[0].items,'/seo'),'/seo');assert.equal(activeMenuHref('/seo',CHANNELS[0].items,'/seo/ctr-rewriter'),'/seo/content');assert.equal(activeMenuHref('/seo',CHANNELS[0].items,'/ads'),null);assert.ok(CHANNELS[0].items.some(i=>i.slug==='ctr-rewriter'&&i.label==='CTR rewriter'));assert.equal(CHANNELS[1].items.length,7);assert.equal(CHANNELS[2].items.length,4);
  assert.equal(channelPage('/seo/unknown'),null);
 });
