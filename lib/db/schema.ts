@@ -736,3 +736,52 @@ export const linkedinDaily = pgTable("linkedin_daily", {
   comments: integer("comments").notNull().default(0),
   shares: integer("shares").notNull().default(0),
 }, (t) => [primaryKey({ columns: [t.clientId, t.date] })]);
+
+// ─── Tasks: the agency's work for each client (tracked for progress and monthly reporting) ───
+export const tasks = pgTable("tasks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  /** Null = internal agency work not tied to a client. */
+  clientId: uuid("client_id").references(() => clients.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  description: text("description"),
+  service: text("service").notNull().default("other"),
+  type: text("type"),
+  status: text("status").notNull().default("todo"),
+  priority: text("priority").notNull().default("normal"),
+  assigneeId: uuid("assignee_id").references(() => users.id, { onDelete: "set null" }),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  dueDate: date("due_date", { mode: "string" }),
+  estimateMinutes: integer("estimate_minutes"),
+  /** none | weekly | monthly: finishing the task creates the next copy. */
+  recurrence: text("recurrence").notNull().default("none"),
+  /** Link to the finished work (post, doc, page, creative). */
+  deliverableUrl: text("deliverable_url"),
+  /** Listed under "Work completed" in the client's report. */
+  clientVisible: boolean("client_visible").notNull().default(true),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  check("tasks_status_valid", sql`${t.status} in ('todo','in_progress','review','client_review','done','cancelled')`),
+  check("tasks_priority_valid", sql`${t.priority} in ('low','normal','high','urgent')`),
+  check("tasks_recurrence_valid", sql`${t.recurrence} in ('none','weekly','monthly')`),
+  index("tasks_client_status").on(t.clientId, t.status),
+  index("tasks_assignee_status").on(t.assigneeId, t.status),
+  index("tasks_completed").on(t.completedAt),
+]);
+export type Task = typeof tasks.$inferSelect;
+
+/** Task activity: comments, time logged and status changes. */
+export const taskLogs = pgTable("task_logs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+  /** comment | time | status | created */
+  kind: text("kind").notNull(),
+  minutes: integer("minutes").notNull().default(0),
+  note: text("note"),
+  /** Day the work was done (time entries), IST. */
+  day: date("day", { mode: "string" }).notNull().default(sql`current_date`),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("task_logs_task").on(t.taskId), index("task_logs_day").on(t.day)]);
+export type TaskLog = typeof taskLogs.$inferSelect;

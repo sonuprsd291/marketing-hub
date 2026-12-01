@@ -12,6 +12,7 @@ import { changeLabel, money, num, pct } from "../format";
 import { renderReportHtml } from "../report-html";
 import { seoWorkFor, type SeoWork } from "../report-seo-work";
 import { offers } from "../client-services";
+import { workDoneFor, type WorkDone } from "../tasks";
 
 export type ChannelBlock = { cur: Totals; prev: Totals };
 export type CampaignLine = { name: string; spend: number; clicks: number; impressions: number; leads: number; revenue: number; purchases?: number; purchaseRevenue?: number };
@@ -31,6 +32,8 @@ export type ReportData = {
   googleAds?: ChannelBlock & { campaigns: CampaignLine[] };
   social: { published: number; included?: boolean };
   alerts: { message: string; severity: string }[];
+  /** Tasks the team finished for the client this period. */
+  workDone?: WorkDone;
 };
 
 export async function buildReportData(c: Client, type: "weekly" | "monthly"): Promise<ReportData> {
@@ -112,6 +115,7 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
       .limit(10)
   ).map((a) => a);
   if (!show("alerts")) data.alerts = [];
+  data.workDone = await workDoneFor(c.id, current).catch(() => undefined);
   return data;
 }
 
@@ -170,6 +174,7 @@ export function kpiLines(d: ReportData): string[] {
     }
   }
   if (d.social.published) lines.push(`Social: ${d.social.published} posts published.`);
+  if (d.workDone) lines.push(`Agency work completed this period: ${d.workDone.done} tasks (${d.workDone.byService.map((s) => `${s.label} ${s.n}`).join(", ")})${d.workDone.items.length ? `, e.g. ${d.workDone.items.slice(0, 5).map((i) => i.title).join("; ")}` : ""}; ${d.workDone.inProgress} in progress.`);
   const dayAlerts = d.alerts.filter((a) => !/\bCTR\b/i.test(a.message));
   if (dayAlerts.length) lines.push(`Single-day automated checks flagged (daily figures, not weekly totals, so they may differ from the totals above): ${dayAlerts.map((a) => a.message).join(" | ")}`);
   return lines;

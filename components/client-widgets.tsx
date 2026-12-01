@@ -19,6 +19,7 @@ import {
   FileText,
   Bell,
   Zap,
+  ListChecks,
   Settings,
   Loader2,
   ChevronDown,
@@ -33,6 +34,7 @@ const CORE_NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/inbox", label: "Inbox", icon: Inbox },
   { href: "/clients", label: "Clients", icon: Users },
+  { href: "/tasks", label: "Tasks", icon: ListChecks },
   { href: "/reports", label: "Reports", icon: FileText },
   { href: "/alerts", label: "Alerts", icon: Bell },
   { href: "/automation", label: "Automation", icon: Zap },
@@ -45,11 +47,11 @@ export function SidebarNav({ counts, services }: { counts: Record<string, number
   const pathname = usePathname();
   function core(href:string,label:string,Icon:typeof Search) {
     const active=pathname===href||(href!=="/reports"&&pathname.startsWith(href+"/"));
-    return <Link key={href} href={href} aria-current={active?"page":undefined} className={cn("nav-item flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition",active?"text-white":"text-gray-400")}><Icon className="size-4"/><span className="flex-1">{label}</span>{Boolean(counts[href])&&<span className={cn("rounded-full px-1.5 text-[11px]",href==="/inbox"&&"bg-amber-400 font-semibold text-slate-900")} aria-label={`${counts[href]} waiting`}>{counts[href]}</span>}</Link>;
+    return <Link key={href} href={href} aria-current={active?"page":undefined} className={cn("nav-item flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition",active?"text-white":"text-gray-400")}><Icon className="size-4"/><span className="flex-1">{label}</span>{Boolean(counts[href])&&<span className={cn("rounded-full px-1.5 text-[11px]",href==="/inbox"&&"bg-amber-400 font-semibold text-slate-900",href==="/tasks"&&"bg-rose-500 font-semibold text-white")} aria-label={`${counts[href]} ${href==="/tasks"?"overdue":"waiting"}`}>{counts[href]}</span>}</Link>;
   }
   return <nav aria-label="Main navigation" className="space-y-1">
     <p className="nav-group-label">Workspace</p>
-    {CORE_NAV.slice(0,3).map(item=>core(item.href,item.label,item.icon))}
+    {CORE_NAV.slice(0,4).map(item=>core(item.href,item.label,item.icon))}
     <p className="nav-group-label">Growth channels</p>
     {CHANNELS.filter(channel=>!services||channelOffered(services,channel.key)).map(channel=>{
       const active=pathname===channel.root||pathname.startsWith(channel.root+"/");
@@ -57,7 +59,7 @@ export function SidebarNav({ counts, services }: { counts: Record<string, number
       return <details key={`${channel.key}:${active}`} open={active||undefined} className={`channel-nav ${active?"channel-active":""}`}><summary><Icon size={16}/><span>{channel.label}</span><ChevronDown size={13}/></summary><div className="channel-submenu">{menuItems(channel).filter(item=>!services||channelOffered(services,channel.key,item.slug)).map(item=>{const href=`${channel.root}${item.slug?`/${item.slug}`:""}`;const n=counts[href]??0;return <Link key={href} href={href} aria-current={activeMenuHref(channel.root,channel.items,pathname)===href?"page":undefined}><span className="submenu-dot"/>{item.label}{n>0&&<span className="ml-auto rounded-full bg-amber-400 px-1.5 text-[10px] font-semibold text-slate-900">{n}</span>}</Link>;})}</div></details>;
     })}
     <p className="nav-group-label">Insights & operations</p>
-    {CORE_NAV.slice(3).map(item=>core(item.href,item.label,item.icon))}
+    {CORE_NAV.slice(4).map(item=>core(item.href,item.label,item.icon))}
   </nav>;
 }
 
