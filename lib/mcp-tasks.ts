@@ -4,7 +4,7 @@ import { db, tasks, taskLogs, clients } from "./db";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
 import { teamMembers, memberName, taskToday, changeTaskStatus } from "./tasks";
-import { matchMember, parseMinutes, isOverdue, serviceLabel, statusLabel, OPEN_STATUSES, SERVICE_KEYS, PRIORITY_KEYS, RECURRENCE_KEYS, STATUS_KEYS, type TaskStatus } from "./task-rules";
+import { matchMember, parseMinutes, isOverdue, serviceLabel, statusLabel, OPEN_STATUSES, SERVICE_KEYS, PRIORITY_KEYS, RECURRENCE_KEYS, STATUS_KEYS, deliverableError, type TaskStatus } from "./task-rules";
 
 /*
  * The Hub's own task list through the Claude connector. Tasks are internal agency work:
@@ -94,6 +94,8 @@ export async function updateTask(w: Who, a: { id: string; status?: string; title
     if (u && (!/^https?:\/\//i.test(u) || u.length > 1000)) throw new ToolError("deliverable_url must be an http(s) link.");
     set.deliverableUrl = u || null;
   }
+  const st = pick(a.status, STATUS_KEYS, "status");
+  if ((st === "done" || (t.status === "done" && "deliverableUrl" in set)) && deliverableError("done", "deliverableUrl" in set ? set.deliverableUrl : t.deliverableUrl)) throw new ToolError("A task needs deliverable_url (an http(s) link to the finished work) before it can be marked done.");
   const done: string[] = [];
   if (Object.keys(set).length) {
     await db.update(tasks).set({ ...set, updatedAt: new Date() }).where(eq(tasks.id, t.id));
@@ -102,7 +104,6 @@ export async function updateTask(w: Who, a: { id: string; status?: string; title
     done.push(`Updated ${Object.keys(set).map((k) => label[k] ?? k).join(", ")}.`);
   }
   if (a.comment?.trim()) { await db.insert(taskLogs).values({ taskId: t.id, userId: w.userId, kind: "comment", note: `${a.comment.trim().slice(0, 5000)} (via Claude)` }); done.push("Comment added."); }
-  const st = pick(a.status, STATUS_KEYS, "status");
   if (st) done.push(await changeTaskStatus({ ...t, ...set } as typeof t, st, w.userId, " (via Claude)"));
   if (!done.length) throw new ToolError("Nothing to change. Pass a status, title, description, priority, due_date, assignee, deliverable_url or comment.");
   return { id: t.id, title: set.title ?? t.title, result: done.join(" "), link: link(t.id) };

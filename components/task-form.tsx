@@ -41,7 +41,7 @@ export function TaskForm({ action, back, task, clients, members, clientId, me, s
       </label>
     </div>
     <label className="block"><span className="label">Details / brief</span><textarea name="description" rows={t ? 5 : 3} maxLength={5000} className="input" defaultValue={t?.description ?? ""} placeholder="What needs doing, links to the brief, references…" /></label>
-    <label className="block"><span className="label">Deliverable link</span><input name="deliverableUrl" type="url" className="input" defaultValue={t?.deliverableUrl ?? ""} placeholder="https://… (post, doc, design, page)" /></label>
+    <label className="block"><span className="label">Deliverable link <span className="font-normal text-slate-500">(required to mark done)</span></span><input name="deliverableUrl" type="url" required={t?.status === "done"} className="input" defaultValue={t?.deliverableUrl ?? ""} placeholder="https://… (post, doc, design, page)" /></label>
     <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="clientVisible" defaultChecked={t ? t.clientVisible : true} /> Show in the client&apos;s report when done</label>
     <div className="flex flex-wrap gap-2">
       <SubmitButton className="btn-primary" pendingText="Saving…">{submit}</SubmitButton>

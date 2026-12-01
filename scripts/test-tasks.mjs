@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseMinutes, fmtMinutes, nextDue, isOverdue, onTime, monthRange, expandPack, TASK_PACKS, summarizeWork, taskOrder, SERVICE_KEYS, isOpen } from "../lib/task-rules.ts";
+import { parseMinutes, fmtMinutes, nextDue, isOverdue, onTime, monthRange, expandPack, TASK_PACKS, summarizeWork, taskOrder, SERVICE_KEYS, isOpen, deliverableError } from "../lib/task-rules.ts";
 
 test("time entries accept the ways people type durations", () => {
   assert.equal(parseMinutes("45m"), 45);
@@ -68,4 +68,13 @@ test("monthly summary counts finished work, open work and time by client, servic
 test("open work sorts overdue/nearest first, then by priority", () => {
   const list = [{ dueDate: null, priority: "urgent" }, { dueDate: "2026-11-05", priority: "low" }, { dueDate: "2026-11-05", priority: "urgent" }, { dueDate: "2026-11-01", priority: "normal" }];
   assert.deepEqual(list.sort(taskOrder).map((x) => `${x.dueDate}:${x.priority}`), ["2026-11-01:normal", "2026-11-05:urgent", "2026-11-05:low", "null:urgent"]);
+});
+
+test("a task needs a deliverable link before it can be done", () => {
+  assert.ok(deliverableError("done", null));
+  assert.ok(deliverableError("done", ""));
+  assert.ok(deliverableError("done", "   "));
+  assert.ok(deliverableError("done", "not a link"));
+  assert.equal(deliverableError("done", "https://example.com/post"), null);
+  for (const s of ["todo", "in_progress", "review", "client_review", "cancelled"]) assert.equal(deliverableError(s, null), null, s);
 });
