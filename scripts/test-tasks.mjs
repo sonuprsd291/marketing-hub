@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseMinutes, fmtMinutes, nextDue, isOverdue, onTime, monthRange, expandPack, TASK_PACKS, summarizeWork, taskOrder, SERVICE_KEYS, isOpen } from "../lib/task-rules.ts";
+import { parseMinutes, fmtMinutes, nextDue, isOverdue, onTime, monthRange, expandPack, TASK_PACKS, summarizeWork, taskOrder, SERVICE_KEYS, isOpen, deliverableError } from "../lib/task-rules.ts";
 
 test("time entries accept the ways people type durations", () => {
   assert.equal(parseMinutes("45m"), 45);
@@ -85,4 +85,13 @@ test("quick due filters match the stat cards", async () => {
   assert.equal(nextStep("todo").status, "in_progress");
   assert.equal(nextStep("client_review").status, "done");
   assert.equal(nextStep("done"), null);
+});
+
+test("a task needs a deliverable link before it can be done", () => {
+  assert.ok(deliverableError("done", null));
+  assert.ok(deliverableError("done", ""));
+  assert.ok(deliverableError("done", "   "));
+  assert.ok(deliverableError("done", "not a link"));
+  assert.equal(deliverableError("done", "https://example.com/post"), null);
+  for (const s of ["todo", "in_progress", "review", "client_review", "cancelled"]) assert.equal(deliverableError(s, null), null, s);
 });

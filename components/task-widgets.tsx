@@ -2,10 +2,11 @@
 import { useEffect, useRef, useState } from "react";
 import Form from "next/form";
 import { useFormStatus } from "react-dom";
-import { ArrowRight, Check } from "lucide-react";
+import { ArrowRight, Check, Link as LinkIcon } from "lucide-react";
+import Link from "./client-link";
 import { useAllowed } from "./permissions";
 import { Select } from "./select";
-import { TASK_SERVICES, TASK_STATUSES, nextStep } from "@/lib/task-rules";
+import { TASK_SERVICES, TASK_STATUSES, nextStep, deliverableError } from "@/lib/task-rules";
 
 /** GET filter form that applies itself: dropdowns at once, search after a short pause. No "Filter" click needed. */
 export function AutoFilterForm({ action, className, children }: { action: string; className?: string; children: React.ReactNode }) {
@@ -28,10 +29,12 @@ function StepSubmit({ done, label }: { done: boolean; label: string }) {
 }
 
 /** One click to move a task to its next stage (To do → In progress → Review → Client → Done). */
-export function NextStepButton({ id, status, back, action }: { id: string; status: string; back: string; action: (fd: FormData) => void | Promise<void> }) {
+export function NextStepButton({ id, status, back, action, deliverableUrl }: { id: string; status: string; back: string; action: (fd: FormData) => void | Promise<void>; deliverableUrl?: string | null }) {
   const allowed = useAllowed("edit_content");
   const step = nextStep(status);
   if (!step || !allowed) return null;
+  // Done needs a deliverable link: send people straight to the task to add it.
+  if (deliverableError(step.status, deliverableUrl)) return <Link href={`/tasks/${id}`} className="task-next" title="Add the deliverable link, then mark it done"><LinkIcon size={13} aria-hidden="true" />Add link to finish</Link>;
   return <form action={action}>
     <input type="hidden" name="id" value={id} /><input type="hidden" name="back" value={back} /><input type="hidden" name="status" value={step.status} />
     <StepSubmit done={step.status === "done"} label={step.label} />
