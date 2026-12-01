@@ -1,17 +1,17 @@
 import Link from "@/components/client-link";
 import { and, desc, eq, gte, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
-import { CalendarClock, ListChecks, BarChart3 } from "lucide-react";
+import { CalendarClock, ListChecks, BarChart3, Plus } from "lucide-react";
 import { db, tasks, taskLogs, clients } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
 import { teamMembers, memberName, taskToday, taskClients } from "@/lib/tasks";
-import { OPEN_STATUSES, TASK_STATUSES, TASK_SERVICES, TASK_PACKS, serviceLabel, statusLabel, isOverdue, taskOrder, fmtMinutes, monthRange } from "@/lib/task-rules";
+import { OPEN_STATUSES, TASK_STATUSES, TASK_SERVICES, TASK_PACKS, DUE_FILTERS, dueFilterOf, serviceLabel, statusLabel, isOverdue, taskOrder, fmtMinutes, monthRange } from "@/lib/task-rules";
 import { shift, prettyDate } from "@/lib/dates";
 import { PageHeader, Stat, Card, Badge, Table, Empty, Flash, Tabs } from "@/components/ui";
 import { Select } from "@/components/select";
 import { SubmitButton } from "@/components/client-widgets";
 import { Can } from "@/components/permissions";
-import { StatusSelect } from "@/components/task-widgets";
+import { StatusSelect, NextStepButton, AutoFilterForm } from "@/components/task-widgets";
 import { TaskForm } from "@/components/task-form";
 import { createTask, setTaskStatus, addTaskPack } from "./actions";
 import type { Task } from "@/lib/db";
@@ -27,12 +27,16 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
   const who = one(sp.who) ?? "all";
   const service = TASK_SERVICES.some((s) => s.key === one(sp.service)) ? one(sp.service)! : "";
   const q = (one(sp.q) ?? "").trim().slice(0, 100);
-  const today = taskToday();
+  const today = taskToday(), weekEnd = shift(today, 7);
+  const due = view === "done" ? "" : dueFilterOf(one(sp.due));
   const month = monthRange(undefined, today.slice(0, 7));
 
-  const params: Record<string, string> = { client: client?.id ?? "", view, ...(who !== "all" ? { who } : {}), ...(service ? { service } : {}), ...(q ? { q } : {}) };
-  const href = (over: Record<string, string>) => `/tasks?${new URLSearchParams({ ...params, ...over })}`;
+  const params: Record<string, string> = { client: client?.id ?? "", view, ...(who !== "all" ? { who } : {}), ...(service ? { service } : {}), ...(q ? { q } : {}), ...(due ? { due } : {}) };
+  const href = (over: Record<string, string>) => `/tasks?${new URLSearchParams(Object.entries({ ...params, ...over }).filter(([k, v]) => v || k === "client"))}`;
   const here = href({});
+  /** Toggle one filter on/off while keeping the rest. */
+  const toggle = (key: string, value: string) => { const next = { ...params }; if (next[key] === value) delete next[key]; else next[key] = value; return `/tasks?${new URLSearchParams(next)}`; };
+  const filtered = who !== "all" || !!service || !!q || !!due;
 
   const scope: (SQL | undefined)[] = [
     client ? eq(tasks.clientId, client.id) : undefined,
@@ -43,14 +47,18 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
   const monthStart = new Date(`${month.start}T00:00:00+05:30`);
   const [rows, members, clientList, [stats], [hours]] = await Promise.all([
     db.select({ t: tasks, clientName: clients.name }).from(tasks).leftJoin(clients, eq(tasks.clientId, clients.id))
-      .where(and(...scope, view === "done" ? and(eq(tasks.status, "done"), gte(tasks.completedAt, monthStart)) : inArray(tasks.status, OPEN_STATUSES)))
+      .where(and(...scope, due === "overdue" ? lt(tasks.dueDate, today) : due === "today" ? eq(tasks.dueDate, today) : due === "week" ? sql`${tasks.dueDate} between ${today} and ${weekEnd}` : due === "nodate" ? isNull(tasks.dueDate) : undefined, view === "done" ? and(eq(tasks.status, "done"), gte(tasks.completedAt, monthStart)) : inArray(tasks.status, OPEN_STATUSES)))
       .orderBy(desc(tasks.completedAt), desc(tasks.createdAt)).limit(500),
     teamMembers(),
     taskClients(),
     db.select({
       open: sql<number>`count(*) filter (where ${inArray(tasks.status, OPEN_STATUSES)})::int`,
       overdue: sql<number>`count(*) filter (where ${inArray(tasks.status, OPEN_STATUSES)} and ${lt(tasks.dueDate, today)})::int`,
-      week: sql<number>`count(*) filter (where ${inArray(tasks.status, OPEN_STATUSES)} and ${tasks.dueDate} between ${today} and ${shift(today, 7)})::int`,
+      week: sql<number>`count(*) filter (where ${inArray(tasks.status, OPEN_STATUSES)} and ${tasks.dueDate} between ${today} and ${weekEnd})::int`,
+      today: sql<number>`count(*) filter (where ${inArray(tasks.status, OPEN_STATUSES)} and ${tasks.dueDate} = ${today})::int`,
+      nodate: sql<number>`count(*) filter (where ${inArray(tasks.status, OPEN_STATUSES)} and ${tasks.dueDate} is null)::int`,
+      mine: sql<number>`count(*) filter (where ${inArray(tasks.status, OPEN_STATUSES)} and ${tasks.assigneeId} = ${user.userId})::int`,
+      unassigned: sql<number>`count(*) filter (where ${inArray(tasks.status, OPEN_STATUSES)} and ${tasks.assigneeId} is null)::int`,
       done: sql<number>`count(*) filter (where ${tasks.status}='done' and ${gte(tasks.completedAt, monthStart)})::int`,
     }).from(tasks).where(and(...scope)),
     db.select({ m: sql<number>`coalesce(sum(${taskLogs.minutes}),0)::int` }).from(taskLogs).innerJoin(tasks, eq(taskLogs.taskId, tasks.id))
@@ -62,7 +70,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
 
   const card = ({ t, clientName }: { t: Task; clientName: string | null }) => {
     const late = isOverdue(t, today);
-    return <article key={t.id} className="task-card">
+    return <article key={t.id} className={`task-card${late ? " is-late" : ""}`}>
       <Link href={`/tasks/${t.id}`} className="block font-medium text-slate-900 hover:text-indigo-600">{t.title}</Link>
       <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
         {!client && <span className="font-medium text-slate-700">{clientName ?? "Internal"}</span>}
@@ -74,7 +82,10 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
         <span className={late ? "font-semibold text-rose-600" : "text-slate-500"}>{t.dueDate ? `${late ? "Overdue · " : "Due "}${prettyDate(t.dueDate)}` : "No due date"}</span>
         <span className="truncate text-slate-500">{t.assigneeId ? nameOf.get(t.assigneeId) : "Unassigned"}</span>
       </div>
-      <div className="mt-2"><StatusSelect id={t.id} status={t.status} back={here} action={setTaskStatus} /></div>
+      <div className="task-card-actions">
+        <NextStepButton id={t.id} status={t.status} back={here} action={setTaskStatus} />
+        <StatusSelect id={t.id} status={t.status} back={here} action={setTaskStatus} />
+      </div>
     </article>;
   };
 
@@ -86,19 +97,33 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
     />
     <Flash sp={sp} />
     <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-      {[
-        ["Open", stats.open, ""], ["Overdue", stats.overdue, stats.overdue ? "text-rose-600" : ""], ["Due in 7 days", stats.week, ""],
-        [`Done in ${month.label.split(" ")[0]}`, stats.done, "text-emerald-600"], [`Time logged in ${month.label.split(" ")[0]}`, fmtMinutes(hours.m), ""],
-      ].map(([label, value, tone]) => <Stat key={String(label)} label={String(label)} value={<span className={String(tone)}>{value}</span>} />)}
+      {([
+        ["Open", stats.open, "", href({ view: view === "done" ? "board" : view, due: "" }), view !== "done" && !due],
+        ["Overdue", stats.overdue, stats.overdue ? "text-rose-600" : "", href({ view: "list", due: "overdue" }), due === "overdue"],
+        ["Due in 7 days", stats.week, "", href({ view: "list", due: "week" }), due === "week"],
+        [`Done in ${month.label.split(" ")[0]}`, stats.done, "text-emerald-600", href({ view: "done", due: "" }), view === "done"],
+        [`Time logged in ${month.label.split(" ")[0]}`, fmtMinutes(hours.m), "", `/tasks/report?${new URLSearchParams({ client: client?.id ?? "" })}`, false],
+      ] as const).map(([label, value, tone, link, active]) => <Stat key={label} label={label} value={<span className={tone}>{value}</span>} href={link} active={active} />)}
     </div>
 
     <Can permission="edit_content">
-      <details className="hub-card mb-5 rounded-2xl border border-slate-200/80 bg-white" open={!rows.length && !q && who === "all" && !service ? true : undefined}>
-        <summary className="cursor-pointer px-5 py-4 text-sm font-semibold text-slate-800"><ListChecks size={15} className="mr-1.5 inline" />Add a task</summary>
+      <section className="hub-card mb-3 rounded-2xl border border-slate-200/80 bg-white p-4" aria-label="Quick add a task">
+        <form action={createTask} className="task-quick">
+          <input type="hidden" name="back" value={here} /><input type="hidden" name="clientVisible" value="on" />
+          <label className="block"><span className="label">New task</span><input name="title" required maxLength={200} className="input" placeholder="e.g. Design 6 Diwali posts" autoComplete="off" autoFocus={one(sp.ok) === "Task added."} /></label>
+          <label className="block"><span className="label">Client</span><Select name="clientId" className="input" defaultValue={client?.id ?? ""} searchable><option value="">Internal (no client)</option>{clientList.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></label>
+          <label className="block"><span className="label">Service</span><Select name="service" className="input" defaultValue={service || "seo"}>{TASK_SERVICES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</Select></label>
+          <label className="block"><span className="label">Assigned to</span><Select name="assigneeId" className="input" defaultValue={/^[0-9a-f-]{36}$/i.test(who) ? who : who === "none" ? "" : user.userId} searchable><option value="">Unassigned</option>{people.map((m) => <option key={m.id} value={m.id}>{m.name}{m.id === user.userId ? " (me)" : ""}</option>)}</Select></label>
+          <label className="block"><span className="label">Due</span><input type="date" name="dueDate" className="input" defaultValue={due === "today" ? today : ""} /></label>
+          <SubmitButton className="btn-primary h-[42px]" pendingText="Adding…"><Plus size={14} /> Add</SubmitButton>
+        </form>
+      </section>
+      <details className="hub-card mb-3 rounded-2xl border border-slate-200/80 bg-white">
+        <summary className="cursor-pointer px-5 py-3 text-sm font-semibold text-slate-800"><ListChecks size={15} className="mr-1.5 inline" />Add a task with all details (brief, priority, estimate, repeats)</summary>
         <div className="border-t border-slate-100 p-5"><TaskForm action={createTask} back={here} clients={clientList} members={people} clientId={client?.id} me={user.userId} submit="Add task" /></div>
       </details>
       <details className="hub-card mb-5 rounded-2xl border border-slate-200/80 bg-white">
-        <summary className="cursor-pointer px-5 py-4 text-sm font-semibold text-slate-800"><CalendarClock size={15} className="mr-1.5 inline" />Add a month of work from a template</summary>
+        <summary className="cursor-pointer px-5 py-3 text-sm font-semibold text-slate-800"><CalendarClock size={15} className="mr-1.5 inline" />Add a month of work from a template</summary>
         <form action={addTaskPack} className="grid gap-4 border-t border-slate-100 p-5 sm:grid-cols-2 lg:grid-cols-4">
           <input type="hidden" name="back" value={here} />
           <label className="block"><span className="label">Client</span><Select name="clientId" className="input" defaultValue={client?.id ?? ""} searchable required><option value="">Choose a client</option>{clientList.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></label>
@@ -111,14 +136,24 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
       </details>
     </Can>
 
-    <form method="get" action="/tasks" className="mb-4 flex flex-wrap items-end gap-2">
-      <input type="hidden" name="client" value={client?.id ?? ""} /><input type="hidden" name="view" value={view} />
+    <div className="mb-3 flex flex-wrap gap-2" aria-label="Quick filters">
+      {([
+        ["who", "me", "My tasks", stats.mine], ["who", "none", "Unassigned", stats.unassigned],
+        ...(view === "done" ? [] : DUE_FILTERS.map((d) => ["due", d.key, d.label, ({ overdue: stats.overdue, today: stats.today, week: stats.week, nodate: stats.nodate } as Record<string, number>)[d.key]] as const)),
+      ] as const).map(([key, value, label, count]) => {
+        const on = params[key] === value;
+        return <Link key={`${key}-${value}`} href={toggle(key, value)} className={`task-chip${on ? " is-active" : ""}`} aria-pressed={on}>{label}<span className="count">{count}</span></Link>;
+      })}
+    </div>
+
+    <AutoFilterForm action="/tasks" className="mb-4 flex flex-wrap items-end gap-2">
+      <input type="hidden" name="client" value={client?.id ?? ""} /><input type="hidden" name="view" value={view} />{due && <input type="hidden" name="due" value={due} />}
       <label className="block min-w-40"><span className="label">Assigned to</span><Select name="who" className="input" defaultValue={who}><option value="all">Everyone</option><option value="me">My tasks</option><option value="none">Unassigned</option>{people.filter((m) => m.id !== user.userId).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></label>
       <label className="block min-w-40"><span className="label">Service</span><Select name="service" className="input" defaultValue={service}><option value="">All services</option>{TASK_SERVICES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</Select></label>
       <label className="block min-w-48 flex-1"><span className="label">Search</span><input name="q" className="input" defaultValue={q} placeholder="Task or brief text" /></label>
-      <button className="btn">Filter</button>
-      {(who !== "all" || service || q) && <Link href={`/tasks?${new URLSearchParams({ client: client?.id ?? "", view })}`} className="btn">Clear</Link>}
-    </form>
+      <button className="sr-only">Apply filters</button>
+      {filtered && <Link href={`/tasks?${new URLSearchParams({ client: client?.id ?? "", view })}`} className="btn">Clear filters</Link>}
+    </AutoFilterForm>
 
     <Tabs active={view} items={[
       { key: "board", label: "Board", href: href({ view: "board" }) },
@@ -126,13 +161,15 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
       { key: "done", label: `Done this month`, href: href({ view: "done" }) },
     ]} />
 
-    {view === "board" ? (
+    {view === "board" && !list.length ? (
+      <Card><Empty title={filtered ? "No open tasks match these filters" : "No open tasks"}>{filtered ? "Clear the filters to see everything." : "Type a task in the box above and press Add, or add a month of standard work from a template."}</Empty></Card>
+    ) : view === "board" ? (
       <div className="task-board">
         {BOARD.map((s) => {
           const items = list.filter((r) => r.t.status === s.key);
           return <section key={s.key} className="task-column" aria-label={s.label}>
             <h2 className="mb-2 flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-slate-500">{s.label}<span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">{items.length}</span></h2>
-            <div className="space-y-2">{items.length ? items.map(card) : <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">Nothing here</p>}</div>
+            <div className="space-y-2">{items.length ? items.map(card) : <p className="rounded-xl border border-dashed border-slate-200 p-3 text-center text-xs text-slate-400">Nothing here</p>}</div>
           </section>;
         })}
       </div>
@@ -148,11 +185,11 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
                 <td className="whitespace-nowrap text-xs">{serviceLabel(t.service)}</td>
                 <td className="whitespace-nowrap text-xs">{t.assigneeId ? nameOf.get(t.assigneeId) : "Unassigned"}</td>
                 <td className={`whitespace-nowrap text-xs ${late ? "font-semibold text-rose-600" : "text-slate-500"}`}>{view === "done" ? prettyDate(t.completedAt) : t.dueDate ? prettyDate(t.dueDate) : "—"}</td>
-                <td>{view === "done" ? <Badge tone="green">{statusLabel(t.status)}</Badge> : <StatusSelect id={t.id} status={t.status} back={here} action={setTaskStatus} />}</td>
+                <td>{view === "done" ? <Badge tone="green">{statusLabel(t.status)}</Badge> : <div className="flex min-w-56 items-center gap-1.5"><StatusSelect id={t.id} status={t.status} back={here} action={setTaskStatus} /><NextStepButton id={t.id} status={t.status} back={here} action={setTaskStatus} /></div>}</td>
               </tr>;
             })}
           </Table>
-        ) : <div className="p-6"><Empty title={view === "done" ? "Nothing finished yet this month" : "No open tasks here"}>Add a task above, or add a month of standard work from a template.</Empty></div>}
+        ) : <div className="p-6"><Empty title={view === "done" ? "Nothing finished yet this month" : filtered ? "No open tasks match these filters" : "No open tasks here"}>{filtered ? "Clear the filters to see everything." : "Add a task above, or add a month of standard work from a template."}</Empty></div>}
       </Card>
     )}
   </>;

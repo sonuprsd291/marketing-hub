@@ -1,8 +1,42 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Form from "next/form";
+import { useFormStatus } from "react-dom";
+import { ArrowRight, Check } from "lucide-react";
 import { useAllowed } from "./permissions";
 import { Select } from "./select";
-import { TASK_SERVICES, TASK_STATUSES } from "@/lib/task-rules";
+import { TASK_SERVICES, TASK_STATUSES, nextStep } from "@/lib/task-rules";
+
+/** GET filter form that applies itself: dropdowns at once, search after a short pause. No "Filter" click needed. */
+export function AutoFilterForm({ action, className, children }: { action: string; className?: string; children: React.ReactNode }) {
+  const form = useRef<HTMLFormElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return <Form ref={form} action={action} className={className} onChange={(e) => {
+    clearTimeout(timer.current);
+    const el = e.target as EventTarget;
+    const typing = el instanceof HTMLInputElement && el.type !== "hidden";
+    timer.current = setTimeout(() => form.current?.requestSubmit(), typing ? 450 : 0);
+  }}>{children}</Form>;
+}
+
+function StepSubmit({ done, label }: { done: boolean; label: string }) {
+  const { pending } = useFormStatus();
+  return <button type="submit" disabled={pending} className={`task-next${done ? " is-done" : ""}`} title={label}>
+    {done ? <Check size={13} aria-hidden="true" /> : <ArrowRight size={13} aria-hidden="true" />}{pending ? "Saving…" : label}
+  </button>;
+}
+
+/** One click to move a task to its next stage (To do → In progress → Review → Client → Done). */
+export function NextStepButton({ id, status, back, action }: { id: string; status: string; back: string; action: (fd: FormData) => void | Promise<void> }) {
+  const allowed = useAllowed("edit_content");
+  const step = nextStep(status);
+  if (!step || !allowed) return null;
+  return <form action={action}>
+    <input type="hidden" name="id" value={id} /><input type="hidden" name="back" value={back} /><input type="hidden" name="status" value={step.status} />
+    <StepSubmit done={step.status === "done"} label={step.label} />
+  </form>;
+}
 
 /** Status dropdown that saves as soon as it changes. */
 export function StatusSelect({ id, status, back, action }: { id: string; status: string; back: string; action: (fd: FormData) => void | Promise<void> }) {

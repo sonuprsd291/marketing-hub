@@ -71,6 +71,8 @@ export function Stat({
   prev,
   invert,
   hint,
+  href,
+  active,
 }: {
   label: string;
   value: React.ReactNode;
@@ -78,19 +80,23 @@ export function Stat({
   prev?: number;
   invert?: boolean;
   hint?: string;
+  /** Makes the whole card a link (e.g. a filter). */
+  href?: string;
+  active?: boolean;
 }) {
   const noData = cur === 0 && prev === 0;
-  return (
-    <div className="stat-card">
-      <div className="stat-label">{label}<ArrowUpRight size={14} aria-hidden="true" /></div>
-      <div className="stat-value">{noData ? "—" : value}</div>
-      <div className="mt-1 flex flex-wrap items-center gap-2">
-        {noData && <span className="text-xs text-gray-400">No data in this period</span>}
-        {!noData && cur !== undefined && prev !== undefined && <Delta cur={cur} prev={prev} invert={invert} />}
-        {hint && !noData && <span className="text-xs text-gray-400">{hint}</span>}
-      </div>
+  const body = <>
+    <div className="stat-label">{label}<ArrowUpRight size={14} aria-hidden="true" /></div>
+    <div className="stat-value">{noData ? "—" : value}</div>
+    <div className="mt-1 flex flex-wrap items-center gap-2">
+      {noData && <span className="text-xs text-gray-400">No data in this period</span>}
+      {!noData && cur !== undefined && prev !== undefined && <Delta cur={cur} prev={prev} invert={invert} />}
+      {hint && !noData && <span className="text-xs text-gray-400">{hint}</span>}
     </div>
-  );
+  </>;
+  return href
+    ? <Link href={href} className={cn("stat-card block", active && "is-active")} aria-current={active ? "true" : undefined}>{body}</Link>
+    : <div className="stat-card">{body}</div>;
 }
 
 const tones = {
