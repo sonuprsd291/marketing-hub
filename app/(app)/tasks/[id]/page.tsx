@@ -1,20 +1,20 @@
 import Link from "@/components/client-link";
 import { notFound } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
-import { ArrowLeft, ExternalLink } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { z } from "zod";
 import { db, tasks, taskLogs, clients } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { type SP } from "@/lib/queries";
 import { teamMembers, memberName, taskToday, taskClients } from "@/lib/tasks";
-import { serviceLabel, isOverdue, fmtMinutes } from "@/lib/task-rules";
+import { serviceLabel, isOverdue, fmtMinutes, taskLinks } from "@/lib/task-rules";
 import { prettyDate } from "@/lib/dates";
 import { PageHeader, Card, Badge, Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { Can } from "@/components/permissions";
 import { StatusSelect } from "@/components/task-widgets";
-import { TaskForm } from "@/components/task-form";
+import { TaskForm, LinkList } from "@/components/task-form";
 import { updateTask, setTaskStatus, logTime, addComment, deleteLog, deleteTask } from "../actions";
 
 export default async function TaskPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
@@ -33,6 +33,7 @@ export default async function TaskPage({ params, searchParams }: { params: Promi
   const today = taskToday();
   const spent = logs.filter((l) => l.kind === "time").reduce((n, l) => n + l.minutes, 0);
   const late = isOverdue(t, today);
+  const links = taskLinks(t);
   const admin = hasPermission(user.role, "manage_team");
 
   return <>
@@ -52,7 +53,7 @@ export default async function TaskPage({ params, searchParams }: { params: Promi
       <div className="space-y-5">
         <Card title="Details">
           <Can permission="edit_content"><TaskForm action={updateTask} back={here} task={t} clients={clientList} members={people} me={user.userId} submit="Save changes" /></Can>
-          {!hasPermission(user.role, "edit_content") && <div className="space-y-2 text-sm text-slate-700"><p className="whitespace-pre-wrap">{t.description || "No details."}</p>{t.deliverableUrl && <a href={t.deliverableUrl} target="_blank" rel="noreferrer" className="text-indigo-600">Deliverable</a>}</div>}
+          {!hasPermission(user.role, "edit_content") && <div className="space-y-2 text-sm text-slate-700"><p className="whitespace-pre-wrap">{t.description || "No details."}</p><LinkList links={links} /></div>}
         </Card>
         <Card title="Activity">
           <Can permission="edit_content">
@@ -95,7 +96,7 @@ export default async function TaskPage({ params, searchParams }: { params: Promi
             <div className="flex justify-between gap-3"><dt className="text-slate-500">In client report</dt><dd>{t.clientVisible ? "Yes" : "No"}</dd></div>
             <div className="flex justify-between gap-3"><dt className="text-slate-500">Created</dt><dd>{prettyDate(t.createdAt)}{t.createdBy && <> by {nameOf.get(t.createdBy)}</>}</dd></div>
             {t.completedAt && <div className="flex justify-between gap-3"><dt className="text-slate-500">Finished</dt><dd>{prettyDate(t.completedAt)}</dd></div>}
-            {t.deliverableUrl && <div className="flex justify-between gap-3"><dt className="text-slate-500">Deliverable</dt><dd><a href={t.deliverableUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-indigo-600">Open <ExternalLink size={12} /></a></dd></div>}
+            {links.length > 0 && <div><dt className="mb-1 text-slate-500">Deliverables ({links.length})</dt><dd><LinkList links={links} /></dd></div>}
           </dl>
           <Can permission="delete_content"><form action={deleteTask} className="mt-4 border-t border-slate-100 pt-4"><input type="hidden" name="id" value={t.id} /><input type="hidden" name="back" value={here} /><SubmitButton className="btn-danger btn-sm" permission="delete_content" confirm="Delete this task and its time entries? This can't be undone.">Delete task</SubmitButton></form></Can>
         </Card>

@@ -5,7 +5,7 @@ import { db, tasks, taskLogs, clients } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
 import { teamMembers, memberName, taskToday, taskClients } from "@/lib/tasks";
-import { OPEN_STATUSES, TASK_STATUSES, TASK_SERVICES, TASK_PACKS, DUE_FILTERS, dueFilterOf, serviceLabel, statusLabel, isOverdue, taskOrder, fmtMinutes, monthRange } from "@/lib/task-rules";
+import { OPEN_STATUSES, TASK_STATUSES, TASK_SERVICES, TASK_PACKS, DUE_FILTERS, dueFilterOf, taskLinks, serviceLabel, statusLabel, isOverdue, taskOrder, fmtMinutes, monthRange } from "@/lib/task-rules";
 import { shift, prettyDate } from "@/lib/dates";
 import { PageHeader, Stat, Card, Badge, Table, Empty, Flash, Tabs } from "@/components/ui";
 import { Select } from "@/components/select";
@@ -83,7 +83,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
         <span className="truncate text-slate-500">{t.assigneeId ? nameOf.get(t.assigneeId) : "Unassigned"}</span>
       </div>
       <div className="task-card-actions">
-        <NextStepButton id={t.id} status={t.status} back={here} action={setTaskStatus} deliverableUrl={t.deliverableUrl} />
+        <NextStepButton id={t.id} status={t.status} back={here} action={setTaskStatus} deliverableUrl={taskLinks(t)[0]?.url} />
         <StatusSelect id={t.id} status={t.status} back={here} action={setTaskStatus} />
       </div>
     </article>;
@@ -185,7 +185,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
                 <td className="whitespace-nowrap text-xs">{serviceLabel(t.service)}</td>
                 <td className="whitespace-nowrap text-xs">{t.assigneeId ? nameOf.get(t.assigneeId) : "Unassigned"}</td>
                 <td className={`whitespace-nowrap text-xs ${late ? "font-semibold text-rose-600" : "text-slate-500"}`}>{view === "done" ? prettyDate(t.completedAt) : t.dueDate ? prettyDate(t.dueDate) : "—"}</td>
-                <td>{view === "done" ? <Badge tone="green">{statusLabel(t.status)}</Badge> : <div className="flex min-w-56 items-center gap-1.5"><StatusSelect id={t.id} status={t.status} back={here} action={setTaskStatus} /><NextStepButton id={t.id} status={t.status} back={here} action={setTaskStatus} deliverableUrl={t.deliverableUrl} /></div>}</td>
+                <td>{view === "done" ? <Badge tone="green">{statusLabel(t.status)}</Badge> : <div className="flex min-w-56 items-center gap-1.5"><StatusSelect id={t.id} status={t.status} back={here} action={setTaskStatus} /><NextStepButton id={t.id} status={t.status} back={here} action={setTaskStatus} deliverableUrl={taskLinks(t)[0]?.url} /></div>}</td>
               </tr>;
             })}
           </Table>

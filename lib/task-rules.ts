@@ -35,6 +35,33 @@ export const STATUS_KEYS = TASK_STATUSES.map((s) => s.key) as TaskStatus[];
 export const OPEN_STATUSES = TASK_STATUSES.filter((s) => s.open).map((s) => s.key) as TaskStatus[];
 export const statusLabel = (k: string) => TASK_STATUSES.find((s) => s.key === k)?.label ?? k;
 export const isOpen = (status: string) => (OPEN_STATUSES as string[]).includes(status);
+// ─── Deliverable links: a task can hold several (e.g. 4 off-page articles), each with an optional label ───
+export type TaskLink = { url: string; label: string | null };
+export const MAX_TASK_LINKS = 20;
+export const isLink = (u: string | null | undefined) => !!u && u.length <= 1000 && /^https?:\/\/\S+$/i.test(u.trim());
+/** All of a task's links. Tasks saved before multi-link support only have `deliverableUrl`. */
+export function taskLinks(t: { links?: TaskLink[] | null; deliverableUrl: string | null }): TaskLink[] {
+  const list = (t.links ?? []).filter((l) => isLink(l?.url));
+  return list.length ? list : isLink(t.deliverableUrl) ? [{ url: t.deliverableUrl!.trim(), label: null }] : [];
+}
+/** Form rows → links. Blank rows are skipped; a bad link or too many throws a plain-English error. */
+export function parseLinks(urls: string[], labels: string[]): TaskLink[] {
+  const out: TaskLink[] = [];
+  urls.forEach((raw, i) => {
+    const url = raw.trim(), label = (labels[i] ?? "").trim().slice(0, 80) || null;
+    if (!url) return;
+    if (!isLink(url)) throw new Error(`Link ${i + 1}: use a full web address starting with https://`);
+    out.push({ url, label });
+  });
+  if (out.length > MAX_TASK_LINKS) throw new Error(`A task can hold up to ${MAX_TASK_LINKS} links.`);
+  return out;
+}
+/** Replace the first (main) link, keeping the others. An empty url removes it. */
+export function withMainLink(links: TaskLink[], url: string): TaskLink[] {
+  const rest = links.slice(1), u = url.trim();
+  return u ? [{ url: u, label: links[0]?.label ?? null }, ...rest] : rest;
+}
+
 /** A task can only be Done once its deliverable link is filled in. Returns the error to show, or null. */
 export const deliverableError = (status: string, url: string | null | undefined) => status === "done" && !/^https?:\/\/\S+/i.test((url ?? "").trim()) ? "Add the deliverable link before marking this task done." : null;
 

@@ -756,6 +756,8 @@ export const tasks = pgTable("tasks", {
   recurrence: text("recurrence").notNull().default("none"),
   /** Link to the finished work (post, doc, page, creative). */
   deliverableUrl: text("deliverable_url"),
+  /** Every link to the finished work, with optional labels. `deliverableUrl` mirrors the first one. */
+  links: jsonb("links").$type<{ url: string; label: string | null }[]>().notNull().default([]),
   /** Listed under "Work completed" in the client's report. */
   clientVisible: boolean("client_visible").notNull().default(true),
   completedAt: timestamp("completed_at", { withTimezone: true }),

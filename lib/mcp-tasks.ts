@@ -4,7 +4,7 @@ import { db, tasks, taskLogs, clients } from "./db";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
 import { teamMembers, memberName, taskToday, changeTaskStatus } from "./tasks";
-import { matchMember, parseMinutes, isOverdue, serviceLabel, statusLabel, OPEN_STATUSES, SERVICE_KEYS, PRIORITY_KEYS, RECURRENCE_KEYS, STATUS_KEYS, deliverableError, type TaskStatus } from "./task-rules";
+import { matchMember, parseMinutes, isOverdue, serviceLabel, statusLabel, OPEN_STATUSES, SERVICE_KEYS, PRIORITY_KEYS, RECURRENCE_KEYS, STATUS_KEYS, deliverableError, taskLinks, withMainLink, isLink, MAX_TASK_LINKS, type TaskStatus } from "./task-rules";
 
 /*
  * The Hub's own task list through the Claude connector. Tasks are internal agency work:
@@ -58,7 +58,7 @@ export async function listTasks(a: { client?: string; status?: "open" | "done" |
     tasks: rows.map((t) => ({
       id: t.id, title: t.title, client: t.clientId ? client.get(t.clientId) ?? "Unknown" : "Internal (agency)", service: serviceLabel(t.service), type: t.type,
       status: statusLabel(t.status), priority: t.priority, due: t.dueDate, overdue: isOverdue(t, today), assignee: t.assigneeId ? memberName(member.get(t.assigneeId)) : "Unassigned",
-      recurrence: t.recurrence, deliverable: t.deliverableUrl, completedAt: t.completedAt, link: link(t.id),
+      recurrence: t.recurrence, deliverable: taskLinks(t)[0]?.url ?? null, links: taskLinks(t), completedAt: t.completedAt, link: link(t.id),
     })),
   };
 }
@@ -80,7 +80,7 @@ export async function createTask(w: Who, a: { client?: string; title: string; de
   return { created: "task", id: t.id, client: c?.name ?? "Internal (agency)", title: values.title, due: values.dueDate, link: link(t.id) };
 }
 
-export async function updateTask(w: Who, a: { id: string; status?: string; title?: string; description?: string; priority?: string; due_date?: string; assignee?: string; deliverable_url?: string; comment?: string }) {
+export async function updateTask(w: Who, a: { id: string; status?: string; title?: string; description?: string; priority?: string; due_date?: string; assignee?: string; deliverable_url?: string; add_link?: { url: string; label?: string }; comment?: string }) {
   await allowChange(w, "drafts", "edit_content");
   const t = await taskById(a.id);
   const set: Partial<typeof tasks.$inferInsert> = {};
@@ -92,7 +92,15 @@ export async function updateTask(w: Who, a: { id: string; status?: string; title
   if (a.deliverable_url !== undefined) {
     const u = a.deliverable_url.trim();
     if (u && (!/^https?:\/\//i.test(u) || u.length > 1000)) throw new ToolError("deliverable_url must be an http(s) link.");
-    set.deliverableUrl = u || null;
+    set.links = withMainLink(taskLinks(t), u);
+    set.deliverableUrl = set.links[0]?.url ?? null;
+  }
+  if (a.add_link) {
+    const u = a.add_link.url.trim();
+    if (!isLink(u)) throw new ToolError("add_link.url must be an http(s) link.");
+    const list = [...(set.links ?? taskLinks(t)), { url: u, label: a.add_link.label?.trim().slice(0, 80) || null }];
+    if (list.length > MAX_TASK_LINKS) throw new ToolError(`A task can hold up to ${MAX_TASK_LINKS} links.`);
+    set.links = list; set.deliverableUrl = list[0].url;
   }
   const st = pick(a.status, STATUS_KEYS, "status");
   if ((st === "done" || (t.status === "done" && "deliverableUrl" in set)) && deliverableError("done", "deliverableUrl" in set ? set.deliverableUrl : t.deliverableUrl)) throw new ToolError("A task needs deliverable_url (an http(s) link to the finished work) before it can be marked done.");
@@ -100,11 +108,11 @@ export async function updateTask(w: Who, a: { id: string; status?: string; title
   if (Object.keys(set).length) {
     await db.update(tasks).set({ ...set, updatedAt: new Date() }).where(eq(tasks.id, t.id));
     if (who !== undefined && who !== t.assigneeId) await db.insert(taskLogs).values({ taskId: t.id, userId: w.userId, kind: "status", note: `${who ? "Reassigned" : "Unassigned"} through Claude` });
-    const label: Record<string, string> = { title: "title", description: "description", priority: "priority", dueDate: "due date", assigneeId: "owner", deliverableUrl: "link to the finished work" };
-    done.push(`Updated ${Object.keys(set).map((k) => label[k] ?? k).join(", ")}.`);
+    const label: Record<string, string> = { title: "title", description: "description", priority: "priority", dueDate: "due date", assigneeId: "owner", deliverableUrl: "links to the finished work" };
+    done.push(`Updated ${Object.keys(set).filter((k) => k !== "links").map((k) => label[k] ?? k).join(", ")}.`);
   }
   if (a.comment?.trim()) { await db.insert(taskLogs).values({ taskId: t.id, userId: w.userId, kind: "comment", note: `${a.comment.trim().slice(0, 5000)} (via Claude)` }); done.push("Comment added."); }
   if (st) done.push(await changeTaskStatus({ ...t, ...set } as typeof t, st, w.userId, " (via Claude)"));
-  if (!done.length) throw new ToolError("Nothing to change. Pass a status, title, description, priority, due_date, assignee, deliverable_url or comment.");
+  if (!done.length) throw new ToolError("Nothing to change. Pass a status, title, description, priority, due_date, assignee, deliverable_url, add_link or comment.");
   return { id: t.id, title: set.title ?? t.title, result: done.join(" "), link: link(t.id) };
 }

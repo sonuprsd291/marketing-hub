@@ -3,7 +3,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
 import { monthWork, teamMembers, memberName, taskToday, taskClients } from "@/lib/tasks";
-import { monthRange, serviceLabel, fmtMinutes, onTime, isOverdue, TASK_SERVICES } from "@/lib/task-rules";
+import { monthRange, serviceLabel, fmtMinutes, onTime, isOverdue, TASK_SERVICES, taskLinks } from "@/lib/task-rules";
 import { prettyDate } from "@/lib/dates";
 import { PageHeader, Stat, Card, Table, Empty } from "@/components/ui";
 import { ReportTools } from "@/components/channel-tools";
@@ -30,7 +30,7 @@ export default async function TaskReportPage({ searchParams }: { searchParams: S
 
   const csv: (string | number)[][] = [
     ["Finished on", "Client", "Service", "Type", "Task", "Assigned to", "Due", "On time", "Hours logged this month", "Deliverable"],
-    ...doneList.map((t) => [prettyDate(t.completedAt), cname(t.clientId ?? ""), serviceLabel(t.service), t.type ?? "", t.title, who(t.assigneeId ?? ""), t.dueDate ?? "", onTime(t) ? "Yes" : "No", hrs(minutesByTask.get(t.id) ?? 0), t.deliverableUrl ?? ""]),
+    ...doneList.map((t) => [prettyDate(t.completedAt), cname(t.clientId ?? ""), serviceLabel(t.service), t.type ?? "", t.title, who(t.assigneeId ?? ""), t.dueDate ?? "", onTime(t) ? "Yes" : "No", hrs(minutesByTask.get(t.id) ?? 0), taskLinks(t).map((l) => (l.label ? `${l.label}: ${l.url}` : l.url)).join(" | ")]),
   ];
 
   return <>
@@ -78,7 +78,7 @@ export default async function TaskReportPage({ searchParams }: { searchParams: S
             <td><Link href={`/tasks/${t.id}`} className="font-medium hover:text-indigo-600">{t.title}</Link>{!onTime(t) && <span className="ml-1.5 text-xs text-amber-600">late</span>}</td>
             <td className="whitespace-nowrap text-xs">{who(t.assigneeId ?? "")}</td>
             <td className="text-right text-xs">{fmtMinutes(minutesByTask.get(t.id) ?? 0)}</td>
-            <td className="text-right">{t.deliverableUrl && <a href={t.deliverableUrl} target="_blank" rel="noreferrer" className="text-xs text-indigo-600">View</a>}</td>
+            <td className="text-right"><span className="inline-flex flex-wrap justify-end gap-x-2">{taskLinks(t).map((l, i, all) => <a key={i} href={l.url} target="_blank" rel="noreferrer" className="whitespace-nowrap text-xs text-indigo-600" title={l.url}>{l.label || (all.length > 1 ? `View ${i + 1}` : "View")}</a>)}</span></td>
           </tr>)}
         </Table> : <div className="p-6"><Empty title="Nothing finished this month yet" /></div>}
       </Card>
