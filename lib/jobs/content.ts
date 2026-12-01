@@ -8,6 +8,8 @@ import { GOOGLE_SHAPE, normalizeGoogle, googleBrief, type GoogleAssets } from ".
 import { META_SHAPE, normalizeMeta, metaBrief, type MetaAssets } from "../meta-ad-assets";
 import { completedCtrPages } from "../ctr-done";
 import { pageKey } from "../ctr-helpers";
+import { weeklySwitches } from "../weekly-flow";
+import { mondayIdeaPlan } from "../weekly-flow-policy";
 
 /** Max open (new) ideas per client so triage stays possible. */
 export const MAX_OPEN_IDEAS = 15;
@@ -39,11 +41,16 @@ type AiIdeas = {
 };
 
 /** Turn GSC opportunities into actionable content tasks. Returns number created. */
-export async function generateContentIdeas(clientId: string) {
+export async function generateContentIdeas(clientId: string, opts: { weekly?: boolean } = {}) {
   const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId) });
   if (!c) throw new Error("Client not found");
+  // The Monday run writes only what no weekly automation already covers, so nothing is suggested twice.
+  // Pressing "Generate SEO tasks" by hand always runs everything.
+  const plan = opts.weekly ? mondayIdeaPlan(await weeklySwitches(c)) : { run: true, ctr: true, refresh: true, articles: true };
+  if (!plan.run) return 0;
   const anomaly = await clientImpressionAnomaly(c.id).catch(() => null);
-  const { ctrFixes: rawCtr, striking, declining } = await seoOpportunities(c.id);
+  const { ctrFixes: allCtr, striking: allStriking, declining: allDeclining } = await seoOpportunities(c.id);
+  const rawCtr = plan.ctr ? allCtr : [], striking = plan.articles ? allStriking : [], declining = plan.refresh ? allDeclining : [];
   // Pages whose title/description work is already done are not suggested again.
   const completed = await completedCtrPages(c.id);
   const ctrFixes = anomaly?.spike ? [] : rawCtr.filter((p) => !completed.has(pageKey(p.page))); // CTR is unreliable while impressions are inflated

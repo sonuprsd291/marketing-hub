@@ -3,8 +3,10 @@ import { DateToolbar } from "@/components/date-toolbar";
 import { selectedRange, timestampBounds } from "@/lib/date-range";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { desc, and, gte, lt } from "drizzle-orm";
-import { db, jobRuns } from "@/lib/db";
+import { desc, and, gte, lt, eq, asc } from "drizzle-orm";
+import { db, jobRuns, clients } from "@/lib/db";
+import { HowHubWorks } from "@/components/how-hub-works";
+import Link from "@/components/client-link";
 import { JOBS, type JobName } from "@/lib/jobs";
 import { prettyDate } from "@/lib/dates";
 import type { SP } from "@/lib/queries";
@@ -23,15 +25,21 @@ const CRON: Record<JobName, string> = {
 export default async function AutomationPage({ searchParams }: { searchParams: SP }) {
   const sp=await searchParams;
   const {current}=selectedRange(sp,30), bounds=timestampBounds({...current,end:current.end<today()?today():current.end});
-  const runs = await db.select().from(jobRuns).where(and(gte(jobRuns.startedAt,bounds.start),lt(jobRuns.startedAt,bounds.end))).orderBy(desc(jobRuns.startedAt)).limit(40);
+  // Filter by job: the 15-minute jobs otherwise push the daily and weekly runs off the list.
+  const job=(Object.keys(JOBS) as JobName[]).find(j=>j===sp.job);
+  const runs = await db.select().from(jobRuns).where(and(gte(jobRuns.startedAt,bounds.start),lt(jobRuns.startedAt,bounds.end),...(job?[eq(jobRuns.job,job)]:[]))).orderBy(desc(jobRuns.startedAt)).limit(job?100:40);
+  const active = await db.select().from(clients).where(eq(clients.active,true)).orderBy(asc(clients.name));
+  const selectedClient = typeof sp.client==="string"?sp.client:undefined;
   let trial: { startedAt: string; endsAt: string; lastStatus: string } | null = null;
   try { trial = JSON.parse(await readFile(path.join(process.cwd(), ".local-trial/state.json"), "utf8")); } catch { /* No local trial configured. */ }
   const app = process.env.APP_URL || "https://your-domain.com";
   return (
     <>
-      <PageHeader title="Automation" description="Agency-wide schedules and run history. Manual jobs below apply to every active client." />
+      <PageHeader title="Automation" description="How the Hub works each week, what is switched on for each client, the schedules and their run history." />
       <DateToolbar defaultDays={30} description="Run history by start date · schedules stay current" compare={false}/>
       <Flash sp={sp} />
+      <HowHubWorks clients={active} selected={selectedClient} />
+      <h2 className="mb-3 text-base font-semibold text-slate-900">Schedules</h2>
       {trial && <Card title="30-day local trial" className="mb-6">
         <p className="text-sm">{prettyDate(trial.startedAt)} to {prettyDate(trial.endsAt)} · {new Date(trial.endsAt) > new Date() ? "Active" : "Ended"}</p>
         <p className="mt-2 text-sm text-gray-600">{trial.lastStatus}</p>
@@ -70,10 +78,13 @@ export default async function AutomationPage({ searchParams }: { searchParams: S
       </Card>
 
       <Card title="Run history" className="mt-6" padded={false}>
+        <div className="flex flex-wrap gap-2 border-b border-slate-100 px-4 py-3 text-xs">
+          {[["", "All jobs"] as const, ...(Object.entries(JOBS) as [JobName, (typeof JOBS)[JobName]][]).map(([k, j]) => [k, j.label] as const)].map(([k, label]) => <Link key={k || "all"} href={`/automation${k ? `?job=${k}` : ""}`} className={`rounded-full border px-2.5 py-1 ${(job ?? "") === k ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}>{label}</Link>)}
+        </div>
         <Table head={["Job", "Status", "Started", "Finished", "Details"]}>
           {runs.map((r) => (
             <tr key={r.id}>
-              <td className="font-medium">{r.job}</td>
+              <td className="font-medium">{(JOBS as Record<string,{label:string}>)[r.job]?.label ?? r.job}</td>
               <td><Badge tone={statusTone(r.status)}>{r.status}</Badge></td>
               <td className="whitespace-nowrap text-xs text-gray-500">{prettyDate(r.startedAt)}</td>
               <td className="whitespace-nowrap text-xs text-gray-500">{prettyDate(r.finishedAt)}</td>
