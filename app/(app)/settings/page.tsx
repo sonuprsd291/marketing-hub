@@ -43,6 +43,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const manager=hasPermission(user.role,"manage_settings");
   const tab=settingsTab(Array.isArray(sp.tab)?sp.tab[0]:sp.tab,manager);
   if(tab==="team")redirect("/settings/team");
+  if(tab==="automation")redirect("/settings/automation");
   const selected=SETTINGS_TABS.find(t=>t.id===tab)!;
   if(tab==="rules"){
     const list=await db.select({id:clients.id,name:clients.name,currency:clients.currency,businessType:clients.businessType,reporting:clients.reporting,active:clients.active,thresholds:clients.thresholds}).from(clients).orderBy(clients.name);

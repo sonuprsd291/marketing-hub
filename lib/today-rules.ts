@@ -1,0 +1,58 @@
+/** The "Today" queue: everything that needs a person, ranked in one list. Pure (no server imports) so scripts/test-today.mjs can import it. */
+
+export type TodayTone = "urgent" | "approve" | "work" | "review";
+export type TodayItem = { key: string; tone: TodayTone; n: number; title: string; detail: string; href: string; action: string };
+
+export type TodayInput = {
+  /** "?client=…" or "" so links stay in the selected client's workspace. */
+  q: string;
+  alerts: number;
+  failedPosts: number;
+  myOverdue: number;
+  teamOverdue: number;
+  unassigned: number;
+  website: number;
+  adChanges: number;
+  reports: number;
+  social: number;
+  seoIdeas: number;
+  paidIdeas: number;
+  /** Services offered to the selected client (null = all clients, show everything). */
+  services?: { seo: boolean; paid: boolean; social: boolean } | null;
+};
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const join = (base: string, q: string, extra: string) => `${base}${q}${extra ? `${q ? "&" : "?"}${extra}` : ""}`;
+
+/** Order: things that are broken, then late work, then approvals that block the team, then optional reviews. */
+const ORDER: TodayTone[] = ["urgent", "work", "approve", "review"];
+
+export function todayQueue(i: TodayInput): TodayItem[] {
+  const s = i.services ?? { seo: true, paid: true, social: true };
+  const items: (TodayItem | false)[] = [
+    i.failedPosts > 0 && { key: "failed-posts", tone: "urgent", n: i.failedPosts, title: `${plural(i.failedPosts, "social post")} failed to publish`, detail: "Fix the post or reconnect the account, then publish again.", href: join("/social/calendar", i.q, ""), action: "Fix posts" },
+    i.alerts > 0 && { key: "alerts", tone: "urgent", n: i.alerts, title: `${plural(i.alerts, "open alert")}`, detail: "Spend stopped, zero leads, cost spikes or traffic drops found in the daily check.", href: join("/alerts", i.q, ""), action: "Review alerts" },
+    i.myOverdue > 0 && { key: "my-overdue", tone: "work", n: i.myOverdue, title: `${plural(i.myOverdue, "of your tasks is", "of your tasks are")} overdue`, detail: "Finish them or move the due date so the plan stays honest.", href: join("/tasks", i.q, "who=me&due=overdue&view=list"), action: "Open my tasks" },
+    i.teamOverdue > i.myOverdue && { key: "team-overdue", tone: "work", n: i.teamOverdue - i.myOverdue, title: `${plural(i.teamOverdue - i.myOverdue, "team task")} overdue`, detail: "Check in with the owner or reassign.", href: join("/tasks", i.q, "due=overdue&view=list"), action: "See overdue" },
+    s.seo && i.website > 0 && { key: "website", tone: "approve", n: i.website, title: `${plural(i.website, "website change")} to approve`, detail: "SEO fixes, articles and page refreshes prepared for client sites.", href: join("/inbox", i.q, "tab=website"), action: "Review changes" },
+    s.paid && i.adChanges > 0 && { key: "ad-changes", tone: "approve", n: i.adChanges, title: `${plural(i.adChanges, "ad account change")} to approve`, detail: "Budget, keyword and ad changes. Nothing goes live until you approve.", href: join("/inbox", i.q, "tab=paid-changes"), action: "Review changes" },
+    i.reports > 0 && { key: "reports", tone: "approve", n: i.reports, title: `${plural(i.reports, "client report")} ready to send`, detail: "Check the summary, then send it to the client.", href: join("/reports", i.q, "status=draft"), action: "Check reports" },
+    s.social && i.social > 0 && { key: "social", tone: "approve", n: i.social, title: `${plural(i.social, "social post or idea", "social posts and ideas")} waiting`, detail: "Drafted posts to approve before they are scheduled, plus new ideas.", href: join("/inbox", i.q, "tab=social"), action: "Review posts" },
+    i.unassigned > 0 && { key: "unassigned", tone: "review", n: i.unassigned, title: `${plural(i.unassigned, "open task")} without an owner`, detail: "Give each one a person so it gets done.", href: join("/tasks", i.q, "who=none&view=list"), action: "Assign" },
+    s.seo && i.seoIdeas > 0 && { key: "seo-ideas", tone: "review", n: i.seoIdeas, title: `${plural(i.seoIdeas, "SEO idea")} to review`, detail: "Opportunities found in Search Console. Keep the good ones.", href: join("/inbox", i.q, "tab=seo-ideas"), action: "Review ideas" },
+    s.paid && i.paidIdeas > 0 && { key: "paid-ideas", tone: "review", n: i.paidIdeas, title: `${plural(i.paidIdeas, "paid ads idea")} to review`, detail: "Budget, targeting and creative ideas from your ad data.", href: join("/inbox", i.q, "tab=paid-ideas"), action: "Review ideas" },
+  ];
+  return items.filter((x): x is TodayItem => !!x).sort((a, b) => ORDER.indexOf(a.tone) - ORDER.indexOf(b.tone));
+}
+
+/** One sentence for the top of the page. */
+export function todaySummary(items: TodayItem[]) {
+  if (!items.length) return "All clear. Nothing needs you right now.";
+  const urgent = items.filter((x) => x.tone === "urgent").length;
+  const blocking = items.filter((x) => x.tone === "approve" || x.tone === "work").length;
+  const parts = [urgent && `${urgent} urgent`, blocking && `${blocking} waiting on you`, items.length - urgent - blocking && `${items.length - urgent - blocking} to review when you can`].filter(Boolean);
+  return `${parts.join(", ")}.`.replace(/^./, (c) => c.toUpperCase());
+}
+
+/** "Good morning" etc. for an IST hour. */
+export const greeting = (hour: number) => (hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening");

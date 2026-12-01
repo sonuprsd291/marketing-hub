@@ -1,0 +1,55 @@
+/* ═══ Home / Today: one ranked list of what needs you, then your tasks, then performance ═══ */
+.today{margin-bottom:34px}
+.today-head{margin-bottom:20px}
+.today-date{font-size:12.5px;font-weight:600;color:#5b6b8c;letter-spacing:.01em}
+.today-head h1{margin-top:4px;font-size:30px;line-height:1.15;font-weight:650;letter-spacing:-.6px;color:#0f172a}
+.today-summary{margin-top:6px;font-size:15px;color:#475569}
+.today-grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(300px,1fr);gap:20px;align-items:start}
+@media (max-width:1100px){.today-grid{grid-template-columns:1fr}}
+.today-card{background:#fff;border:1px solid #e3e7f0;border-radius:16px;box-shadow:0 1px 2px #0f172a05,0 8px 24px #0f172a05;overflow:hidden}
+.today-card-head{display:flex;align-items:center;gap:10px;padding:16px 20px 12px}
+.today-card-head h2{font-size:15px;font-weight:650;color:#0f172a}
+.today-count{min-width:22px;height:22px;padding:0 7px;border-radius:999px;background:#eef2ff;color:#3446b8;font-size:12px;font-weight:700;display:inline-grid;place-items:center}
+.today-link{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:600;color:#2563eb}
+.today-link:hover{color:#1d4ed8}
+.today-list>li+li .today-item{border-top:1px solid #f0f2f7}
+.today-item{display:flex;align-items:center;gap:14px;padding:14px 20px;transition:background .12s}
+.today-item:hover{background:#f8faff}
+.today-item:hover .today-action{gap:9px}
+.today-icon{display:grid;place-items:center;width:38px;height:38px;flex-shrink:0;border-radius:11px}
+.today-text{display:flex;flex-direction:column;min-width:0;flex:1}
+.today-tag{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.today-text strong{font-size:14.5px;font-weight:600;color:#0f172a;line-height:1.35}
+.today-text small{font-size:12.5px;color:#64748b;line-height:1.45;margin-top:1px}
+.today-action{display:inline-flex;align-items:center;gap:6px;flex-shrink:0;font-size:13px;font-weight:600;color:#2563eb;white-space:nowrap;transition:gap .12s}
+.tone-urgent .today-icon{background:#fff1f2;color:#e11d48}.tone-urgent .today-tag{color:#e11d48}.tone-urgent .today-action{color:#e11d48}
+.tone-work .today-icon{background:#fff7ed;color:#c2410c}.tone-work .today-tag{color:#c2410c}
+.tone-approve .today-icon{background:#eff6ff;color:#2563eb}.tone-approve .today-tag{color:#2563eb}
+.tone-review .today-icon{background:#f1f5f9;color:#475569}.tone-review .today-tag{color:#64748b}.tone-review .today-action{color:#475569}
+.today-clear{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;padding:30px 20px 34px;color:#059669}
+.today-clear p{font-size:14.5px;font-weight:600;color:#0f172a}
+.today-clear small{font-size:12.5px;color:#64748b;max-width:320px}
+.today-clear.is-small{padding:22px 20px}
+.today-clear.is-small p{font-weight:500;color:#64748b;font-size:13.5px}
+.today-tasks>li{display:flex;align-items:center;gap:12px;padding:11px 20px;border-top:1px solid #f0f2f7}
+.today-task-title{display:block;font-size:13.5px;font-weight:550;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.today-task-title:hover{color:#2563eb}
+.today-task-meta{font-size:12px;color:#64748b;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.today-task-meta .is-late{color:#e11d48;font-weight:600}
+.today-task-step{width:146px;flex-shrink:0}
+.today-card-foot{display:flex;align-items:center;gap:10px;padding:12px 20px;border-top:1px solid #f0f2f7;font-size:12.5px;color:#64748b}
+.home-section-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin:6px 0 12px}
+.home-section-head h2{font-size:18px;font-weight:650;color:#0f172a;letter-spacing:-.2px}
+.home-section-head p{font-size:13px;color:#64748b}
+@media (max-width:639px){
+  .today{margin-bottom:26px}
+  .today-head h1{font-size:25px}
+  .today-summary{font-size:14px}
+  .today-item{padding:13px 14px;gap:12px}
+  .today-card-head{padding:14px 14px 10px}
+  .today-action{font-size:0;gap:0}
+  .today-action svg{width:18px;height:18px}
+  .today-tasks>li{padding:11px 14px}
+  .today-task-step{width:118px}
+  .today-card-foot{padding:12px 14px}
+}

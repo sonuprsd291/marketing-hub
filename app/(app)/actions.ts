@@ -381,9 +381,9 @@ export async function resolveAlert(fd: FormData) {
 export async function runJobNow(fd: FormData) {
   await requirePermission("run_automation");
   const name = str(fd, "job") as JobName;
-  if (!(name in JOBS)) back(fd, "/automation", { error: "Unknown job" });
+  if (!(name in JOBS)) back(fd, "/settings/automation", { error: "Unknown job" });
   const r = await runJob(name);
-  back(fd, "/automation", r.status === "error" ? { error: r.message } : { ok: r.message });
+  back(fd, "/settings/automation", r.status === "error" ? { error: r.message } : { ok: r.message });
 }
 
 // ─── settings ───────────────────────────────────────────
