@@ -2,7 +2,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { assertPublicUrl } from "../lib/safe-fetch.ts";
+import http from "node:http";
+import { gzipSync } from "node:zlib";
+import { assertPublicUrl, pinnedFetch } from "../lib/safe-fetch.ts";
 import { normalizeSite } from "../lib/integrations/wordpress.ts";
 
 const blocked = async (url) => assert.rejects(assertPublicUrl(url), undefined, `${url} should be refused`);
@@ -29,4 +31,29 @@ test("every WordPress request re-checks what the hostname resolves to (DNS names
   const guards = [...src.matchAll(/await assertPublicUrl\(/g)].length;
   assert.ok(fetches >= 2, "expected the WordPress client to make requests");
   assert.equal(guards, fetches, "each request in lib/integrations/wordpress.ts needs an assertPublicUrl before it");
+});
+
+test("pinnedFetch connects to the checked address but keeps the site's hostname, body and status", async () => {
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    seen.push({ host: req.headers.host, path: req.url, ua: req.headers["user-agent"] });
+    if (req.url === "/zip") { res.writeHead(200, { "content-type": "text/html", "content-encoding": "gzip" }); return res.end(gzipSync("<h1>zipped</h1>")); }
+    if (req.url === "/go") { res.writeHead(302, { location: "/elsewhere" }); return res.end(); }
+    res.writeHead(200, { "content-type": "text/plain" }); res.end("plain body");
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const { port } = server.address();
+  try {
+    // The URL says wp.example.com; the connection goes to the address the guard resolved (here the local server).
+    const url = new URL(`http://wp.example.com:${port}/page?x=1`);
+    const res = await pinnedFetch(url, "127.0.0.1", { headers: { "user-agent": "Test/1.0" } });
+    assert.equal(res.status, 200); assert.equal(await res.text(), "plain body"); assert.equal(res.url, url.toString());
+    assert.deepEqual(seen[0], { host: `wp.example.com:${port}`, path: "/page?x=1", ua: "Test/1.0" });
+    const zipped = await pinnedFetch(new URL(`http://wp.example.com:${port}/zip`), "127.0.0.1");
+    assert.equal(await zipped.text(), "<h1>zipped</h1>"); assert.equal(zipped.headers.get("content-encoding"), null);
+    // Redirects come back as-is so safeFetch can re-check the next hop.
+    const redirect = await pinnedFetch(new URL(`http://wp.example.com:${port}/go`), "127.0.0.1");
+    assert.equal(redirect.status, 302); assert.equal(redirect.headers.get("location"), "/elsewhere");
+    await assert.rejects(pinnedFetch(new URL(`http://wp.example.com:${port}/slow`), "127.0.0.1", { signal: AbortSignal.abort() }));
+  } finally { server.close(); }
 });
