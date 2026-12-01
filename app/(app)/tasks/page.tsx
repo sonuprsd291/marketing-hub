@@ -136,7 +136,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
       </section>
     </Can>
 
-    <div className="mb-3 flex flex-wrap gap-2" aria-label="Quick filters">
+    <div className="task-chips mb-3 flex flex-wrap gap-2" aria-label="Quick filters">
       {([
         ["who", "me", "My tasks", stats.mine], ["who", "none", "Unassigned", stats.unassigned],
         ...(view === "done" ? [] : DUE_FILTERS.map((d) => ["due", d.key, d.label, ({ overdue: stats.overdue, today: stats.today, week: stats.week, nodate: stats.nodate } as Record<string, number>)[d.key]] as const)),
@@ -146,7 +146,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
       })}
     </div>
 
-    <AutoFilterForm action="/tasks" className="mb-4 flex flex-wrap items-end gap-2">
+    <AutoFilterForm action="/tasks" className="task-filters mb-4 flex flex-wrap items-end gap-2">
       <input type="hidden" name="client" value={client?.id ?? ""} /><input type="hidden" name="view" value={view} />{due && <input type="hidden" name="due" value={due} />}
       <label className="block min-w-40"><span className="label">Assigned to</span><Select name="who" className="input" defaultValue={who}><option value="all">Everyone</option><option value="me">My tasks</option><option value="none">Unassigned</option>{people.filter((m) => m.id !== user.userId).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></label>
       <label className="block min-w-40"><span className="label">Service</span><Select name="service" className="input" defaultValue={service}><option value="">All services</option>{TASK_SERVICES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</Select></label>
