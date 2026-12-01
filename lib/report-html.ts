@@ -144,6 +144,7 @@ export function renderReportHtml(opts: {
   const { data: d } = opts;
   const cur = d.client.currency;
   const sections: string[] = [];
+  if (d.workDone) sections.push(workDoneHtml(d.workDone));
 
   const ecommerce = isEcommerce(d.client);
   if (d.ecommerce) {
@@ -253,4 +254,15 @@ function seoWorkHtml(w: NonNullable<ReportData["seoWork"]>) {
     ${card("Results so far", resultValue, resultNote)}
   </tr></table>
   ${items}${bing}`;
+}
+
+/** Client report: the agency's finished tasks this period (only tasks marked "show in the client's report"). */
+function workDoneHtml(w: NonNullable<ReportData["workDone"]>) {
+  const chips = w.byService.map((s) => `<span style="display:inline-block;margin:0 6px 6px 0;padding:4px 10px;border-radius:999px;background:#eef2ff;color:#3730a3;font-size:12px">${esc(s.label)} · ${s.n}</span>`).join("");
+  const safe = (u: string | null) => (u && /^https?:\/\//.test(u) ? esc(u) : null);
+  const rows = w.items.map((i) => { const u = safe(i.link); return `<tr style="border-top:1px solid #f3f4f6" valign="top"><td style="padding:7px 8px 7px 0;white-space:nowrap;color:#6b7280;font-size:12px">${esc(i.day.slice(8))}/${esc(i.day.slice(5, 7))}</td><td style="padding:7px 8px 7px 0;color:#6b7280;font-size:12px">${esc(i.service)}</td><td style="padding:7px 0">${esc(i.title)}${u ? ` <a href="${u}" style="color:#4f46e5;font-size:12px">view</a>` : ""}</td></tr>`; }).join("");
+  return `<h2 style="font-size:16px;margin:28px 0 10px;color:#111827;border-bottom:2px solid #e5e7eb;padding-bottom:6px">Work completed this period</h2>
+  <p style="margin:0 0 10px">We completed <strong>${num(w.done)}</strong> task${w.done === 1 ? "" : "s"} for you${w.inProgress ? `, and ${num(w.inProgress)} more ${w.inProgress === 1 ? "is" : "are"} in progress` : ""}.</p>
+  ${chips ? `<div style="margin:0 0 6px">${chips}</div>` : ""}
+  ${rows ? `<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px"><tr style="color:#6b7280;font-size:11px;text-transform:uppercase"><td style="padding:4px 0">Date</td><td>Area</td><td>Work</td></tr>${rows}</table>${w.done > w.items.length ? `<p style="font-size:12px;color:#9ca3af;margin:6px 0 0">and ${w.done - w.items.length} more.</p>` : ""}` : ""}`;
 }

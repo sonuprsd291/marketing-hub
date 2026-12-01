@@ -284,5 +284,14 @@ input[type=checkbox], input[type=radio] { accent-color: #4f72e6; }
 .coverage-warning { color: #a16a27 !important; }
 @media(max-width:639px) { .date-toolbar { padding: 14px; gap: 12px; } .date-controls { width: 100%; } .date-controls > select { flex: 1; } .data-coverage > summary > span:nth-last-child(1) { flex-basis: 100%; margin-left: 14px; } }
 
+/* Tasks */
+.task-board { display: grid; grid-template-columns: repeat(4, minmax(240px, 1fr)); gap: 14px; overflow-x: auto; padding-bottom: 6px; }
+.task-column { background: #f6f7fb; border: 1px solid #e8e9f1; border-radius: 14px; padding: 12px; min-width: 240px; }
+.task-card { background: #fff; border: 1px solid #e3e4ed; border-radius: 10px; padding: 11px 12px; font-size: 13px; box-shadow: 0 1px 2px #13192c06; }
+.task-card:hover { border-color: #c9d8ff; }
+.task-status-select { width: 100%; border: 1px solid #e3e4ed; border-radius: 7px; background: #fff; padding: 5px 8px; font-size: 12px; color: #374151; }
+.task-status-select:disabled { opacity: .6; }
+@media(max-width:1023px) { .task-board { grid-template-columns: repeat(4, 260px); } }
+
 /* DBS brand palette overrides (kept here so Tailwind processes @theme under Turbopack) */
 @theme inline{--color-indigo-50:#eaf1ff;--color-indigo-100:#dbe6ff;--color-indigo-200:#c9d8ff;--color-indigo-300:#8aa6ff;--color-indigo-400:#4f79ff;--color-indigo-500:#1746ff;--color-indigo-600:#1746ff;--color-indigo-700:#0f33c7;--color-indigo-800:#0a1f7a}
