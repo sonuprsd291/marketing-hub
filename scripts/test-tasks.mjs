@@ -70,6 +70,23 @@ test("open work sorts overdue/nearest first, then by priority", () => {
   assert.deepEqual(list.sort(taskOrder).map((x) => `${x.dueDate}:${x.priority}`), ["2026-11-01:normal", "2026-11-05:urgent", "2026-11-05:low", "null:urgent"]);
 });
 
+test("quick due filters match the stat cards", async () => {
+  const { matchesDue, dueFilterOf, nextStep } = await import("../lib/task-rules.ts");
+  const today = "2026-12-01", weekEnd = "2026-12-08";
+  const t = (dueDate, status = "todo") => ({ status, dueDate });
+  assert.ok(matchesDue(t("2026-11-30"), "overdue", today, weekEnd));
+  assert.ok(!matchesDue(t("2026-11-30", "done"), "overdue", today, weekEnd));
+  assert.ok(matchesDue(t(today), "today", today, weekEnd) && matchesDue(t(today), "week", today, weekEnd));
+  assert.ok(matchesDue(t(weekEnd), "week", today, weekEnd) && !matchesDue(t("2026-12-09"), "week", today, weekEnd));
+  assert.ok(matchesDue(t(null), "nodate", today, weekEnd) && !matchesDue(t(null), "week", today, weekEnd));
+  assert.ok(matchesDue(t(null), "", today, weekEnd));
+  assert.equal(dueFilterOf("week"), "week");
+  assert.equal(dueFilterOf("bogus"), "");
+  assert.equal(nextStep("todo").status, "in_progress");
+  assert.equal(nextStep("client_review").status, "done");
+  assert.equal(nextStep("done"), null);
+});
+
 test("a task needs a deliverable link before it can be done", () => {
   assert.ok(deliverableError("done", null));
   assert.ok(deliverableError("done", ""));

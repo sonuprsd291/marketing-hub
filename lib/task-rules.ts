@@ -194,6 +194,33 @@ export function taskOrder(a: { dueDate: string | null; priority: string }, b: { 
   return ad === bd ? priorityRank(a.priority) - priorityRank(b.priority) : ad < bd ? -1 : 1;
 }
 
+// ─── Fast paths for the Tasks page ───
+/** Quick "when is it due" filters. */
+export const DUE_FILTERS = [
+  { key: "overdue", label: "Overdue" },
+  { key: "today", label: "Due today" },
+  { key: "week", label: "Due in 7 days" },
+  { key: "nodate", label: "No due date" },
+] as const;
+export type DueFilter = typeof DUE_FILTERS[number]["key"];
+export const dueFilterOf = (v: string | undefined): DueFilter | "" => (DUE_FILTERS.some((d) => d.key === v) ? (v as DueFilter) : "");
+/** Does an open task match a due filter? `week` = today through 7 days out, like the stat card. */
+export function matchesDue(t: { status: string; dueDate: string | null }, filter: DueFilter | "", today: string, weekEnd: string) {
+  if (!filter) return true;
+  if (filter === "nodate") return !t.dueDate;
+  if (!t.dueDate) return false;
+  return filter === "overdue" ? isOverdue(t, today) : filter === "today" ? t.dueDate === today : t.dueDate >= today && t.dueDate <= weekEnd;
+}
+
+/** The one-click next step for an open task on the board. */
+const NEXT_STEP: Record<string, { status: TaskStatus; label: string }> = {
+  todo: { status: "in_progress", label: "Start" },
+  in_progress: { status: "review", label: "Send for review" },
+  review: { status: "client_review", label: "Send to client" },
+  client_review: { status: "done", label: "Approved, mark done" },
+};
+export const nextStep = (status: string) => NEXT_STEP[status] ?? null;
+
 /** Finds the teammate a person means: "me", an email, or a name (or part of it). Only active members. */
 export function matchMember<T extends { id: string; name: string | null; email: string; active: boolean }>(members: T[], ref: string, meId: string): { member: T } | { error: string } {
   const r = ref.trim().toLowerCase(), live = members.filter((m) => m.active);
