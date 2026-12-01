@@ -5,8 +5,8 @@ import { weeklyFlow, type FlowGroup, type FlowRow } from "@/lib/weekly-flow-poli
 import type { Client } from "@/lib/db";
 
 const STEPS = [
-  { icon: Database, when: "Daily · 07:00", title: "Data comes in", body: "Google, Meta, Bing, store, leads and listings sync for every client.", link: "Sync history", href: "/automation?job=daily#runs" },
-  { icon: CalendarClock, when: "Monday · from 09:00", title: "Tasks are made", body: "Reports, ideas and fixes are built from that saved data.", link: "Monday runs", href: "/automation?job=weekly#runs" },
+  { icon: Database, when: "Daily · 07:00", title: "Data comes in", body: "Google, Meta, Bing, store, leads and listings sync for every client.", link: "Sync history", href: "/settings/automation?job=daily#runs" },
+  { icon: CalendarClock, when: "Monday · from 09:00", title: "Tasks are made", body: "Reports, ideas and fixes are built from that saved data.", link: "Monday runs", href: "/settings/automation?job=weekly#runs" },
   { icon: BadgeCheck, when: "Any time", title: "You approve", body: "Nothing changes on a site or ad account without approval.", link: "Open Inbox", href: "/inbox" },
   { icon: Rocket, when: "Within 15 min", title: "Live, then measured", body: "Checked on the live page; results tracked for 28 days.", link: "History & results", href: "/seo/changes" },
 ] as const;
@@ -64,7 +64,7 @@ function ClientWeek({ list, cur }: { list: { c: Client; rows: FlowRow[] }[]; cur
         {list.length > 1 && (
           <nav aria-label="Client" className="-mx-1 flex max-w-full gap-1.5 overflow-x-auto px-1 pb-1 sm:flex-wrap sm:overflow-visible">
             {list.map(({ c, rows }) => (
-              <Link key={c.id} href={`/automation?client=${c.id}#how-it-works`} aria-current={c.id === cur.c.id ? "true" : undefined}
+              <Link key={c.id} href={`/settings/automation?client=${c.id}#how-it-works`} aria-current={c.id === cur.c.id ? "true" : undefined}
                 className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium transition ${c.id === cur.c.id ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50"}`}>
                 {c.name} <span className={c.id === cur.c.id ? "text-indigo-200" : "text-slate-400"}>{rows.filter((r) => r.on).length}</span>
               </Link>

@@ -23,7 +23,7 @@ export default async function InboxPage({ searchParams }: { searchParams: SP }) 
   const q = (t: InboxTab) => `/inbox?${new URLSearchParams({ ...(client ? { client: client.id } : {}), tab: t })}`;
   const current = sections.find((s) => s.tab === tab)!;
   return <>
-    <PageHeader title="Inbox" description={`${client ? `${client.name} · ` : "All clients · "}${all ? `${count(all, "item")} waiting for you. Work through them tab by tab.` : "Nothing is waiting for you."}`} actions={<Link href={`/automation${client ? `?client=${client.id}` : ""}#how-it-works`} className="btn">How the week works</Link>} />
+    <PageHeader title="Approvals" description={`${client ? `${client.name} · ` : "All clients · "}${all ? `${count(all, "item")} waiting for a yes or no. Nothing goes live until you approve it.` : "Nothing is waiting for approval."}`} actions={<Link href={`/settings/automation${client ? `?client=${client.id}` : ""}#how-it-works`} className="btn">How the week works</Link>} />
     <Flash sp={sp} />
     <nav aria-label="Inbox sections" className="inbox-tabs">
       {sections.map((s) => <Link key={s.tab} href={q(s.tab)} aria-current={s.tab === tab ? "page" : undefined} className={s.tab === tab ? "is-active" : ""}>
