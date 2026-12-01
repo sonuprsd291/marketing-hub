@@ -35,8 +35,7 @@ export default async function AutomationPage({ searchParams }: { searchParams: S
   const app = process.env.APP_URL || "https://your-domain.com";
   return (
     <>
-      <PageHeader title="Automation" description="How the Hub works each week, what is switched on for each client, the schedules and their run history." />
-      <DateToolbar defaultDays={30} description="Run history by start date · schedules stay current" compare={false}/>
+      <PageHeader title="Automation" description="How the Hub works, what runs for each client, and every job's schedule and history." />
       <Flash sp={sp} />
       <HowHubWorks clients={active} selected={selectedClient} />
       <h2 className="mb-3 text-base font-semibold text-slate-900">Schedules</h2>
@@ -77,9 +76,10 @@ export default async function AutomationPage({ searchParams }: { searchParams: S
         </div></details>
       </Card>
 
-      <Card title="Run history" className="mt-6" padded={false}>
+      <div id="runs" className="mt-8 scroll-mt-20"><DateToolbar defaultDays={30} description="Run history by start date" compare={false}/></div>
+      <Card title="Run history" className="mt-4" padded={false}>
         <div className="flex flex-wrap gap-2 border-b border-slate-100 px-4 py-3 text-xs">
-          {[["", "All jobs"] as const, ...(Object.entries(JOBS) as [JobName, (typeof JOBS)[JobName]][]).map(([k, j]) => [k, j.label] as const)].map(([k, label]) => <Link key={k || "all"} href={`/automation${k ? `?job=${k}` : ""}`} className={`rounded-full border px-2.5 py-1 ${(job ?? "") === k ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}>{label}</Link>)}
+          {[["", "All jobs"] as const, ...(Object.entries(JOBS) as [JobName, (typeof JOBS)[JobName]][]).map(([k, j]) => [k, j.label] as const)].map(([k, label]) => <Link key={k || "all"} href={`/automation${k ? `?job=${k}` : ""}#runs`} className={`rounded-full border px-2.5 py-1 ${(job ?? "") === k ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}>{label}</Link>)}
         </div>
         <Table head={["Job", "Status", "Started", "Finished", "Details"]}>
           {runs.map((r) => (

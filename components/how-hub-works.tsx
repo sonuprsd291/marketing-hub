@@ -1,60 +1,129 @@
+import { Database, CalendarClock, BadgeCheck, Rocket, ArrowRight, TriangleAlert } from "lucide-react";
 import Link from "@/components/client-link";
 import { weeklySwitches } from "@/lib/weekly-flow";
-import { weeklyFlow } from "@/lib/weekly-flow-policy";
+import { weeklyFlow, type FlowGroup, type FlowRow } from "@/lib/weekly-flow-policy";
 import type { Client } from "@/lib/db";
 
 const STEPS = [
-  { n: 1, title: "Every day, 07:00", body: "Fresh data comes in for every active client: Search Console, GA4, Bing, rankings, Google and Meta Ads, store orders, leads, Google Business, Merchant Center, LinkedIn. Problems become alerts." },
-  { n: 2, title: "Monday, from 09:00", body: "Weekly reports and tasks are made from that saved data. Nothing new is fetched for them, so if a client's daily sync failed, their week is thin. Autopilot tasks arrive one per client every 15 minutes." },
-  { n: 3, title: "You approve", body: "Website, ad and social changes wait for you in To approve, Paid changes or the calendar. Ideas wait in SEO ideas and Social ideas. Only jobs you set to auto-approve or auto go-live skip this." },
-  { n: 4, title: "Goes live, then measured", body: "Approved changes go out within 15 minutes and are checked on the live page. Results are measured daily; an automatic change is undone if its page loses 30% or more clicks in 14 days." },
+  { icon: Database, when: "Daily · 07:00", title: "Data comes in", body: "Google, Meta, Bing, store, leads and listings sync for every client.", link: "Sync history", href: "/automation?job=daily#runs" },
+  { icon: CalendarClock, when: "Monday · from 09:00", title: "Tasks are made", body: "Reports, ideas and fixes are built from that saved data.", link: "Monday runs", href: "/automation?job=weekly#runs" },
+  { icon: BadgeCheck, when: "Any time", title: "You approve", body: "Nothing changes on a site or ad account without approval.", link: "Open Inbox", href: "/inbox" },
+  { icon: Rocket, when: "Within 15 min", title: "Live, then measured", body: "Checked on the live page; results tracked for 28 days.", link: "History & results", href: "/seo/changes" },
+] as const;
+
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+const GROUPS: { key: FlowGroup; title: string; when: string }[] = [
+  { key: "monday", title: "Reports & ideas", when: "Monday 09:00" },
+  { key: "autopilot", title: "Autopilot tasks", when: "Monday from 09:00, one per 15 min" },
+  { key: "custom", title: "Scheduled automations", when: "Days you pick" },
+  { key: "monthly", title: "Monthly", when: "1st of the month, 09:00" },
 ];
 
-/** The agency's week in four steps, then what each client actually has switched on and where its work lands. */
+/** The weekly flow as four steps, then one client's week: what runs, when, and where its work lands. */
 export async function HowHubWorks({ clients, selected }: { clients: Client[]; selected?: string }) {
   const list = await Promise.all(clients.map(async (c) => ({ c, rows: weeklyFlow(await weeklySwitches(c), c.id) })));
+  const cur = list.find((x) => x.c.id === selected) ?? list[0];
   return (
-    <section id="how-it-works" className="mb-8 rounded-2xl border border-slate-200 bg-white p-5">
-      <h2 className="text-base font-semibold text-slate-900">How the Hub works each week</h2>
-      <p className="mt-1 text-sm text-slate-600">Data comes in daily, tasks are made from Monday 09:00 India time, and nothing changes on a website or ad account until it is approved.</p>
-      <ol className="mt-4 grid gap-3 md:grid-cols-4">
-        {STEPS.map((s) => (
-          <li key={s.n} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-            <p className="text-xs font-semibold text-indigo-600">Step {s.n}</p>
-            <p className="mt-0.5 font-semibold text-slate-900">{s.title}</p>
-            <p className="mt-1 text-xs leading-5 text-slate-600">{s.body}</p>
+    <section id="how-it-works" className="mb-8 scroll-mt-20 rounded-2xl border border-slate-200 bg-white">
+      <div className="border-b border-slate-100 px-5 py-4">
+        <h2 className="text-base font-semibold text-slate-900">How the Hub works</h2>
+        <p className="mt-0.5 text-sm text-slate-500">The same four steps every week, for every client.</p>
+      </div>
+
+      <ol className="grid grid-cols-2 gap-px bg-slate-100 lg:grid-cols-4">
+        {STEPS.map((s, i) => (
+          <li key={s.title} className="relative bg-white p-4 sm:p-5">
+            <div className="flex items-center gap-3">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600"><s.icon className="size-4" aria-hidden /></span>
+              <span className="text-xs font-medium text-slate-500"><span className="hidden sm:inline">Step {i + 1} · </span>{s.when}</span>
+            </div>
+            <p className="mt-3 font-semibold text-slate-900">{s.title}</p>
+            <p className="mt-1 hidden text-sm leading-6 text-slate-600 sm:block">{s.body}</p>
+            <Link href={s.href} className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-indigo-600 hover:text-indigo-700">{s.link}<ArrowRight className="size-3.5" aria-hidden /></Link>
+            {i < STEPS.length - 1 && <ArrowRight className="absolute -right-2.5 top-7 z-10 hidden size-5 rounded-full bg-white p-0.5 text-slate-300 lg:block" aria-hidden />}
           </li>
         ))}
       </ol>
-      <h3 className="mt-6 text-sm font-semibold text-slate-900">Each client&apos;s week</h3>
-      <p className="mt-0.5 text-xs text-slate-500">What makes work for each client, when, and where you find it. Switched-off items make nothing.</p>
-      <div className="mt-3 space-y-2">
-        {list.map(({ c, rows }) => {
-          const on = rows.filter((r) => r.on);
+
+      {cur && <ClientWeek list={list} cur={cur} />}
+    </section>
+  );
+}
+
+function ClientWeek({ list, cur }: { list: { c: Client; rows: FlowRow[] }[]; cur: { c: Client; rows: FlowRow[] } }) {
+  const on = cur.rows.filter((r) => r.on), off = cur.rows.filter((r) => !r.on);
+  const warns = [...new Set(on.map((r) => r.warn).filter((w): w is string => !!w))];
+  return (
+    <div className="border-t border-slate-100 px-5 py-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">Each week for {cur.c.name}</h3>
+          <p className="mt-0.5 text-sm text-slate-500">{on.length ? `${on.length} thing${on.length === 1 ? "" : "s"} make work for this client.` : "Nothing is switched on for this client."} Click one to see its work.</p>
+        </div>
+        {list.length > 1 && (
+          <nav aria-label="Client" className="-mx-1 flex max-w-full gap-1.5 overflow-x-auto px-1 pb-1 sm:flex-wrap sm:overflow-visible">
+            {list.map(({ c, rows }) => (
+              <Link key={c.id} href={`/automation?client=${c.id}#how-it-works`} aria-current={c.id === cur.c.id ? "true" : undefined}
+                className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium transition ${c.id === cur.c.id ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50"}`}>
+                {c.name} <span className={c.id === cur.c.id ? "text-indigo-200" : "text-slate-400"}>{rows.filter((r) => r.on).length}</span>
+              </Link>
+            ))}
+          </nav>
+        )}
+      </div>
+
+      {warns.map((w) => (
+        <p key={w} className="mt-4 flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-inset ring-amber-200"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{w}</p>
+      ))}
+
+      <div className="mt-4 space-y-3">
+        {GROUPS.map((g) => {
+          const rows = on.filter((r) => r.group === g.key);
+          if (!rows.length) return null;
           return (
-            <details key={c.id} open={selected === c.id || list.length === 1} className="rounded-xl border border-slate-200">
-              <summary className="cursor-pointer px-3 py-2 text-sm font-medium text-slate-900">{c.name} <span className="font-normal text-slate-500">· {on.length} of {rows.length} on</span></summary>
-              <div className="overflow-x-auto border-t border-slate-100 px-3 pb-3">
-                <table className="w-full text-left text-sm">
-                  <thead className="text-xs uppercase tracking-wide text-slate-500"><tr><th className="py-2 pr-3">What</th><th className="py-2 pr-3">When</th><th className="py-2 pr-3">Makes</th><th className="py-2 pr-3">Find it in</th><th className="py-2">Status</th></tr></thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {rows.map((r) => (
-                      <tr key={r.maker} className={r.on ? "" : "text-slate-400"}>
-                        <td className="py-2 pr-3 font-medium">{r.maker}</td>
-                        <td className="py-2 pr-3 whitespace-nowrap">{r.when}</td>
-                        <td className="py-2 pr-3">{r.makes}</td>
-                        <td className="py-2 pr-3 whitespace-nowrap">{r.on ? <Link href={r.href} className="link">{r.where}</Link> : r.where}</td>
-                        <td className="py-2 whitespace-nowrap">{r.on ? <span className="font-medium text-green-700">On</span> : "Off"} · <Link href={r.changeHref} className="link text-xs">{r.change}</Link></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            <div key={g.key} className="rounded-xl border border-slate-200">
+              <div className="flex items-baseline justify-between gap-2 border-b border-slate-100 bg-slate-50/60 px-4 py-2.5">
+                <p className="text-sm font-semibold text-slate-900">{g.title}</p>
+                <p className="text-xs text-slate-500">{g.when}</p>
               </div>
-            </details>
+              <ul className="divide-y divide-slate-100">
+                {rows.map((r) => (
+                  <li key={r.maker}>
+                    <Link href={r.href} className="group flex items-center gap-3 px-4 py-3 hover:bg-slate-50">
+                      <span className="size-2 shrink-0 rounded-full bg-green-500" aria-hidden />
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-medium text-slate-900">{cap(r.maker.replace(/^Autopilot: /, ""))}</span>
+                        <span className="block text-xs text-slate-500">{r.makes}</span>
+                      </span>
+                      <span className="shrink-0 text-xs font-medium text-indigo-600 group-hover:text-indigo-700">{r.where} →</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
           );
         })}
-        {!list.length && <p className="text-sm text-slate-500">No active clients.</p>}
       </div>
-    </section>
+
+      {off.length > 0 && (
+        <details className="group mt-4 rounded-xl border border-dashed border-slate-200">
+          <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-2.5 text-sm text-slate-600 [&::-webkit-details-marker]:hidden">
+            <span>Switched off <span className="text-slate-400">· {off.length}</span></span>
+            <span className="text-xs text-slate-400 group-open:hidden">Show</span><span className="hidden text-xs text-slate-400 group-open:inline">Hide</span>
+          </summary>
+          <ul className="grid gap-x-6 border-t border-slate-100 px-4 py-2 sm:grid-cols-2">
+            {off.map((r) => (
+              <li key={r.maker} className="flex items-center justify-between gap-3 py-1.5 text-sm">
+                <span className="text-slate-500">{r.maker}</span>
+                {r.maker === "Monday SEO ideas"
+                  ? <span className="shrink-0 text-xs text-slate-400">{r.makes}</span>
+                  : <Link href={r.changeHref} className="shrink-0 text-xs font-medium text-indigo-600 hover:text-indigo-700">Switch on →</Link>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
   );
 }
