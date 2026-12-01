@@ -2,19 +2,19 @@ import test from 'node:test';import assert from 'node:assert/strict';import fs f
 const require=createRequire(import.meta.url);
 const load=(file,mocks={},fetch)=>{const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:id=>id in mocks?mocks[id]:require(id),Date,Map,Set,Buffer,URL,URLSearchParams,AbortSignal,fetch,process:{env:{}}});return exports;};
 test('website addresses reject insecure URLs, credentials, ports and non-Shopify hosts',()=>{
- const wp=load('lib/integrations/wordpress.ts',{'./http':{}});const sh=load('lib/integrations/shopify.ts',{'./http':{}});
+ const wp=load('lib/integrations/wordpress.ts',{'../safe-fetch':{assertPublicUrl:async u=>new URL(u)},'./http':{}});const sh=load('lib/integrations/shopify.ts',{'./http':{}});
  assert.equal(wp.normalizeSite('https://example.com/blog/'),'https://example.com/blog');
  for(const bad of ['http://example.com','https://u:p@example.com','https://example.com:444','https://127.0.0.1','https://localhost'])assert.throws(()=>wp.normalizeSite(bad));
  assert.equal(sh.normalizeShop('https://brand.myshopify.com/'),'brand.myshopify.com');for(const bad of ['brand.com','brand.myshopify.com.evil.com','user@brand.myshopify.com','brand.myshopify.com/path'])assert.throws(()=>sh.normalizeShop(bad));
 });
 test('WooCommerce requests a valid status filter, follows pages, excludes failed orders and accounts for partial refunds',async()=>{
- let pages=0;const wp=load('lib/integrations/wordpress.ts',{'./http':{}},async(url,options)=>{
+ let pages=0;const wp=load('lib/integrations/wordpress.ts',{'../safe-fetch':{assertPublicUrl:async u=>new URL(u)},'./http':{}},async(url,options)=>{
   pages++;assert.ok(url.includes('status=any'));assert.equal(options.redirect,'error');assert.ok(options.headers.Authorization.startsWith('Basic '));
   return {ok:true,headers:{get:()=> '2'},json:async()=>pages===1?[{date_created:'2026-11-14T12:00:00',status:'completed',total:'100',refunds:[{total:'-20'}]},{date_created:'2026-11-14T13:00:00',status:'failed',total:'500'}]:[{date_created:'2026-11-15T12:00:00',status:'processing',total:'50'}]};
  });const rows=await wp.wordpressClient({siteUrl:'https://example.com',username:'editor',appPassword:'test'}).dailyOrders('2026-11-14','2026-11-15');assert.equal(pages,2);assert.equal(rows[0].orders,1);assert.equal(rows[0].revenue,80);assert.equal(rows[1].revenue,50);
 });
 test('WordPress content is sent as an unpublished draft by default',async()=>{
- let request;const wp=load('lib/integrations/wordpress.ts',{'./http':{jsonFetch:async(_s,url,options)=>{request={url,...options};return{id:1,status:options.json.status};}}});
+ let request;const wp=load('lib/integrations/wordpress.ts',{'../safe-fetch':{assertPublicUrl:async u=>new URL(u)},'./http':{jsonFetch:async(_s,url,options)=>{request={url,...options};return{id:1,status:options.json.status};}}});
  const result=await wp.wordpressClient({siteUrl:'https://example.com',username:'editor',appPassword:'test'}).createPost({title:'Article',html:'<p>Draft</p>'});assert.equal(result.status,'draft');assert.equal(request.json.status,'draft');assert.equal(request.redirect,'error');
 });
 test('changing a connected site cannot reuse its saved secret at a different destination',async()=>{

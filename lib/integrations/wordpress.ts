@@ -1,4 +1,5 @@
 import { jsonFetch } from "./http";
+import { assertPublicUrl } from "../safe-fetch";
 
 export type WpCreds = { siteUrl: string; username: string; appPassword: string };
 
@@ -13,14 +14,19 @@ export const normalizeSite = (input: string) => {
 export function wordpressClient(c: WpCreds) {
   const base = `${normalizeSite(c.siteUrl)}/wp-json`;
   const auth = `Basic ${Buffer.from(`${c.username}:${c.appPassword.replace(/\s+/g, "")}`).toString("base64")}`;
-  const call = <T>(path: string, init: RequestInit & { json?: unknown } = {}) =>
-    jsonFetch<T>("wordpress", `${base}${path}`, { ...init, redirect: "error", signal: AbortSignal.timeout(25000), headers: { Authorization: auth, ...init.headers } });
+  // The hostname passed normalizeSite, but a public-looking name can still resolve to a private address: check what it resolves to before every request.
+  const call = async <T>(path: string, init: RequestInit & { json?: unknown } = {}) => {
+    await assertPublicUrl(`${base}${path}`);
+    return jsonFetch<T>("wordpress", `${base}${path}`, { ...init, redirect: "error", signal: AbortSignal.timeout(25000), headers: { Authorization: auth, ...init.headers } });
+  };
 
   async function all<T>(path: string, signal?:AbortSignal, strict=false): Promise<T[]> {
     const out: T[] = [];
     for (let page = 1; page <= 50; page++) {
       const sep = path.includes("?") ? "&" : "?";
-      const res = await fetch(`${base}${path}${sep}per_page=100&page=${page}`, { headers: c.username&&c.appPassword?{ Authorization: auth }:{}, cache: "no-store", redirect: "error", signal: signal?AbortSignal.any([signal,AbortSignal.timeout(25000)]):AbortSignal.timeout(25000) });
+      const pageUrl = `${base}${path}${sep}per_page=100&page=${page}`;
+      await assertPublicUrl(pageUrl);
+      const res = await fetch(pageUrl, { headers: c.username&&c.appPassword?{ Authorization: auth }:{}, cache: "no-store", redirect: "error", signal: signal?AbortSignal.any([signal,AbortSignal.timeout(25000)]):AbortSignal.timeout(25000) });
       if (!res.ok) throw new Error(`[wordpress] ${res.status}: ${(await res.text()).slice(0, 200)}`);
       const batch=(await res.json()) as T[];out.push(...batch);
       const total=res.headers.get("x-wp-totalpages");
