@@ -185,10 +185,12 @@ export function shopifyClient(c: ShopifyCreds) {
     },
 
     /** Creates a blog article. Unpublished (draft) unless publish = true. */
-    async createArticle(a: { blogId: string; title: string; html: string; summary?: string; tags?: string[]; publish?: boolean }) {
+    async createArticle(a: { blogId: string; title: string; html: string; summary?: string; tags?: string[]; publish?: boolean; seoTitle?: string; metaDescription?: string; slug?: string }) {
+      // Shopify's search title and description for an article are the global title_tag / description_tag metafields.
+      const metafields = [a.seoTitle && { namespace: "global", key: "title_tag", type: "single_line_text_field", value: a.seoTitle }, a.metaDescription && { namespace: "global", key: "description_tag", type: "multi_line_text_field", value: a.metaDescription }].filter(Boolean);
       const d = await gql<{ articleCreate: { article: { id: string; handle: string } | null; userErrors: { message: string }[] } }>(
         `mutation($article: ArticleCreateInput!){ articleCreate(article:$article){ article{ id handle } userErrors{ message } } }`,
-        { article: { blogId: a.blogId, title: a.title, body: a.html, summary: a.summary, tags: a.tags, isPublished: Boolean(a.publish), author: { name: "Marketing team" } } },
+        { article: { blogId: a.blogId, title: a.title, body: a.html, summary: a.summary, tags: a.tags, isPublished: Boolean(a.publish), author: { name: "Marketing team" }, ...(a.slug ? { handle: a.slug } : {}), ...(metafields.length ? { metafields } : {}) } },
       );
       if (d.articleCreate.userErrors.length) throw new Error(d.articleCreate.userErrors.map((e) => e.message).join("; "));
       return d.articleCreate.article!;

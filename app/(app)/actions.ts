@@ -596,7 +596,7 @@ export async function sendIdeaToSite(fd: FormData) {
       .update(contentIdeas)
       .set({ title, status: "approved", data: { ...(idea!.data ?? {}), ...(fd.get("article")?{article:String(fd.get("article"))}:{}), sentTo: { provider, ...res, at: new Date().toISOString() } } })
       .where(eq(contentIdeas.id, idea!.id));
-    msg = { ok: `Draft created in ${provider === "shopify" ? "Shopify" : "WordPress"} — review and publish it there.` };
+    msg = { ok: `Draft created in ${provider === "shopify" ? "Shopify" : "WordPress"} — review and publish it there. ${res.seo}` };
   } catch (e) {
     msg = { error: errMsg(e) };
   }
