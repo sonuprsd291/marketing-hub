@@ -108,7 +108,7 @@ export async function proposeChange(p: Proposal) {
   if (before === undefined && p.field !== "redirect" && p.field !== "content") before = await fetchPage(url).then((h) => extractField(h, p.field, target) ?? "").catch(() => "");
   before = before ?? "";
   if (p.field !== "schema" && p.field !== "content" && before && norm(before) === norm(after)) throw new Error(`The page already shows this ${FIELDS[p.field].label.toLowerCase()}.`);
-  const route = pickRoute(await routeContext(c), p.field, before, after, p.field === "redirect" ? target.from ?? url : url);
+  const route = pickRoute(await routeContext(c), p.field, before, after, p.field === "redirect" ? target.from ?? url : url, target.src ?? "");
   const key = changeKey(url, p.field, target);
   const open = (await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, c.id), eq(seoChanges.field, p.field), inArray(seoChanges.status, ["draft", "failed", "manual"])))).find((r) => changeKey(r.url, r.field, r.target) === key);
   const values = { url, field: p.field, target, before, after, reason: (p.reason ?? "").slice(0, 4000), source: p.source ?? "manual", sourceId: p.sourceId ?? null, route, status: "draft" as const, error: null, applied: {} };
@@ -133,7 +133,7 @@ export async function approveChange(id: string, by: string, editedAfter?: string
   const { ch, c } = await load(id);
   if (!["draft", "failed", "manual"].includes(ch.status)) throw new Error("This change is not waiting for approval.");
   const after = editedAfter !== undefined && editedAfter.trim() ? cleanValue(ch.field, editedAfter) : ch.after;
-  const route = pickRoute(await routeContext(c), ch.field, ch.before, after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url);
+  const route = pickRoute(await routeContext(c), ch.field, ch.before, after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url, ch.target.src ?? "");
   const row = await save(id, { after, route, status: "approved", approvedAt: new Date(), approvedBy: by, error: null });
   return goLive(row, c);
 }
@@ -142,7 +142,7 @@ export async function approveChange(id: string, by: string, editedAfter?: string
 export async function holdChange(id: string, by: string) {
   const { ch, c } = await load(id);
   if (ch.status !== "draft") throw new Error("This change is not waiting for approval.");
-  const route = pickRoute(await routeContext(c), ch.field, ch.before, ch.after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url);
+  const route = pickRoute(await routeContext(c), ch.field, ch.before, ch.after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url, ch.target.src ?? "");
   return save(id, { route, status: "approved", approvedAt: new Date(), approvedBy: by, error: null, applied: { ...ch.applied, held: true } });
 }
 
@@ -177,7 +177,25 @@ async function goLive(ch: SeoChange, c: Client): Promise<SeoChange> {
 export async function rejectChange(id: string, by = "") {
   const { ch } = await load(id);
   if (!["draft", "failed", "manual"].includes(ch.status) && !(ch.status === "approved" && ch.applied.held)) throw new Error("Only waiting changes can be rejected.");
-  return save(id, { status: "rejected", applied: { ...ch.applied, rejectedBy: by, rejectedAt: new Date().toISOString() } });
+  const row = await save(id, { status: "rejected", applied: { ...ch.applied, rejectedBy: by, rejectedAt: new Date().toISOString() } });
+  await syncIssuesFor(id).catch(() => null);
+  return row;
+}
+
+/**
+ * Keeps Technical SEO issues in step with the changes proposed for them. When every change sent for an issue
+ * is rejected, the issue is open again (so it can be re-sent or handled another way) instead of staying
+ * "in Approvals" for good. Reopening a change puts the issue back to waiting.
+ */
+async function syncIssuesFor(changeId: string) {
+  const issues = await db.select().from(seoIssues).where(sql`${seoIssues.fix}->'proposed'->'changeIds' ? ${changeId}`);
+  for (const issue of issues) {
+    const ids = ((issue.fix as { proposed?: { changeIds?: string[] } }).proposed?.changeIds ?? []).filter((x) => /^[0-9a-f-]{36}$/i.test(x));
+    const rows = ids.length ? await db.select({ status: seoChanges.status }).from(seoChanges).where(inArray(seoChanges.id, ids)) : [];
+    const allRejected = rows.length > 0 && rows.every((r) => r.status === "rejected");
+    if (allRejected && issue.status === "awaiting_approval") await db.update(seoIssues).set({ status: "open", fix: { ...issue.fix, rejectedAt: new Date().toISOString() } }).where(eq(seoIssues.id, issue.id));
+    if (!allRejected && issue.status === "open") await db.update(seoIssues).set({ status: "awaiting_approval" }).where(eq(seoIssues.id, issue.id));
+  }
 }
 
 /** Puts a rejected change back in To approve. */
@@ -186,7 +204,9 @@ export async function reopenChange(id: string) {
   if (ch.status !== "rejected") throw new Error("Only rejected changes can be reopened.");
   const applied = { ...ch.applied };
   delete applied.rejectedBy; delete applied.rejectedAt;
-  return save(id, { status: "draft", applied, error: null });
+  const row = await save(id, { status: "draft", applied, error: null });
+  await syncIssuesFor(id).catch(() => null);
+  return row;
 }
 
 /* ─── WordPress (DBS SEO Connector plugin) ───────────────────────── */
@@ -489,7 +509,7 @@ export async function rerouteQueued() {
   for (const ch of rows) {
     const c = await db.query.clients.findFirst({ where: eq(clients.id, ch.clientId) });
     if (!c) continue;
-    const route = pickRoute(await routeContext(c), ch.field, ch.before, ch.after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url);
+    const route = pickRoute(await routeContext(c), ch.field, ch.before, ch.after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url, ch.target.src ?? "");
     if (route !== "wordpress") continue;
     const row = await save(ch.id, { route, status: "approved" });
     await goLive(row, c).catch(() => null);
@@ -498,8 +518,18 @@ export async function rerouteQueued() {
   return moved;
 }
 
+/** Issues left "in Approvals" by changes rejected before syncIssuesFor existed. */
+async function repairStuckIssues() {
+  const stuck = await db.select({ fix: seoIssues.fix }).from(seoIssues).where(eq(seoIssues.status, "awaiting_approval"));
+  const ids = [...new Set(stuck.flatMap((i) => (i.fix as { proposed?: { changeIds?: string[] } }).proposed?.changeIds ?? []))].filter((x) => /^[0-9a-f-]{36}$/i.test(x));
+  if (!ids.length) return;
+  const rejected = await db.select({ id: seoChanges.id }).from(seoChanges).where(and(inArray(seoChanges.id, ids), eq(seoChanges.status, "rejected")));
+  for (const r of rejected) await syncIssuesFor(r.id);
+}
+
 export async function runOnpageJobs() {
   const notes: string[] = [];
+  await repairStuckIssues().catch(() => null);
   const moved = await rerouteQueued().catch(() => 0);
   if (moved) notes.push(`${moved} change${moved === 1 ? "" : "s"} moved from GitHub to the WordPress plugin`);
   notes.push(...(await nudgePluginUpdates().catch(() => [])));
@@ -540,7 +570,7 @@ export async function refreshRoutes(rows: SeoChange[]): Promise<SeoChange[]> {
   const out: SeoChange[] = [];
   for (const r of rows) {
     const x = (r.status === "draft" || r.status === "failed") ? ctx.get(r.clientId) : null;
-    const route = x ? pickRoute(x, r.field, r.before, r.after, r.field === "redirect" ? r.target.from ?? r.url : r.url) : r.route;
+    const route = x ? pickRoute(x, r.field, r.before, r.after, r.field === "redirect" ? r.target.from ?? r.url : r.url, r.target.src ?? "") : r.route;
     if (route === r.route) { out.push(r); continue; }
     await db.update(seoChanges).set({ route }).where(eq(seoChanges.id, r.id));
     out.push({ ...r, route });

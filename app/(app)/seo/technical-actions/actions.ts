@@ -9,6 +9,7 @@ import { requirePermission } from "@/lib/auth";
 import { auditSite, auditGoogle, auditBing } from "@/lib/tech-audit";
 import { queueFixAll } from "@/lib/tech-fix-queue";
 import { draftThinContent } from "@/lib/thin-content";
+import { replaceMissingMedia } from "@/lib/missing-media";
 import { planFix, setIssueStatus, submitUrlsToBing, submitSitemapToGoogle, applyMetaToSite, fixImageAlt, issueWithClient } from "@/lib/tech-fix";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
@@ -87,4 +88,24 @@ export async function queueAllFixes(fd: FormData) {
     msg = n ? { ok: `${n} issue${n === 1 ? "" : "s"} queued. Fixes are prepared every 15 minutes (titles and descriptions 8 pages at a time) and land in To approve, or go further if Technical fixes is set to auto-approve / auto go-live.` } : { error: "Nothing fixable is open." };
   } catch (e) { msg = { error: text(e) }; }
   done(c.id, msg);
+}
+
+/** Uploads a replacement for an image whose file is gone. Writes only the missing files on the client's site. */
+export async function replaceMissingImage(fd: FormData) {
+  await requirePermission("publish_content");
+  const c = await client(fd), id = z.coerce.number().int().positive().parse(field(fd, "mediaId")), file = fd.get("file");
+  const back = (msg: { ok?: string; error?: string }): never => {
+    const q = new URLSearchParams({ client: c.id });
+    if (msg.ok) q.set("ok", msg.ok);
+    if (msg.error) q.set("error", msg.error.slice(0, 300));
+    revalidatePath("/seo/missing-images");
+    redirect(`/seo/missing-images?${q}#media-${id}`);
+  };
+  if (!(file instanceof File)) back({ error: "Choose an image to upload." });
+  let msg: { ok?: string; error?: string };
+  try {
+    const r = await replaceMissingMedia(c, id, file as File);
+    msg = { ok: `Image put back: ${r.restored.length} file${r.restored.length === 1 ? "" : "s"} restored${r.errors.length ? `; not restored: ${r.errors.join("; ")}` : ""}. Posts using it show it again.` };
+  } catch (e) { msg = { error: text(e) }; }
+  back(msg);
 }

@@ -113,6 +113,8 @@ export async function approveAdChange(id: string, by: string, auto = false) {
 
 /** Approved, waiting for one click (auto-approve). */
 export const holdAdChange = (id: string, by: string) => save(id, { status: "approved", approvedBy: by, approvedAt: new Date(), applied: { held: true, auto: true } });
+/** Puts a rejected change back in Paid changes. Limits and live data are checked again when it is applied. */
+export const reopenAdChange = async (id: string) => { const { ch } = await load(id); if (ch.status !== "rejected") throw new Error("Only rejected changes can be reopened."); return save(id, { status: "draft", error: null }); };
 export const rejectAdChange = async (id: string) => { const { ch } = await load(id); if (!OPEN.includes(ch.status) && ch.status !== "failed") throw new Error("Only waiting changes can be rejected."); return save(id, { status: "rejected" }); };
 
 /** Puts the ad account back the way it was. */

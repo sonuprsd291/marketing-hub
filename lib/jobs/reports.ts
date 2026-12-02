@@ -1,5 +1,5 @@
 import { isEcommerce, reportingFor, purchaseStats } from "../client-reporting";
-import { and, between, desc, eq, gte } from "drizzle-orm";
+import { and, between, desc, eq, gte, ne } from "drizzle-orm";
 import { db, clients, reports, keywordStats, socialPosts, alerts, type Client, type Report } from "../db";
 import { lastMonth, lastNDays, lagRange, type Range, prettyRange } from "../dates";
 import { totalsFor, derived, type Totals } from "../metrics";
@@ -200,10 +200,21 @@ No preamble, no sign-off. Under 280 words.`,
   );
 }
 
-export async function generateReport(clientId: string, type: "weekly" | "monthly"): Promise<Report> {
+/** For scheduled and "Run now" jobs: makes the report only if this client has none yet for the same period. */
+export async function generateReportOnce(clientId: string, type: "weekly" | "monthly"): Promise<Report | null> {
+  return generateReport(clientId, type, { once: true });
+}
+
+export async function generateReport(clientId: string, type: "weekly" | "monthly"): Promise<Report>;
+export async function generateReport(clientId: string, type: "weekly" | "monthly", opts: { once: true }): Promise<Report | null>;
+export async function generateReport(clientId: string, type: "weekly" | "monthly", opts: { once?: boolean } = {}): Promise<Report | null> {
   const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId) });
   if (!c) throw new Error("Client not found");
   const data = await buildReportData(c, type);
+  if (opts.once) {
+    const dup = await db.query.reports.findFirst({ where: and(eq(reports.clientId, c.id), eq(reports.type, type), eq(reports.periodStart, data.period.start), eq(reports.periodEnd, data.period.end), ne(reports.status, "failed")) });
+    if (dup) return null;
+  }
   let summary: string;
   try {
     summary = await writeSummary(c, data);

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: DBS SEO Connector
  * Description: Lets DBS Marketing Hub apply approved on-page SEO fixes (titles, meta descriptions, H1s, image alt text, canonical, indexing, schema, social tags and 301 redirects). Works with Yoast SEO, Rank Math and SEOPress, or on its own.
- * Version: 1.4.0
+ * Version: 1.5.0
  * Requires at least: 5.9
  * Requires PHP: 7.4
  * Author: Marketing With DBS
@@ -11,7 +11,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('DBS_SEO_VERSION', '1.4.0');
+define('DBS_SEO_VERSION', '1.5.0');
 // Where updates come from, and the public key every update must be signed with. Both are filled in by
 // DBS Marketing Hub when the plugin is downloaded. Without them the plugin never updates itself.
 define('DBS_SEO_UPDATE_URL', '');
@@ -710,6 +710,99 @@ function dbs_seo_request_update(WP_REST_Request $req) {
 	return array('version' => DBS_SEO_VERSION, 'latest' => $info['version'], 'updating' => $newer && !$blocked, 'blocked' => $blocked);
 }
 
+/* ─── Missing media: list images whose files are gone, and put a replacement back at the same addresses ─ */
+
+/** Every file an image attachment is served from (main file, original before scaling, each size), with the size it should be. */
+function dbs_seo_media_targets($main, $meta) {
+	$dir = dirname($main);
+	$out = array(array('path' => $main, 'w' => isset($meta['width']) ? (int) $meta['width'] : 0, 'h' => isset($meta['height']) ? (int) $meta['height'] : 0));
+	if (!empty($meta['original_image'])) $out[] = array('path' => $dir . '/' . basename($meta['original_image']), 'w' => 0, 'h' => 0);
+	if (!empty($meta['sizes']) && is_array($meta['sizes'])) foreach ($meta['sizes'] as $s) {
+		if (empty($s['file'])) continue;
+		$p = $dir . '/' . basename($s['file']);
+		foreach ($out as $o) if ($o['path'] === $p) continue 2;
+		$out[] = array('path' => $p, 'w' => (int) $s['width'], 'h' => (int) $s['height']);
+	}
+	return $out;
+}
+
+/** True when $path is a file inside the uploads folder (no "..", no symlink tricks). */
+function dbs_seo_inside_uploads($path, $base) {
+	$base = rtrim(str_replace('\\', '/', $base), '/') . '/';
+	$path = str_replace('\\', '/', $path);
+	if (strpos($path, '..') !== false || strpos($path, $base) !== 0) return false;
+	$real = realpath(dirname($path));
+	$rbase = realpath($base);
+	return $real === false || $rbase === false || strpos(rtrim($real, '/') . '/', rtrim($rbase, '/') . '/') === 0;
+}
+
+function dbs_seo_missing_media(WP_REST_Request $req) {
+	$page = max(1, (int) $req->get_param('page'));
+	$ids = get_posts(array('post_type' => 'attachment', 'post_status' => 'inherit', 'post_mime_type' => 'image', 'posts_per_page' => 300, 'paged' => $page, 'fields' => 'ids', 'orderby' => 'ID', 'order' => 'ASC'));
+	$items = array();
+	foreach ($ids as $id) {
+		$main = get_attached_file($id);
+		if (!$main) continue;
+		$meta = wp_get_attachment_metadata($id);
+		$meta = is_array($meta) ? $meta : array();
+		$gone = array();
+		foreach (dbs_seo_media_targets($main, $meta) as $t) if (!file_exists($t['path'])) $gone[] = basename($t['path']);
+		if (!$gone) continue;
+		$parent = (int) wp_get_post_parent_id($id);
+		$items[] = array('id' => (int) $id, 'url' => wp_get_attachment_url($id), 'file' => basename($main), 'width' => isset($meta['width']) ? (int) $meta['width'] : 0, 'height' => isset($meta['height']) ? (int) $meta['height'] : 0,
+			'mime' => get_post_mime_type($id), 'missing' => $gone, 'allMissing' => !file_exists($main), 'title' => get_the_title($id), 'alt' => (string) get_post_meta($id, '_wp_attachment_image_alt', true),
+			'post' => $parent ? array('id' => $parent, 'title' => get_the_title($parent), 'url' => get_permalink($parent)) : null);
+	}
+	return array('items' => $items, 'page' => $page, 'more' => count($ids) === 300);
+}
+
+/**
+ * Restores a missing image from an uploaded replacement: the file is written back under each missing name the
+ * attachment had, resized and cropped to that file's old size, so every post that used it shows it again unchanged.
+ * Only missing files are written; an existing file is never overwritten.
+ */
+/** Writes $source under every missing file of the attachment, at that file's size. Returns array(restored, errors). */
+function dbs_seo_restore_files($source, $main, $meta, $basedir) {
+	$restored = array(); $errors = array();
+	$mime = array('jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp', 'gif' => 'image/gif');
+	foreach (dbs_seo_media_targets($main, $meta) as $t) {
+		if (file_exists($t['path'])) continue;
+		if (!dbs_seo_inside_uploads($t['path'], $basedir)) { $errors[] = basename($t['path']) . ': outside uploads'; continue; }
+		$ext = strtolower(pathinfo($t['path'], PATHINFO_EXTENSION));
+		if (!isset($mime[$ext])) { $errors[] = basename($t['path']) . ': unsupported file type'; continue; }
+		$ed = wp_get_image_editor($source);
+		if (is_wp_error($ed)) return new WP_Error('dbs_seo_editor', 'WordPress has no image library (GD or Imagick) to resize images.', array('status' => 500));
+		if ($t['w'] && $t['h']) { $r = $ed->resize($t['w'], $t['h'], true); if (is_wp_error($r)) $ed->resize($t['w'], $t['h'], false); }
+		wp_mkdir_p(dirname($t['path']));
+		$saved = $ed->save($t['path'], $mime[$ext]);
+		if (is_wp_error($saved)) $errors[] = basename($t['path']) . ': ' . $saved->get_error_message();
+		else $restored[] = basename($t['path']);
+	}
+	return array($restored, $errors);
+}
+
+function dbs_seo_replace_media(WP_REST_Request $req) {
+	$id = (int) $req->get_param('id');
+	if (!$id || get_post_type($id) !== 'attachment' || strpos((string) get_post_mime_type($id), 'image/') !== 0) return new WP_Error('dbs_seo_not_found', 'That image is not in the media library.', array('status' => 404));
+	if (!current_user_can('edit_post', $id)) return new WP_Error('dbs_seo_forbidden', 'This login cannot edit that image.', array('status' => 403));
+	$files = $req->get_file_params();
+	$f = isset($files['file']) ? $files['file'] : null;
+	if (!$f || !empty($f['error']) || empty($f['tmp_name']) || !is_uploaded_file($f['tmp_name'])) return new WP_Error('dbs_seo_upload', 'No image was uploaded.', array('status' => 400));
+	if ($f['size'] > 15 * 1024 * 1024) return new WP_Error('dbs_seo_upload', 'The image is larger than 15 MB.', array('status' => 400));
+	$info = @getimagesize($f['tmp_name']);
+	if (!$info || !in_array($info['mime'], array('image/jpeg', 'image/png', 'image/webp', 'image/gif'), true)) return new WP_Error('dbs_seo_upload', 'Upload a JPEG, PNG, WebP or GIF image.', array('status' => 400));
+	$main = get_attached_file($id);
+	$up = wp_upload_dir();
+	if (!$main || !dbs_seo_inside_uploads($main, $up['basedir'])) return new WP_Error('dbs_seo_path', 'That image is not stored in the uploads folder.', array('status' => 400));
+	$meta = wp_get_attachment_metadata($id);
+	$res = dbs_seo_restore_files($f['tmp_name'], $main, is_array($meta) ? $meta : array(), $up['basedir']);
+	if (is_wp_error($res)) return $res;
+	list($restored, $errors) = $res;
+	if (!$restored && $errors) return new WP_Error('dbs_seo_save', 'The image could not be saved: ' . implode('; ', $errors), array('status' => 500));
+	if (function_exists('clean_attachment_cache')) clean_attachment_cache($id);
+	return array('id' => $id, 'restored' => $restored, 'errors' => $errors, 'url' => wp_get_attachment_url($id));
+}
+
 /* ─── REST API (authenticated with a WordPress Application Password) ─ */
 
 add_action('rest_api_init', function () {
@@ -717,7 +810,7 @@ add_action('rest_api_init', function () {
 		'methods' => 'GET',
 		'permission_callback' => function () { return current_user_can('edit_posts'); },
 		'callback' => function () {
-			return array('plugin' => 'dbs-seo-connector', 'version' => DBS_SEO_VERSION, 'fields' => array('title', 'meta', 'h1', 'alt', 'canonical', 'noindex', 'schema', 'og_title', 'og_description', 'redirect', 'content', 'content_blocks', 'structure'), 'engine' => dbs_seo_engine(), 'wordpress' => get_bloginfo('version'), 'home' => home_url('/'), 'admin' => current_user_can('manage_options'), 'redirects' => count(dbs_seo_redirects()), 'updates' => dbs_seo_update_url() !== '', 'canUpdate' => current_user_can('update_plugins'));
+			return array('plugin' => 'dbs-seo-connector', 'version' => DBS_SEO_VERSION, 'fields' => array('title', 'meta', 'h1', 'alt', 'canonical', 'noindex', 'schema', 'og_title', 'og_description', 'redirect', 'content', 'content_blocks', 'structure', 'media'), 'engine' => dbs_seo_engine(), 'wordpress' => get_bloginfo('version'), 'home' => home_url('/'), 'admin' => current_user_can('manage_options'), 'redirects' => count(dbs_seo_redirects()), 'updates' => dbs_seo_update_url() !== '', 'canUpdate' => current_user_can('update_plugins'));
 		},
 	));
 	register_rest_route('dbs-seo/v1', '/update', array(
@@ -741,6 +834,18 @@ add_action('rest_api_init', function () {
 			'value' => array('required' => true, 'type' => 'string'),
 			'target' => array('required' => false, 'type' => 'object'),
 		),
+	));
+	register_rest_route('dbs-seo/v1', '/missing-media', array(
+		'methods' => 'GET',
+		'permission_callback' => function () { return current_user_can('upload_files'); },
+		'callback' => 'dbs_seo_missing_media',
+		'args' => array('page' => array('required' => false, 'type' => 'integer')),
+	));
+	register_rest_route('dbs-seo/v1', '/replace-media', array(
+		'methods' => 'POST',
+		'permission_callback' => function () { return current_user_can('upload_files'); },
+		'callback' => 'dbs_seo_replace_media',
+		'args' => array('id' => array('required' => true, 'type' => 'integer')),
 	));
 });
 

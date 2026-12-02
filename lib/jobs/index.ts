@@ -9,7 +9,7 @@ import { and, eq, gt } from "drizzle-orm";
 import { db, clients, jobRuns, type Alert } from "../db";
 import { syncClient } from "./sync";
 import { runAlerts } from "./alerts";
-import { generateReport, sendReport } from "./reports";
+import { generateReport, generateReportOnce, sendReport } from "./reports";
 import { generateContentIdeas } from "./content";
 import { measureOutcomes, measureChangeOutcomes } from "../seo-outcomes";
 import { autoUndoCheck } from "../autopilot-advance";
@@ -127,7 +127,7 @@ export async function runJob(name: JobName) {
         let ideas = 0;
         for (const c of list) {
           try {
-            if (reportDue(c, name)) { await generateReport(c.id, name); made++; }
+            if (reportDue(c, name) && await generateReportOnce(c.id, name)) made++;
           } catch (e) {
             errors.push(`${c.name}: ${e instanceof Error ? e.message : e}`);
           }

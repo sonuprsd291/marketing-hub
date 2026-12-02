@@ -27,3 +27,4 @@ jobs:
           php -l wordpress-plugin/dbs-seo-connector/dbs-seo-connector.php
           for e in none yoast rankmath; do ENGINE=$e php wordpress-plugin/tests/stub-test.php; done
           php wordpress-plugin/tests/updater-run.php
+          php wordpress-plugin/tests/media-test.php
