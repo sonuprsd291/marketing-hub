@@ -48,3 +48,9 @@ test("greeting follows the time of day", () => {
   assert.equal(greeting(14), "Good afternoon");
   assert.equal(greeting(20), "Good evening");
 });
+
+test("drafted social posts are approvals; social ideas are optional reviews", () => {
+  const items = todayQueue({ ...none, social: 2, socialIdeas: 5 });
+  assert.deepEqual(items.map((i) => [i.key, i.tone]), [["social", "approve"], ["social-ideas", "review"]]);
+  assert.equal(items[0].title, "2 social posts to approve");
+});

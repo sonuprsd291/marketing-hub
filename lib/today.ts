@@ -42,7 +42,7 @@ export async function todayFor(ids: string[] | null, userId: string, q: string, 
     q, services, unplanned: u?.n ?? 0, month: month.label.split(" ")[0], clientId: ids?.length === 1 ? ids[0] : null,
     alerts: Number(a?.n ?? 0), failedPosts: Number(f?.n ?? 0),
     myOverdue: t?.myOverdue ?? 0, teamOverdue: t?.teamOverdue ?? 0, unassigned: t?.unassigned ?? 0,
-    website: c?.website ?? 0, adChanges: c?.["paid-changes"] ?? 0, reports: c?.reports ?? 0, social: c?.social ?? 0,
+    website: c?.website ?? 0, adChanges: c?.["paid-changes"] ?? 0, reports: c?.reports ?? 0, social: inbox?.socialPosts ?? 0, socialIdeas: inbox?.socialIdeas ?? 0,
     seoIdeas: c?.["seo-ideas"] ?? 0, paidIdeas: c?.["paid-ideas"] ?? 0,
   });
   // Dated work first (overdue, then soonest), undated after.
