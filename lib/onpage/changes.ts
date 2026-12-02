@@ -108,7 +108,7 @@ export async function proposeChange(p: Proposal) {
   if (before === undefined && p.field !== "redirect" && p.field !== "content") before = await fetchPage(url).then((h) => extractField(h, p.field, target) ?? "").catch(() => "");
   before = before ?? "";
   if (p.field !== "schema" && p.field !== "content" && before && norm(before) === norm(after)) throw new Error(`The page already shows this ${FIELDS[p.field].label.toLowerCase()}.`);
-  const route = pickRoute(await routeContext(c), p.field, before, after, p.field === "redirect" ? target.from ?? url : url);
+  const route = pickRoute(await routeContext(c), p.field, before, after, p.field === "redirect" ? target.from ?? url : url, target.src ?? "");
   const key = changeKey(url, p.field, target);
   const open = (await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, c.id), eq(seoChanges.field, p.field), inArray(seoChanges.status, ["draft", "failed", "manual"])))).find((r) => changeKey(r.url, r.field, r.target) === key);
   const values = { url, field: p.field, target, before, after, reason: (p.reason ?? "").slice(0, 4000), source: p.source ?? "manual", sourceId: p.sourceId ?? null, route, status: "draft" as const, error: null, applied: {} };
@@ -133,7 +133,7 @@ export async function approveChange(id: string, by: string, editedAfter?: string
   const { ch, c } = await load(id);
   if (!["draft", "failed", "manual"].includes(ch.status)) throw new Error("This change is not waiting for approval.");
   const after = editedAfter !== undefined && editedAfter.trim() ? cleanValue(ch.field, editedAfter) : ch.after;
-  const route = pickRoute(await routeContext(c), ch.field, ch.before, after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url);
+  const route = pickRoute(await routeContext(c), ch.field, ch.before, after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url, ch.target.src ?? "");
   const row = await save(id, { after, route, status: "approved", approvedAt: new Date(), approvedBy: by, error: null });
   return goLive(row, c);
 }
@@ -142,7 +142,7 @@ export async function approveChange(id: string, by: string, editedAfter?: string
 export async function holdChange(id: string, by: string) {
   const { ch, c } = await load(id);
   if (ch.status !== "draft") throw new Error("This change is not waiting for approval.");
-  const route = pickRoute(await routeContext(c), ch.field, ch.before, ch.after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url);
+  const route = pickRoute(await routeContext(c), ch.field, ch.before, ch.after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url, ch.target.src ?? "");
   return save(id, { route, status: "approved", approvedAt: new Date(), approvedBy: by, error: null, applied: { ...ch.applied, held: true } });
 }
 
@@ -509,7 +509,7 @@ export async function rerouteQueued() {
   for (const ch of rows) {
     const c = await db.query.clients.findFirst({ where: eq(clients.id, ch.clientId) });
     if (!c) continue;
-    const route = pickRoute(await routeContext(c), ch.field, ch.before, ch.after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url);
+    const route = pickRoute(await routeContext(c), ch.field, ch.before, ch.after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url, ch.target.src ?? "");
     if (route !== "wordpress") continue;
     const row = await save(ch.id, { route, status: "approved" });
     await goLive(row, c).catch(() => null);
@@ -570,7 +570,7 @@ export async function refreshRoutes(rows: SeoChange[]): Promise<SeoChange[]> {
   const out: SeoChange[] = [];
   for (const r of rows) {
     const x = (r.status === "draft" || r.status === "failed") ? ctx.get(r.clientId) : null;
-    const route = x ? pickRoute(x, r.field, r.before, r.after, r.field === "redirect" ? r.target.from ?? r.url : r.url) : r.route;
+    const route = x ? pickRoute(x, r.field, r.before, r.after, r.field === "redirect" ? r.target.from ?? r.url : r.url, r.target.src ?? "") : r.route;
     if (route === r.route) { out.push(r); continue; }
     await db.update(seoChanges).set({ route }).where(eq(seoChanges.id, r.id));
     out.push({ ...r, route });

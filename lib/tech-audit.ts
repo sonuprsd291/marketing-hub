@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { db, seoIssues, type Client } from "./db";
 import { fetchSitemapUrls } from "./sitemap";
-import { analyzePage, duplicates, extract, robotsIssues, themeImages, type Found } from "./tech-rules";
+import { analyzePage, duplicates, extract, robotsIssues, themeImages, pageImageUrls, sameSiteHost, type Found } from "./tech-rules";
 import { gscInspect, gscSitemaps } from "./integrations/google";
 import { getBingKey } from "./service-config";
 import { bingSites, matchSite, bingCrawlIssues } from "./integrations/bing";
@@ -49,6 +49,21 @@ async function save(clientId: string, source: Row["source"], rows: Row[], scope:
   return ids.length;
 }
 
+/** Checks each image address once (HEAD, then GET when HEAD isn't allowed). Returns the ones that are gone (404/410). */
+async function missingImages(urls: string[], max = 600): Promise<Set<string>> {
+  const gone = new Set<string>(), list = urls.slice(0, max);
+  let i = 0;
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    while (i < list.length) {
+      const u = list[i++];
+      let status = await safeFetch(u, { method: "HEAD", headers: UA, signal: AbortSignal.timeout(10000) }).then((r) => r.status).catch(() => 0);
+      if (status === 405 || status === 403) status = await safeFetch(u, { headers: { ...UA, range: "bytes=0-0" }, signal: AbortSignal.timeout(10000) }).then((r) => { r.body?.cancel().catch(() => {}); return r.status; }).catch(() => 0);
+      if (status === 404 || status === 410) gone.add(u);
+    }
+  }));
+  return gone;
+}
+
 export type AuditResult = { pages: number; found: number; fixed: number; notes: string[] };
 
 /** Crawls the client's sitemap (up to 120 pages) and applies the technical rules. Read-only: nothing on the website is changed. */
@@ -66,16 +81,23 @@ export async function auditSite(c: Client): Promise<AuditResult> {
   const urls = [...new Set([origin + "/", ...sitemapUrls])].slice(0, MAX_PAGES);
   const rows: Row[] = robotsIssues(robots, sitemapUrls.length > 0, origin.startsWith("https://")).map((f) => row("site", origin + "/", f));
   const facts: { url: string; title: string; description: string; noAlt: string[] }[] = [];
+  const pageImages = new Map<string, string[]>();
   let next = 0;
   await Promise.all(Array.from({ length: 5 }, async () => {
     while (next < urls.length) {
       const url = urls[next++];
       const p = await fetchPage(url, origin);
       for (const f of analyzePage({ url, ...p })) rows.push(row("site", url, f));
-      if (p.html) { const e = extract(p.html); facts.push({ url, title: e.title, description: e.description, noAlt: e.noAltSrcs }); }
+      if (p.html) { const e = extract(p.html); facts.push({ url, title: e.title, description: e.description, noAlt: e.noAltSrcs }); pageImages.set(url, pageImageUrls(p.html, url).filter((u) => sameSiteHost(u, origin))); }
     }
   }));
   for (const d of duplicates(facts)) rows.push(row("site", d.url, d.found));
+  // Missing image files (deleted from the server): one issue per page, listing the files.
+  const missing = await missingImages([...new Set([...pageImages.values()].flat())]);
+  if (missing.size) for (const [url, imgs] of pageImages) {
+    const gone = imgs.filter((u) => missing.has(u));
+    if (gone.length) rows.push(row("site", url, { kind: "broken_images", severity: "high", title: `${gone.length} image${gone.length === 1 ? " is" : "s are"} missing (file not found)`, detail: { images: gone.slice(0, 20) } }));
+  }
   // Theme images (same image without alt on many pages): one site-wide issue; per-page issues keep only the page's own images.
   const theme = themeImages(facts);
   if (theme.size) {

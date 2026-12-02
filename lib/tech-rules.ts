@@ -34,6 +34,22 @@ export function mainText(html: string) {
   return text(part);
 }
 
+/** Every image address on a page, made absolute (src, data-src, lazy-load and the first srcset entry). */
+export function pageImageUrls(html: string, pageUrl: string): string[] {
+  const out = new Set<string>();
+  for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
+    const t = m[0];
+    for (const raw of [attr(t, "src"), attr(t, "data-src"), attr(t, "data-lazy-src"), attr(t, "srcset")?.split(",")[0]?.trim().split(/\s+/)[0]]) {
+      if (!raw || raw.startsWith("data:")) continue;
+      try { const u = new URL(raw.replace(/&amp;/g, "&"), pageUrl); if (/^https?:$/.test(u.protocol)) out.add(u.toString()); } catch { /* not a usable address */ }
+    }
+  }
+  return [...out];
+}
+
+/** Same website (www or not): only the client's own images are checked for missing files. */
+export const sameSiteHost = (a: string, b: string) => { try { return new URL(a).host.replace(/^www\./, "") === new URL(b).host.replace(/^www\./, ""); } catch { return false; } };
+
 export function extract(html: string) {
   const head = html.slice(0, 200000);
   const title = dec(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1] ?? "");
@@ -116,6 +132,7 @@ export const KIND_ADVICE: Record<string, string> = {
   mixed_content: "Change http:// resources to https://.",
   duplicate_title: "Give each page a unique title.",
   duplicate_meta: "Give each page a unique meta description.",
+  broken_images: "The image files are gone (deleted or moved). Upload a replacement under Missing images below, or restore the files from a backup.",
   robots_missing: "Add a robots.txt that allows crawling and lists the sitemap.",
   robots_blocks_all: "Remove 'Disallow: /' for all crawlers.",
   sitemap_missing: "Generate an XML sitemap and submit it to Google and Bing.",
@@ -128,7 +145,7 @@ export const KIND_LABEL: Record<string, string> = {
   missing_meta: "Missing meta description", meta_long: "Meta description too long", missing_h1: "Missing H1 heading", multiple_h1: "More than one H1 heading",
   missing_canonical: "No canonical tag", canonical_mismatch: "Canonical points to a different URL", images_no_alt: "Images without alt text", theme_images_no_alt: "Theme images without alt text (on every page)",
   thin_content: "Thin content (under 200 words)", mixed_content: "Insecure (http) resources on HTTPS pages", duplicate_title: "Duplicate titles",
-  duplicate_meta: "Duplicate meta descriptions", robots_missing: "robots.txt missing", robots_blocks_all: "robots.txt blocks the whole site",
+  broken_images: "Missing images (file not found)", duplicate_meta: "Duplicate meta descriptions", robots_missing: "robots.txt missing", robots_blocks_all: "robots.txt blocks the whole site",
   sitemap_missing: "No XML sitemap", not_https: "Site not on HTTPS", gsc_no_sitemap: "No sitemap in Search Console", gsc_sitemap_errors: "Sitemap errors in Search Console",
   gsc_not_indexed: "Google: page not indexed", gsc_canonical_differs: "Google chose a different canonical", bing_crawl_issue: "Bing crawl issues",
 };

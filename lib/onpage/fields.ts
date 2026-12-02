@@ -31,7 +31,10 @@ export const ROUTE_LABEL: Record<ChangeRoute, string> = { wordpress: "WordPress 
 export type RouteContext = { websiteType: string | null; shopify: boolean; wordpressPlugin: boolean; github: boolean; wordpressParts?: string[] };
 
 /** Picks how a change reaches the live site. Website type first, then any connection that can do it. */
-export function pickRoute(ctx: RouteContext, field: ChangeField, before = "", after = "", url = ""): ChangeRoute {
+/** WordPress keeps uploaded images under /wp-content/uploads/. Anything else (theme assets, a CDN path) isn't in the media library. */
+export const isWpMediaImage = (src: string) => /\/wp-content\/uploads\//i.test(src);
+
+export function pickRoute(ctx: RouteContext, field: ChangeField, before = "", after = "", url = "", src = ""): ChangeRoute {
   // Page content goes live automatically only as text-block edits (plugin 1.3), which keep the page design.
   if (field === "content" && !isBlocksValue(after)) return "manual";
   const can = (r: Exclude<ChangeRoute, "manual">) => ROUTE_SUPPORT[r].includes(field) && (r !== "github" || before.trim().length > 0);
@@ -40,6 +43,8 @@ export function pickRoute(ctx: RouteContext, field: ChangeField, before = "", af
     ctx.websiteType === "hybrid" ? (isWordpressPart(url, ctx.wordpressParts ?? []) ? ["wordpress"] : ["github"]) :
     ctx.websiteType === "shopify" ? ["shopify", "github"] : ctx.websiteType === "wordpress" || ctx.websiteType === "woocommerce" ? ["wordpress", "github"] : ["github", "wordpress", "shopify"];
   for (const r of order) {
+    // Alt text for a theme image can't be set through the plugin: it lives in the theme's code, not the media library.
+    if (r === "wordpress" && field === "alt" && src && !isWpMediaImage(src)) continue;
     const connected = r === "shopify" ? ctx.shopify : r === "wordpress" ? ctx.wordpressPlugin : ctx.github;
     if (connected && can(r)) return r;
   }

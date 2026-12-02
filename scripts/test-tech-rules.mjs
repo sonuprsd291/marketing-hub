@@ -33,3 +33,11 @@ test("word count ignores header, menu, footer and sidebar", async () => {
   const full = `<body><header>menu</header><main><p>${"real content ".repeat(150)}</p><aside>${"side ".repeat(100)}</aside></main></body>`;
   assert.equal(extract(full).words, 300);
 });
+
+test("page images are collected as absolute addresses, lazy-load included", async () => {
+  const { pageImageUrls, sameSiteHost } = await import("../lib/tech-rules.ts");
+  const html = `<img src="/wp-content/uploads/2025/06/a-1024x683.jpg"><img src="data:image/gif;base64,x" data-src="https://www.x.com/b.png"><img srcset="https://cdn.other.com/c.jpg 1x, https://cdn.other.com/c2.jpg 2x">`;
+  const urls = pageImageUrls(html, "https://x.com/post/");
+  assert.deepEqual(urls, ["https://x.com/wp-content/uploads/2025/06/a-1024x683.jpg", "https://www.x.com/b.png", "https://cdn.other.com/c.jpg"]);
+  assert.deepEqual(urls.filter((u) => sameSiteHost(u, "https://x.com")).length, 2);
+});
