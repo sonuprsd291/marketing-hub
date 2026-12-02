@@ -275,3 +275,10 @@ test("AI prices are found in the public price list by provider and model", async
   assert.deepEqual(findPrice(list, "openrouter", "openai/gpt-4o-mini"), { in: 0.15, out: 0.6 });
   assert.equal(findPrice(list, "ollama", "gemma3:4b"), null);
 });
+
+test("hybrid: a post listed in the WordPress sitemap goes through the plugin, a custom page through GitHub", () => {
+  const ctx = { websiteType: "hybrid", shopify: false, wordpressPlugin: true, github: true, wordpressParts: ["/blog/", "=https://gabletoppak.com/chikkamagaluru-post/"] };
+  assert.equal(pickRoute(ctx, "title", "Old", "New", "https://www.gabletoppak.com/chikkamagaluru-post"), "wordpress");
+  assert.equal(pickRoute(ctx, "title", "Old", "New", "https://gabletoppak.com/contact/"), "github");
+  assert.equal(pickRoute({ ...ctx, wordpressParts: ["/blog/"] }, "title", "Old", "New", "https://gabletoppak.com/chikkamagaluru-post/"), "github");
+});
