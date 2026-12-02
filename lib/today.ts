@@ -1,6 +1,7 @@
 import "server-only";
 import { and, count, eq, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { db, alerts, socialPosts, tasks, clients } from "@/lib/db";
+import { monthRange } from "@/lib/task-rules";
 import { inboxCounts } from "@/lib/inbox";
 import { taskToday } from "@/lib/tasks";
 import { OPEN_STATUSES, taskOrder } from "@/lib/task-rules";
@@ -17,7 +18,8 @@ export async function todayFor(ids: string[] | null, userId: string, q: string, 
   const open = inArray(tasks.status, OPEN_STATUSES);
   // All clients: internal tasks count too. One client: only that client's tasks.
   const taskScope: SQL | undefined = scopeIds ? inArray(tasks.clientId, scopeIds) : undefined;
-  const [inbox, [a], [f], [t], mine] = await Promise.all([
+  const month = monthRange(undefined, today.slice(0, 7));
+  const [inbox, [a], [f], [t], mine, [u]] = await Promise.all([
     inboxCounts(ids).catch(() => null),
     db.select({ n: count() }).from(alerts).where(and(eq(alerts.resolved, false), inScope(alerts.clientId))),
     db.select({ n: count() }).from(socialPosts).where(and(eq(socialPosts.status, "failed"), inScope(socialPosts.clientId))),
@@ -29,10 +31,15 @@ export async function todayFor(ids: string[] | null, userId: string, q: string, 
     db.select({ t: tasks, clientName: clients.name }).from(tasks).leftJoin(clients, eq(tasks.clientId, clients.id))
       .where(and(open, taskScope, eq(tasks.assigneeId, userId), or(lte(tasks.dueDate, shift(today, 3)), isNull(tasks.dueDate))))
       .limit(60),
+    // Active clients with nothing planned this month: the cycle starts here.
+    db.select({ n: sql<number>`count(*)::int` }).from(clients).where(and(
+      or(eq(clients.active, true), isNull(clients.active)), scopeIds ? inArray(clients.id, scopeIds) : undefined,
+      sql`not exists (select 1 from ${tasks} where ${tasks.clientId} = ${clients.id} and ${tasks.status} <> 'cancelled' and ${tasks.dueDate} between ${month.start} and ${month.end})`,
+    )),
   ]);
   const c = inbox?.counts;
   const items = todayQueue({
-    q, services,
+    q, services, unplanned: u?.n ?? 0, month: month.label.split(" ")[0], clientId: ids?.length === 1 ? ids[0] : null,
     alerts: Number(a?.n ?? 0), failedPosts: Number(f?.n ?? 0),
     myOverdue: t?.myOverdue ?? 0, teamOverdue: t?.teamOverdue ?? 0, unassigned: t?.unassigned ?? 0,
     website: c?.website ?? 0, adChanges: c?.["paid-changes"] ?? 0, reports: c?.reports ?? 0, social: c?.social ?? 0,
