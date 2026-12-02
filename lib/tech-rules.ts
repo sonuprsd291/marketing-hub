@@ -22,6 +22,18 @@ export function themeImages(pages: { url: string; noAlt: string[] }[], minShare 
   return new Set([...count].filter(([, n]) => n >= need).map(([k]) => k));
 }
 
+/**
+ * The page's own content: <main> (or <article>) when the theme marks it, without header, footer, menus, sidebars
+ * and forms. Counting the whole page made an empty page look like ~200 words of menu and footer text.
+ */
+export function mainText(html: string) {
+  const body = html.replace(/<(script|style|noscript|svg|template)[\s\S]*?<\/\1>/gi, " ");
+  const pick = (tag: string) => { const a = body.search(new RegExp(`<${tag}\\b`, "i")), b = body.toLowerCase().lastIndexOf(`</${tag}>`); return a >= 0 && b > a ? body.slice(a, b) : null; };
+  let part = pick("main") ?? pick("article") ?? body;
+  for (let i = 0; i < 3; i++) part = part.replace(/<(header|footer|nav|aside|form)\b[^>]*>(?:(?!<\1\b)[\s\S])*?<\/\1>/gi, " ");
+  return text(part);
+}
+
 export function extract(html: string) {
   const head = html.slice(0, 200000);
   const title = dec(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1] ?? "");
@@ -34,7 +46,7 @@ export function extract(html: string) {
     h1: [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)].map((m) => dec(text(m[1]))).filter(Boolean),
     imagesTotal: imgs.length, imagesNoAlt: imgs.filter(noAlt).length,
     noAltSrcs: [...new Set(imgs.filter(noAlt).map((t) => imageKey(attr(t, "data-src") || attr(t, "src") || "")).filter(Boolean))],
-    words: text(html).split(/\s+/).filter(Boolean).length,
+    words: mainText(html).split(/\s+/).filter(Boolean).length,
     mixed: /\b(?:src|href)\s*=\s*["']http:\/\/(?!schemas\.|www\.w3\.org)/i.test(html),
   };
 }
@@ -59,7 +71,7 @@ export function analyzePage(p: PageFacts): Found[] {
   if (!e.canonical) out.push({ kind: "missing_canonical", severity: "low", title: "No canonical tag" });
   else if (!sameUrl(e.canonical, p.finalUrl || p.url)) out.push({ kind: "canonical_mismatch", severity: "medium", title: "Canonical points to a different URL", detail: { canonical: e.canonical } });
   if (e.imagesNoAlt > 0) out.push({ kind: "images_no_alt", severity: "low", title: `${e.imagesNoAlt} of ${e.imagesTotal} images have no alt text`, detail: { missing: e.imagesNoAlt, total: e.imagesTotal } });
-  if (e.words < 200) out.push({ kind: "thin_content", severity: "medium", title: `Thin content (${e.words} words)`, detail: { words: e.words } });
+  if (e.words < 200) out.push({ kind: "thin_content", severity: e.words < 50 ? "high" : "medium", title: e.words < 50 ? `Page is almost empty (${e.words} words)` : `Thin content (${e.words} words)`, detail: { words: e.words } });
   if (p.url.startsWith("https://") && e.mixed) out.push({ kind: "mixed_content", severity: "medium", title: "HTTPS page loads insecure (http://) resources" });
   return out;
 }

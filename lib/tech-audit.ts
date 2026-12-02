@@ -56,6 +56,11 @@ export async function auditSite(c: Client): Promise<AuditResult> {
   if (!c.website) throw new Error("Add the client's website first.");
   const started = new Date(), origin = new URL(c.website).origin, notes: string[] = [];
   const robotsRes = await safeFetch(`${origin}/robots.txt`, { headers: UA, signal: AbortSignal.timeout(10000) }).catch(() => null);
+  // Site down or unreachable: stop instead of reporting robots.txt and sitemap as missing (and changing open issues).
+  if (!robotsRes) {
+    const home = await safeFetch(origin + "/", { headers: UA, signal: AbortSignal.timeout(15000) }).catch(() => null);
+    if (!home) throw new Error(`Couldn't reach ${origin}. Check the website is online, then scan again. Nothing was changed.`);
+  }
   const robots = robotsRes?.ok ? await robotsRes.text() : null;
   const sitemapUrls = await fetchSitemapUrls(origin, c.sitemapUrl).catch(() => []);
   const urls = [...new Set([origin + "/", ...sitemapUrls])].slice(0, MAX_PAGES);

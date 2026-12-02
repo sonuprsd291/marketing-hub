@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
-import { approveAdChange, rejectAdChange, undoAdChange, savePaidLimits, listAdChanges } from "@/lib/ad-actions";
+import { approveAdChange, rejectAdChange, reopenAdChange, undoAdChange, savePaidLimits, listAdChanges } from "@/lib/ad-actions";
 import { parseLimits, ALLOWED } from "@/lib/paid-limits";
 import type { AdAction } from "@/lib/db";
 
@@ -41,6 +41,13 @@ export async function rejectAdChangeAction(fd: FormData) {
   await requirePermission("edit_content");
   let msg: { ok?: string; error?: string };
   try { await rejectAdChange(z.uuid().parse(field(fd, "id"))); msg = { ok: "Rejected. Nothing changed in the ad account." }; } catch (e) { msg = { error: err(e) }; }
+  done(field(fd, "back"), msg);
+}
+
+export async function reopenAdChangeAction(fd: FormData) {
+  await requirePermission("edit_content");
+  let msg: { ok?: string; error?: string };
+  try { await reopenAdChange(z.uuid().parse(field(fd, "id"))); msg = { ok: "Back in Paid changes, waiting for approval." }; } catch (e) { msg = { error: err(e) }; }
   done(field(fd, "back"), msg);
 }
 
