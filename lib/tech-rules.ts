@@ -132,7 +132,7 @@ export const KIND_ADVICE: Record<string, string> = {
   mixed_content: "Change http:// resources to https://.",
   duplicate_title: "Give each page a unique title.",
   duplicate_meta: "Give each page a unique meta description.",
-  broken_images: "The image files are gone (deleted or moved). Upload a replacement under Missing images below, or restore the files from a backup.",
+  broken_images: "The image files are gone (deleted or moved). On WordPress, use Replace missing images to upload a new picture once and put it back everywhere; or restore the files from a backup.",
   robots_missing: "Add a robots.txt that allows crawling and lists the sitemap.",
   robots_blocks_all: "Remove 'Disallow: /' for all crawlers.",
   sitemap_missing: "Generate an XML sitemap and submit it to Google and Bing.",

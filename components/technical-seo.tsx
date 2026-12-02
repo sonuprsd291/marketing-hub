@@ -1,4 +1,5 @@
 import { and, desc, eq, ne } from "drizzle-orm";
+import Link from "@/components/client-link";
 import { db, seoIssues, type SeoIssue } from "@/lib/db";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { getConnections } from "@/lib/site-connections";
@@ -54,7 +55,7 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
   return (
     <>
       <PageHeader title="Technical SEO" description={`${client.name} · Website crawl, Google Search Console and Bing Webmaster in one place. Scans are read-only. Fixes happen only when you press a button, or from Approvals.`}
-        actions={<div className="flex flex-wrap gap-2"><form action={scanTechnical}>{hid}<input type="hidden" name="scope" value="all" /><SubmitButton className="btn" pendingText="Scanning… this can take a few minutes">Scan everything</SubmitButton></form>{fixable > 0 && <form action={queueAllFixes}>{hid}<SubmitButton className="btn btn-primary" pendingText="Queuing…">Fix all {fixable} issues automatically</SubmitButton></form>}</div>} />
+        actions={<div className="flex flex-wrap gap-2">{wordpress && <Link href={`/seo/missing-images?client=${client.id}`} className="btn">Missing images</Link>}<form action={scanTechnical}>{hid}<input type="hidden" name="scope" value="all" /><SubmitButton className="btn" pendingText="Scanning… this can take a few minutes">Scan everything</SubmitButton></form>{fixable > 0 && <form action={queueAllFixes}>{hid}<SubmitButton className="btn btn-primary" pendingText="Queuing…">Fix all {fixable} issues automatically</SubmitButton></form>}</div>} />
       <Flash sp={sp} />
       {scanAge !== null && scanAge > 7 && <div role="note" className="setup-notice"><span><strong>This scan is {scanAge} days old.</strong> Issues you fixed since then still show as open.</span><form action={scanTechnical}>{hid}<input type="hidden" name="scope" value="all" /><SubmitButton className="btn btn-sm" pendingText="Scanning…">Scan now</SubmitButton></form></div>}
       <Steps steps={steps} />
@@ -79,6 +80,7 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
             <details key={key} className="rounded-xl border border-gray-200 bg-white p-4" open={rows.some((r) => r.severity === "high") && groups.length < 6}>
               <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm"><Badge tone={tone[top.severity as keyof typeof tone] ?? "gray"}>{top.severity}</Badge><Badge tone="blue">{SOURCE[source as keyof typeof SOURCE]}</Badge><span className="font-medium text-gray-900">{KIND_LABEL[kind] ?? top.title}</span><span className="text-gray-500">· {rows.length} page{rows.length === 1 ? "" : "s"}</span></summary>
               {KIND_ADVICE[kind] && <p className="mt-2 text-xs text-gray-600">{KIND_ADVICE[kind]}</p>}
+              {kind === "broken_images" && wordpress && <Link href={`/seo/missing-images?client=${client.id}`} className="btn btn-sm btn-primary mt-2 inline-flex">Replace missing images</Link>}
               {PROPOSABLE.includes(kind) && rows.some((r) => r.status === "open") && <div className="mt-2 flex flex-wrap items-center gap-2"><form action={sendGroupToApprovals} className="">{hid}<input type="hidden" name="source" value={source} /><input type="hidden" name="kind" value={kind} /><input type="hidden" name="back" value={`/seo/technical?client=${client.id}`} /><SubmitButton className="btn btn-sm" pendingText="Writing fixes… (up to a few minutes)">Send {Math.min(10, rows.filter((r) => r.status === "open").length)} to approvals</SubmitButton></form><form action={queueAllFixes}>{hid}<input type="hidden" name="source" value={source} /><input type="hidden" name="kind" value={kind} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Queuing…">Fix all {rows.filter((r) => r.status === "open").length} automatically</SubmitButton></form>{rows.some((r) => queued.has(r.id)) && <span className="text-xs text-amber-700">{rows.filter((r) => queued.has(r.id)).length} queued · prepared every 15 min</span>}</div>}
               <ul className="mt-3 divide-y divide-gray-100">
                 {rows.slice(0, 40).map((i) => {

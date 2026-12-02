@@ -1,6 +1,8 @@
 import { jsonFetch } from "./http";
 import { assertPublicUrl } from "../safe-fetch";
 
+export type MissingMedia = { id: number; url: string; file: string; width: number; height: number; mime: string; missing: string[]; allMissing: boolean; title: string; alt: string; post: { id: number; title: string; url: string } | null };
+
 export type WpCreds = { siteUrl: string; username: string; appPassword: string };
 
 export const normalizeSite = (input: string) => {
@@ -17,7 +19,7 @@ export function wordpressClient(c: WpCreds) {
   // The hostname passed normalizeSite, but a public-looking name can still resolve to a private address: check what it resolves to before every request.
   const call = async <T>(path: string, init: RequestInit & { json?: unknown } = {}) => {
     await assertPublicUrl(`${base}${path}`);
-    return jsonFetch<T>("wordpress", `${base}${path}`, { ...init, redirect: "error", signal: AbortSignal.timeout(25000), headers: { Authorization: auth, ...init.headers } });
+    return jsonFetch<T>("wordpress", `${base}${path}`, { ...init, redirect: "error", signal: init.signal ?? AbortSignal.timeout(25000), headers: { Authorization: auth, ...init.headers } });
   };
 
   async function all<T>(path: string, signal?:AbortSignal, strict=false): Promise<T[]> {
@@ -58,6 +60,17 @@ export function wordpressClient(c: WpCreds) {
     /** Asks the plugin (1.4+) to update itself now through WordPress's background updater. */
     dbsUpdate() {
       return call<{ version: string; latest: string; updating: boolean; blocked: boolean }>("/dbs-seo/v1/update", { method: "POST", json: {} });
+    },
+    /** Images in the media library whose files are gone from the server (plugin 1.5+). */
+    dbsMissingMedia(page = 1) {
+      return call<{ items: MissingMedia[]; page: number; more: boolean }>(`/dbs-seo/v1/missing-media?page=${page}`);
+    },
+    /** Puts a replacement back under every missing file name of that image, at each old size (plugin 1.5+). */
+    async dbsReplaceMedia(id: number, file: Blob, name: string) {
+      const body = new FormData();
+      body.set("id", String(id));
+      body.set("file", file, name);
+      return call<{ id: number; restored: string[]; errors: string[]; url: string }>("/dbs-seo/v1/replace-media", { method: "POST", body, signal: AbortSignal.timeout(90000) });
     },
     /** The page's type, builder and editable text blocks (plugin 1.3+). */
     dbsStructure(url: string) {

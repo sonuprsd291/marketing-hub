@@ -3,6 +3,7 @@ import {RankTracker} from "@/components/rank-tracker";
 import {InternalLinks} from "@/components/internal-links";
 import {ProductSeo} from "@/components/product-seo";
 import {TechnicalSeo} from "@/components/technical-seo";
+import {MissingImages} from "@/components/missing-images";
 import {OnpageChanges} from "@/components/onpage-page";
 import {ApprovalsView} from "@/components/approvals-view";
 import {ContentHub} from "@/components/content-hub";
@@ -20,6 +21,7 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  if(section==="products")return <ProductSeo searchParams={searchParams}/>;
  if(section==="article-drafting")return <ArticleWorkspace searchParams={searchParams}/>;
  if(section==="technical")return <TechnicalSeo searchParams={searchParams}/>;
+ if(section==="missing-images")return <MissingImages searchParams={searchParams}/>;
  if(section==="changes")return <OnpageChanges searchParams={searchParams}/>;
  if(section==="approvals")return <ApprovalsView searchParams={searchParams}/>;
  if(section==="content")return <ContentHub searchParams={searchParams}/>;
