@@ -1,5 +1,6 @@
 "use server";
 
+import { forgetRouteCache } from "@/lib/onpage/changes";
 import { ALL_SERVICES, type ServiceId } from "@/lib/client-services";
 import { businessTypeSchema, reportingSchema } from "@/lib/client-reporting";
 import { parseWebsiteType } from "@/lib/website-type";
@@ -126,6 +127,7 @@ export async function saveClient(fd: FormData) {
   let clientId = id;
   if (id) {
     await db.update(clients).set(values).where(eq(clients.id, id));
+    forgetRouteCache(id, sitemapList_); // a new website type or sitemap can change how waiting fixes go live
   } else {
     const [row] = await db.insert(clients).values(values).returning({ id: clients.id });
     clientId = row.id;

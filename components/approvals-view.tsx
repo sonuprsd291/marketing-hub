@@ -8,7 +8,7 @@ import { SubmitButton } from "@/components/client-widgets";
 import { CopyText } from "@/components/channel-tools";
 import { pendingApprovals } from "@/lib/seo-autopilot";
 import { APPROVAL_LABEL, type ApprovalKind } from "@/lib/seo-autopilot-policy";
-import { listChanges } from "@/lib/onpage/changes";
+import { listChanges, refreshRoutes } from "@/lib/onpage/changes";
 import { OnpageApprovals } from "@/components/onpage";
 import { SeoAutopilotPanel } from "@/components/seo-autopilot-panel";
 import { Steps, withCurrent } from "@/components/steps";
@@ -23,7 +23,7 @@ const excerpt = (s: string, n = 600) => { const t = s.replace(/^#+\s*/gm, "").re
 export async function ApprovalsView({ searchParams, base = "/seo/approvals", embedded = false }: { searchParams: SP; base?: string; embedded?: boolean }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
-  const [items, list, changes, approvedRows] = await Promise.all([pendingApprovals(client?.id), db.select().from(clients).where(eq(clients.active, true)), listChanges(client?.id ?? null, ["draft", "failed"], 300), listChanges(client?.id ?? null, ["approved"], 300)]);
+  const [items, list, changes, approvedRows] = await Promise.all([pendingApprovals(client?.id), db.select().from(clients).where(eq(clients.active, true)), listChanges(client?.id ?? null, ["draft", "failed"], 300).then(refreshRoutes), listChanges(client?.id ?? null, ["approved"], 300)]);
   const held = approvedRows.filter((r) => r.applied.held);
   const names = new Map(list.map((c) => [c.id, c.name]));
   const back = `${base}${client ? `?client=${client.id}` : ""}${embedded ? `${client ? "&" : "?"}tab=website` : ""}`;

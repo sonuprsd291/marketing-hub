@@ -521,6 +521,33 @@ export async function runOnpageJobs() {
 
 /* ─── Reading ────────────────────────────────────────────────────── */
 
+/** Forget cached routing for a client (after its website type, sitemaps or WordPress parts change). */
+export function forgetRouteCache(clientId: string, sitemaps: string[] = []) {
+  ctxCache.delete(clientId);
+  for (const u of sitemaps) wpSitemapCache.delete(u);
+}
+
+/**
+ * Re-picks the route of changes still waiting for approval, so the label shows how they will go live now.
+ * Routes are first chosen when a change is drafted; a sitemap or WordPress part added later (hybrid sites)
+ * moves posts from GitHub to the WordPress plugin. Changed routes are saved; approval re-picks anyway.
+ */
+export async function refreshRoutes(rows: SeoChange[]): Promise<SeoChange[]> {
+  const ids = [...new Set(rows.filter((r) => r.status === "draft" || r.status === "failed").map((r) => r.clientId))];
+  if (!ids.length) return rows;
+  const list = await db.select().from(clients).where(inArray(clients.id, ids));
+  const ctx = new Map(await Promise.all(list.map(async (c) => [c.id, await routeContext(c).catch(() => null)] as const)));
+  const out: SeoChange[] = [];
+  for (const r of rows) {
+    const x = (r.status === "draft" || r.status === "failed") ? ctx.get(r.clientId) : null;
+    const route = x ? pickRoute(x, r.field, r.before, r.after, r.field === "redirect" ? r.target.from ?? r.url : r.url) : r.route;
+    if (route === r.route) { out.push(r); continue; }
+    await db.update(seoChanges).set({ route }).where(eq(seoChanges.id, r.id));
+    out.push({ ...r, route });
+  }
+  return out;
+}
+
 export async function listChanges(clientId: string | null, statuses?: SeoChange["status"][], limit = 200) {
   const where = [clientId ? eq(seoChanges.clientId, clientId) : undefined, statuses ? inArray(seoChanges.status, statuses) : undefined].filter(Boolean);
   return db.select().from(seoChanges).where(where.length ? and(...where) : undefined).orderBy(desc(seoChanges.createdAt)).limit(limit);
