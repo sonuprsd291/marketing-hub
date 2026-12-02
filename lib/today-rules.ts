@@ -17,6 +17,11 @@ export type TodayInput = {
   social: number;
   seoIdeas: number;
   paidIdeas: number;
+  /** Active clients with no work planned this month (and the month name). */
+  unplanned?: number;
+  month?: string;
+  /** Set when one client is selected: link straight to its Overview. */
+  clientId?: string | null;
   /** Services offered to the selected client (null = all clients, show everything). */
   services?: { seo: boolean; paid: boolean; social: boolean } | null;
 };
@@ -32,6 +37,7 @@ export function todayQueue(i: TodayInput): TodayItem[] {
   const items: (TodayItem | false)[] = [
     i.failedPosts > 0 && { key: "failed-posts", tone: "urgent", n: i.failedPosts, title: `${plural(i.failedPosts, "social post")} failed to publish`, detail: "Fix the post or reconnect the account, then publish again.", href: join("/social/calendar", i.q, ""), action: "Fix posts" },
     i.alerts > 0 && { key: "alerts", tone: "urgent", n: i.alerts, title: `${plural(i.alerts, "open alert")}`, detail: "Spend stopped, zero leads, cost spikes or traffic drops found in the daily check.", href: join("/alerts", i.q, ""), action: "Review alerts" },
+    !!i.unplanned && { key: "unplanned", tone: "work", n: i.unplanned, title: i.clientId ? `${i.month ?? "This month"} isn't planned yet` : `${plural(i.unplanned, "client has", "clients have")} no plan for ${i.month ?? "this month"}`, detail: "Plan the month in one click from the services each client buys.", href: i.clientId ? `/clients/${i.clientId}` : "/dashboard#board-title", action: "Plan the month" },
     i.myOverdue > 0 && { key: "my-overdue", tone: "work", n: i.myOverdue, title: `${plural(i.myOverdue, "of your tasks is", "of your tasks are")} overdue`, detail: "Finish them or move the due date so the plan stays honest.", href: join("/tasks", i.q, "who=me&due=overdue&view=list"), action: "Open my tasks" },
     i.teamOverdue > i.myOverdue && { key: "team-overdue", tone: "work", n: i.teamOverdue - i.myOverdue, title: `${plural(i.teamOverdue - i.myOverdue, "team task")} overdue`, detail: "Check in with the owner or reassign.", href: join("/tasks", i.q, "due=overdue&view=list"), action: "See overdue" },
     s.seo && i.website > 0 && { key: "website", tone: "approve", n: i.website, title: `${plural(i.website, "website change")} to approve`, detail: "SEO fixes, articles and page refreshes prepared for client sites.", href: join("/inbox", i.q, "tab=website"), action: "Review changes" },

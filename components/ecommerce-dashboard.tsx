@@ -14,7 +14,7 @@ import { ClientHeader } from "./client-header";
 import { SetupNotice } from "./setup-notice";
 import { TrendChart } from "./charts";
 
-export async function EcommerceDashboard({client:c, sp, workspace=false}:{client:Client;sp:Record<string,string|string[]|undefined>;workspace?:boolean}) {
+export async function EcommerceDashboard({client:c, sp, workspace=false, cycle}:{client:Client;sp:Record<string,string|string[]|undefined>;workspace?:boolean;cycle?:React.ReactNode}) {
   const config=reportingFor(c), show=(section:typeof config.sections[number])=>config.sections.includes(section);
   const {current,previous}=selectedRange(sp), chart=current;
   const sources=[c.metaAdAccountId&&"meta",c.googleAdsCustomerId&&"google_ads"].filter(Boolean) as Source[];
@@ -32,6 +32,7 @@ export async function EcommerceDashboard({client:c, sp, workspace=false}:{client
   return <>
     <ClientHeader client={c} range={current} here={`${workspace?`/clients/${c.id}`:`/dashboard`}?client=${c.id}&${rangeQuery(sp)}`} title={workspace?undefined:"Performance overview"}/>
     <SetupNotice client={c}/>
+    {cycle}
     <DateToolbar/>
     <DataCoverage clientIds={[c.id]} range={current}/>
     <Flash sp={sp}/>

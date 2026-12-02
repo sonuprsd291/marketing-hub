@@ -34,6 +34,15 @@ test("services the client doesn't buy are left out", () => {
   assert.deepEqual(items.map((i) => i.key), ["ad-changes"]);
 });
 
+test("unplanned months are flagged as late work", () => {
+  const [all] = todayQueue({ ...none, unplanned: 3, month: "December" });
+  assert.equal(all.title, "3 clients have no plan for December");
+  assert.equal(all.tone, "work");
+  const [one] = todayQueue({ ...none, unplanned: 1, month: "December", clientId: "abc" });
+  assert.equal(one.title, "December isn't planned yet");
+  assert.equal(one.href, "/clients/abc");
+});
+
 test("greeting follows the time of day", () => {
   assert.equal(greeting(8), "Good morning");
   assert.equal(greeting(14), "Good afternoon");

@@ -1,5 +1,5 @@
 "use server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -7,7 +7,9 @@ import { db, tasks, taskLogs, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { taskToday, changeTaskStatus } from "@/lib/tasks";
-import { SERVICE_KEYS, STATUS_KEYS, PRIORITY_KEYS, RECURRENCE_KEYS, TASK_PACKS, expandPack, parseMinutes, deliverableError, parseLinks } from "@/lib/task-rules";
+import { SERVICE_KEYS, STATUS_KEYS, PRIORITY_KEYS, RECURRENCE_KEYS, TASK_PACKS, expandPack, parseMinutes, deliverableError, parseLinks, monthRange } from "@/lib/task-rules";
+import { servicesOf } from "@/lib/client-services";
+import { packsForServices, withoutDuplicates, notBefore } from "@/lib/month-cycle";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const optional = (v: string) => (v ? v : null);
@@ -177,4 +179,34 @@ export async function addTaskPack(fd: FormData) {
     });
   } catch (e) { done(to, { error: message(e) }); }
   done(to, { ok: `${n} tasks added.` });
+}
+
+/** Plan a client's month in one click: the monthly templates for the services they buy (plus onboarding for a new client).
+ * Work they already have this month is skipped, and dates already gone move to today. */
+export async function planMonth(fd: FormData) {
+  const user = await requirePermission("edit_content");
+  const to = back(fd);
+  let n = 0, label = "";
+  try {
+    const clientId = z.uuid({ message: "Choose a client." }).parse(field(fd, "clientId"));
+    const client = await db.query.clients.findFirst({ where: eq(clients.id, clientId) });
+    if (!client) throw new Error("That client no longer exists.");
+    const today = taskToday();
+    const month = monthRange(field(fd, "month") || undefined, today.slice(0, 7));
+    if (month.end < today) throw new Error("That month is over. Plan this month or a later one.");
+    label = month.label.split(" ")[0];
+    const assigneeId = optional(field(fd, "assigneeId")); if (assigneeId) z.uuid().parse(assigneeId);
+    const packs = packsForServices(servicesOf(client), fd.get("onboarding") !== null);
+    const names = new Map(TASK_PACKS.map((p) => [p.key, p.label]));
+    const planned = notBefore(packs.flatMap((k) => expandPack(k, month.month).map((r) => ({ ...r, pack: k }))), today);
+    const existing = await db.select({ title: tasks.title, service: tasks.service }).from(tasks)
+      .where(and(eq(tasks.clientId, clientId), sql`${tasks.dueDate} between ${month.start} and ${month.end}`));
+    const rows = withoutDuplicates(planned, existing);
+    if (rows.length) await db.transaction(async (tx) => {
+      const made = await tx.insert(tasks).values(rows.map((r) => ({ title: r.title, service: r.service, type: r.type, priority: r.priority, estimateMinutes: r.estimateMinutes, dueDate: r.dueDate, clientId, assigneeId, createdBy: user.userId }))).returning({ id: tasks.id });
+      await tx.insert(taskLogs).values(made.map((m, i) => ({ taskId: m.id, userId: user.userId, kind: "created", note: `Planned for ${label}: ${names.get(rows[i].pack) ?? "template"}` })));
+      n = made.length;
+    });
+  } catch (e) { done(to, { error: message(e) }); }
+  done(to, { ok: n ? `${n} tasks planned for ${label}.` : `${label} is already planned. Nothing new to add.` });
 }
