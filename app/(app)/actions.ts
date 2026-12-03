@@ -324,7 +324,7 @@ export async function aiGeneratePosts(fd: FormData) {
 export async function generateIdeas(fd: FormData) {
   await requirePermission("edit_content");
   const clientId = str(fd, "clientId");
-  if (!clientId) back(fd, "/content", { error: "Pick a client" });
+  if (!clientId) back(fd, "/seo/opportunities", { error: "Pick a client" });
   let msg: { ok?: string; error?: string };
   try {
     const n = await generateContentIdeas(clientId!);
@@ -332,14 +332,14 @@ export async function generateIdeas(fd: FormData) {
   } catch (e) {
     msg = { error: errMsg(e) };
   }
-  back(fd, "/content", msg);
+  back(fd, "/seo/opportunities", msg);
 }
 
 export async function createAdCopy(fd: FormData) {
   await requirePermission("edit_content");
   const clientId = str(fd, "clientId");
   const offer = str(fd, "offer");
-  if (!clientId || !offer) back(fd, "/content", { error: "Pick a client and describe the offer" });
+  if (!clientId || !offer) back(fd, "/ads/ad-copy", { error: "Pick a client and describe the offer" });
   const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId!) });
   let msg: { ok?: string; error?: string };
   try {
@@ -348,21 +348,21 @@ export async function createAdCopy(fd: FormData) {
   } catch (e) {
     msg = { error: errMsg(e) };
   }
-  back(fd, "/content", msg);
+  back(fd, "/ads/ad-copy", msg);
 }
 
 export async function setIdeaStatus(fd: FormData) {
   await requirePermission("edit_content");
   const status = str(fd, "status");
-  if (!status || !["new", "approved", "done", "dismissed"].includes(status)) back(fd, "/content", { error: "Bad status" });
+  if (!status || !["new", "approved", "done", "dismissed"].includes(status)) back(fd, "/seo/opportunities", { error: "Bad status" });
   await db.update(contentIdeas).set({ status: status! }).where(eq(contentIdeas.id, str(fd, "id")!));
-  back(fd, "/content", { ok: `Marked ${status}` });
+  back(fd, "/seo/opportunities", { ok: `Marked ${status}` });
 }
 
 export async function ideaToPost(fd: FormData) {
   await requirePermission("edit_content");
   const idea = await db.query.contentIdeas.findFirst({ where: eq(contentIdeas.id, str(fd, "id")!) });
-  if (!idea) back(fd, "/content", { error: "Not found" });
+  if (!idea) back(fd, "/seo/opportunities", { error: "Not found" });
   await db.insert(socialPosts).values({
     clientId: idea!.clientId,
     platforms: ["facebook"],
@@ -593,7 +593,7 @@ export async function sendIdeaToSite(fd: FormData) {
   await requirePermission("edit_content");
   const provider = str(fd, "site") === "shopify" ? "shopify" : "wordpress";
   const idea = await db.query.contentIdeas.findFirst({ where: eq(contentIdeas.id, str(fd, "id")!) });
-  if (!idea) back(fd, "/content", { error: "Idea not found" });
+  if (!idea) back(fd, "/seo/opportunities", { error: "Idea not found" });
   let msg: { ok?: string; error?: string };
   try {
     const fullArticle=String(fd.get("article")??idea!.data.article??"");
@@ -615,5 +615,5 @@ export async function sendIdeaToSite(fd: FormData) {
   } catch (e) {
     msg = { error: errMsg(e) };
   }
-  back(fd, "/content", msg);
+  back(fd, "/seo/opportunities", msg);
 }

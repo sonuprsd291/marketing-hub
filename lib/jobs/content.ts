@@ -10,6 +10,8 @@ import { completedCtrPages } from "../ctr-done";
 import { pageKey } from "../ctr-helpers";
 import { weeklySwitches } from "../weekly-flow";
 import { mondayIdeaPlan } from "../weekly-flow-policy";
+import { knownIdeas } from "../idea-memory";
+import { freshIdeas } from "../idea-dedupe";
 
 /** Max open (new) ideas per client so triage stays possible. */
 export const MAX_OPEN_IDEAS = 15;
@@ -130,6 +132,9 @@ ${declining.map((p) => `${p.page} | ${p.clicks} | ${p.prevClicks}`).join("\n") |
     if (taken.has(`blog:${b.title}`)) continue;
     rows.push({ clientId: c.id, type: "blog", title: b.title, brief: b.brief, keywords: b.keywords ?? [] });
   }
+  // Same rule as every other idea source: no page or topic that is already in the list (open, or done/dismissed in the last 90 days).
+  const fresh = freshIdeas(rows, await knownIdeas(c.id));
+  rows.splice(0, rows.length, ...fresh);
   rows.length = Math.min(rows.length, room);
   // Per-client auto mode: low-risk title/meta rewrites go straight to the task queue.
   if ((await getSetting(`seo_auto_approve:${c.id}`)) === "1" && !anomaly?.spike) {

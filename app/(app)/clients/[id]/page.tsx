@@ -16,9 +16,7 @@ import { totalsFor, derived, dailySeries, toChart } from "@/lib/metrics";
 import { money, num, pct } from "@/lib/format";
 import { Card, Stat, Badge, statusTone, Table, Empty, Flash } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
-import { SubmitButton } from "@/components/client-widgets";
 import { CampaignTable } from "@/components/campaign-table";
-import { generateIdeas } from "../../actions";
 import { ClientHeader } from "@/components/client-header";
 import { MonthCycleCard } from "@/components/month-cycle-card";
 import { SetupNotice } from "@/components/setup-notice";
@@ -161,13 +159,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
           <Card
             title="Top search terms · selected dates"
             padded={false}
-            actions={
-              <form action={generateIdeas}>
-                <input type="hidden" name="clientId" value={c.id} />
-                <input type="hidden" name="returnTo" value={here} />
-                <SubmitButton className="btn btn-sm" pendingText="Thinking…">✨ Generate SEO tasks</SubmitButton>
-              </form>
-            }
+            actions={<Link href={`/seo/opportunities?client=${c.id}`} className="link text-xs">SEO ideas</Link>}
           >
             {seoDetail?.error&&<p className="p-4 text-xs text-amber-700">{seoDetail.error}</p>}
             {keywords.length ? (
