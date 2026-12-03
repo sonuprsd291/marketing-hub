@@ -13,7 +13,7 @@ import { SubmitButton } from "@/components/client-widgets";
 import { Can } from "@/components/permissions";
 import { StatusSelect, AutoFilterForm, RepeatField } from "@/components/task-widgets";
 import { TaskForm } from "@/components/task-form";
-import { ClientOptions, BusinessName } from "@/components/client-options";
+import { clientOptionNodes, BusinessName } from "@/components/client-options";
 import { TaskBoard, BOARD_COLUMNS, type BoardTask } from "@/components/task-board";
 import { createTask, setTaskStatus } from "./actions";
 
@@ -85,7 +85,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
         <form action={createTask} className="task-quick">
           <input type="hidden" name="back" value={here} /><input type="hidden" name="assigneeId" value={user.userId} />
           <label className="block"><span className="label">New task</span><input name="title" required maxLength={200} className="input" placeholder="e.g. Link building, Design 6 Diwali posts" autoComplete="off" autoFocus={one(sp.ok) === "Task added."} /></label>
-          <label className="block"><span className="label">Client</span><Select name="clientId" className="input" defaultValue={client?.id ?? ""} searchable><option value="">Internal</option><ClientOptions options={clientList} /></Select></label>
+          <label className="block"><span className="label">Client</span><Select name="clientId" className="input" defaultValue={client?.id ?? ""} searchable><option value="">Internal</option>{clientOptionNodes(clientList)}</Select></label>
           <label className="block"><span className="label">Service</span><Select name="service" className="input" defaultValue={service || "seo"}>{TASK_SERVICES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</Select></label>
           <label className="block"><span className="label">Due</span><input type="date" name="dueDate" className="input" defaultValue={due === "today" ? today : ""} /></label>
           <RepeatField />

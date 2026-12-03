@@ -9,7 +9,7 @@ import { useAllowed } from "./permissions";
 import type { Permission } from "@/lib/permissions";
 import { useFormStatus } from "react-dom";
 import { clientSwitchHref } from "@/lib/client-scope";
-import { ClientOptions } from "./client-options";
+import { clientOptionNodes } from "./client-options";
 import { setActiveClient } from "@/app/(app)/actions";
 import {
   LayoutDashboard,
@@ -153,7 +153,7 @@ export function ClientSwitcher({ clients, selected, compact = false }: { clients
           className="w-full appearance-none rounded-lg border border-white/10 bg-white/5 py-2 pl-3 pr-8 text-sm font-medium text-white outline-none hover:bg-white/10 focus:border-indigo-400 disabled:opacity-60"
         >
           <option value="" className="text-gray-900">All clients</option>
-          <ClientOptions options={clients} />
+          {clientOptionNodes(clients)}
         </Select>
 
       </div>

@@ -1,5 +1,5 @@
 import { Select } from "./select";
-import { ClientOptions } from "./client-options";
+import { clientOptionNodes } from "./client-options";
 import { SubmitButton } from "./client-widgets";
 import { ServiceTypeFields, LinksField, RepeatField } from "./task-widgets";
 import { TASK_PRIORITIES, TASK_STATUSES, fmtMinutes, taskLinks, repeatChoice, type TaskLink } from "@/lib/task-rules";
@@ -20,7 +20,7 @@ export function TaskForm({ action, back, task, clients, members, clientId, me, s
       <label className="block"><span className="label">Client</span>
         <Select name="clientId" className="input" defaultValue={t ? t.clientId ?? "" : clientId ?? ""} searchable>
           <option value="">Internal (no client)</option>
-          <ClientOptions options={clients} />
+          {clientOptionNodes(clients)}
         </Select>
       </label>
       <ServiceTypeFields service={t?.service} type={t?.type ?? ""} />
