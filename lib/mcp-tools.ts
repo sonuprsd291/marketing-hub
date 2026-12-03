@@ -1,7 +1,8 @@
 import "server-only";
 import { and, desc, eq, gte, inArray, lte, sql, asc } from "drizzle-orm";
-import { db, clients, siteConnections, metricsDaily, keywordStats, pageStats, campaignStats, alerts, seoChanges, adChanges, socialPosts, contentIdeas, rankKeywords, rankHistory, socialMedia, type Client } from "./db";
+import { db, indexStatus, clients, siteConnections, metricsDaily, keywordStats, pageStats, campaignStats, alerts, seoChanges, adChanges, socialPosts, contentIdeas, rankKeywords, rankHistory, socialMedia, type Client } from "./db";
 import { servicesOf } from "./client-services";
+import { REASONS, summarize, type Reason } from "./index-coverage-math";
 import { scorePosts, formatStats, bestSlots, hookOf } from "./social-insights-math";
 
 /*
@@ -132,6 +133,18 @@ export async function rankings(c: Client) {
     const h = hist.filter((x) => x.keywordId === k.id), last = h.at(-1), first = h.find((x) => x.position != null);
     return { keyword: k.keyword, position: last?.position != null ? r2(last.position) : null, date: last?.date ?? null, page: last?.page ?? null, change30d: last?.position != null && first?.position != null ? r2(first.position - last.position) : null };
   }).sort((a, b) => (a.position ?? 999) - (b.position ?? 999)) };
+}
+
+/** Google index status of the client's sitemap pages: counts, reasons and the not-indexed pages. */
+export async function indexCoverage(c: Client, limit = 100) {
+  const rows = await db.select().from(indexStatus).where(and(eq(indexStatus.clientId, c.id), eq(indexStatus.inSitemap, true))).orderBy(asc(indexStatus.url));
+  if (!rows.length) return { client: c.name, note: c.gscSiteUrl ? "No sitemap pages checked yet (SEO → Index coverage → Read sitemap and check)." : "Search Console is not connected for this client." };
+  const s = summarize(rows), label = (r: string) => REASONS[r as Reason]?.label ?? r;
+  return {
+    client: c.name, sitemapPages: s.total, indexed: s.indexed, notIndexed: s.notIndexed, notCheckedYet: s.unchecked + s.errors, percentIndexed: s.percent,
+    reasons: s.reasons.map((r) => ({ reason: label(r.reason), pages: r.count, advice: REASONS[r.reason]?.advice })),
+    notIndexedPages: rows.filter((r) => r.state === "not_indexed").slice(0, limit).map((r) => ({ url: r.url, reason: label(r.reason), google: r.coverage, lastCrawled: r.lastCrawl?.toISOString().slice(0, 10) ?? null, checked: r.checkedAt?.toISOString().slice(0, 10) ?? null })),
+  };
 }
 
 /** Campaigns with spend and results (latest sync). */
