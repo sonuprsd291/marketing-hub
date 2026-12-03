@@ -13,6 +13,8 @@ import { renderReportHtml } from "../report-html";
 import { seoWorkFor, type SeoWork } from "../report-seo-work";
 import { offers } from "../client-services";
 import { workDoneFor, type WorkDone } from "../tasks";
+import { allWorkFor } from "../report-work";
+import { workSentence, type AllWork } from "../report-work-rules";
 import { clientGroupOf, type ClientGroup } from "../client-group-query";
 import { alertForReport } from "../alert-notes";
 import { friendlyEmailError } from "../email-errors";
@@ -35,8 +37,10 @@ export type ReportData = {
   googleAds?: ChannelBlock & { campaigns: CampaignLine[] };
   social: { published: number; included?: boolean };
   alerts: { message: string; severity: string; note?: string | null }[];
-  /** Tasks the team finished for the client this period. */
+  /** Tasks the team finished for the client this period (older reports; newer ones use `work`). */
   workDone?: WorkDone;
+  /** Everything done this period, by hand and through the Hub: a brief at the top and the full log at the end. */
+  work?: AllWork;
   /** Clients with several businesses get one report: a section per business. The top-level channel blocks are then empty. */
   businesses?: BusinessReport[];
 };
@@ -149,6 +153,7 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
   ).map((a) => a);
   if (!show("alerts")) data.alerts = [];
   data.workDone = await workDoneFor(c.id, current).catch(() => undefined);
+  data.work = await allWorkFor(c.id, current).catch(() => undefined);
   return data;
 }
 
@@ -207,7 +212,9 @@ export function kpiLines(d: ReportData): string[] {
     }
   }
   if (d.social.published) lines.push(`Social: ${d.social.published} posts published.`);
-  if (d.workDone) lines.push(`Agency work completed this period: ${d.workDone.done} tasks (${d.workDone.byService.map((s) => `${s.label} ${s.n}`).join(", ")})${d.workDone.items.length ? `, e.g. ${d.workDone.items.slice(0, 5).map((i) => i.title).join("; ")}` : ""}; ${d.workDone.inProgress} in progress.${d.workDone.ongoing?.length ? ` Ongoing work: ${d.workDone.ongoing.map((o) => `${o.title} (${o.service}) on ${o.days} day${o.days === 1 ? "" : "s"}${o.links.length ? `, ${o.links.length} links` : ""}`).join("; ")}.` : ""}`);
+  const work = workSentence(d.work);
+  if (work) lines.push(work);
+  else if (d.workDone) lines.push(`Agency work completed this period: ${d.workDone.done} tasks (${d.workDone.byService.map((s) => `${s.label} ${s.n}`).join(", ")})${d.workDone.items.length ? `, e.g. ${d.workDone.items.slice(0, 5).map((i) => i.title).join("; ")}` : ""}; ${d.workDone.inProgress} in progress.${d.workDone.ongoing?.length ? ` Ongoing work: ${d.workDone.ongoing.map((o) => `${o.title} (${o.service}) on ${o.days} day${o.days === 1 ? "" : "s"}${o.links.length ? `, ${o.links.length} links` : ""}`).join("; ")}.` : ""}`);
   const dayAlerts = d.alerts.filter((a) => !/\bCTR\b/i.test(a.message));
   if (dayAlerts.length) lines.push(`Single-day automated checks flagged (daily figures, not weekly totals, so they may differ from the totals above): ${dayAlerts.map(alertForReport).join(" | ")}`);
   return lines;

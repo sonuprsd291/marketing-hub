@@ -11,7 +11,7 @@ import { PageHeader, Card, Table, Empty, Flash, Tabs } from "@/components/ui";
 import { Select } from "@/components/select";
 import { Can } from "@/components/permissions";
 import { StatusSelect, AutoFilterForm } from "@/components/task-widgets";
-import { TaskAddForm } from "@/components/task-add-form";
+import { TaskQuickAdd } from "@/components/task-quick-add";
 import { BusinessName } from "@/components/client-options";
 import { TaskBoard, BOARD_COLUMNS, type BoardTask } from "@/components/task-board";
 import { createTask, setTaskStatus } from "./actions";
@@ -81,7 +81,9 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
     <Flash sp={sp} />
 
     <Can permission="edit_content">
-      <TaskAddForm action={createTask} back={here} clients={clientList} members={people} clientId={client?.id} me={user.userId} service={service || "seo"} due={due === "today" ? today : ""} autoFocus={one(sp.ok) === "Task added."} savedTypes={savedTypes} />
+      <section className="hub-card task-add mb-5" aria-label="Add a task">
+        <TaskQuickAdd action={createTask} back={here} clients={clientList} members={people} clientId={client?.id} service={service} dueDate={due === "today" ? today : undefined} me={user.userId} autoFocus={one(sp.ok) === "Task added."} savedTypes={savedTypes} />
+      </section>
     </Can>
 
     <div className="task-toolbar mb-4">

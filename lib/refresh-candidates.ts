@@ -32,7 +32,16 @@ export async function refreshCandidates(c:Client,current:Range,previous:Range,li
  }catch{byPage=new Map();}}
  const items=picked.flatMap(({p,reasons,score,ctrFix,decl,striking})=>{
   try{clientPage(c,p.page);}catch{return [];}
-  const queries=(byPage.get(p.page)??[]).sort((a,b)=>b.impressions-a.impressions).slice(0,8);
+  return [candidate(p,reasons,score,ctrFix,decl,striking,byPage.get(p.page)??[])];
+ });
+ return {items,error:null,notice:anomaly?.spike?anomaly.note:null};
+}
+type PageRow={page:string;clicks:number;prevClicks:number;impressions:number;ctr:number;position:number};
+function candidate(p:PageRow,reasons:string[],score:number,ctrFix:boolean,decl:boolean,striking:boolean,all:RefreshQuery[],keyword?:string):RefreshCandidate{
+  const sorted=[...all].sort((a,b)=>b.impressions-a.impressions);
+  const queries=sorted.slice(0,8);
+  const kw=keyword?.trim().toLowerCase();
+  if(kw&&!queries.some(q=>q.query.toLowerCase()===kw)){const hit=sorted.find(q=>q.query.toLowerCase()===kw);if(hit)queries.push(hit);}
   const suggestions:string[]=[];
   const reach=queries.filter(q=>q.position>8&&q.impressions>=10).slice(0,3);
   for(const q of reach)suggestions.push(`Add a section or FAQ that answers “${q.query}” directly (position ${q.position.toFixed(1)}, ${q.impressions} impressions).`);
@@ -42,7 +51,21 @@ export async function refreshCandidates(c:Client,current:Range,previous:Range,li
   if(decl)suggestions.push('Check dates, figures, offers and examples for anything outdated, and add what has changed since the page was written.');
   if(striking||decl)suggestions.push('Add internal links to this page from related pages, and link out from it to your most relevant pages.');
   if(!suggestions.length)suggestions.push('Review the page against the queries above and fill any questions it does not yet answer.');
-  return [{page:p.page,clicks:p.clicks,prevClicks:p.prevClicks,impressions:p.impressions,ctr:p.ctr,position:p.position,score,reasons,suggestions,queries,ctrFix}];
- });
- return {items,error:null,notice:anomaly?.spike?anomaly.note:null};
+  return {page:p.page,clicks:p.clicks,prevClicks:p.prevClicks,impressions:p.impressions,ctr:p.ctr,position:p.position,score,reasons,suggestions,queries,ctrFix};
+}
+/** Evidence for any one page on the client's site (flagged or not), e.g. from Rankings › Improve this page. */
+export async function pageEvidence(c:Client,current:Range,previous:Range,page:string,keyword?:string):Promise<RefreshCandidate>{
+ clientPage(c,page);
+ if(!c.gscSiteUrl)throw new Error('Connect Search Console to analyse this page.');
+ const anomaly=await clientImpressionAnomaly(c.id).catch(()=>null);
+ const r=await seoForRange(c,current,previous);
+ const p=r?.data?.pages.find(x=>x.page===page)??{page,clicks:0,prevClicks:0,impressions:0,ctr:0,position:0};
+ const reasons:string[]=[];
+ const decl=p.impressions>0&&seoChecks.declining(p),ctr=p.impressions>0&&!anomaly?.spike&&seoChecks.ctr(p),striking=p.position>=8&&p.position<=20&&p.impressions>=30;
+ if(decl)reasons.push(`Clicks fell from ${p.prevClicks} to ${p.clicks} versus the previous period.`);
+ if(ctr)reasons.push(`CTR is ${pct(p.ctr)} at average position ${p.position.toFixed(1)}; pages at that position typically earn about ${pct(expectedCtr(p.position))}.`);
+ if(striking)reasons.push(`Average position ${p.position.toFixed(1)} with ${p.impressions} impressions: close to page one.`);
+ let rows:RefreshQuery[]=[];
+ try{rows=(await gscQuery(c.gscSiteUrl,{startDate:current.start,endDate:current.end,dimensions:['query'],rowLimit:250,dimensionFilterGroups:[{groupType:'and',filters:[{dimension:'page',operator:'equals',expression:page}]}]})).map(row=>({query:row.keys[0],clicks:row.clicks,impressions:row.impressions,position:row.position,ctr:row.ctr*100}));}catch{rows=[];}
+ return candidate(p,reasons,0,ctr,decl,striking,rows,keyword);
 }
