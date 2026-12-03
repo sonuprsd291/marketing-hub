@@ -102,10 +102,10 @@ export function wordpressClient(c: WpCreds) {
     },
 
     /** Creates a post. Draft unless publish = true. */
-    async createPost(p: { title: string; html: string; excerpt?: string; publish?: boolean }) {
+    async createPost(p: { title: string; html: string; excerpt?: string; slug?: string; publish?: boolean }) {
       return call<{ id: number; link: string; status: string }>("/wp/v2/posts", {
         method: "POST",
-        json: { title: p.title, content: p.html, excerpt: p.excerpt ?? "", status: p.publish ? "publish" : "draft" },
+        json: { title: p.title, content: p.html, excerpt: p.excerpt ?? "", ...(p.slug ? { slug: p.slug } : {}), status: p.publish ? "publish" : "draft" },
       });
     },
 
