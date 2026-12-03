@@ -22,7 +22,7 @@ test("team overdue counts only other people's tasks", () => {
 
 test("links keep the selected client and plural wording reads right", () => {
   const [one] = todayQueue({ ...none, q: "?client=abc", myOverdue: 1 });
-  assert.equal(one.href, "/tasks?client=abc&who=me&due=overdue&view=list");
+  assert.equal(one.href, "/tasks?client=abc&show=overdue&view=list");
   assert.equal(one.title, "1 of your tasks is overdue");
   assert.equal(todayQueue({ ...none, myOverdue: 3 })[0].title, "3 of your tasks are overdue");
   assert.equal(todayQueue({ ...none, alerts: 1 })[0].href, "/alerts");

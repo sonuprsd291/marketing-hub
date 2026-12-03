@@ -752,8 +752,10 @@ export const tasks = pgTable("tasks", {
   createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
   dueDate: date("due_date", { mode: "string" }),
   estimateMinutes: integer("estimate_minutes"),
-  /** none | weekly | monthly: finishing the task creates the next copy. */
+  /** none | daily | weekly | monthly. A repeating task stays open; each day's work is a `work` entry in task_logs and the due date moves on. */
   recurrence: text("recurrence").notNull().default("none"),
+  /** Weekdays a daily/weekly task repeats on (0 = Sunday … 6 = Saturday). Empty = every day (daily) or the due date's weekday (weekly). */
+  repeatDays: jsonb("repeat_days").$type<number[]>().notNull().default([]),
   /** Link to the finished work (post, doc, page, creative). */
   deliverableUrl: text("deliverable_url"),
   /** Every link to the finished work, with optional labels. `deliverableUrl` mirrors the first one. */
@@ -766,22 +768,24 @@ export const tasks = pgTable("tasks", {
 }, (t) => [
   check("tasks_status_valid", sql`${t.status} in ('todo','in_progress','review','client_review','done','cancelled')`),
   check("tasks_priority_valid", sql`${t.priority} in ('low','normal','high','urgent')`),
-  check("tasks_recurrence_valid", sql`${t.recurrence} in ('none','weekly','monthly')`),
+  check("tasks_recurrence_valid", sql`${t.recurrence} in ('none','daily','weekly','monthly')`),
   index("tasks_client_status").on(t.clientId, t.status),
   index("tasks_assignee_status").on(t.assigneeId, t.status),
   index("tasks_completed").on(t.completedAt),
 ]);
 export type Task = typeof tasks.$inferSelect;
 
-/** Task activity: comments, time logged and status changes. */
+/** Task activity: work entries (what was done, with links and time), comments, time logged and status changes. */
 export const taskLogs = pgTable("task_logs", {
   id: uuid("id").primaryKey().defaultRandom(),
   taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
   userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
-  /** comment | time | status | created */
+  /** work | comment | time | status | created */
   kind: text("kind").notNull(),
   minutes: integer("minutes").notNull().default(0),
   note: text("note"),
+  /** Links to what was done in a `work` entry (e.g. the backlinks built that day). */
+  links: jsonb("links").$type<{ url: string; label: string | null }[]>().notNull().default([]),
   /** Day the work was done (time entries), IST. */
   day: date("day", { mode: "string" }).notNull().default(sql`current_date`),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
