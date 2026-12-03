@@ -7,6 +7,7 @@ import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
 import { prettyDate } from "@/lib/dates";
 import { PageHeader, Card, Badge, statusTone, Table, Empty, Flash, Tabs } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
+import { BusinessName } from "@/components/client-options";
 import { resolveAlert } from "../actions";
 
 export default async function AlertsPage({ searchParams }: { searchParams: SP }) {
@@ -18,7 +19,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: SP })
   const here = `/alerts?${new URLSearchParams({ ...base, ...(showResolved ? { view: "resolved" } : {}) })}`;
 
   const list = await db
-    .select({ a: alerts, clientName: clients.name })
+    .select({ a: alerts, clientName: clients.name, clientGroup: clients.clientGroup })
     .from(alerts)
     .innerJoin(clients, eq(alerts.clientId, clients.id))
     .where(and(between(alerts.day,current.start,current.end),eq(alerts.resolved, showResolved), client ? eq(alerts.clientId, client.id) : undefined))
@@ -53,11 +54,11 @@ export default async function AlertsPage({ searchParams }: { searchParams: SP })
       />
       <Card padded={false}>
         {list.length ? (
-          <Table head={["Severity", "Client", "Alert", "Day", ""]}>
-            {list.map(({ a, clientName }) => (
+          <Table head={["Severity", "Business", "Alert", "Day", ""]}>
+            {list.map(({ a, clientName, clientGroup }) => (
               <tr key={a.id}>
                 <td><Badge tone={statusTone(a.severity)}>{a.severity}</Badge></td>
-                <td className="whitespace-nowrap"><Link href={`/clients/${a.clientId}`} className="font-medium hover:text-indigo-600">{clientName}</Link></td>
+                <td className="whitespace-nowrap"><Link href={`/clients/${a.clientId}`} className="font-medium hover:text-indigo-600"><BusinessName name={clientName} client={clientGroup} /></Link></td>
                 <td className="text-gray-700">{a.message}</td>
                 <td className="whitespace-nowrap text-xs text-gray-500">{a.day}<br />{prettyDate(a.createdAt)}</td>
                 <td className="text-right">

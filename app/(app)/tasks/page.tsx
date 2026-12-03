@@ -13,6 +13,7 @@ import { SubmitButton } from "@/components/client-widgets";
 import { Can } from "@/components/permissions";
 import { StatusSelect, AutoFilterForm, RepeatField } from "@/components/task-widgets";
 import { TaskForm } from "@/components/task-form";
+import { ClientOptions, BusinessName } from "@/components/client-options";
 import { TaskBoard, BOARD_COLUMNS, type BoardTask } from "@/components/task-board";
 import { createTask, setTaskStatus } from "./actions";
 
@@ -45,7 +46,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
   const dueWhere = due === "overdue" ? lt(tasks.dueDate, today) : due === "today" ? eq(tasks.dueDate, today) : due === "week" ? sql`${tasks.dueDate} between ${today} and ${weekEnd}` : due === "nodate" ? isNull(tasks.dueDate) : undefined;
   const doneThisMonth = and(eq(tasks.status, "done"), gte(tasks.completedAt, monthStart));
   const [rows, members, clientList, [stats], [hours]] = await Promise.all([
-    db.select({ t: tasks, clientName: clients.name }).from(tasks).leftJoin(clients, eq(tasks.clientId, clients.id))
+    db.select({ t: tasks, clientName: clients.name, clientGroup: clients.clientGroup }).from(tasks).leftJoin(clients, eq(tasks.clientId, clients.id))
       .where(and(...scope, dueWhere, view === "board" ? or(inArray(tasks.status, OPEN_STATUSES), doneThisMonth) : inArray(tasks.status, OPEN_STATUSES)))
       .orderBy(desc(tasks.completedAt), desc(tasks.createdAt)).limit(500),
     teamMembers(),
@@ -84,7 +85,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
         <form action={createTask} className="task-quick">
           <input type="hidden" name="back" value={here} /><input type="hidden" name="assigneeId" value={user.userId} />
           <label className="block"><span className="label">New task</span><input name="title" required maxLength={200} className="input" placeholder="e.g. Link building, Design 6 Diwali posts" autoComplete="off" autoFocus={one(sp.ok) === "Task added."} /></label>
-          <label className="block"><span className="label">Client</span><Select name="clientId" className="input" defaultValue={client?.id ?? ""} searchable><option value="">Internal</option>{clientList.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></label>
+          <label className="block"><span className="label">Client</span><Select name="clientId" className="input" defaultValue={client?.id ?? ""} searchable><option value="">Internal</option><ClientOptions options={clientList} /></Select></label>
           <label className="block"><span className="label">Service</span><Select name="service" className="input" defaultValue={service || "seo"}>{TASK_SERVICES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</Select></label>
           <label className="block"><span className="label">Due</span><input type="date" name="dueDate" className="input" defaultValue={due === "today" ? today : ""} /></label>
           <RepeatField />
@@ -132,11 +133,11 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
       <Card padded={false}>
         {open.length ? (
           <Table head={["Task", ...(client ? [] : ["Client"]), "Service", "Assigned to", "Due", "Repeats", "Status"]}>
-            {open.map(({ t, clientName }) => {
+            {open.map(({ t, clientName, clientGroup }) => {
               const late = isOverdue(t, today);
               return <tr key={t.id}>
                 <td><Link href={`/tasks/${t.id}`} className="font-medium hover:text-indigo-600">{t.title}</Link></td>
-                {!client && <td className="whitespace-nowrap">{clientName ?? "Internal"}</td>}
+                {!client && <td className="whitespace-nowrap">{clientName ? <BusinessName name={clientName} client={clientGroup} /> : "Internal"}</td>}
                 <td className="whitespace-nowrap text-xs">{serviceLabel(t.service)}</td>
                 <td className="whitespace-nowrap text-xs">{t.assigneeId ? nameOf.get(t.assigneeId) : "Unassigned"}</td>
                 <td className={`whitespace-nowrap text-xs ${late ? "font-semibold text-rose-600" : "text-slate-500"}`}>{t.dueDate ? (t.dueDate === today ? "Today" : prettyDate(t.dueDate)) : "—"}</td>

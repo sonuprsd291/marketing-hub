@@ -91,7 +91,7 @@ export async function workDoneFor(clientId: string, period: Range): Promise<Work
 
 /** Clients the task forms can pick from (active ones, plus none = internal). */
 export async function taskClients() {
-  return db.select({ id: clients.id, name: clients.name }).from(clients).where(or(eq(clients.active, true), isNull(clients.active))).orderBy(asc(clients.name));
+  return db.select({ id: clients.id, name: clients.name, clientGroup: clients.clientGroup }).from(clients).where(or(eq(clients.active, true), isNull(clients.active))).orderBy(asc(clients.name));
 }
 
 /** Does the task have a link to finished work, on the task itself or in any work entry? */
