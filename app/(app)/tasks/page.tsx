@@ -9,7 +9,6 @@ import { OPEN_STATUSES, TASK_SERVICES, DUE_FILTERS, dueFilterOf, taskLinks, serv
 import { shift, prettyDate } from "@/lib/dates";
 import { PageHeader, Card, Table, Empty, Flash, Tabs } from "@/components/ui";
 import { Select } from "@/components/select";
-import { SubmitButton } from "@/components/client-widgets";
 import { Can } from "@/components/permissions";
 import { StatusSelect, AutoFilterForm } from "@/components/task-widgets";
 import { TaskQuickAdd } from "@/components/task-quick-add";
