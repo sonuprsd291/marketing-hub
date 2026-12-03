@@ -144,7 +144,7 @@ export function renderReportHtml(opts: {
   const { data: d } = opts;
   const cur = d.client.currency;
   const sections: string[] = [];
-  if (d.workDone) sections.push(workDoneHtml(d.workDone));
+  if (!d.work && d.workDone) sections.push(workDoneHtml(d.workDone));
 
   const ecommerce = isEcommerce(d.client);
   if (d.ecommerce) {
@@ -187,7 +187,7 @@ export function renderReportHtml(opts: {
           : ""),
     );
   }
-  if (d.seoWork) sections.push(seoWorkHtml(d.seoWork));
+  if (d.seoWork) sections.push(seoWorkHtml(d.seoWork, !d.work));
   if (d.analytics) {
     const a = d.analytics;
     sections.push(
@@ -222,9 +222,11 @@ export function renderReportHtml(opts: {
   </td></tr>
   <tr><td style="padding:8px 28px 28px;font-size:14px">
     ${cardsHtml}
+    ${d.work ? workBriefHtml(d.work, d.type) : ""}
     ${summaryHtml(opts.summary)}
     ${sections.join("\n")}
     ${noDataHtml}
+    ${d.work ? workLogHtml(d.work, d.type) : ""}
     ${glossary}
   </td></tr>
   <tr><td style="padding:16px 28px;background:#f9fafb;color:#6b7280;font-size:12px">${esc(opts.footer || `Prepared by ${opts.agency}. Reply to this email with any questions.`)}</td></tr>
@@ -232,13 +234,13 @@ export function renderReportHtml(opts: {
 }
 
 /** Client report: what was changed on the website, what it achieved, and site health. Plain language. */
-function seoWorkHtml(w: NonNullable<ReportData["seoWork"]>) {
+function seoWorkHtml(w: NonNullable<ReportData["seoWork"]>, withItems = true) {
   const card = (label: string, value: string, note: string) => `<td width="33%" valign="top" style="background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;padding:12px 14px"><div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.04em">${esc(label)}</div><div style="font-size:22px;font-weight:700;color:#111827;margin:4px 0">${value}</div><div style="font-size:12px;color:#6b7280">${note}</div></td>`;
   const healthDelta = w.health.now - w.health.before;
   const healthNote = healthDelta ? `<span style="color:${healthDelta > 0 ? "#059669" : "#dc2626"};font-weight:600">${healthDelta > 0 ? "▲" : "▼"} ${Math.abs(healthDelta)}</span> from ${w.health.before}` : `same as before`;
   const resultValue = w.results.pages ? `${w.results.clicks >= 0 ? "+" : ""}${num(w.results.clicks)}` : "—";
   const resultNote = w.results.pages ? `clicks per 28 days on ${w.results.pages} fixed page${w.results.pages === 1 ? "" : "s"}` : "measured 28 days after each fix";
-  const items = w.items.length ? `<p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">Changes made on the website</p>
+  const items = !withItems ? "" : w.items.length ? `<p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">Changes made on the website</p>
     <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px">
       <tr style="color:#6b7280;font-size:11px;text-transform:uppercase"><td style="padding:4px 0">Page</td><td>Change</td><td>Now reads</td></tr>
       ${w.items.map((i) => `<tr style="border-top:1px solid #f3f4f6" valign="top"><td style="padding:7px 8px 7px 0;color:#374151;word-break:break-all">${esc(i.page)}</td><td style="padding:7px 8px 7px 0">${esc(i.what)}${i.before ? `<div style="font-size:11px;color:#9ca3af">${i.what === "Page text improved" ? esc(i.before) : `was: ${esc(i.before)}`}</div>` : ""}</td><td style="padding:7px 0">${esc(i.after)}</td></tr>`).join("")}
@@ -271,4 +273,28 @@ function workDoneHtml(w: NonNullable<ReportData["workDone"]>) {
   ${chips ? `<div style="margin:0 0 6px">${chips}</div>` : ""}
   ${rows ? `<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px"><tr style="color:#6b7280;font-size:11px;text-transform:uppercase"><td style="padding:4px 0">Date</td><td>Area</td><td>Work</td></tr>${rows}</table>${w.done > w.items.length ? `<p style="font-size:12px;color:#9ca3af;margin:6px 0 0">and ${w.done - w.items.length} more.</p>` : ""}` : ""}
   ${ongoing ? `<h3 style="font-size:14px;margin:18px 0 6px;color:#111827">Ongoing work</h3><table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px"><tr style="color:#6b7280;font-size:11px;text-transform:uppercase"><td style="padding:4px 0">Area</td><td>Work</td></tr>${ongoing}</table>` : ""}`;
+}
+
+const H2 = (t: string) => `<h2 style="font-size:16px;margin:28px 0 10px;color:#111827;border-bottom:2px solid #e5e7eb;padding-bottom:6px">${esc(t)}</h2>`;
+const safeHref = (u: string) => (/^https?:\/\//.test(u) ? esc(u) : null);
+
+/** Top of the report: what we did this period in a few lines, by hand and through the Hub. The full log is at the end. */
+function workBriefHtml(w: NonNullable<ReportData["work"]>, type: "weekly" | "monthly") {
+  const rows = w.brief.map((b) => `<tr valign="top"><td style="padding:5px 10px 5px 0;white-space:nowrap;font-weight:600;color:#111827">${esc(b.label)}</td><td style="padding:5px 0;color:#4b5563;font-size:13px">${b.examples.map(esc).join(" · ")}</td></tr>`).join("");
+  return `<div style="margin:18px 0 6px;padding:14px 16px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px">
+  <div style="font-size:13px;font-weight:700;color:#166534;text-transform:uppercase;letter-spacing:.04em">What we did this ${type === "weekly" ? "week" : "month"}</div>
+  <p style="margin:6px 0 8px;font-size:14px;color:#1f2937">${num(w.total)} piece${w.total === 1 ? "" : "s"} of work completed for you. The full list is at the end of this report.</p>
+  <table cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px">${rows}</table></div>`;
+}
+
+/** End of the report: every piece of work, grouped and dated. */
+function workLogHtml(w: NonNullable<ReportData["work"]>, type: "weekly" | "monthly") {
+  const dmy = (d: string) => `${d.slice(8)}/${d.slice(5, 7)}`;
+  const groups = w.groups.map((g) => `<p style="margin:18px 0 6px;font-size:13px;color:#374151;font-weight:600">${esc(g.label)} (${num(g.items.length)})</p>
+  <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px">
+    ${g.items.map((i) => { const links = (i.links ?? []).map((l) => { const h = safeHref(l.url); return h ? `<a href="${h}" style="color:#4f46e5;font-size:12px;margin-right:8px;white-space:nowrap">${esc(l.label || l.url.replace(/^https?:\/\/(www\.)?/, "").slice(0, 50))}</a>` : ""; }).join("");
+      return `<tr style="border-top:1px solid #f3f4f6" valign="top"><td style="padding:7px 10px 7px 0;white-space:nowrap;color:#6b7280;font-size:12px">${esc(dmy(i.day))}</td><td style="padding:7px 0">${esc(i.what)}${i.detail ? `<div style="font-size:12px;color:#6b7280;margin-top:2px">${esc(i.detail)}</div>` : ""}${links ? `<div style="margin-top:3px;line-height:1.9">${links}</div>` : ""}</td></tr>`; }).join("")}
+  </table>`).join("");
+  return `${H2(`Everything we did this ${type === "weekly" ? "week" : "month"}`)}
+  <p style="margin:0 0 4px;font-size:13px;color:#6b7280">Work done by our team and changes made live through our system, newest first.</p>${groups}`;
 }

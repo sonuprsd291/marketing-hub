@@ -54,20 +54,27 @@ export function StatusSelect({ id, status, back, action }: { id: string; status:
   </form>;
 }
 
+/** Type of work: the list follows the chosen service; typing something else is allowed. */
+export function TypeField({ service, type = "" }: { service: string; type?: string }) {
+  const types = TASK_SERVICES.find((s) => s.key === service)?.types ?? [];
+  return <label className="block"><span className="label">Type of work</span>
+    <Select name="type" className="input" defaultValue={type} allowCustom menuLabel="Type of work">
+      <option value="">Not set</option>
+      {types.map((t) => <option key={t} value={t}>{t}</option>)}
+    </Select>
+  </label>;
+}
+
 /** Service + work type pickers: the type list follows the chosen service. */
 export function ServiceTypeFields({ service = "seo", type = "" }: { service?: string; type?: string }) {
   const [current, setCurrent] = useState(service);
-  const types = TASK_SERVICES.find((s) => s.key === current)?.types ?? [];
   return <>
     <label className="block"><span className="label">Service</span>
       <Select name="service" className="input" value={current} onChange={(e) => setCurrent(e.target.value)}>
         {TASK_SERVICES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
       </Select>
     </label>
-    <label className="block"><span className="label">Type of work</span>
-      <input name="type" className="input" list={`types-${current}`} defaultValue={type} placeholder={types[0]} maxLength={80} />
-      <datalist id={`types-${current}`}>{types.map((t) => <option key={t} value={t} />)}</datalist>
-    </label>
+    <TypeField service={current} type={type} />
   </>;
 }
 

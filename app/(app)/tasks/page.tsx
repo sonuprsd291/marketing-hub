@@ -1,6 +1,6 @@
 import Link from "@/components/client-link";
 import { and, desc, eq, gte, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
-import { BarChart3, ChevronDown, Plus, SlidersHorizontal } from "lucide-react";
+import { BarChart3 } from "lucide-react";
 import { db, tasks, taskLogs, clients } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
@@ -11,8 +11,8 @@ import { PageHeader, Card, Table, Empty, Flash, Tabs } from "@/components/ui";
 import { Select } from "@/components/select";
 import { SubmitButton } from "@/components/client-widgets";
 import { Can } from "@/components/permissions";
-import { StatusSelect, AutoFilterForm, RepeatField } from "@/components/task-widgets";
-import { TaskForm } from "@/components/task-form";
+import { StatusSelect, AutoFilterForm } from "@/components/task-widgets";
+import { TaskQuickAdd } from "@/components/task-quick-add";
 import { TaskBoard, BOARD_COLUMNS, type BoardTask } from "@/components/task-board";
 import { createTask, setTaskStatus } from "./actions";
 
@@ -81,19 +81,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
 
     <Can permission="edit_content">
       <section className="hub-card task-add mb-5" aria-label="Add a task">
-        <form action={createTask} className="task-quick">
-          <input type="hidden" name="back" value={here} /><input type="hidden" name="assigneeId" value={user.userId} />
-          <label className="block"><span className="label">New task</span><input name="title" required maxLength={200} className="input" placeholder="e.g. Link building, Design 6 Diwali posts" autoComplete="off" autoFocus={one(sp.ok) === "Task added."} /></label>
-          <label className="block"><span className="label">Client</span><Select name="clientId" className="input" defaultValue={client?.id ?? ""} searchable><option value="">Internal</option>{clientList.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></label>
-          <label className="block"><span className="label">Service</span><Select name="service" className="input" defaultValue={service || "seo"}>{TASK_SERVICES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</Select></label>
-          <label className="block"><span className="label">Due</span><input type="date" name="dueDate" className="input" defaultValue={due === "today" ? today : ""} /></label>
-          <RepeatField />
-          <SubmitButton className="btn-primary h-[42px]" pendingText="Adding…"><Plus size={14} /> Add</SubmitButton>
-        </form>
-        <details className="disclosure">
-          <summary><span className="disclosure-icon"><SlidersHorizontal size={15} /></span><span className="disclosure-text"><strong>More options</strong><small>Assign to someone else, brief, priority, time estimate, links</small></span><ChevronDown size={16} className="disclosure-chevron" aria-hidden="true" /></summary>
-          <div className="disclosure-body"><TaskForm action={createTask} back={here} clients={clientList} members={people} clientId={client?.id} me={user.userId} submit="Add task" /></div>
-        </details>
+        <TaskQuickAdd action={createTask} back={here} clients={clientList} members={people} clientId={client?.id} service={service} dueDate={due === "today" ? today : undefined} me={user.userId} autoFocus={one(sp.ok) === "Task added."} />
       </section>
     </Can>
 
