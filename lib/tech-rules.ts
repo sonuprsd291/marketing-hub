@@ -22,6 +22,34 @@ export function themeImages(pages: { url: string; noAlt: string[] }[], minShare 
   return new Set([...count].filter(([, n]) => n >= need).map(([k]) => k));
 }
 
+/**
+ * The page's own content: <main> (or <article>) when the theme marks it, without header, footer, menus, sidebars
+ * and forms. Counting the whole page made an empty page look like ~200 words of menu and footer text.
+ */
+export function mainText(html: string) {
+  const body = html.replace(/<(script|style|noscript|svg|template)[\s\S]*?<\/\1>/gi, " ");
+  const pick = (tag: string) => { const a = body.search(new RegExp(`<${tag}\\b`, "i")), b = body.toLowerCase().lastIndexOf(`</${tag}>`); return a >= 0 && b > a ? body.slice(a, b) : null; };
+  let part = pick("main") ?? pick("article") ?? body;
+  for (let i = 0; i < 3; i++) part = part.replace(/<(header|footer|nav|aside|form)\b[^>]*>(?:(?!<\1\b)[\s\S])*?<\/\1>/gi, " ");
+  return text(part);
+}
+
+/** Every image address on a page, made absolute (src, data-src, lazy-load and the first srcset entry). */
+export function pageImageUrls(html: string, pageUrl: string): string[] {
+  const out = new Set<string>();
+  for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
+    const t = m[0];
+    for (const raw of [attr(t, "src"), attr(t, "data-src"), attr(t, "data-lazy-src"), attr(t, "srcset")?.split(",")[0]?.trim().split(/\s+/)[0]]) {
+      if (!raw || raw.startsWith("data:")) continue;
+      try { const u = new URL(raw.replace(/&amp;/g, "&"), pageUrl); if (/^https?:$/.test(u.protocol)) out.add(u.toString()); } catch { /* not a usable address */ }
+    }
+  }
+  return [...out];
+}
+
+/** Same website (www or not): only the client's own images are checked for missing files. */
+export const sameSiteHost = (a: string, b: string) => { try { return new URL(a).host.replace(/^www\./, "") === new URL(b).host.replace(/^www\./, ""); } catch { return false; } };
+
 export function extract(html: string) {
   const head = html.slice(0, 200000);
   const title = dec(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1] ?? "");
@@ -34,7 +62,7 @@ export function extract(html: string) {
     h1: [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)].map((m) => dec(text(m[1]))).filter(Boolean),
     imagesTotal: imgs.length, imagesNoAlt: imgs.filter(noAlt).length,
     noAltSrcs: [...new Set(imgs.filter(noAlt).map((t) => imageKey(attr(t, "data-src") || attr(t, "src") || "")).filter(Boolean))],
-    words: text(html).split(/\s+/).filter(Boolean).length,
+    words: mainText(html).split(/\s+/).filter(Boolean).length,
     mixed: /\b(?:src|href)\s*=\s*["']http:\/\/(?!schemas\.|www\.w3\.org)/i.test(html),
   };
 }
@@ -59,7 +87,7 @@ export function analyzePage(p: PageFacts): Found[] {
   if (!e.canonical) out.push({ kind: "missing_canonical", severity: "low", title: "No canonical tag" });
   else if (!sameUrl(e.canonical, p.finalUrl || p.url)) out.push({ kind: "canonical_mismatch", severity: "medium", title: "Canonical points to a different URL", detail: { canonical: e.canonical } });
   if (e.imagesNoAlt > 0) out.push({ kind: "images_no_alt", severity: "low", title: `${e.imagesNoAlt} of ${e.imagesTotal} images have no alt text`, detail: { missing: e.imagesNoAlt, total: e.imagesTotal } });
-  if (e.words < 200) out.push({ kind: "thin_content", severity: "medium", title: `Thin content (${e.words} words)`, detail: { words: e.words } });
+  if (e.words < 200) out.push({ kind: "thin_content", severity: e.words < 50 ? "high" : "medium", title: e.words < 50 ? `Page is almost empty (${e.words} words)` : `Thin content (${e.words} words)`, detail: { words: e.words } });
   if (p.url.startsWith("https://") && e.mixed) out.push({ kind: "mixed_content", severity: "medium", title: "HTTPS page loads insecure (http://) resources" });
   return out;
 }
@@ -104,6 +132,7 @@ export const KIND_ADVICE: Record<string, string> = {
   mixed_content: "Change http:// resources to https://.",
   duplicate_title: "Give each page a unique title.",
   duplicate_meta: "Give each page a unique meta description.",
+  broken_images: "The image files are gone (deleted or moved). On WordPress, use Replace missing images to upload a new picture once and put it back everywhere; or restore the files from a backup.",
   robots_missing: "Add a robots.txt that allows crawling and lists the sitemap.",
   robots_blocks_all: "Remove 'Disallow: /' for all crawlers.",
   sitemap_missing: "Generate an XML sitemap and submit it to Google and Bing.",
@@ -116,7 +145,7 @@ export const KIND_LABEL: Record<string, string> = {
   missing_meta: "Missing meta description", meta_long: "Meta description too long", missing_h1: "Missing H1 heading", multiple_h1: "More than one H1 heading",
   missing_canonical: "No canonical tag", canonical_mismatch: "Canonical points to a different URL", images_no_alt: "Images without alt text", theme_images_no_alt: "Theme images without alt text (on every page)",
   thin_content: "Thin content (under 200 words)", mixed_content: "Insecure (http) resources on HTTPS pages", duplicate_title: "Duplicate titles",
-  duplicate_meta: "Duplicate meta descriptions", robots_missing: "robots.txt missing", robots_blocks_all: "robots.txt blocks the whole site",
+  broken_images: "Missing images (file not found)", duplicate_meta: "Duplicate meta descriptions", robots_missing: "robots.txt missing", robots_blocks_all: "robots.txt blocks the whole site",
   sitemap_missing: "No XML sitemap", not_https: "Site not on HTTPS", gsc_no_sitemap: "No sitemap in Search Console", gsc_sitemap_errors: "Sitemap errors in Search Console",
   gsc_not_indexed: "Google: page not indexed", gsc_canonical_differs: "Google chose a different canonical", bing_crawl_issue: "Bing crawl issues",
 };

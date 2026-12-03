@@ -3,8 +3,8 @@ import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, tasks, taskLogs, clients } from "./db";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
-import { teamMembers, memberName, taskToday, changeTaskStatus } from "./tasks";
-import { matchMember, parseMinutes, isOverdue, serviceLabel, statusLabel, OPEN_STATUSES, SERVICE_KEYS, PRIORITY_KEYS, RECURRENCE_KEYS, STATUS_KEYS, deliverableError, taskLinks, withMainLink, isLink, MAX_TASK_LINKS, type TaskStatus } from "./task-rules";
+import { teamMembers, memberName, taskToday, changeTaskStatus, hasDeliverable, logWork, workSnapshot } from "./tasks";
+import { matchMember, parseMinutes, isOverdue, serviceLabel, statusLabel, recurrenceLabel, OPEN_STATUSES, SERVICE_KEYS, PRIORITY_KEYS, RECURRENCE_KEYS, STATUS_KEYS, taskLinks, withMainLink, isLink, MAX_TASK_LINKS, parseEntryLinks, type TaskStatus } from "./task-rules";
 
 /*
  * The Hub's own task list through the Claude connector. Tasks are internal agency work:
@@ -50,20 +50,21 @@ export async function listTasks(a: { client?: string; status?: "open" | "done" |
     before ? sql`${tasks.dueDate} <= ${before}` : undefined,
   );
   const rows = await db.select().from(tasks).where(where).orderBy(status === "done" ? desc(tasks.completedAt) : sql`${tasks.dueDate} asc nulls last`, asc(tasks.createdAt)).limit(Math.min(a.limit ?? 50, 200));
-  const [members, names] = await Promise.all([teamMembers(), db.select({ id: clients.id, name: clients.name }).from(clients)]);
-  const member = new Map(members.map((m) => [m.id, m])), client = new Map(names.map((n) => [n.id, n.name]));
   const today = taskToday();
+  const [members, names, work] = await Promise.all([teamMembers(), db.select({ id: clients.id, name: clients.name }).from(clients), workSnapshot(rows.filter((t) => t.recurrence !== "none").map((t) => t.id), today)]);
+  const member = new Map(members.map((m) => [m.id, m])), client = new Map(names.map((n) => [n.id, n.name]));
   return {
     count: rows.length,
     tasks: rows.map((t) => ({
       id: t.id, title: t.title, client: t.clientId ? client.get(t.clientId) ?? "Unknown" : "Internal (agency)", service: serviceLabel(t.service), type: t.type,
       status: statusLabel(t.status), priority: t.priority, due: t.dueDate, overdue: isOverdue(t, today), assignee: t.assigneeId ? memberName(member.get(t.assigneeId)) : "Unassigned",
-      recurrence: t.recurrence, deliverable: taskLinks(t)[0]?.url ?? null, links: taskLinks(t), completedAt: t.completedAt, link: link(t.id),
+      repeats: recurrenceLabel(t), ...(t.recurrence !== "none" ? { logged_today: !!work.get(t.id)?.loggedToday, days_worked_this_month: work.get(t.id)?.daysThisMonth ?? 0 } : {}),
+      deliverable: taskLinks(t)[0]?.url ?? null, links: taskLinks(t), completedAt: t.completedAt, link: link(t.id),
     })),
   };
 }
 
-export async function createTask(w: Who, a: { client?: string; title: string; description?: string; service?: string; type?: string; priority?: string; due_date?: string; assignee?: string; estimate?: string; recurrence?: string; client_visible?: boolean }) {
+export async function createTask(w: Who, a: { client?: string; title: string; description?: string; service?: string; type?: string; priority?: string; due_date?: string; assignee?: string; estimate?: string; recurrence?: string; repeat_days?: number[]; client_visible?: boolean }) {
   await allowChange(w, "drafts", "edit_content");
   const c = a.client && !/^(internal|agency|none)$/i.test(a.client.trim()) ? await resolveClient(a.client) : null;
   const minutes = a.estimate ? parseMinutes(a.estimate) : null;
@@ -72,15 +73,16 @@ export async function createTask(w: Who, a: { client?: string; title: string; de
     clientId: c?.id ?? null, title: a.title.trim().slice(0, 200), description: a.description?.trim().slice(0, 5000) || null,
     service: pick(a.service, SERVICE_KEYS, "service") ?? "other", type: a.type?.trim().slice(0, 80) || null, priority: pick(a.priority, PRIORITY_KEYS, "priority") ?? "normal",
     dueDate: day(a.due_date, "due_date") ?? null, assigneeId: (await assignee(a.assignee, w)) ?? null, estimateMinutes: minutes,
-    recurrence: pick(a.recurrence, RECURRENCE_KEYS, "recurrence") ?? "none", clientVisible: a.client_visible ?? true, status: "todo", createdBy: w.userId,
+    recurrence: pick(a.recurrence, RECURRENCE_KEYS, "recurrence") ?? "none", repeatDays: [...new Set((a.repeat_days ?? []).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort(), clientVisible: a.client_visible ?? true, status: "todo", createdBy: w.userId,
   };
   if (!values.title) throw new ToolError("A task needs a title.");
+  if (values.recurrence !== "none" && !values.dueDate) values.dueDate = taskToday();
   const [t] = await db.insert(tasks).values(values).returning({ id: tasks.id });
   await db.insert(taskLogs).values({ taskId: t.id, userId: w.userId, kind: "created", note: "Task created through Claude" });
   return { created: "task", id: t.id, client: c?.name ?? "Internal (agency)", title: values.title, due: values.dueDate, link: link(t.id) };
 }
 
-export async function updateTask(w: Who, a: { id: string; status?: string; title?: string; description?: string; priority?: string; due_date?: string; assignee?: string; deliverable_url?: string; add_link?: { url: string; label?: string }; comment?: string }) {
+export async function updateTask(w: Who, a: { id: string; status?: string; title?: string; description?: string; priority?: string; due_date?: string; assignee?: string; deliverable_url?: string; add_link?: { url: string; label?: string }; log_work?: { note?: string; links?: string[]; time?: string; day?: string }; comment?: string }) {
   await allowChange(w, "drafts", "edit_content");
   const t = await taskById(a.id);
   const set: Partial<typeof tasks.$inferInsert> = {};
@@ -103,7 +105,19 @@ export async function updateTask(w: Who, a: { id: string; status?: string; title
     set.links = list; set.deliverableUrl = list[0].url;
   }
   const st = pick(a.status, STATUS_KEYS, "status");
-  if ((st === "done" || (t.status === "done" && "deliverableUrl" in set)) && deliverableError("done", "deliverableUrl" in set ? set.deliverableUrl : t.deliverableUrl)) throw new ToolError("A task needs deliverable_url (an http(s) link to the finished work) before it can be marked done.");
+  const entry = a.log_work ? await (async () => {
+    const minutes = a.log_work!.time ? parseMinutes(a.log_work!.time) : 0;
+    if (minutes === null) throw new ToolError("log_work.time: use a time like 45m or 1h 30m.");
+    const d = day(a.log_work!.day, "log_work.day") ?? taskToday();
+    if (d > taskToday()) throw new ToolError("log_work.day can't be in the future.");
+    let links;
+    try { links = parseEntryLinks((a.log_work!.links ?? []).join("\n")); } catch (e) { throw new ToolError(e instanceof Error ? e.message : "Bad link."); }
+    const note = a.log_work!.note?.trim().slice(0, 5000) || null;
+    if (!note && !links.length && !minutes) throw new ToolError("log_work needs a note, links or time.");
+    return { day: d, note: note ? `${note} (via Claude)` : null, links, minutes };
+  })() : null;
+  const willHaveLink = ("links" in set ? (set.links?.length ?? 0) > 0 : taskLinks(t).length > 0) || (entry?.links.length ?? 0) > 0 || (await hasDeliverable({ ...t, links: [], deliverableUrl: null }));
+  if ((st === "done" || (t.status === "done" && "deliverableUrl" in set)) && !willHaveLink) throw new ToolError("A task needs a link to the finished work (deliverable_url, add_link or log_work.links) before it can be marked done.");
   const done: string[] = [];
   if (Object.keys(set).length) {
     await db.update(tasks).set({ ...set, updatedAt: new Date() }).where(eq(tasks.id, t.id));
@@ -111,8 +125,9 @@ export async function updateTask(w: Who, a: { id: string; status?: string; title
     const label: Record<string, string> = { title: "title", description: "description", priority: "priority", dueDate: "due date", assigneeId: "owner", deliverableUrl: "links to the finished work" };
     done.push(`Updated ${Object.keys(set).filter((k) => k !== "links").map((k) => label[k] ?? k).join(", ")}.`);
   }
+  if (entry) done.push(await logWork({ ...t, ...set } as typeof t, entry, w.userId, " (via Claude)"));
   if (a.comment?.trim()) { await db.insert(taskLogs).values({ taskId: t.id, userId: w.userId, kind: "comment", note: `${a.comment.trim().slice(0, 5000)} (via Claude)` }); done.push("Comment added."); }
   if (st) done.push(await changeTaskStatus({ ...t, ...set } as typeof t, st, w.userId, " (via Claude)"));
-  if (!done.length) throw new ToolError("Nothing to change. Pass a status, title, description, priority, due_date, assignee, deliverable_url, add_link or comment.");
+  if (!done.length) throw new ToolError("Nothing to change. Pass a status, title, description, priority, due_date, assignee, deliverable_url, add_link, log_work or comment.");
   return { id: t.id, title: set.title ?? t.title, result: done.join(" "), link: link(t.id) };
 }

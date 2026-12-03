@@ -1,5 +1,5 @@
 /** Agency task tracking: pure rules (no server imports) so scripts/test-tasks.mjs can import them. */
-import { addDays, addMonths, endOfMonth, format, parseISO, startOfMonth } from "date-fns";
+import { addDays, addMonths, endOfMonth, format, getDay, parseISO, startOfMonth } from "date-fns";
 
 export const TASK_SERVICES = [
   { key: "seo", label: "SEO", types: ["Keyword research", "On-page optimisation", "Technical fix", "Blog / article", "Backlinks / off-page", "Local SEO", "Rank check"] },
@@ -62,8 +62,8 @@ export function withMainLink(links: TaskLink[], url: string): TaskLink[] {
   return u ? [{ url: u, label: links[0]?.label ?? null }, ...rest] : rest;
 }
 
-/** A task can only be Done once its deliverable link is filled in. Returns the error to show, or null. */
-export const deliverableError = (status: string, url: string | null | undefined) => status === "done" && !/^https?:\/\/\S+/i.test((url ?? "").trim()) ? "Add the deliverable link before marking this task done." : null;
+/** A task can only be Done once it has a link to the finished work (on the task or in a work entry). Returns the error to show, or null. */
+export const deliverableError = (status: string, url: string | null | undefined) => status === "done" && !/^https?:\/\/\S+/i.test((url ?? "").trim()) ? "Add a link to the finished work before marking this task done." : null;
 
 export const TASK_PRIORITIES = [
   { key: "low", label: "Low" },
@@ -75,18 +75,88 @@ export type TaskPriority = typeof TASK_PRIORITIES[number]["key"];
 export const PRIORITY_KEYS = TASK_PRIORITIES.map((p) => p.key) as TaskPriority[];
 export const priorityRank = (p: string) => ({ urgent: 0, high: 1, normal: 2, low: 3 } as Record<string, number>)[p] ?? 2;
 
-export const RECURRENCES = [{ key: "none", label: "Does not repeat" }, { key: "weekly", label: "Every week" }, { key: "monthly", label: "Every month" }] as const;
-export type Recurrence = typeof RECURRENCES[number]["key"];
-export const RECURRENCE_KEYS = RECURRENCES.map((r) => r.key) as Recurrence[];
+// ─── Repeating work: a repeating task stays open and each day's work is logged as its own entry ───
+export type Recurrence = "none" | "daily" | "weekly" | "monthly";
+export const RECURRENCE_KEYS: Recurrence[] = ["none", "daily", "weekly", "monthly"];
+export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const WORK_DAYS = [1, 2, 3, 4, 5];
+/** What the form offers. `days` = chosen weekdays (saved as weekly + repeatDays). */
+export const REPEAT_CHOICES = [
+  { key: "none", label: "Does not repeat" },
+  { key: "daily", label: "Every day" },
+  { key: "weekdays", label: "Every weekday (Mon–Fri)" },
+  { key: "days", label: "Chosen days of the week" },
+  { key: "monthly", label: "Every month" },
+] as const;
+export type RepeatChoice = typeof REPEAT_CHOICES[number]["key"];
+export type Repeat = { recurrence: Recurrence; repeatDays: number[] };
+const cleanDays = (days: number[]) => [...new Set(days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
+/** Form choice (+ ticked weekdays) → what gets saved. Throws a plain-English error when no day is ticked. */
+export function fromRepeatChoice(choice: string, days: number[] = []): Repeat {
+  if (choice === "daily") return { recurrence: "daily", repeatDays: [] };
+  if (choice === "weekdays") return { recurrence: "daily", repeatDays: WORK_DAYS };
+  if (choice === "monthly") return { recurrence: "monthly", repeatDays: [] };
+  if (choice === "days") { const d = cleanDays(days); if (!d.length) throw new Error("Tick at least one day of the week."); return { recurrence: "weekly", repeatDays: d }; }
+  return { recurrence: "none", repeatDays: [] };
+}
+/** What was saved → the form choice. Tasks saved as plain "weekly" show as chosen days (the due date's weekday ticked). */
+export function repeatChoice(t: { recurrence: string; repeatDays?: number[] | null; dueDate?: string | null }): { choice: RepeatChoice; days: number[] } {
+  const days = cleanDays(t.repeatDays ?? []);
+  if (t.recurrence === "daily") return days.length && days.join() === WORK_DAYS.join() ? { choice: "weekdays", days: WORK_DAYS } : days.length ? { choice: "days", days } : { choice: "daily", days: [] };
+  if (t.recurrence === "weekly") return { choice: "days", days: days.length ? days : t.dueDate ? [getDay(parseISO(t.dueDate))] : [] };
+  if (t.recurrence === "monthly") return { choice: "monthly", days: [] };
+  return { choice: "none", days: [] };
+}
+export const isRepeating = (t: { recurrence: string }) => t.recurrence !== "none";
+/** "Every day", "Weekdays", "Mon, Wed, Fri", "Every month"; null when it does not repeat. */
+export function recurrenceLabel(t: { recurrence: string; repeatDays?: number[] | null; dueDate?: string | null }): string | null {
+  const { choice, days } = repeatChoice(t);
+  if (choice === "none") return null;
+  if (choice === "daily") return "Every day";
+  if (choice === "weekdays") return "Weekdays";
+  if (choice === "monthly") return "Every month";
+  return days.length === 7 ? "Every day" : days.length ? days.map((d) => WEEKDAYS[d]).join(", ") : "Every week";
+}
 
 const ymd = (d: Date) => format(d, "yyyy-MM-dd");
 
-/** Due date of the next copy of a repeating task. Monthly keeps the day of month (31st → last day of a short month). */
-export function nextDue(due: string | null, recurrence: string, today: string): string | null {
-  if (recurrence === "none") return null;
-  const base = parseISO(due ?? today);
-  return ymd(recurrence === "weekly" ? addDays(base, 7) : addMonths(base, 1));
+/**
+ * When a repeating task is next due after work is logged on `from` (YYYY-MM-DD): the first scheduled day after
+ * both the current due date and `from`. Daily = every day (or the ticked weekdays); weekly = the ticked weekdays
+ * (or the due date's weekday); monthly keeps the day of month (31st → last day of a short month). Null if it does not repeat.
+ */
+export function nextDue(t: { dueDate: string | null; recurrence: string; repeatDays?: number[] | null }, from: string): string | null {
+  if (!isRepeating(t)) return null;
+  const base = parseISO(t.dueDate && t.dueDate > from ? t.dueDate : from);
+  if (t.recurrence === "monthly") {
+    const anchor = parseISO(t.dueDate ?? from);
+    let n = 1, d = addMonths(anchor, n);
+    while (ymd(d) <= ymd(base)) d = addMonths(anchor, ++n);
+    return ymd(d);
+  }
+  const ticked = cleanDays(t.repeatDays ?? []);
+  const days = ticked.length ? ticked : t.recurrence === "daily" ? [0, 1, 2, 3, 4, 5, 6] : [getDay(parseISO(t.dueDate ?? from))];
+  let d = addDays(base, 1);
+  while (!days.includes(getDay(d))) d = addDays(d, 1);
+  return ymd(d);
 }
+
+// ─── Work entries: what was done on a day, with links (e.g. each backlink built) ───
+export const MAX_ENTRY_LINKS = 30;
+/** Links typed one per line (or separated by spaces/commas) → clean list. A bad link or too many throws a plain-English error. */
+export function parseEntryLinks(text: string): TaskLink[] {
+  const out: TaskLink[] = [];
+  for (const raw of text.split(/[\s,]+/)) {
+    const url = raw.trim();
+    if (!url) continue;
+    if (!isLink(url)) throw new Error(`"${url.slice(0, 60)}" is not a full web address. Links start with https://`);
+    if (!out.some((l) => l.url === url)) out.push({ url, label: null });
+  }
+  if (out.length > MAX_ENTRY_LINKS) throw new Error(`One entry can hold up to ${MAX_ENTRY_LINKS} links.`);
+  return out;
+}
+/** Has work for today already been logged on this task? */
+export const loggedOn = (entries: { day: string }[], day: string) => entries.some((e) => e.day === day);
 
 export const isOverdue = (t: { status: string; dueDate: string | null }, today: string) => isOpen(t.status) && !!t.dueDate && t.dueDate < today;
 
@@ -239,12 +309,12 @@ export function matchesDue(t: { status: string; dueDate: string | null }, filter
   return filter === "overdue" ? isOverdue(t, today) : filter === "today" ? t.dueDate === today : t.dueDate >= today && t.dueDate <= weekEnd;
 }
 
-/** The one-click next step for an open task on the board. */
+/** The one-click next step for an open task on the board (repeating tasks log work instead; see the board). */
 const NEXT_STEP: Record<string, { status: TaskStatus; label: string }> = {
   todo: { status: "in_progress", label: "Start" },
-  in_progress: { status: "review", label: "Send for review" },
-  review: { status: "client_review", label: "Send to client" },
-  client_review: { status: "done", label: "Approved, mark done" },
+  in_progress: { status: "review", label: "To review" },
+  review: { status: "client_review", label: "To client" },
+  client_review: { status: "done", label: "Mark done" },
 };
 export const nextStep = (status: string) => NEXT_STEP[status] ?? null;
 

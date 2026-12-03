@@ -56,3 +56,11 @@ Return JSON: {"ctrFixes":[{"page","title"(<=60 chars),"metaDescription"(<=155 ch
 "refreshes":[{"page","brief"(what to update and why)}]}.
 Match the brand voice. Only use pages/keywords provided.
 Rules: no filler CTAs ("Shop now!", "Perfect for all skin types!", "Explore the differences"); every title/meta must contain a concrete differentiator or the page's real query terms; never invent claims, prices, results or certifications; avoid medical or skin-lightening efficacy promises; at most one page per pages-list entry; prefer fewer, higher-impact items over many.`;
+
+/**
+ * Spend "stopped" only on the day it stops: some spend in the last 7 days, none yesterday, some the day before.
+ * Without the day-before check the same alert came back every day while campaigns stayed paused on purpose.
+ */
+export const spendStoppedYesterday=(avgSpend:number,yesterday:number,dayBefore:number)=>avgSpend>0&&yesterday===0&&dayBefore>0;
+/** Small accounts (under this many per day on average) don't raise a "stopped spending" alert. */
+export const MIN_STOP_SPEND_PER_DAY=50;

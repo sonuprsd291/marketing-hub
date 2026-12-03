@@ -1,5 +1,6 @@
-import { ALERT_RULES } from "../opportunity-rules";
+import { ALERT_RULES, spendStoppedYesterday, MIN_STOP_SPEND_PER_DAY } from "../opportunity-rules";
 import { isEcommerce, reportingFor } from "../client-reporting";
+import { and, eq, lt, sql } from "drizzle-orm";
 import { db, alerts, type Client } from "../db";
 import { daysAgo, lagRange, lastNDays } from "../dates";
 import { totalsFor, derived, type Totals } from "../metrics";
@@ -36,7 +37,7 @@ export async function evaluateAlerts(c: Client): Promise<NewAlert[]> {
     const yd = derived(yt);
     const bd = derived(bt);
 
-    if (avg.spend > 0 && yt.spend === 0) {
+    if (avg.spend >= MIN_STOP_SPEND_PER_DAY && spendStoppedYesterday(avg.spend, yt.spend, y2t.spend)) {
       out.push({ type: "meta_stopped", severity: "critical", message: `Meta Ads stopped spending yesterday (7-day avg ${m(avg.spend)}/day). Check billing, approvals or paused campaigns.` });
     }
     const zeroLeadLimit = th.zeroLeadSpend ?? ALERT_RULES.zeroResultSpend;
@@ -57,11 +58,11 @@ export async function evaluateAlerts(c: Client): Promise<NewAlert[]> {
   }
 
   if (c.googleAdsCustomerId) {
-    const [yt, bt] = await Promise.all([totalsFor(c.id, "google_ads", y), totalsFor(c.id, "google_ads", base)]);
+    const [yt, bt, y2t] = await Promise.all([totalsFor(c.id, "google_ads", y), totalsFor(c.id, "google_ads", base), totalsFor(c.id, "google_ads", { start: daysAgo(2), end: daysAgo(2) })]);
     if (ecommerce) { yt.leads = yt.purchases; bt.leads = bt.purchases; }
     const avg = perDay(bt, 7);
     totalSpend += yt.spend;
-    if (avg.spend > 0 && yt.spend === 0) {
+    if (avg.spend >= MIN_STOP_SPEND_PER_DAY && spendStoppedYesterday(avg.spend, yt.spend, y2t.spend)) {
       out.push({ type: "gads_stopped", severity: "critical", message: `Google Ads stopped spending yesterday (7-day avg ${m(avg.spend)}/day).` });
     }
     const cpc = safeDiv(yt.spend, yt.clicks);
@@ -109,12 +110,17 @@ export async function evaluateAlerts(c: Client): Promise<NewAlert[]> {
 
 /** Store new alerts (deduplicated per client/type/day). Returns only newly created ones. */
 export async function runAlerts(c: Client) {
+  // Older open alerts already repeated by a newer one of the same kind (from before alerts replaced each other).
+  await db.execute(sql`update alerts a set resolved = true where a.client_id = ${c.id} and a.resolved = false and exists (select 1 from alerts b where b.client_id = a.client_id and b.type = a.type and b.resolved = false and b.day > a.day)`);
   const found = await evaluateAlerts(c);
   if (!found.length) return [];
   const day = daysAgo(1);
-  return db
+  const created = await db
     .insert(alerts)
     .values(found.map((a) => ({ ...a, clientId: c.id, day })))
     .onConflictDoNothing()
     .returning();
+  // A new alert replaces older open ones of the same kind for this client, so the list shows each problem once.
+  for (const a of created) await db.update(alerts).set({ resolved: true }).where(and(eq(alerts.clientId, c.id), eq(alerts.type, a.type), eq(alerts.resolved, false), lt(alerts.day, a.day)));
+  return created;
 }

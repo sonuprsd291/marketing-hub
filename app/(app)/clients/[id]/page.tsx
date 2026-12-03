@@ -10,6 +10,7 @@ import Link from "@/components/client-link";
 import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { db, alerts, reports, socialPosts, seoIssues, seoChanges } from "@/lib/db";
 import { getClientOr404, type SP } from "@/lib/queries";
+import { clientGroupOf } from "@/lib/client-group-query";
 import { prettyRange } from "@/lib/dates";
 import { totalsFor, derived, dailySeries, toChart } from "@/lib/metrics";
 import { money, num, pct } from "@/lib/format";
@@ -47,7 +48,8 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
       campaignsForRange(c,current),
       seoForRange(c,current,previous),
       db.select().from(alerts).where(and(eq(alerts.clientId, c.id), eq(alerts.resolved, false))).orderBy(desc(alerts.createdAt)).limit(5),
-      db.select().from(reports).where(eq(reports.clientId, c.id)).orderBy(desc(reports.createdAt)).limit(5),
+      // Reports of a multi-business client live on its lead business, so look across the whole client.
+      clientGroupOf(c).then((g) => db.select().from(reports).where(inArray(reports.clientId, g.businesses.map((b) => b.id))).orderBy(desc(reports.createdAt)).limit(5)),
       db.select().from(socialPosts).where(and(eq(socialPosts.clientId, c.id), gte(socialPosts.createdAt, timestampBounds(current).start), lt(socialPosts.createdAt,timestampBounds(current).end))).orderBy(desc(socialPosts.createdAt)).limit(5),
       dailySeries(c.id, ["ga4"], chart),
       count(db.select({ n: sql<number>`count(*)::int` }).from(seoChanges).where(and(eq(seoChanges.clientId, c.id), inArray(seoChanges.status, ["draft", "failed"])))),

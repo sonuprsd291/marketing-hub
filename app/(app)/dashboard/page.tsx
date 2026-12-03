@@ -15,6 +15,7 @@ import { totalsByClient, addTotals, emptyTotals, derived, dailySeries, toChart }
 import { money, num } from "@/lib/format";
 import { Card, Stat, Table, Empty, Delta, Flash } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
+import { groupByClient } from "@/lib/client-groups";
 
 export default async function Dashboard({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
@@ -89,18 +90,34 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
 
           {!chosen && <Card title="Clients" className="mt-6" padded={false}>
             <Table head={["Client", "Ad spend", "Results", "Cost / result", "Organic clicks", "Sessions", "Last sync"]} align={["left", "right", "right", "right", "right", "right", "right"]}>
-              {list.map((c) => {
-                const a = adsCur.get(c.id) ?? emptyTotals();
-                const ap = adsPrev.get(c.id) ?? emptyTotals();
-                const s = seoCur.get(c.id) ?? emptyTotals();
-                const spv = seoPrev.get(c.id) ?? emptyTotals();
-                const g = gaCur.get(c.id) ?? emptyTotals();
-                const gp = gaPrev.get(c.id) ?? emptyTotals();
+              {groupByClient(list).flatMap((group) => {
+                const many = group.businesses.length > 1;
+                // A client with several businesses: one total line, then each business underneath.
+                const rowsFor = (ids: string[]) => {
+                  const pick = (m: Map<string, ReturnType<typeof emptyTotals>>) => ids.map((id) => m.get(id) ?? emptyTotals()).reduce(addTotals, emptyTotals());
+                  return { a: pick(adsCur), ap: pick(adsPrev), s: pick(seoCur), spv: pick(seoPrev), g: pick(gaCur), gp: pick(gaPrev) };
+                };
+                const total = many ? (() => {
+                  const { a, ap, s, spv, g, gp } = rowsFor(group.businesses.map((b) => b.id));
+                  const ecom = group.businesses.every(isEcommerce);
+                  const results = ecom ? a.purchases : a.leads, oldResults = ecom ? ap.purchases : ap.leads, currency = group.businesses[0].currency;
+                  return <tr key={`group:${group.name}`} className="bg-slate-50/70">
+                    <td className="font-semibold">{group.name} <span className="ml-1 text-[10px] font-normal text-slate-400">{group.businesses.length} businesses</span></td>
+                    <td className="text-right tabular-nums font-medium">{money(a.spend, currency)} <Delta cur={a.spend} prev={ap.spend} /></td>
+                    <td className="text-right tabular-nums font-medium">{num(results, 1)} <span className="text-[10px] text-slate-400">{ecom ? "purchases" : "leads / conv."}</span> <Delta cur={results} prev={oldResults} /></td>
+                    <td className="text-right tabular-nums font-medium">{results ? money(a.spend/results, currency) : "—"}</td>
+                    <td className="text-right tabular-nums font-medium">{num(s.clicks)} <Delta cur={s.clicks} prev={spv.clicks} /></td>
+                    <td className="text-right tabular-nums font-medium">{num(g.sessions)} <Delta cur={g.sessions} prev={gp.sessions} /></td>
+                    <td></td>
+                  </tr>;
+                })() : null;
+                return [total, ...group.businesses.map((c) => {
+                const { a, ap, s, spv, g, gp } = rowsFor([c.id]);
                 const results = isEcommerce(c) ? a.purchases : a.leads;
                 const oldResults = isEcommerce(c) ? ap.purchases : ap.leads;
                 return (
                   <tr key={c.id} className="hover:bg-gray-50">
-                    <td><Link href={`/clients/${c.id}`} className="font-medium hover:text-indigo-600">{c.name}</Link></td>
+                    <td style={many ? { paddingLeft: "2.25rem" } : undefined}><Link href={`/clients/${c.id}`} className="font-medium hover:text-indigo-600">{c.name}</Link></td>
                     <td className="text-right tabular-nums">{money(a.spend, c.currency)} <Delta cur={a.spend} prev={ap.spend} /></td>
                     <td className="text-right tabular-nums">{num(results, 1)} <span className="text-[10px] text-slate-400">{isEcommerce(c)?"purchases":"leads / conv."}</span> <Delta cur={results} prev={oldResults} /></td>
                     <td className="text-right tabular-nums">{results ? money(a.spend/results, c.currency) : "—"}</td>
@@ -109,6 +126,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
                     <td className="text-right text-xs text-gray-500">{prettyDate(c.lastSyncedAt)}</td>
                   </tr>
                 );
+              })];
               })}
             </Table>
           </Card>}

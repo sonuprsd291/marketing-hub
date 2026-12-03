@@ -1,11 +1,12 @@
 import { Select } from "./select";
+import { clientOptionNodes } from "./client-options";
 import { SubmitButton } from "./client-widgets";
-import { ServiceTypeFields, LinksField } from "./task-widgets";
-import { TASK_PRIORITIES, TASK_STATUSES, RECURRENCES, fmtMinutes, taskLinks, type TaskLink } from "@/lib/task-rules";
+import { ServiceTypeFields, LinksField, RepeatField } from "./task-widgets";
+import { TASK_PRIORITIES, TASK_STATUSES, fmtMinutes, taskLinks, repeatChoice, type TaskLink } from "@/lib/task-rules";
 import { ExternalLink } from "lucide-react";
 import type { Task } from "@/lib/db";
 
-type Opt = { id: string; name: string };
+type Opt = { id: string; name: string; clientGroup?: string | null };
 /** Fields shared by "Add task" and "Edit task". */
 export function TaskForm({ action, back, task, clients, members, clientId, me, submit }: {
   action: (fd: FormData) => void | Promise<void>; back: string; task?: Task; clients: Opt[]; members: Opt[]; clientId?: string | null; me: string; submit: string;
@@ -19,7 +20,7 @@ export function TaskForm({ action, back, task, clients, members, clientId, me, s
       <label className="block"><span className="label">Client</span>
         <Select name="clientId" className="input" defaultValue={t ? t.clientId ?? "" : clientId ?? ""} searchable>
           <option value="">Internal (no client)</option>
-          {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          {clientOptionNodes(clients)}
         </Select>
       </label>
       <ServiceTypeFields service={t?.service} type={t?.type ?? ""} />
@@ -29,7 +30,7 @@ export function TaskForm({ action, back, task, clients, members, clientId, me, s
           {members.map((m) => <option key={m.id} value={m.id}>{m.name}{m.id === me ? " (me)" : ""}</option>)}
         </Select>
       </label>
-      <label className="block"><span className="label">Due date</span><input type="date" name="dueDate" className="input" defaultValue={t?.dueDate ?? ""} /></label>
+      <label className="block"><span className="label">{t && t.recurrence !== "none" ? "Next due" : "Due date"}</span><input type="date" name="dueDate" className="input" defaultValue={t?.dueDate ?? ""} /></label>
       <label className="block"><span className="label">Priority</span>
         <Select name="priority" className="input" defaultValue={t?.priority ?? "normal"}>{TASK_PRIORITIES.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</Select>
       </label>
@@ -37,13 +38,12 @@ export function TaskForm({ action, back, task, clients, members, clientId, me, s
         <Select name="status" className="input" defaultValue="todo">{TASK_STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</Select>
       </label>}
       <label className="block"><span className="label">Time estimate</span><input name="estimate" className="input" defaultValue={t?.estimateMinutes ? fmtMinutes(t.estimateMinutes) : ""} placeholder="e.g. 2h or 45m" /></label>
-      <label className="block"><span className="label">Repeats</span>
-        <Select name="recurrence" className="input" defaultValue={t?.recurrence ?? "none"}>{RECURRENCES.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</Select>
-      </label>
+      <RepeatField {...(t ? repeatChoice(t) : {})} />
     </div>
     <label className="block"><span className="label">Details / brief</span><textarea name="description" rows={t ? 5 : 3} maxLength={5000} className="input" defaultValue={t?.description ?? ""} placeholder="What needs doing, links to the brief, references…" /></label>
     <LinksField links={t ? taskLinks(t) : []} />
-    <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="clientVisible" defaultChecked={t ? t.clientVisible : true} /> Show in the client&apos;s report when done</label>
+    <input type="hidden" name="clientVisible" value="" />
+    <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="clientVisible" value="on" defaultChecked={t ? t.clientVisible : true} /> Show in the client&apos;s report</label>
     <div className="flex flex-wrap gap-2">
       <SubmitButton className="btn-primary" pendingText="Saving…">{submit}</SubmitButton>
       {!t && <SubmitButton className="btn" name="open" value="1">{submit} and open</SubmitButton>}

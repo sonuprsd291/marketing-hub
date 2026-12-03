@@ -93,7 +93,7 @@ export async function deliverEditorial(entry:EditorialEntry){
  const [claimed]=await db.update(editorialEntries).set({status:'delivering',updatedAt:new Date()}).where(and(eq(editorialEntries.id,entry.id),eq(editorialEntries.clientId,entry.clientId),eq(editorialEntries.status,'scheduled'))).returning();
  if(!claimed)return false;
  try{
- const result=await sendArticle(claimed.clientId,claimed.provider!,{title:claimed.title,html:articleToHtml(claimed.article),summary:String(claimed.data.metaDescription??''),tags:claimed.keywords,publish:claimed.data.autoPublish===true,blogId:claimed.blogId??undefined,brief:claimed.brief,duplicateReview:review});
+ const result=await sendArticle(claimed.clientId,claimed.provider!,{title:claimed.title,html:articleToHtml(claimed.article),summary:String(claimed.data.metaDescription??''),seoTitle:String(claimed.data.seoTitle??''),metaDescription:String(claimed.data.metaDescription??''),slug:String(claimed.data.slug??''),tags:claimed.keywords,publish:claimed.data.autoPublish===true,blogId:claimed.blogId??undefined,brief:claimed.brief,duplicateReview:review});
  await db.update(editorialEntries).set({status:'delivered',error:null,data:{...claimed.data,remote:{...result,provider:claimed.provider,at:new Date().toISOString()}},updatedAt:new Date()}).where(eq(editorialEntries.id,claimed.id));
  return true;
  }catch{

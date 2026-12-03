@@ -73,8 +73,8 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   .stat-card:hover,.hub-card:hover{transform:none}
   a.stat-card:active,.task-card:active,.portfolio-card:active,.disclosure>summary:active{transform:scale(.985);transition:transform 80ms}
   /* Kanban: swipe column by column */
-  .task-board{scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin-inline:-14px;padding-inline:14px;scroll-padding-inline:14px}
-  .task-board::-webkit-scrollbar{display:none}
+  .task-board-wrap{scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin-inline:-14px;padding-inline:14px;scroll-padding-inline:14px}
+  .task-board-wrap::-webkit-scrollbar{display:none}
   .task-column{scroll-snap-align:start}
 }
 
@@ -113,9 +113,6 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   .hub-main .border-b.overflow-x-auto>a{padding-block:10px}
 
   /* Tasks */
-  .task-chips{flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none;margin-inline:-14px;padding-inline:14px}
-  .task-chips::-webkit-scrollbar{display:none}
-  .task-chip{padding:7px 13px;font-size:13px}
   .task-board{grid-template-columns:repeat(4,84vw)!important}
   .task-add>.task-quick{padding:14px;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px}
   .task-add>.task-quick>label:has(input[name=title]),.task-add>.task-quick>button{grid-column:1/-1}

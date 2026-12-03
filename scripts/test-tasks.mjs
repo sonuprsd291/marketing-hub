@@ -15,11 +15,12 @@ test("time entries accept the ways people type durations", () => {
   assert.equal(fmtMinutes(0), "0h");
 });
 
-test("repeating tasks get the next due date", () => {
-  assert.equal(nextDue("2026-11-03", "weekly", "2026-11-05"), "2026-11-10");
-  assert.equal(nextDue("2026-01-31", "monthly", "2026-02-01"), "2026-02-28");
-  assert.equal(nextDue(null, "monthly", "2026-11-05"), "2026-12-05");
-  assert.equal(nextDue("2026-11-03", "none", "2026-11-05"), null);
+test("repeating tasks move on to the next scheduled day once work is logged", () => {
+  // 2026-11-03 is a Tuesday
+  assert.equal(nextDue({ dueDate: "2026-11-03", recurrence: "weekly", repeatDays: [] }, "2026-11-05"), "2026-11-10");
+  assert.equal(nextDue({ dueDate: "2026-01-31", recurrence: "monthly", repeatDays: [] }, "2026-02-01"), "2026-02-28");
+  assert.equal(nextDue({ dueDate: null, recurrence: "monthly", repeatDays: [] }, "2026-11-05"), "2026-12-05");
+  assert.equal(nextDue({ dueDate: "2026-11-03", recurrence: "none", repeatDays: [] }, "2026-11-05"), null);
 });
 
 test("overdue and on-time rules", () => {

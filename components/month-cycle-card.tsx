@@ -1,4 +1,5 @@
 import Link from "@/components/client-link";
+import { BusinessName } from "./client-options";
 import { Check, ArrowRight, CalendarCheck2 } from "lucide-react";
 import { monthStatus } from "@/lib/month";
 import { cycleProgress, packsForServices, type CycleStep } from "@/lib/month-cycle";
@@ -27,7 +28,7 @@ export async function MonthCycleCard({ client, here }: { client: Client; here: s
   const people = members.filter((m) => m.active);
   const action = (s: CycleStep) => {
     if (s.key === "plan") return s.state === "done" ? <Link href={`/tasks${q}&view=list`} className="cycle-link">See the plan <ArrowRight size={13} /></Link> : null;
-    if (s.key === "work") return s.state === "todo" ? null : <Link href={`/tasks${q}${input.overdue ? "&due=overdue&view=list" : ""}`} className="cycle-link">{input.overdue ? "See overdue" : "Open tasks"} <ArrowRight size={13} /></Link>;
+    if (s.key === "work") return s.state === "todo" ? null : <Link href={`/tasks${q}${input.overdue ? "&show=overdue&view=list" : ""}`} className="cycle-link">{input.overdue ? "See overdue" : "Open tasks"} <ArrowRight size={13} /></Link>;
     if (s.key === "approve") return s.state === "done" ? null : <Link href={`/inbox${q}`} className="cycle-link">Review now <ArrowRight size={13} /></Link>;
     if (input.report === "sent") return <Link href={`/reports${q}&status=sent`} className="cycle-link">View report <ArrowRight size={13} /></Link>;
     if (input.report) return <Link href={`/reports${q}&status=${input.report}`} className="cycle-link">{input.report === "draft" ? "Check and send" : "See what failed"} <ArrowRight size={13} /></Link>;
@@ -64,7 +65,7 @@ export async function MonthCycleCard({ client, here }: { client: Client; here: s
 }
 
 /** Home, all clients: whose month is on track and whose isn't, one row per client. */
-export async function MonthBoard({ clients }: { clients: { id: string; name: string }[] }) {
+export async function MonthBoard({ clients }: { clients: { id: string; name: string; clientGroup?: string | null }[] }) {
   if (!clients.length) return null;
   const status = await monthStatus(clients.map((c) => c.id));
   const rows = clients.map((c) => ({ c, steps: status.steps(c.id) })).sort((a, b) => cycleProgress(a.steps) - cycleProgress(b.steps));
@@ -73,7 +74,7 @@ export async function MonthBoard({ clients }: { clients: { id: string; name: str
     <div className="month-board-table" role="table" aria-label={`${status.monthName} progress by client`}>
       <div className="month-board-row is-head" role="row"><span role="columnheader">Client</span><span role="columnheader">Plan</span><span role="columnheader">Work</span><span role="columnheader">Approvals</span><span role="columnheader">{status.reportMonth} report</span></div>
       {rows.map(({ c, steps }) => <Link key={c.id} href={`/clients/${c.id}`} className="month-board-row" role="row">
-        <span className="month-board-client" role="cell"><strong>{c.name}</strong><small>{cycleProgress(steps)}% done</small></span>
+        <span className="month-board-client" role="cell"><strong><BusinessName name={c.name} client={c.clientGroup} /></strong><small>{cycleProgress(steps)}% done</small></span>
         {steps.map((s) => <span key={s.key} role="cell" className={`month-board-cell is-${s.state}${s.late ? " is-late" : ""}`} title={`${s.label}: ${s.text}`}><i aria-hidden="true" />{s.short}</span>)}
       </Link>)}
     </div>
