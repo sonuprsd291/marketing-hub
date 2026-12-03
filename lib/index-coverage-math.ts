@@ -1,0 +1,111 @@
+/** Index coverage rules: turns Google URL Inspection results into Indexed / Not indexed with a plain-English reason. Pure (no server imports). */
+
+export type IndexState = "indexed" | "not_indexed" | "unchecked" | "error";
+export type Inspection = { verdict: string; coverage: string; robots: string; indexing: string; fetch: string; googleCanonical: string; userCanonical: string };
+
+/** Reason groups, in the order they are shown (worst first). */
+export const REASONS = {
+  noindex: { label: "Blocked by noindex", advice: "The page tells Google not to index it (meta robots or X-Robots-Tag). Remove noindex if the page should rank, or drop it from the sitemap." },
+  robots: { label: "Blocked by robots.txt", advice: "robots.txt stops Google crawling it. Allow the path in robots.txt, or remove the page from the sitemap." },
+  not_found: { label: "Page not found (404 / soft 404)", advice: "The page is gone or looks empty. Restore it, redirect it to the closest page, or remove it from the sitemap." },
+  server_error: { label: "Server error (5xx)", advice: "Google got a server error. Check hosting, caching and firewall rules, then request indexing again." },
+  access: { label: "Access blocked (401 / 403)", advice: "Google was refused access. Check login walls, security plugins and firewall/CDN bot rules." },
+  redirect: { label: "Redirects", advice: "The sitemap lists an address that redirects. Put the final address in the sitemap instead." },
+  duplicate: { label: "Duplicate / other canonical", advice: "Google treats this as a copy of another page. Make the content unique, or point the canonical at the main page and remove this one from the sitemap." },
+  crawled: { label: "Crawled, not indexed", advice: "Google read the page but chose not to index it, usually thin or similar content. Improve the content and add internal links from strong pages." },
+  discovered: { label: "Found, not crawled yet", advice: "Google knows the address but has not crawled it. Add internal links and keep the sitemap fresh; large sites can wait weeks." },
+  unknown: { label: "Unknown to Google", advice: "Google has never seen this address. Make sure the sitemap is submitted in Search Console and link to the page from other pages." },
+  bing_unknown: { label: "Not in Bing yet", advice: "Bing has no record of this address. Submit the sitemap in Bing Webmaster and send the URL to Bing (Technical SEO → Resubmit to Bing)." },
+  other: { label: "Other", advice: "See the Google status for details, then use URL Inspection in Search Console." },
+  indexed: { label: "Indexed", advice: "In the search engine's index and can appear in search results." },
+  indexed_warning: { label: "Indexed, with a warning", advice: "Indexed, but robots.txt blocks crawling or Google picked a different canonical. Check it." },
+} as const;
+export type Reason = keyof typeof REASONS;
+
+/** Indexed or not, and why. Google's verdict PASS means indexed; FAIL / NEUTRAL means not indexed. */
+export function classify(r: Inspection): { state: IndexState; reason: Reason } {
+  const cov = r.coverage.toLowerCase();
+  const indexed = r.verdict === "PASS" || (/indexed/.test(cov) && !/not indexed/.test(cov));
+  if (indexed) {
+    const warn = /blocked by robots/.test(cov) || (r.googleCanonical && r.userCanonical && r.googleCanonical !== r.userCanonical);
+    return { state: "indexed", reason: warn ? "indexed_warning" : "indexed" };
+  }
+  const fetch = r.fetch.toUpperCase(), idx = r.indexing.toUpperCase(), robots = r.robots.toUpperCase();
+  let reason: Reason = "other";
+  if (/noindex/.test(cov) || idx.startsWith("BLOCKED_BY_META_TAG") || idx.startsWith("BLOCKED_BY_HTTP_HEADER")) reason = "noindex";
+  else if (/robots\.txt/.test(cov) || robots === "DISALLOWED" || fetch === "BLOCKED_ROBOTS_TXT") reason = "robots";
+  else if (/404|not found/.test(cov) || fetch === "NOT_FOUND" || fetch === "SOFT_404") reason = "not_found";
+  else if (/5xx|server error/.test(cov) || fetch === "SERVER_ERROR") reason = "server_error";
+  else if (/401|403|unauthori[sz]ed|forbidden/.test(cov) || fetch === "ACCESS_DENIED" || fetch === "ACCESS_FORBIDDEN") reason = "access";
+  else if (/redirect/.test(cov) || fetch === "REDIRECT_ERROR") reason = "redirect";
+  else if (/duplicate|canonical|alternate/.test(cov)) reason = "duplicate";
+  else if (/crawled/.test(cov)) reason = "crawled";
+  else if (/discovered/.test(cov)) reason = "discovered";
+  else if (/unknown/.test(cov)) reason = "unknown";
+  return { state: "not_indexed", reason };
+}
+
+type Due = { url: string; state: string; checkedAt: Date | null };
+const DAY = 864e5;
+/** How long a result stays fresh: not-indexed pages are rechecked sooner than indexed ones. */
+export const RECHECK_DAYS: Record<string, number> = { unchecked: 0, error: 1, not_indexed: 3, indexed: 14 };
+/** Pages to inspect next: never-checked first, then the stalest results that are due. */
+export function pickDue<T extends Due>(rows: T[], now: Date, limit: number): T[] {
+  const rank = (s: string) => (s === "unchecked" ? 0 : s === "not_indexed" ? 1 : s === "error" ? 2 : 3);
+  return rows
+    .filter((r) => !r.checkedAt || now.getTime() - r.checkedAt.getTime() >= (RECHECK_DAYS[r.state] ?? 7) * DAY)
+    .sort((a, b) => rank(a.state) - rank(b.state) || (a.checkedAt?.getTime() ?? 0) - (b.checkedAt?.getTime() ?? 0) || a.url.localeCompare(b.url))
+    .slice(0, Math.max(0, limit));
+}
+
+/** URL Inspection allows about 2,000 checks a day per site; stay under it. */
+export const DAILY_QUOTA = 1800;
+/** Bing Webmaster throttles heavy API use; keep URL checks modest per site per day. */
+export const BING_DAILY_QUOTA = 1000;
+export const quotaLeft = (checkedLast24h: number, quota = DAILY_QUOTA) => Math.max(0, quota - checkedLast24h);
+
+/** Errors that mean "stop this run" (quota, permissions) rather than "this one page failed". */
+export const isFatal = (message: string) => /quota|rate limit|too many|429|permission|forbidden|insufficient|unauthori[sz]ed|reconnect|not connected|invalid_grant|throttl|invalidapikey|notauthorized|api key/i.test(message);
+
+export type Summary = { total: number; indexed: number; notIndexed: number; unchecked: number; errors: number; percent: number | null; reasons: { reason: Reason; count: number }[] };
+export function summarize(rows: { state: string; reason: string }[]): Summary {
+  const n = (s: string) => rows.filter((r) => r.state === s).length;
+  const indexed = n("indexed"), notIndexed = n("not_indexed"), counts = new Map<Reason, number>();
+  for (const r of rows) if (r.state === "indexed" || r.state === "not_indexed") counts.set(r.reason as Reason, (counts.get(r.reason as Reason) ?? 0) + 1);
+  const order = Object.keys(REASONS) as Reason[];
+  return {
+    total: rows.length, indexed, notIndexed, unchecked: n("unchecked"), errors: n("error"),
+    percent: indexed + notIndexed ? Math.round((indexed / (indexed + notIndexed)) * 1000) / 10 : null,
+    reasons: [...counts].map(([reason, count]) => ({ reason, count })).sort((a, b) => order.indexOf(a.reason) - order.indexOf(b.reason)),
+  };
+}
+
+/** Whether Search Console can inspect this URL under the property ("sc-domain:a.com" covers every subdomain; URL-prefix properties cover their prefix). */
+export function inProperty(url: string, siteUrl: string) {
+  try {
+    const u = new URL(url);
+    if (siteUrl.startsWith("sc-domain:")) { const d = siteUrl.slice(10).toLowerCase(); return u.hostname === d || u.hostname.endsWith("." + d); }
+    return u.href.startsWith(siteUrl.endsWith("/") ? siteUrl : siteUrl + "/");
+  } catch { return false; }
+}
+
+/** Bing (GetUrlInfo): what Bing's index holds for one URL. found=false when Bing has no record of it. */
+export type BingInfo = { found: boolean; http: number; discovered: Date | null; crawled: Date | null };
+/** Bing has no "indexed" verdict like Google; a URL Bing has crawled with a 2xx answer is treated as in Bing's index. */
+export function classifyBing(b: BingInfo): { state: IndexState; reason: Reason } {
+  if (!b.found || (!b.discovered && !b.crawled)) return { state: "not_indexed", reason: "bing_unknown" };
+  if (b.http === 404 || b.http === 410) return { state: "not_indexed", reason: "not_found" };
+  if (b.http >= 500) return { state: "not_indexed", reason: "server_error" };
+  if (b.http === 401 || b.http === 403) return { state: "not_indexed", reason: "access" };
+  if (b.http >= 300 && b.http < 400) return { state: "not_indexed", reason: "redirect" };
+  if (b.http >= 400) return { state: "not_indexed", reason: "other" };
+  if (!b.crawled) return { state: "not_indexed", reason: "discovered" };
+  return { state: "indexed", reason: "indexed" };
+}
+/** Bing's .NET dates: "/Date(ms)/"; DateTime.MinValue (year 1) means "never". */
+export function bingWhen(v: unknown): Date | null {
+  const ms = /\/Date\((-?\d+)/.exec(String(v ?? ""))?.[1];
+  if (!ms) return null;
+  const d = new Date(Number(ms));
+  return d.getUTCFullYear() < 1990 ? null : d;
+}

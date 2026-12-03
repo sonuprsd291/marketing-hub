@@ -284,6 +284,40 @@ export const seoIssues = pgTable(
 );
 export type SeoIssue = typeof seoIssues.$inferSelect;
 
+// Google index status of every sitemap page (URL Inspection API). No PII: page addresses only.
+export const indexStatus = pgTable(
+  "index_status",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    inSitemap: boolean("in_sitemap").notNull().default(true),
+    state: text("state").notNull().default("unchecked"), // indexed | not_indexed | unchecked | error
+    reason: text("reason").notNull().default(""),
+    verdict: text("verdict").notNull().default(""),
+    coverage: text("coverage").notNull().default(""),
+    robots: text("robots").notNull().default(""),
+    indexing: text("indexing").notNull().default(""),
+    fetchState: text("fetch_state").notNull().default(""),
+    googleCanonical: text("google_canonical").notNull().default(""),
+    userCanonical: text("user_canonical").notNull().default(""),
+    lastCrawl: timestamp("last_crawl", { withTimezone: true }),
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+    // Bing Webmaster (GetUrlInfo): same states and reasons as Google.
+    bingState: text("bing_state").notNull().default("unchecked"),
+    bingReason: text("bing_reason").notNull().default(""),
+    bingHttp: integer("bing_http"),
+    bingNote: text("bing_note").notNull().default(""),
+    bingDiscovered: timestamp("bing_discovered", { withTimezone: true }),
+    bingCrawl: timestamp("bing_crawl", { withTimezone: true }),
+    bingCheckedAt: timestamp("bing_checked_at", { withTimezone: true }),
+    firstSeen: timestamp("first_seen", { withTimezone: true }).notNull().defaultNow(),
+    lastSeen: timestamp("last_seen", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("index_status_uniq").on(t.clientId, t.url), index("index_status_client_state").on(t.clientId, t.state)],
+);
+export type IndexStatus = typeof indexStatus.$inferSelect;
+
 // ─── Alerts ─────────────────────────────────────────────
 export const alerts = pgTable(
   "alerts",

@@ -20,6 +20,7 @@ const KEYWORDS: Record<string, string> = {
   "/seo/ctr-rewriter": "title meta description snippet ctr",
   "/seo/content-refresh": "update page rewrite refresh",
   "/seo/technical": "crawl audit errors sitemap bing scan",
+  "/seo/indexing": "index coverage indexed not indexed sitemap pages google inspection excluded",
   "/seo/gmb": "google business profile gbp local maps",
   "/seo/changes": "history rollback undo results live",
   "/ads/ad-copy": "write ads headlines creative",

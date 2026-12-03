@@ -4,6 +4,7 @@ import {PageImprover} from "@/components/page-improver";
 import {InternalLinks} from "@/components/internal-links";
 import {ProductSeo} from "@/components/product-seo";
 import {TechnicalSeo} from "@/components/technical-seo";
+import {IndexCoverage} from "@/components/index-coverage";
 import {MissingImages} from "@/components/missing-images";
 import {OnpageChanges} from "@/components/onpage-page";
 import {ApprovalsView} from "@/components/approvals-view";
@@ -23,6 +24,7 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  if(section==="products")return <ProductSeo searchParams={searchParams}/>;
  if(section==="article-drafting")return <ArticleWorkspace searchParams={searchParams}/>;
  if(section==="technical")return <TechnicalSeo searchParams={searchParams}/>;
+ if(section==="indexing")return <IndexCoverage searchParams={searchParams}/>;
  if(section==="missing-images")return <MissingImages searchParams={searchParams}/>;
  if(section==="changes")return <OnpageChanges searchParams={searchParams}/>;
  if(section==="approvals")return <ApprovalsView searchParams={searchParams}/>;

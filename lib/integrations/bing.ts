@@ -63,3 +63,7 @@ export async function bingSubmitQuota(apiKey: string, siteUrl: string): Promise<
   const r = (await call(apiKey, "GetUrlSubmissionQuota", { siteUrl }))[0] as Raw | undefined;
   return { daily: num(r?.DailyQuota), monthly: num(r?.MonthlyQuota) };
 }
+/** One URL's record in Bing's index (GetUrlInfo). Null when Bing has no record of it. */
+export async function bingUrlInfo(apiKey: string, siteUrl: string, url: string): Promise<Raw | null> {
+  return (await call(apiKey, "GetUrlInfo", { siteUrl, url }))[0] ?? null;
+}
