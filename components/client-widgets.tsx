@@ -9,7 +9,7 @@ import { useAllowed } from "./permissions";
 import type { Permission } from "@/lib/permissions";
 import { useFormStatus } from "react-dom";
 import { clientSwitchHref } from "@/lib/client-scope";
-import { groupByClient } from "@/lib/client-groups";
+import { ClientOptions } from "./client-options";
 import { setActiveClient } from "@/app/(app)/actions";
 import {
   LayoutDashboard,
@@ -115,8 +115,6 @@ export function SubmitButton({
 }
 
 export function ClientSwitcher({ clients, selected, compact = false }: { clients: { id: string; name: string; clientGroup?: string | null }[]; selected: string | null; compact?: boolean }) {
-  // Businesses sit under the client that owns them; a client with one business is listed on its own.
-  const groups = groupByClient(clients);
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
@@ -155,9 +153,7 @@ export function ClientSwitcher({ clients, selected, compact = false }: { clients
           className="w-full appearance-none rounded-lg border border-white/10 bg-white/5 py-2 pl-3 pr-8 text-sm font-medium text-white outline-none hover:bg-white/10 focus:border-indigo-400 disabled:opacity-60"
         >
           <option value="" className="text-gray-900">All clients</option>
-          {groups.map((g) => g.businesses.length > 1
-            ? <optgroup key={g.name} label={g.name}>{g.businesses.map((c) => <option key={c.id} value={c.id} className="text-gray-900">{c.name}</option>)}</optgroup>
-            : g.businesses.map((c) => <option key={c.id} value={c.id} className="text-gray-900">{c.name}</option>))}
+          <ClientOptions options={clients} />
         </Select>
 
       </div>

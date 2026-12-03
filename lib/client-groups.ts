@@ -29,3 +29,15 @@ export function groupByClient<T extends { name: string; clientGroup?: string | n
 export function clientNames(list: { name: string; clientGroup?: string | null }[]): string[] {
   return groupByClient(list).map((g) => g.name);
 }
+
+/** The business that stands for the whole client: the one named after the client, else the first A–Z. Reports for a multi-business client are stored on it. */
+export function leadOf<T extends { name: string; clientGroup?: string | null }>(businesses: T[]): T {
+  const [first] = [...businesses].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  return businesses.find((b) => clientOf(b).toLowerCase() === b.name.trim().toLowerCase()) ?? first;
+}
+
+/** Every business of the same client as `b` (including `b`), A–Z. */
+export function siblingsOf<T extends { name: string; clientGroup?: string | null }>(list: T[], b: T): T[] {
+  const key = clientOf(b).toLowerCase();
+  return groupByClient(list).find((g) => g.name.toLowerCase() === key)?.businesses ?? [b];
+}
