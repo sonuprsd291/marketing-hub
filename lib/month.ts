@@ -18,8 +18,8 @@ export async function monthStatus(ids: string[]) {
   const [work, ever, inbox, reps] = await Promise.all([
     db.select({
       clientId: tasks.clientId,
-      planned: sql<number>`count(*)::int`,
-      done: sql<number>`count(*) filter (where ${tasks.status} = 'done')::int`,
+      planned: sql<number>`count(*) filter (where ${tasks.recurrence} = 'none')::int`,
+      done: sql<number>`count(*) filter (where ${tasks.status} = 'done' and ${tasks.recurrence} = 'none')::int`,
       overdue: sql<number>`count(*) filter (where ${inArray(tasks.status, OPEN_STATUSES)} and ${tasks.dueDate} < ${today})::int`,
     }).from(tasks).where(and(inArray(tasks.clientId, scope), ne(tasks.status, "cancelled"), sql`${tasks.dueDate} between ${month.start} and ${month.end}`)).groupBy(tasks.clientId),
     db.select({ clientId: tasks.clientId, n: sql<number>`count(*)::int` }).from(tasks).where(inArray(tasks.clientId, scope)).groupBy(tasks.clientId),

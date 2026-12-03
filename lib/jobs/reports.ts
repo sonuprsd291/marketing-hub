@@ -174,7 +174,7 @@ export function kpiLines(d: ReportData): string[] {
     }
   }
   if (d.social.published) lines.push(`Social: ${d.social.published} posts published.`);
-  if (d.workDone) lines.push(`Agency work completed this period: ${d.workDone.done} tasks (${d.workDone.byService.map((s) => `${s.label} ${s.n}`).join(", ")})${d.workDone.items.length ? `, e.g. ${d.workDone.items.slice(0, 5).map((i) => i.title).join("; ")}` : ""}; ${d.workDone.inProgress} in progress.`);
+  if (d.workDone) lines.push(`Agency work completed this period: ${d.workDone.done} tasks (${d.workDone.byService.map((s) => `${s.label} ${s.n}`).join(", ")})${d.workDone.items.length ? `, e.g. ${d.workDone.items.slice(0, 5).map((i) => i.title).join("; ")}` : ""}; ${d.workDone.inProgress} in progress.${d.workDone.ongoing?.length ? ` Ongoing work: ${d.workDone.ongoing.map((o) => `${o.title} (${o.service}) on ${o.days} day${o.days === 1 ? "" : "s"}${o.links.length ? `, ${o.links.length} links` : ""}`).join("; ")}.` : ""}`);
   const dayAlerts = d.alerts.filter((a) => !/\bCTR\b/i.test(a.message));
   if (dayAlerts.length) lines.push(`Single-day automated checks flagged (daily figures, not weekly totals, so they may differ from the totals above): ${dayAlerts.map((a) => a.message).join(" | ")}`);
   return lines;

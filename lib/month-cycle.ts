@@ -26,7 +26,7 @@ export function monthCycle(i: CycleInput): CycleStep[] {
     : { key: "plan", label: "Plan", state: "now", text: `No work planned for ${i.month} yet`, short: "Not planned" };
   const work: CycleStep = !i.planned
     ? { key: "work", label: "Work", state: "todo", text: "Starts once the month is planned", short: "—" }
-    : i.done >= i.planned
+    : i.done >= i.planned && !i.overdue
       ? { key: "work", label: "Work", state: "done", text: `All ${i.planned} done`, short: "All done" }
       : { key: "work", label: "Work", state: "now", text: `${i.done} of ${i.planned} done${i.overdue ? ` · ${i.overdue} overdue` : ""}`, short: i.overdue ? `${i.overdue} overdue` : `${i.done} of ${i.planned} done`, late: i.overdue > 0 };
   const approve: CycleStep = i.waiting

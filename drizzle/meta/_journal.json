@@ -169,6 +169,13 @@
       "when": 1796132685657,
       "tag": "0023_groovy_kronos",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796276427095,
+      "tag": "0024_task_repeats_work_log",
+      "breakpoints": true
     }
   ]
 }
