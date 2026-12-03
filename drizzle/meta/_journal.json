@@ -204,6 +204,13 @@
       "when": 1796295741748,
       "tag": "0028_index_status_bing",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796322798463,
+      "tag": "0029_sitemap_files",
+      "breakpoints": true
     }
   ]
 }

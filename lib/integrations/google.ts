@@ -137,10 +137,10 @@ export async function gscInspect(siteUrl: string, url: string): Promise<GscInspe
   const x = r.inspectionResult?.indexStatusResult ?? {};
   return { verdict: x.verdict ?? "", coverage: x.coverageState ?? "", robots: x.robotsTxtState ?? "", indexing: x.indexingState ?? "", fetch: x.pageFetchState ?? "", googleCanonical: x.googleCanonical ?? "", userCanonical: x.userCanonical ?? "", lastCrawl: x.lastCrawlTime ?? "" };
 }
-export type GscSitemap = { path: string; errors: number; warnings: number; pending: boolean; lastDownloaded: string };
+export type GscSitemap = { path: string; errors: number; warnings: number; pending: boolean; lastDownloaded: string; lastSubmitted: string; isIndex: boolean; submittedUrls: number };
 export async function gscSitemaps(siteUrl: string): Promise<GscSitemap[]> {
-  const r = await gget<{ sitemap?: { path: string; errors?: string; warnings?: string; isPending?: boolean; lastDownloaded?: string }[] }>("search-console", `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(siteUrl)}/sitemaps`);
-  return (r.sitemap ?? []).map((s) => ({ path: s.path, errors: Number(s.errors ?? 0), warnings: Number(s.warnings ?? 0), pending: Boolean(s.isPending), lastDownloaded: s.lastDownloaded ?? "" }));
+  const r = await gget<{ sitemap?: { path: string; errors?: string; warnings?: string; isPending?: boolean; lastDownloaded?: string; lastSubmitted?: string; isSitemapsIndex?: boolean; contents?: { submitted?: string }[] }[] }>("search-console", `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(siteUrl)}/sitemaps`);
+  return (r.sitemap ?? []).map((s) => ({ path: s.path, errors: Number(s.errors ?? 0), warnings: Number(s.warnings ?? 0), pending: Boolean(s.isPending), lastDownloaded: s.lastDownloaded ?? "", lastSubmitted: s.lastSubmitted ?? "", isIndex: Boolean(s.isSitemapsIndex), submittedUrls: (s.contents ?? []).reduce((n, x) => n + (Number(x.submitted) || 0), 0) }));
 }
 /** Needs the write scope. Accounts connected before this feature must reconnect Google once. */
 export async function gscSubmitSitemap(siteUrl: string, sitemapUrl: string) {

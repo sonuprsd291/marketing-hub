@@ -1,12 +1,12 @@
 import "server-only";
-import { and, asc, eq, gte, isNotNull, sql } from "drizzle-orm";
-import { db, clients, indexStatus, type Client } from "./db";
-import { fetchSitemapUrls, sameSite } from "./sitemap";
-import { gscInspect } from "./integrations/google";
-import { bingSites, bingUrlInfo, matchSite, type BingSite } from "./integrations/bing";
+import { and, asc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
+import { db, clients, indexStatus, sitemapFiles, type Client } from "./db";
+import { readSitemapTree, sameSite } from "./sitemap";
+import { gscInspect, gscSitemaps, gscSubmitSitemap, type GscSitemap } from "./integrations/google";
+import { bingSites, bingUrlInfo, bingFeeds, bingSubmitFeed, matchSite, type BingSite, type BingFeed } from "./integrations/bing";
 import { ApiError } from "./integrations/http";
 import { getBingKey } from "./service-config";
-import { classify, classifyBing, bingWhen, pickDue, quotaLeft, isFatal, inProperty, DAILY_QUOTA, BING_DAILY_QUOTA } from "./index-coverage-math";
+import { classify, classifyBing, bingWhen, pickDue, quotaLeft, isFatal, inProperty, DAILY_QUOTA, BING_DAILY_QUOTA, familyOf } from "./index-coverage-math";
 
 /*
  * Index coverage: every page in the client's sitemap, checked one by one with Google (URL Inspection API) and
@@ -19,19 +19,62 @@ export type EngineRun = { checked: number; indexed: number; notIndexed: number; 
 export type CoverageRun = { sitemapPages: number; google: EngineRun | null; bing: EngineRun | null; notes: string[] };
 type Row = { id: string; url: string; state: string; checkedAt: Date | null };
 
-/** Saves the current sitemap list. Pages that left the sitemap are kept (marked) so their history stays. */
-export async function syncSitemapPages(c: Client): Promise<number> {
+/** Reads every sitemap file, saves each file's health with what Search Console and Bing say about it, and the pages it lists.
+ * Pages that left the sitemap are kept (marked) so their history stays. Returns the number of sitemap pages. */
+export async function syncSitemapPages(c: Client, bingCache?: { sites?: BingSite[] }): Promise<number> {
   if (!c.website) throw new Error("Add the client's website first.");
-  const urls = [...new Set((await fetchSitemapUrls(c.website, c.sitemapUrl).catch(() => [] as string[])).filter((u) => /^https?:\/\//.test(u) && sameSite(u, c.website!)))].slice(0, 5000);
-  if (!urls.length) return 0;
-  const now = new Date();
-  for (let i = 0; i < urls.length; i += 500) {
-    await db.insert(indexStatus).values(urls.slice(i, i + 500).map((url) => ({ clientId: c.id, url, inSitemap: true, lastSeen: now })))
-      .onConflictDoUpdate({ target: [indexStatus.clientId, indexStatus.url], set: { inSitemap: true, lastSeen: now } });
+  const [gMaps, bFeeds] = await Promise.all([
+    c.gscSiteUrl ? gscSitemaps(c.gscSiteUrl).catch(() => null) : Promise.resolve(null),
+    bingSiteFor(c, bingCache).then((b) => ("key" in b ? bingFeeds(b.key, b.site.url) : null)).catch(() => null),
+  ]);
+  const known = [...(gMaps ?? []).map((m) => m.path), ...(bFeeds ?? []).map((f) => f.url)];
+  const tree = await readSitemapTree(c.website, c.sitemapUrl, known);
+  const now = new Date(), norm = (u: string) => u.replace(/^http:/, "https:").replace(/\/$/, "").toLowerCase();
+  const gOf = (url: string): GscSitemap | undefined => gMaps?.find((m) => norm(m.path) === norm(url));
+  const bOf = (url: string): BingFeed | undefined => bFeeds?.find((f) => norm(f.url) === norm(url));
+  const files = tree.files.map((f) => {
+    const g = gOf(f.url), b = bOf(f.url);
+    return { clientId: c.id, url: f.url, parent: f.parent, kind: f.kind, http: f.http, pages: f.pages, children: f.children, bytes: Math.min(f.bytes, 2_000_000_000), error: f.error, checkedAt: now,
+      google: gMaps ? (g ? { submitted: true, lastRead: g.lastDownloaded || null, errors: g.errors, warnings: g.warnings, pending: g.pending, urls: g.submittedUrls } : { submitted: false, lastRead: null }) : null,
+      bing: bFeeds ? (b ? { submitted: true, lastRead: b.lastCrawled, status: b.status, urls: b.urlCount } : { submitted: false, lastRead: null }) : null };
+  });
+  // Sitemaps submitted in Search Console / Bing for this site but on another host are still worth showing.
+  for (const url of known) if (!files.some((f) => norm(f.url) === norm(url)) && sameSite(url, c.website)) {
+    const g = gOf(url), b = bOf(url);
+    files.push({ clientId: c.id, url, parent: "", kind: "error", http: 0, pages: 0, children: 0, bytes: 0, error: "Submitted to Google/Bing but couldn't be read here", checkedAt: now,
+      google: gMaps ? (g ? { submitted: true, lastRead: g.lastDownloaded || null, errors: g.errors, warnings: g.warnings, pending: g.pending, urls: g.submittedUrls } : { submitted: false, lastRead: null }) : null,
+      bing: bFeeds ? (b ? { submitted: true, lastRead: b.lastCrawled, status: b.status, urls: b.urlCount } : { submitted: false, lastRead: null }) : null });
+  }
+  if (files.length) {
+    await db.insert(sitemapFiles).values(files).onConflictDoUpdate({ target: [sitemapFiles.clientId, sitemapFiles.url], set: { parent: sql`excluded.parent`, kind: sql`excluded.kind`, http: sql`excluded.http`, pages: sql`excluded.pages`, children: sql`excluded.children`, bytes: sql`excluded.bytes`, error: sql`excluded.error`, google: sql`excluded.google`, bing: sql`excluded.bing`, checkedAt: now } });
+    await db.delete(sitemapFiles).where(and(eq(sitemapFiles.clientId, c.id), sql`${sitemapFiles.checkedAt} < ${now}`));
+  }
+  const pages = tree.pages.filter((p) => /^https?:\/\//.test(p.url) && sameSite(p.url, c.website!)).slice(0, 5000);
+  if (!pages.length) return 0;
+  for (let i = 0; i < pages.length; i += 500) {
+    await db.insert(indexStatus).values(pages.slice(i, i + 500).map((p) => ({ clientId: c.id, url: p.url, sitemap: p.sitemap, inSitemap: true, lastSeen: now })))
+      .onConflictDoUpdate({ target: [indexStatus.clientId, indexStatus.url], set: { inSitemap: true, sitemap: sql`excluded.sitemap`, lastSeen: now } });
   }
   // Every page still listed was just stamped with `now`; anything older has left the sitemap.
   await db.update(indexStatus).set({ inSitemap: false }).where(and(eq(indexStatus.clientId, c.id), eq(indexStatus.inSitemap, true), sql`${indexStatus.lastSeen} < ${now}`));
-  return urls.length;
+  return pages.length;
+}
+
+/** A sitemap file plus every sitemap listed under it (for sitemap indexes). */
+export async function sitemapFamily(clientId: string, url: string): Promise<string[]> {
+  const files = await db.select({ url: sitemapFiles.url, parent: sitemapFiles.parent }).from(sitemapFiles).where(eq(sitemapFiles.clientId, clientId));
+  return familyOf(files, url);
+}
+
+/** Submits one sitemap file to Search Console and Bing Webmaster (where connected). Changes nothing on the website. */
+export async function submitSitemapFile(c: Client, url: string): Promise<string[]> {
+  if (!c.website || !sameSite(url, c.website)) throw new Error("That sitemap isn't on this client's website.");
+  const out: string[] = [];
+  if (c.gscSiteUrl) { try { await gscSubmitSitemap(c.gscSiteUrl, url); out.push("Submitted to Google."); } catch (e) { out.push(`Google: ${clean(e)}`); } }
+  const b = await bingSiteFor(c).catch((e) => ({ why: clean(e) }));
+  if ("key" in b) { try { await bingSubmitFeed(b.key, b.site.url, url); out.push("Submitted to Bing."); } catch (e) { out.push(`Bing: ${clean(e)}`); } }
+  else out.push(`Bing: ${b.why}`);
+  return out;
 }
 
 const since = () => new Date(Date.now() - 864e5);
@@ -55,9 +98,9 @@ async function sweep(rows: Row[], due: Row[], concurrency: number, deadline: num
 const pick = (rows: Row[], only: string | undefined, limit: number) => only ? rows.filter((r) => r.state === only).slice(0, limit) : pickDue(rows, new Date(), limit);
 const dueCount = (rows: Row[], only: string | undefined) => only ? rows.filter((r) => r.state === only).length : pickDue(rows, new Date(), 1e6).length;
 
-async function runGoogle(c: Client, limit: number, deadline: number, only: string | undefined, notes: string[]): Promise<EngineRun> {
+async function runGoogle(c: Client, limit: number, deadline: number, only: string | undefined, notes: string[], sitemaps?: string[]): Promise<EngineRun> {
   const site = c.gscSiteUrl!;
-  const all = await db.select({ id: indexStatus.id, url: indexStatus.url, state: indexStatus.state, checkedAt: indexStatus.checkedAt }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), eq(indexStatus.inSitemap, true))).orderBy(asc(indexStatus.url));
+  const all = await db.select({ id: indexStatus.id, url: indexStatus.url, state: indexStatus.state, checkedAt: indexStatus.checkedAt }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), eq(indexStatus.inSitemap, true), sitemaps?.length ? inArray(indexStatus.sitemap, sitemaps) : undefined)).orderBy(asc(indexStatus.url));
   const rows = all.filter((r) => inProperty(r.url, site));
   if (rows.length < all.length) notes.push(`Google: ${all.length - rows.length} sitemap page${all.length - rows.length === 1 ? " is" : "s are"} outside the Search Console property (${site}) and can't be checked.`);
   const used = (await db.select({ n: sql<number>`count(*)::int` }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), isNotNull(indexStatus.checkedAt), gte(indexStatus.checkedAt, since()))))[0]?.n ?? 0;
@@ -75,8 +118,8 @@ async function runGoogle(c: Client, limit: number, deadline: number, only: strin
 /** Bing answers "not found" for URLs it has no record of; that means not in Bing's index, not a failed check. */
 const bingMissing = (e: unknown) => (e instanceof ApiError && e.status === 404) || /not ?found|does not exist|no data|unknown url/i.test(e instanceof Error ? e.message : "");
 
-async function runBing(c: Client, key: string, site: BingSite, limit: number, deadline: number, only: string | undefined, notes: string[]): Promise<EngineRun> {
-  const rows = await db.select({ id: indexStatus.id, url: indexStatus.url, state: indexStatus.bingState, checkedAt: indexStatus.bingCheckedAt }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), eq(indexStatus.inSitemap, true))).orderBy(asc(indexStatus.url));
+async function runBing(c: Client, key: string, site: BingSite, limit: number, deadline: number, only: string | undefined, notes: string[], sitemaps?: string[]): Promise<EngineRun> {
+  const rows = await db.select({ id: indexStatus.id, url: indexStatus.url, state: indexStatus.bingState, checkedAt: indexStatus.bingCheckedAt }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), eq(indexStatus.inSitemap, true), sitemaps?.length ? inArray(indexStatus.sitemap, sitemaps) : undefined)).orderBy(asc(indexStatus.url));
   const used = (await db.select({ n: sql<number>`count(*)::int` }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), isNotNull(indexStatus.bingCheckedAt), gte(indexStatus.bingCheckedAt, since()))))[0]?.n ?? 0;
   const allowed = quotaLeft(used, BING_DAILY_QUOTA);
   if (!allowed) notes.push("Bing: today's check limit for this site is used up. The rest is checked tomorrow.");
@@ -101,19 +144,19 @@ export async function bingSiteFor(c: Client, cache?: { sites?: BingSite[] }): Pr
 }
 
 /** Checks the pages that are due with Google and/or Bing (never-checked first). Stops on quota or permission errors, or when time runs out. */
-export async function checkIndexCoverage(c: Client, opts: { engines?: Engine[]; limit?: number; budgetMs?: number; only?: "not_indexed"; sync?: boolean; bingCache?: { sites?: BingSite[] } } = {}): Promise<CoverageRun> {
+export async function checkIndexCoverage(c: Client, opts: { engines?: Engine[]; limit?: number; budgetMs?: number; only?: "not_indexed"; sitemaps?: string[]; sync?: boolean; bingCache?: { sites?: BingSite[] } } = {}): Promise<CoverageRun> {
   const engines = opts.engines ?? ["google", "bing"], notes: string[] = [], deadline = Date.now() + (opts.budgetMs ?? 240_000), limit = opts.limit ?? 300;
   const bing = engines.includes("bing") ? await bingSiteFor(c, opts.bingCache).catch((e) => ({ why: `Bing: ${clean(e)}` })) : null;
   const google = engines.includes("google") && !!c.gscSiteUrl;
   if (engines.includes("google") && !c.gscSiteUrl) notes.push("Google: connect Search Console for this client first (Clients → edit).");
   if (bing && "why" in bing) notes.push(bing.why.startsWith("Bing") ? bing.why : `Bing: ${bing.why}`);
   if (!google && !(bing && "key" in bing)) throw new Error(notes.join(" ") || "Connect Search Console or Bing Webmaster first.");
-  const sitemapPages = opts.sync === false ? 0 : await syncSitemapPages(c);
+  const sitemapPages = opts.sync === false ? 0 : await syncSitemapPages(c, opts.bingCache);
   if (opts.sync !== false && !sitemapPages) notes.push("No sitemap pages found. Add the sitemap address on the client (Clients → edit), or check /sitemap.xml opens.");
   // Both engines run side by side; each has its own quota and time.
   const [g, b] = await Promise.all([
-    google ? runGoogle(c, limit, deadline, opts.only, notes) : null,
-    bing && "key" in bing ? runBing(c, bing.key, bing.site, limit, deadline, opts.only, notes) : null,
+    google ? runGoogle(c, limit, deadline, opts.only, notes, opts.sitemaps) : null,
+    bing && "key" in bing ? runBing(c, bing.key, bing.site, limit, deadline, opts.only, notes, opts.sitemaps) : null,
   ]);
   for (const [name, r] of [["Google", g], ["Bing", b]] as const) if (r?.stop) notes.push(`${name} stopped: ${r.stop}`);
   const left = Math.max(g?.left ?? 0, b?.left ?? 0);
