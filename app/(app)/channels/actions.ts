@@ -14,7 +14,7 @@ import { generateAdCopy, improveAdCopy, restoreAdCopy } from "@/lib/jobs/content
 import { getSetting, setSetting } from "@/lib/settings";
 import { applySeoToSite, undoSeoApply } from "@/lib/seo-publish";
 import { seoToolLink } from "@/lib/seo-tools";
-import { refreshCandidates } from "@/lib/refresh-candidates";
+import { refreshCandidates, pageEvidence } from "@/lib/refresh-candidates";
 import { buildGmbDraft, buildRefreshDraft } from "@/lib/content-drafts";
 import { analysePage, savedPageAnalysis, withAnalysis } from "@/lib/page-analysis";
 import { editorialError } from "@/lib/editorial-policy";
@@ -117,7 +117,7 @@ export async function createRefreshDraft(fd:FormData) {
     const {c,current,previous}=await context(fd),page=field(fd,"page");
     // Evidence is recomputed here; nothing from the browser is trusted beyond the page URL.
     const {items}=await refreshCandidates(c,current,previous,25);
-    const item=items.find(i=>i.page===page);if(!item)throw new Error("This page no longer matches the refresh checks for these dates. Reload the list.");
+    const item=items.find(i=>i.page===page)??(field(fd,"any")==="1"?await pageEvidence(c,current,previous,page,field(fd,"keyword").slice(0,200)||undefined):null);if(!item)throw new Error("This page no longer matches the refresh checks for these dates. Reload the list.");
     const analysis=await savedPageAnalysis(c.id,page);
     await buildRefreshDraft(c,current,withAnalysis(item,analysis));
     message={ok:`Refreshed draft created with all suggestions${analysis?" and the page analysis":""} applied. Review the change log and verify flagged facts.`};
@@ -132,7 +132,7 @@ export async function analyseRefreshPage(fd:FormData) {
   try {
     const {c,current,previous}=await context(fd),page=field(fd,"page");
     const {items}=await refreshCandidates(c,current,previous,25);
-    const item=items.find(i=>i.page===page);if(!item)throw new Error("This page no longer matches the refresh checks for these dates. Reload the list.");
+    const item=items.find(i=>i.page===page)??(field(fd,"any")==="1"?await pageEvidence(c,current,previous,page,field(fd,"keyword").slice(0,200)||undefined):null);if(!item)throw new Error("This page no longer matches the refresh checks for these dates. Reload the list.");
     const a=await analysePage(c,current,item);
     message=a.aiError?{error:`Page checked (score ${a.score}/100), but ${a.aiError.charAt(0).toLowerCase()}${a.aiError.slice(1)}`}:{ok:`Page analysed: score ${a.score}/100, ${a.findings.length} finding${a.findings.length===1?"":"s"}. Review them, then create the draft.`};
   }catch(error){message={error:error instanceof Error&&!["TimeoutError","AbortError"].includes(error.name)&&error.message!=="fetch failed"?errorText(error):"The page could not be read in time. Try again."};}
