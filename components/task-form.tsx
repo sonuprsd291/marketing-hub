@@ -1,11 +1,12 @@
 import { Select } from "./select";
+import { clientOptionNodes } from "./client-options";
 import { SubmitButton } from "./client-widgets";
 import { ServiceTypeFields, LinksField, RepeatField } from "./task-widgets";
 import { TASK_PRIORITIES, TASK_STATUSES, fmtMinutes, taskLinks, repeatChoice, type TaskLink } from "@/lib/task-rules";
 import { ExternalLink } from "lucide-react";
 import type { Task } from "@/lib/db";
 
-type Opt = { id: string; name: string };
+type Opt = { id: string; name: string; clientGroup?: string | null };
 /** Fields shared by "Add task" and "Edit task". */
 export function TaskForm({ action, back, task, clients, members, clientId, me, submit }: {
   action: (fd: FormData) => void | Promise<void>; back: string; task?: Task; clients: Opt[]; members: Opt[]; clientId?: string | null; me: string; submit: string;
@@ -19,7 +20,7 @@ export function TaskForm({ action, back, task, clients, members, clientId, me, s
       <label className="block"><span className="label">Client</span>
         <Select name="clientId" className="input" defaultValue={t ? t.clientId ?? "" : clientId ?? ""} searchable>
           <option value="">Internal (no client)</option>
-          {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          {clientOptionNodes(clients)}
         </Select>
       </label>
       <ServiceTypeFields service={t?.service} type={t?.type ?? ""} />

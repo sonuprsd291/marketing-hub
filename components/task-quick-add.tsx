@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { ChevronDown, Plus, SlidersHorizontal } from "lucide-react";
 import { Select } from "./select";
+import { clientOptionNodes, type ClientOption } from "./client-options";
 import { SubmitButton } from "./client-widgets";
 import { LinksField, RepeatField, TypeField } from "./task-widgets";
 import { TASK_PRIORITIES, TASK_SERVICES } from "@/lib/task-rules";
@@ -9,14 +10,14 @@ import { TASK_PRIORITIES, TASK_SERVICES } from "@/lib/task-rules";
 type Opt = { id: string; name: string };
 /** Add a task in one line. "More options" opens the rest of the same form; nothing is asked twice. */
 export function TaskQuickAdd({ action, back, clients, members, clientId, service, dueDate, me, autoFocus }: {
-  action: (fd: FormData) => void | Promise<void>; back: string; clients: Opt[]; members: Opt[]; clientId?: string | null; service?: string; dueDate?: string; me: string; autoFocus?: boolean;
+  action: (fd: FormData) => void | Promise<void>; back: string; clients: ClientOption[]; members: Opt[]; clientId?: string | null; service?: string; dueDate?: string; me: string; autoFocus?: boolean;
 }) {
   const [current, setCurrent] = useState(service || "seo");
   return <form action={action} className="task-add-form">
     <input type="hidden" name="back" value={back} />
     <div className="task-quick">
       <label className="block"><span className="label">New task</span><input name="title" required maxLength={200} className="input" placeholder="e.g. Link building, Design 6 Diwali posts" autoComplete="off" autoFocus={autoFocus} /></label>
-      <label className="block"><span className="label">Client</span><Select name="clientId" className="input" defaultValue={clientId ?? ""} searchable><option value="">Internal</option>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></label>
+      <label className="block"><span className="label">Client</span><Select name="clientId" className="input" defaultValue={clientId ?? ""} searchable><option value="">Internal</option>{clientOptionNodes(clients)}</Select></label>
       <label className="block"><span className="label">Service</span><Select name="service" className="input" value={current} onChange={(e) => setCurrent(e.target.value)}>{TASK_SERVICES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</Select></label>
       <label className="block"><span className="label">Due</span><input type="date" name="dueDate" className="input" defaultValue={dueDate ?? ""} /></label>
       <RepeatField />

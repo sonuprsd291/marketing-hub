@@ -5,6 +5,7 @@ import {runPaidAutopilot} from "../paid-autopilot";
 import {runSocialAutopilot} from "../social-ideas";
 import {runOnpageJobs} from "../onpage/changes";
 import { reportDue, reportingFor } from "../client-reporting";
+import { groupByClient, leadOf } from "../client-groups";
 import { and, eq, gt } from "drizzle-orm";
 import { db, clients, jobRuns, type Alert } from "../db";
 import { syncClient } from "./sync";
@@ -122,12 +123,14 @@ export async function runJob(name: JobName) {
     case "monthly":
       return logRun(name, async () => {
         const list = await activeClients();
+        // One report per client: a client with several businesses reports through its lead business.
+        const leads = new Set(groupByClient(list).map((g) => leadOf(g.businesses).id));
         const errors: string[] = [];
         let made = 0;
         let ideas = 0;
         for (const c of list) {
           try {
-            if (reportDue(c, name) && await generateReportOnce(c.id, name)) made++;
+            if (leads.has(c.id) && reportDue(c, name) && await generateReportOnce(c.id, name)) made++;
           } catch (e) {
             errors.push(`${c.name}: ${e instanceof Error ? e.message : e}`);
           }
