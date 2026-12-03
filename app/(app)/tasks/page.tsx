@@ -4,7 +4,7 @@ import { BarChart3 } from "lucide-react";
 import { db, tasks, taskLogs, clients } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
-import { teamMembers, memberName, taskToday, taskClients, workSnapshot } from "@/lib/tasks";
+import { teamMembers, memberName, taskToday, taskClients, workSnapshot, savedTaskTypes } from "@/lib/tasks";
 import { OPEN_STATUSES, TASK_SERVICES, DUE_FILTERS, dueFilterOf, taskLinks, serviceLabel, isOverdue, taskOrder, fmtMinutes, monthRange, recurrenceLabel } from "@/lib/task-rules";
 import { shift, prettyDate } from "@/lib/dates";
 import { PageHeader, Card, Table, Empty, Flash, Tabs } from "@/components/ui";
@@ -44,7 +44,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
   ];
   const dueWhere = due === "overdue" ? lt(tasks.dueDate, today) : due === "today" ? eq(tasks.dueDate, today) : due === "week" ? sql`${tasks.dueDate} between ${today} and ${weekEnd}` : due === "nodate" ? isNull(tasks.dueDate) : undefined;
   const doneThisMonth = and(eq(tasks.status, "done"), gte(tasks.completedAt, monthStart));
-  const [rows, members, clientList, [stats], [hours]] = await Promise.all([
+  const [rows, members, clientList, [stats], [hours], savedTypes] = await Promise.all([
     db.select({ t: tasks, clientName: clients.name, clientGroup: clients.clientGroup }).from(tasks).leftJoin(clients, eq(tasks.clientId, clients.id))
       .where(and(...scope, dueWhere, view === "board" ? or(inArray(tasks.status, OPEN_STATUSES), doneThisMonth) : inArray(tasks.status, OPEN_STATUSES)))
       .orderBy(desc(tasks.completedAt), desc(tasks.createdAt)).limit(500),
@@ -57,6 +57,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
     }).from(tasks).where(and(...scope)),
     db.select({ m: sql<number>`coalesce(sum(${taskLogs.minutes}),0)::int` }).from(taskLogs).innerJoin(tasks, eq(taskLogs.taskId, tasks.id))
       .where(and(...scope, inArray(taskLogs.kind, ["time", "work"]), gte(taskLogs.day, month.start))),
+    savedTaskTypes(),
   ]);
   const people = members.filter((m) => m.active).map((m) => ({ id: m.id, name: memberName(m) }));
   const nameOf = new Map(members.map((m) => [m.id, memberName(m)]));
@@ -81,7 +82,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
 
     <Can permission="edit_content">
       <section className="hub-card task-add mb-5" aria-label="Add a task">
-        <TaskQuickAdd action={createTask} back={here} clients={clientList} members={people} clientId={client?.id} service={service} dueDate={due === "today" ? today : undefined} me={user.userId} autoFocus={one(sp.ok) === "Task added."} />
+        <TaskQuickAdd action={createTask} back={here} clients={clientList} members={people} clientId={client?.id} service={service} dueDate={due === "today" ? today : undefined} me={user.userId} autoFocus={one(sp.ok) === "Task added."} savedTypes={savedTypes} />
       </section>
     </Can>
 

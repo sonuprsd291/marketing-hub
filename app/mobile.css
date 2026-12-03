@@ -53,6 +53,7 @@
   .dbs-select-popover::before{content:"";display:block;width:38px;height:4px;border-radius:9px;background:#cfd8ea;margin:4px auto 6px;flex-shrink:0}
   .dbs-select-menu-heading{font-size:12px;padding:4px 4px 8px}
   .dbs-select-menu-heading button{width:36px;height:36px}
+  .dbs-select-option.is-grouped{margin-left:12px!important}
   .dbs-select-option{min-height:44px!important;padding:9px 12px!important;margin:1px 0!important;font-size:15px!important;border-radius:10px}
   .dbs-select-search{padding:9px 12px;margin:0 0 6px}
 }
