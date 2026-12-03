@@ -1,19 +1,18 @@
 import Link from "@/components/client-link";
 import { and, desc, eq, gte, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
-import { BarChart3, ChevronDown, Plus, SlidersHorizontal } from "lucide-react";
+import { BarChart3 } from "lucide-react";
 import { db, tasks, taskLogs, clients } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
-import { teamMembers, memberName, taskToday, taskClients, workSnapshot } from "@/lib/tasks";
+import { teamMembers, memberName, taskToday, taskClients, workSnapshot, savedTaskTypes } from "@/lib/tasks";
 import { OPEN_STATUSES, TASK_SERVICES, DUE_FILTERS, dueFilterOf, taskLinks, serviceLabel, isOverdue, taskOrder, fmtMinutes, monthRange, recurrenceLabel } from "@/lib/task-rules";
 import { shift, prettyDate } from "@/lib/dates";
 import { PageHeader, Card, Table, Empty, Flash, Tabs } from "@/components/ui";
 import { Select } from "@/components/select";
-import { SubmitButton } from "@/components/client-widgets";
 import { Can } from "@/components/permissions";
-import { StatusSelect, AutoFilterForm, RepeatField } from "@/components/task-widgets";
-import { TaskForm } from "@/components/task-form";
-import { clientOptionNodes, BusinessName } from "@/components/client-options";
+import { StatusSelect, AutoFilterForm } from "@/components/task-widgets";
+import { TaskAddForm } from "@/components/task-add-form";
+import { BusinessName } from "@/components/client-options";
 import { TaskBoard, BOARD_COLUMNS, type BoardTask } from "@/components/task-board";
 import { createTask, setTaskStatus } from "./actions";
 
@@ -45,7 +44,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
   ];
   const dueWhere = due === "overdue" ? lt(tasks.dueDate, today) : due === "today" ? eq(tasks.dueDate, today) : due === "week" ? sql`${tasks.dueDate} between ${today} and ${weekEnd}` : due === "nodate" ? isNull(tasks.dueDate) : undefined;
   const doneThisMonth = and(eq(tasks.status, "done"), gte(tasks.completedAt, monthStart));
-  const [rows, members, clientList, [stats], [hours]] = await Promise.all([
+  const [rows, members, clientList, [stats], [hours], savedTypes] = await Promise.all([
     db.select({ t: tasks, clientName: clients.name, clientGroup: clients.clientGroup }).from(tasks).leftJoin(clients, eq(tasks.clientId, clients.id))
       .where(and(...scope, dueWhere, view === "board" ? or(inArray(tasks.status, OPEN_STATUSES), doneThisMonth) : inArray(tasks.status, OPEN_STATUSES)))
       .orderBy(desc(tasks.completedAt), desc(tasks.createdAt)).limit(500),
@@ -58,6 +57,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
     }).from(tasks).where(and(...scope)),
     db.select({ m: sql<number>`coalesce(sum(${taskLogs.minutes}),0)::int` }).from(taskLogs).innerJoin(tasks, eq(taskLogs.taskId, tasks.id))
       .where(and(...scope, inArray(taskLogs.kind, ["time", "work"]), gte(taskLogs.day, month.start))),
+    savedTaskTypes(),
   ]);
   const people = members.filter((m) => m.active).map((m) => ({ id: m.id, name: memberName(m) }));
   const nameOf = new Map(members.map((m) => [m.id, memberName(m)]));
@@ -81,21 +81,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
     <Flash sp={sp} />
 
     <Can permission="edit_content">
-      <section className="hub-card task-add mb-5" aria-label="Add a task">
-        <form action={createTask} className="task-quick">
-          <input type="hidden" name="back" value={here} /><input type="hidden" name="assigneeId" value={user.userId} />
-          <label className="block"><span className="label">New task</span><input name="title" required maxLength={200} className="input" placeholder="e.g. Link building, Design 6 Diwali posts" autoComplete="off" autoFocus={one(sp.ok) === "Task added."} /></label>
-          <label className="block"><span className="label">Client</span><Select name="clientId" className="input" defaultValue={client?.id ?? ""} searchable><option value="">Internal</option>{clientOptionNodes(clientList)}</Select></label>
-          <label className="block"><span className="label">Service</span><Select name="service" className="input" defaultValue={service || "seo"}>{TASK_SERVICES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</Select></label>
-          <label className="block"><span className="label">Due</span><input type="date" name="dueDate" className="input" defaultValue={due === "today" ? today : ""} /></label>
-          <RepeatField />
-          <SubmitButton className="btn-primary h-[42px]" pendingText="Adding…"><Plus size={14} /> Add</SubmitButton>
-        </form>
-        <details className="disclosure">
-          <summary><span className="disclosure-icon"><SlidersHorizontal size={15} /></span><span className="disclosure-text"><strong>More options</strong><small>Assign to someone else, brief, priority, time estimate, links</small></span><ChevronDown size={16} className="disclosure-chevron" aria-hidden="true" /></summary>
-          <div className="disclosure-body"><TaskForm action={createTask} back={here} clients={clientList} members={people} clientId={client?.id} me={user.userId} submit="Add task" /></div>
-        </details>
-      </section>
+      <TaskAddForm action={createTask} back={here} clients={clientList} members={people} clientId={client?.id} me={user.userId} service={service || "seo"} due={due === "today" ? today : ""} autoFocus={one(sp.ok) === "Task added."} savedTypes={savedTypes} />
     </Can>
 
     <div className="task-toolbar mb-4">
