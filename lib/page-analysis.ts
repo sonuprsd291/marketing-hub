@@ -28,7 +28,9 @@ export async function savedPageAnalysis(clientId: string, page: string): Promise
 /** Reads the live page, checks it against its search queries and asks AI for content gaps. Saves the result; never changes the website. */
 export async function analysePage(c: Client, current: Range, item: RefreshCandidate): Promise<PageAnalysis> {
   const url = clientPage(c, item.page);
-  const res = await safeFetch(url, { signal: AbortSignal.timeout(20000), headers: { "user-agent": "MarketingHubAnalysis/1.0" } });
+  let res: Response;
+  try { res = await safeFetch(url, { signal: AbortSignal.timeout(20000), headers: { "user-agent": "MarketingHubAnalysis/1.0" } }); }
+  catch (e) { throw new Error(e instanceof Error && /timeout|abort/i.test(e.name) ? "The live page took too long to answer. Try again in a minute." : "The live page could not be reached. Check that the page opens in a browser, then try again."); }
   if (!res.ok) throw new Error(`The live page could not be read (HTTP ${res.status}).`);
   clientPage(c, res.url);
   const html = (await res.text()).slice(0, 800000);
