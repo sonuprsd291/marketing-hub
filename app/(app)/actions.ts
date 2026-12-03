@@ -29,6 +29,7 @@ import { getAiConfig, getEmailConfig, saveAiConfig, saveEmailConfig } from "@/li
 import { aiComplete } from "@/lib/ai";
 import { hasPermission } from "@/lib/permissions";
 import { articleToHtml } from "@/lib/article-html";
+import { cleanAlertNote } from "@/lib/alert-notes";
 
 // ─── helpers ────────────────────────────────────────────
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -380,6 +381,17 @@ export async function resolveAlert(fd: FormData) {
   else if (clientId) await db.update(alerts).set({ resolved: true }).where(and(eq(alerts.clientId, clientId), eq(alerts.resolved, false)));
   else await db.update(alerts).set({ resolved: true }).where(eq(alerts.resolved, false));
   back(fd, "/alerts", { ok: "Resolved" });
+}
+
+/** Save the team's reason for an alert; reports then explain it instead of guessing. Optionally resolves it too. */
+export async function noteAlert(fd: FormData) {
+  await requirePermission("edit_content");
+  const id = str(fd, "id");
+  if (!id) back(fd, "/alerts", { error: "Not found" });
+  const note = cleanAlertNote(fd.get("note"));
+  const resolve = str(fd, "resolve") === "1";
+  await db.update(alerts).set({ note, ...(resolve ? { resolved: true } : {}) }).where(eq(alerts.id, id!));
+  back(fd, "/alerts", { ok: note ? (resolve ? "Reason saved and resolved" : "Reason saved") : "Reason cleared" });
 }
 
 // ─── automation ─────────────────────────────────────────

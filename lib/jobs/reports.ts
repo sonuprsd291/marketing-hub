@@ -14,6 +14,8 @@ import { seoWorkFor, type SeoWork } from "../report-seo-work";
 import { offers } from "../client-services";
 import { workDoneFor, type WorkDone } from "../tasks";
 import { clientGroupOf, type ClientGroup } from "../client-group-query";
+import { alertForReport } from "../alert-notes";
+import { friendlyEmailError } from "../email-errors";
 
 export type ChannelBlock = { cur: Totals; prev: Totals };
 export type CampaignLine = { name: string; spend: number; clicks: number; impressions: number; leads: number; revenue: number; purchases?: number; purchaseRevenue?: number };
@@ -32,7 +34,7 @@ export type ReportData = {
   meta?: ChannelBlock & { campaigns: CampaignLine[] };
   googleAds?: ChannelBlock & { campaigns: CampaignLine[] };
   social: { published: number; included?: boolean };
-  alerts: { message: string; severity: string }[];
+  alerts: { message: string; severity: string; note?: string | null }[];
   /** Tasks the team finished for the client this period. */
   workDone?: WorkDone;
   /** Clients with several businesses get one report: a section per business. The top-level channel blocks are then empty. */
@@ -140,7 +142,7 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
 
   data.alerts = (
     await db
-      .select({ message: alerts.message, severity: alerts.severity })
+      .select({ message: alerts.message, severity: alerts.severity, note: alerts.note })
       .from(alerts)
       .where(and(eq(alerts.clientId, c.id), gte(alerts.day, current.start)))
       .limit(10)
@@ -207,7 +209,7 @@ export function kpiLines(d: ReportData): string[] {
   if (d.social.published) lines.push(`Social: ${d.social.published} posts published.`);
   if (d.workDone) lines.push(`Agency work completed this period: ${d.workDone.done} tasks (${d.workDone.byService.map((s) => `${s.label} ${s.n}`).join(", ")})${d.workDone.items.length ? `, e.g. ${d.workDone.items.slice(0, 5).map((i) => i.title).join("; ")}` : ""}; ${d.workDone.inProgress} in progress.${d.workDone.ongoing?.length ? ` Ongoing work: ${d.workDone.ongoing.map((o) => `${o.title} (${o.service}) on ${o.days} day${o.days === 1 ? "" : "s"}${o.links.length ? `, ${o.links.length} links` : ""}`).join("; ")}.` : ""}`);
   const dayAlerts = d.alerts.filter((a) => !/\bCTR\b/i.test(a.message));
-  if (dayAlerts.length) lines.push(`Single-day automated checks flagged (daily figures, not weekly totals, so they may differ from the totals above): ${dayAlerts.map((a) => a.message).join(" | ")}`);
+  if (dayAlerts.length) lines.push(`Single-day automated checks flagged (daily figures, not weekly totals, so they may differ from the totals above): ${dayAlerts.map(alertForReport).join(" | ")}`);
   return lines;
 }
 
@@ -224,6 +226,7 @@ async function writeSummary(c: Client, d: ReportData): Promise<string> {
     `You are a senior performance-marketing strategist at an agency writing the ${d.type} report for a client.
 ${many}Write for a busy business owner who is not a marketer: plain English, specific, honest. Avoid jargon and acronyms (say "cost per enquiry" not CPL, "click rate" not CTR, "return on ad spend" not ROAS) and explain what each number means for their business in one clause. Use ONLY the numbers given, exactly as given; never invent data.
 Rules: a channel marked NO DATA is reported as "no data available this period", never as zero results or poor performance. Never call a channel new, launched or a "start" unless the data says so. Never say we are analysing, reviewing or optimising something unless a listed figure shows it needs it. Take CTR only from the channel totals line, not from single-day checks. Do not recommend actions for channels without data except connecting or verifying tracking.
+A flagged check marked "EXPLAINED BY OUR TEAM" already has its real reason: state that reason plainly (e.g. "ads were paused on purpose"), do not list it as a problem, and do not suggest checking billing, approvals or tracking for it. Each flagged check belongs only to the business it is listed under; never say "all businesses" unless every business lists it.
 Format in Markdown with exactly these sections:
 ### Summary (2-3 sentences: what happened overall)
 ### Wins (2-4 bullets)
@@ -297,8 +300,8 @@ export async function sendReport(reportId: string) {
     });
     await db.update(reports).set({ status: "sent", sentAt: new Date(), sentTo: to.join(", "), error: null }).where(eq(reports.id, r.id));
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
+    const msg = friendlyEmailError(e instanceof Error ? e.message : String(e));
     await db.update(reports).set({ status: "failed", error: msg }).where(eq(reports.id, r.id));
-    throw e;
+    throw new Error(msg);
   }
 }
