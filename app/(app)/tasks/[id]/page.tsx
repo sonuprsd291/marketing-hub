@@ -1,12 +1,12 @@
 import Link from "@/components/client-link";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
-import { ArrowLeft, ExternalLink, Repeat } from "lucide-react";
+import { ArrowLeft, ChevronDown, ExternalLink, Pencil, Repeat } from "lucide-react";
 import { z } from "zod";
 import { db, tasks, clients } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
-import { type SP } from "@/lib/queries";
+import { one, type SP } from "@/lib/queries";
 import { teamMembers, memberName, taskToday, taskClients, workEntries } from "@/lib/tasks";
 import { serviceLabel, isOverdue, fmtMinutes, taskLinks, recurrenceLabel, isRepeating } from "@/lib/task-rules";
 import { prettyDate } from "@/lib/dates";
@@ -54,9 +54,12 @@ export default async function TaskPage({ params, searchParams }: { params: Promi
     </li>)}</ol> : <p className="mt-4 text-sm text-slate-500">{repeating ? "Nothing logged yet. Each day, write what you did and paste the links." : "Nothing logged yet."}</p>}
   </Card>;
 
-  const detailsCard = <Card title="Details">
-    {canEdit ? <TaskForm action={updateTask} back={here} task={t} clients={clientList} members={people} me={user.userId} submit="Save changes" />
-      : <div className="space-y-2 text-sm text-slate-700"><p className="whitespace-pre-wrap">{t.description || "No details."}</p><LinkList links={links} /></div>}
+  const detailsCard = <Card title="Brief" padded={false}>
+    <div className="space-y-2 p-5 text-sm text-slate-700 sm:p-6"><p className="whitespace-pre-wrap">{t.description || <span className="text-slate-400">No brief yet.</span>}</p><LinkList links={links} /></div>
+    {canEdit && <details className="disclosure" open={one(sp.edit) === "1"}>
+      <summary><span className="disclosure-icon"><Pencil size={15} /></span><span className="disclosure-text"><strong>Edit task</strong><small>Title, client, service, owner, due date, repeats, priority, brief and links</small></span><ChevronDown size={16} className="disclosure-chevron" aria-hidden="true" /></summary>
+      <div className="disclosure-body"><TaskForm action={updateTask} back={`${here}?edit=1`} task={t} clients={clientList} members={people} me={user.userId} submit="Save changes" /></div>
+    </details>}
   </Card>;
 
   return <>
@@ -81,11 +84,9 @@ export default async function TaskPage({ params, searchParams }: { params: Promi
             {repeating && <div className="flex justify-between gap-3"><dt className="text-slate-500">Days worked this month</dt><dd className="font-semibold">{daysThisMonth}</dd></div>}
             <div className="flex justify-between gap-3"><dt className="text-slate-500">Time logged</dt><dd>{fmtMinutes(spent)}{t.estimateMinutes ? <span className="text-slate-400"> of {fmtMinutes(t.estimateMinutes)}</span> : null}</dd></div>
             <div className="flex justify-between gap-3"><dt className="text-slate-500">Links logged</dt><dd>{linksLogged + links.length}</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-slate-500">Priority</dt><dd className="capitalize">{t.priority}</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-slate-500">In client report</dt><dd>{t.clientVisible ? "Yes" : "No"}</dd></div>
+            {!t.clientVisible && <div className="flex justify-between gap-3"><dt className="text-slate-500">In client report</dt><dd>No</dd></div>}
             <div className="flex justify-between gap-3"><dt className="text-slate-500">Created</dt><dd>{prettyDate(t.createdAt).split(",")[0]}{t.createdBy && <> by {nameOf.get(t.createdBy)}</>}</dd></div>
             {t.completedAt && <div className="flex justify-between gap-3"><dt className="text-slate-500">Finished</dt><dd>{prettyDate(t.completedAt)}</dd></div>}
-            {links.length > 0 && <div><dt className="mb-1 text-slate-500">Links on the task</dt><dd><LinkList links={links} /></dd></div>}
           </dl>
           {history.length > 0 && <details className="mt-4 text-xs text-slate-500"><summary className="cursor-pointer">History ({history.length})</summary><ul className="mt-2 space-y-1">{history.map((l) => <li key={l.id}>{prettyDate(l.createdAt)} · {l.note}{l.userId && <> · {nameOf.get(l.userId) ?? "Former member"}</>}</li>)}</ul></details>}
           <Can permission="delete_content"><form action={deleteTask} className="mt-4 border-t border-slate-100 pt-4"><input type="hidden" name="id" value={t.id} /><input type="hidden" name="back" value={here} /><SubmitButton className="btn-danger btn-sm" permission="delete_content" confirm="Delete this task and everything logged on it? This can't be undone.">Delete task</SubmitButton></form></Can>

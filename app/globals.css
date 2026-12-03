@@ -286,8 +286,8 @@ input[type=checkbox], input[type=radio] { accent-color: #4f72e6; }
 
 /* Tasks */
 .task-board-wrap { overflow-x: auto; padding-bottom: 6px; }
-.task-board { display: grid; grid-template-columns: repeat(5, minmax(208px, 1fr)); gap: 10px; min-width: min-content; }
-.task-column { background: #f6f7fb; border: 1px solid #e8e9f1; border-radius: 14px; padding: 10px; min-width: 208px; transition: background 120ms, border-color 120ms; }
+.task-board { display: grid; grid-template-columns: repeat(4, minmax(230px, 1fr)); gap: 12px; min-width: min-content; }
+.task-column { background: #f6f7fb; border: 1px solid #e8e9f1; border-radius: 14px; padding: 12px; min-width: 230px; transition: background 120ms, border-color 120ms; }
 .task-column.is-over { background: #eef2ff; border-color: #a5b8fb; }
 .task-column-head, .task-column-empty { user-select: none; }
 .task-column-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #6b7280; }
@@ -298,11 +298,13 @@ input[type=checkbox], input[type=radio] { accent-color: #4f72e6; }
 .task-card[draggable=true] { cursor: grab; }
 .task-card.is-dragging { opacity: .45; }
 .task-card.is-saving { opacity: .6; }
-.task-grip { flex-shrink: 0; margin-top: 3px; color: #c3c7d4; }
 .task-tag { display: inline-flex; align-items: center; gap: 3px; border-radius: 999px; background: #eef2ff; color: #3446b8; padding: 1px 8px; font-size: 11px; font-weight: 500; }
 .task-tag.is-high { background: #fff7e6; color: #9a5b00; }
 .task-tag.is-urgent { background: #fff1f2; color: #be123c; }
 .task-tag.is-repeat { background: #e6f6ff; color: #0b6aa8; }
+.task-tag.is-client { background: #fff7e6; color: #9a5b00; }
+.task-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 20px; }
+.task-toolbar .task-summary { margin: 0 0 10px; }
 .task-logged { display: inline-flex; flex: 1 1 auto; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: #11794a; }
 .task-card-log { margin-top: 10px; border-top: 1px solid #eef0f5; padding-top: 10px; }
 .task-work-form { display: grid; gap: 10px; }
@@ -326,15 +328,15 @@ input[type=checkbox], input[type=radio] { accent-color: #4f72e6; }
 @media(max-width:639px) { .task-log-entry { flex-wrap: wrap; } .task-log-day { width: 100%; } }
 .task-status-select { width: 100%; border: 1px solid #e3e4ed; border-radius: 7px; background: #fff; padding: 5px 8px; font-size: 12px; color: #374151; }
 .task-status-select:disabled { opacity: .6; }
-@media(max-width:1279px) { .task-board { grid-template-columns: repeat(5, 250px) !important; } }
+@media(max-width:1279px) { .task-board { grid-template-columns: repeat(4, 260px) !important; } }
 
 /* DBS brand palette overrides (kept here so Tailwind processes @theme under Turbopack) */
 @theme inline{--color-indigo-50:#eaf1ff;--color-indigo-100:#dbe6ff;--color-indigo-200:#c9d8ff;--color-indigo-300:#8aa6ff;--color-indigo-400:#4f79ff;--color-indigo-500:#1746ff;--color-indigo-600:#1746ff;--color-indigo-700:#0f33c7;--color-indigo-800:#0a1f7a}
 /* Tasks: fast paths */
 a.stat-card { color: inherit; text-decoration: none; }
 .stat-card.is-active { border-color: #6d8cf5; box-shadow: 0 0 0 3px #3a65f11a; }
-.task-quick { display: grid; grid-template-columns: minmax(180px, 2fr) repeat(3, minmax(130px, 1fr)) 140px minmax(150px, 1fr) auto; gap: 8px; align-items: end; }
-@media(max-width:1399px) { .task-quick { grid-template-columns: repeat(3, minmax(0, 1fr)); } .task-quick > :first-child { grid-column: 1 / -1; } }
+.task-quick { display: grid; grid-template-columns: minmax(200px, 2fr) repeat(2, minmax(140px, 1fr)) 150px minmax(170px, 1fr) auto; gap: 8px; align-items: end; }
+@media(max-width:1279px) { .task-quick { grid-template-columns: repeat(2, minmax(0, 1fr)); } .task-quick > :first-child { grid-column: 1 / -1; } }
 @media(max-width:639px) { .task-quick { grid-template-columns: 1fr; } }
 .task-card-actions { margin-top: 10px; display: flex; gap: 6px; align-items: center; }
 .task-card-actions > :first-child:not(:only-child) { flex: 1 1 auto; min-width: 0; }
