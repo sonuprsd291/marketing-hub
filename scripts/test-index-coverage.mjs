@@ -70,3 +70,24 @@ test("inProperty matches domain and URL-prefix properties", async () => {
   assert.ok(!inProperty("https://a.com/x", "https://www.a.com/"));
   assert.ok(!inProperty("http://www.a.com/x", "https://www.a.com/"));
 });
+
+test("Bing: classify from GetUrlInfo", async () => {
+  const { classifyBing, bingWhen } = await import("../lib/index-coverage-math.ts");
+  const d = new Date("2026-11-01");
+  assert.deepEqual(classifyBing({ found: true, http: 200, discovered: d, crawled: d }), { state: "indexed", reason: "indexed" });
+  assert.equal(classifyBing({ found: false, http: 0, discovered: null, crawled: null }).reason, "bing_unknown");
+  assert.equal(classifyBing({ found: true, http: 0, discovered: null, crawled: null }).reason, "bing_unknown");
+  assert.equal(classifyBing({ found: true, http: 0, discovered: d, crawled: null }).reason, "discovered");
+  assert.equal(classifyBing({ found: true, http: 404, discovered: d, crawled: d }).reason, "not_found");
+  assert.equal(classifyBing({ found: true, http: 503, discovered: d, crawled: d }).reason, "server_error");
+  assert.equal(classifyBing({ found: true, http: 301, discovered: d, crawled: d }).reason, "redirect");
+  assert.equal(bingWhen("/Date(-62135596800000)/"), null);
+  assert.equal(bingWhen("/Date(1700000000000)/")?.toISOString(), "2023-11-14T22:13:20.000Z");
+  assert.equal(bingWhen(undefined), null);
+});
+
+test("Bing throttling and bad keys stop the run", () => {
+  assert.ok(isFatal("[Bing Webmaster] 400: ThrottleUser"));
+  assert.ok(isFatal("[Bing Webmaster] 401: InvalidApiKey"));
+  assert.equal(quotaLeft(900, 1000), 100);
+});

@@ -15,8 +15,9 @@ export const REASONS = {
   crawled: { label: "Crawled, not indexed", advice: "Google read the page but chose not to index it, usually thin or similar content. Improve the content and add internal links from strong pages." },
   discovered: { label: "Found, not crawled yet", advice: "Google knows the address but has not crawled it. Add internal links and keep the sitemap fresh; large sites can wait weeks." },
   unknown: { label: "Unknown to Google", advice: "Google has never seen this address. Make sure the sitemap is submitted in Search Console and link to the page from other pages." },
+  bing_unknown: { label: "Not in Bing yet", advice: "Bing has no record of this address. Submit the sitemap in Bing Webmaster and send the URL to Bing (Technical SEO → Resubmit to Bing)." },
   other: { label: "Other", advice: "See the Google status for details, then use URL Inspection in Search Console." },
-  indexed: { label: "Indexed", advice: "In Google's index and can appear in search." },
+  indexed: { label: "Indexed", advice: "In the search engine's index and can appear in search results." },
   indexed_warning: { label: "Indexed, with a warning", advice: "Indexed, but robots.txt blocks crawling or Google picked a different canonical. Check it." },
 } as const;
 export type Reason = keyof typeof REASONS;
@@ -59,10 +60,12 @@ export function pickDue<T extends Due>(rows: T[], now: Date, limit: number): T[]
 
 /** URL Inspection allows about 2,000 checks a day per site; stay under it. */
 export const DAILY_QUOTA = 1800;
-export const quotaLeft = (checkedLast24h: number) => Math.max(0, DAILY_QUOTA - checkedLast24h);
+/** Bing Webmaster throttles heavy API use; keep URL checks modest per site per day. */
+export const BING_DAILY_QUOTA = 1000;
+export const quotaLeft = (checkedLast24h: number, quota = DAILY_QUOTA) => Math.max(0, quota - checkedLast24h);
 
 /** Errors that mean "stop this run" (quota, permissions) rather than "this one page failed". */
-export const isFatal = (message: string) => /quota|rate limit|too many|429|permission|forbidden|insufficient|unauthori[sz]ed|reconnect|not connected|invalid_grant/i.test(message);
+export const isFatal = (message: string) => /quota|rate limit|too many|429|permission|forbidden|insufficient|unauthori[sz]ed|reconnect|not connected|invalid_grant|throttl|invalidapikey|notauthorized|api key/i.test(message);
 
 export type Summary = { total: number; indexed: number; notIndexed: number; unchecked: number; errors: number; percent: number | null; reasons: { reason: Reason; count: number }[] };
 export function summarize(rows: { state: string; reason: string }[]): Summary {
@@ -84,4 +87,25 @@ export function inProperty(url: string, siteUrl: string) {
     if (siteUrl.startsWith("sc-domain:")) { const d = siteUrl.slice(10).toLowerCase(); return u.hostname === d || u.hostname.endsWith("." + d); }
     return u.href.startsWith(siteUrl.endsWith("/") ? siteUrl : siteUrl + "/");
   } catch { return false; }
+}
+
+/** Bing (GetUrlInfo): what Bing's index holds for one URL. found=false when Bing has no record of it. */
+export type BingInfo = { found: boolean; http: number; discovered: Date | null; crawled: Date | null };
+/** Bing has no "indexed" verdict like Google; a URL Bing has crawled with a 2xx answer is treated as in Bing's index. */
+export function classifyBing(b: BingInfo): { state: IndexState; reason: Reason } {
+  if (!b.found || (!b.discovered && !b.crawled)) return { state: "not_indexed", reason: "bing_unknown" };
+  if (b.http === 404 || b.http === 410) return { state: "not_indexed", reason: "not_found" };
+  if (b.http >= 500) return { state: "not_indexed", reason: "server_error" };
+  if (b.http === 401 || b.http === 403) return { state: "not_indexed", reason: "access" };
+  if (b.http >= 300 && b.http < 400) return { state: "not_indexed", reason: "redirect" };
+  if (b.http >= 400) return { state: "not_indexed", reason: "other" };
+  if (!b.crawled) return { state: "not_indexed", reason: "discovered" };
+  return { state: "indexed", reason: "indexed" };
+}
+/** Bing's .NET dates: "/Date(ms)/"; DateTime.MinValue (year 1) means "never". */
+export function bingWhen(v: unknown): Date | null {
+  const ms = /\/Date\((-?\d+)/.exec(String(v ?? ""))?.[1];
+  if (!ms) return null;
+  const d = new Date(Number(ms));
+  return d.getUTCFullYear() < 1990 ? null : d;
 }

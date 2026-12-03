@@ -138,12 +138,14 @@ export async function rankings(c: Client) {
 /** Google index status of the client's sitemap pages: counts, reasons and the not-indexed pages. */
 export async function indexCoverage(c: Client, limit = 100) {
   const rows = await db.select().from(indexStatus).where(and(eq(indexStatus.clientId, c.id), eq(indexStatus.inSitemap, true))).orderBy(asc(indexStatus.url));
-  if (!rows.length) return { client: c.name, note: c.gscSiteUrl ? "No sitemap pages checked yet (SEO → Index coverage → Read sitemap and check)." : "Search Console is not connected for this client." };
-  const s = summarize(rows), label = (r: string) => REASONS[r as Reason]?.label ?? r;
+  if (!rows.length) return { client: c.name, note: "No sitemap pages checked yet (SEO → Index coverage → Read sitemap and check). Needs Search Console and/or Bing Webmaster connected." };
+  const label = (r: string) => REASONS[r as Reason]?.label ?? r;
+  const engine = (s: ReturnType<typeof summarize>) => ({ indexed: s.indexed, notIndexed: s.notIndexed, notCheckedYet: s.unchecked + s.errors, percentIndexed: s.percent, reasons: s.reasons.map((r) => ({ reason: label(r.reason), pages: r.count, advice: REASONS[r.reason]?.advice })) });
+  const d = (x: Date | null) => x?.toISOString().slice(0, 10) ?? null;
   return {
-    client: c.name, sitemapPages: s.total, indexed: s.indexed, notIndexed: s.notIndexed, notCheckedYet: s.unchecked + s.errors, percentIndexed: s.percent,
-    reasons: s.reasons.map((r) => ({ reason: label(r.reason), pages: r.count, advice: REASONS[r.reason]?.advice })),
-    notIndexedPages: rows.filter((r) => r.state === "not_indexed").slice(0, limit).map((r) => ({ url: r.url, reason: label(r.reason), google: r.coverage, lastCrawled: r.lastCrawl?.toISOString().slice(0, 10) ?? null, checked: r.checkedAt?.toISOString().slice(0, 10) ?? null })),
+    client: c.name, sitemapPages: rows.length,
+    google: engine(summarize(rows)), bing: engine(summarize(rows.map((r) => ({ state: r.bingState, reason: r.bingReason })))),
+    notIndexedPages: rows.filter((r) => r.state === "not_indexed" || r.bingState === "not_indexed").slice(0, limit).map((r) => ({ url: r.url, google: r.state, googleReason: label(r.reason), googleSays: r.coverage, googleLastCrawled: d(r.lastCrawl), bing: r.bingState, bingReason: label(r.bingReason), bingHttp: r.bingHttp, bingLastCrawled: d(r.bingCrawl) })),
   };
 }
 
