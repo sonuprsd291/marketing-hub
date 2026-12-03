@@ -42,3 +42,30 @@ test('noindex and missing title are high severity', () => {
   const f = pageFindings(o, []);
   assert.ok(f.filter((x) => x.severity === 'high').length >= 2);
 });
+
+import fs from 'node:fs';import vm from 'node:vm';import ts from 'typescript';import {createRequire} from 'node:module';import * as rules from '../lib/page-analysis-rules.ts';
+const require=createRequire(import.meta.url);
+const load=(file,mocks)=>{const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:id=>id in mocks?mocks[id]:require(id),URL,Date,Promise,Set,Map,Error,String,Number,JSON,Math,Array,Object,RegExp,AbortSignal,console});return exports;};
+const item={page:'https://brand.example/',clicks:4,prevClicks:9,impressions:300,ctr:1.3,position:7.5,score:0,reasons:['r'],suggestions:['Existing suggestion'],queries:[{query:'gable top cartons',clicks:4,impressions:100,position:2,ctr:4},{query:'gable top container market',clicks:0,impressions:162,position:15.9,ctr:0}],ctrFix:false};
+const mocks=(over={})=>{const saved={};return {saved,m:{'server-only':{},'node:crypto':require('node:crypto'),'./ctr-rewriter':{clientPage:(c,v)=>{if(new URL(v).hostname!=='brand.example')throw new Error('other site');return v;}},'./safe-fetch':{safeFetch:async()=>({ok:true,status:200,url:'https://brand.example/',text:async()=>html})},'./ai':{brandContext:()=>'Brand',aiJson:async()=>({summary:'Thin page.',intent:'Buyers want sizes.',gaps:['No sizes'],actions:['Add a sizes section'],keep:['Clear H1']})},'./settings':{getSetting:async k=>saved[k]??null,setSetting:async(k,v)=>{saved[k]=v;}},'./page-analysis-rules':rules,...over}};};
+
+test('analysis reads the live page, saves it, and feeds the draft', async () => {
+  const {saved,m}=mocks();const api=load('lib/page-analysis.ts',m);
+  const a=await api.analysePage({id:'c1'},{start:'2026-11-01',end:'2026-11-28'},item);
+  assert.equal(a.facts.h1,'Gable top cartons');
+  assert.ok(a.coverage.find(q=>q.query==='gable top container market').status==='missing');
+  assert.deepEqual(a.ai.actions,['Add a sizes section']);
+  assert.equal(Object.keys(saved).length,1);
+  assert.equal((await api.savedPageAnalysis('c1',item.page)).score,a.score);
+  const merged=api.withAnalysis(item,a);
+  assert.ok(merged.suggestions.includes('Existing suggestion')&&merged.suggestions.includes('Add a sizes section')&&merged.suggestions.includes('Keep as is: Clear H1'));
+});
+
+test('analysis still saves the checks when AI fails, and explains an unreachable page in plain English', async () => {
+  const {m}=mocks({'./ai':{brandContext:()=>'',aiJson:async()=>{throw new Error('AI request failed: 500');}}});
+  const a=await load('lib/page-analysis.ts',m).analysePage({id:'c1'},{start:'a',end:'b'},item);
+  assert.equal(a.ai,null);assert.ok(a.aiError&&a.findings.length);
+  const down=mocks({'./safe-fetch':{safeFetch:async()=>{throw new Error('getaddrinfo ENOTFOUND brand.example');}}});
+  await assert.rejects(load('lib/page-analysis.ts',down.m).analysePage({id:'c1'},{start:'a',end:'b'},item),e=>/could not be reached/.test(e.message)&&!/ENOTFOUND/.test(e.message));
+  await assert.rejects(load('lib/page-analysis.ts',m).analysePage({id:'c1'},{start:'a',end:'b'},{...item,page:'https://evil.example/'}),/other site/);
+});
