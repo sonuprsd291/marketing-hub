@@ -114,3 +114,13 @@ test("tasks hold several labelled deliverable links", async () => {
   assert.equal(deliverableError("done", links[0]?.url), null);
   assert.ok(deliverableError("done", parseLinks([""], [])[0]?.url));
 });
+
+test("taskTypeOptions: built-in types first, then saved custom ones A–Z, no case duplicates", async () => {
+  const { taskTypeOptions } = await import("../lib/task-rules.ts");
+  const out = taskTypeOptions("seo", { seo: ["  Schema markup ", "keyword research", "Audit", ""], social: ["Reel edit"] });
+  assert.equal(out[0], "Keyword research");
+  assert.deepEqual(out.slice(-2), ["Audit", "Schema markup"]);
+  assert.equal(out.filter((t) => t.toLowerCase() === "keyword research").length, 1);
+  assert.ok(!out.includes("Reel edit"));
+  assert.deepEqual(taskTypeOptions("unknown"), []);
+});

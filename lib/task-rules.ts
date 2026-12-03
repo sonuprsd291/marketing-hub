@@ -19,6 +19,14 @@ export const TASK_SERVICES = [
   { key: "other", label: "Other", types: ["Admin", "Internal", "Other"] },
 ] as const;
 export type TaskService = typeof TASK_SERVICES[number]["key"];
+/** "Type of work" choices for a service: the built-in list, then custom types the team has used before (A–Z, no case-duplicates). */
+export function taskTypeOptions(service: string, saved: Record<string, string[]> = {}): string[] {
+  const out: string[] = [], seen = new Set<string>();
+  const add = (t: string) => { const v = t.trim().slice(0, 80), k = v.toLowerCase(); if (v && !seen.has(k)) { seen.add(k); out.push(v); } };
+  (TASK_SERVICES.find((s) => s.key === service)?.types ?? []).forEach(add);
+  (saved[service] ?? []).map((t) => t.trim()).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" })).forEach(add);
+  return out;
+}
 export const SERVICE_KEYS = TASK_SERVICES.map((s) => s.key) as TaskService[];
 export const serviceLabel = (k: string) => TASK_SERVICES.find((s) => s.key === k)?.label ?? "Other";
 

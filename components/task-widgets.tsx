@@ -7,7 +7,7 @@ import Link from "./client-link";
 import { useAllowed } from "./permissions";
 import { Select } from "./select";
 import { SubmitButton } from "./client-widgets";
-import { TASK_SERVICES, TASK_STATUSES, REPEAT_CHOICES, WEEKDAYS, nextStep, deliverableError, MAX_TASK_LINKS, type TaskLink, type RepeatChoice } from "@/lib/task-rules";
+import { TASK_SERVICES, TASK_STATUSES, taskTypeOptions, REPEAT_CHOICES, WEEKDAYS, nextStep, deliverableError, MAX_TASK_LINKS, type TaskLink, type RepeatChoice } from "@/lib/task-rules";
 
 /** GET filter form that applies itself: dropdowns at once, search after a short pause. No "Filter" click needed. */
 export function AutoFilterForm({ action, className, children }: { action: string; className?: string; children: React.ReactNode }) {
@@ -54,19 +54,8 @@ export function StatusSelect({ id, status, back, action }: { id: string; status:
   </form>;
 }
 
-/** Type of work: the list follows the chosen service; typing something else is allowed. */
-export function TypeField({ service, type = "" }: { service: string; type?: string }) {
-  const types = TASK_SERVICES.find((s) => s.key === service)?.types ?? [];
-  return <label className="block"><span className="label">Type of work</span>
-    <Select name="type" className="input" defaultValue={type} allowCustom menuLabel="Type of work">
-      <option value="">Not set</option>
-      {types.map((t) => <option key={t} value={t}>{t}</option>)}
-    </Select>
-  </label>;
-}
-
 /** Service + work type pickers: the type list follows the chosen service. */
-export function ServiceTypeFields({ service = "seo", type = "" }: { service?: string; type?: string }) {
+export function ServiceTypeFields({ service = "seo", type = "", saved }: { service?: string; type?: string; saved?: Record<string, string[]> }) {
   const [current, setCurrent] = useState(service);
   return <>
     <label className="block"><span className="label">Service</span>
@@ -74,8 +63,18 @@ export function ServiceTypeFields({ service = "seo", type = "" }: { service?: st
         {TASK_SERVICES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
       </Select>
     </label>
-    <TypeField service={current} type={type} />
+    <TypeField key={current} service={current} type={current === service ? type : ""} saved={saved} />
   </>;
+}
+
+/** "Type of work": pick one, or type your own. A custom type is kept on the task and offered again for that service next time. */
+export function TypeField({ service, type = "", saved }: { service: string; type?: string; saved?: Record<string, string[]> }) {
+  return <label className="block"><span className="label">Type of work</span>
+    <Select name="type" className="input" defaultValue={type} searchable allowCustom menuLabel="Pick a type, or type your own">
+      <option value="">Not set</option>
+      {taskTypeOptions(service, saved).map((t) => <option key={t} value={t}>{t}</option>)}
+    </Select>
+  </label>;
 }
 
 /** Deliverable links editor: one row per piece of finished work (e.g. each article), with an optional label. */

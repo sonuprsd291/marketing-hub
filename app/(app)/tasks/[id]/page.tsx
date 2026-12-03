@@ -7,7 +7,7 @@ import { db, tasks, clients } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { one, type SP } from "@/lib/queries";
-import { teamMembers, memberName, taskToday, taskClients, workEntries } from "@/lib/tasks";
+import { teamMembers, memberName, taskToday, taskClients, workEntries, savedTaskTypes } from "@/lib/tasks";
 import { serviceLabel, isOverdue, fmtMinutes, taskLinks, recurrenceLabel, isRepeating } from "@/lib/task-rules";
 import { prettyDate } from "@/lib/dates";
 import { PageHeader, Card, Badge, Flash } from "@/components/ui";
@@ -23,7 +23,7 @@ export default async function TaskPage({ params, searchParams }: { params: Promi
   const [row] = await db.select({ t: tasks, clientName: clients.name }).from(tasks).leftJoin(clients, eq(tasks.clientId, clients.id)).where(eq(tasks.id, id));
   if (!row) notFound();
   const { t, clientName } = row;
-  const [logs, members, clientList] = await Promise.all([workEntries(t.id), teamMembers(), taskClients()]);
+  const [logs, members, clientList, savedTypes] = await Promise.all([workEntries(t.id), teamMembers(), taskClients(), savedTaskTypes()]);
   const nameOf = new Map(members.map((m) => [m.id, memberName(m)]));
   const people = members.filter((m) => m.active || m.id === t.assigneeId).map((m) => ({ id: m.id, name: memberName(m) }));
   const here = `/tasks/${t.id}`;
@@ -58,7 +58,7 @@ export default async function TaskPage({ params, searchParams }: { params: Promi
     <div className="space-y-2 p-5 text-sm text-slate-700 sm:p-6"><p className="whitespace-pre-wrap">{t.description || <span className="text-slate-400">No brief yet.</span>}</p><LinkList links={links} /></div>
     {canEdit && <details className="disclosure" open={one(sp.edit) === "1"}>
       <summary><span className="disclosure-icon"><Pencil size={15} /></span><span className="disclosure-text"><strong>Edit task</strong><small>Title, client, service, owner, due date, repeats, priority, brief and links</small></span><ChevronDown size={16} className="disclosure-chevron" aria-hidden="true" /></summary>
-      <div className="disclosure-body"><TaskForm action={updateTask} back={`${here}?edit=1`} task={t} clients={clientList} members={people} me={user.userId} submit="Save changes" /></div>
+      <div className="disclosure-body"><TaskForm action={updateTask} back={`${here}?edit=1`} task={t} clients={clientList} members={people} me={user.userId} submit="Save changes" savedTypes={savedTypes} /></div>
     </details>}
   </Card>;
 

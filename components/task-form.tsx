@@ -8,8 +8,8 @@ import type { Task } from "@/lib/db";
 
 type Opt = { id: string; name: string; clientGroup?: string | null };
 /** Fields shared by "Add task" and "Edit task". */
-export function TaskForm({ action, back, task, clients, members, clientId, me, submit }: {
-  action: (fd: FormData) => void | Promise<void>; back: string; task?: Task; clients: Opt[]; members: Opt[]; clientId?: string | null; me: string; submit: string;
+export function TaskForm({ action, back, task, clients, members, clientId, me, submit, savedTypes }: {
+  action: (fd: FormData) => void | Promise<void>; back: string; task?: Task; clients: Opt[]; members: Opt[]; clientId?: string | null; me: string; submit: string; savedTypes?: Record<string, string[]>;
 }) {
   const t = task;
   return <form action={action} className="space-y-4">
@@ -23,7 +23,7 @@ export function TaskForm({ action, back, task, clients, members, clientId, me, s
           {clientOptionNodes(clients)}
         </Select>
       </label>
-      <ServiceTypeFields service={t?.service} type={t?.type ?? ""} />
+      <ServiceTypeFields service={t?.service} type={t?.type ?? ""} saved={savedTypes} />
       <label className="block"><span className="label">Assigned to</span>
         <Select name="assigneeId" className="input" defaultValue={t ? t.assigneeId ?? "" : me} searchable>
           <option value="">Unassigned</option>

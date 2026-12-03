@@ -90,6 +90,14 @@ export async function workDoneFor(clientId: string, period: Range): Promise<Work
 }
 
 /** Clients the task forms can pick from (active ones, plus none = internal). */
+/** Custom "Type of work" values already used on tasks, by service, so they show up as choices next time. */
+export async function savedTaskTypes(): Promise<Record<string, string[]>> {
+  const rows = await db.selectDistinct({ service: tasks.service, type: sql<string>`trim(${tasks.type})` }).from(tasks).where(sql`nullif(trim(${tasks.type}), '') is not null`).limit(2000);
+  const out: Record<string, string[]> = {};
+  for (const r of rows) (out[r.service] ??= []).push(r.type);
+  return out;
+}
+
 export async function taskClients() {
   return db.select({ id: clients.id, name: clients.name, clientGroup: clients.clientGroup }).from(clients).where(or(eq(clients.active, true), isNull(clients.active))).orderBy(asc(clients.name));
 }
