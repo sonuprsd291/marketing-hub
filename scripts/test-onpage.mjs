@@ -275,3 +275,17 @@ test("AI prices are found in the public price list by provider and model", async
   assert.deepEqual(findPrice(list, "openrouter", "openai/gpt-4o-mini"), { in: 0.15, out: 0.6 });
   assert.equal(findPrice(list, "ollama", "gemma3:4b"), null);
 });
+
+test("hybrid: a post listed in the WordPress sitemap goes through the plugin, a custom page through GitHub", () => {
+  const ctx = { websiteType: "hybrid", shopify: false, wordpressPlugin: true, github: true, wordpressParts: ["/blog/", "=https://gabletoppak.com/chikkamagaluru-post/"] };
+  assert.equal(pickRoute(ctx, "title", "Old", "New", "https://www.gabletoppak.com/chikkamagaluru-post"), "wordpress");
+  assert.equal(pickRoute(ctx, "title", "Old", "New", "https://gabletoppak.com/contact/"), "github");
+  assert.equal(pickRoute({ ...ctx, wordpressParts: ["/blog/"] }, "title", "Old", "New", "https://gabletoppak.com/chikkamagaluru-post/"), "github");
+});
+
+test("alt text for a theme image never goes through the WordPress plugin", () => {
+  const wp = { websiteType: "wordpress", shopify: false, wordpressPlugin: true, github: false };
+  assert.equal(pickRoute(wp, "alt", "", "Carton", "https://x.com/post/", "https://x.com/wp-content/uploads/2025/06/a.jpg"), "wordpress");
+  assert.equal(pickRoute(wp, "alt", "", "Carton", "https://x.com/post/", "/assets/img/cartons/private-label-water-carton.webp"), "manual");
+  assert.equal(pickRoute(wp, "title", "Old", "New", "https://x.com/post/", ""), "wordpress");
+});

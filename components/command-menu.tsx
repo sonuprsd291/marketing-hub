@@ -24,7 +24,8 @@ const KEYWORDS: Record<string, string> = {
   "/seo/changes": "history rollback undo results live",
   "/ads/ad-copy": "write ads headlines creative",
   "/settings": "agency branding ai provider connections updates",
-  "/automation": "schedule jobs cron autopilot runs",
+  "/settings/automation": "automation schedule jobs cron autopilot runs history",
+  "/dashboard": "today home overview attention dashboard",
   "/alerts": "warnings problems spend drop",
 };
 

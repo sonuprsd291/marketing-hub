@@ -13,7 +13,7 @@ export class ToolError extends Error {}
 
 type SiteLink = { provider: string; syncOrders: boolean; woocommerce: boolean };
 const SAFE_CLIENT = (c: Client, sites: SiteLink[] = []) => ({
-  id: c.id, name: c.name, website: c.website, industry: c.industry, services: servicesOf(c), currency: c.currency || "INR",
+  id: c.id, name: c.name, /** The client this business belongs to; equals name when the business is its own client. */ client: c.clientGroup ?? c.name, website: c.website, industry: c.industry, services: servicesOf(c), currency: c.currency || "INR",
   connected: {
     searchConsole: !!c.gscSiteUrl, analytics: !!c.ga4PropertyId, metaAds: !!c.metaAdAccountId, googleAds: !!c.googleAdsCustomerId, facebook: !!c.facebookPageId, instagram: !!c.instagramAccountId,
     /** Website the Hub can edit: "wordpress" | "shopify" | null */
@@ -179,7 +179,7 @@ export async function approvals(c: Client | null) {
 export async function openAlerts(c: Client | null) {
   const rows = await db.select().from(alerts).where(and(c ? eq(alerts.clientId, c.id) : undefined, eq(alerts.resolved, false))).orderBy(desc(alerts.createdAt)).limit(100);
   const names = new Map((await db.select({ id: clients.id, name: clients.name }).from(clients)).map((x) => [x.id, x.name]));
-  return rows.map((a) => ({ client: names.get(a.clientId) ?? a.clientId, type: a.type, severity: a.severity, message: a.message, day: a.day, createdAt: a.createdAt }));
+  return rows.map((a) => ({ client: names.get(a.clientId) ?? a.clientId, type: a.type, severity: a.severity, message: a.message, reason: a.note, day: a.day, createdAt: a.createdAt }));
 }
 
 /** What was changed recently: website (SEO) and ad-account changes, including undone ones. */

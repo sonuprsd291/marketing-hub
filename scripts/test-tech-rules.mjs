@@ -23,3 +23,21 @@ test("robots and sitemap site checks", () => {
   assert.deepEqual(kinds(robotsIssues("User-agent: *\nDisallow: /admin", true, true)), []);
   assert.deepEqual(kinds(robotsIssues(null, false, false)), ["not_https", "robots_missing", "sitemap_missing"]);
 });
+
+test("word count ignores header, menu, footer and sidebar", async () => {
+  const { extract, analyzePage } = await import("../lib/tech-rules.ts");
+  const empty = `<html><head><title>Packaged Drinking Water in PLA Bottles</title></head><body><header><nav>Home Our Products Material Impact Guide Contact ${"menu ".repeat(80)}</nav></header><main><h1>Packaged Drinking Water</h1><div class="page-content"></div></main><footer>${"footer words ".repeat(60)}</footer></body></html>`;
+  assert.ok(extract(empty).words < 10);
+  const f = analyzePage({ url: "https://x.com/p/", status: 200, hops: 0, finalUrl: "https://x.com/p/", html: empty }).find((x) => x.kind === "thin_content");
+  assert.equal(f.severity, "high"); assert.match(f.title, /almost empty/);
+  const full = `<body><header>menu</header><main><p>${"real content ".repeat(150)}</p><aside>${"side ".repeat(100)}</aside></main></body>`;
+  assert.equal(extract(full).words, 300);
+});
+
+test("page images are collected as absolute addresses, lazy-load included", async () => {
+  const { pageImageUrls, sameSiteHost } = await import("../lib/tech-rules.ts");
+  const html = `<img src="/wp-content/uploads/2025/06/a-1024x683.jpg"><img src="data:image/gif;base64,x" data-src="https://www.x.com/b.png"><img srcset="https://cdn.other.com/c.jpg 1x, https://cdn.other.com/c2.jpg 2x">`;
+  const urls = pageImageUrls(html, "https://x.com/post/");
+  assert.deepEqual(urls, ["https://x.com/wp-content/uploads/2025/06/a-1024x683.jpg", "https://www.x.com/b.png", "https://cdn.other.com/c.jpg"]);
+  assert.deepEqual(urls.filter((u) => sameSiteHost(u, "https://x.com")).length, 2);
+});

@@ -5,14 +5,16 @@ import { agencyName } from "@/lib/settings";
 import { AppShell } from "@/components/app-shell";
 import { clientOptions, selectedClientId } from "@/lib/queries";
 import { inboxCounts } from "@/lib/inbox";
+import { overdueCounts } from "@/lib/tasks";
 export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const [user, options, selected, name, a, inbox] = await Promise.all([
+  const [user, options, selected, name, a, inbox, overdue] = await Promise.all([
     requireUser(), clientOptions(), selectedClientId(), agencyName(),
     db.select({ clientId: alerts.clientId, n: count() }).from(alerts).where(eq(alerts.resolved, false)).groupBy(alerts.clientId),
     // One badge for everything waiting on a person (website changes, reports, AI ideas, social drafts).
     inboxCounts(null).then((x) => x.perClient).catch(() => []),
+    overdueCounts().catch(() => []),
   ]);
-  return <AppShell options={options} selected={selected} name={name} email={user.email} role={user.role} counts={{ "/inbox": inbox, "/alerts": a }}>{children}</AppShell>;
+  return <AppShell options={options} selected={selected} name={name} email={user.email} role={user.role} counts={{ "/inbox": inbox, "/alerts": a, "/tasks": overdue }}>{children}</AppShell>;
 }

@@ -1,6 +1,7 @@
 import "server-only";
 import {checkArticle,assertArticleClear,type DuplicateReview} from "./editorial-duplicates";
 import {editorialError} from "./editorial-policy";
+import { articleSeo } from "./article-seo";
 import { and, eq } from "drizzle-orm";
 import { db, siteConnections, clients, type Client, type SiteConnection, type SiteProvider } from "./db";
 import { seal, open } from "./secret-box";
@@ -141,24 +142,36 @@ export async function syncStoreOrders(c: Client, source: "shopify" | "woocommerc
 export async function sendArticle(
   clientId: string,
   provider: SiteProvider,
-  article: { title: string; html: string; summary?: string; tags?: string[]; publish?: boolean; blogId?: string; brief?:string; duplicateReview?:DuplicateReview },
-) {
+  article: { title: string; html: string; summary?: string; tags?: string[]; publish?: boolean; blogId?: string; brief?:string; duplicateReview?:DuplicateReview; seoTitle?: string; metaDescription?: string; slug?: string },
+): Promise<{ id: string; url: string; status: string; seo: string }> {
   const c=await db.query.clients.findFirst({where:eq(clients.id,clientId)});
   if(!c)throw new Error("Client not found.");
   const {review}=await checkArticle(c,{title:article.title,keywords:article.tags??[],brief:article.brief??"",article:article.html},article.duplicateReview);
   try{assertArticleClear(review);}catch(e){throw new Error(editorialError(e));}
   const conn = await getConnection(clientId, provider);
   if (!conn) throw new Error(`This client has no ${provider === "shopify" ? "Shopify" : "WordPress"} connection.`);
+  const seo = articleSeo(article);
   if (provider === "wordpress") {
-    const post = await wordpressFor(conn).createPost({ title: article.title, html: article.html, excerpt: article.summary, publish: article.publish });
-    return { id: String(post.id), url: `${normalizeSite(conn.siteUrl)}/wp-admin/post.php?post=${post.id}&action=edit`, status: post.status };
+    const wp = wordpressFor(conn), site = normalizeSite(conn.siteUrl);
+    const post = await wp.createPost({ title: article.title, html: article.html, excerpt: seo.metaDescription, slug: seo.slug, publish: article.publish });
+    // SEO title and meta description go into the site's SEO plugin (Rank Math, Yoast…) through the DBS SEO Connector.
+    // ?p=<id> finds the post even while it is a draft without a public address.
+    let note = "";
+    if (publicView(conn).data.dbsPlugin) {
+      const failed: string[] = [];
+      for (const [field, value] of [["title", seo.seoTitle], ["meta", seo.metaDescription]] as const) {
+        await wp.dbsApply({ url: `${site}/?p=${post.id}`, field, value }).catch((e: unknown) => failed.push(`${field === "title" ? "SEO title" : "meta description"} (${e instanceof Error ? e.message.slice(0, 120) : "error"})`));
+      }
+      note = failed.length ? `Not set: ${failed.join("; ")}. Add it in the post's SEO box.` : "SEO title and meta description set.";
+    } else note = "SEO title and meta description need the DBS SEO Connector plugin; add them in the post's SEO box.";
+    return { id: String(post.id), url: `${site}/wp-admin/post.php?post=${post.id}&action=edit`, status: post.status, seo: note };
   }
   const blogs = publicView(conn).data.blogs;
   const blog = article.blogId ? blogs?.find(b=>b.id===article.blogId) : blogs?.[0];
   if (!blog) throw new Error("No blog found on this Shopify store — create one under Online Store → Blog posts, then re-save the connection.");
-  const a = await shopifyFor(conn).createArticle({ blogId: blog.id, ...article });
+  const a = await shopifyFor(conn).createArticle({ blogId: blog.id, ...article, summary: article.summary || seo.metaDescription, ...seo });
   const numericId = a.id.split("/").pop();
-  return { id: a.id, url: `https://${conn.siteUrl}/admin/articles/${numericId}`, status: article.publish ? "published" : "draft" };
+  return { id: a.id, url: `https://${conn.siteUrl}/admin/articles/${numericId}`, status: article.publish ? "published" : "draft", seo: "SEO title and meta description set." };
 }
 
 /** Re-reads the Shopify token's scopes and stores them on the connection. */

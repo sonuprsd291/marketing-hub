@@ -3,7 +3,7 @@ import { and, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import { db, authAttempts } from "./db";
 
 const WINDOW_MS = 15 * 60 * 1000;
-type Kind = "login" | "reset";
+type Kind = "login" | "reset" | "register";
 export type ThrottleKey = { key: string; max: number };
 
 /** Per-account keys are strict; per-IP keys are looser so one shared address can't lock everyone out. */

@@ -1,11 +1,11 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { db, reports, clients } from "@/lib/db";
-import { reportHtml } from "@/lib/jobs/reports";
-import { parseEmails } from "@/lib/email";
+import { reportHtml, reportRecipients, type ReportData } from "@/lib/jobs/reports";
 import { isConfigured } from "@/lib/settings";
 import { prettyDate, prettyRange } from "@/lib/dates";
-import { selectedClientId, type SP } from "@/lib/queries";
+import { findClient, selectedClientId, type SP } from "@/lib/queries";
+import { clientGroupOf } from "@/lib/client-group-query";
 import { PageHeader, Card, Badge, statusTone, Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { saveReportSummary, sendReportNow, deleteReport } from "../../actions";
@@ -13,19 +13,24 @@ import { saveReportSummary, sendReportNow, deleteReport } from "../../actions";
 export default async function ReportPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
-  const selected = await selectedClientId(await searchParams);
-  const r = await db.query.reports.findFirst({ where: and(eq(reports.id, id), selected ? eq(reports.clientId, selected) : undefined) });
+  const selected = await findClient(await selectedClientId(await searchParams));
+  // A report of a multi-business client opens from any of its businesses' workspaces.
+  const scope = selected ? (await clientGroupOf(selected)).businesses.map((b) => b.id) : null;
+  const r = await db.query.reports.findFirst({ where: and(eq(reports.id, id), scope ? inArray(reports.clientId, scope) : undefined) });
   if (!r) notFound();
   const c = (await db.query.clients.findFirst({ where: eq(clients.id, r.clientId) }))!;
+  const group = await clientGroupOf(c);
+  const d = r.data as Partial<ReportData>;
+  const name = d.client?.name || c.name;
   const html = await reportHtml(r, c);
-  const to = parseEmails(c.reportEmails);
+  const to = reportRecipients(group.businesses);
   const here = `/reports/${r.id}?client=${r.clientId}`;
 
   return (
     <>
       <PageHeader
-        title={`${c.name} — ${r.type === "weekly" ? "Weekly" : "Monthly"} report`}
-        description={<>{prettyRange({ start: r.periodStart, end: r.periodEnd })} · created {prettyDate(r.createdAt)} · <Badge tone={statusTone(r.status)}>{r.status === "draft" ? "awaiting approval" : r.status}</Badge></>}
+        title={`${name} — ${r.type === "weekly" ? "Weekly" : "Monthly"} report`}
+        description={<>{prettyRange({ start: r.periodStart, end: r.periodEnd })}{d.businesses?.length ? ` · covers ${d.businesses.map((b) => b.name).join(", ")}` : ""} · created {prettyDate(r.createdAt)} · <Badge tone={statusTone(r.status)}>{r.status === "draft" ? "awaiting approval" : r.status}</Badge></>}
         actions={
           <>
             <a href={`/api/reports/${r.id}/html`} target="_blank" className="btn">Open / save as PDF</a>
@@ -48,7 +53,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
             ) : null}
             {r.error && <p className="mb-3 rounded bg-red-50 px-2 py-1.5 text-xs text-red-700">{r.error}</p>}
             {!to.length ? (
-              <p className="text-sm text-amber-700">This client has no report recipients. Add emails on the client’s settings.</p>
+              <p className="text-sm text-amber-700">This client has no report recipients. Add emails on the settings of {group.businesses.length > 1 ? "any of its businesses" : "the client"}.</p>
             ) : !(await isConfigured.smtp()) ? (
               <p className="text-sm text-amber-700">Email isn’t configured — add your email delivery details in Settings.</p>
             ) : (

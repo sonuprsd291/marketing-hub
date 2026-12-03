@@ -51,6 +51,8 @@ export const users = pgTable("users", {
 export const clients = pgTable("clients", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
+  /** The client this business belongs to, when one client has several businesses (e.g. "Gable Top Pak" owns three brands). Null = the business is its own client. */
+  clientGroup: text("client_group"),
   website: text("website"),
   /** Platform the client's website runs on; null = not set. */
   websiteType: text("website_type").$type<WebsiteType>(),
@@ -295,6 +297,8 @@ export const alerts = pgTable(
     message: text("message").notNull(),
     day: date("day", { mode: "string" }).notNull(),
     resolved: boolean("resolved").notNull().default(false),
+    /** Why it happened, added by the team (e.g. "Paused on purpose for Diwali"). Reports use it instead of guessing. */
+    note: text("note"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("alerts_dedupe").on(t.clientId, t.type, t.day)],
@@ -425,7 +429,7 @@ export const ctrAutoRuns=pgTable('ctr_auto_runs',{
 /** One row per failed login or password-reset request, used for rate limiting that survives restarts. */
 export const authAttempts = pgTable("auth_attempts", {
   id: serial("id").primaryKey(),
-  kind: text("kind").$type<"login" | "reset">().notNull(),
+  kind: text("kind").$type<"login" | "reset" | "register">().notNull(),
   key: text("key").notNull(),
   at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [index("auth_attempts_lookup").on(t.kind, t.key, t.at)]);
@@ -736,3 +740,58 @@ export const linkedinDaily = pgTable("linkedin_daily", {
   comments: integer("comments").notNull().default(0),
   shares: integer("shares").notNull().default(0),
 }, (t) => [primaryKey({ columns: [t.clientId, t.date] })]);
+
+// ─── Tasks: the agency's work for each client (tracked for progress and monthly reporting) ───
+export const tasks = pgTable("tasks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  /** Null = internal agency work not tied to a client. */
+  clientId: uuid("client_id").references(() => clients.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  description: text("description"),
+  service: text("service").notNull().default("other"),
+  type: text("type"),
+  status: text("status").notNull().default("todo"),
+  priority: text("priority").notNull().default("normal"),
+  assigneeId: uuid("assignee_id").references(() => users.id, { onDelete: "set null" }),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  dueDate: date("due_date", { mode: "string" }),
+  estimateMinutes: integer("estimate_minutes"),
+  /** none | daily | weekly | monthly. A repeating task stays open; each day's work is a `work` entry in task_logs and the due date moves on. */
+  recurrence: text("recurrence").notNull().default("none"),
+  /** Weekdays a daily/weekly task repeats on (0 = Sunday … 6 = Saturday). Empty = every day (daily) or the due date's weekday (weekly). */
+  repeatDays: jsonb("repeat_days").$type<number[]>().notNull().default([]),
+  /** Link to the finished work (post, doc, page, creative). */
+  deliverableUrl: text("deliverable_url"),
+  /** Every link to the finished work, with optional labels. `deliverableUrl` mirrors the first one. */
+  links: jsonb("links").$type<{ url: string; label: string | null }[]>().notNull().default([]),
+  /** Listed under "Work completed" in the client's report. */
+  clientVisible: boolean("client_visible").notNull().default(true),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  check("tasks_status_valid", sql`${t.status} in ('todo','in_progress','review','client_review','done','cancelled')`),
+  check("tasks_priority_valid", sql`${t.priority} in ('low','normal','high','urgent')`),
+  check("tasks_recurrence_valid", sql`${t.recurrence} in ('none','daily','weekly','monthly')`),
+  index("tasks_client_status").on(t.clientId, t.status),
+  index("tasks_assignee_status").on(t.assigneeId, t.status),
+  index("tasks_completed").on(t.completedAt),
+]);
+export type Task = typeof tasks.$inferSelect;
+
+/** Task activity: work entries (what was done, with links and time), comments, time logged and status changes. */
+export const taskLogs = pgTable("task_logs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+  /** work | comment | time | status | created */
+  kind: text("kind").notNull(),
+  minutes: integer("minutes").notNull().default(0),
+  note: text("note"),
+  /** Links to what was done in a `work` entry (e.g. the backlinks built that day). */
+  links: jsonb("links").$type<{ url: string; label: string | null }[]>().notNull().default([]),
+  /** Day the work was done (time entries), IST. */
+  day: date("day", { mode: "string" }).notNull().default(sql`current_date`),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("task_logs_task").on(t.taskId), index("task_logs_day").on(t.day)]);
+export type TaskLog = typeof taskLogs.$inferSelect;

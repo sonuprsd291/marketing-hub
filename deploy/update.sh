@@ -35,6 +35,8 @@ rm -f "$U/failed"
 status updating "Backing up and building" building
 [ -x deploy/backup.sh ] && ./deploy/backup.sh || echo "backup skipped/failed"
 git merge --ff-only origin/main
+# One fixed key for server actions, so pages left open during an update keep working (created once, never logged)
+grep -q '^NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=.' .env 2>/dev/null || { printf '\nNEXT_SERVER_ACTIONS_ENCRYPTION_KEY=%s\n' "$(head -c 32 /dev/urandom | base64 | tr -d '\n')" >> .env; chmod 600 .env; }
 C="docker compose -f docker-compose.yml -f docker-compose.vps.yml"
 [ -f docker-compose.traefik.yml ] && C="$C -f docker-compose.traefik.yml"
 if $C build app cron && { status updating "Restarting" restarting; $C up -d app cron; }; then docker image prune -f >/dev/null; rm -f "$U/started"; status current "Updated"; echo "$(date -Is) done"
