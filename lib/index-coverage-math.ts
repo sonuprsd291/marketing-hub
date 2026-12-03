@@ -109,3 +109,41 @@ export function bingWhen(v: unknown): Date | null {
   const d = new Date(Number(ms));
   return d.getUTCFullYear() < 1990 ? null : d;
 }
+
+/** What Search Console / Bing Webmaster report for one sitemap file (null = not submitted there). */
+export type EngineSitemap = { submitted: boolean; lastRead: string | null; errors?: number; warnings?: number; pending?: boolean; status?: string; urls?: number } | null;
+export type SitemapCheck = { kind: string; http: number; pages: number; children: number; bytes: number; error: string; google: EngineSitemap; bing: EngineSitemap; googleOn: boolean; bingOn: boolean; childOf: boolean };
+/** Plain-English problems with one sitemap file, worst first. `childOf`: listed inside a sitemap index (then submitting the index is enough). */
+export function sitemapProblems(s: SitemapCheck, now = new Date()): { level: "high" | "medium" | "low"; text: string }[] {
+  const out: { level: "high" | "medium" | "low"; text: string }[] = [];
+  if (s.kind === "error") out.push({ level: "high", text: s.http ? `The file doesn't open (HTTP ${s.http}).` : `The file doesn't open${s.error ? ` (${s.error})` : ""}.` });
+  if (s.kind === "invalid") out.push({ level: "high", text: "Not a valid sitemap: no <urlset> or <sitemapindex>." });
+  if (s.kind === "urlset" && !s.pages) out.push({ level: "medium", text: "The sitemap lists no pages." });
+  if (s.kind === "index" && !s.children) out.push({ level: "medium", text: "The sitemap index lists no sitemaps." });
+  if (s.pages > 50000) out.push({ level: "high", text: `Lists ${s.pages.toLocaleString("en-IN")} pages; the limit is 50,000 per file. Split it.` });
+  if (s.bytes > 50 * 1024 * 1024) out.push({ level: "high", text: "Bigger than 50 MB; Google and Bing stop reading. Split it." });
+  const old = (d: string | null | undefined, days: number) => !!d && now.getTime() - new Date(d).getTime() > days * 864e5;
+  if (s.googleOn) {
+    const g = s.google;
+    if (!g?.submitted) { if (!s.childOf) out.push({ level: "medium", text: "Not submitted in Google Search Console." }); }
+    else {
+      if (g.errors) out.push({ level: "high", text: `Google reports ${g.errors} error${g.errors === 1 ? "" : "s"}.` });
+      if (g.warnings) out.push({ level: "low", text: `Google reports ${g.warnings} warning${g.warnings === 1 ? "" : "s"}.` });
+      if (!g.lastRead && !g.pending) out.push({ level: "medium", text: "Google hasn't read it yet." });
+      else if (old(g.lastRead, 30)) out.push({ level: "low", text: "Google last read it over 30 days ago." });
+    }
+  }
+  if (s.bingOn) {
+    const b = s.bing;
+    if (!b?.submitted) { if (!s.childOf) out.push({ level: "medium", text: "Not submitted in Bing Webmaster." }); }
+    else if (b.status && !/success|pending|processing/i.test(b.status)) out.push({ level: "high", text: `Bing status: ${b.status}.` });
+  }
+  return out.sort((a, b) => "high medium low".indexOf(a.level) - "high medium low".indexOf(b.level));
+}
+
+/** A sitemap file plus every sitemap listed under it, at any depth (sitemap indexes). */
+export function familyOf(files: { url: string; parent: string }[], url: string): string[] {
+  const out = new Set([url]);
+  for (let grew = true; grew;) { grew = false; for (const f of files) if (out.has(f.parent) && !out.has(f.url)) { out.add(f.url); grew = true; } }
+  return [...out];
+}

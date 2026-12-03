@@ -292,6 +292,7 @@ export const indexStatus = pgTable(
     clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
     url: text("url").notNull(),
     inSitemap: boolean("in_sitemap").notNull().default(true),
+    sitemap: text("sitemap").notNull().default(""), // the sitemap file that lists it
     state: text("state").notNull().default("unchecked"), // indexed | not_indexed | unchecked | error
     reason: text("reason").notNull().default(""),
     verdict: text("verdict").notNull().default(""),
@@ -317,6 +318,28 @@ export const indexStatus = pgTable(
   (t) => [uniqueIndex("index_status_uniq").on(t.clientId, t.url), index("index_status_client_state").on(t.clientId, t.state)],
 );
 export type IndexStatus = typeof indexStatus.$inferSelect;
+
+// Each sitemap file of a client: does it open, what it lists, and what Search Console / Bing say about it.
+export const sitemapFiles = pgTable(
+  "sitemap_files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    parent: text("parent").notNull().default(""),
+    kind: text("kind").notNull().default("error"), // index | urlset | invalid | error | unread (known to Google/Bing only)
+    http: integer("http").notNull().default(0),
+    pages: integer("pages").notNull().default(0),
+    children: integer("children").notNull().default(0),
+    bytes: integer("bytes").notNull().default(0),
+    error: text("error").notNull().default(""),
+    google: jsonb("google").$type<{ submitted: boolean; lastRead: string | null; errors?: number; warnings?: number; pending?: boolean; urls?: number } | null>(),
+    bing: jsonb("bing").$type<{ submitted: boolean; lastRead: string | null; status?: string; urls?: number } | null>(),
+    checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("sitemap_files_uniq").on(t.clientId, t.url)],
+);
+export type SitemapFileRow = typeof sitemapFiles.$inferSelect;
 
 // ─── Alerts ─────────────────────────────────────────────
 export const alerts = pgTable(

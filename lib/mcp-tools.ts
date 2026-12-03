@@ -1,8 +1,8 @@
 import "server-only";
 import { and, desc, eq, gte, inArray, lte, sql, asc } from "drizzle-orm";
-import { db, indexStatus, clients, siteConnections, metricsDaily, keywordStats, pageStats, campaignStats, alerts, seoChanges, adChanges, socialPosts, contentIdeas, rankKeywords, rankHistory, socialMedia, type Client } from "./db";
+import { db, indexStatus, sitemapFiles, clients, siteConnections, metricsDaily, keywordStats, pageStats, campaignStats, alerts, seoChanges, adChanges, socialPosts, contentIdeas, rankKeywords, rankHistory, socialMedia, type Client } from "./db";
 import { servicesOf } from "./client-services";
-import { REASONS, summarize, type Reason } from "./index-coverage-math";
+import { REASONS, summarize, sitemapProblems, type Reason } from "./index-coverage-math";
 import { scorePosts, formatStats, bestSlots, hookOf } from "./social-insights-math";
 
 /*
@@ -144,6 +144,7 @@ export async function indexCoverage(c: Client, limit = 100) {
   const d = (x: Date | null) => x?.toISOString().slice(0, 10) ?? null;
   return {
     client: c.name, sitemapPages: rows.length,
+    sitemaps: await db.select().from(sitemapFiles).where(eq(sitemapFiles.clientId, c.id)).then((fs) => fs.map((f) => ({ url: f.url, kind: f.kind, pages: f.pages, googleSubmitted: f.google?.submitted ?? null, googleLastRead: f.google?.lastRead ?? null, bingSubmitted: f.bing?.submitted ?? null, bingStatus: f.bing?.status ?? null, problems: sitemapProblems({ ...f, googleOn: !!c.gscSiteUrl, bingOn: !!f.bing, childOf: fs.some((x) => x.url === f.parent) }).map((p) => p.text) }))),
     google: engine(summarize(rows)), bing: engine(summarize(rows.map((r) => ({ state: r.bingState, reason: r.bingReason })))),
     notIndexedPages: rows.filter((r) => r.state === "not_indexed" || r.bingState === "not_indexed").slice(0, limit).map((r) => ({ url: r.url, google: r.state, googleReason: label(r.reason), googleSays: r.coverage, googleLastCrawled: d(r.lastCrawl), bing: r.bingState, bingReason: label(r.bingReason), bingHttp: r.bingHttp, bingLastCrawled: d(r.bingCrawl) })),
   };

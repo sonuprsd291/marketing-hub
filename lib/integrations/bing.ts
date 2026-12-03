@@ -67,3 +67,13 @@ export async function bingSubmitQuota(apiKey: string, siteUrl: string): Promise<
 export async function bingUrlInfo(apiKey: string, siteUrl: string, url: string): Promise<Raw | null> {
   return (await call(apiKey, "GetUrlInfo", { siteUrl, url }))[0] ?? null;
 }
+/** Sitemaps (feeds) submitted in Bing Webmaster for the site. */
+export type BingFeed = { url: string; status: string; urlCount: number; lastCrawled: string | null; submitted: string | null };
+export async function bingFeeds(apiKey: string, siteUrl: string): Promise<BingFeed[]> {
+  return (await call(apiKey, "GetFeeds", { siteUrl })).map((r) => ({ url: String(r.Url ?? ""), status: String(r.Status ?? ""), urlCount: num(r.UrlCount), lastCrawled: bingDate(r.LastCrawled), submitted: bingDate(r.Submitted) })).filter((f) => f.url);
+}
+/** Submits a sitemap (feed) to Bing Webmaster. */
+export async function bingSubmitFeed(apiKey: string, siteUrl: string, feedUrl: string) {
+  const url = `${BASE}/SubmitFeed?${new URLSearchParams({ apikey: apiKey })}`;
+  await jsonFetch("Bing Webmaster", url, { method: "POST", json: { siteUrl, feedUrl }, signal: AbortSignal.timeout(30000) });
+}

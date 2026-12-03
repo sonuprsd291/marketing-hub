@@ -91,3 +91,28 @@ test("Bing throttling and bad keys stop the run", () => {
   assert.ok(isFatal("[Bing Webmaster] 401: InvalidApiKey"));
   assert.equal(quotaLeft(900, 1000), 100);
 });
+
+test("sitemap problems", async () => {
+  const { sitemapProblems } = await import("../lib/index-coverage-math.ts");
+  const base = { kind: "urlset", http: 200, pages: 10, children: 0, bytes: 1000, error: "", google: { submitted: true, lastRead: "2026-12-01", errors: 0, warnings: 0 }, bing: { submitted: true, lastRead: null, status: "Success" }, googleOn: true, bingOn: true, childOf: false };
+  const now = new Date("2026-12-03");
+  assert.deepEqual(sitemapProblems(base, now), []);
+  assert.match(sitemapProblems({ ...base, kind: "error", http: 404 }, now)[0].text, /HTTP 404/);
+  assert.match(sitemapProblems({ ...base, kind: "invalid" }, now)[0].text, /valid sitemap/);
+  assert.match(sitemapProblems({ ...base, pages: 0 }, now)[0].text, /no pages/);
+  assert.equal(sitemapProblems({ ...base, google: null }, now)[0].text, "Not submitted in Google Search Console.");
+  // A child of a sitemap index doesn't need its own submission.
+  assert.deepEqual(sitemapProblems({ ...base, google: null, bing: null, childOf: true }, now), []);
+  assert.equal(sitemapProblems({ ...base, google: { submitted: true, lastRead: "2026-12-01", errors: 3 } }, now)[0].level, "high");
+  assert.match(sitemapProblems({ ...base, google: { submitted: true, lastRead: "2026-09-01" } }, now)[0].text, /30 days/);
+  assert.match(sitemapProblems({ ...base, bing: { submitted: true, lastRead: null, status: "Failed" } }, now)[0].text, /Bing status: Failed/);
+  // Engines not connected: no submission warnings.
+  assert.deepEqual(sitemapProblems({ ...base, google: null, bing: null, googleOn: false, bingOn: false }, now), []);
+});
+
+test("familyOf follows sitemap indexes to every child", async () => {
+  const { familyOf } = await import("../lib/index-coverage-math.ts");
+  const files = [{ url: "i", parent: "" }, { url: "a", parent: "i" }, { url: "b", parent: "i" }, { url: "c", parent: "a" }, { url: "x", parent: "" }];
+  assert.deepEqual(familyOf(files, "i").sort(), ["a", "b", "c", "i"]);
+  assert.deepEqual(familyOf(files, "x"), ["x"]);
+});
