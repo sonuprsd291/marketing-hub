@@ -16,6 +16,7 @@ import { applySeoToSite, undoSeoApply } from "@/lib/seo-publish";
 import { seoToolLink } from "@/lib/seo-tools";
 import { refreshCandidates } from "@/lib/refresh-candidates";
 import { buildGmbDraft, buildRefreshDraft } from "@/lib/content-drafts";
+import { analysePage, savedPageAnalysis, withAnalysis } from "@/lib/page-analysis";
 import { editorialError } from "@/lib/editorial-policy";
 const channelSchema=z.enum(["seo","paid","social"]);
 const field=(fd:FormData,key:string)=>String(fd.get(key)??"").trim();
@@ -117,9 +118,24 @@ export async function createRefreshDraft(fd:FormData) {
     // Evidence is recomputed here; nothing from the browser is trusted beyond the page URL.
     const {items}=await refreshCandidates(c,current,previous,25);
     const item=items.find(i=>i.page===page);if(!item)throw new Error("This page no longer matches the refresh checks for these dates. Reload the list.");
-    await buildRefreshDraft(c,current,item);
-    message={ok:"Refreshed draft created with all suggestions applied. Review the change log and verify flagged facts."};
+    const analysis=await savedPageAnalysis(c.id,page);
+    await buildRefreshDraft(c,current,withAnalysis(item,analysis));
+    message={ok:`Refreshed draft created with all suggestions${analysis?" and the page analysis":""} applied. Review the change log and verify flagged facts.`};
   }catch(error){message={error:error instanceof Error&&!["TimeoutError","AbortError","SyntaxError"].includes(error.name)&&!error.message.startsWith("AI request failed")&&error.message!=="fetch failed"?errorText(error):editorialError(error).replace("Topic discovery could not finish.","The refreshed draft could not be created.")};}
+  finish(fd,message);
+}
+
+/** Reads the live page in depth (headings, query coverage, links, schema, AI content gaps) before a refresh draft. Never changes the website. */
+export async function analyseRefreshPage(fd:FormData) {
+  await requirePermission("edit_content");
+  let message:{ok?:string;error?:string};
+  try {
+    const {c,current,previous}=await context(fd),page=field(fd,"page");
+    const {items}=await refreshCandidates(c,current,previous,25);
+    const item=items.find(i=>i.page===page);if(!item)throw new Error("This page no longer matches the refresh checks for these dates. Reload the list.");
+    const a=await analysePage(c,current,item);
+    message=a.aiError?{error:`Page checked (score ${a.score}/100), but ${a.aiError.charAt(0).toLowerCase()}${a.aiError.slice(1)}`}:{ok:`Page analysed: score ${a.score}/100, ${a.findings.length} finding${a.findings.length===1?"":"s"}. Review them, then create the draft.`};
+  }catch(error){message={error:error instanceof Error&&!["TimeoutError","AbortError"].includes(error.name)&&error.message!=="fetch failed"?errorText(error):"The page could not be read in time. Try again."};}
   finish(fd,message);
 }
 
