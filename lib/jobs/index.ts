@@ -5,11 +5,12 @@ import {runPaidAutopilot} from "../paid-autopilot";
 import {runSocialAutopilot} from "../social-ideas";
 import {runOnpageJobs} from "../onpage/changes";
 import { reportDue, reportingFor } from "../client-reporting";
+import { groupByClient, leadOf } from "../client-groups";
 import { and, eq, gt } from "drizzle-orm";
 import { db, clients, jobRuns, type Alert } from "../db";
 import { syncClient } from "./sync";
 import { runAlerts } from "./alerts";
-import { generateReport, sendReport } from "./reports";
+import { generateReport, generateReportOnce, sendReport } from "./reports";
 import { generateContentIdeas } from "./content";
 import { measureOutcomes, measureChangeOutcomes } from "../seo-outcomes";
 import { autoUndoCheck } from "../autopilot-advance";
@@ -27,10 +28,10 @@ import { escapeHtml } from "../html";
 import { getSetting, SETTING_KEYS, isConfigured, agencyName } from "../settings";
 
 export const JOBS = {
-  editorial: {label:"Article drafting, CTR, refresh and Google Business drafts",schedule:"Every 15 minutes",description:"Generates planned articles, delivers scheduled website drafts runs explicitly enabled per-client editorial automations and weekly CTR title/description suggestions. Also sends approved on-page changes to GitHub pull requests and checks that approved changes are live. Never publishes articles, and never edits a live page without an approval."},
-  daily: { label: "Daily sync + alerts", schedule: "Every day 07:00", description: "Pulls yesterday's data from Search Console, GA4, Meta Ads and Google Ads for every active client, then checks for problems and emails you an alert digest." },
+  editorial: {label:"Autopilot & automations",schedule:"Every 15 minutes",description:"Runs the weekly SEO, paid and social autopilots from Monday 09:00 (one task per client per run, 3 clients at a time), plus article and CTR automations on the days you picked. Everything it makes waits for approval unless you turned on auto-approve or auto go-live. Also sends approved website changes live and checks they show on the page."},
+  daily: { label: "Daily data sync + alerts", schedule: "Every day 07:00", description: "Pulls yesterday's data for every active client (Search Console, GA4, Bing, rankings, Google Ads, Meta Ads, store orders, Business Suite leads, Google Business, Merchant Center, LinkedIn), checks for problems, emails the alert digest and measures how earlier changes did. Every weekly task is built from this data." },
   publish: { label: "Publish scheduled posts + IndiaMART enquiries", schedule: "Every 15 minutes", description: "Publishes approved social posts whose scheduled time has arrived, and pulls new IndiaMART enquiries (sent on to the client's Business Suite when connected)." },
-  weekly: { label: "Weekly reports + content ideas", schedule: "Mondays 09:00", description: "Creates weekly reports for every client (sent automatically for auto-send clients, otherwise queued for your approval) and generates fresh SEO content tasks." },
+  weekly: { label: "Weekly reports + digests", schedule: "Mondays 09:00", description: "Creates weekly reports (sent automatically only for auto-send clients, otherwise waiting in Reports) and emails the SEO, paid and social digests. Also writes SEO ideas for clients whose autopilot SEO ideas switch is off, skipping anything CTR automation or autopilot page refresh already covers." },
   monthly: { label: "Monthly reports", schedule: "1st of month 09:00", description: "Creates last month's report for every client." },
 } as const;
 
@@ -122,17 +123,19 @@ export async function runJob(name: JobName) {
     case "monthly":
       return logRun(name, async () => {
         const list = await activeClients();
+        // One report per client: a client with several businesses reports through its lead business.
+        const leads = new Set(groupByClient(list).map((g) => leadOf(g.businesses).id));
         const errors: string[] = [];
         let made = 0;
         let ideas = 0;
         for (const c of list) {
           try {
-            if (reportDue(c, name)) { await generateReport(c.id, name); made++; }
+            if (leads.has(c.id) && reportDue(c, name) && await generateReportOnce(c.id, name)) made++;
           } catch (e) {
             errors.push(`${c.name}: ${e instanceof Error ? e.message : e}`);
           }
           if (name === "weekly" && c.gscSiteUrl && reportingFor(c).sections.includes("seo")) {
-            ideas += await generateContentIdeas(c.id).catch(() => 0);
+            ideas += await generateContentIdeas(c.id, { weekly: true }).catch(() => 0);
           }
         }
         if (name === "weekly") await emailPaidDigest().catch((e) => errors.push(`paid digest: ${e instanceof Error ? e.message : e}`));

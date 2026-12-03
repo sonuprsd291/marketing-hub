@@ -1,5 +1,5 @@
 import { isEcommerce, reportingFor, purchaseStats } from "../client-reporting";
-import { and, between, desc, eq, gte } from "drizzle-orm";
+import { and, between, desc, eq, gte, ne } from "drizzle-orm";
 import { db, clients, reports, keywordStats, socialPosts, alerts, type Client, type Report } from "../db";
 import { lastMonth, lastNDays, lagRange, type Range, prettyRange } from "../dates";
 import { totalsFor, derived, type Totals } from "../metrics";
@@ -12,6 +12,10 @@ import { changeLabel, money, num, pct } from "../format";
 import { renderReportHtml } from "../report-html";
 import { seoWorkFor, type SeoWork } from "../report-seo-work";
 import { offers } from "../client-services";
+import { workDoneFor, type WorkDone } from "../tasks";
+import { clientGroupOf, type ClientGroup } from "../client-group-query";
+import { alertForReport } from "../alert-notes";
+import { friendlyEmailError } from "../email-errors";
 
 export type ChannelBlock = { cur: Totals; prev: Totals };
 export type CampaignLine = { name: string; spend: number; clicks: number; impressions: number; leads: number; revenue: number; purchases?: number; purchaseRevenue?: number };
@@ -30,8 +34,40 @@ export type ReportData = {
   meta?: ChannelBlock & { campaigns: CampaignLine[] };
   googleAds?: ChannelBlock & { campaigns: CampaignLine[] };
   social: { published: number; included?: boolean };
-  alerts: { message: string; severity: string }[];
+  alerts: { message: string; severity: string; note?: string | null }[];
+  /** Tasks the team finished for the client this period. */
+  workDone?: WorkDone;
+  /** Clients with several businesses get one report: a section per business. The top-level channel blocks are then empty. */
+  businesses?: BusinessReport[];
 };
+export type BusinessReport = { id: string; name: string; website: string | null; data: ReportData };
+
+/** One report for the whole client: a single business reports as before; several businesses become one section each. */
+export async function buildClientReportData(group: ClientGroup, type: "weekly" | "monthly"): Promise<ReportData> {
+  if (group.businesses.length < 2) return buildReportData(group.lead, type);
+  const parts: BusinessReport[] = [];
+  for (const b of group.businesses) parts.push({ id: b.id, name: b.name, website: b.website, data: await buildReportData(b, type) });
+  const first = parts[0].data;
+  return {
+    type,
+    client: { name: group.name, currency: group.lead.currency, website: group.lead.website, businessType: group.lead.businessType },
+    period: first.period, previous: first.previous, seoPeriod: first.seoPeriod,
+    social: { published: parts.reduce((n, p) => n + p.data.social.published, 0), included: parts.some((p) => p.data.social.included) },
+    alerts: [],
+    businesses: parts,
+  };
+}
+
+/** Everyone who receives the client's reports: the addresses saved on any of its businesses, each once. */
+export function reportRecipients(businesses: { reportEmails: string | null }[]): string[] {
+  return [...new Set(businesses.flatMap((b) => parseEmails(b.reportEmails)))];
+}
+
+/** KPI lines for the AI and the no-AI fallback; a multi-business report lists each business under its name. */
+export function reportLines(d: ReportData): string[] {
+  if (!d.businesses?.length) return kpiLines(d);
+  return d.businesses.flatMap((b) => [`${b.name}${b.website ? ` (${b.website})` : ""}:`, ...kpiLines(b.data).map((l) => `  ${l.trim()}`)]);
+}
 
 export async function buildReportData(c: Client, type: "weekly" | "monthly"): Promise<ReportData> {
   const config = reportingFor(c);
@@ -106,12 +142,13 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
 
   data.alerts = (
     await db
-      .select({ message: alerts.message, severity: alerts.severity })
+      .select({ message: alerts.message, severity: alerts.severity, note: alerts.note })
       .from(alerts)
       .where(and(eq(alerts.clientId, c.id), gte(alerts.day, current.start)))
       .limit(10)
   ).map((a) => a);
   if (!show("alerts")) data.alerts = [];
+  data.workDone = await workDoneFor(c.id, current).catch(() => undefined);
   return data;
 }
 
@@ -170,20 +207,26 @@ export function kpiLines(d: ReportData): string[] {
     }
   }
   if (d.social.published) lines.push(`Social: ${d.social.published} posts published.`);
+  if (d.workDone) lines.push(`Agency work completed this period: ${d.workDone.done} tasks (${d.workDone.byService.map((s) => `${s.label} ${s.n}`).join(", ")})${d.workDone.items.length ? `, e.g. ${d.workDone.items.slice(0, 5).map((i) => i.title).join("; ")}` : ""}; ${d.workDone.inProgress} in progress.${d.workDone.ongoing?.length ? ` Ongoing work: ${d.workDone.ongoing.map((o) => `${o.title} (${o.service}) on ${o.days} day${o.days === 1 ? "" : "s"}${o.links.length ? `, ${o.links.length} links` : ""}`).join("; ")}.` : ""}`);
   const dayAlerts = d.alerts.filter((a) => !/\bCTR\b/i.test(a.message));
-  if (dayAlerts.length) lines.push(`Single-day automated checks flagged (daily figures, not weekly totals, so they may differ from the totals above): ${dayAlerts.map((a) => a.message).join(" | ")}`);
+  if (dayAlerts.length) lines.push(`Single-day automated checks flagged (daily figures, not weekly totals, so they may differ from the totals above): ${dayAlerts.map(alertForReport).join(" | ")}`);
   return lines;
 }
 
 async function writeSummary(c: Client, d: ReportData): Promise<string> {
-  const lines = kpiLines(d);
+  const lines = reportLines(d);
   if (!(await isConfigured.ai())) {
-    return `### Performance summary\n${lines.map((l) => `- ${l.trim()}`).join("\n")}\n\n### Next steps\n- We'll keep optimising the channels above and report back next ${d.type === "weekly" ? "week" : "month"}.`;
+    const plain = d.businesses?.length
+      ? d.businesses.map((b) => `**${b.name}**\n${kpiLines(b.data).map((l) => `- ${l.trim()}`).join("\n")}`).join("\n\n")
+      : lines.map((l) => `- ${l.trim()}`).join("\n");
+    return `### Performance summary\n${plain}\n\n### Next steps\n- We'll keep optimising the channels above and report back next ${d.type === "weekly" ? "week" : "month"}.`;
   }
+  const many = d.businesses?.length ? `The client ${d.client.name} owns ${d.businesses.length} businesses (${d.businesses.map((b) => b.name).join(", ")}); the data is listed per business. Name the business each point is about, and cover every business at least once.\n` : "";
   return aiComplete(
     `You are a senior performance-marketing strategist at an agency writing the ${d.type} report for a client.
-Write for a busy business owner who is not a marketer: plain English, specific, honest. Avoid jargon and acronyms (say "cost per enquiry" not CPL, "click rate" not CTR, "return on ad spend" not ROAS) and explain what each number means for their business in one clause. Use ONLY the numbers given, exactly as given; never invent data.
+${many}Write for a busy business owner who is not a marketer: plain English, specific, honest. Avoid jargon and acronyms (say "cost per enquiry" not CPL, "click rate" not CTR, "return on ad spend" not ROAS) and explain what each number means for their business in one clause. Use ONLY the numbers given, exactly as given; never invent data.
 Rules: a channel marked NO DATA is reported as "no data available this period", never as zero results or poor performance. Never call a channel new, launched or a "start" unless the data says so. Never say we are analysing, reviewing or optimising something unless a listed figure shows it needs it. Take CTR only from the channel totals line, not from single-day checks. Do not recommend actions for channels without data except connecting or verifying tracking.
+A flagged check marked "EXPLAINED BY OUR TEAM" already has its real reason: state that reason plainly (e.g. "ads were paused on purpose"), do not list it as a problem, and do not suggest checking billing, approvals or tracking for it. Each flagged check belongs only to the business it is listed under; never say "all businesses" unless every business lists it.
 Format in Markdown with exactly these sections:
 ### Summary (2-3 sentences: what happened overall)
 ### Wins (2-4 bullets)
@@ -195,10 +238,24 @@ No preamble, no sign-off. Under 280 words.`,
   );
 }
 
-export async function generateReport(clientId: string, type: "weekly" | "monthly"): Promise<Report> {
-  const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId) });
-  if (!c) throw new Error("Client not found");
-  const data = await buildReportData(c, type);
+/** For scheduled and "Run now" jobs: makes the report only if this client has none yet for the same period. */
+export async function generateReportOnce(clientId: string, type: "weekly" | "monthly"): Promise<Report | null> {
+  return generateReport(clientId, type, { once: true });
+}
+
+export async function generateReport(clientId: string, type: "weekly" | "monthly"): Promise<Report>;
+export async function generateReport(clientId: string, type: "weekly" | "monthly", opts: { once: true }): Promise<Report | null>;
+export async function generateReport(clientId: string, type: "weekly" | "monthly", opts: { once?: boolean } = {}): Promise<Report | null> {
+  const business = await db.query.clients.findFirst({ where: eq(clients.id, clientId) });
+  if (!business) throw new Error("Client not found");
+  // A client with several businesses gets one report, stored on its lead business, whichever business was asked for.
+  const group = await clientGroupOf(business);
+  const c = group.lead;
+  const data = await buildClientReportData(group, type);
+  if (opts.once) {
+    const dup = await db.query.reports.findFirst({ where: and(eq(reports.clientId, c.id), eq(reports.type, type), eq(reports.periodStart, data.period.start), eq(reports.periodEnd, data.period.end), ne(reports.status, "failed")) });
+    if (dup) return null;
+  }
   let summary: string;
   try {
     summary = await writeSummary(c, data);
@@ -210,7 +267,7 @@ export async function generateReport(clientId: string, type: "weekly" | "monthly
     .insert(reports)
     .values({ clientId: c.id, type, periodStart: data.period.start, periodEnd: data.period.end, data, summary })
     .returning();
-  if (c.autoSendReports && parseEmails(c.reportEmails).length) {
+  if (c.autoSendReports && reportRecipients(group.businesses).length) {
     await sendReport(report.id).catch(() => {});
   }
   return report;
@@ -222,7 +279,7 @@ export async function reportHtml(r: Report, c: Client) {
     footer: await getSetting(SETTING_KEYS.reportFooter),
     data: r.data as ReportData,
     summary: r.summary ?? "",
-    clientName: c.name,
+    clientName: (r.data as ReportData).client?.name || c.name,
   });
 }
 
@@ -231,19 +288,20 @@ export async function sendReport(reportId: string) {
   if (!r) throw new Error("Report not found");
   const c = await db.query.clients.findFirst({ where: eq(clients.id, r.clientId) });
   if (!c) throw new Error("Client not found");
-  const to = parseEmails(c.reportEmails);
-  if (!to.length) throw new Error(`${c.name} has no report email addresses`);
   const d = r.data as ReportData;
+  const name = d.client?.name || c.name;
+  const to = reportRecipients((await clientGroupOf(c)).businesses);
+  if (!to.length) throw new Error(`${name} has no report email addresses`);
   try {
     await sendEmail({
       to,
-      subject: `${c.name} — ${d.type === "weekly" ? "Weekly" : "Monthly"} marketing report (${prettyRange(d.period)})`,
+      subject: `${name} — ${d.type === "weekly" ? "Weekly" : "Monthly"} marketing report (${prettyRange(d.period)})`,
       html: await reportHtml(r, c),
     });
     await db.update(reports).set({ status: "sent", sentAt: new Date(), sentTo: to.join(", "), error: null }).where(eq(reports.id, r.id));
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
+    const msg = friendlyEmailError(e instanceof Error ? e.message : String(e));
     await db.update(reports).set({ status: "failed", error: msg }).where(eq(reports.id, r.id));
-    throw e;
+    throw new Error(msg);
   }
 }

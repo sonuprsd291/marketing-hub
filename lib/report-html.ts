@@ -134,16 +134,11 @@ function headlineCards(d: ReportData, cur: string, ecommerce: boolean) {
   return out.slice(0, 4);
 }
 
-export function renderReportHtml(opts: {
-  agency: string;
-  footer: string | null;
-  data: ReportData;
-  summary: string;
-  clientName: string;
-}) {
-  const { data: d } = opts;
+/** Headline cards, channel tables and the "no data" note for one business. */
+function businessBlocks(d: ReportData) {
   const cur = d.client.currency;
   const sections: string[] = [];
+  if (d.workDone) sections.push(workDoneHtml(d.workDone));
 
   const ecommerce = isEcommerce(d.client);
   if (d.ecommerce) {
@@ -209,6 +204,26 @@ export function renderReportHtml(opts: {
   const cards = headlineCards(d, cur, ecommerce);
   const cardsHtml = cards.length ? `<table width="100%" cellpadding="0" cellspacing="8" style="margin:18px -4px 4px"><tr>${cards.map((c) => `<td width="${Math.floor(100 / cards.length)}%" valign="top" style="background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;padding:12px 14px"><div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.04em">${esc(c.label)}</div><div style="font-size:22px;font-weight:700;color:#111827;margin:4px 0">${c.value}</div><div style="font-size:12px">${c.delta}</div></td>`).join("")}</tr></table>` : "";
   const noDataHtml = noData.length ? `<p style="margin:22px 0 0;font-size:12px;color:#9ca3af">No data available this period: ${noData.map(esc).join(", ")}.</p>` : "";
+  return { cardsHtml, sectionsHtml: sections.join("\n"), noDataHtml };
+}
+
+export function renderReportHtml(opts: {
+  agency: string;
+  footer: string | null;
+  data: ReportData;
+  summary: string;
+  clientName: string;
+}) {
+  const { data: d } = opts;
+  // A client with several businesses: the summary covers all of them, then each business gets its own numbers.
+  const many = d.businesses?.length ? d.businesses : null;
+  const top = many ? null : businessBlocks(d);
+  const businessesHtml = many ? many.map((b) => {
+    const blocks = businessBlocks(b.data);
+    const site = b.website ? `<div style="font-size:12px;color:#6b7280;margin-top:2px">${esc(b.website.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</div>` : "";
+    return `<div style="margin-top:34px;padding-top:18px;border-top:3px solid #111827"><div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#6b7280">Business</div><div style="font-size:19px;font-weight:700;color:#111827;margin-top:2px">${esc(b.name)}</div>${site}${blocks.cardsHtml}${blocks.sectionsHtml}${blocks.noDataHtml}</div>`;
+  }).join("\n") : "";
+  const subtitle = many ? `${many.length} businesses · ${many.map((b) => esc(b.name)).join(" · ")}` : "";
   const glossary = `<p style="margin:24px 0 0;padding:12px 14px;background:#f9fafb;border-radius:8px;font-size:12px;color:#6b7280;line-height:1.5"><strong style="color:#374151">Plain-English guide.</strong> An <em>enquiry</em> is a lead or conversion. <em>Click-through rate</em> is the share of people who clicked after seeing something. <em>Return on ad spend</em> is revenue earned for each 1 spent on ads. Green arrows mean the change helps you, red means it needs attention. Figures compare with the previous period shown at the top.</p>`;
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(opts.clientName)} report</title><style>*{-webkit-print-color-adjust:exact;print-color-adjust:exact}@media print{body{background:#fff!important}tr{page-break-inside:avoid}h2{page-break-after:avoid}}</style></head>
 <body style="margin:0;background:#f3f4f6;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1f2937">
@@ -218,12 +233,13 @@ export function renderReportHtml(opts: {
     <div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.7">${esc(opts.agency)}</div>
     <div style="font-size:22px;font-weight:700;margin-top:6px">${esc(opts.clientName)} — ${d.type === "weekly" ? "Weekly" : "Monthly"} Report</div>
     <div style="font-size:13px;opacity:.8;margin-top:4px">${prettyRange(d.period)} · compared with ${prettyRange(d.previous)}</div>
+    ${subtitle ? `<div style="font-size:13px;opacity:.8;margin-top:4px">${subtitle}</div>` : ""}
   </td></tr>
   <tr><td style="padding:8px 28px 28px;font-size:14px">
-    ${cardsHtml}
+    ${top?.cardsHtml ?? ""}
     ${summaryHtml(opts.summary)}
-    ${sections.join("\n")}
-    ${noDataHtml}
+    ${top ? top.sectionsHtml : businessesHtml}
+    ${top?.noDataHtml ?? ""}
     ${glossary}
   </td></tr>
   <tr><td style="padding:16px 28px;background:#f9fafb;color:#6b7280;font-size:12px">${esc(opts.footer || `Prepared by ${opts.agency}. Reply to this email with any questions.`)}</td></tr>
@@ -253,4 +269,21 @@ function seoWorkHtml(w: NonNullable<ReportData["seoWork"]>) {
     ${card("Results so far", resultValue, resultNote)}
   </tr></table>
   ${items}${bing}`;
+}
+
+/** Client report: the agency's finished tasks this period (only tasks marked "show in the client's report"). */
+function workDoneHtml(w: NonNullable<ReportData["workDone"]>) {
+  const chips = w.byService.map((s) => `<span style="display:inline-block;margin:0 6px 6px 0;padding:4px 10px;border-radius:999px;background:#eef2ff;color:#3730a3;font-size:12px">${esc(s.label)} · ${s.n}</span>`).join("");
+  const safe = (u: string | null) => (u && /^https?:\/\//.test(u) ? esc(u) : null);
+  const rows = w.items.map((i) => { const u = i.links.map((l, n) => { const href = safe(l.url); return href ? ` <a href="${href}" style="color:#4f46e5;font-size:12px">${esc(l.label || (i.links.length > 1 ? `view ${n + 1}` : "view"))}</a>` : ""; }).join(""); return `<tr style="border-top:1px solid #f3f4f6" valign="top"><td style="padding:7px 8px 7px 0;white-space:nowrap;color:#6b7280;font-size:12px">${esc(i.day.slice(8))}/${esc(i.day.slice(5, 7))}</td><td style="padding:7px 8px 7px 0;color:#6b7280;font-size:12px">${esc(i.service)}</td><td style="padding:7px 0">${esc(i.title)}${u}</td></tr>`; }).join("");
+  const ongoing = (w.ongoing ?? []).map((o) => {
+    const links = o.links.map((l) => { const href = safe(l.url); return href ? `<a href="${href}" style="color:#4f46e5;font-size:12px;margin-right:8px;white-space:nowrap">${esc(l.label || "view")}</a>` : ""; }).join("");
+    return `<tr style="border-top:1px solid #f3f4f6" valign="top"><td style="padding:7px 8px 7px 0;color:#6b7280;font-size:12px;white-space:nowrap">${esc(o.service)}</td><td style="padding:7px 0"><strong>${esc(o.title)}</strong> <span style="color:#6b7280;font-size:12px">· ${esc(o.repeats)} · worked on ${num(o.days)} day${o.days === 1 ? "" : "s"}${o.links.length ? ` · ${num(o.links.length)} link${o.links.length === 1 ? "" : "s"}` : ""}</span>${links ? `<div style="margin-top:4px;line-height:1.9">${links}</div>` : ""}</td></tr>`;
+  }).join("");
+  const headline = w.done ? `We completed <strong>${num(w.done)}</strong> task${w.done === 1 ? "" : "s"} for you` : `We kept your ongoing work going`;
+  return `<h2 style="font-size:16px;margin:28px 0 10px;color:#111827;border-bottom:2px solid #e5e7eb;padding-bottom:6px">Work completed this period</h2>
+  <p style="margin:0 0 10px">${headline}${w.inProgress ? `, and ${num(w.inProgress)} more ${w.inProgress === 1 ? "is" : "are"} in progress` : ""}.</p>
+  ${chips ? `<div style="margin:0 0 6px">${chips}</div>` : ""}
+  ${rows ? `<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px"><tr style="color:#6b7280;font-size:11px;text-transform:uppercase"><td style="padding:4px 0">Date</td><td>Area</td><td>Work</td></tr>${rows}</table>${w.done > w.items.length ? `<p style="font-size:12px;color:#9ca3af;margin:6px 0 0">and ${w.done - w.items.length} more.</p>` : ""}` : ""}
+  ${ongoing ? `<h3 style="font-size:14px;margin:18px 0 6px;color:#111827">Ongoing work</h3><table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px"><tr style="color:#6b7280;font-size:11px;text-transform:uppercase"><td style="padding:4px 0">Area</td><td>Work</td></tr>${ongoing}</table>` : ""}`;
 }

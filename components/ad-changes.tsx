@@ -5,7 +5,7 @@ import { listAdChanges, getPaidLimits } from "@/lib/ad-actions";
 import { ALLOWED, ACTION_LABEL } from "@/lib/paid-limits";
 import { Card, Badge, Empty } from "./ui";
 import { SubmitButton } from "./client-widgets";
-import { applyAdChangeAction, applyAllHeldAction, rejectAdChangeAction, undoAdChangeAction, savePaidLimitsAction } from "@/app/(app)/ads/change-actions/actions";
+import { applyAdChangeAction, applyAllHeldAction, rejectAdChangeAction, reopenAdChangeAction, undoAdChangeAction, savePaidLimitsAction } from "@/app/(app)/ads/change-actions/actions";
 
 const when = (d: Date | null) => (d ? d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 const PLATFORM: Record<string, string> = { meta: "Meta", google_ads: "Google Ads" };
@@ -47,6 +47,7 @@ export async function AdChangesView({ clientId, back, embedded = false }: { clie
         <form className="flex flex-wrap gap-2"><input type="hidden" name="id" value={ch.id} /><input type="hidden" name="back" value={back} />
           {(ch.status === "draft" || ch.status === "approved" || ch.status === "failed") && <SubmitButton formAction={applyAdChangeAction} className="btn btn-sm btn-primary" pendingText="Applying…">{ch.status === "draft" ? "Approve & apply" : ch.status === "failed" ? "Try again" : "Apply now"}</SubmitButton>}
           {(ch.status === "draft" || ch.status === "approved" || ch.status === "failed") && <SubmitButton formAction={rejectAdChangeAction} className="btn btn-sm" pendingText="…">Reject</SubmitButton>}
+          {ch.status === "rejected" && <SubmitButton formAction={reopenAdChangeAction} className="btn btn-sm" pendingText="…">Reopen</SubmitButton>}
           {ch.status === "live" && <SubmitButton formAction={undoAdChangeAction} className="btn btn-sm" pendingText="Undoing…">Undo</SubmitButton>}
         </form>
       </div>

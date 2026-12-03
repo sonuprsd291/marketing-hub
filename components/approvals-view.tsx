@@ -8,7 +8,7 @@ import { SubmitButton } from "@/components/client-widgets";
 import { CopyText } from "@/components/channel-tools";
 import { pendingApprovals } from "@/lib/seo-autopilot";
 import { APPROVAL_LABEL, type ApprovalKind } from "@/lib/seo-autopilot-policy";
-import { listChanges } from "@/lib/onpage/changes";
+import { listChanges, refreshRoutes } from "@/lib/onpage/changes";
 import { OnpageApprovals } from "@/components/onpage";
 import { SeoAutopilotPanel } from "@/components/seo-autopilot-panel";
 import { Steps, withCurrent } from "@/components/steps";
@@ -23,7 +23,7 @@ const excerpt = (s: string, n = 600) => { const t = s.replace(/^#+\s*/gm, "").re
 export async function ApprovalsView({ searchParams, base = "/seo/approvals", embedded = false }: { searchParams: SP; base?: string; embedded?: boolean }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
-  const [items, list, changes, approvedRows] = await Promise.all([pendingApprovals(client?.id), db.select().from(clients).where(eq(clients.active, true)), listChanges(client?.id ?? null, ["draft", "failed"], 300), listChanges(client?.id ?? null, ["approved"], 300)]);
+  const [items, list, changes, approvedRows] = await Promise.all([pendingApprovals(client?.id), db.select().from(clients).where(eq(clients.active, true)), listChanges(client?.id ?? null, ["draft", "failed"], 300).then(refreshRoutes), listChanges(client?.id ?? null, ["approved"], 300)]);
   const held = approvedRows.filter((r) => r.applied.held);
   const names = new Map(list.map((c) => [c.id, c.name]));
   const back = `${base}${client ? `?client=${client.id}` : ""}${embedded ? `${client ? "&" : "?"}tab=website` : ""}`;
@@ -49,7 +49,7 @@ export async function ApprovalsView({ searchParams, base = "/seo/approvals", emb
   return (
     <>
 {!embedded && <>      <PageHeader title="To approve" description={`${client ? `${client.name} · ` : ""}Everything the SEO tools and the weekly autopilot prepared. Check it, edit if needed, approve. Approved items go live, are checked on the live page, and can be rolled back from History & results.`}
-        actions={<Link href={`/seo/changes${client ? `?client=${client.id}` : ""}`} className="btn">History &amp; results</Link>} />
+        actions={<div className="flex gap-2"><Link href={`/settings/automation${client ? `?client=${client.id}` : ""}#how-it-works`} className="btn">How the week works</Link><Link href={`/seo/changes${client ? `?client=${client.id}` : ""}`} className="btn">History &amp; results</Link></div>} />
       <Flash sp={sp} />
       <Steps steps={steps} /></>}
       {!total && <Card className="mb-6"><Empty title="You're all caught up">Nothing is waiting. The autopilot fills this list every Monday; you can also send items here from Technical, Content and the CTR rewriter.</Empty></Card>}

@@ -129,9 +129,9 @@ export async function approveArticle(fd: FormData) {
     const [claimed] = await db.update(editorialEntries).set({ status: "delivering", updatedAt: new Date() }).where(and(eq(editorialEntries.id, id), eq(editorialEntries.status, "review"))).returning();
     if (!claimed) throw new Error("This article is already being sent.");
     try {
-      const res = await sendArticle(entry.clientId, provider, { title: entry.title, html: articleToHtml(entry.article), summary: String(entry.data.metaDescription ?? ""), tags: entry.keywords, publish, blogId: entry.blogId ?? undefined, brief: entry.brief });
+      const res = await sendArticle(entry.clientId, provider, { title: entry.title, html: articleToHtml(entry.article), summary: String(entry.data.metaDescription ?? ""), seoTitle: String(entry.data.seoTitle ?? ""), metaDescription: String(entry.data.metaDescription ?? ""), slug: String(entry.data.slug ?? ""), tags: entry.keywords, publish, blogId: entry.blogId ?? undefined, brief: entry.brief });
       await db.update(editorialEntries).set({ status: "delivered", provider, error: null, data: { ...entry.data, remote: { ...res, provider, published: publish, at: new Date().toISOString() } }, updatedAt: new Date() }).where(eq(editorialEntries.id, id));
-      msg = { ok: publish ? "Approved and published on the website." : "Approved and created as a website draft. Publish it from the website when ready." };
+      msg = { ok: `${publish ? "Approved and published on the website." : "Approved and created as a website draft. Publish it from the website when ready."} ${res.seo}` };
     } catch (e) {
       await db.update(editorialEntries).set({ status: "review", error: text(e), updatedAt: new Date() }).where(eq(editorialEntries.id, id));
       throw e;

@@ -1,0 +1,64 @@
+import { and, desc, eq, sql } from "drizzle-orm";
+import Link from "./client-link";
+import { db, contentIdeas, seoIssues } from "@/lib/db";
+import { findClient, selectedClientId, one, type SP } from "@/lib/queries";
+import { selectedRange, rangeQuery } from "@/lib/date-range";
+import { prettyDate, prettyRange } from "@/lib/dates";
+import { clientPage } from "@/lib/ctr-rewriter";
+import { pageEvidence } from "@/lib/refresh-candidates";
+import { savedPageAnalysis } from "@/lib/page-analysis";
+import { rankTable } from "@/lib/rank-tracker";
+import { improvementPlan } from "@/lib/page-improve-rules";
+import { analyseRefreshPage, createRefreshDraft } from "@/app/(app)/channels/actions";
+import { PageHeader, Card, Empty, Flash, Badge } from "./ui";
+import { SubmitButton } from "./client-widgets";
+import { DateToolbar } from "./date-toolbar";
+import { PageAnalysisPanel } from "./page-analysis-panel";
+
+const TONE = { high: "red", medium: "amber", low: "gray" } as const;
+
+/** SEO > Improve this page: every improvement for one page (snippet, keyword, content, links, schema, technical) in one place. */
+export async function PageImprover({ searchParams }: { searchParams: SP }) {
+  const sp = await searchParams;
+  const c = await findClient(await selectedClientId(sp));
+  const rawPage = one(sp.page) ?? "", keyword = (one(sp.keyword) ?? "").trim().slice(0, 200);
+  const head = <PageHeader title="Improve this page" description="Everything that can be done for one page, ranked by impact. Nothing changes on the website until you approve it." />;
+  if (!c) return <>{head}<Card><Empty title="Choose a client" /></Card></>;
+  let page = "";
+  try { page = clientPage(c, rawPage); } catch { return <>{head}<Card><Empty title="Pick a page on this client's website">Open a page from Rankings or Content refresh.</Empty></Card></>; }
+  const { current, previous } = selectedRange(sp, 30);
+  const here = `/seo/page-improve?${new URLSearchParams({ ...Object.fromEntries(rangeQuery(sp)), client: c.id, page, ...(keyword ? { keyword } : {}) })}`;
+  const [evidence, analysis, issues, ranks, drafts] = await Promise.all([
+    pageEvidence(c, current, previous, page, keyword || undefined).then((e) => ({ e, error: null as string | null }), (err) => ({ e: null, error: err instanceof Error ? err.message : "Search Console data is unavailable." })),
+    savedPageAnalysis(c.id, page),
+    db.select({ title: seoIssues.title, severity: seoIssues.severity }).from(seoIssues).where(and(eq(seoIssues.clientId, c.id), eq(seoIssues.url, page), eq(seoIssues.status, "open"))).limit(20),
+    keyword ? rankTable(c.id) : Promise.resolve([]),
+    db.select({ id: contentIdeas.id, title: contentIdeas.title, status: contentIdeas.status, createdAt: contentIdeas.createdAt }).from(contentIdeas).where(and(eq(contentIdeas.clientId, c.id), eq(contentIdeas.type, "refresh"), sql`${contentIdeas.data}->>'sourceUrl' = ${page}`)).orderBy(desc(contentIdeas.createdAt)).limit(5),
+  ]);
+  const ev = evidence.e;
+  const rank = ranks.find((r) => r.keyword.toLowerCase() === keyword.toLowerCase());
+  const homepage = new URL(page).pathname.replace(/\/$/, "") === "";
+  const steps = ev ? improvementPlan({ clientId: c.id, page, keyword: keyword || undefined, keywordPosition: rank?.current ?? null, keywordChange: rank?.change ?? null, evidence: ev, analysis, openIssues: issues, homepage }) : [];
+  const fields = <><input type="hidden" name="channel" value="seo" /><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="returnTo" value={here} /><input type="hidden" name="range" value="custom" /><input type="hidden" name="start" value={current.start} /><input type="hidden" name="end" value={current.end} /><input type="hidden" name="page" value={page} /><input type="hidden" name="any" value="1" /><input type="hidden" name="keyword" value={keyword} /></>;
+  const analyseBtn = (primary: boolean) => <form action={analyseRefreshPage}>{fields}<SubmitButton className={primary ? "btn-primary btn-sm" : "btn btn-sm"} pendingText="Analysing page… (up to 2 min)">{analysis ? "Analyse again" : "Analyse page"}</SubmitButton></form>;
+  const refreshBtn = <form action={createRefreshDraft}>{fields}<input type="hidden" name="kind" value="refresh" /><SubmitButton className="btn-primary btn-sm" pendingText="Writing refreshed draft… (up to 2 min)">{analysis ? "Create refresh draft with analysis" : "Create refresh draft"}</SubmitButton></form>;
+  return <>
+    <PageHeader title="Improve this page" description={`${c.name} · Everything that can be done for this page, ranked by impact. Drafts go to To approve; nothing is published automatically.`} actions={<div className="flex flex-wrap gap-2">{analyseBtn(!analysis)}</div>} />
+    <DateToolbar defaultDays={30} compare={false} description="Search Console period used for this page" />
+    <Flash sp={sp} />
+    <Card className="mb-6">
+      <a href={page} target="_blank" rel="noreferrer" className="link break-all font-semibold">{page.replace(/^https?:\/\//, "")}</a>
+      {keyword && <p className="mt-1 text-sm">Keyword: <strong>{keyword}</strong>{rank?.current != null && <> · position {rank.current.toFixed(1)}{rank.best != null && <> · best {rank.best}</>}</>}</p>}
+      {ev ? <p className="mt-1 text-xs text-slate-500">{prettyRange(current)}: {ev.clicks} clicks (was {ev.prevClicks}) · {ev.impressions} impressions · CTR {ev.ctr.toFixed(1)}% · position {ev.position ? ev.position.toFixed(1) : "–"}</p> : <p className="mt-1 text-xs text-amber-700">{evidence.error}</p>}
+    </Card>
+    {steps.length > 0 && <Card title="What to do" className="mb-6" padded={false}>
+      <ol className="divide-y divide-slate-100">{steps.map((s, n) => <li key={s.id} className="flex flex-wrap items-start justify-between gap-3 p-5">
+        <div className="min-w-0 flex-1"><p className="font-semibold">{n + 1}. {s.title} <Badge tone={TONE[s.priority]}>{s.priority}</Badge></p><ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-slate-600">{s.why.map((w) => <li key={w}>{w}</li>)}</ul></div>
+        <div className="shrink-0">{s.action === "analyse" ? analyseBtn(true) : s.action === "refresh" ? refreshBtn : <Link href={`${s.href}`} className="btn btn-sm">{s.label} ↗</Link>}</div>
+      </li>)}</ol>
+    </Card>}
+    {analysis && <div className="mb-6"><PageAnalysisPanel a={analysis} /></div>}
+    {ev && ev.queries.length > 0 && <Card title={`Searches this page shows for · ${ev.queries.length}`} className="mb-6"><ul className="space-y-0.5 text-sm">{ev.queries.map((q) => <li key={q.query}>{q.query} · position {q.position.toFixed(1)} · {q.impressions} impressions · {q.clicks} clicks</li>)}</ul></Card>}
+    {drafts.length > 0 && <Card title="Refresh drafts for this page" className="mb-6"><ul className="space-y-1 text-sm">{drafts.map((d) => <li key={d.id}>{d.title} · <Badge tone={d.status === "done" ? "green" : "blue"}>{d.status === "done" ? "sent" : "draft"}</Badge> · {prettyDate(d.createdAt)} · <Link href={`/seo/content-refresh?client=${c.id}#refresh-drafts`} className="link">Review in Content refresh ↗</Link></li>)}</ul></Card>}
+  </>;
+}

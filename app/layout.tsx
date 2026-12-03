@@ -10,6 +10,8 @@ import "./select.css";
 import "./social-insights.css";
 import "./dbs-suite-theme.css";
 import "./ux-polish.css";
+import "./today.css";
+import "./modern.css";
 import "./mobile.css";
 
 export const metadata: Metadata = {

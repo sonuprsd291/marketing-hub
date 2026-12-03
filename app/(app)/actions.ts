@@ -1,5 +1,6 @@
 "use server";
 
+import { forgetRouteCache } from "@/lib/onpage/changes";
 import { ALL_SERVICES, type ServiceId } from "@/lib/client-services";
 import { businessTypeSchema, reportingSchema } from "@/lib/client-reporting";
 import { parseWebsiteType } from "@/lib/website-type";
@@ -28,6 +29,7 @@ import { getAiConfig, getEmailConfig, saveAiConfig, saveEmailConfig } from "@/li
 import { aiComplete } from "@/lib/ai";
 import { hasPermission } from "@/lib/permissions";
 import { articleToHtml } from "@/lib/article-html";
+import { cleanAlertNote } from "@/lib/alert-notes";
 
 // ─── helpers ────────────────────────────────────────────
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -94,8 +96,11 @@ export async function saveClient(fd: FormData) {
     dailySpendMax: numOrUndef(fd, "dailySpendMax"),
     monthlyBudget: numOrUndef(fd, "monthlyBudget"),
   };
+  const clientGroup = str(fd, "clientGroup")?.trim() || null;
   const values = {
     name: name!,
+    // A business under its own name is simply its own client.
+    clientGroup: clientGroup && clientGroup.toLowerCase() !== name!.trim().toLowerCase() ? clientGroup : null,
     businessType: businessType.data!,
     reporting: reporting.data!,
     services: (() => { const s = z.array(z.enum(ALL_SERVICES as [ServiceId, ...ServiceId[]])).safeParse(fd.getAll("services")); return s.success && s.data.length ? [...new Set(s.data)] : null; })(),
@@ -126,6 +131,7 @@ export async function saveClient(fd: FormData) {
   let clientId = id;
   if (id) {
     await db.update(clients).set(values).where(eq(clients.id, id));
+    forgetRouteCache(id, sitemapList_); // a new website type or sitemap can change how waiting fixes go live
   } else {
     const [row] = await db.insert(clients).values(values).returning({ id: clients.id });
     clientId = row.id;
@@ -377,13 +383,24 @@ export async function resolveAlert(fd: FormData) {
   back(fd, "/alerts", { ok: "Resolved" });
 }
 
+/** Save the team's reason for an alert; reports then explain it instead of guessing. Optionally resolves it too. */
+export async function noteAlert(fd: FormData) {
+  await requirePermission("edit_content");
+  const id = str(fd, "id");
+  if (!id) back(fd, "/alerts", { error: "Not found" });
+  const note = cleanAlertNote(fd.get("note"));
+  const resolve = str(fd, "resolve") === "1";
+  await db.update(alerts).set({ note, ...(resolve ? { resolved: true } : {}) }).where(eq(alerts.id, id!));
+  back(fd, "/alerts", { ok: note ? (resolve ? "Reason saved and resolved" : "Reason saved") : "Reason cleared" });
+}
+
 // ─── automation ─────────────────────────────────────────
 export async function runJobNow(fd: FormData) {
   await requirePermission("run_automation");
   const name = str(fd, "job") as JobName;
-  if (!(name in JOBS)) back(fd, "/automation", { error: "Unknown job" });
+  if (!(name in JOBS)) back(fd, "/settings/automation", { error: "Unknown job" });
   const r = await runJob(name);
-  back(fd, "/automation", r.status === "error" ? { error: r.message } : { ok: r.message });
+  back(fd, "/settings/automation", r.status === "error" ? { error: r.message } : { ok: r.message });
 }
 
 // ─── settings ───────────────────────────────────────────
@@ -594,7 +611,7 @@ export async function sendIdeaToSite(fd: FormData) {
       .update(contentIdeas)
       .set({ title, status: "approved", data: { ...(idea!.data ?? {}), ...(fd.get("article")?{article:String(fd.get("article"))}:{}), sentTo: { provider, ...res, at: new Date().toISOString() } } })
       .where(eq(contentIdeas.id, idea!.id));
-    msg = { ok: `Draft created in ${provider === "shopify" ? "Shopify" : "WordPress"} — review and publish it there.` };
+    msg = { ok: `Draft created in ${provider === "shopify" ? "Shopify" : "WordPress"} — review and publish it there. ${res.seo}` };
   } catch (e) {
     msg = { error: errMsg(e) };
   }

@@ -1,4 +1,7 @@
 import { jsonFetch } from "./http";
+import { assertPublicUrl } from "../safe-fetch";
+
+export type MissingMedia = { id: number; url: string; file: string; width: number; height: number; mime: string; missing: string[]; allMissing: boolean; title: string; alt: string; post: { id: number; title: string; url: string } | null };
 
 export type WpCreds = { siteUrl: string; username: string; appPassword: string };
 
@@ -13,14 +16,19 @@ export const normalizeSite = (input: string) => {
 export function wordpressClient(c: WpCreds) {
   const base = `${normalizeSite(c.siteUrl)}/wp-json`;
   const auth = `Basic ${Buffer.from(`${c.username}:${c.appPassword.replace(/\s+/g, "")}`).toString("base64")}`;
-  const call = <T>(path: string, init: RequestInit & { json?: unknown } = {}) =>
-    jsonFetch<T>("wordpress", `${base}${path}`, { ...init, redirect: "error", signal: AbortSignal.timeout(25000), headers: { Authorization: auth, ...init.headers } });
+  // The hostname passed normalizeSite, but a public-looking name can still resolve to a private address: check what it resolves to before every request.
+  const call = async <T>(path: string, init: RequestInit & { json?: unknown } = {}) => {
+    await assertPublicUrl(`${base}${path}`);
+    return jsonFetch<T>("wordpress", `${base}${path}`, { ...init, redirect: "error", signal: init.signal ?? AbortSignal.timeout(25000), headers: { Authorization: auth, ...init.headers } });
+  };
 
   async function all<T>(path: string, signal?:AbortSignal, strict=false): Promise<T[]> {
     const out: T[] = [];
     for (let page = 1; page <= 50; page++) {
       const sep = path.includes("?") ? "&" : "?";
-      const res = await fetch(`${base}${path}${sep}per_page=100&page=${page}`, { headers: c.username&&c.appPassword?{ Authorization: auth }:{}, cache: "no-store", redirect: "error", signal: signal?AbortSignal.any([signal,AbortSignal.timeout(25000)]):AbortSignal.timeout(25000) });
+      const pageUrl = `${base}${path}${sep}per_page=100&page=${page}`;
+      await assertPublicUrl(pageUrl);
+      const res = await fetch(pageUrl, { headers: c.username&&c.appPassword?{ Authorization: auth }:{}, cache: "no-store", redirect: "error", signal: signal?AbortSignal.any([signal,AbortSignal.timeout(25000)]):AbortSignal.timeout(25000) });
       if (!res.ok) throw new Error(`[wordpress] ${res.status}: ${(await res.text()).slice(0, 200)}`);
       const batch=(await res.json()) as T[];out.push(...batch);
       const total=res.headers.get("x-wp-totalpages");
@@ -53,6 +61,17 @@ export function wordpressClient(c: WpCreds) {
     dbsUpdate() {
       return call<{ version: string; latest: string; updating: boolean; blocked: boolean }>("/dbs-seo/v1/update", { method: "POST", json: {} });
     },
+    /** Images in the media library whose files are gone from the server (plugin 1.5+). */
+    dbsMissingMedia(page = 1) {
+      return call<{ items: MissingMedia[]; page: number; more: boolean }>(`/dbs-seo/v1/missing-media?page=${page}`);
+    },
+    /** Puts a replacement back under every missing file name of that image, at each old size (plugin 1.5+). */
+    async dbsReplaceMedia(id: number, file: Blob, name: string) {
+      const body = new FormData();
+      body.set("id", String(id));
+      body.set("file", file, name);
+      return call<{ id: number; restored: string[]; errors: string[]; url: string }>("/dbs-seo/v1/replace-media", { method: "POST", body, signal: AbortSignal.timeout(90000) });
+    },
     /** The page's type, builder and editable text blocks (plugin 1.3+). */
     dbsStructure(url: string) {
       return call<import("../onpage/blocks").PageStructure>(`/dbs-seo/v1/structure?url=${encodeURIComponent(url)}`);
@@ -83,10 +102,10 @@ export function wordpressClient(c: WpCreds) {
     },
 
     /** Creates a post. Draft unless publish = true. */
-    async createPost(p: { title: string; html: string; excerpt?: string; publish?: boolean }) {
+    async createPost(p: { title: string; html: string; excerpt?: string; slug?: string; publish?: boolean }) {
       return call<{ id: number; link: string; status: string }>("/wp/v2/posts", {
         method: "POST",
-        json: { title: p.title, content: p.html, excerpt: p.excerpt ?? "", status: p.publish ? "publish" : "draft" },
+        json: { title: p.title, content: p.html, excerpt: p.excerpt ?? "", ...(p.slug ? { slug: p.slug } : {}), status: p.publish ? "publish" : "draft" },
       });
     },
 

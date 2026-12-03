@@ -7,7 +7,9 @@ import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
 import { prettyDate } from "@/lib/dates";
 import { PageHeader, Card, Badge, statusTone, Table, Empty, Flash, Tabs } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
-import { resolveAlert } from "../actions";
+import { BusinessName } from "@/components/client-options";
+import { resolveAlert, noteAlert } from "../actions";
+import { ALERT_NOTE_MAX } from "@/lib/alert-notes";
 
 export default async function AlertsPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
@@ -18,7 +20,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: SP })
   const here = `/alerts?${new URLSearchParams({ ...base, ...(showResolved ? { view: "resolved" } : {}) })}`;
 
   const list = await db
-    .select({ a: alerts, clientName: clients.name })
+    .select({ a: alerts, clientName: clients.name, clientGroup: clients.clientGroup })
     .from(alerts)
     .innerJoin(clients, eq(alerts.clientId, clients.id))
     .where(and(between(alerts.day,current.start,current.end),eq(alerts.resolved, showResolved), client ? eq(alerts.clientId, client.id) : undefined))
@@ -53,12 +55,26 @@ export default async function AlertsPage({ searchParams }: { searchParams: SP })
       />
       <Card padded={false}>
         {list.length ? (
-          <Table head={["Severity", "Client", "Alert", "Day", ""]}>
-            {list.map(({ a, clientName }) => (
+          <Table head={["Severity", "Business", "Alert", "Day", ""]}>
+            {list.map(({ a, clientName, clientGroup }) => (
               <tr key={a.id}>
                 <td><Badge tone={statusTone(a.severity)}>{a.severity}</Badge></td>
-                <td className="whitespace-nowrap"><Link href={`/clients/${a.clientId}`} className="font-medium hover:text-indigo-600">{clientName}</Link></td>
-                <td className="text-gray-700">{a.message}</td>
+                <td className="whitespace-nowrap"><Link href={`/clients/${a.clientId}`} className="font-medium hover:text-indigo-600"><BusinessName name={clientName} client={clientGroup} /></Link></td>
+                <td className="text-gray-700">
+                  {a.message}
+                  {a.note && <p className="mt-1 text-xs text-emerald-700"><span className="font-medium">Reason:</span> {a.note}</p>}
+                  <details className="mt-1">
+                    <summary className="cursor-pointer text-xs text-indigo-600">{a.note ? "Edit reason" : "Add reason"}</summary>
+                    <form action={noteAlert} className="mt-2 flex flex-wrap items-center gap-2">
+                      <input type="hidden" name="id" value={a.id} />
+                      <input type="hidden" name="returnTo" value={here} />
+                      <input name="note" defaultValue={a.note ?? ""} maxLength={ALERT_NOTE_MAX} placeholder="e.g. We paused the ads on purpose" className="input min-w-[16rem] flex-1 text-sm" />
+                      <SubmitButton className="btn btn-sm">Save</SubmitButton>
+                      {!a.resolved && <SubmitButton className="btn btn-sm" name="resolve" value="1">Save &amp; resolve</SubmitButton>}
+                    </form>
+                    <p className="mt-1 text-xs text-gray-500">Reports use this reason instead of guessing why it happened.</p>
+                  </details>
+                </td>
                 <td className="whitespace-nowrap text-xs text-gray-500">{a.day}<br />{prettyDate(a.createdAt)}</td>
                 <td className="text-right">
                   {!a.resolved && (
