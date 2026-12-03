@@ -17,6 +17,8 @@ export type TodayInput = {
   social: number;
   seoIdeas: number;
   paidIdeas: number;
+  /** Social post ideas (optional), separate from drafted posts waiting for approval (`social`). */
+  socialIdeas?: number;
   /** Active clients with no work planned this month (and the month name). */
   unplanned?: number;
   month?: string;
@@ -43,9 +45,10 @@ export function todayQueue(i: TodayInput): TodayItem[] {
     s.seo && i.website > 0 && { key: "website", tone: "approve", n: i.website, title: `${plural(i.website, "website change")} to approve`, detail: "SEO fixes, articles and page refreshes prepared for client sites.", href: join("/inbox", i.q, "tab=website"), action: "Review changes" },
     s.paid && i.adChanges > 0 && { key: "ad-changes", tone: "approve", n: i.adChanges, title: `${plural(i.adChanges, "ad account change")} to approve`, detail: "Budget, keyword and ad changes. Nothing goes live until you approve.", href: join("/inbox", i.q, "tab=paid-changes"), action: "Review changes" },
     i.reports > 0 && { key: "reports", tone: "approve", n: i.reports, title: `${plural(i.reports, "client report")} ready to send`, detail: "Check the summary, then send it to the client.", href: join("/reports", i.q, "status=draft"), action: "Check reports" },
-    s.social && i.social > 0 && { key: "social", tone: "approve", n: i.social, title: `${plural(i.social, "social post or idea", "social posts and ideas")} waiting`, detail: "Drafted posts to approve before they are scheduled, plus new ideas.", href: join("/inbox", i.q, "tab=social"), action: "Review posts" },
+    s.social && i.social > 0 && { key: "social", tone: "approve", n: i.social, title: `${plural(i.social, "social post")} to approve`, detail: "Drafted posts wait for your approval before they are scheduled.", href: join("/inbox", i.q, "tab=social"), action: "Review posts" },
     i.unassigned > 0 && { key: "unassigned", tone: "review", n: i.unassigned, title: `${plural(i.unassigned, "open task")} without an owner`, detail: "Give each one a person so it gets done.", href: join("/tasks", i.q, "who=none&view=list"), action: "Assign" },
     s.seo && i.seoIdeas > 0 && { key: "seo-ideas", tone: "review", n: i.seoIdeas, title: `${plural(i.seoIdeas, "SEO idea")} to review`, detail: "Opportunities found in Search Console. Keep the good ones.", href: join("/inbox", i.q, "tab=seo-ideas"), action: "Review ideas" },
+    s.social && !!i.socialIdeas && { key: "social-ideas", tone: "review", n: i.socialIdeas, title: `${plural(i.socialIdeas, "social post idea")} to review`, detail: "Post ideas from your data. Turn the good ones into drafts.", href: join("/inbox", i.q, "tab=social"), action: "Review ideas" },
     s.paid && i.paidIdeas > 0 && { key: "paid-ideas", tone: "review", n: i.paidIdeas, title: `${plural(i.paidIdeas, "paid ads idea")} to review`, detail: "Budget, targeting and creative ideas from your ad data.", href: join("/inbox", i.q, "tab=paid-ideas"), action: "Review ideas" },
   ];
   return items.filter((x): x is TodayItem => !!x).sort((a, b) => ORDER.indexOf(a.tone) - ORDER.indexOf(b.tone));
