@@ -13,7 +13,7 @@ export class ToolError extends Error {}
 
 type SiteLink = { provider: string; syncOrders: boolean; woocommerce: boolean };
 const SAFE_CLIENT = (c: Client, sites: SiteLink[] = []) => ({
-  id: c.id, name: c.name, website: c.website, industry: c.industry, services: servicesOf(c), currency: c.currency || "INR",
+  id: c.id, name: c.name, /** The client this business belongs to; equals name when the business is its own client. */ client: c.clientGroup ?? c.name, website: c.website, industry: c.industry, services: servicesOf(c), currency: c.currency || "INR",
   connected: {
     searchConsole: !!c.gscSiteUrl, analytics: !!c.ga4PropertyId, metaAds: !!c.metaAdAccountId, googleAds: !!c.googleAdsCustomerId, facebook: !!c.facebookPageId, instagram: !!c.instagramAccountId,
     /** Website the Hub can edit: "wordpress" | "shopify" | null */

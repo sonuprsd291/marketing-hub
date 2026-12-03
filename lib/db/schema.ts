@@ -51,6 +51,8 @@ export const users = pgTable("users", {
 export const clients = pgTable("clients", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
+  /** The client this business belongs to, when one client has several businesses (e.g. "Gable Top Pak" owns three brands). Null = the business is its own client. */
+  clientGroup: text("client_group"),
   website: text("website"),
   /** Platform the client's website runs on; null = not set. */
   websiteType: text("website_type").$type<WebsiteType>(),

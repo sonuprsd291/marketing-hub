@@ -95,8 +95,11 @@ export async function saveClient(fd: FormData) {
     dailySpendMax: numOrUndef(fd, "dailySpendMax"),
     monthlyBudget: numOrUndef(fd, "monthlyBudget"),
   };
+  const clientGroup = str(fd, "clientGroup")?.trim() || null;
   const values = {
     name: name!,
+    // A business under its own name is simply its own client.
+    clientGroup: clientGroup && clientGroup.toLowerCase() !== name!.trim().toLowerCase() ? clientGroup : null,
     businessType: businessType.data!,
     reporting: reporting.data!,
     services: (() => { const s = z.array(z.enum(ALL_SERVICES as [ServiceId, ...ServiceId[]])).safeParse(fd.getAll("services")); return s.success && s.data.length ? [...new Set(s.data)] : null; })(),

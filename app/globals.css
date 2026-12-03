@@ -193,6 +193,9 @@ input[type=checkbox], input[type=radio] { accent-color: #4f72e6; }
 .portfolio-top p { font-size: 10px; color: #9a9ea9; margin-top: 4px; }
 .portfolio-meta { display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid #eeeff4; padding-top: 16px; margin-top: 19px; font-size: 10px; color: #999dab; }
 .portfolio-card .btn { width: 100%; margin-top: 19px; }
+.portfolio-group + .portfolio-group { margin-top: 28px; }
+.portfolio-group-title { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; font-size: 13px; font-weight: 600; letter-spacing: -.2px; color: #2f3650; }
+.portfolio-group-title span { font-size: 11px; font-weight: 500; color: #9296a4; }
 .portfolio-summary { display: flex; align-items: center; gap: 22px; margin: -7px 0 24px; font-size: 11px; color: #9296a4; }
 .portfolio-summary strong { color: #515870; font-weight: 600; margin-right: 4px; }
 .business-option, .report-option { border-radius: 10px; }
