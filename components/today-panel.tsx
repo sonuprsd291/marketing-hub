@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowRight, CheckCircle2, Clock3, Lightbulb, PartyPopper
 import { db, users } from "@/lib/db";
 import { todayFor } from "@/lib/today";
 import { greeting, todaySummary, type TodayTone } from "@/lib/today-rules";
-import { isOverdue, serviceLabel, taskLinks } from "@/lib/task-rules";
+import { isOverdue, serviceLabel } from "@/lib/task-rules";
 import { prettyDate } from "@/lib/dates";
 import { channelOffered, servicesOf } from "@/lib/client-services";
 import { NextStepButton } from "@/components/task-widgets";
@@ -53,7 +53,7 @@ export async function TodayPanel({ client, ids, userId }: { client: Client | nul
               <Link href={`/tasks/${t.id}`} className="today-task-title">{t.title}</Link>
               <p className="today-task-meta">{client ? serviceLabel(t.service) : clientName ?? "Internal"} · <span className={late ? "is-late" : ""}>{t.dueDate ? `${late ? "Overdue · " : t.dueDate === today ? "Today · " : ""}${prettyDate(t.dueDate)}` : "No due date"}</span></p>
             </div>
-            <div className="today-task-step"><NextStepButton id={t.id} status={t.status} back={back} action={setTaskStatus} deliverableUrl={taskLinks(t)[0]?.url} /></div>
+            <div className="today-task-step"><NextStepButton id={t.id} status={t.status} back={back} action={setTaskStatus} /></div>
           </li>;
         })}</ul> : <div className="today-clear is-small"><p>No tasks due in the next 3 days.</p></div>}
         <div className="today-card-foot">

@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, tasks, taskLogs, clients } from "./db";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
-import { teamMembers, memberName, taskToday, changeTaskStatus, hasDeliverable, logWork, workSnapshot } from "./tasks";
+import { teamMembers, memberName, taskToday, changeTaskStatus, logWork, workSnapshot } from "./tasks";
 import { matchMember, parseMinutes, isOverdue, serviceLabel, statusLabel, recurrenceLabel, OPEN_STATUSES, SERVICE_KEYS, PRIORITY_KEYS, RECURRENCE_KEYS, STATUS_KEYS, taskLinks, withMainLink, isLink, MAX_TASK_LINKS, parseEntryLinks, type TaskStatus } from "./task-rules";
 
 /*
@@ -116,8 +116,6 @@ export async function updateTask(w: Who, a: { id: string; status?: string; title
     if (!note && !links.length && !minutes) throw new ToolError("log_work needs a note, links or time.");
     return { day: d, note: note ? `${note} (via Claude)` : null, links, minutes };
   })() : null;
-  const willHaveLink = ("links" in set ? (set.links?.length ?? 0) > 0 : taskLinks(t).length > 0) || (entry?.links.length ?? 0) > 0 || (await hasDeliverable({ ...t, links: [], deliverableUrl: null }));
-  if ((st === "done" || (t.status === "done" && "deliverableUrl" in set)) && !willHaveLink) throw new ToolError("A task needs a link to the finished work (deliverable_url, add_link or log_work.links) before it can be marked done.");
   const done: string[] = [];
   if (Object.keys(set).length) {
     await db.update(tasks).set({ ...set, updatedAt: new Date() }).where(eq(tasks.id, t.id));

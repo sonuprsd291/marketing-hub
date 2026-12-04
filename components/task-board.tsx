@@ -78,7 +78,7 @@ export function TaskBoard({ columns, tasks, back, today, showClient }: { columns
                   ? <span className="task-logged"><Check size={13} aria-hidden="true" />Logged today{t.daysThisMonth > 1 ? ` · ${t.daysThisMonth} days this month` : ""}</span>
                   : canEdit && <button type="button" className={`task-next${logging === t.id ? " is-open" : ""}`} onClick={() => setLogging(logging === t.id ? null : t.id)}>{logging === t.id ? <X size={13} aria-hidden="true" /> : <PenLine size={13} aria-hidden="true" />}{logging === t.id ? "Cancel" : "Log today's work"}</button>}
               </div> : (moved[t.id] ?? t.status) !== "done" && <div className="task-card-actions">
-                <NextStepButton id={t.id} status={moved[t.id] ?? t.status} back={back} action={setTaskStatus} deliverableUrl={t.hasLink ? "https://logged" : null} />
+                <NextStepButton id={t.id} status={moved[t.id] ?? t.status} back={back} action={setTaskStatus} />
               </div>}
               {t.repeats && !t.loggedToday && logging === t.id && <div className="task-card-log"><WorkForm id={t.id} back={back} today={today} action={addWork} compact repeating autoFocus /></div>}
             </article>) : <p className="task-column-empty">{dragging ? "Drop here" : "Nothing here"}</p>}

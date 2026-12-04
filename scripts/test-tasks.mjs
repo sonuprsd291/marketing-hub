@@ -88,11 +88,12 @@ test("quick due filters match the stat cards", async () => {
   assert.equal(nextStep("done"), null);
 });
 
-test("a task needs a deliverable link before it can be done", () => {
-  assert.ok(deliverableError("done", null));
-  assert.ok(deliverableError("done", ""));
-  assert.ok(deliverableError("done", "   "));
+test("a deliverable link is optional, but must be a real link when given", () => {
+  assert.equal(deliverableError("done", null), null);
+  assert.equal(deliverableError("done", ""), null);
+  assert.equal(deliverableError("done", "   "), null);
   assert.ok(deliverableError("done", "not a link"));
+  assert.ok(deliverableError("todo", "javascript:alert(1)"));
   assert.equal(deliverableError("done", "https://example.com/post"), null);
   for (const s of ["todo", "in_progress", "review", "client_review", "cancelled"]) assert.equal(deliverableError(s, null), null, s);
 });
@@ -112,7 +113,7 @@ test("tasks hold several labelled deliverable links", async () => {
   assert.deepEqual(withMainLink(links, "https://c.com"), [{ url: "https://c.com", label: "Article 1" }, { url: "https://b.com/2", label: null }]);
   assert.deepEqual(withMainLink(links, ""), [{ url: "https://b.com/2", label: null }]);
   assert.equal(deliverableError("done", links[0]?.url), null);
-  assert.ok(deliverableError("done", parseLinks([""], [])[0]?.url));
+  assert.equal(deliverableError("done", parseLinks([""], [])[0]?.url), null);
 });
 
 test("taskTypeOptions: built-in types first, then saved custom ones A–Z, no case duplicates", async () => {

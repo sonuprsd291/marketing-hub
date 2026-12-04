@@ -2,12 +2,11 @@
 import { useEffect, useRef, useState } from "react";
 import Form from "next/form";
 import { useFormStatus } from "react-dom";
-import { ArrowRight, Check, Link as LinkIcon, Plus, X } from "lucide-react";
-import Link from "./client-link";
+import { ArrowRight, Check, Plus, X } from "lucide-react";
 import { useAllowed } from "./permissions";
 import { Select } from "./select";
 import { SubmitButton } from "./client-widgets";
-import { TASK_SERVICES, TASK_STATUSES, taskTypeOptions, REPEAT_CHOICES, WEEKDAYS, nextStep, deliverableError, MAX_TASK_LINKS, type TaskLink, type RepeatChoice } from "@/lib/task-rules";
+import { TASK_SERVICES, TASK_STATUSES, taskTypeOptions, REPEAT_CHOICES, WEEKDAYS, nextStep, MAX_TASK_LINKS, type TaskLink, type RepeatChoice } from "@/lib/task-rules";
 
 /** GET filter form that applies itself: dropdowns at once, search after a short pause. No "Filter" click needed. */
 export function AutoFilterForm({ action, className, children }: { action: string; className?: string; children: React.ReactNode }) {
@@ -30,12 +29,10 @@ function StepSubmit({ done, label }: { done: boolean; label: string }) {
 }
 
 /** One click to move a task to its next stage (To do → In progress → Review → Client → Done). */
-export function NextStepButton({ id, status, back, action, deliverableUrl }: { id: string; status: string; back: string; action: (fd: FormData) => void | Promise<void>; deliverableUrl?: string | null }) {
+export function NextStepButton({ id, status, back, action }: { id: string; status: string; back: string; action: (fd: FormData) => void | Promise<void> }) {
   const allowed = useAllowed("edit_content");
   const step = nextStep(status);
   if (!step || !allowed) return null;
-  // Done needs a link to the finished work: send people straight to the task to add it.
-  if (deliverableError(step.status, deliverableUrl)) return <Link href={`/tasks/${id}#log`} className="task-next" title="Add a link to the finished work, then mark it done"><LinkIcon size={13} aria-hidden="true" />Add link to finish</Link>;
   return <form action={action}>
     <input type="hidden" name="id" value={id} /><input type="hidden" name="back" value={back} /><input type="hidden" name="status" value={step.status} />
     <StepSubmit done={step.status === "done"} label={step.label} />

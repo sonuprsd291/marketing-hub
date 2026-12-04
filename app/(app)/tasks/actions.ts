@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { db, tasks, taskLogs, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
-import { taskToday, changeTaskStatus, hasDeliverable, logWork } from "@/lib/tasks";
+import { taskToday, changeTaskStatus, logWork } from "@/lib/tasks";
 import { SERVICE_KEYS, STATUS_KEYS, PRIORITY_KEYS, TASK_PACKS, expandPack, parseMinutes, deliverableError, parseLinks, parseEntryLinks, fromRepeatChoice, monthRange } from "@/lib/task-rules";
 import { servicesOf } from "@/lib/client-services";
 import { packsForServices, withoutDuplicates, notBefore } from "@/lib/month-cycle";
@@ -85,7 +85,6 @@ export async function updateTask(fd: FormData) {
   try {
     const t = await getTask(field(fd, "id"));
     const f = readFields(fd);
-    if (t.status === "done" && !f.links.length && !(await hasDeliverable({ ...t, links: [], deliverableUrl: null }))) throw new Error("A finished task needs a link to the finished work.");
     await checkClient(f.clientId);
     await db.update(tasks).set({ ...f, updatedAt: new Date() }).where(eq(tasks.id, t.id));
     if (t.assigneeId !== f.assigneeId) await db.insert(taskLogs).values({ taskId: t.id, userId: user.userId, kind: "status", note: f.assigneeId ? "Reassigned" : "Unassigned" });
@@ -97,7 +96,6 @@ async function move(id: string, status: string, userId: string) {
   const t = await getTask(id);
   const st = z.enum(STATUS_KEYS).parse(status);
   if (st === t.status) return { note: "" };
-  if (st === "done" && !(await hasDeliverable(t))) return { error: "Add a link to the finished work (in a work entry or on the task) before marking it done.", id: t.id };
   return { note: await changeTaskStatus(t, st, userId) };
 }
 
@@ -107,9 +105,7 @@ export async function setTaskStatus(fd: FormData) {
   const to = back(fd);
   let note = "";
   try {
-    const r = await move(field(fd, "id"), field(fd, "status"), user.userId);
-    if ("error" in r) done(`/tasks/${r.id}#log`, { error: r.error });
-    note = r.note;
+    note = (await move(field(fd, "id"), field(fd, "status"), user.userId)).note;
   } catch (e) { if (e && typeof e === "object" && "digest" in e) throw e; done(to, { error: message(e) }); }
   done(to, note ? { ok: note } : {});
 }
@@ -120,7 +116,7 @@ export async function moveTask(id: string, status: string): Promise<{ ok?: strin
   try {
     const r = await move(id, status, user.userId);
     revalidatePath("/", "layout");
-    return "error" in r ? { error: r.error } : { ok: r.note };
+    return { ok: r.note };
   } catch (e) { return { error: message(e) }; }
 }
 
