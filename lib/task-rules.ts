@@ -70,8 +70,8 @@ export function withMainLink(links: TaskLink[], url: string): TaskLink[] {
   return u ? [{ url: u, label: links[0]?.label ?? null }, ...rest] : rest;
 }
 
-/** A task can only be Done once it has a link to the finished work (on the task or in a work entry). Returns the error to show, or null. */
-export const deliverableError = (status: string, url: string | null | undefined) => status === "done" && !/^https?:\/\/\S+/i.test((url ?? "").trim()) ? "Add a link to the finished work before marking this task done." : null;
+/** A link to the finished work is optional; when one is given it must be an http(s) address. Returns the error to show, or null. */
+export const deliverableError = (_status: string, url: string | null | undefined) => { const u = (url ?? "").trim(); return u && !/^https?:\/\/\S+$/i.test(u) ? "The link to the finished work must start with http:// or https://." : null; };
 
 export const TASK_PRIORITIES = [
   { key: "low", label: "Low" },
