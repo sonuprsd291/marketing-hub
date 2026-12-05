@@ -817,6 +817,10 @@ export const tasks = pgTable("tasks", {
   recurrence: text("recurrence").notNull().default("none"),
   /** Weekdays a daily/weekly task repeats on (0 = Sunday … 6 = Saturday). Empty = every day (daily) or the due date's weekday (weekly). */
   repeatDays: jsonb("repeat_days").$type<number[]>().notNull().default([]),
+  /** Last day a repeating task runs. After it, the task finishes on its own. Null = keeps going. */
+  endDate: date("end_date", { mode: "string" }),
+  /** How many items: per scheduled day for repeating work (e.g. 3 backlinks a day), in total for a one-off task. */
+  target: integer("target"),
   /** Link to the finished work (post, doc, page, creative). */
   deliverableUrl: text("deliverable_url"),
   /** Every link to the finished work, with optional labels. `deliverableUrl` mirrors the first one. */
@@ -824,9 +828,13 @@ export const tasks = pgTable("tasks", {
   /** Listed under "Work completed" in the client's report. */
   clientVisible: boolean("client_visible").notNull().default(true),
   completedAt: timestamp("completed_at", { withTimezone: true }),
+  /** Day the work was actually done (IST), separate from when it was closed. Filled from the due date when closed late; editable. Reports and month counts use this. */
+  workDate: date("work_date", { mode: "string" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
+  check("tasks_target_valid", sql`${t.target} is null or ${t.target} between 1 and 1000`),
+  index("tasks_work_date").on(t.workDate),
   check("tasks_status_valid", sql`${t.status} in ('todo','in_progress','review','client_review','done','cancelled')`),
   check("tasks_priority_valid", sql`${t.priority} in ('low','normal','high','urgent')`),
   check("tasks_recurrence_valid", sql`${t.recurrence} in ('none','daily','weekly','monthly')`),
@@ -849,6 +857,16 @@ export const taskLogs = pgTable("task_logs", {
   links: jsonb("links").$type<{ url: string; label: string | null }[]>().notNull().default([]),
   /** Day the work was done (time entries), IST. */
   day: date("day", { mode: "string" }).notNull().default(sql`current_date`),
+  /** Daily log on repeating work: done | partial | skipped | blocked. Null on one-off tasks and older entries. */
+  outcome: text("outcome"),
+  /** The day's target and how many were done (one link per item). */
+  target: integer("target"),
+  doneCount: integer("done_count"),
+  /** Why the day was skipped or blocked. */
+  reason: text("reason"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [index("task_logs_task").on(t.taskId), index("task_logs_day").on(t.day)]);
+}, (t) => [
+  index("task_logs_task").on(t.taskId), index("task_logs_day").on(t.day),
+  check("task_logs_outcome_valid", sql`${t.outcome} is null or ${t.outcome} in ('done','partial','skipped','blocked')`),
+]);
 export type TaskLog = typeof taskLogs.$inferSelect;

@@ -4,7 +4,7 @@ import { BarChart3 } from "lucide-react";
 import { db, tasks, taskLogs, clients } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
-import { teamMembers, memberName, taskToday, taskClients, workSnapshot, savedTaskTypes } from "@/lib/tasks";
+import { teamMembers, memberName, taskToday, taskClients, workSnapshot, savedTaskTypes, doneIn } from "@/lib/tasks";
 import { OPEN_STATUSES, TASK_SERVICES, DUE_FILTERS, dueFilterOf, taskLinks, serviceLabel, isOverdue, taskOrder, fmtMinutes, monthRange, recurrenceLabel } from "@/lib/task-rules";
 import { shift, prettyDate } from "@/lib/dates";
 import { PageHeader, Card, Table, Empty, Flash, Tabs } from "@/components/ui";
@@ -28,7 +28,6 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
   const q = (one(sp.q) ?? "").trim().slice(0, 100);
   const today = taskToday(), weekEnd = shift(today, 7);
   const month = monthRange(undefined, today.slice(0, 7));
-  const monthStart = new Date(`${month.start}T00:00:00+05:30`);
 
   const params: Record<string, string> = { client: client?.id ?? "", view, ...(show !== "all" ? { show } : {}), ...(service ? { service } : {}), ...(q ? { q } : {}) };
   const href = (over: Record<string, string>) => `/tasks?${new URLSearchParams(Object.entries({ ...params, ...over }).filter(([k, v]) => v || k === "client"))}`;
@@ -43,7 +42,8 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
     q ? or(ilike(tasks.title, `%${q.replace(/[%_\\]/g, "\\$&")}%`), ilike(tasks.description, `%${q.replace(/[%_\\]/g, "\\$&")}%`)) : undefined,
   ];
   const dueWhere = due === "overdue" ? lt(tasks.dueDate, today) : due === "today" ? eq(tasks.dueDate, today) : due === "week" ? sql`${tasks.dueDate} between ${today} and ${weekEnd}` : due === "nodate" ? isNull(tasks.dueDate) : undefined;
-  const doneThisMonth = and(eq(tasks.status, "done"), gte(tasks.completedAt, monthStart));
+  // "Done this month" goes by the day the work was done, not the day it was closed.
+  const doneThisMonth = doneIn(month);
   const [rows, members, clientList, [stats], [hours], savedTypes] = await Promise.all([
     db.select({ t: tasks, clientName: clients.name, clientGroup: clients.clientGroup }).from(tasks).leftJoin(clients, eq(tasks.clientId, clients.id))
       .where(and(...scope, dueWhere, view === "board" ? or(inArray(tasks.status, OPEN_STATUSES), doneThisMonth) : inArray(tasks.status, OPEN_STATUSES)))
@@ -53,7 +53,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
     db.select({
       open: sql<number>`count(*) filter (where ${inArray(tasks.status, OPEN_STATUSES)})::int`,
       overdue: sql<number>`count(*) filter (where ${inArray(tasks.status, OPEN_STATUSES)} and ${lt(tasks.dueDate, today)})::int`,
-      done: sql<number>`count(*) filter (where ${tasks.status}='done' and ${gte(tasks.completedAt, monthStart)})::int`,
+      done: sql<number>`count(*) filter (where ${doneThisMonth})::int`,
     }).from(tasks).where(and(...scope)),
     db.select({ m: sql<number>`coalesce(sum(${taskLogs.minutes}),0)::int` }).from(taskLogs).innerJoin(tasks, eq(taskLogs.taskId, tasks.id))
       .where(and(...scope, inArray(taskLogs.kind, ["time", "work"]), gte(taskLogs.day, month.start))),
@@ -71,8 +71,8 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
     return {
       id: t.id, title: t.title, client: clientName, service: serviceLabel(t.service), priority: t.priority, status: t.status,
       due: t.dueDate, late, assignee: t.assigneeId ? nameOf.get(t.assigneeId) ?? "Former member" : "Unassigned",
-      dueLabel: t.status === "done" ? `Done ${prettyDate(t.completedAt).split(",")[0]}` : t.dueDate ? `${late ? "Overdue · " : repeats && t.dueDate !== today ? "Next " : "Due "}${t.dueDate === today ? "today" : prettyDate(t.dueDate)}` : "No due date",
-      repeats, loggedToday: !!s?.loggedToday, daysThisMonth: s?.daysThisMonth ?? 0, hasLink: taskLinks(t).length > 0 || !!s?.hasLink,
+      dueLabel: t.status === "done" ? `Done ${prettyDate(t.workDate ?? t.completedAt).split(",")[0]}` : t.dueDate ? `${late ? "Overdue · " : repeats && t.dueDate !== today ? "Next " : "Due "}${t.dueDate === today ? "today" : prettyDate(t.dueDate)}` : "No due date",
+      repeats, target: t.target, loggedToday: !!s?.loggedToday, daysThisMonth: s?.daysThisMonth ?? 0, hasLink: taskLinks(t).length > 0 || !!s?.hasLink,
     };
   });
 
@@ -130,7 +130,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
                 <td className="whitespace-nowrap text-xs">{t.assigneeId ? nameOf.get(t.assigneeId) : "Unassigned"}</td>
                 <td className={`whitespace-nowrap text-xs ${late ? "font-semibold text-rose-600" : "text-slate-500"}`}>{t.dueDate ? (t.dueDate === today ? "Today" : prettyDate(t.dueDate)) : "—"}</td>
                 <td className="whitespace-nowrap text-xs text-slate-500">{recurrenceLabel(t) ?? "—"}</td>
-                <td><StatusSelect id={t.id} status={t.status} back={here} action={setTaskStatus} /></td>
+                <td><StatusSelect id={t.id} status={t.status} back={here} action={setTaskStatus} repeating={t.recurrence !== "none"} /></td>
               </tr>;
             })}
           </Table>

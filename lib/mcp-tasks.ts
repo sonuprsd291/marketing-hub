@@ -4,7 +4,7 @@ import { db, tasks, taskLogs, clients } from "./db";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
 import { teamMembers, memberName, taskToday, changeTaskStatus, logWork, workSnapshot, workEntries } from "./tasks";
-import { matchMember, parseMinutes, isOverdue, serviceLabel, statusLabel, recurrenceLabel, OPEN_STATUSES, SERVICE_KEYS, PRIORITY_KEYS, RECURRENCE_KEYS, STATUS_KEYS, taskLinks, withMainLink, isLink, MAX_TASK_LINKS, parseEntryLinks, type TaskStatus } from "./task-rules";
+import { matchMember, parseMinutes, isOverdue, serviceLabel, statusLabel, recurrenceLabel, OPEN_STATUSES, SERVICE_KEYS, PRIORITY_KEYS, RECURRENCE_KEYS, STATUS_KEYS, taskLinks, withMainLink, isLink, MAX_TASK_LINKS, parseEntryLinks, type TaskStatus, isRepeating, statusError, splitQuantity, dailyLog, countLabel, outcomeLabel, worked } from "./task-rules";
 
 /*
  * The Hub's own task list through the Claude connector. Tasks are internal agency work:
@@ -57,32 +57,35 @@ export async function listTasks(a: { client?: string; status?: "open" | "done" |
     count: rows.length,
     tasks: rows.map((t) => ({
       id: t.id, title: t.title, client: t.clientId ? client.get(t.clientId) ?? "Unknown" : "Internal (agency)", service: serviceLabel(t.service), type: t.type,
-      status: statusLabel(t.status), priority: t.priority, due: t.dueDate, overdue: isOverdue(t, today), assignee: t.assigneeId ? memberName(member.get(t.assigneeId)) : "Unassigned",
+      status: statusLabel(t.status), priority: t.priority, due: t.dueDate, overdue: isOverdue(t, today), target: t.target, ...(t.endDate ? { endDate: t.endDate } : {}), ...(t.workDate ? { workDate: t.workDate } : {}), assignee: t.assigneeId ? memberName(member.get(t.assigneeId)) : "Unassigned",
       repeats: recurrenceLabel(t), ...(t.recurrence !== "none" ? { logged_today: !!work.get(t.id)?.loggedToday, days_worked_this_month: work.get(t.id)?.daysThisMonth ?? 0 } : {}),
       deliverable: taskLinks(t)[0]?.url ?? null, links: taskLinks(t), completedAt: t.completedAt, link: link(t.id),
     })),
   };
 }
 
-export async function createTask(w: Who, a: { client?: string; title: string; description?: string; service?: string; type?: string; priority?: string; due_date?: string; assignee?: string; estimate?: string; recurrence?: string; repeat_days?: number[]; client_visible?: boolean }) {
+export async function createTask(w: Who, a: { client?: string; title: string; description?: string; service?: string; type?: string; priority?: string; due_date?: string; assignee?: string; estimate?: string; recurrence?: string; repeat_days?: number[]; end_date?: string; target?: number; client_visible?: boolean }) {
   await allowChange(w, "drafts", "edit_content");
   const c = a.client && !/^(internal|agency|none)$/i.test(a.client.trim()) ? await resolveClient(a.client) : null;
   const minutes = a.estimate ? parseMinutes(a.estimate) : null;
   if (a.estimate && !minutes) throw new ToolError("Estimate: use a time like 1h 30m or 90m.");
+  const named = splitQuantity(a.title.slice(0, 200));
   const values = {
-    clientId: c?.id ?? null, title: a.title.trim().slice(0, 200), description: a.description?.trim().slice(0, 5000) || null,
+    clientId: c?.id ?? null, title: named.title, target: a.target ?? named.target, endDate: day(a.end_date, "end_date") ?? null, description: a.description?.trim().slice(0, 5000) || null,
     service: pick(a.service, SERVICE_KEYS, "service") ?? "other", type: a.type?.trim().slice(0, 80) || null, priority: pick(a.priority, PRIORITY_KEYS, "priority") ?? "normal",
     dueDate: day(a.due_date, "due_date") ?? null, assigneeId: (await assignee(a.assignee, w)) ?? null, estimateMinutes: minutes,
     recurrence: pick(a.recurrence, RECURRENCE_KEYS, "recurrence") ?? "none", repeatDays: [...new Set((a.repeat_days ?? []).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort(), clientVisible: a.client_visible ?? true, status: "todo", createdBy: w.userId,
   };
   if (!values.title) throw new ToolError("A task needs a title.");
   if (values.recurrence !== "none" && !values.dueDate) values.dueDate = taskToday();
+  if (values.recurrence === "none") values.endDate = null;
+  if (values.endDate && values.dueDate && values.endDate < values.dueDate) throw new ToolError("end_date can't be before the start (due_date).");
   const [t] = await db.insert(tasks).values(values).returning({ id: tasks.id });
   await db.insert(taskLogs).values({ taskId: t.id, userId: w.userId, kind: "created", note: "Task created through Claude" });
   return { created: "task", id: t.id, client: c?.name ?? "Internal (agency)", title: values.title, due: values.dueDate, link: link(t.id) };
 }
 
-export async function updateTask(w: Who, a: { id: string; status?: string; title?: string; description?: string; priority?: string; due_date?: string; assignee?: string; deliverable_url?: string; add_link?: { url: string; label?: string }; log_work?: { note?: string; links?: string[]; time?: string; day?: string }; comment?: string }) {
+export async function updateTask(w: Who, a: { id: string; status?: string; title?: string; description?: string; priority?: string; due_date?: string; end_date?: string; target?: number | null; work_date?: string; assignee?: string; deliverable_url?: string; add_link?: { url: string; label?: string }; log_work?: { note?: string; links?: string[]; time?: string; day?: string; outcome?: "worked" | "skipped" | "blocked"; reason?: string }; comment?: string }) {
   await allowChange(w, "drafts", "edit_content");
   const t = await taskById(a.id);
   const set: Partial<typeof tasks.$inferInsert> = {};
@@ -90,6 +93,12 @@ export async function updateTask(w: Who, a: { id: string; status?: string; title
   if (a.description !== undefined) set.description = a.description.trim().slice(0, 5000) || null;
   const pr = pick(a.priority, PRIORITY_KEYS, "priority"); if (pr) set.priority = pr;
   const due = day(a.due_date, "due_date"); if (due !== undefined) set.dueDate = due;
+  const end = day(a.end_date, "end_date");
+  if (end !== undefined) { if (!isRepeating(t)) throw new ToolError("end_date is only for repeating work."); set.endDate = end; }
+  if (a.target !== undefined) set.target = a.target;
+  const wd = day(a.work_date, "work_date");
+  if (wd) { if (t.status !== "done" && a.status !== "done") throw new ToolError("work_date is for finished tasks."); if (wd > taskToday()) throw new ToolError("work_date can't be in the future."); }
+  if (wd && t.status === "done") set.workDate = wd;
   const who = await assignee(a.assignee, w); if (who !== undefined) set.assigneeId = who;
   if (a.deliverable_url !== undefined) {
     const u = a.deliverable_url.trim();
@@ -105,6 +114,7 @@ export async function updateTask(w: Who, a: { id: string; status?: string; title
     set.links = list; set.deliverableUrl = list[0].url;
   }
   const st = pick(a.status, STATUS_KEYS, "status");
+  const stErr = st ? statusError(t, st) : null; if (stErr) throw new ToolError(stErr);
   const entry = a.log_work ? await (async () => {
     const minutes = a.log_work!.time ? parseMinutes(a.log_work!.time) : 0;
     if (minutes === null) throw new ToolError("log_work.time: use a time like 45m or 1h 30m.");
@@ -113,20 +123,26 @@ export async function updateTask(w: Who, a: { id: string; status?: string; title
     let links;
     try { links = parseEntryLinks((a.log_work!.links ?? []).join("\n")); } catch (e) { throw new ToolError(e instanceof Error ? e.message : "Bad link."); }
     const note = a.log_work!.note?.trim().slice(0, 5000) || null;
+    const tag = note ? `${note} (via Claude)` : null;
+    if (isRepeating(t)) {
+      const log = dailyLog({ choice: a.log_work!.outcome === "worked" ? "work" : a.log_work!.outcome ?? "work", target: set.target !== undefined ? set.target : t.target, links, reason: a.log_work!.reason });
+      if ("error" in log) throw new ToolError(log.error);
+      return { day: d, note: tag, links: log.doneCount ? links : [], minutes, ...log };
+    }
     if (!note && !links.length && !minutes) throw new ToolError("log_work needs a note, links or time.");
-    return { day: d, note: note ? `${note} (via Claude)` : null, links, minutes };
+    return { day: d, note: tag, links, minutes };
   })() : null;
   const done: string[] = [];
   if (Object.keys(set).length) {
     await db.update(tasks).set({ ...set, updatedAt: new Date() }).where(eq(tasks.id, t.id));
     if (who !== undefined && who !== t.assigneeId) await db.insert(taskLogs).values({ taskId: t.id, userId: w.userId, kind: "status", note: `${who ? "Reassigned" : "Unassigned"} through Claude` });
-    const label: Record<string, string> = { title: "title", description: "description", priority: "priority", dueDate: "due date", assigneeId: "owner", deliverableUrl: "links to the finished work" };
+    const label: Record<string, string> = { title: "title", description: "description", priority: "priority", dueDate: "due date", endDate: "end date", target: "target", workDate: "work date", assigneeId: "owner", deliverableUrl: "links to the finished work" };
     done.push(`Updated ${Object.keys(set).filter((k) => k !== "links").map((k) => label[k] ?? k).join(", ")}.`);
   }
   if (entry) done.push(await logWork({ ...t, ...set } as typeof t, entry, w.userId, " (via Claude)"));
   if (a.comment?.trim()) { await db.insert(taskLogs).values({ taskId: t.id, userId: w.userId, kind: "comment", note: `${a.comment.trim().slice(0, 5000)} (via Claude)` }); done.push("Comment added."); }
-  if (st) done.push(await changeTaskStatus({ ...t, ...set } as typeof t, st, w.userId, " (via Claude)"));
-  if (!done.length) throw new ToolError("Nothing to change. Pass a status, title, description, priority, due_date, assignee, deliverable_url, add_link, log_work or comment.");
+  if (st) done.push(await changeTaskStatus({ ...t, ...set } as typeof t, st, w.userId, " (via Claude)", wd ?? undefined));
+  if (!done.length) throw new ToolError("Nothing to change. Pass a status, title, description, priority, due_date, end_date, target, work_date, assignee, deliverable_url, add_link, log_work or comment.");
   return { id: t.id, title: set.title ?? t.title, result: done.join(" "), link: link(t.id) };
 }
 
@@ -139,9 +155,9 @@ export async function taskDetails(a: { id: string; limit?: number }) {
   const minutes = logs.reduce((n, l) => n + (l.kind === "work" || l.kind === "time" ? l.minutes : 0), 0);
   return {
     id: t.id, title: t.title, description: t.description, client: c?.name ?? "Internal (agency)", service: serviceLabel(t.service), type: t.type,
-    status: statusLabel(t.status), priority: t.priority, due: t.dueDate, overdue: isOverdue(t, today), repeats: recurrenceLabel(t), assignee: t.assigneeId ? memberName(member.get(t.assigneeId)) : "Unassigned",
+    status: statusLabel(t.status), priority: t.priority, due: t.dueDate, overdue: isOverdue(t, today), repeats: recurrenceLabel(t), target: t.target, endDate: t.endDate, workDate: t.workDate, assignee: t.assigneeId ? memberName(member.get(t.assigneeId)) : "Unassigned",
     estimateMinutes: t.estimateMinutes, minutesLogged: minutes, visibleInClientReport: t.clientVisible, links: taskLinks(t), createdAt: t.createdAt, completedAt: t.completedAt,
-    log: logs.map((l) => ({ kind: l.kind, day: l.day, by: l.userId ? memberName(member.get(l.userId)) : "Hub", note: l.note, links: l.links, minutes: l.minutes || undefined })),
+    log: logs.map((l) => ({ kind: l.kind, day: l.day, by: l.userId ? memberName(member.get(l.userId)) : "Hub", ...(l.outcome ? { outcome: outcomeLabel(l.outcome), count: (worked(l.outcome) && countLabel(l)) || undefined, reason: l.reason ?? undefined } : {}), note: l.note, links: l.links, minutes: l.minutes || undefined })),
     link: link(t.id),
   };
 }

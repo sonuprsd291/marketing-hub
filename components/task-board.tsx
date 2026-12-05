@@ -10,7 +10,7 @@ export type BoardTask = {
   id: string; title: string; client: string | null; service: string; priority: string; status: string;
   due: string | null; dueLabel: string; late: boolean; assignee: string;
   /** "Every day", "Weekdays", "Mon, Thu"… for repeating tasks. */
-  repeats: string | null; loggedToday: boolean; daysThisMonth: number; hasLink: boolean;
+  repeats: string | null; target: number | null; loggedToday: boolean; daysThisMonth: number; hasLink: boolean;
 };
 /** A column shows one or more statuses; dropping a card gives it the first. "Waiting" holds internal review and waiting on client. */
 export type Column = { key: string; label: string; statuses: string[] };
@@ -66,7 +66,7 @@ export function TaskBoard({ columns, tasks, back, today, showClient }: { columns
                 {showClient && <span className="font-medium text-slate-700">{t.client ?? "Internal"}</span>}
                 <span className="task-tag">{t.service}</span>
                 {PRIORITY_CLASS[t.priority] && <span className={`task-tag ${PRIORITY_CLASS[t.priority]}`}>{t.priority}</span>}
-                {t.repeats && <span className="task-tag is-repeat"><Repeat size={11} aria-hidden="true" />{t.repeats}</span>}
+                {t.repeats && <span className="task-tag is-repeat"><Repeat size={11} aria-hidden="true" />{t.repeats}{t.target ? ` · ${t.target}/day` : ""}</span>}
                 {(moved[t.id] ?? t.status) === "client_review" && <span className="task-tag is-client">With client</span>}
               </div>
               <div className="mt-2 flex items-center justify-between gap-2 text-xs">
@@ -80,7 +80,7 @@ export function TaskBoard({ columns, tasks, back, today, showClient }: { columns
               </div> : (moved[t.id] ?? t.status) !== "done" && <div className="task-card-actions">
                 <NextStepButton id={t.id} status={moved[t.id] ?? t.status} back={back} action={setTaskStatus} />
               </div>}
-              {t.repeats && !t.loggedToday && logging === t.id && <div className="task-card-log"><WorkForm id={t.id} back={back} today={today} action={addWork} compact repeating autoFocus /></div>}
+              {t.repeats && !t.loggedToday && logging === t.id && <div className="task-card-log"><WorkForm id={t.id} back={back} today={today} action={addWork} compact repeating target={t.target} autoFocus /></div>}
             </article>) : <p className="task-column-empty">{dragging ? "Drop here" : "Nothing here"}</p>}
           </div>
         </section>;

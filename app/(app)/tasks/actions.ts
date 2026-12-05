@@ -7,7 +7,7 @@ import { db, tasks, taskLogs, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { taskToday, changeTaskStatus, logWork } from "@/lib/tasks";
-import { SERVICE_KEYS, STATUS_KEYS, PRIORITY_KEYS, TASK_PACKS, expandPack, parseMinutes, deliverableError, parseLinks, parseEntryLinks, fromRepeatChoice, monthRange } from "@/lib/task-rules";
+import { SERVICE_KEYS, STATUS_KEYS, PRIORITY_KEYS, TASK_PACKS, expandPack, parseMinutes, deliverableError, parseLinks, parseEntryLinks, fromRepeatChoice, monthRange, splitQuantity, parseTarget, statusError, workDateFor, dailyLog, isRepeating } from "@/lib/task-rules";
 import { servicesOf } from "@/lib/client-services";
 import { packsForServices, withoutDuplicates, notBefore } from "@/lib/month-cycle";
 
@@ -43,13 +43,19 @@ function readFields(fd: FormData) {
   const minutes = est ? parseMinutes(est) ?? (() => { throw new Error("Estimate: use a time like 1h 30m or 90m."); })() : null;
   const links = parseLinks(fd.getAll("linkUrl").map(String), fd.getAll("linkLabel").map(String));
   const repeat = fromRepeatChoice(field(fd, "repeat") || "none", fd.getAll("repeatDay").map(Number));
+  // A quantity typed into the title ("Article Submission (2)") becomes the target when none is set.
+  const named = splitQuantity(field(fd, "title"));
+  const target = parseTarget(field(fd, "target")) ?? named.target;
+  const endDate = repeat.recurrence !== "none" ? optional(field(fd, "endDate")) : null;
+  if (endDate) day.parse(endDate);
   return { ...fields.parse({
-    title: field(fd, "title"), description: optional(field(fd, "description")), clientId: optional(field(fd, "clientId")),
+    title: named.title, description: optional(field(fd, "description")), clientId: optional(field(fd, "clientId")),
     service: field(fd, "service") || "other", type: optional(field(fd, "type")), priority: field(fd, "priority") || "normal",
     assigneeId: optional(field(fd, "assigneeId")), dueDate: optional(field(fd, "dueDate")), estimateMinutes: minutes,
     clientVisible: fd.has("clientVisible") ? fd.getAll("clientVisible").includes("on") : true,
-  }), ...repeat, links, deliverableUrl: links[0]?.url ?? null };
+  }), ...repeat, links, deliverableUrl: links[0]?.url ?? null, target, endDate };
 }
+const checkEnd = (f: { dueDate: string | null; endDate: string | null }) => { if (f.endDate && f.dueDate && f.endDate < f.dueDate) throw new Error("The end date can't be before the start date."); };
 async function checkClient(id: string | null) {
   if (!id) return;
   const c = await db.query.clients.findFirst({ where: eq(clients.id, id), columns: { id: true } });
@@ -69,10 +75,11 @@ export async function createTask(fd: FormData) {
     const f = readFields(fd);
     await checkClient(f.clientId);
     const status = z.enum(STATUS_KEYS).parse(field(fd, "status") || "todo");
-    const missing = deliverableError(status, f.deliverableUrl); if (missing) throw new Error(missing);
+    const missing = deliverableError(status, f.deliverableUrl) ?? statusError(f, status); if (missing) throw new Error(missing);
     // A repeating task with no start date starts today.
     const dueDate = f.dueDate ?? (f.recurrence !== "none" ? taskToday() : null);
-    const [t] = await db.insert(tasks).values({ ...f, dueDate, status, createdBy: user.userId, completedAt: status === "done" ? new Date() : null }).returning({ id: tasks.id });
+    checkEnd({ dueDate, endDate: f.endDate });
+    const [t] = await db.insert(tasks).values({ ...f, dueDate, status, createdBy: user.userId, completedAt: status === "done" ? new Date() : null, workDate: status === "done" ? workDateFor(dueDate, taskToday()) : null }).returning({ id: tasks.id });
     await db.insert(taskLogs).values({ taskId: t.id, userId: user.userId, kind: "created", note: "Task created" });
     id = t.id;
   } catch (e) { done(to, { error: message(e) }); }
@@ -86,7 +93,12 @@ export async function updateTask(fd: FormData) {
     const t = await getTask(field(fd, "id"));
     const f = readFields(fd);
     await checkClient(f.clientId);
-    await db.update(tasks).set({ ...f, updatedAt: new Date() }).where(eq(tasks.id, t.id));
+    checkEnd(f);
+    if (t.status === "done" && isRepeating(f)) throw new Error("This task is done. Reopen it before making it repeat.");
+    // The work date of a finished task can be corrected (e.g. work done in November, closed in December).
+    const wd = t.status === "done" ? optional(field(fd, "workDate")) : null;
+    if (wd && (!day.safeParse(wd).success || wd > taskToday())) throw new Error("Work date: pick a day that isn't in the future.");
+    await db.update(tasks).set({ ...f, ...(wd ? { workDate: wd } : {}), updatedAt: new Date() }).where(eq(tasks.id, t.id));
     if (t.assigneeId !== f.assigneeId) await db.insert(taskLogs).values({ taskId: t.id, userId: user.userId, kind: "status", note: f.assigneeId ? "Reassigned" : "Unassigned" });
   } catch (e) { done(to, { error: message(e) }); }
   done(to, { ok: "Task saved." });
@@ -134,8 +146,15 @@ export async function addWork(fd: FormData) {
     if (d > taskToday()) throw new Error("Work can't be logged for a future day.");
     const links = parseEntryLinks(field(fd, "links"));
     const what = optional(field(fd, "note"))?.slice(0, 5000) ?? null;
-    if (!what && !links.length && !minutes) throw new Error("Write what you did, add a link, or enter the time spent.");
-    note = await logWork(t, { day: d, note: what, links, minutes }, user.userId);
+    if (isRepeating(t)) {
+      // Repeating work: every log says how the day went. Work needs one link per item; skipped or blocked needs a reason.
+      const log = dailyLog({ choice: field(fd, "outcome") || "work", target: t.target, links, reason: field(fd, "reason") });
+      if ("error" in log) throw new Error(log.error);
+      note = await logWork(t, { day: d, note: what, links: log.outcome === "skipped" || log.outcome === "blocked" ? [] : links, minutes, ...log }, user.userId);
+    } else {
+      if (!what && !links.length && !minutes) throw new Error("Write what you did, add a link, or enter the time spent.");
+      note = await logWork(t, { day: d, note: what, links, minutes }, user.userId);
+    }
   } catch (e) { done(to, { error: message(e) }); }
   done(to, { ok: note });
 }

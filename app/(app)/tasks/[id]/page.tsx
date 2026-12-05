@@ -8,7 +8,7 @@ import { requireUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { one, type SP } from "@/lib/queries";
 import { teamMembers, memberName, taskToday, taskClients, workEntries, savedTaskTypes } from "@/lib/tasks";
-import { serviceLabel, isOverdue, fmtMinutes, taskLinks, recurrenceLabel, isRepeating } from "@/lib/task-rules";
+import { serviceLabel, isOverdue, fmtMinutes, taskLinks, recurrenceLabel, isRepeating, worked, outcomeLabel, countLabel } from "@/lib/task-rules";
 import { prettyDate } from "@/lib/dates";
 import { PageHeader, Card, Badge, Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
@@ -33,7 +33,8 @@ export default async function TaskPage({ params, searchParams }: { params: Promi
   const history = logs.filter((l) => l.kind === "status" || l.kind === "created");
   const spent = logs.reduce((n, l) => n + l.minutes, 0);
   const monthStart = `${today.slice(0, 7)}-01`;
-  const daysThisMonth = new Set(logs.filter((l) => l.kind === "work" && l.day >= monthStart).map((l) => l.day)).size;
+  const daysThisMonth = new Set(logs.filter((l) => l.kind === "work" && l.day >= monthStart && worked(l.outcome)).map((l) => l.day)).size;
+  const itemsThisMonth = logs.reduce((n, l) => n + (l.kind === "work" && l.day >= monthStart && worked(l.outcome) ? l.doneCount ?? l.links?.length ?? 0 : 0), 0);
   const linksLogged = logs.reduce((n, l) => n + (l.links?.length ?? 0), 0);
   const late = isOverdue(t, today);
   const links = taskLinks(t);
@@ -42,16 +43,17 @@ export default async function TaskPage({ params, searchParams }: { params: Promi
   const loggedToday = logs.some((l) => l.kind === "work" && l.day === today);
 
   const logCard = <Card id="work" title={repeating ? "Work log" : "Updates and work log"} actions={repeating ? <span className={`text-xs font-medium ${loggedToday ? "text-emerald-600" : "text-amber-600"}`}>{loggedToday ? "Logged today" : "Not logged today"}</span> : undefined}>
-    <Can permission="edit_content"><WorkForm id={t.id} back={`${here}#log`} today={today} action={addWork} repeating={repeating} /></Can>
+    <Can permission="edit_content"><WorkForm id={t.id} back={`${here}#log`} today={today} action={addWork} repeating={repeating} target={t.target} /></Can>
     {work.length ? <ol className={`task-log${canEdit ? " mt-5 border-t border-slate-100 pt-5" : ""}`}>{work.map((l) => <li key={l.id} className="task-log-entry">
       <div className="task-log-day">{prettyDate(l.day)}</div>
       <div className="min-w-0 flex-1">
-        <div className="text-xs text-slate-500"><strong className="text-slate-700">{l.userId ? nameOf.get(l.userId) ?? "Former member" : "System"}</strong>{l.minutes > 0 && <> · <span className="font-semibold text-emerald-700">{fmtMinutes(l.minutes)}</span></>}{l.kind === "comment" && " · comment"}</div>
+        <div className="text-xs text-slate-500"><strong className="text-slate-700">{l.userId ? nameOf.get(l.userId) ?? "Former member" : "System"}</strong>{l.minutes > 0 && <> · <span className="font-semibold text-emerald-700">{fmtMinutes(l.minutes)}</span></>}{l.kind === "comment" && " · comment"}{l.outcome && <> · <span className={`font-semibold ${worked(l.outcome) ? (l.outcome === "partial" ? "text-amber-700" : "text-emerald-700") : "text-rose-600"}`}>{outcomeLabel(l.outcome)}{worked(l.outcome) && countLabel(l) ? ` ${countLabel(l)}` : ""}</span></>}</div>
+        {l.reason && <p className="mt-0.5 text-sm text-slate-700"><span className="text-slate-500">Why:</span> {l.reason}</p>}
         {l.note && <p className="mt-0.5 whitespace-pre-wrap text-sm text-slate-800">{l.note}</p>}
         {l.links?.length > 0 && <ul className="mt-1 space-y-0.5">{l.links.map((x, i) => <li key={i}><a href={x.url} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1 text-xs text-indigo-600 hover:underline"><ExternalLink size={11} className="shrink-0" /><span className="truncate">{x.label || x.url.replace(/^https?:\/\/(www\.)?/, "")}</span></a></li>)}</ul>}
       </div>
       {(l.userId === user.userId || admin) && canEdit && <form action={deleteLog}><input type="hidden" name="logId" value={l.id} /><input type="hidden" name="back" value={here} /><SubmitButton className="text-xs text-slate-400 hover:text-rose-600" confirm="Remove this entry?">Remove</SubmitButton></form>}
-    </li>)}</ol> : <p className="mt-4 text-sm text-slate-500">{repeating ? "Nothing logged yet. Each day, write what you did and paste the links." : "Nothing logged yet."}</p>}
+    </li>)}</ol> : <p className="mt-4 text-sm text-slate-500">{repeating ? "Nothing logged yet. Each day, paste one link per item done, or mark the day skipped or blocked with a reason." : "Nothing logged yet."}</p>}
   </Card>;
 
   const detailsCard = <Card title="Brief" padded={false}>
@@ -70,10 +72,11 @@ export default async function TaskPage({ params, searchParams }: { params: Promi
         {t.clientId ? <Link href={`/clients/${t.clientId}`} className="font-medium text-slate-700 hover:text-indigo-600">{clientName}</Link> : <span>Internal</span>}
         <Badge tone="indigo">{serviceLabel(t.service)}</Badge>{t.type && <Badge>{t.type}</Badge>}
         {repeating && <Badge tone="blue"><Repeat size={11} className="mr-1 inline" aria-hidden="true" />{recurrenceLabel(t)}</Badge>}
+        {t.target && <Badge>{repeating ? `Target ${t.target} a day` : `Target ${t.target}`}</Badge>}
         <span className={late ? "font-semibold text-rose-600" : ""}>{t.dueDate ? `${late ? "Overdue · " : repeating && t.dueDate !== today ? "Next " : "Due "}${t.dueDate === today ? "today" : prettyDate(t.dueDate)}` : "No due date"}</span>
         <span>· {t.assigneeId ? nameOf.get(t.assigneeId) : "Unassigned"}</span>
       </span>}
-      actions={<StatusSelect id={t.id} status={t.status} back={here} action={setTaskStatus} />}
+      actions={<StatusSelect id={t.id} status={t.status} back={here} action={setTaskStatus} repeating={repeating} />}
     />
     <Flash sp={sp} />
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -82,11 +85,14 @@ export default async function TaskPage({ params, searchParams }: { params: Promi
         <Card title="At a glance">
           <dl className="space-y-2 text-sm">
             {repeating && <div className="flex justify-between gap-3"><dt className="text-slate-500">Days worked this month</dt><dd className="font-semibold">{daysThisMonth}</dd></div>}
+            {repeating && <div className="flex justify-between gap-3"><dt className="text-slate-500">Items done this month</dt><dd>{itemsThisMonth}{t.target ? <span className="text-slate-400"> of {t.target * daysThisMonth} on days worked</span> : null}</dd></div>}
+            {repeating && t.endDate && <div className="flex justify-between gap-3"><dt className="text-slate-500">Repeats until</dt><dd>{prettyDate(t.endDate)}</dd></div>}
             <div className="flex justify-between gap-3"><dt className="text-slate-500">Time logged</dt><dd>{fmtMinutes(spent)}{t.estimateMinutes ? <span className="text-slate-400"> of {fmtMinutes(t.estimateMinutes)}</span> : null}</dd></div>
             <div className="flex justify-between gap-3"><dt className="text-slate-500">Links logged</dt><dd>{linksLogged + links.length}</dd></div>
             {!t.clientVisible && <div className="flex justify-between gap-3"><dt className="text-slate-500">In client report</dt><dd>No</dd></div>}
             <div className="flex justify-between gap-3"><dt className="text-slate-500">Created</dt><dd>{prettyDate(t.createdAt).split(",")[0]}{t.createdBy && <> by {nameOf.get(t.createdBy)}</>}</dd></div>
-            {t.completedAt && <div className="flex justify-between gap-3"><dt className="text-slate-500">Finished</dt><dd>{prettyDate(t.completedAt)}</dd></div>}
+            {t.workDate && <div className="flex justify-between gap-3"><dt className="text-slate-500">Work date</dt><dd>{prettyDate(t.workDate)}</dd></div>}
+            {t.completedAt && <div className="flex justify-between gap-3"><dt className="text-slate-500">Closed</dt><dd>{prettyDate(t.completedAt)}</dd></div>}
           </dl>
           {history.length > 0 && <details className="mt-4 text-xs text-slate-500"><summary className="cursor-pointer">History ({history.length})</summary><ul className="mt-2 space-y-1">{history.map((l) => <li key={l.id}>{prettyDate(l.createdAt)} · {l.note}{l.userId && <> · {nameOf.get(l.userId) ?? "Former member"}</>}</li>)}</ul></details>}
           <Can permission="delete_content"><form action={deleteTask} className="mt-4 border-t border-slate-100 pt-4"><input type="hidden" name="id" value={t.id} /><input type="hidden" name="back" value={here} /><SubmitButton className="btn-danger btn-sm" permission="delete_content" confirm="Delete this task and everything logged on it? This can't be undone.">Delete task</SubmitButton></form></Can>

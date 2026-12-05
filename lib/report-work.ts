@@ -4,7 +4,8 @@ import { db, tasks, taskLogs, seoChanges, adChanges, socialPosts, gbpReviews, co
 import { localDay } from "./editorial-policy";
 import { describeChange } from "./report-seo-work";
 import { ACTION_LABEL } from "./paid-limits";
-import { serviceLabel, taskLinks, recurrenceLabel } from "./task-rules";
+import { serviceLabel, taskLinks, recurrenceLabel, countLabel } from "./task-rules";
+import { doneIn } from "./tasks";
 import { shapeWork, shorten, type WorkItem, type AllWork } from "./report-work-rules";
 import type { Range } from "./dates";
 
@@ -23,9 +24,10 @@ export async function allWorkFor(clientId: string, period: Range): Promise<AllWo
   const visible = and(eq(tasks.clientId, clientId), eq(tasks.clientVisible, true));
   const safe = async <T,>(p: Promise<T>, empty: T) => { try { return await p; } catch { return empty; } };
   const [done, entries, site, fixes, ads, posts, reviews] = await Promise.all([
-    safe(db.select().from(tasks).where(and(visible, eq(tasks.status, "done"), gte(tasks.completedAt, start), lt(tasks.completedAt, end))), []),
-    safe(db.select({ task: tasks, day: taskLogs.day, note: taskLogs.note, links: taskLogs.links }).from(taskLogs).innerJoin(tasks, eq(taskLogs.taskId, tasks.id))
-      .where(and(visible, eq(taskLogs.kind, "work"), between(taskLogs.day, period.start, period.end))), []),
+    safe(db.select().from(tasks).where(and(visible, doneIn(period))), []),
+    safe(db.select({ task: tasks, day: taskLogs.day, note: taskLogs.note, links: taskLogs.links, doneCount: taskLogs.doneCount, target: taskLogs.target }).from(taskLogs).innerJoin(tasks, eq(taskLogs.taskId, tasks.id))
+      // Skipped and blocked days are internal: the client sees only days with work done.
+      .where(and(visible, eq(taskLogs.kind, "work"), sql`coalesce(${taskLogs.outcome}, 'done') in ('done','partial')`, between(taskLogs.day, period.start, period.end))), []),
     safe(db.select().from(seoChanges).where(and(eq(seoChanges.clientId, clientId), inArray(seoChanges.status, ["live", "verified"]), isNotNull(seoChanges.appliedAt), gte(seoChanges.appliedAt, start), lt(seoChanges.appliedAt, end))), []),
     safe(db.select().from(contentIdeas).where(and(eq(contentIdeas.clientId, clientId), eq(contentIdeas.type, "ctr_fix"), eq(contentIdeas.status, "done"), sql`(${contentIdeas.data}->'applied'->>'at')::timestamptz between ${start} and ${end}`, sql`${contentIdeas.data}->'applied'->>'undoneAt' is null`)), []),
     safe(db.select().from(adChanges).where(and(eq(adChanges.clientId, clientId), eq(adChanges.status, "live"), isNotNull(adChanges.appliedAt), gte(adChanges.appliedAt, start), lt(adChanges.appliedAt, end))), []),
@@ -40,9 +42,9 @@ export async function allWorkFor(clientId: string, period: Range): Promise<AllWo
   const dedupe = (links: NonNullable<WorkItem["links"]>) => links.filter((l, i) => links.findIndex((x) => x.url === l.url) === i);
 
   const raw: Record<string, WorkItem[]> = {
-    tasks: done.map((t) => ({ day: day(t.completedAt!), what: `${t.title} (${serviceLabel(t.service)})`, links: dedupe([...taskLinks(t), ...(entryLinks.get(t.id) ?? [])]).slice(0, 20) })),
+    tasks: done.map((t) => ({ day: t.workDate ?? day(t.completedAt!), what: `${t.title} (${serviceLabel(t.service)})`, links: dedupe([...taskLinks(t), ...(entryLinks.get(t.id) ?? [])]).slice(0, 20) })),
     // Ongoing work: one line per day per repeating task, with that day's note and links.
-    ongoing: entries.filter((e) => e.task.recurrence !== "none").map((e) => ({ day: e.day, what: `${e.task.title} (${serviceLabel(e.task.service)}, ${(recurrenceLabel(e.task) ?? "repeating").toLowerCase()})`, detail: e.note ? shorten(e.note, 200) : undefined, links: e.links.slice(0, 20) })),
+    ongoing: entries.filter((e) => e.task.recurrence !== "none").map((e) => ({ day: e.day, what: `${e.task.title} (${serviceLabel(e.task.service)}, ${(recurrenceLabel(e.task) ?? "repeating").toLowerCase()})`, detail: [countLabel(e) && `${countLabel(e)} done`, e.note && shorten(e.note, 200)].filter(Boolean).join(" · ") || undefined, links: e.links.slice(0, 20) })),
     website: [
       ...site.map((ch) => { const d = describeChange(ch.field, ch.before, ch.after, ch.target); return { day: day(ch.appliedAt!), what: `${d.what} changed on ${path(ch.url)}`, detail: d.after ? shorten(d.after) : undefined }; }),
       ...fixes.map((f) => { const d = f.data as { page?: string; applied?: { at: string; after?: { title?: string } } }; return { day: day(d.applied!.at), what: `SEO title and description updated on ${path(d.page ?? "/")}`, detail: d.applied?.after?.title ? shorten(d.applied.after.title) : undefined }; }),
