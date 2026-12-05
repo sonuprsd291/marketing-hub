@@ -817,6 +817,8 @@ export const tasks = pgTable("tasks", {
   recurrence: text("recurrence").notNull().default("none"),
   /** Weekdays a daily/weekly task repeats on (0 = Sunday … 6 = Saturday). Empty = every day (daily) or the due date's weekday (weekly). */
   repeatDays: jsonb("repeat_days").$type<number[]>().notNull().default([]),
+  /** First day repeating work is expected (its due date moves on as days are logged, so this keeps the start). */
+  startDate: date("start_date", { mode: "string" }),
   /** Last day a repeating task runs. After it, the task finishes on its own. Null = keeps going. */
   endDate: date("end_date", { mode: "string" }),
   /** How many items: per scheduled day for repeating work (e.g. 3 backlinks a day), in total for a one-off task. */

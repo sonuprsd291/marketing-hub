@@ -10,6 +10,7 @@ import { taskToday, changeTaskStatus, logWork } from "@/lib/tasks";
 import { SERVICE_KEYS, STATUS_KEYS, PRIORITY_KEYS, TASK_PACKS, expandPack, parseMinutes, deliverableError, parseLinks, parseEntryLinks, fromRepeatChoice, monthRange, splitQuantity, parseTarget, statusError, workDateFor, dailyLog, isRepeating } from "@/lib/task-rules";
 import { servicesOf } from "@/lib/client-services";
 import { packsForServices, withoutDuplicates, notBefore } from "@/lib/month-cycle";
+import { repeatingForMonth, newRepeating } from "@/lib/daily-work-rules";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const optional = (v: string) => (v ? v : null);
@@ -79,7 +80,7 @@ export async function createTask(fd: FormData) {
     // A repeating task with no start date starts today.
     const dueDate = f.dueDate ?? (f.recurrence !== "none" ? taskToday() : null);
     checkEnd({ dueDate, endDate: f.endDate });
-    const [t] = await db.insert(tasks).values({ ...f, dueDate, status, createdBy: user.userId, completedAt: status === "done" ? new Date() : null, workDate: status === "done" ? workDateFor(dueDate, taskToday()) : null }).returning({ id: tasks.id });
+    const [t] = await db.insert(tasks).values({ ...f, dueDate, startDate: f.recurrence !== "none" ? dueDate : null, status, createdBy: user.userId, completedAt: status === "done" ? new Date() : null, workDate: status === "done" ? workDateFor(dueDate, taskToday()) : null }).returning({ id: tasks.id });
     await db.insert(taskLogs).values({ taskId: t.id, userId: user.userId, kind: "created", note: "Task created" });
     id = t.id;
   } catch (e) { done(to, { error: message(e) }); }
@@ -98,7 +99,9 @@ export async function updateTask(fd: FormData) {
     // The work date of a finished task can be corrected (e.g. work done in November, closed in December).
     const wd = t.status === "done" ? optional(field(fd, "workDate")) : null;
     if (wd && (!day.safeParse(wd).success || wd > taskToday())) throw new Error("Work date: pick a day that isn't in the future.");
-    await db.update(tasks).set({ ...f, ...(wd ? { workDate: wd } : {}), updatedAt: new Date() }).where(eq(tasks.id, t.id));
+    // Work that starts repeating counts from its (next) due date.
+    const startDate = isRepeating(f) ? t.startDate ?? (isRepeating(t) ? null : f.dueDate ?? taskToday()) : null;
+    await db.update(tasks).set({ ...f, startDate, ...(wd ? { workDate: wd } : {}), updatedAt: new Date() }).where(eq(tasks.id, t.id));
     if (t.assigneeId !== f.assigneeId) await db.insert(taskLogs).values({ taskId: t.id, userId: user.userId, kind: "status", note: f.assigneeId ? "Reassigned" : "Unassigned" });
   } catch (e) { done(to, { error: message(e) }); }
   done(to, { ok: "Task saved." });
@@ -183,11 +186,12 @@ export async function deleteTask(fd: FormData) {
 }
 
 /** Plan a client's month in one click (from the client's overview): the monthly templates for the services they buy
- * (plus onboarding for a new client). Work they already have this month is skipped, and dates already gone move to today. */
+ * (plus onboarding for a new client), and the repeating work those services include (e.g. SEO backlinks twice a week,
+ * with a daily target), running to the month's end. Work they already have is skipped, and dates already gone move to today. */
 export async function planMonth(fd: FormData) {
   const user = await requirePermission("edit_content");
   const to = back(fd);
-  let n = 0, label = "";
+  let n = 0, r = 0, label = "";
   try {
     const clientId = z.uuid({ message: "Choose a client." }).parse(field(fd, "clientId"));
     const client = await db.query.clients.findFirst({ where: eq(clients.id, clientId) });
@@ -203,11 +207,22 @@ export async function planMonth(fd: FormData) {
     const existing = await db.select({ title: tasks.title, service: tasks.service }).from(tasks)
       .where(and(eq(tasks.clientId, clientId), sql`${tasks.dueDate} between ${month.start} and ${month.end}`));
     const rows = withoutDuplicates(planned, existing);
-    if (rows.length) await db.transaction(async (tx) => {
-      const made = await tx.insert(tasks).values(rows.map((r) => ({ title: r.title, service: r.service, type: r.type, priority: r.priority, estimateMinutes: r.estimateMinutes, dueDate: r.dueDate, clientId, assigneeId, createdBy: user.userId }))).returning({ id: tasks.id });
-      await tx.insert(taskLogs).values(made.map((m, i) => ({ taskId: m.id, userId: user.userId, kind: "created", note: `Planned for ${label}: ${names.get(rows[i].pack) ?? "template"}` })));
-      n = made.length;
+    // Repeating work from the services bought, unless the client already has it running.
+    const running = await db.select({ title: tasks.title, service: tasks.service, type: tasks.type }).from(tasks)
+      .where(and(eq(tasks.clientId, clientId), sql`${tasks.recurrence} <> 'none'`, sql`${tasks.status} not in ('done','cancelled')`, sql`coalesce(${tasks.endDate}, ${month.start}) >= ${month.start}`));
+    const repeating = newRepeating(repeatingForMonth(servicesOf(client), month.month, today), running);
+    if (rows.length || repeating.length) await db.transaction(async (tx) => {
+      if (rows.length) {
+        const made = await tx.insert(tasks).values(rows.map((r) => ({ title: r.title, service: r.service, type: r.type, priority: r.priority, estimateMinutes: r.estimateMinutes, dueDate: r.dueDate, clientId, assigneeId, createdBy: user.userId }))).returning({ id: tasks.id });
+        await tx.insert(taskLogs).values(made.map((m, i) => ({ taskId: m.id, userId: user.userId, kind: "created", note: `Planned for ${label}: ${names.get(rows[i].pack) ?? "template"}` })));
+        n = made.length;
+      }
+      if (repeating.length) {
+        const made = await tx.insert(tasks).values(repeating.map((x) => ({ title: x.title, service: x.service, type: x.type, recurrence: x.recurrence, repeatDays: x.repeatDays, target: x.target, startDate: x.startDate, dueDate: x.dueDate, endDate: x.endDate, clientId, assigneeId, createdBy: user.userId }))).returning({ id: tasks.id });
+        await tx.insert(taskLogs).values(made.map((m, i) => ({ taskId: m.id, userId: user.userId, kind: "created", note: `Planned for ${label}: ${repeating[i].aMonth}` })));
+        r = made.length;
+      }
     });
   } catch (e) { done(to, { error: message(e) }); }
-  done(to, { ok: n ? `${n} tasks planned for ${label}.` : `${label} is already planned. Nothing new to add.` });
+  done(to, { ok: n || r ? `${[n && `${n} tasks`, r && `${r} repeating`].filter(Boolean).join(" and ")} planned for ${label}.` : `${label} is already planned. Nothing new to add.` });
 }
