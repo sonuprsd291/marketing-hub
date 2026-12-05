@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, tasks, taskLogs, clients } from "./db";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
-import { teamMembers, memberName, taskToday, changeTaskStatus, logWork, workSnapshot } from "./tasks";
+import { teamMembers, memberName, taskToday, changeTaskStatus, logWork, workSnapshot, workEntries } from "./tasks";
 import { matchMember, parseMinutes, isOverdue, serviceLabel, statusLabel, recurrenceLabel, OPEN_STATUSES, SERVICE_KEYS, PRIORITY_KEYS, RECURRENCE_KEYS, STATUS_KEYS, taskLinks, withMainLink, isLink, MAX_TASK_LINKS, parseEntryLinks, type TaskStatus } from "./task-rules";
 
 /*
@@ -128,4 +128,20 @@ export async function updateTask(w: Who, a: { id: string; status?: string; title
   if (st) done.push(await changeTaskStatus({ ...t, ...set } as typeof t, st, w.userId, " (via Claude)"));
   if (!done.length) throw new ToolError("Nothing to change. Pass a status, title, description, priority, due_date, assignee, deliverable_url, add_link, log_work or comment.");
   return { id: t.id, title: set.title ?? t.title, result: done.join(" "), link: link(t.id) };
+}
+
+/** One task in full: description, links, and its log (work entries, comments, status changes), newest first. */
+export async function taskDetails(a: { id: string; limit?: number }) {
+  const t = await taskById(a.id);
+  const today = taskToday();
+  const [logs, members, c] = await Promise.all([workEntries(t.id, Math.min(a.limit ?? 50, 300)), teamMembers(), t.clientId ? db.query.clients.findFirst({ where: eq(clients.id, t.clientId), columns: { name: true } }) : null]);
+  const member = new Map(members.map((m) => [m.id, m]));
+  const minutes = logs.reduce((n, l) => n + (l.kind === "work" || l.kind === "time" ? l.minutes : 0), 0);
+  return {
+    id: t.id, title: t.title, description: t.description, client: c?.name ?? "Internal (agency)", service: serviceLabel(t.service), type: t.type,
+    status: statusLabel(t.status), priority: t.priority, due: t.dueDate, overdue: isOverdue(t, today), repeats: recurrenceLabel(t), assignee: t.assigneeId ? memberName(member.get(t.assigneeId)) : "Unassigned",
+    estimateMinutes: t.estimateMinutes, minutesLogged: minutes, visibleInClientReport: t.clientVisible, links: taskLinks(t), createdAt: t.createdAt, completedAt: t.completedAt,
+    log: logs.map((l) => ({ kind: l.kind, day: l.day, by: l.userId ? memberName(member.get(l.userId)) : "Hub", note: l.note, links: l.links, minutes: l.minutes || undefined })),
+    link: link(t.id),
+  };
 }

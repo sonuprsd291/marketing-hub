@@ -280,3 +280,75 @@ export async function linkedinPage(c: Client, a: { days?: number; start?: string
     engagementRatePct: s.engagementRate === null ? null : r2(s.engagementRate * 100), previousEngagementRatePct: s.prevEngagementRate === null ? null : r2(s.prevEngagementRate * 100),
   };
 }
+
+// ─── Monthly cycle, work done, what needs attention ──
+const appLink = (href: string) => `${process.env.APP_URL || ""}${href}`;
+const activeClients = () => db.select().from(clients).where(eq(clients.active, true)).orderBy(asc(clients.name));
+
+/** This month's plan → work → approve → report status per client. */
+export async function monthCycleStatus(c: Client | null) {
+  const { monthStatus } = await import("./month");
+  const { cycleProgress } = await import("./month-cycle");
+  const list = c ? [c] : await activeClients();
+  const s = await monthStatus(list.map((x) => x.id));
+  return {
+    month: s.month.label, reportMonth: s.reportMonth, today: s.today,
+    clients: list.map((x) => { const steps = s.steps(x.id), i = s.byClient.get(x.id)!.input; return { client: x.name, progressPct: cycleProgress(steps), steps: steps.map((st) => ({ step: st.label, state: st.state, text: st.text, late: !!st.late })), tasksPlanned: i.planned, tasksDone: i.done, tasksOverdue: i.overdue, waitingForApproval: i.waiting, report: i.report ?? "not created" }; }),
+    note: "state: done, now (the step to work on) or todo. Planned tasks are this month's one-off tasks; repeating work is not counted.",
+  };
+}
+
+/** Everything done for the client in the range: tasks finished, daily work logged, and what went live through the Hub. */
+export async function workDone(c: Client, a: { days?: number; start?: string; end?: string }) {
+  const { allWorkFor } = await import("./report-work");
+  // Work logged today counts: without explicit dates the range ends today (India time), not yesterday.
+  const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+  const r = a.start && a.end ? range(a) : (() => { const n = Math.min(Math.max(Math.round(a.days ?? 30), 1), 365); return { start: day(new Date(Date.parse(today) - (n - 1) * 86400000)), end: today }; })();
+  const w = await allWorkFor(c.id, { start: r.start, end: r.end });
+  if (!w) return { client: c.name, range: { start: r.start, end: r.end }, total: 0, note: "Nothing recorded as done in this period (client-visible tasks, work logs, live website/ad changes, published posts, review replies)." };
+  return { client: c.name, range: { start: r.start, end: r.end }, total: w.total, summary: w.brief.map((b) => b.label), groups: w.groups.map((g) => ({ group: g.label, items: g.items })), note: "Same list the client report shows under work done. Only tasks marked visible to the client are included." };
+}
+
+/** The Home "Needs you" queue: ranked items needing a person, plus the caller's own tasks due within 3 days. */
+export async function needsAttention(c: Client | null, userId: string) {
+  const { todayFor } = await import("./today");
+  const { channelOffered } = await import("./client-services");
+  const svc = c ? servicesOf(c) : null;
+  const services = svc ? { seo: channelOffered(svc, "seo"), paid: channelOffered(svc, "paid"), social: channelOffered(svc, "social") } : null;
+  const { items, myTasks, myTotal, today } = await todayFor(c ? [c.id] : null, userId, c ? `?client=${c.id}` : "", services);
+  const { serviceLabel, statusLabel, isOverdue } = await import("./task-rules");
+  return {
+    scope: c?.name ?? "All clients", today,
+    needsYou: items.map((i) => ({ kind: i.tone, count: i.n, title: i.title, detail: i.detail, action: i.action, link: appLink(i.href) })),
+    myTasks: { total: myTotal, soonest: myTasks.map(({ t, clientName }) => ({ id: t.id, title: t.title, client: clientName ?? "Internal (agency)", service: serviceLabel(t.service), status: statusLabel(t.status), due: t.dueDate, overdue: isOverdue(t, today) })) },
+    note: "kind: urgent, work (late work), approve, review. myTasks are tasks assigned to you that are due within 3 days, overdue or undated.",
+  };
+}
+
+// ─── Pages to refresh and page analysis (SEO) ──
+const plain = async <T,>(p: Promise<T>) => { try { return await p; } catch (e) { throw e instanceof ToolError ? e : new ToolError(e instanceof Error ? e.message : "The Hub could not read that data."); } };
+
+/** Pages whose Search Console numbers say they need a content refresh, with reasons, suggestions and their queries. */
+export async function refreshPages(c: Client, a: { days?: number; start?: string; end?: string; limit?: number }) {
+  const { refreshCandidates } = await import("./refresh-candidates");
+  const { savedPageAnalysis } = await import("./page-analysis");
+  const r = range({ days: a.days ?? 28, start: a.start, end: a.end });
+  const { items, error, notice } = await plain(refreshCandidates(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }, Math.min(Math.max(a.limit ?? 10, 1), 25)));
+  if (error) throw new ToolError(error);
+  const saved = await Promise.all(items.map((i) => savedPageAnalysis(c.id, i.page).catch(() => null)));
+  return {
+    client: c.name, period: { start: r.start, end: r.end, comparedWith: { start: r.prevStart, end: r.prevEnd } }, notice: notice ?? null,
+    pages: items.map((i, n) => ({ page: i.page, clicks: i.clicks, prevClicks: i.prevClicks, impressions: i.impressions, ctrPct: r2(i.ctr), position: r2(i.position), reasons: i.reasons, suggestions: i.suggestions, topQueries: i.queries.map((q) => ({ query: q.query, clicks: q.clicks, impressions: q.impressions, position: r2(q.position) })), analysed: saved[n] ? { at: saved[n]!.at, score: saved[n]!.score } : null })),
+    note: "Use page_analysis to read a saved analysis, or analyse_page (write access) to analyse a page now.",
+  };
+}
+
+/** The last saved in-depth analysis of one page (score, facts, query coverage, findings, AI content gaps). */
+export async function pageAnalysis(c: Client, page: string) {
+  const { savedPageAnalysis } = await import("./page-analysis");
+  const { clientPage } = await import("./ctr-rewriter");
+  const url = await plain(Promise.resolve().then(() => clientPage(c, page)));
+  const a = (await savedPageAnalysis(c.id, page)) ?? (url !== page ? await savedPageAnalysis(c.id, url) : null);
+  if (!a) return { client: c.name, page, analysed: false, note: "This page has not been analysed yet. Analyse it in SEO → Refresh, or with analyse_page if this connection has write access." };
+  return { client: c.name, analysed: true, ...a };
+}
