@@ -7,30 +7,23 @@ import { useAllowed } from "./permissions";
 import { setActiveClient } from "@/app/(app)/actions";
 import { clientSwitchHref } from "@/lib/client-scope";
 import { channelOffered, type ServiceId } from "@/lib/client-services";
-import { workspaceTabs, workspaceTabOf, showsWorkspaceBar, REPORT_TABS, reportTabOf, clientInitials as initials } from "@/lib/workspace-nav";
+import { clientLinks, clientLinkOf, showsWorkspaceBar, REPORT_TABS, reportTabOf, clientInitials as initials } from "@/lib/workspace-nav";
 
 
-/** When a client is selected: one row of tabs that makes every page part of that client's workspace. */
-export function ClientWorkspaceBar({ client, services, counts }: { client: { id: string; name: string }; services: ServiceId[]; counts: Record<string, number> }) {
+/** When a client is selected: a slim header with whose data this is, their overview and setup, and a way back to all clients. */
+export function ClientWorkspaceBar({ client }: { client: { id: string; name: string } }) {
   const pathname = usePathname();
   const sp = useSearchParams();
   const router = useRouter();
   const canManage = useAllowed("manage_clients");
   const [pending, start] = useTransition();
   if (!showsWorkspaceBar(pathname)) return null;
-  const offer = { seo: channelOffered(services, "seo"), paid: channelOffered(services, "paid"), social: channelOffered(services, "social") };
-  const tabs = workspaceTabs(client.id, offer, canManage);
-  const active = workspaceTabOf(pathname, client.id);
+  const active = clientLinkOf(pathname, client.id);
   const leave = () => start(async () => { await setActiveClient(null); router.push(clientSwitchHref(pathname, sp.toString(), null)); });
   return <div className="workspace-bar no-print" aria-busy={pending || undefined}>
-    <Link href={`/clients/${client.id}`} className="workspace-chip" title={`${client.name} overview`}><span className="workspace-chip-avatar" aria-hidden="true">{initials(client.name)}</span><span className="workspace-chip-name">{client.name}</span></Link>
-    <nav aria-label={`${client.name} workspace`} className="workspace-tabs">
-      {tabs.map((t) => {
-        const n = t.badge === "approvals" ? counts["/inbox"] ?? 0 : t.badge === "tasks" ? counts["/tasks"] ?? 0 : 0;
-        return <Link key={t.key} href={t.href} aria-current={active === t.key ? "page" : undefined} className="workspace-tab">
-          {t.label}{n > 0 && <span className={`workspace-tab-badge${t.badge === "tasks" ? " is-late" : ""}`} aria-label={t.badge === "tasks" ? `${n} overdue` : `${n} waiting`}>{n}</span>}
-        </Link>;
-      })}
+    <span className="workspace-chip"><span className="workspace-chip-avatar" aria-hidden="true">{initials(client.name)}</span><span className="workspace-chip-name">{client.name}</span></span>
+    <nav aria-label={client.name} className="workspace-tabs">
+      {clientLinks(client.id, canManage).map((t) => <Link key={t.key} href={t.href} aria-current={active === t.key ? "page" : undefined} className="workspace-tab">{t.label}</Link>)}
     </nav>
     <button type="button" className="workspace-leave" onClick={leave} disabled={pending} title="Leave this client and see all clients"><X size={14} aria-hidden="true" /><span>All clients</span></button>
   </div>;

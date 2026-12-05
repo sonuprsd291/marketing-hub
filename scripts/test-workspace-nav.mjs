@@ -1,28 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { workspaceTabs, workspaceTabOf, reportTabOf, isReportPath, showsWorkspaceBar, REPORT_TABS, clientInitials } from "../lib/workspace-nav.ts";
+import { clientLinks, clientLinkOf, reportTabOf, isReportPath, showsWorkspaceBar, REPORT_TABS, clientInitials } from "../lib/workspace-nav.ts";
 
 const id = "11111111-2222-4333-8444-555555555555";
-const all = { seo: true, paid: true, social: true };
-
-test("a client's tabs follow the services the agency provides", () => {
-  assert.deepEqual(workspaceTabs(id, all, true).map((t) => t.key), ["overview", "seo", "ads", "social", "tasks", "approvals", "reports", "setup"]);
-  assert.deepEqual(workspaceTabs(id, { seo: true, paid: false, social: false }, true).map((t) => t.key), ["overview", "seo", "tasks", "approvals", "reports", "setup"]);
-  assert.ok(!workspaceTabs(id, all, false).some((t) => t.key === "setup"), "editors and viewers don't get Setup");
-  assert.equal(workspaceTabs(id, all, true)[0].href, `/clients/${id}`);
-});
-
-test("every page lands on the right tab", () => {
-  const cases = {
-    [`/clients/${id}`]: "overview", [`/clients/${id}/edit`]: "setup", "/alerts": "overview",
-    "/seo": "seo", "/seo/technical": "seo", "/seo/article-drafting": "seo", "/seo/approvals": "approvals", "/seo/opportunities": "approvals", "/seo/reports": "reports",
-    "/ads": "ads", "/ads/google": "ads", "/ads/opportunities": "approvals", "/ads/reports": "reports",
-    "/social/calendar": "social", "/social/opportunities": "approvals",
-    "/tasks": "tasks", "/tasks/abc": "tasks", "/tasks/report": "reports",
-    "/inbox": "approvals", "/reports": "reports", "/reports/abc": "reports",
-  };
-  for (const [path, tab] of Object.entries(cases)) assert.equal(workspaceTabOf(path, id), tab, path);
-  assert.equal(workspaceTabOf("/dashboard", id), null);
+test("the client header only holds the client's own pages; Setup only for people who can edit clients", () => {
+  assert.deepEqual(clientLinks(id, true).map((t) => t.key), ["overview", "setup"]);
+  assert.deepEqual(clientLinks(id, false).map((t) => t.key), ["overview"]);
+  assert.equal(clientLinks(id, true)[1].href, `/clients/${id}/edit`);
+  assert.equal(clientLinkOf(`/clients/${id}`, id), "overview");
+  assert.equal(clientLinkOf(`/clients/${id}/edit`, id), "setup");
+  assert.equal(clientLinkOf("/seo", id), null);
 });
 
 test("report pages form one Reports area", () => {

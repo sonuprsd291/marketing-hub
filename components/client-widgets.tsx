@@ -26,6 +26,7 @@ import {
   ChevronDown,
   Inbox,
   MoreHorizontal,
+  Contact,
 } from "lucide-react";
 import { CHANNELS, menuItems, activeMenuHref } from "@/lib/channel-navigation";
 import { isReportPath } from "@/lib/workspace-nav";
@@ -44,7 +45,9 @@ const AGENCY_NAV = [
   { href: "/clients", label: "Clients", icon: Users },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
-const CORE_NAV = [...WORK_NAV, ...AGENCY_NAV];
+/** After the services: leads from the Business Suite (CRM) and IndiaMART. */
+const LEADS_NAV = { href: "/leads", label: "Leads", icon: Contact };
+const CORE_NAV = [...WORK_NAV, LEADS_NAV, ...AGENCY_NAV];
 /** Reachable from search, not the menu. */
 const MORE_NAV = [
   { href: "/settings/automation", label: "Settings · Schedules & run history", icon: Zap },
@@ -69,6 +72,7 @@ export function SidebarNav({ counts, services }: { counts: Record<string, number
       const Icon=CHANNEL_ICONS[channel.key];
       return <details key={`${channel.key}:${active}`} open={active||undefined} className={`channel-nav ${active?"channel-active":""}`}><summary><Icon size={16}/><span>{channel.label}</span><ChevronDown size={13}/></summary><div className="channel-submenu">{menuItems(channel).filter(item=>!services||channelOffered(services,channel.key,item.slug)).map(item=>{const href=`${channel.root}${item.slug?`/${item.slug}`:""}`;const n=counts[href]??0;return <Link key={href} href={href} aria-current={activeMenuHref(channel.root,channel.items,pathname)===href?"page":undefined}><span className="submenu-dot"/>{item.label}{n>0&&<span className="ml-auto rounded-full bg-amber-400 px-1.5 text-[10px] font-semibold text-slate-900">{n}</span>}</Link>;})}</div></details>;
     })}
+    {core(LEADS_NAV.href,LEADS_NAV.label,LEADS_NAV.icon)}
     <p className="nav-group-label">Agency</p>
     {AGENCY_NAV.map(item=>core(item.href,item.label,item.icon))}
   </nav>;
@@ -164,15 +168,17 @@ export function ClientSwitcher({ clients, selected, compact = false }: { clients
   );
 }
 
-/** Phones and tablets: bottom tab bar with the main areas; "More" opens the full menu. */
-export function MobileTabBar({ counts, services, onMore, moreOpen }: { counts: Record<string, number>; services?: ServiceId[] | null; onMore: () => void; moreOpen: boolean }) {
+/** Phones and tablets: bottom tab bar with the daily work; "More" opens the full menu. */
+export function MobileTabBar({ counts, onMore, moreOpen }: { counts: Record<string, number>; onMore: () => void; moreOpen: boolean }) {
   const pathname = usePathname();
+  // Daily work on the bar; SEO, Ads, Social, Leads and Settings are under More.
   const tabs = [
-    { href: "/dashboard", label: "Home", icon: LayoutDashboard, show: true },
-    { href: "/inbox", label: "Approvals", icon: Inbox, show: true },
-    ...CHANNELS.map((c) => ({ href: c.root, label: c.label, icon: CHANNEL_ICONS[c.key], show: !services || channelOffered(services, c.key) })),
-  ].filter((t) => t.show);
-  const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
+    { href: "/dashboard", label: "Home", icon: LayoutDashboard },
+    { href: "/inbox", label: "Approvals", icon: Inbox },
+    { href: "/tasks", label: "Tasks", icon: ListChecks },
+    { href: "/clients", label: "Clients", icon: Users },
+  ];
+  const isActive = (href: string) => href === "/tasks" ? (pathname === href || pathname.startsWith(href + "/")) && !isReportPath(pathname) : href === "/inbox" ? pathname === href || pathname === "/approvals" : pathname === href || pathname.startsWith(href + "/");
   return <nav aria-label="Main sections" className="mobile-tabbar no-print">
     {tabs.map(({ href, label, icon: Icon }) => { const active = isActive(href), n = counts[href] ?? 0; return <Link key={href} href={href} aria-current={active ? "page" : undefined} className="mobile-tab"><span className="mobile-tab-icon"><Icon size={21} strokeWidth={active ? 2.3 : 1.9} />{n > 0 && <span className="mobile-tab-badge">{n > 99 ? "99+" : n}</span>}</span><span>{label}</span></Link>; })}
     <button type="button" className="mobile-tab" aria-expanded={moreOpen} aria-controls="hub-navigation" onClick={onMore}><span className="mobile-tab-icon"><MoreHorizontal size={21} /></span><span>More</span></button>

@@ -42,7 +42,7 @@ function back(fd: FormData | null, fallback: string, msg: { ok?: string; error?:
   if (msg.ok) url.searchParams.set("ok", msg.ok);
   if (msg.error) url.searchParams.set("error", msg.error.slice(0, 400));
   revalidatePath("/", "layout");
-  redirect(url.pathname + url.search);
+  redirect(url.pathname + url.search + url.hash);
 }
 
 const str = (fd: FormData, k: string) => {

@@ -31,7 +31,7 @@ export function timestampBounds(range: Range) { return {start:parseISO(range.sta
 export function dateScopedHref(href: string, search: string) {
   if (!href.startsWith("/") || href.startsWith("//")) return href;
   const url=new URL(href,"https://hub.local");
-  if (!/^\/(dashboard|seo|ads|social|content|reports|alerts|automation|clients)(\/|$)/.test(url.pathname) || /^\/clients\/(new|[^/]+\/edit)$/.test(url.pathname) || /^\/reports\//.test(url.pathname)) return href;
+  if (!/^\/(dashboard|seo|ads|social|content|reports|alerts|automation|clients|leads)(\/|$)/.test(url.pathname) || /^\/clients\/(new|[^/]+\/edit)$/.test(url.pathname) || /^\/reports\//.test(url.pathname)) return href;
   if (new URLSearchParams(search).get("range")==="upcoming" && url.pathname!=="/social") return href;
   if (!url.searchParams.has("range") && !url.searchParams.has("start") && !url.searchParams.has("end")) for (const [key,value] of rangeQuery(Object.fromEntries(new URLSearchParams(search)))) url.searchParams.set(key,value);
   return `${url.pathname}${url.searchParams.size?`?${url.searchParams}`:""}${url.hash}`;

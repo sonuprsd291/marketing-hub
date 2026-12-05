@@ -105,7 +105,6 @@ textarea.input{min-height:0;line-height:1.5}
 .workspace-chip{display:flex;align-items:center;gap:9px;min-width:0;max-width:300px;flex-shrink:0;padding-right:18px;border-right:1px solid var(--line);height:28px}
 .workspace-chip-avatar{display:grid;place-items:center;width:28px;height:28px;flex-shrink:0;border-radius:8px;background:linear-gradient(160deg,#3b82f6,#2563eb);color:#fff;font-size:11px;font-weight:700;letter-spacing:.02em}
 .workspace-chip-name{font-size:14px;font-weight:650;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.workspace-chip:hover .workspace-chip-name{color:var(--accent)}
 .workspace-tabs{display:flex;align-items:stretch;gap:2px;height:100%;min-width:0;overflow-x:auto;scrollbar-width:none}
 .workspace-tabs::-webkit-scrollbar{display:none}
 .workspace-tab{position:relative;display:flex;align-items:center;gap:6px;padding:0 12px;font-size:14px;font-weight:500;color:var(--muted);white-space:nowrap;transition:color .12s}
@@ -125,5 +124,10 @@ textarea.input{min-height:0;line-height:1.5}
 .reports-nav a{padding:7px 14px;border-radius:9px;font-size:13.5px;font-weight:550;color:var(--muted);white-space:nowrap}
 .reports-nav a:hover{color:var(--ink)}
 .reports-nav a[aria-current=page]{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgb(15 23 42 / .08),0 1px 6px -2px rgb(15 23 42 / .08)}
+/* Client setup tabs: every section stays in the page (one form saves them all); only the active tab's parts show. */
+.setup-panels[data-active=profile] [data-setup-tab]:not([data-setup-tab~=profile]),
+.setup-panels[data-active=connections] [data-setup-tab]:not([data-setup-tab~=connections]),
+.setup-panels[data-active=automation] [data-setup-tab]:not([data-setup-tab~=automation]),
+.setup-panels[data-active=delete] [data-setup-tab]:not([data-setup-tab~=delete]){display:none}
 .hub-card[id],.section-anchor{scroll-margin-top:124px}
 .inbox-count.is-idea{background:#e2e8f0;color:#475569}
