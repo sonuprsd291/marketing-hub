@@ -1,0 +1,25 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+// Guards the connector's tool list: read tools are open to every connection; anything that changes data sits behind the write gate.
+const src = readFileSync(new URL("../app/api/mcp/route.ts", import.meta.url), "utf8");
+const gate = src.indexOf('if (!hasWrite(who.scope) || mode === "off") return s;');
+const approveGate = src.indexOf('if (mode === "approve") {');
+const tools = [...src.matchAll(/registerTool\("([a-z_]+)",[^\n]*annotations: ([^}]+?)\s*\}/g)].map((m) => ({ name: m[1], annotations: m[2], at: m.index }));
+
+test("tool names are unique", () => assert.equal(new Set(tools.map((t) => t.name)).size, tools.length));
+test("every tool before the write gate is read-only", () => {
+  assert.ok(gate > 0);
+  for (const t of tools.filter((t) => t.at < gate)) assert.equal(t.annotations, "READ", `${t.name} must use READ`);
+});
+test("every tool after the write gate is a change tool", () => {
+  for (const t of tools.filter((t) => t.at > gate)) assert.notEqual(t.annotations, "READ", `${t.name} is read-only; register it before the write gate`);
+});
+test("approve tools only register in approve mode", () => {
+  for (const name of ["decide_website_change", "decide_ad_change", "approve_social_post"]) assert.ok(tools.find((t) => t.name === name).at > approveGate, name);
+  for (const name of ["create_task", "update_task", "analyse_page", "create_social_post"]) assert.ok(tools.find((t) => t.name === name).at < approveGate, name);
+});
+test("new read tools are registered", () => {
+  for (const name of ["month_status", "work_done", "needs_attention", "seo_refresh_pages", "page_analysis", "task_details"]) assert.ok(tools.some((t) => t.name === name && t.at < gate), name);
+});

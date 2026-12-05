@@ -103,3 +103,20 @@ export async function approveSocialPost(w: Who, a: { id: string; date?: string; 
   await db.update(socialPosts).set({ status: "scheduled", scheduledAt: when, error: null, results: { ...(post.results ?? {}), approvedBy: by(w) } }).where(eq(socialPosts.id, post.id));
   return { id: post.id, status: "scheduled", publishesAt: when };
 }
+
+/** Reads the live page in depth (headings, query coverage, links, schema, AI content gaps) and saves the analysis. Never changes the website. */
+export async function analysePageNow(w: Who, a: { client: string; page: string; keyword?: string; days?: number }) {
+  await allowChange(w, "drafts", "edit_content");
+  const c = await resolveClient(a.client);
+  const { range } = await import("./mcp-tools");
+  const { pageEvidence } = await import("./refresh-candidates");
+  const { analysePage } = await import("./page-analysis");
+  const r = range({ days: a.days ?? 28 });
+  try {
+    const item = await pageEvidence(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }, a.page.trim(), a.keyword?.trim().slice(0, 200) || undefined);
+    const result = await analysePage(c, { start: r.start, end: r.end }, item);
+    return { client: c.name, saved: "SEO → Refresh (used by the next refresh draft for this page)", ...result };
+  } catch (e) {
+    throw new ToolError(e instanceof Error && !["TimeoutError", "AbortError"].includes(e.name) && e.message !== "fetch failed" ? e.message : "The page could not be read in time. Try again.");
+  }
+}
