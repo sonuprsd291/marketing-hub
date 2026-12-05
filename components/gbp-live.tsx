@@ -16,7 +16,7 @@ export async function GbpLive({ client: c, range, prev, here }: { client: Client
   if (!link?.config.location) return (
     <div className="mb-6 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
       <strong>See calls, directions and reviews here, and reply from the Hub.</strong> Link {c.name}&apos;s Google Business Profile in{" "}
-      <Link href={`/clients/${c.id}/edit#lead-sources`} className="link">Client settings → Leads & listings</Link>.
+      <Link href={`/clients/${c.id}/edit#lead-sources`} className="link">Client setup → Leads & listings</Link>.
     </div>
   );
   const s = await gbpSummary(c.id, range, prev);

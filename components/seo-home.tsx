@@ -49,7 +49,7 @@ export async function SeoHome({ clients }: { clients: Client[] }) {
         <Card title="Waiting for you">
           <div className={`text-3xl font-semibold ${waiting ? "text-amber-700" : "text-gray-900"}`}>{waiting}</div>
           <p className="text-xs text-gray-500">website changes to approve</p>
-          <Link href={`/seo/approvals${q}`} className="mt-2 inline-block text-xs text-blue-700 hover:underline">Open To approve →</Link>
+          <Link href={`/seo/approvals${q}`} className="mt-2 inline-block text-xs text-blue-700 hover:underline">Open Approvals →</Link>
         </Card>
         <Card title="Live on the sites (90 days)">
           <div className="text-3xl font-semibold text-emerald-700">{verified}</div>

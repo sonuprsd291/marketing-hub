@@ -38,7 +38,7 @@ export async function socialAccount(platform:SocialPlatform,id:string,pageId:str
  const bounds=socialRange(range),specs=SPECS[platform],stamp=()=>new Date().toISOString();
  const unavailable=(reason:string)=>specs.map(s=>({...s,value:null,status:"unavailable" as const,reason,days:0,series:[]}));
  const note=platform==="facebook"?"Page reporting days follow Meta’s reporting timezone. Content views may include ads; this is not an organic-only report.":"Account totals may include promoted content. Reach is Meta’s period-level unique estimate, never a sum of daily reach.";
- if(!/^\d+$/.test(id)||pageId&&!/^\d+$/.test(pageId))return {platform,profile:emptyProfile(id,"Enter a numeric Facebook Page / Instagram account ID in Client settings."),metrics:unavailable("The saved account ID is invalid."),period:range,fetchedAt:stamp(),note};
+ if(!/^\d+$/.test(id)||pageId&&!/^\d+$/.test(pageId))return {platform,profile:emptyProfile(id,"Enter a numeric Facebook Page / Instagram account ID in Client setup."),metrics:unavailable("The saved account ID is invalid."),period:range,fetchedAt:stamp(),note};
  let agency:string;try{agency=await metaToken();}catch(error){return {platform,profile:emptyProfile(id,socialError(error)),metrics:unavailable("Connect Meta in Settings to load insights."),period:range,fetchedAt:stamp(),note};}
  const signature=createHash("sha256").update(`${agency}:${process.env.META_API_VERSION||"v26.0"}`).digest("hex");const key=`${signature}:${platform}:${id}:${pageId??""}`;
  return fresh(`${key}:${range.start}:${range.end}`,async()=>{

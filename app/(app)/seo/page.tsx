@@ -22,7 +22,7 @@ export default async function SeoPage({ searchParams }: { searchParams: SP }) {
   const header = (
     <>
     <PageHeader
-      title="SEO Home"
+      title="SEO overview"
       description={`Search Console & opportunities · ${prettyRange(cur)} (latest days may be incomplete)`}
     />
     <DateToolbar description="Search Console performance · final data, about 3 days behind"/>

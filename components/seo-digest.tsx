@@ -20,7 +20,7 @@ export async function SeoDigest({ clientId }: { clientId?: string }) {
   const auto = rows.filter((r) => r.data.auto === true && r.status !== "dismissed").length;
   const base = `/seo/opportunities${clientId ? `?client=${clientId}` : ""}`;
   return (
-    <Card title="SEO digest" className="mb-6" actions={<Link href={base} className="link text-xs">Open inbox ↗</Link>}>
+    <Card title="SEO digest" className="mb-6" actions={<Link href={base} className="link text-xs">Open Approvals ↗</Link>}>
       <div className="grid gap-4 text-sm sm:grid-cols-4">
         <div><div className="text-2xl font-semibold">{waiting}</div><div className="text-xs text-slate-500">waiting for your approval</div></div>
         <div><div className="text-2xl font-semibold">{todo}</div><div className="text-xs text-slate-500">approved, to do{auto ? ` (${auto} auto-approved)` : ""}</div></div>

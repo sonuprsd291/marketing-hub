@@ -1,4 +1,5 @@
 import {ArticleEditor} from './article-editor';
+import { ChooseClient } from "@/components/choose-client";
 import {articleToHtml} from '@/lib/article-html';
 import {DuplicateCheck} from './duplicate-review';
 import type {DuplicateReview} from '@/lib/editorial-duplicates';
@@ -6,12 +7,11 @@ import {and,desc,eq,ne,sql} from 'drizzle-orm';
 import {Sparkles,FileCheck2,Clock3,Zap} from 'lucide-react';
 import Link from './client-link';
 import {db,editorialEntries,editorialAutomations,contentIdeas,siteConnections,siteContentSnapshots,jobRuns,type EditorialEntry} from '@/lib/db';
-import {findClient,selectedClientId,clientOptions,one,type SP} from '@/lib/queries';
+import {findClient,selectedClientId,one,type SP} from '@/lib/queries';
 import {localDay,monday,shiftDay,WEEKDAYS,articleChecks} from '@/lib/editorial-policy';
 import {PageHeader,Card,Empty,Field,Flash,Badge,statusTone} from './ui';
 import {Select} from './select';
 import {SubmitButton} from './client-widgets';
-import {ClientField} from './client-field';
 import {CopyText} from './channel-tools';
 import {addEditorialTopic,discoverTopics,generateArticle,saveEditorialArticle,planEditorial,cancelEditorial,archiveEditorial,saveEditorialAutomation,importEditorialDraft,resolveEditorial,refreshPublishedInventory} from '@/app/(app)/seo/article-actions/actions';
 import {validDay} from '@/lib/date-range';
@@ -21,7 +21,7 @@ function timestamp(date:Date|null,tz:string){return date?formatInTimeZone(date,t
 function Remote({data}:{data:Record<string,unknown>}){const r=data.remote as {url?:string}|undefined;return r?.url&&/^https:\/\//.test(r.url)?<a className="link" href={r.url} target="_blank" rel="noreferrer">Open website draft ↗</a>:null;}
 export async function ArticleWorkspace({searchParams}:{searchParams:SP}){
  const sp=await searchParams,c=await findClient(await selectedClientId(sp));
- if(!c)return <><PageHeader title="Article studio" description="Choose a client to plan topics, write articles and schedule website drafts."/><Card><form action="/seo/article-drafting"><ClientField options={await clientOptions()}/><button className="btn-primary mt-4">Open article studio</button></form></Card></>;
+ if(!c)return <><PageHeader title="Article studio" description="Plan topics, write articles and schedule website drafts."/><ChooseClient path="/seo/article-drafting" why="Articles are planned and written for one client at a time." /></>;
  const [config,connections,entries,legacy,runs,allSnapshots]=await Promise.all([
  db.query.editorialAutomations.findFirst({where:eq(editorialAutomations.clientId,c.id)}),
  db.select({provider:siteConnections.provider,siteUrl:siteConnections.siteUrl,data:siteConnections.data}).from(siteConnections).where(eq(siteConnections.clientId,c.id)),

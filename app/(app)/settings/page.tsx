@@ -171,7 +171,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   </div>
 </Card><Card id="linkedin" title="LinkedIn (company pages)" actions={liOn ? <Badge tone="green">Connected</Badge> : <Badge tone="gray">Optional</Badge>}>
   <div className="space-y-3 text-sm">
-    <p className="text-gray-600">Page followers, post impressions, clicks and reactions per client, and posting to company pages from the Social planner. Pick each client&apos;s page in Client settings → Leads &amp; listings.</p>
+    <p className="text-gray-600">Page followers, post impressions, clicks and reactions per client, and posting to company pages from Social. Pick each client&apos;s page in Client setup → Leads &amp; listings.</p>
     {liOn&&<div className="conn-status"><span className="conn-dot is-on"/><p className="text-slate-700">Signed in · {li.name ?? "LinkedIn"}{li.refreshExpiresAt?` · renew by ${new Date(li.refreshExpiresAt).toLocaleDateString("en-IN",{dateStyle:"medium"})}`:li.expiresAt?` · expires ${new Date(li.expiresAt).toLocaleDateString("en-IN",{dateStyle:"medium"})}`:""}</p></div>}
     <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600" open={!liApp}><summary className="font-medium text-gray-800">How to set it up (once)</summary><ol className="mt-2 list-decimal space-y-1 pl-4">
       <li>linkedin.com/developers → Create app, linked to your agency&apos;s LinkedIn page.</li>

@@ -76,7 +76,7 @@ export async function PaidLimitsPanel({ client: c, back }: { client: Client; bac
   const l = await getPaidLimits(c.id);
   const n = (name: keyof typeof l, label: string, hint: string, max: number) => <label className="text-sm"><span className="block font-medium text-slate-800">{label}</span><input type="number" name={name} min={0} max={max} defaultValue={Number(l[name])} className="input mt-1 w-28" /><span className="mt-1 block text-xs text-gray-500">{hint}</span></label>;
   return <Card id="paid-limits" title="Paid limits & switches" className="mt-6">
-    <p className="mb-3 text-sm text-slate-600">What the paid autopilot may change in {c.name}’s ad accounts. With both switches off a change waits in <Link href={`/ads/changes?client=${c.id}`} className="link">Paid changes</Link> for you. <b>Auto-approve</b>: approved, one click to apply. <b>Auto go-live</b>: applied by itself (still within these limits, logged, and undoable).</p>
+    <p className="mb-3 text-sm text-slate-600">What the paid autopilot may change in {c.name}’s ad accounts. With both switches off a change waits in <Link href={`/ads/changes?client=${c.id}`} className="link">Ad changes</Link> for you. <b>Auto-approve</b>: approved, one click to apply. <b>Auto go-live</b>: applied by itself (still within these limits, logged, and undoable).</p>
     <form action={savePaidLimitsAction} className="rounded-xl border border-gray-200 bg-white p-4">
       <input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="back" value={back} />
       <div className="grid gap-4 sm:grid-cols-3">
@@ -91,7 +91,7 @@ export async function PaidLimitsPanel({ client: c, back }: { client: Client; bac
         </div>
       </div>
       <div className="mt-4 grid gap-2 text-sm">
-        <label className="flex items-center gap-2"><input type="checkbox" name="keepBelowMonthly" defaultChecked={l.keepBelowMonthly} /> Never raise budgets past the monthly budget in Client settings</label>
+        <label className="flex items-center gap-2"><input type="checkbox" name="keepBelowMonthly" defaultChecked={l.keepBelowMonthly} /> Never raise budgets past the monthly budget in Client setup</label>
         <label className="flex items-center gap-2"><input type="checkbox" name="keepOneActiveAd" defaultChecked={l.keepOneActiveAd} /> Never pause the last running ad in an ad set</label>
       </div>
       <ul className="autopilot-jobs mt-4">{(Object.keys(ALLOWED) as AdAction[]).map((a) => <li key={a}>

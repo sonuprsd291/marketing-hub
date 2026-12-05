@@ -1,5 +1,6 @@
 import Link from "@/components/client-link";
-import { findClient, selectedClientId, activeClients, type SP } from "@/lib/queries";
+import { ChooseClient } from "@/components/choose-client";
+import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { loadLinkScan, isSent } from "@/lib/internal-links";
 import { phraseRe } from "@/lib/internal-links-math";
 import { prettyDate } from "@/lib/dates";
@@ -20,7 +21,7 @@ function Highlight({ text, phrase }: { text: string; phrase: string }) {
 export async function InternalLinks({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const c = await findClient(await selectedClientId(sp));
-  if (!c) return <><PageHeader title="Internal links" description="Link your pages to each other where the words are already there." /><Card><Empty title="Choose a client"><div className="mt-4 flex flex-wrap justify-center gap-2">{(await activeClients()).map((x) => <Link key={x.id} href={`/seo/internal-links?client=${x.id}`} className="btn">{x.name}</Link>)}</div></Empty></Card></>;
+  if (!c) return <><PageHeader title="Internal links" description="Link your pages to each other where the words are already there." /><ChooseClient path="/seo/internal-links" why="Internal links are found on one website at a time." /></>;
   const scan = await loadLinkScan(c.id);
   const open = scan ? scan.items.filter((i) => !isSent(scan, i)) : [];
   const groups = [...open.reduce((m, i) => m.set(i.source, [...(m.get(i.source) ?? []), i]), new Map<string, typeof open>())];
@@ -28,7 +29,7 @@ export async function InternalLinks({ searchParams }: { searchParams: SP }) {
   const steps = withCurrent([
     { title: "Scan", text: "Reads your pages and Search Console", count: scan ? undefined : 0 },
     { title: "Pick links", text: "Words already on the page", count: open.length },
-    { title: "Approve", text: "Before → after in To approve", href: `/seo/approvals?client=${c.id}` },
+    { title: "Approve", text: "Before → after in Approvals", href: `/seo/approvals?client=${c.id}` },
     { title: "Live & checked", text: "Link confirmed on the page", href: `/seo/changes?client=${c.id}` },
   ], [Boolean(scan), Boolean(scan) && open.length === 0, false, false]);
   return <>
@@ -41,7 +42,7 @@ export async function InternalLinks({ searchParams }: { searchParams: SP }) {
       : !open.length ? <Card><Empty title="No open link ideas">Last scan {prettyDate(scan.at)} checked {scan.checked} pages. Everything found was sent or dismissed. Scan again after publishing new content.</Empty></Card>
       : <form>{id}
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-slate-500">Last scan {prettyDate(scan.at)} · {scan.checked} pages checked · {open.length} ideas on {groups.length} page{groups.length === 1 ? "" : "s"}</p>
-            <div className="flex gap-2"><SubmitButton formAction={dismissLinkIdeas} className="btn btn-sm">Dismiss ticked</SubmitButton><SubmitButton formAction={sendLinksToApprovals} className="btn-primary btn-sm" pendingText="Preparing changes…">Send ticked to To approve</SubmitButton></div></div>
+            <div className="flex gap-2"><SubmitButton formAction={dismissLinkIdeas} className="btn btn-sm">Dismiss ticked</SubmitButton><SubmitButton formAction={sendLinksToApprovals} className="btn-primary btn-sm" pendingText="Preparing changes…">Send ticked to Approvals</SubmitButton></div></div>
           <div className="space-y-4">{groups.map(([source, items]) => <Card key={source} title={<>On <a href={source} target="_blank" rel="noreferrer" className="link">{path(source)}</a></>}>
             <ul className="space-y-3">{items.map((i) => <li key={i.id}><label className="flex items-start gap-3 text-sm">
               <input type="checkbox" name="link" value={i.id} defaultChecked className="mt-1" />

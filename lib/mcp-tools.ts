@@ -223,7 +223,7 @@ export async function leadResults(c: Client, a: { days?: number; start?: string;
   const { crmResults } = await import("./crm-sync");
   const { linksOf } = await import("./client-integrations");
   const has = new Set((await linksOf(c.id)).map((l) => l.provider));
-  if (!has.has("dbs_suite") && !has.has("indiamart")) throw new ToolError(`${c.name} has no Business Suite or IndiaMART connected (Client settings → Leads & listings).`);
+  if (!has.has("dbs_suite") && !has.has("indiamart")) throw new ToolError(`${c.name} has no Business Suite or IndiaMART connected (Client setup → Leads & listings).`);
   const r = range(a);
   const x = await crmResults(c.id, r);
   return {
@@ -239,7 +239,7 @@ export async function googleBusiness(c: Client, a: { days?: number; start?: stri
   const { gbpSummary } = await import("./gbp");
   const { getLink } = await import("./client-integrations");
   const link = await getLink(c.id, "gbp");
-  if (!link?.config.location) throw new ToolError(`${c.name} has no Google Business Profile linked (Client settings → Leads & listings).`);
+  if (!link?.config.location) throw new ToolError(`${c.name} has no Google Business Profile linked (Client setup → Leads & listings).`);
   const r = range(a);
   const s = await gbpSummary(c.id, r, { start: r.prevStart, end: r.prevEnd });
   return {
@@ -255,7 +255,7 @@ export async function merchantCenter(c: Client, a: { days?: number; start?: stri
   const { merchantSummary, STATUS_LABEL, issueLabel } = await import("./merchant");
   const { getLink } = await import("./client-integrations");
   const link = await getLink(c.id, "merchant");
-  if (!link?.config.accountId) throw new ToolError(`${c.name} has no Merchant Center linked (Client settings → Leads & listings).`);
+  if (!link?.config.accountId) throw new ToolError(`${c.name} has no Merchant Center linked (Client setup → Leads & listings).`);
   const r = range(a);
   const s = await merchantSummary(c.id, r, { start: r.prevStart, end: r.prevEnd });
   return {
@@ -271,7 +271,7 @@ export async function linkedinPage(c: Client, a: { days?: number; start?: string
   const { linkedinSummary } = await import("./linkedin");
   const { getLink } = await import("./client-integrations");
   const link = await getLink(c.id, "linkedin");
-  if (!link?.config.orgId) throw new ToolError(`${c.name} has no LinkedIn page linked (Client settings → Leads & listings).`);
+  if (!link?.config.orgId) throw new ToolError(`${c.name} has no LinkedIn page linked (Client setup → Leads & listings).`);
   const r = range(a);
   const s = await linkedinSummary(c.id, r, { start: r.prevStart, end: r.prevEnd });
   return {

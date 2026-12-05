@@ -1,5 +1,5 @@
-import Link from "@/components/client-link";
-import { findClient, selectedClientId, activeClients, type SP } from "@/lib/queries";
+import { ChooseClient } from "@/components/choose-client";
+import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { loadProductAudit } from "@/lib/product-seo";
 import { prettyDate } from "@/lib/dates";
 import { PageHeader, Card, Empty, Flash, Badge } from "./ui";
@@ -13,7 +13,7 @@ const path = (u: string) => { try { return decodeURIComponent(new URL(u).pathnam
 export async function ProductSeo({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const c = await findClient(await selectedClientId(sp));
-  if (!c) return <><PageHeader title="Product SEO" description="Better search listings for every product, in batches you approve." /><Card><Empty title="Choose a client"><div className="mt-4 flex flex-wrap justify-center gap-2">{(await activeClients()).map((x) => <Link key={x.id} href={`/seo/products?client=${x.id}`} className="btn">{x.name}</Link>)}</div></Empty></Card></>;
+  if (!c) return <><PageHeader title="Product SEO" description="Better search listings for every product, in batches you approve." /><ChooseClient path="/seo/products" why="Product SEO works on one store at a time." /></>;
   const audit = await loadProductAudit(c.id);
   const todo = audit?.rows.filter((r) => r.issues.length && !r.sentAt) ?? [];
   const sent = audit?.rows.filter((r) => r.sentAt).length ?? 0;
@@ -21,7 +21,7 @@ export async function ProductSeo({ searchParams }: { searchParams: SP }) {
   const steps = withCurrent([
     { title: "Check products", text: "Reads each product page" },
     { title: "Pick a batch", text: "Up to 15 at a time", count: todo.length },
-    { title: "Approve", text: "Before → after in To approve", href: `/seo/approvals?client=${c.id}` },
+    { title: "Approve", text: "Before → after in Approvals", href: `/seo/approvals?client=${c.id}` },
     { title: "Live & results", text: "Checked on the page, clicks later", href: `/seo/changes?client=${c.id}` },
   ], [Boolean(audit), Boolean(audit) && todo.length === 0, false, false]);
   return <>
@@ -45,7 +45,7 @@ export async function ProductSeo({ searchParams }: { searchParams: SP }) {
                 <td className="max-w-[280px] truncate text-slate-600" title={r.title}>{r.title || <em className="text-slate-400">none</em>}</td>
                 <td className="text-slate-600">{r.impressions ? `${r.impressions} impr. · pos ${r.position}` : "—"}</td>
               </tr>)}</tbody></table></div></Card>}
-          <p className="mt-3 text-xs text-slate-500">Ticked products (up to 15 per batch) get a new title, meta description and alt text for images without one. Nothing changes on the store until you approve it in To approve; Shopify and WooCommerce (DBS SEO Connector) changes go live automatically after approval.</p>
+          <p className="mt-3 text-xs text-slate-500">Ticked products (up to 15 per batch) get a new title, meta description and alt text for images without one. Nothing changes on the store until you approve it in Approvals; Shopify and WooCommerce (DBS SEO Connector) changes go live automatically after approval.</p>
         </form>}
   </>;
 }

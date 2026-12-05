@@ -26,7 +26,7 @@ export function checkPost(post: PostInput, ctx: PostContext = {}): PostIssue[] {
     if ((text.match(/#\w+/g) ?? []).length > MAX_HASHTAGS) add("block", "hashtags", `Instagram allows at most ${MAX_HASHTAGS} hashtags`);
     if (!ctx.instagramAccountId) add("block", "no_instagram", "No Instagram account connected for this client");
   }
-  if (post.platforms.includes("linkedin") && !ctx.linkedinOrgId) add("block", "no_linkedin", "No LinkedIn page linked for this client (Client settings → Leads & listings)");
+  if (post.platforms.includes("linkedin") && !ctx.linkedinOrgId) add("block", "no_linkedin", "No LinkedIn page linked for this client (Client setup → Leads & listings)");
   if (post.platforms.includes("facebook") && !ctx.facebookPageId) add("block", "no_facebook", "No Facebook Page connected for this client");
   if (post.imageUrl && !/^https:\/\//i.test(post.imageUrl)) add("block", "image_url", "Image URL must be a public https link");
   if (post.link && !/^https?:\/\/[^\s/]+\.[^\s/]+/i.test(post.link)) add("block", "bad_link", "Link is not a valid web address");
