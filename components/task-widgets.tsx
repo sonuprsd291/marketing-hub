@@ -6,7 +6,7 @@ import { ArrowRight, Check, Plus, X } from "lucide-react";
 import { useAllowed } from "./permissions";
 import { Select } from "./select";
 import { SubmitButton } from "./client-widgets";
-import { TASK_SERVICES, TASK_STATUSES, taskTypeOptions, REPEAT_CHOICES, WEEKDAYS, nextStep, MAX_TASK_LINKS, type TaskLink, type RepeatChoice } from "@/lib/task-rules";
+import { TASK_SERVICES, taskTypeOptions, REPEAT_CHOICES, WEEKDAYS, nextStep, MAX_TASK_LINKS, statusChoices, DAY_CHOICES, type TaskLink, type RepeatChoice } from "@/lib/task-rules";
 
 /** GET filter form that applies itself: dropdowns at once, search after a short pause. No "Filter" click needed. */
 export function AutoFilterForm({ action, className, children }: { action: string; className?: string; children: React.ReactNode }) {
@@ -39,14 +39,14 @@ export function NextStepButton({ id, status, back, action }: { id: string; statu
   </form>;
 }
 
-/** Status dropdown that saves as soon as it changes. */
-export function StatusSelect({ id, status, back, action }: { id: string; status: string; back: string; action: (fd: FormData) => void | Promise<void> }) {
+/** Status dropdown that saves as soon as it changes. Repeating work has no Done (it finishes after its end date). */
+export function StatusSelect({ id, status, back, action, repeating }: { id: string; status: string; back: string; action: (fd: FormData) => void | Promise<void>; repeating?: boolean }) {
   const form = useRef<HTMLFormElement>(null);
   const allowed = useAllowed("edit_content");
   return <form ref={form} action={action}>
     <input type="hidden" name="id" value={id} /><input type="hidden" name="back" value={back} />
     <select name="status" defaultValue={status} disabled={!allowed} aria-label="Task status" onChange={() => form.current?.requestSubmit()} className="task-status-select">
-      {TASK_STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+      {statusChoices({ recurrence: repeating ? "daily" : "none" }).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
     </select>
   </form>;
 }
@@ -109,14 +109,25 @@ export function RepeatField({ choice = "none", days = [] }: { choice?: RepeatCho
 
 /**
  * Log a day's work: what was done, links to it (one per line) and time spent. Used on the task page and inline on the board.
+ * Repeating work also says how the day went: work done (one link per item, counted against the target), skipped or blocked (with a reason).
  * `compact` hides the day picker (today) and keeps it small enough for a card.
  */
-export function WorkForm({ id, back, today, action, compact, repeating, autoFocus }: { id: string; back: string; today: string; action: (fd: FormData) => void | Promise<void>; compact?: boolean; repeating?: boolean; autoFocus?: boolean }) {
+export function WorkForm({ id, back, today, action, compact, repeating, target, autoFocus }: { id: string; back: string; today: string; action: (fd: FormData) => void | Promise<void>; compact?: boolean; repeating?: boolean; target?: number | null; autoFocus?: boolean }) {
+  const [choice, setChoice] = useState("work");
+  const [count, setCount] = useState(0);
+  const missed = repeating && choice !== "work";
   return <form action={action} className={`task-work-form${compact ? " is-compact" : ""}`} id={compact ? undefined : "log"}>
     <input type="hidden" name="id" value={id} /><input type="hidden" name="back" value={back} />
     {compact && <input type="hidden" name="day" value={today} />}
-    <label className="block"><span className="label">{repeating ? "What did you do today?" : "What did you do?"}</span><textarea name="note" rows={compact ? 2 : 3} maxLength={5000} className="input" placeholder={repeating ? "e.g. 2 guest posts live, 3 directory listings submitted" : "An update, what got done, or a note for the team"} autoFocus={autoFocus} /></label>
-    <label className="block"><span className="label">Links <span className="font-normal text-slate-400">(one per line)</span></span><textarea name="links" rows={compact ? 2 : 3} className="input font-mono text-xs" placeholder={"https://example.com/guest-post\nhttps://directory.com/listing"} /></label>
+    {repeating && <div className="task-days" role="radiogroup" aria-label="How did the day go?">
+      {DAY_CHOICES.map((c) => <label key={c.key}><input type="radio" name="outcome" value={c.key} checked={choice === c.key} onChange={() => setChoice(c.key)} /><span>{c.label}</span></label>)}
+    </div>}
+    {missed
+      ? <label className="block"><span className="label">Why?</span><input name="reason" required maxLength={500} className="input" placeholder={choice === "blocked" ? "e.g. Waiting for the client's login" : "e.g. On leave, site down"} autoFocus={autoFocus} /></label>
+      : <>
+        <label className="block"><span className="label">{repeating ? <>Links, one per item done{target ? <> <span className="font-normal text-slate-500">· target {target} · {count} added</span></> : null}</> : <>Links <span className="font-normal text-slate-400">(one per line)</span></>}</span><textarea name="links" rows={compact ? 2 : 3} required={repeating} className="input font-mono text-xs" placeholder={"https://example.com/guest-post\nhttps://directory.com/listing"} autoFocus={autoFocus && repeating} onChange={(e) => setCount(new Set(e.target.value.split(/[\s,]+/).filter((u) => /^https?:\/\/\S+$/i.test(u))).size)} /></label>
+        <label className="block"><span className="label">{repeating ? <>Note <span className="font-normal text-slate-400">(optional)</span></> : "What did you do?"}</span><textarea name="note" rows={compact ? 1 : 2} maxLength={5000} className="input" placeholder={repeating ? "e.g. 2 guest posts live, 1 directory listing pending approval" : "An update, what got done, or a note for the team"} autoFocus={autoFocus && !repeating} /></label>
+      </>}
     <div className={compact ? "flex items-end gap-2" : "grid grid-cols-2 gap-3"}>
       <label className="block flex-1"><span className="label">Time spent <span className="font-normal text-slate-400">(optional)</span></span><input name="time" className="input" placeholder="e.g. 45m or 1h 30m" /></label>
       {!compact && <label className="block"><span className="label">Day</span><input type="date" name="day" max={today} defaultValue={today} className="input" /></label>}

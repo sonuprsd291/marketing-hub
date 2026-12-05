@@ -211,6 +211,13 @@
       "when": 1796322798463,
       "tag": "0029_sitemap_files",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796468900488,
+      "tag": "0030_repeating_work_logs",
+      "breakpoints": true
     }
   ]
 }
