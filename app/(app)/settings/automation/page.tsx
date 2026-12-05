@@ -17,6 +17,7 @@ import { runJobNow } from "@/app/(app)/actions";
 const CRON: Record<JobName, string> = {
   editorial: "*/15 * * * *",
   daily: "0 7 * * *",
+  evening: "0 19 * * *",
   publish: "*/15 * * * *",
   weekly: "0 9 * * 1",
   monthly: "0 9 1 * *",

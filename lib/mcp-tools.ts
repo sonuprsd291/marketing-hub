@@ -293,8 +293,8 @@ export async function monthCycleStatus(c: Client | null) {
   const s = await monthStatus(list.map((x) => x.id));
   return {
     month: s.month.label, reportMonth: s.reportMonth, today: s.today,
-    clients: list.map((x) => { const steps = s.steps(x.id), i = s.byClient.get(x.id)!.input; return { client: x.name, progressPct: cycleProgress(steps), steps: steps.map((st) => ({ step: st.label, state: st.state, text: st.text, late: !!st.late })), tasksPlanned: i.planned, tasksDone: i.done, tasksOverdue: i.overdue, waitingForApproval: i.waiting, report: i.report ?? "not created" }; }),
-    note: "state: done, now (the step to work on) or todo. Planned tasks are this month's one-off tasks; repeating work is not counted.",
+    clients: list.map((x) => { const steps = s.steps(x.id), i = s.byClient.get(x.id)!.input; return { client: x.name, progressPct: cycleProgress(steps), steps: steps.map((st) => ({ step: st.label, state: st.state, text: st.text, late: !!st.late })), tasksPlanned: i.planned, tasksDone: i.done, tasksOverdue: i.overdue, repeatingTasks: i.repeating?.tasks ?? 0, daysExpected: i.repeating?.days ?? 0, daysLogged: i.repeating?.daysWorked ?? 0, waitingForApproval: i.waiting, report: i.report ?? "not created" }; }),
+    note: "state: done, now (the step to work on) or todo. tasksPlanned are this month's one-off tasks; repeating work counts by days: daysLogged (with work done) of daysExpected so far (today counts from 7 PM IST). Progress = one-off tasks done + days logged ÷ days expected.",
   };
 }
 

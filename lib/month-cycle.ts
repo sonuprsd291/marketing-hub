@@ -1,5 +1,6 @@
 /** The agency's monthly cycle for one client: plan → work → approve → report. Pure (no server imports) so scripts/test-month-cycle.mjs can import it. */
 import type { ServiceId } from "./client-services";
+import { progressPct } from "./daily-work-rules";
 
 export type StepState = "done" | "now" | "todo";
 export type CycleStep = { key: "plan" | "work" | "approve" | "report"; label: string; state: StepState; text: string; short: string; late?: boolean };
@@ -14,6 +15,8 @@ export type CycleInput = {
   planned: number;
   done: number;
   overdue: number;
+  /** Repeating work running this month: tasks, days expected so far and days with work logged. */
+  repeating?: { tasks: number; days: number; daysWorked: number };
   /** Website, ad, report, idea and social items waiting for approval. */
   waiting: number;
   report: ReportState;
@@ -21,14 +24,21 @@ export type CycleInput = {
 
 export function monthCycle(i: CycleInput): CycleStep[] {
   const tasks = (n: number) => `${n} ${n === 1 ? "task" : "tasks"}`;
-  const plan: CycleStep = i.planned
-    ? { key: "plan", label: "Plan", state: "done", text: `${tasks(i.planned)} planned for ${i.month}`, short: `${tasks(i.planned)} planned` }
+  const rep = i.repeating ?? { tasks: 0, days: 0, daysWorked: 0 };
+  const planned = i.planned + rep.tasks;
+  const what = [i.planned && tasks(i.planned), rep.tasks && `${rep.tasks} repeating`].filter(Boolean).join(" + ");
+  const plan: CycleStep = planned
+    ? { key: "plan", label: "Plan", state: "done", text: `${what} planned for ${i.month}`, short: `${what} planned` }
     : { key: "plan", label: "Plan", state: "now", text: `No work planned for ${i.month} yet`, short: "Not planned" };
-  const work: CycleStep = !i.planned
+  // Progress = one-off tasks done + days logged ÷ days expected so far.
+  const pct = progressPct({ tasks: i.planned, tasksDone: i.done, days: rep.days, daysWorked: rep.daysWorked }) ?? 0;
+  const missed = Math.max(rep.days - rep.daysWorked, 0);
+  const parts = [i.planned && `${i.done} of ${i.planned} done`, rep.days && `${rep.daysWorked} of ${rep.days} days logged`, i.overdue && `${i.overdue} overdue`].filter(Boolean).join(" · ");
+  const work: CycleStep = !planned
     ? { key: "work", label: "Work", state: "todo", text: "Starts once the month is planned", short: "—" }
-    : i.done >= i.planned && !i.overdue
-      ? { key: "work", label: "Work", state: "done", text: `All ${i.planned} done`, short: "All done" }
-      : { key: "work", label: "Work", state: "now", text: `${i.done} of ${i.planned} done${i.overdue ? ` · ${i.overdue} overdue` : ""}`, short: i.overdue ? `${i.overdue} overdue` : `${i.done} of ${i.planned} done`, late: i.overdue > 0 };
+    : i.done >= i.planned && !i.overdue && !missed
+      ? { key: "work", label: "Work", state: "done", text: rep.tasks ? (i.planned ? `All ${i.planned} done · daily work on track` : "Daily work on track") : `All ${i.planned} done`, short: rep.tasks ? "On track" : "All done" }
+      : { key: "work", label: "Work", state: "now", text: parts || "Not started", short: i.overdue ? `${i.overdue} overdue` : rep.days ? `${pct}% done` : `${i.done} of ${i.planned} done`, late: i.overdue > 0 || missed > 0 };
   const approve: CycleStep = i.waiting
     ? { key: "approve", label: "Approve", state: "now", text: `${i.waiting} waiting for a yes or no`, short: `${i.waiting} waiting` }
     : { key: "approve", label: "Approve", state: "done", text: "Nothing waiting", short: "Clear" };

@@ -5,6 +5,7 @@ import { monthStatus } from "@/lib/month";
 import { cycleProgress, packsForServices, type CycleStep } from "@/lib/month-cycle";
 import { TASK_PACKS, expandPack } from "@/lib/task-rules";
 import { servicesOf } from "@/lib/client-services";
+import { repeatingForMonth } from "@/lib/daily-work-rules";
 import { teamMembers, memberName } from "@/lib/tasks";
 import { Can } from "@/components/permissions";
 import { SubmitButton } from "@/components/client-widgets";
@@ -24,11 +25,12 @@ export async function MonthCycleCard({ client, here }: { client: Client; here: s
   const q = `?client=${client.id}`;
   const packs = packsForServices(servicesOf(client), false);
   const count = packs.reduce((n, k) => n + expandPack(k, status.month.month).length, 0);
+  const repeating = repeatingForMonth(servicesOf(client), status.month.month, status.today);
   const onboarding = TASK_PACKS.find((p) => p.key === "onboarding")!;
   const people = members.filter((m) => m.active);
   const action = (s: CycleStep) => {
     if (s.key === "plan") return s.state === "done" ? <Link href={`/tasks${q}&view=list`} className="cycle-link">See the plan <ArrowRight size={13} /></Link> : null;
-    if (s.key === "work") return s.state === "todo" ? null : <Link href={`/tasks${q}${input.overdue ? "&show=overdue&view=list" : ""}`} className="cycle-link">{input.overdue ? "See overdue" : "Open tasks"} <ArrowRight size={13} /></Link>;
+    if (s.key === "work") return s.state === "todo" ? null : !input.overdue && input.repeating && input.repeating.daysWorked < input.repeating.days ? <Link href={`/tasks/daily${q}`} className="cycle-link">See daily logs <ArrowRight size={13} /></Link> : <Link href={`/tasks${q}${input.overdue ? "&show=overdue&view=list" : ""}`} className="cycle-link">{input.overdue ? "See overdue" : "Open tasks"} <ArrowRight size={13} /></Link>;
     if (s.key === "approve") return s.state === "done" ? null : <Link href={`/inbox${q}`} className="cycle-link">Review now <ArrowRight size={13} /></Link>;
     if (input.report === "sent") return <Link href={`/reports${q}&status=sent`} className="cycle-link">View report <ArrowRight size={13} /></Link>;
     if (input.report) return <Link href={`/reports${q}&status=${input.report}`} className="cycle-link">{input.report === "draft" ? "Check and send" : "See what failed"} <ArrowRight size={13} /></Link>;
@@ -54,7 +56,7 @@ export async function MonthCycleCard({ client, here }: { client: Client; here: s
         <input type="hidden" name="back" value={here} /><input type="hidden" name="clientId" value={client.id} /><input type="hidden" name="month" value={status.month.month} />
         <div className="min-w-0 flex-1">
           <p className="cycle-plan-title">Plan {status.monthName} in one click</p>
-          <p className="cycle-plan-text">Adds {count} standard tasks for the services you provide ({packs.map((k) => TASK_PACKS.find((p) => p.key === k)!.label.replace(/^Monthly /, "")).join(", ")}). Dates already gone move to today. You can edit or delete any task after.</p>
+          <p className="cycle-plan-text">Adds {count} standard tasks for the services you provide ({packs.map((k) => TASK_PACKS.find((p) => p.key === k)!.label.replace(/^Monthly /, "")).join(", ")}){repeating.length ? <>, plus repeating work: {repeating.map((r) => `${r.title}, ${r.aMonth}`).join("; ")}</> : null}. Dates already gone move to today. You can edit or delete any task after.</p>
           {isNew && <label className="cycle-plan-check"><input type="checkbox" name="onboarding" defaultChecked /> Also add new-client onboarding ({onboarding.items.length} tasks: access, tracking, audits, first plan)</label>}
         </div>
         <label className="cycle-plan-who"><span className="label">Assign all to</span><Select name="assigneeId" className="input" defaultValue=""><option value="">Unassigned</option>{people.map((m) => <option key={m.id} value={m.id}>{memberName(m)}</option>)}</Select></label>

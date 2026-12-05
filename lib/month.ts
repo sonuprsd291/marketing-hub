@@ -7,6 +7,7 @@ import { taskToday } from "@/lib/tasks";
 import { OPEN_STATUSES, monthRange } from "@/lib/task-rules";
 import { lastMonth } from "@/lib/dates";
 import { monthCycle, type CycleInput, type ReportState } from "@/lib/month-cycle";
+import { monthRepeating } from "@/lib/daily-work";
 
 /** This month's plan → work → approve → report status for each client in `ids`. */
 export async function monthStatus(ids: string[]) {
@@ -16,7 +17,7 @@ export async function monthStatus(ids: string[]) {
   const reportMonth = monthRange(prev.start.slice(0, 7), prev.start.slice(0, 7)).label.split(" ")[0];
   const monthName = month.label.split(" ")[0];
   const scope = ids.length ? ids : ["00000000-0000-0000-0000-000000000000"];
-  const [work, ever, inbox, reps, names] = await Promise.all([
+  const [work, ever, inbox, reps, names, repeating] = await Promise.all([
     db.select({
       clientId: tasks.clientId,
       planned: sql<number>`count(*) filter (where ${tasks.recurrence} = 'none')::int`,
@@ -29,6 +30,7 @@ export async function monthStatus(ids: string[]) {
       .where(and(inArray(reports.clientId, scope), eq(reports.type, "monthly"), eq(reports.periodStart, prev.start))).orderBy(desc(reports.createdAt)),
     // A client with several businesses has one monthly report, stored on one of them: every business shares its state.
     db.select({ id: clients.id, name: clients.name, clientGroup: clients.clientGroup }).from(clients).where(inArray(clients.id, scope)),
+    monthRepeating(ids, month).catch(() => new Map<string, { tasks: number; days: number; daysWorked: number }>()),
   ]);
   const byClient = new Map<string, { input: CycleInput; isNew: boolean }>();
   for (const id of ids) {
@@ -38,7 +40,7 @@ export async function monthStatus(ids: string[]) {
     const rep = reps.find((r) => mine.has(r.clientId))?.status;
     const input: CycleInput = {
       month: monthName, reportMonth,
-      planned: w?.planned ?? 0, done: w?.done ?? 0, overdue: w?.overdue ?? 0,
+      planned: w?.planned ?? 0, done: w?.done ?? 0, overdue: w?.overdue ?? 0, repeating: repeating.get(id),
       waiting: inbox?.perClient.find((r) => r.clientId === id)?.n ?? 0,
       report: (rep === "sent" || rep === "draft" || rep === "failed" ? rep : null) as ReportState,
     };
