@@ -81,10 +81,10 @@ export async function ChannelWorkbench({channel,mode,searchParams}:{channel:Chan
   const W:Record<string,{one:[string,string];two:[string,string];three?:[string,string,string]}>={
     opportunities:{one:["Find ideas","AI reads your data and suggests ideas"],two:["Review ideas","Approve the good ones, dismiss the rest"],three:["Work on them","Approved ideas wait in Tasks",`${config.root}/tasks${base}`]},
     tasks:{one:["Plan tasks","AI plan or add one by hand"],two:["Work the queue","Owner, due date, done"]},
-    "content-refresh":{one:["Pick a page","Pages losing clicks, or any page by hand"],two:["Review & send","Check the text, then Update this page"],three:["Approve & go live","Before and after in To approve",`/seo/approvals${base}`]},
+    "content-refresh":{one:["Pick a page","Pages losing clicks, or any page by hand"],two:["Review & send","Check the text, then Update this page"],three:["Approve & go live","Before and after in To approve",`/inbox?tab=website${base.replace("?", "&")}`]},
     "article-drafting":{one:["Start","Topic, keywords and brief"],two:["Review drafts","Edit, then send to the website"]},
     "ad-copy":{one:["Write","Pick product and platform"],two:["Review & copy","Checked for length and claims"]},
-    gmb:{one:["Profile & write","Save the profile, then write posts"],two:["Review & copy","Edit, then copy into Google"],three:["Approve","Or approve in To approve",`/seo/approvals${base}`]},
+    gmb:{one:["Profile & write","Save the profile, then write posts"],two:["Review & copy","Edit, then copy into Google"],three:["Approve","Or approve in To approve",`/inbox?tab=website${base.replace("?", "&")}`]},
   };
   const w=W[mode]??W.opportunities;
   const wizardSteps=atStep([

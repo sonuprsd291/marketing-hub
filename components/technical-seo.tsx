@@ -50,7 +50,7 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
     { title: "Scan", text: "Website, Google and Bing", href: "#scan" },
     { title: "Review issues", text: "Grouped by type, worst first", href: "#issues", count: open.length },
     { title: "Send fixes", text: "AI writes each fix for approval", href: "#issues", count: toSend },
-    { title: "Approve", text: "Check before → after in Approvals", href: `/seo/approvals?client=${client.id}`, count: waiting },
+    { title: "Approve", text: "Check before → after in Approvals", href: `/inbox?tab=website&client=${client.id}`, count: waiting },
     { title: "Verified live", text: "Checked on the page, then rescan", href: `/seo/changes?client=${client.id}&status=done`, count: verifiedN || undefined },
   ], [issues.length > 0, issues.length > 0, issues.length > 0 && toSend === 0, issues.length > 0 && toSend === 0 && waiting === 0, issues.length > 0 && open.length === 0]);
   return (

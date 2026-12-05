@@ -57,3 +57,9 @@ test("breadcrumbs use the same words as the menu", async () => {
   assert.equal(breadcrumbName("/inbox", null), "Approvals");
   assert.equal(breadcrumbName("/something-new", null), "Something new");
 });
+
+test("old website-approval links land on the Approvals page, keeping client and message", async () => {
+  const { websiteApprovalsRedirect } = await import("../lib/workspace-nav.ts");
+  assert.equal(websiteApprovalsRedirect({}), "/inbox?tab=website");
+  assert.equal(websiteApprovalsRedirect({ client: "c1", ok: "Saved", tab: "x" }), "/inbox?client=c1&ok=Saved&tab=website");
+});

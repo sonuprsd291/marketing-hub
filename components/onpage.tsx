@@ -149,7 +149,7 @@ export function OnpageLog({ rows, back, showClient, names }: { rows: SeoChange[]
                     {(r.status === "live" || r.status === "manual") && <form action={verifyOnpage}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="Checking…">Check now</SubmitButton></form>}
                     {(r.status === "live" || r.status === "verified" || (r.status === "queued" && Boolean(r.applied.edit))) && r.route !== "manual" && <form action={rollbackOnpage}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="Rolling back…" confirm={`Restore the previous ${FIELDS[r.field].label.toLowerCase()} on the website?`}>Roll back</SubmitButton></form>}
                     {r.status === "rejected" && <form action={reopenOnpage}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm" pendingText="Reopening…">Reopen</SubmitButton></form>}
-                    {(r.status === "draft" || r.status === "failed") && <Link href={`/seo/approvals?client=${r.clientId}`} className="btn btn-sm">Review</Link>}
+                    {(r.status === "draft" || r.status === "failed") && <Link href={`/inbox?tab=website&client=${r.clientId}`} className="btn btn-sm">Review</Link>}
                   </div>
                 </td>
               </tr>

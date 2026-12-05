@@ -21,7 +21,7 @@ export async function ProductSeo({ searchParams }: { searchParams: SP }) {
   const steps = withCurrent([
     { title: "Check products", text: "Reads each product page" },
     { title: "Pick a batch", text: "Up to 15 at a time", count: todo.length },
-    { title: "Approve", text: "Before → after in Approvals", href: `/seo/approvals?client=${c.id}` },
+    { title: "Approve", text: "Before → after in Approvals", href: `/inbox?tab=website&client=${c.id}` },
     { title: "Live & results", text: "Checked on the page, clicks later", href: `/seo/changes?client=${c.id}` },
   ], [Boolean(audit), Boolean(audit) && todo.length === 0, false, false]);
   return <>

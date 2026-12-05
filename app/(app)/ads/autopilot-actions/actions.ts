@@ -15,7 +15,7 @@ function done(clientId: string, back: string, msg: { ok?: string; error?: string
   if (msg.ok) q.set("ok", msg.ok);
   if (msg.error) q.set("error", msg.error);
   revalidatePath("/ads");
-  redirect(`${back.startsWith("/ads") ? back.split("?")[0] : "/ads/opportunities"}?${q}#paid-autopilot`);
+  redirect(`${back.startsWith("/ads") || back.startsWith("/clients/") ? back.split(/[?#]/)[0] : "/ads/opportunities"}?${q}#paid-autopilot`);
 }
 async function client(fd: FormData) {
   const c = await db.query.clients.findFirst({ where: eq(clients.id, z.uuid().parse(field(fd, "clientId"))) });

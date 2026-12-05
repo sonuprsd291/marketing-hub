@@ -19,7 +19,7 @@ import { editPlan, parsePlan, planMarkdown, type PageBlock } from "@/lib/onpage/
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const text = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 /** Redirects back to the page the form came from (same-site paths only). */
-function back(fd: FormData, msg: { ok?: string; error?: string }, fallback = "/seo/approvals"): never {
+function back(fd: FormData, msg: { ok?: string; error?: string }, fallback = "/inbox?tab=website"): never {
   const raw = field(fd, "back");
   const to = raw.startsWith("/") && !raw.startsWith("//") ? raw : fallback;
   const [path, hash] = to.split("#");
@@ -265,7 +265,7 @@ export async function saveSeoAutopilotSettings(fd: FormData) {
     const live = AUTO_JOBS.filter((j) => modes[j].live && on(j === "technical" ? "technical" : j)).length;
     msg = { ok: `Autopilot saved for ${c.name}. Runs every Monday from 9:00.${live ? ` ${live} job${live === 1 ? " goes" : "s go"} live automatically; a change is undone if its page loses 30%+ clicks in the next 14 days.` : " Nothing goes live without you."}` };
   } catch (e) { msg = { error: text(e) }; }
-  back(fd, msg, "/seo/approvals");
+  back(fd, msg, "/inbox?tab=website");
 }
 
 /** History: send a live page to Bing again and resubmit the sitemap to Google. */

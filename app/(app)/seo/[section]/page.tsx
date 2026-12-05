@@ -7,10 +7,11 @@ import {TechnicalSeo} from "@/components/technical-seo";
 import {IndexCoverage} from "@/components/index-coverage";
 import {MissingImages} from "@/components/missing-images";
 import {OnpageChanges} from "@/components/onpage-page";
-import {ApprovalsView} from "@/components/approvals-view";
+
+import {websiteApprovalsRedirect} from "@/lib/workspace-nav";
 import {ContentHub} from "@/components/content-hub";
 import {ArticleWorkspace} from "@/components/article-workspace";
-import {notFound} from "next/navigation";
+import {notFound,redirect} from "next/navigation";
 import {ChannelWorkbench} from "@/components/channel-workbench";
 import {ChannelReports} from "@/components/channel-reports";
 import type {SP} from "@/lib/queries";
@@ -27,7 +28,7 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  if(section==="indexing")return <IndexCoverage searchParams={searchParams}/>;
  if(section==="missing-images")return <MissingImages searchParams={searchParams}/>;
  if(section==="changes")return <OnpageChanges searchParams={searchParams}/>;
- if(section==="approvals")return <ApprovalsView searchParams={searchParams}/>;
+ if(section==="approvals")redirect(websiteApprovalsRedirect(await searchParams));
  if(section==="content")return <ContentHub searchParams={searchParams}/>;
  if(section==="reports")return <ChannelReports channel="seo" searchParams={searchParams}/>;
  if(!["opportunities", "tasks", "article-drafting", "content-refresh", "gmb"].includes(section))notFound();

@@ -2,11 +2,11 @@
 import Link from "./client-link";
 import {useEffect,useRef} from "react";
 import {usePathname,useSearchParams} from "next/navigation";
-import {settingsGroups,settingsTab,settingsHref,settingsRouteTab} from "@/lib/settings-navigation";
+import {settingsGroups,settingsTab,settingsHref,settingsRouteTab,menuTab} from "@/lib/settings-navigation";
 export function SettingsNavigation({manager}:{manager:boolean}){
   const path=usePathname(),params=useSearchParams();
   const nav=useRef<HTMLElement>(null);
-  const active=settingsRouteTab(path)??settingsTab(params.get("tab"),manager);
+  const active=menuTab(settingsRouteTab(path)??settingsTab(params.get("tab"),manager));
   useEffect(()=>{nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({block:"nearest",inline:"center"});},[active]);
   return <div className="settings-navigation">
     <div className="settings-context"><span>Settings</span><p>Agency configuration & preferences</p></div>

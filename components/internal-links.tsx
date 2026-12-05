@@ -29,7 +29,7 @@ export async function InternalLinks({ searchParams }: { searchParams: SP }) {
   const steps = withCurrent([
     { title: "Scan", text: "Reads your pages and Search Console", count: scan ? undefined : 0 },
     { title: "Pick links", text: "Words already on the page", count: open.length },
-    { title: "Approve", text: "Before → after in Approvals", href: `/seo/approvals?client=${c.id}` },
+    { title: "Approve", text: "Before → after in Approvals", href: `/inbox?tab=website&client=${c.id}` },
     { title: "Live & checked", text: "Link confirmed on the page", href: `/seo/changes?client=${c.id}` },
   ], [Boolean(scan), Boolean(scan) && open.length === 0, false, false]);
   return <>

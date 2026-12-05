@@ -18,6 +18,9 @@ import { profileProgress } from "@/lib/business-profile";
 import { websiteTypeLabel } from "@/lib/website-type";
 import { servicesOf, servicesLabel } from "@/lib/client-services";
 import { AutoLinkCard } from "@/components/auto-link-card";
+import { SeoAutopilotPanel } from "@/components/seo-autopilot-panel";
+import { PaidAutopilotPanel } from "@/components/paid-autopilot";
+import { PaidLimitsPanel } from "@/components/ad-changes";
 
 const NAV: [string, string, string][] = [
   ["onboarding", "Onboarding form", "Client details"],
@@ -26,6 +29,9 @@ const NAV: [string, string, string][] = [
   ["reporting", "Reporting", "Client details"],
   ["channels", "Analytics & ads", "Client details"],
   ["automation", "Automation & alerts", "Client details"],
+  ["autopilot", "SEO autopilot", "Autopilot"],
+  ["paid-autopilot", "Paid autopilot", "Autopilot"],
+  ["paid-limits", "Paid limits", "Autopilot"],
   ["auto-link", "Auto-link accounts", "Connections"],
   ["site-connections", "Website & store", "Connections"],
   ["onpage-routes", "SEO publishing", "Connections"],
@@ -46,7 +52,8 @@ export default async function EditClientPage({ params, searchParams }: { params:
   const relevant: [boolean, unknown, string][] = [[seo, c.gscSiteUrl, "Search Console"], [true, c.ga4PropertyId, "GA4"], [sv.includes("google_ads"), c.googleAdsCustomerId, "Google Ads"], [sv.includes("meta_ads"), c.metaAdAccountId, "Meta Ads"], [social, c.facebookPageId, "Facebook"], [social, c.instagramAccountId, "Instagram"]];
   const wanted = relevant.filter((r) => r[0]), channels = wanted.filter((r) => r[1]).map((r) => r[2]);
   const publishing = c.websiteType === "hybrid" ? `${plugin ? "WordPress plugin" : "WordPress (no plugin)"} + ${repo?.status === "ok" ? "GitHub" : "manual"}` : plugin ? `WordPress plugin v${plugin.version}` : shop ? "Shopify" : repo?.status === "ok" ? "GitHub" : wp ? "WordPress (plugin not installed)" : "Manual";
-  const nav = NAV.filter((n) => seo || n[0] !== "onpage-routes");
+  const ads = sv.includes("google_ads") || sv.includes("meta_ads");
+  const nav = NAV.filter((n) => (seo || !["onpage-routes", "autopilot"].includes(n[0])) && (ads || !["paid-autopilot", "paid-limits"].includes(n[0])));
   const groups = [...new Set(nav.map((n) => n[2]))];
   return (
     <div className="max-w-6xl">
@@ -72,6 +79,12 @@ export default async function EditClientPage({ params, searchParams }: { params:
         <div className="min-w-0 space-y-12">
           <ClientIntakeCard client={c} />
           <ClientForm client={c} />
+          {(seo || ads) && <section aria-label="Autopilot" className="space-y-6">
+            <div><h2 className="text-lg font-semibold text-slate-900">Autopilot</h2><p className="text-sm text-slate-500">What runs every Monday for {c.name}, and how far it may go on its own. Each part saves on its own.</p></div>
+            {seo && <Card title="SEO weekly autopilot"><SeoAutopilotPanel clients={[c]} back={`/clients/${c.id}/edit#autopilot`} /></Card>}
+            {ads && <PaidAutopilotPanel client={c} back={`/clients/${c.id}/edit`} />}
+            {ads && <PaidLimitsPanel client={c} back={`/clients/${c.id}/edit`} />}
+          </section>}
           <AutoLinkCard client={c} run={sp.automatch === "1"} refresh={sp.refresh === "1"} />
           <SiteConnections clientId={c.id} connections={conns} websiteType={c.websiteType} services={sv} />
           {seo && <OnpageRoutes clientId={c.id} connections={conns} repo={repo} websiteType={c.websiteType} latestPlugin={await pluginVersion()} wordpressParts={c.websiteType === "hybrid" ? await wordpressParts(c.id, conns.find((x) => x.provider === "wordpress")?.siteUrl, c.website) : []} />}
