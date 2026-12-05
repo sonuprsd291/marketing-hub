@@ -38,6 +38,7 @@ import {OpportunityRules} from "@/components/opportunity-rules";
 import {AutomationSummary} from "@/components/automation-summary";
 import {AdsWriteCard} from "@/components/ads-write-card";
 import {SETTINGS_TABS,settingsTab} from "@/lib/settings-navigation";
+import {AutomationParts} from "@/components/automation-parts";
 export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const user=await requireUser(),sp=await searchParams,nextHeaders=await getHeaders();
   const manager=hasPermission(user.role,"manage_settings");
@@ -47,7 +48,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const selected=SETTINGS_TABS.find(t=>t.id===tab)!;
   if(tab==="rules"){
     const list=await db.select({id:clients.id,name:clients.name,currency:clients.currency,businessType:clients.businessType,reporting:clients.reporting,active:clients.active,thresholds:clients.thresholds}).from(clients).orderBy(clients.name);
-    return <><PageHeader title={selected.label} description={selected.description}/>{(()=>{const rows=list.map(c=>({...c,ecommerce:isEcommerce(c),alertsEnabled:reportingFor(c).sections.includes("alerts")}));return <OpportunityRules clients={rows} summary={<AutomationSummary clients={rows}/>}/>;})()}</>;
+    return <><PageHeader title={selected.label} description={selected.description}/><AutomationParts current="rules"/>{(()=>{const rows=list.map(c=>({...c,ecommerce:isEcommerce(c),alertsEnabled:reportingFor(c).sections.includes("alerts")}));return <OpportunityRules clients={rows} summary={<AutomationSummary clients={rows}/>}/>;})()}</>;
   }
   if(tab==="account")return <><PageHeader title={selected.label} description={selected.description}/><Flash sp={sp}/><AccountSettings user={user}/></>;
   if(tab==="updates"){

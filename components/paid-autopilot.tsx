@@ -33,7 +33,7 @@ export async function PaidAutopilotPanel({ client: c, back }: { client: Client; 
 export async function PaidThisWeek({ clientId }: { clientId: string }) {
   const w = await paidThisWeek(clientId);
   return <section className="this-week mb-6" aria-labelledby="paid-week">
-    <div className="this-week-head"><h2 id="paid-week">This week</h2><span>Paid autopilot{w.status ? ` · ${w.status.startsWith("error") ? "error" : "ran"}` : " · runs Monday 9:00"}</span><Link href={`/ads/opportunities?client=${clientId}#paid-autopilot`} className="ml-auto text-sm text-blue-700 hover:underline">Autopilot settings</Link></div>
+    <div className="this-week-head"><h2 id="paid-week">This week</h2><span>Paid autopilot{w.status ? ` · ${w.status.startsWith("error") ? "error" : "ran"}` : " · runs Monday 9:00"}</span><Link href={`/clients/${clientId}/edit#paid-autopilot`} className="ml-auto text-sm text-blue-700 hover:underline">Autopilot settings</Link></div>
     {!w.rows.length ? <p className="text-sm text-slate-500">{w.status?.startsWith("error") ? w.status : "No findings yet this week. Turn on the paid autopilot or press Run checks now."}</p> :
       <ul>{w.rows.map((r) => { const f = (r.data as { finding?: { type: string; severity: string }; channel?: string }); return <li key={r.id}><Link href={`/${f.channel === "seo" ? "seo" : "ads"}/opportunities?client=${clientId}`}><Badge tone={f.finding?.severity === "high" ? "red" : f.finding?.severity === "medium" ? "amber" : "gray"}>{TYPE[f.finding?.type ?? ""] ?? "Idea"}</Badge><span className="this-week-detail text-slate-800">{r.title}</span><span aria-hidden className="ml-auto text-slate-400">→</span></Link></li>; })}</ul>}
   </section>;

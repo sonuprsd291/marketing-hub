@@ -13,6 +13,7 @@ import type { SP } from "@/lib/queries";
 import { PageHeader, Card, Badge, statusTone, Table, Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { runJobNow } from "@/app/(app)/actions";
+import { AutomationParts } from "@/components/automation-parts";
 
 const CRON: Record<JobName, string> = {
   editorial: "*/15 * * * *",
@@ -37,6 +38,7 @@ export default async function AutomationPage({ searchParams }: { searchParams: S
   return (
     <>
       <PageHeader title="Automation" description="How the Hub works, what runs for each client, and every job's schedule and history." />
+      <AutomationParts current="automation" />
       <Flash sp={sp} />
       <HowHubWorks clients={active} selected={selectedClient} />
       <h2 className="mb-3 text-base font-semibold text-slate-900">Schedules</h2>

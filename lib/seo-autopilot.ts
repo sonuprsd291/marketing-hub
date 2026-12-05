@@ -164,6 +164,6 @@ export async function sendDigestOnce(week: string): Promise<boolean> {
   const body = [...by].map(([n, rows]) => `<h3 style="margin:16px 0 4px">${esc(n)}</h3><ul style="margin:0;padding-left:18px">${rows.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>`).join("");
   const base = process.env.APP_URL || "";
   const subject = by.size === 1 ? `${[...by.keys()][0]}: ${total} SEO item${total === 1 ? "" : "s"} ready for approval` : `${total} SEO items ready for approval`;
-  await sendEmail({ to, subject, html: `<div style="font-family:Arial,sans-serif"><h2>${esc(await agencyName())}: this week's SEO work is ready</h2><p>Nothing is live yet. Open the list, check each item, and approve. Approved changes go live and are verified automatically.</p>${body}${base ? `<p><a href="${base}/seo/approvals" style="display:inline-block;background:#1746ff;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Open Approvals</a></p>` : ""}</div>` });
+  await sendEmail({ to, subject, html: `<div style="font-family:Arial,sans-serif"><h2>${esc(await agencyName())}: this week's SEO work is ready</h2><p>Nothing is live yet. Open the list, check each item, and approve. Approved changes go live and are verified automatically.</p>${body}${base ? `<p><a href="${base}/inbox?tab=website" style="display:inline-block;background:#1746ff;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Open Approvals</a></p>` : ""}</div>` });
   return true;
 }

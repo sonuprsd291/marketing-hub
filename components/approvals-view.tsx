@@ -10,7 +10,6 @@ import { pendingApprovals } from "@/lib/seo-autopilot";
 import { APPROVAL_LABEL, type ApprovalKind } from "@/lib/seo-autopilot-policy";
 import { listChanges, refreshRoutes } from "@/lib/onpage/changes";
 import { OnpageApprovals } from "@/components/onpage";
-import { SeoAutopilotPanel } from "@/components/seo-autopilot-panel";
 import { Steps, withCurrent } from "@/components/steps";
 import { approveDraft, rejectDraft, approveArticle, rejectArticle } from "@/app/(app)/approvals/actions";
 import { releaseOnpage, rejectOnpage } from "@/app/(app)/onpage/actions";
@@ -122,9 +121,7 @@ export async function ApprovalsView({ searchParams, base = "/seo/approvals", emb
         </Card>
       )}
 
-      <div id="autopilot"><Card title="Weekly autopilot">
-        <SeoAutopilotPanel clients={scoped} back={back} />
-      </Card></div>
+      <p className="text-sm text-slate-500">What the weekly autopilot prepares, and whether it may approve or publish on its own, is set per client in {scoped.length === 1 ? <Link href={`/clients/${scoped[0].id}/edit#autopilot`} className="link">Client setup → SEO autopilot</Link> : <>Client setup → SEO autopilot</>}.</p>
     </>
   );
 }

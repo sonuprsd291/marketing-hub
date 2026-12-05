@@ -30,8 +30,8 @@ export async function SeoHome({ clients }: { clients: Client[] }) {
   const JOBS = ["technical", "ctr", "refresh", "links", "products", "articles", "ideas", "gmb"] as const;
   const on = autopilot ? JOBS.filter((k) => autopilot[k]).length : null;
   const steps = withCurrent([
-    { title: "Autopilot prepares", text: "Every Monday: fixes, rewrites, links, products, articles", href: `/seo/approvals${q}#autopilot`, count: on === null ? undefined : on ? `${on}/${JOBS.length} on` : undefined },
-    { title: "You approve", text: "Before → after, edit, approve", href: `/seo/approvals${q}`, count: waiting },
+    { title: "Autopilot prepares", text: "Every Monday: fixes, rewrites, links, products, articles", href: one ? `/clients/${one.id}/edit#autopilot` : "/settings?tab=rules", count: on === null ? undefined : on ? `${on}/${JOBS.length} on` : undefined },
+    { title: "You approve", text: "Before → after, edit, approve", href: `/inbox?tab=website${q.replace("?", "&")}`, count: waiting },
     { title: "It goes live", text: "Plugin, Shopify or pull request", href: `/seo/changes${q}`, count: moving },
     { title: "Verified", text: "Checked on the live page", href: `/seo/changes${q}${q ? "&" : "?"}status=done`, count: verified || undefined },
     { title: "Results", text: "Clicks gained after 28 days", href: `/seo/changes${q}${q ? "&" : "?"}status=done` },
@@ -49,7 +49,7 @@ export async function SeoHome({ clients }: { clients: Client[] }) {
         <Card title="Waiting for you">
           <div className={`text-3xl font-semibold ${waiting ? "text-amber-700" : "text-gray-900"}`}>{waiting}</div>
           <p className="text-xs text-gray-500">website changes to approve</p>
-          <Link href={`/seo/approvals${q}`} className="mt-2 inline-block text-xs text-blue-700 hover:underline">Open Approvals →</Link>
+          <Link href={`/inbox?tab=website${q.replace("?", "&")}`} className="mt-2 inline-block text-xs text-blue-700 hover:underline">Open Approvals →</Link>
         </Card>
         <Card title="Live on the sites (90 days)">
           <div className="text-3xl font-semibold text-emerald-700">{verified}</div>
@@ -67,7 +67,7 @@ export async function SeoHome({ clients }: { clients: Client[] }) {
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm">
           <span className="font-medium text-gray-900">Weekly autopilot</span>
           {on === null ? <span className="text-gray-600">Choose a client to see its settings.</span> : <Badge tone={on ? "green" : "gray"}>{on ? `${on} of ${JOBS.length} jobs on` : "Off"}</Badge>}
-          <Link href={`/seo/approvals${q}#autopilot`} className="text-blue-700 hover:underline">Settings</Link>
+          <Link href={one ? `/clients/${one.id}/edit#autopilot` : "/settings?tab=rules"} className="text-blue-700 hover:underline">Settings</Link>
           <span className="hidden h-4 w-px bg-gray-200 md:block" />
           <span className="text-gray-500">Tools:</span>
           {[["Rankings", "rankings"], ["CTR rewriter", "ctr-rewriter"], ["Improve a page", "content?tab=refresh"], ["Write an article", "content?tab=articles"], ["Internal links", "internal-links"], ...(!one || ["shopify", "woocommerce"].includes(one.websiteType ?? "") ? [["Product SEO", "products"]] : []), ["Google Business Profile", "gmb"], ["SEO ideas", "opportunities"]].map(([label, slug]) => (

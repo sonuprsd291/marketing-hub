@@ -27,9 +27,9 @@ export async function AutomationSummary({ clients }: { clients: SummaryClient[] 
     <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-xs uppercase tracking-wide text-slate-500"><tr><th className="py-2 pr-4">Client</th><th className="py-2 pr-4">SEO weekly</th><th className="py-2 pr-4">Paid weekly checks</th><th className="py-2 pr-4">Ad account changes</th><th className="py-2">Daily alerts</th></tr></thead>
       <tbody className="divide-y divide-slate-100">{rows.map(({ c, seoJobs, paidOn, paidAuto }) => <tr key={c.id} className="align-top">
         <td className="py-3 pr-4 font-medium text-slate-900">{c.name}</td>
-        <td className="py-3 pr-4">{seoJobs.length ? <ul className="space-y-1">{seoJobs.map(({ j, m }) => <li key={j}>{JOB[j]}<Pill m={m} /></li>)}</ul> : <Off />}<Link href={`/seo/approvals?client=${c.id}#autopilot`} className="link mt-1 block text-xs">Change</Link></td>
-        <td className="py-3 pr-4">{paidOn ? "On" : <Off />}<Link href={`/ads/opportunities?client=${c.id}#paid-autopilot`} className="link mt-1 block text-xs">Change</Link></td>
-        <td className="py-3 pr-4">{paidAuto.length ? <ul className="space-y-1">{paidAuto.map(({ a, m }) => <li key={a}>{ACTION_LABEL[a]}<Pill m={m} /></li>)}</ul> : <span className="text-slate-400">{paidOn ? "All drafts" : "Off"}</span>}<Link href={`/ads/changes?client=${c.id}#paid-limits`} className="link mt-1 block text-xs">Limits</Link></td>
+        <td className="py-3 pr-4">{seoJobs.length ? <ul className="space-y-1">{seoJobs.map(({ j, m }) => <li key={j}>{JOB[j]}<Pill m={m} /></li>)}</ul> : <Off />}<Link href={`/clients/${c.id}/edit#autopilot`} className="link mt-1 block text-xs">Change</Link></td>
+        <td className="py-3 pr-4">{paidOn ? "On" : <Off />}<Link href={`/clients/${c.id}/edit#paid-autopilot`} className="link mt-1 block text-xs">Change</Link></td>
+        <td className="py-3 pr-4">{paidAuto.length ? <ul className="space-y-1">{paidAuto.map(({ a, m }) => <li key={a}>{ACTION_LABEL[a]}<Pill m={m} /></li>)}</ul> : <span className="text-slate-400">{paidOn ? "All drafts" : "Off"}</span>}<Link href={`/clients/${c.id}/edit#paid-limits`} className="link mt-1 block text-xs">Limits</Link></td>
         <td className="py-3">{c.alertsEnabled ? "On" : <Off />}<Link href={`/clients/${c.id}/edit#alert-thresholds`} className="link mt-1 block text-xs">Thresholds</Link></td>
       </tr>)}</tbody></table></div>
     {!rows.length && <p className="text-sm text-slate-500">No active clients.</p>}

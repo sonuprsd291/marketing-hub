@@ -74,3 +74,11 @@ export function breadcrumbName(path: string, channelPage: string | null): string
   const area = path.split("/")[1] ?? "";
   return AREA_NAMES[area] ?? (area ? area[0].toUpperCase() + area.slice(1).replace(/-/g, " ") : "Home");
 }
+
+/** Old /approvals and /seo/approvals links go to the Website changes tab of Approvals, keeping the client and any message. */
+export function websiteApprovalsRedirect(sp: Record<string, string | string[] | undefined>): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(sp)) { const one = Array.isArray(v) ? v[0] : v; if (one !== undefined && k !== "tab") q.set(k, one); }
+  q.set("tab", "website");
+  return `/inbox?${q}`;
+}

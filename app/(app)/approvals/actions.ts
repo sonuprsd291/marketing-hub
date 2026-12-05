@@ -18,7 +18,7 @@ import { proposeChange } from "@/lib/onpage/changes";
 import { editorialEntries } from "@/lib/db";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
-let backTo = "/seo/approvals";
+let backTo = "/inbox?tab=website";
 function done(msg: { ok?: string; error?: string }): never {
   const u = new URL(backTo, "http://x");
   u.searchParams.delete("ok"); u.searchParams.delete("error");
@@ -27,7 +27,7 @@ function done(msg: { ok?: string; error?: string }): never {
   revalidatePath("/", "layout");
   redirect(`${u.pathname}${u.search}`);
 }
-const setBack = (fd: FormData) => { const b = field(fd, "back"); backTo = b.startsWith("/") && !b.startsWith("//") ? b : "/seo/approvals"; };
+const setBack = (fd: FormData) => { const b = field(fd, "back"); backTo = b.startsWith("/") && !b.startsWith("//") ? b : "/inbox?tab=website"; };
 const text = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 
 /** Approve an automation draft. Refreshes become a website DRAFT; nothing is ever published live from here. */

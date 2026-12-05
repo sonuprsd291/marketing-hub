@@ -23,7 +23,7 @@ test("flow lists only the services the client gets", () => {
 });
 test("switched-on items are marked on and link to where the work lands", () => {
   const r = weeklyFlow({ ...base, autopilot: { ...off, links: true } }, "c1").find((x) => x.maker === "Autopilot: internal links");
-  assert.equal(r.on, true); assert.equal(r.href, "/seo/approvals?client=c1");
+  assert.equal(r.on, true); assert.equal(r.href, "/inbox?tab=website&client=c1");
 });
 test("Monday ideas row explains when autopilot replaces it", () => {
   const r = weeklyFlow({ ...base, autopilot: { ...off, ideas: true } }, "c1").find((x) => x.maker === "Monday SEO ideas");

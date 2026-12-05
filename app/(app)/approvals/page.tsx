@@ -1,8 +1,8 @@
+import { redirect } from "next/navigation";
 import type { SP } from "@/lib/queries";
-import { ApprovalsView } from "@/components/approvals-view";
+import { websiteApprovalsRedirect } from "@/lib/workspace-nav";
 
-export const maxDuration = 300;
-/** Kept for old links and emails; the same inbox lives at SEO > To approve. */
+/** Old links and emails: website changes are approved on the one Approvals page. */
 export default async function ApprovalsPage({ searchParams }: { searchParams: SP }) {
-  return <ApprovalsView searchParams={searchParams} base="/approvals" />;
+  redirect(websiteApprovalsRedirect(await searchParams));
 }
