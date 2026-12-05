@@ -5,7 +5,7 @@ import { jsonFetch } from "./integrations/http";
 /** Every Meta permission the Hub uses and what stops working without it. */
 export const META_PERMISSIONS: { perm: string; feature: string; area: "Paid" | "Facebook" | "Instagram" | "Account" }[] = [
   { perm: "ads_read", feature: "Ad results, reports, alerts and the paid autopilot", area: "Paid" },
-  { perm: "ads_management", feature: "Paid changes (pause ads, budgets) and ad-account write check", area: "Paid" },
+  { perm: "ads_management", feature: "Ad changes (pause ads, budgets) and ad-account write check", area: "Paid" },
   { perm: "business_management", feature: "Finding ad accounts, Pages and Instagram accounts in the Business", area: "Account" },
   { perm: "pages_show_list", feature: "Listing Facebook Pages", area: "Facebook" },
   { perm: "pages_read_engagement", feature: "Page profile, likes, comments and shares", area: "Facebook" },

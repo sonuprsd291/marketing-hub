@@ -1,4 +1,5 @@
 import { and, desc, eq, sql } from "drizzle-orm";
+import { ChooseClient } from "@/components/choose-client";
 import Link from "./client-link";
 import { db, contentIdeas, seoIssues } from "@/lib/db";
 import { findClient, selectedClientId, one, type SP } from "@/lib/queries";
@@ -23,7 +24,7 @@ export async function PageImprover({ searchParams }: { searchParams: SP }) {
   const c = await findClient(await selectedClientId(sp));
   const rawPage = one(sp.page) ?? "", keyword = (one(sp.keyword) ?? "").trim().slice(0, 200);
   const head = <PageHeader title="Improve this page" description="Everything that can be done for one page, ranked by impact. Nothing changes on the website until you approve it." />;
-  if (!c) return <>{head}<Card><Empty title="Choose a client" /></Card></>;
+  if (!c) return <>{head}<ChooseClient path="/seo/page-improve" why="Pick the client whose page you want to improve." /></>;
   let page = "";
   try { page = clientPage(c, rawPage); } catch { return <>{head}<Card><Empty title="Pick a page on this client's website">Open a page from Rankings or Content refresh.</Empty></Card></>; }
   const { current, previous } = selectedRange(sp, 30);
@@ -43,7 +44,7 @@ export async function PageImprover({ searchParams }: { searchParams: SP }) {
   const analyseBtn = (primary: boolean) => <form action={analyseRefreshPage}>{fields}<SubmitButton className={primary ? "btn-primary btn-sm" : "btn btn-sm"} pendingText="Analysing page… (up to 2 min)">{analysis ? "Analyse again" : "Analyse page"}</SubmitButton></form>;
   const refreshBtn = <form action={createRefreshDraft}>{fields}<input type="hidden" name="kind" value="refresh" /><SubmitButton className="btn-primary btn-sm" pendingText="Writing refreshed draft… (up to 2 min)">{analysis ? "Create refresh draft with analysis" : "Create refresh draft"}</SubmitButton></form>;
   return <>
-    <PageHeader title="Improve this page" description={`${c.name} · Everything that can be done for this page, ranked by impact. Drafts go to To approve; nothing is published automatically.`} actions={<div className="flex flex-wrap gap-2">{analyseBtn(!analysis)}</div>} />
+    <PageHeader title="Improve this page" description={`${c.name} · Everything that can be done for this page, ranked by impact. Drafts go to Approvals; nothing is published automatically.`} actions={<div className="flex flex-wrap gap-2">{analyseBtn(!analysis)}</div>} />
     <DateToolbar defaultDays={30} compare={false} description="Search Console period used for this page" />
     <Flash sp={sp} />
     <Card className="mb-6">

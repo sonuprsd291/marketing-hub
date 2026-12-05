@@ -86,7 +86,7 @@ export async function generateChannelAdCopy(fd:FormData) {
   let message:{ok?:string;error?:string};
   try {const {c}=await context(fd),bp=c.businessProfile??{},product=z.string().max(300).parse(field(fd,"product")),details=z.string().max(2000).parse(field(fd,"offer")),audience=z.string().max(2000).parse(field(fd,"audience"))||bp.audience||"",platform=z.enum(["google","meta","both"]).parse(field(fd,"platform"));
     const offer=[product,details].filter(Boolean).join(" — ")||(bp.offerings?`The brand overall: ${bp.offerings.slice(0,600)}`:"");
-    if(!offer)throw new Error("Type what to advertise, or add “What you sell” in Client settings.");
+    if(!offer)throw new Error("Type what to advertise, or add “What you sell” in Client setup.");
     for(const p of platform==="both"?["google","meta"] as const:[platform])await generateAdCopy(c,{offer,audience,platform:p});message={ok:`${platform==="both"?"Google and Meta":platform==="google"?"Google":"Meta"} ads written. Check them below, then copy into the ad account.`};}catch(error){message={error:errorText(error)};}
   finish(fd,message);
 }

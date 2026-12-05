@@ -35,7 +35,7 @@ export async function runPaidNow(fd: FormData) {
   await requirePermission("run_automation");
   const c = await client(fd);
   let msg: { ok?: string; error?: string };
-  try { const n = await runPaidChecks(c, monday(localDay(new Date(), AUTOPILOT_TZ))); msg = { ok: n ? `${n} new finding${n === 1 ? "" : "s"} and change${n === 1 ? "" : "s"} (Ad ideas, Paid changes).` : "Checked: nothing new worth doing this week." }; }
+  try { const n = await runPaidChecks(c, monday(localDay(new Date(), AUTOPILOT_TZ))); msg = { ok: n ? `${n} new finding${n === 1 ? "" : "s"} and change${n === 1 ? "" : "s"} (Ad ideas, Ad changes).` : "Checked: nothing new worth doing this week." }; }
   catch (e) { msg = { error: e instanceof Error ? e.message.slice(0, 200) : "Check failed" }; }
   done(c.id, field(fd, "back"), msg);
 }

@@ -43,3 +43,17 @@ test("client initials are the same everywhere", () => {
   assert.equal(clientInitials("acme"), "A");
   assert.equal(clientInitials("  "), "•");
 });
+
+test("breadcrumbs use the same words as the menu", async () => {
+  const { breadcrumbName } = await import("../lib/workspace-nav.ts");
+  assert.equal(breadcrumbName("/approvals", null), "Approvals / Website changes");
+  assert.equal(breadcrumbName("/seo/approvals", "SEO / To approve"), "Approvals / Website changes");
+  assert.equal(breadcrumbName("/clients/abc", null), "Overview");
+  assert.equal(breadcrumbName("/clients/abc/edit", null), "Client setup");
+  assert.equal(breadcrumbName("/ads/reports", "Ads / Ads report"), "Reports / Ads report");
+  assert.equal(breadcrumbName("/tasks/report", null), "Reports / Work report");
+  assert.equal(breadcrumbName("/ads/opportunities", "Ads / Ad ideas"), "Approvals / Ad ideas");
+  assert.equal(breadcrumbName("/ads/google", "Ads / Google Ads"), "Ads / Google Ads");
+  assert.equal(breadcrumbName("/inbox", null), "Approvals");
+  assert.equal(breadcrumbName("/something-new", null), "Something new");
+});

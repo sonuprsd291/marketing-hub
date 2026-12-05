@@ -1,4 +1,5 @@
 import { and, desc, eq, ne } from "drizzle-orm";
+import { ChooseClient } from "@/components/choose-client";
 import Link from "@/components/client-link";
 import { db, seoIssues, type SeoIssue } from "@/lib/db";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
@@ -26,7 +27,7 @@ const daysSince = (d: Date | null) => (d ? Math.floor((Date.now() - d.getTime())
 export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
-  if (!client) return <><PageHeader title="Technical SEO" description="Google Search Console, Bing Webmaster and website health." /><Empty title="Choose a client">Pick a client in the top bar to scan its website.</Empty></>;
+  if (!client) return <><PageHeader title="Technical SEO" description="Google Search Console, Bing Webmaster and website health." /><ChooseClient path="/seo/technical" why="Technical SEO checks one website at a time." /></>;
   const [issues, conns, bingKey] = await Promise.all([
     db.select().from(seoIssues).where(and(eq(seoIssues.clientId, client.id), ne(seoIssues.status, "ignored"))).orderBy(desc(seoIssues.lastSeen)),
     getConnections(client.id), getBingKey(),
@@ -49,7 +50,7 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
     { title: "Scan", text: "Website, Google and Bing", href: "#scan" },
     { title: "Review issues", text: "Grouped by type, worst first", href: "#issues", count: open.length },
     { title: "Send fixes", text: "AI writes each fix for approval", href: "#issues", count: toSend },
-    { title: "Approve", text: "Check before → after in To approve", href: `/seo/approvals?client=${client.id}`, count: waiting },
+    { title: "Approve", text: "Check before → after in Approvals", href: `/seo/approvals?client=${client.id}`, count: waiting },
     { title: "Verified live", text: "Checked on the page, then rescan", href: `/seo/changes?client=${client.id}&status=done`, count: verifiedN || undefined },
   ], [issues.length > 0, issues.length > 0, issues.length > 0 && toSend === 0, issues.length > 0 && toSend === 0 && waiting === 0, issues.length > 0 && open.length === 0]);
   return (

@@ -12,7 +12,7 @@ import { ClientScope } from "./client-link";
 import Link from "./client-link";
 import { ClientSwitcher, SidebarNav, MobileTabBar, ChannelTabs } from "./client-widgets";
 import { ClientWorkspaceBar, ReportsNav } from "./workspace-nav";
-import { showsWorkspaceBar, clientInitials } from "@/lib/workspace-nav";
+import { showsWorkspaceBar, clientInitials, breadcrumbName } from "@/lib/workspace-nav";
 import { logout } from "@/app/(app)/actions";
 
 type Count = { clientId: string; n: number };
@@ -49,7 +49,7 @@ export function AppShell({ children, options, selected, name, email, counts, rol
     return () => { document.body.style.overflow = previous; window.removeEventListener("keydown", keydown); };
   }, [open]);
   const channel = channelPage(pathname);
-  const pageName = pathname==="/settings/team"?"Settings / Team & roles":channel ? `${channel.channel.label} / ${channel.label.replace(" (AI)","")}` : ({ dashboard: "Home", inbox: "Approvals", clients: "Clients", tasks: "Tasks", seo: "Search performance", ads: "Paid media", social: "Social planner", content: "Content studio", reports: "Reports", alerts: "Alerts", automation: "Automation", settings: "Settings" } as Record<string, string>)[pathname.split("/")[1]] ?? "Workspace";
+  const pageName = breadcrumbName(pathname, channel ? `${channel.channel.label} / ${channel.label.replace(" (AI)", "")}` : null);
   // A page for a service this client doesn't get from the agency (e.g. an old link): say so instead of hiding it silently.
   const area = pathname.startsWith("/seo") ? "seo" : pathname.startsWith("/ads") ? "paid" : pathname.startsWith("/social") ? "social" : null;
   const areaSlug = area === "paid" ? pathname.split("/")[2] ?? "" : "";
@@ -79,7 +79,7 @@ export function AppShell({ children, options, selected, name, email, counts, rol
             {!agency && <div className="topbar-client lg:hidden"><ClientSwitcher clients={options} selected={scope} compact /></div>}
             {agency && <span className="topbar-client-agency lg:hidden">Agency settings</span>}
             <div className="topbar-breadcrumb"><span className="workspace-avatar">{agency ? <Layers3 size={15}/> : client ? clientInitials(client.name) : <Layers3 size={15}/>}</span><span className="breadcrumb-client">{agency ? "Agency" : client?.name ?? "All clients"}</span><ChevronRight size={13}/><span>{pageName}</span></div>
-            <div className="topbar-actions"><CommandMenu clients={options}/><Link href="/alerts" className="icon-button notification-button" aria-label={`${badges["/alerts"] || 0} open alerts`}><Bell size={18}/>{Boolean(badges["/alerts"]) && <span/>}</Link>{client && !agency && !showsWorkspaceBar(pathname) && <Can permission="manage_clients"><Link href={`/clients/${client.id}/edit`} className="btn btn-sm workspace-settings">Client settings <ArrowUpRight size={13}/></Link></Can>}</div>
+            <div className="topbar-actions"><CommandMenu clients={options}/><Link href="/alerts" className="icon-button notification-button" aria-label={`${badges["/alerts"] || 0} open alerts`}><Bell size={18}/>{Boolean(badges["/alerts"]) && <span/>}</Link>{client && !agency && !showsWorkspaceBar(pathname) && <Can permission="manage_clients"><Link href={`/clients/${client.id}/edit`} className="btn btn-sm workspace-settings">Client setup <ArrowUpRight size={13}/></Link></Can>}</div>
           </header>
           {client && !agency && <ClientWorkspaceBar client={client} services={servicesOf(client)} counts={badges} />}
           <ChannelTabs counts={badges} services={client ? servicesOf(client) : null} />

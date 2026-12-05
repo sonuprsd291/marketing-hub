@@ -1,4 +1,5 @@
 import Link from "@/components/client-link";
+import { ChooseClient } from "@/components/choose-client";
 import { and, eq, inArray, desc } from "drizzle-orm";
 import { db, contentIdeas, socialMedia } from "@/lib/db";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
@@ -16,7 +17,7 @@ const tone = (n: number) => (n >= 75 ? "green" : n >= 55 ? "blue" : "gray") as "
 
 export async function SocialIdeas({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams, c = await findClient(await selectedClientId(sp));
-  if (!c) return <><PageHeader title="Social ideas" description="Weekly post ideas from what works for the client, competitors and trends." /><Card><Empty title="Choose a client">Pick a client at the top to see and find ideas.</Empty></Card></>;
+  if (!c) return <><PageHeader title="Social ideas" description="Weekly post ideas from what works for the client, competitors and trends." /><ChooseClient path="/social/opportunities" why="Post ideas are found for one client at a time." /></>;
   const back = `/social/opportunities?client=${c.id}`;
   const [settings, ytKey, ideas, posts] = await Promise.all([
     getTrendSettings(c.id), getYoutubeKey(),
@@ -34,7 +35,7 @@ export async function SocialIdeas({ searchParams }: { searchParams: SP }) {
   return <>
     <PageHeader title="Social ideas" description={`${c.name} · post ideas scored by relevance, trend timing, hook, save/share potential and proof. Best first.`} />
     <Flash sp={sp} />
-    {!offers(c, "social") && <p className="mb-4 rounded bg-amber-50 px-3 py-2 text-sm text-amber-800">Social media isn’t switched on for this client in Client settings.</p>}
+    {!offers(c, "social") && <p className="mb-4 rounded bg-amber-50 px-3 py-2 text-sm text-amber-800">Social media isn’t switched on for this client in Client setup.</p>}
     <Card id="social-ideas" title="Find ideas" className="mb-6">
       <ul className="mb-4 flex flex-wrap gap-2">{sources.map(([l, on, hint]) => <li key={l} title={hint} className={`rounded-full border px-3 py-1 text-xs ${on ? "border-green-200 bg-green-50 text-green-800" : "border-slate-200 bg-slate-50 text-slate-500"}`}>{on ? "✓" : "○"} {l}<span className="ml-1 text-[11px] opacity-75">· {hint}</span></li>)}</ul>
       <form action={findSocialIdeas} className="flex flex-wrap items-end gap-3"><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="back" value={back} />

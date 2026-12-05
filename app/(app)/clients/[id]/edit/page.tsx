@@ -59,7 +59,7 @@ export default async function EditClientPage({ params, searchParams }: { params:
         {seo ? <Summary label="SEO fixes go live via" value={publishing} tone={publishing === "Manual" || /not installed|no plugin|manual/.test(publishing) ? "amber" : "green"} sub="Always after your approval" href="#onpage-routes" /> : <Summary label="Business" value={BUSINESS_TYPES.find((t) => t.id === c.businessType)?.label ?? "Business"} tone="gray" sub="No SEO service, so no SEO publishing" href="#business" />}
       </div>
       <div className="grid gap-8 lg:grid-cols-[190px_minmax(0,1fr)]">
-        <nav aria-label="Client settings sections" className="hidden lg:block">
+        <nav aria-label="Client setup sections" className="hidden lg:block">
           <div className="sticky top-24 space-y-5 text-sm">
             {groups.map((g) => (
               <div key={g}>

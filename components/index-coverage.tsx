@@ -1,4 +1,5 @@
 import { asc, eq } from "drizzle-orm";
+import { ChooseClient } from "@/components/choose-client";
 import Link from "@/components/client-link";
 import { db, indexStatus, sitemapFiles, type IndexStatus, type SitemapFileRow } from "@/lib/db";
 import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
@@ -24,7 +25,7 @@ export async function IndexCoverage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
   const title = "Index coverage";
-  if (!client) return <><PageHeader title={title} description="Which sitemap pages Google and Bing have indexed, and why the others are not." /><Empty title="Choose a client">Pick a client in the top bar.</Empty></>;
+  if (!client) return <><PageHeader title={title} description="Which sitemap pages Google and Bing have indexed, and why the others are not." /><ChooseClient path="/seo/indexing" why="Index coverage checks one website at a time." /></>;
   const [all, bingKey, files] = await Promise.all([db.select().from(indexStatus).where(eq(indexStatus.clientId, client.id)).orderBy(asc(indexStatus.url)), getBingKey(), db.select().from(sitemapFiles).where(eq(sitemapFiles.clientId, client.id)).orderBy(asc(sitemapFiles.url))]);
   const listed = all.filter((r) => r.inSitemap), removed = all.length - listed.length;
   const sum: Record<Engine, Summary> = { google: summarize(listed.map((r) => view(r, "google"))), bing: summarize(listed.map((r) => view(r, "bing"))) };

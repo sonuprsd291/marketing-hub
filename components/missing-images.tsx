@@ -1,4 +1,5 @@
 import Link from "@/components/client-link";
+import { ChooseClient } from "@/components/choose-client";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { missingMedia } from "@/lib/missing-media";
 import { neededSize } from "@/lib/missing-media-rules";
@@ -11,14 +12,14 @@ export async function MissingImages({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
   const head = <PageHeader title="Missing images" description="Images still in the WordPress media library whose files are gone from the server. Upload a replacement once and every post that used it shows it again, at the same address and sizes." actions={client ? <Link href={`/seo/technical?client=${client.id}`} className="btn">Technical SEO</Link> : undefined} />;
-  if (!client) return <>{head}<Empty title="Choose a client">Pick a client in the top bar.</Empty></>;
+  if (!client) return <>{head}<ChooseClient path="/seo/missing-images" why="This checks one website at a time." /></>;
   const res = await missingMedia(client).catch((e: unknown) => ({ state: "error" as const, message: e instanceof Error ? e.message : "The site did not answer." }));
   return (
     <>
       {head}
       <Flash sp={sp} />
-      {res.state === "no-wordpress" && <Empty title="No WordPress connection">Connect {client.name}&apos;s WordPress site in <Link href={`/clients/${client.id}/edit#site-connections`} className="link">Client settings → Website &amp; store</Link>.</Empty>}
-      {res.state === "old-plugin" && <Empty title="Plugin update needed">This needs DBS SEO Connector 1.5 or later (the site has {res.version ?? "an older version"}). It updates itself within a day; or open <Link href={`/clients/${client.id}/edit#onpage-routes`} className="link">Client settings → SEO publishing</Link> and press Check plugin.</Empty>}
+      {res.state === "no-wordpress" && <Empty title="No WordPress connection">Connect {client.name}&apos;s WordPress site in <Link href={`/clients/${client.id}/edit#site-connections`} className="link">Client setup → Website &amp; store</Link>.</Empty>}
+      {res.state === "old-plugin" && <Empty title="Plugin update needed">This needs DBS SEO Connector 1.5 or later (the site has {res.version ?? "an older version"}). It updates itself within a day; or open <Link href={`/clients/${client.id}/edit#onpage-routes`} className="link">Client setup → SEO publishing</Link> and press Check plugin.</Empty>}
       {res.state === "error" && <Empty title="Couldn't check the site">{res.message}</Empty>}
       {res.state === "ok" && !res.items.length && <Empty title="No missing images">Every image in {client.name}&apos;s media library has its file.</Empty>}
       {res.state === "ok" && res.items.length > 0 && (

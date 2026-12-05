@@ -48,7 +48,7 @@ export async function ApprovalsView({ searchParams, base = "/seo/approvals", emb
   const hid = (id: string) => <><input type="hidden" name="id" value={id} /><input type="hidden" name="back" value={back} /></>;
   return (
     <>
-{!embedded && <>      <PageHeader title="To approve" description={`${client ? `${client.name} · ` : ""}Everything the SEO tools and the weekly autopilot prepared. Check it, edit if needed, approve. Approved items go live, are checked on the live page, and can be rolled back from History & results.`}
+{!embedded && <>      <PageHeader title="Website changes to approve" description={`${client ? `${client.name} · ` : ""}Everything the SEO tools and the weekly autopilot prepared. Check it, edit if needed, approve. Approved items go live, are checked on the live page, and can be rolled back from History & results.`}
         actions={<div className="flex gap-2"><Link href={`/settings/automation${client ? `?client=${client.id}` : ""}#how-it-works`} className="btn">How the week works</Link><Link href={`/seo/changes${client ? `?client=${client.id}` : ""}`} className="btn">History &amp; results</Link></div>} />
       <Flash sp={sp} />
       <Steps steps={steps} /></>}

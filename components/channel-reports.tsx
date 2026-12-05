@@ -1,6 +1,7 @@
 import Link from "./client-link";
+import { ChooseClient } from "@/components/choose-client";
 import { channelConfig, type Channel } from "@/lib/channel-navigation";
-import { activeClients, findClient, selectedClientId, type SP } from "@/lib/queries";
+import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { selectedRange } from "@/lib/date-range";
 import { dailySeries, totalsFor, toChart, derived, SOURCE_LABEL, type Source } from "@/lib/metrics";
 import { prettyRange } from "@/lib/dates";
@@ -12,7 +13,7 @@ import { DataCoverage } from "./data-coverage";
 import { ReportTools } from "./channel-tools";
 export async function ChannelReports({channel,searchParams}:{channel:Channel;searchParams:SP}) {
   const sp=await searchParams,client=await findClient(await selectedClientId(sp)),config=channelConfig(channel);
-  if(!client)return <><PageHeader title={channel==="seo"?"SEO report":channel==="paid"?"Ads report":"Social report"} description="Choose a client to review and export its channel report."/><Card><Empty title="Select a client workspace"><div className="mt-4 flex flex-wrap justify-center gap-2">{(await activeClients()).map(c=><Link key={c.id} href={`${config.root}/reports?client=${c.id}`} className="btn">{c.name} ↗</Link>)}</div></Empty></Card></>;
+  if(!client)return <><PageHeader title={channel==="seo"?"SEO report":channel==="paid"?"Ads report":"Social report"} description="Review and export one client's channel report."/><ChooseClient path={`${config.root}/reports`} why="This report covers one client at a time." /></>;
   const {current,previous}=selectedRange(sp,30);
   const sources:Source[]=channel==="seo"?["gsc"]:[client.metaAdAccountId&&"meta",client.googleAdsCustomerId&&"google_ads"].filter(Boolean) as Source[];
   const [totals,old,rows]=await Promise.all([totalsFor(client.id,sources,current),totalsFor(client.id,sources,previous),dailySeries(client.id,sources,current)]);

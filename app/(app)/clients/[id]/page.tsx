@@ -147,10 +147,9 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
       </div>
 
       {hasAds && (
-        <Card title="Campaigns · selected dates" className="mt-6" padded={false} actions={<Link href={`/ads?client=${c.id}`} className="link text-xs">Paid ads details</Link>}>
-          {campaignDetail.errors.map(error=><p key={error} className="p-4 text-xs text-amber-700">{error}</p>)}
-          {campaignDetail.errors.map(error=><p key={error} className="px-5 py-3 text-xs text-amber-700">{error}</p>)}
-          {campaigns.length ? <CampaignTable rows={campaigns} currency={c.currency} /> : <p className="p-5 text-sm text-gray-500">No campaign data yet — run a sync.</p>}
+        <Card title="Campaigns · selected dates" className="mt-6" padded={false} actions={<Link href={`/ads?client=${c.id}`} className="link text-xs">Ads details</Link>}>
+          {campaignDetail.errors.length > 0 && <p className="px-5 py-3 text-xs text-amber-700">{campaignNotice(campaignDetail.errors)} <Link href={`/clients/${c.id}/edit#channels`} className="font-semibold underline">Check connections</Link></p>}
+          {campaigns.length ? <CampaignTable rows={campaigns} currency={c.currency} /> : !campaignDetail.errors.length && <p className="p-5 text-sm text-gray-500">No campaign data yet — run a sync.</p>}
         </Card>
       )}
 
@@ -161,7 +160,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
             padded={false}
             actions={<Link href={`/seo/opportunities?client=${c.id}`} className="link text-xs">SEO ideas</Link>}
           >
-            {seoDetail?.error&&<p className="p-4 text-xs text-amber-700">{seoDetail.error}</p>}
+            {seoDetail?.error&&<p className="px-5 py-3 text-xs text-amber-700">Search terms for these dates are unavailable right now. <Link href={`/clients/${c.id}/edit#channels`} className="font-semibold underline">Check connections</Link></p>}
             {keywords.length ? (
               <Table head={["Query", "Clicks", "Impr.", "CTR", "Pos."]} align={["left", "right", "right", "right", "right"]}>
                 {keywords.map((k) => (
@@ -174,13 +173,13 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
                   </tr>
                 ))}
               </Table>
-            ) : (
+            ) : !seoDetail?.error && (
               <p className="p-5 text-sm text-gray-500">No keyword data yet — run a sync.</p>
             )}
           </Card>
         )}
         {offerSeo && (
-          <Card title="SEO work" actions={<Link href={`/seo?client=${c.id}`} className="link text-xs">SEO Home</Link>}>
+          <Card title="SEO work" actions={<Link href={`/seo?client=${c.id}`} className="link text-xs">SEO overview</Link>}>
             <div className="grid grid-cols-3 gap-3">
               <Link href={`/seo/approvals?client=${c.id}`} className="rounded-xl bg-amber-50 p-3 hover:bg-amber-100"><p className="text-2xl font-semibold tabular-nums text-amber-900">{toApprove}</p><p className="mt-1 text-xs text-amber-800">changes to approve</p></Link>
               <Link href={`/seo/technical?client=${c.id}`} className="rounded-xl bg-slate-50 p-3 hover:bg-slate-100"><p className="text-2xl font-semibold tabular-nums text-slate-900">{openIssues}</p><p className="mt-1 text-xs text-slate-600">open technical issues{highIssues ? ` · ${highIssues} high` : ""}</p></Link>
@@ -236,4 +235,10 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
       </div>
     </>
   );
+}
+
+/** One line instead of one warning per business and platform: "Google Ads and Meta Ads campaign details are unavailable for these dates." */
+function campaignNotice(errors: string[]) {
+  const platforms = [...new Set(errors.map((e) => (e.startsWith("Meta") ? "Meta Ads" : e.startsWith("Google") ? "Google Ads" : "")).filter(Boolean))].sort();
+  return platforms.length ? `${platforms.join(" and ")} campaign details are unavailable for these dates.` : errors[0];
 }

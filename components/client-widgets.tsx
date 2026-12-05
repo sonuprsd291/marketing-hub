@@ -32,18 +32,21 @@ import { isReportPath } from "@/lib/workspace-nav";
 import { channelOffered, type ServiceId } from "@/lib/client-services";
 import { cn } from "@/lib/format";
 
-/** The menu answers four questions: what needs me (Home, Approvals), who we work for (Clients), what the team is doing (Tasks), and how it is set up. */
-const CORE_NAV = [
+/** Daily work first (what needs me, what the team is doing, what went wrong, what we send clients), then the services, then the agency itself. */
+const WORK_NAV = [
   { href: "/dashboard", label: "Home", icon: LayoutDashboard },
   { href: "/inbox", label: "Approvals", icon: Inbox },
-  { href: "/clients", label: "Clients", icon: Users },
   { href: "/tasks", label: "Tasks", icon: ListChecks },
+  { href: "/alerts", label: "Alerts", icon: Bell },
   { href: "/reports", label: "Reports", icon: FileText },
+];
+const AGENCY_NAV = [
+  { href: "/clients", label: "Clients", icon: Users },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
-/** Reachable from Home, the bell and search, not the menu. */
+const CORE_NAV = [...WORK_NAV, ...AGENCY_NAV];
+/** Reachable from search, not the menu. */
 const MORE_NAV = [
-  { href: "/alerts", label: "Alerts", icon: Bell },
   { href: "/settings/automation", label: "Settings · Schedules & run history", icon: Zap },
 ];
 const CHANNEL_ICONS = { seo: Search, paid: Megaphone, social: CalendarDays };
@@ -52,22 +55,22 @@ export const NAV = [...CORE_NAV,...MORE_NAV,{href:"/settings/team",label:"Settin
 export function SidebarNav({ counts, services }: { counts: Record<string, number>; services?: ServiceId[] | null }) {
   const pathname = usePathname();
   function core(href:string,label:string,Icon:typeof Search) {
-    const active=href==="/reports"?isReportPath(pathname):(pathname===href||pathname.startsWith(href+"/"))&&!(href==="/tasks"&&isReportPath(pathname))||(href==="/dashboard"&&pathname==="/alerts");
-    // Home carries the urgent count (open alerts); Approvals what is waiting; Tasks what is overdue.
-    const n=href==="/dashboard"?counts["/alerts"]:counts[href];
-    return <Link key={href} href={href} aria-current={active?"page":undefined} className={cn("nav-item flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition",active?"text-white":"text-gray-400")}><Icon className="size-4"/><span className="flex-1">{label}</span>{Boolean(n)&&<span className={cn("rounded-full px-1.5 text-[11px]",href==="/inbox"&&"bg-amber-400 font-semibold text-slate-900",(href==="/tasks"||href==="/dashboard")&&"bg-rose-500 font-semibold text-white")} aria-label={`${n} ${href==="/tasks"?"overdue":href==="/dashboard"?"open alerts":"waiting"}`}>{n}</span>}</Link>;
+    const active=href==="/reports"?isReportPath(pathname):(pathname===href||pathname.startsWith(href+"/"))&&!(href==="/tasks"&&isReportPath(pathname))||(href==="/inbox"&&(pathname==="/approvals"||pathname==="/seo/approvals"));
+    // Approvals: what is waiting; Tasks: what is overdue; Alerts: what is open.
+    const n=href==="/dashboard"?0:counts[href];
+    return <Link key={href} href={href} aria-current={active?"page":undefined} className={cn("nav-item flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition",active?"text-white":"text-gray-400")}><Icon className="size-4"/><span className="flex-1">{label}</span>{Boolean(n)&&<span className={cn("rounded-full px-1.5 text-[11px]",href==="/inbox"&&"bg-amber-400 font-semibold text-slate-900",(href==="/tasks"||href==="/alerts")&&"bg-rose-500 font-semibold text-white")} aria-label={`${n} ${href==="/tasks"?"overdue":href==="/alerts"?"open alerts":"waiting"}`}>{n}</span>}</Link>;
   }
   return <nav aria-label="Main navigation" className="space-y-1">
-    <p className="nav-group-label">Workspace</p>
-    {CORE_NAV.slice(0,4).map(item=>core(item.href,item.label,item.icon))}
-    <p className="nav-group-label">Channels</p>
+    <p className="nav-group-label">Daily work</p>
+    {WORK_NAV.map(item=>core(item.href,item.label,item.icon))}
+    <p className="nav-group-label">Services</p>
     {CHANNELS.filter(channel=>!services||channelOffered(services,channel.key)).map(channel=>{
       const active=pathname===channel.root||pathname.startsWith(channel.root+"/");
       const Icon=CHANNEL_ICONS[channel.key];
       return <details key={`${channel.key}:${active}`} open={active||undefined} className={`channel-nav ${active?"channel-active":""}`}><summary><Icon size={16}/><span>{channel.label}</span><ChevronDown size={13}/></summary><div className="channel-submenu">{menuItems(channel).filter(item=>!services||channelOffered(services,channel.key,item.slug)).map(item=>{const href=`${channel.root}${item.slug?`/${item.slug}`:""}`;const n=counts[href]??0;return <Link key={href} href={href} aria-current={activeMenuHref(channel.root,channel.items,pathname)===href?"page":undefined}><span className="submenu-dot"/>{item.label}{n>0&&<span className="ml-auto rounded-full bg-amber-400 px-1.5 text-[10px] font-semibold text-slate-900">{n}</span>}</Link>;})}</div></details>;
     })}
     <p className="nav-group-label">Agency</p>
-    {CORE_NAV.slice(4).map(item=>core(item.href,item.label,item.icon))}
+    {AGENCY_NAV.map(item=>core(item.href,item.label,item.icon))}
   </nav>;
 }
 
@@ -166,8 +169,8 @@ export function MobileTabBar({ counts, services, onMore, moreOpen }: { counts: R
   const pathname = usePathname();
   const tabs = [
     { href: "/dashboard", label: "Home", icon: LayoutDashboard, show: true },
-    { href: "/inbox", label: "Approve", icon: Inbox, show: true },
-    ...CHANNELS.map((c) => ({ href: c.root, label: c.key === "social" ? "Social" : c.label, icon: CHANNEL_ICONS[c.key], show: !services || channelOffered(services, c.key) })),
+    { href: "/inbox", label: "Approvals", icon: Inbox, show: true },
+    ...CHANNELS.map((c) => ({ href: c.root, label: c.label, icon: CHANNEL_ICONS[c.key], show: !services || channelOffered(services, c.key) })),
   ].filter((t) => t.show);
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
   return <nav aria-label="Main sections" className="mobile-tabbar no-print">

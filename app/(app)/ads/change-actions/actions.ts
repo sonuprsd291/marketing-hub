@@ -23,7 +23,7 @@ const err = (e: unknown) => (e instanceof Error ? e.message.slice(0, 240) : "Fai
 export async function applyAdChangeAction(fd: FormData) {
   const u = await requirePermission("publish_content");
   let msg: { ok?: string; error?: string };
-  try { const r = await approveAdChange(z.uuid().parse(field(fd, "id")), u.name ?? u.email ?? "Team"); msg = r.status === "live" ? { ok: `Applied: ${r.title}. Undo is in Paid changes.` } : { error: `Not applied: ${r.error}` }; }
+  try { const r = await approveAdChange(z.uuid().parse(field(fd, "id")), u.name ?? u.email ?? "Team"); msg = r.status === "live" ? { ok: `Applied: ${r.title}. Undo is in Ad changes.` } : { error: `Not applied: ${r.error}` }; }
   catch (e) { msg = { error: err(e) }; }
   done(field(fd, "back"), msg);
 }
@@ -47,7 +47,7 @@ export async function rejectAdChangeAction(fd: FormData) {
 export async function reopenAdChangeAction(fd: FormData) {
   await requirePermission("edit_content");
   let msg: { ok?: string; error?: string };
-  try { await reopenAdChange(z.uuid().parse(field(fd, "id"))); msg = { ok: "Back in Paid changes, waiting for approval." }; } catch (e) { msg = { error: err(e) }; }
+  try { await reopenAdChange(z.uuid().parse(field(fd, "id"))); msg = { ok: "Back in Ad changes, waiting for approval." }; } catch (e) { msg = { error: err(e) }; }
   done(field(fd, "back"), msg);
 }
 

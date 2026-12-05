@@ -20,7 +20,7 @@ export async function SeoAutopilotPanel({ clients, back }: { clients: Client[]; 
   const rows = await Promise.all(clients.map(async (c) => ({ c, v: await getSeoAutopilot(c.id) })));
   return (
     <div id="autopilot" className="scroll-mt-24 space-y-3">
-      <p className="text-sm text-gray-600">Every Monday from 9:00 India time each ticked job pulls fresh data and does its work. By default everything waits in <strong>To approve</strong>. <strong>Auto-approve</strong> skips that step and leaves a one-click <em>Go live</em>; <strong>Auto go-live</strong> publishes by itself, and any automatic change is undone if its page loses 30% or more clicks in the next 14 days. You get one email when the week&apos;s work is ready.</p>
+      <p className="text-sm text-gray-600">Every Monday from 9:00 India time each ticked job pulls fresh data and does its work. By default everything waits in <strong>Approvals</strong>. <strong>Auto-approve</strong> skips that step and leaves a one-click <em>Go live</em>; <strong>Auto go-live</strong> publishes by itself, and any automatic change is undone if its page loses 30% or more clicks in the next 14 days. You get one email when the week&apos;s work is ready.</p>
       {rows.map(({ c, v }) => {
         const store = ["shopify", "woocommerce"].includes(c.websiteType ?? "");
         const noGsc = c.gscSiteUrl ? undefined : "Needs Search Console";

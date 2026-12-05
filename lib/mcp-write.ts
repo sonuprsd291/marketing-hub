@@ -86,7 +86,7 @@ export async function decideAdChange(w: Who, a: { id: string; decision: "approve
   try {
     if (a.decision === "reject") { await rejectAdChange(ch.id); return { id: ch.id, status: "rejected" }; }
     const r = await approveAdChange(ch.id, by(w));
-    return { id: ch.id, title: ch.title, status: r.status, error: r.error, note: r.status === "live" ? "Applied in the ad account. It can be undone in Paid changes." : "Not applied; see error." };
+    return { id: ch.id, title: ch.title, status: r.status, error: r.error, note: r.status === "live" ? "Applied in the ad account. It can be undone in Ad changes." : "Not applied; see error." };
   } catch (e) { throw new ToolError(e instanceof Error ? e.message : "Could not update the change."); }
 }
 

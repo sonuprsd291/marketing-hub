@@ -1,5 +1,6 @@
 import Link from "@/components/client-link";
-import { findClient, selectedClientId, one, activeClients, type SP } from "@/lib/queries";
+import { ChooseClient } from "@/components/choose-client";
+import { findClient, selectedClientId, one, type SP } from "@/lib/queries";
 import { rankTable, suggestKeywords, MAX_KEYWORDS } from "@/lib/rank-tracker";
 import { bucketOf, sparkPath, BUCKET_LABEL, type Bucket } from "@/lib/rank-math";
 import { PageHeader, Card, Empty, Flash, Badge } from "./ui";
@@ -14,7 +15,7 @@ const shortUrl = (u: string | null) => { if (!u) return "—"; try { const x = n
 export async function RankTracker({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const c = await findClient(await selectedClientId(sp));
-  if (!c) return <><PageHeader title="Rankings" description="Daily Google position for the keywords each client cares about." /><Card><Empty title="Choose a client"><div className="mt-4 flex flex-wrap justify-center gap-2">{(await activeClients()).map((x) => <Link key={x.id} href={`/seo/rankings?client=${x.id}`} className="btn">{x.name}</Link>)}</div></Empty></Card></>;
+  if (!c) return <><PageHeader title="Rankings" description="Daily Google position for the keywords each client cares about." /><ChooseClient path="/seo/rankings" why="Keyword positions are tracked for one client at a time." /></>;
   const [rows, ideas] = await Promise.all([rankTable(c.id), suggestKeywords(c.id)]);
   const bucket = (BUCKETS as string[]).includes(one(sp.bucket) ?? "") ? one(sp.bucket) as Bucket : null;
   const moved = one(sp.moved);

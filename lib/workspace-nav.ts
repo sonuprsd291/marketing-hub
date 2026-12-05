@@ -31,7 +31,7 @@ export function workspaceTabs(clientId: string, offer: { seo: boolean; paid: boo
     { key: "tasks", label: "Tasks", href: "/tasks", badge: "tasks" },
     { key: "approvals", label: "Approvals", href: "/inbox", badge: "approvals" },
     { key: "reports", label: "Reports", href: "/reports" },
-    canManage && { key: "setup", label: "Setup", href: `/clients/${clientId}/edit` },
+    canManage && { key: "setup", label: "Client setup", href: `/clients/${clientId}/edit` },
   ];
   return tabs.filter((t): t is WorkspaceTab => !!t);
 }
@@ -54,3 +54,23 @@ export const clientInitials = (name: string) => name.replace(/[^\p{L}\p{N} ]/gu,
 
 /** Pages where the workspace bar makes sense (not agency settings, the client list or the add-client flow). */
 export const showsWorkspaceBar = (path: string) => !(path === "/clients" || path === "/clients/new" || path.startsWith("/settings") || path === "/dashboard");
+
+/** The page name in the top bar. Same words as the menu, so people always know where they are. */
+const AREA_NAMES: Record<string, string> = { dashboard: "Home", inbox: "Approvals", approvals: "Approvals / Website changes", clients: "Clients", tasks: "Tasks", seo: "SEO", ads: "Ads", social: "Social", content: "Content", reports: "Reports", alerts: "Alerts", automation: "Settings / Automation", settings: "Settings" };
+export function breadcrumbName(path: string, channelPage: string | null): string {
+  if (path === "/settings/team") return "Settings / Team & roles";
+  if (path === "/settings/automation") return "Settings / Schedules & run history";
+  if (path === "/clients/new") return "Add client";
+  if (/^\/clients\/[^/]+\/edit$/.test(path)) return "Client setup";
+  if (/^\/clients\/[^/]+$/.test(path)) return "Overview";
+  if (path === "/tasks/report") return "Reports / Work report";
+  if (/^\/tasks\/[^/]+$/.test(path)) return "Tasks / Task";
+  if (/^\/reports\/[^/]+$/.test(path)) return "Reports / Report";
+  const report = REPORT_TABS.find((t) => t.href === path && t.key !== "client");
+  if (report) return `Reports / ${report.label}`;
+  if (path === "/seo/approvals") return "Approvals / Website changes";
+  if (channelPage && /^\/(seo|ads|social)\/opportunities$/.test(path)) return `Approvals / ${channelPage.split(" / ").pop()}`;
+  if (channelPage) return channelPage;
+  const area = path.split("/")[1] ?? "";
+  return AREA_NAMES[area] ?? (area ? area[0].toUpperCase() + area.slice(1).replace(/-/g, " ") : "Home");
+}
