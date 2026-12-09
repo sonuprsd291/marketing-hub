@@ -4,7 +4,7 @@ import { db, pageStats, seoIssues, seoChanges, contentIdeas, indexStatus, editor
 import { channelCondition } from "@/lib/channel-data";
 import { PROPOSABLE } from "@/lib/onpage/proposals";
 import { localDay, monday } from "@/lib/editorial-policy";
-import { buildQueue, type Busy, type QueueItem } from "@/lib/seo-queue-rules";
+import { buildQueue, ideaArea, type Busy, type QueueItem } from "@/lib/seo-queue-rules";
 
 const TITLE_FIELDS = ["title", "meta", "og_title", "og_description"];
 const thisMonday = () => monday(localDay(new Date(), "Asia/Kolkata"));
@@ -32,16 +32,17 @@ export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem &
     articlesThisWeek(ids),
   ]);
   const pageOf = (d: Record<string, unknown>) => (typeof d.page === "string" ? d.page : typeof d.sourceUrl === "string" ? d.sourceUrl : null);
+  const toolOf = (d: Record<string, unknown>) => (typeof d.tool === "string" ? d.tool : null);
   const items = clients.flatMap((c) => {
     const busy: Busy[] = [
       ...changes.filter((x) => x.clientId === c.id).map((x): Busy => ({ page: x.url, area: x.source === "refresh" ? "content" : TITLE_FIELDS.includes(x.field) ? "title" : "problem" })),
-      ...started.filter((x) => x.clientId === c.id && pageOf(x.data)).map((x): Busy => ({ page: pageOf(x.data)!, area: x.type === "ctr_fix" ? "title" : x.type === "refresh" ? "content" : "problem" })),
+      ...started.filter((x) => x.clientId === c.id && pageOf(x.data)).map((x): Busy => { const a = ideaArea({ type: x.type, tool: toolOf(x.data) }); return { page: pageOf(x.data)!, area: a === "title" || a === "content" ? a : "problem" }; }),
     ];
     return buildQueue({
       clientId: c.id, searchConsole: Boolean(c.gscSiteUrl),
       pages: pages.filter((p) => p.clientId === c.id),
       issues: issues.filter((i) => i.clientId === c.id).map((i) => ({ ...i, proposable: PROPOSABLE.includes(i.kind) })),
-      ideas: ideas.filter((i) => i.clientId === c.id).map((i) => ({ id: i.id, type: i.type, title: i.title, brief: i.brief, page: pageOf(i.data) })),
+      ideas: ideas.filter((i) => i.clientId === c.id).map((i) => ({ id: i.id, type: i.type, title: i.title, brief: i.brief, page: pageOf(i.data), tool: toolOf(i.data) })),
       busy, notIndexed: Number(unindexed.find((u) => u.clientId === c.id)?.n ?? 0), articlesThisWeek: articles.get(c.id) ?? 0,
     }).map((i) => ({ ...i, clientName: c.name }));
   }).sort((a, b) => b.gain - a.gain);

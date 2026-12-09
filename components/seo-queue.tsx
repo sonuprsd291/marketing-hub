@@ -6,7 +6,7 @@ import { findClient, selectedClientId, one, type SP } from "@/lib/queries";
 import { servicesOf, channelOffered } from "@/lib/client-services";
 import { inboxCounts } from "@/lib/inbox";
 import { seoQueue } from "@/lib/seo-queue";
-import { KIND_LABEL, gainText, pagePath, type QueueItem, type QueueKind } from "@/lib/seo-queue-rules";
+import { KIND_LABEL, QUEUE_TABS, gainText, pagePath, type QueueItem, type QueueKind } from "@/lib/seo-queue-rules";
 import { PageHeader, Card, Empty, Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { sendIssueToApprovals, sendGroupToApprovals } from "@/app/(app)/onpage/actions";
@@ -23,13 +23,13 @@ export async function SeoQueuePage({ searchParams }: { searchParams: SP }) {
   const list = client ? [client] : (await db.select().from(clients).where(eq(clients.active, true))).filter((c) => channelOffered(servicesOf(c), "seo"));
   const [{ items, onTheWay }, inbox] = await Promise.all([seoQueue(list), inboxCounts(list.map((c) => c.id))]);
   const kind = (one(sp.kind) ?? "") as QueueKind | "";
-  const shown = kind && kind in KIND_LABEL ? items.filter((i) => i.kind === kind) : items;
+  const shown = kind && QUEUE_TABS.includes(kind) ? items.filter((i) => i.kind === kind) : items;
   const all = one(sp.all) === "1";
   const visible = all ? shown : shown.slice(0, PAGE_SIZE);
   const here = `/seo/queue`;
   const back = `${here}?${new URLSearchParams({ ...(client ? { client: client.id } : {}), ...(kind ? { kind } : {}) })}`;
   const href = (k: string) => `${here}?${new URLSearchParams({ ...(client ? { client: client.id } : {}), ...(k ? { kind: k } : {}) })}`;
-  const counts = Object.fromEntries((Object.keys(KIND_LABEL) as QueueKind[]).map((k) => [k, items.filter((i) => i.kind === k).length]));
+  const counts = Object.fromEntries(QUEUE_TABS.map((k) => [k, items.filter((i) => i.kind === k).length]));
   const high = items.filter((i) => i.priority === "high").length;
   const waiting = inbox.counts.website;
   const noGsc = list.length > 0 && list.every((c) => !c.gscSiteUrl);
@@ -47,7 +47,7 @@ export async function SeoQueuePage({ searchParams }: { searchParams: SP }) {
     {noGsc && <div className="queue-banner is-setup">Search Console isn&apos;t connected, so only site problems and articles can be listed. {client && <Link href={`/clients/${client.id}/edit#channels`} className="font-semibold underline">Connect it in Client setup</Link>}</div>}
     <nav className="queue-filters" aria-label="Filter the to-do list">
       <Link href={href("")} aria-current={!kind ? "page" : undefined}>All <span>{items.length}</span></Link>
-      {(Object.keys(KIND_LABEL) as QueueKind[]).filter((k) => counts[k]).map((k) => <Link key={k} href={href(k)} aria-current={kind === k ? "page" : undefined}>{KIND_LABEL[k]} <span>{counts[k]}</span></Link>)}
+      {QUEUE_TABS.filter((k) => counts[k]).map((k) => <Link key={k} href={href(k)} aria-current={kind === k ? "page" : undefined}>{KIND_LABEL[k]} <span>{counts[k]}</span></Link>)}
     </nav>
     {!visible.length ? <Card><Empty title={items.length ? "Nothing of this type" : "Nothing to do right now"}>{items.length ? <Link href={href("")} className="link">Show everything</Link> : <>New work appears after each scan and each Monday&apos;s autopilot. <Link href="/seo/changes" className="link">See your results</Link> or <Link href="/seo/opportunities" className="link">find new ideas with AI</Link>.</>}</Empty></Card> :
       <ol className="queue-list">
