@@ -618,6 +618,19 @@ export const serpRanks = pgTable(
   (t) => [primaryKey({ columns: [t.keywordId, t.date] })],
 );
 
+/** Every domain on a live Google results page (top 20 organic, best position per domain), for competitor share of voice. Kept 180 days. */
+export const serpResults = pgTable(
+  "serp_results",
+  {
+    keywordId: uuid("keyword_id").notNull().references(() => rankKeywords.id, { onDelete: "cascade" }),
+    date: date("date", { mode: "string" }).notNull(),
+    domain: text("domain").notNull(),
+    position: integer("position").notNull(),
+    url: text("url"),
+  },
+  (t) => [primaryKey({ columns: [t.keywordId, t.date, t.domain] }), index("serp_results_date").on(t.date)],
+);
+
 /** Monthly Google searches per keyword (Google Ads Keyword Planner), refreshed about monthly. */
 export const keywordVolumes = pgTable(
   "keyword_volumes",

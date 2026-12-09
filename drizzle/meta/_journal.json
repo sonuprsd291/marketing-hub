@@ -239,6 +239,13 @@
       "when": 1796838034728,
       "tag": "0033_keyword_data",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796843239731,
+      "tag": "0034_serp_results",
+      "breakpoints": true
     }
   ]
 }

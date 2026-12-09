@@ -4,11 +4,11 @@ export const CHANNELS: { key: Channel; label: string; root: string; description:
   { key:"seo", label:"SEO", root:"/seo", description:"Search visibility, content and local presence.", items:[
     // The menu is the SEO workflow (lib/seo-workflow.ts): each step opens its main page; its other pages are tabs on that step.
     {slug:"",label:"Overview"},
-    {slug:"performance",label:"Search performance",menu:"1. Check",match:["rankings","indexing"]},
+    {slug:"performance",label:"Search performance",menu:"1. Check",match:["insights","rankings","competitors","indexing"]},
     {slug:"queue",label:"To-do list",menu:"2. To do",match:["technical","missing-images","ctr-rewriter","content-refresh","page-improve","internal-links","products","content","article-drafting","gmb","opportunities"]},
     {slug:"approvals",label:"Website changes",menu:"3. Approve",href:"/inbox?tab=website"},
     {slug:"changes",label:"History & results",menu:"4. Results"},
-    {slug:"rankings",label:"Rankings",hidden:true},{slug:"indexing",label:"Index coverage",hidden:true},
+    {slug:"insights",label:"Keyword insights",hidden:true},{slug:"rankings",label:"Rankings",hidden:true},{slug:"competitors",label:"Competitors",hidden:true},{slug:"indexing",label:"Index coverage",hidden:true},
     {slug:"technical",label:"Site problems",hidden:true},{slug:"ctr-rewriter",label:"Titles & descriptions",hidden:true},{slug:"content-refresh",label:"Improve pages",hidden:true},{slug:"page-improve",label:"This page",hidden:true},{slug:"internal-links",label:"Internal links",hidden:true},{slug:"products",label:"Product pages",hidden:true},{slug:"opportunities",label:"SEO ideas",hidden:true},
     {slug:"content",label:"New articles",hidden:true},{slug:"article-drafting",label:"New articles",hidden:true},{slug:"gmb",label:"Google Business Profile",hidden:true},
     {slug:"reports",label:"SEO report",hidden:true},

@@ -1,6 +1,7 @@
 import "server-only";
-import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import { db, clients, rankKeywords, keywordStats, keywordVolumes, serpRanks, apiSpend, settings, type Client } from "./db";
+import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { db, clients, rankKeywords, keywordStats, keywordVolumes, serpRanks, serpResults, apiSpend, settings, type Client } from "./db";
+import { serpDomains } from "./seo-insights-math";
 import { googleKeywordVolumes } from "./integrations/google";
 import { dataforseoPostSerp, dataforseoReady, dataforseoSerpResult, dataforseoVolumes, type DfsLogin } from "./integrations/dataforseo";
 import { getKeywordDataConfig } from "./keyword-data-config";
@@ -125,9 +126,14 @@ export async function collectSerpResults(max = 300): Promise<{ saved: number; er
       const hit = sitePosition(res.items, sites.get(tag.keywordId));
       await db.insert(serpRanks).values({ keywordId: tag.keywordId, date: tag.date, position: hit?.position ?? null, url: hit?.url || null, depth: cfg.depth })
         .onConflictDoUpdate({ target: [serpRanks.keywordId, serpRanks.date], set: { position: hit?.position ?? null, url: hit?.url || null, depth: cfg.depth, checkedAt: new Date() } });
+      // Who else ranks: kept for competitor share of voice and the keyword gap (no extra DataForSEO cost).
+      const domains = serpDomains(res.items, 20);
+      await db.delete(serpResults).where(and(eq(serpResults.keywordId, tag.keywordId), eq(serpResults.date, tag.date)));
+      if (domains.length) await db.insert(serpResults).values(domains.map((d) => ({ keywordId: tag.keywordId, date: tag.date, ...d }))).onConflictDoNothing();
       saved++;
     } catch (e) { if (errors.length < 3) errors.push(errText(e)); }
   }
+  if (saved) await db.delete(serpResults).where(lt(serpResults.date, new Date(Date.now() - 180 * 86_400_000).toISOString().slice(0, 10))).catch(() => undefined);
   return { saved, errors };
 }
 
