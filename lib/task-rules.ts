@@ -377,3 +377,51 @@ export function matchMember<T extends { id: string; name: string | null; email: 
   if (!hits.length) return { error: `No active teammate matches “${ref}”.` };
   return { error: `“${ref}” matches more than one teammate: ${hits.map((m) => m.name || m.email).join(", ")}. Use their email.` };
 }
+
+// ─── Simple list view ───
+/** List sections, in order. Open tasks fall into exactly one. */
+export const LIST_GROUPS = [
+  { key: "overdue", label: "Overdue" },
+  { key: "today", label: "Today" },
+  { key: "upcoming", label: "Upcoming" },
+  { key: "nodate", label: "No due date" },
+] as const;
+export type ListGroup = typeof LIST_GROUPS[number]["key"];
+export const listGroup = (t: { status: string; dueDate: string | null; endDate?: string | null }, today: string): ListGroup =>
+  !t.dueDate ? "nodate" : isOverdue(t, today) ? "overdue" : t.dueDate <= today ? "today" : "upcoming";
+/** Open tasks split into the list sections (each sorted by due date, then priority); empty sections are left out. */
+export function groupTasks<T extends { status: string; dueDate: string | null; endDate?: string | null; priority: string }>(rows: T[], today: string) {
+  return LIST_GROUPS.map((g) => ({ ...g, tasks: rows.filter((t) => listGroup(t, today) === g.key).sort(taskOrder) })).filter((g) => g.tasks.length);
+}
+/** Short due text for a list row: "Today", "Tomorrow", "Yesterday", or "12 Dec". */
+export function dueText(due: string | null, today: string): string {
+  if (!due) return "";
+  const days = Math.round((Date.parse(due) - Date.parse(today)) / 86400000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Tomorrow";
+  if (days === -1) return "Yesterday";
+  const [y, m, d] = due.split("-").map(Number);
+  return `${d} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m - 1]}${y !== Number(today.slice(0, 4)) ? ` ${y}` : ""}`;
+}
+
+/** Guess the service from a task title, so the team can type "Design 6 Diwali posts" and skip the Service field. First match wins. */
+const SERVICE_WORDS: [TaskService, RegExp][] = [
+  ["linkedin", /\blinked\s?in\b/],
+  ["gbp", /\b(gbp|gmb|google (my )?business|review repl)/],
+  ["google_ads", /\b(google ads?|adwords|ppc|pmax|performance max|search campaign)\b/],
+  ["meta_ads", /\b(meta ads?|facebook ads?|fb ads?|instagram ads?|insta ads?|boost(ed)? post)\b/],
+  ["marketplace", /\b(indiamart|amazon|flipkart|meesho|marketplace|catalogue|catalog)\b/],
+  ["seo", /\b(seo|backlinks?|link building|keywords?|on-?page|off-?page|rank(ing)?s?|sitemap|schema|article submission|guest posts?|directory|search console)\b/],
+  ["email", /\b(e-?mails?|newsletter|whats\s?app|mailchimp)\b/],
+  ["video", /\b(video|shoot|youtube|thumbnail|motion)\b/],
+  ["website", /\b(website|site|landing page|wordpress|plugin|theme|page speed|bug|backup)\b/],
+  ["reporting", /\b(report|meeting|call|audit|review meeting)\b/],
+  ["strategy", /\b(strategy|plan|proposal|competitor|onboarding)\b/],
+  ["social", /\b(posts?|reels?|stories|story|captions?|instagram|facebook|social|carousel|calendar)\b/],
+  ["design", /\b(design|banner|logo|creatives?|brochure|poster|flyer)\b/],
+  ["content", /\b(blogs?|articles?|copy|content|case study|press release)\b/],
+];
+export function guessService(title: string): TaskService {
+  const t = title.toLowerCase();
+  return SERVICE_WORDS.find(([, re]) => re.test(t))?.[0] ?? "other";
+}
