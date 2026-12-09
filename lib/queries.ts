@@ -5,7 +5,7 @@ import { cookies } from "next/headers";
 import { db, clients } from "./db";
 
 export const clientOptions = cache(() =>
-  db.select({ id: clients.id, name: clients.name, clientGroup: clients.clientGroup, services: clients.services }).from(clients).orderBy(asc(clients.name)));
+  db.select({ id: clients.id, name: clients.name, clientGroup: clients.clientGroup, services: clients.services, websiteType: clients.websiteType }).from(clients).orderBy(asc(clients.name)));
 
 export const activeClients = () => db.select().from(clients).where(eq(clients.active, true)).orderBy(asc(clients.name));
 

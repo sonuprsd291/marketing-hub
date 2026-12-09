@@ -41,7 +41,8 @@ export function workspaceTabOf(path: string, clientId: string): WorkspaceTabKey 
   if (path === `/clients/${clientId}/edit`) return "setup";
   if (path === `/clients/${clientId}` || path === "/alerts") return "overview";
   if (isReportPath(path)) return "reports";
-  if (path === "/inbox" || path === "/seo/approvals" || /^\/(seo|ads|social)\/opportunities$/.test(path)) return "approvals";
+  // SEO suggestions are a page of the SEO Fix step; ad and social ideas are reviewed from Approvals.
+  if (path === "/inbox" || path === "/seo/approvals" || /^\/(ads|social)\/opportunities$/.test(path)) return "approvals";
   if (path === "/seo" || path.startsWith("/seo/")) return "seo";
   if (path === "/ads" || path.startsWith("/ads/")) return "ads";
   if (path === "/social" || path.startsWith("/social/")) return "social";
@@ -69,7 +70,7 @@ export function breadcrumbName(path: string, channelPage: string | null): string
   const report = REPORT_TABS.find((t) => t.href === path && t.key !== "client");
   if (report) return `Reports / ${report.label}`;
   if (path === "/seo/approvals") return "Approvals / Website changes";
-  if (channelPage && /^\/(seo|ads|social)\/opportunities$/.test(path)) return `Approvals / ${channelPage.split(" / ").pop()}`;
+  if (channelPage && /^\/(ads|social)\/opportunities$/.test(path)) return `Approvals / ${channelPage.split(" / ").pop()}`;
   if (channelPage) return channelPage;
   const area = path.split("/")[1] ?? "";
   return AREA_NAMES[area] ?? (area ? area[0].toUpperCase() + area.slice(1).replace(/-/g, " ") : "Home");

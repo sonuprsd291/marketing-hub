@@ -15,7 +15,7 @@ test("a client's tabs follow the services the agency provides", () => {
 test("every page lands on the right tab", () => {
   const cases = {
     [`/clients/${id}`]: "overview", [`/clients/${id}/edit`]: "setup", "/alerts": "overview",
-    "/seo": "seo", "/seo/technical": "seo", "/seo/article-drafting": "seo", "/seo/approvals": "approvals", "/seo/opportunities": "approvals", "/seo/reports": "reports",
+    "/seo": "seo", "/seo/technical": "seo", "/seo/article-drafting": "seo", "/seo/approvals": "approvals", "/seo/opportunities": "seo", "/seo/reports": "reports",
     "/ads": "ads", "/ads/google": "ads", "/ads/opportunities": "approvals", "/ads/reports": "reports",
     "/social/calendar": "social", "/social/opportunities": "approvals",
     "/tasks": "tasks", "/tasks/abc": "tasks", "/tasks/report": "reports",

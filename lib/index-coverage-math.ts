@@ -15,7 +15,7 @@ export const REASONS = {
   crawled: { label: "Crawled, not indexed", advice: "Google read the page but chose not to index it, usually thin or similar content. Improve the content and add internal links from strong pages." },
   discovered: { label: "Found, not crawled yet", advice: "Google knows the address but has not crawled it. Add internal links and keep the sitemap fresh; large sites can wait weeks." },
   unknown: { label: "Unknown to Google", advice: "Google has never seen this address. Make sure the sitemap is submitted in Search Console and link to the page from other pages." },
-  bing_unknown: { label: "Not in Bing yet", advice: "Bing has no record of this address. Submit the sitemap in Bing Webmaster and send the URL to Bing (Technical SEO → Resubmit to Bing)." },
+  bing_unknown: { label: "Not in Bing yet", advice: "Bing has no record of this address. Submit the sitemap in Bing Webmaster and send the URL to Bing (SEO › Fix › Site problems → Resubmit to Bing)." },
   other: { label: "Other", advice: "See the Google status for details, then use URL Inspection in Search Console." },
   indexed: { label: "Indexed", advice: "In the search engine's index and can appear in search results." },
   indexed_warning: { label: "Indexed, with a warning", advice: "Indexed, but robots.txt blocks crawling or Google picked a different canonical. Check it." },

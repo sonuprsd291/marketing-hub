@@ -1,0 +1,78 @@
+/* SEO workflow: step bar on every SEO page (components/seo-flow.tsx) and the SEO overview (components/seo-home.tsx). */
+.seo-flow{margin:0 0 22px;border:1px solid #e3e8f2;border-radius:16px;background:#fff;box-shadow:0 1px 2px rgb(15 23 42 / .04)}
+.seo-flow-steps{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid #eef1f6;overflow-x:auto;scrollbar-width:none}
+.seo-flow-steps::-webkit-scrollbar{display:none}
+.seo-flow-home{flex:none;font-size:12.5px;font-weight:600;color:#475569;padding:6px 10px;border-radius:9px;text-decoration:none}
+.seo-flow-home:hover{background:#f1f5f9;color:#0f172a}
+.seo-flow-steps ol{display:flex;align-items:center;gap:4px;list-style:none;margin:0;padding:0}
+.seo-flow-steps li{display:flex;align-items:center;flex:none}
+.seo-flow-steps li+li::before{content:"";width:18px;height:1.5px;margin:0 4px;background:#d5dbe7}
+.seo-flow-step{display:inline-flex;align-items:center;gap:8px;padding:6px 12px 6px 6px;border-radius:999px;font-size:13px;font-weight:600;color:#475569;text-decoration:none;white-space:nowrap;transition:background .15s,color .15s}
+.seo-flow-step:hover{background:#f1f5f9;color:#0f172a}
+.seo-flow-num{display:grid;place-items:center;width:24px;height:24px;border-radius:999px;border:1.5px solid #cdd6e6;font-size:12px;font-weight:700;color:#64748b;background:#fff}
+.seo-flow-step.is-before .seo-flow-num{border-color:#93b4f5;color:#2563eb}
+.seo-flow-step[aria-current=step]{background:#2563eb;color:#fff}
+.seo-flow-step[aria-current=step] .seo-flow-num{background:#fff;border-color:#fff;color:#2563eb}
+.seo-flow-badge{border-radius:999px;background:#fbbf24;color:#0f172a;padding:0 6px;font-size:11px;font-weight:700}
+.seo-flow-sub{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:10px 16px}
+.seo-flow-text{flex:1 1 320px;margin:0;font-size:12.5px;line-height:1.45;color:#64748b}
+.seo-flow-text strong{color:#0f172a;font-weight:650}
+.seo-flow-tools{display:flex;flex-wrap:wrap;gap:6px;flex:1 1 100%;order:3}
+.seo-flow-tools a{padding:6px 12px;border:1px solid #e3e8f2;border-radius:999px;font-size:12.5px;font-weight:550;color:#334155;text-decoration:none;background:#fff}
+.seo-flow-tools a:hover{border-color:#bfd6fe;color:#1d4ed8}
+.seo-flow-tools a[aria-current=page]{background:#eff5ff;border-color:#2563eb;color:#1d4ed8}
+.seo-flow-next{display:inline-flex;align-items:center;gap:6px;flex:none;padding:7px 12px;border-radius:10px;font-size:12.5px;font-weight:650;color:#1d4ed8;background:#eff5ff;text-decoration:none}
+.seo-flow-next:hover{background:#dbe8ff}
+
+.seo-next{display:flex;flex-wrap:wrap;align-items:center;gap:14px 20px;padding:20px 22px;border-radius:18px;border:1px solid #bfd6fe;background:linear-gradient(135deg,#f5f8ff,#fff 60%)}
+.seo-next h2{margin:0;font-size:19px;font-weight:700;color:#0f172a;letter-spacing:-.01em}
+.seo-next p{margin:4px 0 0;font-size:13.5px;color:#475569}
+.seo-next-step{flex:none;padding:5px 11px;border-radius:999px;background:#2563eb;color:#fff;font-size:12px;font-weight:700}
+.seo-next .btn-primary{display:inline-flex;align-items:center;gap:6px}
+
+.seo-stage-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;list-style:none;margin:0;padding:0}
+@media (max-width:1280px){.seo-stage-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:860px){.seo-stage-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.seo-stage-grid{grid-template-columns:1fr}}
+.seo-stage{display:flex;flex-direction:column;padding:16px;border:1px solid #e3e8f2;border-radius:16px;background:#fff}
+.seo-stage.is-next{border-color:#2563eb;box-shadow:0 0 0 3px rgb(37 99 235 / .12)}
+.seo-stage-head{display:flex;align-items:center;gap:8px}
+.seo-stage-head h3{margin:0;font-size:15px;font-weight:700;color:#0f172a}
+.seo-stage-num{display:grid;place-items:center;width:24px;height:24px;border-radius:999px;background:#eef2f8;color:#475569;font-size:12px;font-weight:700}
+.seo-stage.is-next .seo-stage-num{background:#2563eb;color:#fff}
+.seo-stage-tone{margin-left:auto;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;white-space:nowrap;background:#f1f5f9;color:#64748b}
+.seo-stage.is-next .seo-stage-tone{background:#dbe8ff;color:#1d4ed8}
+.seo-stage.is-attention .seo-stage-tone{background:#fef3c7;color:#92400e}
+.seo-stage.is-ok .seo-stage-tone{background:#dcfce7;color:#166534}
+.seo-stage-text{margin:8px 0 0;font-size:12px;line-height:1.45;color:#64748b;min-height:3em}
+.seo-stage-value{margin-top:12px;font-size:28px;font-weight:700;color:#0f172a;line-height:1.1}
+.seo-stage.is-attention .seo-stage-value{color:#b45309}
+.seo-stage-caption{margin:4px 0 0;font-size:12px;line-height:1.45;color:#64748b}
+.seo-stage-tools{margin:auto 0 0;padding:12px 0 0;list-style:none;display:flex;flex-direction:column;gap:2px;border-top:1px solid #eef1f6;margin-top:14px}
+.seo-stage-tools a{display:flex;align-items:center;justify-content:space-between;padding:5px 2px;font-size:12.5px;font-weight:550;color:#1d4ed8;text-decoration:none}
+.seo-stage-tools a:hover{text-decoration:underline}
+
+/* Each tool's own "on this page" guide: one compact row, so it reads as part of the current step, not a second workflow. */
+.seo-steps{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.seo-steps-label{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#94a3b8}
+.seo-steps ol{display:flex!important;flex-wrap:wrap;gap:6px!important}
+.seo-steps .seo-step>a,.seo-steps .seo-step>div{padding:5px 11px 5px 5px!important;border-radius:999px!important;align-items:center!important;gap:7px!important;height:auto!important}
+.seo-steps .seo-step-num{width:20px;height:20px;font-size:10.5px}
+.seo-steps .seo-step-title{font-size:12.5px;font-weight:600}
+.seo-steps .seo-step-text{display:none}
+.seo-steps .seo-step.is-now>a,.seo-steps .seo-step.is-now>div{box-shadow:none!important}
+
+@media (max-width:1023px){
+  .seo-flow{margin-bottom:16px;border-radius:14px}
+  .seo-flow-steps{padding:8px}
+  .seo-flow-home{display:none}
+  .seo-flow-sub{flex-wrap:nowrap;padding:8px;gap:8px}
+  .seo-flow-text{display:none}
+  .seo-flow-tools{flex:1 1 auto;order:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .seo-flow-tools::-webkit-scrollbar{display:none}
+  .seo-flow-tools a{white-space:nowrap}
+  .seo-flow-sub:not(:has(.seo-flow-tools)) .seo-flow-next{margin-left:auto}
+  .seo-steps ol{flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none;max-width:100%}
+  .seo-steps li{flex:none}
+}
+.seo-stage-grid+.this-week{margin-top:20px}

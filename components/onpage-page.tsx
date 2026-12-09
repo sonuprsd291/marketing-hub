@@ -10,6 +10,7 @@ import { websiteTypeLabel } from "@/lib/website-type";
 import { PageHeader, Card, Badge, Empty, Flash, Field } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { OnpageLog } from "@/components/onpage";
+import { SeoDigest } from "@/components/seo-digest";
 import { checkWpPlugin, proposeManualChange, sendPrNow } from "@/app/(app)/onpage/actions";
 
 const FILTERS: { key: string; label: string; statuses: SeoChange["status"][] }[] = [
@@ -37,8 +38,16 @@ export async function OnpageChanges({ searchParams }: { searchParams: SP }) {
       <PageHeader title="History & results" description={`${client ? `${client.name} · ` : ""}Every website change: what was there before, what replaced it, how it went live, whether it is verified, and its clicks 28 days later. Every live change can be rolled back.`}
         actions={<Link href={`/inbox?tab=website${client ? `&client=${client.id}` : ""}`} className="btn btn-primary">To approve</Link>} />
       <Flash sp={sp} />
+      <div className="mb-3 flex flex-wrap gap-2">
+        {FILTERS.map((f) => <Link key={f.key} href={`/seo/changes?${new URLSearchParams({ ...(client ? { client: client.id } : {}), status: f.key })}`} className={`btn btn-sm ${f.key === filter.key ? "btn-primary" : ""}`}>{f.label}</Link>)}
+      </div>
+      <Card>
+        {!rows.length ? <Empty title="No changes here">Send fixes from Site problems or Titles &amp; descriptions (step 2), or add one by hand below. They wait in Approvals until you approve them.</Empty> : <OnpageLog rows={rows} back={back} showClient={!client} names={nameMap} />}
+      </Card>
+      <div className="mt-6"><SeoDigest clientId={client?.id} /></div>
+      {client && <h2 className="mb-3 mt-8 text-base font-semibold text-slate-900">How changes reach the site</h2>}
       {client && (
-        <div className="mb-6 grid gap-4 lg:grid-cols-3">
+        <div className="grid gap-4 lg:grid-cols-3">
           <Card title="Website route">
             <p className="text-sm">{websiteTypeLabel(client.websiteType) ?? "Website type not set"}</p>
             <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
@@ -76,12 +85,6 @@ export async function OnpageChanges({ searchParams }: { searchParams: SP }) {
           </Card>
         </div>
       )}
-      <div className="mb-3 flex flex-wrap gap-2">
-        {FILTERS.map((f) => <Link key={f.key} href={`/seo/changes?${new URLSearchParams({ ...(client ? { client: client.id } : {}), status: f.key })}`} className={`btn btn-sm ${f.key === filter.key ? "btn-primary" : ""}`}>{f.label}</Link>)}
-      </div>
-      <Card>
-        {!rows.length ? <Empty title="No changes here">Send fixes from Technical (Google &amp; Bing) or the CTR rewriter, or add one by hand. They wait in Approvals until you approve them.</Empty> : <OnpageLog rows={rows} back={back} showClient={!client} names={nameMap} />}
-      </Card>
     </>
   );
 }

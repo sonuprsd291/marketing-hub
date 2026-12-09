@@ -1,21 +1,13 @@
-import Link from "@/components/client-link";
+import { redirect } from "next/navigation";
 import { ArticleWorkspace } from "@/components/article-workspace";
-import { ChannelWorkbench } from "@/components/channel-workbench";
 import { selectedClientId, type SP } from "@/lib/queries";
 
-/** SEO > Content: new articles and refreshes of existing pages in one place. */
+/** SEO > Create > New articles. Improving existing pages is its own page in the Fix step; old ?tab=refresh links go there. */
 export async function ContentHub({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
-  const tab = sp.tab === "refresh" ? "refresh" : "articles";
-  const client = await selectedClientId(sp);
-  const href = (t: string) => `/seo/content?${new URLSearchParams({ ...(client ? { client } : {}), tab: t })}`;
-  return (
-    <>
-      <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Content">
-        <Link href={href("articles")} role="tab" aria-selected={tab === "articles"} className={`btn btn-sm ${tab === "articles" ? "btn-primary" : ""}`}>New articles</Link>
-        <Link href={href("refresh")} role="tab" aria-selected={tab === "refresh"} className={`btn btn-sm ${tab === "refresh" ? "btn-primary" : ""}`}>Improve existing pages</Link>
-      </div>
-      {tab === "articles" ? <ArticleWorkspace searchParams={searchParams} /> : <ChannelWorkbench channel="seo" mode="content-refresh" searchParams={searchParams} />}
-    </>
-  );
+  if (sp.tab === "refresh") {
+    const client = await selectedClientId(sp);
+    redirect(`/seo/content-refresh${client ? `?client=${client}` : ""}`);
+  }
+  return <ArticleWorkspace searchParams={searchParams} />;
 }
