@@ -11,7 +11,7 @@ import { scopeForChange, hasScope } from "../shopify-scopes";
 import { cleanValue, changeKey, pickRoute, ROUTE_LABEL, type RouteContext, FIELDS } from "./fields";
 import { extractField, isLive, imageKey, norm } from "./verify";
 import { readTarball, locate, applyEdit, type Edit } from "./code-edit";
-import { parsePlan, pluginPayload, type PageStructure } from "./blocks";
+import { parsePlan, pluginPayload, rebasePlan, type PageStructure } from "./blocks";
 import { getRepo, repoClient } from "./repos";
 
 const OPEN: SeoChange["status"][] = ["draft", "approved", "queued", "manual", "failed"];
@@ -240,9 +240,18 @@ async function applyWordpress(c: Client, ch: SeoChange, value: string) {
   if (ch.field === "content" && !plan) throw new Error("This draft replaces the whole page, which would drop its images, buttons and layout. Run the content refresh again so it edits the text blocks only.");
   const need = ch.field === "h1" ? "1.2.0" : plan ? "1.3.0" : null;
   if (need) await needPlugin(conn, need);
-  const out = plan
-    ? await wordpressFor(conn).dbsApply({ url: ch.url, field: "content_blocks", value: pluginPayload(plan), target: {} })
-    : await wordpressFor(conn).dbsApply({ url: ch.url, field: ch.field, value, target: ch.target });
+  const wp = wordpressFor(conn);
+  // The page may have been saved since the draft was written (an editor, a plugin, another change going live).
+  // Carry the draft over when the blocks it edits are untouched; otherwise say which parts changed.
+  let rebased = plan;
+  if (plan) {
+    const r = rebasePlan(plan, await wp.dbsStructure(ch.url));
+    if ("reason" in r) throw new Error(r.reason);
+    rebased = r.plan;
+  }
+  const out = rebased
+    ? await wp.dbsApply({ url: ch.url, field: "content_blocks", value: pluginPayload(rebased), target: {} })
+    : await wp.dbsApply({ url: ch.url, field: ch.field, value, target: ch.target });
   return { provider: "wordpress", before: out.before, object: out.object, engine: out.engine };
 }
 
