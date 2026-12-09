@@ -23,7 +23,6 @@ generates content tasks and publishes posts on schedule. You approve; it does th
 | Job | When | Does |
 |---|---|---|
 | `daily` | 07:00 | Sync GSC, GA4, Meta Ads, Google Ads for every active client → run alert checks → email you the digest |
-| `evening` | 19:00 | Daily log check: emails people whose repeating work due today isn't logged, plus a team summary (incl. work missed 2+ days in a row) to owners and admins |
 | `publish` | every 15 min | Publish approved posts whose time has come |
 | `editorial` | every 15 min | Generate planned articles, deliver scheduled website drafts, weekly CTR suggestions (never publishes live) |
 | `weekly` | Mon 09:00 | Weekly report per client (auto-sent or queued for approval) + new SEO content tasks |

@@ -1,11 +1,11 @@
 import Link from "@/components/client-link";
-import { and, desc, eq, gte, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
-import { BarChart3, CalendarCheck } from "lucide-react";
-import { db, tasks, taskLogs, clients } from "@/lib/db";
+import { and, desc, eq, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { BarChart3, NotebookPen } from "lucide-react";
+import { db, tasks, clients } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
-import { teamMembers, memberName, taskToday, taskClients, workSnapshot, savedTaskTypes, doneIn } from "@/lib/tasks";
-import { OPEN_STATUSES, TASK_SERVICES, DUE_FILTERS, dueFilterOf, taskLinks, serviceLabel, isOverdue, taskOrder, fmtMinutes, monthRange, recurrenceLabel } from "@/lib/task-rules";
+import { teamMembers, memberName, taskToday, taskClients, savedTaskTypes, doneIn } from "@/lib/tasks";
+import { OPEN_STATUSES, TASK_SERVICES, DUE_FILTERS, dueFilterOf, serviceLabel, isOverdue, taskOrder, monthRange, recurrenceLabel } from "@/lib/task-rules";
 import { shift, prettyDate } from "@/lib/dates";
 import { PageHeader, Card, Table, Empty, Flash, Tabs } from "@/components/ui";
 import { Select } from "@/components/select";
@@ -44,7 +44,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
   const dueWhere = due === "overdue" ? lt(tasks.dueDate, today) : due === "today" ? eq(tasks.dueDate, today) : due === "week" ? sql`${tasks.dueDate} between ${today} and ${weekEnd}` : due === "nodate" ? isNull(tasks.dueDate) : undefined;
   // "Done this month" goes by the day the work was done, not the day it was closed.
   const doneThisMonth = doneIn(month);
-  const [rows, members, clientList, [stats], [hours], savedTypes] = await Promise.all([
+  const [rows, members, clientList, [stats], savedTypes] = await Promise.all([
     db.select({ t: tasks, clientName: clients.name, clientGroup: clients.clientGroup }).from(tasks).leftJoin(clients, eq(tasks.clientId, clients.id))
       .where(and(...scope, dueWhere, view === "board" ? or(inArray(tasks.status, OPEN_STATUSES), doneThisMonth) : inArray(tasks.status, OPEN_STATUSES)))
       .orderBy(desc(tasks.completedAt), desc(tasks.createdAt)).limit(500),
@@ -55,29 +55,26 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
       overdue: sql<number>`count(*) filter (where ${inArray(tasks.status, OPEN_STATUSES)} and ${lt(tasks.dueDate, today)})::int`,
       done: sql<number>`count(*) filter (where ${doneThisMonth})::int`,
     }).from(tasks).where(and(...scope)),
-    db.select({ m: sql<number>`coalesce(sum(${taskLogs.minutes}),0)::int` }).from(taskLogs).innerJoin(tasks, eq(taskLogs.taskId, tasks.id))
-      .where(and(...scope, inArray(taskLogs.kind, ["time", "work"]), gte(taskLogs.day, month.start))),
     savedTaskTypes(),
   ]);
   const people = members.filter((m) => m.active).map((m) => ({ id: m.id, name: memberName(m) }));
   const nameOf = new Map(members.map((m) => [m.id, memberName(m)]));
   const open = rows.filter((r) => r.t.status !== "done").sort((a, b) => taskOrder(a.t, b.t));
   const finished = rows.filter((r) => r.t.status === "done").slice(0, 30);
-  const snap = view === "board" ? await workSnapshot(open.map((r) => r.t.id), today) : new Map();
   const reportHref = `/tasks/report?${new URLSearchParams({ client: client?.id ?? "" })}`;
 
   const boardTasks: BoardTask[] = [...open, ...finished].map(({ t, clientName }) => {
-    const late = isOverdue(t, today), s = snap.get(t.id), repeats = recurrenceLabel(t);
+    const late = isOverdue(t, today), repeats = recurrenceLabel(t);
     return {
       id: t.id, title: t.title, client: clientName, service: serviceLabel(t.service), priority: t.priority, status: t.status,
       due: t.dueDate, late, assignee: t.assigneeId ? nameOf.get(t.assigneeId) ?? "Former member" : "Unassigned",
       dueLabel: t.status === "done" ? `Done ${prettyDate(t.workDate ?? t.completedAt).split(",")[0]}` : t.dueDate ? `${late ? "Overdue · " : repeats && t.dueDate !== today ? "Next " : "Due "}${t.dueDate === today ? "today" : prettyDate(t.dueDate)}` : "No due date",
-      repeats, target: t.target, loggedToday: !!s?.loggedToday, daysThisMonth: s?.daysThisMonth ?? 0, hasLink: taskLinks(t).length > 0 || !!s?.hasLink,
+      repeats, target: t.target,
     };
   });
 
   return <>
-    <PageHeader title="Tasks" actions={<><Link href={`/tasks/daily?${new URLSearchParams({ client: client?.id ?? "" })}`} className="btn"><CalendarCheck size={14} /> Daily logs</Link><Link href={reportHref} className="btn"><BarChart3 size={14} /> Work report</Link></>} />
+    <PageHeader title="Tasks" actions={<><Link href="/worklog" className="btn"><NotebookPen size={14} /> Work log</Link><Link href={reportHref} className="btn"><BarChart3 size={14} /> Work report</Link></>} />
     <Flash sp={sp} />
 
     <Can permission="edit_content">
@@ -104,7 +101,6 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
         <Link href={href({ show: "" })}><strong>{stats.open}</strong> open</Link>
         <Link href={href({ show: "overdue" })} className={stats.overdue ? "is-bad" : ""}><strong>{stats.overdue}</strong> overdue</Link>
         <Link href={reportHref} className="is-good"><strong>{stats.done}</strong> done in {month.label.split(" ")[0]}</Link>
-        <Link href={reportHref}><strong>{fmtMinutes(hours.m)}</strong> logged</Link>
       </p>
     </div>
 
@@ -115,8 +111,8 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
 
     {view === "board" ? (
       boardTasks.length
-        ? <TaskBoard columns={BOARD_COLUMNS} tasks={boardTasks} back={here} today={today} showClient={!client} />
-        : <Card><Empty title={filtered ? "No tasks match" : "No tasks yet"}>{filtered ? "Clear the filter to see everything." : "Type a task above and press Add. Set Repeats for daily work like link building."}</Empty></Card>
+        ? <TaskBoard columns={BOARD_COLUMNS} tasks={boardTasks} back={here} showClient={!client} />
+        : <Card><Empty title={filtered ? "No tasks match" : "No tasks yet"}>{filtered ? "Clear the filter to see everything." : "Type a task above and press Add. Set Repeats for work that comes back, like weekly posts."}</Empty></Card>
     ) : (
       <Card padded={false}>
         {open.length ? (
@@ -130,7 +126,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
                 <td className="whitespace-nowrap text-xs">{t.assigneeId ? nameOf.get(t.assigneeId) : "Unassigned"}</td>
                 <td className={`whitespace-nowrap text-xs ${late ? "font-semibold text-rose-600" : "text-slate-500"}`}>{t.dueDate ? (t.dueDate === today ? "Today" : prettyDate(t.dueDate)) : "—"}</td>
                 <td className="whitespace-nowrap text-xs text-slate-500">{recurrenceLabel(t) ?? "—"}</td>
-                <td><StatusSelect id={t.id} status={t.status} back={here} action={setTaskStatus} repeating={t.recurrence !== "none"} /></td>
+                <td><StatusSelect id={t.id} status={t.status} back={here} action={setTaskStatus} /></td>
               </tr>;
             })}
           </Table>

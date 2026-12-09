@@ -1,16 +1,16 @@
 "use client";
 import { useState, useTransition } from "react";
-import { Check, Repeat, PenLine, X } from "lucide-react";
+import { Repeat } from "lucide-react";
 import Link from "./client-link";
 import { useAllowed } from "./permissions";
-import { NextStepButton, WorkForm } from "./task-widgets";
-import { setTaskStatus, moveTask, addWork } from "@/app/(app)/tasks/actions";
+import { NextStepButton } from "./task-widgets";
+import { setTaskStatus, moveTask } from "@/app/(app)/tasks/actions";
 
 export type BoardTask = {
   id: string; title: string; client: string | null; service: string; priority: string; status: string;
   due: string | null; dueLabel: string; late: boolean; assignee: string;
   /** "Every day", "Weekdays", "Mon, Thu"… for repeating tasks. */
-  repeats: string | null; target: number | null; loggedToday: boolean; daysThisMonth: number; hasLink: boolean;
+  repeats: string | null; target: number | null;
 };
 /** A column shows one or more statuses; dropping a card gives it the first. "Waiting" holds internal review and waiting on client. */
 export type Column = { key: string; label: string; statuses: string[] };
@@ -22,18 +22,17 @@ export const BOARD_COLUMNS: Column[] = [
 ];
 const PRIORITY_CLASS: Record<string, string> = { urgent: "is-urgent", high: "is-high" };
 
-/** Kanban board: drag a card between columns (or use its dropdown). Repeating tasks log the day's work right on the card. */
-export function TaskBoard({ columns, tasks, back, today, showClient }: { columns: Column[]; tasks: BoardTask[]; back: string; today: string; showClient: boolean }) {
+/** Kanban board: drag a card between columns, or press the card's next-step button. Repeating tasks have "Mark done", which moves them to their next day. */
+export function TaskBoard({ columns, tasks, back, showClient }: { columns: Column[]; tasks: BoardTask[]; back: string; showClient: boolean }) {
   const canEdit = useAllowed("edit_content");
   const [moved, setMoved] = useState<Record<string, string>>({});
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [logging, setLogging] = useState<string | null>(null);
   const [, start] = useTransition();
   // Fresh data from the server wins over optimistic moves (state derived during render, not in an effect).
   const [seen, setSeen] = useState(tasks);
-  if (seen !== tasks) { setSeen(tasks); setMoved({}); setLogging(null); }
+  if (seen !== tasks) { setSeen(tasks); setMoved({}); }
 
   const drop = (id: string, status: string) => {
     setDragging(null); setOver(null);
@@ -73,14 +72,9 @@ export function TaskBoard({ columns, tasks, back, today, showClient }: { columns
                 <span className={t.late ? "font-semibold text-rose-600" : "text-slate-500"}>{t.dueLabel}</span>
                 <span className="truncate text-slate-500">{t.assignee}</span>
               </div>
-              {t.repeats ? (moved[t.id] ?? t.status) !== "done" && <div className="task-card-actions">
-                {t.loggedToday
-                  ? <span className="task-logged"><Check size={13} aria-hidden="true" />Logged today{t.daysThisMonth > 1 ? ` · ${t.daysThisMonth} days this month` : ""}</span>
-                  : canEdit && <button type="button" className={`task-next${logging === t.id ? " is-open" : ""}`} onClick={() => setLogging(logging === t.id ? null : t.id)}>{logging === t.id ? <X size={13} aria-hidden="true" /> : <PenLine size={13} aria-hidden="true" />}{logging === t.id ? "Cancel" : "Log today's work"}</button>}
-              </div> : (moved[t.id] ?? t.status) !== "done" && <div className="task-card-actions">
-                <NextStepButton id={t.id} status={moved[t.id] ?? t.status} back={back} action={setTaskStatus} />
+              {(moved[t.id] ?? t.status) !== "done" && <div className="task-card-actions">
+                <NextStepButton id={t.id} status={moved[t.id] ?? t.status} back={back} action={setTaskStatus} repeating={!!t.repeats} />
               </div>}
-              {t.repeats && !t.loggedToday && logging === t.id && <div className="task-card-log"><WorkForm id={t.id} back={back} today={today} action={addWork} compact repeating target={t.target} autoFocus /></div>}
             </article>) : <p className="task-column-empty">{dragging ? "Drop here" : "Nothing here"}</p>}
           </div>
         </section>;

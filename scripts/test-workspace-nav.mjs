@@ -63,3 +63,9 @@ test("old website-approval links land on the Approvals page, keeping client and 
   assert.equal(websiteApprovalsRedirect({}), "/inbox?tab=website");
   assert.equal(websiteApprovalsRedirect({ client: "c1", ok: "Saved", tab: "x" }), "/inbox?client=c1&ok=Saved&tab=website");
 });
+
+test("the work log is a team page with its own name", async () => {
+  const { breadcrumbName } = await import("../lib/workspace-nav.ts");
+  assert.equal(showsWorkspaceBar("/worklog"), false);
+  assert.equal(breadcrumbName("/worklog", null), "Work log");
+});

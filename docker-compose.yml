@@ -42,7 +42,6 @@ services:
       "0 7 * * *    curl -fsS -H \"Authorization: Bearer $$CRON_SECRET\" http://app:3000/api/cron/daily"
       "*/15 * * * * curl -fsS -H \"Authorization: Bearer $$CRON_SECRET\" http://app:3000/api/cron/publish"
       "*/15 * * * * curl -fsS --max-time 290 -H \"Authorization: Bearer $$CRON_SECRET\" http://app:3000/api/cron/editorial"
-      "0 19 * * *   curl -fsS -H \"Authorization: Bearer $$CRON_SECRET\" http://app:3000/api/cron/evening"
       "0 9 * * 1    curl -fsS -H \"Authorization: Bearer $$CRON_SECRET\" http://app:3000/api/cron/weekly"
       "0 9 1 * *    curl -fsS -H \"Authorization: Bearer $$CRON_SECRET\" http://app:3000/api/cron/monthly"
       > /etc/crontabs/root && crond -f -l 8'
