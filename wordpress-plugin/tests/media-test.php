@@ -68,4 +68,35 @@ $bad = $meta; $bad['sizes'] = array('x' => array('file' => '../../../evil.jpg', 
 list($r2) = dbs_seo_restore_files($src, "$dir/Other.jpg", $bad, $base);
 check(!file_exists(dirname($base) . '/evil.jpg') && !file_exists("$base/evil.jpg"), 'tampered size path cannot escape: basename only, stays in the folder');
 
+// Where each missing image is used.
+check(dbs_seo_media_stem('WhatsApp-Image-2024-09-27-at-4.41.59-PM-scaled.jpeg') === 'WhatsApp-Image-2024-09-27-at-4.41.59-PM', 'stem drops extension and -scaled');
+check(dbs_seo_media_in_text('<img src="/wp-content/uploads/2024/09/gradient-300x200.png">', 9, 'gradient'), 'a resized copy in content counts');
+check(dbs_seo_media_in_text('"url":"https:\/\/x.com\/wp-content\/uploads\/gradient.png"', 9, 'gradient'), 'escaped Elementor URL counts');
+check(!dbs_seo_media_in_text('<img src="/uploads/gradient-2.png"> <img src="/uploads/old-gradient.png">', 9, 'gradient'), 'a different image with a similar name does not count');
+check(dbs_seo_media_in_text('<img class="wp-image-12">', 12, 'zzz') && !dbs_seo_media_in_text('<img class="wp-image-123">', 12, 'zzz'), 'wp-image-ID matches that ID only');
+
+function get_post_status($id) { return $id === 50 ? 'draft' : 'publish'; }
+class Fake_DB {
+	public $posts = 'wp_posts', $postmeta = 'wp_postmeta';
+	function esc_like($s) { return addcslashes($s, '_%\\'); }
+	function prepare($sql, $args) { return $sql; }
+	function get_results($sql) {
+		$o = function ($pid, $v) { return (object) array('post_id' => $pid, 'meta_value' => $v, 'pid' => $pid, 'body' => $v); };
+		if (strpos($sql, "'_thumbnail_id'") !== false) return array($o(10, '7'));
+		if (strpos($sql, "'_product_image_gallery'") !== false) return array($o(11, '3,8,7'));
+		if (strpos($sql, "'_elementor_data'") !== false) return array($o(12, '[{"url":"https:\/\/x.com\/up\/squere-03-1024x910.png"}]'));
+		return array($o(13, '<p><img src="/up/gradient.png" class="wp-image-8"></p>'), $o(10, '<img src="/up/squere-03.png">'));
+	}
+}
+$wpdb = new Fake_DB();
+$used = dbs_seo_media_usage(array(
+	array('id' => 7, 'file' => 'squere-03.png', 'post' => null),
+	array('id' => 8, 'file' => 'gradient.png', 'post' => array('id' => 50)),
+	array('id' => 9, 'file' => 'unused.png', 'post' => array('id' => 13)),
+));
+check($used[7] === array(10, 11, 12), 'featured image, gallery and Elementor uses, each page once');
+check($used[8] === array(11, 13), 'draft parent left out; gallery and content found');
+check($used[9] === array(13), 'published parent is listed even when the content does not name the file');
+check(dbs_seo_media_usage(array()) === array(), 'no images: no queries');
+
 exit($fail ? 1 : 0);

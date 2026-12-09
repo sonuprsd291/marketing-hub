@@ -294,7 +294,8 @@ export const indexStatus = pgTable(
     clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
     url: text("url").notNull(),
     inSitemap: boolean("in_sitemap").notNull().default(true),
-    sitemap: text("sitemap").notNull().default(""), // the sitemap file that lists it
+    sitemap: text("sitemap").notNull().default(""), // the first sitemap file that lists it
+    sitemaps: text("sitemaps").array().notNull().default([]), // every sitemap file that lists it
     state: text("state").notNull().default("unchecked"), // indexed | not_indexed | unchecked | error
     reason: text("reason").notNull().default(""),
     verdict: text("verdict").notNull().default(""),

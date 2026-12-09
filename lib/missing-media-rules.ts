@@ -20,3 +20,14 @@ export function replacementProblem(f: { size: number; type: string; name: string
 
 /** Biggest size the image was used at, so the replacement is made at least that large. */
 export const neededSize = (m: { width: number; height: number }) => (m.width && m.height ? `${m.width} × ${m.height} px or larger` : "Any size");
+
+/** The page's address without the domain, for showing which page it is ("/" for the home page). */
+export function pagePath(url: string): string {
+  try { const u = new URL(url); return decodeURIComponent(u.pathname + u.search) || "/"; } catch { return url; }
+}
+
+/** Images shown on the most pages first, then unused ones; null "uses" (older plugin) keeps its place after them. */
+export function byUse<T extends { uses?: number }>(items: T[]): T[] {
+  const rank = (m: T) => (m.uses === undefined ? -1 : m.uses);
+  return items.map((m, i) => ({ m, i })).sort((a, b) => rank(b.m) - rank(a.m) || a.i - b.i).map((x) => x.m);
+}

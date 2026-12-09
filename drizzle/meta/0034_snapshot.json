@@ -1,5 +1,5 @@
 {
-  "id": "40f7aa20-6716-4235-92bc-549b11b321f7",
+  "id": "3252b16c-b837-49aa-b719-cabc0586440a",
   "prevId": "1cbfb5a9-0536-4cda-b56f-d05d8998abcf",
   "version": "7",
   "dialect": "postgresql",
@@ -1895,6 +1895,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "''"
+        },
+        "sitemaps": {
+          "name": "sitemaps",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
         },
         "state": {
           "name": "state",
@@ -4080,88 +4087,6 @@
           "columns": [
             "keyword_id",
             "date"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.serp_results": {
-      "name": "serp_results",
-      "schema": "",
-      "columns": {
-        "keyword_id": {
-          "name": "keyword_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "date": {
-          "name": "date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "domain": {
-          "name": "domain",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "url": {
-          "name": "url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "serp_results_date": {
-          "name": "serp_results_date",
-          "columns": [
-            {
-              "expression": "date",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "serp_results_keyword_id_rank_keywords_id_fk": {
-          "name": "serp_results_keyword_id_rank_keywords_id_fk",
-          "tableFrom": "serp_results",
-          "tableTo": "rank_keywords",
-          "columnsFrom": [
-            "keyword_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "serp_results_keyword_id_date_domain_pk": {
-          "name": "serp_results_keyword_id_date_domain_pk",
-          "columns": [
-            "keyword_id",
-            "date",
-            "domain"
           ]
         }
       },

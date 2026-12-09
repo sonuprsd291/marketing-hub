@@ -1,7 +1,7 @@
 import { jsonFetch } from "./http";
 import { assertPublicUrl } from "../safe-fetch";
 
-export type MissingMedia = { id: number; url: string; file: string; width: number; height: number; mime: string; missing: string[]; allMissing: boolean; title: string; alt: string; post: { id: number; title: string; url: string } | null };
+export type MissingMedia = { id: number; url: string; file: string; width: number; height: number; mime: string; missing: string[]; allMissing: boolean; title: string; alt: string; post: { id: number; title: string; url: string } | null; /** Published pages showing it (plugin 1.6+), up to 5, and how many in all. */ pages?: { id: number; title: string; url: string }[]; uses?: number };
 
 export type WpCreds = { siteUrl: string; username: string; appPassword: string };
 
