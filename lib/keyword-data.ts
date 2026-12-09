@@ -2,11 +2,11 @@ import "server-only";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db, clients, rankKeywords, keywordStats, keywordVolumes, serpRanks, apiSpend, settings, type Client } from "./db";
 import { googleKeywordVolumes } from "./integrations/google";
-import { dataforseoPostSerp, dataforseoReady, dataforseoSerpResult, type DfsLogin } from "./integrations/dataforseo";
+import { dataforseoPostSerp, dataforseoReady, dataforseoSerpResult, dataforseoVolumes, type DfsLogin } from "./integrations/dataforseo";
 import { getKeywordDataConfig } from "./keyword-data-config";
 import { normKeyword } from "./rank-math";
 import { today } from "./dates";
-import { LANGUAGES, parseVolumes, staleKeywords, checksAllowed, serpTag, parseSerpTag, sitePosition, dataforseoReady as dfsConfigured, monthKey, type KeywordDataConfig, type Volume } from "./keyword-data-math";
+import { LANGUAGES, parseVolumes, parseDfsVolumes, dfsKeywordOk, plannerRefused, VOLUME_PRICE_PER_REQUEST_USD, staleKeywords, checksAllowed, serpTag, parseSerpTag, sitePosition, dataforseoReady as dfsConfigured, monthKey, type KeywordDataConfig, type Volume } from "./keyword-data-math";
 
 const DFS = "dataforseo";
 const login = (c: KeywordDataConfig): DfsLogin => ({ login: c.dataforseoLogin, password: c.dataforseoPassword });
@@ -22,25 +22,48 @@ async function wantedKeywords(clientId: string) {
   return [...tracked.map((r) => r.k), ...queries.map((r) => normKeyword(r.q))].filter((k) => k.length >= 2 && k.length <= 80 && k.split(" ").length <= 10);
 }
 
-/** Fills in monthly searches for keywords that have none or are 4+ weeks old. Null = no Google Ads account to ask. */
+/** Google's own refusal, explained: what to fix, and whether DataForSEO can stand in. */
+const plannerHelp = (account: string) =>
+  `Google Ads won't give search volumes for account ${account}. Google only allows Keyword Planner with Basic or Standard API access (set in Google Cloud Console for the Hub's Cloud project); Explorer access isn't enough. Or connect DataForSEO in Settings → Connections → Keyword data to get volumes from there instead (about $0.08 per 1,000 keywords).`;
+
+/**
+ * Fills in monthly searches for keywords that have none or are 4+ weeks old.
+ * Google Ads Keyword Planner first (free). DataForSEO when Google refuses, or when no Ads account is set and DataForSEO is connected (within the monthly limit).
+ * Null = no source to ask.
+ */
 export async function refreshVolumes(c: Pick<Client, "id" | "googleAdsCustomerId">, only?: string[]) {
   const cfg = await getKeywordDataConfig();
-  const account = cfg.plannerCustomerId || c.googleAdsCustomerId?.replace(/\D/g, "");
-  if (!account) return null;
+  const account = cfg.plannerCustomerId || c.googleAdsCustomerId?.replace(/\D/g, "") || "";
+  const dfsOn = dfsConfigured(cfg);
+  if (!account && !dfsOn) return null;
   const wanted = only ?? await wantedKeywords(c.id);
   if (!wanted.length) return "0 keywords";
   const saved = await db.select({ keyword: keywordVolumes.keyword, updatedAt: keywordVolumes.updatedAt }).from(keywordVolumes).where(and(eq(keywordVolumes.clientId, c.id), inArray(keywordVolumes.keyword, wanted)));
   const stale = staleKeywords(wanted, saved, new Date());
   if (!stale.length) return "search volumes up to date";
-  const results = await googleKeywordVolumes(account, stale, cfg.locationCode, LANGUAGES[cfg.languageCode]?.googleId ?? 1000);
-  const rows = parseVolumes(results, stale, normKeyword).map((v) => ({ clientId: c.id, ...v, updatedAt: new Date() }));
-  for (let i = 0; i < rows.length; i += 500) {
-    await db.insert(keywordVolumes).values(rows.slice(i, i + 500)).onConflictDoUpdate({
+  let rows: Volume[] | null = null, source = "Google Ads";
+  if (account) {
+    try { rows = parseVolumes(await googleKeywordVolumes(account, stale, cfg.locationCode, LANGUAGES[cfg.languageCode]?.googleId ?? 1000), stale, normKeyword); }
+    catch (e) { if (!plannerRefused(e)) throw e; if (!dfsOn) throw new Error(plannerHelp(account)); }
+  }
+  if (!rows) {
+    const spent = await spentThisMonth();
+    const estimate = Math.ceil(stale.length / 1000) * VOLUME_PRICE_PER_REQUEST_USD;
+    if (spent.costUsd + estimate > cfg.monthlyCapUsd) throw new Error(`Monthly DataForSEO limit of $${cfg.monthlyCapUsd} reached ($${spent.costUsd.toFixed(2)} spent), so search volumes wait until next month or a higher limit.`);
+    const ok = stale.filter(dfsKeywordOk);
+    const r = ok.length ? await dataforseoVolumes(login(cfg), ok, cfg) : { results: [], cost: 0 };
+    await addSpend(r.cost, 0);
+    rows = parseDfsVolumes(r.results, stale, normKeyword);
+    source = "DataForSEO";
+  }
+  const values = rows.map((v) => ({ clientId: c.id, ...v, updatedAt: new Date() }));
+  for (let i = 0; i < values.length; i += 500) {
+    await db.insert(keywordVolumes).values(values.slice(i, i + 500)).onConflictDoUpdate({
       target: [keywordVolumes.clientId, keywordVolumes.keyword],
       set: { searches: sql`excluded.searches`, competition: sql`excluded.competition`, competitionIndex: sql`excluded.competition_index`, lowBid: sql`excluded.low_bid`, highBid: sql`excluded.high_bid`, trend: sql`excluded.trend`, updatedAt: sql`excluded.updated_at` },
     });
   }
-  return `${rows.length} search volume${rows.length === 1 ? "" : "s"} updated`;
+  return `${values.length} search volume${values.length === 1 ? "" : "s"} updated from ${source}${source === "DataForSEO" && account ? " (Google Ads refused Keyword Planner)" : ""}`;
 }
 
 export async function volumesFor(clientId: string, keywords: string[]): Promise<Map<string, Volume>> {

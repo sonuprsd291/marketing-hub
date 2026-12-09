@@ -114,3 +114,20 @@ test("live checks are opt-in, owner/admin only, and secrets stay encrypted", () 
   assert.match(job, /if \(!c\.serpTracking \|\| !dfsConfigured\(cfg\)\) return null/);
   assert.match(job, /checksAllowed\(/);
 });
+
+test("DataForSEO volumes map like Keyword Planner's; bad keywords are filtered before sending", async () => {
+  const { parseDfsVolumes, dfsKeywordOk, plannerRefused } = await import("../lib/keyword-data-math.ts");
+  const out = parseDfsVolumes([
+    { keyword: "Water In Carton", search_volume: 1900, competition: "HIGH", competition_index: 80, low_top_of_page_bid: 0.114, high_top_of_page_bid: 2.5, monthly_searches: [{ year: 2026, month: 11, search_volume: 200 }, { year: 2025, month: 12, search_volume: 100 }] },
+    { keyword: "rare", search_volume: null, competition: null },
+  ], ["water in carton", "rare", "missing"], normKeyword);
+  assert.deepEqual(out[0], { keyword: "water in carton", searches: 1900, competition: "high", competitionIndex: 80, lowBid: 0.11, highBid: 2.5, trend: [100, 200] });
+  assert.equal(out[1].searches, null);
+  assert.equal(out[2].searches, null);
+  assert.equal(dfsKeywordOk("water in carton"), true);
+  assert.equal(dfsKeywordOk("price? (india)"), false);
+  assert.equal(dfsKeywordOk("a ".repeat(11).trim()), false);
+  assert.equal(dfsKeywordOk("x".repeat(81)), false);
+  assert.equal(plannerRefused(new Error("[google-ads-keyword-planner] 403: The caller does not have permission")), true);
+  assert.equal(plannerRefused(new Error("fetch failed")), false);
+});

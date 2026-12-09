@@ -32,6 +32,13 @@ async function dataforseo(url, init) {
     const result = [...state.pending].map(([id, t]) => ({ id, tag: t.tag, se: "google", se_type: "organic" })).concat([{ id: "foreign-1", tag: "other-tool", se: "google" }]);
     return ok([{ id: "r", status_code: 20000, result_count: result.length, result }]);
   }
+  if (path === "/keywords_data/google_ads/search_volume/live") {
+    const [t] = JSON.parse(init.body);
+    if (t.keywords.length > 1000) return ok([{ id: "v", status_code: 40501, status_message: "Too many keywords.", result: null }]);
+    const result = t.keywords.filter((k) => !k.includes("nodata")).map((k) => ({ keyword: k, location_code: t.location_code, language_code: t.language_code, search_volume: k.length * 10, competition: "LOW", competition_index: 12, low_top_of_page_bid: 0.11, high_top_of_page_bid: 0.876,
+      monthly_searches: [{ year: 2026, month: 11, search_volume: 70 }, { year: 2026, month: 10, search_volume: 60 }] }));
+    return ok([{ id: "v", status_code: 20000, status_message: "Ok.", cost: 0.075, result }], 0.075);
+  }
   const m = /^\/serp\/google\/organic\/task_get\/regular\/(.+)$/.exec(path);
   if (m) {
     const id = decodeURIComponent(m[1]), t = state.pending.get(id);
