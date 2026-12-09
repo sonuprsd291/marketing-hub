@@ -4,6 +4,8 @@ import { bingSites, matchSite, bingQueries, bingPages } from "@/lib/integrations
 import type { Client } from "@/lib/db";
 import type { Range } from "@/lib/dates";
 import { num } from "@/lib/format";
+import { db, indexStatus } from "@/lib/db";
+import { and, eq, sql } from "drizzle-orm";
 import { Card, Stat, Table } from "@/components/ui";
 
 const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, "") || "/";
@@ -12,7 +14,8 @@ const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, "") || "/";
 export async function BingPanel({ client, cur, prev }: { client: Client; cur: Range; prev: Range }) {
   const key = await getBingKey();
   if (!key || !client.website) return null;
-  const [c, p] = await Promise.all([totalsFor(client.id, "bing", cur), totalsFor(client.id, "bing", prev)]);
+  const [c, p, idx] = await Promise.all([totalsFor(client.id, "bing", cur), totalsFor(client.id, "bing", prev),
+    db.select({ n: sql<number>`count(*)::int` }).from(indexStatus).where(and(eq(indexStatus.clientId, client.id), eq(indexStatus.inSitemap, true), eq(indexStatus.bingState, "indexed"))).then((r) => r[0]?.n ?? 0).catch(() => 0)]);
   let queries: Awaited<ReturnType<typeof bingQueries>> = [], pages: Awaited<ReturnType<typeof bingPages>> = [], note: string | null = null;
   try {
     const site = matchSite(await bingSites(key), client.website);
@@ -35,6 +38,7 @@ export async function BingPanel({ client, cur, prev }: { client: Client; cur: Ra
           <Table head={head("Query")} align={align}>{queries.slice(0, 15).map((r) => <tr key={r.key}><td className="max-w-xs truncate" title={r.key}>{r.key}</td><td className="text-right tabular-nums">{num(r.clicks)}</td><td className="text-right tabular-nums">{num(r.impressions)}</td><td className="text-right tabular-nums">{r.position ? r.position.toFixed(1) : "–"}</td></tr>)}</Table>
         </Card>
         <Card title="Top Bing pages">
+          <p className="mb-3 text-xs text-gray-500">Only pages that showed up in Bing results in this period.{idx > 0 && <> {num(pages.length)} of {num(idx)} pages Bing has indexed did. Being indexed only means Bing can show a page; it appears once it ranks for what people search.</>}</p>
           <Table head={head("Page")} align={align}>{pages.slice(0, 15).map((r) => <tr key={r.key}><td className="max-w-xs truncate" title={r.key}>{path(r.key)}</td><td className="text-right tabular-nums">{num(r.clicks)}</td><td className="text-right tabular-nums">{num(r.impressions)}</td><td className="text-right tabular-nums">{r.position ? r.position.toFixed(1) : "–"}</td></tr>)}</Table>
         </Card>
       </div>}

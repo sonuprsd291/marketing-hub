@@ -1,0 +1,1 @@
+ALTER TABLE "index_status" ADD COLUMN "sitemaps" text[] DEFAULT '{}' NOT NULL;
