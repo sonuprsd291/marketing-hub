@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canRestoreMedia, replacementProblem, neededSize, MAX_REPLACEMENT_BYTES } from "../lib/missing-media-rules.ts";
+import { canRestoreMedia, replacementProblem, neededSize, MAX_REPLACEMENT_BYTES, pagePath, byUse } from "../lib/missing-media-rules.ts";
 
 test("only plugin 1.5 or later can restore images", () => {
   assert.equal(canRestoreMedia("1.4.0"), false); assert.equal(canRestoreMedia("1.5.0"), true);
@@ -13,3 +13,12 @@ test("uploads must be a real image type within the size limit", () => {
   assert.match(replacementProblem({ size: MAX_REPLACEMENT_BYTES + 1, type: "image/jpeg", name: "a.jpg" }), /larger than 9 MB/);
 });
 test("tells the size to upload", () => { assert.equal(neededSize({ width: 2560, height: 1707 }), "2560 × 1707 px or larger"); assert.equal(neededSize({ width: 0, height: 0 }), "Any size"); });
+test("shows the page address without the domain", () => {
+  assert.equal(pagePath("https://example.com/products/burger-box/"), "/products/burger-box/");
+  assert.equal(pagePath("https://example.com"), "/"); assert.equal(pagePath("https://example.com/?p=12"), "/?p=12");
+  assert.equal(pagePath("https://example.com/%E0%A4%95/"), "/क/"); assert.equal(pagePath("not a url"), "not a url");
+});
+test("images on the most pages come first, unused and unknown after, otherwise in order", () => {
+  const r = byUse([{ id: 1, uses: 0 }, { id: 2 }, { id: 3, uses: 2 }, { id: 4, uses: 1 }, { id: 5, uses: 2 }]);
+  assert.deepEqual(r.map((m) => m.id), [3, 5, 4, 1, 2]);
+});

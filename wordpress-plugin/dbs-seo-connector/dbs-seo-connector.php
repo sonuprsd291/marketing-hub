@@ -2,7 +2,7 @@
 /**
  * Plugin Name: DBS SEO Connector
  * Description: Lets DBS Marketing Hub apply approved on-page SEO fixes (titles, meta descriptions, H1s, image alt text, canonical, indexing, schema, social tags and 301 redirects). Works with Yoast SEO, Rank Math and SEOPress, or on its own.
- * Version: 1.5.0
+ * Version: 1.6.0
  * Requires at least: 5.9
  * Requires PHP: 7.4
  * Author: Marketing With DBS
@@ -11,7 +11,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('DBS_SEO_VERSION', '1.5.0');
+define('DBS_SEO_VERSION', '1.6.0');
 // Where updates come from, and the public key every update must be signed with. Both are filled in by
 // DBS Marketing Hub when the plugin is downloaded. Without them the plugin never updates itself.
 define('DBS_SEO_UPDATE_URL', '');
@@ -753,7 +753,73 @@ function dbs_seo_missing_media(WP_REST_Request $req) {
 			'mime' => get_post_mime_type($id), 'missing' => $gone, 'allMissing' => !file_exists($main), 'title' => get_the_title($id), 'alt' => (string) get_post_meta($id, '_wp_attachment_image_alt', true),
 			'post' => $parent ? array('id' => $parent, 'title' => get_the_title($parent), 'url' => get_permalink($parent)) : null);
 	}
+	$used = dbs_seo_media_usage($items);
+	foreach ($items as &$it) {
+		$pids = isset($used[$it['id']]) ? $used[$it['id']] : array();
+		$it['uses'] = count($pids);
+		$it['pages'] = array();
+		foreach (array_slice($pids, 0, 5) as $pid) $it['pages'][] = array('id' => $pid, 'title' => get_the_title($pid), 'url' => get_permalink($pid));
+	}
+	unset($it);
 	return array('items' => $items, 'page' => $page, 'more' => count($ids) === 300);
+}
+
+/** File name without extension and WordPress's -scaled / -rotated suffix: the part every size of the image shares. */
+function dbs_seo_media_stem($file) {
+	return preg_replace('/-(?:scaled|rotated)$/i', '', pathinfo((string) $file, PATHINFO_FILENAME));
+}
+
+/** True when $text shows the image: its wp-image-ID class, or its file name at any size (also inside escaped JSON). */
+function dbs_seo_media_in_text($text, $id, $stem) {
+	if (preg_match('/wp-image-' . (int) $id . '(?!\d)/', $text)) return true;
+	return $stem !== '' && (bool) preg_match('/(?<![A-Za-z0-9_-])' . preg_quote($stem, '/') . '(?:-(?:scaled|rotated|\d+x\d+))*\.(?:jpe?g|png|gif|webp|avif)/i', $text);
+}
+
+/**
+ * Published posts, pages and products that show each image: as featured image, in a product gallery, or in the
+ * content or Elementor data. Returns array(attachment id => post ids, parent first). Read-only.
+ */
+function dbs_seo_media_usage($items) {
+	global $wpdb;
+	if (!$items) return array();
+	$out = array();
+	$stems = array();
+	foreach ($items as $it) {
+		$out[$it['id']] = !empty($it['post']) && get_post_status($it['post']['id']) === 'publish' ? array((int) $it['post']['id']) : array();
+		$stems[$it['id']] = dbs_seo_media_stem($it['file']);
+	}
+	$add = function ($aid, $pid) use (&$out) { if (!in_array((int) $pid, $out[$aid], true)) $out[$aid][] = (int) $pid; };
+	$skip = "('revision', 'attachment', 'nav_menu_item', 'customize_changeset', 'oembed_cache', 'wp_global_styles', 'wp_navigation')";
+	$ids = array_keys($out);
+	$in = implode(',', array_map('intval', $ids));
+
+	// Featured images.
+	foreach ((array) $wpdb->get_results("SELECT m.post_id, m.meta_value FROM {$wpdb->postmeta} m JOIN {$wpdb->posts} p ON p.ID = m.post_id WHERE m.meta_key = '_thumbnail_id' AND m.meta_value IN ($in) AND p.post_status = 'publish' AND p.post_type NOT IN $skip") as $r) {
+		if (isset($out[(int) $r->meta_value])) $add((int) $r->meta_value, $r->post_id);
+	}
+	// WooCommerce product galleries ("12,34,56").
+	foreach ((array) $wpdb->get_results("SELECT m.post_id, m.meta_value FROM {$wpdb->postmeta} m JOIN {$wpdb->posts} p ON p.ID = m.post_id WHERE m.meta_key = '_product_image_gallery' AND m.meta_value <> '' AND p.post_status = 'publish'") as $r) {
+		foreach (array_map('intval', explode(',', (string) $r->meta_value)) as $aid) if (isset($out[$aid])) $add($aid, $r->post_id);
+	}
+	// Content and Elementor data: one pass over each table, then exact matching here.
+	$likes = array();
+	$args = array();
+	foreach ($stems as $aid => $stem) {
+		$likes[] = 'X LIKE %s';
+		$args[] = '%' . $wpdb->esc_like('wp-image-' . $aid) . '%';
+		if (strlen($stem) >= 3) { $likes[] = 'X LIKE %s'; $args[] = '%' . $wpdb->esc_like($stem) . '%'; }
+	}
+	$where = '(' . implode(' OR ', $likes) . ')';
+	$sources = array(
+		"SELECT ID AS pid, post_content AS body FROM {$wpdb->posts} WHERE post_status = 'publish' AND post_type NOT IN $skip AND " . str_replace('X LIKE', 'post_content LIKE', $where),
+		"SELECT m.post_id AS pid, m.meta_value AS body FROM {$wpdb->postmeta} m JOIN {$wpdb->posts} p ON p.ID = m.post_id WHERE m.meta_key = '_elementor_data' AND p.post_status = 'publish' AND p.post_type NOT IN $skip AND " . str_replace('X LIKE', 'm.meta_value LIKE', $where),
+	);
+	foreach ($sources as $sql) {
+		foreach ((array) $wpdb->get_results($wpdb->prepare($sql, $args)) as $r) {
+			foreach ($stems as $aid => $stem) if (dbs_seo_media_in_text((string) $r->body, $aid, $stem)) $add($aid, $r->pid);
+		}
+	}
+	return $out;
 }
 
 /**
