@@ -1,12 +1,12 @@
 /* DBS Easy Suite look: royal blue on cool greys, navy sidebar, soft cards, white-pill tabs.
    Loaded last so it overrides the older dbs-brand.css electric-blue layer. */
 :root{--dbs-blue:#2563eb;--dbs-blue-hover:#1d4ed8;--dbs-navy:#0b1b3a;--dbs-ice:#eef3fd;--dbs-canvas:#f7f8fb;
---hub-ink:#0f172a;--hub-muted:#5f6b85;--hub-line:#e8ebf2;--hub-accent:#2563eb;
+--hub-ink:#0f1218;--hub-muted:#5f6b85;--hub-line:#e8ebf2;--hub-accent:#2563eb;
 --shadow-card:0 1px 2px rgb(16 24 40 / .04),0 4px 16px -8px rgb(16 24 40 / .08);
 --shadow-lift:0 16px 32px -12px rgb(30 64 175 / .18),0 4px 10px -4px rgb(16 24 40 / .08);
 --page-glow:radial-gradient(900px 380px at 85% -160px,rgb(59 130 246 / .10),transparent 70%),radial-gradient(700px 300px at 0% -120px,rgb(99 102 241 / .06),transparent 70%)}
 
-body{background:#f7f8fb;color:#0f172a;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+body{background:#f7f8fb;color:#0f1218;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 h1,h2,h3,h4{font-family:var(--font-heading)}
 ::selection{background:#bfd6fe;color:#1e3a8a}
 :focus-visible{outline:3px solid #3b82f6;outline-offset:3px}
@@ -15,7 +15,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
 /* Navy sidebar */
 .hub-sidebar{background:linear-gradient(180deg,#0d2149 0%,#0b1b3a 55%);border-right-color:#ffffff14}
 .client-switcher{border-color:#ffffff14;background:#ffffff12}
-.client-switcher select option{color:#0f172a}
+.client-switcher select option{color:#0f1218}
 .nav-group-label{color:#9aa8c7}
 .nav-item{color:#c3cde4;border-radius:10px}
 .nav-item:hover{background:#ffffff12;color:#fff}
@@ -38,18 +38,18 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
 /* Page + topbar */
 .hub-main{background:var(--page-glow) no-repeat}
 .hub-topbar{background:#ffffffee;border-bottom-color:#e8ebf2;box-shadow:none}
-.topbar-breadcrumb>span:last-child{color:#0f172a}
+.topbar-breadcrumb>span:last-child{color:#0f1218}
 .workspace-avatar{background:#eef3fd;border-color:#dbe8fe;color:#2563eb}
 .notification-button span{background:#2563eb}
 .icon-button:hover{background:#eef3fd;color:#2563eb}
 .page-eyebrow{color:#2563eb}
-.page-heading h1{font-weight:800;letter-spacing:-.025em;color:#0f172a}
+.page-heading h1{font-weight:800;letter-spacing:-.025em;color:#0f1218}
 .page-heading p{color:#5f6b85}
 
 /* Buttons */
 .btn-primary{background:linear-gradient(180deg,#3b82f6,#2563eb);border-color:#2563eb;box-shadow:0 1px 2px rgb(37 99 235 / .3),inset 0 1px 0 rgb(255 255 255 / .14)}
 .btn-primary:hover{background:linear-gradient(180deg,#2f74ec,#1d4ed8);border-color:#1d4ed8;box-shadow:0 6px 16px -6px rgb(37 99 235 / .65),inset 0 1px 0 rgb(255 255 255 / .14)}
-.btn{border-color:#dfe4ee;color:#334155}
+.btn{border-color:#dfe4ee;color:#3a3f4b}
 .btn:hover{background:#eef3fd;border-color:#bfd6fe;color:#1d4ed8}
 .link{color:#2563eb}.link:hover{color:#1d4ed8}
 .btn:active,.btn-primary:active,button:not(:disabled):active{transform:scale(.97)}
@@ -58,18 +58,18 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
 .input{border-color:#dfe4ee;border-radius:10px}
 .input:focus,input:focus-visible,select:focus-visible,textarea:focus-visible{border-color:#3b7cf6;box-shadow:0 0 0 3px rgb(59 124 246 / .18)}
 .input[type=checkbox],input[type=checkbox],input[type=radio]{accent-color:#2563eb}
-.label{color:#334155}
+.label{color:#3a3f4b}
 
 /* Cards */
 .hub-card,.portfolio-card,.rule-card,.date-toolbar{border-color:#e8ebf2;border-radius:14px;box-shadow:var(--shadow-card)}
 .card-heading{background:#fff;border-bottom-color:#eef0f6}
-.card-heading h2{color:#0f172a}
+.card-heading h2{color:#0f1218}
 .portfolio-card:hover,.stat-card:hover{border-color:#bfd6fe;box-shadow:var(--shadow-lift);transform:translateY(-2px)}
 .stat-card{--stat-accent:#2563eb;--stat-tint:#eef3fd;border-color:#e8ebf2;background:#fff;box-shadow:var(--shadow-card)}
 .stat-card:nth-child(4n+2){--stat-accent:#059669;--stat-tint:#e6f8ef}
 .stat-card:nth-child(4n+3){--stat-accent:#d97706;--stat-tint:#fff4e0}
 .stat-card:nth-child(4n+4){--stat-accent:#7c3aed;--stat-tint:#f1ebff}
-.stat-label{color:#5f6b85}.stat-value{color:#0f172a}
+.stat-label{color:#5f6b85}.stat-value{color:#0f1218}
 .data-table thead{background:#f7f8fb}.data-table th{color:#5f6b85}
 .data-table tbody tr:hover{background:#f3f6fd}
 .empty-icon{background:linear-gradient(180deg,#eef4ff,#e3ecff);border-color:#dbe8fe;color:#2563eb}
@@ -88,7 +88,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
 .settings-navigation nav a:hover:not(.active){background:#eef3fd;color:#2563eb}
 .view-toggle{background:#eef2f8}.view-toggle button[aria-pressed=true]{color:#2563eb;background:#fff;box-shadow:0 1px 3px rgb(16 24 40 / .12)}
 [role=tablist]{background:#f0f2f7;border-color:transparent}
-[role=tablist] [aria-selected=true]{background:#fff;color:#0f172a;box-shadow:0 1px 3px rgb(16 24 40 / .12)}
+[role=tablist] [aria-selected=true]{background:#fff;color:#0f1218;box-shadow:0 1px 3px rgb(16 24 40 / .12)}
 
 /* Misc blue accents */
 .date-toolbar-icon,.portfolio-avatar,.platform-icon,.manual-task-panel,.client-field,.role-notice{background:#eef3fd;border-color:#dbe8fe;color:#2563eb}
@@ -111,20 +111,20 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
 .row-menu{position:relative}
 .row-menu>summary{list-style:none;cursor:pointer}.row-menu>summary::-webkit-details-marker{display:none}
 .row-menu-panel{position:absolute;right:0;top:calc(100% + 6px);z-index:30;min-width:190px;padding:6px;border:1px solid #dfe4ee;border-radius:12px;background:#fff;box-shadow:0 12px 32px -8px rgb(15 23 42 / .22)}
-.row-menu-panel button{display:block;width:100%;text-align:left;border:0;background:none;border-radius:8px;padding:8px 10px;font-size:12px;font-weight:500;color:#334155;box-shadow:none;min-height:0}
+.row-menu-panel button{display:block;width:100%;text-align:left;border:0;background:none;border-radius:8px;padding:8px 10px;font-size:12px;font-weight:500;color:#3a3f4b;box-shadow:none;min-height:0}
 .row-menu-panel button:hover{background:#eef3fd;color:#1d4ed8}
 /* Step-by-step guide at the top of SEO tools */
 .seo-steps ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;list-style:none;margin:0;padding:0}
 .seo-step>a,.seo-step>div{display:flex;gap:10px;align-items:flex-start;height:100%;padding:12px 14px;border:1px solid #e3e8f2;border-radius:14px;background:#fff;color:inherit;text-decoration:none;transition:border-color .15s,box-shadow .15s}
 .seo-step>a:hover{border-color:#bfd6fe;box-shadow:0 6px 18px -10px rgb(37 99 235 / .45)}
-.seo-step-num{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:999px;border:1.5px solid #cdd6e6;font-size:12px;font-weight:700;color:#64748b;background:#fff}
-.seo-step-title{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:650;color:#0f172a;line-height:1.3}
-.seo-step-text{display:block;margin-top:3px;font-size:11.5px;line-height:1.4;color:#64748b}
+.seo-step-num{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:999px;border:1.5px solid #cdd6e6;font-size:12px;font-weight:700;color:#646b78;background:#fff}
+.seo-step-title{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:650;color:#0f1218;line-height:1.3}
+.seo-step-text{display:block;margin-top:3px;font-size:11.5px;line-height:1.4;color:#646b78}
 .seo-step-count{border-radius:999px;background:#fef3c7;color:#92400e;padding:0 7px;font-size:11px;font-weight:700}
 .seo-step.is-done .seo-step-num{background:#2563eb;border-color:#2563eb;color:#fff}
-.seo-step.is-done .seo-step-title{color:#334155}
+.seo-step.is-done .seo-step-title{color:#3a3f4b}
 .seo-step.is-now>a,.seo-step.is-now>div{border-color:#2563eb;background:linear-gradient(180deg,#f5f8ff,#fff);box-shadow:0 0 0 3px rgb(37 99 235 / .12)}
 .seo-step.is-now .seo-step-num{background:#fff;border-color:#2563eb;color:#2563eb}
-.seo-step.is-todo .seo-step-title{color:#475569}
+.seo-step.is-todo .seo-step-title{color:#4b515d}
 .seo-step-chip{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:999px;background:#eaf1ff;color:#1d4ed8;font-size:11px;font-weight:700}
 @media(max-width:640px){.seo-steps ol{grid-template-columns:1fr}}

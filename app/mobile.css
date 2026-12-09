@@ -20,7 +20,7 @@
   .channel-tabs::-webkit-scrollbar{display:none}
   .channel-tab{flex-shrink:0;scroll-snap-align:start;display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:6px 14px;border-radius:999px;font-size:13.5px;font-weight:600;color:#475a7c;background:#f3f6fc;border:1px solid transparent;white-space:nowrap}
   .channel-tab[aria-current=page]{background:#1746ff;color:#fff}
-  .channel-tab-badge{min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#fbbf24;color:#1e293b;font-size:11px;font-weight:700;display:inline-grid;place-items:center}
+  .channel-tab-badge{min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#fbbf24;color:#23272f;font-size:11px;font-weight:700;display:inline-grid;place-items:center}
 
   .mobile-tabbar{display:flex;position:fixed;inset:auto 0 0 0;z-index:40;background:#ffffffF2;backdrop-filter:blur(16px) saturate(1.4);border-top:1px solid #e3e8f2;padding:4px 4px calc(4px + env(safe-area-inset-bottom));box-shadow:0 -6px 24px #0a1f7a0d}
   .mobile-tab{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:52px;border-radius:12px;color:#6b7a96;font-size:11px;font-weight:600;letter-spacing:.01em}

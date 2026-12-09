@@ -129,7 +129,7 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
             <TrendChart
               data={toChart(series, chart, { spend: (t) => t.spend, leads: (t) => t.leads, cpl: (t) => (t.leads ? t.spend / t.leads : 0) })}
               series={[
-                { key: "spend", label: "Spend", color: "#1746FF", type: "bar" },
+                { key: "spend", label: "Spend", color: "#2563EB", type: "bar" },
                 { key: "cpl", label: "CPL", color: "#f59e0b" },
                 { key: "leads", label: "Leads", color: "#10b981", axis: "right" },
               ]}

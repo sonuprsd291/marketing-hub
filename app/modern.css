@@ -2,7 +2,7 @@
    One type scale, calmer surfaces, consistent controls. Brand stays: navy sidebar, royal blue accent.
    Scale: 12 meta · 13 secondary · 14 body · 15 card titles · 18 section · 26 page title. */
 :root{
-  --ink:#0f172a;--ink-2:#334155;--muted:#64748b;--faint:#94a3b8;
+  --ink:#0f1218;--ink-2:#3a3f4b;--muted:#646b78;--faint:#9aa0ab;
   --line:#e5e8ef;--line-soft:#eef0f5;--canvas:#f6f7fa;--accent:#2563eb;--accent-hover:#1d4ed8;--accent-soft:#eef3ff;
   --r-sm:8px;--r-md:10px;--r-lg:14px;
   --shadow-1:0 1px 2px rgb(15 23 42 / .04);
@@ -126,4 +126,4 @@ textarea.input{min-height:0;line-height:1.5}
 .reports-nav a:hover{color:var(--ink)}
 .reports-nav a[aria-current=page]{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgb(15 23 42 / .08),0 1px 6px -2px rgb(15 23 42 / .08)}
 .hub-card[id],.section-anchor{scroll-margin-top:124px}
-.inbox-count.is-idea{background:#e2e8f0;color:#475569}
+.inbox-count.is-idea{background:#e4e6eb;color:#4b515d}
