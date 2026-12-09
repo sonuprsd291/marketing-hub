@@ -2,7 +2,8 @@ import "server-only";
 import { and, asc, between, desc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { db, tasks, taskLogs, users, clients, type Task, type TaskLog } from "./db";
 import { localDay } from "./editorial-policy";
-import { OPEN_STATUSES, serviceLabel, summarizeWork, statusLabel, nextDue, isRepeating, recurrenceLabel, type TaskStatus, type WorkTask, taskLinks, type TaskLink, statusError, workDateFor, type LogOutcome } from "./task-rules";
+import { OPEN_STATUSES, serviceLabel, summarizeWork, statusLabel, nextTurn, isRepeating, recurrenceLabel, type TaskStatus, type WorkTask, taskLinks, type TaskLink, workDateFor } from "./task-rules";
+import { shift } from "./dates";
 import type { Range } from "./dates";
 
 /** Today in IST (the agency's working day). */
@@ -117,12 +118,13 @@ export async function hasDeliverable(t: Task) {
 }
 
 /**
- * Move a task to a new status, logged. Repeating work can't be marked done (it finishes after its end date).
- * Closing a task stores its work date: `workDate` if given, else the due date when closed late, else today. Shared by the Hub and the Claude connector.
+ * Move a task to a new status, logged. Closing a task stores its work date: `workDate` if given, else the due date
+ * when closed late, else today. Repeating work marked done closes this turn instead (see `finishTurn`).
+ * Shared by the Hub and the Claude connector.
  */
 export async function changeTaskStatus(t: Task, status: TaskStatus, userId: string | null, by = "", workDate?: string): Promise<string> {
+  if (status === "done" && isRepeating(t) && t.status !== "done") return finishTurn(t, userId, by);
   if (status === t.status) return "No change.";
-  const err = statusError(t, status); if (err) throw new Error(err);
   const wd = status === "done" ? workDate ?? workDateFor(t.dueDate, taskToday()) : null;
   await db.transaction(async (tx) => {
     await tx.update(tasks).set({ status, updatedAt: new Date(), completedAt: status === "done" ? new Date() : null, workDate: wd }).where(eq(tasks.id, t.id));
@@ -131,29 +133,19 @@ export async function changeTaskStatus(t: Task, status: TaskStatus, userId: stri
   return status === "done" ? `Marked done${wd && wd !== taskToday() ? ` (work date ${wd})` : ""}.` : `Moved to ${statusLabel(status)}.`;
 }
 
-export type WorkEntry = { day: string; note: string | null; links: TaskLink[]; minutes: number; outcome?: LogOutcome | null; target?: number | null; doneCount?: number | null; reason?: string | null };
-
 /**
- * Log a day's work on a task: what was done, links to it and time spent (and, on repeating work, the outcome,
- * target and count). A repeating task's due date moves on to its next day, and once that is past its end date the
- * task finishes. A task that was "To do" starts. Shared by the Hub and the Claude connector.
+ * Repeating work marked done: today's turn is recorded (it counts in month progress and the client report), the task
+ * goes back to To do on its next scheduled day, and once that is past its end date the task finishes.
  */
-export async function logWork(t: Task, e: WorkEntry, userId: string | null, by = ""): Promise<string> {
-  const due = isRepeating(t) ? nextDue(t, e.day) : null;
-  const finished = !!(due && t.endDate && due > t.endDate && isRepeating(t));
-  const start = t.status === "todo" && !finished;
+async function finishTurn(t: Task, userId: string | null, by: string): Promise<string> {
+  const today = taskToday();
+  const { due, finished } = nextTurn(t, today);
   await db.transaction(async (tx) => {
-    await tx.insert(taskLogs).values({ taskId: t.id, userId, kind: "work", day: e.day, minutes: e.minutes, note: e.note, links: e.links, outcome: e.outcome ?? null, target: e.target ?? null, doneCount: e.doneCount ?? null, reason: e.reason ?? null });
-    const set: Partial<typeof tasks.$inferInsert> = { updatedAt: new Date() };
-    if (due && !finished) set.dueDate = due;
-    if (start) set.status = "in_progress";
-    if (finished) Object.assign(set, { status: "done", completedAt: new Date(), workDate: t.endDate });
-    await tx.update(tasks).set(set).where(eq(tasks.id, t.id));
-    if (start) await tx.insert(taskLogs).values({ taskId: t.id, userId, kind: "status", note: `To do → In progress${by}` });
-    if (finished) await tx.insert(taskLogs).values({ taskId: t.id, userId, kind: "status", note: `${statusLabel(t.status)} → Done (end date reached)${by}` });
+    await tx.insert(taskLogs).values({ taskId: t.id, userId, kind: "work", day: today, outcome: "done" });
+    await tx.update(tasks).set(finished ? { status: "done", completedAt: new Date(), workDate: t.endDate ?? today, updatedAt: new Date() } : { status: "todo", dueDate: due, updatedAt: new Date() }).where(eq(tasks.id, t.id));
+    await tx.insert(taskLogs).values({ taskId: t.id, userId, kind: "status", note: finished ? `Done; last turn, repeating work finished${by}` : `Done for ${today}; next ${due}${by}` });
   });
-  const what = e.outcome === "skipped" || e.outcome === "blocked" ? `Marked ${e.outcome}.` : e.outcome === "partial" ? `Logged ${e.doneCount} of ${e.target}.` : "Logged.";
-  return finished ? `${what} That was the last day; this repeating work is finished.` : due ? `${what} Next due ${due === taskToday() ? "today" : due}.` : what;
+  return finished ? "Done. That was the last turn; this repeating work is finished." : `Done. Next due ${due === shift(today, 1) ? "tomorrow" : due}.`;
 }
 
 /** Repeating work past its end date finishes on its own (daily job). Returns how many tasks were closed. */
@@ -169,19 +161,3 @@ export async function closeEndedRepeats(): Promise<number> {
 
 /** Work entries on a task, newest first. */
 export const workEntries = (taskId: string, limit = 300): Promise<TaskLog[]> => db.select().from(taskLogs).where(eq(taskLogs.taskId, taskId)).orderBy(desc(taskLogs.day), desc(taskLogs.createdAt)).limit(limit);
-
-export type WorkSnapshot = { loggedToday: boolean; hasLink: boolean; daysThisMonth: number };
-/** For the board: per task, whether today's work is logged, whether any link to finished work exists, and days worked this month. */
-export async function workSnapshot(ids: string[], today: string): Promise<Map<string, WorkSnapshot>> {
-  const out = new Map<string, WorkSnapshot>();
-  if (!ids.length) return out;
-  const monthStart = `${today.slice(0, 7)}-01`;
-  const rows = await db.select({
-    taskId: taskLogs.taskId,
-    loggedToday: sql<boolean>`bool_or(${taskLogs.day} = ${today})`,
-    hasLink: sql<boolean>`bool_or(jsonb_array_length(${taskLogs.links}) > 0)`,
-    daysThisMonth: sql<number>`count(distinct ${taskLogs.day}) filter (where ${taskLogs.day} >= ${monthStart} and coalesce(${taskLogs.outcome}, 'done') in ('done','partial'))::int`,
-  }).from(taskLogs).where(and(inArray(taskLogs.taskId, ids), eq(taskLogs.kind, "work"))).groupBy(taskLogs.taskId);
-  for (const r of rows) out.set(r.taskId, { loggedToday: !!r.loggedToday, hasLink: !!r.hasLink, daysThisMonth: r.daysThisMonth });
-  return out;
-}

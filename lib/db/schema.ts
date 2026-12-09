@@ -813,7 +813,7 @@ export const tasks = pgTable("tasks", {
   createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
   dueDate: date("due_date", { mode: "string" }),
   estimateMinutes: integer("estimate_minutes"),
-  /** none | daily | weekly | monthly. A repeating task stays open; each day's work is a `work` entry in task_logs and the due date moves on. */
+  /** none | daily | weekly | monthly. A repeating task stays open; each time it is marked done a `work` entry is recorded in task_logs and the due date moves on. */
   recurrence: text("recurrence").notNull().default("none"),
   /** Weekdays a daily/weekly task repeats on (0 = Sunday … 6 = Saturday). Empty = every day (daily) or the due date's weekday (weekly). */
   repeatDays: jsonb("repeat_days").$type<number[]>().notNull().default([]),

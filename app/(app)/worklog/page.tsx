@@ -38,17 +38,21 @@ export default async function WorkLogPage({ searchParams }: { searchParams: SP }
 
   if (tab === "team") return <TeamView sp={sp} today={today} day={day} week={week} members={members} nameOf={nameOf} link={link} />;
 
+  const pickTask = /^[0-9a-f-]{36}$/i.test(one(sp.task) ?? "") ? one(sp.task)! : null;
   const [entries, clientList, myTasks] = await Promise.all([
     workLogEntries(week[0], week[6], { userId: who }),
     canLog && mine ? taskClients() : Promise.resolve([]),
-    canLog && mine ? openTasksFor(user.userId) : Promise.resolve([]),
+    canLog && mine ? openTasksFor(user.userId, pickTask) : Promise.resolve([]),
   ]);
   const todays = entries.filter((r) => r.e.day === day);
   const { total } = countsBy(entries.map((r) => r.e), (e) => e.day);
   const gaps = missingDays(week, new Set(total.keys()), today);
   const editId = one(sp.edit);
   const editing = mine ? todays.find((r) => r.e.id === editId && canChange(r.e, { id: user.userId, manager }, today))?.e : undefined;
-  const defaultClient = editing ? editing.clientId ?? "" : (await findClient(await selectedClientId(sp)))?.id ?? "";
+  // Editing an entry for a task that is no longer in "my open tasks": keep it in the list so saving doesn't unlink it.
+  const taskOptions = editing?.taskId && !myTasks.some((x) => x.id === editing.taskId) ? await openTasksFor(user.userId, editing.taskId) : myTasks;
+  const picked = editing ? undefined : myTasks.find((x) => x.id === pickTask);
+  const defaultClient = editing ? editing.clientId ?? "" : picked ? picked.clientId ?? "" : (await findClient(await selectedClientId(sp)))?.id ?? "";
   const person = nameOf.get(who) ?? "Former member";
 
   return <>
@@ -63,7 +67,7 @@ export default async function WorkLogPage({ searchParams }: { searchParams: SP }
     <div className="grid gap-5 lg:grid-cols-3">
       <div className="space-y-5 lg:col-span-2">
         {canLog && mine && <Card title={editing ? "Change this entry" : "What did you work on?"} id="log">
-          <WorkLogForm key={editing?.id ?? day} back={editing ? link({}) : here} day={editing?.day ?? day} today={today} earliest={earliestDay(today, manager)} clients={clientList} tasks={myTasks} clientId={defaultClient} entry={editing} />
+          <WorkLogForm key={editing?.id ?? `${day}${picked?.id ?? ""}`} back={editing ? link({}) : here} day={editing?.day ?? day} today={today} earliest={earliestDay(today, manager)} clients={clientList} tasks={taskOptions} clientId={defaultClient} entry={editing} task={picked} />
         </Card>}
 
         <Card padded={false} title={<span className="flex items-center gap-2">
@@ -110,7 +114,7 @@ export default async function WorkLogPage({ searchParams }: { searchParams: SP }
             <li><strong>Tasks</strong> are what needs doing. <strong>Work log</strong> is what you actually did each day.</li>
             <li>One line per piece of work. Pick the client and press Log work.</li>
             <li>Forgot a day? Use the arrows or click a day in the week. You can fill in the last 7 days.</li>
-            <li>Working on a task? Pick it under &ldquo;Link or task&rdquo; and the client fills in for you.</li>
+            <li>Working on a task? Pick it under &ldquo;Link or task&rdquo; and the client fills in for you. The entry shows on the task too.</li>
           </ul>
         </Card>
       </div>
@@ -119,9 +123,9 @@ export default async function WorkLogPage({ searchParams }: { searchParams: SP }
 }
 
 type Entry = { id: string; note: string; day: string; service: string; clientId: string | null; taskId: string | null; link: string | null };
-function WorkLogForm({ back, day, today, earliest, clients, tasks, clientId, entry }: {
+function WorkLogForm({ back, day, today, earliest, clients, tasks, clientId, entry, task }: {
   back: string; day: string; today: string; earliest: string; clients: { id: string; name: string; clientGroup: string | null }[];
-  tasks: { id: string; title: string; clientName: string | null }[]; clientId: string; entry?: Entry;
+  tasks: { id: string; title: string; clientName: string | null }[]; clientId: string; entry?: Entry; task?: { id: string; service: string };
 }) {
   return <form action={entry ? updateWorkLog : addWorkLog} className="space-y-4">
     <input type="hidden" name="back" value={back} />
@@ -130,14 +134,14 @@ function WorkLogForm({ back, day, today, earliest, clients, tasks, clientId, ent
     <p className="-mt-2 text-xs text-slate-400">Don&apos;t write lead names, phone numbers or emails here.</p>
     <div className="grid gap-3 sm:grid-cols-3">
       <label className="block"><span className="label">Client</span><Select name="clientId" className="input" defaultValue={clientId} searchable><option value="">Internal (agency)</option>{clientOptionNodes(clients)}</Select></label>
-      <label className="block"><span className="label">Service</span><Select name="service" className="input" defaultValue={entry?.service ?? "other"}>{TASK_SERVICES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</Select></label>
+      <label className="block"><span className="label">Service</span><Select name="service" className="input" defaultValue={entry?.service ?? task?.service ?? "other"}>{TASK_SERVICES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</Select></label>
       <label className="block"><span className="label">Date</span><input type="date" name="day" className="input" defaultValue={day} max={today} min={earliest} required /></label>
     </div>
-    <details className="text-sm" open={!!(entry?.link || entry?.taskId)}>
+    <details className="text-sm" open={!!(entry?.link || entry?.taskId || task)}>
       <summary className="cursor-pointer text-slate-500 hover:text-slate-800">Link or task (optional)</summary>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <label className="block"><span className="label">Link to the work</span><input name="link" type="url" className="input" defaultValue={entry?.link ?? ""} placeholder="https://…" /></label>
-        <label className="block"><span className="label">For one of my tasks</span><Select name="taskId" className="input" defaultValue={entry?.taskId ?? ""} searchable><option value="">No task</option>{tasks.map((t) => <option key={t.id} value={t.id}>{t.clientName ? `${t.clientName} · ` : ""}{t.title}</option>)}</Select></label>
+        <label className="block"><span className="label">For a task</span><Select name="taskId" className="input" defaultValue={entry?.taskId ?? task?.id ?? ""} searchable><option value="">No task</option>{tasks.map((t) => <option key={t.id} value={t.id}>{t.clientName ? `${t.clientName} · ` : ""}{t.title}</option>)}</Select></label>
       </div>
     </details>
     <div className="flex items-center gap-3">

@@ -3,8 +3,8 @@ import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, tasks, taskLogs, clients } from "./db";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
-import { teamMembers, memberName, taskToday, changeTaskStatus, logWork, workSnapshot, workEntries } from "./tasks";
-import { matchMember, parseMinutes, isOverdue, serviceLabel, statusLabel, recurrenceLabel, OPEN_STATUSES, SERVICE_KEYS, PRIORITY_KEYS, RECURRENCE_KEYS, STATUS_KEYS, taskLinks, withMainLink, isLink, MAX_TASK_LINKS, parseEntryLinks, type TaskStatus, isRepeating, statusError, splitQuantity, dailyLog, countLabel, outcomeLabel, worked } from "./task-rules";
+import { teamMembers, memberName, taskToday, changeTaskStatus, workEntries } from "./tasks";
+import { matchMember, parseMinutes, isOverdue, serviceLabel, statusLabel, recurrenceLabel, OPEN_STATUSES, SERVICE_KEYS, PRIORITY_KEYS, RECURRENCE_KEYS, STATUS_KEYS, taskLinks, withMainLink, isLink, MAX_TASK_LINKS, type TaskStatus, isRepeating, splitQuantity, countLabel, outcomeLabel, worked } from "./task-rules";
 
 /*
  * The Hub's own task list through the Claude connector. Tasks are internal agency work:
@@ -51,14 +51,14 @@ export async function listTasks(a: { client?: string; status?: "open" | "done" |
   );
   const rows = await db.select().from(tasks).where(where).orderBy(status === "done" ? desc(tasks.completedAt) : sql`${tasks.dueDate} asc nulls last`, asc(tasks.createdAt)).limit(Math.min(a.limit ?? 50, 200));
   const today = taskToday();
-  const [members, names, work] = await Promise.all([teamMembers(), db.select({ id: clients.id, name: clients.name }).from(clients), workSnapshot(rows.filter((t) => t.recurrence !== "none").map((t) => t.id), today)]);
+  const [members, names] = await Promise.all([teamMembers(), db.select({ id: clients.id, name: clients.name }).from(clients)]);
   const member = new Map(members.map((m) => [m.id, m])), client = new Map(names.map((n) => [n.id, n.name]));
   return {
     count: rows.length,
     tasks: rows.map((t) => ({
       id: t.id, title: t.title, client: t.clientId ? client.get(t.clientId) ?? "Unknown" : "Internal (agency)", service: serviceLabel(t.service), type: t.type,
       status: statusLabel(t.status), priority: t.priority, due: t.dueDate, overdue: isOverdue(t, today), target: t.target, ...(t.endDate ? { endDate: t.endDate } : {}), ...(t.workDate ? { workDate: t.workDate } : {}), assignee: t.assigneeId ? memberName(member.get(t.assigneeId)) : "Unassigned",
-      repeats: recurrenceLabel(t), ...(t.recurrence !== "none" ? { logged_today: !!work.get(t.id)?.loggedToday, days_worked_this_month: work.get(t.id)?.daysThisMonth ?? 0 } : {}),
+      repeats: recurrenceLabel(t),
       deliverable: taskLinks(t)[0]?.url ?? null, links: taskLinks(t), completedAt: t.completedAt, link: link(t.id),
     })),
   };
@@ -86,7 +86,7 @@ export async function createTask(w: Who, a: { client?: string; title: string; de
   return { created: "task", id: t.id, client: c?.name ?? "Internal (agency)", title: values.title, due: values.dueDate, link: link(t.id) };
 }
 
-export async function updateTask(w: Who, a: { id: string; status?: string; title?: string; description?: string; priority?: string; due_date?: string; end_date?: string; target?: number | null; work_date?: string; assignee?: string; deliverable_url?: string; add_link?: { url: string; label?: string }; log_work?: { note?: string; links?: string[]; time?: string; day?: string; outcome?: "worked" | "skipped" | "blocked"; reason?: string }; comment?: string }) {
+export async function updateTask(w: Who, a: { id: string; status?: string; title?: string; description?: string; priority?: string; due_date?: string; end_date?: string; target?: number | null; work_date?: string; assignee?: string; deliverable_url?: string; add_link?: { url: string; label?: string }; comment?: string }) {
   await allowChange(w, "drafts", "edit_content");
   const t = await taskById(a.id);
   const set: Partial<typeof tasks.$inferInsert> = {};
@@ -115,24 +115,6 @@ export async function updateTask(w: Who, a: { id: string; status?: string; title
     set.links = list; set.deliverableUrl = list[0].url;
   }
   const st = pick(a.status, STATUS_KEYS, "status");
-  const stErr = st ? statusError(t, st) : null; if (stErr) throw new ToolError(stErr);
-  const entry = a.log_work ? await (async () => {
-    const minutes = a.log_work!.time ? parseMinutes(a.log_work!.time) : 0;
-    if (minutes === null) throw new ToolError("log_work.time: use a time like 45m or 1h 30m.");
-    const d = day(a.log_work!.day, "log_work.day") ?? taskToday();
-    if (d > taskToday()) throw new ToolError("log_work.day can't be in the future.");
-    let links;
-    try { links = parseEntryLinks((a.log_work!.links ?? []).join("\n")); } catch (e) { throw new ToolError(e instanceof Error ? e.message : "Bad link."); }
-    const note = a.log_work!.note?.trim().slice(0, 5000) || null;
-    const tag = note ? `${note} (via Claude)` : null;
-    if (isRepeating(t)) {
-      const log = dailyLog({ choice: a.log_work!.outcome === "worked" ? "work" : a.log_work!.outcome ?? "work", target: set.target !== undefined ? set.target : t.target, links, reason: a.log_work!.reason });
-      if ("error" in log) throw new ToolError(log.error);
-      return { day: d, note: tag, links: log.doneCount ? links : [], minutes, ...log };
-    }
-    if (!note && !links.length && !minutes) throw new ToolError("log_work needs a note, links or time.");
-    return { day: d, note: tag, links, minutes };
-  })() : null;
   const done: string[] = [];
   if (Object.keys(set).length) {
     await db.update(tasks).set({ ...set, updatedAt: new Date() }).where(eq(tasks.id, t.id));
@@ -140,29 +122,10 @@ export async function updateTask(w: Who, a: { id: string; status?: string; title
     const label: Record<string, string> = { title: "title", description: "description", priority: "priority", dueDate: "due date", endDate: "end date", target: "target", workDate: "work date", assigneeId: "owner", deliverableUrl: "links to the finished work" };
     done.push(`Updated ${Object.keys(set).filter((k) => k !== "links").map((k) => label[k] ?? k).join(", ")}.`);
   }
-  if (entry) done.push(await logWork({ ...t, ...set } as typeof t, entry, w.userId, " (via Claude)"));
   if (a.comment?.trim()) { await db.insert(taskLogs).values({ taskId: t.id, userId: w.userId, kind: "comment", note: `${a.comment.trim().slice(0, 5000)} (via Claude)` }); done.push("Comment added."); }
   if (st) done.push(await changeTaskStatus({ ...t, ...set } as typeof t, st, w.userId, " (via Claude)", wd ?? undefined));
-  if (!done.length) throw new ToolError("Nothing to change. Pass a status, title, description, priority, due_date, end_date, target, work_date, assignee, deliverable_url, add_link, log_work or comment.");
+  if (!done.length) throw new ToolError("Nothing to change. Pass a status, title, description, priority, due_date, end_date, target, work_date, assignee, deliverable_url, add_link or comment.");
   return { id: t.id, title: set.title ?? t.title, result: done.join(" "), link: link(t.id) };
-}
-
-/** Daily logs on repeating work for a month: per person days expected vs logged, and work missed 2+ days in a row. */
-export async function dailyLogs(a: { client?: string; month?: string }) {
-  const { repeatingWork, missedWork, istHour } = await import("./daily-work");
-  const { eachDay, heatRows, EVENING_HOUR } = await import("./daily-work-rules");
-  const { monthRange } = await import("./task-rules");
-  const c = a.client ? await resolveClient(a.client) : null;
-  const today = taskToday(), m = monthRange(a.month, today.slice(0, 7)), ids = c ? [c.id] : null;
-  const [{ tasks: list, logs }, missed, members] = await Promise.all([repeatingWork(m.start, m.end, ids), m.month === today.slice(0, 7) ? missedWork(ids) : [], teamMembers()]);
-  const member = new Map(members.map((u) => [u.id, u]));
-  const rows = heatRows(list, (t) => t.assigneeId ?? "", logs, eachDay(m.start, m.end), today, istHour() < EVENING_HOUR);
-  return {
-    scope: c?.name ?? "All clients", month: m.label,
-    people: rows.map((r) => ({ person: r.key ? memberName(member.get(r.key)) : "Unassigned", daysExpected: r.expected, daysLogged: r.logged, daysWithWork: r.worked, loggedPct: r.pct })),
-    missedInARow: missed.map((x) => ({ id: x.task.id, title: x.task.title, owner: x.task.assigneeId ? memberName(member.get(x.task.assigneeId)) : "Unassigned", daysMissed: x.streak, link: link(x.task.id) })),
-    note: `Expected days come from each repeating task's schedule. A day with no log by ${EVENING_HOUR}:00 IST counts as missed. daysWithWork excludes days marked skipped or blocked.`,
-  };
 }
 
 /** One task in full: description, links, and its log (work entries, comments, status changes), newest first. */

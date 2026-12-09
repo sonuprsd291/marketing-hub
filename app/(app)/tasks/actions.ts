@@ -5,9 +5,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db, tasks, taskLogs, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
-import { hasPermission } from "@/lib/permissions";
-import { taskToday, changeTaskStatus, logWork } from "@/lib/tasks";
-import { SERVICE_KEYS, STATUS_KEYS, PRIORITY_KEYS, TASK_PACKS, expandPack, parseMinutes, deliverableError, parseLinks, parseEntryLinks, fromRepeatChoice, monthRange, splitQuantity, parseTarget, statusError, workDateFor, dailyLog, isRepeating } from "@/lib/task-rules";
+import { taskToday, changeTaskStatus } from "@/lib/tasks";
+import { SERVICE_KEYS, STATUS_KEYS, PRIORITY_KEYS, TASK_PACKS, expandPack, parseMinutes, deliverableError, parseLinks, fromRepeatChoice, monthRange, splitQuantity, parseTarget, workDateFor, isRepeating } from "@/lib/task-rules";
 import { servicesOf } from "@/lib/client-services";
 import { packsForServices, withoutDuplicates, notBefore } from "@/lib/month-cycle";
 import { repeatingForMonth, newRepeating } from "@/lib/daily-work-rules";
@@ -76,7 +75,8 @@ export async function createTask(fd: FormData) {
     const f = readFields(fd);
     await checkClient(f.clientId);
     const status = z.enum(STATUS_KEYS).parse(field(fd, "status") || "todo");
-    const missing = deliverableError(status, f.deliverableUrl) ?? statusError(f, status); if (missing) throw new Error(missing);
+    const missing = deliverableError(status, f.deliverableUrl); if (missing) throw new Error(missing);
+    if (status === "done" && isRepeating(f)) throw new Error("New repeating work starts as To do. Mark it done each time it's done.");
     // A repeating task with no start date starts today.
     const dueDate = f.dueDate ?? (f.recurrence !== "none" ? taskToday() : null);
     checkEnd({ dueDate, endDate: f.endDate });
@@ -133,47 +133,6 @@ export async function moveTask(id: string, status: string): Promise<{ ok?: strin
     revalidatePath("/", "layout");
     return { ok: r.note };
   } catch (e) { return { error: message(e) }; }
-}
-
-/** Log a day's work: what was done, links to it and time spent. Repeating tasks move on to their next day. */
-export async function addWork(fd: FormData) {
-  const user = await requirePermission("edit_content");
-  const to = back(fd);
-  let note = "Logged.";
-  try {
-    const t = await getTask(field(fd, "id"));
-    const text = field(fd, "time");
-    const minutes = text ? parseMinutes(text) : 0;
-    if (minutes === null) throw new Error("Time: use something like 45m, 1h 30m or 1.5h (up to 24h).");
-    const d = day.parse(field(fd, "day") || taskToday());
-    if (d > taskToday()) throw new Error("Work can't be logged for a future day.");
-    const links = parseEntryLinks(field(fd, "links"));
-    const what = optional(field(fd, "note"))?.slice(0, 5000) ?? null;
-    if (isRepeating(t)) {
-      // Repeating work: every log says how the day went. Work needs one link per item; skipped or blocked needs a reason.
-      const log = dailyLog({ choice: field(fd, "outcome") || "work", target: t.target, links, reason: field(fd, "reason") });
-      if ("error" in log) throw new Error(log.error);
-      note = await logWork(t, { day: d, note: what, links: log.outcome === "skipped" || log.outcome === "blocked" ? [] : links, minutes, ...log }, user.userId);
-    } else {
-      if (!what && !links.length && !minutes) throw new Error("Write what you did, add a link, or enter the time spent.");
-      note = await logWork(t, { day: d, note: what, links, minutes }, user.userId);
-    }
-  } catch (e) { done(to, { error: message(e) }); }
-  done(to, { ok: note });
-}
-
-/** Remove a work entry, time entry or comment. People can remove their own; owners/admins can remove any. */
-export async function deleteLog(fd: FormData) {
-  const user = await requirePermission("edit_content");
-  const to = back(fd);
-  try {
-    const id = z.uuid().parse(field(fd, "logId"));
-    const log = await db.query.taskLogs.findFirst({ where: eq(taskLogs.id, id) });
-    if (!log || !["work", "time", "comment"].includes(log.kind)) throw new Error("This entry can't be removed.");
-    if (log.userId !== user.userId && !hasPermission(user.role, "manage_team")) throw new Error("You can only remove your own entries.");
-    await db.delete(taskLogs).where(and(eq(taskLogs.id, id)));
-  } catch (e) { done(to, { error: message(e) }); }
-  done(to, { ok: "Entry removed." });
 }
 
 export async function deleteTask(fd: FormData) {
