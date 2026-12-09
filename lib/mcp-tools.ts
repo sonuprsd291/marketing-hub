@@ -134,7 +134,7 @@ export async function rankings(c: Client) {
   const [vol, live] = await Promise.all([volumesFor(c.id, kws.map((k) => k.keyword)), livePositions(kws.map((k) => k.id))]);
   return { client: c.name, note: "position = Search Console average (about 2 days behind). livePosition = a real Google results page (DataForSEO), only for clients with live checks on; null with liveChecked = not in the results read. monthlySearches = Google Ads Keyword Planner.", keywords: kws.map((k) => {
     const h = hist.filter((x) => x.keywordId === k.id), last = h.at(-1), first = h.find((x) => x.position != null), v = vol.get(k.keyword), l = live.get(k.id);
-    return { keyword: k.keyword, position: last?.position != null ? r2(last.position) : null, date: last?.date ?? null, page: last?.page ?? null, change30d: last?.position != null && first?.position != null ? r2(first.position - last.position) : null,
+    return { keyword: k.keyword, group: k.groupName ?? null, position: last?.position != null ? r2(last.position) : null, date: last?.date ?? null, page: last?.page ?? null, change30d: last?.position != null && first?.position != null ? r2(first.position - last.position) : null,
       monthlySearches: v?.searches ?? null, adCompetition: v?.competition ?? null, livePosition: l?.position ?? null, liveChecked: l?.date ?? null, liveUrl: l?.url ?? null };
   }).sort((a, b) => (a.position ?? 999) - (b.position ?? 999)) };
 }

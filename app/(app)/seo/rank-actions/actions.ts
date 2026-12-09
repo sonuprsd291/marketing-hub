@@ -5,14 +5,15 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
-import { parseKeywords } from "@/lib/rank-math";
-import { addKeywords, removeKeyword, syncRanks, MAX_KEYWORDS } from "@/lib/rank-tracker";
+import { parseKeywords, parseGroupedKeywords, cleanGroup } from "@/lib/rank-math";
+import { addKeywords, removeKeyword, syncRanks, setKeywordGroup, renameKeywordGroup, MAX_KEYWORDS } from "@/lib/rank-tracker";
 import { refreshVolumes, postSerpChecks, collectSerpResults, setSerpTracking } from "@/lib/keyword-data";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const text = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.").slice(0, 300);
-function done(clientId: string, msg: { ok?: string; error?: string }): never {
+function done(clientId: string, msg: { ok?: string; error?: string }, group?: string | null): never {
   const q = new URLSearchParams({ client: clientId });
+  if (group) q.set("group", group);
   if (msg.ok) q.set("ok", msg.ok);
   if (msg.error) q.set("error", msg.error);
   revalidatePath("/seo/rankings");
@@ -29,13 +30,16 @@ export async function trackKeywords(fd: FormData) {
   const c = await client(fd);
   let msg: { ok?: string; error?: string };
   try {
-    const list = parseKeywords([field(fd, "keywords"), ...fd.getAll("keyword").map(String)].join("\n"));
+    const group = cleanGroup(field(fd, "group"));
+    const list = [...parseGroupedKeywords(field(fd, "keywords"), group), ...parseKeywords(fd.getAll("keyword").map(String).join("\n")).map((keyword) => ({ keyword, group }))];
     if (!list.length) throw new Error("Type at least one keyword.");
     const r = await addKeywords(c, list);
     // Search volumes for the new keywords; free, and the daily sync retries anything missed.
-    if (r.added) await refreshVolumes(c, list).catch(() => null);
+    if (r.added) await refreshVolumes(c, list.map((k) => k.keyword)).catch(() => null);
+    const moved = r.moved ? ` ${r.moved} already tracked, moved to ${r.moved === 1 ? "its" : "their"} group.` : "";
     msg = r.added
-      ? { ok: `Tracking ${r.added} new keyword${r.added === 1 ? "" : "s"}${!c.gscSiteUrl ? " · connect Search Console to see positions" : r.syncError ? "" : " · last 90 days loaded from Search Console"}.${r.skipped ? ` ${r.skipped} already tracked or over the ${MAX_KEYWORDS} limit.` : ""}${r.syncError ? ` Positions couldn't be loaded yet (${r.syncError}); they fill in after the next sync.` : ""}` }
+      ? { ok: `Tracking ${r.added} new keyword${r.added === 1 ? "" : "s"}${!c.gscSiteUrl ? " · connect Search Console to see positions" : r.syncError ? "" : " · last 90 days loaded from Search Console"}.${moved}${r.skipped ? ` ${r.skipped} already tracked or over the ${MAX_KEYWORDS} limit.` : ""}${r.syncError ? ` Positions couldn't be loaded yet (${r.syncError}); they fill in after the next sync.` : ""}` }
+      : r.moved ? { ok: moved.trim() }
       : { error: `Nothing added: already tracked or over the ${MAX_KEYWORDS}-keyword limit.` };
   } catch (e) { msg = { error: text(e) }; }
   done(c.id, msg);
@@ -46,6 +50,27 @@ export async function untrackKeyword(fd: FormData) {
   const c = await client(fd);
   await removeKeyword(c.id, z.uuid().parse(field(fd, "id")));
   done(c.id, { ok: "Keyword removed." });
+}
+
+/** Moves the ticked keywords into a group; a blank name takes them out of their group. */
+export async function moveKeywords(fd: FormData) {
+  await requirePermission("edit_content");
+  const c = await client(fd);
+  const ids = fd.getAll("id").map((v) => z.uuid().parse(String(v)));
+  const group = cleanGroup(field(fd, "group"));
+  if (!ids.length) done(c.id, { error: "Tick at least one keyword to move." }, field(fd, "view"));
+  const n = await setKeywordGroup(c.id, ids, group);
+  done(c.id, { ok: `${n} keyword${n === 1 ? "" : "s"} ${group ? `moved to “${group}”` : "taken out of their group"}.` }, field(fd, "view"));
+}
+
+export async function renameGroup(fd: FormData) {
+  await requirePermission("edit_content");
+  const c = await client(fd);
+  const from = cleanGroup(field(fd, "from")), to = cleanGroup(field(fd, "to"));
+  if (!from) done(c.id, { error: "Pick a group first." });
+  if (from === to) done(c.id, {}, from);
+  const n = await renameKeywordGroup(c.id, from, to);
+  done(c.id, { ok: to ? `Group renamed to “${to}” (${n} keyword${n === 1 ? "" : "s"}).` : `Group removed; ${n} keyword${n === 1 ? " is" : "s are"} now ungrouped.` }, to);
 }
 
 export async function refreshRanks(fd: FormData) {

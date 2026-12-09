@@ -586,6 +586,8 @@ export const rankKeywords = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
     keyword: text("keyword").notNull(),
+    /** Optional label to group keywords (product line, service, location); null = ungrouped. */
+    groupName: text("group_name"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("rank_keywords_client_keyword").on(t.clientId, t.keyword)],
