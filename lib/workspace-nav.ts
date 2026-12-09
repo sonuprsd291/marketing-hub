@@ -41,7 +41,7 @@ export function workspaceTabOf(path: string, clientId: string): WorkspaceTabKey 
   if (path === `/clients/${clientId}/edit`) return "setup";
   if (path === `/clients/${clientId}` || path === "/alerts") return "overview";
   if (isReportPath(path)) return "reports";
-  // SEO suggestions are a page of the SEO Fix step; ad and social ideas are reviewed from Approvals.
+  // SEO suggestions belong to the SEO To do step; ad and social ideas are reviewed from Approvals.
   if (path === "/inbox" || path === "/seo/approvals" || /^\/(ads|social)\/opportunities$/.test(path)) return "approvals";
   if (path === "/seo" || path.startsWith("/seo/")) return "seo";
   if (path === "/ads" || path.startsWith("/ads/")) return "ads";

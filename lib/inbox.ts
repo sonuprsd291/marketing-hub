@@ -13,7 +13,7 @@ export const INBOX_SECTIONS: InboxSection[] = [
   { tab: "website", label: "Website changes & content", text: "SEO fixes, new articles, page refreshes and snippets prepared for the website.", href: "/inbox?tab=website", action: "Review here", kind: "approve", service: ["seo"] },
   { tab: "paid-changes", label: "Ad changes", text: "Budget, keyword and ad changes the paid autopilot prepared for Meta and Google Ads.", href: "/ads/changes", action: "Open Ad changes", kind: "approve", service: ["google_ads", "meta_ads"] },
   { tab: "reports", label: "Client reports", text: "Weekly and monthly reports waiting to be checked and sent.", href: "/reports", action: "Review here", kind: "approve" },
-  { tab: "seo-ideas", label: "SEO ideas", text: "Opportunities the AI found in Search Console. Approve the good ones.", href: "/seo/opportunities", action: "Review ideas", kind: "idea", service: ["seo"] },
+  { tab: "seo-ideas", label: "SEO ideas", text: "Opportunities the AI found in Search Console. They are in your SEO to-do list, ranked with everything else.", href: "/seo/queue?kind=idea", action: "Open the to-do list", kind: "idea", service: ["seo"] },
   { tab: "paid-ideas", label: "Ad ideas", text: "Budget, targeting and creative ideas from your ad data.", href: "/ads/opportunities", action: "Review ideas", kind: "idea", service: ["google_ads", "meta_ads"] },
   { tab: "social", label: "Social posts & ideas", text: "Drafted posts to approve before they are scheduled, plus new post ideas.", href: "/social/calendar", action: "Review here", kind: "approve", service: ["social"] },
 ];
@@ -51,5 +51,5 @@ export async function inboxCounts(ids: string[] | null) {
   const sum = (list: Map<string, number>[]) => { const m = new Map<string, number>(); for (const x of list) for (const [id, n] of x) m.set(id, (m.get(id) ?? 0) + n); return [...m].map(([clientId, n]) => ({ clientId, n })); };
   const perClient = sum([maps.website, maps["paid-changes"], maps.reports, postsOnly]);
   const ideasPerClient = sum([maps["seo-ideas"], maps["paid-ideas"], ideasOnly]);
-  return { counts, perClient, ideasPerClient, socialPosts: total(postsOnly, ids), socialIdeas: total(ideasOnly, ids) };
+  return { counts, perClient, ideasPerClient, websitePerClient: maps.website, socialPosts: total(postsOnly, ids), socialIdeas: total(ideasOnly, ids) };
 }

@@ -51,7 +51,7 @@ export async function ApprovalsView({ searchParams, base = "/seo/approvals", emb
         actions={<div className="flex gap-2"><Link href={`/settings/automation${client ? `?client=${client.id}` : ""}#how-it-works`} className="btn">How the week works</Link><Link href={`/seo/changes${client ? `?client=${client.id}` : ""}`} className="btn">History &amp; results</Link></div>} />
       <Flash sp={sp} />
       <Steps steps={steps} /></>}
-      {!total && <Card className="mb-6"><Empty title="You're all caught up">Nothing is waiting. The autopilot fills this list every Monday; you can also send items here from SEO › Fix (Site problems, Titles &amp; descriptions, Improve pages).</Empty></Card>}
+      {!total && <Card className="mb-6"><Empty title="You're all caught up">Nothing is waiting. The autopilot fills this list every Monday; you can also draft fixes from the SEO to-do list.</Empty></Card>}
 
       {held.length > 0 && (
         <Card id="ready-to-go-live" title={`Approved by autopilot · ready to go live (${held.length})`} className="mb-6">

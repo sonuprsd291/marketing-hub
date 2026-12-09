@@ -42,7 +42,7 @@ export async function OnpageChanges({ searchParams }: { searchParams: SP }) {
         {FILTERS.map((f) => <Link key={f.key} href={`/seo/changes?${new URLSearchParams({ ...(client ? { client: client.id } : {}), status: f.key })}`} className={`btn btn-sm ${f.key === filter.key ? "btn-primary" : ""}`}>{f.label}</Link>)}
       </div>
       <Card>
-        {!rows.length ? <Empty title="No changes here">Send fixes from Site problems or Titles &amp; descriptions (step 2), or add one by hand below. They wait in Approvals until you approve them.</Empty> : <OnpageLog rows={rows} back={back} showClient={!client} names={nameMap} />}
+        {!rows.length ? <Empty title="No changes here">Draft fixes from the SEO to-do list (step 2), or add one by hand below. They wait in Approvals until you approve them.</Empty> : <OnpageLog rows={rows} back={back} showClient={!client} names={nameMap} />}
       </Card>
       <div className="mt-6"><SeoDigest clientId={client?.id} /></div>
       {client && <h2 className="mb-3 mt-8 text-base font-semibold text-slate-900">How changes reach the site</h2>}

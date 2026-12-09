@@ -30,8 +30,7 @@
 .seo-next-step{flex:none;padding:5px 11px;border-radius:999px;background:#2563eb;color:#fff;font-size:12px;font-weight:700}
 .seo-next .btn-primary{display:inline-flex;align-items:center;gap:6px}
 
-.seo-stage-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;list-style:none;margin:0;padding:0}
-@media (max-width:1280px){.seo-stage-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.seo-stage-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;list-style:none;margin:0;padding:0}
 @media (max-width:860px){.seo-stage-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:560px){.seo-stage-grid{grid-template-columns:1fr}}
 .seo-stage{display:flex;flex-direction:column;padding:16px;border:1px solid #e3e8f2;border-radius:16px;background:#fff}
@@ -82,3 +81,71 @@
   .seo-next-step{align-self:flex-start}
   .seo-next .btn-primary{justify-content:center}
 }
+.seo-flow-tools-label{align-self:center;margin:0 2px 0 8px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#94a3b8}
+.seo-flow-tools a.is-tool{border-color:transparent;background:#f8fafc;color:#475569;font-weight:500}
+.seo-flow-tools a.is-tool:hover{background:#eff5ff;color:#1d4ed8}
+.seo-flow-tools a.is-tool[aria-current=page]{background:#eff5ff;border-color:#2563eb;color:#1d4ed8;font-weight:600}
+@media (max-width:1023px){.seo-flow-tools-label{display:none}}
+
+/* SEO › To do (components/seo-queue.tsx) and the top of it on SEO overview. */
+.queue-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.queue-summary>*{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border:1px solid #e3e8f2;border-radius:14px;background:#fff;color:inherit;text-decoration:none}
+.queue-summary strong{font-size:22px;line-height:1.1;color:#0f172a}
+.queue-summary span{font-size:12px;color:#64748b}
+.queue-summary .is-high strong{color:#b91c1c}
+.queue-summary .is-waiting{border-color:#fcd34d;background:#fffbeb}
+.queue-summary .is-waiting strong{color:#b45309}
+.queue-summary a:hover{border-color:#bfd6fe}
+.queue-banner{margin-bottom:14px;padding:10px 14px;border:1px solid #fcd34d;border-radius:12px;background:#fffbeb;font-size:13px;color:#78350f}
+.queue-banner.is-setup{border-color:#bfd6fe;background:#eff5ff;color:#1e3a8a}
+.queue-filters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.queue-filters a{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:1px solid #e3e8f2;border-radius:999px;background:#fff;font-size:12.5px;font-weight:550;color:#334155;text-decoration:none}
+.queue-filters a span{font-size:11px;font-weight:700;color:#64748b}
+.queue-filters a[aria-current=page]{background:#0f172a;border-color:#0f172a;color:#fff}
+.queue-filters a[aria-current=page] span{color:#cbd5e1}
+.queue-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.queue-item{display:flex;gap:14px;align-items:flex-start;padding:14px 16px;border:1px solid #e3e8f2;border-left:4px solid #cbd5e1;border-radius:14px;background:#fff}
+.queue-item.is-high{border-left-color:#dc2626}
+.queue-item.is-medium{border-left-color:#f59e0b}
+.queue-rank{flex:none;width:24px;height:24px;display:grid;place-items:center;border-radius:999px;background:#f1f5f9;color:#475569;font-size:12px;font-weight:700}
+.queue-main{flex:1;min-width:0}
+.queue-main h3{margin:2px 0 0;font-size:14.5px;font-weight:650;color:#0f172a;overflow-wrap:anywhere}
+.queue-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0;font-size:11.5px}
+.queue-kind{padding:1px 8px;border-radius:999px;background:#eef2f8;color:#334155;font-weight:650}
+.queue-client{padding:1px 8px;border-radius:999px;background:#eff5ff;color:#1d4ed8;font-weight:650}
+.queue-gain{font-weight:650;color:#047857}
+.queue-item.is-high .queue-gain{color:#b91c1c}
+.queue-why{margin:4px 0 0;font-size:12.5px;line-height:1.45;color:#475569}
+.queue-links{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0 0;font-size:12px}
+.queue-links a{color:#1d4ed8;text-decoration:none}
+.queue-links a:hover{text-decoration:underline}
+.queue-actions{flex:none;display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:150px}
+.queue-actions .btn-primary,.queue-actions .btn{justify-content:center;width:100%}
+.queue-foot{margin-top:16px;font-size:12px;color:#64748b}
+@media (max-width:760px){
+  .queue-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .queue-item{flex-wrap:wrap}
+  .queue-actions{flex-direction:row;flex-wrap:wrap;width:100%;min-width:0;padding-left:38px}
+  .queue-actions>*{flex:1 1 auto}
+}
+
+/* Overview: top of the to-do list + per-client table */
+.seo-top{border:1px solid #e2e8f0;border-radius:14px;background:#fff;padding:16px}
+.seo-top-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px}
+.seo-top-head h2{font-size:15px;font-weight:700;color:#0f172a}
+.seo-top ol{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.seo-top-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;border:1px solid #f1f5f9;color:inherit;text-decoration:none}
+.seo-top-row:hover,.seo-top-row:focus-visible{background:#f8fafc;border-color:#e2e8f0}
+.seo-top-row.is-high{border-left:3px solid #dc2626}
+.seo-top-row.is-high .queue-gain{color:#b91c1c}
+.seo-top-title{display:block;font-weight:600;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.seo-top-meta{display:block;font-size:12px;color:#64748b}
+.seo-top-row .queue-gain{flex:none;font-size:13px}
+.seo-client-table{overflow-x:auto}
+.seo-client-table table{width:100%;border-collapse:collapse;font-size:14px}
+.seo-client-table th,.seo-client-table td{text-align:left;padding:8px 10px;border-bottom:1px solid #f1f5f9;vertical-align:top}
+.seo-client-table thead th{font-size:12px;font-weight:600;color:#64748b}
+.seo-client-table tbody th{font-weight:600}
+.seo-client-top{max-width:320px;color:#334155}
+@media (max-width:639px){.seo-top-row{flex-wrap:wrap}.seo-top-row .queue-gain{width:100%;padding-left:36px}.seo-top-title{white-space:normal}}
+.seo-stage-grid+.seo-top,.seo-top+.seo-top{margin-top:20px}

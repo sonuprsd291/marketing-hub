@@ -5,7 +5,7 @@ import { ArrowRight } from "lucide-react";
 import Link from "./client-link";
 import { SEO_STAGES, seoLocation, stageTools, toolHref } from "@/lib/seo-workflow";
 
-/** On every SEO page: the five steps in order, the pages of the current step, and the way to the next step. */
+/** On every SEO page: the four steps in order, the pages of the current step, and the way to the next step. */
 export function SeoFlowBar({ websiteType, clientChosen, approvals = 0 }: { websiteType?: string | null; clientChosen: boolean; approvals?: number }) {
   const pathname = usePathname();
   const tab = useSearchParams().get("tab");
@@ -32,7 +32,9 @@ export function SeoFlowBar({ websiteType, clientChosen, approvals = 0 }: { websi
     <div className="seo-flow-sub">
       <p className="seo-flow-text"><strong>Step {i + 1}: {stage.label}.</strong> {stage.text}</p>
       {tools.length > 1 && <nav aria-label={`${stage.label} pages`} className="seo-flow-tools">
-        {tools.map((t) => <Link key={t.slug} href={toolHref(t)} aria-current={t.slug === here.tool ? "page" : undefined}>{t.label}</Link>)}
+        {tools.filter((t) => !t.tool).map((t) => <Link key={t.slug} href={toolHref(t)} aria-current={t.slug === here.tool ? "page" : undefined}>{t.label}</Link>)}
+        {tools.some((t) => t.tool) && <span className="seo-flow-tools-label">Tools</span>}
+        {tools.filter((t) => t.tool).map((t) => <Link key={t.slug} href={toolHref(t)} aria-current={t.slug === here.tool ? "page" : undefined} className="is-tool">{t.label}</Link>)}
       </nav>}
       {next && <Link href={toolHref(stageTools(next, websiteType, clientChosen)[0])} className="seo-flow-next">Next: {next.label} <ArrowRight size={14} aria-hidden="true" /></Link>}
     </div>
