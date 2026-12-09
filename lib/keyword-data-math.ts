@@ -121,4 +121,7 @@ export function sitePosition(items: SerpItem[] | null | undefined, website: stri
   return best;
 }
 
+/** Dollars: 2 decimals, or 4 below $1 so small spend doesn't read as $0.00. */
+export const usd = (n: number) => `$${n >= 1 || n === 0 ? n.toFixed(2) : n.toFixed(4)}`;
+
 export const monthKey = (d: Date) => d.toISOString().slice(0, 7);

@@ -1,5 +1,5 @@
 import "server-only";
-import { jsonFetch } from "./http";
+import { jsonFetch, ApiError } from "./http";
 import type { SerpItem } from "../keyword-data-math";
 
 const BASE = "https://api.dataforseo.com/v3";
@@ -8,11 +8,19 @@ type DfsTask<R> = { id?: string; status_code?: number; status_message?: string; 
 type DfsResponse<R> = { status_code?: number; status_message?: string; cost?: number; tasks?: DfsTask<R>[] };
 
 async function call<R>(auth: DfsLogin, path: string, json?: unknown): Promise<DfsResponse<R>> {
-  const r = await jsonFetch<DfsResponse<R>>("dataforseo", `${BASE}${path}`, {
-    method: json === undefined ? "GET" : "POST", json,
-    headers: { Authorization: `Basic ${Buffer.from(`${auth.login}:${auth.password}`).toString("base64")}` },
-    signal: AbortSignal.timeout(60000),
-  });
+  let r: DfsResponse<R>;
+  try {
+    r = await jsonFetch<DfsResponse<R>>("dataforseo", `${BASE}${path}`, {
+      method: json === undefined ? "GET" : "POST", json,
+      headers: { Authorization: `Basic ${Buffer.from(`${auth.login}:${auth.password}`).toString("base64")}` },
+      signal: AbortSignal.timeout(60000),
+    });
+  } catch (e) {
+    // Error replies carry DataForSEO's own message as JSON; show that in plain words.
+    const m = e instanceof ApiError ? /"status_message":"([^"]+)"/.exec(e.message)?.[1] : null;
+    if (m) throw new Error(`DataForSEO: ${m}${e instanceof ApiError && e.status === 401 ? " Check the API login and API password in Settings → Connections → Keyword data." : ""}`);
+    throw new Error(`DataForSEO could not be reached: ${e instanceof Error ? e.message.slice(0, 150) : "network error"}`);
+  }
   // 20000 = ok. Anything else is an account-level problem (wrong login, no balance); never include the password.
   if (r.status_code !== 20000) throw new Error(`DataForSEO: ${r.status_message ?? "request failed"} (${r.status_code ?? "no status"})`);
   return r;

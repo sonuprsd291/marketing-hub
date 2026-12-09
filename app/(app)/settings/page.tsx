@@ -25,7 +25,7 @@ import { saveBingSettings, testBingSettings, removeBingSettings } from "./bing-a
 import { saveKeywordData, testDataforseo, removeDataforseo } from "./keyword-data-actions";
 import { getKeywordDataConfig } from "@/lib/keyword-data-config";
 import { spentThisMonth } from "@/lib/keyword-data";
-import { dataforseoReady, LOCATIONS, LANGUAGES } from "@/lib/keyword-data-math";
+import { dataforseoReady, LOCATIONS, LANGUAGES, usd } from "@/lib/keyword-data-math";
 import { getBingKey, getYoutubeKey, getLinkedinConfig } from "@/lib/service-config";
 import { saveLinkedinApp, disconnectLinkedin } from "./linkedin-actions";
 import { prettyDate } from "@/lib/dates";
@@ -181,7 +181,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
     <div className="grid gap-3 sm:grid-cols-2">
       <Field label="DataForSEO API login"><input name="dataforseoLogin" className="input" defaultValue={kw.dataforseoLogin} autoComplete="off" placeholder="you@agency.com" /></Field>
       <Field label="DataForSEO API password"><PasswordInput name="dataforseoPassword" placeholder={dfsOn?"Saved. Paste a new one to replace it":"Paste API password"} /></Field>
-      <Field label="Monthly limit (US$)" hint={kwSpent?`$${kwSpent.costUsd.toFixed(2)} used this month, ${kwSpent.calls} checks.`:"Live checks stop for the month at this amount."}><input name="monthlyCapUsd" type="number" min="0" max="1000" step="1" className="input" defaultValue={kw.monthlyCapUsd} /></Field>
+      <Field label="Monthly limit (US$)" hint={kwSpent?`${usd(kwSpent.costUsd)} used this month, ${kwSpent.calls} checks.`:"Live checks stop for the month at this amount."}><input name="monthlyCapUsd" type="number" min="0" max="1000" step="1" className="input" defaultValue={kw.monthlyCapUsd} /></Field>
       <Field label="Results to read per keyword" hint="Deeper finds lower rankings but costs more."><Select name="depth" aria-label="Results per keyword" defaultValue={String(kw.depth)}>{[10,20,30,50,100].map(d=><option key={d} value={String(d)}>Top {d}</option>)}</Select></Field>
     </div>
     <SubmitButton className="btn btn-primary" pendingText="Saving…">Save</SubmitButton>

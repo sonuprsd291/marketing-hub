@@ -11,7 +11,7 @@ import { requireUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { volumesFor, livePositions, spentThisMonth } from "@/lib/keyword-data";
 import { getKeywordDataConfig } from "@/lib/keyword-data-config";
-import { volumeLabel, dataforseoReady, estimateCost } from "@/lib/keyword-data-math";
+import { volumeLabel, dataforseoReady, estimateCost, usd } from "@/lib/keyword-data-math";
 
 const BUCKETS: Bucket[] = ["top3", "top10", "striking", "deep", "none"];
 const shortUrl = (u: string | null) => { if (!u) return "—"; try { const x = new URL(u); return x.pathname === "/" ? "Home" : decodeURIComponent(x.pathname); } catch { return u; } };
@@ -99,7 +99,7 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
           <p className="text-slate-600">Checks a real Google results page ({cfg.depth} results, {cfg.locationCode === 2356 ? "India" : `location ${cfg.locationCode}`}) every day for each tracked keyword. Works for keywords Search Console has no data for. Paid through DataForSEO: about ${estimateCost(Math.max(rows.length, 1) * 30, cfg.depth).toFixed(2)} a month for {count(Math.max(rows.length, 1), "keyword")}.</p>
           {!dfsOn ? <p className="text-slate-500">Add DataForSEO in <Link href="/settings?tab=connections#settings-keyword-data">Settings → Connections → Keyword data</Link> first.</p>
             : !c.website ? <p className="text-slate-500">Add {c.name}&apos;s website in Client setup so results can be matched.</p>
-            : <p className="text-xs text-slate-500">This month: ${spent.costUsd.toFixed(2)} of ${cfg.monthlyCapUsd} limit used across all clients.</p>}
+            : <p className="text-xs text-slate-500">{`This month: ${usd(spent.costUsd)} of ${usd(cfg.monthlyCapUsd)} limit used across all clients.`}</p>}
           {canManage && dfsOn && c.website ? <div className="flex flex-wrap gap-2">
             <form action={toggleSerpTracking}>{id}<input type="hidden" name="on" value={c.serpTracking ? "0" : "1"} /><SubmitButton className={c.serpTracking ? "btn btn-sm" : "btn btn-sm btn-primary"} confirm={c.serpTracking ? undefined : `Turn on paid daily live checks for ${c.name}?`}>{c.serpTracking ? "Turn off" : "Turn on"}</SubmitButton></form>
             {c.serpTracking && rows.length > 0 && <form action={checkLiveNow}>{id}<SubmitButton className="btn btn-sm" pendingText="Requesting…">Check live positions now</SubmitButton></form>}

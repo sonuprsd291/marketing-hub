@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   cleanKeywordConfig, KEYWORD_DATA_DEFAULTS, dataforseoReady, parseVolumes, staleKeywords, volumeLabel,
-  estimateCost, checksAllowed, serpTag, parseSerpTag, hostOf, sitePosition, monthKey,
+  estimateCost, checksAllowed, usd, serpTag, parseSerpTag, hostOf, sitePosition, monthKey,
 } from "../lib/keyword-data-math.ts";
 import { normKeyword } from "../lib/rank-math.ts";
 
@@ -89,6 +89,12 @@ test("site position: best organic result for the client's domain, subdomains cou
   assert.equal(sitePosition(items, "https://elsewhere.com"), null);
   assert.equal(sitePosition(items, null), null);
   assert.equal(sitePosition(null, "gabletoppak.com"), null);
+});
+
+test("dollar amounts stay readable when small", () => {
+  assert.equal(usd(0), "$0.00");
+  assert.equal(usd(0.0036), "$0.0036");
+  assert.equal(usd(12.5), "$12.50");
 });
 
 test("month key is YYYY-MM", () => {
