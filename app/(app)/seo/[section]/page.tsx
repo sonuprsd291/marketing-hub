@@ -8,6 +8,8 @@ import {IndexCoverage} from "@/components/index-coverage";
 import {MissingImages} from "@/components/missing-images";
 import {OnpageChanges} from "@/components/onpage-page";
 import {SeoQueuePage} from "@/components/seo-queue";
+import {SeoInsightsPage} from "@/components/seo-insights";
+import {SeoCompetitors} from "@/components/seo-competitors";
 
 import {websiteApprovalsRedirect} from "@/lib/workspace-nav";
 import {ContentHub} from "@/components/content-hub";
@@ -23,6 +25,8 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  if(section==="ctr-rewriter")return <CtrRewriter searchParams={searchParams}/>;
  if(section==="page-improve")return <PageImprover searchParams={searchParams}/>;
  if(section==="rankings")return <RankTracker searchParams={searchParams}/>;
+ if(section==="insights")return <SeoInsightsPage searchParams={searchParams}/>;
+ if(section==="competitors")return <SeoCompetitors searchParams={searchParams}/>;
  if(section==="internal-links")return <InternalLinks searchParams={searchParams}/>;
  if(section==="products")return <ProductSeo searchParams={searchParams}/>;
  if(section==="article-drafting")return <ArticleWorkspace searchParams={searchParams}/>;

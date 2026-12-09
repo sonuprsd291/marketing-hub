@@ -1,0 +1,191 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  positionDistribution, bandOf, keywordMovers, brandTerms, isBranded, brandSplit, intentOf, intentMix, ctrByPosition, topPages, cannibalization,
+  trafficValue, breakdown, countryName, serpDomains, shareOfVoice, keywordGap, sameSite, toCsv, reportKeywordSummary,
+} from "../lib/seo-insights-math.ts";
+
+const row = (key, position, impressions = 100, clicks = 10) => ({ key, position, impressions, clicks });
+
+test("bands keywords by Google position", () => {
+  assert.equal(bandOf(1), "1-3"); assert.equal(bandOf(3.4), "4-10"); assert.equal(bandOf(10), "4-10"); assert.equal(bandOf(20), "11-20"); assert.equal(bandOf(50), "21-50"); assert.equal(bandOf(51), "51+");
+  const d = positionDistribution([row("a", 1.2), row("b", 5), row("c", 15), row("d", 70), row("e", 2, 0)], [row("a", 4), row("b", 5)]);
+  assert.deepEqual(d.map((b) => [b.key, b.keywords, b.prevKeywords]), [["1-3", 1, 0], ["4-10", 1, 2], ["11-20", 1, 0], ["21-50", 0, 0], ["51+", 1, 0]]);
+  assert.equal(d[0].clicks, 10);
+});
+
+test("movers: improved, declined, new, lost and page-one crossings", () => {
+  const prev = [row("up", 12, 200), row("down", 4, 300), row("flat", 5, 100), row("gone", 8, 150), row("tiny", 30, 3)];
+  const cur = [row("up", 6, 220), row("down", 14, 250), row("flat", 5.4, 100), row("fresh", 9, 80), row("tiny", 2, 4)];
+  const m = keywordMovers(cur, prev);
+  assert.deepEqual(m.improved.map((x) => x.query), ["up"]);
+  assert.equal(m.improved[0].change, 6);
+  assert.deepEqual(m.declined.map((x) => x.query), ["down"]);
+  assert.equal(m.declined[0].change, -10);
+  assert.deepEqual(m.gained.map((x) => x.query), ["fresh"]);
+  assert.deepEqual(m.lost.map((x) => x.query), ["gone"]);
+  assert.equal(m.lost[0].position, null);
+  assert.equal(m.enteredTop10, 1, "up entered page one");
+  assert.equal(m.leftTop10, 2, "down left page one, gone was lost from page one");
+  assert.equal(m.counts.improved, 1);
+});
+
+test("movers rank by traffic effect, not just places moved", () => {
+  const prev = [row("big", 9, 10000), row("small", 40, 12)];
+  const cur = [row("big", 6, 10000), row("small", 34, 12)];
+  assert.deepEqual(keywordMovers(cur, prev).improved.map((x) => x.query), ["big", "small"]);
+});
+
+test("brand terms from name and domain, ignoring generic words", () => {
+  const t = brandTerms("Gable Top Pak Pvt Ltd", "https://www.gabletoppak.com/shop");
+  assert.ok(t.includes("gabletoppak"));
+  assert.ok(t.includes("gable"));
+  assert.ok(!t.includes("pvt") && !t.includes("ltd"));
+  assert.ok(isBranded("Gable Top Pak price", t));
+  assert.ok(isBranded("gabletoppak", t));
+  assert.ok(!isBranded("water carton packaging", t));
+  const s = brandSplit([row("gable top pak", 1, 100, 50), row("water carton", 8, 400, 8)], [row("gable top pak", 1, 90, 40)], t);
+  assert.equal(s.find((x) => x.key === "brand").clicks, 50);
+  assert.equal(s.find((x) => x.key === "brand").prevClicks, 40);
+  assert.equal(s.find((x) => x.key === "generic").keywords, 1);
+});
+
+test("search intent labels", () => {
+  const t = ["acme"];
+  assert.equal(intentOf("acme login", t), "brand");
+  assert.equal(intentOf("water bottle manufacturer in delhi"), "buy");
+  assert.equal(intentOf("paper cup price"), "buy");
+  assert.equal(intentOf("printing services near me"), "buy");
+  assert.equal(intentOf("best eco packaging brands"), "compare");
+  assert.equal(intentOf("tetra pak vs glass bottle"), "compare");
+  assert.equal(intentOf("how to recycle cartons"), "learn");
+  assert.equal(intentOf("what is gable top carton"), "learn");
+  assert.equal(intentOf("carton"), "other");
+  const mix = intentMix([row("how to fold", 3), row("buy cartons", 2)], [], []);
+  assert.equal(mix.find((x) => x.key === "learn").keywords, 1);
+  assert.equal(mix.find((x) => x.key === "buy").keywords, 1);
+});
+
+test("CTR by position against the usual curve", () => {
+  const c = ctrByPosition([row("a", 1.2, 100, 30), row("b", 0.9, 100, 20), row("c", 3, 200, 2), row("d", 15, 500, 1), row("e", 2, 5, 5)]);
+  assert.equal(c.length, 10);
+  assert.equal(c[0].keywords, 2);
+  assert.equal(c[0].ctr, 25);
+  assert.equal(c[0].expected, 28);
+  assert.equal(c[2].ctr, 1);
+  assert.equal(c[1].keywords, 0, "tiny keyword ignored");
+});
+
+test("top pages carry keyword counts and their best keyword", () => {
+  const pages = [row("https://x.com/a", 4, 1000, 50), row("https://x.com/b", 9, 500, 80)];
+  const pq = [
+    { page: "https://x.com/a", query: "alpha", clicks: 40, impressions: 600, position: 3 },
+    { page: "https://x.com/a", query: "alpha two", clicks: 10, impressions: 400, position: 12 },
+    { page: "https://x.com/b", query: "beta", clicks: 80, impressions: 500, position: 9 },
+  ];
+  const t = topPages(pages, [row("https://x.com/a", 5, 900, 70)], pq);
+  assert.equal(t[0].page, "https://x.com/b");
+  assert.equal(t[1].keywords, 2);
+  assert.equal(t[1].top10, 1);
+  assert.equal(t[1].topKeyword, "alpha");
+  assert.equal(t[1].prevClicks, 70);
+});
+
+test("cannibalization needs two real pages for one search", () => {
+  const pq = [
+    { query: "gable top carton", page: "/a", clicks: 5, impressions: 300, position: 7 },
+    { query: "gable top carton", page: "/b", clicks: 2, impressions: 200, position: 11 },
+    { query: "gable top carton", page: "/c", clicks: 0, impressions: 10, position: 40 },
+    { query: "one page only", page: "/a", clicks: 9, impressions: 900, position: 2 },
+    { query: "minor", page: "/a", clicks: 0, impressions: 20, position: 9 },
+    { query: "minor", page: "/b", clicks: 0, impressions: 20, position: 9 },
+  ];
+  const c = cannibalization(pq);
+  assert.equal(c.length, 1);
+  assert.equal(c[0].query, "gable top carton");
+  assert.deepEqual(c[0].pages.map((p) => p.page), ["/a", "/b"]);
+  assert.equal(c[0].pages[0].share, 0.59);
+});
+
+test("traffic value uses the average bid of priced keywords only", () => {
+  const bids = new Map([["paper cups", { lowBid: 10, highBid: 30 }], ["only high", { lowBid: null, highBid: 8 }]]);
+  const v = trafficValue([row("Paper Cups", 2, 100, 10), row("only high", 3, 100, 5), row("unpriced", 4, 100, 5)], bids, (s) => s.toLowerCase());
+  assert.equal(v.value, 240);
+  assert.equal(v.keywords, 2);
+  assert.equal(v.coverage, 0.75);
+});
+
+test("breakdown shares and country names", () => {
+  const b = breakdown([row("ind", 5, 1000, 90), row("usa", 9, 100, 10)], [row("ind", 6, 900, 60)]);
+  assert.equal(b[0].share, 0.9);
+  assert.equal(b[0].prevClicks, 60);
+  assert.equal(countryName("ind"), "India");
+  assert.equal(countryName("xyz"), "XYZ");
+});
+
+test("serp domains keep each site's best organic position", () => {
+  const items = [
+    { type: "organic", rank_group: 1, domain: "www.rival.com", url: "https://www.rival.com/a" },
+    { type: "paid", rank_group: 1, domain: "ads.com" },
+    { type: "organic", rank_group: 4, domain: "rival.com", url: "https://rival.com/b" },
+    { type: "organic", rank_group: 2, url: "https://blog.client.in/post" },
+    { type: "organic", rank_group: 25, domain: "deep.com" },
+  ];
+  assert.deepEqual(serpDomains(items), [{ domain: "rival.com", position: 1, url: "https://www.rival.com/a" }, { domain: "blog.client.in", position: 2, url: "https://blog.client.in/post" }]);
+  assert.ok(sameSite("blog.client.in", "client.in"));
+  assert.ok(!sameSite("notclient.in", "client.in"));
+});
+
+test("share of voice weights positions by search volume and merges the client's subdomains", () => {
+  const rows = [
+    { keyword: "k1", searches: 1000, results: [{ domain: "rival.com", position: 1 }, { domain: "client.in", position: 2 }] },
+    { keyword: "k2", searches: 100, results: [{ domain: "blog.client.in", position: 1 }, { domain: "rival.com", position: 5 }] },
+    { keyword: "k3", searches: null, results: [{ domain: "other.com", position: 3 }] },
+  ];
+  const s = shareOfVoice(rows, "client.in");
+  // rival: 1000×28% + 100×6% = 286; client: 1000×15% + 100×28% = 178; other: 10×11% = 1.1
+  assert.equal(s.competitors[0].domain, "rival.com");
+  assert.equal(s.competitors[0].clicks, 286);
+  assert.equal(s.client.domain, "client.in");
+  assert.equal(s.client.keywords, 2);
+  assert.equal(s.client.top3, 2);
+  assert.equal(s.client.share, 38.27);
+  assert.equal(Math.round(s.competitors.reduce((a, c) => a + c.share, 0)), 100);
+});
+
+test("keyword gap lists keywords where a competitor leads on page one", () => {
+  const rows = [
+    { keyword: "missing", searches: 50, results: [{ domain: "rival.com", position: 2, url: "https://rival.com/x" }] },
+    { keyword: "behind", searches: 500, results: [{ domain: "rival.com", position: 1 }, { domain: "x.com", position: 3 }, { domain: "client.in", position: 8 }] },
+    { keyword: "leading", searches: 900, results: [{ domain: "client.in", position: 1 }, { domain: "rival.com", position: 2 }] },
+    { keyword: "close", searches: 900, results: [{ domain: "rival.com", position: 1 }, { domain: "client.in", position: 2 }] },
+    { keyword: "nobody", searches: 900, results: [{ domain: "rival.com", position: 14 }] },
+  ];
+  const g = keywordGap(rows, "client.in");
+  assert.deepEqual(g.map((x) => x.keyword), ["missing", "behind"]);
+  assert.equal(g[0].clientPosition, null);
+  assert.equal(g[0].leaderUrl, "https://rival.com/x");
+  assert.equal(g[1].competitorsAhead, 2);
+});
+
+test("CSV quotes and blocks formula injection", () => {
+  const csv = toCsv(["Term", "Clicks"], [["=HYPERLINK(\"x\")", 3], ["a, b", null], ["+91 98", NaN], ["-5", 1], ["plain", 2.5]]);
+  const lines = csv.trim().split("\r\n");
+  assert.equal(lines[0], "Term,Clicks");
+  assert.equal(lines[1], `"'=HYPERLINK(""x"")",3`);
+  assert.equal(lines[2], `"a, b",`);
+  assert.equal(lines[3], "'+91 98,");
+  assert.equal(lines[4], "'-5,1");
+  assert.equal(lines[5], "plain,2.5");
+});
+
+test("report summary keeps five moves each way and the bands", () => {
+  const prev = Array.from({ length: 8 }, (_, i) => row(`k${i}`, 15, 100));
+  const cur = Array.from({ length: 8 }, (_, i) => row(`k${i}`, i < 7 ? 15 - (i + 1) : 18, 100));
+  const r = reportKeywordSummary(cur, prev);
+  assert.equal(r.bands.length, 5);
+  assert.equal(r.improved.length, 5);
+  assert.equal(r.improved[0].query, "k6");
+  assert.equal(r.declined.length, 1);
+  assert.equal(Object.keys(r.improved[0]).sort().join(), "change,position,prevPosition,query");
+});

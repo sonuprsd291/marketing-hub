@@ -15,6 +15,8 @@ const KEYWORDS: Record<string, string> = {
   "/social/opportunities": "ideas suggestions ai inbox",
   "/seo/content": "article studio blog write draft content create",
   "/seo/rankings": "rank tracker keyword position serp google ranking",
+  "/seo/insights": "keyword insights semrush ahrefs organic keywords position distribution winners losers movers lost new intent brand cannibalization top pages traffic value export csv",
+  "/seo/competitors": "competitors share of voice visibility keyword gap serp rivals semrush ahrefs",
   "/seo/internal-links": "internal linking links anchor",
   "/seo/products": "product seo shopify woocommerce titles descriptions alt store",
   "/seo/ctr-rewriter": "ctr rewriter title meta description snippet",

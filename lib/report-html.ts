@@ -1,8 +1,23 @@
 import { isEcommerce, purchaseStats } from "./client-reporting";
 import type { ReportData, ChannelBlock, CampaignLine } from "./jobs/reports";
+import type { ReportKeywords } from "./seo-insights-math";
 import { derived } from "./metrics";
 import { change, money, num, pct } from "./format";
 import { prettyRange } from "./dates";
+
+/** Keyword positions per band and the biggest moves, for the SEO section of a client report. */
+function keywordsHtml(k: ReportKeywords) {
+  const th = 'style="color:#6b7280;font-size:11px;text-transform:uppercase;padding:4px 0"';
+  const bands = `<p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">Search terms by Google position</p>
+        <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px"><tr><td ${th}>Position</td><td ${th} align="right">Search terms</td><td ${th} align="right">Before</td><td ${th} align="right">Change</td></tr>
+        ${k.bands.map((b) => `<tr style="border-top:1px solid #f3f4f6"><td style="padding:7px 0">${esc(b.label)}</td><td align="right">${num(b.keywords)}</td><td align="right" style="color:#6b7280">${num(b.prevKeywords)}</td><td align="right">${b.keywords === b.prevKeywords ? "—" : `${b.keywords > b.prevKeywords ? "+" : ""}${num(b.keywords - b.prevKeywords)}`}</td></tr>`).join("")}
+        </table><p style="font-size:12px;color:#64748b;margin:6px 0">${num(k.enteredTop10)} search terms reached page one of Google; ${num(k.leftTop10)} dropped off it.</p>`;
+  const moves = (title: string, list: ReportKeywords["improved"], color: string) => !list.length ? "" : `<p style="margin:14px 0 6px;font-size:13px;color:#374151;font-weight:600">${title}</p>
+        <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px"><tr><td ${th}>Search term</td><td ${th} align="right">Before</td><td ${th} align="right">Now</td></tr>
+        ${list.map((m) => `<tr style="border-top:1px solid #f3f4f6"><td style="padding:7px 8px 7px 0">${esc(m.query)}</td><td align="right" style="color:#6b7280">${m.prevPosition ?? "—"}</td><td align="right" style="color:${color};font-weight:600">${m.position ?? "—"}</td></tr>`).join("")}
+        </table>`;
+  return bands + moves("Biggest ranking gains", k.improved, "#047857") + moves("Biggest ranking drops", k.declined, "#b91c1c");
+}
 
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -178,7 +193,8 @@ function businessBlocks(d: ReportData) {
             )
             .join("")}
         </table>`
-          : ""),
+          : "") +
+        (d.seo.keywords ? keywordsHtml(d.seo.keywords) : ""),
     );
   }
   if (d.seoWork) sections.push(seoWorkHtml(d.seoWork, !d.work));

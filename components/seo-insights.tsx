@@ -1,0 +1,191 @@
+import Link from "@/components/client-link";
+import { Suspense } from "react";
+import { ChooseClient } from "@/components/choose-client";
+import { DateToolbar } from "@/components/date-toolbar";
+import { PageHeader, Card, Stat, Table, Empty, Delta, Tabs, Badge } from "@/components/ui";
+import { findClient, selectedClientId, one, type SP } from "@/lib/queries";
+import { selectedRange, rangeQuery } from "@/lib/date-range";
+import { prettyRange, type Range } from "@/lib/dates";
+import { num, pct, money } from "@/lib/format";
+import { seoInsights } from "@/lib/seo-insights";
+import { INTENTS, countryName, deviceName, type Mover, type Split, type Breakdown } from "@/lib/seo-insights-math";
+import type { Client } from "@/lib/db";
+
+const path = (u: string) => { try { const x = new URL(u); return decodeURIComponent(x.pathname + x.search) || "/"; } catch { return u; } };
+const MOVER_TABS = [
+  { key: "improved", label: "Moved up" },
+  { key: "declined", label: "Dropped" },
+  { key: "gained", label: "New keywords" },
+  { key: "lost", label: "Lost keywords" },
+] as const;
+type MoverTab = (typeof MOVER_TABS)[number]["key"];
+const BAND_COLORS = ["#1d4ed8", "#3b82f6", "#93c5fd", "#cbd5e1", "#e2e8f0"];
+const INTENT_COLORS: Record<string, string> = { brand: "#7c3aed", buy: "#059669", compare: "#d97706", learn: "#2563eb", other: "#94a3b8" };
+
+/** SEO > Check > Keyword insights: the Semrush / Ahrefs style keyword reports, from Search Console. */
+export async function SeoInsightsPage({ searchParams }: { searchParams: SP }) {
+  const sp = await searchParams;
+  const client = await findClient(await selectedClientId(sp));
+  const title = "Keyword insights";
+  if (!client) return <><PageHeader title={title} description="Positions, winners and losers, search intent, competing pages and more." /><ChooseClient path="/seo/insights" why="Keyword insights read one Search Console property at a time." /></>;
+  const { current, previous } = selectedRange(sp);
+  const tab = (MOVER_TABS.map((t) => t.key) as string[]).includes(one(sp.movers) ?? "") ? (one(sp.movers) as MoverTab) : "improved";
+  return <>
+    <PageHeader title={title} description={`${client.name} · Google Search Console · ${prettyRange(current)} vs ${prettyRange(previous)}`} />
+    <DateToolbar description="Search Console keyword data · final data, about 3 days behind" />
+    {!client.gscSiteUrl
+      ? <Card><Empty title={`${client.name} has no Search Console property`}><Link href={`/clients/${client.id}/edit`} className="link">Add one</Link></Empty></Card>
+      : <Suspense fallback={<div className="mt-6 animate-pulse rounded-2xl border border-gray-200 bg-white p-6 text-sm text-gray-500">Reading keywords and pages from Search Console…</div>}>
+          <Insights client={client} cur={current} prev={previous} tab={tab} sp={sp} />
+        </Suspense>}
+  </>;
+}
+
+async function Insights({ client, cur, prev, tab, sp }: { client: Client; cur: Range; prev: Range; tab: MoverTab; sp: Record<string, string | string[] | undefined> }) {
+  let d: Awaited<ReturnType<typeof seoInsights>>;
+  try { d = await seoInsights(client, cur, prev); }
+  catch { return <p role="status" className="mt-6 rounded-lg bg-amber-50 p-4 text-sm text-amber-800">Search Console could not be read for these dates. Check the connection in Client setup or try again.</p>; }
+  const range = rangeQuery(sp);
+  const exportHref = (type: string) => `/api/seo/export?${new URLSearchParams({ client: client.id, type, ...Object.fromEntries(range) })}`;
+  const csv = (type: string) => <a href={exportHref(type)} className="btn btn-sm" download>Export CSV</a>;
+  const href = (q: Record<string, string>) => `/seo/insights?${new URLSearchParams({ client: client.id, ...Object.fromEntries(range), ...q })}`;
+  const maxBand = Math.max(1, ...d.distribution.flatMap((b) => [b.keywords, b.prevKeywords]));
+  const brand = d.brandSplit.find((s) => s.key === "brand")!, totalClicks = d.brandSplit.reduce((a, s) => a + s.clicks, 0);
+  const list = d.movers[tab];
+  return <>
+    <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <Stat label="Keywords ranking" value={num(d.totals.keywords)} cur={d.totals.keywords} prev={d.totals.prevKeywords} hint="with at least 1 impression" />
+      <Stat label="Keywords on page one" value={num(d.totals.top10)} cur={d.totals.top10} prev={d.totals.prevTop10} hint={`${d.movers.enteredTop10} new · ${d.movers.leftTop10} dropped off`} />
+      <Stat label="Brand share of clicks" value={pct(totalClicks ? (brand.clicks / totalClicks) * 100 : 0, 0)} hint={`${num(totalClicks - brand.clicks)} non-brand clicks`} />
+      {d.value.keywords
+        ? <Stat label="Est. traffic value" value={money(d.value.value, client.currency)} hint={`What these clicks would cost as ads · ${pct(d.value.coverage * 100, 0)} of clicks priced`} />
+        : <Stat label="Pages getting clicks" value={num(d.totals.pages)} hint="Add search volumes in Rankings for traffic value" />}
+    </div>
+
+    <div className="mt-6 grid gap-6 xl:grid-cols-2">
+      <Card title="Keywords by Google position" actions={csv("queries")}>
+        <p className="mb-4 text-xs text-slate-500">How many search terms rank in each band, this period (dark) vs the previous period (light).</p>
+        <ul className="space-y-3">{d.distribution.map((b, i) => <li key={b.key} className="grid grid-cols-[56px_1fr_120px] items-center gap-3 text-sm">
+          <span className="font-medium text-slate-700">{b.label}</span>
+          <span className="space-y-1">
+            <span className="block h-3 rounded" style={{ width: `${Math.max(1, (b.keywords / maxBand) * 100)}%`, background: BAND_COLORS[i] }} title={`${b.keywords} keywords now`} />
+            <span className="block h-1.5 rounded bg-slate-200" style={{ width: `${Math.max(1, (b.prevKeywords / maxBand) * 100)}%` }} title={`${b.prevKeywords} keywords before`} />
+          </span>
+          <span className="text-right tabular-nums">{num(b.keywords)} <Delta cur={b.keywords} prev={b.prevKeywords} /></span>
+        </li>)}</ul>
+        <p className="mt-4 text-xs text-slate-500">{num(d.distribution.slice(0, 2).reduce((a, b) => a + b.clicks, 0))} of {num(d.distribution.reduce((a, b) => a + b.clicks, 0))} clicks come from page-one keywords.</p>
+      </Card>
+
+      <Card title="Search intent" actions={<span className="text-xs text-slate-400">Why people search</span>}>
+        <StackBar parts={d.intent.map((s) => ({ key: s.key, value: s.clicks || s.impressions / 100, color: INTENT_COLORS[s.key] }))} />
+        <SplitTable rows={d.intent} hints={Object.fromEntries(INTENTS.map((i) => [i.key, i.hint]))} colors={INTENT_COLORS} />
+      </Card>
+    </div>
+
+    <Card title="Position changes" className="mt-6" padded={false} actions={csv(`movers-${tab}`)}>
+      <div className="px-5 pt-4"><Tabs active={tab} items={MOVER_TABS.map((t) => ({ key: t.key, label: `${t.label} · ${num(d.movers.counts[t.key])}`, href: href({ movers: t.key }) }))} /></div>
+      <MoverTable rows={list.slice(0, 25)} tab={tab} />
+      <p className="px-5 pb-4 text-xs text-slate-500">Keywords with at least 10 impressions in either period. Biggest effect on traffic first.</p>
+    </Card>
+
+    <div className="mt-6 grid gap-6 xl:grid-cols-2">
+      <Card title="Brand vs non-brand">
+        <StackBar parts={d.brandSplit.map((s) => ({ key: s.key, value: s.clicks, color: s.key === "brand" ? "#7c3aed" : "#0ea5e9" }))} />
+        <SplitTable rows={d.brandSplit} colors={{ brand: "#7c3aed", generic: "#0ea5e9" }} />
+        <p className="mt-3 text-xs text-slate-500">Brand words: {d.brand.join(", ") || "none found"}. Non-brand growth is what SEO work wins.</p>
+      </Card>
+      <Card title="Click-through by position">
+        <p className="mb-3 text-xs text-slate-500">This site&apos;s CTR at each page-one spot vs a typical result. Below typical = titles and descriptions to rewrite.</p>
+        <Table head={["Position", "Keywords", "Your CTR", "Typical", ""]} align={["left", "right", "right", "right", "left"]}>
+          {d.ctr.filter((p) => p.impressions > 0).map((p) => <tr key={p.position}>
+            <td>{p.position}</td><td className="text-right tabular-nums">{p.keywords}</td>
+            <td className={`text-right tabular-nums ${p.ctr < p.expected * 0.6 ? "text-red-600" : p.ctr >= p.expected ? "text-emerald-700" : ""}`}>{pct(p.ctr, 1)}</td>
+            <td className="text-right tabular-nums text-slate-500">{pct(p.expected, 1)}</td>
+            <td className="w-32"><span className="block h-2 rounded bg-slate-100"><span className="block h-2 rounded bg-sky-500" style={{ width: `${Math.min(100, (p.ctr / Math.max(p.expected, 0.1)) * 50)}%` }} /></span></td>
+          </tr>)}
+        </Table>
+        <div className="mt-3"><Link href={`/seo/ctr-rewriter?client=${client.id}`} className="link text-sm">Rewrite low-CTR titles →</Link></div>
+      </Card>
+    </div>
+
+    <Card title="Top pages" className="mt-6" padded={false} actions={csv("pages")}>
+      {!d.topPages.length ? <div className="p-5"><Empty title="No pages with clicks in this period" /></div> :
+        <Table head={["Page", "Clicks", "Impr.", "Pos.", "Keywords", "On page one", "Top keyword"]} align={["left", "right", "right", "right", "right", "right", "left"]}>
+          {d.topPages.slice(0, 25).map((p) => <tr key={p.page}>
+            <td className="max-w-xs truncate" title={p.page}><a href={p.page} target="_blank" rel="noreferrer" className="hover:text-indigo-600">{path(p.page)}</a></td>
+            <td className="whitespace-nowrap text-right tabular-nums">{num(p.clicks)} <Delta cur={p.clicks} prev={p.prevClicks} /></td>
+            <td className="text-right tabular-nums">{num(p.impressions)}</td>
+            <td className="text-right tabular-nums">{p.position.toFixed(1)}</td>
+            <td className="text-right tabular-nums">{num(p.keywords)}</td>
+            <td className="text-right tabular-nums">{num(p.top10)}</td>
+            <td className="max-w-[220px] truncate" title={p.topKeyword ?? ""}>{p.topKeyword ?? "—"}{p.topKeywordPosition ? <span className="ml-1 text-xs text-slate-400">#{p.topKeywordPosition}</span> : null}</td>
+          </tr>)}
+        </Table>}
+    </Card>
+
+    <Card title="Pages competing for the same search" className="mt-6" padded={false} actions={csv("cannibalization")}>
+      <p className="px-5 pt-4 text-xs text-slate-500">Two or more of your pages each take 10%+ of Google&apos;s impressions for one search. Google splits ranking power between them; merge them, or make one the clear main page and link to it.</p>
+      {!d.cannibalization.length ? <div className="p-5"><Empty title="No competing pages found">Each search has one clear page. 👍</Empty></div> :
+        <Table head={["Search term", "Impr.", "Pages (share of impressions · position)", ""]} align={["left", "right", "left", "left"]}>
+          {d.cannibalization.slice(0, 15).map((c) => <tr key={c.query}>
+            <td className="max-w-[220px] truncate font-medium" title={c.query}>{c.query}</td>
+            <td className="text-right tabular-nums">{num(c.impressions)}</td>
+            <td><ul className="space-y-0.5 text-xs">{c.pages.slice(0, 4).map((p) => <li key={p.page} className="truncate" title={p.page}><span className="tabular-nums text-slate-500">{Math.round(p.share * 100)}% · #{p.position}</span> {path(p.page)}</li>)}</ul></td>
+            <td><Link href={`/seo/page-improve?${new URLSearchParams({ client: client.id, page: c.pages[0].page, keyword: c.query })}`} className="text-xs text-blue-700">Improve main page →</Link></td>
+          </tr>)}
+        </Table>}
+    </Card>
+
+    <div className="mt-6 grid gap-6 xl:grid-cols-2">
+      <Card title="Devices" padded={false}><BreakdownTable rows={d.devices} name={deviceName} /></Card>
+      <Card title="Countries" padded={false}><BreakdownTable rows={d.countries} name={countryName} /></Card>
+    </div>
+    <p className="mt-4 text-xs text-slate-400">Search Console hides very rare searches for privacy, so keyword totals are a little below the site totals. Competitors and share of voice: <Link href={`/seo/competitors?client=${client.id}`} className="link">Competitors</Link>.</p>
+  </>;
+}
+
+function StackBar({ parts }: { parts: { key: string; value: number; color: string }[] }) {
+  const total = parts.reduce((a, p) => a + p.value, 0);
+  if (!total) return null;
+  return <div className="mb-4 flex h-3 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">{parts.filter((p) => p.value > 0).map((p) => <span key={p.key} style={{ width: `${(p.value / total) * 100}%`, background: p.color }} />)}</div>;
+}
+
+function SplitTable({ rows, hints, colors }: { rows: Split[]; hints?: Record<string, string>; colors: Record<string, string> }) {
+  return <Table head={["", "Keywords", "Clicks", "CTR", "Pos."]} align={["left", "right", "right", "right", "right"]}>
+    {rows.filter((s) => s.keywords || s.prevClicks).map((s) => <tr key={s.key}>
+      <td className="whitespace-nowrap" title={hints?.[s.key]}><span className="mr-2 inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: colors[s.key] }} />{s.label}</td>
+      <td className="text-right tabular-nums">{num(s.keywords)}</td>
+      <td className="whitespace-nowrap text-right tabular-nums">{num(s.clicks)} <Delta cur={s.clicks} prev={s.prevClicks} /></td>
+      <td className="text-right tabular-nums">{pct(s.ctr, 1)}</td>
+      <td className="text-right tabular-nums">{s.position ? s.position.toFixed(1) : "—"}</td>
+    </tr>)}
+  </Table>;
+}
+
+function MoverTable({ rows, tab }: { rows: Mover[]; tab: MoverTab }) {
+  if (!rows.length) return <div className="p-5"><Empty title="Nothing here for these dates" /></div>;
+  const lost = tab === "lost";
+  return <Table head={["Search term", "Position", "Before", "Change", lost ? "Clicks before" : "Clicks", lost ? "Impr. before" : "Impr."]} align={["left", "right", "right", "right", "right", "right"]}>
+    {rows.map((m) => <tr key={m.query}>
+      <td className="max-w-xs truncate" title={m.query}>{m.query}</td>
+      <td className="text-right tabular-nums">{m.position ?? <Badge tone="red">gone</Badge>}</td>
+      <td className="text-right tabular-nums text-slate-500">{m.prevPosition ?? <Badge tone="green">new</Badge>}</td>
+      <td className="text-right tabular-nums">{m.change === null ? "—" : <span className={m.change > 0 ? "text-emerald-700" : "text-red-700"}>{m.change > 0 ? "▲" : "▼"} {Math.abs(m.change)}</span>}</td>
+      <td className="whitespace-nowrap text-right tabular-nums">{lost ? num(m.prevClicks) : <>{num(m.clicks)} {m.prevPosition !== null && <Delta cur={m.clicks} prev={m.prevClicks} />}</>}</td>
+      <td className="text-right tabular-nums">{num(lost ? m.prevImpressions : m.impressions)}</td>
+    </tr>)}
+  </Table>;
+}
+
+function BreakdownTable({ rows, name }: { rows: Breakdown[]; name: (k: string) => string }) {
+  if (!rows.length) return <div className="p-5"><Empty title="No data for these dates" /></div>;
+  return <Table head={["", "Clicks", "Share", "CTR", "Pos."]} align={["left", "right", "right", "right", "right"]}>
+    {rows.map((r) => <tr key={r.key}>
+      <td>{name(r.key)}</td>
+      <td className="whitespace-nowrap text-right tabular-nums">{num(r.clicks)} <Delta cur={r.clicks} prev={r.prevClicks} /></td>
+      <td className="text-right tabular-nums">{pct(r.share * 100, 0)}</td>
+      <td className="text-right tabular-nums">{pct(r.ctr, 1)}</td>
+      <td className="text-right tabular-nums">{r.position.toFixed(1)}</td>
+    </tr>)}
+  </Table>;
+}

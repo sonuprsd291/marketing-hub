@@ -246,6 +246,13 @@
       "when": 1796842902289,
       "tag": "0034_page_sitemaps",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796844295398,
+      "tag": "0035_serp_results",
+      "breakpoints": true
     }
   ]
 }
