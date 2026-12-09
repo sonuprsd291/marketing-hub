@@ -180,3 +180,31 @@ export async function taskDetails(a: { id: string; limit?: number }) {
     link: link(t.id),
   };
 }
+
+/** The team's work log: what each person worked on, for whom and for how long, in a date range (max 31 days). */
+export async function workLogReport(a: { person?: string; client?: string; from?: string; to?: string; limit?: number }, w: Who) {
+  const { workLogEntries } = await import("./work-log");
+  const { shift } = await import("./dates");
+  const today = taskToday(), to = day(a.to, "to") ?? today, from = day(a.from, "from") ?? to;
+  if (from > to) throw new ToolError("from must be on or before to.");
+  if (shift(from, 31) < to) throw new ToolError("Ask for 31 days or fewer at a time.");
+  const c = a.client ? await resolveClient(a.client) : null;
+  const userId = a.person ? await assignee(a.person, w) : undefined;
+  if (userId === null) throw new ToolError("Name a team member, or leave person out for everyone.");
+  const [rows, members] = await Promise.all([workLogEntries(from, to, { userId, clientId: c?.id }), teamMembers()]);
+  const member = new Map(members.map((m) => [m.id, m]));
+  const name = (id: string | null) => (id ? memberName(member.get(id)) : "Former member");
+  const people = new Map<string, { minutes: number; days: Set<string> }>(), byClient = new Map<string, number>();
+  for (const { e, clientName } of rows) {
+    const p = people.get(name(e.userId)) ?? { minutes: 0, days: new Set<string>() };
+    p.minutes += e.minutes; p.days.add(e.day); people.set(name(e.userId), p);
+    byClient.set(clientName ?? "Internal", (byClient.get(clientName ?? "Internal") ?? 0) + e.minutes);
+  }
+  return {
+    from, to, scope: c?.name ?? "All clients", totalMinutes: rows.reduce((n, r) => n + r.e.minutes, 0),
+    people: [...people].map(([person, p]) => ({ person, minutes: p.minutes, daysLogged: p.days.size })).sort((x, y) => y.minutes - x.minutes),
+    clients: [...byClient].map(([client, minutes]) => ({ client, minutes })).sort((x, y) => y.minutes - x.minutes),
+    entries: rows.slice(0, Math.min(a.limit ?? 100, 500)).map(({ e, clientName, taskTitle }) => ({ day: e.day, person: name(e.userId), client: clientName ?? "Internal", service: serviceLabel(e.service), task: taskTitle ?? undefined, what: e.note, minutes: e.minutes, link: e.link ?? undefined })),
+    note: "The work log is separate from tasks: people write down what they did and how long it took. Times are in minutes; days are IST.",
+  };
+}

@@ -376,3 +376,13 @@ a.stat-card { color: inherit; text-decoration: none; }
 .task-link-remove:hover { color: #e11d48; background: #fff1f2; border-color: #fecdd3; }
 .task-link-add { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: #3446b8; padding: 6px 2px; }
 .task-link-add:hover { color: #1f2f99; }
+
+/* Work log: one-tap time buttons */
+.worklog-times { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.worklog-times label { cursor: pointer; }
+.worklog-times input[type="radio"] { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.worklog-times span { display: inline-block; min-width: 52px; padding: 7px 12px; border: 1px solid #e2e8f0; border-radius: 999px; background: #fff; font-size: 13px; font-weight: 500; color: #334155; text-align: center; transition: background .15s, border-color .15s; }
+.worklog-times label:hover span { border-color: #a5b4fc; }
+.worklog-times input:checked + span { background: #4f46e5; border-color: #4f46e5; color: #fff; }
+.worklog-times input:focus-visible + span { outline: 2px solid #6366f1; outline-offset: 2px; }
+.worklog-custom { width: 150px !important; }

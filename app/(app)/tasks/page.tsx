@@ -1,6 +1,6 @@
 import Link from "@/components/client-link";
 import { and, desc, eq, gte, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
-import { BarChart3, CalendarCheck } from "lucide-react";
+import { BarChart3, CalendarCheck, Clock } from "lucide-react";
 import { db, tasks, taskLogs, clients } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
@@ -77,7 +77,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
   });
 
   return <>
-    <PageHeader title="Tasks" actions={<><Link href={`/tasks/daily?${new URLSearchParams({ client: client?.id ?? "" })}`} className="btn"><CalendarCheck size={14} /> Daily logs</Link><Link href={reportHref} className="btn"><BarChart3 size={14} /> Work report</Link></>} />
+    <PageHeader title="Tasks" actions={<><Link href="/worklog" className="btn"><Clock size={14} /> Work log</Link><Link href={`/tasks/daily?${new URLSearchParams({ client: client?.id ?? "" })}`} className="btn"><CalendarCheck size={14} /> Daily logs</Link><Link href={reportHref} className="btn"><BarChart3 size={14} /> Work report</Link></>} />
     <Flash sp={sp} />
 
     <Can permission="edit_content">
