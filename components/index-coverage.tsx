@@ -7,6 +7,7 @@ import { getBingKey } from "@/lib/service-config";
 import { REASONS, summarize, sitemapProblems, familyOf, listedIn, type Reason, type Summary } from "@/lib/index-coverage-math";
 import { PageHeader, Card, Badge, Empty, Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
+import { AutoFilterForm } from "@/components/task-widgets";
 import { ReportTools } from "@/components/channel-tools";
 import { checkIndexing, readSitemaps, submitSitemap } from "@/app/(app)/seo/index-actions/actions";
 
@@ -33,16 +34,20 @@ export async function IndexCoverage({ searchParams }: { searchParams: SP }) {
   const nowhere = listed.filter((r) => r.state === "not_indexed" && r.bingState === "not_indexed").length;
   const sitemap = one(sp.sitemap) ?? "", family = new Set(sitemap ? familyOf(files, sitemap) : []);
   const state = one(sp.state) ?? "all", reason = one(sp.reason) ?? "", q = (one(sp.q) ?? "").trim().toLowerCase(), showRemoved = one(sp.removed) === "1";
-  const base = (showRemoved ? all.filter((r) => !r.inSitemap) : listed).filter((r) => !sitemap || listedIn(r, family));
+  const inFile = (r: IndexStatus) => !sitemap || listedIn(r, family);
+  const base = (showRemoved ? all.filter((r) => !r.inSitemap) : listed).filter(inFile), scope = listed.filter(inFile);
+  const ts = sitemap ? summarize(scope.map((r) => view(r, engine))) : s, tNowhere = sitemap ? scope.filter((r) => r.state === "not_indexed" && r.bingState === "not_indexed").length : nowhere;
+  const choices = files.filter((f) => f.kind === "index" || f.kind === "urlset").map((f) => { const fam = new Set(familyOf(files, f.url)); return { url: f.url, n: listed.filter((r) => listedIn(r, fam)).length }; }).filter((x) => x.n > 0);
+  const fileNames = (r: IndexStatus) => [...new Set([r.sitemap, ...(r.sitemaps ?? [])].filter(Boolean))].map(path);
   const rows = base.filter((r) => { const v = view(r, engine); return (state === "all" || (state === "nowhere" ? r.state === "not_indexed" && r.bingState === "not_indexed" : v.state === state)) && (!reason || v.reason === reason) && (!q || r.url.toLowerCase().includes(q)); });
   const pages = Math.max(1, Math.ceil(rows.length / PER_PAGE)), page = Math.min(pages, Math.max(1, Number(one(sp.page)) || 1));
   const shown = rows.slice((page - 1) * PER_PAGE, page * PER_PAGE);
   const href = (x: Record<string, string>) => { const p = new URLSearchParams({ client: client.id, ...(engine !== "google" ? { engine } : {}), ...(state !== "all" ? { state } : {}), ...(reason ? { reason } : {}), ...(q ? { q } : {}), ...(showRemoved ? { removed: "1" } : {}), ...(sitemap ? { sitemap } : {}), ...x }); for (const [k, v] of [...p]) if (!v) p.delete(k); return `/seo/indexing?${p}`; };
   const lastCheck = listed.reduce<Date | null>((m, r) => { for (const d of [r.checkedAt, r.bingCheckedAt]) if (d && (!m || d > m)) m = d; return m; }, null);
   const hid = <input type="hidden" name="clientId" value={client.id} />;
-  const csv: (string | number)[][] = [["URL", "Google status", "Google reason", "Google says", "Google last crawled", "Google checked", "Bing status", "Bing reason", "Bing HTTP", "Bing discovered", "Bing last crawled", "Bing checked", "Google canonical", "Declared canonical", "In sitemap"],
-    ...rows.map((r) => { const g = view(r, "google"), b = view(r, "bing"); const d = (x: Date | null) => x?.toISOString().slice(0, 10) ?? ""; return [r.url, STATE[g.state as keyof typeof STATE]?.[1] ?? g.state, reasonLabel(g), r.coverage, d(r.lastCrawl), d(r.checkedAt), STATE[b.state as keyof typeof STATE]?.[1] ?? b.state, reasonLabel(b) || r.bingNote, r.bingHttp ?? "", d(r.bingDiscovered), d(r.bingCrawl), d(r.bingCheckedAt), r.googleCanonical, r.userCanonical, r.inSitemap ? "yes" : "no"]; })];
-  const tabs: [string, string, number][] = [["all", "All", listed.length], ["indexed", "Indexed", s.indexed], ["not_indexed", "Not indexed", s.notIndexed], ["unchecked", "Not checked yet", s.unchecked], ...(s.errors ? [["error", "Couldn't check", s.errors] as [string, string, number]] : []), ...(nowhere ? [["nowhere", "Not on Google or Bing", nowhere] as [string, string, number]] : [])];
+  const csv: (string | number)[][] = [["URL", "Google status", "Google reason", "Google says", "Google last crawled", "Google checked", "Bing status", "Bing reason", "Bing HTTP", "Bing discovered", "Bing last crawled", "Bing checked", "Google canonical", "Declared canonical", "In sitemap", "Sitemap files"],
+    ...rows.map((r) => { const g = view(r, "google"), b = view(r, "bing"); const d = (x: Date | null) => x?.toISOString().slice(0, 10) ?? ""; return [r.url, STATE[g.state as keyof typeof STATE]?.[1] ?? g.state, reasonLabel(g), r.coverage, d(r.lastCrawl), d(r.checkedAt), STATE[b.state as keyof typeof STATE]?.[1] ?? b.state, reasonLabel(b) || r.bingNote, r.bingHttp ?? "", d(r.bingDiscovered), d(r.bingCrawl), d(r.bingCheckedAt), r.googleCanonical, r.userCanonical, r.inSitemap ? "yes" : "no", fileNames(r).join(" | ")]; })];
+  const tabs: [string, string, number][] = [["all", "All", scope.length], ["indexed", "Indexed", ts.indexed], ["not_indexed", "Not indexed", ts.notIndexed], ["unchecked", "Not checked yet", ts.unchecked], ...(ts.errors ? [["error", "Couldn't check", ts.errors] as [string, string, number]] : []), ...(tNowhere ? [["nowhere", "Not on Google or Bing", tNowhere] as [string, string, number]] : [])];
   const pct = (x: Summary) => (x.percent === null ? "Nothing checked yet" : `${x.percent}% of checked pages`);
 
   return (
@@ -87,7 +92,10 @@ export async function IndexCoverage({ searchParams }: { searchParams: SP }) {
             {removed > 0 && <Link href={href({ state: "", reason: "", page: "", removed: "1" })} className={`btn btn-sm ${showRemoved ? "btn-primary" : ""}`}>Removed from sitemap · {removed}</Link>}
           </nav>
           <div className="flex flex-wrap items-center gap-2">
-            <form method="get" action="/seo/indexing" className="flex gap-1.5"><input type="hidden" name="client" value={client.id} />{engine !== "google" && <input type="hidden" name="engine" value={engine} />}{state !== "all" && <input type="hidden" name="state" value={state} />}{reason && <input type="hidden" name="reason" value={reason} />}{sitemap && <input type="hidden" name="sitemap" value={sitemap} />}<input name="q" defaultValue={q} placeholder="Filter URLs…" className="input w-44 py-1.5" aria-label="Filter URLs" /></form>
+            <AutoFilterForm action="/seo/indexing" className="flex flex-wrap gap-1.5"><input type="hidden" name="client" value={client.id} />{engine !== "google" && <input type="hidden" name="engine" value={engine} />}{state !== "all" && <input type="hidden" name="state" value={state} />}{reason && <input type="hidden" name="reason" value={reason} />}{showRemoved && <input type="hidden" name="removed" value="1" />}
+              {choices.length > 1 && <select key={sitemap} name="sitemap" defaultValue={sitemap} className="input w-56 py-1.5" aria-label="Filter by sitemap"><option value="">All sitemaps · {listed.length}</option>{choices.map((c) => <option key={c.url} value={c.url}>{path(c.url)} · {c.n}</option>)}</select>}
+              {choices.length <= 1 && sitemap && <input type="hidden" name="sitemap" value={sitemap} />}
+              <input name="q" defaultValue={q} placeholder="Filter URLs…" className="input w-44 py-1.5" aria-label="Filter URLs" /></AutoFilterForm>
             {rows.length > 0 && <ReportTools rows={csv} name={`index-coverage-${client.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`} />}
           </div>
         </div>
@@ -99,7 +107,7 @@ export async function IndexCoverage({ searchParams }: { searchParams: SP }) {
             <tbody>{shown.map((r) => {
               const g = view(r, "google"), b = view(r, "bing");
               return <tr key={r.id} className="border-t border-gray-100 align-top">
-                <td className="max-w-md px-4 py-2"><a href={r.url} target="_blank" rel="noreferrer noopener" className="break-all text-gray-900 hover:underline">{path(r.url)}</a>{r.googleCanonical && r.userCanonical && r.googleCanonical !== r.userCanonical && <p className="break-all text-xs text-amber-700">Google&apos;s canonical: {path(r.googleCanonical)}</p>}</td>
+                <td className="max-w-md px-4 py-2"><a href={r.url} target="_blank" rel="noreferrer noopener" className="break-all text-gray-900 hover:underline">{path(r.url)}</a>{!sitemap && choices.length > 1 && fileNames(r).length > 0 && <p className="break-all text-xs text-gray-400">{fileNames(r).join(", ")}</p>}{r.googleCanonical && r.userCanonical && r.googleCanonical !== r.userCanonical && <p className="break-all text-xs text-amber-700">Google&apos;s canonical: {path(r.googleCanonical)}</p>}</td>
                 <td className="px-2 py-2">{badge(g.state)}<p className="mt-0.5 text-xs text-gray-600" title={r.coverage}>{reasonLabel(g) || (g.state === "error" ? r.coverage : "")}</p></td>
                 <td className="px-2 py-2">{badge(b.state)}<p className="mt-0.5 text-xs text-gray-600">{reasonLabel(b) || (b.state === "error" ? r.bingNote : "")}{r.bingHttp && r.bingHttp !== 200 ? ` · HTTP ${r.bingHttp}` : ""}</p></td>
                 <td className="px-2 py-2 text-xs text-gray-500 whitespace-nowrap">{ist(r.lastCrawl)}</td>
