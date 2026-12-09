@@ -6,11 +6,9 @@ CREATE TABLE "work_logs" (
 	"day" date NOT NULL,
 	"service" text DEFAULT 'other' NOT NULL,
 	"note" text NOT NULL,
-	"minutes" integer NOT NULL,
 	"link" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "work_logs_minutes_valid" CHECK ("work_logs"."minutes" between 1 and 1440),
 	CONSTRAINT "work_logs_note_valid" CHECK (length("work_logs"."note") between 1 and 2000)
 );
 --> statement-breakpoint

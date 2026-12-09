@@ -22,7 +22,7 @@ function done(to: string, msg: { ok?: string; error?: string }): never {
 
 /** Check the form, the client and the task. A task fills in the client and service when they are left blank. */
 async function read(fd: FormData, manager: boolean): Promise<WorkLogFields> {
-  const r = readWorkLog({ note: field(fd, "note"), minutes: field(fd, "minutes"), customMinutes: field(fd, "customMinutes"), day: field(fd, "day"), service: field(fd, "service"), clientId: field(fd, "clientId"), taskId: field(fd, "taskId"), link: field(fd, "link") }, taskToday(), manager);
+  const r = readWorkLog({ note: field(fd, "note"), day: field(fd, "day"), service: field(fd, "service"), clientId: field(fd, "clientId"), taskId: field(fd, "taskId"), link: field(fd, "link") }, taskToday(), manager);
   if ("error" in r) throw new Error(r.error);
   const f = r.ok;
   if (f.taskId) {

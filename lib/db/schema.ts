@@ -873,7 +873,7 @@ export const taskLogs = pgTable("task_logs", {
 ]);
 export type TaskLog = typeof taskLogs.$inferSelect;
 
-// ─── Work log: each person's day, written as they go ("what I worked on, for whom, how long"). Separate from tasks: no task needed. ───
+// ─── Work log: each person's day, written as they go ("what I worked on, for whom"). Separate from tasks: no task needed. ───
 export const workLogs = pgTable("work_logs", {
   id: uuid("id").primaryKey().defaultRandom(),
   /** Who did the work. Null only if the member was later removed. */
@@ -887,13 +887,11 @@ export const workLogs = pgTable("work_logs", {
   service: text("service").notNull().default("other"),
   /** What was done, in a line or two. */
   note: text("note").notNull(),
-  minutes: integer("minutes").notNull(),
   /** Optional link to the work (post, doc, sheet, page). */
   link: text("link"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
-  check("work_logs_minutes_valid", sql`${t.minutes} between 1 and 1440`),
   check("work_logs_note_valid", sql`length(${t.note}) between 1 and 2000`),
   index("work_logs_user_day").on(t.userId, t.day),
   index("work_logs_client_day").on(t.clientId, t.day),

@@ -1,5 +1,5 @@
 {
-  "id": "d49d9062-40f3-4542-8138-ee77b4f1d5f5",
+  "id": "9166c5e8-c7e7-4e9e-a846-9fded43009e9",
   "prevId": "9484ae2b-550a-4879-ad6d-1f489659db20",
   "version": "7",
   "dialect": "postgresql",
@@ -5271,12 +5271,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "minutes": {
-          "name": "minutes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
         "link": {
           "name": "link",
           "type": "text",
@@ -5402,10 +5396,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "work_logs_minutes_valid": {
-          "name": "work_logs_minutes_valid",
-          "value": "\"work_logs\".\"minutes\" between 1 and 1440"
-        },
         "work_logs_note_valid": {
           "name": "work_logs_note_valid",
           "value": "length(\"work_logs\".\"note\") between 1 and 2000"

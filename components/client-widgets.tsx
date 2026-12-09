@@ -21,7 +21,7 @@ import {
   Bell,
   Zap,
   ListChecks,
-  Clock,
+  NotebookPen,
   Settings,
   Loader2,
   ChevronDown,
@@ -38,7 +38,7 @@ const WORK_NAV = [
   { href: "/dashboard", label: "Home", icon: LayoutDashboard },
   { href: "/inbox", label: "Approvals", icon: Inbox },
   { href: "/tasks", label: "Tasks", icon: ListChecks },
-  { href: "/worklog", label: "Work log", icon: Clock },
+  { href: "/worklog", label: "Work log", icon: NotebookPen },
   { href: "/alerts", label: "Alerts", icon: Bell },
   { href: "/reports", label: "Reports", icon: FileText },
 ];
