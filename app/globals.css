@@ -325,7 +325,7 @@ a.stat-card { color: inherit; text-decoration: none; }
 .task-quick-title { flex: 1 1 280px; min-width: 0; }
 .task-quick-client { flex: 0 1 220px; min-width: 160px; }
 .task-quick-client .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-.task-quick-due { flex: 0 0 150px; }
+.task-quick-due { flex: 0 0 172px; }
 .task-quick > .btn-primary { height: 42px; }
 @media(max-width:639px) { .task-quick-client, .task-quick-due { flex: 1 1 140px; } .task-quick > .btn-primary { flex: 1 1 100%; justify-content: center; } }
 .task-more { margin-top: 6px; }
@@ -414,3 +414,38 @@ a.stat-card { color: inherit; text-decoration: none; }
 .task-link-add { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: #3446b8; padding: 6px 2px; }
 .task-link-add:hover { color: #1f2f99; }
 
+/* Date picker (components/date-field.tsx) */
+.date-field { position: relative; min-width: 0; }
+.date-field-value { position: absolute; inset: auto 0 0 0; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
+.date-field-button { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; }
+.date-field-button svg { flex-shrink: 0; color: #6b7280; }
+.date-field-button span { overflow: hidden; text-overflow: ellipsis; }
+.date-field-button.is-empty span { color: #9aa0b1; }
+.date-field.is-open .date-field-button { border-color: #6d8cf5; box-shadow: 0 0 0 3px #3a65f11a; }
+.date-field:has(.date-field-clear) .date-field-button { padding-right: 34px; }
+.date-field-clear { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: #8a90a2; }
+.date-field-clear:hover { background: #f0f1f6; color: #242837; }
+.date-pop { position: fixed; z-index: 80; width: 292px; background: #fff; border: 1px solid #e3e4ed; border-radius: 14px; padding: 12px; box-shadow: 0 14px 40px #13192c26; }
+.date-quick { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 10px; margin-bottom: 8px; border-bottom: 1px solid #f0f1f6; }
+.date-quick button { border: 1px solid #e3e4ed; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 500; color: #3446b8; background: #f6f8ff; }
+.date-quick button:hover { background: #e7edff; border-color: #c9d8ff; }
+.date-quick button.is-on { background: #1746ff; border-color: #1746ff; color: #fff; }
+.date-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.date-head strong { font-size: 13.5px; font-weight: 600; color: #1f2433; }
+.date-head button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: #4b5163; }
+.date-head button:hover:not(:disabled) { background: #f0f1f6; }
+.date-head button:disabled { opacity: .3; cursor: default; }
+.date-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.date-dow { text-align: center; font-size: 11px; font-weight: 600; color: #9aa0b1; padding: 4px 0; }
+.date-day { height: 34px; border-radius: 9px; font-size: 13px; color: #242837; font-variant-numeric: tabular-nums; position: relative; }
+.date-day:hover:not(:disabled) { background: #eef2ff; }
+.date-day:focus-visible { outline: 2px solid #6d8cf5; outline-offset: -2px; }
+.date-day.is-outside { color: #b6bbc8; }
+.date-day.is-today { color: #1746ff; font-weight: 700; }
+.date-day.is-today::after { content: ""; position: absolute; left: 50%; bottom: 4px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; }
+.date-day.is-on { background: #1746ff; color: #fff; font-weight: 600; }
+.date-day.is-on:hover { background: #0f33c7; }
+.date-day:disabled { color: #d5d8e1; cursor: not-allowed; }
+.date-foot { display: flex; justify-content: space-between; margin-top: 8px; padding-top: 8px; border-top: 1px solid #f0f1f6; }
+.date-foot button { font-size: 12.5px; font-weight: 600; color: #1746ff; padding: 2px 4px; border-radius: 6px; }
+.date-foot button:hover { background: #eef2ff; }

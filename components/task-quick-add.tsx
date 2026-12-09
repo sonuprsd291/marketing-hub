@@ -6,6 +6,7 @@ import { clientOptionNodes, type ClientOption } from "./client-options";
 import { SubmitButton } from "./client-widgets";
 import { LinksField, RepeatField, TypeField } from "./task-widgets";
 import { TASK_PRIORITIES, TASK_SERVICES } from "@/lib/task-rules";
+import { DateField } from "./date-field";
 
 type Opt = { id: string; name: string };
 /** Add a task in one line: what, when, Add. Everything else sits under "More options". The service is guessed from the title unless picked. */
@@ -19,7 +20,7 @@ export function TaskQuickAdd({ action, back, clients, members, clientId, service
     <div className={`task-quick${clientId ? " is-scoped" : ""}`}>
       <input name="title" required maxLength={200} className="input task-quick-title" placeholder="Add a task, e.g. Design 6 Diwali posts" aria-label="New task" autoComplete="off" autoFocus={autoFocus} />
       {!clientId && <div className="task-quick-client">{clientField}</div>}
-      <input type="date" name="dueDate" className="input task-quick-due" defaultValue={dueDate ?? ""} aria-label="Due date" title="Due date" />
+      <DateField name="dueDate" defaultValue={dueDate} className="task-quick-due" placeholder="Due date" ariaLabel="Due date" />
       <SubmitButton className="btn-primary" pendingText="Adding…"><Plus size={14} /> Add</SubmitButton>
     </div>
     <details className="task-more">

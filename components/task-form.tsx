@@ -5,6 +5,7 @@ import { ServiceTypeFields, LinksField, RepeatField } from "./task-widgets";
 import { TASK_PRIORITIES, TASK_STATUSES, fmtMinutes, taskLinks, repeatChoice, type TaskLink } from "@/lib/task-rules";
 import { ExternalLink } from "lucide-react";
 import type { Task } from "@/lib/db";
+import { DateField } from "./date-field";
 
 type Opt = { id: string; name: string; clientGroup?: string | null };
 /** Fields shared by "Add task" and "Edit task". */
@@ -30,7 +31,7 @@ export function TaskForm({ action, back, task, clients, members, clientId, me, s
           {members.map((m) => <option key={m.id} value={m.id}>{m.name}{m.id === me ? " (me)" : ""}</option>)}
         </Select>
       </label>
-      <label className="block"><span className="label">{t && t.recurrence !== "none" ? "Next due" : "Due date"}</span><input type="date" name="dueDate" className="input" defaultValue={t?.dueDate ?? ""} /></label>
+      <label className="block"><span className="label">{t && t.recurrence !== "none" ? "Next due" : "Due date"}</span><DateField name="dueDate" defaultValue={t?.dueDate} placeholder="No due date" /></label>
       <label className="block"><span className="label">Priority</span>
         <Select name="priority" className="input" defaultValue={t?.priority ?? "normal"}>{TASK_PRIORITIES.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</Select>
       </label>
@@ -40,8 +41,8 @@ export function TaskForm({ action, back, task, clients, members, clientId, me, s
       <label className="block"><span className="label">Time estimate</span><input name="estimate" className="input" defaultValue={t?.estimateMinutes ? fmtMinutes(t.estimateMinutes) : ""} placeholder="e.g. 2h or 45m" /></label>
       <RepeatField {...(t ? repeatChoice(t) : {})} />
       <label className="block"><span className="label">Target <span className="font-normal text-slate-500">(per day if it repeats)</span></span><input name="target" type="number" min={1} max={1000} step={1} className="input" defaultValue={t?.target ?? ""} placeholder="e.g. 3 backlinks" /></label>
-      <label className="block"><span className="label">Repeat until <span className="font-normal text-slate-500">(repeating work)</span></span><input type="date" name="endDate" className="input" defaultValue={t?.endDate ?? ""} /></label>
-      {t?.status === "done" && <label className="block"><span className="label">Work date <span className="font-normal text-slate-500">(month it counts in)</span></span><input type="date" name="workDate" className="input" defaultValue={t.workDate ?? ""} /></label>}
+      <label className="block"><span className="label">Repeat until <span className="font-normal text-slate-500">(repeating work)</span></span><DateField name="endDate" defaultValue={t?.endDate} placeholder="Keeps going" picks="none" /></label>
+      {t?.status === "done" && <label className="block"><span className="label">Work date <span className="font-normal text-slate-500">(month it counts in)</span></span><DateField name="workDate" defaultValue={t.workDate} picks="past" /></label>}
     </div>
     <label className="block"><span className="label">Details / brief</span><textarea name="description" rows={t ? 5 : 3} maxLength={5000} className="input" defaultValue={t?.description ?? ""} placeholder="What needs doing, links to the brief, references…" /></label>
     <LinksField links={t ? taskLinks(t) : []} />

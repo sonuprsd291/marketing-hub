@@ -15,6 +15,7 @@ import { SubmitButton } from "@/components/client-widgets";
 import { clientOptionNodes } from "@/components/client-options";
 import { ReportTools } from "@/components/channel-tools";
 import { addWorkLog, updateWorkLog, deleteWorkLog } from "./actions";
+import { DateField } from "@/components/date-field";
 
 const isDay = (v: string | undefined) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(parseISO(v).getTime());
 const dayName = (d: string, f = "EEE d MMM") => format(parseISO(d), f);
@@ -135,7 +136,7 @@ function WorkLogForm({ back, day, today, earliest, clients, tasks, clientId, ent
     <div className="grid gap-3 sm:grid-cols-3">
       <label className="block"><span className="label">Client</span><Select name="clientId" className="input" defaultValue={clientId} searchable><option value="">Internal (agency)</option>{clientOptionNodes(clients)}</Select></label>
       <label className="block"><span className="label">Service</span><Select name="service" className="input" defaultValue={entry?.service ?? task?.service ?? "other"}>{TASK_SERVICES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</Select></label>
-      <label className="block"><span className="label">Date</span><input type="date" name="day" className="input" defaultValue={day} max={today} min={earliest} required /></label>
+      <label className="block"><span className="label">Date</span><DateField name="day" defaultValue={day} max={today} min={earliest} required picks="past" /></label>
     </div>
     <details className="text-sm" open={!!(entry?.link || entry?.taskId || task)}>
       <summary className="cursor-pointer text-slate-500 hover:text-slate-800">Link or task (optional)</summary>
