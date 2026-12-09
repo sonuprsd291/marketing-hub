@@ -5,8 +5,13 @@ import { rankTable, suggestKeywords, MAX_KEYWORDS } from "@/lib/rank-tracker";
 import { bucketOf, sparkPath, BUCKET_LABEL, type Bucket } from "@/lib/rank-math";
 import { PageHeader, Card, Empty, Flash, Badge } from "./ui";
 import { SubmitButton } from "./client-widgets";
-import { trackKeywords, untrackKeyword, refreshRanks } from "@/app/(app)/seo/rank-actions/actions";
+import { trackKeywords, untrackKeyword, refreshRanks, toggleSerpTracking, checkLiveNow, updateVolumes } from "@/app/(app)/seo/rank-actions/actions";
 import { count } from "@/lib/format";
+import { requireUser } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
+import { volumesFor, livePositions, spentThisMonth } from "@/lib/keyword-data";
+import { getKeywordDataConfig } from "@/lib/keyword-data-config";
+import { volumeLabel, dataforseoReady, estimateCost } from "@/lib/keyword-data-math";
 
 const BUCKETS: Bucket[] = ["top3", "top10", "striking", "deep", "none"];
 const shortUrl = (u: string | null) => { if (!u) return "—"; try { const x = new URL(u); return x.pathname === "/" ? "Home" : decodeURIComponent(x.pathname); } catch { return u; } };
@@ -16,7 +21,16 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const c = await findClient(await selectedClientId(sp));
   if (!c) return <><PageHeader title="Rankings" description="Daily Google position for the keywords each client cares about." /><ChooseClient path="/seo/rankings" why="Keyword positions are tracked for one client at a time." /></>;
-  const [rows, ideas] = await Promise.all([rankTable(c.id), suggestKeywords(c.id)]);
+  const [rows, ideas, user, cfg] = await Promise.all([rankTable(c.id), suggestKeywords(c.id), requireUser(), getKeywordDataConfig()]);
+  const [vol, live, spent] = await Promise.all([volumesFor(c.id, [...rows.map((r) => r.keyword), ...ideas.map((k) => k.keyword)]), livePositions(rows.map((r) => r.id)), spentThisMonth()]);
+  const canManage = hasPermission(user.role, "manage_clients"), dfsOn = dataforseoReady(cfg), volOn = Boolean(cfg.plannerCustomerId || c.googleAdsCustomerId);
+  const showLive = c.serpTracking || live.size > 0;
+  const liveCell = (id: string) => {
+    const l = live.get(id);
+    if (!l) return <span className="text-xs text-slate-400">{c.serpTracking && dfsOn ? "Waiting" : "—"}</span>;
+    const moved = l.position !== null && l.previous !== null ? l.previous - l.position : null;
+    return <span title={`Checked ${l.date}${l.url ? ` · ${l.url}` : ""}`}>{l.position === null ? <span className="text-xs text-slate-500">Not in top {l.depth}</span> : <span className={`rank-pos rank-${bucketOf(l.position)}`}>{l.position}</span>}{moved ? <span className={`ml-1 text-xs ${moved > 0 ? "text-emerald-700" : "text-red-700"}`}>{moved > 0 ? "▲" : "▼"}{Math.abs(moved)}</span> : null}</span>;
+  };
   const bucket = (BUCKETS as string[]).includes(one(sp.bucket) ?? "") ? one(sp.bucket) as Bucket : null;
   const moved = one(sp.moved);
   const counts = Object.fromEntries(BUCKETS.map((b) => [b, rows.filter((r) => bucketOf(r.current) === b).length])) as Record<Bucket, number>;
@@ -41,10 +55,12 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
 
     {rows.length > 0 && <Card title={bucket ? BUCKET_LABEL[bucket] : moved === "up" ? "Moved up this week" : moved === "down" ? "Dropped this week" : "Tracked keywords"} padded={false} className="mb-6">
       {!shown.length ? <div className="p-5"><Empty title="No keywords here" /></div> : <div className="overflow-x-auto"><table className="rank-table">
-        <thead><tr><th>Keyword</th><th>Position</th><th>Change</th><th>Trend (90 days)</th><th>Clicks · 7d</th><th>Impressions · 7d</th><th>Best</th><th>Ranking page</th><th /></tr></thead>
+        <thead><tr><th>Keyword</th><th title="Average monthly Google searches (Google Ads Keyword Planner)">Searches / mo</th><th title="Search Console 7-day average">Position</th>{showLive && <th title="Position on a real Google results page today (DataForSEO)">Live Google</th>}<th>Change</th><th>Trend (90 days)</th><th>Clicks · 7d</th><th>Impressions · 7d</th><th>Best</th><th>Ranking page</th><th /></tr></thead>
         <tbody>{shown.map((r) => <tr key={r.id}>
           <td className="font-medium text-slate-900">{r.keyword}{bucketOf(r.current) === "striking" && <span className="ml-2"><Badge tone="amber">Easy win</Badge></span>}</td>
+          <td className="tabular-nums" title={vol.get(r.keyword)?.competition ? `Ad competition: ${vol.get(r.keyword)!.competition}` : undefined}>{volumeLabel(vol.get(r.keyword)?.searches)}</td>
           <td><span className={`rank-pos rank-${bucketOf(r.current)}`}>{r.current ?? "—"}</span></td>
+          {showLive && <td>{liveCell(r.id)}</td>}
           <td>{r.change === null ? <span className="text-slate-400">—</span> : r.change >= 0.5 ? <span className="text-emerald-700">▲ {r.change}</span> : r.change <= -0.5 ? <span className="text-red-700">▼ {Math.abs(r.change)}</span> : <span className="text-slate-500">no change</span>}</td>
           <td>{r.points.length > 1 ? <svg width="90" height="24" viewBox="0 0 90 24" role="img" aria-label={`Position from ${r.points[0].position} to ${r.points.at(-1)!.position}`}><path d={sparkPath(r.points)} fill="none" stroke="#2563eb" strokeWidth="1.5" /></svg> : <span className="text-xs text-slate-400">{r.points.length ? "1 day" : "No data yet"}</span>}</td>
           <td>{r.clicks}</td><td>{r.impressions}</td><td>{r.best ?? "—"}</td>
@@ -65,9 +81,30 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
         {!ideas.length ? <p className="text-sm text-slate-500">{c.gscSiteUrl ? "No new suggestions. Every keyword with real impressions on page 1–2 is already tracked." : "Connect Search Console to get suggestions."}</p> :
           <form action={trackKeywords} className="space-y-3">{id}
             <p className="text-sm text-slate-500">Keywords this site already shows for. “Easy win” = page 2, where a small improvement reaches page 1.</p>
-            <ul className="divide-y divide-slate-100">{ideas.map((k) => <li key={k.keyword} className="py-2"><label className="flex items-center gap-3 text-sm"><input type="checkbox" name="keyword" value={k.keyword} defaultChecked={k.easy} /><span className="flex-1 font-medium text-slate-800">{k.keyword}</span>{k.easy && <Badge tone="amber">Easy win</Badge>}<span className="w-28 text-right text-xs text-slate-500">pos {k.position} · {k.impressions} impr.</span></label></li>)}</ul>
+            <ul className="divide-y divide-slate-100">{ideas.map((k) => <li key={k.keyword} className="py-2"><label className="flex items-center gap-3 text-sm"><input type="checkbox" name="keyword" value={k.keyword} defaultChecked={k.easy} /><span className="flex-1 font-medium text-slate-800">{k.keyword}</span>{k.easy && <Badge tone="amber">Easy win</Badge>}<span className="w-40 text-right text-xs text-slate-500">{vol.get(k.keyword)?.searches != null && <>{volumeLabel(vol.get(k.keyword)!.searches)}/mo · </>}pos {k.position} · {k.impressions} impr.</span></label></li>)}</ul>
             <SubmitButton className="btn-primary" pendingText="Adding…">Track selected</SubmitButton>
           </form>}
+      </Card>
+    </div>
+    <div className="mt-6 grid gap-6 xl:grid-cols-2">
+      <Card title="Search volume" actions={volOn ? <Badge tone="green">Free</Badge> : <Badge tone="gray">Not set up</Badge>}>
+        <div className="space-y-3 text-sm">
+          <p className="text-slate-600">Monthly Google searches for each keyword, from Google Ads Keyword Planner. Updated about once a month with the daily sync.</p>
+          {volOn ? <form action={updateVolumes}>{id}<SubmitButton className="btn btn-sm" pendingText="Updating…">Update search volumes</SubmitButton></form>
+            : <p className="text-slate-500">Link this client&apos;s Google Ads account, or pick one Google Ads account for all clients in <Link href="/settings?tab=connections#settings-keyword-data">Settings → Connections → Keyword data</Link>.</p>}
+        </div>
+      </Card>
+      <Card title="Live Google positions" actions={c.serpTracking ? <Badge tone="green">On</Badge> : <Badge tone="gray">Off</Badge>}>
+        <div className="space-y-3 text-sm">
+          <p className="text-slate-600">Checks a real Google results page ({cfg.depth} results, {cfg.locationCode === 2356 ? "India" : `location ${cfg.locationCode}`}) every day for each tracked keyword. Works for keywords Search Console has no data for. Paid through DataForSEO: about ${estimateCost(Math.max(rows.length, 1) * 30, cfg.depth).toFixed(2)} a month for {count(Math.max(rows.length, 1), "keyword")}.</p>
+          {!dfsOn ? <p className="text-slate-500">Add DataForSEO in <Link href="/settings?tab=connections#settings-keyword-data">Settings → Connections → Keyword data</Link> first.</p>
+            : !c.website ? <p className="text-slate-500">Add {c.name}&apos;s website in Client setup so results can be matched.</p>
+            : <p className="text-xs text-slate-500">This month: ${spent.costUsd.toFixed(2)} of ${cfg.monthlyCapUsd} limit used across all clients.</p>}
+          {canManage && dfsOn && c.website ? <div className="flex flex-wrap gap-2">
+            <form action={toggleSerpTracking}>{id}<input type="hidden" name="on" value={c.serpTracking ? "0" : "1"} /><SubmitButton className={c.serpTracking ? "btn btn-sm" : "btn btn-sm btn-primary"} confirm={c.serpTracking ? undefined : `Turn on paid daily live checks for ${c.name}?`}>{c.serpTracking ? "Turn off" : "Turn on"}</SubmitButton></form>
+            {c.serpTracking && rows.length > 0 && <form action={checkLiveNow}>{id}<SubmitButton className="btn btn-sm" pendingText="Requesting…">Check live positions now</SubmitButton></form>}
+          </div> : !canManage && <p className="text-xs text-slate-500">An owner or admin can turn this on.</p>}
+        </div>
       </Card>
     </div>
     {rows.length > 0 && <p className="mt-4 text-xs text-slate-500">{count(rows.filter((r) => !r.points.length).length, "keyword")} with no Google data in 90 days. Big drops (5+ places, or falling off page 1) create an alert after the daily sync.</p>}

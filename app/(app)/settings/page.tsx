@@ -22,6 +22,10 @@ import {readUpdateStatus,readUpdateProgress} from "@/lib/updates";
 import {isActive} from "@/lib/update-progress";
 import {UpdateProgressCard} from "@/components/update-progress";
 import { saveBingSettings, testBingSettings, removeBingSettings } from "./bing-actions";
+import { saveKeywordData, testDataforseo, removeDataforseo } from "./keyword-data-actions";
+import { getKeywordDataConfig } from "@/lib/keyword-data-config";
+import { spentThisMonth } from "@/lib/keyword-data";
+import { dataforseoReady, LOCATIONS, LANGUAGES } from "@/lib/keyword-data-math";
 import { getBingKey, getYoutubeKey, getLinkedinConfig } from "@/lib/service-config";
 import { saveLinkedinApp, disconnectLinkedin } from "./linkedin-actions";
 import { prettyDate } from "@/lib/dates";
@@ -66,6 +70,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const googleOn=Boolean(google?.refreshToken),metaOn=Boolean(meta?.accessToken||process.env.META_ACCESS_TOKEN);
   const bingOn=tab==="connections"?Boolean(await getBingKey()):false;
   const ytOn=tab==="connections"?Boolean(await getYoutubeKey()):false;
+  const kw=tab==="connections"?await getKeywordDataConfig():null, dfsOn=Boolean(kw&&dataforseoReady(kw)), kwSpent=dfsOn?await spentThisMonth().catch(()=>null):null;
   const li=tab==="connections"?await getLinkedinConfig():{}, liApp=Boolean(li.clientId&&li.clientSecret), liOn=Boolean(li.accessToken);
   const hubBase=tab==="connections"?(()=>{try{return baseUrl(nextHeaders);}catch{return "";}})():"";
   const mcpEndpoint=`${hubBase}/api/mcp`;
@@ -84,6 +89,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   ["#settings-google","Google","Search Console · GA4 · Ads · Business Profile · Merchant",googleOn?"on":"off",googleOn?"Connected":"Not connected"],
   ["#settings-meta","Meta","Ads · Pages · Instagram",metaOn?(metaMissing.length?"warn":"on"):"off",metaOn?(metaMissing.length?`${metaMissing.length} permission${metaMissing.length===1?"":"s"} missing`:"Connected"):"Not connected"],
   ["#settings-bing","Bing","Webmaster Tools",bingOn?"on":"idle",bingOn?"Connected":"Optional"],
+  ["#settings-keyword-data","Keyword data","Search volume · Live rankings",dfsOn||kw?.plannerCustomerId?"on":"idle",dfsOn?"Connected":kw?.plannerCustomerId?"Volumes on":"Optional"],
   ["#settings-youtube","YouTube","Social trends",ytOn?"on":"idle",ytOn?"Connected":"Optional"],
   ["#linkedin","LinkedIn","Company pages",liOn?"on":"idle",liOn?"Connected":"Optional"],
   ["#settings-claude","Claude","Connector (MCP)",claudeConns.length?"on":"idle",claudeConns.length?`${claudeConns.length} connected`:"Not connected"],
@@ -163,7 +169,25 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
     <form action={saveBingSettings} className="flex flex-wrap items-end gap-3"><div className="min-w-72 flex-1"><Field label="API key"><PasswordInput name="apiKey" placeholder={bingOn?"Saved. Paste a new key to replace it":"Paste API key"} /></Field></div><SubmitButton className="btn btn-primary" pendingText="Checking…">{bingOn?"Replace key":"Connect"}</SubmitButton></form>
     {bingOn&&<div className="flex gap-2"><form action={testBingSettings}><SubmitButton className="btn btn-sm" pendingText="Testing…">Test connection</SubmitButton></form><form action={removeBingSettings}><SubmitButton className="btn btn-sm" confirm="Disconnect Bing Webmaster?">Disconnect</SubmitButton></form></div>}
   </div>
-</Card><Card id="settings-youtube" title="YouTube (social trends)" actions={ytOn ? <Badge tone="green">Connected</Badge> : <Badge tone="gray">Optional</Badge>}>
+</Card>{kw&&<Card id="settings-keyword-data" title="Keyword data (search volume + live rankings)" actions={dfsOn ? <Badge tone="green">DataForSEO connected</Badge> : <Badge tone="gray">Optional</Badge>}>
+  <form action={saveKeywordData} className="space-y-4 text-sm">
+    <p className="text-gray-600"><strong>Search volume</strong> is free from Google Ads Keyword Planner, through the Google connection above. <strong>Live Google positions</strong> come from DataForSEO, paid per check, and only for clients where an owner or admin turns them on (SEO → Rankings).</p>
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div className="sm:col-span-2"><Field label="Google Ads account for volumes" hint="Optional. Empty = each client's own Ads account."><input name="plannerCustomerId" className="input" defaultValue={kw.plannerCustomerId} placeholder="123-456-7890" inputMode="numeric" /></Field></div>
+      <Field label="Location" hint="Google location ID; type another to use a city."><Select name="locationCode" aria-label="Location" allowCustom searchable defaultValue={String(kw.locationCode)}>{[...LOCATIONS, ...(LOCATIONS.some(l=>l.code===kw.locationCode)?[]:[{code:kw.locationCode,label:`Location ${kw.locationCode}`}])].map(l=><option key={l.code} value={String(l.code)}>{l.label}</option>)}</Select></Field>
+      <Field label="Language"><Select name="languageCode" aria-label="Language" defaultValue={kw.languageCode}>{Object.entries(LANGUAGES).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</Select></Field>
+    </div>
+    <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary className="font-medium text-gray-800">How to get DataForSEO access</summary><p className="mt-2">Sign up at dataforseo.com → Dashboard → API Access. Copy the API login and API password (not your website password). A $50 top-up lasts a long time: one daily check of 30 results costs about $0.002 per keyword.</p></details>
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field label="DataForSEO API login"><input name="dataforseoLogin" className="input" defaultValue={kw.dataforseoLogin} autoComplete="off" placeholder="you@agency.com" /></Field>
+      <Field label="DataForSEO API password"><PasswordInput name="dataforseoPassword" placeholder={dfsOn?"Saved. Paste a new one to replace it":"Paste API password"} /></Field>
+      <Field label="Monthly limit (US$)" hint={kwSpent?`$${kwSpent.costUsd.toFixed(2)} used this month, ${kwSpent.calls} checks.`:"Live checks stop for the month at this amount."}><input name="monthlyCapUsd" type="number" min="0" max="1000" step="1" className="input" defaultValue={kw.monthlyCapUsd} /></Field>
+      <Field label="Results to read per keyword" hint="Deeper finds lower rankings but costs more."><Select name="depth" aria-label="Results per keyword" defaultValue={String(kw.depth)}>{[10,20,30,50,100].map(d=><option key={d} value={String(d)}>Top {d}</option>)}</Select></Field>
+    </div>
+    <SubmitButton className="btn btn-primary" pendingText="Saving…">Save</SubmitButton>
+  </form>
+  {dfsOn&&<div className="mt-3 flex gap-2"><form action={testDataforseo}><SubmitButton className="btn btn-sm" pendingText="Testing…">Test DataForSEO</SubmitButton></form><form action={removeDataforseo}><SubmitButton className="btn btn-sm" confirm="Remove DataForSEO? Live position checks stop for every client.">Remove DataForSEO</SubmitButton></form></div>}
+</Card>}<Card id="settings-youtube" title="YouTube (social trends)" actions={ytOn ? <Badge tone="green">Connected</Badge> : <Badge tone="gray">Optional</Badge>}>
   <div className="space-y-3 text-sm">
     <p className="text-gray-600">Lets Social ideas see which YouTube videos in India are rising for each client’s topics. Free.</p>
     <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary className="font-medium text-gray-800">How to get the key</summary><p className="mt-2">Google Cloud (same project as Google above) → APIs &amp; Services → Library → enable “YouTube Data API v3” → Credentials → Create credentials → API key. Restrict the key to YouTube Data API v3.</p></details>
