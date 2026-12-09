@@ -158,7 +158,8 @@ export async function approveSeoIdea(fd:FormData) {
     const idea=await db.query.contentIdeas.findFirst({where:and(eq(contentIdeas.id,id),eq(contentIdeas.clientId,c.id))});
     if(!idea||ideaChannel(idea)!==channel)throw new Error("Item not found for this client.");
     await db.update(contentIdeas).set({status:"approved"}).where(eq(contentIdeas.id,id));
-    dest=seoToolLink(idea)?.href??null;
+    // Ideas with no tool of their own become a task the team works through in SEO ideas › To do.
+    dest=seoToolLink(idea)?.href??(channel==="seo"?`/seo/opportunities?client=${c.id}&state=approved`:null);
     message={ok:"Approved."};
   }catch(error){message={error:errorText(error)};}
   if(dest&&!message.error)redirect(dest);

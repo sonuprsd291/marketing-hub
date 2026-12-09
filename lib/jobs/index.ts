@@ -10,6 +10,7 @@ import { groupByClient, leadOf } from "../client-groups";
 import { and, eq, gt } from "drizzle-orm";
 import { db, clients, jobRuns, type Alert } from "../db";
 import { syncClient } from "./sync";
+import { keywordDataDaily, collectSerpResults } from "../keyword-data";
 import { runAlerts } from "./alerts";
 import { generateReport, generateReportOnce, sendReport } from "./reports";
 import { generateContentIdeas } from "./content";
@@ -30,10 +31,9 @@ import { getSetting, SETTING_KEYS, isConfigured, agencyName } from "../settings"
 
 export const JOBS = {
   editorial: {label:"Autopilot & automations",schedule:"Every 15 minutes",description:"Runs the weekly SEO, paid and social autopilots from Monday 09:00 (one task per client per run, 3 clients at a time), plus article and CTR automations on the days you picked. Everything it makes waits for approval unless you turned on auto-approve or auto go-live. Also sends approved website changes live and checks they show on the page, and checks sitemap pages with Google and Bing (Index coverage, a small batch per client each run)."},
-  daily: { label: "Daily data sync + alerts", schedule: "Every day 07:00", description: "Pulls yesterday's data for every active client (Search Console, GA4, Bing, rankings, Google Ads, Meta Ads, store orders, Business Suite leads, Google Business, Merchant Center, LinkedIn), checks for problems, emails the alert digest and measures how earlier changes did. Every weekly task is built from this data." },
-  publish: { label: "Publish scheduled posts + IndiaMART enquiries", schedule: "Every 15 minutes", description: "Publishes approved social posts whose scheduled time has arrived, and pulls new IndiaMART enquiries (sent on to the client's Business Suite when connected)." },
+  daily: { label: "Daily data sync + alerts", schedule: "Every day 07:00", description: "Pulls yesterday's data for every active client (Search Console, GA4, Bing, rankings, search volumes, live Google positions where turned on, Google Ads, Meta Ads, store orders, Business Suite leads, Google Business, Merchant Center, LinkedIn), checks for problems, emails the alert digest and measures how earlier changes did. Every weekly task is built from this data." },
+  publish: { label: "Publish scheduled posts + IndiaMART enquiries", schedule: "Every 15 minutes", description: "Publishes approved social posts whose scheduled time has arrived, pulls new IndiaMART enquiries (sent on to the client's Business Suite when connected) and saves finished live Google position checks." },
   weekly: { label: "Weekly reports + digests", schedule: "Mondays 09:00", description: "Creates weekly reports (sent automatically only for auto-send clients, otherwise waiting in Reports) and emails the SEO, paid and social digests. Also writes SEO ideas for clients whose autopilot SEO ideas switch is off, skipping anything CTR automation or autopilot page refresh already covers." },
-  evening: { label: "Daily log check", schedule: "Every day 19:00", description: "Emails each person whose repeating work due today has no log yet, and sends owners and admins the team summary, including work missed 2 or more days in a row." },
   monthly: { label: "Monthly reports", schedule: "1st of month 09:00", description: "Creates last month's report for every client." },
 } as const;
 
@@ -95,12 +95,14 @@ export async function runJob(name: JobName) {
         for (const c of list) {
           const results = await syncClient(c);
           for (const r of results.filter((r) => !r.ok)) failures.push(`${c.name}/${r.source}: ${r.message}`);
+          for (const e of await keywordDataDaily(c).catch((e) => [`keyword data: ${e instanceof Error ? e.message : e}`])) failures.push(`${c.name}/${e}`);
           try {
             for (const a of await runAlerts(c)) newAlerts.push({ client: c.name, alert: a });
           } catch (e) {
             failures.push(`${c.name}/alerts: ${e instanceof Error ? e.message : e}`);
           }
         }
+        await collectSerpResults().then((r) => { if (r.errors.length) failures.push(`live positions: ${r.errors.join("; ")}`); }).catch((e) => failures.push(`live positions: ${e instanceof Error ? e.message : e}`));
         await measurePaidOutcomes().catch((e) => failures.push(`paid outcomes: ${e instanceof Error ? e.message : e}`));
         await cleanupMedia().catch(() => {});
         await measureSocialOutcomes().catch((e) => failures.push(`social outcomes: ${e instanceof Error ? e.message : e}`));
@@ -122,13 +124,10 @@ export async function runJob(name: JobName) {
         const r = await publishDuePosts();
         // IndiaMART enquiries are pulled here too, so they reach the CRM within ~15 minutes.
         const im = await pullAllIndiamart().catch((e) => [`IndiaMART: ${e instanceof Error ? e.message : e}`]);
-        return { status: r.failed ? "partial" : "success", message: `${r.published} published, ${r.failed} failed${im.length ? `. IndiaMART: ${im.join("; ")}` : ""}` };
-      });
-    case "evening":
-      return logRun("evening", async () => {
-        const { eveningCheck } = await import("../daily-work");
-        const message = await eveningCheck();
-        return { status: message.includes("Email errors") ? "partial" : "success", message };
+        // Live Google checks queued by the daily sync are read as soon as DataForSEO finishes them.
+        const serp = await collectSerpResults().catch((e) => ({ saved: 0, errors: [e instanceof Error ? e.message : String(e)] }));
+        const serpMsg = `${serp.saved ? `. ${serp.saved} live position${serp.saved === 1 ? "" : "s"} saved` : ""}${serp.errors.length ? `. Live positions: ${serp.errors.join("; ")}` : ""}`;
+        return { status: r.failed || serp.errors.length ? "partial" : "success", message: `${r.published} published, ${r.failed} failed${im.length ? `. IndiaMART: ${im.join("; ")}` : ""}${serpMsg}` };
       });
     case "weekly":
     case "monthly":

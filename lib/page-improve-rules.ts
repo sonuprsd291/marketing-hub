@@ -23,7 +23,7 @@ export function improvementPlan(x: ImproveInput): ImproveStep[] {
   if (x.evidence.ctrFix) snippetWhy.push(`CTR is ${x.evidence.ctr.toFixed(1)}% at position ${x.evidence.position.toFixed(1)}, below what that position usually earns.`);
   if (kw && a && !has(a.facts.title, kw)) snippetWhy.push(`The SEO title does not contain “${kw}”.`);
   for (const f of find("search")) if (!/noindex/.test(f.text)) snippetWhy.push(f.text);
-  out.push({ id: "snippet", priority: snippetWhy.length ? (x.evidence.ctrFix ? "high" : "medium") : "low", title: "Rewrite the SEO title and meta description", why: snippetWhy.length ? snippetWhy : ["Optional: test a sharper title that matches the top searches."], action: "link", href: tool("ctr-rewriter", `&page=${enc}`), label: "Open CTR rewriter" });
+  out.push({ id: "snippet", priority: snippetWhy.length ? (x.evidence.ctrFix ? "high" : "medium") : "low", title: "Rewrite the SEO title and meta description", why: snippetWhy.length ? snippetWhy : ["Optional: test a sharper title that matches the top searches."], action: "link", href: tool("ctr-rewriter", `&page=${enc}`), label: "Open Titles & descriptions" });
 
   // 2. Target keyword on the page
   if (kw) {
@@ -34,7 +34,7 @@ export function improvementPlan(x: ImproveInput): ImproveStep[] {
     else if (a) { const t = a.facts.title; if (!has(t, kw)) why.push("Not in the SEO title."); }
     const weak = !c || c.status !== "strong";
     if (weak || (x.keywordPosition ?? 0) > 10) out.push({ id: "keyword", priority: (x.keywordPosition ?? 0) > 3 && weak ? "high" : "medium", title: `Make the page clearly about “${kw}”`, why: [...why, "Use it in the H1 or opening line, one H2 section, and naturally in the copy. Done in the refresh draft."], action: "refresh" });
-    if (x.homepage && (x.keywordPosition ?? 0) > 15) out.push({ id: "dedicated", priority: "medium", title: `Consider a dedicated page for “${kw}”`, why: ["The homepage ranks for this search but cannot cover it in depth.", "A focused service, product or article page usually ranks better, linked from the homepage."], action: "link", href: tool("article-drafting"), label: "Open Article studio" });
+    if (x.homepage && (x.keywordPosition ?? 0) > 15) out.push({ id: "dedicated", priority: "medium", title: `Consider a dedicated page for “${kw}”`, why: ["The homepage ranks for this search but cannot cover it in depth.", "A focused service, product or article page usually ranks better, linked from the homepage."], action: "link", href: tool("article-drafting"), label: "Open New articles" });
   }
 
   // 3. Content: gaps, missing searches, thin copy, FAQ, outdated
@@ -50,11 +50,11 @@ export function improvementPlan(x: ImproveInput): ImproveStep[] {
 
   // 5. Schema / FAQ markup
   const schemaWhy = find("schema").map((f) => `${f.text} ${f.fix}`);
-  if (schemaWhy.length) out.push({ id: "schema", priority: "low", title: "Add structured data", why: schemaWhy, action: "link", href: tool("technical"), label: "Open Technical SEO" });
+  if (schemaWhy.length) out.push({ id: "schema", priority: "low", title: "Add structured data", why: schemaWhy, action: "link", href: tool("technical"), label: "Open Site problems" });
 
   // 6. Technical issues on this URL + images
   const techWhy = [...x.openIssues.map((i) => i.title), ...find("media").map((f) => f.text), ...(a?.findings.filter((f) => /noindex/.test(f.text)).map((f) => f.text) ?? [])];
-  if (techWhy.length) out.push({ id: "technical", priority: x.openIssues.some((i) => i.severity === "high") || techWhy.some((t) => /noindex/.test(t)) ? "high" : "medium", title: "Fix technical issues on this page", why: techWhy.slice(0, 6), action: "link", href: tool("technical"), label: "Open Technical SEO" });
+  if (techWhy.length) out.push({ id: "technical", priority: x.openIssues.some((i) => i.severity === "high") || techWhy.some((t) => /noindex/.test(t)) ? "high" : "medium", title: "Fix technical issues on this page", why: techWhy.slice(0, 6), action: "link", href: tool("technical"), label: "Open Site problems" });
 
   out.push({ id: "measure", priority: "low", title: "Measure the result", why: ["After a change goes live, give Google 2–4 weeks, then compare clicks and positions."], action: "link", href: tool("changes"), label: "Open History & results" });
   const rank = { high: 0, medium: 1, low: 2 };

@@ -58,7 +58,7 @@ if (mode === 'init') {
         const now = new Date();
         const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23', weekday: 'short' }).formatToParts(now).map(p => [p.type, p.value]));
         const day = `${parts.year}-${parts.month}-${parts.day}`;
-        const plans = [['daily', day, Number(parts.hour) >= 7], ['publish', String(Math.floor(Date.now() / 900000)), true], ['editorial', String(Math.floor(Date.now() / 900000)), true], ['evening', day, Number(parts.hour) >= 19], ['weekly', day, parts.weekday === 'Mon' && Number(parts.hour) >= 9], ['monthly', `${parts.year}-${parts.month}`, Number(parts.day) >= 4 && Number(parts.hour) >= 9]];
+        const plans = [['daily', day, Number(parts.hour) >= 7], ['publish', String(Math.floor(Date.now() / 900000)), true], ['editorial', String(Math.floor(Date.now() / 900000)), true], ['weekly', day, parts.weekday === 'Mon' && Number(parts.hour) >= 9], ['monthly', `${parts.year}-${parts.month}`, Number(parts.day) >= 4 && Number(parts.hour) >= 9]];
         for (const [job, key, due] of plans) {
           if (!due || state.jobs[job] === key) continue;
           if (job !== 'editorial' && !connected.rows[0].ready && !process.env.META_ACCESS_TOKEN) continue;

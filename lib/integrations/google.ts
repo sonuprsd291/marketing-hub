@@ -1,6 +1,7 @@
 import { getGoogleConfig } from "../google-config";
 import { getIntegration, saveIntegration } from "../settings";
 import { jsonFetch } from "./http";
+import type { PlannerResult } from "../keyword-data-math";
 
 const SCOPES = [
   "openid",
@@ -305,4 +306,16 @@ export async function googleAdsMutate<T = { results?: { resourceName: string }[]
     throw new Error(`Google Ads: ${detail ?? j?.error?.message ?? `HTTP ${r.status}`}`);
   }
   return j as T;
+}
+
+/** Keyword Planner: average monthly Google searches for up to 10,000 keywords. Read-only and free; needs Basic or Standard API access. */
+export async function googleKeywordVolumes(customerId: string, keywords: string[], geoTarget: number, languageId: number): Promise<PlannerResult[]> {
+  const config = await getGoogleConfig();
+  const headers: Record<string, string> = { Authorization: `Bearer ${await googleAccessToken()}` };
+  if (config.loginCustomerId) headers["login-customer-id"] = config.loginCustomerId.replace(/-/g, "");
+  const r = await jsonFetch<{ results?: PlannerResult[] }>(
+    "google-ads-keyword-planner", `https://googleads.googleapis.com/${ADS_VERSION()}/customers/${customerId.replace(/-/g, "")}:generateKeywordHistoricalMetrics`,
+    { method: "POST", headers, json: { keywords, geoTargetConstants: [`geoTargetConstants/${geoTarget}`], language: `languageConstants/${languageId}`, keywordPlanNetwork: "GOOGLE_SEARCH", includeAdultKeywords: false }, signal: AbortSignal.timeout(60000) },
+  );
+  return r.results ?? [];
 }

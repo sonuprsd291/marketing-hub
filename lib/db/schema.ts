@@ -81,6 +81,8 @@ export const clients = pgTable("clients", {
   ga4PropertyId: text("ga4_property_id"),
   metaAdAccountId: text("meta_ad_account_id"),
   googleAdsCustomerId: text("google_ads_customer_id"),
+  /** Daily live Google position checks (DataForSEO, paid per check). Off by default; an owner or admin turns it on per client. */
+  serpTracking: boolean("serp_tracking").notNull().default(false),
   facebookPageId: text("facebook_page_id"),
   instagramAccountId: text("instagram_account_id"),
 
@@ -601,6 +603,51 @@ export const rankHistory = pgTable(
   },
   (t) => [primaryKey({ columns: [t.keywordId, t.date] })],
 );
+/** Live Google position from a real results page (DataForSEO). Null position = not in the results read. */
+export const serpRanks = pgTable(
+  "serp_ranks",
+  {
+    keywordId: uuid("keyword_id").notNull().references(() => rankKeywords.id, { onDelete: "cascade" }),
+    date: date("date", { mode: "string" }).notNull(),
+    position: integer("position"),
+    url: text("url"),
+    /** How many results were read, so "not in top 30" can be shown. */
+    depth: integer("depth").notNull().default(100),
+    checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.keywordId, t.date] })],
+);
+
+/** Monthly Google searches per keyword (Google Ads Keyword Planner), refreshed about monthly. */
+export const keywordVolumes = pgTable(
+  "keyword_volumes",
+  {
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    keyword: text("keyword").notNull(),
+    searches: integer("searches"),
+    competition: text("competition"),
+    competitionIndex: integer("competition_index"),
+    /** Top-of-page bid range, in the Google Ads account's currency. */
+    lowBid: doublePrecision("low_bid"),
+    highBid: doublePrecision("high_bid"),
+    /** Last 12 months of searches, oldest first. */
+    trend: jsonb("trend").$type<number[]>().notNull().default([]),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.clientId, t.keyword] })],
+);
+
+/** Spend on paid data APIs per month, so a monthly cap can be enforced. */
+export const apiSpend = pgTable(
+  "api_spend",
+  {
+    provider: text("provider").notNull(),
+    month: text("month").notNull(),
+    costUsd: doublePrecision("cost_usd").notNull().default(0),
+    calls: integer("calls").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.provider, t.month] })],
+);
 export type RankKeyword = typeof rankKeywords.$inferSelect;
 export type RankHistory = typeof rankHistory.$inferSelect;
 
@@ -813,7 +860,7 @@ export const tasks = pgTable("tasks", {
   createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
   dueDate: date("due_date", { mode: "string" }),
   estimateMinutes: integer("estimate_minutes"),
-  /** none | daily | weekly | monthly. A repeating task stays open; each day's work is a `work` entry in task_logs and the due date moves on. */
+  /** none | daily | weekly | monthly. A repeating task stays open; each time it is marked done a `work` entry is recorded in task_logs and the due date moves on. */
   recurrence: text("recurrence").notNull().default("none"),
   /** Weekdays a daily/weekly task repeats on (0 = Sunday … 6 = Saturday). Empty = every day (daily) or the due date's weekday (weekly). */
   repeatDays: jsonb("repeat_days").$type<number[]>().notNull().default([]),
@@ -872,3 +919,29 @@ export const taskLogs = pgTable("task_logs", {
   check("task_logs_outcome_valid", sql`${t.outcome} is null or ${t.outcome} in ('done','partial','skipped','blocked')`),
 ]);
 export type TaskLog = typeof taskLogs.$inferSelect;
+
+// ─── Work log: each person's day, written as they go ("what I worked on, for whom"). Separate from tasks: no task needed. ───
+export const workLogs = pgTable("work_logs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  /** Who did the work. Null only if the member was later removed. */
+  userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+  /** Null = internal agency work. */
+  clientId: uuid("client_id").references(() => clients.id, { onDelete: "cascade" }),
+  /** Optional: the task this time was spent on. */
+  taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+  /** Day the work was done (IST). */
+  day: date("day", { mode: "string" }).notNull(),
+  service: text("service").notNull().default("other"),
+  /** What was done, in a line or two. */
+  note: text("note").notNull(),
+  /** Optional link to the work (post, doc, sheet, page). */
+  link: text("link"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  check("work_logs_note_valid", sql`length(${t.note}) between 1 and 2000`),
+  index("work_logs_user_day").on(t.userId, t.day),
+  index("work_logs_client_day").on(t.clientId, t.day),
+  index("work_logs_day").on(t.day),
+]);
+export type WorkLog = typeof workLogs.$inferSelect;

@@ -1,7 +1,8 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { ChooseClient } from "@/components/choose-client";
 import Link from "./client-link";
-import { db, contentIdeas, seoIssues } from "@/lib/db";
+import { db, contentIdeas, seoChanges, seoIssues } from "@/lib/db";
+import { FIELDS } from "@/lib/onpage/fields";
 import { findClient, selectedClientId, one, type SP } from "@/lib/queries";
 import { selectedRange, rangeQuery } from "@/lib/date-range";
 import { prettyDate, prettyRange } from "@/lib/dates";
@@ -17,6 +18,8 @@ import { DateToolbar } from "./date-toolbar";
 import { PageAnalysisPanel } from "./page-analysis-panel";
 
 const TONE = { high: "red", medium: "amber", low: "gray" } as const;
+const CHANGE_LABEL: Record<string, string> = { draft: "Waiting approval", approved: "Approved", queued: "Going live", live: "Live", manual: "To do by hand", failed: "Failed", verified: "Verified live", rejected: "Rejected", rolled_back: "Undone" };
+const CHANGE_TONE: Record<string, "red" | "amber" | "gray" | "green" | "blue"> = { draft: "amber", approved: "blue", queued: "blue", live: "green", manual: "amber", failed: "red", verified: "green" };
 
 /** SEO > Improve this page: every improvement for one page (snippet, keyword, content, links, schema, technical) in one place. */
 export async function PageImprover({ searchParams }: { searchParams: SP }) {
@@ -29,12 +32,13 @@ export async function PageImprover({ searchParams }: { searchParams: SP }) {
   try { page = clientPage(c, rawPage); } catch { return <>{head}<Card><Empty title="Pick a page on this client's website">Open a page from Rankings or Content refresh.</Empty></Card></>; }
   const { current, previous } = selectedRange(sp, 30);
   const here = `/seo/page-improve?${new URLSearchParams({ ...Object.fromEntries(rangeQuery(sp)), client: c.id, page, ...(keyword ? { keyword } : {}) })}`;
-  const [evidence, analysis, issues, ranks, drafts] = await Promise.all([
+  const [evidence, analysis, issues, ranks, drafts, changes] = await Promise.all([
     pageEvidence(c, current, previous, page, keyword || undefined).then((e) => ({ e, error: null as string | null }), (err) => ({ e: null, error: err instanceof Error ? err.message : "Search Console data is unavailable." })),
     savedPageAnalysis(c.id, page),
     db.select({ title: seoIssues.title, severity: seoIssues.severity }).from(seoIssues).where(and(eq(seoIssues.clientId, c.id), eq(seoIssues.url, page), eq(seoIssues.status, "open"))).limit(20),
     keyword ? rankTable(c.id) : Promise.resolve([]),
     db.select({ id: contentIdeas.id, title: contentIdeas.title, status: contentIdeas.status, createdAt: contentIdeas.createdAt }).from(contentIdeas).where(and(eq(contentIdeas.clientId, c.id), eq(contentIdeas.type, "refresh"), sql`${contentIdeas.data}->>'sourceUrl' = ${page}`)).orderBy(desc(contentIdeas.createdAt)).limit(5),
+    db.select({ id: seoChanges.id, field: seoChanges.field, after: seoChanges.after, status: seoChanges.status, createdAt: seoChanges.createdAt }).from(seoChanges).where(and(eq(seoChanges.clientId, c.id), eq(seoChanges.url, page))).orderBy(desc(seoChanges.createdAt)).limit(10),
   ]);
   const ev = evidence.e;
   const rank = ranks.find((r) => r.keyword.toLowerCase() === keyword.toLowerCase());
@@ -58,6 +62,7 @@ export async function PageImprover({ searchParams }: { searchParams: SP }) {
         <div className="shrink-0">{s.action === "analyse" ? analyseBtn(true) : s.action === "refresh" ? refreshBtn : <Link href={`${s.href}`} className="btn btn-sm">{s.label} ↗</Link>}</div>
       </li>)}</ol>
     </Card>}
+    {changes.length > 0 && <Card title="Changes on this page" className="mb-6" actions={<Link href={`/seo/changes?client=${c.id}`} className="link text-sm">All changes →</Link>}><ul className="space-y-1.5 text-sm">{changes.map((x) => <li key={x.id} className="flex flex-wrap items-baseline gap-2"><Badge tone={CHANGE_TONE[x.status] ?? "gray"}>{CHANGE_LABEL[x.status] ?? x.status}</Badge><strong>{FIELDS[x.field]?.label ?? x.field}</strong><span className="min-w-0 flex-1 truncate text-slate-600">{x.field === "content" || x.field === "schema" ? "" : x.after}</span><span className="text-xs text-slate-500">{prettyDate(x.createdAt)}</span></li>)}</ul>{changes.some((x) => x.status === "draft") && <p className="mt-3 text-sm"><Link href="/inbox?tab=website" className="link">Approve waiting changes →</Link></p>}</Card>}
     {analysis && <div className="mb-6"><PageAnalysisPanel a={analysis} /></div>}
     {ev && ev.queries.length > 0 && <Card title={`Searches this page shows for · ${ev.queries.length}`} className="mb-6"><ul className="space-y-0.5 text-sm">{ev.queries.map((q) => <li key={q.query}>{q.query} · position {q.position.toFixed(1)} · {q.impressions} impressions · {q.clicks} clicks</li>)}</ul></Card>}
     {drafts.length > 0 && <Card title="Refresh drafts for this page" className="mb-6"><ul className="space-y-1 text-sm">{drafts.map((d) => <li key={d.id}>{d.title} · <Badge tone={d.status === "done" ? "green" : "blue"}>{d.status === "done" ? "sent" : "draft"}</Badge> · {prettyDate(d.createdAt)} · <Link href={`/seo/content-refresh?client=${c.id}#refresh-drafts`} className="link">Review in Content refresh ↗</Link></li>)}</ul></Card>}

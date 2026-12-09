@@ -83,7 +83,7 @@ export type TaskPriority = typeof TASK_PRIORITIES[number]["key"];
 export const PRIORITY_KEYS = TASK_PRIORITIES.map((p) => p.key) as TaskPriority[];
 export const priorityRank = (p: string) => ({ urgent: 0, high: 1, normal: 2, low: 3 } as Record<string, number>)[p] ?? 2;
 
-// ─── Repeating work: a repeating task stays open and each day's work is logged as its own entry ───
+// ─── Repeating work: a repeating task stays open; marking it done records the turn and moves it to its next day ───
 export type Recurrence = "none" | "daily" | "weekly" | "monthly";
 export const RECURRENCE_KEYS: Recurrence[] = ["none", "daily", "weekly", "monthly"];
 export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
@@ -169,12 +169,14 @@ export const loggedOn = (entries: { day: string }[], day: string) => entries.som
 /** Open and past its due date. Repeating work whose next day falls after its end date is finishing, not late. */
 export const isOverdue = (t: { status: string; dueDate: string | null; endDate?: string | null }, today: string) => isOpen(t.status) && !!t.dueDate && t.dueDate < today && !(t.endDate && t.dueDate > t.endDate);
 
-// ─── Repeating work has no "Done": each scheduled day gets a log (done, partly done, skipped or blocked) ───
-export const REPEAT_NO_DONE = "Repeating work can't be marked done. Log each day's work instead, or set an end date (or cancel it) to stop it.";
-/** The statuses a person can pick for a task. Repeating work never offers Done. */
-export const statusChoices = (t: { recurrence: string }) => TASK_STATUSES.filter((s) => !(isRepeating(t) && s.key === "done"));
-/** Why a status can't be set, or null when it can. */
-export const statusError = (t: { recurrence: string }, status: string) => (isRepeating(t) && status === "done" ? REPEAT_NO_DONE : null);
+// ─── Repeating work: "Done" closes this turn and moves it to its next scheduled day ───
+/** The statuses a person can pick for a task. */
+export const statusChoices = () => TASK_STATUSES;
+/** Marking repeating work done: its next due day, or finished when that is past the end date. */
+export function nextTurn(t: { dueDate: string | null; recurrence: string; repeatDays?: number[] | null; endDate?: string | null }, today: string): { due: string | null; finished: boolean } {
+  const due = nextDue(t, today);
+  return { due, finished: !due || (!!t.endDate && due > t.endDate) };
+}
 /** Has repeating work run past its end date? */
 export const repeatEnded = (t: { recurrence: string; endDate?: string | null }, today: string) => isRepeating(t) && !!t.endDate && t.endDate < today;
 /** The work date to store when a task is closed: its due date if it was closed late, otherwise today. People can change it. */
@@ -190,28 +192,6 @@ export type LogOutcome = typeof LOG_OUTCOMES[number]["key"];
 export const outcomeLabel = (k: string | null | undefined) => LOG_OUTCOMES.find((o) => o.key === k)?.label ?? null;
 /** Did a log entry record actual work? Skipped and blocked days did not; older entries without an outcome did. */
 export const worked = (outcome: string | null | undefined) => outcome !== "skipped" && outcome !== "blocked";
-/** What a person reports for the day: they did work, skipped it, or were blocked. */
-export const DAY_CHOICES = [
-  { key: "work", label: "I did the work" },
-  { key: "skipped", label: "Skipped today" },
-  { key: "blocked", label: "Blocked" },
-] as const;
-export type DayChoice = typeof DAY_CHOICES[number]["key"];
-export type DailyLog = { outcome: LogOutcome; target: number | null; doneCount: number; reason: string | null };
-/**
- * A day's log on repeating work. Work needs one link per item done (the count is the number of links) and is
- * "partly done" when short of the target. Skipping or being blocked needs a reason. Returns the log, or the error to show.
- */
-export function dailyLog(a: { choice: string; target: number | null; links: TaskLink[]; reason?: string | null }): DailyLog | { error: string } {
-  const reason = (a.reason ?? "").trim().slice(0, 500) || null;
-  if (a.choice === "skipped" || a.choice === "blocked") {
-    if (!reason) return { error: `Say why the day was ${a.choice}.` };
-    return { outcome: a.choice, target: a.target, doneCount: 0, reason };
-  }
-  if (!a.links.length) return { error: "Add a link for each item done (e.g. each backlink, listing or article). A day's work can't be logged without one. If nothing was done, choose Skipped or Blocked and say why." };
-  const n = a.links.length;
-  return { outcome: a.target && n < a.target ? "partial" : "done", target: a.target, doneCount: n, reason: null };
-}
 /** "3 of 5", "3", or null for entries without a count. */
 export const countLabel = (l: { doneCount?: number | null; target?: number | null }) => (l.doneCount == null ? null : l.target ? `${l.doneCount} of ${l.target}` : String(l.doneCount));
 
@@ -376,7 +356,7 @@ export function matchesDue(t: { status: string; dueDate: string | null }, filter
   return filter === "overdue" ? isOverdue(t, today) : filter === "today" ? t.dueDate === today : t.dueDate >= today && t.dueDate <= weekEnd;
 }
 
-/** The one-click next step for an open task on the board (repeating tasks log work instead; see the board). */
+/** The one-click next step for an open task on the board (repeating tasks get "Mark done" instead; see NextStepButton). */
 const NEXT_STEP: Record<string, { status: TaskStatus; label: string }> = {
   todo: { status: "in_progress", label: "Start" },
   in_progress: { status: "review", label: "To review" },
@@ -396,4 +376,52 @@ export function matchMember<T extends { id: string; name: string | null; email: 
   if (hits.length === 1) return { member: hits[0] };
   if (!hits.length) return { error: `No active teammate matches “${ref}”.` };
   return { error: `“${ref}” matches more than one teammate: ${hits.map((m) => m.name || m.email).join(", ")}. Use their email.` };
+}
+
+// ─── Simple list view ───
+/** List sections, in order. Open tasks fall into exactly one. */
+export const LIST_GROUPS = [
+  { key: "overdue", label: "Overdue" },
+  { key: "today", label: "Today" },
+  { key: "upcoming", label: "Upcoming" },
+  { key: "nodate", label: "No due date" },
+] as const;
+export type ListGroup = typeof LIST_GROUPS[number]["key"];
+export const listGroup = (t: { status: string; dueDate: string | null; endDate?: string | null }, today: string): ListGroup =>
+  !t.dueDate ? "nodate" : isOverdue(t, today) ? "overdue" : t.dueDate <= today ? "today" : "upcoming";
+/** Open tasks split into the list sections (each sorted by due date, then priority); empty sections are left out. */
+export function groupTasks<T extends { status: string; dueDate: string | null; endDate?: string | null; priority: string }>(rows: T[], today: string) {
+  return LIST_GROUPS.map((g) => ({ ...g, tasks: rows.filter((t) => listGroup(t, today) === g.key).sort(taskOrder) })).filter((g) => g.tasks.length);
+}
+/** Short due text for a list row: "Today", "Tomorrow", "Yesterday", or "12 Dec". */
+export function dueText(due: string | null, today: string): string {
+  if (!due) return "";
+  const days = Math.round((Date.parse(due) - Date.parse(today)) / 86400000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Tomorrow";
+  if (days === -1) return "Yesterday";
+  const [y, m, d] = due.split("-").map(Number);
+  return `${d} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m - 1]}${y !== Number(today.slice(0, 4)) ? ` ${y}` : ""}`;
+}
+
+/** Guess the service from a task title, so the team can type "Design 6 Diwali posts" and skip the Service field. First match wins. */
+const SERVICE_WORDS: [TaskService, RegExp][] = [
+  ["linkedin", /\blinked\s?in\b/],
+  ["gbp", /\b(gbp|gmb|google (my )?business|review repl)/],
+  ["google_ads", /\b(google ads?|adwords|ppc|pmax|performance max|search campaign)\b/],
+  ["meta_ads", /\b(meta ads?|facebook ads?|fb ads?|instagram ads?|insta ads?|boost(ed)? post)\b/],
+  ["marketplace", /\b(indiamart|amazon|flipkart|meesho|marketplace|catalogue|catalog)\b/],
+  ["seo", /\b(seo|backlinks?|link building|keywords?|on-?page|off-?page|rank(ing)?s?|sitemap|schema|article submission|guest posts?|directory|search console)\b/],
+  ["email", /\b(e-?mails?|newsletter|whats\s?app|mailchimp)\b/],
+  ["video", /\b(video|shoot|youtube|thumbnail|motion)\b/],
+  ["website", /\b(website|site|landing page|wordpress|plugin|theme|page speed|bug|backup)\b/],
+  ["reporting", /\b(report|meeting|call|audit|review meeting)\b/],
+  ["strategy", /\b(strategy|plan|proposal|competitor|onboarding)\b/],
+  ["social", /\b(posts?|reels?|stories|story|captions?|instagram|facebook|social|carousel|calendar)\b/],
+  ["design", /\b(design|banner|logo|creatives?|brochure|poster|flyer)\b/],
+  ["content", /\b(blogs?|articles?|copy|content|case study|press release)\b/],
+];
+export function guessService(title: string): TaskService {
+  const t = title.toLowerCase();
+  return SERVICE_WORDS.find(([, re]) => re.test(t))?.[0] ?? "other";
 }

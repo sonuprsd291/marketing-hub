@@ -1,28 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dailyLog, splitQuantity, parseTarget, statusError, statusChoices, workDateFor, isOverdue, repeatEnded, countLabel, worked, outcomeLabel, REPEAT_NO_DONE } from "../lib/task-rules.ts";
+import { splitQuantity, parseTarget, statusChoices, nextTurn, workDateFor, isOverdue, repeatEnded, countLabel, worked, outcomeLabel } from "../lib/task-rules.ts";
 
-const links = (n) => Array.from({ length: n }, (_, i) => ({ url: `https://site${i}.example/post`, label: null }));
-
-test("repeating work never offers Done and refuses it", () => {
-  assert.ok(!statusChoices({ recurrence: "daily" }).some((s) => s.key === "done"));
-  assert.ok(statusChoices({ recurrence: "none" }).some((s) => s.key === "done"));
-  assert.equal(statusError({ recurrence: "weekly" }, "done"), REPEAT_NO_DONE);
-  assert.equal(statusError({ recurrence: "daily" }, "cancelled"), null);
-  assert.equal(statusError({ recurrence: "none" }, "done"), null);
+test("repeating work can be marked done: it moves to its next day", () => {
+  assert.ok(statusChoices({ recurrence: "daily" }).some((s) => s.key === "done"));
+  // 2026-12-09 is a Wednesday
+  assert.deepEqual(nextTurn({ dueDate: "2026-12-09", recurrence: "daily", repeatDays: [] }, "2026-12-09"), { due: "2026-12-10", finished: false });
+  assert.deepEqual(nextTurn({ dueDate: "2026-12-05", recurrence: "daily", repeatDays: [] }, "2026-12-09"), { due: "2026-12-10", finished: false }, "late: moves past today");
+  assert.deepEqual(nextTurn({ dueDate: "2026-12-12", recurrence: "weekly", repeatDays: [] }, "2026-12-09"), { due: "2026-12-19", finished: false }, "early: moves past the due day");
+  assert.deepEqual(nextTurn({ dueDate: "2026-12-09", recurrence: "daily", repeatDays: [], endDate: "2026-12-09" }, "2026-12-09"), { due: "2026-12-10", finished: true });
 });
 
-test("a day of work needs one link per item; short of the target is partly done", () => {
-  assert.deepEqual(dailyLog({ choice: "work", target: 3, links: links(3) }), { outcome: "done", target: 3, doneCount: 3, reason: null });
-  assert.deepEqual(dailyLog({ choice: "work", target: 3, links: links(2) }), { outcome: "partial", target: 3, doneCount: 2, reason: null });
-  assert.equal(dailyLog({ choice: "work", target: 3, links: links(5) }).outcome, "done");
-  assert.equal(dailyLog({ choice: "work", target: null, links: links(1) }).outcome, "done");
-  assert.match(dailyLog({ choice: "work", target: 3, links: [] }).error, /link for each item/);
-});
-
-test("skipped or blocked days need a reason and count nothing", () => {
-  assert.match(dailyLog({ choice: "skipped", target: 2, links: [], reason: "  " }).error, /why the day was skipped/);
-  assert.deepEqual(dailyLog({ choice: "blocked", target: 2, links: links(1), reason: "No login yet" }), { outcome: "blocked", target: 2, doneCount: 0, reason: "No login yet" });
+test("older log entries still read correctly", () => {
   assert.equal(worked("skipped"), false);
   assert.equal(worked("blocked"), false);
   assert.equal(worked("partial"), true);

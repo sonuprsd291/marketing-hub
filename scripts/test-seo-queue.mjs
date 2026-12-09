@@ -1,0 +1,73 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildQueue, pagePath, gainText } from "../lib/seo-queue-rules.ts";
+
+const base = { clientId: "c1", pages: [], issues: [], ideas: [], busy: [], notIndexed: 0, articlesThisWeek: 1, searchConsole: true };
+const page = (p, o = {}) => ({ page: `https://shop.in${p}`, clicks: 10, impressions: 100, ctr: 10, position: 3, prevClicks: 10, ...o });
+const issue = (id, url, o = {}) => ({ id, url: `https://shop.in${url}`, kind: "missing_meta", source: "crawl", severity: "medium", title: "Missing meta description", proposable: true, ...o });
+
+test("pagePath matches the same page whatever the form", () => {
+  assert.equal(pagePath("https://a.com/x/"), "/x");
+  assert.equal(pagePath("/x"), "/x");
+  assert.equal(pagePath("https://a.com"), "/");
+  assert.equal(pagePath(null), "");
+});
+
+test("site problems: one item per problem type, single issues get a one-click fix", () => {
+  const q = buildQueue({ ...base, issues: [issue("i1", "/a"), issue("i2", "/b"), issue("i3", "/c", { kind: "broken_link", source: "crawl", severity: "high", title: "Broken link", proposable: false })] });
+  assert.equal(q.length, 2);
+  const group = q.find((i) => i.key === "problem:crawl|missing_meta");
+  assert.deepEqual(group.action, { type: "fix-group", source: "crawl", kind: "missing_meta" });
+  assert.equal(group.actionLabel, "Draft fixes (2)");
+  assert.match(group.title, /\(2 pages\)/);
+  const broken = q.find((i) => i.key === "problem:crawl|broken_link");
+  assert.equal(broken.priority, "high");
+  assert.equal(broken.action.type, "link", "problems the AI can't draft open in Site problems");
+  const single = buildQueue({ ...base, issues: [issue("i1", "/a")] })[0];
+  assert.deepEqual(single.action, { type: "fix-issue", issueId: "i1" });
+  assert.equal(single.actionLabel, "Draft the fix");
+});
+
+test("ranked by impact: problems on busy pages outrank the same problem on quiet pages", () => {
+  const q = buildQueue({ ...base, pages: [page("/busy", { clicks: 500 })], issues: [issue("q", "/quiet", { kind: "a" }), issue("b", "/busy", { kind: "b" })] });
+  assert.equal(q[0].issueId, "b");
+});
+
+test("weak titles become one item with an estimate, using the matching idea when there is one", () => {
+  const weak = page("/w", { impressions: 2000, ctr: 1, position: 3 });
+  const [item] = buildQueue({ ...base, pages: [weak] });
+  assert.equal(item.kind, "title");
+  assert.equal(Math.round(item.gain), 200); // 2000 * (11% - 1%)
+  assert.equal(gainText(item), "~200 more clicks/month");
+  assert.equal(item.action.type, "link");
+  const withIdea = buildQueue({ ...base, pages: [weak], ideas: [{ id: "x", type: "ctr_fix", title: "Fix CTR on /w", brief: null, page: "https://shop.in/w/" }] });
+  assert.equal(withIdea.length, 1, "the idea and the data finding are merged, not listed twice");
+  assert.deepEqual(withIdea[0].action, { type: "work-idea", ideaId: "x" });
+});
+
+test("work already started is left out", () => {
+  const weak = page("/w", { impressions: 2000, ctr: 1, position: 3 });
+  const falling = page("/f", { clicks: 5, prevClicks: 80 });
+  const q = buildQueue({ ...base, pages: [weak, falling], busy: [{ page: "/w", area: "title" }, { page: "https://shop.in/f/", area: "content" }] });
+  assert.equal(q.length, 0);
+  const idea = buildQueue({ ...base, ideas: [{ id: "r", type: "refresh", title: "Refresh /f", brief: null, page: "/f" }], busy: [{ page: "/f", area: "content" }] });
+  assert.equal(idea.length, 0);
+});
+
+test("pages losing clicks or close to page one", () => {
+  const q = buildQueue({ ...base, pages: [page("/f", { clicks: 5, prevClicks: 80 }), page("/n", { position: 12, impressions: 1000 })] });
+  assert.deepEqual(q.map((i) => [i.kind, Math.round(i.gain)]), [["content", 75], ["content", 40]]);
+  assert.match(q[0].title, /Win back clicks on \/f/);
+  assert.match(q[1].action.href, /^\/seo\/page-improve\?page=.*&client=c1$/);
+});
+
+test("ideas, indexing and the weekly article", () => {
+  const q = buildQueue({ ...base, articlesThisWeek: 0, notIndexed: 12, ideas: [{ id: "t", type: "link", title: "Link /a from /b", brief: "Adds context.\nMore", page: null }] });
+  const kinds = q.map((i) => i.kind);
+  assert.ok(kinds.includes("index") && kinds.includes("idea") && kinds.includes("article"));
+  assert.equal(q.find((i) => i.kind === "index").priority, "high");
+  assert.equal(q.find((i) => i.kind === "idea").why, "Adds context.");
+  const blog = buildQueue({ ...base, articlesThisWeek: 0, ideas: [{ id: "b", type: "blog", title: "How to choose", brief: null, page: null }] });
+  assert.deepEqual(blog.map((i) => [i.kind, i.actionLabel]), [["article", "Write it"]], "a blog idea replaces the generic weekly-article reminder");
+  assert.equal(buildQueue(base).length, 0, "nothing to do when everything is fine");
+});
