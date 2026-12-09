@@ -147,3 +147,8 @@ export function familyOf(files: { url: string; parent: string }[], url: string):
   for (let grew = true; grew;) { grew = false; for (const f of files) if (out.has(f.parent) && !out.has(f.url)) { out.add(f.url); grew = true; } }
   return [...out];
 }
+
+/** True when the page is listed in one of these sitemap files. A page can be in several (e.g. /sitemap.xml and /page-sitemap.xml); older rows only know their first. */
+export function listedIn(p: { sitemap: string; sitemaps?: string[] | null }, files: Set<string>): boolean {
+  return files.has(p.sitemap) || (p.sitemaps ?? []).some((s) => files.has(s));
+}

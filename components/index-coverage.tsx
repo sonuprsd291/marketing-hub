@@ -4,7 +4,7 @@ import Link from "@/components/client-link";
 import { db, indexStatus, sitemapFiles, type IndexStatus, type SitemapFileRow } from "@/lib/db";
 import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
 import { getBingKey } from "@/lib/service-config";
-import { REASONS, summarize, sitemapProblems, familyOf, type Reason, type Summary } from "@/lib/index-coverage-math";
+import { REASONS, summarize, sitemapProblems, familyOf, listedIn, type Reason, type Summary } from "@/lib/index-coverage-math";
 import { PageHeader, Card, Badge, Empty, Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { ReportTools } from "@/components/channel-tools";
@@ -33,7 +33,7 @@ export async function IndexCoverage({ searchParams }: { searchParams: SP }) {
   const nowhere = listed.filter((r) => r.state === "not_indexed" && r.bingState === "not_indexed").length;
   const sitemap = one(sp.sitemap) ?? "", family = new Set(sitemap ? familyOf(files, sitemap) : []);
   const state = one(sp.state) ?? "all", reason = one(sp.reason) ?? "", q = (one(sp.q) ?? "").trim().toLowerCase(), showRemoved = one(sp.removed) === "1";
-  const base = (showRemoved ? all.filter((r) => !r.inSitemap) : listed).filter((r) => !sitemap || family.has(r.sitemap));
+  const base = (showRemoved ? all.filter((r) => !r.inSitemap) : listed).filter((r) => !sitemap || listedIn(r, family));
   const rows = base.filter((r) => { const v = view(r, engine); return (state === "all" || (state === "nowhere" ? r.state === "not_indexed" && r.bingState === "not_indexed" : v.state === state)) && (!reason || v.reason === reason) && (!q || r.url.toLowerCase().includes(q)); });
   const pages = Math.max(1, Math.ceil(rows.length / PER_PAGE)), page = Math.min(pages, Math.max(1, Number(one(sp.page)) || 1));
   const shown = rows.slice((page - 1) * PER_PAGE, page * PER_PAGE);
@@ -133,7 +133,7 @@ function Sitemaps({ files, pages, clientId, googleOn, bingOn, active }: { files:
       <div className="overflow-x-auto"><table className="w-full text-left text-sm">
         <thead className="text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-2">Sitemap</th><th className="px-2 py-2">Pages</th><th className="px-2 py-2">Google index</th><th className="px-2 py-2">Bing index</th><th className="px-2 py-2">Search Console</th><th className="px-2 py-2">Bing Webmaster</th><th className="px-4 py-2"></th></tr></thead>
         <tbody>{order.map(({ f, depth }) => {
-          const fam = new Set(familyOf(files, f.url)), mine = pages.filter((p) => fam.has(p.sitemap));
+          const fam = new Set(familyOf(files, f.url)), mine = pages.filter((p) => listedIn(p, fam));
           const g = summarize(mine.map((p) => ({ state: p.state, reason: p.reason }))), b = summarize(mine.map((p) => ({ state: p.bingState, reason: p.bingReason })));
           const probs = sitemapProblems({ ...f, googleOn, bingOn, childOf: !!f.parent && urls.has(f.parent) });
           const k = KIND[f.kind as keyof typeof KIND] ?? KIND.error;
