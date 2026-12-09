@@ -13,12 +13,14 @@ import { replaceMissingMedia } from "@/lib/missing-media";
 import { planFix, setIssueStatus, submitUrlsToBing, submitSitemapToGoogle, applyMetaToSite, fixImageAlt, issueWithClient } from "@/lib/tech-fix";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
-function done(clientId: string, msg: { ok?: string; error?: string }): never {
+function done(clientId: string, msg: { ok?: string; error?: string }, back = ""): never {
+  // Back to the SEO page the person came from (e.g. the to-do list); otherwise Site problems.
+  const to = /^\/seo\/[a-z-]+$/.test(back) ? back : "/seo/technical";
   const q = new URLSearchParams({ client: clientId });
   if (msg.ok) q.set("ok", msg.ok);
   if (msg.error) q.set("error", msg.error.slice(0, 300));
-  revalidatePath("/seo/technical");
-  redirect(`/seo/technical?${q}`);
+  revalidatePath(to);
+  redirect(`${to}?${q}`);
 }
 const text = (e: unknown) => (e instanceof Error ? e.message.replace(/apikey=[^&\s]+/gi, "apikey=***") : "Something went wrong.");
 async function client(fd: FormData) {
@@ -49,7 +51,7 @@ async function onIssue(fd: FormData, fn: (x: Awaited<ReturnType<typeof issueWith
   const id = z.uuid().parse(field(fd, "id"));
   let clientId = field(fd, "clientId"), msg: { ok?: string; error?: string };
   try { const x = await issueWithClient(id); clientId = x.c.id; msg = { ok: await fn(x) }; } catch (e) { msg = { error: text(e) }; }
-  done(clientId, msg);
+  done(clientId, msg, field(fd, "back"));
 }
 export const planIssue = async (fd: FormData) => onIssue(fd, async ({ c, issue }) => { await planFix(c, issue); return "AI fix plan ready."; });
 export const draftIssueContent = async (fd: FormData) => onIssue(fd, async ({ c, issue }) => { const d = await draftThinContent(c, issue); return `Page draft ready: ${d.words} words (was ${d.before}).${d.toFill.length ? ` ${d.toFill.length} facts to fill in.` : ""} Copy it into the page yourself; nothing was changed on the website.`; });

@@ -13,7 +13,7 @@ const path = (u: string) => { try { return decodeURIComponent(new URL(u).pathnam
 export async function ProductSeo({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const c = await findClient(await selectedClientId(sp));
-  if (!c) return <><PageHeader title="Product SEO" description="Better search listings for every product, in batches you approve." /><ChooseClient path="/seo/products" why="Product SEO works on one store at a time." /></>;
+  if (!c) return <><PageHeader title="Product pages" description="Better search listings for every product, in batches you approve." /><ChooseClient path="/seo/products" why="Product pages are improved on one store at a time." /></>;
   const audit = await loadProductAudit(c.id);
   const todo = audit?.rows.filter((r) => r.issues.length && !r.sentAt) ?? [];
   const sent = audit?.rows.filter((r) => r.sentAt).length ?? 0;
@@ -25,7 +25,7 @@ export async function ProductSeo({ searchParams }: { searchParams: SP }) {
     { title: "Live & results", text: "Checked on the page, clicks later", href: `/seo/changes?client=${c.id}` },
   ], [Boolean(audit), Boolean(audit) && todo.length === 0, false, false]);
   return <>
-    <PageHeader title="Product SEO" description={`${c.name} · New SEO titles, meta descriptions and image alt text for product pages, busiest in Google first. Written by AI from the page and your client profile, then approved by you.`}
+    <PageHeader title="Product pages" description={`${c.name} · New SEO titles, meta descriptions and image alt text for product pages, busiest in Google first. Written by AI from the page and your client profile, then approved by you.`}
       actions={<form action={checkProducts}>{id}<SubmitButton className={audit ? "btn" : "btn-primary"} pendingText="Reading product pages…">{audit ? "Check again" : "Check products"}</SubmitButton></form>} />
     <Flash sp={sp} />
     <Steps steps={steps} />
