@@ -1,0 +1,127 @@
+/** Search volume (Google Ads Keyword Planner) and live Google positions (DataForSEO). Pure: no server imports, so it can be unit-tested. */
+
+export type KeywordDataConfig = {
+  /** Google Ads account (not a manager) used for Keyword Planner volumes. Empty = use each client's own Ads account. */
+  plannerCustomerId: string;
+  /** Google geo target ID; DataForSEO uses the same codes. 2356 = India. */
+  locationCode: number;
+  /** Two-letter language code, e.g. "en". */
+  languageCode: string;
+  dataforseoLogin: string;
+  dataforseoPassword: string;
+  /** Stop live checks for the rest of the month once DataForSEO spend reaches this (US dollars). */
+  monthlyCapUsd: number;
+  /** How many Google results to read per keyword (10–100). Deeper costs more. */
+  depth: number;
+};
+
+export const KEYWORD_DATA_DEFAULTS: KeywordDataConfig = { plannerCustomerId: "", locationCode: 2356, languageCode: "en", dataforseoLogin: "", dataforseoPassword: "", monthlyCapUsd: 10, depth: 30 };
+
+export const LOCATIONS: { code: number; label: string }[] = [
+  { code: 2356, label: "India" }, { code: 2840, label: "United States" }, { code: 2826, label: "United Kingdom" }, { code: 2784, label: "United Arab Emirates" }, { code: 2036, label: "Australia" }, { code: 2124, label: "Canada" },
+];
+/** Google Ads language constants for the languages DataForSEO and Keyword Planner both support. */
+export const LANGUAGES: Record<string, { label: string; googleId: number }> = {
+  en: { label: "English", googleId: 1000 }, hi: { label: "Hindi", googleId: 1023 }, mr: { label: "Marathi", googleId: 1101 }, ta: { label: "Tamil", googleId: 1130 },
+  te: { label: "Telugu", googleId: 1131 }, bn: { label: "Bengali", googleId: 1056 }, gu: { label: "Gujarati", googleId: 1072 }, kn: { label: "Kannada", googleId: 1086 },
+};
+
+const num = (v: unknown, d: number) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
+/** Cleans a saved or submitted config: digits-only account ID, known language, cap and depth within limits. */
+export function cleanKeywordConfig(raw: Partial<Record<keyof KeywordDataConfig, unknown>>): KeywordDataConfig {
+  const d = KEYWORD_DATA_DEFAULTS, lang = String(raw.languageCode ?? d.languageCode).toLowerCase();
+  return {
+    plannerCustomerId: String(raw.plannerCustomerId ?? "").replace(/\D/g, "").slice(0, 10),
+    locationCode: Math.max(1, Math.round(num(raw.locationCode, d.locationCode))),
+    languageCode: LANGUAGES[lang] ? lang : d.languageCode,
+    dataforseoLogin: String(raw.dataforseoLogin ?? "").trim().slice(0, 200),
+    dataforseoPassword: String(raw.dataforseoPassword ?? "").trim().slice(0, 200),
+    monthlyCapUsd: Math.min(1000, Math.max(0, Math.round(num(raw.monthlyCapUsd, d.monthlyCapUsd) * 100) / 100)),
+    depth: Math.min(100, Math.max(10, Math.round(num(raw.depth, d.depth) / 10) * 10)),
+  };
+}
+export const dataforseoReady = (c: Pick<KeywordDataConfig, "dataforseoLogin" | "dataforseoPassword">) => Boolean(c.dataforseoLogin && c.dataforseoPassword);
+
+// ─── Keyword Planner ────────────────────────────────────
+export type PlannerMetrics = { avgMonthlySearches?: string | number; competition?: string; competitionIndex?: string | number; lowTopOfPageBidMicros?: string | number; highTopOfPageBidMicros?: string | number; monthlySearchVolumes?: { year?: string | number; month?: string; monthlySearches?: string | number }[] };
+export type PlannerResult = { text?: string; closeVariants?: string[]; keywordMetrics?: PlannerMetrics };
+export type Volume = { keyword: string; searches: number | null; competition: "low" | "medium" | "high" | null; competitionIndex: number | null; lowBid: number | null; highBid: number | null; trend: number[] };
+
+const MONTHS = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
+const micros = (v: unknown) => v === undefined || v === null || v === "" ? null : Math.round(Number(v) / 10_000) / 100;
+const int = (v: unknown) => v === undefined || v === null || v === "" || !Number.isFinite(Number(v)) ? null : Math.round(Number(v));
+
+/** Keyword Planner historical metrics → one row per requested keyword. Close variants (e.g. plurals) share their group's numbers. */
+export function parseVolumes(results: PlannerResult[], requested: string[], norm: (s: string) => string): Volume[] {
+  const by = new Map<string, Volume>();
+  for (const r of results) {
+    const m = r.keywordMetrics ?? {}, comp = String(m.competition ?? "").toLowerCase();
+    const trend = [...(m.monthlySearchVolumes ?? [])]
+      .map((x) => ({ k: Number(x.year) * 12 + MONTHS.indexOf(String(x.month)), v: int(x.monthlySearches) ?? 0 }))
+      .filter((x) => Number.isFinite(x.k)).sort((a, b) => a.k - b.k).slice(-12).map((x) => x.v);
+    const row = { searches: int(m.avgMonthlySearches), competition: (["low", "medium", "high"].includes(comp) ? comp : null) as Volume["competition"], competitionIndex: int(m.competitionIndex), lowBid: micros(m.lowTopOfPageBidMicros), highBid: micros(m.highTopOfPageBidMicros), trend };
+    for (const t of [r.text, ...(r.closeVariants ?? [])]) if (t) { const k = norm(t); if (!by.has(k)) by.set(k, { keyword: k, ...row }); }
+  }
+  // Keywords Google returned nothing for are saved as "no data" so they aren't asked for again every day.
+  return requested.map((k) => by.get(k) ?? { keyword: k, searches: null, competition: null, competitionIndex: null, lowBid: null, highBid: null, trend: [] });
+}
+
+/** Keywords whose volume is missing or older than `days`, most important first, at most `max`. */
+export function staleKeywords(wanted: string[], saved: { keyword: string; updatedAt: Date }[], now: Date, days = 28, max = 1000): string[] {
+  const at = new Map(saved.map((s) => [s.keyword, s.updatedAt.getTime()]));
+  const cutoff = now.getTime() - days * 86_400_000;
+  return [...new Set(wanted)].filter((k) => (at.get(k) ?? 0) < cutoff).slice(0, max);
+}
+
+/** Short volume label: 0, 40, 1.2K, 33K, 1.5M. */
+export function volumeLabel(n: number | null | undefined): string {
+  if (n === null || n === undefined) return "—";
+  if (n < 1000) return String(n);
+  if (n < 1_000_000) return `${n < 10_000 ? Math.round(n / 100) / 10 : Math.round(n / 1000)}K`;
+  return `${Math.round(n / 100_000) / 10}M`;
+}
+
+// ─── DataForSEO live positions ──────────────────────────
+/** Standard queue price per 10 results (US dollars). The real cost DataForSEO returns is what gets recorded; this only guards the cap. */
+export const PRICE_PER_PAGE_USD = 0.0006;
+export const estimateCost = (checks: number, depth: number) => Math.round(checks * Math.ceil(depth / 10) * PRICE_PER_PAGE_USD * 10_000) / 10_000;
+
+/** How many keyword checks still fit this month: zero once the cap is reached. */
+export function checksAllowed(spentUsd: number, capUsd: number, depth: number, wanted: number): number {
+  const perCheck = estimateCost(1, depth);
+  if (capUsd <= 0 || perCheck <= 0) return 0;
+  return Math.max(0, Math.min(wanted, Math.floor((capUsd - spentUsd) / perCheck + 1e-9)));
+}
+
+/** Task tag carries everything needed to store the result later, so nothing has to be kept while DataForSEO works. */
+export const serpTag = (keywordId: string, date: string) => `hub:${keywordId}:${date}`;
+export function parseSerpTag(tag: unknown): { keywordId: string; date: string } | null {
+  const m = /^hub:([0-9a-f-]{36}):(\d{4}-\d{2}-\d{2})$/i.exec(String(tag ?? ""));
+  return m ? { keywordId: m[1], date: m[2] } : null;
+}
+
+export const hostOf = (u: string | null | undefined) => {
+  const s = String(u ?? "").trim();
+  if (!s) return "";
+  try { return new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`).hostname.toLowerCase().replace(/^www\./, ""); } catch { return ""; }
+};
+
+export type SerpItem = { type?: string; rank_group?: number; rank_absolute?: number; domain?: string; url?: string };
+/** The client's best organic position in a results page, or null when the site isn't in the results read. Subdomains count (blog.site.com). */
+export function sitePosition(items: SerpItem[] | null | undefined, website: string | null | undefined): { position: number; url: string } | null {
+  const host = hostOf(website);
+  if (!host) return null;
+  let best: { position: number; url: string } | null = null;
+  for (const it of items ?? []) {
+    if (it.type !== "organic" || !it.rank_group) continue;
+    const d = hostOf(it.domain || it.url);
+    if (d !== host && !d.endsWith(`.${host}`)) continue;
+    if (!best || it.rank_group < best.position) best = { position: it.rank_group, url: it.url ?? "" };
+  }
+  return best;
+}
+
+/** Dollars: 2 decimals, or 4 below $1 so small spend doesn't read as $0.00. */
+export const usd = (n: number) => `$${n >= 1 || n === 0 ? n.toFixed(2) : n.toFixed(4)}`;
+
+export const monthKey = (d: Date) => d.toISOString().slice(0, 7);

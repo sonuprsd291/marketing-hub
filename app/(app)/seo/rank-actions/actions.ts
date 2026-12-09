@@ -7,6 +7,7 @@ import { db, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { parseKeywords } from "@/lib/rank-math";
 import { addKeywords, removeKeyword, syncRanks, MAX_KEYWORDS } from "@/lib/rank-tracker";
+import { refreshVolumes, postSerpChecks, collectSerpResults, setSerpTracking } from "@/lib/keyword-data";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const text = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.").slice(0, 300);
@@ -31,6 +32,8 @@ export async function trackKeywords(fd: FormData) {
     const list = parseKeywords([field(fd, "keywords"), ...fd.getAll("keyword").map(String)].join("\n"));
     if (!list.length) throw new Error("Type at least one keyword.");
     const r = await addKeywords(c, list);
+    // Search volumes for the new keywords; free, and the daily sync retries anything missed.
+    if (r.added) await refreshVolumes(c, list).catch(() => null);
     msg = r.added
       ? { ok: `Tracking ${r.added} new keyword${r.added === 1 ? "" : "s"}${!c.gscSiteUrl ? " · connect Search Console to see positions" : r.syncError ? "" : " · last 90 days loaded from Search Console"}.${r.skipped ? ` ${r.skipped} already tracked or over the ${MAX_KEYWORDS} limit.` : ""}${r.syncError ? ` Positions couldn't be loaded yet (${r.syncError}); they fill in after the next sync.` : ""}` }
       : { error: `Nothing added: already tracked or over the ${MAX_KEYWORDS}-keyword limit.` };
@@ -50,6 +53,36 @@ export async function refreshRanks(fd: FormData) {
   const c = await client(fd);
   let msg: { ok?: string; error?: string };
   try { const r = await syncRanks(c, 30); msg = r === null ? { error: "Connect Search Console for this client first." } : { ok: `Positions updated: ${r}.` }; }
+  catch (e) { msg = { error: text(e) }; }
+  done(c.id, msg);
+}
+
+/** Owner/admin only: live checks are paid per keyword, so turning them on is a settings decision. */
+export async function toggleSerpTracking(fd: FormData) {
+  await requirePermission("manage_clients");
+  const c = await client(fd);
+  const on = field(fd, "on") === "1";
+  await setSerpTracking(c.id, on);
+  done(c.id, { ok: on ? "Live Google positions turned on. The first check runs with the next daily sync, or use “Check live positions now”." : "Live Google positions turned off. Saved history is kept." });
+}
+
+export async function checkLiveNow(fd: FormData) {
+  await requirePermission("manage_clients");
+  const c = await client(fd);
+  let msg: { ok?: string; error?: string };
+  try {
+    const got = await collectSerpResults();
+    const r = await postSerpChecks(c, { force: true });
+    msg = r === null ? { error: "Turn on live positions for this client and add DataForSEO in Settings → Connections first." } : { ok: `${r}. Results usually arrive within 15–45 minutes.${got.saved ? ` ${got.saved} earlier result${got.saved === 1 ? "" : "s"} saved.` : ""}` };
+  } catch (e) { msg = { error: text(e) }; }
+  done(c.id, msg);
+}
+
+export async function updateVolumes(fd: FormData) {
+  await requirePermission("edit_content");
+  const c = await client(fd);
+  let msg: { ok?: string; error?: string };
+  try { const r = await refreshVolumes(c); msg = r === null ? { error: "Pick a Google Ads account for search volumes in Settings → Connections → Keyword data, or link this client's Google Ads account." } : { ok: `Search volumes: ${r}.` }; }
   catch (e) { msg = { error: text(e) }; }
   done(c.id, msg);
 }

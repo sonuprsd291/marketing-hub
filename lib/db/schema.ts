@@ -81,6 +81,8 @@ export const clients = pgTable("clients", {
   ga4PropertyId: text("ga4_property_id"),
   metaAdAccountId: text("meta_ad_account_id"),
   googleAdsCustomerId: text("google_ads_customer_id"),
+  /** Daily live Google position checks (DataForSEO, paid per check). Off by default; an owner or admin turns it on per client. */
+  serpTracking: boolean("serp_tracking").notNull().default(false),
   facebookPageId: text("facebook_page_id"),
   instagramAccountId: text("instagram_account_id"),
 
@@ -600,6 +602,51 @@ export const rankHistory = pgTable(
     page: text("page"),
   },
   (t) => [primaryKey({ columns: [t.keywordId, t.date] })],
+);
+/** Live Google position from a real results page (DataForSEO). Null position = not in the results read. */
+export const serpRanks = pgTable(
+  "serp_ranks",
+  {
+    keywordId: uuid("keyword_id").notNull().references(() => rankKeywords.id, { onDelete: "cascade" }),
+    date: date("date", { mode: "string" }).notNull(),
+    position: integer("position"),
+    url: text("url"),
+    /** How many results were read, so "not in top 30" can be shown. */
+    depth: integer("depth").notNull().default(100),
+    checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.keywordId, t.date] })],
+);
+
+/** Monthly Google searches per keyword (Google Ads Keyword Planner), refreshed about monthly. */
+export const keywordVolumes = pgTable(
+  "keyword_volumes",
+  {
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    keyword: text("keyword").notNull(),
+    searches: integer("searches"),
+    competition: text("competition"),
+    competitionIndex: integer("competition_index"),
+    /** Top-of-page bid range, in the Google Ads account's currency. */
+    lowBid: doublePrecision("low_bid"),
+    highBid: doublePrecision("high_bid"),
+    /** Last 12 months of searches, oldest first. */
+    trend: jsonb("trend").$type<number[]>().notNull().default([]),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.clientId, t.keyword] })],
+);
+
+/** Spend on paid data APIs per month, so a monthly cap can be enforced. */
+export const apiSpend = pgTable(
+  "api_spend",
+  {
+    provider: text("provider").notNull(),
+    month: text("month").notNull(),
+    costUsd: doublePrecision("cost_usd").notNull().default(0),
+    calls: integer("calls").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.provider, t.month] })],
 );
 export type RankKeyword = typeof rankKeywords.$inferSelect;
 export type RankHistory = typeof rankHistory.$inferSelect;
