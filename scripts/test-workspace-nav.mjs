@@ -15,7 +15,7 @@ test("a client's tabs follow the services the agency provides", () => {
 test("every page lands on the right tab", () => {
   const cases = {
     [`/clients/${id}`]: "overview", [`/clients/${id}/edit`]: "setup", "/alerts": "overview",
-    "/seo": "seo", "/seo/technical": "seo", "/seo/article-drafting": "seo", "/seo/approvals": "approvals", "/seo/opportunities": "approvals", "/seo/reports": "reports",
+    "/seo": "seo", "/seo/technical": "seo", "/seo/article-drafting": "seo", "/seo/approvals": "approvals", "/seo/opportunities": "seo", "/seo/reports": "reports",
     "/ads": "ads", "/ads/google": "ads", "/ads/opportunities": "approvals", "/ads/reports": "reports",
     "/social/calendar": "social", "/social/opportunities": "approvals",
     "/tasks": "tasks", "/tasks/abc": "tasks", "/tasks/report": "reports",
@@ -62,4 +62,10 @@ test("old website-approval links land on the Approvals page, keeping client and 
   const { websiteApprovalsRedirect } = await import("../lib/workspace-nav.ts");
   assert.equal(websiteApprovalsRedirect({}), "/inbox?tab=website");
   assert.equal(websiteApprovalsRedirect({ client: "c1", ok: "Saved", tab: "x" }), "/inbox?client=c1&ok=Saved&tab=website");
+});
+
+test("the work log is a team page with its own name", async () => {
+  const { breadcrumbName } = await import("../lib/workspace-nav.ts");
+  assert.equal(showsWorkspaceBar("/worklog"), false);
+  assert.equal(breadcrumbName("/worklog", null), "Work log");
 });

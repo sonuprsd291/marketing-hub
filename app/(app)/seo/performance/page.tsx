@@ -110,7 +110,7 @@ export default async function SeoPerformancePage({ searchParams }: { searchParam
 
           <Suspense fallback={<LoadingCard text="Loading search terms and pages from Search Console…" />}><GscDetail client={client} cur={cur} prev={prev} /></Suspense>
           <Suspense fallback={<LoadingCard text="Loading Bing…" />}><BingPanel client={client} cur={cur} prev={prev} /></Suspense>
-          <p className="mt-4 text-xs text-gray-400">Review AI suggestions in <Link href={`/seo/opportunities?client=${client.id}`} className="link">Opportunities</Link>, then move approved work into <Link href={`/seo/tasks?client=${client.id}`} className="link">Tasks</Link>.</p>
+          <p className="mt-4 text-xs text-gray-400">Next step: <Link href={`/seo/technical?client=${client.id}`} className="link">fix site problems</Link> or <Link href={`/seo/opportunities?client=${client.id}`} className="link">review SEO ideas</Link>.</p>
         </>
       )}
     </>
@@ -173,7 +173,7 @@ async function GscDetail({ client, cur, prev }: { client: Client; cur: Range; pr
                 </Table>
               ) : <p className="p-5 text-sm text-gray-500">No obvious CTR problems. 👍</p>}
             </Card>
-            <Card title="Pages losing traffic (refresh these)" padded={false} actions={<Link href={`/seo/content?client=${client.id}&tab=refresh`} className="btn btn-sm">Improve pages</Link>}>
+            <Card title="Pages losing traffic (refresh these)" padded={false} actions={<Link href={`/seo/content-refresh?client=${client.id}`} className="btn btn-sm">Improve pages</Link>}>
               {opp.declining.length ? (
                 <Table head={["Page", "Clicks now", "Before", "Change"]} align={["left", "right", "right", "right"]}>
                   {opp.declining.map((r) => (

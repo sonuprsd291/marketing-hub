@@ -1,10 +1,17 @@
 export type Channel = "seo" | "paid" | "social";
-export type ChannelItem = { slug: string; label: string; hidden?: boolean; match?: string[] };
+export type ChannelItem = { slug: string; label: string; hidden?: boolean; match?: string[]; menu?: string; href?: string };
 export const CHANNELS: { key: Channel; label: string; root: string; description: string; items: ChannelItem[] }[] = [
   { key:"seo", label:"SEO", root:"/seo", description:"Search visibility, content and local presence.", items:[
-    {slug:"",label:"Overview",match:["approvals"]},{slug:"performance",label:"Search performance"},{slug:"rankings",label:"Rankings",match:["page-improve"]},{slug:"approvals",label:"Website changes",hidden:true},{slug:"content",label:"Content",match:["article-drafting","content-refresh","ctr-rewriter","gmb","internal-links","products"]},{slug:"technical",label:"Technical SEO"},{slug:"indexing",label:"Index coverage"},{slug:"changes",label:"History & results"},{slug:"reports",label:"SEO report",hidden:true},
-    // Tools opened from cards on SEO Home and in Content; kept out of the menu.
-    {slug:"article-drafting",label:"Article studio",hidden:true},{slug:"content-refresh",label:"Content refresh",hidden:true},{slug:"ctr-rewriter",label:"CTR rewriter",hidden:true},{slug:"opportunities",label:"SEO ideas",hidden:true},{slug:"gmb",label:"Google Business Profile",hidden:true},{slug:"internal-links",label:"Internal links",hidden:true},{slug:"page-improve",label:"Improve this page",hidden:true},{slug:"products",label:"Product SEO",hidden:true},
+    // The menu is the SEO workflow (lib/seo-workflow.ts): each step opens its main page; its other pages are tabs on that step.
+    {slug:"",label:"Overview"},
+    {slug:"performance",label:"Search performance",menu:"1. Check",match:["rankings","indexing"]},
+    {slug:"queue",label:"To-do list",menu:"2. To do",match:["technical","missing-images","ctr-rewriter","content-refresh","page-improve","internal-links","products","content","article-drafting","gmb","opportunities"]},
+    {slug:"approvals",label:"Website changes",menu:"3. Approve",href:"/inbox?tab=website"},
+    {slug:"changes",label:"History & results",menu:"4. Results"},
+    {slug:"rankings",label:"Rankings",hidden:true},{slug:"indexing",label:"Index coverage",hidden:true},
+    {slug:"technical",label:"Site problems",hidden:true},{slug:"ctr-rewriter",label:"Titles & descriptions",hidden:true},{slug:"content-refresh",label:"Improve pages",hidden:true},{slug:"page-improve",label:"This page",hidden:true},{slug:"internal-links",label:"Internal links",hidden:true},{slug:"products",label:"Product pages",hidden:true},{slug:"opportunities",label:"SEO ideas",hidden:true},
+    {slug:"content",label:"New articles",hidden:true},{slug:"article-drafting",label:"New articles",hidden:true},{slug:"gmb",label:"Google Business Profile",hidden:true},
+    {slug:"reports",label:"SEO report",hidden:true},
   ]},
   { key:"paid", label:"Ads", root:"/ads", description:"Paid media performance and creative operations.", items:[
     {slug:"",label:"Overview"},{slug:"google",label:"Google Ads"},{slug:"meta",label:"Meta Ads"},{slug:"opportunities",label:"Ad ideas",hidden:true},{slug:"changes",label:"Ad changes"},{slug:"ad-copy",label:"Write ads"},{slug:"reports",label:"Ads report",hidden:true},
@@ -31,6 +38,9 @@ export function exportCsv(rows:(string|number)[][]) {
 
 /** Menu entries only. Hidden: tools opened from cards, approval queues (in Approvals) and channel reports (in Reports). */
 export const menuItems = (c: { items: ChannelItem[] }) => c.items.filter((i) => !i.hidden);
+/** Where a menu entry goes (a step can live outside its channel, e.g. SEO Approve → the one Approvals page) and what it says. */
+export const itemHref = (root: string, i: ChannelItem) => i.href ?? `${root}${i.slug ? `/${i.slug}` : ""}`;
+export const menuLabel = (i: ChannelItem) => i.menu ?? i.label;
 /** Which menu entry should look active for a path (tools highlight their parent, e.g. Article Drafting → Content). */
 export function activeMenuHref(root: string, items: ChannelItem[], path: string) {
   const slug = path === root ? "" : path.startsWith(root + "/") ? path.slice(root.length + 1).split("/")[0] : null;

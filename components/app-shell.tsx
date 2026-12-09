@@ -12,12 +12,14 @@ import { ClientScope } from "./client-link";
 import Link from "./client-link";
 import { ClientSwitcher, SidebarNav, MobileTabBar, ChannelTabs } from "./client-widgets";
 import { ClientWorkspaceBar, ReportsNav } from "./workspace-nav";
+import { SeoFlowBar } from "./seo-flow";
+import { seoLocation, seoStage } from "@/lib/seo-workflow";
 import { showsWorkspaceBar, clientInitials, breadcrumbName } from "@/lib/workspace-nav";
 import { logout } from "@/app/(app)/actions";
 
 type Count = { clientId: string; n: number };
 export function AppShell({ children, options, selected, name, email, counts, role }: {
-  children: React.ReactNode; options: { id: string; name: string; clientGroup?: string | null; services?: unknown }[];
+  children: React.ReactNode; options: { id: string; name: string; clientGroup?: string | null; services?: unknown; websiteType?: string | null }[];
   selected: string | null; name: string; email: string; counts: Record<string, Count[]>; role:UserRole;
 }) {
   const pathname = usePathname();
@@ -49,7 +51,9 @@ export function AppShell({ children, options, selected, name, email, counts, rol
     return () => { document.body.style.overflow = previous; window.removeEventListener("keydown", keydown); };
   }, [open]);
   const channel = channelPage(pathname);
-  const pageName = breadcrumbName(pathname, channel ? `${channel.channel.label} / ${channel.label.replace(" (AI)", "")}` : null);
+  // SEO pages name their step too ("SEO / Fix / Internal links"), matching the step bar.
+  const seoAt = seoLocation(pathname, search.get("tab"));
+  const pageName = breadcrumbName(pathname, channel ? `${channel.channel.label} / ${seoAt && pathname.startsWith("/seo/") ? `${seoStage(seoAt.stage).label} / ` : ""}${channel.label.replace(" (AI)", "")}` : null);
   // A page for a service this client doesn't get from the agency (e.g. an old link): say so instead of hiding it silently.
   const area = pathname.startsWith("/seo") ? "seo" : pathname.startsWith("/ads") ? "paid" : pathname.startsWith("/social") ? "social" : null;
   const areaSlug = area === "paid" ? pathname.split("/")[2] ?? "" : "";
@@ -83,7 +87,7 @@ export function AppShell({ children, options, selected, name, email, counts, rol
           </header>
           {client && !agency && <ClientWorkspaceBar client={client} services={servicesOf(client)} counts={badges} />}
           <ChannelTabs counts={badges} services={client ? servicesOf(client) : null} />
-          <main id="main-content" className="hub-main" key={`${scope ?? "all"}:${pathname}`}><div className="page-enter">{role==="viewer"&&<div className="role-notice">Viewer access · You can explore all client data and reports. Editing and publishing are disabled.</div>}{offNote&&<div className="mb-5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">{offNote} <Link href={`/clients/${client!.id}/edit#business`} className="font-semibold underline">Change services</Link></div>}<ReportsNav services={client ? servicesOf(client) : null} />{children}</div></main>
+          <main id="main-content" className="hub-main" key={`${scope ?? "all"}:${pathname}`}><div className="page-enter">{role==="viewer"&&<div className="role-notice">Viewer access · You can explore all client data and reports. Editing and publishing are disabled.</div>}{offNote&&<div className="mb-5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">{offNote} <Link href={`/clients/${client!.id}/edit#business`} className="font-semibold underline">Change services</Link></div>}<ReportsNav services={client ? servicesOf(client) : null} />{(!client || channelOffered(servicesOf(client), "seo")) && <SeoFlowBar websiteType={client?.websiteType} clientChosen={Boolean(client)} />}{children}</div></main>
         </div>
         <MobileTabBar counts={badges} services={client ? servicesOf(client) : null} moreOpen={open} onMore={() => setOpen(true)} />
       </div>

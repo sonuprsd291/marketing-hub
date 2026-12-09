@@ -30,7 +30,7 @@ export async function MonthCycleCard({ client, here }: { client: Client; here: s
   const people = members.filter((m) => m.active);
   const action = (s: CycleStep) => {
     if (s.key === "plan") return s.state === "done" ? <Link href={`/tasks${q}&view=list`} className="cycle-link">See the plan <ArrowRight size={13} /></Link> : null;
-    if (s.key === "work") return s.state === "todo" ? null : !input.overdue && input.repeating && input.repeating.daysWorked < input.repeating.days ? <Link href={`/tasks/daily${q}`} className="cycle-link">See daily logs <ArrowRight size={13} /></Link> : <Link href={`/tasks${q}${input.overdue ? "&show=overdue&view=list" : ""}`} className="cycle-link">{input.overdue ? "See overdue" : "Open tasks"} <ArrowRight size={13} /></Link>;
+    if (s.key === "work") return s.state === "todo" ? null : !input.overdue && input.repeating && input.repeating.daysWorked < input.repeating.days ? <Link href={`/tasks${q}&show=repeating&view=list`} className="cycle-link">See repeating work <ArrowRight size={13} /></Link> : <Link href={`/tasks${q}${input.overdue ? "&show=overdue&view=list" : ""}`} className="cycle-link">{input.overdue ? "See overdue" : "Open tasks"} <ArrowRight size={13} /></Link>;
     if (s.key === "approve") return s.state === "done" ? null : <Link href={`/inbox${q}`} className="cycle-link">Review now <ArrowRight size={13} /></Link>;
     if (input.report === "sent") return <Link href={`/reports${q}&status=sent`} className="cycle-link">View report <ArrowRight size={13} /></Link>;
     if (input.report) return <Link href={`/reports${q}&status=${input.report}`} className="cycle-link">{input.report === "draft" ? "Check and send" : "See what failed"} <ArrowRight size={13} /></Link>;

@@ -109,7 +109,7 @@ export async function IndexCoverage({ searchParams }: { searchParams: SP }) {
           </table></div>}
         {pages > 1 && <div className="flex items-center justify-between border-t border-gray-100 p-3 text-xs text-gray-600"><span>{(page - 1) * PER_PAGE + 1}–{Math.min(page * PER_PAGE, rows.length)} of {rows.length}</span><span className="flex gap-1.5">{page > 1 && <Link href={href({ page: String(page - 1) })} className="btn btn-sm">← Previous</Link>}{page < pages && <Link href={href({ page: String(page + 1) })} className="btn btn-sm">Next →</Link>}</span></div>}
       </Card>
-      <p className="mt-3 text-xs text-gray-500">Google allows about 2,000 checks a day per site and Bing limits API use, so large sitemaps fill in over a few days. Not-indexed pages are rechecked every 3 days, indexed pages every 14. To fix a page, use <Link href={`/seo/technical?client=${client.id}`} className="text-blue-700 hover:underline">Technical SEO</Link>, then request indexing in Search Console or resubmit to Bing there.</p>
+      <p className="mt-3 text-xs text-gray-500">Google allows about 2,000 checks a day per site and Bing limits API use, so large sitemaps fill in over a few days. Not-indexed pages are rechecked every 3 days, indexed pages every 14. To fix a page, use <Link href={`/seo/technical?client=${client.id}`} className="text-blue-700 hover:underline">Site problems</Link>, then request indexing in Search Console or resubmit to Bing there.</p>
     </>
   );
 }

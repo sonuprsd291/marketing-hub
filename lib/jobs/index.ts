@@ -34,7 +34,6 @@ export const JOBS = {
   daily: { label: "Daily data sync + alerts", schedule: "Every day 07:00", description: "Pulls yesterday's data for every active client (Search Console, GA4, Bing, rankings, search volumes, live Google positions where turned on, Google Ads, Meta Ads, store orders, Business Suite leads, Google Business, Merchant Center, LinkedIn), checks for problems, emails the alert digest and measures how earlier changes did. Every weekly task is built from this data." },
   publish: { label: "Publish scheduled posts + IndiaMART enquiries", schedule: "Every 15 minutes", description: "Publishes approved social posts whose scheduled time has arrived, pulls new IndiaMART enquiries (sent on to the client's Business Suite when connected) and saves finished live Google position checks." },
   weekly: { label: "Weekly reports + digests", schedule: "Mondays 09:00", description: "Creates weekly reports (sent automatically only for auto-send clients, otherwise waiting in Reports) and emails the SEO, paid and social digests. Also writes SEO ideas for clients whose autopilot SEO ideas switch is off, skipping anything CTR automation or autopilot page refresh already covers." },
-  evening: { label: "Daily log check", schedule: "Every day 19:00", description: "Emails each person whose repeating work due today has no log yet, and sends owners and admins the team summary, including work missed 2 or more days in a row." },
   monthly: { label: "Monthly reports", schedule: "1st of month 09:00", description: "Creates last month's report for every client." },
 } as const;
 
@@ -129,12 +128,6 @@ export async function runJob(name: JobName) {
         const serp = await collectSerpResults().catch((e) => ({ saved: 0, errors: [e instanceof Error ? e.message : String(e)] }));
         const serpMsg = `${serp.saved ? `. ${serp.saved} live position${serp.saved === 1 ? "" : "s"} saved` : ""}${serp.errors.length ? `. Live positions: ${serp.errors.join("; ")}` : ""}`;
         return { status: r.failed || serp.errors.length ? "partial" : "success", message: `${r.published} published, ${r.failed} failed${im.length ? `. IndiaMART: ${im.join("; ")}` : ""}${serpMsg}` };
-      });
-    case "evening":
-      return logRun("evening", async () => {
-        const { eveningCheck } = await import("../daily-work");
-        const message = await eveningCheck();
-        return { status: message.includes("Email errors") ? "partial" : "success", message };
       });
     case "weekly":
     case "monthly":

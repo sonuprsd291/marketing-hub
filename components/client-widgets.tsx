@@ -21,13 +21,14 @@ import {
   Bell,
   Zap,
   ListChecks,
+  NotebookPen,
   Settings,
   Loader2,
   ChevronDown,
   Inbox,
   MoreHorizontal,
 } from "lucide-react";
-import { CHANNELS, menuItems, activeMenuHref } from "@/lib/channel-navigation";
+import { CHANNELS, menuItems, activeMenuHref, itemHref, menuLabel } from "@/lib/channel-navigation";
 import { isReportPath } from "@/lib/workspace-nav";
 import { channelOffered, type ServiceId } from "@/lib/client-services";
 import { cn } from "@/lib/format";
@@ -37,6 +38,7 @@ const WORK_NAV = [
   { href: "/dashboard", label: "Home", icon: LayoutDashboard },
   { href: "/inbox", label: "Approvals", icon: Inbox },
   { href: "/tasks", label: "Tasks", icon: ListChecks },
+  { href: "/worklog", label: "Work log", icon: NotebookPen },
   { href: "/alerts", label: "Alerts", icon: Bell },
   { href: "/reports", label: "Reports", icon: FileText },
 ];
@@ -67,7 +69,7 @@ export function SidebarNav({ counts, services }: { counts: Record<string, number
     {CHANNELS.filter(channel=>!services||channelOffered(services,channel.key)).map(channel=>{
       const active=pathname===channel.root||pathname.startsWith(channel.root+"/");
       const Icon=CHANNEL_ICONS[channel.key];
-      return <details key={`${channel.key}:${active}`} open={active||undefined} className={`channel-nav ${active?"channel-active":""}`}><summary><Icon size={16}/><span>{channel.label}</span><ChevronDown size={13}/></summary><div className="channel-submenu">{menuItems(channel).filter(item=>!services||channelOffered(services,channel.key,item.slug)).map(item=>{const href=`${channel.root}${item.slug?`/${item.slug}`:""}`;const n=counts[href]??0;return <Link key={href} href={href} aria-current={activeMenuHref(channel.root,channel.items,pathname)===href?"page":undefined}><span className="submenu-dot"/>{item.label}{n>0&&<span className="ml-auto rounded-full bg-amber-400 px-1.5 text-[10px] font-semibold text-slate-900">{n}</span>}</Link>;})}</div></details>;
+      return <details key={`${channel.key}:${active}`} open={active||undefined} className={`channel-nav ${active?"channel-active":""}`}><summary><Icon size={16}/><span>{channel.label}</span><ChevronDown size={13}/></summary><div className="channel-submenu">{menuItems(channel).filter(item=>!services||channelOffered(services,channel.key,item.slug)).map(item=>{const key=`${channel.root}${item.slug?`/${item.slug}`:""}`,href=itemHref(channel.root,item);const n=counts[href]??0;return <Link key={key} href={href} aria-current={activeMenuHref(channel.root,channel.items,pathname)===key?"page":undefined}><span className="submenu-dot"/>{menuLabel(item)}{n>0&&<span className="ml-auto rounded-full bg-amber-400 px-1.5 text-[10px] font-semibold text-slate-900">{n}</span>}</Link>;})}</div></details>;
     })}
     <p className="nav-group-label">Agency</p>
     {AGENCY_NAV.map(item=>core(item.href,item.label,item.icon))}
@@ -186,7 +188,8 @@ export function ChannelTabs({ counts, services }: { counts: Record<string, numbe
   const ref = useRef<HTMLDivElement>(null);
   const activeHref = channel ? activeMenuHref(channel.root, channel.items, pathname) : null;
   useEffect(() => { ref.current?.querySelector<HTMLElement>("[aria-current=page]")?.scrollIntoView({ inline: "center", block: "nearest" }); }, [activeHref]);
-  if (!channel) return null;
+  // SEO has its own step bar (SeoFlowBar) on every screen size.
+  if (!channel || channel.key === "seo") return null;
   const items = menuItems(channel).filter((i) => !services || channelOffered(services, channel.key, i.slug));
   return <div ref={ref} className="channel-tabs no-print" role="navigation" aria-label={`${channel.label} pages`}>
     {items.map((i) => { const href = `${channel.root}${i.slug ? `/${i.slug}` : ""}`, n = counts[href] ?? 0; return <Link key={href} href={href} aria-current={activeHref === href ? "page" : undefined} className="channel-tab">{i.label}{n > 0 && <span className="channel-tab-badge">{n}</span>}</Link>; })}

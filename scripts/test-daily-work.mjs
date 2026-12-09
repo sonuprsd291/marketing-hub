@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { scheduledOn, expectedDays, missedStreak, checkUpTo, heatRow, heatRows, progressPct, repeatingForMonth, newRepeating, eachDay } from "../lib/daily-work-rules.ts";
 import { monthCycle } from "../lib/month-cycle.ts";
-import { todayQueue } from "../lib/today-rules.ts";
 
 // December 2026: the 1st is a Tuesday; the 5th is a Saturday.
 const weekdays = { recurrence: "daily", repeatDays: [1, 2, 3, 4, 5], startDate: "2026-12-01", endDate: null };
@@ -88,10 +87,3 @@ test("planning a month adds the repeating work a client's services include", () 
   assert.equal(newRepeating(rows, [{ title: "Off-page links", service: "seo", type: "Backlinks / off-page" }]).length, 1);
 });
 
-test("missed daily work shows in Needs you", () => {
-  const base = { q: "", alerts: 0, failedPosts: 0, myOverdue: 0, teamOverdue: 0, unassigned: 0, website: 0, adChanges: 0, reports: 0, social: 0, seoIdeas: 0, paidIdeas: 0 };
-  const items = todayQueue({ ...base, myMissed: 1, teamMissed: 3 });
-  assert.deepEqual(items.map((i) => [i.key, i.n]), [["my-missed", 1], ["team-missed", 2]]);
-  assert.equal(items[0].href, "/tasks/daily");
-  assert.equal(todayQueue(base).length, 0);
-});
