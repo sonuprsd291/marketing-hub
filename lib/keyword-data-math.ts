@@ -66,6 +66,30 @@ export function parseVolumes(results: PlannerResult[], requested: string[], norm
   return requested.map((k) => by.get(k) ?? { keyword: k, searches: null, competition: null, competitionIndex: null, lowBid: null, highBid: null, trend: [] });
 }
 
+// ─── DataForSEO search volume (fallback when Google refuses Keyword Planner) ───
+/** Live Google Ads search volume, per request of up to 1,000 keywords (US dollars). The real charged cost is what gets recorded. */
+export const VOLUME_PRICE_PER_REQUEST_USD = 0.075;
+/** DataForSEO rejects keywords over 80 characters or 10 words, or with these symbols. */
+export const dfsKeywordOk = (k: string) => k.length > 0 && k.length <= 80 && k.split(" ").length <= 10 && !/[,!@%^()={};~`<>?\\|]/.test(k);
+
+export type DfsVolumeResult = { keyword?: string; search_volume?: number | null; competition?: string | null; competition_index?: number | null; low_top_of_page_bid?: number | null; high_top_of_page_bid?: number | null; monthly_searches?: { year?: number; month?: number; search_volume?: number | null }[] | null };
+/** DataForSEO search volume results → one row per requested keyword, same shape as Keyword Planner's. */
+export function parseDfsVolumes(results: DfsVolumeResult[], requested: string[], norm: (s: string) => string): Volume[] {
+  const by = new Map<string, Volume>();
+  for (const r of results) {
+    if (!r.keyword) continue;
+    const comp = String(r.competition ?? "").toLowerCase();
+    const trend = [...(r.monthly_searches ?? [])].filter((x) => x.year && x.month).sort((a, b) => a.year! * 12 + a.month! - (b.year! * 12 + b.month!)).slice(-12).map((x) => int(x.search_volume) ?? 0);
+    const bid = (v: unknown) => v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 100) / 100;
+    const k = norm(r.keyword);
+    if (!by.has(k)) by.set(k, { keyword: k, searches: int(r.search_volume), competition: (["low", "medium", "high"].includes(comp) ? comp : null) as Volume["competition"], competitionIndex: int(r.competition_index), lowBid: bid(r.low_top_of_page_bid), highBid: bid(r.high_top_of_page_bid), trend });
+  }
+  return requested.map((k) => by.get(k) ?? { keyword: k, searches: null, competition: null, competitionIndex: null, lowBid: null, highBid: null, trend: [] });
+}
+
+/** Google refused Keyword Planner itself (access level or account), as opposed to a passing network problem. */
+export const plannerRefused = (e: unknown) => /\b(401|403)\b|permission|not allowed|PERMISSION_DENIED|DEVELOPER_TOKEN|access level/i.test(e instanceof Error ? e.message : String(e));
+
 /** Keywords whose volume is missing or older than `days`, most important first, at most `max`. */
 export function staleKeywords(wanted: string[], saved: { keyword: string; updatedAt: Date }[], now: Date, days = 28, max = 1000): string[] {
   const at = new Map(saved.map((s) => [s.keyword, s.updatedAt.getTime()]));

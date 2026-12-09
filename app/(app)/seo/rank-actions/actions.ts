@@ -82,7 +82,7 @@ export async function updateVolumes(fd: FormData) {
   await requirePermission("edit_content");
   const c = await client(fd);
   let msg: { ok?: string; error?: string };
-  try { const r = await refreshVolumes(c); msg = r === null ? { error: "Pick a Google Ads account for search volumes in Settings → Connections → Keyword data, or link this client's Google Ads account." } : { ok: `Search volumes: ${r}.` }; }
+  try { const r = await refreshVolumes(c); msg = r === null ? { error: "Set a Google Ads account or connect DataForSEO in Settings → Connections → Keyword data to get search volumes." } : { ok: `Search volumes: ${r}.` }; }
   catch (e) { msg = { error: text(e) }; }
   done(c.id, msg);
 }

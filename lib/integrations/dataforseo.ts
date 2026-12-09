@@ -1,6 +1,6 @@
 import "server-only";
 import { jsonFetch, ApiError } from "./http";
-import type { SerpItem } from "../keyword-data-math";
+import type { SerpItem, DfsVolumeResult } from "../keyword-data-math";
 
 const BASE = "https://api.dataforseo.com/v3";
 export type DfsLogin = { login: string; password: string };
@@ -55,4 +55,18 @@ export async function dataforseoSerpResult(auth: DfsLogin, id: string): Promise<
   const r = await call<{ items?: SerpItem[] | null }>(auth, `/serp/google/organic/task_get/regular/${encodeURIComponent(id)}`);
   const t = r.tasks?.[0];
   return { tag: String(t?.data?.tag ?? ""), items: t?.result?.[0]?.items ?? [], ok: t?.status_code === 20000 };
+}
+
+/** Google Ads search volume through DataForSEO (live, up to 1,000 keywords per request). Used when Google refuses Keyword Planner. */
+export async function dataforseoVolumes(auth: DfsLogin, keywords: string[], o: { locationCode: number; languageCode: string }) {
+  const results: DfsVolumeResult[] = [];
+  let cost = 0;
+  for (let i = 0; i < keywords.length; i += 1000) {
+    const r = await call<DfsVolumeResult>(auth, "/keywords_data/google_ads/search_volume/live", [{ keywords: keywords.slice(i, i + 1000), location_code: o.locationCode, language_code: o.languageCode, search_partners: false }]);
+    cost += Number(r.cost ?? 0);
+    const t = r.tasks?.[0];
+    if (t && t.status_code !== 20000) throw new Error(`DataForSEO: ${t.status_message ?? "search volume request failed"}`);
+    results.push(...(t?.result ?? []));
+  }
+  return { results, cost };
 }

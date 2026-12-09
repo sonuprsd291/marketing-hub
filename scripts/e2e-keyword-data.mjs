@@ -65,7 +65,7 @@ test("search volumes: tracked keywords and Search Console queries are filled in 
   const r = await addKeywords(c, ["water in carton", "glass bottles", "nodata keyword"]);
   assert.equal(r.added, 3);
   await db.insert(keywordStats).values({ clientId: c.id, query: "Carton Water Price", clicks: 3, impressions: 120, ctr: 2.5, position: 12 });
-  assert.equal(await refreshVolumes(c), "4 search volumes updated");
+  assert.equal(await refreshVolumes(c), "4 search volumes updated from Google Ads");
   assert.equal(ads().length, 1);
   assert.match(ads()[0].path, /customers\/1234567890:generateKeywordHistoricalMetrics$/);
   assert.deepEqual(ads()[0].body.geoTargetConstants, ["geoTargetConstants/2356"]);
@@ -88,9 +88,41 @@ test("search volumes: agency planner account wins; no account means skipped; Ads
   await refreshVolumes(c);
   assert.match(ads()[0].path, /customers\/1112223333:/);
   await saveKeywordDataConfig({ ...(await getKeywordDataConfig()), plannerCustomerId: "" });
-  assert.equal(await refreshVolumes({ id: c.id, googleAdsCustomerId: null }), null);
+  const saved = await getKeywordDataConfig();
+  await saveKeywordDataConfig({ ...saved, dataforseoLogin: "", dataforseoPassword: "" });
+  assert.equal(await refreshVolumes({ id: c.id, googleAdsCustomerId: null }), null, "no Ads account and no DataForSEO = no source");
+  await saveKeywordDataConfig(saved);
+  assert.equal(await refreshVolumes({ id: c.id, googleAdsCustomerId: null }), "search volumes up to date", "DataForSEO counts as a source; nothing stale yet");
+});
+
+test("search volumes: when Google refuses Keyword Planner, DataForSEO fills in and the cost counts toward the limit", async () => {
+  reset();
+  await setSpend(0);
   await db.update(keywordVolumes).set({ updatedAt: new Date("2020-01-01") }).where(eq(keywordVolumes.clientId, c.id));
-  await assert.rejects(refreshVolumes({ id: c.id, googleAdsCustomerId: "9999999999" }), /permission/);
+  const msg = await refreshVolumes({ id: c.id, googleAdsCustomerId: "9999999999" });
+  assert.match(msg, /updated from DataForSEO \(Google Ads refused Keyword Planner\)$/);
+  assert.equal(ads().length, 1, "Google was asked first");
+  const vol = mock.calls.filter((x) => x.path.endsWith("/search_volume/live"));
+  assert.equal(vol.length, 1);
+  assert.equal(vol[0].body[0].location_code, 2356);
+  assert.equal((await volumesFor(c.id, ["water in carton"])).get("water in carton").searches, 150);
+  assert.equal((await spentThisMonth()).costUsd, 0.075);
+  // Without DataForSEO the refusal is explained in plain words.
+  const cfg = await getKeywordDataConfig();
+  await saveKeywordDataConfig({ ...cfg, dataforseoLogin: "", dataforseoPassword: "" });
+  await db.update(keywordVolumes).set({ updatedAt: new Date("2020-01-01") }).where(eq(keywordVolumes.clientId, c.id));
+  await assert.rejects(refreshVolumes({ id: c.id, googleAdsCustomerId: "9999999999" }), /Basic or Standard API access .*Explorer access isn't enough/);
+  // No Ads account but DataForSEO connected: goes straight to DataForSEO. Over the limit: refused before any request.
+  await saveKeywordDataConfig(cfg);
+  reset();
+  assert.match(await refreshVolumes({ id: c.id, googleAdsCustomerId: null }), /from DataForSEO$/);
+  assert.equal(ads().length, 0);
+  await db.update(keywordVolumes).set({ updatedAt: new Date("2020-01-01") }).where(eq(keywordVolumes.clientId, c.id));
+  await setSpend(4.99);
+  reset();
+  await assert.rejects(refreshVolumes({ id: c.id, googleAdsCustomerId: null }), /Monthly DataForSEO limit/);
+  assert.equal(mock.calls.length, 0);
+  await setSpend(0);
 });
 
 test("live checks: off by default, need a website, then queue once a day within the cap", async () => {
@@ -153,12 +185,14 @@ test("daily job part: an Ads failure doesn't stop live checks, and errors never 
   await db.update(keywordVolumes).set({ updatedAt: new Date("2020-01-01") }).where(eq(keywordVolumes.clientId, c.id));
   await db.update(clients).set({ googleAdsCustomerId: "9999999999" }).where(eq(clients.id, c.id)); await reload();
   const errors = await keywordDataDaily(c);
-  assert.equal(errors.length, 1);
-  assert.match(errors[0], /^search volume: .*permission/);
+  assert.deepEqual(errors, [], "Google refusal falls back to DataForSEO");
   assert.equal(posts().length, 1, "live checks still queued");
   await saveKeywordDataConfig({ ...(await getKeywordDataConfig()), dataforseoPassword: "wrong-secret-xyz" });
   await db.delete(settings).where(eq(settings.key, `serp_posted_${c.id}`));
+  await db.update(keywordVolumes).set({ updatedAt: new Date("2020-01-01") }).where(eq(keywordVolumes.clientId, c.id));
   const bad = await keywordDataDaily(c);
+  assert.equal(bad.length, 2, "both parts report, neither stops the other");
+  assert.ok(bad.some((e) => /^search volume: DataForSEO: You are not authorized/.test(e)));
   assert.ok(bad.some((e) => /^live positions: .*not authorized/i.test(e)));
   assert.ok(bad.every((e) => !e.includes("wrong-secret-xyz")));
   await assert.rejects(collectSerpResults(), (e) => !e.message.includes("wrong-secret-xyz"));
@@ -169,8 +203,8 @@ test("Claude connector rankings include monthly searches and the live position",
   await reload();
   const r = await rankings(c);
   const k = r.keywords.find((x) => x.keyword === "water in carton");
-  assert.equal(k.monthlySearches, 1500);
-  assert.equal(k.adCompetition, "medium");
+  assert.equal(k.monthlySearches, 150, "latest volume (from the DataForSEO fallback test)");
+  assert.equal(k.adCompetition, "low");
   assert.equal(k.livePosition, 4);
   assert.ok(k.liveChecked);
   assert.match(r.note, /DataForSEO/);

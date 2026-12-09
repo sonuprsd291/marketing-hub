@@ -23,7 +23,7 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
   if (!c) return <><PageHeader title="Rankings" description="Daily Google position for the keywords each client cares about." /><ChooseClient path="/seo/rankings" why="Keyword positions are tracked for one client at a time." /></>;
   const [rows, ideas, user, cfg] = await Promise.all([rankTable(c.id), suggestKeywords(c.id), requireUser(), getKeywordDataConfig()]);
   const [vol, live, spent] = await Promise.all([volumesFor(c.id, [...rows.map((r) => r.keyword), ...ideas.map((k) => k.keyword)]), livePositions(rows.map((r) => r.id)), spentThisMonth()]);
-  const canManage = hasPermission(user.role, "manage_clients"), dfsOn = dataforseoReady(cfg), volOn = Boolean(cfg.plannerCustomerId || c.googleAdsCustomerId);
+  const canManage = hasPermission(user.role, "manage_clients"), dfsOn = dataforseoReady(cfg), volOn = Boolean(cfg.plannerCustomerId || c.googleAdsCustomerId || dfsOn);
   const showLive = c.serpTracking || live.size > 0;
   const liveCell = (id: string) => {
     const l = live.get(id);
@@ -87,9 +87,9 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
       </Card>
     </div>
     <div className="mt-6 grid gap-6 xl:grid-cols-2">
-      <Card title="Search volume" actions={volOn ? <Badge tone="green">Free</Badge> : <Badge tone="gray">Not set up</Badge>}>
+      <Card title="Search volume" actions={volOn ? <Badge tone="green">On</Badge> : <Badge tone="gray">Not set up</Badge>}>
         <div className="space-y-3 text-sm">
-          <p className="text-slate-600">Monthly Google searches for each keyword, from Google Ads Keyword Planner. Updated about once a month with the daily sync.</p>
+          <p className="text-slate-600">Monthly Google searches for each keyword, from Google Ads Keyword Planner (free){dfsOn ? ", or DataForSEO when Google refuses (about $0.08 per 1,000 keywords)" : ""}. Updated about once a month with the daily sync.</p>
           {volOn ? <form action={updateVolumes}>{id}<SubmitButton className="btn btn-sm" pendingText="Updating…">Update search volumes</SubmitButton></form>
             : <p className="text-slate-500">Link this client&apos;s Google Ads account, or pick one Google Ads account for all clients in <Link href="/settings?tab=connections#settings-keyword-data">Settings → Connections → Keyword data</Link>.</p>}
         </div>
