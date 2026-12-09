@@ -22,7 +22,7 @@ export async function SeoHome({ clients, range, previous }: { clients: Client[];
   const one = clients.length === 1 ? clients[0] : null;
   const connected = clients.filter((c) => c.gscSiteUrl).map((c) => c.id);
   const [issues, everScanned, changes, inbox, articles, cur, prev] = await Promise.all([
-    db.select({ kind: seoIssues.kind, source: seoIssues.source, severity: seoIssues.severity }).from(seoIssues).where(and(inArray(seoIssues.clientId, ids), inArray(seoIssues.status, ["open", "awaiting_approval"]))),
+    db.select({ kind: seoIssues.kind, source: seoIssues.source, severity: seoIssues.severity, status: seoIssues.status }).from(seoIssues).where(and(inArray(seoIssues.clientId, ids), inArray(seoIssues.status, ["open", "awaiting_approval"]))),
     db.select({ n: count() }).from(seoIssues).where(inArray(seoIssues.clientId, ids)).then((r) => Number(r[0]?.n ?? 0) > 0),
     db.select().from(seoChanges).where(and(inArray(seoChanges.clientId, ids), ne(seoChanges.status, "rejected"), gte(seoChanges.createdAt, daysAgo(90)))),
     inboxCounts(ids),
@@ -33,19 +33,21 @@ export async function SeoHome({ clients, range, previous }: { clients: Client[];
   const t = cur ? [...cur.values()].reduce(addTotals, emptyTotals()) : null;
   const p = prev ? [...prev.values()].reduce(addTotals, emptyTotals()) : null;
   const health = healthScore(issues);
-  const high = issues.filter((i) => i.severity === "high").length;
+  // A problem with a fix already drafted or approved is on its way; only untouched ones still need fixing.
+  const toFix = issues.filter((i) => i.status === "open"), inHand = issues.length - toFix.length;
+  const high = toFix.filter((i) => i.severity === "high").length;
   const verified = changes.filter((c) => c.status === "verified").length;
   const results = changeResults(changes);
   const toApprove = inbox.counts.website, suggestions = inbox.counts["seo-ideas"];
   const setupHref = one ? `/clients/${one.id}/edit#channels` : "/clients";
-  const next = seoNextStep({ searchConsole: connected.length > 0, scanned: everScanned, toApprove, highIssues: high, openIssues: issues.length, suggestions, articlesThisWeek: articles }, setupHref);
+  const next = seoNextStep({ searchConsole: connected.length > 0, scanned: everScanned, toApprove, highIssues: high, openIssues: toFix.length, suggestions, articlesThisWeek: articles }, setupHref);
   const change = t && p && p.clicks ? Math.round(((t.clicks - p.clicks) / p.clicks) * 100) : null;
 
   const card: Record<SeoStageKey, { value: string; caption: string; tone: Tone }> = {
     check: t ? { value: num(t.clicks), caption: `clicks from Google · ${prettyRange(range)}${change !== null ? ` (${change >= 0 ? "+" : ""}${change}%)` : ""} · avg position ${derived(t).position.toFixed(1)}`, tone: "ok" }
       : { value: "—", caption: "Search Console isn't connected yet", tone: "attention" },
     fix: !everScanned ? { value: "—", caption: "The website hasn't been scanned yet", tone: "attention" }
-      : { value: String(issues.length), caption: `site problems open · ${high} high priority · health ${issues.length ? health.score : 100}/100${suggestions ? ` · ${suggestions} SEO ideas to review` : ""}`, tone: high || suggestions ? "attention" : issues.length ? "idle" : "ok" },
+      : { value: String(toFix.length), caption: `site problems to fix · ${high} high priority${inHand ? ` · ${inHand} fix${inHand === 1 ? "" : "es"} on the way` : ""} · health ${issues.length ? health.score : 100}/100${suggestions ? ` · ${suggestions} SEO ideas to review` : ""}`, tone: high || suggestions ? "attention" : toFix.length ? "idle" : "ok" },
     create: { value: String(articles), caption: articles === 1 ? "article started this week" : "articles started this week", tone: articles ? "ok" : "idle" },
     approve: { value: String(toApprove), caption: toApprove === 1 ? "website change waiting for you" : "website changes waiting for you", tone: toApprove ? "attention" : "ok" },
     results: results.pages

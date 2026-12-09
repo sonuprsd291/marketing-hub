@@ -76,3 +76,9 @@
   .seo-steps li{flex:none}
 }
 .seo-stage-grid+.this-week{margin-top:20px}
+@media (max-width:639px){
+  .seo-next{flex-direction:column;align-items:stretch;padding:16px}
+  .seo-next>div{flex:none;width:100%}
+  .seo-next-step{align-self:flex-start}
+  .seo-next .btn-primary{justify-content:center}
+}

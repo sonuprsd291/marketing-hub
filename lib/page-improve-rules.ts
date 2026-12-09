@@ -34,7 +34,7 @@ export function improvementPlan(x: ImproveInput): ImproveStep[] {
     else if (a) { const t = a.facts.title; if (!has(t, kw)) why.push("Not in the SEO title."); }
     const weak = !c || c.status !== "strong";
     if (weak || (x.keywordPosition ?? 0) > 10) out.push({ id: "keyword", priority: (x.keywordPosition ?? 0) > 3 && weak ? "high" : "medium", title: `Make the page clearly about “${kw}”`, why: [...why, "Use it in the H1 or opening line, one H2 section, and naturally in the copy. Done in the refresh draft."], action: "refresh" });
-    if (x.homepage && (x.keywordPosition ?? 0) > 15) out.push({ id: "dedicated", priority: "medium", title: `Consider a dedicated page for “${kw}”`, why: ["The homepage ranks for this search but cannot cover it in depth.", "A focused service, product or article page usually ranks better, linked from the homepage."], action: "link", href: tool("article-drafting"), label: "Open Article studio" });
+    if (x.homepage && (x.keywordPosition ?? 0) > 15) out.push({ id: "dedicated", priority: "medium", title: `Consider a dedicated page for “${kw}”`, why: ["The homepage ranks for this search but cannot cover it in depth.", "A focused service, product or article page usually ranks better, linked from the homepage."], action: "link", href: tool("article-drafting"), label: "Open New articles" });
   }
 
   // 3. Content: gaps, missing searches, thin copy, FAQ, outdated

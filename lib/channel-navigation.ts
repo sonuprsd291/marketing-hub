@@ -11,7 +11,7 @@ export const CHANNELS: { key: Channel; label: string; root: string; description:
     {slug:"changes",label:"History & results",menu:"5. Results"},
     {slug:"rankings",label:"Rankings",hidden:true},{slug:"indexing",label:"Index coverage",hidden:true},
     {slug:"ctr-rewriter",label:"Titles & descriptions",hidden:true},{slug:"content-refresh",label:"Improve pages",hidden:true},{slug:"page-improve",label:"Improve this page",hidden:true},{slug:"internal-links",label:"Internal links",hidden:true},{slug:"products",label:"Product pages",hidden:true},{slug:"opportunities",label:"SEO ideas",hidden:true},
-    {slug:"article-drafting",label:"Article studio",hidden:true},{slug:"gmb",label:"Google Business Profile",hidden:true},
+    {slug:"article-drafting",label:"New articles",hidden:true},{slug:"gmb",label:"Google Business Profile",hidden:true},
     {slug:"reports",label:"SEO report",hidden:true},
   ]},
   { key:"paid", label:"Ads", root:"/ads", description:"Paid media performance and creative operations.", items:[

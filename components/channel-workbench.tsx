@@ -38,7 +38,7 @@ import { RefreshBlocksDraft } from "./refresh-blocks";
 import { parsePlan } from "@/lib/onpage/blocks";
 
 type Mode="opportunities"|"tasks"|"article-drafting"|"content-refresh"|"ad-copy"|"gmb";
-const TITLES:Record<Mode,string>={opportunities:"Ideas",tasks:"Tasks","article-drafting":"Article studio","content-refresh":"Improve pages","ad-copy":"Write ads",gmb:"Google Business Profile"};
+const TITLES:Record<Mode,string>={opportunities:"Ideas",tasks:"Tasks","article-drafting":"New articles","content-refresh":"Improve pages","ad-copy":"Write ads",gmb:"Google Business Profile"};
 const DESCRIPTIONS:Record<Mode,string>={opportunities:"Find opportunities, review the evidence and turn the best ideas into work.",tasks:"A focused queue of approved work, with ownership, due dates and AI task plans.","article-drafting":"Turn a brief into a complete, editable article draft for your connected website.","content-refresh":"Refresh an existing page with new structure, clearer copy and a reviewable change log.","ad-copy":"Pick what to advertise and where. The AI writes the ads from the client profile.",gmb:"Keep local profile details and draft business updates, review replies and local visibility tasks."};
 export async function ChannelWorkbench({channel,mode,searchParams}:{channel:Channel;mode:Mode;searchParams:SP}) {
   const sp=await searchParams, config=channelConfig(channel), options=await clientOptions();
