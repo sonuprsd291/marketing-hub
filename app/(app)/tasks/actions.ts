@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { db, tasks, taskLogs, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { taskToday, changeTaskStatus } from "@/lib/tasks";
-import { SERVICE_KEYS, STATUS_KEYS, PRIORITY_KEYS, TASK_PACKS, expandPack, parseMinutes, deliverableError, parseLinks, fromRepeatChoice, monthRange, splitQuantity, parseTarget, workDateFor, isRepeating } from "@/lib/task-rules";
+import { SERVICE_KEYS, STATUS_KEYS, PRIORITY_KEYS, TASK_PACKS, expandPack, parseMinutes, deliverableError, parseLinks, fromRepeatChoice, monthRange, splitQuantity, parseTarget, workDateFor, isRepeating, guessService } from "@/lib/task-rules";
 import { servicesOf } from "@/lib/client-services";
 import { packsForServices, withoutDuplicates, notBefore } from "@/lib/month-cycle";
 import { repeatingForMonth, newRepeating } from "@/lib/daily-work-rules";
@@ -50,7 +50,7 @@ function readFields(fd: FormData) {
   if (endDate) day.parse(endDate);
   return { ...fields.parse({
     title: named.title, description: optional(field(fd, "description")), clientId: optional(field(fd, "clientId")),
-    service: field(fd, "service") || "other", type: optional(field(fd, "type")), priority: field(fd, "priority") || "normal",
+    service: field(fd, "service") || guessService(named.title), type: optional(field(fd, "type")), priority: field(fd, "priority") || "normal",
     assigneeId: optional(field(fd, "assigneeId")), dueDate: optional(field(fd, "dueDate")), estimateMinutes: minutes,
     clientVisible: fd.has("clientVisible") ? fd.getAll("clientVisible").includes("on") : true,
   }), ...repeat, links, deliverableUrl: links[0]?.url ?? null, target, endDate };
