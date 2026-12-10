@@ -1,3 +1,4 @@
+import { Select } from "@/components/select";
 import { Fragment } from "react";
 import Link from "@/components/client-link";
 import sanitizeHtml from "sanitize-html";
@@ -95,7 +96,7 @@ export function OnpageApprovals({ rows, names, back }: { rows: SeoChange[]; name
                   <div className="rounded-lg border border-blue-100 bg-blue-50/40 p-3 text-sm">
                     <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-blue-700" htmlFor={`after-${r.id}`}>Change to {r.field !== "schema" && r.field !== "redirect" && r.field !== "noindex" && <span className="font-normal normal-case text-gray-500">({r.after.length}/{FIELDS[r.field].max})</span>}</label>
                     {r.field === "noindex"
-                      ? <select id={`after-${r.id}`} name="after" defaultValue={r.after} className="input"><option value="index">index</option><option value="noindex">noindex</option></select>
+                      ? <Select id={`after-${r.id}`} name="after" defaultValue={r.after} className="input"><option value="index">index</option><option value="noindex">noindex</option></Select>
                       : <textarea id={`after-${r.id}`} name="after" defaultValue={r.field === "schema" ? (() => { try { return JSON.stringify(JSON.parse(r.after), null, 2); } catch { return r.after; } })() : r.after} rows={r.field === "schema" ? 8 : r.field === "meta" ? 3 : 2} maxLength={FIELDS[r.field].max * (r.field === "schema" ? 2 : 1)} className="input w-full font-normal" />}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 md:col-span-2">

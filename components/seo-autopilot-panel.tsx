@@ -1,3 +1,4 @@
+import { Select } from "@/components/select";
 import Link from "@/components/client-link";
 import type { Client } from "@/lib/db";
 import { getSeoAutopilot } from "@/lib/onpage/autopilot-settings";
@@ -26,7 +27,7 @@ export async function SeoAutopilotPanel({ clients, back }: { clients: Client[]; 
         const noGsc = c.gscSiteUrl ? undefined : "Needs Search Console";
         const list: Row[] = [
           { key: "technical", job: "technical", title: "Technical fixes", on: v.technical, text: "Scan the site, Google and Bing, then fix every issue it can: titles, descriptions, H1s, image alt text (from the file name when it makes sense), canonicals and redirects." },
-          { key: "ctr", job: "ctr", title: "Search snippet rewrites", on: v.ctr, disabled: noGsc, text: "New titles and descriptions for pages that get seen but not clicked.", extra: <select name="ctrPages" defaultValue={String(v.ctrPages)} className="inline-select ml-1">{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} page{n === 1 ? "" : "s"}</option>)}</select> },
+          { key: "ctr", job: "ctr", title: "Search snippet rewrites", on: v.ctr, disabled: noGsc, text: "New titles and descriptions for pages that get seen but not clicked.", extra: <Select name="ctrPages" defaultValue={String(v.ctrPages)} className="inline-select ml-1">{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} page{n === 1 ? "" : "s"}</option>)}</Select> },
           { key: "refresh", job: "refresh", title: "Page refresh", on: v.refresh, disabled: noGsc, text: "Improve the one existing page that lost the most clicks." },
           { key: "links", job: "links", title: "Internal links", on: v.links, disabled: noGsc, text: <>Rescan and add the 5 best new links between your pages. <Link href={`/seo/internal-links?client=${c.id}`} className="text-blue-700 hover:underline">Open</Link></> },
           { key: "products", job: "products", title: "Product SEO", on: v.products && store, disabled: store ? undefined : "Shopify or WooCommerce only", text: <>Recheck products and fix titles, descriptions and alt text for the 10 busiest with problems. <Link href={`/seo/products?client=${c.id}`} className="text-blue-700 hover:underline">Open</Link></> },

@@ -1,3 +1,4 @@
+import { Select } from "@/components/select";
 import Link from "@/components/client-link";
 import { db, clients, type AdChange, type Client, type AdAction } from "@/lib/db";
 import { inArray } from "drizzle-orm";
@@ -86,8 +87,8 @@ export async function PaidLimitsPanel({ client: c, back }: { client: Client; bac
         {n("maxNegativesPerWeek", "Negative keywords / week", "Terms, not batches.", 500)}
         {n("maxKeywordsPerWeek", "New keywords / week", "Terms, not batches.", 500)}
         <div className="grid gap-2 text-sm">
-          <label><span className="block font-medium text-slate-800">Negative match</span><select name="negativeMatch" defaultValue={l.negativeMatch} className="input mt-1"><option value="EXACT">Exact</option><option value="PHRASE">Phrase</option></select></label>
-          <label><span className="block font-medium text-slate-800">New keyword match</span><select name="keywordMatch" defaultValue={l.keywordMatch} className="input mt-1"><option value="PHRASE">Phrase</option><option value="EXACT">Exact</option><option value="BROAD">Broad</option></select></label>
+          <label><span className="block font-medium text-slate-800">Negative match</span><Select name="negativeMatch" defaultValue={l.negativeMatch} className="input mt-1"><option value="EXACT">Exact</option><option value="PHRASE">Phrase</option></Select></label>
+          <label><span className="block font-medium text-slate-800">New keyword match</span><Select name="keywordMatch" defaultValue={l.keywordMatch} className="input mt-1"><option value="PHRASE">Phrase</option><option value="EXACT">Exact</option><option value="BROAD">Broad</option></Select></label>
         </div>
       </div>
       <div className="mt-4 grid gap-2 text-sm">
