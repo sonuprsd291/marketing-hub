@@ -3,7 +3,7 @@ import type { UserRole } from "../permissions";
 import type { BusinessType, ReportingConfig } from "../client-reporting";
 import type { WebsiteType } from "../website-type";
 import type { BusinessProfile } from "../business-profile";
-import type { KeywordStrategy } from "../keyword-research-math";
+import type { KeywordStrategy, GscInfo, SeedOrigin } from "../keyword-research-math";
 import {
   pgTable,
   uuid,
@@ -673,6 +673,10 @@ export const keywordResearch = pgTable(
     goal: text("goal"),
     /** AI keyword strategy built from these ideas and the client's profile (null until asked). */
     strategy: jsonb("strategy").$type<KeywordStrategy | null>(),
+    /** Search Console for the research keywords (query → totals and pages), last 90 days at search time. Null = not connected. */
+    gsc: jsonb("gsc").$type<Record<string, GscInfo> | null>(),
+    /** Where each seed came from: the site's Search Console queries, the AI (business profile) or typed by a person. */
+    seedOrigin: jsonb("seed_origin").$type<Record<string, SeedOrigin>>().notNull().default({}),
     costUsd: doublePrecision("cost_usd").notNull().default(0),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

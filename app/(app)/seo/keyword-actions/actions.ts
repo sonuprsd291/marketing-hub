@@ -7,7 +7,7 @@ import { db, clients, contentIdeas, keywordVolumes, keywordResearch } from "@/li
 import { requirePermission } from "@/lib/auth";
 import { cleanGroup, parseKeywords } from "@/lib/rank-math";
 import { addKeywords, MAX_KEYWORDS } from "@/lib/rank-tracker";
-import { runResearch, suggestSeeds, buildStrategy, getResearch } from "@/lib/keyword-research";
+import { researchFor, buildStrategy, getResearch } from "@/lib/keyword-research";
 import { researchInput, articleTitle, INTENT_LABEL, PAGE_TYPE_LABEL } from "@/lib/keyword-research-math";
 import { freshIdeas } from "@/lib/idea-dedupe";
 import { knownIdeas } from "@/lib/idea-memory";
@@ -29,40 +29,29 @@ async function client(fd: FormData) {
 const goalOf = (fd: FormData) => field(fd, "goal").slice(0, 300) || null;
 const researchId = (fd: FormData) => z.uuid().parse(field(fd, "researchId"));
 
-/** Runs a keyword search (Keyword Planner, or DataForSEO within its monthly limit) and saves it. Changes nothing on the site. */
-export async function searchKeywords(fd: FormData) {
+/**
+ * One click: seeds (typed, or picked from Search Console + the business profile), keyword ideas with the site's
+ * Search Console queries and pages, then the plan. Changes nothing on the website.
+ */
+export async function startResearch(fd: FormData) {
   const user = await requirePermission("edit_content");
   const c = await client(fd);
   let id = "", msg: { ok?: string; error?: string };
   const keep = { seeds: field(fd, "seeds").slice(0, 1200), url: field(fd, "url").slice(0, 500), goal: field(fd, "goal").slice(0, 300) };
   try {
-    const input = researchInput(keep.seeds, keep.url);
-    const r = await runResearch(c, input, { goal: goalOf(fd), userId: user.userId, locationCode: Number(field(fd, "locationCode")) || undefined, languageCode: field(fd, "languageCode") || undefined });
-    id = r.id;
-    msg = r.ideas.length
-      ? { ok: `${r.ideas.length} keyword ideas found${r.source.startsWith("dataforseo") ? ` via DataForSEO ($${r.costUsd.toFixed(3)})` : " via Google Keyword Planner"}.` }
-      : { error: "Google returned no ideas for that. Try shorter or broader seed keywords." };
+    const typed = keep.seeds || keep.url ? researchInput(keep.seeds, keep.url) : { seeds: [], url: null };
+    const r = await researchFor(c, { goal: goalOf(fd), seeds: typed.seeds, url: typed.url, userId: user.userId, locationCode: Number(field(fd, "locationCode")) || undefined, languageCode: field(fd, "languageCode") || undefined });
+    id = r.research.id;
+    const com = r.strategy ? r.strategy.clusters.filter((x) => x.commercial).length : 0;
+    msg = r.research.ideas.length
+      ? { ok: `${r.research.ideas.length} keywords researched${r.strategy ? `, plan ready: ${r.strategy.clusters.length} pages (${com} commercial)` : ""}.${r.notes.length ? ` ${r.notes.join(" ")}` : ""}`.slice(0, 700) }
+      : { error: "No keywords came back. Try a broader goal or type a few seeds yourself." };
   } catch (e) { msg = { error: text(e) }; }
   done(c.id, msg, id ? { r: id } : Object.fromEntries(Object.entries(keep).filter(([, v]) => v)));
 }
 
-/** AI reads the business profile and goal and fills the seed box. One AI call; no keyword data is bought. */
-export async function aiSeeds(fd: FormData) {
-  await requirePermission("edit_content");
-  const c = await client(fd);
-  const goal = goalOf(fd);
-  let msg: { ok?: string; error?: string }, seeds = "";
-  try {
-    const s = await suggestSeeds(c, goal);
-    if (!s.seeds.length) throw new Error("The AI didn't suggest any seeds. Add what the client sells in Client setup → Business profile, then try again.");
-    seeds = s.seeds.map((x) => x.keyword).join("\n");
-    msg = { ok: `${s.seeds.length} seed keywords suggested from ${c.name}'s profile${goal ? " and your goal" : ""}. ${s.note}${s.missing.length ? ` Filling in ${s.missing.slice(0, 3).join(", ")} would sharpen them.` : ""} Edit them, then search.`.slice(0, 600) };
-  } catch (e) { msg = { error: text(e) }; }
-  done(c.id, msg, { ...(seeds ? { seeds } : {}), ...(goal ? { goal } : {}), ...(field(fd, "url") ? { url: field(fd, "url") } : {}) });
-}
-
-/** AI turns a saved search into an intent-wise plan: clusters → one page each, priorities, quick wins, keywords to skip. */
-export async function aiStrategy(fd: FormData) {
+/** Rebuilds the plan for a saved search (e.g. after the profile or goal changed). */
+export async function rebuildPlan(fd: FormData) {
   await requirePermission("edit_content");
   const c = await client(fd);
   const id = researchId(fd);
@@ -73,9 +62,9 @@ export async function aiStrategy(fd: FormData) {
     const goal = goalOf(fd);
     if (goal !== null && goal !== r.goal) { await db.update(keywordResearch).set({ goal }).where(eq(keywordResearch.id, r.id)); r.goal = goal; }
     const s = await buildStrategy(c, r);
-    msg = { ok: `Strategy ready: ${s.clusters.length} topic cluster${s.clusters.length === 1 ? "" : "s"}, ${s.quickWins.length} quick win${s.quickWins.length === 1 ? "" : "s"}${s.skipped.length ? `, ${s.skipped.length} keywords set aside as not a fit` : ""}.` };
+    msg = { ok: `Plan ready: ${s.clusters.length} topic cluster${s.clusters.length === 1 ? "" : "s"}, ${s.quickWins.length} quick win${s.quickWins.length === 1 ? "" : "s"}${s.skipped.length ? `, ${s.skipped.length} keywords set aside as not a fit` : ""}.` };
   } catch (e) { msg = { error: text(e) }; }
-  done(c.id, msg, { r: id, view: "strategy" });
+  done(c.id, msg, { r: id, view: "plan" });
 }
 
 /** Saves the research volumes so Rankings shows them at once (no second lookup), then tracks the keywords. */
@@ -155,7 +144,7 @@ export async function adoptCluster(fd: FormData) {
     if (fresh.length) await db.insert(contentIdeas).values(fresh);
     msg = { ok: `“${cl.name}”: ${t.added} keyword${t.added === 1 ? "" : "s"} now tracked in Rankings${fresh.length ? ", and the page is on the SEO To-do list" : " (the page was already on the To-do list)"}.` };
   } catch (e) { msg = { error: text(e) }; }
-  done(c.id, msg, { r: rid, view: "strategy" });
+  done(c.id, msg, { r: rid, view: "plan" });
 }
 
 export async function deleteResearch(fd: FormData) {
