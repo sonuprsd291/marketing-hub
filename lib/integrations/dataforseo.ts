@@ -70,3 +70,14 @@ export async function dataforseoVolumes(auth: DfsLogin, keywords: string[], o: {
   }
   return { results, cost };
 }
+
+/** Keyword ideas through DataForSEO (live, one request): from up to 20 keywords, or from a page/site when no keywords are given. */
+export async function dataforseoKeywordIdeas(auth: DfsLogin, input: { seeds: string[]; url: string | null }, o: { locationCode: number; languageCode: string }) {
+  const body = input.seeds.length
+    ? { path: "/keywords_data/google_ads/keywords_for_keywords/live", task: { keywords: input.seeds.slice(0, 20), location_code: o.locationCode, language_code: o.languageCode, search_partners: false, sort_by: "search_volume" } }
+    : { path: "/keywords_data/google_ads/keywords_for_site/live", task: { target: input.url, location_code: o.locationCode, language_code: o.languageCode, search_partners: false, sort_by: "search_volume" } };
+  const r = await call<DfsVolumeResult>(auth, body.path, [body.task]);
+  const t = r.tasks?.[0];
+  if (t && t.status_code !== 20000) throw new Error(`DataForSEO: ${t.status_message ?? "keyword ideas request failed"}`);
+  return { results: t?.result ?? [], cost: Number(r.cost ?? 0) };
+}
