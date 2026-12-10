@@ -18,7 +18,7 @@ const dim = (rows: Gsc[]): DimRow[] => rows.map((r) => ({ key: r.keys[0], clicks
 /** Raw Search Console rows behind every keyword report, fetched in parallel and kept for 5 minutes. */
 export async function insightRows(client: Pick<Client, "gscSiteUrl">, cur: Range, prev: Range) {
   const site = client.gscSiteUrl!;
-  return memoAssets(`seo-insights:${site}:${cur.start}:${cur.end}:${prev.start}`, async () => {
+  return memoAssets(`seo-insights:${site}:${cur.start}:${cur.end}:${prev.start}:${prev.end}`, async () => {
     const q = (range: Range, dimensions: string[]) => gscQuery(site, { startDate: range.start, endDate: range.end, dimensions, rowLimit: 25000 });
     const [queries, prevQueries, pages, prevPages, pq, devices, prevDevices, countries, prevCountries] = await Promise.all([
       q(cur, ["query"]), q(prev, ["query"]), q(cur, ["page"]), q(prev, ["page"]), q(cur, ["query", "page"]),

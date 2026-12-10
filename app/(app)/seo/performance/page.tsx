@@ -1,6 +1,6 @@
 import { DateToolbar } from "@/components/date-toolbar";
 import { DataCoverage } from "@/components/data-coverage";
-import { selectedRange } from "@/lib/date-range";
+import { selectedRange, alignComparison } from "@/lib/date-range";
 import Link from "@/components/client-link";
 import { isNotNull } from "drizzle-orm";
 import { db, clients } from "@/lib/db";
@@ -16,13 +16,14 @@ import { BingPanel } from "@/components/bing-panel";
 import { Suspense } from "react";
 import type { Client } from "@/lib/db";
 import type { Range } from "@/lib/dates";
+import type { Totals } from "@/lib/metrics";
 
 const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, "") || "/";
 
 export default async function SeoPerformancePage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
-  const { current:cur, previous:prev } = selectedRange(sp);
+  const { current:cur, previous:prev, compareKey } = selectedRange(sp);
   const coverageIds=client?[client.id]:(await activeClients()).map(c=>c.id);
 
   const header = (
@@ -71,11 +72,15 @@ export default async function SeoPerformancePage({ searchParams }: { searchParam
   const chart = cur;
   // Totals and the chart come from the app's own database (fast); the Search Console detail tables and Bing are
   // fetched live and stream in underneath, so the page shows straight away.
-  const [t, p, series] = await Promise.all([
+  const [t, p, series, prevSeries] = await Promise.all([
     totalsFor(client.id, "gsc", cur),
     totalsFor(client.id, "gsc", prev),
     dailySeries(client.id, ["gsc"], chart),
+    dailySeries(client.id, ["gsc"], prev),
   ]);
+  const fields = { clicks: (x: Totals) => x.clicks, impressions: (x: Totals) => x.impressions };
+  const chartData = alignComparison(toChart(series, chart, fields), toChart(prevSeries, prev, fields), ["clicks", "impressions"]);
+  const compareName = compareKey === "year" ? "last year" : prettyRange(prev);
 
   return (
     <>
@@ -93,17 +98,19 @@ export default async function SeoPerformancePage({ searchParams }: { searchParam
           </div>
 
           <Card
-            title={`Clicks & impressions · ${prettyRange(cur)}`}
+            title={`Clicks & impressions · ${prettyRange(cur)} vs ${prettyRange(prev)}`}
             className="mt-6"
             actions={
               <Link href={`/seo/opportunities?client=${client.id}`} className="btn-primary btn-sm">Explore AI opportunities ↗</Link>
             }
           >
             <TrendChart
-              data={toChart(series, chart, { clicks: (x) => x.clicks, impressions: (x) => x.impressions })}
+              data={chartData}
               series={[
                 { key: "clicks", label: "Clicks", color: "#0ea5e9" },
+                { key: "prev_clicks", label: `Clicks · ${compareName}`, color: "#0369a1", dashed: true },
                 { key: "impressions", label: "Impressions", color: "#cbd5e1", axis: "right" },
+                { key: "prev_impressions", label: `Impressions · ${compareName}`, color: "#94a3b8", axis: "right", dashed: true },
               ]}
             />
           </Card>
