@@ -78,7 +78,7 @@ export async function spentThisMonth(provider = DFS) {
   const [r] = await db.select({ cost: apiSpend.costUsd, calls: apiSpend.calls }).from(apiSpend).where(and(eq(apiSpend.provider, provider), eq(apiSpend.month, monthKey(new Date()))));
   return { costUsd: r?.cost ?? 0, calls: r?.calls ?? 0 };
 }
-async function addSpend(costUsd: number, calls: number, provider = DFS) {
+export async function addSpend(costUsd: number, calls: number, provider = DFS) {
   await db.insert(apiSpend).values({ provider, month: monthKey(new Date()), costUsd, calls }).onConflictDoUpdate({
     target: [apiSpend.provider, apiSpend.month], set: { costUsd: sql`${apiSpend.costUsd} + ${costUsd}`, calls: sql`${apiSpend.calls} + ${calls}` },
   });

@@ -3,6 +3,7 @@ import type { UserRole } from "../permissions";
 import type { BusinessType, ReportingConfig } from "../client-reporting";
 import type { WebsiteType } from "../website-type";
 import type { BusinessProfile } from "../business-profile";
+import type { KeywordStrategy, GscInfo, SeedOrigin } from "../keyword-research-math";
 import {
   pgTable,
   uuid,
@@ -652,6 +653,37 @@ export const keywordVolumes = pgTable(
   },
   (t) => [primaryKey({ columns: [t.clientId, t.keyword] })],
 );
+
+/** Keyword research searches (SEO > Check > Keyword research): the seeds asked and the ideas returned, kept so a search is never paid for twice. */
+export const keywordResearch = pgTable(
+  "keyword_research",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    seeds: text("seeds").array().notNull().default([]),
+    url: text("url"),
+    locationCode: integer("location_code").notNull(),
+    languageCode: text("language_code").notNull(),
+    /** google_ads | dataforseo */
+    source: text("source").notNull(),
+    /** Currency of the bid columns: the Google Ads account's, or USD from DataForSEO. */
+    currency: text("currency"),
+    ideas: jsonb("ideas").$type<{ keyword: string; searches: number | null; competition: "low" | "medium" | "high" | null; competitionIndex: number | null; lowBid: number | null; highBid: number | null; trend: number[] }[]>().notNull().default([]),
+    /** What this research is for, in the team's words (optional); the AI strategy works toward it. */
+    goal: text("goal"),
+    /** AI keyword strategy built from these ideas and the client's profile (null until asked). */
+    strategy: jsonb("strategy").$type<KeywordStrategy | null>(),
+    /** Search Console for the research keywords (query → totals and pages), last 90 days at search time. Null = not connected. */
+    gsc: jsonb("gsc").$type<Record<string, GscInfo> | null>(),
+    /** Where each seed came from: the site's Search Console queries, the AI (business profile) or typed by a person. */
+    seedOrigin: jsonb("seed_origin").$type<Record<string, SeedOrigin>>().notNull().default({}),
+    costUsd: doublePrecision("cost_usd").notNull().default(0),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("keyword_research_client_created").on(t.clientId, t.createdAt)],
+);
+export type KeywordResearch = typeof keywordResearch.$inferSelect;
 
 /** Spend on paid data APIs per month, so a monthly cap can be enforced. */
 export const apiSpend = pgTable(
