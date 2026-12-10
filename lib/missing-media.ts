@@ -2,7 +2,7 @@ import "server-only";
 import type { Client } from "./db";
 import { getConnection, wordpressFor, publicView, refreshWpPlugin } from "./site-connections";
 import type { MissingMedia } from "./integrations/wordpress";
-import { canRestoreMedia, MAX_REPLACEMENT_BYTES, replacementProblem } from "./missing-media-rules";
+import { byUse, canRestoreMedia, MAX_REPLACEMENT_BYTES, replacementProblem } from "./missing-media-rules";
 
 export type MissingMediaState =
   | { state: "no-wordpress" }
@@ -24,7 +24,7 @@ export async function missingMedia(c: Client, pages = 10): Promise<MissingMediaS
     more = r.more;
     if (!r.more) break;
   }
-  return { state: "ok", items, more };
+  return { state: "ok", items: byUse(items), more };
 }
 
 /** Puts an uploaded image back in place of a missing one. Writes only files that are missing on the site. */

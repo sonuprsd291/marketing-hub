@@ -153,3 +153,37 @@ export function editPlan(p: BlocksPlan, get: (k: string) => string | null): Bloc
   if (!edits.length && !insert) throw new Error("Nothing is left to change. Keep at least one edited block.");
   return { ...p, edits, ...(insert ? { insert } : { insert: undefined }) };
 }
+
+/**
+ * The page was saved after the draft was written (its hash differs). If every block the draft changes still holds
+ * the same words and links (found by id, or by its exact text if blocks moved), the draft is moved onto the current
+ * version; otherwise the reason names the blocks that changed, so someone re-runs the refresh instead.
+ */
+export function rebasePlan(p: BlocksPlan, s: PageStructure): { plan: BlocksPlan } | { reason: string } {
+  if (s.hash === p.hash) return { plan: p };
+  if (!s.editable || !s.hash) return { reason: s.reason || "The page's text can no longer be read." };
+  if (s.builder !== p.builder) return { reason: `The page is now built with ${BUILDER_LABEL[s.builder] ?? s.builder}, not ${BUILDER_LABEL[p.builder] ?? p.builder}.` };
+  const same = (b: PageBlock, kind: BlockKind, html: string) => b.kind === kind && norm(b.text) === norm(textOf(html)) && hrefs(b.html).join(" ") === hrefs(html).join(" ");
+  const find = (id: string, kind: BlockKind, html: string) => {
+    const at = s.blocks.find((b) => b.id === id);
+    if (at && same(at, kind, html)) return at.id;
+    const hits = s.blocks.filter((b) => same(b, kind, html));
+    return hits.length === 1 ? hits[0].id : null;
+  };
+  const changed: string[] = [], used = new Set<string>(), edits: BlockEdit[] = [];
+  for (const e of p.edits) {
+    const id = find(e.id, e.kind, e.before);
+    if (!id || used.has(id)) { changed.push(`"${textOf(e.before).slice(0, 60)}"`); continue; }
+    used.add(id);
+    edits.push({ ...e, id });
+  }
+  let insert = p.insert;
+  if (insert) {
+    const key = norm(insert.afterText), at = s.blocks.find((b) => b.id === insert!.after);
+    const after = at && norm(at.text.slice(0, 120)) === key ? at.id : (() => { const hits = s.blocks.filter((b) => norm(b.text.slice(0, 120)) === key); return hits.length === 1 ? hits[0].id : null; })();
+    if (!after || !key) changed.push(`the place for the new section ("${insert.afterText.slice(0, 60)}")`);
+    else insert = { ...insert, after };
+  }
+  if (changed.length) return { reason: `This page was edited after the draft was written, and ${changed.length === 1 ? "this part has" : "these parts have"} changed: ${changed.join(", ")}. Run the content refresh again so it edits the current version.` };
+  return { plan: { ...p, hash: s.hash, total: s.blocks.length, kept: s.kept, edits, insert } };
+}

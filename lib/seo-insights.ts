@@ -1,0 +1,114 @@
+import "server-only";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { db, rankKeywords, serpResults, keywordVolumes, type Client } from "./db";
+import { gscQuery } from "./integrations/google";
+import { memoAssets } from "./asset-memo";
+import { volumesFor } from "./keyword-data";
+import { normKeyword } from "./rank-math";
+import { hostOf } from "./keyword-data-math";
+import {
+  positionDistribution, keywordMovers, brandTerms, brandSplit, intentMix, ctrByPosition, topPages, cannibalization, trafficValue, breakdown,
+  shareOfVoice, keywordGap, reportKeywordSummary, type DimRow, type PageQueryRow, type SerpKeyword, type Bid,
+} from "./seo-insights-math";
+import type { Range } from "./dates";
+
+type Gsc = { keys: string[]; clicks: number; impressions: number; position: number };
+const dim = (rows: Gsc[]): DimRow[] => rows.map((r) => ({ key: r.keys[0], clicks: r.clicks, impressions: r.impressions, position: r.position }));
+
+/** Raw Search Console rows behind every keyword report, fetched in parallel and kept for 5 minutes. */
+export async function insightRows(client: Pick<Client, "gscSiteUrl">, cur: Range, prev: Range) {
+  const site = client.gscSiteUrl!;
+  return memoAssets(`seo-insights:${site}:${cur.start}:${cur.end}:${prev.start}`, async () => {
+    const q = (range: Range, dimensions: string[]) => gscQuery(site, { startDate: range.start, endDate: range.end, dimensions, rowLimit: 25000 });
+    const [queries, prevQueries, pages, prevPages, pq, devices, prevDevices, countries, prevCountries] = await Promise.all([
+      q(cur, ["query"]), q(prev, ["query"]), q(cur, ["page"]), q(prev, ["page"]), q(cur, ["query", "page"]),
+      q(cur, ["device"]), q(prev, ["device"]), q(cur, ["country"]), q(prev, ["country"]),
+    ]);
+    return {
+      queries: dim(queries), prevQueries: dim(prevQueries), pages: dim(pages), prevPages: dim(prevPages),
+      pageQueries: pq.map((r): PageQueryRow => ({ query: r.keys[0], page: r.keys[1], clicks: r.clicks, impressions: r.impressions, position: r.position })),
+      devices: dim(devices), prevDevices: dim(prevDevices), countries: dim(countries), prevCountries: dim(prevCountries),
+    };
+  });
+}
+export type InsightRows = Awaited<ReturnType<typeof insightRows>>;
+
+/** Ad bids saved with search volumes (Keyword Planner / DataForSEO), keyed by normalised keyword. */
+async function bidsFor(clientId: string): Promise<Map<string, Bid>> {
+  const rows = await db.select({ keyword: keywordVolumes.keyword, lowBid: keywordVolumes.lowBid, highBid: keywordVolumes.highBid }).from(keywordVolumes).where(eq(keywordVolumes.clientId, clientId));
+  return new Map(rows.map((r) => [r.keyword, { lowBid: r.lowBid, highBid: r.highBid }]));
+}
+
+/** Every keyword report for one client and period. Throws when Search Console can't be read. */
+export async function seoInsights(client: Client, cur: Range, prev: Range) {
+  const [rows, bids] = await Promise.all([insightRows(client, cur, prev), bidsFor(client.id)]);
+  const brand = brandTerms(client.name, client.website);
+  const ranking = rows.queries.filter((r) => r.impressions > 0);
+  return {
+    rows,
+    brand,
+    totals: {
+      keywords: ranking.length,
+      prevKeywords: rows.prevQueries.filter((r) => r.impressions > 0).length,
+      top10: ranking.filter((r) => r.position <= 10).length,
+      prevTop10: rows.prevQueries.filter((r) => r.impressions > 0 && r.position <= 10).length,
+      pages: rows.pages.filter((r) => r.clicks > 0).length,
+    },
+    distribution: positionDistribution(rows.queries, rows.prevQueries),
+    movers: keywordMovers(rows.queries, rows.prevQueries),
+    brandSplit: brandSplit(rows.queries, rows.prevQueries, brand),
+    intent: intentMix(rows.queries, rows.prevQueries, brand),
+    ctr: ctrByPosition(rows.queries),
+    topPages: topPages(rows.pages, rows.prevPages, rows.pageQueries),
+    cannibalization: cannibalization(rows.pageQueries),
+    value: trafficValue(rows.queries, bids, normKeyword),
+    devices: breakdown(rows.devices, rows.prevDevices),
+    countries: breakdown(rows.countries, rows.prevCountries),
+  };
+}
+export type SeoInsights = Awaited<ReturnType<typeof seoInsights>>;
+
+// ─── Competitors from live Google results ───────────────
+/** Latest stored results page per tracked keyword on or before `asOf`, within `maxAgeDays`. */
+async function serpSnapshot(clientId: string, asOf: string, maxAgeDays: number): Promise<SerpKeyword[]> {
+  const kws = await db.select({ id: rankKeywords.id, keyword: rankKeywords.keyword }).from(rankKeywords).where(eq(rankKeywords.clientId, clientId));
+  if (!kws.length) return [];
+  const from = new Date(new Date(`${asOf}T00:00:00Z`).getTime() - maxAgeDays * 86_400_000).toISOString().slice(0, 10);
+  const rows = await db.select().from(serpResults).where(and(inArray(serpResults.keywordId, kws.map((k) => k.id)), gte(serpResults.date, from), sql`${serpResults.date} <= ${asOf}`)).orderBy(desc(serpResults.date));
+  const latest = new Map<string, string>();
+  for (const r of rows) if (!latest.has(r.keywordId)) latest.set(r.keywordId, r.date);
+  const vol = await volumesFor(clientId, kws.map((k) => k.keyword));
+  return kws.filter((k) => latest.has(k.id)).map((k) => ({
+    keyword: k.keyword,
+    searches: vol.get(k.keyword)?.searches ?? null,
+    results: rows.filter((r) => r.keywordId === k.id && r.date === latest.get(k.id)).map((r) => ({ domain: r.domain, position: r.position, url: r.url })).sort((a, b) => a.position - b.position),
+  }));
+}
+
+/** Share of voice now and about a week before, plus the keyword gap. Empty until live Google checks have run. */
+export async function competitorInsights(client: Pick<Client, "id" | "website">) {
+  const host = hostOf(client.website);
+  const now = new Date().toISOString().slice(0, 10);
+  const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
+  const [latest, before] = await Promise.all([serpSnapshot(client.id, now, 14), serpSnapshot(client.id, weekAgo, 14)]);
+  const sov = shareOfVoice(latest, host), prevSov = shareOfVoice(before, host, { limit: 500 });
+  const prevShare = new Map(prevSov.competitors.map((c) => [c.domain, c.share]));
+  return {
+    host,
+    keywords: latest.length,
+    competitors: sov.competitors.map((c) => ({ ...c, prevShare: before.length ? prevShare.get(c.domain) ?? 0 : null })),
+    client: sov.client,
+    prevClientShare: before.length ? prevSov.client?.share ?? 0 : null,
+    gap: keywordGap(latest, host),
+    snapshot: latest,
+  };
+}
+export type CompetitorInsights = Awaited<ReturnType<typeof competitorInsights>>;
+
+/** Keyword section for client reports: two light Search Console reads (queries now and before). */
+export async function reportKeywords(client: Pick<Client, "gscSiteUrl">, cur: Range, prev: Range) {
+  if (!client.gscSiteUrl) return undefined;
+  const q = (r: Range) => gscQuery(client.gscSiteUrl!, { startDate: r.start, endDate: r.end, dimensions: ["query"], rowLimit: 25000 });
+  const [a, b] = await Promise.all([q(cur), q(prev)]);
+  return reportKeywordSummary(dim(a), dim(b));
+}

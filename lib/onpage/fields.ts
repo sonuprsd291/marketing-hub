@@ -51,6 +51,17 @@ export function pickRoute(ctx: RouteContext, field: ChangeField, before = "", af
   return "manual";
 }
 
+/**
+ * A GitHub change that hasn't reached a pull request. Still queued: moves to the WordPress plugin when that is now
+ * the better route. Already a manual task (the text wasn't found in the code): moves when the plugin can make it,
+ * since the code can't.
+ */
+export function rerouteFromGithub(ctx: RouteContext, ch: { status: string; field: ChangeField; before: string; after: string; url: string; src?: string }): "wordpress" | null {
+  if (ch.status !== "queued" && ch.status !== "manual") return null;
+  const route = pickRoute(ch.status === "manual" ? { ...ctx, github: false } : ctx, ch.field, ch.before, ch.after, ch.url, ch.src ?? "");
+  return route === "wordpress" ? route : null;
+}
+
 /** Normalises and checks a proposed value. Throws a readable error. */
 export function cleanValue(field: ChangeField, raw: string): string {
   let v = field === "schema" || field === "content" ? raw.trim() : raw.replace(/\s+/g, " ").trim();

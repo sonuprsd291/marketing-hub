@@ -21,5 +21,5 @@ test("approve tools only register in approve mode", () => {
   for (const name of ["create_task", "update_task", "analyse_page", "create_social_post"]) assert.ok(tools.find((t) => t.name === name).at < approveGate, name);
 });
 test("new read tools are registered", () => {
-  for (const name of ["month_status", "work_done", "needs_attention", "seo_refresh_pages", "page_analysis", "task_details", "work_log"]) assert.ok(tools.some((t) => t.name === name && t.at < gate), name);
+  for (const name of ["month_status", "work_done", "needs_attention", "seo_refresh_pages", "page_analysis", "task_details", "work_log", "seo_insights", "seo_competitors"]) assert.ok(tools.some((t) => t.name === name && t.at < gate), name);
 });

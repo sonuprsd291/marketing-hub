@@ -9,9 +9,11 @@ export type SeoTool = { slug: string; label: string; href?: string; also?: strin
 export type SeoStage = { key: SeoStageKey; label: string; text: string; tools: SeoTool[] };
 
 export const SEO_STAGES: SeoStage[] = [
-  { key: "check", label: "Check", text: "How the site is doing in Google: clicks, rankings and which pages are indexed.", tools: [
+  { key: "check", label: "Check", text: "How the site is doing in Google: clicks, keywords, rankings, competitors and which pages are indexed.", tools: [
     { slug: "performance", label: "Search performance" },
+    { slug: "insights", label: "Keyword insights" },
     { slug: "rankings", label: "Rankings" },
+    { slug: "competitors", label: "Competitors" },
     { slug: "indexing", label: "Index coverage" },
   ] },
   { key: "work", label: "To do", text: "Everything worth doing, biggest impact first. Each fix is drafted for you and waits for your approval.", tools: [

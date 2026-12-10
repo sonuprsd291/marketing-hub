@@ -8,10 +8,10 @@ import { getSetting, setSetting } from "../settings";
 import { safeFetch } from "../safe-fetch";
 import { getConnection, shopifyFor, wordpressFor, publicView, refreshWpPlugin, refreshShopifyScopes } from "../site-connections";
 import { scopeForChange, hasScope } from "../shopify-scopes";
-import { cleanValue, changeKey, pickRoute, ROUTE_LABEL, type RouteContext, FIELDS } from "./fields";
+import { cleanValue, changeKey, pickRoute, rerouteFromGithub, ROUTE_LABEL, type RouteContext, FIELDS } from "./fields";
 import { extractField, isLive, imageKey, norm } from "./verify";
 import { readTarball, locate, applyEdit, type Edit } from "./code-edit";
-import { parsePlan, pluginPayload, type PageStructure } from "./blocks";
+import { parsePlan, pluginPayload, rebasePlan, type PageStructure } from "./blocks";
 import { getRepo, repoClient } from "./repos";
 
 const OPEN: SeoChange["status"][] = ["draft", "approved", "queued", "manual", "failed"];
@@ -240,9 +240,18 @@ async function applyWordpress(c: Client, ch: SeoChange, value: string) {
   if (ch.field === "content" && !plan) throw new Error("This draft replaces the whole page, which would drop its images, buttons and layout. Run the content refresh again so it edits the text blocks only.");
   const need = ch.field === "h1" ? "1.2.0" : plan ? "1.3.0" : null;
   if (need) await needPlugin(conn, need);
-  const out = plan
-    ? await wordpressFor(conn).dbsApply({ url: ch.url, field: "content_blocks", value: pluginPayload(plan), target: {} })
-    : await wordpressFor(conn).dbsApply({ url: ch.url, field: ch.field, value, target: ch.target });
+  const wp = wordpressFor(conn);
+  // The page may have been saved since the draft was written (an editor, a plugin, another change going live).
+  // Carry the draft over when the blocks it edits are untouched; otherwise say which parts changed.
+  let rebased = plan;
+  if (plan) {
+    const r = rebasePlan(plan, await wp.dbsStructure(ch.url));
+    if ("reason" in r) throw new Error(r.reason);
+    rebased = r.plan;
+  }
+  const out = rebased
+    ? await wp.dbsApply({ url: ch.url, field: "content_blocks", value: pluginPayload(rebased), target: {} })
+    : await wp.dbsApply({ url: ch.url, field: ch.field, value, target: ch.target });
   return { provider: "wordpress", before: out.before, object: out.object, engine: out.engine };
 }
 
@@ -504,14 +513,15 @@ export async function nudgePluginUpdates(force = false) {
  * Only changes not yet in an open pull request are moved.
  */
 export async function rerouteQueued() {
-  const rows = (await db.select().from(seoChanges).where(and(eq(seoChanges.status, "queued"), eq(seoChanges.route, "github")))).filter((r) => !r.applied.prUrl && !r.applied.pr);
+  const rows = (await db.select().from(seoChanges).where(and(inArray(seoChanges.status, ["queued", "manual"]), eq(seoChanges.route, "github")))).filter((r) => !r.applied.prUrl && !r.applied.pr && (r.status === "queued" || (r.error ?? "").startsWith("Not changed in code")));
   let moved = 0;
   for (const ch of rows) {
     const c = await db.query.clients.findFirst({ where: eq(clients.id, ch.clientId) });
     if (!c) continue;
-    const route = pickRoute(await routeContext(c), ch.field, ch.before, ch.after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url, ch.target.src ?? "");
-    if (route !== "wordpress") continue;
-    const row = await save(ch.id, { route, status: "approved" });
+    const route = rerouteFromGithub(await routeContext(c), { status: ch.status, field: ch.field, before: ch.before, after: ch.after, url: ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url, src: ch.target.src ?? "" });
+    if (!route) continue;
+    // Already approved by a person; only the way it reaches the site changes.
+    const row = await save(ch.id, { route, status: "approved", error: null });
     await goLive(row, c).catch(() => null);
     moved++;
   }

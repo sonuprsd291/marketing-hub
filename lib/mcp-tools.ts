@@ -3,6 +3,7 @@ import { and, desc, eq, gte, inArray, lte, sql, asc } from "drizzle-orm";
 import { db, indexStatus, sitemapFiles, clients, siteConnections, metricsDaily, keywordStats, pageStats, campaignStats, alerts, seoChanges, adChanges, socialPosts, contentIdeas, rankKeywords, rankHistory, socialMedia, type Client } from "./db";
 import { servicesOf } from "./client-services";
 import { volumesFor, livePositions } from "./keyword-data";
+import { seoInsights, competitorInsights } from "./seo-insights";
 import { REASONS, summarize, sitemapProblems, type Reason } from "./index-coverage-math";
 import { scorePosts, formatStats, bestSlots, hookOf } from "./social-insights-math";
 
@@ -133,7 +134,7 @@ export async function rankings(c: Client) {
   const [vol, live] = await Promise.all([volumesFor(c.id, kws.map((k) => k.keyword)), livePositions(kws.map((k) => k.id))]);
   return { client: c.name, note: "position = Search Console average (about 2 days behind). livePosition = a real Google results page (DataForSEO), only for clients with live checks on; null with liveChecked = not in the results read. monthlySearches = Google Ads Keyword Planner.", keywords: kws.map((k) => {
     const h = hist.filter((x) => x.keywordId === k.id), last = h.at(-1), first = h.find((x) => x.position != null), v = vol.get(k.keyword), l = live.get(k.id);
-    return { keyword: k.keyword, position: last?.position != null ? r2(last.position) : null, date: last?.date ?? null, page: last?.page ?? null, change30d: last?.position != null && first?.position != null ? r2(first.position - last.position) : null,
+    return { keyword: k.keyword, group: k.groupName ?? null, position: last?.position != null ? r2(last.position) : null, date: last?.date ?? null, page: last?.page ?? null, change30d: last?.position != null && first?.position != null ? r2(first.position - last.position) : null,
       monthlySearches: v?.searches ?? null, adCompetition: v?.competition ?? null, livePosition: l?.position ?? null, liveChecked: l?.date ?? null, liveUrl: l?.url ?? null };
   }).sort((a, b) => (a.position ?? 999) - (b.position ?? 999)) };
 }
@@ -354,4 +355,36 @@ export async function pageAnalysis(c: Client, page: string) {
   const a = (await savedPageAnalysis(c.id, page)) ?? (url !== page ? await savedPageAnalysis(c.id, url) : null);
   if (!a) return { client: c.name, page, analysed: false, note: "This page has not been analysed yet. Analyse it in SEO → Refresh, or with analyse_page if this connection has write access." };
   return { client: c.name, analysed: true, ...a };
+}
+
+/** Keyword reports (Keyword insights page): position bands, movers, intent, brand split, competing pages, top pages, devices and countries. */
+export async function seoInsightsTool(c: Client, a: { days?: number; start?: string; end?: string }) {
+  if (!c.gscSiteUrl) throw new ToolError(`${c.name} has no Search Console property connected.`);
+  const r = range(a);
+  let d: Awaited<ReturnType<typeof seoInsights>>;
+  try { d = await seoInsights(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }); }
+  catch { throw new ToolError("Search Console could not be read for these dates. Try again shortly."); }
+  const mv = (l: typeof d.movers.improved) => l.slice(0, 15).map((m) => ({ query: m.query, position: m.position, previous: m.prevPosition, change: m.change, clicks: m.clicks, prevClicks: m.prevClicks, impressions: m.impressions || m.prevImpressions }));
+  return {
+    client: c.name, period: { start: r.start, end: r.end }, previous: { start: r.prevStart, end: r.prevEnd },
+    note: "Search Console (final data, about 3 days behind). change > 0 = moved up. Intent and brand are rule-based labels. trafficValue = clicks × average top-of-page bid, only for keywords with a saved bid, in the client's currency.",
+    totals: d.totals, positionBands: d.distribution.map((b) => ({ band: b.label, keywords: b.keywords, previous: b.prevKeywords, clicks: b.clicks })),
+    movers: { counts: d.movers.counts, enteredPageOne: d.movers.enteredTop10, leftPageOne: d.movers.leftTop10, improved: mv(d.movers.improved), declined: mv(d.movers.declined), newKeywords: mv(d.movers.gained), lostKeywords: mv(d.movers.lost) },
+    brandTerms: d.brand, brandSplit: d.brandSplit, intent: d.intent, ctrByPosition: d.ctr.filter((p) => p.impressions > 0),
+    trafficValue: d.value.keywords ? { value: d.value.value, currency: c.currency, pricedShareOfClicks: d.value.coverage } : null,
+    topPages: d.topPages.slice(0, 20), competingPages: d.cannibalization.slice(0, 15), devices: d.devices, countries: d.countries,
+  };
+}
+
+/** Share of voice and keyword gap from live Google results for tracked keywords (DataForSEO). */
+export async function seoCompetitorsTool(c: Client) {
+  const d = await competitorInsights(c);
+  if (!d.keywords) return { client: c.name, competitors: [], note: "No live Google results yet. Needs DataForSEO and live positions turned on for this client (SEO → Rankings)." };
+  return {
+    client: c.name, website: d.host, keywordsChecked: d.keywords,
+    note: "share = % of the estimated clicks all top-20 results get across the tracked keywords (search volume × typical CTR for the position). prevShare = about a week before.",
+    you: d.client ? { ...d.client, prevShare: d.prevClientShare } : null,
+    competitors: d.competitors.slice(0, 15),
+    keywordGap: d.gap.slice(0, 25),
+  };
 }

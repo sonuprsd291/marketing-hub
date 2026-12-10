@@ -83,7 +83,7 @@ export async function fetchSitemapUrls(website: string, sitemapUrl?: string | nu
 }
 
 export type SitemapFile = { url: string; parent: string; http: number; kind: "index" | "urlset" | "invalid" | "error"; pages: number; children: number; bytes: number; error: string };
-export type SitemapTree = { files: SitemapFile[]; pages: { url: string; sitemap: string }[] };
+export type SitemapTree = { files: SitemapFile[]; pages: { url: string; sitemap: string; sitemaps: string[] }[] };
 
 type FileRead = { http: number; text: string; bytes: number; error: string };
 /** Gzip (.xml.gz served without Content-Encoding) or plain bytes → text. */
@@ -115,7 +115,7 @@ export async function readSitemapTree(website: string, sitemapUrl?: string | nul
     for (const g of [`${origin}/sitemap.xml`, `${origin}/sitemap_index.xml`]) if (!roots.has(g)) { roots.add(g); guesses.add(g); }
   }
   for (const e of extra) if (sameSite(e, origin)) roots.add(e);
-  const files: SitemapFile[] = [], pages = new Map<string, string>(), queue = [...roots].map((url) => ({ url, parent: "" })), done = new Set<string>();
+  const files: SitemapFile[] = [], pages = new Map<string, string[]>(), queue = [...roots].map((url) => ({ url, parent: "" })), done = new Set<string>();
   while (queue.length && done.size < 60 && pages.size < 5000) {
     const { url, parent } = queue.shift()!;
     if (done.has(url) || !sameSite(url, origin)) continue;
@@ -123,11 +123,11 @@ export async function readSitemapTree(website: string, sitemapUrl?: string | nul
     const f = await read(url);
     if (!f.text) { files.push({ url, parent, http: f.http, kind: "error", pages: 0, children: 0, bytes: 0, error: f.error || "Empty file" }); continue; }
     const parsed = parseSitemapXml(f.text), isIndex = /<sitemapindex[\s>]/i.test(f.text), isSet = /<urlset[\s>]/i.test(f.text);
-    for (const p of parsed.urls) if (!pages.has(p)) pages.set(p, url);
+    for (const p of parsed.urls) { const on = pages.get(p); if (!on) pages.set(p, [url]); else if (!on.includes(url)) on.push(url); }
     for (const s of parsed.sitemaps) queue.push({ url: s, parent: url });
     files.push({ url, parent, http: f.http, kind: isIndex ? "index" : isSet ? "urlset" : "invalid", pages: parsed.urls.length, children: parsed.sitemaps.length, bytes: f.bytes, error: isIndex || isSet ? "" : "Not a valid sitemap (no <urlset> or <sitemapindex>)" });
   }
   // Drop default guesses that don't exist when another sitemap was found.
   const anyOk = files.some((f) => f.kind === "index" || f.kind === "urlset");
-  return { files: files.filter((f) => !(anyOk && guesses.has(f.url) && f.kind === "error")), pages: [...pages].map(([url, sitemap]) => ({ url, sitemap })) };
+  return { files: files.filter((f) => !(anyOk && guesses.has(f.url) && f.kind === "error")), pages: [...pages].map(([url, maps]) => ({ url, sitemap: maps[0], sitemaps: maps })) };
 }

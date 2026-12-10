@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, arrayOverlaps, asc, eq, gte, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { db, clients, indexStatus, sitemapFiles, type Client } from "./db";
 import { readSitemapTree, sameSite } from "./sitemap";
 import { gscInspect, gscSitemaps, gscSubmitSitemap, type GscSitemap } from "./integrations/google";
@@ -52,13 +52,16 @@ export async function syncSitemapPages(c: Client, bingCache?: { sites?: BingSite
   const pages = tree.pages.filter((p) => /^https?:\/\//.test(p.url) && sameSite(p.url, c.website!)).slice(0, 5000);
   if (!pages.length) return 0;
   for (let i = 0; i < pages.length; i += 500) {
-    await db.insert(indexStatus).values(pages.slice(i, i + 500).map((p) => ({ clientId: c.id, url: p.url, sitemap: p.sitemap, inSitemap: true, lastSeen: now })))
-      .onConflictDoUpdate({ target: [indexStatus.clientId, indexStatus.url], set: { inSitemap: true, sitemap: sql`excluded.sitemap`, lastSeen: now } });
+    await db.insert(indexStatus).values(pages.slice(i, i + 500).map((p) => ({ clientId: c.id, url: p.url, sitemap: p.sitemap, sitemaps: p.sitemaps, inSitemap: true, lastSeen: now })))
+      .onConflictDoUpdate({ target: [indexStatus.clientId, indexStatus.url], set: { inSitemap: true, sitemap: sql`excluded.sitemap`, sitemaps: sql`excluded.sitemaps`, lastSeen: now } });
   }
   // Every page still listed was just stamped with `now`; anything older has left the sitemap.
   await db.update(indexStatus).set({ inSitemap: false }).where(and(eq(indexStatus.clientId, c.id), eq(indexStatus.inSitemap, true), sql`${indexStatus.lastSeen} < ${now}`));
   return pages.length;
 }
+
+/** Pages listed in any of these sitemap files (older rows only know their first sitemap). */
+const inSitemaps = (maps: string[]) => or(arrayOverlaps(indexStatus.sitemaps, maps), inArray(indexStatus.sitemap, maps));
 
 /** A sitemap file plus every sitemap listed under it (for sitemap indexes). */
 export async function sitemapFamily(clientId: string, url: string): Promise<string[]> {
@@ -100,7 +103,7 @@ const dueCount = (rows: Row[], only: string | undefined) => only ? rows.filter((
 
 async function runGoogle(c: Client, limit: number, deadline: number, only: string | undefined, notes: string[], sitemaps?: string[]): Promise<EngineRun> {
   const site = c.gscSiteUrl!;
-  const all = await db.select({ id: indexStatus.id, url: indexStatus.url, state: indexStatus.state, checkedAt: indexStatus.checkedAt }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), eq(indexStatus.inSitemap, true), sitemaps?.length ? inArray(indexStatus.sitemap, sitemaps) : undefined)).orderBy(asc(indexStatus.url));
+  const all = await db.select({ id: indexStatus.id, url: indexStatus.url, state: indexStatus.state, checkedAt: indexStatus.checkedAt }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), eq(indexStatus.inSitemap, true), sitemaps?.length ? inSitemaps(sitemaps) : undefined)).orderBy(asc(indexStatus.url));
   const rows = all.filter((r) => inProperty(r.url, site));
   if (rows.length < all.length) notes.push(`Google: ${all.length - rows.length} sitemap page${all.length - rows.length === 1 ? " is" : "s are"} outside the Search Console property (${site}) and can't be checked.`);
   const used = (await db.select({ n: sql<number>`count(*)::int` }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), isNotNull(indexStatus.checkedAt), gte(indexStatus.checkedAt, since()))))[0]?.n ?? 0;
@@ -119,7 +122,7 @@ async function runGoogle(c: Client, limit: number, deadline: number, only: strin
 const bingMissing = (e: unknown) => (e instanceof ApiError && e.status === 404) || /not ?found|does not exist|no data|unknown url/i.test(e instanceof Error ? e.message : "");
 
 async function runBing(c: Client, key: string, site: BingSite, limit: number, deadline: number, only: string | undefined, notes: string[], sitemaps?: string[]): Promise<EngineRun> {
-  const rows = await db.select({ id: indexStatus.id, url: indexStatus.url, state: indexStatus.bingState, checkedAt: indexStatus.bingCheckedAt }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), eq(indexStatus.inSitemap, true), sitemaps?.length ? inArray(indexStatus.sitemap, sitemaps) : undefined)).orderBy(asc(indexStatus.url));
+  const rows = await db.select({ id: indexStatus.id, url: indexStatus.url, state: indexStatus.bingState, checkedAt: indexStatus.bingCheckedAt }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), eq(indexStatus.inSitemap, true), sitemaps?.length ? inSitemaps(sitemaps) : undefined)).orderBy(asc(indexStatus.url));
   const used = (await db.select({ n: sql<number>`count(*)::int` }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), isNotNull(indexStatus.bingCheckedAt), gte(indexStatus.bingCheckedAt, since()))))[0]?.n ?? 0;
   const allowed = quotaLeft(used, BING_DAILY_QUOTA);
   if (!allowed) notes.push("Bing: today's check limit for this site is used up. The rest is checked tomorrow.");

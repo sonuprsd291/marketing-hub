@@ -294,7 +294,8 @@ export const indexStatus = pgTable(
     clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
     url: text("url").notNull(),
     inSitemap: boolean("in_sitemap").notNull().default(true),
-    sitemap: text("sitemap").notNull().default(""), // the sitemap file that lists it
+    sitemap: text("sitemap").notNull().default(""), // the first sitemap file that lists it
+    sitemaps: text("sitemaps").array().notNull().default([]), // every sitemap file that lists it
     state: text("state").notNull().default("unchecked"), // indexed | not_indexed | unchecked | error
     reason: text("reason").notNull().default(""),
     verdict: text("verdict").notNull().default(""),
@@ -585,6 +586,8 @@ export const rankKeywords = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
     keyword: text("keyword").notNull(),
+    /** Optional label to group keywords (product line, service, location); null = ungrouped. */
+    groupName: text("group_name"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("rank_keywords_client_keyword").on(t.clientId, t.keyword)],
@@ -616,6 +619,19 @@ export const serpRanks = pgTable(
     checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.keywordId, t.date] })],
+);
+
+/** Every domain on a live Google results page (top 20 organic, best position per domain), for competitor share of voice. Kept 180 days. */
+export const serpResults = pgTable(
+  "serp_results",
+  {
+    keywordId: uuid("keyword_id").notNull().references(() => rankKeywords.id, { onDelete: "cascade" }),
+    date: date("date", { mode: "string" }).notNull(),
+    domain: text("domain").notNull(),
+    position: integer("position").notNull(),
+    url: text("url"),
+  },
+  (t) => [primaryKey({ columns: [t.keywordId, t.date, t.domain] }), index("serp_results_date").on(t.date)],
 );
 
 /** Monthly Google searches per keyword (Google Ads Keyword Planner), refreshed about monthly. */
