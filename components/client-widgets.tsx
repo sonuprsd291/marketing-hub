@@ -5,12 +5,13 @@ import {Select} from "@/components/select";
 import Link from "@/components/client-link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTransition, useRef, useEffect } from "react";
+import { useNavLocation, startNavigation } from "./nav-progress";
 import { useAllowed } from "./permissions";
 import type { Permission } from "@/lib/permissions";
 import { useFormStatus } from "react-dom";
 import { clientSwitchHref } from "@/lib/client-scope";
 import { clientOptionNodes } from "./client-options";
-import { setActiveClient } from "@/app/(app)/actions";
+import { rememberClient } from "@/lib/remember-client";
 import {
   LayoutDashboard,
   Users,
@@ -55,7 +56,7 @@ const CHANNEL_ICONS = { seo: Search, paid: Megaphone, social: CalendarDays };
 export const NAV = [...CORE_NAV,...MORE_NAV,{href:"/settings/team",label:"Settings · Team & roles",icon:Users},...CHANNELS.flatMap(channel=>channel.items.map(item=>({href:`${channel.root}${item.slug?`/${item.slug}`:""}`,label:`${channel.label} · ${item.label}`,icon:CHANNEL_ICONS[channel.key]})))];
 
 export function SidebarNav({ counts, services }: { counts: Record<string, number>; services?: ServiceId[] | null }) {
-  const pathname = usePathname();
+  const { pathname } = useNavLocation();
   function core(href:string,label:string,Icon:typeof Search) {
     const active=href==="/reports"?isReportPath(pathname):(pathname===href||pathname.startsWith(href+"/"))&&!(href==="/tasks"&&isReportPath(pathname))||(href==="/inbox"&&(pathname==="/approvals"||pathname==="/seo/approvals"));
     // Approvals: what is waiting; Tasks: what is overdue; Alerts: what is open.
@@ -138,9 +139,11 @@ export function ClientSwitcher({ clients, selected, compact = false }: { clients
       return field.value !== (field as HTMLInputElement | HTMLTextAreaElement).defaultValue;
     });
     if (dirty && !window.confirm("Switch clients and discard unsaved form changes?")) return;
+    const href = clientSwitchHref(pathname, sp.toString(), id || null);
+    startNavigation(href);
     startTransition(async () => {
-      await setActiveClient(id || null);
-      router.push(clientSwitchHref(pathname, sp.toString(), id || null));
+      await rememberClient(id || null);
+      router.push(href);
     });
   }
 
@@ -168,7 +171,7 @@ export function ClientSwitcher({ clients, selected, compact = false }: { clients
 
 /** Phones and tablets: bottom tab bar with the main areas; "More" opens the full menu. */
 export function MobileTabBar({ counts, services, onMore, moreOpen }: { counts: Record<string, number>; services?: ServiceId[] | null; onMore: () => void; moreOpen: boolean }) {
-  const pathname = usePathname();
+  const { pathname } = useNavLocation();
   const tabs = [
     { href: "/dashboard", label: "Home", icon: LayoutDashboard, show: true },
     { href: "/inbox", label: "Approvals", icon: Inbox, show: true },
@@ -183,7 +186,7 @@ export function MobileTabBar({ counts, services, onMore, moreOpen }: { counts: R
 
 /** Phones and tablets: the current channel's pages as a scrollable row of tabs under the top bar. */
 export function ChannelTabs({ counts, services }: { counts: Record<string, number>; services?: ServiceId[] | null }) {
-  const pathname = usePathname();
+  const { pathname } = useNavLocation();
   const channel = CHANNELS.find((c) => pathname === c.root || pathname.startsWith(c.root + "/"));
   const ref = useRef<HTMLDivElement>(null);
   const activeHref = channel ? activeMenuHref(channel.root, channel.items, pathname) : null;

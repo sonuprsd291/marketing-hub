@@ -299,10 +299,6 @@ button, select { cursor: pointer; }
 .skip-link:focus { top: 10px; }
 .stat-card { overflow: hidden; transition: transform 180ms, box-shadow 180ms; }
 .stat-card:before { content: ""; position: absolute; }
-.page-enter { animation: page-in 140ms ease-out; }
-.skeleton { background: var(--line); animation: skeleton-pulse 1.4s ease-in-out infinite; border-radius: 12px; }
-@keyframes page-in { from { opacity: .6; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes skeleton-pulse { 50% { opacity: .45; } }
 @layer components {
   .input { @apply w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm shadow-xs outline-none transition-colors placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-50; }
   .label { @apply mb-1.5 block text-xs font-medium text-slate-600; }
@@ -1152,12 +1148,11 @@ body{-moz-osx-font-smoothing:grayscale}
 
 /* Taps respond immediately (no 300 ms delay, no grey flash) */
 a,button,summary,label,[role=button]{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-@media (prefers-reduced-motion:reduce){.page-enter{animation:none}}
 
-/* Thin progress bar at the top whenever the page is updating (date range, client switch, loading screen) */
-body:has([aria-busy=true],[role=status][aria-label^="Loading"])::before{content:"";position:fixed;inset:0 0 auto;height:3px;z-index:300;background:linear-gradient(90deg,transparent,var(--accent) 30%,#60a5fa 50%,var(--accent) 70%,transparent);background-size:200% 100%;animation:hub-progress 1s linear infinite;pointer-events:none}
+/* Thin bar at the top while a form or picker is saving. Page changes use .nav-progress instead. */
+html:not([data-navigating]) body:has([aria-busy=true])::before{content:"";position:fixed;inset:0 0 auto;height:2px;z-index:300;background:linear-gradient(90deg,transparent,var(--accent) 30%,#60a5fa 50%,var(--accent) 70%,transparent);background-size:200% 100%;animation:hub-progress 1s linear infinite;pointer-events:none}
 @keyframes hub-progress{from{background-position:100% 0}to{background-position:-100% 0}}
-@media (prefers-reduced-motion:reduce){body:has([aria-busy=true],[role=status][aria-label^="Loading"])::before{animation:none;background:var(--accent)}}
+@media (prefers-reduced-motion:reduce){body:has([aria-busy=true])::before{animation:none;background:var(--accent)}}
 
 /* ═══ Home (Today) ═══ */
 
@@ -1833,3 +1828,58 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 }
 @media (max-width:639px){.onboarding-step{font-size:11px!important}}
 
+/* ─── Motion ─────────────────────────────────────────────
+   One set of timings for the whole app. Fast and quiet: things respond on press,
+   new content eases in, nothing bounces. Everything stops for reduced motion. */
+:root{--ease-out:cubic-bezier(.22,1,.36,1);--ease-in-out:cubic-bezier(.65,0,.35,1);--dur-fast:120ms;--dur:180ms;--dur-slow:260ms}
+a,button,summary,[role=option],label{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+
+/* Page changes: progress bar, then the new page eases in */
+.nav-progress{position:fixed;inset:0 0 auto;height:2px;z-index:320;pointer-events:none}
+.nav-progress>span{display:block;height:100%;background:var(--accent);box-shadow:0 0 10px var(--accent-ring);transform-origin:0 50%;transform:scaleX(var(--nav-progress,0));opacity:0;transition:transform .2s var(--ease-out),opacity .15s}
+.nav-progress[data-state=loading]>span{opacity:1}
+.nav-progress[data-state=done]>span{opacity:0;transition:transform .16s var(--ease-out),opacity .22s ease .12s}
+.nav-progress[data-state=idle]>span{transition:none}
+html[data-navigating] .hub-main{cursor:progress}
+.page-enter>*{animation:content-in var(--dur-slow) var(--ease-out) both}
+@keyframes content-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes fade-in{from{opacity:0}to{opacity:1}}
+
+/* Loading screens: a soft sweep, shown only if loading takes more than a moment */
+.skeleton{border-radius:var(--r-sm);background:linear-gradient(90deg,#eceef2 0%,#eceef2 35%,#f6f7f9 50%,#eceef2 65%,#eceef2 100%);background-size:300% 100%;animation:skeleton-sweep 1.5s ease-in-out infinite}
+.skeleton-card{display:grid;gap:12px;padding:20px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-1)}
+.page-enter>.page-skeleton{animation:fade-in var(--dur) ease 140ms both}
+@keyframes skeleton-sweep{from{background-position:100% 0}to{background-position:0 0}}
+
+/* Menus and tabs: colour and highlight glide instead of snapping */
+.nav-item,.channel-nav>summary,.channel-submenu a,.mobile-tab,.channel-tab,.workspace-tab,.workspace-chip,.workspace-leave,.seo-flow-step,.seo-flow-home,.seo-flow a,.reports-nav a,.settings-navigation nav a,.sidebar-add,.sidebar-account-link,.icon-button{transition:background-color var(--dur-fast) ease,color var(--dur-fast) ease,border-color var(--dur-fast) ease,box-shadow var(--dur) ease}
+.nav-item svg,.channel-nav>summary svg:first-child,.mobile-tab svg{transition:color var(--dur-fast) ease}
+.channel-nav>summary>svg:last-child{transition:transform var(--dur) var(--ease-out)}
+@supports selector(::details-content){
+  .channel-nav,.disclosure{interpolate-size:allow-keywords}
+  .channel-nav::details-content,.disclosure::details-content{block-size:0;overflow:clip;transition:block-size var(--dur) var(--ease-out),content-visibility var(--dur) allow-discrete}
+  .channel-nav[open]::details-content,.disclosure[open]::details-content{block-size:auto}
+}
+
+/* Buttons and cards: immediate press feedback */
+.btn,.btn-primary,.btn-danger,.btn-sm{transition:background-color var(--dur-fast) ease,border-color var(--dur-fast) ease,color var(--dur-fast) ease,box-shadow var(--dur-fast) ease,transform 80ms ease,opacity var(--dur-fast) ease}
+.btn:active:not(:disabled),.btn-primary:active:not(:disabled),.btn-danger:active:not(:disabled){transform:translateY(1px) scale(.985)}
+a.hub-card,a.stat-card,.portfolio-card,.task-card{transition:border-color var(--dur) ease,box-shadow var(--dur) ease,transform var(--dur) var(--ease-out)}
+
+/* Drawer (phones and tablets) */
+@media (max-width:1023px){
+  .hub-sidebar{transition:transform var(--dur-slow) var(--ease-out),visibility 0s linear var(--dur-slow)}
+  .hub-sidebar.is-open{transition:transform var(--dur-slow) var(--ease-out),visibility 0s}
+}
+.drawer-backdrop{animation:fade-in var(--dur) ease both}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;animation-delay:0s!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+  .skeleton{animation:none!important;background:#eceef2}
+}
+
+/* Search (Ctrl K) and other dialogs: rise in with the backdrop */
+dialog[open].command-dialog{animation:dialog-in var(--dur) var(--ease-out)}
+dialog[open].command-dialog::backdrop{animation:fade-in var(--dur) ease}
+@keyframes dialog-in{from{opacity:0;transform:translateY(-6px) scale(.985)}to{opacity:1;transform:none}}
+.flash-banner{animation:content-in var(--dur-slow) var(--ease-out) both}

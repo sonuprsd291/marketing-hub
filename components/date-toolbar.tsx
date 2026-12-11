@@ -1,5 +1,6 @@
 "use client";
 import {Select} from "@/components/select";
+import { startNavigation } from "./nav-progress";
 
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useTransition } from "react";
@@ -27,7 +28,7 @@ export function DateToolbar({ defaultDays=DEFAULT_DAYS, description="Metrics & c
     const params=new URLSearchParams(search);
     for(const k of ["ok","error","edit","refreshSocial"])params.delete(k);
     for(const [k,v] of Object.entries(update)){if(v)params.set(k,v);else params.delete(k);}
-    startTransition(()=>router.push(`${pathname}?${params}`,{scroll:false}));
+    const href=`${pathname}?${params}`;startNavigation(href);startTransition(()=>router.push(href,{scroll:false}));
     panel.current?.removeAttribute("open");comparePanel.current?.removeAttribute("open");
   }
   return <div className="date-toolbar" aria-busy={pending}>

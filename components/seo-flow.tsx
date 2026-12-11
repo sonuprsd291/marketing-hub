@@ -1,14 +1,14 @@
 "use client";
 import { useEffect, useRef } from "react";
-import { usePathname, useSearchParams } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import Link from "./client-link";
+import { useNavLocation } from "./nav-progress";
 import { SEO_STAGES, seoLocation, stageTools, toolHref } from "@/lib/seo-workflow";
 
 /** On every SEO page: the four steps in order, the pages of the current step, and the way to the next step. */
 export function SeoFlowBar({ websiteType, clientChosen, approvals = 0 }: { websiteType?: string | null; clientChosen: boolean; approvals?: number }) {
-  const pathname = usePathname();
-  const tab = useSearchParams().get("tab");
+  const { pathname, search } = useNavLocation();
+  const tab = search.get("tab");
   const here = seoLocation(pathname, tab);
   const ref = useRef<HTMLDivElement>(null);
   // Phones: keep the current step and page in view in their scrolling rows.
