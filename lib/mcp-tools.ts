@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, gte, inArray, lte, sql, asc } from "drizzle-orm";
 import { db, indexStatus, sitemapFiles, clients, siteConnections, metricsDaily, keywordStats, pageStats, campaignStats, alerts, seoChanges, adChanges, socialPosts, contentIdeas, rankKeywords, rankHistory, socialMedia, type Client } from "./db";
 import { servicesOf } from "./client-services";
+import { listResearch, getResearch, researchRows } from "./keyword-research";
 import { volumesFor, livePositions } from "./keyword-data";
 import { seoInsights, competitorInsights } from "./seo-insights";
 import { REASONS, summarize, sitemapProblems, type Reason } from "./index-coverage-math";
@@ -62,8 +63,15 @@ export async function clientProfile(c: Client) {
 }
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
-/** Date range: explicit start/end (YYYY-MM-DD), or the last `days` days ending yesterday. */
-export function range(a: { days?: number; start?: string; end?: string }) {
+export type Compare = "previous" | "year";
+const lastYear = (d: string) => { const [y, m, dd] = d.split("-").map(Number); const t = new Date(Date.UTC(y - 1, m - 1, dd)); if (t.getUTCMonth() !== m - 1) t.setUTCDate(0); return day(t); };
+/** Date range: explicit start/end (YYYY-MM-DD), or the last `days` days ending yesterday. Compared with the period of
+ * equal length just before it, or with the same dates last year (compare: "year"). */
+export function range(a: { days?: number; start?: string; end?: string; compare?: Compare }) {
+  const r = baseRange(a);
+  return a.compare === "year" ? { ...r, prevStart: lastYear(r.start), prevEnd: lastYear(r.end) } : r;
+}
+function baseRange(a: { days?: number; start?: string; end?: string }) {
   const iso = /^\d{4}-\d{2}-\d{2}$/;
   if (a.start && a.end) {
     if (!iso.test(a.start) || !iso.test(a.end) || a.start > a.end) throw new ToolError("start and end must be YYYY-MM-DD with start ≤ end.");
@@ -95,7 +103,7 @@ function shape(src: string, t: Record<string, number>): Record<string, number | 
 }
 
 /** KPIs per data source for the range, with the previous period of equal length for comparison. */
-export async function performance(c: Client, a: { days?: number; start?: string; end?: string }) {
+export async function performance(c: Client, a: { days?: number; start?: string; end?: string; compare?: Compare }) {
   const r = range(a);
   const [now, prev] = await Promise.all([totals(c.id, r.start, r.end), totals(c.id, r.prevStart, r.prevEnd)]);
   const sources = Object.fromEntries(Object.keys(now).map((s) => {
@@ -223,7 +231,7 @@ export async function calendar(c: Client | null, days = 30) {
 }
 
 // ─── Leads & listings (Business Suite, IndiaMART, Google Business Profile, Merchant Center) ──
-export async function leadResults(c: Client, a: { days?: number; start?: string; end?: string }) {
+export async function leadResults(c: Client, a: { days?: number; start?: string; end?: string; compare?: Compare }) {
   const { crmResults } = await import("./crm-sync");
   const { linksOf } = await import("./client-integrations");
   const has = new Set((await linksOf(c.id)).map((l) => l.provider));
@@ -239,7 +247,7 @@ export async function leadResults(c: Client, a: { days?: number; start?: string;
   };
 }
 
-export async function googleBusiness(c: Client, a: { days?: number; start?: string; end?: string }) {
+export async function googleBusiness(c: Client, a: { days?: number; start?: string; end?: string; compare?: Compare }) {
   const { gbpSummary } = await import("./gbp");
   const { getLink } = await import("./client-integrations");
   const link = await getLink(c.id, "gbp");
@@ -255,7 +263,7 @@ export async function googleBusiness(c: Client, a: { days?: number; start?: stri
   };
 }
 
-export async function merchantCenter(c: Client, a: { days?: number; start?: string; end?: string }) {
+export async function merchantCenter(c: Client, a: { days?: number; start?: string; end?: string; compare?: Compare }) {
   const { merchantSummary, STATUS_LABEL, issueLabel } = await import("./merchant");
   const { getLink } = await import("./client-integrations");
   const link = await getLink(c.id, "merchant");
@@ -271,7 +279,7 @@ export async function merchantCenter(c: Client, a: { days?: number; start?: stri
   };
 }
 
-export async function linkedinPage(c: Client, a: { days?: number; start?: string; end?: string }) {
+export async function linkedinPage(c: Client, a: { days?: number; start?: string; end?: string; compare?: Compare }) {
   const { linkedinSummary } = await import("./linkedin");
   const { getLink } = await import("./client-integrations");
   const link = await getLink(c.id, "linkedin");
@@ -303,7 +311,7 @@ export async function monthCycleStatus(c: Client | null) {
 }
 
 /** Everything done for the client in the range: tasks finished, daily work logged, and what went live through the Hub. */
-export async function workDone(c: Client, a: { days?: number; start?: string; end?: string }) {
+export async function workDone(c: Client, a: { days?: number; start?: string; end?: string; compare?: Compare }) {
   const { allWorkFor } = await import("./report-work");
   // Work logged today counts: without explicit dates the range ends today (India time), not yesterday.
   const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
@@ -333,10 +341,10 @@ export async function needsAttention(c: Client | null, userId: string) {
 const plain = async <T,>(p: Promise<T>) => { try { return await p; } catch (e) { throw e instanceof ToolError ? e : new ToolError(e instanceof Error ? e.message : "The Hub could not read that data."); } };
 
 /** Pages whose Search Console numbers say they need a content refresh, with reasons, suggestions and their queries. */
-export async function refreshPages(c: Client, a: { days?: number; start?: string; end?: string; limit?: number }) {
+export async function refreshPages(c: Client, a: { days?: number; start?: string; end?: string; compare?: Compare; limit?: number }) {
   const { refreshCandidates } = await import("./refresh-candidates");
   const { savedPageAnalysis } = await import("./page-analysis");
-  const r = range({ days: a.days ?? 28, start: a.start, end: a.end });
+  const r = range({ days: a.days ?? 28, start: a.start, end: a.end, compare: a.compare });
   const { items, error, notice } = await plain(refreshCandidates(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }, Math.min(Math.max(a.limit ?? 10, 1), 25)));
   if (error) throw new ToolError(error);
   const saved = await Promise.all(items.map((i) => savedPageAnalysis(c.id, i.page).catch(() => null)));
@@ -358,7 +366,7 @@ export async function pageAnalysis(c: Client, page: string) {
 }
 
 /** Keyword reports (Keyword insights page): position bands, movers, intent, brand split, competing pages, top pages, devices and countries. */
-export async function seoInsightsTool(c: Client, a: { days?: number; start?: string; end?: string }) {
+export async function seoInsightsTool(c: Client, a: { days?: number; start?: string; end?: string; compare?: Compare }) {
   if (!c.gscSiteUrl) throw new ToolError(`${c.name} has no Search Console property connected.`);
   const r = range(a);
   let d: Awaited<ReturnType<typeof seoInsights>>;
@@ -386,5 +394,27 @@ export async function seoCompetitorsTool(c: Client) {
     you: d.client ? { ...d.client, prevShare: d.prevClientShare } : null,
     competitors: d.competitors.slice(0, 15),
     keywordGap: d.gap.slice(0, 25),
+  };
+}
+
+/** Saved keyword research (SEO → Keywords): the searches kept for the client, and one search (latest, or by id) with
+ * its AI keyword plan and the best ideas by opportunity score. Reads only; never starts a new (paid) search. */
+export async function keywordResearchTool(c: Client, a: { id?: string; limit?: number }) {
+  const saved = await listResearch(c.id);
+  const searches = saved.map((x) => ({ id: x.id, createdAt: x.createdAt, seeds: x.seeds, url: x.url, goal: x.goal, source: x.source, hasPlan: !!x.hasStrategy }));
+  const r = await getResearch(c.id, a.id ?? null);
+  if (!r) {
+    if (a.id) throw new ToolError("No saved keyword research with that id for this client. Leave id out for the latest.");
+    return { client: c.name, searches, research: null, note: "No keyword research saved yet. Run one in the Hub under SEO → Keywords." };
+  }
+  const rows = await researchRows(c, r), limit = Math.min(Math.max(a.limit ?? 40, 1), 150), st = r.strategy;
+  const idea = (x: (typeof rows)[number]) => ({ keyword: x.keyword, searches: x.searches, competition: x.competition, highBid: x.highBid, intent: x.intent, commercial: x.commercial, brand: x.brand, brandName: x.brandName, goalFit: x.goalFit, score: x.score, standing: x.standing, position: x.position, clicks: x.clicks, page: x.page, tracked: x.tracked });
+  return {
+    client: c.name, currency: r.currency || c.currency || "INR", searches,
+    research: { id: r.id, createdAt: r.createdAt, seeds: r.seeds, url: r.url, goal: r.goal, source: r.source, ideas: rows.length, link: appLink(`/seo/keywords?client=${c.id}&r=${r.id}`) },
+    plan: st ? { createdAt: st.createdAt, summary: st.summary, quickWins: st.quickWins, gaps: st.gaps, profileMissing: st.profileMissing, skipped: st.skipped.slice(0, 20),
+      clusters: st.clusters.map((k) => ({ name: k.name, priority: k.priority, action: k.action, pageType: k.pageType, page: k.page, pageChosenBy: k.mappedBy ?? null, pagesSplittingIt: k.split ?? [], intent: k.intent, searches: k.searches, why: k.why, keywords: k.keywords })) } : null,
+    note: "score = opportunity (searches, intent, goal fit, how close the client already ranks). position/clicks from Search Console. highBid = top-of-page bid in the currency shown. priority 1 = do first." + (st ? "" : " No AI plan built for this search yet (SEO → Keywords → Plan)."),
+    topIdeas: [...rows].sort((x, y) => y.score - x.score).slice(0, limit).map(idea),
   };
 }
