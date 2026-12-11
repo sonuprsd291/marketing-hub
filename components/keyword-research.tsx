@@ -5,7 +5,7 @@ import { SubmitButton } from "./client-widgets";
 import { Select } from "./select";
 import { KeywordTable } from "./keyword-research-table";
 import { findClient, selectedClientId, one, type SP } from "@/lib/queries";
-import { listResearch, getResearch, researchRows, researchSources, gscOn, aiReady } from "@/lib/keyword-research";
+import { listResearch, getResearch, researchRows, researchSources, gscOn, aiReady, shortGoal } from "@/lib/keyword-research";
 import { spentThisMonth } from "@/lib/keyword-data";
 import { LOCATIONS, LANGUAGES, volumeLabel, usd } from "@/lib/keyword-data-math";
 import { profileProgress, missingProfile } from "@/lib/business-profile";
@@ -32,12 +32,17 @@ export async function KeywordResearchPage({ searchParams }: { searchParams: SP }
   const title = "Keyword research";
   if (!c) return <><PageHeader title={title} description="Goal-led keyword research: the site's real searches plus new keyword ideas, commercial first, with a page for every topic." /><ChooseClient path="/seo/keywords" why="Keyword research is planned around one client's business and goal." /></>;
   const [list, research, src, spent, ai] = await Promise.all([listResearch(c.id), getResearch(c.id, one(sp.r) ?? null), researchSources(c), spentThisMonth(), aiReady()]);
-  const rows = research ? await researchRows(c.id, research) : [];
+  // Older searches saved the full profile goals: show (and match keywords against) the short version. One AI call per distinct goal, then cached.
+  const short = new Map<string, string | null>();
+  for (const g of [research?.goal, ...list.map((s) => s.goal)]) if (g && !short.has(g)) short.set(g, await shortGoal(c, g));
+  if (research?.goal) research.goal = short.get(research.goal) ?? research.goal;
+  for (const s of list) if (s.goal) s.goal = short.get(s.goal) ?? s.goal;
+  const rows = research ? await researchRows(c, research) : [];
   const v = one(sp.view);
   const view = v === "keywords" || v === "pages" ? v : "plan";
   const progress = profileProgress(c.businessProfile), missing = missingProfile(c.businessProfile);
   const gsc = gscOn(c), canRun = src.ready || gsc;
-  const goal = one(sp.goal) ?? research?.goal ?? c.goals?.slice(0, 300) ?? "";
+  const goal = one(sp.goal) ?? research?.goal ?? (await shortGoal(c, c.goals)) ?? "";
   const id = <input type="hidden" name="clientId" value={c.id} />;
   const typedSeeds = one(sp.seeds) ?? "", typedUrl = one(sp.url) ?? "";
 
@@ -58,7 +63,7 @@ export async function KeywordResearchPage({ searchParams }: { searchParams: SP }
           {id}
           <label className="block"><span className="label">Goal</span>
             <input name="goal" className="input" maxLength={300} defaultValue={goal} placeholder="e.g. More bulk-order enquiries for paper cups from Delhi NCR" />
-            <span className="mt-1 block text-xs text-slate-500">Name the product, service, market or customer to grow. Seeds, scoring and the plan all follow it.</span></label>
+            <span className="mt-1 block text-xs text-slate-500">One line: the product, service, market or customer to grow. Long profile goals are shortened by AI; the full goals still guide the plan.</span></label>
           <ul className="grid gap-2 sm:grid-cols-2">{uses.map((u) => <li key={u.label} className="flex gap-2 text-sm">
             <span aria-hidden="true" className={u.ok === true ? "text-emerald-600" : u.ok === "partial" ? "text-amber-600" : "text-slate-300"}>{u.ok === true ? "✓" : u.ok === "partial" ? "!" : "○"}</span>
             <span><span className="font-medium text-slate-800">{u.label}</span> <span className="text-slate-500">· {u.text}</span></span>

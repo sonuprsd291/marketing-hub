@@ -138,7 +138,7 @@ export function trendChange(trend: number[]): number | null {
 }
 
 // ─── Table rows ─────────────────────────────────────────
-export type IdeaRow = Idea & { goalFit: boolean; gsc: GscInfo | null; gscStatus: GscStatus; page: string | null; impressions: number; estimated: boolean; intent: Intent; commercial: boolean; question: boolean; words: number; position: number | null; clicks: number; tracked: boolean; score: number; standing: string; change: number | null };
+export type IdeaRow = Idea & { brand: Brand; brandName: string | null; length: KeywordLength; goalFit: boolean; gsc: GscInfo | null; gscStatus: GscStatus; page: string | null; impressions: number; estimated: boolean; intent: Intent; commercial: boolean; question: boolean; words: number; position: number | null; clicks: number; tracked: boolean; score: number; standing: string; change: number | null };
 
 /** Search Console data for one keyword: full (query × page, from the search) or totals only (older searches). */
 export type GscLike = { position: number; clicks: number; impressions?: number; ctr?: number; page?: string | null; pages?: GscPage[] };
@@ -148,21 +148,23 @@ const asGsc = (g: GscLike | undefined): GscInfo | null => g && g.position > 0 ? 
  * Adds intent, commercial flag, the client's Search Console position, page and status, whether it's tracked and the opportunity score.
  * Keywords with no monthly searches use a floor estimated from Search Console impressions.
  */
-export function ideaRows(ideas: Idea[], gscMap: Map<string, GscLike>, tracked: Set<string>, goal: string[] = []): IdeaRow[] {
+export function ideaRows(ideas: Idea[], gscMap: Map<string, GscLike>, tracked: Set<string>, goal: string[] = [], brands: BrandTerms = NO_BRANDS): IdeaRow[] {
   return ideas.map((i) => {
+    const b = brandOf(i.keyword, brands);
     const intent = keywordIntent(i.keyword), gsc = asGsc(gscMap.get(i.keyword));
     const position = gsc ? Math.round(gsc.position * 10) / 10 : null;
     const commercial = isCommercial({ ...i, intent });
     const est = searchesOrEstimate(i.searches, gsc), goalFit = fitsGoal(i.keyword, goal);
     // Goal-matching keywords get a quarter more: the research is for that goal.
-    const score = Math.min(100, Math.round(opportunityScore({ searches: est, intent, position, commercial }) * (goalFit ? 1.25 : 1)));
-    return { ...i, goalFit, gsc, gscStatus: gscStatus(gsc), page: gsc?.page ?? null, impressions: gsc?.impressions ?? 0, estimated: i.searches === null && est !== null,
+    // Another company's brand: people want that brand, not the client, so half the opportunity.
+    const score = Math.min(100, Math.round(opportunityScore({ searches: est, intent, position, commercial }) * (goalFit ? 1.25 : 1) * (b.brand === "competitor" ? 0.5 : 1)));
+    return { ...i, brand: b.brand, brandName: b.name, length: keywordLength(i.keyword), goalFit, gsc, gscStatus: gscStatus(gsc), page: gsc?.page ?? null, impressions: gsc?.impressions ?? 0, estimated: i.searches === null && est !== null,
       intent, commercial, question: isQuestion(i.keyword), words: i.keyword.split(" ").length, position, clicks: gsc?.clicks ?? 0, tracked: tracked.has(i.keyword),
       score, standing: standing(position).label, change: trendChange(i.trend) };
   });
 }
 
-export type IdeaFilter = { include?: string; exclude?: string; minSearches?: number; maxSearches?: number; intents?: Intent[]; questions?: boolean; commercialOnly?: boolean; goalOnly?: boolean; gscStatuses?: GscStatus[]; mapped?: "yes" | "no"; hideTracked?: boolean; hideTop3?: boolean; minWords?: number };
+export type IdeaFilter = { include?: string; exclude?: string; minSearches?: number; maxSearches?: number; intents?: Intent[]; questions?: boolean; commercialOnly?: boolean; goalOnly?: boolean; gscStatuses?: GscStatus[]; mapped?: "yes" | "no"; hideTracked?: boolean; hideTop3?: boolean; minWords?: number; brands?: Brand[]; lengths?: KeywordLength[] };
 const words = (s: string | undefined) => normKeyword(s ?? "").split(/[\s,]+/).filter(Boolean);
 
 /** Include = every word must appear; exclude = none may. */
@@ -173,7 +175,7 @@ export function filterIdeas(rows: IdeaRow[], f: IdeaFilter): IdeaRow[] {
     && (!f.minSearches || (r.searches ?? 0) >= f.minSearches) && (!f.maxSearches || (r.searches ?? 0) <= f.maxSearches)
     && (!f.intents?.length || f.intents.includes(r.intent)) && (!f.questions || r.question)
     && (!f.commercialOnly || r.commercial) && (!f.goalOnly || r.goalFit) && (!f.gscStatuses?.length || f.gscStatuses.includes(r.gscStatus)) && (!f.mapped || (f.mapped === "yes") === Boolean(r.page)) && (!f.hideTracked || !r.tracked) && (!f.hideTop3 || r.position === null || r.position > 3)
-    && (!f.minWords || r.words >= f.minWords));
+    && (!f.minWords || r.words >= f.minWords) && (!f.brands?.length || f.brands.includes(r.brand)) && (!f.lengths?.length || f.lengths.includes(r.length)));
 }
 
 export type IdeaSort = "score" | "searches" | "keyword" | "position" | "cpc" | "competition" | "impressions";
@@ -205,8 +207,8 @@ const STOP = ["the", "and", "for", "with", "from", "you", "your", "are", "how", 
 /** CSV of the rows shown, ready for a spreadsheet. */
 export function ideasCsv(rows: IdeaRow[], currency: string): string {
   const esc = (v: unknown) => { const s = v === null || v === undefined ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const head = ["Keyword", "Monthly searches", "Intent", "Commercial", "Opportunity", "Your position", "Tracked", "Ad competition", `Low bid (${currency})`, `High bid (${currency})`, "12-month change %"];
-  return [head, ...rows.map((r) => [r.keyword, r.searches, INTENT_LABEL[r.intent], r.commercial ? "yes" : "no", r.score, r.position, r.tracked ? "yes" : "no", r.competition, r.lowBid, r.highBid, r.change === null ? "" : Math.round(r.change * 100)])]
+  const head = ["Keyword", "Monthly searches", "Intent", "Commercial", "Brand", "Opportunity", "Your position", "Tracked", "Ad competition", `Low bid (${currency})`, `High bid (${currency})`, "12-month change %"];
+  return [head, ...rows.map((r) => [r.keyword, r.searches, INTENT_LABEL[r.intent], r.commercial ? "yes" : "no", r.brandName ?? BRAND_LABEL[r.brand], r.score, r.position, r.tracked ? "yes" : "no", r.competition, r.lowBid, r.highBid, r.change === null ? "" : Math.round(r.change * 100)])]
     .map((line) => line.map(esc).join(",")).join("\n");
 }
 
@@ -233,6 +235,8 @@ export type StrategyCluster = {
 export type KeywordStrategy = {
   summary: string; clusters: StrategyCluster[]; quickWins: string[];
   skipped: { keyword: string; why: string }[]; gaps: string[]; profileMissing: string[]; createdAt: string;
+  /** Other companies' brand names the AI spotted in the keywords (older plans have none). */
+  brands?: string[];
 };
 export type AiSeeds = { seeds: { keyword: string; intent: Intent; why: string }[]; note: string };
 
@@ -296,6 +300,7 @@ export function cleanStrategy(raw: unknown, ideas: Idea[], site: string | null, 
   return {
     summary: str(r.summary, 1200), clusters, quickWins: known(r.quickWins, 15).sort((a, b) => Number(money.get(b)) - Number(money.get(a))), skipped,
     gaps: (Array.isArray(r.gaps) ? r.gaps : []).map((g) => str(g, 200)).filter(Boolean).slice(0, 8),
+    brands: [...new Set((Array.isArray(r.brands) ? r.brands : []).map((b) => normKeyword(str(b, 40))).filter((b) => b.length >= 3 && compact(b).length >= 3))].slice(0, 30),
     profileMissing, createdAt: now.toISOString(),
   };
 }
@@ -475,4 +480,83 @@ export function parseFilterText(text: string): Pick<IdeaFilter, "include" | "exc
     exclude: parts.filter((p) => p.startsWith("-") && p.length > 1).map((p) => p.slice(1)).join(" "),
     minSearches: min ? Number(min.slice(0, -1)) : 0,
   };
+}
+
+/** Longest goal the research brief shows in one line. Longer profile goals are shortened (by AI, else by `goalSummary`). */
+export const GOAL_MAX = 90;
+/** A goal needs shortening when it's longer than one line or more than one sentence. */
+export function goalNeedsShort(text: string | null | undefined): boolean {
+  const t = String(text ?? "").trim();
+  return t.length > GOAL_MAX || /[.;!?]\s+\S/.test(t);
+}
+/** Cuts at the last word that fits, without trailing punctuation. */
+function fitLine(t: string, max = GOAL_MAX): string {
+  let s = t.replace(/\s+/g, " ").trim();
+  if (s.length > max) s = s.slice(0, max + 1).replace(/\s+\S*$/, "");
+  s = s.replace(/[\s,;:.!?\-–—]+$/, "");
+  return s ? s[0].toUpperCase() + s.slice(1) : "";
+}
+/** Rule-based short goal when AI is off: drops a leading label ("Primary SEO objective confirmed …:"), keeps the first sentence. */
+export function goalSummary(text: string | null | undefined): string {
+  let t = String(text ?? "").replace(/\s+/g, " ").trim();
+  const colon = t.indexOf(":");
+  if (colon > 0 && colon <= 100 && t.length - colon > 15) t = t.slice(colon + 1).trim();
+  t = t.split(/(?<=[.;!?])\s+/)[0] ?? t;
+  return fitLine(t);
+}
+/** Checks the AI's short goal: a non-empty string, one line, within GOAL_MAX; else the rule-based summary. */
+export function cleanShortGoal(raw: unknown, original: string): string {
+  const g = raw && typeof raw === "object" ? (raw as { goal?: unknown }).goal : raw;
+  const s = typeof g === "string" ? fitLine(g.replace(/^["'“]+|["'”]+$/g, "")) : "";
+  return s.length >= 8 ? s : goalSummary(original);
+}
+
+// ─── Branded / non-branded and keyword length ───
+export type Brand = "own" | "competitor" | "none";
+export const BRAND_LABEL: Record<Brand, string> = { own: "Your brand", competitor: "Other brands", none: "Non-branded" };
+export const BRAND_HELP: Record<Brand, string> = {
+  own: "Contains the client's own brand or domain name: people already looking for them",
+  competitor: "Contains another company's brand (from the profile's competitors, or spotted by the AI): hard to win, so half the opportunity",
+  none: "No brand name: people looking for the product or service, the main way to win new customers",
+};
+export type KeywordLength = "short" | "mid" | "long";
+export const LENGTH_LABEL: Record<KeywordLength, string> = { short: "1–2 words", mid: "3 words", long: "4+ words (long tail)" };
+export const LENGTH_HELP: Record<KeywordLength, string> = { short: "Broad head terms: most searches, hardest to rank", mid: "Middle of the range", long: "Specific searches: fewer, but easier to rank and closer to a decision" };
+export const keywordLength = (k: string): KeywordLength => { const n = k.split(" ").filter(Boolean).length; return n <= 2 ? "short" : n === 3 ? "mid" : "long"; };
+
+export type BrandTerms = { own: string[]; competitors: string[] };
+export const NO_BRANDS: BrandTerms = { own: [], competitors: [] };
+const compact = (s: string) => normKeyword(s).replace(/[^\p{L}\p{N}]+/gu, "");
+const LEGAL = new Set(["pvt", "private", "ltd", "limited", "llp", "llc", "inc", "co", "company", "corp", "corporation", "the", "and", "group", "india", "www", "com", "in", "net", "org"]);
+/** "Gable Top Pak Pvt Ltd" or "https://www.gabletoppak.com/x" → "gable top pak" / "gabletoppak". */
+function brandName(raw: string): string {
+  const t = raw.trim().toLowerCase();
+  const url = /^(https?:\/\/)?(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/.test(t) ? t.replace(/^(https?:\/\/)?(www\.)?/, "").split(/[./]/)[0] : null;
+  return (url ?? normKeyword(t)).split(/[^\p{L}\p{N}]+/u).filter((w) => w && !LEGAL.has(w)).join(" ");
+}
+/** Brand names from free text: "brandA.com, Brand B Pvt Ltd\nbrandc.in" → ["branda", "brand b", "brandc"]. */
+export function brandList(text: string | null | undefined, max = 30): string[] {
+  return [...new Set(String(text ?? "").split(/[,;|\n]+/).map(brandName).filter((b) => compact(b).length >= 3))].slice(0, max);
+}
+/** The client's own brand terms (name and domain) and other brands (profile competitors + the AI's list), own ones never counted as others. */
+export function brandTerms(c: { name: string; website?: string | null; competitors?: string | null }, aiBrands: string[] = []): BrandTerms {
+  // "Demo — Sunrise Botanicals": the whole name, plus each dash/pipe part long enough to be a name on its own (bracketed notes dropped).
+  const name = c.name.replace(/\([^)]*\)/g, " ");
+  const parts = name.split(/\s[—–|:-]\s/).map(brandName).filter((p) => compact(p).length >= 5);
+  const own = [...new Set([brandName(name), ...parts, c.website ? brandName(c.website) : ""].filter((b) => compact(b).length >= 3))];
+  const mine = new Set(own.map(compact));
+  const competitors = [...brandList(c.competitors), ...aiBrands.map(brandName)].filter((b) => compact(b).length >= 3 && !mine.has(compact(b)) && ![...mine].some((m) => m.includes(compact(b))));
+  return { own, competitors: [...new Set(competitors)] };
+}
+/** Whole words match ("dbs" in "dbs agency"); long names match without spaces too ("gabletoppak" in "gable top pak"). */
+function hasBrand(keyword: string, brand: string): boolean {
+  const c = compact(brand);
+  if (c.length >= 5 && compact(keyword).includes(c)) return true;
+  return ` ${keyword} `.includes(` ${normKeyword(brand)} `);
+}
+export function brandOf(keyword: string, b: BrandTerms): { brand: Brand; name: string | null } {
+  const own = b.own.find((x) => hasBrand(keyword, x));
+  if (own) return { brand: "own", name: null };
+  const other = b.competitors.find((x) => hasBrand(keyword, x));
+  return other ? { brand: "competitor", name: other } : { brand: "none", name: null };
 }
