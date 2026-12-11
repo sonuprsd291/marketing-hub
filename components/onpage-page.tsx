@@ -1,3 +1,4 @@
+import { Select } from "@/components/select";
 import Link from "@/components/client-link";
 import { eq } from "drizzle-orm";
 import { db, clients, type SeoChange } from "@/lib/db";
@@ -75,7 +76,7 @@ export async function OnpageChanges({ searchParams }: { searchParams: SP }) {
               <form action={proposeManualChange} className="mt-3 space-y-2">
                 {hid}<input type="hidden" name="back" value={back} />
                 <Field label="Page URL"><input name="url" required className="input" placeholder={client.website ?? "https://"} /></Field>
-                <Field label="What to change"><select name="field" className="input">{(["title", "meta", "h1", "alt", "canonical", "noindex", "og_title", "og_description", "schema", "redirect"] as const).map((f) => <option key={f} value={f}>{FIELDS[f].label}</option>)}</select></Field>
+                <Field label="What to change"><Select name="field" className="input">{(["title", "meta", "h1", "alt", "canonical", "noindex", "og_title", "og_description", "schema", "redirect"] as const).map((f) => <option key={f} value={f}>{FIELDS[f].label}</option>)}</Select></Field>
                 <Field label="New value" hint="For a redirect: the page to send visitors to. For indexing: index or noindex."><textarea name="after" required rows={2} className="input" /></Field>
                 <Field label="Image address (alt text only)"><input name="src" className="input" /></Field>
                 <Field label="Reason"><input name="reason" className="input" /></Field>

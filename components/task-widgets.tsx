@@ -44,9 +44,9 @@ export function StatusSelect({ id, status, back, action }: { id: string; status:
   const allowed = useAllowed("edit_content");
   return <form ref={form} action={action}>
     <input type="hidden" name="id" value={id} /><input type="hidden" name="back" value={back} />
-    <select name="status" defaultValue={status} disabled={!allowed} aria-label="Task status" onChange={() => form.current?.requestSubmit()} className="task-status-select">
+    <Select name="status" defaultValue={status} disabled={!allowed} aria-label="Task status" onChange={() => form.current?.requestSubmit()} className="task-status-select">
       {statusChoices().map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-    </select>
+    </Select>
   </form>;
 }
 

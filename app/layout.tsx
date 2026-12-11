@@ -1,19 +1,6 @@
-import "./article-studio.css";
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
-import "./channel-workspace.css";
-import "./team-access.css";
-import "./settings-workspace.css";
-import "./dbs-brand.css";
-import "./select.css";
-import "./social-insights.css";
-import "./dbs-suite-theme.css";
-import "./ux-polish.css";
-import "./today.css";
-import "./modern.css";
-import "./seo-flow.css";
-import "./mobile.css";
 
 export const metadata: Metadata = {
   title: { default: "Marketing Hub · DBS", template: "%s · Marketing Hub" },

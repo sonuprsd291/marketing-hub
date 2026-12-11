@@ -5,6 +5,7 @@ import { rankTable, suggestKeywords, MAX_KEYWORDS } from "@/lib/rank-tracker";
 import { bucketOf, sparkPath, groupStats, BUCKET_LABEL, type Bucket } from "@/lib/rank-math";
 import { PageHeader, Card, Empty, Flash, Badge } from "./ui";
 import { SubmitButton } from "./client-widgets";
+import { Select } from "./select";
 import { trackKeywords, untrackKeyword, moveKeywords, renameGroup, refreshRanks, toggleSerpTracking, checkLiveNow, updateVolumes } from "@/app/(app)/seo/rank-actions/actions";
 import { count } from "@/lib/format";
 import { requireUser } from "@/lib/auth";
@@ -45,15 +46,13 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
     .sort((a, b) => (a.current ?? 999) - (b.current ?? 999));
   const href = (q: Record<string, string>, g = group) => `/seo/rankings?${new URLSearchParams({ client: c.id, ...(g ? { group: g } : {}), ...q })}`;
   const id = <input type="hidden" name="clientId" value={c.id} />;
-  const groupList = <datalist id="kw-groups">{groups.map((g) => <option key={g} value={g} />)}</datalist>;
-  const groupInput = (label: string) => <label className="flex items-center gap-2 text-sm text-slate-600"><span className="whitespace-nowrap">{label}</span><input name="group" list="kw-groups" maxLength={40} className="input" style={{ width: 220 }} placeholder={groups.length ? `e.g. ${groups[0]}` : "e.g. Bottles (optional)"} defaultValue={group && group !== "_none" ? group : ""} /></label>;
+  const groupInput = (label: string) => <label className="rank-group-field"><span>{label}</span><Select name="group" defaultValue={group && group !== "_none" ? group : ""} allowCustom searchable menuLabel="Keyword group" aria-label={label} searchPlaceholder="Find a group or type a new one" customLabel="New group"><option value="">No group</option>{groups.map((g) => <option key={g} value={g}>{g}</option>)}</Select></label>;
   return <>
     <PageHeader title="Rankings" description={`${c.name} · Daily Google position for the keywords you choose. From Search Console, about 2 days behind; “position” is the 7-day average.`}
       actions={c.gscSiteUrl && rows.length > 0 ? <form action={refreshRanks}>{id}<SubmitButton className="btn" pendingText="Updating…">↻ Update positions</SubmitButton></form> : undefined} />
     <Flash sp={sp} />
     {!c.gscSiteUrl && <div role="note" className="setup-notice"><span><strong>Search Console isn&apos;t connected</strong> for {c.name}, so positions can&apos;t be read.</span><Link href={`/clients/${c.id}/edit#channels`}>Connect it</Link></div>}
 
-    {groupList}
     {groups.length > 0 && <Card title="Keyword groups" padded={false} className="mb-6" actions={group ? <Link href={href({}, "")} className="text-sm text-blue-700">Show all keywords</Link> : undefined}>
       <div className="overflow-x-auto"><table className="rank-table">
         <thead><tr><th>Group</th><th>Keywords</th><th title="Average Search Console position of the keywords in this group that rank">Avg position</th><th>In top 10</th><th>Moved up</th><th>Dropped</th><th>Clicks · 7d</th></tr></thead>

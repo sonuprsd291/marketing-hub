@@ -1,3 +1,4 @@
+import { Select } from "@/components/select";
 import { clientForToken, intakeSubmission } from "@/lib/client-intake";
 import { agencyName, getSetting, SETTING_KEYS } from "@/lib/settings";
 import { PROFILE_FIELDS, type ProfileKey } from "@/lib/business-profile";
@@ -61,7 +62,7 @@ export default async function OnboardPage({ params, searchParams }: { params: Pr
         <div className="grid gap-5 sm:grid-cols-2">
           <Q label="Business / brand name" req><input name="name" required defaultValue={val("name", c.name)} className={input} /></Q>
           <Q label="Website"><input name="website" defaultValue={val("website", c.website)} placeholder="https://yourbrand.com" className={input} /></Q>
-          <Q label="What is your website built on?"><select name="websiteType" defaultValue={val("websiteType", c.websiteType)} className={input}><option value="">Not sure</option>{WEBSITE_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label === "Custom" ? "Custom-built / other" : t.label}</option>)}</select></Q>
+          <Q label="What is your website built on?"><Select name="websiteType" defaultValue={val("websiteType", c.websiteType)} className={input}><option value="">Not sure</option>{WEBSITE_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label === "Custom" ? "Custom-built / other" : t.label}</option>)}</Select></Q>
           <Q label="Industry"><input name="industry" defaultValue={val("industry", c.industry)} placeholder="e.g. Packaging, skincare, education" className={input} /></Q>
           <Q label="Your name" req><input name="contactName" required defaultValue={val("contactName", c.contactName)} className={input} /></Q>
           <Q label="Email for reports" help="Separate several with commas."><input name="contactEmail" defaultValue={val("contactEmail", c.reportEmails)} className={input} /></Q>
