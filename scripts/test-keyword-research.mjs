@@ -6,6 +6,7 @@ import {
   cleanAiSeeds, cleanStrategy, ideasForAi, isCommercial, MAX_SEEDS, MAX_IDEAS,
   gscByQuery, gscQueryPattern, gscExtraQueries, gscStatus, searchesOrEstimate, pageMap, clusterPage,
   goalTerms, fitsGoal, gscSeeds, combineSeeds, parseFilterText,
+  goalNeedsShort, goalSummary, cleanShortGoal, GOAL_MAX, brandList, brandTerms, brandOf, keywordLength,
 } from "../lib/keyword-research-math.ts";
 import { SEO_STAGES, seoLocation } from "../lib/seo-workflow.ts";
 
@@ -325,4 +326,59 @@ test("automatic seeds: Search Console first, then the AI, no near-duplicates, ca
 test("one filter box: words, -exclusions and a minimum", () => {
   assert.deepEqual(parseFilterText("Price  delhi -free -JOBS 100+"), { include: "price delhi", exclude: "free jobs", minSearches: 100 });
   assert.deepEqual(parseFilterText(""), { include: "", exclude: "", minSearches: 0 });
+});
+
+const LONG_GOAL = "Primary SEO objective confirmed by the owner on 11 November 2026: white labelling of finished water products. Water is the primary focus; edible oil is a secondary offering. Do not attract employment seekers.";
+
+test("long goals are shortened to one line; short ones are kept", () => {
+  assert.equal(goalNeedsShort("More bulk paper cup enquiries from Delhi NCR"), false);
+  assert.equal(goalNeedsShort(LONG_GOAL), true);
+  assert.equal(goalNeedsShort("Grow water. Not oil."), true);
+  assert.equal(goalSummary(LONG_GOAL), "White labelling of finished water products");
+  const cut = goalSummary("x".repeat(10) + " " + "word ".repeat(40));
+  assert.ok(cut.length <= GOAL_MAX && !cut.endsWith(" "));
+});
+
+test("the AI's short goal is checked, with the rule-based summary as fallback", () => {
+  assert.equal(cleanShortGoal({ goal: "\"white-label packaged drinking water for businesses.\"" }, LONG_GOAL), "White-label packaged drinking water for businesses");
+  assert.equal(cleanShortGoal({ goal: "" }, LONG_GOAL), "White labelling of finished water products");
+  assert.equal(cleanShortGoal(null, LONG_GOAL), "White labelling of finished water products");
+  assert.ok(cleanShortGoal({ goal: "word ".repeat(50) }, LONG_GOAL).length <= GOAL_MAX);
+});
+
+test("brand names come from names, domains and lists", () => {
+  assert.deepEqual(brandList("bisleri.com, Kinley Pvt Ltd\nhttps://www.aquafina.in/about; "), ["bisleri", "kinley", "aquafina"]);
+  const b = brandTerms({ name: "Gable Top Pak Pvt Ltd", website: "https://www.gabletoppak.com", competitors: "Bisleri, gabletoppak.com" }, ["kinley", "Gable Top Pak"]);
+  assert.deepEqual(b.own, ["gable top pak", "gabletoppak"]);
+  assert.deepEqual(b.competitors, ["bisleri", "kinley"], "own brand is never a competitor");
+  assert.deepEqual(brandTerms({ name: "Demo — Sunrise Botanicals (Delhi)", website: null }).own, ["demo sunrise botanicals", "sunrise botanicals"]);
+});
+
+test("keywords are branded (own or other) or non-branded", () => {
+  const b = { own: ["gable top pak", "gabletoppak"], competitors: ["bisleri", "dbs"] };
+  assert.deepEqual(brandOf("water in gable top pak", b), { brand: "own", name: null });
+  assert.deepEqual(brandOf("gabletoppak price", b), { brand: "own", name: null });
+  assert.deepEqual(brandOf("bisleri packaged water", b), { brand: "competitor", name: "bisleri" });
+  assert.deepEqual(brandOf("dbs agency", b), { brand: "competitor", name: "dbs" });
+  assert.equal(brandOf("dbsx agency", b).brand, "none", "short names match whole words only");
+  assert.equal(brandOf("gable top carton", b).brand, "none", "product words in the brand don't count");
+});
+
+test("keyword length, brand filters and halved opportunity for other brands", () => {
+  assert.deepEqual(["water", "paper bottle", "paper water bottle", "paper water bottle price india"].map(keywordLength), ["short", "short", "mid", "long"]);
+  const b = { own: ["gabletoppak"], competitors: ["bisleri"] };
+  const rows = ideaRows([idea("bisleri water bottle", 5000), idea("paper water bottle", 5000), idea("gabletoppak", 100), idea("custom branded water bottle price", 300)], new Map(), new Set(), [], b);
+  const by = Object.fromEntries(rows.map((r) => [r.keyword, r]));
+  assert.equal(by["bisleri water bottle"].brandName, "bisleri");
+  assert.ok(by["bisleri water bottle"].score < by["paper water bottle"].score);
+  assert.deepEqual(filterIdeas(rows, { brands: ["none"] }).map((r) => r.keyword), ["paper water bottle", "custom branded water bottle price"]);
+  assert.deepEqual(filterIdeas(rows, { brands: ["own", "competitor"] }).length, 2);
+  assert.deepEqual(filterIdeas(rows, { lengths: ["long"] }).map((r) => r.keyword), ["custom branded water bottle price"]);
+  assert.match(ideasCsv(rows, "INR"), /Commercial,Brand,/);
+  assert.match(ideasCsv(rows, "INR"), /bisleri water bottle,5000,[^,]*,[^,]*,bisleri,/);
+});
+
+test("the plan keeps the brands the AI spotted", () => {
+  const s = cleanStrategy({ clusters: [], brands: ["Bisleri", "kinley", "x", "", 5] }, [idea("a", 1)], null);
+  assert.deepEqual(s.brands, ["bisleri", "kinley"]);
 });

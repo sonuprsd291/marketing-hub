@@ -1,6 +1,7 @@
 import "server-only";
 import { and, desc, eq, inArray, notInArray } from "drizzle-orm";
-import { db, keywordResearch, keywordStats, pageStats, rankKeywords, type Client, type KeywordResearch } from "./db";
+import { createHash } from "node:crypto";
+import { db, settings, keywordResearch, keywordStats, pageStats, rankKeywords, type Client, type KeywordResearch } from "./db";
 import { aiJson, brandContext } from "./ai";
 import { getAiProviders, providerReady } from "./service-config";
 import { googleKeywordIdeas, googleAdsCurrency, googleKeywordVolumes, gscQuery } from "./integrations/google";
@@ -12,7 +13,7 @@ import { LANGUAGES, plannerRefused, dataforseoReady, parseVolumes, hostOf } from
 import { normKeyword } from "./rank-math";
 import { missingProfile } from "./business-profile";
 import {
-  ideasFromPlanner, ideasFromDfs, plannerSeed, ideaRows, ideasForAi, cleanStrategy, cleanAiSeeds, gscByQuery, gscQueryPattern, gscExtraQueries, gscSeeds, goalTerms, combineSeeds, searchesOrEstimate, keywordIntent, COMMERCIAL_INTENTS,
+  ideasFromPlanner, ideasFromDfs, plannerSeed, ideaRows, ideasForAi, cleanStrategy, cleanAiSeeds, gscByQuery, gscQueryPattern, gscExtraQueries, gscSeeds, goalTerms, combineSeeds, brandTerms, goalNeedsShort, cleanShortGoal, goalSummary, searchesOrEstimate, keywordIntent, COMMERCIAL_INTENTS,
   IDEAS_PRICE_PER_REQUEST_USD, KEEP_SEARCHES, INTENT_LABEL, PAGE_TYPES, MAX_SEEDS, GSC_DAYS, GSC_LABEL,
   type ResearchInput, type SeedOrigin, type IdeaRow, type KeywordStrategy, type AiSeeds, type Idea, type GscInfo, type GscLike, type GscQueryPageRow,
 } from "./keyword-research-math";
@@ -103,16 +104,19 @@ export async function getResearch(clientId: string, id?: string | null) {
  * Ideas with Search Console data (the search's 90-day snapshot with pages; older searches fall back to the latest
  * per-query totals), tracked flag, intent, goal fit and opportunity score.
  */
-export async function researchRows(clientId: string, research: Pick<KeywordResearch, "ideas" | "gsc" | "goal">): Promise<IdeaRow[]> {
-  const ideas = research.ideas, keys = ideas.map((i) => i.keyword);
+export async function researchRows(c: Client, research: Pick<KeywordResearch, "ideas" | "gsc" | "goal" | "strategy">): Promise<IdeaRow[]> {
+  const clientId = c.id, ideas = research.ideas, keys = ideas.map((i) => i.keyword);
   const [gsc, tracked] = keys.length ? await Promise.all([
     db.select({ query: keywordStats.query, position: keywordStats.position, clicks: keywordStats.clicks }).from(keywordStats).where(and(eq(keywordStats.clientId, clientId), inArray(keywordStats.query, keys))),
     db.select({ k: rankKeywords.keyword }).from(rankKeywords).where(and(eq(rankKeywords.clientId, clientId), inArray(rankKeywords.keyword, keys))),
   ]) : [[], []];
   const g = new Map<string, GscLike>(research.gsc ? Object.entries(research.gsc) : []);
   if (!research.gsc) for (const r of gsc) { const k = normKeyword(r.query), prev = g.get(k); if (!prev || r.clicks > prev.clicks) g.set(k, { position: r.position, clicks: r.clicks }); }
-  return ideaRows(ideas, g, new Set(tracked.map((t) => t.k)), goalTerms(research.goal));
+  return ideaRows(ideas, g, new Set(tracked.map((t) => t.k)), goalTerms(research.goal), researchBrands(c, research));
 }
+/** Own brand (name, website) and other brands (profile competitors, plus brands the AI spotted when it built the plan). */
+export const researchBrands = (c: Client, research: Pick<KeywordResearch, "strategy">) =>
+  brandTerms({ name: c.name, website: c.website, competitors: c.businessProfile?.competitors }, research.strategy?.brands ?? []);
 
 /** The client's profile in a form the AI can plan with, plus what is missing from it. */
 function businessBrief(c: Client, goal: string | null) {
@@ -162,16 +166,16 @@ List the seeds commercial first. Return JSON {"seeds":[{"keyword":"...","intent"
  */
 export async function buildStrategy(c: Client, research: KeywordResearch): Promise<KeywordStrategy> {
   const brief = businessBrief(c, research.goal);
-  const rows = ideasForAi(await researchRows(c.id, research));
+  const rows = ideasForAi(await researchRows(c, research));
   if (!rows.length) throw new Error("This search has no keywords with search volume to plan with. Try broader seeds.");
   const path = (u: string | null) => u ? u.replace(/^https?:\/\/[^/]+/, "") || "/" : "-";
-  const list = rows.map((r) => `${r.keyword} | ${r.searches ?? (r.estimated ? `~${searchesOrEstimate(null, r.gsc)}` : "?")} | ${r.intent} | ${r.commercial ? "commercial" : "informational"} | ${r.goalFit ? "goal" : "-"} | ${r.position ?? "-"} | ${path(r.page)} | ${GSC_LABEL[r.gscStatus]}${r.tracked ? " | tracked" : ""}`).join("\n");
+  const list = rows.map((r) => `${r.keyword} | ${r.searches ?? (r.estimated ? `~${searchesOrEstimate(null, r.gsc)}` : "?")} | ${r.intent} | ${r.commercial ? "commercial" : "informational"} | ${r.goalFit ? "goal" : "-"} | ${r.brand === "own" ? "own" : r.brand === "competitor" ? `other: ${r.brandName}` : "-"} | ${r.position ?? "-"} | ${path(r.page)} | ${GSC_LABEL[r.gscStatus]}${r.tracked ? " | tracked" : ""}`).join("\n");
   const pages = await db.select({ page: pageStats.page, clicks: pageStats.clicks, impressions: pageStats.impressions }).from(pageStats).where(eq(pageStats.clientId, c.id)).orderBy(desc(pageStats.impressions)).limit(50);
   const raw = await aiJson<unknown>(
     `You are a senior SEO strategist. Turn keyword research into a practical plan for this business. COMMERCIAL KEYWORDS ARE THE PRIORITY: the plan exists to bring enquiries and sales, so pages for buying, local and comparing searches come first, and informational content only supports them. Use ONLY keywords from the list, spelled exactly as given; never invent keywords or numbers.
 Steps: 1) Drop keywords the business can't serve (wrong product, market, competitor brand, job seekers, free/DIY when they sell a service) into "skipped" with a short reason. 2) Group the rest into topic clusters by search intent (${INTENTS}): one cluster = one page that should rank for all its keywords, and keywords with different intent never share a cluster. 3) Map each cluster to a page type (${PAGE_TYPES.join(", ")}): buy → service/product/category page, local → location page, compare → comparison page, learn → article or faq. PAGE MAPPING FROM SEARCH CONSOLE: each keyword shows the client's page Google already ranks for it. If a cluster's keywords already rank with one page, set "page" to that full URL (improve it, don't create a duplicate); pick from the site's pages list when one clearly fits; otherwise leave it empty (a new page). Never put keywords of different intent on one page. Keywords marked "Split across pages" need one chosen page: say which in "why". 4) Priority 1 = do this month: ONLY commercial clusters (buy, local, compare, or keywords marked commercial) that serve the goal (keywords marked "goal" first) and the main conversion action. 2 = next (remaining commercial clusters, and at most 2 articles that directly feed a priority-1 page). 3 = later (other informational topics). List clusters commercial first. 5) quickWins = commercial keywords at position 4-20 worth pushing now (informational ones only if there are no commercial ones). 6) gaps = up to 5 short notes on what's missing (topics the business sells with no keywords here, or profile fields that would sharpen the plan).
-Return JSON {"summary":"3-4 plain sentences: the strategy and why it fits the goal","clusters":[{"name":"short topic name","intent":"buy|local|compare|learn|general","pageType":"...","page":"","priority":1,"why":"one sentence","keywords":["..."]}],"quickWins":["..."],"skipped":[{"keyword":"...","why":"..."}],"gaps":["..."]}. At most 15 clusters, most valuable first.`,
-    `${brief.text}\n\nResearch seeds: ${research.seeds.join(", ") || "-"}${research.url ? `\nResearch page: ${research.url}` : ""}\n\nKeywords, commercial first (keyword | monthly searches, ~ = estimated from Search Console impressions | rule-based intent | commercial? | matches goal? | client's Google position | client's ranking page | Search Console status | tracked):\n${list}\n\nThe site's pages in Search Console (path | clicks | impressions):\n${pages.map((p) => `${p.page} | ${p.clicks} | ${p.impressions}`).join("\n") || "none"}`,
+Return JSON {"summary":"3-4 plain sentences: the strategy and why it fits the goal","clusters":[{"name":"short topic name","intent":"buy|local|compare|learn|general","pageType":"...","page":"","priority":1,"why":"one sentence","keywords":["..."]}],"quickWins":["..."],"skipped":[{"keyword":"...","why":"..."}],"gaps":["..."],"brands":["..."]}. brands = names of OTHER companies' brands that appear in the keywords (competitors, big consumer brands, marketplaces), lowercase, not the client's own brand; empty if none. At most 15 clusters, most valuable first.`,
+    `${brief.text}\n\nResearch seeds: ${research.seeds.join(", ") || "-"}${research.url ? `\nResearch page: ${research.url}` : ""}\n\nKeywords, commercial first (keyword | monthly searches, ~ = estimated from Search Console impressions | rule-based intent | commercial? | matches goal? | brand (own / other: name) | client's Google position | client's ranking page | Search Console status | tracked):\n${list}\n\nThe site's pages in Search Console (path | clicks | impressions):\n${pages.map((p) => `${p.page} | ${p.clicks} | ${p.impressions}`).join("\n") || "none"}`,
     6000, { timeoutMs: 180000 },
   );
   const strategy = cleanStrategy(raw, research.ideas, c.website, brief.missing, new Date(), new Map(Object.entries(research.gsc ?? {})));
@@ -193,9 +197,30 @@ export async function aiReady() {
  * 3. The plan: commercial pages first, each mapped to the page that already ranks or a new one.
  * Steps 1 and 3 fall back gracefully; the notes say what was skipped and why.
  */
+/**
+ * A long goal (e.g. the profile's full marketing goals) as one crisp line for the research: what to grow, for whom, where.
+ * AI writes it once per goal text (cached in settings); rule-based summary when AI is off or fails. The full profile goals
+ * still reach every AI prompt through the business brief, so exclusions and secondary lines aren't lost.
+ */
+export async function shortGoal(c: Client, text: string | null | undefined): Promise<string | null> {
+  const t = String(text ?? "").trim();
+  if (!t) return null;
+  if (!goalNeedsShort(t)) return t;
+  const key = `kw-goal:${createHash("sha256").update(t).digest("hex").slice(0, 24)}`;
+  const [hit] = await db.select({ value: settings.value }).from(settings).where(eq(settings.key, key)).catch(() => []);
+  if (hit?.value) return hit.value;
+  if (!(await aiReady())) return goalSummary(t);
+  const goal = await aiJson<{ goal?: string }>(
+    `You turn a client's marketing goals into ONE short keyword-research goal for an SEO tool's goal field. Say what to grow, for which customers and where (if a market is named): the main product or service only. At most 12 words and 80 characters, plain English, no dates, no who-confirmed-it, no "do not" clauses, no secondary offerings, no full stop. Example: "White-label packaged drinking water for businesses". Return JSON {"goal":"..."}.`,
+    `Business: ${c.name}${c.industry ? ` (${c.industry})` : ""}\nGoals: ${t}`, 200, { timeoutMs: 20000 },
+  ).then((r) => cleanShortGoal(r, t)).catch(() => goalSummary(t));
+  await db.insert(settings).values({ key, value: goal }).onConflictDoUpdate({ target: settings.key, set: { value: goal } }).catch(() => {});
+  return goal;
+}
+
 export async function researchFor(c: Client, o: { goal: string | null; seeds: string[]; url: string | null; userId: string | null; locationCode?: number; languageCode?: string }) {
   const notes: string[] = [];
-  const goal = o.goal || c.goals?.slice(0, 300) || null;
+  const goal = await shortGoal(c, o.goal || c.goals);
   const ai = await aiReady();
   let seeds = o.seeds, seedOrigin: Record<string, SeedOrigin> = Object.fromEntries(seeds.map((k) => [k, "you" as const]));
   if (!seeds.length && !o.url) {

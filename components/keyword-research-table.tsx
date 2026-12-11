@@ -7,10 +7,13 @@ import { trackResearchKeywords, planArticle } from "@/app/(app)/seo/keyword-acti
 import { volumeLabel } from "@/lib/keyword-data-math";
 import {
   filterIdeas, sortIdeas, topicWords, ideasCsv, articleTitle, cpcOf, parseFilterText, searchesOrEstimate, GSC_DAYS,
-  INTENT_LABEL, INTENT_HELP, GSC_LABEL, GSC_HELP, type IdeaRow, type IdeaSort, type Intent, type GscStatus,
+  INTENT_LABEL, INTENT_HELP, GSC_LABEL, GSC_HELP, BRAND_LABEL, BRAND_HELP, LENGTH_LABEL, LENGTH_HELP,
+  type IdeaRow, type IdeaSort, type Intent, type GscStatus, type Brand, type KeywordLength,
 } from "@/lib/keyword-research-math";
 
 const INTENTS: Intent[] = ["buy", "local", "compare", "learn", "general"];
+const BRANDS: Brand[] = ["none", "own", "competitor"];
+const LENGTHS: KeywordLength[] = ["short", "mid", "long"];
 const STATUSES: GscStatus[] = ["quick_win", "low_ctr", "split", "winning", "low", "none"];
 const TONE: Record<Intent, "green" | "blue" | "indigo" | "amber" | "gray"> = { buy: "green", local: "blue", compare: "indigo", learn: "amber", general: "gray" };
 const GSC_TONE: Record<GscStatus, "green" | "blue" | "amber" | "red" | "gray" | "indigo"> = { winning: "green", quick_win: "blue", low_ctr: "amber", split: "red", low: "gray", showing: "gray", none: "gray" };
@@ -28,11 +31,12 @@ function Spark({ trend }: { trend: number[] }) {
 export function KeywordTable({ rows, clientId, researchId, seeds, currency, goal }: { rows: IdeaRow[]; clientId: string; researchId: string; seeds: string[]; currency: string; goal: boolean }) {
   const canEdit = useAllowed("edit_content");
   const [text, setText] = useState(""), [intents, setIntents] = useState<Intent[]>([]), [statuses, setStatuses] = useState<GscStatus[]>([]), [goalOnly, setGoalOnly] = useState(false), [commercialOnly, setCommercialOnly] = useState(false);
+  const [brands, setBrands] = useState<Brand[]>([]), [lengths, setLengths] = useState<KeywordLength[]>([]), [questions, setQuestions] = useState(false);
   const [sort, setSort] = useState<{ by: IdeaSort; desc: boolean }>({ by: "score", desc: true });
   const [shown, setShown] = useState(PAGE), [picked, setPicked] = useState<Set<string>>(new Set());
   const hasGsc = rows.some((r) => r.gsc);
   const topics = useMemo(() => topicWords(rows, seeds), [rows, seeds]);
-  const list = useMemo(() => sortIdeas(filterIdeas(rows, { ...parseFilterText(text), intents, gscStatuses: statuses, goalOnly, commercialOnly }), sort.by, sort.desc, true), [rows, text, intents, statuses, goalOnly, commercialOnly, sort]);
+  const list = useMemo(() => sortIdeas(filterIdeas(rows, { ...parseFilterText(text), intents, gscStatuses: statuses, goalOnly, commercialOnly, brands, lengths, questions }), sort.by, sort.desc, true), [rows, text, intents, statuses, goalOnly, commercialOnly, brands, lengths, questions, sort]);
   const chosen = rows.filter((r) => picked.has(r.keyword));
   const toggle = <T,>(set: (f: (x: T[]) => T[]) => void, v: T) => { set((x) => x.includes(v) ? x.filter((y) => y !== v) : [...x, v]); setShown(PAGE); };
   const chip = (on: boolean, label: React.ReactNode, onClick: () => void, title?: string, count?: number) => <button type="button" title={title} aria-pressed={on} onClick={onClick} className={`rounded-full border px-2.5 py-0.5 text-xs ${on ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 text-slate-600 hover:border-slate-300"}`}>{label}{count !== undefined && <span className="ml-1 opacity-60">{count}</span>}</button>;
@@ -57,6 +61,13 @@ export function KeywordTable({ rows, clientId, researchId, seeds, currency, goal
         {chip(commercialOnly, "All commercial", () => { setCommercialOnly((x) => !x); setShown(PAGE); }, "Buying, local and comparing searches, plus keywords advertisers pay for", count((r) => r.commercial))}
         {INTENTS.map((i) => <span key={i}>{chip(intents.includes(i), INTENT_LABEL[i], () => toggle(setIntents, i), INTENT_HELP[i], count((r) => r.intent === i))}</span>)}
         {goal && <span className="ml-2">{chip(goalOnly, "Matches the goal", () => { setGoalOnly((x) => !x); setShown(PAGE); }, "Contains a word from the research goal", count((r) => r.goalFit))}</span>}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="mr-1 w-24 text-xs font-medium text-slate-500">Keyword</span>
+        {BRANDS.map((b) => <span key={b}>{chip(brands.includes(b), BRAND_LABEL[b], () => toggle(setBrands, b), BRAND_HELP[b], count((r) => r.brand === b))}</span>)}
+        <span className="mx-1 h-4 w-px bg-slate-200" aria-hidden="true" />
+        {LENGTHS.map((l) => <span key={l}>{chip(lengths.includes(l), LENGTH_LABEL[l], () => toggle(setLengths, l), LENGTH_HELP[l], count((r) => r.length === l))}</span>)}
+        {chip(questions, "Questions", () => { setQuestions((x) => !x); setShown(PAGE); }, "How, what, why, which…: good for FAQs and articles", count((r) => r.question))}
       </div>
       {hasGsc && <div className="flex flex-wrap items-center gap-1.5">
         <span className="mr-1 w-24 text-xs font-medium text-slate-500">Search Console</span>
@@ -87,7 +98,7 @@ export function KeywordTable({ rows, clientId, researchId, seeds, currency, goal
         <th className="text-left">Intent</th>
         {head("searches", "Searches / mo", true, "Google Ads monthly searches; ~ = estimated from Search Console impressions")}
         <th className="text-right" title="Last 12 months">Trend</th>
-        {head("score", "Opportunity", true, "0–100: searches × commercial intent × goal fit × how close the site is to the top 3")}
+        {head("score", "Opportunity", true, "0–100: searches × commercial intent × goal fit × how close the site is to the top 3; halved for other companies' brands")}
         {hasGsc && head("position", "Position", true, `Search Console average position, last ${GSC_DAYS} days`)}
         {hasGsc && <th className="text-left">Your page · status</th>}
         {head("cpc", `Bid ${currency ? `(${currency})` : ""}`, true, "Top-of-page bid: what advertisers pay for the click, a sign of commercial value")}
@@ -96,6 +107,8 @@ export function KeywordTable({ rows, clientId, researchId, seeds, currency, goal
         <td><input type="checkbox" aria-label={`Tick ${r.keyword}`} checked={picked.has(r.keyword)} onChange={() => setPicked((p) => { const n = new Set(p); if (n.has(r.keyword)) n.delete(r.keyword); else n.add(r.keyword); return n; })} /></td>
         <td className="font-medium text-slate-800">{r.keyword}
           {r.goalFit && <span className="ml-1.5 text-xs font-normal text-blue-700" title="Matches the research goal">● goal</span>}
+          {r.brand === "own" && <span className="ml-1.5" title={BRAND_HELP.own}><Badge tone="indigo">Your brand</Badge></span>}
+          {r.brand === "competitor" && <span className="ml-1.5" title={BRAND_HELP.competitor}><Badge tone="gray">Brand: {r.brandName}</Badge></span>}
           {r.tracked && <span className="ml-1.5"><Badge tone="blue">Tracked</Badge></span>}</td>
         <td className="whitespace-nowrap"><Badge tone={TONE[r.intent]}>{INTENT_LABEL[r.intent]}</Badge>{r.commercial && !["buy", "local", "compare"].includes(r.intent) && <span className="ml-1" title="Advertisers pay for this click, so it counts as commercial"><Badge tone="green">Commercial</Badge></span>}</td>
         <td className="text-right tabular-nums">{r.estimated ? <span title="Estimated from Search Console impressions" className="text-slate-500">~{volumeLabel(searchesOrEstimate(null, r.gsc))}</span> : volumeLabel(r.searches)}</td>
