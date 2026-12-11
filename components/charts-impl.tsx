@@ -16,7 +16,7 @@ import {
   Legend,
 } from "recharts";
 
-export type Series = { key: string; label: string; color: string; type?: "line" | "bar"; axis?: "left" | "right" };
+export type Series = { key: string; label: string; color: string; type?: "line" | "bar"; axis?: "left" | "right"; dashed?: boolean };
 
 export function TrendChart({ data, series, height = 260 }: { data: Record<string, number | string | null>[]; series: Series[]; height?: number }) {
   const reduceMotion = useSyncExternalStore(subscribeMotion, () => window.matchMedia("(prefers-reduced-motion: reduce)").matches, () => true);
@@ -37,7 +37,7 @@ export function TrendChart({ data, series, height = 260 }: { data: Record<string
             s.type === "bar" ? (
               <Bar isAnimationActive={!reduceMotion} animationDuration={300} key={s.key} yAxisId={s.axis ?? "left"} dataKey={s.key} name={s.label} fill={s.color} radius={[3, 3, 0, 0]} maxBarSize={18} />
             ) : (
-              <Line isAnimationActive={!reduceMotion} animationDuration={300} key={s.key} yAxisId={s.axis ?? "left"} type="monotone" dataKey={s.key} name={s.label} stroke={s.color} strokeWidth={2.5} dot={false} />
+              <Line isAnimationActive={!reduceMotion} animationDuration={300} key={s.key} yAxisId={s.axis ?? "left"} type="monotone" dataKey={s.key} name={s.label} stroke={s.color} strokeWidth={s.dashed ? 1.75 : 2.5} strokeDasharray={s.dashed ? "5 4" : undefined} dot={false} connectNulls />
             ),
           )}
         </ComposedChart>

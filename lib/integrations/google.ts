@@ -2,6 +2,7 @@ import { getGoogleConfig } from "../google-config";
 import { getIntegration, saveIntegration } from "../settings";
 import { jsonFetch } from "./http";
 import type { PlannerResult } from "../keyword-data-math";
+import type { PlannerIdea } from "../keyword-research-math";
 
 const SCOPES = [
   "openid",
@@ -318,4 +319,22 @@ export async function googleKeywordVolumes(customerId: string, keywords: string[
     { method: "POST", headers, json: { keywords, geoTargetConstants: [`geoTargetConstants/${geoTarget}`], language: `languageConstants/${languageId}`, keywordPlanNetwork: "GOOGLE_SEARCH", includeAdultKeywords: false }, signal: AbortSignal.timeout(60000) },
   );
   return r.results ?? [];
+}
+
+/** Keyword Planner ideas from seed keywords and/or a page (free with Basic or Standard API access). One page of up to 1,000 ideas. */
+export async function googleKeywordIdeas(customerId: string, seed: Record<string, unknown>, geoTarget: number, languageId: number): Promise<PlannerIdea[]> {
+  const config = await getGoogleConfig();
+  const headers: Record<string, string> = { Authorization: `Bearer ${await googleAccessToken()}` };
+  if (config.loginCustomerId) headers["login-customer-id"] = config.loginCustomerId.replace(/-/g, "");
+  const r = await jsonFetch<{ results?: PlannerIdea[] }>(
+    "google-ads-keyword-planner", `https://googleads.googleapis.com/${ADS_VERSION()}/customers/${customerId.replace(/-/g, "")}:generateKeywordIdeas`,
+    { method: "POST", headers, json: { ...seed, geoTargetConstants: [`geoTargetConstants/${geoTarget}`], language: `languageConstants/${languageId}`, keywordPlanNetwork: "GOOGLE_SEARCH", includeAdultKeywords: false, pageSize: 1000 }, signal: AbortSignal.timeout(90000) },
+  );
+  return r.results ?? [];
+}
+
+/** The Google Ads account's currency (for bid columns); empty when it can't be read. */
+export async function googleAdsCurrency(customerId: string): Promise<string> {
+  const rows = await googleAdsSearch(customerId, "SELECT customer.currency_code FROM customer LIMIT 1").catch(() => []);
+  return String(rows[0]?.customer?.currencyCode ?? "");
 }
