@@ -1965,3 +1965,97 @@ a.stat-card:hover{border-color:color-mix(in srgb,var(--tone) 40%,var(--line))}
   .mobile-tab[aria-current=page] .mobile-tab-icon{background:var(--tone-soft)}
   .channel-tab[aria-current=page]{background:var(--tone);color:#fff}
 }
+
+/* ─── DBS Easy Suite look ────────────────────────────────
+   Same family as DBS Easy Business Suite: navy sidebar, cool grey page with a faint blue glow,
+   white cards with soft depth that lift when clickable, gradient blue buttons, bold Jakarta titles. */
+:root{
+  --sheet:#f7f8fb;--canvas:#f7f8fb;--surface-2:#f0f2f7;--hover:#eef2f8;
+  --ink:#0f172a;--ink-2:#334155;--muted:#5f6b85;--faint:#94a0b8;
+  --line:#e8ebf2;--line-soft:#eff1f6;--line-strong:#dfe4ee;
+  --accent-soft:#eef3fd;--accent-line:#c9d9fb;
+  --r-lg:16px;
+  --shadow-1:0 1px 2px rgb(16 24 40 / .04),0 4px 16px -8px rgb(16 24 40 / .08);
+  --shadow-2:0 16px 32px -12px rgb(30 64 175 / .18),0 4px 10px -4px rgb(16 24 40 / .08);
+  --navy:#0b1b3a;--navy-top:#0d2149;
+}
+body{background:var(--sheet)}
+
+/* Shell: navy sidebar flush to the left, the page on cool grey (no inset sheet) */
+.hub-workspace{margin:0 0 0 var(--side-w);min-height:100dvh;background:var(--sheet) var(--page-glow) no-repeat;border:0;border-radius:0;box-shadow:none}
+.hub-topbar{border-radius:0;background:rgb(247 248 251 / .85)}
+.workspace-bar{background:rgb(247 248 251 / .9)}
+@media (max-width:1023px){.hub-workspace{margin:0}}
+
+/* Navy sidebar: everything inside reads on dark */
+.hub-sidebar{
+  --ink:#fff;--ink-2:#b4c0da;--muted:#9aa8c7;--faint:#7d8cad;
+  --hover:rgb(255 255 255 / .07);--surface:rgb(255 255 255 / .08);
+  --line:rgb(255 255 255 / .08);--line-strong:rgb(255 255 255 / .14);--shadow-1:none;
+  background:linear-gradient(180deg,var(--navy-top) 0%,var(--navy) 55%);color:var(--ink-2);
+  scrollbar-color:rgb(255 255 255 / .16) transparent;
+}
+.hub-sidebar .sidebar-brand{border-bottom:1px solid var(--line);margin:0 -12px 14px;padding:2px 20px 16px}
+.hub-sidebar .brand-title span{background:rgb(255 255 255 / .08);border-color:var(--line-strong);color:#cdd6ea}
+.hub-sidebar .brand-agency{color:var(--muted)}
+.hub-sidebar .client-switcher label{color:var(--faint)}
+.hub-sidebar .nav-group-label{color:rgb(154 168 199 / .7)}
+/* Icons keep their area colour, lifted so they read on navy */
+.hub-sidebar .nav-item svg,.hub-sidebar .channel-nav>summary svg:first-child{color:color-mix(in srgb,var(--tone) 55%,#fff)}
+.hub-sidebar .nav-item:not([aria-current=page]):hover,.hub-sidebar .channel-nav>summary:hover{background:var(--hover);color:#fff!important}
+/* Active page: blue wash, white text, the Suite's glowing edge */
+.hub-sidebar .nav-item[aria-current=page]{background:rgb(59 130 246 / .22);color:#fff!important;box-shadow:none}
+.hub-sidebar .nav-item[aria-current=page] svg{color:#fff}
+.hub-sidebar .nav-item[aria-current=page]::before{display:block;content:"";position:absolute;left:-12px;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:linear-gradient(180deg,#60a5fa,#3b82f6);box-shadow:0 0 12px rgb(96 165 250 / .7)}
+.hub-sidebar .channel-nav.channel-active>summary{color:#fff!important}
+.hub-sidebar .channel-nav.channel-active>summary svg:first-child{color:color-mix(in srgb,var(--tone) 55%,#fff)}
+.hub-sidebar .channel-submenu a{color:var(--muted)!important}
+.hub-sidebar .channel-submenu a:hover{background:var(--hover);color:#fff!important}
+.hub-sidebar .channel-nav .channel-submenu a[aria-current=page]{background:rgb(59 130 246 / .22);color:#fff!important}
+.hub-sidebar .channel-nav .channel-submenu a[aria-current=page] .submenu-dot{background:color-mix(in srgb,var(--tone) 55%,#fff)}
+.hub-sidebar .nav-item span:last-child:not(.flex-1){background:rgb(255 255 255 / .14);color:#fff}
+.hub-sidebar .nav-item span.bg-amber-400{background:#f59e0b;color:#1f1300}
+.hub-sidebar .nav-item span.bg-rose-500{background:#ef4444;color:#fff}
+.hub-sidebar .sidebar-add{background:rgb(255 255 255 / .06);color:#dbe3f4;border-color:var(--line-strong)}
+.hub-sidebar .sidebar-add:hover{background:rgb(255 255 255 / .12);color:#fff}
+.hub-sidebar .account-avatar{background:linear-gradient(135deg,#3b82f6,#7c3aed);color:#fff}
+.hub-sidebar .client-switcher .dbs-select-trigger{background:rgb(255 255 255 / .08);border-color:var(--line-strong);color:#fff}
+.hub-sidebar .client-switcher .dbs-select-trigger:hover{background:rgb(255 255 255 / .12);border-color:rgb(255 255 255 / .22)}
+.hub-sidebar .client-switcher .dbs-select-trigger[aria-expanded=true]{border-color:#3b82f6;box-shadow:0 0 0 3px rgb(59 130 246 / .3)}
+.hub-sidebar .client-switcher .dbs-select-chevron{color:var(--muted)}
+.hub-sidebar :focus-visible{outline-color:#60a5fa}
+
+/* Titles: Jakarta, heavy and tight, as in the Suite */
+.hub-main h1,.page-heading h1{font-family:var(--font-heading);font-weight:800;letter-spacing:-.025em}
+.hub-main h2,.hub-main h3{font-family:var(--font-heading);letter-spacing:-.01em}
+
+/* Cards: white, hairline border, soft depth; clickable ones lift */
+.hub-card,.portfolio-card,.rule-card,.date-toolbar,.this-week,.workflow-summary,.task-add,.stat-card,.stat-card:nth-child(n),.skeleton-card{border-color:color-mix(in oklab,var(--line) 85%,transparent);box-shadow:var(--shadow-1)}
+.stat-card,.stat-card:nth-child(n){border-radius:20px}
+@media (hover:hover){a.hub-card:hover,.portfolio-card:hover,a.stat-card:hover{transform:translateY(-2px);box-shadow:var(--shadow-2)}}
+
+/* Primary buttons: gentle gradient, glow on hover */
+.btn-primary,.btn.btn-primary{background:linear-gradient(180deg,#3b82f6 0%,#2563eb 100%);border-color:#2563eb;box-shadow:0 1px 2px rgb(37 99 235 / .3),inset 0 1px 0 rgb(255 255 255 / .14)}
+@media (hover:hover){.btn-primary:hover:not(:disabled),.btn.btn-primary:hover:not(:disabled){background:linear-gradient(180deg,#2f74ec 0%,#1d4ed8 100%);box-shadow:0 6px 16px -6px rgb(37 99 235 / .65),inset 0 1px 0 rgb(255 255 255 / .14)}}
+input[type=checkbox],input[type=radio]{accent-color:#2563eb}
+
+/* Key figures: Suite-style coloured chip instead of a dot */
+.stat-label::before{width:28px;height:28px;border-radius:10px;background:var(--tone-soft);box-shadow:none;
+  -webkit-mask:none;background-image:radial-gradient(circle at 50% 50%,var(--tone) 0 4px,transparent 4.5px)}
+.stat-card,.stat-card:nth-child(n){background:var(--surface)}
+
+/* Phones: blurred bottom bar, Suite blue for the open tab, and a small pop on its icon */
+@media (max-width:1023px){
+  .mobile-tabbar{background:color-mix(in oklab,var(--sheet) 92%,transparent);backdrop-filter:saturate(1.6) blur(16px);border-top-color:var(--line);box-shadow:none}
+  .mobile-tab[aria-current=page] .mobile-tab-icon svg{animation:tab-pop .38s var(--ease-out)}
+  .hub-sidebar{box-shadow:0 20px 60px rgb(2 8 23 / .45)}
+}
+@keyframes tab-pop{0%{transform:scale(.82)}60%{transform:scale(1.1)}100%{transform:none}}
+@media print{.hub-workspace{margin:0;background:#fff}}
+/* Phones: period and comparison pickers each take a half row, their date buttons wrap under them */
+@media (max-width:639px){
+  .date-controls{flex-wrap:wrap}
+  .date-controls>.dbs-select{flex:1 1 calc(50% - 4px);min-width:0;width:auto}
+  .date-controls>.custom-date-panel,.date-controls>details{flex:1 1 calc(50% - 4px)}
+  .date-controls>.custom-date-panel>summary,.date-controls>details>summary{justify-content:center}
+}
