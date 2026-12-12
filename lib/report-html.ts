@@ -218,7 +218,7 @@ function businessBlocks(d: ReportData) {
   }
 
   const cards = headlineCards(d, cur, ecommerce);
-  const cardsHtml = cards.length ? `<table width="100%" cellpadding="0" cellspacing="8" style="margin:18px -4px 4px"><tr>${cards.map((c) => `<td width="${Math.floor(100 / cards.length)}%" valign="top" style="background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;padding:12px 14px"><div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.04em">${esc(c.label)}</div><div style="font-size:22px;font-weight:700;color:#111827;margin:4px 0">${c.value}</div><div style="font-size:12px">${c.delta}</div></td>`).join("")}</tr></table>` : "";
+  const cardsHtml = cards.length ? `<table class="kpi-cards" width="100%" cellpadding="0" cellspacing="8" style="margin:18px -4px 4px"><tr>${cards.map((c) => `<td width="${Math.floor(100 / cards.length)}%" valign="top" style="background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;padding:12px 14px"><div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.04em">${esc(c.label)}</div><div style="font-size:22px;font-weight:700;color:#111827;margin:4px 0">${c.value}</div><div style="font-size:12px">${c.delta}</div></td>`).join("")}</tr></table>` : "";
   const noDataHtml = noData.length ? `<p style="margin:22px 0 0;font-size:12px;color:#9ca3af">No data available this period: ${noData.map(esc).join(", ")}.</p>` : "";
   return { cardsHtml, sectionsHtml: sections.join("\n"), noDataHtml };
 }
@@ -241,7 +241,7 @@ export function renderReportHtml(opts: {
   }).join("\n") : "";
   const subtitle = many ? `${many.length} businesses · ${many.map((b) => esc(b.name)).join(" · ")}` : "";
   const glossary = `<p style="margin:24px 0 0;padding:12px 14px;background:#f9fafb;border-radius:8px;font-size:12px;color:#6b7280;line-height:1.5"><strong style="color:#374151">Plain-English guide.</strong> An <em>enquiry</em> is a lead or conversion. <em>Click-through rate</em> is the share of people who clicked after seeing something. <em>Return on ad spend</em> is revenue earned for each 1 spent on ads. Green arrows mean the change helps you, red means it needs attention. Figures compare with the previous period shown at the top.</p>`;
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(opts.clientName)} report</title><style>*{-webkit-print-color-adjust:exact;print-color-adjust:exact}@media print{body{background:#fff!important}tr{page-break-inside:avoid}h2{page-break-after:avoid}}</style></head>
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(opts.clientName)} report</title><style>*{-webkit-print-color-adjust:exact;print-color-adjust:exact}@media print{body{background:#fff!important}tr{page-break-inside:avoid}h2{page-break-after:avoid}}@media(max-width:520px){table.kpi-cards{margin:14px 0 4px!important}table.kpi-cards td{display:inline-block!important;box-sizing:border-box;width:calc(50% - 6px)!important;margin:0 0 8px;vertical-align:top}table.kpi-cards td:nth-child(odd){margin-right:8px}}</style></head>
 <body style="margin:0;background:#f3f4f6;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1f2937">
 <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
 <table width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%;background:#ffffff;border-radius:12px;overflow:hidden">

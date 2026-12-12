@@ -55,7 +55,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: SP })
       />
       <Card padded={false}>
         {list.length ? (
-          <Table head={["Severity", "Business", "Alert", "Day", ""]}>
+          <Table stack head={["Severity", "Business", "Alert", "Day", ""]}>
             {list.map(({ a, clientName, clientGroup }) => (
               <tr key={a.id}>
                 <td><Badge tone={statusTone(a.severity)}>{a.severity}</Badge></td>
@@ -75,7 +75,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: SP })
                     <p className="mt-1 text-xs text-gray-500">Reports use this reason instead of guessing why it happened.</p>
                   </details>
                 </td>
-                <td className="whitespace-nowrap text-xs text-gray-500">{a.day}<br />{prettyDate(a.createdAt)}</td>
+                <td className="whitespace-nowrap text-xs text-gray-500">{a.day}<span className="alert-created block">{prettyDate(a.createdAt)}</span></td>
                 <td className="text-right">
                   {!a.resolved && (
                     <form action={resolveAlert}>

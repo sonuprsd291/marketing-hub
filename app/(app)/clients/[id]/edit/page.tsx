@@ -21,6 +21,7 @@ import { AutoLinkCard } from "@/components/auto-link-card";
 import { SeoAutopilotPanel } from "@/components/seo-autopilot-panel";
 import { PaidAutopilotPanel } from "@/components/paid-autopilot";
 import { PaidLimitsPanel } from "@/components/ad-changes";
+import { SectionNav } from "@/components/section-nav";
 
 const NAV: [string, string, string][] = [
   ["onboarding", "Onboarding form", "Client details"],
@@ -54,28 +55,18 @@ export default async function EditClientPage({ params, searchParams }: { params:
   const publishing = c.websiteType === "hybrid" ? `${plugin ? "WordPress plugin" : "WordPress (no plugin)"} + ${repo?.status === "ok" ? "GitHub" : "manual"}` : plugin ? `WordPress plugin v${plugin.version}` : shop ? "Shopify" : repo?.status === "ok" ? "GitHub" : wp ? "WordPress (plugin not installed)" : "Manual";
   const ads = sv.includes("google_ads") || sv.includes("meta_ads");
   const nav = NAV.filter((n) => (seo || !["onpage-routes", "autopilot"].includes(n[0])) && (ads || !["paid-autopilot", "paid-limits"].includes(n[0])));
-  const groups = [...new Set(nav.map((n) => n[2]))];
   return (
     <div className="max-w-6xl">
       <PageHeader title={`Edit ${c.name}`} description={c.website ? <a href={c.website} target="_blank" rel="noreferrer" className="hover:underline">{c.website.replace(/^https?:\/\//, "")} ↗</a> : "No website set"} actions={<Link href={`/clients/${c.id}`} className="btn">Open client dashboard</Link>} />
       <Flash sp={sp} />
-      <div className="mb-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="edit-summary mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Summary label="Status" value={c.active ? "Active" : "Paused"} tone={c.active ? "green" : "gray"} sub={`${servicesLabel(sv)} · ${websiteTypeLabel(c.websiteType) || "platform not set"}`} href="#business" />
         <Summary label="AI profile" value={`${progress.done} of ${progress.total} essentials`} tone={progress.done >= progress.total ? "green" : "amber"} sub={progress.done >= progress.total ? "Complete" : "Fill in for less generic AI output"} href="#ai-profile" />
         <Summary label="Channels" value={`${channels.length} of ${wanted.length} connected`} tone={channels.length ? "blue" : "gray"} sub={channels.join(", ") || "None yet"} href="#channels" />
         {seo ? <Summary label="SEO fixes go live via" value={publishing} tone={publishing === "Manual" || /not installed|no plugin|manual/.test(publishing) ? "amber" : "green"} sub="Always after your approval" href="#onpage-routes" /> : <Summary label="Business" value={BUSINESS_TYPES.find((t) => t.id === c.businessType)?.label ?? "Business"} tone="gray" sub="No SEO service, so no SEO publishing" href="#business" />}
       </div>
       <div className="grid gap-8 lg:grid-cols-[190px_minmax(0,1fr)]">
-        <nav aria-label="Client setup sections" className="hidden lg:block">
-          <div className="sticky top-24 space-y-5 text-sm">
-            {groups.map((g) => (
-              <div key={g}>
-                <p className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-[.14em] text-slate-400">{g}</p>
-                {nav.filter((n) => n[2] === g).map(([id, label]) => <a key={id} href={`#${id}`} className={`block rounded-md px-2 py-1.5 hover:bg-slate-100 ${id === "danger" ? "text-red-600" : "text-slate-700"}`}>{label}</a>)}
-              </div>
-            ))}
-          </div>
-        </nav>
+        <SectionNav label="Client setup sections" items={nav.map(([id, label, group]) => ({ id, label, group, danger: id === "danger" }))} />
         <div className="min-w-0 space-y-12">
           <ClientIntakeCard client={c} />
           <ClientForm client={c} />

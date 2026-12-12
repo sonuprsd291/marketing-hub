@@ -81,3 +81,12 @@ test('comparison chart points line up day by day',()=>{
   assert.equal(out[0].prev_date,'11-01');
   assert.equal(out[2].prev_date,undefined);
 });
+
+test('today is the India date, whatever the machine time zone', () => {
+ const ist = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+ assert.equal(today(), ist);
+ assert.match(today(), /^\d{4}-\d{2}-\d{2}$/);
+ const month = selectedRange({ range: 'month' }).current;
+ assert.equal(month.start, `${ist.slice(0, 7)}-01`);
+ assert.equal(month.end, ist);
+});

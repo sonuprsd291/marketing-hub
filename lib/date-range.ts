@@ -1,5 +1,5 @@
 import { differenceInCalendarDays, endOfMonth, format, isValid, parseISO, startOfMonth, subMonths, subYears } from "date-fns";
-import { daysAgo, shift, today, type Range } from "./dates";
+import { daysAgo, shift, today, todayDate, type Range } from "./dates";
 
 type Params = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => Array.isArray(v) ? v[0] : v;
@@ -20,8 +20,8 @@ export function selectedRange(sp: Params = {}, defaultDays = DEFAULT_DAYS, allow
   const start = one(sp.start), end = one(sp.end);
   if (preset === "custom" && validDay(start) && validDay(end) && start <= end && differenceInCalendarDays(parseISO(end),parseISO(start)) < 366 && (allowFuture || end <= today())) current = {start,end};
   else if (preset === "upcoming" && allowFuture) current={start:today(),end:shift(today(),6)};
-  else if (preset === "month") current = {start:format(startOfMonth(new Date()),"yyyy-MM-dd"),end:today()};
-  else if (preset === "last_month") { const month=subMonths(new Date(),1); current={start:format(startOfMonth(month),"yyyy-MM-dd"),end:format(endOfMonth(month),"yyyy-MM-dd")}; }
+  else if (preset === "month") current = {start:format(startOfMonth(todayDate()),"yyyy-MM-dd"),end:today()};
+  else if (preset === "last_month") { const month=subMonths(todayDate(),1); current={start:format(startOfMonth(month),"yyyy-MM-dd"),end:format(endOfMonth(month),"yyyy-MM-dd")}; }
   else { const days = [7,30,90].includes(Number(preset)) ? Number(preset) : defaultDays; key=String(days); current={start:daysAgo(days),end:daysAgo(1)}; if (!["7","30","90"].includes(preset)) warning="Choose valid dates (up to 366 days, ending today or earlier). Showing the default period."; }
   const days=differenceInCalendarDays(parseISO(current.end),parseISO(current.start))+1;
   const {previous,compareKey,compareWarning}=comparePeriod(sp,current,days);

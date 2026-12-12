@@ -138,7 +138,7 @@ export const statusTone = (s: string): keyof typeof tones =>
 
 export function Empty({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
-    <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-6 py-10 text-center">
+    <div className="empty-state rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-6 py-10 text-center">
       <span className="empty-icon"><Inbox size={21}/></span>
       <p className="empty-title">{title}</p>
       {children && <div className="mt-2 text-sm text-gray-500">{children}</div>}
@@ -146,9 +146,10 @@ export function Empty({ title, children }: { title: string; children?: React.Rea
   );
 }
 
-export function Table({ head, children, align }: { head: string[]; children: React.ReactNode; align?: ("left" | "right")[] }) {
+/** stack: on phones each row becomes a small card instead of a sideways-scrolling table. */
+export function Table({ head, children, align, stack }: { head: string[]; children: React.ReactNode; align?: ("left" | "right")[]; stack?: boolean }) {
   return (
-    <div className="data-table overflow-x-auto">
+    <div className={cn("data-table overflow-x-auto", stack && "table-stack")}>
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-gray-100 text-left text-xs uppercase tracking-wide text-gray-500">
