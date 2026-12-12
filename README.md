@@ -67,7 +67,7 @@ npm run dev                   # http://localhost:3000 — log in with ADMIN_EMAI
 5. Enter your agency Google email in Settings (or set `GOOGLE_ACCOUNT_EMAIL`), then click **Connect**. Google handles sign-in; no Google password is stored in Marketing Hub. Grant all requested permissions.
 6. Settings lists Search Console properties, GA4 properties and Google Ads accounts, including MCC descendants. In **Clients → Add/Edit → Connections**, choose the matching property/account for that client, save, then click **Sync now**.
 
-Google settings saved in the UI are encrypted with AES-256-GCM using a key derived from `AUTH_SECRET` (minimum 32 characters); back up that secret with the database. Blank password fields keep the existing values. Changing the OAuth client ID or agency Google email requires reconnecting. Existing `.env` Google values remain supported as defaults. To replace the OAuth client secret, enter the replacement and save. Disconnect removes Google OAuth tokens; it keeps the app credentials for reconnecting.
+Google settings saved in the UI are encrypted with AES-256-GCM (see **Saved credentials** below). Blank password fields keep the existing values. Changing the OAuth client ID or agency Google email requires reconnecting. Existing `.env` Google values remain supported as defaults. To replace the OAuth client secret, enter the replacement and save. Disconnect removes Google OAuth tokens; it keeps the app credentials for reconnecting.
 
 For an OAuth consent screen in Testing, add the agency email as a test user. Testing authorisations with these scopes may expire after seven days. Publish/verify the OAuth app as Google requires for ongoing production use. The authorised redirect URI shown in Settings must match exactly, including protocol and port.
 
@@ -80,9 +80,29 @@ For an OAuth consent screen in Testing, add the agency email as a test user. Tes
 **AI** — in **Settings → AI**, enter the API key, OpenAI-compatible API base URL and model, then save. The connection test makes a small request using those saved values. Environment variables `AI_API_KEY`, `AI_MODEL` and `AI_BASE_URL` remain supported as defaults.
 **Email** — in **Settings → Email delivery**, enter the SMTP host, port, username, password and From address, then save. Gmail/Workspace: `smtp.gmail.com`, port 587 and an app password. Use **Test SMTP connection** to check login without sending, or **Send test email** to send to the specified recipient. Environment variables `SMTP_*` remain supported as defaults.
 
-AI and email credentials are encrypted in the database with keys derived from `AUTH_SECRET`. Keep that secret in your database backup/recovery plan. Password fields are never pre-filled; blank fields retain existing secrets. Each service can be disabled without deleting its saved configuration. Changes take effect on the next request, including scheduled jobs, without restarting the app.
+AI and email credentials are encrypted in the database (see **Saved credentials** below). Password fields are never pre-filled; blank fields retain existing secrets. Each service can be disabled without deleting its saved configuration. Changes take effect on the next request, including scheduled jobs, without restarting the app.
 
 Then: **Clients → Add client** → paste IDs → **Sync now**.
+
+### Saved credentials
+
+Website logins, API keys and tokens saved in the Hub (including the agency's Google and Meta sign-in tokens) are encrypted with AES-256-GCM using `CREDENTIALS_KEY`, a secret used for nothing else (one sub-key per purpose, derived with HKDF). Values saved before it was set used a key derived from `AUTH_SECRET`; they still open, and `npm run credentials:reseal` moves them to the new key. Google and Meta tokens saved before they were encrypted are still read as they are until they are saved again (Google refreshes its access token hourly) or re-sealed.
+
+1. Add `CREDENTIALS_KEY` to `.env` (`openssl rand -base64 48`) and keep a copy off the server. Values sealed with it can't be opened without it. Restart the app.
+2. Back up the database and `.env` (`deploy/backup.sh`), then run `npm run credentials:reseal` (a dry run that prints counts) and `npm run credentials:reseal -- --apply`. With Docker: `docker compose exec app npm run credentials:reseal -- --apply`.
+3. To rotate it: put the current key in `CREDENTIALS_KEY_PREVIOUS`, set a new `CREDENTIALS_KEY`, restart, run the re-seal with `--apply`, then remove `CREDENTIALS_KEY_PREVIOUS`.
+
+The daily job signs in to every saved WordPress and Shopify login. A failed sign-in marks the connection as Error and raises a critical alert. The client's Website card shows each key's age; replace a key every 180 days, when someone with access leaves, or after a hack (create the new key, save it in the Hub, then revoke the old one on the site).
+
+### Client logins (vault)
+
+**Client logins** (owners only, in the sidebar) keeps the logins clients hand over: hosting, domains, email, Google, Meta, website and other tools, in one folder per client. It is separate from the automation keys above:
+
+- Logins are encrypted and decrypted only in the browser, with a vault passphrase that never leaves it (Argon2id, then AES-256-GCM with a fresh key per login). The server stores only encrypted data. A copy of the database plus `.env` (including `AUTH_SECRET` and `CREDENTIALS_KEY`) is not enough to read the vault.
+- At setup the Hub shows a one-time recovery key to print and keep offline. Without the passphrase or the recovery key nobody can open the vault, including the Hub.
+- Passwords are hidden until shown (they hide again after 20 seconds). Copied secrets are cleared from the clipboard after 30 seconds where the browser allows it. The vault locks after 15 minutes without use.
+- Every setup, unlock, failed unlock, reveal, copy and change is in the vault's activity log, with the person, time and IP address.
+- No Claude/MCP tool, job, API route or AI feature can reach the vault (`scripts/test-vault-isolation.mjs` fails the build if one can).
 
 ## Deploy on a VPS (Hostinger etc.)
 

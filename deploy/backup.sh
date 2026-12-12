@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Backs up the Postgres DB and .env (holds AUTH_SECRET, needed to decrypt stored provider secrets).
+# Backs up the Postgres DB and .env (holds CREDENTIALS_KEY and AUTH_SECRET, needed to decrypt stored provider secrets).
 # Runs automatically before each update; also schedule daily:
 #   30 2 * * * /opt/marketing-hub/deploy/backup.sh >> /var/log/mh-backup.log 2>&1
 # Backups go to /opt/mh-backups (kept 14 days). Copy that folder off-server for real safety.

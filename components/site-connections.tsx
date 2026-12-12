@@ -6,6 +6,7 @@ import { Card, Badge, Field } from "./ui";
 import { ALL_SERVICES, type ServiceId } from "@/lib/client-services";
 import { SHOPIFY_SCOPES, neededScopes, hasScope } from "@/lib/shopify-scopes";
 import { websiteTypeLabel } from "@/lib/website-type";
+import { keyAge, keyAgeText, KEY_ROTATE_DAYS } from "@/lib/site-health-rules";
 import { SubmitButton } from "./client-widgets";
 import { PasswordInput } from "./password-input";
 
@@ -59,6 +60,7 @@ export function SiteConnections({ clientId, connections, websiteType, services =
           </p>
         )}
         {shopify?.lastError && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{shopify.lastError}</p>}
+        {shopify && <KeyHealth c={shopify} provider="shopify" />}
         {shopify && <ShopifyScopes clientId={clientId} granted={shopify.data.scopes ?? null} checkedAt={shopify.data.scopesCheckedAt} services={services} syncOrders={shopify.syncOrders} />}
       </Card>}
 
@@ -90,6 +92,7 @@ export function SiteConnections({ clientId, connections, websiteType, services =
           </p>
         )}
         {wp?.lastError && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{wp.lastError}</p>}
+        {wp && <KeyHealth c={wp} provider="wordpress" />}
       </Card>}
     </div>
   );
@@ -98,6 +101,19 @@ export function SiteConnections({ clientId, connections, websiteType, services =
 function Status({ c }: { c: ReturnType<typeof publicView> | null }) {
   if (!c) return <Badge>Not connected</Badge>;
   return c.status === "ok" ? <Badge tone="green">Connected</Badge> : <Badge tone="red">Error</Badge>;
+}
+
+/** Key age, last daily check and how the key is stored. Never shows the key. */
+function KeyHealth({ c, provider }: { c: ReturnType<typeof publicView>; provider: "wordpress" | "shopify" }) {
+  const age = keyAge(c.data);
+  const how = provider === "wordpress" ? "create a new Application Password, save it here (it is tested first), then revoke the old one in WordPress" : "create a new token, save it here (it is tested first), then revoke the old one in Shopify";
+  return (
+    <div className={`mt-3 rounded-lg border p-3 text-xs ${age.due ? "border-amber-300 bg-amber-50/60" : "border-gray-200"}`}>
+      <p><span className="font-semibold">Key age:</span> {keyAgeText(age, (iso) => prettyDate(iso.slice(0, 10)))}</p>
+      <p className="mt-1 text-gray-600"><span className="font-semibold text-gray-800">Daily check:</span> {c.data.healthCheckedAt ? `${prettyDate(c.data.healthCheckedAt)} · ${c.status === "ok" ? "signed in fine" : "sign-in failed (error above)"}` : "not run yet (runs with the daily sync)"}{c.encryption === "legacy" ? " · stored with the older shared key until the re-seal runs" : ""}</p>
+      <p className="mt-1 text-gray-600">{age.due ? <strong className="text-amber-800">Over {KEY_ROTATE_DAYS} days old. </strong> : null}Replace it every {KEY_ROTATE_DAYS} days, when someone with access leaves, or after a hack: {how}.</p>
+    </div>
+  );
 }
 
 function RemoveButton() {

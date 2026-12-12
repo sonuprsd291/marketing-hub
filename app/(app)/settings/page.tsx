@@ -12,6 +12,7 @@ import { PasswordInput } from "@/components/password-input";
 import { getGoogleConfig } from "@/lib/google-config";
 import { getIntegration, getSettings, SETTING_KEYS } from "@/lib/settings";
 import { googleRedirectUri } from "@/lib/integrations/google";
+import { missingGoogleScopes, storedGranted } from "@/lib/google-scopes";
 import { googleAssets, metaAssets } from "@/lib/asset-discovery";
 import { requireUser } from "@/lib/auth";
 import type { SP } from "@/lib/queries";
@@ -67,7 +68,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
     </Card></div></div>;
   }
   const [google,meta,s]=await Promise.all([tab==="connections"?getIntegration("google"):null,tab==="connections"?getIntegration("meta"):null,tab==="general"?getSettings():{} as Record<string,string>]);
-  const googleOn=Boolean(google?.refreshToken),metaOn=Boolean(meta?.accessToken||process.env.META_ACCESS_TOKEN);
+  const googleOn=Boolean(google?.refreshToken),googleMissing=googleOn?missingGoogleScopes(storedGranted(google?.data)):[],googleChecked=googleOn&&storedGranted(google?.data)!==null,metaOn=Boolean(meta?.accessToken||process.env.META_ACCESS_TOKEN);
   const bingOn=tab==="connections"?Boolean(await getBingKey()):false;
   const ytOn=tab==="connections"?Boolean(await getYoutubeKey()):false;
   const kw=tab==="connections"?await getKeywordDataConfig():null, dfsOn=Boolean(kw&&dataforseoReady(kw)), kwSpent=dfsOn?await spentThisMonth().catch(()=>null):null;
@@ -86,7 +87,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const adAccounts=metaDiscovery?.adAccounts??{},pages=metaDiscovery?.pages??{};
   return <div className="settings-page"><PageHeader title={selected.label} description={selected.description}/><Flash sp={sp}/>
 {tab==="connections"&&config&&<nav aria-label="Connections overview" className="conn-overview">{([
-  ["#settings-google","Google","Search Console · GA4 · Ads · Business Profile · Merchant",googleOn?"on":"off",googleOn?"Connected":"Not connected"],
+  ["#settings-google","Google","Search Console · GA4 · Ads · Business Profile · Merchant",googleOn?(googleMissing.length?"warn":"on"):"off",googleOn?(googleMissing.length?`${googleMissing.length} permission${googleMissing.length===1?"":"s"} missing`:"Connected"):"Not connected"],
   ["#settings-meta","Meta","Ads · Pages · Instagram",metaOn?(metaMissing.length?"warn":"on"):"off",metaOn?(metaMissing.length?`${metaMissing.length} permission${metaMissing.length===1?"":"s"} missing`:"Connected"):"Not connected"],
   ["#settings-bing","Bing","Webmaster Tools",bingOn?"on":"idle",bingOn?"Connected":"Optional"],
   ["#settings-keyword-data","Keyword data","Search volume · Live rankings",dfsOn||kw?.plannerCustomerId?"on":"idle",dfsOn?"Connected":kw?.plannerCustomerId?"Volumes on":"Optional"],
@@ -94,11 +95,12 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   ["#linkedin","LinkedIn","Company pages",liOn?"on":"idle",liOn?"Connected":"Optional"],
   ["#settings-claude","Claude","Connector (MCP)",claudeConns.length?"on":"idle",claudeConns.length?`${claudeConns.length} connected`:"Not connected"],
 ] as const).map(([href,name,sub,state,label])=><a key={href} href={href} className="conn-tile"><span className={`conn-dot ${state==="on"?"is-on":state==="warn"?"is-warn":state==="off"?"is-off":""}`}/><span className="min-w-0 flex-1"><span className="flex items-center justify-between gap-2"><b>{name}</b><span className={`conn-tile-state ${state}`}>{label}</span></span><span className="block truncate text-xs text-slate-500">{sub}</span></span></a>)}</nav>}
-{tab==="connections"&&config&&<div className="grid gap-6 xl:grid-cols-2">        <Card id="settings-google" title="Google" actions={googleOn ? <Badge tone="green">Connected</Badge> : <Badge tone="amber">Not connected</Badge>}>
+{tab==="connections"&&config&&<div className="grid gap-6 xl:grid-cols-2">        <Card id="settings-google" title="Google" actions={googleOn ? (googleMissing.length ? <Badge tone="amber">{googleMissing.length} permission{googleMissing.length===1?"":"s"} missing</Badge> : <Badge tone="green">Connected</Badge>) : <Badge tone="amber">Not connected</Badge>}>
           <div className="space-y-4 text-sm">
-            <p className="text-gray-600">Search Console, Analytics (GA4), Google Ads, Business Profile and Merchant Center for all clients, through one agency Google account. Connected before December 2026? Reconnect once to allow Business Profile and Merchant Center.</p>
-            {googleOn ? <div className="conn-status"><span className="conn-dot is-on"/><div className="min-w-0"><p className="font-medium text-slate-900">Signed in as {google?.accountLabel ?? "Google account"}</p><p className="text-xs text-slate-500">{assets ? `${assets.sites.length} Search Console sites · ${assets.properties.length} GA4 properties · ${assets.ads.length} Google Ads accounts` : "Choose properties per client below."}</p></div></div>
+            <p className="text-gray-600">Search Console, Analytics (GA4), Google Ads, Business Profile and Merchant Center for all clients, through one agency Google account.{googleOn && !googleChecked && " Connected before December 2026? Reconnect once so the Hub can check every permission and allow Business Profile and Merchant Center."}</p>
+            {googleOn ? <div className="conn-status"><span className={`conn-dot ${googleMissing.length?"is-warn":"is-on"}`}/><div className="min-w-0"><p className="font-medium text-slate-900">Signed in as {google?.accountLabel ?? "Google account"}</p><p className="text-xs text-slate-500">{assets ? `${assets.sites.length} Search Console sites · ${assets.properties.length} GA4 properties · ${assets.ads.length} Google Ads accounts` : "Choose properties per client below."}</p></div></div>
               : <div className="conn-status"><span className="conn-dot"/><p className="text-slate-700">{config.clientId && config.clientSecret ? "Credentials saved. Connect the agency Google account to start syncing." : "Step 1: save your Google Cloud OAuth credentials. Step 2: connect."}</p></div>}
+            {googleMissing.length > 0 && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3"><p className="mb-1 font-medium text-amber-900">Missing permissions</p><ul className="space-y-1 text-xs text-amber-900">{googleMissing.map(p=><li key={p.scope}>{p.label} won’t work.</li>)}</ul><p className="mt-2 text-xs text-amber-800">Click Reconnect and tick {googleMissing.length===1?"this":"these"} on Google’s permission screen.</p></div>}
             {config.clientId && config.clientSecret && <div className="flex flex-wrap gap-2">
               <a href="/api/google/connect" className={googleOn ? "btn" : "btn-primary"}>{googleOn ? "Reconnect" : `Connect ${config.accountEmail || "Google"}`}</a>
               {googleOn && <a href="/settings?tab=connections&refresh=1#accounts" className="btn">Refresh accounts</a>}

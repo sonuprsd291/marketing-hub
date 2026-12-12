@@ -13,7 +13,7 @@ function load(file, mocks, extras = {}) {
 }
 function configHarness() {
   const values = new Map();
-  const api = load('lib/service-config.ts', {'server-only':{},'./settings':{getSetting:async k=>values.get(k),setSetting:async(k,v)=>values.set(k,v)}});
+  const api = load('lib/service-config.ts', {'server-only':{},'./secret-box':load('lib/secret-box.ts',{'server-only':{}}),'./settings':{getSetting:async k=>values.get(k),setSetting:async(k,v)=>values.set(k,v)}});
   return {values,api};
 }
 test('AI and email settings encrypt secrets and round-trip independently', async()=>{

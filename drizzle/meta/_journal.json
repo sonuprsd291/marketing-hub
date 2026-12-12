@@ -274,6 +274,13 @@
       "when": 1796904587480,
       "tag": "0038_purple_sentinels",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797079862767,
+      "tag": "0039_eager_wind_dancer",
+      "breakpoints": true
     }
   ]
 }

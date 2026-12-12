@@ -2,11 +2,13 @@ import { getIntegration as getAgencyIntegration } from "@/lib/settings";
 import { linksOf, publicLink, type PublicLink } from "@/lib/client-integrations";
 import { suiteSecrets } from "@/lib/crm-sync";
 import { gbpListLocations, type GbpLocation } from "@/lib/integrations/google-business";
-import { merchantListAccounts, type MerchantAccount } from "@/lib/integrations/google-merchant";
+import { merchantListAccounts, merchantRegisteredAccount, type MerchantAccount } from "@/lib/integrations/google-merchant";
+import { isNotRegistered, registrationStatus } from "@/lib/merchant-registration-rules";
+import { getGoogleConfig } from "@/lib/google-config";
 import { prettyDate } from "@/lib/dates";
 import type { ExtraProvider } from "@/lib/db";
 import type { ServiceId } from "@/lib/client-services";
-import { saveSuiteLink, saveIndiamartLink, pullIndiamartNow, saveGbpLink, saveMerchantLink, saveLinkedinLink, removeClientLink, syncClientLink } from "@/app/(app)/clients/link-actions/actions";
+import { saveSuiteLink, saveIndiamartLink, pullIndiamartNow, saveGbpLink, saveMerchantLink, registerMerchantCenter, saveLinkedinLink, removeClientLink, syncClientLink } from "@/app/(app)/clients/link-actions/actions";
 import { linkedinOrganizations, type LinkedinOrg } from "@/lib/integrations/linkedin";
 import { getLinkedinConfig } from "@/lib/service-config";
 import { Card, Badge, Field } from "./ui";
@@ -103,7 +105,7 @@ export async function LeadSources({ clientId, change, services, ecommerce }: { c
           <p className="mt-1 text-xs text-gray-500">Shopping clicks (ads and free listings) and products with problems sync daily.</p>
           <div className="mt-3 flex flex-wrap gap-2"><a href={changeHref("merchant")} className="btn btn-sm">Change account</a><form action={syncClientLink}>{id}<input type="hidden" name="provider" value="merchant" /><SubmitButton permission="sync_data" className="btn btn-sm" pendingText="Syncing…">Sync now</SubmitButton></form><form action={removeClientLink}>{id}<input type="hidden" name="provider" value="merchant" /><SubmitButton permission="manage_clients" className="btn btn-sm" confirm="Unlink this Merchant Center account?">Unlink</SubmitButton></form></div>
           <Meta l={merchant} />
-        </> : accounts?.e ? <GoogleError message={accounts.e} what="Merchant Center" /> : !accounts?.v.length ? <p className="text-sm text-gray-600">The Google account connected in Settings has no Merchant Center access. Ask the client to add it as an Admin user in Merchant Center → Settings → People and access, then reload.</p> :
+        </> : accounts?.e && isNotRegistered(accounts.e) ? <MerchantRegister clientId={clientId} message={accounts.e} /> : accounts?.e ? <GoogleError message={accounts.e} what="Merchant Center" /> : !accounts?.v.length ? <p className="text-sm text-gray-600">The Google account connected in Settings has no Merchant Center access. Ask the client to add it as an Admin user in Merchant Center → Settings → People and access, then reload.</p> :
           <form action={saveMerchantLink} className="space-y-3">{id}
             <Field label="Merchant Center account"><Select name="accountId" required searchable className="input" defaultValue={merchant?.config.accountId ?? ""}><option value="">Choose…</option>{accounts.v.map((a) => <option key={a.id} value={a.id}>{a.name} · {a.id}</option>)}</Select></Field>
             <SubmitButton permission="manage_clients" className="btn-primary" pendingText="Linking…">Link account</SubmitButton>
@@ -151,6 +153,23 @@ function NeedGoogle() {
   return <p className="text-sm text-gray-600">Connect Google first in <a href="/settings?tab=connections" className="link">Settings → Connections</a>. The same sign-in is used for Search Console, Analytics, Ads, Business Profile and Merchant Center.</p>;
 }
 /** Plain-language help for the usual first-time Google errors. */
+/** Google's one-time Merchant API sign-up for the Hub's Cloud project, shown when Merchant Center answers "not registered". */
+async function MerchantRegister({ clientId, message }: { clientId: string; message: string }) {
+  const [registeredWith, { accountEmail }] = await Promise.all([merchantRegisteredAccount(), getGoogleConfig()]);
+  return <div className="space-y-3">
+    <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+      <p><strong>Merchant Center needs a one-time sign-up.</strong> Google only answers the Hub after its Google Cloud project is registered with a Merchant Center account. {registrationStatus(registeredWith)}</p>
+      <details className="mt-1 text-xs"><summary className="cursor-pointer">Google&apos;s message</summary><p className="mt-1 break-words">{message.slice(0, 400)}</p></details>
+    </div>
+    <form action={registerMerchantCenter} className="grid gap-4 md:grid-cols-2">
+      <input type="hidden" name="clientId" value={clientId} />
+      <Field label="Merchant Center account ID" hint="The number after a= in the Merchant Center address. The agency's Google login must be an Admin there, and the account needs a verified website."><input name="accountId" required inputMode="numeric" autoComplete="off" className="input" placeholder="e.g. 123456789" /></Field>
+      <Field label="Developer email" hint="An Admin on that account. Google adds it as the API developer contact and emails it about API changes."><input name="developerEmail" type="email" required defaultValue={accountEmail} autoComplete="off" className="input" /></Field>
+      <div className="md:col-span-2"><SubmitButton permission="manage_clients" className="btn-primary" pendingText="Registering…" confirm="Register the Hub with this Merchant Center account? Google adds the developer email to the account as an API developer contact.">Register the Hub with Merchant Center</SubmitButton></div>
+    </form>
+  </div>;
+}
+
 function GoogleError({ message, what }: { message: string; what: string }) {
   const scope = /insufficient|scope|permission_denied|403/i.test(message), notEnabled = /has not been used|disabled|not enabled|SERVICE_DISABLED/i.test(message), quota = /quota|429|RESOURCE_EXHAUSTED/i.test(message);
   return <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
