@@ -54,10 +54,10 @@ export function workspaceTabOf(path: string, clientId: string): WorkspaceTabKey 
 export const clientInitials = (name: string) => name.replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "•";
 
 /** Pages where the workspace bar makes sense (not agency settings, the client list or the add-client flow). */
-export const showsWorkspaceBar = (path: string) => !(path === "/clients" || path === "/clients/new" || path.startsWith("/settings") || path === "/dashboard" || path === "/worklog");
+export const showsWorkspaceBar = (path: string) => !(path === "/clients" || path === "/clients/new" || path.startsWith("/settings") || path === "/dashboard" || path === "/worklog" || path === "/vault");
 
 /** The page name in the top bar. Same words as the menu, so people always know where they are. */
-const AREA_NAMES: Record<string, string> = { dashboard: "Home", inbox: "Approvals", approvals: "Approvals / Website changes", clients: "Clients", tasks: "Tasks", worklog: "Work log", seo: "SEO", ads: "Ads", social: "Social", content: "Content", reports: "Reports", alerts: "Alerts", automation: "Settings / Automation", settings: "Settings" };
+const AREA_NAMES: Record<string, string> = { dashboard: "Home", inbox: "Approvals", approvals: "Approvals / Website changes", clients: "Clients", tasks: "Tasks", worklog: "Work log", vault: "Client logins", seo: "SEO", ads: "Ads", social: "Social", content: "Content", reports: "Reports", alerts: "Alerts", automation: "Settings / Automation", settings: "Settings" };
 export function breadcrumbName(path: string, channelPage: string | null): string {
   if (path === "/settings/team") return "Settings / Team & roles";
   if (path === "/settings/automation") return "Settings / Schedules & run history";
