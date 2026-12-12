@@ -44,6 +44,7 @@ import {AutomationSummary} from "@/components/automation-summary";
 import {AdsWriteCard} from "@/components/ads-write-card";
 import {SETTINGS_TABS,settingsTab} from "@/lib/settings-navigation";
 import {AutomationParts} from "@/components/automation-parts";
+import {SectionSwitch} from "@/components/section-nav";
 export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const user=await requireUser(),sp=await searchParams,nextHeaders=await getHeaders();
   const manager=hasPermission(user.role,"manage_settings");
@@ -85,7 +86,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const aiAuto:Record<string,{in:number;out:number}|null>=ai?Object.fromEntries(await Promise.all(ai.providers.map(async p=>[p.id,await autoPrice(p).catch(()=>null)]))):{};
   const [assets,metaDiscovery]=await Promise.all([tab==="connections"?googleAssets(Boolean(sp.refresh)):null,tab==="connections"?metaAssets(Boolean(sp.refresh)):null]);
   const adAccounts=metaDiscovery?.adAccounts??{},pages=metaDiscovery?.pages??{};
-  return <div className="settings-page"><PageHeader title={selected.label} description={selected.description}/><Flash sp={sp}/>
+  return <div className={`settings-page${tab==="connections"&&config?" conn-switch":""}`}><PageHeader title={selected.label} description={selected.description}/><Flash sp={sp}/>
 {tab==="connections"&&config&&<nav aria-label="Connections overview" className="conn-overview">{([
   ["#settings-google","Google","Search Console · GA4 · Ads · Business Profile · Merchant",googleOn?(googleMissing.length?"warn":"on"):"off",googleOn?(googleMissing.length?`${googleMissing.length} permission${googleMissing.length===1?"":"s"} missing`:"Connected"):"Not connected"],
   ["#settings-meta","Meta","Ads · Pages · Instagram",metaOn?(metaMissing.length?"warn":"on"):"off",metaOn?(metaMissing.length?`${metaMissing.length} permission${metaMissing.length===1?"":"s"} missing`:"Connected"):"Not connected"],
@@ -94,7 +95,10 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   ["#settings-youtube","YouTube","Social trends",ytOn?"on":"idle",ytOn?"Connected":"Optional"],
   ["#linkedin","LinkedIn","Company pages",liOn?"on":"idle",liOn?"Connected":"Optional"],
   ["#settings-claude","Claude","Connector (MCP)",claudeConns.length?"on":"idle",claudeConns.length?`${claudeConns.length} connected`:"Not connected"],
+  ["#ads-write","Ads write","Apply approved ad changes","idle","Setup"],
+  ["#accounts","Accounts","Properties, ad accounts & Pages","idle",googleOn||metaOn?"View":"None yet"],
 ] as const).map(([href,name,sub,state,label])=><a key={href} href={href} className="conn-tile"><span className={`conn-dot ${state==="on"?"is-on":state==="warn"?"is-warn":state==="off"?"is-off":""}`}/><span className="min-w-0 flex-1"><span className="flex items-center justify-between gap-2"><b>{name}</b><span className={`conn-tile-state ${state}`}>{label}</span></span><span className="block truncate text-xs text-slate-500">{sub}</span></span></a>)}</nav>}
+{tab==="connections"&&config&&<SectionSwitch ids={["settings-google","settings-meta","settings-bing","settings-keyword-data","settings-youtube","linkedin","settings-claude","ads-write","accounts"]}/>}
 {tab==="connections"&&config&&<div className="grid gap-6 xl:grid-cols-2">        <Card id="settings-google" title="Google" actions={googleOn ? (googleMissing.length ? <Badge tone="amber">{googleMissing.length} permission{googleMissing.length===1?"":"s"} missing</Badge> : <Badge tone="green">Connected</Badge>) : <Badge tone="amber">Not connected</Badge>}>
           <div className="space-y-4 text-sm">
             <p className="text-gray-600">Search Console, Analytics (GA4), Google Ads, Business Profile and Merchant Center for all clients, through one agency Google account.{googleOn && !googleChecked && " Connected before December 2026? Reconnect once so the Hub can check every permission and allow Business Profile and Merchant Center."}</p>
@@ -314,7 +318,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
 
 </>}
 {tab==="connections"&&<AdsWriteCard/>}
-{tab==="connections"&&<><h2 id="accounts" className="mt-8 mb-3 text-sm font-semibold text-slate-900">Connected accounts</h2><div className="settings-account-note"><p>Account lists are cached for 5 minutes. Refresh to check newly granted access.</p><a href="/settings?tab=connections&refresh=1#accounts" className="btn">Refresh accounts ↻</a></div>      <div id="settings-accounts" className="section-anchor"/>
+{tab==="connections"&&<section id="accounts" className="scroll-mt-24"><h2 className="mt-8 mb-3 text-sm font-semibold text-slate-900">Connected accounts</h2><div className="settings-account-note"><p>Account lists are cached for 5 minutes. Refresh to check newly granted access.</p><a href="/settings?tab=connections&refresh=1#accounts" className="btn">Refresh accounts ↻</a></div>      <div id="settings-accounts" className="section-anchor"/>
       {assets && <>
         {assets.errors.length > 0 && <Card title="Google connection checks" className="mt-6">
           <ul className="list-disc space-y-2 pl-4 text-sm text-amber-700">{assets.errors.map(e => <li key={e}>{e}</li>)}</ul>
@@ -357,6 +361,6 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
             </Table>
           )}
         </Card>
-      )}</>}
+      )}</section>}
 </div>;
 }
