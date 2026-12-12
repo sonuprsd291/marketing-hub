@@ -1,4 +1,5 @@
 "use client";
+import { Select } from "@/components/select";
 /**
  * Client login vault page. All encryption and decryption happens here, in the browser; the server actions
  * only ever receive encrypted data. Locks itself after 15 minutes without use and when the page is left.
@@ -277,8 +278,8 @@ function EntryForm({ entry, folders, keys, defaultFolder, onDone, onCancel }: { 
   }
   return <Card title={entry ? "Edit login" : "Add a login"}>
     <form onSubmit={save} className="grid max-w-3xl gap-4 text-sm sm:grid-cols-2">
-      <Field label="Folder">{entry ? <input className="input" disabled value={folderLabel(folders.find((f) => f.id === folderId) ?? { name: "" })} /> : <select className="input" value={folderId} onChange={(e) => setFolderId(e.target.value)}>{folders.map((f) => <option key={f.id} value={f.id}>{folderLabel(f)}</option>)}</select>}</Field>
-      <Field label="Type" hint={t.hint}><select className="input" value={type} onChange={(e) => setType(e.target.value)}>{ENTRY_TYPES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select></Field>
+      <Field label="Folder">{entry ? <input className="input" disabled value={folderLabel(folders.find((f) => f.id === folderId) ?? { name: "" })} /> : <Select className="input" value={folderId} onChange={(e) => setFolderId(e.target.value)}>{folders.map((f) => <option key={f.id} value={f.id}>{folderLabel(f)}</option>)}</Select>}</Field>
+      <Field label="Type" hint={t.hint}><Select className="input" value={type} onChange={(e) => setType(e.target.value)}>{ENTRY_TYPES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</Select></Field>
       {t.fields.map((d) => <div key={d.key} className={d.kind === "notes" || d.key === "title" ? "sm:col-span-2" : d.key === "password" ? "flex items-end gap-2" : ""}><div className="min-w-0 flex-1"><Field label={d.label}>
         {d.kind === "notes" ? <textarea className="input" rows={t.id === "note" ? 6 : 3} spellCheck={false} value={values[d.key] ?? ""} onChange={(e) => set(d.key, e.target.value)} />
           : d.kind === "secret" ? <input className="input font-mono" type={showSecrets ? "text" : "password"} autoComplete="new-password" spellCheck={false} value={values[d.key] ?? ""} onChange={(e) => set(d.key, e.target.value)} />
@@ -313,7 +314,7 @@ function FolderForm({ me, state, onDone, onCancel }: { me: Unlocked; state: Vaul
   }
   return <Card title="Add a folder">
     <form onSubmit={create} className="grid max-w-2xl gap-4 text-sm sm:grid-cols-2">
-      <Field label="Client" hint="One folder per client. Pick “Other” for the agency's own logins."><select className="input" value={clientId} onChange={(e) => setClientId(e.target.value)}>{free.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}<option value="">Other (not a client)</option></select></Field>
+      <Field label="Client" hint="One folder per client. Pick “Other” for the agency's own logins."><Select className="input" value={clientId} onChange={(e) => setClientId(e.target.value)}>{free.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}<option value="">Other (not a client)</option></Select></Field>
       {!clientId && <Field label="Folder name"><input className="input" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Agency accounts" /></Field>}
       {error && <p role="alert" className="text-red-700 sm:col-span-2">{error}</p>}
       <div className="flex gap-2 sm:col-span-2"><button className="btn btn-primary" disabled={busy}>{busy ? "Adding…" : "Add folder"}</button><button type="button" className="btn" onClick={onCancel}>Cancel</button></div>
