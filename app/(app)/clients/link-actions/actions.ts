@@ -13,7 +13,7 @@ import { indiamartLeads } from "@/lib/integrations/indiamart";
 import { syncGbp, draftReviewReply, postReviewReply } from "@/lib/gbp";
 import { gbpListLocations } from "@/lib/integrations/google-business";
 import { syncMerchant } from "@/lib/merchant";
-import { merchantListAccounts, merchantSearch, merchantRegister } from "@/lib/integrations/google-merchant";
+import { merchantListAccounts, merchantCheckAccess, merchantRegister } from "@/lib/integrations/google-merchant";
 import { parseMerchantId, registerProblem } from "@/lib/merchant-registration-rules";
 import { assertPublicUrl } from "@/lib/safe-fetch";
 import { linkedinOrganizations } from "@/lib/integrations/linkedin";
@@ -120,7 +120,7 @@ export async function saveMerchantLink(fd: FormData) {
     const accountId = f(fd, "accountId");
     if (!/^\d{4,20}$/.test(accountId)) throw new Error("Pick a Merchant Center account.");
     const acc = (await merchantListAccounts().catch(() => [])).find((a) => a.id === accountId);
-    await merchantSearch(accountId, "SELECT offer_id FROM product_view LIMIT 1", 1); // access check (registers the project the first time)
+    await merchantCheckAccess(accountId); // registers the project the first time
     await saveLink(c.id, "merchant", { accountId, name: acc?.name ?? accountId });
     const synced = await syncMerchant(c).catch((e) => `first sync failed: ${err(e)}`);
     msg = { ok: `Merchant Center linked: ${acc?.name ?? accountId}. ${synced ?? ""}` };

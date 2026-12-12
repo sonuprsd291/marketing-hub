@@ -29,6 +29,11 @@ export function parseMerchantId(input: string): string | null {
   return m ? m[1] : null;
 }
 
+/** registerGcp's 409 "already registered": the project is already registered with that account, so treat it as done. */
+export function isAlreadyRegistered(status: number | undefined, message: string): boolean {
+  return status === 409 || /\[merchant\] 409:|ALREADY_EXISTS|already (been )?registered/i.test(message);
+}
+
 /** What went wrong with registerGcp, in plain words. */
 export function registerProblem(message: string): string {
   if (/verified website|website.{0,40}verif|verif.{0,40}website/i.test(message)) return "That Merchant Center account doesn't have a verified website yet. Verify it in Merchant Center (Settings → Business info → Website), then register again.";
