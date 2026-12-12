@@ -2,6 +2,10 @@ import "server-only";
 import { gget } from "./google";
 import { getGoogleConfig } from "../google-config";
 import { ApiError } from "./http";
+import { explainMerchantError, isNotRegistered } from "../merchant-registration-rules";
+
+/** Turns Google's "project not registered" error into the plain step to take; other errors pass through. */
+const explain = (e: unknown) => (e instanceof Error && isNotRegistered(e.message) ? new Error(explainMerchantError(e.message)) : e);
 
 /*
  * Google Merchant Center through the Merchant API v1 (scope "content"), with the agency's Google sign-in.
@@ -14,20 +18,37 @@ export type MerchantAccount = { id: string; name: string };
 export async function merchantListAccounts(): Promise<MerchantAccount[]> {
   const out: MerchantAccount[] = [];
   let page = "";
-  do {
-    const r = await gget<{ accounts?: { accountId?: string; name: string; accountName?: string }[]; nextPageToken?: string }>("merchant", `${BASE}/accounts/v1/accounts?pageSize=250${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`);
-    for (const a of r.accounts ?? []) out.push({ id: a.accountId ?? a.name.replace(/^accounts\//, ""), name: a.accountName ?? a.name });
-    page = r.nextPageToken ?? "";
-  } while (page);
+  try {
+    do {
+      const r = await gget<{ accounts?: { accountId?: string; name: string; accountName?: string }[]; nextPageToken?: string }>("merchant", `${BASE}/accounts/v1/accounts?pageSize=250${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`);
+      for (const a of r.accounts ?? []) out.push({ id: a.accountId ?? a.name.replace(/^accounts\//, ""), name: a.accountName ?? a.name });
+      page = r.nextPageToken ?? "";
+    } while (page);
+  } catch (e) { throw explain(e); }
   return out;
 }
 
 const needsRegistration = (e: unknown) => e instanceof ApiError && (e.status === 401 || e.status === 403) && /regist/i.test(e.message);
 
-/** Registers this Cloud project with the Merchant Center account (one-time, needs admin access and a verified website). */
-export async function merchantRegister(accountId: string) {
-  const { accountEmail } = await getGoogleConfig();
-  await gget("merchant", `${BASE}/accounts/v1/accounts/${accountId}/developerRegistration:registerGcp`, { method: "POST", json: { developerEmail: accountEmail } });
+/**
+ * Registers this Cloud project with the Merchant Center account (one-time, needs Admin access and a verified website).
+ * Google adds `developerEmail` to that account as an API developer contact (defaults to the agency's Google login).
+ */
+export async function merchantRegister(accountId: string, developerEmail?: string) {
+  if (!/^\d{4,20}$/.test(accountId)) throw new Error("Invalid Merchant Center account ID.");
+  const email = developerEmail ?? (await getGoogleConfig()).accountEmail;
+  await gget("merchant", `${BASE}/accounts/v1/accounts/${accountId}/developerRegistration:registerGcp`, { method: "POST", json: email ? { developerEmail: email } : {} });
+}
+
+/** The Merchant Center account this Cloud project is registered with: null when not registered, undefined when Google couldn't say. */
+export async function merchantRegisteredAccount(): Promise<string | null | undefined> {
+  try {
+    const r = await gget<{ name?: string }>("merchant", `${BASE}/accounts/v1/accounts:getAccountForGcpRegistration`);
+    return r.name ? r.name.replace(/^accounts\//, "") : null;
+  } catch (e) {
+    if (isNotRegistered(e instanceof Error ? e.message : "") || (e instanceof ApiError && e.status === 404)) return null;
+    return undefined;
+  }
 }
 
 type Row = Record<string, Record<string, unknown>>;
@@ -45,9 +66,9 @@ export async function merchantSearch(accountId: string, query: string, max = 500
   };
   try { return await run(); }
   catch (e) {
-    if (!needsRegistration(e)) throw e;
-    await merchantRegister(accountId);
-    return run();
+    if (!needsRegistration(e)) throw explain(e);
+    try { await merchantRegister(accountId); } catch { throw explain(e); }
+    return run().catch((again) => { throw explain(again); });
   }
 }
 
