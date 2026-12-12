@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { eq } from "drizzle-orm";
 import { db, settings, integrations } from "./db";
+import { seal, openStored } from "./secret-box";
 
 export const SETTING_KEYS = {
   agencyName: "agency_name",
@@ -29,20 +30,31 @@ export async function agencyName() {
   return (await getSetting(SETTING_KEYS.agencyName)) || process.env.AGENCY_NAME || "Marketing Hub";
 }
 
+/** Agency OAuth tokens are sealed with lib/secret-box, one purpose per provider; tokens saved before that stay readable. */
+export const tokenPurpose = (provider: "google" | "meta") => `oauth-token:${provider}`;
+
 export async function getIntegration(provider: "google" | "meta") {
-  return db.query.integrations.findFirst({ where: eq(integrations.provider, provider) });
+  const row = await db.query.integrations.findFirst({ where: eq(integrations.provider, provider) });
+  if (!row) return row;
+  const purpose = tokenPurpose(provider);
+  return { ...row, accessToken: openStored(purpose, row.accessToken), refreshToken: openStored(purpose, row.refreshToken) };
 }
 
 export async function saveIntegration(
   provider: "google" | "meta",
   values: Partial<typeof integrations.$inferInsert>,
 ) {
+  const purpose = tokenPurpose(provider);
+  const sealed = { ...values };
+  // Only the token columns are secret. null clears a token (disconnect); undefined leaves it unchanged.
+  if (typeof values.accessToken === "string" && values.accessToken) sealed.accessToken = seal(purpose, values.accessToken);
+  if (typeof values.refreshToken === "string" && values.refreshToken) sealed.refreshToken = seal(purpose, values.refreshToken);
   await db
     .insert(integrations)
-    .values({ provider, ...values, updatedAt: new Date() })
+    .values({ provider, ...sealed, updatedAt: new Date() })
     .onConflictDoUpdate({
       target: integrations.provider,
-      set: { ...values, updatedAt: new Date() },
+      set: { ...sealed, updatedAt: new Date() },
     });
 }
 

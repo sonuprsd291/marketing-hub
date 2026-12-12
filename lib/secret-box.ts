@@ -92,6 +92,16 @@ export function sealedWith(sealed: string): "v1" | { keyId: string } | null {
   return null;
 }
 
+/**
+ * For columns that held plain text before they were encrypted (agency OAuth tokens): a sealed value is opened, an
+ * unsealed one is returned as it is, so it keeps working until it is saved again or re-sealed. A sealed value that
+ * fails to open is an error, never treated as plain text.
+ */
+export function openStored(purpose: string, stored: string | null | undefined): string | null {
+  if (stored == null || stored === "") return stored ?? null;
+  return sealedWith(stored) ? open(purpose, stored) : stored;
+}
+
 /** True when the value should be re-sealed with the current CREDENTIALS_KEY (v1, or an older v2 key). */
 export function needsReseal(sealed: string) {
   const k = currentKey(), w = sealedWith(sealed);

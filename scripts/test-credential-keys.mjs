@@ -72,3 +72,14 @@ test("weak or reused keys are refused, and the key never appears in errors or in
   env({ AUTH_SECRET: AUTH, CREDENTIALS_KEY: K1 });
   assert.ok(!JSON.stringify(credentialKeyInfo()).includes(K1));
 });
+
+test("openStored: plain text passes through until re-sealed; sealed values are opened", async () => {
+  const { openStored } = await import("../lib/secret-box.ts");
+  env({ AUTH_SECRET: AUTH, CREDENTIALS_KEY: K1 });
+  assert.equal(openStored("oauth-token:google", "ya29.plain"), "ya29.plain");
+  assert.equal(openStored("oauth-token:google", seal("oauth-token:google", "ya29.sealed")), "ya29.sealed");
+  assert.equal(openStored("oauth-token:google", oldSeal("oauth-token:google", "ya29.v1")), "ya29.v1");
+  assert.equal(openStored("oauth-token:google", null), null);
+  assert.equal(openStored("oauth-token:google", ""), "");
+  assert.throws(() => openStored("oauth-token:meta", seal("oauth-token:google", "x")));
+});
