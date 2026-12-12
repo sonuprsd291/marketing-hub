@@ -3,11 +3,69 @@ import { useEffect, useRef, useState } from "react";
 
 export type SectionLink = { id: string; label: string; group?: string; danger?: boolean };
 
-/** Jump links for a long page: a sticky side list on desktop, a sticky chip bar on phones. Highlights the section in view. */
-export function SectionNav({ items, label }: { items: SectionLink[]; label: string }) {
+const HIDDEN = "data-section-hidden";
+const idFromHash = (ids: string[]) => { const h = decodeURIComponent(location.hash.slice(1)); return ids.includes(h) ? h : null; };
+
+/**
+ * Shows one section of a long page at a time, chosen by the URL hash (#id), so links, Back and
+ * redirects like `…#paid-limits` keep working. Hidden sections stay in the page, so a form that
+ * spans several of them still sends every field; a field that fails validation opens its section.
+ * Every `<a href="#id">` on the page gets aria-current while its section shows.
+ */
+function useSectionSwitch(ids: string[], on: boolean, onChange: (id: string) => void) {
+  const key = ids.join(",");
+  useEffect(() => {
+    if (!on) return;
+    const list = key.split(",");
+    const show = (id: string, scroll: boolean) => {
+      for (const x of list) {
+        const el = document.getElementById(x);
+        if (el) { if (x === id) el.removeAttribute(HIDDEN); else el.setAttribute(HIDDEN, ""); }
+      }
+      document.querySelectorAll<HTMLAnchorElement>("a[href^='#']").forEach((a) => {
+        const h = a.getAttribute("href")!.slice(1);
+        if (list.includes(h)) { if (h === id) a.setAttribute("aria-current", "location"); else a.removeAttribute("aria-current"); }
+      });
+      onChange(id);
+      if (scroll) {
+        const el = document.getElementById(id), top = el ? el.getBoundingClientRect().top : 0;
+        if (el && (top < 70 || top > innerHeight * 0.6)) scrollTo({ top: Math.max(0, scrollY + top - 120), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      }
+    };
+    const current = () => idFromHash(list) ?? list.find((x) => document.getElementById(x)) ?? list[0];
+    show(current(), false);
+    if (idFromHash(list)) requestAnimationFrame(() => show(current(), true));
+    const onHash = () => { const id = idFromHash(list); if (id) show(id, true); };
+    // A required field in a hidden section: open that section before the browser points at the field.
+    const onInvalid = (e: Event) => {
+      const t = e.target as HTMLElement;
+      const sec = list.find((x) => document.getElementById(x)?.contains(t));
+      if (sec && document.getElementById(sec)?.hasAttribute(HIDDEN)) { history.replaceState(null, "", `#${sec}`); show(sec, false); }
+    };
+    addEventListener("hashchange", onHash);
+    document.addEventListener("invalid", onInvalid, true);
+    return () => {
+      removeEventListener("hashchange", onHash);
+      document.removeEventListener("invalid", onInvalid, true);
+      for (const x of list) document.getElementById(x)?.removeAttribute(HIDDEN);
+    };
+  }, [key, on, onChange]);
+}
+
+/** Switches sections for links that are already on the page (e.g. overview tiles). Renders nothing. */
+export function SectionSwitch({ ids }: { ids: string[] }) {
+  useSectionSwitch(ids, true, noop);
+  return null;
+}
+const noop = () => {};
+
+/** Section links for a long page: a sticky side list on desktop, a sticky chip bar on phones. With `switching`, only the chosen section shows. */
+export function SectionNav({ items, label, switching = false }: { items: SectionLink[]; label: string; switching?: boolean }) {
   const [active, setActive] = useState(items[0]?.id ?? "");
   const bar = useRef<HTMLDivElement>(null);
+  useSectionSwitch(items.map((i) => i.id), switching, setActive);
   useEffect(() => {
+    if (switching) return;
     const els = items.map((i) => document.getElementById(i.id)).filter((e): e is HTMLElement => !!e);
     if (!els.length) return;
     const pick = () => {
@@ -23,10 +81,9 @@ export function SectionNav({ items, label }: { items: SectionLink[]; label: stri
     addEventListener("scroll", onScroll, { passive: true });
     addEventListener("resize", onScroll);
     return () => { cancelAnimationFrame(raf); removeEventListener("scroll", onScroll); removeEventListener("resize", onScroll); };
-  }, [items]);
+  }, [items, switching]);
   useEffect(() => {
-    const chip = bar.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(active)}"]`);
-    const box = bar.current;
+    const box = bar.current, chip = box?.querySelector<HTMLElement>(`[data-id="${CSS.escape(active)}"]`);
     if (chip && box && box.offsetParent) box.scrollTo({ left: chip.offsetLeft - box.clientWidth / 2 + chip.clientWidth / 2, behavior: "smooth" });
   }, [active]);
   const groups = [...new Set(items.map((i) => i.group ?? ""))];

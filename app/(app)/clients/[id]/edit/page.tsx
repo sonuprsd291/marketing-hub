@@ -66,16 +66,13 @@ export default async function EditClientPage({ params, searchParams }: { params:
         {seo ? <Summary label="SEO fixes go live via" value={publishing} tone={publishing === "Manual" || /not installed|no plugin|manual/.test(publishing) ? "amber" : "green"} sub="Always after your approval" href="#onpage-routes" /> : <Summary label="Business" value={BUSINESS_TYPES.find((t) => t.id === c.businessType)?.label ?? "Business"} tone="gray" sub="No SEO service, so no SEO publishing" href="#business" />}
       </div>
       <div className="grid gap-8 lg:grid-cols-[190px_minmax(0,1fr)]">
-        <SectionNav label="Client setup sections" items={nav.map(([id, label, group]) => ({ id, label, group, danger: id === "danger" }))} />
-        <div className="min-w-0 space-y-12">
+        <SectionNav switching label="Client setup sections" items={nav.map(([id, label, group]) => ({ id, label, group, danger: id === "danger" }))} />
+        <div className="section-stack min-w-0">
           <ClientIntakeCard client={c} />
           <ClientForm client={c} />
-          {(seo || ads) && <section aria-label="Autopilot" className="space-y-6">
-            <div><h2 className="text-lg font-semibold text-slate-900">Autopilot</h2><p className="text-sm text-slate-500">What runs every Monday for {c.name}, and how far it may go on its own. Each part saves on its own.</p></div>
-            {seo && <Card title="SEO weekly autopilot"><SeoAutopilotPanel clients={[c]} back={`/clients/${c.id}/edit#autopilot`} /></Card>}
-            {ads && <PaidAutopilotPanel client={c} back={`/clients/${c.id}/edit`} />}
-            {ads && <PaidLimitsPanel client={c} back={`/clients/${c.id}/edit`} />}
-          </section>}
+          {seo && <Card id="autopilot" title="SEO weekly autopilot" className="scroll-mt-24"><SeoAutopilotPanel clients={[c]} back={`/clients/${c.id}/edit#autopilot`} /></Card>}
+          {ads && <PaidAutopilotPanel client={c} back={`/clients/${c.id}/edit`} />}
+          {ads && <PaidLimitsPanel client={c} back={`/clients/${c.id}/edit`} />}
           <AutoLinkCard client={c} run={sp.automatch === "1"} refresh={sp.refresh === "1"} />
           <SiteConnections clientId={c.id} connections={conns} websiteType={c.websiteType} services={sv} />
           {seo && <OnpageRoutes clientId={c.id} connections={conns} repo={repo} websiteType={c.websiteType} latestPlugin={await pluginVersion()} wordpressParts={c.websiteType === "hybrid" ? await wordpressParts(c.id, conns.find((x) => x.provider === "wordpress")?.siteUrl, c.website) : []} />}

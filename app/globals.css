@@ -2153,3 +2153,17 @@ html{scrollbar-gutter:stable}
 }
 /* An empty state inside a card doesn't need a second frame */
 .hub-card .empty-state{border-color:transparent;background:transparent;padding-block:28px}
+/* One section at a time on long setup pages (section-nav.tsx: switching) */
+[data-section-hidden]{display:none!important}
+.section-stack{display:grid;gap:32px;align-content:start}
+.section-stack>*{margin-top:0!important}
+.section-stack form:not(:has([data-step]:not([data-section-hidden]))){display:none}
+.section-stack>:not([data-section-hidden]),.section-stack [data-step]:not([data-section-hidden]),.conn-switch [id^=settings-]:not([data-section-hidden]){animation:section-in .28s var(--ease-out) both}
+@keyframes section-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.section-stack>*,.section-stack [data-step],.conn-switch [id^=settings-]{animation:none!important}}
+.conn-switch .conn-section-title{display:none}
+.conn-switch .grid:has(>[id^=settings-],>#linkedin){grid-template-columns:minmax(0,1fr)!important;max-width:900px}
+.conn-switch #ads-write{margin-top:0;max-width:900px}
+.conn-switch #accounts>h2{margin-top:0}
+.conn-tile[aria-current]{border-color:var(--c-blue);box-shadow:0 0 0 3px var(--c-blue-soft)}
+@media(min-width:1024px){.section-chips{display:none}}
