@@ -86,7 +86,7 @@ Then: **Clients → Add client** → paste IDs → **Sync now**.
 
 ### Saved credentials
 
-Website logins, API keys and tokens saved in the Hub are encrypted with AES-256-GCM using `CREDENTIALS_KEY`, a secret used for nothing else (one sub-key per purpose, derived with HKDF). Values saved before it was set used a key derived from `AUTH_SECRET`; they still open, and `npm run credentials:reseal` moves them to the new key.
+Website logins, API keys and tokens saved in the Hub (including the agency's Google and Meta sign-in tokens) are encrypted with AES-256-GCM using `CREDENTIALS_KEY`, a secret used for nothing else (one sub-key per purpose, derived with HKDF). Values saved before it was set used a key derived from `AUTH_SECRET`; they still open, and `npm run credentials:reseal` moves them to the new key. Google and Meta tokens saved before they were encrypted are still read as they are until they are saved again (Google refreshes its access token hourly) or re-sealed.
 
 1. Add `CREDENTIALS_KEY` to `.env` (`openssl rand -base64 48`) and keep a copy off the server. Values sealed with it can't be opened without it. Restart the app.
 2. Back up the database and `.env` (`deploy/backup.sh`), then run `npm run credentials:reseal` (a dry run that prints counts) and `npm run credentials:reseal -- --apply`. With Docker: `docker compose exec app npm run credentials:reseal -- --apply`.

@@ -12,12 +12,15 @@
  *
  * Each value is opened, re-sealed, checked by opening it again, and written only if it hasn't changed since it was
  * read. Prints table names and counts only: never a value.
+ *
+ * Google and Meta agency OAuth tokens (integrations table) were stored as plain text before they were encrypted: the
+ * re-seal seals those too. Until then the app still reads them as they are.
  */
 import "dotenv/config";
 import { and, eq } from "drizzle-orm";
 import { db } from "../lib/db/index.ts";
-import { siteConnections, clientIntegrations, repoConnections, settings } from "../lib/db/schema.ts";
-import { seal, open, needsReseal, credentialKeyInfo } from "../lib/secret-box.ts";
+import { siteConnections, clientIntegrations, repoConnections, settings, integrations } from "../lib/db/schema.ts";
+import { seal, open, needsReseal, sealedWith, credentialKeyInfo } from "../lib/secret-box.ts";
 
 const SETTINGS = {
   wp_plugin_signing_key: "wp-plugin-signing",
@@ -46,6 +49,12 @@ const TARGETS = [
     rows: async () => (await db.select({ id: repoConnections.id, value: repoConnections.secret }).from(repoConnections)),
     write: (r, next) => db.update(repoConnections).set({ secret: next }).where(and(eq(repoConnections.id, r.id), eq(repoConnections.secret, r.value))).returning({ id: repoConnections.id }),
   },
+  // Agency OAuth tokens: one purpose per provider (see tokenPurpose in lib/settings.ts). May still be plain text.
+  ...[["access_token", "accessToken"], ["refresh_token", "refreshToken"]].map(([column, field]) => ({
+    name: `integrations.${column}`, purpose: (r) => `oauth-token:${r.provider}`, plaintext: true,
+    rows: async () => (await db.select({ provider: integrations.provider, value: integrations[field] }).from(integrations)).filter((r) => r.value),
+    write: (r, next) => db.update(integrations).set({ [field]: next }).where(and(eq(integrations.provider, r.provider), eq(integrations[field], r.value))).returning({ p: integrations.provider }),
+  })),
   ...Object.entries(SETTINGS).map(([key, purpose]) => ({
     name: `settings.${key}`, purpose,
     rows: async () => (await db.select({ key: settings.key, value: settings.value }).from(settings).where(eq(settings.key, key))).filter((r) => r.value),
@@ -57,24 +66,27 @@ export async function reseal({ apply, log = console.log } = {}) {
   const info = credentialKeyInfo();
   if (!info.configured) throw new Error("CREDENTIALS_KEY is not set. Add it to .env (openssl rand -base64 48), restart the app, then run this again.");
   log(`Current key id ${info.keyId}${info.previous ? `, ${info.previous} previous key(s) kept for reading` : ""}. ${apply ? "Re-sealing." : "Dry run: nothing is changed. Add --apply to re-seal."}`);
-  const totals = { current: 0, toReseal: 0, resealed: 0, changed: 0, failed: 0 };
+  const totals = { current: 0, toReseal: 0, plaintext: 0, resealed: 0, changed: 0, failed: 0 };
   for (const t of TARGETS) {
     const rows = await t.rows();
-    const stat = { current: 0, toReseal: 0, resealed: 0, changed: 0, failed: 0 };
+    const stat = { current: 0, toReseal: 0, plaintext: 0, resealed: 0, changed: 0, failed: 0 };
     for (const r of rows) {
-      if (!needsReseal(r.value)) { stat.current++; continue; }
+      const unsealed = t.plaintext && !sealedWith(r.value);
+      if (!unsealed && !needsReseal(r.value)) { stat.current++; continue; }
       stat.toReseal++;
+      if (unsealed) stat.plaintext++;
       if (!apply) continue;
       try {
-        const plain = open(t.purpose, r.value), next = seal(t.purpose, plain);
-        if (open(t.purpose, next) !== plain) throw new Error("check failed");
+        const purpose = typeof t.purpose === "function" ? t.purpose(r) : t.purpose;
+        const plain = unsealed ? r.value : open(purpose, r.value), next = seal(purpose, plain);
+        if (open(purpose, next) !== plain) throw new Error("check failed");
         const done = await t.write(r, next);
         if (done.length) stat.resealed++; else stat.changed++;
       } catch {
         stat.failed++; // the message could describe the value; only the count is printed
       }
     }
-    if (rows.length) log(`${t.name}: ${rows.length} saved · ${stat.current} already current · ${stat.toReseal} to re-seal${apply ? ` · ${stat.resealed} re-sealed${stat.changed ? ` · ${stat.changed} changed meanwhile (run again)` : ""}${stat.failed ? ` · ${stat.failed} could not be opened` : ""}` : ""}`);
+    if (rows.length) log(`${t.name}: ${rows.length} saved · ${stat.current} already current · ${stat.toReseal} to re-seal${stat.plaintext ? ` (${stat.plaintext} not encrypted yet)` : ""}${apply ? ` · ${stat.resealed} re-sealed${stat.changed ? ` · ${stat.changed} changed meanwhile (run again)` : ""}${stat.failed ? ` · ${stat.failed} could not be opened` : ""}` : ""}`);
     for (const k of Object.keys(totals)) totals[k] += stat[k];
   }
   log(`Total: ${totals.current} current, ${totals.toReseal} to re-seal${apply ? `, ${totals.resealed} re-sealed, ${totals.failed} failed` : ""}.`);

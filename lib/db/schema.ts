@@ -96,6 +96,7 @@ export const clients = pgTable("clients", {
 // ─── Integrations (agency-level OAuth / tokens) ─────────
 export const integrations = pgTable("integrations", {
   provider: text("provider").primaryKey(), // google | meta
+  /** Encrypted (lib/secret-box, purpose oauth-token:<provider>) through getIntegration/saveIntegration. Older rows may be plain text until re-sealed. */
   accessToken: text("access_token"),
   refreshToken: text("refresh_token"),
   expiresAt: timestamp("expires_at", { withTimezone: true }),
