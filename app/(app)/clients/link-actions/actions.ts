@@ -13,7 +13,8 @@ import { indiamartLeads } from "@/lib/integrations/indiamart";
 import { syncGbp, draftReviewReply, postReviewReply } from "@/lib/gbp";
 import { gbpListLocations } from "@/lib/integrations/google-business";
 import { syncMerchant } from "@/lib/merchant";
-import { merchantListAccounts, merchantSearch } from "@/lib/integrations/google-merchant";
+import { merchantListAccounts, merchantSearch, merchantRegister } from "@/lib/integrations/google-merchant";
+import { parseMerchantId, registerProblem } from "@/lib/merchant-registration-rules";
 import { assertPublicUrl } from "@/lib/safe-fetch";
 import { linkedinOrganizations } from "@/lib/integrations/linkedin";
 import { syncLinkedin } from "@/lib/linkedin";
@@ -125,6 +126,26 @@ export async function saveMerchantLink(fd: FormData) {
     msg = { ok: `Merchant Center linked: ${acc?.name ?? accountId}. ${synced ?? ""}` };
   } catch (e) { msg = { error: `Not saved. ${err(e)}` }; }
   done(fd, edit(id), msg);
+}
+
+/**
+ * One-time Merchant Center developer registration of the Hub's Google Cloud project (Google's registerGcp).
+ * Run by a person from the client's setup; Google adds the developer email to that account as an API developer contact.
+ */
+export async function registerMerchantCenter(fd: FormData) {
+  await requirePermission("manage_clients");
+  const cid = z.uuid().safeParse(f(fd, "clientId"));
+  const back = cid.success ? edit(cid.data) : "/clients";
+  let msg: Msg;
+  try {
+    const accountId = parseMerchantId(f(fd, "accountId"));
+    if (!accountId) throw new Error("Enter the Merchant Center account ID: the number after a= in the Merchant Center address, or at the top of Merchant Center next to the account name.");
+    const email = z.email().safeParse(f(fd, "developerEmail"));
+    if (!email.success) throw new Error("Enter the email of an Admin on that Merchant Center account.");
+    try { await merchantRegister(accountId, email.data.toLowerCase()); } catch (e) { throw new Error(registerProblem(err(e))); }
+    msg = { ok: `The Hub is registered with Merchant Center account ${accountId}. Google may take a few minutes to apply it; then pick the client's account below.` };
+  } catch (e) { msg = { error: `Not registered. ${err(e)}` }; }
+  done(fd, back, msg);
 }
 
 export async function saveLinkedinLink(fd: FormData) {
