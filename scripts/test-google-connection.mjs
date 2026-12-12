@@ -29,6 +29,8 @@ function setup() {
 
 const saved = { clientId: 'saved.apps.googleusercontent.com', clientSecret: 'secret-to-encrypt', developerToken: 'developer-token', loginCustomerId: '1234567890', accountEmail: 'agency@example.com' };
 
+class ApiError extends Error { constructor(service, status, message) { super(`[${service}] ${status}: ${message}`); this.service = service; this.status = status; } }
+
 function googleHarness(config) {
   let handler = async () => { throw Error('Unexpected API request'); };
   let integration = { refreshToken: 'refresh', accessToken: 'access', expiresAt: new Date(Date.now() + 60000), accountLabel: saved.accountEmail };
@@ -36,7 +38,8 @@ function googleHarness(config) {
   const google = load('lib/integrations/google.ts', {
     '../google-config': config,
     '../settings': { getIntegration: async () => integration, saveIntegration: async (_, next) => { saves++; integration = { ...integration, ...next }; } },
-    './http': { jsonFetch: (...args) => handler(...args) },
+    './http': { jsonFetch: (...args) => handler(...args), ApiError },
+    '../google-scopes': load('lib/google-scopes.ts', {}),
   });
   return { google, handle: fn => { handler = fn; }, saves: () => saves };
 }
