@@ -33,6 +33,7 @@ import { CHANNELS, menuItems, activeMenuHref, itemHref, menuLabel } from "@/lib/
 import { isReportPath } from "@/lib/workspace-nav";
 import { channelOffered, type ServiceId } from "@/lib/client-services";
 import { cn } from "@/lib/format";
+import { toneClass } from "@/lib/tones";
 
 /** Daily work first (what needs me, what the team is doing, what went wrong, what we send clients), then the services, then the agency itself. */
 const WORK_NAV = [
@@ -61,7 +62,7 @@ export function SidebarNav({ counts, services }: { counts: Record<string, number
     const active=href==="/reports"?isReportPath(pathname):(pathname===href||pathname.startsWith(href+"/"))&&!(href==="/tasks"&&isReportPath(pathname))||(href==="/inbox"&&(pathname==="/approvals"||pathname==="/seo/approvals"));
     // Approvals: what is waiting; Tasks: what is overdue; Alerts: what is open.
     const n=href==="/dashboard"?0:counts[href];
-    return <Link key={href} href={href} aria-current={active?"page":undefined} className={cn("nav-item flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition",active?"text-white":"text-gray-400")}><Icon className="size-4"/><span className="flex-1">{label}</span>{Boolean(n)&&<span className={cn("rounded-full px-1.5 text-[11px]",href==="/inbox"&&"bg-amber-400 font-semibold text-slate-900",(href==="/tasks"||href==="/alerts")&&"bg-rose-500 font-semibold text-white")} aria-label={`${n} ${href==="/tasks"?"overdue":href==="/alerts"?"open alerts":"waiting"}`}>{n}</span>}</Link>;
+    return <Link key={href} href={href} aria-current={active?"page":undefined} className={cn("nav-item",toneClass(href),"flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition",active?"text-white":"text-gray-400")}><Icon className="size-4"/><span className="flex-1">{label}</span>{Boolean(n)&&<span className={cn("rounded-full px-1.5 text-[11px]",href==="/inbox"&&"bg-amber-400 font-semibold text-slate-900",(href==="/tasks"||href==="/alerts")&&"bg-rose-500 font-semibold text-white")} aria-label={`${n} ${href==="/tasks"?"overdue":href==="/alerts"?"open alerts":"waiting"}`}>{n}</span>}</Link>;
   }
   return <nav aria-label="Main navigation" className="space-y-1">
     <p className="nav-group-label">Daily work</p>
@@ -70,7 +71,7 @@ export function SidebarNav({ counts, services }: { counts: Record<string, number
     {CHANNELS.filter(channel=>!services||channelOffered(services,channel.key)).map(channel=>{
       const active=pathname===channel.root||pathname.startsWith(channel.root+"/");
       const Icon=CHANNEL_ICONS[channel.key];
-      return <details key={`${channel.key}:${active}`} open={active||undefined} className={`channel-nav ${active?"channel-active":""}`}><summary><Icon size={16}/><span>{channel.label}</span><ChevronDown size={13}/></summary><div className="channel-submenu">{menuItems(channel).filter(item=>!services||channelOffered(services,channel.key,item.slug)).map(item=>{const key=`${channel.root}${item.slug?`/${item.slug}`:""}`,href=itemHref(channel.root,item);const n=counts[href]??0;return <Link key={key} href={href} aria-current={activeMenuHref(channel.root,channel.items,pathname)===key?"page":undefined}><span className="submenu-dot"/>{menuLabel(item)}{n>0&&<span className="ml-auto rounded-full bg-amber-400 px-1.5 text-[10px] font-semibold text-slate-900">{n}</span>}</Link>;})}</div></details>;
+      return <details key={`${channel.key}:${active}`} open={active||undefined} className={`channel-nav ${toneClass(channel.key)} ${active?"channel-active":""}`}><summary><Icon size={16}/><span>{channel.label}</span><ChevronDown size={13}/></summary><div className="channel-submenu">{menuItems(channel).filter(item=>!services||channelOffered(services,channel.key,item.slug)).map(item=>{const key=`${channel.root}${item.slug?`/${item.slug}`:""}`,href=itemHref(channel.root,item);const n=counts[href]??0;return <Link key={key} href={href} aria-current={activeMenuHref(channel.root,channel.items,pathname)===key?"page":undefined}><span className="submenu-dot"/>{menuLabel(item)}{n>0&&<span className="ml-auto rounded-full bg-amber-400 px-1.5 text-[10px] font-semibold text-slate-900">{n}</span>}</Link>;})}</div></details>;
     })}
     <p className="nav-group-label">Agency</p>
     {AGENCY_NAV.map(item=>core(item.href,item.label,item.icon))}
@@ -179,7 +180,7 @@ export function MobileTabBar({ counts, services, onMore, moreOpen }: { counts: R
   ].filter((t) => t.show);
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
   return <nav aria-label="Main sections" className="mobile-tabbar no-print">
-    {tabs.map(({ href, label, icon: Icon }) => { const active = isActive(href), n = counts[href] ?? 0; return <Link key={href} href={href} aria-current={active ? "page" : undefined} className="mobile-tab"><span className="mobile-tab-icon"><Icon size={21} strokeWidth={active ? 2.3 : 1.9} />{n > 0 && <span className="mobile-tab-badge">{n > 99 ? "99+" : n}</span>}</span><span>{label}</span></Link>; })}
+    {tabs.map(({ href, label, icon: Icon }) => { const active = isActive(href), n = counts[href] ?? 0; return <Link key={href} href={href} aria-current={active ? "page" : undefined} className={`mobile-tab ${toneClass(href)}`}><span className="mobile-tab-icon"><Icon size={21} strokeWidth={active ? 2.3 : 1.9} />{n > 0 && <span className="mobile-tab-badge">{n > 99 ? "99+" : n}</span>}</span><span>{label}</span></Link>; })}
     <button type="button" className="mobile-tab" aria-expanded={moreOpen} aria-controls="hub-navigation" onClick={onMore}><span className="mobile-tab-icon"><MoreHorizontal size={21} /></span><span>More</span></button>
   </nav>;
 }
@@ -194,7 +195,7 @@ export function ChannelTabs({ counts, services }: { counts: Record<string, numbe
   // SEO has its own step bar (SeoFlowBar) on every screen size.
   if (!channel || channel.key === "seo") return null;
   const items = menuItems(channel).filter((i) => !services || channelOffered(services, channel.key, i.slug));
-  return <div ref={ref} className="channel-tabs no-print" role="navigation" aria-label={`${channel.label} pages`}>
+  return <div ref={ref} className={`channel-tabs no-print ${toneClass(channel.key)}`} role="navigation" aria-label={`${channel.label} pages`}>
     {items.map((i) => { const href = `${channel.root}${i.slug ? `/${i.slug}` : ""}`, n = counts[href] ?? 0; return <Link key={href} href={href} aria-current={activeHref === href ? "page" : undefined} className="channel-tab">{i.label}{n > 0 && <span className="channel-tab-badge">{n}</span>}</Link>; })}
   </div>;
 }

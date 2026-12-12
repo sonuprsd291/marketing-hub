@@ -1883,3 +1883,85 @@ dialog[open].command-dialog{animation:dialog-in var(--dur) var(--ease-out)}
 dialog[open].command-dialog::backdrop{animation:fade-in var(--dur) ease}
 @keyframes dialog-in{from{opacity:0;transform:translateY(-6px) scale(.985)}to{opacity:1;transform:none}}
 .flash-banner{animation:content-in var(--dur-slow) var(--ease-out) both}
+
+/* ─── Colour ─────────────────────────────────────────────
+   Each area keeps one hue wherever it appears (lib/tones.ts): Home blue, Approvals amber,
+   Tasks violet, Work log teal, Alerts rose, Reports sky, SEO green, Ads orange, Social pink,
+   Clients indigo, Settings slate. Blue stays the colour of actions (buttons, links, focus). */
+:root{
+  --c-blue:#2563eb;--c-blue-soft:#eaf1fe;
+  --c-amber:#d97706;--c-amber-soft:#fef4e2;
+  --c-violet:#7c3aed;--c-violet-soft:#f2edfe;
+  --c-teal:#0d9488;--c-teal-soft:#e4f6f3;
+  --c-rose:#e11d48;--c-rose-soft:#fdebef;
+  --c-sky:#0284c7;--c-sky-soft:#e5f3fb;
+  --c-green:#059669;--c-green-soft:#e3f6ee;
+  --c-orange:#ea580c;--c-orange-soft:#fff0e5;
+  --c-pink:#db2777;--c-pink-soft:#fdebf4;
+  --c-indigo:#4f46e5;--c-indigo-soft:#eeedfd;
+  --c-slate:#475569;--c-slate-soft:#eef1f5;
+  --tone:var(--c-blue);--tone-soft:var(--c-blue-soft);
+}
+.tone-blue{--tone:var(--c-blue);--tone-soft:var(--c-blue-soft)}
+.tone-amber{--tone:var(--c-amber);--tone-soft:var(--c-amber-soft)}
+.tone-violet{--tone:var(--c-violet);--tone-soft:var(--c-violet-soft)}
+.tone-teal{--tone:var(--c-teal);--tone-soft:var(--c-teal-soft)}
+.tone-rose{--tone:var(--c-rose);--tone-soft:var(--c-rose-soft)}
+.tone-sky{--tone:var(--c-sky);--tone-soft:var(--c-sky-soft)}
+.tone-green{--tone:var(--c-green);--tone-soft:var(--c-green-soft)}
+.tone-orange{--tone:var(--c-orange);--tone-soft:var(--c-orange-soft)}
+.tone-pink{--tone:var(--c-pink);--tone-soft:var(--c-pink-soft)}
+.tone-indigo{--tone:var(--c-indigo);--tone-soft:var(--c-indigo-soft)}
+.tone-slate{--tone:var(--c-slate);--tone-soft:var(--c-slate-soft)}
+
+/* Brand and page-change bar */
+.brand-mark,.login-bg .brand-mark{background:linear-gradient(135deg,#2563eb 0%,#7c3aed 100%)}
+.nav-progress>span{background:linear-gradient(90deg,#2563eb,#7c3aed 55%,#db2777)}
+
+/* Sidebar: coloured icons; the open page sits on its own tint */
+.nav-item svg,.channel-nav>summary svg:first-child{color:var(--tone)}
+.nav-item[aria-current=page]{background:var(--tone-soft);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tone) 18%,transparent)}
+.nav-item[aria-current=page] svg{color:var(--tone)}
+.nav-item:not([aria-current=page]):hover{background:color-mix(in srgb,var(--tone-soft) 70%,var(--hover))}
+.channel-nav.channel-active>summary svg:first-child{color:var(--tone)}
+.channel-nav.channel-active .channel-submenu{border-left-color:color-mix(in srgb,var(--tone) 45%,transparent)}
+.channel-nav .channel-submenu a[aria-current=page]{background:var(--tone-soft);color:var(--tone)!important;box-shadow:none}
+.channel-nav .channel-submenu a[aria-current=page] .submenu-dot{background:var(--tone);box-shadow:0 0 0 3px color-mix(in srgb,var(--tone) 18%,transparent)}
+
+/* Client workspace tabs: the active tab is underlined in its area's colour */
+.workspace-tab[aria-current=page]{color:var(--ink)}
+.workspace-tab[aria-current=page]::after{background:var(--tone)}
+.workspace-tab:hover{color:var(--tone)}
+
+/* Client avatars: each client keeps its own hue */
+.workspace-chip-avatar{background:hsl(var(--avatar-h,220) 62% 52%)}
+.workspace-avatar.has-hue{border-color:transparent;background:hsl(var(--avatar-h) 75% 94%);color:hsl(var(--avatar-h) 55% 34%)}
+
+/* SEO steps: Check blue, To do amber, Approve violet, Results green */
+.seo-flow-steps ol>li:nth-child(1){--tone:var(--c-blue);--tone-soft:var(--c-blue-soft)}
+.seo-flow-steps ol>li:nth-child(2){--tone:var(--c-amber);--tone-soft:var(--c-amber-soft)}
+.seo-flow-steps ol>li:nth-child(3){--tone:var(--c-violet);--tone-soft:var(--c-violet-soft)}
+.seo-flow-steps ol>li:nth-child(4){--tone:var(--c-green);--tone-soft:var(--c-green-soft)}
+.seo-flow-step .seo-flow-num{border-color:color-mix(in srgb,var(--tone) 40%,#fff);color:var(--tone)}
+.seo-flow-step.is-before .seo-flow-num{border-color:var(--tone);background:var(--tone-soft);color:var(--tone)}
+.seo-flow-step[aria-current=step]{background:var(--tone);color:#fff}
+.seo-flow-step[aria-current=step] .seo-flow-num{background:#fff;border-color:#fff;color:var(--tone)}
+
+/* Key figures: a colour per card, cycling, so a row of numbers is easy to tell apart */
+.grid>.stat-card:nth-child(4n+1){--tone:var(--c-blue);--tone-soft:var(--c-blue-soft)}
+.grid>.stat-card:nth-child(4n+2){--tone:var(--c-green);--tone-soft:var(--c-green-soft)}
+.grid>.stat-card:nth-child(4n+3){--tone:var(--c-amber);--tone-soft:var(--c-amber-soft)}
+.grid>.stat-card:nth-child(4n+4){--tone:var(--c-violet);--tone-soft:var(--c-violet-soft)}
+.stat-card,.stat-card:nth-child(n){background:linear-gradient(180deg,color-mix(in srgb,var(--tone-soft) 85%,#fff) 0%,var(--surface) 62%)}
+.stat-label{display:flex;align-items:center;justify-content:flex-start;gap:8px}
+.stat-label::before{content:"";width:8px;height:8px;flex-shrink:0;border-radius:3px;background:var(--tone);box-shadow:0 0 0 3px color-mix(in srgb,var(--tone) 16%,transparent)}
+.stat-label svg{margin-left:auto}
+a.stat-card:hover .stat-label svg{color:var(--tone)}
+a.stat-card:hover{border-color:color-mix(in srgb,var(--tone) 40%,var(--line))}
+
+/* Phones: bottom tabs and channel tabs pick up their area's colour */
+@media (max-width:1023px){
+  .mobile-tab[aria-current=page]{color:var(--tone)}
+  .mobile-tab[aria-current=page] .mobile-tab-icon{background:var(--tone-soft)}
+  .channel-tab[aria-current=page]{background:var(--tone);color:#fff}
+}
