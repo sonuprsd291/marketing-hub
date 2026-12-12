@@ -94,6 +94,16 @@ Website logins, API keys and tokens saved in the Hub (including the agency's Goo
 
 The daily job signs in to every saved WordPress and Shopify login. A failed sign-in marks the connection as Error and raises a critical alert. The client's Website card shows each key's age; replace a key every 180 days, when someone with access leaves, or after a hack (create the new key, save it in the Hub, then revoke the old one on the site).
 
+### Client logins (vault)
+
+**Client logins** (owners only, in the sidebar) keeps the logins clients hand over: hosting, domains, email, Google, Meta, website and other tools, in one folder per client. It is separate from the automation keys above:
+
+- Logins are encrypted and decrypted only in the browser, with a vault passphrase that never leaves it (Argon2id, then AES-256-GCM with a fresh key per login). The server stores only encrypted data. A copy of the database plus `.env` (including `AUTH_SECRET` and `CREDENTIALS_KEY`) is not enough to read the vault.
+- At setup the Hub shows a one-time recovery key to print and keep offline. Without the passphrase or the recovery key nobody can open the vault, including the Hub.
+- Passwords are hidden until shown (they hide again after 20 seconds). Copied secrets are cleared from the clipboard after 30 seconds where the browser allows it. The vault locks after 15 minutes without use.
+- Every setup, unlock, failed unlock, reveal, copy and change is in the vault's activity log, with the person, time and IP address.
+- No Claude/MCP tool, job, API route or AI feature can reach the vault (`scripts/test-vault-isolation.mjs` fails the build if one can).
+
 ## Deploy on a VPS (Hostinger etc.)
 
 **Option A — Docker (recommended):**

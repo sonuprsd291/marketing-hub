@@ -2,7 +2,7 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { useState, useEffect, useRef } from "react";
-import { Menu, X, ArrowUpRight, Layers3, Bell, Plus, ChevronRight, LogOut } from "lucide-react";
+import { Menu, X, ArrowUpRight, Layers3, Bell, Plus, ChevronRight, LogOut, KeyRound } from "lucide-react";
 import { RoleContext, Can } from "./permissions";
 import { ROLE_LABEL, type UserRole } from "@/lib/permissions";
 import { channelPage } from "@/lib/channel-navigation";
@@ -28,7 +28,7 @@ export function AppShell({ children, options, selected, name, email, counts, rol
   const current = detail ?? search.get("client") ?? selected;
   const client = options.find(c => c.id === current);
   const scope = client?.id ?? null;
-  const agency = pathname.startsWith("/settings") || pathname === "/clients/new";
+  const agency = pathname.startsWith("/settings") || pathname === "/clients/new" || pathname === "/vault";
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLElement>(null);
@@ -74,6 +74,7 @@ export function AppShell({ children, options, selected, name, email, counts, rol
           <SidebarNav counts={badges} services={client ? servicesOf(client) : null} />
           <div className="sidebar-footer">
             <Can permission="manage_clients"><Link href="/clients/new" className="sidebar-add"><Plus size={16}/> Add client <ArrowUpRight size={14}/></Link></Can>
+            {role === "owner" && <Link href="/vault" className="sidebar-add" aria-current={pathname === "/vault" ? "page" : undefined}><KeyRound size={16}/> Client logins <ArrowUpRight size={14}/></Link>}
             <div className="sidebar-account"><Link href="/settings?tab=account" className="sidebar-account-link" title="Account settings"><span className="account-avatar">{email.slice(0, 1).toUpperCase()}</span><div className="min-w-0"><p>{ROLE_LABEL[role]} account</p><span className="block truncate">{email}</span></div></Link><form action={logout}><button aria-label="Sign out" title="Sign out"><LogOut size={15}/></button></form></div>
           </div>
         </aside>
