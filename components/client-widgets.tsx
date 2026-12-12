@@ -34,6 +34,7 @@ import { isReportPath } from "@/lib/workspace-nav";
 import { channelOffered, type ServiceId } from "@/lib/client-services";
 import { cn } from "@/lib/format";
 import { toneClass } from "@/lib/tones";
+import { Glide } from "./glide";
 
 /** Daily work first (what needs me, what the team is doing, what went wrong, what we send clients), then the services, then the agency itself. */
 const WORK_NAV = [
@@ -64,7 +65,8 @@ export function SidebarNav({ counts, services }: { counts: Record<string, number
     const n=href==="/dashboard"?0:counts[href];
     return <Link key={href} href={href} aria-current={active?"page":undefined} className={cn("nav-item",toneClass(href),"flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition",active?"text-white":"text-gray-400")}><Icon className="size-4"/><span className="flex-1">{label}</span>{Boolean(n)&&<span className={cn("rounded-full px-1.5 text-[11px]",href==="/inbox"&&"bg-amber-400 font-semibold text-slate-900",(href==="/tasks"||href==="/alerts")&&"bg-rose-500 font-semibold text-white")} aria-label={`${n} ${href==="/tasks"?"overdue":href==="/alerts"?"open alerts":"waiting"}`}>{n}</span>}</Link>;
   }
-  return <nav aria-label="Main navigation" className="space-y-1">
+  return <nav aria-label="Main navigation" className="space-y-1 glide-menu">
+    <Glide className="glide-side" selector=".nav-item[aria-current=page], .channel-submenu a[aria-current=page]" />
     <p className="nav-group-label">Daily work</p>
     {WORK_NAV.map(item=>core(item.href,item.label,item.icon))}
     <p className="nav-group-label">Services</p>
@@ -180,6 +182,7 @@ export function MobileTabBar({ counts, services, onMore, moreOpen }: { counts: R
   ].filter((t) => t.show);
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
   return <nav aria-label="Main sections" className="mobile-tabbar no-print">
+    <Glide className="glide-tab" measure=".mobile-tab-icon" />
     {tabs.map(({ href, label, icon: Icon }) => { const active = isActive(href), n = counts[href] ?? 0; return <Link key={href} href={href} aria-current={active ? "page" : undefined} className={`mobile-tab ${toneClass(href)}`}><span className="mobile-tab-icon"><Icon size={21} strokeWidth={active ? 2.3 : 1.9} />{n > 0 && <span className="mobile-tab-badge">{n > 99 ? "99+" : n}</span>}</span><span>{label}</span></Link>; })}
     <button type="button" className="mobile-tab" aria-expanded={moreOpen} aria-controls="hub-navigation" onClick={onMore}><span className="mobile-tab-icon"><MoreHorizontal size={21} /></span><span>More</span></button>
   </nav>;

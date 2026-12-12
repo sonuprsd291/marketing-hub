@@ -10,6 +10,9 @@ import { navTarget } from "@/lib/nav-target";
  * and a thin bar at the top shows that the page is on its way. Both clear when the URL changes.
  */
 let pending: URL | null = null;
+let navigated = false;
+/** True once the user has moved to another page inside the app (not on the first, server-rendered load). */
+export const hasNavigated = () => navigated;
 let timer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((fn) => fn());
@@ -21,6 +24,7 @@ export function startNavigation(href: string) {
   const url = new URL(href, window.location.href);
   if (url.origin !== window.location.origin || key(url) === key(window.location)) return;
   pending = url;
+  navigated = true;
   document.documentElement.dataset.navigating = "";
   if (timer) clearTimeout(timer);
   // A navigation that never lands (blocked, offline) must not leave the bar running.

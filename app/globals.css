@@ -2059,3 +2059,36 @@ input[type=checkbox],input[type=radio]{accent-color:#2563eb}
   .date-controls>.custom-date-panel,.date-controls>details{flex:1 1 calc(50% - 4px)}
   .date-controls>.custom-date-panel>summary,.date-controls>details>summary{justify-content:center}
 }
+
+/* ─── Polish: sliding highlights, staggered entrance, steady layout ─── */
+/* Pages with and without a scrollbar keep the same width, so nothing shifts sideways between pages */
+html{scrollbar-gutter:stable}
+
+/* One highlight per menu that slides to the item you pick (components/glide.tsx) */
+.glide-menu,.workspace-tabs,.mobile-tabbar{position:relative}
+.glide{position:absolute;left:0;top:0;z-index:0;pointer-events:none;width:var(--gw,0);height:var(--gh,0);transform:translate(var(--gx,0),var(--gy,0));opacity:0}
+.glide[data-on=true]{opacity:1}
+.glide[data-ready=true]{transition:transform .32s var(--ease-out),width .32s var(--ease-out),height .32s var(--ease-out),background-color .25s ease,opacity .15s ease}
+/* Sidebar: the Suite's blue wash and glowing edge travel together */
+.glide-side{border-radius:var(--r-sm);background:rgb(59 130 246 / .22)}
+.glide-side::before{content:"";position:absolute;left:-12px;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:linear-gradient(180deg,#60a5fa,#3b82f6);box-shadow:0 0 12px rgb(96 165 250 / .7)}
+.hub-sidebar .channel-submenu a{position:relative}
+.glide-menu[data-glide=on] .nav-item[aria-current=page],.glide-menu[data-glide=on] .channel-submenu a[aria-current=page]{background:transparent!important;box-shadow:none!important}
+.glide-menu[data-glide=on] .nav-item[aria-current=page]::before{display:none}
+/* Client tabs: the underline slides and takes on each area's colour */
+.glide-line{height:2px;width:calc(var(--gw,0) - 16px);transform:translate(calc(var(--gx,0) + 8px),calc(var(--gy,0) + var(--gh,0) - 2px));border-radius:2px 2px 0 0;background:var(--glide-tone)}
+.workspace-tabs[data-glide=on] .workspace-tab[aria-current=page]::after{display:none}
+.workspace-tab{position:relative;z-index:1}
+/* Phone tab bar: the pill behind the icon slides between tabs */
+.glide-tab{border-radius:999px;background:color-mix(in srgb,var(--glide-tone) 14%,#fff)}
+.mobile-tabbar[data-glide=on] .mobile-tab[aria-current=page] .mobile-tab-icon{background:transparent}
+.mobile-tab{position:relative;z-index:1}
+
+/* Content settles in a beat apart (first screenful only, so long pages stay instant) */
+.page-enter .grid>*{animation:content-in var(--dur-slow) var(--ease-out) backwards}
+.page-enter .grid>:nth-child(2){animation-delay:30ms}
+.page-enter .grid>:nth-child(3){animation-delay:60ms}
+.page-enter .grid>:nth-child(4){animation-delay:90ms}
+.page-enter .grid>:nth-child(5){animation-delay:120ms}
+.page-enter .grid>:nth-child(n+6){animation-delay:140ms}
+.stat-value{font-variant-numeric:tabular-nums}

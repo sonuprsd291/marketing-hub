@@ -9,6 +9,7 @@ import { channelPage } from "@/lib/channel-navigation";
 import { servicesOf, channelOffered } from "@/lib/client-services";
 import { CommandMenu } from "./command-menu";
 import { NavProgress } from "./nav-progress";
+import { CountUp } from "./count-up";
 import { clientHue } from "@/lib/tones";
 import { ClientScope } from "./client-link";
 import Link from "./client-link";
@@ -64,7 +65,7 @@ export function AppShell({ children, options, selected, name, email, counts, rol
   return (
     <RoleContext value={role}><ClientScope value={scope}>
       <div className="hub-shell">
-        <NavProgress />
+        <NavProgress /><CountUp />
         <a href="#main-content" className="skip-link">Skip to content</a>
         {open && <button aria-label="Close navigation" className="drawer-backdrop" onClick={() => { setOpen(false); menu.current?.focus(); }} />}
         <aside ref={drawer} id="hub-navigation" className={`hub-sidebar no-print ${open ? "is-open" : ""}`} onClick={e => { if ((e.target as HTMLElement).closest("a")) setOpen(false); }}>
