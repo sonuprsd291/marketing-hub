@@ -21,7 +21,7 @@ export function FlashView({ ok, error }: { ok?: string; error?: string }) {
   }, [ok, error]);
   if (!open) return null;
   return (
-    <div className={`mb-5 flex items-start gap-3 rounded-lg border px-4 py-3 text-sm ${error ? "border-red-200 bg-red-50 text-red-800" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>
+    <div className={`flash-banner mb-5 flex items-start gap-3 rounded-lg border px-4 py-3 text-sm ${error ? "border-red-200 bg-red-50 text-red-800" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>
       <span role={error ? "alert" : "status"} className="flex-1">{error ?? ok}</span>
       <button type="button" aria-label="Dismiss message" onClick={() => setOpen(false)} className="shrink-0 rounded p-0.5 opacity-60 hover:opacity-100"><X size={16} /></button>
     </div>

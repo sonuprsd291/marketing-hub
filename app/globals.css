@@ -299,10 +299,6 @@ button, select { cursor: pointer; }
 .skip-link:focus { top: 10px; }
 .stat-card { overflow: hidden; transition: transform 180ms, box-shadow 180ms; }
 .stat-card:before { content: ""; position: absolute; }
-.page-enter { animation: page-in 140ms ease-out; }
-.skeleton { background: var(--line); animation: skeleton-pulse 1.4s ease-in-out infinite; border-radius: 12px; }
-@keyframes page-in { from { opacity: .6; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes skeleton-pulse { 50% { opacity: .45; } }
 @layer components {
   .input { @apply w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm shadow-xs outline-none transition-colors placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-50; }
   .label { @apply mb-1.5 block text-xs font-medium text-slate-600; }
@@ -1152,12 +1148,11 @@ body{-moz-osx-font-smoothing:grayscale}
 
 /* Taps respond immediately (no 300 ms delay, no grey flash) */
 a,button,summary,label,[role=button]{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-@media (prefers-reduced-motion:reduce){.page-enter{animation:none}}
 
-/* Thin progress bar at the top whenever the page is updating (date range, client switch, loading screen) */
-body:has([aria-busy=true],[role=status][aria-label^="Loading"])::before{content:"";position:fixed;inset:0 0 auto;height:3px;z-index:300;background:linear-gradient(90deg,transparent,var(--accent) 30%,#60a5fa 50%,var(--accent) 70%,transparent);background-size:200% 100%;animation:hub-progress 1s linear infinite;pointer-events:none}
+/* Thin bar at the top while a form or picker is saving. Page changes use .nav-progress instead. */
+html:not([data-navigating]) body:has([aria-busy=true])::before{content:"";position:fixed;inset:0 0 auto;height:2px;z-index:300;background:linear-gradient(90deg,transparent,var(--accent) 30%,#60a5fa 50%,var(--accent) 70%,transparent);background-size:200% 100%;animation:hub-progress 1s linear infinite;pointer-events:none}
 @keyframes hub-progress{from{background-position:100% 0}to{background-position:-100% 0}}
-@media (prefers-reduced-motion:reduce){body:has([aria-busy=true],[role=status][aria-label^="Loading"])::before{animation:none;background:var(--accent)}}
+@media (prefers-reduced-motion:reduce){body:has([aria-busy=true])::before{animation:none;background:var(--accent)}}
 
 /* ═══ Home (Today) ═══ */
 
@@ -1833,3 +1828,234 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 }
 @media (max-width:639px){.onboarding-step{font-size:11px!important}}
 
+/* ─── Motion ─────────────────────────────────────────────
+   One set of timings for the whole app. Fast and quiet: things respond on press,
+   new content eases in, nothing bounces. Everything stops for reduced motion. */
+:root{--ease-out:cubic-bezier(.22,1,.36,1);--ease-in-out:cubic-bezier(.65,0,.35,1);--dur-fast:120ms;--dur:180ms;--dur-slow:260ms}
+a,button,summary,[role=option],label{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+
+/* Page changes: progress bar, then the new page eases in */
+.nav-progress{position:fixed;inset:0 0 auto;height:2px;z-index:320;pointer-events:none}
+.nav-progress>span{display:block;height:100%;background:var(--accent);box-shadow:0 0 10px var(--accent-ring);transform-origin:0 50%;transform:scaleX(var(--nav-progress,0));opacity:0;transition:transform .2s var(--ease-out),opacity .15s}
+.nav-progress[data-state=loading]>span{opacity:1}
+.nav-progress[data-state=done]>span{opacity:0;transition:transform .16s var(--ease-out),opacity .22s ease .12s}
+.nav-progress[data-state=idle]>span{transition:none}
+html[data-navigating] .hub-main{cursor:progress}
+.page-enter>*{animation:content-in var(--dur-slow) var(--ease-out) both}
+@keyframes content-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes fade-in{from{opacity:0}to{opacity:1}}
+
+/* Loading screens: a soft sweep, shown only if loading takes more than a moment */
+.skeleton{border-radius:var(--r-sm);background:linear-gradient(90deg,#eceef2 0%,#eceef2 35%,#f6f7f9 50%,#eceef2 65%,#eceef2 100%);background-size:300% 100%;animation:skeleton-sweep 1.5s ease-in-out infinite}
+.skeleton-card{display:grid;gap:12px;padding:20px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-1)}
+.page-enter>.page-skeleton{animation:fade-in var(--dur) ease 140ms both}
+@keyframes skeleton-sweep{from{background-position:100% 0}to{background-position:0 0}}
+
+/* Menus and tabs: colour and highlight glide instead of snapping */
+.nav-item,.channel-nav>summary,.channel-submenu a,.mobile-tab,.channel-tab,.workspace-tab,.workspace-chip,.workspace-leave,.seo-flow-step,.seo-flow-home,.seo-flow a,.reports-nav a,.settings-navigation nav a,.sidebar-add,.sidebar-account-link,.icon-button{transition:background-color var(--dur-fast) ease,color var(--dur-fast) ease,border-color var(--dur-fast) ease,box-shadow var(--dur) ease}
+.nav-item svg,.channel-nav>summary svg:first-child,.mobile-tab svg{transition:color var(--dur-fast) ease}
+.channel-nav>summary>svg:last-child{transition:transform var(--dur) var(--ease-out)}
+@supports selector(::details-content){
+  .channel-nav,.disclosure{interpolate-size:allow-keywords}
+  .channel-nav::details-content,.disclosure::details-content{block-size:0;overflow:clip;transition:block-size var(--dur) var(--ease-out),content-visibility var(--dur) allow-discrete}
+  .channel-nav[open]::details-content,.disclosure[open]::details-content{block-size:auto}
+}
+
+/* Buttons and cards: immediate press feedback */
+.btn,.btn-primary,.btn-danger,.btn-sm{transition:background-color var(--dur-fast) ease,border-color var(--dur-fast) ease,color var(--dur-fast) ease,box-shadow var(--dur-fast) ease,transform 80ms ease,opacity var(--dur-fast) ease}
+.btn:active:not(:disabled),.btn-primary:active:not(:disabled),.btn-danger:active:not(:disabled){transform:translateY(1px) scale(.985)}
+a.hub-card,a.stat-card,.portfolio-card,.task-card{transition:border-color var(--dur) ease,box-shadow var(--dur) ease,transform var(--dur) var(--ease-out)}
+
+/* Drawer (phones and tablets) */
+@media (max-width:1023px){
+  .hub-sidebar{transition:transform var(--dur-slow) var(--ease-out),visibility 0s linear var(--dur-slow)}
+  .hub-sidebar.is-open{transition:transform var(--dur-slow) var(--ease-out),visibility 0s}
+}
+.drawer-backdrop{animation:fade-in var(--dur) ease both}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;animation-delay:0s!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+  .skeleton{animation:none!important;background:#eceef2}
+}
+
+/* Search (Ctrl K) and other dialogs: rise in with the backdrop */
+dialog[open].command-dialog{animation:dialog-in var(--dur) var(--ease-out)}
+dialog[open].command-dialog::backdrop{animation:fade-in var(--dur) ease}
+@keyframes dialog-in{from{opacity:0;transform:translateY(-6px) scale(.985)}to{opacity:1;transform:none}}
+.flash-banner{animation:content-in var(--dur-slow) var(--ease-out) both}
+
+/* ─── Colour ─────────────────────────────────────────────
+   Each area keeps one hue wherever it appears (lib/tones.ts): Home blue, Approvals amber,
+   Tasks violet, Work log teal, Alerts rose, Reports sky, SEO green, Ads orange, Social pink,
+   Clients indigo, Settings slate. Blue stays the colour of actions (buttons, links, focus). */
+:root{
+  --c-blue:#2563eb;--c-blue-soft:#eaf1fe;
+  --c-amber:#d97706;--c-amber-soft:#fef4e2;
+  --c-violet:#7c3aed;--c-violet-soft:#f2edfe;
+  --c-teal:#0d9488;--c-teal-soft:#e4f6f3;
+  --c-rose:#e11d48;--c-rose-soft:#fdebef;
+  --c-sky:#0284c7;--c-sky-soft:#e5f3fb;
+  --c-green:#059669;--c-green-soft:#e3f6ee;
+  --c-orange:#ea580c;--c-orange-soft:#fff0e5;
+  --c-pink:#db2777;--c-pink-soft:#fdebf4;
+  --c-indigo:#4f46e5;--c-indigo-soft:#eeedfd;
+  --c-slate:#475569;--c-slate-soft:#eef1f5;
+  --tone:var(--c-blue);--tone-soft:var(--c-blue-soft);
+}
+.tone-blue{--tone:var(--c-blue);--tone-soft:var(--c-blue-soft)}
+.tone-amber{--tone:var(--c-amber);--tone-soft:var(--c-amber-soft)}
+.tone-violet{--tone:var(--c-violet);--tone-soft:var(--c-violet-soft)}
+.tone-teal{--tone:var(--c-teal);--tone-soft:var(--c-teal-soft)}
+.tone-rose{--tone:var(--c-rose);--tone-soft:var(--c-rose-soft)}
+.tone-sky{--tone:var(--c-sky);--tone-soft:var(--c-sky-soft)}
+.tone-green{--tone:var(--c-green);--tone-soft:var(--c-green-soft)}
+.tone-orange{--tone:var(--c-orange);--tone-soft:var(--c-orange-soft)}
+.tone-pink{--tone:var(--c-pink);--tone-soft:var(--c-pink-soft)}
+.tone-indigo{--tone:var(--c-indigo);--tone-soft:var(--c-indigo-soft)}
+.tone-slate{--tone:var(--c-slate);--tone-soft:var(--c-slate-soft)}
+
+/* Brand and page-change bar */
+.brand-mark,.login-bg .brand-mark{background:linear-gradient(135deg,#2563eb 0%,#7c3aed 100%)}
+.nav-progress>span{background:linear-gradient(90deg,#2563eb,#7c3aed 55%,#db2777)}
+
+/* Sidebar: coloured icons; the open page sits on its own tint */
+.nav-item svg,.channel-nav>summary svg:first-child{color:var(--tone)}
+.nav-item[aria-current=page]{background:var(--tone-soft);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tone) 18%,transparent)}
+.nav-item[aria-current=page] svg{color:var(--tone)}
+.nav-item:not([aria-current=page]):hover{background:color-mix(in srgb,var(--tone-soft) 70%,var(--hover))}
+.channel-nav.channel-active>summary svg:first-child{color:var(--tone)}
+.channel-nav.channel-active .channel-submenu{border-left-color:color-mix(in srgb,var(--tone) 45%,transparent)}
+.channel-nav .channel-submenu a[aria-current=page]{background:var(--tone-soft);color:var(--tone)!important;box-shadow:none}
+.channel-nav .channel-submenu a[aria-current=page] .submenu-dot{background:var(--tone);box-shadow:0 0 0 3px color-mix(in srgb,var(--tone) 18%,transparent)}
+
+/* Client workspace tabs: the active tab is underlined in its area's colour */
+.workspace-tab[aria-current=page]{color:var(--ink)}
+.workspace-tab[aria-current=page]::after{background:var(--tone)}
+.workspace-tab:hover{color:var(--tone)}
+
+/* Client avatars: each client keeps its own hue */
+.workspace-chip-avatar{background:hsl(var(--avatar-h,220) 62% 52%)}
+.workspace-avatar.has-hue{border-color:transparent;background:hsl(var(--avatar-h) 75% 94%);color:hsl(var(--avatar-h) 55% 34%)}
+
+/* SEO steps: Check blue, To do amber, Approve violet, Results green */
+.seo-flow-steps ol>li:nth-child(1){--tone:var(--c-blue);--tone-soft:var(--c-blue-soft)}
+.seo-flow-steps ol>li:nth-child(2){--tone:var(--c-amber);--tone-soft:var(--c-amber-soft)}
+.seo-flow-steps ol>li:nth-child(3){--tone:var(--c-violet);--tone-soft:var(--c-violet-soft)}
+.seo-flow-steps ol>li:nth-child(4){--tone:var(--c-green);--tone-soft:var(--c-green-soft)}
+.seo-flow-step .seo-flow-num{border-color:color-mix(in srgb,var(--tone) 40%,#fff);color:var(--tone)}
+.seo-flow-step.is-before .seo-flow-num{border-color:var(--tone);background:var(--tone-soft);color:var(--tone)}
+.seo-flow-step[aria-current=step]{background:var(--tone);color:#fff}
+.seo-flow-step[aria-current=step] .seo-flow-num{background:#fff;border-color:#fff;color:var(--tone)}
+
+/* Key figures: a colour per card, cycling, so a row of numbers is easy to tell apart */
+.grid>.stat-card:nth-child(4n+1){--tone:var(--c-blue);--tone-soft:var(--c-blue-soft)}
+.grid>.stat-card:nth-child(4n+2){--tone:var(--c-green);--tone-soft:var(--c-green-soft)}
+.grid>.stat-card:nth-child(4n+3){--tone:var(--c-amber);--tone-soft:var(--c-amber-soft)}
+.grid>.stat-card:nth-child(4n+4){--tone:var(--c-violet);--tone-soft:var(--c-violet-soft)}
+.stat-card,.stat-card:nth-child(n){background:linear-gradient(180deg,color-mix(in srgb,var(--tone-soft) 85%,#fff) 0%,var(--surface) 62%)}
+.stat-label{display:flex;align-items:center;justify-content:flex-start;gap:8px}
+.stat-label::before{content:"";width:8px;height:8px;flex-shrink:0;border-radius:3px;background:var(--tone);box-shadow:0 0 0 3px color-mix(in srgb,var(--tone) 16%,transparent)}
+.stat-label svg{margin-left:auto}
+a.stat-card:hover .stat-label svg{color:var(--tone)}
+a.stat-card:hover{border-color:color-mix(in srgb,var(--tone) 40%,var(--line))}
+
+/* Phones: bottom tabs and channel tabs pick up their area's colour */
+@media (max-width:1023px){
+  .mobile-tab[aria-current=page]{color:var(--tone)}
+  .mobile-tab[aria-current=page] .mobile-tab-icon{background:var(--tone-soft)}
+  .channel-tab[aria-current=page]{background:var(--tone);color:#fff}
+}
+
+/* ─── DBS Easy Suite look ────────────────────────────────
+   Same family as DBS Easy Business Suite: navy sidebar, cool grey page with a faint blue glow,
+   white cards with soft depth that lift when clickable, gradient blue buttons, bold Jakarta titles. */
+:root{
+  --sheet:#f7f8fb;--canvas:#f7f8fb;--surface-2:#f0f2f7;--hover:#eef2f8;
+  --ink:#0f172a;--ink-2:#334155;--muted:#5f6b85;--faint:#94a0b8;
+  --line:#e8ebf2;--line-soft:#eff1f6;--line-strong:#dfe4ee;
+  --accent-soft:#eef3fd;--accent-line:#c9d9fb;
+  --r-lg:16px;
+  --shadow-1:0 1px 2px rgb(16 24 40 / .04),0 4px 16px -8px rgb(16 24 40 / .08);
+  --shadow-2:0 16px 32px -12px rgb(30 64 175 / .18),0 4px 10px -4px rgb(16 24 40 / .08);
+  --navy:#0b1b3a;--navy-top:#0d2149;
+}
+body{background:var(--sheet)}
+
+/* Shell: navy sidebar flush to the left, the page on cool grey (no inset sheet) */
+.hub-workspace{margin:0 0 0 var(--side-w);min-height:100dvh;background:var(--sheet) var(--page-glow) no-repeat;border:0;border-radius:0;box-shadow:none}
+.hub-topbar{border-radius:0;background:rgb(247 248 251 / .85)}
+.workspace-bar{background:rgb(247 248 251 / .9)}
+@media (max-width:1023px){.hub-workspace{margin:0}}
+
+/* Navy sidebar: everything inside reads on dark */
+.hub-sidebar{
+  --ink:#fff;--ink-2:#b4c0da;--muted:#9aa8c7;--faint:#7d8cad;
+  --hover:rgb(255 255 255 / .07);--surface:rgb(255 255 255 / .08);
+  --line:rgb(255 255 255 / .08);--line-strong:rgb(255 255 255 / .14);--shadow-1:none;
+  background:linear-gradient(180deg,var(--navy-top) 0%,var(--navy) 55%);color:var(--ink-2);
+  scrollbar-color:rgb(255 255 255 / .16) transparent;
+}
+.hub-sidebar .sidebar-brand{border-bottom:1px solid var(--line);margin:0 -12px 14px;padding:2px 20px 16px}
+.hub-sidebar .brand-title span{background:rgb(255 255 255 / .08);border-color:var(--line-strong);color:#cdd6ea}
+.hub-sidebar .brand-agency{color:var(--muted)}
+.hub-sidebar .client-switcher label{color:var(--faint)}
+.hub-sidebar .nav-group-label{color:rgb(154 168 199 / .7)}
+/* Icons keep their area colour, lifted so they read on navy */
+.hub-sidebar .nav-item svg,.hub-sidebar .channel-nav>summary svg:first-child{color:color-mix(in srgb,var(--tone) 55%,#fff)}
+.hub-sidebar .nav-item:not([aria-current=page]):hover,.hub-sidebar .channel-nav>summary:hover{background:var(--hover);color:#fff!important}
+/* Active page: blue wash, white text, the Suite's glowing edge */
+.hub-sidebar .nav-item[aria-current=page]{background:rgb(59 130 246 / .22);color:#fff!important;box-shadow:none}
+.hub-sidebar .nav-item[aria-current=page] svg{color:#fff}
+.hub-sidebar .nav-item[aria-current=page]::before{display:block;content:"";position:absolute;left:-12px;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:linear-gradient(180deg,#60a5fa,#3b82f6);box-shadow:0 0 12px rgb(96 165 250 / .7)}
+.hub-sidebar .channel-nav.channel-active>summary{color:#fff!important}
+.hub-sidebar .channel-nav.channel-active>summary svg:first-child{color:color-mix(in srgb,var(--tone) 55%,#fff)}
+.hub-sidebar .channel-submenu a{color:var(--muted)!important}
+.hub-sidebar .channel-submenu a:hover{background:var(--hover);color:#fff!important}
+.hub-sidebar .channel-nav .channel-submenu a[aria-current=page]{background:rgb(59 130 246 / .22);color:#fff!important}
+.hub-sidebar .channel-nav .channel-submenu a[aria-current=page] .submenu-dot{background:color-mix(in srgb,var(--tone) 55%,#fff)}
+.hub-sidebar .nav-item span:last-child:not(.flex-1){background:rgb(255 255 255 / .14);color:#fff}
+.hub-sidebar .nav-item span.bg-amber-400{background:#f59e0b;color:#1f1300}
+.hub-sidebar .nav-item span.bg-rose-500{background:#ef4444;color:#fff}
+.hub-sidebar .sidebar-add{background:rgb(255 255 255 / .06);color:#dbe3f4;border-color:var(--line-strong)}
+.hub-sidebar .sidebar-add:hover{background:rgb(255 255 255 / .12);color:#fff}
+.hub-sidebar .account-avatar{background:linear-gradient(135deg,#3b82f6,#7c3aed);color:#fff}
+.hub-sidebar .client-switcher .dbs-select-trigger{background:rgb(255 255 255 / .08);border-color:var(--line-strong);color:#fff}
+.hub-sidebar .client-switcher .dbs-select-trigger:hover{background:rgb(255 255 255 / .12);border-color:rgb(255 255 255 / .22)}
+.hub-sidebar .client-switcher .dbs-select-trigger[aria-expanded=true]{border-color:#3b82f6;box-shadow:0 0 0 3px rgb(59 130 246 / .3)}
+.hub-sidebar .client-switcher .dbs-select-chevron{color:var(--muted)}
+.hub-sidebar :focus-visible{outline-color:#60a5fa}
+
+/* Titles: Jakarta, heavy and tight, as in the Suite */
+.hub-main h1,.page-heading h1{font-family:var(--font-heading);font-weight:800;letter-spacing:-.025em}
+.hub-main h2,.hub-main h3{font-family:var(--font-heading);letter-spacing:-.01em}
+
+/* Cards: white, hairline border, soft depth; clickable ones lift */
+.hub-card,.portfolio-card,.rule-card,.date-toolbar,.this-week,.workflow-summary,.task-add,.stat-card,.stat-card:nth-child(n),.skeleton-card{border-color:color-mix(in oklab,var(--line) 85%,transparent);box-shadow:var(--shadow-1)}
+.stat-card,.stat-card:nth-child(n){border-radius:20px}
+@media (hover:hover){a.hub-card:hover,.portfolio-card:hover,a.stat-card:hover{transform:translateY(-2px);box-shadow:var(--shadow-2)}}
+
+/* Primary buttons: gentle gradient, glow on hover */
+.btn-primary,.btn.btn-primary{background:linear-gradient(180deg,#3b82f6 0%,#2563eb 100%);border-color:#2563eb;box-shadow:0 1px 2px rgb(37 99 235 / .3),inset 0 1px 0 rgb(255 255 255 / .14)}
+@media (hover:hover){.btn-primary:hover:not(:disabled),.btn.btn-primary:hover:not(:disabled){background:linear-gradient(180deg,#2f74ec 0%,#1d4ed8 100%);box-shadow:0 6px 16px -6px rgb(37 99 235 / .65),inset 0 1px 0 rgb(255 255 255 / .14)}}
+input[type=checkbox],input[type=radio]{accent-color:#2563eb}
+
+/* Key figures: Suite-style coloured chip instead of a dot */
+.stat-label::before{width:28px;height:28px;border-radius:10px;background:var(--tone-soft);box-shadow:none;
+  -webkit-mask:none;background-image:radial-gradient(circle at 50% 50%,var(--tone) 0 4px,transparent 4.5px)}
+.stat-card,.stat-card:nth-child(n){background:var(--surface)}
+
+/* Phones: blurred bottom bar, Suite blue for the open tab, and a small pop on its icon */
+@media (max-width:1023px){
+  .mobile-tabbar{background:color-mix(in oklab,var(--sheet) 92%,transparent);backdrop-filter:saturate(1.6) blur(16px);border-top-color:var(--line);box-shadow:none}
+  .mobile-tab[aria-current=page] .mobile-tab-icon svg{animation:tab-pop .38s var(--ease-out)}
+  .hub-sidebar{box-shadow:0 20px 60px rgb(2 8 23 / .45)}
+}
+@keyframes tab-pop{0%{transform:scale(.82)}60%{transform:scale(1.1)}100%{transform:none}}
+@media print{.hub-workspace{margin:0;background:#fff}}
+/* Phones: period and comparison pickers each take a half row, their date buttons wrap under them */
+@media (max-width:639px){
+  .date-controls{flex-wrap:wrap}
+  .date-controls>.dbs-select{flex:1 1 calc(50% - 4px);min-width:0;width:auto}
+  .date-controls>.custom-date-panel,.date-controls>details{flex:1 1 calc(50% - 4px)}
+  .date-controls>.custom-date-panel>summary,.date-controls>details>summary{justify-content:center}
+}

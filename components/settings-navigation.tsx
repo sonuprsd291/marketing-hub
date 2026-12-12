@@ -1,10 +1,10 @@
 "use client";
 import Link from "./client-link";
+import { useNavLocation } from "./nav-progress";
 import {useEffect,useRef} from "react";
-import {usePathname,useSearchParams} from "next/navigation";
 import {settingsGroups,settingsTab,settingsHref,settingsRouteTab,menuTab} from "@/lib/settings-navigation";
 export function SettingsNavigation({manager}:{manager:boolean}){
-  const path=usePathname(),params=useSearchParams();
+  const {pathname:path,search:params}=useNavLocation();
   const nav=useRef<HTMLElement>(null);
   const active=menuTab(settingsRouteTab(path)??settingsTab(params.get("tab"),manager));
   useEffect(()=>{nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({block:"nearest",inline:"center"});},[active]);

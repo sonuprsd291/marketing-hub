@@ -8,6 +8,8 @@ import { ROLE_LABEL, type UserRole } from "@/lib/permissions";
 import { channelPage } from "@/lib/channel-navigation";
 import { servicesOf, channelOffered } from "@/lib/client-services";
 import { CommandMenu } from "./command-menu";
+import { NavProgress } from "./nav-progress";
+import { clientHue } from "@/lib/tones";
 import { ClientScope } from "./client-link";
 import Link from "./client-link";
 import { ClientSwitcher, SidebarNav, MobileTabBar, ChannelTabs } from "./client-widgets";
@@ -62,6 +64,7 @@ export function AppShell({ children, options, selected, name, email, counts, rol
   return (
     <RoleContext value={role}><ClientScope value={scope}>
       <div className="hub-shell">
+        <NavProgress />
         <a href="#main-content" className="skip-link">Skip to content</a>
         {open && <button aria-label="Close navigation" className="drawer-backdrop" onClick={() => { setOpen(false); menu.current?.focus(); }} />}
         <aside ref={drawer} id="hub-navigation" className={`hub-sidebar no-print ${open ? "is-open" : ""}`} onClick={e => { if ((e.target as HTMLElement).closest("a")) setOpen(false); }}>
@@ -83,7 +86,7 @@ export function AppShell({ children, options, selected, name, email, counts, rol
             <button ref={menu} className="btn topbar-menu-button hidden" onClick={() => setOpen(true)} aria-label="Open navigation" aria-expanded={open} aria-controls="hub-navigation"><Menu size={18}/></button>
             {!agency && <div className="topbar-client lg:hidden"><ClientSwitcher clients={options} selected={scope} compact /></div>}
             {agency && <span className="topbar-client-agency lg:hidden">Agency settings</span>}
-            <div className="topbar-breadcrumb"><span className="workspace-avatar">{agency ? <Layers3 size={15}/> : client ? clientInitials(client.name) : <Layers3 size={15}/>}</span><span className="breadcrumb-client">{agency ? "Agency" : client?.name ?? "All clients"}</span><ChevronRight size={13}/><span>{pageName}</span></div>
+            <div className="topbar-breadcrumb"><span className={`workspace-avatar${client && !agency ? " has-hue" : ""}`} style={client && !agency ? { "--avatar-h": clientHue(client.name) } as React.CSSProperties : undefined}>{agency ? <Layers3 size={15}/> : client ? clientInitials(client.name) : <Layers3 size={15}/>}</span><span className="breadcrumb-client">{agency ? "Agency" : client?.name ?? "All clients"}</span><ChevronRight size={13}/><span>{pageName}</span></div>
             <div className="topbar-actions"><CommandMenu clients={options}/><Link href="/alerts" className="icon-button notification-button" aria-label={`${badges["/alerts"] || 0} open alerts`}><Bell size={18}/>{Boolean(badges["/alerts"]) && <span/>}</Link>{client && !agency && !showsWorkspaceBar(pathname) && <Can permission="manage_clients"><Link href={`/clients/${client.id}/edit`} className="btn btn-sm workspace-settings">Client setup <ArrowUpRight size={13}/></Link></Can>}</div>
           </header>
           {client && !agency && <ClientWorkspaceBar client={client} services={servicesOf(client)} counts={badges} />}
