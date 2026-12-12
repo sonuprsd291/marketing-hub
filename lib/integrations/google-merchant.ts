@@ -2,7 +2,7 @@ import "server-only";
 import { gget } from "./google";
 import { getGoogleConfig } from "../google-config";
 import { ApiError } from "./http";
-import { explainMerchantError, isNotRegistered } from "../merchant-registration-rules";
+import { explainMerchantError, isNotRegistered, isAlreadyRegistered } from "../merchant-registration-rules";
 
 /** Turns Google's "project not registered" error into the plain step to take; other errors pass through. */
 const explain = (e: unknown) => (e instanceof Error && isNotRegistered(e.message) ? new Error(explainMerchantError(e.message)) : e);
@@ -37,7 +37,13 @@ const needsRegistration = (e: unknown) => e instanceof ApiError && (e.status ===
 export async function merchantRegister(accountId: string, developerEmail?: string) {
   if (!/^\d{4,20}$/.test(accountId)) throw new Error("Invalid Merchant Center account ID.");
   const email = developerEmail ?? (await getGoogleConfig()).accountEmail;
-  await gget("merchant", `${BASE}/accounts/v1/accounts/${accountId}/developerRegistration:registerGcp`, { method: "POST", json: email ? { developerEmail: email } : {} });
+  try {
+    await gget("merchant", `${BASE}/accounts/v1/accounts/${accountId}/developerRegistration:registerGcp`, { method: "POST", json: email ? { developerEmail: email } : {} });
+  } catch (e) {
+    // 409 "already registered": the project is registered with this account, which is what we wanted.
+    if (e instanceof Error && isAlreadyRegistered(e instanceof ApiError ? e.status : undefined, e.message)) return;
+    throw e;
+  }
 }
 
 /** The Merchant Center account this Cloud project is registered with: null when not registered, undefined when Google couldn't say. */
@@ -50,6 +56,13 @@ export async function merchantRegisteredAccount(): Promise<string | null | undef
     return undefined;
   }
 }
+
+/*
+ * Google rejects a product_view query unless it selects `id` (or a PRODUCTS_COUNT metric):
+ * "query from table 'product_view' is expected to have any of ['product_view.id', PRODUCTS_COUNT] fields".
+ */
+export const PRODUCT_ACCESS_QUERY = "SELECT id, offer_id FROM product_view LIMIT 1";
+export const PRODUCT_STATUS_QUERY = "SELECT id, offer_id, title, availability, price, aggregated_reporting_context_status, item_issues FROM product_view";
 
 type Row = Record<string, Record<string, unknown>>;
 /** Runs a Merchant Reports query; pages through every result. */
@@ -72,6 +85,11 @@ export async function merchantSearch(accountId: string, query: string, max = 500
   }
 }
 
+/** Checks the agency login can read this account's products (registers the Cloud project the first time). */
+export async function merchantCheckAccess(accountId: string) {
+  await merchantSearch(accountId, PRODUCT_ACCESS_QUERY, 1);
+}
+
 const n = (v: unknown) => Number(v) || 0;
 const micros = (p: unknown) => n((p as { amountMicros?: string } | undefined)?.amountMicros) / 1_000_000;
 const ymd = (d: unknown) => { const x = d as { year: number; month: number; day: number }; return `${x.year}-${String(x.month).padStart(2, "0")}-${String(x.day).padStart(2, "0")}`; };
@@ -91,7 +109,7 @@ export async function merchantDailyResults(accountId: string, start: string, end
 
 export type ProductStatus = { offerId: string; title: string | null; status: string | null; availability: string | null; price: number | null; issues: { code: string; attribute?: string; severity: string; resolution?: string }[] };
 export async function merchantProductStatus(accountId: string): Promise<ProductStatus[]> {
-  const rows = await merchantSearch(accountId, "SELECT offer_id, title, availability, price, aggregated_reporting_context_status, item_issues FROM product_view", 10000);
+  const rows = await merchantSearch(accountId, PRODUCT_STATUS_QUERY, 10000);
   return rows.map(({ productView: v }) => ({
     offerId: String(v?.offerId ?? ""), title: (v?.title as string) ?? null, status: (v?.aggregatedReportingContextStatus as string) ?? null,
     availability: (v?.availability as string) ?? null, price: v?.price ? micros(v.price) : null,

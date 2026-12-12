@@ -4,10 +4,10 @@ import fs from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 import { createRequire } from "node:module";
-import { NOT_REGISTERED_TEXT, isNotRegistered, gcpProject, explainMerchantError, parseMerchantId, registerProblem, registrationStatus } from "../lib/merchant-registration-rules.ts";
+import { NOT_REGISTERED_TEXT, isNotRegistered, isAlreadyRegistered, gcpProject, explainMerchantError, parseMerchantId, registerProblem, registrationStatus } from "../lib/merchant-registration-rules.ts";
 
 const require = createRequire(import.meta.url);
-const load = (file, mocks = {}) => { const exports = {}; vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL("../" + file, import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { exports, require: (id) => (id in mocks ? mocks[id] : require(id)), Number, String, Boolean, Math, JSON, Promise, Error, encodeURIComponent }); return exports; };
+const load = (file, mocks = {}) => { const exports = {}; vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL("../" + file, import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { exports, require: (id) => (id in mocks ? mocks[id] : require(id)), Number, String, Boolean, Math, JSON, Promise, Error, encodeURIComponent, Map }); return exports; };
 
 // The message the live Hub showed (project id and number as Google sent them).
 const GOOGLE_401 = "[merchant] 401: GCP project with id galvanized-yeti-513005-s7 and number 89221104507 is not registered with the merchant account. Please follow these steps https://developers.google.com/merchant/api/guides/quickstart";
@@ -61,7 +61,7 @@ function merchantWith(gget) {
     "./google": { gget: async (service, url, init = {}) => { calls.push({ url, method: init.method ?? "GET", json: init.json }); return gget(url, init, ApiError); } },
     "../google-config": { getGoogleConfig: async () => ({ accountEmail: "agency@example.com" }) },
     "./http": { ApiError },
-    "../merchant-registration-rules": { explainMerchantError, isNotRegistered },
+    "../merchant-registration-rules": { explainMerchantError, isNotRegistered, isAlreadyRegistered },
   });
   return { mod, calls, ApiError };
 }
@@ -100,4 +100,62 @@ test("a report query still registers automatically once, then explains if Google
 
   const refused = merchantWith(async (url, init, ApiError) => { throw new ApiError("merchant", 401, "GCP project with id x-y-z-1 and number 1234567 is not registered with the merchant account."); });
   await assert.rejects(refused.mod.merchantSearch("123456", "SELECT offer_id FROM product_view", 1), (e) => e.message.startsWith(NOT_REGISTERED_TEXT));
+});
+
+// The error the live Hub showed when linking an account.
+const PRODUCT_VIEW_400 = "query from table 'product_view' is expected to have any of ['product_view.id', PRODUCTS_COUNT] fields in SELECT clause";
+const productViewRule = (url, init, ApiError) => {
+  const q = init.json?.query ?? "";
+  const select = q.split(/\bFROM\b/i)[0].replace(/\w+_id\b/g, "");
+  if (/FROM product_view\b/.test(q) && !/\b(?:product_view\.)?id\b|PRODUCTS_COUNT/.test(select)) throw new ApiError("merchant", 400, `[query] Error in query: ${PRODUCT_VIEW_400}`);
+  return { results: [{ productView: { id: "online~en~IN~A1", offerId: "A1", title: "Laptop battery", availability: "IN_STOCK", price: { amountMicros: "1500000000" }, aggregatedReportingContextStatus: "ELIGIBLE", itemIssues: [] } }] };
+};
+
+test("every product_view query selects product_view.id, as Google requires", () => {
+  const src = fs.readFileSync(new URL("../lib/integrations/google-merchant.ts", import.meta.url), "utf8") + fs.readFileSync(new URL("../app/(app)/clients/link-actions/actions.ts", import.meta.url), "utf8");
+  const queries = [...src.matchAll(/"(SELECT [^"]*FROM product_view[^"]*)"/g)].map((m) => m[1]);
+  assert.ok(queries.length >= 2);
+  for (const q of queries) assert.match(q, /^SELECT id\b/, q);
+  assert.doesNotMatch(src, /merchantSearch\([^)]*product_view/, "product_view queries go through the shared constants");
+});
+
+test("linking an account: the access check passes Google's product_view rule", async () => {
+  const { mod, calls } = merchantWith(productViewRule);
+  await mod.merchantCheckAccess("123456");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://merchantapi.googleapis.com/reports/v1/accounts/123456/reports:search");
+  assert.equal(calls[0].json.query, mod.PRODUCT_ACCESS_QUERY);
+  // The old query is what Google rejected.
+  await assert.rejects(mod.merchantSearch("123456", "SELECT offer_id FROM product_view LIMIT 1", 1), /product_view\.id/);
+});
+
+test("product status sync passes Google's product_view rule and still reads each product", async () => {
+  const { mod } = merchantWith(productViewRule);
+  const [p] = await mod.merchantProductStatus("123456");
+  assert.deepEqual(JSON.parse(JSON.stringify(p)), { offerId: "A1", title: "Laptop battery", status: "ELIGIBLE", availability: "IN_STOCK", price: 1500, issues: [] });
+});
+
+test("registerGcp's 409 'already registered' counts as done", async () => {
+  assert.ok(isAlreadyRegistered(409, "anything"));
+  assert.ok(isAlreadyRegistered(undefined, "[merchant] 409: GCP project is already registered with the merchant account."));
+  assert.ok(isAlreadyRegistered(undefined, "ALREADY_EXISTS"));
+  assert.ok(!isAlreadyRegistered(403, "[merchant] 403: The caller does not have permission"));
+  assert.ok(!isAlreadyRegistered(400, "[merchant] 400: The caller account must have a verified website"));
+
+  const ok = merchantWith(async (url, init, ApiError) => { throw new ApiError("merchant", 409, "GCP project is already registered with the merchant account."); });
+  await ok.mod.merchantRegister("123456", "admin@client.example");
+  const refused = merchantWith(async (url, init, ApiError) => { throw new ApiError("merchant", 403, "The caller does not have permission"); });
+  await assert.rejects(refused.mod.merchantRegister("123456", "admin@client.example"), /403/);
+});
+
+test("auto-registration that finds the project already registered still runs the query", async () => {
+  let n = 0;
+  const { mod, calls } = merchantWith(async (url, init, ApiError) => {
+    if (url.endsWith(":registerGcp")) throw new ApiError("merchant", 409, "already registered");
+    n++; if (n === 1) throw new ApiError("merchant", 401, "GCP project with id x-y-z-1 and number 1234567 is not registered with the merchant account.");
+    return productViewRule(url, init, ApiError);
+  });
+  await mod.merchantCheckAccess("123456");
+  assert.equal(calls.filter((c) => c.url.endsWith(":registerGcp")).length, 1);
+  assert.equal(n, 2);
 });
