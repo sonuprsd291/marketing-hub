@@ -23,7 +23,7 @@ function setup() {
   const values = new Map();
   const env = { AUTH_SECRET: 'test-only-secret-with-more-than-32-characters', GOOGLE_CLIENT_ID: 'env.apps.googleusercontent.com', GOOGLE_CLIENT_SECRET: 'env-secret' };
   const settings = { getSetting: async key => values.get(key) ?? null, setSetting: async (key, value) => values.set(key, value) };
-  const config = load('lib/google-config.ts', { 'server-only': {}, './settings': settings }, env);
+  const config = load('lib/google-config.ts', { 'server-only': {}, './settings': settings, './secret-box': load('lib/secret-box.ts', { 'server-only': {} }, env) }, env);
   return { values, env, config };
 }
 

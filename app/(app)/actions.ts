@@ -546,7 +546,7 @@ export async function sendTestEmail(fd: FormData) {
 
 // ─── website / store connections (per client) ───────────
 export async function saveSiteConnection(fd: FormData) {
-  await requirePermission("manage_clients");
+  const user = await requirePermission("manage_clients");
   const clientId = str(fd, "clientId")!;
   const provider = str(fd, "provider") === "shopify" ? "shopify" : "wordpress";
   const here = `/clients/${clientId}/edit#site-connections`;
@@ -559,6 +559,7 @@ export async function saveSiteConnection(fd: FormData) {
       username: str(fd, "username"),
       secret: str(fd, "secret"),
       syncOrders: fd.get("syncOrders") === "on",
+      setBy: user.name || user.email.split("@")[0],
     });
     const label = provider === "shopify" ? "Shopify" : "WordPress";
     const extra = provider === "wordpress" ? (data.woocommerce ? " · WooCommerce found" : " · WooCommerce not detected") : "";
