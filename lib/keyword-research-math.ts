@@ -2,6 +2,7 @@
  * Keyword research: ideas from seed keywords or a web page, with search volume, intent and an opportunity score.
  * Pure (no server imports) so scripts/test-keyword-research.mjs can import it.
  */
+import { isLowCtr } from "./ctr-benchmark";
 import { parseVolumes, parseDfsVolumes, type PlannerMetrics, type DfsVolumeResult, type Volume } from "./keyword-data-math";
 import { normKeyword, parseKeywords } from "./rank-math";
 
@@ -375,13 +376,11 @@ export function gscStatus(g: GscInfo | null | undefined): GscStatus {
   const real = g.pages.filter((p) => p.impressions >= 10 && p.impressions >= g.impressions * 0.15);
   if (real.length >= 2 && g.impressions >= 30) return "split";
   if (g.position <= 3) return "winning";
-  if (g.position <= 10 && g.impressions >= 50 && g.ctr < expectedCtrPct(g.position) * 0.5) return "low_ctr";
+  if (isLowCtr(g)) return "low_ctr";
   if (g.position <= 20 && g.impressions >= 20) return "quick_win";
   if (g.position > 20) return "low";
   return "showing";
 }
-/** Typical click-through rate (%) by position, as in opportunity-rules. Kept here so this file has no other imports. */
-const expectedCtrPct = (p: number) => { const curve = [0, 28, 15, 11, 8, 6, 5, 4, 3.2, 2.6, 2.2]; return p <= 1 ? curve[1] : p <= 10 ? curve[Math.round(p)] : p <= 20 ? 1 : 0.5; };
 
 /** Monthly searches, or (when the keyword tool has none) a floor from Search Console impressions over the period. */
 export const searchesOrEstimate = (searches: number | null, g: GscInfo | null | undefined, days = GSC_DAYS) =>

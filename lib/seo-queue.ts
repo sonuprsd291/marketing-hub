@@ -1,8 +1,10 @@
 import "server-only";
 import { and, count, eq, inArray } from "drizzle-orm";
-import { db, pageStats, seoIssues, seoChanges, contentIdeas, indexStatus, editorialEntries, type Client } from "@/lib/db";
+import { db, pageStats, keywordStats, seoIssues, seoChanges, contentIdeas, indexStatus, editorialEntries, type Client } from "@/lib/db";
 import { channelCondition } from "@/lib/channel-data";
 import { canPropose } from "@/lib/onpage/proposals";
+import { siteCtrCurve, type QueryRow } from "@/lib/ctr-benchmark";
+import { brandTerms, isBranded } from "@/lib/seo-insights-math";
 import { localDay, monday } from "@/lib/editorial-policy";
 import { buildQueue, type Busy, type QueueItem } from "@/lib/seo-queue-rules";
 
@@ -18,11 +20,14 @@ export async function articlesThisWeek(ids: string[]): Promise<Map<string, numbe
   return new Map(rows.map((r) => [r.clientId, Number(r.n)]));
 }
 
+/** This client's non-brand CTR by position, from the stored Search Console queries. */
+const curveFor = (c: Client, rows: QueryRow[]) => { const terms = brandTerms(c.name, c.website); return rows.length ? siteCtrCurve(rows, (q) => terms.length > 0 && isBranded(q, terms)) : null; };
+
 /** The SEO to-do list for these clients, biggest impact first. */
 export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem & { clientName: string })[]; onTheWay: number }> {
   const ids = clients.map((c) => c.id);
   if (!ids.length) return { items: [], onTheWay: 0 };
-  const [pages, issues, ideas, changes, started, unindexed, articles] = await Promise.all([
+  const [pages, issues, ideas, changes, started, unindexed, articles, queries] = await Promise.all([
     db.select().from(pageStats).where(inArray(pageStats.clientId, ids)),
     db.select({ id: seoIssues.id, clientId: seoIssues.clientId, url: seoIssues.url, kind: seoIssues.kind, source: seoIssues.source, severity: seoIssues.severity, title: seoIssues.title, detail: seoIssues.detail }).from(seoIssues).where(and(inArray(seoIssues.clientId, ids), eq(seoIssues.status, "open"))),
     db.select({ id: contentIdeas.id, clientId: contentIdeas.clientId, type: contentIdeas.type, title: contentIdeas.title, brief: contentIdeas.brief, data: contentIdeas.data }).from(contentIdeas).where(and(inArray(contentIdeas.clientId, ids), channelCondition("seo"), eq(contentIdeas.status, "new"))).limit(500),
@@ -30,6 +35,7 @@ export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem &
     db.select({ clientId: contentIdeas.clientId, type: contentIdeas.type, data: contentIdeas.data }).from(contentIdeas).where(and(inArray(contentIdeas.clientId, ids), channelCondition("seo"), eq(contentIdeas.status, "approved"))).limit(500),
     db.select({ clientId: indexStatus.clientId, n: count() }).from(indexStatus).where(and(inArray(indexStatus.clientId, ids), eq(indexStatus.state, "not_indexed"), eq(indexStatus.inSitemap, true))).groupBy(indexStatus.clientId).catch(() => []),
     articlesThisWeek(ids),
+    db.select({ clientId: keywordStats.clientId, query: keywordStats.query, clicks: keywordStats.clicks, impressions: keywordStats.impressions, position: keywordStats.position }).from(keywordStats).where(inArray(keywordStats.clientId, ids)),
   ]);
   const pageOf = (d: Record<string, unknown>) => (typeof d.page === "string" ? d.page : typeof d.sourceUrl === "string" ? d.sourceUrl : null);
   const items = clients.flatMap((c) => {
@@ -38,7 +44,7 @@ export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem &
       ...started.filter((x) => x.clientId === c.id && pageOf(x.data)).map((x): Busy => ({ page: pageOf(x.data)!, area: x.type === "ctr_fix" ? "title" : x.type === "refresh" ? "content" : "problem" })),
     ];
     return buildQueue({
-      clientId: c.id, searchConsole: Boolean(c.gscSiteUrl),
+      clientId: c.id, searchConsole: Boolean(c.gscSiteUrl), ctrCurve: curveFor(c, queries.filter((k) => k.clientId === c.id)),
       pages: pages.filter((p) => p.clientId === c.id),
       issues: issues.filter((i) => i.clientId === c.id).map((i) => ({ ...i, proposable: canPropose(i) })),
       ideas: ideas.filter((i) => i.clientId === c.id).map((i) => ({ id: i.id, type: i.type, title: i.title, brief: i.brief, page: pageOf(i.data) })),

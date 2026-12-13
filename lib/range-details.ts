@@ -4,6 +4,8 @@ import { gscQuery } from "./integrations/google";
 import { googleAdsCampaigns } from "./jobs/sync";
 import { memoAssets } from "./asset-memo";
 import { seoChecks, SEO_RULES } from "./opportunity-rules";
+import { siteCtrCurve } from "./ctr-benchmark";
+import { brandTerms, isBranded } from "./seo-insights-math";
 import type { Client } from "./db";
 import type { Range } from "./dates";
 type CampaignMetrics={campaignId:string;name:string;status:string|null;spend:number;impressions:number;clicks:number;leads:number;revenue:number;purchases:number;purchaseRevenue:number};
@@ -26,7 +28,10 @@ export async function seoForRange(client:Client,current:Range,previous:Range) {
       function combine(cur:typeof curK,prev:typeof curK) { const old=new Map(prev.map(r=>[r.keys[0],r])); return cur.map((r,id)=>({id,term:r.keys[0],clicks:r.clicks,impressions:r.impressions,ctr:r.ctr*100,position:r.position,prevClicks:old.get(r.keys[0])?.clicks??0,prevPosition:old.get(r.keys[0])?.position??null})); }
       const keywords=combine(curK,prevK).map(r=>({...r,query:r.term}));
       const pages=combine(curP,prevP).map(r=>({...r,page:r.term}));
-      return {keywords,pages,quickWins:keywords.filter(seoChecks.quickWin).slice(0,SEO_RULES.quickWin.limit),striking:keywords.filter(seoChecks.striking).slice(0,SEO_RULES.striking.limit),ctrFixes:pages.filter(seoChecks.ctr).slice(0,SEO_RULES.ctr.limit),declining:pages.filter(seoChecks.declining).sort((a,b)=>(b.prevClicks-b.clicks)-(a.prevClicks-a.clicks)).slice(0,SEO_RULES.declining.limit)};
+      // This site's own non-brand CTR by position: the benchmark for the low-CTR check.
+      const terms=brandTerms(client.name,client.website);
+      const ctrCurve=siteCtrCurve(keywords,q=>terms.length>0&&isBranded(q,terms));
+      return {keywords,pages,ctrCurve,quickWins:keywords.filter(seoChecks.quickWin).slice(0,SEO_RULES.quickWin.limit),striking:keywords.filter(seoChecks.striking).slice(0,SEO_RULES.striking.limit),ctrFixes:pages.filter(p=>seoChecks.ctr(p,ctrCurve)).slice(0,SEO_RULES.ctr.limit),declining:pages.filter(seoChecks.declining).sort((a,b)=>(b.prevClicks-b.clicks)-(a.prevClicks-a.clicks)).slice(0,SEO_RULES.declining.limit)};
     });
     return {data:result,error:null};
   }catch{return {data:null,error:"Search Console detail tables are unavailable for these dates. Daily totals remain based on imported history. Check access or try again."};}

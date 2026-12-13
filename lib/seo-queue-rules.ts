@@ -2,7 +2,8 @@
  * The SEO to-do list: every piece of SEO work for a client in one list, duplicates merged, biggest impact first.
  * Pure (no server imports) so scripts/test-seo-queue.mjs can import it. Data loading is in lib/seo-queue.ts.
  */
-import { expectedCtr, seoChecks } from "./opportunity-rules";
+import { seoChecks } from "./opportunity-rules";
+import { benchmarkCtr, type CtrCurve } from "./ctr-benchmark";
 
 export type PageStat = { page: string; clicks: number; impressions: number; ctr: number; position: number; prevClicks: number };
 export type QueueIssue = { id: string; url: string; kind: string; source: string; severity: string; title: string; proposable: boolean };
@@ -45,6 +46,8 @@ const SEVERITY_SHARE: Record<string, number> = { high: 0.15, medium: 0.05, low: 
 export function buildQueue(input: {
   clientId: string; pages: PageStat[]; issues: QueueIssue[]; ideas: QueueIdea[]; busy: Busy[];
   notIndexed: number; articlesThisWeek: number; searchConsole: boolean;
+  /** This site's non-brand CTR by position; the generic curve is used without it. */
+  ctrCurve?: CtrCurve | null;
 }): QueueItem[] {
   const { clientId } = input;
   const busy = new Set(input.busy.map((b) => `${pagePath(b.page)}|${b.area}`));
@@ -80,14 +83,14 @@ export function buildQueue(input: {
   // 2. Weak titles: seen in Google but rarely clicked for their position.
   const ideaFor = (page: string | null, types: string[]) => input.ideas.find((i) => types.includes(i.type) && i.page && pagePath(i.page) === pagePath(page));
   for (const p of input.pages) {
-    if (!seoChecks.ctr(p) || isBusy(p.page, "title") || taken.has(`${pagePath(p.page)}|title`)) continue;
-    const exp = expectedCtr(p.position), gain = (p.impressions * Math.max(0, exp - p.ctr)) / 100;
+    if (!seoChecks.ctr(p, input.ctrCurve) || isBusy(p.page, "title") || taken.has(`${pagePath(p.page)}|title`)) continue;
+    const exp = benchmarkCtr(p.position, input.ctrCurve), gain = (p.impressions * Math.max(0, exp - p.ctr)) / 100;
     const idea = ideaFor(p.page, ["ctr_fix"]);
     taken.add(`${pagePath(p.page)}|title`);
     items.push({
       key: `title:${pagePath(p.page)}`, clientId, kind: "title", page: p.page,
       title: `Rewrite the Google title for ${pagePath(p.page)}`,
-      why: `Seen ${p.impressions.toLocaleString("en-IN")} times, clicked ${pct(p.ctr)}. Pages at position ${p.position.toFixed(1)} usually get about ${pct(exp)}.`,
+      why: `Seen ${p.impressions.toLocaleString("en-IN")} times, clicked ${pct(p.ctr)}. This site's non-brand searches at position ${p.position.toFixed(1)} get about ${pct(exp)}.`,
       gain, estimate: false, priority: priorityOf(gain), // ranks the list only: a fixed CTR curve cannot predict real extra clicks
       action: idea ? { type: "work-idea", ideaId: idea.id } : { type: "link", href: q(`/seo/ctr-rewriter?page=${encodeURIComponent(p.page)}`) },
       actionLabel: "Write new title", tool: { label: "Titles & descriptions", href: q("/seo/ctr-rewriter") }, ideaId: idea?.id,

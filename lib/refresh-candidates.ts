@@ -3,7 +3,8 @@ import type {Client} from './db';
 import type {Range} from './dates';
 import {seoForRange} from './range-details';
 import {gscQuery} from './integrations/google';
-import {seoChecks,expectedCtr} from './opportunity-rules';
+import {seoChecks} from './opportunity-rules';
+import {benchmarkCtr} from './ctr-benchmark';
 import {clientPage} from './ctr-rewriter';
 import {clientImpressionAnomaly} from './seo-anomaly-db';
 
@@ -18,9 +19,9 @@ export async function refreshCandidates(c:Client,current:Range,previous:Range,li
  if(!r?.data)return {items:[],error:r?.error??'Search Console data is unavailable for these dates.'};
  const picked=r.data.pages.map(p=>{
   const reasons:string[]=[];let score=0;
-  const decl=seoChecks.declining(p),ctr=!anomaly?.spike&&seoChecks.ctr(p),striking=p.position>=8&&p.position<=20&&p.impressions>=30,quick=p.position>3&&p.position<8&&p.impressions>=100;
+  const decl=seoChecks.declining(p),ctr=!anomaly?.spike&&seoChecks.ctr(p,r?.data?.ctrCurve),striking=p.position>=8&&p.position<=20&&p.impressions>=30,quick=p.position>3&&p.position<8&&p.impressions>=100;
   if(decl){const lost=p.prevClicks-p.clicks;score+=lost*3;reasons.push(`Clicks fell from ${p.prevClicks} to ${p.clicks} (${Math.round((1-p.clicks/p.prevClicks)*100)}% down) versus the previous period.`);}
-  if(ctr){const exp=expectedCtr(p.position);score+=p.impressions*Math.max(0,exp-p.ctr)/100;reasons.push(`CTR is ${pct(p.ctr)} at average position ${p.position.toFixed(1)}; pages at that position typically earn about ${pct(exp)}.`);}
+  if(ctr){const exp=benchmarkCtr(p.position,r.data.ctrCurve);score+=p.impressions*Math.max(0,exp-p.ctr)/100;reasons.push(`CTR is ${pct(p.ctr)} at average position ${p.position.toFixed(1)}; this site's non-brand searches at that position get about ${pct(exp)}.`);}
   if(striking){score+=p.impressions*0.05;reasons.push(`Average position ${p.position.toFixed(1)} with ${p.impressions} impressions: close enough to page one that stronger coverage could move it up.`);}
   if(quick){score+=p.impressions*0.03;reasons.push(`Position ${p.position.toFixed(1)} with ${p.impressions} impressions: a near-top ranking that fuller coverage could improve.`);}
   return {p,reasons,score,ctrFix:ctr,decl,striking};
@@ -61,9 +62,9 @@ export async function pageEvidence(c:Client,current:Range,previous:Range,page:st
  const r=await seoForRange(c,current,previous);
  const p=r?.data?.pages.find(x=>x.page===page)??{page,clicks:0,prevClicks:0,impressions:0,ctr:0,position:0};
  const reasons:string[]=[];
- const decl=p.impressions>0&&seoChecks.declining(p),ctr=p.impressions>0&&!anomaly?.spike&&seoChecks.ctr(p),striking=p.position>=8&&p.position<=20&&p.impressions>=30;
+ const decl=p.impressions>0&&seoChecks.declining(p),ctr=p.impressions>0&&!anomaly?.spike&&seoChecks.ctr(p,r?.data?.ctrCurve),striking=p.position>=8&&p.position<=20&&p.impressions>=30;
  if(decl)reasons.push(`Clicks fell from ${p.prevClicks} to ${p.clicks} versus the previous period.`);
- if(ctr)reasons.push(`CTR is ${pct(p.ctr)} at average position ${p.position.toFixed(1)}; pages at that position typically earn about ${pct(expectedCtr(p.position))}.`);
+ if(ctr)reasons.push(`CTR is ${pct(p.ctr)} at average position ${p.position.toFixed(1)}; this site's non-brand searches at that position get about ${pct(benchmarkCtr(p.position,r?.data?.ctrCurve))}.`);
  if(striking)reasons.push(`Average position ${p.position.toFixed(1)} with ${p.impressions} impressions: close to page one.`);
  let rows:RefreshQuery[]=[];
  try{rows=(await gscQuery(c.gscSiteUrl,{startDate:current.start,endDate:current.end,dimensions:['query'],rowLimit:250,dimensionFilterGroups:[{groupType:'and',filters:[{dimension:'page',operator:'equals',expression:page}]}]})).map(row=>({query:row.keys[0],clicks:row.clicks,impressions:row.impressions,position:row.position,ctr:row.ctr*100}));}catch{rows=[];}

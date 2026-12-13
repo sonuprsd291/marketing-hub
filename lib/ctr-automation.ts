@@ -34,7 +34,7 @@ export async function ctrCandidates(c:Client,now:Date){
  const done=await completedCtrPages(c.id);
  const [runs,ideas]=await Promise.all([db.select({page:ctrAutoRuns.page}).from(ctrAutoRuns).where(and(eq(ctrAutoRuns.clientId,c.id),gte(ctrAutoRuns.createdAt,since))),db.select({data:contentIdeas.data}).from(contentIdeas).where(and(eq(contentIdeas.clientId,c.id),eq(contentIdeas.type,'ctr_rewrite'),gte(contentIdeas.createdAt,since)))]);
  const skip=new Set([...runs.map(x=>x.page),...ideas.map(x=>String(x.data.page??''))]);
- return {period:{start,end},pages:((await clientImpressionAnomaly(c.id).catch(()=>null))?.spike?[]:(r?.data?.pages??[])).filter(seoChecks.ctr).sort((a,b)=>b.impressions-a.impressions).map(p=>p.page).filter(p=>{try{return !skip.has(clientPage(c,p))&&!done.has(pageKey(p));}catch{return false;}})};
+ return {period:{start,end},pages:((await clientImpressionAnomaly(c.id).catch(()=>null))?.spike?[]:(r?.data?.pages??[])).filter(p=>seoChecks.ctr(p,r?.data?.ctrCurve)).sort((a,b)=>b.impressions-a.impressions).map(p=>p.page).filter(p=>{try{return !skip.has(clientPage(c,p))&&!done.has(pageKey(p));}catch{return false;}})};
 }
 /** One page per worker tick keeps each tick inside the cron time budget. Never applies anything to a website. */
 export async function runCtrAutomation(now=new Date()){
