@@ -161,7 +161,7 @@ export function sparkPath(points: RankPoint[], w = 90, h = 24): string {
 // ─── History and comparison (rank tracker views) ───
 
 /** One day's position from one source. null = checked but not in the results read; a missing day = no data. */
-export type DayPos = { date: string; position: number | null };
+export type DayPos = { date: string; position: number | null; page?: string | null };
 const shift = (d: string, n: number) => { const t = new Date(`${d}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 
 /** `days` dates ending at `end`, newest first. */
@@ -204,3 +204,23 @@ export function compareSummary(rows: { a: number | null | undefined; b: number |
 
 /** Change from a to b in places; positive = moved up. Null when either side has no position. */
 export const placesMoved = (a: number | null | undefined, b: number | null | undefined) => (typeof a === "number" && typeof b === "number" ? Math.round((a - b) * 10) / 10 : null);
+
+const pageKey = (u?: string | null) => String(u ?? "").replace(/^https?:\/\/(www\.)?/i, "").replace(/#.*$/, "").replace(/\/+$/, "").toLowerCase();
+/** Same page, ignoring the protocol, "www.", a trailing slash and #fragments. */
+export const samePage = (a?: string | null, b?: string | null) => pageKey(a) === pageKey(b);
+
+/**
+ * Pages that ranked for one keyword, most days first (a day counted once per page, whichever source saw it).
+ * Two or more = Google is switching between the site's own pages.
+ */
+export function pagesSummary(points: { date: string; page?: string | null }[]) {
+  const m = new Map<string, { page: string; dates: Set<string>; first: string; last: string }>();
+  for (const p of points) {
+    if (!p.page) continue;
+    const k = pageKey(p.page);
+    const x = m.get(k) ?? { page: p.page, dates: new Set<string>(), first: p.date, last: p.date };
+    x.dates.add(p.date); if (p.date < x.first) x.first = p.date; if (p.date > x.last) x.last = p.date;
+    m.set(k, x);
+  }
+  return [...m.values()].map(({ dates, ...x }) => ({ ...x, days: dates.size })).sort((a, b) => b.days - a.days || b.last.localeCompare(a.last));
+}

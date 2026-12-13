@@ -60,3 +60,19 @@ test("live drop: needs the middle of 3 checks to fall, one bad day is ignored", 
   assert.equal(liveDrop(run([25, 25, 25], [40, 40, 40]), 50), null); // was not on page 1–2
   assert.equal(liveDrop(run([4, 4], [14, 15, 12]), 30), null); // not enough checks
 });
+
+import { pagesSummary, samePage } from "../lib/rank-math.ts";
+test("ranking pages: most days first; switching between own pages is visible", () => {
+  const p = pagesSummary([
+    { date: "2026-12-01", page: "https://a.in/x/" }, { date: "2026-12-02", page: "https://a.in/x/" },
+    { date: "2026-12-03", page: "https://a.in/blog/y" }, { date: "2026-12-04", page: null },
+  ]);
+  assert.deepEqual(p.map((x) => [x.page, x.days]), [["https://a.in/x/", 2], ["https://a.in/blog/y", 1]]);
+  assert.equal(p[0].first, "2026-12-01"); assert.equal(p[0].last, "2026-12-02");
+  assert.equal(samePage("https://www.a.in/x/", "http://a.in/x"), true);
+  assert.equal(samePage("https://a.in/x", "https://a.in/y"), false);
+});
+test("ranking pages: address variants and both sources count as one page, one day each", () => {
+  const p = pagesSummary([{ date: "2026-12-01", page: "https://a.in/x/" }, { date: "2026-12-01", page: "http://www.a.in/x" }, { date: "2026-12-02", page: "https://a.in/x" }]);
+  assert.equal(p.length, 1); assert.equal(p[0].days, 2);
+});

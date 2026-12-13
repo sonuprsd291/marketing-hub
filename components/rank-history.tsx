@@ -1,6 +1,6 @@
 import Link from "@/components/client-link";
 import { Card, Empty, Badge } from "./ui";
-import { bucketOf, dateList, positionOn, visibility, compareSummary, placesMoved, type DayPos } from "@/lib/rank-math";
+import { bucketOf, dateList, positionOn, visibility, compareSummary, placesMoved, pagesSummary, samePage, type DayPos } from "@/lib/rank-math";
 import { volumeLabel } from "@/lib/keyword-data-math";
 import type { TrackedKeyword } from "@/lib/rank-tracker";
 
@@ -23,15 +23,21 @@ const fmtDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-
 
 /** Daily positions for one keyword from one source. */
 export function series(k: TrackedKeyword, live: Props["live"], src: RankSource): DayPos[] {
-  return src === "live" ? (live.get(k.id) ?? []).map((r) => ({ date: r.date, position: r.position })) : k.points.map((p) => ({ date: p.date, position: Math.round(p.position * 10) / 10 }));
+  return src === "live" ? (live.get(k.id) ?? []).map((r) => ({ date: r.date, position: r.position, page: r.url })) : k.points.map((p) => ({ date: p.date, position: Math.round(p.position * 10) / 10, page: p.page }));
 }
 const depthOf = (live: Props["live"]) => { for (const v of live.values()) if (v.length) return v.at(-1)!.depth; return 100; };
 
 function Pos({ p, depth }: { p: DayPos | undefined; depth: number }) {
   if (!p) return <span className="text-slate-300" title="No data that day">·</span>;
   if (p.position === null) return <span className="text-xs text-slate-400" title={`Not in the top ${depth}`}>{depth}+</span>;
-  return <span className={`rank-pos rank-${bucketOf(p.position)}`}>{p.position}</span>;
+  return <span className={`rank-pos rank-${bucketOf(p.position)}`} title={p.page ? `Ranking page: ${path(p.page)}` : undefined}>{p.position}</span>;
 }
+/** Marks a day when a different page ranked than the day before. */
+function Switched({ p, older }: { p: DayPos | undefined; older: DayPos | undefined }) {
+  if (!p?.page || !older?.page || samePage(p.page, older.page)) return null;
+  return <span className="ml-1 text-[11px] font-semibold text-amber-700" title={`Different page ranked: ${path(older.page)} → ${path(p.page)}`}>⇄</span>;
+}
+const PageLink = ({ url }: { url: string | null | undefined }) => (url ? <a href={url} target="_blank" rel="noreferrer" className="link" title={url}>{path(url)}</a> : <span className="text-slate-400">—</span>);
 function Moved({ n }: { n: number | null }) {
   if (n === null || Math.abs(n) < 0.5) return null;
   return <span className={`ml-1 text-[11px] ${n > 0 ? "text-emerald-700" : "text-red-700"}`}>{n > 0 ? "▲" : "▼"}{Math.abs(n)}</span>;
@@ -53,9 +59,9 @@ export function RankHistoryGrid({ rows, live, src, end, vol, link, days }: Props
     {!rows.length ? <div className="p-5"><Empty title="No keywords here" /></div> : <div className="overflow-x-auto"><table className="rank-table">
       <thead><tr><th className="sticky left-0 z-10 bg-[#f8f9fa]">Keyword</th><th>Searches / mo</th>{dates.map((d) => <th key={d} className="text-center"><span className="block">{fmtDate(d)}</span><span className="block font-normal">{fmtDay(d)}</span></th>)}</tr></thead>
       <tbody>{rows.map((k) => <tr key={k.id}>
-        <td className="sticky left-0 z-10 bg-white font-medium"><Link href={link({ kw: k.id })} className="link">{k.keyword}</Link></td>
+        <td className="sticky left-0 z-10 max-w-[260px] bg-white font-medium"><Link href={link({ kw: k.id })} className="link">{k.keyword}</Link>{(() => { const last = [...(s.get(k.id) ?? [])].reverse().find((p) => p.page); const n = pagesSummary((s.get(k.id) ?? []).filter((p) => p.date >= dates.at(-1)!)).length; return last ? <span className="block truncate text-[11px] font-normal text-slate-500">{path(last.page!)}{n > 1 && <span className="ml-1 text-amber-700" title="Google showed more than one of the site's pages for this search in these days">· {n} pages</span>}</span> : null; })()}</td>
         <td className="tabular-nums">{volumeLabel(vol.get(k.keyword)?.searches)}</td>
-        {dates.map((d, i) => { const p = at(k.id, d), older = dates[i + 1] ? at(k.id, dates[i + 1]) : undefined; return <td key={d} className="text-center"><Pos p={p} depth={depth} /><Moved n={placesMoved(pos(older), pos(p))} /></td>; })}
+        {dates.map((d, i) => { const p = at(k.id, d), older = dates[i + 1] ? at(k.id, dates[i + 1]) : undefined; return <td key={d} className="text-center"><Pos p={p} depth={depth} /><Moved n={placesMoved(pos(older), pos(p))} /><Switched p={p} older={older} /></td>; })}
       </tr>)}</tbody>
       <tfoot>
         <tr><th className="sticky left-0 bg-[#f8f9fa]" title="Average of keywords with a position that day">Average position</th><th />{dates.map((d) => { const xs = rows.map((k) => pos(at(k.id, d))).filter((x): x is number => typeof x === "number"); return <th key={d} className="text-center">{xs.length ? Math.round((xs.reduce((a, x) => a + x, 0) / xs.length) * 10) / 10 : "—"}</th>; })}</tr>
@@ -63,14 +69,14 @@ export function RankHistoryGrid({ rows, live, src, end, vol, link, days }: Props
         <tr><th className="sticky left-0 bg-[#f8f9fa]" title="Share of the clicks these keywords would get if all were #1 (estimate from typical click rates)">Visibility</th><th />{dates.map((d) => <th key={d} className="text-center">{visibility(rows.map((k) => pos(at(k.id, d))))}%</th>)}</tr>
       </tfoot>
     </table></div>}
-    <p className="border-t border-slate-100 p-4 text-xs text-slate-500">{SRC_LABEL[src]}. ▲▼ = places moved since the day before. · = no data that day{src === "gsc" ? " (the site did not show for that search, or nobody searched it)" : ""}. {src === "live" ? `${depth}+ = not in the top ${depth} results read.` : "Search Console positions are a daily average and can move a little from day to day."} Click a keyword for its full history.</p>
+    <p className="border-t border-slate-100 p-4 text-xs text-slate-500">{SRC_LABEL[src]}. ▲▼ = places moved since the day before. ⇄ = a different page ranked than the day before (hover a position to see the page). · = no data that day{src === "gsc" ? " (the site did not show for that search, or nobody searched it)" : ""}. {src === "live" ? `${depth}+ = not in the top ${depth} results read.` : "Search Console positions are a daily average and can move a little from day to day."} Click a keyword for its full history.</p>
   </Card>;
 }
 
 /** Two dates side by side: summary tiles, then every keyword with both positions and the change. */
 export function RankCompare({ rows, live, src, end, link, from, to }: Props & { from: string; to: string }) {
   const depth = depthOf(live), back = src === "live" ? 2 : 0;
-  const list = rows.map((k) => { const s = series(k, live, src); const a = pos(positionOn(s, from, back)), b = pos(positionOn(s, to, back)); return { k, a, b, moved: placesMoved(a, b) }; });
+  const list = rows.map((k) => { const s = series(k, live, src); const pa = positionOn(s, from, back), pb = positionOn(s, to, back); const a = pos(pa), b = pos(pb); return { k, a, b, pa, pb, moved: placesMoved(a, b) }; });
   const sum = compareSummary(list);
   const sorted = [...list].sort((x, y) => (y.moved ?? (typeof y.b === "number" ? 50 : typeof y.a === "number" ? -50 : 0)) - (x.moved ?? (typeof x.b === "number" ? 50 : typeof x.a === "number" ? -50 : 0)));
   const tile = (label: string, a: string | number, b: string | number, better: boolean | null) => <div className="rounded-lg border border-slate-200 p-3"><div className="text-xs text-slate-500">{label}</div><div className="mt-1 text-lg font-semibold">{a} → <span className={better === null ? "" : better ? "text-emerald-700" : "text-red-700"}>{b}</span></div></div>;
@@ -89,12 +95,14 @@ export function RankCompare({ rows, live, src, end, link, from, to }: Props & { 
       <div className="rounded-lg border border-slate-200 p-3 text-sm"><div className="text-xs text-slate-500">Keywords</div><div className="mt-1"><span className="text-emerald-700">▲ {sum.up}</span> · <span className="text-red-700">▼ {sum.down}</span> · {sum.same} same</div><div className="text-xs text-slate-500">{sum.entered} started ranking · {sum.left} stopped</div></div>
     </div>
     {!rows.length ? <Empty title="No keywords here" /> : <div className="mt-4 overflow-x-auto"><table className="rank-table">
-      <thead><tr><th>Keyword</th><th className="text-center">{fmtDate(from)}</th><th className="text-center">{fmtDate(to)}</th><th>Change</th></tr></thead>
-      <tbody>{sorted.map(({ k, a, b, moved }) => <tr key={k.id}>
+      <thead><tr><th>Keyword</th><th className="text-center">{fmtDate(from)}</th><th className="text-center">{fmtDate(to)}</th><th>Change</th><th>Ranking page · {fmtDate(from)}</th><th>Ranking page · {fmtDate(to)}</th></tr></thead>
+      <tbody>{sorted.map(({ k, a, b, pa, pb, moved }) => <tr key={k.id}>
         <td className="font-medium"><Link href={link({ kw: k.id })} className="link">{k.keyword}</Link></td>
         <td className="text-center"><Pos p={a === undefined ? undefined : { date: from, position: a }} depth={depth} /></td>
         <td className="text-center"><Pos p={b === undefined ? undefined : { date: to, position: b }} depth={depth} /></td>
-        <td>{moved !== null ? (Math.abs(moved) < 0.5 ? <span className="text-slate-500">no change</span> : <span className={moved > 0 ? "text-emerald-700" : "text-red-700"}>{moved > 0 ? "▲" : "▼"} {Math.abs(moved)}</span>) : typeof b === "number" ? <Badge tone="green">Started ranking</Badge> : typeof a === "number" ? <Badge tone="red">Stopped ranking</Badge> : <span className="text-slate-400">—</span>}</td>
+        <td>{moved !== null ? (Math.abs(moved) < 0.5 ? <span className="text-slate-500">no change</span> : <span className={moved > 0 ? "text-emerald-700" : "text-red-700"}>{moved > 0 ? "▲" : "▼"} {Math.abs(moved)}</span>) : typeof b === "number" ? <Badge tone="green">Started ranking</Badge> : typeof a === "number" ? <Badge tone="red">Stopped ranking</Badge> : <span className="text-slate-400">—</span>}{pa?.page && pb?.page && !samePage(pa.page, pb.page) && <span className="ml-2" title="A different page of the site ranked on the two dates"><Badge tone="amber">Page changed</Badge></span>}</td>
+        <td className="max-w-[220px] truncate"><PageLink url={pa?.page} /></td>
+        <td className="max-w-[220px] truncate"><PageLink url={pb?.page} /></td>
       </tr>)}</tbody>
     </table></div>}
     <p className="mt-3 text-xs text-slate-500">{SRC_LABEL[src]}.{src === "live" ? " A date with no check uses the check up to 2 days before it." : " Search Console positions for a single day can move by chance; compare weeks apart for a clearer picture."}</p>
@@ -136,6 +144,11 @@ export function KeywordHistory({ k, live, end, vol, link }: Omit<Props, "rows" |
       {vs.map(({ n, p }) => <div key={n} className="rounded-lg border border-slate-200 p-3"><div className="text-xs text-slate-500">{n === 1 ? "Yesterday" : `${n} days ago`}</div><div className="mt-1"><Pos p={p} depth={depth} /><Moved n={placesMoved(pos(p), pos(now))} /></div></div>)}
       <div className="rounded-lg border border-slate-200 p-3"><div className="text-xs text-slate-500">Best · worst (90 days)</div><div className="mt-1 text-sm font-semibold">{ranked.length ? `${Math.min(...ranked)} · ${Math.max(...ranked)}` : "—"}</div></div>
     </div>
+    {(() => { const pages = pagesSummary([...lv, ...gsc]); return pages.length ? <div className="mb-4 rounded-lg border border-slate-200 p-3">
+      <div className="mb-2 flex flex-wrap items-center gap-2 text-sm font-semibold">Ranking page{pages.length > 1 ? "s" : ""} in the last 90 days{pages.length > 1 && <Badge tone="amber">{pages.length} pages</Badge>}</div>
+      <table className="w-full text-sm"><tbody>{pages.slice(0, 6).map((p, i) => <tr key={p.page}><td className="max-w-[420px] truncate py-1"><PageLink url={p.page} />{i === 0 && <span className="ml-2 text-xs text-slate-500">most days</span>}</td><td className="py-1 text-right text-slate-600">{p.days} day{p.days === 1 ? "" : "s"}</td><td className="py-1 pl-4 text-right text-xs text-slate-500">{fmtDate(p.first)} – {fmtDate(p.last)}</td></tr>)}</tbody></table>
+      {pages.length > 1 && <p className="mt-2 text-xs text-slate-600">Google switches between several of the site&apos;s pages for this search. That usually holds the ranking back. Pick one page to target it, and link to that page from the others.</p>}
+    </div> : null; })()}
     <Chart lines={[{ label: "Live check", color: "#16a34a", points: lv }, { label: "Search Console", color: "#2563eb", points: gsc }]} />
     {!days.length ? <Empty title="No ranking data yet">Search Console fills in within a day; live checks after the next daily run.</Empty> : <div className="max-h-[480px] overflow-auto"><table className="rank-table">
       <thead><tr><th>Date</th>{lv.length > 0 && <th title="Real Google results page">Live</th>}{lv.length > 0 && <th>Map pack</th>}{lv.length > 0 && <th title="Google showed an AI Overview above the results">AI Overview</th>}<th title="Search Console daily position (site's top result)">Search Console</th><th>Phone</th><th>Computer</th><th>Impressions</th><th>Clicks</th><th>Page</th></tr></thead>
