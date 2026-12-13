@@ -256,7 +256,7 @@ export const TASK_PACKS: { key: string; label: string; description: string; item
     { title: "Google Business Profile audit", service: "gbp", type: "Profile update", day: 8, estimate: 45 },
     { title: "First-month marketing plan", service: "strategy", type: "Marketing plan", day: 10, estimate: 120, priority: "high" },
   ] },
-  { key: "seo_monthly", label: "Monthly SEO retainer", description: "On-page, content and local work for one month. Backlinks and article submissions are planned as repeating work.", items: [
+  { key: "seo_monthly", label: "Monthly SEO retainer", description: "On-page, content and local work for one month. Off-page outreach and review requests are planned as repeating work.", items: [
     { title: "Rank and traffic check", service: "seo", type: "Rank check", day: 2, estimate: 30 },
     { title: "Fix top technical issues", service: "seo", type: "Technical fix", day: 5, estimate: 120 },
     { title: "Optimise 5 pages (titles, meta, content)", service: "seo", type: "On-page optimisation", day: 8, estimate: 180 },

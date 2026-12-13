@@ -2,7 +2,7 @@ import "server-only";
 import { and, count, eq, inArray } from "drizzle-orm";
 import { db, pageStats, seoIssues, seoChanges, contentIdeas, indexStatus, editorialEntries, type Client } from "@/lib/db";
 import { channelCondition } from "@/lib/channel-data";
-import { PROPOSABLE } from "@/lib/onpage/proposals";
+import { canPropose } from "@/lib/onpage/proposals";
 import { localDay, monday } from "@/lib/editorial-policy";
 import { buildQueue, type Busy, type QueueItem } from "@/lib/seo-queue-rules";
 
@@ -24,7 +24,7 @@ export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem &
   if (!ids.length) return { items: [], onTheWay: 0 };
   const [pages, issues, ideas, changes, started, unindexed, articles] = await Promise.all([
     db.select().from(pageStats).where(inArray(pageStats.clientId, ids)),
-    db.select({ id: seoIssues.id, clientId: seoIssues.clientId, url: seoIssues.url, kind: seoIssues.kind, source: seoIssues.source, severity: seoIssues.severity, title: seoIssues.title }).from(seoIssues).where(and(inArray(seoIssues.clientId, ids), eq(seoIssues.status, "open"))),
+    db.select({ id: seoIssues.id, clientId: seoIssues.clientId, url: seoIssues.url, kind: seoIssues.kind, source: seoIssues.source, severity: seoIssues.severity, title: seoIssues.title, detail: seoIssues.detail }).from(seoIssues).where(and(inArray(seoIssues.clientId, ids), eq(seoIssues.status, "open"))),
     db.select({ id: contentIdeas.id, clientId: contentIdeas.clientId, type: contentIdeas.type, title: contentIdeas.title, brief: contentIdeas.brief, data: contentIdeas.data }).from(contentIdeas).where(and(inArray(contentIdeas.clientId, ids), channelCondition("seo"), eq(contentIdeas.status, "new"))).limit(500),
     db.select({ clientId: seoChanges.clientId, url: seoChanges.url, field: seoChanges.field, source: seoChanges.source, status: seoChanges.status }).from(seoChanges).where(and(inArray(seoChanges.clientId, ids), inArray(seoChanges.status, ["draft", "approved", "queued", "live", "manual", "failed"]))),
     db.select({ clientId: contentIdeas.clientId, type: contentIdeas.type, data: contentIdeas.data }).from(contentIdeas).where(and(inArray(contentIdeas.clientId, ids), channelCondition("seo"), eq(contentIdeas.status, "approved"))).limit(500),
@@ -40,7 +40,7 @@ export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem &
     return buildQueue({
       clientId: c.id, searchConsole: Boolean(c.gscSiteUrl),
       pages: pages.filter((p) => p.clientId === c.id),
-      issues: issues.filter((i) => i.clientId === c.id).map((i) => ({ ...i, proposable: PROPOSABLE.includes(i.kind) })),
+      issues: issues.filter((i) => i.clientId === c.id).map((i) => ({ ...i, proposable: canPropose(i) })),
       ideas: ideas.filter((i) => i.clientId === c.id).map((i) => ({ id: i.id, type: i.type, title: i.title, brief: i.brief, page: pageOf(i.data) })),
       busy, notIndexed: Number(unindexed.find((u) => u.clientId === c.id)?.n ?? 0), articlesThisWeek: articles.get(c.id) ?? 0,
     }).map((i) => ({ ...i, clientName: c.name }));

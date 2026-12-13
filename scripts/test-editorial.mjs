@@ -105,6 +105,12 @@ test('explicitly enabled auto-delivery creates one website draft and records its
  const h=harness({enabled:true,autoDeliver:true});const now=new Date('2026-11-18T04:00Z');await h.service.runEditorial(now);await h.service.runEditorial(now);
  assert.equal(h.store.entries[0].status,'delivered');assert.equal(h.counts().deliveries,1);assert.equal(h.store.entries[0].data.remote.id,'remote-1');
 });
+test('an article with unchecked [VERIFY]/[ADD] facts is never delivered, even with auto-delivery on',async()=>{
+ const marked=('Useful keyword product guidance with 12 verified facts and a 3 week lead time. ').repeat(130)+'\n\nMinimum order is [VERIFY: 500 units] and lead time [ADD: lead time].\n\n[Products](https://brand.example/products)';
+ const h=harness({enabled:true,autoDeliver:true,drafts:[marked]});const now=new Date('2026-11-18T04:00Z');await h.service.runEditorial(now);await h.service.runEditorial(now);
+ assert.equal(h.counts().deliveries,0);assert.equal(h.store.entries[0].status,'needs_review');assert.match(h.store.entries[0].error,/2 facts still need checking/);
+ assert.deepEqual([...policy.unfilledMarkers('a [VERIFY] b [ADD: x] c [verify: y] [Products](u)')],['[VERIFY]','[ADD: x]','[verify: y]']);
+});
 test('discovery diagnostics distinguish timeouts and malformed JSON without exposing provider bodies',()=>{
  assert.match(policy.editorialError({name:'TimeoutError'}),/took too long/);
  assert.match(policy.editorialError({name:'ZodError',message:'private prompt'}),/unexpected response format/);

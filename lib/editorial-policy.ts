@@ -76,11 +76,12 @@ export function articleQuality(article:string){
  if(words<1300)problems.push(`Only ${words} words; write at least 1,300 by adding specifics (numbers, ranges, steps, named standards), not padding.`);
  if(fillerCount>=5)problems.push(`Generic filler wording (${filler.slice(0,6).join(', ')}); rewrite those sentences with concrete facts.`);
  if(ratingOnly)problems.push('The table only rates items High/Medium/Low; replace it with real values such as typical ranges, minimums, lead times or specifications.');
- if(numbers<8)problems.push(`Only ${numbers} numbers or ranges in the whole article; add typical quantities, ranges, durations and named standards (mark unsure ones [VERIFY]).`);
  const short=article.length<ARTICLE_TARGET_CHARS;
  if(short&&words>=1300)problems.push(`Only ${article.length.toLocaleString()} characters; the article needs at least ${ARTICLE_TARGET_CHARS.toLocaleString()}.`);
  return {words,filler,fillerCount,ratingOnly,numbers,short,problems,blocking:short||words<1000||fillerCount>=8||ratingOnly};
 }
+/** Fact markers the AI left for a person to fill ([VERIFY …], [ADD: …]). An article with any of them must not reach the website. */
+export function unfilledMarkers(article:string){return [...new Set(article.match(/\[(?:VERIFY|ADD\b)[^\]\n]{0,200}\]/gi)??[])];}
 export function articleChecks(article:string,keyword:string,metaDescription:string){
  const words=article.split(/\s+/).filter(Boolean).length;
  const links=new Set([...article.matchAll(/\[[^\]]+\]\((https:\/\/[^)\s]+)/g)].map(m=>m[1])).size;

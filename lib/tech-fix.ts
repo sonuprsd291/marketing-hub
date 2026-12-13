@@ -1,6 +1,6 @@
 import "server-only";
 import { and, eq } from "drizzle-orm";
-import { db, seoIssues, contentIdeas, clients, type Client, type SeoIssue } from "./db";
+import { db, seoIssues, clients, type Client, type SeoIssue } from "./db";
 import { aiJson, brandContext } from "./ai";
 import { z } from "zod";
 import { KIND_ADVICE } from "./tech-rules";
@@ -8,10 +8,7 @@ import { readPageSnippet } from "./ctr-automation";
 import { getBingKey } from "./service-config";
 import { bingSites, matchSite, bingSubmitUrls } from "./integrations/bing";
 import { gscSubmitSitemap } from "./integrations/google";
-import { getConnection, wordpressFor } from "./site-connections";
-import { applySeoToSite } from "./seo-publish";
 import { fetchSitemapUrls, sitemapList } from "./sitemap";
-import { safeFetch } from "./safe-fetch";
 
 const planSchema = z.object({ steps: z.array(z.string().min(3).max(300)).min(1).max(6), title: z.string().max(70).optional(), description: z.string().max(320).optional(), redirectTo: z.string().max(500).optional() });
 
@@ -54,40 +51,6 @@ export async function submitSitemapToGoogle(c: Client) {
   for (const m of maps.length ? maps : [`${new URL(c.website).origin}/sitemap.xml`]) await gscSubmitSitemap(c.gscSiteUrl, m);
 }
 
-/** Website action: apply a planned title/description to a Shopify page (undoable from CTR Rewriter). */
-export async function applyMetaToSite(c: Client, issue: SeoIssue) {
-  const fix = issue.fix as { title?: string; description?: string };
-  if (!fix.title && !fix.description) throw new Error("Generate the AI fix plan first.");
-  const conn = await getConnection(c.id, "shopify");
-  if (!conn) throw new Error("Automatic meta fixes work on Shopify. For WordPress, copy the suggested text into your SEO plugin.");
-  const page = await readPageSnippet(c, issue.url);
-  const [idea] = await db.insert(contentIdeas).values({ clientId: c.id, type: "ctr_fix", title: page.title, brief: `Technical SEO fix: ${issue.title}`, status: "approved", data: { channel: "seo", kind: "ctr_fix", page: issue.url, title: fix.title || page.title, metaDescription: fix.description || page.description, source: "technical" } }).returning();
-  const r = await applySeoToSite(idea.id);
-  await db.update(seoIssues).set({ status: "awaiting_approval", fix: { ...issue.fix, applied: { at: new Date().toISOString(), ideaId: idea.id } } }).where(eq(seoIssues.id, issue.id));
-  return r.target;
-}
-
-/** Website action (WordPress): write AI alt text to images that have none, matched exactly by file name. */
-export async function fixImageAlt(c: Client, issue: SeoIssue) {
-  const conn = await getConnection(c.id, "wordpress");
-  if (!conn) throw new Error("Connect this client's WordPress site first.");
-  const wp = wordpressFor(conn);
-  const res = await safeFetch(issue.url, { headers: { "user-agent": "MarketingHubAudit/1.0" }, signal: AbortSignal.timeout(15000) });
-  const html = await res.text();
-  const title = /<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(html)?.[1]?.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() ?? "";
-  const missing = [...html.matchAll(/<img\b[^>]*>/gi)].map((m) => m[0]).filter((t) => !/\balt\s*=\s*["'][^"']+["']/i.test(t)).map((t) => /\bsrc\s*=\s*["']([^"']+)["']/i.exec(t)?.[1]).filter((x): x is string => Boolean(x)).slice(0, 12);
-  let done = 0, skipped = 0;
-  for (const src of missing) {
-    const file = decodeURIComponent(new URL(src, issue.url).pathname.split("/").pop() ?? "");
-    const media = file ? await wp.mediaByFile(file).catch(() => null) : null;
-    if (!media) { skipped++; continue; }
-    const { alt } = z.object({ alt: z.string().min(3).max(125) }).parse(await aiJson<unknown>('Write concise, literal alt text (under 120 characters) for an image from its file name and page topic. Do not start with "image of". Output JSON {"alt":"..."}. Never invent brands or claims.', `Page topic: ${title}\nFile name: ${file}`, 200));
-    await wp.setMediaAlt(media.id, alt); done++;
-  }
-  if (!done) throw new Error(`No images could be matched safely (${skipped} skipped). Add alt text in the WordPress media library.`);
-  await db.update(seoIssues).set({ status: "awaiting_approval", fix: { ...issue.fix, applied: { at: new Date().toISOString(), altAdded: done } } }).where(eq(seoIssues.id, issue.id));
-  return { done, skipped };
-}
 
 export async function issueWithClient(id: string) {
   const issue = await db.query.seoIssues.findFirst({ where: eq(seoIssues.id, id) });

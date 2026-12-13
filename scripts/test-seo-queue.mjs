@@ -33,12 +33,12 @@ test("ranked by impact: problems on busy pages outrank the same problem on quiet
   assert.equal(q[0].issueId, "b");
 });
 
-test("weak titles become one item with an estimate, using the matching idea when there is one", () => {
+test("weak titles become one item ranked by likely gain, using the matching idea when there is one", () => {
   const weak = page("/w", { impressions: 2000, ctr: 1, position: 3 });
   const [item] = buildQueue({ ...base, pages: [weak] });
   assert.equal(item.kind, "title");
   assert.equal(Math.round(item.gain), 200); // 2000 * (11% - 1%)
-  assert.equal(gainText(item), "~200 more clicks/month");
+  assert.equal(gainText(item), "High priority"); // no invented "more clicks" figure
   assert.equal(item.action.type, "link");
   const withIdea = buildQueue({ ...base, pages: [weak], ideas: [{ id: "x", type: "ctr_fix", title: "Fix CTR on /w", brief: null, page: "https://shop.in/w/" }] });
   assert.equal(withIdea.length, 1, "the idea and the data finding are merged, not listed twice");

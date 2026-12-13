@@ -70,7 +70,7 @@ export async function SeoQueuePage({ searchParams }: { searchParams: SP }) {
         </li>)}
       </ol>}
     {!all && shown.length > PAGE_SIZE && <p className="mt-4 text-center"><Link href={`${href(kind)}&all=1`} className="btn">Show all {shown.length}</Link></p>}
-    <p className="queue-foot">The list combines the site scan, Search Console and SEO ideas; the same page is never listed twice for the same job. Clicks are estimates from the last 28 days. <Link href="/seo/opportunities" className="link">Find more ideas with AI</Link> · <Link href="/seo/technical" className="link">Scan the site again</Link></p>
+    <p className="queue-foot">The list combines the site scan, Search Console and SEO ideas; the same page is never listed twice for the same job. Order uses the last 28 days of Search Console data. <Link href="/seo/opportunities" className="link">Find more ideas with AI</Link> · <Link href="/seo/technical" className="link">Scan the site again</Link></p>
   </>;
 }
 

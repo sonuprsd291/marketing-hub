@@ -69,9 +69,20 @@ export function extract(html: string) {
 
 const sameUrl = (a: string, b: string) => { try { const x = new URL(a), y = new URL(b); return x.host.replace(/^www\./, "") === y.host.replace(/^www\./, "") && x.pathname.replace(/\/$/, "") === y.pathname.replace(/\/$/, ""); } catch { return false; } };
 
+/** 404 and 410 mean the page is gone; only those may be redirected. */
+export const isGoneStatus = (status: unknown) => status === 404 || status === 410;
+/** A broken-page issue that may become a 301 draft: the page must be gone, not just down. */
+export function redirectableIssue(kind: string, detail: Record<string, unknown> | null | undefined) {
+  if (kind === "http_error") return isGoneStatus(detail?.status);
+  if (kind === "bing_crawl_issue") return isGoneStatus(detail?.httpCode);
+  return false;
+}
+
 export function analyzePage(p: PageFacts): Found[] {
   const out: Found[] = [];
-  if (p.status >= 400 || p.status === 0) return [{ kind: "http_error", severity: "high", title: p.status ? `Page returns HTTP ${p.status}` : "Page could not be reached", detail: { status: p.status } }];
+  if (isGoneStatus(p.status)) return [{ kind: "http_error", severity: "high", title: `Page returns HTTP ${p.status} (not found)`, detail: { status: p.status } }];
+  // Timeouts, 5xx and access errors are temporary to Google: fix the server, never redirect the page away.
+  if (p.status >= 400 || p.status === 0) return [{ kind: "server_error", severity: "high", title: p.status ? `Page returns HTTP ${p.status}` : "Page could not be reached (timeout or connection error)", detail: { status: p.status } }];
   if (p.hops > 1) out.push({ kind: "redirect_chain", severity: "medium", title: `Redirect chain (${p.hops} hops)`, detail: { hops: p.hops, finalUrl: p.finalUrl } });
   else if (p.hops === 1) out.push({ kind: "redirect_in_sitemap", severity: "low", title: "Sitemap lists a URL that redirects", detail: { finalUrl: p.finalUrl } });
   if (!/html/i.test(p.html.slice(0, 2000)) && !/<head|<body/i.test(p.html.slice(0, 5000))) return out;
@@ -87,7 +98,8 @@ export function analyzePage(p: PageFacts): Found[] {
   if (!e.canonical) out.push({ kind: "missing_canonical", severity: "low", title: "No canonical tag" });
   else if (!sameUrl(e.canonical, p.finalUrl || p.url)) out.push({ kind: "canonical_mismatch", severity: "medium", title: "Canonical points to a different URL", detail: { canonical: e.canonical } });
   if (e.imagesNoAlt > 0) out.push({ kind: "images_no_alt", severity: "low", title: `${e.imagesNoAlt} of ${e.imagesTotal} images have no alt text`, detail: { missing: e.imagesNoAlt, total: e.imagesTotal } });
-  if (e.words < 200) out.push({ kind: "thin_content", severity: e.words < 50 ? "high" : "medium", title: e.words < 50 ? `Page is almost empty (${e.words} words)` : `Thin content (${e.words} words)`, detail: { words: e.words } });
+  // Word count is not a ranking factor; only a page with almost no text is worth a look (it may be broken or rendered by JavaScript).
+  if (e.words < 50) out.push({ kind: "thin_content", severity: "high", title: `Page is almost empty (${e.words} words)`, detail: { words: e.words } });
   if (p.url.startsWith("https://") && e.mixed) out.push({ kind: "mixed_content", severity: "medium", title: "HTTPS page loads insecure (http://) resources" });
   return out;
 }
@@ -114,6 +126,7 @@ export function robotsIssues(robots: string | null, sitemapFound: boolean, https
 
 export const KIND_ADVICE: Record<string, string> = {
   http_error: "Restore the page or 301-redirect it to the closest relevant page; remove it from the sitemap and internal links.",
+  server_error: "Fix the server or hosting problem. Do not redirect: Google treats timeouts and 5xx errors as temporary, and a 301 would move the page's rankings away for good.",
   redirect_chain: "Point the original URL straight to the final URL with one 301 and update internal links.",
   redirect_in_sitemap: "List only final, indexable URLs in the sitemap.",
   noindex: "Remove the noindex directive if the page should rank.",
@@ -128,7 +141,7 @@ export const KIND_ADVICE: Record<string, string> = {
   canonical_mismatch: "Make the canonical point to this page unless it is deliberately a duplicate.",
   images_no_alt: "Add short descriptive alt text to meaningful images.",
   theme_images_no_alt: "These images come from the theme (header, footer, sidebar or related-post blocks) and appear on many pages. Set their alt text once: in WordPress, Media Library → open the image → Alternative Text (theme logos: Appearance → Customize → Site Identity); on Shopify, the theme editor or Files. One change fixes every page.",
-  thin_content: "Expand the page to fully answer the topic, or merge/noindex it.",
+  thin_content: "Check the page shows its text without JavaScript. If it really has almost nothing, add what buyers need to know, or merge it into a related page.",
   mixed_content: "Change http:// resources to https://.",
   duplicate_title: "Give each page a unique title.",
   duplicate_meta: "Give each page a unique meta description.",
@@ -140,11 +153,11 @@ export const KIND_ADVICE: Record<string, string> = {
 };
 
 export const KIND_LABEL: Record<string, string> = {
-  http_error: "Pages returning errors (404 / 5xx)", redirect_chain: "Redirect chains", redirect_in_sitemap: "Sitemap lists URLs that redirect",
+  http_error: "Pages not found (404 / 410)", server_error: "Pages down or erroring (5xx / timeouts)", redirect_chain: "Redirect chains", redirect_in_sitemap: "Sitemap lists URLs that redirect",
   noindex: "Pages blocked from search (noindex)", missing_title: "Missing title tag", title_long: "Title too long", title_short: "Title too short",
   missing_meta: "Missing meta description", meta_long: "Meta description too long", missing_h1: "Missing H1 heading", multiple_h1: "More than one H1 heading",
   missing_canonical: "No canonical tag", canonical_mismatch: "Canonical points to a different URL", images_no_alt: "Images without alt text", theme_images_no_alt: "Theme images without alt text (on every page)",
-  thin_content: "Thin content (under 200 words)", mixed_content: "Insecure (http) resources on HTTPS pages", duplicate_title: "Duplicate titles",
+  thin_content: "Pages with almost no text (under 50 words)", mixed_content: "Insecure (http) resources on HTTPS pages", duplicate_title: "Duplicate titles",
   broken_images: "Missing images (file not found)", duplicate_meta: "Duplicate meta descriptions", robots_missing: "robots.txt missing", robots_blocks_all: "robots.txt blocks the whole site",
   sitemap_missing: "No XML sitemap", not_https: "Site not on HTTPS", gsc_no_sitemap: "No sitemap in Search Console", gsc_sitemap_errors: "Sitemap errors in Search Console",
   gsc_not_indexed: "Google: page not indexed", gsc_canonical_differs: "Google chose a different canonical", bing_crawl_issue: "Bing crawl issues",

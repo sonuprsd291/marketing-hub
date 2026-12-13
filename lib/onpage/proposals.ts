@@ -13,7 +13,7 @@ import { proposeChange } from "./changes";
 import { extractField, decode } from "./verify";
 import { parsePlan, PAGE_TYPE_LABEL, type BlocksPlan, type PageStructure } from "./blocks";
 import { imagesWithoutAlt, altWithoutAi, altFromContext } from "../alt-text";
-import { imageKey } from "../tech-rules";
+import { imageKey, redirectableIssue } from "../tech-rules";
 
 const TITLE = ["missing_title", "title_long", "title_short", "duplicate_title"];
 const META = ["missing_meta", "meta_long", "duplicate_meta"];
@@ -21,6 +21,8 @@ const H1 = ["missing_h1", "multiple_h1"];
 const CANON = ["missing_canonical", "canonical_mismatch"];
 const BROKEN = ["http_error", "bing_crawl_issue"];
 export const PROPOSABLE = [...TITLE, ...META, ...H1, ...CANON, ...BROKEN, "images_no_alt"];
+/** Whether this issue can become a draft change. Broken pages qualify only when they are really gone (404/410). */
+export const canPropose = (i: { kind: string; detail?: Record<string, unknown> | null }) => PROPOSABLE.includes(i.kind) && (!BROKEN.includes(i.kind) || redirectableIssue(i.kind, i.detail));
 
 const pageText = (html: string) => decode(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
 
@@ -28,6 +30,7 @@ const pageText = (html: string) => decode(html.replace(/<script[\s\S]*?<\/script
 export async function proposeFromIssue(issueId: string) {
   const { c, issue } = await issueWithClient(issueId);
   if (!PROPOSABLE.includes(issue.kind)) throw new Error("This issue needs a manual fix. Open the AI fix plan for the exact steps.");
+  if (!canPropose(issue)) throw new Error("This page is down or erroring, not gone. Fix the server instead: a 301 would move its rankings away for good.");
   const base = { clientId: c.id, url: issue.url, source: "technical", sourceId: issue.id };
   const ids: string[] = [];
 

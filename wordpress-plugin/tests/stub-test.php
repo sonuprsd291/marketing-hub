@@ -8,7 +8,7 @@ if ($GLOBALS['engine_const'] === 'rankmath') define('RANK_MATH_VERSION', '1');
 class WP_Error { public $code; public $message; function __construct($c, $m, $d = null) { $this->code = $c; $this->message = $m; } }
 class WP_REST_Request { private $p; function __construct($p) { $this->p = $p; } function get_param($k) { return isset($this->p[$k]) ? $this->p[$k] : null; } }
 function is_wp_error($x) { return $x instanceof WP_Error; }
-function add_action() {} function add_filter($tag, $cb, $p = 10, $n = 1) { $GLOBALS['filters'][$tag][] = $cb; } function do_action() {} function register_rest_route() {}
+function add_action($tag = '', $cb = null) { if ($tag === 'template_redirect') $GLOBALS['redirect_hook'] = $cb; } function add_filter($tag, $cb, $p = 10, $n = 1) { $GLOBALS['filters'][$tag][] = $cb; } function do_action() {} function register_rest_route() {}
 function apply_filters_test($tag, ...$args) { foreach ($GLOBALS['filters'][$tag] ?? array() as $cb) $args[0] = $cb(...$args); return $args[0]; }
 define('HOUR_IN_SECONDS', 3600);
 function get_transient($k) { return $GLOBALS['transients'][$k] ?? false; } function set_transient($k, $v, $t = 0) { $GLOBALS['transients'][$k] = $v; } function delete_transient($k) { unset($GLOBALS['transients'][$k]); }
@@ -82,6 +82,14 @@ ok(is_wp_error(apply('schema', '{bad')), 'invalid schema refused');
 
 $r = apply('redirect', 'https://example.com/new/', array('from' => 'https://example.com/old-page/'));
 ok(!is_wp_error($r) && get_option('dbs_seo_redirects')['/old-page']['to'] === 'https://example.com/new/', 'redirect saved');
+// The stored redirect fires only when WordPress would show a 404; a live page is never sent away.
+class DbsRedirected extends Exception {}
+if (!function_exists('wp_unslash')) { function wp_unslash($v) { return $v; } }
+function is_admin() { return false; } function is_404() { return !empty($GLOBALS['is_404']); }
+function wp_redirect($to, $code = 302, $by = '') { throw new DbsRedirected("$code $to"); }
+$fire = function ($is404) { $GLOBALS['is_404'] = $is404; $_SERVER['REQUEST_URI'] = '/old-page/'; try { ($GLOBALS['redirect_hook'])(); return null; } catch (DbsRedirected $e) { return $e->getMessage(); } };
+ok($fire(true) === '301 https://example.com/new/', 'redirect fires for a missing page');
+ok($fire(false) === null, 'redirect does not fire while the page exists');
 ok(is_wp_error(apply('redirect', 'https://evil.com/', array('from' => 'https://example.com/x/'))), 'off-site redirect refused');
 ok(is_wp_error(apply('redirect', 'https://example.com/', array('from' => 'https://example.com/'))), 'home page redirect refused');
 $r = apply('redirect', '', array('from' => 'https://example.com/old-page/'));

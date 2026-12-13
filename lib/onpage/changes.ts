@@ -6,6 +6,7 @@ import { pluginVersion, updateUrl } from "../wp-plugin";
 import { submitUrlsToBing, submitSitemapToGoogle } from "../tech-fix";
 import { getSetting, setSetting } from "../settings";
 import { safeFetch } from "../safe-fetch";
+import { isGoneStatus } from "../tech-rules";
 import { getConnection, shopifyFor, wordpressFor, publicView, refreshWpPlugin, refreshShopifyScopes } from "../site-connections";
 import { scopeForChange, hasScope } from "../shopify-scopes";
 import { cleanValue, changeKey, pickRoute, rerouteFromGithub, ROUTE_LABEL, type RouteContext, FIELDS } from "./fields";
@@ -156,6 +157,12 @@ export async function releaseChange(id: string, by: string) {
   return goLive(row, c);
 }
 
+/** A redirect goes live only while the old address is really gone (404/410), never for a page that is just down. */
+async function needGoneSource(url: string) {
+  const res = await safeFetch(url, { headers: UA, redirect: "manual", signal: AbortSignal.timeout(15000) }).catch(() => null);
+  if (!res || !isGoneStatus(res.status)) throw new ManualReason(res ? `The old address now returns HTTP ${res.status}, not 404, so the redirect was not added. If the page should still go, add the redirect by hand.` : "The old address could not be checked (the site did not answer), so the redirect was not added. Try again when the site is up.");
+}
+
 async function goLive(ch: SeoChange, c: Client): Promise<SeoChange> {
   if (ch.route === "manual" || !ch.route) return save(ch.id, { status: "manual", error: null });
   if (ch.route === "github") {
@@ -165,6 +172,7 @@ async function goLive(ch: SeoChange, c: Client): Promise<SeoChange> {
     return row;
   }
   try {
+    if (ch.field === "redirect" && ch.after) await needGoneSource(ch.target.from ?? ch.url);
     const applied = ch.route === "wordpress" ? await applyWordpress(c, ch, ch.after) : await applyShopify(c, ch, ch.after);
     const row = await save(ch.id, { status: "live", applied: { ...ch.applied, ...applied, at: new Date().toISOString() }, appliedAt: new Date(), error: null });
     return (await verifyChange(row).catch(() => row)) ?? row;

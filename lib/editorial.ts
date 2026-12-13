@@ -8,7 +8,7 @@ import {aiJson,brandContext} from './ai';
 import {seoForRange} from './range-details';
 import {articleToHtml} from './article-html';
 import {sendArticle} from './site-connections';
-import {ARTICLE_MIN_CHARS,CONTENT_STANDARD,articleDraft,articleOutput,articleQuality,automationDue,internalUrls,localDay,monday,restrictLinks,shiftDay,scheduledInstant,editorialError} from './editorial-policy';
+import {ARTICLE_MIN_CHARS,CONTENT_STANDARD,articleDraft,articleOutput,articleQuality,unfilledMarkers,automationDue,internalUrls,localDay,monday,restrictLinks,shiftDay,scheduledInstant,editorialError} from './editorial-policy';
 import {runCtrAutomation} from './ctr-automation';
 import {gscQuery} from './integrations/google';
 import {findCoverage,coveredQueries,type PageQuery} from './cannibalization';
@@ -90,6 +90,8 @@ export async function deliverEditorial(entry:EditorialEntry){
  const {review}=await checkArticle(c,entry,entry.data.duplicateReview as DuplicateReview|undefined,true);
  await db.update(editorialEntries).set({data:{...entry.data,duplicateReview:review}}).where(eq(editorialEntries.id,entry.id));
  assertArticleClear(review);
+ const markers=unfilledMarkers(entry.article);
+ if(markers.length){await db.update(editorialEntries).set({status:'needs_review',error:`${markers.length} fact${markers.length===1?'':'s'} still need checking (${markers.slice(0,3).join(' ')}). Fill or remove them in the article, then deliver again.`,updatedAt:new Date()}).where(and(eq(editorialEntries.id,entry.id),eq(editorialEntries.clientId,entry.clientId)));return false;}
  const [claimed]=await db.update(editorialEntries).set({status:'delivering',updatedAt:new Date()}).where(and(eq(editorialEntries.id,entry.id),eq(editorialEntries.clientId,entry.clientId),eq(editorialEntries.status,'scheduled'))).returning();
  if(!claimed)return false;
  try{

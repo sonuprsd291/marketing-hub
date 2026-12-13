@@ -66,20 +66,14 @@ export function pageFindings(o: PageOutline, cov: QueryCoverage[], pageType: "ho
   if (top && !top.inTitle) out.push({ severity: "medium", area: "search", text: `The top search “${top.query}” (${top.impressions} impressions) is not in the SEO title.`, fix: "Work it into the title naturally." });
   if (!o.h1.length) out.push({ severity: "medium", area: "structure", text: "No H1 heading.", fix: "Add one H1 that states what the page offers." });
   else if (o.h1.length > 1) out.push({ severity: "low", area: "structure", text: `${o.h1.length} H1 headings.`, fix: "Keep one H1; make the others H2." });
-  const h2 = o.headings.filter((h) => h.level === 2).length;
-  if (o.words >= 300 && h2 < 2) out.push({ severity: "medium", area: "structure", text: `${o.words} words with only ${h2} H2 subheading${h2 === 1 ? "" : "s"}: hard to scan and to match to searches.`, fix: "Break the copy into sections with descriptive H2s." });
-  const minWords = pageType === "home" ? 250 : 400;
-  if (o.words < minWords) out.push({ severity: o.words < 150 ? "high" : "medium", area: "content", text: `Only ${o.words} words of main content.`, fix: "Add the details buyers need: what, who it is for, specs, process, proof and next step." });
   const missing = cov.filter((c) => c.status === "missing" && c.impressions >= 10);
   if (missing.length) out.push({ severity: missing.length >= 3 ? "high" : "medium", area: "content", text: `${missing.length} search${missing.length === 1 ? "" : "es"} with impressions ${missing.length === 1 ? "is" : "are"} not answered on the page: ${missing.slice(0, 4).map((m) => `“${m.query}”`).join(", ")}.`, fix: "Answer each one in its own section or FAQ, if it fits what the business offers." });
   const partial = cov.filter((c) => c.status === "partial" && c.impressions >= 10);
   if (partial.length) out.push({ severity: "low", area: "content", text: `${partial.length} search${partial.length === 1 ? " is" : "es are"} only mentioned in passing: ${partial.slice(0, 4).map((m) => `“${m.query}”`).join(", ")}.`, fix: "Give them a heading so the page clearly covers them." });
   const questions = cov.filter((c) => /^(how|what|why|which|when|where|can|does|is|are|do)\b/i.test(c.query) || c.query.trim().endsWith("?"));
   if (questions.length && !o.hasFaq) out.push({ severity: "medium", area: "content", text: `People ask questions (${questions.slice(0, 3).map((q) => `“${q.query}”`).join(", ")}) but the page has no FAQ.`, fix: "Add a short FAQ with direct 1–2 sentence answers." });
-  if (o.internalLinks < 3) out.push({ severity: "medium", area: "links", text: `Only ${o.internalLinks} internal link${o.internalLinks === 1 ? "" : "s"} in the main content.`, fix: "Link to 3–5 related products, services or guides." });
   if (o.imagesNoAlt > 0) out.push({ severity: "low", area: "media", text: `${o.imagesNoAlt} of ${o.imagesTotal} images have no alt text.`, fix: "Describe each image in a few words." });
-  if (!o.schemaTypes.length) out.push({ severity: "low", area: "schema", text: "No structured data (schema).", fix: pageType === "home" ? "Add Organization or LocalBusiness schema." : "Add the schema that fits: Product, Service, Article or FAQPage." });
-  else if (o.hasFaq && !o.schemaTypes.includes("FAQPage")) out.push({ severity: "low", area: "schema", text: "The page has FAQs but no FAQPage schema.", fix: "Mark up the FAQ with FAQPage schema." });
+  if (!o.schemaTypes.length) out.push({ severity: "low", area: "schema", text: "No structured data (schema).", fix: pageType === "home" ? "Add Organization or LocalBusiness schema." : "Add the schema that fits: Product, Service or Article." });
   const rank = { high: 0, medium: 1, low: 2 };
   return out.sort((a, b) => rank[a.severity] - rank[b.severity]);
 }

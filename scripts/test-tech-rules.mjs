@@ -41,3 +41,22 @@ test("page images are collected as absolute addresses, lazy-load included", asyn
   assert.deepEqual(urls, ["https://x.com/wp-content/uploads/2025/06/a-1024x683.jpg", "https://www.x.com/b.png", "https://cdn.other.com/c.jpg"]);
   assert.deepEqual(urls.filter((u) => sameSiteHost(u, "https://x.com")).length, 2);
 });
+
+test("only gone pages (404/410) can become redirects; timeouts and 5xx are server errors", async () => {
+  const { redirectableIssue, isGoneStatus } = await import("../lib/tech-rules.ts");
+  const at = (status) => analyzePage({ url: "https://a.com/x", status, hops: 0, finalUrl: "", html: "" });
+  assert.deepEqual(kinds(at(410)), ["http_error"]);
+  for (const s of [0, 500, 503, 403, 429]) assert.deepEqual(kinds(at(s)), ["server_error"], String(s));
+  assert.ok(isGoneStatus(404) && isGoneStatus(410) && !isGoneStatus(500) && !isGoneStatus(0));
+  assert.ok(redirectableIssue("http_error", { status: 404 }));
+  assert.ok(!redirectableIssue("http_error", { status: 503 }), "legacy 5xx issues are not redirected");
+  assert.ok(!redirectableIssue("http_error", { status: 0 }));
+  assert.ok(redirectableIssue("bing_crawl_issue", { httpCode: 410 }));
+  assert.ok(!redirectableIssue("bing_crawl_issue", { httpCode: 0 }));
+  assert.ok(!redirectableIssue("server_error", { status: 404 }));
+});
+
+test("a short page is not flagged for word count; only an almost empty one is", () => {
+  const short = good.replace("word ".repeat(250), "word ".repeat(120));
+  assert.ok(!kinds(analyzePage({ url: "https://a.com/p", status: 200, hops: 0, finalUrl: "https://a.com/p", html: short })).includes("thin_content"));
+});

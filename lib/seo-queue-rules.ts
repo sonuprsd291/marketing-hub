@@ -88,7 +88,7 @@ export function buildQueue(input: {
       key: `title:${pagePath(p.page)}`, clientId, kind: "title", page: p.page,
       title: `Rewrite the Google title for ${pagePath(p.page)}`,
       why: `Seen ${p.impressions.toLocaleString("en-IN")} times, clicked ${pct(p.ctr)}. Pages at position ${p.position.toFixed(1)} usually get about ${pct(exp)}.`,
-      gain, estimate: true, priority: priorityOf(gain),
+      gain, estimate: false, priority: priorityOf(gain), // ranks the list only: a fixed CTR curve cannot predict real extra clicks
       action: idea ? { type: "work-idea", ideaId: idea.id } : { type: "link", href: q(`/seo/ctr-rewriter?page=${encodeURIComponent(p.page)}`) },
       actionLabel: "Write new title", tool: { label: "Titles & descriptions", href: q("/seo/ctr-rewriter") }, ideaId: idea?.id,
     });
@@ -106,7 +106,7 @@ export function buildQueue(input: {
       key: `content:${pagePath(p.page)}`, clientId, kind: "content", page: p.page,
       title: falling ? `Win back clicks on ${pagePath(p.page)}` : `Push ${pagePath(p.page)} onto page one`,
       why: falling ? `Clicks fell from ${p.prevClicks} to ${p.clicks} compared with the month before.` : `Average position ${p.position.toFixed(1)} with ${p.impressions.toLocaleString("en-IN")} impressions. A stronger page could reach the top 5.`,
-      gain, estimate: true, priority: priorityOf(gain),
+      gain, estimate: false, priority: priorityOf(gain), // ranks the list only: a fixed CTR curve cannot predict real extra clicks
       action: idea ? { type: "work-idea", ideaId: idea.id } : { type: "link", href: pageHref(p.page) },
       actionLabel: "Improve this page", tool: { label: "Improve pages", href: q("/seo/content-refresh") }, ideaId: idea?.id,
     });

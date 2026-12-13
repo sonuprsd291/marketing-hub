@@ -13,7 +13,7 @@ import { CopyText } from "@/components/channel-tools";
 import { scanTechnical, planIssue, draftIssueContent, markIssue, resubmitBing, submitFixedToBing, submitSitemaps, queueAllFixes } from "@/app/(app)/seo/technical-actions/actions";
 import { fixQueue } from "@/lib/tech-fix-queue";
 import { sendIssueToApprovals, sendGroupToApprovals } from "@/app/(app)/onpage/actions";
-import { PROPOSABLE } from "@/lib/onpage/proposals";
+import { PROPOSABLE, canPropose } from "@/lib/onpage/proposals";
 import { Steps, withCurrent } from "@/components/steps";
 import { seoChanges } from "@/lib/db";
 
@@ -40,11 +40,11 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
   const groups = [...by].sort((a, b) => Math.min(...a[1].map((i) => "high medium low".indexOf(i.severity))) - Math.min(...b[1].map((i) => "high medium low".indexOf(i.severity))) || b[1].length - a[1].length);
   const hid = <input type="hidden" name="clientId" value={client.id} />;
   const queued = new Set(await fixQueue(client.id));
-  const fixable = issues.filter((i) => i.status === "open" && PROPOSABLE.includes(i.kind)).length;
+  const fixable = issues.filter((i) => i.status === "open" && canPropose(i)).length;
   const last = issues.reduce<Date | null>((m, i) => (!m || i.lastSeen > m ? i.lastSeen : m), null);
   const scanAge = daysSince(last);
   const changes = await db.select({ status: seoChanges.status }).from(seoChanges).where(and(eq(seoChanges.clientId, client.id), eq(seoChanges.source, "technical")));
-  const toSend = open.filter((i) => i.status === "open" && PROPOSABLE.includes(i.kind)).length;
+  const toSend = open.filter((i) => i.status === "open" && canPropose(i)).length;
   const waiting = changes.filter((c) => c.status === "draft" || c.status === "failed").length, verifiedN = changes.filter((c) => c.status === "verified").length;
   const steps = withCurrent([
     { title: "Scan", text: "Website, Google and Bing", href: "#scan" },
@@ -91,10 +91,10 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="min-w-0"><span className="break-all font-medium">{i.url ? path(i.url) : "Whole site"}</span> {i.status === "open" && fix.rejectedAt && <Badge tone="gray">last fix rejected</Badge>} {i.status === "awaiting_approval" && <Badge tone="amber">{(i.fix as { proposed?: unknown }).proposed ? "in Approvals" : "applied · rescan to verify"}</Badge>}<p className="text-xs text-gray-500">{i.title}</p>{kind === "broken_images" && <ul className="mt-1 space-y-0.5 text-xs text-red-700">{((i.detail as { images?: string[] })?.images ?? []).slice(0, 6).map((u) => <li key={u} className="break-all">{u.replace(/^https?:\/\/[^/]+/, "")}</li>)}</ul>}</div>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          {PROPOSABLE.includes(kind) && i.status === "open" && <form action={sendIssueToApprovals}><input type="hidden" name="id" value={i.id} /><input type="hidden" name="back" value={`/seo/technical?client=${client.id}`} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Writing fix…">Send to approvals</SubmitButton></form>}
+                          {canPropose(i) && i.status === "open" && <form action={sendIssueToApprovals}><input type="hidden" name="id" value={i.id} /><input type="hidden" name="back" value={`/seo/technical?client=${client.id}`} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Writing fix…">Send to approvals</SubmitButton></form>}
                           {/* A fix plan only where the automation cannot do the fix itself. */}
                           {kind === "thin_content" && i.status === "open" && i.url.startsWith("http") && <form action={draftIssueContent}><input type="hidden" name="id" value={i.id} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Writing page… (up to 3 min)">{fix.draft ? "Redraft page content" : "Draft full page content"}</SubmitButton></form>}
-                          {!PROPOSABLE.includes(kind) && <form action={planIssue}><input type="hidden" name="id" value={i.id} /><SubmitButton className="btn btn-sm" pendingText="Thinking…">{fix.steps ? "Redo fix plan" : "How to fix"}</SubmitButton></form>}
+                          {!canPropose(i) && <form action={planIssue}><input type="hidden" name="id" value={i.id} /><SubmitButton className="btn btn-sm" pendingText="Thinking…">{fix.steps ? "Redo fix plan" : "How to fix"}</SubmitButton></form>}
                           <details className="row-menu">
                             <summary className="btn btn-sm" aria-label="More actions">More ▾</summary>
                             <div className="row-menu-panel">
@@ -105,7 +105,7 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
                           </details>
                         </div>
                       </div>
-                      {fix.steps && !PROPOSABLE.includes(kind) && <div className="mt-2 rounded-lg bg-gray-50 p-3 text-xs text-gray-700"><ol className="list-decimal space-y-1 pl-4">{fix.steps.map((s) => <li key={s}>{s}</li>)}</ol>{fix.title && <p className="mt-2"><strong>Suggested title:</strong> {fix.title}</p>}{fix.description && <p className="mt-1"><strong>Suggested description:</strong> {fix.description}</p>}{fix.redirectTo && <p className="mt-1"><strong>Redirect to:</strong> {fix.redirectTo}</p>}</div>}
+                      {fix.steps && !canPropose(i) && <div className="mt-2 rounded-lg bg-gray-50 p-3 text-xs text-gray-700"><ol className="list-decimal space-y-1 pl-4">{fix.steps.map((s) => <li key={s}>{s}</li>)}</ol>{fix.title && <p className="mt-2"><strong>Suggested title:</strong> {fix.title}</p>}{fix.description && <p className="mt-1"><strong>Suggested description:</strong> {fix.description}</p>}{fix.redirectTo && <p className="mt-1"><strong>Redirect to:</strong> {fix.redirectTo}</p>}</div>}
                       {fix.draft && <PageDraftBox d={fix.draft} />}
                     </li>
                   );

@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, inArray } from "drizzle-orm";
 import { db, clients, seoIssues } from "./db";
 import { getSetting, setSetting } from "./settings";
-import { PROPOSABLE, proposeFromIssue, proposeTitleMetaBatch, isTitleMeta } from "./onpage/proposals";
+import { PROPOSABLE, canPropose, proposeFromIssue, proposeTitleMetaBatch, isTitleMeta } from "./onpage/proposals";
 import { advanceChanges, draftsFor } from "./autopilot-advance";
 
 /**
@@ -16,7 +16,7 @@ const saveQueue = (clientId: string, ids: string[]) => setSetting(key(clientId),
 
 /** Queues open fixable issues (optionally one kind) for a client. Returns how many are now waiting. */
 export async function queueFixAll(clientId: string, filter?: { source?: string; kind?: string }) {
-  const rows = await db.select({ id: seoIssues.id }).from(seoIssues).where(and(eq(seoIssues.clientId, clientId), eq(seoIssues.status, "open"), inArray(seoIssues.kind, filter?.kind ? [filter.kind].filter((k) => PROPOSABLE.includes(k)) : PROPOSABLE), filter?.source ? eq(seoIssues.source, filter.source) : undefined));
+  const rows = (await db.select({ id: seoIssues.id, kind: seoIssues.kind, detail: seoIssues.detail }).from(seoIssues).where(and(eq(seoIssues.clientId, clientId), eq(seoIssues.status, "open"), inArray(seoIssues.kind, filter?.kind ? [filter.kind].filter((k) => PROPOSABLE.includes(k)) : PROPOSABLE), filter?.source ? eq(seoIssues.source, filter.source) : undefined))).filter(canPropose);
   const queue = [...new Set([...(await fixQueue(clientId)), ...rows.map((r) => r.id)])];
   await saveQueue(clientId, queue);
   return queue.length;

@@ -32,8 +32,9 @@ test('findings name the fix, put serious issues first and lower the score', () =
   assert.ok(f.every((x) => x.fix));
   assert.ok(f.some((x) => x.text.includes('gable top container market')));
   assert.ok(f.some((x) => x.text.includes('no FAQ')));
-  assert.ok(f.some((x) => x.area === 'links'));
-  assert.equal(f[0].severity, 'high');
+  assert.ok(!f.some((x) => x.area === 'links'), 'link counts are not a finding');
+  const rank = { high: 0, medium: 1, low: 2 };
+  assert.ok(f.every((x, i) => i === 0 || rank[f[i - 1].severity] <= rank[x.severity]), 'serious issues first');
   assert.ok(pageScore(f) < 100 && pageScore([]) === 100);
 });
 
@@ -68,4 +69,11 @@ test('analysis still saves the checks when AI fails, and explains an unreachable
   const down=mocks({'./safe-fetch':{safeFetch:async()=>{throw new Error('getaddrinfo ENOTFOUND brand.example');}}});
   await assert.rejects(load('lib/page-analysis.ts',down.m).analysePage({id:'c1'},{start:'a',end:'b'},item),e=>/could not be reached/.test(e.message)&&!/ENOTFOUND/.test(e.message));
   await assert.rejects(load('lib/page-analysis.ts',m).analysePage({id:'c1'},{start:'a',end:'b'},{...item,page:'https://evil.example/'}),/other site/);
+});
+
+test('no word-count, H2-count, link-count or FAQPage schema findings (not ranking factors)', () => {
+  const o = outlinePage(html, 'https://brand.example/');
+  const f = pageFindings(o, [], 'service');
+  assert.ok(o.words < 150 && o.internalLinks < 3);
+  assert.ok(!f.some((x) => /words of main content|H2 subheading|internal link|FAQPage/.test(`${x.text} ${x.fix}`)), JSON.stringify(f));
 });
