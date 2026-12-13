@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db, clients, seoIssues } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
-import { auditSite, auditGoogle, auditBing } from "@/lib/tech-audit";
+import { auditSite, auditGoogle, auditBing, inspectionPages } from "@/lib/tech-audit";
 import { queueFixAll } from "@/lib/tech-fix-queue";
 import { draftThinContent } from "@/lib/thin-content";
 import { replaceMissingMedia } from "@/lib/missing-media";
@@ -37,11 +37,7 @@ export async function scanTechnical(fd: FormData) {
     try { const r = await fn(); parts.push(`${label}: ${r.found} issue${r.found === 1 ? "" : "s"}${r.fixed ? `, ${r.fixed} now fixed` : ""}`); errors.push(...r.notes); } catch (e) { errors.push(`${label}: ${text(e)}`); }
   };
   if (scope === "all" || scope === "site") await run("Website", () => auditSite(c));
-  if (scope === "all" || scope === "google") await run("Google", async () => {
-    const top = await db.select().from(seoIssues).where(and(eq(seoIssues.clientId, c.id), eq(seoIssues.source, "site")));
-    const pages = [...new Set([...(c.website ? [new URL(c.website).origin + "/"] : []), ...top.filter((i) => i.severity === "high").map((i) => i.url)])].filter((u) => u.startsWith("http"));
-    return auditGoogle(c, pages);
-  });
+  if (scope === "all" || scope === "google") await run("Google", async () => auditGoogle(c, await inspectionPages(c)));
   if (scope === "all" || scope === "bing") await run("Bing", () => auditBing(c));
   done(c.id, parts.length ? { ok: `${parts.join(" · ")}.${errors.length ? ` Note: ${errors.join(" ")}` : ""}` } : { error: errors.join(" ") || "Nothing to scan." });
 }

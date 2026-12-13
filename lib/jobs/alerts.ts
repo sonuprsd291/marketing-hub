@@ -6,6 +6,8 @@ import { daysAgo, lagRange, lastNDays } from "../dates";
 import { gscQuery } from "../integrations/google";
 import { organicDrop, shiftDays, weeksEnding, ORGANIC_DROP, type WeekTotals } from "../organic-drop-rules";
 import { searchUpdates } from "../search-updates";
+import { safeFetch } from "../safe-fetch";
+import { robotsOutage } from "../tech-rules";
 import { totalsFor, derived, type Totals } from "../metrics";
 import { money, pct, safeDiv } from "../format";
 
@@ -101,11 +103,31 @@ export async function evaluateAlerts(c: Client): Promise<NewAlert[]> {
     }
   }
 
+  if (c.website) {
+    const robots = await robotsAlert(c.website).catch(() => null);
+    if (robots) out.push(robots);
+  }
   if (c.gscSiteUrl) {
     const drop = await organicDropAlert(c).catch(() => null);
     if (drop) out.push({ type: "seo_clicks_drop", severity: drop.severity, message: drop.message });
   }
   return out;
+}
+
+/** robots.txt answering 5xx/429 (or not at all) twice: Google stops crawling the whole site until it recovers. */
+async function robotsAlert(website: string): Promise<NewAlert | null> {
+  const url = `${new URL(website).origin}/robots.txt`;
+  const status = () => safeFetch(url, { headers: { "user-agent": "MarketingHubAudit/1.0 (+technical SEO check)" }, signal: AbortSignal.timeout(10000) }).then((r) => { r.body?.cancel().catch(() => {}); return r.status; }).catch(() => 0);
+  const first = await status();
+  if (!robotsOutage(first)) return null;
+  await new Promise((r) => setTimeout(r, 5000));
+  const second = await status();
+  if (!robotsOutage(second)) return null;
+  // Whole site down is a different problem (and a different fix): only alert when the home page answers.
+  const home = await safeFetch(`${new URL(website).origin}/`, { signal: AbortSignal.timeout(15000) }).then((r) => { r.body?.cancel().catch(() => {}); return r.status; }).catch(() => 0);
+  const site = new URL(website).host.replace(/^www\./, "");
+  if (!home || home >= 500) return { type: "site_down", severity: "critical", message: `${site} is not answering (${home ? `HTTP ${home}` : "no response"}), and neither is its robots.txt. Google stops crawling while this lasts. Check the hosting.` };
+  return { type: "robots_server_error", severity: "critical", message: `${site}/robots.txt returns ${second ? `HTTP ${second}` : "no response"} (checked twice). While it does, Google stops crawling the whole site. Ask the developer or host to make it return 200 (or 404 if there is none).` };
 }
 
 /**

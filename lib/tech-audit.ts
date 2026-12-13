@@ -1,8 +1,8 @@
 import "server-only";
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
-import { db, seoIssues, type Client } from "./db";
+import { db, seoIssues, pageStats, type Client } from "./db";
 import { fetchSitemapUrls } from "./sitemap";
-import { analyzePage, duplicates, extract, robotsIssues, themeImages, pageImageUrls, sameSiteHost, type Found } from "./tech-rules";
+import { analyzePage, crawlOrder, duplicates, extract, inspectOrder, robotsIssues, robotsOutage, themeImages, pageImageUrls, sameSiteHost, type Found } from "./tech-rules";
 import { gscInspect, gscSitemaps } from "./integrations/google";
 import { getBingKey } from "./service-config";
 import { bingSites, matchSite, bingCrawlIssues } from "./integrations/bing";
@@ -64,13 +64,29 @@ async function missingImages(urls: string[], max = 600): Promise<Set<string>> {
   return gone;
 }
 
+const robotsFetch = (origin: string) => safeFetch(`${origin}/robots.txt`, { headers: UA, signal: AbortSignal.timeout(10000) }).catch(() => null);
+
+/** The client's pages by Search Console impressions (last 28-day snapshot). */
+async function topPages(clientId: string) {
+  return db.select({ page: pageStats.page, impressions: pageStats.impressions }).from(pageStats).where(eq(pageStats.clientId, clientId)).orderBy(sql`${pageStats.impressions} desc`).limit(1000).catch(() => []);
+}
+
+/** Pages to send to URL Inspection: home, pages with high-severity problems (most-seen first), then the top pages. */
+export async function inspectionPages(c: Client, limit = 50): Promise<string[]> {
+  if (!c.website) return [];
+  const [stats, high] = await Promise.all([topPages(c.id), db.select({ url: seoIssues.url }).from(seoIssues).where(and(eq(seoIssues.clientId, c.id), eq(seoIssues.source, "site"), eq(seoIssues.severity, "high"), inArray(seoIssues.status, ["open", "awaiting_approval"])))]);
+  return inspectOrder(new URL(c.website).origin + "/", stats, high.map((h) => h.url), limit);
+}
+
 export type AuditResult = { pages: number; found: number; fixed: number; notes: string[] };
 
 /** Crawls the client's sitemap (up to 120 pages) and applies the technical rules. Read-only: nothing on the website is changed. */
 export async function auditSite(c: Client): Promise<AuditResult> {
   if (!c.website) throw new Error("Add the client's website first.");
   const started = new Date(), origin = new URL(c.website).origin, notes: string[] = [];
-  const robotsRes = await safeFetch(`${origin}/robots.txt`, { headers: UA, signal: AbortSignal.timeout(10000) }).catch(() => null);
+  let robotsRes = await robotsFetch(origin);
+  // A 5xx or 429 stops Google crawling the whole site: check twice so a single blip is not reported.
+  if (robotsRes && robotsOutage(robotsRes.status)) { await new Promise((r) => setTimeout(r, 3000)); robotsRes = await robotsFetch(origin) ?? robotsRes; }
   // Site down or unreachable: stop instead of reporting robots.txt and sitemap as missing (and changing open issues).
   if (!robotsRes) {
     const home = await safeFetch(origin + "/", { headers: UA, signal: AbortSignal.timeout(15000) }).catch(() => null);
@@ -78,8 +94,9 @@ export async function auditSite(c: Client): Promise<AuditResult> {
   }
   const robots = robotsRes?.ok ? await robotsRes.text() : null;
   const sitemapUrls = await fetchSitemapUrls(origin, c.sitemapUrl).catch(() => []);
-  const urls = [...new Set([origin + "/", ...sitemapUrls])].slice(0, MAX_PAGES);
-  const rows: Row[] = robotsIssues(robots, sitemapUrls.length > 0, origin.startsWith("https://")).map((f) => row("site", origin + "/", f));
+  const stats = await topPages(c.id);
+  const { urls, ranked } = crawlOrder(origin + "/", sitemapUrls, stats, MAX_PAGES);
+  const rows: Row[] = robotsIssues(robots, sitemapUrls.length > 0, origin.startsWith("https://"), robotsRes ? robotsRes.status : 0).map((f) => row("site", origin + "/", f));
   const facts: { url: string; title: string; description: string; noAlt: string[] }[] = [];
   const pageImages = new Map<string, string[]>();
   let next = 0;
@@ -112,14 +129,14 @@ export async function auditSite(c: Client): Promise<AuditResult> {
     }
     rows.push(row("site", origin + "/", { kind: "theme_images_no_alt", severity: "low", title: `${theme.size} theme image${theme.size === 1 ? "" : "s"} without alt text, repeated on ${Math.max(...[...theme].map((k) => facts.filter((f) => f.noAlt.includes(k)).length))} pages`, detail: { images: [...theme].slice(0, 30) } }));
   }
-  if (sitemapUrls.length > MAX_PAGES) notes.push(`Checked the first ${MAX_PAGES} of ${sitemapUrls.length} sitemap pages.`);
+  if (sitemapUrls.length > MAX_PAGES) notes.push(`Checked ${MAX_PAGES} of ${sitemapUrls.length} sitemap pages: ${ranked ? `the ${ranked} Google shows most first, then` : ""} the rest in sitemap order.`);
   const scanned = new Set(urls);
   const fixed = await save(c.id, "site", rows, (u) => u === "" || scanned.has(u) || u === origin + "/", started);
   return { pages: urls.length, found: rows.length, fixed, notes };
 }
 
 /** Google Search Console: sitemap problems plus URL Inspection on the pages most worth checking. */
-export async function auditGoogle(c: Client, pages: string[], limit = 25): Promise<AuditResult> {
+export async function auditGoogle(c: Client, pages: string[], limit = 50): Promise<AuditResult> {
   if (!c.gscSiteUrl) throw new Error("Connect Search Console for this client first.");
   const started = new Date(), rows: Row[] = [], notes: string[] = [];
   const maps = await gscSitemaps(c.gscSiteUrl).catch(() => []);

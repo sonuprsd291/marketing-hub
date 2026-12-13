@@ -60,3 +60,54 @@ test("a short page is not flagged for word count; only an almost empty one is", 
   const short = good.replace("word ".repeat(250), "word ".repeat(120));
   assert.ok(!kinds(analyzePage({ url: "https://a.com/p", status: 200, hops: 0, finalUrl: "https://a.com/p", html: short })).includes("thin_content"));
 });
+
+import { insecureResources, appShell, robotsOutage, crawlOrder, inspectOrder } from "../lib/tech-rules.ts";
+
+test("robots.txt: 5xx, 429 and no answer stop Google crawling; 404 is fine (crawl everything)", () => {
+  for (const s of [500, 503, 429, 0]) assert.ok(robotsOutage(s), String(s));
+  for (const s of [200, 403, 404, 410]) assert.ok(!robotsOutage(s), String(s));
+  const outage = robotsIssues(null, true, true, 503);
+  assert.deepEqual(kinds(outage), ["robots_server_error"]); assert.equal(outage[0].severity, "high"); assert.match(outage[0].title, /HTTP 503: Google pauses crawling the whole site/);
+  const missing = robotsIssues(null, true, true, 404);
+  assert.deepEqual(kinds(missing), ["robots_missing"]); assert.equal(missing[0].severity, "low");
+  assert.deepEqual(kinds(robotsIssues(null, true, true, 0)), ["robots_server_error"]);
+});
+
+test("relative and HTML-escaped canonicals that point to the page itself are not flagged", () => {
+  const page = (href) => kinds(analyzePage({ url: "https://a.com/p?x=1", status: 200, hops: 0, finalUrl: "https://a.com/p", html: good.replace('href="https://a.com/p"', `href="${href}"`) }));
+  assert.ok(!page("/p").includes("canonical_mismatch"));
+  assert.ok(!page("p").includes("canonical_mismatch"));
+  assert.ok(page("/other").includes("canonical_mismatch"));
+});
+
+test("mixed content means http files the page loads, not links to http sites", () => {
+  assert.deepEqual(insecureResources('<a href="http://old-partner.in">partner</a><link rel="alternate" href="http://a.com/feed">'), []);
+  assert.deepEqual(insecureResources('<img src="http://cdn.a.com/x.jpg"><script src="http://x.com/a.js"></script><link rel="stylesheet" href="http://a.com/s.css"><img src="https://ok.com/y.jpg">'), ["http://cdn.a.com/x.jpg", "http://x.com/a.js", "http://a.com/s.css"]);
+  const linkOnly = good.replace("<h1>", '<h1><a href="http://partner.in">p</a>');
+  assert.ok(!kinds(analyzePage({ url: "https://a.com/p", status: 200, hops: 0, finalUrl: "https://a.com/p", html: linkOnly })).includes("mixed_content"));
+  const f = analyzePage({ url: "https://a.com/p", status: 200, hops: 0, finalUrl: "https://a.com/p", html: good.replace("<h1>", '<img src="http://a.com/x.jpg" alt="x"><h1>') }).find((x) => x.kind === "mixed_content");
+  assert.equal(f.title, "HTTPS page loads 1 insecure (http://) file"); assert.deepEqual(f.detail.files, ["http://a.com/x.jpg"]);
+});
+
+test("a JavaScript app shell is flagged to check rendering, not as thin content to rewrite", () => {
+  const shell = '<html><head><title>Bottles for every brand and event</title><link rel="canonical" href="https://a.com/p"></head><body><div id="root"></div><script src="/app.js"></script></body></html>';
+  assert.ok(appShell(shell));
+  const k = kinds(analyzePage({ url: "https://a.com/p", status: 200, hops: 0, finalUrl: "https://a.com/p", html: shell }));
+  assert.ok(k.includes("js_rendered")); assert.ok(!k.includes("thin_content"));
+  const empty = shell.replace('<div id="root"></div>', "<p>Coming soon</p>");
+  assert.ok(kinds(analyzePage({ url: "https://a.com/p", status: 200, hops: 0, finalUrl: "https://a.com/p", html: empty })).includes("thin_content"));
+});
+
+test("crawl order: home, then pages Google shows most, then the rest of the sitemap", () => {
+  const sitemap = Array.from({ length: 10 }, (_, i) => `https://a.com/p${i}`);
+  const stats = [{ page: "https://www.a.com/p8/", impressions: 900 }, { page: "https://a.com/p9", impressions: 50 }, { page: "https://a.com/not-in-map", impressions: 300 }, { page: "https://other.com/x", impressions: 999 }, { page: "https://a.com/p3", impressions: 0 }];
+  const r = crawlOrder("https://a.com/", sitemap, stats, 6);
+  assert.deepEqual(r.urls, ["https://a.com/", "https://a.com/p8", "https://a.com/not-in-map", "https://a.com/p9", "https://a.com/p0", "https://a.com/p1"]);
+  assert.equal(r.ranked, 3);
+});
+
+test("URL Inspection order: home, problem pages by traffic, then top pages; within the limit", () => {
+  const stats = [{ page: "https://a.com/top", impressions: 1000 }, { page: "https://a.com/bad2", impressions: 500 }, { page: "https://a.com/bad1", impressions: 5 }];
+  assert.deepEqual(inspectOrder("https://a.com/", stats, ["https://a.com/bad1", "https://a.com/bad2", ""], 4), ["https://a.com/", "https://a.com/bad2", "https://a.com/bad1", "https://a.com/top"]);
+  assert.equal(inspectOrder("https://a.com/", stats, [], 2).length, 2);
+});
