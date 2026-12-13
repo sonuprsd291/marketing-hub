@@ -4,7 +4,15 @@
  */
 import { keywordFits } from "./ctr-helpers";
 
-export type TargetKeyword = { keyword: string; main: boolean; group?: string | null; page?: string | null };
+export type TargetKeyword = {
+  keyword: string; main: boolean; group?: string | null; page?: string | null;
+  /** Latest known Google position (live check first, else Search Console 7-day average); null = not found or no data. */
+  position?: number | null;
+  /** Search Console impressions over the last 7 days with data. */
+  impressions?: number;
+  /** true when we have any ranking data, so a null position really means "not ranking". */
+  checked?: boolean;
+};
 export type TargetLevel = "main" | "tracked" | null;
 
 /** How much more a target counts in scored lists (opportunity scores, click estimates used for ordering). */
@@ -19,6 +27,14 @@ export function targetFor(query: string | null | undefined, targets: TargetKeywo
   const exact = targets.filter((t) => norm(t.keyword) === q);
   const hits = exact.length ? exact : targets.filter((t) => keywordFits(q, t.keyword));
   return hits.sort((a, b) => Number(b.main) - Number(a.main) || b.keyword.length - a.keyword.length)[0] ?? null;
+}
+
+/** For labels: the matching target, and whether the query is that keyword itself (any word order) or a longer variant of it. */
+export function targetTag(query: string | null | undefined, targets: TargetKeyword[]): { level: "main" | "tracked"; keyword: string; variant: boolean } | null {
+  const t = targetFor(query, targets);
+  if (!t) return null;
+  const q = String(query ?? "");
+  return { level: t.main ? "main" : "tracked", keyword: t.keyword, variant: !(norm(q) === norm(t.keyword) || (keywordFits(q, t.keyword) && keywordFits(t.keyword, q))) };
 }
 
 export const targetLevel = (query: string | null | undefined, targets: TargetKeyword[]): TargetLevel => { const t = targetFor(query, targets); return t ? (t.main ? "main" : "tracked") : null; };
@@ -67,4 +83,24 @@ export function targetReportRows(kws: { keyword: string; main: boolean; points: 
     const position = periodPosition(k.points, cur.start, cur.end), prevPosition = periodPosition(k.points, prev.start, prev.end);
     return { keyword: k.keyword, main: k.main, position, prevPosition, change: position != null && prevPosition != null ? Math.round((prevPosition - position) * 10) / 10 : null };
   }).sort((a, b) => Number(b.main) - Number(a.main) || (a.position ?? 999) - (b.position ?? 999)).slice(0, max);
+}
+
+type LivePoint = { date: string; position: number | null };
+type GscPoint = { date: string; position: number; impressions: number };
+/**
+ * Where a tracked keyword stands now. A live check from the last 7 days wins (null there = not in the results read);
+ * otherwise the impression-weighted Search Console position over the latest 7 days with data. No data at all → unchecked.
+ */
+export function targetStatus(live: LivePoint[], gsc: GscPoint[], today: string): { position: number | null; impressions: number; checked: boolean } {
+  const back = (d: string, n: number) => { const t = new Date(`${d}T00:00:00Z`); t.setUTCDate(t.getUTCDate() - n); return t.toISOString().slice(0, 10); };
+  const g = [...gsc].sort((a, b) => a.date.localeCompare(b.date)), last = g.at(-1)?.date;
+  const week = last ? g.filter((p) => p.date > back(last, 7)) : [];
+  const impressions = week.reduce((s, p) => s + p.impressions, 0);
+  const l = [...live].sort((a, b) => a.date.localeCompare(b.date)).at(-1);
+  if (l && l.date > back(today, 7)) return { position: l.position, impressions, checked: true };
+  if (week.length) {
+    const w = impressions || week.length, pos = week.reduce((s, p) => s + p.position * (impressions ? p.impressions : 1), 0) / w;
+    return { position: Math.round(pos * 10) / 10, impressions, checked: true };
+  }
+  return { position: null, impressions: 0, checked: !!l };
 }

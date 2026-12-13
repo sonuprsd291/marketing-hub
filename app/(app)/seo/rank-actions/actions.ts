@@ -66,15 +66,19 @@ export async function moveKeywords(fd: FormData) {
 }
 
 /** Marks keywords as main targets (or back to normal). Main keywords come first in every SEO list and AI brief. */
-export async function markMain(fd: FormData) {
+export async function markMain(fd: FormData, set?: boolean) {
   await requirePermission("edit_content");
   const c = await client(fd);
   const ids = fd.getAll("id").map((v) => z.uuid().parse(String(v)));
-  const main = field(fd, "main") === "1";
+  const main = set ?? field(fd, "main") === "1";
   if (!ids.length) done(c.id, { error: "Tick at least one keyword first." }, field(fd, "view"));
   const n = await setMainKeywords(c.id, ids, main);
   done(c.id, { ok: main ? `${n} keyword${n === 1 ? "" : "s"} marked as main. They now come first in the SEO queue, rewrites, refreshes, links and article ideas.` : `${n} keyword${n === 1 ? "" : "s"} no longer main (still tracked targets).` }, field(fd, "view"));
 }
+
+/** Bulk buttons: a button with its own server action cannot also send name/value, so each direction is its own action. */
+export async function markMainTicked(fd: FormData) { await markMain(fd, true); }
+export async function unmarkMainTicked(fd: FormData) { await markMain(fd, false); }
 
 export async function renameGroup(fd: FormData) {
   await requirePermission("edit_content");

@@ -170,10 +170,11 @@ export function buildQueue(input: {
       if (pos !== null && pos <= 3) continue;
       if (t.page && items.some((i) => i.page && pagePath(i.page) === pagePath(t.page) && i.kind !== "problem")) continue;
       const level = t.main ? "main" : "tracked";
-      const where = pos === null ? "isn't in Google's results yet" : `is at position ${Math.round(pos * 10) / 10}`;
+      // Only say "not ranking" when it was checked; with no data yet, say so instead of guessing.
+      const where = pos !== null ? `is at position ${Math.round(pos * 10) / 10}` : t.checked ? "isn't in Google's results yet" : "has no ranking data yet (checks start after the next sync)";
       items.push({
         key: `target|${t.keyword}`, clientId, kind: "target", page: t.page ?? null,
-        title: `${t.main ? "Main" : "Target"} keyword “${t.keyword}” ${pos === null ? "isn't ranking" : `is #${Math.round(pos)}`}`,
+        title: `${t.main ? "Main" : "Target"} keyword “${t.keyword}” ${pos !== null ? `is #${Math.round(pos)}` : t.checked ? "isn't ranking" : "has no position yet"}`,
         why: t.page ? `${TARGET_LABEL[level]} that ${where}. Improve the page that ranks for it (${pagePath(t.page)}): answer the search fully, add proof and internal links to it.` : `${TARGET_LABEL[level]} that ${where}. Pick the page that should rank for it, or plan an article for it.`,
         gain: (t.main ? 25 : 8) + Math.min(40, (t.impressions ?? 0) * 0.02), estimate: false, priority: t.main ? "high" : "medium",
         action: { type: "link", href: t.page ? q(`/seo/page-improve?page=${encodeURIComponent(t.page)}&keyword=${encodeURIComponent(t.keyword)}`) : q(`/seo/content?keyword=${encodeURIComponent(t.keyword)}`) },

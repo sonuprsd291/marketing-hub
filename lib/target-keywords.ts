@@ -1,7 +1,7 @@
 import "server-only";
-import { and, asc, gte, inArray, isNotNull, lte, sql } from "drizzle-orm";
+import { and, asc, gte, inArray, lte, sql } from "drizzle-orm";
 import { db, rankKeywords, rankHistory, serpRanks } from "./db";
-import { targetReportRows, type TargetKeyword, type TargetReportRow } from "./target-keywords-math";
+import { targetReportRows, targetStatus, type TargetKeyword, type TargetReportRow } from "./target-keywords-math";
 
 /**
  * The client's target keywords (tracked in Rankings), main ones first, each with the page that ranked for it most recently
@@ -14,13 +14,18 @@ export async function targetKeywordsFor(clientIds: string[]): Promise<Map<string
   if (!kws.length) return out;
   const ids = kws.map((k) => k.id), since = sql`current_date - 30`;
   const [live, gsc] = await Promise.all([
-    db.select({ id: serpRanks.keywordId, date: serpRanks.date, page: serpRanks.url }).from(serpRanks).where(and(inArray(serpRanks.keywordId, ids), gte(serpRanks.date, since), isNotNull(serpRanks.url))),
-    db.select({ id: rankHistory.keywordId, date: rankHistory.date, page: rankHistory.page }).from(rankHistory).where(and(inArray(rankHistory.keywordId, ids), gte(rankHistory.date, since), isNotNull(rankHistory.page))),
+    db.select({ id: serpRanks.keywordId, date: serpRanks.date, page: serpRanks.url, position: serpRanks.position }).from(serpRanks).where(and(inArray(serpRanks.keywordId, ids), gte(serpRanks.date, since))),
+    db.select({ id: rankHistory.keywordId, date: rankHistory.date, page: rankHistory.page, position: rankHistory.position, impressions: rankHistory.impressions }).from(rankHistory).where(and(inArray(rankHistory.keywordId, ids), gte(rankHistory.date, since))),
   ]);
   // Latest day wins; on the same day the live check (a real results page) wins.
   const pageOf = new Map<string, { date: string; page: string }>();
   for (const r of [...gsc, ...live]) { const d = String(r.date), cur = pageOf.get(r.id); if (r.page && (!cur || d >= cur.date)) pageOf.set(r.id, { date: d, page: r.page }); }
-  for (const k of kws) out.set(k.clientId, [...(out.get(k.clientId) ?? []), { keyword: k.keyword, main: k.main, group: k.groupName, page: pageOf.get(k.id)?.page ?? null }]);
+  const group = <T extends { id: string }>(rows: T[]) => { const m = new Map<string, T[]>(); for (const r of rows) m.set(r.id, [...(m.get(r.id) ?? []), r]); return m; };
+  const liveBy = group(live), gscBy = group(gsc), today = new Date().toISOString().slice(0, 10);
+  for (const k of kws) {
+    const st = targetStatus((liveBy.get(k.id) ?? []).map((r) => ({ date: String(r.date), position: r.position })), (gscBy.get(k.id) ?? []).map((r) => ({ date: String(r.date), position: r.position, impressions: r.impressions })), today);
+    out.set(k.clientId, [...(out.get(k.clientId) ?? []), { keyword: k.keyword, main: k.main, group: k.groupName, page: pageOf.get(k.id)?.page ?? null, ...st }]);
+  }
   for (const [id, list] of out) out.set(id, list.sort((a, b) => Number(b.main) - Number(a.main)));
   return out;
 }

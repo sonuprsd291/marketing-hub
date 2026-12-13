@@ -6,7 +6,7 @@ import ts from 'typescript';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const load=(file,mocks={})=>{const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,esModuleInterop:true,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:id=>id in mocks?mocks[id]:require(id),Date,Map,Set,URL,URLSearchParams,Intl});return exports;};
-const policy=load('lib/editorial-policy.ts');
+const policy=load('lib/editorial-policy.ts',{'./ctr-helpers':require('../lib/ctr-helpers.ts')});
 test('editorial weeks and scheduled dates respect client timezone and reject invalid or nonexistent local dates',()=>{
  assert.equal(policy.localDay(new Date('2026-11-17T20:00Z'),'Asia/Kolkata'),'2026-11-18');
  assert.equal(policy.monday('2026-11-22'),'2026-11-16');

@@ -51,7 +51,8 @@ export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem &
       issues: issues.filter((i) => i.clientId === c.id).map((i) => ({ ...i, proposable: canPropose(i) })),
       ideas: ideas.filter((i) => i.clientId === c.id).map((i) => ({ id: i.id, type: i.type, title: i.title, brief: i.brief, page: pageOf(i.data) })),
       busy, notIndexed: Number(unindexed.find((u) => u.clientId === c.id)?.n ?? 0), articlesThisWeek: articles.get(c.id) ?? 0,
-      targets: (targetMap.get(c.id) ?? []).map((t) => { const k = queries.find((x) => x.clientId === c.id && x.query.toLowerCase() === t.keyword); return { ...t, position: k?.position ?? null, impressions: k?.impressions ?? 0 }; }),
+      // Rankings data first (live check or Search Console per keyword); the search-terms snapshot only fills a keyword with no ranking data yet.
+      targets: (targetMap.get(c.id) ?? []).map((t) => { if (t.checked) return t; const k = queries.find((x) => x.clientId === c.id && x.query.toLowerCase() === t.keyword); return k ? { ...t, position: k.position, impressions: k.impressions, checked: true } : t; }),
     }).map((i) => ({ ...i, clientName: c.name }));
   }).sort((a, b) => (a.target?.level === "main" ? 0 : a.target ? 1 : 2) - (b.target?.level === "main" ? 0 : b.target ? 1 : 2) || b.gain - a.gain);
   // "On the way": drafted, approved or queued, not yet live.

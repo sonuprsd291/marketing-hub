@@ -6,7 +6,7 @@ import { bucketOf, sparkPath, groupStats, BUCKET_LABEL, type Bucket } from "@/li
 import { PageHeader, Card, Empty, Flash, Badge } from "./ui";
 import { SubmitButton } from "./client-widgets";
 import { Select } from "./select";
-import { trackKeywords, untrackKeyword, moveKeywords, markMain, renameGroup, refreshRanks, toggleSerpTracking, checkLiveNow, updateVolumes, saveSerpLocation } from "@/app/(app)/seo/rank-actions/actions";
+import { trackKeywords, untrackKeyword, moveKeywords, markMain, markMainTicked, unmarkMainTicked, renameGroup, refreshRanks, toggleSerpTracking, checkLiveNow, updateVolumes, saveSerpLocation } from "@/app/(app)/seo/rank-actions/actions";
 import { count } from "@/lib/format";
 import { requireUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
@@ -118,8 +118,8 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
       {shown.length > 0 && <div className="flex flex-wrap items-end gap-4 border-t border-slate-100 p-4">
         <form id="kw-move" action={moveKeywords} className="flex flex-wrap items-center gap-2">{id}<input type="hidden" name="view" value={group} />
           {groupInput("Move ticked keywords to group")}<SubmitButton className="btn btn-sm" pendingText="Moving…">Move</SubmitButton>
-          <SubmitButton className="btn btn-sm" formAction={markMain} name="main" value="1" pendingText="Saving…">★ Mark ticked as main</SubmitButton>
-          <SubmitButton className="btn btn-sm" formAction={markMain} name="main" value="0" pendingText="Saving…">Unmark main</SubmitButton>
+          <SubmitButton className="btn btn-sm" formAction={markMainTicked} pendingText="Saving…">★ Mark ticked as main</SubmitButton>
+          <SubmitButton className="btn btn-sm" formAction={unmarkMainTicked} pendingText="Saving…">Unmark main</SubmitButton>
           <span className="text-xs text-slate-500">Leave blank to take them out of their group.</span>
         </form>
         {group && group !== "_none" && <form action={renameGroup} className="flex flex-wrap items-center gap-2">{id}<input type="hidden" name="from" value={group} />

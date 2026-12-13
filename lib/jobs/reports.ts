@@ -188,6 +188,11 @@ export function kpiLines(d: ReportData): string[] {
     const k = d.seo.keywords, page1 = k.bands.slice(0, 2), now = page1.reduce((a, b) => a + b.keywords, 0), before = page1.reduce((a, b) => a + b.prevKeywords, 0);
     lines.push(`Keyword positions: ${num(now)} search terms on Google page one (previously ${num(before)}); ${k.enteredTop10} reached page one, ${k.leftTop10} dropped off.${k.improved.length ? ` Biggest gains: ${k.improved.slice(0, 3).map((m) => `"${m.query}" ${m.prevPosition} → ${m.position}`).join(", ")}.` : ""}${k.declined.length ? ` Biggest drops: ${k.declined.slice(0, 3).map((m) => `"${m.query}" ${m.prevPosition} → ${m.position}`).join(", ")}.` : ""}`);
   }
+  const tg = d.seo?.targets?.filter((t) => t.main && t.position != null) ?? [];
+  if (tg.length) {
+    // Main keywords lead the SEO story: they are what we are working to rank.
+    lines.push(`Main keywords: ${tg.slice(0, 5).map((t) => `"${t.keyword}" position ${t.position!.toFixed(1)}${t.change ? ` (${t.change > 0 ? "up" : "down"} ${Math.abs(t.change).toFixed(1)})` : ""}`).join(", ")}.`);
+  }
   if (d.seoWork) {
     const w = d.seoWork;
     lines.push(`SEO work: ${w.verified} website fixes went live and were confirmed on the site this period${w.items.length ? ` (e.g. ${w.items.slice(0, 3).map((i) => `${i.what} on ${i.page}`).join("; ")})` : ""}; ${w.inProgress} more in progress. Site health score ${w.health.now}/100 (was ${w.health.before}); ${w.health.fixed} issue${w.health.fixed === 1 ? "" : "s"} fixed, ${w.health.open} still open.${w.results.pages ? ` Pages fixed at least 28 days ago: ${w.results.clicks >= 0 ? "+" : ""}${w.results.clicks} clicks per 28 days across ${w.results.pages} pages.` : " Click results are measured 28 days after each fix."}`);

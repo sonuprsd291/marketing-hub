@@ -82,3 +82,28 @@ test("report rows: weighted position per period, main first", async () => {
   const rows = targetReportRows([{ keyword: "b", main: false, points: pts }, { keyword: "a", main: true, points: [] }], { start: "2026-12-01", end: "2026-12-31" }, { start: "2026-11-01", end: "2026-11-30" });
   assert.deepEqual(rows.map((r) => [r.keyword, r.position, r.prevPosition, r.change]), [["a", null, null, null], ["b", 4, 8.5, 4.5]]);
 });
+
+test("labels: the keyword itself vs a longer variant", async () => {
+  const { targetTag } = await import("../lib/target-keywords-math.ts");
+  const t = [{ keyword: "water in carton", main: true }, { keyword: "custom water bottles", main: false }];
+  assert.deepEqual(targetTag("Water in Carton", t), { level: "main", keyword: "water in carton", variant: false });
+  assert.deepEqual(targetTag("carton water", t)?.variant, false);
+  assert.deepEqual(targetTag("carton water for events", t), { level: "main", keyword: "water in carton", variant: true });
+  assert.equal(targetTag("sunrise botanicals", t), null);
+});
+
+test("target status: recent live check wins, else Search Console week, else unchecked", async () => {
+  const { targetStatus } = await import("../lib/target-keywords-math.ts");
+  const gsc = [{ date: "2026-12-01", position: 9, impressions: 10 }, { date: "2026-12-09", position: 6, impressions: 30 }, { date: "2026-12-10", position: 4, impressions: 10 }];
+  assert.deepEqual(targetStatus([{ date: "2026-12-12", position: 3 }], gsc, "2026-12-13"), { position: 3, impressions: 40, checked: true });
+  assert.deepEqual(targetStatus([{ date: "2026-12-12", position: null }], gsc, "2026-12-13"), { position: null, impressions: 40, checked: true });
+  assert.deepEqual(targetStatus([{ date: "2026-11-20", position: 2 }], gsc, "2026-12-13"), { position: 5.5, impressions: 40, checked: true });
+  assert.deepEqual(targetStatus([], [], "2026-12-13"), { position: null, impressions: 0, checked: false });
+});
+
+test("queue: a target with no data says so instead of 'isn't ranking'", () => {
+  const items = buildQueue({ clientId: "c", pages: [], issues: [], ideas: [], busy: [], notIndexed: 0, articlesThisWeek: 1, searchConsole: true, targets: [{ keyword: "new kw", main: true, page: null, position: null, checked: false }, { keyword: "gone kw", main: false, page: null, position: null, checked: true }] });
+  const titles = items.filter((i) => i.kind === "target").map((i) => i.title);
+  assert.ok(titles.includes("Main keyword “new kw” has no position yet"), titles.join(" | "));
+  assert.ok(titles.includes("Target keyword “gone kw” isn't ranking"), titles.join(" | "));
+});

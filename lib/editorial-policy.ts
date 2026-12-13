@@ -1,6 +1,7 @@
 import {formatInTimeZone,fromZonedTime} from 'date-fns-tz';
 import {addDays,format,parseISO,startOfWeek} from 'date-fns';
 import {z} from 'zod';
+import {keywordFits} from './ctr-helpers';
 export const WEEKDAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 export function zone(value:string){try{new Intl.DateTimeFormat('en',{timeZone:value});return value;}catch{throw new Error('Choose a valid IANA timezone, for example Asia/Kolkata.');}}
 export const localDay=(now:Date,tz:string)=>formatInTimeZone(now,zone(tz),'yyyy-MM-dd');
@@ -89,7 +90,7 @@ export function articleChecks(article:string,keyword:string,metaDescription:stri
   {label:'Answers the search in the opening',pass:!!opening&&!/^#/.test(opening)&&opening.split(/\s+/).length<=90},
   {label:'Clear section headings',pass:/^##\s/m.test(article)},
   {label:'Specific headings (no generic ones)',pass:genericHeadings(article).length===0},
-  {label:'Primary keyword in copy',pass:!!keyword&&article.toLowerCase().includes(keyword.toLowerCase())},
+  {label:'Primary keyword in copy',pass:!!keyword&&keywordFits(article,keyword)},
   {label:'Links to related pages on the site',pass:links>=1},
   {label:'Meta description: 120–160 characters',pass:metaDescription.length>=120&&metaDescription.length<=160},
   {label:'No generic filler wording',pass:articleQuality(article).fillerCount<5},
