@@ -156,6 +156,24 @@ export const keywordStats = pgTable(
   (t) => [index("keyword_stats_client").on(t.clientId)],
 );
 
+/** Search Console by month, kept after Google's 16-month window: one row per query or page per finished month. */
+export const gscMonthly = pgTable(
+  "gsc_monthly",
+  {
+    id: serial("id").primaryKey(),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    month: text("month").notNull(), // YYYY-MM
+    kind: text("kind").notNull(), // query | page | total
+    key: text("key").notNull(),
+    clicks: integer("clicks").notNull().default(0),
+    impressions: integer("impressions").notNull().default(0),
+    position: doublePrecision("position").notNull().default(0),
+  },
+  (t) => [uniqueIndex("gsc_monthly_key").on(t.clientId, t.month, t.kind, t.key), index("gsc_monthly_client_month").on(t.clientId, t.month)],
+);
+
 export const pageStats = pgTable(
   "page_stats",
   {

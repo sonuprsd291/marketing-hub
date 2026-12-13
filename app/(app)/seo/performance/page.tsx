@@ -9,6 +9,7 @@ import { prettyRange } from "@/lib/dates";
 import { totalsFor, totalsByClient, derived, dailySeries, toChart, emptyTotals } from "@/lib/metrics";
 import { seoForRange } from "@/lib/range-details";
 import { expectedCtr } from "@/lib/jobs/content";
+import { hiddenShare } from "@/lib/gsc-sync-math";
 import { num, pct } from "@/lib/format";
 import { PageHeader, Card, Stat, Table, Empty, Flash, Delta } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
@@ -115,7 +116,7 @@ export default async function SeoPerformancePage({ searchParams }: { searchParam
             />
           </Card>
 
-          <Suspense fallback={<LoadingCard text="Loading search terms and pages from Search Console…" />}><GscDetail client={client} cur={cur} prev={prev} /></Suspense>
+          <Suspense fallback={<LoadingCard text="Loading search terms and pages from Search Console…" />}><GscDetail client={client} cur={cur} prev={prev} siteClicks={t.clicks} siteImpressions={t.impressions} /></Suspense>
           <Suspense fallback={<LoadingCard text="Loading Bing…" />}><BingPanel client={client} cur={cur} prev={prev} /></Suspense>
           <p className="mt-4 text-xs text-gray-400">Next step: <Link href={`/seo/technical?client=${client.id}`} className="link">fix site problems</Link> or <Link href={`/seo/opportunities?client=${client.id}`} className="link">review SEO ideas</Link>.</p>
         </>
@@ -152,11 +153,12 @@ function LoadingCard({ text }: { text: string }) {
 }
 
 /** Search Console detail tables, fetched live from Google (streams in after the rest of the page). */
-async function GscDetail({ client, cur, prev }: { client: Client; cur: Range; prev: Range }) {
+async function GscDetail({ client, cur, prev, siteClicks, siteImpressions }: { client: Client; cur: Range; prev: Range; siteClicks: number; siteImpressions: number }) {
   const detail = await seoForRange(client, cur, prev);
   if (detail?.error) return <p role="status" className="mt-6 rounded-lg bg-amber-50 p-4 text-xs text-amber-800">{detail.error}</p>;
   if (!detail?.data) return null;
   const opp = detail.data;
+  const hidden = hiddenShare({ clicks: siteClicks, impressions: siteImpressions }, opp.keywords);
   return (
     <div className="mt-6 grid gap-6 xl:grid-cols-2">
             <Card title="Quick wins — positions 4–7" padded={false}>
@@ -195,6 +197,7 @@ async function GscDetail({ client, cur, prev }: { client: Client; cur: Range; pr
               ) : <p className="p-5 text-sm text-gray-500">No pages are declining significantly.</p>}
             </Card>
             <Card title="Top queries · selected dates" padded={false}>
+              {hidden.clicks >= 5 && <p className="px-5 pt-4 text-xs text-gray-500">{hidden.clicks}% of clicks came from searches Google does not list (hidden for privacy or too rare). Query lists and keyword tools only see the rest.</p>}
               <KwTable rows={opp.keywords.slice().sort((a, b) => b.clicks - a.clicks).slice(0, 25)} />
             </Card>
             <Card title="Top pages · selected dates" padded={false}>

@@ -281,6 +281,13 @@
       "when": 1797079862767,
       "tag": "0039_eager_wind_dancer",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797162134851,
+      "tag": "0040_redundant_jigsaw",
+      "breakpoints": true
     }
   ]
 }
