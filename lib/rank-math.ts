@@ -1,4 +1,5 @@
 /** Rank tracking maths. Pure: no server imports, so it can be unit-tested. */
+import { genericCtr } from "./ctr-benchmark";
 
 export type GscRow = { keys: string[]; clicks: number; impressions: number; position: number };
 export type DayRank = { date: string; query: string; position: number; clicks: number; impressions: number; page: string | null; mobile?: number | null; desktop?: number | null };
@@ -156,3 +157,50 @@ export function sparkPath(points: RankPoint[], w = 90, h = 24): string {
   const ps = points.map((p) => p.position), max = Math.max(...ps), min = Math.min(...ps), span = Math.max(max - min, 1);
   return points.map((p, i) => `${i ? "L" : "M"}${((i / (points.length - 1)) * w).toFixed(1)},${(((p.position - min) / span) * (h - 2) + 1).toFixed(1)}`).join(" ");
 }
+
+// ─── History and comparison (rank tracker views) ───
+
+/** One day's position from one source. null = checked but not in the results read; a missing day = no data. */
+export type DayPos = { date: string; position: number | null };
+const shift = (d: string, n: number) => { const t = new Date(`${d}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+
+/** `days` dates ending at `end`, newest first. */
+export const dateList = (end: string, days: number) => Array.from({ length: days }, (_, i) => shift(end, -i));
+
+/** The position on `date`, or the nearest earlier day within `maxBack` days (live checks can skip a day). */
+export function positionOn(points: DayPos[], date: string, maxBack = 0): DayPos | undefined {
+  for (let i = 0; i <= maxBack; i++) { const d = shift(date, -i); const p = points.find((x) => x.date === d); if (p) return p; }
+  return undefined;
+}
+
+/**
+ * Visibility: the share of the clicks these keywords would get if every one ranked #1, from a typical CTR by position.
+ * An estimate for spotting trends across many keywords, not a traffic forecast. Unranked keywords count as 0.
+ */
+export function visibility(positions: (number | null | undefined)[]) {
+  if (!positions.length) return 0;
+  const top = genericCtr(1);
+  return Math.round((positions.reduce<number>((a, p) => a + (typeof p === "number" && p <= 100 ? genericCtr(p) / top : 0), 0) / positions.length) * 1000) / 10;
+}
+
+export type CompareSummary = { avgA: number | null; avgB: number | null; top3A: number; top3B: number; top10A: number; top10B: number; up: number; down: number; same: number; entered: number; left: number; visA: number; visB: number };
+/** Two dates side by side (a = earlier, b = later). Up = better position on b. */
+export function compareSummary(rows: { a: number | null | undefined; b: number | null | undefined }[]): CompareSummary {
+  const ranked = (x: number | null | undefined): x is number => typeof x === "number";
+  const avg = (xs: number[]) => (xs.length ? Math.round((xs.reduce((s, x) => s + x, 0) / xs.length) * 10) / 10 : null);
+  const as = rows.map((r) => r.a).filter(ranked), bs = rows.map((r) => r.b).filter(ranked);
+  let up = 0, down = 0, same = 0, entered = 0, left = 0;
+  for (const r of rows) {
+    if (ranked(r.a) && ranked(r.b)) { if (r.b < r.a) up++; else if (r.b > r.a) down++; else same++; }
+    else if (!ranked(r.a) && ranked(r.b)) entered++;
+    else if (ranked(r.a) && !ranked(r.b)) left++;
+  }
+  return {
+    avgA: avg(as), avgB: avg(bs), top3A: as.filter((x) => x <= 3).length, top3B: bs.filter((x) => x <= 3).length,
+    top10A: as.filter((x) => x <= 10).length, top10B: bs.filter((x) => x <= 10).length,
+    up, down, same, entered, left, visA: visibility(rows.map((r) => r.a)), visB: visibility(rows.map((r) => r.b)),
+  };
+}
+
+/** Change from a to b in places; positive = moved up. Null when either side has no position. */
+export const placesMoved = (a: number | null | undefined, b: number | null | undefined) => (typeof a === "number" && typeof b === "number" ? Math.round((a - b) * 10) / 10 : null);

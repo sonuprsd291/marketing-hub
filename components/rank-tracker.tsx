@@ -6,11 +6,13 @@ import { bucketOf, sparkPath, groupStats, BUCKET_LABEL, type Bucket } from "@/li
 import { PageHeader, Card, Empty, Flash, Badge } from "./ui";
 import { SubmitButton } from "./client-widgets";
 import { Select } from "./select";
-import { trackKeywords, untrackKeyword, moveKeywords, renameGroup, refreshRanks, toggleSerpTracking, checkLiveNow, updateVolumes } from "@/app/(app)/seo/rank-actions/actions";
+import { trackKeywords, untrackKeyword, moveKeywords, renameGroup, refreshRanks, toggleSerpTracking, checkLiveNow, updateVolumes, saveSerpLocation } from "@/app/(app)/seo/rank-actions/actions";
 import { count } from "@/lib/format";
 import { requireUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
-import { volumesFor, livePositions, spentThisMonth } from "@/lib/keyword-data";
+import { volumesFor, livePositions, liveHistory, spentThisMonth } from "@/lib/keyword-data";
+import { RankHistoryGrid, RankCompare, KeywordHistory, SourceSwitch, type RankSource } from "./rank-history";
+import { daysAgo, today } from "@/lib/dates";
 import { getKeywordDataConfig } from "@/lib/keyword-data-config";
 import { volumeLabel, dataforseoReady, estimateCost, usd } from "@/lib/keyword-data-math";
 
@@ -23,14 +25,14 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
   const c = await findClient(await selectedClientId(sp));
   if (!c) return <><PageHeader title="Rankings" description="Daily Google position for the keywords each client cares about." /><ChooseClient path="/seo/rankings" why="Keyword positions are tracked for one client at a time." /></>;
   const [rows, ideas, user, cfg] = await Promise.all([rankTable(c.id), suggestKeywords(c.id), requireUser(), getKeywordDataConfig()]);
-  const [vol, live, spent] = await Promise.all([volumesFor(c.id, [...rows.map((r) => r.keyword), ...ideas.map((k) => k.keyword)]), livePositions(rows.map((r) => r.id)), spentThisMonth()]);
+  const [vol, live, spent, history] = await Promise.all([volumesFor(c.id, [...rows.map((r) => r.keyword), ...ideas.map((k) => k.keyword)]), livePositions(rows.map((r) => r.id)), spentThisMonth(), liveHistory(rows.map((r) => r.id), daysAgo(95))]);
   const canManage = hasPermission(user.role, "manage_clients"), dfsOn = dataforseoReady(cfg), volOn = Boolean(cfg.plannerCustomerId || c.googleAdsCustomerId || dfsOn);
   const showLive = c.serpTracking || live.size > 0;
   const liveCell = (id: string) => {
     const l = live.get(id);
     if (!l) return <span className="text-xs text-slate-400">{c.serpTracking && dfsOn ? "Waiting" : "—"}</span>;
     const moved = l.position !== null && l.previous !== null ? l.previous - l.position : null;
-    return <span title={`Checked ${l.date}${l.url ? ` · ${l.url}` : ""}`}>{l.position === null ? <span className="text-xs text-slate-500">Not in top {l.depth}</span> : <span className={`rank-pos rank-${bucketOf(l.position)}`}>{l.position}</span>}{moved ? <span className={`ml-1 text-xs ${moved > 0 ? "text-emerald-700" : "text-red-700"}`}>{moved > 0 ? "▲" : "▼"}{Math.abs(moved)}</span> : null}</span>;
+    return <span title={`Checked ${l.date}${l.url ? ` · ${l.url}` : ""}`}>{l.position === null ? <span className="text-xs text-slate-500">Not in top {l.depth}</span> : <span className={`rank-pos rank-${bucketOf(l.position)}`}>{l.position}</span>}{moved ? <span className={`ml-1 text-xs ${moved > 0 ? "text-emerald-700" : "text-red-700"}`}>{moved > 0 ? "▲" : "▼"}{Math.abs(moved)}</span> : null}{l.localPack ? <span className="ml-1"><Badge tone="green">Map #{l.localPack}</Badge></span> : null}{l.aiOverview ? <span className="ml-1" title="Google showed an AI Overview above the results"><Badge tone="indigo">AI</Badge></span> : null}</span>;
   };
   const bucket = (BUCKETS as string[]).includes(one(sp.bucket) ?? "") ? one(sp.bucket) as Bucket : null;
   const moved = one(sp.moved);
@@ -45,10 +47,21 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
     .filter((r) => (!bucket || bucketOf(r.current) === bucket) && (!moved || (moved === "up" ? (r.change ?? 0) >= 1 : (r.change ?? 0) <= -1)))
     .sort((a, b) => (a.current ?? 999) - (b.current ?? 999));
   const href = (q: Record<string, string>, g = group) => `/seo/rankings?${new URLSearchParams({ client: c.id, ...(g ? { group: g } : {}), ...q })}`;
+  // Views: the current table, daily history (dates as columns), two dates compared, or one keyword's full history.
+  const view = one(sp.view) === "history" ? "history" : one(sp.view) === "compare" ? "compare" : "now";
+  const hasLive = history.size > 0;
+  const src: RankSource = one(sp.src) === "gsc" || !hasLive ? "gsc" : one(sp.src) === "live" || c.serpTracking ? "live" : "gsc";
+  const liveEnd = [...history.values()].reduce((m, h) => (h.length && h.at(-1)!.date > m ? h.at(-1)!.date : m), ""), end = { live: liveEnd || today(), gsc: daysAgo(2) };
+  const days = [7, 14, 30].includes(Number(one(sp.days))) ? Number(one(sp.days)) : 14;
+  const isDate = (d: string | undefined): d is string => Boolean(d && /^\d{4}-\d{2}-\d{2}$/.test(d));
+  const to = isDate(one(sp.to)) ? one(sp.to)! : end[src], from = isDate(one(sp.from)) ? one(sp.from)! : new Date(new Date(`${to}T00:00:00Z`).getTime() - 7 * 86_400_000).toISOString().slice(0, 10);
+  const viewLink = (q: Record<string, string>) => href({ ...(view !== "now" ? { view } : {}), ...(view === "history" ? { days: String(days) } : {}), ...(view === "compare" ? { from, to } : {}), src, ...q });
+  const focus = rows.find((r) => r.id === one(sp.kw));
+  const viewProps = { live: history, src, end, vol, link: viewLink };
   const id = <input type="hidden" name="clientId" value={c.id} />;
   const groupInput = (label: string) => <label className="rank-group-field"><span>{label}</span><Select name="group" defaultValue={group && group !== "_none" ? group : ""} allowCustom searchable menuLabel="Keyword group" aria-label={label} searchPlaceholder="Find a group or type a new one" customLabel="New group"><option value="">No group</option>{groups.map((g) => <option key={g} value={g}>{g}</option>)}</Select></label>;
   return <>
-    <PageHeader title="Rankings" description={`${c.name} · Daily Google position for the keywords you choose. From Search Console, about 2 days behind; “position” is the 7-day average.`}
+    <PageHeader title="Rankings" description={`${c.name} · Daily Google position for the keywords you choose. ${c.serpTracking ? `Live checks read Google every day (${cfg.device === "desktop" ? "computer" : "phone"}${c.serpLocation ? `, ${c.serpLocation.split(",")[0]}` : ""}); ` : ""}Search Console is about 2 days behind and its “position” is the 7-day average. Use Daily history and Compare dates to see any day.`}
       actions={c.gscSiteUrl && rows.length > 0 ? <form action={refreshRanks}>{id}<SubmitButton className="btn" pendingText="Updating…">↻ Update positions</SubmitButton></form> : undefined} />
     <Flash sp={sp} />
     {!c.gscSiteUrl && <div role="note" className="setup-notice"><span><strong>Search Console isn&apos;t connected</strong> for {c.name}, so positions can&apos;t be read.</span><Link href={`/clients/${c.id}/edit#channels`}>Connect it</Link></div>}
@@ -75,12 +88,20 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
       <Link href={href({ moved: "down" })} className={moved === "down" ? "is-active" : ""}><strong className="text-red-700">▼ {down}</strong><span>Dropped</span></Link>
     </div>}
 
-    {rows.length > 0 && <Card title={`${group ? `${groupLabel} · ` : ""}${bucket ? BUCKET_LABEL[bucket] : moved === "up" ? "Moved up this week" : moved === "down" ? "Dropped this week" : "Tracked keywords"}`} padded={false} className="mb-6">
+    {rows.length > 0 && <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <span className="inline-flex gap-1">{([["now", "Current"], ["history", "Daily history"], ["compare", "Compare dates"]] as const).map(([v, label]) => <Link key={v} href={href({ ...(v !== "now" ? { view: v } : {}), src })} className={`btn btn-sm ${view === v && !focus ? "btn-primary" : ""}`}>{label}</Link>)}</span>
+      {view !== "now" || focus ? <SourceSwitch src={src} hasLive={hasLive} link={(q) => viewLink(focus ? { kw: focus.id, ...q } : q)} /> : null}
+    </div>}
+    {focus && <KeywordHistory k={focus} {...viewProps} />}
+    {!focus && view === "history" && <RankHistoryGrid rows={shown} days={days} {...viewProps} />}
+    {!focus && view === "compare" && <RankCompare rows={shown} from={from} to={to} {...viewProps} />}
+
+    {!focus && view === "now" && rows.length > 0 && <Card title={`${group ? `${groupLabel} · ` : ""}${bucket ? BUCKET_LABEL[bucket] : moved === "up" ? "Moved up this week" : moved === "down" ? "Dropped this week" : "Tracked keywords"}`} padded={false} className="mb-6">
       {!shown.length ? <div className="p-5"><Empty title="No keywords here" /></div> : <div className="overflow-x-auto"><table className="rank-table">
         <thead><tr><th className="w-8"><span className="sr-only">Select</span></th><th>Keyword</th><th title="Average monthly Google searches (Google Ads Keyword Planner)">Searches / mo</th><th title="Search Console 7-day average of the site’s top result; phone and computer below">Position</th>{showLive && <th title="Position on a real Google results page today (DataForSEO)">Live Google</th>}<th>Change</th><th>Trend (90 days)</th><th>Clicks · 7d</th><th>Impressions · 7d</th><th>Best</th><th>Ranking page</th><th /></tr></thead>
         <tbody>{shown.map((r) => <tr key={r.id}>
           <td><input type="checkbox" name="id" value={r.id} form="kw-move" aria-label={`Select “${r.keyword}”`} /></td>
-          <td className="font-medium text-slate-900">{r.keyword}{bucketOf(r.current) === "striking" && <span className="ml-2"><Badge tone="amber">Easy win</Badge></span>}{!group && r.group && <span className="ml-2"><Badge tone="indigo">{r.group}</Badge></span>}</td>
+          <td className="font-medium text-slate-900"><Link href={href({ kw: r.id })} className="hover:text-blue-700" title="Daily ranking history">{r.keyword}</Link>{bucketOf(r.current) === "striking" && <span className="ml-2"><Badge tone="amber">Easy win</Badge></span>}{!group && r.group && <span className="ml-2"><Badge tone="indigo">{r.group}</Badge></span>}</td>
           <td className="tabular-nums" title={vol.get(r.keyword)?.competition ? `Ad competition: ${vol.get(r.keyword)!.competition}` : undefined}>{volumeLabel(vol.get(r.keyword)?.searches)}</td>
           <td><span className={`rank-pos rank-${bucketOf(r.current)}`}>{r.current ?? "—"}</span>{(r.mobile !== null || r.desktop !== null) && <span className="block text-[11px] text-slate-500" title="7-day average on phones and on computers">Phone {r.mobile ?? "—"} · Computer {r.desktop ?? "—"}</span>}</td>
           {showLive && <td>{liveCell(r.id)}</td>}
@@ -133,7 +154,7 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
       </Card>
       <Card title="Live Google positions" actions={c.serpTracking ? <Badge tone="green">On</Badge> : <Badge tone="gray">Off</Badge>}>
         <div className="space-y-3 text-sm">
-          <p className="text-slate-600">Checks a real Google results page ({cfg.depth} results, {cfg.locationCode === 2356 ? "India" : `location ${cfg.locationCode}`}) every day for each tracked keyword. Works for keywords Search Console has no data for. Paid through DataForSEO: about ${estimateCost(Math.max(rows.length, 1) * 30, cfg.depth).toFixed(2)} a month for {count(Math.max(rows.length, 1), "keyword")}.</p>
+          <p className="text-slate-600">Checks a real Google results page ({cfg.depth} results, {cfg.device === "desktop" ? "computer" : "phone"}, {c.serpLocation ? c.serpLocation.split(",")[0] : cfg.locationCode === 2356 ? "India" : `location ${cfg.locationCode}`}) and notes the map pack and AI Overviews every day for each tracked keyword. Works for keywords Search Console has no data for. Paid through DataForSEO: about ${estimateCost(Math.max(rows.length, 1) * 30, cfg.depth).toFixed(2)} a month for {count(Math.max(rows.length, 1), "keyword")}.</p>
           {!dfsOn ? <p className="text-slate-500">Add DataForSEO in <Link href="/settings?tab=connections#settings-keyword-data">Settings → Connections → Keyword data</Link> first.</p>
             : !c.website ? <p className="text-slate-500">Add {c.name}&apos;s website in Client setup so results can be matched.</p>
             : <p className="text-xs text-slate-500">{`This month: ${usd(spent.costUsd)} of ${usd(cfg.monthlyCapUsd)} limit used across all clients.`}</p>}
@@ -141,6 +162,11 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
             <form action={toggleSerpTracking}>{id}<input type="hidden" name="on" value={c.serpTracking ? "0" : "1"} /><SubmitButton className={c.serpTracking ? "btn btn-sm" : "btn btn-sm btn-primary"} confirm={c.serpTracking ? undefined : `Turn on paid daily live checks for ${c.name}?`}>{c.serpTracking ? "Turn off" : "Turn on"}</SubmitButton></form>
             {c.serpTracking && rows.length > 0 && <form action={checkLiveNow}>{id}<SubmitButton className="btn btn-sm" pendingText="Requesting…">Check live positions now</SubmitButton></form>}
           </div> : !canManage && <p className="text-xs text-slate-500">An owner or admin can turn this on.</p>}
+          {canManage && dfsOn && c.website && <form action={saveSerpLocation} className="flex flex-wrap items-end gap-2">{id}
+            <label className="text-xs text-slate-600"><span className="block">City to check from (local businesses)</span><input name="location" className="input" style={{ width: 260 }} defaultValue={c.serpLocation ?? ""} placeholder="Mumbai,Maharashtra,India" /></label>
+            <SubmitButton className="btn btn-sm" pendingText="Saving…">Save city</SubmitButton>
+            <span className="w-full text-xs text-slate-500">Google ranks local results by where the searcher is. Blank = the whole country.</span>
+          </form>}
         </div>
       </Card>
     </div>

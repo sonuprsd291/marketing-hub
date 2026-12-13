@@ -3,6 +3,8 @@ import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db, clients, rankKeywords, rankHistory, keywordStats, alerts, type Client } from "./db";
 import { gscQuery } from "./integrations/google";
 import { daysAgo, today } from "./dates";
+import { liveHistory } from "./keyword-data";
+import { liveDrop } from "./keyword-data-math";
 import { dailyRanks, keywordRegexes, normKeyword, summarise, isBigDrop, bucketOf, type RankPoint, type RankSummary, type GroupedKeyword } from "./rank-math";
 
 export const MAX_KEYWORDS = 200;
@@ -86,9 +88,14 @@ export async function suggestKeywords(clientId: string, limit = 15) {
 export async function dailyRankCheck(c: Client) {
   const msg = await syncRanks(c);
   if (msg === null) return null;
-  const drops = (await rankTable(c.id)).filter(isBigDrop);
+  const table = await rankTable(c.id);
+  // Live checks (when on) are the more exact source: a keyword with a clear live drop is reported from those.
+  const live = c.serpTracking ? await liveHistory(table.map((k) => k.id), daysAgo(21)) : new Map();
+  const liveDrops = table.flatMap((k) => { const h = live.get(k.id); const d = h ? liveDrop(h, h.at(-1)!.depth) : null; return d ? [{ keyword: k.keyword, ...d, live: true }] : []; });
+  const seen = new Set(liveDrops.map((d) => d.keyword));
+  const drops = [...liveDrops, ...table.filter((k) => !seen.has(k.keyword) && !live.has(k.id) && isBigDrop(k)).map((k) => ({ keyword: k.keyword, previous: k.previous!, current: k.current, live: false }))];
   if (drops.length) {
-    const list = drops.slice(0, 5).map((d) => `“${d.keyword}” ${d.previous} → ${d.current ?? "not showing"}`).join(", ");
+    const list = drops.slice(0, 5).map((d) => `“${d.keyword}” ${d.previous} → ${d.current ?? "not showing"}${d.live ? " (live)" : ""}`).join(", ");
     await db.insert(alerts).values({ clientId: c.id, type: "rank_drop", severity: drops.some((d) => bucketOf(d.previous) === "top3" || bucketOf(d.previous) === "top10") ? "warning" : "info", message: `Google rankings dropped for ${drops.length} tracked keyword${drops.length === 1 ? "" : "s"}: ${list}${drops.length > 5 ? "…" : ""}`, day: today() }).onConflictDoNothing();
   }
   return msg;

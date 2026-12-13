@@ -7,7 +7,8 @@ import { db, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { parseKeywords, parseGroupedKeywords, cleanGroup } from "@/lib/rank-math";
 import { addKeywords, removeKeyword, syncRanks, setKeywordGroup, renameKeywordGroup, MAX_KEYWORDS } from "@/lib/rank-tracker";
-import { refreshVolumes, postSerpChecks, collectSerpResults, setSerpTracking } from "@/lib/keyword-data";
+import { refreshVolumes, postSerpChecks, collectSerpResults, setSerpTracking, setSerpLocation } from "@/lib/keyword-data";
+import { cleanSerpLocation } from "@/lib/keyword-data-math";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const text = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.").slice(0, 300);
@@ -89,6 +90,16 @@ export async function toggleSerpTracking(fd: FormData) {
   const on = field(fd, "on") === "1";
   await setSerpTracking(c.id, on);
   done(c.id, { ok: on ? "Live Google positions turned on. The first check runs with the next daily sync, or use “Check live positions now”." : "Live Google positions turned off. Saved history is kept." });
+}
+
+export async function saveSerpLocation(fd: FormData) {
+  await requirePermission("manage_clients");
+  const c = await client(fd);
+  const raw = field(fd, "location");
+  const location = cleanSerpLocation(raw);
+  if (raw && !location) done(c.id, { error: "Write the place as City,State,Country, for example Mumbai,Maharashtra,India." });
+  await setSerpLocation(c.id, location);
+  done(c.id, { ok: location ? `Live checks will read Google as seen in ${location.split(",")[0]}.` : "Live checks will read Google for the whole country." });
 }
 
 export async function checkLiveNow(fd: FormData) {

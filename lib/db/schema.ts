@@ -84,6 +84,8 @@ export const clients = pgTable("clients", {
   googleAdsCustomerId: text("google_ads_customer_id"),
   /** Daily live Google position checks (DataForSEO, paid per check). Off by default; an owner or admin turns it on per client. */
   serpTracking: boolean("serp_tracking").notNull().default(false),
+  /** City for live checks in DataForSEO's form, e.g. "Mumbai,Maharashtra,India". Null = the agency's country. */
+  serpLocation: text("serp_location"),
   facebookPageId: text("facebook_page_id"),
   instagramAccountId: text("instagram_account_id"),
 
@@ -639,6 +641,14 @@ export const serpRanks = pgTable(
     url: text("url"),
     /** How many results were read, so "not in top 30" can be shown. */
     depth: integer("depth").notNull().default(100),
+    /** mobile | desktop: which results page was read. */
+    device: text("device"),
+    /** City or country checked, as sent to DataForSEO. */
+    location: text("location"),
+    /** The client's place in the map pack (1–3), null when not in it or there was none. */
+    localPack: integer("local_pack"),
+    /** Google showed an AI Overview above the results: clicks fall even when the position holds. */
+    aiOverview: boolean("ai_overview").notNull().default(false),
     checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.keywordId, t.date] })],

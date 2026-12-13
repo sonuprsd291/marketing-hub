@@ -189,6 +189,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
       <Field label="DataForSEO API password"><PasswordInput name="dataforseoPassword" placeholder={dfsOn?"Saved":"Paste API password"} /></Field>
       <Field label="Monthly limit (US$)" hint={kwSpent?`${usd(kwSpent.costUsd)} used this month, ${kwSpent.calls} checks.`:"Live checks stop for the month at this amount."}><input name="monthlyCapUsd" type="number" min="0" max="1000" step="1" className="input" defaultValue={kw.monthlyCapUsd} /></Field>
       <Field label="Results to read per keyword" hint="Deeper finds lower rankings but costs more."><Select name="depth" aria-label="Results per keyword" defaultValue={String(kw.depth)}>{[10,20,30,50,100].map(d=><option key={d} value={String(d)}>Top {d}</option>)}</Select></Field>
+      <Field label="Results page to check" hint="Most searches in India are on phones, and phone and computer results differ."><Select name="device" aria-label="Results page to check" defaultValue={kw.device}><option value="mobile">Phone</option><option value="desktop">Computer</option></Select></Field>
     </div>
     <SubmitButton className="btn btn-primary" pendingText="Saving…">Save</SubmitButton>
   </form>
