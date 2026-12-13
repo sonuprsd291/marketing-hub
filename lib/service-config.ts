@@ -1,5 +1,5 @@
 import "server-only";
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { seal, open } from "./secret-box";
 import { getSetting, setSetting } from "./settings";
 
 export type AiConfig = { enabled: boolean; apiKey: string; baseUrl: string; model: string };
@@ -29,27 +29,17 @@ export const isLocalUrl = (url: string) => { try { return ["localhost", "127.0.0
 export const presetFor = (baseUrl: string): AiPreset => (Object.entries(AI_PRESETS).find(([k, v]) => k !== "custom" && v.baseUrl && baseUrl.replace(/\/+$/, "").startsWith(v.baseUrl.replace(/\/+$/, "")))?.[0] as AiPreset | undefined) ?? "custom";
 
 type Service = "ai" | "email" | "bing" | "youtube" | "linkedin";
-function encryptionKey(service: Service) {
-  const secret = process.env.AUTH_SECRET;
-  if (!secret || secret.length < 32) throw new Error("AUTH_SECRET must contain at least 32 characters to save credentials.");
-  return createHash("sha256").update(`marketing-hub:${service}-config:${secret}`).digest();
-}
+/** Sealed with lib/secret-box (purpose "<service>-config"); older values were sealed with the same v1 scheme. */
+const purpose = (service: Service) => `${service}-config`;
 
 async function read<T>(service: Service): Promise<Partial<T>> {
   const value = await getSetting(`${service}_connection_config`);
   if (!value) return {};
-  const [version, iv, tag, body] = value.split(":");
-  if (version !== "v1" || !iv || !tag || !body) throw new Error(`Saved ${service} settings are invalid.`);
-  const decipher = createDecipheriv("aes-256-gcm", encryptionKey(service), Buffer.from(iv, "base64"));
-  decipher.setAuthTag(Buffer.from(tag, "base64"));
-  return JSON.parse(Buffer.concat([decipher.update(Buffer.from(body, "base64")), decipher.final()]).toString("utf8"));
+  return JSON.parse(open(purpose(service), value));
 }
 
 async function write(service: Service, config: AiConfig | AiStore | EmailConfig | BingConfig | { apiKey: string } | LinkedinConfig) {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", encryptionKey(service), iv);
-  const body = Buffer.concat([cipher.update(JSON.stringify(config), "utf8"), cipher.final()]);
-  await setSetting(`${service}_connection_config`, ["v1", iv.toString("base64"), cipher.getAuthTag().toString("base64"), body.toString("base64")].join(":"));
+  await setSetting(`${service}_connection_config`, seal(purpose(service), JSON.stringify(config)));
 }
 
 export async function getAiConfig(): Promise<AiConfig> {

@@ -12,6 +12,7 @@ import { PasswordInput } from "@/components/password-input";
 import { getGoogleConfig } from "@/lib/google-config";
 import { getIntegration, getSettings, SETTING_KEYS } from "@/lib/settings";
 import { googleRedirectUri } from "@/lib/integrations/google";
+import { missingGoogleScopes, storedGranted } from "@/lib/google-scopes";
 import { googleAssets, metaAssets } from "@/lib/asset-discovery";
 import { requireUser } from "@/lib/auth";
 import type { SP } from "@/lib/queries";
@@ -43,6 +44,7 @@ import {AutomationSummary} from "@/components/automation-summary";
 import {AdsWriteCard} from "@/components/ads-write-card";
 import {SETTINGS_TABS,settingsTab} from "@/lib/settings-navigation";
 import {AutomationParts} from "@/components/automation-parts";
+import {SectionSwitch} from "@/components/section-nav";
 export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const user=await requireUser(),sp=await searchParams,nextHeaders=await getHeaders();
   const manager=hasPermission(user.role,"manage_settings");
@@ -67,7 +69,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
     </Card></div></div>;
   }
   const [google,meta,s]=await Promise.all([tab==="connections"?getIntegration("google"):null,tab==="connections"?getIntegration("meta"):null,tab==="general"?getSettings():{} as Record<string,string>]);
-  const googleOn=Boolean(google?.refreshToken),metaOn=Boolean(meta?.accessToken||process.env.META_ACCESS_TOKEN);
+  const googleOn=Boolean(google?.refreshToken),googleMissing=googleOn?missingGoogleScopes(storedGranted(google?.data)):[],googleChecked=googleOn&&storedGranted(google?.data)!==null,metaOn=Boolean(meta?.accessToken||process.env.META_ACCESS_TOKEN);
   const bingOn=tab==="connections"?Boolean(await getBingKey()):false;
   const ytOn=tab==="connections"?Boolean(await getYoutubeKey()):false;
   const kw=tab==="connections"?await getKeywordDataConfig():null, dfsOn=Boolean(kw&&dataforseoReady(kw)), kwSpent=dfsOn?await spentThisMonth().catch(()=>null):null;
@@ -84,21 +86,25 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const aiAuto:Record<string,{in:number;out:number}|null>=ai?Object.fromEntries(await Promise.all(ai.providers.map(async p=>[p.id,await autoPrice(p).catch(()=>null)]))):{};
   const [assets,metaDiscovery]=await Promise.all([tab==="connections"?googleAssets(Boolean(sp.refresh)):null,tab==="connections"?metaAssets(Boolean(sp.refresh)):null]);
   const adAccounts=metaDiscovery?.adAccounts??{},pages=metaDiscovery?.pages??{};
-  return <div className="settings-page"><PageHeader title={selected.label} description={selected.description}/><Flash sp={sp}/>
+  return <div className={`settings-page${tab==="connections"&&config?" conn-switch":""}`}><PageHeader title={selected.label} description={selected.description}/><Flash sp={sp}/>
 {tab==="connections"&&config&&<nav aria-label="Connections overview" className="conn-overview">{([
-  ["#settings-google","Google","Search Console · GA4 · Ads · Business Profile · Merchant",googleOn?"on":"off",googleOn?"Connected":"Not connected"],
+  ["#settings-google","Google","Search Console · GA4 · Ads · Business Profile · Merchant",googleOn?(googleMissing.length?"warn":"on"):"off",googleOn?(googleMissing.length?`${googleMissing.length} permission${googleMissing.length===1?"":"s"} missing`:"Connected"):"Not connected"],
   ["#settings-meta","Meta","Ads · Pages · Instagram",metaOn?(metaMissing.length?"warn":"on"):"off",metaOn?(metaMissing.length?`${metaMissing.length} permission${metaMissing.length===1?"":"s"} missing`:"Connected"):"Not connected"],
   ["#settings-bing","Bing","Webmaster Tools",bingOn?"on":"idle",bingOn?"Connected":"Optional"],
   ["#settings-keyword-data","Keyword data","Search volume · Live rankings",dfsOn||kw?.plannerCustomerId?"on":"idle",dfsOn?"Connected":kw?.plannerCustomerId?"Volumes on":"Optional"],
   ["#settings-youtube","YouTube","Social trends",ytOn?"on":"idle",ytOn?"Connected":"Optional"],
   ["#linkedin","LinkedIn","Company pages",liOn?"on":"idle",liOn?"Connected":"Optional"],
   ["#settings-claude","Claude","Connector (MCP)",claudeConns.length?"on":"idle",claudeConns.length?`${claudeConns.length} connected`:"Not connected"],
+  ["#ads-write","Ads write","Apply approved ad changes","idle","Setup"],
+  ["#accounts","Accounts","Properties, ad accounts & Pages","idle",googleOn||metaOn?"View":"None yet"],
 ] as const).map(([href,name,sub,state,label])=><a key={href} href={href} className="conn-tile"><span className={`conn-dot ${state==="on"?"is-on":state==="warn"?"is-warn":state==="off"?"is-off":""}`}/><span className="min-w-0 flex-1"><span className="flex items-center justify-between gap-2"><b>{name}</b><span className={`conn-tile-state ${state}`}>{label}</span></span><span className="block truncate text-xs text-slate-500">{sub}</span></span></a>)}</nav>}
-{tab==="connections"&&config&&<div className="grid gap-6 xl:grid-cols-2">        <Card id="settings-google" title="Google" actions={googleOn ? <Badge tone="green">Connected</Badge> : <Badge tone="amber">Not connected</Badge>}>
+{tab==="connections"&&config&&<SectionSwitch ids={["settings-google","settings-meta","settings-bing","settings-keyword-data","settings-youtube","linkedin","settings-claude","ads-write","accounts"]}/>}
+{tab==="connections"&&config&&<div className="grid gap-6 xl:grid-cols-2">        <Card id="settings-google" title="Google" actions={googleOn ? (googleMissing.length ? <Badge tone="amber">{googleMissing.length} permission{googleMissing.length===1?"":"s"} missing</Badge> : <Badge tone="green">Connected</Badge>) : <Badge tone="amber">Not connected</Badge>}>
           <div className="space-y-4 text-sm">
-            <p className="text-gray-600">Search Console, Analytics (GA4), Google Ads, Business Profile and Merchant Center for all clients, through one agency Google account. Connected before December 2026? Reconnect once to allow Business Profile and Merchant Center.</p>
-            {googleOn ? <div className="conn-status"><span className="conn-dot is-on"/><div className="min-w-0"><p className="font-medium text-slate-900">Signed in as {google?.accountLabel ?? "Google account"}</p><p className="text-xs text-slate-500">{assets ? `${assets.sites.length} Search Console sites · ${assets.properties.length} GA4 properties · ${assets.ads.length} Google Ads accounts` : "Choose properties per client below."}</p></div></div>
+            <p className="text-gray-600">Search Console, Analytics (GA4), Google Ads, Business Profile and Merchant Center for all clients, through one agency Google account.{googleOn && !googleChecked && " Connected before December 2026? Reconnect once so the Hub can check every permission and allow Business Profile and Merchant Center."}</p>
+            {googleOn ? <div className="conn-status"><span className={`conn-dot ${googleMissing.length?"is-warn":"is-on"}`}/><div className="min-w-0"><p className="font-medium text-slate-900">Signed in as {google?.accountLabel ?? "Google account"}</p><p className="text-xs text-slate-500">{assets ? `${assets.sites.length} Search Console sites · ${assets.properties.length} GA4 properties · ${assets.ads.length} Google Ads accounts` : "Choose properties per client below."}</p></div></div>
               : <div className="conn-status"><span className="conn-dot"/><p className="text-slate-700">{config.clientId && config.clientSecret ? "Credentials saved. Connect the agency Google account to start syncing." : "Step 1: save your Google Cloud OAuth credentials. Step 2: connect."}</p></div>}
+            {googleMissing.length > 0 && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3"><p className="mb-1 font-medium text-amber-900">Missing permissions</p><ul className="space-y-1 text-xs text-amber-900">{googleMissing.map(p=><li key={p.scope}>{p.label} won’t work.</li>)}</ul><p className="mt-2 text-xs text-amber-800">Click Reconnect and tick {googleMissing.length===1?"this":"these"} on Google’s permission screen.</p></div>}
             {config.clientId && config.clientSecret && <div className="flex flex-wrap gap-2">
               <a href="/api/google/connect" className={googleOn ? "btn" : "btn-primary"}>{googleOn ? "Reconnect" : `Connect ${config.accountEmail || "Google"}`}</a>
               {googleOn && <a href="/settings?tab=connections&refresh=1#accounts" className="btn">Refresh accounts</a>}
@@ -235,11 +241,11 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
             <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm font-semibold">{p.label}<Badge tone={p.tier==="paid"?"amber":"green"}>{p.tier==="paid"?"Paid · fallback":"Free"}</Badge><span className="text-xs font-normal text-gray-500">{p.model}</span>{!providerReady(p)&&<Badge tone="gray">Inactive</Badge>}</summary>
             <form action={saveAiProvider} className="mt-3 space-y-3"><input type="hidden" name="providerId" value={p.id}/>
               <div className="grid gap-3 sm:grid-cols-2"><Field label="Name"><input name="label" defaultValue={p.label} maxLength={40} className="input"/></Field>
-              <Field label="Type"><select name="preset" defaultValue={p.preset} className="input">{Object.entries(AI_PRESETS).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</select></Field></div>
+              <Field label="Type"><Select name="preset" defaultValue={p.preset} className="input">{Object.entries(AI_PRESETS).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</Select></Field></div>
               <div><label htmlFor={`key-${p.id}`} className="label">API key</label><PasswordInput id={`key-${p.id}`} name="apiKey" autoComplete="new-password" placeholder={p.apiKey?"Key saved — leave blank to keep":"Paste the API key"}/></div>
               <Field label="API base URL"><input name="baseUrl" type="url" defaultValue={p.baseUrl} className="input"/></Field>
               <Field label="Model" hint={aiModels[p.id]?.length?`${aiModels[p.id].length} models loaded. Click to search the list, or type a name and choose “Use”.`:"Press “Load models” to list what this key can use, or type the exact model name and choose “Use”."}><Select aria-label={`Model for ${p.label}`} name="model" required searchable allowCustom defaultValue={p.model}>{[...new Set([p.model,...(aiModels[p.id]??[])])].filter(Boolean).map(m=><option key={m} value={m}>{m}</option>)}</Select></Field>
-              <div className="grid gap-3 sm:grid-cols-3"><Field label="Cost"><select name="tier" defaultValue={p.tier} className="input"><option value="free">Free (tried first)</option><option value="paid">Paid (fallback only)</option></select></Field>
+              <div className="grid gap-3 sm:grid-cols-3"><Field label="Cost"><Select name="tier" defaultValue={p.tier} className="input"><option value="free">Free (tried first)</option><option value="paid">Paid (fallback only)</option></Select></Field>
               <Field label="Priority" hint="Lower is tried first."><input type="number" name="priority" min={1} max={99} defaultValue={p.priority} className="input"/></Field>
               <label className="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" name="enabled" defaultChecked={p.enabled}/> Enabled</label></div>
               <div className="rounded-lg bg-gray-50 p-3"><p className="mb-2 text-xs font-semibold text-gray-600">Billing {p.tier==="paid"?"":"(only used if you mark this provider Paid)"}</p>{aiAuto[p.id]&&p.priceIn==null&&<p className="mb-2 text-xs text-emerald-700">Prices are filled in automatically from the public model price list (updated daily). Type your own only if your rate is different.</p>}<div className="grid gap-3 sm:grid-cols-3">
@@ -252,11 +258,11 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
             </form></details>)}</div>
           <details className="mt-4 rounded-lg border border-dashed border-gray-300 p-3" open={ai.providers.length===0}><summary className="cursor-pointer text-sm font-semibold">+ Add a provider</summary>
             <form action={saveAiProvider} className="mt-3 space-y-3">
-              <div className="grid gap-3 sm:grid-cols-2"><Field label="Provider" hint="Base URL and a starter model are filled in for you; change the model after saving with Load models."><select name="preset" defaultValue="gemini" className="input">{Object.entries(AI_PRESETS).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</select></Field>
+              <div className="grid gap-3 sm:grid-cols-2"><Field label="Provider" hint="Base URL and a starter model are filled in for you; change the model after saving with Load models."><Select name="preset" defaultValue="gemini" className="input">{Object.entries(AI_PRESETS).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</Select></Field>
               <Field label="Name (optional)"><input name="label" maxLength={40} className="input" placeholder="e.g. Gemini free"/></Field></div>
               <div><label htmlFor="key-new" className="label">API key</label><PasswordInput id="key-new" name="apiKey" autoComplete="new-password" placeholder="Paste the API key"/></div>
               <div className="grid gap-3 sm:grid-cols-2"><Field label="API base URL (custom only)"><input name="baseUrl" type="url" className="input" placeholder="Leave blank for the provider default"/></Field><Field label="Model (optional)"><input name="model" className="input" placeholder="Leave blank for the starter model"/></Field></div>
-              <div className="grid gap-3 sm:grid-cols-2"><Field label="Cost"><select name="tier" defaultValue="free" className="input"><option value="free">Free (tried first)</option><option value="paid">Paid (fallback only)</option></select></Field><Field label="Priority" hint="Lower is tried first."><input type="number" name="priority" min={1} max={99} defaultValue={ai.providers.length+1} className="input"/></Field></div>
+              <div className="grid gap-3 sm:grid-cols-2"><Field label="Cost"><Select name="tier" defaultValue="free" className="input"><option value="free">Free (tried first)</option><option value="paid">Paid (fallback only)</option></Select></Field><Field label="Priority" hint="Lower is tried first."><input type="number" name="priority" min={1} max={99} defaultValue={ai.providers.length+1} className="input"/></Field></div>
               <SubmitButton className="btn-primary" pendingText="Saving…">Add provider</SubmitButton>
             </form></details>
           {ai.providers.some(providerReady)&&<form action={testAiChain} className="mt-4"><SubmitButton className="btn" pendingText="Testing…">Test the full fallback chain</SubmitButton><p className="mt-1 text-xs text-gray-500">Sends one small request the way the app does and shows which provider answered.</p></form>}
@@ -312,7 +318,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
 
 </>}
 {tab==="connections"&&<AdsWriteCard/>}
-{tab==="connections"&&<><h2 id="accounts" className="mt-8 mb-3 text-sm font-semibold text-slate-900">Connected accounts</h2><div className="settings-account-note"><p>Account lists are cached for 5 minutes. Refresh to check newly granted access.</p><a href="/settings?tab=connections&refresh=1#accounts" className="btn">Refresh accounts ↻</a></div>      <div id="settings-accounts" className="section-anchor"/>
+{tab==="connections"&&<section id="accounts" className="scroll-mt-24"><h2 className="mt-8 mb-3 text-sm font-semibold text-slate-900">Connected accounts</h2><div className="settings-account-note"><p>Account lists are cached for 5 minutes. Refresh to check newly granted access.</p><a href="/settings?tab=connections&refresh=1#accounts" className="btn">Refresh accounts ↻</a></div>      <div id="settings-accounts" className="section-anchor"/>
       {assets && <>
         {assets.errors.length > 0 && <Card title="Google connection checks" className="mt-6">
           <ul className="list-disc space-y-2 pl-4 text-sm text-amber-700">{assets.errors.map(e => <li key={e}>{e}</li>)}</ul>
@@ -355,6 +361,6 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
             </Table>
           )}
         </Card>
-      )}</>}
+      )}</section>}
 </div>;
 }

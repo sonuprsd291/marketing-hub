@@ -116,7 +116,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
             <TrendChart
               data={toChart(adsSeries, chart, { spend: (t) => t.spend, leads: (t) => t.leads })}
               series={[
-                { key: "spend", label: "Spend", color: "#1746FF", type: "bar" },
+                { key: "spend", label: "Spend", color: "#2563EB", type: "bar" },
                 { key: "leads", label: "Leads", color: "#10b981", axis: "right" },
               ]}
             />

@@ -1,3 +1,4 @@
+import { Select } from "@/components/select";
 import type { SiteConnection, RepoConnection } from "@/lib/db";
 import { publicView } from "@/lib/site-connections";
 import { publicRepo } from "@/lib/onpage/repos";
@@ -48,7 +49,7 @@ export function OnpageRoutes({ clientId, connections, repo, websiteType, wordpre
           <Field label="Repository" hint="owner/name, e.g. acme/website"><input name="repo" required defaultValue={r?.repo ?? ""} className="input" placeholder="owner/website" /></Field>
           <Field label="Live branch" hint="The branch your hosting deploys from"><input name="branch" defaultValue={r?.branch ?? "main"} className="input" /></Field>
           <Field label="Access token" hint={r ? "Leave blank to keep the saved one" : <>GitHub → Settings → Developer settings → Fine-grained tokens. Only this repository; permissions <b>Contents</b> and <b>Pull requests</b>: Read and write.</>}><PasswordInput name="token" autoComplete="new-password" className="input" /></Field>
-          <Field label="Pull requests"><select name="batching" defaultValue={r?.batching ?? "weekly"} className="input"><option value="weekly">One batched pull request per week (recommended)</option><option value="each">One pull request per change</option></select></Field>
+          <Field label="Pull requests"><Select name="batching" defaultValue={r?.batching ?? "weekly"} className="input"><option value="weekly">One batched pull request per week (recommended)</option><option value="each">One pull request per change</option></Select></Field>
           <div className="flex gap-2 md:col-span-2">
             <SubmitButton className="btn-primary" pendingText="Testing…">{r ? "Save & re-test" : "Connect GitHub"}</SubmitButton>
             {r && <SubmitButton className="btn" formAction={removeRepoConnection} confirm="Disconnect GitHub? Open pull requests stay on GitHub.">Disconnect</SubmitButton>}

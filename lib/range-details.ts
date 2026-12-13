@@ -20,7 +20,7 @@ export async function campaignsForRange(client:Client,range:Range,platform?:"met
 export async function seoForRange(client:Client,current:Range,previous:Range) {
   if(!client.gscSiteUrl)return null;
   try {
-    const result=await memoAssets(`seo-range:${client.gscSiteUrl}:${current.start}:${current.end}`,async()=>{
+    const result=await memoAssets(`seo-range:${client.gscSiteUrl}:${current.start}:${current.end}:${previous.start}:${previous.end}`,async()=>{
       const query=(range:Range,dimension:string)=>gscQuery(client.gscSiteUrl!,{startDate:range.start,endDate:range.end,dimensions:[dimension],rowLimit:25000});
       const [curK,prevK,curP,prevP]=await Promise.all([query(current,"query"),query(previous,"query"),query(current,"page"),query(previous,"page")]);
       function combine(cur:typeof curK,prev:typeof curK) { const old=new Map(prev.map(r=>[r.keys[0],r])); return cur.map((r,id)=>({id,term:r.keys[0],clicks:r.clicks,impressions:r.impressions,ctr:r.ctr*100,position:r.position,prevClicks:old.get(r.keys[0])?.clicks??0,prevPosition:old.get(r.keys[0])?.position??null})); }

@@ -1,8 +1,14 @@
 import { addDays, endOfMonth, format, parseISO, startOfMonth, subDays, subMonths } from "date-fns";
 
 export const ymd = (d: Date) => format(d, "yyyy-MM-dd");
-export const today = () => ymd(new Date());
-export const daysAgo = (n: number) => ymd(subDays(new Date(), n));
+// India time, so the server and every browser agree on what "today" is (a browser elsewhere, or near
+// midnight, used to show a different date range from the server's and React had to rebuild the page).
+const IST_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" });
+/** Today's date in India time, as yyyy-MM-dd. */
+export const today = () => IST_DAY.format(new Date());
+/** Noon today (India date): a safe Date for month arithmetic in any time zone. */
+export const todayDate = () => parseISO(`${today()}T12:00:00`);
+export const daysAgo = (n: number) => ymd(subDays(todayDate(), n));
 export const shift = (iso: string, days: number) => ymd(addDays(parseISO(iso), days));
 
 export type Range = { start: string; end: string };
@@ -19,7 +25,7 @@ export function lastNDays(days: number): { current: Range; previous: Range } {
 
 /** Previous full calendar month, plus the month before it. */
 export function lastMonth(): { current: Range; previous: Range } {
-  const ref = subMonths(new Date(), 1);
+  const ref = subMonths(todayDate(), 1);
   const prev = subMonths(ref, 1);
   return {
     current: { start: ymd(startOfMonth(ref)), end: ymd(endOfMonth(ref)) },

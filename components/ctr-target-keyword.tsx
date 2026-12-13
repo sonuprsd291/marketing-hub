@@ -1,4 +1,5 @@
 'use client';
+import { Select } from "@/components/select";
 import {useState} from 'react';
 import type {KeywordOption} from '@/lib/ctr-helpers';
 
@@ -11,10 +12,10 @@ export function CtrTargetKeyword({options}:{options:KeywordOption[]}){
  const picked=choice>=0?options[choice]:null;
  return <div className="space-y-2">
   <label className="block"><span className="label">Target keyword</span>
-   {options.length>0&&<select className="input" value={choice} onChange={e=>setChoice(Number(e.target.value))} aria-label="Target keyword">
+   {options.length>0&&<Select className="input" value={choice} onChange={e=>setChoice(Number(e.target.value))} aria-label="Target keyword">
     {options.map((o,i)=><option key={o.query} value={i}>{o.elsewhere?'⚠ ':''}{o.query} · {o.impressions.toLocaleString()} impressions · pos {o.position.toFixed(1)}{o.elsewhere?' · targeted by another page':''}</option>)}
     <option value={CUSTOM}>Type my own keyword…</option>
-   </select>}
+   </Select>}
    {picked?<input type="hidden" name="targetKeyword" value={picked.query}/>:<input name="targetKeyword" required minLength={2} maxLength={80} className={`input ${options.length?'mt-2':''}`} value={custom} onChange={e=>setCustom(e.target.value)} placeholder="The exact search phrase this page should win, e.g. bottled water for hotels"/>}
   </label>
   <p className="text-[11px] leading-5 text-slate-500">The exact phrase will appear in every title and every description. Pick the keyword this page is meant to rank for, not just the query it happens to get impressions for.</p>

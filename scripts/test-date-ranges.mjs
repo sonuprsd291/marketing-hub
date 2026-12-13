@@ -50,3 +50,43 @@ test('charts distinguish a missing imported day from a recorded zero',()=>{
   const points=toChart([{...emptyTotals(),date:'2024-01-02',source:'ga4'}],{start:'2024-01-01',end:'2024-01-03'},{purchases:t=>t.purchases});
   assert.deepEqual(points.map(p=>p.purchases),[null,0,null]);
 });
+test('compare with the same period last year, including leap day',()=>{
+  const r=selectedRange({range:'custom',start:'2024-02-01',end:'2024-02-29',compare:'year'});
+  assert.equal(r.compareKey,'year');
+  assert.deepEqual(r.previous,{start:'2023-02-01',end:'2023-02-28'});
+  assert.equal(r.compareLabel,'Same period last year');
+  assert.equal(r.warning,null);
+});
+test('compare with custom past dates, and fall back safely on bad ones',()=>{
+  const r=selectedRange({range:'30',compare:'custom',cstart:'2025-10-20',cend:'2025-11-18'});
+  assert.equal(r.compareKey,'custom');
+  assert.deepEqual(r.previous,{start:'2025-10-20',end:'2025-11-18'});
+  for(const [cstart,cend] of [['2025-11-18','2025-10-20'],['2025-02-30','2025-03-01'],['2020-01-01','2024-03-01'],[today(),shift(today(),1)],["2025-01-01' OR 1=1",'2025-01-31']]){
+    const bad=selectedRange({range:'30',compare:'custom',cstart,cend});
+    assert.equal(bad.compareKey,'previous');
+    assert.equal(bad.previous.end,shift(bad.current.start,-1));
+    assert.ok(bad.warning);
+  }
+  assert.equal(selectedRange({range:'30',compare:'nonsense'}).compareKey,'previous');
+});
+test('compare choice is kept when moving between pages',()=>{
+  const href=dateScopedHref('/seo/insights?client=x','?range=90&compare=custom&cstart=2025-01-01&cend=2025-03-31');
+  const q=new URL(href,'https://h.local').searchParams;
+  assert.equal(q.get('compare'),'custom');assert.equal(q.get('cstart'),'2025-01-01');assert.equal(q.get('range'),'90');
+});
+test('comparison chart points line up day by day',()=>{
+  const {alignComparison}=require('../lib/date-range.ts');
+  const out=alignComparison([{date:'12-01',clicks:5},{date:'12-02',clicks:7},{date:'12-03',clicks:1}],[{date:'11-01',clicks:3},{date:'11-02',clicks:null}],['clicks']);
+  assert.deepEqual(out.map(p=>p.prev_clicks),[3,null,null]);
+  assert.equal(out[0].prev_date,'11-01');
+  assert.equal(out[2].prev_date,undefined);
+});
+
+test('today is the India date, whatever the machine time zone', () => {
+ const ist = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+ assert.equal(today(), ist);
+ assert.match(today(), /^\d{4}-\d{2}-\d{2}$/);
+ const month = selectedRange({ range: 'month' }).current;
+ assert.equal(month.start, `${ist.slice(0, 7)}-01`);
+ assert.equal(month.end, ist);
+});

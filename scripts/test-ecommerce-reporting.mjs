@@ -28,7 +28,7 @@ test('ecommerce ratios use purchases and purchase revenue; missing denominators 
   assert.deepEqual(purchaseStats(emptyTotals()),{aov:null,purchaseRate:null,cpa:null,roas:null});
 });
 test('GA4 requests ecommerce purchases separately from generic key events',async()=>{
-  const api=load('lib/integrations/google.ts',{'../google-config':{getGoogleConfig:async()=>({})},'../settings':{getIntegration:async()=>({refreshToken:'refresh',accessToken:'test',expiresAt:new Date(Date.now()+60000)}),saveIntegration:async()=>{}},'./http':{jsonFetch:async(_service,_url,options)=>{
+  const api=load('lib/integrations/google.ts',{'../google-scopes':load('lib/google-scopes.ts',{}),'../google-config':{getGoogleConfig:async()=>({})},'../settings':{getIntegration:async()=>({refreshToken:'refresh',accessToken:'test',expiresAt:new Date(Date.now()+60000)}),saveIntegration:async()=>{}},'./http':{jsonFetch:async(_service,_url,options)=>{
     assert.deepEqual(Array.from(options.json.metrics,m=>m.name),['sessions','totalUsers','keyEvents','totalRevenue','ecommercePurchases','purchaseRevenue']);
     return {rows:[{dimensionValues:[{value:'20261115'}],metricValues:[500,400,35,11000,10,10000].map(n=>({value:String(n)}))}]};
   }}});

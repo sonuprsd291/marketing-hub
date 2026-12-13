@@ -1,19 +1,10 @@
 import { getGoogleConfig } from "../google-config";
 import { getIntegration, saveIntegration } from "../settings";
-import { jsonFetch } from "./http";
+import { jsonFetch, ApiError } from "./http";
+import { REQUESTED_SCOPES, parseGranted, missingGoogleScopes, isScopeError, scopeErrorText } from "../google-scopes";
 import type { PlannerResult } from "../keyword-data-math";
+import type { PlannerIdea } from "../keyword-research-math";
 
-const SCOPES = [
-  "openid",
-  "email",
-  "https://www.googleapis.com/auth/webmasters.readonly",
-  "https://www.googleapis.com/auth/webmasters",
-  "https://www.googleapis.com/auth/analytics.readonly",
-  "https://www.googleapis.com/auth/adwords",
-  // Google Business Profile (reviews, replies, calls/directions) and Merchant Center (product feed, Shopping results)
-  "https://www.googleapis.com/auth/business.manage",
-  "https://www.googleapis.com/auth/content",
-];
 
 const ADS_VERSION = () => process.env.GOOGLE_ADS_API_VERSION || "v26";
 
@@ -27,7 +18,7 @@ export async function googleAuthUrl(state: string) {
     client_id: config.clientId,
     redirect_uri: googleRedirectUri(),
     response_type: "code",
-    scope: SCOPES.join(" "),
+    scope: REQUESTED_SCOPES.join(" "),
     access_type: "offline",
     prompt: "consent select_account",
     login_hint: config.accountEmail,
@@ -42,6 +33,8 @@ type TokenResponse = {
   expires_in: number;
   refresh_token?: string;
   id_token?: string;
+  /** Space-separated permissions this token actually has (people can untick some on Google's consent screen). */
+  scope?: string;
 };
 
 export async function exchangeGoogleCode(code: string) {
@@ -68,12 +61,16 @@ export async function exchangeGoogleCode(code: string) {
   const existing = await getIntegration("google");
   const refreshToken = tokens.refresh_token ?? (existing?.accountLabel === email ? existing.refreshToken : null);
   if (!refreshToken) throw new Error("Google did not return offline access. Reconnect and grant all requested permissions.");
+  const granted = parseGranted(tokens.scope);
   await saveIntegration("google", {
     accessToken: tokens.access_token,
     refreshToken,
     expiresAt: new Date(Date.now() + (tokens.expires_in - 60) * 1000),
     accountLabel: email,
+    data: granted ? { grantedScopes: granted, scopesCheckedAt: new Date().toISOString() } : {},
   });
+  /** Permissions left unticked on Google's consent screen (empty when all granted or Google didn't say). */
+  return missingGoogleScopes(granted);
 }
 
 export async function googleAccessToken(): Promise<string> {
@@ -93,19 +90,32 @@ export async function googleAccessToken(): Promise<string> {
       grant_type: "refresh_token",
     }),
   });
+  const granted = parseGranted(tokens.scope);
   await saveIntegration("google", {
     accessToken: tokens.access_token,
     expiresAt: new Date(Date.now() + (tokens.expires_in - 60) * 1000),
+    // Each refresh says which permissions the sign-in still has, so connections made before this check get one too.
+    ...(granted ? { data: { ...(integ.data ?? {}), grantedScopes: granted, scopesCheckedAt: new Date().toISOString() } } : {}),
   });
   return tokens.access_token;
 }
 
+/** A Google call whose "insufficient authentication scopes" 403 is turned into the plain step to fix it. */
+async function scoped<T>(service: string, call: Promise<T>): Promise<T> {
+  try { return await call; }
+  catch (e) {
+    if (!(e instanceof ApiError && e.status === 403 && isScopeError(e.message))) throw e;
+    // Plain message only (no "[service] 403:" prefix): it is shown to people as is.
+    const plain = new ApiError(service, 403, ""); plain.message = scopeErrorText(service); throw plain;
+  }
+}
+
 export async function gget<T>(service: string, url: string, init: RequestInit & { json?: unknown } = {}) {
   const token = await googleAccessToken();
-  return jsonFetch<T>(service, url, {
+  return scoped(service, jsonFetch<T>(service, url, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, ...init.headers },
-  });
+  }));
 }
 
 // ─── Search Console ─────────────────────────────────────
@@ -205,11 +215,11 @@ export async function googleAdsSearch(customerId: string, query: string, loginCu
   const rows: AdsRow[] = [];
   let pageToken: string | undefined;
   do {
-    const res = await jsonFetch<{ results?: AdsRow[]; nextPageToken?: string }>(
+    const res = await scoped("google-ads", jsonFetch<{ results?: AdsRow[]; nextPageToken?: string }>(
       "google-ads",
       `https://googleads.googleapis.com/${ADS_VERSION()}/customers/${cid}/googleAds:search`,
       { method: "POST", headers, json: { query, ...(pageToken ? { pageToken } : {}) } },
-    );
+    ));
     rows.push(...(res.results ?? []));
     pageToken = res.nextPageToken;
   } while (pageToken);
@@ -249,10 +259,10 @@ export type GoogleAdsAccount = { id: string; name: string; currency: string; man
 export async function googleAdsListAccounts() {
   const config = await getGoogleConfig();
   const token = await googleAccessToken();
-  const accessible = await jsonFetch<{ resourceNames?: string[] }>(
+  const accessible = await scoped("google-ads", jsonFetch<{ resourceNames?: string[] }>(
     "google-ads", `https://googleads.googleapis.com/${ADS_VERSION()}/customers:listAccessibleCustomers`,
     { headers: { Authorization: `Bearer ${token}` } },
-  );
+  ));
   // An MCC query includes descendants; without an MCC, inspect each directly accessible account.
   const roots = config.loginCustomerId ? [config.loginCustomerId] : (accessible.resourceNames ?? []).map(r => r.replace("customers/", ""));
   const accounts = new Map<string, GoogleAdsAccount>();
@@ -313,9 +323,27 @@ export async function googleKeywordVolumes(customerId: string, keywords: string[
   const config = await getGoogleConfig();
   const headers: Record<string, string> = { Authorization: `Bearer ${await googleAccessToken()}` };
   if (config.loginCustomerId) headers["login-customer-id"] = config.loginCustomerId.replace(/-/g, "");
-  const r = await jsonFetch<{ results?: PlannerResult[] }>(
+  const r = await scoped("google-ads-keyword-planner", jsonFetch<{ results?: PlannerResult[] }>(
     "google-ads-keyword-planner", `https://googleads.googleapis.com/${ADS_VERSION()}/customers/${customerId.replace(/-/g, "")}:generateKeywordHistoricalMetrics`,
     { method: "POST", headers, json: { keywords, geoTargetConstants: [`geoTargetConstants/${geoTarget}`], language: `languageConstants/${languageId}`, keywordPlanNetwork: "GOOGLE_SEARCH", includeAdultKeywords: false }, signal: AbortSignal.timeout(60000) },
-  );
+  ));
   return r.results ?? [];
+}
+
+/** Keyword Planner ideas from seed keywords and/or a page (free with Basic or Standard API access). One page of up to 1,000 ideas. */
+export async function googleKeywordIdeas(customerId: string, seed: Record<string, unknown>, geoTarget: number, languageId: number): Promise<PlannerIdea[]> {
+  const config = await getGoogleConfig();
+  const headers: Record<string, string> = { Authorization: `Bearer ${await googleAccessToken()}` };
+  if (config.loginCustomerId) headers["login-customer-id"] = config.loginCustomerId.replace(/-/g, "");
+  const r = await scoped("google-ads-keyword-planner", jsonFetch<{ results?: PlannerIdea[] }>(
+    "google-ads-keyword-planner", `https://googleads.googleapis.com/${ADS_VERSION()}/customers/${customerId.replace(/-/g, "")}:generateKeywordIdeas`,
+    { method: "POST", headers, json: { ...seed, geoTargetConstants: [`geoTargetConstants/${geoTarget}`], language: `languageConstants/${languageId}`, keywordPlanNetwork: "GOOGLE_SEARCH", includeAdultKeywords: false, pageSize: 1000 }, signal: AbortSignal.timeout(90000) },
+  ));
+  return r.results ?? [];
+}
+
+/** The Google Ads account's currency (for bid columns); empty when it can't be read. */
+export async function googleAdsCurrency(customerId: string): Promise<string> {
+  const rows = await googleAdsSearch(customerId, "SELECT customer.currency_code FROM customer LIMIT 1").catch(() => []);
+  return String(rows[0]?.customer?.currencyCode ?? "");
 }

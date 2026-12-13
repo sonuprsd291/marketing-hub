@@ -4,7 +4,8 @@ import {editorialError} from "./editorial-policy";
 import { articleSeo } from "./article-seo";
 import { and, eq } from "drizzle-orm";
 import { db, siteConnections, clients, type Client, type SiteConnection, type SiteProvider } from "./db";
-import { seal, open } from "./secret-box";
+import { seal, open, sealedWith } from "./secret-box";
+import { keyFields } from "./site-health-rules";
 import { shopifyClient, normalizeShop } from "./integrations/shopify";
 import { wordpressClient, normalizeSite } from "./integrations/wordpress";
 import { daysAgo, shift } from "./dates";
@@ -24,7 +25,7 @@ export async function getConnection(clientId: string, provider: SiteProvider) {
   return row ?? null;
 }
 
-/** Public view of a connection — never includes the secret. */
+/** Public view of a connection — never includes the secret (only whether it is sealed with the legacy key). */
 export const publicView = (c: SiteConnection) => ({
   provider: c.provider,
   siteUrl: c.siteUrl,
@@ -32,7 +33,9 @@ export const publicView = (c: SiteConnection) => ({
   syncOrders: c.syncOrders,
   status: c.status,
   lastError: c.lastError,
-  data: c.data as { name?: string; currency?: string; timezone?: string; woocommerce?: boolean; blogs?: { id: string; title: string }[]; lastSync?: string; scopes?: string[] | null; scopesCheckedAt?: string; dbsPlugin?: { version: string; engine: string; admin: boolean; updates?: boolean; canUpdate?: boolean; checkedAt: string } | null },
+  data: c.data as { name?: string; currency?: string; timezone?: string; woocommerce?: boolean; blogs?: { id: string; title: string }[]; lastSync?: string; scopes?: string[] | null; scopesCheckedAt?: string; dbsPlugin?: { version: string; engine: string; admin: boolean; updates?: boolean; canUpdate?: boolean; checkedAt: string } | null; keySetAt?: string | null; keySetBy?: string | null; healthCheckedAt?: string },
+  /** "legacy" = still sealed with the AUTH_SECRET key; run scripts/reseal-credentials.mjs. */
+  encryption: sealedWith(c.secret) === "v1" ? "legacy" as const : "separate key" as const,
   updatedAt: c.updatedAt,
 });
 
@@ -54,6 +57,8 @@ export async function saveConnection(input: {
   username: string | null;
   secret: string | null;
   syncOrders: boolean;
+  /** Who typed the key (shown with its age on the Website card). */
+  setBy?: string | null;
 }) {
   const existing = await getConnection(input.clientId, input.provider);
   const normalized = input.provider === "shopify" ? normalizeShop(input.siteUrl) : normalizeSite(input.siteUrl);
@@ -83,7 +88,8 @@ export async function saveConnection(input: {
     data = { name: me.name, woocommerce: await wp.hasWooCommerce(), dbsPlugin: plugin ? { version: plugin.version, engine: plugin.engine, admin: plugin.admin, checkedAt: new Date().toISOString() } : null };
   }
 
-  data = {...data, linkedAt: existing ? (existing.siteUrl === siteUrl ? existing.data.linkedAt ?? null : new Date().toISOString()) : new Date().toISOString(), ...(existing?.siteUrl === siteUrl && existing.data.lastSync ? {lastSync: existing.data.lastSync} : {})};
+  const now = new Date();
+  data = {...data, ...keyFields(Boolean(input.secret), existing?.data, input.setBy ?? null, now), healthCheckedAt: now.toISOString(), linkedAt: existing ? (existing.siteUrl === siteUrl ? existing.data.linkedAt ?? null : new Date().toISOString()) : new Date().toISOString(), ...(existing?.siteUrl === siteUrl && existing.data.lastSync ? {lastSync: existing.data.lastSync} : {})};
   const values = {
     clientId: input.clientId,
     provider: input.provider,

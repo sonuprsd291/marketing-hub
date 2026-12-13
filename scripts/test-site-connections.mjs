@@ -18,7 +18,7 @@ test('WordPress content is sent as an unpublished draft by default',async()=>{
  const result=await wp.wordpressClient({siteUrl:'https://example.com',username:'editor',appPassword:'test'}).createPost({title:'Article',html:'<p>Draft</p>'});assert.equal(result.status,'draft');assert.equal(request.json.status,'draft');assert.equal(request.redirect,'error');
 });
 test('changing a connected site cannot reuse its saved secret at a different destination',async()=>{
- let called=false;const api=load('lib/site-connections.ts',{'./article-seo':load('lib/article-seo.ts'),'server-only':{},'./editorial-duplicates':{},'./editorial-policy':{},'drizzle-orm':{and:()=>true,eq:()=>true},'./db':{siteConnections:{},db:{select:()=>({from:()=>({where:async()=>[{siteUrl:'https://old.example.com',username:'editor',secret:'encrypted'}]})})}},'./secret-box':{open:()=>{called=true;return'secret';}},'./integrations/shopify':{normalizeShop:s=>s},'./integrations/wordpress':{normalizeSite:s=>s},'./dates':{},'./jobs/sync':{}});
+ let called=false;const api=load('lib/site-connections.ts',{'./article-seo':load('lib/article-seo.ts'),'server-only':{},'./editorial-duplicates':{},'./editorial-policy':{},'drizzle-orm':{and:()=>true,eq:()=>true},'./db':{siteConnections:{},db:{select:()=>({from:()=>({where:async()=>[{siteUrl:'https://old.example.com',username:'editor',secret:'encrypted'}]})})}},'./site-health-rules':load('lib/site-health-rules.ts'),'./secret-box':{open:()=>{called=true;return'secret';}},'./integrations/shopify':{normalizeShop:s=>s},'./integrations/wordpress':{normalizeSite:s=>s},'./dates':{},'./jobs/sync':{}});
  await assert.rejects(api.saveConnection({clientId:'client',provider:'wordpress',siteUrl:'https://new.example.com',username:'editor',secret:null,syncOrders:true}),/credentials again/);assert.equal(called,false);
 });
 test('Shopify client-credentials tokens are reused across paginated order reads and dates use the store timezone',async()=>{
@@ -30,4 +30,14 @@ test('Shopify client-credentials tokens are reused across paginated order reads 
    page++;return{data:{orders:{pageInfo:{hasNextPage:page===1,endCursor:page===1?'next':null},nodes:[{createdAt:page===1?'2026-11-14T18:00:00Z':'2026-11-14T19:00:00Z',currentTotalPriceSet:{shopMoney:{amount:page===1?'100':'200'}}}]}}};
  }}});
  const rows=await api.shopifyClient({shop:'brand.myshopify.com',clientId:'app',secret:'secret'}).dailyOrders('2026-11-14','2026-11-15','Asia/Kolkata');assert.equal(authCalls,1);assert.equal(page,2);assert.equal(rows[0].date,'2026-11-14');assert.equal(rows[1].date,'2026-11-15');assert.equal(rows[1].revenue,200);
+});
+
+test('the public view of a connection never carries the saved key, only how it is stored',()=>{
+  const api=load('lib/site-connections.ts',{'./article-seo':{},'server-only':{},'./editorial-duplicates':{},'./editorial-policy':{},'drizzle-orm':{},'./db':{},'./site-health-rules':load('lib/site-health-rules.ts'),'./secret-box':{sealedWith:s=>s.startsWith('v1:')?'v1':{keyId:'k'}},'./integrations/shopify':{},'./integrations/wordpress':{},'./dates':{},'./jobs/sync':{}});
+  const conn={provider:'wordpress',siteUrl:'https://a.example',username:'dbs-hub',secret:'v1:iv:tag:SEALED-BODY',syncOrders:true,status:'ok',lastError:null,data:{keySetAt:'2026-12-01T00:00:00Z'},updatedAt:new Date()};
+  const view=api.publicView(conn);
+  assert.equal(view.encryption,'legacy');
+  assert.equal(api.publicView({...conn,secret:'v2:k:iv:tag:SEALED-BODY'}).encryption,'separate key');
+  assert.ok(!('secret' in view));
+  assert.ok(!JSON.stringify(view).includes('SEALED-BODY'));
 });

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { hasPermission } from "@/lib/permissions";
 import { getSession } from "@/lib/auth";
 import { exchangeGoogleCode } from "@/lib/integrations/google";
+import { connectNote } from "@/lib/google-scopes";
 
 const base=(r:Request)=>process.env.APP_URL||r.url;
 
@@ -17,12 +18,14 @@ export async function GET(request: NextRequest) {
   if (!state || state !== request.cookies.get("g_oauth_state")?.value) {
     return to("error=OAuth+state+mismatch+—+please+try+again");
   }
+  let note: string | null;
   try {
-    await exchangeGoogleCode(searchParams.get("code") ?? "");
+    note = connectNote(await exchangeGoogleCode(searchParams.get("code") ?? ""));
   } catch (e) {
     return to(`error=${encodeURIComponent(e instanceof Error ? e.message : String(e))}`);
   }
-  const res = to("ok=Google+connected");
+  // Connected either way; unticked permissions are shown as a warning so they're fixed before a sync fails.
+  const res = to(note ? `error=${encodeURIComponent(note)}` : "ok=Google+connected");
   res.cookies.delete("g_oauth_state");
   return res;
 }

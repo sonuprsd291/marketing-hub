@@ -103,6 +103,15 @@ export async function runJob(name: JobName) {
           }
         }
         await collectSerpResults().then((r) => { if (r.errors.length) failures.push(`live positions: ${r.errors.join("; ")}`); }).catch((e) => failures.push(`live positions: ${e instanceof Error ? e.message : e}`));
+        // Every saved website login: sign in, raise an alert if it stopped working or its key is past its rotation date.
+        let sites = "";
+        await import("../site-health").then((m) => m.checkSiteConnections(list)).then((r) => {
+          newAlerts.push(...r.alerts);
+          failures.push(...r.errors);
+          if (r.checked) sites = `, ${r.checked} website login${r.checked === 1 ? "" : "s"} checked${r.failed.length ? ` (failing: ${r.failed.join(", ")})` : ""}`;
+        }).catch((e) => failures.push(`website logins: ${e instanceof Error ? e.message : e}`));
+        try { if (!(await import("../secret-box")).credentialKeyInfo().configured) sites += ". CREDENTIALS_KEY is not set: saved logins still use the AUTH_SECRET key"; }
+        catch (e) { failures.push(e instanceof Error ? e.message : String(e)); }
         await measurePaidOutcomes().catch((e) => failures.push(`paid outcomes: ${e instanceof Error ? e.message : e}`));
         await cleanupMedia().catch(() => {});
         await measureSocialOutcomes().catch((e) => failures.push(`social outcomes: ${e instanceof Error ? e.message : e}`));
@@ -116,7 +125,7 @@ export async function runJob(name: JobName) {
         await emailAlertDigest(newAlerts).catch((e) => failures.push(`alert email: ${e.message}`));
         return {
           status: failures.length ? "partial" : "success",
-          message: `${list.length} clients synced, ${newAlerts.length} new alerts${failures.length ? `. Errors: ${failures.join("; ")}` : ""}`,
+          message: `${list.length} clients synced, ${newAlerts.length} new alerts${sites}${failures.length ? `. Errors: ${failures.join("; ")}` : ""}`,
         };
       });
     case "publish":

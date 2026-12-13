@@ -31,6 +31,7 @@ if [ ! -f .env ]; then
 APP_URL=https://${DOMAIN}
 AUTH_SECRET=${AUTH_SECRET:-$(rnd 32)}
 CRON_SECRET=$(rnd 24)
+CREDENTIALS_KEY=$(openssl rand -base64 48)
 NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=$(openssl rand -base64 32)
 POSTGRES_PASSWORD=${PGPASS}
 DATABASE_URL=postgresql://hub:${PGPASS}@db:5432/marketing_hub

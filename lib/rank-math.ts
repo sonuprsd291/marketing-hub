@@ -17,6 +17,45 @@ export function parseKeywords(raw: string, max = 200): string[] {
   return [...out];
 }
 
+/** A group name: single spaces, at most 40 characters; blank = no group. */
+export const cleanGroup = (s: unknown): string | null => { const g = String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 40).trim(); return g || null; };
+
+export type GroupedKeyword = { keyword: string; group: string | null };
+/**
+ * Like parseKeywords, but a line ending in ":" starts a group for the lines below it, e.g.
+ * "Bottles:\ncustom water bottles\nCartons:\nwater in carton". Keywords before any heading get `fallback`.
+ */
+export function parseGroupedKeywords(raw: string, fallback: string | null = null, max = 200): GroupedKeyword[] {
+  const out = new Map<string, string | null>();
+  let group = cleanGroup(fallback);
+  for (const line of raw.split(/\r?\n/)) {
+    const t = line.trim();
+    if (t.endsWith(":") && !/[,;]/.test(t)) { group = cleanGroup(t.slice(0, -1)) ?? cleanGroup(fallback); continue; }
+    for (const k of parseKeywords(t, max)) {
+      if (!out.has(k)) out.set(k, group);
+      if (out.size >= max) return [...out].map(([keyword, g]) => ({ keyword, group: g }));
+    }
+  }
+  return [...out].map(([keyword, g]) => ({ keyword, group: g }));
+}
+
+export type GroupStat = { group: string | null; keywords: number; ranking: number; avgPosition: number | null; top10: number; up: number; down: number; clicks: number };
+/** One summary row per group (A–Z, ungrouped last): average position of keywords that rank, top 10 count, movers, clicks. */
+export function groupStats(rows: { group: string | null; current: number | null; change: number | null; clicks: number }[]): GroupStat[] {
+  const m = new Map<string | null, typeof rows>();
+  for (const r of rows) m.set(r.group, [...(m.get(r.group) ?? []), r]);
+  return [...m].map(([group, rs]) => {
+    const ranked = rs.filter((r) => r.current !== null);
+    return {
+      group, keywords: rs.length, ranking: ranked.length,
+      avgPosition: ranked.length ? Math.round((ranked.reduce((a, r) => a + r.current!, 0) / ranked.length) * 10) / 10 : null,
+      top10: ranked.filter((r) => r.current! <= 10).length,
+      up: rs.filter((r) => (r.change ?? 0) >= 1).length, down: rs.filter((r) => (r.change ?? 0) <= -1).length,
+      clicks: rs.reduce((a, r) => a + r.clicks, 0),
+    };
+  }).sort((a, b) => a.group === null ? 1 : b.group === null ? -1 : a.group.localeCompare(b.group));
+}
+
 const re2Escape = (s: string) => s.replace(/[\\^$.|?*+()[\]{}]/g, "\\$&");
 /** Exact-match regex filters for Search Console, split so each stays under its 4,096 character limit. */
 export function keywordRegexes(keywords: string[], limit = 3800): string[] {
