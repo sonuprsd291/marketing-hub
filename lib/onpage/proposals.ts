@@ -19,11 +19,14 @@ import { titleGuard } from "../ctr-done";
 const TITLE = ["missing_title", "title_long", "title_short", "duplicate_title"];
 const META = ["missing_meta", "meta_long", "duplicate_meta"];
 const H1 = ["missing_h1", "multiple_h1"];
-const CANON = ["missing_canonical", "canonical_mismatch"];
+/** Canonicals the Hub may set to the page's own address. A canonical pointing to another page of the site is often deliberate: never proposed. */
+const CANON = ["missing_canonical", "canonical_insecure", "canonical_other_site", "canonical_invalid"];
+/** Low value or needs a person's judgement: drafted only when someone asks, never by the automatic fix queue. */
+export const NOT_AUTO = ["missing_canonical", "canonical_other_site"];
 const BROKEN = ["http_error", "bing_crawl_issue"];
 export const PROPOSABLE = [...TITLE, ...META, ...H1, ...CANON, ...BROKEN, "images_no_alt"];
 /** Whether this issue can become a draft change. Broken pages qualify only when they are really gone (404/410). */
-export const canPropose = (i: { kind: string; detail?: Record<string, unknown> | null }) => PROPOSABLE.includes(i.kind) && (!BROKEN.includes(i.kind) || redirectableIssue(i.kind, i.detail));
+export const canPropose = (i: { kind: string; detail?: Record<string, unknown> | null }) => PROPOSABLE.includes(i.kind) && (!BROKEN.includes(i.kind) || redirectableIssue(i.kind, i.detail)) && (!CANON.includes(i.kind) || i.detail?.selfOk === true);
 
 const pageText = (html: string) => decode(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
 
@@ -31,7 +34,7 @@ const pageText = (html: string) => decode(html.replace(/<script[\s\S]*?<\/script
 export async function proposeFromIssue(issueId: string) {
   const { c, issue } = await issueWithClient(issueId);
   if (!PROPOSABLE.includes(issue.kind)) throw new Error("This issue needs a manual fix. Open the AI fix plan for the exact steps.");
-  if (!canPropose(issue)) throw new Error("This page is down or erroring, not gone. Fix the server instead: a 301 would move its rankings away for good.");
+  if (!canPropose(issue)) throw new Error(CANON.includes(issue.kind) ? "This address has a query string, redirects or is noindex, so a self-canonical would be wrong here. Rescan, or fix it by hand." : "This page is down or erroring, not gone. Fix the server instead: a 301 would move its rankings away for good.");
   const base = { clientId: c.id, url: issue.url, source: "technical", sourceId: issue.id };
   const ids: string[] = [];
 
@@ -79,7 +82,9 @@ export async function proposeFromIssue(issueId: string) {
       if (!ids.length) throw new Error("No useful alt text could be written (the images look decorative).");
     }
   } else if (CANON.includes(issue.kind)) {
-    ids.push((await proposeChange({ ...base, field: "canonical", after: issue.url, reason: `${issue.title}. Points the canonical at this page's own address; reject if another page is meant to be the main version.` })).id);
+    const self = issue.kind === "canonical_insecure" ? issue.url.replace(/^http:/, "https:") : issue.url;
+    const why = issue.kind === "canonical_other_site" ? "Points the canonical back at this page. Reject if the content really belongs to the other website." : issue.kind === "canonical_insecure" ? "Same page, https:// address." : "Points the canonical at this page's own clean address. Low impact: tidy, rarely a ranking change.";
+    ids.push((await proposeChange({ ...base, field: "canonical", after: self, before: String((issue.detail as { canonical?: string })?.canonical ?? ""), reason: `${issue.title}. ${why}` })).id);
   } else if (BROKEN.includes(issue.kind)) {
     const plan = (issue.fix as { redirectTo?: string }).redirectTo ? (issue.fix as { redirectTo?: string }) : await planFix(c, issue);
     if (!plan.redirectTo) throw new Error("No working page was found to redirect to. Choose one and add the redirect by hand on the Changes page.");

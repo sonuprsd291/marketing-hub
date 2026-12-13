@@ -83,6 +83,27 @@ export function insecureResources(html: string): string[] {
 export const appShell = (html: string) =>
   /<div[^>]+id\s*=\s*["'](root|app|__next|__nuxt|___gatsby|svelte)["'][^>]*>\s*<\/div>/i.test(html) || /<noscript>[^<]*(enable|turn on)[^<]*javascript/i.test(html) || /<(app-root|ion-app)\b/i.test(html);
 
+/**
+ * The page's canonical tag, judged the way Google uses it: a strong hint, weighed with redirects, links and sitemaps.
+ * A self-canonical only helps on the clean address (no query, no redirect); one pointing elsewhere is often deliberate.
+ * detail.selfOk = setting it to this page's own address is safe to propose.
+ */
+export function canonicalFinding(url: string, finalUrl: string, hops: number, canonical: string, noindex: boolean): Found | null {
+  let clean = false;
+  try { const u = new URL(url); clean = hops === 0 && !u.search && !u.hash; } catch { clean = false; }
+  if (!canonical) return noindex ? null : { kind: "missing_canonical", severity: "low", title: "No canonical tag", detail: { selfOk: clean } };
+  let c: URL, page: URL;
+  try { page = new URL(finalUrl); c = new URL(canonical, page); } catch { return { kind: "canonical_invalid", severity: "medium", title: "Canonical tag is not a valid address", detail: { canonical, selfOk: clean && !noindex } }; }
+  const host = (h: string) => h.replace(/^www\./, "").toLowerCase();
+  if (host(c.host) !== host(page.host)) return { kind: "canonical_other_site", severity: "high", title: `Canonical points to another website (${c.host})`, detail: { canonical: c.toString(), selfOk: clean && !noindex } };
+  if (!sameUrl(c.toString(), page.toString())) return { kind: "canonical_mismatch", severity: "medium", title: `Canonical points to another page on this site (${c.pathname})`, detail: { canonical: c.toString() } };
+  if (page.protocol === "https:" && c.protocol === "http:") return { kind: "canonical_insecure", severity: "medium", title: "Canonical points to the http:// version of this page", detail: { canonical: c.toString(), selfOk: true } };
+  return null;
+}
+
+/** Same address for canonical purposes: same protocol, host (www or not) and path (trailing slash ignored). */
+export const sameCanonical = (a: string, b: string) => { try { return new URL(a).protocol === new URL(b).protocol && sameUrl(a, b); } catch { return false; } };
+
 const sameUrl = (a: string, b: string) => { try { const y = new URL(b), x = new URL(a, y); return x.host.replace(/^www\./, "") === y.host.replace(/^www\./, "") && x.pathname.replace(/\/$/, "") === y.pathname.replace(/\/$/, ""); } catch { return false; } };
 
 /** 404 and 410 mean the page is gone; only those may be redirected. */
@@ -111,8 +132,8 @@ export function analyzePage(p: PageFacts): Found[] {
   else if (e.description.length > 165) out.push({ kind: "meta_long", severity: "low", title: `Meta description too long (${e.description.length} characters)`, detail: { description: e.description } });
   if (!e.h1.length) out.push({ kind: "missing_h1", severity: "medium", title: "Missing H1 heading" });
   else if (e.h1.length > 1) out.push({ kind: "multiple_h1", severity: "low", title: `${e.h1.length} H1 headings on one page`, detail: { h1: e.h1.slice(0, 4) } });
-  if (!e.canonical) out.push({ kind: "missing_canonical", severity: "low", title: "No canonical tag" });
-  else if (!sameUrl(e.canonical, p.finalUrl || p.url)) out.push({ kind: "canonical_mismatch", severity: "medium", title: "Canonical points to a different URL", detail: { canonical: e.canonical } });
+  const canon = canonicalFinding(p.url, p.finalUrl || p.url, p.hops, e.canonical, Boolean(p.headerNoindex || /noindex/.test(e.robots)));
+  if (canon) out.push(canon);
   if (e.imagesNoAlt > 0) out.push({ kind: "images_no_alt", severity: "low", title: `${e.imagesNoAlt} of ${e.imagesTotal} images have no alt text`, detail: { missing: e.imagesNoAlt, total: e.imagesTotal } });
   // Word count is not a ranking factor; only a page with almost no text is worth a look (it may be broken or rendered by JavaScript).
   // An app shell has its text added by JavaScript: Google can usually render it, so it is not thin; check what Google sees instead.
@@ -162,8 +183,12 @@ export const KIND_ADVICE: Record<string, string> = {
   meta_long: "Shorten the meta description to under 155 characters.",
   missing_h1: "Add one H1 that states the page topic.",
   multiple_h1: "Keep one H1 and turn the others into H2s.",
-  missing_canonical: "Add a self-referencing canonical tag.",
-  canonical_mismatch: "Make the canonical point to this page unless it is deliberately a duplicate.",
+  missing_canonical: "Low priority. Google picks a canonical on its own; a self-referencing tag on the clean address is tidy but rarely changes rankings.",
+  canonical_mismatch: "Often deliberate (product variants, print or filtered versions). Check: if this page should rank on its own, point the canonical at itself; if it is a copy, leave it.",
+  canonical_other_site: "Usually a mistake: a staging, old or copied domain. Point it at this page unless the content really belongs to that other site.",
+  canonical_insecure: "Point the canonical at the https:// address of this page.",
+  canonical_invalid: "Fix the canonical tag so it holds this page's full https:// address.",
+  gsc_canonical_differs: "Google ignored the declared canonical. Check for near-duplicate pages, internal links and sitemap entries that point at the address Google chose, and make them agree.",
   images_no_alt: "Add short descriptive alt text to meaningful images.",
   theme_images_no_alt: "These images come from the theme (header, footer, sidebar or related-post blocks) and appear on many pages. Set their alt text once: in WordPress, Media Library → open the image → Alternative Text (theme logos: Appearance → Customize → Site Identity); on Shopify, the theme editor or Files. One change fixes every page.",
   thin_content: "Check the page shows its text without JavaScript. If it really has almost nothing, add what buyers need to know, or merge it into a related page.",
@@ -183,7 +208,7 @@ export const KIND_LABEL: Record<string, string> = {
   http_error: "Pages not found (404 / 410)", server_error: "Pages down or erroring (5xx / timeouts)", redirect_chain: "Redirect chains", redirect_in_sitemap: "Sitemap lists URLs that redirect",
   noindex: "Pages blocked from search (noindex)", missing_title: "Missing title tag", title_long: "Title too long", title_short: "Title too short",
   missing_meta: "Missing meta description", meta_long: "Meta description too long", missing_h1: "Missing H1 heading", multiple_h1: "More than one H1 heading",
-  missing_canonical: "No canonical tag", canonical_mismatch: "Canonical points to a different URL", images_no_alt: "Images without alt text", theme_images_no_alt: "Theme images without alt text (on every page)",
+  missing_canonical: "No canonical tag", canonical_mismatch: "Canonical points to another page", canonical_other_site: "Canonical points to another website", canonical_insecure: "Canonical uses http://", canonical_invalid: "Invalid canonical tag", images_no_alt: "Images without alt text", theme_images_no_alt: "Theme images without alt text (on every page)",
   thin_content: "Pages with almost no text (under 50 words)", mixed_content: "Insecure (http) resources on HTTPS pages", duplicate_title: "Duplicate titles",
   broken_images: "Missing images (file not found)", duplicate_meta: "Duplicate meta descriptions", robots_missing: "No robots.txt (fine)", robots_server_error: "robots.txt erroring: Google stops crawling", js_rendered: "Text added by JavaScript", robots_blocks_all: "robots.txt blocks the whole site",
   sitemap_missing: "No XML sitemap", not_https: "Site not on HTTPS", gsc_no_sitemap: "No sitemap in Search Console", gsc_sitemap_errors: "Sitemap errors in Search Console",

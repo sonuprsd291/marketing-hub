@@ -8,7 +8,8 @@ test("a healthy page has no issues", () => assert.deepEqual(analyzePage({ url: "
 test("errors short-circuit", () => assert.deepEqual(kinds(analyzePage({ url: "https://a.com/x", status: 404, hops: 0, finalUrl: "", html: "" })), ["http_error"]));
 test("thin, untitled, noindex page is flagged", () => {
   const f = kinds(analyzePage({ url: "https://a.com/x", status: 200, hops: 2, finalUrl: "https://a.com/y", html: `<html><head><meta name="robots" content="noindex"></head><body><img src="a.jpg"><p>short</p></body></html>` }));
-  for (const k of ["redirect_chain", "noindex", "missing_title", "missing_meta", "missing_h1", "missing_canonical", "images_no_alt", "thin_content"]) assert.ok(f.includes(k), k);
+  for (const k of ["redirect_chain", "noindex", "missing_title", "missing_meta", "missing_h1", "images_no_alt", "thin_content"]) assert.ok(f.includes(k), k);
+  assert.ok(!f.includes("missing_canonical")); // a noindex page needs no canonical
 });
 test("canonical to another URL is flagged, www and trailing slash are not", () => {
   assert.ok(kinds(analyzePage({ url: "https://a.com/p", status: 200, hops: 0, finalUrl: "https://a.com/p", html: good.replace("https://a.com/p", "https://a.com/other") })).includes("canonical_mismatch"));
@@ -110,4 +111,29 @@ test("URL Inspection order: home, problem pages by traffic, then top pages; with
   const stats = [{ page: "https://a.com/top", impressions: 1000 }, { page: "https://a.com/bad2", impressions: 500 }, { page: "https://a.com/bad1", impressions: 5 }];
   assert.deepEqual(inspectOrder("https://a.com/", stats, ["https://a.com/bad1", "https://a.com/bad2", ""], 4), ["https://a.com/", "https://a.com/bad2", "https://a.com/bad1", "https://a.com/top"]);
   assert.equal(inspectOrder("https://a.com/", stats, [], 2).length, 2);
+});
+
+import { canonicalFinding, sameCanonical } from "../lib/tech-rules.ts";
+
+test("canonicals: only clean, indexable addresses may get a self-canonical; a canonical to another page is never overwritten", () => {
+  const f = (url, canonical, o = {}) => canonicalFinding(url, o.finalUrl ?? url, o.hops ?? 0, canonical, o.noindex ?? false);
+  assert.deepEqual(f("https://a.com/p", ""), { kind: "missing_canonical", severity: "low", title: "No canonical tag", detail: { selfOk: true } });
+  assert.equal(f("https://a.com/p?colour=red", "").detail.selfOk, false); // filtered/variant address
+  assert.equal(f("https://a.com/old", "", { hops: 1, finalUrl: "https://a.com/new" }).detail.selfOk, false); // redirects
+  assert.equal(f("https://a.com/p", "", { noindex: true }), null); // not meant to be indexed
+  const other = f("https://a.com/red-bottle", "https://a.com/bottle");
+  assert.equal(other.kind, "canonical_mismatch"); assert.equal(other.detail.selfOk, undefined); // deliberate duplicates are left alone
+  assert.match(other.title, /another page on this site \(\/bottle\)/);
+  const staging = f("https://a.com/p", "https://staging.a-dev.com/p");
+  assert.equal(staging.kind, "canonical_other_site"); assert.equal(staging.severity, "high"); assert.equal(staging.detail.selfOk, true);
+  assert.equal(f("https://a.com/p", "http://a.com/p").kind, "canonical_insecure");
+  assert.equal(f("https://a.com/p", "/p"), null);
+  assert.equal(f("https://a.com/p?utm_source=x", "https://a.com/p"), null); // parameter URL pointing at the clean page: correct
+  assert.equal(f("https://a.com/p", "http://[bad").kind, "canonical_invalid");
+});
+
+test("Google's chosen canonical counts as different only when the address really differs", () => {
+  assert.ok(sameCanonical("https://www.a.com/p/", "https://a.com/p"));
+  assert.ok(!sameCanonical("https://a.com/p", "https://a.com/q"));
+  assert.ok(!sameCanonical("http://a.com/p", "https://a.com/p"));
 });

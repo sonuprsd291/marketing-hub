@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, inArray } from "drizzle-orm";
 import { db, clients, seoIssues } from "./db";
 import { getSetting, setSetting } from "./settings";
-import { PROPOSABLE, canPropose, proposeFromIssue, proposeTitleMetaBatch, isTitleMeta } from "./onpage/proposals";
+import { PROPOSABLE, NOT_AUTO, canPropose, proposeFromIssue, proposeTitleMetaBatch, isTitleMeta } from "./onpage/proposals";
 import { advanceChanges, draftsFor } from "./autopilot-advance";
 import { targetKeywords } from "./target-keywords";
 import { targetsFirst, pageLevel } from "./target-keywords-math";
@@ -18,7 +18,7 @@ const saveQueue = (clientId: string, ids: string[]) => setSetting(key(clientId),
 
 /** Queues open fixable issues (optionally one kind) for a client. Returns how many are now waiting. */
 export async function queueFixAll(clientId: string, filter?: { source?: string; kind?: string }) {
-  const rows = (await db.select({ id: seoIssues.id, kind: seoIssues.kind, detail: seoIssues.detail, url: seoIssues.url }).from(seoIssues).where(and(eq(seoIssues.clientId, clientId), eq(seoIssues.status, "open"), inArray(seoIssues.kind, filter?.kind ? [filter.kind].filter((k) => PROPOSABLE.includes(k)) : PROPOSABLE), filter?.source ? eq(seoIssues.source, filter.source) : undefined))).filter(canPropose);
+  const rows = (await db.select({ id: seoIssues.id, kind: seoIssues.kind, detail: seoIssues.detail, url: seoIssues.url }).from(seoIssues).where(and(eq(seoIssues.clientId, clientId), eq(seoIssues.status, "open"), inArray(seoIssues.kind, filter?.kind ? [filter.kind].filter((k) => PROPOSABLE.includes(k)) : PROPOSABLE), filter?.source ? eq(seoIssues.source, filter.source) : undefined))).filter(canPropose).filter((r) => !NOT_AUTO.includes(r.kind));
   // Pages that rank for main keywords are fixed first, then other target keyword pages.
   const targets = await targetKeywords(clientId);
   const ordered = targetsFirst(rows, (r) => pageLevel(r.url, targets));

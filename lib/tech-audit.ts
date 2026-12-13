@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { db, seoIssues, pageStats, type Client } from "./db";
 import { fetchSitemapUrls } from "./sitemap";
-import { analyzePage, crawlOrder, duplicates, extract, inspectOrder, robotsIssues, robotsOutage, themeImages, pageImageUrls, sameSiteHost, type Found } from "./tech-rules";
+import { analyzePage, crawlOrder, duplicates, extract, inspectOrder, robotsIssues, robotsOutage, sameCanonical, themeImages, pageImageUrls, sameSiteHost, type Found } from "./tech-rules";
 import { gscInspect, gscSitemaps } from "./integrations/google";
 import { getBingKey } from "./service-config";
 import { bingSites, matchSite, bingCrawlIssues } from "./integrations/bing";
@@ -148,7 +148,7 @@ export async function auditGoogle(c: Client, pages: string[], limit = 50): Promi
       const r = await gscInspect(c.gscSiteUrl, url);
       checked.push(url);
       if (r.verdict && r.verdict !== "PASS") rows.push(row("gsc", url, { kind: "gsc_not_indexed", severity: /not found|404|5xx|blocked|noindex/i.test(r.coverage) ? "high" : "medium", title: `Google: ${r.coverage || "not indexed"}`, detail: r as unknown as Record<string, unknown> }));
-      else if (r.googleCanonical && r.userCanonical && r.googleCanonical !== r.userCanonical) rows.push(row("gsc", url, { kind: "gsc_canonical_differs", severity: "medium", title: "Google chose a different canonical than the page declares", detail: r as unknown as Record<string, unknown> }));
+      else if (r.googleCanonical && r.userCanonical && !sameCanonical(r.googleCanonical, r.userCanonical)) rows.push(row("gsc", url, { kind: "gsc_canonical_differs", severity: "medium", title: `Google chose ${r.googleCanonical} instead of the declared ${r.userCanonical}`, detail: r as unknown as Record<string, unknown> }));
     } catch (e) { notes.push(e instanceof Error ? e.message.slice(0, 120) : "Inspection failed."); break; }
   }
   const fixed = await save(c.id, "gsc", rows, (u) => u === "" || u.includes("sitemap") || checked.includes(u), started);
