@@ -623,6 +623,9 @@ export const rankHistory = pgTable(
     impressions: integer("impressions").notNull().default(0),
     /** The page Google showed most for this keyword that day. */
     page: text("page"),
+    /** Position on phones and on computers that day (Search Console device split). */
+    mobilePosition: doublePrecision("mobile_position"),
+    desktopPosition: doublePrecision("desktop_position"),
   },
   (t) => [primaryKey({ columns: [t.keywordId, t.date] })],
 );

@@ -12,9 +12,13 @@ test('keywords are cleaned and split into Search Console regex filters', () => {
   assert.ok(res[0].startsWith('^(') && res[0].includes('\\(x\\)'));
   assert.equal(normKeyword('  A  B '), 'a b');
 });
-test('daily rank is the impression-weighted position; page is the one shown most', () => {
-  const r = dailyRanks([{ keys: ['2026-11-01', 'q', '/a'], clicks: 1, impressions: 30, position: 4 }, { keys: ['2026-11-01', 'q', '/b'], clicks: 0, impressions: 10, position: 12 }]);
-  assert.equal(r.length, 1); assert.equal(r[0].position, 6); assert.equal(r[0].page, '/a'); assert.equal(r[0].impressions, 40);
+test('daily rank is Google\'s own query position, not an average with lower pages; page is the one shown most', () => {
+  const pageRows = [{ keys: ['2026-11-01', 'q', '/a'], clicks: 1, impressions: 30, position: 4 }, { keys: ['2026-11-01', 'q', '/b'], clicks: 0, impressions: 10, position: 40 }];
+  const r = dailyRanks(pageRows, [{ keys: ['2026-11-01', 'q'], clicks: 1, impressions: 32, position: 3.8 }], [{ keys: ['2026-11-01', 'q', 'MOBILE'], clicks: 1, impressions: 25, position: 3.2 }, { keys: ['2026-11-01', 'q', 'DESKTOP'], clicks: 0, impressions: 7, position: 6 }]);
+  assert.equal(r.length, 1); assert.equal(r[0].position, 3.8); assert.equal(r[0].page, '/a'); assert.equal(r[0].impressions, 32);
+  assert.equal(r[0].mobile, 3.2); assert.equal(r[0].desktop, 6);
+  // without query rows: the best page position (the old rule averaged to 13)
+  assert.equal(dailyRanks(pageRows)[0].position, 4);
 });
 test('7-day average vs the week before; positive change = moved up', () => {
   const pts = [];
@@ -23,6 +27,15 @@ test('7-day average vs the week before; positive change = moved up', () => {
   assert.equal(s.current, 8); assert.equal(s.previous, 15); assert.equal(s.change, 7); assert.equal(s.best, 8);
   assert.equal(bucketOf(8), 'top10'); assert.equal(bucketOf(15), 'striking'); assert.equal(bucketOf(null), 'none');
   assert.equal(isBigDrop({ previous: 6, current: 12 }), true); assert.equal(isBigDrop({ previous: 30, current: 50 }), false); assert.equal(isBigDrop({ previous: 8, current: 9 }), false);
+  assert.equal(s.prevImpressions, 70); assert.equal(s.impressions, 70);
+});
+test('rank alerts need real impressions; a page-1 keyword that stops showing is a drop', () => {
+  assert.equal(isBigDrop({ previous: 6, current: 14, impressions: 5, prevImpressions: 40 }), false); // 5 impressions: chance
+  assert.equal(isBigDrop({ previous: 6, current: 14, impressions: 40, prevImpressions: 8 }), false);
+  assert.equal(isBigDrop({ previous: 6, current: 14, impressions: 40, prevImpressions: 40 }), true);
+  assert.equal(isBigDrop({ previous: 4, current: null, impressions: 0, prevImpressions: 60 }), true);
+  assert.equal(isBigDrop({ previous: 4, current: null, impressions: 0, prevImpressions: 3 }), false);
+  assert.equal(isBigDrop({ previous: 15, current: null, impressions: 0, prevImpressions: 60 }), false);
 });
 test('internal links: targets rank 4–30, anchors already on the source page, never linked twice', () => {
   const rows = [

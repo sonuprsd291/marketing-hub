@@ -16,12 +16,13 @@ export async function syncRanks(c: Pick<Client, "id" | "gscSiteUrl">, days = 10,
   const range = { startDate: daysAgo(days + 2), endDate: daysAgo(2) };
   let saved = 0;
   for (const expression of keywordRegexes(list)) {
-    const rows = await gscQuery(c.gscSiteUrl, { ...range, dimensions: ["date", "query", "page"], rowLimit: 25000, dimensionFilterGroups: [{ groupType: "and", filters: [{ dimension: "query", operator: "includingRegex", expression }] }] });
-    const values = dailyRanks(rows).flatMap((r) => { const keywordId = ids.get(normKeyword(r.query)); return keywordId ? [{ keywordId, date: r.date, position: r.position, clicks: r.clicks, impressions: r.impressions, page: r.page }] : []; });
+    const q = (dimensions: string[]) => gscQuery(c.gscSiteUrl!, { ...range, dimensions, rowLimit: 25000, dimensionFilterGroups: [{ groupType: "and", filters: [{ dimension: "query", operator: "includingRegex", expression }] }] });
+    const [rows, queryRows, deviceRows] = await Promise.all([q(["date", "query", "page"]), q(["date", "query"]), q(["date", "query", "device"])]);
+    const values = dailyRanks(rows, queryRows, deviceRows).flatMap((r) => { const keywordId = ids.get(normKeyword(r.query)); return keywordId ? [{ keywordId, date: r.date, position: r.position, clicks: r.clicks, impressions: r.impressions, page: r.page, mobilePosition: r.mobile ?? null, desktopPosition: r.desktop ?? null }] : []; });
     for (let i = 0; i < values.length; i += 500) {
       await db.insert(rankHistory).values(values.slice(i, i + 500)).onConflictDoUpdate({
         target: [rankHistory.keywordId, rankHistory.date],
-        set: { position: sql`excluded.position`, clicks: sql`excluded.clicks`, impressions: sql`excluded.impressions`, page: sql`excluded.page` },
+        set: { position: sql`excluded.position`, clicks: sql`excluded.clicks`, impressions: sql`excluded.impressions`, page: sql`excluded.page`, mobilePosition: sql`excluded.mobile_position`, desktopPosition: sql`excluded.desktop_position` },
       });
     }
     saved += values.length;
@@ -65,7 +66,7 @@ export async function rankTable(clientId: string): Promise<TrackedKeyword[]> {
   if (!kws.length) return [];
   const hist = await db.select().from(rankHistory).where(and(inArray(rankHistory.keywordId, kws.map((k) => k.id)), gte(rankHistory.date, daysAgo(95)))).orderBy(asc(rankHistory.date));
   const by = new Map<string, RankPoint[]>();
-  for (const h of hist) { const list = by.get(h.keywordId) ?? []; list.push({ date: String(h.date), position: h.position, clicks: h.clicks, impressions: h.impressions, page: h.page }); by.set(h.keywordId, list); }
+  for (const h of hist) { const list = by.get(h.keywordId) ?? []; list.push({ date: String(h.date), position: h.position, clicks: h.clicks, impressions: h.impressions, page: h.page, mobile: h.mobilePosition, desktop: h.desktopPosition }); by.set(h.keywordId, list); }
   // Search Console is about 2 days behind, so "this week" ends at its latest final day.
   const end = daysAgo(2);
   return kws.map((k) => ({ id: k.id, keyword: k.keyword, group: k.groupName, createdAt: k.createdAt, ...summarise(by.get(k.id) ?? [], end) }));
@@ -87,7 +88,7 @@ export async function dailyRankCheck(c: Client) {
   if (msg === null) return null;
   const drops = (await rankTable(c.id)).filter(isBigDrop);
   if (drops.length) {
-    const list = drops.slice(0, 5).map((d) => `“${d.keyword}” ${d.previous} → ${d.current}`).join(", ");
+    const list = drops.slice(0, 5).map((d) => `“${d.keyword}” ${d.previous} → ${d.current ?? "not showing"}`).join(", ");
     await db.insert(alerts).values({ clientId: c.id, type: "rank_drop", severity: drops.some((d) => bucketOf(d.previous) === "top3" || bucketOf(d.previous) === "top10") ? "warning" : "info", message: `Google rankings dropped for ${drops.length} tracked keyword${drops.length === 1 ? "" : "s"}: ${list}${drops.length > 5 ? "…" : ""}`, day: today() }).onConflictDoNothing();
   }
   return msg;
