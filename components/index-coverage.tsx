@@ -8,6 +8,7 @@ import { REASONS, summarize, sitemapProblems, familyOf, listedIn, type Reason, t
 import { PageHeader, Card, Badge, Empty, Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { AutoFilterForm } from "@/components/task-widgets";
+import { Select } from "@/components/select";
 import { ReportTools } from "@/components/channel-tools";
 import { checkIndexing, readSitemaps, submitSitemap } from "@/app/(app)/seo/index-actions/actions";
 
@@ -93,7 +94,7 @@ export async function IndexCoverage({ searchParams }: { searchParams: SP }) {
           </nav>
           <div className="flex flex-wrap items-center gap-2">
             <AutoFilterForm action="/seo/indexing" className="flex flex-wrap gap-1.5"><input type="hidden" name="client" value={client.id} />{engine !== "google" && <input type="hidden" name="engine" value={engine} />}{state !== "all" && <input type="hidden" name="state" value={state} />}{reason && <input type="hidden" name="reason" value={reason} />}{showRemoved && <input type="hidden" name="removed" value="1" />}
-              {choices.length > 1 && <select key={sitemap} name="sitemap" defaultValue={sitemap} className="input w-56 py-1.5" aria-label="Filter by sitemap"><option value="">All sitemaps · {listed.length}</option>{choices.map((c) => <option key={c.url} value={c.url}>{path(c.url)} · {c.n}</option>)}</select>}
+              {choices.length > 1 && <Select key={sitemap} name="sitemap" defaultValue={sitemap} className="input w-56 py-1.5" aria-label="Filter by sitemap" menuLabel="Sitemap" searchable={choices.length > 8}><option value="">All sitemaps · {listed.length}</option>{choices.map((c) => <option key={c.url} value={c.url}>{path(c.url)} · {c.n}</option>)}</Select>}
               {choices.length <= 1 && sitemap && <input type="hidden" name="sitemap" value={sitemap} />}
               <input name="q" defaultValue={q} placeholder="Filter URLs…" className="input w-44 py-1.5" aria-label="Filter URLs" /></AutoFilterForm>
             {rows.length > 0 && <ReportTools rows={csv} name={`index-coverage-${client.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`} />}
