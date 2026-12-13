@@ -95,7 +95,7 @@ ${declining.map((p) => `${p.page} | ${p.clicks} | ${p.prevClicks}`).join("\n") |
       })),
       refreshes: declining.map((p) => ({
         page: p.page,
-        brief: `Clicks fell from ${p.prevClicks} to ${p.clicks}. Update facts, add fresh sections, improve internal links.`,
+        brief: `Clicks fell from ${p.prevClicks} to ${p.clicks}. Check for outdated details, answer the searches it is losing, and improve internal links. Change the updated date only after a real update.`,
       })),
     };
   }
