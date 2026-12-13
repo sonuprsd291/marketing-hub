@@ -20,13 +20,14 @@ export async function insightRows(client: Pick<Client, "gscSiteUrl">, cur: Range
   const site = client.gscSiteUrl!;
   return memoAssets(`seo-insights:${site}:${cur.start}:${cur.end}:${prev.start}:${prev.end}`, async () => {
     const q = (range: Range, dimensions: string[]) => gscQuery(site, { startDate: range.start, endDate: range.end, dimensions, rowLimit: 25000 });
-    const [queries, prevQueries, pages, prevPages, pq, devices, prevDevices, countries, prevCountries] = await Promise.all([
-      q(cur, ["query"]), q(prev, ["query"]), q(cur, ["page"]), q(prev, ["page"]), q(cur, ["query", "page"]),
+    const [queries, prevQueries, pages, prevPages, pq, prevPq, devices, prevDevices, countries, prevCountries] = await Promise.all([
+      q(cur, ["query"]), q(prev, ["query"]), q(cur, ["page"]), q(prev, ["page"]), q(cur, ["query", "page"]), q(prev, ["query", "page"]),
       q(cur, ["device"]), q(prev, ["device"]), q(cur, ["country"]), q(prev, ["country"]),
     ]);
     return {
       queries: dim(queries), prevQueries: dim(prevQueries), pages: dim(pages), prevPages: dim(prevPages),
       pageQueries: pq.map((r): PageQueryRow => ({ query: r.keys[0], page: r.keys[1], clicks: r.clicks, impressions: r.impressions, position: r.position })),
+      prevPageQueries: prevPq.map((r): PageQueryRow => ({ query: r.keys[0], page: r.keys[1], clicks: r.clicks, impressions: r.impressions, position: r.position })),
       devices: dim(devices), prevDevices: dim(prevDevices), countries: dim(countries), prevCountries: dim(prevCountries),
     };
   });
@@ -60,7 +61,7 @@ export async function seoInsights(client: Client, cur: Range, prev: Range) {
     intent: intentMix(rows.queries, rows.prevQueries, brand),
     ctr: ctrByPosition(rows.queries),
     topPages: topPages(rows.pages, rows.prevPages, rows.pageQueries),
-    cannibalization: cannibalization(rows.pageQueries),
+    cannibalization: cannibalization(rows.pageQueries, { brand, prev: rows.prevPageQueries }),
     value: trafficValue(rows.queries, bids, normKeyword),
     devices: breakdown(rows.devices, rows.prevDevices),
     countries: breakdown(rows.countries, rows.prevCountries),

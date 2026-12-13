@@ -123,18 +123,28 @@ async function Insights({ client, cur, prev, tab, sp }: { client: Client; cur: R
         </Table>}
     </Card>
 
-    <Card title="Pages competing for the same search" className="mt-6" padded={false} actions={csv("cannibalization")}>
-      <p className="px-5 pt-4 text-xs text-slate-500">Two or more of your pages each take 10%+ of Google&apos;s impressions for one search. Google splits ranking power between them; merge them, or make one the clear main page and link to it.</p>
-      {!d.cannibalization.length ? <div className="p-5"><Empty title="No competing pages found">Each search has one clear page. 👍</Empty></div> :
-        <Table head={["Search term", "Impr.", "Pages (share of impressions · position)", ""]} align={["left", "right", "left", "left"]}>
-          {d.cannibalization.slice(0, 15).map((c) => <tr key={c.query}>
-            <td className="max-w-[220px] truncate font-medium" title={c.query}>{c.query}</td>
-            <td className="text-right tabular-nums">{num(c.impressions)}</td>
-            <td><ul className="space-y-0.5 text-xs">{c.pages.slice(0, 4).map((p) => <li key={p.page} className="truncate" title={p.page}><span className="tabular-nums text-slate-500">{Math.round(p.share * 100)}% · #{p.position}</span> {path(p.page)}</li>)}</ul></td>
-            <td><Link href={`/seo/page-improve?${new URLSearchParams({ client: client.id, page: c.pages[0].page, keyword: c.query })}`} className="text-xs text-blue-700">Improve main page →</Link></td>
-          </tr>)}
-        </Table>}
-    </Card>
+    {(() => {
+      const act = d.cannibalization.filter((c) => c.action !== "fine"), fine = d.cannibalization.length - act.length;
+      return <Card title="Pages competing for the same search" className="mt-6" padded={false} actions={csv("cannibalization")}>
+        <p className="px-5 pt-4 text-xs text-slate-500">Searches where two or more of your pages each get 10%+ of Google&apos;s impressions. That alone is normal. They are listed only when it hurts: no page on Google&apos;s first page, Google switching which page it shows, or no clear main page.</p>
+        {!act.length ? <div className="p-5"><Empty title="Nothing to fix">{fine ? `${fine} search${fine === 1 ? "" : "es"} show${fine === 1 ? "s" : ""} more than one of your pages, but Google has a clear favourite each time (or it is a brand search).` : "Each search has one clear page."}</Empty></div> : <>
+          <Table head={["Search term", "Impr.", "Pages (share of impressions · position)", "What to do"]} align={["left", "right", "left", "left"]}>
+            {act.slice(0, 15).map((c) => <tr key={c.query} className="align-top">
+              <td className="max-w-[200px] font-medium break-words">{c.query}</td>
+              <td className="text-right tabular-nums">{num(c.impressions)}</td>
+              <td><ul className="space-y-0.5 text-xs">{c.pages.slice(0, 4).map((p) => <li key={p.page} className="break-all" title={p.page}><span className="tabular-nums text-slate-500">{Math.round(p.share * 100)}% · #{p.position}</span> {path(p.page)}</li>)}</ul></td>
+              <td className="min-w-[260px] text-xs">
+                <Badge tone={c.action === "merge" ? "red" : "amber"}>{c.action === "merge" ? "Merge" : "Sharpen"}</Badge>
+                <ul className="mt-1 space-y-0.5 text-slate-500">{c.harm.map((h) => <li key={h}>{h}</li>)}</ul>
+                <p className="mt-1 text-slate-700">{c.reason}</p>
+                <Link href={`/seo/page-improve?${new URLSearchParams({ client: client.id, page: c.pages[0].page, keyword: c.query })}`} className="mt-1 inline-block text-blue-700">Improve {path(c.pages[0].page)} →</Link>
+              </td>
+            </tr>)}
+          </Table>
+          {fine > 0 && <p className="px-5 py-3 text-xs text-slate-500">{fine} other search{fine === 1 ? "" : "es"} show{fine === 1 ? "s" : ""} more than one page with a clear favourite: no action needed.</p>}
+        </>}
+      </Card>;
+    })()}
 
     <div className="mt-6 grid gap-6 xl:grid-cols-2">
       <Card title="Devices" padded={false}><BreakdownTable rows={d.devices} name={deviceName} /></Card>
@@ -153,9 +163,9 @@ function StackBar({ parts }: { parts: { key: string; value: number; color: strin
 function SplitTable({ rows, hints, colors }: { rows: Split[]; hints?: Record<string, string>; colors: Record<string, string> }) {
   return <Table head={["", "Keywords", "Clicks", "CTR", "Pos."]} align={["left", "right", "right", "right", "right"]}>
     {rows.filter((s) => s.keywords || s.prevClicks).map((s) => <tr key={s.key}>
-      <td className="whitespace-nowrap" title={hints?.[s.key]}><span className="mr-2 inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: colors[s.key] }} />{s.label}</td>
+      <td className="min-w-[7rem]" title={hints?.[s.key]}><span className="mr-2 inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: colors[s.key] }} />{s.label}</td>
       <td className="text-right tabular-nums">{num(s.keywords)}</td>
-      <td className="whitespace-nowrap text-right tabular-nums">{num(s.clicks)} <Delta cur={s.clicks} prev={s.prevClicks} /></td>
+      <td className="text-right tabular-nums">{num(s.clicks)}<div className="text-xs"><Delta cur={s.clicks} prev={s.prevClicks} /></div></td>
       <td className="text-right tabular-nums">{pct(s.ctr, 1)}</td>
       <td className="text-right tabular-nums">{s.position ? s.position.toFixed(1) : "—"}</td>
     </tr>)}

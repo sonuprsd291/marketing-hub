@@ -372,7 +372,7 @@ export async function seoInsightsTool(c: Client, a: { days?: number; start?: str
     movers: { counts: d.movers.counts, enteredPageOne: d.movers.enteredTop10, leftPageOne: d.movers.leftTop10, improved: mv(d.movers.improved), declined: mv(d.movers.declined), newKeywords: mv(d.movers.gained), lostKeywords: mv(d.movers.lost) },
     brandTerms: d.brand, brandSplit: d.brandSplit, intent: d.intent, ctrByPosition: d.ctr.filter((p) => p.impressions > 0),
     trafficValue: d.value.keywords ? { value: d.value.value, currency: c.currency, pricedShareOfClicks: d.value.coverage } : null,
-    topPages: d.topPages.slice(0, 20), competingPages: d.cannibalization.slice(0, 15), devices: d.devices, countries: d.countries,
+    topPages: d.topPages.slice(0, 20), competingPages: d.cannibalization.filter((c) => c.action !== "fine").slice(0, 15), competingPagesFine: d.cannibalization.filter((c) => c.action === "fine").length, devices: d.devices, countries: d.countries,
   };
 }
 

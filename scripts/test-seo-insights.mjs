@@ -189,3 +189,48 @@ test("report summary keeps five moves each way and the bands", () => {
   assert.equal(r.declined.length, 1);
   assert.equal(Object.keys(r.improved[0]).sort().join(), "change,position,prevPosition,query");
 });
+
+test("overlap: more than one page is fine when Google has a clear favourite or it is a brand search", () => {
+  const clear = cannibalization([
+    { query: "paper cups", page: "https://s.in/products/cups", clicks: 90, impressions: 900, position: 2 },
+    { query: "paper cups", page: "https://s.in/blog/cups-guide", clicks: 2, impressions: 150, position: 9 },
+    { query: "acme cups", page: "https://s.in/", clicks: 50, impressions: 300, position: 4 },
+    { query: "acme cups", page: "https://s.in/products/cups", clicks: 40, impressions: 300, position: 5 },
+  ], { brand: ["acme"] });
+  assert.deepEqual(clear.map((c) => c.action).sort(), ["fine", "fine"]);
+  assert.match(clear.find((c) => c.query === "acme cups").reason, /Brand search/);
+  assert.ok(clear.every((c) => c.harm.length === 0));
+});
+
+test("overlap: same kind of page with harm → merge; different kinds → sharpen; actions listed first", () => {
+  const rows = [
+    { query: "cup lids", page: "https://s.in/blog/lids-a", clicks: 1, impressions: 100, position: 14 },
+    { query: "cup lids", page: "https://s.in/blog/lids-b", clicks: 1, impressions: 90, position: 16 },
+    { query: "cup sizes", page: "https://s.in/blog/cup-sizes", clicks: 3, impressions: 120, position: 7 },
+    { query: "cup sizes", page: "https://s.in/products/cups", clicks: 2, impressions: 100, position: 8 },
+    { query: "big fine", page: "https://s.in/products/x", clicks: 300, impressions: 3000, position: 1.5 },
+    { query: "big fine", page: "https://s.in/blog/x", clicks: 5, impressions: 400, position: 8 },
+  ];
+  const c = cannibalization(rows);
+  assert.deepEqual(c.map((x) => x.action), ["sharpen", "merge", "fine"]);
+  const merge = c.find((x) => x.query === "cup lids");
+  assert.ok(merge.harm.some((h) => /first page/.test(h)));
+  assert.match(merge.reason, /redirect \/blog\/lids-b/);
+  assert.match(c.find((x) => x.query === "cup sizes").reason, /is an article, \/products\/cups is a product page/);
+});
+
+test("overlap: Google switching the page it shows counts as harm", () => {
+  const cur = [
+    { query: "lids", page: "https://s.in/products/lids", clicks: 9, impressions: 300, position: 2 },
+    { query: "lids", page: "https://s.in/products/lid-pack", clicks: 1, impressions: 60, position: 6 },
+  ];
+  const prev = [{ query: "lids", page: "https://s.in/products/lid-pack", clicks: 5, impressions: 200, position: 4 }];
+  const [c] = cannibalization(cur, { prev });
+  assert.equal(c.action, "merge");
+  assert.match(c.harm[0], /switched.*\/products\/lid-pack/);
+});
+
+test("page kind from the URL", async () => {
+  const { pageKind } = await import("../lib/seo-insights-math.ts");
+  assert.deepEqual(["https://s.in/", "https://s.in/blog/x", "https://s.in/2025/04/post", "https://s.in/products/x", "https://s.in/collections/cups/", "https://s.in/about"].map(pageKind), ["home", "article", "article", "product", "category", "page"]);
+});

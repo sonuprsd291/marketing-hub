@@ -40,8 +40,9 @@ export async function GET(req: Request) {
         head = ["Page", "Clicks", "Previous clicks", "Impressions", "Position", "Keywords", "Keywords on page one", "Top keyword", "Top keyword position"];
         rows = topPages(d.rows.pages, d.rows.prevPages, d.rows.pageQueries, 25000).map((p) => [p.page, p.clicks, p.prevClicks, p.impressions, p.position, p.keywords, p.top10, p.topKeyword, p.topKeywordPosition]);
       } else if (type === "cannibalization") {
-        head = ["Search term", "Total impressions", "Page", "Share of impressions %", "Position", "Clicks"];
-        rows = cannibalization(d.rows.pageQueries, { limit: 5000 }).flatMap((c) => c.pages.map((p) => [c.query, c.impressions, p.page, Math.round(p.share * 100), p.position, p.clicks]));
+        head = ["Search term", "Action", "Why", "Total impressions", "Page", "Share of impressions %", "Position", "Clicks"];
+        const ACTION = { fine: "No action", merge: "Merge", sharpen: "Sharpen" } as const;
+        rows = cannibalization(d.rows.pageQueries, { limit: 5000, brand: d.brand, prev: d.rows.prevPageQueries }).flatMap((c) => c.pages.map((p) => [c.query, ACTION[c.action], [...c.harm, c.reason].join(" "), c.impressions, p.page, Math.round(p.share * 100), p.position, p.clicks]));
       } else {
         const list = keywordMovers(d.rows.queries, d.rows.prevQueries, { limit: 25000 })[type.slice(7) as "improved" | "declined" | "gained" | "lost"];
         head = ["Search term", "Position", "Previous position", "Change", "Clicks", "Previous clicks", "Impressions", "Previous impressions"];

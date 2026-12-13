@@ -161,15 +161,39 @@ export function topPages(pages: DimRow[], prevPages: DimRow[], pq: PageQueryRow[
 }
 
 // ─── Cannibalization ────────────────────────────────────
-export type Cannibal = { query: string; impressions: number; clicks: number; pages: { page: string; impressions: number; clicks: number; position: number; share: number }[] };
+/** What kind of page a URL is, from its path. Used to tell "same job" overlaps (merge) from "different jobs" (sharpen). */
+export type PageKind = "home" | "article" | "product" | "category" | "page";
+export function pageKind(url: string): PageKind {
+  let path = url;
+  try { path = new URL(url).pathname; } catch { /* already a path */ }
+  path = path.toLowerCase().replace(/\/+$/, "");
+  if (!path || path === "/") return "home";
+  if (/\/(blog|news|articles?|guides?|posts?|insights|resources|learn)(\/|$)|\/\d{4}\/\d{2}\//.test(path)) return "article";
+  if (/\/(products?|p|shop|item|buy)\//.test(path)) return "product";
+  if (/\/(category|categories|collections?|c)\/|\/(product-category|shop)$/.test(path)) return "category";
+  return "page";
+}
+const KIND_NAME: Record<PageKind, string> = { home: "home page", article: "article", product: "product page", category: "category page", page: "service or info page" };
+const aKind = (k: PageKind) => k === "home" ? "the home page" : `${/^[aeiou]/.test(KIND_NAME[k]) ? "an" : "a"} ${KIND_NAME[k]}`;
+
+/** fine = Google has a clear favourite (or a brand search): nothing to do. merge = same kind of page, real harm. sharpen = different jobs, real harm. */
+export type OverlapAction = "fine" | "merge" | "sharpen";
+export type Cannibal = {
+  query: string; impressions: number; clicks: number;
+  pages: { page: string; impressions: number; clicks: number; position: number; share: number }[];
+  action: OverlapAction; reason: string; harm: string[];
+};
+const shortPath = (u: string) => { try { return new URL(u).pathname || "/"; } catch { return u; } };
 /**
- * Searches where two or more of the site's pages each take a real share of Google's impressions, so they compete with each other.
- * A page counts when it has at least `minShare` of the query's impressions and ranks in the top 30.
+ * Searches where two or more of the site's pages each take a real share of Google's impressions (10%+, top 30).
+ * More than one page is not a problem on its own (Google's Mueller: not "just because it's more than 1"): an overlap needs
+ * action only when it shows harm — no page on page one, Google switching which page it shows, or a split with no clear main page.
+ * Then: same kind of page → merge into the stronger one; different kinds (article vs product) → sharpen each page's focus.
  */
-export function cannibalization(pq: PageQueryRow[], o: { minImpressions?: number; minShare?: number; limit?: number } = {}): Cannibal[] {
-  const minImpressions = o.minImpressions ?? 50, minShare = o.minShare ?? 0.1, limit = o.limit ?? 30;
-  const by = new Map<string, PageQueryRow[]>();
-  for (const r of pq) { const l = by.get(r.query) ?? []; l.push(r); by.set(r.query, l); }
+export function cannibalization(pq: PageQueryRow[], o: { minImpressions?: number; minShare?: number; limit?: number; brand?: string[]; prev?: PageQueryRow[] } = {}): Cannibal[] {
+  const minImpressions = o.minImpressions ?? 50, minShare = o.minShare ?? 0.1, limit = o.limit ?? 30, brand = o.brand ?? [];
+  const group = (rows: PageQueryRow[]) => { const m = new Map<string, PageQueryRow[]>(); for (const r of rows) m.set(r.query, [...(m.get(r.query) ?? []), r]); return m; };
+  const by = group(pq), prevBy = group(o.prev ?? []);
   const out: Cannibal[] = [];
   for (const [query, rows] of by) {
     const impressions = rows.reduce((a, r) => a + r.impressions, 0);
@@ -177,9 +201,27 @@ export function cannibalization(pq: PageQueryRow[], o: { minImpressions?: number
     const pages = rows.filter((r) => r.position <= 30 && r.impressions / impressions >= minShare)
       .sort((a, b) => b.impressions - a.impressions)
       .map((r) => ({ page: r.page, impressions: r.impressions, clicks: r.clicks, position: r1(r.position), share: r2(r.impressions / impressions) }));
-    if (pages.length >= 2) out.push({ query, impressions, clicks: rows.reduce((a, r) => a + r.clicks, 0), pages });
+    if (pages.length < 2) continue;
+    const clicks = rows.reduce((a, r) => a + r.clicks, 0), top = pages[0], best = Math.min(...pages.map((p) => p.position));
+    const prevTop = (prevBy.get(query) ?? []).sort((a, b) => b.impressions - a.impressions)[0];
+    const harm: string[] = [];
+    if (best > 10) harm.push("None of these pages is on Google's first page.");
+    if (prevTop && prevTop.impressions >= 20 && shortPath(prevTop.page) !== shortPath(top.page) && pages.some((p) => shortPath(p.page) === shortPath(prevTop.page)))
+      harm.push(`Google switched the page it shows most (was ${shortPath(prevTop.page)}).`);
+    const clear = best <= 3 && (top.share >= 0.7 || (clicks >= 5 && top.clicks / clicks >= 0.8));
+    if (top.share < 0.6 && best > 3) harm.push("Impressions are split with no clear main page.");
+    let action: OverlapAction, reason: string;
+    if (isBranded(query, brand)) { action = "fine"; reason = "Brand search: several of your pages showing is normal."; harm.length = 0; }
+    else if (!harm.length || (clear && !harm.some((h) => h.startsWith("Google switched")))) { action = "fine"; reason = "Google has a clear favourite page; nothing to do."; harm.length = 0; }
+    else {
+      const [k1, k2] = [pageKind(top.page), pageKind(pages[1].page)];
+      if (k1 === k2 && k1 !== "home") { action = "merge"; reason = `Both are ${KIND_NAME[k1]}s for the same search. Combine the useful parts into ${shortPath(top.page)}, then redirect ${shortPath(pages[1].page)} to it.`; }
+      else { action = "sharpen"; reason = `These pages do different jobs: ${shortPath(top.page)} is ${aKind(k1)}, ${shortPath(pages[1].page)} is ${aKind(k2)}. Keep both: make each clearly about its own search, and link ${shortPath(pages[1].page)} to ${shortPath(top.page)} with this search as the link text.`; }
+    }
+    out.push({ query, impressions, clicks, pages, action, reason, harm });
   }
-  return out.sort((a, b) => b.impressions - a.impressions).slice(0, limit);
+  // Searches that need action first, then by impressions.
+  return out.sort((a, b) => Number(a.action === "fine") - Number(b.action === "fine") || b.impressions - a.impressions).slice(0, limit);
 }
 
 // ─── Traffic value ──────────────────────────────────────
