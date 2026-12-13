@@ -1,25 +1,72 @@
 export type PageStats = { clicks: number; impressions: number; ctr: number; position: number };
 export type Verdict = "improved" | "worse" | "no_change" | "not_enough_data";
 
-/** Judge a change by comparing the same page before and after. CTR for title/meta fixes, clicks otherwise. */
-export function judgeOutcome(type: string, before: PageStats, after: PageStats): Verdict {
-  if (before.impressions < 100 && after.impressions < 100) return "not_enough_data";
-  const rel = (a: number, b: number) => (b === 0 ? (a > 0 ? 1 : 0) : (a - b) / b);
-  const titleMeta = type === "ctr_fix" || type === "ctr_rewrite";
-  const delta = titleMeta ? rel(after.ctr, before.ctr) : rel(after.clicks, before.clicks);
-  const threshold = titleMeta ? 0.1 : 0.15;
-  if (delta >= threshold) return "improved";
-  if (delta <= -threshold) return "worse";
-  return "no_change";
+export type SiteTotals = { clicks: number; impressions: number };
+export type SitePeriods = { before: SiteTotals; after: SiteTotals };
+
+/** Google needs days to weeks to show a change, so the first week after it is not counted. */
+export const OUTCOME_GAP_DAYS = 7;
+/** Before and after need this much data between them for any verdict. */
+export const MIN_CLICKS_TOTAL = 40, MIN_IMPRESSIONS = 100, MIN_IMPRESSIONS_CTR = 300;
+/** 95% two-sided: a difference this large is unlikely to be luck. */
+export const Z_CLEAR = 1.96;
+
+/** The whole site's after ÷ before, so seasons, festivals and Google updates are not credited to the change. 1 when unknown. */
+export const siteTrend = (before?: number, after?: number) => (before && after && before > 0 && after > 0 ? after / before : 1);
+
+/** How far the page's clicks after are from what it would have got moving with the site (z-score; positive = better). */
+export function clicksZ(before: number, after: number, trend = 1) {
+  const n = before + after;
+  if (!n) return 0;
+  const p = trend / (1 + trend);
+  return (after - n * p) / Math.sqrt(n * p * (1 - p));
 }
 
-/** Day offsets (ISO dates) for the 14 days before and 14 days after a change; null until enough time passed. */
-export function outcomeWindows(doneAt: string, now = new Date(), days = 14) {
+/** Two-proportion z-score of the CTR change, after allowing for the site's own CTR trend. */
+export function ctrZ(before: PageStats, after: PageStats, trend = 1) {
+  if (!before.impressions || !after.impressions) return 0;
+  const p1 = Math.min(0.99, (before.clicks / before.impressions) * trend), p2 = after.clicks / after.impressions;
+  const se = Math.sqrt((p1 * (1 - p1)) / before.impressions + (p2 * (1 - p2)) / after.impressions);
+  return se > 0 ? (p2 - p1) / se : 0;
+}
+
+export type Judgement = { verdict: Verdict; basis: "ctr" | "clicks"; z: number; expected: number; trend: number; note?: string };
+
+/**
+ * Judge a change on the same page before and after, against the rest of the site.
+ * Title/description changes are judged on CTR while the position held steady (within 1 place);
+ * if the position moved, CTR would change anyway, so clicks are used. Everything else is judged on clicks.
+ * "improved"/"worse" only when the difference is clear (95%); small samples are "not_enough_data".
+ */
+export function judgeDetail(type: string, before: PageStats, after: PageStats, site?: SitePeriods | null): Judgement {
+  const titleMeta = type === "ctr_fix" || type === "ctr_rewrite";
+  const clickTrend = siteTrend(site?.before.clicks, site?.after.clicks);
+  const ctrTrend = site && site.before.impressions > 0 && site.after.impressions > 0 && site.before.clicks > 0
+    ? siteTrend(site.before.clicks / site.before.impressions, site.after.clicks / site.after.impressions) : 1;
+  const steady = Math.abs(after.position - before.position) < 1;
+  const verdictOf = (z: number): Verdict => (z >= Z_CLEAR ? "improved" : z <= -Z_CLEAR ? "worse" : "no_change");
+  if (titleMeta && steady && before.impressions >= MIN_IMPRESSIONS_CTR && after.impressions >= MIN_IMPRESSIONS_CTR) {
+    const z = ctrZ(before, after, ctrTrend);
+    return { verdict: verdictOf(z), basis: "ctr", z: Math.round(z * 100) / 100, expected: Math.round(before.ctr * ctrTrend * 100) / 100, trend: Math.round(ctrTrend * 1000) / 1000 };
+  }
+  const note = titleMeta && !steady && before.position > 0 && after.position > 0 ? "The ranking moved, so this is judged on clicks, not CTR." : undefined;
+  if (before.clicks + after.clicks < MIN_CLICKS_TOTAL || Math.max(before.impressions, after.impressions) < MIN_IMPRESSIONS)
+    return { verdict: "not_enough_data", basis: "clicks", z: 0, expected: Math.round(before.clicks * clickTrend), trend: clickTrend, note };
+  const z = clicksZ(before.clicks, after.clicks, clickTrend);
+  return { verdict: verdictOf(z), basis: "clicks", z: Math.round(z * 100) / 100, expected: Math.round(before.clicks * clickTrend), trend: Math.round(clickTrend * 1000) / 1000, note };
+}
+export const judgeOutcome = (type: string, before: PageStats, after: PageStats, site?: SitePeriods | null): Verdict => judgeDetail(type, before, after, site).verdict;
+
+/**
+ * Windows of `days` before the change and `days` after it, skipping `gap` days after the change while Google picks it up.
+ * Null until the after window plus Search Console's 3-day lag has passed.
+ */
+export function outcomeWindows(doneAt: string, now = new Date(), days = 28, gap = OUTCOME_GAP_DAYS) {
   const d = new Date(doneAt);
   if (Number.isNaN(d.getTime())) return null;
   const day = (offset: number) => new Date(d.getTime() + offset * 86400000).toISOString().slice(0, 10);
-  if (now.getTime() < d.getTime() + (days + 3) * 86400000) return null; // window + Search Console lag
-  return { before: { start: day(-days), end: day(-1) }, after: { start: day(1), end: day(days) } };
+  if (now.getTime() < d.getTime() + (gap + days + 3) * 86400000) return null; // window + Search Console lag
+  return { before: { start: day(-days), end: day(-1) }, after: { start: day(gap + 1), end: day(gap + days) } };
 }
 
 export type PaidTotals = { spend: number; leads: number; clicks: number; impressions: number; revenue: number };

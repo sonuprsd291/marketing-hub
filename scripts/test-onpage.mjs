@@ -143,13 +143,16 @@ test("health score and results for SEO Home", async () => {
   const many = healthScore(Array.from({ length: 87 }, () => ({ kind: "missing_h1", source: "site", severity: "medium" })).concat([{ kind: "noindex", source: "site", severity: "high" }]));
   assert.equal(many.score, 100 - 6 - 6); assert.equal(many.groups, 2); assert.equal(many.high, 1);
   assert.equal(healthScore(Array.from({ length: 20 }, (_, i) => ({ kind: `k${i}`, source: "site", severity: "high" }))).score, 0);
+  const site = (b, a) => ({ before: { clicks: b }, after: { clicks: a } });
   const r = changeResults([
-    { url: "https://a.com/x/", field: "title", after: "", applied: { outcome28: { before: { clicks: 10 }, after: { clicks: 25 }, verdict: "improved" } } },
-    { url: "https://a.com/x", field: "meta", after: "", applied: { outcome28: { before: { clicks: 10 }, after: { clicks: 25 }, verdict: "improved" } } },
-    { url: "https://a.com/y", field: "h1", after: "", applied: { outcome28: { before: { clicks: 8 }, after: { clicks: 5 }, verdict: "worse" } } },
+    { url: "https://a.com/x/", field: "title", after: "", applied: { outcome28: { before: { clicks: 10 }, after: { clicks: 25 }, verdict: "improved", site: site(100, 200) } } },
+    { url: "https://a.com/x", field: "meta", after: "", applied: { outcome28: { before: { clicks: 10 }, after: { clicks: 25 }, verdict: "improved", site: site(100, 200) } } },
+    { url: "https://a.com/y", field: "h1", after: "", applied: { outcome28: { before: { clicks: 8 }, after: { clicks: 5 }, verdict: "worse", site: site(100, 100) } } },
+    { url: "https://a.com/w", field: "h1", after: "", applied: { outcome28: { before: { clicks: 1 }, after: { clicks: 50 }, verdict: "no_change" } } }, // old record: no site data, no click claim
     { url: "https://a.com/z", field: "alt", after: "", applied: {} },
   ]);
-  assert.deepEqual(r, { pages: 2, clicks: 12, improved: 1, worse: 1 });
+  // x: 25 - 10×2 = +5 (site doubled); y: 5 - 8 = -3
+  assert.deepEqual(r, { pages: 3, compared: 2, clicks: 2, improved: 1, worse: 1, unclear: 1 });
 });
 
 test("step-by-step guide: one current step, done before it, to-do after it", async () => {

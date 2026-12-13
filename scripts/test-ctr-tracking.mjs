@@ -74,9 +74,9 @@ test("progress counts done rewrites", () => {
 });
 
 test("rewrites are judged on CTR like title and meta fixes", () => {
-  const s = (ctr) => ({ clicks: 10, impressions: 1000, ctr, position: 8 });
-  assert.equal(judgeOutcome("ctr_rewrite", s(1), s(1.4)), "improved");
-  assert.equal(judgeOutcome("ctr_rewrite", s(1), s(0.8)), "worse");
+  const s = (ctr) => ({ clicks: ctr * 30, impressions: 3000, ctr, position: 8 });
+  assert.equal(judgeOutcome("ctr_rewrite", s(1), s(2)), "improved");
+  assert.equal(judgeOutcome("ctr_rewrite", s(2), s(1)), "worse");
 });
 
 test("website types: five options, unknown values mean not set", () => {

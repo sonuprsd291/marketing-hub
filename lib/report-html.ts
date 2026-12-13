@@ -269,8 +269,8 @@ function seoWorkHtml(w: NonNullable<ReportData["seoWork"]>, withItems = true) {
   const card = (label: string, value: string, note: string) => `<td width="33%" valign="top" style="background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;padding:12px 14px"><div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.04em">${esc(label)}</div><div style="font-size:22px;font-weight:700;color:#111827;margin:4px 0">${value}</div><div style="font-size:12px;color:#6b7280">${note}</div></td>`;
   const healthDelta = w.health.now - w.health.before;
   const healthNote = healthDelta ? `<span style="color:${healthDelta > 0 ? "#059669" : "#dc2626"};font-weight:600">${healthDelta > 0 ? "▲" : "▼"} ${Math.abs(healthDelta)}</span> from ${w.health.before}` : `same as before`;
-  const resultValue = w.results.pages ? `${w.results.clicks >= 0 ? "+" : ""}${num(w.results.clicks)}` : "—";
-  const resultNote = w.results.pages ? `clicks per 28 days on ${w.results.pages} fixed page${w.results.pages === 1 ? "" : "s"}` : "measured 28 days after each fix";
+  const resultValue = w.results.pages ? `${w.results.improved} up · ${w.results.worse} down` : "—";
+  const resultNote = w.results.pages ? `of ${w.results.pages} fixed page${w.results.pages === 1 ? "" : "s"}, compared with the rest of the site${w.results.compared ? ` (${w.results.clicks >= 0 ? "+" : ""}${num(w.results.clicks)} clicks vs trend)` : ""}` : "measured 5 weeks after each fix, against the whole site";
   const items = !withItems ? "" : w.items.length ? `<p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">Changes made on the website</p>
     <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px">
       <tr style="color:#6b7280;font-size:11px;text-transform:uppercase"><td style="padding:4px 0">Page</td><td>Change</td><td>Now reads</td></tr>

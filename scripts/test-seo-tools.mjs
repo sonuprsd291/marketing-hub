@@ -77,6 +77,8 @@ test('automatic go-live is undone only on a real drop', () => {
   assert.equal(shouldAutoUndo({ clicks: 100 }, { clicks: 69 }), true);
   assert.equal(shouldAutoUndo({ clicks: 100 }, { clicks: 75 }), false);
   assert.equal(shouldAutoUndo({ clicks: 10 }, { clicks: 0 }), false);
+  assert.equal(shouldAutoUndo({ clicks: 40 }, { clicks: 0 }), false); // under 50 clicks: too small to judge
+  assert.equal(shouldAutoUndo({ clicks: 60 }, { clicks: 40 }), false); // 33% down but within chance
   assert.equal(modeName(parseAutopilot('{"modes":{"links":{"approve":true}}}').modes.links), 'approve');
 });
 
