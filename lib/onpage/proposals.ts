@@ -14,6 +14,7 @@ import { extractField, decode } from "./verify";
 import { parsePlan, PAGE_TYPE_LABEL, type BlocksPlan, type PageStructure } from "./blocks";
 import { imagesWithoutAlt, altWithoutAi, altFromContext } from "../alt-text";
 import { imageKey, redirectableIssue } from "../tech-rules";
+import { titleGuard } from "../ctr-done";
 
 const TITLE = ["missing_title", "title_long", "title_short", "duplicate_title"];
 const META = ["missing_meta", "meta_long", "duplicate_meta"];
@@ -35,6 +36,8 @@ export async function proposeFromIssue(issueId: string) {
   const ids: string[] = [];
 
   if (TITLE.includes(issue.kind) || META.includes(issue.kind)) {
+    const blocked = (await titleGuard(c.id)).block(issue.kind, issue.url);
+    if (blocked) throw new Error(blocked);
     const plan = (issue.fix as { title?: string; description?: string }).title || (issue.fix as { description?: string }).description ? (issue.fix as { title?: string; description?: string }) : await planFix(c, issue);
     const value = TITLE.includes(issue.kind) ? plan.title : plan.description;
     if (!value) throw new Error("The AI plan did not suggest new text for this issue. Edit the plan or add the change by hand.");
@@ -132,6 +135,19 @@ export async function proposeTitleMetaBatch(issueIds: string[]) {
   for (const x of ok) { if (x.c.id !== c.id) continue; const e = byUrl.get(x.issue.url) ?? { title: false, meta: false, issues: [] }; e.title ||= TITLE.includes(x.issue.kind); e.meta ||= META.includes(x.issue.kind); e.issues.push(x); byUrl.set(x.issue.url, e); }
   let made = 0;
   const done: string[] = [], failed: string[] = [];
+  // Leave pages alone that changed recently, or that already earn clicks when the only issue is length.
+  const guard = await titleGuard(c.id);
+  for (const [url, e] of byUrl) {
+    const keep = e.issues.filter((x) => !guard.block(x.issue.kind, url));
+    for (const x of e.issues) {
+      const why = guard.block(x.issue.kind, url);
+      if (!why) continue;
+      failed.push(x.issue.id);
+      await db.update(seoIssues).set({ fix: { ...x.issue.fix, skipped: { at: new Date().toISOString(), reason: why } } }).where(eq(seoIssues.id, x.issue.id));
+    }
+    if (!keep.length) { byUrl.delete(url); continue; }
+    byUrl.set(url, { title: keep.some((x) => TITLE.includes(x.issue.kind)), meta: keep.some((x) => META.includes(x.issue.kind)), issues: keep });
+  }
   const urls = [...byUrl.keys()];
   for (let i = 0; i < urls.length; i += 8) {
     const chunk = urls.slice(i, i + 8);
