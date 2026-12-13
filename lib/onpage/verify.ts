@@ -87,3 +87,17 @@ export function isLive(html: string, field: ChangeField, after: string, target: 
   if (field === "h1") return norm(cur).includes(norm(after));
   return norm(cur) === norm(after);
 }
+
+/** Same page address, ignoring http/https, www, a trailing slash and the query (cache-busting, tracking). */
+const pageKey = (u: string) => { try { const x = new URL(u); return `${x.host.replace(/^www\./, "")}${decodeURI(x.pathname).replace(/\/+$/, "")}`.toLowerCase(); } catch { return u.trim().toLowerCase(); } };
+
+/** The address a page now redirects to, or null when it is still served at its own address. */
+export function movedTo(requested: string, final: string | null | undefined): string | null {
+  if (!final) return null;
+  if (pageKey(requested) === pageKey(final)) return null;
+  try { const x = new URL(final); x.searchParams.delete("dbs_verify"); return x.toString(); } catch { return final; }
+}
+
+export const MOVED_PREFIX = "This address now redirects to";
+/** Shown when a change was saved on a page that visitors and Google never reach. */
+export const movedMessage = (to: string) => `${MOVED_PREFIX} ${to}, so visitors and Google never see this change. Roll it back, then make the change on that page instead.`;

@@ -11,6 +11,7 @@ import { getConnection, refreshWpPlugin, wordpressFor } from "@/lib/site-connect
 import { pluginVersion, updateUrl } from "@/lib/wp-plugin";
 import { olderThan } from "@/lib/onpage/changes";
 import { saveRepo, removeRepo } from "@/lib/onpage/repos";
+import { MOVED_PREFIX } from "@/lib/onpage/verify";
 import { approveChange, releaseChange, listChanges, rejectChange, reopenChange, rollbackChange, verifyChange, flushRepo, proposeChange, notifySearchEngines, saveWordpressParts } from "@/lib/onpage/changes";
 import { proposeFromIssue, proposeRefresh } from "@/lib/onpage/proposals";
 import { ROUTE_LABEL } from "@/lib/onpage/fields";
@@ -161,7 +162,7 @@ export async function verifyOnpage(fd: FormData) {
     const ch = await db.query.seoChanges.findFirst({ where: eq(seoChanges.id, z.uuid().parse(field(fd, "id"))) });
     if (!ch) throw new Error("Change not found.");
     const r = await verifyChange(ch);
-    msg = r.status === "verified" ? { ok: "Verified: the live page shows the new version." } : { error: "The live page doesn't show it yet. Caches can take a few minutes; it's re-checked automatically every 15 minutes." };
+    msg = r.status === "verified" ? { ok: "Verified: the live page shows the new version." } : r.error?.startsWith(MOVED_PREFIX) ? { error: r.error } : { error: "The live page doesn't show it yet. Caches can take a few minutes; it's re-checked automatically every 15 minutes." };
   } catch (e) { msg = { error: text(e) }; }
   back(fd, msg, "/seo/changes");
 }

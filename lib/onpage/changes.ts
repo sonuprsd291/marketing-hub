@@ -9,7 +9,7 @@ import { safeFetch } from "../safe-fetch";
 import { getConnection, shopifyFor, wordpressFor, publicView, refreshWpPlugin, refreshShopifyScopes } from "../site-connections";
 import { scopeForChange, hasScope } from "../shopify-scopes";
 import { cleanValue, changeKey, pickRoute, rerouteFromGithub, ROUTE_LABEL, type RouteContext, FIELDS } from "./fields";
-import { extractField, isLive, imageKey, norm } from "./verify";
+import { extractField, isLive, imageKey, norm, movedTo, movedMessage, MOVED_PREFIX } from "./verify";
 import { readTarball, locate, applyEdit, type Edit } from "./code-edit";
 import { parsePlan, pluginPayload, rebasePlan, type PageStructure } from "./blocks";
 import { getRepo, repoClient } from "./repos";
@@ -18,12 +18,13 @@ const OPEN: SeoChange["status"][] = ["draft", "approved", "queued", "manual", "f
 const UA = { "user-agent": "DBS-MarketingHub-Verify/1.0 (+https://marketingwithdbs.com)" };
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 500);
 
+/** The live page's HTML and, when it redirects to another page, where it ends up. */
 async function fetchPage(url: string, bust = false) {
   const u = new URL(url);
   if (bust) u.searchParams.set("dbs_verify", String(Date.now()));
   const res = await safeFetch(u, { headers: UA, signal: AbortSignal.timeout(20000) });
   if (!res.ok) throw new Error(`The page returned HTTP ${res.status}.`);
-  return (await res.text()).slice(0, 3_000_000);
+  return { html: (await res.text()).slice(0, 3_000_000), moved: movedTo(url, res.url) };
 }
 
 const ctxCache = new Map<string, { at: number; ctx: RouteContext }>();
@@ -105,7 +106,12 @@ export async function proposeChange(p: Proposal) {
   if (p.field === "redirect") target.from = target.from ?? url;
   const after = cleanValue(p.field, p.after);
   let before = p.before;
-  if (before === undefined && p.field !== "redirect" && p.field !== "content") before = await fetchPage(url).then((h) => extractField(h, p.field, target) ?? "").catch(() => "");
+  if (before === undefined && p.field !== "redirect" && p.field !== "content") {
+    const page = await fetchPage(url).catch(() => null);
+    // A redirected address shows another page: a change saved on it would never be seen.
+    if (page?.moved) throw new Error(`${new URL(url).pathname} redirects to ${page.moved}. Make the change on that page instead.`);
+    before = page ? extractField(page.html, p.field, target) ?? "" : "";
+  }
   before = before ?? "";
   if (p.field !== "schema" && p.field !== "content" && before && norm(before) === norm(after)) throw new Error(`The page already shows this ${FIELDS[p.field].label.toLowerCase()}.`);
   const route = pickRoute(await routeContext(c), p.field, before, after, p.field === "redirect" ? target.from ?? url : url, target.src ?? "");
@@ -392,7 +398,11 @@ export async function verifyChange(ch: SeoChange) {
     const loc = res?.headers.get("location");
     ok = Boolean(res && res.status >= 300 && res.status < 400 && loc && new URL(loc, ch.url).toString().replace(/\/+$/, "") === ch.after.replace(/\/+$/, ""));
   } else {
-    ok = isLive(await fetchPage(ch.url, true), ch.field, ch.after, ch.target);
+    const page = await fetchPage(ch.url, true);
+    // The address now sends visitors to another page, so the change can never show; say so instead of waiting.
+    if (page.moved) return ch.error === movedMessage(page.moved) ? ch : save(ch.id, { error: movedMessage(page.moved) });
+    ok = isLive(page.html, ch.field, ch.after, ch.target);
+    if (!ok && ch.error?.startsWith(MOVED_PREFIX)) return save(ch.id, { error: null }); // redirect removed: back to normal checking
   }
   if (!ok) return ch;
   let row = await save(ch.id, { status: "verified", verifiedAt: new Date(), error: null });
