@@ -42,9 +42,14 @@ export function missingKeyword(variants: SnippetVariant[], keyword: string) {
 
 /** A target keyword for an automatic rewrite needs real demand on this page. */
 export const TARGET_MIN_IMPRESSIONS = 20;
-/** The most-seen search this page should own: not a brand search, not owned by another page, enough impressions. */
-export function pickTarget(options: KeywordOption[], branded: (query: string) => boolean = () => false) {
-  return options.find((o) => !o.elsewhere && !branded(o.query) && o.impressions >= TARGET_MIN_IMPRESSIONS)?.query ?? null;
+/**
+ * The search this page should own: not a brand search, not owned by another page.
+ * A client's target keyword (main first) wins when the page shows for it at all; otherwise the most-seen search with enough impressions.
+ */
+export function pickTarget(options: KeywordOption[], branded: (query: string) => boolean = () => false, level: (query: string) => "main" | "tracked" | null = () => null) {
+  const ok = options.filter((o) => !o.elsewhere && !branded(o.query));
+  const target = ok.find((o) => level(o.query) === "main" && o.impressions > 0) ?? ok.find((o) => level(o.query) === "tracked" && o.impressions > 0);
+  return (target ?? ok.find((o) => o.impressions >= TARGET_MIN_IMPRESSIONS))?.query ?? null;
 }
 
 /** Days a page's title and description are left alone after any change from any tool: Google takes weeks to show it, and the result needs 28 days to read. */

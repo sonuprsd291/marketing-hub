@@ -1,4 +1,6 @@
 import "server-only";
+import { targetKeywords } from "./target-keywords";
+import { targetLevel } from "./target-keywords-math";
 import type { Client } from "./db";
 import { gscQuery } from "./integrations/google";
 import { daysAgo } from "./dates";
@@ -36,10 +38,13 @@ export async function scanInternalLinks(c: Client, maxSources = 40): Promise<Lin
   const rows = (await gscQuery(c.gscSiteUrl, { startDate: daysAgo(31), endDate: daysAgo(3), dimensions: ["query", "page"], rowLimit: 5000 }))
     .map((r) => ({ query: r.keys[0], page: r.keys[1], impressions: r.impressions, clicks: r.clicks, position: r.position }))
     .filter((r) => !c.website || sameSite(r.page, c.website));
-  const targets = linkTargets(rows, c.name);
+  const goals = await targetKeywords(c.id);
+  const targets = linkTargets(rows, c.name, 25, (q) => targetLevel(q, goals));
   const pageImpr = new Map<string, number>();
   for (const r of rows) pageImpr.set(r.page, (pageImpr.get(r.page) ?? 0) + r.impressions);
   const sources = [...pageImpr].sort((a, b) => b[1] - a[1]).map(([p]) => p).filter((p) => !/\.(pdf|jpg|png|webp)$/i.test(p)).slice(0, maxSources);
+  // Links to main keyword pages first, then other target pages.
+  const levelOf = new Map(targets.map((t) => [t.page, t.level])), rank = (page: string) => (levelOf.get(page) === "main" ? 0 : levelOf.get(page) ? 1 : 2);
   const old = await loadLinkScan(c.id);
   const items: LinkIdea[] = [];
   let checked = 0;
@@ -47,7 +52,7 @@ export async function scanInternalLinks(c: Client, maxSources = 40): Promise<Lin
     const pages = await Promise.all(sources.slice(i, i + 4).map((u) => readPage(u).catch(() => null)));
     for (const p of pages) { if (!p) continue; checked++; items.push(...ideasForSource(p, targets)); }
   }
-  const scan: LinkScan = { at: new Date().toISOString(), checked, items: items.sort((a, b) => b.score - a.score).slice(0, 60), sent: old?.sent ?? [], dismissed: old?.dismissed ?? [] };
+  const scan: LinkScan = { at: new Date().toISOString(), checked, items: items.sort((a, b) => rank(a.target) - rank(b.target) || b.score - a.score).slice(0, 60), sent: old?.sent ?? [], dismissed: old?.dismissed ?? [] };
   await saveScan(c.id, scan);
   return scan;
 }

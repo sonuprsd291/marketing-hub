@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { db, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { parseKeywords, parseGroupedKeywords, cleanGroup } from "@/lib/rank-math";
+import { setMainKeywords } from "@/lib/target-keywords";
 import { addKeywords, removeKeyword, syncRanks, setKeywordGroup, renameKeywordGroup, MAX_KEYWORDS } from "@/lib/rank-tracker";
 import { refreshVolumes, postSerpChecks, collectSerpResults, setSerpTracking, setSerpLocation } from "@/lib/keyword-data";
 import { cleanSerpLocation } from "@/lib/keyword-data-math";
@@ -34,7 +35,7 @@ export async function trackKeywords(fd: FormData) {
     const group = cleanGroup(field(fd, "group"));
     const list = [...parseGroupedKeywords(field(fd, "keywords"), group), ...parseKeywords(fd.getAll("keyword").map(String).join("\n")).map((keyword) => ({ keyword, group }))];
     if (!list.length) throw new Error("Type at least one keyword.");
-    const r = await addKeywords(c, list);
+    const r = await addKeywords(c, list, field(fd, "main") === "1");
     // Search volumes for the new keywords; free, and the daily sync retries anything missed.
     if (r.added) await refreshVolumes(c, list.map((k) => k.keyword)).catch(() => null);
     const moved = r.moved ? ` ${r.moved} already tracked, moved to ${r.moved === 1 ? "its" : "their"} group.` : "";
@@ -62,6 +63,17 @@ export async function moveKeywords(fd: FormData) {
   if (!ids.length) done(c.id, { error: "Tick at least one keyword to move." }, field(fd, "view"));
   const n = await setKeywordGroup(c.id, ids, group);
   done(c.id, { ok: `${n} keyword${n === 1 ? "" : "s"} ${group ? `moved to “${group}”` : "taken out of their group"}.` }, field(fd, "view"));
+}
+
+/** Marks keywords as main targets (or back to normal). Main keywords come first in every SEO list and AI brief. */
+export async function markMain(fd: FormData) {
+  await requirePermission("edit_content");
+  const c = await client(fd);
+  const ids = fd.getAll("id").map((v) => z.uuid().parse(String(v)));
+  const main = field(fd, "main") === "1";
+  if (!ids.length) done(c.id, { error: "Tick at least one keyword first." }, field(fd, "view"));
+  const n = await setMainKeywords(c.id, ids, main);
+  done(c.id, { ok: main ? `${n} keyword${n === 1 ? "" : "s"} marked as main. They now come first in the SEO queue, rewrites, refreshes, links and article ideas.` : `${n} keyword${n === 1 ? "" : "s"} no longer main (still tracked targets).` }, field(fd, "view"));
 }
 
 export async function renameGroup(fd: FormData) {

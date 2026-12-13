@@ -1,7 +1,7 @@
 /** Internal-link opportunities. Pure: no server imports, so it can be unit-tested. */
 
 export type PQ = { query: string; page: string; impressions: number; clicks: number; position: number };
-export type LinkTarget = { page: string; anchors: string[]; position: number; impressions: number; score: number };
+export type LinkTarget = { page: string; anchors: string[]; position: number; impressions: number; score: number; level?: "main" | "tracked" };
 export type LinkIdea = { id: string; source: string; target: string; anchor: string; snippet: string; position: number; impressions: number; score: number };
 
 export const samePage = (a: string, b: string) => { const n = (u: string) => u.replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/^https?:\/\/(www\.)?/i, "").toLowerCase(); return n(a) === n(b); };
@@ -14,22 +14,27 @@ export const phraseRe = (phrase: string, flags = "i") => new RegExp(`(^|[^\\p{L}
  * Pages worth pointing links at: Google already shows them for a query at positions 4–30 (links can push them up),
  * with the query as the natural link text. Brand-only queries and single words are skipped.
  */
-export function linkTargets(rows: PQ[], brand: string, maxTargets = 25): LinkTarget[] {
+export function linkTargets(rows: PQ[], brand: string, maxTargets = 25, level: (query: string) => "main" | "tracked" | null = () => null): LinkTarget[] {
   const brandWords = brand.toLowerCase().split(/\s+/).filter((w) => w.length > 2);
   const bestPage = new Map<string, PQ>();
   for (const r of rows) { const b = bestPage.get(r.query); if (!b || r.impressions > b.impressions) bestPage.set(r.query, r); }
   const by = new Map<string, LinkTarget>();
   for (const r of bestPage.values()) {
     const q = r.query.toLowerCase().trim();
-    if (r.position < 4 || r.position > 30 || r.impressions < 20) continue;
+    // Target keywords: any page not yet #1 for them gets links, with the keyword as link text, and counts more (main ×3, tracked ×1.5).
+    const lv = level(q), weight = lv === "main" ? 3 : lv === "tracked" ? 1.5 : 1;
+    if (lv ? r.position < 1.5 || r.position > 50 || r.impressions < 1 : r.position < 4 || r.position > 30 || r.impressions < 20) continue;
     if (words(q) < 2 || words(q) > 6 || q.length < 8 || q.length > 60) continue;
     if (brandWords.length && brandWords.every((w) => q.includes(w))) continue;
     const t = by.get(r.page) ?? { page: r.page, anchors: [], position: r.position, impressions: 0, score: 0 };
-    if (t.anchors.length < 4) t.anchors.push(q);
-    t.impressions += r.impressions; t.position = Math.min(t.position, r.position); t.score += r.impressions * (31 - r.position);
+    if (lv) t.anchors.unshift(q); else if (t.anchors.length < 4) t.anchors.push(q);
+    t.anchors = t.anchors.slice(0, 4);
+    t.impressions += r.impressions; t.position = Math.min(t.position, r.position); t.score += r.impressions * (31 - Math.min(r.position, 30)) * weight;
+    if (lv && (t.level === undefined || lv === "main")) t.level = lv;
     by.set(r.page, t);
   }
-  return [...by.values()].sort((a, b) => b.score - a.score).slice(0, maxTargets);
+  const rank = (t: LinkTarget) => (t.level === "main" ? 0 : t.level ? 1 : 2);
+  return [...by.values()].sort((a, b) => rank(a) - rank(b) || b.score - a.score).slice(0, maxTargets);
 }
 
 /** The sentence around the first match, for showing where the link goes. */

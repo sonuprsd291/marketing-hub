@@ -1,6 +1,8 @@
 import "server-only";
 import { metaCampaignInsights } from "./integrations/meta";
 import { gscQuery } from "./integrations/google";
+import { targetKeywords } from "./target-keywords";
+import { targetsFirst, targetLevel, pageLevel } from "./target-keywords-math";
 import { googleAdsCampaigns } from "./jobs/sync";
 import { memoAssets } from "./asset-memo";
 import { seoChecks, SEO_RULES } from "./opportunity-rules";
@@ -31,8 +33,13 @@ export async function seoForRange(client:Client,current:Range,previous:Range) {
       // This site's own non-brand CTR by position: the benchmark for the low-CTR check.
       const terms=brandTerms(client.name,client.website);
       const ctrCurve=siteCtrCurve(keywords,q=>terms.length>0&&isBranded(q,terms));
-      return {keywords,pages,ctrCurve,quickWins:keywords.filter(seoChecks.quickWin).slice(0,SEO_RULES.quickWin.limit),striking:keywords.filter(seoChecks.striking).slice(0,SEO_RULES.striking.limit),ctrFixes:pages.filter(p=>seoChecks.ctr(p,ctrCurve)).slice(0,SEO_RULES.ctr.limit),declining:pages.filter(seoChecks.declining).sort((a,b)=>(b.prevClicks-b.clicks)-(a.prevClicks-a.clicks)).slice(0,SEO_RULES.declining.limit)};
+      return {keywords,pages,ctrCurve};
     });
-    return {data:result,error:null};
+    // Target keywords (tracked in Rankings) go first in each list, main ones before the rest; applied outside the cache so a change shows at once.
+    const targets=await targetKeywords(client.id);
+    const kwFirst=<T extends {query:string}>(xs:T[])=>targetsFirst(xs,k=>targetLevel(k.query,targets));
+    const pageFirst=<T extends {page:string}>(xs:T[])=>targetsFirst(xs,p=>pageLevel(p.page,targets));
+    const {keywords,pages,ctrCurve}=result;
+    return {data:{keywords,pages,ctrCurve,targets,quickWins:kwFirst(keywords.filter(seoChecks.quickWin)).slice(0,SEO_RULES.quickWin.limit),striking:kwFirst(keywords.filter(seoChecks.striking)).slice(0,SEO_RULES.striking.limit),ctrFixes:pageFirst(pages.filter(p=>seoChecks.ctr(p,ctrCurve))).slice(0,SEO_RULES.ctr.limit),declining:pageFirst(pages.filter(seoChecks.declining).sort((a,b)=>(b.prevClicks-b.clicks)-(a.prevClicks-a.clicks))).slice(0,SEO_RULES.declining.limit)},error:null};
   }catch{return {data:null,error:"Search Console detail tables are unavailable for these dates. Daily totals remain based on imported history. Check access or try again."};}
 }

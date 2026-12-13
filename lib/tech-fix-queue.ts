@@ -4,6 +4,8 @@ import { db, clients, seoIssues } from "./db";
 import { getSetting, setSetting } from "./settings";
 import { PROPOSABLE, canPropose, proposeFromIssue, proposeTitleMetaBatch, isTitleMeta } from "./onpage/proposals";
 import { advanceChanges, draftsFor } from "./autopilot-advance";
+import { targetKeywords } from "./target-keywords";
+import { targetsFirst, pageLevel } from "./target-keywords-math";
 
 /**
  * "Fix all": every open, fixable Technical SEO issue is queued and worked through by the background worker
@@ -16,8 +18,11 @@ const saveQueue = (clientId: string, ids: string[]) => setSetting(key(clientId),
 
 /** Queues open fixable issues (optionally one kind) for a client. Returns how many are now waiting. */
 export async function queueFixAll(clientId: string, filter?: { source?: string; kind?: string }) {
-  const rows = (await db.select({ id: seoIssues.id, kind: seoIssues.kind, detail: seoIssues.detail }).from(seoIssues).where(and(eq(seoIssues.clientId, clientId), eq(seoIssues.status, "open"), inArray(seoIssues.kind, filter?.kind ? [filter.kind].filter((k) => PROPOSABLE.includes(k)) : PROPOSABLE), filter?.source ? eq(seoIssues.source, filter.source) : undefined))).filter(canPropose);
-  const queue = [...new Set([...(await fixQueue(clientId)), ...rows.map((r) => r.id)])];
+  const rows = (await db.select({ id: seoIssues.id, kind: seoIssues.kind, detail: seoIssues.detail, url: seoIssues.url }).from(seoIssues).where(and(eq(seoIssues.clientId, clientId), eq(seoIssues.status, "open"), inArray(seoIssues.kind, filter?.kind ? [filter.kind].filter((k) => PROPOSABLE.includes(k)) : PROPOSABLE), filter?.source ? eq(seoIssues.source, filter.source) : undefined))).filter(canPropose);
+  // Pages that rank for main keywords are fixed first, then other target keyword pages.
+  const targets = await targetKeywords(clientId);
+  const ordered = targetsFirst(rows, (r) => pageLevel(r.url, targets));
+  const queue = [...new Set([...(await fixQueue(clientId)), ...ordered.map((r) => r.id)])];
   await saveQueue(clientId, queue);
   return queue.length;
 }

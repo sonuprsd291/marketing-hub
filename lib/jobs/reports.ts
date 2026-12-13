@@ -12,6 +12,8 @@ import { changeLabel, money, num, pct } from "../format";
 import { renderReportHtml } from "../report-html";
 import { seoWorkFor, type SeoWork } from "../report-seo-work";
 import { reportKeywords } from "../seo-insights";
+import { reportTargets } from "../target-keywords";
+import type { TargetReportRow } from "../target-keywords-math";
 import type { ReportKeywords } from "../seo-insights-math";
 import { offers } from "../client-services";
 import { workDoneFor, type WorkDone } from "../tasks";
@@ -30,7 +32,7 @@ export type ReportData = {
   period: Range;
   previous: Range;
   seoPeriod: Range;
-  seo?: ChannelBlock & { topKeywords: { query: string; clicks: number; impressions: number; position: number }[]; keywords?: ReportKeywords };
+  seo?: ChannelBlock & { topKeywords: { query: string; clicks: number; impressions: number; position: number }[]; keywords?: ReportKeywords; targets?: TargetReportRow[] };
   /** What the agency changed on the website this period and what it achieved (SEO clients only). */
   seoWork?: SeoWork;
   analytics?: ChannelBlock;
@@ -104,6 +106,8 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
       topKeywords: kw.map((k) => ({ query: k.query, clicks: k.clicks, impressions: k.impressions, position: k.position })),
       // Positions per band and the biggest moves; the report still goes out if Search Console can't be read.
       keywords: await reportKeywords(c, seoCur, seoPrev).catch(() => undefined),
+      // The client's target keywords (main first), so the report leads with what we are working to rank.
+      targets: await reportTargets(c.id, seoCur, seoPrev).catch(() => undefined),
     };
   }
   if (show("seo") && offers(c, "seo")) data.seoWork = await seoWorkFor(c, current, seoCur, seoPrev).catch(() => undefined);

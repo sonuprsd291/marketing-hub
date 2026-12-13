@@ -1,6 +1,7 @@
 import { isEcommerce, purchaseStats } from "./client-reporting";
 import type { ReportData, ChannelBlock, CampaignLine } from "./jobs/reports";
 import type { ReportKeywords } from "./seo-insights-math";
+import type { TargetReportRow } from "./target-keywords-math";
 import { derived } from "./metrics";
 import { change, money, num, pct } from "./format";
 import { prettyRange } from "./dates";
@@ -17,6 +18,17 @@ function keywordsHtml(k: ReportKeywords) {
         ${list.map((m) => `<tr style="border-top:1px solid #f3f4f6"><td style="padding:7px 8px 7px 0">${esc(m.query)}</td><td align="right" style="color:#6b7280">${m.prevPosition ?? "—"}</td><td align="right" style="color:${color};font-weight:600">${m.position ?? "—"}</td></tr>`).join("")}
         </table>`;
   return bands + moves("Biggest ranking gains", k.improved, "#047857") + moves("Biggest ranking drops", k.declined, "#b91c1c");
+}
+
+/** Positions of the keywords we are working to rank (main ones starred), this period vs the one before. */
+function targetsHtml(rows: TargetReportRow[]) {
+  if (!rows.length) return "";
+  const th = 'style="color:#6b7280;font-size:11px;text-transform:uppercase;padding:4px 0"';
+  const fmt = (n: number | null) => (n == null ? "Not in top 100" : String(n));
+  return `<p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">Your target keywords</p>
+        <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px"><tr><td ${th}>Keyword</td><td ${th} align="right">Before</td><td ${th} align="right">Now</td><td ${th} align="right">Change</td></tr>
+        ${rows.map((r) => `<tr style="border-top:1px solid #f3f4f6"><td style="padding:7px 8px 7px 0">${r.main ? "★ " : ""}${esc(r.keyword)}</td><td align="right" style="color:#6b7280">${fmt(r.prevPosition)}</td><td align="right" style="font-weight:600">${fmt(r.position)}</td><td align="right" style="color:${r.change == null || r.change === 0 ? "#6b7280" : r.change > 0 ? "#047857" : "#b91c1c"}">${r.change == null || r.change === 0 ? "—" : r.change > 0 ? `▲ ${r.change}` : `▼ ${-r.change}`}</td></tr>`).join("")}
+        </table><p style="font-size:12px;color:#64748b;margin:6px 0">Average Google position from Search Console. ★ = main keyword.</p>`;
 }
 
 const esc = (s: string) =>
@@ -194,7 +206,7 @@ function businessBlocks(d: ReportData) {
             .join("")}
         </table>`
           : "") +
-        (d.seo.keywords ? keywordsHtml(d.seo.keywords) : ""),
+        (d.seo.targets?.length ? targetsHtml(d.seo.targets) : "") + (d.seo.keywords ? keywordsHtml(d.seo.keywords) : ""),
     );
   }
   if (d.seoWork) sections.push(seoWorkHtml(d.seoWork, !d.work));

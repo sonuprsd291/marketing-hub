@@ -36,12 +36,14 @@ export async function syncRanks(c: Pick<Client, "id" | "gscSiteUrl">, days = 10,
  * Adds keywords (already cleaned) and loads their last 90 days so the chart starts full.
  * A keyword that is already tracked is moved to the given group instead (when one is given).
  */
-export async function addKeywords(c: Client, items: GroupedKeyword[]) {
+export async function addKeywords(c: Client, items: GroupedKeyword[], main = false) {
   const existing = new Map((await db.select({ id: rankKeywords.id, keyword: rankKeywords.keyword, groupName: rankKeywords.groupName }).from(rankKeywords).where(eq(rankKeywords.clientId, c.id))).map((k) => [k.keyword, k]));
   const moves = items.filter((i) => i.group && existing.has(i.keyword) && existing.get(i.keyword)!.groupName !== i.group);
   for (const g of new Set(moves.map((m) => m.group!))) await setKeywordGroup(c.id, moves.filter((m) => m.group === g).map((m) => existing.get(m.keyword)!.id), g);
   const fresh = items.filter((i) => !existing.has(i.keyword)).slice(0, Math.max(0, MAX_KEYWORDS - existing.size));
-  const rows = fresh.length ? await db.insert(rankKeywords).values(fresh.map((i) => ({ clientId: c.id, keyword: i.keyword, groupName: i.group }))).onConflictDoNothing().returning() : [];
+  const rows = fresh.length ? await db.insert(rankKeywords).values(fresh.map((i) => ({ clientId: c.id, keyword: i.keyword, groupName: i.group, main }))).onConflictDoNothing().returning() : [];
+  // Ticking "main" when adding also promotes keywords that were already tracked.
+  if (main) { const again = items.filter((i) => existing.has(i.keyword)).map((i) => existing.get(i.keyword)!.id); if (again.length) await db.update(rankKeywords).set({ main: true }).where(and(eq(rankKeywords.clientId, c.id), inArray(rankKeywords.id, again))); }
   // Keywords stay saved even if Search Console can't be read right now; the daily sync fills them in.
   const syncError: string | null = rows.length && c.gscSiteUrl ? await syncRanks(c, 90, rows.map((r) => r.keyword)).then(() => null, (e: unknown) => (e instanceof Error ? e.message : String(e))) : null;
   return { added: rows.length, moved: moves.length, skipped: items.length - rows.length - moves.length, syncError };
@@ -60,7 +62,7 @@ export async function renameKeywordGroup(clientId: string, from: string, to: str
 
 export const removeKeyword = (clientId: string, id: string) => db.delete(rankKeywords).where(and(eq(rankKeywords.clientId, clientId), eq(rankKeywords.id, id)));
 
-export type TrackedKeyword = { id: string; keyword: string; group: string | null; createdAt: Date } & RankSummary;
+export type TrackedKeyword = { id: string; keyword: string; group: string | null; main: boolean; createdAt: Date } & RankSummary;
 
 /** Every tracked keyword with its current position, change and 90-day history. */
 export async function rankTable(clientId: string): Promise<TrackedKeyword[]> {
@@ -71,7 +73,7 @@ export async function rankTable(clientId: string): Promise<TrackedKeyword[]> {
   for (const h of hist) { const list = by.get(h.keywordId) ?? []; list.push({ date: String(h.date), position: h.position, clicks: h.clicks, impressions: h.impressions, page: h.page, mobile: h.mobilePosition, desktop: h.desktopPosition }); by.set(h.keywordId, list); }
   // Search Console is about 2 days behind, so "this week" ends at its latest final day.
   const end = daysAgo(2);
-  return kws.map((k) => ({ id: k.id, keyword: k.keyword, group: k.groupName, createdAt: k.createdAt, ...summarise(by.get(k.id) ?? [], end) }));
+  return kws.map((k) => ({ id: k.id, keyword: k.keyword, group: k.groupName, main: k.main, createdAt: k.createdAt, ...summarise(by.get(k.id) ?? [], end) }));
 }
 
 /** Keywords worth tracking that aren't tracked yet: page 2 (easy wins) first, then high-impression page-1 terms. */

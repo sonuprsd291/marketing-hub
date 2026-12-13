@@ -19,6 +19,8 @@ export const MAX_OPEN_IDEAS = 15;
 import { seoChecks, SEO_RULES, LEGACY_SEO_PROMPT } from "../opportunity-rules";
 import { siteCtrCurve, benchmarkCtr } from "../ctr-benchmark";
 import { brandTerms, isBranded } from "../seo-insights-math";
+import { targetKeywords } from "../target-keywords";
+import { targetsFirst, targetLevel, pageLevel, targetsBrief } from "../target-keywords-math";
 export {expectedCtr} from "../opportunity-rules";
 
 export async function seoOpportunities(clientId: string) {
@@ -29,16 +31,15 @@ export async function seoOpportunities(clientId: string) {
   ]);
   const terms = client ? brandTerms(client.name, client.website) : [];
   const curve = siteCtrCurve(keywords, (q) => terms.length > 0 && isBranded(q, terms));
-  const ctrFixes = pages
-    .filter((p) => seoChecks.ctr(p, curve))
-    .slice(0, SEO_RULES.ctr.limit);
-  const striking = keywords.filter(seoChecks.striking).slice(0, SEO_RULES.striking.limit);
-  const declining = pages
-    .filter(seoChecks.declining)
-    .sort((a, b) => b.prevClicks - b.clicks - (a.prevClicks - a.clicks))
-    .slice(0, SEO_RULES.declining.limit);
-  const quickWins = keywords.filter(seoChecks.quickWin).slice(0, SEO_RULES.quickWin.limit);
-  return { keywords, pages, ctrFixes, striking, declining, quickWins, curve };
+  // Target keywords first (main, then tracked), each list otherwise in its usual order.
+  const targets = await targetKeywords(clientId);
+  const kwFirst = <T extends { query: string }>(xs: T[]) => targetsFirst(xs, (k) => targetLevel(k.query, targets));
+  const pageFirst = <T extends { page: string }>(xs: T[]) => targetsFirst(xs, (p) => pageLevel(p.page, targets));
+  const ctrFixes = pageFirst(pages.filter((p) => seoChecks.ctr(p, curve))).slice(0, SEO_RULES.ctr.limit);
+  const striking = kwFirst(keywords.filter(seoChecks.striking)).slice(0, SEO_RULES.striking.limit);
+  const declining = pageFirst(pages.filter(seoChecks.declining).sort((a, b) => b.prevClicks - b.clicks - (a.prevClicks - a.clicks))).slice(0, SEO_RULES.declining.limit);
+  const quickWins = kwFirst(keywords.filter(seoChecks.quickWin)).slice(0, SEO_RULES.quickWin.limit);
+  return { keywords, pages, ctrFixes, striking, declining, quickWins, curve, targets };
 }
 
 type AiIdeas = {
@@ -56,7 +57,7 @@ export async function generateContentIdeas(clientId: string, opts: { weekly?: bo
   const plan = opts.weekly ? mondayIdeaPlan(await weeklySwitches(c)) : { run: true, ctr: true, refresh: true, articles: true };
   if (!plan.run) return 0;
   const anomaly = await clientImpressionAnomaly(c.id).catch(() => null);
-  const { ctrFixes: allCtr, striking: allStriking, declining: allDeclining, curve } = await seoOpportunities(c.id);
+  const { ctrFixes: allCtr, striking: allStriking, declining: allDeclining, curve, targets } = await seoOpportunities(c.id);
   const rawCtr = plan.ctr ? allCtr : [], striking = plan.articles ? allStriking : [], declining = plan.refresh ? allDeclining : [];
   // Pages whose title/description work is already done are not suggested again.
   const completed = await completedCtrPages(c.id);
@@ -68,7 +69,7 @@ export async function generateContentIdeas(clientId: string, opts: { weekly?: bo
     ideas = await aiJson<AiIdeas>(
       LEGACY_SEO_PROMPT,
       `${brandContext(c)}
-
+${targets.length ? `\n${targetsBrief(targets)} Put ideas for these first; never write a new article for a target keyword another page already ranks for (improve that page instead).\n` : ""}
 Pages with below-expected CTR (page | position | impressions | ctr%):
 ${ctrFixes.map((p) => `${p.page} | ${p.position.toFixed(1)} | ${p.impressions} | ${p.ctr.toFixed(2)}`).join("\n") || "none"}
 

@@ -1,4 +1,5 @@
 import 'server-only';
+import {targetsForPage,targetWeight} from './target-keywords-math';
 import type {Client} from './db';
 import type {Range} from './dates';
 import {seoForRange} from './range-details';
@@ -24,6 +25,9 @@ export async function refreshCandidates(c:Client,current:Range,previous:Range,li
   if(ctr){const exp=benchmarkCtr(p.position,r.data.ctrCurve);score+=p.impressions*Math.max(0,exp-p.ctr)/100;reasons.push(`CTR is ${pct(p.ctr)} at average position ${p.position.toFixed(1)}; this site's non-brand searches at that position get about ${pct(exp)}.`);}
   if(striking){score+=p.impressions*0.05;reasons.push(`Average position ${p.position.toFixed(1)} with ${p.impressions} impressions: close enough to page one that stronger coverage could move it up.`);}
   if(quick){score+=p.impressions*0.03;reasons.push(`Position ${p.position.toFixed(1)} with ${p.impressions} impressions: a near-top ranking that fuller coverage could improve.`);}
+  // A page that ranks for a target keyword counts more (main ×3, tracked ×1.5) and says so.
+  const t=reasons.length?targetsForPage(p.page,r.data.targets??[])[0]:undefined;
+  if(t){score*=targetWeight(t.main?'main':'tracked');reasons.unshift(`Ranks for ${t.main?'main':'target'} keyword “${t.keyword}”.`);}
   return {p,reasons,score,ctrFix:ctr,decl,striking};
  }).filter(x=>x.reasons.length).sort((a,b)=>b.score-a.score).slice(0,limit);
  let byPage=new Map<string,RefreshQuery[]>();

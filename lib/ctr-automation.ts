@@ -1,4 +1,6 @@
 import 'server-only';
+import {targetKeywords} from './target-keywords';
+import {targetLevel,pageLevel} from './target-keywords-math';
 import {proposeChange} from './onpage/changes';
 import {advanceChanges} from './autopilot-advance';
 import {safeFetch} from './safe-fetch';
@@ -27,6 +29,8 @@ export async function readPageSnippet(c:Pick<Client,'website'|'gscSiteUrl'>,page
  if(title.length<5||text.length<80)throw new Error('PAGE_UNREADABLE');
  return {url,title:title.slice(0,200),description:description.slice(0,1000),text};
 }
+/** Pages ranking for a main keyword first, then other target keywords (stable sort keeps the impressions order inside each). */
+const PRI:Record<string,number>={main:0,tracked:1,none:2};
 export async function ctrCandidates(c:Client,now:Date){
  const end=shiftDay(localDay(now,'Asia/Kolkata'),-3),start=shiftDay(end,-27);
  const r=await seoForRange(c,{start,end},{start:shiftDay(start,-28),end:shiftDay(start,-1)});
@@ -34,7 +38,7 @@ export async function ctrCandidates(c:Client,now:Date){
  const [done,guard]=await Promise.all([completedCtrPages(c.id),titleGuard(c.id,now)]);
  const [runs,ideas]=await Promise.all([db.select({page:ctrAutoRuns.page}).from(ctrAutoRuns).where(and(eq(ctrAutoRuns.clientId,c.id),gte(ctrAutoRuns.createdAt,since))),db.select({data:contentIdeas.data}).from(contentIdeas).where(and(eq(contentIdeas.clientId,c.id),eq(contentIdeas.type,'ctr_rewrite'),gte(contentIdeas.createdAt,since)))]);
  const skip=new Set([...runs.map(x=>x.page),...ideas.map(x=>String(x.data.page??''))]);
- return {period:{start,end},pages:((await clientImpressionAnomaly(c.id).catch(()=>null))?.spike?[]:(r?.data?.pages??[])).filter(p=>seoChecks.ctr(p,r?.data?.ctrCurve)).sort((a,b)=>b.impressions-a.impressions).map(p=>p.page).filter(p=>{try{return !skip.has(clientPage(c,p))&&!done.has(pageKey(p))&&!guard.recent.has(pageKey(p));}catch{return false;}})};
+ return {period:{start,end},pages:((await clientImpressionAnomaly(c.id).catch(()=>null))?.spike?[]:(r?.data?.pages??[])).filter(p=>seoChecks.ctr(p,r?.data?.ctrCurve)).sort((a,b)=>b.impressions-a.impressions).map(p=>p.page).sort((a,b)=>PRI[pageLevel(a,r?.data?.targets??[])??'none']-PRI[pageLevel(b,r?.data?.targets??[])??'none']).filter(p=>{try{return !skip.has(clientPage(c,p))&&!done.has(pageKey(p))&&!guard.recent.has(pageKey(p));}catch{return false;}})};
 }
 /** One page per worker tick keeps each tick inside the cron time budget. Never applies anything to a website. */
 export async function runCtrAutomation(now=new Date()){
@@ -55,7 +59,8 @@ export async function runCtrAutomation(now=new Date()){
     // Never target a query another page of the site already owns; fall back to page-level queries only when Search Console options are unavailable.
     // Never target a brand search or one with little demand: the title is for what new customers search.
     const terms=brandTerms(client.name,client.website),branded=(q:string)=>terms.length>0&&isBranded(q,terms);
-    const target=options.length?pickTarget(options,branded):pickTarget(evidence.queries.map(q=>({...q,elsewhere:null})),branded);
+    const targets=await targetKeywords(client.id),level=(q:string)=>targetLevel(q,targets);
+    const target=options.length?pickTarget(options,branded,level):pickTarget(evidence.queries.map(q=>({...q,elsewhere:null})),branded,level);
     if(!target)throw new Error('NO_TARGET_KEYWORD');
     const keywords=[target,...evidence.queries.slice(0,8).map(q=>q.query).filter(q=>q!==target&&!branded(q))];
     const brief=`Improve this page's search snippet. Use only these facts from the live page. Visible text excerpt: ${snap.text}`;

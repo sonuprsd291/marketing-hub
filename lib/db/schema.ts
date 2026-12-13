@@ -610,6 +610,8 @@ export const rankKeywords = pgTable(
     keyword: text("keyword").notNull(),
     /** Optional label to group keywords (product line, service, location); null = ungrouped. */
     groupName: text("group_name"),
+    /** A main target keyword: first in every SEO list, queue and AI brief. Tracked keywords come next. */
+    main: boolean("main").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("rank_keywords_client_keyword").on(t.clientId, t.keyword)],

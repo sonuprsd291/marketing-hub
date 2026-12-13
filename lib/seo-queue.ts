@@ -1,4 +1,5 @@
 import "server-only";
+import { targetKeywordsFor } from "./target-keywords";
 import { and, count, eq, inArray } from "drizzle-orm";
 import { db, pageStats, keywordStats, seoIssues, seoChanges, contentIdeas, indexStatus, editorialEntries, type Client } from "@/lib/db";
 import { channelCondition } from "@/lib/channel-data";
@@ -37,6 +38,7 @@ export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem &
     articlesThisWeek(ids),
     db.select({ clientId: keywordStats.clientId, query: keywordStats.query, clicks: keywordStats.clicks, impressions: keywordStats.impressions, position: keywordStats.position }).from(keywordStats).where(inArray(keywordStats.clientId, ids)),
   ]);
+  const targetMap = await targetKeywordsFor(ids);
   const pageOf = (d: Record<string, unknown>) => (typeof d.page === "string" ? d.page : typeof d.sourceUrl === "string" ? d.sourceUrl : null);
   const items = clients.flatMap((c) => {
     const busy: Busy[] = [
@@ -49,8 +51,9 @@ export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem &
       issues: issues.filter((i) => i.clientId === c.id).map((i) => ({ ...i, proposable: canPropose(i) })),
       ideas: ideas.filter((i) => i.clientId === c.id).map((i) => ({ id: i.id, type: i.type, title: i.title, brief: i.brief, page: pageOf(i.data) })),
       busy, notIndexed: Number(unindexed.find((u) => u.clientId === c.id)?.n ?? 0), articlesThisWeek: articles.get(c.id) ?? 0,
+      targets: (targetMap.get(c.id) ?? []).map((t) => { const k = queries.find((x) => x.clientId === c.id && x.query.toLowerCase() === t.keyword); return { ...t, position: k?.position ?? null, impressions: k?.impressions ?? 0 }; }),
     }).map((i) => ({ ...i, clientName: c.name }));
-  }).sort((a, b) => b.gain - a.gain);
+  }).sort((a, b) => (a.target?.level === "main" ? 0 : a.target ? 1 : 2) - (b.target?.level === "main" ? 0 : b.target ? 1 : 2) || b.gain - a.gain);
   // "On the way": drafted, approved or queued, not yet live.
   return { items, onTheWay: changes.filter((x) => ["draft", "approved", "queued"].includes(x.status)).length + started.length };
 }

@@ -6,7 +6,7 @@ import { bucketOf, sparkPath, groupStats, BUCKET_LABEL, type Bucket } from "@/li
 import { PageHeader, Card, Empty, Flash, Badge } from "./ui";
 import { SubmitButton } from "./client-widgets";
 import { Select } from "./select";
-import { trackKeywords, untrackKeyword, moveKeywords, renameGroup, refreshRanks, toggleSerpTracking, checkLiveNow, updateVolumes, saveSerpLocation } from "@/app/(app)/seo/rank-actions/actions";
+import { trackKeywords, untrackKeyword, moveKeywords, markMain, renameGroup, refreshRanks, toggleSerpTracking, checkLiveNow, updateVolumes, saveSerpLocation } from "@/app/(app)/seo/rank-actions/actions";
 import { count } from "@/lib/format";
 import { requireUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
@@ -43,9 +43,11 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
   const inGroup = group ? rows.filter((r) => group === "_none" ? !r.group : r.group === group) : rows;
   const counts = Object.fromEntries(BUCKETS.map((b) => [b, inGroup.filter((r) => bucketOf(r.current) === b).length])) as Record<Bucket, number>;
   const up = inGroup.filter((r) => (r.change ?? 0) >= 1).length, down = inGroup.filter((r) => (r.change ?? 0) <= -1).length;
+  const mainOnly = one(sp.main) === "1", mainCount = inGroup.filter((r) => r.main).length;
+  // Main keywords first, then by position.
   const shown = inGroup
-    .filter((r) => (!bucket || bucketOf(r.current) === bucket) && (!moved || (moved === "up" ? (r.change ?? 0) >= 1 : (r.change ?? 0) <= -1)))
-    .sort((a, b) => (a.current ?? 999) - (b.current ?? 999));
+    .filter((r) => (!mainOnly || r.main) && (!bucket || bucketOf(r.current) === bucket) && (!moved || (moved === "up" ? (r.change ?? 0) >= 1 : (r.change ?? 0) <= -1)))
+    .sort((a, b) => Number(b.main) - Number(a.main) || (a.current ?? 999) - (b.current ?? 999));
   const href = (q: Record<string, string>, g = group) => `/seo/rankings?${new URLSearchParams({ client: c.id, ...(g ? { group: g } : {}), ...q })}`;
   // Views: the current table, daily history (dates as columns), two dates compared, or one keyword's full history.
   const view = one(sp.view) === "history" ? "history" : one(sp.view) === "compare" ? "compare" : "now";
@@ -82,7 +84,8 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
     </Card>}
 
     {rows.length > 0 && <div className="rank-buckets">
-      <Link href={href({})} className={!bucket && !moved ? "is-active" : ""}><strong>{inGroup.length}</strong><span>{group ? groupLabel : "Tracked"}</span></Link>
+      <Link href={href({})} className={!bucket && !moved && !mainOnly ? "is-active" : ""}><strong>{inGroup.length}</strong><span>{group ? groupLabel : "Tracked"}</span></Link>
+      <Link href={href({ main: "1" })} className={mainOnly ? "is-active" : ""} title="Main keywords come first in all SEO work"><strong className="text-amber-600">★ {mainCount}</strong><span>Main</span></Link>
       {BUCKETS.map((b) => <Link key={b} href={href({ bucket: b })} className={`${bucket === b ? "is-active" : ""} rank-${b}`}><strong>{counts[b]}</strong><span>{BUCKET_LABEL[b]}</span></Link>)}
       <Link href={href({ moved: "up" })} className={moved === "up" ? "is-active" : ""}><strong className="text-emerald-700">▲ {up}</strong><span>Moved up</span></Link>
       <Link href={href({ moved: "down" })} className={moved === "down" ? "is-active" : ""}><strong className="text-red-700">▼ {down}</strong><span>Dropped</span></Link>
@@ -96,12 +99,12 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
     {!focus && view === "history" && <RankHistoryGrid rows={shown} days={days} {...viewProps} />}
     {!focus && view === "compare" && <RankCompare rows={shown} from={from} to={to} {...viewProps} />}
 
-    {!focus && view === "now" && rows.length > 0 && <Card title={`${group ? `${groupLabel} · ` : ""}${bucket ? BUCKET_LABEL[bucket] : moved === "up" ? "Moved up this week" : moved === "down" ? "Dropped this week" : "Tracked keywords"}`} padded={false} className="mb-6">
+    {!focus && view === "now" && rows.length > 0 && <Card title={`${group ? `${groupLabel} · ` : ""}${mainOnly ? "Main keywords" : bucket ? BUCKET_LABEL[bucket] : moved === "up" ? "Moved up this week" : moved === "down" ? "Dropped this week" : "Tracked keywords"}`} padded={false} className="mb-6">
       {!shown.length ? <div className="p-5"><Empty title="No keywords here" /></div> : <div className="overflow-x-auto"><table className="rank-table">
         <thead><tr><th className="w-8"><span className="sr-only">Select</span></th><th>Keyword</th><th title="Average monthly Google searches (Google Ads Keyword Planner)">Searches / mo</th><th title="Search Console 7-day average of the site’s top result; phone and computer below">Position</th>{showLive && <th title="Position on a real Google results page today (DataForSEO)">Live Google</th>}<th>Change</th><th>Trend (90 days)</th><th>Clicks · 7d</th><th>Impressions · 7d</th><th>Best</th><th>Ranking page</th><th /></tr></thead>
         <tbody>{shown.map((r) => <tr key={r.id}>
           <td><input type="checkbox" name="id" value={r.id} form="kw-move" aria-label={`Select “${r.keyword}”`} /></td>
-          <td className="font-medium text-slate-900"><Link href={href({ kw: r.id })} className="hover:text-blue-700" title="Daily ranking history">{r.keyword}</Link>{bucketOf(r.current) === "striking" && <span className="ml-2"><Badge tone="amber">Easy win</Badge></span>}{!group && r.group && <span className="ml-2"><Badge tone="indigo">{r.group}</Badge></span>}</td>
+          <td className="font-medium text-slate-900"><form action={markMain} className="mr-1 inline">{id}<input type="hidden" name="id" value={r.id} /><input type="hidden" name="main" value={r.main ? "0" : "1"} /><input type="hidden" name="view" value={group} /><button className={`text-base leading-none ${r.main ? "text-amber-500" : "text-slate-300 hover:text-amber-500"}`} title={r.main ? "Main keyword: comes first in all SEO work. Click to unmark." : "Mark as main keyword"} aria-label={r.main ? `Unmark “${r.keyword}” as main` : `Mark “${r.keyword}” as main`}>{r.main ? "★" : "☆"}</button></form><Link href={href({ kw: r.id })} className="hover:text-blue-700" title="Daily ranking history">{r.keyword}</Link>{bucketOf(r.current) === "striking" && <span className="ml-2"><Badge tone="amber">Easy win</Badge></span>}{!group && r.group && <span className="ml-2"><Badge tone="indigo">{r.group}</Badge></span>}</td>
           <td className="tabular-nums" title={vol.get(r.keyword)?.competition ? `Ad competition: ${vol.get(r.keyword)!.competition}` : undefined}>{volumeLabel(vol.get(r.keyword)?.searches)}</td>
           <td><span className={`rank-pos rank-${bucketOf(r.current)}`}>{r.current ?? "—"}</span>{(r.mobile !== null || r.desktop !== null) && <span className="block text-[11px] text-slate-500" title="7-day average on phones and on computers">Phone {r.mobile ?? "—"} · Computer {r.desktop ?? "—"}</span>}</td>
           {showLive && <td>{liveCell(r.id)}</td>}
@@ -115,6 +118,8 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
       {shown.length > 0 && <div className="flex flex-wrap items-end gap-4 border-t border-slate-100 p-4">
         <form id="kw-move" action={moveKeywords} className="flex flex-wrap items-center gap-2">{id}<input type="hidden" name="view" value={group} />
           {groupInput("Move ticked keywords to group")}<SubmitButton className="btn btn-sm" pendingText="Moving…">Move</SubmitButton>
+          <SubmitButton className="btn btn-sm" formAction={markMain} name="main" value="1" pendingText="Saving…">★ Mark ticked as main</SubmitButton>
+          <SubmitButton className="btn btn-sm" formAction={markMain} name="main" value="0" pendingText="Saving…">Unmark main</SubmitButton>
           <span className="text-xs text-slate-500">Leave blank to take them out of their group.</span>
         </form>
         {group && group !== "_none" && <form action={renameGroup} className="flex flex-wrap items-center gap-2">{id}<input type="hidden" name="from" value={group} />
@@ -130,7 +135,8 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
         <form action={trackKeywords} className="space-y-3">{id}
           <textarea name="keywords" rows={8} className="input" placeholder={"One per line, e.g.\nwater in carton\ncustom branded water bottles\n\nOr several groups at once:\nBottles:\ncustom branded water bottles\nCartons:\nwater in carton"} />
           {groupInput("Group")}
-          <p className="text-xs text-slate-500">Optional. Group by product, service or city to see average position per group. A line ending in “:” starts a group for the lines below it. Adding a keyword you already track moves it to the group.</p>
+          <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="main" value="1" /> Main keywords: put these first in all SEO work</label>
+          <p className="text-xs text-slate-500">Tracked keywords are this client&apos;s targets: the SEO queue, title rewrites, refreshes, internal links and article ideas work on them first, and main keywords before everything else. Optional. Group by product, service or city to see average position per group. A line ending in “:” starts a group for the lines below it. Adding a keyword you already track moves it to the group.</p>
           <div className="flex flex-wrap items-center gap-3"><SubmitButton className="btn-primary" pendingText="Adding and loading 90 days…">Track keywords</SubmitButton><span className="text-xs text-slate-500">{rows.length} of {MAX_KEYWORDS} used. History starts 90 days back.</span></div>
         </form>
       </Card>
