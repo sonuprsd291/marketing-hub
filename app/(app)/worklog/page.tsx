@@ -1,6 +1,6 @@
 import Link from "@/components/client-link";
 import { format, parseISO } from "date-fns";
-import { ChevronLeft, ChevronRight, ExternalLink, ListChecks, Pencil } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Pencil } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
@@ -59,7 +59,6 @@ export default async function WorkLogPage({ searchParams }: { searchParams: SP }
     <PageHeader
       title="Work log"
       description="Write down what you worked on and for which client. No task needed. It takes 10 seconds, so log as you go."
-      actions={<Link href="/tasks" className="btn"><ListChecks size={14} /> Tasks</Link>}
     />
     <Flash sp={sp} />
     <Tabs active="me" items={[{ key: "me", label: mine ? "My day" : `${person}'s day`, href: `/worklog?day=${day}` }, { key: "team", label: "Team", href: `/worklog?tab=team&day=${day}` }]} />

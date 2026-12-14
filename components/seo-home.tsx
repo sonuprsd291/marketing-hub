@@ -10,7 +10,7 @@ import { totalsByClient, addTotals, emptyTotals, derived } from "@/lib/metrics";
 import type { Range } from "@/lib/dates";
 import { prettyRange } from "@/lib/dates";
 import { num } from "@/lib/format";
-import { SEO_STAGES, stageTools, toolHref, seoNextStep, type SeoStageKey } from "@/lib/seo-workflow";
+import { SEO_STAGES, SEARCH_GROUPS, groupTools, stageTools, toolHref, seoNextStep, type SeoStageKey } from "@/lib/seo-workflow";
 import { ThisWeek } from "@/components/this-week";
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000);
@@ -92,6 +92,15 @@ export async function SeoHome({ clients, range, previous }: { clients: Client[];
           </li>;
         })}
       </ol>
+
+      <section aria-labelledby="search-groups-title" style={{ paddingTop: 12 }}>
+      <h2 id="search-groups-title" className="search-groups-title">Go straight to</h2>
+      <nav className="search-groups" aria-label="Search sections">
+        {SEARCH_GROUPS.map((g) => <Link key={g.key} href={toolHref(groupTools(g, one?.websiteType, Boolean(one))[0])} className="search-group-link">
+          <strong>{g.label} <ArrowRight size={13} aria-hidden="true" /></strong><span>{g.text}</span>
+        </Link>)}
+      </nav>
+      </section>
 
       {items.length > 0 && <section className="seo-top" aria-labelledby="seo-top-title">
         <div className="seo-top-head"><h2 id="seo-top-title">Top of your to-do list</h2><Link href="/seo/queue" className="link text-sm">See all {items.length} →</Link></div>

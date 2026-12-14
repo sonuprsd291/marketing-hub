@@ -1,6 +1,7 @@
 import {CtrRewriter} from "@/components/ctr-rewriter";
 import {RankTracker} from "@/components/rank-tracker";
 import {PageImprover} from "@/components/page-improver";
+import {PagesList} from "@/components/pages-list";
 import {InternalLinks} from "@/components/internal-links";
 import {ProductSeo} from "@/components/product-seo";
 import {TechnicalSeo} from "@/components/technical-seo";
@@ -13,7 +14,7 @@ import {SeoCompetitors} from "@/components/seo-competitors";
 import {SearchData} from "@/components/search-data";
 import {KeywordResearchPage} from "@/components/keyword-research";
 
-import {websiteApprovalsRedirect} from "@/lib/workspace-nav";
+import {websiteApprovalsRedirect,movedHref} from "@/lib/workspace-nav";
 import {ContentHub} from "@/components/content-hub";
 import {ArticleWorkspace} from "@/components/article-workspace";
 import {notFound,redirect} from "next/navigation";
@@ -26,6 +27,7 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  if(section==="queue")return <SeoQueuePage searchParams={searchParams}/>;
  if(section==="ctr-rewriter")return <CtrRewriter searchParams={searchParams}/>;
  if(section==="page-improve")return <PageImprover searchParams={searchParams}/>;
+ if(section==="pages")return <PagesList searchParams={searchParams}/>;
  if(section==="rankings")return <RankTracker searchParams={searchParams}/>;
  if(section==="keywords")return <KeywordResearchPage searchParams={searchParams}/>;
  if(section==="insights")return <SeoInsightsPage searchParams={searchParams}/>;
@@ -39,8 +41,9 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  if(section==="missing-images")return <MissingImages searchParams={searchParams}/>;
  if(section==="changes")return <OnpageChanges searchParams={searchParams}/>;
  if(section==="approvals")redirect(websiteApprovalsRedirect(await searchParams));
+ if(section==="gmb")redirect(movedHref("/local",await searchParams));
  if(section==="content")return <ContentHub searchParams={searchParams}/>;
  if(section==="reports")return <ChannelReports channel="seo" searchParams={searchParams}/>;
- if(!["opportunities", "tasks", "article-drafting", "content-refresh", "gmb"].includes(section))notFound();
- return <ChannelWorkbench channel="seo" mode={section as "opportunities"|"tasks"|"article-drafting"|"content-refresh"|"gmb"} searchParams={searchParams}/>;
+ if(!["opportunities", "tasks", "article-drafting", "content-refresh"].includes(section))notFound();
+ return <ChannelWorkbench channel="seo" mode={section as "opportunities"|"tasks"|"article-drafting"|"content-refresh"} searchParams={searchParams}/>;
 }

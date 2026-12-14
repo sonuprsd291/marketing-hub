@@ -28,55 +28,50 @@ import {
   ChevronDown,
   Inbox,
   MoreHorizontal,
+  Gauge,
+  TrendingUp,
+  MapPin,
+  Lightbulb,
+  SlidersHorizontal,
 } from "lucide-react";
 import { CHANNELS, menuItems, activeMenuHref, itemHref, menuLabel } from "@/lib/channel-navigation";
-import { isReportPath } from "@/lib/workspace-nav";
+import { AGENCY_SECTIONS, agencySectionOf, clientSections, clientSectionOf } from "@/lib/workspace-nav";
 import { channelOffered, type ServiceId } from "@/lib/client-services";
 import { cn } from "@/lib/format";
 import { toneClass } from "@/lib/tones";
 import { Glide } from "./glide";
 
-/** Daily work first (what needs me, what the team is doing, what went wrong, what we send clients), then the services, then the agency itself. */
-const WORK_NAV = [
-  { href: "/dashboard", label: "Home", icon: LayoutDashboard },
-  { href: "/inbox", label: "Approvals", icon: Inbox },
-  { href: "/tasks", label: "Tasks", icon: ListChecks },
-  { href: "/worklog", label: "Work log", icon: NotebookPen },
-  { href: "/alerts", label: "Alerts", icon: Bell },
-  { href: "/reports", label: "Reports", icon: FileText },
-];
-const AGENCY_NAV = [
-  { href: "/clients", label: "Clients", icon: Users },
-  { href: "/settings", label: "Settings", icon: Settings },
-];
-const CORE_NAV = [...WORK_NAV, ...AGENCY_NAV];
+const AGENCY_ICONS: Record<string, typeof Search> = { "/dashboard": LayoutDashboard, "/inbox": Inbox, "/tasks": ListChecks, "/alerts": Bell, "/reports": FileText, "/clients": Users, "/settings": Settings };
 /** Reachable from search, not the menu. */
-const MORE_NAV = [
+const MORE_NAV = [ { href: "/dashboard?tab=alerts", label: "Today · Alerts", icon: Bell },
   { href: "/settings/automation", label: "Settings · Schedules & run history", icon: Zap },
+  { href: "/worklog", label: "Tasks · Done (work log)", icon: NotebookPen },
+  { href: "/results", label: "Results · Leads and sales", icon: TrendingUp },
+  { href: "/local", label: "Local · Google Business Profile", icon: MapPin },
+  { href: "/ideas", label: "Ideas", icon: Lightbulb },
 ];
 const CHANNEL_ICONS = { seo: Search, paid: Megaphone, social: CalendarDays };
-export const NAV = [...CORE_NAV,...MORE_NAV,{href:"/settings/team",label:"Settings · Team & roles",icon:Users},...CHANNELS.flatMap(channel=>channel.items.map(item=>({href:`${channel.root}${item.slug?`/${item.slug}`:""}`,label:`${channel.label} · ${item.label}`,icon:CHANNEL_ICONS[channel.key]})))];
+const SECTION_ICONS = { overview: Gauge, results: TrendingUp, local: MapPin, ideas: Lightbulb, setup: SlidersHorizontal } as const;
+export const NAV = [...AGENCY_SECTIONS.map((s) => ({ href: s.href, label: s.label, icon: AGENCY_ICONS[s.href] })), ...MORE_NAV, { href: "/settings/team", label: "Settings · Team & roles", icon: Users }, ...CHANNELS.flatMap(channel=>channel.items.filter(item=>item.slug!=="opportunities").map(item=>({href:`${channel.root}${item.slug?`/${item.slug}`:""}`,label:`${channel.label} · ${item.label}`,icon:CHANNEL_ICONS[channel.key]}))), { href: "/seo/opportunities", label: "Ideas · Search ideas", icon: Lightbulb }, { href: "/ads/opportunities", label: "Ideas · Ad ideas", icon: Lightbulb }, { href: "/social/opportunities", label: "Ideas · Social ideas", icon: Lightbulb }];
 
-export function SidebarNav({ counts, services }: { counts: Record<string, number>; services?: ServiceId[] | null }) {
+/** One menu: the agency's own pages first, then the chosen client's workspace (or every client's services when none is chosen). */
+export function SidebarNav({ counts, services, client }: { counts: Record<string, number>; services?: ServiceId[] | null; client?: { id: string; name: string } | null }) {
   const { pathname } = useNavLocation();
-  function core(href:string,label:string,Icon:typeof Search) {
-    const active=href==="/reports"?isReportPath(pathname):(pathname===href||pathname.startsWith(href+"/"))&&!(href==="/tasks"&&isReportPath(pathname))||(href==="/inbox"&&(pathname==="/approvals"||pathname==="/seo/approvals"));
-    // Approvals: what is waiting; Tasks: what is overdue; Alerts: what is open.
-    const n=href==="/dashboard"?0:counts[href];
-    return <Link key={href} href={href} aria-current={active?"page":undefined} className={cn("nav-item",toneClass(href),"flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition",active?"text-white":"text-gray-400")}><Icon className="size-4"/><span className="flex-1">{label}</span>{Boolean(n)&&<span className={cn("rounded-full px-1.5 text-[11px]",href==="/inbox"&&"bg-amber-400 font-semibold text-slate-900",(href==="/tasks"||href==="/alerts")&&"bg-rose-500 font-semibold text-white")} aria-label={`${n} ${href==="/tasks"?"overdue":href==="/alerts"?"open alerts":"waiting"}`}>{n}</span>}</Link>;
-  }
+  const canManage = useAllowed("manage_clients");
+  const agencyActive = agencySectionOf(pathname), sectionActive = clientSectionOf(pathname, client?.id ?? null);
+  const badge = (href: string, n: number) => n > 0 && <span className={cn("rounded-full px-1.5 text-[11px] font-semibold", href === "/inbox" || href === "/ideas" ? "bg-amber-400 text-slate-900" : "bg-rose-500 text-white")} aria-label={`${n} ${href === "/tasks" ? "overdue" : href === "/dashboard" ? "open alerts" : href === "/ideas" ? "new ideas" : "waiting"}`}>{n}</span>;
+  const link = (href: string, label: string, Icon: typeof Search, active: boolean, n = 0) => <Link key={href} href={href} aria-current={active ? "page" : undefined} className={cn("nav-item", toneClass(href), "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition", active ? "text-white" : "text-gray-400")}><Icon className="size-4" /><span className="flex-1">{label}</span>{badge(href, n)}</Link>;
+  const offer = { seo: !services || channelOffered(services, "seo"), paid: !services || channelOffered(services, "paid"), social: !services || channelOffered(services, "social") };
   return <nav aria-label="Main navigation" className="space-y-1 glide-menu">
     <Glide className="glide-side" selector=".nav-item[aria-current=page], .channel-submenu a[aria-current=page]" />
-    <p className="nav-group-label">Daily work</p>
-    {WORK_NAV.map(item=>core(item.href,item.label,item.icon))}
-    <p className="nav-group-label">Services</p>
-    {CHANNELS.filter(channel=>!services||channelOffered(services,channel.key)).map(channel=>{
-      const active=pathname===channel.root||pathname.startsWith(channel.root+"/");
-      const Icon=CHANNEL_ICONS[channel.key];
-      return <details key={`${channel.key}:${active}`} open={active||undefined} className={`channel-nav ${toneClass(channel.key)} ${active?"channel-active":""}`}><summary><Icon size={16}/><span>{channel.label}</span><ChevronDown size={13}/></summary><div className="channel-submenu">{menuItems(channel).filter(item=>!services||channelOffered(services,channel.key,item.slug)).map(item=>{const key=`${channel.root}${item.slug?`/${item.slug}`:""}`,href=itemHref(channel.root,item);const n=counts[href]??0;return <Link key={key} href={href} aria-current={activeMenuHref(channel.root,channel.items,pathname)===key?"page":undefined}><span className="submenu-dot"/>{menuLabel(item)}{n>0&&<span className="ml-auto rounded-full bg-amber-400 px-1.5 text-[10px] font-semibold text-slate-900">{n}</span>}</Link>;})}</div></details>;
-    })}
     <p className="nav-group-label">Agency</p>
-    {AGENCY_NAV.map(item=>core(item.href,item.label,item.icon))}
+    {AGENCY_SECTIONS.map((s) => link(s.href, s.label, AGENCY_ICONS[s.href], agencyActive === s.href, s.href === "/dashboard" ? counts["/alerts"] ?? 0 : counts[s.href] ?? 0))}
+    <p className="nav-group-label" title={client?.name}>{client ? client.name : "All clients"}</p>
+    {clientSections(client?.id ?? null, offer, canManage).map((sec) => {
+      if (!sec.channel) return link(sec.href, sec.label, SECTION_ICONS[sec.key as keyof typeof SECTION_ICONS], sectionActive === sec.key, sec.key === "ideas" ? counts["/ideas"] ?? 0 : 0);
+      const channel = CHANNELS.find((c) => c.key === sec.channel)!, active = sectionActive === sec.key, Icon = CHANNEL_ICONS[channel.key];
+      return <details key={`${channel.key}:${active}`} open={active || undefined} className={`channel-nav ${toneClass(channel.key)} ${active ? "channel-active" : ""}`}><summary><Icon size={16} /><span>{sec.label}</span><ChevronDown size={13} /></summary><div className="channel-submenu">{menuItems(channel).filter((item) => !services || channelOffered(services, channel.key, item.slug)).map((item) => { const key = `${channel.root}${item.slug ? `/${item.slug}` : ""}`, href = itemHref(channel.root, item); const n = counts[href] ?? 0; return <Link key={key} href={href} aria-current={active && activeMenuHref(channel.root, channel.items, pathname) === key ? "page" : undefined}><span className="submenu-dot" />{menuLabel(item)}{n > 0 && <span className="ml-auto rounded-full bg-amber-400 px-1.5 text-[10px] font-semibold text-slate-900">{n}</span>}</Link>; })}</div></details>;
+    })}
   </nav>;
 }
 
@@ -176,7 +171,7 @@ export function ClientSwitcher({ clients, selected, compact = false }: { clients
 export function MobileTabBar({ counts, services, onMore, moreOpen }: { counts: Record<string, number>; services?: ServiceId[] | null; onMore: () => void; moreOpen: boolean }) {
   const { pathname } = useNavLocation();
   const tabs = [
-    { href: "/dashboard", label: "Home", icon: LayoutDashboard, show: true },
+    { href: "/dashboard", label: "Today", icon: LayoutDashboard, show: true },
     { href: "/inbox", label: "Approvals", icon: Inbox, show: true },
     ...CHANNELS.map((c) => ({ href: c.root, label: c.label, icon: CHANNEL_ICONS[c.key], show: !services || channelOffered(services, c.key) })),
   ].filter((t) => t.show);

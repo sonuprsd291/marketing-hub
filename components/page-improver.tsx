@@ -16,20 +16,21 @@ import { PageHeader, Card, Empty, Flash, Badge } from "./ui";
 import { SubmitButton } from "./client-widgets";
 import { DateToolbar } from "./date-toolbar";
 import { PageAnalysisPanel } from "./page-analysis-panel";
+import { PageWorkbench } from "./page-workbench";
 
 const TONE = { high: "red", medium: "amber", low: "gray" } as const;
 const CHANGE_LABEL: Record<string, string> = { draft: "Waiting approval", approved: "Approved", queued: "Going live", live: "Live", manual: "To do by hand", failed: "Failed", verified: "Verified live", rejected: "Rejected", rolled_back: "Undone" };
 const CHANGE_TONE: Record<string, "red" | "amber" | "gray" | "green" | "blue"> = { draft: "amber", approved: "blue", queued: "blue", live: "green", manual: "amber", failed: "red", verified: "green" };
 
-/** SEO > Improve this page: every improvement for one page (snippet, keyword, content, links, schema, technical) in one place. */
+/** Search › Pages › Page workbench: one page, everything about it (searches, rank, CTR, snippet, index status, links, problems, refresh), with every fix saved as a draft for approval. */
 export async function PageImprover({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const c = await findClient(await selectedClientId(sp));
   const rawPage = one(sp.page) ?? "", keyword = (one(sp.keyword) ?? "").trim().slice(0, 200);
-  const head = <PageHeader title="Improve this page" description="Everything that can be done for one page, ranked by impact. Nothing changes on the website until you approve it." />;
+  const head = <PageHeader title="Page workbench" description="Everything about one page and what to do for it. Nothing changes on the website until you approve it." />;
   if (!c) return <>{head}<ChooseClient path="/seo/page-improve" why="Pick the client whose page you want to improve." /></>;
   let page = "";
-  try { page = clientPage(c, rawPage); } catch { return <>{head}<Card><Empty title="Pick a page on this client's website">Open a page from Rankings or Content refresh.</Empty></Card></>; }
+  try { page = clientPage(c, rawPage); } catch { return <>{head}<Card><Empty title="Pick a page on this client's website"><Link href={`/seo/pages?client=${c.id}`} className="link">Open All pages</Link> and choose one.</Empty></Card></>; }
   const { current, previous } = selectedRange(sp, 30);
   const here = `/seo/page-improve?${new URLSearchParams({ ...Object.fromEntries(rangeQuery(sp)), client: c.id, page, ...(keyword ? { keyword } : {}) })}`;
   const [evidence, analysis, issues, ranks, drafts, changes] = await Promise.all([
@@ -48,7 +49,7 @@ export async function PageImprover({ searchParams }: { searchParams: SP }) {
   const analyseBtn = (primary: boolean) => <form action={analyseRefreshPage}>{fields}<SubmitButton className={primary ? "btn-primary btn-sm" : "btn btn-sm"} pendingText="Analysing page… (up to 2 min)">{analysis ? "Analyse again" : "Analyse page"}</SubmitButton></form>;
   const refreshBtn = <form action={createRefreshDraft}>{fields}<input type="hidden" name="kind" value="refresh" /><SubmitButton className="btn-primary btn-sm" pendingText="Writing refreshed draft… (up to 2 min)">{analysis ? "Create refresh draft with analysis" : "Create refresh draft"}</SubmitButton></form>;
   return <>
-    <PageHeader title="Improve this page" description={`${c.name} · Everything that can be done for this page, ranked by impact. Drafts go to Approvals; nothing is published automatically.`} actions={<div className="flex flex-wrap gap-2">{analyseBtn(!analysis)}</div>} />
+    <PageHeader title="Page workbench" description={`${c.name} · Searches, rank, click-through, snippet, index status, links and problems for one page, with fixes saved as drafts. Nothing goes live until it is approved.`} actions={<div className="flex flex-wrap gap-2"><Link href={`/seo/pages?client=${c.id}`} className="btn btn-sm">All pages</Link>{analyseBtn(!analysis)}</div>} />
     <DateToolbar defaultDays={30} compare={false} description="Search Console period used for this page" />
     <Flash sp={sp} />
     <Card className="mb-6">
@@ -56,15 +57,16 @@ export async function PageImprover({ searchParams }: { searchParams: SP }) {
       {keyword && <p className="mt-1 text-sm">Keyword: <strong>{keyword}</strong>{rank?.current != null && <> · position {rank.current.toFixed(1)}{rank.best != null && <> · best {rank.best}</>}</>}</p>}
       {ev ? <p className="mt-1 text-xs text-slate-500">{prettyRange(current)}: {ev.clicks} clicks (was {ev.prevClicks}) · {ev.impressions} impressions · CTR {ev.ctr.toFixed(1)}% · position {ev.position ? ev.position.toFixed(1) : "–"}</p> : <p className="mt-1 text-xs text-amber-700">{evidence.error}</p>}
     </Card>
+    {ev && ev.queries.length > 0 && <Card title={`Searches this page shows for · ${ev.queries.length}`} className="mb-6"><ul className="space-y-0.5 text-sm">{ev.queries.map((q) => <li key={q.query}>{q.query} · position {q.position.toFixed(1)} · {q.impressions} impressions · {q.clicks} clicks</li>)}</ul></Card>}
+    <PageWorkbench c={c} page={page} here={here} evidence={ev ? { clicks: ev.clicks, impressions: ev.impressions, position: ev.position } : null} />
     {steps.length > 0 && <Card title="What to do" className="mb-6" padded={false}>
       <ol className="divide-y divide-slate-100">{steps.map((s, n) => <li key={s.id} className="flex flex-wrap items-start justify-between gap-3 p-5">
-        <div className="min-w-0 flex-1"><p className="font-semibold">{n + 1}. {s.title} <Badge tone={TONE[s.priority]}>{s.priority}</Badge></p><ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-slate-600">{s.why.map((w) => <li key={w}>{w}</li>)}</ul></div>
+        <div className="min-w-0 grow basis-[20rem]"><p className="font-semibold">{n + 1}. {s.title} <Badge tone={TONE[s.priority]}>{s.priority}</Badge></p><ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-slate-600">{s.why.map((w) => <li key={w}>{w}</li>)}</ul></div>
         <div className="shrink-0">{s.action === "analyse" ? analyseBtn(true) : s.action === "refresh" ? refreshBtn : <Link href={`${s.href}`} className="btn btn-sm">{s.label} ↗</Link>}</div>
       </li>)}</ol>
     </Card>}
     {changes.length > 0 && <Card title="Changes on this page" className="mb-6" actions={<Link href={`/seo/changes?client=${c.id}`} className="link text-sm">All changes →</Link>}><ul className="space-y-1.5 text-sm">{changes.map((x) => <li key={x.id} className="flex flex-wrap items-baseline gap-2"><Badge tone={CHANGE_TONE[x.status] ?? "gray"}>{CHANGE_LABEL[x.status] ?? x.status}</Badge><strong>{FIELDS[x.field]?.label ?? x.field}</strong><span className="min-w-0 flex-1 truncate text-slate-600">{x.field === "content" || x.field === "schema" ? "" : x.after}</span><span className="text-xs text-slate-500">{prettyDate(x.createdAt)}</span></li>)}</ul>{changes.some((x) => x.status === "draft") && <p className="mt-3 text-sm"><Link href="/inbox?tab=website" className="link">Approve waiting changes →</Link></p>}</Card>}
     {analysis && <div className="mb-6"><PageAnalysisPanel a={analysis} /></div>}
-    {ev && ev.queries.length > 0 && <Card title={`Searches this page shows for · ${ev.queries.length}`} className="mb-6"><ul className="space-y-0.5 text-sm">{ev.queries.map((q) => <li key={q.query}>{q.query} · position {q.position.toFixed(1)} · {q.impressions} impressions · {q.clicks} clicks</li>)}</ul></Card>}
     {drafts.length > 0 && <Card title="Refresh drafts for this page" className="mb-6"><ul className="space-y-1 text-sm">{drafts.map((d) => <li key={d.id}>{d.title} · <Badge tone={d.status === "done" ? "green" : "blue"}>{d.status === "done" ? "sent" : "draft"}</Badge> · {prettyDate(d.createdAt)} · <Link href={`/seo/content-refresh?client=${c.id}#refresh-drafts`} className="link">Review in Content refresh ↗</Link></li>)}</ul></Card>}
   </>;
 }

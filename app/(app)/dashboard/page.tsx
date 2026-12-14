@@ -16,13 +16,18 @@ import { money, num } from "@/lib/format";
 import { Card, Stat, Table, Empty, Delta, Flash } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
 import { groupByClient } from "@/lib/client-groups";
+import { AlertsHistory } from "@/components/alerts-history";
+import { one } from "@/lib/queries";
 
 export default async function Dashboard({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const [all, baseline, google, user] = await Promise.all([activeClients(), getSetting("trial_search_baseline"), getIntegration("google"), requireUser()]);
   const selected = await selectedClientId(sp);
   const chosen = await findClient(selected);
-  const today = <><TodayPanel client={chosen ?? null} ids={chosen ? [chosen.id] : null} userId={user.userId} />{chosen ? <MonthCycleCard client={chosen} here={`/dashboard?client=${chosen.id}`} /> : <MonthBoard clients={all} />}</>;
+  const tab = one(sp.tab) === "alerts" ? "alerts" : "now";
+  const panel = <TodayPanel client={chosen ?? null} ids={chosen ? [chosen.id] : null} userId={user.userId} tab={tab} />;
+  if (tab === "alerts") return <>{panel}<Flash sp={sp} /><AlertsHistory sp={sp} client={chosen ?? null} /></>;
+  const today = <>{panel}{chosen ? <MonthCycleCard client={chosen} here={`/dashboard?client=${chosen.id}`} /> : <MonthBoard clients={all} />}</>;
   if (chosen && isEcommerce(chosen)) return <>{today}<EcommerceDashboard client={chosen} sp={sp} /></>;
   const show = (section: ReportingConfig["sections"][number]) => !chosen || reportingFor(chosen).sections.includes(section);
   const scoped = chosen ? [chosen] : [];

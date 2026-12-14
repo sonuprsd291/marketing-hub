@@ -158,7 +158,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
           <Card
             title="Top search terms · selected dates"
             padded={false}
-            actions={<Link href={`/seo/opportunities?client=${c.id}`} className="link text-xs">SEO ideas</Link>}
+            actions={<Link href={`/seo/opportunities?client=${c.id}`} className="link text-xs">Search ideas</Link>}
           >
             {seoDetail?.error&&<p className="px-5 py-3 text-xs text-amber-700">Search terms for these dates are unavailable right now. <Link href={`/clients/${c.id}/edit#channels`} className="font-semibold underline">Check connections</Link></p>}
             {keywords.length ? (
@@ -179,7 +179,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
           </Card>
         )}
         {offerSeo && (
-          <Card title="SEO work" actions={<Link href={`/seo?client=${c.id}`} className="link text-xs">SEO overview</Link>}>
+          <Card title="SEO work" actions={<Link href={`/seo?client=${c.id}`} className="link text-xs">Search overview</Link>}>
             <div className="grid grid-cols-3 gap-3">
               <Link href={`/inbox?tab=website&client=${c.id}`} className="rounded-xl bg-amber-50 p-3 hover:bg-amber-100"><p className="text-2xl font-semibold tabular-nums text-amber-900">{toApprove}</p><p className="mt-1 text-xs text-amber-800">changes to approve</p></Link>
               <Link href={`/seo/technical?client=${c.id}`} className="rounded-xl bg-slate-50 p-3 hover:bg-slate-100"><p className="text-2xl font-semibold tabular-nums text-slate-900">{openIssues}</p><p className="mt-1 text-xs text-slate-600">open technical issues{highIssues ? ` · ${highIssues} high` : ""}</p></Link>
@@ -188,7 +188,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
             <p className="mt-3 text-xs text-gray-500">{toApprove ? "Approve the waiting changes to send them to the website." : openIssues ? "Send the open issues to approvals from Technical to fix them." : "Nothing waiting. The weekly scan keeps checking the site."}</p>
           </Card>
         )}
-        <Card title="Open alerts" actions={<Link href="/alerts" className="link text-xs">All alerts</Link>}>
+        <Card title="Open alerts" actions={<Link href={`/dashboard?client=${c.id}&tab=alerts`} className="link text-xs">All alerts</Link>}>
           {openAlerts.length ? (
             <ul className="space-y-2.5 text-sm">
               {openAlerts.map((a) => (

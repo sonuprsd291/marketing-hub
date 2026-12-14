@@ -21,43 +21,89 @@ export function reportTabOf(path: string): ReportTabKey | null {
 }
 export const isReportPath = (path: string) => reportTabOf(path) !== null;
 
-/** Tabs for one client: only the services the agency provides to them; Setup only for people who can edit clients. */
-export function workspaceTabs(clientId: string, offer: { seo: boolean; paid: boolean; social: boolean }, canManage: boolean): WorkspaceTab[] {
-  const tabs: (WorkspaceTab | false)[] = [
-    { key: "overview", label: "Overview", href: `/clients/${clientId}` },
-    offer.seo && { key: "seo", label: "SEO", href: "/seo" },
-    offer.paid && { key: "ads", label: "Ads", href: "/ads" },
-    offer.social && { key: "social", label: "Social", href: "/social" },
-    { key: "tasks", label: "Tasks", href: "/tasks", badge: "tasks" },
-    { key: "approvals", label: "Approvals", href: "/inbox", badge: "approvals" },
-    { key: "reports", label: "Reports", href: "/reports" },
-    canManage && { key: "setup", label: "Client setup", href: `/clients/${clientId}/edit` },
-  ];
-  return tabs.filter((t): t is WorkspaceTab => !!t);
+/** Pages that make one Ideas area: each channel's suggestions, wherever they live. */
+export const IDEA_TABS = [
+  { key: "seo", label: "Search ideas", href: "/seo/opportunities", service: "seo" },
+  { key: "paid", label: "Ad ideas", href: "/ads/opportunities", service: "paid" },
+  { key: "social", label: "Social ideas", href: "/social/opportunities", service: "social" },
+] as const;
+export type IdeaTabKey = typeof IDEA_TABS[number]["key"];
+export const ideaTabOf = (path: string): IdeaTabKey | null => IDEA_TABS.find((t) => t.href === path)?.key ?? null;
+
+/** Pages that make one Tasks area: the board and what was done (the work log). */
+export const TASK_TABS = [
+  { key: "board", label: "Board", href: "/tasks" },
+  { key: "done", label: "Done (work log)", href: "/worklog" },
+] as const;
+export type TaskTabKey = typeof TASK_TABS[number]["key"];
+export function taskTabOf(path: string): TaskTabKey | null {
+  if (path === "/worklog") return "done";
+  if (path === "/tasks" || (path.startsWith("/tasks/") && path !== "/tasks/report")) return "board";
+  return null;
 }
 
-/** Which tab a page belongs to. Reports win over their channel; approval queues count as Approvals. */
-export function workspaceTabOf(path: string, clientId: string): WorkspaceTabKey | null {
-  if (path === `/clients/${clientId}/edit`) return "setup";
-  if (path === `/clients/${clientId}` || path === "/alerts") return "overview";
-  if (isReportPath(path)) return "reports";
-  // SEO suggestions belong to the SEO To do step; ad and social ideas are reviewed from Approvals.
-  if (path === "/inbox" || path === "/seo/approvals" || /^\/(ads|social)\/opportunities$/.test(path)) return "approvals";
+/** The client part of the menu, in the order the work flows. SEO, Ads and Social open their own pages underneath. */
+export type ClientSectionKey = "overview" | "results" | "seo" | "local" | "ads" | "social" | "ideas" | "setup";
+export type ClientSection = { key: ClientSectionKey; label: string; href: string; channel?: "seo" | "paid" | "social" };
+export function clientSections(clientId: string | null, offer: { seo: boolean; paid: boolean; social: boolean }, canManage: boolean): ClientSection[] {
+  const list: (ClientSection | false)[] = [
+    !!clientId && { key: "overview", label: "Overview", href: `/clients/${clientId}` },
+    !!clientId && { key: "results", label: "Results", href: "/results" },
+    offer.seo && { key: "seo", label: "Search", href: "/seo", channel: "seo" },
+    offer.seo && { key: "local", label: "Local", href: "/local" },
+    offer.paid && { key: "ads", label: "Ads", href: "/ads", channel: "paid" },
+    offer.social && { key: "social", label: "Social", href: "/social", channel: "social" },
+    (offer.seo || offer.paid || offer.social) && { key: "ideas", label: "Ideas", href: "/ideas" },
+    !!clientId && canManage && { key: "setup", label: "Setup", href: `/clients/${clientId}/edit` },
+  ];
+  return list.filter((x): x is ClientSection => !!x);
+}
+
+/** Which client section a page belongs to. Ideas and reports win over their channel. */
+export function clientSectionOf(path: string, clientId: string | null): ClientSectionKey | null {
+  if (clientId && path === `/clients/${clientId}/edit`) return "setup";
+  if (clientId && path === `/clients/${clientId}`) return "overview";
+  if (path === "/results") return "results";
+  if (path === "/local") return "local";
+  if (path === "/ideas" || ideaTabOf(path)) return "ideas";
+  if (isReportPath(path) || path === "/seo/approvals") return null;
   if (path === "/seo" || path.startsWith("/seo/")) return "seo";
   if (path === "/ads" || path.startsWith("/ads/")) return "ads";
   if (path === "/social" || path.startsWith("/social/")) return "social";
-  if (path === "/tasks" || path.startsWith("/tasks/")) return "tasks";
   return null;
+}
+
+/** The agency part of the menu: same for every client. */
+export const AGENCY_SECTIONS = [
+  { href: "/dashboard", label: "Today" },
+  { href: "/inbox", label: "Approvals" },
+  { href: "/tasks", label: "Tasks" },
+  { href: "/reports", label: "Reports" },
+  { href: "/clients", label: "Clients" },
+  { href: "/settings", label: "Settings" },
+] as const;
+export function agencySectionOf(path: string): string | null {
+  if (isReportPath(path)) return "/reports";
+  if (path === "/alerts") return "/dashboard";
+  if (taskTabOf(path)) return "/tasks";
+  if (path === "/inbox" || path === "/approvals" || path === "/seo/approvals") return "/inbox";
+  if (path === "/clients" || path === "/clients/new") return "/clients";
+  for (const s of AGENCY_SECTIONS) if (path === s.href || path.startsWith(s.href + "/")) return s.href === "/clients" ? null : s.href;
+  return null;
+}
+
+/** An old address that moved: same query (client, messages), new place. */
+export function movedHref(to: string, sp: Record<string, string | string[] | undefined>, drop: string[] = []): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(sp)) { const one = Array.isArray(v) ? v[0] : v; if (one !== undefined && !drop.includes(k)) q.set(k, one); }
+  return q.size ? `${to}?${q}` : to;
 }
 
 /** Two-letter avatar for a client: first letters of the first two words ("Demo — Sunrise" → "DS"). */
 export const clientInitials = (name: string) => name.replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "•";
 
-/** Pages where the workspace bar makes sense (not agency settings, the client list or the add-client flow). */
-export const showsWorkspaceBar = (path: string) => !(path === "/clients" || path === "/clients/new" || path.startsWith("/settings") || path === "/dashboard" || path === "/worklog" || path === "/vault");
-
 /** The page name in the top bar. Same words as the menu, so people always know where they are. */
-const AREA_NAMES: Record<string, string> = { dashboard: "Home", inbox: "Approvals", approvals: "Approvals / Website changes", clients: "Clients", tasks: "Tasks", worklog: "Work log", vault: "Client logins", seo: "SEO", ads: "Ads", social: "Social", content: "Content", reports: "Reports", alerts: "Alerts", automation: "Settings / Automation", settings: "Settings" };
+const AREA_NAMES: Record<string, string> = { dashboard: "Today", inbox: "Approvals", approvals: "Approvals / Website changes", clients: "Clients", tasks: "Tasks", worklog: "Tasks / Done (work log)", results: "Results", local: "Local / Google Business Profile", ideas: "Ideas", vault: "Client logins", seo: "Search", ads: "Ads", social: "Social", content: "Content", reports: "Reports", alerts: "Today / Alerts", automation: "Settings / Automation", settings: "Settings" };
 export function breadcrumbName(path: string, channelPage: string | null): string {
   if (path === "/settings/team") return "Settings / Team & roles";
   if (path === "/settings/automation") return "Settings / Schedules & run history";
@@ -70,7 +116,8 @@ export function breadcrumbName(path: string, channelPage: string | null): string
   const report = REPORT_TABS.find((t) => t.href === path && t.key !== "client");
   if (report) return `Reports / ${report.label}`;
   if (path === "/seo/approvals") return "Approvals / Website changes";
-  if (channelPage && /^\/(ads|social)\/opportunities$/.test(path)) return `Approvals / ${channelPage.split(" / ").pop()}`;
+  const idea = IDEA_TABS.find((t) => t.href === path);
+  if (idea) return `Ideas / ${idea.label}`;
   if (channelPage) return channelPage;
   const area = path.split("/")[1] ?? "";
   return AREA_NAMES[area] ?? (area ? area[0].toUpperCase() + area.slice(1).replace(/-/g, " ") : "Home");

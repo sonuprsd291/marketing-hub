@@ -23,7 +23,7 @@ export const offersAds = (c: { services?: unknown } | null | undefined) => offer
 export function channelOffered(services: ServiceId[], channel: "seo" | "paid" | "social", slug = ""): boolean {
   if (channel === "seo") return services.includes("seo");
   if (channel === "social") return services.includes("social");
-  if (slug === "google") return services.includes("google_ads");
+  if (slug === "google" || slug === "shopping") return services.includes("google_ads");
   if (slug === "meta") return services.includes("meta_ads");
   return services.includes("google_ads") || services.includes("meta_ads");
 }

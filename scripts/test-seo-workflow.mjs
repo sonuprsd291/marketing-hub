@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SEO_STAGES, seoLocation, stageTools, toolHref, seoNextStep, seoStage } from "../lib/seo-workflow.ts";
+import { SEO_STAGES, seoLocation, stageTools, toolHref, seoNextStep, seoStage, SEARCH_GROUPS, searchGroupOf, searchGroup, groupTools } from "../lib/seo-workflow.ts";
 import { CHANNELS, menuItems, itemHref, menuLabel, activeMenuHref } from "../lib/channel-navigation.ts";
 
 const top = { title: "Fix broken links (4 pages)", why: "High priority.", href: "/seo/queue", action: "Open the to-do list" };
@@ -16,20 +16,37 @@ test("SEO is four steps in the order the work is done", () => {
 test("every SEO page belongs to exactly one step", () => {
   const seen = new Map();
   for (const s of SEO_STAGES) for (const t of s.tools) for (const slug of [t.slug, ...(t.also ?? [])]) { assert.ok(!seen.has(slug), `${slug} in ${seen.get(slug)} and ${s.key}`); seen.set(slug, s.key); }
-  const cases = { "/seo/performance": "check", "/seo/rankings": "check", "/seo/insights": "check", "/seo/keywords": "check", "/seo/competitors": "check", "/seo/indexing": "check", "/seo/queue": "work", "/seo/technical": "work", "/seo/missing-images": "work", "/seo/ctr-rewriter": "work", "/seo/content-refresh": "work", "/seo/page-improve": "work", "/seo/internal-links": "work", "/seo/products": "work", "/seo/opportunities": "work", "/seo/content": "work", "/seo/article-drafting": "work", "/seo/gmb": "work", "/seo/changes": "results" };
+  const cases = { "/seo/performance": "check", "/seo/rankings": "check", "/seo/insights": "check", "/seo/keywords": "check", "/seo/competitors": "check", "/seo/indexing": "check", "/seo/queue": "work", "/seo/technical": "work", "/seo/missing-images": "work", "/seo/ctr-rewriter": "work", "/seo/content-refresh": "work", "/seo/page-improve": "work", "/seo/internal-links": "work", "/seo/products": "work", "/seo/opportunities": "work", "/seo/content": "work", "/seo/article-drafting": "work", "/seo/changes": "results" };
   for (const [path, stage] of Object.entries(cases)) assert.equal(seoLocation(path)?.stage, stage, path);
   assert.equal(seoLocation("/seo/page-improve").tool, "queue");
   assert.equal(seoLocation("/inbox", "website")?.stage, "approve");
   for (const p of ["/seo", "/seo/reports", "/inbox", "/ads/google"]) assert.equal(seoLocation(p, p === "/inbox" ? "reports" : null), null, p);
 });
 
-test("the menu is the workflow, and each step opens its first page", () => {
+test("the Search menu groups pages by what you work on, and each group opens its first page", () => {
   const seo = CHANNELS.find((c) => c.key === "seo");
   const menu = menuItems(seo);
-  assert.deepEqual(menu.map(menuLabel), ["Overview", "1. Check", "2. To do", "3. Approve", "4. Results"]);
-  assert.deepEqual(menu.slice(1).map((i) => itemHref(seo.root, i)), SEO_STAGES.map((s) => toolHref(s.tools[0])));
-  assert.equal(itemHref(seo.root, menu[3]), "/inbox?tab=website");
-  for (const [i, s] of SEO_STAGES.entries()) for (const t of s.tools) if (!t.href) assert.equal(activeMenuHref(seo.root, seo.items, `/seo/${t.slug}`), `/seo/${menu[i + 1].slug}`, t.slug);
+  assert.deepEqual(menu.map(menuLabel), ["Overview", ...SEARCH_GROUPS.map((g) => g.label)]);
+  assert.deepEqual(menu.slice(1).map((i) => itemHref(seo.root, i)), SEARCH_GROUPS.map((g) => toolHref(g.tools[0])));
+  for (const [i, g] of SEARCH_GROUPS.entries()) for (const t of g.tools) if (!t.href) assert.equal(activeMenuHref(seo.root, seo.items, `/seo/${t.slug}`), `/seo/${menu[i + 1].slug}`, t.slug);
+});
+
+test("every Search page belongs to exactly one group", () => {
+  const cases = { "/seo/queue": "queue", "/seo/page-improve": "pages", "/seo/pages": "pages", "/seo/rankings": "keywords", "/seo/keywords": "keywords", "/seo/insights": "keywords", "/seo/search-data": "keywords", "/seo/competitors": "keywords", "/seo/content-refresh": "pages", "/seo/ctr-rewriter": "pages", "/seo/internal-links": "pages", "/seo/missing-images": "pages", "/seo/products": "pages", "/seo/technical": "health", "/seo/indexing": "health", "/seo/content": "content", "/seo/article-drafting": "content", "/seo/performance": "results", "/seo/changes": "results" };
+  for (const [path, group] of Object.entries(cases)) assert.equal(searchGroupOf(path)?.group, group, path);
+  assert.equal(searchGroupOf("/seo"), null, "the overview belongs to no group");
+  assert.equal(searchGroupOf("/seo/opportunities"), null, "ideas live in Ideas");
+  assert.equal(searchGroupOf("/inbox"), null, "approvals belong to Approvals");
+  const all = SEARCH_GROUPS.flatMap((g) => g.tools.map((t) => t.slug));
+  assert.equal(new Set(all).size, all.length, "no page in two groups");
+  assert.equal(searchGroup("queue").tools.find((t) => t.slug === "approvals").href, "/inbox?tab=website", "the work queue links to what is waiting for approval");
+});
+
+test("product pages appear under Pages only for online stores", () => {
+  const pages = searchGroup("pages");
+  assert.ok(!groupTools(pages, "wordpress").some((t) => t.slug === "products"));
+  assert.ok(groupTools(pages, "shopify").some((t) => t.slug === "products"));
+  assert.ok(groupTools(pages, null, false).some((t) => t.slug === "products"));
 });
 
 test("product pages only for online stores", () => {

@@ -9,7 +9,11 @@ import { scanInternalLinks, sendLinks, dismissLinks } from "@/lib/internal-links
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const text = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.").slice(0, 300);
-function done(clientId: string, msg: { ok?: string; error?: string }): never {
+/** A same-site page the form came from (the page workbench), or null. */
+const backTo = (fd: FormData) => { const raw = String(fd.get("back") ?? ""); return raw.startsWith("/seo/") && !raw.startsWith("//") ? raw : null; };
+function done(clientId: string, msg: { ok?: string; error?: string }, fd?: FormData): never {
+  const from = fd ? backTo(fd) : null;
+  if (from) { const u = new URL(from, "http://x"); u.searchParams.delete("ok"); u.searchParams.delete("error"); if (msg.ok) u.searchParams.set("ok", msg.ok); if (msg.error) u.searchParams.set("error", msg.error); revalidatePath("/seo"); redirect(`${u.pathname}${u.search}`); }
   const q = new URLSearchParams({ client: clientId });
   if (msg.ok) q.set("ok", msg.ok);
   if (msg.error) q.set("error", msg.error);
@@ -40,7 +44,7 @@ export async function sendLinksToApprovals(fd: FormData) {
     const r = await sendLinks(c, ids(fd));
     msg = { ok: `Sent to To approve: ${r.auto ? `${r.auto} page${r.auto === 1 ? "" : "s"} that go live through the plugin` : ""}${r.auto && r.manual ? " and " : ""}${r.manual ? `${r.manual} manual task${r.manual === 1 ? "" : "s"}` : ""}.${r.notes.length ? ` ${r.notes[0]}` : ""}` };
   } catch (e) { msg = { error: text(e) }; }
-  done(c.id, msg);
+  done(c.id, msg, fd);
 }
 
 export async function dismissLinkIdeas(fd: FormData) {

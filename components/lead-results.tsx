@@ -17,17 +17,19 @@ const rate = (v: number | null) => (v === null ? "—" : `${Math.round(v * 100)}
  * Client dashboard: results from Business Suite / IndiaMART (leads → sales by channel), Google Business Profile and Merchant Center.
  * Renders nothing for connections the client doesn't have.
  */
-export async function LeadResults({ client: c, range, prev }: { client: Client; range: Range; prev: Range }) {
+export type ResultPart = "leads" | "gbp" | "merchant" | "linkedin";
+export async function LeadResults({ client: c, range, prev, parts = ["leads", "gbp", "merchant", "linkedin"], empty = null }: { client: Client; range: Range; prev: Range; parts?: ResultPart[]; empty?: React.ReactNode }) {
   const links = await linksOf(c.id);
-  const has = new Set(links.map((l) => l.provider));
+  const want = new Set<string>(parts.flatMap((p) => p === "leads" ? ["dbs_suite", "indiamart"] : p));
+  const has = new Set(links.map((l) => l.provider).filter((p) => want.has(p)));
   const crm = has.has("dbs_suite") || has.has("indiamart");
-  if (!crm && !has.has("gbp") && !has.has("merchant") && !has.has("linkedin")) return null;
+  if (!crm && !has.has("gbp") && !has.has("merchant") && !has.has("linkedin")) return <>{empty}</>;
   const li = links.find((l) => l.provider === "linkedin");
   const [leads, gbp, merchant, linkedin] = await Promise.all([
     crm ? crmResults(c.id, range) : null,
     has.has("gbp") ? gbpSummary(c.id, range, prev) : null,
     has.has("merchant") ? merchantSummary(c.id, range, prev) : null,
-    li?.config.orgId ? linkedinSummary(c.id, range, prev) : null,
+    has.has("linkedin") && li?.config.orgId ? linkedinSummary(c.id, range, prev) : null,
   ]);
   const m = (v: number) => money(v, c.currency);
   return (
@@ -57,14 +59,14 @@ export async function LeadResults({ client: c, range, prev }: { client: Client; 
       </Card>}
 
       {(gbp || merchant) && <div className="grid gap-6 xl:grid-cols-2">
-        {gbp && <Card title={`Google Business Profile · ${prettyRange(range)}`} actions={<Link href={`/seo/gmb?client=${c.id}`} className="link text-xs">Reviews & replies</Link>}>
+        {gbp && <Card title={`Google Business Profile · ${prettyRange(range)}`} actions={<Link href={`/local?client=${c.id}`} className="link text-xs">Reviews & replies</Link>}>
           {!gbp.cur.days ? <p className="text-sm text-slate-500">No data for these dates yet. Google publishes it 2–3 days late.</p> : <div className="grid grid-cols-2 gap-4">
             <Stat label="Calls" value={num(gbp.cur.calls)} cur={gbp.cur.calls} prev={gbp.old.calls} />
             <Stat label="Website clicks" value={num(gbp.cur.websiteClicks)} cur={gbp.cur.websiteClicks} prev={gbp.old.websiteClicks} />
             <Stat label="Directions" value={num(gbp.cur.directions)} cur={gbp.cur.directions} prev={gbp.old.directions} />
             <Stat label="Profile views" value={num(gbp.cur.views)} cur={gbp.cur.views} prev={gbp.old.views} hint={`${num(gbp.cur.searchViews)} Search · ${num(gbp.cur.mapsViews)} Maps`} />
           </div>}
-          <p className="mt-4 text-sm">{gbp.rating.n ? <>Rating <strong>{(gbp.rating.avg ?? 0).toFixed(1)}★</strong> from {num(gbp.rating.n)} reviews · {gbp.newReviews} new in these dates{gbp.waiting.length ? <> · <Link href={`/seo/gmb?client=${c.id}#gbp-reviews`} className="link">{gbp.waiting.length}{gbp.waiting.length === 10 ? "+" : ""} waiting for a reply</Link></> : " · all replied"}</> : "No reviews yet."}</p>
+          <p className="mt-4 text-sm">{gbp.rating.n ? <>Rating <strong>{(gbp.rating.avg ?? 0).toFixed(1)}★</strong> from {num(gbp.rating.n)} reviews · {gbp.newReviews} new in these dates{gbp.waiting.length ? <> · <Link href={`/local?client=${c.id}#gbp-reviews`} className="link">{gbp.waiting.length}{gbp.waiting.length === 10 ? "+" : ""} waiting for a reply</Link></> : " · all replied"}</> : "No reviews yet."}</p>
         </Card>}
         {merchant && <Card title={`Merchant Center · ${prettyRange(range)}`}>
           <div className="grid grid-cols-2 gap-4">

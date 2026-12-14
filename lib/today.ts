@@ -1,17 +1,18 @@
 import "server-only";
-import { and, count, eq, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { db, alerts, socialPosts, tasks, clients } from "@/lib/db";
 import { monthRange } from "@/lib/task-rules";
 import { inboxCounts } from "@/lib/inbox";
 import { taskToday } from "@/lib/tasks";
 import { OPEN_STATUSES, taskOrder } from "@/lib/task-rules";
 import { shift } from "@/lib/dates";
+import { brokenSyncs } from "@/lib/sync-health";
 import { todayQueue, type TodayInput } from "@/lib/today-rules";
 
 const NONE = "00000000-0000-0000-0000-000000000000";
 
 /** Everything for the Today page, for one client (ids = [id]) or every client (ids = null). */
-export async function todayFor(ids: string[] | null, userId: string, q: string, services: TodayInput["services"]) {
+export async function todayFor(ids: string[] | null, userId: string, services: TodayInput["services"]) {
   const scopeIds = ids ? (ids.length ? ids : [NONE]) : null;
   const inScope = (col: typeof alerts.clientId | typeof socialPosts.clientId) => (scopeIds ? inArray(col, scopeIds) : undefined);
   const today = taskToday();
@@ -19,35 +20,43 @@ export async function todayFor(ids: string[] | null, userId: string, q: string, 
   // All clients: internal tasks count too. One client: only that client's tasks.
   const taskScope: SQL | undefined = scopeIds ? inArray(tasks.clientId, scopeIds) : undefined;
   const month = monthRange(undefined, today.slice(0, 7));
-  const [inbox, [a], [f], [t], mine, [u]] = await Promise.all([
+  const [inbox, alertRows, failed, overdue, [u], mine, unplanned, names, syncs] = await Promise.all([
     inboxCounts(ids).catch(() => null),
-    db.select({ n: count() }).from(alerts).where(and(eq(alerts.resolved, false), inScope(alerts.clientId))),
-    db.select({ n: count() }).from(socialPosts).where(and(eq(socialPosts.status, "failed"), inScope(socialPosts.clientId))),
     db.select({
-      myOverdue: sql<number>`count(*) filter (where ${tasks.assigneeId} = ${userId} and ${tasks.dueDate} < ${today})::int`,
-      teamOverdue: sql<number>`count(*) filter (where ${tasks.dueDate} < ${today})::int`,
-      unassigned: sql<number>`count(*) filter (where ${tasks.assigneeId} is null)::int`,
-    }).from(tasks).where(and(open, taskScope)),
+      clientId: alerts.clientId, n: sql<number>`count(*)::int`,
+      critical: sql<number>`count(*) filter (where ${alerts.severity} = 'critical')::int`,
+      latest: sql<string | null>`(array_agg(${alerts.message} order by (${alerts.severity} = 'critical') desc, ${alerts.createdAt} desc))[1]`,
+    }).from(alerts).where(and(eq(alerts.resolved, false), inScope(alerts.clientId))).groupBy(alerts.clientId),
+    db.select({ clientId: socialPosts.clientId, n: count() }).from(socialPosts).where(and(eq(socialPosts.status, "failed"), inScope(socialPosts.clientId))).groupBy(socialPosts.clientId),
+    db.select({
+      clientId: tasks.clientId, n: sql<number>`count(*)::int`,
+      mine: sql<number>`count(*) filter (where ${tasks.assigneeId} = ${userId})::int`,
+    }).from(tasks).where(and(open, taskScope, sql`${tasks.dueDate} < ${today}`)).groupBy(tasks.clientId),
+    db.select({ n: sql<number>`count(*)::int` }).from(tasks).where(and(open, taskScope, isNull(tasks.assigneeId))),
     db.select({ t: tasks, clientName: clients.name }).from(tasks).leftJoin(clients, eq(tasks.clientId, clients.id))
       .where(and(open, taskScope, eq(tasks.assigneeId, userId), or(lte(tasks.dueDate, shift(today, 3)), isNull(tasks.dueDate))))
       .limit(60),
     // Active clients with nothing planned this month: the cycle starts here.
-    db.select({ n: sql<number>`count(*)::int` }).from(clients).where(and(
+    db.select({ id: clients.id }).from(clients).where(and(
       or(eq(clients.active, true), isNull(clients.active)), scopeIds ? inArray(clients.id, scopeIds) : undefined,
       // Repeating work running this month counts as planned (its due date moves on, so it may sit outside the month).
       sql`not exists (select 1 from ${tasks} where ${tasks.clientId} = ${clients.id} and ${tasks.status} <> 'cancelled' and (${tasks.dueDate} between ${month.start} and ${month.end} or (${tasks.recurrence} <> 'none' and ${tasks.status} <> 'done' and coalesce(${tasks.endDate}, ${month.start}) >= ${month.start})))`,
     )),
+    db.select({ id: clients.id, name: clients.name }).from(clients).where(scopeIds ? inArray(clients.id, scopeIds) : undefined).orderBy(desc(clients.createdAt)),
+    brokenSyncs(ids).catch(() => []),
   ]);
-  const c = inbox?.counts;
+  const b = inbox?.byTab;
+  const ideas = (inbox?.ideasPerClient ?? []).reduce((n, r) => n + r.n, 0);
   const items = todayQueue({
-    q, services, unplanned: u?.n ?? 0, month: month.label.split(" ")[0], clientId: ids?.length === 1 ? ids[0] : null,
-    alerts: Number(a?.n ?? 0), failedPosts: Number(f?.n ?? 0),
-    myOverdue: t?.myOverdue ?? 0, teamOverdue: t?.teamOverdue ?? 0, unassigned: t?.unassigned ?? 0,
-    website: c?.website ?? 0, adChanges: c?.["paid-changes"] ?? 0, reports: c?.reports ?? 0, social: inbox?.socialPosts ?? 0, socialIdeas: inbox?.socialIdeas ?? 0,
-    seoIdeas: c?.["seo-ideas"] ?? 0, paidIdeas: c?.["paid-ideas"] ?? 0,
+    names: Object.fromEntries(names.map((c) => [c.id, c.name])),
+    clientId: ids?.length === 1 ? ids[0] : null, services, month: month.label.split(" ")[0],
+    syncs, alerts: alertRows, failedPosts: failed.map((f) => ({ clientId: f.clientId, n: Number(f.n) })),
+    overdue: overdue.map((o) => ({ clientId: o.clientId, n: o.n, mine: o.mine })), unplanned: unplanned.map((c) => c.id),
+    approvals: b ? { "ad-changes": b["paid-changes"], website: b.website, social: b.social, reviews: b.reviews, reports: b.reports } : {},
+    unassigned: u?.n ?? 0, ideas,
   });
   // Dated work first (overdue, then soonest), undated after.
   const myTasks = mine.sort((x, y) => taskOrder(x.t, y.t)).slice(0, 6);
-  const myTotal = mine.length;
-  return { items, myTasks, myTotal, today };
+  const openAlerts = alertRows.reduce((n, r) => n + r.n, 0);
+  return { items, myTasks, myTotal: mine.length, today, openAlerts };
 }

@@ -1,23 +1,25 @@
 export type Channel = "seo" | "paid" | "social";
 export type ChannelItem = { slug: string; label: string; hidden?: boolean; match?: string[]; menu?: string; href?: string };
 export const CHANNELS: { key: Channel; label: string; root: string; description: string; items: ChannelItem[] }[] = [
-  { key:"seo", label:"SEO", root:"/seo", description:"Search visibility, content and local presence.", items:[
-    // The menu is the SEO workflow (lib/seo-workflow.ts): each step opens its main page; its other pages are tabs on that step.
+  { key:"seo", label:"Search", root:"/seo", description:"Google search: keywords, pages, site health, content and results.", items:[
+    // The menu groups Search by what you work on (lib/seo-workflow.ts SEARCH_GROUPS): each group opens its first page; its other pages are tabs on that group.
     {slug:"",label:"Overview"},
-    {slug:"performance",label:"Search performance",menu:"1. Check",match:["search-data","insights","keywords","rankings","competitors","indexing"]},
-    {slug:"queue",label:"To-do list",menu:"2. To do",match:["technical","missing-images","ctr-rewriter","content-refresh","page-improve","internal-links","products","content","article-drafting","gmb","opportunities"]},
-    {slug:"approvals",label:"Website changes",menu:"3. Approve",href:"/inbox?tab=website"},
-    {slug:"changes",label:"History & results",menu:"4. Results"},
-    {slug:"search-data",label:"Search data",hidden:true},{slug:"insights",label:"Keyword insights",hidden:true},{slug:"keywords",label:"Keyword research",hidden:true},{slug:"rankings",label:"Rankings",hidden:true},{slug:"competitors",label:"Competitors",hidden:true},{slug:"indexing",label:"Index coverage",hidden:true},
-    {slug:"technical",label:"Site problems",hidden:true},{slug:"ctr-rewriter",label:"Titles & descriptions",hidden:true},{slug:"content-refresh",label:"Improve pages",hidden:true},{slug:"page-improve",label:"This page",hidden:true},{slug:"internal-links",label:"Internal links",hidden:true},{slug:"products",label:"Product pages",hidden:true},{slug:"opportunities",label:"SEO ideas",hidden:true},
-    {slug:"content",label:"New articles",hidden:true},{slug:"article-drafting",label:"New articles",hidden:true},{slug:"gmb",label:"Google Business Profile",hidden:true},
-    {slug:"reports",label:"SEO report",hidden:true},
+    {slug:"queue",label:"To-do list",menu:"Work queue"},
+    {slug:"rankings",label:"Rankings",menu:"Keywords",match:["keywords","insights","search-data","competitors"]},
+    {slug:"pages",label:"All pages",menu:"Pages",match:["page-improve","content-refresh","ctr-rewriter","internal-links","missing-images","products"]},
+    {slug:"technical",label:"Site problems",menu:"Site health",match:["indexing"]},
+    {slug:"content",label:"New articles",menu:"Content",match:["article-drafting"]},
+    {slug:"performance",label:"Search performance",menu:"Results",match:["changes"]},
+    {slug:"search-data",label:"Search terms",hidden:true},{slug:"insights",label:"Insights & competing pages",hidden:true},{slug:"keywords",label:"Keyword research",hidden:true},{slug:"competitors",label:"Competitors",hidden:true},{slug:"indexing",label:"Index coverage",hidden:true},
+    {slug:"ctr-rewriter",label:"Titles & descriptions",hidden:true},{slug:"page-improve",label:"Page workbench",hidden:true},{slug:"content-refresh",label:"Pages to refresh",hidden:true},{slug:"internal-links",label:"Internal links",hidden:true},{slug:"missing-images",label:"Image alt text",hidden:true},{slug:"products",label:"Product pages",hidden:true},{slug:"opportunities",label:"Search ideas",hidden:true},
+    {slug:"article-drafting",label:"New articles",hidden:true},{slug:"changes",label:"History & results",hidden:true},
+    {slug:"reports",label:"Search report",hidden:true},
   ]},
   { key:"paid", label:"Ads", root:"/ads", description:"Paid media performance and creative operations.", items:[
-    {slug:"",label:"Overview"},{slug:"google",label:"Google Ads"},{slug:"meta",label:"Meta Ads"},{slug:"opportunities",label:"Ad ideas",hidden:true},{slug:"changes",label:"Ad changes"},{slug:"ad-copy",label:"Write ads"},{slug:"reports",label:"Ads report",hidden:true},
+    {slug:"",label:"Overview"},{slug:"google",label:"Google Ads"},{slug:"meta",label:"Meta Ads"},{slug:"opportunities",label:"Ad ideas",hidden:true},{slug:"shopping",label:"Shopping (Merchant Center)"},{slug:"changes",label:"Ad changes"},{slug:"ad-copy",label:"Write ads"},{slug:"reports",label:"Ads report",hidden:true},
   ]},
   { key:"social", label:"Social", root:"/social", description:"Connected platforms, content and publishing.", items:[
-    {slug:"",label:"Overview"},{slug:"calendar",label:"Content calendar"},{slug:"create",label:"Create posts"},{slug:"opportunities",label:"Social ideas",hidden:true},
+    {slug:"",label:"Overview"},{slug:"calendar",label:"Content calendar"},{slug:"create",label:"Create posts"},{slug:"linkedin",label:"LinkedIn"},{slug:"opportunities",label:"Social ideas",hidden:true},
   ]},
 ];
 export const channelConfig=(channel:Channel)=>CHANNELS.find(c=>c.key===channel)!;

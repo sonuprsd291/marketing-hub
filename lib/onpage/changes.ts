@@ -95,7 +95,7 @@ export async function saveWordpressParts(clientId: string, raw: string) {
 
 /* ─── Proposing ──────────────────────────────────────────────────── */
 
-export type Proposal = { clientId: string; url: string; field: ChangeField; after: string; target?: Record<string, string>; reason?: string; source?: string; sourceId?: string; before?: string };
+export type Proposal = { clientId: string; url: string; field: ChangeField; after: string; target?: Record<string, string>; reason?: string; source?: string; sourceId?: string; before?: string; knownBefore?: string };
 
 /** Saves a proposed change as a draft (nothing touches the website). Repeated proposals for the same spot update the open draft. */
 export async function proposeChange(p: Proposal) {
@@ -106,8 +106,9 @@ export async function proposeChange(p: Proposal) {
   if (p.field === "redirect") target.from = target.from ?? url;
   const after = cleanValue(p.field, p.after);
   let before = p.before;
-  if (before === undefined && p.field !== "redirect" && p.field !== "content") before = await fetchPage(url).then((h) => extractField(h, p.field, target) ?? "").catch(() => "");
-  before = before ?? "";
+  if (before === undefined && p.field !== "redirect" && p.field !== "content") before = await fetchPage(url).then((h) => extractField(h, p.field, target) ?? "").catch(() => undefined);
+  // Page unreachable right now: use the value from the last page check, so the preview and undo are not blank.
+  before = before ?? p.knownBefore ?? "";
   if (p.field !== "schema" && p.field !== "content" && before && norm(before) === norm(after)) throw new Error(`The page already shows this ${FIELDS[p.field].label.toLowerCase()}.`);
   const route = pickRoute(await routeContext(c), p.field, before, after, p.field === "redirect" ? target.from ?? url : url, target.src ?? "");
   const key = changeKey(url, p.field, target);

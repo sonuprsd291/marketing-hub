@@ -394,13 +394,13 @@ export async function needsAttention(c: Client | null, userId: string) {
   const { channelOffered } = await import("./client-services");
   const svc = c ? servicesOf(c) : null;
   const services = svc ? { seo: channelOffered(svc, "seo"), paid: channelOffered(svc, "paid"), social: channelOffered(svc, "social") } : null;
-  const { items, myTasks, myTotal, today } = await todayFor(c ? [c.id] : null, userId, c ? `?client=${c.id}` : "", services);
+  const { items, myTasks, myTotal, today } = await todayFor(c ? [c.id] : null, userId, services);
   const { serviceLabel, statusLabel, isOverdue } = await import("./task-rules");
   return {
     scope: c?.name ?? "All clients", today,
-    needsYou: items.map((i) => ({ kind: i.tone, count: i.n, title: i.title, detail: i.detail, action: i.action, link: appLink(i.href) })),
+    needsYou: items.map((i) => ({ kind: i.tone, client: i.client ?? (c ? c.name : "Agency"), count: i.n, title: i.title, detail: i.detail, action: i.action, link: appLink(i.href) })),
     myTasks: { total: myTotal, soonest: myTasks.map(({ t, clientName }) => ({ id: t.id, title: t.title, client: clientName ?? "Internal (agency)", service: serviceLabel(t.service), status: statusLabel(t.status), due: t.dueDate, overdue: isOverdue(t, today) })) },
-    note: "kind: urgent, work (late work), approve, review. myTasks are tasks assigned to you that are due within 3 days, overdue or undated.",
+    note: "Ranked most important first, one line per client: urgent (critical alerts, broken data syncs, failed posts, alerts), work (late work), approve, review. myTasks are tasks assigned to you that are due within 3 days, overdue or undated.",
   };
 }
 

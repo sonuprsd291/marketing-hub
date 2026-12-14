@@ -80,7 +80,7 @@ export async function proposeManualChange(fd: FormData) {
   try {
     const f = z.enum(["title", "meta", "h1", "alt", "canonical", "noindex", "schema", "og_title", "og_description", "redirect"]).parse(field(fd, "field"));
     const src = field(fd, "src"), from = field(fd, "from");
-    await proposeChange({ clientId: z.uuid().parse(field(fd, "clientId")), url: field(fd, "url"), field: f, after: String(fd.get("after") ?? ""), target: f === "alt" ? { src } : f === "redirect" ? { from: from || field(fd, "url") } : {}, reason: field(fd, "reason"), source: "manual" });
+    await proposeChange({ clientId: z.uuid().parse(field(fd, "clientId")), url: field(fd, "url"), field: f, after: String(fd.get("after") ?? ""), target: f === "alt" ? { src } : f === "redirect" ? { from: from || field(fd, "url") } : {}, reason: field(fd, "reason"), source: "manual", knownBefore: field(fd, "current") || undefined });
     msg = { ok: "Saved to Approvals." };
   } catch (e) { msg = { error: text(e) }; }
   back(fd, msg, "/seo/changes");
