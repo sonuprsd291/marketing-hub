@@ -18,8 +18,8 @@ test("every tool after the write gate is a change tool", () => {
 });
 test("approve tools only register in approve mode", () => {
   for (const name of ["decide_website_change", "decide_ad_change", "approve_social_post"]) assert.ok(tools.find((t) => t.name === name).at > approveGate, name);
-  for (const name of ["create_task", "update_task", "analyse_page", "create_social_post"]) assert.ok(tools.find((t) => t.name === name).at < approveGate, name);
+  for (const name of ["create_task", "update_task", "analyse_page", "create_social_post", "track_keywords", "untrack_keywords", "check_live_positions"]) assert.ok(tools.find((t) => t.name === name).at < approveGate, name);
 });
 test("new read tools are registered", () => {
-  for (const name of ["month_status", "work_done", "needs_attention", "seo_refresh_pages", "page_analysis", "task_details", "work_log", "seo_insights", "seo_competitors"]) assert.ok(tools.some((t) => t.name === name && t.at < gate), name);
+  for (const name of ["month_status", "work_done", "needs_attention", "seo_refresh_pages", "page_analysis", "task_details", "work_log", "seo_insights", "seo_competitors", "seo_search_data", "seo_competing_pages", "seo_search_appearance", "seo_keyword_volumes"]) assert.ok(tools.some((t) => t.name === name && t.at < gate), name);
 });

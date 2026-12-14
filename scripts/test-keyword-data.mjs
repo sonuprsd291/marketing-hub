@@ -105,13 +105,17 @@ test("live checks are opt-in, owner/admin only, and secrets stay encrypted", () 
   const schema = readFileSync(new URL("../lib/db/schema.ts", import.meta.url), "utf8");
   assert.match(schema, /serpTracking: boolean\("serp_tracking"\)\.notNull\(\)\.default\(false\)/);
   const actions = readFileSync(new URL("../app/(app)/seo/rank-actions/actions.ts", import.meta.url), "utf8");
-  for (const fn of ["toggleSerpTracking", "checkLiveNow"]) assert.match(actions, new RegExp(`export async function ${fn}\\(fd: FormData\\) \\{\\n  await requirePermission\\("manage_clients"\\)`));
+  for (const fn of ["toggleSerpTracking", "checkLiveNow", "checkLiveTicked"]) assert.match(actions, new RegExp(`export async function ${fn}\\(fd: FormData\\) \\{\\n  await requirePermission\\("manage_clients"\\)`));
   const settings = readFileSync(new URL("../app/(app)/settings/keyword-data-actions.ts", import.meta.url), "utf8");
   assert.equal(settings.match(/await requirePermission\("manage_settings"\)/g)?.length, 3);
   const config = readFileSync(new URL("../lib/keyword-data-config.ts", import.meta.url), "utf8");
   assert.match(config, /seal\(PURPOSE/);
   const job = readFileSync(new URL("../lib/keyword-data.ts", import.meta.url), "utf8");
-  assert.match(job, /if \(!c\.serpTracking \|\| !dfsConfigured\(cfg\)\) return null/);
+  // Daily checks only when turned on; a one-off check of chosen keywords (owner/admin, connector: manage_clients) is the only exception.
+  assert.match(job, /if \(\(!c\.serpTracking && !oneOff\) \|\| !dfsConfigured\(cfg\)\) return null/);
+  assert.match(job, /const oneOff = !!o\.only;/);
+  const write = readFileSync(new URL("../lib/mcp-write.ts", import.meta.url), "utf8");
+  assert.match(write, /checkLivePositionsTool[\s\S]*?allowChange\(w, "drafts", "manage_clients"\)/);
   assert.match(job, /checksAllowed\(/);
 });
 

@@ -138,3 +138,18 @@ export async function updateVolumes(fd: FormData) {
   catch (e) { msg = { error: text(e) }; }
   done(c.id, msg);
 }
+
+/** One-off live check of the ticked keywords (paid, within the monthly DataForSEO limit), even when daily checks are off. */
+export async function checkLiveTicked(fd: FormData) {
+  await requirePermission("manage_clients");
+  const c = await client(fd);
+  const ids = fd.getAll("id").map(String).filter((x) => z.uuid().safeParse(x).success).slice(0, MAX_KEYWORDS);
+  let msg: { ok?: string; error?: string };
+  try {
+    if (!ids.length) throw new Error("Tick the keywords to check first.");
+    const got = await collectSerpResults();
+    const r = await postSerpChecks(c, { only: ids });
+    msg = r === null ? { error: "Add DataForSEO in Settings → Connections → Keyword data first." } : { ok: `${r}. Results usually arrive within 15–45 minutes and show in the Live Google column.${got.saved ? ` ${got.saved} earlier result${got.saved === 1 ? "" : "s"} saved.` : ""}` };
+  } catch (e) { msg = { error: text(e) }; }
+  done(c.id, msg, field(fd, "view") || null);
+}

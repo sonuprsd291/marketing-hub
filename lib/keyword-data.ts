@@ -110,21 +110,23 @@ export async function addSpend(costUsd: number, calls: number, provider = DFS) {
 const postedKey = (clientId: string) => `serp_posted_${clientId}`;
 
 /** Queues today's checks for one client, within the monthly cap. Runs once a day per client unless forced. */
-export async function postSerpChecks(c: Pick<Client, "id" | "website" | "serpTracking" | "serpLocation">, o: { force?: boolean } = {}): Promise<string | null> {
+export async function postSerpChecks(c: Pick<Client, "id" | "website" | "serpTracking" | "serpLocation">, o: { force?: boolean; only?: string[] } = {}): Promise<string | null> {
   const cfg = await getKeywordDataConfig();
-  if (!c.serpTracking || !dfsConfigured(cfg)) return null;
+  // `only` = a one-off check of chosen keywords: allowed without daily live checks, still within the monthly limit.
+  const oneOff = !!o.only;
+  if ((!c.serpTracking && !oneOff) || !dfsConfigured(cfg)) return null;
   if (!c.website) throw new Error("Add the client's website so live positions can be matched.");
   const day = today();
-  const posted = await db.query.settings.findFirst({ where: eq(settings.key, postedKey(c.id)) });
+  const posted = oneOff ? null : await db.query.settings.findFirst({ where: eq(settings.key, postedKey(c.id)) });
   if (posted?.value === day && !o.force) return "live positions already requested today";
-  const kws = await db.select({ id: rankKeywords.id, keyword: rankKeywords.keyword }).from(rankKeywords).where(eq(rankKeywords.clientId, c.id));
+  const kws = await db.select({ id: rankKeywords.id, keyword: rankKeywords.keyword }).from(rankKeywords).where(and(eq(rankKeywords.clientId, c.id), oneOff ? inArray(rankKeywords.id, o.only!.length ? o.only! : ["00000000-0000-0000-0000-000000000000"]) : undefined));
   if (!kws.length) return "0 keywords";
   const spent = await spentThisMonth();
   const allowed = checksAllowed(spent.costUsd, cfg.monthlyCapUsd, cfg.depth, kws.length);
   if (!allowed) throw new Error(`Monthly DataForSEO limit of $${cfg.monthlyCapUsd} reached ($${spent.costUsd.toFixed(2)} spent). Live checks resume next month or after raising the limit in Settings.`);
   const r = await dataforseoPostSerp(login(cfg), kws.slice(0, allowed).map((k) => ({ keyword: k.keyword, tag: serpTag(k.id, day) })), { ...cfg, locationName: c.serpLocation });
   await addSpend(r.cost, r.accepted);
-  await db.insert(settings).values({ key: postedKey(c.id), value: day }).onConflictDoUpdate({ target: settings.key, set: { value: day } });
+  if (!oneOff) await db.insert(settings).values({ key: postedKey(c.id), value: day }).onConflictDoUpdate({ target: settings.key, set: { value: day } });
   return `${r.accepted} live check${r.accepted === 1 ? "" : "s"} requested ($${r.cost.toFixed(4)})${allowed < kws.length ? `; ${kws.length - allowed} skipped to stay under the monthly limit` : ""}${r.errors.length ? `; DataForSEO: ${r.errors.join("; ")}` : ""}`;
 }
 

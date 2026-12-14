@@ -1,6 +1,6 @@
 import "server-only";
 import { eq } from "drizzle-orm";
-import { db, socialPosts, contentIdeas, seoChanges, adChanges } from "./db";
+import { db, socialPosts, contentIdeas, seoChanges, adChanges, rankKeywords } from "./db";
 import { hasPermission, type Permission, type UserRole } from "./permissions";
 import { getWriteMode, hasWrite } from "./oauth";
 import { ToolError, resolveClient } from "./mcp-tools";
@@ -119,4 +119,45 @@ export async function analysePageNow(w: Who, a: { client: string; page: string; 
   } catch (e) {
     throw new ToolError(e instanceof Error && !["TimeoutError", "AbortError"].includes(e.name) && e.message !== "fetch failed" ? e.message : "The page could not be read in time. Try again.");
   }
+}
+
+/** Starts tracking keywords for a client (with their last 90 days of positions). Changes nothing on the website. */
+export async function trackKeywordsTool(w: Who, a: { client: string; keywords: string[]; group?: string; main?: boolean }) {
+  await allowChange(w, "drafts", "edit_content");
+  const c = await resolveClient(a.client);
+  const { parseKeywords, cleanGroup } = await import("./rank-math");
+  const { addKeywords, MAX_KEYWORDS } = await import("./rank-tracker");
+  const list = parseKeywords(a.keywords.join("\n"), MAX_KEYWORDS);
+  if (!list.length) throw new ToolError("No usable keywords (each 2–120 characters).");
+  const group = cleanGroup(a.group);
+  const r = await addKeywords(c, list.map((keyword) => ({ keyword, group })), !!a.main);
+  return { client: c.name, added: r.added, movedToGroup: r.moved, skipped: r.skipped, limit: MAX_KEYWORDS, note: `${r.skipped ? `${r.skipped} were already tracked or over the ${MAX_KEYWORDS}-keyword limit. ` : ""}${r.syncError ? `Positions will fill in with the daily sync (Search Console: ${r.syncError}).` : "Last 90 days of positions loaded. See seo_rankings."}` };
+}
+
+/** Stops tracking keywords. Their saved position history is deleted. */
+export async function untrackKeywordsTool(w: Who, a: { client: string; keywords: string[] }) {
+  await allowChange(w, "drafts", "edit_content");
+  const c = await resolveClient(a.client);
+  const { normKeyword } = await import("./rank-math");
+  const { removeKeyword } = await import("./rank-tracker");
+  const want = new Set(a.keywords.map(normKeyword));
+  const rows = (await db.select({ id: rankKeywords.id, keyword: rankKeywords.keyword }).from(rankKeywords).where(eq(rankKeywords.clientId, c.id))).filter((k) => want.has(k.keyword));
+  for (const k of rows) await removeKeyword(c.id, k.id);
+  return { client: c.name, removed: rows.map((k) => k.keyword), notTracked: [...want].filter((k) => !rows.some((r) => r.keyword === k)) };
+}
+
+/** Queues a live Google check for tracked keywords (paid via DataForSEO, within the agency's monthly limit). */
+export async function checkLivePositionsTool(w: Who, a: { client: string; keywords?: string[] }) {
+  await allowChange(w, "drafts", "manage_clients");
+  const c = await resolveClient(a.client);
+  const { normKeyword } = await import("./rank-math");
+  const { postSerpChecks, collectSerpResults } = await import("./keyword-data");
+  const all = await db.select({ id: rankKeywords.id, keyword: rankKeywords.keyword }).from(rankKeywords).where(eq(rankKeywords.clientId, c.id));
+  const want = a.keywords?.length ? new Set(a.keywords.map(normKeyword)) : null;
+  const ids = all.filter((k) => !want || want.has(k.keyword)).map((k) => k.id);
+  if (!ids.length) throw new ToolError(want ? "None of those keywords are tracked. Track them first with track_keywords." : "No keywords are tracked for this client.");
+  await collectSerpResults();
+  const r = await postSerpChecks(c, { only: ids });
+  if (r === null) throw new ToolError("DataForSEO is not connected (Settings → Connections → Keyword data).");
+  return { client: c.name, result: r, note: "Results usually arrive within 15–45 minutes; then seo_rankings shows livePosition and competitors." };
 }

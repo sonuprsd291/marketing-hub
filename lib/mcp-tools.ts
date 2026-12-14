@@ -154,15 +154,24 @@ export async function seo(c: Client, a: StoreArgs & { limit?: number; offset?: n
 }
 
 /** Tracked keywords with latest position and change over ~30 days. */
-export async function rankings(c: Client) {
-  const kws = await db.select().from(rankKeywords).where(eq(rankKeywords.clientId, c.id));
-  if (!kws.length) return { client: c.name, keywords: [], note: "No keywords are tracked yet (SEO → Rankings)." };
+export async function rankings(c: Client, a: { keywords?: string[]; group?: string; details?: boolean } = {}) {
+  const { rankExtras } = await import("./rank-tracker");
+  const { ctrCheck, toBeat, RANK_WINDOW_DAYS } = await import("./rank-insight-math");
+  const { normKeyword } = await import("./rank-math");
+  const want = a.keywords?.length ? new Set(a.keywords.map(normKeyword)) : null;
+  const kws = (await db.select().from(rankKeywords).where(eq(rankKeywords.clientId, c.id))).filter((k) => (!want || want.has(k.keyword)) && (!a.group || (k.groupName ?? "").toLowerCase() === a.group.toLowerCase()));
+  if (!kws.length) return { client: c.name, keywords: [], note: want || a.group ? "None of the tracked keywords match. Use track_keywords to add them (needs write access), or seo_search_data / seo_keyword_volumes for any keyword." : "No keywords are tracked yet (SEO → Rankings, or track_keywords)." };
   const hist = await db.select().from(rankHistory).where(and(inArray(rankHistory.keywordId, kws.map((k) => k.id)), gte(rankHistory.date, day(new Date(Date.now() - 40 * 86400000))))).orderBy(asc(rankHistory.date));
-  const [vol, live] = await Promise.all([volumesFor(c.id, kws.map((k) => k.keyword)), livePositions(kws.map((k) => k.id))]);
-  return { client: c.name, note: "These tracked keywords are the client's targets; main = true marks the most important ones (listed first). position = Search Console average (about 2 days behind). livePosition = a real Google results page (DataForSEO), only for clients with live checks on; null with liveChecked = not in the results read. monthlySearches = Google Ads Keyword Planner.", keywords: kws.map((k) => {
-    const h = hist.filter((x) => x.keywordId === k.id), last = h.at(-1), first = h.find((x) => x.position != null), v = vol.get(k.keyword), l = live.get(k.id);
+  const [vol, live, extra] = await Promise.all([volumesFor(c.id, kws.map((k) => k.keyword)), livePositions(kws.map((k) => k.id)), rankExtras(c, kws)]);
+  const from = day(new Date(Date.now() - (RANK_WINDOW_DAYS + 2) * 86400000));
+  const details = a.details ?? kws.length <= 25;
+  return { client: c.name, note: `These tracked keywords are the client's targets; main = true marks the most important ones (listed first). position = Search Console average over all countries (about 2 days behind); byCountry splits it. ctr/typicalCtr/ctrStatus cover the last ${RANK_WINDOW_DAYS} days (low = clearly below what the position usually gets). ownPages = every page of the site that showed (competingPages = 2+ pages each take 10%+ of impressions). livePosition = a real Google results page (DataForSEO); competitors = who ranks on the latest live check. Details (pages, countries, competitors) are included for up to 25 keywords unless details is set.${details ? "" : " Pass details: true or fewer keywords for pages, countries and competitors."}`, keywords: kws.map((k) => {
+    const h = hist.filter((x) => x.keywordId === k.id), last = h.at(-1), first = h.find((x) => x.position != null), v = vol.get(k.keyword), l = live.get(k.id), x = extra.get(k.id);
+    const ctr = ctrCheck(h.map((p) => ({ date: String(p.date), clicks: p.clicks, impressions: p.impressions, position: p.position })), from);
     return { keyword: k.keyword, main: k.main, group: k.groupName ?? null, position: last?.position != null ? r2(last.position) : null, date: last?.date ?? null, page: last?.page ?? null, change30d: last?.position != null && first?.position != null ? r2(first.position - last.position) : null,
-      monthlySearches: v?.searches ?? null, adCompetition: v?.competition ?? null, livePosition: l?.position ?? null, liveChecked: l?.date ?? null, liveUrl: l?.url ?? null, mapPack: l?.localPack ?? null, aiOverview: l?.aiOverview ?? null };
+      clicks28d: ctr.clicks, impressions28d: ctr.impressions, ctr: ctr.impressions ? ctr.ctr : null, typicalCtr: ctr.typical, ctrStatus: ctr.status, competingPages: x?.competing ?? false,
+      monthlySearches: v?.searches ?? null, adCompetition: v?.competition ?? null, livePosition: l?.position ?? null, liveChecked: l?.date ?? null, liveUrl: l?.url ?? null, mapPack: l?.localPack ?? null, aiOverview: l?.aiOverview ?? null,
+      ...(details ? { ownPages: x?.pages.slice(0, 8) ?? [], byCountry: x?.countries ?? [], competitors: x?.serp ?? [], nextToBeat: toBeat(x?.serp ?? []).at(-1) ?? null } : {}) };
   }).sort((a, b) => Number(b.main) - Number(a.main) || (a.position ?? 999) - (b.position ?? 999)) };
 }
 

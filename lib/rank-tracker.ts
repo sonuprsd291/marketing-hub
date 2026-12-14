@@ -1,13 +1,15 @@
 import "server-only";
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import { db, clients, rankKeywords, rankHistory, keywordStats, alerts, type Client } from "./db";
+import { db, clients, rankKeywords, rankHistory, keywordStats, alerts, gscFacts, serpResults, type Client } from "./db";
 import { gscQuery } from "./integrations/google";
 import { daysAgo, today } from "./dates";
 import { liveHistory } from "./keyword-data";
 import { liveDrop } from "./keyword-data-math";
 import { dailyRanks, keywordRegexes, normKeyword, summarise, isBigDrop, bucketOf, type RankPoint, type RankSummary, type GroupedKeyword } from "./rank-math";
+import { ownPages, serpCompetitors, RANK_WINDOW_DAYS, type OwnPage, type Competitor } from "./rank-insight-math";
+import { countryName } from "./gsc-store-math";
 
-export const MAX_KEYWORDS = 200;
+export const MAX_KEYWORDS = 500;
 
 /** Pulls daily Google positions for this client's tracked keywords from Search Console and stores them. */
 export async function syncRanks(c: Pick<Client, "id" | "gscSiteUrl">, days = 10, only?: string[]) {
@@ -105,4 +107,30 @@ export async function dailyRankCheck(c: Client) {
 
 export async function clientForRanks(id: string) {
   return db.query.clients.findFirst({ where: eq(clients.id, id) });
+}
+
+export type RankExtra = { pages: OwnPage[]; competing: boolean; countries: { country: string; name: string; clicks: number; impressions: number; position: number }[]; serp: Competitor[]; serpDate: string | null };
+/**
+ * For each tracked keyword, from the stored Search Console data (last 28 final days) and the latest live check:
+ * every page of the site that showed, position per country, and who else ranks.
+ */
+export async function rankExtras(c: Pick<Client, "id" | "website">, kws: { id: string; keyword: string }[]): Promise<Map<string, RankExtra>> {
+  const out = new Map<string, RankExtra>();
+  if (!kws.length) return out;
+  const start = daysAgo(RANK_WINDOW_DAYS + 2), end = daysAgo(3), words = kws.map((k) => k.keyword), ids = kws.map((k) => k.id);
+  const sums = { clicks: sql<number>`sum(${gscFacts.clicks})::int`, impressions: sql<number>`sum(${gscFacts.impressions})::int`, positionSum: sql<number>`sum(${gscFacts.positionSum})::float` };
+  const inRange = and(eq(gscFacts.clientId, c.id), gte(gscFacts.date, start), sql`${gscFacts.date} <= ${end}`, inArray(gscFacts.query, words));
+  const [pageRows, countryRows, serpRows] = await Promise.all([
+    db.select({ query: gscFacts.query, page: gscFacts.page, ...sums }).from(gscFacts).where(and(inRange, sql`${gscFacts.page} <> ''`)).groupBy(gscFacts.query, gscFacts.page),
+    db.select({ query: gscFacts.query, country: gscFacts.country, ...sums }).from(gscFacts).where(and(inRange, eq(gscFacts.page, ""))).groupBy(gscFacts.query, gscFacts.country),
+    db.select().from(serpResults).where(and(inArray(serpResults.keywordId, ids), sql`(${serpResults.keywordId}, ${serpResults.date}) in (select keyword_id, max(date) from serp_results where keyword_id in (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)}) group by keyword_id)`)),
+  ]);
+  for (const k of kws) {
+    const own = ownPages(pageRows.filter((r) => r.query === k.keyword));
+    const countries = countryRows.filter((r) => r.query === k.keyword && r.impressions > 0).sort((a, b) => b.impressions - a.impressions).slice(0, 5)
+      .map((r) => ({ country: r.country, name: countryName(r.country), clicks: r.clicks, impressions: r.impressions, position: Math.round((r.positionSum / r.impressions) * 10) / 10 }));
+    const serp = serpRows.filter((r) => r.keywordId === k.id);
+    out.set(k.id, { ...own, countries, serp: serpCompetitors(serp, c.website, 10), serpDate: serp[0]?.date ?? null });
+  }
+  return out;
 }
