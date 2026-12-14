@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cleanGroup, parseGroupedKeywords, groupStats } from "../lib/rank-math.ts";
+import { cleanGroup, parseGroupedKeywords, groupStats, groupSections } from "../lib/rank-math.ts";
 
 test("group names are trimmed, single-spaced, capped at 40 characters; blank means no group", () => {
   assert.equal(cleanGroup("  Water   Bottles "), "Water Bottles");
@@ -52,4 +52,21 @@ test("group stats: average of ranking keywords, top 10, movers, clicks; A–Z wi
 test("schema and migration add the group column", () => {
   assert.match(readFileSync(new URL("../lib/db/schema.ts", import.meta.url), "utf8"), /groupName: text\("group_name"\)/);
   assert.match(readFileSync(new URL("../drizzle/0036_keyword_groups.sql", import.meta.url), "utf8"), /ADD COLUMN "group_name" text/);
+});
+
+test("groupSections: one collapsible section per group, filtered rows, sensible default open state", () => {
+  const k = (id, group, current, o = {}) => ({ id, group, current, change: 0, clicks: 1, main: false, ...o });
+  const all = [k("a", "Cartons", 3), k("b", "Cartons", 15, { change: -2 }), k("c", "Bottles", 7, { main: true }), k("d", null, null)];
+  const s = groupSections(all, all, false);
+  assert.deepEqual(s.map((x) => [x.key, x.label, x.rows.length]), [["Bottles", "Bottles", 1], ["Cartons", "Cartons", 2], ["_none", "Ungrouped", 1]]);
+  assert.equal(s[1].stats.avgPosition, 9); assert.equal(s[1].stats.down, 1);
+  assert.ok(s.every((x) => x.open), "a short list opens every group");
+  // A filter keeps whole-group stats but only lists matching keywords, and hides groups with none.
+  const f = groupSections(all, [all[1]], true);
+  assert.deepEqual(f.map((x) => [x.key, x.rows.map((r) => r.id), x.stats.keywords, x.open]), [["Cartons", ["b"], 2, true]]);
+  // A long list opens only the groups holding a main keyword (or the first group).
+  const many = Array.from({ length: 40 }, (_, i) => k(`x${i}`, i % 2 ? "Bottles" : "Cartons", i + 1, { main: i === 3 }));
+  assert.deepEqual(groupSections(many, many, false).map((x) => [x.key, x.open]), [["Bottles", true], ["Cartons", false]]);
+  const noMain = many.map((r) => ({ ...r, main: false }));
+  assert.deepEqual(groupSections(noMain, noMain, false).map((x) => [x.key, x.open]), [["Bottles", true], ["Cartons", false]]);
 });

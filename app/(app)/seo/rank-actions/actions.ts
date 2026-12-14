@@ -13,9 +13,10 @@ import { cleanSerpLocation } from "@/lib/keyword-data-math";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const text = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.").slice(0, 300);
-function done(clientId: string, msg: { ok?: string; error?: string }, group?: string | null): never {
+function done(clientId: string, msg: { ok?: string; error?: string }, group?: string | null, layout?: string | null): never {
   const q = new URLSearchParams({ client: clientId });
   if (group) q.set("group", group);
+  if (layout === "list") q.set("layout", "list");
   if (msg.ok) q.set("ok", msg.ok);
   if (msg.error) q.set("error", msg.error);
   revalidatePath("/seo/rankings");
@@ -60,9 +61,9 @@ export async function moveKeywords(fd: FormData) {
   const c = await client(fd);
   const ids = fd.getAll("id").map((v) => z.uuid().parse(String(v)));
   const group = cleanGroup(field(fd, "group"));
-  if (!ids.length) done(c.id, { error: "Tick at least one keyword to move." }, field(fd, "view"));
+  if (!ids.length) done(c.id, { error: "Tick at least one keyword to move." }, field(fd, "view"), field(fd, "layout"));
   const n = await setKeywordGroup(c.id, ids, group);
-  done(c.id, { ok: `${n} keyword${n === 1 ? "" : "s"} ${group ? `moved to “${group}”` : "taken out of their group"}.` }, field(fd, "view"));
+  done(c.id, { ok: `${n} keyword${n === 1 ? "" : "s"} ${group ? `moved to “${group}”` : "taken out of their group"}.` }, field(fd, "view"), field(fd, "layout"));
 }
 
 /** Marks keywords as main targets (or back to normal). Main keywords come first in every SEO list and AI brief. */
@@ -71,9 +72,9 @@ export async function markMain(fd: FormData, set?: boolean) {
   const c = await client(fd);
   const ids = fd.getAll("id").map((v) => z.uuid().parse(String(v)));
   const main = set ?? field(fd, "main") === "1";
-  if (!ids.length) done(c.id, { error: "Tick at least one keyword first." }, field(fd, "view"));
+  if (!ids.length) done(c.id, { error: "Tick at least one keyword first." }, field(fd, "view"), field(fd, "layout"));
   const n = await setMainKeywords(c.id, ids, main);
-  done(c.id, { ok: main ? `${n} keyword${n === 1 ? "" : "s"} marked as main. They now come first in the SEO queue, rewrites, refreshes, links and article ideas.` : `${n} keyword${n === 1 ? "" : "s"} no longer main (still tracked targets).` }, field(fd, "view"));
+  done(c.id, { ok: main ? `${n} keyword${n === 1 ? "" : "s"} marked as main. They now come first in the SEO queue, rewrites, refreshes, links and article ideas.` : `${n} keyword${n === 1 ? "" : "s"} no longer main (still tracked targets).` }, field(fd, "view"), field(fd, "layout"));
 }
 
 /** Bulk buttons: a button with its own server action cannot also send name/value, so each direction is its own action. */
@@ -151,5 +152,5 @@ export async function checkLiveTicked(fd: FormData) {
     const r = await postSerpChecks(c, { only: ids });
     msg = r === null ? { error: "Add DataForSEO in Settings → Connections → Keyword data first." } : { ok: `${r}. Results usually arrive within 15–45 minutes and show in the Live Google column.${got.saved ? ` ${got.saved} earlier result${got.saved === 1 ? "" : "s"} saved.` : ""}` };
   } catch (e) { msg = { error: text(e) }; }
-  done(c.id, msg, field(fd, "view") || null);
+  done(c.id, msg, field(fd, "view") || null, field(fd, "layout"));
 }
