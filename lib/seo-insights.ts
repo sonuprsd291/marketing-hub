@@ -2,12 +2,13 @@ import "server-only";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db, rankKeywords, serpResults, keywordVolumes, type Client } from "./db";
 import { gscQuery } from "./integrations/google";
+import { pageThrough } from "./gsc-sync-math";
 import { memoAssets } from "./asset-memo";
 import { volumesFor } from "./keyword-data";
 import { normKeyword } from "./rank-math";
 import { hostOf } from "./keyword-data-math";
 import {
-  positionDistribution, keywordMovers, brandTerms, brandSplit, intentMix, ctrByPosition, topPages, cannibalization, trafficValue, breakdown,
+  positionDistribution, keywordMovers, productVocab, clientBrandTerms, brandSplit, intentMix, ctrByPosition, topPages, cannibalization, trafficValue, breakdown,
   shareOfVoice, keywordGap, reportKeywordSummary, type DimRow, type PageQueryRow, type SerpKeyword, type Bid,
 } from "./seo-insights-math";
 import type { Range } from "./dates";
@@ -19,14 +20,15 @@ const dim = (rows: Gsc[]): DimRow[] => rows.map((r) => ({ key: r.keys[0], clicks
 export async function insightRows(client: Pick<Client, "gscSiteUrl">, cur: Range, prev: Range) {
   const site = client.gscSiteUrl!;
   return memoAssets(`seo-insights:${site}:${cur.start}:${cur.end}:${prev.start}:${prev.end}`, async () => {
-    const q = (range: Range, dimensions: string[]) => gscQuery(site, { startDate: range.start, endDate: range.end, dimensions, rowLimit: 25000 });
-    const [queries, prevQueries, pages, prevPages, pq, devices, prevDevices, countries, prevCountries] = await Promise.all([
-      q(cur, ["query"]), q(prev, ["query"]), q(cur, ["page"]), q(prev, ["page"]), q(cur, ["query", "page"]),
+    const q = (range: Range, dimensions: string[]) => pageThrough((startRow, rowLimit) => gscQuery(site, { startDate: range.start, endDate: range.end, dimensions, rowLimit, startRow }), 200000);
+    const [queries, prevQueries, pages, prevPages, pq, prevPq, devices, prevDevices, countries, prevCountries] = await Promise.all([
+      q(cur, ["query"]), q(prev, ["query"]), q(cur, ["page"]), q(prev, ["page"]), q(cur, ["query", "page"]), q(prev, ["query", "page"]),
       q(cur, ["device"]), q(prev, ["device"]), q(cur, ["country"]), q(prev, ["country"]),
     ]);
     return {
       queries: dim(queries), prevQueries: dim(prevQueries), pages: dim(pages), prevPages: dim(prevPages),
       pageQueries: pq.map((r): PageQueryRow => ({ query: r.keys[0], page: r.keys[1], clicks: r.clicks, impressions: r.impressions, position: r.position })),
+      prevPageQueries: prevPq.map((r): PageQueryRow => ({ query: r.keys[0], page: r.keys[1], clicks: r.clicks, impressions: r.impressions, position: r.position })),
       devices: dim(devices), prevDevices: dim(prevDevices), countries: dim(countries), prevCountries: dim(prevCountries),
     };
   });
@@ -41,12 +43,15 @@ async function bidsFor(clientId: string): Promise<Map<string, Bid>> {
 
 /** Every keyword report for one client and period. Throws when Search Console can't be read. */
 export async function seoInsights(client: Client, cur: Range, prev: Range) {
-  const [rows, bids] = await Promise.all([insightRows(client, cur, prev), bidsFor(client.id)]);
-  const brand = brandTerms(client.name, client.website);
+  const [rows, bids, tracked] = await Promise.all([insightRows(client, cur, prev), bidsFor(client.id), db.select({ k: rankKeywords.keyword }).from(rankKeywords).where(eq(rankKeywords.clientId, client.id))]);
+  const brand = clientBrandTerms(client);
+  // What the site sells: AI profile, tracked keywords and its own page addresses (for the "Product / service" intent).
+  const vocab = productVocab([client.businessProfile?.offerings, client.businessProfile?.keywords, ...tracked.map((t) => t.k)], rows.pages.slice(0, 500).map((p) => p.key), brand);
   const ranking = rows.queries.filter((r) => r.impressions > 0);
   return {
     rows,
     brand,
+    vocab,
     totals: {
       keywords: ranking.length,
       prevKeywords: rows.prevQueries.filter((r) => r.impressions > 0).length,
@@ -57,10 +62,10 @@ export async function seoInsights(client: Client, cur: Range, prev: Range) {
     distribution: positionDistribution(rows.queries, rows.prevQueries),
     movers: keywordMovers(rows.queries, rows.prevQueries),
     brandSplit: brandSplit(rows.queries, rows.prevQueries, brand),
-    intent: intentMix(rows.queries, rows.prevQueries, brand),
+    intent: intentMix(rows.queries, rows.prevQueries, brand, vocab),
     ctr: ctrByPosition(rows.queries),
     topPages: topPages(rows.pages, rows.prevPages, rows.pageQueries),
-    cannibalization: cannibalization(rows.pageQueries),
+    cannibalization: cannibalization(rows.pageQueries, { brand, prev: rows.prevPageQueries }),
     value: trafficValue(rows.queries, bids, normKeyword),
     devices: breakdown(rows.devices, rows.prevDevices),
     countries: breakdown(rows.countries, rows.prevCountries),

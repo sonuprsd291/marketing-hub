@@ -6,7 +6,9 @@ import { readFileSync } from "node:fs";
 const src = readFileSync(new URL("../app/api/mcp/route.ts", import.meta.url), "utf8");
 const gate = src.indexOf('if (!hasWrite(who.scope) || mode === "off") return s;');
 const approveGate = src.indexOf('if (mode === "approve") {');
-const tools = [...src.matchAll(/registerTool\("([a-z_]+)",[^\n]*annotations: ([^}]+?)\s*\}/g)].map((m) => ({ name: m[1], annotations: m[2], at: m.index }));
+// Registrations may span several lines (long input schemas); each one ends with its annotations.
+const tools = [...src.matchAll(/registerTool\("([a-z_]+)",[\s\S]*?annotations: ([^}]+?)\s*\}/g)].map((m) => ({ name: m[1], annotations: m[2], at: m.index }));
+test("every registered tool is checked", () => assert.equal(tools.length, src.match(/registerTool\(/g).length));
 
 test("tool names are unique", () => assert.equal(new Set(tools.map((t) => t.name)).size, tools.length));
 test("every tool before the write gate is read-only", () => {
@@ -18,8 +20,8 @@ test("every tool after the write gate is a change tool", () => {
 });
 test("approve tools only register in approve mode", () => {
   for (const name of ["decide_website_change", "decide_ad_change", "approve_social_post"]) assert.ok(tools.find((t) => t.name === name).at > approveGate, name);
-  for (const name of ["create_task", "update_task", "analyse_page", "create_social_post"]) assert.ok(tools.find((t) => t.name === name).at < approveGate, name);
+  for (const name of ["create_task", "update_task", "analyse_page", "create_social_post", "track_keywords", "untrack_keywords", "check_live_positions", "check_pages"]) assert.ok(tools.find((t) => t.name === name).at < approveGate, name);
 });
 test("new read tools are registered", () => {
-  for (const name of ["month_status", "work_done", "needs_attention", "seo_refresh_pages", "page_analysis", "task_details", "work_log", "seo_insights", "seo_competitors"]) assert.ok(tools.some((t) => t.name === name && t.at < gate), name);
+  for (const name of ["month_status", "work_done", "needs_attention", "seo_refresh_pages", "page_analysis", "task_details", "work_log", "seo_insights", "seo_competitors", "seo_search_data", "seo_competing_pages", "seo_search_appearance", "seo_keyword_volumes"]) assert.ok(tools.some((t) => t.name === name && t.at < gate), name);
 });

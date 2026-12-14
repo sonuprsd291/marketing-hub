@@ -4,6 +4,7 @@ import type { BusinessType, ReportingConfig } from "../client-reporting";
 import type { WebsiteType } from "../website-type";
 import type { BusinessProfile } from "../business-profile";
 import type { KeywordStrategy, GscInfo, SeedOrigin } from "../keyword-research-math";
+import type { CrawlFacts } from "../crawl-math";
 import {
   pgTable,
   uuid,
@@ -69,6 +70,8 @@ export const clients = pgTable("clients", {
   goals: text("goals"),
   /** Marketing profile the AI reads before writing or automating anything for this client. */
   businessProfile: jsonb("business_profile").$type<BusinessProfile>(),
+  /** Brand searches: extra words that mean this brand (abbreviations, misspellings, sub-brands) and words that never count as brand. */
+  brandSearch: jsonb("brand_search").$type<{ terms?: string[]; notBrand?: string[] }>(),
   /** Services the agency provides (seo, google_ads, meta_ads, social). Null = all. Others are hidden in the dashboard. */
   services: jsonb("services").$type<string[]>(),
   active: boolean("active").notNull().default(true),
@@ -84,6 +87,8 @@ export const clients = pgTable("clients", {
   googleAdsCustomerId: text("google_ads_customer_id"),
   /** Daily live Google position checks (DataForSEO, paid per check). Off by default; an owner or admin turns it on per client. */
   serpTracking: boolean("serp_tracking").notNull().default(false),
+  /** City for live checks in DataForSEO's form, e.g. "Mumbai,Maharashtra,India". Null = the agency's country. */
+  serpLocation: text("serp_location"),
   facebookPageId: text("facebook_page_id"),
   instagramAccountId: text("instagram_account_id"),
 
@@ -154,6 +159,76 @@ export const keywordStats = pgTable(
     prevPosition: doublePrecision("prev_position"),
   },
   (t) => [index("keyword_stats_client").on(t.clientId)],
+);
+
+/** Search Console by month, kept after Google's 16-month window: one row per query or page per finished month. */
+export const gscMonthly = pgTable(
+  "gsc_monthly",
+  {
+    id: serial("id").primaryKey(),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    month: text("month").notNull(), // YYYY-MM
+    kind: text("kind").notNull(), // query | page | total
+    key: text("key").notNull(),
+    clicks: integer("clicks").notNull().default(0),
+    impressions: integer("impressions").notNull().default(0),
+    position: doublePrecision("position").notNull().default(0),
+  },
+  (t) => [uniqueIndex("gsc_monthly_key").on(t.clientId, t.month, t.kind, t.key), index("gsc_monthly_client_month").on(t.clientId, t.month)],
+);
+
+/**
+ * Full Search Console data, one row per day × query × page × country × device (country is ISO alpha-3, device DESKTOP/MOBILE/TABLET).
+ * page = "" rows are Google's own per-query figures (one impression per results page, position of the best page);
+ * page rows are counted per page, so a query shown with two pages counts twice there. Position is stored as a sum × impressions.
+ */
+export const gscFacts = pgTable(
+  "gsc_facts",
+  {
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    query: text("query").notNull(),
+    page: text("page").notNull().default(""),
+    country: text("country").notNull().default(""),
+    device: text("device").notNull().default(""),
+    clicks: integer("clicks").notNull().default(0),
+    impressions: integer("impressions").notNull().default(0),
+    positionSum: doublePrecision("position_sum").notNull().default(0),
+  },
+  (t) => [index("gsc_facts_client_date").on(t.clientId, t.date), index("gsc_facts_client_query").on(t.clientId, t.query), index("gsc_facts_client_page").on(t.clientId, t.page)],
+);
+
+/** Which days of full Search Console data are stored for a client (a day is loaded once Google marks it final). */
+export const gscFactDays = pgTable(
+  "gsc_fact_days",
+  {
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    queryRows: integer("query_rows").notNull().default(0),
+    pageRows: integer("page_rows").notNull().default(0),
+    /** Google stopped at its per-day row limit, so the long tail of that day is missing. */
+    capped: boolean("capped").notNull().default(false),
+    appearance: boolean("appearance").notNull().default(false),
+    loadedAt: timestamp("loaded_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.clientId, t.date] })],
+);
+
+/** Rich results and other search appearances (review stars, FAQ, video…) per day and page. */
+export const gscAppearance = pgTable(
+  "gsc_appearance",
+  {
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    appearance: text("appearance").notNull(),
+    page: text("page").notNull().default(""),
+    clicks: integer("clicks").notNull().default(0),
+    impressions: integer("impressions").notNull().default(0),
+    positionSum: doublePrecision("position_sum").notNull().default(0),
+  },
+  (t) => [index("gsc_appearance_client_date").on(t.clientId, t.date)],
 );
 
 export const pageStats = pgTable(
@@ -317,6 +392,11 @@ export const indexStatus = pgTable(
     bingDiscovered: timestamp("bing_discovered", { withTimezone: true }),
     bingCrawl: timestamp("bing_crawl", { withTimezone: true }),
     bingCheckedAt: timestamp("bing_checked_at", { withTimezone: true }),
+    // Where the page came from: the sitemap, Search Console (shown in search but not in the sitemap) or added by hand.
+    origin: text("origin").notNull().default("sitemap"),
+    // The Hub's own fetch of the page: answer code, where redirects lead, title, canonical, robots, word count.
+    crawl: jsonb("crawl").$type<CrawlFacts | null>(),
+    crawledAt: timestamp("crawled_at", { withTimezone: true }),
     firstSeen: timestamp("first_seen", { withTimezone: true }).notNull().defaultNow(),
     lastSeen: timestamp("last_seen", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -590,6 +670,8 @@ export const rankKeywords = pgTable(
     keyword: text("keyword").notNull(),
     /** Optional label to group keywords (product line, service, location); null = ungrouped. */
     groupName: text("group_name"),
+    /** A main target keyword: first in every SEO list, queue and AI brief. Tracked keywords come next. */
+    main: boolean("main").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("rank_keywords_client_keyword").on(t.clientId, t.keyword)],
@@ -605,6 +687,9 @@ export const rankHistory = pgTable(
     impressions: integer("impressions").notNull().default(0),
     /** The page Google showed most for this keyword that day. */
     page: text("page"),
+    /** Position on phones and on computers that day (Search Console device split). */
+    mobilePosition: doublePrecision("mobile_position"),
+    desktopPosition: doublePrecision("desktop_position"),
   },
   (t) => [primaryKey({ columns: [t.keywordId, t.date] })],
 );
@@ -618,6 +703,14 @@ export const serpRanks = pgTable(
     url: text("url"),
     /** How many results were read, so "not in top 30" can be shown. */
     depth: integer("depth").notNull().default(100),
+    /** mobile | desktop: which results page was read. */
+    device: text("device"),
+    /** City or country checked, as sent to DataForSEO. */
+    location: text("location"),
+    /** The client's place in the map pack (1–3), null when not in it or there was none. */
+    localPack: integer("local_pack"),
+    /** Google showed an AI Overview above the results: clicks fall even when the position holds. */
+    aiOverview: boolean("ai_overview").notNull().default(false),
     checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.keywordId, t.date] })],
@@ -650,6 +743,8 @@ export const keywordVolumes = pgTable(
     highBid: doublePrecision("high_bid"),
     /** Last 12 months of searches, oldest first. */
     trend: jsonb("trend").$type<number[]>().notNull().default([]),
+    /** Where the numbers came from: google_ads, dataforseo, upload or keyword_research. Null = before this was recorded. */
+    source: text("source"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.clientId, t.keyword] })],

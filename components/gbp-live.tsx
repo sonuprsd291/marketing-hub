@@ -1,7 +1,10 @@
 import Link from "@/components/client-link";
 import type { Client } from "@/lib/db";
 import { getLink } from "@/lib/client-integrations";
-import { gbpSummary } from "@/lib/gbp";
+import QRCode from "qrcode";
+import { gbpSummary, gbpReviewFlow, clientReviewLink } from "@/lib/gbp";
+import type { ReviewFlow } from "@/lib/review-rules";
+import { ReviewAsk } from "./review-ask";
 import { num } from "@/lib/format";
 import { prettyDate, prettyRange } from "@/lib/dates";
 import { draftReply, postReply, saveReplyDraft } from "@/app/(app)/clients/link-actions/actions";
@@ -29,7 +32,7 @@ export async function GbpLive({ client: c, range, prev, here }: { client: Client
         <Stat label="Website clicks" value={num(s.cur.websiteClicks)} cur={s.cur.websiteClicks} prev={s.old.websiteClicks} />
         <Stat label="Directions" value={num(s.cur.directions)} cur={s.cur.directions} prev={s.old.directions} />
         <Stat label="Profile views" value={num(s.cur.views)} cur={s.cur.views} prev={s.old.views} hint={`${num(s.cur.searchViews)} Search · ${num(s.cur.mapsViews)} Maps`} />
-        <Stat label="Rating" value={s.rating.n ? `${(s.rating.avg ?? 0).toFixed(1)}★` : "—"} hint={`${num(s.rating.n)} reviews · ${num(s.rating.low)} at 3★ or less`} />
+        <Stat label="Rating on Google" value={s.lifetime.n ? `${(s.lifetime.avg ?? 0).toFixed(1)}★` : "—"} hint={`${num(s.lifetime.n)} reviews in all${s.lifetime.fromGoogle ? "" : " (synced)"} · ${num(s.flow.last90)} in the last 90 days`} />
       </div>
       <p className="mt-3 text-xs text-slate-500">Google publishes these 2–3 days late. Synced daily{link.lastSyncAt ? `, last ${prettyDate(link.lastSyncAt.toISOString())}` : ""}.</p>
     </Card>
@@ -55,4 +58,41 @@ export async function GbpLive({ client: c, range, prev, here }: { client: Client
       </div>}
     </Card>
   </>;
+}
+
+const FLOW_TONE: Record<ReviewFlow["status"], "green" | "amber" | "red" | "gray"> = { growing: "green", steady: "gray", slowing: "amber", stalled: "red", none: "amber" };
+const FLOW_LABEL: Record<ReviewFlow["status"], string> = { growing: "Growing", steady: "Steady", slowing: "Slowing", stalled: "Stalled", none: "No reviews yet" };
+const monthName = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleString("en-IN", { month: "short", timeZone: "UTC" });
+
+/** SEO → Google Business Profile: the review link and message to send every customer, and how steadily reviews arrive. */
+export async function ReviewGrowth({ client: c }: { client: Client }) {
+  const [{ link, business }, gbp] = await Promise.all([clientReviewLink(c), getLink(c.id, "gbp")]);
+  const linked = !!gbp?.config.location;
+  const flow = linked ? await gbpReviewFlow(c.id) : null;
+  const qrSvg = link ? await QRCode.toString(link, { type: "svg", margin: 1, errorCorrectionLevel: "M" }).catch(() => null) : null;
+  const max = Math.max(1, ...(flow?.months.map((m) => m.n) ?? [0]));
+  return <div id="gbp-review-growth" className="mb-6 grid scroll-mt-24 gap-6 xl:grid-cols-[3fr_2fr]">
+    <Card title="Get more Google reviews">
+      {link ? <ReviewAsk link={link} business={business} qrSvg={qrSvg} />
+        : <p className="text-sm text-slate-600">No review link yet. In Google Business Profile, open <strong>Ask for reviews</strong>, copy the link and paste it into <strong>Review link</strong> in the local business profile below{linked ? "" : <>, or link the profile in <Link href={`/clients/${c.id}/edit#lead-sources`} className="link">Client setup → Leads & listings</Link> and the Hub picks it up</>}.</p>}
+    </Card>
+    <Card title="Review flow" actions={flow && <Badge tone={FLOW_TONE[flow.status]}>{FLOW_LABEL[flow.status]}</Badge>}>
+      {!flow ? <p className="text-sm text-slate-600">Link the Google Business Profile to see how many reviews arrive each month and get an alert when they stop.</p> : <>
+        <dl className="grid grid-cols-3 divide-x divide-slate-100 rounded-lg border border-slate-200">
+          {[["Last 30 days", num(flow.last30), null], ["Last 90 days", num(flow.last90), `${num(flow.prev90)} in the 90 before`], ["Since last review", flow.daysSinceLast === null ? "—" : `${flow.daysSinceLast} days`, flow.typicalGap ? `usually ${flow.typicalGap} apart` : null]].map(([k, v, h]) => <div key={k} className="p-3">
+            <dt className="text-xs text-slate-500">{k}</dt><dd className="text-xl font-semibold text-slate-900">{v}</dd>{h && <dd className="text-xs text-slate-500">{h}</dd>}
+          </div>)}
+        </dl>
+        <div className="mt-4 flex h-24 items-end gap-1" role="img" aria-label={`New reviews per month: ${flow.months.map((m) => `${monthName(m.month)} ${m.n}`).join(", ")}`}>
+          {flow.months.map((m) => <div key={m.month} className="flex flex-1 flex-col items-center gap-1">
+            <span className="text-[10px] text-slate-500">{m.n || ""}</span>
+            <div className={`w-full rounded-t ${m.n ? "bg-blue-500" : "bg-slate-100"}`} style={{ height: `${Math.max(3, (m.n / max) * 64)}px` }} />
+            <span className="text-[10px] text-slate-500">{monthName(m.month)}</span>
+          </div>)}
+        </div>
+        <p className="mt-3 text-sm text-slate-700">{flow.message}</p>
+        <p className="mt-1 text-xs text-slate-500">Recent reviews and a steady flow matter more for local rankings than the star average or owner replies. From the latest 300 reviews Google returns.</p>
+      </>}
+    </Card>
+  </div>;
 }

@@ -6,7 +6,15 @@ import { gget } from "./google";
  * Google switches these APIs on per Cloud project only after an access request is approved; until then calls fail with a quota error.
  */
 
-export type GbpLocation = { id: string; account: string; name: string; title: string; address: string; placeId: string | null; mapsUri: string | null; websiteUri: string | null };
+export type GbpLocation = { id: string; account: string; name: string; title: string; address: string; placeId: string | null; mapsUri: string | null; newReviewUri: string | null; websiteUri: string | null };
+
+type LocationMeta = { placeId?: string; mapsUri?: string; newReviewUri?: string };
+
+/** Place ID, Maps link and Google's own "write a review" link for one location (locationId is the bare id). */
+export async function gbpLocationMeta(locationId: string) {
+  const r = await gget<{ metadata?: LocationMeta }>("google-business", `https://mybusinessbusinessinformation.googleapis.com/v1/locations/${encodeURIComponent(locationId)}?readMask=metadata`);
+  return { placeId: r.metadata?.placeId ?? null, mapsUri: r.metadata?.mapsUri ?? null, newReviewUri: r.metadata?.newReviewUri ?? null };
+}
 
 type Address = { addressLines?: string[]; locality?: string; administrativeArea?: string; postalCode?: string };
 const addr = (a?: Address) => [...(a?.addressLines ?? []), a?.locality, a?.administrativeArea].filter(Boolean).join(", ");
@@ -25,11 +33,11 @@ export async function gbpListLocations(): Promise<GbpLocation[]> {
     let page = "";
     do {
       const qs = new URLSearchParams({ readMask: "name,title,storefrontAddress,metadata,websiteUri", pageSize: "100", ...(page ? { pageToken: page } : {}) });
-      const r = await gget<{ locations?: { name: string; title?: string; storefrontAddress?: Address; metadata?: { placeId?: string; mapsUri?: string }; websiteUri?: string }[]; nextPageToken?: string }>(
+      const r = await gget<{ locations?: { name: string; title?: string; storefrontAddress?: Address; metadata?: LocationMeta; websiteUri?: string }[]; nextPageToken?: string }>(
         "google-business", `https://mybusinessbusinessinformation.googleapis.com/v1/${a.name}/locations?${qs}`);
       for (const l of r.locations ?? []) {
         const id = l.name.replace(/^locations\//, "");
-        out.push({ id, account: a.name, name: `${a.name}/locations/${id}`, title: l.title ?? id, address: addr(l.storefrontAddress), placeId: l.metadata?.placeId ?? null, mapsUri: l.metadata?.mapsUri ?? null, websiteUri: l.websiteUri ?? null });
+        out.push({ id, account: a.name, name: `${a.name}/locations/${id}`, title: l.title ?? id, address: addr(l.storefrontAddress), placeId: l.metadata?.placeId ?? null, mapsUri: l.metadata?.mapsUri ?? null, newReviewUri: l.metadata?.newReviewUri ?? null, websiteUri: l.websiteUri ?? null });
       }
       page = r.nextPageToken ?? "";
     } while (page);

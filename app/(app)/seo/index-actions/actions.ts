@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
-import { checkIndexCoverage, sitemapFamily, submitSitemapFile, syncSitemapPages, type EngineRun } from "@/lib/index-coverage";
+import { checkIndexCoverage, checkUrls, sitemapFamily, submitSitemapFile, syncSitemapPages, type EngineRun } from "@/lib/index-coverage";
+import { CRAWL, type CrawlVerdict } from "@/lib/crawl-math";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 async function client(fd: FormData) {
@@ -31,7 +32,8 @@ export async function checkIndexing(fd: FormData) {
     const sitemaps = sitemap ? await sitemapFamily(c.id, sitemap) : undefined;
     const r = await checkIndexCoverage(c, { limit: only ? 200 : 300, budgetMs: 240_000, only, sitemaps });
     const part = (name: string, x: EngineRun | null) => x ? `${name}: checked ${x.checked}, ${x.indexed} indexed, ${x.notIndexed} not indexed${x.errors ? `, ${x.errors} couldn't be checked` : ""}.` : "";
-    msg = { ok: [r.sitemapPages ? `${r.sitemapPages} pages in the sitemap.` : "", part("Google", r.google), part("Bing", r.bing), ...r.notes].filter(Boolean).join(" ") };
+    const crawl = r.crawl?.crawled ? `Page check: ${r.crawl.crawled} fetched${r.crawl.redirects ? `, ${r.crawl.redirects} redirect` : ""}${r.crawl.broken ? `, ${r.crawl.broken} broken` : ""}.` : "";
+    msg = { ok: [r.sitemapPages ? `${r.sitemapPages} pages in the sitemap.` : "", r.searchPages ? `${r.searchPages} page${r.searchPages === 1 ? "" : "s"} shown in Google search ${r.searchPages === 1 ? "isn't" : "aren't"} in the sitemap (checked too).` : "", part("Google", r.google), part("Bing", r.bing), crawl, ...r.notes].filter(Boolean).join(" ") };
   } catch (e) { msg = { error: message(e) }; }
   back(c.id, msg, sitemap ? { sitemap } : {});
 }
@@ -52,4 +54,19 @@ export async function submitSitemap(fd: FormData) {
   let msg: { ok?: string; error?: string };
   try { const out = await submitSitemapFile(c, url); await syncSitemapPages(c).catch(() => 0); msg = { ok: out.join(" ") }; } catch (e) { msg = { error: message(e) }; }
   back(c.id, msg);
+}
+
+/** Checks one or a few chosen pages now (Google, Bing and the Hub's own fetch), sitemap or not. Read-only. */
+export async function checkOneUrl(fd: FormData) {
+  await requirePermission("edit_content");
+  const c = await client(fd), urls = field(fd, "url").split(/[\s,]+/).filter(Boolean);
+  let msg: { ok?: string; error?: string }, q = "";
+  try {
+    if (!urls.length) throw new Error("Paste a page address first.");
+    const out = await checkUrls(c, urls);
+    const word = (s: string) => s === "indexed" ? "indexed" : s === "not_indexed" ? "not indexed" : s;
+    msg = { ok: out.map((r) => `${r.url.replace(/^https?:\/\/[^/]+/, "") || "/"}: Google ${word(r.google)}, ${r.bing.startsWith("Bing") ? r.bing.replace(/\.$/, "") : `Bing ${word(r.bing)}`}, page check ${CRAWL[r.crawl as CrawlVerdict]?.label.toLowerCase() ?? (r.crawl || "not run")}${r.added ? " (added to the list)" : ""}.`).join(" ") };
+    if (out.length === 1) q = out[0].url;
+  } catch (e) { msg = { error: message(e) }; }
+  back(c.id, msg, q ? { q: q.replace(/^https?:\/\/[^/]+/, "") || "/" } : {});
 }

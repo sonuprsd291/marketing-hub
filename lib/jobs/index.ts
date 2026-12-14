@@ -1,4 +1,5 @@
 import {runEditorial} from "../editorial";
+import { backfillGsc } from "../gsc-store";
 import {runSeoAutopilot} from "../seo-autopilot";
 import {runFixQueues} from "../tech-fix-queue";
 import {runIndexCoverage} from "../index-coverage";
@@ -32,7 +33,7 @@ import { getSetting, SETTING_KEYS, isConfigured, agencyName } from "../settings"
 export const JOBS = {
   editorial: {label:"Autopilot & automations",schedule:"Every 15 minutes",description:"Runs the weekly SEO, paid and social autopilots from Monday 09:00 (one task per client per run, 3 clients at a time), plus article and CTR automations on the days you picked. Everything it makes waits for approval unless you turned on auto-approve or auto go-live. Also sends approved website changes live and checks they show on the page, and checks sitemap pages with Google and Bing (Index coverage, a small batch per client each run)."},
   daily: { label: "Daily data sync + alerts", schedule: "Every day 07:00", description: "Pulls yesterday's data for every active client (Search Console, GA4, Bing, rankings, search volumes, live Google positions where turned on, Google Ads, Meta Ads, store orders, Business Suite leads, Google Business, Merchant Center, LinkedIn), checks for problems, emails the alert digest and measures how earlier changes did. Every weekly task is built from this data." },
-  publish: { label: "Publish scheduled posts + IndiaMART enquiries", schedule: "Every 15 minutes", description: "Publishes approved social posts whose scheduled time has arrived, pulls new IndiaMART enquiries (sent on to the client's Business Suite when connected) and saves finished live Google position checks." },
+  publish: { label: "Publish scheduled posts + IndiaMART enquiries", schedule: "Every 15 minutes", description: "Publishes approved social posts whose scheduled time has arrived, pulls new IndiaMART enquiries (sent on to the client's Business Suite when connected) and saves finished live Google position checks. Also loads a slice of each client's 16-month Search Console history (every search × page × country × device, and rich results) until it is complete." },
   weekly: { label: "Weekly reports + digests", schedule: "Mondays 09:00", description: "Creates weekly reports (sent automatically only for auto-send clients, otherwise waiting in Reports) and emails the SEO, paid and social digests. Also writes SEO ideas for clients whose autopilot SEO ideas switch is off, skipping anything CTR automation or autopilot page refresh already covers." },
   monthly: { label: "Monthly reports", schedule: "1st of month 09:00", description: "Creates last month's report for every client." },
 } as const;
@@ -136,7 +137,10 @@ export async function runJob(name: JobName) {
         // Live Google checks queued by the daily sync are read as soon as DataForSEO finishes them.
         const serp = await collectSerpResults().catch((e) => ({ saved: 0, errors: [e instanceof Error ? e.message : String(e)] }));
         const serpMsg = `${serp.saved ? `. ${serp.saved} live position${serp.saved === 1 ? "" : "s"} saved` : ""}${serp.errors.length ? `. Live positions: ${serp.errors.join("; ")}` : ""}`;
-        return { status: r.failed || serp.errors.length ? "partial" : "success", message: `${r.published} published, ${r.failed} failed${im.length ? `. IndiaMART: ${im.join("; ")}` : ""}${serpMsg}` };
+        // A slice of the 16-month Search Console backfill each run, so the daily sync never runs long.
+        const gsc = await backfillGsc(90000).catch((e) => ({ days: 0, errors: [e instanceof Error ? e.message : String(e)] }));
+        const gscMsg = `${gsc.days ? `. Search Console: ${gsc.days} day${gsc.days === 1 ? "" : "s"} of full data loaded` : ""}${gsc.errors.length ? `. Search Console backfill: ${gsc.errors.slice(0, 3).join("; ")}` : ""}`;
+        return { status: r.failed || serp.errors.length || gsc.errors.length ? "partial" : "success", message: `${r.published} published, ${r.failed} failed${im.length ? `. IndiaMART: ${im.join("; ")}` : ""}${serpMsg}${gscMsg}` };
       });
     case "weekly":
     case "monthly":

@@ -79,21 +79,38 @@ export function keywordMovers(cur: DimRow[], prev: DimRow[], o: { minImpressions
 
 // ─── Branded vs non-branded ─────────────────────────────
 const squash = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9ऀ-ॿ]+/g, "");
-const GENERIC = new Set(["the", "and", "india", "pvt", "ltd", "private", "limited", "llp", "inc", "co", "company", "group", "www", "com", "in", "net", "org", "shop", "store", "online"]);
+const GENERIC = new Set(["the", "and", "india", "pvt", "ltd", "private", "limited", "llp", "inc", "co", "company", "group", "www", "com", "in", "net", "org", "shop", "store", "online", "demo", "corp", "corporation", "enterprises", "enterprise", "industries", "international", "solutions", "services"]);
+const nameWords = (name: string) => name.toLowerCase().split(/[^a-z0-9ऀ-ॿ]+/).filter((w) => w && !GENERIC.has(w));
 
-/** Words that mark a search as being for this brand: the full name, the domain name and distinctive name words (4+ letters). */
-export function brandTerms(name: string, website?: string | null, extra: string[] = []): string[] {
+/**
+ * What marks a search as being for this brand: the full name (legal words such as "Pvt Ltd" dropped) and the domain name,
+ * matched however they are spaced ("gabletop pak" = "Gable Top Pak"), plus words the team adds. Single words of a
+ * multi-word name never count on their own: "Gable Top Pak" must not turn "gable top packaging" into a brand search.
+ */
+export function brandTerms(name: string, website?: string | null, extra: string[] = [], notBrand: string[] = []): string[] {
   const out = new Set<string>();
-  const full = squash(name);
+  const words = nameWords(name), full = squash(words.join(""));
   if (full.length >= 3) out.add(full);
+  // When every word is generic ("The Packaging Company"), the whole name is the only brand signal.
+  const whole = squash(name);
+  if (full.length < 3 && whole.length >= 3) out.add(whole);
   const host = String(website ?? "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[/:?#]/)[0];
   const root = squash(host.split(".")[0] ?? "");
   if (root.length >= 3) out.add(root);
-  for (const w of name.toLowerCase().split(/[^a-z0-9ऀ-ॿ]+/)) if (w.length >= 4 && !GENERIC.has(w)) out.add(w);
-  for (const e of extra) { const s = squash(e); if (s.length >= 3) out.add(s); }
+  for (const e of extra) { const t = squash(e); if (t.length >= 2) out.add(t); }
+  for (const n of notBrand) out.delete(squash(n));
   return [...out];
 }
-export const isBranded = (query: string, terms: string[]) => { const q = squash(query); return terms.some((t) => q.includes(t)); };
+/** Brand terms with the client's own additions and exclusions (Client setup → Brand essentials). */
+export const clientBrandTerms = (c: { name?: string | null; website?: string | null; brandSearch?: { terms?: string[]; notBrand?: string[] } | null }) =>
+  brandTerms(c.name ?? "", c.website, c.brandSearch?.terms ?? [], c.brandSearch?.notBrand ?? []);
+/** Long terms match anywhere once spaces are removed; short ones (abbreviations like "gtp") only as a whole word. */
+export const isBranded = (query: string, terms: string[]) => {
+  const q = squash(query), words = query.toLowerCase().split(/[^a-z0-9ऀ-ॿ]+/);
+  return terms.some((t) => (t.length >= 5 ? q.includes(t) : words.includes(t)));
+};
+/** One per line or comma; for the brand words fields. */
+export const termList = (raw: string | null | undefined) => [...new Set(String(raw ?? "").split(/[\n,]+/).map((x) => x.trim().toLowerCase()).filter((x) => x.length >= 2 && x.length <= 60))].slice(0, 40);
 
 export type Split = { key: string; label: string; keywords: number; clicks: number; impressions: number; prevClicks: number; prevImpressions: number; ctr: number; position: number };
 function splitBy(cur: DimRow[], prev: DimRow[], groups: { key: string; label: string }[], groupOf: (q: string) => string): Split[] {
@@ -108,26 +125,49 @@ export const brandSplit = (cur: DimRow[], prev: DimRow[], terms: string[]) =>
 // ─── Search intent ──────────────────────────────────────
 export const INTENTS = [
   { key: "brand", label: "Brand", hint: "Looking for this business by name" },
+  { key: "local", label: "Local", hint: "Wants a nearby business: near me, or a city name" },
   { key: "buy", label: "Buy", hint: "Ready to buy, hire or get a price" },
   { key: "compare", label: "Compare", hint: "Comparing options before buying" },
   { key: "learn", label: "Learn", hint: "Looking for information" },
-  { key: "other", label: "Other", hint: "No clear signal" },
+  { key: "product", label: "Product / service", hint: "Names something the site sells, without a buying or question word" },
+  { key: "other", label: "Other", hint: "No clear signal and not about what the site sells" },
 ] as const;
 export type Intent = (typeof INTENTS)[number]["key"];
-const BUY = /\b(buy|order|price|prices|pricing|cost|rate|rates|cheap|cheapest|discount|offer|offers|deal|deals|sale|shop|purchase|online|wholesale|bulk|supplier|suppliers|manufacturer|manufacturers|dealer|dealers|distributor|distributors|exporter|exporters|near me|nearby|quote|quotation|hire|book|booking|rent|rental|service|services|company|companies|agency|kimat|keemat|delivery|coupon)\b/;
-const COMPARE = /\b(best|top \d+|top rated|top brands|vs|versus|review|reviews|compare|comparison|alternative|alternatives|brands|which|recommended|rated|affordable|premium|list of)\b/;
-const LEARN = /\b(how|what|why|when|where|who|guide|tips|ideas|meaning|definition|define|tutorial|benefits|uses|use of|examples|example|is|are|can|does|do|should|difference|types|process|steps|kya|kaise|kyu)\b|\?/;
+const CITIES = "mumbai|delhi|new delhi|ncr|noida|gurgaon|gurugram|faridabad|ghaziabad|bangalore|bengaluru|chennai|hyderabad|secunderabad|pune|kolkata|ahmedabad|surat|vadodara|rajkot|jaipur|lucknow|kanpur|thane|navi mumbai|indore|bhopal|nagpur|nashik|coimbatore|madurai|kochi|cochin|trivandrum|thiruvananthapuram|chandigarh|ludhiana|amritsar|mohali|patna|ranchi|bhubaneswar|guwahati|visakhapatnam|vizag|vijayawada|mysore|mysuru|mangalore|goa|dehradun|varanasi|agra|meerut|raipur|jodhpur|udaipur|aurangabad|kota|ajmer";
+const LOCAL = new RegExp(`\\b(near me|nearby|near by|closest|nearest|${CITIES})\\b`);
+const QUESTION = /^(how|what|why|when|where|which|who|whom|whose|can|could|is|are|does|do|did|should|will|would|kya|kaise|kyu|kyon)\b/;
+const BUY = /\b(buy|order|price|prices|pricing|cost|costs|rate|rates|cheap|cheapest|discount|offer|offers|deal|deals|sale|for sale|shop|purchase|online|wholesale|wholesaler|bulk|moq|supplier|suppliers|manufacturer|manufacturers|manufacturing|maker|makers|dealer|dealers|distributor|distributors|exporter|exporters|importer|importers|vendor|vendors|quote|quotation|hire|book|booking|rent|rental|service|services|repair|installation|company|companies|agency|agencies|contractor|contractors|kimat|keemat|delivery|coupon|catalogue|catalog)\b/;
+const COMPARE = /\b(best|top \d+|top rated|top brands|top 10|vs|versus|review|reviews|rating|ratings|compare|comparison|alternative|alternatives|brands|which|recommended|rated|affordable|premium|list of)\b/;
+const LEARN = /\b(how|what|why|when|where|who|kya|kaise|kyu|kyon|kaun|matlab|guide|tips|ideas|meaning|definition|define|tutorial|benefits|uses|use of|examples|example|difference|types|process|steps|explained|history|pdf|ppt|wiki|size chart|dimensions|specification|specifications)\b|\?/;
+const STOP = new Set(["the", "and", "for", "with", "from", "near", "best", "top", "of", "in", "on", "to", "a", "an", "my", "your", "our", "me", "is", "are", "what", "how", "buy", "price", "online", "india", "indian"]);
+const stem = (w: string) => w.replace(/(ies)$/, "y").replace(/(ses|xes|zes|ches|shes)$/, (m) => m.slice(0, -2)).replace(/(?<!s)s$/, "");
+const contentWords = (text: string) => text.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !STOP.has(w) && !/^\d+$/.test(w)).map(stem);
+const SLUG_NOISE = new Set(["blog", "blogs", "category", "categories", "product", "products", "page", "pages", "tag", "tags", "html", "php", "amp", "index", "post", "posts", "news", "about", "contact", "home", "www", "http", "https", "com", "shop", "collection", "collections", "item", "default", "aspx"]);
+/**
+ * What the site sells, as stemmed words: from the AI profile (what you sell, priority keywords), tracked keywords and
+ * the site's own page addresses. A search that uses these words with no other signal is about a product or service.
+ */
+export function productVocab(texts: (string | null | undefined)[], pages: string[] = [], brand: string[] = []): Set<string> {
+  const out = new Set<string>();
+  for (const t of texts) for (const w of contentWords(t ?? "")) out.add(w);
+  for (const p of pages) { let path = p; try { path = new URL(p).pathname; } catch {} for (const w of contentWords(path.replace(/[-_/]+/g, " "))) if (!SLUG_NOISE.has(w)) out.add(w); }
+  for (const b of brand) out.delete(b);
+  return out;
+}
 
-/** Rule-based search intent, like Semrush's labels. Brand first, then buy, compare, learn. */
-export function intentOf(query: string, terms: string[] = []): Intent {
+/** Rule-based search intent. Brand first, then local, then question words, buy, compare, learn, then the site's own product words. */
+export function intentOf(query: string, terms: string[] = [], vocab?: Set<string>): Intent {
   const q = query.toLowerCase();
   if (terms.length && isBranded(q, terms)) return "brand";
+  if (LOCAL.test(q)) return "local";
+  if (QUESTION.test(q) || q.trim().endsWith("?")) return "learn";
   if (BUY.test(q)) return "buy";
   if (COMPARE.test(q)) return "compare";
   if (LEARN.test(q)) return "learn";
+  if (vocab?.size && contentWords(q).some((w) => vocab.has(w))) return "product";
   return "other";
 }
-export const intentMix = (cur: DimRow[], prev: DimRow[], terms: string[]) => splitBy(cur, prev, INTENTS.map((i) => ({ key: i.key, label: i.label })), (q) => intentOf(q, terms));
+export const intentMix = (cur: DimRow[], prev: DimRow[], terms: string[], vocab?: Set<string>) => splitBy(cur, prev, INTENTS.map((i) => ({ key: i.key, label: i.label })), (q) => intentOf(q, terms, vocab));
 
 // ─── Click-through by position ──────────────────────────
 export type CtrPoint = { position: number; clicks: number; impressions: number; ctr: number; expected: number; keywords: number };
@@ -161,15 +201,39 @@ export function topPages(pages: DimRow[], prevPages: DimRow[], pq: PageQueryRow[
 }
 
 // ─── Cannibalization ────────────────────────────────────
-export type Cannibal = { query: string; impressions: number; clicks: number; pages: { page: string; impressions: number; clicks: number; position: number; share: number }[] };
+/** What kind of page a URL is, from its path. Used to tell "same job" overlaps (merge) from "different jobs" (sharpen). */
+export type PageKind = "home" | "article" | "product" | "category" | "page";
+export function pageKind(url: string): PageKind {
+  let path = url;
+  try { path = new URL(url).pathname; } catch { /* already a path */ }
+  path = path.toLowerCase().replace(/\/+$/, "");
+  if (!path || path === "/") return "home";
+  if (/\/(blog|news|articles?|guides?|posts?|insights|resources|learn)(\/|$)|\/\d{4}\/\d{2}\//.test(path)) return "article";
+  if (/\/(products?|p|shop|item|buy)\//.test(path)) return "product";
+  if (/\/(category|categories|collections?|c)\/|\/(product-category|shop)$/.test(path)) return "category";
+  return "page";
+}
+const KIND_NAME: Record<PageKind, string> = { home: "home page", article: "article", product: "product page", category: "category page", page: "service or info page" };
+const aKind = (k: PageKind) => k === "home" ? "the home page" : `${/^[aeiou]/.test(KIND_NAME[k]) ? "an" : "a"} ${KIND_NAME[k]}`;
+
+/** fine = Google has a clear favourite (or a brand search): nothing to do. merge = same kind of page, real harm. sharpen = different jobs, real harm. */
+export type OverlapAction = "fine" | "merge" | "sharpen";
+export type Cannibal = {
+  query: string; impressions: number; clicks: number;
+  pages: { page: string; impressions: number; clicks: number; position: number; share: number }[];
+  action: OverlapAction; reason: string; harm: string[];
+};
+const shortPath = (u: string) => { try { return new URL(u).pathname || "/"; } catch { return u; } };
 /**
- * Searches where two or more of the site's pages each take a real share of Google's impressions, so they compete with each other.
- * A page counts when it has at least `minShare` of the query's impressions and ranks in the top 30.
+ * Searches where two or more of the site's pages each take a real share of Google's impressions (10%+, top 30).
+ * More than one page is not a problem on its own (Google's Mueller: not "just because it's more than 1"): an overlap needs
+ * action only when it shows harm — no page on page one, Google switching which page it shows, or a split with no clear main page.
+ * Then: same kind of page → merge into the stronger one; different kinds (article vs product) → sharpen each page's focus.
  */
-export function cannibalization(pq: PageQueryRow[], o: { minImpressions?: number; minShare?: number; limit?: number } = {}): Cannibal[] {
-  const minImpressions = o.minImpressions ?? 50, minShare = o.minShare ?? 0.1, limit = o.limit ?? 30;
-  const by = new Map<string, PageQueryRow[]>();
-  for (const r of pq) { const l = by.get(r.query) ?? []; l.push(r); by.set(r.query, l); }
+export function cannibalization(pq: PageQueryRow[], o: { minImpressions?: number; minShare?: number; limit?: number; brand?: string[]; prev?: PageQueryRow[] } = {}): Cannibal[] {
+  const minImpressions = o.minImpressions ?? 50, minShare = o.minShare ?? 0.1, limit = o.limit ?? 30, brand = o.brand ?? [];
+  const group = (rows: PageQueryRow[]) => { const m = new Map<string, PageQueryRow[]>(); for (const r of rows) m.set(r.query, [...(m.get(r.query) ?? []), r]); return m; };
+  const by = group(pq), prevBy = group(o.prev ?? []);
   const out: Cannibal[] = [];
   for (const [query, rows] of by) {
     const impressions = rows.reduce((a, r) => a + r.impressions, 0);
@@ -177,9 +241,27 @@ export function cannibalization(pq: PageQueryRow[], o: { minImpressions?: number
     const pages = rows.filter((r) => r.position <= 30 && r.impressions / impressions >= minShare)
       .sort((a, b) => b.impressions - a.impressions)
       .map((r) => ({ page: r.page, impressions: r.impressions, clicks: r.clicks, position: r1(r.position), share: r2(r.impressions / impressions) }));
-    if (pages.length >= 2) out.push({ query, impressions, clicks: rows.reduce((a, r) => a + r.clicks, 0), pages });
+    if (pages.length < 2) continue;
+    const clicks = rows.reduce((a, r) => a + r.clicks, 0), top = pages[0], best = Math.min(...pages.map((p) => p.position));
+    const prevTop = (prevBy.get(query) ?? []).sort((a, b) => b.impressions - a.impressions)[0];
+    const harm: string[] = [];
+    if (best > 10) harm.push("None of these pages is on Google's first page.");
+    if (prevTop && prevTop.impressions >= 20 && shortPath(prevTop.page) !== shortPath(top.page) && pages.some((p) => shortPath(p.page) === shortPath(prevTop.page)))
+      harm.push(`Google switched the page it shows most (was ${shortPath(prevTop.page)}).`);
+    const clear = best <= 3 && (top.share >= 0.7 || (clicks >= 5 && top.clicks / clicks >= 0.8));
+    if (top.share < 0.6 && best > 3) harm.push("Impressions are split with no clear main page.");
+    let action: OverlapAction, reason: string;
+    if (isBranded(query, brand)) { action = "fine"; reason = "Brand search: several of your pages showing is normal."; harm.length = 0; }
+    else if (!harm.length || (clear && !harm.some((h) => h.startsWith("Google switched")))) { action = "fine"; reason = "Google has a clear favourite page; nothing to do."; harm.length = 0; }
+    else {
+      const [k1, k2] = [pageKind(top.page), pageKind(pages[1].page)];
+      if (k1 === k2 && k1 !== "home") { action = "merge"; reason = `Both are ${KIND_NAME[k1]}s for the same search. Combine the useful parts into ${shortPath(top.page)}, then redirect ${shortPath(pages[1].page)} to it.`; }
+      else { action = "sharpen"; reason = `These pages do different jobs: ${shortPath(top.page)} is ${aKind(k1)}, ${shortPath(pages[1].page)} is ${aKind(k2)}. Keep both: make each clearly about its own search, and link ${shortPath(pages[1].page)} to ${shortPath(top.page)} with this search as the link text.`; }
+    }
+    out.push({ query, impressions, clicks, pages, action, reason, harm });
   }
-  return out.sort((a, b) => b.impressions - a.impressions).slice(0, limit);
+  // Searches that need action first, then by impressions.
+  return out.sort((a, b) => Number(a.action === "fine") - Number(b.action === "fine") || b.impressions - a.impressions).slice(0, limit);
 }
 
 // ─── Traffic value ──────────────────────────────────────

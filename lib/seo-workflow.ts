@@ -11,6 +11,7 @@ export type SeoStage = { key: SeoStageKey; label: string; text: string; tools: S
 export const SEO_STAGES: SeoStage[] = [
   { key: "check", label: "Check", text: "How the site is doing in Google, and what to target next: clicks, keyword research, rankings, competitors and which pages are indexed.", tools: [
     { slug: "performance", label: "Search performance" },
+    { slug: "search-data", label: "Search data" },
     { slug: "keywords", label: "Keyword research" },
     { slug: "insights", label: "Keyword insights" },
     { slug: "rankings", label: "Rankings" },

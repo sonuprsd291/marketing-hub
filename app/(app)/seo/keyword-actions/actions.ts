@@ -1,9 +1,10 @@
 "use server";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { db, clients, contentIdeas, keywordVolumes, keywordResearch } from "@/lib/db";
+import { db, clients, contentIdeas, keywordResearch } from "@/lib/db";
+import { saveVolumes } from "@/lib/keyword-data";
 import { requirePermission } from "@/lib/auth";
 import { cleanGroup, parseKeywords } from "@/lib/rank-math";
 import { addKeywords, MAX_KEYWORDS } from "@/lib/rank-tracker";
@@ -71,11 +72,8 @@ export async function rebuildPlan(fd: FormData) {
 async function track(c: typeof clients.$inferSelect, rid: string, keywords: string[], group: string | null) {
   const r = await getResearch(c.id, rid);
   const ideas = new Map((r?.ideas ?? []).map((i) => [i.keyword, i]));
-  const vols = keywords.flatMap((k) => ideas.has(k) ? [{ clientId: c.id, ...ideas.get(k)!, updatedAt: new Date() }] : []);
-  if (vols.length) await db.insert(keywordVolumes).values(vols).onConflictDoUpdate({
-    target: [keywordVolumes.clientId, keywordVolumes.keyword],
-    set: { searches: sql`excluded.searches`, competition: sql`excluded.competition`, competitionIndex: sql`excluded.competition_index`, lowBid: sql`excluded.low_bid`, highBid: sql`excluded.high_bid`, trend: sql`excluded.trend`, updatedAt: sql`excluded.updated_at` },
-  });
+  const vols = keywords.flatMap((k) => ideas.has(k) ? [ideas.get(k)!] : []);
+  if (vols.length) await saveVolumes(c.id, vols, "keyword_research");
   return addKeywords(c, keywords.map((keyword) => ({ keyword, group })));
 }
 

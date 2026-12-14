@@ -18,14 +18,51 @@ export function keywordIn(text: string, keyword: string) {
   return !!k && ` ${norm(text)} `.includes(` ${k} `);
 }
 
+const STOP = new Set(["the", "and", "for", "with", "near", "from", "your", "what", "how", "are", "can", "best"]);
+const stem = (w: string) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w);
+
+/**
+ * The title targets the keyword: the exact phrase, or every meaningful word of it in any order (plurals allowed).
+ * Forcing the exact phrase everywhere reads as keyword stuffing and makes Google more likely to rewrite the title.
+ */
+export function keywordFits(text: string, keyword: string) {
+  if (keywordIn(text, keyword)) return true;
+  const words = norm(keyword).split(" ").filter((w) => w.length >= 3 && !STOP.has(w));
+  if (!words.length) return false;
+  const have = new Set(norm(text).split(" ").map(stem));
+  return words.every((w) => have.has(stem(w)));
+}
+
 export type SnippetVariant = { title: string; description: string };
 
-/** Variants whose title or description lack the target keyword, with what is missing. */
+/** Variants whose title does not target the keyword. The description is free: it only needs to read well. */
 export function missingKeyword(variants: SnippetVariant[], keyword: string) {
-  return variants.flatMap((v, i) => {
-    const missing = [!keywordIn(v.title, keyword) && "title", !keywordIn(v.description, keyword) && "description"].filter(Boolean) as string[];
-    return missing.length ? [{ index: i, missing }] : [];
-  });
+  return variants.flatMap((v, i) => (keywordFits(v.title, keyword) ? [] : [{ index: i, missing: ["title"] }]));
+}
+
+/** A target keyword for an automatic rewrite needs real demand on this page. */
+export const TARGET_MIN_IMPRESSIONS = 20;
+/**
+ * The search this page should own: not a brand search, not owned by another page.
+ * A client's target keyword (main first) wins when the page shows for it at all; otherwise the most-seen search with enough impressions.
+ */
+export function pickTarget(options: KeywordOption[], branded: (query: string) => boolean = () => false, level: (query: string) => "main" | "tracked" | null = () => null) {
+  const ok = options.filter((o) => !o.elsewhere && !branded(o.query));
+  const target = ok.find((o) => level(o.query) === "main" && o.impressions > 0) ?? ok.find((o) => level(o.query) === "tracked" && o.impressions > 0);
+  return (target ?? ok.find((o) => o.impressions >= TARGET_MIN_IMPRESSIONS))?.query ?? null;
+}
+
+/** Days a page's title and description are left alone after any change from any tool: Google takes weeks to show it, and the result needs 28 days to read. */
+export const TITLE_COOLDOWN_DAYS = 90;
+/** Issues that are only about length. Not worth risking a page that already earns clicks. */
+export const LENGTH_ONLY_KINDS = ["title_long", "title_short", "meta_long"];
+export const LENGTH_ONLY_MIN_CLICKS = 10;
+/** Why an automatic title/description change should not be drafted for this page now, or null when it may. */
+export function titleChangeBlock(kind: string, p: { recentlyChanged: boolean; clicks: number }): string | null {
+  if (kind === "missing_title" || kind === "missing_meta") return null; // a missing title or description is always worth fixing
+  if (p.recentlyChanged) return `The title or description changed in the last ${TITLE_COOLDOWN_DAYS} days. Leave it until the result can be measured.`;
+  if (LENGTH_ONLY_KINDS.includes(kind) && p.clicks >= LENGTH_ONLY_MIN_CLICKS) return `This page already gets ${p.clicks} clicks a month from Google. Rewriting it for length alone could cost them; use the title rewriter only if its click rate is low.`;
+  return null;
 }
 
 export type QueryRow = { query: string; page: string; impressions: number; position: number; clicks?: number };

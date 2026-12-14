@@ -10,7 +10,7 @@ import type { Range } from "./dates";
 export type SeoWorkItem = { page: string; what: string; before: string; after: string };
 export type SeoWork = {
   verified: number; inProgress: number; items: SeoWorkItem[];
-  results: { pages: number; clicks: number; improved: number; worse: number };
+  results: { pages: number; compared: number; clicks: number; improved: number; worse: number; unclear: number };
   health: { now: number; before: number; fixed: number; open: number };
   bing?: { cur: Totals; prev: Totals };
 };

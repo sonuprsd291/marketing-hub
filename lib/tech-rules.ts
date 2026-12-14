@@ -55,7 +55,7 @@ export function extract(html: string) {
   const title = dec(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1] ?? "");
   const metas = [...head.matchAll(/<meta\b[^>]*>/gi)].map((m) => m[0]);
   const meta = (name: string) => { const t = metas.find((m) => attr(m, "name")?.toLowerCase() === name); return t ? dec(attr(t, "content") ?? "") : ""; };
-  const canonical = (() => { const l = [...head.matchAll(/<link\b[^>]*>/gi)].map((m) => m[0]).find((t) => attr(t, "rel")?.toLowerCase().split(/\s+/).includes("canonical")); return l ? attr(l, "href") ?? "" : ""; })();
+  const canonical = (() => { const l = [...head.matchAll(/<link\b[^>]*>/gi)].map((m) => m[0]).find((t) => attr(t, "rel")?.toLowerCase().split(/\s+/).includes("canonical")); return l ? dec(attr(l, "href") ?? "") : ""; })();
   const imgs = [...html.matchAll(/<img\b[^>]*>/gi)].map((m) => m[0]);
   return {
     title, description: meta("description"), robots: meta("robots").toLowerCase(), canonical,
@@ -63,15 +63,63 @@ export function extract(html: string) {
     imagesTotal: imgs.length, imagesNoAlt: imgs.filter(noAlt).length,
     noAltSrcs: [...new Set(imgs.filter(noAlt).map((t) => imageKey(attr(t, "data-src") || attr(t, "src") || "")).filter(Boolean))],
     words: mainText(html).split(/\s+/).filter(Boolean).length,
-    mixed: /\b(?:src|href)\s*=\s*["']http:\/\/(?!schemas\.|www\.w3\.org)/i.test(html),
+    mixed: insecureResources(html).length > 0,
+    appShell: appShell(html),
   };
 }
 
-const sameUrl = (a: string, b: string) => { try { const x = new URL(a), y = new URL(b); return x.host.replace(/^www\./, "") === y.host.replace(/^www\./, "") && x.pathname.replace(/\/$/, "") === y.pathname.replace(/\/$/, ""); } catch { return false; } };
+/**
+ * http:// files an HTTPS page loads (images, scripts, styles, frames, media). Plain links to http:// sites are not
+ * mixed content: browsers only block or warn about resources the page itself loads.
+ */
+export function insecureResources(html: string): string[] {
+  const out = new Set<string>();
+  for (const m of html.matchAll(/<(img|script|iframe|audio|video|source|embed|track)\b[^>]*>/gi)) { const v = attr(m[0], "src"); if (v && /^http:\/\//i.test(v.trim())) out.add(v.trim()); }
+  for (const m of html.matchAll(/<link\b[^>]*>/gi)) { const rel = attr(m[0], "rel")?.toLowerCase() ?? "", v = attr(m[0], "href"); if (v && /^http:\/\//i.test(v.trim()) && /\b(stylesheet|preload|icon|modulepreload)\b/.test(rel)) out.add(v.trim()); }
+  return [...out];
+}
+
+/** A JavaScript app shell: the HTML is an empty mount point and scripts build the page in the browser. */
+export const appShell = (html: string) =>
+  /<div[^>]+id\s*=\s*["'](root|app|__next|__nuxt|___gatsby|svelte)["'][^>]*>\s*<\/div>/i.test(html) || /<noscript>[^<]*(enable|turn on)[^<]*javascript/i.test(html) || /<(app-root|ion-app)\b/i.test(html);
+
+/**
+ * The page's canonical tag, judged the way Google uses it: a strong hint, weighed with redirects, links and sitemaps.
+ * A self-canonical only helps on the clean address (no query, no redirect); one pointing elsewhere is often deliberate.
+ * detail.selfOk = setting it to this page's own address is safe to propose.
+ */
+export function canonicalFinding(url: string, finalUrl: string, hops: number, canonical: string, noindex: boolean): Found | null {
+  let clean = false;
+  try { const u = new URL(url); clean = hops === 0 && !u.search && !u.hash; } catch { clean = false; }
+  if (!canonical) return noindex ? null : { kind: "missing_canonical", severity: "low", title: "No canonical tag", detail: { selfOk: clean } };
+  let c: URL, page: URL;
+  try { page = new URL(finalUrl); c = new URL(canonical, page); } catch { return { kind: "canonical_invalid", severity: "medium", title: "Canonical tag is not a valid address", detail: { canonical, selfOk: clean && !noindex } }; }
+  const host = (h: string) => h.replace(/^www\./, "").toLowerCase();
+  if (host(c.host) !== host(page.host)) return { kind: "canonical_other_site", severity: "high", title: `Canonical points to another website (${c.host})`, detail: { canonical: c.toString(), selfOk: clean && !noindex } };
+  if (!sameUrl(c.toString(), page.toString())) return { kind: "canonical_mismatch", severity: "medium", title: `Canonical points to another page on this site (${c.pathname})`, detail: { canonical: c.toString() } };
+  if (page.protocol === "https:" && c.protocol === "http:") return { kind: "canonical_insecure", severity: "medium", title: "Canonical points to the http:// version of this page", detail: { canonical: c.toString(), selfOk: true } };
+  return null;
+}
+
+/** Same address for canonical purposes: same protocol, host (www or not) and path (trailing slash ignored). */
+export const sameCanonical = (a: string, b: string) => { try { return new URL(a).protocol === new URL(b).protocol && sameUrl(a, b); } catch { return false; } };
+
+const sameUrl = (a: string, b: string) => { try { const y = new URL(b), x = new URL(a, y); return x.host.replace(/^www\./, "") === y.host.replace(/^www\./, "") && x.pathname.replace(/\/$/, "") === y.pathname.replace(/\/$/, ""); } catch { return false; } };
+
+/** 404 and 410 mean the page is gone; only those may be redirected. */
+export const isGoneStatus = (status: unknown) => status === 404 || status === 410;
+/** A broken-page issue that may become a 301 draft: the page must be gone, not just down. */
+export function redirectableIssue(kind: string, detail: Record<string, unknown> | null | undefined) {
+  if (kind === "http_error") return isGoneStatus(detail?.status);
+  if (kind === "bing_crawl_issue") return isGoneStatus(detail?.httpCode);
+  return false;
+}
 
 export function analyzePage(p: PageFacts): Found[] {
   const out: Found[] = [];
-  if (p.status >= 400 || p.status === 0) return [{ kind: "http_error", severity: "high", title: p.status ? `Page returns HTTP ${p.status}` : "Page could not be reached", detail: { status: p.status } }];
+  if (isGoneStatus(p.status)) return [{ kind: "http_error", severity: "high", title: `Page returns HTTP ${p.status} (not found)`, detail: { status: p.status } }];
+  // Timeouts, 5xx and access errors are temporary to Google: fix the server, never redirect the page away.
+  if (p.status >= 400 || p.status === 0) return [{ kind: "server_error", severity: "high", title: p.status ? `Page returns HTTP ${p.status}` : "Page could not be reached (timeout or connection error)", detail: { status: p.status } }];
   if (p.hops > 1) out.push({ kind: "redirect_chain", severity: "medium", title: `Redirect chain (${p.hops} hops)`, detail: { hops: p.hops, finalUrl: p.finalUrl } });
   else if (p.hops === 1) out.push({ kind: "redirect_in_sitemap", severity: "low", title: "Sitemap lists a URL that redirects", detail: { finalUrl: p.finalUrl } });
   if (!/html/i.test(p.html.slice(0, 2000)) && !/<head|<body/i.test(p.html.slice(0, 5000))) return out;
@@ -84,11 +132,14 @@ export function analyzePage(p: PageFacts): Found[] {
   else if (e.description.length > 165) out.push({ kind: "meta_long", severity: "low", title: `Meta description too long (${e.description.length} characters)`, detail: { description: e.description } });
   if (!e.h1.length) out.push({ kind: "missing_h1", severity: "medium", title: "Missing H1 heading" });
   else if (e.h1.length > 1) out.push({ kind: "multiple_h1", severity: "low", title: `${e.h1.length} H1 headings on one page`, detail: { h1: e.h1.slice(0, 4) } });
-  if (!e.canonical) out.push({ kind: "missing_canonical", severity: "low", title: "No canonical tag" });
-  else if (!sameUrl(e.canonical, p.finalUrl || p.url)) out.push({ kind: "canonical_mismatch", severity: "medium", title: "Canonical points to a different URL", detail: { canonical: e.canonical } });
+  const canon = canonicalFinding(p.url, p.finalUrl || p.url, p.hops, e.canonical, Boolean(p.headerNoindex || /noindex/.test(e.robots)));
+  if (canon) out.push(canon);
   if (e.imagesNoAlt > 0) out.push({ kind: "images_no_alt", severity: "low", title: `${e.imagesNoAlt} of ${e.imagesTotal} images have no alt text`, detail: { missing: e.imagesNoAlt, total: e.imagesTotal } });
-  if (e.words < 200) out.push({ kind: "thin_content", severity: e.words < 50 ? "high" : "medium", title: e.words < 50 ? `Page is almost empty (${e.words} words)` : `Thin content (${e.words} words)`, detail: { words: e.words } });
-  if (p.url.startsWith("https://") && e.mixed) out.push({ kind: "mixed_content", severity: "medium", title: "HTTPS page loads insecure (http://) resources" });
+  // Word count is not a ranking factor; only a page with almost no text is worth a look (it may be broken or rendered by JavaScript).
+  // An app shell has its text added by JavaScript: Google can usually render it, so it is not thin; check what Google sees instead.
+  if (e.words < 50 && e.appShell) out.push({ kind: "js_rendered", severity: "medium", title: "Page text is added by JavaScript (almost none in the HTML)", detail: { words: e.words } });
+  else if (e.words < 50) out.push({ kind: "thin_content", severity: "high", title: `Page is almost empty (${e.words} words)`, detail: { words: e.words } });
+  if (p.url.startsWith("https://") && e.mixed) { const files = insecureResources(p.html); out.push({ kind: "mixed_content", severity: "medium", title: `HTTPS page loads ${files.length} insecure (http://) file${files.length === 1 ? "" : "s"}`, detail: { files: files.slice(0, 10) } }); }
   return out;
 }
 
@@ -103,10 +154,17 @@ export function duplicates(pages: { url: string; title: string; description: str
   return out;
 }
 
-export function robotsIssues(robots: string | null, sitemapFound: boolean, https: boolean): Found[] {
+/**
+ * robots.txt as Google reads it: 4xx (except 429) = no rules, crawl everything (fine); 5xx or 429 = Google stops crawling
+ * the WHOLE site for 12 hours, then falls back on its last copy for up to 30 days. 0 = no answer (treated like 5xx).
+ */
+export const robotsOutage = (status: number | null | undefined) => status === 0 || status === 429 || (typeof status === "number" && status >= 500);
+
+export function robotsIssues(robots: string | null, sitemapFound: boolean, https: boolean, status: number | null = robots === null ? 404 : 200): Found[] {
   const out: Found[] = [];
   if (!https) out.push({ kind: "not_https", severity: "high", title: "Website is not served over HTTPS" });
-  if (robots === null) out.push({ kind: "robots_missing", severity: "medium", title: "robots.txt is missing" });
+  if (robotsOutage(status)) out.push({ kind: "robots_server_error", severity: "high", title: status ? `robots.txt returns HTTP ${status}: Google pauses crawling the whole site` : "robots.txt does not answer: Google pauses crawling the whole site", detail: { status } });
+  else if (robots === null) out.push({ kind: "robots_missing", severity: "low", title: "No robots.txt (Google crawls everything)", detail: { status } });
   else if (/user-agent:\s*\*[\s\S]*?disallow:\s*\/\s*$/im.test(robots.split(/\n\s*\n/).find((b) => /user-agent:\s*\*/i.test(b)) ?? "")) out.push({ kind: "robots_blocks_all", severity: "high", title: "robots.txt blocks the whole site for all crawlers" });
   if (!sitemapFound) out.push({ kind: "sitemap_missing", severity: "high", title: "No XML sitemap found" });
   return out;
@@ -114,6 +172,7 @@ export function robotsIssues(robots: string | null, sitemapFound: boolean, https
 
 export const KIND_ADVICE: Record<string, string> = {
   http_error: "Restore the page or 301-redirect it to the closest relevant page; remove it from the sitemap and internal links.",
+  server_error: "Fix the server or hosting problem. Do not redirect: Google treats timeouts and 5xx errors as temporary, and a 301 would move the page's rankings away for good.",
   redirect_chain: "Point the original URL straight to the final URL with one 301 and update internal links.",
   redirect_in_sitemap: "List only final, indexable URLs in the sitemap.",
   noindex: "Remove the noindex directive if the page should rank.",
@@ -124,28 +183,61 @@ export const KIND_ADVICE: Record<string, string> = {
   meta_long: "Shorten the meta description to under 155 characters.",
   missing_h1: "Add one H1 that states the page topic.",
   multiple_h1: "Keep one H1 and turn the others into H2s.",
-  missing_canonical: "Add a self-referencing canonical tag.",
-  canonical_mismatch: "Make the canonical point to this page unless it is deliberately a duplicate.",
+  missing_canonical: "Low priority. Google picks a canonical on its own; a self-referencing tag on the clean address is tidy but rarely changes rankings.",
+  canonical_mismatch: "Often deliberate (product variants, print or filtered versions). Check: if this page should rank on its own, point the canonical at itself; if it is a copy, leave it.",
+  canonical_other_site: "Usually a mistake: a staging, old or copied domain. Point it at this page unless the content really belongs to that other site.",
+  canonical_insecure: "Point the canonical at the https:// address of this page.",
+  canonical_invalid: "Fix the canonical tag so it holds this page's full https:// address.",
+  gsc_canonical_differs: "Google ignored the declared canonical. Check for near-duplicate pages, internal links and sitemap entries that point at the address Google chose, and make them agree.",
   images_no_alt: "Add short descriptive alt text to meaningful images.",
   theme_images_no_alt: "These images come from the theme (header, footer, sidebar or related-post blocks) and appear on many pages. Set their alt text once: in WordPress, Media Library → open the image → Alternative Text (theme logos: Appearance → Customize → Site Identity); on Shopify, the theme editor or Files. One change fixes every page.",
-  thin_content: "Expand the page to fully answer the topic, or merge/noindex it.",
-  mixed_content: "Change http:// resources to https://.",
+  thin_content: "Check the page shows its text without JavaScript. If it really has almost nothing, add what buyers need to know, or merge it into a related page.",
+  mixed_content: "Load the listed files over https:// (or from your own site). Links to other http:// sites are fine.",
   duplicate_title: "Give each page a unique title.",
   duplicate_meta: "Give each page a unique meta description.",
   broken_images: "The image files are gone (deleted or moved). On WordPress, use Replace missing images to upload a new picture once and put it back everywhere; or restore the files from a backup.",
-  robots_missing: "Add a robots.txt that allows crawling and lists the sitemap.",
+  robots_missing: "Optional: Google treats a missing robots.txt as \"crawl everything\". Add one only to list the sitemap or keep crawlers out of admin and search pages.",
+  robots_server_error: "Urgent: fix the server so /robots.txt returns 200 (or 404 if you have none). While it errors, Google stops crawling the whole site.",
+  js_rendered: "Google can usually render JavaScript, but check: Search Console → URL Inspection → View crawled page. If the text is missing there, render the main content on the server.",
   robots_blocks_all: "Remove 'Disallow: /' for all crawlers.",
   sitemap_missing: "Generate an XML sitemap and submit it to Google and Bing.",
   not_https: "Install an SSL certificate and redirect all HTTP URLs to HTTPS.",
 };
 
 export const KIND_LABEL: Record<string, string> = {
-  http_error: "Pages returning errors (404 / 5xx)", redirect_chain: "Redirect chains", redirect_in_sitemap: "Sitemap lists URLs that redirect",
+  http_error: "Pages not found (404 / 410)", server_error: "Pages down or erroring (5xx / timeouts)", redirect_chain: "Redirect chains", redirect_in_sitemap: "Sitemap lists URLs that redirect",
   noindex: "Pages blocked from search (noindex)", missing_title: "Missing title tag", title_long: "Title too long", title_short: "Title too short",
   missing_meta: "Missing meta description", meta_long: "Meta description too long", missing_h1: "Missing H1 heading", multiple_h1: "More than one H1 heading",
-  missing_canonical: "No canonical tag", canonical_mismatch: "Canonical points to a different URL", images_no_alt: "Images without alt text", theme_images_no_alt: "Theme images without alt text (on every page)",
-  thin_content: "Thin content (under 200 words)", mixed_content: "Insecure (http) resources on HTTPS pages", duplicate_title: "Duplicate titles",
-  broken_images: "Missing images (file not found)", duplicate_meta: "Duplicate meta descriptions", robots_missing: "robots.txt missing", robots_blocks_all: "robots.txt blocks the whole site",
+  missing_canonical: "No canonical tag", canonical_mismatch: "Canonical points to another page", canonical_other_site: "Canonical points to another website", canonical_insecure: "Canonical uses http://", canonical_invalid: "Invalid canonical tag", images_no_alt: "Images without alt text", theme_images_no_alt: "Theme images without alt text (on every page)",
+  thin_content: "Pages with almost no text (under 50 words)", mixed_content: "Insecure (http) resources on HTTPS pages", duplicate_title: "Duplicate titles",
+  broken_images: "Missing images (file not found)", duplicate_meta: "Duplicate meta descriptions", robots_missing: "No robots.txt (fine)", robots_server_error: "robots.txt erroring: Google stops crawling", js_rendered: "Text added by JavaScript", robots_blocks_all: "robots.txt blocks the whole site",
   sitemap_missing: "No XML sitemap", not_https: "Site not on HTTPS", gsc_no_sitemap: "No sitemap in Search Console", gsc_sitemap_errors: "Sitemap errors in Search Console",
   gsc_not_indexed: "Google: page not indexed", gsc_canonical_differs: "Google chose a different canonical", bing_crawl_issue: "Bing crawl issues",
 };
+
+const urlKey = (u: string) => { try { const x = new URL(u); return (x.host.replace(/^www\./, "") + x.pathname.replace(/\/+$/, "")).toLowerCase(); } catch { return u; } };
+
+/**
+ * Which pages to crawl when there are more than the limit: the home page, then the pages Google shows most
+ * (Search Console impressions), then the rest of the sitemap in its own order. Sitemap order is arbitrary.
+ */
+export function crawlOrder(home: string, sitemap: string[], stats: { page: string; impressions: number }[], max: number): { urls: string[]; ranked: number } {
+  const seen = new Set<string>(), out: string[] = [];
+  const add = (u: string) => { const k = urlKey(u); if (!seen.has(k) && out.length < max) { seen.add(k); out.push(u); return true; } return false; };
+  add(home);
+  const inMap = new Map(sitemap.map((u) => [urlKey(u), u]));
+  let ranked = 0;
+  for (const s of [...stats].filter((s) => s.impressions > 0 && sameSiteHost(s.page, home)).sort((a, b) => b.impressions - a.impressions)) if (add(inMap.get(urlKey(s.page)) ?? s.page)) ranked++;
+  for (const u of sitemap) add(u);
+  return { urls: out, ranked };
+}
+
+/** Pages for Google's URL Inspection (quota 2,000 a day per site): home, then pages with problems and traffic, then top pages. */
+export function inspectOrder(home: string, stats: { page: string; impressions: number }[], flagged: string[], limit: number): string[] {
+  const imp = new Map(stats.map((s) => [urlKey(s.page), s.impressions]));
+  const byImp = (a: string, b: string) => (imp.get(urlKey(b)) ?? 0) - (imp.get(urlKey(a)) ?? 0);
+  const top = [...stats].filter((s) => s.impressions > 0).sort((a, b) => b.impressions - a.impressions).map((s) => s.page);
+  const seen = new Set<string>(), out: string[] = [];
+  for (const u of [home, ...[...flagged].sort(byImp), ...top]) { const k = urlKey(u); if (u.startsWith("http") && !seen.has(k) && out.length < limit) { seen.add(k); out.push(u); } }
+  return out;
+}

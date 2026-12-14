@@ -18,6 +18,7 @@ import { refreshCandidates, pageEvidence } from "@/lib/refresh-candidates";
 import { buildGmbDraft, buildRefreshDraft } from "@/lib/content-drafts";
 import { analysePage, savedPageAnalysis, withAnalysis } from "@/lib/page-analysis";
 import { editorialError } from "@/lib/editorial-policy";
+import { isGoogleReviewUrl } from "@/lib/review-rules";
 const channelSchema=z.enum(["seo","paid","social"]);
 const field=(fd:FormData,key:string)=>String(fd.get(key)??"").trim();
 async function context(fd:FormData) {
@@ -99,7 +100,7 @@ export async function channelIdeaToSocial(fd:FormData) {
 export async function saveGmbProfile(fd:FormData) {
   await requirePermission("manage_clients");
   let message:{ok?:string;error?:string};
-  try {const {c}=await context(fd);const profile=z.object({name:z.string().min(1).max(180),url:z.url().refine(v=>new URL(v).protocol==="https:"),address:z.string().max(1000),phone:z.string().max(80),category:z.string().max(180)}).parse({name:field(fd,"name"),url:field(fd,"profileUrl"),address:field(fd,"address"),phone:field(fd,"phone"),category:field(fd,"category")});await setSetting(`gmb_profile:${c.id}`,JSON.stringify(profile));message={ok:"Profile reference saved. Live Google Business Profile data is not connected."};}catch(error){message={error:errorText(error)};}
+  try {const {c}=await context(fd);const profile=z.object({name:z.string().min(1).max(180),url:z.url().refine(v=>new URL(v).protocol==="https:"),address:z.string().max(1000),phone:z.string().max(80),category:z.string().max(180),reviewUrl:z.string().max(500).refine(v=>!v||isGoogleReviewUrl(v),"The review link must be an https Google link (g.page, google.com or maps.app.goo.gl).")}).parse({name:field(fd,"name"),url:field(fd,"profileUrl"),address:field(fd,"address"),phone:field(fd,"phone"),category:field(fd,"category"),reviewUrl:field(fd,"reviewUrl")});await setSetting(`gmb_profile:${c.id}`,JSON.stringify(profile));message={ok:"Profile reference saved. Live Google Business Profile data is not connected."};}catch(error){message={error:errorText(error)};}
   finish(fd,message);
 }
 

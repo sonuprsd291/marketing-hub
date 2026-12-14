@@ -2,7 +2,7 @@
 /**
  * Plugin Name: DBS SEO Connector
  * Description: Lets DBS Marketing Hub apply approved on-page SEO fixes (titles, meta descriptions, H1s, image alt text, canonical, indexing, schema, social tags and 301 redirects). Works with Yoast SEO, Rank Math and SEOPress, or on its own.
- * Version: 1.6.0
+ * Version: 1.6.1
  * Requires at least: 5.9
  * Requires PHP: 7.4
  * Author: Marketing With DBS
@@ -11,7 +11,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('DBS_SEO_VERSION', '1.6.0');
+define('DBS_SEO_VERSION', '1.6.1');
 // Where updates come from, and the public key every update must be signed with. Both are filled in by
 // DBS Marketing Hub when the plugin is downloaded. Without them the plugin never updates itself.
 define('DBS_SEO_UPDATE_URL', '');
@@ -919,7 +919,8 @@ add_action('rest_api_init', function () {
 
 add_action('template_redirect', function () {
 	$all = dbs_seo_redirects();
-	if (!$all || is_admin()) return;
+	// Only redirect addresses that no longer exist, so a live page is never sent away by a stored redirect.
+	if (!$all || is_admin() || !is_404()) return;
 	$path = dbs_seo_path('http://localhost' . (isset($_SERVER['REQUEST_URI']) ? wp_unslash($_SERVER['REQUEST_URI']) : '/'));
 	if (isset($all[$path]['to']) && dbs_seo_same_site($all[$path]['to'])) { wp_redirect($all[$path]['to'], 301, 'DBS SEO'); exit; }
 }, 0);

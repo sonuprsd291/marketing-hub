@@ -34,11 +34,13 @@ export async function dataforseoBalance(auth: DfsLogin): Promise<number> {
 
 export type SerpTask = { keyword: string; tag: string };
 /** Queues Google organic checks (standard queue, the cheapest). Returns DataForSEO's charged cost and how many tasks it accepted. */
-export async function dataforseoPostSerp(auth: DfsLogin, tasks: SerpTask[], o: { locationCode: number; languageCode: string; depth: number }) {
+export async function dataforseoPostSerp(auth: DfsLogin, tasks: SerpTask[], o: { locationCode: number; languageCode: string; depth: number; device?: "mobile" | "desktop"; locationName?: string | null }) {
+  // A client's own city ("Mumbai,Maharashtra,India") when set; otherwise the agency's country code.
+  const where = o.locationName ? { location_name: o.locationName } : { location_code: o.locationCode };
   let cost = 0, accepted = 0;
   const errors: string[] = [];
   for (let i = 0; i < tasks.length; i += 100) {
-    const r = await call<unknown>(auth, "/serp/google/organic/task_post", tasks.slice(i, i + 100).map((t) => ({ keyword: t.keyword, tag: t.tag, location_code: o.locationCode, language_code: o.languageCode, depth: o.depth, device: "desktop", priority: 1 })));
+    const r = await call<unknown>(auth, "/serp/google/organic/task_post", tasks.slice(i, i + 100).map((t) => ({ keyword: t.keyword, tag: t.tag, ...where, language_code: o.languageCode, depth: o.depth, device: o.device ?? "mobile", priority: 1 })));
     cost += Number(r.cost ?? 0);
     for (const t of r.tasks ?? []) { if (t.status_code === 20100) accepted++; else if (t.status_message) errors.push(t.status_message); }
   }

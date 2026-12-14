@@ -8,7 +8,9 @@ import { activeClients, findClient, selectedClientId, type SP } from "@/lib/quer
 import { prettyRange } from "@/lib/dates";
 import { totalsFor, totalsByClient, derived, dailySeries, toChart, emptyTotals } from "@/lib/metrics";
 import { seoForRange } from "@/lib/range-details";
-import { expectedCtr } from "@/lib/jobs/content";
+import { benchmarkCtr } from "@/lib/ctr-benchmark";
+import { targetTag, pageLevel, type TargetKeyword, type TargetLevel } from "@/lib/target-keywords-math";
+import { hiddenShare } from "@/lib/gsc-sync-math";
 import { num, pct } from "@/lib/format";
 import { PageHeader, Card, Stat, Table, Empty, Flash, Delta } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
@@ -56,7 +58,7 @@ export default async function SeoPerformancePage({ searchParams }: { searchParam
                     <td className="text-right tabular-nums">{num(t.clicks)} <Delta cur={t.clicks} prev={p.clicks} /></td>
                     <td className="text-right tabular-nums">{num(t.impressions)} <Delta cur={t.impressions} prev={p.impressions} /></td>
                     <td className="text-right tabular-nums">{pct(derived(t).ctr)}</td>
-                    <td className="text-right tabular-nums">{derived(t).position.toFixed(1)} <Delta cur={derived(t).position} prev={derived(p).position} invert /></td>
+                    <td className="text-right tabular-nums">{derived(t).position.toFixed(1)} <Delta cur={derived(t).position} prev={derived(p).position} invert places /></td>
                   </tr>
                 );
               })}
@@ -94,7 +96,7 @@ export default async function SeoPerformancePage({ searchParams }: { searchParam
             <Stat label="Clicks" value={num(t.clicks)} cur={t.clicks} prev={p.clicks} />
             <Stat label="Impressions" value={num(t.impressions)} cur={t.impressions} prev={p.impressions} />
             <Stat label="CTR" value={pct(derived(t).ctr)} cur={derived(t).ctr} prev={derived(p).ctr} />
-            <Stat label="Avg position" value={derived(t).position.toFixed(1)} cur={derived(t).position} prev={derived(p).position} invert />
+            <Stat label="Avg position" value={derived(t).position.toFixed(1)} cur={derived(t).position} prev={derived(p).position} invert places />
           </div>
 
           <Card
@@ -115,7 +117,7 @@ export default async function SeoPerformancePage({ searchParams }: { searchParam
             />
           </Card>
 
-          <Suspense fallback={<LoadingCard text="Loading search terms and pages from Search Console…" />}><GscDetail client={client} cur={cur} prev={prev} /></Suspense>
+          <Suspense fallback={<LoadingCard text="Loading search terms and pages from Search Console…" />}><GscDetail client={client} cur={cur} prev={prev} siteClicks={t.clicks} siteImpressions={t.impressions} /></Suspense>
           <Suspense fallback={<LoadingCard text="Loading Bing…" />}><BingPanel client={client} cur={cur} prev={prev} /></Suspense>
           <p className="mt-4 text-xs text-gray-400">Next step: <Link href={`/seo/technical?client=${client.id}`} className="link">fix site problems</Link> or <Link href={`/seo/opportunities?client=${client.id}`} className="link">review SEO ideas</Link>.</p>
         </>
@@ -124,7 +126,16 @@ export default async function SeoPerformancePage({ searchParams }: { searchParam
   );
 }
 
-function KwTable({ rows, hint }: { rows: { id: number; query: string; clicks: number; impressions: number; ctr: number; position: number; prevPosition: number | null }[]; hint?: string }) {
+/** Small "★ Main" / "Target" tag for the client's tracked keywords (and pages that rank for them). A longer search containing the keyword gets a lighter "variant" tag. */
+function TargetTag({ level, variant, keyword }: { level: TargetLevel; variant?: boolean; keyword?: string }) {
+  if (!level) return null;
+  const main = level === "main";
+  const text = variant ? (main ? "★ Main variant" : "Target variant") : main ? "★ Main" : "Target";
+  const tone = variant ? (main ? "border border-amber-200 text-amber-700" : "border border-blue-200 text-blue-700") : main ? "bg-amber-50 text-amber-700" : "bg-blue-50 text-blue-700";
+  return <span className={`ml-1.5 inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-medium ${tone}`} title={variant && keyword ? `Contains the ${main ? "main" : "target"} keyword “${keyword}”` : undefined}>{text}</span>;
+}
+
+function KwTable({ rows, hint, targets }: { rows: { id: number; query: string; clicks: number; impressions: number; ctr: number; position: number; prevPosition: number | null }[]; hint?: string; targets: TargetKeyword[] }) {
   if (!rows.length) return <p className="p-5 text-sm text-gray-500">Nothing here yet.</p>;
   return (
     <>
@@ -132,13 +143,13 @@ function KwTable({ rows, hint }: { rows: { id: number; query: string; clicks: nu
       <Table head={["Query", "Clicks", "Impr.", "CTR", "Pos."]} align={["left", "right", "right", "right", "right"]}>
         {rows.map((k) => (
           <tr key={k.id}>
-            <td className="max-w-xs truncate" title={k.query}>{k.query}</td>
+            <td className="min-w-[9rem] break-words" title={k.query}>{k.query}{(() => { const t = targetTag(k.query, targets); return t ? <TargetTag level={t.level} variant={t.variant} keyword={t.keyword} /> : null; })()}</td>
             <td className="text-right tabular-nums">{num(k.clicks)}</td>
             <td className="text-right tabular-nums">{num(k.impressions)}</td>
             <td className="text-right tabular-nums">{pct(k.ctr)}</td>
             <td className="whitespace-nowrap text-right tabular-nums">
               {k.position.toFixed(1)}
-              {k.prevPosition ? <span className="ml-1"><Delta cur={k.position} prev={k.prevPosition} invert /></span> : null}
+              {k.prevPosition ? <div className="text-xs"><Delta cur={k.position} prev={k.prevPosition} invert places /></div> : null}
             </td>
           </tr>
         ))}
@@ -152,29 +163,30 @@ function LoadingCard({ text }: { text: string }) {
 }
 
 /** Search Console detail tables, fetched live from Google (streams in after the rest of the page). */
-async function GscDetail({ client, cur, prev }: { client: Client; cur: Range; prev: Range }) {
+async function GscDetail({ client, cur, prev, siteClicks, siteImpressions }: { client: Client; cur: Range; prev: Range; siteClicks: number; siteImpressions: number }) {
   const detail = await seoForRange(client, cur, prev);
   if (detail?.error) return <p role="status" className="mt-6 rounded-lg bg-amber-50 p-4 text-xs text-amber-800">{detail.error}</p>;
   if (!detail?.data) return null;
   const opp = detail.data;
+  const hidden = hiddenShare({ clicks: siteClicks, impressions: siteImpressions }, opp.keywords);
   return (
     <div className="mt-6 grid gap-6 xl:grid-cols-2">
             <Card title="Quick wins — positions 4–7" padded={false}>
-              <KwTable rows={opp.quickWins} hint="Small on-page improvements can push these into the top 3." />
+              <KwTable targets={opp.targets} rows={opp.quickWins} hint="Small on-page improvements can push these into the top 3." />
             </Card>
             <Card title="Striking distance — positions 8–20" padded={false}>
-              <KwTable rows={opp.striking} hint="Page 2 terms: expand content, add internal links." />
+              <KwTable targets={opp.targets} rows={opp.striking} hint="Page 2 terms: expand content, add internal links." />
             </Card>
             <Card title="Low-CTR pages (rewrite title & meta)" padded={false} actions={<Link href={`/seo/ctr-rewriter?client=${client.id}`} className="btn btn-sm">Rewrite snippets</Link>}>
               {opp.ctrFixes.length ? (
-                <Table head={["Page", "Pos.", "Impr.", "CTR", "Expected"]} align={["left", "right", "right", "right", "right"]}>
+                <Table head={["Page", "Pos.", "Impr.", "CTR", "Usual CTR"]} align={["left", "right", "right", "right", "right"]}>
                   {opp.ctrFixes.map((r) => (
                     <tr key={r.id}>
-                      <td className="max-w-xs truncate" title={r.page}><a href={r.page} target="_blank" className="hover:text-indigo-600">{path(r.page)}</a></td>
+                      <td className="min-w-[9rem] break-all" title={r.page}><a href={r.page} target="_blank" className="hover:text-indigo-600">{path(r.page)}</a><TargetTag level={pageLevel(r.page, opp.targets)} /></td>
                       <td className="text-right tabular-nums">{r.position.toFixed(1)}</td>
                       <td className="text-right tabular-nums">{num(r.impressions)}</td>
                       <td className="text-right tabular-nums text-red-600">{pct(r.ctr)}</td>
-                      <td className="text-right tabular-nums text-gray-500">~{expectedCtr(r.position)}%</td>
+                      <td className="text-right tabular-nums text-gray-500" title="This site's own non-brand click rate at this position">{benchmarkCtr(r.position, opp.ctrCurve).toFixed(1)}%</td>
                     </tr>
                   ))}
                 </Table>
@@ -185,7 +197,7 @@ async function GscDetail({ client, cur, prev }: { client: Client; cur: Range; pr
                 <Table head={["Page", "Clicks now", "Before", "Change"]} align={["left", "right", "right", "right"]}>
                   {opp.declining.map((r) => (
                     <tr key={r.id}>
-                      <td className="max-w-xs truncate" title={r.page}><a href={r.page} target="_blank" className="hover:text-indigo-600">{path(r.page)}</a></td>
+                      <td className="min-w-[9rem] break-all" title={r.page}><a href={r.page} target="_blank" className="hover:text-indigo-600">{path(r.page)}</a><TargetTag level={pageLevel(r.page, opp.targets)} /></td>
                       <td className="text-right tabular-nums">{num(r.clicks)}</td>
                       <td className="text-right tabular-nums text-gray-500">{num(r.prevClicks)}</td>
                       <td className="text-right"><Delta cur={r.clicks} prev={r.prevClicks} /></td>
@@ -195,14 +207,15 @@ async function GscDetail({ client, cur, prev }: { client: Client; cur: Range; pr
               ) : <p className="p-5 text-sm text-gray-500">No pages are declining significantly.</p>}
             </Card>
             <Card title="Top queries · selected dates" padded={false}>
-              <KwTable rows={opp.keywords.slice().sort((a, b) => b.clicks - a.clicks).slice(0, 25)} />
+              {hidden.clicks >= 5 && <p className="px-5 pt-4 text-xs text-gray-500">{hidden.clicks}% of clicks came from searches Google does not list (hidden for privacy or too rare). Query lists and keyword tools only see the rest.</p>}
+              <KwTable targets={opp.targets} rows={opp.keywords.slice().sort((a, b) => b.clicks - a.clicks).slice(0, 25)} />
             </Card>
             <Card title="Top pages · selected dates" padded={false}>
               <Table head={["Page", "Clicks", "Impr.", "CTR", "Pos."]} align={["left", "right", "right", "right", "right"]}>
                 {opp.pages.slice().sort((a, b) => b.clicks - a.clicks).slice(0, 25).map((r) => (
                   <tr key={r.id}>
-                    <td className="max-w-xs truncate" title={r.page}>{path(r.page)}</td>
-                    <td className="text-right tabular-nums">{num(r.clicks)} <Delta cur={r.clicks} prev={r.prevClicks} /></td>
+                    <td className="min-w-[9rem] break-all" title={r.page}>{path(r.page)}<TargetTag level={pageLevel(r.page, opp.targets)} /></td>
+                    <td className="whitespace-nowrap text-right tabular-nums">{num(r.clicks)}<div className="text-xs"><Delta cur={r.clicks} prev={r.prevClicks} /></div></td>
                     <td className="text-right tabular-nums">{num(r.impressions)}</td>
                     <td className="text-right tabular-nums">{pct(r.ctr)}</td>
                     <td className="text-right tabular-nums">{r.position.toFixed(1)}</td>

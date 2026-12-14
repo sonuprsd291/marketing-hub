@@ -2,6 +2,7 @@
  * Keyword research: ideas from seed keywords or a web page, with search volume, intent and an opportunity score.
  * Pure (no server imports) so scripts/test-keyword-research.mjs can import it.
  */
+import { isLowCtr } from "./ctr-benchmark";
 import { parseVolumes, parseDfsVolumes, type PlannerMetrics, type DfsVolumeResult, type Volume } from "./keyword-data-math";
 import { normKeyword, parseKeywords } from "./rank-math";
 
@@ -330,7 +331,7 @@ export type GscStatus = "winning" | "split" | "low_ctr" | "quick_win" | "low" | 
 export const GSC_LABEL: Record<GscStatus, string> = { winning: "Winning", split: "Split across pages", low_ctr: "Low CTR", quick_win: "Quick win", low: "Ranks low", showing: "Showing", none: "Not showing" };
 export const GSC_HELP: Record<GscStatus, string> = {
   winning: "Top 3 on Google. Protect it.",
-  split: "Two or more of your pages share the impressions. Pick one page and point the others to it.",
+  split: "Two or more of your pages share the impressions and none clearly wins. If they answer the same search, combine them; if not, make each clearly about its own search.",
   low_ctr: "On page one but fewer clicks than that position should get. Rewrite the title and description.",
   quick_win: "Positions 4–20 with real impressions. A better page can reach the top 3 fastest.",
   low: "Showing beyond page two. Needs a stronger, dedicated page.",
@@ -372,16 +373,16 @@ export function gscExtraQueries(gsc: Map<string, GscInfo>, have: Set<string>, ma
 /** What Search Console says about a keyword for this site. */
 export function gscStatus(g: GscInfo | null | undefined): GscStatus {
   if (!g || !g.impressions) return "none";
-  const real = g.pages.filter((p) => p.impressions >= 10 && p.impressions >= g.impressions * 0.15);
-  if (real.length >= 2 && g.impressions >= 30) return "split";
+  // More than one page is normal; it is a "split" only when no page clearly wins (top page under 60% of impressions, or off page one).
   if (g.position <= 3) return "winning";
-  if (g.position <= 10 && g.impressions >= 50 && g.ctr < expectedCtrPct(g.position) * 0.5) return "low_ctr";
+  const real = g.pages.filter((p) => p.impressions >= 10 && p.impressions >= g.impressions * 0.15);
+  const topShare = Math.max(0, ...g.pages.map((p) => p.impressions)) / g.impressions;
+  if (real.length >= 2 && g.impressions >= 30 && (topShare < 0.6 || g.position > 10)) return "split";
+  if (isLowCtr(g)) return "low_ctr";
   if (g.position <= 20 && g.impressions >= 20) return "quick_win";
   if (g.position > 20) return "low";
   return "showing";
 }
-/** Typical click-through rate (%) by position, as in opportunity-rules. Kept here so this file has no other imports. */
-const expectedCtrPct = (p: number) => { const curve = [0, 28, 15, 11, 8, 6, 5, 4, 3.2, 2.6, 2.2]; return p <= 1 ? curve[1] : p <= 10 ? curve[Math.round(p)] : p <= 20 ? 1 : 0.5; };
 
 /** Monthly searches, or (when the keyword tool has none) a floor from Search Console impressions over the period. */
 export const searchesOrEstimate = (searches: number | null, g: GscInfo | null | undefined, days = GSC_DAYS) =>
@@ -410,7 +411,9 @@ export function clusterPage(keywords: string[], gsc: Map<string, GscInfo>): { pa
   for (const k of keywords) for (const p of gsc.get(k)?.pages ?? []) { imp.set(p.page, (imp.get(p.page) ?? 0) + p.impressions); total += p.impressions; }
   const ranked = [...imp].sort((a, b) => b[1] - a[1]);
   const split = ranked.filter(([, n]) => total && n >= total * 0.15).map(([p]) => p);
-  return { page: ranked[0] && ranked[0][1] >= total * 0.5 && ranked[0][1] >= 10 ? ranked[0][0] : null, split: split.length >= 2 ? split.slice(0, 4) : [] };
+  // A clear main page (60%+ of impressions) is not a split, even if other pages also show.
+  const clear = !!ranked[0] && ranked[0][1] >= total * 0.6;
+  return { page: ranked[0] && ranked[0][1] >= total * 0.5 && ranked[0][1] >= 10 ? ranked[0][0] : null, split: split.length >= 2 && !clear ? split.slice(0, 4) : [] };
 }
 
 // ─── Goal-oriented research ─────────────────────────────

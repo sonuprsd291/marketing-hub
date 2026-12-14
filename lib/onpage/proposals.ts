@@ -5,22 +5,28 @@ import { db, seoIssues, contentIdeas, clients } from "../db";
 import { articleToHtml } from "../article-html";
 import { readPageMarkdown } from "../page-reader";
 import { splitRefresh } from "./refresh-split";
-import { aiJson, brandContext } from "../ai";
+import { aiJson, aiVisionJson, brandContext } from "../ai";
 import { safeFetch } from "../safe-fetch";
 import { planFix, issueWithClient } from "../tech-fix";
 import { readPageSnippet } from "../ctr-automation";
 import { proposeChange } from "./changes";
 import { extractField, decode } from "./verify";
 import { parsePlan, PAGE_TYPE_LABEL, type BlocksPlan, type PageStructure } from "./blocks";
-import { imagesWithoutAlt, altWithoutAi, altFromContext } from "../alt-text";
-import { imageKey } from "../tech-rules";
+import { imagesWithoutAlt, humanAlt, altFromFilename, cleanAlt, visionReady, VISION_MAX_BYTES, type ImageInfo } from "../alt-text";
+import { imageKey, redirectableIssue } from "../tech-rules";
+import { titleGuard } from "../ctr-done";
 
 const TITLE = ["missing_title", "title_long", "title_short", "duplicate_title"];
 const META = ["missing_meta", "meta_long", "duplicate_meta"];
 const H1 = ["missing_h1", "multiple_h1"];
-const CANON = ["missing_canonical", "canonical_mismatch"];
+/** Canonicals the Hub may set to the page's own address. A canonical pointing to another page of the site is often deliberate: never proposed. */
+const CANON = ["missing_canonical", "canonical_insecure", "canonical_other_site", "canonical_invalid"];
+/** Low value or needs a person's judgement: drafted only when someone asks, never by the automatic fix queue. */
+export const NOT_AUTO = ["missing_canonical", "canonical_other_site"];
 const BROKEN = ["http_error", "bing_crawl_issue"];
 export const PROPOSABLE = [...TITLE, ...META, ...H1, ...CANON, ...BROKEN, "images_no_alt"];
+/** Whether this issue can become a draft change. Broken pages qualify only when they are really gone (404/410). */
+export const canPropose = (i: { kind: string; detail?: Record<string, unknown> | null }) => PROPOSABLE.includes(i.kind) && (!BROKEN.includes(i.kind) || redirectableIssue(i.kind, i.detail)) && (!CANON.includes(i.kind) || i.detail?.selfOk === true);
 
 const pageText = (html: string) => decode(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
 
@@ -28,10 +34,13 @@ const pageText = (html: string) => decode(html.replace(/<script[\s\S]*?<\/script
 export async function proposeFromIssue(issueId: string) {
   const { c, issue } = await issueWithClient(issueId);
   if (!PROPOSABLE.includes(issue.kind)) throw new Error("This issue needs a manual fix. Open the AI fix plan for the exact steps.");
+  if (!canPropose(issue)) throw new Error(CANON.includes(issue.kind) ? "This address has a query string, redirects or is noindex, so a self-canonical would be wrong here. Rescan, or fix it by hand." : "This page is down or erroring, not gone. Fix the server instead: a 301 would move its rankings away for good.");
   const base = { clientId: c.id, url: issue.url, source: "technical", sourceId: issue.id };
   const ids: string[] = [];
 
   if (TITLE.includes(issue.kind) || META.includes(issue.kind)) {
+    const blocked = (await titleGuard(c.id)).block(issue.kind, issue.url);
+    if (blocked) throw new Error(blocked);
     const plan = (issue.fix as { title?: string; description?: string }).title || (issue.fix as { description?: string }).description ? (issue.fix as { title?: string; description?: string }) : await planFix(c, issue);
     const value = TITLE.includes(issue.kind) ? plan.title : plan.description;
     if (!value) throw new Error("The AI plan did not suggest new text for this issue. Edit the plan or add the change by hand.");
@@ -47,33 +56,36 @@ export async function proposeFromIssue(issueId: string) {
         `${brandContext(c)}\nURL: ${issue.url}\nTitle: ${title}\nCurrent H1: ${current || "(none)"}\nPage text: ${text}`, 300));
       ids.push((await proposeChange({ ...base, field: "h1", after: h1, before: current, reason: issue.title })).id);
     } else {
-      // 1) Clues already on the page: caption, title attribute or a meaningful file name ("gable-top-carton-500ml.jpg").
-      // 2) Only images with none of those go to the AI, with their nearby heading and text. 3) No AI: use the heading they sit under.
+      // 1) What a person already wrote: caption or a real title. 2) The rest: a vision model looks at the picture itself,
+      // with the page context. 3) No model can see images: a meaningful file name, marked as a guess to check.
+      // Never the heading above it or a text-only AI guess: same words on many images reads as keyword stuffing.
       // Theme images (logo, icons…) are a separate site-wide issue: fixed once in the media library, not per page.
       const themeRow = await db.query.seoIssues.findFirst({ where: and(eq(seoIssues.clientId, c.id), eq(seoIssues.kind, "theme_images_no_alt")) });
       const theme = new Set(((themeRow?.detail as { images?: string[] } | undefined)?.images ?? []));
       const imgs = imagesWithoutAlt(html, issue.url, 40).filter((i) => !theme.has(imageKey(i.src))).slice(0, 30);
       if (!imgs.length) throw new Error("No images without alt text were found on the live page. Rescan to refresh this issue.");
       const alts = new Map<string, { alt: string; how: string }>();
-      for (const i of imgs) { const a = altWithoutAi(i); if (a) alts.set(i.src, { alt: a, how: i.caption && a === i.caption ? "from its caption" : i.title && a === i.title ? "from its title" : "from its file name" }); }
-      const unnamed = imgs.filter((i) => !alts.has(i.src));
-      if (unnamed.length) {
-        try {
-          const out = z.object({ alts: z.array(z.object({ i: z.number().int(), alt: z.string().max(125) })) }).parse(await aiJson<unknown>(
-            `Write concise, literal alt text (under 120 characters) for each image, using the heading it sits under, any nearby text and the page topic. Describe what the image most likely shows for a reader of this page. Do not start with "image of". Use "" only for clearly decorative images (icons, spacers, dividers). Never invent brands, people or claims. Output JSON {"alts":[{"i":index,"alt":"..."}]}.`,
-            `${brandContext(c)}\nPage: ${title}\nTopic text: ${text.slice(0, 600)}\nImages:\n${unnamed.map((u, i) => `${i}: file "${decodeURIComponent(new URL(u.src).pathname.split("/").pop() ?? "")}" · under heading "${u.heading}" · nearby text "${u.near.slice(0, 120)}"`).join("\n")}`, 1800));
-          for (const a of out.alts) { const u = unnamed[a.i]; if (u && a.alt.trim().length >= 3) alts.set(u.src, { alt: a.alt.trim(), how: "written from the page context" }); }
-        } catch {
-          for (const u of unnamed) { const a = altFromContext(u, title); if (a) alts.set(u.src, { alt: a, how: "from the heading it sits under (AI unavailable)" }); }
-        }
+      for (const i of imgs) { const h = humanAlt(i); if (h) alts.set(i.src, h); }
+      const rest = imgs.filter((i) => !alts.has(i.src));
+      const seen = await describeImages(c, title, issue.url, rest);
+      let decorative = 0;
+      for (const i of rest) {
+        const v = seen.get(i.src);
+        if (v === "") { decorative++; continue; }
+        if (v) { alts.set(i.src, { alt: v, how: "described by AI from the picture itself; check it matches" }); continue; }
+        const f = altFromFilename(i.src);
+        if (f) alts.set(i.src, { alt: f, how: "guessed from its file name (no AI could see the image); open the image and check it" });
       }
       for (const [src, a] of alts) {
         try { ids.push((await proposeChange({ ...base, field: "alt", after: a.alt, before: "", target: { src }, reason: `Image has no alt text. Suggested ${a.how}.` })).id); } catch { /* skip one bad image */ }
       }
-      if (!ids.length) throw new Error("No useful alt text could be written (the images look decorative).");
+      const left = imgs.length - alts.size - decorative;
+      if (!ids.length) throw new Error(decorative === imgs.length ? "These images look decorative (patterns, icons, dividers): they need no alt text." : `${left} image${left === 1 ? "" : "s"} could not be described: the AI provider cannot see images and the file names say nothing. Describe ${left === 1 ? "it" : "them"} by hand, or add a vision-capable model in Settings → AI.`);
     }
   } else if (CANON.includes(issue.kind)) {
-    ids.push((await proposeChange({ ...base, field: "canonical", after: issue.url, reason: `${issue.title}. Points the canonical at this page's own address; reject if another page is meant to be the main version.` })).id);
+    const self = issue.kind === "canonical_insecure" ? issue.url.replace(/^http:/, "https:") : issue.url;
+    const why = issue.kind === "canonical_other_site" ? "Points the canonical back at this page. Reject if the content really belongs to the other website." : issue.kind === "canonical_insecure" ? "Same page, https:// address." : "Points the canonical at this page's own clean address. Low impact: tidy, rarely a ranking change.";
+    ids.push((await proposeChange({ ...base, field: "canonical", after: self, before: String((issue.detail as { canonical?: string })?.canonical ?? ""), reason: `${issue.title}. ${why}` })).id);
   } else if (BROKEN.includes(issue.kind)) {
     const plan = (issue.fix as { redirectTo?: string }).redirectTo ? (issue.fix as { redirectTo?: string }) : await planFix(c, issue);
     if (!plan.redirectTo) throw new Error("No working page was found to redirect to. Choose one and add the redirect by hand on the Changes page.");
@@ -81,6 +93,35 @@ export async function proposeFromIssue(issueId: string) {
   }
   await db.update(seoIssues).set({ status: "awaiting_approval", fix: { ...issue.fix, proposed: { at: new Date().toISOString(), changeIds: ids } } }).where(eq(seoIssues.id, issue.id));
   return ids.length;
+}
+
+/**
+ * Looks at each image (fetched through the safe fetcher, JPEG/PNG/WebP/GIF up to 4 MB) with a vision model, 6 per call.
+ * Returns src → alt text, "" for decorative images; images it could not see are left out.
+ */
+async function describeImages(c: { name: string }, pageTitle: string, pageUrl: string, imgs: ImageInfo[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const loaded: { i: ImageInfo; data: string }[] = [];
+  for (const i of imgs.slice(0, 18)) {
+    try {
+      const res = await safeFetch(i.src, { headers: { "user-agent": "MarketingHubAudit/1.0" }, signal: AbortSignal.timeout(15000) });
+      const type = res.headers.get("content-type") ?? "", len = Number(res.headers.get("content-length") ?? 0);
+      if (!res.ok || len > VISION_MAX_BYTES) { res.body?.cancel().catch(() => {}); continue; }
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (visionReady(type, buf.length)) loaded.push({ i, data: `data:${type.split(";")[0]};base64,${buf.toString("base64")}` });
+    } catch { /* unreachable image: skipped */ }
+  }
+  for (let k = 0; k < loaded.length; k += 6) {
+    const batch = loaded.slice(k, k + 6);
+    try {
+      const got = await aiVisionJson<{ alts?: { i?: number; alt?: unknown }[] }>(
+        `You write alt text for images on a business website, for people who cannot see them and for Google Images. Look at each image. Say what it actually shows, as a reader of this page needs it: literal and specific (object, material, colour, size or setting when visible), under 120 characters, one phrase or sentence. Name the product or brand only when it is visible or clearly the subject. Do not start with "image of" or "picture of". No keyword lists, no marketing claims, nothing you cannot see. Use "" for purely decorative images (patterns, dividers, spacers, background textures). The page context and file names are hints and may be wrong: trust the picture. Output JSON {"alts":[{"i":0,"alt":"..."}]} with one entry per image, in order.`,
+        `Brand: ${c.name}\nPage: ${pageTitle} (${pageUrl})\nImages, in order:\n${batch.map((b, n) => `${n}: under heading "${b.i.heading}" · nearby text "${b.i.near.slice(0, 120)}" · file "${decodeURIComponent(new URL(b.i.src).pathname.split("/").pop() ?? "")}"`).join("\n")}`,
+        batch.map((b) => b.data), 1200);
+      for (const a of got.alts ?? []) { const b = typeof a.i === "number" ? batch[a.i] : undefined, alt = cleanAlt(a.alt); if (b && alt !== null) out.set(b.i.src, alt); }
+    } catch (e) { if (e instanceof Error && e.message === "VISION_UNAVAILABLE") break; }
+  }
+  return out;
 }
 
 type BlockDraft = { plan: BlocksPlan; structure: Pick<PageStructure, "blocks" | "builder" | "kept">; changeLog?: string[]; facts?: string[] };
@@ -129,6 +170,19 @@ export async function proposeTitleMetaBatch(issueIds: string[]) {
   for (const x of ok) { if (x.c.id !== c.id) continue; const e = byUrl.get(x.issue.url) ?? { title: false, meta: false, issues: [] }; e.title ||= TITLE.includes(x.issue.kind); e.meta ||= META.includes(x.issue.kind); e.issues.push(x); byUrl.set(x.issue.url, e); }
   let made = 0;
   const done: string[] = [], failed: string[] = [];
+  // Leave pages alone that changed recently, or that already earn clicks when the only issue is length.
+  const guard = await titleGuard(c.id);
+  for (const [url, e] of byUrl) {
+    const keep = e.issues.filter((x) => !guard.block(x.issue.kind, url));
+    for (const x of e.issues) {
+      const why = guard.block(x.issue.kind, url);
+      if (!why) continue;
+      failed.push(x.issue.id);
+      await db.update(seoIssues).set({ fix: { ...x.issue.fix, skipped: { at: new Date().toISOString(), reason: why } } }).where(eq(seoIssues.id, x.issue.id));
+    }
+    if (!keep.length) { byUrl.delete(url); continue; }
+    byUrl.set(url, { title: keep.some((x) => TITLE.includes(x.issue.kind)), meta: keep.some((x) => META.includes(x.issue.kind)), issues: keep });
+  }
   const urls = [...byUrl.keys()];
   for (let i = 0; i < urls.length; i += 8) {
     const chunk = urls.slice(i, i + 8);

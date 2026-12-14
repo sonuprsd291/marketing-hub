@@ -7,7 +7,7 @@ import { dataforseoPostSerp, dataforseoReady, dataforseoSerpResult, dataforseoVo
 import { getKeywordDataConfig } from "./keyword-data-config";
 import { normKeyword } from "./rank-math";
 import { today } from "./dates";
-import { LANGUAGES, parseVolumes, parseDfsVolumes, dfsKeywordOk, plannerRefused, VOLUME_PRICE_PER_REQUEST_USD, staleKeywords, checksAllowed, serpTag, parseSerpTag, sitePosition, dataforseoReady as dfsConfigured, monthKey, type KeywordDataConfig, type Volume } from "./keyword-data-math";
+import { LANGUAGES, parseVolumes, parseDfsVolumes, dfsKeywordOk, plannerRefused, VOLUME_PRICE_PER_REQUEST_USD, staleKeywords, checksAllowed, serpTag, parseSerpTag, sitePosition, serpFeatures, LOCATIONS, dataforseoReady as dfsConfigured, monthKey, type KeywordDataConfig, type Volume } from "./keyword-data-math";
 
 const DFS = "dataforseo";
 const login = (c: KeywordDataConfig): DfsLogin => ({ login: c.dataforseoLogin, password: c.dataforseoPassword });
@@ -57,20 +57,42 @@ export async function refreshVolumes(c: Pick<Client, "id" | "googleAdsCustomerId
     rows = parseDfsVolumes(r.results, stale, normKeyword);
     source = "DataForSEO";
   }
-  const values = rows.map((v) => ({ clientId: c.id, ...v, updatedAt: new Date() }));
+  const stored = await saveVolumes(c.id, rows, source === "DataForSEO" ? "dataforseo" : "google_ads");
+  return `${stored} search volume${stored === 1 ? "" : "s"} updated from ${source}${source === "DataForSEO" && account ? " (Google Ads refused Keyword Planner)" : ""}`;
+}
+
+/** Stores volumes (newest wins), noting where they came from. */
+export async function saveVolumes(clientId: string, rows: Volume[], source: string) {
+  const values = rows.map((v) => ({ clientId, keyword: v.keyword, searches: v.searches, competition: v.competition, competitionIndex: v.competitionIndex, lowBid: v.lowBid, highBid: v.highBid, trend: v.trend, source, updatedAt: new Date() }));
   for (let i = 0; i < values.length; i += 500) {
     await db.insert(keywordVolumes).values(values.slice(i, i + 500)).onConflictDoUpdate({
       target: [keywordVolumes.clientId, keywordVolumes.keyword],
-      set: { searches: sql`excluded.searches`, competition: sql`excluded.competition`, competitionIndex: sql`excluded.competition_index`, lowBid: sql`excluded.low_bid`, highBid: sql`excluded.high_bid`, trend: sql`excluded.trend`, updatedAt: sql`excluded.updated_at` },
+      set: { searches: sql`excluded.searches`, competition: sql`excluded.competition`, competitionIndex: sql`excluded.competition_index`, lowBid: sql`excluded.low_bid`, highBid: sql`excluded.high_bid`, trend: sql`excluded.trend`, source: sql`excluded.source`, updatedAt: sql`excluded.updated_at` },
     });
   }
-  return `${values.length} search volume${values.length === 1 ? "" : "s"} updated from ${source}${source === "DataForSEO" && account ? " (Google Ads refused Keyword Planner)" : ""}`;
+  return values.length;
 }
 
-export async function volumesFor(clientId: string, keywords: string[]): Promise<Map<string, Volume>> {
+/**
+ * Volumes for any keywords, tracked or not: missing or 4+ week old ones are fetched (Keyword Planner free,
+ * else DataForSEO within the monthly limit). Returns what is stored afterwards, plus a note on the fetch.
+ */
+export async function lookupVolumes(c: Pick<Client, "id" | "googleAdsCustomerId">, keywords: string[], fetch = true) {
+  const list = [...new Set(keywords.map(normKeyword).filter((k) => k.length >= 2 && k.length <= 80))].slice(0, 1000);
+  let note: string | null = null, error: string | null = null;
+  if (fetch && list.length) {
+    try {
+      note = await refreshVolumes(c, list);
+      if (note === null) error = "No volume source is connected. Link a Google Ads account or DataForSEO in Settings → Connections → Keyword data, or upload a Keyword Planner file in Search data → Search volumes.";
+    } catch (e) { error = (e instanceof Error ? e.message : String(e)).slice(0, 600); }
+  }
+  return { keywords: list, volumes: await volumesFor(c.id, list), note, error };
+}
+
+export async function volumesFor(clientId: string, keywords: string[]): Promise<Map<string, Volume & { source: string | null; updatedAt: Date }>> {
   if (!keywords.length) return new Map();
   const rows = await db.select().from(keywordVolumes).where(and(eq(keywordVolumes.clientId, clientId), inArray(keywordVolumes.keyword, keywords)));
-  return new Map(rows.map((r) => [r.keyword, { keyword: r.keyword, searches: r.searches, competition: r.competition as Volume["competition"], competitionIndex: r.competitionIndex, lowBid: r.lowBid, highBid: r.highBid, trend: r.trend }]));
+  return new Map(rows.map((r) => [r.keyword, { keyword: r.keyword, searches: r.searches, competition: r.competition as Volume["competition"], competitionIndex: r.competitionIndex, lowBid: r.lowBid, highBid: r.highBid, trend: r.trend, source: r.source, updatedAt: r.updatedAt }]));
 }
 
 // ─── Spend ──────────────────────────────────────────────
@@ -88,21 +110,23 @@ export async function addSpend(costUsd: number, calls: number, provider = DFS) {
 const postedKey = (clientId: string) => `serp_posted_${clientId}`;
 
 /** Queues today's checks for one client, within the monthly cap. Runs once a day per client unless forced. */
-export async function postSerpChecks(c: Pick<Client, "id" | "website" | "serpTracking">, o: { force?: boolean } = {}): Promise<string | null> {
+export async function postSerpChecks(c: Pick<Client, "id" | "website" | "serpTracking" | "serpLocation">, o: { force?: boolean; only?: string[] } = {}): Promise<string | null> {
   const cfg = await getKeywordDataConfig();
-  if (!c.serpTracking || !dfsConfigured(cfg)) return null;
+  // `only` = a one-off check of chosen keywords: allowed without daily live checks, still within the monthly limit.
+  const oneOff = !!o.only;
+  if ((!c.serpTracking && !oneOff) || !dfsConfigured(cfg)) return null;
   if (!c.website) throw new Error("Add the client's website so live positions can be matched.");
   const day = today();
-  const posted = await db.query.settings.findFirst({ where: eq(settings.key, postedKey(c.id)) });
+  const posted = oneOff ? null : await db.query.settings.findFirst({ where: eq(settings.key, postedKey(c.id)) });
   if (posted?.value === day && !o.force) return "live positions already requested today";
-  const kws = await db.select({ id: rankKeywords.id, keyword: rankKeywords.keyword }).from(rankKeywords).where(eq(rankKeywords.clientId, c.id));
+  const kws = await db.select({ id: rankKeywords.id, keyword: rankKeywords.keyword }).from(rankKeywords).where(and(eq(rankKeywords.clientId, c.id), oneOff ? inArray(rankKeywords.id, o.only!.length ? o.only! : ["00000000-0000-0000-0000-000000000000"]) : undefined));
   if (!kws.length) return "0 keywords";
   const spent = await spentThisMonth();
   const allowed = checksAllowed(spent.costUsd, cfg.monthlyCapUsd, cfg.depth, kws.length);
   if (!allowed) throw new Error(`Monthly DataForSEO limit of $${cfg.monthlyCapUsd} reached ($${spent.costUsd.toFixed(2)} spent). Live checks resume next month or after raising the limit in Settings.`);
-  const r = await dataforseoPostSerp(login(cfg), kws.slice(0, allowed).map((k) => ({ keyword: k.keyword, tag: serpTag(k.id, day) })), cfg);
+  const r = await dataforseoPostSerp(login(cfg), kws.slice(0, allowed).map((k) => ({ keyword: k.keyword, tag: serpTag(k.id, day) })), { ...cfg, locationName: c.serpLocation });
   await addSpend(r.cost, r.accepted);
-  await db.insert(settings).values({ key: postedKey(c.id), value: day }).onConflictDoUpdate({ target: settings.key, set: { value: day } });
+  if (!oneOff) await db.insert(settings).values({ key: postedKey(c.id), value: day }).onConflictDoUpdate({ target: settings.key, set: { value: day } });
   return `${r.accepted} live check${r.accepted === 1 ? "" : "s"} requested ($${r.cost.toFixed(4)})${allowed < kws.length ? `; ${kws.length - allowed} skipped to stay under the monthly limit` : ""}${r.errors.length ? `; DataForSEO: ${r.errors.join("; ")}` : ""}`;
 }
 
@@ -114,7 +138,7 @@ export async function collectSerpResults(max = 300): Promise<{ saved: number; er
   const ready = (await dataforseoReady(auth)).filter((t) => parseSerpTag(t.tag)).slice(0, max);
   if (!ready.length) return { saved: 0, errors: [] };
   const ids = [...new Set(ready.map((t) => parseSerpTag(t.tag)!.keywordId))];
-  const sites = new Map((await db.select({ id: rankKeywords.id, website: clients.website }).from(rankKeywords).innerJoin(clients, eq(clients.id, rankKeywords.clientId)).where(inArray(rankKeywords.id, ids))).map((r) => [r.id, r.website]));
+  const sites = new Map((await db.select({ id: rankKeywords.id, website: clients.website, location: clients.serpLocation }).from(rankKeywords).innerJoin(clients, eq(clients.id, rankKeywords.clientId)).where(inArray(rankKeywords.id, ids))).map((r) => [r.id, r]));
   let saved = 0;
   const errors: string[] = [];
   for (const t of ready) {
@@ -123,9 +147,11 @@ export async function collectSerpResults(max = 300): Promise<{ saved: number; er
       const tag = parseSerpTag(res.tag || t.tag);
       // Keyword removed since the check was queued: the result is read (so it leaves the queue) and dropped.
       if (!tag || !sites.has(tag.keywordId) || !res.ok) continue;
-      const hit = sitePosition(res.items, sites.get(tag.keywordId));
-      await db.insert(serpRanks).values({ keywordId: tag.keywordId, date: tag.date, position: hit?.position ?? null, url: hit?.url || null, depth: cfg.depth })
-        .onConflictDoUpdate({ target: [serpRanks.keywordId, serpRanks.date], set: { position: hit?.position ?? null, url: hit?.url || null, depth: cfg.depth, checkedAt: new Date() } });
+      const site = sites.get(tag.keywordId);
+      const hit = sitePosition(res.items, site?.website), f = serpFeatures(res.items, site?.website);
+      const v = { position: hit?.position ?? null, url: hit?.url || null, depth: cfg.depth, device: cfg.device, location: site?.location ?? LOCATIONS.find((l) => l.code === cfg.locationCode)?.label ?? String(cfg.locationCode), localPack: f.localPack, aiOverview: f.aiOverview };
+      await db.insert(serpRanks).values({ keywordId: tag.keywordId, date: tag.date, ...v })
+        .onConflictDoUpdate({ target: [serpRanks.keywordId, serpRanks.date], set: { ...v, checkedAt: new Date() } });
       // Who else ranks: kept for competitor share of voice and the keyword gap (no extra DataForSEO cost).
       const domains = serpDomains(res.items, 20);
       await db.delete(serpResults).where(and(eq(serpResults.keywordId, tag.keywordId), eq(serpResults.date, tag.date)));
@@ -145,7 +171,7 @@ export async function keywordDataDaily(c: Client): Promise<string[]> {
   return errors;
 }
 
-export type LivePosition = { position: number | null; previous: number | null; date: string; url: string | null; depth: number };
+export type LivePosition = { position: number | null; previous: number | null; date: string; url: string | null; depth: number; device: string | null; location: string | null; localPack: number | null; aiOverview: boolean };
 /** Latest live position per tracked keyword, with the one from about a week before for the change. */
 export async function livePositions(keywordIds: string[]): Promise<Map<string, LivePosition>> {
   if (!keywordIds.length) return new Map();
@@ -156,9 +182,22 @@ export async function livePositions(keywordIds: string[]): Promise<Map<string, L
     if (!h.length) continue;
     const last = h[0], weekAgo = new Date(new Date(`${last.date}T00:00:00Z`).getTime() - 7 * 86_400_000).toISOString().slice(0, 10);
     const prev = h.find((r) => r.date <= weekAgo);
-    out.set(id, { position: last.position, previous: prev ? prev.position : null, date: last.date, url: last.url, depth: last.depth });
+    out.set(id, { position: last.position, previous: prev ? prev.position : null, date: last.date, url: last.url, depth: last.depth, device: last.device, location: last.location, localPack: last.localPack, aiOverview: last.aiOverview });
   }
   return out;
+}
+
+/** Every live check per keyword since `since` (oldest first), for history, comparisons and live drop alerts. */
+export async function liveHistory(keywordIds: string[], since: string) {
+  if (!keywordIds.length) return new Map<string, (typeof serpRanks.$inferSelect)[]>();
+  const rows = await db.select().from(serpRanks).where(and(inArray(serpRanks.keywordId, keywordIds), gte(serpRanks.date, since))).orderBy(serpRanks.date);
+  const out = new Map<string, (typeof serpRanks.$inferSelect)[]>();
+  for (const r of rows) out.set(r.keywordId, [...(out.get(r.keywordId) ?? []), r]);
+  return out;
+}
+
+export async function setSerpLocation(clientId: string, location: string | null) {
+  await db.update(clients).set({ serpLocation: location, updatedAt: new Date() }).where(eq(clients.id, clientId));
 }
 
 export async function setSerpTracking(clientId: string, on: boolean) {

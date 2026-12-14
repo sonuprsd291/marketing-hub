@@ -1,57 +1,68 @@
 import 'server-only';
+import {targetWeight} from './target-keywords-math';
+import {bestPages,declineCause,pageTarget,refreshSuggestions,type BetterPage,type RefreshQuery} from './refresh-rules';
+import {clientBrandTerms} from './seo-insights-math';
 import type {Client} from './db';
 import type {Range} from './dates';
 import {seoForRange} from './range-details';
 import {gscQuery} from './integrations/google';
-import {seoChecks,expectedCtr} from './opportunity-rules';
+import {seoChecks} from './opportunity-rules';
+import {benchmarkCtr} from './ctr-benchmark';
 import {clientPage} from './ctr-rewriter';
 import {clientImpressionAnomaly} from './seo-anomaly-db';
 
-export type RefreshQuery={query:string;clicks:number;impressions:number;position:number;ctr:number};
+export type {RefreshQuery} from './refresh-rules';
 export type RefreshCandidate={page:string;clicks:number;prevClicks:number;impressions:number;ctr:number;position:number;score:number;reasons:string[];suggestions:string[];queries:RefreshQuery[];ctrFix:boolean};
 const pct=(n:number)=>`${Math.round(n*10)/10}%`;
+type PageRow={page:string;clicks:number;prevClicks:number;impressions:number;ctr:number;position:number};
+const siteTotals=(pages:PageRow[])=>pages.reduce((a,p)=>({clicks:a.clicks+p.clicks,prevClicks:a.prevClicks+p.prevClicks}),{clicks:0,prevClicks:0});
+function declineReason(p:PageRow,site:{clicks:number;prevClicks:number}){
+ const cause=declineCause(p,site),base=`Clicks fell from ${p.prevClicks} to ${p.clicks} (${Math.round((1-p.clicks/p.prevClicks)*100)}% down) versus the previous period`;
+ return {siteWide:cause.siteWide,text:cause.siteWide?`${base}, but the rest of the site fell ${Math.abs(cause.restChange??0)}% too.`:`${base}.`};
+}
 /** Evidence-only: every reason and suggestion below is derived from the supplied Search Console numbers. */
 export async function refreshCandidates(c:Client,current:Range,previous:Range,limit=10):Promise<{items:RefreshCandidate[];error:string|null;notice?:string|null}>{
  if(!c.gscSiteUrl)return {items:[],error:'Connect Search Console to find pages that need a refresh.'};
  const anomaly=await clientImpressionAnomaly(c.id).catch(()=>null);
  const r=await seoForRange(c,current,previous);
  if(!r?.data)return {items:[],error:r?.error??'Search Console data is unavailable for these dates.'};
- const picked=r.data.pages.map(p=>{
-  const reasons:string[]=[];let score=0;
-  const decl=seoChecks.declining(p),ctr=!anomaly?.spike&&seoChecks.ctr(p),striking=p.position>=8&&p.position<=20&&p.impressions>=30,quick=p.position>3&&p.position<8&&p.impressions>=100;
-  if(decl){const lost=p.prevClicks-p.clicks;score+=lost*3;reasons.push(`Clicks fell from ${p.prevClicks} to ${p.clicks} (${Math.round((1-p.clicks/p.prevClicks)*100)}% down) versus the previous period.`);}
-  if(ctr){const exp=expectedCtr(p.position);score+=p.impressions*Math.max(0,exp-p.ctr)/100;reasons.push(`CTR is ${pct(p.ctr)} at average position ${p.position.toFixed(1)}; pages at that position typically earn about ${pct(exp)}.`);}
-  if(striking){score+=p.impressions*0.05;reasons.push(`Average position ${p.position.toFixed(1)} with ${p.impressions} impressions: close enough to page one that stronger coverage could move it up.`);}
-  if(quick){score+=p.impressions*0.03;reasons.push(`Position ${p.position.toFixed(1)} with ${p.impressions} impressions: a near-top ranking that fuller coverage could improve.`);}
-  return {p,reasons,score,ctrFix:ctr,decl,striking};
- }).filter(x=>x.reasons.length).sort((a,b)=>b.score-a.score).slice(0,limit);
- let byPage=new Map<string,RefreshQuery[]>();
- if(picked.length){try{
+ const site=siteTotals(r.data.pages);
+ const flagged=r.data.pages.map(p=>{
+  const reasons:string[]=[];let score=0,siteWide=false;
+  const decl=seoChecks.declining(p),ctr=!anomaly?.spike&&seoChecks.ctr(p,r?.data?.ctrCurve),striking=p.position>=8&&p.position<=20&&p.impressions>=30,quick=p.position>3&&p.position<8&&p.impressions>=100;
+  // A drop the whole site shares (season, Google update) is noted but weighs little: rewriting this page will not fix it.
+  if(decl){const d=declineReason(p,site);siteWide=d.siteWide;score+=(p.prevClicks-p.clicks)*(siteWide?0.5:3);reasons.push(d.text);}
+  if(ctr){const exp=benchmarkCtr(p.position,r.data.ctrCurve);score+=p.impressions*Math.max(0,exp-p.ctr)/100;reasons.push(`CTR is ${pct(p.ctr)} at average position ${p.position.toFixed(1)}; this site's non-brand searches at that position get about ${pct(exp)}.`);}
+  if(striking){score+=p.impressions*0.05;reasons.push(`Average position ${p.position.toFixed(1)} with ${p.impressions} impressions: close enough to page one that answering its searches better could move it up.`);}
+  if(quick){score+=p.impressions*0.03;reasons.push(`Position ${p.position.toFixed(1)} with ${p.impressions} impressions: just below the top three, where most clicks go.`);}
+  return {p,reasons,score,ctrFix:ctr,decl,siteWide,striking};
+ }).filter(x=>x.reasons.length);
+ let byPage=new Map<string,RefreshQuery[]>(),best=new Map<string,BetterPage>();
+ if(flagged.length){try{
   const rows=await gscQuery(c.gscSiteUrl,{startDate:current.start,endDate:current.end,dimensions:['page','query'],rowLimit:5000});
   for(const row of rows){const list=byPage.get(row.keys[0])??[];list.push({query:row.keys[1],clicks:row.clicks,impressions:row.impressions,position:row.position,ctr:row.ctr*100});byPage.set(row.keys[0],list);}
+  best=bestPages(rows.map(row=>({page:row.keys[0],query:row.keys[1],impressions:row.impressions,position:row.position})));
  }catch{byPage=new Map();}}
- const items=picked.flatMap(({p,reasons,score,ctrFix,decl,striking})=>{
+ // A page that holds a target keyword (as its ranking page, or by its own searches) counts more (main ×3, tracked ×1.5) and says so.
+ const picked=flagged.map(x=>{
+  const t=pageTarget(x.p.page,r.data?.targets??[],byPage.get(x.p.page)??[],best);
+  return t?{...x,score:x.score*targetWeight(t.main?'main':'tracked'),reasons:[`Ranks for ${t.main?'main':'target'} keyword “${t.keyword}”.`,...x.reasons]}:x;
+ }).sort((a,b)=>b.score-a.score).slice(0,limit);
+ const brand=clientBrandTerms(c);
+ const items=picked.flatMap(({p,reasons,score,ctrFix,decl,siteWide,striking})=>{
   try{clientPage(c,p.page);}catch{return [];}
-  return [candidate(p,reasons,score,ctrFix,decl,striking,byPage.get(p.page)??[])];
+  return [candidate(p,reasons,score,{ctrFix,decl,siteWide,striking,brand,best},byPage.get(p.page)??[])];
  });
  return {items,error:null,notice:anomaly?.spike?anomaly.note:null};
 }
-type PageRow={page:string;clicks:number;prevClicks:number;impressions:number;ctr:number;position:number};
-function candidate(p:PageRow,reasons:string[],score:number,ctrFix:boolean,decl:boolean,striking:boolean,all:RefreshQuery[],keyword?:string):RefreshCandidate{
+type Flags={ctrFix:boolean;decl:boolean;siteWide:boolean;striking:boolean;brand:string[];best?:Map<string,BetterPage>};
+function candidate(p:PageRow,reasons:string[],score:number,f:Flags,all:RefreshQuery[],keyword?:string):RefreshCandidate{
   const sorted=[...all].sort((a,b)=>b.impressions-a.impressions);
   const queries=sorted.slice(0,8);
   const kw=keyword?.trim().toLowerCase();
   if(kw&&!queries.some(q=>q.query.toLowerCase()===kw)){const hit=sorted.find(q=>q.query.toLowerCase()===kw);if(hit)queries.push(hit);}
-  const suggestions:string[]=[];
-  const reach=queries.filter(q=>q.position>8&&q.impressions>=10).slice(0,3);
-  for(const q of reach)suggestions.push(`Add a section or FAQ that answers “${q.query}” directly (position ${q.position.toFixed(1)}, ${q.impressions} impressions).`);
-  const strong=queries.filter(q=>q.position<=8&&q.impressions>=10).slice(0,2);
-  for(const q of strong)suggestions.push(`Strengthen the opening and headings around “${q.query}”, where the page already ranks (position ${q.position.toFixed(1)}).`);
-  if(ctrFix)suggestions.push('Rewrite the SEO title and meta description with the CTR Rewriter, using the search queries above.');
-  if(decl)suggestions.push('Check dates, figures, offers and examples for anything outdated, and add what has changed since the page was written.');
-  if(striking||decl)suggestions.push('Add internal links to this page from related pages, and link out from it to your most relevant pages.');
-  if(!suggestions.length)suggestions.push('Review the page against the queries above and fill any questions it does not yet answer.');
-  return {page:p.page,clicks:p.clicks,prevClicks:p.prevClicks,impressions:p.impressions,ctr:p.ctr,position:p.position,score,reasons,suggestions,queries,ctrFix};
+  const suggestions=refreshSuggestions({page:p.page,queries,best:f.best,brand:f.brand,ctrFix:f.ctrFix,decl:f.decl,siteWide:f.siteWide,striking:f.striking});
+  return {page:p.page,clicks:p.clicks,prevClicks:p.prevClicks,impressions:p.impressions,ctr:p.ctr,position:p.position,score,reasons,suggestions,queries,ctrFix:f.ctrFix};
 }
 /** Evidence for any one page on the client's site (flagged or not), e.g. from Rankings › Improve this page. */
 export async function pageEvidence(c:Client,current:Range,previous:Range,page:string,keyword?:string):Promise<RefreshCandidate>{
@@ -60,12 +71,15 @@ export async function pageEvidence(c:Client,current:Range,previous:Range,page:st
  const anomaly=await clientImpressionAnomaly(c.id).catch(()=>null);
  const r=await seoForRange(c,current,previous);
  const p=r?.data?.pages.find(x=>x.page===page)??{page,clicks:0,prevClicks:0,impressions:0,ctr:0,position:0};
- const reasons:string[]=[];
- const decl=p.impressions>0&&seoChecks.declining(p),ctr=p.impressions>0&&!anomaly?.spike&&seoChecks.ctr(p),striking=p.position>=8&&p.position<=20&&p.impressions>=30;
- if(decl)reasons.push(`Clicks fell from ${p.prevClicks} to ${p.clicks} versus the previous period.`);
- if(ctr)reasons.push(`CTR is ${pct(p.ctr)} at average position ${p.position.toFixed(1)}; pages at that position typically earn about ${pct(expectedCtr(p.position))}.`);
+ const reasons:string[]=[];let siteWide=false;
+ const decl=p.impressions>0&&seoChecks.declining(p),ctr=p.impressions>0&&!anomaly?.spike&&seoChecks.ctr(p,r?.data?.ctrCurve),striking=p.position>=8&&p.position<=20&&p.impressions>=30;
+ if(decl){const d=declineReason(p,siteTotals(r?.data?.pages??[]));siteWide=d.siteWide;reasons.push(d.text);}
+ if(ctr)reasons.push(`CTR is ${pct(p.ctr)} at average position ${p.position.toFixed(1)}; this site's non-brand searches at that position get about ${pct(benchmarkCtr(p.position,r?.data?.ctrCurve))}.`);
  if(striking)reasons.push(`Average position ${p.position.toFixed(1)} with ${p.impressions} impressions: close to page one.`);
  let rows:RefreshQuery[]=[];
  try{rows=(await gscQuery(c.gscSiteUrl,{startDate:current.start,endDate:current.end,dimensions:['query'],rowLimit:250,dimensionFilterGroups:[{groupType:'and',filters:[{dimension:'page',operator:'equals',expression:page}]}]})).map(row=>({query:row.keys[0],clicks:row.clicks,impressions:row.impressions,position:row.position,ctr:row.ctr*100}));}catch{rows=[];}
- return candidate(p,reasons,0,ctr,decl,striking,rows,keyword);
+ // Which of its searches another page ranks clearly better for, so they are linked to, not added here.
+ let best:Map<string,BetterPage>|undefined;
+ if(rows.some(q=>q.position>8&&q.impressions>=10)){try{best=bestPages((await gscQuery(c.gscSiteUrl,{startDate:current.start,endDate:current.end,dimensions:['page','query'],rowLimit:5000})).map(row=>({page:row.keys[0],query:row.keys[1],impressions:row.impressions,position:row.position})));}catch{best=undefined;}}
+ return candidate(p,reasons,0,{ctrFix:ctr,decl,siteWide,striking,brand:clientBrandTerms(c),best},rows,keyword);
 }

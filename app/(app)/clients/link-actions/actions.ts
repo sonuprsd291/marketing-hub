@@ -105,7 +105,7 @@ export async function saveGbpLink(fd: FormData) {
     const location = f(fd, "location");
     const loc = (await gbpListLocations()).find((l) => l.name === location);
     if (!loc) throw new Error("Pick a location from the list.");
-    await saveLink(c.id, "gbp", { location: loc.name, title: loc.title, address: loc.address, ...(loc.mapsUri ? { mapsUri: loc.mapsUri } : {}) });
+    await saveLink(c.id, "gbp", { location: loc.name, title: loc.title, address: loc.address, ...(loc.mapsUri ? { mapsUri: loc.mapsUri } : {}), ...(loc.placeId ? { placeId: loc.placeId } : {}), ...(loc.newReviewUri ? { newReviewUri: loc.newReviewUri } : {}) });
     const synced = await syncGbp(c).catch((e) => `first sync failed: ${err(e)}`);
     msg = { ok: `Google Business Profile linked: ${loc.title}. ${synced ?? ""}` };
   } catch (e) { msg = { error: `Not saved. ${err(e)}` }; }

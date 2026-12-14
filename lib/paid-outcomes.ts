@@ -12,7 +12,7 @@ export async function measurePaidOutcomes(): Promise<number> {
   for (const idea of rows) {
     const data = idea.data as { channel?: string; doneAt?: string; paidOutcome?: unknown };
     if (data.channel !== "paid" || !data.doneAt || data.paidOutcome) continue;
-    const w = outcomeWindows(data.doneAt, new Date(), 14);
+    const w = outcomeWindows(data.doneAt, new Date(), 14, 0); // ad changes act at once: no pickup gap
     if (!w) continue;
     const c = await db.query.clients.findFirst({ where: eq(clients.id, idea.clientId) });
     if (!c) continue;

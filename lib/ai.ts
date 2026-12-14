@@ -11,7 +11,8 @@ let lastNoted = { key: "", at: 0 };
 
 /** One OpenAI-compatible request to one provider. Retries without strict JSON modes when a provider rejects them. */
 type Usage = { promptTokens: number; completionTokens: number; estimated: boolean };
-async function callProvider(p: Pick<AiProvider, "apiKey" | "baseUrl" | "model">, system: string, user: string, opts: Opts) {
+type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
+async function callProvider(p: Pick<AiProvider, "apiKey" | "baseUrl" | "model">, system: string, user: string | Part[], opts: Opts) {
   const base = p.baseUrl.replace(/\/$/, "");
   const formats: (Record<string, unknown> | null)[] = opts.jsonSchema
     ? [{ type: "json_schema", json_schema: { name: "editorial_output", strict: false, schema: opts.jsonSchema } }, { type: "json_object" }, null]
@@ -36,7 +37,7 @@ async function callProvider(p: Pick<AiProvider, "apiKey" | "baseUrl" | "model">,
       const text = data.choices?.[0]?.message?.content?.trim() ?? "";
       // Tokens as reported by the provider; estimated from the text when it doesn't say.
       const reported = typeof data.usage?.prompt_tokens === "number";
-      const usage: Usage = { promptTokens: reported ? data.usage!.prompt_tokens! : estimateTokens(system + user), completionTokens: typeof data.usage?.completion_tokens === "number" ? data.usage.completion_tokens : estimateTokens(text), estimated: !reported };
+      const usage: Usage = { promptTokens: reported ? data.usage!.prompt_tokens! : estimateTokens(system + (typeof user === "string" ? user : user.map((x) => x.type === "text" ? x.text : "").join(" "))), completionTokens: typeof data.usage?.completion_tokens === "number" ? data.usage.completion_tokens : estimateTokens(text), estimated: !reported };
       if (data.choices?.[0]?.finish_reason === "length") throw Object.assign(new Error("AI_OUTPUT_TRUNCATED"), { usage }); // still billed
       return { text, usage };
     }
@@ -111,6 +112,34 @@ export async function listProviderModels(p: Pick<AiProvider, "apiKey" | "baseUrl
 }
 
 /** Ask for JSON and parse it, tolerating ```json fences. */
+const noVision = new Map<string, number>();
+/**
+ * Asks a model that can see images. Images are data: URLs. Providers whose model rejects images (HTTP 400/415/422)
+ * are remembered for a day and skipped, without the text-call cooldown. Throws VISION_UNAVAILABLE when none can.
+ */
+export async function aiVisionJson<T>(system: string, text: string, images: string[], maxTokens = 1500): Promise<T> {
+  const { enabled, providers } = await getAiProviders();
+  const now = Date.now();
+  const ready = providers.filter((p) => enabled && providerReady(p) && (noVision.get(`${p.id}:${p.model}`) ?? 0) <= now);
+  const content: Part[] = [{ type: "text", text }, ...images.map((url) => ({ type: "image_url" as const, image_url: { url } }))];
+  const feature = classifyFeature(system, text), client = clientFromPrompt(text);
+  for (const p of ready) {
+    if (await overCap(p)) continue;
+    try {
+      const { text: raw, usage } = await callProvider(p, `${system}\nRespond with valid JSON only.`, content, { json: true, maxTokens, timeoutMs: 120000 });
+      await noteUsed(p);
+      await recordUsage(p, { feature, client, ...usage });
+      const cleaned = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, ""), start = cleaned.search(/[[{]/);
+      return JSON.parse(start > 0 ? cleaned.slice(start) : cleaned) as T;
+    } catch (e) {
+      const billed = (e as { usage?: Usage }).usage;
+      if (billed) await recordUsage(p, { feature, client, ...billed });
+      if (/AI request failed: (400|415|422)\b/.test(e instanceof Error ? e.message : "")) noVision.set(`${p.id}:${p.model}`, Date.now() + 86400000);
+    }
+  }
+  throw new Error("VISION_UNAVAILABLE");
+}
+
 export async function aiJson<T>(system: string, user: string, maxTokens = 2000, options: {timeoutMs?:number;jsonSchema?:Record<string,unknown>} = {}): Promise<T> {
   const raw = await aiComplete(`${system}\nRespond with valid JSON only.`, user, { json: true, maxTokens, ...options });
   const cleaned = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");

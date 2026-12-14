@@ -281,6 +281,62 @@
       "when": 1797079862767,
       "tag": "0039_eager_wind_dancer",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797162134851,
+      "tag": "0040_redundant_jigsaw",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797162518460,
+      "tag": "0041_peaceful_princess_powerful",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797163210411,
+      "tag": "0042_sad_iceman",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797164231673,
+      "tag": "0043_third_patriot",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797226373832,
+      "tag": "0044_tranquil_black_panther",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797227136063,
+      "tag": "0045_sleepy_doomsday",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797228006291,
+      "tag": "0046_yellow_molly_hayes",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797229827502,
+      "tag": "0047_dizzy_millenium_guard",
+      "breakpoints": true
     }
   ]
 }

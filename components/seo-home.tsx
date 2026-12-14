@@ -56,7 +56,7 @@ export async function SeoHome({ clients, range, previous }: { clients: Client[];
       : { value: String(items.length), caption: `things to do · ${high} high priority${queue.onTheWay ? ` · ${queue.onTheWay} already on the way` : ""}`, tone: high ? "attention" : items.length ? "idle" : "ok" },
     approve: { value: String(toApprove), caption: toApprove === 1 ? "website change waiting for you" : "website changes waiting for you", tone: toApprove ? "attention" : "ok" },
     results: results.pages
-      ? { value: `${results.clicks >= 0 ? "+" : ""}${results.clicks}`, caption: `clicks per 28 days on ${results.pages} fixed page${results.pages === 1 ? "" : "s"} · ${verified} verified live in 90 days`, tone: "ok" }
+      ? { value: `${results.improved} up · ${results.worse} down`, caption: `of ${results.pages} measured page${results.pages === 1 ? "" : "s"}, compared with the rest of the site${results.compared ? ` (${results.clicks >= 0 ? "+" : ""}${results.clicks} clicks beyond the site’s own trend)` : ""} · ${verified} verified live in 90 days`, tone: "ok" }
       : { value: String(verified), caption: "changes verified live in 90 days · clicks are measured 28 days after a fix goes live", tone: verified ? "ok" : "idle" },
   };
   const nextIndex = SEO_STAGES.findIndex((s) => s.key === next.stage);

@@ -1,13 +1,13 @@
 import "server-only";
 import { offers } from "./client-services";
 import { and, eq, gte, sql } from "drizzle-orm";
-import { db, clients, contentIdeas, editorialEntries, seoIssues, seoChanges, type Client } from "./db";
+import { db, clients, contentIdeas, editorialEntries, seoChanges, type Client } from "./db";
 import { FIELDS } from "./onpage/fields";
 import { getSetting, setSetting, SETTING_KEYS, isConfigured, agencyName } from "./settings";
 import { localDay, monday, shiftDay, editorialError } from "./editorial-policy";
 import { refreshCandidates } from "./refresh-candidates";
 import { buildRefreshDraft, buildGmbDraft } from "./content-drafts";
-import { auditSite, auditGoogle, auditBing } from "./tech-audit";
+import { auditSite, auditGoogle, auditBing, inspectionPages } from "./tech-audit";
 import { sendEmail } from "./email";
 import { proposeRefresh } from "./onpage/proposals";
 import { advanceChanges } from "./autopilot-advance";
@@ -40,7 +40,7 @@ export async function pendingApprovals(clientId?: string): Promise<ApprovalItem[
 /** Weekly scan of website, Google and Bing. Writes one summary for approval; approving it also resubmits sitemaps and fixed URLs. */
 async function technicalWeekly(c: Client) {
   if (c.website) await auditSite(c).catch(() => {});
-  if (c.gscSiteUrl) { const high = await db.select({ url: seoIssues.url }).from(seoIssues).where(and(eq(seoIssues.clientId, c.id), eq(seoIssues.source, "site"), eq(seoIssues.severity, "high"), eq(seoIssues.status, "open"))); await auditGoogle(c, [...new Set([...(c.website ? [new URL(c.website).origin + "/"] : []), ...high.map((h) => h.url)])].filter((u) => u.startsWith("http"))).catch(() => {}); }
+  if (c.gscSiteUrl) await auditGoogle(c, await inspectionPages(c)).catch(() => {});
   await auditBing(c).catch(() => {});
   return true;
 }

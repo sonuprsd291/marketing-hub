@@ -52,7 +52,13 @@ export function Card({
   );
 }
 
-export function Delta({ cur, prev, invert = false }: { cur: number; prev: number; invert?: boolean }) {
+export function Delta({ cur, prev, invert = false, places = false }: { cur: number; prev: number; invert?: boolean; places?: boolean }) {
+  if (places) {
+    // Google position: show places moved, not a percentage. Lower is better, so a smaller number is "up".
+    const d = Math.round((prev - cur) * 10) / 10;
+    if (!prev || Math.abs(d) < 0.1) return <span className="text-xs text-gray-400">no change</span>;
+    return <span className={cn("shrink-0 whitespace-nowrap text-xs font-semibold", d > 0 ? "text-emerald-600" : "text-rose-600")} title={`${d > 0 ? "Up" : "Down"} ${Math.abs(d)} place${Math.abs(d) === 1 ? "" : "s"}`}>{d > 0 ? "▲" : "▼"} {Math.abs(d).toFixed(1)}</span>;
+  }
   const c = change(cur, prev);
   if (c === null) return <span className="text-xs text-gray-400">new</span>;
   if (Math.abs(c) < 0.5) return <span className="text-xs text-gray-400">±0%</span>;
@@ -70,6 +76,7 @@ export function Stat({
   cur,
   prev,
   invert,
+  places,
   hint,
   href,
   active,
@@ -79,6 +86,8 @@ export function Stat({
   cur?: number;
   prev?: number;
   invert?: boolean;
+  /** Show the change in places (for Google positions) instead of a percentage. */
+  places?: boolean;
   hint?: string;
   /** Makes the whole card a link (e.g. a filter). */
   href?: string;
@@ -90,7 +99,7 @@ export function Stat({
     <div className="stat-value">{noData ? "—" : value}</div>
     <div className="mt-1 flex flex-wrap items-center gap-2">
       {noData && <span className="text-xs text-gray-400">No data in this period</span>}
-      {!noData && cur !== undefined && prev !== undefined && <Delta cur={cur} prev={prev} invert={invert} />}
+      {!noData && cur !== undefined && prev !== undefined && <Delta cur={cur} prev={prev} invert={invert} places={places} />}
       {hint && !noData && <span className="text-xs text-gray-400">{hint}</span>}
     </div>
   </>;

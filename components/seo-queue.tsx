@@ -54,7 +54,7 @@ export async function SeoQueuePage({ searchParams }: { searchParams: SP }) {
         {visible.map((i, n) => <li key={`${i.clientId}:${i.key}`} className={`queue-item ${PRIORITY_TONE[i.priority]}`}>
           <span className="queue-rank" aria-hidden="true">{n + 1}</span>
           <div className="queue-main">
-            <p className="queue-meta"><span className="queue-kind">{KIND_LABEL[i.kind]}</span>{!client && <span className="queue-client">{i.clientName}</span>}<span className="queue-gain">{gainText(i)}</span></p>
+            <p className="queue-meta"><span className="queue-kind">{KIND_LABEL[i.kind]}</span>{i.target && <span className={`queue-kind ${i.target.level === "main" ? "text-amber-700" : "text-blue-700"}`} title={i.target.level === "main" ? "Main keyword: comes first" : "Tracked target keyword"}>{i.target.level === "main" ? "★ Main" : "Target"}: {i.target.keyword}</span>}{!client && <span className="queue-client">{i.clientName}</span>}<span className="queue-gain">{gainText(i)}</span></p>
             <h3>{i.title}</h3>
             <p className="queue-why">{i.why}</p>
             <p className="queue-links">
@@ -70,7 +70,7 @@ export async function SeoQueuePage({ searchParams }: { searchParams: SP }) {
         </li>)}
       </ol>}
     {!all && shown.length > PAGE_SIZE && <p className="mt-4 text-center"><Link href={`${href(kind)}&all=1`} className="btn">Show all {shown.length}</Link></p>}
-    <p className="queue-foot">The list combines the site scan, Search Console and SEO ideas; the same page is never listed twice for the same job. Clicks are estimates from the last 28 days. <Link href="/seo/opportunities" className="link">Find more ideas with AI</Link> · <Link href="/seo/technical" className="link">Scan the site again</Link></p>
+    <p className="queue-foot">The list combines the site scan, Search Console and SEO ideas; the same page is never listed twice for the same job. Order uses the last 28 days of Search Console data. <Link href="/seo/opportunities" className="link">Find more ideas with AI</Link> · <Link href="/seo/technical" className="link">Scan the site again</Link></p>
   </>;
 }
 

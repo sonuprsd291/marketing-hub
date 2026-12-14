@@ -77,6 +77,8 @@ export function ClientOnboarding({client: c, assets, groups = [], match}: {clien
         <Field label="Reporting currency" hint="Match the currency of the connected accounts."><input name="currency" required pattern="[A-Za-z]{3}" maxLength={3} defaultValue={c?.currency??"INR"} className="input"/></Field>
         <Field label="Brand voice"><textarea name="brandVoice" rows={3} defaultValue={c?.brandVoice??""} placeholder="How should your brand sound?" className="input"/></Field>
         <Field label="Marketing goals"><textarea name="goals" rows={3} defaultValue={c?.goals??""} placeholder={business==="ecommerce"?"Grow profitable purchases, improve AOV and repeat sales":"Describe your ideal customer and growth goals"} className="input"/></Field>
+        <div id="brand-search" className="scroll-mt-24"><Field label="More brand words (optional)" hint="Searches with the brand name or website name already count as brand, however they are spaced. Add abbreviations, misspellings, sub-brands or the owner's name, one per line. Single words of the name do not count on their own."><textarea name="brandTerms" rows={3} defaultValue={(c?.brandSearch?.terms??[]).join("\n")} placeholder={"gtp\ngabletop pack"} className="input"/></Field></div>
+        <Field label="Never count as brand (optional)" hint="Use when the website name is also a product word, e.g. a site called packagingworld.in. One per line."><textarea name="notBrand" rows={3} defaultValue={(c?.brandSearch?.notBrand??[]).join("\n")} className="input"/></Field>
       </div></Card>
     </div>
     <div data-step="1" hidden={!edit&&step!==1} id={edit?"ai-profile":undefined} className="scroll-mt-24 space-y-6">

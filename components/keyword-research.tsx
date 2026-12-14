@@ -197,7 +197,7 @@ function Plan({ c, research, rows, ai }: { c: { id: string; name: string }; rese
         </div>
         <p className="mt-1 text-sm text-slate-700">{cl.page ? <>Improve <a href={cl.page} target="_blank" rel="noreferrer" className="link">{path(cl.page)}</a>{cl.mappedBy === "search_console" ? <span className="text-slate-500"> · already ranks for these (Search Console)</span> : null}</> : <>Create a new {PAGE_TYPE_LABEL[cl.pageType].toLowerCase()}</>}<span className="text-slate-500"> · {volumeLabel(cl.searches)} searches / mo</span></p>
         {cl.why && <p className="mt-1 text-sm text-slate-600">{cl.why}</p>}
-        {(cl.split?.length ?? 0) > 1 && <p className="mt-1 text-sm text-amber-800">Split across {cl.split!.map(path).join(", ")}: keep one page for this topic and link or redirect the others to it.</p>}
+        {(cl.split?.length ?? 0) > 1 && <p className="mt-1 text-sm text-amber-800">Split across {cl.split!.map(path).join(", ")} with no clear main page. If they answer the same search, combine them into one; if not, make each clearly about its own search and link them.</p>}
         <div className="mt-2 flex flex-wrap gap-1.5">{cl.keywords.map(chip)}</div>
       </li>; })}</ul>
     </Card> : null; })}

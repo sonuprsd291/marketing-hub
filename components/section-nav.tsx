@@ -4,7 +4,15 @@ import { useEffect, useRef, useState } from "react";
 export type SectionLink = { id: string; label: string; group?: string; danger?: boolean };
 
 const HIDDEN = "data-section-hidden";
-const idFromHash = (ids: string[]) => { const h = decodeURIComponent(location.hash.slice(1)); return ids.includes(h) ? h : null; };
+const hashId = () => decodeURIComponent(location.hash.slice(1));
+/** The section named by the hash, or the section that holds the element it names (e.g. #brand-search inside #business). */
+const idFromHash = (ids: string[]) => {
+  const h = hashId();
+  if (!h) return null;
+  if (ids.includes(h)) return h;
+  const el = document.getElementById(h);
+  return (el && ids.find((x) => document.getElementById(x)?.contains(el))) || null;
+};
 
 /**
  * Shows one section of a long page at a time, chosen by the URL hash (#id), so links, Back and
@@ -28,7 +36,8 @@ function useSectionSwitch(ids: string[], on: boolean, onChange: (id: string) => 
       });
       onChange(id);
       if (scroll) {
-        const el = document.getElementById(id), top = el ? el.getBoundingClientRect().top : 0;
+        const inner = hashId() !== id ? document.getElementById(hashId()) : null;
+        const el = inner && document.getElementById(id)?.contains(inner) ? inner : document.getElementById(id), top = el ? el.getBoundingClientRect().top : 0;
         if (el && (top < 70 || top > innerHeight * 0.6)) scrollTo({ top: Math.max(0, scrollY + top - 120), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
       }
     };

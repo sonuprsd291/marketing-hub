@@ -12,9 +12,13 @@ test('keywords are cleaned and split into Search Console regex filters', () => {
   assert.ok(res[0].startsWith('^(') && res[0].includes('\\(x\\)'));
   assert.equal(normKeyword('  A  B '), 'a b');
 });
-test('daily rank is the impression-weighted position; page is the one shown most', () => {
-  const r = dailyRanks([{ keys: ['2026-11-01', 'q', '/a'], clicks: 1, impressions: 30, position: 4 }, { keys: ['2026-11-01', 'q', '/b'], clicks: 0, impressions: 10, position: 12 }]);
-  assert.equal(r.length, 1); assert.equal(r[0].position, 6); assert.equal(r[0].page, '/a'); assert.equal(r[0].impressions, 40);
+test('daily rank is Google\'s own query position, not an average with lower pages; page is the one shown most', () => {
+  const pageRows = [{ keys: ['2026-11-01', 'q', '/a'], clicks: 1, impressions: 30, position: 4 }, { keys: ['2026-11-01', 'q', '/b'], clicks: 0, impressions: 10, position: 40 }];
+  const r = dailyRanks(pageRows, [{ keys: ['2026-11-01', 'q'], clicks: 1, impressions: 32, position: 3.8 }], [{ keys: ['2026-11-01', 'q', 'MOBILE'], clicks: 1, impressions: 25, position: 3.2 }, { keys: ['2026-11-01', 'q', 'DESKTOP'], clicks: 0, impressions: 7, position: 6 }]);
+  assert.equal(r.length, 1); assert.equal(r[0].position, 3.8); assert.equal(r[0].page, '/a'); assert.equal(r[0].impressions, 32);
+  assert.equal(r[0].mobile, 3.2); assert.equal(r[0].desktop, 6);
+  // without query rows: the best page position (the old rule averaged to 13)
+  assert.equal(dailyRanks(pageRows)[0].position, 4);
 });
 test('7-day average vs the week before; positive change = moved up', () => {
   const pts = [];
@@ -23,6 +27,15 @@ test('7-day average vs the week before; positive change = moved up', () => {
   assert.equal(s.current, 8); assert.equal(s.previous, 15); assert.equal(s.change, 7); assert.equal(s.best, 8);
   assert.equal(bucketOf(8), 'top10'); assert.equal(bucketOf(15), 'striking'); assert.equal(bucketOf(null), 'none');
   assert.equal(isBigDrop({ previous: 6, current: 12 }), true); assert.equal(isBigDrop({ previous: 30, current: 50 }), false); assert.equal(isBigDrop({ previous: 8, current: 9 }), false);
+  assert.equal(s.prevImpressions, 70); assert.equal(s.impressions, 70);
+});
+test('rank alerts need real impressions; a page-1 keyword that stops showing is a drop', () => {
+  assert.equal(isBigDrop({ previous: 6, current: 14, impressions: 5, prevImpressions: 40 }), false); // 5 impressions: chance
+  assert.equal(isBigDrop({ previous: 6, current: 14, impressions: 40, prevImpressions: 8 }), false);
+  assert.equal(isBigDrop({ previous: 6, current: 14, impressions: 40, prevImpressions: 40 }), true);
+  assert.equal(isBigDrop({ previous: 4, current: null, impressions: 0, prevImpressions: 60 }), true);
+  assert.equal(isBigDrop({ previous: 4, current: null, impressions: 0, prevImpressions: 3 }), false);
+  assert.equal(isBigDrop({ previous: 15, current: null, impressions: 0, prevImpressions: 60 }), false);
 });
 test('internal links: targets rank 4–30, anchors already on the source page, never linked twice', () => {
   const rows = [
@@ -52,7 +65,7 @@ test('product pages are found and their search listings checked', () => {
   assert.ok(issues.includes('Title very short')); assert.ok(issues.includes('No meta description')); assert.ok(issues.includes('Same title as another product')); assert.ok(issues.includes('1 image without alt text'));
 });
 
-import { altFromFilename, imagesWithoutAlt, altWithoutAi, altFromContext } from '../lib/alt-text.ts';
+import { altFromFilename, imagesWithoutAlt, altWithoutAi, humanAlt, cleanAlt, stuffedAlt, visionReady } from '../lib/alt-text.ts';
 import { shouldAutoUndo, parseAutopilot, modeName } from '../lib/seo-autopilot-policy.ts';
 test('alt text from meaningful file names; camera numbers, hashes and stock ids are rejected', () => {
   assert.equal(altFromFilename('https://x.com/wp-content/uploads/2025/01/gable-top-carton-500ml-300x200.jpg'), 'Gable top carton 500ml');
@@ -64,19 +77,43 @@ test('alt text from meaningful file names; camera numbers, hashes and stock ids 
   assert.equal(altFromFilename('https://x.com/pexels-photo-1234567.jpeg'), null);
   assert.equal(altFromFilename('https://x.com/laptopScreenReplacement.png'), 'Laptop screen replacement');
 });
-test('images without alt keep their clues: caption first, then title, then file name; heading as last resort', () => {
+test('images without alt keep their clues: caption first, then title, then file name; never the heading', () => {
   const html = '<h2>Our cartons</h2><figure><img src="/u/IMG_1.jpg"><figcaption>Branded 500 ml carton</figcaption></figure><img src="/u/x.jpg" alt="ok"><img src="/u/oil-carton-1l.jpg"><img src="/u/DSC9.jpg">';
   const imgs = imagesWithoutAlt(html, 'https://s.com/p');
   assert.equal(imgs.length, 3); assert.equal(imgs[0].heading, 'Our cartons');
   assert.equal(altWithoutAi(imgs[0]), 'Branded 500 ml carton');
   assert.equal(altWithoutAi(imgs[1]), 'Oil carton 1l');
   assert.equal(altWithoutAi(imgs[2]), null);
-  assert.equal(altFromContext(imgs[2], 'Cartons | Gable Top Pak'), 'Our cartons');
+  // A camera-numbered image gets no text guess: it needs a model that sees it, or a person.
+  assert.equal(humanAlt(imgs[2]), null);
+});
+test('a title attribute that is just the file name is not a description', () => {
+  const base = { src: 'https://s.com/u/a.jpg', caption: '', heading: '', near: '' };
+  assert.equal(humanAlt({ ...base, title: 'gable-top-carton-500ml' }), null);
+  assert.deepEqual(humanAlt({ ...base, title: 'Filling line at our Pune plant' }), { alt: 'Filling line at our Pune plant', how: 'from its title' });
+  assert.deepEqual(humanAlt({ ...base, title: 'x', caption: 'Branded 500 ml carton' }), { alt: 'Branded 500 ml carton', how: 'from its caption' });
+});
+test('AI alt text is tidied; keyword lists are refused; decorative stays empty', () => {
+  assert.equal(cleanAlt('"Image of a white 500 ml gable top carton on a wooden table"'), 'A white 500 ml gable top carton on a wooden table');
+  assert.equal(cleanAlt(''), '');
+  assert.equal(cleanAlt('  '), '');
+  assert.equal(cleanAlt('carton, gable top carton, carton supplier, carton manufacturer India'), null);
+  assert.equal(cleanAlt('Carton carton cartons carton box'), null);
+  assert.ok(stuffedAlt('water carton, water carton price, water carton supplier, best water carton'));
+  assert.ok(!stuffedAlt('Two 1 litre water cartons with blue caps on a shelf'));
+  const long = cleanAlt(Array.from({ length: 40 }, (_, i) => `word${i}`).join(' '));
+  assert.ok(long.length <= 125 && !long.endsWith(' '));
+});
+test('only common image types up to 4 MB are sent to a vision model', () => {
+  assert.ok(visionReady('image/jpeg', 200000)); assert.ok(visionReady('image/webp; charset=binary', 10));
+  assert.ok(!visionReady('image/svg+xml', 2000)); assert.ok(!visionReady('image/png', 5_000_000)); assert.ok(!visionReady('text/html', 100));
 });
 test('automatic go-live is undone only on a real drop', () => {
   assert.equal(shouldAutoUndo({ clicks: 100 }, { clicks: 69 }), true);
   assert.equal(shouldAutoUndo({ clicks: 100 }, { clicks: 75 }), false);
   assert.equal(shouldAutoUndo({ clicks: 10 }, { clicks: 0 }), false);
+  assert.equal(shouldAutoUndo({ clicks: 40 }, { clicks: 0 }), false); // under 50 clicks: too small to judge
+  assert.equal(shouldAutoUndo({ clicks: 60 }, { clicks: 40 }), false); // 33% down but within chance
   assert.equal(modeName(parseAutopilot('{"modes":{"links":{"approve":true}}}').modes.links), 'approve');
 });
 

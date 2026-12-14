@@ -13,9 +13,12 @@ export type KeywordDataConfig = {
   monthlyCapUsd: number;
   /** How many Google results to read per keyword (10–100). Deeper costs more. */
   depth: number;
+  /** Live checks read the phone results page by default: most searches in India are on phones. */
+  device: SerpDevice;
 };
+export type SerpDevice = "mobile" | "desktop";
 
-export const KEYWORD_DATA_DEFAULTS: KeywordDataConfig = { plannerCustomerId: "", locationCode: 2356, languageCode: "en", dataforseoLogin: "", dataforseoPassword: "", monthlyCapUsd: 10, depth: 30 };
+export const KEYWORD_DATA_DEFAULTS: KeywordDataConfig = { plannerCustomerId: "", locationCode: 2356, languageCode: "en", dataforseoLogin: "", dataforseoPassword: "", monthlyCapUsd: 10, depth: 30, device: "mobile" };
 
 export const LOCATIONS: { code: number; label: string }[] = [
   { code: 2356, label: "India" }, { code: 2840, label: "United States" }, { code: 2826, label: "United Kingdom" }, { code: 2784, label: "United Arab Emirates" }, { code: 2036, label: "Australia" }, { code: 2124, label: "Canada" },
@@ -38,6 +41,7 @@ export function cleanKeywordConfig(raw: Partial<Record<keyof KeywordDataConfig, 
     dataforseoPassword: String(raw.dataforseoPassword ?? "").trim().slice(0, 200),
     monthlyCapUsd: Math.min(1000, Math.max(0, Math.round(num(raw.monthlyCapUsd, d.monthlyCapUsd) * 100) / 100)),
     depth: Math.min(100, Math.max(10, Math.round(num(raw.depth, d.depth) / 10) * 10)),
+    device: raw.device === "desktop" ? "desktop" : "mobile",
   };
 }
 export const dataforseoReady = (c: Pick<KeywordDataConfig, "dataforseoLogin" | "dataforseoPassword">) => Boolean(c.dataforseoLogin && c.dataforseoPassword);
@@ -143,6 +147,49 @@ export function sitePosition(items: SerpItem[] | null | undefined, website: stri
     if (!best || it.rank_group < best.position) best = { position: it.rank_group, url: it.url ?? "" };
   }
   return best;
+}
+
+/** Map pack place of the client (by website) and whether Google showed an AI Overview, from the same results page. */
+export function serpFeatures(items: SerpItem[] | null | undefined, website: string | null | undefined): { localPack: number | null; aiOverview: boolean } {
+  const host = hostOf(website);
+  let localPack: number | null = null, aiOverview = false;
+  for (const it of items ?? []) {
+    if (it.type === "ai_overview") aiOverview = true;
+    if (it.type !== "local_pack" || !host) continue;
+    const d = hostOf(it.domain || it.url);
+    if ((d === host || d.endsWith(`.${host}`)) && it.rank_group && (localPack === null || it.rank_group < localPack)) localPack = it.rank_group;
+  }
+  return { localPack, aiOverview };
+}
+
+/**
+ * DataForSEO place name, e.g. "Mumbai,Maharashtra,India" (city, state, country). Spaces after commas are dropped.
+ * Blank or malformed = null, and the agency's country is used instead.
+ */
+export function cleanSerpLocation(raw: unknown): string | null {
+  const parts = String(raw ?? "").split(",").map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean);
+  if (parts.length < 2 || parts.length > 4 || parts.some((p) => p.length > 60 || !/^[\p{L}\p{M}0-9 .'&()-]+$/u.test(p))) return null;
+  return parts.join(",");
+}
+
+export type LivePoint = { date: string; position: number | null };
+/**
+ * A clear live drop: the middle of the last 3 checks vs the middle of 3 checks about a week earlier
+ * (one bad day on Google is ignored). Was on page 1–2; lost 5+ places, fell off page 1, or left the results read.
+ */
+export function liveDrop(points: LivePoint[], depth: number): { previous: number; current: number | null } | null {
+  const sorted = [...points].sort((a, b) => b.date.localeCompare(a.date));
+  if (sorted.length < 6) return null;
+  const pos = (p: LivePoint) => p.position ?? depth + 1;
+  const mid = (ps: LivePoint[]) => ps.map(pos).sort((a, b) => a - b)[1];
+  const latest = sorted.slice(0, 3);
+  const weekAgo = new Date(new Date(`${latest[0].date}T00:00:00Z`).getTime() - 7 * 86_400_000).toISOString().slice(0, 10);
+  const before = sorted.filter((p) => p.date <= weekAgo).slice(0, 3);
+  if (before.length < 3) return null;
+  const now = mid(latest), was = mid(before);
+  if (was > 20) return null;
+  const big = now - was >= 5 || (was <= 10 && now > 10 && now - was >= 2);
+  return big ? { previous: was, current: now > depth ? null : now } : null;
 }
 
 /** Dollars: 2 decimals, or 4 below $1 so small spend doesn't read as $0.00. */

@@ -65,7 +65,9 @@ export function OnpageApprovals({ rows, names, back }: { rows: SeoChange[]; name
                 </div>
                 {r.reason && <p className="mt-1 whitespace-pre-wrap text-xs text-gray-500">{r.reason}</p>}
                 {r.error && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{r.error}</p>}
-                {r.field === "alt" && r.target.src && <p className="mt-1 break-all text-xs text-gray-500">Image: {r.target.src.split("/").pop()}</p>}
+                {r.field === "alt" && r.target.src && <a href={r.target.src} target="_blank" rel="noreferrer" className="mt-2 flex items-center gap-3 text-xs text-gray-500 hover:text-blue-700">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- the client's own image, shown so the reviewer can check the description */}
+                  <img src={r.target.src} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-16 w-16 shrink-0 rounded-md border border-gray-200 bg-gray-50 object-cover" /><span className="break-all">{r.target.src.split("/").pop()} · open full size</span></a>}
                 {r.field === "content" && parsePlan(r.after) ? (
                   <form className="mt-3 space-y-3">
                     <input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} />
@@ -138,7 +140,7 @@ export function OnpageLog({ rows, back, showClient, names }: { rows: SeoChange[]
                   <div className="mt-1 text-gray-900"><Value v={r.field === "schema" ? "new schema (JSON-LD)" : r.after} field={r.field === "schema" ? "title" : r.field} /></div>
                   {r.error && <div className="mt-1 text-red-700">{r.error}</div>}
                   {(() => { const x = r.applied.indexing as { bing?: string; google?: string } | undefined; return x ? <div className="mt-1 text-gray-500">{[x.bing, x.google].filter(Boolean).join(" · ")}</div> : null; })()}
-                  {(() => { const o = r.applied.outcome28 as { before: { clicks: number }; after: { clicks: number }; verdict: string } | undefined; return o ? <div className={`mt-1 font-medium ${o.verdict === "improved" ? "text-emerald-700" : o.verdict === "worse" ? "text-red-700" : "text-gray-600"}`}>28 days: {o.before.clicks} → {o.after.clicks} clicks</div> : null; })()}
+                  {(() => { const o = r.applied.outcome28 as { before: { clicks: number }; after: { clicks: number }; verdict: string; expected?: number; basis?: string } | undefined; return o ? <div className={`mt-1 font-medium ${o.verdict === "improved" ? "text-emerald-700" : o.verdict === "worse" ? "text-red-700" : "text-gray-600"}`}>28 days: {o.before.clicks} → {o.after.clicks} clicks{o.expected != null && o.basis === "clicks" ? (() => { const d = o.after.clicks - o.expected!; return <span className="block text-xs font-normal text-gray-500" title={`If this page had moved like the rest of the site, it would have had about ${o.expected} clicks.`}>{o.verdict === "improved" ? `About ${d} more clicks than the rest of the site’s trend` : o.verdict === "worse" ? `About ${-d} fewer clicks than the rest of the site’s trend` : "No clear difference from the rest of the site"}</span>; })() : ""}</div> : null; })()}
                   {pr && <a href={pr} target="_blank" rel="noreferrer" className="mt-1 inline-block text-blue-700 hover:underline">Pull request #{String(r.applied.pr)}</a>}
                   {revert && <a href={revert} target="_blank" rel="noreferrer" className="ml-2 mt-1 inline-block text-blue-700 hover:underline">Rollback PR #{String(r.applied.revertPr)}</a>}
                 </td>

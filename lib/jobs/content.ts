@@ -16,24 +16,30 @@ import { freshIdeas } from "../idea-dedupe";
 /** Max open (new) ideas per client so triage stays possible. */
 export const MAX_OPEN_IDEAS = 15;
 
-import { expectedCtr, seoChecks, SEO_RULES, LEGACY_SEO_PROMPT } from "../opportunity-rules";
+import { seoChecks, SEO_RULES, LEGACY_SEO_PROMPT } from "../opportunity-rules";
+import { siteCtrCurve, benchmarkCtr } from "../ctr-benchmark";
+import { clientBrandTerms, isBranded } from "../seo-insights-math";
+import { targetKeywords } from "../target-keywords";
+import { targetsFirst, targetLevel, pageLevel, targetsBrief } from "../target-keywords-math";
 export {expectedCtr} from "../opportunity-rules";
 
 export async function seoOpportunities(clientId: string) {
-  const [keywords, pages] = await Promise.all([
+  const [keywords, pages, client] = await Promise.all([
     db.select().from(keywordStats).where(eq(keywordStats.clientId, clientId)).orderBy(desc(keywordStats.impressions)),
     db.select().from(pageStats).where(eq(pageStats.clientId, clientId)).orderBy(desc(pageStats.impressions)),
+    db.query.clients.findFirst({ where: eq(clients.id, clientId) }),
   ]);
-  const ctrFixes = pages
-    .filter(seoChecks.ctr)
-    .slice(0, SEO_RULES.ctr.limit);
-  const striking = keywords.filter(seoChecks.striking).slice(0, SEO_RULES.striking.limit);
-  const declining = pages
-    .filter(seoChecks.declining)
-    .sort((a, b) => b.prevClicks - b.clicks - (a.prevClicks - a.clicks))
-    .slice(0, SEO_RULES.declining.limit);
-  const quickWins = keywords.filter(seoChecks.quickWin).slice(0, SEO_RULES.quickWin.limit);
-  return { keywords, pages, ctrFixes, striking, declining, quickWins };
+  const terms = client ? clientBrandTerms(client) : [];
+  const curve = siteCtrCurve(keywords, (q) => terms.length > 0 && isBranded(q, terms));
+  // Target keywords first (main, then tracked), each list otherwise in its usual order.
+  const targets = await targetKeywords(clientId);
+  const kwFirst = <T extends { query: string }>(xs: T[]) => targetsFirst(xs, (k) => targetLevel(k.query, targets));
+  const pageFirst = <T extends { page: string }>(xs: T[]) => targetsFirst(xs, (p) => pageLevel(p.page, targets));
+  const ctrFixes = pageFirst(pages.filter((p) => seoChecks.ctr(p, curve))).slice(0, SEO_RULES.ctr.limit);
+  const striking = kwFirst(keywords.filter(seoChecks.striking)).slice(0, SEO_RULES.striking.limit);
+  const declining = pageFirst(pages.filter(seoChecks.declining).sort((a, b) => b.prevClicks - b.clicks - (a.prevClicks - a.clicks))).slice(0, SEO_RULES.declining.limit);
+  const quickWins = kwFirst(keywords.filter(seoChecks.quickWin)).slice(0, SEO_RULES.quickWin.limit);
+  return { keywords, pages, ctrFixes, striking, declining, quickWins, curve, targets };
 }
 
 type AiIdeas = {
@@ -51,7 +57,7 @@ export async function generateContentIdeas(clientId: string, opts: { weekly?: bo
   const plan = opts.weekly ? mondayIdeaPlan(await weeklySwitches(c)) : { run: true, ctr: true, refresh: true, articles: true };
   if (!plan.run) return 0;
   const anomaly = await clientImpressionAnomaly(c.id).catch(() => null);
-  const { ctrFixes: allCtr, striking: allStriking, declining: allDeclining } = await seoOpportunities(c.id);
+  const { ctrFixes: allCtr, striking: allStriking, declining: allDeclining, curve, targets } = await seoOpportunities(c.id);
   const rawCtr = plan.ctr ? allCtr : [], striking = plan.articles ? allStriking : [], declining = plan.refresh ? allDeclining : [];
   // Pages whose title/description work is already done are not suggested again.
   const completed = await completedCtrPages(c.id);
@@ -63,7 +69,7 @@ export async function generateContentIdeas(clientId: string, opts: { weekly?: bo
     ideas = await aiJson<AiIdeas>(
       LEGACY_SEO_PROMPT,
       `${brandContext(c)}
-
+${targets.length ? `\n${targetsBrief(targets)} Put ideas for these first; never write a new article for a target keyword another page already ranks for (improve that page instead).\n` : ""}
 Pages with below-expected CTR (page | position | impressions | ctr%):
 ${ctrFixes.map((p) => `${p.page} | ${p.position.toFixed(1)} | ${p.impressions} | ${p.ctr.toFixed(2)}`).join("\n") || "none"}
 
@@ -80,7 +86,7 @@ ${declining.map((p) => `${p.page} | ${p.clicks} | ${p.prevClicks}`).join("\n") |
         page: p.page,
         title: "Rewrite title tag to be more compelling",
         metaDescription: "Add a benefit-led meta description with a clear call to action.",
-        reason: `Position ${p.position.toFixed(1)} but CTR only ${p.ctr.toFixed(2)}% (expected ~${expectedCtr(p.position)}%).`,
+        reason: `Position ${p.position.toFixed(1)} but CTR only ${p.ctr.toFixed(2)}% (this site's non-brand searches at that position get ~${benchmarkCtr(p.position, curve)}%).`,
       })),
       blogIdeas: striking.slice(0, 5).map((k) => ({
         title: `Create/expand content for “${k.query}”`,
@@ -89,7 +95,7 @@ ${declining.map((p) => `${p.page} | ${p.clicks} | ${p.prevClicks}`).join("\n") |
       })),
       refreshes: declining.map((p) => ({
         page: p.page,
-        brief: `Clicks fell from ${p.prevClicks} to ${p.clicks}. Update facts, add fresh sections, improve internal links.`,
+        brief: `Clicks fell from ${p.prevClicks} to ${p.clicks}. Check for outdated details, answer the searches it is losing, and improve internal links. Change the updated date only after a real update.`,
       })),
     };
   }

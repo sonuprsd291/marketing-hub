@@ -1,4 +1,6 @@
 import 'server-only';
+import {targetKeywords} from './target-keywords';
+import {targetLevel,pageLevel} from './target-keywords-math';
 import {proposeChange} from './onpage/changes';
 import {advanceChanges} from './autopilot-advance';
 import {safeFetch} from './safe-fetch';
@@ -9,10 +11,10 @@ import {seoForRange} from './range-details';
 import {seoChecks} from './opportunity-rules';
 import {clientImpressionAnomaly} from './seo-anomaly-db';
 import {clientPage,ctrEvidence,pageKeywordOptions,writeCtrVariants} from './ctr-rewriter';
-import {completedCtrPages} from './ctr-done';
-import {pageKey} from './ctr-helpers';
+import {completedCtrPages,titleGuard} from './ctr-done';
+import {pageKey,pickTarget,TITLE_COOLDOWN_DAYS} from './ctr-helpers';
+import {clientBrandTerms,isBranded} from './seo-insights-math';
 
-const COOLDOWN_DAYS=60;
 const decode=(v:string)=>v.replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#0?39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/\s+/g,' ').trim();
 /** Reads the public page's current title, description and visible text. Same-client HTTPS pages only. */
 export async function readPageSnippet(c:Pick<Client,'website'|'gscSiteUrl'>,page:string){
@@ -27,14 +29,16 @@ export async function readPageSnippet(c:Pick<Client,'website'|'gscSiteUrl'>,page
  if(title.length<5||text.length<80)throw new Error('PAGE_UNREADABLE');
  return {url,title:title.slice(0,200),description:description.slice(0,1000),text};
 }
+/** Pages ranking for a main keyword first, then other target keywords (stable sort keeps the impressions order inside each). */
+const PRI:Record<string,number>={main:0,tracked:1,none:2};
 export async function ctrCandidates(c:Client,now:Date){
  const end=shiftDay(localDay(now,'Asia/Kolkata'),-3),start=shiftDay(end,-27);
  const r=await seoForRange(c,{start,end},{start:shiftDay(start,-28),end:shiftDay(start,-1)});
- const since=new Date(now.getTime()-COOLDOWN_DAYS*86400000);
- const done=await completedCtrPages(c.id);
+ const since=new Date(now.getTime()-TITLE_COOLDOWN_DAYS*86400000);
+ const [done,guard]=await Promise.all([completedCtrPages(c.id),titleGuard(c.id,now)]);
  const [runs,ideas]=await Promise.all([db.select({page:ctrAutoRuns.page}).from(ctrAutoRuns).where(and(eq(ctrAutoRuns.clientId,c.id),gte(ctrAutoRuns.createdAt,since))),db.select({data:contentIdeas.data}).from(contentIdeas).where(and(eq(contentIdeas.clientId,c.id),eq(contentIdeas.type,'ctr_rewrite'),gte(contentIdeas.createdAt,since)))]);
  const skip=new Set([...runs.map(x=>x.page),...ideas.map(x=>String(x.data.page??''))]);
- return {period:{start,end},pages:((await clientImpressionAnomaly(c.id).catch(()=>null))?.spike?[]:(r?.data?.pages??[])).filter(seoChecks.ctr).sort((a,b)=>b.impressions-a.impressions).map(p=>p.page).filter(p=>{try{return !skip.has(clientPage(c,p))&&!done.has(pageKey(p));}catch{return false;}})};
+ return {period:{start,end},pages:((await clientImpressionAnomaly(c.id).catch(()=>null))?.spike?[]:(r?.data?.pages??[])).filter(p=>seoChecks.ctr(p,r?.data?.ctrCurve)).sort((a,b)=>b.impressions-a.impressions).map(p=>p.page).sort((a,b)=>PRI[pageLevel(a,r?.data?.targets??[])??'none']-PRI[pageLevel(b,r?.data?.targets??[])??'none']).filter(p=>{try{return !skip.has(clientPage(c,p))&&!done.has(pageKey(p))&&!guard.recent.has(pageKey(p));}catch{return false;}})};
 }
 /** One page per worker tick keeps each tick inside the cron time budget. Never applies anything to a website. */
 export async function runCtrAutomation(now=new Date()){
@@ -53,9 +57,12 @@ export async function runCtrAutomation(now=new Date()){
     const evidence=await ctrEvidence(client,snap.url,period!);
     const options=await pageKeywordOptions(client,snap.url,period!);
     // Never target a query another page of the site already owns; fall back to page-level queries only when Search Console options are unavailable.
-    const target=options.length?options.find(o=>!o.elsewhere)?.query:evidence.queries[0]?.query;
+    // Never target a brand search or one with little demand: the title is for what new customers search.
+    const terms=clientBrandTerms(client),branded=(q:string)=>terms.length>0&&isBranded(q,terms);
+    const targets=await targetKeywords(client.id),level=(q:string)=>targetLevel(q,targets);
+    const target=options.length?pickTarget(options,branded,level):pickTarget(evidence.queries.map(q=>({...q,elsewhere:null})),branded,level);
     if(!target)throw new Error('NO_TARGET_KEYWORD');
-    const keywords=[target,...evidence.queries.slice(0,8).map(q=>q.query).filter(q=>q!==target)];
+    const keywords=[target,...evidence.queries.slice(0,8).map(q=>q.query).filter(q=>q!==target&&!branded(q))];
     const brief=`Improve this page's search snippet. Use only these facts from the live page. Visible text excerpt: ${snap.text}`;
     const result=await writeCtrVariants(client,{page:snap.url,title:snap.title,description:snap.description,keywords:keywords.join(', '),brief,targetKeyword:target},period!);
     const [idea]=await db.insert(contentIdeas).values({clientId:client.id,type:'ctr_rewrite',title:snap.title,brief,keywords,status:'new',data:{channel:'seo',kind:'ctr_rewrite',page:result.page,currentTitle:snap.title,currentDescription:snap.description,evidence:result.evidence,variants:result.variants,targetKeyword:result.targetKeyword,targetElsewhere:result.targetElsewhere,avoid:result.avoid,automation:true,runDay:day,generatedAt:new Date().toISOString()}}).returning();
@@ -72,7 +79,7 @@ export async function runCtrAutomation(now=new Date()){
     }
     return {generated:1,errors:[] as string[]};
    }catch(e){
-    const known:Record<string,string>={PAGE_UNREADABLE:'The page could not be read. Skipped.',NO_TARGET_KEYWORD:'Every search query for this page is targeted by another page, so no safe target keyword was found. Choose one manually in the CTR Rewriter. Skipped.',CTR_KEYWORD_MISSING:'The AI could not include the target keyword in every option. Skipped.'};
+    const known:Record<string,string>={PAGE_UNREADABLE:'The page could not be read. Skipped.',NO_TARGET_KEYWORD:'No non-brand search with at least 20 impressions belongs only to this page, so no safe target keyword was found. Choose one manually in the CTR Rewriter. Skipped.',CTR_KEYWORD_MISSING:'The AI could not work the target keyword into every title. Skipped.'};
     const msg=e instanceof Error&&known[e.message]?known[e.message]:editorialError(e).replace('Topic discovery could not finish.','CTR suggestions could not be created.');
     await db.update(ctrAutoRuns).set({status:'error',error:msg}).where(eq(ctrAutoRuns.id,run.id));
     return {generated:0,errors:[`${client.name}: ${msg}`]};

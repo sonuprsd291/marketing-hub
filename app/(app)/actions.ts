@@ -1,5 +1,6 @@
 "use server";
 
+import { termList } from "@/lib/seo-insights-math";
 import { forgetRouteCache } from "@/lib/onpage/changes";
 import { ALL_SERVICES, type ServiceId } from "@/lib/client-services";
 import { businessTypeSchema, reportingSchema } from "@/lib/client-reporting";
@@ -114,6 +115,7 @@ export async function saveClient(fd: FormData) {
     brandVoice: str(fd, "brandVoice"),
     goals: str(fd, "goals"),
     businessProfile: parseBusinessProfile((n) => fd.get(n)),
+    ...(fd.has("brandTerms") ? { brandSearch: { terms: termList(str(fd, "brandTerms")), notBrand: termList(str(fd, "notBrand")) } } : {}),
     gscSiteUrl: str(fd, "gscSiteUrl"),
     ga4PropertyId: str(fd, "ga4PropertyId")?.replace(/^properties\//, "") ?? null,
     metaAdAccountId: str(fd, "metaAdAccountId")?.replace(/^act_/, "") ?? null,

@@ -35,6 +35,12 @@ export async function saveLink(clientId: string, provider: ExtraProvider, config
     .onConflictDoUpdate({ target: [clientIntegrations.clientId, clientIntegrations.provider], set: { config, lastError: null, ...(sealed ? { secret: sealed } : {}) } });
 }
 
+/** Merge sync-time facts (rating, review link) into the saved config without touching the secret or the last error. */
+export async function mergeLinkConfig(clientId: string, provider: ExtraProvider, patch: Record<string, string>) {
+  const row = await db.query.clientIntegrations.findFirst({ where: and(eq(clientIntegrations.clientId, clientId), eq(clientIntegrations.provider, provider)) });
+  if (row) await db.update(clientIntegrations).set({ config: { ...row.config, ...patch } }).where(and(eq(clientIntegrations.clientId, clientId), eq(clientIntegrations.provider, provider)));
+}
+
 export async function removeLink(clientId: string, provider: ExtraProvider) {
   await db.delete(clientIntegrations).where(and(eq(clientIntegrations.clientId, clientId), eq(clientIntegrations.provider, provider)));
 }

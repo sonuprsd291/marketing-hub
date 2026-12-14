@@ -12,7 +12,19 @@ test("rich article passes every check", () => {
 });
 test("thin generic article fails the right checks", () => {
   const failed = articleChecks("## Introduction\nShort text about water.", "white label water", "short").filter((c) => !c.pass).map((c) => c.label);
-  for (const l of ["At least 1,000 words", "Specific headings (no generic ones)", "Comparison table", "FAQ section for answer engines", "3+ internal links"]) assert.ok(failed.includes(l), l);
+  for (const l of ["Specific headings (no generic ones)", "Links to related pages on the site", "Meta description: 120–160 characters"]) assert.ok(failed.includes(l), l);
+  // Length, tables, FAQ sections and number counts are not ranking factors and are no longer checked.
+  for (const l of ["At least 1,000 words", "Comparison table", "FAQ section for answer engines", "Concrete numbers and ranges (8+)"]) assert.ok(!failed.includes(l), l);
+});
+test("unfilled fact markers fail the checks", () => {
+  const failed = articleChecks(good + " [VERIFY: licence number]", "white label water", "x".repeat(140)).filter((c) => !c.pass).map((c) => c.label);
+  assert.deepEqual(failed, ["No facts left to verify"]);
+});
+test("a complete short answer (no table, no FAQ, ~600 words) is not blocked", () => {
+  const short = ("Minimum order is 10,000 cartons with a 3 week lead time after artwork approval of 200 ml packs. " + "word ".repeat(40) + "\n").repeat(10);
+  const q = articleQuality(short);
+  assert.equal(q.blocking, false);
+  assert.deepEqual(q.problems, []);
 });
 
 import { articleQuality, articleDraft, articleOutput, ARTICLE_MIN_CHARS } from "../lib/editorial-policy.ts";

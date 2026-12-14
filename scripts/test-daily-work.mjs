@@ -73,17 +73,18 @@ test("month progress counts repeating work by days", () => {
 
 test("planning a month adds the repeating work a client's services include", () => {
   const rows = repeatingForMonth(["seo", "social"], "2026-12", "2026-12-05");
-  assert.deepEqual(rows.map((r) => r.title), ["Backlinks", "Article submission"]);
+  assert.deepEqual(rows.map((r) => r.title), ["Off-page outreach", "Ask customers for Google reviews"]);
+  assert.ok(!rows.some((r) => /backlinks a month|article submission/i.test(`${r.title} ${r.aMonth}`)), "no link quotas");
   const links = rows[0];
   assert.equal(links.startDate, "2026-12-05");
   assert.equal(links.dueDate, "2026-12-08"); // next Tuesday
   assert.equal(links.endDate, "2026-12-31");
-  assert.equal(links.target, 2);
+  assert.equal(links.target, 1);
   assert.deepEqual(repeatingForMonth(["google_ads"], "2026-12", "2026-12-05"), []);
   assert.equal(repeatingForMonth(["seo"], "2027-01", "2026-12-05")[0].startDate, "2027-01-01");
   // Already running (same title, or same service and type): not added again.
-  assert.deepEqual(newRepeating(rows, [{ title: "backlinks", service: "seo", type: null }]).map((r) => r.title), ["Article submission"]);
-  assert.deepEqual(newRepeating(rows, [{ title: "Article Submission", service: "seo", type: "Other" }]).map((r) => r.title), ["Backlinks"]);
+  assert.deepEqual(newRepeating(rows, [{ title: "off-page outreach", service: "seo", type: null }]).map((r) => r.title), ["Ask customers for Google reviews"]);
+  assert.deepEqual(newRepeating(rows, [{ title: "Ask Customers For Google Reviews", service: "seo", type: "Other" }]).map((r) => r.title), ["Off-page outreach"]);
   assert.equal(newRepeating(rows, [{ title: "Off-page links", service: "seo", type: "Backlinks / off-page" }]).length, 1);
 });
 

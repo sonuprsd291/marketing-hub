@@ -6,8 +6,10 @@ import { syncGbp } from "../gbp";
 import { syncMerchant } from "../merchant";
 import { syncLinkedin } from "../linkedin";
 import { and, eq, sql } from "drizzle-orm";
-import { db, metricsDaily, keywordStats, pageStats, campaignStats, clients, type Client } from "../db";
+import { db, metricsDaily, keywordStats, pageStats, gscMonthly, campaignStats, clients, settings, type Client } from "../db";
+import { pageThrough, monthsToArchive, monthRange, hiddenShare, QUERY_CAP, PAGE_CAP } from "../gsc-sync-math";
 import { daysAgo } from "../dates";
+import { fillGsc } from "../gsc-store";
 import { gscQuery, ga4Daily, googleAdsSearch, adsMetrics, type GscRow } from "../integrations/google";
 import { getBingKey } from "../service-config";
 import { bingSites, matchSite, bingTraffic } from "../integrations/bing";
@@ -44,11 +46,12 @@ export async function upsertDaily(clientId: string, source: Source, rows: DailyR
   }
 }
 
-async function insertChunks<T extends Record<string, unknown>>(table: Parameters<typeof db.insert>[0], rows: T[]) {
+type Tx = Pick<typeof db, "insert">;
+async function insertChunks<T extends Record<string, unknown>>(table: Parameters<typeof db.insert>[0], rows: T[], tx: Tx = db) {
   for (let i = 0; i < rows.length; i += 300) {
     const chunk = rows.slice(i, i + 300);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    if (chunk.length) await db.insert(table).values(chunk as any);
+    if (chunk.length) await tx.insert(table).values(chunk as any);
   }
 }
 
@@ -84,14 +87,13 @@ export async function syncGsc(c: Client) {
     })),
   );
 
-  // 28-day snapshot vs previous 28 days (shifted for GSC data lag)
+  // 28-day snapshot vs previous 28 days (shifted for GSC data lag). Paged past the API's 25,000-row page.
   const cur = { startDate: daysAgo(30), endDate: daysAgo(3) };
   const prev = { startDate: daysAgo(58), endDate: daysAgo(31) };
-  const [qCur, qPrev, pCur, pPrev] = await Promise.all([
-    gscQuery(c.gscSiteUrl, { ...cur, dimensions: ["query"], rowLimit: 1000 }),
-    gscQuery(c.gscSiteUrl, { ...prev, dimensions: ["query"], rowLimit: 1000 }),
-    gscQuery(c.gscSiteUrl, { ...cur, dimensions: ["page"], rowLimit: 500 }),
-    gscQuery(c.gscSiteUrl, { ...prev, dimensions: ["page"], rowLimit: 500 }),
+  const all = (range: typeof cur, dim: string, cap: number) => pageThrough((startRow, rowLimit) => gscQuery(c.gscSiteUrl!, { ...range, dimensions: [dim], rowLimit, startRow }), cap);
+  const [qCur, qPrev, pCur, pPrev, siteCur] = await Promise.all([
+    all(cur, "query", QUERY_CAP), all(prev, "query", QUERY_CAP), all(cur, "page", PAGE_CAP), all(prev, "page", PAGE_CAP),
+    gscQuery(c.gscSiteUrl, { ...cur, dimensions: [], rowLimit: 1 }),
   ]);
 
   // Pages that lost all traffic still matter for refresh detection.
@@ -103,19 +105,48 @@ export async function syncGsc(c: Client) {
     }
   }
 
+  // Replace the snapshot in one transaction, so a failed insert never leaves the client with no keywords.
   await db.transaction(async (tx) => {
     await tx.delete(keywordStats).where(eq(keywordStats.clientId, c.id));
     await tx.delete(pageStats).where(eq(pageStats.clientId, c.id));
+    await insertChunks(keywordStats, mergePeriods(qCur, qPrev).map(({ key, ...r }) => ({ clientId: c.id, query: key, ...r })), tx);
+    await insertChunks(pageStats, pageRows.map((r) => ({ clientId: c.id, page: r.key, clicks: r.clicks, impressions: r.impressions, ctr: r.ctr, position: r.position, prevClicks: r.prevClicks })), tx);
   });
-  await insertChunks(
-    keywordStats,
-    mergePeriods(qCur, qPrev).map(({ key, ...r }) => ({ clientId: c.id, query: key, ...r })),
-  );
-  await insertChunks(
-    pageStats,
-    pageRows.map((r) => ({ clientId: c.id, page: r.key, clicks: r.clicks, impressions: r.impressions, ctr: r.ctr, position: r.position, prevClicks: r.prevClicks })),
-  );
-  return `${daily.length} days, ${qCur.length} keywords, ${pCur.length} pages`;
+
+  // How much of the site's search traffic the query list can't show (privacy-hidden searches).
+  const site = siteCur[0] ?? { clicks: 0, impressions: 0 };
+  const hidden = { ...hiddenShare(site, qCur), queries: qCur.length, capped: qCur.length >= QUERY_CAP, at: new Date().toISOString() };
+  const key = gscCoverageKey(c.id), value = JSON.stringify(hidden);
+  await db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } });
+
+  const archived = await archiveGscMonths(c).catch(() => 0);
+  // Newest days of the full store (query × page × country × device); the 15-minute job fills the rest of the 16 months.
+  const filled = await fillGsc(c, 5, 60000).catch(() => 0);
+  return `${daily.length} days, ${qCur.length} keywords, ${pCur.length} pages, ${hidden.clicks}% of clicks from hidden searches${archived ? `, ${archived} month${archived === 1 ? "" : "s"} archived` : ""}${filled ? `, ${filled} day${filled === 1 ? "" : "s"} of full data loaded` : ""}`;
+}
+
+export const gscCoverageKey = (clientId: string) => `gsc_coverage:${clientId}`;
+
+/** Saves finished months (queries, pages, totals) before Search Console's 16-month window drops them. A few months per run. */
+export async function archiveGscMonths(c: Client) {
+  if (!c.gscSiteUrl) return 0;
+  const done = await db.selectDistinct({ month: gscMonthly.month }).from(gscMonthly).where(and(eq(gscMonthly.clientId, c.id), eq(gscMonthly.kind, "total")));
+  const months = monthsToArchive(daysAgo(0), new Set(done.map((d) => d.month)));
+  for (const month of months) {
+    const r = monthRange(month);
+    const range = { startDate: r.start, endDate: r.end };
+    const all = (dim: string, cap: number) => pageThrough((startRow, rowLimit) => gscQuery(c.gscSiteUrl!, { ...range, dimensions: [dim], rowLimit, startRow }), cap);
+    const [queries, pages, total] = await Promise.all([all("query", QUERY_CAP), all("page", PAGE_CAP), gscQuery(c.gscSiteUrl, { ...range, dimensions: [], rowLimit: 1 })]);
+    const row = (kind: string) => (x: { keys: string[]; clicks: number; impressions: number; position: number }) => ({ clientId: c.id, month, kind, key: x.keys[0] ?? "", clicks: x.clicks, impressions: x.impressions, position: x.position });
+    await db.transaction(async (tx) => {
+      await tx.delete(gscMonthly).where(and(eq(gscMonthly.clientId, c.id), eq(gscMonthly.month, month)));
+      await insertChunks(gscMonthly, [...queries.map(row("query")), ...pages.map(row("page"))], tx);
+      // The total row marks the month as archived, so it goes in last.
+      const t = total[0] ?? { keys: [], clicks: 0, impressions: 0, position: 0 };
+      await insertChunks(gscMonthly, [row("total")({ ...t, keys: ["site"] })], tx);
+    });
+  }
+  return months.length;
 }
 
 /** Bing Webmaster: clicks and impressions per day. The client's site is matched to a verified Bing site by website host. */

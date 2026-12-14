@@ -97,8 +97,9 @@ export const progressPct = (p: Progress) => (p.tasks + p.days ? Math.round(((p.t
 export type RepeatPlan = { title: string; service: TaskService; type: string; days: number[]; perDay: number; aMonth: string };
 export const REPEAT_PLANS: Partial<Record<ServiceId, RepeatPlan[]>> = {
   seo: [
-    { title: "Backlinks", service: "seo", type: "Backlinks / off-page", days: [2, 4], perDay: 2, aMonth: "about 15–18 backlinks a month (2 every Tue and Thu)" },
-    { title: "Article submission", service: "seo", type: "Blog / article", days: [3], perDay: 1, aMonth: "4–5 articles a month (1 every Wed)" },
+    // No link quotas or article-directory submissions: Google's spam policies treat those as link schemes.
+    { title: "Off-page outreach", service: "seo", type: "Backlinks / off-page", days: [2], perDay: 1, aMonth: "one session every Tuesday: business listings, suppliers, partners, associations and local press (no paid, directory or article-submission links)" },
+    { title: "Ask customers for Google reviews", service: "seo", type: "Local SEO", days: [4], perDay: 1, aMonth: "send the review link to every recent customer each Thursday (ask everyone, never only happy customers)" },
   ],
 };
 

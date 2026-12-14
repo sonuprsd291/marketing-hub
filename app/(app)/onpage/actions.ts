@@ -12,7 +12,7 @@ import { pluginVersion, updateUrl } from "@/lib/wp-plugin";
 import { olderThan } from "@/lib/onpage/changes";
 import { saveRepo, removeRepo } from "@/lib/onpage/repos";
 import { approveChange, releaseChange, listChanges, rejectChange, reopenChange, rollbackChange, verifyChange, flushRepo, proposeChange, notifySearchEngines, saveWordpressParts } from "@/lib/onpage/changes";
-import { proposeFromIssue, proposeRefresh } from "@/lib/onpage/proposals";
+import { canPropose, proposeFromIssue, proposeRefresh } from "@/lib/onpage/proposals";
 import { ROUTE_LABEL } from "@/lib/onpage/fields";
 import { editPlan, parsePlan, planMarkdown, type PageBlock } from "@/lib/onpage/blocks";
 
@@ -178,7 +178,7 @@ export async function sendPrNow(fd: FormData) {
 export async function sendGroupToApprovals(fd: FormData) {
   await requirePermission("edit_content");
   const clientId = z.uuid().parse(field(fd, "clientId")), source = field(fd, "source"), kind = field(fd, "kind");
-  const rows = (await db.select().from(seoIssues).where(and(eq(seoIssues.clientId, clientId), eq(seoIssues.source, source), eq(seoIssues.kind, kind), eq(seoIssues.status, "open")))).slice(0, 10);
+  const rows = (await db.select().from(seoIssues).where(and(eq(seoIssues.clientId, clientId), eq(seoIssues.source, source), eq(seoIssues.kind, kind), eq(seoIssues.status, "open")))).filter(canPropose).slice(0, 10);
   let n = 0; const errs: string[] = [];
   for (const r of rows) { try { n += await proposeFromIssue(r.id); } catch (e) { errs.push(text(e)); } }
   back(fd, n ? { ok: `${n} change${n === 1 ? "" : "s"} from ${rows.length} page${rows.length === 1 ? "" : "s"} saved to Approvals.${errs.length ? ` ${errs.length} could not be prepared.` : ""}` } : { error: errs[0] ?? "Nothing to send." }, "/seo/technical");

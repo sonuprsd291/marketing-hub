@@ -10,6 +10,7 @@ import {OnpageChanges} from "@/components/onpage-page";
 import {SeoQueuePage} from "@/components/seo-queue";
 import {SeoInsightsPage} from "@/components/seo-insights";
 import {SeoCompetitors} from "@/components/seo-competitors";
+import {SearchData} from "@/components/search-data";
 import {KeywordResearchPage} from "@/components/keyword-research";
 
 import {websiteApprovalsRedirect} from "@/lib/workspace-nav";
@@ -28,6 +29,7 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  if(section==="rankings")return <RankTracker searchParams={searchParams}/>;
  if(section==="keywords")return <KeywordResearchPage searchParams={searchParams}/>;
  if(section==="insights")return <SeoInsightsPage searchParams={searchParams}/>;
+ if(section==="search-data")return <SearchData searchParams={searchParams}/>;
  if(section==="competitors")return <SeoCompetitors searchParams={searchParams}/>;
  if(section==="internal-links")return <InternalLinks searchParams={searchParams}/>;
  if(section==="products")return <ProductSeo searchParams={searchParams}/>;

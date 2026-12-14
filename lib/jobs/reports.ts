@@ -12,6 +12,8 @@ import { changeLabel, money, num, pct } from "../format";
 import { renderReportHtml } from "../report-html";
 import { seoWorkFor, type SeoWork } from "../report-seo-work";
 import { reportKeywords } from "../seo-insights";
+import { reportTargets } from "../target-keywords";
+import type { TargetReportRow } from "../target-keywords-math";
 import type { ReportKeywords } from "../seo-insights-math";
 import { offers } from "../client-services";
 import { workDoneFor, type WorkDone } from "../tasks";
@@ -30,7 +32,7 @@ export type ReportData = {
   period: Range;
   previous: Range;
   seoPeriod: Range;
-  seo?: ChannelBlock & { topKeywords: { query: string; clicks: number; impressions: number; position: number }[]; keywords?: ReportKeywords };
+  seo?: ChannelBlock & { topKeywords: { query: string; clicks: number; impressions: number; position: number }[]; keywords?: ReportKeywords; targets?: TargetReportRow[] };
   /** What the agency changed on the website this period and what it achieved (SEO clients only). */
   seoWork?: SeoWork;
   analytics?: ChannelBlock;
@@ -104,6 +106,8 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
       topKeywords: kw.map((k) => ({ query: k.query, clicks: k.clicks, impressions: k.impressions, position: k.position })),
       // Positions per band and the biggest moves; the report still goes out if Search Console can't be read.
       keywords: await reportKeywords(c, seoCur, seoPrev).catch(() => undefined),
+      // The client's target keywords (main first), so the report leads with what we are working to rank.
+      targets: await reportTargets(c.id, seoCur, seoPrev).catch(() => undefined),
     };
   }
   if (show("seo") && offers(c, "seo")) data.seoWork = await seoWorkFor(c, current, seoCur, seoPrev).catch(() => undefined);
@@ -183,6 +187,11 @@ export function kpiLines(d: ReportData): string[] {
   if (d.seo?.keywords) {
     const k = d.seo.keywords, page1 = k.bands.slice(0, 2), now = page1.reduce((a, b) => a + b.keywords, 0), before = page1.reduce((a, b) => a + b.prevKeywords, 0);
     lines.push(`Keyword positions: ${num(now)} search terms on Google page one (previously ${num(before)}); ${k.enteredTop10} reached page one, ${k.leftTop10} dropped off.${k.improved.length ? ` Biggest gains: ${k.improved.slice(0, 3).map((m) => `"${m.query}" ${m.prevPosition} → ${m.position}`).join(", ")}.` : ""}${k.declined.length ? ` Biggest drops: ${k.declined.slice(0, 3).map((m) => `"${m.query}" ${m.prevPosition} → ${m.position}`).join(", ")}.` : ""}`);
+  }
+  const tg = d.seo?.targets?.filter((t) => t.main && t.position != null) ?? [];
+  if (tg.length) {
+    // Main keywords lead the SEO story: they are what we are working to rank.
+    lines.push(`Main keywords: ${tg.slice(0, 5).map((t) => `"${t.keyword}" position ${t.position!.toFixed(1)}${t.change ? ` (${t.change > 0 ? "up" : "down"} ${Math.abs(t.change).toFixed(1)})` : ""}`).join(", ")}.`);
   }
   if (d.seoWork) {
     const w = d.seoWork;

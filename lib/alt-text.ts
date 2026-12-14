@@ -51,16 +51,42 @@ export function imagesWithoutAlt(html: string, pageUrl: string, max = 30): Image
   return out;
 }
 
-/** Best alt text without AI: caption, then title attribute, then a meaningful file name. */
-export function altWithoutAi(i: ImageInfo): string | null {
+/** Alt text a person already wrote for the image: its caption, then its title attribute. */
+export function humanAlt(i: ImageInfo): { alt: string; how: string } | null {
   const ok = (s: string) => s.length >= 5 && s.length <= 125 && /[a-z]{3,}/i.test(s);
-  if (ok(i.caption)) return i.caption;
-  if (ok(i.title) && !/^(img|image|dsc)[-_ ]?\d+/i.test(i.title)) return i.title;
-  return altFromFilename(i.src);
+  if (ok(i.caption)) return { alt: i.caption, how: "from its caption" };
+  // WordPress copies the file name into the title ("gable-top-carton-500ml"): that is a file name, not a description.
+  if (ok(i.title) && !/^(img|image|dsc)[-_ ]?\d+/i.test(i.title) && !/^[\w.]+([-_][\w.]+)+$/.test(i.title)) return { alt: i.title, how: "from its title" };
+  return null;
 }
 
-/** Last resort when no AI is available: what the image sits under on the page. */
-export function altFromContext(i: ImageInfo, pageTitle: string): string | null {
-  const base = (i.heading || pageTitle).replace(/\s*[|–-]\s*[^|–-]+$/, "").trim();
-  return base.length >= 5 ? base.slice(0, 120) : null;
+/** Best alt text without seeing the picture: caption, then title attribute, then a meaningful file name (a guess). */
+export function altWithoutAi(i: ImageInfo): string | null {
+  return humanAlt(i)?.alt ?? altFromFilename(i.src);
 }
+
+/**
+ * Tidies alt text from a model: no "image of", no quotes, one line, at most 125 characters (cut at a word).
+ * Returns "" for decorative images and null when it reads like a keyword list, which Google warns may look like spam.
+ */
+export function cleanAlt(raw: unknown): string | null {
+  let s = String(raw ?? "").replace(/[\r\n]+/g, " ").replace(/^["'“”\s]+|["'“”\s]+$/g, "").replace(/\s+/g, " ").trim();
+  s = s.replace(/^(an?\s+)?(image|picture|photo|photograph|graphic)\s+(of|showing)\s+/i, "");
+  if (!s) return "";
+  if (s.length > 125) s = s.slice(0, 125).replace(/\s+\S*$/, "");
+  if (stuffedAlt(s)) return null;
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+const STOP = new Set(["a", "an", "the", "and", "or", "of", "in", "on", "with", "for", "to", "at", "by", "from", "its", "is"]);
+/** Keyword lists ("carton, cartons, gable top, carton supplier") or one word repeated 3+ times. */
+export function stuffedAlt(s: string): boolean {
+  if (s.split(",").length >= 4) return true;
+  const n = new Map<string, number>();
+  for (const w of s.toLowerCase().match(/[a-z0-9]+/g) ?? []) if (!STOP.has(w)) n.set(w, (n.get(w) ?? 0) + 1);
+  return [...n.values()].some((c) => c >= 3);
+}
+
+/** Image types and sizes a vision model accepts as a data: URL (SVG and huge files are skipped). */
+export const VISION_MAX_BYTES = 4_000_000;
+export const visionReady = (contentType: string, bytes: number) => /^image\/(jpeg|png|webp|gif)\b/i.test(contentType) && bytes > 0 && bytes <= VISION_MAX_BYTES;

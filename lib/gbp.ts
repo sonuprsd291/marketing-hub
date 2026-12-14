@@ -1,8 +1,10 @@
 import "server-only";
 import { and, desc, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import { db, gbpDaily, gbpReviews, type Client, type GbpReview } from "./db";
-import { getLink, markLinkSync } from "./client-integrations";
-import { gbpDailyMetrics, gbpReviews as fetchReviews, gbpReply } from "./integrations/google-business";
+import { getLink, markLinkSync, mergeLinkConfig } from "./client-integrations";
+import { gbpDailyMetrics, gbpLocationMeta, gbpReviews as fetchReviews, gbpReply } from "./integrations/google-business";
+import { reviewFlow, reviewLink } from "./review-rules";
+import { getSetting } from "./settings";
 import { aiJson, brandContext } from "./ai";
 
 /** Google Business Profile for a client: daily views/calls/directions and reviews (replies only after a person clicks Post). */
@@ -29,6 +31,12 @@ export async function syncGbp(c: Client): Promise<string | null> {
       };
       await db.insert(gbpReviews).values({ name: r.name, ...row }).onConflictDoUpdate({ target: gbpReviews.name, set: row });
     }
+    // Google's lifetime rating and count (the synced rows are only the latest 300), and the review link.
+    const meta = await gbpLocationMeta(locationId).catch(() => null);
+    await mergeLinkConfig(c.id, "gbp", {
+      ...(reviews.average !== null ? { rating: reviews.average.toFixed(2) } : {}), ...(reviews.total !== null ? { reviewCount: String(reviews.total) } : {}),
+      ...(meta?.placeId ? { placeId: meta.placeId } : {}), ...(meta?.newReviewUri ? { newReviewUri: meta.newReviewUri } : {}), ...(meta?.mapsUri ? { mapsUri: meta.mapsUri } : {}),
+    });
     await markLinkSync(c.id, "gbp", null);
     return `${metrics.length} days, ${reviews.reviews.length} reviews${reviews.average ? ` (${reviews.average.toFixed(1)}★)` : ""}`;
   } catch (e) {
@@ -37,19 +45,37 @@ export async function syncGbp(c: Client): Promise<string | null> {
   }
 }
 
+/** The review link for a client (one pasted in the local profile, else Google's own from the linked profile) and the public business name. */
+export async function clientReviewLink(c: Client): Promise<{ link: string | null; business: string }> {
+  let p: { reviewUrl?: string; name?: string } = {};
+  try { p = JSON.parse((await getSetting(`gmb_profile:${c.id}`)) ?? "{}"); } catch {}
+  const link = await getLink(c.id, "gbp");
+  return { link: reviewLink({ reviewUrl: p.reviewUrl, newReviewUri: link?.config.newReviewUri, placeId: link?.config.placeId }), business: link?.config.title || p.name || c.name };
+}
+
+/** Review flow from synced reviews (last two years is plenty for 90-day windows and 12 months). */
+export async function gbpReviewFlow(clientId: string, now = new Date()) {
+  const rows = await db.select({ at: gbpReviews.createdAt }).from(gbpReviews).where(and(eq(gbpReviews.clientId, clientId), gte(gbpReviews.createdAt, new Date(now.getTime() - 730 * 86400000))));
+  return reviewFlow(rows.map((r) => r.at), now);
+}
+
 export async function gbpSummary(clientId: string, range: { start: string; end: string }, prev: { start: string; end: string }) {
   const totals = (r: { start: string; end: string }) => db.select({
     views: sql<number>`coalesce(sum(${gbpDaily.views}),0)::int`, searchViews: sql<number>`coalesce(sum(${gbpDaily.searchViews}),0)::int`, mapsViews: sql<number>`coalesce(sum(${gbpDaily.mapsViews}),0)::int`,
     calls: sql<number>`coalesce(sum(${gbpDaily.calls}),0)::int`, websiteClicks: sql<number>`coalesce(sum(${gbpDaily.websiteClicks}),0)::int`, directions: sql<number>`coalesce(sum(${gbpDaily.directions}),0)::int`,
     days: sql<number>`count(*)::int`,
   }).from(gbpDaily).where(and(eq(gbpDaily.clientId, clientId), gte(gbpDaily.date, r.start), lte(gbpDaily.date, r.end))).then((x) => x[0]);
-  const [cur, old, rating, waiting, recent] = await Promise.all([
+  const [cur, old, rating, waiting, recent, flow, link] = await Promise.all([
     totals(range), totals(prev),
     db.select({ avg: sql<number | null>`avg(${gbpReviews.rating})::float`, n: sql<number>`count(*)::int`, low: sql<number>`count(*) filter (where ${gbpReviews.rating} <= 3)::int` }).from(gbpReviews).where(eq(gbpReviews.clientId, clientId)).then((x) => x[0]),
     db.select().from(gbpReviews).where(and(eq(gbpReviews.clientId, clientId), isNull(gbpReviews.reply))).orderBy(gbpReviews.rating, desc(gbpReviews.createdAt)).limit(10),
     db.select().from(gbpReviews).where(and(eq(gbpReviews.clientId, clientId), gte(gbpReviews.createdAt, new Date(`${range.start}T00:00:00Z`)), lte(gbpReviews.createdAt, new Date(`${range.end}T23:59:59Z`)))),
+    gbpReviewFlow(clientId), getLink(clientId, "gbp"),
   ]);
-  return { cur, old, rating, waiting, newReviews: recent.length, newAverage: recent.length ? recent.reduce((s, r) => s + r.rating, 0) / recent.length : null };
+  // Google's lifetime figures when synced; the average of the synced rows only as a fallback.
+  const gAvg = Number(link?.config.rating), gN = Number(link?.config.reviewCount);
+  const lifetime = gN > 0 && gAvg > 0 ? { avg: gAvg, n: gN, fromGoogle: true } : { avg: rating.avg, n: rating.n, fromGoogle: false };
+  return { cur, old, rating, lifetime, flow, waiting, newReviews: recent.length, newAverage: recent.length ? recent.reduce((s, r) => s + r.rating, 0) / recent.length : null };
 }
 
 /** AI draft of a reply in the brand's voice. Saved as a draft; nothing is posted. */

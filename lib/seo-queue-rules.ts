@@ -2,7 +2,9 @@
  * The SEO to-do list: every piece of SEO work for a client in one list, duplicates merged, biggest impact first.
  * Pure (no server imports) so scripts/test-seo-queue.mjs can import it. Data loading is in lib/seo-queue.ts.
  */
-import { expectedCtr, seoChecks } from "./opportunity-rules";
+import { seoChecks } from "./opportunity-rules";
+import { benchmarkCtr, type CtrCurve } from "./ctr-benchmark";
+import { pageLevel, targetWeight, TARGET_LABEL, type TargetKeyword, type TargetLevel } from "./target-keywords-math";
 
 export type PageStat = { page: string; clicks: number; impressions: number; ctr: number; position: number; prevClicks: number };
 export type QueueIssue = { id: string; url: string; kind: string; source: string; severity: string; title: string; proposable: boolean };
@@ -10,7 +12,7 @@ export type QueueIdea = { id: string; type: string; title: string; brief: string
 /** Work already started for a page: a website change waiting, approved or going live, or an idea someone is working on. */
 export type Busy = { page: string; area: "title" | "content" | "problem" };
 
-export type QueueKind = "problem" | "title" | "content" | "article" | "index" | "idea";
+export type QueueKind = "target" | "problem" | "title" | "content" | "article" | "index" | "idea";
 export type QueueAction =
   | { type: "fix-issue"; issueId: string }                       // AI drafts the fix into Approvals
   | { type: "fix-group"; source: string; kind: string }          // same, for every page with this problem (up to 10)
@@ -22,9 +24,11 @@ export type QueueItem = {
   gain: number; estimate: boolean; priority: "high" | "medium" | "low";
   action: QueueAction; actionLabel: string; tool: { label: string; href: string };
   ideaId?: string; issueId?: string;
+  /** The page ranks for one of the client's target keywords: main ones come first in the list. */
+  target?: { keyword: string; level: "main" | "tracked" };
 };
 
-export const KIND_LABEL: Record<QueueKind, string> = { problem: "Site problem", title: "Title & description", content: "Improve page", article: "New article", index: "Indexing", idea: "SEO idea" };
+export const KIND_LABEL: Record<QueueKind, string> = { target: "Target keyword", problem: "Site problem", title: "Title & description", content: "Improve page", article: "New article", index: "Indexing", idea: "SEO idea" };
 
 /** Same page whatever the form: https://a.com/x/ and /x match. */
 export function pagePath(url: string | null | undefined): string {
@@ -45,6 +49,10 @@ const SEVERITY_SHARE: Record<string, number> = { high: 0.15, medium: 0.05, low: 
 export function buildQueue(input: {
   clientId: string; pages: PageStat[]; issues: QueueIssue[]; ideas: QueueIdea[]; busy: Busy[];
   notIndexed: number; articlesThisWeek: number; searchConsole: boolean;
+  /** This site's non-brand CTR by position; the generic curve is used without it. */
+  ctrCurve?: CtrCurve | null;
+  /** Tracked keywords (targets) with their Search Console numbers when known. */
+  targets?: (TargetKeyword & { position?: number | null; impressions?: number })[];
 }): QueueItem[] {
   const { clientId } = input;
   const busy = new Set(input.busy.map((b) => `${pagePath(b.page)}|${b.area}`));
@@ -80,15 +88,15 @@ export function buildQueue(input: {
   // 2. Weak titles: seen in Google but rarely clicked for their position.
   const ideaFor = (page: string | null, types: string[]) => input.ideas.find((i) => types.includes(i.type) && i.page && pagePath(i.page) === pagePath(page));
   for (const p of input.pages) {
-    if (!seoChecks.ctr(p) || isBusy(p.page, "title") || taken.has(`${pagePath(p.page)}|title`)) continue;
-    const exp = expectedCtr(p.position), gain = (p.impressions * Math.max(0, exp - p.ctr)) / 100;
+    if (!seoChecks.ctr(p, input.ctrCurve) || isBusy(p.page, "title") || taken.has(`${pagePath(p.page)}|title`)) continue;
+    const exp = benchmarkCtr(p.position, input.ctrCurve), gain = (p.impressions * Math.max(0, exp - p.ctr)) / 100;
     const idea = ideaFor(p.page, ["ctr_fix"]);
     taken.add(`${pagePath(p.page)}|title`);
     items.push({
       key: `title:${pagePath(p.page)}`, clientId, kind: "title", page: p.page,
       title: `Rewrite the Google title for ${pagePath(p.page)}`,
-      why: `Seen ${p.impressions.toLocaleString("en-IN")} times, clicked ${pct(p.ctr)}. Pages at position ${p.position.toFixed(1)} usually get about ${pct(exp)}.`,
-      gain, estimate: true, priority: priorityOf(gain),
+      why: `Seen ${p.impressions.toLocaleString("en-IN")} times, clicked ${pct(p.ctr)}. This site's non-brand searches at position ${p.position.toFixed(1)} get about ${pct(exp)}.`,
+      gain, estimate: false, priority: priorityOf(gain), // ranks the list only: a fixed CTR curve cannot predict real extra clicks
       action: idea ? { type: "work-idea", ideaId: idea.id } : { type: "link", href: q(`/seo/ctr-rewriter?page=${encodeURIComponent(p.page)}`) },
       actionLabel: "Write new title", tool: { label: "Titles & descriptions", href: q("/seo/ctr-rewriter") }, ideaId: idea?.id,
     });
@@ -106,7 +114,7 @@ export function buildQueue(input: {
       key: `content:${pagePath(p.page)}`, clientId, kind: "content", page: p.page,
       title: falling ? `Win back clicks on ${pagePath(p.page)}` : `Push ${pagePath(p.page)} onto page one`,
       why: falling ? `Clicks fell from ${p.prevClicks} to ${p.clicks} compared with the month before.` : `Average position ${p.position.toFixed(1)} with ${p.impressions.toLocaleString("en-IN")} impressions. A stronger page could reach the top 5.`,
-      gain, estimate: true, priority: priorityOf(gain),
+      gain, estimate: false, priority: priorityOf(gain), // ranks the list only: a fixed CTR curve cannot predict real extra clicks
       action: idea ? { type: "work-idea", ideaId: idea.id } : { type: "link", href: pageHref(p.page) },
       actionLabel: "Improve this page", tool: { label: "Improve pages", href: q("/seo/content-refresh") }, ideaId: idea?.id,
     });
@@ -145,7 +153,40 @@ export function buildQueue(input: {
     action: { type: "link", href: q("/seo/content") }, actionLabel: "Pick a topic", tool: { label: "New articles", href: q("/seo/content") },
   });
 
-  return items.sort((a, b) => b.gain - a.gain || a.title.localeCompare(b.title));
+  // 7. Target keywords. Work on a target keyword's page counts more (main ×3, tracked ×1.5), and main keywords
+  // never sit below medium priority. A target that is not yet in the top 3 gets its own item if nothing else covers its page.
+  const targets = input.targets ?? [];
+  if (targets.length) {
+    for (const i of items) {
+      const level: TargetLevel = pageLevel(i.page, targets);
+      if (!level) continue;
+      const t = targets.filter((x) => x.page && pagePath(x.page) === pagePath(i.page)).sort((a, b) => Number(b.main) - Number(a.main))[0];
+      i.gain *= targetWeight(level);
+      i.target = { keyword: t.keyword, level };
+      i.priority = level === "main" && priorityOf(i.gain) === "low" ? "medium" : priorityOf(i.gain);
+    }
+    for (const t of targets) {
+      const pos = t.position ?? null;
+      if (pos !== null && pos <= 3) continue;
+      if (t.page && items.some((i) => i.page && pagePath(i.page) === pagePath(t.page) && i.kind !== "problem")) continue;
+      const level = t.main ? "main" : "tracked";
+      // Only say "not ranking" when it was checked; with no data yet, say so instead of guessing.
+      const where = pos !== null ? `is at position ${Math.round(pos * 10) / 10}` : t.checked ? "isn't in Google's results yet" : "has no ranking data yet (checks start after the next sync)";
+      items.push({
+        key: `target|${t.keyword}`, clientId, kind: "target", page: t.page ?? null,
+        title: `${t.main ? "Main" : "Target"} keyword “${t.keyword}” ${pos !== null ? `is #${Math.round(pos)}` : t.checked ? "isn't ranking" : "has no position yet"}`,
+        why: t.page ? `${TARGET_LABEL[level]} that ${where}. Improve the page that ranks for it (${pagePath(t.page)}): answer the search fully, add proof and internal links to it.` : `${TARGET_LABEL[level]} that ${where}. Pick the page that should rank for it, or plan an article for it.`,
+        gain: (t.main ? 25 : 8) + Math.min(40, (t.impressions ?? 0) * 0.02), estimate: false, priority: t.main ? "high" : "medium",
+        action: { type: "link", href: t.page ? q(`/seo/page-improve?page=${encodeURIComponent(t.page)}&keyword=${encodeURIComponent(t.keyword)}`) : q(`/seo/content?keyword=${encodeURIComponent(t.keyword)}`) },
+        actionLabel: t.page ? "Improve the page" : "Plan content", tool: { label: "Rankings", href: q("/seo/rankings") },
+        target: { keyword: t.keyword, level },
+      });
+    }
+  }
+
+  // Main keyword work first, then target keyword work, then by expected gain.
+  const rankOf = (i: QueueItem) => (i.target?.level === "main" ? 0 : i.target ? 1 : 2);
+  return items.sort((a, b) => rankOf(a) - rankOf(b) || b.gain - a.gain || a.title.localeCompare(b.title));
 }
 
 /** "~40 more clicks a month" for real estimates; otherwise the priority. */

@@ -6,8 +6,10 @@ import { revalidatePath } from "next/cache";
 import { db, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { parseKeywords, parseGroupedKeywords, cleanGroup } from "@/lib/rank-math";
+import { setMainKeywords } from "@/lib/target-keywords";
 import { addKeywords, removeKeyword, syncRanks, setKeywordGroup, renameKeywordGroup, MAX_KEYWORDS } from "@/lib/rank-tracker";
-import { refreshVolumes, postSerpChecks, collectSerpResults, setSerpTracking } from "@/lib/keyword-data";
+import { refreshVolumes, postSerpChecks, collectSerpResults, setSerpTracking, setSerpLocation } from "@/lib/keyword-data";
+import { cleanSerpLocation } from "@/lib/keyword-data-math";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const text = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.").slice(0, 300);
@@ -33,7 +35,7 @@ export async function trackKeywords(fd: FormData) {
     const group = cleanGroup(field(fd, "group"));
     const list = [...parseGroupedKeywords(field(fd, "keywords"), group), ...parseKeywords(fd.getAll("keyword").map(String).join("\n")).map((keyword) => ({ keyword, group }))];
     if (!list.length) throw new Error("Type at least one keyword.");
-    const r = await addKeywords(c, list);
+    const r = await addKeywords(c, list, field(fd, "main") === "1");
     // Search volumes for the new keywords; free, and the daily sync retries anything missed.
     if (r.added) await refreshVolumes(c, list.map((k) => k.keyword)).catch(() => null);
     const moved = r.moved ? ` ${r.moved} already tracked, moved to ${r.moved === 1 ? "its" : "their"} group.` : "";
@@ -63,6 +65,21 @@ export async function moveKeywords(fd: FormData) {
   done(c.id, { ok: `${n} keyword${n === 1 ? "" : "s"} ${group ? `moved to “${group}”` : "taken out of their group"}.` }, field(fd, "view"));
 }
 
+/** Marks keywords as main targets (or back to normal). Main keywords come first in every SEO list and AI brief. */
+export async function markMain(fd: FormData, set?: boolean) {
+  await requirePermission("edit_content");
+  const c = await client(fd);
+  const ids = fd.getAll("id").map((v) => z.uuid().parse(String(v)));
+  const main = set ?? field(fd, "main") === "1";
+  if (!ids.length) done(c.id, { error: "Tick at least one keyword first." }, field(fd, "view"));
+  const n = await setMainKeywords(c.id, ids, main);
+  done(c.id, { ok: main ? `${n} keyword${n === 1 ? "" : "s"} marked as main. They now come first in the SEO queue, rewrites, refreshes, links and article ideas.` : `${n} keyword${n === 1 ? "" : "s"} no longer main (still tracked targets).` }, field(fd, "view"));
+}
+
+/** Bulk buttons: a button with its own server action cannot also send name/value, so each direction is its own action. */
+export async function markMainTicked(fd: FormData) { await markMain(fd, true); }
+export async function unmarkMainTicked(fd: FormData) { await markMain(fd, false); }
+
 export async function renameGroup(fd: FormData) {
   await requirePermission("edit_content");
   const c = await client(fd);
@@ -91,6 +108,16 @@ export async function toggleSerpTracking(fd: FormData) {
   done(c.id, { ok: on ? "Live Google positions turned on. The first check runs with the next daily sync, or use “Check live positions now”." : "Live Google positions turned off. Saved history is kept." });
 }
 
+export async function saveSerpLocation(fd: FormData) {
+  await requirePermission("manage_clients");
+  const c = await client(fd);
+  const raw = field(fd, "location");
+  const location = cleanSerpLocation(raw);
+  if (raw && !location) done(c.id, { error: "Write the place as City,State,Country, for example Mumbai,Maharashtra,India." });
+  await setSerpLocation(c.id, location);
+  done(c.id, { ok: location ? `Live checks will read Google as seen in ${location.split(",")[0]}.` : "Live checks will read Google for the whole country." });
+}
+
 export async function checkLiveNow(fd: FormData) {
   await requirePermission("manage_clients");
   const c = await client(fd);
@@ -110,4 +137,19 @@ export async function updateVolumes(fd: FormData) {
   try { const r = await refreshVolumes(c); msg = r === null ? { error: "Set a Google Ads account or connect DataForSEO in Settings → Connections → Keyword data to get search volumes." } : { ok: `Search volumes: ${r}.` }; }
   catch (e) { msg = { error: text(e) }; }
   done(c.id, msg);
+}
+
+/** One-off live check of the ticked keywords (paid, within the monthly DataForSEO limit), even when daily checks are off. */
+export async function checkLiveTicked(fd: FormData) {
+  await requirePermission("manage_clients");
+  const c = await client(fd);
+  const ids = fd.getAll("id").map(String).filter((x) => z.uuid().safeParse(x).success).slice(0, MAX_KEYWORDS);
+  let msg: { ok?: string; error?: string };
+  try {
+    if (!ids.length) throw new Error("Tick the keywords to check first.");
+    const got = await collectSerpResults();
+    const r = await postSerpChecks(c, { only: ids });
+    msg = r === null ? { error: "Add DataForSEO in Settings → Connections → Keyword data first." } : { ok: `${r}. Results usually arrive within 15–45 minutes and show in the Live Google column.${got.saved ? ` ${got.saved} earlier result${got.saved === 1 ? "" : "s"} saved.` : ""}` };
+  } catch (e) { msg = { error: text(e) }; }
+  done(c.id, msg, field(fd, "view") || null);
 }

@@ -27,7 +27,7 @@ export async function saveKeywordData(fd: FormData) {
     dataforseoLogin: login,
     // Blank password keeps the saved one, unless the login was cleared.
     dataforseoPassword: login ? f(fd, "dataforseoPassword") || prev.dataforseoPassword : "",
-    monthlyCapUsd: f(fd, "monthlyCapUsd"), depth: f(fd, "depth"),
+    monthlyCapUsd: f(fd, "monthlyCapUsd"), depth: f(fd, "depth"), device: f(fd, "device"),
   });
   let msg: { ok?: string; error?: string };
   try {

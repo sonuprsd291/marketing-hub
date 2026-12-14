@@ -22,16 +22,18 @@ export function parseAutopilot(raw: string | null | undefined): AutopilotConfig 
   } catch { return AUTOPILOT_OFF; }
 }
 
-/** Safety net for automatic go-live: undo when the page lost 30%+ clicks in the 14 days after (needs 20+ clicks before to judge). */
-export const AUTO_UNDO_DROP = 0.3, AUTO_UNDO_MIN_CLICKS = 20;
 /**
- * Compared with the whole site over the same days, so a quiet week (holiday, season) doesn't undo a good change:
- * the page must do 30% worse than the site did.
+ * Safety net for automatic go-live. Undo only when the page clearly did worse than the rest of the site:
+ * at least 30% below the site's trend, a drop too large to be luck (99% one-sided), and 50+ clicks before.
+ * Smaller pages are kept: their numbers move too much by chance to justify another change.
  */
+export const AUTO_UNDO_DROP = 0.3, AUTO_UNDO_MIN_CLICKS = 50, AUTO_UNDO_Z = -2.33, AUTO_UNDO_DAYS = 21;
 export const shouldAutoUndo = (before: { clicks: number }, after: { clicks: number }, site?: { before: number; after: number }) => {
   if (before.clicks < AUTO_UNDO_MIN_CLICKS) return false;
-  const siteTrend = site && site.before > 0 ? site.after / site.before : 1;
-  return after.clicks / before.clicks <= siteTrend * (1 - AUTO_UNDO_DROP);
+  const siteTrend = site && site.before > 0 && site.after > 0 ? site.after / site.before : 1;
+  if (after.clicks / before.clicks > siteTrend * (1 - AUTO_UNDO_DROP)) return false;
+  const n = before.clicks + after.clicks, p = siteTrend / (1 + siteTrend);
+  return (after.clicks - n * p) / Math.sqrt(n * p * (1 - p)) <= AUTO_UNDO_Z;
 };
 /** Weekly runs start Monday 09:00 India time and may catch up any later day in that week. */
 export function autopilotReady(day: string, week: string, hour: number) {

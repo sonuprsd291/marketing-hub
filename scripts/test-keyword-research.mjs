@@ -235,7 +235,12 @@ test("Search Console query × page rows → per query totals, weighted position,
 
 test("Search Console status: split, winning, low CTR, quick win, not showing", () => {
   const m = gscByQuery(qp);
-  assert.equal(gscStatus(m.get("paper cup price")), "split");
+  // 75% of impressions on one page at #6 is a clear main page, not a split.
+  assert.equal(gscStatus(m.get("paper cup price")), "quick_win");
+  const even = gscByQuery([{ keys: ["cup lids", P1], clicks: 1, impressions: 100, position: 9 }, { keys: ["cup lids", P2], clicks: 1, impressions: 100, position: 11 }]);
+  assert.equal(gscStatus(even.get("cup lids")), "split");
+  const winning = gscByQuery([{ keys: ["cup lids", P1], clicks: 40, impressions: 100, position: 2 }, { keys: ["cup lids", P2], clicks: 1, impressions: 90, position: 3 }]);
+  assert.equal(gscStatus(winning.get("cup lids")), "winning");
   assert.equal(gscStatus(m.get("paper cups near me")), "winning");
   assert.equal(gscStatus(m.get("paper cup manufacturer")), "low_ctr"); // pos 8, 0.25% CTR vs ~4% expected
   assert.equal(gscStatus({ clicks: 5, impressions: 100, position: 12, ctr: 5, page: P1, pages: [{ page: P1, clicks: 5, impressions: 100, position: 12 }] }), "quick_win");
@@ -267,13 +272,14 @@ test("page map groups keywords by the page Google shows", () => {
   assert.equal(map.length, 1);
   assert.equal(map[0].page, P1);
   assert.equal(map[0].keywords.length, 3);
-  assert.equal(map[0].split, 1);
+  assert.equal(map[0].split, 0);
 });
 
 test("strategy pages come from Search Console when the keywords already rank on one page", () => {
   const m = gscByQuery(qp);
   assert.deepEqual(clusterPage(["paper cups near me", "paper cup manufacturer"], m), { page: P1, split: [] });
-  assert.deepEqual(clusterPage(["paper cup price"], m).split, [P1, P2]);
+  assert.deepEqual(clusterPage(["paper cup price"], m).split, []); // one clear main page
+  assert.deepEqual(clusterPage(["cup lids"], gscByQuery([{ keys: ["cup lids", P1], clicks: 1, impressions: 100, position: 9 }, { keys: ["cup lids", P2], clicks: 1, impressions: 100, position: 11 }])).split, [P1, P2]);
   assert.equal(clusterPage(["unknown"], m).page, null);
   const ideas = [idea("paper cups near me", 300), idea("paper cup manufacturer", 1000), idea("paper cup design", 50)];
   const s = cleanStrategy({ clusters: [
