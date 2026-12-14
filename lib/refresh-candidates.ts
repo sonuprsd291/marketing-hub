@@ -1,7 +1,7 @@
 import 'server-only';
 import {targetWeight} from './target-keywords-math';
 import {bestPages,declineCause,pageTarget,refreshSuggestions,type BetterPage,type RefreshQuery} from './refresh-rules';
-import {brandTerms} from './seo-insights-math';
+import {clientBrandTerms} from './seo-insights-math';
 import type {Client} from './db';
 import type {Range} from './dates';
 import {seoForRange} from './range-details';
@@ -48,7 +48,7 @@ export async function refreshCandidates(c:Client,current:Range,previous:Range,li
   const t=pageTarget(x.p.page,r.data?.targets??[],byPage.get(x.p.page)??[],best);
   return t?{...x,score:x.score*targetWeight(t.main?'main':'tracked'),reasons:[`Ranks for ${t.main?'main':'target'} keyword “${t.keyword}”.`,...x.reasons]}:x;
  }).sort((a,b)=>b.score-a.score).slice(0,limit);
- const brand=brandTerms(c.name??'',c.website);
+ const brand=clientBrandTerms(c);
  const items=picked.flatMap(({p,reasons,score,ctrFix,decl,siteWide,striking})=>{
   try{clientPage(c,p.page);}catch{return [];}
   return [candidate(p,reasons,score,{ctrFix,decl,siteWide,striking,brand,best},byPage.get(p.page)??[])];
@@ -81,5 +81,5 @@ export async function pageEvidence(c:Client,current:Range,previous:Range,page:st
  // Which of its searches another page ranks clearly better for, so they are linked to, not added here.
  let best:Map<string,BetterPage>|undefined;
  if(rows.some(q=>q.position>8&&q.impressions>=10)){try{best=bestPages((await gscQuery(c.gscSiteUrl,{startDate:current.start,endDate:current.end,dimensions:['page','query'],rowLimit:5000})).map(row=>({page:row.keys[0],query:row.keys[1],impressions:row.impressions,position:row.position})));}catch{best=undefined;}}
- return candidate(p,reasons,0,{ctrFix:ctr,decl,siteWide,striking,brand:brandTerms(c.name??'',c.website),best},rows,keyword);
+ return candidate(p,reasons,0,{ctrFix:ctr,decl,siteWide,striking,brand:clientBrandTerms(c),best},rows,keyword);
 }

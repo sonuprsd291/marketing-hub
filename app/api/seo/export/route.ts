@@ -42,13 +42,13 @@ export async function GET(req: Request) {
         rows = d.searches.flatMap((x) => x.pages.map((pg) => [x.query, x.action, [...x.harm, x.reason].join(" "), x.impressions, pg.page, Math.round(pg.share * 100), pg.position, pg.clicks, pg.impressions]));
       } else {
         const LABEL = { query: "Search term", page: "Page", date: "Date", country: "Country", device: "Device" } as const;
-        head = [...p.groupBy.map((g) => LABEL[g]), "Clicks", "Impressions", "CTR %", "Position", ...(p.compare ? ["Previous clicks", "Previous impressions", "Previous position"] : []), ...(p.keywords.length ? ["Found"] : [])];
+        head = [...p.groupBy.map((g) => LABEL[g]), "Clicks", "Impressions", "CTR %", "Position", ...(p.compare ? ["Previous clicks", "Previous impressions", "Previous position"] : []), ...(p.keywords.length ? ["Found"] : []), ...(p.groupBy.includes("query") ? ["Intent"] : [])];
         rows = [];
         for (let offset = 0; offset < 200000; offset += GSC_STORE.maxLimit) {
           const d = await exploreGsc(client, { start, end, groupBy: p.groupBy, queries: p.keywords.length ? p.keywords : undefined, queryContains: p.q || undefined, pageContains: p.page || undefined, country: p.country, device: p.device, appearance: p.appearance || undefined, sort: p.sort, limit: GSC_STORE.maxLimit, offset, compare: p.compare });
           rows.push(...d.rows.map((r) => {
             const prev = "previous" in r ? r.previous : null, found = "found" in r ? r.found : true;
-            return [...p.groupBy.map((g) => r[g] ?? ""), r.clicks, r.impressions, r.ctr, r.position, ...(p.compare ? [prev?.clicks ?? null, prev?.impressions ?? null, prev?.position ?? null] : []), ...(p.keywords.length ? [found ? "yes" : "no impressions"] : [])];
+            return [...p.groupBy.map((g) => r[g] ?? ""), r.clicks, r.impressions, r.ctr, r.position, ...(p.compare ? [prev?.clicks ?? null, prev?.impressions ?? null, prev?.position ?? null] : []), ...(p.keywords.length ? [found ? "yes" : "no impressions"] : []), ...(p.groupBy.includes("query") ? [("intent" in r && r.intent) || ""] : [])];
           }));
           if (offset + GSC_STORE.maxLimit >= d.total) break;
         }
@@ -65,7 +65,7 @@ export async function GET(req: Request) {
         head = ["Search term", "Clicks", "Impressions", "CTR %", "Position", "Previous clicks", "Previous position", "Intent", "Brand"];
         rows = [...d.rows.queries].sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions).map((r) => {
           const p = prev.get(r.key);
-          return [r.key, r.clicks, r.impressions, r.impressions ? Math.round((r.clicks / r.impressions) * 10000) / 100 : 0, Math.round(r.position * 10) / 10, p?.clicks ?? 0, p ? Math.round(p.position * 10) / 10 : null, intentOf(r.key, d.brand), isBranded(r.key, d.brand) ? "yes" : "no"];
+          return [r.key, r.clicks, r.impressions, r.impressions ? Math.round((r.clicks / r.impressions) * 10000) / 100 : 0, Math.round(r.position * 10) / 10, p?.clicks ?? 0, p ? Math.round(p.position * 10) / 10 : null, intentOf(r.key, d.brand, d.vocab), isBranded(r.key, d.brand) ? "yes" : "no"];
         });
       } else if (type === "pages") {
         head = ["Page", "Clicks", "Previous clicks", "Impressions", "Position", "Keywords", "Keywords on page one", "Top keyword", "Top keyword position"];

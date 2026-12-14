@@ -1,10 +1,10 @@
 import "server-only";
 import { and, asc, desc, eq, gte, ilike, inArray, lt, lte, ne, sql, type SQL } from "drizzle-orm";
-import { db, clients, gscFacts, gscFactDays, gscAppearance, type Client } from "./db";
+import { db, clients, gscFacts, gscFactDays, gscAppearance, rankKeywords, type Client } from "./db";
 import { gscQuery } from "./integrations/google";
 import { pageThrough } from "./gsc-sync-math";
 import { daysAgo } from "./dates";
-import { brandTerms, cannibalization } from "./seo-insights-math";
+import { clientBrandTerms, cannibalization, intentOf, productVocab } from "./seo-insights-math";
 import {
   GSC_STORE, daysToLoad, toFacts, finish, withMissing, competingPages, appearanceName, rangeCoverage, shiftDay,
   type ApiRow, type FactRow, type Group, type ExplorerRow,
@@ -134,11 +134,23 @@ async function grouped(clientId: string, o: ExploreOptions, start: string, end: 
   return { pageLevel, total: rows[0]?.total ?? 0, rows: rows.map((r) => { const { total, ...rest } = r; void total; return finish(rest as Parameters<typeof finish>[0]); }) };
 }
 
+type LabelClient = Pick<Client, "id" | "name" | "website" | "brandSearch" | "businessProfile">;
+/** Labels each search with its intent (brand, local, buy, compare, learn, product, other), using the same rules as Keyword insights. */
+async function intentLabeller(c: LabelClient, end: string) {
+  const [tracked, pages] = await Promise.all([
+    db.select({ k: rankKeywords.keyword }).from(rankKeywords).where(eq(rankKeywords.clientId, c.id)),
+    db.select({ page: gscFacts.page }).from(gscFacts).where(and(eq(gscFacts.clientId, c.id), ne(gscFacts.page, ""), gte(gscFacts.date, shiftDay(end, -90)), lte(gscFacts.date, end))).groupBy(gscFacts.page).orderBy(desc(sql`sum(${gscFacts.impressions})`)).limit(500),
+  ]);
+  const brand = clientBrandTerms(c);
+  const vocab = productVocab([c.businessProfile?.offerings, c.businessProfile?.keywords, ...tracked.map((t) => t.k)], pages.map((p) => p.page), brand);
+  return (q: string) => intentOf(q, brand, vocab);
+}
+
 /** Any slice of the stored data: any date range, any grouping, keyword list, page, country, device or rich result. */
-export async function exploreGsc(c: Pick<Client, "id">, o: ExploreOptions) {
+export async function exploreGsc(c: LabelClient, o: ExploreOptions) {
   const limit = Math.min(Math.max(1, o.limit ?? 100), GSC_STORE.maxLimit), offset = Math.max(0, o.offset ?? 0);
   const [cur, loaded] = await Promise.all([grouped(c.id, o, o.start, o.end, limit, offset), loadedDays(c.id)]);
-  let rows: (ExplorerRow & { found?: boolean; previous?: ExplorerRow | null })[] = o.queries?.length && o.groupBy.includes("query") && !offset ? withMissing(o.queries, cur.rows) : cur.rows;
+  let rows: (ExplorerRow & { found?: boolean; previous?: ExplorerRow | null; intent?: string })[] = o.queries?.length && o.groupBy.includes("query") && !offset ? withMissing(o.queries, cur.rows) : cur.rows;
   let previous: { start: string; end: string } | null = null;
   if (o.compare && !o.groupBy.includes("date")) {
     const days = Math.round((Date.parse(o.end) - Date.parse(o.start)) / 86400000) + 1;
@@ -147,6 +159,10 @@ export async function exploreGsc(c: Pick<Client, "id">, o: ExploreOptions) {
     const key = (r: ExplorerRow) => o.groupBy.map((g) => r[g] ?? "").join("\u0001");
     const map = new Map(prev.rows.map((r) => [key(r), r]));
     rows = rows.map((r) => ({ ...r, previous: map.get(key(r)) ?? null }));
+  }
+  if (o.groupBy.includes("query") && rows.length) {
+    const label = await intentLabeller(c, o.end);
+    rows = rows.map((r) => (r.query ? { ...r, intent: label(r.query) } : r));
   }
   const coverage = rangeCoverage(o.start, o.end, loaded);
   return {
@@ -158,12 +174,12 @@ export async function exploreGsc(c: Pick<Client, "id">, o: ExploreOptions) {
 }
 
 /** Every search where two or more of the client's pages got impressions, with Google's favourite page and an action. */
-export async function competingSearches(c: Pick<Client, "id" | "name" | "website">, o: { start: string; end: string; query?: string; pageContains?: string; minPageImpressions?: number; limit?: number; offset?: number }) {
+export async function competingSearches(c: Pick<Client, "id" | "name" | "website" | "brandSearch">, o: { start: string; end: string; query?: string; pageContains?: string; minPageImpressions?: number; limit?: number; offset?: number }) {
   const base = await grouped(c.id, { start: o.start, end: o.end, groupBy: ["query", "page"], queryContains: o.query, minImpressions: o.minPageImpressions ?? 1 }, o.start, o.end, 200000, 0);
   const rows = base.rows.map((r) => ({ query: r.query!, page: r.page!, clicks: r.clicks, impressions: r.impressions, position: r.position ?? 0 }));
   let list = competingPages(rows, o.minPageImpressions ?? 1);
   if (o.pageContains) { const p = o.pageContains.toLowerCase(); list = list.filter((x) => x.pages.some((pg) => pg.page.toLowerCase().includes(p))); }
-  const verdicts = new Map(cannibalization(rows, { brand: brandTerms(c.name, c.website), minImpressions: 10, limit: 100000 }).map((v) => [v.query, v]));
+  const verdicts = new Map(cannibalization(rows, { brand: clientBrandTerms(c), minImpressions: 10, limit: 100000 }).map((v) => [v.query, v]));
   const total = list.length, offset = Math.max(0, o.offset ?? 0), limit = Math.min(Math.max(1, o.limit ?? 100), GSC_STORE.maxLimit);
   return {
     total, offset, limit,

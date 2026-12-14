@@ -20,7 +20,7 @@ const MOVER_TABS = [
 ] as const;
 type MoverTab = (typeof MOVER_TABS)[number]["key"];
 const BAND_COLORS = ["#1d4ed8", "#3b82f6", "#93c5fd", "#cbd5e1", "#e2e8f0"];
-const INTENT_COLORS: Record<string, string> = { brand: "#7c3aed", buy: "#059669", compare: "#d97706", learn: "#2563eb", other: "#94a3b8" };
+const INTENT_COLORS: Record<string, string> = { brand: "#7c3aed", local: "#0891b2", buy: "#059669", compare: "#d97706", learn: "#2563eb", product: "#db2777", other: "#94a3b8" };
 
 /** SEO > Check > Keyword insights: the Semrush / Ahrefs style keyword reports, from Search Console. */
 export async function SeoInsightsPage({ searchParams }: { searchParams: SP }) {
@@ -92,7 +92,7 @@ async function Insights({ client, cur, prev, tab, sp }: { client: Client; cur: R
       <Card title="Brand vs non-brand">
         <StackBar parts={d.brandSplit.map((s) => ({ key: s.key, value: s.clicks, color: s.key === "brand" ? "#7c3aed" : "#0ea5e9" }))} />
         <SplitTable rows={d.brandSplit} colors={{ brand: "#7c3aed", generic: "#0ea5e9" }} />
-        <p className="mt-3 text-xs text-slate-500">Brand words: {d.brand.join(", ") || "none found"}. Non-brand growth is what SEO work wins.</p>
+        <p className="mt-3 text-xs text-slate-500">Counted as brand: searches containing {d.brand.length ? d.brand.map((b, i) => <span key={b}>{i ? ", " : ""}<code className="rounded bg-slate-100 px-1">{b}</code></span>) : "nothing (no brand words found)"}, however they are spaced. Wrong? Add or exclude words in <Link href={`/clients/${client.id}/edit#brand-search`} className="link">Client setup → Brand essentials</Link>. Non-brand growth is what SEO work wins.</p>
       </Card>
       <Card title="Click-through by position">
         <p className="mb-3 text-xs text-slate-500">This site&apos;s CTR at each page-one spot vs a typical result. Below typical = titles and descriptions to rewrite.</p>

@@ -7,7 +7,7 @@ import { googleAdsCampaigns } from "./jobs/sync";
 import { memoAssets } from "./asset-memo";
 import { seoChecks, SEO_RULES } from "./opportunity-rules";
 import { siteCtrCurve } from "./ctr-benchmark";
-import { brandTerms, isBranded } from "./seo-insights-math";
+import { clientBrandTerms, isBranded } from "./seo-insights-math";
 import type { Client } from "./db";
 import type { Range } from "./dates";
 type CampaignMetrics={campaignId:string;name:string;status:string|null;spend:number;impressions:number;clicks:number;leads:number;revenue:number;purchases:number;purchaseRevenue:number};
@@ -31,7 +31,7 @@ export async function seoForRange(client:Client,current:Range,previous:Range) {
       const keywords=combine(curK,prevK).map(r=>({...r,query:r.term}));
       const pages=combine(curP,prevP).map(r=>({...r,page:r.term}));
       // This site's own non-brand CTR by position: the benchmark for the low-CTR check.
-      const terms=brandTerms(client.name,client.website);
+      const terms=clientBrandTerms(client);
       const ctrCurve=siteCtrCurve(keywords,q=>terms.length>0&&isBranded(q,terms));
       return {keywords,pages,ctrCurve};
     });

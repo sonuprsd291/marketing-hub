@@ -8,7 +8,7 @@ import { volumesFor } from "./keyword-data";
 import { normKeyword } from "./rank-math";
 import { hostOf } from "./keyword-data-math";
 import {
-  positionDistribution, keywordMovers, brandTerms, brandSplit, intentMix, ctrByPosition, topPages, cannibalization, trafficValue, breakdown,
+  positionDistribution, keywordMovers, productVocab, clientBrandTerms, brandSplit, intentMix, ctrByPosition, topPages, cannibalization, trafficValue, breakdown,
   shareOfVoice, keywordGap, reportKeywordSummary, type DimRow, type PageQueryRow, type SerpKeyword, type Bid,
 } from "./seo-insights-math";
 import type { Range } from "./dates";
@@ -43,12 +43,15 @@ async function bidsFor(clientId: string): Promise<Map<string, Bid>> {
 
 /** Every keyword report for one client and period. Throws when Search Console can't be read. */
 export async function seoInsights(client: Client, cur: Range, prev: Range) {
-  const [rows, bids] = await Promise.all([insightRows(client, cur, prev), bidsFor(client.id)]);
-  const brand = brandTerms(client.name, client.website);
+  const [rows, bids, tracked] = await Promise.all([insightRows(client, cur, prev), bidsFor(client.id), db.select({ k: rankKeywords.keyword }).from(rankKeywords).where(eq(rankKeywords.clientId, client.id))]);
+  const brand = clientBrandTerms(client);
+  // What the site sells: AI profile, tracked keywords and its own page addresses (for the "Product / service" intent).
+  const vocab = productVocab([client.businessProfile?.offerings, client.businessProfile?.keywords, ...tracked.map((t) => t.k)], rows.pages.slice(0, 500).map((p) => p.key), brand);
   const ranking = rows.queries.filter((r) => r.impressions > 0);
   return {
     rows,
     brand,
+    vocab,
     totals: {
       keywords: ranking.length,
       prevKeywords: rows.prevQueries.filter((r) => r.impressions > 0).length,
@@ -59,7 +62,7 @@ export async function seoInsights(client: Client, cur: Range, prev: Range) {
     distribution: positionDistribution(rows.queries, rows.prevQueries),
     movers: keywordMovers(rows.queries, rows.prevQueries),
     brandSplit: brandSplit(rows.queries, rows.prevQueries, brand),
-    intent: intentMix(rows.queries, rows.prevQueries, brand),
+    intent: intentMix(rows.queries, rows.prevQueries, brand, vocab),
     ctr: ctrByPosition(rows.queries),
     topPages: topPages(rows.pages, rows.prevPages, rows.pageQueries),
     cannibalization: cannibalization(rows.pageQueries, { brand, prev: rows.prevPageQueries }),

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   positionDistribution, bandOf, keywordMovers, brandTerms, isBranded, brandSplit, intentOf, intentMix, ctrByPosition, topPages, cannibalization,
-  trafficValue, breakdown, countryName, serpDomains, shareOfVoice, keywordGap, sameSite, toCsv, reportKeywordSummary,
+  clientBrandTerms, termList, productVocab, trafficValue, breakdown, countryName, serpDomains, shareOfVoice, keywordGap, sameSite, toCsv, reportKeywordSummary,
 } from "../lib/seo-insights-math.ts";
 
 const row = (key, position, impressions = 100, clicks = 10) => ({ key, position, impressions, clicks });
@@ -38,9 +38,7 @@ test("movers rank by traffic effect, not just places moved", () => {
 
 test("brand terms from name and domain, ignoring generic words", () => {
   const t = brandTerms("Gable Top Pak Pvt Ltd", "https://www.gabletoppak.com/shop");
-  assert.ok(t.includes("gabletoppak"));
-  assert.ok(t.includes("gable"));
-  assert.ok(!t.includes("pvt") && !t.includes("ltd"));
+  assert.deepEqual(t, ["gabletoppak"]);
   assert.ok(isBranded("Gable Top Pak price", t));
   assert.ok(isBranded("gabletoppak", t));
   assert.ok(!isBranded("water carton packaging", t));
@@ -50,20 +48,47 @@ test("brand terms from name and domain, ignoring generic words", () => {
   assert.equal(s.find((x) => x.key === "generic").keywords, 1);
 });
 
+test("a single word of the brand name never makes a search brand", () => {
+  const t = brandTerms("Gable Top Pak Pvt Ltd", "https://www.gabletoppak.com");
+  assert.ok(!isBranded("gable top packaging", t));
+  assert.ok(!isBranded("gable top carton price", t));
+  assert.ok(!isBranded("top pak", t));
+  assert.equal(brandTerms("The Company Pvt Ltd", "").join(), "thecompanypvtltd", "an all-generic name still counts whole");
+});
+
+test("extra brand words and never-brand words from client setup", () => {
+  const t = clientBrandTerms({ name: "Gable Top Pak", website: "https://packagingworld.in", brandSearch: { terms: ["GTP", "gable toppak"], notBrand: ["packagingworld"] } });
+  assert.ok(t.includes("gtp") && t.includes("gabletoppak") && !t.includes("packagingworld"));
+  assert.ok(isBranded("gtp cartons", t));
+  assert.ok(!isBranded("gtpx cartons", t), "short terms match whole words only");
+  assert.ok(!isBranded("packaging world india", t));
+  assert.deepEqual(termList("GTP, gtp\n gable top \n x"), ["gtp", "gable top"]);
+});
+
 test("search intent labels", () => {
   const t = ["acme"];
   assert.equal(intentOf("acme login", t), "brand");
-  assert.equal(intentOf("water bottle manufacturer in delhi"), "buy");
+  assert.equal(intentOf("water bottle manufacturer in delhi"), "local");
+  assert.equal(intentOf("printing services near me"), "local");
   assert.equal(intentOf("paper cup price"), "buy");
-  assert.equal(intentOf("printing services near me"), "buy");
   assert.equal(intentOf("best eco packaging brands"), "compare");
   assert.equal(intentOf("tetra pak vs glass bottle"), "compare");
   assert.equal(intentOf("how to recycle cartons"), "learn");
   assert.equal(intentOf("what is gable top carton"), "learn");
+  assert.equal(intentOf("carton kya hai"), "learn");
   assert.equal(intentOf("carton"), "other");
   const mix = intentMix([row("how to fold", 3), row("buy cartons", 2)], [], []);
   assert.equal(mix.find((x) => x.key === "learn").keywords, 1);
   assert.equal(mix.find((x) => x.key === "buy").keywords, 1);
+});
+
+test("product searches are recognised from the client's offerings, keywords and page addresses", () => {
+  const v = productVocab(["gable top cartons", "milk packaging"], ["https://x.com/products/paper-cup", "https://x.com/blog/how-to"], ["gabletoppak"]);
+  assert.equal(intentOf("carton", [], v), "product");
+  assert.equal(intentOf("gable top carton 1 litre", [], v), "product");
+  assert.equal(intentOf("paper cups", [], v), "product");
+  assert.equal(intentOf("cricket score", [], v), "other");
+  assert.equal(intentOf("paper cup price", [], v), "buy", "a buying word beats a product word");
 });
 
 test("CTR by position against the usual curve", () => {

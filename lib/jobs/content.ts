@@ -18,7 +18,7 @@ export const MAX_OPEN_IDEAS = 15;
 
 import { seoChecks, SEO_RULES, LEGACY_SEO_PROMPT } from "../opportunity-rules";
 import { siteCtrCurve, benchmarkCtr } from "../ctr-benchmark";
-import { brandTerms, isBranded } from "../seo-insights-math";
+import { clientBrandTerms, isBranded } from "../seo-insights-math";
 import { targetKeywords } from "../target-keywords";
 import { targetsFirst, targetLevel, pageLevel, targetsBrief } from "../target-keywords-math";
 export {expectedCtr} from "../opportunity-rules";
@@ -29,7 +29,7 @@ export async function seoOpportunities(clientId: string) {
     db.select().from(pageStats).where(eq(pageStats.clientId, clientId)).orderBy(desc(pageStats.impressions)),
     db.query.clients.findFirst({ where: eq(clients.id, clientId) }),
   ]);
-  const terms = client ? brandTerms(client.name, client.website) : [];
+  const terms = client ? clientBrandTerms(client) : [];
   const curve = siteCtrCurve(keywords, (q) => terms.length > 0 && isBranded(q, terms));
   // Target keywords first (main, then tracked), each list otherwise in its usual order.
   const targets = await targetKeywords(clientId);

@@ -5,7 +5,7 @@ import { db, pageStats, keywordStats, seoIssues, seoChanges, contentIdeas, index
 import { channelCondition } from "@/lib/channel-data";
 import { canPropose } from "@/lib/onpage/proposals";
 import { siteCtrCurve, type QueryRow } from "@/lib/ctr-benchmark";
-import { brandTerms, isBranded } from "@/lib/seo-insights-math";
+import { clientBrandTerms, isBranded } from "@/lib/seo-insights-math";
 import { localDay, monday } from "@/lib/editorial-policy";
 import { buildQueue, type Busy, type QueueItem } from "@/lib/seo-queue-rules";
 
@@ -22,7 +22,7 @@ export async function articlesThisWeek(ids: string[]): Promise<Map<string, numbe
 }
 
 /** This client's non-brand CTR by position, from the stored Search Console queries. */
-const curveFor = (c: Client, rows: QueryRow[]) => { const terms = brandTerms(c.name, c.website); return rows.length ? siteCtrCurve(rows, (q) => terms.length > 0 && isBranded(q, terms)) : null; };
+const curveFor = (c: Client, rows: QueryRow[]) => { const terms = clientBrandTerms(c); return rows.length ? siteCtrCurve(rows, (q) => terms.length > 0 && isBranded(q, terms)) : null; };
 
 /** The SEO to-do list for these clients, biggest impact first. */
 export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem & { clientName: string })[]; onTheWay: number }> {

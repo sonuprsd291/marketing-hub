@@ -6,6 +6,7 @@ import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { exploreGsc, competingSearches, searchAppearances, storeStatus } from "@/lib/gsc-store";
 import { explorerParams, shiftDay, countryName, appearanceName, GROUPS, type ExplorerParams, type Group } from "@/lib/gsc-store-math";
 import { num } from "@/lib/format";
+import { INTENTS } from "@/lib/seo-insights-math";
 import { prettyDate } from "@/lib/dates";
 
 const PAGE = 100;
@@ -125,6 +126,7 @@ export async function SearchData({ searchParams }: { searchParams: SP }) {
   const d = await exploreGsc(c, { start, end, groupBy: p.groupBy, queries: p.keywords.length ? p.keywords : undefined, queryContains: p.q || undefined, pageContains: p.page || undefined, country: p.country, device: p.device, appearance: p.appearance || undefined, sort: p.sort, limit: PAGE, offset: p.offset, compare: p.compare });
   const sortLink = (k: ExplorerParams["sort"], label: string) => <Link href={`/seo/search-data?${query(p, c.id, { sort: k === "clicks" ? null : k, offset: null })}`} className={p.sort === k ? "font-semibold text-indigo-700" : "hover:text-slate-800"}>{label}{p.sort === k ? " ↓" : ""}</Link>;
   const missing = d.rows.filter((r) => "found" in r && r.found === false).length;
+  const INTENT_NAME = new Map<string, { label: string; hint: string }>(INTENTS.map((x) => [x.key, x]));
   return <>{header}{status}<Tabs items={tabs} active="searches" />{filters}
     {p.appearance && <p className="mb-3 text-sm">Only pages that showed with <strong>{appearanceName(p.appearance)}</strong>. <Link href={`/seo/search-data?${query(p, c.id, { appearance: null, offset: null })}`} className="link">Show all</Link></p>}
     {!d.coverage.complete && <p className="mb-3 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">Only {d.coverage.loaded} of the {d.coverage.days} days in this range are stored so far; totals are partial.</p>}
@@ -135,7 +137,7 @@ export async function SearchData({ searchParams }: { searchParams: SP }) {
           {d.rows.map((r, i) => {
             const prev = "previous" in r ? r.previous : undefined, none = "found" in r && r.found === false;
             return <tr key={i} className={none ? "bg-slate-50 text-slate-400" : undefined}>
-              {p.groupBy.map((g) => <td key={g} className={g === "query" ? "font-medium" : undefined}>{cell(g, r[g])}{none && g === "query" && <span className="ml-2 text-xs">no impressions</span>}</td>)}
+              {p.groupBy.map((g) => <td key={g} className={g === "query" ? "font-medium" : undefined}>{cell(g, r[g])}{none && g === "query" && <span className="ml-2 text-xs">no impressions</span>}{g === "query" && !none && "intent" in r && r.intent && <span className="ml-2 align-middle" title={INTENT_NAME.get(r.intent)?.hint}><Badge tone={r.intent === "brand" ? "blue" : r.intent === "other" ? "gray" : "green"}>{INTENT_NAME.get(r.intent)?.label ?? r.intent}</Badge></span>}</td>)}
               <td className="text-right tabular-nums">{num(r.clicks)}{p.compare && !none && <Change cur={r.clicks} prev={prev?.clicks} />}</td>
               <td className="text-right tabular-nums">{num(r.impressions)}{p.compare && !none && <Change cur={r.impressions} prev={prev?.impressions} />}</td>
               <td className="text-right tabular-nums">{none ? "—" : `${r.ctr}%`}</td>

@@ -69,6 +69,8 @@ export const clients = pgTable("clients", {
   goals: text("goals"),
   /** Marketing profile the AI reads before writing or automating anything for this client. */
   businessProfile: jsonb("business_profile").$type<BusinessProfile>(),
+  /** Brand searches: extra words that mean this brand (abbreviations, misspellings, sub-brands) and words that never count as brand. */
+  brandSearch: jsonb("brand_search").$type<{ terms?: string[]; notBrand?: string[] }>(),
   /** Services the agency provides (seo, google_ads, meta_ads, social). Null = all. Others are hidden in the dashboard. */
   services: jsonb("services").$type<string[]>(),
   active: boolean("active").notNull().default(true),

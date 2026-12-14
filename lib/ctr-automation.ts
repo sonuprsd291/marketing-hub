@@ -13,7 +13,7 @@ import {clientImpressionAnomaly} from './seo-anomaly-db';
 import {clientPage,ctrEvidence,pageKeywordOptions,writeCtrVariants} from './ctr-rewriter';
 import {completedCtrPages,titleGuard} from './ctr-done';
 import {pageKey,pickTarget,TITLE_COOLDOWN_DAYS} from './ctr-helpers';
-import {brandTerms,isBranded} from './seo-insights-math';
+import {clientBrandTerms,isBranded} from './seo-insights-math';
 
 const decode=(v:string)=>v.replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#0?39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/\s+/g,' ').trim();
 /** Reads the public page's current title, description and visible text. Same-client HTTPS pages only. */
@@ -58,7 +58,7 @@ export async function runCtrAutomation(now=new Date()){
     const options=await pageKeywordOptions(client,snap.url,period!);
     // Never target a query another page of the site already owns; fall back to page-level queries only when Search Console options are unavailable.
     // Never target a brand search or one with little demand: the title is for what new customers search.
-    const terms=brandTerms(client.name,client.website),branded=(q:string)=>terms.length>0&&isBranded(q,terms);
+    const terms=clientBrandTerms(client),branded=(q:string)=>terms.length>0&&isBranded(q,terms);
     const targets=await targetKeywords(client.id),level=(q:string)=>targetLevel(q,targets);
     const target=options.length?pickTarget(options,branded,level):pickTarget(evidence.queries.map(q=>({...q,elsewhere:null})),branded,level);
     if(!target)throw new Error('NO_TARGET_KEYWORD');
