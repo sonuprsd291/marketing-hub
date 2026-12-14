@@ -196,25 +196,25 @@ function CtrCell({ x }: { x: CtrCheck }) {
 /** One keyword, last 28 days: every page of the site that showed, position by country, CTR, and who ranks above. */
 function KeywordExtras({ keyword, x, ctr, clientId }: { keyword: string; x: RankExtra | undefined; ctr: CtrCheck; clientId: string }) {
   const path = (u: string) => { try { const p = new URL(u).pathname; return p === "/" ? "Home" : decodeURIComponent(p); } catch { return u; } };
-  return <div className="mb-6 grid gap-6 xl:grid-cols-3">
+  return <div className="mb-6 grid gap-6 lg:grid-cols-2 2xl:grid-cols-3">
     <Card title={`Your pages for “${keyword}” · ${RANK_WINDOW_DAYS} days`} padded={false}>
       {!x?.pages.length ? <p className="p-5 text-sm text-slate-500">No page showed for this search in the last {RANK_WINDOW_DAYS} days.</p> : <>
-        <table className="rank-table"><thead><tr><th>Page</th><th>Share</th><th>Position</th><th>Clicks</th></tr></thead>
-          <tbody>{x.pages.slice(0, 8).map((p) => <tr key={p.page}><td className="max-w-[220px] truncate"><a href={p.page} target="_blank" rel="noreferrer" className="link" title={p.page}>{path(p.page)}</a></td><td>{p.share}%</td><td>{p.position}</td><td>{p.clicks}</td></tr>)}</tbody></table>
+        <div className="overflow-x-auto"><table className="rank-table"><thead><tr><th>Page</th><th>Share</th><th>Position</th><th>Clicks</th></tr></thead>
+          <tbody>{x.pages.slice(0, 8).map((p) => <tr key={p.page}><td className="max-w-[220px] truncate"><a href={p.page} target="_blank" rel="noreferrer" className="link" title={p.page}>{path(p.page)}</a></td><td>{p.share}%</td><td>{p.position}</td><td>{p.clicks}</td></tr>)}</tbody></table></div>
         <p className="p-4 text-xs text-slate-600">{x.competing ? <>Several pages share this search, so Google keeps switching between them. Pick one to target it and link to it from the others. <Link href={`/seo/search-data?${new URLSearchParams({ client: clientId, view: "competing", q: keyword })}`} className="link">See in Pages competing →</Link></> : "One page carries this search."}</p>
       </>}
     </Card>
     <Card title="Position by country" padded={false}>
       {!x?.countries.length ? <p className="p-5 text-sm text-slate-500">No impressions in the last {RANK_WINDOW_DAYS} days.</p> : <>
-        <table className="rank-table"><thead><tr><th>Country</th><th>Position</th><th>Impressions</th><th>Clicks</th></tr></thead>
-          <tbody>{x.countries.map((r) => <tr key={r.country}><td>{r.name}</td><td><span className={`rank-pos rank-${bucketOf(r.position)}`}>{r.position}</span></td><td>{r.impressions}</td><td>{r.clicks}</td></tr>)}</tbody></table>
+        <div className="overflow-x-auto"><table className="rank-table"><thead><tr><th>Country</th><th>Position</th><th>Impressions</th><th>Clicks</th></tr></thead>
+          <tbody>{x.countries.map((r) => <tr key={r.country}><td>{r.name}</td><td><span className={`rank-pos rank-${bucketOf(r.position)}`}>{r.position}</span></td><td>{r.impressions}</td><td>{r.clicks}</td></tr>)}</tbody></table></div>
         <p className="p-4 text-xs text-slate-600">The main Position is an average over every country. CTR {ctr.ctr}%{ctr.typical !== null ? ` against a typical ${ctr.typical}% at position ${ctr.position}` : ""}.</p>
       </>}
     </Card>
     <Card title={`Who ranks${x?.serpDate ? ` · live check ${x.serpDate}` : ""}`} padded={false}>
       {!x?.serp.length ? <p className="p-5 text-sm text-slate-500">No live check for this keyword yet. Tick it in the table and use “Check ticked live”, or turn on daily live checks below.</p> :
-        <table className="rank-table"><thead><tr><th>#</th><th>Site</th></tr></thead>
-          <tbody>{x.serp.map((r) => <tr key={r.domain} className={r.you ? "bg-emerald-50" : undefined}><td>{r.position}</td><td className="max-w-[260px] truncate">{r.url ? <a href={r.url} target="_blank" rel="noreferrer" className="link" title={r.url}>{r.domain}</a> : r.domain}{r.you && <Badge tone="green">You</Badge>}{r.url && <span className="block truncate text-[11px] text-slate-500">{path(r.url)}</span>}</td></tr>)}</tbody></table>}
+        <div className="overflow-x-auto"><table className="rank-table"><thead><tr><th>#</th><th>Site</th></tr></thead>
+          <tbody>{x.serp.map((r) => <tr key={r.domain} className={r.you ? "bg-emerald-50" : undefined}><td>{r.position}</td><td className="max-w-[260px] truncate">{r.url ? <a href={r.url} target="_blank" rel="noreferrer" className="link" title={r.url}>{r.domain}</a> : r.domain}{r.you && <Badge tone="green">You</Badge>}{r.url && <span className="block truncate text-[11px] text-slate-500">{path(r.url)}</span>}</td></tr>)}</tbody></table></div>}
     </Card>
   </div>;
 }
