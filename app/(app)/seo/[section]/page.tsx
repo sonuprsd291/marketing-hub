@@ -1,6 +1,7 @@
 import {CtrRewriter} from "@/components/ctr-rewriter";
 import {RankTracker} from "@/components/rank-tracker";
 import {PageImprover} from "@/components/page-improver";
+import {PagesList} from "@/components/pages-list";
 import {InternalLinks} from "@/components/internal-links";
 import {ProductSeo} from "@/components/product-seo";
 import {TechnicalSeo} from "@/components/technical-seo";
@@ -26,6 +27,7 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  if(section==="queue")return <SeoQueuePage searchParams={searchParams}/>;
  if(section==="ctr-rewriter")return <CtrRewriter searchParams={searchParams}/>;
  if(section==="page-improve")return <PageImprover searchParams={searchParams}/>;
+ if(section==="pages")return <PagesList searchParams={searchParams}/>;
  if(section==="rankings")return <RankTracker searchParams={searchParams}/>;
  if(section==="keywords")return <KeywordResearchPage searchParams={searchParams}/>;
  if(section==="insights")return <SeoInsightsPage searchParams={searchParams}/>;

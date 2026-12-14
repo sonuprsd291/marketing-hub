@@ -43,7 +43,7 @@ export type SearchGroupKey = "queue" | "keywords" | "pages" | "health" | "conten
 export type SearchGroup = { key: SearchGroupKey; label: string; text: string; tools: SeoTool[] };
 export const SEARCH_GROUPS: SearchGroup[] = [
   { key: "queue", label: "Work queue", text: "Everything worth doing, biggest impact first. Each fix is drafted and waits for approval.", tools: [
-    { slug: "queue", label: "To-do list", also: ["page-improve"] },
+    { slug: "queue", label: "To-do list" },
     { slug: "approvals", label: "Waiting for approval", href: "/inbox?tab=website" },
   ] },
   { key: "keywords", label: "Keywords", text: "What people search for, where you rank, who outranks you and which of your pages compete with each other.", tools: [
@@ -53,8 +53,9 @@ export const SEARCH_GROUPS: SearchGroup[] = [
     { slug: "search-data", label: "Search terms" },
     { slug: "competitors", label: "Competitors" },
   ] },
-  { key: "pages", label: "Pages", text: "Page by page: titles, content refreshes, internal links and image alt text.", tools: [
-    { slug: "content-refresh", label: "Improve pages" },
+  { key: "pages", label: "Pages", text: "Page by page: open any page for its searches, rank, snippet, index status and links, or work through one kind of fix across the site.", tools: [
+    { slug: "pages", label: "All pages", also: ["page-improve"] },
+    { slug: "content-refresh", label: "Pages to refresh" },
     { slug: "ctr-rewriter", label: "Titles & descriptions" },
     { slug: "internal-links", label: "Internal links" },
     { slug: "missing-images", label: "Image alt text" },

@@ -15,7 +15,11 @@ async function client(fd: FormData) {
   return c;
 }
 const message = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.").slice(0, 300);
-function back(clientId: string, msg: { ok?: string; error?: string }, extra: Record<string, string> = {}): never {
+/** A same-site page the form came from (the page workbench), or null. */
+const backTo = (fd: FormData) => { const raw = String(fd.get("back") ?? ""); return raw.startsWith("/seo/") && !raw.startsWith("//") ? raw : null; };
+function back(clientId: string, msg: { ok?: string; error?: string }, extra: Record<string, string> = {}, fd?: FormData): never {
+  const from = fd ? backTo(fd) : null;
+  if (from) { const u = new URL(from, "http://x"); u.searchParams.delete("ok"); u.searchParams.delete("error"); if (msg.ok) u.searchParams.set("ok", msg.ok.slice(0, 700)); if (msg.error) u.searchParams.set("error", msg.error); revalidatePath("/seo"); redirect(`${u.pathname}${u.search}`); }
   const q = new URLSearchParams({ client: clientId, ...extra });
   if (msg.ok) q.set("ok", msg.ok.slice(0, 700));
   if (msg.error) q.set("error", msg.error);
@@ -68,5 +72,5 @@ export async function checkOneUrl(fd: FormData) {
     msg = { ok: out.map((r) => `${r.url.replace(/^https?:\/\/[^/]+/, "") || "/"}: Google ${word(r.google)}, ${r.bing.startsWith("Bing") ? r.bing.replace(/\.$/, "") : `Bing ${word(r.bing)}`}, page check ${CRAWL[r.crawl as CrawlVerdict]?.label.toLowerCase() ?? (r.crawl || "not run")}${r.added ? " (added to the list)" : ""}.`).join(" ") };
     if (out.length === 1) q = out[0].url;
   } catch (e) { msg = { error: message(e) }; }
-  back(c.id, msg, q ? { q: q.replace(/^https?:\/\/[^/]+/, "") || "/" } : {});
+  back(c.id, msg, q ? { q: q.replace(/^https?:\/\/[^/]+/, "") || "/" } : {}, fd);
 }

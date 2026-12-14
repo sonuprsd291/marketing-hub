@@ -32,7 +32,7 @@ test("the Search menu groups pages by what you work on, and each group opens its
 });
 
 test("every Search page belongs to exactly one group", () => {
-  const cases = { "/seo/queue": "queue", "/seo/page-improve": "queue", "/seo/rankings": "keywords", "/seo/keywords": "keywords", "/seo/insights": "keywords", "/seo/search-data": "keywords", "/seo/competitors": "keywords", "/seo/content-refresh": "pages", "/seo/ctr-rewriter": "pages", "/seo/internal-links": "pages", "/seo/missing-images": "pages", "/seo/products": "pages", "/seo/technical": "health", "/seo/indexing": "health", "/seo/content": "content", "/seo/article-drafting": "content", "/seo/performance": "results", "/seo/changes": "results" };
+  const cases = { "/seo/queue": "queue", "/seo/page-improve": "pages", "/seo/pages": "pages", "/seo/rankings": "keywords", "/seo/keywords": "keywords", "/seo/insights": "keywords", "/seo/search-data": "keywords", "/seo/competitors": "keywords", "/seo/content-refresh": "pages", "/seo/ctr-rewriter": "pages", "/seo/internal-links": "pages", "/seo/missing-images": "pages", "/seo/products": "pages", "/seo/technical": "health", "/seo/indexing": "health", "/seo/content": "content", "/seo/article-drafting": "content", "/seo/performance": "results", "/seo/changes": "results" };
   for (const [path, group] of Object.entries(cases)) assert.equal(searchGroupOf(path)?.group, group, path);
   assert.equal(searchGroupOf("/seo"), null, "the overview belongs to no group");
   assert.equal(searchGroupOf("/seo/opportunities"), null, "ideas live in Ideas");
