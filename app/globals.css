@@ -2205,3 +2205,16 @@ html{scrollbar-gutter:stable}
   .pages-list .table-stack tbody td:nth-child(6){order:3}
   .pages-list .table-stack tbody td:nth-child(7){order:4;margin-left:auto}
 }
+/* Rankings: tracked keywords as collapsible groups (rank-tracker.tsx) */
+.rank-groups{display:grid}
+.rank-group+.rank-group{border-top:1px solid var(--line-soft)}
+.rank-group-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:12px 20px;cursor:pointer;list-style:none;background:var(--surface-2)}
+.rank-group-head::-webkit-details-marker{display:none}
+.rank-group-head::before{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .15s;flex:none}
+.rank-group[open]>.rank-group-head::before{transform:rotate(45deg)}
+.rank-group-head:hover{background:#eef2f7}
+.rank-group-name{font-weight:600;color:var(--ink,#0f172a)}
+.rank-group-stats{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;font-size:13px;color:var(--muted)}
+.rank-group-only{margin-left:auto;font-size:13px;color:var(--c-blue,#2563eb)}
+.rank-group-only:hover{text-decoration:underline}
+@media(max-width:639px){.rank-group-head{padding:12px 14px}.rank-group-only{margin-left:16px}}
