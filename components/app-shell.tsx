@@ -16,7 +16,7 @@ import Link from "./client-link";
 import { ClientSwitcher, SidebarNav, MobileTabBar, ChannelTabs } from "./client-widgets";
 import { ReportsNav, IdeasNav, TasksNav } from "./workspace-nav";
 import { SeoFlowBar } from "./seo-flow";
-import { seoLocation, seoStage } from "@/lib/seo-workflow";
+import { searchGroupOf, searchGroup } from "@/lib/seo-workflow";
 import { clientInitials, breadcrumbName } from "@/lib/workspace-nav";
 import { logout } from "@/app/(app)/actions";
 
@@ -54,9 +54,9 @@ export function AppShell({ children, options, selected, name, email, counts, rol
     return () => { document.body.style.overflow = previous; window.removeEventListener("keydown", keydown); };
   }, [open]);
   const channel = channelPage(pathname);
-  // SEO pages name their step too ("SEO / Fix / Internal links"), matching the step bar.
-  const seoAt = seoLocation(pathname, search.get("tab"));
-  const pageName = breadcrumbName(pathname, channel ? `${channel.channel.label} / ${seoAt && pathname.startsWith("/seo/") ? `${seoStage(seoAt.stage).label} / ` : ""}${channel.label.replace(" (AI)", "")}` : null);
+  // Search pages name their group too ("Search / Pages / Internal links"), matching the bar under the header.
+  const seoAt = searchGroupOf(pathname);
+  const pageName = breadcrumbName(pathname, channel ? `${channel.channel.label} / ${seoAt ? `${searchGroup(seoAt.group).label} / ` : ""}${channel.label.replace(" (AI)", "")}` : null);
   // A page for a service this client doesn't get from the agency (e.g. an old link): say so instead of hiding it silently.
   const area = pathname.startsWith("/seo") ? "seo" : pathname.startsWith("/ads") ? "paid" : pathname.startsWith("/social") ? "social" : null;
   const areaSlug = area === "paid" ? pathname.split("/")[2] ?? "" : "";

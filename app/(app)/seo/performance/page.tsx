@@ -119,7 +119,7 @@ export default async function SeoPerformancePage({ searchParams }: { searchParam
 
           <Suspense fallback={<LoadingCard text="Loading search terms and pages from Search Console…" />}><GscDetail client={client} cur={cur} prev={prev} siteClicks={t.clicks} siteImpressions={t.impressions} /></Suspense>
           <Suspense fallback={<LoadingCard text="Loading Bing…" />}><BingPanel client={client} cur={cur} prev={prev} /></Suspense>
-          <p className="mt-4 text-xs text-gray-400">Next step: <Link href={`/seo/technical?client=${client.id}`} className="link">fix site problems</Link> or <Link href={`/seo/opportunities?client=${client.id}`} className="link">review SEO ideas</Link>.</p>
+          <p className="mt-4 text-xs text-gray-400">Next step: <Link href={`/seo/technical?client=${client.id}`} className="link">fix site problems</Link> or <Link href={`/seo/opportunities?client=${client.id}`} className="link">review Search ideas</Link>.</p>
         </>
       )}
     </>

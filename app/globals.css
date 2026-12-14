@@ -1381,6 +1381,14 @@ textarea.input{min-height:0;line-height:1.5}
 .seo-flow-step.is-before .seo-flow-num{border-color:#93b4f5;color:var(--accent)}
 .seo-flow-step[aria-current=step]{background:var(--accent);color:#fff}
 .seo-flow-step[aria-current=step] .seo-flow-num{background:#fff;border-color:#fff;color:var(--accent)}
+.seo-flow-steps ol.is-groups li+li::before{display:none}
+.seo-flow-step.is-group{padding:6px 13px}
+.search-groups-title{font-size:14px;font-weight:650;color:var(--ink)}
+.search-groups{margin-top:10px;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.search-group-link{display:flex;flex-direction:column;gap:3px;padding:12px 14px;border:1px solid #e3e8f2;border-radius:12px;background:#fff;text-decoration:none}
+.search-group-link:hover{border-color:#bfd6fe;background:#f8fbff}
+.search-group-link strong{display:inline-flex;align-items:center;gap:5px;font-size:13.5px;font-weight:650;color:var(--ink)}
+.search-group-link span{font-size:12px;line-height:1.45;color:var(--muted)}
 .seo-flow-badge{border-radius:999px;background:#fbbf24;color:var(--ink);padding:0 6px;font-size:11px;font-weight:700}
 .seo-flow-sub{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:10px 16px}
 .seo-flow-text{flex:1 1 320px;margin:0;font-size:12.5px;line-height:1.45;color:var(--muted)}

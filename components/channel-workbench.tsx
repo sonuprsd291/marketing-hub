@@ -94,7 +94,7 @@ export async function ChannelWorkbench({channel,mode,searchParams}:{channel:Chan
   ],[rows.length>0,rows.length>0&&needsReview===0,false],view);
   const wizardNext=w.three?{label:w.three[0],href:w.three[2]}:null;
   return <>
-    <PageHeader title={inbox?(channel==="seo"?"SEO ideas":channel==="paid"?"Ad ideas":"Social ideas"):TITLES[mode]} description={inbox?"One place for every idea: review the evidence, approve it, work on it, then see the result.":DESCRIPTIONS[mode]} actions={(mode==="opportunities"||mode==="tasks")?<Link href="/settings?tab=rules" className="btn">What does AI check? ↗</Link>:undefined}/>
+    <PageHeader title={inbox?(channel==="seo"?"Search ideas":channel==="paid"?"Ad ideas":"Social ideas"):TITLES[mode]} description={inbox?"One place for every idea: review the evidence, approve it, work on it, then see the result.":DESCRIPTIONS[mode]} actions={(mode==="opportunities"||mode==="tasks")?<Link href="/settings?tab=rules" className="btn">What does AI check? ↗</Link>:undefined}/>
     {mode==="opportunities"||mode==="tasks"||mode==="content-refresh"?<DateToolbar defaultDays={30} description="AI analysis period · Search Console data is final, about 3 days behind · saved queue is not limited by date" compare={false}/>:null}
     <Flash sp={sp}/>
     {client&&<Steps steps={wizardSteps}/>}

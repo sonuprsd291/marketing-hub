@@ -11,9 +11,9 @@ export type SeoStage = { key: SeoStageKey; label: string; text: string; tools: S
 export const SEO_STAGES: SeoStage[] = [
   { key: "check", label: "Check", text: "How the site is doing in Google, and what to target next: clicks, keyword research, rankings, competitors and which pages are indexed.", tools: [
     { slug: "performance", label: "Search performance" },
-    { slug: "search-data", label: "Search data" },
+    { slug: "search-data", label: "Search terms" },
     { slug: "keywords", label: "Keyword research" },
-    { slug: "insights", label: "Keyword insights" },
+    { slug: "insights", label: "Insights & competing pages" },
     { slug: "rankings", label: "Rankings" },
     { slug: "competitors", label: "Competitors" },
     { slug: "indexing", label: "Index coverage" },
@@ -34,6 +34,54 @@ export const SEO_STAGES: SeoStage[] = [
     { slug: "changes", label: "History & results" },
   ] },
 ];
+
+/**
+ * The Search menu, grouped by what you work on (the loop above still drives the Overview and the next step).
+ * Each group opens its first page; its other pages are tabs on that group.
+ */
+export type SearchGroupKey = "queue" | "keywords" | "pages" | "health" | "content" | "results";
+export type SearchGroup = { key: SearchGroupKey; label: string; text: string; tools: SeoTool[] };
+export const SEARCH_GROUPS: SearchGroup[] = [
+  { key: "queue", label: "Work queue", text: "Everything worth doing, biggest impact first. Each fix is drafted and waits for approval.", tools: [
+    { slug: "queue", label: "To-do list", also: ["page-improve"] },
+    { slug: "approvals", label: "Waiting for approval", href: "/inbox?tab=website" },
+  ] },
+  { key: "keywords", label: "Keywords", text: "What people search for, where you rank, who outranks you and which of your pages compete with each other.", tools: [
+    { slug: "rankings", label: "Rankings" },
+    { slug: "keywords", label: "Research" },
+    { slug: "insights", label: "Insights & competing pages" },
+    { slug: "search-data", label: "Search terms" },
+    { slug: "competitors", label: "Competitors" },
+  ] },
+  { key: "pages", label: "Pages", text: "Page by page: titles, content refreshes, internal links and image alt text.", tools: [
+    { slug: "content-refresh", label: "Improve pages" },
+    { slug: "ctr-rewriter", label: "Titles & descriptions" },
+    { slug: "internal-links", label: "Internal links" },
+    { slug: "missing-images", label: "Image alt text" },
+    { slug: "products", label: "Product pages", store: true },
+  ] },
+  { key: "health", label: "Site health", text: "Can Google crawl and index the site: broken pages, redirects, canonicals, sitemaps and index coverage.", tools: [
+    { slug: "technical", label: "Site problems" },
+    { slug: "indexing", label: "Index coverage" },
+  ] },
+  { key: "content", label: "Content", text: "New articles planned from real searches, drafted and sent for approval.", tools: [
+    { slug: "content", label: "New articles", also: ["article-drafting"] },
+  ] },
+  { key: "results", label: "Results", text: "Clicks from Google, and what each change that went live achieved.", tools: [
+    { slug: "performance", label: "Search performance" },
+    { slug: "changes", label: "History & results" },
+  ] },
+];
+
+/** The group and page a Search path belongs to (Overview and ideas belong to none). */
+export function searchGroupOf(path: string): { group: SearchGroupKey; tool: string } | null {
+  const slug = path.startsWith("/seo/") ? path.slice(5).split("/")[0] : null;
+  if (!slug) return null;
+  for (const g of SEARCH_GROUPS) for (const t of g.tools) if (t.slug === slug || t.also?.includes(slug)) return { group: g.key, tool: t.slug };
+  return null;
+}
+export const searchGroup = (key: SearchGroupKey) => SEARCH_GROUPS.find((g) => g.key === key)!;
+export const groupTools = (g: SearchGroup, websiteType?: string | null, clientChosen = true) => g.tools.filter((t) => !t.store || !clientChosen || isStoreSite(websiteType));
 
 export const seoStage = (key: SeoStageKey) => SEO_STAGES.find((s) => s.key === key)!;
 export const isStoreSite = (websiteType: string | null | undefined) => ["shopify", "woocommerce"].includes(websiteType ?? "");
