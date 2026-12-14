@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
-import { parseKeywords, parseGroupedKeywords, cleanGroup } from "@/lib/rank-math";
+import { parseKeywords, parseGroupedKeywords, cleanGroup, cleanGroupOrder, renameInOrder } from "@/lib/rank-math";
 import { setMainKeywords } from "@/lib/target-keywords";
 import { addKeywords, removeKeyword, syncRanks, setKeywordGroup, renameKeywordGroup, MAX_KEYWORDS } from "@/lib/rank-tracker";
 import { refreshVolumes, postSerpChecks, collectSerpResults, setSerpTracking, setSerpLocation } from "@/lib/keyword-data";
@@ -88,7 +88,27 @@ export async function renameGroup(fd: FormData) {
   if (!from) done(c.id, { error: "Pick a group first." });
   if (from === to) done(c.id, {}, from);
   const n = await renameKeywordGroup(c.id, from, to);
+  if (c.rankGroupOrder?.length) await db.update(clients).set({ rankGroupOrder: renameInOrder(c.rankGroupOrder, from, to) }).where(eq(clients.id, c.id));
   done(c.id, { ok: to ? `Group renamed to “${to}” (${n} keyword${n === 1 ? "" : "s"}).` : `Group removed; ${n} keyword${n === 1 ? " is" : "s are"} now ungrouped.` }, to);
+}
+
+/** Saves the order the team dragged the keyword groups into (Rankings, Groups view). Called from the page, not a form. */
+export async function saveGroupOrder(clientId: string, order: string[]): Promise<{ error?: string }> {
+  await requirePermission("edit_content");
+  try {
+    const id = z.uuid().parse(clientId), next = cleanGroupOrder(order);
+    const r = await db.update(clients).set({ rankGroupOrder: next.length ? next : null }).where(eq(clients.id, id)).returning({ id: clients.id });
+    if (!r.length) return { error: "Client not found." };
+    revalidatePath("/seo/rankings");
+    return {};
+  } catch (e) { return { error: text(e) }; }
+}
+
+export async function resetGroupOrder(fd: FormData) {
+  await requirePermission("edit_content");
+  const c = await client(fd);
+  await db.update(clients).set({ rankGroupOrder: null }).where(eq(clients.id, c.id));
+  done(c.id, { ok: "Groups sorted A–Z." }, null, field(fd, "layout"));
 }
 
 export async function refreshRanks(fd: FormData) {
