@@ -218,19 +218,19 @@ export async function draftReply(fd: FormData) {
     await draftReviewReply(c, r);
     msg = { ok: "Reply drafted. Check it, edit if needed, then Post reply." };
   } catch (e) { msg = { error: err(e) }; }
-  done(fd, "/seo/gmb", msg, "gbp-reviews");
+  done(fd, "/local", msg, "gbp-reviews");
 }
 export async function postReply(fd: FormData) {
   await requirePermission("publish_content");
   let msg: Msg;
   try { await postReviewReply(await review(fd), f(fd, "text")); msg = { ok: "Reply posted on Google." }; }
   catch (e) { msg = { error: err(e) }; }
-  done(fd, "/seo/gmb", msg, "gbp-reviews");
+  done(fd, "/local", msg, "gbp-reviews");
 }
 export async function saveReplyDraft(fd: FormData) {
   await requirePermission("edit_content");
   let msg: Msg;
   try { const r = await review(fd); await db.update(gbpReviews).set({ draft: f(fd, "text").slice(0, 4000) || null, draftedBy: "person" }).where(eq(gbpReviews.name, r.name)); msg = { ok: "Draft saved." }; }
   catch (e) { msg = { error: err(e) }; }
-  done(fd, "/seo/gmb", msg, "gbp-reviews");
+  done(fd, "/local", msg, "gbp-reviews");
 }

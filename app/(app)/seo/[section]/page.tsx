@@ -13,7 +13,7 @@ import {SeoCompetitors} from "@/components/seo-competitors";
 import {SearchData} from "@/components/search-data";
 import {KeywordResearchPage} from "@/components/keyword-research";
 
-import {websiteApprovalsRedirect} from "@/lib/workspace-nav";
+import {websiteApprovalsRedirect,movedHref} from "@/lib/workspace-nav";
 import {ContentHub} from "@/components/content-hub";
 import {ArticleWorkspace} from "@/components/article-workspace";
 import {notFound,redirect} from "next/navigation";
@@ -39,8 +39,9 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  if(section==="missing-images")return <MissingImages searchParams={searchParams}/>;
  if(section==="changes")return <OnpageChanges searchParams={searchParams}/>;
  if(section==="approvals")redirect(websiteApprovalsRedirect(await searchParams));
+ if(section==="gmb")redirect(movedHref("/local",await searchParams));
  if(section==="content")return <ContentHub searchParams={searchParams}/>;
  if(section==="reports")return <ChannelReports channel="seo" searchParams={searchParams}/>;
- if(!["opportunities", "tasks", "article-drafting", "content-refresh", "gmb"].includes(section))notFound();
- return <ChannelWorkbench channel="seo" mode={section as "opportunities"|"tasks"|"article-drafting"|"content-refresh"|"gmb"} searchParams={searchParams}/>;
+ if(!["opportunities", "tasks", "article-drafting", "content-refresh"].includes(section))notFound();
+ return <ChannelWorkbench channel="seo" mode={section as "opportunities"|"tasks"|"article-drafting"|"content-refresh"} searchParams={searchParams}/>;
 }

@@ -4,6 +4,7 @@ import { ArrowRight } from "lucide-react";
 import Link from "./client-link";
 import { useNavLocation } from "./nav-progress";
 import { SEO_STAGES, seoLocation, stageTools, toolHref } from "@/lib/seo-workflow";
+import { ideaTabOf } from "@/lib/workspace-nav";
 
 /** On every SEO page: the four steps in order, the pages of the current step, and the way to the next step. */
 export function SeoFlowBar({ websiteType, clientChosen, approvals = 0 }: { websiteType?: string | null; clientChosen: boolean; approvals?: number }) {
@@ -13,7 +14,8 @@ export function SeoFlowBar({ websiteType, clientChosen, approvals = 0 }: { websi
   const ref = useRef<HTMLDivElement>(null);
   // Phones: keep the current step and page in view in their scrolling rows.
   useEffect(() => { ref.current?.querySelectorAll<HTMLElement>("[aria-current]").forEach((el) => el.scrollIntoView({ inline: "center", block: "nearest" })); }, [here?.stage, here?.tool]);
-  if (!here) return null;
+  // SEO ideas sit in the Ideas area, which has its own tabs.
+  if (!here || ideaTabOf(pathname)) return null;
   const i = SEO_STAGES.findIndex((s) => s.key === here.stage);
   const stage = SEO_STAGES[i], next = SEO_STAGES[i + 1];
   const tools = stageTools(stage, websiteType, clientChosen);

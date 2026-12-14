@@ -16,7 +16,7 @@ test("SEO is four steps in the order the work is done", () => {
 test("every SEO page belongs to exactly one step", () => {
   const seen = new Map();
   for (const s of SEO_STAGES) for (const t of s.tools) for (const slug of [t.slug, ...(t.also ?? [])]) { assert.ok(!seen.has(slug), `${slug} in ${seen.get(slug)} and ${s.key}`); seen.set(slug, s.key); }
-  const cases = { "/seo/performance": "check", "/seo/rankings": "check", "/seo/insights": "check", "/seo/keywords": "check", "/seo/competitors": "check", "/seo/indexing": "check", "/seo/queue": "work", "/seo/technical": "work", "/seo/missing-images": "work", "/seo/ctr-rewriter": "work", "/seo/content-refresh": "work", "/seo/page-improve": "work", "/seo/internal-links": "work", "/seo/products": "work", "/seo/opportunities": "work", "/seo/content": "work", "/seo/article-drafting": "work", "/seo/gmb": "work", "/seo/changes": "results" };
+  const cases = { "/seo/performance": "check", "/seo/rankings": "check", "/seo/insights": "check", "/seo/keywords": "check", "/seo/competitors": "check", "/seo/indexing": "check", "/seo/queue": "work", "/seo/technical": "work", "/seo/missing-images": "work", "/seo/ctr-rewriter": "work", "/seo/content-refresh": "work", "/seo/page-improve": "work", "/seo/internal-links": "work", "/seo/products": "work", "/seo/opportunities": "work", "/seo/content": "work", "/seo/article-drafting": "work", "/seo/changes": "results" };
   for (const [path, stage] of Object.entries(cases)) assert.equal(seoLocation(path)?.stage, stage, path);
   assert.equal(seoLocation("/seo/page-improve").tool, "queue");
   assert.equal(seoLocation("/inbox", "website")?.stage, "approve");

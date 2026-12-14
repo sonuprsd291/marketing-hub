@@ -6,11 +6,13 @@ import Link from "@/components/client-link";
 import {PaidOverview} from "@/components/paid-overview";
 import {AdChangesView} from "@/components/ad-changes";
 import {PageHeader,Flash} from "@/components/ui";
+import {ChannelResultsPage} from "@/components/channel-results-page";
 export default async function ChannelSection({params,searchParams}:{params:Promise<{section:string}>;searchParams:SP}) {
  const {section}=await params;
  if(section==="google"||section==="meta")return <PaidOverview searchParams={searchParams} platform={section==="google"?"google_ads":"meta"}/>;
  if(section==="changes"){const sp=await searchParams;const c=await findClient(await selectedClientId(sp));const back=`/ads/changes${c?`?client=${c.id}`:""}`;return <><PageHeader title="Ad changes" description={`${c?`${c.name} · `:"All clients · "}Changes to Meta and Google Ads: waiting for approval, applied, and undone.`}/><Flash sp={sp}/><AdChangesView clientId={c?.id??null} back={back}/>{c&&<p className="mt-6 text-sm text-slate-500">Limits and automatic switches for {c.name} are in <Link href={`/clients/${c.id}/edit#paid-limits`} className="link">Client setup → Paid limits</Link>.</p>}</>;}
  if(section==="reports")return <ChannelReports channel="paid" searchParams={searchParams}/>;
+ if(section==="shopping")return <ChannelResultsPage part="merchant" searchParams={searchParams}/>;
  if(!["opportunities", "tasks", "ad-copy"].includes(section))notFound();
  const view=<ChannelWorkbench channel="paid" mode={section as "opportunities"|"tasks"|"ad-copy"} searchParams={searchParams}/>;
  if(section!=="opportunities")return view;

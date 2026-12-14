@@ -23,7 +23,7 @@ const KEYWORDS: Record<string, string> = {
   "/seo/content-refresh": "content refresh update page rewrite improve",
   "/seo/technical": "technical seo fix crawl audit errors sitemap bing scan",
   "/seo/indexing": "index coverage indexed not indexed sitemap pages google inspection excluded",
-  "/seo/gmb": "google business profile gbp local maps",
+  "/local": "google business profile gbp local maps reviews calls",
   "/seo/changes": "history rollback undo results live verified",
   "/ads/ad-copy": "write ads headlines creative",
   "/settings": "agency branding ai provider connections updates",

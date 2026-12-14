@@ -14,10 +14,10 @@ import { clientHue } from "@/lib/tones";
 import { ClientScope } from "./client-link";
 import Link from "./client-link";
 import { ClientSwitcher, SidebarNav, MobileTabBar, ChannelTabs } from "./client-widgets";
-import { ClientWorkspaceBar, ReportsNav } from "./workspace-nav";
+import { ReportsNav, IdeasNav, TasksNav } from "./workspace-nav";
 import { SeoFlowBar } from "./seo-flow";
 import { seoLocation, seoStage } from "@/lib/seo-workflow";
-import { showsWorkspaceBar, clientInitials, breadcrumbName } from "@/lib/workspace-nav";
+import { clientInitials, breadcrumbName } from "@/lib/workspace-nav";
 import { logout } from "@/app/(app)/actions";
 
 type Count = { clientId: string; n: number };
@@ -61,6 +61,7 @@ export function AppShell({ children, options, selected, name, email, counts, rol
   const area = pathname.startsWith("/seo") ? "seo" : pathname.startsWith("/ads") ? "paid" : pathname.startsWith("/social") ? "social" : null;
   const areaSlug = area === "paid" ? pathname.split("/")[2] ?? "" : "";
   const offNote = client && area && !channelOffered(servicesOf(client), area, areaSlug) ? `${area === "seo" ? "SEO" : area === "social" ? "Social media" : areaSlug === "google" ? "Google Ads" : areaSlug === "meta" ? "Meta Ads" : "Paid ads"} isn't one of the services you provide to ${client.name}, so it's hidden from the menu.` : null;
+  const ideaCounts = Object.fromEntries((["seo", "paid", "social"] as const).map((k) => [k, (counts[`/ideas/${k}`] ?? []).reduce((n, row) => n + (!scope || row.clientId === scope ? row.n : 0), 0)]));
   const badges = Object.fromEntries(Object.entries(counts).map(([route, rows]) => [route, rows.reduce((n, row) => n + (!scope || row.clientId === scope ? row.n : 0), 0)]));
   return (
     <RoleContext value={role}><ClientScope value={scope}>
@@ -75,7 +76,7 @@ export function AppShell({ children, options, selected, name, email, counts, rol
             <button className="ml-auto lg:hidden" aria-label="Close navigation" onClick={() => { setOpen(false); menu.current?.focus(); }}><X size={19}/></button>
           </div>
           <ClientSwitcher clients={options} selected={scope} />
-          <SidebarNav counts={badges} services={client ? servicesOf(client) : null} />
+          <SidebarNav counts={badges} services={client ? servicesOf(client) : null} client={client && !agency ? client : null} />
           <div className="sidebar-footer">
             <Can permission="manage_clients"><Link href="/clients/new" className="sidebar-add"><Plus size={16}/> Add client <ArrowUpRight size={14}/></Link></Can>
             {role === "owner" && <Link href="/vault" className="sidebar-add" aria-current={pathname === "/vault" ? "page" : undefined}><KeyRound size={16}/> Client logins <ArrowUpRight size={14}/></Link>}
@@ -88,11 +89,10 @@ export function AppShell({ children, options, selected, name, email, counts, rol
             {!agency && <div className="topbar-client lg:hidden"><ClientSwitcher clients={options} selected={scope} compact /></div>}
             {agency && <span className="topbar-client-agency lg:hidden">Agency settings</span>}
             <div className="topbar-breadcrumb"><span className={`workspace-avatar${client && !agency ? " has-hue" : ""}`} style={client && !agency ? { "--avatar-h": clientHue(client.name) } as React.CSSProperties : undefined}>{agency ? <Layers3 size={15}/> : client ? clientInitials(client.name) : <Layers3 size={15}/>}</span><span className="breadcrumb-client">{agency ? "Agency" : client?.name ?? "All clients"}</span><ChevronRight size={13}/><span>{pageName}</span></div>
-            <div className="topbar-actions"><CommandMenu clients={options}/><Link href="/alerts" className="icon-button notification-button" aria-label={`${badges["/alerts"] || 0} open alerts`}><Bell size={18}/>{Boolean(badges["/alerts"]) && <span/>}</Link>{client && !agency && !showsWorkspaceBar(pathname) && <Can permission="manage_clients"><Link href={`/clients/${client.id}/edit`} className="btn btn-sm workspace-settings">Client setup <ArrowUpRight size={13}/></Link></Can>}</div>
+            <div className="topbar-actions"><CommandMenu clients={options}/><Link href="/alerts" className="icon-button notification-button" aria-label={`${badges["/alerts"] || 0} open alerts`}><Bell size={18}/>{Boolean(badges["/alerts"]) && <span/>}</Link></div>
           </header>
-          {client && !agency && <ClientWorkspaceBar client={client} services={servicesOf(client)} counts={badges} />}
           <ChannelTabs counts={badges} services={client ? servicesOf(client) : null} />
-          <main id="main-content" className="hub-main" key={`${scope ?? "all"}:${pathname}`}><div className="page-enter">{role==="viewer"&&<div className="role-notice">Viewer access · You can explore all client data and reports. Editing and publishing are disabled.</div>}{offNote&&<div className="mb-5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">{offNote} <Link href={`/clients/${client!.id}/edit#business`} className="font-semibold underline">Change services</Link></div>}<ReportsNav services={client ? servicesOf(client) : null} />{(!client || channelOffered(servicesOf(client), "seo")) && <SeoFlowBar websiteType={client?.websiteType} clientChosen={Boolean(client)} />}{children}</div></main>
+          <main id="main-content" className="hub-main" key={`${scope ?? "all"}:${pathname}`}><div className="page-enter">{role==="viewer"&&<div className="role-notice">Viewer access · You can explore all client data and reports. Editing and publishing are disabled.</div>}{offNote&&<div className="mb-5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">{offNote} <Link href={`/clients/${client!.id}/edit#business`} className="font-semibold underline">Change services</Link></div>}<ReportsNav services={client ? servicesOf(client) : null} /><IdeasNav services={client ? servicesOf(client) : null} counts={ideaCounts} /><TasksNav />{(!client || channelOffered(servicesOf(client), "seo")) && <SeoFlowBar websiteType={client?.websiteType} clientChosen={Boolean(client)} />}{children}</div></main>
         </div>
         <MobileTabBar counts={badges} services={client ? servicesOf(client) : null} moreOpen={open} onMore={() => setOpen(true)} />
       </div>

@@ -13,8 +13,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     requireUser(), clientOptions(), selectedClientId(), agencyName(),
     db.select({ clientId: alerts.clientId, n: count() }).from(alerts).where(eq(alerts.resolved, false)).groupBy(alerts.clientId),
     // One badge for everything waiting on a person (website changes, reports, AI ideas, social drafts).
-    inboxCounts(null).then((x) => x.perClient).catch(() => []),
+    inboxCounts(null).catch(() => null),
     overdueCounts().catch(() => []),
   ]);
-  return <AppShell options={options} selected={selected} name={name} email={user.email} role={user.role} counts={{ "/inbox": inbox, "/alerts": a, "/tasks": overdue }}>{children}</AppShell>;
+  return <AppShell options={options} selected={selected} name={name} email={user.email} role={user.role} counts={{ "/inbox": inbox?.perClient ?? [], "/alerts": a, "/tasks": overdue, "/ideas": inbox?.ideasPerClient ?? [], "/ideas/seo": inbox?.ideasByChannel.seo ?? [], "/ideas/paid": inbox?.ideasByChannel.paid ?? [], "/ideas/social": inbox?.ideasByChannel.social ?? [] }}>{children}</AppShell>;
 }

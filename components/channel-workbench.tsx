@@ -45,7 +45,7 @@ export async function ChannelWorkbench({channel,mode,searchParams}:{channel:Chan
   const client=await findClient(await selectedClientId(sp));
   const {current,previous}=selectedRange(sp,30), ready=await isConfigured.ai();
   const params=new URLSearchParams({...Object.fromEntries(rangeQuery(sp)),client:client?.id??""});
-  const here=`${config.root}/${mode}?${params}`;
+  const page=mode==="gmb"?"/local":`${config.root}/${mode}`;const here=`${page}?${params}`;
   const inbox=mode==="opportunities";
   const state=one(sp.state)??(mode==="tasks"?"approved":"new");
   const taskLike=mode==="tasks"||(inbox&&(state==="approved"||state==="done"));
@@ -76,7 +76,7 @@ export async function ChannelWorkbench({channel,mode,searchParams}:{channel:Chan
   const needsReview=mode==="content-refresh"?refreshUnsent:pending;
   const askedStep=Number(Array.isArray(sp.step)?sp.step[0]:sp.step);
   const view=askedStep===1||askedStep===2?askedStep:needsReview>0?2:1;
-  const stepHref=(n:number)=>{const q=new URLSearchParams();for(const [k,v] of Object.entries(sp))if(typeof v==="string"&&k!=="step"&&k!=="ok"&&k!=="error")q.set(k,v);q.set("step",String(n));return `${config.root}/${mode}?${q}`;};
+  const stepHref=(n:number)=>{const q=new URLSearchParams();for(const [k,v] of Object.entries(sp))if(typeof v==="string"&&k!=="step"&&k!=="ok"&&k!=="error")q.set(k,v);q.set("step",String(n));return `${page}?${q}`;};
   const base=`?client=${client?.id??""}`;
   const W:Record<string,{one:[string,string];two:[string,string];three?:[string,string,string]}>={
     opportunities:{one:["Find ideas","AI reads your data and suggests ideas"],two:["Review ideas","Approve the good ones, dismiss the rest"],three:["Work on them","Approved ideas wait in Tasks",`${config.root}/tasks${base}`]},

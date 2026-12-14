@@ -15,7 +15,7 @@ import { approveDraft, rejectDraft, approveArticle, rejectArticle } from "@/app/
 import { releaseOnpage, rejectOnpage } from "@/app/(app)/onpage/actions";
 import { FIELDS, ROUTE_LABEL } from "@/lib/onpage/fields";
 
-const TOOL: Record<ApprovalKind, string> = { article: "/seo/article-drafting", refresh: "/seo/content-refresh", ctr: "/seo/ctr-rewriter", gmb: "/seo/gmb", technical: "/seo/technical" };
+const TOOL: Record<ApprovalKind, string> = { article: "/seo/article-drafting", refresh: "/seo/content-refresh", ctr: "/seo/ctr-rewriter", gmb: "/local", technical: "/seo/technical" };
 const excerpt = (s: string, n = 600) => { const t = s.replace(/^#+\s*/gm, "").replace(/[*_`>]/g, "").replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
 
 /** SEO > To approve: one inbox for everything the tools and the autopilot prepared. */

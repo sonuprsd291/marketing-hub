@@ -26,7 +26,6 @@ export const SEO_STAGES: SeoStage[] = [
     { slug: "internal-links", label: "Internal links", tool: true },
     { slug: "products", label: "Product pages", store: true, tool: true },
     { slug: "content", label: "New articles", also: ["article-drafting"], tool: true },
-    { slug: "gmb", label: "Google Business Profile", tool: true },
   ] },
   { key: "approve", label: "Approve", text: "Check each change before → after. Nothing goes live until you approve it.", tools: [
     { slug: "approvals", label: "Website changes", href: "/inbox?tab=website" },
