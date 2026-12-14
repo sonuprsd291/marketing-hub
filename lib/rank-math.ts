@@ -225,15 +225,20 @@ export function pagesSummary(points: { date: string; page?: string | null }[]) {
   return [...m.values()].map(({ dates, ...x }) => ({ ...x, days: dates.size })).sort((a, b) => b.days - a.days || b.last.localeCompare(a.last));
 }
 
-export type GroupSection<R> = { key: string; label: string; stats: GroupStat; rows: R[]; open: boolean };
+export type GroupSection<R> = { key: string; label: string; stats: GroupStat; rows: R[]; open: boolean; dist: Record<Bucket, number>; impressions: number };
 /**
  * Tracked keywords as collapsible group sections (A–Z, ungrouped last). Stats cover the whole group; rows are the
  * keywords the current filter shows (groups with none are left out). Open by default: every section when a filter is
  * on or the list is short (≤ 30 keywords); otherwise the sections holding a main keyword, or the first one.
  */
-export function groupSections<R extends { group: string | null; current: number | null; change: number | null; clicks: number; main: boolean }>(all: R[], shown: R[], filtered: boolean): GroupSection<R>[] {
+export function groupSections<R extends { group: string | null; current: number | null; change: number | null; clicks: number; impressions?: number; main: boolean }>(all: R[], shown: R[], filtered: boolean): GroupSection<R>[] {
   const stats = groupStats(all);
-  const sections = stats.map((s) => ({ key: s.group ?? "_none", label: s.group ?? "Ungrouped", stats: s, rows: shown.filter((r) => r.group === s.group), open: false })).filter((s) => s.rows.length);
+  const sections = stats.map((s) => {
+    const members = all.filter((r) => r.group === s.group);
+    const dist = { top3: 0, top10: 0, striking: 0, deep: 0, none: 0 } as Record<Bucket, number>;
+    for (const r of members) dist[bucketOf(r.current)]++;
+    return { key: s.group ?? "_none", label: s.group ?? "Ungrouped", stats: s, rows: shown.filter((r) => r.group === s.group), open: false, dist, impressions: members.reduce((a, r) => a + (r.impressions ?? 0), 0) };
+  }).filter((s) => s.rows.length);
   const openAll = filtered || shown.length <= 30, withMain = sections.filter((s) => s.rows.some((r) => r.main));
   for (const s of sections) s.open = openAll || (withMain.length ? withMain.includes(s) : s === sections[0]);
   return sections;

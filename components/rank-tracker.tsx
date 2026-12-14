@@ -4,7 +4,7 @@ import { findClient, selectedClientId, one, type SP } from "@/lib/queries";
 import { rankTable, suggestKeywords, rankExtras, MAX_KEYWORDS, type RankExtra } from "@/lib/rank-tracker";
 import { ctrCheck, toBeat, RANK_WINDOW_DAYS, type CtrCheck } from "@/lib/rank-insight-math";
 import { bucketOf, sparkPath, groupStats, groupSections, BUCKET_LABEL, type Bucket } from "@/lib/rank-math";
-import { ExpandAll } from "@/components/expand-all";
+import { GroupToggle, GroupTick, GroupsOpenAll } from "@/components/rank-group-controls";
 import { PageHeader, Card, Empty, Flash, Badge } from "./ui";
 import { SubmitButton } from "./client-widgets";
 import { Select } from "./select";
@@ -71,6 +71,7 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
   // Current view without a chosen group: one collapsible section per group (like SE Ranking's grouped list).
   const accordion = !group && groups.length > 0 && layout === "groups";
   const sections = accordion ? groupSections(rows, shown, Boolean(bucket || moved || mainOnly)) : [];
+  const tableHead = <thead><tr><th className="w-8"><span className="sr-only">Select</span></th><th>Keyword</th><th title="Average monthly Google searches (Google Ads Keyword Planner)">Searches / mo</th><th title="Search Console 7-day average of the site’s top result; phone and computer below">Position</th>{showLive && <th title="Position on a real Google results page today (DataForSEO)">Live Google</th>}<th>Change</th><th>Trend (90 days)</th><th>Clicks · 7d</th><th>Impressions · 7d</th><th title={`Click-through rate over the last ${RANK_WINDOW_DAYS} days, against what that position usually gets`}>CTR · {RANK_WINDOW_DAYS}d</th><th>Best</th><th>Ranking page</th><th /></tr></thead>;
   const keywordRow = (r: (typeof rows)[number]) => <tr key={r.id}>
           <td><input type="checkbox" name="id" value={r.id} form="kw-move" aria-label={`Select “${r.keyword}”`} /></td>
           <td className="font-medium text-slate-900"><form action={markMain} className="mr-1 inline">{id}<input type="hidden" name="id" value={r.id} /><input type="hidden" name="main" value={r.main ? "0" : "1"} /><input type="hidden" name="view" value={group} />{layout === "list" && <input type="hidden" name="layout" value="list" />}<button className={`text-base leading-none ${r.main ? "text-amber-500" : "text-slate-300 hover:text-amber-500"}`} title={r.main ? "Main keyword: comes first in all SEO work. Click to unmark." : "Mark as main keyword"} aria-label={r.main ? `Unmark “${r.keyword}” as main` : `Mark “${r.keyword}” as main`}>{r.main ? "★" : "☆"}</button></form><Link href={href({ kw: r.id })} className="hover:text-blue-700" title="Daily ranking history">{r.keyword}</Link>{bucketOf(r.current) === "striking" && <span className="ml-2"><Badge tone="amber">Easy win</Badge></span>}{!group && !accordion && r.group && <span className="ml-2"><Badge tone="indigo">{r.group}</Badge></span>}</td>
@@ -121,23 +122,27 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
     {!focus && view === "history" && <RankHistoryGrid rows={shown} days={days} {...viewProps} />}
     {!focus && view === "compare" && <RankCompare rows={shown} from={from} to={to} {...viewProps} />}
 
-    {!focus && view === "now" && rows.length > 0 && <Card title={`${group ? `${groupLabel} · ` : ""}${mainOnly ? "Main keywords" : bucket ? BUCKET_LABEL[bucket] : moved === "up" ? "Moved up this week" : moved === "down" ? "Dropped this week" : "Tracked keywords"}`} padded={false} className="mb-6" actions={!group && groups.length > 0 ? <span className="inline-flex flex-wrap items-center gap-2">{accordion && sections.length > 1 && <ExpandAll selector=".rank-group" />}<span className="rank-layout" role="group" aria-label="Show keywords">{([["groups", "Groups"], ["list", "List"]] as const).map(([k, label]) => <Link key={k} href={`/seo/rankings?${new URLSearchParams({ client: c.id, ...Object.fromEntries(Object.entries({ main: one(sp.main), bucket: one(sp.bucket), moved: one(sp.moved) }).filter(([, v]) => v) as [string, string][]), ...(k === "list" ? { layout: "list" } : {}) })}`} aria-current={layout === k ? "true" : undefined}>{label}</Link>)}</span></span> : undefined}>
-      {!shown.length ? <div className="p-5"><Empty title="No keywords here" /></div> : accordion ? <div className="rank-groups">{sections.map((g) => <details key={g.key} className="rank-group" open={g.open}>
-        <summary className="rank-group-head">
-          <span className="rank-group-name">{g.label}</span>
-          <span className="rank-group-stats">
-            <span title="Keywords in this group">{g.stats.keywords} keyword{g.stats.keywords === 1 ? "" : "s"}{g.rows.length < g.stats.keywords ? ` · ${g.rows.length} shown` : ""}</span>
-            <span title="Average Search Console position of the keywords that rank">Avg <span className={`rank-pos rank-${bucketOf(g.stats.avgPosition)}`}>{g.stats.avgPosition ?? "—"}</span></span>
-            <span>Top 10: {g.stats.top10}</span>
-            {g.stats.up > 0 && <span className="text-emerald-700">▲ {g.stats.up}</span>}
-            {g.stats.down > 0 && <span className="text-red-700">▼ {g.stats.down}</span>}
-            <span>{g.stats.clicks} clicks · 7d</span>
-          </span>
-          <Link href={href({}, g.key)} className="rank-group-only">Only this group</Link>
-        </summary>
-        <div className="overflow-x-auto"><table className="rank-table"><thead><tr><th className="w-8"><span className="sr-only">Select</span></th><th>Keyword</th><th title="Average monthly Google searches (Google Ads Keyword Planner)">Searches / mo</th><th title="Search Console 7-day average of the site’s top result; phone and computer below">Position</th>{showLive && <th title="Position on a real Google results page today (DataForSEO)">Live Google</th>}<th>Change</th><th>Trend (90 days)</th><th>Clicks · 7d</th><th>Impressions · 7d</th><th title={`Click-through rate over the last ${RANK_WINDOW_DAYS} days, against what that position usually gets`}>CTR · {RANK_WINDOW_DAYS}d</th><th>Best</th><th>Ranking page</th><th /></tr></thead><tbody>{g.rows.map(keywordRow)}</tbody></table></div>
-      </details>)}</div> : <div className="overflow-x-auto"><table className="rank-table">
-        <thead><tr><th className="w-8"><span className="sr-only">Select</span></th><th>Keyword</th><th title="Average monthly Google searches (Google Ads Keyword Planner)">Searches / mo</th><th title="Search Console 7-day average of the site’s top result; phone and computer below">Position</th>{showLive && <th title="Position on a real Google results page today (DataForSEO)">Live Google</th>}<th>Change</th><th>Trend (90 days)</th><th>Clicks · 7d</th><th>Impressions · 7d</th><th title={`Click-through rate over the last ${RANK_WINDOW_DAYS} days, against what that position usually gets`}>CTR · {RANK_WINDOW_DAYS}d</th><th>Best</th><th>Ranking page</th><th /></tr></thead>
+    {!focus && view === "now" && rows.length > 0 && <Card title={`${group ? `${groupLabel} · ` : ""}${mainOnly ? "Main keywords" : bucket ? BUCKET_LABEL[bucket] : moved === "up" ? "Moved up this week" : moved === "down" ? "Dropped this week" : "Tracked keywords"}`} padded={false} className="mb-6" actions={!group && groups.length > 0 ? <span className="inline-flex flex-wrap items-center gap-2">{accordion && sections.length > 1 && <GroupsOpenAll />}<span className="rank-layout" role="group" aria-label="Show keywords">{([["groups", "Groups"], ["list", "List"]] as const).map(([k, label]) => <Link key={k} href={`/seo/rankings?${new URLSearchParams({ client: c.id, ...Object.fromEntries(Object.entries({ main: one(sp.main), bucket: one(sp.bucket), moved: one(sp.moved) }).filter(([, v]) => v) as [string, string][]), ...(k === "list" ? { layout: "list" } : {}) })}`} aria-current={layout === k ? "true" : undefined}>{label}</Link>)}</span></span> : undefined}>
+      {!shown.length ? <div className="p-5"><Empty title="No keywords here" /></div> : accordion ? <div className="overflow-x-auto"><table className="rank-table rank-grouped">
+        {tableHead}
+        {sections.map((g) => { const volSum = g.rows.length ? rows.filter((r) => (r.group ?? "_none") === g.key).reduce((a, r) => a + (vol.get(r.keyword)?.searches ?? 0), 0) : 0; const dist = BUCKETS.filter((b) => g.dist[b]).map((b) => `${BUCKET_LABEL[b]}: ${g.dist[b]}`).join(" · ");
+          return <tbody key={g.key} className="rank-gbody" data-open={g.open ? "true" : "false"}>
+          <tr className="rank-grow">
+            <td><GroupTick label={g.label} /></td>
+            <td><GroupToggle clientId={c.id} groupKey={g.key} label={g.label} count={g.stats.keywords} shown={g.rows.length} open={g.open} remember={!(bucket || moved || mainOnly)} /></td>
+            <td className="tabular-nums" title="Monthly Google searches, added up for the keywords that have a figure">{volSum ? volumeLabel(volSum) : <span className="text-slate-400">—</span>}</td>
+            <td title="Average Search Console position of the group's keywords that rank"><span className={`rank-pos rank-${bucketOf(g.stats.avgPosition)}`}>{g.stats.avgPosition ?? "—"}</span><span className="ml-2 text-xs font-normal text-slate-500" title="Keywords in the top 10">{g.stats.top10}/{g.stats.keywords} top 10</span></td>
+            {showLive && <td />}
+            <td>{g.stats.up || g.stats.down ? <span className="inline-flex gap-2">{g.stats.up > 0 && <span className="text-emerald-700">▲ {g.stats.up}</span>}{g.stats.down > 0 && <span className="text-red-700">▼ {g.stats.down}</span>}</span> : <span className="text-slate-400">—</span>}</td>
+            <td><span className="rank-dist" role="img" aria-label={dist} title={dist}>{BUCKETS.map((b) => g.dist[b] ? <span key={b} className={`rank-dist-${b}`} style={{ flexGrow: g.dist[b] }} /> : null)}</span></td>
+            <td className="tabular-nums">{g.stats.clicks}</td><td className="tabular-nums">{g.impressions}</td>
+            <td /><td /><td />
+            <td><Link href={href({}, g.key)} className="rank-gonly" title={`Show only ${g.label}`} aria-label={`Show only ${g.label}`}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 4h18l-7 8v6l-4 2v-8z" /></svg></Link></td>
+          </tr>
+          {g.rows.map(keywordRow)}
+        </tbody>; })}
+      </table></div> : <div className="overflow-x-auto"><table className="rank-table">
+        {tableHead}
         <tbody>{shown.map(keywordRow)}</tbody>
       </table></div>}
       {shown.length > 0 && <div className="flex flex-wrap items-end gap-4 border-t border-slate-100 p-4">
