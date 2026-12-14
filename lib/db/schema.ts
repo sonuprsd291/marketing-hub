@@ -72,6 +72,8 @@ export const clients = pgTable("clients", {
   businessProfile: jsonb("business_profile").$type<BusinessProfile>(),
   /** Brand searches: extra words that mean this brand (abbreviations, misspellings, sub-brands) and words that never count as brand. */
   brandSearch: jsonb("brand_search").$type<{ terms?: string[]; notBrand?: string[] }>(),
+  /** Rankings: keyword groups in the order the team arranged them. Null = A–Z. Groups missing here follow A–Z; ungrouped is always last. */
+  rankGroupOrder: jsonb("rank_group_order").$type<string[]>(),
   /** Services the agency provides (seo, google_ads, meta_ads, social). Null = all. Others are hidden in the dashboard. */
   services: jsonb("services").$type<string[]>(),
   active: boolean("active").notNull().default(true),

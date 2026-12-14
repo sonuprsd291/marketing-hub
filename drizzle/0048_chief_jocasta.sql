@@ -1,0 +1,1 @@
+ALTER TABLE "clients" ADD COLUMN "rank_group_order" jsonb;

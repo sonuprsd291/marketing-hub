@@ -42,7 +42,36 @@ export function parseGroupedKeywords(raw: string, fallback: string | null = null
 
 export type GroupStat = { group: string | null; keywords: number; ranking: number; avgPosition: number | null; top10: number; up: number; down: number; clicks: number };
 /** One summary row per group (A–Z, ungrouped last): average position of keywords that rank, top 10 count, movers, clicks. */
-export function groupStats(rows: { group: string | null; current: number | null; change: number | null; clicks: number }[]): GroupStat[] {
+/** Sorts group names in the client's saved order; groups not in it follow A–Z; null (ungrouped) is always last. */
+export const byGroupOrder = (order?: string[] | null) => {
+  const at = new Map((order ?? []).map((g, i) => [g.toLowerCase(), i]));
+  return (a: string | null, b: string | null) => a === null ? (b === null ? 0 : 1) : b === null ? -1
+    : (at.get(a.toLowerCase()) ?? Infinity) - (at.get(b.toLowerCase()) ?? Infinity) || a.localeCompare(b);
+};
+
+/** A saved group order, cleaned: real group names only, each once, at most 200. */
+export function cleanGroupOrder(order: unknown): string[] {
+  if (!Array.isArray(order)) return [];
+  const seen = new Set<string>(), out: string[] = [];
+  for (const g of order) { const n = typeof g === "string" ? cleanGroup(g) : null; if (n && !seen.has(n.toLowerCase())) { seen.add(n.toLowerCase()); out.push(n); } }
+  return out.slice(0, 200);
+}
+
+/** Moves one key up (-1) or down (+1) in a list; unchanged at either end. */
+export function moveKey(keys: string[], key: string, delta: number): string[] {
+  const i = keys.indexOf(key), j = i + delta;
+  if (i < 0 || j < 0 || j >= keys.length) return keys;
+  const out = [...keys]; out.splice(i, 1); out.splice(j, 0, key); return out;
+}
+
+/** A rename keeps the group's place in the saved order (a merge keeps the target's place). */
+export function renameInOrder(order: string[] | null | undefined, from: string, to: string | null): string[] | null {
+  if (!order?.length) return order ?? null;
+  const merged = to !== null && order.some((g) => g.toLowerCase() === to.toLowerCase() && g.toLowerCase() !== from.toLowerCase());
+  return cleanGroupOrder(order.flatMap((g) => g.toLowerCase() !== from.toLowerCase() ? [g] : to === null || merged ? [] : [to]));
+}
+
+export function groupStats(rows: { group: string | null; current: number | null; change: number | null; clicks: number }[], order?: string[] | null): GroupStat[] {
   const m = new Map<string | null, typeof rows>();
   for (const r of rows) m.set(r.group, [...(m.get(r.group) ?? []), r]);
   return [...m].map(([group, rs]) => {
@@ -54,7 +83,7 @@ export function groupStats(rows: { group: string | null; current: number | null;
       up: rs.filter((r) => (r.change ?? 0) >= 1).length, down: rs.filter((r) => (r.change ?? 0) <= -1).length,
       clicks: rs.reduce((a, r) => a + r.clicks, 0),
     };
-  }).sort((a, b) => a.group === null ? 1 : b.group === null ? -1 : a.group.localeCompare(b.group));
+  }).sort((a, b) => byGroupOrder(order)(a.group, b.group));
 }
 
 const re2Escape = (s: string) => s.replace(/[\\^$.|?*+()[\]{}]/g, "\\$&");
@@ -231,8 +260,8 @@ export type GroupSection<R> = { key: string; label: string; stats: GroupStat; ro
  * keywords the current filter shows (groups with none are left out). Open by default: every section when a filter is
  * on or the list is short (≤ 30 keywords); otherwise the sections holding a main keyword, or the first one.
  */
-export function groupSections<R extends { group: string | null; current: number | null; change: number | null; clicks: number; impressions?: number; main: boolean }>(all: R[], shown: R[], filtered: boolean): GroupSection<R>[] {
-  const stats = groupStats(all);
+export function groupSections<R extends { group: string | null; current: number | null; change: number | null; clicks: number; impressions?: number; main: boolean }>(all: R[], shown: R[], filtered: boolean, order?: string[] | null): GroupSection<R>[] {
+  const stats = groupStats(all, order);
   const sections = stats.map((s) => {
     const members = all.filter((r) => r.group === s.group);
     const dist = { top3: 0, top10: 0, striking: 0, deep: 0, none: 0 } as Record<Bucket, number>;

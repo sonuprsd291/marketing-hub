@@ -74,3 +74,19 @@ test("groupSections: one collapsible section per group, filtered rows, sensible 
   const noMain = many.map((r) => ({ ...r, main: false }));
   assert.deepEqual(groupSections(noMain, noMain, false).map((x) => [x.key, x.open]), [["Bottles", true], ["Cartons", false]]);
 });
+
+test("group order: saved order first, new groups A–Z after, ungrouped always last", async () => {
+  const { byGroupOrder, cleanGroupOrder, moveKey, renameInOrder, groupStats: gs } = await import("../lib/rank-math.ts");
+  assert.deepEqual(["Paper", null, "Brand", "White Label", "Alkaline"].sort(byGroupOrder(["White Label", "paper"])), ["White Label", "Paper", "Alkaline", "Brand", null]);
+  assert.deepEqual(["b", "a"].sort(byGroupOrder(null)), ["a", "b"]);
+  const k = (group) => ({ group, current: 5, change: 0, clicks: 0 });
+  assert.deepEqual(gs([k("A"), k(null), k("B")], ["B"]).map((g) => g.group), ["B", "A", null]);
+  assert.deepEqual(cleanGroupOrder([" Paper ", "paper", "", 3, "Brand"]), ["Paper", "Brand"]);
+  assert.deepEqual(cleanGroupOrder("nope"), []);
+  assert.deepEqual(moveKey(["a", "b", "c"], "c", -1), ["a", "c", "b"]);
+  assert.deepEqual(moveKey(["a", "b", "c"], "a", -1), ["a", "b", "c"]);
+  assert.deepEqual(renameInOrder(["A", "B", "C"], "B", "Bee"), ["A", "Bee", "C"]);
+  assert.deepEqual(renameInOrder(["A", "B", "C"], "B", "c"), ["A", "C"], "a merge keeps the target's place");
+  assert.deepEqual(renameInOrder(["A", "B"], "A", null), ["B"]);
+  assert.equal(renameInOrder(null, "A", "B"), null);
+});
