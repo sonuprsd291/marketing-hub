@@ -175,19 +175,57 @@ export async function rankings(c: Client, a: { keywords?: string[]; group?: stri
   }).sort((a, b) => Number(b.main) - Number(a.main) || (a.position ?? 999) - (b.position ?? 999)) };
 }
 
-/** Google index status of the client's sitemap pages: counts, reasons and the not-indexed pages. */
-export async function indexCoverage(c: Client, limit = 100) {
-  const rows = await db.select().from(indexStatus).where(and(eq(indexStatus.clientId, c.id), eq(indexStatus.inSitemap, true))).orderBy(asc(indexStatus.url));
-  if (!rows.length) return { client: c.name, note: "No sitemap pages checked yet (SEO → Index coverage → Read sitemap and check). Needs Search Console and/or Bing Webmaster connected." };
+export const INDEX_SHOW = ["not_indexed", "indexed", "unchecked", "all", "redirects", "broken", "noindex", "canonical_elsewhere", "not_in_sitemap", "no_search"] as const;
+export type IndexShow = (typeof INDEX_SHOW)[number];
+
+/** Index coverage: sitemap health, Google/Bing index counts and reasons, the sitemap against Google search,
+ * the Hub's own page check (redirects, broken pages, noindex, canonicals) and a filtered list of pages with every fact. */
+export async function indexCoverage(c: Client, a: { show?: IndexShow; engine?: "google" | "bing"; contains?: string; limit?: number; offset?: number; format?: "json" | "csv" } = {}) {
+  const { searchByPage } = await import("./index-coverage");
+  const { CRAWL, CRAWL_FILTERS, crawlVerdict, searchOverlap, urlKey } = await import("./crawl-math");
+  const all = await db.select().from(indexStatus).where(eq(indexStatus.clientId, c.id)).orderBy(asc(indexStatus.url));
+  const rows = all.filter((r) => r.inSitemap), watched = all.filter((r) => r.inSitemap || r.origin !== "sitemap");
+  if (!watched.length) return { client: c.name, note: "No pages checked yet (SEO → Index coverage → Read sitemap and check, or check_pages with write access)." };
   const label = (r: string) => REASONS[r as Reason]?.label ?? r;
   const engine = (s: ReturnType<typeof summarize>) => ({ indexed: s.indexed, notIndexed: s.notIndexed, notCheckedYet: s.unchecked + s.errors, percentIndexed: s.percent, reasons: s.reasons.map((r) => ({ reason: label(r.reason), pages: r.count, advice: REASONS[r.reason]?.advice })) });
   const d = (x: Date | null) => x?.toISOString().slice(0, 10) ?? null;
-  return {
-    client: c.name, sitemapPages: rows.length,
+  const search = await searchByPage(c.id), sn = (u: string) => search.get(urlKey(u));
+  const verdict = new Map(watched.map((r) => [r.id, crawlVerdict(r.url, r.crawl)]));
+  const inCrawl = (r: (typeof all)[number], k: string) => (CRAWL_FILTERS[k] ?? []).includes(verdict.get(r.id)!);
+  const show: IndexShow = a.show ?? "not_indexed", eng = a.engine ?? "google", st = (r: (typeof all)[number]) => (eng === "bing" ? r.bingState : r.state);
+  const pick: Record<IndexShow, (r: (typeof all)[number]) => boolean> = {
+    not_indexed: (r) => r.inSitemap && (a.engine ? st(r) === "not_indexed" : r.state === "not_indexed" || r.bingState === "not_indexed"),
+    indexed: (r) => r.inSitemap && st(r) === "indexed", unchecked: (r) => r.inSitemap && (st(r) === "unchecked" || st(r) === "error"), all: () => true,
+    redirects: (r) => inCrawl(r, "redirect"), broken: (r) => inCrawl(r, "broken"), noindex: (r) => inCrawl(r, "noindex"), canonical_elsewhere: (r) => inCrawl(r, "canonical"),
+    not_in_sitemap: (r) => !r.inSitemap && r.origin === "search", no_search: (r) => r.inSitemap && !sn(r.url)?.impressions,
+  };
+  const q = a.contains?.toLowerCase();
+  const list = watched.filter((r) => pick[show](r) && (!q || r.url.toLowerCase().includes(q))).sort((x, y) => show === "not_in_sitemap" ? (sn(y.url)?.impressions ?? 0) - (sn(x.url)?.impressions ?? 0) : 0);
+  const limit = Math.min(Math.max(a.limit ?? 100, 1), 2000), offset = Math.max(a.offset ?? 0, 0);
+  const page = (r: (typeof all)[number]) => {
+    const v = verdict.get(r.id), cr = r.crawl;
+    return { url: r.url, inSitemap: r.inSitemap, foundFrom: r.origin === "search" ? "google_search" : r.origin === "manual" ? "added_by_hand" : "sitemap",
+      google: r.state, googleReason: label(r.reason), googleSays: r.coverage, googleLastCrawled: d(r.lastCrawl), googleCanonical: r.googleCanonical || null,
+      bing: r.bingState, bingReason: label(r.bingReason), bingHttp: r.bingHttp, bingLastCrawled: d(r.bingCrawl),
+      pageCheck: v ? { verdict: CRAWL[v].label, status: cr!.status, redirectsTo: cr!.hops.length ? cr!.finalUrl : null, redirectChain: cr!.hops.map((h) => `${h.status} ${h.url}`), title: cr!.title, metaDescription: cr!.description, h1: cr!.h1, h1Count: cr!.h1Count, canonical: cr!.canonical || null, robots: cr!.robots || null, words: cr!.words, responseMs: cr!.ms, fetched: d(r.crawledAt), error: cr!.error || null } : null,
+      search90d: sn(r.url) ?? { clicks: 0, impressions: 0 } };
+  };
+  const pages = list.slice(offset, offset + limit).map(page);
+  const counts = Object.fromEntries(Object.keys(CRAWL_FILTERS).map((k) => [k, watched.filter((r) => inCrawl(r, k)).length]));
+  const base = {
+    client: c.name, sitemapPages: rows.length, otherPagesWatched: watched.length - rows.length,
     sitemaps: await db.select().from(sitemapFiles).where(eq(sitemapFiles.clientId, c.id)).then((fs) => fs.map((f) => ({ url: f.url, kind: f.kind, pages: f.pages, googleSubmitted: f.google?.submitted ?? null, googleLastRead: f.google?.lastRead ?? null, bingSubmitted: f.bing?.submitted ?? null, bingStatus: f.bing?.status ?? null, problems: sitemapProblems({ ...f, googleOn: !!c.gscSiteUrl, bingOn: !!f.bing, childOf: fs.some((x) => x.url === f.parent) }).map((p) => p.text) }))),
     google: engine(summarize(rows)), bing: engine(summarize(rows.map((r) => ({ state: r.bingState, reason: r.bingReason })))),
-    notIndexedPages: rows.filter((r) => r.state === "not_indexed" || r.bingState === "not_indexed").slice(0, limit).map((r) => ({ url: r.url, google: r.state, googleReason: label(r.reason), googleSays: r.coverage, googleLastCrawled: d(r.lastCrawl), bing: r.bingState, bingReason: label(r.bingReason), bingHttp: r.bingHttp, bingLastCrawled: d(r.bingCrawl) })),
+    sitemapVsSearch90d: search.size ? searchOverlap(rows.map((r) => r.url), search) : null,
+    pageCheck: { fetched: watched.filter((r) => r.crawledAt).length, ok: watched.filter((r) => verdict.get(r.id) === "ok").length, redirects: counts.redirect, brokenOrFailing: counts.broken, noindex: counts.noindex, canonicalElsewhere: counts.canonical },
+    show, total: list.length, offset, more: offset + pages.length < list.length,
+    note: "show: not_indexed | indexed | unchecked | all | redirects | broken | noindex | canonical_elsewhere | not_in_sitemap (shown in Google search, missing from the sitemap) | no_search (sitemap pages with no impressions in 90 days).",
   };
+  if (a.format !== "csv") return { ...base, pages };
+  const { exportCsv } = await import("./channel-navigation");
+  const csv = exportCsv([["URL", "In sitemap", "Found from", "Google", "Google reason", "Google last crawled", "Bing", "Bing reason", "Page check", "HTTP", "Redirects to", "Title", "Meta description", "H1", "Canonical", "Robots", "Words", "Response ms", "Fetched", "Impressions 90d", "Clicks 90d"],
+    ...pages.map((p) => [p.url, p.inSitemap ? "yes" : "no", p.foundFrom, p.google, p.googleReason, p.googleLastCrawled ?? "", p.bing, p.bingReason, p.pageCheck?.verdict ?? "", p.pageCheck?.status ?? "", p.pageCheck?.redirectsTo ?? "", p.pageCheck?.title ?? "", p.pageCheck?.metaDescription ?? "", p.pageCheck?.h1 ?? "", p.pageCheck?.canonical ?? "", p.pageCheck?.robots ?? "", p.pageCheck?.words ?? "", p.pageCheck?.responseMs ?? "", p.pageCheck?.fetched ?? "", p.search90d.impressions, p.search90d.clicks])]);
+  return { ...base, csv };
 }
 
 /** Campaigns with spend and results (latest sync). */
@@ -370,11 +408,13 @@ export async function needsAttention(c: Client | null, userId: string) {
 const plain = async <T,>(p: Promise<T>) => { try { return await p; } catch (e) { throw e instanceof ToolError ? e : new ToolError(e instanceof Error ? e.message : "The Hub could not read that data."); } };
 
 /** Pages whose Search Console numbers say they need a content refresh, with reasons, suggestions and their queries. */
-export async function refreshPages(c: Client, a: { days?: number; start?: string; end?: string; limit?: number }) {
-  const { refreshCandidates } = await import("./refresh-candidates");
+export async function refreshPages(c: Client, a: { days?: number; start?: string; end?: string; limit?: number; page?: string; keyword?: string }) {
+  const { refreshCandidates, pageEvidence } = await import("./refresh-candidates");
   const { savedPageAnalysis } = await import("./page-analysis");
   const r = range({ days: a.days ?? 28, start: a.start, end: a.end });
-  const { items, error, notice } = await plain(refreshCandidates(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }, Math.min(Math.max(a.limit ?? 10, 1), 25)));
+  // One page on request, whether or not it made the list.
+  const one = a.page?.trim() ? await plain(pageUrl(c, a.page).then((u) => pageEvidence(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }, u, a.keyword?.trim().slice(0, 200) || undefined))) : null;
+  const { items, error, notice } = one ? { items: [one], error: null, notice: null } : await plain(refreshCandidates(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }, Math.min(Math.max(a.limit ?? 10, 1), 25)));
   if (error) throw new ToolError(error);
   const saved = await Promise.all(items.map((i) => savedPageAnalysis(c.id, i.page).catch(() => null)));
   return {
@@ -387,11 +427,31 @@ export async function refreshPages(c: Client, a: { days?: number; start?: string
 /** The last saved in-depth analysis of one page (score, facts, query coverage, findings, AI content gaps). */
 export async function pageAnalysis(c: Client, page: string) {
   const { savedPageAnalysis } = await import("./page-analysis");
-  const { clientPage } = await import("./ctr-rewriter");
-  const url = await plain(Promise.resolve().then(() => clientPage(c, page)));
+  const url = await pageUrl(c, page);
   const a = (await savedPageAnalysis(c.id, page)) ?? (url !== page ? await savedPageAnalysis(c.id, url) : null);
-  if (!a) return { client: c.name, page, analysed: false, note: "This page has not been analysed yet. Analyse it in SEO → Refresh, or with analyse_page if this connection has write access." };
-  return { client: c.name, analysed: true, ...a };
+  const facts = await liveFacts(c, url);
+  if (!a) return { client: c.name, page: url, analysed: false, ...facts, note: "No saved in-depth analysis yet. Below is what the Hub already knows (index status, its own page check, Search Console). Run analyse_page (write access) or SEO → Refresh for the full analysis." };
+  return { client: c.name, analysed: true, ...a, ...facts };
+}
+
+/** A page on the client's site from a full address or a path ("/products/x"). Throws for other sites. */
+export async function pageUrl(c: Client, value: string): Promise<string> {
+  const { clientPage } = await import("./ctr-rewriter");
+  const v = value.trim();
+  try { return clientPage(c, v.startsWith("/") && c.website ? new URL(v, c.website).toString() : v); } catch (e) { throw new ToolError(e instanceof Error ? e.message : "Not a page on this client's website."); }
+}
+
+/** What the Hub already holds for one page: Google/Bing index status, its own fetch of the page and Search Console numbers (28 days). */
+async function liveFacts(c: Client, url: string) {
+  const { crawlVerdict, CRAWL } = await import("./crawl-math");
+  const [row] = await db.select().from(indexStatus).where(and(eq(indexStatus.clientId, c.id), eq(indexStatus.url, url))).limit(1);
+  const d = (x: Date | null) => x?.toISOString().slice(0, 10) ?? null, v = row ? crawlVerdict(row.url, row.crawl) : null;
+  const [ps] = await db.select().from(pageStats).where(and(eq(pageStats.clientId, c.id), eq(pageStats.page, url))).limit(1);
+  return {
+    indexStatus: row ? { inSitemap: row.inSitemap, google: row.state, googleReason: REASONS[row.reason as Reason]?.label ?? row.reason, googleLastCrawled: d(row.lastCrawl), googleCanonical: row.googleCanonical || null, bing: row.bingState, checked: d(row.checkedAt) } : null,
+    pageCheck: row?.crawl && v ? { verdict: CRAWL[v].label, status: row.crawl.status, redirectsTo: row.crawl.hops.length ? row.crawl.finalUrl : null, title: row.crawl.title, metaDescription: row.crawl.description, h1: row.crawl.h1, canonical: row.crawl.canonical || null, robots: row.crawl.robots || null, words: row.crawl.words, fetched: d(row.crawledAt) } : null,
+    search28d: ps ? { clicks: ps.clicks, impressions: ps.impressions, ctrPct: r2(ps.ctr), position: r2(ps.position) } : null,
+  };
 }
 
 /** Keyword reports (Keyword insights page): position bands, movers, intent, brand split, competing pages, top pages, devices and countries. */

@@ -108,12 +108,12 @@ export async function approveSocialPost(w: Who, a: { id: string; date?: string; 
 export async function analysePageNow(w: Who, a: { client: string; page: string; keyword?: string; days?: number }) {
   await allowChange(w, "drafts", "edit_content");
   const c = await resolveClient(a.client);
-  const { range } = await import("./mcp-tools");
+  const { range, pageUrl } = await import("./mcp-tools");
   const { pageEvidence } = await import("./refresh-candidates");
   const { analysePage } = await import("./page-analysis");
-  const r = range({ days: a.days ?? 28 });
+  const r = range({ days: a.days ?? 28 }), url = await pageUrl(c, a.page);
   try {
-    const item = await pageEvidence(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }, a.page.trim(), a.keyword?.trim().slice(0, 200) || undefined);
+    const item = await pageEvidence(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }, url, a.keyword?.trim().slice(0, 200) || undefined);
     const result = await analysePage(c, { start: r.start, end: r.end }, item);
     return { client: c.name, saved: "SEO → Refresh (used by the next refresh draft for this page)", ...result };
   } catch (e) {
@@ -147,6 +147,18 @@ export async function untrackKeywordsTool(w: Who, a: { client: string; keywords:
 }
 
 /** Queues a live Google check for tracked keywords (paid via DataForSEO, within the agency's monthly limit). */
+/** Checks chosen pages now with Google URL Inspection, Bing and the Hub's own fetch. Read-only on the website; uses the daily inspection limit. */
+export async function checkPagesTool(w: Who, a: { client: string; pages: string[] }) {
+  await allowChange(w, "drafts", "edit_content");
+  const c = await resolveClient(a.client);
+  const { checkUrls } = await import("./index-coverage");
+  const { pageUrl } = await import("./mcp-tools");
+  const { CRAWL } = await import("./crawl-math");
+  const urls = await Promise.all(a.pages.map((p) => pageUrl(c, p)));
+  const out = await checkUrls(c, urls).catch((e) => { throw new ToolError(e instanceof Error ? e.message : "Couldn't check those pages."); });
+  return { client: c.name, pages: out.map((r) => ({ url: r.url, addedToWatchList: r.added, google: r.google, bing: r.bing, pageCheck: CRAWL[r.crawl as keyof typeof CRAWL]?.label ?? r.crawl })), note: "Full facts for each page: index_coverage with show=all and contains, or page_analysis." };
+}
+
 export async function checkLivePositionsTool(w: Who, a: { client: string; keywords?: string[] }) {
   await allowChange(w, "drafts", "manage_clients");
   const c = await resolveClient(a.client);

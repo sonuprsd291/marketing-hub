@@ -4,6 +4,7 @@ import type { BusinessType, ReportingConfig } from "../client-reporting";
 import type { WebsiteType } from "../website-type";
 import type { BusinessProfile } from "../business-profile";
 import type { KeywordStrategy, GscInfo, SeedOrigin } from "../keyword-research-math";
+import type { CrawlFacts } from "../crawl-math";
 import {
   pgTable,
   uuid,
@@ -391,6 +392,11 @@ export const indexStatus = pgTable(
     bingDiscovered: timestamp("bing_discovered", { withTimezone: true }),
     bingCrawl: timestamp("bing_crawl", { withTimezone: true }),
     bingCheckedAt: timestamp("bing_checked_at", { withTimezone: true }),
+    // Where the page came from: the sitemap, Search Console (shown in search but not in the sitemap) or added by hand.
+    origin: text("origin").notNull().default("sitemap"),
+    // The Hub's own fetch of the page: answer code, where redirects lead, title, canonical, robots, word count.
+    crawl: jsonb("crawl").$type<CrawlFacts | null>(),
+    crawledAt: timestamp("crawled_at", { withTimezone: true }),
     firstSeen: timestamp("first_seen", { withTimezone: true }).notNull().defaultNow(),
     lastSeen: timestamp("last_seen", { withTimezone: true }).notNull().defaultNow(),
   },
