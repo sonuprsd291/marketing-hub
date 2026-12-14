@@ -7,7 +7,7 @@ import { canPropose } from "@/lib/onpage/proposals";
 import { siteCtrCurve, type QueryRow } from "@/lib/ctr-benchmark";
 import { clientBrandTerms, isBranded } from "@/lib/seo-insights-math";
 import { localDay, monday } from "@/lib/editorial-policy";
-import { buildQueue, type Busy, type QueueItem } from "@/lib/seo-queue-rules";
+import { buildQueue, ideaArea, type Busy, type QueueItem } from "@/lib/seo-queue-rules";
 
 const TITLE_FIELDS = ["title", "meta", "og_title", "og_description"];
 const thisMonday = () => monday(localDay(new Date(), "Asia/Kolkata"));
@@ -40,16 +40,17 @@ export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem &
   ]);
   const targetMap = await targetKeywordsFor(ids);
   const pageOf = (d: Record<string, unknown>) => (typeof d.page === "string" ? d.page : typeof d.sourceUrl === "string" ? d.sourceUrl : null);
+  const toolOf = (d: Record<string, unknown>) => (typeof d.tool === "string" ? d.tool : null);
   const items = clients.flatMap((c) => {
     const busy: Busy[] = [
       ...changes.filter((x) => x.clientId === c.id).map((x): Busy => ({ page: x.url, area: x.source === "refresh" ? "content" : TITLE_FIELDS.includes(x.field) ? "title" : "problem" })),
-      ...started.filter((x) => x.clientId === c.id && pageOf(x.data)).map((x): Busy => ({ page: pageOf(x.data)!, area: x.type === "ctr_fix" ? "title" : x.type === "refresh" ? "content" : "problem" })),
+      ...started.filter((x) => x.clientId === c.id && pageOf(x.data)).map((x): Busy => { const a = ideaArea({ type: x.type, tool: toolOf(x.data) }); return { page: pageOf(x.data)!, area: a === "title" || a === "content" ? a : "problem" }; }),
     ];
     return buildQueue({
       clientId: c.id, searchConsole: Boolean(c.gscSiteUrl), ctrCurve: curveFor(c, queries.filter((k) => k.clientId === c.id)),
       pages: pages.filter((p) => p.clientId === c.id),
       issues: issues.filter((i) => i.clientId === c.id).map((i) => ({ ...i, proposable: canPropose(i) })),
-      ideas: ideas.filter((i) => i.clientId === c.id).map((i) => ({ id: i.id, type: i.type, title: i.title, brief: i.brief, page: pageOf(i.data) })),
+      ideas: ideas.filter((i) => i.clientId === c.id).map((i) => ({ id: i.id, type: i.type, title: i.title, brief: i.brief, page: pageOf(i.data), tool: toolOf(i.data) })),
       busy, notIndexed: Number(unindexed.find((u) => u.clientId === c.id)?.n ?? 0), articlesThisWeek: articles.get(c.id) ?? 0,
       // Rankings data first (live check or Search Console per keyword); the search-terms snapshot only fills a keyword with no ranking data yet.
       targets: (targetMap.get(c.id) ?? []).map((t) => { if (t.checked) return t; const k = queries.find((x) => x.clientId === c.id && x.query.toLowerCase() === t.keyword); return k ? { ...t, position: k.position, impressions: k.impressions, checked: true } : t; }),
