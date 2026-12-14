@@ -6,7 +6,9 @@ import { readFileSync } from "node:fs";
 const src = readFileSync(new URL("../app/api/mcp/route.ts", import.meta.url), "utf8");
 const gate = src.indexOf('if (!hasWrite(who.scope) || mode === "off") return s;');
 const approveGate = src.indexOf('if (mode === "approve") {');
-const tools = [...src.matchAll(/registerTool\("([a-z_]+)",[^\n]*annotations: ([^}]+?)\s*\}/g)].map((m) => ({ name: m[1], annotations: m[2], at: m.index }));
+// Registrations may span several lines (long input schemas); each one ends with its annotations.
+const tools = [...src.matchAll(/registerTool\("([a-z_]+)",[\s\S]*?annotations: ([^}]+?)\s*\}/g)].map((m) => ({ name: m[1], annotations: m[2], at: m.index }));
+test("every registered tool is checked", () => assert.equal(tools.length, src.match(/registerTool\(/g).length));
 
 test("tool names are unique", () => assert.equal(new Set(tools.map((t) => t.name)).size, tools.length));
 test("every tool before the write gate is read-only", () => {
