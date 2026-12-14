@@ -61,6 +61,10 @@ test("groupSections: one collapsible section per group, filtered rows, sensible 
   assert.deepEqual(s.map((x) => [x.key, x.label, x.rows.length]), [["Bottles", "Bottles", 1], ["Cartons", "Cartons", 2], ["_none", "Ungrouped", 1]]);
   assert.equal(s[1].stats.avgPosition, 9); assert.equal(s[1].stats.down, 1);
   assert.ok(s.every((x) => x.open), "a short list opens every group");
+  // The summary row's distribution bar and impressions cover the whole group.
+  assert.deepEqual(s[1].dist, { top3: 1, top10: 0, striking: 1, deep: 0, none: 0 });
+  assert.equal(groupSections([k("a", "C", 3, { impressions: 40 }), k("b", "C", 8, { impressions: 2 })], [], false).length, 0, "a group with no shown keywords is left out");
+  assert.equal(groupSections([k("a", "C", 3, { impressions: 40 }), k("b", "C", 8)], [k("a", "C", 3)], true)[0].impressions, 40);
   // A filter keeps whole-group stats but only lists matching keywords, and hides groups with none.
   const f = groupSections(all, [all[1]], true);
   assert.deepEqual(f.map((x) => [x.key, x.rows.map((r) => r.id), x.stats.keywords, x.open]), [["Cartons", ["b"], 2, true]]);
