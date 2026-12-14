@@ -70,9 +70,9 @@ export function keywordList(input: string | string[] | null | undefined): string
   return [...seen].slice(0, 2000);
 }
 
-export type ExplorerRow = Partial<Record<Group, string>> & { clicks: number; impressions: number; ctr: number; position: number | null };
+export type ExplorerRow = Partial<Record<Group, string>> & { clicks: number; impressions: number; ctr: number; position: number | null; volume?: number | null };
 /** Turns summed rows into CTR % and weighted position. */
-export function finish(r: Partial<Record<Group, string>> & { clicks: number; impressions: number; positionSum: number }): ExplorerRow {
+export function finish(r: Partial<Record<Group, string>> & { clicks: number; impressions: number; positionSum: number; volume?: number | null }): ExplorerRow {
   const { positionSum, ...rest } = r;
   return { ...rest, ctr: r.impressions ? Math.round((r.clicks / r.impressions) * 10000) / 100 : 0, position: r.impressions ? Math.round((positionSum / r.impressions) * 10) / 10 : null };
 }
@@ -121,27 +121,30 @@ const NAMES: Record<string, string> = {
 };
 export const countryName = (code: string) => NAMES[code] ?? code.toUpperCase();
 
-export type ExplorerView = "searches" | "competing" | "appearance";
+export type ExplorerView = "searches" | "competing" | "appearance" | "volumes";
+export type ExplorerSort = "clicks" | "impressions" | "ctr" | "position" | "volume";
 export type ExplorerParams = {
   view: ExplorerView; start: string | null; end: string | null; groupBy: Group[]; keywords: string[]; q: string; page: string;
-  country: string | null; device: string | null; appearance: string; compare: boolean; sort: "clicks" | "impressions" | "ctr" | "position"; offset: number;
+  country: string | null; device: string | null; appearance: string; compare: boolean; sort: ExplorerSort; offset: number;
+  /** Search volumes view: only searches with demand where the site got no impressions. */
+  unseen: boolean;
 };
 const iso = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
 /** Reads the Search data screen's (and its CSV export's) URL parameters. Unknown values fall back to defaults. */
 export function explorerParams(sp: Record<string, string | string[] | undefined>): ExplorerParams {
   const one = (k: string) => { const v = sp[k]; return Array.isArray(v) ? v[0] ?? "" : v ?? ""; };
   const all = (k: string) => { const v = sp[k]; return (Array.isArray(v) ? v : v ? [v] : []).flatMap((x) => x.split(",")); };
-  const view = (["searches", "competing", "appearance"] as const).find((v) => v === one("view")) ?? "searches";
+  const view = (["searches", "competing", "appearance", "volumes"] as const).find((v) => v === one("view")) ?? "searches";
   const keywords = keywordList(one("keywords"));
   let groupBy = all("by").filter((g): g is Group => (GROUPS as readonly string[]).includes(g));
   groupBy = [...new Set(groupBy)];
   if (!groupBy.length) groupBy = keywords.length ? ["query", "page"] : ["query"];
-  const sort = (["clicks", "impressions", "ctr", "position"] as const).find((v) => v === one("sort")) ?? "clicks";
+  const sort = (["clicks", "impressions", "ctr", "position", "volume"] as const).find((v) => v === one("sort")) ?? "clicks";
   let start = iso(one("from")), end = iso(one("to"));
   if (start && end && start > end) [start, end] = [end, start];
   return {
     view, start, end, groupBy, keywords, q: one("q").slice(0, 200), page: one("page").slice(0, 500),
     country: countryCode(one("country")), device: deviceCode(one("device")), appearance: one("appearance").replace(/[^A-Z_]/g, "").slice(0, 60),
-    compare: one("compare") === "1", sort, offset: Math.max(0, Math.min(1_000_000, parseInt(one("offset"), 10) || 0)),
+    compare: one("compare") === "1", unseen: one("unseen") === "1", sort, offset: Math.max(0, Math.min(1_000_000, parseInt(one("offset"), 10) || 0)),
   };
 }

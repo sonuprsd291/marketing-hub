@@ -737,6 +737,8 @@ export const keywordVolumes = pgTable(
     highBid: doublePrecision("high_bid"),
     /** Last 12 months of searches, oldest first. */
     trend: jsonb("trend").$type<number[]>().notNull().default([]),
+    /** Where the numbers came from: google_ads, dataforseo, upload or keyword_research. Null = before this was recorded. */
+    source: text("source"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.clientId, t.keyword] })],

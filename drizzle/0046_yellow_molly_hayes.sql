@@ -1,0 +1,1 @@
+ALTER TABLE "keyword_volumes" ADD COLUMN "source" text;

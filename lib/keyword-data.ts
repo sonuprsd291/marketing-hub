@@ -57,20 +57,42 @@ export async function refreshVolumes(c: Pick<Client, "id" | "googleAdsCustomerId
     rows = parseDfsVolumes(r.results, stale, normKeyword);
     source = "DataForSEO";
   }
-  const values = rows.map((v) => ({ clientId: c.id, ...v, updatedAt: new Date() }));
+  const stored = await saveVolumes(c.id, rows, source === "DataForSEO" ? "dataforseo" : "google_ads");
+  return `${stored} search volume${stored === 1 ? "" : "s"} updated from ${source}${source === "DataForSEO" && account ? " (Google Ads refused Keyword Planner)" : ""}`;
+}
+
+/** Stores volumes (newest wins), noting where they came from. */
+export async function saveVolumes(clientId: string, rows: Volume[], source: string) {
+  const values = rows.map((v) => ({ clientId, keyword: v.keyword, searches: v.searches, competition: v.competition, competitionIndex: v.competitionIndex, lowBid: v.lowBid, highBid: v.highBid, trend: v.trend, source, updatedAt: new Date() }));
   for (let i = 0; i < values.length; i += 500) {
     await db.insert(keywordVolumes).values(values.slice(i, i + 500)).onConflictDoUpdate({
       target: [keywordVolumes.clientId, keywordVolumes.keyword],
-      set: { searches: sql`excluded.searches`, competition: sql`excluded.competition`, competitionIndex: sql`excluded.competition_index`, lowBid: sql`excluded.low_bid`, highBid: sql`excluded.high_bid`, trend: sql`excluded.trend`, updatedAt: sql`excluded.updated_at` },
+      set: { searches: sql`excluded.searches`, competition: sql`excluded.competition`, competitionIndex: sql`excluded.competition_index`, lowBid: sql`excluded.low_bid`, highBid: sql`excluded.high_bid`, trend: sql`excluded.trend`, source: sql`excluded.source`, updatedAt: sql`excluded.updated_at` },
     });
   }
-  return `${values.length} search volume${values.length === 1 ? "" : "s"} updated from ${source}${source === "DataForSEO" && account ? " (Google Ads refused Keyword Planner)" : ""}`;
+  return values.length;
 }
 
-export async function volumesFor(clientId: string, keywords: string[]): Promise<Map<string, Volume>> {
+/**
+ * Volumes for any keywords, tracked or not: missing or 4+ week old ones are fetched (Keyword Planner free,
+ * else DataForSEO within the monthly limit). Returns what is stored afterwards, plus a note on the fetch.
+ */
+export async function lookupVolumes(c: Pick<Client, "id" | "googleAdsCustomerId">, keywords: string[], fetch = true) {
+  const list = [...new Set(keywords.map(normKeyword).filter((k) => k.length >= 2 && k.length <= 80))].slice(0, 1000);
+  let note: string | null = null, error: string | null = null;
+  if (fetch && list.length) {
+    try {
+      note = await refreshVolumes(c, list);
+      if (note === null) error = "No volume source is connected. Link a Google Ads account or DataForSEO in Settings → Connections → Keyword data, or upload a Keyword Planner file in Search data → Search volumes.";
+    } catch (e) { error = (e instanceof Error ? e.message : String(e)).slice(0, 600); }
+  }
+  return { keywords: list, volumes: await volumesFor(c.id, list), note, error };
+}
+
+export async function volumesFor(clientId: string, keywords: string[]): Promise<Map<string, Volume & { source: string | null; updatedAt: Date }>> {
   if (!keywords.length) return new Map();
   const rows = await db.select().from(keywordVolumes).where(and(eq(keywordVolumes.clientId, clientId), inArray(keywordVolumes.keyword, keywords)));
-  return new Map(rows.map((r) => [r.keyword, { keyword: r.keyword, searches: r.searches, competition: r.competition as Volume["competition"], competitionIndex: r.competitionIndex, lowBid: r.lowBid, highBid: r.highBid, trend: r.trend }]));
+  return new Map(rows.map((r) => [r.keyword, { keyword: r.keyword, searches: r.searches, competition: r.competition as Volume["competition"], competitionIndex: r.competitionIndex, lowBid: r.lowBid, highBid: r.highBid, trend: r.trend, source: r.source, updatedAt: r.updatedAt }]));
 }
 
 // ─── Spend ──────────────────────────────────────────────

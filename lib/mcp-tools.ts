@@ -441,7 +441,7 @@ const storeNote = (st: { days: number; first: string | null; last: string | null
 
 export type SearchDataArgs = StoreArgs & {
   groupBy?: ("query" | "page" | "date" | "country" | "device")[]; keywords?: string[]; queryContains?: string; page?: string; pageContains?: string; appearance?: string;
-  minImpressions?: number; sort?: "clicks" | "impressions" | "ctr" | "position"; order?: "asc" | "desc"; limit?: number; offset?: number; compare?: boolean; format?: "json" | "csv";
+  minImpressions?: number; sort?: "clicks" | "impressions" | "ctr" | "position" | "volume"; order?: "asc" | "desc"; limit?: number; offset?: number; compare?: boolean; format?: "json" | "csv";
 };
 /** Any slice of the stored Search Console data, including a bulk keyword lookup. */
 export async function searchData(c: Client, a: SearchDataArgs) {
@@ -455,12 +455,41 @@ export async function searchData(c: Client, a: SearchDataArgs) {
   const base = { client: c.name, ...out, filters: { country: f.country, device: f.device, appearance: a.appearance ?? null }, nextOffset: more ? out.offset + out.limit : null, storeNote: storeNote(r.store) };
   if (a.format !== "csv") return base;
   const { exportCsv } = await import("./channel-navigation");
-  const cols = [...groupBy, "clicks", "impressions", "ctr", "position", ...(a.compare ? ["prevClicks", "prevImpressions", "prevPosition"] : [])];
+  const cols = [...groupBy, "clicks", "impressions", "ctr", "position", ...(groupBy.includes("query") ? ["volume", "intent"] : []), ...(a.compare ? ["prevClicks", "prevImpressions", "prevPosition"] : [])];
   const csv = exportCsv([cols, ...out.rows.map((row) => {
     const x = row as Record<string, unknown> & { previous?: { clicks: number; impressions: number; position: number | null } | null };
     return cols.map((k) => k === "prevClicks" ? x.previous?.clicks ?? "" : k === "prevImpressions" ? x.previous?.impressions ?? "" : k === "prevPosition" ? x.previous?.position ?? "" : (x[k] ?? "") as string | number);
   })]);
   return { ...base, rows: undefined, csv };
+}
+
+export type KeywordVolumeArgs = StoreArgs & { keywords?: string[]; fetchMissing?: boolean; unseenOnly?: boolean; queryContains?: string; limit?: number; offset?: number };
+/**
+ * Monthly searches joined to the client's Search Console figures. With keywords: those keywords (tracked or not),
+ * optionally fetching missing volumes. Without: every stored volume, biggest first.
+ */
+export async function keywordVolumesTool(c: Client, a: KeywordVolumeArgs) {
+  const { volumeView, exploreGsc } = await import("./gsc-store");
+  const { lookupVolumes } = await import("./keyword-data");
+  const { shareSeen } = await import("./keyword-volume-import");
+  const r = await storeRange(c, a);
+  const days = Math.round((Date.parse(r.end) - Date.parse(r.start)) / 86400000) + 1;
+  const note = "searches = Google's average monthly searches. seen = impressions per month ÷ monthly searches (rough share of searches where the site showed).";
+  if (a.keywords?.length) {
+    const look = await lookupVolumes(c, a.keywords, !!a.fetchMissing);
+    const gsc = await exploreGsc(c, { start: r.start, end: r.end, groupBy: ["query"], queries: look.keywords, limit: 5000 });
+    const by = new Map(gsc.rows.map((x) => [x.query, x]));
+    return {
+      client: c.name, range: { start: r.start, end: r.end }, note, fetchNote: look.error ?? look.note ?? (a.fetchMissing || look.keywords.every((k) => look.volumes.has(k)) ? null : "Some keywords have no stored volume. Pass fetchMissing: true to look up missing ones (Keyword Planner free; DataForSEO costs about $0.08 per 1,000 within the monthly limit)."),
+      keywords: look.keywords.map((k) => {
+        const v = look.volumes.get(k), g = by.get(k), impressions = g?.impressions ?? 0;
+        return { keyword: k, searches: v?.searches ?? null, competition: v?.competition ?? null, lowBid: v?.lowBid ?? null, highBid: v?.highBid ?? null, trend: v?.trend ?? [], source: v?.source ?? null, clicks: g?.clicks ?? 0, impressions, position: g?.position ?? null, seen: shareSeen(impressions, days, v?.searches) };
+      }),
+      storeNote: storeNote(r.store),
+    };
+  }
+  const out = await volumeView(c, { start: r.start, end: r.end, q: a.queryContains, unseen: a.unseenOnly, limit: a.limit ?? 500, offset: a.offset });
+  return { client: c.name, range: out.range, note, summary: out.summary, total: out.total, rows: out.rows.map(({ updatedAt, share, ...x }) => ({ ...x, seen: share, updated: updatedAt.toISOString().slice(0, 10) })), nextOffset: out.offset + out.rows.length < out.total ? out.offset + out.limit : null, storeNote: storeNote(r.store) };
 }
 
 /** Searches where two or more of the client's pages got impressions. */
