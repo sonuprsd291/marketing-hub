@@ -2308,3 +2308,23 @@ tr:hover .rank-iconbtn,.rank-iconbtn:focus-visible{opacity:1}
 }
 .move-arrow{display:inline-block;flex:none;margin-right:3px;vertical-align:0}
 .rank-chev,.rank-panel>summary::before{border-bottom-right-radius:2px}
+
+/* Rankings: Daily history and Compare dates in the same table */
+.rank-dated th.rank-daycol,.rank-dated td.rank-daycol{text-align:center;white-space:nowrap;min-width:62px}
+.rank-dated thead th.rank-daycol{font-size:11px;line-height:1.25}
+.rank-kwtable>tfoot>tr>th{padding-top:8px;padding-bottom:8px;background:#f8f9fa;border-top:1px solid var(--line);font-weight:600;font-size:12px;color:var(--ink-2);text-align:left}
+.rank-kwtable>tfoot>tr>th.rank-daycol{text-align:center;font-variant-numeric:tabular-nums}
+.rank-kwtable>tfoot>tr>th:first-child{position:sticky;left:0;z-index:1;box-shadow:inset -1px 0 0 var(--line-soft)}
+.rank-table-note{margin:0;padding:12px 16px;border-top:1px solid var(--line-soft);font-size:12px;line-height:1.55;color:#64748b}
+.rank-tag-green{background:#dcfce7;color:#166534}
+.rank-tag-red{background:#fee2e2;color:#991b1b}
+td>.rank-tag:first-child{margin-left:0}
+.rank-tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;padding:14px 16px;border-bottom:1px solid var(--line-soft)}
+.rank-tile{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.rank-tile-label{font-size:12px;color:#64748b}
+.rank-tile-value{margin-top:2px;font-size:15px;font-weight:600;color:var(--ink)}
+.rank-dates{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;color:#475569}
+.rank-dates label{display:inline-flex;align-items:center;gap:6px}
+.rank-dates .input{width:140px;padding-top:4px;padding-bottom:4px}
+@media (max-width:1024px){.rank-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){.rank-kwtable>tfoot>tr>th:first-child{position:static;box-shadow:none}}

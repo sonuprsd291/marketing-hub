@@ -1,5 +1,6 @@
 import Link from "@/components/client-link";
 import { MoveArrow } from "./move-arrow";
+import type React from "react";
 import { Card, Empty, Badge } from "./ui";
 import { bucketOf, dateList, positionOn, visibility, compareSummary, placesMoved, pagesSummary, samePage, type DayPos } from "@/lib/rank-math";
 import { volumeLabel } from "@/lib/keyword-data-math";
@@ -47,67 +48,72 @@ const pos = (p: DayPos | undefined) => (p ? p.position : undefined);
 
 export function SourceSwitch({ src, hasLive, link }: { src: RankSource; hasLive: boolean; link: Props["link"] }) {
   if (!hasLive) return <span className="text-xs text-slate-500">Source: Search Console</span>;
-  return <span className="inline-flex gap-1 text-xs">{(["live", "gsc"] as RankSource[]).map((s) => <Link key={s} href={link({ src: s })} className={`btn btn-sm ${s === src ? "btn-primary" : ""}`}>{SRC_LABEL[s]}</Link>)}</span>;
+  return <span className="rank-layout" role="group" aria-label="Positions from">{(["live", "gsc"] as RankSource[]).map((s) => <Link key={s} href={link({ src: s })} aria-current={s === src ? "true" : undefined}>{SRC_LABEL[s]}</Link>)}</span>;
 }
 
-/** Keywords down the side, one column per day (newest first), with the move since the day before. */
-export function RankHistoryGrid({ rows, live, src, end, vol, link, days }: Props & { days: number }) {
+type Cols = { head: React.ReactNode[]; cells: (id: string) => React.ReactNode[]; groupCells: (ids: string[]) => React.ReactNode[]; note: React.ReactNode };
+const avgOf = (xs: number[]) => (xs.length ? Math.round((xs.reduce((a, x) => a + x, 0) / xs.length) * 10) / 10 : null);
+const ranked = (x: number | null | undefined): x is number => typeof x === "number";
+const AvgPos = ({ a, title }: { a: number | null; title: string }) => <span className={`rank-pos rank-${bucketOf(a)}`} title={title}>{a ?? "—"}</span>;
+
+/** Daily history inside the Rankings table: one column per day (newest first), with the move since the day before. */
+export function historyCols({ rows, live, src, end, days }: Pick<Props, "rows" | "live" | "src" | "end"> & { days: number }): Cols & { foot: (ids: string[], lead: number) => React.ReactNode } {
   const dates = dateList(end[src], days), depth = depthOf(live);
   const s = new Map(rows.map((k) => [k.id, series(k, live, src)]));
   const at = (id: string, d: string) => positionOn(s.get(id) ?? [], d);
-  return <Card title={`Daily positions · last ${days} days`} padded={false} className="mb-6"
-    actions={<span className="flex flex-wrap items-center gap-2">{[7, 14, 30].map((d) => <Link key={d} href={link({ view: "history", days: String(d) })} className={`btn btn-sm ${d === days ? "btn-primary" : ""}`}>{d} days</Link>)}</span>}>
-    {!rows.length ? <div className="p-5"><Empty title="No keywords here" /></div> : <div className="overflow-x-auto"><table className="rank-table">
-      <thead><tr><th className="sticky left-0 z-10 bg-[#f8f9fa]">Keyword</th><th>Searches / mo</th>{dates.map((d) => <th key={d} className="text-center"><span className="block">{fmtDate(d)}</span><span className="block font-normal">{fmtDay(d)}</span></th>)}</tr></thead>
-      <tbody>{rows.map((k) => <tr key={k.id}>
-        <td className="sticky left-0 z-10 max-w-[260px] bg-white font-medium"><Link href={link({ kw: k.id })} className="link">{k.keyword}</Link>{(() => { const last = [...(s.get(k.id) ?? [])].reverse().find((p) => p.page); const n = pagesSummary((s.get(k.id) ?? []).filter((p) => p.date >= dates.at(-1)!)).length; return last ? <span className="block truncate text-[11px] font-normal text-slate-500">{path(last.page!)}{n > 1 && <span className="ml-1 text-amber-700" title="Google showed more than one of the site's pages for this search in these days">· {n} pages</span>}</span> : null; })()}</td>
-        <td className="tabular-nums">{volumeLabel(vol.get(k.keyword)?.searches)}</td>
-        {dates.map((d, i) => { const p = at(k.id, d), older = dates[i + 1] ? at(k.id, dates[i + 1]) : undefined; return <td key={d} className="text-center"><Pos p={p} depth={depth} /><Moved n={placesMoved(pos(older), pos(p))} /><Switched p={p} older={older} /></td>; })}
-      </tr>)}</tbody>
-      <tfoot>
-        <tr><th className="sticky left-0 bg-[#f8f9fa]" title="Average of keywords with a position that day">Average position</th><th />{dates.map((d) => { const xs = rows.map((k) => pos(at(k.id, d))).filter((x): x is number => typeof x === "number"); return <th key={d} className="text-center">{xs.length ? Math.round((xs.reduce((a, x) => a + x, 0) / xs.length) * 10) / 10 : "—"}</th>; })}</tr>
-        <tr><th className="sticky left-0 bg-[#f8f9fa]">In top 10</th><th />{dates.map((d) => <th key={d} className="text-center">{rows.filter((k) => { const x = pos(at(k.id, d)); return typeof x === "number" && x <= 10; }).length}</th>)}</tr>
-        <tr><th className="sticky left-0 bg-[#f8f9fa]" title="Share of the clicks these keywords would get if all were #1 (estimate from typical click rates)">Visibility</th><th />{dates.map((d) => <th key={d} className="text-center">{visibility(rows.map((k) => pos(at(k.id, d))))}%</th>)}</tr>
-      </tfoot>
-    </table></div>}
-    <p className="border-t border-slate-100 p-4 text-xs text-slate-500">{SRC_LABEL[src]}. <MoveArrow dir="up" /><MoveArrow dir="down" /> = places moved since the day before. ⇄ = a different page ranked than the day before (hover a position to see the page). · = no data that day{src === "gsc" ? " (the site did not show for that search, or nobody searched it)" : ""}. {src === "live" ? `${depth}+ = not in the top ${depth} results read.` : "Search Console positions are a daily average and can move a little from day to day."} Click a keyword for its full history.</p>
-  </Card>;
+  const day = (ids: string[], d: string) => ids.map((id) => pos(at(id, d)));
+  return {
+    head: dates.map((d) => <th key={d} className="rank-daycol"><span className="block">{fmtDate(d)}</span><span className="block font-normal">{fmtDay(d)}</span></th>),
+    cells: (id) => dates.map((d, i) => { const p = at(id, d), older = dates[i + 1] ? at(id, dates[i + 1]) : undefined; return <td key={d} className="rank-daycol"><Pos p={p} depth={depth} /><Moved n={placesMoved(pos(older), pos(p))} /><Switched p={p} older={older} /></td>; }),
+    groupCells: (ids) => dates.map((d) => { const xs = day(ids, d).filter(ranked); return <td key={d} className="rank-daycol"><AvgPos a={avgOf(xs)} title={`Average position that day · ${xs.length} of ${ids.length} keywords ranked`} /></td>; }),
+    foot: (ids, lead) => <tfoot>
+      <tr><th colSpan={lead - 1} title="Average of keywords with a position that day">Average position</th><th />{dates.map((d) => <th key={d} className="rank-daycol">{avgOf(day(ids, d).filter(ranked)) ?? "—"}</th>)}</tr>
+      <tr><th colSpan={lead - 1}>In top 10</th><th />{dates.map((d) => <th key={d} className="rank-daycol">{day(ids, d).filter((x) => ranked(x) && x <= 10).length}</th>)}</tr>
+      <tr><th colSpan={lead - 1} title="Share of the clicks these keywords would get if all were #1 (estimate from typical click rates)">Visibility</th><th />{dates.map((d) => <th key={d} className="rank-daycol">{visibility(day(ids, d))}%</th>)}</tr>
+    </tfoot>,
+    note: <>{SRC_LABEL[src]}. <MoveArrow dir="up" /><MoveArrow dir="down" /> = places moved since the day before. ⇄ = a different page ranked than the day before (hover a position to see the page). · = no data that day{src === "gsc" ? " (the site did not show for that search, or nobody searched it)" : ""}. {src === "live" ? `${depth}+ = not in the top ${depth} results read.` : "Search Console positions are a daily average and can move a little from day to day."} Group rows show the group’s average position that day.</>,
+  };
 }
 
-/** Two dates side by side: summary tiles, then every keyword with both positions and the change. */
-export function RankCompare({ rows, live, src, end, link, from, to }: Props & { from: string; to: string }) {
+/** Two dates inside the Rankings table: both positions, the change and the ranking page; plus summary tiles. */
+export function compareCols({ rows, live, src, from, to }: Pick<Props, "rows" | "live" | "src"> & { from: string; to: string }): Cols & { tiles: React.ReactNode } {
   const depth = depthOf(live), back = src === "live" ? 2 : 0;
-  const list = rows.map((k) => { const s = series(k, live, src); const pa = positionOn(s, from, back), pb = positionOn(s, to, back); const a = pos(pa), b = pos(pb); return { k, a, b, pa, pb, moved: placesMoved(a, b) }; });
-  const sum = compareSummary(list);
-  const sorted = [...list].sort((x, y) => (y.moved ?? (typeof y.b === "number" ? 50 : typeof y.a === "number" ? -50 : 0)) - (x.moved ?? (typeof x.b === "number" ? 50 : typeof x.a === "number" ? -50 : 0)));
-  const tile = (label: string, a: string | number, b: string | number, better: boolean | null) => <div className="rounded-lg border border-slate-200 p-3"><div className="text-xs text-slate-500">{label}</div><div className="mt-1 text-lg font-semibold">{a} → <span className={better === null ? "" : better ? "text-emerald-700" : "text-red-700"}>{b}</span></div></div>;
-  return <Card title={`Compare ${fmtDate(from)} with ${fmtDate(to)}`} className="mb-6"
-    actions={<form method="get" action="/seo/rankings" className="flex flex-wrap items-center gap-2 text-xs">
-      {Object.entries(Object.fromEntries(new URL(link({ view: "compare" }), "http://x").searchParams)).filter(([k]) => k !== "from" && k !== "to").map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
-      <label>From <input type="date" name="from" defaultValue={from} max={end[src]} className="input" style={{ width: 150 }} /></label>
-      <label>To <input type="date" name="to" defaultValue={to} max={end[src]} className="input" style={{ width: 150 }} /></label>
-      <button className="btn btn-sm">Compare</button>
-    </form>}>
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+  const m = new Map(rows.map((k) => { const s = series(k, live, src); const pa = positionOn(s, from, back), pb = positionOn(s, to, back); const a = pos(pa), b = pos(pb); return [k.id, { a, b, pa, pb, moved: placesMoved(a, b) }]; }));
+  const sum = compareSummary([...m.values()]);
+  const tile = (label: string, a: string | number, b: string | number, better: boolean | null) => <div className="rank-tile"><div className="rank-tile-label">{label}</div><div className="rank-tile-value">{a} → <span className={better === null ? "" : better ? "text-emerald-700" : "text-red-700"}>{b}</span></div></div>;
+  return {
+    head: [<th key="a" className="rank-daycol">{fmtDate(from)}</th>, <th key="b" className="rank-daycol">{fmtDate(to)}</th>, <th key="c">Change</th>, <th key="p">Ranking page · {fmtDate(to)}</th>],
+    cells: (id) => { const x = m.get(id)!; return [
+      <td key="a" className="rank-daycol"><Pos p={x.a === undefined ? undefined : { date: from, position: x.a }} depth={depth} /></td>,
+      <td key="b" className="rank-daycol"><Pos p={x.b === undefined ? undefined : { date: to, position: x.b }} depth={depth} /></td>,
+      <td key="c" className="whitespace-nowrap">{x.moved !== null ? (Math.abs(x.moved) < 0.5 ? <span className="text-slate-400">—</span> : <span className={x.moved > 0 ? "text-emerald-700" : "text-red-700"}><MoveArrow dir={x.moved > 0 ? "up" : "down"} />{Math.abs(x.moved)}</span>) : ranked(x.b) ? <span className="rank-tag rank-tag-green">Started ranking</span> : ranked(x.a) ? <span className="rank-tag rank-tag-red">Stopped ranking</span> : <span className="text-slate-400">—</span>}</td>,
+      <td key="p" className="rank-pagecell">{x.pb?.page ? <a href={x.pb.page} target="_blank" rel="noreferrer" className="link rank-pagelink" title={x.pb.page}>{path(x.pb.page)}</a> : <span className="text-slate-300">—</span>}{x.pa?.page && x.pb?.page && !samePage(x.pa.page, x.pb.page) && <span className="rank-tag rank-tag-amber" title={`Page on ${fmtDate(from)}: ${path(x.pa.page)}`}>Page changed</span>}</td>,
+    ]; },
+    groupCells: (ids) => { const xs = ids.map((id) => m.get(id)!), as = xs.map((x) => x.a).filter(ranked), bs = xs.map((x) => x.b).filter(ranked), up = xs.filter((x) => (x.moved ?? 0) >= 0.5).length, down = xs.filter((x) => (x.moved ?? 0) <= -0.5).length; return [
+      <td key="a" className="rank-daycol"><AvgPos a={avgOf(as)} title={`Average position · ${as.length} of ${ids.length} ranked`} /></td>,
+      <td key="b" className="rank-daycol"><AvgPos a={avgOf(bs)} title={`Average position · ${bs.length} of ${ids.length} ranked`} /></td>,
+      <td key="c">{up || down ? <span className="inline-flex gap-2">{up > 0 && <span className="text-emerald-700"><MoveArrow dir="up" />{up}</span>}{down > 0 && <span className="text-red-700"><MoveArrow dir="down" />{down}</span>}</span> : <span className="text-slate-400">—</span>}</td>,
+      <td key="p" />,
+    ]; },
+    tiles: <div className="rank-tiles">
       {tile("Average position", sum.avgA ?? "—", sum.avgB ?? "—", sum.avgA !== null && sum.avgB !== null ? (sum.avgB === sum.avgA ? null : sum.avgB < sum.avgA) : null)}
       {tile("In top 3", sum.top3A, sum.top3B, sum.top3B === sum.top3A ? null : sum.top3B > sum.top3A)}
       {tile("In top 10", sum.top10A, sum.top10B, sum.top10B === sum.top10A ? null : sum.top10B > sum.top10A)}
       {tile("Visibility", `${sum.visA}%`, `${sum.visB}%`, sum.visB === sum.visA ? null : sum.visB > sum.visA)}
-      <div className="rounded-lg border border-slate-200 p-3 text-sm"><div className="text-xs text-slate-500">Keywords</div><div className="mt-1"><span className="text-emerald-700"><MoveArrow dir="up" />{sum.up}</span> · <span className="text-red-700"><MoveArrow dir="down" />{sum.down}</span> · {sum.same} same</div><div className="text-xs text-slate-500">{sum.entered} started ranking · {sum.left} stopped</div></div>
-    </div>
-    {!rows.length ? <Empty title="No keywords here" /> : <div className="mt-4 overflow-x-auto"><table className="rank-table">
-      <thead><tr><th>Keyword</th><th className="text-center">{fmtDate(from)}</th><th className="text-center">{fmtDate(to)}</th><th>Change</th><th>Ranking page · {fmtDate(from)}</th><th>Ranking page · {fmtDate(to)}</th></tr></thead>
-      <tbody>{sorted.map(({ k, a, b, pa, pb, moved }) => <tr key={k.id}>
-        <td className="font-medium"><Link href={link({ kw: k.id })} className="link">{k.keyword}</Link></td>
-        <td className="text-center"><Pos p={a === undefined ? undefined : { date: from, position: a }} depth={depth} /></td>
-        <td className="text-center"><Pos p={b === undefined ? undefined : { date: to, position: b }} depth={depth} /></td>
-        <td>{moved !== null ? (Math.abs(moved) < 0.5 ? <span className="text-slate-500">no change</span> : <span className={moved > 0 ? "text-emerald-700" : "text-red-700"}><MoveArrow dir={moved > 0 ? "up" : "down"} /> {Math.abs(moved)}</span>) : typeof b === "number" ? <Badge tone="green">Started ranking</Badge> : typeof a === "number" ? <Badge tone="red">Stopped ranking</Badge> : <span className="text-slate-400">—</span>}{pa?.page && pb?.page && !samePage(pa.page, pb.page) && <span className="ml-2" title="A different page of the site ranked on the two dates"><Badge tone="amber">Page changed</Badge></span>}</td>
-        <td className="max-w-[220px] truncate"><PageLink url={pa?.page} /></td>
-        <td className="max-w-[220px] truncate"><PageLink url={pb?.page} /></td>
-      </tr>)}</tbody>
-    </table></div>}
-    <p className="mt-3 text-xs text-slate-500">{SRC_LABEL[src]}.{src === "live" ? " A date with no check uses the check up to 2 days before it." : " Search Console positions for a single day can move by chance; compare weeks apart for a clearer picture."}</p>
-  </Card>;
+      <div className="rank-tile"><div className="rank-tile-label">Keywords</div><div className="rank-tile-value"><span className="text-emerald-700"><MoveArrow dir="up" />{sum.up}</span> · <span className="text-red-700"><MoveArrow dir="down" />{sum.down}</span> · {sum.same} same</div><div className="rank-tile-label">{sum.entered} started ranking · {sum.left} stopped</div></div>
+    </div>,
+    note: <>{SRC_LABEL[src]}.{src === "live" ? " A date with no check uses the check up to 2 days before it." : " Search Console positions for a single day can move by chance; compare weeks apart for a clearer picture."} Group rows show the group’s average position on each date.</>,
+  };
+}
+
+/** The two dates to compare, keeping the rest of the view (group, filters, source). */
+export function CompareDates({ link, from, to, max }: { link: Props["link"]; from: string; to: string; max: string }) {
+  return <form method="get" action="/seo/rankings" className="rank-dates">
+    {[...new URL(link({}), "http://x").searchParams].filter(([k]) => k !== "from" && k !== "to").map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+    <label>From <input type="date" name="from" defaultValue={from} max={max} className="input" /></label>
+    <label>To <input type="date" name="to" defaultValue={to} max={max} className="input" /></label>
+    <button className="btn btn-sm">Compare</button>
+  </form>;
 }
 
 function Chart({ lines }: { lines: { label: string; color: string; points: DayPos[] }[] }) {
