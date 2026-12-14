@@ -135,3 +135,17 @@ test("DataForSEO volumes map like Keyword Planner's; bad keywords are filtered b
   assert.equal(plannerRefused(new Error("[google-ads-keyword-planner] 403: The caller does not have permission")), true);
   assert.equal(plannerRefused(new Error("fetch failed")), false);
 });
+
+test("volumeState / volumeCell: no Google Ads figure shows the Search Console floor instead of a blank", async () => {
+  const { volumeState, volumeCell } = await import("../lib/keyword-data-math.ts");
+  assert.deepEqual(volumeState({ searches: 140 }, 217), { kind: "volume", searches: 140 });
+  assert.deepEqual(volumeState({ searches: 0 }, 50), { kind: "volume", searches: 0 }); // Google's own 0 stays 0
+  assert.deepEqual(volumeState({ searches: null }, 132), { kind: "no_data", floor: 132 });
+  assert.deepEqual(volumeState({ searches: null }, 0), { kind: "no_data", floor: null });
+  assert.deepEqual(volumeState(undefined, 12), { kind: "not_fetched", floor: 12 });
+  assert.equal(volumeCell(volumeState({ searches: 1400 }, 0)).text, "1.4K");
+  const nd = volumeCell(volumeState({ searches: null }, 132));
+  assert.equal(nd.text, "≥132"); assert.match(nd.hint, /no figure/); assert.match(nd.hint, /132 times/);
+  assert.equal(volumeCell(volumeState({ searches: null }, null)).text, "Low");
+  assert.equal(volumeCell(volumeState(undefined, null)).text, "—");
+});

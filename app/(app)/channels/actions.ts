@@ -135,6 +135,8 @@ export async function analyseRefreshPage(fd:FormData) {
     const {items}=await refreshCandidates(c,current,previous,25);
     const item=items.find(i=>i.page===page)??(field(fd,"any")==="1"?await pageEvidence(c,current,previous,page,field(fd,"keyword").slice(0,200)||undefined):null);if(!item)throw new Error("This page no longer matches the refresh checks for these dates. Reload the list.");
     const a=await analysePage(c,current,item);
+    // A page typed in by hand isn't in the list, so show its analysis on its Page workbench.
+    if(field(fd,"toWorkbench")==="1")fd.set("returnTo",`/seo/page-improve?${new URLSearchParams({page,range:"custom",start:current.start,end:current.end})}`);
     message=a.aiError?{error:`Page checked (score ${a.score}/100), but ${a.aiError.charAt(0).toLowerCase()}${a.aiError.slice(1)}`}:{ok:`Page analysed: score ${a.score}/100, ${a.findings.length} finding${a.findings.length===1?"":"s"}. Review them, then create the draft.`};
   }catch(error){message={error:error instanceof Error&&!["TimeoutError","AbortError"].includes(error.name)&&error.message!=="fetch failed"?errorText(error):"The page could not be read in time. Try again."};}
   finish(fd,message);

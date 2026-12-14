@@ -1,6 +1,7 @@
 import "server-only";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import { db, rankKeywords, serpResults, keywordVolumes, type Client } from "./db";
+import { db, rankKeywords, serpResults, keywordVolumes, indexStatus, type Client } from "./db";
+import { redirectTargets } from "./crawl-math";
 import { gscQuery } from "./integrations/google";
 import { pageThrough } from "./gsc-sync-math";
 import { memoAssets } from "./asset-memo";
@@ -43,13 +44,15 @@ async function bidsFor(clientId: string): Promise<Map<string, Bid>> {
 
 /** Every keyword report for one client and period. Throws when Search Console can't be read. */
 export async function seoInsights(client: Client, cur: Range, prev: Range) {
-  const [rows, bids, tracked] = await Promise.all([insightRows(client, cur, prev), bidsFor(client.id), db.select({ k: rankKeywords.keyword }).from(rankKeywords).where(eq(rankKeywords.clientId, client.id))]);
+  const [rows, bids, tracked, checked] = await Promise.all([insightRows(client, cur, prev), bidsFor(client.id), db.select({ k: rankKeywords.keyword }).from(rankKeywords).where(eq(rankKeywords.clientId, client.id)),
+    db.select({ url: indexStatus.url, crawl: indexStatus.crawl }).from(indexStatus).where(and(eq(indexStatus.clientId, client.id), sql`${indexStatus.crawl} is not null`))]);
   const brand = clientBrandTerms(client);
   // What the site sells: AI profile, tracked keywords and its own page addresses (for the "Product / service" intent).
   const vocab = productVocab([client.businessProfile?.offerings, client.businessProfile?.keywords, ...tracked.map((t) => t.k)], rows.pages.slice(0, 500).map((p) => p.key), brand);
   const ranking = rows.queries.filter((r) => r.impressions > 0);
   return {
     rows,
+    redirects: redirectTargets(checked), // pages the Hub's page check saw redirect (Search Console may still report the old address)
     brand,
     vocab,
     totals: {

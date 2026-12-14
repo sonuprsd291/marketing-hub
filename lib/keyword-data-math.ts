@@ -196,3 +196,24 @@ export function liveDrop(points: LivePoint[], depth: number): { previous: number
 export const usd = (n: number) => `$${n >= 1 || n === 0 ? n.toFixed(2) : n.toFixed(4)}`;
 
 export const monthKey = (d: Date) => d.toISOString().slice(0, 7);
+
+export type VolumeState =
+  | { kind: "volume"; searches: number }
+  | { kind: "no_data"; floor: number | null } // Google Ads was asked and has no figure (too rare)
+  | { kind: "not_fetched"; floor: number | null }; // never looked up yet
+/**
+ * What to show for a keyword's monthly searches. Keyword Planner has no figure for very rare or long phrases;
+ * then Search Console impressions over ~a month are a floor: the site alone was shown that many times.
+ */
+export function volumeState(saved: { searches: number | null } | null | undefined, impressions28d: number | null | undefined): VolumeState {
+  const floor = impressions28d && impressions28d > 0 ? Math.round(impressions28d) : null;
+  if (saved && saved.searches !== null) return { kind: "volume", searches: saved.searches };
+  return saved ? { kind: "no_data", floor } : { kind: "not_fetched", floor };
+}
+/** Short cell text and a plain-English explanation for a volume state. */
+export function volumeCell(s: VolumeState): { text: string; hint: string } {
+  if (s.kind === "volume") return { text: volumeLabel(s.searches), hint: "Average monthly Google searches (Google Ads Keyword Planner)." };
+  const seen = s.floor ? ` Search Console showed the site ${s.floor} time${s.floor === 1 ? "" : "s"} for it in the last 28 days, so there are at least that many searches.` : "";
+  if (s.kind === "no_data") return { text: s.floor ? `≥${volumeLabel(s.floor)}` : "Low", hint: `Google Ads has no figure for this phrase: it is too rare or too specific.${seen || " Usually fewer than 10 searches a month."} Checked again every 4 weeks.` };
+  return { text: s.floor ? `≥${volumeLabel(s.floor)}` : "—", hint: `Not looked up yet: it fills in with the next daily sync once a volume source is connected.${seen}` };
+}

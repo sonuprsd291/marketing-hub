@@ -88,3 +88,16 @@ export function redirectNote(c: CrawlFacts | null | undefined, path: (u: string)
   const codes = c.hops.map((h) => h.status).join(" → ");
   return `→ ${path(c.finalUrl)} (${codes}${c.hops.length > 1 ? `, ${c.hops.length} hops` : ""}${c.status >= 400 ? `, ends ${c.status}` : ""})`;
 }
+
+export type RedirectTarget = { to: string; broken: boolean };
+/** Pages the Hub's own check saw redirect, keyed by urlKey: where they end up and whether that end is broken. */
+export function redirectTargets(rows: { url: string; crawl: CrawlFacts | null | undefined }[]): Map<string, RedirectTarget> {
+  const out = new Map<string, RedirectTarget>();
+  for (const r of rows) {
+    const v = crawlVerdict(r.url, r.crawl);
+    if (v === "redirect" || v === "redirect_broken") out.set(urlKey(r.url), { to: r.crawl!.finalUrl || r.crawl!.hops.at(-1)?.url || "", broken: v === "redirect_broken" });
+  }
+  return out;
+}
+/** Where this address redirects to (by the last page check), or null when it doesn't or wasn't checked. */
+export const redirectOf = (map: Map<string, RedirectTarget>, url: string) => map.get(urlKey(url)) ?? null;

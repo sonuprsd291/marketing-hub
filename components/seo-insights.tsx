@@ -10,6 +10,7 @@ import { num, pct, money } from "@/lib/format";
 import { seoInsights } from "@/lib/seo-insights";
 import { INTENTS, countryName, deviceName, type Mover, type Split, type Breakdown } from "@/lib/seo-insights-math";
 import type { Client } from "@/lib/db";
+import { redirectOf, type RedirectTarget } from "@/lib/crawl-math";
 
 const path = (u: string) => { try { const x = new URL(u); return decodeURIComponent(x.pathname + x.search) || "/"; } catch { return u; } };
 const MOVER_TABS = [
@@ -51,7 +52,7 @@ async function Insights({ client, cur, prev, tab, sp }: { client: Client; cur: R
   const href = (q: Record<string, string>) => `/seo/insights?${new URLSearchParams({ client: client.id, ...Object.fromEntries(range), ...q })}`;
   const maxBand = Math.max(1, ...d.distribution.flatMap((b) => [b.keywords, b.prevKeywords]));
   const brand = d.brandSplit.find((s) => s.key === "brand")!, totalClicks = d.brandSplit.reduce((a, s) => a + s.clicks, 0);
-  const list = d.movers[tab];
+  const list = d.movers[tab], all = one(sp.all);
   return <>
     <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
       <Stat label="Keywords ranking" value={num(d.totals.keywords)} cur={d.totals.keywords} prev={d.totals.prevKeywords} hint="with at least 1 impression" />
@@ -84,7 +85,8 @@ async function Insights({ client, cur, prev, tab, sp }: { client: Client; cur: R
 
     <Card title="Position changes" className="mt-6" padded={false} actions={csv(`movers-${tab}`)}>
       <div className="px-5 pt-4"><Tabs active={tab} items={MOVER_TABS.map((t) => ({ key: t.key, label: `${t.label} · ${num(d.movers.counts[t.key])}`, href: href({ movers: t.key }) }))} /></div>
-      <MoverTable rows={list.slice(0, 25)} tab={tab} />
+      <MoverTable rows={list.slice(0, all === "movers" ? FULL : 25)} tab={tab} />
+      {all !== "movers" && <ShowAll total={list.length} shown={25} href={href({ movers: tab, all: "movers" })} label={MOVER_TABS.find((t) => t.key === tab)!.label.toLowerCase()} />}
       <p className="px-5 pb-4 text-xs text-slate-500">Keywords with at least 10 impressions in either period. Biggest effect on traffic first.</p>
     </Card>
 
@@ -111,8 +113,8 @@ async function Insights({ client, cur, prev, tab, sp }: { client: Client; cur: R
     <Card title="Top pages" className="mt-6" padded={false} actions={csv("pages")}>
       {!d.topPages.length ? <div className="p-5"><Empty title="No pages with clicks in this period" /></div> :
         <Table head={["Page", "Clicks", "Impr.", "Pos.", "Keywords", "On page one", "Top keyword"]} align={["left", "right", "right", "right", "right", "right", "left"]}>
-          {d.topPages.slice(0, 25).map((p) => <tr key={p.page}>
-            <td className="max-w-xs truncate" title={p.page}><a href={p.page} target="_blank" rel="noreferrer" className="hover:text-indigo-600">{path(p.page)}</a></td>
+          {d.topPages.slice(0, all === "pages" ? FULL : 25).map((p) => <tr key={p.page}>
+            <td className="max-w-xs" title={p.page}><a href={p.page} target="_blank" rel="noreferrer" className="block truncate hover:text-indigo-600">{path(p.page)}</a><Moved map={d.redirects} url={p.page} /></td>
             <td className="whitespace-nowrap text-right tabular-nums">{num(p.clicks)} <Delta cur={p.clicks} prev={p.prevClicks} /></td>
             <td className="text-right tabular-nums">{num(p.impressions)}</td>
             <td className="text-right tabular-nums">{p.position.toFixed(1)}</td>
@@ -121,6 +123,7 @@ async function Insights({ client, cur, prev, tab, sp }: { client: Client; cur: R
             <td className="max-w-[220px] truncate" title={p.topKeyword ?? ""}>{p.topKeyword ?? "—"}{p.topKeywordPosition ? <span className="ml-1 text-xs text-slate-400">#{p.topKeywordPosition}</span> : null}</td>
           </tr>)}
         </Table>}
+      {all !== "pages" && <ShowAll total={d.topPages.length} shown={25} href={href({ movers: tab, all: "pages" })} label="pages" />}
     </Card>
 
     {(() => {
@@ -129,10 +132,10 @@ async function Insights({ client, cur, prev, tab, sp }: { client: Client; cur: R
         <p className="px-5 pt-4 text-xs text-slate-500">Searches where two or more of your pages each get 10%+ of Google&apos;s impressions. That alone is normal. They are listed only when it hurts: no page on Google&apos;s first page, Google switching which page it shows, or no clear main page.</p>
         {!act.length ? <div className="p-5"><Empty title="Nothing to fix">{fine ? `${fine} search${fine === 1 ? "" : "es"} show${fine === 1 ? "s" : ""} more than one of your pages, but Google has a clear favourite each time (or it is a brand search).` : "Each search has one clear page."}</Empty></div> : <>
           <Table head={["Search term", "Impr.", "Pages (share of impressions · position)", "What to do"]} align={["left", "right", "left", "left"]}>
-            {act.slice(0, 15).map((c) => <tr key={c.query} className="align-top">
+            {act.slice(0, all === "competing" ? FULL : 15).map((c) => <tr key={c.query} className="align-top">
               <td className="max-w-[200px] font-medium break-words">{c.query}</td>
               <td className="text-right tabular-nums">{num(c.impressions)}</td>
-              <td><ul className="space-y-0.5 text-xs">{c.pages.slice(0, 4).map((p) => <li key={p.page} className="break-all" title={p.page}><span className="tabular-nums text-slate-500">{Math.round(p.share * 100)}% · #{p.position}</span> {path(p.page)}</li>)}</ul></td>
+              <td><ul className="space-y-0.5 text-xs">{c.pages.slice(0, 4).map((p) => <li key={p.page} className="break-all" title={p.page}><span className="tabular-nums text-slate-500">{Math.round(p.share * 100)}% · #{p.position}</span> {path(p.page)}<Moved map={d.redirects} url={p.page} /></li>)}</ul></td>
               <td className="min-w-[260px] text-xs">
                 <Badge tone={c.action === "merge" ? "red" : "amber"}>{c.action === "merge" ? "Merge" : "Sharpen"}</Badge>
                 <ul className="mt-1 space-y-0.5 text-slate-500">{c.harm.map((h) => <li key={h}>{h}</li>)}</ul>
@@ -141,6 +144,8 @@ async function Insights({ client, cur, prev, tab, sp }: { client: Client; cur: R
               </td>
             </tr>)}
           </Table>
+          {act.some((c) => c.pages.some((p) => redirectOf(d.redirects, p.page))) && <p className="px-5 pt-3 text-xs text-slate-500">Pages marked <strong>Redirects</strong> already send visitors to another address. Google keeps reporting the old one until it recrawls it, so there is nothing to merge: make sure internal links and the sitemap use the final address. Broken redirects need fixing first.</p>}
+          {all !== "competing" && <ShowAll total={act.length} shown={15} href={href({ movers: tab, all: "competing" })} label="searches" />}
           {fine > 0 && <p className="px-5 py-3 text-xs text-slate-500">{fine} other search{fine === 1 ? "" : "es"} show{fine === 1 ? "s" : ""} more than one page with a clear favourite: no action needed.</p>}
         </>}
       </Card>;
@@ -152,6 +157,20 @@ async function Insights({ client, cur, prev, tab, sp }: { client: Client; cur: R
     </div>
     <p className="mt-4 text-xs text-slate-400">Search Console hides very rare searches for privacy, so keyword totals are a little below the site totals. Competitors and share of voice: <Link href={`/seo/competitors?client=${client.id}`} className="link">Competitors</Link>.</p>
   </>;
+}
+
+/** Lists show the first rows; "Show all" opens the rest (up to 1,000; CSV has everything). */
+const FULL = 1000;
+function ShowAll({ total, shown, href, label }: { total: number; shown: number; href: string; label: string }) {
+  if (total <= shown) return null;
+  return <p className="px-5 py-3 text-sm"><Link href={href} className="link" scroll={false}>Show all {num(total)} {label}</Link>{total > FULL ? <span className="text-xs text-slate-500"> · first {num(FULL)} on screen, every row in the CSV</span> : null}</p>;
+}
+
+/** Flags an address the Hub's page check saw redirect: Search Console still reports the old address. */
+function Moved({ map, url }: { map: Map<string, RedirectTarget>; url: string }) {
+  const r = redirectOf(map, url);
+  if (!r) return null;
+  return <span className="ml-1 whitespace-nowrap text-xs" title={`Redirects to ${r.to}`}><Badge tone={r.broken ? "red" : "amber"}>{r.broken ? "Redirect broken" : "Redirects"}</Badge>{r.to ? <span className="text-slate-500"> → {path(r.to)}</span> : null}</span>;
 }
 
 function StackBar({ parts }: { parts: { key: string; value: number; color: string }[] }) {
