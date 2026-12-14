@@ -1162,6 +1162,16 @@ html:not([data-navigating]) body:has([aria-busy=true])::before{content:"";positi
 .today-date{font-size:12.5px;font-weight:600;color:#5b6b8c;letter-spacing:.01em}
 .today-head h1{margin-top:4px;font-size:30px;line-height:1.15;font-weight:650;letter-spacing:-.6px;color:var(--ink)}
 .today-summary{margin-top:6px;font-size:15px;color:#4b515d}
+.today-tabs{display:flex;gap:4px;margin:-4px 0 18px;border-bottom:1px solid #e3e7f0}
+.today-tabs a{display:inline-flex;align-items:center;gap:7px;padding:9px 14px;margin-bottom:-1px;border-bottom:2px solid transparent;font-size:14px;font-weight:600;color:#5b6170}
+.today-tabs a:hover{color:var(--ink)}
+.today-tabs a[aria-current=page]{color:var(--accent);border-bottom-color:var(--accent)}
+.today-tabs a span{min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#eef2ff;color:#3446b8;font-size:11.5px;font-weight:700;display:inline-grid;place-items:center}
+.today-client{margin-left:8px;padding:1px 7px;border-radius:6px;background:#f1f3f8;color:#3b4252;font-size:11px;font-weight:600;letter-spacing:0;text-transform:none}
+.today-link.is-muted{color:var(--muted);font-weight:500}
+.today-more{border-top:1px solid #f0f2f7}
+.today-more>summary{cursor:pointer;padding:12px 20px;font-size:13px;font-weight:600;color:var(--accent)}
+.today-more[open]>summary{border-bottom:1px solid #f0f2f7}
 .today-grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(300px,1fr);gap:20px;align-items:start}
 @media (max-width:1100px){.today-grid{grid-template-columns:1fr}}
 .today-card{background:#fff;border:1px solid #e3e7f0;border-radius:16px;box-shadow:0 1px 2px #0f121805,0 8px 24px #0f121805;overflow:hidden}

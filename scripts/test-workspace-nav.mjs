@@ -6,7 +6,7 @@ const id = "11111111-2222-4333-8444-555555555555";
 const all = { seo: true, paid: true, social: true };
 
 test("one menu: the agency part first, then the client's sections in work order", () => {
-  assert.deepEqual(AGENCY_SECTIONS.map((x) => x.label), ["Home", "Approvals", "Tasks", "Alerts", "Reports", "Clients", "Settings"]);
+  assert.deepEqual(AGENCY_SECTIONS.map((x) => x.label), ["Today", "Approvals", "Tasks", "Reports", "Clients", "Settings"]);
   assert.deepEqual(clientSections(id, all, true).map((t) => t.key), ["overview", "results", "seo", "local", "ads", "social", "ideas", "setup"]);
   assert.deepEqual(clientSections(id, { seo: false, paid: true, social: false }, true).map((t) => t.key), ["overview", "results", "ads", "ideas", "setup"], "Local comes with SEO (Google Business Profile)");
   assert.ok(!clientSections(id, all, false).some((t) => t.key === "setup"), "editors and viewers don't get Setup");
@@ -23,7 +23,7 @@ test("every page lights up exactly one place in the menu", () => {
     "/tasks": null, "/inbox": null, "/dashboard": null,
   };
   for (const [path, key] of Object.entries(client)) assert.equal(clientSectionOf(path, id), key, path);
-  const agency = { "/dashboard": "/dashboard", "/inbox": "/inbox", "/seo/approvals": "/inbox", "/approvals": "/inbox", "/tasks": "/tasks", "/tasks/abc": "/tasks", "/worklog": "/tasks", "/tasks/report": "/reports", "/reports/abc": "/reports", "/seo/reports": "/reports", "/alerts": "/alerts", "/clients": "/clients", "/clients/new": "/clients", [`/clients/${id}`]: null, "/settings/team": "/settings", "/seo": null, "/local": null };
+  const agency = { "/dashboard": "/dashboard", "/inbox": "/inbox", "/seo/approvals": "/inbox", "/approvals": "/inbox", "/tasks": "/tasks", "/tasks/abc": "/tasks", "/worklog": "/tasks", "/tasks/report": "/reports", "/reports/abc": "/reports", "/seo/reports": "/reports", "/alerts": "/dashboard", "/clients": "/clients", "/clients/new": "/clients", [`/clients/${id}`]: null, "/settings/team": "/settings", "/seo": null, "/local": null };
   for (const [path, href] of Object.entries(agency)) assert.equal(agencySectionOf(path), href, path);
   for (const path of [...Object.keys(client), ...Object.keys(agency)]) assert.ok(!(clientSectionOf(path, id) && agencySectionOf(path)), `${path} lights up twice`);
 });

@@ -188,7 +188,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
             <p className="mt-3 text-xs text-gray-500">{toApprove ? "Approve the waiting changes to send them to the website." : openIssues ? "Send the open issues to approvals from Technical to fix them." : "Nothing waiting. The weekly scan keeps checking the site."}</p>
           </Card>
         )}
-        <Card title="Open alerts" actions={<Link href="/alerts" className="link text-xs">All alerts</Link>}>
+        <Card title="Open alerts" actions={<Link href={`/dashboard?client=${c.id}&tab=alerts`} className="link text-xs">All alerts</Link>}>
           {openAlerts.length ? (
             <ul className="space-y-2.5 text-sm">
               {openAlerts.map((a) => (

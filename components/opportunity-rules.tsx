@@ -8,7 +8,7 @@ import type {Thresholds} from "@/lib/db/schema";
 export type ClientRuleSettings={id:string;name:string;currency:string;ecommerce:boolean;active:boolean;alertsEnabled:boolean;thresholds:Thresholds};
 const KINDS=["Weekly autopilot","Performance alert","Fixed check","AI analysis"] as const;
 const KIND_HINT:Record<string,string>={"Weekly autopilot":"Finds work every Monday and prepares it, or applies it if you allowed that.","Performance alert":"Checks yesterday’s numbers every day and warns you.","Fixed check":"Spots opportunities in Search Console when you open SEO pages.","AI analysis":"Runs only when you press an AI button."};
-const where=(r:{href?:string;kind:string;channel:string})=>r.href??(r.kind==="Performance alert"?"/alerts":r.channel==="paid"?"/ads/opportunities":r.channel==="social"?"/social/opportunities":"/seo/opportunities");
+const where=(r:{href?:string;kind:string;channel:string})=>r.href??(r.kind==="Performance alert"?"/dashboard?tab=alerts":r.channel==="paid"?"/ads/opportunities":r.channel==="social"?"/social/opportunities":"/seo/opportunities");
 const CH:Record<string,string>={seo:"SEO",paid:"Paid",social:"Social"};
 export function OpportunityRules({clients=[],summary}:{clients?:ClientRuleSettings[];summary?:React.ReactNode}){const [channel,setChannel]=useState("all"),[search,setSearch]=useState("");
  const q=search.toLowerCase().trim(),match=(r:typeof REVIEW_RULES[number])=>(channel==="all"||r.channel===channel)&&(!q||[r.title,r.trigger,r.output,r.limits].join(" ").toLowerCase().includes(q));

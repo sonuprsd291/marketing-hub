@@ -41,5 +41,6 @@ export async function inboxCounts(ids: string[] | null) {
   const ideasPerClient = sum([maps["seo-ideas"], maps["paid-ideas"], ideasOnly]);
   const rows = (m: Map<string, number>) => [...m].map(([clientId, n]) => ({ clientId, n }));
   const ideasByChannel = { seo: rows(maps["seo-ideas"]), paid: rows(maps["paid-ideas"]), social: rows(ideasOnly) };
-  return { counts, perClient, ideasPerClient, ideasByChannel, websitePerClient: maps.website, socialPosts: total(postsOnly, ids), socialIdeas: total(ideasOnly, ids) };
+  const byTab = { website: rows(maps.website), "paid-changes": rows(maps["paid-changes"]), reports: rows(maps.reports), reviews: rows(maps.reviews), social: rows(postsOnly) };
+  return { counts, perClient, ideasPerClient, ideasByChannel, byTab, websitePerClient: maps.website, socialPosts: total(postsOnly, ids), socialIdeas: total(ideasOnly, ids) };
 }

@@ -43,7 +43,7 @@ import { Glide } from "./glide";
 
 const AGENCY_ICONS: Record<string, typeof Search> = { "/dashboard": LayoutDashboard, "/inbox": Inbox, "/tasks": ListChecks, "/alerts": Bell, "/reports": FileText, "/clients": Users, "/settings": Settings };
 /** Reachable from search, not the menu. */
-const MORE_NAV = [
+const MORE_NAV = [ { href: "/dashboard?tab=alerts", label: "Today · Alerts", icon: Bell },
   { href: "/settings/automation", label: "Settings · Schedules & run history", icon: Zap },
   { href: "/worklog", label: "Tasks · Done (work log)", icon: NotebookPen },
   { href: "/results", label: "Results · Leads and sales", icon: TrendingUp },
@@ -59,13 +59,13 @@ export function SidebarNav({ counts, services, client }: { counts: Record<string
   const { pathname } = useNavLocation();
   const canManage = useAllowed("manage_clients");
   const agencyActive = agencySectionOf(pathname), sectionActive = clientSectionOf(pathname, client?.id ?? null);
-  const badge = (href: string, n: number) => n > 0 && <span className={cn("rounded-full px-1.5 text-[11px] font-semibold", href === "/inbox" || href === "/ideas" ? "bg-amber-400 text-slate-900" : "bg-rose-500 text-white")} aria-label={`${n} ${href === "/tasks" ? "overdue" : href === "/alerts" ? "open alerts" : href === "/ideas" ? "new ideas" : "waiting"}`}>{n}</span>;
+  const badge = (href: string, n: number) => n > 0 && <span className={cn("rounded-full px-1.5 text-[11px] font-semibold", href === "/inbox" || href === "/ideas" ? "bg-amber-400 text-slate-900" : "bg-rose-500 text-white")} aria-label={`${n} ${href === "/tasks" ? "overdue" : href === "/dashboard" ? "open alerts" : href === "/ideas" ? "new ideas" : "waiting"}`}>{n}</span>;
   const link = (href: string, label: string, Icon: typeof Search, active: boolean, n = 0) => <Link key={href} href={href} aria-current={active ? "page" : undefined} className={cn("nav-item", toneClass(href), "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition", active ? "text-white" : "text-gray-400")}><Icon className="size-4" /><span className="flex-1">{label}</span>{badge(href, n)}</Link>;
   const offer = { seo: !services || channelOffered(services, "seo"), paid: !services || channelOffered(services, "paid"), social: !services || channelOffered(services, "social") };
   return <nav aria-label="Main navigation" className="space-y-1 glide-menu">
     <Glide className="glide-side" selector=".nav-item[aria-current=page], .channel-submenu a[aria-current=page]" />
     <p className="nav-group-label">Agency</p>
-    {AGENCY_SECTIONS.map((s) => link(s.href, s.label, AGENCY_ICONS[s.href], agencyActive === s.href, s.href === "/dashboard" ? 0 : counts[s.href] ?? 0))}
+    {AGENCY_SECTIONS.map((s) => link(s.href, s.label, AGENCY_ICONS[s.href], agencyActive === s.href, s.href === "/dashboard" ? counts["/alerts"] ?? 0 : counts[s.href] ?? 0))}
     <p className="nav-group-label" title={client?.name}>{client ? client.name : "All clients"}</p>
     {clientSections(client?.id ?? null, offer, canManage).map((sec) => {
       if (!sec.channel) return link(sec.href, sec.label, SECTION_ICONS[sec.key as keyof typeof SECTION_ICONS], sectionActive === sec.key, sec.key === "ideas" ? counts["/ideas"] ?? 0 : 0);
@@ -171,7 +171,7 @@ export function ClientSwitcher({ clients, selected, compact = false }: { clients
 export function MobileTabBar({ counts, services, onMore, moreOpen }: { counts: Record<string, number>; services?: ServiceId[] | null; onMore: () => void; moreOpen: boolean }) {
   const { pathname } = useNavLocation();
   const tabs = [
-    { href: "/dashboard", label: "Home", icon: LayoutDashboard, show: true },
+    { href: "/dashboard", label: "Today", icon: LayoutDashboard, show: true },
     { href: "/inbox", label: "Approvals", icon: Inbox, show: true },
     ...CHANNELS.map((c) => ({ href: c.root, label: c.label, icon: CHANNEL_ICONS[c.key], show: !services || channelOffered(services, c.key) })),
   ].filter((t) => t.show);

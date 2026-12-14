@@ -382,18 +382,18 @@ export async function resolveAlert(fd: FormData) {
   if (id) await db.update(alerts).set({ resolved: true }).where(eq(alerts.id, id));
   else if (clientId) await db.update(alerts).set({ resolved: true }).where(and(eq(alerts.clientId, clientId), eq(alerts.resolved, false)));
   else await db.update(alerts).set({ resolved: true }).where(eq(alerts.resolved, false));
-  back(fd, "/alerts", { ok: "Resolved" });
+  back(fd, "/dashboard?tab=alerts", { ok: "Resolved" });
 }
 
 /** Save the team's reason for an alert; reports then explain it instead of guessing. Optionally resolves it too. */
 export async function noteAlert(fd: FormData) {
   await requirePermission("edit_content");
   const id = str(fd, "id");
-  if (!id) back(fd, "/alerts", { error: "Not found" });
+  if (!id) back(fd, "/dashboard?tab=alerts", { error: "Not found" });
   const note = cleanAlertNote(fd.get("note"));
   const resolve = str(fd, "resolve") === "1";
   await db.update(alerts).set({ note, ...(resolve ? { resolved: true } : {}) }).where(eq(alerts.id, id!));
-  back(fd, "/alerts", { ok: note ? (resolve ? "Reason saved and resolved" : "Reason saved") : "Reason cleared" });
+  back(fd, "/dashboard?tab=alerts", { ok: note ? (resolve ? "Reason saved and resolved" : "Reason saved") : "Reason cleared" });
 }
 
 // ─── automation ─────────────────────────────────────────
