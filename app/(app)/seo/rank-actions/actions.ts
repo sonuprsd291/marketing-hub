@@ -7,7 +7,7 @@ import { db, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { parseKeywords, parseGroupedKeywords, cleanGroup, cleanGroupOrder, renameInOrder } from "@/lib/rank-math";
 import { setMainKeywords } from "@/lib/target-keywords";
-import { addKeywords, removeKeyword, syncRanks, setKeywordGroup, renameKeywordGroup, MAX_KEYWORDS } from "@/lib/rank-tracker";
+import { addKeywords, removeKeyword, removeKeywords, syncRanks, setKeywordGroup, renameKeywordGroup, MAX_KEYWORDS } from "@/lib/rank-tracker";
 import { refreshVolumes, postSerpChecks, collectSerpResults, setSerpTracking, setSerpLocation } from "@/lib/keyword-data";
 import { cleanSerpLocation } from "@/lib/keyword-data-math";
 
@@ -67,6 +67,14 @@ export async function moveKeywords(fd: FormData) {
 }
 
 /** Marks keywords as main targets (or back to normal). Main keywords come first in every SEO list and AI brief. */
+export async function untrackTicked(fd: FormData) {
+  await requirePermission("edit_content");
+  const c = await client(fd);
+  const ids = fd.getAll("id").map((v) => z.uuid().parse(String(v)));
+  if (!ids.length) done(c.id, { error: "Tick at least one keyword first." }, field(fd, "view"), field(fd, "layout"));
+  const n = await removeKeywords(c.id, ids);
+  done(c.id, { ok: `Stopped tracking ${n} keyword${n === 1 ? "" : "s"}.` }, field(fd, "view"), field(fd, "layout"));
+}
 export async function markMain(fd: FormData, set?: boolean) {
   await requirePermission("edit_content");
   const c = await client(fd);

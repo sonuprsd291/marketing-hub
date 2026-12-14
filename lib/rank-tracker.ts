@@ -63,6 +63,7 @@ export async function renameKeywordGroup(clientId: string, from: string, to: str
 }
 
 export const removeKeyword = (clientId: string, id: string) => db.delete(rankKeywords).where(and(eq(rankKeywords.clientId, clientId), eq(rankKeywords.id, id)));
+export const removeKeywords = async (clientId: string, ids: string[]) => ids.length ? (await db.delete(rankKeywords).where(and(eq(rankKeywords.clientId, clientId), inArray(rankKeywords.id, ids))).returning({ id: rankKeywords.id })).length : 0;
 
 export type TrackedKeyword = { id: string; keyword: string; group: string | null; main: boolean; createdAt: Date } & RankSummary;
 

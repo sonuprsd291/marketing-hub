@@ -1,4 +1,5 @@
 import Link from "@/components/client-link";
+import { MoveArrow } from "./move-arrow";
 import { Card, Empty, Badge } from "./ui";
 import { bucketOf, dateList, positionOn, visibility, compareSummary, placesMoved, pagesSummary, samePage, type DayPos } from "@/lib/rank-math";
 import { volumeLabel } from "@/lib/keyword-data-math";
@@ -40,7 +41,7 @@ function Switched({ p, older }: { p: DayPos | undefined; older: DayPos | undefin
 const PageLink = ({ url }: { url: string | null | undefined }) => (url ? <a href={url} target="_blank" rel="noreferrer" className="link" title={url}>{path(url)}</a> : <span className="text-slate-400">—</span>);
 function Moved({ n }: { n: number | null }) {
   if (n === null || Math.abs(n) < 0.5) return null;
-  return <span className={`ml-1 text-[11px] ${n > 0 ? "text-emerald-700" : "text-red-700"}`}>{n > 0 ? "▲" : "▼"}{Math.abs(n)}</span>;
+  return <span className={`ml-1 text-[11px] ${n > 0 ? "text-emerald-700" : "text-red-700"}`}><MoveArrow dir={n > 0 ? "up" : "down"} />{Math.abs(n)}</span>;
 }
 const pos = (p: DayPos | undefined) => (p ? p.position : undefined);
 
@@ -69,7 +70,7 @@ export function RankHistoryGrid({ rows, live, src, end, vol, link, days }: Props
         <tr><th className="sticky left-0 bg-[#f8f9fa]" title="Share of the clicks these keywords would get if all were #1 (estimate from typical click rates)">Visibility</th><th />{dates.map((d) => <th key={d} className="text-center">{visibility(rows.map((k) => pos(at(k.id, d))))}%</th>)}</tr>
       </tfoot>
     </table></div>}
-    <p className="border-t border-slate-100 p-4 text-xs text-slate-500">{SRC_LABEL[src]}. ▲▼ = places moved since the day before. ⇄ = a different page ranked than the day before (hover a position to see the page). · = no data that day{src === "gsc" ? " (the site did not show for that search, or nobody searched it)" : ""}. {src === "live" ? `${depth}+ = not in the top ${depth} results read.` : "Search Console positions are a daily average and can move a little from day to day."} Click a keyword for its full history.</p>
+    <p className="border-t border-slate-100 p-4 text-xs text-slate-500">{SRC_LABEL[src]}. <MoveArrow dir="up" /><MoveArrow dir="down" /> = places moved since the day before. ⇄ = a different page ranked than the day before (hover a position to see the page). · = no data that day{src === "gsc" ? " (the site did not show for that search, or nobody searched it)" : ""}. {src === "live" ? `${depth}+ = not in the top ${depth} results read.` : "Search Console positions are a daily average and can move a little from day to day."} Click a keyword for its full history.</p>
   </Card>;
 }
 
@@ -92,7 +93,7 @@ export function RankCompare({ rows, live, src, end, link, from, to }: Props & { 
       {tile("In top 3", sum.top3A, sum.top3B, sum.top3B === sum.top3A ? null : sum.top3B > sum.top3A)}
       {tile("In top 10", sum.top10A, sum.top10B, sum.top10B === sum.top10A ? null : sum.top10B > sum.top10A)}
       {tile("Visibility", `${sum.visA}%`, `${sum.visB}%`, sum.visB === sum.visA ? null : sum.visB > sum.visA)}
-      <div className="rounded-lg border border-slate-200 p-3 text-sm"><div className="text-xs text-slate-500">Keywords</div><div className="mt-1"><span className="text-emerald-700">▲ {sum.up}</span> · <span className="text-red-700">▼ {sum.down}</span> · {sum.same} same</div><div className="text-xs text-slate-500">{sum.entered} started ranking · {sum.left} stopped</div></div>
+      <div className="rounded-lg border border-slate-200 p-3 text-sm"><div className="text-xs text-slate-500">Keywords</div><div className="mt-1"><span className="text-emerald-700"><MoveArrow dir="up" />{sum.up}</span> · <span className="text-red-700"><MoveArrow dir="down" />{sum.down}</span> · {sum.same} same</div><div className="text-xs text-slate-500">{sum.entered} started ranking · {sum.left} stopped</div></div>
     </div>
     {!rows.length ? <Empty title="No keywords here" /> : <div className="mt-4 overflow-x-auto"><table className="rank-table">
       <thead><tr><th>Keyword</th><th className="text-center">{fmtDate(from)}</th><th className="text-center">{fmtDate(to)}</th><th>Change</th><th>Ranking page · {fmtDate(from)}</th><th>Ranking page · {fmtDate(to)}</th></tr></thead>
@@ -100,7 +101,7 @@ export function RankCompare({ rows, live, src, end, link, from, to }: Props & { 
         <td className="font-medium"><Link href={link({ kw: k.id })} className="link">{k.keyword}</Link></td>
         <td className="text-center"><Pos p={a === undefined ? undefined : { date: from, position: a }} depth={depth} /></td>
         <td className="text-center"><Pos p={b === undefined ? undefined : { date: to, position: b }} depth={depth} /></td>
-        <td>{moved !== null ? (Math.abs(moved) < 0.5 ? <span className="text-slate-500">no change</span> : <span className={moved > 0 ? "text-emerald-700" : "text-red-700"}>{moved > 0 ? "▲" : "▼"} {Math.abs(moved)}</span>) : typeof b === "number" ? <Badge tone="green">Started ranking</Badge> : typeof a === "number" ? <Badge tone="red">Stopped ranking</Badge> : <span className="text-slate-400">—</span>}{pa?.page && pb?.page && !samePage(pa.page, pb.page) && <span className="ml-2" title="A different page of the site ranked on the two dates"><Badge tone="amber">Page changed</Badge></span>}</td>
+        <td>{moved !== null ? (Math.abs(moved) < 0.5 ? <span className="text-slate-500">no change</span> : <span className={moved > 0 ? "text-emerald-700" : "text-red-700"}><MoveArrow dir={moved > 0 ? "up" : "down"} /> {Math.abs(moved)}</span>) : typeof b === "number" ? <Badge tone="green">Started ranking</Badge> : typeof a === "number" ? <Badge tone="red">Stopped ranking</Badge> : <span className="text-slate-400">—</span>}{pa?.page && pb?.page && !samePage(pa.page, pb.page) && <span className="ml-2" title="A different page of the site ranked on the two dates"><Badge tone="amber">Page changed</Badge></span>}</td>
         <td className="max-w-[220px] truncate"><PageLink url={pa?.page} /></td>
         <td className="max-w-[220px] truncate"><PageLink url={pb?.page} /></td>
       </tr>)}</tbody>

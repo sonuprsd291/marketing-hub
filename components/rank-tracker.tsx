@@ -1,14 +1,15 @@
 import Link from "@/components/client-link";
+import { MoveArrow } from "./move-arrow";
 import { ChooseClient } from "@/components/choose-client";
 import { findClient, selectedClientId, one, type SP } from "@/lib/queries";
 import { rankTable, suggestKeywords, rankExtras, MAX_KEYWORDS, type RankExtra } from "@/lib/rank-tracker";
 import { ctrCheck, toBeat, RANK_WINDOW_DAYS, type CtrCheck } from "@/lib/rank-insight-math";
 import { bucketOf, sparkPath, groupStats, groupSections, byGroupOrder, BUCKET_LABEL, type Bucket } from "@/lib/rank-math";
-import { GroupToggle, GroupTick, GroupsOpenAll, GroupOrder, GroupHandle } from "@/components/rank-group-controls";
+import { GroupToggle, GroupTick, GroupsOpenAll, GroupOrder, GroupHandle, TickedCount, OpenPanel } from "@/components/rank-group-controls";
 import { PageHeader, Card, Empty, Flash, Badge } from "./ui";
 import { SubmitButton } from "./client-widgets";
 import { Select } from "./select";
-import { trackKeywords, resetGroupOrder, untrackKeyword, moveKeywords, markMain, markMainTicked, unmarkMainTicked, renameGroup, refreshRanks, toggleSerpTracking, checkLiveNow, checkLiveTicked, updateVolumes, saveSerpLocation } from "@/app/(app)/seo/rank-actions/actions";
+import { trackKeywords, resetGroupOrder, untrackTicked, moveKeywords, markMain, markMainTicked, unmarkMainTicked, renameGroup, refreshRanks, toggleSerpTracking, checkLiveNow, checkLiveTicked, updateVolumes, saveSerpLocation } from "@/app/(app)/seo/rank-actions/actions";
 import { count } from "@/lib/format";
 import { requireUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
@@ -19,6 +20,7 @@ import { getKeywordDataConfig } from "@/lib/keyword-data-config";
 import { volumeLabel, volumeState, volumeCell, dataforseoReady, estimateCost, usd } from "@/lib/keyword-data-math";
 
 const BUCKETS: Bucket[] = ["top3", "top10", "striking", "deep", "none"];
+const SHORT: Record<Bucket, string> = { top3: "Top 3", top10: "4–10", striking: "11–20", deep: "21+", none: "Not ranking" };
 const shortUrl = (u: string | null) => { if (!u) return "—"; try { const x = new URL(u); return x.pathname === "/" ? "Home" : decodeURIComponent(x.pathname); } catch { return u; } };
 
 /** SEO > Rankings: daily Google position for the keywords each client cares about. */
@@ -36,7 +38,7 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
     const l = live.get(id);
     if (!l) return <span className="text-xs text-slate-400">{c.serpTracking && dfsOn ? "Waiting" : "—"}</span>;
     const moved = l.position !== null && l.previous !== null ? l.previous - l.position : null;
-    return <span title={`Checked ${l.date}${l.url ? ` · ${l.url}` : ""}`}>{l.position === null ? <span className="text-xs text-slate-500">Not in top {l.depth}</span> : <span className={`rank-pos rank-${bucketOf(l.position)}`}>{l.position}</span>}{moved ? <span className={`ml-1 text-xs ${moved > 0 ? "text-emerald-700" : "text-red-700"}`}>{moved > 0 ? "▲" : "▼"}{Math.abs(moved)}</span> : null}{l.localPack ? <span className="ml-1"><Badge tone="green">Map #{l.localPack}</Badge></span> : null}{l.aiOverview ? <span className="ml-1" title="Google showed an AI Overview above the results"><Badge tone="indigo">AI</Badge></span> : null}{l.url ? <span className="block max-w-[200px] truncate text-[11px] text-slate-500" title={l.url}>{shortUrl(l.url)}</span> : null}</span>;
+    return <span title={`Checked ${l.date}${l.url ? ` · ${l.url}` : ""}`}>{l.position === null ? <span className="text-xs text-slate-500">Not in top {l.depth}</span> : <span className={`rank-pos rank-${bucketOf(l.position)}`}>{l.position}</span>}{moved ? <span className={`ml-1 text-xs ${moved > 0 ? "text-emerald-700" : "text-red-700"}`}><MoveArrow dir={moved > 0 ? "up" : "down"} />{Math.abs(moved)}</span> : null}{l.localPack ? <span className="ml-1"><Badge tone="green">Map #{l.localPack}</Badge></span> : null}{l.aiOverview ? <span className="ml-1" title="Google showed an AI Overview above the results"><Badge tone="indigo">AI</Badge></span> : null}</span>;
   };
   const bucket = (BUCKETS as string[]).includes(one(sp.bucket) ?? "") ? one(sp.bucket) as Bucket : null;
   const moved = one(sp.moved);
@@ -73,22 +75,25 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
   const filtered = Boolean(bucket || moved || mainOnly), sections = accordion ? groupSections(rows, shown, filtered, c.rankGroupOrder) : [];
   // Groups can be dragged into order by anyone who can edit keywords, on the unfiltered view (so every group is there).
   const sortable = accordion && !filtered && sections.filter((g) => g.key !== "_none").length > 1 && hasPermission(user.role, "edit_content");
-  const tableHead = <thead><tr><th className="w-8"><span className="sr-only">Select</span></th><th>Keyword</th><th title="Average monthly Google searches (Google Ads Keyword Planner)">Searches / mo</th><th title="Search Console 7-day average of the site’s top result; phone and computer below">Position</th>{showLive && <th title="Position on a real Google results page today (DataForSEO)">Live Google</th>}<th>Change</th><th>Trend (90 days)</th><th>Clicks · 7d</th><th>Impressions · 7d</th><th title={`Click-through rate over the last ${RANK_WINDOW_DAYS} days, against what that position usually gets`}>CTR · {RANK_WINDOW_DAYS}d</th><th>Best</th><th>Ranking page</th><th /></tr></thead>;
-  const keywordRow = (r: (typeof rows)[number]) => <tr key={r.id}>
+  const tableHead = <thead><tr><th className="w-8"><span className="sr-only">Select</span></th><th>Keyword</th><th title="Average monthly Google searches (Google Ads Keyword Planner)">Searches</th><th title="Search Console 7-day average of the site’s top result. Hover a figure for phone, computer and best.">Position</th>{showLive && <th title="Position on a real Google results page (DataForSEO). Hover for the page and who ranks just above.">Live</th>}<th>Change</th><th title="Position over the last 90 days. Group rows show how the group’s keywords spread across positions.">Trend</th><th title="Clicks in the last 7 days (Search Console)">Clicks</th><th title="Impressions in the last 7 days (Search Console)">Impr.</th><th title={`Click-through rate over the last ${RANK_WINDOW_DAYS} days, against what that position usually gets`}>CTR</th><th>Ranking page</th></tr></thead>;
+  const keywordRow = (r: (typeof rows)[number]) => {
+    const x = extras.get(r.id), next = toBeat(x?.serp ?? []).at(-1), v = vol.get(r.keyword), cell = volumeCell(volumeState(v, ctrs.get(r.id)?.impressions));
+    const posTip = [r.mobile !== null || r.desktop !== null ? `Phone ${r.mobile ?? "—"} · Computer ${r.desktop ?? "—"}` : "", r.best != null ? `Best ${r.best}` : "", "7-day average"].filter(Boolean).join(" · ");
+    return <tr key={r.id} className="rank-kw">
           <td><input type="checkbox" name="id" value={r.id} form="kw-move" aria-label={`Select “${r.keyword}”`} /></td>
-          <td className="font-medium text-slate-900"><form action={markMain} className="mr-1 inline">{id}<input type="hidden" name="id" value={r.id} /><input type="hidden" name="main" value={r.main ? "0" : "1"} /><input type="hidden" name="view" value={group} />{layout === "list" && <input type="hidden" name="layout" value="list" />}<button className={`text-base leading-none ${r.main ? "text-amber-500" : "text-slate-300 hover:text-amber-500"}`} title={r.main ? "Main keyword: comes first in all SEO work. Click to unmark." : "Mark as main keyword"} aria-label={r.main ? `Unmark “${r.keyword}” as main` : `Mark “${r.keyword}” as main`}>{r.main ? "★" : "☆"}</button></form><Link href={href({ kw: r.id })} className="hover:text-blue-700" title="Daily ranking history">{r.keyword}</Link>{bucketOf(r.current) === "striking" && <span className="ml-2"><Badge tone="amber">Easy win</Badge></span>}{!group && !accordion && r.group && <span className="ml-2"><Badge tone="indigo">{r.group}</Badge></span>}</td>
-          {(() => { const v = vol.get(r.keyword), cell = volumeCell(volumeState(v, ctrs.get(r.id)?.impressions)); return <td className={`tabular-nums${v && v.searches === null ? " text-slate-500" : ""}`} title={`${cell.hint}${v?.competition ? ` Ad competition: ${v.competition}.` : ""}`}>{cell.text}</td>; })()}
-          <td><span className={`rank-pos rank-${bucketOf(r.current)}`}>{r.current ?? "—"}</span>{(r.mobile !== null || r.desktop !== null) && <span className="block text-[11px] text-slate-500" title="7-day average on phones and on computers">Phone {r.mobile ?? "—"} · Computer {r.desktop ?? "—"}</span>}</td>
-          {showLive && <td>{liveCell(r.id)}{(() => { const next = toBeat(extras.get(r.id)?.serp ?? []).at(-1); return next ? <span className="block max-w-[160px] truncate text-[11px] text-slate-500" title={`Next above: #${next.position} ${next.url ?? next.domain}`}>↑ #{next.position} {next.domain}</span> : null; })()}</td>}
-          <td>{r.change === null ? <span className="text-slate-400">—</span> : r.change >= 0.5 ? <span className="text-emerald-700">▲ {r.change}</span> : r.change <= -0.5 ? <span className="text-red-700">▼ {Math.abs(r.change)}</span> : <span className="text-slate-500">no change</span>}</td>
-          <td>{r.points.length > 1 ? <svg width="90" height="24" viewBox="0 0 90 24" role="img" aria-label={`Position from ${r.points[0].position} to ${r.points.at(-1)!.position}`}><path d={sparkPath(r.points)} fill="none" stroke="#2563eb" strokeWidth="1.5" /></svg> : <span className="text-xs text-slate-400">{r.points.length ? "1 day" : "No data yet"}</span>}</td>
-          <td>{r.clicks}</td><td>{r.impressions}</td><td><CtrCell x={ctrs.get(r.id)!} /></td><td>{r.best ?? "—"}</td>
-          <td className="max-w-[220px] truncate">{r.page ? <a href={r.page} target="_blank" rel="noreferrer" className="link" title={r.page}>{shortUrl(r.page)}</a> : "—"}{extras.get(r.id)?.competing && <Link href={`/seo/search-data?${new URLSearchParams({ client: c.id, view: "competing", q: r.keyword })}`} className="mt-0.5 block" title="Two or more of the site's pages share this search's impressions"><Badge tone="amber">{extras.get(r.id)!.pages.length} pages compete</Badge></Link>}{r.page && <Link href={`/seo/page-improve?${new URLSearchParams({ client: c.id, page: r.page, keyword: r.keyword })}`} className="block text-xs text-blue-700">Improve this page →</Link>}</td>
-          <td><form action={untrackKeyword}>{id}<input type="hidden" name="id" value={r.id} /><SubmitButton className="btn btn-sm" confirm={`Stop tracking “${r.keyword}”? Its history is deleted.`}>Remove</SubmitButton></form></td>
+          <td className="rank-kwcell"><form action={markMain} className="inline">{id}<input type="hidden" name="id" value={r.id} /><input type="hidden" name="main" value={r.main ? "0" : "1"} /><input type="hidden" name="view" value={group} />{layout === "list" && <input type="hidden" name="layout" value="list" />}<button className={`rank-main${r.main ? " is-main" : ""}`} title={r.main ? "Main keyword: comes first in all SEO work. Click to unmark." : "Mark as main keyword"} aria-label={r.main ? `Unmark “${r.keyword}” as main` : `Mark “${r.keyword}” as main`} aria-pressed={r.main}><i aria-hidden="true" /></button></form><Link href={href({ kw: r.id })} className="rank-kwlink" title="Daily ranking history">{r.keyword}</Link>{bucketOf(r.current) === "striking" && <span className="rank-tag rank-tag-amber" title="Page 2: a small improvement reaches page 1">Easy win</span>}{!group && !accordion && r.group && <span className="rank-tag">{r.group}</span>}</td>
+          <td className={`tabular-nums${v && v.searches === null ? " text-slate-500" : ""}`} title={`${cell.hint}${v?.competition ? ` Ad competition: ${v.competition}.` : ""}`}>{cell.text}</td>
+          <td title={posTip}><span className={`rank-pos rank-${bucketOf(r.current)}`}>{r.current ?? "—"}</span></td>
+          {showLive && <td title={next ? `Next above: #${next.position} ${next.url ?? next.domain}` : undefined}>{liveCell(r.id)}</td>}
+          <td className="tabular-nums">{r.change === null || Math.abs(r.change) < 0.5 ? <span className="text-slate-300">—</span> : r.change > 0 ? <span className="text-emerald-700"><MoveArrow dir="up" />{r.change}</span> : <span className="text-red-700"><MoveArrow dir="down" />{Math.abs(r.change)}</span>}</td>
+          <td>{r.points.length > 1 ? <svg className="rank-spark" width="80" height="22" viewBox="0 0 90 24" role="img" aria-label={`Position from ${r.points[0].position} to ${r.points.at(-1)!.position}`}><path d={sparkPath(r.points)} fill="none" stroke="#3b82f6" strokeWidth="1.5" /></svg> : <span className="text-xs text-slate-400">{r.points.length ? "1 day" : "No data"}</span>}</td>
+          <td className="tabular-nums">{r.clicks}</td><td className="tabular-nums">{r.impressions}</td><td><CtrCell x={ctrs.get(r.id)!} /></td>
+          <td className="rank-pagecell">{r.page ? <a href={r.page} target="_blank" rel="noreferrer" className="link rank-pagelink" title={r.page}>{shortUrl(r.page)}</a> : <span className="text-slate-300">—</span>}{x?.competing && <Link href={`/seo/search-data?${new URLSearchParams({ client: c.id, view: "competing", q: r.keyword })}`} className="rank-tag rank-tag-amber" title="Two or more of the site's pages share this search's impressions">{x.pages.length} pages</Link>}{r.page && <Link href={`/seo/page-improve?${new URLSearchParams({ client: c.id, page: r.page, keyword: r.keyword })}`} className="rank-iconbtn" title="Improve this page for this keyword" aria-label={`Improve the ranking page for “${r.keyword}”`}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg></Link>}</td>
         </tr>;
+  };
   return <>
-    <PageHeader title="Rankings" description={`${c.name} · Daily Google position for the keywords you choose. ${c.serpTracking ? `Live checks read Google every day (${cfg.device === "desktop" ? "computer" : "phone"}${c.serpLocation ? `, ${c.serpLocation.split(",")[0]}` : ""}); ` : ""}Search Console is about 2 days behind and its “position” is the 7-day average. Use Daily history and Compare dates to see any day.`}
-      actions={c.gscSiteUrl && rows.length > 0 ? <form action={refreshRanks}>{id}<SubmitButton className="btn" pendingText="Updating…">↻ Update positions</SubmitButton></form> : undefined} />
+    <PageHeader title="Rankings" description={`${c.name} · daily Google positions for the keywords you track`}
+      actions={<span className="inline-flex flex-wrap gap-2">{c.gscSiteUrl && rows.length > 0 && <form action={refreshRanks}>{id}<SubmitButton className="btn" pendingText="Updating…">↻ Update positions</SubmitButton></form>}<OpenPanel target="add-keywords" className="btn btn-primary">+ Add keywords</OpenPanel></span>} />
     <Flash sp={sp} />
     {!c.gscSiteUrl && <div role="note" className="setup-notice"><span><strong>Search Console isn&apos;t connected</strong> for {c.name}, so positions can&apos;t be read.</span><Link href={`/clients/${c.id}/edit#channels`}>Connect it</Link></div>}
 
@@ -100,125 +105,133 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
           <td>{g.keywords}{g.ranking < g.keywords && <span className="text-xs text-slate-400"> · {g.keywords - g.ranking} not ranking</span>}</td>
           <td><span className={`rank-pos rank-${bucketOf(g.avgPosition)}`}>{g.avgPosition ?? "—"}</span></td>
           <td>{g.top10} <span className="text-xs text-slate-400">of {g.keywords}</span></td>
-          <td>{g.up ? <span className="text-emerald-700">▲ {g.up}</span> : <span className="text-slate-400">0</span>}</td>
-          <td>{g.down ? <span className="text-red-700">▼ {g.down}</span> : <span className="text-slate-400">0</span>}</td>
+          <td>{g.up ? <span className="text-emerald-700"><MoveArrow dir="up" />{g.up}</span> : <span className="text-slate-400">0</span>}</td>
+          <td>{g.down ? <span className="text-red-700"><MoveArrow dir="down" />{g.down}</span> : <span className="text-slate-400">0</span>}</td>
           <td>{g.clicks}</td>
         </tr>; })}</tbody>
       </table></div>
     </Card>}
 
-    {rows.length > 0 && <div className="rank-buckets">
-      <Link href={href({})} className={!bucket && !moved && !mainOnly ? "is-active" : ""}><strong>{inGroup.length}</strong><span>{group ? groupLabel : "Tracked"}</span></Link>
-      <Link href={href({ main: "1" })} className={mainOnly ? "is-active" : ""} title="Main keywords come first in all SEO work"><strong className="text-amber-600">★ {mainCount}</strong><span>Main</span></Link>
-      {BUCKETS.map((b) => <Link key={b} href={href({ bucket: b })} className={`${bucket === b ? "is-active" : ""} rank-${b}`}><strong>{counts[b]}</strong><span>{BUCKET_LABEL[b]}</span></Link>)}
-      <Link href={href({ moved: "up" })} className={moved === "up" ? "is-active" : ""}><strong className="text-emerald-700">▲ {up}</strong><span>Moved up</span></Link>
-      <Link href={href({ moved: "down" })} className={moved === "down" ? "is-active" : ""}><strong className="text-red-700">▼ {down}</strong><span>Dropped</span></Link>
-    </div>}
-
-    {rows.length > 0 && <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <span className="inline-flex gap-1">{([["now", "Current"], ["history", "Daily history"], ["compare", "Compare dates"]] as const).map(([v, label]) => <Link key={v} href={href({ ...(v !== "now" ? { view: v } : {}), src })} className={`btn btn-sm ${view === v && !focus ? "btn-primary" : ""}`}>{label}</Link>)}</span>
-      {view !== "now" || focus ? <SourceSwitch src={src} hasLive={hasLive} link={(q) => viewLink(focus ? { kw: focus.id, ...q } : q)} /> : null}
+    {rows.length > 0 && <div className="rank-toolbar">
+      <nav className="rank-chips" aria-label="Filter keywords">
+        <Link href={href({})} aria-current={!bucket && !moved && !mainOnly ? "true" : undefined}>{group ? groupLabel : "All"} <b>{inGroup.length}</b></Link>
+        <Link href={href({ main: "1" })} aria-current={mainOnly ? "true" : undefined} title="Main keywords come first in all SEO work"><i className="rank-dot rank-dot-main" aria-hidden="true" />Main <b>{mainCount}</b></Link>
+        <span className="rank-chips-sep" aria-hidden="true" />
+        {BUCKETS.map((b) => <Link key={b} href={href({ bucket: b })} aria-current={bucket === b ? "true" : undefined} title={BUCKET_LABEL[b]}><i className={`rank-dot rank-dist-${b}`} aria-hidden="true" />{SHORT[b]} <b>{counts[b]}</b></Link>)}
+        <span className="rank-chips-sep" aria-hidden="true" />
+        <Link href={href({ moved: "up" })} aria-current={moved === "up" ? "true" : undefined} title="Moved up this week"><span className="text-emerald-600" aria-hidden="true"><MoveArrow dir="up" /></span> Up <b>{up}</b></Link>
+        <Link href={href({ moved: "down" })} aria-current={moved === "down" ? "true" : undefined} title="Dropped this week"><span className="text-red-600" aria-hidden="true"><MoveArrow dir="down" /></span> Down <b>{down}</b></Link>
+      </nav>
+      <span className="inline-flex flex-wrap items-center gap-2">
+        {view !== "now" || focus ? <SourceSwitch src={src} hasLive={hasLive} link={(q) => viewLink(focus ? { kw: focus.id, ...q } : q)} /> : null}
+        <span className="rank-layout" role="group" aria-label="View">{([["now", "Current"], ["history", "Daily history"], ["compare", "Compare dates"]] as const).map(([v, label]) => <Link key={v} href={href({ ...(v !== "now" ? { view: v } : {}), src })} aria-current={view === v && !focus ? "true" : undefined}>{label}</Link>)}</span>
+      </span>
     </div>}
     {focus && <KeywordHistory k={focus} {...viewProps} />}
     {focus && <KeywordExtras keyword={focus.keyword} x={extras.get(focus.id)} ctr={ctrs.get(focus.id)!} clientId={c.id} />}
     {!focus && view === "history" && <RankHistoryGrid rows={shown} days={days} {...viewProps} />}
     {!focus && view === "compare" && <RankCompare rows={shown} from={from} to={to} {...viewProps} />}
 
-    {!focus && view === "now" && rows.length > 0 && <Card title={`${group ? `${groupLabel} · ` : ""}${mainOnly ? "Main keywords" : bucket ? BUCKET_LABEL[bucket] : moved === "up" ? "Moved up this week" : moved === "down" ? "Dropped this week" : "Tracked keywords"}`} padded={false} className="mb-6" actions={!group && groups.length > 0 ? <span className="inline-flex flex-wrap items-center gap-2">{sortable && c.rankGroupOrder?.length ? <form action={resetGroupOrder}><input type="hidden" name="clientId" value={c.id} /><SubmitButton className="btn btn-sm" pendingText="Sorting…" confirm="Put the groups back in A–Z order?">Sort A–Z</SubmitButton></form> : null}{accordion && sections.length > 1 && <GroupsOpenAll />}<span className="rank-layout" role="group" aria-label="Show keywords">{([["groups", "Groups"], ["list", "List"]] as const).map(([k, label]) => <Link key={k} href={`/seo/rankings?${new URLSearchParams({ client: c.id, ...Object.fromEntries(Object.entries({ main: one(sp.main), bucket: one(sp.bucket), moved: one(sp.moved) }).filter(([, v]) => v) as [string, string][]), ...(k === "list" ? { layout: "list" } : {}) })}`} aria-current={layout === k ? "true" : undefined}>{label}</Link>)}</span></span> : undefined}>
-      {!shown.length ? <div className="p-5"><Empty title="No keywords here" /></div> : accordion ? <div className="overflow-x-auto"><table className={`rank-table rank-grouped${sortable ? " rank-sortable" : ""}`}>
+    {!focus && view === "now" && rows.length > 0 && <Card title={`${group ? `${groupLabel} · ` : ""}${mainOnly ? "Main keywords" : bucket ? BUCKET_LABEL[bucket] : moved === "up" ? "Moved up this week" : moved === "down" ? "Dropped this week" : "Tracked keywords"}`} padded={false} className="mb-6" actions={!group && groups.length > 0 ? <span className="inline-flex flex-wrap items-center gap-2">{sortable && c.rankGroupOrder?.length ? <form action={resetGroupOrder}><input type="hidden" name="clientId" value={c.id} /><SubmitButton className="rank-ghost" pendingText="Sorting…" confirm="Put the groups back in A–Z order?">Sort A–Z</SubmitButton></form> : null}{accordion && sections.length > 1 && <GroupsOpenAll />}<span className="rank-layout" role="group" aria-label="Show keywords">{([["groups", "Groups"], ["list", "List"]] as const).map(([k, label]) => <Link key={k} href={`/seo/rankings?${new URLSearchParams({ client: c.id, ...Object.fromEntries(Object.entries({ main: one(sp.main), bucket: one(sp.bucket), moved: one(sp.moved) }).filter(([, v]) => v) as [string, string][]), ...(k === "list" ? { layout: "list" } : {}) })}`} aria-current={layout === k ? "true" : undefined}>{label}</Link>)}</span></span> : undefined}>
+      {!shown.length ? <div className="p-5"><Empty title="No keywords here" /></div> : accordion ? <div className="overflow-x-auto"><table className={`rank-table rank-kwtable rank-grouped${sortable ? " rank-sortable" : ""}`}>
         {tableHead}
-        <GroupOrder key={sections.map((g) => g.key).sort().join("|")} clientId={c.id} enabled={sortable} groups={sections.map((g) => { const volSum = g.rows.length ? rows.filter((r) => (r.group ?? "_none") === g.key).reduce((a, r) => a + (vol.get(r.keyword)?.searches ?? 0), 0) : 0; const dist = BUCKETS.filter((b) => g.dist[b]).map((b) => `${BUCKET_LABEL[b]}: ${g.dist[b]}`).join(" · ");
+        <GroupOrder key={sections.map((g) => g.key).sort().join("|")} clientId={c.id} enabled={sortable} groups={sections.map((g) => { const volSum = g.rows.length ? rows.filter((r) => (r.group ?? "_none") === g.key).reduce((a, r) => a + (vol.get(r.keyword)?.searches ?? 0), 0) : 0; const dist = `${g.stats.top10} of ${g.stats.keywords} in the top 10 · ${BUCKETS.filter((b) => g.dist[b]).map((b) => `${SHORT[b]}: ${g.dist[b]}`).join(" · ")}`;
           return { key: g.key, node: <tbody key={g.key} className="rank-gbody" data-gkey={g.key} data-open={g.open ? "true" : "false"}>
           <tr className="rank-grow">
             <td><GroupTick label={g.label} /></td>
-            <td><GroupHandle groupKey={g.key} label={g.label} /><GroupToggle clientId={c.id} groupKey={g.key} label={g.label} count={g.stats.keywords} shown={g.rows.length} open={g.open} remember={!(bucket || moved || mainOnly)} /></td>
+            <td><GroupHandle groupKey={g.key} label={g.label} /><GroupToggle clientId={c.id} groupKey={g.key} label={g.label} count={g.stats.keywords} shown={g.rows.length} open={g.open} remember={!(bucket || moved || mainOnly)} /><Link href={href({}, g.key)} className="rank-gonly" title={`Show only ${g.label}`} aria-label={`Show only ${g.label}`}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 4h18l-7 8v6l-4 2v-8z" /></svg></Link></td>
             <td className="tabular-nums" title="Monthly Google searches, added up for the keywords that have a figure">{volSum ? volumeLabel(volSum) : <span className="text-slate-400">—</span>}</td>
-            <td title="Average Search Console position of the group's keywords that rank"><span className={`rank-pos rank-${bucketOf(g.stats.avgPosition)}`}>{g.stats.avgPosition ?? "—"}</span><span className="ml-2 text-xs font-normal text-slate-500" title="Keywords in the top 10">{g.stats.top10}/{g.stats.keywords} top 10</span></td>
+            <td title={`Average position of the group’s ranking keywords · ${g.stats.top10} of ${g.stats.keywords} in the top 10`}><span className={`rank-pos rank-${bucketOf(g.stats.avgPosition)}`}>{g.stats.avgPosition ?? "—"}</span></td>
             {showLive && <td />}
-            <td>{g.stats.up || g.stats.down ? <span className="inline-flex gap-2">{g.stats.up > 0 && <span className="text-emerald-700">▲ {g.stats.up}</span>}{g.stats.down > 0 && <span className="text-red-700">▼ {g.stats.down}</span>}</span> : <span className="text-slate-400">—</span>}</td>
+            <td>{g.stats.up || g.stats.down ? <span className="inline-flex gap-2">{g.stats.up > 0 && <span className="text-emerald-700"><MoveArrow dir="up" />{g.stats.up}</span>}{g.stats.down > 0 && <span className="text-red-700"><MoveArrow dir="down" />{g.stats.down}</span>}</span> : <span className="text-slate-400">—</span>}</td>
             <td><span className="rank-dist" role="img" aria-label={dist} title={dist}>{BUCKETS.map((b) => g.dist[b] ? <span key={b} className={`rank-dist-${b}`} style={{ flexGrow: g.dist[b] }} /> : null)}</span></td>
             <td className="tabular-nums">{g.stats.clicks}</td><td className="tabular-nums">{g.impressions}</td>
-            <td /><td /><td />
-            <td><Link href={href({}, g.key)} className="rank-gonly" title={`Show only ${g.label}`} aria-label={`Show only ${g.label}`}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 4h18l-7 8v6l-4 2v-8z" /></svg></Link></td>
+            <td /><td />
           </tr>
           {g.rows.map(keywordRow)}
         </tbody> }; })} />
-      </table></div> : <div className="overflow-x-auto"><table className="rank-table">
+      </table></div> : <div className="overflow-x-auto"><table className="rank-table rank-kwtable">
         {tableHead}
         <tbody>{shown.map(keywordRow)}</tbody>
       </table></div>}
-      {shown.length > 0 && <div className="flex flex-wrap items-end gap-4 border-t border-slate-100 p-4">
-        <form id="kw-move" action={moveKeywords} className="flex flex-wrap items-center gap-2">{id}<input type="hidden" name="view" value={group} />{layout === "list" && <input type="hidden" name="layout" value="list" />}
-          {groupInput("Move ticked keywords to group")}<SubmitButton className="btn btn-sm" pendingText="Moving…">Move</SubmitButton>
-          <SubmitButton className="btn btn-sm" formAction={markMainTicked} pendingText="Saving…">★ Mark ticked as main</SubmitButton>
+      {shown.length > 0 && <div className="rank-bulkwrap" data-ticked="0">
+        <p className="rank-bulk-hint">Tick keywords to move them to a group, mark them as main, check them live or stop tracking them.</p>
+        <form id="kw-move" action={moveKeywords} className="rank-bulk">{id}<input type="hidden" name="view" value={group} />{layout === "list" && <input type="hidden" name="layout" value="list" />}
+          <TickedCount form="kw-move" />
+          <span className="rank-bulk-sep" aria-hidden="true" />
+          {groupInput("Move to")}<SubmitButton className="btn btn-sm" pendingText="Moving…">Move</SubmitButton>
+          <span className="rank-bulk-sep" aria-hidden="true" />
+          <SubmitButton className="btn btn-sm" formAction={markMainTicked} pendingText="Saving…">Mark as main</SubmitButton>
           <SubmitButton className="btn btn-sm" formAction={unmarkMainTicked} pendingText="Saving…">Unmark main</SubmitButton>
-          {canManage && dfsOn && c.website && <SubmitButton className="btn btn-sm" formAction={checkLiveTicked} pendingText="Requesting…" permission="manage_clients" confirm="Check the ticked keywords on a live Google results page now? Paid through DataForSEO, within the monthly limit.">Check ticked live</SubmitButton>}
-          <span className="text-xs text-slate-500">Leave blank to take them out of their group.</span>
+          {canManage && dfsOn && c.website && <SubmitButton className="btn btn-sm" formAction={checkLiveTicked} pendingText="Requesting…" permission="manage_clients" confirm="Check the ticked keywords on a live Google results page now? Paid through DataForSEO, within the monthly limit.">Check live</SubmitButton>}
+          <SubmitButton className="btn btn-sm rank-danger" formAction={untrackTicked} pendingText="Removing…" confirm="Stop tracking the ticked keywords? Their history is deleted.">Stop tracking</SubmitButton>
         </form>
-        {group && group !== "_none" && <form action={renameGroup} className="flex flex-wrap items-center gap-2">{id}<input type="hidden" name="from" value={group} />
-          <label className="flex items-center gap-2 text-sm text-slate-600"><span className="whitespace-nowrap">Rename group</span><input name="to" maxLength={40} className="input" style={{ width: 220 }} defaultValue={group} /></label>
+        {group && group !== "_none" && <form action={renameGroup} className="rank-rename">{id}<input type="hidden" name="from" value={group} />
+          <label className="flex items-center gap-2"><span className="whitespace-nowrap">Rename group</span><input name="to" maxLength={40} className="input" style={{ width: 220 }} defaultValue={group} title="Blank removes the group; the keywords stay tracked." /></label>
           <SubmitButton className="btn btn-sm" pendingText="Saving…">Save</SubmitButton>
-          <span className="text-xs text-slate-500">Blank removes the group; the keywords stay tracked.</span>
         </form>}
       </div>}
     </Card>}
 
-    <div className="grid gap-6 xl:grid-cols-2">
-      <Card title="Add keywords">
+    <details id="add-keywords" className="rank-panel" open={rows.length === 0}>
+      <summary><span className="rank-panel-title">Add keywords</span><span className="rank-panel-meta">{rows.length} of {MAX_KEYWORDS} used{ideas.length ? ` · ${count(ideas.length, "suggestion")} from Search Console` : ""}</span></summary>
+      <div className="rank-panel-body grid gap-8 xl:grid-cols-2">
         <form action={trackKeywords} className="space-y-3">{id}
-          <textarea name="keywords" rows={8} className="input" placeholder={"One per line, e.g.\nwater in carton\ncustom branded water bottles\n\nOr several groups at once:\nBottles:\ncustom branded water bottles\nCartons:\nwater in carton"} />
-          {groupInput("Group")}
-          <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="main" value="1" /> Main keywords: put these first in all SEO work</label>
-          <p className="text-xs text-slate-500">Tracked keywords are this client&apos;s targets: the SEO queue, title rewrites, refreshes, internal links and article ideas work on them first, and main keywords before everything else. Optional. Group by product, service or city to see average position per group. A line ending in “:” starts a group for the lines below it. Adding a keyword you already track moves it to the group.</p>
-          <div className="flex flex-wrap items-center gap-3"><SubmitButton className="btn-primary" pendingText="Adding and loading 90 days…">Track keywords</SubmitButton><span className="text-xs text-slate-500">{rows.length} of {MAX_KEYWORDS} used. History starts 90 days back.</span></div>
+          <h3 className="rank-panel-h">Type keywords</h3>
+          <textarea name="keywords" rows={7} className="input" placeholder={"One per line, e.g.\nwater in carton\ncustom branded water bottles\n\nSeveral groups at once:\nBottles:\ncustom branded water bottles"} />
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3">{groupInput("Group")}<label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="main" value="1" /> Main keywords</label></div>
+          <p className="text-xs text-slate-500">Tracked keywords steer the SEO queue, rewrites, refreshes, links and article ideas; main ones come first. A line ending in “:” starts a group. History loads 90 days back.</p>
+          <SubmitButton className="btn-primary" pendingText="Adding and loading 90 days…">Track keywords</SubmitButton>
         </form>
-      </Card>
-      <Card title="Suggested from Search Console">
-        {!ideas.length ? <p className="text-sm text-slate-500">{c.gscSiteUrl ? "No new suggestions. Every keyword with real impressions on page 1–2 is already tracked." : "Connect Search Console to get suggestions."}</p> :
-          <form action={trackKeywords} className="space-y-3">{id}
-            <p className="text-sm text-slate-500">Keywords this site already shows for. “Easy win” = page 2, where a small improvement reaches page 1.</p>
-            <ul className="divide-y divide-slate-100">{ideas.map((k) => <li key={k.keyword} className="py-2"><label className="flex items-center gap-3 text-sm"><input type="checkbox" name="keyword" value={k.keyword} defaultChecked={k.easy} /><span className="flex-1 font-medium text-slate-800">{k.keyword}</span>{k.easy && <Badge tone="amber">Easy win</Badge>}<span className="w-40 text-right text-xs text-slate-500">{vol.get(k.keyword)?.searches != null && <>{volumeLabel(vol.get(k.keyword)!.searches)}/mo · </>}pos {k.position} · {k.impressions} impr.</span></label></li>)}</ul>
-            {groupInput("Group")}
-            <SubmitButton className="btn-primary" pendingText="Adding…">Track selected</SubmitButton>
-          </form>}
-      </Card>
-    </div>
-    <div className="mt-6 grid gap-6 xl:grid-cols-2">
-      <Card title="Search volume" actions={volOn ? <Badge tone="green">On</Badge> : <Badge tone="gray">Not set up</Badge>}>
-        <div className="space-y-3 text-sm">
-          <p className="text-slate-600">Monthly Google searches for each keyword, from Google Ads Keyword Planner (free){dfsOn ? ", or DataForSEO when Google refuses (about $0.08 per 1,000 keywords)" : ""}. Updated about once a month with the daily sync.</p>
-          {volOn ? <form action={updateVolumes}>{id}<SubmitButton className="btn btn-sm" pendingText="Updating…">Update search volumes</SubmitButton></form>
-            : <p className="text-slate-500">Link this client&apos;s Google Ads account, or pick one Google Ads account for all clients in <Link href="/settings?tab=connections#settings-keyword-data">Settings → Connections → Keyword data</Link>.</p>}
+        <div>
+          <h3 className="rank-panel-h">Suggested from Search Console</h3>
+          {!ideas.length ? <p className="text-sm text-slate-500">{c.gscSiteUrl ? "No new suggestions. Every keyword with real impressions on page 1–2 is already tracked." : "Connect Search Console to get suggestions."}</p> :
+            <form action={trackKeywords} className="space-y-3">{id}
+            <ul className="divide-y divide-slate-100">{ideas.map((k) => <li key={k.keyword} className="py-1.5"><label className="flex items-center gap-3 text-sm"><input type="checkbox" name="keyword" value={k.keyword} defaultChecked={k.easy} /><span className="flex-1 font-medium text-slate-800">{k.keyword}</span>{k.easy && <span className="rank-tag rank-tag-amber">Easy win</span>}<span className="w-40 text-right text-xs text-slate-500">{vol.get(k.keyword)?.searches != null && <>{volumeLabel(vol.get(k.keyword)!.searches)}/mo · </>}pos {k.position} · {k.impressions} impr.</span></label></li>)}</ul>
+              <div className="flex flex-wrap items-center gap-3">{groupInput("Group")}<SubmitButton className="btn-primary" pendingText="Adding…">Track selected</SubmitButton></div>
+            </form>}
         </div>
-      </Card>
-      <Card title="Live Google positions" actions={c.serpTracking ? <Badge tone="green">On</Badge> : <Badge tone="gray">Off</Badge>}>
+      </div>
+    </details>
+    <details className="rank-panel">
+      <summary><span className="rank-panel-title">Tracking settings</span><span className="rank-panel-meta">Search volume {volOn ? "on" : "not set up"} · Live Google {c.serpTracking ? "on" : "off"}</span></summary>
+      <div className="rank-panel-body grid gap-8 xl:grid-cols-2">
         <div className="space-y-3 text-sm">
-          <p className="text-slate-600">Checks a real Google results page ({cfg.depth} results, {cfg.device === "desktop" ? "computer" : "phone"}, {c.serpLocation ? c.serpLocation.split(",")[0] : cfg.locationCode === 2356 ? "India" : `location ${cfg.locationCode}`}) and notes the map pack and AI Overviews every day for each tracked keyword. Works for keywords Search Console has no data for. Paid through DataForSEO: about ${estimateCost(Math.max(rows.length, 1) * 30, cfg.depth).toFixed(2)} a month for {count(Math.max(rows.length, 1), "keyword")}.</p>
-          {!dfsOn ? <p className="text-slate-500">Add DataForSEO in <Link href="/settings?tab=connections#settings-keyword-data">Settings → Connections → Keyword data</Link> first.</p>
-            : !c.website ? <p className="text-slate-500">Add {c.name}&apos;s website in Client setup so results can be matched.</p>
-            : <p className="text-xs text-slate-500">{`This month: ${usd(spent.costUsd)} of ${usd(cfg.monthlyCapUsd)} limit used across all clients.`}</p>}
-          {canManage && dfsOn && c.website ? <div className="flex flex-wrap gap-2">
-            <form action={toggleSerpTracking}>{id}<input type="hidden" name="on" value={c.serpTracking ? "0" : "1"} /><SubmitButton className={c.serpTracking ? "btn btn-sm" : "btn btn-sm btn-primary"} confirm={c.serpTracking ? undefined : `Turn on paid daily live checks for ${c.name}?`}>{c.serpTracking ? "Turn off" : "Turn on"}</SubmitButton></form>
-            {c.serpTracking && rows.length > 0 && <form action={checkLiveNow}>{id}<SubmitButton className="btn btn-sm" pendingText="Requesting…">Check live positions now</SubmitButton></form>}
-          </div> : !canManage && <p className="text-xs text-slate-500">An owner or admin can turn this on.</p>}
-          {canManage && dfsOn && c.website && <form action={saveSerpLocation} className="flex flex-wrap items-end gap-2">{id}
-            <label className="text-xs text-slate-600"><span className="block">City to check from (local businesses)</span><input name="location" className="input" style={{ width: 260 }} defaultValue={c.serpLocation ?? ""} placeholder="Mumbai,Maharashtra,India" /></label>
-            <SubmitButton className="btn btn-sm" pendingText="Saving…">Save city</SubmitButton>
-            <span className="w-full text-xs text-slate-500">Google ranks local results by where the searcher is. Blank = the whole country.</span>
-          </form>}
+          <h3 className="rank-panel-h">Search volume {volOn ? <Badge tone="green">On</Badge> : <Badge tone="gray">Not set up</Badge>}</h3>
+            <p className="text-slate-600">Monthly Google searches for each keyword, from Google Ads Keyword Planner (free){dfsOn ? ", or DataForSEO when Google refuses (about $0.08 per 1,000 keywords)" : ""}. Updated about once a month with the daily sync.</p>
+            {volOn ? <form action={updateVolumes}>{id}<SubmitButton className="btn btn-sm" pendingText="Updating…">Update search volumes</SubmitButton></form>
+              : <p className="text-slate-500">Link this client&apos;s Google Ads account, or pick one Google Ads account for all clients in <Link href="/settings?tab=connections#settings-keyword-data">Settings → Connections → Keyword data</Link>.</p>}
         </div>
-      </Card>
-    </div>
-    {rows.length > 0 && <p className="mt-4 text-xs text-slate-500">{count(rows.filter((r) => !r.points.length).length, "keyword")} with no Google data in 90 days. Position is Google’s own figure: the site’s top result for that search. Big drops (5+ places, falling off page 1, or a page-1 keyword no longer showing) create an alert, but only for keywords with 20+ impressions a week, as smaller ones move by chance.</p>}
+        <div className="space-y-3 text-sm">
+          <h3 className="rank-panel-h">Live Google positions {c.serpTracking ? <Badge tone="green">On</Badge> : <Badge tone="gray">Off</Badge>}</h3>
+            <p className="text-slate-600">Checks a real Google results page ({cfg.depth} results, {cfg.device === "desktop" ? "computer" : "phone"}, {c.serpLocation ? c.serpLocation.split(",")[0] : cfg.locationCode === 2356 ? "India" : `location ${cfg.locationCode}`}) and notes the map pack and AI Overviews every day for each tracked keyword. Works for keywords Search Console has no data for. Paid through DataForSEO: about ${estimateCost(Math.max(rows.length, 1) * 30, cfg.depth).toFixed(2)} a month for {count(Math.max(rows.length, 1), "keyword")}.</p>
+            {!dfsOn ? <p className="text-slate-500">Add DataForSEO in <Link href="/settings?tab=connections#settings-keyword-data">Settings → Connections → Keyword data</Link> first.</p>
+              : !c.website ? <p className="text-slate-500">Add {c.name}&apos;s website in Client setup so results can be matched.</p>
+              : <p className="text-xs text-slate-500">{`This month: ${usd(spent.costUsd)} of ${usd(cfg.monthlyCapUsd)} limit used across all clients.`}</p>}
+            {canManage && dfsOn && c.website ? <div className="flex flex-wrap gap-2">
+              <form action={toggleSerpTracking}>{id}<input type="hidden" name="on" value={c.serpTracking ? "0" : "1"} /><SubmitButton className={c.serpTracking ? "btn btn-sm" : "btn btn-sm btn-primary"} confirm={c.serpTracking ? undefined : `Turn on paid daily live checks for ${c.name}?`}>{c.serpTracking ? "Turn off" : "Turn on"}</SubmitButton></form>
+              {c.serpTracking && rows.length > 0 && <form action={checkLiveNow}>{id}<SubmitButton className="btn btn-sm" pendingText="Requesting…">Check live positions now</SubmitButton></form>}
+            </div> : !canManage && <p className="text-xs text-slate-500">An owner or admin can turn this on.</p>}
+            {canManage && dfsOn && c.website && <form action={saveSerpLocation} className="flex flex-wrap items-end gap-2">{id}
+              <label className="text-xs text-slate-600"><span className="block">City to check from (local businesses)</span><input name="location" className="input" style={{ width: 260 }} defaultValue={c.serpLocation ?? ""} placeholder="Mumbai,Maharashtra,India" /></label>
+              <SubmitButton className="btn btn-sm" pendingText="Saving…">Save city</SubmitButton>
+              <span className="w-full text-xs text-slate-500">Google ranks local results by where the searcher is. Blank = the whole country.</span>
+            </form>}
+        </div>
+      </div>
+      <div className="rank-panel-note">
+        <p><strong>How positions work.</strong> Position is Google’s own figure from Search Console: the site’s top result for that search, averaged over 7 days and about 2 days behind. {c.serpTracking ? `Live checks read a real Google page every day (${cfg.device === "desktop" ? "computer" : "phone"}${c.serpLocation ? `, ${c.serpLocation.split(",")[0]}` : ""}). ` : ""}Use Daily history and Compare dates to see any day.</p>
+        <p>Big drops (5+ places, falling off page 1, or a page-1 keyword no longer showing) create an alert, but only for keywords with 20+ impressions a week, as smaller ones move by chance.{rows.length > 0 ? ` ${count(rows.filter((r) => !r.points.length).length, "keyword")} with no Google data in 90 days.` : ""}</p>
+      </div>
+    </details>
   </>;
 }
 
 function CtrCell({ x }: { x: CtrCheck }) {
-  if (x.status === "none") return <span className="text-slate-400">—</span>;
-  const tone = x.status === "low" ? "text-red-700" : x.status === "high" ? "text-emerald-700" : "text-slate-500";
-  return <span title={x.typical === null ? undefined : `Typical at position ${x.position}: about ${x.typical}%. ${x.clicks} clicks from ${x.impressions} impressions.`}>{x.ctr}%
-    {x.typical !== null && x.status !== "few" && <span className={`block whitespace-nowrap text-[11px] ${tone}`}>Typical {x.typical}%{x.status === "low" ? " ▼" : x.status === "high" ? " ▲" : ""}</span>}
-    {x.status === "few" && <span className="block text-[11px] text-slate-400">few impressions</span>}</span>;
+  if (x.status === "none") return <span className="text-slate-300">—</span>;
+  const tone = x.status === "low" ? "text-red-700" : x.status === "high" ? "text-emerald-700" : x.status === "few" ? "text-slate-400" : "text-slate-700";
+  const tip = x.status === "few" ? "Too few impressions to judge." : x.typical === null ? undefined : `Typical at position ${x.position}: about ${x.typical}%. ${x.clicks} clicks from ${x.impressions} impressions.`;
+  return <span className={`tabular-nums ${tone}`} title={tip}>{x.ctr}%{x.status === "low" ? <MoveArrow dir="down" className="ml-1" /> : x.status === "high" ? <MoveArrow dir="up" className="ml-1" /> : null}</span>;
 }
 
 /** One keyword, last 28 days: every page of the site that showed, position by country, CTR, and who ranks above. */

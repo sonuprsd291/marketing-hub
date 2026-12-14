@@ -37,14 +37,14 @@ export function GroupToggle({ clientId, groupKey, label, count, shown, open: ini
 
 export function GroupTick({ label }: { label: string }) {
   return <input type="checkbox" aria-label={`Tick every keyword in ${label}`} title="Tick every keyword in this group"
-    onChange={(e) => { const body = e.currentTarget.closest("tbody"); body?.querySelectorAll<HTMLInputElement>('input[type="checkbox"][name="id"]').forEach((i) => { i.checked = e.currentTarget.checked; }); }} />;
+    onChange={(e) => { const body = e.currentTarget.closest("tbody"); body?.querySelectorAll<HTMLInputElement>('input[type="checkbox"][name="id"]').forEach((i) => { i.checked = e.currentTarget.checked; }); e.currentTarget.dispatchEvent(new Event("ticked", { bubbles: true })); }} />;
 }
 
 export function GroupsOpenAll() {
   const all = (open: boolean) => { toggles.forEach((t) => setOpen(t, open)); emit(); };
-  return <span className="rank-seg" role="group" aria-label="Groups">
-    <button type="button" onClick={() => all(true)}>Expand all</button>
-    <button type="button" onClick={() => all(false)}>Collapse all</button>
+  return <span className="rank-ghosts" role="group" aria-label="Groups">
+    <button type="button" className="rank-ghost" onClick={() => all(true)}>Expand all</button>
+    <button type="button" className="rank-ghost" onClick={() => all(false)}>Collapse all</button>
   </span>;
 }
 
@@ -115,4 +115,27 @@ export function GroupHandle({ groupKey, label }: { groupKey: string; label: stri
     onKeyDown={(e) => { if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); sort.nudge(groupKey, e.key === "ArrowUp" ? -1 : 1); } }}>
     <svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true"><circle cx="2" cy="2" r="1.5" /><circle cx="8" cy="2" r="1.5" /><circle cx="2" cy="8" r="1.5" /><circle cx="8" cy="8" r="1.5" /><circle cx="2" cy="14" r="1.5" /><circle cx="8" cy="14" r="1.5" /></svg>
   </button>;
+}
+
+/** How many keywords are ticked; the bulk bar shows only while there are some (its wrapper gets data-ticked). */
+export function TickedCount({ form }: { form: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    const recount = () => { const k = document.querySelectorAll(`input[type="checkbox"][name="id"][form="${form}"]:checked`).length; setN(k); const w = ref.current?.closest<HTMLElement>("[data-ticked]"); if (w) w.dataset.ticked = String(k); };
+    document.addEventListener("change", recount); document.addEventListener("ticked", recount);
+    return () => { document.removeEventListener("change", recount); document.removeEventListener("ticked", recount); };
+  }, [form]);
+  return <span ref={ref} className="rank-bulk-count">{n} selected</span>;
+}
+
+/** A button that opens a closed section further down the page and moves to it. */
+export function OpenPanel({ target, className, children }: { target: string; className?: string; children: ReactNode }) {
+  return <button type="button" className={className} onClick={() => {
+    const d = document.getElementById(target);
+    if (!d) return;
+    if (d instanceof HTMLDetailsElement) d.open = true;
+    d.scrollIntoView({ behavior: "smooth", block: "start" });
+    d.querySelector<HTMLElement>("textarea, input:not([type=hidden])")?.focus({ preventScroll: true });
+  }}>{children}</button>;
 }
