@@ -14,7 +14,7 @@ import { count } from "@/lib/format";
 import { requireUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { volumesFor, livePositions, liveHistory, spentThisMonth } from "@/lib/keyword-data";
-import { RankHistoryGrid, RankCompare, KeywordHistory, SourceSwitch, type RankSource } from "./rank-history";
+import { historyCols, compareCols, CompareDates, KeywordHistory, SourceSwitch, type RankSource } from "./rank-history";
 import { daysAgo, today } from "@/lib/dates";
 import { getKeywordDataConfig } from "@/lib/keyword-data-config";
 import { volumeLabel, volumeState, volumeCell, dataforseoReady, estimateCost, usd } from "@/lib/keyword-data-math";
@@ -56,8 +56,7 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
     .sort((a, b) => Number(b.main) - Number(a.main) || (a.current ?? 999) - (b.current ?? 999));
   // Keyword list layout: by group (collapsible sections, the default) or one flat list.
   const layout = one(sp.layout) === "list" ? "list" : "groups";
-  const href = (q: Record<string, string>, g = group) => `/seo/rankings?${new URLSearchParams({ client: c.id, ...(g ? { group: g } : {}), ...(layout === "list" ? { layout } : {}), ...q })}`;
-  // Views: the current table, daily history (dates as columns), two dates compared, or one keyword's full history.
+  // Views: the current table, daily history (dates as columns) or two dates compared — all in the same table, groups and filters; or one keyword's full history.
   const view = one(sp.view) === "history" ? "history" : one(sp.view) === "compare" ? "compare" : "now";
   const hasLive = history.size > 0;
   const src: RankSource = one(sp.src) === "gsc" || !hasLive ? "gsc" : one(sp.src) === "live" || c.serpTracking ? "live" : "gsc";
@@ -65,7 +64,12 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
   const days = [7, 14, 30].includes(Number(one(sp.days))) ? Number(one(sp.days)) : 14;
   const isDate = (d: string | undefined): d is string => Boolean(d && /^\d{4}-\d{2}-\d{2}$/.test(d));
   const to = isDate(one(sp.to)) ? one(sp.to)! : end[src], from = isDate(one(sp.from)) ? one(sp.from)! : new Date(new Date(`${to}T00:00:00Z`).getTime() - 7 * 86_400_000).toISOString().slice(0, 10);
-  const viewLink = (q: Record<string, string>) => href({ ...(view !== "now" ? { view } : {}), ...(view === "history" ? { days: String(days) } : {}), ...(view === "compare" ? { from, to } : {}), src, ...q });
+  const viewQ: Record<string, string> = view === "now" ? {} : { view, src, ...(view === "history" ? { days: String(days) } : { from, to }) };
+  const filterQ: Record<string, string> = { ...(mainOnly ? { main: "1" } : {}), ...(bucket ? { bucket } : {}), ...(moved === "up" || moved === "down" ? { moved } : {}) };
+  const href = (q: Record<string, string>, g = group) => `/seo/rankings?${new URLSearchParams({ client: c.id, ...(g ? { group: g } : {}), ...(layout === "list" ? { layout } : {}), ...viewQ, ...q })}`;
+  const viewLink = (q: Record<string, string>) => href({ src, ...q });
+  // Hidden fields so a form on this page comes back to the same view.
+  const keep = Object.entries({ ...(layout === "list" ? { layout } : {}), ...(view === "now" ? {} : { mode: view, src, ...(view === "history" ? { days: String(days) } : { from, to }) }) }).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />);
   const focus = rows.find((r) => r.id === one(sp.kw));
   const viewProps = { live: history, src, end, vol, link: viewLink };
   const id = <input type="hidden" name="clientId" value={c.id} />;
@@ -75,20 +79,23 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
   const filtered = Boolean(bucket || moved || mainOnly), sections = accordion ? groupSections(rows, shown, filtered, c.rankGroupOrder) : [];
   // Groups can be dragged into order by anyone who can edit keywords, on the unfiltered view (so every group is there).
   const sortable = accordion && !filtered && sections.filter((g) => g.key !== "_none").length > 1 && hasPermission(user.role, "edit_content");
-  const tableHead = <thead><tr><th className="w-8"><span className="sr-only">Select</span></th><th>Keyword</th><th title="Average monthly Google searches (Google Ads Keyword Planner)">Searches</th><th title="Search Console 7-day average of the site’s top result. Hover a figure for phone, computer and best.">Position</th>{showLive && <th title="Position on a real Google results page (DataForSEO). Hover for the page and who ranks just above.">Live</th>}<th>Change</th><th title="Position over the last 90 days. Group rows show how the group’s keywords spread across positions.">Trend</th><th title="Clicks in the last 7 days (Search Console)">Clicks</th><th title="Impressions in the last 7 days (Search Console)">Impr.</th><th title={`Click-through rate over the last ${RANK_WINDOW_DAYS} days, against what that position usually gets`}>CTR</th><th>Ranking page</th></tr></thead>;
+  const hist = !focus && view === "history" ? historyCols({ rows: shown, live: history, src, end, days }) : null;
+  const cmp = !focus && view === "compare" ? compareCols({ rows: shown, live: history, src, from, to }) : null;
+  const cols = hist ?? cmp;
+  const tableHead = <thead><tr><th className="w-8"><span className="sr-only">Select</span></th><th>Keyword</th><th title="Average monthly Google searches (Google Ads Keyword Planner)">Searches</th>{cols ? cols.head : <><th title="Search Console 7-day average of the site’s top result. Hover a figure for phone, computer and best.">Position</th>{showLive && <th title="Position on a real Google results page (DataForSEO). Hover for the page and who ranks just above.">Live</th>}<th>Change</th><th title="Position over the last 90 days. Group rows show how the group’s keywords spread across positions.">Trend</th><th title="Clicks in the last 7 days (Search Console)">Clicks</th><th title="Impressions in the last 7 days (Search Console)">Impr.</th><th title={`Click-through rate over the last ${RANK_WINDOW_DAYS} days, against what that position usually gets`}>CTR</th><th>Ranking page</th></>}</tr></thead>;
   const keywordRow = (r: (typeof rows)[number]) => {
     const x = extras.get(r.id), next = toBeat(x?.serp ?? []).at(-1), v = vol.get(r.keyword), cell = volumeCell(volumeState(v, ctrs.get(r.id)?.impressions));
     const posTip = [r.mobile !== null || r.desktop !== null ? `Phone ${r.mobile ?? "—"} · Computer ${r.desktop ?? "—"}` : "", r.best != null ? `Best ${r.best}` : "", "7-day average"].filter(Boolean).join(" · ");
     return <tr key={r.id} className="rank-kw">
           <td><input type="checkbox" name="id" value={r.id} form="kw-move" aria-label={`Select “${r.keyword}”`} /></td>
-          <td className="rank-kwcell"><form action={markMain} className="inline">{id}<input type="hidden" name="id" value={r.id} /><input type="hidden" name="main" value={r.main ? "0" : "1"} /><input type="hidden" name="view" value={group} />{layout === "list" && <input type="hidden" name="layout" value="list" />}<button className={`rank-main${r.main ? " is-main" : ""}`} title={r.main ? "Main keyword: comes first in all SEO work. Click to unmark." : "Mark as main keyword"} aria-label={r.main ? `Unmark “${r.keyword}” as main` : `Mark “${r.keyword}” as main`} aria-pressed={r.main}><i aria-hidden="true" /></button></form><Link href={href({ kw: r.id })} className="rank-kwlink" title="Daily ranking history">{r.keyword}</Link>{bucketOf(r.current) === "striking" && <span className="rank-tag rank-tag-amber" title="Page 2: a small improvement reaches page 1">Easy win</span>}{!group && !accordion && r.group && <span className="rank-tag">{r.group}</span>}</td>
+          <td className="rank-kwcell"><form action={markMain} className="inline">{id}<input type="hidden" name="id" value={r.id} /><input type="hidden" name="main" value={r.main ? "0" : "1"} /><input type="hidden" name="view" value={group} />{keep}<button className={`rank-main${r.main ? " is-main" : ""}`} title={r.main ? "Main keyword: comes first in all SEO work. Click to unmark." : "Mark as main keyword"} aria-label={r.main ? `Unmark “${r.keyword}” as main` : `Mark “${r.keyword}” as main`} aria-pressed={r.main}><i aria-hidden="true" /></button></form><Link href={href({ kw: r.id })} className="rank-kwlink" title="Daily ranking history">{r.keyword}</Link>{bucketOf(r.current) === "striking" && <span className="rank-tag rank-tag-amber" title="Page 2: a small improvement reaches page 1">Easy win</span>}{!group && !accordion && r.group && <span className="rank-tag">{r.group}</span>}</td>
           <td className={`tabular-nums${v && v.searches === null ? " text-slate-500" : ""}`} title={`${cell.hint}${v?.competition ? ` Ad competition: ${v.competition}.` : ""}`}>{cell.text}</td>
-          <td title={posTip}><span className={`rank-pos rank-${bucketOf(r.current)}`}>{r.current ?? "—"}</span></td>
+          {cols ? cols.cells(r.id) : <><td title={posTip}><span className={`rank-pos rank-${bucketOf(r.current)}`}>{r.current ?? "—"}</span></td>
           {showLive && <td title={next ? `Next above: #${next.position} ${next.url ?? next.domain}` : undefined}>{liveCell(r.id)}</td>}
           <td className="tabular-nums">{r.change === null || Math.abs(r.change) < 0.5 ? <span className="text-slate-300">—</span> : r.change > 0 ? <span className="text-emerald-700"><MoveArrow dir="up" />{r.change}</span> : <span className="text-red-700"><MoveArrow dir="down" />{Math.abs(r.change)}</span>}</td>
           <td>{r.points.length > 1 ? <svg className="rank-spark" width="80" height="22" viewBox="0 0 90 24" role="img" aria-label={`Position from ${r.points[0].position} to ${r.points.at(-1)!.position}`}><path d={sparkPath(r.points)} fill="none" stroke="#3b82f6" strokeWidth="1.5" /></svg> : <span className="text-xs text-slate-400">{r.points.length ? "1 day" : "No data"}</span>}</td>
           <td className="tabular-nums">{r.clicks}</td><td className="tabular-nums">{r.impressions}</td><td><CtrCell x={ctrs.get(r.id)!} /></td>
-          <td className="rank-pagecell">{r.page ? <a href={r.page} target="_blank" rel="noreferrer" className="link rank-pagelink" title={r.page}>{shortUrl(r.page)}</a> : <span className="text-slate-300">—</span>}{x?.competing && <Link href={`/seo/search-data?${new URLSearchParams({ client: c.id, view: "competing", q: r.keyword })}`} className="rank-tag rank-tag-amber" title="Two or more of the site's pages share this search's impressions">{x.pages.length} pages</Link>}{r.page && <Link href={`/seo/page-improve?${new URLSearchParams({ client: c.id, page: r.page, keyword: r.keyword })}`} className="rank-iconbtn" title="Improve this page for this keyword" aria-label={`Improve the ranking page for “${r.keyword}”`}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg></Link>}</td>
+          <td className="rank-pagecell">{r.page ? <a href={r.page} target="_blank" rel="noreferrer" className="link rank-pagelink" title={r.page}>{shortUrl(r.page)}</a> : <span className="text-slate-300">—</span>}{x?.competing && <Link href={`/seo/search-data?${new URLSearchParams({ client: c.id, view: "competing", q: r.keyword })}`} className="rank-tag rank-tag-amber" title="Two or more of the site's pages share this search's impressions">{x.pages.length} pages</Link>}{r.page && <Link href={`/seo/page-improve?${new URLSearchParams({ client: c.id, page: r.page, keyword: r.keyword })}`} className="rank-iconbtn" title="Improve this page for this keyword" aria-label={`Improve the ranking page for “${r.keyword}”`}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg></Link>}</td></>}
         </tr>;
   };
   return <>
@@ -97,7 +104,7 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
     <Flash sp={sp} />
     {!c.gscSiteUrl && <div role="note" className="setup-notice"><span><strong>Search Console isn&apos;t connected</strong> for {c.name}, so positions can&apos;t be read.</span><Link href={`/clients/${c.id}/edit#channels`}>Connect it</Link></div>}
 
-    {groups.length > 0 && (view !== "now" || focus || group || layout === "list") && <Card title="Keyword groups" padded={false} className="mb-6" actions={group ? <Link href={href({}, "")} className="text-sm text-blue-700">Show all keywords</Link> : undefined}>
+    {groups.length > 0 && (focus || group || layout === "list") && <Card title="Keyword groups" padded={false} className="mb-6" actions={group ? <Link href={href({}, "")} className="text-sm text-blue-700">Show all keywords</Link> : undefined}>
       <div className="overflow-x-auto"><table className="rank-table">
         <thead><tr><th>Group</th><th>Keywords</th><th title="Average Search Console position of the keywords in this group that rank">Avg position</th><th>In top 10</th><th>Moved up</th><th>Dropped</th><th>Clicks · 7d</th></tr></thead>
         <tbody>{groupStats(rows, c.rankGroupOrder).map((g) => { const key = g.group ?? "_none"; return <tr key={key} className={group === key ? "bg-blue-50" : undefined}>
@@ -124,16 +131,18 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
       </nav>
       <span className="inline-flex flex-wrap items-center gap-2">
         {view !== "now" || focus ? <SourceSwitch src={src} hasLive={hasLive} link={(q) => viewLink(focus ? { kw: focus.id, ...q } : q)} /> : null}
-        <span className="rank-layout" role="group" aria-label="View">{([["now", "Current"], ["history", "Daily history"], ["compare", "Compare dates"]] as const).map(([v, label]) => <Link key={v} href={href({ ...(v !== "now" ? { view: v } : {}), src })} aria-current={view === v && !focus ? "true" : undefined}>{label}</Link>)}</span>
+        <span className="rank-layout" role="group" aria-label="View">{([["now", "Current"], ["history", "Daily history"], ["compare", "Compare dates"]] as const).map(([v, label]) => <Link key={v} href={`/seo/rankings?${new URLSearchParams({ client: c.id, ...(group ? { group } : {}), ...(layout === "list" ? { layout } : {}), ...filterQ, ...(v !== "now" ? { view: v, src } : {}) })}`} aria-current={view === v && !focus ? "true" : undefined}>{label}</Link>)}</span>
       </span>
     </div>}
     {focus && <KeywordHistory k={focus} {...viewProps} />}
     {focus && <KeywordExtras keyword={focus.keyword} x={extras.get(focus.id)} ctr={ctrs.get(focus.id)!} clientId={c.id} />}
-    {!focus && view === "history" && <RankHistoryGrid rows={shown} days={days} {...viewProps} />}
-    {!focus && view === "compare" && <RankCompare rows={shown} from={from} to={to} {...viewProps} />}
 
-    {!focus && view === "now" && rows.length > 0 && <Card title={`${group ? `${groupLabel} · ` : ""}${mainOnly ? "Main keywords" : bucket ? BUCKET_LABEL[bucket] : moved === "up" ? "Moved up this week" : moved === "down" ? "Dropped this week" : "Tracked keywords"}`} padded={false} className="mb-6" actions={!group && groups.length > 0 ? <span className="inline-flex flex-wrap items-center gap-2">{sortable && c.rankGroupOrder?.length ? <form action={resetGroupOrder}><input type="hidden" name="clientId" value={c.id} /><SubmitButton className="rank-ghost" pendingText="Sorting…" confirm="Put the groups back in A–Z order?">Sort A–Z</SubmitButton></form> : null}{accordion && sections.length > 1 && <GroupsOpenAll />}<span className="rank-layout" role="group" aria-label="Show keywords">{([["groups", "Groups"], ["list", "List"]] as const).map(([k, label]) => <Link key={k} href={`/seo/rankings?${new URLSearchParams({ client: c.id, ...Object.fromEntries(Object.entries({ main: one(sp.main), bucket: one(sp.bucket), moved: one(sp.moved) }).filter(([, v]) => v) as [string, string][]), ...(k === "list" ? { layout: "list" } : {}) })}`} aria-current={layout === k ? "true" : undefined}>{label}</Link>)}</span></span> : undefined}>
-      {!shown.length ? <div className="p-5"><Empty title="No keywords here" /></div> : accordion ? <div className="overflow-x-auto"><table className={`rank-table rank-kwtable rank-grouped${sortable ? " rank-sortable" : ""}`}>
+    {!focus && rows.length > 0 && <Card title={`${group ? `${groupLabel} · ` : ""}${mainOnly ? "Main keywords" : bucket ? BUCKET_LABEL[bucket] : moved === "up" ? "Moved up this week" : moved === "down" ? "Dropped this week" : "Tracked keywords"}`} padded={false} className="mb-6" actions={<span className="inline-flex flex-wrap items-center gap-2">
+      {hist && <span className="rank-layout" role="group" aria-label="Days shown">{[7, 14, 30].map((d) => <Link key={d} href={href({ days: String(d) })} aria-current={d === days ? "true" : undefined}>{d} days</Link>)}</span>}
+      {cmp && <CompareDates link={viewLink} from={from} to={to} max={end[src]} />}
+      {!group && groups.length > 0 && <>{sortable && c.rankGroupOrder?.length ? <form action={resetGroupOrder}><input type="hidden" name="clientId" value={c.id} />{keep}<SubmitButton className="rank-ghost" pendingText="Sorting…" confirm="Put the groups back in A–Z order?">Sort A–Z</SubmitButton></form> : null}{accordion && sections.length > 1 && <GroupsOpenAll />}<span className="rank-layout" role="group" aria-label="Show keywords">{([["groups", "Groups"], ["list", "List"]] as const).map(([k, label]) => <Link key={k} href={`/seo/rankings?${new URLSearchParams({ client: c.id, ...filterQ, ...viewQ, ...(k === "list" ? { layout: "list" } : {}) })}`} aria-current={layout === k ? "true" : undefined}>{label}</Link>)}</span></>}</span>}>
+      {cmp?.tiles}
+      {!shown.length ? <div className="p-5"><Empty title="No keywords here" /></div> : accordion ? <div className="overflow-x-auto"><table className={`rank-table rank-kwtable rank-grouped${sortable ? " rank-sortable" : ""}${cols ? " rank-dated" : ""}`}>
         {tableHead}
         <GroupOrder key={sections.map((g) => g.key).sort().join("|")} clientId={c.id} enabled={sortable} groups={sections.map((g) => { const volSum = g.rows.length ? rows.filter((r) => (r.group ?? "_none") === g.key).reduce((a, r) => a + (vol.get(r.keyword)?.searches ?? 0), 0) : 0; const dist = `${g.stats.top10} of ${g.stats.keywords} in the top 10 · ${BUCKETS.filter((b) => g.dist[b]).map((b) => `${SHORT[b]}: ${g.dist[b]}`).join(" · ")}`;
           return { key: g.key, node: <tbody key={g.key} className="rank-gbody" data-gkey={g.key} data-open={g.open ? "true" : "false"}>
@@ -141,22 +150,25 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
             <td><GroupTick label={g.label} /></td>
             <td><GroupHandle groupKey={g.key} label={g.label} /><GroupToggle clientId={c.id} groupKey={g.key} label={g.label} count={g.stats.keywords} shown={g.rows.length} open={g.open} remember={!(bucket || moved || mainOnly)} /><Link href={href({}, g.key)} className="rank-gonly" title={`Show only ${g.label}`} aria-label={`Show only ${g.label}`}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 4h18l-7 8v6l-4 2v-8z" /></svg></Link></td>
             <td className="tabular-nums" title="Monthly Google searches, added up for the keywords that have a figure">{volSum ? volumeLabel(volSum) : <span className="text-slate-400">—</span>}</td>
-            <td title={`Average position of the group’s ranking keywords · ${g.stats.top10} of ${g.stats.keywords} in the top 10`}><span className={`rank-pos rank-${bucketOf(g.stats.avgPosition)}`}>{g.stats.avgPosition ?? "—"}</span></td>
+            {cols ? cols.groupCells(g.rows.map((r) => r.id)) : <><td title={`Average position of the group’s ranking keywords · ${g.stats.top10} of ${g.stats.keywords} in the top 10`}><span className={`rank-pos rank-${bucketOf(g.stats.avgPosition)}`}>{g.stats.avgPosition ?? "—"}</span></td>
             {showLive && <td />}
             <td>{g.stats.up || g.stats.down ? <span className="inline-flex gap-2">{g.stats.up > 0 && <span className="text-emerald-700"><MoveArrow dir="up" />{g.stats.up}</span>}{g.stats.down > 0 && <span className="text-red-700"><MoveArrow dir="down" />{g.stats.down}</span>}</span> : <span className="text-slate-400">—</span>}</td>
             <td><span className="rank-dist" role="img" aria-label={dist} title={dist}>{BUCKETS.map((b) => g.dist[b] ? <span key={b} className={`rank-dist-${b}`} style={{ flexGrow: g.dist[b] }} /> : null)}</span></td>
             <td className="tabular-nums">{g.stats.clicks}</td><td className="tabular-nums">{g.impressions}</td>
-            <td /><td />
+            <td /><td /></>}
           </tr>
           {g.rows.map(keywordRow)}
         </tbody> }; })} />
-      </table></div> : <div className="overflow-x-auto"><table className="rank-table rank-kwtable">
+        {hist?.foot(shown.map((r) => r.id), 3)}
+      </table></div> : <div className="overflow-x-auto"><table className={`rank-table rank-kwtable${cols ? " rank-dated" : ""}`}>
         {tableHead}
         <tbody>{shown.map(keywordRow)}</tbody>
+        {hist?.foot(shown.map((r) => r.id), 3)}
       </table></div>}
+      {cols && shown.length > 0 && <p className="rank-table-note">{cols.note}</p>}
       {shown.length > 0 && <div className="rank-bulkwrap" data-ticked="0">
         <p className="rank-bulk-hint">Tick keywords to move them to a group, mark them as main, check them live or stop tracking them.</p>
-        <form id="kw-move" action={moveKeywords} className="rank-bulk">{id}<input type="hidden" name="view" value={group} />{layout === "list" && <input type="hidden" name="layout" value="list" />}
+        <form id="kw-move" action={moveKeywords} className="rank-bulk">{id}<input type="hidden" name="view" value={group} />{keep}
           <TickedCount form="kw-move" />
           <span className="rank-bulk-sep" aria-hidden="true" />
           {groupInput("Move to")}<SubmitButton className="btn btn-sm" pendingText="Moving…">Move</SubmitButton>
@@ -166,7 +178,7 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
           {canManage && dfsOn && c.website && <SubmitButton className="btn btn-sm" formAction={checkLiveTicked} pendingText="Requesting…" permission="manage_clients" confirm="Check the ticked keywords on a live Google results page now? Paid through DataForSEO, within the monthly limit.">Check live</SubmitButton>}
           <SubmitButton className="btn btn-sm rank-danger" formAction={untrackTicked} pendingText="Removing…" confirm="Stop tracking the ticked keywords? Their history is deleted.">Stop tracking</SubmitButton>
         </form>
-        {group && group !== "_none" && <form action={renameGroup} className="rank-rename">{id}<input type="hidden" name="from" value={group} />
+        {group && group !== "_none" && <form action={renameGroup} className="rank-rename">{id}<input type="hidden" name="from" value={group} />{keep}
           <label className="flex items-center gap-2"><span className="whitespace-nowrap">Rename group</span><input name="to" maxLength={40} className="input" style={{ width: 220 }} defaultValue={group} title="Blank removes the group; the keywords stay tracked." /></label>
           <SubmitButton className="btn btn-sm" pendingText="Saving…">Save</SubmitButton>
         </form>}

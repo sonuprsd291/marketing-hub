@@ -13,10 +13,20 @@ import { cleanSerpLocation } from "@/lib/keyword-data-math";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const text = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.").slice(0, 300);
-function done(clientId: string, msg: { ok?: string; error?: string }, group?: string | null, layout?: string | null): never {
+/** Back to the Rankings view the form came from (Current, Daily history or Compare dates). */
+function keepView(q: URLSearchParams, fd: FormData) {
+  const mode = field(fd, "mode"), date = (k: string) => /^\d{4}-\d{2}-\d{2}$/.test(field(fd, k));
+  if (mode !== "history" && mode !== "compare") return;
+  q.set("view", mode);
+  if (["live", "gsc"].includes(field(fd, "src"))) q.set("src", field(fd, "src"));
+  if (mode === "history" && ["7", "14", "30"].includes(field(fd, "days"))) q.set("days", field(fd, "days"));
+  if (mode === "compare" && date("from") && date("to")) { q.set("from", field(fd, "from")); q.set("to", field(fd, "to")); }
+}
+function done(clientId: string, msg: { ok?: string; error?: string }, group?: string | null, layout?: string | null, fd?: FormData): never {
   const q = new URLSearchParams({ client: clientId });
   if (group) q.set("group", group);
   if (layout === "list") q.set("layout", "list");
+  if (fd) keepView(q, fd);
   if (msg.ok) q.set("ok", msg.ok);
   if (msg.error) q.set("error", msg.error);
   revalidatePath("/seo/rankings");
@@ -61,9 +71,9 @@ export async function moveKeywords(fd: FormData) {
   const c = await client(fd);
   const ids = fd.getAll("id").map((v) => z.uuid().parse(String(v)));
   const group = cleanGroup(field(fd, "group"));
-  if (!ids.length) done(c.id, { error: "Tick at least one keyword to move." }, field(fd, "view"), field(fd, "layout"));
+  if (!ids.length) done(c.id, { error: "Tick at least one keyword to move." }, field(fd, "view"), field(fd, "layout"), fd);
   const n = await setKeywordGroup(c.id, ids, group);
-  done(c.id, { ok: `${n} keyword${n === 1 ? "" : "s"} ${group ? `moved to “${group}”` : "taken out of their group"}.` }, field(fd, "view"), field(fd, "layout"));
+  done(c.id, { ok: `${n} keyword${n === 1 ? "" : "s"} ${group ? `moved to “${group}”` : "taken out of their group"}.` }, field(fd, "view"), field(fd, "layout"), fd);
 }
 
 /** Marks keywords as main targets (or back to normal). Main keywords come first in every SEO list and AI brief. */
@@ -71,18 +81,18 @@ export async function untrackTicked(fd: FormData) {
   await requirePermission("edit_content");
   const c = await client(fd);
   const ids = fd.getAll("id").map((v) => z.uuid().parse(String(v)));
-  if (!ids.length) done(c.id, { error: "Tick at least one keyword first." }, field(fd, "view"), field(fd, "layout"));
+  if (!ids.length) done(c.id, { error: "Tick at least one keyword first." }, field(fd, "view"), field(fd, "layout"), fd);
   const n = await removeKeywords(c.id, ids);
-  done(c.id, { ok: `Stopped tracking ${n} keyword${n === 1 ? "" : "s"}.` }, field(fd, "view"), field(fd, "layout"));
+  done(c.id, { ok: `Stopped tracking ${n} keyword${n === 1 ? "" : "s"}.` }, field(fd, "view"), field(fd, "layout"), fd);
 }
 export async function markMain(fd: FormData, set?: boolean) {
   await requirePermission("edit_content");
   const c = await client(fd);
   const ids = fd.getAll("id").map((v) => z.uuid().parse(String(v)));
   const main = set ?? field(fd, "main") === "1";
-  if (!ids.length) done(c.id, { error: "Tick at least one keyword first." }, field(fd, "view"), field(fd, "layout"));
+  if (!ids.length) done(c.id, { error: "Tick at least one keyword first." }, field(fd, "view"), field(fd, "layout"), fd);
   const n = await setMainKeywords(c.id, ids, main);
-  done(c.id, { ok: main ? `${n} keyword${n === 1 ? "" : "s"} marked as main. They now come first in the SEO queue, rewrites, refreshes, links and article ideas.` : `${n} keyword${n === 1 ? "" : "s"} no longer main (still tracked targets).` }, field(fd, "view"), field(fd, "layout"));
+  done(c.id, { ok: main ? `${n} keyword${n === 1 ? "" : "s"} marked as main. They now come first in the SEO queue, rewrites, refreshes, links and article ideas.` : `${n} keyword${n === 1 ? "" : "s"} no longer main (still tracked targets).` }, field(fd, "view"), field(fd, "layout"), fd);
 }
 
 /** Bulk buttons: a button with its own server action cannot also send name/value, so each direction is its own action. */
@@ -116,7 +126,7 @@ export async function resetGroupOrder(fd: FormData) {
   await requirePermission("edit_content");
   const c = await client(fd);
   await db.update(clients).set({ rankGroupOrder: null }).where(eq(clients.id, c.id));
-  done(c.id, { ok: "Groups sorted A–Z." }, null, field(fd, "layout"));
+  done(c.id, { ok: "Groups sorted A–Z." }, null, field(fd, "layout"), fd);
 }
 
 export async function refreshRanks(fd: FormData) {
@@ -180,5 +190,5 @@ export async function checkLiveTicked(fd: FormData) {
     const r = await postSerpChecks(c, { only: ids });
     msg = r === null ? { error: "Add DataForSEO in Settings → Connections → Keyword data first." } : { ok: `${r}. Results usually arrive within 15–45 minutes and show in the Live Google column.${got.saved ? ` ${got.saved} earlier result${got.saved === 1 ? "" : "s"} saved.` : ""}` };
   } catch (e) { msg = { error: text(e) }; }
-  done(c.id, msg, field(fd, "view") || null, field(fd, "layout"));
+  done(c.id, msg, field(fd, "view") || null, field(fd, "layout"), fd);
 }
