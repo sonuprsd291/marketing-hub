@@ -65,7 +65,7 @@ test('product pages are found and their search listings checked', () => {
   assert.ok(issues.includes('Title very short')); assert.ok(issues.includes('No meta description')); assert.ok(issues.includes('Same title as another product')); assert.ok(issues.includes('1 image without alt text'));
 });
 
-import { altFromFilename, imagesWithoutAlt, altWithoutAi, altFromContext } from '../lib/alt-text.ts';
+import { altFromFilename, imagesWithoutAlt, altWithoutAi, humanAlt, cleanAlt, stuffedAlt, visionReady } from '../lib/alt-text.ts';
 import { shouldAutoUndo, parseAutopilot, modeName } from '../lib/seo-autopilot-policy.ts';
 test('alt text from meaningful file names; camera numbers, hashes and stock ids are rejected', () => {
   assert.equal(altFromFilename('https://x.com/wp-content/uploads/2025/01/gable-top-carton-500ml-300x200.jpg'), 'Gable top carton 500ml');
@@ -77,14 +77,36 @@ test('alt text from meaningful file names; camera numbers, hashes and stock ids 
   assert.equal(altFromFilename('https://x.com/pexels-photo-1234567.jpeg'), null);
   assert.equal(altFromFilename('https://x.com/laptopScreenReplacement.png'), 'Laptop screen replacement');
 });
-test('images without alt keep their clues: caption first, then title, then file name; heading as last resort', () => {
+test('images without alt keep their clues: caption first, then title, then file name; never the heading', () => {
   const html = '<h2>Our cartons</h2><figure><img src="/u/IMG_1.jpg"><figcaption>Branded 500 ml carton</figcaption></figure><img src="/u/x.jpg" alt="ok"><img src="/u/oil-carton-1l.jpg"><img src="/u/DSC9.jpg">';
   const imgs = imagesWithoutAlt(html, 'https://s.com/p');
   assert.equal(imgs.length, 3); assert.equal(imgs[0].heading, 'Our cartons');
   assert.equal(altWithoutAi(imgs[0]), 'Branded 500 ml carton');
   assert.equal(altWithoutAi(imgs[1]), 'Oil carton 1l');
   assert.equal(altWithoutAi(imgs[2]), null);
-  assert.equal(altFromContext(imgs[2], 'Cartons | Gable Top Pak'), 'Our cartons');
+  // A camera-numbered image gets no text guess: it needs a model that sees it, or a person.
+  assert.equal(humanAlt(imgs[2]), null);
+});
+test('a title attribute that is just the file name is not a description', () => {
+  const base = { src: 'https://s.com/u/a.jpg', caption: '', heading: '', near: '' };
+  assert.equal(humanAlt({ ...base, title: 'gable-top-carton-500ml' }), null);
+  assert.deepEqual(humanAlt({ ...base, title: 'Filling line at our Pune plant' }), { alt: 'Filling line at our Pune plant', how: 'from its title' });
+  assert.deepEqual(humanAlt({ ...base, title: 'x', caption: 'Branded 500 ml carton' }), { alt: 'Branded 500 ml carton', how: 'from its caption' });
+});
+test('AI alt text is tidied; keyword lists are refused; decorative stays empty', () => {
+  assert.equal(cleanAlt('"Image of a white 500 ml gable top carton on a wooden table"'), 'A white 500 ml gable top carton on a wooden table');
+  assert.equal(cleanAlt(''), '');
+  assert.equal(cleanAlt('  '), '');
+  assert.equal(cleanAlt('carton, gable top carton, carton supplier, carton manufacturer India'), null);
+  assert.equal(cleanAlt('Carton carton cartons carton box'), null);
+  assert.ok(stuffedAlt('water carton, water carton price, water carton supplier, best water carton'));
+  assert.ok(!stuffedAlt('Two 1 litre water cartons with blue caps on a shelf'));
+  const long = cleanAlt(Array.from({ length: 40 }, (_, i) => `word${i}`).join(' '));
+  assert.ok(long.length <= 125 && !long.endsWith(' '));
+});
+test('only common image types up to 4 MB are sent to a vision model', () => {
+  assert.ok(visionReady('image/jpeg', 200000)); assert.ok(visionReady('image/webp; charset=binary', 10));
+  assert.ok(!visionReady('image/svg+xml', 2000)); assert.ok(!visionReady('image/png', 5_000_000)); assert.ok(!visionReady('text/html', 100));
 });
 test('automatic go-live is undone only on a real drop', () => {
   assert.equal(shouldAutoUndo({ clicks: 100 }, { clicks: 69 }), true);

@@ -65,7 +65,9 @@ export function OnpageApprovals({ rows, names, back }: { rows: SeoChange[]; name
                 </div>
                 {r.reason && <p className="mt-1 whitespace-pre-wrap text-xs text-gray-500">{r.reason}</p>}
                 {r.error && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{r.error}</p>}
-                {r.field === "alt" && r.target.src && <p className="mt-1 break-all text-xs text-gray-500">Image: {r.target.src.split("/").pop()}</p>}
+                {r.field === "alt" && r.target.src && <a href={r.target.src} target="_blank" rel="noreferrer" className="mt-2 flex items-center gap-3 text-xs text-gray-500 hover:text-blue-700">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- the client's own image, shown so the reviewer can check the description */}
+                  <img src={r.target.src} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-16 w-16 shrink-0 rounded-md border border-gray-200 bg-gray-50 object-cover" /><span className="break-all">{r.target.src.split("/").pop()} · open full size</span></a>}
                 {r.field === "content" && parsePlan(r.after) ? (
                   <form className="mt-3 space-y-3">
                     <input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} />
