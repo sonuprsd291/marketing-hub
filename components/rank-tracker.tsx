@@ -15,7 +15,7 @@ import { volumesFor, livePositions, liveHistory, spentThisMonth } from "@/lib/ke
 import { RankHistoryGrid, RankCompare, KeywordHistory, SourceSwitch, type RankSource } from "./rank-history";
 import { daysAgo, today } from "@/lib/dates";
 import { getKeywordDataConfig } from "@/lib/keyword-data-config";
-import { volumeLabel, dataforseoReady, estimateCost, usd } from "@/lib/keyword-data-math";
+import { volumeLabel, volumeState, volumeCell, dataforseoReady, estimateCost, usd } from "@/lib/keyword-data-math";
 
 const BUCKETS: Bucket[] = ["top3", "top10", "striking", "deep", "none"];
 const shortUrl = (u: string | null) => { if (!u) return "—"; try { const x = new URL(u); return x.pathname === "/" ? "Home" : decodeURIComponent(x.pathname); } catch { return u; } };
@@ -109,7 +109,7 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
         <tbody>{shown.map((r) => <tr key={r.id}>
           <td><input type="checkbox" name="id" value={r.id} form="kw-move" aria-label={`Select “${r.keyword}”`} /></td>
           <td className="font-medium text-slate-900"><form action={markMain} className="mr-1 inline">{id}<input type="hidden" name="id" value={r.id} /><input type="hidden" name="main" value={r.main ? "0" : "1"} /><input type="hidden" name="view" value={group} /><button className={`text-base leading-none ${r.main ? "text-amber-500" : "text-slate-300 hover:text-amber-500"}`} title={r.main ? "Main keyword: comes first in all SEO work. Click to unmark." : "Mark as main keyword"} aria-label={r.main ? `Unmark “${r.keyword}” as main` : `Mark “${r.keyword}” as main`}>{r.main ? "★" : "☆"}</button></form><Link href={href({ kw: r.id })} className="hover:text-blue-700" title="Daily ranking history">{r.keyword}</Link>{bucketOf(r.current) === "striking" && <span className="ml-2"><Badge tone="amber">Easy win</Badge></span>}{!group && r.group && <span className="ml-2"><Badge tone="indigo">{r.group}</Badge></span>}</td>
-          <td className="tabular-nums" title={vol.get(r.keyword)?.competition ? `Ad competition: ${vol.get(r.keyword)!.competition}` : undefined}>{volumeLabel(vol.get(r.keyword)?.searches)}</td>
+          {(() => { const v = vol.get(r.keyword), cell = volumeCell(volumeState(v, ctrs.get(r.id)?.impressions)); return <td className={`tabular-nums${v && v.searches === null ? " text-slate-500" : ""}`} title={`${cell.hint}${v?.competition ? ` Ad competition: ${v.competition}.` : ""}`}>{cell.text}</td>; })()}
           <td><span className={`rank-pos rank-${bucketOf(r.current)}`}>{r.current ?? "—"}</span>{(r.mobile !== null || r.desktop !== null) && <span className="block text-[11px] text-slate-500" title="7-day average on phones and on computers">Phone {r.mobile ?? "—"} · Computer {r.desktop ?? "—"}</span>}</td>
           {showLive && <td>{liveCell(r.id)}{(() => { const next = toBeat(extras.get(r.id)?.serp ?? []).at(-1); return next ? <span className="block max-w-[160px] truncate text-[11px] text-slate-500" title={`Next above: #${next.position} ${next.url ?? next.domain}`}>↑ #{next.position} {next.domain}</span> : null; })()}</td>}
           <td>{r.change === null ? <span className="text-slate-400">—</span> : r.change >= 0.5 ? <span className="text-emerald-700">▲ {r.change}</span> : r.change <= -0.5 ? <span className="text-red-700">▼ {Math.abs(r.change)}</span> : <span className="text-slate-500">no change</span>}</td>

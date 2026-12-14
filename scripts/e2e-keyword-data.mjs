@@ -62,7 +62,7 @@ test("settings are saved encrypted and read back cleaned", async () => {
 
 test("search volumes: tracked keywords and Search Console queries are filled in once, then left alone", async () => {
   reset();
-  const r = await addKeywords(c, ["water in carton", "glass bottles", "nodata keyword"]);
+  const r = await addKeywords(c, ["water in carton", "glass bottles", "nodata keyword"].map((keyword) => ({ keyword })));
   assert.equal(r.added, 3);
   await db.insert(keywordStats).values({ clientId: c.id, query: "Carton Water Price", clicks: 3, impressions: 120, ctr: 2.5, position: 12 });
   assert.equal(await refreshVolumes(c), "4 search volumes updated from Google Ads");

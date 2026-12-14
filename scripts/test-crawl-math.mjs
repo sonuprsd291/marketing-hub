@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { crawlVerdict, crawlDue, searchOverlap, redirectNote, urlKey, CRAWL, CRAWL_FILTERS } from "../lib/crawl-math.ts";
+import { crawlVerdict, crawlDue, searchOverlap, redirectNote, urlKey, redirectTargets, redirectOf, CRAWL, CRAWL_FILTERS } from "../lib/crawl-math.ts";
 
 const page = (o = {}) => ({ status: 200, finalUrl: "https://ex.com/a", hops: [], type: "text/html", title: "A", description: "", h1: "A", h1Count: 1, canonical: "https://ex.com/a", robots: "", noindex: false, words: 300, ms: 200, bytes: 1000, error: "", ...o });
 
@@ -76,4 +76,19 @@ test("index coverage: one-off checks stay on the client's site, need edit rights
   assert.match(actions, /export async function checkOneUrl\(fd: FormData\) \{\n  await requirePermission\("edit_content"\);/);
   const write = readFileSync(new URL("../lib/mcp-write.ts", import.meta.url), "utf8");
   assert.match(write, /export async function checkPagesTool\(w: Who, a: \{ client: string; pages: string\[\] \}\) \{\n  await allowChange\(w, "drafts", "edit_content"\);/);
+});
+
+test("redirectTargets: maps redirected addresses to where they end, ignoring other pages", () => {
+  const facts = (o) => ({ status: 200, finalUrl: "", hops: [], type: "text/html", title: "", description: "", h1: "", h1Count: 1, canonical: "", noindex: false, words: 300, error: "", ...o });
+  const m = redirectTargets([
+    { url: "http://shop.in/old", crawl: facts({ finalUrl: "https://shop.in/new", hops: [{ url: "http://shop.in/old", status: 301 }] }) },
+    { url: "https://shop.in/gone", crawl: facts({ status: 404, finalUrl: "https://shop.in/x", hops: [{ url: "https://shop.in/gone", status: 301 }] }) },
+    { url: "https://shop.in/fine", crawl: facts({ finalUrl: "https://shop.in/fine" }) },
+    { url: "https://shop.in/unchecked", crawl: null },
+  ]);
+  assert.equal(m.size, 2);
+  assert.deepEqual(redirectOf(m, "http://shop.in/old"), { to: "https://shop.in/new", broken: false });
+  assert.deepEqual(redirectOf(m, "https://shop.in/gone"), { to: "https://shop.in/x", broken: true });
+  assert.equal(redirectOf(m, "https://shop.in/fine"), null);
+  assert.equal(redirectOf(m, "https://shop.in/unchecked"), null);
 });

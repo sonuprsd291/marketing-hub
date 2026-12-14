@@ -5,6 +5,8 @@ import { servicesOf } from "./client-services";
 import { countryCode, deviceCode } from "./gsc-store-math";
 import { volumesFor, livePositions } from "./keyword-data";
 import { seoInsights, competitorInsights } from "./seo-insights";
+import { redirectOf } from "./crawl-math";
+import { volumeState, volumeCell } from "./keyword-data-math";
 import { REASONS, summarize, sitemapProblems, type Reason } from "./index-coverage-math";
 import { scorePosts, formatStats, bestSlots, hookOf } from "./social-insights-math";
 
@@ -170,7 +172,7 @@ export async function rankings(c: Client, a: { keywords?: string[]; group?: stri
     const ctr = ctrCheck(h.map((p) => ({ date: String(p.date), clicks: p.clicks, impressions: p.impressions, position: p.position })), from);
     return { keyword: k.keyword, main: k.main, group: k.groupName ?? null, position: last?.position != null ? r2(last.position) : null, date: last?.date ?? null, page: last?.page ?? null, change30d: last?.position != null && first?.position != null ? r2(first.position - last.position) : null,
       clicks28d: ctr.clicks, impressions28d: ctr.impressions, ctr: ctr.impressions ? ctr.ctr : null, typicalCtr: ctr.typical, ctrStatus: ctr.status, competingPages: x?.competing ?? false,
-      monthlySearches: v?.searches ?? null, adCompetition: v?.competition ?? null, livePosition: l?.position ?? null, liveChecked: l?.date ?? null, liveUrl: l?.url ?? null, mapPack: l?.localPack ?? null, aiOverview: l?.aiOverview ?? null,
+      monthlySearches: v?.searches ?? null, ...(v?.searches == null ? { volumeNote: volumeCell(volumeState(v, ctr.impressions)).hint } : {}), adCompetition: v?.competition ?? null, livePosition: l?.position ?? null, liveChecked: l?.date ?? null, liveUrl: l?.url ?? null, mapPack: l?.localPack ?? null, aiOverview: l?.aiOverview ?? null,
       ...(details ? { ownPages: x?.pages.slice(0, 8) ?? [], byCountry: x?.countries ?? [], competitors: x?.serp ?? [], nextToBeat: toBeat(x?.serp ?? []).at(-1) ?? null } : {}) };
   }).sort((a, b) => Number(b.main) - Number(a.main) || (a.position ?? 999) - (b.position ?? 999)) };
 }
@@ -455,21 +457,26 @@ async function liveFacts(c: Client, url: string) {
 }
 
 /** Keyword reports (Keyword insights page): position bands, movers, intent, brand split, competing pages, top pages, devices and countries. */
-export async function seoInsightsTool(c: Client, a: { days?: number; start?: string; end?: string }) {
+export async function seoInsightsTool(c: Client, a: { days?: number; start?: string; end?: string; limit?: number }) {
   if (!c.gscSiteUrl) throw new ToolError(`${c.name} has no Search Console property connected.`);
   const r = range(a);
   let d: Awaited<ReturnType<typeof seoInsights>>;
   try { d = await seoInsights(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }); }
   catch { throw new ToolError("Search Console could not be read for these dates. Try again shortly."); }
-  const mv = (l: typeof d.movers.improved) => l.slice(0, 15).map((m) => ({ query: m.query, position: m.position, previous: m.prevPosition, change: m.change, clicks: m.clicks, prevClicks: m.prevClicks, impressions: m.impressions || m.prevImpressions }));
+  const n = Math.min(Math.max(a.limit ?? 25, 1), 1000);
+  const moved = (url: string) => { const r = redirectOf(d.redirects, url); return r ? { redirectsTo: r.to, redirectBroken: r.broken } : {}; };
+  const competing = d.cannibalization.filter((x) => x.action !== "fine");
+  const mv = (l: typeof d.movers.improved) => l.slice(0, n).map((m) => ({ query: m.query, position: m.position, previous: m.prevPosition, change: m.change, clicks: m.clicks, prevClicks: m.prevClicks, impressions: m.impressions || m.prevImpressions }));
   return {
     client: c.name, period: { start: r.start, end: r.end }, previous: { start: r.prevStart, end: r.prevEnd },
-    note: "Search Console (final data, about 3 days behind). change > 0 = moved up. Intent and brand are rule-based labels. trafficValue = clicks × average top-of-page bid, only for keywords with a saved bid, in the client's currency.",
+    note: "Search Console (final data, about 3 days behind). Each list shows up to `limit` rows; `listed` has the full counts. redirectsTo = the Hub's page check saw this address redirect (Search Console still reports the old one). change > 0 = moved up. Intent and brand are rule-based labels. trafficValue = clicks × average top-of-page bid, only for keywords with a saved bid, in the client's currency.",
     totals: d.totals, positionBands: d.distribution.map((b) => ({ band: b.label, keywords: b.keywords, previous: b.prevKeywords, clicks: b.clicks })),
     movers: { counts: d.movers.counts, enteredPageOne: d.movers.enteredTop10, leftPageOne: d.movers.leftTop10, improved: mv(d.movers.improved), declined: mv(d.movers.declined), newKeywords: mv(d.movers.gained), lostKeywords: mv(d.movers.lost) },
     brandTerms: d.brand, brandSplit: d.brandSplit, intent: d.intent, ctrByPosition: d.ctr.filter((p) => p.impressions > 0),
     trafficValue: d.value.keywords ? { value: d.value.value, currency: c.currency, pricedShareOfClicks: d.value.coverage } : null,
-    topPages: d.topPages.slice(0, 20), competingPages: d.cannibalization.filter((c) => c.action !== "fine").slice(0, 15), competingPagesFine: d.cannibalization.filter((c) => c.action === "fine").length, devices: d.devices, countries: d.countries,
+    listed: { limit: n, topPages: d.topPages.length, competingPages: competing.length, improved: d.movers.improved.length, declined: d.movers.declined.length, newKeywords: d.movers.gained.length, lostKeywords: d.movers.lost.length },
+    topPages: d.topPages.slice(0, n).map((p) => ({ ...p, ...moved(p.page) })),
+    competingPages: competing.slice(0, n).map((x) => ({ ...x, pages: x.pages.map((p) => ({ ...p, ...moved(p.page) })) })), competingPagesFine: d.cannibalization.filter((c) => c.action === "fine").length, devices: d.devices, countries: d.countries,
   };
 }
 
