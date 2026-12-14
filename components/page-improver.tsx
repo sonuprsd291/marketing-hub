@@ -61,7 +61,7 @@ export async function PageImprover({ searchParams }: { searchParams: SP }) {
     <PageWorkbench c={c} page={page} here={here} evidence={ev ? { clicks: ev.clicks, impressions: ev.impressions, position: ev.position } : null} />
     {steps.length > 0 && <Card title="What to do" className="mb-6" padded={false}>
       <ol className="divide-y divide-slate-100">{steps.map((s, n) => <li key={s.id} className="flex flex-wrap items-start justify-between gap-3 p-5">
-        <div className="min-w-0 flex-1"><p className="font-semibold">{n + 1}. {s.title} <Badge tone={TONE[s.priority]}>{s.priority}</Badge></p><ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-slate-600">{s.why.map((w) => <li key={w}>{w}</li>)}</ul></div>
+        <div className="min-w-0 grow basis-[20rem]"><p className="font-semibold">{n + 1}. {s.title} <Badge tone={TONE[s.priority]}>{s.priority}</Badge></p><ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-slate-600">{s.why.map((w) => <li key={w}>{w}</li>)}</ul></div>
         <div className="shrink-0">{s.action === "analyse" ? analyseBtn(true) : s.action === "refresh" ? refreshBtn : <Link href={`${s.href}`} className="btn btn-sm">{s.label} ↗</Link>}</div>
       </li>)}</ol>
     </Card>}

@@ -26,10 +26,10 @@ export async function PagesList({ searchParams }: { searchParams: SP }) {
       <button className="btn">Find</button>
       <span className="text-xs text-slate-500">{q ? `${total} matching` : `${total} pages`}{total > rows.length ? ` · showing ${rows.length}` : ""}</span>
     </form>
-    <Card padded={false}>
+    <Card padded={false} className="pages-list">
       {rows.length ? <Table stack head={["Page", "Clicks · 28d", "Impressions", "Position", "Status", "Waiting", ""]} align={["left", "right", "right", "right", "left", "right", "right"]}>
         {rows.map((r) => { const p = rowProblem(r), change = r.clicks - r.prevClicks; return <tr key={r.url}>
-          <td className="max-w-[360px]"><Link href={open(r.url)} className="link block truncate font-medium" title={r.url}>{pagePath(r.url)}</Link></td>
+          <td className="max-w-[360px]"><Link href={open(r.url)} className="link block truncate font-medium" title={r.url}>{pagePath(r.url)}</Link><span className="pl-meta">{num(r.clicks)} clicks · {num(r.impressions)} impressions{r.position ? ` · position ${r.position.toFixed(1)}` : ""}</span></td>
           <td className="text-right tabular-nums">{num(r.clicks)}{r.prevClicks > 0 && change !== 0 && <span className={`ml-1 text-xs ${change > 0 ? "text-emerald-700" : "text-red-700"}`}>{change > 0 ? "+" : ""}{num(change)}</span>}</td>
           <td className="text-right tabular-nums">{num(r.impressions)}</td>
           <td className="text-right tabular-nums">{r.position ? r.position.toFixed(1) : "–"}</td>

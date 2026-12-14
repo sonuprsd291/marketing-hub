@@ -2195,3 +2195,13 @@ html{scrollbar-gutter:stable}
 .conn-switch #accounts>h2{margin-top:0}
 .conn-tile[aria-current]{border-color:var(--c-blue);box-shadow:0 0 0 3px var(--c-blue-soft)}
 @media(min-width:1024px){.section-chips{display:none}}
+/* All pages list (pages-list.tsx): on phones one card per page, numbers in one labelled line */
+.pages-list .pl-meta{display:none}
+@media(max-width:639px){
+  .pages-list .pl-meta{display:block;margin-top:2px;font-size:12px;color:var(--muted)}
+  .pages-list .table-stack tbody td:first-child{flex-basis:100%;max-width:none}
+  .pages-list .table-stack tbody td:is(:nth-child(2),:nth-child(3),:nth-child(4)){display:none}
+  .pages-list .table-stack tbody td:nth-child(5){order:2}
+  .pages-list .table-stack tbody td:nth-child(6){order:3}
+  .pages-list .table-stack tbody td:nth-child(7){order:4;margin-left:auto}
+}

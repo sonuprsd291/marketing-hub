@@ -24,11 +24,12 @@ export async function PageWorkbench({ c, page, here, evidence }: { c: Client; pa
   const checks = snippetChecks(page, crawl);
   const ctr = ctrCheck(evidence ?? (w.stats ? { clicks: w.stats.clicks, impressions: w.stats.impressions, position: w.stats.position } : null));
   const current: Record<string, string> = { title: crawl?.title ?? "", meta: crawl?.description ?? "", h1: crawl?.h1 ?? "", canonical: crawl?.canonical || page };
+  const known: Record<string, string> = { ...current, canonical: crawl?.canonical ?? "" }; // what the last page check saw (no made-up canonical)
   const hidden = <><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="url" value={page} /><input type="hidden" name="back" value={here} /></>;
   const draft = (field: "title" | "meta" | "h1" | "canonical") => <Can permission="edit_content"><details className="pw-draft">
     <summary>Draft a new {FIELDS[field].label.replace(/^Canonical URL$/, "canonical address")}</summary>
     <form action={proposeManualChange} className="mt-2 space-y-2">
-      {hidden}<input type="hidden" name="field" value={field} /><input type="hidden" name="reason" value="Page workbench" />
+      {hidden}<input type="hidden" name="field" value={field} /><input type="hidden" name="reason" value="Page workbench" />{known[field] ? <input type="hidden" name="current" value={known[field]} /> : null}
       {field === "meta" ? <textarea name="after" defaultValue={current[field]} maxLength={FIELDS[field].max} rows={3} className="input w-full text-sm" required /> : <input name="after" defaultValue={current[field]} maxLength={FIELDS[field].max} className="input w-full text-sm" required />}
       <div className="flex flex-wrap items-center gap-2"><SubmitButton className="btn btn-sm">Save as draft</SubmitButton>
         {(field === "title" || field === "meta") && <Link href={`/seo/ctr-rewriter?${new URLSearchParams({ client: c.id, page })}`} className="text-xs text-blue-700">Or get 3 AI options from your searches ↗</Link>}
