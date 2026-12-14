@@ -2218,3 +2218,7 @@ html{scrollbar-gutter:stable}
 .rank-group-only{margin-left:auto;font-size:13px;color:var(--c-blue,#2563eb)}
 .rank-group-only:hover{text-decoration:underline}
 @media(max-width:639px){.rank-group-head{padding:12px 14px}.rank-group-only{margin-left:16px}}
+.rank-layout{display:inline-flex;border:1px solid var(--line,#e2e8f0);border-radius:8px;overflow:hidden}
+.rank-layout a{padding:5px 12px;font-size:13px;color:var(--muted)}
+.rank-layout a+a{border-left:1px solid var(--line,#e2e8f0)}
+.rank-layout a[aria-current]{background:var(--c-blue-soft,#eff6ff);color:var(--c-blue,#2563eb);font-weight:600}
