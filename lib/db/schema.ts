@@ -176,6 +176,58 @@ export const gscMonthly = pgTable(
   (t) => [uniqueIndex("gsc_monthly_key").on(t.clientId, t.month, t.kind, t.key), index("gsc_monthly_client_month").on(t.clientId, t.month)],
 );
 
+/**
+ * Full Search Console data, one row per day × query × page × country × device (country is ISO alpha-3, device DESKTOP/MOBILE/TABLET).
+ * page = "" rows are Google's own per-query figures (one impression per results page, position of the best page);
+ * page rows are counted per page, so a query shown with two pages counts twice there. Position is stored as a sum × impressions.
+ */
+export const gscFacts = pgTable(
+  "gsc_facts",
+  {
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    query: text("query").notNull(),
+    page: text("page").notNull().default(""),
+    country: text("country").notNull().default(""),
+    device: text("device").notNull().default(""),
+    clicks: integer("clicks").notNull().default(0),
+    impressions: integer("impressions").notNull().default(0),
+    positionSum: doublePrecision("position_sum").notNull().default(0),
+  },
+  (t) => [index("gsc_facts_client_date").on(t.clientId, t.date), index("gsc_facts_client_query").on(t.clientId, t.query), index("gsc_facts_client_page").on(t.clientId, t.page)],
+);
+
+/** Which days of full Search Console data are stored for a client (a day is loaded once Google marks it final). */
+export const gscFactDays = pgTable(
+  "gsc_fact_days",
+  {
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    queryRows: integer("query_rows").notNull().default(0),
+    pageRows: integer("page_rows").notNull().default(0),
+    /** Google stopped at its per-day row limit, so the long tail of that day is missing. */
+    capped: boolean("capped").notNull().default(false),
+    appearance: boolean("appearance").notNull().default(false),
+    loadedAt: timestamp("loaded_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.clientId, t.date] })],
+);
+
+/** Rich results and other search appearances (review stars, FAQ, video…) per day and page. */
+export const gscAppearance = pgTable(
+  "gsc_appearance",
+  {
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    appearance: text("appearance").notNull(),
+    page: text("page").notNull().default(""),
+    clicks: integer("clicks").notNull().default(0),
+    impressions: integer("impressions").notNull().default(0),
+    positionSum: doublePrecision("position_sum").notNull().default(0),
+  },
+  (t) => [index("gsc_appearance_client_date").on(t.clientId, t.date)],
+);
+
 export const pageStats = pgTable(
   "page_stats",
   {

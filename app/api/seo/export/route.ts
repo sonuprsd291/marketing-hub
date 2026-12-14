@@ -2,12 +2,15 @@ import { getSession } from "@/lib/auth";
 import { findClient } from "@/lib/queries";
 import { selectedRange } from "@/lib/date-range";
 import { seoInsights, competitorInsights } from "@/lib/seo-insights";
+import { exploreGsc, competingSearches, searchAppearances, storeStatus } from "@/lib/gsc-store";
+import { explorerParams, shiftDay, appearanceName, GSC_STORE } from "@/lib/gsc-store-math";
 import { toCsv, intentOf, isBranded, keywordMovers, topPages, cannibalization } from "@/lib/seo-insights-math";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
-const TYPES = ["queries", "pages", "cannibalization", "movers-improved", "movers-declined", "movers-gained", "movers-lost", "competitors"] as const;
+const TYPES = ["queries", "pages", "cannibalization", "movers-improved", "movers-declined", "movers-gained", "movers-lost", "competitors", "search-data", "competing", "appearance"] as const;
+const STORE_TYPES = ["search-data", "competing", "appearance"];
 type ExportType = (typeof TYPES)[number];
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "client";
 
@@ -22,7 +25,35 @@ export async function GET(req: Request) {
   const { current, previous } = selectedRange(params);
   let head: string[], rows: (string | number | null)[][];
   try {
-    if (type === "competitors") {
+    if (STORE_TYPES.includes(type)) {
+      // Full stored Search Console data (SEO → Search data): every row, no cap, for the dates and filters on screen.
+      const p = explorerParams(params), st = await storeStatus(client.id);
+      const end = p.end ?? st.last ?? shiftDay(new Date().toISOString().slice(0, 10), -3), start = p.start ?? shiftDay(end, -27);
+      current.start = start; current.end = end;
+      if (type === "appearance") {
+        head = ["Search appearance", "Code", "Page", "Clicks", "Impressions", "CTR %", "Position"];
+        rows = (await searchAppearances(client, { start, end, pagesPerType: 100000 })).flatMap((t) => [
+          [t.name, t.code, "(all pages)", t.total?.clicks ?? 0, t.total?.impressions ?? 0, t.total?.ctr ?? 0, t.total?.position ?? null],
+          ...t.pages.map((pg) => [appearanceName(t.code), t.code, pg.page, pg.clicks, pg.impressions, pg.ctr, pg.position]),
+        ]);
+      } else if (type === "competing") {
+        const d = await competingSearches(client, { start, end, query: p.q || undefined, limit: GSC_STORE.maxLimit * 40 });
+        head = ["Search term", "Action", "Why", "Total impressions", "Page", "Share of impressions %", "Position", "Clicks", "Impressions"];
+        rows = d.searches.flatMap((x) => x.pages.map((pg) => [x.query, x.action, [...x.harm, x.reason].join(" "), x.impressions, pg.page, Math.round(pg.share * 100), pg.position, pg.clicks, pg.impressions]));
+      } else {
+        const LABEL = { query: "Search term", page: "Page", date: "Date", country: "Country", device: "Device" } as const;
+        head = [...p.groupBy.map((g) => LABEL[g]), "Clicks", "Impressions", "CTR %", "Position", ...(p.compare ? ["Previous clicks", "Previous impressions", "Previous position"] : []), ...(p.keywords.length ? ["Found"] : [])];
+        rows = [];
+        for (let offset = 0; offset < 200000; offset += GSC_STORE.maxLimit) {
+          const d = await exploreGsc(client, { start, end, groupBy: p.groupBy, queries: p.keywords.length ? p.keywords : undefined, queryContains: p.q || undefined, pageContains: p.page || undefined, country: p.country, device: p.device, appearance: p.appearance || undefined, sort: p.sort, limit: GSC_STORE.maxLimit, offset, compare: p.compare });
+          rows.push(...d.rows.map((r) => {
+            const prev = "previous" in r ? r.previous : null, found = "found" in r ? r.found : true;
+            return [...p.groupBy.map((g) => r[g] ?? ""), r.clicks, r.impressions, r.ctr, r.position, ...(p.compare ? [prev?.clicks ?? null, prev?.impressions ?? null, prev?.position ?? null] : []), ...(p.keywords.length ? [found ? "yes" : "no impressions"] : [])];
+          }));
+          if (offset + GSC_STORE.maxLimit >= d.total) break;
+        }
+      }
+    } else if (type === "competitors") {
       const d = await competitorInsights(client);
       head = ["Keyword", "Searches per month", "Position", "Domain", "URL"];
       rows = d.snapshot.flatMap((k) => k.results.map((r) => [k.keyword, k.searches, r.position, r.domain, r.url ?? null]));

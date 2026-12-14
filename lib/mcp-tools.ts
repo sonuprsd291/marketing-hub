@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, gte, inArray, lte, sql, asc } from "drizzle-orm";
 import { db, indexStatus, sitemapFiles, clients, siteConnections, metricsDaily, keywordStats, pageStats, campaignStats, alerts, seoChanges, adChanges, socialPosts, contentIdeas, rankKeywords, rankHistory, socialMedia, type Client } from "./db";
 import { servicesOf } from "./client-services";
+import { countryCode, deviceCode } from "./gsc-store-math";
 import { volumesFor, livePositions } from "./keyword-data";
 import { seoInsights, competitorInsights } from "./seo-insights";
 import { REASONS, summarize, sitemapProblems, type Reason } from "./index-coverage-math";
@@ -109,7 +110,33 @@ export async function performance(c: Client, a: { days?: number; start?: string;
 }
 
 /** Search Console queries and pages (last 28 days, with the previous 28) plus easy wins. */
-export async function seo(c: Client, limit = 25) {
+/** Search performance for any range, country and device, from the full store; falls back to the 28-day snapshot while it loads. */
+export async function seo(c: Client, a: StoreArgs & { limit?: number; offset?: number } = {}) {
+  const limit = Math.min(Math.max(a.limit ?? 25, 1), 1000), offset = Math.max(0, a.offset ?? 0);
+  const { storeStatus, exploreGsc } = await import("./gsc-store");
+  const st = c.gscSiteUrl ? await storeStatus(c.id) : null;
+  if (st?.days) {
+    const r = await storeRange(c, a), f = storeFilters(a);
+    const base = { start: r.start, end: r.end, ...f, compare: true };
+    const [qs, ps] = await Promise.all([
+      exploreGsc(c, { ...base, groupBy: ["query"], sort: "impressions", limit: 5000 }),
+      exploreGsc(c, { ...base, groupBy: ["page"], sort: "clicks", limit, offset }),
+    ]);
+    const q = qs.rows.map((x) => ({ query: x.query!, clicks: x.clicks, prevClicks: x.previous?.clicks ?? 0, impressions: x.impressions, ctrPct: x.ctr, position: x.position ?? 0, prevPosition: x.previous?.position ?? null }));
+    const byClicks = [...q].sort((x, y) => y.clicks - x.clicks || y.impressions - x.impressions);
+    return {
+      client: c.name, window: `Search Console ${r.start} to ${r.end} vs the ${r.days} days before${f.country ? `, country ${f.country.toUpperCase()}` : ""}${f.device ? `, ${f.device.toLowerCase()}` : ""}`,
+      totals: { searches: qs.total, pages: ps.total }, coverage: qs.coverage, storeNote: storeNote(r.store),
+      topQueries: byClicks.slice(offset, offset + limit), nextOffset: offset + limit < byClicks.length ? offset + limit : null,
+      nearPageOne: q.filter((x) => x.position >= 8 && x.position <= 20 && x.impressions >= 30).sort((x, y) => y.impressions - x.impressions).slice(0, Math.max(15, limit)),
+      lowCtr: q.filter((x) => x.position <= 10 && x.impressions >= 100 && x.ctrPct < 2).sort((x, y) => y.impressions - x.impressions).slice(0, Math.max(10, limit)),
+      gaining: q.filter((x) => x.clicks >= 5 && x.clicks >= 1.5 * Math.max(1, x.prevClicks)).sort((x, y) => (y.clicks - y.prevClicks) - (x.clicks - x.prevClicks)).slice(0, Math.max(10, limit)),
+      losing: q.filter((x) => x.prevClicks >= 10 && x.clicks <= 0.6 * x.prevClicks).sort((x, y) => (y.prevClicks - y.clicks) - (x.prevClicks - x.clicks)).slice(0, Math.max(10, limit)),
+      topPages: ps.rows.map((x) => ({ page: x.page, clicks: x.clicks, prevClicks: x.previous?.clicks ?? 0, impressions: x.impressions, ctrPct: x.ctr, position: x.position })),
+      note: "For every search with its page use seo_search_data (bulk keyword lookup, any grouping, CSV); for pages competing for a search use seo_competing_pages.",
+    };
+  }
+  if (a.start || a.country || a.device) throw new ToolError(`Full Search Console data for ${c.name} is still loading, so custom ranges, countries and devices are not available yet. Leave them out for the 28-day snapshot, or try again in about 15 minutes.`);
   const [q, p] = await Promise.all([
     db.select().from(keywordStats).where(eq(keywordStats.clientId, c.id)).orderBy(desc(keywordStats.clicks)).limit(400),
     db.select().from(pageStats).where(eq(pageStats.clientId, c.id)).orderBy(desc(pageStats.clicks)).limit(200),
@@ -388,4 +415,66 @@ export async function seoCompetitorsTool(c: Client) {
     competitors: d.competitors.slice(0, 15),
     keywordGap: d.gap.slice(0, 25),
   };
+}
+
+// ─── Full Search Console store (16 months, query × page × country × device) ──
+type StoreArgs = { days?: number; start?: string; end?: string; country?: string; device?: string };
+/** Range for stored data: explicit dates, or the last N days ending on the newest stored day (Google's data lags ~3 days). */
+async function storeRange(c: Client, a: StoreArgs) {
+  const { storeStatus } = await import("./gsc-store");
+  if (!c.gscSiteUrl) throw new ToolError(`${c.name} has no Search Console property connected (Client setup).`);
+  const st = await storeStatus(c.id);
+  if (!st.days) throw new ToolError(`Full Search Console data for ${c.name} is still loading (it starts with the next sync). Try again in about 15 minutes.`);
+  if (a.start && a.end) return { ...range(a), store: st };
+  const days = Math.min(Math.max(Math.round(a.days ?? 28), 1), 486), end = st.last!;
+  const start = day(new Date(Date.parse(end) - (days - 1) * 86400000));
+  return { ...range({ start, end }), store: st };
+}
+function storeFilters(a: StoreArgs) {
+  const country = a.country ? countryCode(a.country) : null, device = a.device ? deviceCode(a.device) : null;
+  if (a.country && !country) throw new ToolError(`Unknown country “${a.country}”. Use an ISO code such as IND, USA or ARE.`);
+  if (a.device && !device) throw new ToolError(`Unknown device “${a.device}”. Use DESKTOP, MOBILE or TABLET.`);
+  return { country, device };
+}
+const storeNote = (st: { days: number; first: string | null; last: string | null; capped: number; complete: boolean }) =>
+  `Stored: ${st.days} days (${st.first} to ${st.last})${st.complete ? "" : ", older days still loading"}${st.capped ? `; ${st.capped} day(s) hit Google's daily row limit, so their long tail is cut` : ""}.`;
+
+export type SearchDataArgs = StoreArgs & {
+  groupBy?: ("query" | "page" | "date" | "country" | "device")[]; keywords?: string[]; queryContains?: string; page?: string; pageContains?: string; appearance?: string;
+  minImpressions?: number; sort?: "clicks" | "impressions" | "ctr" | "position"; order?: "asc" | "desc"; limit?: number; offset?: number; compare?: boolean; format?: "json" | "csv";
+};
+/** Any slice of the stored Search Console data, including a bulk keyword lookup. */
+export async function searchData(c: Client, a: SearchDataArgs) {
+  const { exploreGsc } = await import("./gsc-store");
+  const { keywordList } = await import("./gsc-store-math");
+  const r = await storeRange(c, a), f = storeFilters(a);
+  const keywords = a.keywords?.length ? keywordList(a.keywords) : undefined;
+  const groupBy = a.groupBy?.length ? [...new Set(a.groupBy)] : keywords ? ["query" as const, "page" as const] : ["query" as const];
+  const out = await exploreGsc(c, { start: r.start, end: r.end, groupBy, queries: keywords, queryContains: a.queryContains, page: a.page, pageContains: a.pageContains, appearance: a.appearance, ...f, minImpressions: a.minImpressions, sort: a.sort, order: a.order, limit: a.limit ?? 500, offset: a.offset, compare: a.compare });
+  const more = out.offset + out.rows.filter((x) => (x as { found?: boolean }).found !== false).length < out.total;
+  const base = { client: c.name, ...out, filters: { country: f.country, device: f.device, appearance: a.appearance ?? null }, nextOffset: more ? out.offset + out.limit : null, storeNote: storeNote(r.store) };
+  if (a.format !== "csv") return base;
+  const { exportCsv } = await import("./channel-navigation");
+  const cols = [...groupBy, "clicks", "impressions", "ctr", "position", ...(a.compare ? ["prevClicks", "prevImpressions", "prevPosition"] : [])];
+  const csv = exportCsv([cols, ...out.rows.map((row) => {
+    const x = row as Record<string, unknown> & { previous?: { clicks: number; impressions: number; position: number | null } | null };
+    return cols.map((k) => k === "prevClicks" ? x.previous?.clicks ?? "" : k === "prevImpressions" ? x.previous?.impressions ?? "" : k === "prevPosition" ? x.previous?.position ?? "" : (x[k] ?? "") as string | number);
+  })]);
+  return { ...base, rows: undefined, csv };
+}
+
+/** Searches where two or more of the client's pages got impressions. */
+export async function competingPagesTool(c: Client, a: StoreArgs & { query?: string; pageContains?: string; minPageImpressions?: number; limit?: number; offset?: number }) {
+  const { competingSearches } = await import("./gsc-store");
+  const r = await storeRange(c, a);
+  const out = await competingSearches(c, { start: r.start, end: r.end, query: a.query, pageContains: a.pageContains, minPageImpressions: a.minPageImpressions, limit: a.limit ?? 200, offset: a.offset });
+  return { client: c.name, range: { start: r.start, end: r.end }, note: "Every search where 2+ pages got impressions. action: fine = Google has a clear favourite; merge/sharpen = the overlap costs clicks; minor = too small to matter yet.", ...out, nextOffset: out.offset + out.searches.length < out.total ? out.offset + out.limit : null, storeNote: storeNote(r.store) };
+}
+
+/** Rich results and other search appearances (review stars, FAQ, video…) and the pages that earned them. */
+export async function searchAppearanceTool(c: Client, a: StoreArgs) {
+  const { searchAppearances } = await import("./gsc-store");
+  const r = await storeRange(c, a);
+  const types = await searchAppearances(c, { start: r.start, end: r.end });
+  return { client: c.name, range: { start: r.start, end: r.end }, appearances: types, note: types.length ? "total = Google's figures for that appearance; pages = pages that showed with it." : "No rich results or special appearances in this range.", storeNote: storeNote(r.store) };
 }

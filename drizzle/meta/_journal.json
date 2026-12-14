@@ -309,6 +309,13 @@
       "when": 1797164231673,
       "tag": "0043_third_patriot",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797226373832,
+      "tag": "0044_tranquil_black_panther",
+      "breakpoints": true
     }
   ]
 }

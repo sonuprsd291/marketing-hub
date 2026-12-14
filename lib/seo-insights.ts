@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db, rankKeywords, serpResults, keywordVolumes, type Client } from "./db";
 import { gscQuery } from "./integrations/google";
+import { pageThrough } from "./gsc-sync-math";
 import { memoAssets } from "./asset-memo";
 import { volumesFor } from "./keyword-data";
 import { normKeyword } from "./rank-math";
@@ -19,7 +20,7 @@ const dim = (rows: Gsc[]): DimRow[] => rows.map((r) => ({ key: r.keys[0], clicks
 export async function insightRows(client: Pick<Client, "gscSiteUrl">, cur: Range, prev: Range) {
   const site = client.gscSiteUrl!;
   return memoAssets(`seo-insights:${site}:${cur.start}:${cur.end}:${prev.start}:${prev.end}`, async () => {
-    const q = (range: Range, dimensions: string[]) => gscQuery(site, { startDate: range.start, endDate: range.end, dimensions, rowLimit: 25000 });
+    const q = (range: Range, dimensions: string[]) => pageThrough((startRow, rowLimit) => gscQuery(site, { startDate: range.start, endDate: range.end, dimensions, rowLimit, startRow }), 200000);
     const [queries, prevQueries, pages, prevPages, pq, prevPq, devices, prevDevices, countries, prevCountries] = await Promise.all([
       q(cur, ["query"]), q(prev, ["query"]), q(cur, ["page"]), q(prev, ["page"]), q(cur, ["query", "page"]), q(prev, ["query", "page"]),
       q(cur, ["device"]), q(prev, ["device"]), q(cur, ["country"]), q(prev, ["country"]),
