@@ -71,3 +71,39 @@ test("ideas, indexing and the weekly article", () => {
   assert.deepEqual(blog.map((i) => [i.kind, i.actionLabel]), [["article", "Write it"]], "a blog idea replaces the generic weekly-article reminder");
   assert.equal(buildQueue(base).length, 0, "nothing to do when everything is fine");
 });
+
+test("ideas are listed under the tool the AI named for them", () => {
+  const idea = (id, tool, o = {}) => ({ id, type: "channel_opportunity", title: `Idea ${id}`, brief: null, page: "https://shop.in/p", tool, ...o });
+  const q = buildQueue({ ...base, ideas: [idea("c", "ctr"), idea("r", "refresh", { page: "/r" }), idea("a", "article", { page: null }), idea("t", "technical", { page: "/t" }), idea("l", "links", { page: null })] });
+  const by = Object.fromEntries(q.map((i) => [i.ideaId, [i.kind, i.tool.label]]));
+  assert.deepEqual(by, { c: ["title", "Titles & descriptions"], r: ["content", "Pages to refresh"], a: ["article", "New articles"], t: ["problem", "Site problems"], l: ["content", "Internal links"] });
+  assert.equal(q.find((i) => i.ideaId === "a").actionLabel, "Write it");
+  const rewrite = buildQueue({ ...base, ideas: [{ id: "w", type: "ctr_rewrite", title: "New title", brief: null, page: "/w" }] });
+  assert.equal(rewrite[0].kind, "title", "CTR automation rewrites are title work too");
+});
+
+test("vague ideas and Google Business drafts stay out of the to-do list", () => {
+  const q = buildQueue({ ...base, ideas: [
+    { id: "v1", type: "channel_opportunity", title: "Improve low CTR pages", brief: null, page: null, tool: "ctr" },
+    { id: "v2", type: "channel_opportunity", title: "Optimise underperforming pages", brief: null, page: null, tool: "refresh" },
+    { id: "g", type: "gmb_draft", title: "Google Business post draft", brief: "**Post 1**", page: null },
+  ] });
+  assert.equal(q.length, 0);
+});
+
+test("an idea for a page already listed for the same job is merged", () => {
+  const weak = page("/w", { impressions: 2000, ctr: 1, position: 3 });
+  const q = buildQueue({ ...base, pages: [weak], ideas: [{ id: "x", type: "channel_opportunity", title: "Rewrite /w title", brief: null, page: "/w", tool: "ctr" }] });
+  assert.equal(q.length, 1);
+  assert.deepEqual(q[0].action, { type: "work-idea", ideaId: "x" });
+  const twice = buildQueue({ ...base, ideas: ["a", "b"].map((id) => ({ id, type: "channel_opportunity", title: id, brief: null, page: "/p", tool: "refresh" })) });
+  assert.equal(twice.length, 1, "two ideas for the same page and job are listed once");
+});
+
+test("the SEO idea tab is gone; ideas that fit no tool show under All", async () => {
+  const { QUEUE_TABS, ideaArea } = await import("../lib/seo-queue-rules.ts");
+  assert.ok(!QUEUE_TABS.includes("idea"));
+  assert.ok(QUEUE_TABS.includes("target"), "the target keyword tab stays");
+  assert.equal(ideaArea({ type: "channel_opportunity", tool: null }), "other");
+  assert.equal(ideaArea({ type: "gmb_draft" }), null);
+});

@@ -8,7 +8,8 @@ import { pageLevel, targetWeight, TARGET_LABEL, type TargetKeyword, type TargetL
 
 export type PageStat = { page: string; clicks: number; impressions: number; ctr: number; position: number; prevClicks: number };
 export type QueueIssue = { id: string; url: string; kind: string; source: string; severity: string; title: string; proposable: boolean };
-export type QueueIdea = { id: string; type: string; title: string; brief: string | null; page: string | null };
+export type QueueIdea = { id: string; type: string; title: string; brief: string | null; page: string | null; tool?: string | null };
+export type IdeaArea = "title" | "content" | "article" | "problem" | "other";
 /** Work already started for a page: a website change waiting, approved or going live, or an idea someone is working on. */
 export type Busy = { page: string; area: "title" | "content" | "problem" };
 
@@ -29,6 +30,24 @@ export type QueueItem = {
 };
 
 export const KIND_LABEL: Record<QueueKind, string> = { target: "Target keyword", problem: "Site problem", title: "Title & description", content: "Improve page", article: "New article", index: "Indexing", idea: "SEO idea" };
+/** Filter tabs. Ideas that fit no tool have no tab of their own; they show under All. */
+export const QUEUE_TABS: QueueKind[] = ["target", "problem", "title", "content", "article", "index"];
+
+/**
+ * Where an idea belongs, from its type or the tool the AI named for it.
+ * null = not SEO to-do work (Google Business drafts are reviewed with Google Business Profile).
+ */
+export function ideaArea(idea: Pick<QueueIdea, "type" | "tool">): IdeaArea | null {
+  if (idea.type === "gmb_draft") return null;
+  if (idea.type === "ctr_fix" || idea.type === "ctr_rewrite" || idea.tool === "ctr") return "title";
+  if (idea.type === "refresh" || idea.tool === "refresh" || idea.tool === "links") return "content";
+  if (idea.type === "blog" || idea.tool === "article") return "article";
+  if (idea.tool === "technical") return "problem";
+  return "other";
+}
+
+/** Title rewrites and page improvements need a page; without one the idea can't be acted on, so it stays in Search ideas only. */
+const needsPage = (area: IdeaArea, tool?: string | null) => area === "title" || (area === "content" && tool !== "links");
 
 /** Same page whatever the form: https://a.com/x/ and /x match. */
 export function pagePath(url: string | null | undefined): string {
@@ -86,11 +105,11 @@ export function buildQueue(input: {
   }
 
   // 2. Weak titles: seen in Google but rarely clicked for their position.
-  const ideaFor = (page: string | null, types: string[]) => input.ideas.find((i) => types.includes(i.type) && i.page && pagePath(i.page) === pagePath(page));
+  const ideaFor = (page: string | null, area: IdeaArea) => input.ideas.find((i) => ideaArea(i) === area && i.page && pagePath(i.page) === pagePath(page));
   for (const p of input.pages) {
     if (!seoChecks.ctr(p, input.ctrCurve) || isBusy(p.page, "title") || taken.has(`${pagePath(p.page)}|title`)) continue;
     const exp = benchmarkCtr(p.position, input.ctrCurve), gain = (p.impressions * Math.max(0, exp - p.ctr)) / 100;
-    const idea = ideaFor(p.page, ["ctr_fix"]);
+    const idea = ideaFor(p.page, "title");
     taken.add(`${pagePath(p.page)}|title`);
     items.push({
       key: `title:${pagePath(p.page)}`, clientId, kind: "title", page: p.page,
@@ -108,7 +127,7 @@ export function buildQueue(input: {
     const falling = seoChecks.declining(p), near = !falling && p.position >= 8 && p.position <= 20 && p.impressions >= 200;
     if (!falling && !near) continue;
     const gain = falling ? p.prevClicks - p.clicks : p.impressions * 0.04;
-    const idea = ideaFor(p.page, ["refresh"]);
+    const idea = ideaFor(p.page, "content");
     taken.add(`${pagePath(p.page)}|content`);
     items.push({
       key: `content:${pagePath(p.page)}`, clientId, kind: "content", page: p.page,
@@ -116,22 +135,30 @@ export function buildQueue(input: {
       why: falling ? `Clicks fell from ${p.prevClicks} to ${p.clicks} compared with the month before.` : `Average position ${p.position.toFixed(1)} with ${p.impressions.toLocaleString("en-IN")} impressions. A stronger page could reach the top 5.`,
       gain, estimate: false, priority: priorityOf(gain), // ranks the list only: a fixed CTR curve cannot predict real extra clicks
       action: idea ? { type: "work-idea", ideaId: idea.id } : { type: "link", href: pageHref(p.page) },
-      actionLabel: "Improve this page", tool: { label: "Improve pages", href: q("/seo/content-refresh") }, ideaId: idea?.id,
+      actionLabel: "Improve this page", tool: { label: "Pages to refresh", href: q("/seo/content-refresh") }, ideaId: idea?.id,
     });
   }
 
-  // 4. SEO ideas not already covered above (topics, links, anything else the AI found).
+  // 4. SEO ideas not already covered above, each listed under the tool that does it.
+  const toolOf = (area: IdeaArea, tool?: string | null) =>
+    area === "title" ? { label: "Titles & descriptions", href: q("/seo/ctr-rewriter") }
+      : area === "content" ? (tool === "links" ? { label: "Internal links", href: q("/seo/internal-links") } : { label: "Pages to refresh", href: q("/seo/content-refresh") })
+        : area === "article" ? { label: "New articles", href: q("/seo/content") }
+          : area === "problem" ? { label: "Site problems", href: q("/seo/technical") }
+            : { label: "Search ideas", href: q("/seo/opportunities") };
   for (const idea of input.ideas) {
-    const area = idea.type === "ctr_fix" ? "title" : idea.type === "refresh" ? "content" : null;
-    if (area && idea.page && (taken.has(`${pagePath(idea.page)}|${area}`) || isBusy(idea.page, area))) continue;
-    const page = idea.page;
-    const gain = page ? Math.max(3, clicksOf(page) * 0.1) : idea.type === "blog" ? 8 : 4;
+    const area = ideaArea(idea);
+    if (!area || (needsPage(area, idea.tool) && !idea.page)) continue;
+    const page = idea.page, spot = area === "title" || area === "content" || area === "problem" ? area : null;
+    if (spot && page && (taken.has(`${pagePath(page)}|${spot}`) || isBusy(page, spot))) continue;
+    if (spot && page && idea.tool !== "links") taken.add(`${pagePath(page)}|${spot}`);
+    const gain = page ? Math.max(3, clicksOf(page) * 0.1) : area === "article" ? 8 : 4;
     items.push({
-      key: `idea:${idea.id}`, clientId, kind: idea.type === "blog" ? "article" : area === "title" ? "title" : area === "content" ? "content" : "idea", page,
+      key: `idea:${idea.id}`, clientId, kind: area === "other" ? "idea" : area, page,
       title: idea.title, why: (idea.brief ?? "Suggested by the AI from this client's search data.").split("\n")[0].slice(0, 220),
       gain, estimate: false, priority: priorityOf(gain),
-      action: { type: "work-idea", ideaId: idea.id }, actionLabel: idea.type === "blog" ? "Write it" : "Work on it",
-      tool: { label: "SEO ideas", href: q("/seo/opportunities") }, ideaId: idea.id,
+      action: { type: "work-idea", ideaId: idea.id }, actionLabel: area === "article" ? "Write it" : "Work on it",
+      tool: toolOf(area, idea.tool), ideaId: idea.id,
     });
   }
 
