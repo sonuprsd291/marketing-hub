@@ -8,6 +8,8 @@ import { organicDrop, shiftDays, weeksEnding, ORGANIC_DROP, type WeekTotals } fr
 import { searchUpdates } from "../search-updates";
 import { safeFetch } from "../safe-fetch";
 import { robotsOutage } from "../tech-rules";
+import { getLink } from "../client-integrations";
+import { gbpReviewFlow } from "../gbp";
 import { totalsFor, derived, type Totals } from "../metrics";
 import { money, pct, safeDiv } from "../format";
 
@@ -110,6 +112,10 @@ export async function evaluateAlerts(c: Client): Promise<NewAlert[]> {
   if (c.gscSiteUrl) {
     const drop = await organicDropAlert(c).catch(() => null);
     if (drop) out.push({ type: "seo_clicks_drop", severity: drop.severity, message: drop.message });
+  }
+  if ((await getLink(c.id, "gbp").catch(() => null))?.config.location) {
+    const flow = await gbpReviewFlow(c.id).catch(() => null);
+    if (flow?.status === "stalled") out.push({ type: "gbp_reviews_stalled", severity: "warning", message: `Google reviews: ${flow.message}` });
   }
   return out;
 }
