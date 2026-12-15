@@ -66,7 +66,7 @@ test("breadcrumbs use the same words as the menu", async () => {
   assert.equal(breadcrumbName("/ads/reports", "Ads / Ads report"), "Reports / Ads report");
   assert.equal(breadcrumbName("/tasks/report", null), "Reports / Work report");
   assert.equal(breadcrumbName("/ads/opportunities", "Ads / Ad ideas"), "Ideas / Ad ideas");
-  assert.equal(breadcrumbName("/results", null), "Results");
+  assert.equal(breadcrumbName("/results", null), "Leads & sales");
   assert.equal(breadcrumbName("/local", null), "Local / Google Business Profile");
   assert.equal(breadcrumbName("/ads/google", "Ads / Google Ads"), "Ads / Google Ads");
   assert.equal(breadcrumbName("/inbox", null), "Approvals");

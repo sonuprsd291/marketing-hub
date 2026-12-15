@@ -42,7 +42,7 @@ export const SEO_STAGES: SeoStage[] = [
 export type SearchGroupKey = "queue" | "keywords" | "pages" | "health" | "content" | "results";
 export type SearchGroup = { key: SearchGroupKey; label: string; text: string; tools: SeoTool[] };
 export const SEARCH_GROUPS: SearchGroup[] = [
-  { key: "queue", label: "Work queue", text: "Everything worth doing, biggest impact first. Each fix is drafted and waits for approval.", tools: [
+  { key: "queue", label: "To-do", text: "Everything worth doing, biggest impact first. Each fix is drafted and waits for approval.", tools: [
     { slug: "queue", label: "To-do list" },
     { slug: "approvals", label: "Waiting for approval", href: "/inbox?tab=website" },
   ] },
@@ -65,7 +65,7 @@ export const SEARCH_GROUPS: SearchGroup[] = [
     { slug: "technical", label: "Site problems" },
     { slug: "indexing", label: "Index coverage" },
   ] },
-  { key: "content", label: "Content", text: "New articles planned from real searches, drafted and sent for approval.", tools: [
+  { key: "content", label: "Articles", text: "New articles planned from real searches, drafted and sent for approval.", tools: [
     { slug: "content", label: "New articles", also: ["article-drafting"] },
   ] },
   { key: "results", label: "Results", text: "Clicks from Google, and what each change that went live achieved.", tools: [

@@ -48,8 +48,8 @@ export type ClientSection = { key: ClientSectionKey; label: string; href: string
 export function clientSections(clientId: string | null, offer: { seo: boolean; paid: boolean; social: boolean }, canManage: boolean): ClientSection[] {
   const list: (ClientSection | false)[] = [
     !!clientId && { key: "overview", label: "Overview", href: `/clients/${clientId}` },
-    !!clientId && { key: "results", label: "Results", href: "/results" },
-    offer.seo && { key: "seo", label: "Search", href: "/seo", channel: "seo" },
+    !!clientId && { key: "results", label: "Leads & sales", href: "/results" },
+    offer.seo && { key: "seo", label: "SEO", href: "/seo", channel: "seo" },
     offer.seo && { key: "local", label: "Local", href: "/local" },
     offer.paid && { key: "ads", label: "Ads", href: "/ads", channel: "paid" },
     offer.social && { key: "social", label: "Social", href: "/social", channel: "social" },
@@ -103,7 +103,7 @@ export function movedHref(to: string, sp: Record<string, string | string[] | und
 export const clientInitials = (name: string) => name.replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "•";
 
 /** The page name in the top bar. Same words as the menu, so people always know where they are. */
-const AREA_NAMES: Record<string, string> = { dashboard: "Today", inbox: "Approvals", approvals: "Approvals / Website changes", clients: "Clients", tasks: "Tasks", worklog: "Tasks / Done (work log)", results: "Results", local: "Local / Google Business Profile", ideas: "Ideas", vault: "Client logins", seo: "Search", ads: "Ads", social: "Social", content: "Content", reports: "Reports", alerts: "Today / Alerts", automation: "Settings / Automation", settings: "Settings" };
+const AREA_NAMES: Record<string, string> = { dashboard: "Today", inbox: "Approvals", approvals: "Approvals / Website changes", clients: "Clients", tasks: "Tasks", worklog: "Tasks / Done (work log)", results: "Leads & sales", local: "Local / Google Business Profile", ideas: "Ideas", vault: "Client logins", seo: "SEO", ads: "Ads", social: "Social", content: "Content", reports: "Reports", alerts: "Today / Alerts", automation: "Settings / Automation", settings: "Settings" };
 export function breadcrumbName(path: string, channelPage: string | null): string {
   if (path === "/settings/team") return "Settings / Team & roles";
   if (path === "/settings/automation") return "Settings / Schedules & run history";
