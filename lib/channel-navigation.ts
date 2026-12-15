@@ -1,14 +1,14 @@
 export type Channel = "seo" | "paid" | "social";
 export type ChannelItem = { slug: string; label: string; hidden?: boolean; match?: string[]; menu?: string; href?: string };
 export const CHANNELS: { key: Channel; label: string; root: string; description: string; items: ChannelItem[] }[] = [
-  { key:"seo", label:"Search", root:"/seo", description:"Google search: keywords, pages, site health, content and results.", items:[
+  { key:"seo", label:"SEO", root:"/seo", description:"Google search: keywords, pages, site health, content and results.", items:[
     // The menu groups Search by what you work on (lib/seo-workflow.ts SEARCH_GROUPS): each group opens its first page; its other pages are tabs on that group.
     {slug:"",label:"Overview"},
-    {slug:"queue",label:"To-do list",menu:"Work queue"},
+    {slug:"queue",label:"To-do list",menu:"To-do"},
     {slug:"rankings",label:"Rankings",menu:"Keywords",match:["keywords","insights","search-data","competitors"]},
     {slug:"pages",label:"All pages",menu:"Pages",match:["page-improve","content-refresh","ctr-rewriter","internal-links","missing-images","products"]},
     {slug:"technical",label:"Site problems",menu:"Site health",match:["indexing"]},
-    {slug:"content",label:"New articles",menu:"Content",match:["article-drafting"]},
+    {slug:"content",label:"New articles",menu:"Articles",match:["article-drafting"]},
     {slug:"performance",label:"Search performance",menu:"Results",match:["changes"]},
     {slug:"search-data",label:"Search terms",hidden:true},{slug:"insights",label:"Insights & competing pages",hidden:true},{slug:"keywords",label:"Keyword research",hidden:true},{slug:"competitors",label:"Competitors",hidden:true},{slug:"indexing",label:"Index coverage",hidden:true},
     {slug:"ctr-rewriter",label:"Titles & descriptions",hidden:true},{slug:"page-improve",label:"Page workbench",hidden:true},{slug:"content-refresh",label:"Pages to refresh",hidden:true},{slug:"internal-links",label:"Internal links",hidden:true},{slug:"missing-images",label:"Image alt text",hidden:true},{slug:"products",label:"Product pages",hidden:true},{slug:"opportunities",label:"Search ideas",hidden:true},

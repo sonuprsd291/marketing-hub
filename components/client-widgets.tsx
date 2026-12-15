@@ -25,7 +25,6 @@ import {
   NotebookPen,
   Settings,
   Loader2,
-  ChevronDown,
   Inbox,
   MoreHorizontal,
   Gauge,
@@ -34,7 +33,7 @@ import {
   Lightbulb,
   SlidersHorizontal,
 } from "lucide-react";
-import { CHANNELS, menuItems, activeMenuHref, itemHref, menuLabel } from "@/lib/channel-navigation";
+import { CHANNELS, menuItems, activeMenuHref, itemHref } from "@/lib/channel-navigation";
 import { AGENCY_SECTIONS, agencySectionOf, clientSections, clientSectionOf } from "@/lib/workspace-nav";
 import { channelOffered, type ServiceId } from "@/lib/client-services";
 import { cn } from "@/lib/format";
@@ -51,6 +50,8 @@ const MORE_NAV = [ { href: "/dashboard?tab=alerts", label: "Today · Alerts", ic
   { href: "/ideas", label: "Ideas", icon: Lightbulb },
 ];
 const CHANNEL_ICONS = { seo: Search, paid: Megaphone, social: CalendarDays };
+/** Agency pages you set up once and rarely visit: listed last, under their own label. */
+const SETUP_HREFS: string[] = ["/clients", "/settings"];
 const SECTION_ICONS = { overview: Gauge, results: TrendingUp, local: MapPin, ideas: Lightbulb, setup: SlidersHorizontal } as const;
 export const NAV = [...AGENCY_SECTIONS.map((s) => ({ href: s.href, label: s.label, icon: AGENCY_ICONS[s.href] })), ...MORE_NAV, { href: "/settings/team", label: "Settings · Team & roles", icon: Users }, ...CHANNELS.flatMap(channel=>channel.items.filter(item=>item.slug!=="opportunities").map(item=>({href:`${channel.root}${item.slug?`/${item.slug}`:""}`,label:`${channel.label} · ${item.label}`,icon:CHANNEL_ICONS[channel.key]}))), { href: "/seo/opportunities", label: "Ideas · Search ideas", icon: Lightbulb }, { href: "/ads/opportunities", label: "Ideas · Ad ideas", icon: Lightbulb }, { href: "/social/opportunities", label: "Ideas · Social ideas", icon: Lightbulb }];
 
@@ -65,13 +66,16 @@ export function SidebarNav({ counts, services, client }: { counts: Record<string
   return <nav aria-label="Main navigation" className="space-y-1 glide-menu">
     <Glide className="glide-side" selector=".nav-item[aria-current=page], .channel-submenu a[aria-current=page]" />
     <p className="nav-group-label">Agency</p>
-    {AGENCY_SECTIONS.map((s) => link(s.href, s.label, AGENCY_ICONS[s.href], agencyActive === s.href, s.href === "/dashboard" ? counts["/alerts"] ?? 0 : counts[s.href] ?? 0))}
+    {AGENCY_SECTIONS.filter((s) => !SETUP_HREFS.includes(s.href)).map((s) => link(s.href, s.label, AGENCY_ICONS[s.href], agencyActive === s.href, s.href === "/dashboard" ? counts["/alerts"] ?? 0 : counts[s.href] ?? 0))}
     <p className="nav-group-label" title={client?.name}>{client ? client.name : "All clients"}</p>
     {clientSections(client?.id ?? null, offer, canManage).map((sec) => {
       if (!sec.channel) return link(sec.href, sec.label, SECTION_ICONS[sec.key as keyof typeof SECTION_ICONS], sectionActive === sec.key, sec.key === "ideas" ? counts["/ideas"] ?? 0 : 0);
       const channel = CHANNELS.find((c) => c.key === sec.channel)!, active = sectionActive === sec.key, Icon = CHANNEL_ICONS[channel.key];
-      return <details key={`${channel.key}:${active}`} open={active || undefined} className={`channel-nav ${toneClass(channel.key)} ${active ? "channel-active" : ""}`}><summary><Icon size={16} /><span>{sec.label}</span><ChevronDown size={13} /></summary><div className="channel-submenu">{menuItems(channel).filter((item) => !services || channelOffered(services, channel.key, item.slug)).map((item) => { const key = `${channel.root}${item.slug ? `/${item.slug}` : ""}`, href = itemHref(channel.root, item); const n = counts[href] ?? 0; return <Link key={key} href={href} aria-current={active && activeMenuHref(channel.root, channel.items, pathname) === key ? "page" : undefined}><span className="submenu-dot" />{menuLabel(item)}{n > 0 && <span className="ml-auto rounded-full bg-amber-400 px-1.5 text-[10px] font-semibold text-slate-900">{n}</span>}</Link>; })}</div></details>;
+      // One link per channel: its pages are tabs at the top of the page, not a second menu here.
+      return link(sec.href, sec.label, Icon, active, menuItems(channel).reduce((n, item) => n + (counts[itemHref(channel.root, item)] ?? 0), 0));
     })}
+    <p className="nav-group-label">Agency setup</p>
+    {AGENCY_SECTIONS.filter((s) => SETUP_HREFS.includes(s.href)).map((s) => link(s.href, s.label, AGENCY_ICONS[s.href], agencyActive === s.href || (s.href === "/clients" && pathname === "/clients")))}
   </nav>;
 }
 
@@ -183,17 +187,18 @@ export function MobileTabBar({ counts, services, onMore, moreOpen }: { counts: R
   </nav>;
 }
 
-/** Phones and tablets: the current channel's pages as a scrollable row of tabs under the top bar. */
+/** Ads and Social: the channel's pages as one row of tabs at the top of the page (SEO has its own, SeoFlowBar). The only place these pages are listed. */
 export function ChannelTabs({ counts, services }: { counts: Record<string, number>; services?: ServiceId[] | null }) {
   const { pathname } = useNavLocation();
   const channel = CHANNELS.find((c) => pathname === c.root || pathname.startsWith(c.root + "/"));
   const ref = useRef<HTMLDivElement>(null);
   const activeHref = channel ? activeMenuHref(channel.root, channel.items, pathname) : null;
-  useEffect(() => { ref.current?.querySelector<HTMLElement>("[aria-current=page]")?.scrollIntoView({ inline: "center", block: "nearest" }); }, [activeHref]);
-  // SEO has its own step bar (SeoFlowBar) on every screen size.
-  if (!channel || channel.key === "seo") return null;
+  useEffect(() => { ref.current?.querySelector<HTMLElement>("[aria-current]")?.scrollIntoView({ inline: "center", block: "nearest" }); }, [activeHref]);
+  if (!channel || channel.key === "seo" || !activeHref) return null;
   const items = menuItems(channel).filter((i) => !services || channelOffered(services, channel.key, i.slug));
-  return <div ref={ref} className={`channel-tabs no-print ${toneClass(channel.key)}`} role="navigation" aria-label={`${channel.label} pages`}>
-    {items.map((i) => { const href = `${channel.root}${i.slug ? `/${i.slug}` : ""}`, n = counts[href] ?? 0; return <Link key={href} href={href} aria-current={activeHref === href ? "page" : undefined} className="channel-tab">{i.label}{n > 0 && <span className="channel-tab-badge">{n}</span>}</Link>; })}
+  return <div ref={ref} className="seo-flow no-print">
+    <nav aria-label={`${channel.label} pages`} className="seo-flow-steps"><ol className="is-groups">
+      {items.map((i) => { const href = itemHref(channel.root, i), n = counts[href] ?? 0; return <li key={href}><Link href={href} aria-current={activeHref === href ? "step" : undefined} className="seo-flow-step is-group">{i.label}{n > 0 && <span className="seo-flow-badge">{n}</span>}</Link></li>; })}
+    </ol></nav>
   </div>;
 }

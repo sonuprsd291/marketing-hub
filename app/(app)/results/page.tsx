@@ -14,8 +14,8 @@ import { prettyRange } from "@/lib/dates";
 export default async function ResultsPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const c = await findClient(await selectedClientId(sp));
-  const title = "Results", description = "Leads and sales, calls from Google, ad conversions and shopping clicks for one client.";
-  if (!c) return <><PageHeader title={title} description={description} /><ChooseClient path="/results" why="Results are shown for one client at a time." /></>;
+  const title = "Leads & sales", description = "Leads and sales, calls from Google, ad conversions and shopping clicks for one client.";
+  if (!c) return <><PageHeader title={title} description={description} /><ChooseClient path="/results" why="Leads and sales are shown for one client at a time." /></>;
   const { current, previous } = selectedRange(sp);
   const sv = servicesOf(c), offerAds = sv.includes("google_ads") || sv.includes("meta_ads");
   const hasAds = offerAds && Boolean((sv.includes("meta_ads") && c.metaAdAccountId) || (sv.includes("google_ads") && c.googleAdsCustomerId));
