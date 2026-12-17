@@ -1,6 +1,6 @@
 import "server-only";
-import { eq } from "drizzle-orm";
-import { db, socialPosts, contentIdeas, seoChanges, adChanges, rankKeywords } from "./db";
+import { eq, sql } from "drizzle-orm";
+import { db, clients, socialPosts, contentIdeas, seoChanges, adChanges, rankKeywords } from "./db";
 import { hasPermission, type Permission, type UserRole } from "./permissions";
 import { getWriteMode, hasWrite } from "./oauth";
 import { ToolError, resolveClient } from "./mcp-tools";
@@ -8,6 +8,7 @@ import { generateSocialIdeas, ideaToPost, SOCIAL_IDEA } from "./social-ideas";
 import { generateAdCopy } from "./jobs/content";
 import { approveChange, rejectChange, releaseChange } from "./onpage/changes";
 import { approveAdChange, rejectAdChange } from "./ad-actions";
+import { newClientValues, ClientInputError, type NewClientInput } from "./client-create-rules";
 
 /*
  * Changes through the Claude connector. Each call checks, at the moment it runs:
@@ -34,6 +35,26 @@ const istDate = (date?: string, time?: string) => {
   if (Number.isNaN(d.getTime())) throw new ToolError("Invalid date.");
   return d;
 };
+
+/** Adds a new client to the Hub. Automatic report sending and social publishing stay off; nothing is synced, sent or published. */
+export async function createClientTool(w: Who, a: NewClientInput) {
+  await allowChange(w, "drafts", "manage_clients");
+  let values;
+  try { values = newClientValues(a); } catch (e) { if (e instanceof ClientInputError) throw new ToolError(e.message); throw e; }
+  const same = await db.query.clients.findFirst({ where: sql`lower(trim(${clients.name})) = ${values.name.toLowerCase()}` });
+  if (same) throw new ToolError(`A client named “${same.name}” already exists${same.active ? "" : " (inactive)"}. Use a different name or edit it in the Hub.`);
+  const [row] = await db.insert(clients).values({ ...values, updatedAt: new Date() }).returning({ id: clients.id, name: clients.name });
+  const { recordSourceLink } = await import("./data-history");
+  await Promise.all(([["gsc", "gscSiteUrl"], ["ga4", "ga4PropertyId"], ["meta", "metaAdAccountId"], ["google_ads", "googleAdsCustomerId"], ["facebook", "facebookPageId"], ["instagram", "instagramAccountId"]] as const).map(([source, field]) => recordSourceLink(row.id, source, values[field], null)));
+  const { missingProfile } = await import("./business-profile");
+  const missing = missingProfile(values.businessProfile).map((f) => f.label);
+  const connected = (["gscSiteUrl", "ga4PropertyId", "metaAdAccountId", "googleAdsCustomerId", "facebookPageId", "instagramAccountId"] as const).filter((k) => values[k]);
+  return {
+    created: "client", id: row.id, name: row.name, businessType: values.businessType, services: values.services ?? "all", currency: values.currency, website: values.website,
+    accountsLinked: connected.length, profileStillMissing: missing,
+    note: `${connected.length ? "Data fills in with tonight's sync, or press Sync now on the client page." : "No accounts linked yet: add Search Console, GA4, Ads or social ids in the Hub (Clients → Edit)."} Automatic report sending and social publishing are off.${missing.length ? " Fill in the missing profile fields so AI drafts are accurate." : ""}`,
+  };
+}
 
 export async function createSocialPost(w: Who, a: { client: string; text: string; platforms?: ("facebook" | "instagram")[]; date?: string; time?: string }) {
   await allowChange(w, "drafts", "edit_content");

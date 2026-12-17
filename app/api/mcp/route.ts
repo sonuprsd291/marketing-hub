@@ -5,6 +5,7 @@ import { authenticate, baseUrl, getWriteMode, hasWrite, SCOPE, WRITE_SCOPE } fro
 import * as T from "@/lib/mcp-tools";
 import * as W from "@/lib/mcp-write";
 import * as K from "@/lib/mcp-tasks";
+import { PROFILE_KEYS } from "@/lib/client-create-rules";
 import { SERVICE_KEYS, PRIORITY_KEYS, RECURRENCE_KEYS, STATUS_KEYS } from "@/lib/task-rules";
 
 export const dynamic = "force-dynamic";
@@ -91,6 +92,26 @@ function server(who: W.Who, mode: "off" | "drafts" | "approve") {
   const APPLY = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true } as const;
   const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("YYYY-MM-DD (India time).");
   const time = z.string().regex(/^\d{2}:\d{2}$/).optional().describe("HH:MM 24h, India time. Default 19:00.");
+  const opt = (max: number, d: string) => z.string().max(max).optional().describe(d);
+  s.registerTool("create_client", { title: "Create client", description: "Adds a new client to the Hub with its business type, services, website, marketing profile and account ids (Search Console, GA4, Google/Meta Ads, Facebook, Instagram). Needs owner/admin. Automatic report sending and social publishing stay off; nothing is synced, sent or published. Confirm the details with the user first.", inputSchema: {
+    name: z.string().min(1).max(120).describe("Business name as the team calls it."),
+    client_group: opt(120, "Parent client when one client owns several businesses."),
+    website: opt(300, "Website, e.g. https://example.com."), website_type: z.enum(["custom", "wordpress", "woocommerce", "shopify", "hybrid"]).optional(),
+    sitemap_url: opt(2000, "Sitemap address(es) on the website, space or comma separated."), industry: opt(120, "e.g. Packaging, Dental clinic."),
+    business_type: z.enum(["ecommerce", "lead_gen", "local_service", "b2b"]).optional().describe("Default lead_gen."),
+    services: z.array(z.enum(["seo", "google_ads", "meta_ads", "social"])).max(4).optional().describe("Services the agency provides. Default all."),
+    currency: z.string().regex(/^[A-Za-z]{3}$/).optional().describe("Three-letter code. Default INR."),
+    contact_name: opt(120, "Client-side contact for reports."), report_emails: z.array(z.string().max(200)).max(10).optional().describe("Who receives client reports (sent only after approval)."),
+    report_sections: z.array(z.enum(["ecommerce", "paid_ads", "seo", "analytics", "social", "alerts"])).max(6).optional().describe("Default depends on business type."),
+    report_cadence: z.enum(["weekly", "monthly", "both", "manual"]).optional().describe("Default both."),
+    brand_voice: opt(2000, "How the brand sounds."), goals: opt(2000, "Marketing goals."),
+    profile: z.object(Object.fromEntries(PROFILE_KEYS.map((k) => [k, z.string().max(1200).optional()])) as Record<(typeof PROFILE_KEYS)[number], z.ZodOptional<z.ZodString>>).partial().optional().describe("Marketing profile the AI reads before writing: offerings (what they sell), audience, markets, differentiators, painPoints, keyFacts, compliance, pricing, conversion, keywords, competitors, languages. Only real facts from the user."),
+    brand_terms: z.array(z.string().min(1).max(60)).max(50).optional().describe("Words that mean this brand in searches (abbreviations, misspellings)."),
+    gsc_site_url: opt(300, "Search Console property: sc-domain:example.com or https://example.com/."), ga4_property_id: opt(40, "GA4 property id (number)."),
+    meta_ad_account_id: opt(40, "Meta ad account id (with or without act_)."), google_ads_customer_id: opt(20, "Google Ads customer id, e.g. 123-456-7890."),
+    facebook_page_id: opt(40, "Facebook page id (number)."), instagram_account_id: opt(40, "Instagram business account id (number)."),
+    monthly_budget: z.number().min(0).optional().describe("Monthly ad budget in the client's currency (alerts when spend runs ahead)."), cpl_max: z.number().min(0).optional().describe("Highest acceptable cost per lead (alerts above it)."),
+  }, annotations: DRAFT }, (a) => run(() => W.createClientTool(who, a)));
   s.registerTool("create_social_post", { title: "Create social post draft", description: "Creates a draft Facebook/Instagram post in the Hub calendar. It is not published: it waits for approval.", inputSchema: { client: clientArg, text: z.string().min(1).max(2200).describe("Full caption including hashtags."), platforms: z.array(z.enum(["facebook", "instagram"])).optional(), date, time }, annotations: DRAFT }, (a) => run(() => W.createSocialPost(who, a)));
   s.registerTool("find_social_ideas", { title: "Find social ideas", description: "Runs the Hub’s idea finder (own best posts, competitors, trends, festivals, news) and saves new scored ideas. Takes about a minute.", inputSchema: { client: clientArg, focus: z.string().max(1000).optional(), count: z.number().int().min(3).max(10).optional() }, annotations: DRAFT }, (a) => run(() => W.findSocialIdeas(who, a)));
   s.registerTool("add_idea_to_calendar", { title: "Add idea to calendar", description: "Turns a social idea (id from the ideas tool) into a draft post on its suggested date.", inputSchema: { idea_id: z.string() }, annotations: DRAFT }, (a) => run(() => W.addIdeaToCalendar(who, a)));
