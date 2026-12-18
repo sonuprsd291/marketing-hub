@@ -34,7 +34,7 @@ export async function saveAiProvider(fd:FormData){
   const apiKey=field(fd,"apiKey")||existing?.apiKey||"";
   const on=existing?fd.get("enabled")==="on":true;
   if(on&&!apiKey&&!isLocalUrl(baseUrl))throw new Error("Enter this provider's API key.");
-  const tier=field(fd,"tier")==="paid"?"paid":"free";
+  const t=field(fd,"tier"),tier:AiProvider["tier"]=t==="paid"||t==="free"?t:existing?.tier??d.tier;
   const priority=Math.min(99,Math.max(1,Math.round(Number(field(fd,"priority")||existing?.priority||providers.length+1))||1));
   const label=(field(fd,"label")||d.label).slice(0,40);
   const num=(k:string,old?:number)=>{const v=field(fd,k);if(v==="")return fd.has(k)?undefined:old;const n=Number(v);if(!Number.isFinite(n)||n<0||n>100000)throw new Error("Prices and caps must be positive numbers.");return n;};

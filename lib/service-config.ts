@@ -6,7 +6,7 @@ export type AiConfig = { enabled: boolean; apiKey: string; baseUrl: string; mode
 export type EmailConfig = { enabled: boolean; host: string; port: number; user: string; password: string; from: string };
 
 export type BingConfig = { apiKey: string };
-export type AiPreset = "gemini" | "groq" | "openrouter" | "openai" | "ollama" | "custom";
+export type AiPreset = "gemini" | "groq" | "openrouter" | "openai" | "anthropic" | "ollama" | "custom";
 export type AiProvider = {
   id: string; label: string; preset: AiPreset; tier: "free" | "paid"; priority: number; enabled: boolean; apiKey: string; baseUrl: string; model: string;
   /** US dollars per 1 million input / output tokens, for the cost estimate (paid providers). */
@@ -22,6 +22,7 @@ export const AI_PRESETS: Record<AiPreset, { label: string; baseUrl: string; mode
   groq: { label: "Groq", baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", tier: "free" },
   openrouter: { label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "meta-llama/llama-3.3-70b-instruct:free", tier: "free" },
   openai: { label: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", tier: "paid" },
+  anthropic: { label: "Claude (Anthropic)", baseUrl: "https://api.anthropic.com", model: "claude-opus-5-5", tier: "paid" },
   ollama: { label: "Local Ollama", baseUrl: "http://127.0.0.1:11434/v1", model: "gemma3:4b", tier: "free" },
   custom: { label: "Custom (OpenAI-compatible)", baseUrl: "", model: "", tier: "free" },
 };

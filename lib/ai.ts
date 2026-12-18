@@ -4,15 +4,17 @@ import { recordUsage, overCap } from "./ai-usage";
 import { classifyFeature, clientFromPrompt, estimateTokens } from "./ai-usage-shared";
 import { profileContext, type BusinessProfile } from "./business-profile";
 import { websiteTypeLabel } from "./website-type";
+import { callClaude, listClaudeModels } from "./ai-anthropic";
 
 type Opts = { json?: boolean; maxTokens?: number; timeoutMs?: number; jsonSchema?: Record<string,unknown> };
 const cooldown = new Map<string, number>();
 let lastNoted = { key: "", at: 0 };
 
-/** One OpenAI-compatible request to one provider. Retries without strict JSON modes when a provider rejects them. */
+/** One request to one provider: Claude through its own Messages API, everything else OpenAI-compatible. Retries without strict JSON modes when a provider rejects them. */
 type Usage = { promptTokens: number; completionTokens: number; estimated: boolean };
 type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
-async function callProvider(p: Pick<AiProvider, "apiKey" | "baseUrl" | "model">, system: string, user: string | Part[], opts: Opts) {
+async function callProvider(p: Pick<AiProvider, "apiKey" | "baseUrl" | "model"> & { preset?: AiProvider["preset"] }, system: string, user: string | Part[], opts: Opts): Promise<{ text: string; usage: Usage }> {
+  if (p.preset === "anthropic") return callClaude(p, system, user, opts);
   const base = p.baseUrl.replace(/\/$/, "");
   const formats: (Record<string, unknown> | null)[] = opts.jsonSchema
     ? [{ type: "json_schema", json_schema: { name: "editorial_output", strict: false, schema: opts.jsonSchema } }, { type: "json_object" }, null]
@@ -103,7 +105,8 @@ export async function testProvider(p: AiProvider) {
 }
 
 /** Lists model ids from a provider's /models endpoint (OpenAI-compatible, Gemini compat, Groq, OpenRouter, Ollama). */
-export async function listProviderModels(p: Pick<AiProvider, "apiKey" | "baseUrl">) {
+export async function listProviderModels(p: Pick<AiProvider, "apiKey" | "baseUrl"> & { preset?: AiProvider["preset"] }) {
+  if (p.preset === "anthropic") return listClaudeModels(p);
   const res = await fetch(`${p.baseUrl.replace(/\/$/, "")}/models`, { headers: p.apiKey ? { Authorization: `Bearer ${p.apiKey}` } : {}, cache: "no-store", signal: AbortSignal.timeout(20000) });
   if (!res.ok) throw new Error(`Provider returned ${res.status} when listing models.`);
   const data = (await res.json()) as { data?: { id?: string }[]; models?: { name?: string }[] };
