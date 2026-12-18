@@ -19,6 +19,7 @@
     "seed:demo": "tsx scripts/seed-demo.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@tiptap/extension-table": "^3.34.0",
     "@tiptap/markdown": "^3.34.0",

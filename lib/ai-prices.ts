@@ -2,6 +2,7 @@ import "server-only";
 import { getSetting, setSetting } from "./settings";
 import type { AiProvider } from "./service-config";
 import { findPrice } from "./ai-usage-shared";
+import { claudePrice } from "./ai-anthropic-shared";
 
 /**
  * Model prices filled in automatically. OpenRouter publishes a public price list for most models, including
@@ -33,6 +34,7 @@ async function priceList(): Promise<PriceList | null> {
 
 /** US$ per 1M tokens for this provider's model, from the public price list; null when unknown. */
 export async function autoPrice(p: Pick<AiProvider, "preset" | "model">): Promise<{ in: number; out: number } | null> {
+  if (p.preset === "anthropic") return claudePrice(p.model);
   const list = await priceList();
   return list ? findPrice(list.prices, p.preset, p.model) : null;
 }
