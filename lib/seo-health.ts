@@ -3,6 +3,7 @@ import { and, eq, gte, ne, sql } from "drizzle-orm";
 import { db, gscFacts, indexStatus, sitemapFiles, type Client } from "./db";
 import { daysAgo, lastNDays } from "./dates";
 import { totalsFor } from "./metrics";
+import { securityAlerts, mergeSnapshot, type WpSnapshot } from "./site-security-rules";
 import { sitemapAlert, brokenPagesAlert, ga4TrackingAlert, spamAlert, SPAM_LIKE, type HealthAlert } from "./seo-health-rules";
 
 /** Sitemap, broken-page, GA4 tracking and spam alerts for one client, from data already synced (no extra API calls). */
@@ -37,6 +38,17 @@ export async function siteHealthAlerts(c: Client): Promise<HealthAlert[]> {
       .where(and(eq(gscFacts.clientId, c.id), gte(gscFacts.date, daysAgo(14)), ne(gscFacts.page, ""),
         sql`(${gscFacts.query} ilike any(${sql.raw(`array[${SPAM_LIKE.map((x) => `'${x}'`).join(",")}]`)}) or ${gscFacts.page} ilike any(${sql.raw(`array[${SPAM_LIKE.map((x) => `'${x}'`).join(",")}]`)}) or ${gscFacts.page} ~ '[\u3040-\u9fff\uac00-\ud7af\u0400-\u04ff]' or ${gscFacts.page} ~* '%(e3|e4|e5|e6|e7|e8|e9|ea|eb|ec|ed|d0|d1)%')`)).groupBy(gscFacts.query, gscFacts.page);
     add(spamAlert(rows, [c.name, c.industry ?? ""].join(" ")));
+  });
+  await safe(async () => {
+    const { getConnection, wordpressFor } = await import("./site-connections");
+    const conn = await getConnection(c.id, "wordpress");
+    if (!conn) return;
+    const { getSetting, setSetting } = await import("./settings");
+    const key = `wp_security_${c.id}`, raw = await getSetting(key);
+    const prev = raw ? (JSON.parse(raw) as WpSnapshot) : null;
+    const cur = await wordpressFor(conn).securitySnapshot();
+    out.push(...securityAlerts(prev, cur));
+    await setSetting(key, JSON.stringify(mergeSnapshot(prev, cur)));
   });
   return out;
 }

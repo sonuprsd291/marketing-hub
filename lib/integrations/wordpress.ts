@@ -48,6 +48,31 @@ export function wordpressClient(c: WpCreds) {
       if(rows.some(p=>p.content.protected&&!p.content.rendered))throw new Error('A published article body is protected.');
       return rows.map(p=>({id:String(p.id),url:p.link,title:p.title.rendered,body:p.content.rendered,keywords:[] as string[],publishedAt:p.date_gmt?p.date_gmt+'Z':null}));
     },
+    /**
+     * Read-only security snapshot from the standard REST API (no plugin needed): published post/page ids, posts and pages
+     * that left "published" in the last 3 days, administrator accounts and installed plugins. Parts the login can't read
+     * come back null. No names or emails are kept.
+     */
+    async securitySnapshot() {
+      const since = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 19);
+      type Item = { id: number; link?: string; status?: string; modified_gmt?: string };
+      const opt = async <T>(f: () => Promise<T>) => f().catch(() => null);
+      const [posts, pages, offPosts, offPages, admins, plugins] = await Promise.all([
+        opt(() => all<Item>("/wp/v2/posts?status=publish&_fields=id")),
+        opt(() => all<Item>("/wp/v2/pages?status=publish&_fields=id")),
+        opt(() => all<Item>(`/wp/v2/posts?status=draft,pending,private,trash&context=edit&modified_after=${since}&_fields=id,link,status,modified_gmt`)),
+        opt(() => all<Item>(`/wp/v2/pages?status=draft,pending,private,trash&context=edit&modified_after=${since}&_fields=id,link,status,modified_gmt`)),
+        opt(() => all<{ id: number; registered_date?: string }>("/wp/v2/users?roles=administrator&context=edit&_fields=id,registered_date")),
+        opt(() => call<{ plugin: string; status: string; version: string }[]>("/wp/v2/plugins?_fields=plugin,status,version")),
+      ]);
+      return {
+        at: new Date().toISOString(),
+        published: posts && pages ? [...posts.map((p) => `post:${p.id}`), ...pages.map((p) => `page:${p.id}`)] : null,
+        leftPublished: offPosts && offPages ? [...offPosts.map((p) => ({ key: `post:${p.id}`, link: p.link ?? "", status: p.status ?? "" })), ...offPages.map((p) => ({ key: `page:${p.id}`, link: p.link ?? "", status: p.status ?? "" }))] : null,
+        admins: admins ? admins.map((a) => ({ id: a.id, since: a.registered_date ?? null })) : null,
+        plugins: plugins ? plugins.map((p) => ({ plugin: p.plugin, active: p.status === "active", version: p.version })) : null,
+      };
+    },
     /** DBS SEO Connector plugin status, or null when the plugin is not installed. */
     async dbsStatus() {
       try { return await call<{ plugin: string; version: string; engine: "yoast" | "rankmath" | "seopress" | "none"; admin: boolean; updates?: boolean; canUpdate?: boolean }>("/dbs-seo/v1/status"); }
