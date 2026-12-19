@@ -28,5 +28,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!login|\\.well-known|api/mcp|api/oauth|forgot-password|reset-password|join|onboard|api/wp-plugin/update|api/wp-plugin/download|api/cron|api/media|_next/static|_next/image|favicon.ico|icon|apple-icon|manifest.webmanifest|icon-).*)"],
+  matcher: ["/((?!login|\\.well-known|api/mcp|api/oauth|forgot-password|reset-password|join|onboard|api/wp-plugin/update|api/wp-plugin/download|api/cron|api/media|api/sheet-feed|_next/static|_next/image|favicon.ico|icon|apple-icon|manifest.webmanifest|icon-).*)"],
 };

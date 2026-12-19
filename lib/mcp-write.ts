@@ -189,7 +189,9 @@ export async function trackKeywordsTool(w: Who, a: { client: string; keywords: s
     const ids = (await db.select({ id: rankKeywords.id, keyword: rankKeywords.keyword }).from(rankKeywords).where(eq(rankKeywords.clientId, c.id))).filter((k) => list.includes(k.keyword)).map((k) => k.id);
     await setKeywordTarget(c.id, ids, target);
   }
-  return { client: c.name, added: r.added, movedToGroup: r.moved, skipped: r.skipped, limit: MAX_KEYWORDS, note: `${r.skipped ? `${r.skipped} were already tracked or over the ${MAX_KEYWORDS}-keyword limit. ` : ""}${r.syncError ? `Positions will fill in with the daily sync (Search Console: ${r.syncError}).` : "Last 90 days of positions loaded. See seo_rankings."}` };
+  let volumes: string | null = null;
+  if (r.added) { const { refreshVolumes } = await import("./keyword-data"); volumes = await refreshVolumes(c, list).catch((e) => `search volumes not fetched: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`); }
+  return { client: c.name, added: r.added, movedToGroup: r.moved, skipped: r.skipped, limit: MAX_KEYWORDS, volumes, note: `${r.skipped ? `${r.skipped} were already tracked or over the ${MAX_KEYWORDS}-keyword limit. ` : ""}${r.syncError ? `Positions will fill in with the daily sync (Search Console: ${r.syncError}).` : "Last 90 days of positions loaded. See seo_rankings."}` };
 }
 
 /** Stops tracking keywords. Their saved position history is deleted. */
