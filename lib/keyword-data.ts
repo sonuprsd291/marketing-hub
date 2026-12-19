@@ -139,7 +139,8 @@ export async function postSerpChecks(c: Pick<Client, "id" | "website" | "serpTra
   const all = await db.select({ id: rankKeywords.id, keyword: rankKeywords.keyword, main: rankKeywords.main }).from(rankKeywords).where(and(eq(rankKeywords.clientId, c.id), oneOff ? inArray(rankKeywords.id, o.only!.length ? o.only! : ["00000000-0000-0000-0000-000000000000"]) : undefined));
   if (!all.length) return "0 keywords";
   // Daily runs check main keywords every day and the rest on a slower cycle (or when Search Console shows a move).
-  const kws = oneOff ? all : await liveDue(all, day, cfg.otherEveryDays);
+  // ("Check now" with force, and one-off checks, check every keyword asked for.)
+  const kws = oneOff || o.force ? all : await liveDue(all, day, cfg.otherEveryDays);
   const waiting = all.length - kws.length;
   if (!kws.length) {
     await db.insert(settings).values({ key: postedKey(c.id), value: day }).onConflictDoUpdate({ target: settings.key, set: { value: day } });
