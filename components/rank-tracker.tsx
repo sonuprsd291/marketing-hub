@@ -17,7 +17,7 @@ import { volumesFor, livePositions, liveHistory, spentThisMonth } from "@/lib/ke
 import { historyCols, compareCols, CompareDates, KeywordHistory, SourceSwitch, type RankSource } from "./rank-history";
 import { daysAgo, today } from "@/lib/dates";
 import { getKeywordDataConfig } from "@/lib/keyword-data-config";
-import { volumeLabel, volumeState, volumeCell, dataforseoReady, estimateCost, usd } from "@/lib/keyword-data-math";
+import { volumeLabel, volumeState, volumeCell, dataforseoReady, monthlyLiveCost, usd } from "@/lib/keyword-data-math";
 
 const BUCKETS: Bucket[] = ["top3", "top10", "striking", "deep", "none"];
 const SHORT: Record<Bucket, string> = { top3: "Top 3", top10: "4–10", striking: "11–20", deep: "21+", none: "Not ranking" };
@@ -216,12 +216,12 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
         </div>
         <div className="space-y-3 text-sm">
           <h3 className="rank-panel-h">Live Google positions {c.serpTracking ? <Badge tone="green">On</Badge> : <Badge tone="gray">Off</Badge>}</h3>
-            <p className="text-slate-600">Checks a real Google results page ({cfg.depth} results, {cfg.device === "desktop" ? "computer" : "phone"}, {c.serpLocation ? c.serpLocation.split(",")[0] : cfg.locationCode === 2356 ? "India" : `location ${cfg.locationCode}`}) and notes the map pack and AI Overviews every day for each tracked keyword. Works for keywords Search Console has no data for. Paid through DataForSEO: about ${estimateCost(Math.max(rows.length, 1) * 30, cfg.depth).toFixed(2)} a month for {count(Math.max(rows.length, 1), "keyword")}.</p>
+            <p className="text-slate-600">Checks a real Google results page ({cfg.depth} results, {cfg.device === "desktop" ? "computer" : "phone"}, {c.serpLocation ? c.serpLocation.split(",")[0] : cfg.locationCode === 2356 ? "India" : `location ${cfg.locationCode}`}) and notes the map pack and AI Overviews. Main keywords are checked daily{cfg.otherEveryDays > 1 ? `, the rest every ${cfg.otherEveryDays} days or sooner when Search Console shows a move` : ""}. Works for keywords Search Console has no data for. Paid through DataForSEO: about ${monthlyLiveCost(rows.filter((r) => r.main).length, Math.max(rows.filter((r) => !r.main).length, rows.length ? 0 : 1), cfg.otherEveryDays, cfg.depth).toFixed(2)} a month for {count(Math.max(rows.length, 1), "keyword")}.</p>
             {!dfsOn ? <p className="text-slate-500">Add DataForSEO in <Link href="/settings?tab=connections#settings-keyword-data">Settings → Connections → Keyword data</Link> first.</p>
               : !c.website ? <p className="text-slate-500">Add {c.name}&apos;s website in Client setup so results can be matched.</p>
-              : <p className="text-xs text-slate-500">{`This month: ${usd(spent.costUsd)} of ${usd(cfg.monthlyCapUsd)} limit used across all clients.`}</p>}
+              : <p className="text-xs text-slate-500">{`This month: ${usd(spent.costUsd)} of ${usd(cfg.monthlyCapUsd)} limit used across all clients${cfg.clientCapUsd > 0 ? `; this client's limit is ${usd(cfg.clientCapUsd)}` : ""}.`}</p>}
             {canManage && dfsOn && c.website ? <div className="flex flex-wrap gap-2">
-              <form action={toggleSerpTracking}>{id}<input type="hidden" name="on" value={c.serpTracking ? "0" : "1"} /><SubmitButton className={c.serpTracking ? "btn btn-sm" : "btn btn-sm btn-primary"} confirm={c.serpTracking ? undefined : `Turn on paid daily live checks for ${c.name}?`}>{c.serpTracking ? "Turn off" : "Turn on"}</SubmitButton></form>
+              <form action={toggleSerpTracking}>{id}<input type="hidden" name="on" value={c.serpTracking ? "0" : "1"} /><SubmitButton className={c.serpTracking ? "btn btn-sm" : "btn btn-sm btn-primary"} confirm={c.serpTracking ? undefined : `Turn on paid live checks for ${c.name}?`}>{c.serpTracking ? "Turn off" : "Turn on"}</SubmitButton></form>
               {c.serpTracking && rows.length > 0 && <form action={checkLiveNow}>{id}<SubmitButton className="btn btn-sm" pendingText="Requesting…">Check live positions now</SubmitButton></form>}
             </div> : !canManage && <p className="text-xs text-slate-500">An owner or admin can turn this on.</p>}
             {canManage && dfsOn && c.website && <form action={saveSerpLocation} className="flex flex-wrap items-end gap-2">{id}
