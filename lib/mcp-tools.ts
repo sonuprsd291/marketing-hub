@@ -98,6 +98,13 @@ function shape(src: string, t: Record<string, number>): Record<string, number | 
 }
 
 /** KPIs per data source for the range, with the previous period of equal length for comparison. */
+/** Channels outside the client's plan come back with a plain note instead of empty numbers that look like a fault. */
+async function planNote(c: Client, need: "paid" | "social") {
+  const { servicesOf, offersAds, offers, servicesLabel } = await import("./client-services");
+  const has = need === "social" ? offers(c, "social") : offersAds(c);
+  return has ? null : `${need === "paid" ? "Paid ads are" : "Social media is"} not part of ${c.name}'s plan (services: ${servicesLabel(servicesOf(c))}), so there is nothing to show here.`;
+}
+
 export async function performance(c: Client, a: { days?: number; start?: string; end?: string }) {
   const r = range(a);
   const [now, prev] = await Promise.all([totals(c.id, r.start, r.end), totals(c.id, r.prevStart, r.prevEnd)]);
@@ -108,7 +115,9 @@ export async function performance(c: Client, a: { days?: number; start?: string;
   }));
   const paid = ["meta", "google_ads"].map((s) => now[s]).filter(Boolean);
   const spend = paid.reduce((n, x) => n + x.spend, 0), leads = paid.reduce((n, x) => n + x.leads, 0);
-  return { client: c.name, currency: c.currency || "INR", period: { start: r.start, end: r.end, comparedWith: { start: r.prevStart, end: r.prevEnd } }, paidTotal: { spend: r2(spend), leads, costPerLead: leads ? r2(spend / leads) : null }, sources, note: "gsc = Google Search Console, ga4 = Google Analytics, meta / google_ads = ad platforms. Latest 2–3 days of Search Console data may be incomplete." };
+  const { servicesOf, servicesLabel, offersAds } = await import("./client-services");
+  const plan = { services: servicesLabel(servicesOf(c)), ...(offersAds(c) ? {} : { paidAds: "Not part of this client's plan, so paidTotal stays at zero." }) };
+  return { client: c.name, currency: c.currency || "INR", plan, period: { start: r.start, end: r.end, comparedWith: { start: r.prevStart, end: r.prevEnd } }, paidTotal: { spend: r2(spend), leads, costPerLead: leads ? r2(spend / leads) : null }, sources, note: "gsc = Google Search Console, ga4 = Google Analytics, meta / google_ads = ad platforms. Latest 2–3 days of Search Console data may be incomplete." };
 }
 
 /** Search Console queries and pages (last 28 days, with the previous 28) plus easy wins. */
@@ -234,12 +243,16 @@ export async function indexCoverage(c: Client, a: { show?: IndexShow; engine?: "
 
 /** Campaigns with spend and results (latest sync). */
 export async function campaigns(c: Client, platform?: string) {
+  const off = await planNote(c, "paid");
+  if (off) return { client: c.name, inPlan: false, note: off, campaigns: [] };
   const rows = await db.select().from(campaignStats).where(and(eq(campaignStats.clientId, c.id), platform ? eq(campaignStats.platform, platform) : undefined)).orderBy(desc(campaignStats.spend)).limit(60);
   return { client: c.name, currency: c.currency || "INR", note: "Campaign totals from the latest sync window.", campaigns: rows.map((x) => ({ platform: x.platform, name: x.name, status: x.status, spend: r2(x.spend), impressions: x.impressions, clicks: x.clicks, leads: x.leads, costPerLead: x.leads ? r2(x.spend / x.leads) : null, purchases: x.purchases, purchaseRevenue: r2(x.purchaseRevenue), roas: x.spend ? r2(x.purchaseRevenue / x.spend) : null, syncedAt: x.syncedAt })) };
 }
 
 /** Which of the client's own posts, formats, days and times beat its usual result. */
 export async function socialResults(c: Client) {
+  const off = await planNote(c, "social");
+  if (off) return { client: c.name, inPlan: false, note: off };
   const media = await db.select().from(socialMedia).where(and(eq(socialMedia.clientId, c.id), gte(socialMedia.postedAt, new Date(Date.now() - 120 * 86400000))));
   if (media.length < 4) return { client: c.name, note: "Not enough post results yet. Use Refresh post results in Social overview.", posts: media.length };
   const scored = scorePosts(media).filter((p) => p.format !== "story").sort((a, b) => b.times - a.times);
