@@ -1,0 +1,1 @@
+ALTER TABLE "rank_keywords" ADD COLUMN "target_url" text;

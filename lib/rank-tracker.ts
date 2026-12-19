@@ -51,6 +51,12 @@ export async function addKeywords(c: Client, items: GroupedKeyword[], main = fal
   return { added: rows.length, moved: moves.length, skipped: items.length - rows.length - moves.length, syncError };
 }
 
+/** Sets the page meant to rank for these keywords (null clears it). */
+export async function setKeywordTarget(clientId: string, ids: string[], url: string | null) {
+  if (!ids.length) return 0;
+  return (await db.update(rankKeywords).set({ targetUrl: url }).where(and(eq(rankKeywords.clientId, clientId), inArray(rankKeywords.id, ids))).returning({ id: rankKeywords.id })).length;
+}
+
 /** Puts keywords in a group (null = ungrouped). */
 export async function setKeywordGroup(clientId: string, ids: string[], group: string | null) {
   if (!ids.length) return 0;
@@ -65,7 +71,7 @@ export async function renameKeywordGroup(clientId: string, from: string, to: str
 export const removeKeyword = (clientId: string, id: string) => db.delete(rankKeywords).where(and(eq(rankKeywords.clientId, clientId), eq(rankKeywords.id, id)));
 export const removeKeywords = async (clientId: string, ids: string[]) => ids.length ? (await db.delete(rankKeywords).where(and(eq(rankKeywords.clientId, clientId), inArray(rankKeywords.id, ids))).returning({ id: rankKeywords.id })).length : 0;
 
-export type TrackedKeyword = { id: string; keyword: string; group: string | null; main: boolean; createdAt: Date } & RankSummary;
+export type TrackedKeyword = { id: string; keyword: string; group: string | null; main: boolean; target: string | null; createdAt: Date } & RankSummary;
 
 /** Every tracked keyword with its current position, change and 90-day history. */
 export async function rankTable(clientId: string): Promise<TrackedKeyword[]> {
@@ -76,7 +82,7 @@ export async function rankTable(clientId: string): Promise<TrackedKeyword[]> {
   for (const h of hist) { const list = by.get(h.keywordId) ?? []; list.push({ date: String(h.date), position: h.position, clicks: h.clicks, impressions: h.impressions, page: h.page, mobile: h.mobilePosition, desktop: h.desktopPosition }); by.set(h.keywordId, list); }
   // Search Console is about 2 days behind, so "this week" ends at its latest final day.
   const end = daysAgo(2);
-  return kws.map((k) => ({ id: k.id, keyword: k.keyword, group: k.groupName, main: k.main, createdAt: k.createdAt, ...summarise(by.get(k.id) ?? [], end) }));
+  return kws.map((k) => ({ id: k.id, keyword: k.keyword, group: k.groupName, main: k.main, target: k.targetUrl, createdAt: k.createdAt, ...summarise(by.get(k.id) ?? [], end) }));
 }
 
 /** Keywords worth tracking that aren't tracked yet: page 2 (easy wins) first, then high-impression page-1 terms. */

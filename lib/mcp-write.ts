@@ -89,6 +89,37 @@ export async function writeAdCopy(w: Who, a: { client: string; platform: "google
   return { client: c.name, saved: "Paid → Ad copy", results: out };
 }
 
+/** Fields the connector may propose. Content and schema stay in the Hub's editors, where the whole page can be reviewed. */
+export const PROPOSABLE = ["title", "meta", "h1", "alt", "canonical", "noindex", "og_title", "og_description", "redirect"] as const;
+export type ProposeArgs = { client: string; changes: { page: string; field: (typeof PROPOSABLE)[number]; value: string; image?: string; reason?: string }[] };
+
+/**
+ * Drafts website changes (title, meta description, H1, alt text, canonical, noindex, share texts, 301 redirects).
+ * Nothing touches the website: each draft waits in Approvals, and goes live only when a person approves it.
+ */
+export async function proposeWebsiteChanges(w: Who, a: ProposeArgs) {
+  await allowChange(w, "drafts", "edit_content");
+  const c = await resolveClient(a.client);
+  const { pageUrl } = await import("./mcp-tools");
+  const { proposeChange } = await import("./onpage/changes");
+  const { FIELDS } = await import("./onpage/fields");
+  const out: { page: string; field: string; id?: string; status: string; before?: string; after?: string; route?: string | null; error?: string }[] = [];
+  for (const ch of a.changes.slice(0, 50)) {
+    try {
+      if (!(PROPOSABLE as readonly string[]).includes(ch.field)) throw new Error(`${ch.field} can't be proposed here.`);
+      if (ch.field === "alt" && !ch.image) throw new Error("Alt text needs the image address (image).");
+      if (ch.value.length > FIELDS[ch.field].max) throw new Error(`${FIELDS[ch.field].label} is limited to ${FIELDS[ch.field].max} characters.`);
+      const url = await pageUrl(c, ch.page);
+      const target: Record<string, string> | undefined = ch.field === "alt" ? { src: ch.image! } : ch.field === "redirect" ? { from: url } : undefined;
+      const after = ch.field === "redirect" ? await pageUrl(c, ch.value) : ch.value;
+      const row = await proposeChange({ clientId: c.id, url, field: ch.field, after, target, reason: ch.reason ?? `Proposed through Claude by ${w.name}`, source: "manual", sourceId: `claude:${w.userId}` });
+      out.push({ page: row.url, field: row.field, id: row.id, status: "draft", before: row.before.slice(0, 300), after: row.after.slice(0, 300), route: row.route });
+    } catch (e) { out.push({ page: ch.page, field: ch.field, status: "not saved", error: e instanceof ToolError || e instanceof Error ? e.message.slice(0, 300) : "Couldn't save." }); }
+  }
+  const saved = out.filter((x) => x.id).length;
+  return { client: c.name, saved, notSaved: out.length - saved, changes: out, note: saved ? "Saved as drafts. Nothing changed on the website: approve them in the Hub (Approvals) or with decide_website_change, if allowed." : "Nothing was saved." };
+}
+
 export async function decideWebsiteChange(w: Who, a: { id: string; decision: "approve" | "reject" }) {
   await allowChange(w, "approve", a.decision === "approve" ? "publish_content" : "edit_content");
   const ch = await db.query.seoChanges.findFirst({ where: eq(seoChanges.id, uuid(a.id)) });
@@ -143,7 +174,7 @@ export async function analysePageNow(w: Who, a: { client: string; page: string; 
 }
 
 /** Starts tracking keywords for a client (with their last 90 days of positions). Changes nothing on the website. */
-export async function trackKeywordsTool(w: Who, a: { client: string; keywords: string[]; group?: string; main?: boolean }) {
+export async function trackKeywordsTool(w: Who, a: { client: string; keywords: string[]; group?: string; main?: boolean; target_page?: string }) {
   await allowChange(w, "drafts", "edit_content");
   const c = await resolveClient(a.client);
   const { parseKeywords, cleanGroup } = await import("./rank-math");
@@ -151,7 +182,13 @@ export async function trackKeywordsTool(w: Who, a: { client: string; keywords: s
   const list = parseKeywords(a.keywords.join("\n"), MAX_KEYWORDS);
   if (!list.length) throw new ToolError("No usable keywords (each 2–120 characters).");
   const group = cleanGroup(a.group);
+  const target = a.target_page?.trim() ? await (await import("./mcp-tools")).pageUrl(c, a.target_page) : null;
   const r = await addKeywords(c, list.map((keyword) => ({ keyword, group })), !!a.main);
+  if (target !== null || a.target_page === "") {
+    const { setKeywordTarget } = await import("./rank-tracker");
+    const ids = (await db.select({ id: rankKeywords.id, keyword: rankKeywords.keyword }).from(rankKeywords).where(eq(rankKeywords.clientId, c.id))).filter((k) => list.includes(k.keyword)).map((k) => k.id);
+    await setKeywordTarget(c.id, ids, target);
+  }
   return { client: c.name, added: r.added, movedToGroup: r.moved, skipped: r.skipped, limit: MAX_KEYWORDS, note: `${r.skipped ? `${r.skipped} were already tracked or over the ${MAX_KEYWORDS}-keyword limit. ` : ""}${r.syncError ? `Positions will fill in with the daily sync (Search Console: ${r.syncError}).` : "Last 90 days of positions loaded. See seo_rankings."}` };
 }
 

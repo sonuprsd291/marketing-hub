@@ -674,6 +674,8 @@ export const rankKeywords = pgTable(
     groupName: text("group_name"),
     /** A main target keyword: first in every SEO list, queue and AI brief. Tracked keywords come next. */
     main: boolean("main").notNull().default(false),
+    /** The page meant to rank for this keyword; a different page ranking (or several sharing it) is flagged. Null = not set. */
+    targetUrl: text("target_url"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("rank_keywords_client_keyword").on(t.clientId, t.keyword)],
