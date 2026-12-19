@@ -1,0 +1,42 @@
+import "server-only";
+import { and, eq, gte, ne, sql } from "drizzle-orm";
+import { db, gscFacts, indexStatus, sitemapFiles, type Client } from "./db";
+import { daysAgo, lastNDays } from "./dates";
+import { totalsFor } from "./metrics";
+import { sitemapAlert, brokenPagesAlert, ga4TrackingAlert, spamAlert, SPAM_LIKE, type HealthAlert } from "./seo-health-rules";
+
+/** Sitemap, broken-page, GA4 tracking and spam alerts for one client, from data already synced (no extra API calls). */
+export async function siteHealthAlerts(c: Client): Promise<HealthAlert[]> {
+  const out: HealthAlert[] = [];
+  const add = (a: HealthAlert | null) => { if (a) out.push(a); };
+  const safe = async <T,>(f: () => Promise<T>) => f().catch(() => null);
+
+  await safe(async () => {
+    const files = await db.select().from(sitemapFiles).where(eq(sitemapFiles.clientId, c.id));
+    if (files.length) add(sitemapAlert(files, !!c.gscSiteUrl));
+  });
+
+  await safe(async () => {
+    const since = daysAgo(28);
+    const rows = await db.select({ url: indexStatus.url, inSitemap: indexStatus.inSitemap, crawl: indexStatus.crawl }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), sql`(${indexStatus.crawl}->>'status')::int in (404, 410)`));
+    if (!rows.length) return;
+    const imp = await db.select({ page: gscFacts.page, impressions: sql<number>`sum(${gscFacts.impressions})::int` }).from(gscFacts)
+      .where(and(eq(gscFacts.clientId, c.id), gte(gscFacts.date, since), sql`${gscFacts.page} in (${sql.join(rows.map((r) => sql`${r.url}`), sql`, `)})`)).groupBy(gscFacts.page);
+    const by = new Map(imp.map((r) => [r.page, r.impressions]));
+    add(brokenPagesAlert(rows.map((r) => ({ url: r.url, inSitemap: r.inSitemap, status: r.crawl?.status ?? null, impressions: by.get(r.url) ?? 0 }))));
+  });
+
+  if (c.ga4PropertyId) await safe(async () => {
+    const { current, previous } = lastNDays(30);
+    const [cur, prev] = await Promise.all([totalsFor(c.id, "ga4", current), totalsFor(c.id, "ga4", previous)]);
+    add(ga4TrackingAlert(cur, prev));
+  });
+
+  if (c.gscSiteUrl) await safe(async () => {
+    const rows = await db.select({ query: gscFacts.query, page: gscFacts.page, impressions: sql<number>`sum(${gscFacts.impressions})::int` }).from(gscFacts)
+      .where(and(eq(gscFacts.clientId, c.id), gte(gscFacts.date, daysAgo(14)), ne(gscFacts.page, ""),
+        sql`(${gscFacts.query} ilike any(${sql.raw(`array[${SPAM_LIKE.map((x) => `'${x}'`).join(",")}]`)}) or ${gscFacts.page} ilike any(${sql.raw(`array[${SPAM_LIKE.map((x) => `'${x}'`).join(",")}]`)}) or ${gscFacts.page} ~ '[\u3040-\u9fff\uac00-\ud7af\u0400-\u04ff]' or ${gscFacts.page} ~* '%(e3|e4|e5|e6|e7|e8|e9|ea|eb|ec|ed|d0|d1)%')`)).groupBy(gscFacts.query, gscFacts.page);
+    add(spamAlert(rows, [c.name, c.industry ?? ""].join(" ")));
+  });
+  return out;
+}
