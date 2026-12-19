@@ -1,4 +1,5 @@
 /** Pure on-page checks for one page against its Search Console queries. No server imports: tested in scripts/test-page-analysis.mjs. */
+import { contentPart } from "./content-text";
 export type PageQuery = { query: string; clicks: number; impressions: number; position: number };
 export type PageOutline = { title: string; description: string; h1: string[]; headings: { level: number; text: string }[]; words: number; text: string; internalLinks: number; externalLinks: number; imagesTotal: number; imagesNoAlt: number; schemaTypes: string[]; hasFaq: boolean; canonical: string; robots: string };
 export type QueryCoverage = { query: string; position: number; impressions: number; inTitle: boolean; inH1: boolean; inHeadings: boolean; inBody: boolean; status: "strong" | "partial" | "missing" };
@@ -19,10 +20,7 @@ export function outlinePage(html: string, pageUrl: string): PageOutline {
   const schemaTypes = new Set<string>();
   for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) for (const t of m[1].matchAll(/"@type"\s*:\s*(?:"([^"]+)"|\[([^\]]*)\])/g)) (t[1] ?? t[2] ?? "").split(",").map((s) => s.replace(/["\s]/g, "")).filter(Boolean).forEach((s) => schemaTypes.add(s));
   for (const m of html.matchAll(/itemtype\s*=\s*["']https?:\/\/schema\.org\/(\w+)/gi)) schemaTypes.add(m[1]);
-  let body = html.replace(/<(script|style|noscript|svg|template)[\s\S]*?<\/\1>/gi, " ");
-  const pick = (tag: string) => { const a = body.search(new RegExp(`<${tag}\\b`, "i")), b = body.toLowerCase().lastIndexOf(`</${tag}>`); return a >= 0 && b > a ? body.slice(a, b) : null; };
-  body = pick("main") ?? pick("article") ?? body;
-  for (let i = 0; i < 3; i++) body = body.replace(/<(header|footer|nav|aside|form)\b[^>]*>(?:(?!<\1\b)[\s\S])*?<\/\1>/gi, " ");
+  const body = contentPart(html).html;
   const headings = [...body.matchAll(/<h([1-4])\b[^>]*>([\s\S]*?)<\/h\1>/gi)].map((m) => ({ level: Number(m[1]), text: strip(m[2]) })).filter((h) => h.text).slice(0, 80);
   const h1 = [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)].map((m) => strip(m[1])).filter(Boolean);
   const text = strip(body.replace(/<\/(p|div|li|h\d|section|tr)>/gi, "\n"));

@@ -14,6 +14,8 @@ export type CrawlFacts = {
   robots: string; // meta robots plus X-Robots-Tag
   noindex: boolean;
   words: number; ms: number; bytes: number;
+  /** Fingerprint of the counted text: the same on many pages = a template was counted, not the page. */
+  textHash?: string;
   error: string;
 };
 

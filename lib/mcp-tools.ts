@@ -193,6 +193,8 @@ export async function indexCoverage(c: Client, a: { show?: IndexShow; engine?: "
   const d = (x: Date | null) => x?.toISOString().slice(0, 10) ?? null;
   const search = await searchByPage(c.id), sn = (u: string) => search.get(urlKey(u));
   const verdict = new Map(watched.map((r) => [r.id, crawlVerdict(r.url, r.crawl)]));
+  const { templateCounted } = await import("./content-text");
+  const tpl = templateCounted(watched.filter((r) => r.crawl).map((r) => ({ url: r.url, words: r.crawl!.words, hash: r.crawl!.textHash })));
   const inCrawl = (r: (typeof all)[number], k: string) => (CRAWL_FILTERS[k] ?? []).includes(verdict.get(r.id)!);
   const show: IndexShow = a.show ?? "not_indexed", eng = a.engine ?? "google", st = (r: (typeof all)[number]) => (eng === "bing" ? r.bingState : r.state);
   const pick: Record<IndexShow, (r: (typeof all)[number]) => boolean> = {
@@ -209,7 +211,7 @@ export async function indexCoverage(c: Client, a: { show?: IndexShow; engine?: "
     return { url: r.url, inSitemap: r.inSitemap, foundFrom: r.origin === "search" ? "google_search" : r.origin === "manual" ? "added_by_hand" : "sitemap",
       google: r.state, googleReason: label(r.reason), googleSays: r.coverage, googleLastCrawled: d(r.lastCrawl), googleCanonical: r.googleCanonical || null,
       bing: r.bingState, bingReason: label(r.bingReason), bingHttp: r.bingHttp, bingLastCrawled: d(r.bingCrawl),
-      pageCheck: v ? { verdict: CRAWL[v].label, status: cr!.status, redirectsTo: cr!.hops.length ? cr!.finalUrl : null, redirectChain: cr!.hops.map((h) => `${h.status} ${h.url}`), title: cr!.title, metaDescription: cr!.description, h1: cr!.h1, h1Count: cr!.h1Count, canonical: cr!.canonical || null, robots: cr!.robots || null, words: cr!.words, responseMs: cr!.ms, fetched: d(r.crawledAt), error: cr!.error || null } : null,
+      pageCheck: v ? { verdict: CRAWL[v].label, status: cr!.status, redirectsTo: cr!.hops.length ? cr!.finalUrl : null, redirectChain: cr!.hops.map((h) => `${h.status} ${h.url}`), title: cr!.title, metaDescription: cr!.description, h1: cr!.h1, h1Count: cr!.h1Count, canonical: cr!.canonical || null, robots: cr!.robots || null, words: cr!.words, ...(tpl.has(r.url) ? { wordsUnreliable: "Same count as many other pages: a shared template was counted, not this page. Re-check the page to recount." } : {}), responseMs: cr!.ms, fetched: d(r.crawledAt), error: cr!.error || null } : null,
       search90d: sn(r.url) ?? { clicks: 0, impressions: 0 } };
   };
   const pages = list.slice(offset, offset + limit).map(page);
@@ -219,7 +221,7 @@ export async function indexCoverage(c: Client, a: { show?: IndexShow; engine?: "
     sitemaps: await db.select().from(sitemapFiles).where(eq(sitemapFiles.clientId, c.id)).then((fs) => fs.map((f) => ({ url: f.url, kind: f.kind, pages: f.pages, googleSubmitted: f.google?.submitted ?? null, googleLastRead: f.google?.lastRead ?? null, bingSubmitted: f.bing?.submitted ?? null, bingStatus: f.bing?.status ?? null, problems: sitemapProblems({ ...f, googleOn: !!c.gscSiteUrl, bingOn: !!f.bing, childOf: fs.some((x) => x.url === f.parent) }).map((p) => p.text) }))),
     google: engine(summarize(rows)), bing: engine(summarize(rows.map((r) => ({ state: r.bingState, reason: r.bingReason })))),
     sitemapVsSearch90d: search.size ? searchOverlap(rows.map((r) => r.url), search) : null,
-    pageCheck: { fetched: watched.filter((r) => r.crawledAt).length, ok: watched.filter((r) => verdict.get(r.id) === "ok").length, redirects: counts.redirect, brokenOrFailing: counts.broken, noindex: counts.noindex, canonicalElsewhere: counts.canonical },
+    pageCheck: { wordCountsFromTemplate: tpl.size, fetched: watched.filter((r) => r.crawledAt).length, ok: watched.filter((r) => verdict.get(r.id) === "ok").length, redirects: counts.redirect, brokenOrFailing: counts.broken, noindex: counts.noindex, canonicalElsewhere: counts.canonical },
     show, total: list.length, offset, more: offset + pages.length < list.length,
     note: "show: not_indexed | indexed | unchecked | all | redirects | broken | noindex | canonical_elsewhere | not_in_sitemap (shown in Google search, missing from the sitemap) | no_search (sitemap pages with no impressions in 90 days).",
   };
