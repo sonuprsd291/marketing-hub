@@ -7,7 +7,7 @@ import { dataforseoPostSerp, dataforseoReady, dataforseoSerpResult, dataforseoVo
 import { getKeywordDataConfig } from "./keyword-data-config";
 import { normKeyword } from "./rank-math";
 import { today } from "./dates";
-import { LANGUAGES, parseVolumes, parseDfsVolumes, dfsKeywordOk, plannerRefused, VOLUME_PRICE_PER_REQUEST_USD, staleKeywords, checksAllowed, dueLiveChecks, serpTag, parseSerpTag, sitePosition, serpFeatures, LOCATIONS, dataforseoReady as dfsConfigured, monthKey, type KeywordDataConfig, type Volume } from "./keyword-data-math";
+import { LANGUAGES, parseVolumes, parseDfsVolumes, dfsKeywordOk, plannerRefused, VOLUME_PRICE_PER_REQUEST_USD, staleKeywords, volumeGaps, mergeVolumes, checksAllowed, dueLiveChecks, serpTag, parseSerpTag, sitePosition, serpFeatures, LOCATIONS, dataforseoReady as dfsConfigured, monthKey, type KeywordDataConfig, type Volume } from "./keyword-data-math";
 
 const DFS = "dataforseo";
 const login = (c: KeywordDataConfig): DfsLogin => ({ login: c.dataforseoLogin, password: c.dataforseoPassword });
@@ -47,6 +47,22 @@ export async function refreshVolumes(c: Pick<Client, "id" | "googleAdsCustomerId
     try { rows = parseVolumes(await googleKeywordVolumes(account, stale, cfg.locationCode, LANGUAGES[cfg.languageCode]?.googleId ?? 1000), stale, normKeyword); }
     catch (e) { if (!plannerRefused(e)) throw e; if (!dfsOn) throw new Error(plannerHelp(account)); }
   }
+  let filled = 0;
+  if (rows && dfsOn) {
+    // Google Ads gives no figure for rare or specific phrases; DataForSEO usually has one. Within the monthly limit only.
+    const gaps = volumeGaps(rows, stale).filter(dfsKeywordOk);
+    const spent = await spentThisMonth();
+    if (gaps.length && spent.costUsd + Math.ceil(gaps.length / 1000) * VOLUME_PRICE_PER_REQUEST_USD <= cfg.monthlyCapUsd) {
+      try {
+        const r = await dataforseoVolumes(login(cfg), gaps, cfg);
+        await addSpend(r.cost, 0);
+        const m = mergeVolumes(rows, parseDfsVolumes(r.results, gaps, normKeyword));
+        rows = m.rows; filled = m.filled.length;
+        if (m.filled.length) await saveVolumes(c.id, rows.filter((v) => m.filled.includes(v.keyword)), "dataforseo");
+        rows = rows.filter((v) => !m.filled.includes(v.keyword));
+      } catch { /* Google's figures still count */ }
+    }
+  }
   if (!rows) {
     const spent = await spentThisMonth();
     const estimate = Math.ceil(stale.length / 1000) * VOLUME_PRICE_PER_REQUEST_USD;
@@ -58,7 +74,7 @@ export async function refreshVolumes(c: Pick<Client, "id" | "googleAdsCustomerId
     source = "DataForSEO";
   }
   const stored = await saveVolumes(c.id, rows, source === "DataForSEO" ? "dataforseo" : "google_ads");
-  return `${stored} search volume${stored === 1 ? "" : "s"} updated from ${source}${source === "DataForSEO" && account ? " (Google Ads refused Keyword Planner)" : ""}`;
+  return `${stored + filled} search volume${stored + filled === 1 ? "" : "s"} updated from ${source}${source === "DataForSEO" && account ? " (Google Ads refused Keyword Planner)" : ""}${filled ? ` (${filled} filled in from DataForSEO where Google Ads had no figure)` : ""}`;
 }
 
 /** Stores volumes (newest wins), noting where they came from. */

@@ -74,3 +74,22 @@ export async function checkOneUrl(fd: FormData) {
   } catch (e) { msg = { error: message(e) }; }
   back(c.id, msg, q ? { q: q.replace(/^https?:\/\/[^/]+/, "") || "/" } : {}, fd);
 }
+
+/** Makes (or replaces) the Google Sheets link for the client's index coverage. Older links stop working. */
+export async function makeIndexSheetLink(fd: FormData) {
+  await requirePermission("edit_content");
+  const c = await client(fd);
+  const { newSheetLink } = await import("@/lib/sheet-feed");
+  if (!process.env.APP_URL) back(c.id, { error: "Set APP_URL (the Hub's public address) so Google Sheets can reach the link." });
+  await newSheetLink(c.id);
+  back(c.id, { ok: "Sheet link ready. Paste the formula into cell A1 of a Google Sheet; it refreshes about every hour." }, { sheet: "1" });
+}
+
+/** Turns the Google Sheets link off. */
+export async function stopIndexSheetLink(fd: FormData) {
+  await requirePermission("edit_content");
+  const c = await client(fd);
+  const { stopSheetLink } = await import("@/lib/sheet-feed");
+  await stopSheetLink(c.id);
+  back(c.id, { ok: "Sheet link turned off. Sheets using it stop updating." });
+}

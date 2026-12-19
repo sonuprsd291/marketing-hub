@@ -7,12 +7,15 @@ import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
 import { getBingKey } from "@/lib/service-config";
 import { REASONS, summarize, sitemapProblems, familyOf, listedIn, type Reason, type Summary } from "@/lib/index-coverage-math";
 import { templateCounted } from "@/lib/content-text";
+import { qualityReport } from "@/lib/content-quality-rules";
 import { PageHeader, Card, Badge, Empty, Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { AutoFilterForm } from "@/components/task-widgets";
 import { Select } from "@/components/select";
 import { ReportTools } from "@/components/channel-tools";
-import { checkIndexing, checkOneUrl, readSitemaps, submitSitemap } from "@/app/(app)/seo/index-actions/actions";
+import { checkIndexing, checkOneUrl, readSitemaps, submitSitemap, makeIndexSheetLink, stopIndexSheetLink } from "@/app/(app)/seo/index-actions/actions";
+import { sheetLink } from "@/lib/sheet-feed";
+import { importFormula } from "@/lib/sheet-feed-math";
 import { searchByPage } from "@/lib/index-coverage";
 import { CRAWL, CRAWL_FILTERS, crawlVerdict, redirectNote, searchOverlap, urlKey, type CrawlVerdict } from "@/lib/crawl-math";
 
@@ -41,6 +44,9 @@ export async function IndexCoverage({ searchParams }: { searchParams: SP }) {
   const verdict = new Map(watched.map((r) => [r.id, crawlVerdict(r.url, r.crawl)]));
   const tpl = templateCounted(watched.filter((r) => r.crawl).map((r) => ({ url: r.url, words: r.crawl!.words, hash: r.crawl!.textHash })));
   const overlap = searchOverlap(listed.map((r) => r.url), search);
+  const qr = qualityReport(listed.filter((r) => r.crawl?.status === 200).map((r) => ({ url: r.url, title: r.crawl!.title, h1: r.crawl!.h1, words: r.crawl!.words, noindex: r.crawl!.noindex, canonical: r.crawl!.canonical, template: tpl.has(r.url), googleReason: r.reason })));
+  const likely = new Map(qr.notIndexed.map((n) => [n.url, n.reason.text]));
+  const qrCount = qr.duplicateTitles.length + qr.duplicateH1s.length + qr.slugCopies.length + qr.titleMismatches.length;
   const extraOf: Record<string, (r: IndexStatus) => boolean> = {
     ...Object.fromEntries(Object.entries(CRAWL_FILTERS).map(([k, vs]) => [k, (r: IndexStatus) => vs.includes(verdict.get(r.id) as CrawlVerdict)])),
     nosearch: (r) => r.inSitemap && !sn(r)?.impressions, outside: (r) => !r.inSitemap && r.origin === "search", manual: (r) => !r.inSitemap && r.origin === "manual",
@@ -106,6 +112,8 @@ export async function IndexCoverage({ searchParams }: { searchParams: SP }) {
 
       <Sitemaps files={files} pages={listed} clientId={client.id} googleOn={!!client.gscSiteUrl} bingOn={!!bingKey} active={sitemap} />
 
+      <SheetLink clientId={client.id} />
+
       <nav className="mt-6 flex flex-wrap gap-1.5" aria-label="Search engine">
         {(["google", "bing"] as const).map((e) => <Link key={e} href={href({ engine: e === "google" ? "" : e, state: "", reason: "", page: "" })} className={`btn ${engine === e ? "btn-primary" : ""}`}>{NAME[e]} · {sum[e].indexed} indexed · {sum[e].notIndexed} not</Link>)}
       </nav>
@@ -121,6 +129,17 @@ export async function IndexCoverage({ searchParams }: { searchParams: SP }) {
           })}
         </ul>
         {engine === "bing" && <p className="mt-2 text-xs text-gray-500">Bing doesn&apos;t give a yes/no index verdict like Google. A page counts as indexed when Bing has crawled it and got a normal (2xx) answer.</p>}
+      </Card>}
+
+      {(qrCount > 0 || qr.notIndexed.length > 0) && <Card title="Content problems · from the page check" className="mt-3">
+        <div className="space-y-3 text-sm">
+          {qr.notIndexed.length > 0 && <div><p className="font-medium text-gray-900">Likely reasons for {qr.notIndexed.length} &ldquo;crawled, not indexed&rdquo; page{qr.notIndexed.length === 1 ? "" : "s"}</p><p className="text-xs text-gray-600">Google doesn&apos;t say why, so this is the strongest fault the Hub found on each page (shown per page below).</p>
+            <ul className="mt-1 flex flex-wrap gap-1.5">{Object.entries(qr.reasonCounts).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).map(([k, n]) => <li key={k}><Badge tone={k === "weak_links" ? "gray" : "amber"}>{n} {({ thin: "thin content", duplicate_title: "same title as another page", slug_copy: "copy (-2 address)", canonical_elsewhere: "canonical elsewhere", noindex: "noindex", weak_links: "no page fault: weak links or low demand" } as Record<string, string>)[k]}</Badge></li>)}</ul></div>}
+          {qr.duplicateTitles.length > 0 && <div><p className="font-medium text-gray-900">Same title on several pages</p><ul className="text-xs text-gray-600">{qr.duplicateTitles.slice(0, 5).map((g) => <li key={g.text}>&ldquo;{g.text}&rdquo; on {g.urls.length} pages: {g.urls.slice(0, 3).map(path).join(", ")}{g.urls.length > 3 ? "…" : ""}</li>)}</ul></div>}
+          {qr.duplicateH1s.length > 0 && <div><p className="font-medium text-gray-900">Same H1 on several pages</p><ul className="text-xs text-gray-600">{qr.duplicateH1s.slice(0, 5).map((g) => <li key={g.text}>&ldquo;{g.text}&rdquo; on {g.urls.length} pages{g.urls.length >= listed.length / 2 ? " (looks like the site name is the H1 on every page)" : ""}</li>)}</ul></div>}
+          {qr.slugCopies.length > 0 && <div><p className="font-medium text-gray-900">Copied pages</p><ul className="text-xs text-gray-600">{qr.slugCopies.slice(0, 8).map((x) => <li key={x.copy}>{path(x.copy)} copies {path(x.original)}: redirect it to the original or delete it.</li>)}</ul></div>}
+          {qr.titleMismatches.length > 0 && <div><p className="font-medium text-gray-900">Titles that don&apos;t match the page</p><ul className="text-xs text-gray-600">{qr.titleMismatches.slice(0, 8).map((x) => <li key={x.url}>{path(x.url)}: &ldquo;{x.title}&rdquo;</li>)}</ul><p className="text-xs text-gray-500">The title shares no word with the page address, so it was probably copied from another page.</p></div>}
+        </div>
       </Card>}
 
       <Card id="pages" padded={false} className="mt-6">
@@ -152,7 +171,7 @@ export async function IndexCoverage({ searchParams }: { searchParams: SP }) {
               return <tr key={r.id} className="border-t border-gray-100 align-top">
                 <td className="max-w-md px-4 py-2"><a href={r.url} target="_blank" rel="noreferrer noopener" className="break-all text-gray-900 hover:underline">{path(r.url)}</a>{!r.inSitemap && r.origin !== "sitemap" && <> <Badge tone="blue">{r.origin === "search" ? "Not in sitemap" : "Added by hand"}</Badge></>}{!sitemap && choices.length > 1 && fileNames(r).length > 0 && <p className="break-all text-xs text-gray-400">{fileNames(r).join(", ")}</p>}{r.googleCanonical && r.userCanonical && r.googleCanonical !== r.userCanonical && <p className="break-all text-xs text-amber-700">Google&apos;s canonical: {path(r.googleCanonical)}</p>}
                   {r.crawl && <PageFacts r={r} template={tpl.has(r.url)} />}</td>
-                <td className="px-2 py-2">{badge(g.state)}<p className="mt-0.5 text-xs text-gray-600" title={r.coverage}>{reasonLabel(g) || (g.state === "error" ? r.coverage : "")}</p></td>
+                <td className="px-2 py-2">{badge(g.state)}<p className="mt-0.5 text-xs text-gray-600" title={r.coverage}>{reasonLabel(g) || (g.state === "error" ? r.coverage : "")}</p>{engine === "google" && likely.has(r.url) && <p className="mt-0.5 max-w-[16rem] text-xs text-amber-800">Likely: {likely.get(r.url)}</p>}</td>
                 <td className="px-2 py-2">{badge(b.state)}<p className="mt-0.5 text-xs text-gray-600">{reasonLabel(b) || (b.state === "error" ? r.bingNote : "")}{r.bingHttp && r.bingHttp !== 200 ? ` · HTTP ${r.bingHttp}` : ""}</p></td>
                 <td className="max-w-xs px-2 py-2">{(() => { const v = verdict.get(r.id); if (!v) return <span className="text-xs text-gray-400">Not fetched yet</span>; return <><Badge tone={CRAWL[v].tone}>{CRAWL[v].label}</Badge><p className="mt-0.5 break-words text-xs text-gray-600">{redirectNote(r.crawl, path) || (v === "canonical_elsewhere" ? `→ ${path(r.crawl!.canonical)}` : v === "unreachable" ? r.crawl!.error : r.crawl!.status !== 200 ? `HTTP ${r.crawl!.status}` : "")}</p></>; })()}</td>
                 <td className="px-2 py-2 text-right text-xs whitespace-nowrap">{sn(r)?.impressions ? <>{num(sn(r)!.impressions)} impr.<br /><span className="text-gray-500">{num(sn(r)!.clicks)} clicks</span></> : <span className="text-gray-400">—</span>}</td>
@@ -219,4 +238,20 @@ function Sitemaps({ files, pages, clientId, googleOn, bingOn, active }: { files:
       </table></div>
     </Card>
   );
+}
+
+/** A live Google Sheets copy of the page list: IMPORTDATA pulls the CSV, so the sheet never goes stale. */
+async function SheetLink({ clientId }: { clientId: string }) {
+  const url = await sheetLink(clientId);
+  return <Card title="Google Sheet that stays up to date" className="mt-6">
+    {url ? <>
+      <p className="text-sm text-gray-600">Paste this into cell A1 of a Google Sheet. It lists every page with its Google and Bing status, the likely reason and the page check, and refreshes about every hour.</p>
+      <input readOnly value={importFormula(url)} aria-label="Google Sheets formula" className="input mt-2 w-full font-mono text-xs" />
+      <form action={stopIndexSheetLink} className="mt-2"><input type="hidden" name="clientId" value={clientId} /><SubmitButton className="btn">Turn the link off</SubmitButton></form>
+      <p className="mt-1 text-xs text-gray-500">Anyone with the link can read the page list (addresses and index facts, nothing else). Turning it off or making a new one stops old links.</p>
+    </> : <>
+      <p className="text-sm text-gray-600">Sheets copied by hand fall behind (for example 223 pages in the sheet against 294 in the sitemap). Make a link and the sheet pulls the current list itself.</p>
+      <form action={makeIndexSheetLink} className="mt-2"><input type="hidden" name="clientId" value={clientId} /><SubmitButton className="btn">Make a sheet link</SubmitButton></form>
+    </>}
+  </Card>;
 }

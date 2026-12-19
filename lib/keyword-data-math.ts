@@ -244,3 +244,30 @@ export function volumeCell(s: VolumeState): { text: string; hint: string } {
   if (s.kind === "no_data") return { text: s.floor ? `≥${volumeLabel(s.floor)}` : "Low", hint: `Google Ads has no figure for this phrase: it is too rare or too specific.${seen || " Usually fewer than 10 searches a month."} Checked again every 4 weeks.` };
   return { text: s.floor ? `≥${volumeLabel(s.floor)}` : "—", hint: `Not looked up yet: it fills in with the next daily sync once a volume source is connected.${seen}` };
 }
+
+/** Keywords Google Ads answered with no search figure: DataForSEO (clickstream-backed) often has one. */
+export function volumeGaps(rows: Volume[], requested: string[]): string[] {
+  const have = new Map(rows.map((r) => [r.keyword, r.searches]));
+  return [...new Set(requested)].filter((k) => have.get(k) === null || have.get(k) === undefined);
+}
+
+/** Google rows, with DataForSEO filling only the keywords Google had no figure for. */
+export function mergeVolumes(google: Volume[], fallback: Volume[]): { rows: Volume[]; filled: string[] } {
+  const fb = new Map(fallback.filter((v) => v.searches !== null).map((v) => [v.keyword, v]));
+  const filled: string[] = [];
+  const rows = google.map((v) => { const f = v.searches === null ? fb.get(v.keyword) : undefined; if (f) filled.push(v.keyword); return f ?? v; });
+  const seen = new Set(rows.map((r) => r.keyword));
+  for (const [k, f] of fb) if (!seen.has(k)) { rows.push(f); filled.push(k); }
+  return { rows, filled };
+}
+
+/** Words that show someone ready to buy or enquire (price, supplier, near me…), in English and common Hinglish. */
+const BUYER = /\b(buy|price|prices|pricing|cost|rate|rates|cheap|quote|quotation|wholesale|wholesaler|bulk|supplier|suppliers|manufacturer|manufacturers|manufacturing company|exporter|exporters|dealer|dealers|distributor|distributors|vendor|vendors|near me|shop|store|online|order|hire|service|services|company|companies|agency|kit|for sale|kimat|kharido|wala|wale)\b/i;
+/** Words that show someone researching, not buying yet. */
+const INFO = /\b(what|why|how|is|are|meaning|definition|vs|versus|difference|benefits|advantages|disadvantages|uses|types|examples|guide|tutorial|ideas|history|pdf|wiki)\b/i;
+export type KeywordKind = "buyer" | "research" | "mixed";
+/** Rough intent from the words alone: buyer terms are worth more than their volume suggests. */
+export function keywordKind(keyword: string): KeywordKind {
+  const b = BUYER.test(keyword), i = INFO.test(keyword);
+  return b && !i ? "buyer" : i && !b ? "research" : "mixed";
+}
