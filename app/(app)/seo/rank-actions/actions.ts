@@ -7,7 +7,7 @@ import { db, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { parseKeywords, parseGroupedKeywords, cleanGroup, cleanGroupOrder, renameInOrder } from "@/lib/rank-math";
 import { setMainKeywords } from "@/lib/target-keywords";
-import { addKeywords, removeKeyword, removeKeywords, syncRanks, setKeywordGroup, renameKeywordGroup, MAX_KEYWORDS } from "@/lib/rank-tracker";
+import { addKeywords, removeKeyword, removeKeywords, syncRanks, setKeywordGroup, setKeywordTarget, renameKeywordGroup, MAX_KEYWORDS } from "@/lib/rank-tracker";
 import { refreshVolumes, postSerpChecks, collectSerpResults, setSerpTracking, setSerpLocation } from "@/lib/keyword-data";
 import { cleanSerpLocation } from "@/lib/keyword-data-math";
 
@@ -74,6 +74,25 @@ export async function moveKeywords(fd: FormData) {
   if (!ids.length) done(c.id, { error: "Tick at least one keyword to move." }, field(fd, "view"), field(fd, "layout"), fd);
   const n = await setKeywordGroup(c.id, ids, group);
   done(c.id, { ok: `${n} keyword${n === 1 ? "" : "s"} ${group ? `moved to “${group}”` : "taken out of their group"}.` }, field(fd, "view"), field(fd, "layout"), fd);
+}
+
+/** Sets (or clears) the target page of the ticked keywords. A path is made a full address on the client's website. */
+export async function setTargetTicked(fd: FormData) {
+  await requirePermission("edit_content");
+  const c = await client(fd);
+  const ids = fd.getAll("id").map((v) => z.uuid().parse(String(v)));
+  if (!ids.length) done(c.id, { error: "Tick at least one keyword first." }, field(fd, "view"), field(fd, "layout"), fd);
+  const raw = field(fd, "target");
+  let url: string | null = null;
+  if (raw) {
+    try {
+      const u = new URL(raw, c.website || undefined);
+      if (c.website && u.host.replace(/^www\./, "") !== new URL(c.website).host.replace(/^www\./, "")) throw new Error();
+      url = u.toString();
+    } catch { done(c.id, { error: `“${raw.slice(0, 80)}” isn't a page on ${c.website || "the client's website"}.` }, field(fd, "view"), field(fd, "layout"), fd); }
+  }
+  const n = await setKeywordTarget(c.id, ids, url);
+  done(c.id, { ok: url ? `Target page set for ${n} keyword${n === 1 ? "" : "s"}.` : `Target page cleared for ${n} keyword${n === 1 ? "" : "s"}.` }, field(fd, "view"), field(fd, "layout"), fd);
 }
 
 /** Marks keywords as main targets (or back to normal). Main keywords come first in every SEO list and AI brief. */

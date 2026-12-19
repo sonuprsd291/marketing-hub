@@ -4,12 +4,12 @@ import { ChooseClient } from "@/components/choose-client";
 import { findClient, selectedClientId, one, type SP } from "@/lib/queries";
 import { rankTable, suggestKeywords, rankExtras, MAX_KEYWORDS, type RankExtra } from "@/lib/rank-tracker";
 import { ctrCheck, toBeat, RANK_WINDOW_DAYS, type CtrCheck } from "@/lib/rank-insight-math";
-import { bucketOf, sparkPath, groupStats, groupSections, byGroupOrder, BUCKET_LABEL, type Bucket } from "@/lib/rank-math";
+import { bucketOf, sparkPath, groupStats, groupSections, byGroupOrder, BUCKET_LABEL, targetCheck, groupTarget, suggestGroup, type Bucket } from "@/lib/rank-math";
 import { GroupToggle, GroupTick, GroupsOpenAll, GroupOrder, GroupHandle, TickedCount, OpenPanel } from "@/components/rank-group-controls";
 import { PageHeader, Card, Empty, Flash, Badge } from "./ui";
 import { SubmitButton } from "./client-widgets";
 import { Select } from "./select";
-import { trackKeywords, resetGroupOrder, untrackTicked, moveKeywords, markMain, markMainTicked, unmarkMainTicked, renameGroup, refreshRanks, toggleSerpTracking, checkLiveNow, checkLiveTicked, updateVolumes, saveSerpLocation } from "@/app/(app)/seo/rank-actions/actions";
+import { trackKeywords, resetGroupOrder, untrackTicked, moveKeywords, markMain, markMainTicked, unmarkMainTicked, setTargetTicked, renameGroup, refreshRanks, toggleSerpTracking, checkLiveNow, checkLiveTicked, updateVolumes, saveSerpLocation } from "@/app/(app)/seo/rank-actions/actions";
 import { count } from "@/lib/format";
 import { requireUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
@@ -95,7 +95,7 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
           <td className="tabular-nums">{r.change === null || Math.abs(r.change) < 0.5 ? <span className="text-slate-300">—</span> : r.change > 0 ? <span className="text-emerald-700"><MoveArrow dir="up" />{r.change}</span> : <span className="text-red-700"><MoveArrow dir="down" />{Math.abs(r.change)}</span>}</td>
           <td>{r.points.length > 1 ? <svg className="rank-spark" width="80" height="22" viewBox="0 0 90 24" role="img" aria-label={`Position from ${r.points[0].position} to ${r.points.at(-1)!.position}`}><path d={sparkPath(r.points)} fill="none" stroke="#3b82f6" strokeWidth="1.5" /></svg> : <span className="text-xs text-slate-400">{r.points.length ? "1 day" : "No data"}</span>}</td>
           <td className="tabular-nums">{r.clicks}</td><td className="tabular-nums">{r.impressions}</td><td><CtrCell x={ctrs.get(r.id)!} /></td>
-          <td className="rank-pagecell">{r.page ? <a href={r.page} target="_blank" rel="noreferrer" className="link rank-pagelink" title={r.page}>{shortUrl(r.page)}</a> : <span className="text-slate-300">—</span>}{x?.competing && <Link href={`/seo/search-data?${new URLSearchParams({ client: c.id, view: "competing", q: r.keyword })}`} className="rank-tag rank-tag-amber" title="Two or more of the site's pages share this search's impressions">{x.pages.length} pages</Link>}{r.page && <Link href={`/seo/page-improve?${new URLSearchParams({ client: c.id, page: r.page, keyword: r.keyword })}`} className="rank-iconbtn" title="Improve this page for this keyword" aria-label={`Improve the ranking page for “${r.keyword}”`}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg></Link>}</td></>}
+          <td className="rank-pagecell">{r.page ? <a href={r.page} target="_blank" rel="noreferrer" className="link rank-pagelink" title={r.page}>{shortUrl(r.page)}</a> : <span className="text-slate-300">—</span>}{(() => { const t = targetCheck(r.target, r.page); return t.status === "wrong_page" ? <span className="rank-tag rank-tag-amber" title={t.text}>Not the target</span> : null; })()}{!r.group && groups.length > 0 && (() => { const sg = suggestGroup(r.page, rows); return sg ? <span className="rank-tag" title={`Keywords in “${sg}” rank on the same page. Tick it and use Move to group it.`}>Fits “{sg}”</span> : null; })()}{x?.competing && <Link href={`/seo/search-data?${new URLSearchParams({ client: c.id, view: "competing", q: r.keyword })}`} className="rank-tag rank-tag-amber" title="Two or more of the site's pages share this search's impressions">{x.pages.length} pages</Link>}{r.page && <Link href={`/seo/page-improve?${new URLSearchParams({ client: c.id, page: r.page, keyword: r.keyword })}`} className="rank-iconbtn" title="Improve this page for this keyword" aria-label={`Improve the ranking page for “${r.keyword}”`}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg></Link>}</td></>}
         </tr>;
   };
   return <>
@@ -155,7 +155,7 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
             <td>{g.stats.up || g.stats.down ? <span className="inline-flex gap-2">{g.stats.up > 0 && <span className="text-emerald-700"><MoveArrow dir="up" />{g.stats.up}</span>}{g.stats.down > 0 && <span className="text-red-700"><MoveArrow dir="down" />{g.stats.down}</span>}</span> : <span className="text-slate-400">—</span>}</td>
             <td><span className="rank-dist" role="img" aria-label={dist} title={dist}>{BUCKETS.map((b) => g.dist[b] ? <span key={b} className={`rank-dist-${b}`} style={{ flexGrow: g.dist[b] }} /> : null)}</span></td>
             <td className="tabular-nums">{g.stats.clicks}</td><td className="tabular-nums">{g.impressions}</td>
-            <td /><td /></>}
+            <td />{(() => { const gk = rows.filter((r) => (r.group ?? "_none") === g.key), t = groupTarget(gk), wrong = gk.filter((r) => targetCheck(r.target, r.page).status === "wrong_page").length; return <td className="rank-pagecell">{t && t !== "mixed" ? <a href={t} target="_blank" rel="noreferrer" className="link rank-pagelink" title={`Target page: ${t}`}>{shortUrl(t)}</a> : t === "mixed" ? <span className="text-xs text-slate-500">Several target pages</span> : <span className="text-xs text-slate-400">{g.key === "_none" ? "" : "No target page"}</span>}{wrong > 0 && <span className="rank-tag rank-tag-amber" title="Keywords where Google shows a different page than the target">{wrong} on another page</span>}</td>; })()}</>}
           </tr>
           {g.rows.map(keywordRow)}
         </tbody> }; })} />
@@ -172,6 +172,8 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
           <TickedCount form="kw-move" />
           <span className="rank-bulk-sep" aria-hidden="true" />
           {groupInput("Move to")}<SubmitButton className="btn btn-sm" pendingText="Moving…">Move</SubmitButton>
+          <span className="rank-bulk-sep" aria-hidden="true" />
+          <label className="rank-group-field"><span>Target page</span><input name="target" className="input rank-target-input" placeholder="/page-address/ (blank clears)" aria-label="Target page for ticked keywords" /></label><SubmitButton className="btn btn-sm" formAction={setTargetTicked} pendingText="Saving…">Set target</SubmitButton>
           <span className="rank-bulk-sep" aria-hidden="true" />
           <SubmitButton className="btn btn-sm" formAction={markMainTicked} pendingText="Saving…">Mark as main</SubmitButton>
           <SubmitButton className="btn btn-sm" formAction={unmarkMainTicked} pendingText="Saving…">Unmark main</SubmitButton>

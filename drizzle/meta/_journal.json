@@ -344,6 +344,13 @@
       "when": 1797244703778,
       "tag": "0048_chief_jocasta",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1797661142272,
+      "tag": "0049_sudden_manta",
+      "breakpoints": true
     }
   ]
 }

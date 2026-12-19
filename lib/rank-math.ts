@@ -272,3 +272,32 @@ export function groupSections<R extends { group: string | null; current: number 
   for (const s of sections) s.open = openAll || (withMain.length ? withMain.includes(s) : s === sections[0]);
   return sections;
 }
+
+// ─── Target pages ───────────────────────────────────────
+export type TargetCheck = { status: "ok" | "wrong_page" | "split" | "no_target"; text: string };
+/**
+ * Is the right page ranking? wrong_page = Google shows another page than the target; split = two or more of the
+ * site's pages share the search (cannibalisation). A wrong page wins over split: it is the one to fix first.
+ */
+export function targetCheck(target: string | null | undefined, ranking: string | null | undefined, competing = false): TargetCheck {
+  if (!target) return competing ? { status: "split", text: "Two or more pages share this search. Pick a target page." } : { status: "no_target", text: "No target page set." };
+  if (ranking && !samePage(target, ranking)) return { status: "wrong_page", text: `Google shows ${pageKey(ranking) || ranking} instead of the target ${pageKey(target) || target}.` };
+  if (competing) return { status: "split", text: "The target ranks, but other pages share this search." };
+  return { status: "ok", text: ranking ? "The target page ranks." : "The target page is set; nothing ranks yet." };
+}
+
+/** The group's target page when its keywords share one; "mixed" when they differ; null when none is set. */
+export function groupTarget(rows: { target?: string | null }[]): string | "mixed" | null {
+  const set = [...new Set(rows.map((r) => r.target ? pageKey(r.target) : "").filter(Boolean))];
+  if (!set.length) return null;
+  return set.length > 1 ? "mixed" : rows.find((r) => r.target)!.target!;
+}
+
+/** For an ungrouped keyword: the group whose keywords rank on (or target) the same page, if exactly one does. */
+export function suggestGroup(page: string | null | undefined, rows: { group: string | null; page?: string | null; target?: string | null }[]): string | null {
+  if (!page) return null;
+  const hits = new Map<string, number>();
+  for (const r of rows) if (r.group && (samePage(r.page, page) || samePage(r.target, page))) hits.set(r.group, (hits.get(r.group) ?? 0) + 1);
+  const best = [...hits.entries()].sort((a, b) => b[1] - a[1]);
+  return best.length && (best.length === 1 || best[0][1] > best[1][1]) ? best[0][0] : null;
+}
