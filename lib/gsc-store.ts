@@ -78,13 +78,15 @@ export async function fillGsc(c: Client, maxDays: number, budgetMs: number) {
 
 /** Runs from the 15-minute job: a slice of the 16-month backfill for each client, and drops days past Google's window. */
 export async function backfillGsc(budgetMs = 90000) {
-  const list = await db.select().from(clients).where(ne(clients.gscSiteUrl, ""));
+  // Clients with the least stored history go first and load more days per run, so a new client is useful within hours.
+  const counts = new Map((await db.select({ id: gscFactDays.clientId, n: sql<number>`count(*)::int` }).from(gscFactDays).groupBy(gscFactDays.clientId)).map((r) => [r.id, r.n]));
+  const list = (await db.select().from(clients).where(ne(clients.gscSiteUrl, ""))).sort((a, b) => (counts.get(a.id) ?? 0) - (counts.get(b.id) ?? 0));
   const started = Date.now(), errors: string[] = [];
   let days = 0;
   const per = Math.max(10000, Math.floor(budgetMs / Math.max(1, list.length)));
   for (const c of list) {
     if (!c.gscSiteUrl || Date.now() - started > budgetMs) continue;
-    try { days += await fillGsc(c, 20, Math.min(per, budgetMs - (Date.now() - started))); }
+    try { days += await fillGsc(c, (counts.get(c.id) ?? 0) < 90 ? 60 : 20, Math.min((counts.get(c.id) ?? 0) < 90 ? per * 2 : per, budgetMs - (Date.now() - started))); }
     catch (e) { errors.push(`${c.name}: ${e instanceof Error ? e.message : String(e)}`); }
   }
   const edge = daysAgo(GSC_STORE.keepDays + 30);

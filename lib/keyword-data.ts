@@ -1,13 +1,13 @@
 import "server-only";
 import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
-import { db, clients, rankKeywords, keywordStats, keywordVolumes, serpRanks, serpResults, apiSpend, settings, type Client } from "./db";
+import { db, clients, rankKeywords, rankHistory, keywordStats, keywordVolumes, serpRanks, serpResults, apiSpend, settings, type Client } from "./db";
 import { serpDomains } from "./seo-insights-math";
 import { googleKeywordVolumes } from "./integrations/google";
 import { dataforseoPostSerp, dataforseoReady, dataforseoSerpResult, dataforseoVolumes, type DfsLogin } from "./integrations/dataforseo";
 import { getKeywordDataConfig } from "./keyword-data-config";
 import { normKeyword } from "./rank-math";
 import { today } from "./dates";
-import { LANGUAGES, parseVolumes, parseDfsVolumes, dfsKeywordOk, plannerRefused, VOLUME_PRICE_PER_REQUEST_USD, staleKeywords, checksAllowed, serpTag, parseSerpTag, sitePosition, serpFeatures, LOCATIONS, dataforseoReady as dfsConfigured, monthKey, type KeywordDataConfig, type Volume } from "./keyword-data-math";
+import { LANGUAGES, parseVolumes, parseDfsVolumes, dfsKeywordOk, plannerRefused, VOLUME_PRICE_PER_REQUEST_USD, staleKeywords, checksAllowed, dueLiveChecks, serpTag, parseSerpTag, sitePosition, serpFeatures, LOCATIONS, dataforseoReady as dfsConfigured, monthKey, type KeywordDataConfig, type Volume } from "./keyword-data-math";
 
 const DFS = "dataforseo";
 const login = (c: KeywordDataConfig): DfsLogin => ({ login: c.dataforseoLogin, password: c.dataforseoPassword });
@@ -108,6 +108,23 @@ export async function addSpend(costUsd: number, calls: number, provider = DFS) {
 
 // ─── Live Google positions (DataForSEO, paid, opt-in per client) ───
 const postedKey = (clientId: string) => `serp_posted_${clientId}`;
+/** Each client's own DataForSEO spend, next to the agency total, for the per-client limit. */
+export const clientSpendKey = (clientId: string) => `${DFS}:client:${clientId}`;
+
+/** The keywords due a live check today: last live check per keyword, and how far Search Console moved it in the last week. */
+async function liveDue(kws: { id: string; keyword: string; main: boolean }[], day: string, everyDays: number) {
+  const ids = kws.map((k) => k.id);
+  const weekAgo = new Date(Date.parse(`${day}T00:00:00Z`) - 8 * 864e5).toISOString().slice(0, 10);
+  const [last, moves] = await Promise.all([
+    db.select({ id: serpRanks.keywordId, date: sql<string>`max(${serpRanks.date})::text` }).from(serpRanks).where(inArray(serpRanks.keywordId, ids)).groupBy(serpRanks.keywordId),
+    db.select({ id: rankHistory.keywordId, date: rankHistory.date, position: rankHistory.position }).from(rankHistory).where(and(inArray(rankHistory.keywordId, ids), gte(rankHistory.date, weekAgo))).orderBy(rankHistory.date),
+  ]);
+  const lastBy = new Map(last.map((r) => [r.id, r.date]));
+  const moved = new Map<string, number>();
+  for (const k of ids) { const h = moves.filter((m) => m.id === k); if (h.length >= 2) moved.set(k, h[0].position - h[h.length - 1].position); }
+  const due = new Set(dueLiveChecks(kws.map((k) => ({ id: k.id, main: k.main, lastLive: lastBy.get(k.id) ?? null, moved: moved.get(k.id) ?? null })), day, everyDays));
+  return kws.filter((k) => due.has(k.id)).sort((a, b) => Number(b.main) - Number(a.main));
+}
 
 /** Queues today's checks for one client, within the monthly cap. Runs once a day per client unless forced. */
 export async function postSerpChecks(c: Pick<Client, "id" | "website" | "serpTracking" | "serpLocation">, o: { force?: boolean; only?: string[] } = {}): Promise<string | null> {
@@ -119,15 +136,27 @@ export async function postSerpChecks(c: Pick<Client, "id" | "website" | "serpTra
   const day = today();
   const posted = oneOff ? null : await db.query.settings.findFirst({ where: eq(settings.key, postedKey(c.id)) });
   if (posted?.value === day && !o.force) return "live positions already requested today";
-  const kws = await db.select({ id: rankKeywords.id, keyword: rankKeywords.keyword }).from(rankKeywords).where(and(eq(rankKeywords.clientId, c.id), oneOff ? inArray(rankKeywords.id, o.only!.length ? o.only! : ["00000000-0000-0000-0000-000000000000"]) : undefined));
-  if (!kws.length) return "0 keywords";
+  const all = await db.select({ id: rankKeywords.id, keyword: rankKeywords.keyword, main: rankKeywords.main }).from(rankKeywords).where(and(eq(rankKeywords.clientId, c.id), oneOff ? inArray(rankKeywords.id, o.only!.length ? o.only! : ["00000000-0000-0000-0000-000000000000"]) : undefined));
+  if (!all.length) return "0 keywords";
+  // Daily runs check main keywords every day and the rest on a slower cycle (or when Search Console shows a move).
+  // ("Check now" with force, and one-off checks, check every keyword asked for.)
+  const kws = oneOff || o.force ? all : await liveDue(all, day, cfg.otherEveryDays);
+  const waiting = all.length - kws.length;
+  if (!kws.length) {
+    await db.insert(settings).values({ key: postedKey(c.id), value: day }).onConflictDoUpdate({ target: settings.key, set: { value: day } });
+    return `no live checks due today (${waiting} keyword${waiting === 1 ? "" : "s"} on the ${cfg.otherEveryDays}-day cycle)`;
+  }
   const spent = await spentThisMonth();
-  const allowed = checksAllowed(spent.costUsd, cfg.monthlyCapUsd, cfg.depth, kws.length);
-  if (!allowed) throw new Error(`Monthly DataForSEO limit of $${cfg.monthlyCapUsd} reached ($${spent.costUsd.toFixed(2)} spent). Live checks resume next month or after raising the limit in Settings.`);
+  const clientKey = clientSpendKey(c.id), clientSpent = cfg.clientCapUsd > 0 ? await spentThisMonth(clientKey) : null;
+  const allowed = Math.min(checksAllowed(spent.costUsd, cfg.monthlyCapUsd, cfg.depth, kws.length), clientSpent ? checksAllowed(clientSpent.costUsd, cfg.clientCapUsd, cfg.depth, kws.length) : kws.length);
+  if (!allowed) throw new Error(clientSpent && clientSpent.costUsd >= cfg.clientCapUsd - 1e-9
+    ? `This client's monthly DataForSEO limit of $${cfg.clientCapUsd} is reached ($${clientSpent.costUsd.toFixed(2)} spent). Live checks resume next month or after raising the limit in Settings.`
+    : `Monthly DataForSEO limit of $${cfg.monthlyCapUsd} reached ($${spent.costUsd.toFixed(2)} spent). Live checks resume next month or after raising the limit in Settings.`);
   const r = await dataforseoPostSerp(login(cfg), kws.slice(0, allowed).map((k) => ({ keyword: k.keyword, tag: serpTag(k.id, day) })), { ...cfg, locationName: c.serpLocation });
   await addSpend(r.cost, r.accepted);
+  await addSpend(r.cost, r.accepted, clientKey);
   if (!oneOff) await db.insert(settings).values({ key: postedKey(c.id), value: day }).onConflictDoUpdate({ target: settings.key, set: { value: day } });
-  return `${r.accepted} live check${r.accepted === 1 ? "" : "s"} requested ($${r.cost.toFixed(4)})${allowed < kws.length ? `; ${kws.length - allowed} skipped to stay under the monthly limit` : ""}${r.errors.length ? `; DataForSEO: ${r.errors.join("; ")}` : ""}`;
+  return `${r.accepted} live check${r.accepted === 1 ? "" : "s"} requested ($${r.cost.toFixed(4)})${allowed < kws.length ? `; ${kws.length - allowed} skipped to stay under the monthly limit` : ""}${!oneOff && waiting ? `; ${waiting} not due yet` : ""}${r.errors.length ? `; DataForSEO: ${r.errors.join("; ")}` : ""}`;
 }
 
 /** Reads finished checks and stores each keyword's position. Safe to run often: reading results costs nothing. */

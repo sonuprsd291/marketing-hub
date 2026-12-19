@@ -48,7 +48,7 @@ export async function crawlUrl(url: string, timeoutMs = 15_000): Promise<CrawlFa
         status: res.status, finalUrl: current, hops, type,
         title: (e?.title ?? "").slice(0, 300), description: (e?.description ?? "").slice(0, 400), h1: (e?.h1[0] ?? "").slice(0, 300), h1Count: e?.h1.length ?? 0,
         canonical: canonical.slice(0, 500), robots: robots.slice(0, 200), noindex: /noindex|\bnone\b/.test(robots),
-        words: e?.words ?? 0, ms: Date.now() - started, bytes, error: "",
+        words: e?.words ?? 0, textHash: e?.textHash ?? "", ms: Date.now() - started, bytes, error: "",
       };
     }
     return { ...empty(current, hops, "Too many redirects (more than 5).", Date.now() - started), status: hops.at(-1)?.status ?? 0 };

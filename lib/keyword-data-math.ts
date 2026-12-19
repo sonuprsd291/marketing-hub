@@ -15,10 +15,14 @@ export type KeywordDataConfig = {
   depth: number;
   /** Live checks read the phone results page by default: most searches in India are on phones. */
   device: SerpDevice;
+  /** Per-client monthly limit (US dollars) inside the overall one, so one big client can't use it up for everyone. 0 = no separate limit. */
+  clientCapUsd: number;
+  /** Main keywords are checked daily; the rest every this many days (or sooner when Search Console shows a move). 1 = all daily. */
+  otherEveryDays: number;
 };
 export type SerpDevice = "mobile" | "desktop";
 
-export const KEYWORD_DATA_DEFAULTS: KeywordDataConfig = { plannerCustomerId: "", locationCode: 2356, languageCode: "en", dataforseoLogin: "", dataforseoPassword: "", monthlyCapUsd: 10, depth: 30, device: "mobile" };
+export const KEYWORD_DATA_DEFAULTS: KeywordDataConfig = { plannerCustomerId: "", locationCode: 2356, languageCode: "en", dataforseoLogin: "", dataforseoPassword: "", monthlyCapUsd: 10, depth: 30, device: "mobile", clientCapUsd: 0, otherEveryDays: 7 };
 
 export const LOCATIONS: { code: number; label: string }[] = [
   { code: 2356, label: "India" }, { code: 2840, label: "United States" }, { code: 2826, label: "United Kingdom" }, { code: 2784, label: "United Arab Emirates" }, { code: 2036, label: "Australia" }, { code: 2124, label: "Canada" },
@@ -42,6 +46,8 @@ export function cleanKeywordConfig(raw: Partial<Record<keyof KeywordDataConfig, 
     monthlyCapUsd: Math.min(1000, Math.max(0, Math.round(num(raw.monthlyCapUsd, d.monthlyCapUsd) * 100) / 100)),
     depth: Math.min(100, Math.max(10, Math.round(num(raw.depth, d.depth) / 10) * 10)),
     device: raw.device === "desktop" ? "desktop" : "mobile",
+    clientCapUsd: Math.min(1000, Math.max(0, Math.round(num(raw.clientCapUsd, d.clientCapUsd) * 100) / 100)),
+    otherEveryDays: Math.min(30, Math.max(1, Math.round(num(raw.otherEveryDays, d.otherEveryDays)))),
   };
 }
 export const dataforseoReady = (c: Pick<KeywordDataConfig, "dataforseoLogin" | "dataforseoPassword">) => Boolean(c.dataforseoLogin && c.dataforseoPassword);
@@ -119,6 +125,27 @@ export function checksAllowed(spentUsd: number, capUsd: number, depth: number, w
   const perCheck = estimateCost(1, depth);
   if (capUsd <= 0 || perCheck <= 0) return 0;
   return Math.max(0, Math.min(wanted, Math.floor((capUsd - spentUsd) / perCheck + 1e-9)));
+}
+
+/** Search Console move (places) that brings a keyword's live check forward. */
+export const LIVE_MOVE_TRIGGER = 3;
+export type LiveCandidate = { id: string; main: boolean; lastLive: string | null; moved: number | null };
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5);
+/**
+ * Which keywords get a live check today: main keywords daily; the rest when never checked, when their last check is
+ * `everyDays` old, or when Search Console moved them by LIVE_MOVE_TRIGGER+ places. Main first, then the longest unchecked.
+ */
+export function dueLiveChecks(kws: LiveCandidate[], today: string, everyDays: number): string[] {
+  const due = kws.filter((k) => {
+    if (k.lastLive === today) return false;
+    if (k.main || everyDays <= 1 || !k.lastLive) return true;
+    return daysBetween(k.lastLive, today) >= everyDays || (k.moved != null && Math.abs(k.moved) >= LIVE_MOVE_TRIGGER);
+  });
+  return due.sort((a, b) => Number(b.main) - Number(a.main) || (a.lastLive ?? "").localeCompare(b.lastLive ?? "")).map((k) => k.id);
+}
+/** Rough monthly live-check cost: main keywords daily, the rest every `everyDays` days. */
+export function monthlyLiveCost(main: number, other: number, everyDays: number, depth: number) {
+  return estimateCost(main * 30 + other * Math.ceil(30 / Math.max(1, everyDays)), depth);
 }
 
 /** Task tag carries everything needed to store the result later, so nothing has to be kept while DataForSEO works. */

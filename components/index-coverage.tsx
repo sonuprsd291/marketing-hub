@@ -6,6 +6,7 @@ import { db, indexStatus, sitemapFiles, type IndexStatus, type SitemapFileRow } 
 import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
 import { getBingKey } from "@/lib/service-config";
 import { REASONS, summarize, sitemapProblems, familyOf, listedIn, type Reason, type Summary } from "@/lib/index-coverage-math";
+import { templateCounted } from "@/lib/content-text";
 import { PageHeader, Card, Badge, Empty, Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { AutoFilterForm } from "@/components/task-widgets";
@@ -38,6 +39,7 @@ export async function IndexCoverage({ searchParams }: { searchParams: SP }) {
   const listed = all.filter((r) => r.inSitemap), extraRows = all.filter((r) => !r.inSitemap && r.origin !== "sitemap"), removed = all.filter((r) => !r.inSitemap && r.origin === "sitemap").length;
   const watched = [...listed, ...extraRows], sn = (r: IndexStatus) => search.get(urlKey(r.url));
   const verdict = new Map(watched.map((r) => [r.id, crawlVerdict(r.url, r.crawl)]));
+  const tpl = templateCounted(watched.filter((r) => r.crawl).map((r) => ({ url: r.url, words: r.crawl!.words, hash: r.crawl!.textHash })));
   const overlap = searchOverlap(listed.map((r) => r.url), search);
   const extraOf: Record<string, (r: IndexStatus) => boolean> = {
     ...Object.fromEntries(Object.entries(CRAWL_FILTERS).map(([k, vs]) => [k, (r: IndexStatus) => vs.includes(verdict.get(r.id) as CrawlVerdict)])),
@@ -149,7 +151,7 @@ export async function IndexCoverage({ searchParams }: { searchParams: SP }) {
               const g = view(r, "google"), b = view(r, "bing");
               return <tr key={r.id} className="border-t border-gray-100 align-top">
                 <td className="max-w-md px-4 py-2"><a href={r.url} target="_blank" rel="noreferrer noopener" className="break-all text-gray-900 hover:underline">{path(r.url)}</a>{!r.inSitemap && r.origin !== "sitemap" && <> <Badge tone="blue">{r.origin === "search" ? "Not in sitemap" : "Added by hand"}</Badge></>}{!sitemap && choices.length > 1 && fileNames(r).length > 0 && <p className="break-all text-xs text-gray-400">{fileNames(r).join(", ")}</p>}{r.googleCanonical && r.userCanonical && r.googleCanonical !== r.userCanonical && <p className="break-all text-xs text-amber-700">Google&apos;s canonical: {path(r.googleCanonical)}</p>}
-                  {r.crawl && <PageFacts r={r} />}</td>
+                  {r.crawl && <PageFacts r={r} template={tpl.has(r.url)} />}</td>
                 <td className="px-2 py-2">{badge(g.state)}<p className="mt-0.5 text-xs text-gray-600" title={r.coverage}>{reasonLabel(g) || (g.state === "error" ? r.coverage : "")}</p></td>
                 <td className="px-2 py-2">{badge(b.state)}<p className="mt-0.5 text-xs text-gray-600">{reasonLabel(b) || (b.state === "error" ? r.bingNote : "")}{r.bingHttp && r.bingHttp !== 200 ? ` · HTTP ${r.bingHttp}` : ""}</p></td>
                 <td className="max-w-xs px-2 py-2">{(() => { const v = verdict.get(r.id); if (!v) return <span className="text-xs text-gray-400">Not fetched yet</span>; return <><Badge tone={CRAWL[v].tone}>{CRAWL[v].label}</Badge><p className="mt-0.5 break-words text-xs text-gray-600">{redirectNote(r.crawl, path) || (v === "canonical_elsewhere" ? `→ ${path(r.crawl!.canonical)}` : v === "unreachable" ? r.crawl!.error : r.crawl!.status !== 200 ? `HTTP ${r.crawl!.status}` : "")}</p></>; })()}</td>
@@ -166,10 +168,10 @@ export async function IndexCoverage({ searchParams }: { searchParams: SP }) {
 }
 
 /** What the Hub saw when it fetched the page: answer, title, description, H1, canonical, robots, words. */
-function PageFacts({ r }: { r: IndexStatus }) {
+function PageFacts({ r, template }: { r: IndexStatus; template?: boolean }) {
   const c = r.crawl!, len = (t: string) => (t ? ` (${t.length} characters)` : "");
   const facts: [string, string][] = [["Answer", `${c.status || "none"}${c.type ? ` · ${c.type}` : ""} · ${(c.ms / 1000).toFixed(1)}s${c.bytes ? ` · ${Math.round(c.bytes / 1024)} KB` : ""}`], ...(c.hops.length ? [["Redirects", [...c.hops.map((h) => `${path(h.url)} (${h.status})`), path(c.finalUrl)].join(" → ")] as [string, string]] : []),
-    ["Title", (c.title || "missing") + len(c.title)], ["Meta description", (c.description || "missing") + len(c.description)], ["H1", c.h1 ? `${c.h1}${c.h1Count > 1 ? ` (+${c.h1Count - 1} more)` : ""}` : "missing"], ["Canonical", c.canonical ? path(c.canonical) : "none"], ["Robots", c.robots || "index, follow (default)"], ["Words", String(c.words)], ["Fetched", r.crawledAt ? ist(r.crawledAt) : "—"]];
+    ["Title", (c.title || "missing") + len(c.title)], ["Meta description", (c.description || "missing") + len(c.description)], ["H1", c.h1 ? `${c.h1}${c.h1Count > 1 ? ` (+${c.h1Count - 1} more)` : ""}` : "missing"], ["Canonical", c.canonical ? path(c.canonical) : "none"], ["Robots", c.robots || "index, follow (default)"], ["Words", template ? `${c.words} (not reliable: same as many other pages, so a shared template was counted; re-check to recount)` : String(c.words)], ["Fetched", r.crawledAt ? ist(r.crawledAt) : "—"]];
   return <details className="mt-1 text-xs"><summary className="cursor-pointer text-blue-700">Page facts</summary><dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">{facts.map(([k, v]) => <Fragment key={k}><dt className="text-gray-500">{k}</dt><dd className="break-all text-gray-800">{v}</dd></Fragment>)}</dl></details>;
 }
 

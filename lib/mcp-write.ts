@@ -169,15 +169,15 @@ export async function untrackKeywordsTool(w: Who, a: { client: string; keywords:
 
 /** Queues a live Google check for tracked keywords (paid via DataForSEO, within the agency's monthly limit). */
 /** Checks chosen pages now with Google URL Inspection, Bing and the Hub's own fetch. Read-only on the website; uses the daily inspection limit. */
-export async function checkPagesTool(w: Who, a: { client: string; pages: string[] }) {
+export async function checkPagesTool(w: Who, a: { client: string; pages: string[]; watch?: boolean }) {
   await allowChange(w, "drafts", "edit_content");
   const c = await resolveClient(a.client);
-  const { checkUrls } = await import("./index-coverage");
+  const { checkUrls, googleQuotaLeft } = await import("./index-coverage");
   const { pageUrl } = await import("./mcp-tools");
   const { CRAWL } = await import("./crawl-math");
   const urls = await Promise.all(a.pages.map((p) => pageUrl(c, p)));
-  const out = await checkUrls(c, urls).catch((e) => { throw new ToolError(e instanceof Error ? e.message : "Couldn't check those pages."); });
-  return { client: c.name, pages: out.map((r) => ({ url: r.url, addedToWatchList: r.added, google: r.google, bing: r.bing, pageCheck: CRAWL[r.crawl as keyof typeof CRAWL]?.label ?? r.crawl })), note: "Full facts for each page: index_coverage with show=all and contains, or page_analysis." };
+  const out = await checkUrls(c, urls, { watch: a.watch ?? false }).catch((e) => { throw new ToolError(e instanceof Error ? e.message : "Couldn't check those pages."); });
+  return { client: c.name, googleInspectionsLeftToday: await googleQuotaLeft(c).catch(() => null), pages: out.map((r) => ({ url: r.url, addedToWatchList: r.added && (a.watch ?? false), google: r.google, bing: r.bing, pageCheck: CRAWL[r.crawl as keyof typeof CRAWL]?.label ?? r.crawl })), note: "Full facts for each page: index_coverage with show=all and contains, or page_analysis." };
 }
 
 export async function checkLivePositionsTool(w: Who, a: { client: string; keywords?: string[] }) {

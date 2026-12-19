@@ -12,6 +12,7 @@ import { getLink } from "../client-integrations";
 import { gbpReviewFlow } from "../gbp";
 import { totalsFor, derived, type Totals } from "../metrics";
 import { money, pct, safeDiv } from "../format";
+import { siteHealthAlerts } from "../seo-health";
 
 type NewAlert = { type: string; severity: "info" | "warning" | "critical"; message: string };
 
@@ -113,6 +114,7 @@ export async function evaluateAlerts(c: Client): Promise<NewAlert[]> {
     const drop = await organicDropAlert(c).catch(() => null);
     if (drop) out.push({ type: "seo_clicks_drop", severity: drop.severity, message: drop.message });
   }
+  out.push(...await siteHealthAlerts(c).catch(() => []));
   if ((await getLink(c.id, "gbp").catch(() => null))?.config.location) {
     const flow = await gbpReviewFlow(c.id).catch(() => null);
     if (flow?.status === "stalled") out.push({ type: "gbp_reviews_stalled", severity: "warning", message: `Google reviews: ${flow.message}` });

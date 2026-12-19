@@ -6,10 +6,10 @@ import {
 
 test("days to load: newest final day first, back to the 16-month edge, skipping stored days", () => {
   const all = daysToLoad("2026-12-14", new Set(), 1000);
-  assert.equal(all[0], "2026-12-11");
+  assert.equal(all[0], "2026-12-12");
   assert.equal(all.length, GSC_STORE.keepDays - GSC_STORE.lagDays + 1);
   assert.equal(all.at(-1), shiftDay("2026-12-14", -GSC_STORE.keepDays));
-  assert.deepEqual(daysToLoad("2026-12-14", new Set(["2026-12-11", "2026-12-09"]), 3), ["2026-12-10", "2026-12-08", "2026-12-07"]);
+  assert.deepEqual(daysToLoad("2026-12-14", new Set(["2026-12-12", "2026-12-11", "2026-12-09"]), 3), ["2026-12-10", "2026-12-08", "2026-12-07"]);
 });
 
 test("facts: query rows get an empty page; page rows keep it; position is stored as a sum", () => {

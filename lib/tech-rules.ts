@@ -1,3 +1,4 @@
+import { contentText } from "./content-text";
 /** Pure technical SEO rules. No network or database access. */
 export type Severity = "high" | "medium" | "low";
 export type Found = { kind: string; severity: Severity; title: string; detail?: Record<string, unknown> };
@@ -22,17 +23,8 @@ export function themeImages(pages: { url: string; noAlt: string[] }[], minShare 
   return new Set([...count].filter(([, n]) => n >= need).map(([k]) => k));
 }
 
-/**
- * The page's own content: <main> (or <article>) when the theme marks it, without header, footer, menus, sidebars
- * and forms. Counting the whole page made an empty page look like ~200 words of menu and footer text.
- */
-export function mainText(html: string) {
-  const body = html.replace(/<(script|style|noscript|svg|template)[\s\S]*?<\/\1>/gi, " ");
-  const pick = (tag: string) => { const a = body.search(new RegExp(`<${tag}\\b`, "i")), b = body.toLowerCase().lastIndexOf(`</${tag}>`); return a >= 0 && b > a ? body.slice(a, b) : null; };
-  let part = pick("main") ?? pick("article") ?? body;
-  for (let i = 0; i < 3; i++) part = part.replace(/<(header|footer|nav|aside|form)\b[^>]*>(?:(?!<\1\b)[\s\S])*?<\/\1>/gi, " ");
-  return text(part);
-}
+/** The page's own content, without header, footer, menus, sidebars and forms (see content-text.ts for how the block is chosen). */
+export const mainText = (html: string) => contentText(html).text;
 
 /** Every image address on a page, made absolute (src, data-src, lazy-load and the first srcset entry). */
 export function pageImageUrls(html: string, pageUrl: string): string[] {
@@ -62,7 +54,7 @@ export function extract(html: string) {
     h1: [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)].map((m) => dec(text(m[1]))).filter(Boolean),
     imagesTotal: imgs.length, imagesNoAlt: imgs.filter(noAlt).length,
     noAltSrcs: [...new Set(imgs.filter(noAlt).map((t) => imageKey(attr(t, "data-src") || attr(t, "src") || "")).filter(Boolean))],
-    words: mainText(html).split(/\s+/).filter(Boolean).length,
+    ...(() => { const t = contentText(html); return { words: t.words, textHash: t.hash }; })(),
     mixed: insecureResources(html).length > 0,
     appShell: appShell(html),
   };

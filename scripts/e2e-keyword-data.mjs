@@ -184,6 +184,9 @@ test("daily job part: an Ads failure doesn't stop live checks, and errors never 
   await db.delete(settings).where(eq(settings.key, `serp_posted_${c.id}`));
   await db.update(keywordVolumes).set({ updatedAt: new Date("2020-01-01") }).where(eq(keywordVolumes.clientId, c.id));
   await db.update(clients).set({ googleAdsCustomerId: "9999999999" }).where(eq(clients.id, c.id)); await reload();
+  // A week later: the keywords' last live check is due again (other keywords are checked on a 7-day cycle).
+  const weekAgo = new Date(Date.now() - 8 * 864e5).toISOString().slice(0, 10);
+  await db.update(serpRanks).set({ date: weekAgo }).where(inArray(serpRanks.keywordId, (await db.select({ id: rankKeywords.id }).from(rankKeywords).where(eq(rankKeywords.clientId, c.id))).map((k) => k.id)));
   const errors = await keywordDataDaily(c);
   assert.deepEqual(errors, [], "Google refusal falls back to DataForSEO");
   assert.equal(posts().length, 1, "live checks still queued");
