@@ -75,7 +75,8 @@ test("index coverage: one-off checks stay on the client's site, need edit rights
   const actions = readFileSync(new URL("../app/(app)/seo/index-actions/actions.ts", import.meta.url), "utf8");
   assert.match(actions, /export async function checkOneUrl\(fd: FormData\) \{\n  await requirePermission\("edit_content"\);/);
   const write = readFileSync(new URL("../lib/mcp-write.ts", import.meta.url), "utf8");
-  assert.match(write, /export async function checkPagesTool\(w: Who, a: \{ client: string; pages: string\[\] \}\) \{\n  await allowChange\(w, "drafts", "edit_content"\);/);
+  assert.match(write, /export async function checkPagesTool\(w: Who, a: \{ client: string; pages: string\[\]; watch\?: boolean \}\) \{\n  await allowChange\(w, "drafts", "edit_content"\);/);
+  assert.match(write, /checkUrls\(c, urls, \{ watch: a\.watch \?\? false \}\)/);
 });
 
 test("redirectTargets: maps redirected addresses to where they end, ignoring other pages", () => {

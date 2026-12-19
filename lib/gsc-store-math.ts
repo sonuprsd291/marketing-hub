@@ -3,8 +3,8 @@
 export const GSC_STORE = {
   /** Google keeps 16 months; 486 days covers it with a day to spare. */
   keepDays: 486,
-  /** Google's data is usually final after 2–3 days. */
-  lagDays: 3,
+  /** Google's data is usually final after 2–3 days. Days that aren't final yet come back empty and are tried again on a later run. */
+  lagDays: 2,
   /** Google returns at most about 50,000 rows per day per search type; reaching it means the long tail of that day is cut. */
   dayRowLimit: 50000,
   /** Explorer page size cap (the connector pages past it with offset). */

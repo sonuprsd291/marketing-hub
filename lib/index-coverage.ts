@@ -194,24 +194,39 @@ export async function crawlPages(c: Client, opts: { limit?: number; deadline?: n
 export type UrlCheck = { url: string; added: boolean; google: string; bing: string; crawl: string; error: string };
 
 /** Checks a few chosen pages right now with Google, Bing and the Hub's own fetch. Pages not tracked yet are added ("added by hand"). */
-export async function checkUrls(c: Client, urls: string[]): Promise<UrlCheck[]> {
+/** Google inspections left today for this client (about 2,000 a day per site). */
+export async function googleQuotaLeft(c: Client) {
+  if (!c.gscSiteUrl) return 0;
+  return quotaLeft((await db.select({ n: sql<number>`count(*)::int` }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), isNotNull(indexStatus.checkedAt), gte(indexStatus.checkedAt, since()))))[0]?.n ?? 0, DAILY_QUOTA);
+}
+
+/**
+ * Checks pages now. `watch: false` checks without adding new pages to index coverage's watch list. A page Google
+ * already inspected in the last 24 hours keeps that answer instead of using another inspection.
+ */
+export async function checkUrls(c: Client, urls: string[], o: { watch?: boolean } = {}): Promise<UrlCheck[]> {
+  const watch = o.watch ?? true;
   if (!c.website) throw new Error("Add the client's website first.");
   const list = [...new Set(urls.map((u) => u.trim()).filter(Boolean))].slice(0, 20);
   for (const u of list) if (!/^https?:\/\//i.test(u) || !sameSite(u, c.website)) throw new Error(`${u.slice(0, 120)} isn't a page on ${c.website}.`);
-  const known = new Map((await db.select({ id: indexStatus.id, url: indexStatus.url, inSitemap: indexStatus.inSitemap, origin: indexStatus.origin }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), inArray(indexStatus.url, list)))).map((r) => [r.url, r]));
+  const known = new Map((await db.select({ id: indexStatus.id, url: indexStatus.url, inSitemap: indexStatus.inSitemap, origin: indexStatus.origin, state: indexStatus.state, reason: indexStatus.reason, checkedAt: indexStatus.checkedAt }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), inArray(indexStatus.url, list)))).map((r) => [r.url, r]));
   const fresh = list.filter((u) => !known.has(u));
-  if (fresh.length) for (const r of await db.insert(indexStatus).values(fresh.map((url) => ({ clientId: c.id, url, inSitemap: false, origin: "manual" }))).onConflictDoNothing().returning({ id: indexStatus.id, url: indexStatus.url, inSitemap: indexStatus.inSitemap, origin: indexStatus.origin })) known.set(r.url, r);
+  if (fresh.length) for (const r of await db.insert(indexStatus).values(fresh.map((url) => ({ clientId: c.id, url, inSitemap: false, origin: watch ? "manual" : "sitemap" }))).onConflictDoNothing().returning({ id: indexStatus.id, url: indexStatus.url, inSitemap: indexStatus.inSitemap, origin: indexStatus.origin, state: indexStatus.state, reason: indexStatus.reason, checkedAt: indexStatus.checkedAt })) known.set(r.url, r);
   // Pages that left the sitemap are watched again once someone checks them by hand.
-  const revive = [...known.values()].filter((r) => !r.inSitemap && r.origin === "sitemap").map((r) => r.id);
+  // (A one-off check, watch: false, stores its answer on a row index coverage doesn't watch.)
+  const revive = watch ? [...known.values()].filter((r) => !r.inSitemap && r.origin === "sitemap").map((r) => r.id) : [];
   if (revive.length) await db.update(indexStatus).set({ origin: "manual" }).where(inArray(indexStatus.id, revive));
-  const google = c.gscSiteUrl ? quotaLeft((await db.select({ n: sql<number>`count(*)::int` }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), isNotNull(indexStatus.checkedAt), gte(indexStatus.checkedAt, since()))))[0]?.n ?? 0, DAILY_QUOTA) : 0;
+  const google = await googleQuotaLeft(c);
   const bing = await bingSiteFor(c).catch((e) => ({ why: clean(e) }));
-  return Promise.all(list.map(async (url, i): Promise<UrlCheck> => {
-    const row = known.get(url);
+  const recent = (r: { checkedAt: Date | null; state: string } | undefined) => !!r?.checkedAt && r.checkedAt.getTime() > since().getTime() && (r.state === "indexed" || r.state === "not_indexed");
+  let slot = 0;
+  const slots = new Map(list.map((u) => [u, recent(known.get(u)) ? -1 : slot++]));
+  return Promise.all(list.map(async (url): Promise<UrlCheck> => {
+    const row = known.get(url), i = slots.get(url) ?? 0;
     if (!row) return { url, added: false, google: "", bing: "", crawl: "", error: "Couldn't add the page." };
     const res: UrlCheck = { url, added: fresh.includes(url), google: "", bing: "", crawl: "", error: "" };
     const [g, b, cr] = await Promise.all([
-      !c.gscSiteUrl ? "Search Console not connected" : !inProperty(url, c.gscSiteUrl) ? "Outside the Search Console property" : i >= google ? "Today's Google limit is used up" : inspectGoogle(c.gscSiteUrl, row).catch(async (e) => { const m = clean(e); await googleFailed(row, m); return `Couldn't check: ${m}`; }),
+      !c.gscSiteUrl ? "Search Console not connected" : !inProperty(url, c.gscSiteUrl) ? "Outside the Search Console property" : i < 0 ? `${row.state === "indexed" ? "Indexed" : "Not indexed"}${row.reason && row.state !== "indexed" ? ` (${row.reason})` : ""}, checked in the last 24 hours (no new inspection used)` : i >= google ? "Today's Google limit is used up" : inspectGoogle(c.gscSiteUrl, row).catch(async (e) => { const m = clean(e); await googleFailed(row, m); return `Couldn't check: ${m}`; }),
       "key" in bing ? inspectBing(bing.key, bing.site, row).catch(async (e) => { const m = clean(e); await bingFailed(row, m); return `Couldn't check: ${m}`; }) : bing.why,
       crawlUrl(url).then(async (crawl) => { await db.update(indexStatus).set({ crawl, crawledAt: new Date() }).where(eq(indexStatus.id, row.id)); return crawlVerdict(url, crawl) ?? ""; }),
     ]);
