@@ -80,6 +80,9 @@ export function cleanValue(field: ChangeField, raw: string): string {
   return v;
 }
 
+/** WordPress drafts are addressed as ?p=ID or ?page_id=ID; without the ID they would count as the home page. */
+const draftId = (url: string) => { const m = url.match(/\?(p|page_id)=(\d+)(?:#.*)?$/); return m ? `?${m[1]}=${m[2]}` : ""; };
+
 /** One open change per page + field + target, so repeated suggestions update the same draft. */
 export const changeKey = (url: string, field: ChangeField, target: Record<string, string> = {}) =>
-  `${url.replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase()}|${field}|${target.src ?? target.from ?? target.purpose ?? ""}`;
+  `${url.replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase()}${draftId(url)}|${field}|${target.src ?? target.from ?? target.purpose ?? ""}`;

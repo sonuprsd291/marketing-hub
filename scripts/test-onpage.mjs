@@ -57,6 +57,9 @@ test("cleans and validates values", () => {
   assert.equal(cleanValue("schema", '{ "a": 1 }'), '{"a":1}');
   assert.throws(() => cleanValue("redirect", "javascript:alert(1)"), /http/);
   assert.equal(changeKey("https://ex.com/A/?q=1", "alt", { src: "x.jpg" }), "https://ex.com/a|alt|x.jpg");
+  // A WordPress draft (?p=ID) is its own page, never the home page.
+  assert.notEqual(changeKey("https://ex.com/?p=20", "title"), changeKey("https://ex.com/", "title"));
+  assert.notEqual(changeKey("https://ex.com/?p=20", "title"), changeKey("https://ex.com/?p=21", "title"));
 });
 
 function tar(files) {

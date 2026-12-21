@@ -28,7 +28,7 @@ function get_post_meta($id, $k, $s = false) { return isset($GLOBALS['meta'][$id]
 function update_post_meta($id, $k, $v) { $GLOBALS['meta'][$id][$k] = is_string($v) ? stripslashes($v) : $v; }
 function delete_post_meta($id, $k) { unset($GLOBALS['meta'][$id][$k]); }
 function current_user_can($c) { return !empty($GLOBALS['caps'][$c]); }
-function get_post($id) { return (object) $GLOBALS['posts'][$id]; }
+function get_post($id) { return isset($GLOBALS['posts'][$id]) ? (object) $GLOBALS['posts'][$id] : null; }
 function wp_update_post($a, $e = false) { $a = array_map(function ($v) { return is_string($v) ? stripslashes($v) : $v; }, $a); $GLOBALS['posts'][$a['ID']] = array_merge($GLOBALS['posts'][$a['ID']], $a); return $a['ID']; }
 function wp_slash($v) { return is_array($v) ? array_map('wp_slash', $v) : (is_string($v) ? addslashes($v) : $v); }
 function sanitize_text_field($s) { return trim(preg_replace('/\s+/', ' ', strip_tags($s))); }
@@ -58,6 +58,16 @@ $r = apply('title', 'New title');
 ok(!is_wp_error($r) && $r['before'] === '' && get_post_meta(10, $k) === 'New title', 'title written to ' . $k);
 $r = apply('title', '');
 ok($r['before'] === 'New title' && get_post_meta(10, $k) === '', 'title rollback to empty deletes the override');
+
+// A draft has no public address, so the Hub sends ?p=ID. It must never land on the home page.
+$GLOBALS['opts']['show_on_front'] = 'page'; $GLOBALS['opts']['page_on_front'] = 5;
+$GLOBALS['posts'][5] = array('ID' => 5, 'post_title' => 'Home', 'post_content' => ''); $GLOBALS['posts'][20] = array('ID' => 20, 'post_title' => 'Draft', 'post_content' => '');
+$r = apply('title', 'Draft title', array(), 'https://example.com/?p=20');
+ok(!is_wp_error($r) && get_post_meta(20, $k) === 'Draft title' && get_post_meta(5, $k) === '', '?p=ID writes to the draft, not the home page');
+ok(dbs_seo_resolve('https://example.com/?page_id=20') === array('type' => 'post', 'id' => 20), '?page_id=ID finds the page');
+ok(dbs_seo_resolve('https://example.com/') === array('type' => 'post', 'id' => 5), 'the plain home address still finds the home page');
+foreach (array('?p=999', '?p=0', '?p=abc', '?p[]=20', '?p=20&x=1', '?utm_source=x') as $q) { $r = dbs_seo_resolve('https://example.com/' . $q); ok(is_wp_error($r) && $r->code === 'dbs_seo_query', "$q is refused"); }
+unset($GLOBALS['opts']['show_on_front'], $GLOBALS['opts']['page_on_front'], $GLOBALS['posts'][5], $GLOBALS['posts'][20]);
 
 $r = apply('noindex', 'noindex');
 ok($r['before'] === 'index' && dbs_seo_robots_get($e, 10) === 'noindex', 'noindex set');
