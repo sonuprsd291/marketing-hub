@@ -26,7 +26,7 @@ import { saveBingSettings, testBingSettings, removeBingSettings } from "./bing-a
 import { saveKeywordData, testDataforseo, removeDataforseo } from "./keyword-data-actions";
 import { getKeywordDataConfig } from "@/lib/keyword-data-config";
 import { spentThisMonth } from "@/lib/keyword-data";
-import { dataforseoReady, LOCATIONS, LANGUAGES, usd } from "@/lib/keyword-data-math";
+import { dataforseoReady, dataforseoSaved, LOCATIONS, LANGUAGES, usd } from "@/lib/keyword-data-math";
 import { getBingKey, getYoutubeKey, getLinkedinConfig } from "@/lib/service-config";
 import { saveLinkedinApp, disconnectLinkedin } from "./linkedin-actions";
 import { prettyDate } from "@/lib/dates";
@@ -72,7 +72,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const googleOn=Boolean(google?.refreshToken),googleMissing=googleOn?missingGoogleScopes(storedGranted(google?.data)):[],googleChecked=googleOn&&storedGranted(google?.data)!==null,metaOn=Boolean(meta?.accessToken||process.env.META_ACCESS_TOKEN);
   const bingOn=tab==="connections"?Boolean(await getBingKey()):false;
   const ytOn=tab==="connections"?Boolean(await getYoutubeKey()):false;
-  const kw=tab==="connections"?await getKeywordDataConfig():null, dfsOn=Boolean(kw&&dataforseoReady(kw)), kwSpent=dfsOn?await spentThisMonth().catch(()=>null):null;
+  const kw=tab==="connections"?await getKeywordDataConfig():null, dfsOn=Boolean(kw&&dataforseoReady(kw)), dfsSaved=Boolean(kw&&dataforseoSaved(kw)), kwSpent=dfsOn?await spentThisMonth().catch(()=>null):null;
   const li=tab==="connections"?await getLinkedinConfig():{}, liApp=Boolean(li.clientId&&li.clientSecret), liOn=Boolean(li.accessToken);
   const hubBase=tab==="connections"?(()=>{try{return baseUrl(nextHeaders);}catch{return "";}})():"";
   const mcpEndpoint=`${hubBase}/api/mcp`;
@@ -175,9 +175,9 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
     <form action={saveBingSettings} className="flex flex-wrap items-end gap-3"><div className="min-w-72 flex-1"><Field label="API key"><PasswordInput name="apiKey" placeholder={bingOn?"Saved. Paste a new key to replace it":"Paste API key"} /></Field></div><SubmitButton className="btn btn-primary" pendingText="Checking…">{bingOn?"Replace key":"Connect"}</SubmitButton></form>
     {bingOn&&<div className="flex gap-2"><form action={testBingSettings}><SubmitButton className="btn btn-sm" pendingText="Testing…">Test connection</SubmitButton></form><form action={removeBingSettings}><SubmitButton className="btn btn-sm" confirm="Disconnect Bing Webmaster?">Disconnect</SubmitButton></form></div>}
   </div>
-</Card>{kw&&<Card id="settings-keyword-data" title="Keyword data (search volume + live rankings)" actions={dfsOn ? <Badge tone="green">DataForSEO connected</Badge> : <Badge tone="gray">Optional</Badge>}>
+</Card>{kw&&<Card id="settings-keyword-data" title="Keyword data (search volume + live rankings)" actions={dfsOn ? <Badge tone="amber">DataForSEO on (paid)</Badge> : <Badge tone="green">Free sources only</Badge>}>
   <form action={saveKeywordData} className="space-y-4 text-sm">
-    <p className="text-gray-600"><strong>Search volume</strong> is free from Google Ads Keyword Planner, through the Google connection above (needs Basic API access); when Google refuses, it comes from DataForSEO instead. <strong>Live Google positions</strong> come from DataForSEO, paid per check, and only for clients where an owner or admin turns them on (SEO → Rankings).</p>
+    <p className="text-gray-600"><strong>Search volume</strong> is free from Google Ads Keyword Planner, through the Google connection above (needs Basic API access), or from an uploaded Keyword Planner file. <strong>Positions</strong> come free from Search Console. DataForSEO (paid live checks and fallback volumes) is used only while it is switched on below.</p>
     <div className="grid gap-3 sm:grid-cols-2">
       <div className="sm:col-span-2"><Field label="Google Ads account for volumes" hint="Optional. Empty = each client's own Ads account."><input name="plannerCustomerId" className="input" defaultValue={kw.plannerCustomerId} placeholder="123-456-7890" inputMode="numeric" /></Field></div>
       <Field label="Location" hint="Google location ID; type another to use a city."><Select name="locationCode" aria-label="Location" allowCustom searchable defaultValue={String(kw.locationCode)}>{[...LOCATIONS, ...(LOCATIONS.some(l=>l.code===kw.locationCode)?[]:[{code:kw.locationCode,label:`Location ${kw.locationCode}`}])].map(l=><option key={l.code} value={String(l.code)}>{l.label}</option>)}</Select></Field>
@@ -186,7 +186,8 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
     <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary className="font-medium text-gray-800">How to get DataForSEO access</summary><p className="mt-2">Sign up at dataforseo.com → Dashboard → API Access. Copy the API login and API password (not your website password). Your API login is the generated name shown there, not your email. A $50 top-up lasts a long time: one daily check of 30 results costs about $0.002 per keyword.</p></details>
     <div className="grid gap-3 sm:grid-cols-2">
       <Field label="DataForSEO API login"><input name="dataforseoLogin" className="input" defaultValue={kw.dataforseoLogin} autoComplete="off" placeholder="API login from DataForSEO → API Access" /></Field>
-      <Field label="DataForSEO API password"><PasswordInput name="dataforseoPassword" placeholder={dfsOn?"Saved":"Paste API password"} /></Field>
+      <Field label="DataForSEO API password"><PasswordInput name="dataforseoPassword" placeholder={dfsSaved?"Saved":"Paste API password"} /></Field>
+      <label className="flex items-start gap-2 sm:col-span-2"><input type="checkbox" name="dataforseoOn" value="on" defaultChecked={kw.dataforseoOn} className="mt-0.5" /><span><span className="font-medium text-gray-800">Use DataForSEO (paid)</span><span className="block text-xs text-gray-500">Off = no DataForSEO calls at all: positions come from Search Console, volumes from Keyword Planner or an uploaded file. The saved login is kept.</span></span></label>
       <Field label="Monthly limit (US$)" hint={kwSpent?`${usd(kwSpent.costUsd)} used this month, ${kwSpent.calls} checks.`:"Live checks stop for the month at this amount."}><input name="monthlyCapUsd" type="number" min="0" max="1000" step="1" className="input" defaultValue={kw.monthlyCapUsd} /></Field>
       <Field label="Limit per client (US$)" hint="Each client stops at this amount, inside the monthly limit. 0 = no separate limit."><input name="clientCapUsd" type="number" min="0" max="1000" step="0.5" className="input" defaultValue={kw.clientCapUsd} /></Field>
       <Field label="Check other keywords every" hint="Main keywords are checked daily. The rest on this cycle, or sooner when Search Console shows a move of 3+ places."><Select name="otherEveryDays" aria-label="Check other keywords every" defaultValue={String(kw.otherEveryDays)}>{[1,3,7,14].map(d=><option key={d} value={String(d)}>{d===1?"Day (all daily)":`${d} days`}</option>)}</Select></Field>
@@ -195,7 +196,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
     </div>
     <SubmitButton className="btn btn-primary" pendingText="Saving…">Save</SubmitButton>
   </form>
-  {dfsOn&&<div className="mt-3 flex gap-2"><form action={testDataforseo}><SubmitButton className="btn btn-sm" pendingText="Testing…">Test DataForSEO</SubmitButton></form><form action={removeDataforseo}><SubmitButton className="btn btn-sm" confirm="Remove DataForSEO? Live position checks stop for every client.">Remove DataForSEO</SubmitButton></form></div>}
+  {dfsSaved&&<div className="mt-3 flex gap-2"><form action={testDataforseo}><SubmitButton className="btn btn-sm" pendingText="Testing…">Test DataForSEO</SubmitButton></form><form action={removeDataforseo}><SubmitButton className="btn btn-sm" confirm="Remove DataForSEO? Live position checks stop for every client.">Remove DataForSEO</SubmitButton></form></div>}
 </Card>}<Card id="settings-youtube" title="YouTube (social trends)" actions={ytOn ? <Badge tone="green">Connected</Badge> : <Badge tone="gray">Optional</Badge>}>
   <div className="space-y-3 text-sm">
     <p className="text-gray-600">Lets Social ideas see which YouTube videos in India are rising for each client’s topics. Free.</p>

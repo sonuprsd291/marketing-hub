@@ -36,6 +36,7 @@ function Value({ v, field }: { v: string; field: SeoChange["field"] }) {
     const t = p ? `${p.edits.length} text block${p.edits.length === 1 ? "" : "s"} changed${p.insert ? " + 1 new section" : ""}: “${textOf(p.edits[0]?.html ?? p.insert?.items[0]?.html ?? "").slice(0, 120)}…”` : v.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
     return <span className="break-words">{t.length > 220 ? `${t.slice(0, 220)}…` : t}</span>;
   }
+  if (field === "site_file") return <code className="block max-h-40 overflow-auto whitespace-pre-wrap break-all text-[11px]">{v}</code>;
   if (field === "schema") return <code className="block max-h-40 overflow-auto whitespace-pre-wrap break-all text-[11px]">{(() => { try { return JSON.stringify(JSON.parse(v), null, 1); } catch { return v; } })()}</code>;
   return <span className="break-words">{v}</span>;
 }
@@ -99,7 +100,7 @@ export function OnpageApprovals({ rows, names, back }: { rows: SeoChange[]; name
                     <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-blue-700" htmlFor={`after-${r.id}`}>Change to {r.field !== "schema" && r.field !== "redirect" && r.field !== "noindex" && <span className="font-normal normal-case text-gray-500">({r.after.length}/{FIELDS[r.field].max})</span>}</label>
                     {r.field === "noindex"
                       ? <Select id={`after-${r.id}`} name="after" defaultValue={r.after} className="input"><option value="index">index</option><option value="noindex">noindex</option></Select>
-                      : <textarea id={`after-${r.id}`} name="after" defaultValue={r.field === "schema" ? (() => { try { return JSON.stringify(JSON.parse(r.after), null, 2); } catch { return r.after; } })() : r.after} rows={r.field === "schema" ? 8 : r.field === "meta" ? 3 : 2} maxLength={FIELDS[r.field].max * (r.field === "schema" ? 2 : 1)} className="input w-full font-normal" />}
+                      : <textarea id={`after-${r.id}`} name="after" defaultValue={r.field === "schema" ? (() => { try { return JSON.stringify(JSON.parse(r.after), null, 2); } catch { return r.after; } })() : r.after} rows={r.field === "schema" || r.field === "site_file" ? 12 : r.field === "meta" ? 3 : 2} maxLength={FIELDS[r.field].max * (r.field === "schema" ? 2 : 1)} className="input w-full font-normal" />}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 md:col-span-2">
                     <SubmitButton formAction={approveOnpage} permission="publish_content" className="btn btn-sm btn-primary" pendingText="Sending…" confirm={r.route === "manual" ? undefined : `Approve and send this ${FIELDS[r.field].label.toLowerCase()} to the website?`}>{r.route === "manual" ? "Approve as manual task" : "Approve & go live"}</SubmitButton>

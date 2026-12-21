@@ -1,6 +1,8 @@
 /** "SEO work this period" for client reports: fixes that went live, their measured results, site health and Bing. */
 import { and, eq, gte, inArray, isNotNull, lt, ne, or, isNull } from "drizzle-orm";
-import { db, seoChanges, seoIssues, type Client } from "./db";
+import { db, seoChanges, seoIssues, seoPages, aiVisibilityChecks, type Client } from "./db";
+import { aiVisibility } from "./seo-sop-site";
+import { ACTION_LABEL, type PageAction } from "./seo-sop-keywords";
 import { FIELDS } from "./onpage/fields";
 import { parsePlan, textOf } from "./onpage/blocks";
 import { healthScore, changeResults } from "./onpage/scores";
@@ -13,6 +15,8 @@ export type SeoWork = {
   results: { pages: number; compared: number; clicks: number; improved: number; worse: number; unclear: number };
   health: { now: number; before: number; fixed: number; open: number };
   bing?: { cur: Totals; prev: Totals };
+  /** SEO steps (agency SOP): pages finished this period, next period's pages and the monthly AI test. */
+  sop?: { done: { page: string; keyword: string; action: string }[]; next: { page: string; keyword: string; action: string }[]; ai: { checks: number; present: number; share: number; topSources: { site: string; n: number }[] } | null };
 };
 
 const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, "") || "/";
@@ -43,6 +47,7 @@ export async function seoWorkFor(c: Client, period: Range, seoCur: Range, seoPre
     totalsFor(c.id, "bing", seoCur).catch(() => null),
     totalsFor(c.id, "bing", seoPrev).catch(() => null),
   ]);
+  const sop = await sopWork(c.id, start, end, done.filter((ch) => ch.source === "sop").map((ch) => ch.sourceId)).catch(() => null);
   const items = done.slice(-12).map((ch) => ({ page: path(ch.url), ...describeChange(ch.field, ch.before, ch.after, ch.target) }));
   const bing = bingCur && (bingCur.clicks || bingCur.impressions) && bingPrev ? { cur: bingCur, prev: bingPrev } : undefined;
   return {
@@ -50,5 +55,19 @@ export async function seoWorkFor(c: Client, period: Range, seoCur: Range, seoPre
     results: changeResults(measured),
     health: { now: healthScore(openIssues).score, before: healthScore(atStart).score, fixed: fixed.length, open: openIssues.length },
     ...(bing ? { bing } : {}),
+    ...(sop ? { sop } : {}),
   };
+}
+
+async function sopWork(clientId: string, start: Date, end: Date, donePageIds: (string | null)[]): Promise<SeoWork["sop"] | null> {
+  const [pages, checks] = await Promise.all([
+    db.select().from(seoPages).where(eq(seoPages.clientId, clientId)).orderBy(seoPages.sort),
+    db.select().from(aiVisibilityChecks).where(and(eq(aiVisibilityChecks.clientId, clientId), gte(aiVisibilityChecks.createdAt, start), lt(aiVisibilityChecks.createdAt, end))),
+  ]);
+  if (!pages.length && !checks.length) return null;
+  const row = (p: (typeof pages)[number]) => ({ page: p.url ? path(p.url) : "New page", keyword: p.primaryKeyword ?? "", action: ACTION_LABEL[p.action as PageAction] ?? p.action });
+  const ids = new Set(donePageIds.filter(Boolean));
+  const done = pages.filter((p) => ids.has(p.id));
+  const next = pages.filter((p) => !ids.has(p.id) && !["live", "indexed"].includes(p.status) && p.action !== "keep").slice(0, 6);
+  return { done: done.map(row), next: next.map(row), ai: checks.length ? aiVisibility(checks) : null };
 }

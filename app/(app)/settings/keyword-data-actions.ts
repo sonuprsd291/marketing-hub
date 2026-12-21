@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth";
 import { getKeywordDataConfig, saveKeywordDataConfig } from "@/lib/keyword-data-config";
-import { cleanKeywordConfig, dataforseoReady } from "@/lib/keyword-data-math";
+import { cleanKeywordConfig, dataforseoReady, dataforseoSaved } from "@/lib/keyword-data-math";
 import { dataforseoBalance } from "@/lib/integrations/dataforseo";
 
 function done(msg: { ok?: string; error?: string }): never {
@@ -27,6 +27,7 @@ export async function saveKeywordData(fd: FormData) {
     dataforseoLogin: login,
     // Blank password keeps the saved one, unless the login was cleared.
     dataforseoPassword: login ? f(fd, "dataforseoPassword") || prev.dataforseoPassword : "",
+    dataforseoOn: f(fd, "dataforseoOn"),
     monthlyCapUsd: f(fd, "monthlyCapUsd"), depth: f(fd, "depth"), device: f(fd, "device"),
     clientCapUsd: f(fd, "clientCapUsd"), otherEveryDays: f(fd, "otherEveryDays"),
   });
@@ -39,7 +40,7 @@ export async function saveKeywordData(fd: FormData) {
       extra = ` DataForSEO connected, balance $${balance.toFixed(2)}.`;
     }
     await saveKeywordDataConfig(next);
-    msg = { ok: `Keyword data settings saved.${extra}` };
+    msg = { ok: `Keyword data settings saved.${extra}${dataforseoSaved(next) && !next.dataforseoOn ? " DataForSEO is off: the Hub uses only free sources." : ""}` };
   } catch (e) { msg = { error: safe(e, next.dataforseoLogin) }; }
   done(msg);
 }
@@ -49,7 +50,7 @@ export async function testDataforseo() {
   const c = await getKeywordDataConfig();
   let msg: { ok?: string; error?: string };
   try {
-    if (!dataforseoReady(c)) throw new Error("Save the DataForSEO API login and password first.");
+    if (!dataforseoSaved(c)) throw new Error("Save the DataForSEO API login and password first.");
     msg = { ok: `DataForSEO works. Balance $${(await dataforseoBalance({ login: c.dataforseoLogin, password: c.dataforseoPassword })).toFixed(2)}.` };
   } catch (e) { msg = { error: safe(e, c.dataforseoLogin) }; }
   done(msg);

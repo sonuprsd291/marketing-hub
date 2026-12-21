@@ -3,7 +3,7 @@ Contributors: marketingwithdbs
 Requires at least: 5.9
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.6.2
+Stable tag: 1.7.0
 License: GPLv2 or later
 
 Applies on-page SEO fixes approved in DBS Marketing Hub: SEO titles, meta descriptions, H1s, image alt text, canonical URLs, indexing, JSON-LD schema, social share tags, 301 redirects and refreshed page content. Works with Elementor headings; other page builders are refused safely.
@@ -14,6 +14,9 @@ Works with Yoast SEO, Rank Math or SEOPress. Without an SEO plugin it outputs th
 Authenticates with a WordPress Application Password over HTTPS.
 
 == Changelog ==
+
+= 1.7.0 =
+* Publishes /llms.txt and the IndexNow key file approved in Marketing Hub (administrator login only). The approved file replaces one made by an SEO plugin; removing it in the Hub restores the previous behaviour.
 
 = 1.6.2 =
 * Draft addresses (?p=ID or ?page_id=ID) now reach that post instead of the home page. Any other address with a query string is refused.

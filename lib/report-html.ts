@@ -292,13 +292,15 @@ function seoWorkHtml(w: NonNullable<ReportData["seoWork"]>, withItems = true) {
     ["Clicks from Bing", num(w.bing.cur.clicks), num(w.bing.prev.clicks), delta(w.bing.cur.clicks, w.bing.prev.clicks)],
     ["Times shown on Bing", num(w.bing.cur.impressions), num(w.bing.prev.impressions), delta(w.bing.cur.impressions, w.bing.prev.impressions)],
   ]) : "";
+  const list = (title: string, rows: { page: string; keyword: string; action: string }[]) => rows.length ? `<p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">${esc(title)}</p><table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px">${rows.map((r) => `<tr style="border-top:1px solid #f3f4f6"><td style="padding:6px 8px 6px 0;word-break:break-all">${esc(r.page)}</td><td style="padding:6px 8px 6px 0">${esc(r.keyword)}</td><td style="padding:6px 0;color:#6b7280">${esc(r.action)}</td></tr>`).join("")}</table>` : "";
+  const sop = w.sop ? `${list("Pages finished this period", w.sop.done)}${list("Pages planned for next period", w.sop.next)}${w.sop.ai ? `<p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">AI assistants (ChatGPT, Gemini, Perplexity…)</p><p style="margin:0;font-size:13px">Mentioned in <strong>${w.sop.ai.present}</strong> of ${w.sop.ai.checks} buyer questions we asked (${w.sop.ai.share}%).${w.sop.ai.topSources.length ? ` Sites they cite most: ${esc(w.sop.ai.topSources.slice(0, 5).map((x) => x.site).join(", "))}.` : ""}</p>` : ""}` : "";
   return `<h2 style="font-size:16px;margin:28px 0 10px;color:#111827;border-bottom:2px solid #e5e7eb;padding-bottom:6px">SEO work this period</h2>
   <table width="100%" cellpadding="0" cellspacing="8" style="margin:0 -4px"><tr>
     ${card("Fixes live", num(w.verified), `checked on the live site${w.inProgress ? ` · ${w.inProgress} in progress` : ""}`)}
     ${card("Site health", `${w.health.now}/100`, `${healthNote} · ${w.health.fixed} issue${w.health.fixed === 1 ? "" : "s"} fixed`)}
     ${card("Results so far", resultValue, resultNote)}
   </tr></table>
-  ${items}${bing}`;
+  ${items}${sop}${bing}`;
 }
 
 /** Client report: the agency's finished tasks this period (only tasks marked "show in the client's report"). */

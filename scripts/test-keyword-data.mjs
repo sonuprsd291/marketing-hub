@@ -19,6 +19,9 @@ test("config is cleaned: digits-only account, known language, cap and depth with
   assert.deepEqual(cleanKeywordConfig({}), KEYWORD_DATA_DEFAULTS);
   assert.equal(dataforseoReady(c), false);
   assert.equal(dataforseoReady({ dataforseoLogin: "a@b.c", dataforseoPassword: "x" }), true);
+  // Paid source: a saved login stays off until switched on.
+  assert.equal(dataforseoReady(cleanKeywordConfig({ dataforseoLogin: "a@b.c", dataforseoPassword: "x" })), false);
+  assert.equal(dataforseoReady(cleanKeywordConfig({ dataforseoLogin: "a@b.c", dataforseoPassword: "x", dataforseoOn: "on" })), true);
 });
 
 test("Keyword Planner results map to each requested keyword, close variants included", () => {

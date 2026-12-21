@@ -23,6 +23,7 @@ const ASK: Record<ProfileKey, { q: string; help: string; required?: boolean }> =
   keywords: { q: "What would customers search for to find you?", help: "A few searches, one per line." },
   competitors: { q: "Who are your main competitors?", help: "Names or websites." },
   languages: { q: "Which languages should we write in?", help: "For example: English for the website, Hindi or Hinglish for social media." },
+  antiOffer: { q: "What do you never sell?", help: "Products or services people might expect from you but you do not offer. We use this to skip the wrong searches." },
   avoid: { q: "Anything we must never say or do?", help: "Claims to avoid, topics, words, comparisons." },
 };
 
