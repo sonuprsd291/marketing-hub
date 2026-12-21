@@ -40,6 +40,7 @@ export function extractField(html: string, field: ChangeField, target: Record<st
       const tag = [...html.matchAll(/<img\b[^>]*>/gi)].map((m) => m[0]).find((t) => imageKey(attr(t, "src") ?? attr(t, "data-src") ?? "") === key);
       return tag ? attr(tag, "alt") ?? "" : null;
     }
+    case "site_file": return html.trim() && !/^\s*<(!doctype|html)/i.test(html) ? html : null;
     case "schema": return [...html.matchAll(/<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1].trim()).join("\n") || null;
     default: return null;
   }

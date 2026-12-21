@@ -2,7 +2,7 @@
 /**
  * Plugin Name: DBS SEO Connector
  * Description: Lets DBS Marketing Hub apply approved on-page SEO fixes (titles, meta descriptions, H1s, image alt text, canonical, indexing, schema, social tags and 301 redirects). Works with Yoast SEO, Rank Math and SEOPress, or on its own.
- * Version: 1.6.2
+ * Version: 1.7.0
  * Requires at least: 5.9
  * Requires PHP: 7.4
  * Author: Marketing With DBS
@@ -11,7 +11,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('DBS_SEO_VERSION', '1.6.2');
+define('DBS_SEO_VERSION', '1.7.0');
 // Where updates come from, and the public key every update must be signed with. Both are filled in by
 // DBS Marketing Hub when the plugin is downloaded. Without them the plugin never updates itself.
 define('DBS_SEO_UPDATE_URL', '');
@@ -184,6 +184,19 @@ function dbs_seo_apply(WP_REST_Request $req) {
 		update_option('dbs_seo_redirects', $all, false);
 		dbs_seo_purge(0);
 		return array('before' => $before, 'object' => array('type' => 'redirect', 'path' => $key), 'engine' => $engine);
+	}
+
+	if ($field === 'site_file') {
+		if (!current_user_can('manage_options')) return new WP_Error('dbs_seo_forbidden', 'Site files need an administrator login.', array('status' => 403));
+		$path = isset($target['path']) ? (string) $target['path'] : '';
+		if (!dbs_seo_site_file_ok($path)) return new WP_Error('dbs_seo_path', 'Only /llms.txt and an IndexNow key file (/<32 hex>.txt) can be published.', array('status' => 400));
+		if (strlen($value) > 100000) return new WP_Error('dbs_seo_value', 'The file is too large.', array('status' => 400));
+		$files = dbs_seo_site_files();
+		$before = isset($files[$path]) ? $files[$path] : '';
+		if ($value === '') unset($files[$path]); else $files[$path] = str_replace("\r\n", "\n", $value);
+		update_option('dbs_seo_site_files', $files, false);
+		dbs_seo_purge(0);
+		return array('before' => $before, 'object' => array('type' => 'site_file', 'path' => $path), 'engine' => $engine);
 	}
 
 	$obj = dbs_seo_resolve($url);
@@ -885,7 +898,7 @@ add_action('rest_api_init', function () {
 		'methods' => 'GET',
 		'permission_callback' => function () { return current_user_can('edit_posts'); },
 		'callback' => function () {
-			return array('plugin' => 'dbs-seo-connector', 'version' => DBS_SEO_VERSION, 'fields' => array('title', 'meta', 'h1', 'alt', 'canonical', 'noindex', 'schema', 'og_title', 'og_description', 'redirect', 'content', 'content_blocks', 'structure', 'media'), 'engine' => dbs_seo_engine(), 'wordpress' => get_bloginfo('version'), 'home' => home_url('/'), 'admin' => current_user_can('manage_options'), 'redirects' => count(dbs_seo_redirects()), 'updates' => dbs_seo_update_url() !== '', 'canUpdate' => current_user_can('update_plugins'));
+			return array('plugin' => 'dbs-seo-connector', 'version' => DBS_SEO_VERSION, 'fields' => array('title', 'meta', 'h1', 'alt', 'canonical', 'noindex', 'schema', 'og_title', 'og_description', 'redirect', 'content', 'content_blocks', 'structure', 'media', 'site_file'), 'engine' => dbs_seo_engine(), 'wordpress' => get_bloginfo('version'), 'home' => home_url('/'), 'admin' => current_user_can('manage_options'), 'redirects' => count(dbs_seo_redirects()), 'updates' => dbs_seo_update_url() !== '', 'canUpdate' => current_user_can('update_plugins'));
 		},
 	));
 	register_rest_route('dbs-seo/v1', '/update', array(
@@ -923,6 +936,26 @@ add_action('rest_api_init', function () {
 		'args' => array('id' => array('required' => true, 'type' => 'integer')),
 	));
 });
+
+/* ─── Site files: /llms.txt and the IndexNow key file, published from the Hub after approval ─ */
+
+function dbs_seo_site_file_ok($path) { return $path === '/llms.txt' || (bool) preg_match('#^/[a-f0-9]{32}\.txt$#', $path); }
+function dbs_seo_site_files() { $f = get_option('dbs_seo_site_files', array()); return is_array($f) ? $f : array(); }
+
+// Runs before WordPress (or an SEO plugin) answers the request, so the approved file replaces a generated one.
+add_action('parse_request', function () {
+	$files = dbs_seo_site_files();
+	if (!$files || is_admin()) return;
+	$path = strtok(isset($_SERVER['REQUEST_URI']) ? wp_unslash($_SERVER['REQUEST_URI']) : '/', '?');
+	$home = wp_parse_url(home_url('/'), PHP_URL_PATH);
+	if ($home && $home !== '/' && strpos($path, rtrim($home, '/')) === 0) $path = substr($path, strlen(rtrim($home, '/')));
+	if (!dbs_seo_site_file_ok($path) || !isset($files[$path])) return;
+	status_header(200);
+	header('Content-Type: text/plain; charset=utf-8');
+	header('X-Robots-Tag: noindex');
+	echo $files[$path]; // plain text, served as text/plain
+	exit;
+}, 0);
 
 /* ─── Front end: redirects, schema and (with no SEO plugin) head tags ─ */
 

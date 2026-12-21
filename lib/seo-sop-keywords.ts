@@ -1,0 +1,254 @@
+/**
+ * SEO SOP steps 1–3: seed keywords per service, sorting (Keep / Exclude / Hold with a reason, priority), clustering,
+ * one primary keyword per page, the Action for each page and the rank-tracking group. Free data only: search volumes
+ * from Keyword Planner or an uploaded file, Search Console, Google autocomplete and what a person saw on Google.
+ * Pure (no server imports) so scripts/test-seo-sop-keywords.mjs can import it.
+ */
+import { keywordIntent } from "./keyword-research-math";
+import { sameSearch } from "./cannibalization";
+
+// ─── Vocabulary ─────────────────────────────────────────
+export type SeedGroup = "service" | "segment" | "problem" | "compare" | "other";
+export const SEED_GROUP_LABEL: Record<SeedGroup, string> = { service: "Service terms", segment: "Segment terms", problem: "Problem terms", compare: "Comparison & cost", other: "Other" };
+export type SopIntent = "transactional" | "commercial" | "informational" | "navigational";
+export const SOP_INTENT_LABEL: Record<SopIntent, string> = { transactional: "Transactional", commercial: "Commercial", informational: "Informational", navigational: "Navigational" };
+export const SOP_INTENT_HELP: Record<SopIntent, string> = {
+  transactional: "To buy, hire or get a quote → service, product or location page",
+  commercial: "To compare options before buying → comparison, “best”, pricing or buyer’s guide",
+  informational: "To understand or learn how → blog post, guide or FAQ hub",
+  navigational: "A specific brand or page → Home, About, Contact",
+};
+export type Verdict = "pending" | "keep" | "exclude" | "hold";
+export const VERDICT_LABEL: Record<Verdict, string> = { pending: "To check", keep: "Keep", exclude: "Exclude", hold: "Hold" };
+export type Priority = "high" | "medium" | "low" | "hold";
+export const PRIORITY_LABEL: Record<Priority, string> = { high: "High", medium: "Medium", low: "Low", hold: "Hold" };
+export type ExcludeReason = "not_sold" | "different_meaning" | "brand_list" | "info_only" | "unprovable_claim" | "location" | "no_volume" | "other";
+export const EXCLUDE_REASON_LABEL: Record<ExcludeReason, string> = {
+  not_sold: "Wants something the business doesn't sell",
+  different_meaning: "Google shows a different meaning",
+  brand_list: "Google shows brand lists or news, not providers",
+  info_only: "Pure information with no route to the service",
+  unprovable_claim: "Needs a claim the business can't prove",
+  location: "A location the business doesn't serve",
+  no_volume: "No search volume and no Search Console impressions",
+  other: "Other",
+};
+/** What a person saw on Google's first page (SOP step 2). Free: tagged by hand or by Claude in the browser. */
+export type SerpShows = "service" | "product" | "directory" | "marketplace" | "article" | "brand_list" | "news" | "different" | "mixed";
+export const SERP_SHOWS_LABEL: Record<SerpShows, string> = {
+  service: "Service pages", product: "Product listings", directory: "Directories", marketplace: "Marketplaces", article: "Blogs & guides",
+  brand_list: "Brand lists", news: "News", different: "A different product or meaning", mixed: "Mixed",
+};
+export type KeywordSource = "seed" | "research" | "gsc" | "autocomplete" | "ai" | "manual" | "rank" | "profile" | "upload";
+export const SOURCE_LABEL: Record<KeywordSource, string> = { seed: "Seed", research: "Keyword research", gsc: "Search Console", autocomplete: "Google autocomplete", ai: "AI", manual: "Typed", rank: "Rank tracker", profile: "Business profile", upload: "Uploaded file" };
+export type PageAction = "new" | "rewrite" | "improve" | "retarget" | "merge" | "keep";
+export const ACTION_LABEL: Record<PageAction, string> = { new: "New", rewrite: "Rewrite", improve: "Improve", retarget: "Retarget", merge: "Merge", keep: "Keep" };
+export const ACTION_HELP: Record<PageAction, string> = {
+  improve: "Ranks 4–20: keep the URL and structure; add missing answers, sections, links, schema",
+  rewrite: "Right keyword, but the content is wrong, thin or off-offer: keep the URL, rewrite the body around the intent",
+  retarget: "Ranks for a keyword with the wrong intent: change title, H1 and body to the mapped keyword; keep the URL",
+  merge: "Two pages compete for one intent: combine into the stronger URL and 301 the weaker",
+  new: "No page for this cluster yet: create it from a brief",
+  keep: "Already in the top 3: protect it, small fixes only",
+};
+export type PageType = "home" | "service" | "product" | "category" | "location" | "comparison" | "blog" | "faq" | "about" | "contact" | "other";
+export const PAGE_TYPE_LABEL: Record<PageType, string> = { home: "Home", service: "Service page", product: "Product page", category: "Category page", location: "Location page", comparison: "Comparison / pricing", blog: "Blog post", faq: "FAQ hub", about: "About / facts", contact: "Contact", other: "Other" };
+export type PageStatus = "todo" | "brief" | "writing" | "review" | "live" | "indexed";
+export const PAGE_STATUS_LABEL: Record<PageStatus, string> = { todo: "To do", brief: "Brief ready", writing: "Writing", review: "Waiting approval", live: "Live", indexed: "Indexed" };
+
+// ─── Helpers ────────────────────────────────────────────
+export const normKw = (s: string) => s.toLowerCase().replace(/[“”"'’`]/g, "").replace(/[^\p{L}\p{N}&+ -]+/gu, " ").replace(/\s+/g, " ").trim();
+/** Lines or commas → clean, unique list. */
+export const splitList = (raw: string | null | undefined, max = 50) => [...new Set(String(raw ?? "").split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean))].slice(0, max);
+const words = (s: string) => normKw(s).split(" ").filter((w) => w.length > 2);
+const hasWord = (text: string, term: string) => { const t = normKw(term); return !!t && new RegExp(`(^|\\s)${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(s|es)?(\\s|$)`).test(normKw(text)); };
+
+// ─── Step 1: services and seeds ─────────────────────────
+export type ServiceInput = { name: string; segments: string[]; problems: string[]; alternatives: string[]; areas: string[] };
+export type Seed = { keyword: string; group: SeedGroup };
+
+/** Seed keywords for one service in the SOP's four groups. Every seed starts from what the business sells. */
+export function seedKeywords(s: ServiceInput, maxAreas = 5): Seed[] {
+  const name = normKw(s.name);
+  if (!name) return [];
+  const out: Seed[] = [];
+  const add = (keyword: string, group: SeedGroup) => { const k = normKw(keyword); if (k && k.length <= 80 && !out.some((x) => x.keyword === k)) out.push({ keyword: k, group }); };
+  add(name, "service");
+  for (const w of ["supplier", "company", "provider", "near me"]) add(`${name} ${w}`, "service");
+  for (const a of s.areas.slice(0, maxAreas)) add(`${name} in ${a}`, "service");
+  for (const seg of s.segments) add(`${name} for ${seg}`, "segment");
+  for (const p of s.problems) add(p, "problem");
+  add(`${name} price`, "compare"); add(`${name} cost`, "compare"); add(`best ${name}`, "compare");
+  for (const alt of s.alternatives) add(`${name} vs ${alt}`, "compare");
+  return out;
+}
+
+/** The SOP's four intents from the words alone (a person confirms with what Google shows). */
+export function sopIntent(keyword: string, brandTerms: string[] = []): SopIntent {
+  const k = normKw(keyword);
+  if (brandTerms.some((b) => b && hasWord(k, b)) && (/\b(login|contact|address|phone|careers|about|reviews?)\b/.test(k) || words(k).length <= 2)) return "navigational";
+  const i = keywordIntent(k);
+  if (i === "buy" || i === "local") return /\b(price|prices|pricing|cost|costs|rate|rates)\b/.test(k) ? "commercial" : "transactional";
+  if (i === "compare") return "commercial";
+  if (i === "learn") return "informational";
+  return "transactional";
+}
+/** Page type the intent needs (SOP step 3 table). */
+export function pageTypeFor(intent: SopIntent, keyword = ""): PageType {
+  if (intent === "transactional") return /\b(in|near)\b/.test(normKw(keyword)) ? "location" : "service";
+  if (intent === "commercial") return "comparison";
+  if (intent === "informational") return /\b(faq|questions)\b/.test(normKw(keyword)) ? "faq" : "blog";
+  return "home";
+}
+
+// ─── Step 2: sorting and filtering ──────────────────────
+/** Words that point to a searcher who won't buy from a business (jobs, DIY, free stuff…). */
+export const OFF_PATH = ["job", "jobs", "vacancy", "vacancies", "salary", "career", "careers", "internship", "diy", "homemade", "how to make", "free download", "pdf", "ppt", "wikipedia", "meaning in hindi", "course", "courses", "training", "drawing", "clipart", "png"];
+/** Claims a page can't make without proof (SOP: "certified", "best", "free from"). Allowed when the profile proves them. */
+export const CLAIM_WORDS = ["certified", "certification", "iso", "approved", "award winning", "no 1", "number one", "guaranteed", "free from", "100% organic", "fda", "cheapest"];
+/** Cities and countries buyers type, to spot areas a business doesn't serve. */
+export const PLACES = ["india", "usa", "uk", "uae", "dubai", "australia", "canada", "singapore", "nepal", "bangladesh", "sri lanka", "pakistan", "china", "delhi", "new delhi", "noida", "gurgaon", "gurugram", "faridabad", "ghaziabad", "mumbai", "navi mumbai", "thane", "pune", "bangalore", "bengaluru", "hyderabad", "chennai", "kolkata", "ahmedabad", "surat", "vadodara", "rajkot", "jaipur", "lucknow", "kanpur", "chandigarh", "ludhiana", "amritsar", "indore", "bhopal", "nagpur", "patna", "ranchi", "bhubaneswar", "guwahati", "kochi", "coimbatore", "madurai", "visakhapatnam", "vijayawada", "mysore", "mangalore", "goa", "dehradun", "agra", "varanasi", "meerut", "jodhpur", "udaipur", "raipur", "siliguri", "jammu", "srinagar"];
+
+export type VerdictContext = {
+  /** What the business never sells (anti-offer), plus profile "never say" words. */
+  antiOffer: string[];
+  /** Markets served: cities, states or countries. Empty = no location check. */
+  areas: string[];
+  /** Profile text that proves claims (certifications, key facts). */
+  proof: string;
+};
+export type KeywordFacts = { keyword: string; searches: number | null; volumeKnown: boolean; impressions: number; serpShows: SerpShows | null; intent: SopIntent };
+export type VerdictSuggestion = { verdict: Verdict; reason: ExcludeReason | null; priority: Priority | null; why: string };
+
+/** Areas the business serves include this place (a state or country covers its cities only when listed). */
+const served = (place: string, areas: string[]) => areas.some((a) => hasWord(a, place) || hasWord(place, a));
+
+/**
+ * SOP step 2: Keep, Exclude or Hold, with the reason. Judged by what Google shows when a person has tagged it,
+ * otherwise by the words, the anti-offer and the areas served. Always a suggestion: the team has the last word.
+ */
+export function suggestVerdict(k: KeywordFacts, ctx: VerdictContext): VerdictSuggestion {
+  const kw = normKw(k.keyword);
+  const ex = (reason: ExcludeReason, why: string): VerdictSuggestion => ({ verdict: "exclude", reason, priority: null, why });
+  const anti = ctx.antiOffer.find((w) => hasWord(kw, w));
+  if (anti) return ex("not_sold", `Mentions “${anti}”, which the business doesn't sell.`);
+  const off = OFF_PATH.find((w) => hasWord(kw, w));
+  if (off) return ex("not_sold", `“${off}” searchers want something other than the service.`);
+  const place = PLACES.filter((p) => hasWord(kw, p)).sort((a, b) => b.length - a.length)[0];
+  if (place && ctx.areas.length && !served(place, ctx.areas)) return ex("location", `${place[0].toUpperCase()}${place.slice(1)} isn't in the areas served.`);
+  const claim = CLAIM_WORDS.find((w) => hasWord(kw, w));
+  if (claim && !hasWord(ctx.proof, claim)) return ex("unprovable_claim", `Needs the claim “${claim}”, which the profile doesn't prove.`);
+  if (k.serpShows === "different") return ex("different_meaning", "Google shows a different product or meaning.");
+  if (k.serpShows === "brand_list" || k.serpShows === "news") return ex("brand_list", `Google shows ${SERP_SHOWS_LABEL[k.serpShows].toLowerCase()}, not providers.`);
+  if (k.volumeKnown && !k.searches && !k.impressions) return ex("no_volume", "No Google volume and no Search Console impressions: untrack it.");
+  if (k.serpShows === "article" && k.intent === "informational") return { verdict: "keep", reason: null, priority: "low", why: "Google shows guides: a blog post that links to the service page." };
+  const priority = priorityFor(k.intent);
+  if (!k.serpShows) return { verdict: "pending", reason: null, priority, why: "Check what Google shows before deciding." };
+  return { verdict: "keep", reason: null, priority, why: `${SOP_INTENT_LABEL[k.intent]} search; Google shows ${SERP_SHOWS_LABEL[k.serpShows].toLowerCase()}.` };
+}
+/** High = transactional (matches a service), Medium = commercial investigation, Low = informational with a path to the service. */
+export function priorityFor(intent: SopIntent): Priority {
+  return intent === "transactional" ? "high" : intent === "commercial" ? "medium" : intent === "informational" ? "low" : "hold";
+}
+
+/** Keywords to untrack: excluded, or with no volume and no impressions (SOP step 2.5). */
+export const shouldUntrack = (k: { verdict: Verdict; searches: number | null; volumeKnown: boolean; impressions: number }) => k.verdict === "exclude" || (k.volumeKnown && !k.searches && !k.impressions);
+
+/** A Google search link for the manual SERP check (free; scripted searches get blocked). */
+export function googleSearchUrl(keyword: string, country = "in") {
+  return `https://www.google.com/search?${new URLSearchParams({ q: keyword, gl: country, hl: "en", pws: "0" })}`;
+}
+
+// ─── Step 3: clustering and mapping ─────────────────────
+export type ClusterInput = { id: string; keyword: string; searches: number | null; impressions: number; intent: SopIntent; pages: string[]; cluster?: string | null };
+export type Cluster = { name: string; primary: string; intent: SopIntent; keywordIds: string[]; volume: number; pages: string[] };
+
+const pathOf = (u: string) => { try { return new URL(u).pathname.replace(/\/+$/, "") || "/"; } catch { return u; } };
+
+/**
+ * Groups keywords Google answers with the same page: the same page of the site ranks for both (Search Console), or
+ * it is the same search in other words. A keyword the team already placed keeps its cluster. Intents never mix.
+ * The highest-volume keyword (then impressions) names the cluster and becomes its primary.
+ */
+/**
+ * The keyword without the words that don't change which page answers it: "paper cups supplier", "paper cup
+ * manufacturer" and "paper cups near me" are one service page; price/cost/rate are one pricing page; best/top one
+ * comparison. Segments ("for cafes"), places ("in delhi") and alternatives ("vs plastic") stay apart.
+ */
+const SAME_PAGE = /\b(suppliers?|manufacturers?|makers?|company|companies|providers?|dealers?|wholesalers?|wholesale|distributors?|exporters?|traders?|vendors?|near me|nearby|online|buy|shop|store|services?|agency|agencies)\b/g;
+export function coreOf(keyword: string) {
+  return normKw(keyword).replace(/\b(prices?|costs?|rates?|charges|pricing|quotes?)\b/g, "#price").replace(/\b(best|top|leading)\b/g, "#best")
+    .replace(SAME_PAGE, " ").split(" ").filter(Boolean).map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w)).sort().join(" ");
+}
+export function clusterKeywords(rows: ClusterInput[]): Cluster[] {
+  const parent = new Map(rows.map((r) => [r.id, r.id]));
+  const find = (x: string): string => { const p = parent.get(x)!; if (p === x) return x; const r = find(p); parent.set(x, r); return r; };
+  const join = (a: string, b: string) => { const x = find(a), y = find(b); if (x !== y) parent.set(x, y); };
+  const byPage = new Map<string, ClusterInput[]>(), byName = new Map<string, ClusterInput[]>();
+  for (const r of rows) {
+    if (r.cluster) { const k = `${r.intent}|${normKw(r.cluster)}`; byName.set(k, [...(byName.get(k) ?? []), r]); continue; }
+    for (const p of r.pages.slice(0, 1)) { const k = `${r.intent}|${pathOf(p)}`; byPage.set(k, [...(byPage.get(k) ?? []), r]); }
+  }
+  for (const g of [...byName.values(), ...byPage.values()]) for (const r of g.slice(1)) join(g[0].id, r.id);
+  const free = rows.filter((r) => !r.cluster);
+  for (let i = 0; i < free.length; i++) for (let j = i + 1; j < free.length; j++) if (free[i].intent === free[j].intent && (sameSearch(free[i].keyword, free[j].keyword) || coreOf(free[i].keyword) === coreOf(free[j].keyword))) join(free[i].id, free[j].id);
+  const groups = new Map<string, ClusterInput[]>();
+  for (const r of rows) { const k = find(r.id); groups.set(k, [...(groups.get(k) ?? []), r]); }
+  const score = (r: ClusterInput) => (r.searches ?? 0) * 10 + r.impressions;
+  return [...groups.values()].map((g) => {
+    const sorted = [...g].sort((a, b) => score(b) - score(a) || a.keyword.length - b.keyword.length);
+    const named = g.find((r) => r.cluster)?.cluster;
+    return { name: named ?? sorted[0].keyword, primary: sorted[0].keyword, intent: sorted[0].intent, keywordIds: sorted.map((r) => r.id), volume: g.reduce((s, r) => s + (r.searches ?? 0), 0), pages: [...new Set(g.flatMap((r) => r.pages.slice(0, 1)))] };
+  }).sort((a, b) => b.volume - a.volume || a.name.localeCompare(b.name));
+}
+
+export type ActionInput = { url: string | null; position: number | null; pageIntent: SopIntent | null; clusterIntent: SopIntent; competing: number; thin: boolean };
+/** SOP step 4 table: the Action column decides the work for every URL. */
+export function decideAction(a: ActionInput): PageAction {
+  if (!a.url) return "new";
+  if (a.competing > 1) return "merge";
+  if (a.pageIntent && a.pageIntent !== a.clusterIntent) return "retarget";
+  if (a.thin) return "rewrite";
+  if (a.position !== null && a.position <= 3) return "keep";
+  if (a.position !== null && a.position <= 20) return "improve";
+  return "rewrite";
+}
+
+export type MapPage = { id: string; url: string | null; primary: string | null; intent: SopIntent | null; cluster: string | null };
+export type Cannibal = { kind: "primary" | "intent"; text: string; pageIds: string[] };
+/** No two pages share a primary keyword, or the same cluster with the same intent (SOP step 3.5). */
+export function cannibalisation(pages: MapPage[]): Cannibal[] {
+  const out: Cannibal[] = [];
+  const by = (key: (p: MapPage) => string | null) => { const m = new Map<string, MapPage[]>(); for (const p of pages) { const k = key(p); if (k) m.set(k, [...(m.get(k) ?? []), p]); } return [...m.entries()].filter(([, v]) => v.length > 1); };
+  for (const [k, v] of by((p) => p.primary ? normKw(p.primary) : null)) out.push({ kind: "primary", text: `“${k}” is the primary keyword of ${v.length} pages. Merge or retarget the weaker one.`, pageIds: v.map((p) => p.id) });
+  for (const [k, v] of by((p) => p.cluster && p.intent ? `${normKw(p.cluster)}|${p.intent}` : null)) {
+    if (out.some((o) => o.pageIds.length === v.length && v.every((p) => o.pageIds.includes(p.id)))) continue;
+    out.push({ kind: "intent", text: `${v.length} pages serve the same ${SOP_INTENT_LABEL[v[0].intent!].toLowerCase()} cluster “${k.split("|")[0]}”.`, pageIds: v.map((p) => p.id) });
+  }
+  return out;
+}
+
+/** Rank-tracking group per page, named by hierarchy: "Pillar > Cluster > Page" (SOP step 3; the rank tracker keeps group names to 40 characters). */
+export function rankGroupName(pillar: string | null, cluster: string | null, page: string | null) {
+  const parts = [pillar, cluster, page].map((s) => (s ?? "").trim()).filter(Boolean);
+  const uniq = parts.filter((p, i) => i === 0 || normKw(p) !== normKw(parts[i - 1]));
+  return uniq.join(" > ").slice(0, 40).trim() || null;
+}
+
+/** Work order in the Keyword Review: Home → service and buyer pages → product pages → comparisons → blogs (SOP step 4.2). */
+export const WORK_ORDER: Record<PageType, number> = { home: 0, service: 1, location: 2, category: 2, product: 3, comparison: 4, about: 5, contact: 5, faq: 6, blog: 7, other: 8 };
+/** Gaps (new pages) go first inside each type: they carry the highest-intent keywords (SOP step 3.7). */
+export function workOrderKey(p: { pageType: PageType; action: PageAction; volume: number }) {
+  return WORK_ORDER[p.pageType] * 10 + (p.action === "new" ? 0 : 1) - Math.min(0.99, p.volume / 1e7);
+}
+
+/** The pillar a page sits under: the service it maps to, or itself for a service page. */
+export function pillarOf(serviceName: string | null, pageType: PageType, primary: string) {
+  if (serviceName) return serviceName;
+  return pageType === "service" ? primary : null;
+}
+
+/** Client-friendly verdict cell for the Keyword Review: only this cell is coloured. */
+export function reviewVerdict(action: PageAction): { text: string; tone: "green" | "blue" | "amber" | "red" | "gray" } {
+  return action === "new" ? { text: "Create", tone: "green" } : action === "keep" ? { text: "Keep", tone: "gray" } : action === "merge" ? { text: "Merge", tone: "red" } : action === "retarget" ? { text: "Retarget", tone: "amber" } : { text: ACTION_LABEL[action], tone: "blue" };
+}

@@ -7,6 +7,7 @@ import Link from "@/components/client-link";
 import { PageHeader, Flash, Card, Empty } from "@/components/ui";
 import { servicesOf, channelOffered } from "@/lib/client-services";
 import { SeoHome } from "@/components/seo-home";
+import { SopOverview } from "@/components/seo-sop";
 
 /** SEO overview: what to do next, then Check → Fix → Create → Approve → Results. */
 export default async function SeoPage({ searchParams }: { searchParams: SP }) {
@@ -20,6 +21,7 @@ export default async function SeoPage({ searchParams }: { searchParams: SP }) {
     <>
       <PageHeader title="SEO" description={`${client ? `${client.name} · ` : "All clients · "}Check, work through the to-do list, approve, see the results. Nothing changes on a website until you approve it.`} />
       <Flash sp={sp} />
+      {client && <SopOverview c={client} />}
       <SeoHome clients={list} range={current} previous={previous} />
       <DataCoverage clientIds={list.map((c) => c.id)} range={current} sources={["gsc"]} />
     </>

@@ -351,6 +351,13 @@
       "when": 1797661142272,
       "tag": "0049_sudden_manta",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797865697089,
+      "tag": "0050_unique_angel",
+      "breakpoints": true
     }
   ]
 }

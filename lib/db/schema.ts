@@ -589,7 +589,7 @@ export const passwordResetTokens = pgTable("password_reset_tokens", {
 }, t => [index("password_reset_tokens_user").on(t.userId)]);
 
 // ─── On-page SEO changes (draft → approved → live → verified, with rollback) ───
-export type ChangeField = "title" | "meta" | "h1" | "alt" | "canonical" | "noindex" | "schema" | "og_title" | "og_description" | "redirect" | "content";
+export type ChangeField = "title" | "meta" | "h1" | "alt" | "canonical" | "noindex" | "schema" | "og_title" | "og_description" | "redirect" | "content" | "site_file";
 export type ChangeStatus = "draft" | "approved" | "queued" | "live" | "verified" | "failed" | "manual" | "rejected" | "rolled_back";
 export type ChangeRoute = "wordpress" | "shopify" | "github" | "manual";
 export const seoChanges = pgTable(
@@ -1093,3 +1093,150 @@ export const workLogs = pgTable("work_logs", {
   index("work_logs_day").on(t.day),
 ]);
 export type WorkLog = typeof workLogs.$inferSelect;
+
+// ─── SEO SOP: the agency's 10-step method, one workbook per client (no PII: business keywords and page addresses only) ───
+/** Step 1: what the business sells and who buys it. Seeds are written per service in four groups. */
+export const seoServices = pgTable("seo_services", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  /** Buyer segments, e.g. hotels, offices, events. */
+  segments: text("segments").array().notNull().default([]),
+  /** What the buyer types before they know the service name. */
+  problems: text("problems").array().notNull().default([]),
+  /** Alternatives buyers compare against ("vs" seeds). */
+  alternatives: text("alternatives").array().notNull().default([]),
+  /** Cities or countries where it is sold. */
+  areas: text("areas").array().notNull().default([]),
+  /** The pillar page for this service, once it exists. */
+  pillarUrl: text("pillar_url"),
+  sort: integer("sort").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("seo_services_client").on(t.clientId)]);
+export type SeoService = typeof seoServices.$inferSelect;
+
+/** Step 3 output: one row per URL (the Keyword Review the client reads), with its brief and checks. */
+export const seoPages = pgTable("seo_pages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  serviceId: uuid("service_id").references(() => seoServices.id, { onDelete: "set null" }),
+  pillar: text("pillar"),
+  cluster: text("cluster"),
+  /** Null for a page still to be created (a gap). */
+  url: text("url"),
+  /** Working title for a new page. */
+  title: text("title"),
+  pageType: text("page_type").notNull().default("service"),
+  intent: text("intent").notNull().default("transactional"),
+  primaryKeyword: text("primary_keyword"),
+  action: text("action").notNull().default("improve"),
+  /** For Merge: the stronger URL this page goes into (the weaker one gets a 301). */
+  mergeInto: text("merge_into"),
+  note: text("note"),
+  status: text("status").notNull().default("todo"),
+  sort: doublePrecision("sort").notNull().default(0),
+  /** The page brief (step 4): top-3 coverage, facts, links, CTA. */
+  brief: jsonb("brief").$type<Record<string, unknown>>().notNull().default({}),
+  /** Last page read: on-page, content, schema and quality results. */
+  audit: jsonb("audit").$type<Record<string, unknown>>().notNull().default({}),
+  /** Step 10: IndexNow, URL Inspection requested, last Google state. */
+  indexing: jsonb("indexing").$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("seo_pages_client").on(t.clientId)]);
+export type SeoPage = typeof seoPages.$inferSelect;
+
+/** Steps 1–3: the client's keyword sheet (Seed Research, Buyer Keywords and Excluded Keywords are views of it). */
+export const seoKeywords = pgTable("seo_keywords", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  keyword: text("keyword").notNull(),
+  serviceId: uuid("service_id").references(() => seoServices.id, { onDelete: "set null" }),
+  seedGroup: text("seed_group").notNull().default("other"),
+  /** Where it was found: seed, research, gsc, autocomplete, ai, manual, rank, profile, upload. */
+  sources: text("sources").array().notNull().default([]),
+  searches: integer("searches"),
+  /** A volume lookup ran (searches null = Google had no figure). */
+  volumeKnown: boolean("volume_known").notNull().default(false),
+  impressions: integer("impressions").notNull().default(0),
+  clicks: integer("clicks").notNull().default(0),
+  position: doublePrecision("position"),
+  /** The client's page that gets the most impressions for it (Search Console). */
+  gscPage: text("gsc_page"),
+  /** Keyword Planner competition index 0–100 (difficulty proxy) and top-of-page bid (CPC). */
+  difficulty: integer("difficulty"),
+  cpc: doublePrecision("cpc"),
+  intent: text("intent").notNull().default("transactional"),
+  /** What Google showed on page one (tagged by a person or Claude in the browser). */
+  serpShows: text("serp_shows"),
+  serpCheckedAt: timestamp("serp_checked_at", { withTimezone: true }),
+  verdict: text("verdict").notNull().default("pending"),
+  excludeReason: text("exclude_reason"),
+  priority: text("priority"),
+  note: text("note"),
+  cluster: text("cluster"),
+  pageId: uuid("page_id").references(() => seoPages.id, { onDelete: "set null" }),
+  /** primary | supporting, once mapped to a page. */
+  role: text("role"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("seo_keywords_client_keyword").on(t.clientId, t.keyword), index("seo_keywords_page").on(t.pageId)]);
+export type SeoKeyword = typeof seoKeywords.$inferSelect;
+
+/** Step 5: the questions behind a page's keyword, where each is answered (H2, FAQ) or logged as an open fact. */
+export const seoHiddenQueries = pgTable("seo_hidden_queries", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  pageId: uuid("page_id").notNull().references(() => seoPages.id, { onDelete: "cascade" }),
+  question: text("question").notNull(),
+  type: text("type").notNull().default("what"),
+  source: text("source").notNull().default("manual"),
+  placement: text("placement").notNull().default("todo"),
+  answered: boolean("answered").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("seo_hidden_queries_page_question").on(t.pageId, t.question)]);
+export type SeoHiddenQuery = typeof seoHiddenQueries.$inferSelect;
+
+/** Client facts still missing (prices, MOQ, lead times, certifications). Asked once in bulk; never filled in by the Hub. */
+export const seoOpenFacts = pgTable("seo_open_facts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  pageId: uuid("page_id").references(() => seoPages.id, { onDelete: "set null" }),
+  question: text("question").notNull(),
+  /** open | asked | answered | dropped */
+  status: text("status").notNull().default("open"),
+  answer: text("answer"),
+  /** Where an answer already published on the client's site lives (counts as a client fact). */
+  sourceUrl: text("source_url"),
+  askedAt: timestamp("asked_at", { withTimezone: true }),
+  answeredAt: timestamp("answered_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("seo_open_facts_client").on(t.clientId)]);
+export type SeoOpenFact = typeof seoOpenFacts.$inferSelect;
+
+/** Step 7 monthly test: what each AI assistant said for a buyer question, and which sources it cited. */
+export const aiVisibilityChecks = pgTable("ai_visibility_checks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  /** First day of the month the check belongs to. */
+  month: date("month", { mode: "string" }).notNull(),
+  prompt: text("prompt").notNull(),
+  assistant: text("assistant").notNull(),
+  present: boolean("present").notNull().default(false),
+  said: text("said"),
+  sources: text("sources").array().notNull().default([]),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("ai_visibility_client_month").on(t.clientId, t.month)]);
+export type AiVisibilityCheck = typeof aiVisibilityChecks.$inferSelect;
+
+/** Per-client SOP state: checklist ticks, site audits (AI access, llms.txt, schema, security) and the IndexNow key. */
+export const seoWorkflow = pgTable("seo_workflow", {
+  clientId: uuid("client_id").primaryKey().references(() => clients.id, { onDelete: "cascade" }),
+  ticks: jsonb("ticks").$type<Record<string, { at: string; by: string }>>().notNull().default({}),
+  audits: jsonb("audits").$type<Record<string, unknown>>().notNull().default({}),
+  /** IndexNow key (not a secret: it is published on the site as /{key}.txt). */
+  indexnowKey: text("indexnow_key"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export type SeoWorkflow = typeof seoWorkflow.$inferSelect;

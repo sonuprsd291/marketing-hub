@@ -1,0 +1,277 @@
+"use server";
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { db, clients } from "@/lib/db";
+import { requirePermission } from "@/lib/auth";
+import * as sop from "@/lib/seo-sop";
+import { SOP_STEPS } from "@/lib/seo-sop-steps";
+import { EXCLUDE_REASON_LABEL, PRIORITY_LABEL, SERP_SHOWS_LABEL, VERDICT_LABEL, ACTION_LABEL, PAGE_STATUS_LABEL, PAGE_TYPE_LABEL, SOP_INTENT_LABEL, type ExcludeReason, type Priority, type SerpShows, type Verdict, type PageAction, type PageStatus, type PageType, type SopIntent } from "@/lib/seo-sop-keywords";
+import { PLACEMENT_LABEL, QUERY_TYPE_LABEL, type Placement } from "@/lib/seo-sop-content";
+import { ASSISTANT_LABEL } from "@/lib/seo-sop-site";
+
+const f = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
+const errText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.").slice(0, 400);
+const oneOf = <T extends string>(labels: Record<T, string>, v: string): T | null => (v in labels ? (v as T) : null);
+const ids = (fd: FormData, k = "ids") => fd.getAll(k).map(String).filter((x) => z.uuid().safeParse(x).success).slice(0, 2000);
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Where to go back to: only an SEO page of the Hub. */
+function back(fd: FormData) {
+  const b = f(fd, "back");
+  return b.startsWith("/seo/") && !b.startsWith("//") ? b : "/seo/steps";
+}
+function done(fd: FormData, clientId: string, msg: { ok?: string; error?: string }): never {
+  const url = new URL(back(fd), "http://x");
+  url.searchParams.set("client", clientId);
+  url.searchParams.delete("ok"); url.searchParams.delete("error");
+  if (msg.ok) url.searchParams.set("ok", msg.ok.slice(0, 600));
+  if (msg.error) url.searchParams.set("error", msg.error.slice(0, 600));
+  revalidatePath(url.pathname);
+  redirect(`${url.pathname}?${url.searchParams}${f(fd, "hash") ? `#${f(fd, "hash").replace(/[^a-z0-9-]/gi, "")}` : ""}`);
+}
+async function clientOf(fd: FormData) {
+  const c = await db.query.clients.findFirst({ where: eq(clients.id, z.uuid().parse(f(fd, "clientId"))) });
+  if (!c) throw new Error("Client not found.");
+  return c;
+}
+/** Runs one step of work for a client and goes back with a message. Drafting needs edit_content. */
+async function run(fd: FormData, work: (c: Awaited<ReturnType<typeof clientOf>>, user: { userId: string; name: string }) => Promise<string>, perm: "edit_content" | "publish_content" = "edit_content") {
+  const user = await requirePermission(perm);
+  const c = await clientOf(fd);
+  let msg: { ok?: string; error?: string };
+  try { msg = { ok: await work(c, user) }; } catch (e) { msg = { error: errText(e) }; }
+  done(fd, c.id, msg);
+}
+
+// ─── Checklist ticks ────────────────────────────────────
+export async function tickItem(fd: FormData) {
+  await run(fd, async (c, u) => {
+    const key = f(fd, "key"), [step, item] = key.split(".");
+    if (!SOP_STEPS.some((s) => s.key === step && s.checklist.some((i) => i.key === item))) throw new Error("Unknown checklist item.");
+    await sop.setTick(c.id, key, f(fd, "on") === "1", u.name);
+    return f(fd, "on") === "1" ? "Ticked." : "Unticked.";
+  });
+}
+
+// ─── Step 1 ─────────────────────────────────────────────
+const serviceForm = (fd: FormData): sop.ServiceForm => ({ name: f(fd, "name"), segments: f(fd, "segments"), problems: f(fd, "problems"), alternatives: f(fd, "alternatives"), areas: f(fd, "areas"), pillarUrl: f(fd, "pillarUrl") });
+export async function saveService(fd: FormData) {
+  await run(fd, async (c) => {
+    const id = f(fd, "id");
+    await sop.saveService(c.id, serviceForm(fd), z.uuid().safeParse(id).success ? id : null);
+    return id ? "Service saved." : "Service added. Next: write the seeds.";
+  });
+}
+export async function deleteService(fd: FormData) {
+  await run(fd, async (c) => { await sop.deleteService(c.id, z.uuid().parse(f(fd, "id"))); return "Service removed. Its keywords stay in the sheet."; });
+}
+export async function servicesFromProfile(fd: FormData) {
+  await run(fd, async (c) => { const n = await sop.servicesFromProfile(c); return n ? `${plural(n, "service")} added from the business profile. Check the segments and problems.` : "No new services found in the profile's “What you sell”."; });
+}
+export async function addSeeds(fd: FormData) {
+  await run(fd, async (c) => `${plural(await sop.addSeeds(c), "seed keyword")} added in the four groups.`);
+}
+export async function importKeywords(fd: FormData) {
+  await run(fd, async (c) => {
+    const from = f(fd, "from");
+    if (from === "autocomplete") return `${plural(await sop.expandAutocomplete(c), "keyword")} added from Google autocomplete (free).`;
+    if (!["research", "gsc", "rank", "profile", "manual"].includes(from)) throw new Error("Unknown source.");
+    const n = await sop.importKeywords(c, from as "research", f(fd, "typed").slice(0, 20000));
+    return `${plural(n, "new keyword")} added. Keywords already in the sheet got the extra source.`;
+  });
+}
+export async function refreshData(fd: FormData) {
+  await run(fd, async (c) => { const r = await sop.refreshKeywordData(c); return `Data updated for ${plural(r.updated, "keyword")}.${r.note ? ` ${r.note}` : ""}`; }, "edit_content");
+}
+
+// ─── Step 2 ─────────────────────────────────────────────
+/** Saves the sheet: each row's verdict, reason, priority and what Google shows, only where something changed. */
+export async function saveSheet(fd: FormData) {
+  await run(fd, async (c) => {
+    let n = 0;
+    for (const id of ids(fd, "row")) {
+      const now = [f(fd, `v_${id}`), f(fd, `r_${id}`), f(fd, `p_${id}`), f(fd, `s_${id}`), f(fd, `i_${id}`)].join("|");
+      if (now === f(fd, `o_${id}`)) continue;
+      const verdict = oneOf<Verdict>(VERDICT_LABEL, f(fd, `v_${id}`)) ?? undefined;
+      const reason = oneOf<ExcludeReason>(EXCLUDE_REASON_LABEL, f(fd, `r_${id}`));
+      if (verdict === "exclude" && !reason) throw new Error("Every excluded keyword needs a reason. Pick one and save again.");
+      n += await sop.setKeywords(c.id, [id], { verdict, reason, priority: oneOf<Priority>(PRIORITY_LABEL, f(fd, `p_${id}`)), serpShows: oneOf<SerpShows>(SERP_SHOWS_LABEL, f(fd, `s_${id}`)), intent: oneOf<SopIntent>(SOP_INTENT_LABEL, f(fd, `i_${id}`)) ?? undefined });
+    }
+    return n ? `${plural(n, "keyword")} saved.` : "Nothing changed.";
+  });
+}
+export async function bulkKeywords(fd: FormData) {
+  await run(fd, async (c) => {
+    const sel = ids(fd), what = f(fd, "bulk");
+    if (!sel.length) throw new Error("Tick the keywords first.");
+    if (what === "delete") { await sop.deleteKeywords(c.id, sel); return `${plural(sel.length, "keyword")} deleted.`; }
+    if (what === "accept") return `${plural(await sop.acceptSuggestions(c, sel), "suggestion")} accepted.`;
+    const [k, v] = what.split(":");
+    if (k === "verdict" && oneOf<Verdict>(VERDICT_LABEL, v)) {
+      const reason = oneOf<ExcludeReason>(EXCLUDE_REASON_LABEL, f(fd, "reason"));
+      if (v === "exclude" && !reason) throw new Error("Pick the reason for excluding them.");
+      return `${plural(await sop.setKeywords(c.id, sel, { verdict: v as Verdict, reason: v === "exclude" ? reason : null }), "keyword")} set to ${VERDICT_LABEL[v as Verdict]}.`;
+    }
+    if (k === "priority" && oneOf<Priority>(PRIORITY_LABEL, v)) return `${plural(await sop.setKeywords(c.id, sel, { priority: v as Priority }), "keyword")} set to ${PRIORITY_LABEL[v as Priority]} priority.`;
+    if (k === "serp" && oneOf<SerpShows>(SERP_SHOWS_LABEL, v)) return `${plural(await sop.setKeywords(c.id, sel, { serpShows: v as SerpShows }), "keyword")} tagged.`;
+    throw new Error("Pick what to do with the ticked keywords.");
+  });
+}
+export async function acceptAll(fd: FormData) {
+  await run(fd, async (c) => `${plural(await sop.acceptSuggestions(c), "suggestion")} accepted. Check the excluded list before moving on.`);
+}
+export async function untrackExcluded(fd: FormData) {
+  await run(fd, async (c) => `${plural(await sop.untrackExcluded(c), "keyword")} removed from rank tracking.`);
+}
+
+// ─── Step 3 ─────────────────────────────────────────────
+export async function buildMap(fd: FormData) {
+  await run(fd, async (c) => { const r = await sop.buildMap(c); return `Keyword Review updated: ${plural(r.created, "new page row")}, ${plural(r.joined, "keyword")} placed on pages.`; });
+}
+export async function savePage(fd: FormData) {
+  await run(fd, async (c) => {
+    const id = z.uuid().parse(f(fd, "id"));
+    const url = f(fd, "url");
+    await sop.updatePage(c.id, id, {
+      url: url ? new URL(url).toString() : null, note: f(fd, "note").slice(0, 600) || null, pillar: f(fd, "pillar").slice(0, 120) || null,
+      action: oneOf<PageAction>(ACTION_LABEL, f(fd, "action")) ?? undefined, status: oneOf<PageStatus>(PAGE_STATUS_LABEL, f(fd, "status")) ?? undefined,
+      pageType: oneOf<PageType>(PAGE_TYPE_LABEL, f(fd, "pageType")) ?? undefined, primaryKeyword: f(fd, "primaryKeyword") || undefined, mergeInto: f(fd, "mergeInto") || null,
+    });
+    return "Page saved.";
+  });
+}
+export async function addPage(fd: FormData) {
+  await run(fd, async (c) => {
+    const kw = f(fd, "primaryKeyword");
+    if (!kw) throw new Error("Give the page its primary keyword.");
+    await sop.addPage(c.id, { url: f(fd, "url") || null, title: f(fd, "title") || null, primaryKeyword: kw, pageType: oneOf<PageType>(PAGE_TYPE_LABEL, f(fd, "pageType")) ?? "service", intent: oneOf<SopIntent>(SOP_INTENT_LABEL, f(fd, "intent")) ?? "commercial", pillar: f(fd, "pillar") || null });
+    return "Page added to the Keyword Review.";
+  });
+}
+export async function deletePage(fd: FormData) {
+  await run(fd, async (c) => { await sop.deletePage(c.id, z.uuid().parse(f(fd, "id"))); return "Page row removed. Its keywords are unmapped."; });
+}
+export async function moveKeyword(fd: FormData) {
+  await run(fd, async (c) => {
+    const page = f(fd, "pageId");
+    await sop.moveKeyword(c.id, z.uuid().parse(f(fd, "keywordId")), z.uuid().safeParse(page).success ? page : null, f(fd, "role") === "primary" ? "primary" : "supporting");
+    return "Keyword moved.";
+  });
+}
+export async function syncRanks(fd: FormData) {
+  await run(fd, async (c) => { const r = await sop.syncRankTracking(c); return `Rank tracking matches the Keyword Map: ${plural(r.added, "keyword")} added, ${plural(r.moved, "group")} updated.`; });
+}
+
+// ─── Site check, pages, briefs, queries, facts ──────────
+export async function healthCheck(fd: FormData) {
+  await run(fd, async (c) => { const r = await sop.healthCheck(c); return r.spam || r.hiddenLinks ? `Found ${plural(r.spam, "spam URL")} and ${plural(r.hiddenLinks, "page")} with hidden links. Clean these up before changing pages.` : "No spam pages or hidden links found."; });
+}
+export async function readPage(fd: FormData) {
+  await run(fd, async (c) => { const a = await sop.readPage(c, z.uuid().parse(f(fd, "pageId"))); return a.error ? `Could not read the page: ${a.error}` : `Page read (HTTP ${a.http}). Checks updated.`; });
+}
+export async function readAllPages(fd: FormData) {
+  await run(fd, async (c) => {
+    const w = await sop.workbook(c.id);
+    const todo = w.pages.filter((p) => p.url).sort((a, b) => String((a.audit as sop.PageAudit).readAt ?? "").localeCompare(String((b.audit as sop.PageAudit).readAt ?? ""))).slice(0, 15);
+    let ok = 0;
+    for (const p of todo) { const a = await sop.readPage(c, p.id); if (!a.error) ok++; }
+    return `${plural(ok, "page")} read and checked${todo.length > ok ? `, ${todo.length - ok} could not be read` : ""}.`;
+  });
+}
+export async function writeBrief(fd: FormData) {
+  await run(fd, async (c) => {
+    const urls = f(fd, "competitors").split(/\s+/).filter((u) => /^https?:\/\//.test(u)).slice(0, 3);
+    await sop.writeBrief(c, z.uuid().parse(f(fd, "pageId")), urls);
+    return "Brief written. Check the missing facts and send them to the client in one message.";
+  });
+}
+export async function collectQueries(fd: FormData) {
+  await run(fd, async (c) => `${plural(await sop.collectQueries(c, z.uuid().parse(f(fd, "pageId"))), "question")} added from free sources. Place each one: H2, FAQ, open fact or not relevant.`);
+}
+export async function addQueries(fd: FormData) {
+  await run(fd, async (c) => {
+    const src = f(fd, "source");
+    const n = await sop.addQueries(c.id, z.uuid().parse(f(fd, "pageId")), f(fd, "questions").split("\n").map((q) => ({ question: q, source: (["paa", "sales", "forum", "ai", "competitor", "manual"].includes(src) ? src : "manual") as "manual" })));
+    return `${plural(n, "question")} added.`;
+  });
+}
+export async function saveQueries(fd: FormData) {
+  await run(fd, async (c) => {
+    let n = 0;
+    for (const id of ids(fd, "row")) {
+      const placement = oneOf<Placement>(PLACEMENT_LABEL, f(fd, `pl_${id}`)), type = oneOf(QUERY_TYPE_LABEL, f(fd, `t_${id}`));
+      if (`${placement}|${type}` === f(fd, `o_${id}`)) continue;
+      await sop.setQuery(c.id, id, { placement: placement ?? undefined, type: type ?? undefined }); n++;
+    }
+    for (const id of ids(fd, "del")) { await sop.deleteQuery(c.id, id); n++; }
+    return n ? `${plural(n, "question")} saved.` : "Nothing changed.";
+  });
+}
+export async function addFact(fd: FormData) {
+  await run(fd, async (c) => { const p = f(fd, "pageId"); await sop.addFact(c.id, f(fd, "question"), z.uuid().safeParse(p).success ? p : null); return "Open fact added."; });
+}
+export async function saveFact(fd: FormData) {
+  await run(fd, async (c) => {
+    const status = f(fd, "status"), src = f(fd, "sourceUrl");
+    await sop.setFact(c.id, z.uuid().parse(f(fd, "id")), { status: ["open", "asked", "answered", "dropped"].includes(status) ? status : undefined, answer: fd.has("answer") ? f(fd, "answer") : undefined, sourceUrl: fd.has("sourceUrl") ? (/^https?:\/\//.test(src) ? src.slice(0, 500) : null) : undefined });
+    return "Fact saved.";
+  });
+}
+export async function markAllAsked(fd: FormData) {
+  await run(fd, async (c) => {
+    const w = await sop.workbook(c.id);
+    const open = w.facts.filter((x) => x.status === "open");
+    for (const x of open) await sop.setFact(c.id, x.id, { status: "asked" });
+    return `${plural(open.length, "fact")} marked as asked.`;
+  });
+}
+
+// ─── Drafts for approval (nothing goes live here) ───────
+export async function proposeOnPage(fd: FormData) {
+  await run(fd, async (c) => { const made = await sop.proposeOnPage(c, z.uuid().parse(f(fd, "pageId"))); return made.length ? `Drafted: ${made.join(", ")}. They wait for approval in Approvals → Website.` : "The page already matches; nothing drafted."; });
+}
+export async function proposeSchema(fd: FormData) {
+  await run(fd, async (c) => { await sop.proposeSchema(c, z.uuid().parse(f(fd, "pageId"))); return "Schema drafted. Test it in Google's Rich Results Test after approval."; });
+}
+export async function auditAi(fd: FormData) {
+  await run(fd, async (c) => { await sop.auditAiAccess(c); return "AI access checked: robots.txt, home page and /llms.txt."; });
+}
+export async function proposeLlms(fd: FormData) {
+  await run(fd, async (c) => { await sop.proposeLlms(c, f(fd, "body").slice(0, 100000)); return "/llms.txt drafted. It waits for approval; the old file is kept for undo."; });
+}
+export async function proposeOrganization(fd: FormData) {
+  await run(fd, async (c) => { await sop.proposeOrganization(c, f(fd, "sameAs").split(/\s+/)); return "Organization schema drafted for the home page."; });
+}
+export async function logAiCheck(fd: FormData) {
+  await run(fd, async (c, u) => {
+    const a = f(fd, "assistant");
+    await sop.logAiCheck(c.id, u.userId, { prompt: f(fd, "prompt"), assistant: a in ASSISTANT_LABEL ? a : "chatgpt", present: f(fd, "present") === "1", said: f(fd, "said"), sources: f(fd, "sources") });
+    return "Check logged.";
+  });
+}
+
+// ─── Step 10 ────────────────────────────────────────────
+export async function setupIndexNow(fd: FormData) {
+  await run(fd, async (c) => { await sop.setupIndexNow(c); return "IndexNow key made and its key file drafted. Approve it; once it is live, changed pages are sent to Bing and other engines for free."; });
+}
+/** Submitting tells search engines; it changes nothing on the site, but it is a release step, so it needs publish rights. */
+export async function submitIndexNow(fd: FormData) {
+  await run(fd, async (c) => {
+    const w = await sop.workbook(c.id);
+    const sel = new Set(ids(fd));
+    const urls = w.pages.filter((p) => p.url && sel.has(p.id)).map((p) => p.url!);
+    if (!urls.length) throw new Error("Tick the pages to submit.");
+    const r = await sop.submitIndexNow(c, urls);
+    if (!r.ok) throw new Error(r.text);
+    return `${plural(urls.length, "URL")} submitted to IndexNow: ${r.text}`;
+  }, "publish_content");
+}
+export async function markInspected(fd: FormData) {
+  await run(fd, async (c) => {
+    const [id, on] = (f(fd, "inspect") || `${f(fd, "pageId")}:${f(fd, "on")}`).split(":");
+    await sop.markInspected(c.id, z.uuid().parse(id), on === "1");
+    return on === "1" ? "Marked as requested in URL Inspection." : "Unmarked.";
+  });
+}

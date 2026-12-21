@@ -15,11 +15,12 @@ export const FIELDS: Record<ChangeField, { label: string; max: number; hint: str
   og_description: { label: "Social share description", max: 320, hint: "og:description used when the page is shared." },
   redirect: { label: "301 redirect", max: 2000, hint: "Sends an old or broken address to a working page." },
   content: { label: "Page content", max: 200000, hint: "The body of the page." },
+  site_file: { label: "Site file", max: 100000, hint: "A plain-text file in the site root: /llms.txt or the IndexNow key file." },
 };
 
 /** What each route can write automatically. Everything else becomes a manual task. */
 export const ROUTE_SUPPORT: Record<Exclude<ChangeRoute, "manual">, ChangeField[]> = {
-  wordpress: ["title", "meta", "h1", "alt", "canonical", "noindex", "schema", "og_title", "og_description", "redirect", "content"],
+  wordpress: ["title", "meta", "h1", "alt", "canonical", "noindex", "schema", "og_title", "og_description", "redirect", "content", "site_file"],
   // Page text is never replaced wholesale on Shopify (it would drop sections and images), so refreshes there are manual.
   shopify: ["title", "meta", "alt", "redirect"],
   // GitHub edits find the current text in the code and replace it, so the field must already have a value.
@@ -64,6 +65,7 @@ export function rerouteFromGithub(ctx: RouteContext, ch: { status: string; field
 
 /** Normalises and checks a proposed value. Throws a readable error. */
 export function cleanValue(field: ChangeField, raw: string): string {
+  if (field === "site_file") { const f = raw.replace(/\r\n/g, "\n").trim(); if (!f) throw new Error("The file cannot be empty."); if (f.length > FIELDS.site_file.max) throw new Error("The file is too long."); return `${f}\n`; }
   let v = field === "schema" || field === "content" ? raw.trim() : raw.replace(/\s+/g, " ").trim();
   if (field === "content" && isBlocksValue(v)) return v;
   if (field === "content" && v.replace(/<[^>]+>/g, " ").trim().length < 50) throw new Error("The new page content is too short.");
@@ -85,4 +87,7 @@ const draftId = (url: string) => { const m = url.match(/\?(p|page_id)=(\d+)(?:#.
 
 /** One open change per page + field + target, so repeated suggestions update the same draft. */
 export const changeKey = (url: string, field: ChangeField, target: Record<string, string> = {}) =>
-  `${url.replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase()}${draftId(url)}|${field}|${target.src ?? target.from ?? target.purpose ?? ""}`;
+  `${url.replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase()}${draftId(url)}|${field}|${target.src ?? target.from ?? target.purpose ?? target.path ?? ""}`;
+
+/** Site files the Hub may publish: /llms.txt and an IndexNow key file (/<32 hex>.txt). */
+export const isSiteFilePath = (p: string) => p === "/llms.txt" || /^\/[a-f0-9]{32}\.txt$/.test(p);

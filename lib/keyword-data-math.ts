@@ -9,6 +9,8 @@ export type KeywordDataConfig = {
   languageCode: string;
   dataforseoLogin: string;
   dataforseoPassword: string;
+  /** DataForSEO is paid: it runs only while this is on. Off by default; saved logins stay so it can be turned back on. */
+  dataforseoOn: boolean;
   /** Stop live checks for the rest of the month once DataForSEO spend reaches this (US dollars). */
   monthlyCapUsd: number;
   /** How many Google results to read per keyword (10–100). Deeper costs more. */
@@ -22,7 +24,7 @@ export type KeywordDataConfig = {
 };
 export type SerpDevice = "mobile" | "desktop";
 
-export const KEYWORD_DATA_DEFAULTS: KeywordDataConfig = { plannerCustomerId: "", locationCode: 2356, languageCode: "en", dataforseoLogin: "", dataforseoPassword: "", monthlyCapUsd: 10, depth: 30, device: "mobile", clientCapUsd: 0, otherEveryDays: 7 };
+export const KEYWORD_DATA_DEFAULTS: KeywordDataConfig = { plannerCustomerId: "", locationCode: 2356, languageCode: "en", dataforseoLogin: "", dataforseoPassword: "", dataforseoOn: false, monthlyCapUsd: 10, depth: 30, device: "mobile", clientCapUsd: 0, otherEveryDays: 7 };
 
 export const LOCATIONS: { code: number; label: string }[] = [
   { code: 2356, label: "India" }, { code: 2840, label: "United States" }, { code: 2826, label: "United Kingdom" }, { code: 2784, label: "United Arab Emirates" }, { code: 2036, label: "Australia" }, { code: 2124, label: "Canada" },
@@ -43,6 +45,7 @@ export function cleanKeywordConfig(raw: Partial<Record<keyof KeywordDataConfig, 
     languageCode: LANGUAGES[lang] ? lang : d.languageCode,
     dataforseoLogin: String(raw.dataforseoLogin ?? "").trim().slice(0, 200),
     dataforseoPassword: String(raw.dataforseoPassword ?? "").trim().slice(0, 200),
+    dataforseoOn: raw.dataforseoOn === true || raw.dataforseoOn === "on" || raw.dataforseoOn === "1",
     monthlyCapUsd: Math.min(1000, Math.max(0, Math.round(num(raw.monthlyCapUsd, d.monthlyCapUsd) * 100) / 100)),
     depth: Math.min(100, Math.max(10, Math.round(num(raw.depth, d.depth) / 10) * 10)),
     device: raw.device === "desktop" ? "desktop" : "mobile",
@@ -50,7 +53,10 @@ export function cleanKeywordConfig(raw: Partial<Record<keyof KeywordDataConfig, 
     otherEveryDays: Math.min(30, Math.max(1, Math.round(num(raw.otherEveryDays, d.otherEveryDays)))),
   };
 }
-export const dataforseoReady = (c: Pick<KeywordDataConfig, "dataforseoLogin" | "dataforseoPassword">) => Boolean(c.dataforseoLogin && c.dataforseoPassword);
+/** DataForSEO may be called: a login is saved and it is switched on (a config without the switch, e.g. a bare login, counts as on). */
+export const dataforseoReady = (c: Pick<KeywordDataConfig, "dataforseoLogin" | "dataforseoPassword"> & { dataforseoOn?: boolean }) => Boolean(c.dataforseoLogin && c.dataforseoPassword && c.dataforseoOn !== false);
+/** A login is saved, whether or not DataForSEO is switched on. */
+export const dataforseoSaved = (c: Pick<KeywordDataConfig, "dataforseoLogin" | "dataforseoPassword">) => Boolean(c.dataforseoLogin && c.dataforseoPassword);
 
 // ─── Keyword Planner ────────────────────────────────────
 export type PlannerMetrics = { avgMonthlySearches?: string | number; competition?: string; competitionIndex?: string | number; lowTopOfPageBidMicros?: string | number; highTopOfPageBidMicros?: string | number; monthlySearchVolumes?: { year?: string | number; month?: string; monthlySearches?: string | number }[] };

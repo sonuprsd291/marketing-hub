@@ -1,7 +1,7 @@
 import "server-only";
 import { fetchSitemapUrls, sitemapList } from "../sitemap";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { db, clients, seoChanges, contentIdeas, seoIssues, siteConnections, type Client, type SeoChange, type ChangeField, type ChangeRoute } from "../db";
+import { db, clients, seoChanges, contentIdeas, seoIssues, siteConnections, seoWorkflow, seoPages, type Client, type SeoChange, type ChangeField, type ChangeRoute } from "../db";
 import { pluginVersion, updateUrl } from "../wp-plugin";
 import { submitUrlsToBing, submitSitemapToGoogle } from "../tech-fix";
 import { getSetting, setSetting } from "../settings";
@@ -9,11 +9,12 @@ import { safeFetch } from "../safe-fetch";
 import { isGoneStatus } from "../tech-rules";
 import { getConnection, shopifyFor, wordpressFor, publicView, refreshWpPlugin, refreshShopifyScopes } from "../site-connections";
 import { scopeForChange, hasScope } from "../shopify-scopes";
-import { cleanValue, changeKey, pickRoute, rerouteFromGithub, ROUTE_LABEL, type RouteContext, FIELDS } from "./fields";
+import { cleanValue, changeKey, pickRoute, rerouteFromGithub, ROUTE_LABEL, type RouteContext, FIELDS, isSiteFilePath } from "./fields";
 import { extractField, isLive, imageKey, norm } from "./verify";
 import { readTarball, locate, applyEdit, type Edit } from "./code-edit";
 import { parsePlan, pluginPayload, rebasePlan, type PageStructure } from "./blocks";
 import { getRepo, repoClient } from "./repos";
+import { indexNowBody, indexNowResult, isIndexNowKey } from "../seo-sop-site";
 
 const OPEN: SeoChange["status"][] = ["draft", "approved", "queued", "manual", "failed"];
 const UA = { "user-agent": "DBS-MarketingHub-Verify/1.0 (+https://marketingwithdbs.com)" };
@@ -104,6 +105,7 @@ export async function proposeChange(p: Proposal) {
   const url = new URL(p.url).toString(), target = p.target ?? {};
   if (p.field === "alt" && !target.src) throw new Error("Alt text needs the image address.");
   if (p.field === "redirect") target.from = target.from ?? url;
+  if (p.field === "site_file" && !isSiteFilePath(target.path ?? "")) throw new Error("Only /llms.txt or an IndexNow key file can be published.");
   const after = cleanValue(p.field, p.after);
   let before = p.before;
   if (before === undefined && p.field !== "redirect" && p.field !== "content") before = await fetchPage(url).then((h) => extractField(h, p.field, target) ?? "").catch(() => undefined);
@@ -247,7 +249,7 @@ async function applyWordpress(c: Client, ch: SeoChange, value: string) {
   // H1 changes on Elementor pages need plugin 1.2+ (older versions would edit the hidden post title); text-block refreshes need 1.3.
   const plan = ch.field === "content" ? parsePlan(value) : null;
   if (ch.field === "content" && !plan) throw new Error("This draft replaces the whole page, which would drop its images, buttons and layout. Run the content refresh again so it edits the text blocks only.");
-  const need = ch.field === "h1" ? "1.2.0" : plan ? "1.3.0" : null;
+  const need = ch.field === "site_file" ? "1.7.0" : ch.field === "h1" ? "1.2.0" : plan ? "1.3.0" : null;
   if (need) await needPlugin(conn, need);
   const wp = wordpressFor(conn);
   // The page may have been saved since the draft was written (an editor, a plugin, another change going live).
@@ -427,6 +429,19 @@ export async function notifySearchEngines(ch: SeoChange, force = false): Promise
     try { await submitSitemapToGoogle(c); await setSetting(key, String(Date.now())); out.google = "Sitemap resubmitted to Google"; }
     catch (e) { out.google = `Google: ${errText(e)}`; }
   }
+  // IndexNow (free; Bing, Yandex and others) once the client's key file is set up in SEO steps → Indexing.
+  const wf = await db.query.seoWorkflow.findFirst({ where: eq(seoWorkflow.clientId, c.id) }).catch(() => null);
+  if (wf?.indexnowKey && isIndexNowKey(wf.indexnowKey) && !url.endsWith(`/${wf.indexnowKey}.txt`)) {
+    try {
+      const body = indexNowBody(new URL(url).origin, wf.indexnowKey, [url]);
+      const r = indexNowResult((await fetch("https://api.indexnow.org/indexnow", { method: "POST", headers: { "content-type": "application/json; charset=utf-8" }, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) })).status);
+      out.indexnow = r.text;
+      if (r.ok && ch.source === "sop" && ch.sourceId) {
+        const p = await db.query.seoPages.findFirst({ where: eq(seoPages.id, ch.sourceId) });
+        if (p) await db.update(seoPages).set({ indexing: { ...(p.indexing as Record<string, string>), indexnowAt: out.at, indexnow: r.text } }).where(eq(seoPages.id, p.id));
+      }
+    } catch (e) { out.indexnow = `IndexNow: ${errText(e)}`; }
+  }
   return save(ch.id, { applied: { ...ch.applied, indexing: out } });
 }
 
@@ -439,6 +454,10 @@ async function markSourceDone(ch: SeoChange) {
     if (idea && idea.status !== "done") await db.update(contentIdeas).set({ status: "done", data: { ...idea.data, appliedAt: idea.data.appliedAt ?? now, doneAt: idea.data.doneAt ?? now, liveVia: "onpage" } }).where(eq(contentIdeas.id, idea.id));
   } else if (ch.source === "technical") {
     await db.update(seoIssues).set({ status: "fixed", resolvedAt: new Date() }).where(eq(seoIssues.id, ch.sourceId));
+  } else if (ch.source === "sop") {
+    // SEO steps: the page is live; step 10 (indexing) starts from here.
+    const p = await db.query.seoPages.findFirst({ where: eq(seoPages.id, ch.sourceId) });
+    if (p && !["live", "indexed"].includes(p.status)) await db.update(seoPages).set({ status: "live", indexing: { ...(p.indexing as Record<string, string>), publishedAt: (p.indexing as Record<string, string>).publishedAt ?? now }, updatedAt: new Date() }).where(eq(seoPages.id, p.id));
   }
 }
 
