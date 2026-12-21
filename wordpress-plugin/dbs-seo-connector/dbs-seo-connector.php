@@ -2,7 +2,7 @@
 /**
  * Plugin Name: DBS SEO Connector
  * Description: Lets DBS Marketing Hub apply approved on-page SEO fixes (titles, meta descriptions, H1s, image alt text, canonical, indexing, schema, social tags and 301 redirects). Works with Yoast SEO, Rank Math and SEOPress, or on its own.
- * Version: 1.6.1
+ * Version: 1.6.2
  * Requires at least: 5.9
  * Requires PHP: 7.4
  * Author: Marketing With DBS
@@ -11,7 +11,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('DBS_SEO_VERSION', '1.6.1');
+define('DBS_SEO_VERSION', '1.6.2');
 // Where updates come from, and the public key every update must be signed with. Both are filled in by
 // DBS Marketing Hub when the plugin is downloaded. Without them the plugin never updates itself.
 define('DBS_SEO_UPDATE_URL', '');
@@ -55,6 +55,15 @@ function dbs_seo_path($url) {
 function dbs_seo_resolve($url) {
 	if (!is_string($url) || !preg_match('#^https?://#i', $url) || !dbs_seo_same_site($url)) {
 		return new WP_Error('dbs_seo_url', 'The address does not belong to this website.', array('status' => 400));
+	}
+	$query = (string) wp_parse_url($url, PHP_URL_QUERY);
+	if ($query !== '') {
+		parse_str($query, $q);
+		$qid = 0;
+		if (count($q) === 1 && isset($q['p']) && is_string($q['p']) && ctype_digit($q['p'])) $qid = (int) $q['p'];
+		elseif (count($q) === 1 && isset($q['page_id']) && is_string($q['page_id']) && ctype_digit($q['page_id'])) $qid = (int) $q['page_id'];
+		if ($qid > 0 && get_post($qid)) return array('type' => 'post', 'id' => $qid);
+		return new WP_Error('dbs_seo_query', 'Addresses with a query string are not supported, except ?p=ID or ?page_id=ID of an existing post.', array('status' => 400));
 	}
 	$path = dbs_seo_path($url);
 	$home_path = dbs_seo_path(home_url('/'));
