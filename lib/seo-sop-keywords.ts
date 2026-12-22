@@ -58,8 +58,8 @@ export const PAGE_STATUS_LABEL: Record<PageStatus, string> = { todo: "To do", br
 
 // ─── Helpers ────────────────────────────────────────────
 export const normKw = (s: string) => s.toLowerCase().replace(/[“”"'’`]/g, "").replace(/[^\p{L}\p{N}&+ -]+/gu, " ").replace(/\s+/g, " ").trim();
-/** Lines or commas → clean, unique list. */
-export const splitList = (raw: string | null | undefined, max = 50) => [...new Set(String(raw ?? "").split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean))].slice(0, max);
+/** Lines or commas → clean, unique list. A comma inside a number (₹1,200) does not split. */
+export const splitList = (raw: string | null | undefined, max = 50) => [...new Set(String(raw ?? "").split(/[\n;]|(?<!\d),|,(?!\d)/).map((s) => s.trim()).filter(Boolean))].slice(0, max);
 const words = (s: string) => normKw(s).split(" ").filter((w) => w.length > 2);
 const hasWord = (text: string, term: string) => { const t = normKw(term); return !!t && new RegExp(`(^|\\s)${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(s|es)?(\\s|$)`).test(normKw(text)); };
 

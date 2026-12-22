@@ -124,3 +124,10 @@ test("cannibalisation, rank groups and work order", () => {
   assert.deepEqual(splitList("a, b\nb;c"), ["a", "b", "c"]);
   assert.match(googleSearchUrl("paper cups"), /q=paper\+cups/);
 });
+
+test("lists split on lines and commas, never inside a price", async () => {
+  const { splitList } = await import("../lib/seo-sop-keywords.ts");
+  assert.deepEqual(splitList("Kevala Niru ₹840, AlKind ₹1,200; order ₹1,00,000"), ["Kevala Niru ₹840", "AlKind ₹1,200", "order ₹1,00,000"]);
+  assert.deepEqual(splitList("a,b\n\nc,, a"), ["a", "b", "c"]);
+  assert.deepEqual(splitList("500 ml,1 litre"), ["500 ml", "1 litre"]);
+});
