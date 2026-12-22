@@ -2,17 +2,37 @@ import "server-only";
 import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { db, aiUsage } from "./db";
 import type { AiProvider } from "./service-config";
-import { costUsd } from "./ai-usage-shared";
+import { costUsd, isBilled } from "./ai-usage-shared";
 import { effectivePrices } from "./ai-prices";
+import { claudeBilled } from "./ai-anthropic";
 
 export const monthStart = (d = new Date()) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
 
 /** Saves one AI request. Never throws: tracking must not break the feature that used AI. */
 export async function recordUsage(p: AiProvider, u: { feature: string; client: string | null; promptTokens: number; completionTokens: number; estimated: boolean }) {
-  const prices = await effectivePrices(p).catch(() => ({ priceIn: p.priceIn, priceOut: p.priceOut }));
-  const cost = costUsd({ tier: p.tier, ...prices }, u.promptTokens, u.completionTokens);
+  const prices = await effectivePrices(p, u.promptTokens).catch(() => ({ priceIn: p.priceIn, priceOut: p.priceOut }));
+  const cost = costUsd({ tier: p.tier, preset: p.preset, ...prices }, u.promptTokens, u.completionTokens);
   spendCache.delete(p.id);
   await db.insert(aiUsage).values({ providerId: p.id, providerLabel: p.label, model: p.model, tier: p.tier, feature: u.feature, client: u.client, promptTokens: u.promptTokens, completionTokens: u.completionTokens, estimated: u.estimated, costUsd: cost }).catch(() => {});
+}
+
+const filled = new Set<string>();
+/** Claude requests of the last 31 days saved as $0 because their price wasn't known then get their cost from the saved tokens. Runs once per provider and price. */
+export async function fillMissingCosts(p: AiProvider) {
+  if (p.preset !== "anthropic") return;
+  const key = [p.id, p.model, p.priceIn, p.priceOut].join("|");
+  if (filled.has(key)) return;
+  filled.add(key);
+  try {
+    const missing = and(eq(aiUsage.providerId, p.id), eq(aiUsage.costUsd, 0), gte(aiUsage.at, new Date(Date.now() - 31 * 86400000)));
+    const rows = await db.select({ id: aiUsage.id, model: aiUsage.model, promptTokens: aiUsage.promptTokens, completionTokens: aiUsage.completionTokens }).from(aiUsage).where(missing);
+    for (const r of rows) {
+      const own = r.model === p.model ? p : { ...p, model: r.model, priceIn: undefined, priceOut: undefined };
+      const cost = costUsd({ tier: p.tier, preset: p.preset, ...(await effectivePrices(own, r.promptTokens)) }, r.promptTokens, r.completionTokens);
+      if (cost > 0) await db.update(aiUsage).set({ costUsd: cost }).where(and(eq(aiUsage.id, r.id), eq(aiUsage.costUsd, 0)));
+    }
+    spendCache.delete(p.id);
+  } catch { filled.delete(key); }
 }
 
 const spendCache = new Map<string, { at: number; usd: number }>();
@@ -28,7 +48,8 @@ export async function monthSpend(providerId: string) {
 
 /** True when a paid provider reached its monthly cap and should be skipped. */
 export async function overCap(p: AiProvider) {
-  if (p.tier !== "paid" || !p.monthlyCapUsd || p.monthlyCapUsd <= 0) return false;
+  if (!isBilled(p) || !p.monthlyCapUsd || p.monthlyCapUsd <= 0) return false;
+  await fillMissingCosts(p);
   return (await monthSpend(p.id).catch(() => 0)) >= p.monthlyCapUsd;
 }
 
@@ -85,6 +106,14 @@ async function openAiCosts(p: AiProvider): Promise<Balance> {
   return { label: `$${total.toFixed(2)} billed this month`, detail: "From OpenAI's billing (whole organisation, all apps)" };
 }
 
+/** Claude: real billed cost this month, read with an organisation Admin key (Usage and Cost Analytics API). */
+async function claudeCosts(adminKey: string): Promise<Balance> {
+  const r = await claudeBilled(adminKey, monthStart());
+  if ("status" in r) return { label: "Billed cost unavailable", error: r.status === 401 || r.status === 403 ? "The Admin key was rejected. An organisation admin can create one in Claude Console → Settings → Admin keys." : `Anthropic returned ${r.status ?? "no answer"}` };
+  if (!r.updatedAt) return { label: "No billing data yet this month", detail: "Anthropic adds it within 4 to 24 hours" };
+  return { label: `$${r.usd.toFixed(2)} billed this month`, detail: `${r.models.slice(0, 3).map((m) => `${m.model} $${m.usd.toFixed(2)}`).join(", ")}${r.models.length ? ". " : ""}From Anthropic's billing (whole organisation, all apps), up to 24 hours behind` };
+}
+
 /** Live balance or billed cost where the provider offers one (cached for 10 minutes); null when it doesn't. */
 export async function providerBalance(p: AiProvider): Promise<Balance | null> {
   const hit = balanceCache.get(p.id);
@@ -93,6 +122,7 @@ export async function providerBalance(p: AiProvider): Promise<Balance | null> {
   try {
     if (p.preset === "openrouter" && p.apiKey) b = await openRouterBalance(p);
     else if (p.preset === "openai" && p.adminKey) b = await openAiCosts(p);
+    else if (p.preset === "anthropic" && p.adminKey) b = await claudeCosts(p.adminKey);
   } catch { b = { label: "Balance unavailable", error: "The provider could not be reached." }; }
   balanceCache.set(p.id, { at: Date.now(), b });
   return b;

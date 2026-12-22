@@ -42,3 +42,19 @@ export async function listClaudeModels(p: Conn) {
   try { for await (const m of client(p, 20000).models.list()) ids.push(m.id); } catch (e) { throw asFailure(e); }
   return [...new Set(ids)].sort();
 }
+
+/** What Anthropic billed the organisation since a date, by model. Amounts arrive as decimal strings in cents. The key only ever goes to Anthropic's own address. */
+export async function claudeBilled(adminKey: string, since: Date): Promise<{ usd: number; models: { model: string; usd: number }[]; updatedAt: string | null } | { status: number | undefined }> {
+  const by = new Map<string, number>();
+  try {
+    let page = await client({ apiKey: adminKey, baseUrl: CLAUDE_BASE_URL }, 15000).beta.organization.analytics.cost.list({ starting_at: since.toISOString(), group_by: ["model"], limit: 1000 });
+    const updatedAt = page.data_refreshed_at;
+    for (let i = 0; ; i++) {
+      for (const r of page.data) by.set(r.group.model ?? "Other", (by.get(r.group.model ?? "Other") ?? 0) + Number(r.cost.amount) / 100);
+      if (i >= 4 || !page.hasNextPage()) break;
+      page = await page.getNextPage();
+    }
+    const models = [...by].map(([model, usd]) => ({ model, usd })).sort((a, b) => b.usd - a.usd);
+    return { usd: models.reduce((s, m) => s + m.usd, 0), models, updatedAt };
+  } catch (e) { return { status: e instanceof Anthropic.APIError ? e.status : undefined }; }
+}
