@@ -25,6 +25,7 @@ import { clientGroupOf, type ClientGroup } from "../client-group-query";
 import { alertForReport } from "../alert-notes";
 import { friendlyEmailError } from "../email-errors";
 import { aiFeatureOn } from "../ai-features";
+import { learnedContext } from "../ai-learning";
 import { toneSignals, toneBrief, clientFallback, teamFallback, type ToneSignals } from "../report-tone-rules";
 
 export type ChannelBlock = { cur: Totals; prev: Totals };
@@ -272,7 +273,7 @@ Format in Markdown with exactly these sections:
 ### What we're improving (one bullet per item in the "mention" list; omit this section only when that list is "none")
 ### Next ${period} (3-5 concrete action bullets)
 No preamble, no sign-off. Under 280 words.`,
-    `${brandContext(c)}\nReporting period: ${prettyRange(d.period)} (compared with ${prettyRange(d.previous)})\n\nData:\n${lines.join("\n")}`,
+    `${brandContext(c)}\nReporting period: ${prettyRange(d.period)} (compared with ${prettyRange(d.previous)})\n\nData:\n${lines.join("\n")}${await learnedContext(c.id, "report_summary")}`,
     { maxTokens: 900 },
   );
 }
@@ -289,7 +290,7 @@ Format in Markdown with exactly these sections:
 ### Client risk (low / medium / high, and why in one line)
 ### Fix before the next report (3-5 concrete actions, most important first)
 No preamble. Under 300 words.`,
-    `${brandContext(c)}\nReporting period: ${prettyRange(d.period)} (compared with ${prettyRange(d.previous)})\n\nWhat the client report mentions as "what we're improving": ${t.major.map((s) => s.label).join("; ") || "nothing"}\nWhat it leaves out of the text: ${t.minor.map((s) => s.label).join("; ") || "nothing"}\n\nData:\n${reportLines(d).join("\n")}`,
+    `${brandContext(c, { compact: true })}\nReporting period: ${prettyRange(d.period)} (compared with ${prettyRange(d.previous)})\n\nWhat the client report mentions as "what we're improving": ${t.major.map((s) => s.label).join("; ") || "nothing"}\nWhat it leaves out of the text: ${t.minor.map((s) => s.label).join("; ") || "nothing"}\n\nData:\n${reportLines(d).join("\n")}`,
     { maxTokens: 900 },
   );
 }

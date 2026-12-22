@@ -1,12 +1,21 @@
 import { getAiProviders, providerReady, type AiProvider } from "./service-config";
 import { getSetting, setSetting } from "./settings";
-import { recordUsage, overCap } from "./ai-usage";
+import { recordUsage, overCap, cacheKey, cacheGet, cachePut } from "./ai-usage";
 import { classifyFeature, clientFromPrompt, estimateTokens } from "./ai-usage-shared";
 import { profileContext, type BusinessProfile } from "./business-profile";
 import { websiteTypeLabel } from "./website-type";
 import { callClaude, listClaudeModels } from "./ai-anthropic";
 
-type Opts = { json?: boolean; maxTokens?: number; timeoutMs?: number; jsonSchema?: Record<string,unknown> };
+
+type Opts = {
+  json?: boolean; maxTokens?: number; timeoutMs?: number; jsonSchema?: Record<string,unknown>;
+  /** Usage label; read from the prompt when not given. */
+  feature?: string;
+  /** Small task: use the provider's cheaper "light model" when one is set. */
+  light?: boolean;
+  /** Reuse the saved answer to an identical request for this many hours instead of paying again. */
+  cacheHours?: number;
+};
 const cooldown = new Map<string, number>();
 let lastNoted = { key: "", at: 0 };
 
@@ -70,16 +79,21 @@ export async function aiComplete(system: string, user: string, opts: Opts = {}) 
   const now = Date.now();
   const ordered = [...ready.filter(p => (cooldown.get(p.id) ?? 0) <= now), ...ready.filter(p => (cooldown.get(p.id) ?? 0) > now)];
   let lastError: unknown;
-  const feature = classifyFeature(system, user), client = clientFromPrompt(user);
+  const feature = opts.feature ?? classifyFeature(system, user), client = clientFromPrompt(user);
+  const key = opts.cacheHours ? cacheKey(system, user, opts.maxTokens ?? 1500, !!opts.light) : null;
+  if (key) { const hit = await cacheGet(key); if (hit !== null) return hit; }
   let capped = 0;
-  for (const p of ordered) {
+  for (const base of ordered) {
     // A paid provider that reached its monthly cap is skipped until next month.
-    if (await overCap(p)) { capped++; continue; }
+    if (await overCap(base)) { capped++; continue; }
+    // Small tasks go to the provider's light model when one is set; its own price is looked up for the cost estimate.
+    const p = opts.light && base.lightModel ? { ...base, model: base.lightModel, priceIn: undefined, priceOut: undefined } : base;
     try {
       const { text: out, usage } = await callProvider(p, system, user, opts);
       cooldown.delete(p.id);
       await noteUsed(p);
       await recordUsage(p, { feature, client, ...usage });
+      if (key && out) await cachePut(key, out, feature, opts.cacheHours!);
       return out;
     } catch (e) {
       const billed = (e as { usage?: Usage }).usage;
@@ -143,14 +157,15 @@ export async function aiVisionJson<T>(system: string, text: string, images: stri
   throw new Error("VISION_UNAVAILABLE");
 }
 
-export async function aiJson<T>(system: string, user: string, maxTokens = 2000, options: {timeoutMs?:number;jsonSchema?:Record<string,unknown>} = {}): Promise<T> {
+export async function aiJson<T>(system: string, user: string, maxTokens = 2000, options: Omit<Opts, "json" | "maxTokens"> = {}): Promise<T> {
   const raw = await aiComplete(`${system}\nRespond with valid JSON only.`, user, { json: true, maxTokens, ...options });
   const cleaned = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");
   const start = cleaned.search(/[[{]/);
   return JSON.parse(start > 0 ? cleaned.slice(start) : cleaned) as T;
 }
 
-export const brandContext = (c: { name: string; industry?: string | null; brandVoice?: string | null; goals?: string | null; website?: string | null; websiteType?: string | null; businessProfile?: BusinessProfile | null }) =>
+/** Who the client is, for every prompt. `compact` caps the profile for small tasks (fewer tokens, same essentials). */
+export const brandContext = (c: { name: string; industry?: string | null; brandVoice?: string | null; goals?: string | null; website?: string | null; websiteType?: string | null; businessProfile?: BusinessProfile | null }, o: { compact?: boolean } = {}) =>
   [
     `Brand: ${c.name}`,
     c.website && `Website: ${c.website}`,
@@ -158,7 +173,8 @@ export const brandContext = (c: { name: string; industry?: string | null; brandV
     c.industry && `Industry: ${c.industry}`,
     c.brandVoice && `Brand voice: ${c.brandVoice}`,
     c.goals && `Marketing goals: ${c.goals}`,
-    ...profileContext(c.businessProfile),
+    // Compact: at most 8 profile lines of 160 characters (same rule as compactLines in ai-learning-rules).
+    ...(o.compact ? profileContext(c.businessProfile).slice(0, 8).map((l) => (l.length > 160 ? `${l.slice(0, 159)}…` : l)) : profileContext(c.businessProfile)),
   ]
     .filter(Boolean)
     .join("\n");

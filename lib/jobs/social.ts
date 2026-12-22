@@ -3,6 +3,7 @@ import { offers } from "../client-services";
 import { addDays } from "date-fns";
 import { db, clients, socialPosts, type Client, type SocialPost } from "../db";
 import { aiJson, brandContext } from "../ai";
+import { learnedContext } from "../ai-learning";
 import { deleteMedia, mediaIdOf } from "../media";
 import { safeFetch } from "../safe-fetch";
 import { postIssuesFor, postIssues } from "../social-guard";
@@ -58,7 +59,7 @@ Vary the angle (tip, story, question, stat, behind-the-scenes, offer). Match the
 ${input.url ? "Mention that the full article is at the link in bio / below." : ""}
 Include a concrete visual brief for each post (subject, composition, suggested overlay text and format). Do not claim an image was generated.
 Return JSON {"posts":[{"content","angle","visualBrief"}]}.`,
-    `${brandContext(c)}\n\n${source}`,
+    `${brandContext(c)}\n\n${source}${await learnedContext(c.id, "social_post")}`,
     3000,
   );
 
@@ -79,7 +80,8 @@ Return JSON {"posts":[{"content","angle","visualBrief"}]}.`,
       imageUrl: image,
       link: input.url ?? null,
       source: "ai",
-      results: { angle: p.angle ?? "", visualBrief: p.visualBrief ?? "" } as Record<string, unknown>,
+      // aiOriginal: what the AI wrote, so an edit before approval can teach later drafts.
+      results: { angle: p.angle ?? "", visualBrief: p.visualBrief ?? "", aiOriginal: p.content.trim() } as Record<string, unknown>,
       status: "draft" as "draft" | "scheduled",
       scheduledAt: null as Date | null,
     };

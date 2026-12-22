@@ -121,6 +121,7 @@ export async function runJob(name: JobName) {
         }).catch((e) => failures.push(`alert explainer: ${e instanceof Error ? e.message : e}`));
         await measurePaidOutcomes().catch((e) => failures.push(`paid outcomes: ${e instanceof Error ? e.message : e}`));
         await cleanupMedia().catch(() => {});
+        await import("../ai-usage").then((m) => m.pruneAiCache()).catch(() => {});
         await measureSocialOutcomes().catch((e) => failures.push(`social outcomes: ${e instanceof Error ? e.message : e}`));
         await syncAllSocialMedia().then((r) => { if (r.errors.length) failures.push(`post results: ${r.errors.slice(0, 3).join("; ")}`); }).catch((e) => failures.push(`post results: ${e instanceof Error ? e.message : e}`));
         await measureOutcomes().catch((e) => failures.push(`outcomes: ${e instanceof Error ? e.message : e}`));
@@ -171,9 +172,12 @@ export async function runJob(name: JobName) {
         if (name === "weekly") await emailPaidDigest().catch((e) => errors.push(`paid digest: ${e instanceof Error ? e.message : e}`));
         if (name === "weekly") await emailSocialDigest().catch((e) => errors.push(`social digest: ${e instanceof Error ? e.message : e}`));
         if (name === "weekly") await emailSeoDigest().catch((e) => errors.push(`seo digest: ${e instanceof Error ? e.message : e}`));
+        // What the team approved, edited or rejected this week becomes short per-client rules for later drafts.
+        let lessons = 0;
+        if (name === "weekly") await import("../ai-learning").then((m) => m.buildLessons()).then((r) => { lessons = r.built; errors.push(...r.errors.slice(0, 3).map((e) => `AI lessons: ${e}`)); }).catch((e) => errors.push(`AI lessons: ${e instanceof Error ? e.message : e}`));
         return {
           status: errors.length ? "partial" : "success",
-          message: `${made} ${name} reports created${name === "weekly" ? `, ${ideas} content ideas` : ""}${errors.length ? `. Errors: ${errors.join("; ")}` : ""}`,
+          message: `${made} ${name} reports created${name === "weekly" ? `, ${ideas} content ideas${lessons ? `, ${lessons} AI lesson sets updated` : ""}` : ""}${errors.length ? `. Errors: ${errors.join("; ")}` : ""}`,
         };
       });
   }

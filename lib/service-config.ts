@@ -11,6 +11,8 @@ export type AiProvider = {
   id: string; label: string; preset: AiPreset; tier: "free" | "paid"; priority: number; enabled: boolean; apiKey: string; baseUrl: string; model: string;
   /** US dollars per 1 million input / output tokens, for the cost estimate (paid providers). */
   priceIn?: number; priceOut?: number;
+  /** Optional cheaper model on the same key for small tasks (alert explanations, review replies, lessons). Blank = always use `model`. */
+  lightModel?: string;
   /** Stop using this paid provider for the rest of the month once its estimated cost reaches this (US dollars). */
   monthlyCapUsd?: number;
   /** OpenAI or Claude organisation Admin key, only to read the real billed cost. Never used for requests. */

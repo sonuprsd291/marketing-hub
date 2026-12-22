@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, gte, inArray, isNotNull, isNull } from "drizzle-orm";
 import { db, alerts, clients, adChanges, seoChanges, type Client } from "./db";
 import { aiJson, brandContext } from "./ai";
+import { learnedContext } from "./ai-learning";
 import { aiFeatureOn } from "./ai-features";
 import { daysAgo } from "./dates";
 import { pickAlertsToExplain, pickExamples, explainPrompt, parseExplanation, storeExplanation, EXPLAIN_SYSTEM, DAILY_EXPLAIN_CAP, type ExplainAlert, type PastNote } from "./alert-explain-rules";
@@ -31,7 +32,8 @@ async function pastNotes(clientId: string): Promise<PastNote[]> {
 /** Explains one alert and saves it. Throws when AI fails or answers badly; nothing is saved then. */
 export async function explainAlert(a: ExplainAlert, c: Client) {
   const [changes, past] = await Promise.all([recentChanges(c.id), pastNotes(c.id)]);
-  const raw = await aiJson<unknown>(EXPLAIN_SYSTEM, explainPrompt(a, brandContext(c), changes, pickExamples(a, past)), 400, { timeoutMs: 60000 });
+  // Small task: light model, compact profile, and the same alert with the same facts is never paid for twice.
+  const raw = await aiJson<unknown>(EXPLAIN_SYSTEM, explainPrompt(a, brandContext(c, { compact: true }), changes, pickExamples(a, past)) + (await learnedContext(c.id, "alert_explainer")), 400, { timeoutMs: 60000, light: true, cacheHours: 24, feature: "Alert explainer" });
   const e = parseExplanation(raw);
   if (!e) throw new Error("The AI answer could not be used.");
   await db.update(alerts).set({ aiExplanation: storeExplanation(e), aiExplainedAt: new Date() }).where(eq(alerts.id, a.id));

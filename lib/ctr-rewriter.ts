@@ -3,6 +3,7 @@ import {z} from 'zod';
 import type {Client} from './db';
 import {gscQuery} from './integrations/google';
 import {aiJson,brandContext} from './ai';
+import {learnedContext} from './ai-learning';
 import type {Range} from './dates';
 import {keywordIn,keywordOptions,missingKeyword,type KeywordOption} from './ctr-helpers';
 export const ctrOutput=z.object({variants:z.array(z.object({title:z.string().min(5).max(70),description:z.string().min(30).max(175),angle:z.string().min(3).max(100),reason:z.string().min(10).max(600)})).length(3)});
@@ -35,7 +36,7 @@ export async function writeCtrVariants(c:Client,input:{page:string;title:string;
  const [evidence,options]=await Promise.all([ctrEvidence(c,page,range),pageKeywordOptions(c,page,range)]);
  const avoid=options.filter(o=>o.elsewhere&&!keywordIn(target,o.query)&&!keywordIn(o.query,target)).map(o=>o.query).slice(0,8);
  const chosen=options.find(o=>keywordIn(o.query,target)&&keywordIn(target,o.query));
- const payload={business:brandContext(c),...input,targetKeyword:target,queriesTargetedByOtherPages:avoid,page,evidence};
+ const payload={business:brandContext(c)+(await learnedContext(c.id,"website_copy")),...input,targetKeyword:target,queriesTargetedByOtherPages:avoid,page,evidence};
  let note='';
  for(let attempt=0;attempt<3;attempt++){
   const raw=await aiJson(CTR_PROMPT+KEYWORD_RULES,JSON.stringify(note?{...payload,previousAttemptProblem:note}:payload),1500,{timeoutMs:180000,jsonSchema:z.toJSONSchema(ctrOutput)});

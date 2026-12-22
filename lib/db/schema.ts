@@ -647,6 +647,32 @@ export const repoConnections = pgTable("repo_connections", {
 });
 export type RepoConnection = typeof repoConnections.$inferSelect;
 
+/** What the team did with an AI draft: approved as written, edited, or rejected. Feeds each client's AI lessons. Never holds personal data. */
+export const aiFeedback = pgTable(
+  "ai_feedback",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    feature: text("feature").notNull(), // website_copy | social_post | article | gmb_post | report_summary | alert_explainer
+    outcome: text("outcome").notNull(), // approved | edited | rejected
+    aiText: text("ai_text").notNull().default(""),
+    finalText: text("final_text").notNull().default(""),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("ai_feedback_client_feature").on(t.clientId, t.feature, t.createdAt)],
+);
+export type AiFeedback = typeof aiFeedback.$inferSelect;
+
+/** Saved AI answers for identical requests, so asking the same thing twice costs nothing. Expired rows are deleted daily. */
+export const aiCache = pgTable("ai_cache", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  feature: text("feature"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** One AI request: which provider answered, tokens used and the estimated cost (paid providers). */
 export const aiUsage = pgTable(
   "ai_usage",

@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, inArray } from "drizzle-orm";
 import { db, clients, contentIdeas, socialPosts, type Client, type ContentIdea } from "./db";
 import { aiJson, brandContext } from "./ai";
+import { learnedContext } from "./ai-learning";
 import { getSetting, setSetting } from "./settings";
 import { offers } from "./client-services";
 import { localDay, monday } from "./editorial-policy";
@@ -36,7 +37,7 @@ export async function generateSocialIdeas(c: Client, opts: { count?: number; foc
   const today = localDay(new Date(), AUTOPILOT_TZ), count = Math.min(Math.max(opts.count ?? settings.perWeek, 3), 10);
   const text = signalsText(signals);
   const res = await aiJson<{ ideas: Record<string, unknown>[] }>(`${SYSTEM}\nWrite ${count} ideas, mixing formats and sources. Today is ${today}.`,
-    `${brandContext(c)}${opts.focus ? `\n\nFocus from the team: ${opts.focus}` : ""}${text || "\n\nNo signals available yet: use the brand profile and upcoming dates only, and score proof 1."}`, 6000);
+    `${brandContext(c)}${opts.focus ? `\n\nFocus from the team: ${opts.focus}` : ""}${text || "\n\nNo signals available yet: use the brand profile and upcoming dates only, and score proof 1."}${await learnedContext(c.id, "social_post")}`, 6000);
   const open = await db.select({ title: contentIdeas.title, data: contentIdeas.data }).from(contentIdeas).where(and(eq(contentIdeas.clientId, c.id), eq(contentIdeas.type, SOCIAL_IDEA), inArray(contentIdeas.status, ["new", "approved"])));
   const taken = new Set(open.map((o) => String((o.data as SocialIdeaData).date ?? "")));
   const rows = [];
@@ -64,7 +65,7 @@ export async function ideaToPost(idea: ContentIdea) {
   const platforms = [c.facebookPageId ? "facebook" : null, c.instagramAccountId ? "instagram" : null].filter((x): x is string => !!x);
   const content = [d.caption || d.hook, d.hashtags.length ? d.hashtags.map((h) => (h.startsWith("#") ? h : `#${h.replace(/\s+/g, "")}`)).join(" ") : ""].filter(Boolean).join("\n\n");
   const [post] = await db.insert(socialPosts).values({ clientId: c.id, platforms: platforms.length ? platforms : ["facebook"], content, scheduledAt: at, status: "draft", source: "ai",
-    results: { ideaId: idea.id, format: d.format, hook: d.hook, visualBrief: d.visual, angle: d.angle, planned: true } }).returning();
+    results: { ideaId: idea.id, format: d.format, hook: d.hook, visualBrief: d.visual, angle: d.angle, planned: true, aiOriginal: content } }).returning();
   await db.update(contentIdeas).set({ status: "approved", data: { ...idea.data, postId: post.id } }).where(eq(contentIdeas.id, idea.id));
   return post.id;
 }

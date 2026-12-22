@@ -1,4 +1,5 @@
 "use server";
+import { recordFeedback } from "@/lib/ai-learning";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { redirect } from "next/navigation";
@@ -80,6 +81,7 @@ export async function approveDraft(fd: FormData) {
       }
     }
     await db.update(contentIdeas).set({ status: "approved", data: { ...idea.data, approvedAt: new Date().toISOString(), ...(sentTo ? { sentTo } : {}) } }).where(and(eq(contentIdeas.id, id), eq(contentIdeas.status, "new")));
+    if (kind === "article" || kind === "gmb") await recordFeedback({ clientId: idea.clientId, feature: kind === "article" ? "article" : "gmb_post", outcome: "approved", aiText: `${idea.title}\n${String(idea.data.article ?? idea.data.body ?? idea.brief ?? "")}`.slice(0, 1500) });
     msg = { ok: kind === "technical" ? `Approved${consoleNote ? `: ${consoleNote}` : ""}. Open Technical to work through the open issues.` : sentTo ? "Approved. A draft was created on the website. Review and publish it there." : "Approved. Copy the posts into Google Business Profile to publish them." };
   } catch (e) { if (e instanceof Error && e.message.startsWith("NEXT_REDIRECT")) throw e; msg = { error: text(e) }; }
   done(msg);
@@ -91,7 +93,10 @@ export async function rejectDraft(fd: FormData) {
   let msg: { ok?: string; error?: string };
   try {
     const id = z.uuid().parse(field(fd, "id"));
+    const idea = await db.query.contentIdeas.findFirst({ where: eq(contentIdeas.id, id) });
     await db.update(contentIdeas).set({ status: "dismissed" }).where(and(eq(contentIdeas.id, id), eq(contentIdeas.status, "new")));
+    const kind = idea && idea.status === "new" ? approvalKind(idea) : null;
+    if (idea && (kind === "article" || kind === "gmb")) await recordFeedback({ clientId: idea.clientId, feature: kind === "article" ? "article" : "gmb_post", outcome: "rejected", aiText: `${idea.title}\n${String(idea.data.article ?? idea.data.body ?? idea.brief ?? "")}`.slice(0, 1500), note: field(fd, "reason") || null });
     msg = { ok: "Draft dismissed." };
   } catch (e) { msg = { error: text(e) }; }
   done(msg);

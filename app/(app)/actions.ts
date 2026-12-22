@@ -191,7 +191,11 @@ export async function createReport(fd: FormData) {
 export async function saveReportSummary(fd: FormData) {
   await requirePermission("edit_content");
   const id = str(fd, "id")!;
-  await db.update(reports).set({ summary: String(fd.get("summary") ?? "") }).where(eq(reports.id, id));
+  const before = await db.query.reports.findFirst({ where: eq(reports.id, id) });
+  const summary = String(fd.get("summary") ?? "");
+  await db.update(reports).set({ summary }).where(eq(reports.id, id));
+  // The first edit of the AI summary teaches later reports how this client's team writes.
+  if (before?.summary && before.summary.trim() !== summary.trim() && before.status === "draft") await (await import("@/lib/ai-learning")).recordFeedback({ clientId: before.clientId, feature: "report_summary", outcome: "edited", aiText: before.summary, finalText: summary });
   back(fd, `/reports/${id}`, { ok: "Summary saved" });
 }
 
@@ -281,6 +285,7 @@ export async function postAction(fd: FormData) {
   if (action === "delete") {
     const { deleteMedia, mediaIdOf } = await import("@/lib/media");
     await deleteMedia(mediaIdOf(post!.results));
+    await (await import("@/lib/ai-learning")).recordSocialFeedback(post!, "delete");
     await db.delete(socialPosts).where(eq(socialPosts.id, id));
     back(fd, "/social", { ok: "Post deleted" });
   }
@@ -294,6 +299,7 @@ export async function postAction(fd: FormData) {
     const when = str(fd, "scheduledAt");
     const scheduledAt = when ? new Date(when) : post!.scheduledAt ?? new Date();
     await db.update(socialPosts).set({ status: "scheduled", scheduledAt, error: null }).where(eq(socialPosts.id, id));
+    await (await import("@/lib/ai-learning")).recordSocialFeedback(post!, "approve");
     back(fd, "/social", { ok: "Approved and scheduled" });
   }
   if (action === "unschedule") {
@@ -400,7 +406,13 @@ export async function noteAlert(fd: FormData) {
   if (!id) back(fd, "/dashboard?tab=alerts", { error: "Not found" });
   const note = cleanAlertNote(fd.get("note"));
   const resolve = str(fd, "resolve") === "1";
+  const prior = await db.query.alerts.findFirst({ where: eq(alerts.id, id!) });
   await db.update(alerts).set({ note, ...(resolve ? { resolved: true } : {}) }).where(eq(alerts.id, id!));
+  if (note && prior?.aiExplanation && !prior.note) {
+    const { readExplanation } = await import("@/lib/alert-explain-rules");
+    const e = readExplanation(prior.aiExplanation);
+    if (e) await (await import("@/lib/ai-learning")).recordFeedback({ clientId: prior.clientId, feature: "alert_explainer", outcome: "edited", aiText: `${prior.message} → AI guessed: ${e.why}`, finalText: `Real reason: ${note}` });
+  }
   back(fd, "/dashboard?tab=alerts", { ok: note ? (resolve ? "Reason saved and resolved" : "Reason saved") : "Reason cleared" });
 }
 
@@ -417,6 +429,16 @@ export async function explainAlertNow(fd: FormData) {
   try { await (await import("@/lib/alert-explain")).explainAlert(a!, c!); }
   catch (e) { back(fd, "/dashboard?tab=alerts", { error: e instanceof Error && e.message === "AI is not configured. Add your API key in Settings." ? e.message : "AI could not explain this alert right now. Try again later." }); }
   back(fd, "/dashboard?tab=alerts", { ok: "Alert explained" });
+}
+
+/** Clears one set of AI lessons for a client (they relearn from new decisions). */
+export async function clearAiLessons(fd: FormData) {
+  await requirePermission("edit_content");
+  const clientId = str(fd, "clientId"), feature = str(fd, "feature");
+  const { LEARN_FEATURES } = await import("@/lib/ai-learning-rules");
+  if (!clientId || !/^[0-9a-f-]{36}$/i.test(clientId) || !feature || !Object.hasOwn(LEARN_FEATURES, feature)) back(fd, "/clients", { error: "Not found" });
+  await (await import("@/lib/ai-learning")).clearLessons(clientId!, feature as keyof typeof LEARN_FEATURES);
+  back(fd, `/clients/${clientId}`, { ok: "Lessons cleared" });
 }
 
 // ─── automation ─────────────────────────────────────────

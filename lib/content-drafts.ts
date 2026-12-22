@@ -1,6 +1,7 @@
 import "server-only";
 import { db, contentIdeas, type Client } from "./db";
 import { aiComplete, aiJson, brandContext } from "./ai";
+import { learnedContext } from "./ai-learning";
 import { CONTENT_STANDARD } from "./editorial-policy";
 import { internalLinkPlan } from "./seo-write";
 import { getSetting } from "./settings";
@@ -29,7 +30,7 @@ const GMB_TITLES: Record<GmbKind, string> = { post: "Google Business post draft"
 /** Writes and saves a GMB draft. Never publishes anything to Google. */
 export async function buildGmbDraft(c: Client, current: Range, kind: GmbKind, brief: string, extra: Record<string, unknown> = {}) {
   const profile = await getSetting(`gmb_profile:${c.id}`);
-  const body = await aiComplete(GMB_PROMPTS[kind], `${brandContext(c)}\nSaved public profile reference: ${profile ?? "Not provided"}\nUser context:\n${brief}`, { maxTokens: 3000, timeoutMs: 180000 });
+  const body = await aiComplete(GMB_PROMPTS[kind], `${brandContext(c)}\nSaved public profile reference: ${profile ?? "Not provided"}\nUser context:\n${brief}${await learnedContext(c.id, "gmb_post")}`, { maxTokens: 3000, timeoutMs: 180000 });
   if (!body) throw new Error("AI returned no draft.");
   const [idea] = await db.insert(contentIdeas).values({ clientId: c.id, type: "gmb_draft", title: GMB_TITLES[kind], brief: body, status: "new", data: { channel: "seo", kind: "gmb", draftType: kind, period: current, source: "ai", ...extra } }).returning();
   return idea;

@@ -4,6 +4,7 @@
 
 export const AI_FEATURES = [
   { id: "alert_explainer", label: "Alert explainer", unlocks: "Every new alert gets a likely reason and one next step, learned from the reasons your team adds.", where: "Today → Alerts" },
+  { id: "learning", label: "Learning from your team", unlocks: "Each week, what your team approved, edited or rejected becomes short rules per client that every later draft follows.", where: "Clients → AI lessons" },
   { id: "report_team_brief", label: "Team brief on reports", unlocks: "Each report gets a blunt team-only brief: every drop, likely causes, wasted spend and client risk.", where: "Reports → Team view" },
   { id: "report_summary", label: "Report summaries", unlocks: "Reports open with a written summary: wins, what we're improving and next steps.", where: "Reports" },
   { id: "seo_ideas", label: "Weekly SEO ideas", unlocks: "Weekly title, article and refresh ideas written from Search Console data.", where: "SEO → Ideas" },
