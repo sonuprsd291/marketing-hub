@@ -195,6 +195,14 @@ export async function saveReportSummary(fd: FormData) {
   back(fd, `/reports/${id}`, { ok: "Summary saved" });
 }
 
+/** Team-only brief: editors and up can change it; it is never sent to the client. */
+export async function saveTeamSummary(fd: FormData) {
+  await requirePermission("generate_reports");
+  const id = str(fd, "id")!;
+  await db.update(reports).set({ teamSummary: String(fd.get("teamSummary") ?? "").slice(0, 20000) }).where(eq(reports.id, id));
+  back(fd, `/reports/${id}`, { ok: "Team brief saved" });
+}
+
 export async function sendReportNow(fd: FormData) {
   await requirePermission("send_reports");
   const id = str(fd, "id")!;

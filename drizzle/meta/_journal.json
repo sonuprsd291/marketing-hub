@@ -372,6 +372,13 @@
       "when": 1797931144175,
       "tag": "0052_good_switch",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1797962010419,
+      "tag": "0053_crazy_zombie",
+      "breakpoints": true
     }
   ]
 }

@@ -287,6 +287,8 @@ export const reports = pgTable("reports", {
   periodEnd: date("period_end", { mode: "string" }).notNull(),
   data: jsonb("data").$type<Record<string, unknown>>().notNull(),
   summary: text("summary"),
+  /** Team-only brief: every drop, causes and risk. Never emailed, rendered into the client report or returned by MCP. */
+  teamSummary: text("team_summary"),
   status: text("status").$type<ReportStatus>().notNull().default("draft"),
   sentAt: timestamp("sent_at", { withTimezone: true }),
   sentTo: text("sent_to"),
