@@ -523,7 +523,8 @@ function hiddenLinks(html: string) {
 }
 
 /** Reads the live page (a read-only backup of what is there now) and runs the on-page, content, schema and quality checks. */
-export async function readPage(c: Client, pageId: string) {
+/** `keep`: when the page can't be read, leave the last good result in place. */
+export async function readPage(c: Client, pageId: string, o: { keep?: boolean } = {}) {
   const p = await getPage(c.id, pageId);
   if (!p.url) throw new Error("This page doesn't exist yet: write it from the brief, then add its URL.");
   const [services, queries, changes] = await Promise.all([
@@ -553,6 +554,7 @@ export async function readPage(c: Client, pageId: string) {
       };
     }
   } catch (e) { audit = { ...audit, error: errText(e) }; }
+  if (o.keep && !audit.snapshot) return p.audit as PageAudit;
   await db.update(seoPages).set({ audit, updatedAt: now() }).where(eq(seoPages.id, p.id));
   return audit;
 }
@@ -635,12 +637,14 @@ export async function collectQueries(c: Client, pageId: string) {
       for (const q of (r.questions ?? []).map(String).filter((q) => q.length > 8).slice(0, 10)) add.push({ question: asQuestion(q), source: "ai" });
     } catch { /* AI is optional */ }
   }
-  return addQueries(c.id, p.id, add);
+  return addQueries(c, p.id, add);
 }
-export async function addQueries(clientId: string, pageId: string, qs: { question: string; source: QuerySource }[]) {
+/** Adds questions and checks the live page for them straight away, so ones it already answers are not listed as open. */
+export async function addQueries(c: Client, pageId: string, qs: { question: string; source: QuerySource }[]) {
   const seen = new Set<string>(), rows = qs.map((q) => ({ ...q, question: q.question.replace(/\s+/g, " ").trim().slice(0, 300) })).filter((q) => q.question.length > 5 && !seen.has(q.question.toLowerCase()) && seen.add(q.question.toLowerCase()));
   if (!rows.length) return 0;
-  const out = await db.insert(seoHiddenQueries).values(rows.map((q) => ({ clientId, pageId, question: q.question, source: q.source, type: queryType(q.question) }))).onConflictDoNothing().returning({ id: seoHiddenQueries.id });
+  const out = await db.insert(seoHiddenQueries).values(rows.map((q) => ({ clientId: c.id, pageId, question: q.question, source: q.source, type: queryType(q.question) }))).onConflictDoNothing().returning({ id: seoHiddenQueries.id });
+  if (out.length && (await getPage(c.id, pageId)).url) await readPage(c, pageId, { keep: true });
   return out.length;
 }
 export async function setQuery(clientId: string, id: string, p: { placement?: Placement; type?: string; answered?: boolean }) {

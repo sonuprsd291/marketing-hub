@@ -99,7 +99,7 @@ export async function addHiddenQueries(w: Who, a: { client: string; page: string
   const c = await resolveClient(a.client);
   const brief = await pageBrief(c, { page: a.page });
   const src = ["paa", "autocomplete", "ai", "competitor", "sales", "forum", "manual"].includes(a.source ?? "") ? a.source! : "manual";
-  const n = await addQueries(c.id, brief.id, a.questions.map((q) => ({ question: q, source: src as "manual" })));
+  const n = await addQueries(c, brief.id, a.questions.map((q) => ({ question: q, source: src as "manual" })));
   return { client: c.name, page: brief.page, added: n, note: "Place each question (H2, FAQ, open fact or not relevant) in SEO → Pages → Briefs." };
 }
 
