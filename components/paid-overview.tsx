@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { MetaAdLevel } from "@/components/meta-ad-level";
 import { campaignsForRange } from "@/lib/range-details";
 import { DateToolbar } from "@/components/date-toolbar";
 import { DataCoverage } from "@/components/data-coverage";
@@ -95,7 +97,7 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
   const [blocks, series, campaignDetail] = await Promise.all([
     Promise.all(sources.map(async (s) => ({ s, t: await totalsFor(client.id, s, current), p: await totalsFor(client.id, s, previous) }))),
     dailySeries(client.id, sources.length ? sources : ["meta"], chart),
-    campaignsForRange(client,current,platform),
+    platform==="meta" ? {rows:[],errors:[]} : campaignsForRange(client,current,platform),
   ]);
   const campaigns=campaignDetail.rows;
   const m = (v: number) => money(v, client.currency);
@@ -135,10 +137,11 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
               ]}
             />
           </Card>}
-          <Card title={`Campaigns · ${prettyRange(current)}`} className="mt-6" padded={false} actions={<Link href={`/ads/ad-copy?client=${client.id}`} className="link text-xs">✨ Write new ad copy</Link>}>
+          {platform !== "meta" && <Card title={`Campaigns · ${prettyRange(current)}`} className="mt-6" padded={false} actions={<Link href={`/ads/ad-copy?client=${client.id}`} className="link text-xs">✨ Write new ad copy</Link>}>
             {campaignDetail.errors.map(error=><p key={error} role="status" className="px-5 py-3 text-xs text-amber-700">{error}</p>)}
             {campaigns.length ? <CampaignTable rows={campaigns} currency={client.currency} ecommerce={ecommerce} /> : <p className="p-5 text-sm text-gray-500">No campaign data yet — sync this client.</p>}
-          </Card>
+          </Card>}
+          {platform === "meta" && <Suspense key={`${client.id}:${current.start}:${current.end}`} fallback={<Card title="Campaigns, ad sets and ads" className="mt-6"><p role="status" className="text-sm text-gray-500">Loading campaigns and ads from Meta…</p></Card>}><MetaAdLevel client={client} range={current} /></Suspense>}
         </>
       )}
     </>

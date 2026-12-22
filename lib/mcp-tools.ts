@@ -259,6 +259,39 @@ export async function campaigns(c: Client, platform?: string) {
   return { client: c.name, currency: c.currency || "INR", note: "Campaign totals from the latest sync window.", campaigns: rows.map((x) => ({ platform: x.platform, name: x.name, status: x.status, spend: r2(x.spend), impressions: x.impressions, clicks: x.clicks, leads: x.leads, costPerLead: x.leads ? r2(x.spend / x.leads) : null, purchases: x.purchases, purchaseRevenue: r2(x.purchaseRevenue), roas: x.spend ? r2(x.purchaseRevenue / x.spend) : null, syncedAt: x.syncedAt })) };
 }
 
+/** Meta campaigns, ad sets, ads or creatives for a date range, read live: full funnel with good/weak marks. */
+export async function metaAds(c: Client, a: { days?: number; start?: string; end?: string; campaign?: string; level?: "campaign" | "adset" | "ad" | "creative" }) {
+  const off = await planNote(c, "paid");
+  if (off) return { client: c.name, inPlan: false, note: off };
+  if (!c.metaAdAccountId) throw new ToolError(`${c.name} has no Meta ad account connected.`);
+  const r = range(a), ecommerce = c.businessType === "ecommerce", lvl = a.level ?? "ad";
+  const [{ metaAdLevel }, M, X] = await Promise.all([import("./ad-level"), import("./ad-level-math"), import("./ad-metrics")]);
+  const d = await metaAdLevel(c, { start: r.start, end: r.end });
+  if (d.error) throw new ToolError(d.error);
+  const std = await (await import("./ad-standards")).getAdStandards(c), metrics = X.metricsFor(c.currency || "INR", std.agency, std.client);
+  const keep = <T extends { campaign: string }>(rows: T[]) => (a.campaign ? rows.filter((x) => x.campaign.toLowerCase().includes(a.campaign!.toLowerCase())) : rows);
+  const show = (x: import("./ad-level-math").AdMetrics) => {
+    const good: string[] = [], weak: string[] = [], out: Record<string, number> = {};
+    for (const m of metrics) { const v = m.value(x); if (v === null || (v === 0 && !["leads", "purchases"].includes(m.key))) continue; out[m.key] = r2(v); const t = X.toneOf(m, x); if (t) (t === "good" ? good : weak).push(m.key); }
+    return { ...out, good, weak };
+  };
+  const top = 25;
+  const source = lvl === "campaign" ? keep(d.campaigns) : lvl === "adset" ? keep(d.adsets) : keep(d.ads);
+  const verdicts = M.judgeRows(lvl === "adset" ? d.adsets : d.ads, ecommerce);
+  const rows = lvl === "creative"
+    ? M.byCreative(keep(d.ads)).slice(0, top).map((x) => ({ name: x.name, format: x.format, usedInAds: x.ads, ...show(x) }))
+    : X.sortByMetric(source, "spend").slice(0, top).map((x) => {
+      const v = lvl === "campaign" ? null : verdicts.get(x.id), ad = lvl === "ad" ? (x as import("./ad-level-math").AdLevelRow) : null;
+      return { name: x.name, ...(lvl === "campaign" ? {} : { campaign: x.campaign }), ...(ad ? { adSet: x.adset, metaRanking: { quality: ad.quality, engagement: ad.engagement, conversion: ad.conversion } } : {}), status: x.status, verdict: v ? M.VERDICT_LABEL[v] : null, ...show(x) };
+    });
+  return {
+    client: c.name, currency: c.currency || "INR", period: { start: r.start, end: r.end }, level: lvl,
+    note: `Top ${top} by spend. good/weak list metrics past the fixed standard. verdict compares ads inside one campaign. Missing metrics are zero or do not apply.${d.warning ? ` ${d.warning}` : ""}`,
+    metrics: Object.fromEntries(metrics.map((m) => [m.key, `${m.label}: ${m.help}${m.good !== undefined ? ` Standard: good ${m.lower ? "≤" : "≥"} ${r2(m.good)}, weak ${m.lower ? "≥" : "<"} ${r2(m.weak!)}${m.custom ? " (set by the team)" : m.suggested ? " (suggested)" : ""}.` : ""}`])),
+    account: d.account ? show(d.account) : null, rows,
+  };
+}
+
 /** Which of the client's own posts, formats, days and times beat its usual result. */
 export async function socialResults(c: Client) {
   const off = await planNote(c, "social");
