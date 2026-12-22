@@ -55,6 +55,12 @@ export function judgeRows(rows: LevelRow[], ecommerce: boolean): Map<string, Ver
   return out;
 }
 
+/** Rows too small to judge, to fold away. None when they are all there is, or when together they are a real part of the spend. */
+export function smallRows<T extends LevelRow>(rows: T[], verdicts: Map<string, Verdict | null>): T[] {
+  const small = rows.filter((r) => verdicts.get(r.id) === "early" || r.spend === 0), sum = (l: T[]) => l.reduce((n, r) => n + r.spend, 0);
+  return small.length > 1 && small.length < rows.length && sum(small) <= sum(rows) * 0.1 ? small : [];
+}
+
 export type CreativeRow = AdMetrics & { key: string; name: string; thumbnail: string | null; format: AdLevelRow["format"]; ads: number };
 /** The same image, video or post used in several ads counts as one creative. */
 export function byCreative(rows: AdLevelRow[]): CreativeRow[] {
