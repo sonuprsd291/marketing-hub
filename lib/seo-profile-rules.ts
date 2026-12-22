@@ -4,12 +4,15 @@
  * profile needs a person's check before page briefs. Pure (no server imports) so scripts/test-seo-profile-rules.mjs can import it.
  */
 import { PROFILE_FIELDS, type BusinessProfile } from "./business-profile";
-import { PLACES, isRealKeyword, normKw, type ExcludeReason } from "./seo-sop-keywords";
+import { PLACES, isRealKeyword, normKw, singular, type ExcludeReason } from "./seo-sop-keywords";
 
 // ─── Terms from the profile ─────────────────────────────
-const singular = (w: string) => (w.length > 4 && /(x|ch|sh|ss)es$/.test(w) ? w.slice(0, -2) : w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w);
 const plain = (s: string) => normKw(s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[-–—+&]/g, " "));
 const wordsOf = (s: string) => plain(s).split(" ").filter(Boolean).map(singular);
+/** A word with its ending taken off, so "repairing" meets "repair" and "cookie" meets "cookies". */
+const key = (w: string) => { const s = singular(w).replace(/ie$/, "y"); return (/ing$/.test(s) && s.length >= 7 ? s.slice(0, -3) : s).replace(/(?<=\w{4})e$/, ""); };
+/** The words of a phrase in a form that can be compared: singular, without -ing. */
+export const wordKeys = (s: string) => wordsOf(s).map(key);
 
 const LEAD = /^(?:(?:please|always|absolutely|strictly|never|no|not|don'?t|do not|avoid|any|to|the|our|a|an|we|be|as|or|and)\s+|(?:say(?:ing)?|mention(?:ing)?|claim(?:ing)?|us(?:e|ing)|sell(?:ing)?|offer(?:ing)?|promot(?:e|ing)|suppl(?:y|ying)|mak(?:e|ing)|provid(?:e|ing)|writ(?:e|ing)|target(?:ing)?)\s+)/i;
 /** "Never call the product Tetra Pak" is about wording: people still search for it, and a page can answer them. */
@@ -68,39 +71,47 @@ export function competitorBrands(p: BusinessProfile | null | undefined): string[
 }
 
 // ─── The filter ─────────────────────────────────────────
-export type ProfileBlock = { reason: Extract<ExcludeReason, "not_sold" | "avoid_list" | "competitor">; why: string };
+export type ProfileBlock = { reason: Extract<ExcludeReason, "not_sold" | "avoid_list" | "competitor">; why: string; /** The term that blocked it. */ rule: string };
 export type FilterInput = { name: string; website?: string | null; profile: BusinessProfile | null | undefined; services: string[] };
 
-/** Other words searchers use for a word on the never-sell list. One way only: "coffee maker" is not a coffee manufacturer. */
-const ALSO: Record<string, string[]> = { manufacturer: ["maker", "manufacturing", "manufacture", "factory", "producer", "making"], manufacturing: ["maker", "manufacturer", "manufacture", "factory", "producer", "making"], empty: ["blank", "khali", "unfilled"], wholesale: ["wholesaler"], wholesaler: ["wholesale"] };
-/** Words that mean the same before or after the product: "empty bottle", "bottle empty". */
-const ANY_ORDER = /^(empty|blank|used|raw|loose|wholesale|manufacturer|manufacturing)$/;
-const isWord = (x: string, w: string) => x === w || !!ALSO[w]?.includes(x);
-/** The term's words in order, with at most two words between them; "plastic free" and "non plastic" are not "plastic". */
-function hasTerm(kw: string[], term: string[]): boolean {
-  if (inOrder(kw, term)) return true;
-  return term.length === 2 && term.some((w) => ANY_ORDER.test(w)) && inOrder(kw, [term[1], term[0]]);
+/** The same trade in another word. One way only: a client's "coffee maker" is not a coffee manufacturer. */
+const MAKES = ["maker", "manufacturing", "manufacture", "manufacturer", "factory", "producer", "making"];
+const ALSO: Record<string, string[]> = { manufacturer: MAKES, manufacturing: MAKES, wholesale: ["wholesaler"], wholesaler: ["wholesale"] };
+/** Who sells it. "Wholesale" or "bulk" say how it is sold, so those terms block the client's own product too. */
+const SELLS = ["supplier", "company", "provider", "trader", "vendor", "exporter", "dealer"];
+const NEGATES = /^(non|no|not|without|zero)$/;
+/** Words written together or apart: "note book" and "notebook" are the same. */
+function joined(kw: string[], term: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < kw.length; i++) {
+    const split = term.findIndex((w, t) => t + 1 < term.length && w + term[t + 1] === kw[i]);
+    if (split >= 0) out.push(term[split], term[split + 1]);
+    else if (kw[i + 1] && term.includes(kw[i] + kw[i + 1])) out.push(kw[i] + kw[++i]);
+    else out.push(kw[i]);
+  }
+  return out;
 }
-function inOrder(kw: string[], term: string[]): boolean {
+/** Every word of the term, in any order, singular or plural, with at most two other words between neighbours. "plastic free" and "non plastic" are not "plastic". */
+function hasTerm(raw: string[], term: string[]): boolean {
+  const kw = joined(raw, term), same = (x: string, w: string) => x === w || !!ALSO[w]?.includes(x) || (term.length > 1 && key(x) === key(w));
   for (let start = 0; start < kw.length; start++) {
-    if (!isWord(kw[start], term[0])) continue;
-    let at = start, ok = true;
-    for (const w of term.slice(1)) { const next = kw.findIndex((x, i) => i > at && i <= at + 3 && isWord(x, w)); if (next < 0) { ok = false; break; } at = next; }
-    const negated = /^(non|no|not|without|zero)$/.test(kw[start - 1] ?? "") || (kw[at + 1] === "free" && term.at(-1) !== "free") || (term.length > 1 && kw[start + 1] === "free" && term[1] !== "free");
-    if (ok && !negated) return true;
+    const left = [...term], at: number[] = [];
+    for (let i = start; i < kw.length && left.length && (!at.length || i <= at[at.length - 1] + 3); i++) { const hit = left.findIndex((w) => same(kw[i], w)); if (hit >= 0) { left.splice(hit, 1); at.push(i); } else if (!at.length) break; }
+    if (left.length || !at.length) continue;
+    if (!NEGATES.test(kw[at[0] - 1] ?? "") && (term.includes("free") || !at.some((i) => kw[i + 1] === "free"))) return true;
   }
   return false;
 }
 
 const offerLines = (f: Pick<FilterInput, "profile" | "services">) => [...f.services, ...(f.profile?.offerings ?? "").split("\n").filter((l) => !/\b(never|no|not|don'?t)\b/i.test(l))];
-/** The terms the filter works with, and those left out because the client also lists them as sold (a contradiction for a person). */
+const PLAIN_WORDS = new Set("price cost rate quote buy order online shop store near me nearby best top in for of the a an and with to from by on at is are how what which where why who can do does i my wholesale bulk supplier manufacturer company provider dealer distributor distributorship dealership agency franchise trader vendor exporter service brand list custom customized customised personalized personalised branded private label small large big mini new cheap affordable premium quality delivery today hai ka ki ke kya kaise size type use benefit design wanted become opportunity business".split(" "));
+/** The terms the filter works with, those left out because the client also lists them as sold (a contradiction for a person), and single words too common to block on. */
 export function readAvoid(f: Pick<FilterInput, "profile" | "services">) {
   const offers = offerLines(f).map(wordsOf), all = avoidTerms(f.profile).map((t) => ({ ...t, words: t.term.split(" ") }));
-  const sold = (t: { words: string[] }) => offers.some((o) => hasTerm(o, t.words));
-  return { active: all.filter((t) => !sold(t)), alsoSold: all.filter(sold).map((t) => t.term) };
+  const common = (t: (typeof all)[number]) => t.reason === "not_sold" && t.words.length === 1 && PLAIN_WORDS.has(t.words[0]), sold = (t: { words: string[] }) => offers.some((o) => hasTerm(o, t.words));
+  return { active: all.filter((t) => !common(t) && !sold(t)), alsoSold: all.filter((t) => !common(t) && sold(t)).map((t) => t.term), tooCommon: all.filter(common).map((t) => t.term) };
 }
 
-const PLAIN_WORDS = new Set("price cost rate quote buy order online shop store near me nearby best top in for of the a an and with to from by on at is are how what which where why who can do does i my wholesale bulk supplier manufacturer company provider dealer distributor distributorship dealership agency franchise trader vendor exporter service brand list custom customized customised personalized personalised branded private label small large big mini new cheap affordable premium quality delivery today hai ka ki ke kya kaise size type use benefit design wanted become opportunity business".split(" "));
 /** Whether every word is something the client offers, an area or a plain search word. "plastic water bottle" is not, for a client selling paper bottles. */
 export function offerMatch(f: FilterInput & { areas: string[]; segments: string[]; alternatives: string[] }): (keyword: string) => boolean {
   const names = new Set(f.services.flatMap(wordsOf)), other = new Set(f.alternatives.flatMap(wordsOf)), offers = new Set(offerLines(f).flatMap(wordsOf).filter((w) => !PLAIN_WORDS.has(w)));
@@ -113,6 +124,9 @@ export function offerMatch(f: FilterInput & { areas: string[]; segments: string[
 export function profileFilter(f: FilterInput): (keyword: string) => ProfileBlock | null {
   const avoid = readAvoid(f).active;
   const own = new Set(wordsOf([f.profile?.offerings, f.profile?.keywords, ...f.services].filter(Boolean).join(" ")));
+  // "bottle manufacturers" is never sold, but "paper bottle manufacturers" looks for the client's own paper bottles.
+  const names = f.services.map((s) => wordsOf(s).filter((w) => !PLAIN_WORDS.has(w))), role = (w: string) => MAKES.includes(w) || SELLS.includes(w);
+  const ownProduct = (kw: string[], term: string[]) => { const what = term.filter((w) => !role(w)); return what.length > 0 && what.length < term.length && names.some((n) => n.length > what.length && what.every((w) => n.includes(w)) && n.every((w) => kw.includes(w))); };
   const mine = [plain(f.name).replace(/ /g, ""), (f.website ?? "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split(".")[0].replace(/-/g, "")].filter((x) => x.length >= 3);
   const brands = competitorBrands(f.profile).filter((b) => !mine.includes(b.replace(/ /g, "")));
   const namesBrand = (raw: string[], brand: string) => {
@@ -127,12 +141,12 @@ export function profileFilter(f: FilterInput): (keyword: string) => ProfileBlock
   return (keyword) => {
     const raw = plain(keyword).split(" ").filter(Boolean), kw = raw.map(singular);
     const brand = brands.find((b) => namesBrand(raw, b));
-    if (brand) return { reason: "competitor", why: `Names “${brand}”, a competitor in the client profile.` };
+    if (brand) return { reason: "competitor", why: `Names “${brand}”, a competitor in the client profile.`, rule: brand };
     // "paper cups vs plastic cups" compares with what isn't sold or said: a buyer still choosing.
     const compares = raw.some((w) => /^(vs|versus|alternatives?|instead|replacement|difference|compared?|comparison)$/.test(w));
-    const hit = avoid.find((t) => !compares && hasTerm(kw, t.words));
+    const hit = avoid.find((t) => !compares && hasTerm(kw, t.words) && !ownProduct(kw, t.words));
     if (!hit) return null;
-    return { reason: hit.reason, why: hit.reason === "not_sold" ? `“${hit.term}” is on the profile's never-sell list.` : `“${hit.term}” is on the profile's never-say list.` };
+    return { reason: hit.reason, why: hit.reason === "not_sold" ? `“${hit.term}” is on the profile's never-sell list.` : `“${hit.term}” is on the profile's never-say list.`, rule: hit.term };
   };
 }
 

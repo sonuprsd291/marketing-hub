@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { avoidTerms, competitorBrands, profileFilter, profileKey, reviewState, PROFILE_REVIEW_DAYS } from "../lib/seo-profile-rules.ts";
+import { avoidTerms, readAvoid, competitorBrands, profileFilter, profileKey, reviewState, PROFILE_REVIEW_DAYS } from "../lib/seo-profile-rules.ts";
 
 const profile = {
   offerings: "Custom-printed (white-label) carton water in 250, 330, 500 and 750 ml.\nEdible-oil cartons in 500 ml.",
@@ -32,6 +32,17 @@ test("excludes searches for what is never sold or never claimed", () => {
   const p = filter({ avoid: "", compliance: "", antiOffer: "plastic" });
   assert.equal(reason("plastic water bottle", p), "not_sold");
   for (const kw of ["plastic free water", "non plastic bottle", "water without plastic"]) assert.equal(reason(kw, p), null, kw);
+});
+
+test("never sell: any order, singular or plural, joined or split; one common word alone never blocks", () => {
+  const f = filter({ antiOffer: "note books\nscreen repairs\nused chairs\nwholesale\nservice", avoid: "", compliance: "", competitors: "" }, ["Office desk", "Paper bottle"]);
+  for (const kw of ["notebook price", "note book", "notebooks online", "repair of screen", "screen repairing shop", "chair used in office", "used office chairs"]) assert.equal(reason(kw, f), "not_sold", kw);
+  for (const kw of ["office desk wholesale", "office desk service", "office chairs", "screen protector", "book shelf"]) assert.equal(reason(kw, f), null, kw);
+  assert.equal(f("notebooks online").rule, "note book"); assert.match(f("notebooks online").why, /“note book” is on the profile's never-sell list/);
+  const r = readAvoid({ profile: { antiOffer: "wholesale\nused chairs" }, services: ["Office desk"] });
+  assert.deepEqual([r.active.map((t) => t.term), r.tooCommon], [["used chair"], ["wholesale"]]);
+  const own = filter({ antiOffer: "bottle manufacturers\nwholesale bottles", avoid: "", compliance: "", competitors: "" }, ["Paper bottle"]);
+  assert.equal(reason("bottle maker", own), "not_sold"); assert.equal(reason("paper bottle manufacturer", own), null, "the client's own product"); assert.equal(reason("paper bottles wholesale", own), "not_sold");
 });
 
 test("a term the client also lists as sold is left to a person", () => {

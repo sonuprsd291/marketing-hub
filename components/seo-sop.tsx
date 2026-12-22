@@ -8,9 +8,10 @@ import { Can } from "@/components/permissions";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { num, cn } from "@/lib/format";
 import type { Client, SeoKeyword, SeoPage, SeoRelease } from "@/lib/db";
-import { workbook, sopFacts, ownSeedsOf, plannerRunOf, leftoverSeeds, profileTerms, lastClear, CLEAR_LABEL, verdictContext, suggestionFor, googleCheckOf, inspectUrl, indexRows, aiHistory, SHEET_TABS, type Workbook, type PageAudit, type Brief, type IndexingState, asHidden, profileState, profileClashes } from "@/lib/seo-sop";
+import { workbook, sopFacts, ownSeedsOf, plannerRunOf, leftoverSeeds, profileTerms, listRuns, skippedKeywords, blockedByRule, autoExcluded, lastClear, CLEAR_LABEL, verdictContext, suggestionFor, googleCheckOf, inspectUrl, indexRows, aiHistory, SHEET_TABS, type Workbook, type PageAudit, type Brief, type IndexingState, asHidden, profileState, profileClashes } from "@/lib/seo-sop";
 import { fitQueue, fitRunOf, fitRunning } from "@/lib/seo-keyword-ai";
 import { seedBatches } from "@/lib/seo-seed-rules";
+import { SKIP_LABEL, canAdd, type SkipReason } from "@/lib/seo-rank-rules";
 import { stepStates, currentStep, phaseStates, nextAction, BRIEF_TAB_STEP as TAB_STEP, type StepState, type StepKey, type SopStep, type Ticks } from "@/lib/seo-sop-steps";
 import {
   SEED_GROUP_LABEL, SEED_GROUPS, seedKeywords, SERVICE_KIND_LABEL, kindOf, groupVariants, SOP_INTENT_LABEL, VERDICT_LABEL, PRIORITY_LABEL, EXCLUDE_REASON_LABEL, SERP_SHOWS_LABEL, SOURCE_LABEL, ACTION_LABEL, ACTION_HELP, PAGE_TYPE_LABEL, PAGE_STATUS_LABEL,
@@ -146,7 +147,7 @@ export async function SopOverview({ c }: { c: Client }) {
 function ServiceFields({ s }: { s?: { kind: string; name: string; segments: string[]; problems: string[]; alternatives: string[]; areas: string[]; pillarUrl: string | null } }) {
   const area = (name: string, label: string, hint: string, v?: string[]) => <label className="block"><span className="label">{label}</span><textarea name={name} rows={3} className={input} defaultValue={v?.join("\n")} placeholder={hint} /></label>;
   return <div className="grid gap-3 md:grid-cols-3">
-    <label className="block"><span className="label">Service or product line</span><input name="name" required className={input} defaultValue={s?.name} placeholder="e.g. paper cups" /></label>
+    <label className="block"><span className="label">Service or product line</span><input name="name" required className={input} defaultValue={s?.name} placeholder="A short name buyers would type" /></label>
     <label className="block"><span className="label">Type (decides the seeds)</span><select name="kind" className={input} defaultValue={s?.kind ?? "auto"}>{opts(SERVICE_KIND_LABEL)}</select></label>
     <label className="block"><span className="label">Main page (pillar URL)</span><input name="pillarUrl" type="url" className={input} defaultValue={s?.pillarUrl ?? ""} placeholder="https://…" /></label>
     {area("segments", "Who buys it, one per line", "cafes\nhotels\noffices", s?.segments)}
@@ -162,6 +163,9 @@ export async function SopServices({ searchParams }: { searchParams: SP }) {
   if (!d) return pick(SEO_PAGE.services, "/seo/services", "Keyword research starts from one client's services.");
   const { c, w, states } = d, back = "/seo/services";
   const bySource = new Map<string, number>(), own = ownSeedsOf(w.wf), planned = plannerRunOf(w.wf), old = leftoverSeeds(w.keywords).length, { batches } = seedBatches(w.services, own), terms = profileTerms(c, w.services); for (const k of w.keywords) for (const s of k.sources) if (s !== "seed") bySource.set(s, (bySource.get(s) ?? 0) + 1);
+  const runs = await listRuns(c.id), kept = blockedByRule(c, w), skipSource = s1(sp.source), skipReason = s1(sp.reason) in SKIP_LABEL ? s1(sp.reason) : "", skipOpen = s1(sp.skipped) === "1", at = Math.max(1, Number(s1(sp.p)) || 1);
+  const skipped = skipOpen ? await skippedKeywords(c.id, { source: skipSource || undefined, reason: skipReason || undefined }) : [], nSkipped = (r: { reasons: object }) => Object.values(r.reasons).reduce((n: number, x) => n + Number(x), 0);
+  const skipHref = (x: Record<string, string>) => `/seo/services${q(c, { skipped: "1", ...x })}#skipped`, now = { ...(skipSource ? { source: skipSource } : {}), ...(skipReason ? { reason: skipReason } : {}) };
   return <>
     <StepHeader c={c} states={states} k="research" back={back} extra="Seeds go to Google Keyword Planner, which finds the keywords. Search Console, Google autocomplete and the business profile add to them. All free." />
     <Flash sp={sp} />
@@ -188,7 +192,7 @@ export async function SopServices({ searchParams }: { searchParams: SP }) {
       {batches.length > 0 && <details className="mb-3 text-sm"><summary className="cursor-pointer text-blue-700">See the {num(batches.reduce((n, b) => n + b.seeds.length, 0))} seeds that will be searched</summary>
         <ul className="mt-2 space-y-1.5 text-xs text-slate-600">{batches.map((b, i) => <li key={i}><strong>{b.label}:</strong> {b.seeds.join(", ")}</li>)}</ul></details>}
       <form action={A.findPlannerKeywords} className="space-y-3"><Hidden c={c} back={back} />
-        <label className="block"><span className="label">Your own seeds, one per line (optional)</span><textarea name="seeds" rows={4} className={input} defaultValue={own.join("\n")} placeholder={"paper cup distributorship\npaper cup dealership"} /></label>
+        <label className="block"><span className="label">Your own seeds, one per line (optional)</span><textarea name="seeds" rows={4} className={input} defaultValue={own.join("\n")} placeholder={w.services[0] ? `${w.services[0].name.toLowerCase()} near me` : "one short search per line"} /></label>
         <div className="flex flex-wrap items-center gap-2"><SubmitButton className="btn-primary btn-sm" pendingText="Searching Keyword Planner…">Find keywords in Keyword Planner</SubmitButton><SubmitButton className="btn btn-sm" formAction={A.suggestSeeds} pendingText="Asking the AI…">Suggest seeds with AI</SubmitButton><SubmitButton className="btn btn-sm" formAction={A.saveSeeds} pendingText="Saving…">Only save my seeds</SubmitButton>
           {planned && <span className="text-xs text-slate-500">Last search {niceDay(planned.at.slice(0, 10))}: {num(planned.found)} found, {num(planned.added)} new in the sheet.</span>}</div>
       </form>
@@ -197,16 +201,48 @@ export async function SopServices({ searchParams }: { searchParams: SP }) {
         <SubmitButton className="btn btn-sm" pendingText="Removing…" confirm="Remove old seeds with no searches from the sheet? Keywords your team decided on, or that people search, stay.">Remove old seeds</SubmitButton></form>}
     </Card>
 
+    {runs.length > 0 && <Card title="Last run of each source" className="mt-5" actions={<Link href={skipHref({})} className="btn btn-sm" scroll>Open the skipped list</Link>}>
+      <Table head={["Source", "Found", "Added", "Already there", "Skipped", "Why skipped"]} align={["left", "right", "right", "right", "right", "left"]} stack>{runs.map((r) => <tr key={r.source}>
+        <td className="px-4 py-2.5" data-label="Source"><strong className="font-medium">{SOURCE_LABEL[r.source as KeywordSource] ?? r.source}</strong><span className="block text-xs text-slate-500">{niceDay(r.at.toISOString().slice(0, 10))}</span></td>
+        <td className="px-4 py-2.5 text-right tabular-nums" data-label="Found">{num(r.found)}</td>
+        <td className="px-4 py-2.5 text-right tabular-nums" data-label="Added">{num(r.added)}{r.excluded > 0 && <span className="block text-xs text-slate-500">{num(r.excluded)} to Excluded</span>}</td>
+        <td className="px-4 py-2.5 text-right tabular-nums" data-label="Already there">{num(r.already)}</td>
+        <td className="px-4 py-2.5 text-right tabular-nums" data-label="Skipped">{num(nSkipped(r))}</td>
+        <td className="px-4 py-2.5 text-xs text-slate-600" data-label="Why skipped">{(Object.entries(r.reasons) as [SkipReason, number][]).map(([k, n]) => <Link key={k} href={skipHref({ source: r.source, reason: k })} className="link block">{SKIP_LABEL[k]}: {num(n)}</Link>)}{r.note && <span className="block text-amber-800">{r.note}</span>}{!nSkipped(r) && !r.note && "—"}</td>
+      </tr>)}</Table>
+    </Card>}
+
+    {skipOpen && <Card id="skipped" title="Skipped keywords" className="mt-5" actions={<Link href={`/seo/services?client=${c.id}`} className="btn btn-sm">Close</Link>}>
+      <form action="/seo/services#skipped" className="mb-3 flex flex-wrap items-center gap-2"><input type="hidden" name="client" value={c.id} /><input type="hidden" name="skipped" value="1" />
+        <select name="source" defaultValue={skipSource} aria-label="Source" className={sel}><option value="">Every source</option>{runs.filter(nSkipped).map((r) => <option key={r.source} value={r.source}>{SOURCE_LABEL[r.source as KeywordSource] ?? r.source}</option>)}</select>
+        <select name="reason" defaultValue={skipReason} aria-label="Reason" className={sel}>{opts(SKIP_LABEL, "Every reason")}</select><button className="btn btn-sm">Filter</button></form>
+      {!skipped.length ? <p className="text-sm text-slate-600">Nothing skipped here.</p> : <form action={A.addSkipped.bind(null, false)}><Hidden c={c} back={`/seo/services?${new URLSearchParams({ skipped: "1", ...now })}`} /><input type="hidden" name="hash" value="skipped" />{skipSource && <input type="hidden" name="source" value={skipSource} />}{skipReason && <input type="hidden" name="reason" value={skipReason} />}
+        <div className="mb-3 flex flex-wrap items-center gap-2"><SubmitButton className="btn-primary btn-sm" pendingText="Adding…">Add ticked keywords</SubmitButton>
+          {skipReason && canAdd(skipReason as SkipReason) && <SubmitButton className="btn btn-sm" formAction={A.addSkipped.bind(null, true)} pendingText="Adding…" confirm={`Add all ${num(skipped.length)} keywords in this list to the sheet?`}>Add all {num(skipped.length)}</SubmitButton>}
+          <span className="text-xs text-slate-500">Best matches first. Keywords you add are never excluded by the profile.</span></div>
+        <Table head={["", "Keyword", "Searches", "Found in", "Why skipped"]} align={["left", "left", "right"]}>{skipped.slice((at - 1) * PER, at * PER).map((k) => <tr key={k.keyword}>
+          <td className="px-4 py-2">{canAdd(k.reason) && <input type="checkbox" name="skip" value={k.keyword} aria-label={`Tick ${k.keyword}`} />}</td>
+          <td className="px-4 py-2 text-sm">{k.keyword}</td>
+          <td className="px-4 py-2 text-right tabular-nums">{k.searches === null ? "—" : k.source === "gsc" ? `${num(k.searches)} impr.` : num(k.searches)}</td>
+          <td className="px-4 py-2 text-xs text-slate-600">{SOURCE_LABEL[k.source] ?? k.source}</td>
+          <td className="px-4 py-2 text-xs text-slate-600">{k.why ?? SKIP_LABEL[k.reason]}</td></tr>)}</Table>
+        <div className="mt-3 flex items-center gap-3 text-sm">{at > 1 && <Link href={skipHref({ ...now, p: String(at - 1) })} className="link">← Previous</Link>}<span className="text-slate-500">{(at - 1) * PER + 1}–{Math.min(at * PER, skipped.length)} of {num(skipped.length)}</span>{at * PER < skipped.length && <Link href={skipHref({ ...now, p: String(at + 1) })} className="link">Next →</Link>}</div>
+      </form>}
+    </Card>}
+
     <Card title="What the client profile keeps out" className="mt-5" actions={<Link href={`/clients/${c.id}/edit`} className="btn btn-sm">Edit the profile</Link>}>
-      {terms.active.length || terms.brands.length ? <p className="text-sm text-slate-600">New keywords with these words go straight to Excluded: {terms.active.map((t) => t.term).concat(terms.brands).map((t, i) => <span key={t}>{i ? ", " : ""}<strong className="font-medium text-slate-800">{t}</strong></span>)}. The AI check also catches close matches.</p>
+      {terms.active.length || terms.brands.length ? <><p className="text-sm text-slate-600">New keywords with these words, singular or plural and in any order, go straight to Excluded. “Allow” brings back what a rule excluded.</p>
+        <ul className="mt-3 divide-y divide-slate-100 text-sm">{[...terms.active.map((t) => ({ rule: t.term, from: t.reason === "not_sold" ? "Never sell" : "Never say" })), ...terms.brands.map((b) => ({ rule: b, from: "Competitor" }))].map((t) => <li key={`${t.from}${t.rule}`} className="flex flex-wrap items-center gap-2 py-1.5"><strong className="font-medium text-slate-800">{t.rule}</strong><span className="text-xs text-slate-500">{t.from} · {num(kept.get(t.rule) ?? 0)} excluded</span>
+          {(kept.get(t.rule) ?? 0) > 0 && <form action={A.allowRule} className="ml-auto"><Hidden c={c} back={back} /><input type="hidden" name="rule" value={t.rule} /><SubmitButton className="btn btn-sm" pendingText="Allowing…" confirm={`Bring back the ${num(kept.get(t.rule)!)} keywords “${t.rule}” excluded?`}>Allow these {num(kept.get(t.rule)!)}</SubmitButton></form>}</li>)}</ul></>
         : <p className="text-sm text-amber-800">Nothing yet. Fill in “What you never sell”, “Never say or do” and “Competitors” in the client profile, one short term each, such as “empty bottles”.</p>}
+      {terms.tooCommon.length > 0 && <p className="mt-2 text-sm text-amber-800">Too common to use alone: {terms.tooCommon.join(", ")}. Add the product, as in “[product] {terms.tooCommon[0]}”.</p>}
       {terms.alsoSold.length > 0 && <p className="mt-2 text-sm text-amber-800">Not used, because the profile or services also list {terms.alsoSold.length === 1 ? "it" : "them"} as sold: {terms.alsoSold.join(", ")}. Correct one of the two.</p>}
     </Card>
 
     <Card id="add-keywords" title="Add from other free sources (at least three in all)" className="mt-5">
       <div className="mb-4 flex flex-wrap gap-2 text-xs">{(Object.entries(SOURCE_LABEL) as [KeywordSource, string][]).filter(([s]) => bySource.get(s)).map(([s, l]) => <Badge key={s}>{l}: {bySource.get(s)}</Badge>)}<Badge tone={bySource.size >= 3 ? "green" : "amber"}>{bySource.size} {bySource.size === 1 ? "source" : "sources"}</Badge></div>
       <div className="flex flex-wrap gap-2">
-        {([["autocomplete", "Google autocomplete"], ["gsc", "Search Console queries"], ["rank", "Rank tracker keywords"], ["profile", "Profile keywords"]] as const).map(([k, l]) =>
+        {([["area", "Service + area phrases"], ["autocomplete", "Google autocomplete"], ["gsc", "Search Console queries"], ["rank", "Rank tracker keywords"], ["profile", "Profile keywords"]] as const).map(([k, l]) =>
           <form key={k} action={A.importKeywords}><Hidden c={c} back={back} /><input type="hidden" name="from" value={k} /><SubmitButton className="btn btn-sm" pendingText="Adding…">+ {l}</SubmitButton></form>)}
         <Link href={`/seo/keywords?client=${c.id}`} className="btn btn-sm">See saved Keyword Planner searches →</Link>
       </div>
@@ -310,12 +346,13 @@ function SheetRow({ c, k, others, svc, hint, live, due, checking }: { c: Client;
         <div><dt>Impressions</dt><dd>{num(k.impressions)}</dd></div>
         <div><dt>Found in</dt><dd>{k.sources.map((s) => SOURCE_LABEL[s as KeywordSource] ?? s).join(", ") || "—"}</dd></div>
       </dl></details></td>
-    <td className="kw-num" data-label="Volume">{k.volumeKnown ? num(k.searches ?? 0) : "—"}</td>
+    <td className="kw-num" data-label="Volume">{k.searches ? num(k.searches) : k.sources.includes("area") ? <span className="kw-sub">No search data</span> : k.volumeKnown ? num(0) : "—"}</td>
     <td className="kw-num" data-label="Position">{k.position ? k.position.toFixed(1) : "—"}</td>
     {checking && <td className="kw-google" data-label="Google shows">{google}</td>}
     <td className="kw-verdict" data-label="Verdict"><select name={`v_${k.id}`} data-row={k.id} defaultValue={k.verdict} className={cn(sel, k.verdict === "keep" && "border-emerald-400", k.verdict === "exclude" && "border-red-300")} aria-label={`Verdict for ${k.keyword}`}>{opts(VERDICT_LABEL)}</select>
       <select name={`r_${k.id}`} data-row={k.id} defaultValue={k.excludeReason ?? ""} className={cn(sel, "kw-reason")} aria-label={`Why ${k.keyword} is excluded`}>{opts(EXCLUDE_REASON_LABEL, "Pick a reason")}</select>
-      {k.verdict === "exclude" && k.note && <span className="kw-sub">{k.note}</span>}</td>
+      {k.verdict === "exclude" && k.note && <span className="kw-sub">{k.note}</span>}
+      {autoExcluded(k) && <SubmitButton className="btn btn-sm" formAction={A.allowKeyword.bind(null, k.id)} pendingText="Allowing…">Allow</SubmitButton>}</td>
     <td className="kw-page" data-label="Page">{k.page && k.pageId ? <Link href={`/seo/briefs${q(c, { page: k.pageId, tab: "brief" })}`}>{k.page}</Link> : k.verdict === "keep" ? <Link href={`/seo/review${q(c, { view: "map" })}#unmapped`} className="is-missing">Choose a page</Link> : <span className="text-slate-400">—</span>}</td>
     <td className="kw-priority" data-label="Priority"><select name={`p_${k.id}`} data-row={k.id} defaultValue={k.priority ?? ""} className={sel} aria-label={`Priority of ${k.keyword}`}>{opts(PRIORITY_LABEL, "—")}</select></td>
   </tr>;

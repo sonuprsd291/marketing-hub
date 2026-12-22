@@ -9,8 +9,6 @@ export const SEEDS_PER_REQUEST = 20;
 /** Requests per run: Google allows about one a second, and the page has to answer. */
 export const MAX_SEED_REQUESTS = 40;
 export const MAX_OWN_SEEDS = 40;
-/** Keywords one run adds to the sheet. */
-export const MAX_PLANNER_KEYWORDS = 400;
 
 /** One service's seeds, all of them: the groups take turns, so the first request holds a mix and the rest follow. */
 export function requestSeeds(seeds: Seed[]): string[] {
@@ -34,18 +32,6 @@ export function seedBatches(services: (ServiceInput & { id: string })[], own: st
   const lists = services.map((s) => ({ s, seeds: requestSeeds(seedKeywords(s)) }));
   for (let i = 0; lists.some((l) => i < l.seeds.length); i += SEEDS_PER_REQUEST) for (const { s, seeds } of lists) if (i < seeds.length) all.push({ label: s.name, serviceId: s.id, seeds: seeds.slice(i, i + SEEDS_PER_REQUEST) });
   return { batches: all.slice(0, MAX_SEED_REQUESTS), left: [...new Set(all.slice(MAX_SEED_REQUESTS).map((b) => b.label))] };
-}
-
-/** Keywords for the sheet: only ones people search, most searched first, with the requests taking turns so one big topic can't crowd out a small one. */
-export function pickIdeas<T extends { keyword: string; searches: number | null }>(lists: { serviceId: string | null; ideas: T[] }[], max = MAX_PLANNER_KEYWORDS): (T & { serviceId: string | null })[] {
-  const queues = lists.map((l) => l.ideas.filter((i) => (i.searches ?? 0) > 0).sort((a, b) => (b.searches ?? 0) - (a.searches ?? 0)).map((i) => ({ ...i, serviceId: l.serviceId })));
-  const seen = new Set<string>(), out: (T & { serviceId: string | null })[] = [];
-  while (out.length < max && queues.some((x) => x.length)) for (const x of queues) {
-    let next = x.shift();
-    while (next && seen.has(next.keyword)) next = x.shift();
-    if (next && out.length < max) { seen.add(next.keyword); out.push(next); }
-  }
-  return out;
 }
 
 /** An old seed row nobody searches for and nobody decided on: safe to take out of the sheet. */

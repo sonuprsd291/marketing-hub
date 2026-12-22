@@ -350,16 +350,23 @@ export async function googleKeywordVolumes(customerId: string, keywords: string[
   return r.results ?? [];
 }
 
-/** Keyword Planner ideas from seed keywords and/or a page (free with Basic or Standard API access). One page of up to 1,000 ideas. */
+/** Keyword Planner ideas from seed keywords and/or a page (free with Basic or Standard API access). Reads every page Google has: up to 10,000 ideas a page, at most 5 pages. */
 export async function googleKeywordIdeas(customerId: string, seed: Record<string, unknown>, geoTarget: number, languageId: number): Promise<PlannerIdea[]> {
   const config = await getGoogleConfig();
   const headers: Record<string, string> = { Authorization: `Bearer ${await googleAccessToken()}` };
   if (config.loginCustomerId) headers["login-customer-id"] = config.loginCustomerId.replace(/-/g, "");
-  const r = await scoped("google-ads-keyword-planner", jsonFetch<{ results?: PlannerIdea[] }>(
-    "google-ads-keyword-planner", `https://googleads.googleapis.com/${ADS_VERSION()}/customers/${customerId.replace(/-/g, "")}:generateKeywordIdeas`,
-    { method: "POST", headers, json: { ...seed, geoTargetConstants: [`geoTargetConstants/${geoTarget}`], language: `languageConstants/${languageId}`, keywordPlanNetwork: "GOOGLE_SEARCH", includeAdultKeywords: false, pageSize: 1000 }, signal: AbortSignal.timeout(90000) },
-  ));
-  return r.results ?? [];
+  const out: PlannerIdea[] = [];
+  for (let page = 0, token: string | undefined; page < 5; page++) {
+    if (page) await new Promise((r) => setTimeout(r, 1100));
+    const r: { results?: PlannerIdea[]; nextPageToken?: string } = await scoped("google-ads-keyword-planner", jsonFetch<{ results?: PlannerIdea[]; nextPageToken?: string }>(
+      "google-ads-keyword-planner", `https://googleads.googleapis.com/${ADS_VERSION()}/customers/${customerId.replace(/-/g, "")}:generateKeywordIdeas`,
+      { method: "POST", headers, json: { ...seed, geoTargetConstants: [`geoTargetConstants/${geoTarget}`], language: `languageConstants/${languageId}`, keywordPlanNetwork: "GOOGLE_SEARCH", includeAdultKeywords: false, pageSize: 10000, ...(token ? { pageToken: token } : {}) }, signal: AbortSignal.timeout(90000) },
+    ));
+    out.push(...(r.results ?? []));
+    token = r.nextPageToken;
+    if (!token) break;
+  }
+  return out;
 }
 
 /** The Google Ads account's currency (for bid columns); empty when it can't be read. */
