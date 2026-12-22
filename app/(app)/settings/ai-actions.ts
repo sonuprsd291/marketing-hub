@@ -80,3 +80,10 @@ export async function testAiChain(){
  try{const r=await aiComplete("Reply with OK only.","Connection test",{maxTokens:16});const used=await lastUsedProvider();msg=r?{ok:`Working. Answered by ${used?.label??"a provider"}${used?.model?` (${used.model})`:""}.`}:{error:"AI returned an empty response."};}catch(e){msg={error:safe(e)};}
  done(msg);
 }
+
+/** Which background AI features run (Settings → AI → AI features). */
+export async function saveAiFeatures(fd:FormData){
+ await requirePermission("manage_settings");
+ try{const {saveAiFeatureToggles}=await import("@/lib/ai-features");const {togglesFromForm}=await import("@/lib/ai-features-rules");await saveAiFeatureToggles(togglesFromForm(fd.getAll("feature").map(String)));}catch(e){done({error:safe(e)});}
+ done({ok:"AI features saved."});
+}

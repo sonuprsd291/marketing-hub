@@ -1,7 +1,8 @@
 import "server-only";
 import { and, eq, gte, lte, sql, inArray } from "drizzle-orm";
 import { db, clients, metricsDaily, contentIdeas, keywordStats, type Client } from "./db";
-import { getSetting, setSetting, isConfigured } from "./settings";
+import { getSetting, setSetting } from "./settings";
+import { aiFeatureOn } from "./ai-features";
 import { offers } from "./client-services";
 import { metaAdInsights } from "./integrations/meta";
 import { googleAdsSearch } from "./integrations/google";
@@ -69,7 +70,7 @@ export async function runPaidChecks(c: Client, week: string) {
   }));
   const drafts = await draftAdChanges(c, findings, terms).catch(() => 0);
   let ideas = 0;
-  if (cfg.ideas && (await isConfigured.ai())) ideas = await weeklyChannelIdeas(c, "paid", week).catch(() => 0);
+  if (cfg.ideas && (await aiFeatureOn("paid_ideas"))) ideas = await weeklyChannelIdeas(c, "paid", week).catch(() => 0);
   return fresh.length + ideas + drafts;
 }
 

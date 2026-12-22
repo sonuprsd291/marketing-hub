@@ -404,6 +404,21 @@ export async function noteAlert(fd: FormData) {
   back(fd, "/dashboard?tab=alerts", { ok: note ? (resolve ? "Reason saved and resolved" : "Reason saved") : "Reason cleared" });
 }
 
+/** Asks AI for a likely reason and next step on one alert. A suggestion for the team; reports still use only the team's reason. */
+export async function explainAlertNow(fd: FormData) {
+  await requirePermission("edit_content");
+  const id = str(fd, "id");
+  const a = id ? await db.query.alerts.findFirst({ where: eq(alerts.id, id) }) : undefined;
+  const c = a ? await db.query.clients.findFirst({ where: eq(clients.id, a.clientId) }) : undefined;
+  if (!a || !c) back(fd, "/dashboard?tab=alerts", { error: "Alert not found" });
+  const { aiFeatureState } = await import("@/lib/ai-features");
+  const state = await aiFeatureState("alert_explainer");
+  if (state !== "on") back(fd, "/dashboard?tab=alerts", { error: state === "no_ai" ? "Add an AI provider in Settings → AI first." : "The alert explainer is off in Settings → AI." });
+  try { await (await import("@/lib/alert-explain")).explainAlert(a!, c!); }
+  catch (e) { back(fd, "/dashboard?tab=alerts", { error: e instanceof Error && e.message === "AI is not configured. Add your API key in Settings." ? e.message : "AI could not explain this alert right now. Try again later." }); }
+  back(fd, "/dashboard?tab=alerts", { ok: "Alert explained" });
+}
+
 // ─── automation ─────────────────────────────────────────
 export async function runJobNow(fd: FormData) {
   await requirePermission("run_automation");

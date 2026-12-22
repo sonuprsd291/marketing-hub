@@ -6,7 +6,7 @@ import { totalsFor, derived, type Totals } from "../metrics";
 import { metaCampaignInsights } from "../integrations/meta";
 import { googleAdsCampaigns } from "./sync";
 import { aiComplete, brandContext } from "../ai";
-import { isConfigured, agencyName, getSetting, SETTING_KEYS } from "../settings";
+import { agencyName, getSetting, SETTING_KEYS } from "../settings";
 import { sendEmail, parseEmails } from "../email";
 import { changeLabel, money, num, pct } from "../format";
 import { renderReportHtml } from "../report-html";
@@ -24,6 +24,7 @@ import { workSentence, type AllWork } from "../report-work-rules";
 import { clientGroupOf, type ClientGroup } from "../client-group-query";
 import { alertForReport } from "../alert-notes";
 import { friendlyEmailError } from "../email-errors";
+import { aiFeatureOn } from "../ai-features";
 import { toneSignals, toneBrief, clientFallback, teamFallback, type ToneSignals } from "../report-tone-rules";
 
 export type ChannelBlock = { cur: Totals; prev: Totals };
@@ -252,7 +253,7 @@ export function kpiLines(d: ReportData): string[] {
 /** Client-facing summary: leads with wins, mentions each big drop once as what we're improving, leaves small dips to the numbers table. */
 async function writeSummary(c: Client, d: ReportData, t: ToneSignals): Promise<string> {
   const lines = reportLines(d), period = d.type === "weekly" ? "week" : "month";
-  if (!(await isConfigured.ai())) {
+  if (!(await aiFeatureOn("report_summary"))) {
     if (d.businesses?.length) return clientFallback(t, d.businesses.map((b) => `**${b.name}**: ${kpiLines(b.data).map((l) => l.trim()).join(" ")}`), period);
     return clientFallback(t, lines, period);
   }
@@ -278,7 +279,7 @@ No preamble, no sign-off. Under 280 words.`,
 
 /** Team-only brief: the blunt version, never emailed, rendered into the client HTML or returned by MCP. */
 async function writeTeamSummary(c: Client, d: ReportData, t: ToneSignals): Promise<string> {
-  if (!(await isConfigured.ai())) return teamFallback(t);
+  if (!(await aiFeatureOn("report_team_brief"))) return teamFallback(t);
   return aiComplete(
     `You are the account lead at a marketing agency writing an INTERNAL note for your own team about one client's ${d.type} results. The client never sees this. Be blunt and specific. Use ONLY the numbers given; never invent data.
 Format in Markdown with exactly these sections:

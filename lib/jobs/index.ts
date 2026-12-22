@@ -113,6 +113,12 @@ export async function runJob(name: JobName) {
         }).catch((e) => failures.push(`website logins: ${e instanceof Error ? e.message : e}`));
         try { if (!(await import("../secret-box")).credentialKeyInfo().configured) sites += ". CREDENTIALS_KEY is not set: saved logins still use the AUTH_SECRET key"; }
         catch (e) { failures.push(e instanceof Error ? e.message : String(e)); }
+        // AI "likely why + next step" on today's open alerts (Settings → AI → Alert explainer). Capped; failures are reported, not fatal.
+        let explained = "";
+        await import("../alert-explain").then((m) => m.explainOpenAlerts(list.map((c) => c.id))).then((r) => {
+          failures.push(...r.errors.slice(0, 3).map((e) => `alert explainer: ${e}`));
+          if (r.explained) explained = `, ${r.explained} alert${r.explained === 1 ? "" : "s"} explained`;
+        }).catch((e) => failures.push(`alert explainer: ${e instanceof Error ? e.message : e}`));
         await measurePaidOutcomes().catch((e) => failures.push(`paid outcomes: ${e instanceof Error ? e.message : e}`));
         await cleanupMedia().catch(() => {});
         await measureSocialOutcomes().catch((e) => failures.push(`social outcomes: ${e instanceof Error ? e.message : e}`));
@@ -127,7 +133,7 @@ export async function runJob(name: JobName) {
         await emailAlertDigest(newAlerts).catch((e) => failures.push(`alert email: ${e.message}`));
         return {
           status: failures.length ? "partial" : "success",
-          message: `${list.length} clients synced, ${newAlerts.length} new alerts${sites}${failures.length ? `. Errors: ${failures.join("; ")}` : ""}`,
+          message: `${list.length} clients synced, ${newAlerts.length} new alerts${explained}${sites}${failures.length ? `. Errors: ${failures.join("; ")}` : ""}`,
         };
       });
     case "publish":

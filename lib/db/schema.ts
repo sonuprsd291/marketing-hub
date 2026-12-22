@@ -445,6 +445,9 @@ export const alerts = pgTable(
     resolved: boolean("resolved").notNull().default(false),
     /** Why it happened, added by the team (e.g. "Paused on purpose for Diwali"). Reports use it instead of guessing. */
     note: text("note"),
+    /** AI suggestion {why, next, confidence} as JSON. Shown to the team only; reports never use it (only `note` counts). */
+    aiExplanation: text("ai_explanation"),
+    aiExplainedAt: timestamp("ai_explained_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("alerts_dedupe").on(t.clientId, t.type, t.day)],
