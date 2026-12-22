@@ -101,3 +101,24 @@ test("SEO-only client: paid tools say it's not in the plan", async () => {
   const perf = await performance(c, { days: 7 });
   assert.match(perf.plan.paidAds, /Not part of this client's plan/);
 });
+
+test("update_client_profile changes only the named fields, returns the old text and re-reads the sheet", async () => {
+  const P = await import("../lib/mcp-sop.ts"), { seoKeywords } = await import("../lib/db/schema.ts"), get = () => db.query.clients.findFirst({ where: eq(clients.id, c.id) });
+  await db.update(clients).set({ businessProfile: { offerings: "Paper bottles", antiOffer: "plastic cups", audience: "Hotels" } }).where(eq(clients.id, c.id));
+  await db.insert(seoKeywords).values(["empty bottles", "paper bottles", "bottle maker"].map((keyword) => ({ clientId: c.id, keyword, sources: ["manual"] })));
+  await assert.rejects(P.updateProfileTool({ ...owner, role: "editor" }, { client: NAME, fields: { antiOffer: "x" } }), /role can/);
+  await assert.rejects(P.updateProfileTool(readOnly, { client: NAME, fields: { antiOffer: "x" } }), /read only/);
+  const r = await P.updateProfileTool(owner, { client: NAME, fields: { antiOffer: "empty bottles\nbottle manufacturers", audience: "" } });
+  assert.deepEqual(r.changed, ["antiOffer", "audience"]); assert.deepEqual(r.before, { antiOffer: "plastic cups", audience: "Hotels" }); assert.equal(r.keywordsExcluded, 2);
+  assert.deepEqual((await get()).businessProfile, { offerings: "Paper bottles", antiOffer: "empty bottles\nbottle manufacturers" });
+  assert.deepEqual((await P.updateProfileTool(owner, { client: NAME, fields: { offerings: "Paper bottles" } })).changed, []);
+});
+
+test("seo_clear_keywords counts first, clears only after confirm, and can be undone", async () => {
+  const P = await import("../lib/mcp-sop.ts");
+  assert.equal((await P.clearKeywordsTool(owner, { client: NAME, what: "all" })).wouldClear, 3);
+  await assert.rejects(P.clearKeywordsTool({ ...owner, role: "editor" }, { client: NAME, what: "all", confirm: true }), /role can/);
+  assert.equal((await P.clearKeywordsTool(owner, { client: NAME, what: "all", confirm: true })).cleared, 3);
+  assert.equal((await P.clearKeywordsTool(owner, { client: NAME, what: "all" })).wouldClear, 0);
+  assert.equal((await P.clearKeywordsTool(owner, { client: NAME, what: "undo" })).putBack, 3);
+});

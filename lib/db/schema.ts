@@ -1,3 +1,5 @@
+import type { AiCheck } from "../seo-fit-rules";
+import type { Skip, SkipReason } from "../seo-rank-rules";
 import { sql } from "drizzle-orm";
 import type { UserRole } from "../permissions";
 import type { BusinessType, ReportingConfig } from "../client-reporting";
@@ -1150,6 +1152,8 @@ export const seoServices = pgTable("seo_services", {
   id: uuid("id").primaryKey().defaultRandom(),
   clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
+  /** auto | service | product | distributor: which searches its seeds use. */
+  kind: text("kind").notNull().default("auto"),
   /** Buyer segments, e.g. hotels, offices, events. */
   segments: text("segments").array().notNull().default([]),
   /** Problems the service solves: used in page briefs, never as keywords. */
@@ -1249,6 +1253,10 @@ export const seoKeywords = pgTable("seo_keywords", {
   excludeReason: text("exclude_reason"),
   priority: text("priority"),
   note: text("note"),
+  /** The AI's reading against the client profile (a suggestion only). */
+  aiCheck: jsonb("ai_check").$type<AiCheck | null>(),
+  /** A person let it through: the profile filter leaves it alone from then on. */
+  allowed: boolean("allowed").notNull().default(false),
   cluster: text("cluster"),
   pageId: uuid("page_id").references(() => seoPages.id, { onDelete: "set null" }),
   /** primary | supporting, once mapped to a page. */
@@ -1257,6 +1265,33 @@ export const seoKeywords = pgTable("seo_keywords", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("seo_keywords_client_keyword").on(t.clientId, t.keyword), index("seo_keywords_page").on(t.pageId)]);
 export type SeoKeyword = typeof seoKeywords.$inferSelect;
+
+/** The last run of each keyword source: what it found, what went into the sheet and what was skipped, with the reason. */
+export const seoKeywordRuns = pgTable("seo_keyword_runs", {
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  /** KeywordSource. */
+  source: text("source").notNull(),
+  found: integer("found").notNull(),
+  added: integer("added").notNull(),
+  /** Of those added, the ones the client profile sent to Excluded. */
+  excluded: integer("excluded").notNull().default(0),
+  already: integer("already").notNull(),
+  reasons: jsonb("reasons").$type<Partial<Record<SkipReason, number>>>().notNull().default({}),
+  skipped: jsonb("skipped").$type<Skip[]>().notNull().default([]),
+  note: text("note"),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.clientId, t.source] })]);
+export type SeoKeywordRun = typeof seoKeywordRuns.$inferSelect;
+
+/** Keywords cleared from a client's sheet, so the last clear can be undone. */
+export const seoKeywordBackups = pgTable("seo_keyword_backups", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  clearedBy: text("cleared_by"),
+  rows: jsonb("rows").$type<Record<string, unknown>[]>().notNull(),
+  count: integer("count").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("seo_keyword_backups_client").on(t.clientId, t.createdAt)]);
 
 /** Step 5: the questions behind a page's keyword, where each is answered (H2, FAQ) or logged as an open fact. */
 export const seoHiddenQueries = pgTable("seo_hidden_queries", {

@@ -5,6 +5,7 @@ export function classifyFeature(system: string, user: string): string {
   const s = system.slice(0, 600);
   if (/Reply with OK only/i.test(s) || /^Connection test$/i.test(user.trim())) return "Connection test";
   if (/text blocks in place|improving an EXISTING live page|refreshed, complete, better article/i.test(s)) return "Content refresh";
+  if (/agency's keyword sheet|seed searches for Google/i.test(s)) return "Keyword checks";
   if (/Google Business Profile|local SEO specialist/i.test(s)) return "Google Business";
   if (/technical SEO engineer|alt text|ONE H1/i.test(s)) return "SEO fixes";
   if (/SEO snippet editor/i.test(s)) return "Titles & descriptions";

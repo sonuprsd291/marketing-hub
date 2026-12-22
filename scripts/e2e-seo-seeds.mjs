@@ -12,6 +12,7 @@ import { clients, settings, integrations, keywordResearch, keywordVolumes, seoKe
 import { saveKeywordDataConfig } from "../lib/keyword-data-config.ts";
 import { KEYWORD_DATA_DEFAULTS } from "../lib/keyword-data-math.ts";
 import * as sop from "../lib/seo-sop.ts";
+import * as ai from "../lib/seo-keyword-ai.ts";
 
 if (!process.env.DATABASE_URL) { console.log("DATABASE_URL not set; skipping."); process.exit(0); }
 const saved = {}; let c;
@@ -42,7 +43,9 @@ test("seeds are asked in Keyword Planner and only its answers reach the sheet", 
   assert.deepEqual(asks()[0].body.keywordSeed.keywords, ["cup distributorship"]);
   const rows = await sheet(), by = new Map(rows.map((k) => [k.keyword, k]));
   assert.ok(!by.has("paper cups") && !by.has("cup distributorship") && !by.has("paper cups supplier"), "no seed in the sheet");
-  assert.ok(rows.every((k) => k.sources.join() === "research" && k.volumeKnown));
+  const local = rows.filter((k) => k.sources.includes("area")), found = rows.filter((k) => k.sources.includes("research"));
+  assert.ok(local.some((k) => k.keyword === "paper cups in delhi") && local.every((k) => k.verdict === "pending"));
+  assert.ok(rows.every((k) => k.sources.join() === "research" ? k.volumeKnown : k.sources.join() === "area")); assert.equal(found.length, 9);
   assert.equal(by.get("custom paper cups").searches, 1900); assert.ok(by.get("custom paper cups").serviceId);
   assert.ok(!by.has("paper cups rare phrase"), "no searches, not added");
   assert.equal(by.get("rivalco paper cups").verdict, "exclude", "the client profile still applies");
@@ -76,4 +79,39 @@ test("old unsearched seeds can be removed; decided ones stay", async () => {
   await db.insert(seoKeywords).values([{ keyword: "old seed a" }, { keyword: "old seed b", verdict: "keep" }, { keyword: "old seed c", searches: 50 }].map((k) => ({ clientId: c.id, sources: ["seed"], ...k })));
   assert.equal(await sop.removeLeftoverSeeds(c), 1);
   const left = (await sheet()).map((k) => k.keyword); assert.ok(!left.includes("old seed a") && left.includes("old seed b") && left.includes("old seed c"));
+});
+
+test("AI check saves suggestions only, once per search, and page-one misfits aren't accepted", async () => {
+  await db.delete(seoKeywords).where(eq(seoKeywords.clientId, c.id));
+  await db.insert(seoKeywords).values([{ keyword: "plastic cups", searches: 5000 }, { keyword: "paper cups", searches: 900 }, { keyword: "cups of paper", searches: 20 }, { keyword: "paper cup kya hai", searches: 100 }].map((k) => ({ clientId: c.id, sources: ["research"], volumeKnown: true, impressions: 200, position: 4, ...k })));
+  const asked = [], ask = async (_s, user) => { const list = user.split("Searches:\n")[1].split("\n"); asked.push(...list); return { items: list.map((l, i) => l.includes("plastic") ? { n: i + 1, fit: "no", reason: "not_sold", why: "wants plastic", intent: "transactional" } : { n: i + 1, fit: "yes", intent: l.includes("kya") ? "informational" : "transactional" }) }; };
+  const r = await ai.checkKeywordFit(c, { ask });
+  assert.deepEqual([r.checked, r.misfits, r.left], [3, 1, 0]); assert.equal(asked.length, 3, "near-duplicates asked once");
+  assert.ok((await sheet()).every((k) => k.verdict === "pending" && k.aiCheck));
+  assert.equal((await ai.checkKeywordFit(c, { ask })).checked, 0, "not asked again");
+  await sop.acceptSuggestions(c);
+  const by = new Map((await sheet()).map((k) => [k.keyword, k]));
+  assert.equal(by.get("plastic cups").verdict, "exclude"); assert.match(by.get("plastic cups").note, /^AI: wants plastic/);
+  assert.equal(by.get("paper cups").verdict, "keep"); assert.equal(by.get("cups of paper").verdict, "keep"); assert.equal(by.get("paper cup kya hai").intent, "informational");
+  await assert.rejects(ai.checkKeywordFit({ ...c, businessProfile: { antiOffer: "new" } }, { ask: async () => { throw new Error("down"); } }), /down/);
+});
+
+test("clearing keeps a copy and can be undone exactly", async () => {
+  const before = await sheet(), n = before.length, order = (r) => r.map(({ updatedAt, ...k }) => JSON.stringify(k)).sort();
+  assert.equal(await sop.clearSheet(c.id, "excluded", "T"), 1); assert.equal((await sheet()).length, n - 1); assert.equal(await sop.undoClear(c.id), 1);
+  assert.equal(await sop.clearSheet(c.id, "all", "T"), n); assert.equal((await sheet()).length, 0);
+  await db.insert(seoKeywords).values({ clientId: c.id, keyword: "paper cups", verdict: "hold", sources: ["manual"] });
+  assert.equal(await sop.undoClear(c.id), n - 1); assert.equal((await sheet()).find((k) => k.keyword === "paper cups").verdict, "hold", "a newer row wins");
+  await db.delete(seoKeywords).where(and(eq(seoKeywords.clientId, c.id), eq(seoKeywords.keyword, "paper cups")));
+  assert.deepEqual(order(await sheet()), order(before.filter((k) => k.keyword !== "paper cups")));
+  await assert.rejects(sop.undoClear(c.id), /Nothing to put back/);
+});
+
+test("AI seeds join the team's own; service type and all areas are saved", async () => {
+  await sop.saveOwnSeeds(c.id, "cup dealer");
+  assert.equal(await ai.suggestSeeds(c, { ask: async () => ({ seeds: ["disposable cup agency", "a, b", 5, "cup dealer"] }) }), 1);
+  assert.deepEqual(sop.ownSeedsOf(await sop.workflowRow(c.id)), ["cup dealer", "disposable cup agency"]);
+  const areas = Array.from({ length: 45 }, (_, i) => `Area ${i}`), id = await sop.saveService(c.id, { ...service("Water dealership"), kind: "distributor", areas: areas.join("\n") });
+  await sop.saveService(c.id, { ...service("Water dealership"), areas: areas.join("\n") }, id);
+  const s = (await sop.listServices(c.id)).find((x) => x.id === id); assert.equal(s.areas.length, 45); assert.equal(s.kind, "distributor", "left out = unchanged");
 });

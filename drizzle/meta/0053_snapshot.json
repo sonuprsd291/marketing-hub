@@ -1,5 +1,5 @@
 {
-  "id": "cac61b99-7245-4c99-896b-722a267627c3",
+  "id": "314be2f5-4fa9-4581-b8e0-5a21289d49eb",
   "prevId": "9423ea0d-5dd6-4d60-824a-327272ffd72c",
   "version": "7",
   "dialect": "postgresql",
@@ -4468,12 +4468,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "team_summary": {
-          "name": "team_summary",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "status": {
           "name": "status",
           "type": "text",
@@ -4975,6 +4969,93 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.seo_keyword_backups": {
+      "name": "seo_keyword_backups",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "client_id": {
+          "name": "client_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cleared_by": {
+          "name": "cleared_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rows": {
+          "name": "rows",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "seo_keyword_backups_client": {
+          "name": "seo_keyword_backups_client",
+          "columns": [
+            {
+              "expression": "client_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "seo_keyword_backups_client_id_clients_id_fk": {
+          "name": "seo_keyword_backups_client_id_clients_id_fk",
+          "tableFrom": "seo_keyword_backups",
+          "tableTo": "clients",
+          "columnsFrom": [
+            "client_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.seo_keywords": {
       "name": "seo_keywords",
       "schema": "",
@@ -5110,6 +5191,12 @@
         "note": {
           "name": "note",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ai_check": {
+          "name": "ai_check",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -5723,6 +5810,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'auto'"
         },
         "segments": {
           "name": "segments",

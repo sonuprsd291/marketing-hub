@@ -41,8 +41,8 @@ export const SERP_SHOWS_LABEL: Record<SerpShows, string> = {
   service: "Service pages", product: "Product listings", directory: "Directories", marketplace: "Marketplaces", article: "Blogs & guides",
   brand_list: "Brand lists", news: "News", different: "A different product or meaning", mixed: "Mixed",
 };
-export type KeywordSource = "seed" | "research" | "gsc" | "autocomplete" | "ai" | "manual" | "rank" | "profile" | "upload";
-export const SOURCE_LABEL: Record<KeywordSource, string> = { seed: "Seed", research: "Keyword Planner", gsc: "Search Console", autocomplete: "Google autocomplete", ai: "AI", manual: "Typed", rank: "Rank tracker", profile: "Business profile", upload: "Uploaded file" };
+export type KeywordSource = "area" | "seed" | "research" | "gsc" | "autocomplete" | "ai" | "manual" | "rank" | "profile" | "upload";
+export const SOURCE_LABEL: Record<KeywordSource, string> = { area: "Service + area", seed: "Seed", research: "Keyword Planner", gsc: "Search Console", autocomplete: "Google autocomplete", ai: "AI", manual: "Typed", rank: "Rank tracker", profile: "Business profile", upload: "Uploaded file" };
 export type PageAction = "new" | "rewrite" | "improve" | "retarget" | "merge" | "keep";
 export const ACTION_LABEL: Record<PageAction, string> = { new: "New", rewrite: "Rewrite", improve: "Improve", retarget: "Retarget", merge: "Merge", keep: "Keep" };
 export const ACTION_HELP: Record<PageAction, string> = {
@@ -59,7 +59,7 @@ export type PageStatus = "todo" | "brief" | "writing" | "review" | "live" | "ind
 export const PAGE_STATUS_LABEL: Record<PageStatus, string> = { todo: "To do", brief: "Brief ready", writing: "Writing", review: "Waiting approval", live: "Live", indexed: "Indexed" };
 
 // ─── Helpers ────────────────────────────────────────────
-export const normKw = (s: string) => s.toLowerCase().replace(/[“”"'’`]/g, "").replace(/[^\p{L}\p{N}&+ -]+/gu, " ").replace(/\s+/g, " ").trim();
+export const normKw = (s: string) => s.toLowerCase().replace(/[“”"'’`]/g, "").replace(/[^\p{L}\p{M}\p{N}&+ -]+/gu, " ").replace(/\s+/g, " ").trim();
 /** Lines or commas → clean, unique list. A comma inside a number (₹1,200) does not split. */
 export const splitList = (raw: string | null | undefined, max = 50) => [...new Set(String(raw ?? "").split(/[\n;]|(?<!\d),|,(?!\d)/).map((s) => s.trim()).filter(Boolean))].slice(0, max);
 /** One entry per line, nothing else: "250, 330, 500, 750 ml" stays whole. */
@@ -74,8 +74,17 @@ export const isRealKeyword = (s: string) => normKw(s).split(" ").some((w) => w &
 const words = (s: string) => normKw(s).split(" ").filter((w) => w.length > 2);
 const hasWord = (text: string, term: string) => { const t = normKw(term); return !!t && new RegExp(`(^|\\s)${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(s|es)?(\\s|$)`).test(normKw(text)); };
 
+const IRREGULAR: Record<string, string> = { men: "man", women: "woman", children: "child", knives: "knife", shelves: "shelf", leaves: "leaf" };
+/** English singular, near enough to compare words: boxes → box, batteries → battery, cups → cup. */
+export const singular = (w: string) => IRREGULAR[w] ?? (w.length > 4 && w.endsWith("ies") ? `${w.slice(0, -3)}y` : w.length > 4 && /(x|ch|sh|ss)es$/.test(w) ? w.slice(0, -2) : w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w);
+
 // ─── Step 1: services and seeds ─────────────────────────
-export type ServiceInput = { name: string; segments: string[]; problems: string[]; alternatives: string[]; areas: string[] };
+/** What the service's buyers want. "auto" reads it from the name. */
+export type ServiceKind = "auto" | "service" | "product" | "distributor";
+export const SERVICE_KIND_LABEL: Record<ServiceKind, string> = { auto: "Let the Hub decide from the name", service: "Service", product: "Product sale", distributor: "Distributor leads" };
+export const DEALER = /\b(distributor(ship)?s?|dealer(ship)?s?|franchisee?s?|stockists?)\b/i;
+export const kindOf = (s: { name: string; kind?: string | null }): Exclude<ServiceKind, "auto"> => s.kind === "service" || s.kind === "product" || s.kind === "distributor" ? s.kind : DEALER.test(s.name) ? "distributor" : "service";
+export type ServiceInput = { kind?: string | null; name: string; segments: string[]; problems: string[]; alternatives: string[]; areas: string[] };
 export type Seed = { keyword: string; group: SeedGroup };
 
 /** The groups every service gets seeds in. Problems are for page briefs: nobody searches them word for word. */
@@ -85,25 +94,76 @@ const seedable = (s: string) => !isList(s) && s.trim().split(/\s+/).length <= 5 
 /** Segments and alternatives that can't become searches because they are lists or sentences. */
 export const notSeedable = (s: Pick<ServiceInput, "segments" | "alternatives">) => [...s.segments, ...s.alternatives].filter((x) => !seedable(x));
 
+/** The product of a distributor service, from its full name to its last word. */
+function dealerForms(name: string): string[] | null {
+  const product = name.replace(new RegExp(DEALER.source, "gi"), " ").replace(/\b(agency|leads?|enquir(y|ies)|opportunit(y|ies)|business|wanted|for|of|in)\b/g, " ").replace(/\s+/g, " ").trim();
+  if (!product || !isRealKeyword(product)) return null;
+  const w = product.split(" ");
+  return [...new Set([product, w.slice(-2).join(" "), w.slice(-1)[0]])].filter(isRealKeyword);
+}
+
+/** Local phrases an area gets besides each service's main one, and the most areas a service may have to get them. */
+export const PHRASES_PER_AREA = 3, AREAS_WITH_EXTRAS = 25;
+/** What people type to find a service in one of its areas: the main phrase for every service and area, plus a few more while an area has under three. */
+export function areaPhrases(services: (ServiceInput & { id: string })[]): { keyword: string; serviceId: string; area: string }[] {
+  const phrases = (s: ServiceInput, area: string) => {
+    const name = normKw(s.name), a = normKw(area), here = ` ${name} `.includes(` ${a} `), at = (x: string) => (here ? x : `${x} in ${a}`), kind = kindOf(s), forms = kind === "distributor" ? dealerForms(name) : null;
+    if (forms) { const mid = forms[Math.min(1, forms.length - 1)]; return [`${forms[0]} distributorship in ${a}`, `${mid} dealership in ${a}`, `${forms[forms.length - 1]} agency in ${a}`]; }
+    return [at(name), ...(kind === "product" ? [at(`buy ${name}`), at(`${name} supplier`)] : [at(`${name} company`), at(`best ${name}`)])];
+  };
+  const out: { keyword: string; serviceId: string; area: string }[] = [], seen = new Set<string>(), count = new Map<string, number>();
+  const add = (keyword: string, serviceId: string, area: string) => { if (seen.has(keyword)) return; seen.add(keyword); out.push({ keyword, serviceId, area }); count.set(normKw(area), (count.get(normKw(area)) ?? 0) + 1); };
+  const usable = services.filter((s) => normKw(s.name) && !isList(s.name) && isRealKeyword(s.name)).map((s) => ({ s, areas: s.areas.filter((a) => normKw(a)) }));
+  for (const { s, areas } of usable) for (const a of areas) add(phrases(s, a)[0], s.id, a);
+  for (const i of [1, 2]) for (const { s, areas } of usable) if (areas.length <= AREAS_WITH_EXTRAS) for (const a of areas) if ((count.get(normKw(a)) ?? 0) < PHRASES_PER_AREA) add(phrases(s, a)[i], s.id, a);
+  return out;
+}
+
 /** Seed keywords for one service. Every seed starts from what the business sells. */
-export function seedKeywords(s: ServiceInput, maxAreas = 5): Seed[] {
+export function seedKeywords(s: ServiceInput): Seed[] {
   const name = normKw(s.name);
   if (!name || isList(s.name) || !isRealKeyword(name)) return [];
   const out: Seed[] = [];
   const add = (keyword: string, group: SeedGroup) => { const k = normKw(keyword); if (k && k.length <= 80 && !out.some((x) => x.keyword === k)) out.push({ keyword: k, group }); };
+  const areas = s.areas.filter(seedable), kind = kindOf(s);
+  if (kind === "distributor") {
+    // "natural mineral water distributorship" → natural mineral water, mineral water, water: how people search for a dealership.
+    const forms = dealerForms(name);
+    if (!forms) { for (const w of ["", " near me", " opportunity"]) add(name + w, "service"); for (const a of areas) add(`${name} in ${a}`, "service"); return out; }
+    const mid = forms[Math.min(1, forms.length - 1)], short = forms[forms.length - 1];
+    for (const p of forms) for (const x of ["distributorship", "dealership", "agency"]) add(`${p} ${x}`, "service");
+    add(`${mid} franchise`, "service"); add(`${mid} distributorship near me`, "service");
+    for (const a of areas) { add(`${mid} distributorship in ${a}`, "service"); add(`${short} agency in ${a}`, "service"); }
+    add(`${mid} distributor wanted`, "segment"); add(`how to become a ${mid} distributor`, "segment"); add(`${mid} dealership apply`, "segment"); add(`${mid} business opportunity`, "segment");
+    add(`${mid} distributorship cost`, "compare"); add(`${mid} distributorship profit margin`, "compare"); add(`best ${mid} distributorship`, "compare");
+    return out;
+  }
+  // A name that already ends in "supplier" doesn't get it twice.
+  const tail = (x: string) => { if (!name.split(" ").includes(x)) add(`${name} ${x}`, "service"); };
   add(name, "service");
-  for (const w of ["supplier", "company", "provider", "near me"]) add(`${name} ${w}`, "service");
-  for (const a of s.areas.filter(seedable).slice(0, maxAreas)) add(`${name} in ${a}`, "service");
+  if (kind === "product") { add(`buy ${name}`, "service"); for (const x of ["online", "supplier", "manufacturer", "wholesale"]) tail(x); } else for (const x of ["supplier", "company", "provider"]) tail(x);
+  add(`${name} near me`, "service");
+  for (const a of areas) add(`${name} in ${a}`, "service");
   for (const seg of s.segments.filter(seedable)) add(`${name} for ${seg}`, "segment");
   add(`${name} price`, "compare"); add(`${name} cost`, "compare"); add(`best ${name}`, "compare");
   for (const alt of s.alternatives.filter(seedable)) add(`${name} vs ${alt}`, "compare");
   return out;
 }
 
+const inWords = (k: string, list: string) => { const w = new Set(k.split(" ")); return list.split(" ").some((x) => w.has(x)); };
+/** Hindi typed in English or Hindi letters: "alkaline water kya hota hai" asks, "paani ki bottle kitne ki hai" wants a price. */
+function hindiIntent(k: string): SopIntent | null {
+  if (/\b(kahan?|kidhar) (se |par |pe )?(milega|milegi|milta|milti|milte|kharid\w*|khareed\w*|le)\b/.test(k) || inWords(k, "kharidna kharide khareede khareedna chahiye चाहिए खरीदें खरीदना मिलेगा मिलेगी")) return "transactional";
+  if (inWords(k, "kitne kitna kitni kimat keemat qeemat daam कितने कितना कितनी कीमत दाम रेट")) return "commercial";
+  if (inWords(k, "kya kyaa kaise kese kaisa kyu kyun kyon kab kaun konsa kaunsa matlab arth fayde fayda faide labh nuksan kehte kahte banta banate banaye banane क्या कैसे क्यों कब कौन कौनसा मतलब अर्थ फायदे फायदा लाभ नुकसान कहते बनता बनाते बनाने") || /\bin hindi\b/.test(k)) return "informational";
+  return null;
+}
 /** The SOP's four intents from the words alone (a person confirms with what Google shows). */
 export function sopIntent(keyword: string, brandTerms: string[] = []): SopIntent {
   const k = normKw(keyword);
   if (brandTerms.some((b) => b && hasWord(k, b)) && (/\b(login|contact|address|phone|careers|about|reviews?)\b/.test(k) || words(k).length <= 2)) return "navigational";
+  const hindi = hindiIntent(k);
+  if (hindi) return hindi;
   const i = keywordIntent(k);
   if (i === "buy" || i === "local") return /\b(price|prices|pricing|cost|costs|rate|rates)\b/.test(k) ? "commercial" : "transactional";
   if (i === "compare") return "commercial";
@@ -133,11 +193,16 @@ export type VerdictContext = {
   areas: string[];
   /** Profile text that proves claims (certifications, key facts). */
   proof: string;
+  /** Every word is something the client offers or a plain search word. False = the Hub can't be sure it fits. */
+  matches?: (keyword: string) => boolean;
 };
 export type KeywordFacts = { keyword: string; searches: number | null; volumeKnown: boolean; impressions: number; serpShows: SerpShows | null; intent: SopIntent;
   /** Set by a person; otherwise it follows the intent. */ priority?: Priority | null;
   /** What the last stored live results page showed, and when it was read. */ live?: { shows: SerpShows; date: string } | null;
-  /** Why the site counts as already on page one. */ pageOne?: string | null };
+  /** Why the site counts as already on page one. */ pageOne?: string | null;
+  /** A person put it back after the profile ruled it out, or added it from the skipped list. */ allowed?: boolean;
+  /** The client's own service in one of its own areas (areaPhrases). */ local?: boolean;
+  /** The AI's reading of the keyword against the client profile. */ fit?: { fit: "yes" | "no" | "unsure"; reason: ExcludeReason | null; why: string } | null };
 export type VerdictSuggestion = { verdict: Verdict; reason: ExcludeReason | null; priority: Priority | null; why: string };
 
 /** The places in PLACES outside India; every other one is India or a city in it. */
@@ -153,17 +218,25 @@ const served = (place: string, areas: string[]) => areas.some((a) => hasWord(a, 
 export function suggestVerdict(k: KeywordFacts, ctx: VerdictContext): VerdictSuggestion {
   const kw = normKw(k.keyword);
   const ex = (reason: ExcludeReason, why: string): VerdictSuggestion => ({ verdict: "exclude", reason, priority: null, why });
-  const block = ctx.block(kw);
+  const cleared = !!k.allowed || !!k.local, block = cleared ? null : ctx.block(kw);
   if (block) return ex(block.reason, block.why);
   const off = OFF_PATH.find((w) => hasWord(kw, w));
-  if (off) return ex("not_sold", `“${off}” searchers want something other than the service.`);
+  if (off && !cleared) return ex("not_sold", `“${off}” searchers want something other than the service.`);
   const place = PLACES.filter((p) => hasWord(kw, p)).sort((a, b) => b.length - a.length)[0];
-  if (place && ctx.areas.length && !served(place, ctx.areas)) return ex("location", `${place[0].toUpperCase()}${place.slice(1)} isn't in the areas served.`);
+  if (place && !cleared && ctx.areas.length && !served(place, ctx.areas)) return ex("location", `${place[0].toUpperCase()}${place.slice(1)} isn't in the areas served.`);
   const claim = CLAIM_WORDS.find((w) => hasWord(kw, w));
-  if (claim && !hasWord(ctx.proof, claim)) return ex("unprovable_claim", `Needs the claim “${claim}”, which the profile doesn't prove.`);
+  if (claim && !cleared && !hasWord(ctx.proof, claim)) return ex("unprovable_claim", `Needs the claim “${claim}”, which the profile doesn't prove.`);
+  if (k.fit?.fit === "no" && !cleared) return ex(k.fit.reason ?? "not_sold", `AI: ${k.fit.why || "doesn't fit the client profile."}`);
   if (k.serpShows === "different") return ex("different_meaning", "Google shows a different product or meaning.");
   if (k.serpShows === "brand_list" || k.serpShows === "news") return ex("brand_list", `Google shows ${SERP_SHOWS_LABEL[k.serpShows].toLowerCase()}, not providers.`);
-  if (k.volumeKnown && !k.searches && !k.impressions) return ex("no_volume", "No Google volume and no Search Console impressions: untrack it.");
+  if (k.local && !k.serpShows && !k.searches && !k.impressions) return { verdict: "hold", reason: null, priority: k.priority ?? "low", why: "The client's own service in an area it serves. No search data: kept on hold. Choose Keep if you plan content for this area." };
+  if (k.volumeKnown && !cleared && !k.searches && !k.impressions) return ex("no_volume", "No Google volume and no Search Console impressions: untrack it.");
+  // A page-one place or stored results say the site can rank, not that the business sells it.
+  const sure = !!k.serpShows || !!k.local || k.fit?.fit === "yes" || (k.fit?.fit !== "unsure" && (ctx.matches?.(kw) ?? true));
+  if (!sure) {
+    const p = k.priority ?? priorityFor(k.intent), why = "The Hub can't tell if the client sells this";
+    return p === "high" || p === "medium" ? { verdict: "pending", reason: null, priority: p, why: `${why}. Decide yourself${k.pageOne ? `, even though ${k.pageOne}` : ""}.` } : { verdict: "hold", reason: null, priority: p, why: `${why}, and it is low priority: parked.` };
+  }
   const shows = k.serpShows ?? k.live?.shows ?? null, from = k.serpShows || !k.live ? "" : ` (live results, ${k.live.date})`;
   if (shows === "article" && k.intent === "informational") return { verdict: "keep", reason: null, priority: k.priority ?? "low", why: `Google shows guides${from}: a blog post that links to the service page.` };
   const priority = k.priority ?? priorityFor(k.intent);
@@ -210,7 +283,17 @@ const pathOf = (u: string) => { try { return new URL(u).pathname.replace(/\/+$/,
 const SAME_PAGE = /\b(suppliers?|manufacturers?|makers?|company|companies|providers?|dealers?|wholesalers?|wholesale|distributors?|exporters?|traders?|vendors?|near me|nearby|online|buy|shop|store|services?|agency|agencies)\b/g;
 export function coreOf(keyword: string) {
   return normKw(keyword).replace(/\b(prices?|costs?|rates?|charges|pricing|quotes?)\b/g, "#price").replace(/\b(best|top|leading)\b/g, "#best")
-    .replace(SAME_PAGE, " ").split(" ").filter(Boolean).map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w)).sort().join(" ");
+    .replace(SAME_PAGE, " ").split(" ").filter(Boolean).map(singular).sort().join(" ");
+}
+const FILLER = new Set("of for in the a an".split(" "));
+/** The same words in any order: "paper water bottle", "water paper bottle" and "paper bottle for water" are one search. */
+export const variantKey = (keyword: string) => normKw(keyword).split(" ").filter((w) => w && !FILLER.has(w)).map(singular).sort().join(" ");
+type Variant = { id: string; keyword: string; searches: number | null; impressions: number; verdict: string; pageId: string | null };
+/** Near-duplicates as one group, led by the most searched. Only keywords with the same verdict and page share a group, so no decision is hidden. */
+export function groupVariants<T extends Variant>(rows: T[]): { head: T; others: T[] }[] {
+  const m = new Map<string, T[]>();
+  for (const r of rows) { const k = `${variantKey(r.keyword)}|${r.verdict}|${r.pageId ?? ""}`; m.set(k, [...(m.get(k) ?? []), r]); }
+  return [...m.values()].map((g) => { const [head, ...others] = [...g].sort((a, b) => (b.searches ?? 0) - (a.searches ?? 0) || b.impressions - a.impressions || a.keyword.length - b.keyword.length || a.keyword.localeCompare(b.keyword)); return { head, others }; });
 }
 export function clusterKeywords(rows: ClusterInput[]): Cluster[] {
   const parent = new Map(rows.map((r) => [r.id, r.id]));
@@ -223,7 +306,7 @@ export function clusterKeywords(rows: ClusterInput[]): Cluster[] {
   }
   for (const g of [...byName.values(), ...byPage.values()]) for (const r of g.slice(1)) join(g[0].id, r.id);
   const free = rows.filter((r) => !r.cluster);
-  for (let i = 0; i < free.length; i++) for (let j = i + 1; j < free.length; j++) if (free[i].intent === free[j].intent && (sameSearch(free[i].keyword, free[j].keyword) || coreOf(free[i].keyword) === coreOf(free[j].keyword))) join(free[i].id, free[j].id);
+  for (let i = 0; i < free.length; i++) for (let j = i + 1; j < free.length; j++) if (free[i].intent === free[j].intent && (sameSearch(free[i].keyword, free[j].keyword) || coreOf(free[i].keyword) === coreOf(free[j].keyword) || variantKey(free[i].keyword) === variantKey(free[j].keyword))) join(free[i].id, free[j].id);
   const groups = new Map<string, ClusterInput[]>();
   for (const r of rows) { const k = find(r.id); groups.set(k, [...(groups.get(k) ?? []), r]); }
   const score = (r: ClusterInput) => (r.searches ?? 0) * 10 + r.impressions;
