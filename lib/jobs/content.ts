@@ -19,6 +19,8 @@ export const MAX_OPEN_IDEAS = 15;
 import { seoChecks, SEO_RULES, LEGACY_SEO_PROMPT } from "../opportunity-rules";
 import { siteCtrCurve, benchmarkCtr } from "../ctr-benchmark";
 import { clientBrandTerms, isBranded } from "../seo-insights-math";
+import { frozenPages } from "../seo-safe";
+import { pageKeyOf } from "../seo-safe-rules";
 import { targetKeywords } from "../target-keywords";
 import { targetsFirst, targetLevel, pageLevel, targetsBrief } from "../target-keywords-math";
 export {expectedCtr} from "../opportunity-rules";
@@ -58,7 +60,9 @@ export async function generateContentIdeas(clientId: string, opts: { weekly?: bo
   if (!plan.run) return 0;
   const anomaly = await clientImpressionAnomaly(c.id).catch(() => null);
   const { ctrFixes: allCtr, striking: allStriking, declining: allDeclining, curve, targets } = await seoOpportunities(c.id);
-  const rawCtr = plan.ctr ? allCtr : [], striking = plan.articles ? allStriking : [], declining = plan.refresh ? allDeclining : [];
+  // Pages changed in the last four weeks wait until their result can be read.
+  const frozen = await frozenPages(c.id), open = (p: { page: string }) => !frozen.has(pageKeyOf(p.page));
+  const rawCtr = plan.ctr ? allCtr.filter(open) : [], striking = plan.articles ? allStriking : [], declining = plan.refresh ? allDeclining.filter(open) : [];
   // Pages whose title/description work is already done are not suggested again.
   const completed = await completedCtrPages(c.id);
   const ctrFixes = anomaly?.spike ? [] : rawCtr.filter((p) => !completed.has(pageKey(p.page))); // CTR is unreliable while impressions are inflated

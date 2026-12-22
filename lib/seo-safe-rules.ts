@@ -125,6 +125,16 @@ export function releaseWindows(changedOn: string) {
 }
 export type FreezeRow = { changedOn: string; freezeUntil: string; endedAt: Date | string | null };
 export const isFrozen = (r: FreezeRow, today: string) => !r.endedAt && r.freezeUntil >= today;
+/** Site problems whose fix would rewrite a frozen part of the page. A missing title or description is always worth fixing. */
+const FROZEN_ISSUES = new Set(["title_long", "title_short", "duplicate_title", "meta_long", "duplicate_meta", "missing_h1", "multiple_h1"]);
+export const issueWaits = (kind: string) => FROZEN_ISSUES.has(kind);
+/** Looks a page up among the frozen ones, given a full address or only its path. */
+export function frozenLookup(frozen: { url: string; freezeUntil: string }[]) {
+  const pathOf = (u: string) => { try { return decodeURIComponent(new URL(u, "https://x.invalid").pathname).replace(/\/+$/, "").toLowerCase() || "/"; } catch { return u; } };
+  const byKey = new Map(frozen.map((f) => [pageKeyOf(f.url), f.freezeUntil]));
+  const byPath = new Map(frozen.filter((f) => !f.url.includes("?")).map((f) => [pathOf(f.url), f.freezeUntil]));
+  return (page: string | null | undefined): string | null => !page ? null : (/^https?:/i.test(page) ? byKey.get(pageKeyOf(page)) : byPath.get(pathOf(page))) ?? null;
+}
 /** Why this edit has to wait, or null when it may go ahead. */
 export function freezeBlock(r: FreezeRow | null | undefined, field: string, before: string, today: string): string | null {
   if (!r || !isFrozen(r, today) || !FREEZE_FIELDS.includes(field)) return null;

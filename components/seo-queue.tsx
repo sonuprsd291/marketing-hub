@@ -21,7 +21,7 @@ export async function SeoQueuePage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
   const list = client ? [client] : (await db.select().from(clients).where(eq(clients.active, true))).filter((c) => channelOffered(servicesOf(c), "seo"));
-  const [{ items, onTheWay }, inbox] = await Promise.all([seoQueue(list), inboxCounts(list.map((c) => c.id))]);
+  const [{ items, onTheWay, frozen }, inbox] = await Promise.all([seoQueue(list), inboxCounts(list.map((c) => c.id))]);
   const kind = (one(sp.kind) ?? "") as QueueKind | "";
   const shown = kind && QUEUE_TABS.includes(kind) ? items.filter((i) => i.kind === kind) : items;
   const all = one(sp.all) === "1";
@@ -45,6 +45,11 @@ export async function SeoQueuePage({ searchParams }: { searchParams: SP }) {
     </div>
     {waiting > 0 && <div className="queue-banner">You have {waiting} drafted change{waiting === 1 ? "" : "s"} waiting. Approving them first gets results sooner. <Link href="/inbox?tab=website" className="font-semibold underline">Review now</Link></div>}
     {noGsc && <div className="queue-banner is-setup">Search Console isn&apos;t connected, so only site problems and articles can be listed. {client && <Link href={`/clients/${client.id}/edit#channels`} className="font-semibold underline">Connect it in Client setup</Link>}</div>}
+    {frozen.length > 0 && (client
+      ? <details className="mb-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm"><summary className="cursor-pointer">{frozen.length} page{frozen.length === 1 ? "" : "s"} left out: changed in the last four weeks, so leave {frozen.length === 1 ? "it" : "them"} alone until the result can be read</summary>
+        <ul className="mt-2 space-y-1">{frozen.map((f) => <li key={f.url} className="flex flex-wrap justify-between gap-2"><span className="break-all">{pagePath(f.url)}</span><span className="text-xs text-slate-500">until {new Date(`${f.freezeUntil}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}</span></li>)}</ul>
+        <p className="mt-2 text-xs text-slate-500">Broken pages, missing titles and other faults on these pages are still listed. <Link href={`/seo/review?client=${client.id}`} className="link">End a freeze early in the Keyword Review</Link></p></details>
+      : <p className="mb-4 text-sm text-slate-500">{frozen.length} page{frozen.length === 1 ? " is" : "s are"} left out: changed in the last four weeks. Choose a client to see which.</p>)}
     <nav className="queue-filters" aria-label="Filter the to-do list">
       <Link href={href("")} aria-current={!kind ? "page" : undefined}>All <span>{items.length}</span></Link>
       {QUEUE_TABS.filter((k) => counts[k]).map((k) => <Link key={k} href={href(k)} aria-current={kind === k ? "page" : undefined}>{KIND_LABEL[k]} <span>{counts[k]}</span></Link>)}

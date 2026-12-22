@@ -2,6 +2,7 @@ import Link from "@/components/client-link";
 import { MoveArrow } from "./move-arrow";
 import { ChooseClient } from "@/components/choose-client";
 import { findClient, selectedClientId, one, type SP } from "@/lib/queries";
+import { pausedKeywords } from "@/lib/tracked-keywords";
 import { rankTable, suggestKeywords, rankExtras, MAX_KEYWORDS, type RankExtra } from "@/lib/rank-tracker";
 import { ctrCheck, toBeat, RANK_WINDOW_DAYS, type CtrCheck } from "@/lib/rank-insight-math";
 import { serpMix, intentCheck, directoryShare } from "@/lib/serp-mix-rules";
@@ -30,7 +31,7 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const c = await findClient(await selectedClientId(sp));
   if (!c) return <><PageHeader title="Rankings" description="Daily Google position for the keywords each client cares about." /><ChooseClient path="/seo/rankings" why="Keyword positions are tracked for one client at a time." /></>;
-  const [rows, ideas, user, cfg] = await Promise.all([rankTable(c.id), suggestKeywords(c.id), requireUser(), getKeywordDataConfig()]);
+  const [rows, ideas, user, cfg, paused] = await Promise.all([rankTable(c.id), suggestKeywords(c.id), requireUser(), getKeywordDataConfig(), pausedKeywords(c.id)]);
   const [vol, live, spent, history, extras] = await Promise.all([volumesFor(c.id, [...rows.map((r) => r.keyword), ...ideas.map((k) => k.keyword)]), livePositions(rows.map((r) => r.id)), spentThisMonth(), liveHistory(rows.map((r) => r.id), daysAgo(95)), rankExtras(c, rows)]);
   const ctrFrom = daysAgo(RANK_WINDOW_DAYS + 2);
   const ctrs = new Map(rows.map((r) => [r.id, ctrCheck(r.points, ctrFrom)]));
@@ -104,6 +105,8 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
     <PageHeader title="Rankings" description={`${c.name} · daily Google positions for the keywords you track`}
       actions={<span className="inline-flex flex-wrap gap-2">{c.gscSiteUrl && rows.length > 0 && <form action={refreshRanks}>{id}<SubmitButton className="btn" pendingText="Updating…">↻ Update positions</SubmitButton></form>}<OpenPanel target="add-keywords" className="btn btn-primary">+ Add keywords</OpenPanel></span>} />
     <Flash sp={sp} />
+    {paused.length > 0 && <details className="mb-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm"><summary className="cursor-pointer">{count(paused.length, "excluded keyword")} not tracked</summary>
+      <p className="mt-2 text-slate-600">{paused.join(", ")}</p><p className="mt-2 text-xs text-slate-500">Excluded in the keyword sheet. Past positions are kept: set a keyword to Keep and tracking carries on. <Link href={`/seo/sheet?client=${c.id}&view=excluded`} className="link">Open the excluded list</Link></p></details>}
     {!c.gscSiteUrl && <div role="note" className="setup-notice"><span><strong>Search Console isn&apos;t connected</strong> for {c.name}, so positions can&apos;t be read.</span><Link href={`/clients/${c.id}/edit#channels`}>Connect it</Link></div>}
 
     {groups.length > 0 && (focus || group || layout === "list") && <Card title="Keyword groups" padded={false} className="mb-6" actions={group ? <Link href={href({}, "")} className="text-sm text-blue-700">Show all keywords</Link> : undefined}>

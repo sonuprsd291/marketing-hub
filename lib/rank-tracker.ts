@@ -3,6 +3,7 @@ import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db, clients, rankKeywords, rankHistory, keywordStats, alerts, gscFacts, serpResults, type Client } from "./db";
 import { gscQuery } from "./integrations/google";
 import { daysAgo, today } from "./dates";
+import { trackedNow } from "./tracked-keywords";
 import { liveHistory } from "./keyword-data";
 import { liveDrop } from "./keyword-data-math";
 import { dailyRanks, keywordRegexes, normKeyword, summarise, isBigDrop, bucketOf, type RankPoint, type RankSummary, type GroupedKeyword } from "./rank-math";
@@ -14,7 +15,7 @@ export const MAX_KEYWORDS = 500;
 /** Pulls daily Google positions for this client's tracked keywords from Search Console and stores them. */
 export async function syncRanks(c: Pick<Client, "id" | "gscSiteUrl">, days = 10, only?: string[]) {
   if (!c.gscSiteUrl) return null;
-  const list = only ?? (await db.select({ keyword: rankKeywords.keyword }).from(rankKeywords).where(eq(rankKeywords.clientId, c.id))).map((k) => k.keyword);
+  const list = only ?? (await db.select({ keyword: rankKeywords.keyword }).from(rankKeywords).where(and(eq(rankKeywords.clientId, c.id), trackedNow))).map((k) => k.keyword);
   if (!list.length) return "0 keywords";
   const ids = new Map((await db.select().from(rankKeywords).where(and(eq(rankKeywords.clientId, c.id), inArray(rankKeywords.keyword, list)))).map((k) => [k.keyword, k.id]));
   const range = { startDate: daysAgo(days + 2), endDate: daysAgo(2) };
@@ -42,7 +43,9 @@ export async function addKeywords(c: Client, items: GroupedKeyword[], main = fal
   const existing = new Map((await db.select({ id: rankKeywords.id, keyword: rankKeywords.keyword, groupName: rankKeywords.groupName }).from(rankKeywords).where(eq(rankKeywords.clientId, c.id))).map((k) => [k.keyword, k]));
   const moves = items.filter((i) => i.group && existing.has(i.keyword) && existing.get(i.keyword)!.groupName !== i.group);
   for (const g of new Set(moves.map((m) => m.group!))) await setKeywordGroup(c.id, moves.filter((m) => m.group === g).map((m) => existing.get(m.keyword)!.id), g);
-  const fresh = items.filter((i) => !existing.has(i.keyword)).slice(0, Math.max(0, MAX_KEYWORDS - existing.size));
+  // Excluded keywords are paused, so they don't use up the limit.
+  const used = await db.$count(rankKeywords, and(eq(rankKeywords.clientId, c.id), trackedNow));
+  const fresh = items.filter((i) => !existing.has(i.keyword)).slice(0, Math.max(0, MAX_KEYWORDS - used));
   const rows = fresh.length ? await db.insert(rankKeywords).values(fresh.map((i) => ({ clientId: c.id, keyword: i.keyword, groupName: i.group, main }))).onConflictDoNothing().returning() : [];
   // Ticking "main" when adding also promotes keywords that were already tracked.
   if (main) { const again = items.filter((i) => existing.has(i.keyword)).map((i) => existing.get(i.keyword)!.id); if (again.length) await db.update(rankKeywords).set({ main: true }).where(and(eq(rankKeywords.clientId, c.id), inArray(rankKeywords.id, again))); }
@@ -73,9 +76,9 @@ export const removeKeywords = async (clientId: string, ids: string[]) => ids.len
 
 export type TrackedKeyword = { id: string; keyword: string; group: string | null; main: boolean; target: string | null; createdAt: Date } & RankSummary;
 
-/** Every tracked keyword with its current position, change and 90-day history. */
+/** Every tracked keyword (excluded ones are paused and left out) with its current position, change and 90-day history. */
 export async function rankTable(clientId: string): Promise<TrackedKeyword[]> {
-  const kws = await db.select().from(rankKeywords).where(eq(rankKeywords.clientId, clientId)).orderBy(asc(rankKeywords.keyword));
+  const kws = await db.select().from(rankKeywords).where(and(eq(rankKeywords.clientId, clientId), trackedNow)).orderBy(asc(rankKeywords.keyword));
   if (!kws.length) return [];
   const hist = await db.select().from(rankHistory).where(and(inArray(rankHistory.keywordId, kws.map((k) => k.id)), gte(rankHistory.date, daysAgo(95)))).orderBy(asc(rankHistory.date));
   const by = new Map<string, RankPoint[]>();

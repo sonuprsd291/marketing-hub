@@ -1,4 +1,5 @@
 import "server-only";
+import { trackedNow } from "./tracked-keywords";
 import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { db, clients, rankKeywords, rankHistory, keywordStats, keywordVolumes, serpRanks, serpResults, apiSpend, settings, type Client } from "./db";
 import { serpDomains } from "./seo-insights-math";
@@ -152,7 +153,7 @@ export async function postSerpChecks(c: Pick<Client, "id" | "website" | "serpTra
   const day = today();
   const posted = oneOff ? null : await db.query.settings.findFirst({ where: eq(settings.key, postedKey(c.id)) });
   if (posted?.value === day && !o.force) return "live positions already requested today";
-  const all = await db.select({ id: rankKeywords.id, keyword: rankKeywords.keyword, main: rankKeywords.main }).from(rankKeywords).where(and(eq(rankKeywords.clientId, c.id), oneOff ? inArray(rankKeywords.id, o.only!.length ? o.only! : ["00000000-0000-0000-0000-000000000000"]) : undefined));
+  const all = await db.select({ id: rankKeywords.id, keyword: rankKeywords.keyword, main: rankKeywords.main }).from(rankKeywords).where(and(eq(rankKeywords.clientId, c.id), oneOff ? inArray(rankKeywords.id, o.only!.length ? o.only! : ["00000000-0000-0000-0000-000000000000"]) : trackedNow));
   if (!all.length) return "0 keywords";
   // Daily runs check main keywords every day and the rest on a slower cycle (or when Search Console shows a move).
   // ("Check now" with force, and one-off checks, check every keyword asked for.)

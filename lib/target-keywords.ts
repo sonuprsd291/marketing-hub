@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, gte, inArray, lte, sql } from "drizzle-orm";
 import { db, rankKeywords, rankHistory, serpRanks } from "./db";
+import { trackedNow } from "./tracked-keywords";
 import { targetReportRows, targetStatus, type TargetKeyword, type TargetReportRow } from "./target-keywords-math";
 
 /**
@@ -10,7 +11,7 @@ import { targetReportRows, targetStatus, type TargetKeyword, type TargetReportRo
 export async function targetKeywordsFor(clientIds: string[]): Promise<Map<string, TargetKeyword[]>> {
   const out = new Map<string, TargetKeyword[]>();
   if (!clientIds.length) return out;
-  const kws = await db.select().from(rankKeywords).where(inArray(rankKeywords.clientId, clientIds)).orderBy(asc(rankKeywords.keyword));
+  const kws = await db.select().from(rankKeywords).where(and(inArray(rankKeywords.clientId, clientIds), trackedNow)).orderBy(asc(rankKeywords.keyword));
   if (!kws.length) return out;
   const ids = kws.map((k) => k.id), since = sql`current_date - 30`;
   const [live, gsc] = await Promise.all([
@@ -43,7 +44,7 @@ export const mainKeywordCount = async (clientId: string) => (await db.select({ i
 
 /** Target keyword positions (Search Console, impression-weighted) for a report period vs the one before. Empty when nothing is tracked. */
 export async function reportTargets(clientId: string, cur: { start: string; end: string }, prev: { start: string; end: string }): Promise<TargetReportRow[]> {
-  const kws = await db.select().from(rankKeywords).where(sql`${rankKeywords.clientId} = ${clientId}`);
+  const kws = await db.select().from(rankKeywords).where(and(sql`${rankKeywords.clientId} = ${clientId}`, trackedNow));
   if (!kws.length) return [];
   const from = prev.start < cur.start ? prev.start : cur.start, to = prev.end > cur.end ? prev.end : cur.end;
   const rows = await db.select({ id: rankHistory.keywordId, date: rankHistory.date, position: rankHistory.position, impressions: rankHistory.impressions }).from(rankHistory)

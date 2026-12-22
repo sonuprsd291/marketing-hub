@@ -13,7 +13,7 @@ test("a new client starts at step 1; nothing counts as done with no data", () =>
   const st = stepStates(empty, {});
   assert.equal(currentStep(st).step.key, "research");
   assert.equal(st.find((s) => s.step.key === "research").done, 0);
-  assert.equal(st.find((s) => s.step.key === "indexing").items.find((i) => i.key === "no_404").done, true, "no mapped 404s is true from the start");
+  assert.equal(st.find((s) => s.step.key === "indexing").items.find((i) => i.key === "no_404").done, false, "no pages checked yet");
 });
 
 test("the Hub ticks what it can see; a person ticks the rest", () => {
@@ -24,6 +24,9 @@ test("the Hub ticks what it can see; a person ticks the rest", () => {
   assert.deepEqual(autoCheck("research", "sources", { ...f, sources: 2 }), [false, "2 sources used"]);
   assert.deepEqual(autoCheck("filter", "serp", f), [false, "2 High and Medium keywords to check on Google, 3 known"]);
   assert.equal(autoCheck("filter", "serp", { ...f, googleDue: 0 })[0], true);
+  assert.deepEqual(autoCheck("filter", "serp", { ...f, googleDue: 0, googleDone: 0 }), [false, "No Google results on record yet"], "no data never ticks the step");
+  assert.equal(autoCheck("filter", "excluded", empty)[0], false, "an empty sheet has nothing done");
+  assert.equal(autoCheck("indexing", "no_404", { ...empty, mapped404: 0 })[0], false, "no pages checked is not a pass");
   assert.equal(autoCheck("filter", "serp", empty)[0], false, "no keywords yet is not done");
   const health = stepStates(f, { "health.files": { at: "2026-12-21T00:00:00Z", by: "Sonu" } }).find((s) => s.step.key === "health");
   assert.equal(health.items.find((i) => i.key === "files").done, true);

@@ -107,3 +107,27 @@ test("the SEO idea tab is gone; ideas that fit no tool show under All", async ()
   assert.equal(ideaArea({ type: "channel_opportunity", tool: null }), "other");
   assert.equal(ideaArea({ type: "gmb_draft" }), null);
 });
+
+test("pages changed in the last four weeks are left out of every kind of page work", () => {
+  const frozen = [{ url: "https://www.shop.in/Cups/", freezeUntil: "2027-01-10" }];
+  const weak = (p) => page(p, { impressions: 2000, ctr: 1, position: 3 });
+  const input = { ...base, frozen, pages: [weak("/cups"), page("/cups/", { clicks: 5, prevClicks: 80 }), weak("/lids")],
+    issues: [issue("a", "/cups", { kind: "title_long" }), issue("b", "/lids", { kind: "title_long" }), issue("c", "/cups", { kind: "multiple_h1" })],
+    ideas: [{ id: "r", type: "refresh", title: "Refresh /cups", brief: null, page: "/cups" }, { id: "l", type: "x", tool: "links", title: "Links to /cups", brief: null, page: "https://shop.in/cups" }],
+    targets: [{ keyword: "paper cups", main: true, page: "https://shop.in/cups", position: 9, impressions: 100, checked: true }] };
+  const q = buildQueue(input);
+  assert.ok(!q.some((i) => i.page && pagePath(i.page).toLowerCase() === "/cups"), "nothing on the frozen page");
+  assert.deepEqual(q.map((i) => i.key).sort(), ["problem:crawl|title_long", "title:/lids"]);
+  assert.equal(q.find((i) => i.kind === "problem").issueId, "b", "the frozen page is not counted in the group");
+  assert.ok(buildQueue({ ...input, frozen: [] }).some((i) => i.page && pagePath(i.page) === "/cups"), "listed again once the freeze ends");
+});
+
+test("a real fault on a frozen page is still listed", () => {
+  const q = buildQueue({ ...base, frozen: [{ url: "https://shop.in/cups", freezeUntil: "2027-01-10" }], issues: [issue("a", "/cups", { kind: "http_error", severity: "high" }), issue("b", "/cups", { kind: "missing_title", severity: "high" })] });
+  assert.deepEqual(q.map((i) => i.issueId).sort(), ["a", "b"]);
+});
+
+test("a frozen address with a query never freezes the page without it", () => {
+  const weak = page("/", { impressions: 2000, ctr: 1, position: 3 });
+  assert.equal(buildQueue({ ...base, pages: [weak], frozen: [{ url: "https://shop.in/?p=12", freezeUntil: "2027-01-10" }] }).length, 1);
+});

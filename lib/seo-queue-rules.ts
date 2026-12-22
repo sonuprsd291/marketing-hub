@@ -4,6 +4,7 @@
  */
 import { seoChecks } from "./opportunity-rules";
 import { benchmarkCtr, type CtrCurve } from "./ctr-benchmark";
+import { frozenLookup, issueWaits } from "./seo-safe-rules";
 import { pageLevel, targetWeight, TARGET_LABEL, type TargetKeyword, type TargetLevel } from "./target-keywords-math";
 
 export type PageStat = { page: string; clicks: number; impressions: number; ctr: number; position: number; prevClicks: number };
@@ -68,6 +69,8 @@ const SEVERITY_SHARE: Record<string, number> = { high: 0.15, medium: 0.05, low: 
 export function buildQueue(input: {
   clientId: string; pages: PageStat[]; issues: QueueIssue[]; ideas: QueueIdea[]; busy: Busy[];
   notIndexed: number; articlesThisWeek: number; searchConsole: boolean;
+  /** Pages changed in the last four weeks: nothing that would rewrite them is listed until their result can be read. */
+  frozen?: { url: string; freezeUntil: string }[];
   /** This site's non-brand CTR by position; the generic curve is used without it. */
   ctrCurve?: CtrCurve | null;
   /** Tracked keywords (targets) with their Search Console numbers when known. */
@@ -78,6 +81,7 @@ export function buildQueue(input: {
   const isBusy = (page: string | null, area: Busy["area"]) => busy.has(`${pagePath(page)}|${area}`);
   const stat = new Map(input.pages.map((p) => [pagePath(p.page), p]));
   const clicksOf = (url: string) => stat.get(pagePath(url))?.clicks ?? 0;
+  const waits = frozenLookup(input.frozen ?? []);
   const items: QueueItem[] = [];
   const taken = new Set<string>(); // page|area already in the list
   const q = (path: string) => `${path}${path.includes("?") ? "&" : "?"}client=${clientId}`;
@@ -85,7 +89,7 @@ export function buildQueue(input: {
 
   // 1. Site problems: one item per problem type; pages with the most clicks count most.
   const groups = new Map<string, QueueIssue[]>();
-  for (const i of input.issues) { const k = `${i.source}|${i.kind}`; groups.set(k, [...(groups.get(k) ?? []), i]); }
+  for (const i of input.issues) { if (issueWaits(i.kind) && waits(i.url)) continue; const k = `${i.source}|${i.kind}`; groups.set(k, [...(groups.get(k) ?? []), i]); }
   for (const [k, list] of groups) {
     const sev = list.some((i) => i.severity === "high") ? "high" : list.some((i) => i.severity === "medium") ? "medium" : "low";
     const gain = list.reduce((n, i) => n + Math.max(SEVERITY_FLOOR[i.severity] ?? 1, clicksOf(i.url) * (SEVERITY_SHARE[i.severity] ?? 0.01)), 0);
@@ -107,7 +111,7 @@ export function buildQueue(input: {
   // 2. Weak titles: seen in Google but rarely clicked for their position.
   const ideaFor = (page: string | null, area: IdeaArea) => input.ideas.find((i) => ideaArea(i) === area && i.page && pagePath(i.page) === pagePath(page));
   for (const p of input.pages) {
-    if (!seoChecks.ctr(p, input.ctrCurve) || isBusy(p.page, "title") || taken.has(`${pagePath(p.page)}|title`)) continue;
+    if (waits(p.page) || !seoChecks.ctr(p, input.ctrCurve) || isBusy(p.page, "title") || taken.has(`${pagePath(p.page)}|title`)) continue;
     const exp = benchmarkCtr(p.position, input.ctrCurve), gain = (p.impressions * Math.max(0, exp - p.ctr)) / 100;
     const idea = ideaFor(p.page, "title");
     taken.add(`${pagePath(p.page)}|title`);
@@ -123,7 +127,7 @@ export function buildQueue(input: {
 
   // 3. Pages to improve: losing clicks, or close to page one.
   for (const p of input.pages) {
-    if (isBusy(p.page, "content") || taken.has(`${pagePath(p.page)}|content`)) continue;
+    if (waits(p.page) || isBusy(p.page, "content") || taken.has(`${pagePath(p.page)}|content`)) continue;
     const falling = seoChecks.declining(p), near = !falling && p.position >= 8 && p.position <= 20 && p.impressions >= 200;
     if (!falling && !near) continue;
     const gain = falling ? p.prevClicks - p.clicks : p.impressions * 0.04;
@@ -148,7 +152,7 @@ export function buildQueue(input: {
             : { label: "Search ideas", href: q("/seo/opportunities") };
   for (const idea of input.ideas) {
     const area = ideaArea(idea);
-    if (!area || (needsPage(area, idea.tool) && !idea.page)) continue;
+    if (!area || waits(idea.page) || (needsPage(area, idea.tool) && !idea.page)) continue;
     const page = idea.page, spot = area === "title" || area === "content" || area === "problem" ? area : null;
     if (spot && page && (taken.has(`${pagePath(page)}|${spot}`) || isBusy(page, spot))) continue;
     if (spot && page && idea.tool !== "links") taken.add(`${pagePath(page)}|${spot}`);
@@ -194,7 +198,7 @@ export function buildQueue(input: {
     }
     for (const t of targets) {
       const pos = t.position ?? null;
-      if (pos !== null && pos <= 3) continue;
+      if ((pos !== null && pos <= 3) || waits(t.page)) continue;
       if (t.page && items.some((i) => i.page && pagePath(i.page) === pagePath(t.page) && i.kind !== "problem")) continue;
       const level = t.main ? "main" : "tracked";
       // Only say "not ranking" when it was checked; with no data yet, say so instead of guessing.
