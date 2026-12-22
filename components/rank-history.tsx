@@ -34,10 +34,13 @@ function Pos({ p, depth }: { p: DayPos | undefined; depth: number }) {
   if (p.position === null) return <span className="text-xs text-slate-400" title={`Not in the top ${depth}`}>{depth}+</span>;
   return <span className={`rank-pos rank-${bucketOf(p.position)}`} title={p.page ? `Ranking page: ${path(p.page)}` : undefined}>{p.position}</span>;
 }
-/** Marks a day when a different page ranked than the day before. */
-function Switched({ p, older }: { p: DayPos | undefined; older: DayPos | undefined }) {
-  if (!p?.page || !older?.page || samePage(p.page, older.page)) return null;
-  return <span className="ml-1 text-[11px] font-semibold text-amber-700" title={`Different page ranked: ${path(older.page)} → ${path(p.page)}`}>⇄</span>;
+/** One day in the history grid: just the rounded position; the exact figure, the move and the page are in the hover text. */
+function DayCell({ p, older, depth }: { p: DayPos | undefined; older: DayPos | undefined; depth: number }) {
+  if (!p) return <span className="sr-only">No data</span>;
+  if (p.position === null) return <span className="text-xs text-slate-400" title={`Not in the top ${depth}`}>{depth}+</span>;
+  const n = placesMoved(pos(older), pos(p)), switched = Boolean(p.page && older?.page && !samePage(p.page, older.page));
+  const tip = [`Position ${p.position}`, n !== null && Math.abs(n) >= 0.5 ? `${n > 0 ? "up" : "down"} ${Math.abs(n)} since the day before` : "", p.page ? (switched ? `Page changed: ${path(older!.page!)} → ${path(p.page)}` : `Page: ${path(p.page)}`) : ""].filter(Boolean).join(" · ");
+  return <span className={`rank-pos rank-${bucketOf(p.position)}${switched ? " rank-switched" : ""}`} title={tip}>{Math.round(p.position)}</span>;
 }
 const PageLink = ({ url }: { url: string | null | undefined }) => (url ? <a href={url} target="_blank" rel="noreferrer" className="link" title={url}>{path(url)}</a> : <span className="text-slate-400">—</span>);
 function Moved({ n }: { n: number | null }) {
@@ -64,14 +67,14 @@ export function historyCols({ rows, live, src, end, days }: Pick<Props, "rows" |
   const day = (ids: string[], d: string) => ids.map((id) => pos(at(id, d)));
   return {
     head: dates.map((d) => <th key={d} className="rank-daycol"><span className="block">{fmtDate(d)}</span><span className="block font-normal">{fmtDay(d)}</span></th>),
-    cells: (id) => dates.map((d, i) => { const p = at(id, d), older = dates[i + 1] ? at(id, dates[i + 1]) : undefined; return <td key={d} className="rank-daycol"><Pos p={p} depth={depth} /><Moved n={placesMoved(pos(older), pos(p))} /><Switched p={p} older={older} /></td>; }),
-    groupCells: (ids) => dates.map((d) => { const xs = day(ids, d).filter(ranked); return <td key={d} className="rank-daycol"><AvgPos a={avgOf(xs)} title={`Average position that day · ${xs.length} of ${ids.length} keywords ranked`} /></td>; }),
+    cells: (id) => dates.map((d, i) => { const p = at(id, d), older = dates[i + 1] ? at(id, dates[i + 1]) : undefined; return <td key={d} className="rank-daycol rank-grid"><DayCell p={p} older={older} depth={depth} /></td>; }),
+    groupCells: (ids) => dates.map((d) => { const xs = day(ids, d).filter(ranked), a = avgOf(xs); return <td key={d} className="rank-daycol rank-grid"><span className={`rank-pos rank-${bucketOf(a)}`} title={`Average position that day: ${a ?? "—"} · ${xs.length} of ${ids.length} keywords ranked`}>{a === null ? "—" : Math.round(a)}</span></td>; }),
     foot: (ids, lead) => <tfoot>
       <tr><th colSpan={lead - 1} title="Average of keywords with a position that day">Average position</th><th />{dates.map((d) => <th key={d} className="rank-daycol">{avgOf(day(ids, d).filter(ranked)) ?? "—"}</th>)}</tr>
       <tr><th colSpan={lead - 1}>In top 10</th><th />{dates.map((d) => <th key={d} className="rank-daycol">{day(ids, d).filter((x) => ranked(x) && x <= 10).length}</th>)}</tr>
       <tr><th colSpan={lead - 1} title="Share of the clicks these keywords would get if all were #1 (estimate from typical click rates)">Visibility</th><th />{dates.map((d) => <th key={d} className="rank-daycol">{visibility(day(ids, d))}%</th>)}</tr>
     </tfoot>,
-    note: <>{SRC_LABEL[src]}. <MoveArrow dir="up" /><MoveArrow dir="down" /> = places moved since the day before. ⇄ = a different page ranked than the day before (hover a position to see the page). · = no data that day{src === "gsc" ? " (the site did not show for that search, or nobody searched it)" : ""}. {src === "live" ? `${depth}+ = not in the top ${depth} results read.` : "Search Console positions are a daily average and can move a little from day to day."} Group rows show the group’s average position that day.</>,
+    note: <>{SRC_LABEL[src]}. Positions are rounded; hover one for the exact figure, the move since the day before and the ranking page. A dotted underline = a different page ranked than the day before. Blank = no data that day{src === "gsc" ? " (the site did not show for that search, or nobody searched it)" : ""}. {src === "live" ? `${depth}+ = not in the top ${depth} results read.` : "Search Console positions are a daily average and can move a little from day to day."} Group rows show the group’s average position that day.</>,
   };
 }
 
