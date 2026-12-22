@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { OutArrow } from "./move-arrow";
 import Link from "@/components/client-link";
 import { ChooseClient } from "@/components/choose-client";
@@ -327,7 +328,7 @@ export async function SopReview({ searchParams }: { searchParams: SP }) {
             const ks = kwOf(p), sup = ks.filter((k) => k.keyword !== p.primaryKeyword), rv = reviewVerdict(p.action as PageAction);
             const vol = ks.reduce((s, k) => s + (k.searches ?? 0), 0), prim = ks.find((k) => k.keyword === p.primaryKeyword);
             const fz = frozen(p), have = already(p), risk = merging.includes(p) ? risks.get(pageKeyOf(p.url!)) : null;
-            return <tr key={p.id} id={`p-${p.id}`}>
+            return <Fragment key={p.id}><tr id={`p-${p.id}`}>
               <td className="text-xs">{p.pillar}<span className="block text-slate-400">{p.cluster}</span></td>
               <td className="max-w-[220px]">{p.url ? <a href={p.url} target="_blank" rel="noreferrer" className="link break-all text-xs">{short(p.url)}</a> : <Badge tone="amber">New page</Badge>}
                 {have && <form action={A.adoptExisting} className="mt-1 text-[11px] text-amber-800"><Hidden c={c} back={back} /><input type="hidden" name="id" value={p.id} /><input type="hidden" name="existing" value={have.url} />{have.how === "match" ? "Already on the site: " : "Check first: "}<a href={have.url} target="_blank" rel="noreferrer" className="link break-all">{short(have.url)}</a> <button className="block text-blue-700 hover:underline">Use this page</button></form>}
@@ -336,23 +337,14 @@ export async function SopReview({ searchParams }: { searchParams: SP }) {
               <td className="text-xs">{SOP_INTENT_LABEL[p.intent as SopIntent]}</td>
               <td className="max-w-[260px] text-xs text-slate-600">{sup.slice(0, 5).map((k) => k.keyword).join(", ")}{sup.length > 5 ? ` +${sup.length - 5}` : ""}</td>
               <td className="text-right tabular-nums">{num(vol)}</td>
-              <td>{fz ? <Badge tone="blue">Frozen until {niceDay(fz.freezeUntil)}</Badge> : <Badge tone={rv.tone}>{ACTION_LABEL[p.action as PageAction]}</Badge>}<span className="block max-w-[200px] text-[11px] text-slate-500">{fz ? `Changed ${niceDay(fz.changedOn)}. Leave it until its result can be read.` : p.note || rv.text}</span>
+              <td>{fz ? <Badge tone="blue">Frozen until {niceDay(fz.freezeUntil)}</Badge> : <Badge tone={rv.tone}>{ACTION_LABEL[p.action as PageAction]}</Badge>}<span className="block max-w-[200px] text-[11px] text-slate-500">{fz ? `Changed ${niceDay(fz.changedOn)}. Leave it until its result can be read.` : p.note || (rv.text === ACTION_LABEL[p.action as PageAction] ? "" : rv.text)}</span>
                 {!fz && p.action === "merge" && !p.mergeInto && <span className="mt-1 block max-w-[200px] text-[11px] text-red-700">Don’t redirect this page yet. Set which page it merges into and the Hub checks what would be lost.</span>}
                 {!fz && risk && risk.level !== "none" && <span className="mt-1 block max-w-[200px] text-[11px] text-red-700">{risk.text} Keep it and link it to {short(p.mergeInto)} instead.</span>}</td>
               <td className="text-xs">{PAGE_STATUS_LABEL[p.status as keyof typeof PAGE_STATUS_LABEL]}</td>
               <td className="whitespace-nowrap text-xs"><Link href={`/seo/briefs${q(c, { page: p.id })}`} className="link">Brief →</Link>
-                <details className="mt-1"><summary className="cursor-pointer text-blue-700">Edit</summary>
-                  <form action={A.savePage} className="mt-2 w-72 space-y-2"><Hidden c={c} back={back} hash={`p-${p.id}`} /><input type="hidden" name="id" value={p.id} />
-                    <input name="url" type="url" defaultValue={p.url ?? ""} placeholder="URL (empty = new page)" className={input} />
-                    <input name="primaryKeyword" defaultValue={p.primaryKeyword ?? ""} className={input} />
-                    <input name="pillar" defaultValue={p.pillar ?? ""} placeholder="Pillar" className={input} />
-                    <div className="flex gap-1"><select name="action" defaultValue={p.action} className={sel} title={ACTION_HELP[p.action as PageAction]}>{opts(ACTION_LABEL)}</select><select name="pageType" defaultValue={p.pageType} className={sel}>{opts(PAGE_TYPE_LABEL)}</select><select name="status" defaultValue={p.status} className={sel}>{opts(PAGE_STATUS_LABEL)}</select></div>
-                    <input name="mergeInto" defaultValue={p.mergeInto ?? ""} placeholder="Merge into (URL)" className={input} />
-                    <label className="flex items-start gap-1 text-[11px] text-slate-600"><input type="checkbox" name="acceptRisk" value="1" />Merge even if rankings are lost</label>
-                    <textarea name="note" rows={2} defaultValue={p.note ?? ""} placeholder="Note (why this action)" className={input} />
-                    <div className="flex gap-2"><SubmitButton className="btn-primary btn-sm">Save</SubmitButton><SubmitButton className="btn btn-sm" formAction={A.deletePage} confirm="Remove this page row? Its keywords become unmapped.">Remove</SubmitButton></div>
-                  </form></details></td>
-            </tr>;
+                <details key={p.updatedAt.toISOString()} className="kw-edit mt-1"><summary className="cursor-pointer text-blue-700" aria-label={`Edit ${p.primaryKeyword ?? short(p.url)}`}>Edit</summary></details></td>
+            </tr>
+            <tr className="kw-edit-row"><td colSpan={9}><EditPageForm key={p.updatedAt.toISOString()} c={c} back={back} p={p} /></td></tr></Fragment>;
           })}
         </Table>
       </Card> :
@@ -378,6 +370,22 @@ export async function SopReview({ searchParams }: { searchParams: SP }) {
         <select name="pageType" className={input} defaultValue="service">{opts(PAGE_TYPE_LABEL)}</select><select name="intent" className={input} defaultValue="commercial">{opts(SOP_INTENT_LABEL)}</select>
         <SubmitButton className="btn-primary btn-sm">Add page</SubmitButton></form></details>
   </>;
+}
+/** Edits one page of the review, in its own full-width row under the page (shown by .kw-edit in globals.css). */
+function EditPageForm({ c, back, p }: { c: Client; back: string; p: SeoPage }) {
+  const field = (label: string, el: React.ReactNode, cls = "") => <label className={`block ${cls}`}><span className="label">{label}</span>{el}</label>;
+  return <form action={A.savePage} className="kw-edit-form"><Hidden c={c} back={back} hash={`p-${p.id}`} /><input type="hidden" name="id" value={p.id} />
+    {field("Page address (empty = new page)", <input name="url" type="url" defaultValue={p.url ?? ""} placeholder="https://…" className={input} />, "is-wide")}
+    {field("Primary keyword", <input name="primaryKeyword" defaultValue={p.primaryKeyword ?? ""} className={input} />)}
+    {field("Pillar", <input name="pillar" defaultValue={p.pillar ?? ""} className={input} />)}
+    {field("Page type", <select name="pageType" defaultValue={p.pageType} className={input}>{opts(PAGE_TYPE_LABEL)}</select>)}
+    {field("Action", <select name="action" defaultValue={p.action} className={input} title={ACTION_HELP[p.action as PageAction]}>{opts(ACTION_LABEL)}</select>)}
+    {field("Status", <select name="status" defaultValue={p.status} className={input}>{opts(PAGE_STATUS_LABEL)}</select>)}
+    {field("Merge into (page address, only for Merge)", <input name="mergeInto" defaultValue={p.mergeInto ?? ""} placeholder="https://…" className={input} />)}
+    {field("Note (why this action)", <textarea name="note" rows={2} defaultValue={p.note ?? ""} className={input} />, "is-wide")}
+    <label className="is-wide flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" name="acceptRisk" value="1" />Merge even if rankings are lost</label>
+    <div className="is-wide flex gap-2"><SubmitButton className="btn-primary btn-sm">Save</SubmitButton><SubmitButton className="btn btn-sm" formAction={A.deletePage} confirm="Remove this page row? Its keywords become unmapped.">Remove</SubmitButton></div>
+  </form>;
 }
 /** Changed pages: frozen for four weeks, then before and after side by side. Work done outside the Hub is logged here. */
 function Releases({ c, w, back }: { c: Client; w: Workbook; back: string }) {
