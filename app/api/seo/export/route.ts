@@ -3,6 +3,7 @@ import { findClient } from "@/lib/queries";
 import { selectedRange } from "@/lib/date-range";
 import { seoInsights, competitorInsights } from "@/lib/seo-insights";
 import { exploreGsc, competingSearches, searchAppearances, storeStatus, volumeView } from "@/lib/gsc-store";
+import { protectMerges } from "@/lib/seo-safe";
 import { VOLUME_SOURCES } from "@/lib/keyword-volume-import";
 import { explorerParams, shiftDay, appearanceName, GSC_STORE } from "@/lib/gsc-store-math";
 import { toCsv, intentOf, isBranded, keywordMovers, topPages, cannibalization } from "@/lib/seo-insights-math";
@@ -82,7 +83,7 @@ export async function GET(req: Request) {
       } else if (type === "cannibalization") {
         head = ["Search term", "Action", "Why", "Total impressions", "Page", "Share of impressions %", "Position", "Clicks"];
         const ACTION = { fine: "No action", merge: "Merge", sharpen: "Sharpen" } as const;
-        rows = cannibalization(d.rows.pageQueries, { limit: 5000, brand: d.brand, prev: d.rows.prevPageQueries }).flatMap((c) => c.pages.map((p) => [c.query, ACTION[c.action], [...c.harm, c.reason].join(" "), c.impressions, p.page, Math.round(p.share * 100), p.position, p.clicks]));
+        rows = (await protectMerges(client.id, cannibalization(d.rows.pageQueries, { limit: 5000, brand: d.brand, prev: d.rows.prevPageQueries }))).flatMap((c) => c.pages.map((p) => [c.query, ACTION[c.action], [...c.harm, c.reason].join(" "), c.impressions, p.page, Math.round(p.share * 100), p.position, p.clicks]));
       } else {
         const list = keywordMovers(d.rows.queries, d.rows.prevQueries, { limit: 25000 })[type.slice(7) as "improved" | "declined" | "gained" | "lost"];
         head = ["Search term", "Position", "Previous position", "Change", "Clicks", "Previous clicks", "Impressions", "Previous impressions"];

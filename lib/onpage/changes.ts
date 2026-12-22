@@ -15,6 +15,7 @@ import { readTarball, locate, applyEdit, type Edit } from "./code-edit";
 import { parsePlan, pluginPayload, rebasePlan, type PageStructure } from "./blocks";
 import { getRepo, repoClient } from "./repos";
 import { indexNowBody, indexNowResult, isIndexNowKey } from "../seo-sop-site";
+import { freezeReason, recordRelease, riskFor, undoRelease } from "../seo-safe";
 
 const OPEN: SeoChange["status"][] = ["draft", "approved", "queued", "manual", "failed"];
 const UA = { "user-agent": "DBS-MarketingHub-Verify/1.0 (+https://marketingwithdbs.com)" };
@@ -96,7 +97,15 @@ export async function saveWordpressParts(clientId: string, raw: string) {
 
 /* ─── Proposing ──────────────────────────────────────────────────── */
 
-export type Proposal = { clientId: string; url: string; field: ChangeField; after: string; target?: Record<string, string>; reason?: string; source?: string; sourceId?: string; before?: string; knownBefore?: string };
+export type Proposal = { clientId: string; url: string; field: ChangeField; after: string; target?: Record<string, string>; reason?: string; source?: string; sourceId?: string; before?: string; knownBefore?: string; /** A person saw what the redirect loses and wants it anyway. */ acceptRisk?: boolean };
+
+/** A redirect from a page that still works and still earns searches is refused unless a person accepted the loss. Pages that are gone (404/410) or already redirect have nothing left to protect. */
+async function redirectGuard(clientId: string, from: string, to: string) {
+  const res = await safeFetch(from, { headers: UA, redirect: "manual", signal: AbortSignal.timeout(15000) }).catch(() => null);
+  if (res && (isGoneStatus(res.status) || (res.status >= 300 && res.status < 400))) return null;
+  const risk = await riskFor(clientId, from);
+  return risk.level === "none" ? null : { risk, advice: `${risk.text} Keep the page and link it to ${new URL(to, from).pathname} instead.` };
+}
 
 /** Saves a proposed change as a draft (nothing touches the website). Repeated proposals for the same spot update the open draft. */
 export async function proposeChange(p: Proposal) {
@@ -112,10 +121,15 @@ export async function proposeChange(p: Proposal) {
   // Page unreachable right now: use the value from the last page check, so the preview and undo are not blank.
   before = before ?? p.knownBefore ?? "";
   if (p.field !== "schema" && p.field !== "content" && before && norm(before) === norm(after)) throw new Error(`The page already shows this ${FIELDS[p.field].label.toLowerCase()}.`);
+  const wait = await freezeReason(c.id, url, p.field, before, p.source);
+  if (wait) throw new Error(wait);
+  const guard = p.field === "redirect" && after ? await redirectGuard(c.id, target.from ?? url, after) : null;
+  if (guard && !p.acceptRisk) throw new Error(`Not saved. ${guard.advice}`);
+  const reason = [p.reason, guard && `Accepted loss: ${guard.risk.text}`].filter(Boolean).join("\n\n");
   const route = pickRoute(await routeContext(c), p.field, before, after, p.field === "redirect" ? target.from ?? url : url, target.src ?? "");
   const key = changeKey(url, p.field, target);
   const open = (await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, c.id), eq(seoChanges.field, p.field), inArray(seoChanges.status, ["draft", "failed", "manual"])))).find((r) => changeKey(r.url, r.field, r.target) === key);
-  const values = { url, field: p.field, target, before, after, reason: (p.reason ?? "").slice(0, 4000), source: p.source ?? "manual", sourceId: p.sourceId ?? null, route, status: "draft" as const, error: null, applied: {} };
+  const values = { url, field: p.field, target, before, after, reason: reason.slice(0, 4000), source: p.source ?? "manual", sourceId: p.sourceId ?? null, route, status: "draft" as const, error: null, applied: guard ? { riskAccepted: true } : {} };
   if (open) { const [row] = await db.update(seoChanges).set(values).where(eq(seoChanges.id, open.id)).returning(); return row; }
   const [row] = await db.insert(seoChanges).values({ clientId: c.id, ...values }).returning();
   return row;
@@ -132,11 +146,21 @@ async function load(id: string) {
 }
 const save = (id: string, set: Partial<typeof seoChanges.$inferInsert>) => db.update(seoChanges).set(set).where(eq(seoChanges.id, id)).returning().then((r) => r[0]);
 
+/** Checked again before going live: the draft may be older than the freeze or the page's rankings. */
+async function stillSafe(ch: SeoChange, after: string) {
+  const wait = await freezeReason(ch.clientId, ch.url, ch.field, ch.before, ch.source);
+  if (wait) throw new Error(wait);
+  if (ch.field !== "redirect" || !after || ch.applied.riskAccepted) return;
+  const guard = await redirectGuard(ch.clientId, ch.target.from ?? ch.url, after);
+  if (guard) throw new Error(`Not approved. ${guard.advice}`);
+}
+
 /** Approves a draft (optionally edited) and sends it to the website by the best available route. */
 export async function approveChange(id: string, by: string, editedAfter?: string) {
   const { ch, c } = await load(id);
   if (!["draft", "failed", "manual"].includes(ch.status)) throw new Error("This change is not waiting for approval.");
   const after = editedAfter !== undefined && editedAfter.trim() ? cleanValue(ch.field, editedAfter) : ch.after;
+  await stillSafe(ch, after);
   const route = pickRoute(await routeContext(c), ch.field, ch.before, after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url, ch.target.src ?? "");
   const row = await save(id, { after, route, status: "approved", approvedAt: new Date(), approvedBy: by, error: null });
   return goLive(row, c);
@@ -146,6 +170,7 @@ export async function approveChange(id: string, by: string, editedAfter?: string
 export async function holdChange(id: string, by: string) {
   const { ch, c } = await load(id);
   if (ch.status !== "draft") throw new Error("This change is not waiting for approval.");
+  await stillSafe(ch, ch.after);
   const route = pickRoute(await routeContext(c), ch.field, ch.before, ch.after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url, ch.target.src ?? "");
   return save(id, { route, status: "approved", approvedAt: new Date(), approvedBy: by, error: null, applied: { ...ch.applied, held: true } });
 }
@@ -154,6 +179,7 @@ export async function holdChange(id: string, by: string) {
 export async function releaseChange(id: string, by: string) {
   const { ch, c } = await load(id);
   if (ch.status !== "approved" || !ch.applied.held) throw new Error("This change is not waiting to go live.");
+  await stillSafe(ch, ch.after);
   const applied = { ...ch.applied };
   delete applied.held;
   const row = await save(id, { applied, approvedBy: ch.approvedBy ? `${ch.approvedBy}, released by ${by}` : by });
@@ -178,6 +204,7 @@ async function goLive(ch: SeoChange, c: Client): Promise<SeoChange> {
     if (ch.field === "redirect" && ch.after) await needGoneSource(ch.target.from ?? ch.url);
     const applied = ch.route === "wordpress" ? await applyWordpress(c, ch, ch.after) : await applyShopify(c, ch, ch.after);
     const row = await save(ch.id, { status: "live", applied: { ...ch.applied, ...applied, at: new Date().toISOString() }, appliedAt: new Date(), error: null });
+    await recordRelease(row).catch(() => {});
     return (await verifyChange(row).catch(() => row)) ?? row;
   } catch (e) {
     if (e instanceof ManualReason) return save(ch.id, { status: "manual", route: "manual", error: e.message });
@@ -387,7 +414,7 @@ async function pollPullRequests() {
     const pr = await repoClient(repo).getPr(Number(list[0].applied.pr)).catch(() => null);
     if (!pr) continue;
     for (const r of list) {
-      if (pr.merged) await save(r.id, { status: "live", appliedAt: pr.merged_at ? new Date(pr.merged_at) : new Date() });
+      if (pr.merged) await recordRelease(await save(r.id, { status: "live", appliedAt: pr.merged_at ? new Date(pr.merged_at) : new Date() })).catch(() => {});
       else if (pr.state === "closed") await save(r.id, { status: "failed", error: "The pull request was closed without merging." });
     }
   }
@@ -407,6 +434,7 @@ export async function verifyChange(ch: SeoChange) {
   }
   if (!ok) return ch;
   let row = await save(ch.id, { status: "verified", verifiedAt: new Date(), error: null });
+  await recordRelease(row).catch(() => {}); // changes made by hand are first seen here
   await markSourceDone(row).catch(() => {});
   row = await notifySearchEngines(row).catch(() => row);
   return row;
@@ -509,6 +537,7 @@ export async function rollbackChange(id: string) {
       await save(ch.id, { applied: { ...ch.applied, revertPr: pr.number, revertPrUrl: pr.html_url } });
     }
   } else throw new Error("Manual changes have to be undone on the website by hand.");
+  await undoRelease(ch).catch(() => {});
   return save(ch.id, { status: "rolled_back", rolledBackAt: new Date() });
 }
 

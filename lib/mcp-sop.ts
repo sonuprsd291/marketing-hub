@@ -3,12 +3,14 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db, seoKeywords, type Client } from "./db";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
-import { workbook, sopFacts, setKeywords, addQueries, logAiCheck, verdictContext, suggestionFor, listServices, saveService, addSeeds, importKeywords, expandAutocomplete, refreshKeywordData, buildMap, readPage, writeBrief, collectQueries, healthCheck, auditAiAccess, type PageAudit, type Brief } from "./seo-sop";
+import { workbook, sopFacts, setKeywords, addQueries, logAiCheck, verdictContext, suggestionFor, listServices, saveService, addSeeds, importKeywords, expandAutocomplete, refreshKeywordData, buildMap, readPage, writeBrief, collectQueries, healthCheck, auditAiAccess, profileState, type PageAudit, type Brief, type Added } from "./seo-sop";
 import { stepStates, currentStep, type Ticks } from "./seo-sop-steps";
-import { normKw, googleSearchUrl, VERDICT_LABEL, SERP_SHOWS_LABEL, EXCLUDE_REASON_LABEL, PRIORITY_LABEL, type Verdict, type SerpShows, type ExcludeReason, type Priority } from "./seo-sop-keywords";
+import { notSeedable, normKw, googleSearchUrl, VERDICT_LABEL, SERP_SHOWS_LABEL, EXCLUDE_REASON_LABEL, PRIORITY_LABEL, type Verdict, type SerpShows, type ExcludeReason, type Priority } from "./seo-sop-keywords";
 import { typeCoverage, passed } from "./seo-sop-content";
 import { ASSISTANT_LABEL } from "./seo-sop-site";
 import { asHidden } from "./seo-sop";
+import { frozenPages, logOutsideChange } from "./seo-safe";
+import { pageKeyOf } from "./seo-safe-rules";
 
 /*
  * The SEO steps (agency SOP) through the Claude connector. Read tools show the workbook; write tools only record
@@ -23,7 +25,7 @@ export async function keywordReview(c: Client, a: { pending?: boolean; limit?: n
   const w = await workbook(c.id);
   const states = stepStates(await sopFacts(c, w), w.wf.ticks as Ticks), cur = currentStep(states);
   const ctx = verdictContext(c, w.services);
-  const limit = Math.min(a.limit ?? 100, 500);
+  const limit = Math.min(a.limit ?? 100, 500), frozen = await frozenPages(c.id);
   return {
     client: c.name,
     steps: states.map((s) => ({ step: s.step.n, title: s.step.title, done: `${s.done}/${s.total}`, open: s.items.filter((i) => !i.done).map((i) => i.label) })),
@@ -37,8 +39,9 @@ export async function keywordReview(c: Client, a: { pending?: boolean; limit?: n
     } : {}),
     review: w.pages.slice(0, limit).map((p) => {
       const ks = w.keywords.filter((k) => k.pageId === p.id);
-      return { id: p.id, pillar: p.pillar, page: pageLabel(p), primary: p.primaryKeyword, intent: p.intent, supporting: ks.filter((k) => k.keyword !== p.primaryKeyword).map((k) => k.keyword), volume: ks.reduce((s, k) => s + (k.searches ?? 0), 0), action: p.action, note: p.note, status: p.status };
+      return { id: p.id, pillar: p.pillar, page: pageLabel(p), primary: p.primaryKeyword, intent: p.intent, supporting: ks.filter((k) => k.keyword !== p.primaryKeyword).map((k) => k.keyword), volume: ks.reduce((s, k) => s + (k.searches ?? 0), 0), action: p.action, note: p.note, status: p.status, ...(p.url && frozen.has(pageKeyOf(p.url)) ? { frozenUntil: frozen.get(pageKeyOf(p.url))!.freezeUntil } : {}) };
     }),
+    rules: ["Leave pages with frozenUntil alone until that date: they changed recently and their result can't be read yet.", "Never redirect a page that has clicks or a top-20 ranking: keep it and link it to the main page."],
   };
 }
 
@@ -54,6 +57,7 @@ export async function pageBrief(c: Client, a: { page: string }) {
     client: c.name, id: p.id, page: pageLabel(p), type: p.pageType, intent: p.intent, action: p.action, status: p.status,
     keywords: w.keywords.filter((k) => k.pageId === p.id).map((k) => ({ keyword: k.keyword, role: k.role, searches: k.searches })),
     current: au.snapshot ?? null, readAt: au.readAt ?? null,
+    clientProfile: profileState(c, w.wf).ok ? "checked" : `${profileState(c, w.wf).why} A person must confirm it in the Hub (SEO → Pages → Page briefs) before a brief can be written.`,
     brief: b.writtenAt ? { coverage: b.coverage, gaps: b.gaps, outline: b.outline, factsAvailable: b.factsAvailable, factsMissing: b.factsMissing, linksTo: b.linksTo, linksFrom: b.linksFrom, cta: b.cta } : null,
     hiddenQueries: qs.map((q) => ({ question: q.question, type: q.type, source: q.source, placement: q.placement, answeredOnPage: q.answered })),
     queryTypes: typeCoverage(qs.map(asHidden)).map((t) => ({ type: t.label, status: t.status })),
@@ -123,8 +127,8 @@ export async function saveServicesTool(w: Who, a: { client: string; services: Se
     } catch (e) { throw new ToolError(`“${s.name}”: ${msg(e)}`); }
     if (id) updated++; else added++;
   }
-  const seeds = await addSeeds(c);
-  return { client: c.name, added, updated, seedKeywordsAdded: seeds, next: "Call seo_pull_keywords to add keywords from Search Console, Google suggestions and the profile." };
+  const seeds = await addSeeds(c), noSeeds = (await listServices(c.id)).flatMap(notSeedable);
+  return { client: c.name, added, updated, seedKeywordsAdded: seeds.added, excludedByProfile: seeds.excluded, ...(noSeeds.length ? { noSeedsFor: noSeeds, noSeedsWhy: "Lists or long sentences can't become searches. Give one short name per entry." } : {}), next: "Call seo_pull_keywords to add keywords from Search Console, Google suggestions and the profile." };
 }
 
 const SOURCES = ["gsc", "autocomplete", "profile", "rank", "research"] as const;
@@ -132,23 +136,34 @@ const SOURCES = ["gsc", "autocomplete", "profile", "rank", "research"] as const;
 export async function pullKeywordsTool(w: Who, a: { client: string; sources?: (typeof SOURCES)[number][]; keywords?: string[] }) {
   await allowChange(w, "drafts", "edit_content");
   const c = await resolveClient(a.client);
-  const added: Record<string, number | string> = {};
+  const added: Record<string, number | string> = {}, skipped: string[] = [];
+  let excluded = 0;
+  const take = (r: Added) => { excluded += r.excluded; skipped.push(...r.skipped); return r.added; };
   for (const src of a.sources?.length ? a.sources : SOURCES) {
-    try { added[src] = src === "autocomplete" ? await expandAutocomplete(c) : await importKeywords(c, src); } catch (e) { added[src] = `skipped: ${msg(e)}`; }
+    try { added[src] = take(src === "autocomplete" ? await expandAutocomplete(c) : await importKeywords(c, src)); } catch (e) { added[src] = `skipped: ${msg(e)}`; }
   }
-  if (a.keywords?.length) added.manual = await importKeywords(c, "manual", a.keywords.join("\n"));
+  if (a.keywords?.length) added.manual = take(await importKeywords(c, "manual", a.keywords.join("\n")));
   const data = await refreshKeywordData(c);
   const wb = await workbook(c.id);
-  return { client: c.name, added, keywords: wb.keywords.length, withVolume: wb.keywords.filter((k) => k.volumeKnown).length, dataNote: data.note, next: "Check each keyword on Google and call set_keyword_verdict (seo_keyword_review with pending: true lists them)." };
+  return { client: c.name, added, keywords: wb.keywords.length, withVolume: wb.keywords.filter((k) => k.volumeKnown).length, dataNote: data.note, excludedByProfile: excluded + data.excluded, emptySeedsDropped: data.dropped, ...(skipped.length ? { notAdded: skipped.slice(0, 20), notAddedWhy: "One keyword per entry or profile line: lists are not split." } : {}), next: "Check each keyword on Google and call set_keyword_verdict (seo_keyword_review with pending: true lists them)." };
 }
 
 /** Step 3: groups kept keywords into pages (one primary keyword per page). */
 export async function buildReviewTool(w: Who, a: { client: string }) {
   await allowChange(w, "drafts", "edit_content");
   const c = await resolveClient(a.client);
-  let r: { created: number; joined: number };
+  let r: { created: number; joined: number; gaps: number };
   try { r = await buildMap(c); } catch (e) { throw new ToolError(msg(e)); }
-  return { client: c.name, pagesCreated: r.created, keywordsJoinedToPages: r.joined, review: (await keywordReview(c, { limit: 50 })).review };
+  return { client: c.name, existingPagesMatched: r.created - r.gaps, newPagesSuggested: r.gaps, keywordsJoinedToPages: r.joined, review: (await keywordReview(c, { limit: 50 })).review };
+}
+
+/** Page changes made outside the Hub: numbers from before saved, pages frozen for four weeks, then compared. */
+export async function logChangeTool(w: Who, a: { client: string; pages: string[]; date: string; reason: string }) {
+  await allowChange(w, "drafts", "edit_content");
+  const c = await resolveClient(a.client);
+  let r: Awaited<ReturnType<typeof logOutsideChange>>;
+  try { r = await logOutsideChange(c, { urls: a.pages, changedOn: a.date, reason: a.reason, by: w.name }); } catch (e) { throw new ToolError(msg(e)); }
+  return { client: c.name, logged: r.logged.map((x) => ({ page: x.url, changedOn: x.changedOn, frozenUntil: x.freezeUntil, baselineSaved: Boolean(x.baseline) })), alreadyOnRecord: r.already };
 }
 
 /** Steps 4–5 for one page: read the live page, write the brief, collect the buyer questions. */

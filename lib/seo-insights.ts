@@ -12,6 +12,7 @@ import {
   positionDistribution, keywordMovers, productVocab, clientBrandTerms, brandSplit, intentMix, ctrByPosition, topPages, cannibalization, trafficValue, breakdown,
   shareOfVoice, keywordGap, reportKeywordSummary, type DimRow, type PageQueryRow, type SerpKeyword, type Bid,
 } from "./seo-insights-math";
+import { protectMerges } from "./seo-safe";
 import type { Range } from "./dates";
 
 type Gsc = { keys: string[]; clicks: number; impressions: number; position: number };
@@ -68,7 +69,7 @@ export async function seoInsights(client: Client, cur: Range, prev: Range) {
     intent: intentMix(rows.queries, rows.prevQueries, brand, vocab),
     ctr: ctrByPosition(rows.queries),
     topPages: topPages(rows.pages, rows.prevPages, rows.pageQueries),
-    cannibalization: cannibalization(rows.pageQueries, { brand, prev: rows.prevPageQueries }),
+    cannibalization: await protectMerges(client.id, cannibalization(rows.pageQueries, { brand, prev: rows.prevPageQueries })),
     value: trafficValue(rows.queries, bids, normKeyword),
     devices: breakdown(rows.devices, rows.prevDevices),
     countries: breakdown(rows.countries, rows.prevCountries),

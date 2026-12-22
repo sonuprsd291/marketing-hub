@@ -1114,14 +1114,14 @@ export const workLogs = pgTable("work_logs", {
 export type WorkLog = typeof workLogs.$inferSelect;
 
 // ─── SEO SOP: the agency's 10-step method, one workbook per client (no PII: business keywords and page addresses only) ───
-/** Step 1: what the business sells and who buys it. Seeds are written per service in four groups. */
+/** Step 1: what the business sells and who buys it. Seeds are written per service in three groups. */
 export const seoServices = pgTable("seo_services", {
   id: uuid("id").primaryKey().defaultRandom(),
   clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   /** Buyer segments, e.g. hotels, offices, events. */
   segments: text("segments").array().notNull().default([]),
-  /** What the buyer types before they know the service name. */
+  /** Problems the service solves: used in page briefs, never as keywords. */
   problems: text("problems").array().notNull().default([]),
   /** Alternatives buyers compare against ("vs" seeds). */
   alternatives: text("alternatives").array().notNull().default([]),
@@ -1164,6 +1164,31 @@ export const seoPages = pgTable("seo_pages", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("seo_pages_client").on(t.clientId)]);
 export type SeoPage = typeof seoPages.$inferSelect;
+
+/** One release of a page: the numbers before it, a freeze so the result can be read, then the comparison. Also logs work done outside the Hub. */
+export const seoReleases = pgTable("seo_releases", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  url: text("url").notNull(),
+  /** The address without protocol, www or trailing slash, so every spelling is one page. */
+  key: text("key").notNull(),
+  /** The day the page changed (IST). */
+  changedOn: date("changed_on").notNull(),
+  freezeUntil: date("freeze_until").notNull(),
+  /** hub = an approved change went live here; outside = logged by hand (GitHub, WordPress, a developer). */
+  source: text("source").notNull().default("hub"),
+  note: text("note"),
+  by: text("by"),
+  /** seo_changes that went live in this release. */
+  changeIds: text("change_ids").array().notNull().default([]),
+  baseline: jsonb("baseline").$type<Record<string, unknown> | null>(),
+  result: jsonb("result").$type<Record<string, unknown> | null>(),
+  /** Set when a person ends the freeze early, the change is undone, or a newer change replaces it. */
+  endedAt: timestamp("ended_at", { withTimezone: true }),
+  endReason: text("end_reason"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("seo_releases_client_key").on(t.clientId, t.key), index("seo_releases_client_freeze").on(t.clientId, t.freezeUntil)]);
+export type SeoRelease = typeof seoReleases.$inferSelect;
 
 /** Steps 1–3: the client's keyword sheet (Seed Research, Buyer Keywords and Excluded Keywords are views of it). */
 export const seoKeywords = pgTable("seo_keywords", {

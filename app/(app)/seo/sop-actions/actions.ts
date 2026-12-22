@@ -6,6 +6,8 @@ import { revalidatePath } from "next/cache";
 import { db, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import * as sop from "@/lib/seo-sop";
+import { endFreeze as endPageFreeze, logOutsideChange } from "@/lib/seo-safe";
+import { notSeedable } from "@/lib/seo-sop-keywords";
 import { SOP_STEPS } from "@/lib/seo-sop-steps";
 import { EXCLUDE_REASON_LABEL, PRIORITY_LABEL, SERP_SHOWS_LABEL, VERDICT_LABEL, ACTION_LABEL, PAGE_STATUS_LABEL, PAGE_TYPE_LABEL, SOP_INTENT_LABEL, type ExcludeReason, type Priority, type SerpShows, type Verdict, type PageAction, type PageStatus, type PageType, type SopIntent } from "@/lib/seo-sop-keywords";
 import { PLACEMENT_LABEL, QUERY_TYPE_LABEL, type Placement } from "@/lib/seo-sop-content";
@@ -16,6 +18,10 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : "Something wen
 const oneOf = <T extends string>(labels: Record<T, string>, v: string): T | null => (v in labels ? (v as T) : null);
 const ids = (fd: FormData, k = "ids") => fd.getAll(k).map(String).filter((x) => z.uuid().safeParse(x).success).slice(0, 2000);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+const quoted = (xs: string[]) => `${xs.slice(0, 3).map((x) => `“${x.slice(0, 60)}”`).join(", ")}${xs.length > 3 ? ` and ${xs.length - 3} more` : ""}`;
+/** What an import did: added, ruled out by the client profile, and lines that need splitting by a person. */
+const addedText = (r: sop.Added, one: string, how: string) => `${plural(r.added, one)} ${how}.${r.excluded ? ` ${r.excluded} of them excluded by the client profile (see Excluded).` : ""}${r.skipped.length ? ` Not added: ${quoted(r.skipped)}. Put one keyword per line, without commas.` : ""}`;
 
 /** Where to go back to: only an SEO page of the Hub. */
 function back(fd: FormData) {
@@ -60,7 +66,9 @@ const serviceForm = (fd: FormData): sop.ServiceForm => ({ name: f(fd, "name"), s
 export async function saveService(fd: FormData) {
   await run(fd, async (c) => {
     const id = f(fd, "id");
-    await sop.saveService(c.id, serviceForm(fd), z.uuid().safeParse(id).success ? id : null);
+    const saved = await sop.saveService(c.id, serviceForm(fd), z.uuid().safeParse(id).success ? id : null);
+    const odd = notSeedable((await sop.listServices(c.id)).find((s) => s.id === saved)!);
+    if (odd.length) return `Service saved. No seeds will be written for ${quoted(odd)}: put one short name per line.`;
     return id ? "Service saved." : "Service added. Next: write the seeds.";
   });
 }
@@ -68,22 +76,21 @@ export async function deleteService(fd: FormData) {
   await run(fd, async (c) => { await sop.deleteService(c.id, z.uuid().parse(f(fd, "id"))); return "Service removed. Its keywords stay in the sheet."; });
 }
 export async function servicesFromProfile(fd: FormData) {
-  await run(fd, async (c) => { const n = await sop.servicesFromProfile(c); return n ? `${plural(n, "service")} added from the business profile. Check the segments and problems.` : "No new services found in the profile's “What you sell”."; });
+  await run(fd, async (c) => { const n = await sop.servicesFromProfile(c); return n ? `${plural(n, "service")} added from the business profile. Check the segments and areas.` : "No new services found. In the profile's “What you sell”, put one short name per line, or add the services here."; });
 }
 export async function addSeeds(fd: FormData) {
-  await run(fd, async (c) => `${plural(await sop.addSeeds(c), "seed keyword")} added in the four groups.`);
+  await run(fd, async (c) => addedText(await sop.addSeeds(c), "seed keyword", "added"));
 }
 export async function importKeywords(fd: FormData) {
   await run(fd, async (c) => {
     const from = f(fd, "from");
-    if (from === "autocomplete") return `${plural(await sop.expandAutocomplete(c), "keyword")} added from Google autocomplete (free).`;
+    if (from === "autocomplete") return addedText(await sop.expandAutocomplete(c), "keyword", "added from Google autocomplete (free)");
     if (!["research", "gsc", "rank", "profile", "manual"].includes(from)) throw new Error("Unknown source.");
-    const n = await sop.importKeywords(c, from as "research", f(fd, "typed").slice(0, 20000));
-    return `${plural(n, "new keyword")} added. Keywords already in the sheet got the extra source.`;
+    return addedText(await sop.importKeywords(c, from as "research", f(fd, "typed").slice(0, 20000)), "new keyword", "added");
   });
 }
 export async function refreshData(fd: FormData) {
-  await run(fd, async (c) => { const r = await sop.refreshKeywordData(c); return `Data updated for ${plural(r.updated, "keyword")}.${r.note ? ` ${r.note}` : ""}`; }, "edit_content");
+  await run(fd, async (c) => { const r = await sop.refreshKeywordData(c); return `Data updated for ${plural(r.updated, "keyword")}.${r.dropped ? ` ${plural(r.dropped, "seed")} with no volume and no impressions moved to Excluded.` : ""}${r.excluded ? ` ${plural(r.excluded, "keyword")} excluded by the client profile.` : ""}${r.note ? ` ${r.note}` : ""}`; }, "edit_content");
 }
 
 // ─── Step 2 ─────────────────────────────────────────────
@@ -128,7 +135,7 @@ export async function untrackExcluded(fd: FormData) {
 
 // ─── Step 3 ─────────────────────────────────────────────
 export async function buildMap(fd: FormData) {
-  await run(fd, async (c) => { const r = await sop.buildMap(c); return `Keyword Review updated: ${plural(r.created, "new page row")}, ${plural(r.joined, "keyword")} placed on pages.`; });
+  await run(fd, async (c) => { const r = await sop.buildMap(c); return `Keyword Review updated: ${plural(r.created - r.gaps, "existing page")} matched, ${plural(r.gaps, "new page")} suggested, ${plural(r.joined, "keyword")} placed on pages already in the map.`; });
 }
 export async function savePage(fd: FormData) {
   await run(fd, async (c) => {
@@ -138,9 +145,23 @@ export async function savePage(fd: FormData) {
       url: url ? new URL(url).toString() : null, note: f(fd, "note").slice(0, 600) || null, pillar: f(fd, "pillar").slice(0, 120) || null,
       action: oneOf<PageAction>(ACTION_LABEL, f(fd, "action")) ?? undefined, status: oneOf<PageStatus>(PAGE_STATUS_LABEL, f(fd, "status")) ?? undefined,
       pageType: oneOf<PageType>(PAGE_TYPE_LABEL, f(fd, "pageType")) ?? undefined, primaryKeyword: f(fd, "primaryKeyword") || undefined, mergeInto: f(fd, "mergeInto") || null,
-    });
+    }, f(fd, "acceptRisk") === "1");
     return "Page saved.";
   });
+}
+/** A “new page” row that already exists on the site. */
+export async function adoptExisting(fd: FormData) {
+  await run(fd, async (c) => await sop.adoptExistingPage(c.id, z.uuid().parse(f(fd, "id")), f(fd, "existing")) === "joined" ? "Keywords moved to the row that already has this page." : "Existing page set for this row.");
+}
+/** Logs page changes made outside the Hub: saves the numbers from before, freezes the pages for four weeks, then compares. */
+export async function logOutside(fd: FormData) {
+  await run(fd, async (c, u) => {
+    const r = await logOutsideChange(c, { urls: f(fd, "urls").split(/\s+/).filter(Boolean), changedOn: f(fd, "changedOn"), reason: f(fd, "reason"), by: u.name });
+    return `${plural(r.logged.length, "page")} logged.${r.already.length ? ` ${plural(r.already.length, "page")} already had this or a later change on record.` : ""}`;
+  });
+}
+export async function endFreeze(fd: FormData) {
+  await run(fd, async (c, u) => { await endPageFreeze(c.id, z.uuid().parse(f(fd, "id")), u.name); return "Freeze ended. This change won't be compared any more."; });
 }
 export async function addPage(fd: FormData) {
   await run(fd, async (c) => {
@@ -179,6 +200,10 @@ export async function readAllPages(fd: FormData) {
     for (const p of todo) { const a = await sop.readPage(c, p.id); if (!a.error) ok++; }
     return `${plural(ok, "page")} read and checked${todo.length > ok ? `, ${todo.length - ok} could not be read` : ""}.`;
   });
+}
+/** A person has read the client profile and says it is right. Needed before briefs are written from it. */
+export async function confirmProfile(fd: FormData) {
+  await run(fd, async (c, u) => { const r = await sop.confirmProfile(c, u.name, f(fd, "key")); return `Profile confirmed. You can write briefs now.${r.excluded ? ` ${plural(r.excluded, "keyword")} excluded by the profile.` : ""}${r.lifted ? ` ${plural(r.lifted, "keyword")} back in To check: the profile no longer rules them out.` : ""}`; });
 }
 export async function writeBrief(fd: FormData) {
   await run(fd, async (c) => {

@@ -22,13 +22,15 @@ export type Verdict = "pending" | "keep" | "exclude" | "hold";
 export const VERDICT_LABEL: Record<Verdict, string> = { pending: "To check", keep: "Keep", exclude: "Exclude", hold: "Hold" };
 export type Priority = "high" | "medium" | "low" | "hold";
 export const PRIORITY_LABEL: Record<Priority, string> = { high: "High", medium: "Medium", low: "Low", hold: "Hold" };
-export type ExcludeReason = "not_sold" | "different_meaning" | "brand_list" | "info_only" | "unprovable_claim" | "location" | "no_volume" | "other";
+export type ExcludeReason = "not_sold" | "different_meaning" | "brand_list" | "info_only" | "unprovable_claim" | "avoid_list" | "competitor" | "location" | "no_volume" | "other";
 export const EXCLUDE_REASON_LABEL: Record<ExcludeReason, string> = {
   not_sold: "Wants something the business doesn't sell",
   different_meaning: "Google shows a different meaning",
   brand_list: "Google shows brand lists or news, not providers",
   info_only: "Pure information with no route to the service",
   unprovable_claim: "Needs a claim the business can't prove",
+  avoid_list: "On the client's never-say list",
+  competitor: "Names a competitor",
   location: "A location the business doesn't serve",
   no_volume: "No search volume and no Search Console impressions",
   other: "Other",
@@ -47,7 +49,7 @@ export const ACTION_HELP: Record<PageAction, string> = {
   improve: "Ranks 4–20: keep the URL and structure; add missing answers, sections, links, schema",
   rewrite: "Right keyword, but the content is wrong, thin or off-offer: keep the URL, rewrite the body around the intent",
   retarget: "Ranks for a keyword with the wrong intent: change title, H1 and body to the mapped keyword; keep the URL",
-  merge: "Two pages compete for one intent: combine into the stronger URL and 301 the weaker",
+  merge: "This page goes into another: move its useful parts there, then 301 it. Only for a page with no clicks and no top-20 rankings; otherwise keep it and link it",
   new: "No page for this cluster yet: create it from a brief",
   keep: "Already in the top 3: protect it, small fixes only",
 };
@@ -60,6 +62,15 @@ export const PAGE_STATUS_LABEL: Record<PageStatus, string> = { todo: "To do", br
 export const normKw = (s: string) => s.toLowerCase().replace(/[“”"'’`]/g, "").replace(/[^\p{L}\p{N}&+ -]+/gu, " ").replace(/\s+/g, " ").trim();
 /** Lines or commas → clean, unique list. A comma inside a number (₹1,200) does not split. */
 export const splitList = (raw: string | null | undefined, max = 50) => [...new Set(String(raw ?? "").split(/[\n;]|(?<!\d),|,(?!\d)/).map((s) => s.trim()).filter(Boolean))].slice(0, max);
+/** One entry per line, nothing else: "250, 330, 500, 750 ml" stays whole. */
+export const splitLines = (raw: string | null | undefined, max = 50) => [...new Set(String(raw ?? "").split("\n").map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean))].slice(0, max);
+/** A line that lists several things ("hotels, cafes"). A comma inside a number (1,200) doesn't count. */
+export const isList = (s: string) => /;|(?<!\d),|,(?!\d)/.test(s);
+/** Facts, one per line, semicolon or sentence, so a list of sizes stays with its sentence. */
+export const factLines = (raw: string | null | undefined, max = 12) => [...new Set(String(raw ?? "").split(/[\n;]+|(?<=[.!?])(?<!\b(?:Pvt|Ltd|No|Nos|Rs|Dr|Mr|Mrs|St|approx)\.)\s+(?=[\p{Lu}₹])/u).map((s) => s.trim()).filter(Boolean))].slice(0, max);
+const UNIT = /^[\d.x×+-]*(ml|l|lt|ltr|ltrs|litres?|liters?|kg|kgs|g|gm|gms|grams?|cm|mm|inch|inches|oz|pcs?|pieces?|and|or|to|in|of)?$/;
+/** Has at least one word that isn't a number, size or unit: "500" and "750 ml" are not searches worth a page. */
+export const isRealKeyword = (s: string) => normKw(s).split(" ").some((w) => w && !UNIT.test(w));
 const words = (s: string) => normKw(s).split(" ").filter((w) => w.length > 2);
 const hasWord = (text: string, term: string) => { const t = normKw(term); return !!t && new RegExp(`(^|\\s)${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(s|es)?(\\s|$)`).test(normKw(text)); };
 
@@ -67,19 +78,25 @@ const hasWord = (text: string, term: string) => { const t = normKw(term); return
 export type ServiceInput = { name: string; segments: string[]; problems: string[]; alternatives: string[]; areas: string[] };
 export type Seed = { keyword: string; group: SeedGroup };
 
-/** Seed keywords for one service in the SOP's four groups. Every seed starts from what the business sells. */
+/** The groups every service gets seeds in. Problems are for page briefs: nobody searches them word for word. */
+export const SEED_GROUPS: SeedGroup[] = ["service", "segment", "compare"];
+/** Short enough and single enough to sit inside a search. */
+const seedable = (s: string) => !isList(s) && s.trim().split(/\s+/).length <= 5 && isRealKeyword(s);
+/** Segments and alternatives that can't become searches because they are lists or sentences. */
+export const notSeedable = (s: Pick<ServiceInput, "segments" | "alternatives">) => [...s.segments, ...s.alternatives].filter((x) => !seedable(x));
+
+/** Seed keywords for one service. Every seed starts from what the business sells. */
 export function seedKeywords(s: ServiceInput, maxAreas = 5): Seed[] {
   const name = normKw(s.name);
-  if (!name) return [];
+  if (!name || isList(s.name) || !isRealKeyword(name)) return [];
   const out: Seed[] = [];
   const add = (keyword: string, group: SeedGroup) => { const k = normKw(keyword); if (k && k.length <= 80 && !out.some((x) => x.keyword === k)) out.push({ keyword: k, group }); };
   add(name, "service");
   for (const w of ["supplier", "company", "provider", "near me"]) add(`${name} ${w}`, "service");
-  for (const a of s.areas.slice(0, maxAreas)) add(`${name} in ${a}`, "service");
-  for (const seg of s.segments) add(`${name} for ${seg}`, "segment");
-  for (const p of s.problems) add(p, "problem");
+  for (const a of s.areas.filter(seedable).slice(0, maxAreas)) add(`${name} in ${a}`, "service");
+  for (const seg of s.segments.filter(seedable)) add(`${name} for ${seg}`, "segment");
   add(`${name} price`, "compare"); add(`${name} cost`, "compare"); add(`best ${name}`, "compare");
-  for (const alt of s.alternatives) add(`${name} vs ${alt}`, "compare");
+  for (const alt of s.alternatives.filter(seedable)) add(`${name} vs ${alt}`, "compare");
   return out;
 }
 
@@ -110,8 +127,8 @@ export const CLAIM_WORDS = ["certified", "certification", "iso", "approved", "aw
 export const PLACES = ["india", "usa", "uk", "uae", "dubai", "australia", "canada", "singapore", "nepal", "bangladesh", "sri lanka", "pakistan", "china", "delhi", "new delhi", "noida", "gurgaon", "gurugram", "faridabad", "ghaziabad", "mumbai", "navi mumbai", "thane", "pune", "bangalore", "bengaluru", "hyderabad", "chennai", "kolkata", "ahmedabad", "surat", "vadodara", "rajkot", "jaipur", "lucknow", "kanpur", "chandigarh", "ludhiana", "amritsar", "indore", "bhopal", "nagpur", "patna", "ranchi", "bhubaneswar", "guwahati", "kochi", "coimbatore", "madurai", "visakhapatnam", "vijayawada", "mysore", "mangalore", "goa", "dehradun", "agra", "varanasi", "meerut", "jodhpur", "udaipur", "raipur", "siliguri", "jammu", "srinagar"];
 
 export type VerdictContext = {
-  /** What the business never sells (anti-offer), plus profile "never say" words. */
-  antiOffer: string[];
+  /** What the client profile rules out: never sold, never said, competitor brands (profileFilter). */
+  block: (keyword: string) => { reason: ExcludeReason; why: string } | null;
   /** Markets served: cities, states or countries. Empty = no location check. */
   areas: string[];
   /** Profile text that proves claims (certifications, key facts). */
@@ -127,13 +144,13 @@ const served = (place: string, areas: string[]) => areas.some((a) => hasWord(a, 
 
 /**
  * SOP step 2: Keep, Exclude or Hold, with the reason. Judged by what Google shows when a person has tagged it,
- * otherwise by the words, the anti-offer and the areas served. Always a suggestion: the team has the last word.
+ * otherwise by the client profile, the words and the areas served. Always a suggestion: the team has the last word.
  */
 export function suggestVerdict(k: KeywordFacts, ctx: VerdictContext): VerdictSuggestion {
   const kw = normKw(k.keyword);
   const ex = (reason: ExcludeReason, why: string): VerdictSuggestion => ({ verdict: "exclude", reason, priority: null, why });
-  const anti = ctx.antiOffer.find((w) => hasWord(kw, w));
-  if (anti) return ex("not_sold", `Mentions “${anti}”, which the business doesn't sell.`);
+  const block = ctx.block(kw);
+  if (block) return ex(block.reason, block.why);
   const off = OFF_PATH.find((w) => hasWord(kw, w));
   if (off) return ex("not_sold", `“${off}” searchers want something other than the service.`);
   const place = PLACES.filter((p) => hasWord(kw, p)).sort((a, b) => b.length - a.length)[0];
@@ -155,6 +172,10 @@ export function priorityFor(intent: SopIntent): Priority {
 
 /** Keywords to untrack: excluded, or with no volume and no impressions (SOP step 2.5). */
 export const shouldUntrack = (k: { verdict: Verdict; searches: number | null; volumeKnown: boolean; impressions: number }) => k.verdict === "exclude" || (k.volumeKnown && !k.searches && !k.impressions);
+
+/** A seed the Hub wrote itself that nobody searches: Google has no volume, the site no impressions, and no person has touched it. */
+export const emptySeed = (k: { sources: string[]; verdict: string; serpShows: string | null; pageId: string | null; searches: number | null; volumeKnown: boolean; impressions: number }) =>
+  k.verdict === "pending" && !k.serpShows && !k.pageId && k.sources.every((s) => s === "seed") && k.volumeKnown && !k.searches && !k.impressions;
 
 /** A Google search link for the manual SERP check (free; scripted searches get blocked). */
 export function googleSearchUrl(keyword: string, country = "in") {
@@ -204,11 +225,10 @@ export function clusterKeywords(rows: ClusterInput[]): Cluster[] {
   }).sort((a, b) => b.volume - a.volume || a.name.localeCompare(b.name));
 }
 
-export type ActionInput = { url: string | null; position: number | null; pageIntent: SopIntent | null; clusterIntent: SopIntent; competing: number; thin: boolean };
-/** SOP step 4 table: the Action column decides the work for every URL. */
+export type ActionInput = { url: string | null; position: number | null; pageIntent: SopIntent | null; clusterIntent: SopIntent; thin: boolean };
+/** SOP step 4 table: the Action column decides the work for every URL. Never “merge”: that ends in a redirect, so a person sets it. */
 export function decideAction(a: ActionInput): PageAction {
   if (!a.url) return "new";
-  if (a.competing > 1) return "merge";
   if (a.pageIntent && a.pageIntent !== a.clusterIntent) return "retarget";
   if (a.thin) return "rewrite";
   if (a.position !== null && a.position <= 3) return "keep";
@@ -222,7 +242,7 @@ export type Cannibal = { kind: "primary" | "intent"; text: string; pageIds: stri
 export function cannibalisation(pages: MapPage[]): Cannibal[] {
   const out: Cannibal[] = [];
   const by = (key: (p: MapPage) => string | null) => { const m = new Map<string, MapPage[]>(); for (const p of pages) { const k = key(p); if (k) m.set(k, [...(m.get(k) ?? []), p]); } return [...m.entries()].filter(([, v]) => v.length > 1); };
-  for (const [k, v] of by((p) => p.primary ? normKw(p.primary) : null)) out.push({ kind: "primary", text: `“${k}” is the primary keyword of ${v.length} pages. Merge or retarget the weaker one.`, pageIds: v.map((p) => p.id) });
+  for (const [k, v] of by((p) => p.primary ? normKw(p.primary) : null)) out.push({ kind: "primary", text: `“${k}” is the primary keyword of ${v.length} pages. Give each its own primary keyword and link them. Merge only a page with no clicks and no top-20 rankings.`, pageIds: v.map((p) => p.id) });
   for (const [k, v] of by((p) => p.cluster && p.intent ? `${normKw(p.cluster)}|${p.intent}` : null)) {
     if (out.some((o) => o.pageIds.length === v.length && v.every((p) => o.pageIds.includes(p.id)))) continue;
     out.push({ kind: "intent", text: `${v.length} pages serve the same ${SOP_INTENT_LABEL[v[0].intent!].toLowerCase()} cluster “${k.split("|")[0]}”.`, pageIds: v.map((p) => p.id) });
