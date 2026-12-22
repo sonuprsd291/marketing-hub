@@ -36,54 +36,45 @@ export const SEO_STAGES: SeoStage[] = [
 ];
 
 /**
- * The Search menu, in the order of the agency's SEO SOP: keyword research → sorting → mapping (steps 1–3), the site
- * check before any page is touched, pages and content (4–6), AI search (7), on-page and schema (8–9), indexing (10),
- * then results. Each group opens its first page; its other pages are tabs on that group.
+ * The Search menu: the agency's SEO steps in four phases (lib/seo-sop-steps.ts PHASES). Keywords → Site setup →
+ * Pages → Go live. Each group opens its first page; its other pages are tabs on that group. The Overview shows the
+ * one thing to do next.
  */
-export type SearchGroupKey = "steps" | "keywords" | "health" | "pages" | "ai" | "onpage" | "indexing" | "results";
+export type SearchGroupKey = "keywords" | "site" | "pages" | "live";
 export type SearchGroup = { key: SearchGroupKey; label: string; text: string; tools: SeoTool[] };
 export const SEARCH_GROUPS: SearchGroup[] = [
-  { key: "steps", label: "Steps", text: "The 10 SEO steps with their checklists, the to-do list and what waits for approval.", tools: [
-    { slug: "steps", label: "SEO steps" },
-    { slug: "queue", label: "To-do list" },
-    { slug: "approvals", label: "Waiting for approval", href: "/inbox?tab=website" },
-  ] },
-  { key: "keywords", label: "1–3 Keywords", text: "Keyword research per service from free sources, sorting by buyer intent, and one primary keyword per page.", tools: [
-    { slug: "services", label: "1 · Research" },
-    { slug: "sheet", label: "2 · Keyword sheet" },
-    { slug: "review", label: "3 · Keyword Review" },
-    { slug: "keywords", label: "Keyword ideas" },
-    { slug: "search-data", label: "Search terms" },
+  { key: "keywords", label: "1 Keywords", text: "Steps 1–3: find keywords from free sources, keep the buyer ones, give each one page.", tools: [
+    { slug: "services", label: "Research" },
+    { slug: "sheet", label: "Keyword sheet" },
+    { slug: "review", label: "Keyword Review" },
     { slug: "rankings", label: "Rankings" },
-    { slug: "insights", label: "Insights & competing pages" },
+    { slug: "search-data", label: "Search terms" },
+    { slug: "keywords", label: "Keyword ideas" },
+    { slug: "insights", label: "Competing pages" },
     { slug: "competitors", label: "Competitors" },
   ] },
-  { key: "health", label: "Site check", text: "Before any page changes: spam, hidden links, broken pages, redirects, canonicals and sitemaps.", tools: [
+  { key: "site", label: "2 Site setup", text: "Once per client: no hack or spam, site problems fixed, AI assistants can read the site.", tools: [
     { slug: "site-check", label: "Health & security" },
+    { slug: "ai-search", label: "AI search" },
     { slug: "technical", label: "Site problems" },
   ] },
-  { key: "pages", label: "4–6 Pages", text: "Page briefs, hidden queries, open facts and rich content, page by page in work order.", tools: [
-    { slug: "briefs", label: "Briefs & content" },
-    { slug: "facts", label: "Open facts" },
-    { slug: "pages", label: "All pages", also: ["page-improve"] },
+  { key: "pages", label: "3 Pages", text: "Steps 4–9, page by page: brief, buyer questions, content, title and schema, sent for approval.", tools: [
+    { slug: "briefs", label: "Page briefs" },
+    { slug: "facts", label: "Client questions" },
+    { slug: "ctr-rewriter", label: "Titles & descriptions" },
+    { slug: "schema", label: "Schema" },
+    { slug: "queue", label: "Quick fixes", also: ["page-improve"] },
+    { slug: "pages", label: "All pages" },
     { slug: "content-refresh", label: "Pages to refresh" },
     { slug: "internal-links", label: "Internal links" },
     { slug: "missing-images", label: "Image alt text" },
     { slug: "products", label: "Product pages", store: true },
     { slug: "content", label: "New articles", also: ["article-drafting"] },
+    { slug: "approvals", label: "Waiting for approval", href: "/inbox?tab=website" },
   ] },
-  { key: "ai", label: "7 AI search", text: "AI crawlers, server HTML, /llms.txt, one entity, and the monthly AI visibility test.", tools: [
-    { slug: "ai-search", label: "AI search" },
-  ] },
-  { key: "onpage", label: "8–9 On-page", text: "Titles, meta descriptions, H1s and schema, drafted as Current → Proposed for approval.", tools: [
-    { slug: "ctr-rewriter", label: "Titles & descriptions" },
-    { slug: "schema", label: "Schema" },
-  ] },
-  { key: "indexing", label: "10 Indexing", text: "Sitemaps, IndexNow, URL Inspection requests and the 3–7 day recheck.", tools: [
+  { key: "live", label: "4 Go live", text: "Step 10 and results: indexing, clicks from Google, what each change achieved, the monthly report.", tools: [
     { slug: "indexing", label: "Indexing" },
-  ] },
-  { key: "results", label: "Results", text: "Clicks from Google, what each change achieved, and the monthly report.", tools: [
-    { slug: "performance", label: "Search performance" },
+    { slug: "performance", label: "Clicks from Google" },
     { slug: "changes", label: "History & results" },
     { slug: "reports", label: "Monthly report" },
   ] },

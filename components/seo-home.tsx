@@ -18,6 +18,9 @@ type Tone = "next" | "attention" | "ok" | "idle";
 const TONE_LABEL: Record<Tone, string> = { next: "Do this next", attention: "Needs you", ok: "Up to date", idle: "Nothing yet" };
 
 /** SEO overview: the one thing to do next, the four steps, and the top of the to-do list. */
+/** The numbers at a glance. Not steps: the SEO steps are the four phases in components/seo-sop.tsx. */
+const CARD_TITLE: Record<SeoStageKey, string> = { check: "Clicks from Google", work: "Quick fixes", approve: "Waiting for approval", results: "Results" };
+
 export async function SeoHome({ clients, range, previous }: { clients: Client[]; range: Range; previous: Range }) {
   const ids = clients.map((c) => c.id);
   if (!ids.length) return null;
@@ -67,21 +70,22 @@ export async function SeoHome({ clients, range, previous }: { clients: Client[];
 
   return (
     <div className="mb-6 space-y-5">
-      <section className="seo-next" aria-labelledby="seo-next-title">
-        <span className="seo-next-step">Step {nextIndex + 1} · {SEO_STAGES[nextIndex].label}</span>
+      {/* One client: the SEO steps card above says what to do next, so this block is for all clients only. */}
+      {!one && <section className="seo-next" aria-labelledby="seo-next-title">
+        <span className="seo-next-step">{CARD_TITLE[SEO_STAGES[nextIndex].key]}</span>
         <div className="min-w-0 flex-1">
           <h2 id="seo-next-title">{next.title}</h2>
           <p>{next.text}</p>
         </div>
         <Link href={next.href} className="btn-primary">{next.action} <ArrowRight size={14} aria-hidden="true" /></Link>
-      </section>
+      </section>}
 
-      <ol className="seo-stage-grid" aria-label="SEO steps">
-        {SEO_STAGES.map((s, i) => {
-          const c = card[s.key], tone: Tone = s.key === next.stage ? "next" : c.tone;
+      <ol className="seo-stage-grid" aria-label="Search at a glance">
+        {SEO_STAGES.map((s) => {
+          const c = card[s.key], tone: Tone = !one && s.key === next.stage ? "next" : c.tone;
           const links = stageTools(s, one?.websiteType, Boolean(one)).filter((tool) => !tool.tool);
           return <li key={s.key} className={`seo-stage is-${tone}`}>
-            <div className="seo-stage-head"><span className="seo-stage-num" aria-hidden="true">{i + 1}</span><h3>{s.label}</h3><span className="seo-stage-tone">{TONE_LABEL[tone]}</span></div>
+            <div className="seo-stage-head"><h3>{CARD_TITLE[s.key]}</h3><span className="seo-stage-tone">{TONE_LABEL[tone]}</span></div>
             <p className="seo-stage-text">{s.text}</p>
             <div className="seo-stage-value">{c.value}</div>
             <p className="seo-stage-caption">{c.caption}</p>

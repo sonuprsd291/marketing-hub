@@ -13,7 +13,7 @@ export function SeoFlowBar({ websiteType, clientChosen }: { websiteType?: string
   // Phones: keep the current group and page in view in their scrolling rows.
   useEffect(() => { ref.current?.querySelectorAll<HTMLElement>("[aria-current]").forEach((el) => el.scrollIntoView({ inline: "center", block: "nearest" })); }, [here?.group, here?.tool]);
   // Search ideas sit in the Ideas area, which has its own tabs.
-  const home = pathname === "/seo";
+  const home = pathname === "/seo" || pathname === "/seo/steps";
   if ((!here && !home) || ideaTabOf(pathname)) return null;
   const group = here ? SEARCH_GROUPS.find((g) => g.key === here.group)! : null;
   const tools = group ? groupTools(group, websiteType, clientChosen) : [];

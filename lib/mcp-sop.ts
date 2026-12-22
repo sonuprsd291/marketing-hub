@@ -3,7 +3,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db, seoKeywords, type Client } from "./db";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
-import { workbook, sopFacts, setKeywords, addQueries, logAiCheck, verdictContext, suggestionFor, type PageAudit, type Brief } from "./seo-sop";
+import { workbook, sopFacts, setKeywords, addQueries, logAiCheck, verdictContext, suggestionFor, listServices, saveService, addSeeds, importKeywords, expandAutocomplete, refreshKeywordData, buildMap, readPage, writeBrief, collectQueries, healthCheck, auditAiAccess, type PageAudit, type Brief } from "./seo-sop";
 import { stepStates, currentStep, type Ticks } from "./seo-sop-steps";
 import { normKw, googleSearchUrl, VERDICT_LABEL, SERP_SHOWS_LABEL, EXCLUDE_REASON_LABEL, PRIORITY_LABEL, type Verdict, type SerpShows, type ExcludeReason, type Priority } from "./seo-sop-keywords";
 import { typeCoverage, passed } from "./seo-sop-content";
@@ -12,7 +12,8 @@ import { asHidden } from "./seo-sop";
 
 /*
  * The SEO steps (agency SOP) through the Claude connector. Read tools show the workbook; write tools only record
- * the team's research (what Google shows, questions buyers ask, AI answers). Nothing here changes a website.
+ * the team's research (what Google shows, questions buyers ask, AI answers) and run the Hub's own steps (services,
+ * keywords from free sources, the Keyword Review, page briefs, site checks). Nothing here changes a website.
  */
 
 const pageLabel = (p: { url: string | null; primaryKeyword: string | null }) => p.url ?? `(new page) ${p.primaryKeyword ?? ""}`;
@@ -104,4 +105,75 @@ export async function logAiCheckTool(w: Who, a: { client: string; prompt: string
   if (!(a.assistant in ASSISTANT_LABEL)) throw new ToolError(`Assistant must be one of ${Object.keys(ASSISTANT_LABEL).join(", ")}.`);
   await logAiCheck(c.id, w.userId, { prompt: a.prompt, assistant: a.assistant, present: a.mentioned, said: a.said ?? "", sources: (a.sources ?? []).join("\n") });
   return { client: c.name, logged: true };
+}
+
+// ─── Write: run the steps (fills the Hub's SEO workbook; nothing changes on the website) ──
+const msg = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
+type ServiceIn = { name: string; segments?: string[]; problems?: string[]; alternatives?: string[]; areas?: string[]; pillar_url?: string };
+/** Step 1: services (added, or updated by name) and their seed keywords. */
+export async function saveServicesTool(w: Who, a: { client: string; services: ServiceIn[] }) {
+  await allowChange(w, "drafts", "edit_content");
+  const c = await resolveClient(a.client);
+  const have = new Map((await listServices(c.id)).map((s) => [normKw(s.name), s.id]));
+  let added = 0, updated = 0;
+  for (const s of a.services) {
+    const id = have.get(normKw(s.name)) ?? null;
+    try {
+      await saveService(c.id, { name: s.name, segments: (s.segments ?? []).join("\n"), problems: (s.problems ?? []).join("\n"), alternatives: (s.alternatives ?? []).join("\n"), areas: (s.areas ?? []).join("\n"), pillarUrl: s.pillar_url ?? "" }, id);
+    } catch (e) { throw new ToolError(`“${s.name}”: ${msg(e)}`); }
+    if (id) updated++; else added++;
+  }
+  const seeds = await addSeeds(c);
+  return { client: c.name, added, updated, seedKeywordsAdded: seeds, next: "Call seo_pull_keywords to add keywords from Search Console, Google suggestions and the profile." };
+}
+
+const SOURCES = ["gsc", "autocomplete", "profile", "rank", "research"] as const;
+/** Step 1: keywords from the free sources, then volume and Search Console data for every keyword. */
+export async function pullKeywordsTool(w: Who, a: { client: string; sources?: (typeof SOURCES)[number][]; keywords?: string[] }) {
+  await allowChange(w, "drafts", "edit_content");
+  const c = await resolveClient(a.client);
+  const added: Record<string, number | string> = {};
+  for (const src of a.sources?.length ? a.sources : SOURCES) {
+    try { added[src] = src === "autocomplete" ? await expandAutocomplete(c) : await importKeywords(c, src); } catch (e) { added[src] = `skipped: ${msg(e)}`; }
+  }
+  if (a.keywords?.length) added.manual = await importKeywords(c, "manual", a.keywords.join("\n"));
+  const data = await refreshKeywordData(c);
+  const wb = await workbook(c.id);
+  return { client: c.name, added, keywords: wb.keywords.length, withVolume: wb.keywords.filter((k) => k.volumeKnown).length, dataNote: data.note, next: "Check each keyword on Google and call set_keyword_verdict (seo_keyword_review with pending: true lists them)." };
+}
+
+/** Step 3: groups kept keywords into pages (one primary keyword per page). */
+export async function buildReviewTool(w: Who, a: { client: string }) {
+  await allowChange(w, "drafts", "edit_content");
+  const c = await resolveClient(a.client);
+  let r: { created: number; joined: number };
+  try { r = await buildMap(c); } catch (e) { throw new ToolError(msg(e)); }
+  return { client: c.name, pagesCreated: r.created, keywordsJoinedToPages: r.joined, review: (await keywordReview(c, { limit: 50 })).review };
+}
+
+/** Steps 4–5 for one page: read the live page, write the brief, collect the buyer questions. */
+export async function preparePageTool(w: Who, a: { client: string; page: string; competitor_urls?: string[] }) {
+  await allowChange(w, "drafts", "edit_content");
+  const c = await resolveClient(a.client);
+  const { id, page } = await pageBrief(c, { page: a.page });
+  const done: Record<string, string> = {};
+  if (!page.startsWith("(new page)")) { const au = await readPage(c, id); done.read = au.error ? `failed: ${au.error}` : `HTTP ${au.http}`; } else done.read = "new page: nothing to read yet";
+  try { await writeBrief(c, id, (a.competitor_urls ?? []).slice(0, 3)); done.brief = "written"; } catch (e) { done.brief = `failed: ${msg(e)}`; }
+  try { done.questions = `${await collectQueries(c, id)} added`; } catch (e) { done.questions = `failed: ${msg(e)}`; }
+  return { ...(await pageBrief(c, { page: id })), done };
+}
+
+/** Site setup: spam and hidden links (before pages are edited) and AI access (robots.txt, server HTML, /llms.txt, Organization). */
+export async function siteCheckTool(w: Who, a: { client: string }) {
+  await allowChange(w, "drafts", "edit_content");
+  const c = await resolveClient(a.client);
+  const health = await healthCheck(c);
+  let ai: Awaited<ReturnType<typeof auditAiAccess>> | { error: string };
+  try { ai = await auditAiAccess(c); } catch (e) { ai = { error: msg(e) }; }
+  return {
+    client: c.name,
+    health: { spamUrls: health.spamUrls.slice(0, 20), spamQueries: health.spamQueries.slice(0, 10), hiddenLinkPages: health.hiddenPages, pagesRead: health.pagesRead },
+    ai: "error" in ai ? ai : { robots: ai.robots, serverText: ai.serverText, llms: ai.llms, homeStatus: ai.homeStatus },
+    manual: ["Admin users and plugins (no unknown admins, no nulled plugins)", "Uploads, mu-plugins and themes over FTP for planted PHP"],
+  };
 }

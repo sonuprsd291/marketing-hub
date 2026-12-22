@@ -6,7 +6,7 @@ import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { num, cn } from "@/lib/format";
 import type { Client, SeoKeyword, SeoPage } from "@/lib/db";
 import { workbook, sopFacts, verdictContext, suggestionFor, inspectUrl, indexRows, aiHistory, SHEET_TABS, type Workbook, type PageAudit, type Brief, type IndexingState, asHidden } from "@/lib/seo-sop";
-import { stepStates, currentStep, type StepState, type StepKey, type Ticks } from "@/lib/seo-sop-steps";
+import { stepStates, currentStep, phaseStates, phaseOf, nextAction, type StepState, type StepKey, type SopStep, type Ticks } from "@/lib/seo-sop-steps";
 import {
   SEED_GROUP_LABEL, SOP_INTENT_LABEL, VERDICT_LABEL, PRIORITY_LABEL, EXCLUDE_REASON_LABEL, SERP_SHOWS_LABEL, SOURCE_LABEL, ACTION_LABEL, ACTION_HELP, PAGE_TYPE_LABEL, PAGE_STATUS_LABEL,
   googleSearchUrl, cannibalisation, reviewVerdict, workOrderKey, type SopIntent, type PageType, type PageAction, type SeedGroup, type KeywordSource,
@@ -39,21 +39,53 @@ function pick(title: string, path: string, why: string) {
   return <><PageHeader title={title} description={why} /><ChooseClient path={path} why={why} /></>;
 }
 
-const TONE = { done: "is-done", doing: "is-doing", todo: "is-todo" } as const;
-/** The 10 SOP steps as a strip, with where you are. */
+const stepHref = (c: Client, st: SopStep) => `${st.href}${st.href.includes("?") ? "&" : "?"}client=${c.id}`;
+const bar = (done: number, total: number) => <span className="mt-2 block h-1.5 w-full overflow-hidden rounded-full bg-slate-200" aria-hidden="true"><span className="block h-full rounded-full bg-emerald-500" style={{ width: `${total ? Math.round((done / total) * 100) : 0}%` }} /></span>;
+
+/** The SEO steps as four phases (Keywords → Site setup → Pages → Go live), with the steps of the phase you are in. */
 export function SopStrip({ c, states, active }: { c: Client; states: StepState[]; active?: StepKey | null }) {
-  const cur = currentStep(states);
-  return <nav aria-label="SEO steps" className="no-print mb-5 overflow-x-auto">
-    <ol className="flex min-w-max gap-1.5">
-      {states.map((s) => <li key={s.step.key}>
-        <Link href={`${s.step.href}${s.step.href.includes("?") ? "&" : "?"}client=${c.id}`} aria-current={s.step.key === active ? "step" : undefined} title={`${s.step.title}: ${s.done}/${s.total}`}
-          className={cn("flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium", TONE[s.status],
-            s.step.key === active ? "border-indigo-500 bg-indigo-50 text-indigo-800" : s.status === "done" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : s.step.key === cur?.step.key ? "border-amber-300 bg-amber-50 text-amber-900" : "border-slate-200 bg-white text-slate-600")}>
-          <span className="tabular-nums font-semibold">{s.status === "done" ? "✓" : s.step.n}</span>{s.step.title}<span className="text-[10px] tabular-nums opacity-70">{s.done}/{s.total}</span>
+  const phases = phaseStates(states), cur = currentStep(states);
+  const here = active ? phaseOf(active).key : cur ? phaseOf(cur.step.key).key : null;
+  const open = phases.find((p) => p.phase.key === here);
+  return <nav aria-label="SEO phases" className="no-print mb-5">
+    <ol className="grid grid-cols-2 gap-2 md:grid-cols-4">
+      {phases.map((p) => {
+        const go = p.steps.find((s) => s.status !== "done") ?? p.steps[0];
+        return <li key={p.phase.key}>
+          <Link href={stepHref(c, go.step)} aria-current={p.phase.key === here ? "step" : undefined} title={p.phase.what}
+            className={cn("block rounded-xl border px-3 py-2", p.phase.key === here ? "border-indigo-500 bg-indigo-50" : p.status === "done" ? "border-emerald-200 bg-emerald-50" : "border-slate-200 bg-white hover:border-slate-300")}>
+            <span className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+              <span className={cn("inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px]", p.status === "done" ? "bg-emerald-600 text-white" : "bg-slate-800 text-white")}>{p.status === "done" ? "✓" : p.phase.n}</span>
+              {p.phase.title}<span className="ml-auto text-[11px] font-normal tabular-nums text-slate-500">{p.done}/{p.total}</span>
+            </span>
+            {bar(p.done, p.total)}
+          </Link>
+        </li>;
+      })}
+    </ol>
+    {open && open.steps.length > 1 && <ol className="mt-2 flex flex-wrap gap-1.5" aria-label={`${open.phase.title} steps`}>
+      {open.steps.map((s) => <li key={s.step.key}>
+        <Link href={stepHref(c, s.step)} aria-current={s.step.key === active ? "step" : undefined}
+          className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs", s.step.key === active ? "border-indigo-500 bg-white font-semibold text-indigo-800" : s.status === "done" ? "border-emerald-200 text-emerald-800" : "border-slate-200 text-slate-600")}>
+          {s.status === "done" ? "✓" : s.step.n === "✓" || s.step.n === "★" ? "" : `${s.step.n}.`} {s.step.title}
         </Link>
       </li>)}
-    </ol>
+    </ol>}
   </nav>;
+}
+
+/** The one thing to do next for this client. */
+function NextCard({ c, states }: { c: Client; states: StepState[] }) {
+  const next = nextAction(states);
+  if (!next) return <section className="mb-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-900">Every step is done for {c.name}. Send the monthly report, then start again with next month&apos;s pages.</section>;
+  return <section className="mb-5 flex flex-wrap items-center gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-5" aria-labelledby="sop-next">
+    <div className="min-w-0 flex-1">
+      <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">Do this next · {next.phase.n} {next.phase.title}</p>
+      <h2 id="sop-next" className="text-lg font-semibold text-slate-900">{next.label}</h2>
+      {next.item && <p className="text-sm text-slate-600">{next.item.label}. <span className="text-slate-500">{next.item.detail}</span></p>}
+    </div>
+    <Link href={stepHref(c, next.step)} className="btn-primary">Start →</Link>
+  </section>;
 }
 
 /** One step's checklist: ticked by the Hub when it can see the answer, otherwise by a person. */
@@ -69,59 +101,58 @@ export function StepChecklist({ c, state, back, compact = false }: { c: Client; 
 }
 
 function StepHeader({ c, states, k, back, actions, extra }: { c: Client; states: StepState[]; k: StepKey; back: string; actions?: React.ReactNode; extra?: React.ReactNode }) {
-  const st = states.find((s) => s.step.key === k)!;
+  const st = states.find((s) => s.step.key === k)!, isNow = currentStep(states)?.step.key === k;
+  const open = st.items.find((i) => !i.done);
   return <>
-    <PageHeader title={`${st.step.n === "✓" || st.step.n === "★" ? "" : `Step ${st.step.n}: `}${st.step.title}`} description={<>{c.name} · <strong>Output:</strong> {st.step.output}. {extra}</>} actions={actions} />
+    <PageHeader title={`${st.step.n === "✓" || st.step.n === "★" ? "" : `Step ${st.step.n}: `}${st.step.title}`} description={<>{c.name} · {st.step.output}. {extra}</>} actions={actions} />
     <SopStrip c={c} states={states} active={k} />
-    <details className="mb-5 rounded-xl border border-slate-200 bg-white p-4" open={st.status !== "done"}>
-      <summary className="cursor-pointer text-sm font-semibold text-slate-800">Checklist before moving on · {st.done}/{st.total}</summary>
+    <details className="mb-5 rounded-xl border border-slate-200 bg-white p-4" open={isNow}>
+      <summary className="cursor-pointer text-sm font-semibold text-slate-800">{st.status === "done" ? "✓ Step done" : `Checklist ${st.done}/${st.total}`}{open && <span className="font-normal text-slate-500"> · next: {open.label}</span>}</summary>
       <div className="mt-3"><StepChecklist c={c} state={st} back={back} /></div>
     </details>
   </>;
 }
 
-// ─── The board: all 10 steps ────────────────────────────
+// ─── All steps, by phase ────────────────────────────────
 export async function SopBoard({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const d = await load(sp);
-  if (!d) return pick("SEO steps", "/seo/steps", "The SEO steps run per client: keyword research to indexing.");
+  if (!d) return pick("SEO steps", "/seo/steps", "The SEO steps run per client: keywords, site setup, pages, go live.");
   const { c, w, states } = d, cur = currentStep(states), back = "/seo/steps";
   return <>
-    <PageHeader title="SEO steps" description={`${c.name} · Our method from keyword research to indexing. Each step has its checklist; the Hub ticks what it can see, the team ticks the rest. Nothing changes on the website until someone approves it.`}
-      actions={<>{(Object.entries(SHEET_TABS) as [string, string][]).slice(0, 3).map(([k, v]) => <a key={k} href={`/api/seo/sop-export${q(c, { tab: k })}`} className="btn btn-sm" download>{v} CSV</a>)}</>} />
+    <PageHeader title="All steps & checklists" description={`${c.name} · The Hub ticks what it can see; the team ticks the rest. Nothing changes on the website until someone approves it.`} />
     <Flash sp={sp} />
+    <NextCard c={c} states={states} />
     <SopStrip c={c} states={states} />
-    {cur && <section className="mb-6 flex flex-wrap items-center gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-5">
-      <span className="rounded-full bg-amber-500 px-3 py-1 text-xs font-bold text-white">Step {cur.step.n}</span>
-      <div className="min-w-0 flex-1"><h2 className="text-lg font-semibold text-slate-900">{cur.step.title}</h2><p className="text-sm text-slate-600">{cur.items.find((i) => !i.done)?.label}: {cur.items.find((i) => !i.done)?.detail}</p></div>
-      <Link href={`${cur.step.href}${cur.step.href.includes("?") ? "&" : "?"}client=${c.id}`} className="btn-primary">Open step {cur.step.n} →</Link>
-    </section>}
-    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {states.map((s) => <Card key={s.step.key} title={<span className="flex items-center gap-2"><Badge tone={s.status === "done" ? "green" : s.status === "doing" ? "amber" : "gray"}>{s.step.n}</Badge>{s.step.title}<span className="text-xs font-normal text-slate-500">{s.done}/{s.total}</span></span>}
-        actions={<Link href={`${s.step.href}${s.step.href.includes("?") ? "&" : "?"}client=${c.id}`} className="text-xs text-blue-700">Open →</Link>}>
-        <p className="mb-3 text-xs text-slate-500">{s.step.output}</p>
-        <StepChecklist c={c} state={s} back={back} compact />
-      </Card>)}
-    </div>
+    {phaseStates(states).map((p) => <section key={p.phase.key} className="mb-6">
+      <h2 className="mb-1 text-base font-semibold text-slate-900">{p.phase.n}. {p.phase.title} <span className="text-sm font-normal text-slate-500">· {p.done}/{p.total}</span></h2>
+      <p className="mb-3 text-sm text-slate-600">{p.phase.what}</p>
+      <div className="grid items-start gap-3 md:grid-cols-2">
+        {p.steps.map((s) => <details key={s.step.key} open={s.step.key === cur?.step.key} className="rounded-xl border border-slate-200 bg-white p-4">
+          <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
+            <Badge tone={s.status === "done" ? "green" : s.status === "doing" ? "amber" : "gray"}>{s.status === "done" ? "Done" : `${s.done}/${s.total}`}</Badge>{s.step.title}
+            <Link href={stepHref(c, s.step)} className="ml-auto text-xs font-normal text-blue-700">{s.step.act} →</Link>
+          </summary>
+          <p className="mb-3 mt-2 text-xs text-slate-500">{s.step.output}</p>
+          <StepChecklist c={c} state={s} back={back} compact />
+        </details>)}
+      </div>
+    </section>)}
     <Card title="The SEO sheet" className="mt-6">
-      <p className="mb-3 text-sm text-slate-600">{num(w.keywords.length)} keywords · {num(w.keywords.filter((k) => k.verdict === "keep").length)} kept · {num(w.pages.length)} pages in the Keyword Review · {num(w.facts.filter((f) => f.status !== "answered" && f.status !== "dropped").length)} open facts. Download each tab and paste it into the client&apos;s Google Sheet.</p>
+      <p className="mb-3 text-sm text-slate-600">{num(w.keywords.length)} keywords · {num(w.keywords.filter((k) => k.verdict === "keep").length)} kept · {num(w.pages.length)} pages in the Keyword Review · {num(w.facts.filter((f) => f.status !== "answered" && f.status !== "dropped").length)} client questions open. Download a tab and paste it into the client&apos;s Google Sheet.</p>
       <div className="flex flex-wrap gap-2">{(Object.entries(SHEET_TABS) as [string, string][]).map(([k, v]) => <a key={k} href={`/api/seo/sop-export${q(c, { tab: k })}`} className="btn btn-sm" download>{v}</a>)}</div>
     </Card>
   </>;
 }
 
-/** Compact tracker for the SEO overview (one client). */
+/** The SEO overview for one client: what to do next, and the four phases. */
 export async function SopOverview({ c }: { c: Client }) {
   const w = await workbook(c.id);
-  const states = stepStates(await sopFacts(c, w), w.wf.ticks as Ticks), cur = currentStep(states);
-  const done = states.filter((s) => s.status === "done").length;
-  return <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby="sop-title">
-    <div className="mb-3 flex flex-wrap items-center gap-3">
-      <h2 id="sop-title" className="text-base font-semibold text-slate-900">SEO steps · {done}/{states.length} done</h2>
-      {cur && <span className="text-sm text-slate-600">Now: <strong>Step {cur.step.n} · {cur.step.title}</strong></span>}
-      <Link href={`/seo/steps?client=${c.id}`} className="ml-auto text-sm text-blue-700">All steps & checklists →</Link>
-    </div>
+  const states = stepStates(await sopFacts(c, w), w.wf.ticks as Ticks);
+  return <section className="mb-5" aria-label="SEO steps">
+    <NextCard c={c} states={states} />
     <SopStrip c={c} states={states} />
+    <p className="-mt-3 mb-5 text-right text-sm"><Link href={`/seo/steps?client=${c.id}`} className="text-blue-700">All steps & checklists →</Link></p>
   </section>;
 }
 
@@ -482,7 +513,7 @@ function PageDetail({ c, w, states, p, tab, sp }: { c: Client; w: Workbook; stat
       <Card title="Step 6: rich content">{<Checks list={a.rich} />}</Card>
       <Card title="Quality check before publishing">{<Checks list={a.quality} />}</Card>
       {!!a.wording?.length && <Card title="Wording to fix" className="lg:col-span-2"><ul className="space-y-1 text-sm">{a.wording.map((x, i) => <li key={i}><Badge tone={x.kind === "claim" ? "amber" : "red"}>{x.kind === "off_offer" ? "Not sold" : x.kind === "banned" ? "Never say" : "Needs proof"}</Badge> <strong>{x.word}</strong> <span className="text-xs text-slate-500">…{x.excerpt}…</span></li>)}</ul></Card>}
-      {facts.length > 0 && <Card title="Open facts for this page" className="lg:col-span-2"><ul className="list-disc pl-5 text-sm text-amber-800">{facts.map((f) => <li key={f.id}>{f.question}</li>)}</ul><p className="mt-2 text-xs text-slate-500">Never fill these in yourself. Ask the client once, in bulk, from <Link href={`/seo/facts?client=${c.id}`} className="link">Open facts</Link>.</p></Card>}
+      {facts.length > 0 && <Card title="Questions for the client" className="lg:col-span-2"><ul className="list-disc pl-5 text-sm text-amber-800">{facts.map((f) => <li key={f.id}>{f.question}</li>)}</ul><p className="mt-2 text-xs text-slate-500">Never fill these in yourself. Ask the client once, in bulk, from <Link href={`/seo/facts?client=${c.id}`} className="link">Open facts</Link>.</p></Card>}
     </div>}
 
     {tab === "onpage" && <div className="grid gap-5 lg:grid-cols-2">
@@ -497,7 +528,7 @@ function PageDetail({ c, w, states, p, tab, sp }: { c: Client; w: Workbook; stat
 export async function SopFacts({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const d = await load(sp);
-  if (!d) return pick("Open facts", "/seo/facts", "Open facts are per client.");
+  if (!d) return pick("Client questions", "/seo/facts", "Facts only the client can confirm, per client.");
   const { c, w, states } = d, back = "/seo/facts";
   const open = w.facts.filter((f) => f.status === "open" || f.status === "asked");
   const pageName = new Map(w.pages.map((p) => [p.id, p.primaryKeyword ?? short(p.url)]));
@@ -506,8 +537,8 @@ export async function SopFacts({ searchParams }: { searchParams: SP }) {
     <StepHeader c={c} states={states} k="queries" back={back} extra="Facts only the client can confirm. Never fill them in yourself; ask once, in bulk." />
     <Flash sp={sp} />
     <div className="grid gap-5 lg:grid-cols-3">
-      <Card title={`Open facts (${open.length})`} className="lg:col-span-2" padded={false}>
-        {!w.facts.length ? <div className="p-5"><Empty title="No open facts">Place hidden queries as “Open fact” or add one below.</Empty></div> :
+      <Card title={`Client questions (${open.length})`} className="lg:col-span-2" padded={false}>
+        {!w.facts.length ? <div className="p-5"><Empty title="No client questions">Place hidden queries as “Open fact” or add one below.</Empty></div> :
           <Table head={["Question", "Page", "Status", "Answer"]}>{w.facts.map((f) => <tr key={f.id} className={f.status === "dropped" ? "text-slate-400" : undefined}>
             <td className="font-medium">{f.question}</td><td className="text-xs">{f.pageId ? pageName.get(f.pageId) : "All pages"}</td>
             <td colSpan={2}><form action={A.saveFact} className="flex flex-wrap gap-1"><Hidden c={c} back={back} /><input type="hidden" name="id" value={f.id} />

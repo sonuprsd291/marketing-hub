@@ -38,3 +38,22 @@ test("pages belong to their step in the menu", () => {
   assert.equal(stepOf("/seo/indexing"), "indexing");
   assert.equal(stepOf("/clients"), null);
 });
+
+test("four phases cover every step once, in order", async () => {
+  const { PHASES, phaseStates, nextAction, phaseOf } = await import("../lib/seo-sop-steps.ts");
+  assert.deepEqual(PHASES.map((p) => p.title), ["Keywords", "Site setup", "Pages", "Go live"]);
+  const all = PHASES.flatMap((p) => p.steps);
+  assert.deepEqual([...all].sort(), SOP_STEPS.map((s) => s.key).sort(), "every step in exactly one phase");
+  assert.equal(new Set(all).size, all.length);
+  for (const s of SOP_STEPS) assert.ok(s.act.length > 5, `${s.key} has a button label`);
+  assert.equal(phaseOf("ai").key, "site");
+  const st = stepStates(empty, {});
+  const ph = phaseStates(st);
+  assert.notEqual(ph[0].status, "done");
+  assert.equal(ph[0].total, 12, "keywords phase = 4 + 4 + 4 checks");
+  const next = nextAction(st);
+  assert.equal(next.phase.key, "keywords");
+  assert.equal(next.label, "Add services and pull keywords");
+  assert.equal(next.item.key, "services");
+  assert.equal(next.href, "/seo/services");
+});
