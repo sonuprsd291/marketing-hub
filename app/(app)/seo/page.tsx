@@ -19,7 +19,7 @@ export default async function SeoPage({ searchParams }: { searchParams: SP }) {
   const list = client ? [client] : (await db.select().from(clients).where(eq(clients.active, true))).filter((c) => channelOffered(servicesOf(c), "seo"));
   return (
     <>
-      <PageHeader title="SEO" description={`${client ? `${client.name} · ` : "All clients · "}Check, work through the to-do list, approve, see the results. Nothing changes on a website until you approve it.`} />
+      <PageHeader title="SEO" description={`${client ? `${client.name} · ` : "All clients · "}Four phases: Keywords, Site setup, Pages, Go live. Nothing changes on a website until you approve it.`} />
       <Flash sp={sp} />
       {client && <SopOverview c={client} />}
       <SeoHome clients={list} range={current} previous={previous} />

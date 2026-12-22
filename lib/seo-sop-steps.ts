@@ -7,53 +7,53 @@
 
 export type StepKey = "research" | "filter" | "map" | "pages" | "health" | "queries" | "rich" | "ai" | "onpage" | "schema" | "indexing" | "results";
 export type CheckItem = { key: string; label: string; manual?: true };
-export type SopStep = { key: StepKey; n: string; title: string; output: string; href: string; tools: { slug: string; label: string; href?: string }[]; checklist: CheckItem[] };
+export type SopStep = { key: StepKey; n: string; title: string; output: string; href: string; act: string; tools: { slug: string; label: string; href?: string }[]; checklist: CheckItem[] };
 
 export const SOP_STEPS: SopStep[] = [
-  { key: "research", n: "1", title: "Keyword research", output: "Raw keyword list with volume, per service", href: "/seo/services", tools: [
+  { key: "research", n: "1", title: "Keyword research", output: "Raw keyword list with volume, per service", href: "/seo/services", act: "Add services and pull keywords", tools: [
     { slug: "services", label: "Services & seeds" }, { slug: "sheet", label: "Keyword sheet" }, { slug: "keywords", label: "Keyword ideas" }, { slug: "search-data", label: "Search terms" },
   ], checklist: [
     { key: "services", label: "Services and segments listed" }, { key: "seeds", label: "Seeds written per service in all four groups" },
     { key: "sources", label: "Expanded with at least three sources" }, { key: "data", label: "Volume and Search Console data pulled for every keyword" },
   ] },
-  { key: "filter", n: "2", title: "Sorting and filtering", output: "Buyer-intent keywords kept, the rest excluded with a reason", href: "/seo/sheet?view=check", tools: [
+  { key: "filter", n: "2", title: "Sorting and filtering", output: "Buyer-intent keywords kept, the rest excluded with a reason", href: "/seo/sheet?view=check", act: "Tag keywords keep or drop", tools: [
     { slug: "sheet", label: "Check & tag", href: "/seo/sheet?view=check" }, { slug: "sheet-excluded", label: "Excluded keywords", href: "/seo/sheet?view=excluded" },
   ], checklist: [
     { key: "serp", label: "Live SERP check done for every keyword with volume" }, { key: "verdict", label: "Intent, SERP type and verdict filled in" },
     { key: "excluded", label: "Excluded keywords logged with reasons" }, { key: "priority", label: "Priority set: High, Medium, Low, Hold" },
   ] },
-  { key: "map", n: "3", title: "Mapping with intent", output: "One primary keyword per page, supporting keywords grouped, gaps listed", href: "/seo/review", tools: [
+  { key: "map", n: "3", title: "Mapping with intent", output: "One primary keyword per page, supporting keywords grouped, gaps listed", href: "/seo/review", act: "Build the Keyword Review", tools: [
     { slug: "review", label: "Keyword Review" }, { slug: "review-map", label: "Keyword Map", href: "/seo/review?view=map" }, { slug: "rankings", label: "Rank tracking" },
   ], checklist: [
     { key: "high_page", label: "Every High keyword has a page" }, { key: "no_dupes", label: "No primary keyword or intent used twice" },
     { key: "gaps", label: "Gaps listed as new pages" }, { key: "tracking", label: "Rank tracking set up per page" },
   ] },
-  { key: "health", n: "✓", title: "Site health & security", output: "No hack, spam pages or hidden links before pages are edited", href: "/seo/site-check", tools: [
+  { key: "health", n: "✓", title: "Site health & security", output: "No hack, spam pages or hidden links before pages are edited", href: "/seo/site-check", act: "Run the site check", tools: [
     { slug: "site-check", label: "Health & security" }, { slug: "technical", label: "Site problems" },
   ], checklist: [
     { key: "spam", label: "No spam pages in search or the sitemap" }, { key: "hidden_links", label: "No hidden links in page content" },
     { key: "plugins", label: "Admin users and plugins checked (no unknown admins, no nulled plugins)", manual: true },
     { key: "files", label: "Uploads, mu-plugins and themes checked over FTP for planted PHP", manual: true },
   ] },
-  { key: "pages", n: "4", title: "Create or edit pages", output: "Page brief per URL: a new page or a rewrite of an existing one", href: "/seo/briefs", tools: [
+  { key: "pages", n: "4", title: "Create or edit pages", output: "Page brief per URL: a new page or a rewrite of an existing one", href: "/seo/briefs", act: "Write page briefs", tools: [
     { slug: "briefs", label: "Page briefs" }, { slug: "pages", label: "All pages" }, { slug: "content", label: "New articles" }, { slug: "content-refresh", label: "Improve pages" },
   ], checklist: [
     { key: "briefs", label: "A brief for every page in the Keyword Review" }, { key: "dump", label: "Live content read before writing (backup kept)" },
     { key: "proposed", label: "Current → Proposed sent for approval" }, { key: "menu", label: "Menu links every new buyer page", manual: true },
   ] },
-  { key: "queries", n: "5", title: "Solve hidden queries", output: "Every question behind the keyword listed and answered on the page", href: "/seo/briefs?tab=queries", tools: [
-    { slug: "briefs", label: "Hidden queries", href: "/seo/briefs?tab=queries" }, { slug: "facts", label: "Open facts", href: "/seo/facts" }, { slug: "insights", label: "Competing pages" },
+  { key: "queries", n: "5", title: "Solve hidden queries", output: "Every question behind the keyword listed and answered on the page", href: "/seo/briefs?tab=queries", act: "Answer buyer questions", tools: [
+    { slug: "briefs", label: "Hidden queries", href: "/seo/briefs?tab=queries" }, { slug: "facts", label: "Client questions", href: "/seo/facts" }, { slug: "insights", label: "Competing pages" },
   ], checklist: [
     { key: "four_sources", label: "Hidden query list built from at least four sources" }, { key: "types", label: "Every query type covered or marked not relevant" },
-    { key: "answered", label: "Every query answered on the page or logged as an open fact" },
+    { key: "answered", label: "Every query answered on the page or asked to the client" },
   ] },
-  { key: "rich", n: "6", title: "Rich content", output: "Complete, specific, scannable page", href: "/seo/briefs?tab=content", tools: [
+  { key: "rich", n: "6", title: "Rich content", output: "Complete, specific, scannable page", href: "/seo/briefs?tab=content", act: "Fix page content", tools: [
     { slug: "briefs", label: "Content check", href: "/seo/briefs?tab=content" }, { slug: "content", label: "New articles" }, { slug: "ctr-rewriter", label: "Titles & descriptions" },
   ], checklist: [
     { key: "structure", label: "Service pages follow the 10-part structure" }, { key: "wording", label: "No off-offer wording or unproven claims" },
     { key: "facts_block", label: "Key facts block from client data only" },
   ] },
-  { key: "ai", n: "7", title: "AI search optimisation", output: "Content that AI assistants can read, trust and quote", href: "/seo/ai-search", tools: [
+  { key: "ai", n: "7", title: "AI search optimisation", output: "Content that AI assistants can read, trust and quote", href: "/seo/ai-search", act: "Check AI search access", tools: [
     { slug: "ai-search", label: "AI access & llms.txt" }, { slug: "ai-visibility", label: "AI visibility log", href: "/seo/ai-search?tab=visibility" },
   ], checklist: [
     { key: "robots", label: "robots.txt allows the AI crawlers" }, { key: "server_html", label: "Full text is in the server HTML" },
@@ -61,24 +61,24 @@ export const SOP_STEPS: SopStep[] = [
     { key: "listings", label: "Same name, address and phone on Google Business Profile, Bing Places, LinkedIn and directories", manual: true },
     { key: "tested", label: "Assistants tested this month (who appears, which sources are cited)" },
   ] },
-  { key: "onpage", n: "8", title: "On-page SEO", output: "Title, meta, H1, headings, URL, links, images done", href: "/seo/briefs?tab=onpage", tools: [
+  { key: "onpage", n: "8", title: "On-page SEO", output: "Title, meta, H1, headings, URL, links, images done", href: "/seo/briefs?tab=onpage", act: "Fix titles, H1s and links", tools: [
     { slug: "briefs", label: "On-page check", href: "/seo/briefs?tab=onpage" }, { slug: "ctr-rewriter", label: "Titles & descriptions" }, { slug: "internal-links", label: "Internal links" }, { slug: "missing-images", label: "Image alt text" }, { slug: "technical", label: "Site problems" },
   ], checklist: [
     { key: "one_meta", label: "One title and one meta description per URL" }, { key: "one_h1", label: "One H1 per page" },
     { key: "broken", label: "No broken links or 404s on mapped URLs" }, { key: "https", label: "HTTPS everywhere, www/non-www consistent" },
     { key: "forms", label: "Forms work and leads reach the CRM or sheet", manual: true },
   ] },
-  { key: "schema", n: "9", title: "Schema", output: "Structured data that matches the visible page", href: "/seo/schema", tools: [{ slug: "schema", label: "Schema check" }], checklist: [
+  { key: "schema", n: "9", title: "Schema", output: "Structured data that matches the visible page", href: "/seo/schema", act: "Check schema", tools: [{ slug: "schema", label: "Schema check" }], checklist: [
     { key: "valid", label: "No schema errors on mapped pages" }, { key: "one_org", label: "No duplicate Organization" }, { key: "matches", label: "Schema matches the visible page (FAQ word for word)" },
     { key: "rich_results", label: "Rich Results Test passes", manual: true },
   ] },
-  { key: "indexing", n: "10", title: "Indexing", output: "Page crawled, indexed and tracked", href: "/seo/indexing", tools: [
+  { key: "indexing", n: "10", title: "Indexing", output: "Page crawled, indexed and tracked", href: "/seo/indexing", act: "Submit pages to Google", tools: [
     { slug: "indexing", label: "Index coverage" }, { slug: "changes", label: "Change log" },
   ], checklist: [
     { key: "submitted", label: "Every new or changed page submitted (IndexNow + URL Inspection)" }, { key: "indexed", label: "Mapped pages indexed (“URL is on Google”)" },
     { key: "no_404", label: "No mapped URL returns 404" }, { key: "monthly", label: "Pages report reviewed this month; robots.txt and sitemap still correct", manual: true },
   ] },
-  { key: "results", n: "★", title: "Monthly report", output: "Clicks, keyword movement by page, pages done, leads, indexing fixes, AI check, next month's pages", href: "/seo/reports", tools: [
+  { key: "results", n: "★", title: "Monthly report", output: "Clicks, keyword movement by page, pages done, leads, indexing fixes, AI check, next month's pages", href: "/seo/reports", act: "Send the monthly report", tools: [
     { slug: "performance", label: "Search performance" }, { slug: "changes", label: "History & results" }, { slug: "reports", label: "SEO report" },
   ], checklist: [{ key: "report", label: "Monthly report sent", manual: true }] },
 ];
@@ -175,4 +175,34 @@ export function stepOf(path: string, view?: string | null): StepKey | null {
   if (slug === "briefs") return null;
   for (const s of SOP_STEPS) if (s.tools.some((t) => t.slug === slug)) return s.key;
   return null;
+}
+
+/**
+ * The same steps as four phases, which is how the team sees them: find keywords, set the site up once, improve pages
+ * one by one, then go live and report. The checklists stay per step; the phases only group them.
+ */
+export type PhaseKey = "keywords" | "site" | "pages" | "live";
+export type Phase = { key: PhaseKey; n: number; title: string; what: string; steps: StepKey[] };
+export const PHASES: Phase[] = [
+  { key: "keywords", n: 1, title: "Keywords", what: "Find what buyers search for and give each search one page.", steps: ["research", "filter", "map"] },
+  { key: "site", n: 2, title: "Site setup", what: "Once per client: site is safe, AI assistants can read it.", steps: ["health", "ai"] },
+  { key: "pages", n: 3, title: "Pages", what: "Page by page: brief, questions, content, title and schema, then send for approval.", steps: ["pages", "queries", "rich", "onpage", "schema"] },
+  { key: "live", n: 4, title: "Go live", what: "Get approved pages indexed and report the results.", steps: ["indexing", "results"] },
+];
+export type PhaseState = { phase: Phase; steps: StepState[]; done: number; total: number; status: "done" | "doing" | "todo" };
+export const phaseOf = (k: StepKey) => PHASES.find((p) => p.steps.includes(k))!;
+export function phaseStates(states: StepState[]): PhaseState[] {
+  return PHASES.map((phase) => {
+    const steps = phase.steps.map((k) => states.find((s) => s.step.key === k)!);
+    const done = steps.reduce((n, s) => n + s.done, 0), total = steps.reduce((n, s) => n + s.total, 0);
+    return { phase, steps, done, total, status: steps.every((s) => s.status === "done") ? "done" : done > 0 ? "doing" : "todo" };
+  });
+}
+
+/** The one thing to do next: the first open item of the current step, with where to do it. */
+export type NextAction = { phase: Phase; step: SopStep; item: ItemState | null; label: string; href: string };
+export function nextAction(states: StepState[]): NextAction | null {
+  const cur = currentStep(states);
+  if (!cur) return null;
+  return { phase: phaseOf(cur.step.key), step: cur.step, item: cur.items.find((i) => !i.done) ?? null, label: cur.step.act, href: cur.step.href };
 }
