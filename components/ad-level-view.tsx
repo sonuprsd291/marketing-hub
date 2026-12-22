@@ -1,13 +1,19 @@
 "use client";
 import { useMemo, useState } from "react";
+import Link from "@/components/client-link";
 import { money, num, pct, cn } from "@/lib/format";
-import { byCreative, costPer, ctrOf, hookRate, judgeRows, resultsOf, sortAds, VERDICT_LABEL, type AdLevelRow, type AdSort, type LevelRow, type Verdict } from "@/lib/ad-level-math";
-import { Badge, Card, Table } from "./ui";
+import { byCreative, judgeRows, VERDICT_LABEL, type AdLevelRow, type AdMetrics, type CreativeRow, type LevelRow, type Ranking, type Verdict } from "@/lib/ad-level-math";
+import { GROUP_LABEL, groupsFor, metricsFor, sortByMetric, toneOf, type Metric, type MetricGroup, type Standards, type Tone } from "@/lib/ad-metrics";
+import { Badge, Card } from "./ui";
 
 const TONE: Record<Verdict, "green" | "red" | "amber" | "gray"> = { best: "green", costly: "amber", no_results: "red", early: "gray", average: "gray" };
-const VIEWS = [["adsets", "Ad sets"], ["ads", "Ads"], ["creatives", "Compare creatives"]] as const;
+const VIEWS = [["campaigns", "Campaigns"], ["adsets", "Ad sets"], ["ads", "Ads"], ["creatives", "Compare creatives"]] as const;
 type View = (typeof VIEWS)[number][0];
+const NAME: Record<Exclude<View, "creatives">, string> = { campaigns: "Campaign", adsets: "Ad set", ads: "Ad" };
+const RANKS = [["quality", "Quality"], ["engagement", "Engagement"], ["conversion", "Conversion"]] as const;
+const RANK_LABEL = { above: "Above avg", average: "Average", below: "Below avg" } as const;
 const PAGE = 25;
+const FIRST = "sticky left-0 z-10 bg-white";
 
 function Thumb({ src, className }: { src: string | null; className: string }) {
   const [broken, setBroken] = useState(false);
@@ -17,83 +23,119 @@ function Thumb({ src, className }: { src: string | null; className: string }) {
     : <span className={cn("flex items-center justify-center bg-gray-100 text-center text-[10px] text-gray-500", className)}>No picture</span>;
 }
 
-export function AdLevelView({ adsets, ads, warning, currency, ecommerce }: { adsets: LevelRow[]; ads: AdLevelRow[]; warning: string | null; currency: string; ecommerce: boolean }) {
-  const [view, setView] = useState<View>("ads");
+/** A number marked good (▲) or weak (▼), so it does not rely on colour alone. */
+function Mark({ tone, children }: { tone: Tone; children: React.ReactNode }) {
+  if (!tone) return <>{children}</>;
+  return <span className={cn("font-semibold", tone === "good" ? "text-emerald-700" : "text-red-700")}><span aria-hidden="true" className="mr-1 text-[9px]">{tone === "good" ? "▲" : "▼"}</span>{children}<span className="sr-only"> ({tone})</span></span>;
+}
+const Rank = ({ v }: { v: Ranking }) => (v ? <Badge tone={v === "above" ? "green" : v === "below" ? "red" : "gray"}>{RANK_LABEL[v]}</Badge> : <>—</>);
+
+export function AdLevelView({ data, currency, ecommerce, copyHref, standardsHref, agency, own }: { data: { account: AdMetrics | null; campaigns: LevelRow[]; adsets: LevelRow[]; ads: AdLevelRow[]; warning: string | null }; currency: string; ecommerce: boolean; copyHref: string; standardsHref: string; agency: Standards; own: Standards }) {
+  const { account, campaigns, adsets, ads, warning } = data;
+  const [view, setView] = useState<View>("campaigns");
   const [campaign, setCampaign] = useState("");
-  const [sort, setSort] = useState<AdSort>("spend");
+  const [group, setGroup] = useState<MetricGroup | "all">("all");
+  const [sort, setSort] = useState("spend");
   const [shown, setShown] = useState(PAGE);
-  const campaigns = useMemo(() => [...new Map(sortAds(ads, "spend", ecommerce).map((a) => [a.campaignId, a.campaign])).entries()], [ads, ecommerce]);
+  const all = useMemo(() => metricsFor(currency, agency, own), [currency, agency, own]);
+  const groups = useMemo(() => groupsFor(campaigns, ecommerce), [campaigns, ecommerce]);
   const verdicts = useMemo(() => new Map([...judgeRows(adsets, ecommerce), ...judgeRows(ads, ecommerce)]), [adsets, ads, ecommerce]);
+  const byId = useMemo(() => new Map(campaigns.map((c) => [c.id, c])), [campaigns]);
+  const picked = byId.get(campaign) ?? null;
+  const total = picked ?? account;
+  const spendAlways = (m: Metric) => m.key === "spend" || (group === "all" ? groups.includes(m.group) : m.group === group);
+  const cols = all.filter(spendAlways);
+  const ranks = view === "ads" && (group === "all" || group === "delivery");
   const inCampaign = (r: LevelRow) => !campaign || r.campaignId === campaign;
-  const rows: (LevelRow & { thumbnail?: string | null })[] = view === "creatives" ? [] : sortAds<LevelRow>(view === "ads" ? ads : adsets, sort, ecommerce).filter(inCampaign);
-  const creatives = view === "creatives" ? sortAds(byCreative(ads.filter(inCampaign)), sort, ecommerce) : [];
-  const total = view === "creatives" ? creatives.length : rows.length;
-  const result = ecommerce ? "Purchases" : "Leads", cost = ecommerce ? "Cost / purchase" : "Cost / lead";
-  const roas = (r: { spend: number; revenue: number }) => (r.spend && r.revenue ? `${(r.revenue / r.spend).toFixed(2)}x` : "—");
-  const m = (v: number | null) => (v === null ? "—" : money(v, currency));
+  const rows: LevelRow[] = view === "creatives" ? [] : sortByMetric<LevelRow>({ campaigns, adsets, ads }[view], sort).filter(inCampaign);
+  const creatives: CreativeRow[] = view === "creatives" ? sortByMetric(byCreative(ads.filter(inCampaign)), sort) : [];
+  const count = view === "creatives" ? creatives.length : rows.length;
+
+  const show = (m: Metric, v: number | null) => v === null ? "—" : m.fmt === "money" ? money(v, currency) : m.fmt === "pct" ? pct(v, v >= 10 ? 0 : 2) : m.fmt === "x" ? `${v.toFixed(2)}x` : m.fmt === "sec" ? `${v.toFixed(1)}s` : m.fmt === "dec" ? v.toFixed(1) : num(v);
+  const limit = (m: Metric, v: number) => (m.fmt === "pct" ? `${+v.toFixed(1)}%` : show(m, v));
+  const standard = (m: Metric) => (m.good === undefined ? "" : `${m.lower ? "≤" : "≥"} ${limit(m, m.good)}`);
+  const head = (m: Metric) => `${m.help}${m.good === undefined ? "" : ` Good: ${standard(m)}. Weak: ${m.lower ? "≥" : "<"} ${limit(m, m.weak!)}. ${m.custom ? `Set by your team for ${m.custom === "client" ? "this client" : `all ${currency} clients`}.` : m.suggested ? "Suggested value: published figures disagree or are missing." : "From published 2026 figures."}`}`;
+  const cardKeys = ["spend", ...(ecommerce ? ["purchases", "cpa", "roas"] : ["leads", "cpl"]), "ctr", "cpm", "hook", "hold", "avgWatch", "lpvRate", ...(ecommerce ? ["cartRate", "saleLpRate"] : ["formRate", "leadLpRate"])];
+  const chip = (on: boolean) => cn("whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium", on ? "bg-indigo-50 text-indigo-700" : "text-gray-600 hover:bg-gray-50");
 
   return (
-    <Card title="Ad sets and ads" className="mt-6" padded={false}>
+    <Card title="Campaigns, ad sets and ads" className="mt-6" padded={false} actions={<span className="flex flex-wrap gap-4"><Link href={standardsHref} className="link text-xs">Set standards</Link><Link href={copyHref} className="link text-xs">✨ Write new ad copy</Link></span>}>
       <div className="flex flex-wrap items-center gap-3 border-b border-gray-100 px-5 py-3">
-        <div className="flex gap-1" role="group" aria-label="Show">
-          {VIEWS.map(([k, label]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => { setView(k); setShown(PAGE); }} className={cn("rounded-lg px-3 py-1.5 text-sm font-medium", view === k ? "bg-indigo-50 text-indigo-700" : "text-gray-600 hover:bg-gray-50")}>{label}</button>)}
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Show">
+          {VIEWS.map(([k, label]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => { setView(k); setShown(PAGE); }} className={chip(view === k)}>{label}</button>)}
         </div>
         <select aria-label="Campaign" value={campaign} onChange={(e) => { setCampaign(e.target.value); setShown(PAGE); }} className="input !w-auto max-w-full !py-1.5 sm:max-w-xs">
           <option value="">All campaigns</option>
-          {campaigns.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          {sortByMetric(campaigns, "spend").map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
-        <select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value as AdSort)} className="input !w-auto !py-1.5">
-          <option value="spend">Highest spend</option><option value="results">Most {result.toLowerCase()}</option><option value="cost">Lowest cost</option><option value="ctr">Highest CTR</option>
+        <select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value)} className="input !w-auto max-w-full !py-1.5">
+          {groups.map((g) => <optgroup key={g} label={GROUP_LABEL[g]}>{all.filter((m) => m.group === g).map((m) => <option key={m.key} value={m.key}>Sort: {m.label}</option>)}</optgroup>)}
         </select>
       </div>
+      {view !== "creatives" && <div className="flex flex-wrap gap-1 border-b border-gray-100 px-5 py-2" role="group" aria-label="Metrics">
+        {(["all", ...groups] as const).map((g) => <button key={g} type="button" aria-pressed={group === g} onClick={() => setGroup(g)} className={cn(chip(group === g), "!px-2.5 !py-1 !text-xs")}>{g === "all" ? "All metrics" : GROUP_LABEL[g]}</button>)}
+      </div>}
       {warning && <p role="status" className="px-5 pt-3 text-xs text-amber-700">{warning}</p>}
       {view === "creatives" ? (
         <div className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {creatives.slice(0, shown).map((c) => {
-            const hook = hookRate(c);
-            const facts: [string, string][] = [["Spend", m(c.spend)], [result, num(resultsOf(c, ecommerce))], [cost, m(costPer(c, ecommerce))], ["CTR", pct(ctrOf(c))], ...(ecommerce ? [["ROAS", roas(c)] as [string, string]] : []), ...(hook !== null ? [["Watched 3 sec", pct(hook, 0)] as [string, string]] : [])];
-            return (
-              <div key={c.key} className="overflow-hidden rounded-xl border border-gray-200">
-                <Thumb src={c.thumbnail} className="aspect-square w-full" />
-                <div className="p-3">
-                  <p className="truncate text-sm font-medium" title={c.name}>{c.name}</p>
-                  <p className="mb-2 text-xs text-gray-500">{[c.format, `used in ${c.ads} ad${c.ads === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}</p>
-                  <dl className="space-y-1 text-xs">{facts.map(([k, v]) => <div key={k} className="flex justify-between gap-2"><dt className="text-gray-500">{k}</dt><dd className="font-medium tabular-nums">{v}</dd></div>)}</dl>
-                </div>
+          {creatives.slice(0, shown).map((c) => (
+            <div key={c.key} className="overflow-hidden rounded-xl border border-gray-200">
+              <Thumb src={c.thumbnail} className="aspect-square w-full" />
+              <div className="p-3">
+                <p className="truncate text-sm font-medium" title={c.name}>{c.name}</p>
+                <p className="mb-2 text-xs text-gray-500">{[c.format, `used in ${c.ads} ad${c.ads === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}</p>
+                <dl className="space-y-1 text-xs">{all.filter((m) => cardKeys.includes(m.key) && m.value(c) !== null).map((m) => <div key={m.key} className="flex justify-between gap-2"><dt className="text-gray-500" title={head(m)}>{m.label}</dt><dd className="font-medium tabular-nums"><Mark tone={toneOf(m, c)}>{show(m, m.value(c))}</Mark></dd></div>)}</dl>
               </div>
-            );
-          })}
+            </div>
+          ))}
         </div>
       ) : (
-        <Table head={[view === "ads" ? "Ad" : "Ad set", "Spend", result, cost, ...(ecommerce ? ["ROAS"] : []), "CTR", "Seen per person", "Verdict"]} align={["left", "right", "right", "right", ...(ecommerce ? ["right" as const] : []), "right", "right", "left"]}>
-          {rows.slice(0, shown).map((r) => {
-            const v = verdicts.get(r.id);
-            return (
-              <tr key={r.id}>
-                <td>
-                  <div className="flex items-center gap-3 sm:min-w-56">
-                    {view === "ads" && <Thumb src={r.thumbnail ?? null} className="size-10 shrink-0 rounded-md" />}
-                    <div className="min-w-0 max-w-32 sm:max-w-xs">
-                      <p className="truncate font-medium" title={r.name}>{r.name}</p>
-                      <p className="truncate text-xs text-gray-500" title={view === "ads" ? `${r.campaign} › ${r.adset}` : r.campaign}>{view === "ads" ? `${r.campaign} › ${r.adset}` : r.campaign}</p>
-                    </div>
-                  </div>
-                </td>
-                <td className="text-right tabular-nums">{m(r.spend)}</td>
-                <td className="text-right tabular-nums">{num(resultsOf(r, ecommerce))}</td>
-                <td className="text-right tabular-nums">{m(costPer(r, ecommerce))}</td>
-                {ecommerce && <td className="text-right tabular-nums">{roas(r)}</td>}
-                <td className="text-right tabular-nums">{pct(ctrOf(r))}</td>
-                <td className="text-right tabular-nums">{r.frequency.toFixed(1)}</td>
-                <td><span className="flex flex-wrap gap-1">{v && <Badge tone={TONE[v]}>{VERDICT_LABEL[v]}</Badge>}{r.status && r.status !== "ACTIVE" && <Badge>{r.status.toLowerCase().replace(/_/g, " ")}</Badge>}{!v && (!r.status || r.status === "ACTIVE") && "—"}</span></td>
+        <div className="data-table overflow-x-auto" tabIndex={0} role="region" aria-label={`${NAME[view]} results`}>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-gray-100 text-left text-xs text-gray-500">
+                <th className="sticky left-0 z-20 bg-[var(--surface-2)] px-4 py-2.5 font-medium">{NAME[view]}</th>
+                {cols.map((m) => <th key={m.key} title={head(m)} aria-sort={sort === m.key ? (m.lower ? "ascending" : "descending") : undefined} className="whitespace-nowrap px-4 py-2.5 text-right font-medium"><button type="button" onClick={() => setSort(m.key)} className={cn("hover:text-indigo-700", sort === m.key && "text-indigo-700")}>{m.label}{sort === m.key ? (m.lower ? " ↑" : " ↓") : ""}</button></th>)}
+                {ranks && RANKS.map(([k, label]) => <th key={k} title="Meta's own ranking against ads competing for the same audience. Needs about 500 impressions." className="whitespace-nowrap px-4 py-2.5 text-left font-medium">{label} rank</th>)}
               </tr>
-            );
-          })}
-        </Table>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              <tr className="text-xs">
+                <td className={cn(FIRST, "font-medium")}>Standard (good)</td>
+                {cols.map((m) => <td key={m.key} className="whitespace-nowrap text-right text-gray-500">{standard(m)}{standard(m) && m.suggested ? "*" : ""}</td>)}
+                {ranks && RANKS.map(([k]) => <td key={k} className="text-gray-500">Above avg</td>)}
+              </tr>
+              {total && <tr className="font-medium">
+                <td className={FIRST}>{picked ? "Campaign total" : "Account total"}</td>
+                {cols.map((m) => <td key={m.key} className="whitespace-nowrap text-right tabular-nums"><Mark tone={toneOf(m, total)}>{show(m, m.value(total))}</Mark></td>)}
+                {ranks && RANKS.map(([k]) => <td key={k}>—</td>)}
+              </tr>}
+              {rows.slice(0, shown).map((r) => {
+                const v = verdicts.get(r.id), ad = view === "ads" ? (r as AdLevelRow) : null, sub = ad ? `${r.campaign} › ${r.adset}` : view === "adsets" ? r.campaign : "";
+                return (
+                  <tr key={r.id}>
+                    <td className={FIRST}>
+                      <div className="flex items-center gap-3 sm:min-w-56">
+                        {ad && <Thumb src={ad.thumbnail} className="hidden size-10 shrink-0 rounded-md sm:flex" />}
+                        <div className="min-w-0 max-w-32 sm:max-w-64">
+                          <p className="truncate font-medium" title={r.name}>{r.name}</p>
+                          {sub && <p className="truncate text-xs text-gray-500" title={sub}>{sub}</p>}
+                          {((v && v !== "average") || (r.status && r.status !== "ACTIVE")) && <span className="mt-1 flex flex-wrap gap-1">{v && v !== "average" && <Badge tone={TONE[v]}>{VERDICT_LABEL[v]}</Badge>}{r.status && r.status !== "ACTIVE" && <Badge>{r.status.toLowerCase().replace(/_/g, " ")}</Badge>}</span>}
+                        </div>
+                      </div>
+                    </td>
+                    {cols.map((m) => <td key={m.key} className="whitespace-nowrap text-right tabular-nums"><Mark tone={toneOf(m, r)}>{show(m, m.value(r))}</Mark></td>)}
+                    {ad && ranks && RANKS.map(([k]) => <td key={k} className="whitespace-nowrap"><Rank v={ad[k]} /></td>)}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 px-5 py-3 text-xs text-gray-500">
-        <p>{view === "creatives" ? "The same image or video used in several ads is counted once. Pick one campaign for a fair comparison." : "Verdicts compare cost with the same campaign’s average. No verdict means too little data."}</p>
-        {total > shown && <button type="button" className="btn btn-sm" onClick={() => setShown(shown + PAGE)}>Show more ({total - shown})</button>}
+        <p className="max-w-3xl">▲ good, ▼ weak against the standard; no mark = in between or too little data. {view === "creatives" ? "The same image or video used in several ads is counted once." : "* Suggested value: published figures disagree or are missing. “—” means it does not apply, for example landing page rates on lead form ads. Point at a heading for its meaning. Best value, Costly and No results compare ads inside one campaign."}</p>
+        {count > shown && <button type="button" className="btn btn-sm" onClick={() => setShown(shown + PAGE)}>Show more ({count - shown})</button>}
       </div>
     </Card>
   );

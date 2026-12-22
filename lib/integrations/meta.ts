@@ -198,14 +198,34 @@ export async function metaAdInsights(adAccountId: string, since: string, until: 
   return rows.map((r) => ({ id: r.ad_id ?? "", name: r.ad_name ?? r.ad_id ?? "Ad", adsetId: r.adset_id ?? "", campaign: r.campaign_name ?? "", frequency: Number(r.frequency ?? 0), ...normalize(r) }));
 }
 
-/** Results by ad set or by ad for exact dates. videoPlays = plays of 3 seconds or more. */
-export async function metaLevelInsights(adAccountId: string, level: "adset" | "ad", since: string, until: string) {
-  const rows = await mgetAll<InsightRow & { ad_id?: string; ad_name?: string; adset_id?: string; adset_name?: string; frequency?: string }>(`${actId(adAccountId)}/insights`, {
-    level, fields: `${level === "ad" ? "ad_id,ad_name," : ""}adset_id,adset_name,campaign_id,campaign_name,frequency,${FIELDS}`, time_range: JSON.stringify({ since, until }), limit: "500",
-  });
+const FORM_LEADS = ["onsite_conversion.lead_grouped"], SITE_LEADS = ["offsite_conversion.fb_pixel_lead"];
+const PAGE_VIEWS = ["omni_landing_page_view", "landing_page_view"];
+const CARTS = ["omni_add_to_cart", "add_to_cart", "offsite_conversion.fb_pixel_add_to_cart"];
+const CHECKOUTS = ["omni_initiated_checkout", "initiate_checkout", "offsite_conversion.fb_pixel_initiate_checkout"];
+const LEVEL_FIELDS = `${FIELDS},reach,outbound_clicks,video_thruplay_watched_actions,video_p50_watched_actions,video_p100_watched_actions,video_avg_time_watched_actions`;
+type LevelInsight = InsightRow & {
+  ad_id?: string; ad_name?: string; adset_id?: string; adset_name?: string; reach?: string; outbound_clicks?: Action[];
+  video_thruplay_watched_actions?: Action[]; video_p50_watched_actions?: Action[]; video_p100_watched_actions?: Action[]; video_avg_time_watched_actions?: Action[];
+  quality_ranking?: string; engagement_rate_ranking?: string; conversion_rate_ranking?: string;
+};
+/** Full-funnel results for the account, or by campaign, ad set or ad, for exact dates. */
+export async function metaLevelInsights(adAccountId: string, level: "account" | "campaign" | "adset" | "ad", since: string, until: string) {
+  const names = { account: "", campaign: "campaign_id,campaign_name,", adset: "campaign_id,campaign_name,adset_id,adset_name,", ad: "campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name," }[level];
+  const load = (extra = "") => mgetAll<LevelInsight>(`${actId(adAccountId)}/insights`, { level, fields: `${names}${LEVEL_FIELDS}${extra}`, time_range: JSON.stringify({ since, until }), limit: "200" });
+  // Meta's rankings are a bonus: without them the numbers still load.
+  const rows = level === "ad" ? await load(",quality_ranking,engagement_rate_ranking,conversion_rate_ranking").catch(() => load()) : await load();
+  const first = (a?: Action[]) => Number(a?.[0]?.value ?? 0) || 0;
   return rows.map((r) => {
-    const id = (level === "ad" ? r.ad_id : r.adset_id) ?? "";
-    return { id, name: (level === "ad" ? r.ad_name : r.adset_name) ?? id, campaignId: r.campaign_id ?? "", campaign: r.campaign_name ?? "", adsetId: r.adset_id ?? "", adset: r.adset_name ?? "", frequency: Number(r.frequency ?? 0), videoPlays: pick(r.actions, ["video_view"]), ...normalize(r) };
+    const id = { account: "account", campaign: r.campaign_id, adset: r.adset_id, ad: r.ad_id }[level] ?? "";
+    const videoPlays = pick(r.actions, ["video_view"]);
+    return {
+      id, name: { account: "Account", campaign: r.campaign_name, adset: r.adset_name, ad: r.ad_name }[level] ?? id, campaignId: r.campaign_id ?? "", campaign: r.campaign_name ?? "", adsetId: r.adset_id ?? "", adset: r.adset_name ?? "",
+      ...normalize(r), clicks: Number(r.inline_link_clicks ?? 0), reach: r.reach === undefined ? null : Number(r.reach), outbound: first(r.outbound_clicks), lpv: pick(r.actions, PAGE_VIEWS),
+      videoPlays, videoImpressions: 0, thruplays: first(r.video_thruplay_watched_actions), p50: first(r.video_p50_watched_actions), p100: first(r.video_p100_watched_actions), watchSeconds: first(r.video_avg_time_watched_actions) * videoPlays,
+      formLeads: pick(r.actions, FORM_LEADS), siteLeads: pick(r.actions, SITE_LEADS),
+      carts: pick(r.actions, CARTS), cartValue: pick(r.action_values, CARTS), checkouts: pick(r.actions, CHECKOUTS), checkoutValue: pick(r.action_values, CHECKOUTS),
+      rankings: { quality: r.quality_ranking, engagement: r.engagement_rate_ranking, conversion: r.conversion_rate_ranking },
+    };
   });
 }
 

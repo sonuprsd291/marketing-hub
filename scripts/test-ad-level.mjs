@@ -4,8 +4,10 @@ import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 const require = createRequire(import.meta.url);
-const { judgeRows, byCreative, sortAds, creativeInfo, hookRate, costPer } = require("../lib/ad-level-math.ts");
-const row = (id, spend, leads, extra = {}) => ({ id, name: id, status: "ACTIVE", campaignId: "c1", campaign: "C1", adsetId: "s1", adset: "S1", frequency: 1, videoPlays: 0, spend, impressions: 1000, clicks: 10, leads, purchases: 0, revenue: 0, creativeKey: id, thumbnail: null, format: null, ...extra });
+const { judgeRows, byCreative, creativeInfo, withVideoImpressions, rankingOf } = require("../lib/ad-level-math.ts");
+const { METRICS, metric, metricsFor, toneOf, groupsFor, sortByMetric, parseStandards, readStandards } = require("../lib/ad-metrics.ts");
+const zero = { reach: 500, outbound: 0, lpv: 0, videoPlays: 0, videoImpressions: 0, thruplays: 0, p50: 0, p100: 0, watchSeconds: 0, formLeads: 0, siteLeads: 0, carts: 0, cartValue: 0, checkouts: 0, checkoutValue: 0, purchases: 0, revenue: 0 };
+const row = (id, spend, leads, extra = {}) => ({ id, name: id, status: "ACTIVE", campaignId: "c1", campaign: "C1", adsetId: "s1", adset: "S1", ...zero, spend, impressions: 1000, clicks: 10, leads, creativeKey: id, thumbnail: null, format: null, ...extra });
 
 test("each ad is judged against its own campaign", () => {
   const v = judgeRows([row("good", 500, 20), row("costly", 1500, 10), row("none", 900, 0), row("new", 50, 0), row("few", 60, 1), row("other", 5000, 10, { campaignId: "c2" }), row("other2", 5000, 10, { campaignId: "c2" })], false);
@@ -24,11 +26,60 @@ test("same media across ads is one creative", () => {
   assert.equal(list.length, 2);
   assert.deepEqual([list[0].name, list[0].ads, list[0].spend, list[0].leads, list[0].thumbnail], ["b", 2, 400, 5, "https://x/y.jpg"]);
 });
-test("sorting by cost puts ads without results last and leaves the input alone", () => {
+test("sorting puts rows without a value last and leaves the input alone", () => {
   const rows = [row("none", 900, 0), row("dear", 400, 2), row("cheap", 100, 2)];
-  assert.deepEqual(sortAds(rows, "cost", false).map((r) => r.id), ["cheap", "dear", "none"]);
+  assert.deepEqual(sortByMetric(rows, "cpl").map((r) => r.id), ["cheap", "dear", "none"]);
   assert.equal(rows[0].id, "none");
-  assert.equal(costPer(rows[0], false), null); assert.equal(hookRate({ videoPlays: 0, impressions: 10 }), null);
+});
+const val = (k, r) => Math.round(metric(k).value(r) * 100) / 100;
+test("the sales funnel uses each step's own base", () => {
+  const r = row("shop", 34385.87, 0, { impressions: 203525, reach: 93876, clicks: 4178, outbound: 4160, lpv: 3894, carts: 569, checkouts: 431, purchases: 104, revenue: 39434.98 });
+  assert.deepEqual(Object.fromEntries(["frequency", "cpm", "cpc", "ctr", "lpvRate", "cartRate", "checkoutRate", "buyRate", "cartBuyRate", "saleLpRate", "roas", "aov"].map((k) => [k, val(k, r)])),
+    { frequency: 2.17, cpm: 168.95, cpc: 8.23, ctr: 2.05, lpvRate: 93.61, cartRate: 14.61, checkoutRate: 75.75, buyRate: 24.13, cartBuyRate: 18.28, saleLpRate: 2.67, roas: 1.15, aov: 379.18 });
+  assert.equal(toneOf(metric("ctr"), r), "good"); assert.equal(toneOf(metric("buyRate"), r), "weak");
+});
+test("ads that stay inside Meta get form conversion, not landing page rates", () => {
+  const r = row("form", 21654, 310, { impressions: 171944, clicks: 1421, outbound: 31, lpv: 102, formLeads: 310 });
+  for (const k of ["lpvRate", "costLpv", "outboundCtr", "leadLpRate", "saleLpRate"]) assert.equal(metric(k).value(r), null, k);
+  assert.equal(val("formRate", r), 21.82);
+});
+test("hook rate counts video ads only, hold rate is ThruPlays over 3-second plays", () => {
+  const ads = [row("v", 1, 0, { videoPlays: 300, thruplays: 90 }), row("img", 1, 0, { videoPlays: 1, impressions: 9000 })];
+  const [camp] = withVideoImpressions([row("c1", 2, 0, { videoPlays: 301, thruplays: 90, impressions: 10000 })], ads, (c, a) => a.campaignId === c.id);
+  assert.equal(camp.videoImpressions, 1000); assert.equal(val("hook", camp), 30.1); assert.equal(val("hold", camp), 29.9);
+  assert.equal(metric("costThruplay").value(camp), null);
+  const [img] = withVideoImpressions([ads[1]], ads, (x, a) => a.id === x.id);
+  assert.equal(metric("hold").value(img), null); assert.equal(metric("hook").value(img), null);
+});
+const rated = (k, r, cur) => toneOf(metricsFor(cur).find((m) => m.key === k), r);
+test("costs use the standard for the client's market, not the client's own numbers", () => {
+  const at = (spend, cur) => rated("cpl", row("x", spend, 10), cur);
+  assert.deepEqual([at(1500, "INR"), at(3000, "INR"), at(5000, "INR")], ["good", null, "weak"]);
+  assert.deepEqual([at(200, "USD"), at(270, "USD"), at(400, "USD")], ["good", null, "weak"]);
+  assert.equal(at(150, "gbp"), "good");
+  assert.equal(at(1500, "JPY"), null, "no standard rather than a wrong one");
+});
+test("rates and ROAS use one standard everywhere", () => {
+  const r = row("x", 1000, 0, { purchases: 10, revenue: 2600, clicks: 16 });
+  for (const cur of ["INR", "USD", "JPY"]) assert.deepEqual([rated("roas", r, cur), rated("ctr", r, cur)], ["good", "good"]);
+});
+test("every standard has good on the right side of weak, and every rate has one", () => {
+  for (const cur of ["INR", "USD", "AED"]) for (const m of metricsFor(cur)) {
+    if (m.good !== undefined) assert.ok(m.lower ? m.good < m.weak : m.good > m.weak, m.key);
+    if (["pct", "x", "dec", "sec"].includes(m.fmt) || m.money) assert.notEqual(m.good, undefined, m.key);
+  }
+  assert.deepEqual(METRICS.filter((m) => m.fmt === "money" && !m.money).map((m) => m.key), ["spend", "cartValue", "checkoutValue", "revenue", "aov"]);
+});
+test("too little data is not judged", () => {
+  assert.equal(rated("ctr", row("x", 10, 0, { impressions: 200, clicks: 0 }), "INR"), null);
+  assert.equal(rated("cpl", row("x", 10, 1), "INR"), null);
+});
+test("only the groups a client needs are shown", () => {
+  assert.deepEqual(groupsFor([row("a", 1, 2)], false), ["delivery", "landing", "leads"]);
+  assert.deepEqual(groupsFor([row("a", 1, 0, { videoImpressions: 5 })], true), ["delivery", "video", "landing", "sales"]);
+});
+test("Meta rankings are simplified", () => {
+  assert.deepEqual(["ABOVE_AVERAGE", "AVERAGE", "BELOW_AVERAGE_35", "UNKNOWN", undefined].map(rankingOf), ["above", "average", "below", null, null]);
 });
 test("creative details: shared key, format, https pictures only", () => {
   assert.deepEqual(creativeInfo("1", { id: "9", video_id: "v1", thumbnail_url: "https://x/t.jpg" }), { creativeKey: "v1", thumbnail: "https://x/t.jpg", format: "Video" });
@@ -45,17 +96,39 @@ const metaWith = (reply) => {
   return { api: m.exports, calls };
 };
 test("Meta is asked for the exact dates and level", async () => {
-  const { api, calls } = metaWith(() => ({ data: [{ ad_id: "7", ad_name: "Ad", adset_id: "5", adset_name: "Set", campaign_id: "3", campaign_name: "Camp", frequency: "1.5", spend: "10", impressions: "100", inline_link_clicks: "4", actions: [{ action_type: "video_view", value: "30" }, { action_type: "lead", value: "2" }] }] }));
+  const { api, calls } = metaWith(() => ({ data: [{ ad_id: "7", ad_name: "Ad", adset_id: "5", adset_name: "Set", campaign_id: "3", campaign_name: "Camp", reach: "80", outbound_clicks: [{ action_type: "outbound_click", value: "3" }], video_thruplay_watched_actions: [{ action_type: "video_view", value: "12" }], video_avg_time_watched_actions: [{ action_type: "video_view", value: "4" }], quality_ranking: "AVERAGE", spend: "10", impressions: "100", inline_link_clicks: "4", actions: [{ action_type: "video_view", value: "30" }, { action_type: "lead", value: "2" }, { action_type: "onsite_conversion.lead_grouped", value: "2" }, { action_type: "omni_add_to_cart", value: "6" }], action_values: [{ action_type: "omni_add_to_cart", value: "600" }] }] }));
   const [r] = await api.metaLevelInsights("1", "ad", "2026-01-01", "2026-01-07");
   assert.equal(calls[0].searchParams.get("level"), "ad");
   assert.deepEqual(JSON.parse(calls[0].searchParams.get("time_range")), { since: "2026-01-01", until: "2026-01-07" });
-  assert.deepEqual([r.id, r.adset, r.campaignId, r.frequency, r.videoPlays, r.leads, r.clicks], ["7", "Set", "3", 1.5, 30, 2, 4]);
+  assert.deepEqual([r.id, r.adset, r.campaignId, r.reach, r.videoPlays, r.leads, r.clicks], ["7", "Set", "3", 80, 30, 2, 4]);
+  assert.deepEqual([r.outbound, r.thruplays, r.watchSeconds, r.formLeads, r.carts, r.cartValue, r.checkouts, r.rankings.quality], [3, 12, 120, 2, 6, 600, 0, "AVERAGE"]);
   const [set] = await api.metaLevelInsights("1", "adset", "2026-01-01", "2026-01-07");
   assert.equal(set.id, "5"); assert.ok(!calls[1].searchParams.get("fields").includes("ad_name"));
+});
+test("ads still load when Meta refuses the rankings", async () => {
+  const { api, calls } = metaWith((u) => { if (u.searchParams.get("fields").includes("quality_ranking")) throw new Error("no"); return { data: [{ ad_id: "1" }] }; });
+  assert.equal((await api.metaLevelInsights("1", "ad", "2026-01-01", "2026-01-07")).length, 1); assert.equal(calls.length, 2);
 });
 test("objects are read 50 at a time and merged", async () => {
   const { api, calls } = metaWith((u) => Object.fromEntries(u.searchParams.get("ids").split(",").map((id) => [id, { id }])));
   const out = await api.metaObjects(Array.from({ length: 120 }, (_, i) => String(i)), "effective_status");
   assert.equal(calls.length, 3); assert.equal(Object.keys(out).length, 120);
   assert.deepEqual(await api.metaObjects([], "x"), {}); assert.equal(calls.length, 3);
+});
+
+test("the team's standards replace the published ones: client first, then agency", () => {
+  const cpm = (a, c) => { const m = metricsFor("INR", a, c).find((x) => x.key === "cpm"); return [m.good, m.weak, m.custom]; };
+  const agency = { cpm: { good: 90, weak: 180 } }, own = { cpm: { good: 60, weak: 120 } };
+  assert.deepEqual(cpm({}, {}), [150, 250, undefined]);
+  assert.deepEqual(cpm(agency, {}), [90, 180, "agency"]); assert.deepEqual(cpm(agency, own), [60, 120, "client"]);
+});
+test("the standards form keeps only changed values and explains mistakes", () => {
+  const read = (o) => readStandards((k) => o[k] ?? "", metricsFor("INR"));
+  assert.deepEqual(read({ good_cpm: "150", weak_cpm: "250", good_ctr: "2", weak_ctr: "1" }), { standards: { ctr: { good: 2, weak: 1 } }, problem: null });
+  assert.match(read({ good_cpm: "300", weak_cpm: "200" }).problem, /CPM: the good value must be lower/);
+  assert.match(read({ good_ctr: "2" }).problem, /two numbers/); assert.match(read({ good_ctr: "-2", weak_ctr: "-3" }).problem, /above 0/);
+});
+test("saved standards are cleaned when read", () => {
+  assert.deepEqual(parseStandards('{"cpm":{"good":90,"weak":180},"ctr":{"good":1,"weak":2},"spend":{"good":2,"weak":1},"x":{"good":1,"weak":2},"cpc":"1"}'), { cpm: { good: 90, weak: 180 } });
+  for (const bad of [null, "", "nope", "null", "[]"]) assert.deepEqual(parseStandards(bad), {});
 });
