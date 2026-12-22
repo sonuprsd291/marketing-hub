@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';import ts from 'typescript';import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
-const load=(file,mocks={},extras={})=>{const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:id=>id in mocks?mocks[id]:require(id),Date,Map,Set,URL,Buffer,AbortSignal,process:{env:{}},...extras});return exports;};
+const load=(file,mocks={},extras={})=>{const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:id=>id in mocks?mocks[id]:id==='../store-profit-math'?require('../lib/store-profit-math.ts'):require(id),Date,Map,Set,URL,Buffer,AbortSignal,process:{env:{}},...extras});return exports;};
 const overlap=load('lib/content-overlap.ts');
 const article={id:'one',title:'Choosing PLA water bottles for hotels',url:'https://brand.example/blog/pla-hotels',body:('PLA water packaging guidance for hotels. ').repeat(100),keywords:['PLA'],publishedAt:'2026-10-01'};
 test('title normalization and substantial matching article text flag duplicates',()=>{

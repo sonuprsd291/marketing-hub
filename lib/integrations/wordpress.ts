@@ -1,3 +1,4 @@
+import { attribution, isCod, trackingFrom, wooOutcome, type StoreOrderFacts } from "../store-profit-math";
 import { jsonFetch } from "./http";
 import { assertPublicUrl } from "../safe-fetch";
 
@@ -131,6 +132,24 @@ export function wordpressClient(c: WpCreds) {
       return call<{ id: number; link: string; status: string }>("/wp/v2/posts", {
         method: "POST",
         json: { title: p.title, content: p.html, excerpt: p.excerpt ?? "", ...(p.slug ? { slug: p.slug } : {}), status: p.publish ? "publish" : "draft" },
+      });
+    },
+
+    /** Every WooCommerce order since a date with its outcome, items and campaign tags. Customer details are not requested; of the order's meta only marketing tags are kept. */
+    async orderFacts(since: string): Promise<StoreOrderFacts[]> {
+      type Item = { product_id: number; variation_id: number; name: string; quantity: number; total: string; total_tax?: string; cost_of_goods_sold?: { value?: number; total_value?: number } };
+      const orders = await all<{ id: number; date_created: string; date_created_gmt: string; total: string; status: string; payment_method: string; payment_method_title: string; refunds?: { total: string }[]; meta_data?: { key: string; value: unknown }[]; line_items: Item[] }>(
+        `/wc/v3/orders?status=any&orderby=date&order=asc&after=${since}T00:00:00&_fields=id,date_created,date_created_gmt,total,status,payment_method,payment_method_title,refunds,meta_data,line_items`,
+      );
+      return orders.flatMap((o) => {
+        const total = Number(o.total) || 0, net = Math.max(0, total - (o.refunds ?? []).reduce((s, r) => s + Math.abs(Number(r.total) || 0), 0));
+        const outcome = wooOutcome(o.status, total, net);
+        if (!outcome) return [];
+        return [{
+          externalId: String(o.id), createdAt: new Date(`${o.date_created_gmt}Z`), day: o.date_created.slice(0, 10), payment: isCod([o.payment_method, o.payment_method_title]) ? "cod" as const : "prepaid" as const, outcome, total, net,
+          ...attribution(trackingFrom((o.meta_data ?? []).filter((m) => typeof m.key === "string" && typeof m.value !== "object"))),
+          items: o.line_items.filter((l) => l.quantity > 0).map((l) => ({ key: String(l.variation_id || l.product_id || `t:${l.name.slice(0, 120)}`), title: l.name.slice(0, 200), qty: l.quantity, sales: (Number(l.total) || 0) + (Number(l.total_tax) || 0), cost: (l.cost_of_goods_sold?.total_value ?? l.cost_of_goods_sold?.value ?? 0) / l.quantity || null })),
+        }];
       });
     },
 

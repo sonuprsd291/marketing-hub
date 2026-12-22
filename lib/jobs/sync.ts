@@ -1,6 +1,7 @@
 import { recordSourceSync } from "../data-history";
 import { dailyRankCheck } from "../rank-tracker";
 import { syncStoreOrders } from "../site-connections";
+import { syncOrderFacts } from "../store-orders";
 import { syncSuiteLeads } from "../crm-sync";
 import { syncGbp } from "../gbp";
 import { syncMerchant } from "../merchant";
@@ -282,7 +283,7 @@ export async function syncGoogleAds(c: Client) {
   return `${rows.length} days, ${campaigns.length} campaigns`;
 }
 
-export type ExtraSource = "business_suite" | "indiamart" | "google_business" | "merchant_center" | "linkedin";
+export type ExtraSource = "business_suite" | "indiamart" | "google_business" | "merchant_center" | "linkedin" | "store_orders";
 export type SyncResult = { source: Source | ExtraSource; ok: boolean; message: string };
 
 /** Sync every connected source for a client. One failing source never blocks the others. */
@@ -295,6 +296,7 @@ export async function syncClient(c: Client): Promise<SyncResult[]> {
     ["google_ads", syncGoogleAds],
     ["shopify", (c) => syncStoreOrders(c, "shopify")],
     ["woocommerce", (c) => syncStoreOrders(c, "woocommerce")],
+    ["store_orders", syncOrderFacts],
     ["business_suite", syncSuiteLeads],
     ["google_business", syncGbp],
     ["merchant_center", syncMerchant],

@@ -9,6 +9,7 @@ test("one menu: the agency part first, then the client's sections in work order"
   assert.deepEqual(AGENCY_SECTIONS.map((x) => x.label), ["Today", "Approvals", "Tasks", "Reports", "Clients", "Settings"]);
   assert.deepEqual(clientSections(id, all, true).map((t) => t.key), ["overview", "results", "seo", "local", "ads", "social", "ideas", "setup"]);
   assert.deepEqual(clientSections(id, { seo: false, paid: true, social: false }, true).map((t) => t.key), ["overview", "results", "ads", "ideas", "setup"], "Local comes with SEO (Google Business Profile)");
+  assert.deepEqual(clientSections(id, { ...all, store: true }, true).slice(0, 3).map((t) => t.key), ["overview", "results", "profit"], "Orders & profit only for clients with a connected store");
   assert.ok(!clientSections(id, all, false).some((t) => t.key === "setup"), "editors and viewers don't get Setup");
   assert.deepEqual(clientSections(null, all, true).map((t) => t.key), ["seo", "local", "ads", "social", "ideas"], "no client: only the services, across clients");
   assert.equal(clientSections(id, all, true)[0].href, `/clients/${id}`);
@@ -16,7 +17,7 @@ test("one menu: the agency part first, then the client's sections in work order"
 
 test("every page lights up exactly one place in the menu", () => {
   const client = {
-    [`/clients/${id}`]: "overview", [`/clients/${id}/edit`]: "setup", "/results": "results", "/local": "local",
+    [`/clients/${id}`]: "overview", [`/clients/${id}/edit`]: "setup", "/results": "results", "/profit": "profit", "/local": "local",
     "/seo": "seo", "/seo/technical": "seo", "/seo/indexing": "seo", "/seo/approvals": null, "/seo/reports": null,
     "/seo/opportunities": "ideas", "/ads/opportunities": "ideas", "/social/opportunities": "ideas", "/ideas": "ideas",
     "/ads": "ads", "/ads/google": "ads", "/ads/shopping": "ads", "/ads/reports": null, "/social/calendar": "social", "/social/linkedin": "social",

@@ -43,12 +43,13 @@ export function taskTabOf(path: string): TaskTabKey | null {
 }
 
 /** The client part of the menu, in the order the work flows. SEO, Ads and Social open their own pages underneath. */
-export type ClientSectionKey = "overview" | "results" | "seo" | "local" | "ads" | "social" | "ideas" | "setup";
+export type ClientSectionKey = "overview" | "results" | "profit" | "seo" | "local" | "ads" | "social" | "ideas" | "setup";
 export type ClientSection = { key: ClientSectionKey; label: string; href: string; channel?: "seo" | "paid" | "social" };
-export function clientSections(clientId: string | null, offer: { seo: boolean; paid: boolean; social: boolean }, canManage: boolean): ClientSection[] {
+export function clientSections(clientId: string | null, offer: { seo: boolean; paid: boolean; social: boolean; store?: boolean }, canManage: boolean): ClientSection[] {
   const list: (ClientSection | false)[] = [
     !!clientId && { key: "overview", label: "Overview", href: `/clients/${clientId}` },
     !!clientId && { key: "results", label: "Leads & sales", href: "/results" },
+    !!clientId && !!offer.store && { key: "profit", label: "Orders & profit", href: "/profit" },
     offer.seo && { key: "seo", label: "SEO", href: "/seo", channel: "seo" },
     offer.seo && { key: "local", label: "Local", href: "/local" },
     offer.paid && { key: "ads", label: "Ads", href: "/ads", channel: "paid" },
@@ -64,6 +65,7 @@ export function clientSectionOf(path: string, clientId: string | null): ClientSe
   if (clientId && path === `/clients/${clientId}/edit`) return "setup";
   if (clientId && path === `/clients/${clientId}`) return "overview";
   if (path === "/results") return "results";
+  if (path === "/profit") return "profit";
   if (path === "/local") return "local";
   if (path === "/ideas" || ideaTabOf(path)) return "ideas";
   if (isReportPath(path) || path === "/seo/approvals") return null;
@@ -103,7 +105,7 @@ export function movedHref(to: string, sp: Record<string, string | string[] | und
 export const clientInitials = (name: string) => name.replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "•";
 
 /** The page name in the top bar. Same words as the menu, so people always know where they are. */
-const AREA_NAMES: Record<string, string> = { dashboard: "Today", inbox: "Approvals", approvals: "Approvals / Website changes", clients: "Clients", tasks: "Tasks", worklog: "Tasks / Done (work log)", results: "Leads & sales", local: "Local / Google Business Profile", ideas: "Ideas", vault: "Client logins", seo: "SEO", ads: "Ads", social: "Social", content: "Content", reports: "Reports", alerts: "Today / Alerts", automation: "Settings / Automation", settings: "Settings" };
+const AREA_NAMES: Record<string, string> = { dashboard: "Today", inbox: "Approvals", approvals: "Approvals / Website changes", clients: "Clients", tasks: "Tasks", worklog: "Tasks / Done (work log)", results: "Leads & sales", profit: "Orders & profit", local: "Local / Google Business Profile", ideas: "Ideas", vault: "Client logins", seo: "SEO", ads: "Ads", social: "Social", content: "Content", reports: "Reports", alerts: "Today / Alerts", automation: "Settings / Automation", settings: "Settings" };
 export function breadcrumbName(path: string, channelPage: string | null): string {
   if (path === "/settings/team") return "Settings / Team & roles";
   if (path === "/settings/automation") return "Settings / Schedules & run history";

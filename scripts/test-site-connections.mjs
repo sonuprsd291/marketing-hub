@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';import ts from 'typescript';import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
-const load=(file,mocks={},fetch)=>{const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:id=>id in mocks?mocks[id]:require(id),Date,Map,Set,Buffer,URL,URLSearchParams,AbortSignal,fetch,process:{env:{}}});return exports;};
+const load=(file,mocks={},fetch)=>{const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:id=>id in mocks?mocks[id]:id==='../store-profit-math'?require('../lib/store-profit-math.ts'):require(id),Date,Map,Set,Buffer,URL,URLSearchParams,AbortSignal,fetch,process:{env:{}}});return exports;};
 test('website addresses reject insecure URLs, credentials, ports and non-Shopify hosts',()=>{
  const wp=load('lib/integrations/wordpress.ts',{'../safe-fetch':{assertPublicUrl:async u=>new URL(u)},'./http':{}});const sh=load('lib/integrations/shopify.ts',{'./http':{}});
  assert.equal(wp.normalizeSite('https://example.com/blog/'),'https://example.com/blog');

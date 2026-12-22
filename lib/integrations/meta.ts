@@ -109,6 +109,14 @@ export async function metaCampaignInsights(adAccountId: string, since: string, u
   }));
 }
 
+/** Which campaign each ad set and ad belongs to, so an order tagged with an ad or ad set id finds its campaign. */
+export async function metaCampaignOfAds(adAccountId: string): Promise<Record<string, string>> {
+  type Row = { id: string; campaign_id: string };
+  const p = { fields: "id,campaign_id", limit: "500" };
+  const [sets, ads] = await Promise.all([mgetAll<Row>(`${actId(adAccountId)}/adsets`, p), mgetAll<Row>(`${actId(adAccountId)}/ads`, p)]);
+  return Object.fromEntries([...sets, ...ads].map((r) => [r.id, r.campaign_id]));
+}
+
 // ─── Asset discovery (Settings helper) ──────────────────
 export async function metaListAdAccounts() {
   return mgetAll<{ id: string; account_id: string; name: string; currency: string }>("me/adaccounts", {

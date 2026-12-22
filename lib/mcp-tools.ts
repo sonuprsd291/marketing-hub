@@ -373,6 +373,23 @@ export async function leadResults(c: Client, a: { days?: number; start?: string;
   };
 }
 
+export async function orderProfit(c: Client, a: { days?: number; start?: string; end?: string }) {
+  const { profitFor, storeOf } = await import("./store-orders");
+  if (!(await storeOf(c.id))) throw new ToolError(`${c.name} has no online store with order sync on (Client setup → Website & store).`);
+  const r = range(a), x = await profitFor(c, { start: r.start, end: r.end });
+  const pc = (v: number | null) => (v === null ? null : Math.round(v * 100));
+  const row = (t: typeof x.total) => ({ orders: t.orders, delivered: t.delivered, returned: t.returned, cancelled: t.cancelled, onTheWay: t.pending, returnRatePct: pc(t.returnRate), deliveredSales: r2(t.sales) });
+  return {
+    client: c.name, currency: c.currency || "INR", range: { start: r.start, end: r.end }, ordersLoadedFrom: x.firstDay,
+    total: { ...row(x.total), onTheWayValue: r2(x.total.pendingValue), adSpend: r2(x.spend), deliveredReturnOnSpend: x.spend ? r2(x.total.sales / x.spend) : null },
+    costsEntered: x.ready, profitAfterAds: x.ready ? r2(x.total.contribution - x.spend) : null, breakEvenAdCostPerOrder: x.ready && x.breakEven !== null ? r2(x.breakEven) : null,
+    cod: row(x.cod), prepaid: row(x.prepaid),
+    campaigns: x.campaigns.map((k) => ({ campaign: k.label, platform: k.platform, spend: k.spend === null ? null : r2(k.spend), purchasesClaimedByPlatform: k.claimed, ...row(k), profit: x.ready ? r2(k.profit) : null })),
+    problems: x.errors,
+    note: "Profit counts delivered orders only and charges returned ones for courier costs. Orders still on the way are left out while their ad spend is counted, so recent dates look worse than they end up. profitAfterAds is null until costs are filled in on the Orders & profit page.",
+  };
+}
+
 export async function googleBusiness(c: Client, a: { days?: number; start?: string; end?: string }) {
   const { gbpSummary } = await import("./gbp");
   const { getLink } = await import("./client-integrations");

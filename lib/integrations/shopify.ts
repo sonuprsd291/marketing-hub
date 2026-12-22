@@ -1,5 +1,6 @@
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { jsonFetch } from "./http";
+import { ageInDays, attribution, hostOf, isCod, shopifyOutcome, trackingFrom, type StoreOrderFacts } from "../store-profit-math";
 
 const VERSION = () => process.env.SHOPIFY_API_VERSION || "2026-07";
 
@@ -90,6 +91,59 @@ export function shopifyClient(c: ShopifyCreds) {
         if (after) cursors.add(after);
       } while (after);
       return [...days.entries()].map(([date, v]) => ({ date, ...v }));
+    },
+
+    /**
+     * Every order since a date with its outcome, items and campaign tags, for the profit page. Customer details are never requested;
+     * of the order's free-form fields only marketing tags are kept. Product cost and Shopify's own visit data need extra
+     * access, so when the app lacks it they are left out instead of failing the sync.
+     */
+    async orderFacts(since: string, timezone: string, now = new Date()): Promise<{ orders: StoreOrderFacts[]; limited: boolean }> {
+      type Money = { shopMoney: { amount: string } };
+      type Node = {
+        id: string; createdAt: string; cancelledAt: string | null; displayFinancialStatus: string | null; returnStatus: string; tags: string[]; paymentGatewayNames: string[];
+        customAttributes: { key: string; value: string | null }[]; totalPriceSet: Money; currentTotalPriceSet: Money; totalRefundedSet: Money;
+        fulfillments: { status: string; displayStatus: string | null }[];
+        customerJourneySummary?: { lastVisit: { referrerUrl: string | null; utmParameters: { source: string | null; medium: string | null; campaign: string | null; content: string | null; term: string | null } | null } | null } | null;
+        lineItems: { nodes: { title: string; variantTitle: string | null; quantity: number; currentQuantity: number; discountedTotalSet: Money; variant: { id: string; inventoryItem?: { unitCost: { amount: string } | null } | null } | null }[] };
+      };
+      type Page = { orders: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: Node[] } };
+      const query = (full: boolean) => `query($q:String!,$after:String){ orders(first:40, after:$after, query:$q, sortKey:CREATED_AT){ pageInfo{ hasNextPage endCursor } nodes{
+        id createdAt cancelledAt displayFinancialStatus returnStatus tags paymentGatewayNames customAttributes{ key value }
+        totalPriceSet{ shopMoney{ amount } } currentTotalPriceSet{ shopMoney{ amount } } totalRefundedSet{ shopMoney{ amount } }
+        fulfillments(first:5){ status displayStatus }
+        ${full ? "customerJourneySummary{ lastVisit{ referrerUrl utmParameters{ source medium campaign content term } } }" : ""}
+        lineItems(first:15){ nodes{ title variantTitle quantity currentQuantity discountedTotalSet(withCodeDiscounts:true){ shopMoney{ amount } } variant{ id ${full ? "inventoryItem{ unitCost{ amount } }" : ""} } } } } } }`;
+      const q = `created_at:>='${fromZonedTime(`${since}T00:00:00`, timezone).toISOString()}' test:false`;
+      const amount = (m: Money) => Number(m.shopMoney.amount) || 0;
+      const out: StoreOrderFacts[] = [], cursors = new Set<string>();
+      let after: string | null = null, full = true;
+      for (;;) {
+        let d: Page;
+        try { d = await gql<Page>(query(full), { q, after }); }
+        catch (e) { if (full && !after && /access denied|access scope|not approved|permission/i.test(e instanceof Error ? e.message : "")) { full = false; continue; } throw e; }
+        for (const o of d.orders.nodes) {
+          const createdAt = new Date(o.createdAt), total = amount(o.totalPriceSet), refunded = amount(o.totalRefundedSet), net = Math.max(0, Math.min(amount(o.currentTotalPriceSet), total - refunded));
+          const cod = isCod(o.paymentGatewayNames) || (!o.paymentGatewayNames.length && o.tags.some((t) => /^cod$/i.test(t)));
+          const outcome = shopifyOutcome({ cancelled: !!o.cancelledAt, financial: o.displayFinancialStatus ?? "", returnStatus: o.returnStatus, tags: o.tags, total, net, refunded, fulfillments: o.fulfillments, cod, ageDays: ageInDays(createdAt, now) });
+          const visit = o.customerJourneySummary?.lastVisit;
+          const at = attribution(trackingFrom(o.customAttributes, { ...(visit?.utmParameters ?? {}), referrerHost: hostOf(visit?.referrerUrl) }));
+          const gone = outcome === "returned" || outcome === "cancelled";
+          out.push({
+            externalId: o.id.split("/").pop()!, createdAt, day: formatInTimeZone(createdAt, timezone, "yyyy-MM-dd"), payment: cod ? "cod" : "prepaid", outcome, total, net, ...at,
+            items: o.lineItems.nodes.map((l) => {
+              // A cancelled order has no current items left; what was ordered still says which product came back.
+              const qty = gone ? l.quantity : l.currentQuantity, title = l.variantTitle ? `${l.title} · ${l.variantTitle}` : l.title;
+              return { key: l.variant?.id.split("/").pop() ?? `t:${title.slice(0, 120)}`, title: title.slice(0, 200), qty, sales: l.quantity ? (amount(l.discountedTotalSet) * qty) / l.quantity : 0, cost: Number(l.variant?.inventoryItem?.unitCost?.amount) || null };
+            }).filter((i) => i.qty > 0),
+          });
+        }
+        if (!d.orders.pageInfo.hasNextPage) break;
+        after = d.orders.pageInfo.endCursor;
+        if (!after || cursors.has(after)) throw new Error("Shopify pagination was incomplete; no partial orders were saved.");
+        cursors.add(after);
+      }
+      return { orders: out, limited: !full };
     },
 
     async publishedArticles() {

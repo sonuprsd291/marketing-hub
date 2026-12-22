@@ -925,6 +925,25 @@ export const crmLeads = pgTable("crm_leads", {
 }, (t) => [primaryKey({ columns: [t.clientId, t.origin, t.externalId] }), index("crm_leads_client_created").on(t.clientId, t.createdAt)]);
 export type CrmLead = typeof crmLeads.$inferSelect;
 
+/** Store orders (Shopify / WooCommerce) for the profit page: money, outcome and campaign only. No names, phones, emails or addresses. */
+export const storeOrders = pgTable("store_orders", {
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  source: text("source").$type<"shopify" | "woocommerce">().notNull(),
+  externalId: text("external_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  /** Order date in the store's time zone. */
+  day: date("day", { mode: "string" }).notNull(),
+  payment: text("payment").$type<"cod" | "prepaid">().notNull(),
+  outcome: text("outcome").$type<"delivered" | "shipped" | "open" | "returned" | "cancelled">().notNull(),
+  total: doublePrecision("total").notNull().default(0),
+  net: doublePrecision("net").notNull().default(0),
+  channel: text("channel").notNull(),
+  campaign: text("campaign"),
+  adRefs: jsonb("ad_refs").$type<string[]>().notNull().default([]),
+  items: jsonb("items").$type<{ key: string; title: string; qty: number; sales: number; cost: number | null }[]>().notNull().default([]),
+}, (t) => [primaryKey({ columns: [t.clientId, t.source, t.externalId] }), index("store_orders_client_day").on(t.clientId, t.day)]);
+export type StoreOrder = typeof storeOrders.$inferSelect;
+
 /** Google Business Profile: daily actions (calls, website clicks, directions) and views. */
 export const gbpDaily = pgTable("gbp_daily", {
   clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
