@@ -238,25 +238,39 @@ export async function metaLevelInsights(adAccountId: string, level: "account" | 
 }
 
 /**
- * Reads several objects by id (Meta allows 50 per request). Meta refuses a whole request over one field or one object it won't share,
- * so each group tries simpler `fields` in turn, then splits in half to isolate the problem. `problem` is Meta's reason when something was left out.
+ * Reads several objects by id. Uses batch requests (50 per call), because Graph v26 removed `?ids=`. Every object gets its own answer, so one
+ * Meta won't share does not affect the rest. Objects that fail are tried again with the next, simpler `fields`. If batching itself is refused,
+ * the first 50 are read one by one. `problem` is Meta's reason for the first failure.
  */
 export async function metaObjects<T>(ids: string[], ...fields: string[]): Promise<{ found: Record<string, T>; problem: string | null }> {
   const found: Record<string, T> = {};
-  let problem: string | null = null, spare = 24;
-  const read = async (group: string[]): Promise<void> => {
-    for (const f of fields) {
-      try { Object.assign(found, await mget<Record<string, T>>("", { ids: group.join(","), fields: f })); return; }
-      catch (e) { problem ??= (e instanceof Error ? e.message : "Unknown error").replace(/^\[meta\] \d+: /, "").replace(/EAA\w+/g, "[hidden]").slice(0, 200); }
-      if (--spare <= 0) return;
-    }
-    if (group.length < 2) return;
-    const half = Math.ceil(group.length / 2);
-    await read(group.slice(0, half)); await read(group.slice(half));
+  let problem: string | null = null;
+  if (!ids.length) return { found, problem };
+  const token = await metaToken();
+  const note = (m?: string) => { problem ??= (m || "Meta did not answer in time").replace(/^\[meta\] \d+: /, "").replace(/EAA\w+/g, "[hidden]").slice(0, 200); };
+  const why = (e: unknown) => note(e instanceof Error ? e.message : undefined);
+  const readGroup = async (group: string[], f: string) => {
+    const res = await mpost<({ code: number; body?: string } | null)[]>("", { include_headers: "false", batch: JSON.stringify(group.map((id) => ({ method: "GET", relative_url: `${id}?fields=${encodeURIComponent(f)}` }))) }, token);
+    if (!Array.isArray(res)) throw new Error("Batch request refused");
+    group.forEach((id, i) => {
+      let body: (T & { error?: { message?: string } }) | null = null;
+      try { body = JSON.parse(res[i]?.body ?? "null"); } catch { /* counted as missing */ }
+      if (res[i]?.code === 200 && body && !body.error) found[id] = body; else note(body?.error?.message);
+    });
   };
-  const groups: string[][] = [];
-  for (let i = 0; i < ids.length; i += 50) groups.push(ids.slice(i, i + 50));
-  await Promise.all(groups.map(read));
+  const readOne = async (id: string) => { for (const f of fields) { try { found[id] = await mget<T>(id, { fields: f }, token); return true; } catch (e) { why(e); } } return false; };
+  try {
+    for (const f of fields) {
+      const left = ids.filter((id) => !found[id]), groups: string[][] = [];
+      for (let i = 0; i < left.length; i += 50) groups.push(left.slice(i, i + 50));
+      await Promise.all(groups.map((g) => readGroup(g, f)));
+    }
+  } catch (e) {
+    why(e);
+    // The first one shows whether single reads work at all, so a full refusal does not cost 50 more calls.
+    const [first, ...rest] = ids.filter((id) => !found[id]).slice(0, 50);
+    if (first && await readOne(first)) for (let i = 0; i < rest.length; i += 10) await Promise.all(rest.slice(i, i + 10).map(readOne));
+  }
   return { found, problem };
 }
 
