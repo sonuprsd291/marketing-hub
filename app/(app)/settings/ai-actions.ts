@@ -38,9 +38,10 @@ export async function saveAiProvider(fd:FormData){
   const priority=Math.min(99,Math.max(1,Math.round(Number(field(fd,"priority")||existing?.priority||providers.length+1))||1));
   const label=(field(fd,"label")||d.label).slice(0,40);
   const num=(k:string,old?:number)=>{const v=field(fd,k);if(v==="")return fd.has(k)?undefined:old;const n=Number(v);if(!Number.isFinite(n)||n<0||n>100000)throw new Error("Prices and caps must be positive numbers.");return n;};
-  const adminKey=field(fd,"adminKey")==="-"?undefined:field(fd,"adminKey")||existing?.adminKey;
-  if(adminKey&&!/^sk-admin-/.test(adminKey))throw new Error("That is not an OpenAI Admin key (they start with sk-admin-). Create one under OpenAI → Settings → Organization → Admin keys.");
-  const next:AiProvider={id:existing?.id??randomUUID(),label,preset,tier,priority,enabled:on,apiKey,baseUrl,model,priceIn:num("priceIn",existing?.priceIn),priceOut:num("priceOut",existing?.priceOut),monthlyCapUsd:num("monthlyCapUsd",existing?.monthlyCapUsd),...(preset==="openai"&&adminKey?{adminKey}:{})};
+  const adminKey=field(fd,"adminKey")==="-"?undefined:field(fd,"adminKey")||(existing?.preset===preset?existing?.adminKey:undefined);
+  if(adminKey&&preset==="anthropic"&&!/^sk-ant-admin/.test(adminKey))throw new Error("That is not a Claude Admin key (they start with sk-ant-admin). An organisation admin can create one in Claude Console → Settings → Admin keys.");
+  if(adminKey&&preset==="openai"&&!/^sk-admin-/.test(adminKey))throw new Error("That is not an OpenAI Admin key (they start with sk-admin-). Create one under OpenAI → Settings → Organization → Admin keys.");
+  const next:AiProvider={id:existing?.id??randomUUID(),label,preset,tier,priority,enabled:on,apiKey,baseUrl,model,priceIn:num("priceIn",existing?.priceIn),priceOut:num("priceOut",existing?.priceOut),monthlyCapUsd:num("monthlyCapUsd",existing?.monthlyCapUsd),...((preset==="openai"||preset==="anthropic")&&adminKey?{adminKey}:{})};
   const list=existing?providers.map(p=>p.id===existing.id?next:p):[...providers,next];
   if(list.length>8)throw new Error("You can add up to 8 providers.");
   await saveAiProviders(enabled,list);

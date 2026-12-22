@@ -1,7 +1,7 @@
 import "server-only";
 import { getSetting, setSetting } from "./settings";
 import type { AiProvider } from "./service-config";
-import { findPrice } from "./ai-usage-shared";
+import { findPrice, isBilled } from "./ai-usage-shared";
 import { claudePrice } from "./ai-anthropic-shared";
 
 /**
@@ -33,15 +33,16 @@ async function priceList(): Promise<PriceList | null> {
 }
 
 /** US$ per 1M tokens for this provider's model, from the public price list; null when unknown. */
-export async function autoPrice(p: Pick<AiProvider, "preset" | "model">): Promise<{ in: number; out: number } | null> {
-  if (p.preset === "anthropic") return claudePrice(p.model);
+export async function autoPrice(p: Pick<AiProvider, "preset" | "model">, promptTokens = 0): Promise<{ in: number; out: number } | null> {
+  const claude = p.preset === "anthropic" ? claudePrice(p.model, promptTokens) : null;
+  if (claude) return claude; // a model newer than our own list is looked up in the public one
   const list = await priceList();
   return list ? findPrice(list.prices, p.preset, p.model) : null;
 }
 
 /** The prices used for cost estimates: typed ones first, then the automatic ones. */
-export async function effectivePrices(p: AiProvider): Promise<{ priceIn?: number; priceOut?: number; auto: boolean }> {
+export async function effectivePrices(p: AiProvider, promptTokens = 0): Promise<{ priceIn?: number; priceOut?: number; auto: boolean }> {
   if (p.priceIn != null && p.priceOut != null) return { priceIn: p.priceIn, priceOut: p.priceOut, auto: false };
-  const a = p.tier === "paid" ? await autoPrice(p) : null;
+  const a = isBilled(p) ? await autoPrice(p, promptTokens) : null;
   return { priceIn: p.priceIn ?? a?.in, priceOut: p.priceOut ?? a?.out, auto: Boolean(a) };
 }

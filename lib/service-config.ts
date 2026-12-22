@@ -13,7 +13,7 @@ export type AiProvider = {
   priceIn?: number; priceOut?: number;
   /** Stop using this paid provider for the rest of the month once its estimated cost reaches this (US dollars). */
   monthlyCapUsd?: number;
-  /** OpenAI organisation Admin key, only to read the real billed cost. Never used for requests. */
+  /** OpenAI or Claude organisation Admin key, only to read the real billed cost. Never used for requests. */
   adminKey?: string;
 };
 type AiStore = Partial<AiConfig> & { providers?: AiProvider[] };

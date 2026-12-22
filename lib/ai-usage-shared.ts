@@ -25,22 +25,25 @@ export function clientFromPrompt(user: string): string | null {
 /** Rough token count when a provider doesn't report usage (about 4 characters per token). */
 export const estimateTokens = (text: string) => Math.ceil(text.length / 4);
 
+/** Whether requests cost money. Claude has no free plan, so it is always counted, even when it is set to be tried first. */
+export const isBilled = (p: { tier: string; preset?: string }) => p.tier === "paid" || p.preset === "anthropic";
+
 /** Estimated cost in US dollars from the prices per 1 million tokens entered for a provider. */
-export function costUsd(p: { tier: string; priceIn?: number; priceOut?: number }, promptTokens: number, completionTokens: number) {
-  if (p.tier !== "paid") return 0;
+export function costUsd(p: { tier: string; preset?: string; priceIn?: number; priceOut?: number }, promptTokens: number, completionTokens: number) {
+  if (!isBilled(p)) return 0;
   return ((p.priceIn ?? 0) * promptTokens + (p.priceOut ?? 0) * completionTokens) / 1_000_000;
 }
 
 export const usd = (v: number) => (v === 0 ? "$0" : v < 0.01 ? "<$0.01" : `$${v.toFixed(v < 10 ? 2 : 0)}`);
 export const tokens = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 
-const PRICE_PREFIX: Record<string, string[]> = { openai: ["openai/"], gemini: ["google/"], openrouter: [""], groq: ["meta-llama/", ""], custom: ["", "openai/", "google/", "anthropic/", "mistralai/", "meta-llama/"] };
+const PRICE_PREFIX: Record<string, string[]> = { openai: ["openai/"], gemini: ["google/"], openrouter: [""], groq: ["meta-llama/", ""], anthropic: ["anthropic/"], custom: ["", "openai/", "google/", "anthropic/", "mistralai/", "meta-llama/"] };
 /** Looks a provider's model up in a price list keyed like OpenRouter's (openai/gpt-4o-mini, google/gemini-2.5-flash). */
 export function findPrice(prices: Record<string, { in: number; out: number }>, preset: string, model: string) {
   const m = model.replace(/^models\//, "");
   if (!m) return null;
   for (const pre of PRICE_PREFIX[preset] ?? [""]) {
-    const hit = prices[pre + m] ?? prices[pre + m.replace(/-\d{4}-\d{2}-\d{2}$/, "")];
+    const hit = prices[pre + m] ?? prices[pre + m.replace(/-\d{4}-\d{2}-\d{2}$/, "")] ?? prices[pre + m.replace(/-\d{8}$/, "").replace(/-(\d+)-(\d+)$/, "-$1.$2")];
     if (hit) return hit;
   }
   return null;

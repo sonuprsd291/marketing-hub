@@ -1,8 +1,8 @@
 import Link from "./client-link";
 import { Card, Badge } from "./ui";
 import type { AiProvider } from "@/lib/service-config";
-import { usageSummary, providerBalance, monthSpend, monthStart } from "@/lib/ai-usage";
-import { usd, tokens } from "@/lib/ai-usage-shared";
+import { usageSummary, providerBalance, monthSpend, fillMissingCosts, monthStart } from "@/lib/ai-usage";
+import { usd, tokens, isBilled } from "@/lib/ai-usage-shared";
 import { effectivePrices } from "@/lib/ai-prices";
 
 const PERIODS = { today: "Last 24 hours", "7d": "Last 7 days", month: "This month", "30d": "Last 30 days" } as const;
@@ -12,6 +12,7 @@ const since = (p: Period) => p === "today" ? new Date(Date.now() - 86400000) : p
 /** Settings → AI provider: tokens used, estimated cost, live balances and monthly caps. */
 export async function AiUsageCard({ providers, period: raw }: { providers: AiProvider[]; period?: string }) {
   const period: Period = raw && raw in PERIODS ? (raw as Period) : "month";
+  await Promise.all(providers.map(fillMissingCosts));
   const [sum, balances, spends, priced] = await Promise.all([
     usageSummary(since(period)),
     Promise.all(providers.map(async (p) => [p.id, await providerBalance(p)] as const)),
@@ -38,20 +39,22 @@ export async function AiUsageCard({ providers, period: raw }: { providers: AiPro
           <thead><tr className="text-left text-[11px] uppercase tracking-wide text-gray-500"><th className="py-2 pr-3">Provider</th><th className="py-2 pr-3 text-right">Requests</th><th className="py-2 pr-3 text-right">Input</th><th className="py-2 pr-3 text-right">Output</th><th className="py-2 pr-3 text-right">Est. cost</th><th className="py-2 pr-3">This month &amp; balance</th></tr></thead>
           <tbody className="divide-y divide-gray-100">
             {rows.map(({ p, u }) => {
-              const cap = p.tier === "paid" && p.monthlyCapUsd ? p.monthlyCapUsd : 0, used = spent[p.id] ?? 0, pct = cap ? Math.min(100, (used / cap) * 100) : 0, b = bal[p.id];
+              const billed = isBilled(p), pr = price[p.id], priced = pr?.priceIn != null && pr?.priceOut != null, cap = billed && p.monthlyCapUsd ? p.monthlyCapUsd : 0, used = spent[p.id] ?? 0, pct = cap ? Math.min(100, (used / cap) * 100) : 0, b = bal[p.id];
               return (
                 <tr key={p.id} className="align-top">
-                  <td className="py-2.5 pr-3"><div className="font-medium">{p.label}</div><div className="text-xs text-gray-500">{p.model} · <Badge tone={p.tier === "paid" ? "amber" : "green"}>{p.tier === "paid" ? "Paid" : "Free"}</Badge></div></td>
+                  <td className="py-2.5 pr-3"><div className="font-medium">{p.label}</div><div className="text-xs text-gray-500">{p.model} · <Badge tone={billed ? "amber" : "green"}>{billed ? "Paid" : "Free"}</Badge></div>{billed && priced && <div className="text-xs text-gray-500">${pr!.priceIn} in · ${pr!.priceOut} out per 1M tokens{pr!.auto ? "" : " (your price)"}</div>}</td>
                   <td className="py-2.5 pr-3 text-right tabular-nums">{(u?.requests ?? 0).toLocaleString("en-IN")}</td>
                   <td className="py-2.5 pr-3 text-right tabular-nums">{tokens(u?.promptTokens ?? 0)}</td>
                   <td className="py-2.5 pr-3 text-right tabular-nums">{tokens(u?.completionTokens ?? 0)}</td>
-                  <td className="py-2.5 pr-3 text-right tabular-nums">{p.tier === "paid" ? (price[p.id]?.priceIn != null ? usd(u?.costUsd ?? 0) : <span className="text-xs text-amber-700">add prices</span>) : "free"}</td>
+                  <td className="py-2.5 pr-3 text-right tabular-nums">{billed ? (priced ? usd(u?.costUsd ?? 0) : <span className="text-xs text-amber-700">add prices</span>) : "free"}</td>
                   <td className="py-2.5 pr-3 text-xs">
-                    {p.tier === "paid" && <div>{usd(used)} estimated this month{cap ? <> of {usd(cap)} cap</> : <span className="text-gray-400"> · no cap</span>}</div>}
+                    {billed && !priced && <div className="mb-1 font-medium text-amber-700">Price unknown for this model, so its cost{cap ? " and cap are" : " is"} not counted. Type the prices above.</div>}
+                    {billed && <div>{usd(used)} estimated this month{cap ? <> of {usd(cap)} cap</> : <span className="text-gray-400"> · no cap</span>}</div>}
                     {cap > 0 && <div className="mt-1 h-1.5 w-40 rounded-full bg-gray-100"><div className={`h-1.5 rounded-full ${pct >= 100 ? "bg-red-500" : pct >= 80 ? "bg-amber-500" : "bg-emerald-500"}`} style={{ width: `${pct}%` }} /></div>}
                     {cap > 0 && pct >= 100 && <div className="mt-1 font-medium text-red-700">Cap reached: paused until next month</div>}
                     {b && <div className={`mt-1 ${b.error ? "text-amber-700" : "text-gray-700"}`}>{b.label}{b.detail && <span className="text-gray-400"> · {b.detail}</span>}{b.error && <span> · {b.error}</span>}</div>}
                     {!b && p.preset === "openai" && <div className="mt-1 text-gray-400">Add an Admin key to see the real billed cost</div>}
+                    {!b && p.preset === "anthropic" && <div className="mt-1 text-gray-400">Add a Claude Admin key above to see the real billed cost</div>}
                     {!b && (p.preset === "gemini" || p.preset === "groq") && <div className="mt-1 text-gray-400">This provider has no balance to read; free-tier limits apply</div>}
                   </td>
                 </tr>
@@ -73,7 +76,7 @@ export async function AiUsageCard({ providers, period: raw }: { providers: AiPro
         <Breakdown title="By feature" rows={sum.byFeature.map((r) => ({ name: r.feature, ...r }))} />
         <Breakdown title="By client" rows={sum.byClient.map((r) => ({ name: r.client, ...r }))} />
       </div>
-      <p className="mt-4 text-xs text-gray-500">Tokens come from each provider&rsquo;s reply{estimatedAny ? "; a few providers don't report them, so those are estimated from the text length" : ""}. Costs are estimates from the prices you enter per provider (US dollars per 1 million tokens). Free providers cost nothing but have rate limits. Times are India time.</p>
+      <p className="mt-4 text-xs text-gray-500">Tokens come from each provider&rsquo;s reply{estimatedAny ? "; a few providers don't report them, so those are estimated from the text length" : ""}. Estimated costs use each model&rsquo;s list price, or the prices you typed (US dollars per 1 million tokens); &ldquo;billed&rdquo; amounts come from the provider. Free providers cost nothing but have rate limits. Times are India time.</p>
     </Card>
   );
 }
