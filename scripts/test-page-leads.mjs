@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
+const {landingPage,isEnquiryEvent,hasPages,pageLeads,pageLeadsLine,MAX_ROWS}=require('../lib/page-leads-rules.ts');
+const {renderReportHtml}=require('../lib/report-html.ts');
+
+const site='https://www.example.com';
+const lead=(page,n,search=true,won=0)=>({page,search,n,won});
+const clicks=(cur,prev=cur)=>{const f=(o)=>Object.entries(o).map(([p,c])=>({page:site+p,clicks:c}));return {cur:f(cur),prev:f(prev)}};
+
+test('one spelling per page, and nothing personal in it',()=>{
+  for(const s of ['/Paper-Cups/','/paper-cups?utm_source=x&email=a@b.com','https://example.com/paper-cups#form','https://www.example.com//paper-cups/index.html']) assert.equal(landingPage(s,site),'/paper-cups');
+  assert.equal(landingPage('/',site),'/');
+  assert.equal(landingPage('/index.php',site),'/');
+  assert.equal(landingPage('https://offers.example.com/cups/',site),'offers.example.com/cups','another host keeps its name');
+  assert.equal(landingPage('/100%-paper',site),'/100%-paper','a bad escape does not break the report');
+  for(const s of [null,'','(not set)','(other)','contact form','/thanks/a@b.com','/thanks/a%40b.com']) assert.equal(landingPage(s,site),null);
+});
+
+test('shopping steps and browsing are not enquiries',()=>{
+  for(const e of ['generate_lead','form_submit','whatsapp_click','phone_call','contact']) assert.ok(isEnquiryEvent(e),e);
+  for(const e of ['purchase','add_to_cart','page_view','scroll','session_start','form_start']) assert.ok(!isEnquiryEvent(e),e);
+});
+
+test('counts per page across spellings and channels, with the rest reported as having no page',()=>{
+  const r=pageLeads({source:'crm',website:site,cur:[lead('/cups/',3,true,1),lead('/cups?gclid=1',2,false),lead('/',1),lead(null,4,false)],prev:[lead('/cups',2)],clicks:clicks({'/cups/':40,'/':10})});
+  assert.deepEqual(r.rows[0],{page:'/cups',clicks:40,leads:5,prevLeads:2,search:3,won:1,worked:false});
+  assert.deepEqual([r.total,r.prevTotal,r.search,r.noPage],[10,2,4,4]);
+  assert.equal(r.rows.reduce((n,x)=>n+x.leads,0)+r.noPage,r.total,'every enquiry is counted once');
+});
+
+test('no page known in either period means no section',()=>{
+  assert.equal(pageLeads({source:'crm',website:site,cur:[lead(null,9)],prev:[],clicks:clicks({'/cups':500})}),null);
+  assert.equal(hasPages([lead(null,9),lead('(not set)',2)]),false);
+  assert.equal(hasPages([lead('/cups',1)]),true);
+});
+
+test('pages we worked on are listed even with no enquiries',()=>{
+  const r=pageLeads({source:'crm',website:site,cur:[lead('/cups',5)],prev:[],clicks:null,worked:[`${site}/bowls/`,`${site}/cups`]});
+  assert.deepEqual(r.rows.map(x=>[x.page,x.leads,x.worked,x.clicks]),[['/cups',5,true,null],['/bowls',0,true,null]]);
+  assert.match(pageLeadsLine(r),/Pages we worked on with none yet: \/bowls\./);
+});
+
+test('a quiet page needs enough clicks, both periods empty, and tracking that can be trusted',()=>{
+  const c=clicks({'/lids':80,'/bowls':30,'/cups':90,'/old':90,'/blog/how-cups-are-made':400,'/privacy-policy':300});
+  const base={source:'crm',website:site,cur:[lead('/cups',6)],prev:[lead('/old',1)],clicks:c};
+  assert.deepEqual(pageLeads(base).quiet,[{page:'/lids',clicks:80}],'too few clicks, an earlier enquiry, an article and a policy page are left out');
+  assert.deepEqual(pageLeads({...base,cur:[lead('/cups',6),lead(null,20)]}).quiet,[],'most enquiries have no page');
+  assert.deepEqual(pageLeads({...base,cur:[lead('/cups',2)]}).quiet,[],'too few enquiries to judge');
+  assert.deepEqual(pageLeads({...base,clicks:null}).quiet,[]);
+});
+
+test('long lists are cut and say so',()=>{
+  const r=pageLeads({source:'ga4',website:site,cur:Array.from({length:MAX_ROWS+3},(_,i)=>lead(`/p${i}`,i+1)),prev:[],clicks:null});
+  assert.equal(r.rows.length,MAX_ROWS); assert.equal(r.more,3); assert.equal(r.rows[0].leads,MAX_ROWS+3);
+});
+
+const period={start:'2026-11-01',end:'2026-11-30'};
+const render=(pageLeadsData)=>renderReportHtml({agency:'DBS',footer:null,summary:'',clientName:'Acme',data:{type:'monthly',client:{name:'Acme',currency:'INR',website:site},period,previous:period,seoPeriod:period,social:{published:0},alerts:[],...(pageLeadsData?{pageLeads:pageLeadsData}:{})}});
+test('the report shows the table, escapes page names and skips what is not known',()=>{
+  const html=render(pageLeads({source:'crm',website:site,cur:[lead('/<b>x',6,true,2),lead(null,1)],prev:[],clicks:clicks({'/lids':120}),worked:[`${site}/lids`]}));
+  assert.match(html,/Enquiries by page/); assert.match(html,/&lt;b&gt;x/); assert.doesNotMatch(html,/<b>x/);
+  assert.match(html,/we worked on this/); assert.match(html,/>Won</); assert.match(html,/1 of 7 came without a page/);
+  assert.match(html,/Visited from Google, no enquiries yet/);
+  const ga=render(pageLeads({source:'ga4',website:site,cur:[lead('/cups',6)],prev:[],clicks:null}));
+  assert.match(ga,/Goal completions by page/); assert.doesNotMatch(ga,/Google clicks|>Won</);
+  assert.doesNotMatch(render(null),/by page/,'older reports look the same');
+});

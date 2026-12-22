@@ -1,12 +1,12 @@
 import "server-only";
-import { and, between, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
-import { db, tasks, taskLogs, seoChanges, adChanges, socialPosts, gbpReviews, contentIdeas } from "./db";
+import { and, asc, between, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
+import { db, tasks, taskLogs, seoChanges, adChanges, socialPosts, gbpReviews, contentIdeas, seoReleases } from "./db";
 import { localDay } from "./editorial-policy";
 import { describeChange } from "./report-seo-work";
 import { ACTION_LABEL } from "./paid-limits";
 import { serviceLabel, taskLinks, recurrenceLabel, countLabel } from "./task-rules";
 import { doneIn } from "./tasks";
-import { shapeWork, shorten, type WorkItem, type AllWork } from "./report-work-rules";
+import { outsideWork, shapeWork, shorten, type WorkItem, type AllWork } from "./report-work-rules";
 import type { Range } from "./dates";
 
 const ist = (d: string, end = false) => new Date(`${d}T${end ? "23:59:59.999" : "00:00:00"}+05:30`);
@@ -16,14 +16,14 @@ const PLATFORM: Record<string, string> = { meta: "Meta Ads", google_ads: "Google
 
 /**
  * Everything done for one client in the period: tasks finished and daily work logged by the team, plus what went live
- * through the Hub (website changes, title/meta fixes, ad changes, social posts, review replies). Each query is independent;
+ * through the Hub (website changes, title/meta fixes, ad changes, social posts, review replies) and page changes logged by hand. Each query is independent;
  * one failing source must not drop the rest.
  */
 export async function allWorkFor(clientId: string, period: Range): Promise<AllWork | undefined> {
   const start = ist(period.start), end = ist(period.end, true);
   const visible = and(eq(tasks.clientId, clientId), eq(tasks.clientVisible, true));
   const safe = async <T,>(p: Promise<T>, empty: T) => { try { return await p; } catch { return empty; } };
-  const [done, entries, site, fixes, ads, posts, reviews] = await Promise.all([
+  const [done, entries, site, fixes, ads, posts, reviews, outside] = await Promise.all([
     safe(db.select().from(tasks).where(and(visible, doneIn(period))), []),
     safe(db.select({ task: tasks, day: taskLogs.day, note: taskLogs.note, links: taskLogs.links, doneCount: taskLogs.doneCount, target: taskLogs.target }).from(taskLogs).innerJoin(tasks, eq(taskLogs.taskId, tasks.id))
       // Skipped and blocked days are internal: the client sees only days with work done.
@@ -33,6 +33,8 @@ export async function allWorkFor(clientId: string, period: Range): Promise<AllWo
     safe(db.select().from(adChanges).where(and(eq(adChanges.clientId, clientId), eq(adChanges.status, "live"), isNotNull(adChanges.appliedAt), gte(adChanges.appliedAt, start), lt(adChanges.appliedAt, end))), []),
     safe(db.select().from(socialPosts).where(and(eq(socialPosts.clientId, clientId), eq(socialPosts.status, "published"), isNotNull(socialPosts.publishedAt), gte(socialPosts.publishedAt, start), lt(socialPosts.publishedAt, end))), []),
     safe(db.select().from(gbpReviews).where(and(eq(gbpReviews.clientId, clientId), isNotNull(gbpReviews.reply), isNotNull(gbpReviews.repliedAt), gte(gbpReviews.repliedAt, start), lt(gbpReviews.repliedAt, end))), []),
+    // Page changes made outside the Hub and logged by hand (Keyword Review, or the connector).
+    safe(db.select({ url: seoReleases.url, changedOn: seoReleases.changedOn, note: seoReleases.note }).from(seoReleases).where(and(eq(seoReleases.clientId, clientId), eq(seoReleases.source, "outside"), between(seoReleases.changedOn, period.start, period.end))).orderBy(asc(seoReleases.url)), []),
   ]);
 
   // Links logged in work entries on a finished task are part of that task's deliverables.
@@ -48,6 +50,7 @@ export async function allWorkFor(clientId: string, period: Range): Promise<AllWo
     website: [
       ...site.map((ch) => { const d = describeChange(ch.field, ch.before, ch.after, ch.target); return { day: day(ch.appliedAt!), what: `${d.what} changed on ${path(ch.url)}`, detail: d.after ? shorten(d.after) : undefined }; }),
       ...fixes.map((f) => { const d = f.data as { page?: string; applied?: { at: string; after?: { title?: string } } }; return { day: day(d.applied!.at), what: `SEO title and description updated on ${path(d.page ?? "/")}`, detail: d.applied?.after?.title ? shorten(d.applied.after.title) : undefined }; }),
+      ...outsideWork(outside),
     ],
     ads: ads.map((a) => ({ day: day(a.appliedAt!), what: `${ACTION_LABEL[a.action] ?? a.title} · ${PLATFORM[a.platform] ?? a.platform}`, detail: shorten(a.title === ACTION_LABEL[a.action] ? a.reason : a.title, 160) || undefined })),
     social: posts.map((p) => ({ day: day(p.publishedAt!), what: `${p.platforms.map((x) => PLATFORM[x] ?? x).join(" + ")} post`, detail: shorten(p.content, 140), links: p.link ? [{ url: p.link, label: "view" }] : [] })),
