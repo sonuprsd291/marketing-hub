@@ -5,7 +5,7 @@
 export type Tone = "blue" | "amber" | "violet" | "teal" | "rose" | "sky" | "green" | "orange" | "pink" | "indigo" | "slate";
 
 const BY_AREA: Record<string, Tone> = {
-  dashboard: "blue", overview: "blue", inbox: "amber", approvals: "amber", tasks: "violet", worklog: "teal",
+  dashboard: "blue", overview: "blue", profit: "green", inbox: "amber", approvals: "amber", tasks: "violet", worklog: "teal",
   alerts: "rose", reports: "sky", seo: "green", paid: "orange", ads: "orange", social: "pink",
   clients: "indigo", setup: "slate", settings: "slate",
 };

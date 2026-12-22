@@ -33,7 +33,7 @@ export async function brokenSyncs(ids: string[] | null): Promise<BrokenSync[]> {
     const col = LINKED[source as Source];
     // Only sources still linked: an old error on an unlinked account is not a problem.
     if (col && !c[col]) continue;
-    add(id, SOURCE_LABEL[source as Source] ?? source, source === "shopify" || source === "woocommerce" ? "site-connections" : "channels");
+    add(id, source === "store_orders" ? "Store orders" : SOURCE_LABEL[source as Source] ?? source, source === "store_orders" || source === "shopify" || source === "woocommerce" ? "site-connections" : "channels");
   }
   for (const s of sites) add(s.clientId, SITE_LABEL[s.provider] ?? s.provider, "site-connections");
   for (const l of links) add(l.clientId, LINK_LABEL[l.provider] ?? l.provider, "lead-sources");

@@ -22,7 +22,7 @@ import { logout } from "@/app/(app)/actions";
 
 type Count = { clientId: string; n: number };
 export function AppShell({ children, options, selected, name, email, counts, role }: {
-  children: React.ReactNode; options: { id: string; name: string; clientGroup?: string | null; services?: unknown; websiteType?: string | null }[];
+  children: React.ReactNode; options: { id: string; name: string; clientGroup?: string | null; services?: unknown; websiteType?: string | null; store?: boolean }[];
   selected: string | null; name: string; email: string; counts: Record<string, Count[]>; role:UserRole;
 }) {
   const pathname = usePathname();
