@@ -1102,6 +1102,11 @@ body{-moz-osx-font-smoothing:grayscale}
 .rank-pos.rank-top3{background:#dcfce7;color:#166534}
 .rank-pos.rank-top10{background:#e0edff;color:var(--accent-hover)}
 .rank-pos.rank-striking{background:#fef3c7;color:#92400e}
+/* History grid: colour as text only, no pills, so the table reads as a quiet heatmap. */
+.rank-grid .rank-pos{min-width:0;padding:0;background:none;font-weight:600}
+.rank-grid .rank-pos.rank-top3{color:#15803d}
+.rank-grid .rank-pos.rank-striking{color:#b45309}
+.rank-grid .rank-pos.rank-switched{text-decoration:underline dotted #d97706;text-underline-offset:3px}
 
 /* This week (SEO Home) */
 .this-week{padding:16px 18px}
