@@ -281,7 +281,7 @@ async function applyShopify(c: Client, ch: SeoChange, value: string) {
     const scope = scopeForChange(ch.field, kind);
     if (!scope) return;
     if (!granted || !hasScope(granted, scope)) granted = await refreshShopifyScopes(conn).catch(() => granted);
-    if (granted && !hasScope(granted, scope)) throw new ManualReason(`The Shopify app is missing the ${scope} permission, so this can't go live automatically. Add it in Shopify (Settings → Apps → Develop apps → your app → Configuration → Admin API scopes), reinstall the app, then click Save & re-test on the client's Edit page. Or make this change by hand.`);
+    if (granted && !hasScope(granted, scope)) throw new ManualReason(`The Shopify app is missing the ${scope} permission, so this can't go live automatically. Add it in Shopify (Settings → Apps → Develop apps → your app → Configuration → Admin API scopes), reinstall the app, then click Check permissions on the client's Edit page. Or make this change by hand.`);
   };
   if (ch.field === "redirect") await need("");
   if (ch.field === "redirect") {

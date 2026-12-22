@@ -140,8 +140,8 @@ function ShopifyScopes({ clientId, granted, checkedAt, services, syncOrders }: {
             return <li key={s.scope} className="flex items-start gap-2"><span className={ok ? "text-emerald-600" : need ? "text-red-600" : "text-gray-400"}>{ok ? "✓" : need ? "✗" : "–"}</span><span><code className="text-[11px]">{s.scope}</code> <span className="text-gray-500">· {s.use}{!need && !ok ? " (not needed for this client)" : ""}</span></span></li>;
           })}
         </ul>
-        {missing.length > 0 ? <p className="mt-2 text-xs text-amber-900"><strong>Missing {missing.map((m) => m.scope).join(", ")}.</strong> In Shopify: Settings → Apps and sales channels → Develop apps → your app → Configuration → Admin API scopes. Tick them, save, reinstall the app (Dev Dashboard apps: release a new version), then click Save &amp; re-test above. Until then, these changes become manual tasks.</p> : <p className="mt-2 text-xs text-emerald-800">Everything this client needs is allowed.</p>}
-        {checkedAt && <p className="mt-1 text-[10px] text-gray-400">Checked {new Date(checkedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}</p>}
+        {missing.length > 0 ? <p className="mt-2 text-xs text-amber-900"><strong>Missing {missing.map((m) => m.scope).join(", ")}.</strong> In Shopify: Settings → Apps and sales channels → Develop apps → your app → Configuration → Admin API scopes. Tick them, save, reinstall the app (Dev Dashboard apps: release a new version), then click Check permissions. Until then, these changes become manual tasks.</p> : <p className="mt-2 text-xs text-emerald-800">Everything this client needs is allowed.</p>}
+        {checkedAt && <p className="mt-1 text-[10px] text-gray-400">Re-checked daily, or click Check permissions. Last checked {new Date(checkedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}</p>}
       </>}
     </div>
   );
