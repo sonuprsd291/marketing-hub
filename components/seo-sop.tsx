@@ -8,11 +8,12 @@ import { Can } from "@/components/permissions";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { num, cn } from "@/lib/format";
 import type { Client, SeoKeyword, SeoPage, SeoRelease } from "@/lib/db";
-import { workbook, sopFacts, ownSeedsOf, plannerRunOf, leftoverSeeds, verdictContext, suggestionFor, googleCheckOf, inspectUrl, indexRows, aiHistory, SHEET_TABS, type Workbook, type PageAudit, type Brief, type IndexingState, asHidden, profileState, profileClashes } from "@/lib/seo-sop";
+import { workbook, sopFacts, ownSeedsOf, plannerRunOf, leftoverSeeds, profileTerms, lastClear, CLEAR_LABEL, verdictContext, suggestionFor, googleCheckOf, inspectUrl, indexRows, aiHistory, SHEET_TABS, type Workbook, type PageAudit, type Brief, type IndexingState, asHidden, profileState, profileClashes } from "@/lib/seo-sop";
+import { fitQueue, fitRunOf, fitRunning } from "@/lib/seo-keyword-ai";
 import { seedBatches } from "@/lib/seo-seed-rules";
 import { stepStates, currentStep, phaseStates, nextAction, BRIEF_TAB_STEP as TAB_STEP, type StepState, type StepKey, type SopStep, type Ticks } from "@/lib/seo-sop-steps";
 import {
-  SEED_GROUP_LABEL, SEED_GROUPS, seedKeywords, SOP_INTENT_LABEL, VERDICT_LABEL, PRIORITY_LABEL, EXCLUDE_REASON_LABEL, SERP_SHOWS_LABEL, SOURCE_LABEL, ACTION_LABEL, ACTION_HELP, PAGE_TYPE_LABEL, PAGE_STATUS_LABEL,
+  SEED_GROUP_LABEL, SEED_GROUPS, seedKeywords, SERVICE_KIND_LABEL, kindOf, groupVariants, SOP_INTENT_LABEL, VERDICT_LABEL, PRIORITY_LABEL, EXCLUDE_REASON_LABEL, SERP_SHOWS_LABEL, SOURCE_LABEL, ACTION_LABEL, ACTION_HELP, PAGE_TYPE_LABEL, PAGE_STATUS_LABEL,
   googleSearchUrl, cannibalisation, reviewVerdict, workOrderKey, type SopIntent, type PageType, type PageAction, type SeedGroup, type KeywordSource,
 } from "@/lib/seo-sop-keywords";
 import { QUERY_TYPES, QUERY_TYPE_LABEL, QUERY_SOURCE_LABEL, PLACEMENT_LABEL, typeCoverage, passed, type Check, type QuerySource } from "@/lib/seo-sop-content";
@@ -142,10 +143,11 @@ export async function SopOverview({ c }: { c: Client }) {
 }
 
 // ─── Step 1: services, seeds, sources, data ─────────────
-function ServiceFields({ s }: { s?: { name: string; segments: string[]; problems: string[]; alternatives: string[]; areas: string[]; pillarUrl: string | null } }) {
+function ServiceFields({ s }: { s?: { kind: string; name: string; segments: string[]; problems: string[]; alternatives: string[]; areas: string[]; pillarUrl: string | null } }) {
   const area = (name: string, label: string, hint: string, v?: string[]) => <label className="block"><span className="label">{label}</span><textarea name={name} rows={3} className={input} defaultValue={v?.join("\n")} placeholder={hint} /></label>;
   return <div className="grid gap-3 md:grid-cols-3">
-    <label className="block md:col-span-2"><span className="label">Service or product line</span><input name="name" required className={input} defaultValue={s?.name} placeholder="e.g. paper cups" /></label>
+    <label className="block"><span className="label">Service or product line</span><input name="name" required className={input} defaultValue={s?.name} placeholder="e.g. paper cups" /></label>
+    <label className="block"><span className="label">Type (decides the seeds)</span><select name="kind" className={input} defaultValue={s?.kind ?? "auto"}>{opts(SERVICE_KIND_LABEL)}</select></label>
     <label className="block"><span className="label">Main page (pillar URL)</span><input name="pillarUrl" type="url" className={input} defaultValue={s?.pillarUrl ?? ""} placeholder="https://…" /></label>
     {area("segments", "Who buys it, one per line", "cafes\nhotels\noffices", s?.segments)}
     {area("problems", "Problems it solves (for briefs, not keywords)", "leaking cups\nlate deliveries", s?.problems)}
@@ -159,7 +161,7 @@ export async function SopServices({ searchParams }: { searchParams: SP }) {
   const d = await load(sp);
   if (!d) return pick(SEO_PAGE.services, "/seo/services", "Keyword research starts from one client's services.");
   const { c, w, states } = d, back = "/seo/services";
-  const bySource = new Map<string, number>(), own = ownSeedsOf(w.wf), planned = plannerRunOf(w.wf), old = leftoverSeeds(w.keywords).length, { batches } = seedBatches(w.services, own); for (const k of w.keywords) for (const s of k.sources) if (s !== "seed") bySource.set(s, (bySource.get(s) ?? 0) + 1);
+  const bySource = new Map<string, number>(), own = ownSeedsOf(w.wf), planned = plannerRunOf(w.wf), old = leftoverSeeds(w.keywords).length, { batches } = seedBatches(w.services, own), terms = profileTerms(c, w.services); for (const k of w.keywords) for (const s of k.sources) if (s !== "seed") bySource.set(s, (bySource.get(s) ?? 0) + 1);
   return <>
     <StepHeader c={c} states={states} k="research" back={back} extra="Seeds go to Google Keyword Planner, which finds the keywords. Search Console, Google autocomplete and the business profile add to them. All free." />
     <Flash sp={sp} />
@@ -169,7 +171,7 @@ export async function SopServices({ searchParams }: { searchParams: SP }) {
         {w.services.map((s) => {
           const groups = new Set(seedKeywords(s).map((x) => x.group));
           return <details key={s.id} className="rounded-xl border border-slate-200 p-3">
-            <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm"><strong>{s.name}</strong>
+            <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm"><strong>{s.name}</strong> <Badge tone="blue">{SERVICE_KIND_LABEL[kindOf(s)]}</Badge>
               <span className="text-xs text-slate-500">{s.segments.length} segments · {s.problems.length} problems · {s.alternatives.length} alternatives · {s.areas.length} areas</span>
               <Badge tone={groups.size >= SEED_GROUPS.length ? "green" : "amber"}>{groups.size}/{SEED_GROUPS.length} seed groups</Badge>{s.pillarUrl && <span className="text-xs text-slate-500">{short(s.pillarUrl)}</span>}</summary>
             <form action={A.saveService} className="mt-3 space-y-3"><Hidden c={c} back={back} /><input type="hidden" name="id" value={s.id} /><ServiceFields s={s} />
@@ -187,12 +189,18 @@ export async function SopServices({ searchParams }: { searchParams: SP }) {
         <ul className="mt-2 space-y-1.5 text-xs text-slate-600">{batches.map((b, i) => <li key={i}><strong>{b.label}:</strong> {b.seeds.join(", ")}</li>)}</ul></details>}
       <form action={A.findPlannerKeywords} className="space-y-3"><Hidden c={c} back={back} />
         <label className="block"><span className="label">Your own seeds, one per line (optional)</span><textarea name="seeds" rows={4} className={input} defaultValue={own.join("\n")} placeholder={"paper cup distributorship\npaper cup dealership"} /></label>
-        <div className="flex flex-wrap items-center gap-2"><SubmitButton className="btn-primary btn-sm" pendingText="Searching Keyword Planner…">Find keywords in Keyword Planner</SubmitButton><SubmitButton className="btn btn-sm" formAction={A.saveSeeds} pendingText="Saving…">Only save my seeds</SubmitButton>
+        <div className="flex flex-wrap items-center gap-2"><SubmitButton className="btn-primary btn-sm" pendingText="Searching Keyword Planner…">Find keywords in Keyword Planner</SubmitButton><SubmitButton className="btn btn-sm" formAction={A.suggestSeeds} pendingText="Asking the AI…">Suggest seeds with AI</SubmitButton><SubmitButton className="btn btn-sm" formAction={A.saveSeeds} pendingText="Saving…">Only save my seeds</SubmitButton>
           {planned && <span className="text-xs text-slate-500">Last search {niceDay(planned.at.slice(0, 10))}: {num(planned.found)} found, {num(planned.added)} new in the sheet.</span>}</div>
       </form>
       {old > 0 && <form action={A.removeOldSeeds} className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 text-xs text-slate-600"><Hidden c={c} back={back} />
         {num(old)} old seed{old === 1 ? " is" : "s are"} still in the sheet with no searches and no decision from your team.
         <SubmitButton className="btn btn-sm" pendingText="Removing…" confirm="Remove old seeds with no searches from the sheet? Keywords your team decided on, or that people search, stay.">Remove old seeds</SubmitButton></form>}
+    </Card>
+
+    <Card title="What the client profile keeps out" className="mt-5" actions={<Link href={`/clients/${c.id}/edit`} className="btn btn-sm">Edit the profile</Link>}>
+      {terms.active.length || terms.brands.length ? <p className="text-sm text-slate-600">New keywords with these words go straight to Excluded: {terms.active.map((t) => t.term).concat(terms.brands).map((t, i) => <span key={t}>{i ? ", " : ""}<strong className="font-medium text-slate-800">{t}</strong></span>)}. The AI check also catches close matches.</p>
+        : <p className="text-sm text-amber-800">Nothing yet. Fill in “What you never sell”, “Never say or do” and “Competitors” in the client profile, one short term each, such as “empty bottles”.</p>}
+      {terms.alsoSold.length > 0 && <p className="mt-2 text-sm text-amber-800">Not used, because the profile or services also list {terms.alsoSold.length === 1 ? "it" : "them"} as sold: {terms.alsoSold.join(", ")}. Correct one of the two.</p>}
     </Card>
 
     <Card id="add-keywords" title="Add from other free sources (at least three in all)" className="mt-5">
@@ -224,23 +232,28 @@ export async function SopSheet({ searchParams }: { searchParams: SP }) {
   const view = ["check", "ready", "kept", "excluded"].includes(s1(sp.view)) ? s1(sp.view) : "all", text = s1(sp.q).trim().toLowerCase(), svc = s1(sp.service), sort = parseSort(s1(sp.sort));
   const page = Math.max(1, Number(s1(sp.p)) || 1);
   const ctx = verdictContext(c, w.services);
-  const due = new Set(w.keywords.filter((k) => googleCheckOf(k, ctx, w.live) === "due").map((k) => k.id)), isReady = (k: SeoKeyword) => k.verdict === "pending" && !due.has(k.id);
+  // Near-duplicates are one row, led by the most searched.
+  const groups = groupVariants(w.keywords), heads = groups.map((g) => g.head), othersOf = new Map(groups.map((g) => [g.head.id, g.others]));
+  const [cleared, ai] = [await lastClear(c.id), fitRunOf(w.wf)], unread = fitQueue(w.keywords, ctx.fitKey).length;
+  const due = new Set(heads.filter((k) => googleCheckOf(k, ctx, w.live) === "due").map((k) => k.id)), isReady = (k: SeoKeyword) => k.verdict === "pending" && !due.has(k.id);
   const pageName = new Map(w.pages.map((p) => [p.id, p.primaryKeyword ?? short(p.url)])), svcName = new Map(w.services.map((s) => [s.id, s.name]));
   const inView = (k: SeoKeyword) => view === "check" ? due.has(k.id) : view === "ready" ? isReady(k) : view === "kept" ? k.verdict === "keep" : view === "excluded" ? k.verdict === "exclude" : true;
-  const rows = sortSheet(w.keywords.filter((k) => (!text || k.keyword.includes(text)) && (!svc || k.serviceId === svc) && inView(k)).map((k) => ({ ...k, page: k.pageId ? pageName.get(k.pageId) ?? "" : "" })), sort);
+  const rows = sortSheet(heads.filter((k) => (!text || [k, ...othersOf.get(k.id)!].some((x) => x.keyword.includes(text))) && (!svc || k.serviceId === svc) && inView(k)).map((k) => ({ ...k, page: k.pageId ? pageName.get(k.pageId) ?? "" : "" })), sort);
   const shown = rows.slice((page - 1) * PER, page * PER);
   /** This list with something changed: another view, order or page. */
   const at = (x: { view?: string; sort?: SheetSort; p?: number }) => { const o = x.sort ?? sort, v = x.view ?? view; return { ...(v === "all" ? {} : { view: v }), ...(text ? { q: text } : {}), ...(svc ? { service: svc } : {}), ...(sortParam(o) === "volume-desc" ? {} : { sort: sortParam(o) }), ...(x.p && x.p > 1 ? { p: String(x.p) } : {}) } as Record<string, string>; };
   const back = `/seo/sheet?${new URLSearchParams(at({ p: page }))}`, checking = view === "check";
-  const count = (v: string) => v === "all" ? w.keywords.length : v === "check" ? due.size : v === "ready" ? w.keywords.filter(isReady).length : w.keywords.filter((k) => k.verdict === (v === "kept" ? "keep" : "exclude")).length;
+  const count = (v: string) => v === "all" ? heads.length : v === "check" ? due.size : v === "ready" ? heads.filter(isReady).length : heads.filter((k) => k.verdict === (v === "kept" ? "keep" : "exclude")).length;
   return <>
     <StepHeader c={c} states={states} k="filter" back={back}
       note={checking ? "Open Google (the arrow), look at the top 10 and say what it shows." : undefined}
       extra={checking ? "Only High and Medium keywords the Hub has no Google results for. Commercial pages → keep; articles or directories → informational; a different meaning → exclude. Claude in Chrome can tag them through the connector."
         : view === "ready" ? "These need no look at Google: the profile, stored live results, a page-one position or a low priority already gives a suggestion. Read them, change what is wrong, then accept." : undefined}
-      actions={<><a href={`/api/seo/sop-export${q(c, { tab: view === "excluded" ? "excluded" : view === "kept" ? "buyer" : "seed" })}`} className="btn btn-sm" download>Export CSV</a>
+      actions={<><form action={A.checkFit}><Hidden c={c} back={back} /><SubmitButton className="btn btn-sm" pendingText="AI is reading…" blockedReason={fitRunning(ai) ? "The AI is already checking this sheet." : unread ? undefined : "Every keyword is checked against the current profile."}>{unread ? `Check ${num(unread)} with AI` : "Checked by AI"}</SubmitButton></form><a href={`/api/seo/sop-export${q(c, { tab: view === "excluded" ? "excluded" : view === "kept" ? "buyer" : "seed" })}`} className="btn btn-sm" download>Export CSV</a>
         <MoreMenu label="More actions" className="kw-actions">
           <form action={A.acceptAll}><Hidden c={c} back={back} /><SubmitButton className="" pendingText="Accepting…">Accept all suggestions</SubmitButton></form>
+          {(Object.entries(CLEAR_LABEL) as [string, string][]).map(([k, l]) => <form key={k} action={A.clearSheet} className="kw-danger"><Hidden c={c} back={back} /><input type="hidden" name="scope" value={k} /><SubmitButton className="" permission="delete_content" pendingText="Clearing…" confirm={`Clear ${l} from ${c.name}'s sheet? You can undo the last clear from this menu.`}>Clear {l}</SubmitButton></form>)}
+          {cleared && <form action={A.undoClear}><Hidden c={c} back={back} /><SubmitButton className="" permission="delete_content" pendingText="Putting back…">Undo the last clear<span>{num(cleared.count)} keywords</span></SubmitButton></form>}
           <form action={A.untrackNoVolume} className="kw-danger"><Hidden c={c} back={back} /><SubmitButton className="" pendingText="Removing…" confirm="Remove keywords nobody searches from Rankings? Their saved positions are deleted for good. Excluded keywords are already off and keep theirs.">Untrack zero-volume keywords<span>Deletes their saved positions. This can&apos;t be undone.</span></SubmitButton></form>
         </MoreMenu></>} />
     <Flash sp={sp} />
@@ -267,7 +280,7 @@ export async function SopSheet({ searchParams }: { searchParams: SP }) {
               <th key={k} className={k === "volume" || k === "position" ? "kw-num" : undefined} aria-sort={sort.key === k ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}>
                 <Link href={`/seo/sheet${q(c, at({ sort: nextSort(sort, k) }))}`} scroll={false}>{SHEET_SORTS[k]}<span aria-hidden="true">{sort.key === k ? (sort.dir === "asc" ? "↑" : "↓") : "↕"}</span></Link></th>)}
           </tr></thead>
-          <tbody>{shown.map((k) => <SheetRow key={`${k.id}|${savedAs(k)}`} c={c} k={k} svc={svcName.get(k.serviceId ?? "") ?? ""} hint={k.verdict === "pending" ? suggestionFor(k, ctx, w.live) : null} live={w.live.get(k.keyword)} due={due.has(k.id)} checking={checking} />)}</tbody>
+          <tbody>{shown.map((k) => <SheetRow key={`${k.id}|${savedAs(k)}`} c={c} k={k} others={othersOf.get(k.id)!} svc={svcName.get(k.serviceId ?? "") ?? ""} hint={k.verdict === "pending" ? suggestionFor(k, ctx, w.live) : null} live={w.live.get(k.keyword)} due={due.has(k.id)} checking={checking} />)}</tbody>
         </table>
         <div className="mt-3 flex items-center gap-3 text-sm">
           {page > 1 && <Link href={`/seo/sheet${q(c, at({ p: page - 1 }))}`} className="link">← Previous</Link>}
@@ -281,12 +294,13 @@ export async function SopSheet({ searchParams }: { searchParams: SP }) {
 const known = (labels: Record<string, string>, v: string | null) => (v && Object.hasOwn(labels, v) ? v : ""); // a value no list offers shows as empty, so it is not an edit
 const savedAs = (k: SeoKeyword) => [k.verdict, known(EXCLUDE_REASON_LABEL, k.excludeReason), known(PRIORITY_LABEL, k.priority), known(SERP_SHOWS_LABEL, k.serpShows), k.intent].join("|");
 /** One keyword: a table row on a computer, a small card on a phone. Everything that isn't needed to decide sits under "Details". */
-function SheetRow({ c, k, svc, hint, live, due, checking }: { c: Client; k: SeoKeyword & { page: string }; svc: string; hint: ReturnType<typeof suggestionFor> | null; live?: LiveEvidence; due: boolean; checking: boolean }) {
+function SheetRow({ c, k, others, svc, hint, live, due, checking }: { c: Client; k: SeoKeyword & { page: string }; others: SeoKeyword[]; svc: string; hint: ReturnType<typeof suggestionFor> | null; live?: LiveEvidence; due: boolean; checking: boolean }) {
   const google = <><select name={`s_${k.id}`} data-row={k.id} defaultValue={k.serpShows ?? ""} className={sel} aria-label={`What Google shows for ${k.keyword}`}>{opts(SERP_SHOWS_LABEL, "Not checked")}</select>
     {!k.serpShows && live?.shows && live.showsDate && <span className="kw-sub">Live {niceDay(live.showsDate)}: {SERP_SHOWS_LABEL[live.shows]}</span>}</>;
   return <tr data-kw={k.id} className={k.verdict === "exclude" ? "is-excluded" : undefined}>
     <td className="kw-tick"><input type="checkbox" name="ids" value={k.id} aria-label={`Tick ${k.keyword}`} /><input type="hidden" name="row" value={k.id} /><input type="hidden" name={`o_${k.id}`} value={savedAs(k)} /></td>
     <td className="kw-word"><a href={googleSearchUrl(k.keyword)} target="_blank" rel="noreferrer" title="Open Google in a new tab">{k.keyword} <OutArrow /></a>
+      {others.length > 0 && <span className="kw-sub" title={others.map((o) => o.keyword).join("\n")}>Same search: {others.slice(0, 3).map((o) => o.keyword).join(", ")}{others.length > 3 ? ` and ${others.length - 3} more` : ""}</span>}
       {hint && <span className="kw-hint"><Badge tone={hint.verdict === "keep" ? "green" : hint.verdict === "exclude" ? "red" : "amber"}>{VERDICT_LABEL[hint.verdict]}{hint.priority ? ` · ${PRIORITY_LABEL[hint.priority]}` : ""}</Badge> {hint.why}</span>}
       {!hint && due && <span className="kw-hint is-warn">Kept without a look at Google</span>}
       <details className="kw-more"><summary>Details</summary><dl>

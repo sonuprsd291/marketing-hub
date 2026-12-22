@@ -4,7 +4,7 @@
  * profile needs a person's check before page briefs. Pure (no server imports) so scripts/test-seo-profile-rules.mjs can import it.
  */
 import { PROFILE_FIELDS, type BusinessProfile } from "./business-profile";
-import { isRealKeyword, normKw, type ExcludeReason } from "./seo-sop-keywords";
+import { PLACES, isRealKeyword, normKw, type ExcludeReason } from "./seo-sop-keywords";
 
 // ─── Terms from the profile ─────────────────────────────
 const singular = (w: string) => (w.length > 4 && /(x|ch|sh|ss)es$/.test(w) ? w.slice(0, -2) : w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w);
@@ -24,7 +24,11 @@ function termsIn(text: string): string[] {
     const part = raw.replace(/\b(?:unless|until|except|without|because|when|if)\b.*$/i, "").replace(/[“”"'‘]/g, (m) => (m === "'" ? m : "")).trim();
     if (NAMING.test(part)) continue;
     let prefix: string[] = [];
-    for (const piece of part.split(/\s*\/\s*|\s+(?:or|and|nor)\s+/i)) {
+    const pieces = part.split(/\s*\/\s*|\s+(?:or|and|nor)\s+/i);
+    // "bottle or carton manufacturers" means bottle manufacturers, not every bottle.
+    const role = /\s(manufacturers?|makers?|manufacturing|making|factory|factories|suppliers?|dealers?|traders?|recycling|printing|machines?)$/i.exec(pieces[pieces.length - 1])?.[1];
+    for (const [i, raw] of pieces.entries()) {
+      const piece = role && i < pieces.length - 1 && !new RegExp(`\\b${role}$`, "i").test(raw.trim()) ? `${raw.trim()} ${role}` : raw;
       let t = piece.trim(), before = "";
       while (t !== before) { before = t; t = t.replace(LEAD, "").replace(TAIL, "").trim(); }
       let w = wordsOf(t);
@@ -67,23 +71,47 @@ export function competitorBrands(p: BusinessProfile | null | undefined): string[
 export type ProfileBlock = { reason: Extract<ExcludeReason, "not_sold" | "avoid_list" | "competitor">; why: string };
 export type FilterInput = { name: string; website?: string | null; profile: BusinessProfile | null | undefined; services: string[] };
 
+/** Other words searchers use for a word on the never-sell list. One way only: "coffee maker" is not a coffee manufacturer. */
+const ALSO: Record<string, string[]> = { manufacturer: ["maker", "manufacturing", "manufacture", "factory", "producer", "making"], manufacturing: ["maker", "manufacturer", "manufacture", "factory", "producer", "making"], empty: ["blank", "khali", "unfilled"], wholesale: ["wholesaler"], wholesaler: ["wholesale"] };
+/** Words that mean the same before or after the product: "empty bottle", "bottle empty". */
+const ANY_ORDER = /^(empty|blank|used|raw|loose|wholesale|manufacturer|manufacturing)$/;
+const isWord = (x: string, w: string) => x === w || !!ALSO[w]?.includes(x);
 /** The term's words in order, with at most two words between them; "plastic free" and "non plastic" are not "plastic". */
 function hasTerm(kw: string[], term: string[]): boolean {
+  if (inOrder(kw, term)) return true;
+  return term.length === 2 && term.some((w) => ANY_ORDER.test(w)) && inOrder(kw, [term[1], term[0]]);
+}
+function inOrder(kw: string[], term: string[]): boolean {
   for (let start = 0; start < kw.length; start++) {
-    if (kw[start] !== term[0]) continue;
+    if (!isWord(kw[start], term[0])) continue;
     let at = start, ok = true;
-    for (const w of term.slice(1)) { const next = kw.findIndex((x, i) => i > at && i <= at + 3 && x === w); if (next < 0) { ok = false; break; } at = next; }
+    for (const w of term.slice(1)) { const next = kw.findIndex((x, i) => i > at && i <= at + 3 && isWord(x, w)); if (next < 0) { ok = false; break; } at = next; }
     const negated = /^(non|no|not|without|zero)$/.test(kw[start - 1] ?? "") || (kw[at + 1] === "free" && term.at(-1) !== "free") || (term.length > 1 && kw[start + 1] === "free" && term[1] !== "free");
     if (ok && !negated) return true;
   }
   return false;
 }
 
+const offerLines = (f: Pick<FilterInput, "profile" | "services">) => [...f.services, ...(f.profile?.offerings ?? "").split("\n").filter((l) => !/\b(never|no|not|don'?t)\b/i.test(l))];
+/** The terms the filter works with, and those left out because the client also lists them as sold (a contradiction for a person). */
+export function readAvoid(f: Pick<FilterInput, "profile" | "services">) {
+  const offers = offerLines(f).map(wordsOf), all = avoidTerms(f.profile).map((t) => ({ ...t, words: t.term.split(" ") }));
+  const sold = (t: { words: string[] }) => offers.some((o) => hasTerm(o, t.words));
+  return { active: all.filter((t) => !sold(t)), alsoSold: all.filter(sold).map((t) => t.term) };
+}
+
+const PLAIN_WORDS = new Set("price cost rate quote buy order online shop store near me nearby best top in for of the a an and with to from by on at is are how what which where why who can do does i my wholesale bulk supplier manufacturer company provider dealer distributor distributorship dealership agency franchise trader vendor exporter service brand list custom customized customised personalized personalised branded private label small large big mini new cheap affordable premium quality delivery today hai ka ki ke kya kaise size type use benefit design wanted become opportunity business".split(" "));
+/** Whether every word is something the client offers, an area or a plain search word. "plastic water bottle" is not, for a client selling paper bottles. */
+export function offerMatch(f: FilterInput & { areas: string[]; segments: string[]; alternatives: string[] }): (keyword: string) => boolean {
+  const names = new Set(f.services.flatMap(wordsOf)), other = new Set(f.alternatives.flatMap(wordsOf)), offers = new Set(offerLines(f).flatMap(wordsOf).filter((w) => !PLAIN_WORDS.has(w)));
+  const known = new Set([...offers, ...wordsOf(f.profile?.keywords ?? "")].filter((w) => names.has(w) || !other.has(w)));
+  for (const w of [...f.areas, ...f.segments, ...PLACES, f.name].flatMap(wordsOf)) known.add(w);
+  return (keyword) => { const kw = wordsOf(keyword); return kw.some((w) => offers.has(w)) && kw.every((w) => known.has(w) || PLAIN_WORDS.has(w) || !isRealKeyword(w)); };
+}
+
 /** Why the client's profile rules a keyword out, or null. Built once per client, then asked per keyword. */
 export function profileFilter(f: FilterInput): (keyword: string) => ProfileBlock | null {
-  const offers = [...f.services, ...(f.profile?.offerings ?? "").split("\n").filter((l) => !/\b(never|no|not|don'?t)\b/i.test(l))].map(wordsOf);
-  // Something the client also lists as sold is a contradiction for a person, not for the filter.
-  const avoid = avoidTerms(f.profile).map((t) => ({ ...t, words: t.term.split(" ") })).filter((t) => !offers.some((o) => hasTerm(o, t.words)));
+  const avoid = readAvoid(f).active;
   const own = new Set(wordsOf([f.profile?.offerings, f.profile?.keywords, ...f.services].filter(Boolean).join(" ")));
   const mine = [plain(f.name).replace(/ /g, ""), (f.website ?? "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split(".")[0].replace(/-/g, "")].filter((x) => x.length >= 3);
   const brands = competitorBrands(f.profile).filter((b) => !mine.includes(b.replace(/ /g, "")));

@@ -7,15 +7,15 @@ import { SEED_GROUPS, isList, isRealKeyword, normKw, seedKeywords, splitLines, t
 /** Keyword Planner takes at most 20 seeds in one request. */
 export const SEEDS_PER_REQUEST = 20;
 /** Requests per run: Google allows about one a second, and the page has to answer. */
-export const MAX_SEED_REQUESTS = 12;
+export const MAX_SEED_REQUESTS = 40;
 export const MAX_OWN_SEEDS = 40;
 /** Keywords one run adds to the sheet. */
 export const MAX_PLANNER_KEYWORDS = 400;
 
-/** One service's seeds for a request: the groups take turns, so a long list of areas can't push the others out. */
-export function requestSeeds(seeds: Seed[], max = SEEDS_PER_REQUEST): string[] {
+/** One service's seeds, all of them: the groups take turns, so the first request holds a mix and the rest follow. */
+export function requestSeeds(seeds: Seed[]): string[] {
   const groups = SEED_GROUPS.map((g) => seeds.filter((s) => s.group === g).map((s) => s.keyword)), out: string[] = [];
-  for (let i = 0; out.length < max && groups.some((g) => i < g.length); i++) for (const g of groups) if (i < g.length && out.length < max) out.push(g[i]);
+  for (let i = 0; groups.some((g) => i < g.length); i++) for (const g of groups) if (i < g.length) out.push(g[i]);
   return out;
 }
 
@@ -27,12 +27,13 @@ export function ownSeeds(raw: string | null | undefined): { seeds: string[]; ski
 }
 
 export type SeedBatch = { label: string; serviceId: string | null; seeds: string[] };
-/** The requests of one run: the team's own seeds first, then one per service. `left` names services that didn't fit. */
+/** The requests of one run: the team's own seeds first, then every service, then the rest of long services (many areas). `left` names services that didn't fit completely. */
 export function seedBatches(services: (ServiceInput & { id: string })[], own: string[]): { batches: SeedBatch[]; left: string[] } {
   const all: SeedBatch[] = [];
   for (let i = 0; i < own.length; i += SEEDS_PER_REQUEST) all.push({ label: "Your own seeds", serviceId: null, seeds: own.slice(i, i + SEEDS_PER_REQUEST) });
-  for (const s of services) { const seeds = requestSeeds(seedKeywords(s)); if (seeds.length) all.push({ label: s.name, serviceId: s.id, seeds }); }
-  return { batches: all.slice(0, MAX_SEED_REQUESTS), left: all.slice(MAX_SEED_REQUESTS).map((b) => b.label) };
+  const lists = services.map((s) => ({ s, seeds: requestSeeds(seedKeywords(s)) }));
+  for (let i = 0; lists.some((l) => i < l.seeds.length); i += SEEDS_PER_REQUEST) for (const { s, seeds } of lists) if (i < seeds.length) all.push({ label: s.name, serviceId: s.id, seeds: seeds.slice(i, i + SEEDS_PER_REQUEST) });
+  return { batches: all.slice(0, MAX_SEED_REQUESTS), left: [...new Set(all.slice(MAX_SEED_REQUESTS).map((b) => b.label))] };
 }
 
 /** Keywords for the sheet: only ones people search, most searched first, with the requests taking turns so one big topic can't crowd out a small one. */
