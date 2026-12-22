@@ -6,9 +6,10 @@ import "server-only";
  */
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
-import { profileFilter, profileKey, reviewState, type ProfileBlock, type ProfileReview } from "./seo-profile-rules";
+import { fitKey } from "./seo-fit-rules";
+import { profileFilter, readAvoid, offerMatch, competitorBrands, profileKey, reviewState, type ProfileBlock, type ProfileReview } from "./seo-profile-rules";
 import {
-  db, serpResults, seoServices, seoKeywords, seoPages, seoHiddenQueries, seoOpenFacts, aiVisibilityChecks, seoWorkflow, seoChanges,
+  db, serpResults, seoServices, seoKeywords, seoKeywordBackups, seoPages, seoHiddenQueries, seoOpenFacts, aiVisibilityChecks, seoWorkflow, seoChanges,
   keywordResearch, rankKeywords, gscFacts, indexStatus,
   type Client, type SeoKeyword, type SeoPage, type SeoService, type SeoHiddenQuery,
 } from "./db";
@@ -20,7 +21,7 @@ import { addKeywords, setKeywordTarget, removeKeywords } from "./rank-tracker";
 import { proposeChange } from "./onpage/changes";
 import { daysAgo } from "./dates";
 import {
-  seedKeywords, sopIntent, suggestVerdict, clusterKeywords, decideAction, cannibalisation, rankGroupName, workOrderKey, pageTypeFor, splitList, splitLines, factLines, isList, isRealKeyword, emptySeed, normKw, shouldUntrack,
+  seedKeywords, sopIntent, suggestVerdict, clusterKeywords, decideAction, cannibalisation, rankGroupName, workOrderKey, pageTypeFor, splitList, splitLines, factLines, isList, isRealKeyword, emptySeed, normKw, shouldUntrack, groupVariants, SERVICE_KIND_LABEL,
   type SopIntent, type PageType, type PageAction, type Verdict, type ExcludeReason, type Priority, type SerpShows, type SeedGroup, type KeywordSource, type VerdictSuggestion,
 } from "./seo-sop-keywords";
 import { sopQuestions, autocompletePrompts, parseAutocomplete, isQuestionText, asQuestion, queryType, typeCoverage, pageFacts, onPageChecks, richContentChecks, wordingHits, profileWords, qualityChecklist, answeredOnPage, type QuerySource, type Placement, type Check } from "./seo-sop-content";
@@ -49,9 +50,10 @@ export async function workflowRow(clientId: string) {
   const [made] = await db.insert(seoWorkflow).values({ clientId }).onConflictDoNothing().returning();
   return made ?? (await db.query.seoWorkflow.findFirst({ where: eq(seoWorkflow.clientId, clientId) }))!;
 }
-async function saveAudit(clientId: string, key: string, value: unknown) {
-  const w = await workflowRow(clientId);
-  await db.update(seoWorkflow).set({ audits: { ...w.audits, [key]: value }, updatedAt: now() }).where(eq(seoWorkflow.clientId, clientId));
+export async function saveAudit(clientId: string, key: string, value: unknown) {
+  await workflowRow(clientId);
+  // Merged in the database, so two jobs saving at once keep both results.
+  await db.update(seoWorkflow).set({ audits: sql`${seoWorkflow.audits} || ${JSON.stringify({ [key]: value })}::jsonb`, updatedAt: now() }).where(eq(seoWorkflow.clientId, clientId));
 }
 export async function setTick(clientId: string, key: string, on: boolean, by: string) {
   const w = await workflowRow(clientId);
@@ -63,13 +65,13 @@ export async function setTick(clientId: string, key: string, on: boolean, by: st
 // ─── Step 1: services and keywords ──────────────────────
 export const listServices = (clientId: string) => db.select().from(seoServices).where(eq(seoServices.clientId, clientId)).orderBy(asc(seoServices.sort), asc(seoServices.createdAt));
 
-export type ServiceForm = { name: string; segments: string; problems: string; alternatives: string; areas: string; pillarUrl: string };
+export type ServiceForm = { /** Left out = unchanged. */ kind?: string; name: string; segments: string; problems: string; alternatives: string; areas: string; pillarUrl: string };
 export async function saveService(clientId: string, f: ServiceForm, id?: string | null) {
   const name = f.name.replace(/\s+/g, " ").trim().slice(0, 120);
   if (!name) throw new Error("Give the service a name.");
   if (isList(name)) throw new Error("Give the service one short name buyers would type, such as “carton water”, without commas. Add sizes and types as separate services only if each has its own page.");
   const pillar = f.pillarUrl.trim() ? new URL(f.pillarUrl.trim()).toString() : null;
-  const values = { name, segments: splitLines(f.segments, 20), problems: splitLines(f.problems, 20), alternatives: splitLines(f.alternatives, 10), areas: splitList(f.areas, 20), pillarUrl: pillar };
+  const values = { name, segments: splitLines(f.segments, 20), problems: splitLines(f.problems, 20), alternatives: splitLines(f.alternatives, 10), areas: splitList(f.areas, 100), pillarUrl: pillar, ...(f.kind && f.kind in SERVICE_KIND_LABEL ? { kind: f.kind } : {}) };
   if (id) { await db.update(seoServices).set(values).where(and(eq(seoServices.id, id), eq(seoServices.clientId, clientId))); return id; }
   const n = (await listServices(clientId)).length;
   const [row] = await db.insert(seoServices).values({ clientId, ...values, sort: n }).returning();
@@ -82,7 +84,7 @@ export async function servicesFromProfile(c: Client) {
   const existing = new Set((await listServices(c.id)).map((s) => normKw(s.name)));
   const lines = splitLines(c.businessProfile?.offerings, 12).filter((l) => !isList(l) && isRealKeyword(l) && l.split(" ").length <= 8 && !existing.has(normKw(l)));
   const segments = splitLines(c.businessProfile?.audience, 8).filter((s) => !isList(s) && s.split(" ").length <= 5).join("\n");
-  const areas = splitList(c.businessProfile?.markets, 8).filter((s) => s.split(" ").length <= 4).join("\n");
+  const areas = splitList(c.businessProfile?.markets, 60).filter((s) => s.split(" ").length <= 4).join("\n");
   for (const l of lines) await saveService(c.id, { name: l, segments, problems: "", alternatives: "", areas, pillarUrl: "" });
   return lines.length;
 }
@@ -90,7 +92,10 @@ export async function servicesFromProfile(c: Client) {
 type NewKw = { keyword: string; source: KeywordSource; group?: SeedGroup; serviceId?: string | null; searches?: number | null };
 /** Marks an exclusion the Hub made itself, so it can be lifted when the reason goes away. A person's own verdicts never carry it. */
 const AUTO = "Auto: ", AUTO_EMPTY = `${AUTO}no search volume and no Search Console impressions.`;
-const blockOf = (c: Client, services: Pick<SeoService, "name">[]) => profileFilter({ name: c.name, website: c.website, profile: c.businessProfile, services: services.map((s) => s.name) });
+const filterInput = (c: Client, services: Pick<SeoService, "name">[]) => ({ name: c.name, website: c.website, profile: c.businessProfile, services: services.map((s) => s.name) });
+const blockOf = (c: Client, services: Pick<SeoService, "name">[]) => profileFilter(filterInput(c, services));
+/** What the profile filter works with, shown to the team so an empty or unclear list is noticed. */
+export const profileTerms = (c: Client, services: Pick<SeoService, "name">[]) => ({ ...readAvoid(filterInput(c, services)), brands: competitorBrands(c.businessProfile) });
 const blocked = (b: ProfileBlock) => ({ verdict: "exclude" as const, excludeReason: b.reason, priority: null, note: AUTO + b.why });
 export type Added = { added: number; excluded: number; skipped: string[] };
 /** Adds keywords to the sheet (or adds a source to ones already there). New ones the client profile rules out go straight to Excluded, with the reason. */
@@ -143,8 +148,8 @@ export async function applyProfile(c: Client) {
 }
 /** Kept keywords the profile now rules out. Shown to a person, never changed. */
 export function profileClashes(c: Client, w: Pick<Workbook, "services" | "keywords">) {
-  const block = blockOf(c, w.services);
-  return w.keywords.filter((k) => k.verdict === "keep").flatMap((k) => { const b = block(k.keyword); return b ? [{ keyword: k.keyword, why: b.why }] : []; });
+  const block = blockOf(c, w.services), key = fitKey(c.businessProfile, w.services);
+  return w.keywords.filter((k) => k.verdict === "keep").flatMap((k) => { const b = block(k.keyword), ai = k.aiCheck?.key === key && k.aiCheck.fit === "no" ? `AI: ${k.aiCheck.why || "doesn't fit the profile"}.` : null; return b || ai ? [{ keyword: k.keyword, why: b?.why ?? ai! }] : []; });
 }
 function chunk<T>(xs: T[], n: number): T[][] { const out: T[][] = []; for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n)); return out; }
 
@@ -222,6 +227,7 @@ export async function refreshKeywordData(c: Client) {
   const brands = [c.name, ...(c.brandSearch?.terms ?? [])];
   // Without any Search Console data "no impressions" is unknown, so nothing is dropped.
   const hasGsc = Boolean((await db.select({ d: gscFacts.date }).from(gscFacts).where(and(eq(gscFacts.clientId, c.id), gte(gscFacts.date, daysAgo(90)))).limit(1)).length);
+  const key = fitKey(c.businessProfile, await listServices(c.id));
   let updated = 0, dropped = 0;
   for (const r of rows) {
     const vol = v.volumes.get(r.keyword), g = gsc.get(r.keyword);
@@ -229,7 +235,7 @@ export async function refreshKeywordData(c: Client) {
       searches: vol ? vol.searches : r.searches, volumeKnown: r.volumeKnown || Boolean(vol),
       difficulty: vol?.competitionIndex ?? r.difficulty, cpc: vol ? vol.highBid ?? vol.lowBid ?? null : r.cpc,
       impressions: g?.impressions ?? 0, clicks: g?.clicks ?? 0, position: g?.position ?? null, gscPage: g?.page ?? null,
-      intent: r.verdict === "pending" && !r.serpShows ? sopIntent(r.keyword, brands) : r.intent, updatedAt: now(),
+      intent: r.verdict === "pending" && !r.serpShows ? (r.aiCheck?.key === key && r.aiCheck.intent) || sopIntent(r.keyword, brands) : r.intent, updatedAt: now(),
     };
     const after = { ...r, searches: set.searches ?? null, volumeKnown: set.volumeKnown!, impressions: set.impressions! };
     if (hasGsc && emptySeed(after)) { Object.assign(set, { verdict: "exclude", excludeReason: "no_volume", priority: null, note: AUTO_EMPTY }); dropped++; }
@@ -260,16 +266,17 @@ async function gscTotals(clientId: string, keywords: string[]) {
 
 // ─── Step 2: verdicts ───────────────────────────────────
 export function verdictContext(c: Client, services: SeoService[]) {
-  const p = c.businessProfile ?? {};
+  const p = c.businessProfile ?? {}, areas = [...splitList(p.markets, 60), ...services.flatMap((s) => s.areas)];
   return {
-    block: blockOf(c, services),
-    areas: [...splitList(p.markets, 30), ...services.flatMap((s) => s.areas)],
+    block: blockOf(c, services), fitKey: fitKey(c.businessProfile, services),
+    matches: services.length || p.offerings ? offerMatch({ ...filterInput(c, services), areas, segments: services.flatMap((s) => s.segments), alternatives: services.flatMap((s) => s.alternatives) }) : undefined,
+    areas,
     proof: [p.compliance, p.keyFacts, p.differentiators].filter(Boolean).join("\n"),
   };
 }
 export function suggestionFor(k: SeoKeyword, ctx: ReturnType<typeof verdictContext>, live: LiveMap): VerdictSuggestion {
   const l = live.get(k.keyword);
-  return suggestVerdict({ keyword: k.keyword, searches: k.searches, volumeKnown: k.volumeKnown, impressions: k.impressions, serpShows: (k.serpShows as SerpShows | null) ?? null, intent: k.intent as SopIntent, priority: k.priority as Priority | null, live: l?.shows && l.showsDate ? { shows: l.shows, date: day(l.showsDate) } : null, pageOne: pageOne(k, l) }, ctx);
+  return suggestVerdict({ keyword: k.keyword, searches: k.searches, volumeKnown: k.volumeKnown, impressions: k.impressions, serpShows: (k.serpShows as SerpShows | null) ?? null, intent: k.intent as SopIntent, priority: k.priority as Priority | null, live: l?.shows && l.showsDate ? { shows: l.shows, date: day(l.showsDate) } : null, pageOne: pageOne(k, l), fit: k.aiCheck?.key === ctx.fitKey ? k.aiCheck : null }, ctx);
 }
 export type LiveMap = Map<string, LiveEvidence>;
 /** Live results the Hub already stored for this client's tracked keywords. Reads the database only: no new checks, no cost. */
@@ -306,20 +313,62 @@ export async function setKeywords(clientId: string, ids: string[], p: VerdictPat
   const rows = await db.update(seoKeywords).set({ ...set, ...note }).where(and(eq(seoKeywords.clientId, clientId), inArray(seoKeywords.id, ids))).returning({ id: seoKeywords.id });
   return rows.length;
 }
+/** Every ticked keyword with its near-duplicates (same words, verdict and page), as the sheet shows them. */
+export async function withVariants(clientId: string, ids: string[]): Promise<Map<string, string[]>> {
+  const rows = await db.select().from(seoKeywords).where(eq(seoKeywords.clientId, clientId)), out = new Map<string, string[]>(), want = new Set(ids);
+  for (const { head, others } of groupVariants(rows)) { const all = [head.id, ...others.map((o) => o.id)]; for (const id of all) if (want.has(id)) out.set(id, all); }
+  return out;
+}
 /** Applies the Hub's suggestion to keywords still to decide (or the ticked ones). Exclusions keep their reason. */
 export async function acceptSuggestions(c: Client, ids?: string[]) {
   const [services, live] = await Promise.all([listServices(c.id), liveEvidence(c.id)]), ctx = verdictContext(c, services);
-  const rows = await db.select().from(seoKeywords).where(and(eq(seoKeywords.clientId, c.id), ids?.length ? inArray(seoKeywords.id, ids) : eq(seoKeywords.verdict, "pending")));
+  const all = await db.select().from(seoKeywords).where(eq(seoKeywords.clientId, c.id)), want = ids?.length ? new Set(ids) : null;
+  // Near-duplicates are decided once, on the most searched one.
+  const groups = groupVariants(all).filter((g) => want ? [g.head, ...g.others].some((k) => want.has(k.id)) : g.head.verdict === "pending");
   let n = 0;
-  for (const k of rows) {
+  for (const { head: k, others } of groups) {
     const s = suggestionFor(k, ctx, live), l = live.get(k.keyword);
     if (s.verdict === "pending") continue;
     // The stored results the suggestion used are kept as the tag, with the day they were read.
     const tag = !k.serpShows && l?.shows && l.showsDate ? { serpShows: l.shows, serpSeen: new Date(`${l.showsDate}T00:00:00Z`) } : {};
-    await setKeywords(c.id, [k.id], { verdict: s.verdict, reason: s.reason, priority: s.priority, note: k.note ?? s.why, ...tag });
-    n++;
+    n += await setKeywords(c.id, [k.id, ...others.map((o) => o.id)], { verdict: s.verdict, reason: s.reason, priority: s.priority, note: k.note ?? s.why, ...tag });
   }
   return n;
+}
+export type ClearScope = "undecided" | "excluded" | "all";
+export const CLEAR_LABEL: Record<ClearScope, string> = { undecided: "undecided keywords", excluded: "excluded keywords", all: "every keyword" };
+const inScope = (k: Pick<SeoKeyword, "verdict">, s: ClearScope) => s === "all" || k.verdict === (s === "excluded" ? "exclude" : "pending");
+export async function clearCount(clientId: string, scope: ClearScope) {
+  return (await db.select({ verdict: seoKeywords.verdict }).from(seoKeywords).where(eq(seoKeywords.clientId, clientId))).filter((k) => inScope(k, scope)).length;
+}
+const KEEP_CLEARS = 3;
+/** Empties the sheet (or part of it) and keeps a copy, so the clear can be undone. Pages, rank tracking and the website are untouched. */
+export async function clearSheet(clientId: string, scope: ClearScope, by: string) {
+  return db.transaction(async (tx) => {
+    const rows = (await tx.select().from(seoKeywords).where(eq(seoKeywords.clientId, clientId))).filter((k) => inScope(k, scope));
+    if (!rows.length) return 0;
+    await tx.insert(seoKeywordBackups).values({ clientId, clearedBy: by.slice(0, 60), rows: rows as unknown as Record<string, unknown>[], count: rows.length });
+    for (const part of chunk(rows.map((r) => r.id), 500)) await tx.delete(seoKeywords).where(and(eq(seoKeywords.clientId, clientId), inArray(seoKeywords.id, part)));
+    const old = await tx.select({ id: seoKeywordBackups.id }).from(seoKeywordBackups).where(eq(seoKeywordBackups.clientId, clientId)).orderBy(desc(seoKeywordBackups.createdAt)).offset(KEEP_CLEARS);
+    if (old.length) await tx.delete(seoKeywordBackups).where(inArray(seoKeywordBackups.id, old.map((o) => o.id)));
+    return rows.length;
+  });
+}
+export const lastClear = async (clientId: string) => (await db.select({ id: seoKeywordBackups.id, count: seoKeywordBackups.count, by: seoKeywordBackups.clearedBy, at: seoKeywordBackups.createdAt }).from(seoKeywordBackups).where(eq(seoKeywordBackups.clientId, clientId)).orderBy(desc(seoKeywordBackups.createdAt)).limit(1))[0] ?? null;
+/** Puts the last cleared keywords back. Ones added again since then keep their new row. */
+export async function undoClear(clientId: string) {
+  const last = await lastClear(clientId);
+  if (!last) throw new Error("Nothing to put back: no keywords were cleared.");
+  return db.transaction(async (tx) => {
+    const [b] = await tx.select().from(seoKeywordBackups).where(eq(seoKeywordBackups.id, last.id));
+    const has = async (t: typeof seoPages | typeof seoServices) => new Set((await tx.select({ id: t.id }).from(t).where(eq(t.clientId, clientId))).map((r) => r.id));
+    const pages = await has(seoPages), services = await has(seoServices), date = (v: unknown) => (v ? new Date(String(v)) : null);
+    const rows = b.rows.map((r) => { const k = r as unknown as SeoKeyword, onPage = k.pageId && pages.has(k.pageId); return { ...k, clientId, pageId: onPage ? k.pageId : null, role: onPage ? k.role : null, serviceId: k.serviceId && services.has(k.serviceId) ? k.serviceId : null, serpCheckedAt: date(k.serpCheckedAt), createdAt: date(k.createdAt)!, updatedAt: now() }; });
+    let n = 0;
+    for (const part of chunk(rows, 200)) n += (await tx.insert(seoKeywords).values(part).onConflictDoNothing().returning({ id: seoKeywords.id })).length;
+    await tx.delete(seoKeywordBackups).where(eq(seoKeywordBackups.id, b.id));
+    return n;
+  });
 }
 export const deleteKeywords = (clientId: string, ids: string[]) => ids.length ? db.delete(seoKeywords).where(and(eq(seoKeywords.clientId, clientId), inArray(seoKeywords.id, ids))) : Promise.resolve();
 
@@ -508,7 +557,7 @@ export async function sopFacts(c: Client, w: Workbook): Promise<SopFacts> {
   const { services, keywords: ks, pages, queries, wf, tracked, aiChecks, changes } = w;
   const a = wf.audits as Record<string, Record<string, unknown> | undefined>;
   const kept = ks.filter((k) => k.verdict === "keep");
-  const ctx = verdictContext(c, services), google = ks.map((k) => googleCheckOf(k, ctx, w.live));
+  const ctx = verdictContext(c, services), google = groupVariants(ks).map((g) => googleCheckOf(g.head, ctx, w.live));
   const trackedSet = new Set(tracked.map((t) => t.keyword));
   const mappedUrls = pages.filter((p) => p.url).map((p) => p.url!);
   const idx = mappedUrls.length ? await db.select().from(indexStatus).where(and(eq(indexStatus.clientId, c.id), inArray(indexStatus.url, mappedUrls))) : [];

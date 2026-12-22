@@ -101,18 +101,23 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function plannerIdeas(c: Client, batches: SeedBatch[], userId: string | null) {
   const { cfg, account } = await researchSources(c);
   if (!account) throw new Error("Google Keyword Planner isn't set up. Add the agency's Google Ads account in Settings → Connections → Keyword data, or link the client's own in Client setup.");
-  const language = LANGUAGES[cfg.languageCode]?.googleId ?? 1000, lists: { serviceId: string | null; ideas: Idea[] }[] = [], failed: string[] = [];
+  const language = LANGUAGES[cfg.languageCode]?.googleId ?? 1000, lists: { i: number; serviceId: string | null; ideas: Idea[] }[] = [], failed: string[] = [];
   const ask = (b: SeedBatch) => googleKeywordIdeas(account, plannerSeed({ seeds: b.seeds, url: null }), cfg.locationCode, language);
-  for (const [i, b] of batches.entries()) {
-    if (i) await pause(1100);
+  let refused = false;
+  const one = async (b: SeedBatch, i: number) => {
+    // One request starts every 1.1 seconds; a slow answer doesn't hold up the next.
+    await pause(i * 1100);
+    if (refused) return;
     try {
       const r = await ask(b).catch(async (e) => { if (!/RESOURCE_EXHAUSTED|\b429\b|quota|too many/i.test(String(e))) throw e; await pause(3000); return ask(b); });
-      lists.push({ serviceId: b.serviceId, ideas: ideasFromPlanner(r) });
+      lists.push({ i, serviceId: b.serviceId, ideas: ideasFromPlanner(r) });
     } catch (e) {
-      if (plannerRefused(e)) throw new Error(`Google Ads won't give keyword ideas for account ${account}: Keyword Planner needs Basic or Standard API access (set in Google Cloud Console for the Hub's project).`);
+      if (plannerRefused(e)) { refused = true; throw new Error(`Google Ads won't give keyword ideas for account ${account}: Keyword Planner needs Basic or Standard API access (set in Google Cloud Console for the Hub's project).`); }
       failed.push(`${b.label}: ${(e instanceof Error ? e.message : String(e)).slice(0, 160)}`);
     }
-  }
+  };
+  await Promise.all(batches.map(one));
+  lists.sort((a, b) => a.i - b.i);
   if (!lists.length) throw new Error(`Keyword Planner didn't answer. ${failed[0] ?? ""}`.trim());
   const ideas = [...new Map(lists.flatMap((l) => l.ideas).map((i) => [i.keyword, i])).values()].sort((a, b) => (b.searches ?? -1) - (a.searches ?? -1)).slice(0, MAX_IDEAS);
   if (ideas.length) {

@@ -3,10 +3,13 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { db, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { MAX_OWN_SEEDS } from "@/lib/seo-seed-rules";
 import * as sop from "@/lib/seo-sop";
+import { checkKeywordFit, suggestSeeds as aiSeeds } from "@/lib/seo-keyword-ai";
+import { aiReady } from "@/lib/keyword-research";
 import { endFreeze as endPageFreeze, logOutsideChange } from "@/lib/seo-safe";
 import { notSeedable } from "@/lib/seo-sop-keywords";
 import { SOP_STEPS } from "@/lib/seo-sop-steps";
@@ -44,7 +47,7 @@ async function clientOf(fd: FormData) {
   return c;
 }
 /** Runs one step of work for a client and goes back with a message. Drafting needs edit_content. */
-async function run(fd: FormData, work: (c: Awaited<ReturnType<typeof clientOf>>, user: { userId: string; name: string }) => Promise<string>, perm: "edit_content" | "publish_content" = "edit_content") {
+async function run(fd: FormData, work: (c: Awaited<ReturnType<typeof clientOf>>, user: { userId: string; name: string }) => Promise<string>, perm: "edit_content" | "publish_content" | "delete_content" = "edit_content") {
   const user = await requirePermission(perm);
   const c = await clientOf(fd);
   let msg: { ok?: string; error?: string };
@@ -63,14 +66,14 @@ export async function tickItem(fd: FormData) {
 }
 
 // ─── Step 1 ─────────────────────────────────────────────
-const serviceForm = (fd: FormData): sop.ServiceForm => ({ name: f(fd, "name"), segments: f(fd, "segments"), problems: f(fd, "problems"), alternatives: f(fd, "alternatives"), areas: f(fd, "areas"), pillarUrl: f(fd, "pillarUrl") });
+const serviceForm = (fd: FormData): sop.ServiceForm => ({ kind: f(fd, "kind"), name: f(fd, "name"), segments: f(fd, "segments"), problems: f(fd, "problems"), alternatives: f(fd, "alternatives"), areas: f(fd, "areas"), pillarUrl: f(fd, "pillarUrl") });
 export async function saveService(fd: FormData) {
   await run(fd, async (c) => {
     const id = f(fd, "id");
     const saved = await sop.saveService(c.id, serviceForm(fd), z.uuid().safeParse(id).success ? id : null);
     const odd = notSeedable((await sop.listServices(c.id)).find((s) => s.id === saved)!);
     if (odd.length) return `Service saved. No seeds will be written for ${quoted(odd)}: put one short name per line.`;
-    return id ? "Service saved." : "Service added. Next: write the seeds.";
+    return id ? "Service saved." : "Service added. Next: find keywords in Keyword Planner.";
   });
 }
 export async function deleteService(fd: FormData) {
@@ -86,9 +89,32 @@ export async function saveSeeds(fd: FormData) {
 /** Saves the typed seeds, asks Google Keyword Planner about all of them and adds what it finds. Free. */
 export async function findPlannerKeywords(fd: FormData) {
   await run(fd, async (c, u) => {
-    const s = await sop.saveOwnSeeds(c.id, f(fd, "seeds").slice(0, 8000)), r = await sop.findPlannerKeywords(c, u.userId);
-    return `Keyword Planner found ${plural(r.found, "keyword")} from ${plural(r.seeds, "seed")}. ${addedText(r, "new keyword", "added to the sheet")}${r.left.length ? ` Too many services for one run, left out: ${quoted(r.left)}.` : ""}${r.failed.length ? ` No answer for ${quoted(r.failed)}.` : ""}${seedsSkipped(s.skipped)}`;
+    const s = await sop.saveOwnSeeds(c.id, f(fd, "seeds").slice(0, 8000)), r = await sop.findPlannerKeywords(c, u.userId), ai = r.added > 0 && await aiReady();
+    // The AI reads them after the page has answered; it saves suggestions only.
+    if (ai) after(() => checkKeywordFit(c).then(() => undefined, () => undefined));
+    return `Keyword Planner found ${plural(r.found, "keyword")} from ${plural(r.seeds, "seed")}. ${addedText(r, "new keyword", "added to the sheet")}${r.left.length ? ` Too many services for one run, left out: ${quoted(r.left)}.` : ""}${r.failed.length ? ` No answer for ${quoted(r.failed)}.` : ""}${seedsSkipped(s.skipped)}${ai ? " The AI is now checking them against the client profile; its suggestions appear in the Keyword sheet in a few minutes." : ""}`;
   });
+}
+export async function suggestSeeds(fd: FormData) {
+  await run(fd, async (c) => { await sop.saveOwnSeeds(c.id, f(fd, "seeds").slice(0, 8000)); const n = await aiSeeds(c); return n ? `${plural(n, "seed")} added by the AI. Read them, remove what doesn't fit, then search Keyword Planner.` : "The AI's seeds were already on your list."; });
+}
+/** The AI reads undecided and kept keywords against the client profile. It changes no verdict. */
+export async function checkFit(fd: FormData) {
+  await run(fd, async (c) => {
+    const r = await checkKeywordFit(c, { max: 240 });
+    return !r.checked ? "The AI has already checked every keyword against this profile." : `${plural(r.checked, "search", "searches")} checked by the AI: ${r.misfits} don't fit the client profile. Read them under “Ready to decide”.${r.left ? ` ${r.left} left: run it again.` : ""}${r.error ? ` Some had no answer: ${r.error}` : ""}`;
+  });
+}
+export async function clearSheet(fd: FormData) {
+  await run(fd, async (c, u) => {
+    const scope = f(fd, "scope");
+    if (!(scope in sop.CLEAR_LABEL)) throw new Error("Choose what to clear.");
+    const n = await sop.clearSheet(c.id, scope as sop.ClearScope, u.name);
+    return n ? `${plural(n, "keyword")} cleared. To put them back: More actions → Undo the last clear.` : "Nothing to clear.";
+  }, "delete_content");
+}
+export async function undoClear(fd: FormData) {
+  await run(fd, async (c) => `${plural(await sop.undoClear(c.id), "keyword")} put back.`, "delete_content");
 }
 export async function removeOldSeeds(fd: FormData) {
   await run(fd, async (c) => `${plural(await sop.removeLeftoverSeeds(c), "old seed")} removed from the sheet.`);
@@ -110,21 +136,24 @@ export async function refreshData(fd: FormData) {
 export async function saveSheet(fd: FormData) {
   await run(fd, async (c) => {
     let n = 0;
+    const same = await sop.withVariants(c.id, ids(fd, "row"));
     for (const id of ids(fd, "row")) {
       const now = [f(fd, `v_${id}`), f(fd, `r_${id}`), f(fd, `p_${id}`), f(fd, `s_${id}`), f(fd, `i_${id}`)].join("|");
       if (now === f(fd, `o_${id}`)) continue;
       const verdict = oneOf<Verdict>(VERDICT_LABEL, f(fd, `v_${id}`)) ?? undefined;
       const reason = oneOf<ExcludeReason>(EXCLUDE_REASON_LABEL, f(fd, `r_${id}`));
       if (verdict === "exclude" && !reason) throw new Error("Every excluded keyword needs a reason. Pick one and save again.");
-      n += await sop.setKeywords(c.id, [id], { verdict, reason, priority: oneOf<Priority>(PRIORITY_LABEL, f(fd, `p_${id}`)), serpShows: oneOf<SerpShows>(SERP_SHOWS_LABEL, f(fd, `s_${id}`)), intent: oneOf<SopIntent>(SOP_INTENT_LABEL, f(fd, `i_${id}`)) ?? undefined });
+      n += await sop.setKeywords(c.id, same.get(id) ?? [id], { verdict, reason, priority: oneOf<Priority>(PRIORITY_LABEL, f(fd, `p_${id}`)), serpShows: oneOf<SerpShows>(SERP_SHOWS_LABEL, f(fd, `s_${id}`)), intent: oneOf<SopIntent>(SOP_INTENT_LABEL, f(fd, `i_${id}`)) ?? undefined });
     }
     return n ? `${plural(n, "keyword")} saved.` : "Nothing changed.";
   });
 }
 export async function bulkKeywords(fd: FormData) {
   await run(fd, async (c) => {
-    const sel = ids(fd), what = f(fd, "bulk");
-    if (!sel.length) throw new Error("Tick the keywords first.");
+    const ticked = ids(fd), what = f(fd, "bulk");
+    if (!ticked.length) throw new Error("Tick the keywords first.");
+    // A row stands for its near-duplicates too.
+    const sel = [...new Set([...(await sop.withVariants(c.id, ticked)).values()].flat())];
     if (what === "delete") { await sop.deleteKeywords(c.id, sel); return `${plural(sel.length, "keyword")} deleted.`; }
     if (what === "accept") return `${plural(await sop.acceptSuggestions(c, sel), "suggestion")} accepted.`;
     const [k, v] = what.split(":");
