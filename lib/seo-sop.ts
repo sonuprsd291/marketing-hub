@@ -25,6 +25,8 @@ import {
 } from "./seo-sop-keywords";
 import { sopQuestions, autocompletePrompts, parseAutocomplete, isQuestionText, asQuestion, queryType, typeCoverage, pageFacts, onPageChecks, richContentChecks, wordingHits, profileWords, qualityChecklist, answeredOnPage, type QuerySource, type Placement, type Check } from "./seo-sop-content";
 import { robotsAccess, serverText, llmsAudit, draftLlmsTxt, schemaAudit, buildSchema, organizationSchema, extractJsonLd, indexNowBody, indexNowResult, isIndexNowKey, aiVisibility, type SchemaFinding } from "./seo-sop-site";
+import { leftoverSeed, ownSeeds, pickIdeas, seedBatches } from "./seo-seed-rules";
+import { plannerIdeas } from "./keyword-research";
 import { stepStates, type SopFacts, type Ticks } from "./seo-sop-steps";
 import { pageKind } from "./serp-mix-rules";
 import { day, googleCheck, pageOne, showsFromResults, LIVE_RESULT_DAYS, type LiveEvidence } from "./seo-google-check-rules";
@@ -106,14 +108,16 @@ export async function upsertKeywords(c: Client, items: NewKw[]): Promise<Added> 
   const existing = new Map((await db.select().from(seoKeywords).where(and(eq(seoKeywords.clientId, c.id), inArray(seoKeywords.keyword, list.map((l) => l.keyword))))).map((r) => [r.keyword, r]));
   let added = 0, excluded = 0;
   for (const part of chunk(list.filter((l) => !existing.has(l.keyword)), 200)) {
-    const rows = await db.insert(seoKeywords).values(part.map((l) => { const b = block(l.keyword); return { clientId: c.id, keyword: l.keyword, sources: l.sources, seedGroup: l.group ?? "other", serviceId: l.serviceId ?? null, intent: sopIntent(l.keyword, brands), searches: l.searches ?? null, ...(b ? blocked(b) : {}) }; })).onConflictDoNothing().returning({ verdict: seoKeywords.verdict });
+    const rows = await db.insert(seoKeywords).values(part.map((l) => { const b = block(l.keyword); return { clientId: c.id, keyword: l.keyword, sources: l.sources, seedGroup: l.group ?? "other", serviceId: l.serviceId ?? null, intent: sopIntent(l.keyword, brands), searches: l.searches ?? null, volumeKnown: l.searches != null, ...(b ? blocked(b) : {}) }; })).onConflictDoNothing().returning({ verdict: seoKeywords.verdict });
     added += rows.length; excluded += rows.filter((x) => x.verdict === "exclude").length;
   }
   for (const l of list.filter((x) => existing.has(x.keyword))) {
     const e = existing.get(l.keyword)!;
     const sources = [...new Set([...e.sources, ...l.sources])];
-    if (sources.length !== e.sources.length || (!e.serviceId && l.serviceId) || (e.seedGroup === "other" && l.group && l.group !== "other"))
-      await db.update(seoKeywords).set({ sources, serviceId: e.serviceId ?? l.serviceId ?? null, seedGroup: e.seedGroup === "other" ? l.group ?? "other" : e.seedGroup, updatedAt: now() }).where(eq(seoKeywords.id, e.id));
+    const fresh = l.searches != null && e.searches !== l.searches && (l.source === "research" || !e.volumeKnown);
+    const lift = fresh && l.searches! > 0 && e.verdict === "exclude" && e.note === AUTO_EMPTY ? { verdict: "pending" as const, excludeReason: null, note: null } : {};
+    if (fresh || sources.length !== e.sources.length || (!e.serviceId && l.serviceId) || (e.seedGroup === "other" && l.group && l.group !== "other"))
+      await db.update(seoKeywords).set({ sources, ...(fresh ? { searches: l.searches, volumeKnown: true } : {}), ...lift, serviceId: e.serviceId ?? l.serviceId ?? null, seedGroup: e.seedGroup === "other" ? l.group ?? "other" : e.seedGroup, updatedAt: now() }).where(eq(seoKeywords.id, e.id));
   }
   return { added, excluded, skipped: [] };
 }
@@ -144,12 +148,34 @@ export function profileClashes(c: Client, w: Pick<Workbook, "services" | "keywor
 }
 function chunk<T>(xs: T[], n: number): T[][] { const out: T[][] = []; for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n)); return out; }
 
-/** Step 1.2: seed keywords for every service (service, segment, and comparison & cost terms). */
-export async function addSeeds(c: Client) {
-  const services = await listServices(c.id);
-  if (!services.length) throw new Error("Add at least one service first.");
-  const items = services.flatMap((s) => seedKeywords(s).map((x) => ({ keyword: x.keyword, source: "seed" as const, group: x.group, serviceId: s.id })));
-  return upsertKeywords(c, items);
+// ─── Step 1.2: seeds → Google Keyword Planner ───────────
+type SeedStore = { own?: string[] };
+export type PlannerRun = { at: string; seeds: number; found: number; added: number };
+export const ownSeedsOf = (wf: { audits: unknown }) => (wf.audits as { seeds?: SeedStore }).seeds?.own ?? [];
+export const plannerRunOf = (wf: { audits: unknown }) => (wf.audits as { planner?: PlannerRun }).planner ?? null;
+/** The team's own seeds, on top of the ones made from the services. */
+export async function saveOwnSeeds(clientId: string, raw: string) {
+  const r = ownSeeds(raw);
+  await saveAudit(clientId, "seeds", { own: r.seeds });
+  return r;
+}
+/** Asks Keyword Planner about every seed and adds the keywords it finds. The seeds themselves are never added. */
+export async function findPlannerKeywords(c: Client, userId: string | null) {
+  const [services, wf] = await Promise.all([listServices(c.id), workflowRow(c.id)]);
+  const { batches, left } = seedBatches(services, ownSeedsOf(wf));
+  if (!batches.length) throw new Error("Add a service or a seed first: Keyword Planner needs something to start from.");
+  const { lists, failed } = await plannerIdeas(c, batches, userId);
+  const ideas = pickIdeas(lists), found = new Set(lists.flatMap((l) => l.ideas.map((i) => i.keyword))).size, seeds = batches.reduce((n, b) => n + b.seeds.length, 0);
+  const r = await upsertKeywords(c, ideas.map((i) => ({ keyword: i.keyword, source: "research", searches: i.searches, serviceId: i.serviceId })));
+  await saveAudit(c.id, "planner", { at: now().toISOString(), seeds, found, added: r.added } satisfies PlannerRun);
+  return { ...r, seeds, found, failed, left };
+}
+/** Seed rows from before seeds stopped going into the sheet, that nobody searches for or decided on. */
+export const leftoverSeeds = (rows: SeoKeyword[]) => rows.filter((k) => leftoverSeed(k, AUTO_EMPTY));
+export async function removeLeftoverSeeds(c: Client) {
+  const ids = leftoverSeeds(await db.select().from(seoKeywords).where(eq(seoKeywords.clientId, c.id))).map((k) => k.id);
+  for (const part of chunk(ids, 500)) await db.delete(seoKeywords).where(and(eq(seoKeywords.clientId, c.id), inArray(seoKeywords.id, part)));
+  return ids.length;
 }
 
 /** Step 1.3: expand from free sources. */
@@ -158,9 +184,9 @@ export async function importKeywords(c: Client, from: "research" | "gsc" | "rank
   if (from === "profile") return addLines(c, c.businessProfile?.keywords, 100, "profile");
   if (from === "rank") return upsertKeywords(c, (await db.select({ k: rankKeywords.keyword }).from(rankKeywords).where(eq(rankKeywords.clientId, c.id))).map((r) => ({ keyword: r.k, source: "rank" })));
   if (from === "research") {
-    const runs = await db.select().from(keywordResearch).where(eq(keywordResearch.clientId, c.id)).orderBy(desc(keywordResearch.createdAt)).limit(3);
+    const runs = await db.select().from(keywordResearch).where(and(eq(keywordResearch.clientId, c.id), eq(keywordResearch.source, "google_ads"))).orderBy(desc(keywordResearch.createdAt)).limit(3);
     const ideas = runs.flatMap((r) => r.ideas).filter((i) => (i.searches ?? 0) > 0).sort((a, b) => (b.searches ?? 0) - (a.searches ?? 0)).slice(0, 400);
-    if (!runs.length) throw new Error("No saved keyword research yet. Run one in Keyword ideas first (free with Keyword Planner), or add keywords another way.");
+    if (!runs.length) throw new Error("No saved Keyword Planner research yet. Use “Find keywords in Keyword Planner” first.");
     return upsertKeywords(c, ideas.map((i) => ({ keyword: i.keyword, source: "research", searches: i.searches })));
   }
   // Search Console: the site's real queries with impressions in the last 90 days.
@@ -170,10 +196,12 @@ export async function importKeywords(c: Client, from: "research" | "gsc" | "rank
   return upsertKeywords(c, rows.filter((r) => r.imp >= 10).map((r) => ({ keyword: r.q, source: "gsc" })));
 }
 
-/** Google's suggestions (free). A few prompts per seed; spaced so Google doesn't refuse. */
-export async function expandAutocomplete(c: Client, seeds?: string[]) {
-  const base = seeds?.length ? seeds : (await db.select({ k: seoKeywords.keyword }).from(seoKeywords).where(and(eq(seoKeywords.clientId, c.id), sql`'seed' = any(${seoKeywords.sources})`, eq(seoKeywords.seedGroup, "service"))).limit(8)).map((r) => r.k);
-  if (!base.length) throw new Error("Write seeds first (Keyword research), then expand them.");
+/** Google's suggestions (free) for the most searched keywords in the sheet, not for seeds. Spaced so Google doesn't refuse. */
+export async function expandAutocomplete(c: Client) {
+  const rows = await db.select({ k: seoKeywords.keyword }).from(seoKeywords).where(and(eq(seoKeywords.clientId, c.id), inArray(seoKeywords.verdict, ["keep", "pending"]), sql`${seoKeywords.sources} <> array['seed']::text[]`))
+    .orderBy(sql`('research' = any(${seoKeywords.sources})) desc`, sql`${seoKeywords.searches} desc nulls last`, asc(seoKeywords.keyword)).limit(8);
+  const base = rows.map((r) => r.k);
+  if (!base.length) throw new Error("Find keywords in Keyword Planner first. Google autocomplete then expands the most searched ones.");
   const found: string[] = [];
   for (const s of base.slice(0, 8)) for (const p of autocompletePrompts(s).slice(0, 4)) { found.push(...(await suggest(p))); await new Promise((r) => setTimeout(r, 150)); }
   return upsertKeywords(c, found.map((k) => ({ keyword: k, source: "autocomplete" })));
@@ -488,8 +516,8 @@ export async function sopFacts(c: Client, w: Workbook): Promise<SopFacts> {
   const perPage = pages.map((p) => queries.filter((q) => q.pageId === p.id));
   return {
     services: services.length, servicesWithSegments: services.filter((s) => s.segments.length > 0).length,
-    seedGroupsPerService: services.map((s) => new Set(ks.filter((k) => k.serviceId === s.id && k.sources.includes("seed")).map((k) => k.seedGroup)).size),
-    keywords: ks.length, sources: new Set(ks.flatMap((k) => k.sources)).size, withData: ks.filter((k) => k.volumeKnown || k.impressions > 0).length,
+    seedGroupsPerService: services.map((s) => new Set(seedKeywords(s).map((x) => x.group)).size), plannerKeywords: ks.filter((k) => k.sources.includes("research")).length,
+    keywords: ks.length, sources: new Set(ks.flatMap((k) => k.sources).filter((s) => s !== "seed")).size, withData: ks.filter((k) => k.volumeKnown || k.impressions > 0).length,
     googleDue: google.filter((g) => g === "due").length, googleDone: google.filter((g) => g === "done").length,
     pending: ks.filter((k) => k.verdict === "pending").length, excludedNoReason: ks.filter((k) => k.verdict === "exclude" && !k.excludeReason).length,
     keptNoPriority: kept.filter((k) => !k.priority).length,

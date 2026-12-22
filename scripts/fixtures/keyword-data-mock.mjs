@@ -56,11 +56,19 @@ async function dataforseo(url, init) {
 }
 
 async function googleAds(url, init) {
-  const m = /customers\/(\d+):generateKeywordHistoricalMetrics$/.exec(url.pathname);
+  const m = /customers\/(\d+):(?:generateKeywordHistoricalMetrics|generateKeywordIdeas)$/.exec(url.pathname);
   if (!m) return json({ error: { message: "not mocked" } }, 404);
   if (!String(init.headers?.Authorization ?? "").startsWith("Bearer ")) return json({ error: { message: "Request is missing required authentication credential." } }, 401);
   if (state.adsDenied.has(m[1])) return json({ error: { message: "The caller does not have permission" } }, 403);
   const body = JSON.parse(init.body);
+  if (url.pathname.endsWith(":generateKeywordIdeas")) {
+    const seeds = body.keywordSeed?.keywords ?? [];
+    if (seeds.length > 20) return json({ error: { message: "Too many seed keywords." } }, 400);
+    if (seeds.some((k) => k.includes("badtopic"))) return json({ error: { message: "Request contains an invalid argument." } }, 400);
+    // Google answers about the topic, not with the seeds: new phrases with searches, one with none, one from a rival.
+    const t = seeds[0] ?? "page", idea = (text, n) => ({ text, keywordIdeaMetrics: n === null ? {} : { avgMonthlySearches: String(n), competition: "LOW", competitionIndex: "10" } });
+    return json({ results: [idea(`${t} bulk order`, 880), idea(`custom ${t}`, 1900), idea(`${t} rare phrase`, null), idea(`rivalco ${t}`, 5400)] });
+  }
   const results = body.keywords.filter((k) => !k.includes("nodata")).map((k) => ({
     text: k, keywordMetrics: { avgMonthlySearches: String(k.length * 100), competition: "MEDIUM", competitionIndex: "50", lowTopOfPageBidMicros: "1000000", highTopOfPageBidMicros: "5500000",
       monthlySearchVolumes: [{ year: "2026", month: "OCTOBER", monthlySearches: "90" }, { year: "2026", month: "NOVEMBER", monthlySearches: "110" }] },

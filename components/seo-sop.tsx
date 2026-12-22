@@ -8,10 +8,11 @@ import { Can } from "@/components/permissions";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { num, cn } from "@/lib/format";
 import type { Client, SeoKeyword, SeoPage, SeoRelease } from "@/lib/db";
-import { workbook, sopFacts, verdictContext, suggestionFor, googleCheckOf, inspectUrl, indexRows, aiHistory, SHEET_TABS, type Workbook, type PageAudit, type Brief, type IndexingState, asHidden, profileState, profileClashes } from "@/lib/seo-sop";
+import { workbook, sopFacts, ownSeedsOf, plannerRunOf, leftoverSeeds, verdictContext, suggestionFor, googleCheckOf, inspectUrl, indexRows, aiHistory, SHEET_TABS, type Workbook, type PageAudit, type Brief, type IndexingState, asHidden, profileState, profileClashes } from "@/lib/seo-sop";
+import { seedBatches } from "@/lib/seo-seed-rules";
 import { stepStates, currentStep, phaseStates, nextAction, BRIEF_TAB_STEP as TAB_STEP, type StepState, type StepKey, type SopStep, type Ticks } from "@/lib/seo-sop-steps";
 import {
-  SEED_GROUP_LABEL, SEED_GROUPS, SOP_INTENT_LABEL, VERDICT_LABEL, PRIORITY_LABEL, EXCLUDE_REASON_LABEL, SERP_SHOWS_LABEL, SOURCE_LABEL, ACTION_LABEL, ACTION_HELP, PAGE_TYPE_LABEL, PAGE_STATUS_LABEL,
+  SEED_GROUP_LABEL, SEED_GROUPS, seedKeywords, SOP_INTENT_LABEL, VERDICT_LABEL, PRIORITY_LABEL, EXCLUDE_REASON_LABEL, SERP_SHOWS_LABEL, SOURCE_LABEL, ACTION_LABEL, ACTION_HELP, PAGE_TYPE_LABEL, PAGE_STATUS_LABEL,
   googleSearchUrl, cannibalisation, reviewVerdict, workOrderKey, type SopIntent, type PageType, type PageAction, type SeedGroup, type KeywordSource,
 } from "@/lib/seo-sop-keywords";
 import { QUERY_TYPES, QUERY_TYPE_LABEL, QUERY_SOURCE_LABEL, PLACEMENT_LABEL, typeCoverage, passed, type Check, type QuerySource } from "@/lib/seo-sop-content";
@@ -158,16 +159,15 @@ export async function SopServices({ searchParams }: { searchParams: SP }) {
   const d = await load(sp);
   if (!d) return pick(SEO_PAGE.services, "/seo/services", "Keyword research starts from one client's services.");
   const { c, w, states } = d, back = "/seo/services";
-  const bySource = new Map<string, number>(); for (const k of w.keywords) for (const s of k.sources) bySource.set(s, (bySource.get(s) ?? 0) + 1);
+  const bySource = new Map<string, number>(), own = ownSeedsOf(w.wf), planned = plannerRunOf(w.wf), old = leftoverSeeds(w.keywords).length, { batches } = seedBatches(w.services, own); for (const k of w.keywords) for (const s of k.sources) if (s !== "seed") bySource.set(s, (bySource.get(s) ?? 0) + 1);
   return <>
-    <StepHeader c={c} states={states} k="research" back={back} extra="Free sources only: seeds, Google autocomplete, Search Console, Keyword Planner and the business profile." />
+    <StepHeader c={c} states={states} k="research" back={back} extra="Seeds go to Google Keyword Planner, which finds the keywords. Search Console, Google autocomplete and the business profile add to them. All free." />
     <Flash sp={sp} />
     <Card title="Services and segments" actions={<form action={A.servicesFromProfile}><Hidden c={c} back={back} /><SubmitButton className="btn btn-sm" pendingText="Adding…">Add from business profile</SubmitButton></form>}>
       {!w.services.length && <p className="mb-4 text-sm text-slate-600">List every service or product line, who buys it, the problems it solves and what buyers compare it with. Everything else is built from this.</p>}
       <div className="space-y-3">
         {w.services.map((s) => {
-          const seeds = w.keywords.filter((k) => k.serviceId === s.id && k.sources.includes("seed"));
-          const groups = new Set(seeds.map((k) => k.seedGroup as SeedGroup).filter((g) => SEED_GROUPS.includes(g)));
+          const groups = new Set(seedKeywords(s).map((x) => x.group));
           return <details key={s.id} className="rounded-xl border border-slate-200 p-3">
             <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm"><strong>{s.name}</strong>
               <span className="text-xs text-slate-500">{s.segments.length} segments · {s.problems.length} problems · {s.alternatives.length} alternatives · {s.areas.length} areas</span>
@@ -181,17 +181,26 @@ export async function SopServices({ searchParams }: { searchParams: SP }) {
         <form action={A.saveService} className="mt-3 space-y-3"><Hidden c={c} back={back} /><ServiceFields /><SubmitButton className="btn-primary btn-sm">Add service</SubmitButton></form></details>
     </Card>
 
-    <Card title="Seed keywords" className="mt-5" actions={<form action={A.addSeeds}><Hidden c={c} back={back} /><SubmitButton className="btn-primary btn-sm" pendingText="Writing seeds…">Write seeds for every service</SubmitButton></form>}>
-      <p className="mb-3 text-sm text-slate-600">Three groups per service: service terms (supplier, company, near me, in [area]), segment terms ([service] for [segment]) and comparison & cost terms. Problems go into page briefs, not keywords. Seeds with no volume and no impressions move to Excluded when you pull data.</p>
-      <div className="flex flex-wrap gap-2 text-xs">{SEED_GROUPS.map((g) => <Badge key={g} tone="blue">{SEED_GROUP_LABEL[g]}: {w.keywords.filter((k) => k.seedGroup === g && k.sources.includes("seed")).length}</Badge>)}</div>
+    <Card title="Find keywords in Google Keyword Planner" className="mt-5">
+      <p className="mb-3 text-sm text-slate-600">Seeds are only used to search Keyword Planner. They are not added to the sheet; the keywords Keyword Planner finds are, with their monthly searches. Each service makes its own seeds. It is free and changes nothing in Google Ads.</p>
+      {batches.length > 0 && <details className="mb-3 text-sm"><summary className="cursor-pointer text-blue-700">See the {num(batches.reduce((n, b) => n + b.seeds.length, 0))} seeds that will be searched</summary>
+        <ul className="mt-2 space-y-1.5 text-xs text-slate-600">{batches.map((b, i) => <li key={i}><strong>{b.label}:</strong> {b.seeds.join(", ")}</li>)}</ul></details>}
+      <form action={A.findPlannerKeywords} className="space-y-3"><Hidden c={c} back={back} />
+        <label className="block"><span className="label">Your own seeds, one per line (optional)</span><textarea name="seeds" rows={4} className={input} defaultValue={own.join("\n")} placeholder={"paper cup distributorship\npaper cup dealership"} /></label>
+        <div className="flex flex-wrap items-center gap-2"><SubmitButton className="btn-primary btn-sm" pendingText="Searching Keyword Planner…">Find keywords in Keyword Planner</SubmitButton><SubmitButton className="btn btn-sm" formAction={A.saveSeeds} pendingText="Saving…">Only save my seeds</SubmitButton>
+          {planned && <span className="text-xs text-slate-500">Last search {niceDay(planned.at.slice(0, 10))}: {num(planned.found)} found, {num(planned.added)} new in the sheet.</span>}</div>
+      </form>
+      {old > 0 && <form action={A.removeOldSeeds} className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 text-xs text-slate-600"><Hidden c={c} back={back} />
+        {num(old)} old seed{old === 1 ? " is" : "s are"} still in the sheet with no searches and no decision from your team.
+        <SubmitButton className="btn btn-sm" pendingText="Removing…" confirm="Remove old seeds with no searches from the sheet? Keywords your team decided on, or that people search, stay.">Remove old seeds</SubmitButton></form>}
     </Card>
 
-    <Card id="add-keywords" title="Expand from at least three sources (all free)" className="mt-5">
-      <div className="mb-4 flex flex-wrap gap-2 text-xs">{(Object.entries(SOURCE_LABEL) as [KeywordSource, string][]).filter(([s]) => bySource.get(s)).map(([s, l]) => <Badge key={s}>{l}: {bySource.get(s)}</Badge>)}<Badge tone={bySource.size >= 3 ? "green" : "amber"}>{bySource.size} sources</Badge></div>
+    <Card id="add-keywords" title="Add from other free sources (at least three in all)" className="mt-5">
+      <div className="mb-4 flex flex-wrap gap-2 text-xs">{(Object.entries(SOURCE_LABEL) as [KeywordSource, string][]).filter(([s]) => bySource.get(s)).map(([s, l]) => <Badge key={s}>{l}: {bySource.get(s)}</Badge>)}<Badge tone={bySource.size >= 3 ? "green" : "amber"}>{bySource.size} {bySource.size === 1 ? "source" : "sources"}</Badge></div>
       <div className="flex flex-wrap gap-2">
-        {([["autocomplete", "Google autocomplete"], ["gsc", "Search Console queries"], ["research", "Saved keyword research"], ["rank", "Rank tracker keywords"], ["profile", "Profile keywords"]] as const).map(([k, l]) =>
+        {([["autocomplete", "Google autocomplete"], ["gsc", "Search Console queries"], ["rank", "Rank tracker keywords"], ["profile", "Profile keywords"]] as const).map(([k, l]) =>
           <form key={k} action={A.importKeywords}><Hidden c={c} back={back} /><input type="hidden" name="from" value={k} /><SubmitButton className="btn btn-sm" pendingText="Adding…">+ {l}</SubmitButton></form>)}
-        <Link href={`/seo/keywords?client=${c.id}`} className="btn btn-sm">Keyword ideas (Keyword Planner) →</Link>
+        <Link href={`/seo/keywords?client=${c.id}`} className="btn btn-sm">See saved Keyword Planner searches →</Link>
       </div>
       <form action={A.importKeywords} className="mt-4 space-y-2"><Hidden c={c} back={back} /><input type="hidden" name="from" value="manual" />
         <label className="block"><span className="label">Paste keywords (competitor pages, AI tools, sales team, forums)</span><textarea name="typed" rows={4} className={input} placeholder={"one per line\nlines with commas are not split"} /></label>

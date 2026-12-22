@@ -3,8 +3,9 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db, seoKeywords, type Client } from "./db";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
-import { workbook, sopFacts, setKeywords, addQueries, logAiCheck, verdictContext, suggestionFor, googleCheckOf, listServices, saveService, addSeeds, importKeywords, expandAutocomplete, refreshKeywordData, buildMap, readPage, writeBrief, collectQueries, healthCheck, auditAiAccess, profileState, type PageAudit, type Brief, type Added } from "./seo-sop";
+import { workbook, sopFacts, setKeywords, addQueries, logAiCheck, verdictContext, suggestionFor, googleCheckOf, listServices, saveService, saveOwnSeeds, ownSeedsOf, workflowRow, findPlannerKeywords, importKeywords, expandAutocomplete, refreshKeywordData, buildMap, readPage, writeBrief, collectQueries, healthCheck, auditAiAccess, profileState, type PageAudit, type Brief, type Added } from "./seo-sop";
 import { stepStates, currentStep, type Ticks } from "./seo-sop-steps";
+import { seedBatches } from "./seo-seed-rules";
 import { notSeedable, normKw, googleSearchUrl, VERDICT_LABEL, SERP_SHOWS_LABEL, EXCLUDE_REASON_LABEL, PRIORITY_LABEL, type Verdict, type SerpShows, type ExcludeReason, type Priority } from "./seo-sop-keywords";
 import { typeCoverage, passed } from "./seo-sop-content";
 import { ASSISTANT_LABEL } from "./seo-sop-site";
@@ -130,25 +131,34 @@ export async function saveServicesTool(w: Who, a: { client: string; services: Se
     } catch (e) { throw new ToolError(`“${s.name}”: ${msg(e)}`); }
     if (id) updated++; else added++;
   }
-  const seeds = await addSeeds(c), noSeeds = (await listServices(c.id)).flatMap(notSeedable);
-  return { client: c.name, added, updated, seedKeywordsAdded: seeds.added, excludedByProfile: seeds.excluded, ...(noSeeds.length ? { noSeedsFor: noSeeds, noSeedsWhy: "Lists or long sentences can't become searches. Give one short name per entry." } : {}), next: "Call seo_pull_keywords to add keywords from Search Console, Google suggestions and the profile." };
+  const services = await listServices(c.id), noSeeds = services.flatMap(notSeedable);
+  return { client: c.name, added, updated, seeds: seedBatches(services, []).batches.map((b) => ({ service: b.label, seeds: b.seeds })), seedsNote: "Seeds are only sent to Google Keyword Planner. They are not added to the sheet.", ...(noSeeds.length ? { noSeedsFor: noSeeds, noSeedsWhy: "Lists or long sentences can't become searches. Give one short name per entry." } : {}), next: "Call seo_pull_keywords: it asks Keyword Planner about these seeds, then adds the other free sources." };
 }
 
-const SOURCES = ["gsc", "autocomplete", "profile", "rank", "research"] as const;
+/** Keyword Planner first: Google suggestions then expand the most searched keywords it found. */
+const SOURCES = ["planner", "gsc", "autocomplete", "profile", "rank"] as const;
+type PullSource = (typeof SOURCES)[number] | "research";
 /** Step 1: keywords from the free sources, then volume and Search Console data for every keyword. */
-export async function pullKeywordsTool(w: Who, a: { client: string; sources?: (typeof SOURCES)[number][]; keywords?: string[] }) {
+export async function pullKeywordsTool(w: Who, a: { client: string; sources?: PullSource[]; seeds?: string[]; keywords?: string[] }) {
   await allowChange(w, "drafts", "edit_content");
   const c = await resolveClient(a.client);
   const added: Record<string, number | string> = {}, skipped: string[] = [];
   let excluded = 0;
+  if (a.seeds?.length) skipped.push(...(await saveOwnSeeds(c.id, [...ownSeedsOf(await workflowRow(c.id)), ...a.seeds].join("\n"))).skipped);
+  let planner: { seeds: number; found: number; noAnswer?: string[]; servicesLeftOut?: string[] } | null = null;
   const take = (r: Added) => { excluded += r.excluded; skipped.push(...r.skipped); return r.added; };
-  for (const src of a.sources?.length ? a.sources : SOURCES) {
+  const chosen: readonly PullSource[] = a.sources?.length ? a.sources : SOURCES;
+  for (const src of [...chosen].sort((x, y) => Number(y === "planner") - Number(x === "planner"))) {
+    if (src === "planner") {
+      try { const r = await findPlannerKeywords(c, w.userId); added.planner = take(r); planner = { seeds: r.seeds, found: r.found, ...(r.failed.length ? { noAnswer: r.failed } : {}), ...(r.left.length ? { servicesLeftOut: r.left } : {}) }; } catch (e) { added.planner = `skipped: ${msg(e)}`; }
+      continue;
+    }
     try { added[src] = take(src === "autocomplete" ? await expandAutocomplete(c) : await importKeywords(c, src)); } catch (e) { added[src] = `skipped: ${msg(e)}`; }
   }
   if (a.keywords?.length) added.manual = take(await importKeywords(c, "manual", a.keywords.join("\n")));
   const data = await refreshKeywordData(c);
   const wb = await workbook(c.id);
-  return { client: c.name, added, keywords: wb.keywords.length, withVolume: wb.keywords.filter((k) => k.volumeKnown).length, dataNote: data.note, excludedByProfile: excluded + data.excluded, emptySeedsDropped: data.dropped, ...(skipped.length ? { notAdded: skipped.slice(0, 20), notAddedWhy: "One keyword per entry or profile line: lists are not split." } : {}), next: "Check each keyword on Google and call set_keyword_verdict (seo_keyword_review with pending: true lists them)." };
+  return { client: c.name, added, ...(planner ? { keywordPlanner: planner } : {}), keywords: wb.keywords.length, withVolume: wb.keywords.filter((k) => k.volumeKnown).length, dataNote: data.note, excludedByProfile: excluded + data.excluded, emptySeedsDropped: data.dropped, ...(skipped.length ? { notAdded: skipped.slice(0, 20), notAddedWhy: "One keyword per entry or profile line: lists are not split." } : {}), next: "Check each keyword on Google and call set_keyword_verdict (seo_keyword_review with pending: true lists them)." };
 }
 
 /** Step 3: groups kept keywords into pages (one primary keyword per page). */

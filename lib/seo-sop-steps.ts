@@ -10,8 +10,9 @@ export type CheckItem = { key: string; label: string; manual?: true };
 export type SopStep = { key: StepKey; n: string; title: string; output: string; href: string; act: string; checklist: CheckItem[] };
 
 export const SOP_STEPS: SopStep[] = [
-  { key: "research", n: "1", title: SEO_PAGE.services, output: "Raw keyword list with volume, per service", href: "/seo/services", act: "Add services and pull keywords", checklist: [
-    { key: "services", label: "Services and segments listed" }, { key: "seeds", label: "Seeds written per service in all three groups" },
+  { key: "research", n: "1", title: SEO_PAGE.services, output: "Raw keyword list with volume, per service", href: "/seo/services", act: "Add services and find keywords", checklist: [
+    { key: "services", label: "Services and segments listed" }, { key: "seeds", label: "Seeds for every service in all three groups" },
+    { key: "planner", label: "Keywords found in Google Keyword Planner" },
     { key: "sources", label: "Expanded with at least three sources" }, { key: "data", label: "Volume and Search Console data pulled for every keyword" },
   ] },
   { key: "filter", n: "2", title: SEO_PAGE.sheet, output: "Buyer-intent keywords kept, the rest excluded with a reason", href: "/seo/sheet?view=check", act: "Tag keywords keep or drop", checklist: [
@@ -63,7 +64,7 @@ export const SOP_STEPS: SopStep[] = [
 
 /** Numbers the Hub can see for one client, used to tick checklist items itself. */
 export type SopFacts = {
-  services: number; servicesWithSegments: number; seedGroupsPerService: number[]; keywords: number; sources: number; withData: number;
+  services: number; servicesWithSegments: number; seedGroupsPerService: number[]; plannerKeywords: number; keywords: number; sources: number; withData: number;
   googleDue: number; googleDone: number; pending: number; excludedNoReason: number; keptNoPriority: number;
   highKeywords: number; highMapped: number; duplicatePrimaries: number; gaps: number; pages: number; pagesTracked: number;
   spamPages: number | null; hiddenLinks: number | null;
@@ -86,6 +87,7 @@ export function autoCheck(step: StepKey, key: string, f: SopFacts): [boolean, st
   switch (k) {
     case "research.services": return [f.services > 0 && f.servicesWithSegments === f.services, `${f.services} service${f.services === 1 ? "" : "s"}, ${f.servicesWithSegments} with buyer segments`];
     case "research.seeds": return [all(f.seedGroupsPerService, 3), f.seedGroupsPerService.length ? `${f.seedGroupsPerService.filter((n) => n >= 3).length} of ${f.seedGroupsPerService.length} services have all three seed groups` : "No services yet"];
+    case "research.planner": return [f.plannerKeywords > 0, `${f.plannerKeywords} keyword${f.plannerKeywords === 1 ? "" : "s"} from Keyword Planner`];
     case "research.sources": return [f.sources >= 3, `${f.sources} source${f.sources === 1 ? "" : "s"} used`];
     case "research.data": return [f.keywords > 0 && f.withData === f.keywords, `${f.withData} of ${f.keywords} keywords have volume or Search Console data`];
     case "filter.serp": return [f.googleDue === 0 && f.googleDone > 0, !f.googleDue && !f.googleDone ? "No Google results on record yet" : f.googleDue ? `${f.googleDue} High and Medium keyword${f.googleDue === 1 ? "" : "s"} to check on Google, ${f.googleDone} known` : `${f.googleDone} High and Medium keywords known, none left to check`];
