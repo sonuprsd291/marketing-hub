@@ -51,7 +51,7 @@ test("errors are cleaned: no credentials in URLs, one line, capped", () => {
 });
 
 /** checkSiteConnections with an in-memory database. */
-function harness(conns, { openAlerts = [], probe = {}, failSave = null } = {}) {
+function harness(conns, { openAlerts = [], probe = {}, failSave = null, shopScopes = async () => ["read_products", "write_products"] } = {}) {
   const updates = [], inserted = [], resolved = [];
   const alerts = { clientId: "clientId", type: "type", resolved: "resolved", day: "day", id: "id" };
   const drizzle = { and: (...c) => ({ and: c }), eq: (f, v) => ({ f, v }), inArray: () => ({}), lt: (f, v) => ({ lt: v }) };
@@ -65,7 +65,7 @@ function harness(conns, { openAlerts = [], probe = {}, failSave = null } = {}) {
   const api = load("lib/site-health.ts", {
     "server-only": {}, "drizzle-orm": drizzle,
     "./db": { db, alerts, siteConnections: { id: "id", clientId: "clientId" } },
-    "./site-connections": { wordpressFor: wp, shopifyFor: () => ({ shop: async () => ({ name: "Shop" }) }) },
+    "./site-connections": { wordpressFor: wp, shopifyFor: () => ({ shop: async () => ({ name: "Shop" }), scopes: shopScopes }) },
     "./dates": { today: () => "2026-12-12" },
     "./site-health-rules": load("lib/site-health-rules.ts"),
   });
@@ -103,4 +103,20 @@ test("daily check: one site failing unexpectedly doesn't stop the others", async
   assert.equal(r.errors.length, 1);
   assert.match(r.errors[0], /^Kevala Niru\/wordpress check: database is down/);
   assert.deepEqual(h.updates.map((u) => [u.id, u.status]), [["w2", "ok"]]);
+});
+
+test("daily check: Shopify permissions are re-read, and a failed read keeps the old list without failing the login", async () => {
+  const shop = { ...conn("s1", "c1", { scopes: ["read_products"], scopesCheckedAt: "2026-11-28T00:00:00Z" }), provider: "shopify", siteUrl: "lass.myshopify.com" };
+  const h = harness([shop]);
+  await h.api.checkSiteConnections(clients);
+  const u = h.updates.find((x) => x.id === "s1");
+  assert.equal(u.status, "ok");
+  assert.deepEqual([...u.data.scopes], ["read_products", "write_products"]);
+  assert.notEqual(u.data.scopesCheckedAt, "2026-11-28T00:00:00Z");
+  const f = harness([shop], { shopScopes: async () => { throw new Error("[shopify] 500"); } });
+  await f.api.checkSiteConnections(clients);
+  const v = f.updates.find((x) => x.id === "s1");
+  assert.equal(v.status, "ok");
+  assert.deepEqual([...v.data.scopes], ["read_products"]);
+  assert.equal(v.data.scopesCheckedAt, "2026-11-28T00:00:00Z");
 });

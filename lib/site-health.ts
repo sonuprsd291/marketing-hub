@@ -18,8 +18,10 @@ async function probe(conn: SiteConnection): Promise<Result> {
       const checkedAt = new Date().toISOString();
       return { ok: true, data: { name: me.name, ...(plugin ? { dbsPlugin: plugin.p ? { version: plugin.p.version, engine: plugin.p.engine, admin: plugin.p.admin, updates: Boolean(plugin.p.updates), canUpdate: Boolean(plugin.p.canUpdate), checkedAt } : null } : {}) } };
     }
-    const shop = await shopifyFor(conn).shop();
-    return { ok: true, data: { name: shop.name } };
+    const shop = shopifyFor(conn), info = await shop.shop();
+    // Permissions are re-read too, so the scope list never goes stale. A failed read is not a failed login.
+    const scopes = await shop.scopes().catch(() => null);
+    return { ok: true, data: { name: info.name, ...(scopes ? { scopes, scopesCheckedAt: new Date().toISOString() } : {}) } };
   } catch (e) {
     return { ok: false, error: cleanError(e instanceof Error ? e.message : String(e)) };
   }
