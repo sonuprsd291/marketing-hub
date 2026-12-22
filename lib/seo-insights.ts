@@ -1,4 +1,5 @@
 import "server-only";
+import { trackedNow } from "./tracked-keywords";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db, rankKeywords, serpResults, keywordVolumes, indexStatus, type Client } from "./db";
 import { redirectTargets } from "./crawl-math";
@@ -45,7 +46,7 @@ async function bidsFor(clientId: string): Promise<Map<string, Bid>> {
 
 /** Every keyword report for one client and period. Throws when Search Console can't be read. */
 export async function seoInsights(client: Client, cur: Range, prev: Range) {
-  const [rows, bids, tracked, checked] = await Promise.all([insightRows(client, cur, prev), bidsFor(client.id), db.select({ k: rankKeywords.keyword }).from(rankKeywords).where(eq(rankKeywords.clientId, client.id)),
+  const [rows, bids, tracked, checked] = await Promise.all([insightRows(client, cur, prev), bidsFor(client.id), db.select({ k: rankKeywords.keyword }).from(rankKeywords).where(and(eq(rankKeywords.clientId, client.id), trackedNow)),
     db.select({ url: indexStatus.url, crawl: indexStatus.crawl }).from(indexStatus).where(and(eq(indexStatus.clientId, client.id), sql`${indexStatus.crawl} is not null`))]);
   const brand = clientBrandTerms(client);
   // What the site sells: AI profile, tracked keywords and its own page addresses (for the "Product / service" intent).
@@ -80,7 +81,7 @@ export type SeoInsights = Awaited<ReturnType<typeof seoInsights>>;
 // ─── Competitors from live Google results ───────────────
 /** Latest stored results page per tracked keyword on or before `asOf`, within `maxAgeDays`. */
 async function serpSnapshot(clientId: string, asOf: string, maxAgeDays: number): Promise<SerpKeyword[]> {
-  const kws = await db.select({ id: rankKeywords.id, keyword: rankKeywords.keyword }).from(rankKeywords).where(eq(rankKeywords.clientId, clientId));
+  const kws = await db.select({ id: rankKeywords.id, keyword: rankKeywords.keyword }).from(rankKeywords).where(and(eq(rankKeywords.clientId, clientId), trackedNow));
   if (!kws.length) return [];
   const from = new Date(new Date(`${asOf}T00:00:00Z`).getTime() - maxAgeDays * 86_400_000).toISOString().slice(0, 10);
   const rows = await db.select().from(serpResults).where(and(inArray(serpResults.keywordId, kws.map((k) => k.id)), gte(serpResults.date, from), sql`${serpResults.date} <= ${asOf}`)).orderBy(desc(serpResults.date));

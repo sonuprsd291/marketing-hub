@@ -295,10 +295,13 @@ export async function acceptSuggestions(c: Client, ids?: string[]) {
 }
 export const deleteKeywords = (clientId: string, ids: string[]) => ids.length ? db.delete(seoKeywords).where(and(eq(seoKeywords.clientId, clientId), inArray(seoKeywords.id, ids))) : Promise.resolve();
 
-/** Step 2.5–2.6: excluded and no-volume keywords leave the rank tracker and the map, so all three stay in sync. */
-export async function untrackExcluded(c: Client) {
+/**
+ * Step 2.5–2.6: keywords nobody searches leave the rank tracker and the map. Excluded ones need no button: tracking pauses
+ * by itself and keeps their history (lib/tracked-keywords.ts).
+ */
+export async function untrackNoVolume(c: Client) {
   const rows = await db.select().from(seoKeywords).where(eq(seoKeywords.clientId, c.id));
-  const drop = rows.filter((k) => shouldUntrack({ verdict: k.verdict as Verdict, searches: k.searches, volumeKnown: k.volumeKnown, impressions: k.impressions })).map((k) => k.keyword);
+  const drop = rows.filter((k) => k.verdict !== "exclude" && shouldUntrack({ verdict: k.verdict as Verdict, searches: k.searches, volumeKnown: k.volumeKnown, impressions: k.impressions })).map((k) => k.keyword);
   if (!drop.length) return 0;
   const tracked = await db.select({ id: rankKeywords.id }).from(rankKeywords).where(and(eq(rankKeywords.clientId, c.id), inArray(rankKeywords.keyword, drop)));
   await db.update(seoKeywords).set({ pageId: null, role: null }).where(and(eq(seoKeywords.clientId, c.id), inArray(seoKeywords.keyword, drop)));

@@ -1,4 +1,6 @@
 "use server";
+import { frozenPages } from "@/lib/seo-safe";
+import { issueWaits, pageKeyOf } from "@/lib/seo-safe-rules";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { redirect } from "next/navigation";
@@ -178,7 +180,8 @@ export async function sendPrNow(fd: FormData) {
 export async function sendGroupToApprovals(fd: FormData) {
   await requirePermission("edit_content");
   const clientId = z.uuid().parse(field(fd, "clientId")), source = field(fd, "source"), kind = field(fd, "kind");
-  const rows = (await db.select().from(seoIssues).where(and(eq(seoIssues.clientId, clientId), eq(seoIssues.source, source), eq(seoIssues.kind, kind), eq(seoIssues.status, "open")))).filter(canPropose).slice(0, 10);
+  const frozen = await frozenPages(clientId);
+  const rows = (await db.select().from(seoIssues).where(and(eq(seoIssues.clientId, clientId), eq(seoIssues.source, source), eq(seoIssues.kind, kind), eq(seoIssues.status, "open")))).filter(canPropose).filter((r) => !issueWaits(r.kind) || !frozen.has(pageKeyOf(r.url))).slice(0, 10);
   let n = 0; const errs: string[] = [];
   for (const r of rows) { try { n += await proposeFromIssue(r.id); } catch (e) { errs.push(text(e)); } }
   back(fd, n ? { ok: `${n} change${n === 1 ? "" : "s"} from ${rows.length} page${rows.length === 1 ? "" : "s"} saved to Approvals.${errs.length ? ` ${errs.length} could not be prepared.` : ""}` } : { error: errs[0] ?? "Nothing to send." }, "/seo/technical");

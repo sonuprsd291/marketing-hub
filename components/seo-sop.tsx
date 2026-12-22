@@ -261,7 +261,7 @@ export async function SopSheet({ searchParams }: { searchParams: SP }) {
         : view === "ready" ? "These need no look at Google: the profile, stored live results, a page-one position or a low priority already gives a suggestion. Read them, change what is wrong, then accept." : undefined}
       actions={<><a href={`/api/seo/sop-export${q(c, { tab: view === "excluded" ? "excluded" : view === "kept" ? "buyer" : "seed" })}`} className="btn btn-sm" download>Export CSV</a>
         <form action={A.acceptAll}><Hidden c={c} back={back} /><SubmitButton className="btn btn-sm" pendingText="Accepting…">Accept all suggestions</SubmitButton></form>
-        <form action={A.untrackExcluded}><Hidden c={c} back={back} /><SubmitButton className="btn btn-sm" confirm="Stop tracking excluded and zero-volume keywords in Rankings?">Untrack excluded</SubmitButton></form></>} />
+        <form action={A.untrackNoVolume}><Hidden c={c} back={back} /><SubmitButton className="btn btn-sm" confirm="Remove keywords nobody searches from Rankings? Their saved positions are deleted. Excluded keywords are already off and keep theirs.">Untrack zero-volume</SubmitButton></form></>} />
     <Flash sp={sp} />
     <Tabs active={view} items={[["all", "All keywords"], ["check", "Check on Google"], ["ready", "Ready to decide"], ["kept", "Buyer keywords"], ["excluded", "Excluded"]].map(([k, l]) => ({ key: k, label: `${l} (${count(k)})`, href: `/seo/sheet${q(c, { view: k })}` }))} />
     <form className="mb-4 flex flex-wrap items-center gap-2" action="/seo/sheet"><input type="hidden" name="client" value={c.id} /><input type="hidden" name="view" value={view} />

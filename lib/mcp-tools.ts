@@ -172,7 +172,9 @@ export async function rankings(c: Client, a: { keywords?: string[]; group?: stri
   const { serpMix, intentCheck, directoryShare } = await import("./serp-mix-rules");
   const { keywordKind } = await import("./keyword-data-math");
   const want = a.keywords?.length ? new Set(a.keywords.map(normKeyword)) : null;
-  const kws = (await db.select().from(rankKeywords).where(eq(rankKeywords.clientId, c.id))).filter((k) => (!want || want.has(k.keyword)) && (!a.group || (k.groupName ?? "").toLowerCase() === a.group.toLowerCase()));
+  const { trackedNow } = await import("./tracked-keywords");
+  // Excluded keywords are paused: they are read only when asked for by name.
+  const kws = (await db.select().from(rankKeywords).where(and(eq(rankKeywords.clientId, c.id), want ? undefined : trackedNow))).filter((k) => (!want || want.has(k.keyword)) && (!a.group || (k.groupName ?? "").toLowerCase() === a.group.toLowerCase()));
   if (!kws.length) return { client: c.name, keywords: [], note: want || a.group ? "None of the tracked keywords match. Use track_keywords to add them (needs write access), or seo_search_data / seo_keyword_volumes for any keyword." : "No keywords are tracked yet (SEO → Rankings, or track_keywords)." };
   const hist = await db.select().from(rankHistory).where(and(inArray(rankHistory.keywordId, kws.map((k) => k.id)), gte(rankHistory.date, day(new Date(Date.now() - 40 * 86400000))))).orderBy(asc(rankHistory.date));
   const [vol, live, extra] = await Promise.all([volumesFor(c.id, kws.map((k) => k.keyword)), livePositions(kws.map((k) => k.id)), rankExtras(c, kws)]);

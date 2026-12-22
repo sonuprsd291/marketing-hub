@@ -110,9 +110,9 @@ export function autoCheck(step: StepKey, key: string, f: SopFacts): [boolean, st
     case "research.seeds": return [all(f.seedGroupsPerService, 3), f.seedGroupsPerService.length ? `${f.seedGroupsPerService.filter((n) => n >= 3).length} of ${f.seedGroupsPerService.length} services have all three seed groups` : "No services yet"];
     case "research.sources": return [f.sources >= 3, `${f.sources} source${f.sources === 1 ? "" : "s"} used`];
     case "research.data": return [f.keywords > 0 && f.withData === f.keywords, `${f.withData} of ${f.keywords} keywords have volume or Search Console data`];
-    case "filter.serp": return [f.keywords > 0 && f.googleDue === 0, f.googleDue ? `${f.googleDue} High and Medium keyword${f.googleDue === 1 ? "" : "s"} to check on Google, ${f.googleDone} known` : `${f.googleDone} High and Medium keywords known, none left to check`];
+    case "filter.serp": return [f.googleDue === 0 && f.googleDone > 0, !f.googleDue && !f.googleDone ? "No Google results on record yet" : f.googleDue ? `${f.googleDue} High and Medium keyword${f.googleDue === 1 ? "" : "s"} to check on Google, ${f.googleDone} known` : `${f.googleDone} High and Medium keywords known, none left to check`];
     case "filter.verdict": return [f.keywords > 0 && f.pending === 0, `${f.pending} keyword${f.pending === 1 ? "" : "s"} still to decide`];
-    case "filter.excluded": return [f.excludedNoReason === 0, f.excludedNoReason ? `${f.excludedNoReason} excluded without a reason` : "Every exclusion has a reason"];
+    case "filter.excluded": return [f.keywords > 0 && f.excludedNoReason === 0, !f.keywords ? "No keywords yet" : f.excludedNoReason ? `${f.excludedNoReason} excluded without a reason` : "Every exclusion has a reason"];
     case "filter.priority": return [f.keywords > 0 && f.keptNoPriority === 0, f.keptNoPriority ? `${f.keptNoPriority} kept keywords without a priority` : "All kept keywords have a priority"];
     case "map.high_page": return [f.highKeywords > 0 && f.highMapped === f.highKeywords, `${f.highMapped} of ${f.highKeywords} High keywords on a page`];
     case "map.no_dupes": return [f.pages > 0 && f.duplicatePrimaries === 0, f.duplicatePrimaries ? `${f.duplicatePrimaries} clash${f.duplicatePrimaries === 1 ? "" : "es"}` : "No clashes"];
@@ -143,7 +143,7 @@ export function autoCheck(step: StepKey, key: string, f: SopFacts): [boolean, st
     case "schema.matches": return f.faqMismatch === null ? undefined : [f.faqMismatch === 0, f.faqMismatch ? `${f.faqMismatch} pages where FAQ schema differs from the page` : "Matches"];
     case "indexing.submitted": return [f.mappedLive > 0 && f.submitted >= f.mappedLive, `${f.submitted} of ${f.mappedLive} live mapped pages submitted`];
     case "indexing.indexed": return [f.mappedLive > 0 && f.mappedIndexed === f.mappedLive, `${f.mappedIndexed} of ${f.mappedLive} indexed`];
-    case "indexing.no_404": return [f.mapped404 === 0, f.mapped404 ? `${f.mapped404} mapped URL${f.mapped404 === 1 ? "" : "s"} return 404: fix first` : "None"];
+    case "indexing.no_404": return [f.mappedLive > 0 && f.mapped404 === 0, !f.mappedLive ? "No live pages on the map yet" : f.mapped404 ? `${f.mapped404} mapped URL${f.mapped404 === 1 ? "" : "s"} return 404: fix first` : "None"];
   }
   return undefined;
 }

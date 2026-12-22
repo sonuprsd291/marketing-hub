@@ -129,8 +129,8 @@ export async function bulkKeywords(fd: FormData) {
 export async function acceptAll(fd: FormData) {
   await run(fd, async (c) => `${plural(await sop.acceptSuggestions(c), "suggestion")} accepted. Check the excluded list before moving on.`);
 }
-export async function untrackExcluded(fd: FormData) {
-  await run(fd, async (c) => `${plural(await sop.untrackExcluded(c), "keyword")} removed from rank tracking.`);
+export async function untrackNoVolume(fd: FormData) {
+  await run(fd, async (c) => `${plural(await sop.untrackNoVolume(c), "keyword")} removed from rank tracking.`);
 }
 
 // ─── Step 3 ─────────────────────────────────────────────
