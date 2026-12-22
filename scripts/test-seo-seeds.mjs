@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { requestSeeds, ownSeeds, seedBatches, pickIdeas, leftoverSeed, SEEDS_PER_REQUEST, MAX_SEED_REQUESTS, MAX_OWN_SEEDS } from "../lib/seo-seed-rules.ts";
+import { requestSeeds, ownSeeds, seedBatches, leftoverSeed, SEEDS_PER_REQUEST, MAX_SEED_REQUESTS, MAX_OWN_SEEDS } from "../lib/seo-seed-rules.ts";
 import { kindOf, seedKeywords } from "../lib/seo-sop-keywords.ts";
 
 const svc = (id, name, extra = {}) => ({ id, name, segments: [], problems: [], alternatives: [], areas: [], ...extra });
@@ -45,13 +45,6 @@ test("own seeds go first, then every service; services that don't fit are named"
   assert.equal(batches[2].serviceId, "s0");
   assert.deepEqual(left, [`Service ${n - 2} cups`, `Service ${n - 1} cups`]);
   assert.deepEqual(seedBatches([svc("x", "a, b")], []).batches, []);
-});
-
-test("only searched keywords go to the sheet, most searched first, topics take turns, no repeats", () => {
-  const i = (keyword, searches) => ({ keyword, searches });
-  const out = pickIdeas([{ serviceId: "a", ideas: [i("a1", 10), i("a2", 900), i("a3", 0), i("a4", null)] }, { serviceId: "b", ideas: [i("a2", 900), i("b1", 5)] }]);
-  assert.deepEqual(out.map((x) => [x.keyword, x.serviceId]), [["a2", "a"], ["b1", "b"], ["a1", "a"]]);
-  assert.equal(pickIdeas([{ serviceId: null, ideas: Array.from({ length: 9 }, (_, n) => i(`k${n}`, n + 1)) }], 4).length, 4);
 });
 
 test("an old seed is removable only when nobody searches for it and nobody decided on it", () => {

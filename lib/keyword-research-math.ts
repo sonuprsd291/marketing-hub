@@ -59,9 +59,9 @@ export type PlannerIdea = { text?: string; closeVariants?: string[]; keywordIdea
 const uniq = (list: (string | undefined)[]) => [...new Set(list.filter((k): k is string => Boolean(k)).map(normKeyword).filter((k) => k.length >= 2))];
 
 /** Keyword Planner ideas → one row per idea (close variants fold into their idea), seeds first, at most MAX_IDEAS. */
-export function ideasFromPlanner(results: PlannerIdea[], seeds: string[] = []): Idea[] {
+export function ideasFromPlanner(results: PlannerIdea[], seeds: string[] = [], max = MAX_IDEAS): Idea[] {
   const asHistorical = results.map((r) => ({ text: r.text, closeVariants: r.closeVariants, keywordMetrics: r.keywordIdeaMetrics }));
-  return seedsFirst(parseVolumes(asHistorical, uniq(results.map((r) => r.text)), normKeyword), seeds);
+  return seedsFirst(parseVolumes(asHistorical, uniq(results.map((r) => r.text)), normKeyword), seeds, max);
 }
 
 /** DataForSEO keyword ideas → the same rows. */
@@ -69,9 +69,9 @@ export function ideasFromDfs(results: DfsVolumeResult[], seeds: string[] = []): 
   return seedsFirst(parseDfsVolumes(results, uniq(results.map((r) => r.keyword)), normKeyword), seeds);
 }
 
-function seedsFirst(rows: Idea[], seeds: string[]): Idea[] {
+function seedsFirst(rows: Idea[], seeds: string[], max = MAX_IDEAS): Idea[] {
   const s = new Set(seeds.map(normKeyword));
-  return [...rows.filter((r) => s.has(r.keyword)), ...rows.filter((r) => !s.has(r.keyword)).sort((a, b) => (b.searches ?? -1) - (a.searches ?? -1))].slice(0, MAX_IDEAS);
+  return [...rows.filter((r) => s.has(r.keyword)), ...rows.filter((r) => !s.has(r.keyword)).sort((a, b) => (b.searches ?? -1) - (a.searches ?? -1))].slice(0, max);
 }
 
 // ─── Intent ─────────────────────────────────────────────

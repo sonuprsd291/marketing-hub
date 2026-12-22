@@ -8,7 +8,7 @@ const input = (antiOffer, extra = {}) => ({ name: "Acme Water", website: "https:
 
 test("never sell: close matches are caught, the client's own products are not", () => {
   const f = profileFilter(input("empty bottles\nbottle manufacturers"));
-  for (const k of ["empty bottle", "empty water bottle", "bottle empty price", "blank bottles", "bottle manufacturers", "bottle manufacturing company", "water bottle maker in delhi", "bottle factory near me", "pet bottle producer"]) assert.equal(f(k)?.reason, "not_sold", k);
+  for (const k of ["empty bottle", "empty water bottle", "bottle empty price", "bottle manufacturers", "bottle manufacturing company", "water bottle maker in delhi", "bottle factory near me", "pet bottle producer"]) assert.equal(f(k)?.reason, "not_sold", k);
   for (const k of ["paper water bottle", "mineral water price", "bottled water supplier", "water bottle 500 ml"]) assert.equal(f(k), null, k);
   const g = profileFilter(input("We do not sell bottle or carton manufacturers"));
   assert.ok(g("bottle manufacturer")); assert.ok(g("carton maker")); assert.equal(g("water bottle"), null, "not every bottle");

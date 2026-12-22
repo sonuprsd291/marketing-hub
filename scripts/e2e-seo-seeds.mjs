@@ -43,7 +43,9 @@ test("seeds are asked in Keyword Planner and only its answers reach the sheet", 
   assert.deepEqual(asks()[0].body.keywordSeed.keywords, ["cup distributorship"]);
   const rows = await sheet(), by = new Map(rows.map((k) => [k.keyword, k]));
   assert.ok(!by.has("paper cups") && !by.has("cup distributorship") && !by.has("paper cups supplier"), "no seed in the sheet");
-  assert.ok(rows.every((k) => k.sources.join() === "research" && k.volumeKnown));
+  const local = rows.filter((k) => k.sources.includes("area")), found = rows.filter((k) => k.sources.includes("research"));
+  assert.ok(local.some((k) => k.keyword === "paper cups in delhi") && local.every((k) => k.verdict === "pending"));
+  assert.ok(rows.every((k) => k.sources.join() === "research" ? k.volumeKnown : k.sources.join() === "area")); assert.equal(found.length, 9);
   assert.equal(by.get("custom paper cups").searches, 1900); assert.ok(by.get("custom paper cups").serviceId);
   assert.ok(!by.has("paper cups rare phrase"), "no searches, not added");
   assert.equal(by.get("rivalco paper cups").verdict, "exclude", "the client profile still applies");

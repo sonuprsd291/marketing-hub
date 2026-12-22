@@ -1,0 +1,120 @@
+/**
+ * End-to-end check of Step 1 on three made-up clients (a local service business, an online shop, a business that wants
+ * distributors) against a real Postgres, with Google Ads faked. Needs DATABASE_URL and AUTH_SECRET. Not part of `npm test`.
+ *   npm run test:seo-keywords
+ * Creates its own clients and user, removes them, and restores the settings it changes.
+ */
+import test, { after, before } from "node:test";
+import assert from "node:assert/strict";
+import { mock, reset } from "./fixtures/keyword-data-mock.mjs";
+import { eq, inArray } from "drizzle-orm";
+import { db } from "../lib/db/index.ts";
+import { clients, settings, integrations, seoKeywords, users } from "../lib/db/schema.ts";
+import { saveKeywordDataConfig } from "../lib/keyword-data-config.ts";
+import { KEYWORD_DATA_DEFAULTS } from "../lib/keyword-data-math.ts";
+import { MAX_ADD } from "../lib/seo-rank-rules.ts";
+import * as sop from "../lib/seo-sop.ts";
+import * as M from "../lib/mcp-sop.ts";
+
+if (!process.env.DATABASE_URL) { console.log("DATABASE_URL not set; skipping."); process.exit(0); }
+const towns = Array.from({ length: 40 }, (_, n) => `Town ${String.fromCharCode(65 + (n % 26))}${n}`);
+const CASES = [
+  { name: "E2E local service", profile: { antiOffer: "used laptops\nrental" }, services: [["Laptop repair", "service", ["Pune", "Nashik", "Thane"]], ["Printer repair", "service", ["Pune"]]], blocked: "laptop used repair", rule: "used laptop", local: "laptop repair in nashik" },
+  { name: "E2E online shop", profile: { antiOffer: "plastic chairs", competitors: "Zedseat" }, services: [["Office chair", "product", ["India"]], ["Study table", "product", []]], blocked: "chairs plastic office chair", rule: "plastic chair", local: "office chair in india" },
+  { name: "E2E wants distributors", profile: { antiOffer: "soap making machine" }, services: [["Herbal soap distributorship", "distributor", towns]], blocked: "machine for making herbal soap", rule: "soap making machine", local: "herbal soap distributorship in town a0" },
+];
+const saved = {}, owner = { userId: "", email: "e2e-keywords@example.invalid", name: "E2E", role: "admin", scope: "hub:read hub:write" };
+const setMode = (value) => db.insert(settings).values({ key: "claude_write_mode", value }).onConflictDoUpdate({ target: settings.key, set: { value } });
+const sheet = (id) => db.select().from(seoKeywords).where(eq(seoKeywords.clientId, id));
+const names = CASES.map((x) => x.name);
+/** 1,500 ideas for the first service, 30 for the others, unrelated searches with huge volumes, and unsearched ones. The second run shuffles order and volumes. */
+let turn = 0;
+const ideas = (x) => (seeds) => {
+  const hit = x.services.findIndex(([n]) => seeds.some((s) => s.includes(n.toLowerCase().replace(" distributorship", "")))), topic = x.services[Math.max(0, hit)][0].toLowerCase(), many = hit <= 0 ? 1500 : 30;
+  const out = [...Array.from({ length: many }, (_, n) => [`${topic} idea${n}q`, 10 + ((n * 37 + turn * 911) % 5000)]), ...Array.from({ length: 20 }, (_, n) => [`celebrity news ${n}q`, 500000]), [`${topic} unsearched`, null], [x.blocked, 6000]];
+  return turn ? out.reverse() : out;
+};
+
+before(async () => {
+  saved.config = await db.query.settings.findFirst({ where: eq(settings.key, "keyword_data_config") });
+  saved.mode = await db.query.settings.findFirst({ where: eq(settings.key, "claude_write_mode") });
+  saved.google = await db.query.integrations.findFirst({ where: eq(integrations.provider, "google") });
+  const google = { accessToken: "test-access", refreshToken: "test-refresh", expiresAt: new Date(Date.now() + 3600_000) };
+  await db.insert(integrations).values({ provider: "google", ...google }).onConflictDoUpdate({ target: integrations.provider, set: google });
+  await saveKeywordDataConfig({ ...KEYWORD_DATA_DEFAULTS, plannerCustomerId: "1234567890" });
+  await setMode("drafts");
+  await db.delete(clients).where(inArray(clients.name, names)); await db.delete(users).where(eq(users.email, owner.email));
+  owner.userId = (await db.insert(users).values({ email: owner.email, name: "E2E", passwordHash: "x", role: "admin" }).returning())[0].id;
+  mock.pageSize = 1000; mock.unsearched = (k) => !k.includes("idea"); // Google knows nothing about the local phrases
+});
+after(async () => {
+  mock.ideas = mock.pageSize = mock.unsearched = undefined;
+  await db.delete(clients).where(inArray(clients.name, names)); await db.delete(users).where(eq(users.email, owner.email));
+  if (saved.config) await db.update(settings).set({ value: saved.config.value }).where(eq(settings.key, "keyword_data_config")); else await db.delete(settings).where(eq(settings.key, "keyword_data_config"));
+  if (saved.mode) await setMode(saved.mode.value); else await db.delete(settings).where(eq(settings.key, "claude_write_mode"));
+  if (saved.google) await db.update(integrations).set(saved.google).where(eq(integrations.provider, "google")); else await db.delete(integrations).where(eq(integrations.provider, "google"));
+});
+
+for (const x of CASES) test(`${x.name}: Step 1 twice, nothing that qualifies disappears`, async () => {
+  const [c] = await db.insert(clients).values({ name: x.name, active: true, businessProfile: x.profile }).returning();
+  for (const [name, kind, areas] of x.services) await sop.saveService(c.id, { name, kind, areas: areas.join("\n") });
+  mock.ideas = ideas(x); turn = 0; reset();
+  const r1 = await sop.findPlannerKeywords(c, null), first = await sheet(c.id), by = new Map(first.map((k) => [k.keyword, k]));
+  assert.ok(mock.calls.some((q) => q.body?.pageToken), "reads Google's second page");
+  const skipped1 = Object.values(r1.reasons).reduce((a, b) => a + b, 0);
+  assert.equal(r1.found, r1.added + r1.already + skipped1, "found = added + already there + skipped");
+  assert.ok(r1.reasons.over_limit > 0 && r1.reasons.no_match === 20 && r1.reasons.no_searches >= 1, JSON.stringify(r1.reasons));
+  assert.ok(r1.added - r1.excluded <= MAX_ADD); assert.ok(!first.some((k) => k.keyword.includes("celebrity")));
+  // The small service keeps all of its keywords next to one with 1,500.
+  if (x.services[1]) assert.equal(first.filter((k) => k.keyword.startsWith(x.services[1][0].toLowerCase()) && k.keyword.includes("idea")).length, 30);
+  // Every area of every service is there, unsearched, and not excluded.
+  for (const [, , areas] of x.services) for (const a of areas) assert.ok(first.some((k) => k.sources.includes("area") && k.keyword.endsWith(` in ${a.toLowerCase()}`)), a);
+  assert.ok(first.filter((k) => k.sources.includes("area")).length <= 3 * new Set(x.services.flatMap((s) => s[2])).size + 3);
+  assert.equal(by.get(x.local).searches, null);
+  // The never-sell rule is named, in any word order.
+  assert.equal(by.get(x.blocked).verdict, "exclude"); assert.ok(by.get(x.blocked).note.includes(`“${x.rule}”`), by.get(x.blocked).note);
+
+  turn = 1;
+  const r2 = await sop.findPlannerKeywords(c, null), second = new Map((await sheet(c.id)).map((k) => [k.keyword, k]));
+  const lost = first.filter((k) => !second.has(k.keyword) || (k.verdict !== "exclude" && second.get(k.keyword).verdict === "exclude"));
+  assert.deepEqual(lost.map((k) => k.keyword), [], "no keyword disappears on the second run");
+  assert.ok(r2.already >= r1.added); assert.equal(r2.found, r2.added + r2.already + Object.values(r2.reasons).reduce((a, b) => a + b, 0));
+
+  // Volume pull and Accept all leave the local phrases alone.
+  await sop.refreshKeywordData(c); await sop.acceptSuggestions(c);
+  assert.ok((await sheet(c.id)).filter((k) => k.sources.includes("area")).every((k) => k.verdict !== "exclude"), "local phrases are never excluded by the Hub");
+
+  // Undo: allowed for good, also after the profile runs again.
+  assert.equal(await sop.allowKeywords(c, { rule: x.rule }), 1); await sop.applyProfile(c); await sop.findPlannerKeywords(c, null);
+  assert.equal((await sheet(c.id)).find((k) => k.keyword === x.blocked).verdict, "pending");
+
+  // Skipped list: open it and add from it.
+  const out = await sop.skippedKeywords(c.id, { source: "research", reason: "over_limit" }); assert.ok(out.length > 100);
+  assert.equal((await sop.addSkipped(c, { keywords: [out[0].keyword] })).added, 1);
+  assert.ok(!(await sop.skippedKeywords(c.id, {})).some((k) => k.keyword === out[0].keyword));
+
+  // Connector: the whole sheet, page by page, no repeats.
+  const got = []; let offset = 0;
+  while (offset !== null) { const p = await M.keywordList(c, { limit: 500, offset }); got.push(...p.keywords.map((k) => k.keyword)); assert.equal(p.total, (await sheet(c.id)).length); offset = p.nextOffset; }
+  assert.ok(got.length > 500); assert.equal(new Set(got).size, (await sheet(c.id)).length);
+  const local = await M.keywordList(c, { source: "area", contains: x.local }); assert.ok(local.keywords.some((k) => k.keyword === x.local && k.searches === "No search data"));
+  const sk = await M.keywordList(c, { list: "skipped", limit: 5 }); assert.equal(sk.keywords.length, 5); assert.ok(sk.keywords.every((k) => k.skippedBecause) && sk.lastRuns.length >= 2);
+  assert.equal(mock.calls.filter((q) => q.host === "dataforseo").length, 0, "never the paid source");
+});
+
+test("saving a service through the connector keeps the fields that weren't sent", async () => {
+  const name = CASES[0].name, [c] = await db.select().from(clients).where(eq(clients.name, name));
+  await M.saveServicesTool(owner, { client: name, services: [{ name: "Laptop repair", segments: ["offices"], problems: ["slow laptop"], alternatives: ["new laptop"], pillar_url: "https://example.invalid/repair" }] });
+  await M.saveServicesTool(owner, { client: name, services: [{ name: "Laptop repair", segments: ["schools"] }] });
+  const s = (await sop.listServices(c.id)).find((v) => v.name === "Laptop repair");
+  assert.deepEqual([s.segments, s.problems, s.alternatives, s.areas, s.pillarUrl, s.kind], [["schools"], ["slow laptop"], ["new laptop"], ["Pune", "Nashik", "Thane"], "https://example.invalid/repair", "service"]);
+  await M.saveServicesTool(owner, { client: name, services: [{ name: "Laptop repair", problems: [] }] });
+  assert.deepEqual((await sop.listServices(c.id)).find((v) => v.name === "Laptop repair").problems, [], "an empty list clears it");
+});
+
+test("typed lists: counts add up and each skipped line says why", async () => {
+  const [c] = await db.select().from(clients).where(eq(clients.name, CASES[1].name));
+  const r = await sop.importKeywords(c, "manual", "blue office chair\nchair, table, desk\n500 ml\nplastic chairs");
+  assert.deepEqual([r.found, r.added, r.excluded, r.reasons], [4, 2, 1, { list: 1, not_search: 1 }]);
+  await assert.rejects(sop.addSkipped(c, { reason: "list" }), /Nothing to add/);
+});

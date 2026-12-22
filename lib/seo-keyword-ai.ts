@@ -17,7 +17,7 @@ export const fitRunning = (r: FitRun | null) => Boolean(r?.running && Date.now()
 /** Searches the AI hasn't read against the current profile: undecided first, then kept ones, most searched first. Near-duplicates count once. */
 export function fitQueue(rows: SeoKeyword[], key: string) {
   const groups = new Map<string, SeoKeyword[]>();
-  for (const k of rows) if (k.verdict === "pending" || k.verdict === "keep") groups.set(variantKey(k.keyword), [...(groups.get(variantKey(k.keyword)) ?? []), k]);
+  for (const k of rows) if ((k.verdict === "pending" && !k.sources.includes("area")) || k.verdict === "keep") groups.set(variantKey(k.keyword), [...(groups.get(variantKey(k.keyword)) ?? []), k]);
   const size = (g: SeoKeyword[]) => Math.max(...g.map((k) => (k.searches ?? 0) * 10 + k.impressions)), open = (g: SeoKeyword[]) => g.some((k) => k.verdict === "pending");
   return [...groups.values()].filter((g) => g.some((k) => k.aiCheck?.key !== key)).sort((a, b) => Number(open(b)) - Number(open(a)) || size(b) - size(a));
 }

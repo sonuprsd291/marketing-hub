@@ -33,7 +33,7 @@ test("intent and page type follow the SOP table", () => {
   assert.equal(priorityFor("informational"), "low");
 });
 
-const ctx = { block: profileFilter({ name: "Acme", profile: { antiOffer: "wholesale\nplastic" }, services: ["Paper Cups"] }), areas: ["Delhi NCR", "Noida", "Delhi"], proof: "FSSAI licence" };
+const ctx = { block: profileFilter({ name: "Acme", profile: { antiOffer: "wholesale cups\nplastic" }, services: ["Paper Cups"] }), areas: ["Delhi NCR", "Noida", "Delhi"], proof: "FSSAI licence" };
 const k = (keyword, extra = {}) => ({ keyword, searches: 100, volumeKnown: true, impressions: 0, serpShows: null, intent: sopIntent(keyword), ...extra });
 
 test("excludes what the business doesn't sell, other areas, unproven claims, with a reason", () => {

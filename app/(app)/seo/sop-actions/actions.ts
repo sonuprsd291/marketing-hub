@@ -24,8 +24,8 @@ const ids = (fd: FormData, k = "ids") => fd.getAll(k).map(String).filter((x) => 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const quoted = (xs: string[]) => `${xs.slice(0, 3).map((x) => `“${x.slice(0, 60)}”`).join(", ")}${xs.length > 3 ? ` and ${xs.length - 3} more` : ""}`;
-/** What an import did: added, ruled out by the client profile, and lines that need splitting by a person. */
-const addedText = (r: sop.Added, one: string, how: string) => `${plural(r.added, one)} ${how}.${r.excluded ? ` ${r.excluded} of them excluded by the client profile (see Excluded).` : ""}${r.skipped.length ? ` Not added: ${quoted(r.skipped)}. Put one keyword per line, without commas.` : ""}`;
+/** What a run did; the page lists the reasons. */
+const addedText = (r: sop.RunReport) => { const skipped = Object.values(r.reasons).reduce((n, x) => n + x, 0); return `${plural(r.found, "keyword")} found: ${r.added} added${r.excluded ? ` (${r.excluded} of them to Excluded, by the client profile)` : ""}, ${r.already} already in the sheet, ${skipped} skipped.${skipped ? " See “Last run” for the reasons." : ""}`; };
 
 /** Where to go back to: only an SEO page of the Hub. */
 function back(fd: FormData) {
@@ -92,7 +92,7 @@ export async function findPlannerKeywords(fd: FormData) {
     const s = await sop.saveOwnSeeds(c.id, f(fd, "seeds").slice(0, 8000)), r = await sop.findPlannerKeywords(c, u.userId), ai = r.added > 0 && await aiReady();
     // The AI reads them after the page has answered; it saves suggestions only.
     if (ai) after(() => checkKeywordFit(c).then(() => undefined, () => undefined));
-    return `Keyword Planner found ${plural(r.found, "keyword")} from ${plural(r.seeds, "seed")}. ${addedText(r, "new keyword", "added to the sheet")}${r.left.length ? ` Too many services for one run, left out: ${quoted(r.left)}.` : ""}${r.failed.length ? ` No answer for ${quoted(r.failed)}.` : ""}${seedsSkipped(s.skipped)}${ai ? " The AI is now checking them against the client profile; its suggestions appear in the Keyword sheet in a few minutes." : ""}`;
+    return `Keyword Planner, ${plural(r.seeds, "seed")}. ${addedText(r)}${r.areas?.added ? ` ${plural(r.areas.added, "service + area phrase")} added.` : ""}${r.left.length ? ` Too many services for one run, left out: ${quoted(r.left)}.` : ""}${r.failed.length ? ` No answer for ${quoted(r.failed)}.` : ""}${seedsSkipped(s.skipped)}${ai ? " The AI is now checking them against the client profile; its suggestions appear in the Keyword sheet in a few minutes." : ""}`;
   });
 }
 export async function suggestSeeds(fd: FormData) {
@@ -122,10 +122,24 @@ export async function removeOldSeeds(fd: FormData) {
 export async function importKeywords(fd: FormData) {
   await run(fd, async (c) => {
     const from = f(fd, "from");
-    if (from === "autocomplete") return addedText(await sop.expandAutocomplete(c), "keyword", "added from Google autocomplete (free)");
-    if (!["research", "gsc", "rank", "profile", "manual"].includes(from)) throw new Error("Unknown source.");
-    return addedText(await sop.importKeywords(c, from as "research", f(fd, "typed").slice(0, 20000)), "new keyword", "added");
+    if (from === "autocomplete") return addedText(await sop.expandAutocomplete(c));
+    if (!["research", "gsc", "rank", "profile", "manual", "area"].includes(from)) throw new Error("Unknown source.");
+    return addedText(await sop.importKeywords(c, from as "research", f(fd, "typed").slice(0, 60000)));
   });
+}
+/** Adds keywords from the skipped list: the ticked ones, or all with the chosen reason. */
+export async function addSkipped(all: boolean, fd: FormData) {
+  await run(fd, async (c) => {
+    const r = await sop.addSkipped(c, { ...(all ? {} : { keywords: fd.getAll("skip").map(String).slice(0, 5000) }), source: f(fd, "source") || undefined, reason: f(fd, "reason") || undefined });
+    return `${plural(r.added + r.already, "skipped keyword")} added to the sheet.`;
+  });
+}
+/** Takes back exclusions the Hub made: one row, or everything a rule blocked. */
+export async function allowKeyword(id: string, fd: FormData) {
+  await run(fd, async (c) => { const sel = [...(await sop.withVariants(c.id, [z.uuid().parse(id)])).values()].flat(); return `${plural(await sop.allowKeywords(c, { ids: sel }), "keyword")} allowed and back under “To check”. The profile won't exclude ${sel.length === 1 ? "it" : "them"} again.`; });
+}
+export async function allowRule(fd: FormData) {
+  await run(fd, async (c) => `${plural(await sop.allowKeywords(c, { rule: f(fd, "rule") || "-" }), "keyword")} allowed. New ones will still be excluded: to stop that, change the client profile.`);
 }
 export async function refreshData(fd: FormData) {
   await run(fd, async (c) => { const r = await sop.refreshKeywordData(c); return `Data updated for ${plural(r.updated, "keyword")}.${r.dropped ? ` ${plural(r.dropped, "seed")} with no volume and no impressions moved to Excluded.` : ""}${r.excluded ? ` ${plural(r.excluded, "keyword")} excluded by the client profile.` : ""}${r.note ? ` ${r.note}` : ""}`; }, "edit_content");
