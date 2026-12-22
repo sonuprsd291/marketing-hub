@@ -134,7 +134,10 @@ export type VerdictContext = {
   /** Profile text that proves claims (certifications, key facts). */
   proof: string;
 };
-export type KeywordFacts = { keyword: string; searches: number | null; volumeKnown: boolean; impressions: number; serpShows: SerpShows | null; intent: SopIntent };
+export type KeywordFacts = { keyword: string; searches: number | null; volumeKnown: boolean; impressions: number; serpShows: SerpShows | null; intent: SopIntent;
+  /** Set by a person; otherwise it follows the intent. */ priority?: Priority | null;
+  /** What the last stored live results page showed, and when it was read. */ live?: { shows: SerpShows; date: string } | null;
+  /** Why the site counts as already on page one. */ pageOne?: string | null };
 export type VerdictSuggestion = { verdict: Verdict; reason: ExcludeReason | null; priority: Priority | null; why: string };
 
 /** The places in PLACES outside India; every other one is India or a city in it. */
@@ -143,8 +146,9 @@ const ABROAD = new Set(["usa", "uk", "uae", "dubai", "australia", "canada", "sin
 const served = (place: string, areas: string[]) => areas.some((a) => hasWord(a, place) || hasWord(place, a) || (!ABROAD.has(place) && hasWord(a.replace(/-/g, " "), "india")));
 
 /**
- * SOP step 2: Keep, Exclude or Hold, with the reason. Judged by what Google shows when a person has tagged it,
- * otherwise by the client profile, the words and the areas served. Always a suggestion: the team has the last word.
+ * SOP step 2: Keep, Exclude or Hold, with the reason. Judged by the client profile, the words and the areas served,
+ * then by what Google shows: a person's tag, the last stored live results, or the site already being on page one. Only
+ * High and Medium keywords wait for a look at Google. Always a suggestion: the team has the last word.
  */
 export function suggestVerdict(k: KeywordFacts, ctx: VerdictContext): VerdictSuggestion {
   const kw = normKw(k.keyword);
@@ -160,10 +164,15 @@ export function suggestVerdict(k: KeywordFacts, ctx: VerdictContext): VerdictSug
   if (k.serpShows === "different") return ex("different_meaning", "Google shows a different product or meaning.");
   if (k.serpShows === "brand_list" || k.serpShows === "news") return ex("brand_list", `Google shows ${SERP_SHOWS_LABEL[k.serpShows].toLowerCase()}, not providers.`);
   if (k.volumeKnown && !k.searches && !k.impressions) return ex("no_volume", "No Google volume and no Search Console impressions: untrack it.");
-  if (k.serpShows === "article" && k.intent === "informational") return { verdict: "keep", reason: null, priority: "low", why: "Google shows guides: a blog post that links to the service page." };
-  const priority = priorityFor(k.intent);
-  if (!k.serpShows) return { verdict: "pending", reason: null, priority, why: "Check what Google shows before deciding." };
-  return { verdict: "keep", reason: null, priority, why: `${SOP_INTENT_LABEL[k.intent]} search; Google shows ${SERP_SHOWS_LABEL[k.serpShows].toLowerCase()}.` };
+  const shows = k.serpShows ?? k.live?.shows ?? null, from = k.serpShows || !k.live ? "" : ` (live results, ${k.live.date})`;
+  if (shows === "article" && k.intent === "informational") return { verdict: "keep", reason: null, priority: k.priority ?? "low", why: `Google shows guides${from}: a blog post that links to the service page.` };
+  const priority = k.priority ?? priorityFor(k.intent);
+  if (shows) return { verdict: "keep", reason: null, priority, why: `${SOP_INTENT_LABEL[k.intent]} search; Google shows ${SERP_SHOWS_LABEL[shows].toLowerCase()}${from}.` };
+  if (k.pageOne) return { verdict: "keep", reason: null, priority, why: `${SOP_INTENT_LABEL[k.intent]} search; ${k.pageOne}.` };
+  if (priority === "high" || priority === "medium") return { verdict: "pending", reason: null, priority, why: "Check what Google shows before deciding." };
+  // Low priority is not worth a look at Google: keep what the site already shows for, park the rest (no new page comes from it).
+  return k.impressions ? { verdict: "keep", reason: null, priority, why: "Low priority, but the site already shows for it. No Google check needed." }
+    : { verdict: "hold", reason: null, priority, why: "Low priority and the site doesn't show for it: parked. No Google check needed." };
 }
 /** High = transactional (matches a service), Medium = commercial investigation, Low = informational with a path to the service. */
 export function priorityFor(intent: SopIntent): Priority {

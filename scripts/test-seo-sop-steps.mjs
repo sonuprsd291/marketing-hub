@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SOP_STEPS, stepStates, currentStep, autoCheck, stepOf } from "../lib/seo-sop-steps.ts";
 
-const empty = { services: 0, servicesWithSegments: 0, seedGroupsPerService: [], keywords: 0, sources: 0, withData: 0, withVolume: 0, serpChecked: 0, pending: 0, excludedNoReason: 0, keptNoPriority: 0, highKeywords: 0, highMapped: 0, duplicatePrimaries: 0, gaps: 0, pages: 0, pagesTracked: 0, spamPages: null, hiddenLinks: null, briefs: 0, pagesRead: 0, proposed: 0, querySourcesPerPage: [], typesCoveredPerPage: [], unansweredQueries: 0, richOk: 0, wordingHits: 0, factsBlockOk: 0, aiBlocked: null, serverHtmlOk: null, llmsHandWritten: null, orgCount: null, aiChecksThisMonth: 0, duplicateMeta: null, duplicateH1: null, broken: null, httpsOk: null, schemaErrors: null, schemaPagesChecked: 0, faqMismatch: null, submitted: 0, mappedLive: 0, mappedIndexed: 0, mapped404: 0 };
+const empty = { services: 0, servicesWithSegments: 0, seedGroupsPerService: [], keywords: 0, sources: 0, withData: 0, googleDue: 0, googleDone: 0, pending: 0, excludedNoReason: 0, keptNoPriority: 0, highKeywords: 0, highMapped: 0, duplicatePrimaries: 0, gaps: 0, pages: 0, pagesTracked: 0, spamPages: null, hiddenLinks: null, briefs: 0, pagesRead: 0, proposed: 0, querySourcesPerPage: [], typesCoveredPerPage: [], unansweredQueries: 0, richOk: 0, wordingHits: 0, factsBlockOk: 0, aiBlocked: null, serverHtmlOk: null, llmsHandWritten: null, orgCount: null, aiChecksThisMonth: 0, duplicateMeta: null, duplicateH1: null, broken: null, httpsOk: null, schemaErrors: null, schemaPagesChecked: 0, faqMismatch: null, submitted: 0, mappedLive: 0, mappedIndexed: 0, mapped404: 0 };
 
 test("the 10 SOP steps in order, with the health check before step 4 and the report last", () => {
   assert.deepEqual(SOP_STEPS.map((s) => s.n), ["1", "2", "3", "✓", "4", "5", "6", "7", "8", "9", "10", "★"]);
@@ -17,11 +17,14 @@ test("a new client starts at step 1; nothing counts as done with no data", () =>
 });
 
 test("the Hub ticks what it can see; a person ticks the rest", () => {
-  const f = { ...empty, services: 2, servicesWithSegments: 2, seedGroupsPerService: [3, 3], keywords: 10, sources: 3, withData: 10 };
+  const f = { ...empty, services: 2, servicesWithSegments: 2, seedGroupsPerService: [3, 3], keywords: 10, sources: 3, withData: 10, pending: 4, googleDue: 2, googleDone: 3 };
   const st = stepStates(f, {});
   assert.equal(st[0].status, "done");
   assert.equal(currentStep(st).step.key, "filter");
   assert.deepEqual(autoCheck("research", "sources", { ...f, sources: 2 }), [false, "2 sources used"]);
+  assert.deepEqual(autoCheck("filter", "serp", f), [false, "2 High and Medium keywords to check on Google, 3 known"]);
+  assert.equal(autoCheck("filter", "serp", { ...f, googleDue: 0 })[0], true);
+  assert.equal(autoCheck("filter", "serp", empty)[0], false, "no keywords yet is not done");
   const health = stepStates(f, { "health.files": { at: "2026-12-21T00:00:00Z", by: "Sonu" } }).find((s) => s.step.key === "health");
   assert.equal(health.items.find((i) => i.key === "files").done, true);
   assert.equal(health.items.find((i) => i.key === "files").manual, true);
