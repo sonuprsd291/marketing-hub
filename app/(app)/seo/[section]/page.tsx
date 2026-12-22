@@ -15,6 +15,7 @@ import {SearchData} from "@/components/search-data";
 import {KeywordResearchPage} from "@/components/keyword-research";
 import {SopBoard,SopServices,SopSheet,SopReview,SopSiteCheck,SopBriefs,SopFacts,SopAiSearch,SopSchema,SopIndexing} from "@/components/seo-sop";
 
+import {SeoFind} from "@/components/seo-find";
 import {websiteApprovalsRedirect,movedHref} from "@/lib/workspace-nav";
 import {ContentHub} from "@/components/content-hub";
 import {ArticleWorkspace} from "@/components/article-workspace";
@@ -40,6 +41,7 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  if(section==="technical")return <TechnicalSeo searchParams={searchParams}/>;
  if(section==="indexing")return <><IndexCoverage searchParams={searchParams}/><SopIndexing searchParams={searchParams}/></>;
  if(section==="steps")return <SopBoard searchParams={searchParams}/>;
+ if(section==="find")return <SeoFind searchParams={searchParams}/>;
  if(section==="services")return <SopServices searchParams={searchParams}/>;
  if(section==="sheet")return <SopSheet searchParams={searchParams}/>;
  if(section==="review")return <SopReview searchParams={searchParams}/>;

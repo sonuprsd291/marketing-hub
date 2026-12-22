@@ -1,20 +1,15 @@
+import { SEO_PAGE } from "./seo-pages";
 export type Channel = "seo" | "paid" | "social";
 export type ChannelItem = { slug: string; label: string; hidden?: boolean; match?: string[]; menu?: string; href?: string };
 export const CHANNELS: { key: Channel; label: string; root: string; description: string; items: ChannelItem[] }[] = [
   { key:"seo", label:"SEO", root:"/seo", description:"Google search: keywords, pages, site health, content and results.", items:[
     // The menu groups Search by what you work on (lib/seo-workflow.ts SEARCH_GROUPS): each group opens its first page; its other pages are tabs on that group.
-    {slug:"",label:"Overview",match:["steps"]},
-    {slug:"services",label:"Keywords",menu:"1 Keywords",match:["sheet","review","keywords","search-data","rankings","insights","competitors"]},
-    {slug:"site-check",label:"Site setup",menu:"2 Site setup",match:["ai-search","technical"]},
-    {slug:"briefs",label:"Pages",menu:"3 Pages",match:["facts","ctr-rewriter","schema","queue","pages","page-improve","content-refresh","internal-links","missing-images","products","content","article-drafting"]},
-    {slug:"indexing",label:"Go live",menu:"4 Go live",match:["performance","changes","reports"]},
-    {slug:"steps",label:"All steps & checklists",hidden:true},{slug:"ai-search",label:"AI search",hidden:true},{slug:"ctr-rewriter",label:"Titles & descriptions",hidden:true},{slug:"performance",label:"Clicks from Google",hidden:true},
-    {slug:"queue",label:"Quick fixes",hidden:true},{slug:"sheet",label:"Keyword sheet",hidden:true},{slug:"review",label:"Keyword Review",hidden:true},{slug:"technical",label:"Site problems",hidden:true},
-    {slug:"facts",label:"Client questions",hidden:true},{slug:"pages",label:"All pages",hidden:true},{slug:"content",label:"New articles",hidden:true},{slug:"schema",label:"Schema",hidden:true},{slug:"rankings",label:"Rankings",hidden:true},
-    {slug:"search-data",label:"Search terms",hidden:true},{slug:"insights",label:"Insights & competing pages",hidden:true},{slug:"keywords",label:"Keyword research",hidden:true},{slug:"competitors",label:"Competitors",hidden:true},
-    {slug:"page-improve",label:"Page workbench",hidden:true},{slug:"content-refresh",label:"Pages to refresh",hidden:true},{slug:"internal-links",label:"Internal links",hidden:true},{slug:"missing-images",label:"Image alt text",hidden:true},{slug:"products",label:"Product pages",hidden:true},{slug:"opportunities",label:"Search ideas",hidden:true},
-    {slug:"article-drafting",label:"New articles",hidden:true},{slug:"changes",label:"History & results",hidden:true},
-    {slug:"reports",label:"Search report",hidden:true},
+    {slug:"",label:"Overview",match:["steps","find"]},
+    {slug:"services",label:SEO_PAGE.services,menu:"1 Keywords",match:["sheet","review","keywords","search-data","rankings","insights","competitors"]},
+    {slug:"site-check",label:SEO_PAGE["site-check"],menu:"2 Site setup",match:["ai-search","technical"]},
+    {slug:"briefs",label:SEO_PAGE.briefs,menu:"3 Pages",match:["facts","ctr-rewriter","schema","queue","pages","page-improve","content-refresh","internal-links","missing-images","products","content","article-drafting"]},
+    {slug:"indexing",label:SEO_PAGE.indexing,menu:"4 Go live",match:["performance","changes","reports"]},
+    ...(Object.entries(SEO_PAGE).filter(([slug])=>!["services","site-check","briefs","indexing"].includes(slug)).map(([slug,label])=>({slug,label,hidden:true}))),
   ]},
   { key:"paid", label:"Ads", root:"/ads", description:"Paid media performance and creative operations.", items:[
     {slug:"",label:"Overview"},{slug:"google",label:"Google Ads"},{slug:"meta",label:"Meta Ads"},{slug:"opportunities",label:"Ad ideas",hidden:true},{slug:"shopping",label:"Shopping (Merchant Center)"},{slug:"changes",label:"Ad changes"},{slug:"ad-copy",label:"Write ads"},{slug:"reports",label:"Ads report",hidden:true},

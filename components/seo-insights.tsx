@@ -1,3 +1,4 @@
+import { SEO_PAGE } from "@/lib/seo-pages";
 import { Trend } from "./move-arrow";
 import Link from "@/components/client-link";
 import { Suspense } from "react";
@@ -28,7 +29,7 @@ const INTENT_COLORS: Record<string, string> = { brand: "#7c3aed", local: "#0891b
 export async function SeoInsightsPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
-  const title = "Keyword insights";
+  const title = SEO_PAGE.insights;
   if (!client) return <><PageHeader title={title} description="Positions, winners and losers, search intent, competing pages and more." /><ChooseClient path="/seo/insights" why="Keyword insights read one Search Console property at a time." /></>;
   const { current, previous } = selectedRange(sp);
   const tab = (MOVER_TABS.map((t) => t.key) as string[]).includes(one(sp.movers) ?? "") ? (one(sp.movers) as MoverTab) : "improved";

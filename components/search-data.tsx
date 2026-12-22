@@ -1,3 +1,4 @@
+import { SEO_PAGE } from "@/lib/seo-pages";
 import { SortArrow } from "./move-arrow";
 import Link from "@/components/client-link";
 import { ChooseClient } from "@/components/choose-client";
@@ -43,9 +44,9 @@ function Change({ cur, prev, lowerBetter = false }: { cur: number | null; prev: 
 export async function SearchData({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const c = await findClient(await selectedClientId(sp));
-  const title = "Search data";
+  const title = SEO_PAGE["search-data"];
   const blurb = "Every search and page from Search Console for up to 16 months: any dates, country and device, a keyword list, pages competing for the same search and rich results.";
-  if (!c) return <><PageHeader title={title} description={blurb} /><ChooseClient path="/seo/search-data" why="Search data is stored per client." /></>;
+  if (!c) return <><PageHeader title={title} description={blurb} /><ChooseClient path="/seo/search-data" why="Search terms are stored per client." /></>;
   if (!c.gscSiteUrl) return <><PageHeader title={title} description={blurb} /><Card><Empty title="Search Console is not connected">Connect it in <Link href={`/clients/${c.id}/edit`} className="link">Client setup</Link>. The Hub then loads 16 months of data, a slice every 15 minutes.</Empty></Card></>;
 
   const st = await storeStatus(c.id);

@@ -1,3 +1,4 @@
+import { SEO_PAGE } from "@/lib/seo-pages";
 import { Trend } from "./move-arrow";
 import Link from "@/components/client-link";
 import { ChooseClient } from "@/components/choose-client";
@@ -20,7 +21,7 @@ const shareDelta = (cur: number, prev: number | null) => {
 export async function SeoCompetitors({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const c = await findClient(await selectedClientId(sp));
-  const title = "Competitors";
+  const title = SEO_PAGE.competitors;
   if (!c) return <><PageHeader title={title} description="Who else ranks on Google for your keywords, and your share of the clicks." /><ChooseClient path="/seo/competitors" why="Competitors are read from one client's tracked keywords." /></>;
   const [d, cfg] = await Promise.all([competitorInsights(c), getKeywordDataConfig()]);
   const header = <PageHeader title={title} description={`${c.name} · Real Google results for your tracked keywords (DataForSEO, ${cfg.locationCode === 2356 ? "India" : `location ${cfg.locationCode}`}). Share of voice = your part of the clicks all top-20 results get, by search volume.`}

@@ -100,7 +100,7 @@ export async function lookupVolumes(c: Pick<Client, "id" | "googleAdsCustomerId"
   if (fetch && list.length) {
     try {
       note = await refreshVolumes(c, list);
-      if (note === null) error = "No volume source is connected. Link a Google Ads account or DataForSEO in Settings → Connections → Keyword data, or upload a Keyword Planner file in Search data → Search volumes.";
+      if (note === null) error = "No volume source is connected. Link a Google Ads account or DataForSEO in Settings → Connections → Keyword data, or upload a Keyword Planner file in Search terms → Search volumes.";
     } catch (e) { error = (e instanceof Error ? e.message : String(e)).slice(0, 600); }
   }
   return { keywords: list, volumes: await volumesFor(c.id, list), note, error };

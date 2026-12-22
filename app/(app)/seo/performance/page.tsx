@@ -1,3 +1,4 @@
+import { SEO_PAGE } from "@/lib/seo-pages";
 import { OutArrow } from "@/components/move-arrow";
 import { DateToolbar } from "@/components/date-toolbar";
 import { DataCoverage } from "@/components/data-coverage";
@@ -32,7 +33,7 @@ export default async function SeoPerformancePage({ searchParams }: { searchParam
   const header = (
     <>
     <PageHeader
-      title="Search performance"
+      title={SEO_PAGE.performance}
       description={`Google Search Console${client ? "" : " for all clients"} · ${prettyRange(cur)} (latest days may be incomplete)`}
     />
     <DateToolbar description="Search Console performance · final data, about 3 days behind"/>
@@ -193,7 +194,7 @@ async function GscDetail({ client, cur, prev, siteClicks, siteImpressions }: { c
                 </Table>
               ) : <p className="p-5 text-sm text-gray-500">No obvious CTR problems. 👍</p>}
             </Card>
-            <Card title="Pages losing traffic (refresh these)" padded={false} actions={<Link href={`/seo/content-refresh?client=${client.id}`} className="btn btn-sm">Improve pages</Link>}>
+            <Card title="Pages losing traffic (refresh these)" padded={false} actions={<Link href={`/seo/content-refresh?client=${client.id}`} className="btn btn-sm">Pages to refresh</Link>}>
               {opp.declining.length ? (
                 <Table head={["Page", "Clicks now", "Before", "Change"]} align={["left", "right", "right", "right"]}>
                   {opp.declining.map((r) => (

@@ -1,3 +1,4 @@
+import { SEO_PAGE } from "@/lib/seo-pages";
 import Link from "@/components/client-link";
 import { eq } from "drizzle-orm";
 import { ArrowRight } from "lucide-react";
@@ -35,7 +36,7 @@ export async function SeoQueuePage({ searchParams }: { searchParams: SP }) {
   const noGsc = list.length > 0 && list.every((c) => !c.gscSiteUrl);
 
   return <>
-    <PageHeader title="To-do list" description={`${client ? `${client.name} · ` : "All clients · "}Everything worth doing for SEO, biggest impact first. Doing an item drafts the change for you; nothing changes on a website until you approve it.`} />
+    <PageHeader title={SEO_PAGE.queue} description={`${client ? `${client.name} · ` : "All clients · "}Everything worth doing for SEO, biggest impact first. Doing an item drafts the change for you; nothing changes on a website until you approve it.`} />
     <Flash sp={sp} />
     <div className="queue-summary">
       <div><strong>{items.length}</strong><span>to do</span></div>

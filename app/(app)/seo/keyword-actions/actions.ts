@@ -113,7 +113,7 @@ export async function planArticle(fd: FormData) {
       PAGE_TYPE_LABEL[pageType] && `Page type: ${PAGE_TYPE_LABEL[pageType]}`,
       field(fd, "why") && `Why: ${field(fd, "why").slice(0, 400)}`,
       r?.goal && `Goal: ${r.goal}`,
-      "From Keyword research.",
+      "From Keyword ideas.",
     ].filter(Boolean).join("\n");
     const row = { clientId: c.id, type: "blog", title, brief, keywords, status: "new", data: { channel: "seo", source: "keyword_research", researchId: rid, intent: intent || null, pageType: pageType || null } };
     const fresh = freshIdeas([row], await knownIdeas(c.id));

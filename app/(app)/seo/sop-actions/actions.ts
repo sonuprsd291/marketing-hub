@@ -293,10 +293,10 @@ export async function submitIndexNow(fd: FormData) {
     return `${plural(urls.length, "URL")} submitted to IndexNow: ${r.text}`;
   }, "publish_content");
 }
-export async function markInspected(fd: FormData) {
+/** The page comes bound to the action: React drops a button's own name and value when formAction is a server action. */
+export async function markInspected(pageId: string, on: boolean, fd: FormData) {
   await run(fd, async (c) => {
-    const [id, on] = (f(fd, "inspect") || `${f(fd, "pageId")}:${f(fd, "on")}`).split(":");
-    await sop.markInspected(c.id, z.uuid().parse(id), on === "1");
-    return on === "1" ? "Marked as requested in URL Inspection." : "Unmarked.";
+    await sop.markInspected(c.id, z.uuid().parse(pageId), on === true);
+    return on === true ? "Marked as requested in URL Inspection." : "Unmarked.";
   });
 }

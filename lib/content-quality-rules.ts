@@ -73,5 +73,5 @@ export function contentQualityAlert(r: QualityReport): { type: string; severity:
     r.notIndexed.length >= 5 ? `${r.notIndexed.length} pages crawled but not indexed (likely: ${Object.entries(r.reasonCounts).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, n]) => `${n} ${k.replace(/_/g, " ")}`).join(", ")})` : "",
   ].filter(Boolean);
   if (!parts.length) return null;
-  return { type: "content_quality", severity: "warning", message: `Content problems on the site: ${parts.join("; ")}. See SEO → Index coverage for the pages and fixes.` };
+  return { type: "content_quality", severity: "warning", message: `Content problems on the site: ${parts.join("; ")}. See SEO → Indexing for the pages and fixes.` };
 }

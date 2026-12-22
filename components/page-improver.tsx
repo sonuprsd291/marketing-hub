@@ -1,3 +1,4 @@
+import { SEO_PAGE } from "@/lib/seo-pages";
 import { OutArrow } from "./move-arrow";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { ChooseClient } from "@/components/choose-client";
@@ -28,7 +29,7 @@ export async function PageImprover({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const c = await findClient(await selectedClientId(sp));
   const rawPage = one(sp.page) ?? "", keyword = (one(sp.keyword) ?? "").trim().slice(0, 200);
-  const head = <PageHeader title="Page workbench" description="Everything about one page and what to do for it. Nothing changes on the website until you approve it." />;
+  const head = <PageHeader title={SEO_PAGE["page-improve"]} description="Everything about one page and what to do for it. Nothing changes on the website until you approve it." />;
   if (!c) return <>{head}<ChooseClient path="/seo/page-improve" why="Pick the client whose page you want to improve." /></>;
   let page = "";
   try { page = clientPage(c, rawPage); } catch { return <>{head}<Card><Empty title="Pick a page on this client's website"><Link href={`/seo/pages?client=${c.id}`} className="link">Open All pages</Link> and choose one.</Empty></Card></>; }
@@ -50,7 +51,7 @@ export async function PageImprover({ searchParams }: { searchParams: SP }) {
   const analyseBtn = (primary: boolean) => <form action={analyseRefreshPage}>{fields}<SubmitButton className={primary ? "btn-primary btn-sm" : "btn btn-sm"} pendingText="Analysing page… (up to 2 min)">{analysis ? "Analyse again" : "Analyse page"}</SubmitButton></form>;
   const refreshBtn = <form action={createRefreshDraft}>{fields}<input type="hidden" name="kind" value="refresh" /><SubmitButton className="btn-primary btn-sm" pendingText="Writing refreshed draft… (up to 2 min)">{analysis ? "Create refresh draft with analysis" : "Create refresh draft"}</SubmitButton></form>;
   return <>
-    <PageHeader title="Page workbench" description={`${c.name} · Searches, rank, click-through, snippet, index status, links and problems for one page, with fixes saved as drafts. Nothing goes live until it is approved.`} actions={<div className="flex flex-wrap gap-2"><Link href={`/seo/pages?client=${c.id}`} className="btn btn-sm">All pages</Link>{analyseBtn(!analysis)}</div>} />
+    <PageHeader title={SEO_PAGE["page-improve"]} description={`${c.name} · Searches, rank, click-through, snippet, index status, links and problems for one page, with fixes saved as drafts. Nothing goes live until it is approved.`} actions={<div className="flex flex-wrap gap-2"><Link href={`/seo/pages?client=${c.id}`} className="btn btn-sm">All pages</Link>{analyseBtn(!analysis)}</div>} />
     <DateToolbar defaultDays={30} compare={false} description="Search Console period used for this page" />
     <Flash sp={sp} />
     <Card className="mb-6">

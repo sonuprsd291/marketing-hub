@@ -172,7 +172,7 @@ export function buildQueue(input: {
     title: `${input.notIndexed} page${input.notIndexed === 1 ? " is" : "s are"} not in Google`,
     why: "Pages that aren't indexed can't get any search clicks. See why for each and ask Google to index the good ones.",
     gain: Math.min(input.notIndexed * 3, 60), estimate: false, priority: input.notIndexed >= 10 ? "high" : "medium",
-    action: { type: "link", href: q("/seo/indexing?state=not_indexed") }, actionLabel: "See which pages", tool: { label: "Index coverage", href: q("/seo/indexing") },
+    action: { type: "link", href: q("/seo/indexing?state=not_indexed") }, actionLabel: "See which pages", tool: { label: "Indexing", href: q("/seo/indexing") },
   });
 
   // 6. Content cadence: one article a week keeps the site growing.

@@ -1,3 +1,4 @@
+import { SEO_PAGE } from "@/lib/seo-pages";
 import Link from "@/components/client-link";
 import { ChooseClient } from "@/components/choose-client";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
@@ -11,7 +12,7 @@ import { replaceMissingImage } from "@/app/(app)/seo/technical-actions/actions";
 export async function MissingImages({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
-  const head = <PageHeader title="Missing images" description="Images still in the WordPress media library whose files are gone from the server. Upload a replacement once and every post that used it shows it again, at the same address and sizes." actions={client ? <Link href={`/seo/technical?client=${client.id}`} className="btn">Site problems</Link> : undefined} />;
+  const head = <PageHeader title={SEO_PAGE["missing-images"]} description="Images still in the WordPress media library whose files are gone from the server. Upload a replacement once and every post that used it shows it again, at the same address and sizes." actions={client ? <Link href={`/seo/technical?client=${client.id}`} className="btn">Site problems</Link> : undefined} />;
   if (!client) return <>{head}<ChooseClient path="/seo/missing-images" why="This checks one website at a time." /></>;
   const res = await missingMedia(client).catch((e: unknown) => ({ state: "error" as const, message: e instanceof Error ? e.message : "The site did not answer." }));
   return (

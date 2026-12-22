@@ -20,7 +20,7 @@ import { pageKeyOf } from "./seo-safe-rules";
 
 const pageLabel = (p: { url: string | null; primaryKeyword: string | null }) => p.url ?? `(new page) ${p.primaryKeyword ?? ""}`;
 
-/** Where the client is in the 10 steps, and the Keyword Review (one row per page). */
+/** Where the client is in the 12 steps, and the Keyword Review (one row per page). */
 export async function keywordReview(c: Client, a: { pending?: boolean; limit?: number }) {
   const w = await workbook(c.id);
   const states = stepStates(await sopFacts(c, w), w.wf.ticks as Ticks), cur = currentStep(states);
@@ -94,7 +94,7 @@ export async function setKeywordVerdict(w: Who, a: { client: string; items: { ke
     });
     done.push(k.keyword);
   }
-  return { client: c.name, saved: done.length, notInSheet: missing, note: missing.length ? "Keywords not in the sheet are skipped; add them in SEO → Steps → Research." : undefined };
+  return { client: c.name, saved: done.length, notInSheet: missing, note: missing.length ? "Keywords not in the sheet are skipped; add them in SEO → Keyword research." : undefined };
 }
 
 export async function addHiddenQueries(w: Who, a: { client: string; page: string; questions: string[]; source?: string }) {

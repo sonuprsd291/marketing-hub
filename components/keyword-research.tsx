@@ -1,3 +1,4 @@
+import { SEO_PAGE } from "@/lib/seo-pages";
 import Link from "@/components/client-link";
 import { ChooseClient } from "@/components/choose-client";
 import { PageHeader, Card, Empty, Flash, Badge } from "./ui";
@@ -29,7 +30,7 @@ const sum = (rows: IdeaRow[]) => volumeLabel(rows.reduce((s, r) => s + (r.search
 export async function KeywordResearchPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const c = await findClient(await selectedClientId(sp));
-  const title = "Keyword research";
+  const title = SEO_PAGE.keywords;
   if (!c) return <><PageHeader title={title} description="Goal-led keyword research: the site's real searches plus new keyword ideas, commercial first, with a page for every topic." /><ChooseClient path="/seo/keywords" why="Keyword research is planned around one client's business and goal." /></>;
   const [list, research, src, spent, ai] = await Promise.all([listResearch(c.id), getResearch(c.id, one(sp.r) ?? null), researchSources(c), spentThisMonth(), aiReady()]);
   // Older searches saved the full profile goals: show (and match keywords against) the short version. One AI call per distinct goal, then cached.

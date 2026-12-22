@@ -1,3 +1,4 @@
+import { SEO_PAGE } from "@/lib/seo-pages";
 import Link from "@/components/client-link";
 import { ArrowRight } from "lucide-react";
 import { and, count, gte, inArray, ne } from "drizzle-orm";
@@ -19,7 +20,7 @@ const TONE_LABEL: Record<Tone, string> = { next: "Do this next", attention: "Nee
 
 /** SEO overview: the one thing to do next, the four steps, and the top of the to-do list. */
 /** The numbers at a glance. Not steps: the SEO steps are the four phases in components/seo-sop.tsx. */
-const CARD_TITLE: Record<SeoStageKey, string> = { check: "Clicks from Google", work: "Quick fixes", approve: "Waiting for approval", results: "Results" };
+const CARD_TITLE: Record<SeoStageKey, string> = { check: "Clicks from Google", work: "To-do list", approve: "Waiting for approval", results: "Results" };
 
 export async function SeoHome({ clients, range, previous }: { clients: Client[]; range: Range; previous: Range }) {
   const ids = clients.map((c) => c.id);
@@ -91,7 +92,7 @@ export async function SeoHome({ clients, range, previous }: { clients: Client[];
             <p className="seo-stage-caption">{c.caption}</p>
             <ul className="seo-stage-tools">
               {links.map((tool) => <li key={tool.slug}><Link href={toolHref(tool)}>{tool.label} <ArrowRight size={12} aria-hidden="true" /></Link></li>)}
-              {s.key === "results" && <li><Link href="/seo/reports">SEO report <ArrowRight size={12} aria-hidden="true" /></Link></li>}
+              {s.key === "results" && <li><Link href="/seo/reports">{SEO_PAGE.reports} <ArrowRight size={12} aria-hidden="true" /></Link></li>}
             </ul>
           </li>;
         })}

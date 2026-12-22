@@ -1,3 +1,4 @@
+import { SEO_PAGE } from "@/lib/seo-pages";
 import { Fragment } from "react";
 import { asc, eq } from "drizzle-orm";
 import { ChooseClient } from "@/components/choose-client";
@@ -36,7 +37,7 @@ const EXTRA: Record<string, string> = { redirect: "Redirects", broken: "Broken o
 export async function IndexCoverage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
-  const title = "Index coverage";
+  const title = SEO_PAGE.indexing;
   if (!client) return <><PageHeader title={title} description="Which sitemap pages Google and Bing have indexed, and why the others are not." /><ChooseClient path="/seo/indexing" why="Index coverage checks one website at a time." /></>;
   const [all, bingKey, files, search] = await Promise.all([db.select().from(indexStatus).where(eq(indexStatus.clientId, client.id)).orderBy(asc(indexStatus.url)), getBingKey(), db.select().from(sitemapFiles).where(eq(sitemapFiles.clientId, client.id)).orderBy(asc(sitemapFiles.url)), searchByPage(client.id)]);
   const listed = all.filter((r) => r.inSitemap), extraRows = all.filter((r) => !r.inSitemap && r.origin !== "sitemap"), removed = all.filter((r) => !r.inSitemap && r.origin === "sitemap").length;

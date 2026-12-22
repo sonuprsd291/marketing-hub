@@ -1,3 +1,4 @@
+import { SEO_PAGE } from "@/lib/seo-pages";
 import Link from "@/components/client-link";
 import { ChooseClient } from "@/components/choose-client";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
@@ -21,7 +22,7 @@ function Highlight({ text, phrase }: { text: string; phrase: string }) {
 export async function InternalLinks({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const c = await findClient(await selectedClientId(sp));
-  if (!c) return <><PageHeader title="Internal links" description="Link your pages to each other where the words are already there." /><ChooseClient path="/seo/internal-links" why="Internal links are found on one website at a time." /></>;
+  if (!c) return <><PageHeader title={SEO_PAGE["internal-links"]} description="Link your pages to each other where the words are already there." /><ChooseClient path="/seo/internal-links" why="Internal links are found on one website at a time." /></>;
   const scan = await loadLinkScan(c.id);
   const open = scan ? scan.items.filter((i) => !isSent(scan, i)) : [];
   const groups = [...open.reduce((m, i) => m.set(i.source, [...(m.get(i.source) ?? []), i]), new Map<string, typeof open>())];
@@ -33,7 +34,7 @@ export async function InternalLinks({ searchParams }: { searchParams: SP }) {
     { title: "Live & checked", text: "Link confirmed on the page", href: `/seo/changes?client=${c.id}` },
   ], [Boolean(scan), Boolean(scan) && open.length === 0, false, false]);
   return <>
-    <PageHeader title="Internal links" description={`${c.name} · Finds sentences on your own pages that already use a phrase another page ranks for (positions 4–30), and links them. Nothing else on the page changes.`}
+    <PageHeader title={SEO_PAGE["internal-links"]} description={`${c.name} · Finds sentences on your own pages that already use a phrase another page ranks for (positions 4–30), and links them. Nothing else on the page changes.`}
       actions={<form action={scanLinks}>{id}<SubmitButton className="btn-primary" pendingText="Reading pages… about a minute">{scan ? "Scan again" : "Find link opportunities"}</SubmitButton></form>} />
     <Flash sp={sp} />
     {!c.gscSiteUrl && <div role="note" className="setup-notice"><span><strong>Search Console isn&apos;t connected</strong> for {c.name}. It tells us which pages need links and which words to use.</span><Link href={`/clients/${c.id}/edit#channels`}>Connect it</Link></div>}

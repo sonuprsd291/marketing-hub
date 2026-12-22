@@ -173,7 +173,7 @@ export async function importKeywords(c: Client, from: "research" | "gsc" | "rank
 /** Google's suggestions (free). A few prompts per seed; spaced so Google doesn't refuse. */
 export async function expandAutocomplete(c: Client, seeds?: string[]) {
   const base = seeds?.length ? seeds : (await db.select({ k: seoKeywords.keyword }).from(seoKeywords).where(and(eq(seoKeywords.clientId, c.id), sql`'seed' = any(${seoKeywords.sources})`, eq(seoKeywords.seedGroup, "service"))).limit(8)).map((r) => r.k);
-  if (!base.length) throw new Error("Write seeds first (Services & seeds), then expand them.");
+  if (!base.length) throw new Error("Write seeds first (Keyword research), then expand them.");
   const found: string[] = [];
   for (const s of base.slice(0, 8)) for (const p of autocompletePrompts(s).slice(0, 4)) { found.push(...(await suggest(p))); await new Promise((r) => setTimeout(r, 150)); }
   return upsertKeywords(c, found.map((k) => ({ keyword: k, source: "autocomplete" })));
@@ -325,7 +325,7 @@ export async function buildMap(c: Client) {
   const live = kws.filter((k) => k.priority !== "hold");
   if (!live.length) throw new Error("Keep some keywords first (step 2), then build the map.");
   const site = await siteIndex(c, true);
-  if (c.website && !site.pages.length) throw new Error("The Hub could not read any page of this website, so it can't tell new pages from existing ones. Check the sitemap in Index coverage, then try again.");
+  if (c.website && !site.pages.length) throw new Error("The Hub could not read any page of this website, so it can't tell new pages from existing ones. Check the sitemap in Indexing, then try again.");
   const svcName = new Map(services.map((s) => [s.id, s.name]));
   const unmapped = live.filter((k) => !k.pageId || !pages.some((p) => p.id === k.pageId));
   const clusters = clusterKeywords(unmapped.map((k) => ({ id: k.id, keyword: k.keyword, searches: k.searches, impressions: k.impressions, intent: k.intent as SopIntent, pages: k.gscPage ? [k.gscPage] : [], cluster: k.cluster })));
@@ -736,7 +736,7 @@ export async function proposeSchema(c: Client, pageId: string) {
   const crumbs = [{ name: "Home", url: `${origin}/` }, ...(svc?.pillarUrl && !samePage(svc.pillarUrl, p.url) ? [{ name: svc.name, url: svc.pillarUrl }] : []), ...(p.pageType === "home" ? [] : [{ name: audit.snapshot?.h1 || p.title || p.primaryKeyword || "Page", url: p.url }])];
   const schema = buildSchema({ pageType: p.pageType, url: p.url, name: audit.snapshot?.h1 || p.title || p.primaryKeyword || c.name, description: audit.snapshot?.meta || "", siteUrl: origin, orgName: c.name, areaServed: svc?.areas.length ? svc.areas : splitList(c.businessProfile?.markets, 6), serviceType: svc?.name, faq: audit.faq?.filter((f) => f.a).slice(0, 12), breadcrumbs: crumbs.length > 1 ? crumbs : undefined });
   if (!(schema["@graph"] as unknown[]).length) throw new Error("Nothing to add for this page type.");
-  return proposeChange({ clientId: c.id, url: p.url, field: "schema", after: JSON.stringify(schema), reason: `SEO SOP step 9: ${p.pageType} schema matching the visible page${audit.faq?.length ? ` (FAQ ${audit.faq.length} questions, word for word)` : ""}.`, source: "sop", sourceId: p.id });
+  return proposeChange({ clientId: c.id, url: p.url, field: "schema", after: JSON.stringify(schema), reason: `Schema: ${p.pageType} schema matching the visible page${audit.faq?.length ? ` (FAQ ${audit.faq.length} questions, word for word)` : ""}.`, source: "sop", sourceId: p.id });
 }
 
 // ─── Step 7: AI search ──────────────────────────────────
@@ -765,14 +765,14 @@ export async function proposeLlms(c: Client, body?: string) {
   });
   const w = await workflowRow(c.id);
   const before = String((w.audits as { ai?: { llmsBody?: string } }).ai?.llmsBody ?? "");
-  return proposeChange({ clientId: c.id, url: `${origin}/llms.txt`, field: "site_file", target: { path: "/llms.txt" }, after: text, before, reason: "SEO SOP step 7: hand-written /llms.txt listing the buyer pages with one line each. The old file stays as the undo.", source: "sop" });
+  return proposeChange({ clientId: c.id, url: `${origin}/llms.txt`, field: "site_file", target: { path: "/llms.txt" }, after: text, before, reason: "AI search: hand-written /llms.txt listing the buyer pages with one line each. The old file stays as the undo.", source: "sop" });
 }
 /** The one site-wide Organization node, as a draft schema change on the home page. */
 export async function proposeOrganization(c: Client, sameAs: string[]) {
   const origin = originOf(c);
   if (!origin) throw new Error("Set the client's website first.");
   const schema = organizationSchema({ siteUrl: origin, name: c.name, sameAs: sameAs.filter((u) => /^https?:\/\//.test(u)).slice(0, 12), local: c.businessType === "local_service" });
-  return proposeChange({ clientId: c.id, url: `${origin}/`, field: "schema", after: JSON.stringify(schema), reason: "SEO SOP step 7/9: one Organization node with a single #organization @id and sameAs links to every profile. Remove other Organization snippets (theme, header/footer) after a backup.", source: "sop" });
+  return proposeChange({ clientId: c.id, url: `${origin}/`, field: "schema", after: JSON.stringify(schema), reason: "AI search: one Organization node with a single #organization @id and sameAs links to every profile. Remove other Organization snippets (theme, header/footer) after a backup.", source: "sop" });
 }
 export async function logAiCheck(clientId: string, userId: string | null, p: { prompt: string; assistant: string; present: boolean; said: string; sources: string }) {
   const prompt = p.prompt.trim().slice(0, 300);
@@ -810,7 +810,7 @@ export async function setupIndexNow(c: Client) {
   const w = await workflowRow(c.id);
   const key = w.indexnowKey && isIndexNowKey(w.indexnowKey) ? w.indexnowKey : randomBytes(16).toString("hex");
   if (key !== w.indexnowKey) await db.update(seoWorkflow).set({ indexnowKey: key, updatedAt: now() }).where(eq(seoWorkflow.clientId, c.id));
-  await proposeChange({ clientId: c.id, url: `${origin}/${key}.txt`, field: "site_file", target: { path: `/${key}.txt` }, after: key, before: "", reason: "SEO SOP step 10: IndexNow key file. Once it is live, changed pages are submitted to Bing, Yandex and others for free.", source: "sop" }).catch((e) => { if (!/already shows/.test(errText(e))) throw e; });
+  await proposeChange({ clientId: c.id, url: `${origin}/${key}.txt`, field: "site_file", target: { path: `/${key}.txt` }, after: key, before: "", reason: "Indexing: IndexNow key file. Once it is live, changed pages are submitted to Bing, Yandex and others for free.", source: "sop" }).catch((e) => { if (!/already shows/.test(errText(e))) throw e; });
   return key;
 }
 /** Submits URLs through IndexNow (free). Needs the key file live on the site. */

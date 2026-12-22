@@ -1,3 +1,4 @@
+import { SEO_PAGE } from "@/lib/seo-pages";
 import Link from "./client-link";
 import { ChooseClient } from "@/components/choose-client";
 import { findClient, selectedClientId, one, type SP } from "@/lib/queries";
@@ -12,13 +13,13 @@ const num = (n: number) => n.toLocaleString("en-IN");
 export async function PagesList({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const c = await findClient(await selectedClientId(sp));
-  const head = <PageHeader title="All pages" description="Every page the Hub knows on this website, most clicks first. Open one to see its searches, rank, snippet, index status and links, and to draft fixes for it." />;
+  const head = <PageHeader title={SEO_PAGE.pages} description="Every page the Hub knows on this website, most clicks first. Open one to see its searches, rank, snippet, index status and links, and to draft fixes for it." />;
   if (!c) return <>{head}<ChooseClient path="/seo/pages" why="Pages are listed for one website at a time." /></>;
   const q = (one(sp.q) ?? "").slice(0, 200);
   const { rows, total } = await pageList(c.id, { q, limit: 300 });
   const open = (url: string) => `/seo/page-improve?${new URLSearchParams({ client: c.id, page: url })}`;
   return <>
-    <PageHeader title="All pages" description={`${c.name} · Every page the Hub knows, most clicks first (Search Console, last 28 days). Open one to work on it; fixes are saved as drafts for approval.`} />
+    <PageHeader title={SEO_PAGE.pages} description={`${c.name} · Every page the Hub knows, most clicks first (Search Console, last 28 days). Open one to work on it; fixes are saved as drafts for approval.`} />
     <Flash sp={sp} />
     <form className="mb-4 flex flex-wrap items-center gap-2" action="/seo/pages">
       <input type="hidden" name="client" value={c.id} />
@@ -37,7 +38,7 @@ export async function PagesList({ searchParams }: { searchParams: SP }) {
           <td className="text-right">{r.waiting ? <Badge tone="amber">{r.waiting} draft{r.waiting === 1 ? "" : "s"}</Badge> : ""}</td>
           <td className="text-right"><Link href={open(r.url)} className="btn btn-sm">Open</Link></td>
         </tr>; })}
-      </Table> : <div className="p-6"><Empty title={q ? "No page matches" : "No pages yet"}>{q ? "Try part of the address." : <>Pages appear once Search Console data syncs or the site is checked in <Link href={`/seo/indexing?client=${c.id}`} className="link">Index coverage</Link>.</>}</Empty></div>}
+      </Table> : <div className="p-6"><Empty title={q ? "No page matches" : "No pages yet"}>{q ? "Try part of the address." : <>Pages appear once Search Console data syncs or the site is checked in <Link href={`/seo/indexing?client=${c.id}`} className="link">Indexing</Link>.</>}</Empty></div>}
     </Card>
   </>;
 }
