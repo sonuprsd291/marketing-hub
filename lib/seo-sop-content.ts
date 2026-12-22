@@ -3,7 +3,9 @@
  * structure, on-page standards and the publish checklist. Reads raw page HTML only (no fetching).
  * Pure (no server imports) so scripts/test-seo-sop-content.mjs can import it.
  */
-import { outlinePage, mentions, type PageOutline } from "./page-analysis-rules";
+import { contentPart } from "./content-text";
+import { dec, outlinePage, mentions, type PageOutline } from "./page-analysis-rules";
+import { answered, type Passage } from "./seo-answer-rules";
 
 // ─── Step 5: hidden queries ─────────────────────────────
 export type QueryType = "what" | "who" | "how" | "cost" | "compare" | "trust" | "risk" | "logistics" | "next";
@@ -79,14 +81,32 @@ export function typeCoverage(qs: HiddenQuery[]): TypeCoverage[] {
     return { type: key, label, total: mine.length, placed, answered, notRelevant, status };
   });
 }
-/** Questions answered on the live page: in a heading, or every key word in the text. */
-export function answeredOnPage(question: string, o: Pick<PageOutline, "headings" | "text">) {
-  const q = question.replace(/\?$/, "").replace(/^(what|how|who|why|is|are|can|does|do|where|which)\s+(is|are|does|do|much|long|the|a)?\s*/i, "");
-  return o.headings.some((h) => mentions(h.text, q)) || mentions(o.text, q);
-}
+/** Questions answered on the live page: one section of it speaks to what is asked (rules in seo-answer-rules). */
+export const answeredOnPage = (question: string, f: Pick<PageFacts, "title" | "h1" | "passages">) => answered(question, { about: [f.title, ...f.h1].join(" "), passages: f.passages });
 
 // ─── Page facts (what the SOP checks on a page) ─────────
-const strip = (h: string) => h.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&#0?39;|&rsquo;/g, "'").replace(/\s+/g, " ").trim();
+const strip = (h: string) => dec(h.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+/** The page's own tags: no comments, code, templates or icons (an SVG icon has its own <title>). */
+const ownTags = (h: string) => h.replace(/<!--[\s\S]*?-->/g, " ").replace(/<(script|style|noscript|template|svg)\b[\s\S]*?<\/\1>/gi, " ");
+/** The content cut at every heading, accordion title and button: each part with its heading. */
+function passagesOf(html: string): Passage[] {
+  const part = contentPart(html).html, out: Passage[] = [];
+  let heading = "", from = 0;
+  const add = (to: number) => { const text = strip(part.slice(from, to)); if (heading || text) out.push({ heading, text }); };
+  for (const m of part.matchAll(/<(h[1-6]|summary|dt|button)\b[^>]*>([\s\S]*?)<\/\1>/gi)) { const h = strip(m[2]); if (!h) continue; add(m.index!); heading = h; from = m.index! + m[0].length; }
+  add(part.length);
+  return out.slice(0, 200);
+}
+/** Visible FAQ: questions in an H3, accordion or list, each once. H2 questions are sections; they count only when the page has no other FAQ. */
+function visibleFaq(main: string, sections: Section[]) {
+  const by = new Map<string, { q: string; a: string }>(), key = (q: string) => q.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  const add = (q: string, a: string) => { if (q.trim().endsWith("?") && !by.get(key(q))?.a) by.set(key(q), { q, a }); };
+  for (const s of sections) if (s.level > 2) add(s.heading, s.firstParagraph);
+  for (const m of main.matchAll(/<(summary|dt)\b[^>]*>([\s\S]*?)<\/\1>\s*(?:<\/?[^>]+>\s*)*([\s\S]*?)<\/(details|dd)>/gi)) add(strip(m[2]), strip(m[3]).slice(0, 600));
+  for (const m of main.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>([\s\S]*?)(?=<button\b|<h[1-6]\b|<\/section>|$)/gi)) add(strip(m[1]), strip(m[2]).slice(0, 600));
+  if (by.size < 3) for (const s of sections) if (s.level === 2) add(s.heading, s.firstParagraph);
+  return [...by.values()];
+}
 const attr = (tag: string, name: string) => new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag)?.slice(1).find((v) => v !== undefined);
 const host = (u: string) => { try { return new URL(u).host.replace(/^www\./, ""); } catch { return ""; } };
 const pathOf = (u: string) => { try { return new URL(u).pathname.replace(/\/+$/, "") || "/"; } catch { return u; } };
@@ -98,15 +118,15 @@ export type PageFacts = PageOutline & {
   ogTitle: string; ogDescription: string; ogImage: string;
   first100: string; sections: Section[]; links: string[]; lists: number; tables: number;
   images: { src: string; alt: string; sized: boolean; lazy: boolean }[];
-  faq: { q: string; a: string }[];
+  faq: { q: string; a: string }[]; passages: Passage[];
   updated: boolean; author: boolean; cta: boolean;
 };
 
 /** Everything the SOP looks at on one page, read from its HTML. */
 export function pageFacts(html: string, url: string): PageFacts {
   const o = outlinePage(html, url);
-  const head = html.slice(0, 200000);
-  const metas = [...head.matchAll(/<meta\b[^>]*>/gi)].map((m) => m[0]);
+  const tags = ownTags(html);
+  const metas = [...tags.matchAll(/<meta\b[^>]*>/gi)].map((m) => m[0]);
   const prop = (n: string) => { const t = metas.find((m) => (attr(m, "property") ?? attr(m, "name") ?? "").toLowerCase() === n); return t ? (attr(t, "content") ?? "").trim() : ""; };
   const body = html.replace(/^[\s\S]*?<body[^>]*>/i, "").replace(/<(header|nav|footer)\b[\s\S]*?<\/\1>/gi, " ");
   const main = /<(main|article)\b[^>]*>([\s\S]*?)<\/\1>/i.exec(body)?.[2] ?? body;
@@ -122,19 +142,15 @@ export function pageFacts(html: string, url: string): PageFacts {
   const self = host(url);
   const links = [...new Set([...main.matchAll(/<a\b[^>]*>/gi)].map((m) => attr(m[0], "href") ?? "").flatMap((h) => { if (!h || /^(#|mailto:|tel:|javascript:)/i.test(h)) return []; try { const u = new URL(h, url); return host(u.toString()) === self ? [u.toString().replace(/#.*$/, "")] : []; } catch { return []; } }))];
   const images = [...main.matchAll(/<img\b[^>]*>/gi)].map((m) => ({ src: attr(m[0], "src") ?? attr(m[0], "data-src") ?? "", alt: (attr(m[0], "alt") ?? "").trim(), sized: Boolean(attr(m[0], "width") && attr(m[0], "height")), lazy: (attr(m[0], "loading") ?? "").toLowerCase() === "lazy" || /lazy/i.test(attr(m[0], "class") ?? "") })).slice(0, 80);
-  // Visible FAQ: question headings (or <dt>/<summary>) with the text that follows.
-  const faq: { q: string; a: string }[] = [];
-  for (const s of sections) if (s.heading.trim().endsWith("?")) faq.push({ q: s.heading, a: s.firstParagraph });
-  for (const m of main.matchAll(/<(summary|dt)\b[^>]*>([\s\S]*?)<\/\1>\s*(?:<\/?[^>]+>\s*)*([\s\S]*?)<\/(details|dd)>/gi)) { const q = strip(m[2]); if (q.endsWith("?") && !faq.some((f) => f.q === q)) faq.push({ q, a: strip(m[3]).slice(0, 600) }); }
   const ctaRe = /\b(get a quote|request a quote|enquire|enquiry|contact us|call (us|now)|whatsapp|book|order now|get started|request (a )?sample|send enquiry|talk to)\b/i;
   return {
     ...o, url,
-    titleCount: (head.match(/<title[\s>]/gi) ?? []).length,
+    titleCount: (tags.match(/<title[\s>]/gi) ?? []).length,
     metaCount: metas.filter((m) => (attr(m, "name") ?? "").toLowerCase() === "description").length,
     h1Count: o.h1.length,
     ogTitle: prop("og:title"), ogDescription: prop("og:description"), ogImage: prop("og:image"),
     first100: text.split(/\s+/).slice(0, 100).join(" "),
-    sections, links, lists: (main.match(/<(ul|ol)\b/gi) ?? []).length, tables: (main.match(/<table\b/gi) ?? []).length, images, faq,
+    sections, passages: passagesOf(html), links, lists: (main.match(/<(ul|ol)\b/gi) ?? []).length, tables: (main.match(/<table\b/gi) ?? []).length, images, faq: visibleFaq(main, sections),
     updated: /"dateModified"|article:modified_time|\b(updated|last updated|modified)\b/i.test(html),
     author: /"author"|rel=["']author|\bby\s+[A-Z][a-z]+/i.test(html),
     cta: ctaRe.test(text),
@@ -152,7 +168,7 @@ export function onPageChecks(f: PageFacts, primary: string): Check[] {
   return [
     c("title_length", "Title 50–60 characters", t.length >= 50 && t.length <= 60, t ? `${t.length} characters: “${t}”` : "No title", "should"),
     c("title_keyword", "Primary keyword first in the title", Boolean(t) && titleStart, kw ? (titleStart ? "Primary keyword leads the title" : `“${kw}” is not at the start of the title`) : "No primary keyword set"),
-    c("title_one", "Exactly one title", f.titleCount === 1, `${f.titleCount} title tags`),
+    c("title_one", "Exactly one title", f.titleCount === 1, `${f.titleCount} title tag${f.titleCount === 1 ? "" : "s"}`),
     c("meta_length", "Meta description 140–160 characters", d.length >= 140 && d.length <= 160, d ? `${d.length} characters` : "No meta description", "should"),
     c("meta_one", "Exactly one meta description", f.metaCount === 1, `${f.metaCount} meta description tags (theme + SEO plugin both printing one?)`),
     c("h1_one", "One H1", f.h1Count === 1, `${f.h1Count} H1 headings${f.h1Count > 1 ? `: ${f.h1.slice(0, 3).map((h) => `“${h}”`).join(", ")}` : ""}`),
@@ -189,7 +205,7 @@ export function richContentChecks(f: PageFacts, o: { primary: string; pageType: 
     c("answer_first", "Sections open with a 40–60 word answer", af.sections > 0 && af.good / af.sections >= 0.6, af.sections ? `${af.good} of ${af.sections} sections open with a short self-contained answer` : "No H2 sections", "should"),
     c("how", isBlog ? "“Order / get started” section linking to the service" : "How it works / how to order (numbered steps)", isBlog ? linksTo(o.pillarUrl) : f.sections.some((s) => /\b(how (it works|to order|we work)|process|steps)\b/i.test(s.heading)), isBlog ? (linksTo(o.pillarUrl) ? "Links to the service page" : "No link to the service page") : "A section with the ordering steps"),
     c("compare", "Comparison table against the alternatives", f.tables > 0 || f.sections.some((s) => /\b(vs|compare|comparison|difference)\b/i.test(s.heading)), `${f.tables} tables`, isBlog ? "should" : "must"),
-    c("faq", "FAQ (5–10 short questions)", f.faq.length >= 5 && f.faq.length <= 12, `${f.faq.length} visible FAQ questions`),
+    c("faq", "FAQ (5–10 short questions)", f.faq.length >= 5, `${f.faq.length} visible FAQ questions${f.faq.length > 12 && o.pageType !== "faq" ? ": more than the 5–10 the SOP suggests, keep the ones buyers ask" : ""}`),
     c("pillar_link", "Links to its pillar and to contact", linksTo(o.pillarUrl) && linksTo(o.contactUrl), [linksTo(o.pillarUrl) ? "" : "no link to the pillar page", linksTo(o.contactUrl) ? "" : "no link to contact"].filter(Boolean).join(", ") || "Both linked"),
     c("eeat", "Shows who wrote it and when it was updated", f.updated && (!isBlog || f.author), [f.updated ? "" : "no updated date", isBlog && !f.author ? "no author" : ""].filter(Boolean).join(", ") || "Author and date found", "should"),
     c("cta", "Call to action: quote, sample, call or form", f.cta, f.cta ? "Found" : "Missing"),

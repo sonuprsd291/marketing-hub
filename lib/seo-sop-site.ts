@@ -2,6 +2,7 @@
  * SEO SOP steps 7, 9 and 10: AI search access (robots.txt, server HTML, llms.txt), schema audit and builder, and the
  * indexing checklist with IndexNow. Free sources only. Pure (no server imports) so scripts/test-seo-sop-site.mjs can import it.
  */
+import { dec } from "./page-analysis-rules";
 
 // ─── Step 7: AI crawlers and llms.txt ───────────────────
 export const AI_CRAWLERS = ["GPTBot", "OAI-SearchBot", "ChatGPT-User", "PerplexityBot", "ClaudeBot", "Google-Extended", "Bingbot"] as const;
@@ -83,14 +84,18 @@ export function extractJsonLd(html: string): { nodes: SchemaNode[]; broken: numb
   return { nodes, broken, blocks };
 }
 
+/** Business types that are a LocalBusiness to Google, for city and branch pages. */
+const LOCAL = ["LocalBusiness", "ProfessionalService", "Store", "Restaurant", "Hotel", "LodgingBusiness", "FoodEstablishment", "HealthAndBeautyBusiness", "HomeAndConstructionBusiness", "LegalService", "FinancialService", "RealEstateAgent", "TravelAgency", "MedicalBusiness", "MedicalClinic", "Dentist", "AutoRepair", "ElectronicsStore"];
 const ORG = ["Organization", "LocalBusiness", "Corporation", "OnlineStore", "Store", "ProfessionalService"];
 export const EXPECTED_SCHEMA: Record<string, string[]> = {
-  home: ["WebPage|WebSite", "Organization|LocalBusiness"], service: ["Service", "BreadcrumbList"], location: ["LocalBusiness", "BreadcrumbList"],
+  home: ["WebPage|WebSite", "Organization|LocalBusiness"], service: ["Service", "BreadcrumbList"], location: ["Service|LocalBusiness", "BreadcrumbList"],
   product: ["Product", "BreadcrumbList"], category: ["BreadcrumbList"], blog: ["BlogPosting|Article", "BreadcrumbList"], comparison: ["BreadcrumbList"],
   faq: ["FAQPage"], about: ["Organization|LocalBusiness"], contact: [], other: [],
 };
 export type SchemaFinding = { severity: "high" | "medium" | "low"; text: string };
-const norm = (s: unknown) => String(s ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+/** Letters and digits only, so links, bold text, quote styles and spacing inside an answer don't read as a different answer. */
+const bare = (s: unknown) => dec(dec(String(s ?? "")).replace(/<[^>]+>/g, " ")).normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
+const pageText = (html: string) => html.replace(/<!--[\s\S]*?-->/g, " ").replace(/<(head|script|style|noscript|template|svg)\b[\s\S]*?<\/\1>/gi, " ");
 
 /** SOP step 9 rules: one Organization, no placeholders, no fake ratings, FAQ word for word, right URLs, expected types. */
 export function schemaAudit(html: string, o: { url: string; pageType: string; visibleFaq: { q: string; a: string }[] }): { types: string[]; findings: SchemaFinding[] } {
@@ -99,7 +104,8 @@ export function schemaAudit(html: string, o: { url: string; pageType: string; vi
   const all = nodes.flatMap(types);
   if (broken) f.push({ severity: "high", text: `${broken} structured-data block${broken === 1 ? " is" : "s are"} not valid JSON.` });
   const orgs = nodes.filter((n) => types(n).some((t) => ORG.includes(t)));
-  const orgKeys = new Set(orgs.map((n) => String(n["@id"] ?? n.name ?? "")));
+  // A city page may describe its branch as well as the one site-wide Organization.
+  const orgKeys = new Set(orgs.filter((n) => o.pageType !== "location" || !types(n).some((t) => LOCAL.includes(t))).map((n) => String(n["@id"] ?? n.name ?? "")));
   if (orgKeys.size > 1) f.push({ severity: "high", text: `${orgKeys.size} different Organization nodes (${[...orgKeys].slice(0, 3).join(", ")}). Keep one with a single #organization @id.` });
   const raw = html.match(/<script[^>]+application\/ld\+json[^>]*>[\s\S]*?<\/script>/gi)?.join(" ") ?? "";
   if (/REPLACE_WITH|YOUR_|example\.com|lorem ipsum|\{\{/i.test(raw)) f.push({ severity: "high", text: "Placeholder text in the schema (REPLACE_WITH, YOUR_…, example.com)." });
@@ -113,17 +119,17 @@ export function schemaAudit(html: string, o: { url: string; pageType: string; vi
     }
     if (t.includes("FAQPage")) {
       const qs = (Array.isArray(n.mainEntity) ? n.mainEntity : [n.mainEntity]).filter(Boolean) as SchemaNode[];
-      const vis = new Map(o.visibleFaq.map((x) => [norm(x.q), norm(x.a)]));
-      const missing = qs.filter((q) => !vis.has(norm(q.name)));
-      const differs = qs.filter((q) => vis.has(norm(q.name)) && !vis.get(norm(q.name))!.startsWith(norm((q.acceptedAnswer as SchemaNode | undefined)?.text).slice(0, 60)));
+      const shown = [bare(pageText(html)), ...o.visibleFaq.flatMap((x) => [bare(x.q), bare(x.a)])], onPage = (v: unknown) => { const b = bare(v); return b.length > 0 && shown.some((t) => t.includes(b)); };
+      const missing = qs.filter((q) => !onPage(q.name));
+      const differs = qs.filter((q) => onPage(q.name) && !onPage((q.acceptedAnswer as SchemaNode | undefined)?.text));
       if (missing.length) f.push({ severity: "high", text: `${missing.length} FAQPage question${missing.length === 1 ? " is" : "s are"} not on the page word for word (e.g. “${String(missing[0].name ?? "").slice(0, 80)}”).` });
-      if (differs.length) f.push({ severity: "medium", text: `${differs.length} FAQPage answer${differs.length === 1 ? " differs" : "s differ"} from the visible answer.` });
+      if (differs.length) f.push({ severity: "medium", text: `${differs.length} FAQPage answer${differs.length === 1 ? " differs" : "s differ"} from the visible answer (e.g. “${dec(String(differs[0].name ?? "")).slice(0, 80)}”).` });
     }
     const id = String(n["@id"] ?? "");
     if (id.startsWith("http")) { try { if (new URL(id).host.replace(/^www\./, "") !== new URL(o.url).host.replace(/^www\./, "")) f.push({ severity: "medium", text: `@id on another domain: ${id}` }); } catch { /* not a URL */ } }
   }
   if (o.visibleFaq.length >= 3 && !all.includes("FAQPage")) f.push({ severity: "low", text: "The page has a visible FAQ but no FAQPage schema." });
-  for (const need of EXPECTED_SCHEMA[o.pageType] ?? []) if (!need.split("|").some((t) => all.includes(t))) f.push({ severity: "medium", text: `Missing ${need.replace("|", " or ")} schema for a ${o.pageType} page.` });
+  for (const need of EXPECTED_SCHEMA[o.pageType] ?? []) if (!need.split("|").some((t) => all.includes(t) || (t === "LocalBusiness" && all.some((x) => LOCAL.includes(x))))) f.push({ severity: "medium", text: `Missing ${need.replace("|", " or ")} schema for a ${o.pageType} page.` });
   const rank = { high: 0, medium: 1, low: 2 };
   return { types: [...new Set(all)], findings: f.sort((a, b) => rank[a.severity] - rank[b.severity]) };
 }

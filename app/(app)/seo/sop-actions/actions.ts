@@ -218,7 +218,7 @@ export async function collectQueries(fd: FormData) {
 export async function addQueries(fd: FormData) {
   await run(fd, async (c) => {
     const src = f(fd, "source");
-    const n = await sop.addQueries(c.id, z.uuid().parse(f(fd, "pageId")), f(fd, "questions").split("\n").map((q) => ({ question: q, source: (["paa", "sales", "forum", "ai", "competitor", "manual"].includes(src) ? src : "manual") as "manual" })));
+    const n = await sop.addQueries(c, z.uuid().parse(f(fd, "pageId")), f(fd, "questions").split("\n").map((q) => ({ question: q, source: (["paa", "sales", "forum", "ai", "competitor", "manual"].includes(src) ? src : "manual") as "manual" })));
     return `${plural(n, "question")} added.`;
   });
 }
