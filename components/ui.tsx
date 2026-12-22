@@ -1,3 +1,4 @@
+import { Trend } from "./move-arrow";
 import { ArrowUpRight, Inbox } from "lucide-react";
 import Link from "@/components/client-link";
 import { change, cn } from "@/lib/format";
@@ -57,17 +58,13 @@ export function Delta({ cur, prev, invert = false, places = false }: { cur: numb
     // Google position: show places moved, not a percentage. Lower is better, so a smaller number is "up".
     const d = Math.round((prev - cur) * 10) / 10;
     if (!prev || Math.abs(d) < 0.1) return <span className="text-xs text-gray-400">no change</span>;
-    return <span className={cn("shrink-0 whitespace-nowrap text-xs font-semibold", d > 0 ? "text-emerald-600" : "text-rose-600")} title={`${d > 0 ? "Up" : "Down"} ${Math.abs(d)} place${Math.abs(d) === 1 ? "" : "s"}`}>{d > 0 ? "▲" : "▼"} {Math.abs(d).toFixed(1)}</span>;
+    return <Trend dir={d > 0 ? "up" : "down"} good={d > 0} title={`${d > 0 ? "Up" : "Down"} ${Math.abs(d)} place${Math.abs(d) === 1 ? "" : "s"}`}>{Math.abs(d).toFixed(1)}</Trend>;
   }
   const c = change(cur, prev);
   if (c === null) return <span className="text-xs text-gray-400">new</span>;
   if (Math.abs(c) < 0.5) return <span className="text-xs text-gray-400">±0%</span>;
   const good = invert ? c < 0 : c > 0;
-  return (
-    <span className={cn("shrink-0 whitespace-nowrap text-xs font-semibold", good ? "text-emerald-600" : "text-rose-600")}>
-      {c > 0 ? "▲" : "▼"} {Math.abs(c).toFixed(1)}%
-    </span>
-  );
+  return <Trend dir={c > 0 ? "up" : "down"} good={good}>{Math.abs(c).toFixed(1)}%</Trend>;
 }
 
 export function Stat({

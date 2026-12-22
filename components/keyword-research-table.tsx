@@ -1,4 +1,5 @@
 "use client";
+import { SortArrow, Trend } from "./move-arrow";
 import { useMemo, useState } from "react";
 import { Badge } from "./ui";
 import { SubmitButton } from "./client-widgets";
@@ -41,7 +42,7 @@ export function KeywordTable({ rows, clientId, researchId, seeds, currency, goal
   const toggle = <T,>(set: (f: (x: T[]) => T[]) => void, v: T) => { set((x) => x.includes(v) ? x.filter((y) => y !== v) : [...x, v]); setShown(PAGE); };
   const chip = (on: boolean, label: React.ReactNode, onClick: () => void, title?: string, count?: number) => <button type="button" title={title} aria-pressed={on} onClick={onClick} className={`rounded-full border px-2.5 py-0.5 text-xs ${on ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 text-slate-600 hover:border-slate-300"}`}>{label}{count !== undefined && <span className="ml-1 opacity-60">{count}</span>}</button>;
   const head = (by: IdeaSort, label: string, right = true, title?: string) => <th className={right ? "text-right" : "text-left"} title={title} aria-sort={sort.by === by ? (sort.desc ? "descending" : "ascending") : undefined}>
-    <button type="button" className="font-semibold" onClick={() => setSort((s) => ({ by, desc: s.by === by ? !s.desc : by !== "keyword" && by !== "position" }))}>{label}{sort.by === by ? (sort.desc ? " ↓" : " ↑") : ""}</button></th>;
+    <button type="button" className="font-semibold" onClick={() => setSort((s) => ({ by, desc: s.by === by ? !s.desc : by !== "keyword" && by !== "position" }))}>{label}{sort.by === by && <SortArrow dir={sort.desc ? "down" : "up"} />}</button></th>;
   const download = () => {
     const blob = new Blob([ideasCsv(chosen.length ? chosen : list, currency || "bid currency")], { type: "text/csv" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `keywords-${(seeds[0] ?? "research").replace(/\W+/g, "-")}.csv`; a.click(); URL.revokeObjectURL(a.href);
@@ -112,7 +113,7 @@ export function KeywordTable({ rows, clientId, researchId, seeds, currency, goal
           {r.tracked && <span className="ml-1.5"><Badge tone="blue">Tracked</Badge></span>}</td>
         <td className="whitespace-nowrap"><Badge tone={TONE[r.intent]}>{INTENT_LABEL[r.intent]}</Badge>{r.commercial && !["buy", "local", "compare"].includes(r.intent) && <span className="ml-1" title="Advertisers pay for this click, so it counts as commercial"><Badge tone="green">Commercial</Badge></span>}</td>
         <td className="text-right tabular-nums">{r.estimated ? <span title="Estimated from Search Console impressions" className="text-slate-500">~{volumeLabel(searchesOrEstimate(null, r.gsc))}</span> : volumeLabel(r.searches)}</td>
-        <td className="whitespace-nowrap text-right"><Spark trend={r.trend} />{r.change !== null && Math.abs(r.change) >= 0.1 && <span className={`ml-1 text-xs ${r.change > 0 ? "text-emerald-700" : "text-rose-600"}`}>{r.change > 0 ? "▲" : "▼"}{Math.min(999, Math.round(Math.abs(r.change) * 100))}%</span>}</td>
+        <td className="whitespace-nowrap text-right"><Spark trend={r.trend} />{r.change !== null && Math.abs(r.change) >= 0.1 && <span className="ml-1"><Trend dir={r.change > 0 ? "up" : "down"} good={r.change > 0}>{Math.min(999, Math.round(Math.abs(r.change) * 100))}%</Trend></span>}</td>
         <td className="text-right" title={r.standing}><span className="inline-flex items-center gap-1.5"><span className="block h-1.5 w-12 rounded bg-slate-100"><span className={`block h-1.5 rounded ${r.commercial ? "bg-emerald-500" : "bg-slate-400"}`} style={{ width: `${r.score}%` }} /></span><span className="w-6 tabular-nums">{r.score}</span></span></td>
         {hasGsc && <td className="text-right tabular-nums" title={r.gsc ? `${r.gsc.impressions} impressions · ${r.gsc.clicks} clicks · CTR ${r.gsc.ctr}%` : undefined}>{r.position ?? <span className="text-slate-400">—</span>}</td>}
         {hasGsc && <td className="max-w-[260px]">{r.page ? <a href={r.page} target="_blank" rel="noreferrer" className="block truncate text-xs text-blue-700" title={r.gsc && r.gsc.pages.length > 1 ? r.gsc.pages.map((p) => `${path(p.page)} (${p.impressions} impr.)`).join("\n") : r.page}>{path(r.page)}</a> : null}

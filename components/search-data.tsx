@@ -1,3 +1,4 @@
+import { SortArrow } from "./move-arrow";
 import Link from "@/components/client-link";
 import { ChooseClient } from "@/components/choose-client";
 import { PageHeader, Card, Table, Empty, Badge, Tabs, Field, Flash } from "@/components/ui";
@@ -35,7 +36,7 @@ function Change({ cur, prev, lowerBetter = false }: { cur: number | null; prev: 
   const d = Math.round((cur - prev) * 10) / 10;
   if (!d) return null;
   const good = lowerBetter ? d < 0 : d > 0;
-  return <span className={`ml-1 text-xs ${good ? "text-emerald-700" : "text-rose-600"}`}>{d > 0 ? "+" : ""}{lowerBetter ? d : num(d)}</span>;
+  return <span className={`ml-1 text-xs ${good ? "trend-good" : "trend-bad"}`}>{d > 0 ? "+" : ""}{lowerBetter ? d : num(d)}</span>;
 }
 
 /** SEO › Check › Search data: every search, page, day, country and device for up to 16 months, any range, keyword lists, CSV. */
@@ -166,7 +167,7 @@ export async function SearchData({ searchParams }: { searchParams: SP }) {
   }
 
   const d = await exploreGsc(c, { start, end, groupBy: p.groupBy, queries: p.keywords.length ? p.keywords : undefined, queryContains: p.q || undefined, pageContains: p.page || undefined, country: p.country, device: p.device, appearance: p.appearance || undefined, sort: p.sort, limit: PAGE, offset: p.offset, compare: p.compare });
-  const sortLink = (k: ExplorerParams["sort"], label: string) => <Link href={`/seo/search-data?${query(p, c.id, { sort: k === "clicks" ? null : k, offset: null })}`} className={p.sort === k ? "font-semibold text-indigo-700" : "hover:text-slate-800"}>{label}{p.sort === k ? " ↓" : ""}</Link>;
+  const sortLink = (k: ExplorerParams["sort"], label: string) => <Link href={`/seo/search-data?${query(p, c.id, { sort: k === "clicks" ? null : k, offset: null })}`} className={p.sort === k ? "font-semibold text-indigo-700" : "hover:text-slate-800"}>{label}{p.sort === k && <SortArrow dir="down" />}</Link>;
   const missing = d.rows.filter((r) => "found" in r && r.found === false).length;
   const INTENT_NAME = new Map<string, { label: string; hint: string }>(INTENTS.map((x) => [x.key, x]));
   const byQuery = p.groupBy.includes("query"), showShare = p.groupBy.length === 1 && byQuery && !p.country && !p.device && !p.page && !p.appearance;

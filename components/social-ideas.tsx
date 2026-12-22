@@ -1,3 +1,4 @@
+import { OutArrow } from "./move-arrow";
 import Link from "@/components/client-link";
 import { ChooseClient } from "@/components/choose-client";
 import { and, eq, inArray, desc } from "drizzle-orm";
@@ -60,7 +61,7 @@ export async function SocialIdeas({ searchParams }: { searchParams: SP }) {
           </details>
         </div>
         <form className="flex flex-col gap-2"><input type="hidden" name="id" value={i.id} /><input type="hidden" name="back" value={back} />
-          {d.postId ? <Link href={`/social/calendar?client=${c.id}`} className="btn btn-sm">In calendar ↗</Link> : <SubmitButton formAction={addIdeaToCalendar} className="btn btn-sm btn-primary" pendingText="Adding…">Add to calendar</SubmitButton>}
+          {d.postId ? <Link href={`/social/calendar?client=${c.id}`} className="btn btn-sm">In calendar <OutArrow /></Link> : <SubmitButton formAction={addIdeaToCalendar} className="btn btn-sm btn-primary" pendingText="Adding…">Add to calendar</SubmitButton>}
           {!d.postId && <SubmitButton formAction={dismissSocialIdea} className="btn btn-sm" pendingText="…">Dismiss</SubmitButton>}
         </form>
       </div>

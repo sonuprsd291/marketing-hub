@@ -60,7 +60,7 @@ export async function SocialPlanner({ searchParams, mode }: { searchParams: SP; 
 
   return (
     <>
-      <PageHeader title={mode==="calendar"?"Content calendar":"Create posts"} description={mode==="calendar"?"Review your calendar, schedule content and manage approvals.":"Create posts, captions, hashtags and visual briefs with AI. Review every draft before publishing."} actions={<Link href={mode==="calendar"?"/social/create":"/social/calendar"} className="btn">{mode==="calendar"?"Create content ↗":"Open calendar ↗"}</Link>}/>
+      <PageHeader title={mode==="calendar"?"Content calendar":"Create posts"} description={mode==="calendar"?"Review your calendar, schedule content and manage approvals.":"Create posts, captions, hashtags and visual briefs with AI. Review every draft before publishing."} actions={<Link href={mode==="calendar"?"/social/create":"/social/calendar"} className="btn">{mode==="calendar"?"Create content":"Open calendar"}</Link>}/>
       {mode==="calendar"&&<DateToolbar allowFuture description="Calendar shows scheduled and published posts for these dates. “Needs approval” below always lists every pending draft." compare={false}/>}
       <Flash sp={sp} />
       <Steps steps={atStep([

@@ -1,4 +1,5 @@
 "use client";
+import { SortArrow } from "./move-arrow";
 import { useMemo, useState } from "react";
 import Link from "@/components/client-link";
 import { money, num, pct, cn } from "@/lib/format";
@@ -23,10 +24,10 @@ function Thumb({ src, className }: { src: string | null; className: string }) {
     : <span className={cn("flex items-center justify-center bg-gray-100 text-center text-[10px] text-gray-500", className)}>No picture</span>;
 }
 
-/** A number marked good (▲) or weak (▼), so it does not rely on colour alone. */
+/** A number marked good (filled dot) or weak (ring), so it does not rely on colour alone. */
 function Mark({ tone, children }: { tone: Tone; children: React.ReactNode }) {
   if (!tone) return <>{children}</>;
-  return <span className={cn("font-semibold", tone === "good" ? "text-emerald-700" : "text-red-700")}><span aria-hidden="true" className="mr-1 text-[9px]">{tone === "good" ? "▲" : "▼"}</span>{children}<span className="sr-only"> ({tone})</span></span>;
+  return <span className={cn("mark", tone === "good" ? "mark-good" : "mark-weak")}>{children}<span className="sr-only"> ({tone})</span></span>;
 }
 const Rank = ({ v }: { v: Ranking }) => (v ? <Badge tone={v === "above" ? "green" : v === "below" ? "red" : "gray"}>{RANK_LABEL[v]}</Badge> : <>—</>);
 
@@ -104,7 +105,7 @@ export function AdLevelView({ data, currency, ecommerce, copyHref, standardsHref
             <thead>
               <tr className="border-b border-gray-100 text-left text-xs text-gray-500">
                 <th className="sticky left-0 z-20 bg-[var(--surface-2)] px-4 py-2.5 font-medium">{NAME[view]}</th>
-                {cols.map((m) => <th key={m.key} title={head(m)} aria-sort={sort === m.key ? (m.lower ? "ascending" : "descending") : undefined} className="whitespace-nowrap px-4 py-2.5 text-right font-medium"><button type="button" onClick={() => setSort(m.key)} className={cn("hover:text-indigo-700", sort === m.key && "text-indigo-700")}>{m.label}{sort === m.key ? (m.lower ? " ↑" : " ↓") : ""}</button></th>)}
+                {cols.map((m) => <th key={m.key} title={head(m)} aria-sort={sort === m.key ? (m.lower ? "ascending" : "descending") : undefined} className="whitespace-nowrap px-4 py-2.5 text-right font-medium"><button type="button" onClick={() => setSort(m.key)} className={cn("hover:text-indigo-700", sort === m.key && "text-indigo-700")}>{m.label}{sort === m.key && <SortArrow dir={m.lower ? "up" : "down"} />}</button></th>)}
                 {ranks && RANKS.map(([k, label]) => <th key={k} title="Meta's own ranking against ads competing for the same audience. Needs about 500 impressions." className="whitespace-nowrap px-4 py-2.5 text-left font-medium">{label} rank</th>)}
               </tr>
             </thead>
@@ -143,7 +144,7 @@ export function AdLevelView({ data, currency, ecommerce, copyHref, standardsHref
         </div>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 px-5 py-3 text-xs text-gray-500">
-        <p className="max-w-3xl">▲ good, ▼ weak against the standard; no mark = in between or too little data. {view === "creatives" ? "The same image or video used in several ads is counted once." : "* Suggested value: published figures disagree or are missing. “—” means it does not apply, for example landing page rates on lead form ads. Point at a heading for its meaning. Best value, Costly and No results compare ads inside one campaign."}</p>
+        <p className="max-w-3xl"><span className="mark mark-good">Good</span> or <span className="mark mark-weak">weak</span> against the standard; no mark = in between or too little data. {view === "creatives" ? "The same image or video used in several ads is counted once." : "* Suggested value: published figures disagree or are missing. “—” means it does not apply, for example landing page rates on lead form ads. Point at a heading for its meaning. Best value, Costly and No results compare ads inside one campaign."}</p>
         {count > shown && <button type="button" className="btn btn-sm" onClick={() => setShown(shown + PAGE)}>Show more ({count - shown})</button>}
       </div>
     </Card>

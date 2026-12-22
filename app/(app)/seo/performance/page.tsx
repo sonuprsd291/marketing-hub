@@ -1,3 +1,4 @@
+import { OutArrow } from "@/components/move-arrow";
 import { DateToolbar } from "@/components/date-toolbar";
 import { DataCoverage } from "@/components/data-coverage";
 import { selectedRange, alignComparison } from "@/lib/date-range";
@@ -103,7 +104,7 @@ export default async function SeoPerformancePage({ searchParams }: { searchParam
             title={`Clicks & impressions · ${prettyRange(cur)} vs ${prettyRange(prev)}`}
             className="mt-6"
             actions={
-              <Link href={`/seo/opportunities?client=${client.id}`} className="btn-primary btn-sm">Explore AI opportunities ↗</Link>
+              <Link href={`/seo/opportunities?client=${client.id}`} className="btn-primary btn-sm">Explore AI opportunities <OutArrow /></Link>
             }
           >
             <TrendChart

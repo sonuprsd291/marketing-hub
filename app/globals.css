@@ -39,6 +39,10 @@
   --warn-soft:#fff8eb;
   --bad:#d92d20;
   --bad-soft:#fef3f2;
+  --trend-good:#2f6f57;
+  --trend-good-soft:#eff6f2;
+  --trend-bad:#a34a44;
+  --trend-bad-soft:#faf1f0;
   --r-xs:6px;
   --r-sm:8px;
   --r-md:10px;
@@ -2307,7 +2311,19 @@ tr:hover .rank-iconbtn,.rank-iconbtn:focus-visible{opacity:1}
   .rank-chips a{flex:none}
   .rank-kwtable>thead>tr>th:nth-child(-n+2),.rank-kwtable>tbody>tr>td:nth-child(-n+2){position:static;box-shadow:none}
 }
-.move-arrow{display:inline-block;flex:none;margin-right:3px;vertical-align:0}
+.move-arrow{display:inline-block;flex:none;margin-right:2px;vertical-align:-1px}
+.out-arrow,.sort-arrow{display:inline-block;flex:none;margin-left:2px;vertical-align:-1px;opacity:.65}
+/* Changes and good/weak marks: quiet colours, the number stays the focus. */
+.trend{display:inline-flex;flex:none;align-items:center;white-space:nowrap;font-size:12px;font-weight:500;font-variant-numeric:tabular-nums}
+.trend-good{color:var(--trend-good)!important}
+.trend-bad{color:var(--trend-bad)!important}
+.stat-card .trend{padding:2px 8px 2px 6px;border-radius:999px;background:var(--trend-good-soft)}
+.stat-card .trend-bad{background:var(--trend-bad-soft)}
+.mark{white-space:nowrap}
+.mark::before{content:"";display:inline-block;width:6px;height:6px;margin-right:7px;border-radius:999px;vertical-align:1.5px;box-sizing:border-box}
+.mark-good::before{background:var(--trend-good);opacity:.75}
+.mark-weak{color:var(--trend-bad)}
+.mark-weak::before{border:1.5px solid var(--trend-bad)}
 .rank-chev,.rank-panel>summary::before{border-bottom-right-radius:2px}
 
 /* Rankings: Daily history and Compare dates in the same table */

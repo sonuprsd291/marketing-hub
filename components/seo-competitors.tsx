@@ -1,3 +1,4 @@
+import { Trend } from "./move-arrow";
 import Link from "@/components/client-link";
 import { ChooseClient } from "@/components/choose-client";
 import { PageHeader, Card, Table, Empty, Badge } from "@/components/ui";
@@ -12,7 +13,7 @@ const shareDelta = (cur: number, prev: number | null) => {
   if (prev === null) return null;
   const d = Math.round((cur - prev) * 10) / 10;
   if (Math.abs(d) < 0.1) return <span className="text-xs text-slate-400">±0</span>;
-  return <span className={`text-xs font-semibold ${d > 0 ? "text-emerald-700" : "text-rose-600"}`}>{d > 0 ? "▲" : "▼"} {Math.abs(d)} pts</span>;
+  return <Trend dir={d > 0 ? "up" : "down"} good={d > 0}>{Math.abs(d)} pts</Trend>;
 };
 
 /** SEO > Check > Competitors: who else is on Google for the tracked keywords, share of voice and keyword gap. */

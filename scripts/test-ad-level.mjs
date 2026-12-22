@@ -91,7 +91,7 @@ test("creative details: shared key, format, https pictures only", () => {
 const metaWith = (reply) => {
   const calls = [], m = { exports: {} };
   const src = ts.transpileModule(readFileSync(new URL("../lib/integrations/meta.ts", import.meta.url), "utf8"), { compilerOptions: { module: "commonjs", target: "es2022" } }).outputText;
-  const mocks = { "../settings": { getIntegration: async () => ({ accessToken: "x" }) }, "./http": { jsonFetch: async (_s, url) => { const u = new URL(url); calls.push(u); return reply(u); } } };
+  const mocks = { "../settings": { getIntegration: async () => ({ accessToken: "x" }) }, "./http": { jsonFetch: async (_s, url, init) => { const u = new URL(url); calls.push(u); return reply(u, init); } } };
   new Function("module", "exports", "require", src)(m, m.exports, (id) => mocks[id]);
   return { api: m.exports, calls };
 };
@@ -109,24 +109,38 @@ test("ads still load when Meta refuses the rankings", async () => {
   const { api, calls } = metaWith((u) => { if (u.searchParams.get("fields").includes("quality_ranking")) throw new Error("no"); return { data: [{ ad_id: "1" }] }; });
   assert.equal((await api.metaLevelInsights("1", "ad", "2026-01-01", "2026-01-07")).length, 1); assert.equal(calls.length, 2);
 });
-test("objects are read 50 at a time and merged", async () => {
-  const { api, calls } = metaWith((u) => Object.fromEntries(u.searchParams.get("ids").split(",").map((id) => [id, { id }])));
-  const out = await api.metaObjects(Array.from({ length: 120 }, (_, i) => String(i)), "effective_status");
-  assert.equal(calls.length, 3); assert.equal(Object.keys(out.found).length, 120); assert.equal(out.problem, null);
+/** Answers a batch the way Graph v26 does: one { code, body } per object, and a refusal for the removed `ids` lookup. */
+const batchReply = (answer) => (u, init) => {
+  if (u.searchParams.has("ids")) throw new Error("[meta] 400: The ids query parameter is deprecated in v26.0+.");
+  return JSON.parse(init.body.get("batch")).map((b) => {
+    assert.equal(b.method, "GET");
+    const r = new URL(b.relative_url, "https://x/"), out = answer(r.pathname.slice(1), r.searchParams.get("fields"));
+    return out && { code: out.error ? 400 : 200, body: JSON.stringify(out) };
+  });
+};
+const many = (n) => Array.from({ length: n }, (_, i) => String(i + 1));
+test("objects are read in batches of 50, without the ids lookup Graph v26 removed", async () => {
+  const { api, calls } = metaWith(batchReply((id) => ({ id })));
+  const out = await api.metaObjects(many(120), "effective_status");
+  assert.equal(calls.length, 3); assert.equal(Object.keys(out.found).length, 120); assert.equal(out.found["7"].id, "7"); assert.equal(out.problem, null);
   assert.deepEqual(await api.metaObjects([], "x"), { found: {}, problem: null }); assert.equal(calls.length, 3);
 });
-
-test("one refused ad does not cost the others their picture", async () => {
-  const { api } = metaWith((u) => { const ids = u.searchParams.get("ids").split(","); if (ids.includes("7")) throw new Error("[meta] 400: No permission EAAabc123"); return Object.fromEntries(ids.map((id) => [id, { id }])); });
-  const out = await api.metaObjects(Array.from({ length: 40 }, (_, i) => String(i)), "a", "b");
-  assert.equal(Object.keys(out.found).length, 39); assert.equal(out.found["7"], undefined);
-  assert.equal(out.problem, "No permission [hidden]");
+test("one refused or unanswered ad does not cost the others their picture", async () => {
+  const { api } = metaWith(batchReply((id) => (id === "7" ? { error: { message: "No permission EAAabc123" } } : id === "9" ? null : { id })));
+  const out = await api.metaObjects(many(40), "a{b,c}", "b");
+  assert.equal(Object.keys(out.found).length, 38); assert.equal(out.found["7"], undefined); assert.equal(out.problem, "No permission [hidden]");
 });
-test("a refused field falls back to simpler fields, and a full refusal stops early", async () => {
-  const a = metaWith((u) => { if (u.searchParams.get("fields") !== "simple") throw new Error("no"); return { 1: {}, 2: {} }; });
-  assert.deepEqual(Object.keys((await a.api.metaObjects(["1", "2"], "full", "simple")).found), ["1", "2"]); assert.equal(a.calls.length, 2);
-  const b = metaWith(() => { throw new Error("no"); });
-  assert.deepEqual((await b.api.metaObjects(Array.from({ length: 50 }, (_, i) => String(i)), "a", "b")).found, {}); assert.ok(b.calls.length <= 30, String(b.calls.length));
+test("only failed objects are asked again, with simpler fields", async () => {
+  const asked = [], { api, calls } = metaWith(batchReply((id, f) => { asked.push(`${id}:${f}`); return id === "2" && f === "full" ? { error: { message: "no" } } : { id, f }; }));
+  const { found } = await api.metaObjects(["1", "2"], "full", "simple", "least");
+  assert.deepEqual([found["1"].f, found["2"].f], ["full", "simple"]); assert.deepEqual(asked, ["1:full", "2:full", "2:simple"]); assert.equal(calls.length, 2);
+});
+test("if batching is refused, objects are read one by one, and a full refusal stops early", async () => {
+  const one = metaWith((u, init) => { if (init) throw new Error("[meta] 400: No batch"); return { id: u.pathname.split("/").pop() }; });
+  const out = await one.api.metaObjects(many(12), "a");
+  assert.equal(Object.keys(out.found).length, 12); assert.equal(out.found["12"].id, "12"); assert.equal(out.problem, "No batch");
+  const none = metaWith(() => { throw new Error("no"); });
+  assert.deepEqual((await none.api.metaObjects(many(50), "a", "b")).found, {}); assert.equal(none.calls.length, 3);
 });
 test("the team's standards replace the published ones: client first, then agency", () => {
   const cpm = (a, c) => { const m = metricsFor("INR", a, c).find((x) => x.key === "cpm"); return [m.good, m.weak, m.custom]; };

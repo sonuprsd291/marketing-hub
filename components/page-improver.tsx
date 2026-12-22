@@ -1,3 +1,4 @@
+import { OutArrow } from "./move-arrow";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { ChooseClient } from "@/components/choose-client";
 import Link from "./client-link";
@@ -62,11 +63,11 @@ export async function PageImprover({ searchParams }: { searchParams: SP }) {
     {steps.length > 0 && <Card title="What to do" className="mb-6" padded={false}>
       <ol className="divide-y divide-slate-100">{steps.map((s, n) => <li key={s.id} className="flex flex-wrap items-start justify-between gap-3 p-5">
         <div className="min-w-0 grow basis-[20rem]"><p className="font-semibold">{n + 1}. {s.title} <Badge tone={TONE[s.priority]}>{s.priority}</Badge></p><ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-slate-600">{s.why.map((w) => <li key={w}>{w}</li>)}</ul></div>
-        <div className="shrink-0">{s.action === "analyse" ? analyseBtn(true) : s.action === "refresh" ? refreshBtn : <Link href={`${s.href}`} className="btn btn-sm">{s.label} ↗</Link>}</div>
+        <div className="shrink-0">{s.action === "analyse" ? analyseBtn(true) : s.action === "refresh" ? refreshBtn : <Link href={`${s.href}`} className="btn btn-sm">{s.label} <OutArrow /></Link>}</div>
       </li>)}</ol>
     </Card>}
     {changes.length > 0 && <Card title="Changes on this page" className="mb-6" actions={<Link href={`/seo/changes?client=${c.id}`} className="link text-sm">All changes →</Link>}><ul className="space-y-1.5 text-sm">{changes.map((x) => <li key={x.id} className="flex flex-wrap items-baseline gap-2"><Badge tone={CHANGE_TONE[x.status] ?? "gray"}>{CHANGE_LABEL[x.status] ?? x.status}</Badge><strong>{FIELDS[x.field]?.label ?? x.field}</strong><span className="min-w-0 flex-1 truncate text-slate-600">{x.field === "content" || x.field === "schema" ? "" : x.after}</span><span className="text-xs text-slate-500">{prettyDate(x.createdAt)}</span></li>)}</ul>{changes.some((x) => x.status === "draft") && <p className="mt-3 text-sm"><Link href="/inbox?tab=website" className="link">Approve waiting changes →</Link></p>}</Card>}
     {analysis && <div className="mb-6"><PageAnalysisPanel a={analysis} /></div>}
-    {drafts.length > 0 && <Card title="Refresh drafts for this page" className="mb-6"><ul className="space-y-1 text-sm">{drafts.map((d) => <li key={d.id}>{d.title} · <Badge tone={d.status === "done" ? "green" : "blue"}>{d.status === "done" ? "sent" : "draft"}</Badge> · {prettyDate(d.createdAt)} · <Link href={`/seo/content-refresh?client=${c.id}#refresh-drafts`} className="link">Review in Content refresh ↗</Link></li>)}</ul></Card>}
+    {drafts.length > 0 && <Card title="Refresh drafts for this page" className="mb-6"><ul className="space-y-1 text-sm">{drafts.map((d) => <li key={d.id}>{d.title} · <Badge tone={d.status === "done" ? "green" : "blue"}>{d.status === "done" ? "sent" : "draft"}</Badge> · {prettyDate(d.createdAt)} · <Link href={`/seo/content-refresh?client=${c.id}#refresh-drafts`} className="link">Review in Content refresh <OutArrow /></Link></li>)}</ul></Card>}
   </>;
 }
