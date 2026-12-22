@@ -4,8 +4,8 @@ import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 const require = createRequire(import.meta.url);
-const { judgeRows, byCreative, creativeInfo, withVideoImpressions, rankingOf } = require("../lib/ad-level-math.ts");
-const { METRICS, metric, metricsFor, toneOf, groupsFor, sortByMetric, parseStandards, readStandards } = require("../lib/ad-metrics.ts");
+const { judgeRows, byCreative, creativeInfo, withVideoImpressions, rankingOf, smallRows } = require("../lib/ad-level-math.ts");
+const { METRICS, metric, metricsFor, toneOf, groupsFor, sortByMetric, parseStandards, readStandards, columnsFor } = require("../lib/ad-metrics.ts");
 const zero = { reach: 500, outbound: 0, lpv: 0, videoPlays: 0, videoImpressions: 0, thruplays: 0, p50: 0, p100: 0, watchSeconds: 0, formLeads: 0, siteLeads: 0, carts: 0, cartValue: 0, checkouts: 0, checkoutValue: 0, purchases: 0, revenue: 0 };
 const row = (id, spend, leads, extra = {}) => ({ id, name: id, status: "ACTIVE", campaignId: "c1", campaign: "C1", adsetId: "s1", adset: "S1", ...zero, spend, impressions: 1000, clicks: 10, leads, creativeKey: id, thumbnail: null, format: null, ...extra });
 
@@ -157,4 +157,18 @@ test("the standards form keeps only changed values and explains mistakes", () =>
 test("saved standards are cleaned when read", () => {
   assert.deepEqual(parseStandards('{"cpm":{"good":90,"weak":180},"ctr":{"good":1,"weak":2},"spend":{"good":2,"weak":1},"x":{"good":1,"weak":2},"cpc":"1"}'), { cpm: { good: 90, weak: 180 } });
   for (const bad of [null, "", "nope", "null", "[]"]) assert.deepEqual(parseStandards(bad), {});
+});
+
+test("every metric is still reachable in a tab, and the summary stays short", () => {
+  const groups = ["delivery", "video", "landing", "leads", "sales"], keys = new Set(groups.flatMap((g) => columnsFor(g, true, groups)).flatMap((c) => [c.key, ...(c.under ?? [])]));
+  assert.deepEqual(METRICS.map((m) => m.key).filter((k) => !keys.has(k)), []);
+  for (const k of keys) assert.ok(metric(k), k);
+  for (const shop of [true, false]) assert.ok(columnsFor("summary", shop, groups).length <= 9);
+  assert.ok(columnsFor("summary", true, groups).some((c) => c.key === "roas")); assert.ok(!columnsFor("summary", false, ["delivery"]).some((c) => c.key === "hook"));
+});
+test("tiny rows fold away only when they don't matter", () => {
+  const rows = [row("a", 9000, 9), row("b", 100, 0), row("c", 50, 0)], early = new Map([["b", "early"], ["c", "early"]]);
+  assert.deepEqual(smallRows(rows, early).map((r) => r.id), ["b", "c"]);
+  assert.deepEqual(smallRows(rows.slice(1), early), [], "all rows are small");
+  assert.deepEqual(smallRows([row("a", 500, 9), ...rows.slice(1)], early), [], "too much of the spend");
 });

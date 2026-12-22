@@ -153,6 +153,24 @@ export function groupsFor(rows: AdMetrics[], ecommerce: boolean): MetricGroup[] 
     g === "video" ? any((r) => r.videoImpressions) : g === "leads" ? !ecommerce || any((r) => r.leads) : g === "sales" ? ecommerce || any((r) => r.purchases + r.carts) : true);
 }
 
+export type TabKey = "summary" | MetricGroup;
+/** One table column: a main number, with related numbers in small print under it. */
+export type Column = { key: string; under?: string[] };
+const DETAIL: Record<MetricGroup, Column[]> = {
+  delivery: [{ key: "reach" }, { key: "frequency" }, { key: "impressions" }, { key: "cpm" }, { key: "clicks" }, { key: "cpc" }, { key: "ctr" }, { key: "outbound", under: ["outboundCtr"] }],
+  video: [{ key: "hook" }, { key: "hold" }, { key: "thruplays", under: ["costThruplay"] }, { key: "avgWatch" }, { key: "p50" }, { key: "p100" }],
+  landing: [{ key: "outbound" }, { key: "lpv", under: ["lpvRate"] }, { key: "costLpv" }],
+  leads: [{ key: "leads" }, { key: "cpl" }, { key: "formLeads", under: ["formRate"] }, { key: "siteLeads", under: ["leadLpRate"] }],
+  sales: [{ key: "carts", under: ["cartValue", "cartRate"] }, { key: "checkouts", under: ["checkoutValue", "checkoutRate"] }, { key: "purchases", under: ["revenue", "buyRate"] }, { key: "cartBuyRate" }, { key: "saleLpRate" }, { key: "costCart" }, { key: "cpa" }, { key: "roas" }, { key: "aov" }],
+};
+/** Columns for a tab. Spend always comes first; the summary holds only what decides whether to keep, fix or stop something. */
+export function columnsFor(tab: TabKey, ecommerce: boolean, groups: MetricGroup[]): Column[] {
+  const rest = tab !== "summary" ? DETAIL[tab] : [
+    ...(ecommerce ? ["purchases", "cpa", "roas"] : ["leads", "cpl"]), "ctr", "cpc", ...(ecommerce ? [] : ["cpm"]), ...(groups.includes("video") ? ["hook"] : []), ...(ecommerce ? ["cartRate"] : []),
+  ].map((key) => ({ key }));
+  return [{ key: "spend" }, ...rest];
+}
+
 /** Sorted copy, best (or biggest) first. Rows without a value go last. */
 export function sortByMetric<T extends AdMetrics>(rows: T[], key: string): T[] {
   const m = metric(key);
