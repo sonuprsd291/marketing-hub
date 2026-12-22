@@ -76,7 +76,7 @@ export function AppShell({ children, options, selected, name, email, counts, rol
             <button className="ml-auto lg:hidden" aria-label="Close navigation" onClick={() => { setOpen(false); menu.current?.focus(); }}><X size={19}/></button>
           </div>
           <ClientSwitcher clients={options} selected={scope} />
-          <SidebarNav counts={badges} services={client ? servicesOf(client) : null} client={client && !agency ? client : null} />
+          <SidebarNav counts={badges} services={client ? servicesOf(client) : null} client={client ?? null} />
           <div className="sidebar-footer">
             <Can permission="manage_clients"><Link href="/clients/new" className="sidebar-add"><Plus size={16}/> Add client <ArrowUpRight size={14}/></Link></Can>
             {role === "owner" && <Link href="/vault" className="sidebar-add" aria-current={pathname === "/vault" ? "page" : undefined}><KeyRound size={16}/> Client logins <ArrowUpRight size={14}/></Link>}
