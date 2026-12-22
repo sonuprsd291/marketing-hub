@@ -1,4 +1,6 @@
 "use client";
+import { ImageOff } from "lucide-react";
+import { Select } from "./select";
 import { SortArrow } from "./move-arrow";
 import { useMemo, useState } from "react";
 import Link from "@/components/client-link";
@@ -23,7 +25,7 @@ function Thumb({ src, className }: { src: string | null; className: string }) {
   return src && !broken
     // eslint-disable-next-line @next/next/no-img-element
     ? <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} className={cn("bg-gray-50 object-cover", className)} />
-    : <span className={cn("flex items-center justify-center bg-gray-100 text-center text-[10px] text-gray-500", className)}>No picture</span>;
+    : <span title="No picture" className={cn("flex items-center justify-center bg-gray-100 text-gray-400", className)}><ImageOff size={16} aria-hidden="true" /></span>;
 }
 
 /** A number marked good (filled dot) or weak (ring), so it does not rely on colour alone. */
@@ -81,18 +83,18 @@ export function AdLevelView({ data, currency, ecommerce, copyHref, standardsHref
         <div className="ad-levels" role="group" aria-label="Show">
           {VIEWS.map(([k, label]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => { setView(k); setShown(PAGE); }}>{label}</button>)}
         </div>
-        <div className="flex max-w-full flex-wrap gap-2">
-          {view !== "campaigns" && <select aria-label="Campaign" value={campaign} onChange={(e) => { setCampaign(e.target.value); setAdset(""); setShown(PAGE); }} className="input ad-filter">
+        <div className="ad-filters">
+          {view !== "campaigns" && <Select aria-label="Campaign" searchPlaceholder="Search campaigns…" value={campaign} onChange={(e) => { setCampaign(e.target.value); setAdset(""); setShown(PAGE); }}>
             <option value="">All campaigns</option>
             {sortByMetric(campaigns, "spend").map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>}
-          {bySet && <select aria-label="Ad set" value={adset} onChange={(e) => { setAdset(e.target.value); setShown(PAGE); }} className="input ad-filter">
+          </Select>}
+          {bySet && <Select aria-label="Ad set" searchPlaceholder="Search ad sets…" value={adset} onChange={(e) => { setAdset(e.target.value); setShown(PAGE); }}>
             <option value="">All ad sets</option>
             {setOptions.map((c) => picked ? c.sets.map((s) => <option key={s.id} value={s.id}>{s.name}</option>) : <optgroup key={c.id} label={c.name}>{c.sets.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</optgroup>)}
-          </select>}
-          <select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value)} className="input ad-filter">
-            {groups.map((g) => <optgroup key={g} label={GROUP_LABEL[g]}>{all.filter((m) => m.group === g).map((m) => <option key={m.key} value={m.key}>Sort: {m.label}</option>)}</optgroup>)}
-          </select>
+          </Select>}
+          <Select aria-label="Sort by" searchPlaceholder="Search metrics…" className="ad-sort" value={sort} onChange={(e) => setSort(e.target.value)}>
+            {groups.map((g) => <optgroup key={g} label={GROUP_LABEL[g]}>{all.filter((m) => m.group === g).map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}</optgroup>)}
+          </Select>
         </div>
       </div>
       {view !== "creatives" ? <div className="ad-tabs" role="group" aria-label="Metrics">
