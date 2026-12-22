@@ -3,7 +3,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db, seoKeywords, type Client } from "./db";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
-import { workbook, sopFacts, setKeywords, addQueries, logAiCheck, verdictContext, suggestionFor, listServices, saveService, addSeeds, importKeywords, expandAutocomplete, refreshKeywordData, buildMap, readPage, writeBrief, collectQueries, healthCheck, auditAiAccess, profileState, type PageAudit, type Brief, type Added } from "./seo-sop";
+import { workbook, sopFacts, setKeywords, addQueries, logAiCheck, verdictContext, suggestionFor, googleCheckOf, listServices, saveService, addSeeds, importKeywords, expandAutocomplete, refreshKeywordData, buildMap, readPage, writeBrief, collectQueries, healthCheck, auditAiAccess, profileState, type PageAudit, type Brief, type Added } from "./seo-sop";
 import { stepStates, currentStep, type Ticks } from "./seo-sop-steps";
 import { notSeedable, normKw, googleSearchUrl, VERDICT_LABEL, SERP_SHOWS_LABEL, EXCLUDE_REASON_LABEL, PRIORITY_LABEL, type Verdict, type SerpShows, type ExcludeReason, type Priority } from "./seo-sop-keywords";
 import { typeCoverage, passed } from "./seo-sop-content";
@@ -25,17 +25,20 @@ export async function keywordReview(c: Client, a: { pending?: boolean; limit?: n
   const w = await workbook(c.id);
   const states = stepStates(await sopFacts(c, w), w.wf.ticks as Ticks), cur = currentStep(states);
   const ctx = verdictContext(c, w.services);
+  const bySize = (x: { searches: number | null; impressions: number }, y: typeof x) => (y.searches ?? 0) + y.impressions - ((x.searches ?? 0) + x.impressions);
   const limit = Math.min(a.limit ?? 100, 500), frozen = await frozenPages(c.id);
   return {
     client: c.name,
     steps: states.map((s) => ({ step: s.step.n, title: s.step.title, done: `${s.done}/${s.total}`, open: s.items.filter((i) => !i.done).map((i) => i.label) })),
     now: cur ? `Step ${cur.step.n}: ${cur.step.title}` : "All steps done",
     services: w.services.map((s) => ({ name: s.name, segments: s.segments, areas: s.areas })),
-    keywords: { total: w.keywords.length, kept: w.keywords.filter((k) => k.verdict === "keep").length, excluded: w.keywords.filter((k) => k.verdict === "exclude").length, toCheck: w.keywords.filter((k) => k.verdict === "pending").length },
+    keywords: { total: w.keywords.length, kept: w.keywords.filter((k) => k.verdict === "keep").length, excluded: w.keywords.filter((k) => k.verdict === "exclude").length, undecided: w.keywords.filter((k) => k.verdict === "pending").length, toCheckOnGoogle: w.keywords.filter((k) => googleCheckOf(k, ctx, w.live) === "due").length },
     ...(a.pending ? {
-      toCheck: w.keywords.filter((k) => k.verdict === "pending").sort((x, y) => (y.searches ?? 0) + y.impressions - ((x.searches ?? 0) + x.impressions)).slice(0, limit)
-        .map((k) => { const s = suggestionFor(k, ctx); return { keyword: k.keyword, searches: k.volumeKnown ? k.searches : null, impressions: k.impressions, intent: k.intent, googleShows: k.serpShows, googleUrl: googleSearchUrl(k.keyword), suggestion: `${VERDICT_LABEL[s.verdict]}: ${s.why}` }; }),
-      note: "Open googleUrl, look at the top 10, then call set_keyword_verdict with what Google shows (and a verdict when sure).",
+      checkOnGoogle: w.keywords.filter((k) => googleCheckOf(k, ctx, w.live) === "due").sort(bySize).slice(0, limit)
+        .map((k) => ({ keyword: k.keyword, searches: k.volumeKnown ? k.searches : null, impressions: k.impressions, intent: k.intent, verdict: VERDICT_LABEL[k.verdict as Verdict], googleUrl: googleSearchUrl(k.keyword) })),
+      readyToDecide: w.keywords.filter((k) => k.verdict === "pending" && googleCheckOf(k, ctx, w.live) !== "due").sort(bySize).slice(0, limit)
+        .map((k) => { const s = suggestionFor(k, ctx, w.live); return { keyword: k.keyword, searches: k.volumeKnown ? k.searches : null, impressions: k.impressions, intent: k.intent, googleShows: k.serpShows ?? w.live.get(k.keyword)?.shows ?? null, suggestion: `${VERDICT_LABEL[s.verdict]}: ${s.why}` }; }),
+      note: "checkOnGoogle: only High and Medium keywords the Hub has no results for. Open googleUrl, look at the top 10, then call set_keyword_verdict with what Google shows (and a verdict when sure). readyToDecide needs no Google check: a person accepts the suggestions in the sheet, or set a verdict here.",
     } : {}),
     review: w.pages.slice(0, limit).map((p) => {
       const ks = w.keywords.filter((k) => k.pageId === p.id);

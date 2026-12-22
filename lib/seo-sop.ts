@@ -8,14 +8,14 @@ import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { profileFilter, profileKey, reviewState, type ProfileBlock, type ProfileReview } from "./seo-profile-rules";
 import {
-  db, seoServices, seoKeywords, seoPages, seoHiddenQueries, seoOpenFacts, aiVisibilityChecks, seoWorkflow, seoChanges,
+  db, serpResults, seoServices, seoKeywords, seoPages, seoHiddenQueries, seoOpenFacts, aiVisibilityChecks, seoWorkflow, seoChanges,
   keywordResearch, rankKeywords, gscFacts, indexStatus,
   type Client, type SeoKeyword, type SeoPage, type SeoService, type SeoHiddenQuery,
 } from "./db";
 import { safeFetch } from "./safe-fetch";
 import { aiJson, brandContext } from "./ai";
 import { aiReady } from "./keyword-research";
-import { lookupVolumes } from "./keyword-data";
+import { livePositions, lookupVolumes } from "./keyword-data";
 import { addKeywords, setKeywordTarget, removeKeywords } from "./rank-tracker";
 import { proposeChange } from "./onpage/changes";
 import { daysAgo } from "./dates";
@@ -27,6 +27,7 @@ import { sopQuestions, autocompletePrompts, parseAutocomplete, isQuestionText, a
 import { robotsAccess, serverText, llmsAudit, draftLlmsTxt, schemaAudit, buildSchema, organizationSchema, extractJsonLd, indexNowBody, indexNowResult, isIndexNowKey, aiVisibility, type SchemaFinding } from "./seo-sop-site";
 import { stepStates, type SopFacts, type Ticks } from "./seo-sop-steps";
 import { pageKind } from "./serp-mix-rules";
+import { day, googleCheck, pageOne, showsFromResults, LIVE_RESULT_DAYS, type LiveEvidence } from "./seo-google-check-rules";
 import { siteIndex, riskFor, redirectRisks, freezeReason, listReleases } from "./seo-safe";
 import { isArticle, matchExistingPage, pageKeyOf, topicKey } from "./seo-safe-rules";
 
@@ -238,18 +239,37 @@ export function verdictContext(c: Client, services: SeoService[]) {
     proof: [p.compliance, p.keyFacts, p.differentiators].filter(Boolean).join("\n"),
   };
 }
-export function suggestionFor(k: SeoKeyword, ctx: ReturnType<typeof verdictContext>): VerdictSuggestion {
-  return suggestVerdict({ keyword: k.keyword, searches: k.searches, volumeKnown: k.volumeKnown, impressions: k.impressions, serpShows: (k.serpShows as SerpShows | null) ?? null, intent: k.intent as SopIntent }, ctx);
+export function suggestionFor(k: SeoKeyword, ctx: ReturnType<typeof verdictContext>, live: LiveMap): VerdictSuggestion {
+  const l = live.get(k.keyword);
+  return suggestVerdict({ keyword: k.keyword, searches: k.searches, volumeKnown: k.volumeKnown, impressions: k.impressions, serpShows: (k.serpShows as SerpShows | null) ?? null, intent: k.intent as SopIntent, priority: k.priority as Priority | null, live: l?.shows && l.showsDate ? { shows: l.shows, date: day(l.showsDate) } : null, pageOne: pageOne(k, l) }, ctx);
 }
+export type LiveMap = Map<string, LiveEvidence>;
+/** Live results the Hub already stored for this client's tracked keywords. Reads the database only: no new checks, no cost. */
+export async function liveEvidence(clientId: string): Promise<LiveMap> {
+  const kws = await db.select({ id: rankKeywords.id, keyword: rankKeywords.keyword }).from(rankKeywords).where(eq(rankKeywords.clientId, clientId)), out: LiveMap = new Map();
+  if (!kws.length) return out;
+  const ids = kws.map((k) => k.id);
+  const [positions, rows] = await Promise.all([livePositions(ids),
+    db.select().from(serpResults).where(and(inArray(serpResults.keywordId, ids), gte(serpResults.date, daysAgo(LIVE_RESULT_DAYS)))).orderBy(desc(serpResults.date))]);
+  const latest = new Map<string, typeof rows>();
+  for (const r of rows) { const l = latest.get(r.keywordId); if (!l) latest.set(r.keywordId, [r]); else if (l[0].date === r.date) l.push(r); }
+  for (const k of kws) {
+    const res = latest.get(k.id), pos = positions.get(k.id);
+    if (res || pos) out.set(normKw(k.keyword), { shows: res ? showsFromResults(res) : null, showsDate: res?.[0].date ?? null, position: pos?.position ?? null, positionDate: pos?.date ?? null });
+  }
+  return out;
+}
+/** Does a person still have to look this keyword up on Google? */
+export const googleCheckOf = (k: SeoKeyword, ctx: ReturnType<typeof verdictContext>, live: LiveMap) => googleCheck(k, k.verdict === "pending" ? suggestionFor(k, ctx, live) : null, live.get(k.keyword));
 
-export type VerdictPatch = { verdict?: Verdict; reason?: ExcludeReason | null; priority?: Priority | null; serpShows?: SerpShows | null; intent?: SopIntent; note?: string | null };
+export type VerdictPatch = { verdict?: Verdict; reason?: ExcludeReason | null; priority?: Priority | null; serpShows?: SerpShows | null; /** When the results page was read; default now. */ serpSeen?: Date; intent?: SopIntent; note?: string | null };
 export async function setKeywords(clientId: string, ids: string[], p: VerdictPatch) {
   if (!ids.length) return 0;
   const set: Partial<typeof seoKeywords.$inferInsert> = { updatedAt: now() };
   if (p.verdict) { set.verdict = p.verdict; if (p.verdict !== "exclude") set.excludeReason = null; if (p.verdict === "exclude") { set.pageId = null; set.role = null; set.priority = null; } }
   if (p.reason !== undefined) set.excludeReason = p.reason;
   if (p.priority !== undefined) set.priority = p.priority;
-  if (p.serpShows !== undefined) { set.serpShows = p.serpShows; set.serpCheckedAt = p.serpShows ? now() : null; }
+  if (p.serpShows !== undefined) { set.serpShows = p.serpShows; set.serpCheckedAt = p.serpShows ? p.serpSeen ?? now() : null; }
   if (p.intent) set.intent = p.intent;
   if (p.note !== undefined) set.note = p.note ? p.note.slice(0, 500) : null;
   // A person's verdict replaces the Hub's own exclusion, so its note goes.
@@ -260,13 +280,15 @@ export async function setKeywords(clientId: string, ids: string[], p: VerdictPat
 }
 /** Applies the Hub's suggestion to keywords still to decide (or the ticked ones). Exclusions keep their reason. */
 export async function acceptSuggestions(c: Client, ids?: string[]) {
-  const services = await listServices(c.id), ctx = verdictContext(c, services);
+  const [services, live] = await Promise.all([listServices(c.id), liveEvidence(c.id)]), ctx = verdictContext(c, services);
   const rows = await db.select().from(seoKeywords).where(and(eq(seoKeywords.clientId, c.id), ids?.length ? inArray(seoKeywords.id, ids) : eq(seoKeywords.verdict, "pending")));
   let n = 0;
   for (const k of rows) {
-    const s = suggestionFor(k, ctx);
+    const s = suggestionFor(k, ctx, live), l = live.get(k.keyword);
     if (s.verdict === "pending") continue;
-    await setKeywords(c.id, [k.id], { verdict: s.verdict, reason: s.reason, priority: s.priority, note: k.note ?? s.why });
+    // The stored results the suggestion used are kept as the tag, with the day they were read.
+    const tag = !k.serpShows && l?.shows && l.showsDate ? { serpShows: l.shows, serpSeen: new Date(`${l.showsDate}T00:00:00Z`) } : {};
+    await setKeywords(c.id, [k.id], { verdict: s.verdict, reason: s.reason, priority: s.priority, note: k.note ?? s.why, ...tag });
     n++;
   }
   return n;
@@ -435,7 +457,7 @@ export async function syncRankTracking(c: Client) {
 // ─── The whole workbook ─────────────────────────────────
 export type Workbook = Awaited<ReturnType<typeof workbook>>;
 export async function workbook(clientId: string) {
-  const [services, keywords, pages, queries, facts, wf, tracked, aiChecks, changes, releases] = await Promise.all([
+  const [services, keywords, pages, queries, facts, wf, tracked, aiChecks, changes, releases, live] = await Promise.all([
     listServices(clientId),
     db.select().from(seoKeywords).where(eq(seoKeywords.clientId, clientId)).orderBy(desc(seoKeywords.searches), asc(seoKeywords.keyword)),
     db.select().from(seoPages).where(eq(seoPages.clientId, clientId)).orderBy(asc(seoPages.sort), asc(seoPages.createdAt)),
@@ -445,9 +467,9 @@ export async function workbook(clientId: string) {
     db.select({ keyword: rankKeywords.keyword, group: rankKeywords.groupName }).from(rankKeywords).where(eq(rankKeywords.clientId, clientId)),
     db.select().from(aiVisibilityChecks).where(and(eq(aiVisibilityChecks.clientId, clientId), eq(aiVisibilityChecks.month, monthStart()))),
     db.select({ id: seoChanges.id, url: seoChanges.url, status: seoChanges.status, sourceId: seoChanges.sourceId, applied: seoChanges.applied, field: seoChanges.field, before: seoChanges.before, after: seoChanges.after }).from(seoChanges).where(and(eq(seoChanges.clientId, clientId), eq(seoChanges.source, "sop"))),
-    listReleases(clientId),
+    listReleases(clientId), liveEvidence(clientId),
   ]);
-  return { services, keywords, pages, queries, facts, wf, tracked, aiChecks, changes, releases };
+  return { services, keywords, pages, queries, facts, wf, tracked, aiChecks, changes, releases, live };
 }
 
 /** What the Hub can see about each SOP step, for the checklists. */
@@ -455,6 +477,7 @@ export async function sopFacts(c: Client, w: Workbook): Promise<SopFacts> {
   const { services, keywords: ks, pages, queries, wf, tracked, aiChecks, changes } = w;
   const a = wf.audits as Record<string, Record<string, unknown> | undefined>;
   const kept = ks.filter((k) => k.verdict === "keep");
+  const ctx = verdictContext(c, services), google = ks.map((k) => googleCheckOf(k, ctx, w.live));
   const trackedSet = new Set(tracked.map((t) => t.keyword));
   const mappedUrls = pages.filter((p) => p.url).map((p) => p.url!);
   const idx = mappedUrls.length ? await db.select().from(indexStatus).where(and(eq(indexStatus.clientId, c.id), inArray(indexStatus.url, mappedUrls))) : [];
@@ -464,7 +487,7 @@ export async function sopFacts(c: Client, w: Workbook): Promise<SopFacts> {
     services: services.length, servicesWithSegments: services.filter((s) => s.segments.length > 0).length,
     seedGroupsPerService: services.map((s) => new Set(ks.filter((k) => k.serviceId === s.id && k.sources.includes("seed")).map((k) => k.seedGroup)).size),
     keywords: ks.length, sources: new Set(ks.flatMap((k) => k.sources)).size, withData: ks.filter((k) => k.volumeKnown || k.impressions > 0).length,
-    withVolume: ks.filter((k) => (k.searches ?? 0) > 0).length, serpChecked: ks.filter((k) => (k.searches ?? 0) > 0 && k.serpShows).length,
+    googleDue: google.filter((g) => g === "due").length, googleDone: google.filter((g) => g === "done").length,
     pending: ks.filter((k) => k.verdict === "pending").length, excludedNoReason: ks.filter((k) => k.verdict === "exclude" && !k.excludeReason).length,
     keptNoPriority: kept.filter((k) => !k.priority).length,
     highKeywords: kept.filter((k) => k.priority === "high").length, highMapped: kept.filter((k) => k.priority === "high" && k.pageId).length,

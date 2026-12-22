@@ -17,9 +17,9 @@ export const SOP_STEPS: SopStep[] = [
     { key: "sources", label: "Expanded with at least three sources" }, { key: "data", label: "Volume and Search Console data pulled for every keyword" },
   ] },
   { key: "filter", n: "2", title: "Sorting and filtering", output: "Buyer-intent keywords kept, the rest excluded with a reason", href: "/seo/sheet?view=check", act: "Tag keywords keep or drop", tools: [
-    { slug: "sheet", label: "Check & tag", href: "/seo/sheet?view=check" }, { slug: "sheet-excluded", label: "Excluded keywords", href: "/seo/sheet?view=excluded" },
+    { slug: "sheet", label: "Check & tag", href: "/seo/sheet?view=check" }, { slug: "sheet-ready", label: "Ready to decide", href: "/seo/sheet?view=ready" }, { slug: "sheet-excluded", label: "Excluded keywords", href: "/seo/sheet?view=excluded" },
   ], checklist: [
-    { key: "serp", label: "Live SERP check done for every keyword with volume" }, { key: "verdict", label: "Intent, SERP type and verdict filled in" },
+    { key: "serp", label: "Google results known for every High and Medium keyword" }, { key: "verdict", label: "Every keyword has a verdict" },
     { key: "excluded", label: "Excluded keywords logged with reasons" }, { key: "priority", label: "Priority set: High, Medium, Low, Hold" },
   ] },
   { key: "map", n: "3", title: "Mapping with intent", output: "One primary keyword per page, supporting keywords grouped, gaps listed", href: "/seo/review", act: "Build the Keyword Review", tools: [
@@ -86,7 +86,7 @@ export const SOP_STEPS: SopStep[] = [
 /** Numbers the Hub can see for one client, used to tick checklist items itself. */
 export type SopFacts = {
   services: number; servicesWithSegments: number; seedGroupsPerService: number[]; keywords: number; sources: number; withData: number;
-  withVolume: number; serpChecked: number; pending: number; excludedNoReason: number; keptNoPriority: number;
+  googleDue: number; googleDone: number; pending: number; excludedNoReason: number; keptNoPriority: number;
   highKeywords: number; highMapped: number; duplicatePrimaries: number; gaps: number; pages: number; pagesTracked: number;
   spamPages: number | null; hiddenLinks: number | null;
   briefs: number; pagesRead: number; proposed: number;
@@ -110,7 +110,7 @@ export function autoCheck(step: StepKey, key: string, f: SopFacts): [boolean, st
     case "research.seeds": return [all(f.seedGroupsPerService, 3), f.seedGroupsPerService.length ? `${f.seedGroupsPerService.filter((n) => n >= 3).length} of ${f.seedGroupsPerService.length} services have all three seed groups` : "No services yet"];
     case "research.sources": return [f.sources >= 3, `${f.sources} source${f.sources === 1 ? "" : "s"} used`];
     case "research.data": return [f.keywords > 0 && f.withData === f.keywords, `${f.withData} of ${f.keywords} keywords have volume or Search Console data`];
-    case "filter.serp": return [f.withVolume > 0 && f.serpChecked >= f.withVolume, `${f.serpChecked} of ${f.withVolume} keywords with volume checked on Google`];
+    case "filter.serp": return [f.keywords > 0 && f.googleDue === 0, f.googleDue ? `${f.googleDue} High and Medium keyword${f.googleDue === 1 ? "" : "s"} to check on Google, ${f.googleDone} known` : `${f.googleDone} High and Medium keywords known, none left to check`];
     case "filter.verdict": return [f.keywords > 0 && f.pending === 0, `${f.pending} keyword${f.pending === 1 ? "" : "s"} still to decide`];
     case "filter.excluded": return [f.excludedNoReason === 0, f.excludedNoReason ? `${f.excludedNoReason} excluded without a reason` : "Every exclusion has a reason"];
     case "filter.priority": return [f.keywords > 0 && f.keptNoPriority === 0, f.keptNoPriority ? `${f.keptNoPriority} kept keywords without a priority` : "All kept keywords have a priority"];

@@ -7,7 +7,7 @@ import { Can } from "@/components/permissions";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { num, cn } from "@/lib/format";
 import type { Client, SeoKeyword, SeoPage, SeoRelease } from "@/lib/db";
-import { workbook, sopFacts, verdictContext, suggestionFor, inspectUrl, indexRows, aiHistory, SHEET_TABS, type Workbook, type PageAudit, type Brief, type IndexingState, asHidden, profileState, profileClashes } from "@/lib/seo-sop";
+import { workbook, sopFacts, verdictContext, suggestionFor, googleCheckOf, inspectUrl, indexRows, aiHistory, SHEET_TABS, type Workbook, type PageAudit, type Brief, type IndexingState, asHidden, profileState, profileClashes } from "@/lib/seo-sop";
 import { stepStates, currentStep, phaseStates, phaseOf, nextAction, type StepState, type StepKey, type SopStep, type Ticks } from "@/lib/seo-sop-steps";
 import {
   SEED_GROUP_LABEL, SEED_GROUPS, SOP_INTENT_LABEL, VERDICT_LABEL, PRIORITY_LABEL, EXCLUDE_REASON_LABEL, SERP_SHOWS_LABEL, SOURCE_LABEL, ACTION_LABEL, ACTION_HELP, PAGE_TYPE_LABEL, PAGE_STATUS_LABEL,
@@ -15,6 +15,7 @@ import {
 } from "@/lib/seo-sop-keywords";
 import { QUERY_TYPES, QUERY_TYPE_LABEL, QUERY_SOURCE_LABEL, PLACEMENT_LABEL, typeCoverage, passed, type Check, type QuerySource } from "@/lib/seo-sop-content";
 import { redirectRisks, riskFor, pageNumbers, siteIndex, type PageNumbers, type ReleaseResult } from "@/lib/seo-safe";
+import type { LiveEvidence } from "@/lib/seo-google-check-rules";
 import { FREEZE_DAYS, isFrozen, matchExistingPage, pageKeyOf, releaseWindows } from "@/lib/seo-safe-rules";
 import { daysAgo, today } from "@/lib/dates";
 import { ASSISTANTS, ASSISTANT_LABEL, aiPrompts, afterPublishChecks, AI_CRAWLERS, type CrawlerAccess, type LlmsAudit } from "@/lib/seo-sop-site";
@@ -241,31 +242,33 @@ export async function SopSheet({ searchParams }: { searchParams: SP }) {
   const d = await load(sp);
   if (!d) return pick("Keyword sheet", "/seo/sheet", "The keyword sheet is per client.");
   const { c, w, states } = d;
-  const view = ["check", "kept", "excluded"].includes(s1(sp.view)) ? s1(sp.view) : "all", text = s1(sp.q).toLowerCase(), svc = s1(sp.service);
+  const view = ["check", "ready", "kept", "excluded"].includes(s1(sp.view)) ? s1(sp.view) : "all", text = s1(sp.q).toLowerCase(), svc = s1(sp.service);
   const page = Math.max(1, Number(s1(sp.p)) || 1);
   const ctx = verdictContext(c, w.services);
   let rows = w.keywords.filter((k) => (!text || k.keyword.includes(text)) && (!svc || k.serviceId === svc));
-  if (view === "check") rows = rows.filter((k) => k.verdict === "pending").sort((a, b) => (b.searches ?? 0) + b.impressions - ((a.searches ?? 0) + a.impressions));
+  const due = new Set(w.keywords.filter((k) => googleCheckOf(k, ctx, w.live) === "due").map((k) => k.id)), isReady = (k: SeoKeyword) => k.verdict === "pending" && !due.has(k.id);
+  if (view === "check" || view === "ready") rows = rows.filter((k) => view === "check" ? due.has(k.id) : isReady(k)).sort((a, b) => (b.searches ?? 0) + b.impressions - ((a.searches ?? 0) + a.impressions));
   if (view === "kept") rows = rows.filter((k) => k.verdict === "keep");
   if (view === "excluded") rows = rows.filter((k) => k.verdict === "exclude");
   const shown = rows.slice((page - 1) * PER, page * PER);
   const back = `/seo/sheet?${new URLSearchParams({ view, ...(text ? { q: text } : {}), ...(svc ? { service: svc } : {}), ...(page > 1 ? { p: String(page) } : {}) })}`;
   const svcName = new Map(w.services.map((s) => [s.id, s.name]));
   const pageName = new Map(w.pages.map((p) => [p.id, p.primaryKeyword ?? short(p.url)]));
-  const count = (v: string) => v === "all" ? w.keywords.length : w.keywords.filter((k) => k.verdict === (v === "check" ? "pending" : v === "kept" ? "keep" : "exclude")).length;
+  const count = (v: string) => v === "all" ? w.keywords.length : v === "check" ? due.size : v === "ready" ? w.keywords.filter(isReady).length : w.keywords.filter((k) => k.verdict === (v === "kept" ? "keep" : "exclude")).length;
   return <>
     <StepHeader c={c} states={states} k={view === "all" ? "research" : "filter"} back={back}
-      extra={view === "check" ? "Open Google for each keyword (the arrow), look at the top 10 and tag what it shows. Commercial pages → keep; articles or directories → informational; a different meaning → exclude. Claude in Chrome can tag them through the connector." : undefined}
+      extra={view === "check" ? "Only High and Medium keywords the Hub has no Google results for. Open Google (the arrow), look at the top 10 and tag what it shows. Commercial pages → keep; articles or directories → informational; a different meaning → exclude. Claude in Chrome can tag them through the connector."
+        : view === "ready" ? "These need no look at Google: the profile, stored live results, a page-one position or a low priority already gives a suggestion. Read them, change what is wrong, then accept." : undefined}
       actions={<><a href={`/api/seo/sop-export${q(c, { tab: view === "excluded" ? "excluded" : view === "kept" ? "buyer" : "seed" })}`} className="btn btn-sm" download>Export CSV</a>
         <form action={A.acceptAll}><Hidden c={c} back={back} /><SubmitButton className="btn btn-sm" pendingText="Accepting…">Accept all suggestions</SubmitButton></form>
         <form action={A.untrackExcluded}><Hidden c={c} back={back} /><SubmitButton className="btn btn-sm" confirm="Stop tracking excluded and zero-volume keywords in Rankings?">Untrack excluded</SubmitButton></form></>} />
     <Flash sp={sp} />
-    <Tabs active={view} items={[["all", "All keywords"], ["check", "To check"], ["kept", "Buyer keywords"], ["excluded", "Excluded"]].map(([k, l]) => ({ key: k, label: `${l} (${count(k)})`, href: `/seo/sheet${q(c, { view: k })}` }))} />
+    <Tabs active={view} items={[["all", "All keywords"], ["check", "Check on Google"], ["ready", "Ready to decide"], ["kept", "Buyer keywords"], ["excluded", "Excluded"]].map(([k, l]) => ({ key: k, label: `${l} (${count(k)})`, href: `/seo/sheet${q(c, { view: k })}` }))} />
     <form className="mb-4 flex flex-wrap items-center gap-2" action="/seo/sheet"><input type="hidden" name="client" value={c.id} /><input type="hidden" name="view" value={view} />
       <div className="w-64"><input name="q" defaultValue={text} placeholder="Find a keyword" className={input} /></div>
       <div className="w-56"><select name="service" defaultValue={svc} className={input}><option value="">All services</option>{w.services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
       <button className="btn btn-sm">Filter</button></form>
-    {!shown.length ? <Card><Empty title={view === "check" ? "Nothing left to check" : "No keywords here"}>{view === "check" ? "Every keyword has a verdict." : <>Start in <Link href={`/seo/services?client=${c.id}`} className="link">Services & seeds</Link>.</>}</Empty></Card> :
+    {!shown.length ? <Card><Empty title={view === "check" ? "Nothing left to check on Google" : view === "ready" ? "Nothing waiting" : "No keywords here"}>{view === "check" ? (count("ready") ? <><Link href={`/seo/sheet${q(c, { view: "ready" })}`} className="link">{num(count("ready"))} keywords</Link> have a suggestion to accept.</> : "Every keyword has a verdict.") : view === "ready" ? "Every keyword that needs no Google check has a verdict." : <>Start in <Link href={`/seo/services?client=${c.id}`} className="link">Services & seeds</Link>.</>}</Empty></Card> :
       <form action={A.saveSheet}><Hidden c={c} back={back} />
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
           <span className="font-medium">Ticked keywords:</span>
@@ -279,8 +282,8 @@ export async function SopSheet({ searchParams }: { searchParams: SP }) {
           <span className="ml-auto"><SubmitButton className="btn-primary btn-sm" pendingText="Saving…">Save changes</SubmitButton></span>
         </div>
         <Card padded={false}>
-          <Table head={["", "Keyword", "Service · group", "Volume", "Impr.", "Pos.", "Intent", "Google shows", "Verdict", "Reason", "Priority", "Suggestion / page"]} align={["left", "left", "left", "right", "right", "right"]}>
-            {shown.map((k) => <SheetRow key={k.id} k={k} svc={svcName.get(k.serviceId ?? "") ?? ""} page={k.pageId ? pageName.get(k.pageId) ?? "" : ""} hint={k.verdict === "pending" ? suggestionFor(k, ctx) : null} />)}
+          <Table head={["", "Keyword", "Service · group", "Volume", "Impr.", "Pos.", "Intent", "Google shows", "Verdict", "Reason", "Priority", "Page / note"]} align={["left", "left", "left", "right", "right", "right"]}>
+            {shown.map((k) => <SheetRow key={k.id} k={k} svc={svcName.get(k.serviceId ?? "") ?? ""} page={k.pageId ? pageName.get(k.pageId) ?? "" : ""} hint={k.verdict === "pending" ? suggestionFor(k, ctx, w.live) : null} live={w.live.get(k.keyword)} due={due.has(k.id)} />)}
           </Table>
         </Card>
         <div className="mt-3 flex items-center gap-3 text-sm">
@@ -292,22 +295,25 @@ export async function SopSheet({ searchParams }: { searchParams: SP }) {
       </form>}
   </>;
 }
-function SheetRow({ k, svc, page, hint }: { k: SeoKeyword; svc: string; page: string; hint: ReturnType<typeof suggestionFor> | null }) {
+function SheetRow({ k, svc, page, hint, live, due }: { k: SeoKeyword; svc: string; page: string; hint: ReturnType<typeof suggestionFor> | null; live?: LiveEvidence; due: boolean }) {
   const o = [k.verdict, k.excludeReason ?? "", k.priority ?? "", k.serpShows ?? "", k.intent].join("|");
   return <tr className={k.verdict === "exclude" ? "bg-slate-50 text-slate-500" : undefined}>
     <td><input type="checkbox" name="ids" value={k.id} aria-label={`Tick ${k.keyword}`} /><input type="hidden" name="row" value={k.id} /><input type="hidden" name={`o_${k.id}`} value={o} /></td>
-    <td className="min-w-[200px] font-medium"><a href={googleSearchUrl(k.keyword)} target="_blank" rel="noreferrer" className="hover:underline" title="Open Google in a new tab">{k.keyword} <span className="text-slate-400"> <OutArrow /></span></a>
-      <span className="block text-[11px] text-slate-400">{k.sources.map((s) => SOURCE_LABEL[s as KeywordSource] ?? s).join(" · ")}</span></td>
+    <td className="min-w-[260px] font-medium"><a href={googleSearchUrl(k.keyword)} target="_blank" rel="noreferrer" className="hover:underline" title="Open Google in a new tab">{k.keyword} <span className="text-slate-400"> <OutArrow /></span></a>
+      <span className="block text-[11px] text-slate-400">{k.sources.map((s) => SOURCE_LABEL[s as KeywordSource] ?? s).join(" · ")}</span>
+      {hint && <span className="mt-1 block text-xs font-normal"><Badge tone={hint.verdict === "keep" ? "green" : hint.verdict === "exclude" ? "red" : "amber"}>{VERDICT_LABEL[hint.verdict]}{hint.priority ? ` · ${PRIORITY_LABEL[hint.priority]}` : ""}</Badge> <span className="text-slate-500">{hint.why}</span></span>}
+      {!hint && due && <span className="mt-1 block text-xs font-normal text-amber-700">Kept without a look at Google</span>}</td>
     <td className="text-xs">{svc}<span className="block text-slate-400">{SEED_GROUP_LABEL[k.seedGroup as SeedGroup] ?? ""}</span></td>
     <td className="text-right tabular-nums">{k.volumeKnown ? num(k.searches ?? 0) : "—"}</td>
     <td className="text-right tabular-nums">{k.impressions ? num(k.impressions) : ""}</td>
     <td className="text-right tabular-nums">{k.position ? k.position.toFixed(1) : ""}</td>
     <td><select name={`i_${k.id}`} defaultValue={k.intent} className={sel}>{opts(SOP_INTENT_LABEL)}</select></td>
-    <td><select name={`s_${k.id}`} defaultValue={k.serpShows ?? ""} className={sel}>{opts(SERP_SHOWS_LABEL, "Not checked")}</select></td>
+    <td><select name={`s_${k.id}`} defaultValue={k.serpShows ?? ""} className={sel}>{opts(SERP_SHOWS_LABEL, "Not checked")}</select>
+      {!k.serpShows && live?.shows && live.showsDate && <span className="mt-1 block text-[11px] text-slate-500">Live {niceDay(live.showsDate)}: {SERP_SHOWS_LABEL[live.shows]}</span>}</td>
     <td><select name={`v_${k.id}`} defaultValue={k.verdict} className={cn(sel, k.verdict === "keep" && "border-emerald-400", k.verdict === "exclude" && "border-red-300")}>{opts(VERDICT_LABEL)}</select></td>
     <td><select name={`r_${k.id}`} defaultValue={k.excludeReason ?? ""} className={sel}>{opts(EXCLUDE_REASON_LABEL, "—")}</select></td>
     <td><select name={`p_${k.id}`} defaultValue={k.priority ?? ""} className={sel}>{opts(PRIORITY_LABEL, "—")}</select></td>
-    <td className="max-w-[240px] text-xs">{hint ? <><Badge tone={hint.verdict === "keep" ? "green" : hint.verdict === "exclude" ? "red" : "amber"}>{VERDICT_LABEL[hint.verdict]}{hint.priority ? ` · ${PRIORITY_LABEL[hint.priority]}` : ""}</Badge> <span className="text-slate-500">{hint.why}</span></> : page ? <span className="text-slate-600">→ {page}</span> : k.verdict === "exclude" && k.note ? <span className="text-slate-500">{k.note}</span> : null}</td>
+    <td className="max-w-[240px] text-xs">{page ? <span className="text-slate-600">→ {page}</span> : k.verdict === "exclude" && k.note ? <span className="text-slate-500">{k.note}</span> : null}</td>
   </tr>;
 }
 
