@@ -1,3 +1,4 @@
+import { OutArrow } from "./move-arrow";
 import Link from "@/components/client-link";
 import type { Client } from "@/lib/db";
 import { getLink } from "@/lib/client-integrations";
@@ -25,7 +26,7 @@ export async function GbpLive({ client: c, range, prev, here }: { client: Client
   const s = await gbpSummary(c.id, range, prev);
   const back = <input type="hidden" name="returnTo" value={here} />;
   return <>
-    <Card title={`${link.config.title} · ${prettyRange(range)}`} className="mb-6" actions={<div className="flex items-center gap-2">{link.lastError ? <Badge tone="red">Sync error</Badge> : <Badge tone="green">Live</Badge>}{link.config.mapsUri && <a href={link.config.mapsUri} target="_blank" rel="noreferrer" className="link text-xs">Maps ↗</a>}</div>}>
+    <Card title={`${link.config.title} · ${prettyRange(range)}`} className="mb-6" actions={<div className="flex items-center gap-2">{link.lastError ? <Badge tone="red">Sync error</Badge> : <Badge tone="green">Live</Badge>}{link.config.mapsUri && <a href={link.config.mapsUri} target="_blank" rel="noreferrer" className="link text-xs">Maps <OutArrow /></a>}</div>}>
       {link.lastError && <p className="mb-3 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{link.lastError}</p>}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
         <Stat label="Calls" value={num(s.cur.calls)} cur={s.cur.calls} prev={s.old.calls} />

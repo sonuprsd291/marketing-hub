@@ -1,3 +1,4 @@
+import { OutArrow } from "@/components/move-arrow";
 import {requirePermission} from "@/lib/auth";
 import { getClientOr404, type SP } from "@/lib/queries";
 import { PageHeader, Flash, Card, Badge } from "@/components/ui";
@@ -57,7 +58,7 @@ export default async function EditClientPage({ params, searchParams }: { params:
   const nav = NAV.filter((n) => (seo || !["onpage-routes", "autopilot"].includes(n[0])) && (ads || !["paid-autopilot", "paid-limits"].includes(n[0])));
   return (
     <div className="max-w-6xl">
-      <PageHeader title={`Edit ${c.name}`} description={c.website ? <a href={c.website} target="_blank" rel="noreferrer" className="hover:underline">{c.website.replace(/^https?:\/\//, "")} ↗</a> : "No website set"} actions={<Link href={`/clients/${c.id}`} className="btn">Open client dashboard</Link>} />
+      <PageHeader title={`Edit ${c.name}`} description={c.website ? <a href={c.website} target="_blank" rel="noreferrer" className="hover:underline">{c.website.replace(/^https?:\/\//, "")} <OutArrow /></a> : "No website set"} actions={<Link href={`/clients/${c.id}`} className="btn">Open client dashboard</Link>} />
       <Flash sp={sp} />
       <div className="edit-summary mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Summary label="Status" value={c.active ? "Active" : "Paused"} tone={c.active ? "green" : "gray"} sub={`${servicesLabel(sv)} · ${websiteTypeLabel(c.websiteType) || "platform not set"}`} href="#business" />

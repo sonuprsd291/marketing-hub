@@ -1,3 +1,4 @@
+import { OutArrow } from "./move-arrow";
 import Link from "@/components/client-link";
 import { ChooseClient } from "@/components/choose-client";
 import { PageHeader, Card, Table, Empty, Badge, Flash, Tabs } from "@/components/ui";
@@ -242,7 +243,7 @@ export async function SopSheet({ searchParams }: { searchParams: SP }) {
   const count = (v: string) => v === "all" ? w.keywords.length : w.keywords.filter((k) => k.verdict === (v === "check" ? "pending" : v === "kept" ? "keep" : "exclude")).length;
   return <>
     <StepHeader c={c} states={states} k={view === "all" ? "research" : "filter"} back={back}
-      extra={view === "check" ? "Open Google for each keyword (↗), look at the top 10 and tag what it shows. Commercial pages → keep; articles or directories → informational; a different meaning → exclude. Claude in Chrome can tag them through the connector." : undefined}
+      extra={view === "check" ? "Open Google for each keyword (the arrow), look at the top 10 and tag what it shows. Commercial pages → keep; articles or directories → informational; a different meaning → exclude. Claude in Chrome can tag them through the connector." : undefined}
       actions={<><a href={`/api/seo/sop-export${q(c, { tab: view === "excluded" ? "excluded" : view === "kept" ? "buyer" : "seed" })}`} className="btn btn-sm" download>Export CSV</a>
         <form action={A.acceptAll}><Hidden c={c} back={back} /><SubmitButton className="btn btn-sm" pendingText="Accepting…">Accept all suggestions</SubmitButton></form>
         <form action={A.untrackExcluded}><Hidden c={c} back={back} /><SubmitButton className="btn btn-sm" confirm="Stop tracking excluded and zero-volume keywords in Rankings?">Untrack excluded</SubmitButton></form></>} />
@@ -283,7 +284,7 @@ function SheetRow({ k, svc, page, hint }: { k: SeoKeyword; svc: string; page: st
   const o = [k.verdict, k.excludeReason ?? "", k.priority ?? "", k.serpShows ?? "", k.intent].join("|");
   return <tr className={k.verdict === "exclude" ? "bg-slate-50 text-slate-500" : undefined}>
     <td><input type="checkbox" name="ids" value={k.id} aria-label={`Tick ${k.keyword}`} /><input type="hidden" name="row" value={k.id} /><input type="hidden" name={`o_${k.id}`} value={o} /></td>
-    <td className="min-w-[200px] font-medium"><a href={googleSearchUrl(k.keyword)} target="_blank" rel="noreferrer" className="hover:underline" title="Open Google in a new tab">{k.keyword} <span className="text-slate-400">↗</span></a>
+    <td className="min-w-[200px] font-medium"><a href={googleSearchUrl(k.keyword)} target="_blank" rel="noreferrer" className="hover:underline" title="Open Google in a new tab">{k.keyword} <span className="text-slate-400"> <OutArrow /></span></a>
       <span className="block text-[11px] text-slate-400">{k.sources.map((s) => SOURCE_LABEL[s as KeywordSource] ?? s).join(" · ")}</span></td>
     <td className="text-xs">{svc}<span className="block text-slate-400">{SEED_GROUP_LABEL[k.seedGroup as SeedGroup] ?? ""}</span></td>
     <td className="text-right tabular-nums">{k.volumeKnown ? num(k.searches ?? 0) : "—"}</td>
@@ -657,7 +658,7 @@ export async function SopIndexing({ searchParams }: { searchParams: SP }) {
           return <tr key={p.id}><td><input type="checkbox" name="ids" value={p.id} aria-label="Tick" /></td><td className="max-w-[260px] break-all text-xs">{short(p.url)}</td>
             <td className="text-xs">{g?.state ?? "—"}</td>
             <td className="text-xs">{chk.items.filter((i) => ["indexnow", "inspect", "on_google"].includes(i.key)).map((i) => <span key={i.key} className={cn("mr-2", i.ok ? "text-emerald-700" : "text-slate-500")}>{i.ok ? "✓" : "○"} {i.key === "indexnow" ? "IndexNow" : i.key === "inspect" ? "Requested" : "On Google"}</span>)}{chk.recheckDue && <Badge tone="amber">Recheck now</Badge>}</td>
-            <td className="whitespace-nowrap text-xs">{link && <a href={link} target="_blank" rel="noreferrer" className="link mr-2">Open ↗</a>}
+            <td className="whitespace-nowrap text-xs">{link && <a href={link} target="_blank" rel="noreferrer" className="link mr-2">Open <OutArrow /></a>}
               <button formAction={A.markInspected} name="inspect" value={`${p.id}:${ix.inspectedAt ? 0 : 1}`} className="text-blue-700 hover:underline">{ix.inspectedAt ? "Requested ✓" : "Mark requested"}</button></td></tr>;
         })}</Table>
       </Card></form>}

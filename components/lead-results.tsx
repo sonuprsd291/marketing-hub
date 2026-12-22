@@ -1,3 +1,4 @@
+import { OutArrow } from "./move-arrow";
 import Link from "@/components/client-link";
 import type { Client } from "@/lib/db";
 import { linksOf } from "@/lib/client-integrations";
@@ -76,7 +77,7 @@ export async function LeadResults({ client: c, range, prev, parts = ["leads", "g
           <div className="mt-4 flex flex-wrap gap-2 text-xs">{Object.entries(merchant.statuses).map(([s, n]) => <Badge key={s} tone={s === "ELIGIBLE" ? "green" : s === "NOT_ELIGIBLE_OR_DISAPPROVED" ? "red" : "amber"}>{STATUS_LABEL[s] ?? s}: {num(n)}</Badge>)}</div>
           {merchant.issues.length > 0 && <div className="mt-4"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Problems to fix</p>
             <ul className="mt-1 space-y-1 text-sm">{merchant.issues.slice(0, 6).map((i) => <li key={i.code} className="flex justify-between gap-3"><span>{i.severity === "DISAPPROVED" ? "⛔ " : "⚠️ "}{issueLabel(i.code)}</span><span className="text-slate-500">{num(i.products)} product{i.products === 1 ? "" : "s"}</span></li>)}</ul>
-            <a href={`https://merchants.google.com/mc/products/diagnostics`} target="_blank" rel="noreferrer" className="link mt-2 inline-block text-xs">Fix in Merchant Center ↗</a></div>}
+            <a href={`https://merchants.google.com/mc/products/diagnostics`} target="_blank" rel="noreferrer" className="link mt-2 inline-block text-xs">Fix in Merchant Center <OutArrow /></a></div>}
         </Card>}
       </div>}
 

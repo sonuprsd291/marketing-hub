@@ -41,7 +41,7 @@ export default async function ProfitPage({ searchParams }: { searchParams: SP })
     {current.start < x.firstDay && <p className="mb-4 text-xs text-slate-500">Orders are loaded from {x.firstDay}. Earlier days in this range are missing, but their ad spend is counted.</p>}
     <Card title={`Result · ${prettyRange(current)}`} actions={reload}>
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
-        <Stat label="Profit after ads" value={x.ready ? <span className={profit < 0 ? "text-rose-600" : "text-emerald-700"}>{m(profit)}</span> : "—"} hint={x.ready ? "Delivered orders only" : "Needs your costs"} />
+        <Stat label="Profit after ads" value={x.ready ? <span className={profit < 0 ? "trend-bad" : "trend-good"}>{m(profit)}</span> : "—"} hint={x.ready ? "Delivered orders only" : "Needs your costs"} />
         <Stat label="Delivered sales" value={m(t.sales)} {...(compare ? { cur: t.sales, prev: p.total.sales } : {})} hint={x.spend ? `${(t.sales / x.spend).toFixed(1)}× ad spend` : undefined} />
         <Stat label="Ad spend" value={m(x.spend)} cur={x.spend} prev={p.spend} invert />
         <Stat label="Orders placed" value={num(t.orders)} {...(compare ? { cur: t.orders, prev: p.total.orders } : {})} hint={`${num(t.delivered)} delivered`} />
@@ -71,7 +71,7 @@ export default async function ProfitPage({ searchParams }: { searchParams: SP })
         {x.campaigns.map((r) => { const ros = r.spend ? r.sales / r.spend : null; return <tr key={r.key}>
           <td className="max-w-[15rem] truncate font-medium" title={r.label}>{r.label}{r.platform && <span className="block text-xs font-normal text-slate-500">{r.platform === "meta" ? "Meta Ads" : "Google Ads"}</span>}</td>
           <td className="text-right">{r.spend === null ? "—" : m(r.spend)}</td><td className="text-right">{r.claimed === null ? "—" : num(r.claimed, 1)}</td><td className="text-right">{num(r.orders)}</td><td className="text-right">{num(r.delivered)}</td><td className="text-right">{num(r.returned)}</td><td className="text-right">{num(r.pending)}</td><td className="text-right">{m(r.sales)}{ros !== null && <span className="block text-xs text-slate-500">{ros.toFixed(1)}× spend</span>}</td>
-          <td className={`text-right font-medium ${x.ready && r.profit < 0 ? "!text-rose-600" : ""}`}>{x.ready ? m(r.profit) : "—"}</td>
+          <td className={`text-right font-medium ${x.ready && r.profit < 0 ? "!trend-bad" : ""}`}>{x.ready ? m(r.profit) : "—"}</td>
         </tr>; })}
       </Table>}
       <p className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">“Platform says” is what Meta or Google claims. Orders are the store’s own, matched by the ad id or campaign name in each order’s tracking. Orders still on the way are not in sales or profit yet, so recent dates look worse than they will end up.</p>

@@ -27,7 +27,7 @@ function targetsHtml(rows: TargetReportRow[]) {
   const fmt = (n: number | null) => (n == null ? "Not in top 100" : n.toFixed(1));
   return `<p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">Your target keywords</p>
         <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px"><tr><td ${th}>Keyword</td><td ${th} align="right">Before</td><td ${th} align="right">Now</td><td ${th} align="right">Change</td></tr>
-        ${rows.map((r) => `<tr style="border-top:1px solid #f3f4f6"><td style="padding:7px 8px 7px 0">${r.main ? "★ " : ""}${esc(r.keyword)}</td><td align="right" style="color:#6b7280">${fmt(r.prevPosition)}</td><td align="right" style="font-weight:600">${fmt(r.position)}</td><td align="right" style="color:${r.change == null || r.change === 0 ? "#6b7280" : r.change > 0 ? "#047857" : "#b91c1c"}">${r.change == null || r.change === 0 ? "—" : r.change > 0 ? `▲ ${r.change.toFixed(1)}` : `▼ ${(-r.change).toFixed(1)}`}</td></tr>`).join("")}
+        ${rows.map((r) => `<tr style="border-top:1px solid #f3f4f6"><td style="padding:7px 8px 7px 0">${r.main ? "★ " : ""}${esc(r.keyword)}</td><td align="right" style="color:#6b7280">${fmt(r.prevPosition)}</td><td align="right" style="font-weight:600">${fmt(r.position)}</td><td align="right" style="color:${r.change == null || r.change === 0 ? "#6b7280" : r.change > 0 ? "#2f6f57" : "#a34a44"}">${r.change == null || r.change === 0 ? "—" : r.change > 0 ? `+${r.change.toFixed(1)}` : `−${(-r.change).toFixed(1)}`}</td></tr>`).join("")}
         </table><p style="font-size:12px;color:#64748b;margin:6px 0">Average Google position from Search Console. ★ = main keyword.</p>`;
 }
 
@@ -78,8 +78,8 @@ function delta(a: number, b: number, invert = false) {
   const c = change(a, b);
   if (c === null) return '<span style="color:#6b7280">new</span>';
   const good = invert ? c <= 0 : c >= 0;
-  const color = Math.abs(c) < 0.5 ? "#6b7280" : good ? "#059669" : "#dc2626";
-  return `<span style="color:${color};font-weight:600">${c >= 0 ? "▲" : "▼"} ${Math.abs(c).toFixed(1)}%</span>`;
+  const color = Math.abs(c) < 0.5 ? "#6b7280" : good ? "#2f6f57" : "#a34a44";
+  return `<span style="color:${color};font-weight:500">${c >= 0 ? "+" : "−"}${Math.abs(c).toFixed(1)}%</span>`;
 }
 
 type Row = [label: string, cur: string, prev: string, delta: string];
@@ -280,7 +280,7 @@ export function renderReportHtml(opts: {
 function seoWorkHtml(w: NonNullable<ReportData["seoWork"]>, withItems = true) {
   const card = (label: string, value: string, note: string) => `<td width="33%" valign="top" style="background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;padding:12px 14px"><div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.04em">${esc(label)}</div><div style="font-size:22px;font-weight:700;color:#111827;margin:4px 0">${value}</div><div style="font-size:12px;color:#6b7280">${note}</div></td>`;
   const healthDelta = w.health.now - w.health.before;
-  const healthNote = healthDelta ? `<span style="color:${healthDelta > 0 ? "#059669" : "#dc2626"};font-weight:600">${healthDelta > 0 ? "▲" : "▼"} ${Math.abs(healthDelta)}</span> from ${w.health.before}` : `same as before`;
+  const healthNote = healthDelta ? `<span style="color:${healthDelta > 0 ? "#2f6f57" : "#a34a44"};font-weight:500">${healthDelta > 0 ? "+" : "−"}${Math.abs(healthDelta)}</span> from ${w.health.before}` : `same as before`;
   const resultValue = w.results.pages ? `${w.results.improved} up · ${w.results.worse} down` : "—";
   const resultNote = w.results.pages ? `of ${w.results.pages} fixed page${w.results.pages === 1 ? "" : "s"}, compared with the rest of the site${w.results.compared ? ` (${w.results.clicks >= 0 ? "+" : ""}${num(w.results.clicks)} clicks vs trend)` : ""}` : "measured 5 weeks after each fix, against the whole site";
   const items = !withItems ? "" : w.items.length ? `<p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">Changes made on the website</p>

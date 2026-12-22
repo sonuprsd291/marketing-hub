@@ -1,3 +1,4 @@
+import { Trend } from "./move-arrow";
 import Link from "@/components/client-link";
 import { Suspense } from "react";
 import { ChooseClient } from "@/components/choose-client";
@@ -199,7 +200,7 @@ function MoverTable({ rows, tab }: { rows: Mover[]; tab: MoverTab }) {
       <td className="max-w-xs truncate" title={m.query}>{m.query}</td>
       <td className="text-right tabular-nums">{m.position ?? <Badge tone="red">gone</Badge>}</td>
       <td className="text-right tabular-nums text-slate-500">{m.prevPosition ?? <Badge tone="green">new</Badge>}</td>
-      <td className="text-right tabular-nums">{m.change === null ? "—" : <span className={m.change > 0 ? "text-emerald-700" : "text-red-700"}>{m.change > 0 ? "▲" : "▼"} {Math.abs(m.change)}</span>}</td>
+      <td className="text-right tabular-nums">{m.change === null ? "—" : <Trend dir={m.change > 0 ? "up" : "down"} good={m.change > 0}>{Math.abs(m.change)}</Trend>}</td>
       <td className="whitespace-nowrap text-right tabular-nums">{lost ? num(m.prevClicks) : <>{num(m.clicks)} {m.prevPosition !== null && <Delta cur={m.clicks} prev={m.prevClicks} />}</>}</td>
       <td className="text-right tabular-nums">{num(lost ? m.prevImpressions : m.impressions)}</td>
     </tr>)}

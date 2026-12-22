@@ -1,10 +1,11 @@
+import { OutArrow } from "./move-arrow";
 import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import { db, contentIdeas } from "@/lib/db";
 import { Card } from "./ui";
 import Link from "./client-link";
 
 const LABEL: Record<string, string> = { improved: "Improved", worse: "Got worse", no_change: "No clear change", not_enough_data: "Too little data" };
-const TONE: Record<string, string> = { improved: "text-emerald-700", worse: "text-red-700", no_change: "text-slate-600", not_enough_data: "text-slate-500" };
+const TONE: Record<string, string> = { improved: "trend-good", worse: "trend-bad", no_change: "text-slate-600", not_enough_data: "text-slate-500" };
 
 type Outcome = { verdict: string; before: { clicks: number; ctr: number }; after: { clicks: number; ctr: number } };
 
@@ -20,7 +21,7 @@ export async function SeoDigest({ clientId }: { clientId?: string }) {
   const auto = rows.filter((r) => r.data.auto === true && r.status !== "dismissed").length;
   const base = `/seo/opportunities${clientId ? `?client=${clientId}` : ""}`;
   return (
-    <Card title="Results of content work" actions={<Link href={base} className="link text-xs">Search ideas ↗</Link>}>
+    <Card title="Results of content work" actions={<Link href={base} className="link text-xs">Search ideas <OutArrow /></Link>}>
       <div className="grid gap-4 text-sm sm:grid-cols-4">
         <div><div className="text-2xl font-semibold">{waiting}</div><div className="text-xs text-slate-500">waiting for your approval</div></div>
         <div><div className="text-2xl font-semibold">{todo}</div><div className="text-xs text-slate-500">approved, to do{auto ? ` (${auto} auto-approved)` : ""}</div></div>

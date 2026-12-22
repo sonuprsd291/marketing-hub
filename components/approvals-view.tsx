@@ -1,3 +1,4 @@
+import { OutArrow } from "./move-arrow";
 import Link from "@/components/client-link";
 import { eq, inArray } from "drizzle-orm";
 import { db, clients, contentIdeas, editorialEntries } from "@/lib/db";
@@ -108,7 +109,7 @@ export async function ApprovalsView({ searchParams, base = "/seo/approvals", emb
                       <form action={rejectArticle}>{hid(i.id)}<SubmitButton className="btn btn-sm" pendingText="…">Reject</SubmitButton></form>
                     </>}
                     {i.kind === "refresh" && <form action={approveDraft}>{hid(i.id)}<SubmitButton className="btn btn-sm btn-primary" pendingText="Preparing…">Review as page update</SubmitButton></form>}
-                    {i.kind === "gmb" && <><form action={approveDraft}>{hid(i.id)}<SubmitButton className="btn btn-sm btn-primary" pendingText="Approving…">Approve</SubmitButton></form><CopyText text={text} label="Copy posts" /><a href="https://business.google.com/" target="_blank" rel="noreferrer" className="btn btn-sm">Open Google Business ↗</a></>}
+                    {i.kind === "gmb" && <><form action={approveDraft}>{hid(i.id)}<SubmitButton className="btn btn-sm btn-primary" pendingText="Approving…">Approve</SubmitButton></form><CopyText text={text} label="Copy posts" /><a href="https://business.google.com/" target="_blank" rel="noreferrer" className="btn btn-sm">Open Google Business <OutArrow /></a></>}
                     {i.kind === "technical" && <form action={approveDraft}>{hid(i.id)}<SubmitButton className="btn btn-sm btn-primary" pendingText="Approving…">Approve</SubmitButton></form>}
                     {i.source === "idea" && <form action={rejectDraft}>{hid(i.id)}<SubmitButton className="btn btn-sm" pendingText="…">Reject</SubmitButton></form>}
                     <Link href={`${TOOL[i.kind]}?client=${i.clientId}`} className="btn btn-sm">Edit in tool</Link>

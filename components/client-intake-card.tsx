@@ -1,3 +1,4 @@
+import { OutArrow } from "./move-arrow";
 import type { Client } from "@/lib/db";
 import { intakeChanges, intakeLink, intakeSubmission } from "@/lib/client-intake";
 import { Card, Badge } from "./ui";
@@ -18,7 +19,7 @@ export async function ClientIntakeCard({ client: c }: { client: Client }) {
       <Card title="Shareable link" actions={link ? <Badge tone="green">Active</Badge> : <Badge>Not created</Badge>}>
         {link?.url ? (
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2"><code className="min-w-0 flex-1 truncate rounded-lg bg-slate-50 px-3 py-2 text-xs">{link.url}</code><CopyText text={link.url} label="Copy link" /><a href={link.url} target="_blank" rel="noreferrer" className="btn btn-sm">Preview ↗</a></div>
+            <div className="flex flex-wrap items-center gap-2"><code className="min-w-0 flex-1 truncate rounded-lg bg-slate-50 px-3 py-2 text-xs">{link.url}</code><CopyText text={link.url} label="Copy link" /><a href={link.url} target="_blank" rel="noreferrer" className="btn btn-sm">Preview <OutArrow /></a></div>
             <div className="flex flex-wrap gap-2">
               <form action={createIntake}>{id}<SubmitButton permission="manage_clients" className="btn btn-sm" confirm="Create a new link? The current one stops working.">New link</SubmitButton></form>
               <form action={disableIntake}>{id}<SubmitButton permission="manage_clients" className="btn btn-sm" confirm="Turn off this link? The client won’t be able to open the form.">Turn off</SubmitButton></form>

@@ -42,7 +42,7 @@ function Switched({ p, older }: { p: DayPos | undefined; older: DayPos | undefin
 const PageLink = ({ url }: { url: string | null | undefined }) => (url ? <a href={url} target="_blank" rel="noreferrer" className="link" title={url}>{path(url)}</a> : <span className="text-slate-400">—</span>);
 function Moved({ n }: { n: number | null }) {
   if (n === null || Math.abs(n) < 0.5) return null;
-  return <span className={`ml-1 text-[11px] ${n > 0 ? "text-emerald-700" : "text-red-700"}`}><MoveArrow dir={n > 0 ? "up" : "down"} />{Math.abs(n)}</span>;
+  return <span className={`ml-1 text-[11px] ${n > 0 ? "trend-good" : "trend-bad"}`}><MoveArrow dir={n > 0 ? "up" : "down"} />{Math.abs(n)}</span>;
 }
 const pos = (p: DayPos | undefined) => (p ? p.position : undefined);
 
@@ -80,13 +80,13 @@ export function compareCols({ rows, live, src, from, to }: Pick<Props, "rows" | 
   const depth = depthOf(live), back = src === "live" ? 2 : 0;
   const m = new Map(rows.map((k) => { const s = series(k, live, src); const pa = positionOn(s, from, back), pb = positionOn(s, to, back); const a = pos(pa), b = pos(pb); return [k.id, { a, b, pa, pb, moved: placesMoved(a, b) }]; }));
   const sum = compareSummary([...m.values()]);
-  const tile = (label: string, a: string | number, b: string | number, better: boolean | null) => <div className="rank-tile"><div className="rank-tile-label">{label}</div><div className="rank-tile-value">{a} → <span className={better === null ? "" : better ? "text-emerald-700" : "text-red-700"}>{b}</span></div></div>;
+  const tile = (label: string, a: string | number, b: string | number, better: boolean | null) => <div className="rank-tile"><div className="rank-tile-label">{label}</div><div className="rank-tile-value">{a} → <span className={better === null ? "" : better ? "trend-good" : "trend-bad"}>{b}</span></div></div>;
   return {
     head: [<th key="a" className="rank-daycol">{fmtDate(from)}</th>, <th key="b" className="rank-daycol">{fmtDate(to)}</th>, <th key="c">Change</th>, <th key="p">Ranking page · {fmtDate(to)}</th>],
     cells: (id) => { const x = m.get(id)!; return [
       <td key="a" className="rank-daycol"><Pos p={x.a === undefined ? undefined : { date: from, position: x.a }} depth={depth} /></td>,
       <td key="b" className="rank-daycol"><Pos p={x.b === undefined ? undefined : { date: to, position: x.b }} depth={depth} /></td>,
-      <td key="c" className="whitespace-nowrap">{x.moved !== null ? (Math.abs(x.moved) < 0.5 ? <span className="text-slate-400">—</span> : <span className={x.moved > 0 ? "text-emerald-700" : "text-red-700"}><MoveArrow dir={x.moved > 0 ? "up" : "down"} />{Math.abs(x.moved)}</span>) : ranked(x.b) ? <span className="rank-tag rank-tag-green">Started ranking</span> : ranked(x.a) ? <span className="rank-tag rank-tag-red">Stopped ranking</span> : <span className="text-slate-400">—</span>}</td>,
+      <td key="c" className="whitespace-nowrap">{x.moved !== null ? (Math.abs(x.moved) < 0.5 ? <span className="text-slate-400">—</span> : <span className={x.moved > 0 ? "trend-good" : "trend-bad"}><MoveArrow dir={x.moved > 0 ? "up" : "down"} />{Math.abs(x.moved)}</span>) : ranked(x.b) ? <span className="rank-tag rank-tag-green">Started ranking</span> : ranked(x.a) ? <span className="rank-tag rank-tag-red">Stopped ranking</span> : <span className="text-slate-400">—</span>}</td>,
       <td key="p" className="rank-pagecell">{x.pb?.page ? <a href={x.pb.page} target="_blank" rel="noreferrer" className="link rank-pagelink" title={x.pb.page}>{path(x.pb.page)}</a> : <span className="text-slate-300">—</span>}{x.pa?.page && x.pb?.page && !samePage(x.pa.page, x.pb.page) && <span className="rank-tag rank-tag-amber" title={`Page on ${fmtDate(from)}: ${path(x.pa.page)}`}>Page changed</span>}</td>,
     ]; },
     groupCells: (ids) => { const xs = ids.map((id) => m.get(id)!), as = xs.map((x) => x.a).filter(ranked), bs = xs.map((x) => x.b).filter(ranked), up = xs.filter((x) => (x.moved ?? 0) >= 0.5).length, down = xs.filter((x) => (x.moved ?? 0) <= -0.5).length; return [

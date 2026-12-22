@@ -1,3 +1,4 @@
+import { OutArrow } from "./move-arrow";
 import { DateToolbar } from "@/components/date-toolbar";
 import { LeadResults } from "./lead-results";
 import { DataCoverage } from "@/components/data-coverage";
@@ -36,7 +37,7 @@ export async function EcommerceDashboard({client:c, sp, workspace=false, cycle}:
     <DateToolbar/>
     <DataCoverage clientIds={[c.id]} range={current}/>
     <Flash sp={sp}/>
-    <section className="overview-banner"><div><div className="overview-banner-label">Workspace pulse</div><h2>{issues.length ? `${issues.length} performance ${issues.length===1?"alert":"alerts"} to review.` : "A clear view of your next move."}</h2><p>{drafts.n} {drafts.n===1?"report":"reports"} waiting for review · {scheduled.n} {scheduled.n===1?"post":"posts"} scheduled. Open an alert to understand what changed, or plan your next piece of content.</p></div><div className="overview-banner-actions"><Link href={issues.length ? "/dashboard?tab=alerts" : "/reports"} className="btn">{issues.length ? "Review alerts" : "Review reports"} ↗</Link><Link href="/social" className="btn-primary">Plan content ↗</Link></div></section>
+    <section className="overview-banner"><div><div className="overview-banner-label">Workspace pulse</div><h2>{issues.length ? `${issues.length} performance ${issues.length===1?"alert":"alerts"} to review.` : "A clear view of your next move."}</h2><p>{drafts.n} {drafts.n===1?"report":"reports"} waiting for review · {scheduled.n} {scheduled.n===1?"post":"posts"} scheduled. Open an alert to understand what changed, or plan your next piece of content.</p></div><div className="overview-banner-actions"><Link href={issues.length ? "/dashboard?tab=alerts" : "/reports"} className="btn">{issues.length ? "Review alerts" : "Review reports"} <OutArrow /></Link><Link href="/social" className="btn-primary">Plan content <OutArrow /></Link></div></section>
     <LeadResults client={c} range={current} prev={previous}/>
     <div className="overview-period"><span/><span>Website sales · Google Analytics</span><span className="ml-auto">Last sync: {prettyDate(c.lastSyncedAt)}</span></div>
     {show("ecommerce")&&<>

@@ -1,3 +1,4 @@
+import { OutArrow } from "./move-arrow";
 import Link from "./client-link";
 import type { Client } from "@/lib/db";
 import { pageWorkbench } from "@/lib/page-workbench";
@@ -32,7 +33,7 @@ export async function PageWorkbench({ c, page, here, evidence }: { c: Client; pa
       {hidden}<input type="hidden" name="field" value={field} /><input type="hidden" name="reason" value="Page workbench" />{known[field] ? <input type="hidden" name="current" value={known[field]} /> : null}
       {field === "meta" ? <textarea name="after" defaultValue={current[field]} maxLength={FIELDS[field].max} rows={3} className="input w-full text-sm" required /> : <input name="after" defaultValue={current[field]} maxLength={FIELDS[field].max} className="input w-full text-sm" required />}
       <div className="flex flex-wrap items-center gap-2"><SubmitButton className="btn btn-sm">Save as draft</SubmitButton>
-        {(field === "title" || field === "meta") && <Link href={`/seo/ctr-rewriter?${new URLSearchParams({ client: c.id, page })}`} className="text-xs text-blue-700">Or get 3 AI options from your searches ↗</Link>}
+        {(field === "title" || field === "meta") && <Link href={`/seo/ctr-rewriter?${new URLSearchParams({ client: c.id, page })}`} className="text-xs text-blue-700">Or get 3 AI options from your searches <OutArrow /></Link>}
         <span className="text-xs text-slate-500">Goes to Approvals. Nothing changes on the site until someone approves it.</span></div>
     </form>
   </details></Can>;
@@ -85,7 +86,7 @@ export async function PageWorkbench({ c, page, here, evidence }: { c: Client; pa
     </Card>}
 
     {w.keywords.length > 0 && <Card title={`Tracked keywords this page ranks for · ${w.keywords.length}`} className="pw-span" actions={<Link href={`/seo/rankings?client=${c.id}`} className="link text-xs">Rankings</Link>}>
-      <ul className="space-y-1 text-sm">{w.keywords.map((k) => <li key={k.id}>{k.main && "★ "}<strong>{k.keyword}</strong> · position {k.current != null ? k.current.toFixed(1) : "–"}{k.change ? <span className={k.change > 0 ? "text-emerald-700" : "text-red-700"}> ({k.change > 0 ? "up" : "down"} {Math.abs(k.change).toFixed(1)})</span> : null}{k.best != null && <> · best {k.best}</>} · {k.clicks} clicks</li>)}</ul>
+      <ul className="space-y-1 text-sm">{w.keywords.map((k) => <li key={k.id}>{k.main && "★ "}<strong>{k.keyword}</strong> · position {k.current != null ? k.current.toFixed(1) : "–"}{k.change ? <span className={k.change > 0 ? "trend-good" : "trend-bad"}> ({k.change > 0 ? "up" : "down"} {Math.abs(k.change).toFixed(1)})</span> : null}{k.best != null && <> · best {k.best}</>} · {k.clicks} clicks</li>)}</ul>
     </Card>}
   </div>;
 }

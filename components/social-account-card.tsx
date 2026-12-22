@@ -1,3 +1,4 @@
+import { OutArrow } from "./move-arrow";
 import Link from "./client-link";
 import {socialAccount,type SocialPlatform} from "@/lib/integrations/meta-social";
 import type {Range} from "@/lib/dates";
@@ -24,7 +25,7 @@ export async function SocialAccountCard({platform,id,pageId,client,range,force,a
   {reason.length>0&&<details className="social-insights-help" open={ok===0||undefined}><summary>Why some insights are unavailable</summary><ul>{reason.map(r=><li key={r}>{r}</li>)}</ul><p>{isIg?"This connection uses Facebook Login: instagram_basic, instagram_manage_insights and pages_read_engagement are needed for insights.":"Facebook Page Insights requires read_insights, pages_read_engagement and the Page’s ANALYZE task."} Ask an Admin to update the token or asset access in <Link href="/settings?tab=connections" className="link">Settings → Connections</Link>.</p></details>}
   {chart&&chart.series.length>1&&<div className="social-views-chart"><h4>Content views by reporting day</h4><TrendChart height={160} data={chart.series.map(row=>({date:row.date,value:row.value}))} series={[{key:"value",label:"Views",color:"#2563EB",type:"bar"}]}/></div>}
   <p className="social-data-caption social-metric-note">{data.note}</p>
-  <footer><div><strong>Hub publishing activity</strong><span>Published {activity.published} · Scheduled {activity.scheduled} · Drafts {activity.drafts}</span></div><Link href={`/social/calendar?client=${client.id}`} className="link">Calendar ↗</Link></footer>
+  <footer><div><strong>Hub publishing activity</strong><span>Published {activity.published} · Scheduled {activity.scheduled} · Drafts {activity.drafts}</span></div><Link href={`/social/calendar?client=${client.id}`} className="link">Calendar <OutArrow /></Link></footer>
   <details className="social-source-details"><summary>Source & freshness</summary><p>Account ID {id} · Profile read {prettyDate(p.fetchedAt)}; insights checked {prettyDate(data.fetchedAt)}. Cached for 5 minutes. Profile totals are current snapshots; insight cards use the selected dates. A dash means unavailable, never zero.</p></details>
  </section>;
 }
