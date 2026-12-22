@@ -13,7 +13,7 @@ export const SOP_STEPS: SopStep[] = [
   { key: "research", n: "1", title: "Keyword research", output: "Raw keyword list with volume, per service", href: "/seo/services", act: "Add services and pull keywords", tools: [
     { slug: "services", label: "Services & seeds" }, { slug: "sheet", label: "Keyword sheet" }, { slug: "keywords", label: "Keyword ideas" }, { slug: "search-data", label: "Search terms" },
   ], checklist: [
-    { key: "services", label: "Services and segments listed" }, { key: "seeds", label: "Seeds written per service in all four groups" },
+    { key: "services", label: "Services and segments listed" }, { key: "seeds", label: "Seeds written per service in all three groups" },
     { key: "sources", label: "Expanded with at least three sources" }, { key: "data", label: "Volume and Search Console data pulled for every keyword" },
   ] },
   { key: "filter", n: "2", title: "Sorting and filtering", output: "Buyer-intent keywords kept, the rest excluded with a reason", href: "/seo/sheet?view=check", act: "Tag keywords keep or drop", tools: [
@@ -107,7 +107,7 @@ export function autoCheck(step: StepKey, key: string, f: SopFacts): [boolean, st
   const k = `${step}.${key}`;
   switch (k) {
     case "research.services": return [f.services > 0 && f.servicesWithSegments === f.services, `${f.services} service${f.services === 1 ? "" : "s"}, ${f.servicesWithSegments} with buyer segments`];
-    case "research.seeds": return [all(f.seedGroupsPerService, 4), f.seedGroupsPerService.length ? `${f.seedGroupsPerService.filter((n) => n >= 4).length} of ${f.seedGroupsPerService.length} services have all four seed groups` : "No services yet"];
+    case "research.seeds": return [all(f.seedGroupsPerService, 3), f.seedGroupsPerService.length ? `${f.seedGroupsPerService.filter((n) => n >= 3).length} of ${f.seedGroupsPerService.length} services have all three seed groups` : "No services yet"];
     case "research.sources": return [f.sources >= 3, `${f.sources} source${f.sources === 1 ? "" : "s"} used`];
     case "research.data": return [f.keywords > 0 && f.withData === f.keywords, `${f.withData} of ${f.keywords} keywords have volume or Search Console data`];
     case "filter.serp": return [f.withVolume > 0 && f.serpChecked >= f.withVolume, `${f.serpChecked} of ${f.withVolume} keywords with volume checked on Google`];

@@ -3,13 +3,14 @@ import Link from "@/components/client-link";
 import { ChooseClient } from "@/components/choose-client";
 import { PageHeader, Card, Table, Empty, Badge, Flash, Tabs } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
+import { Can } from "@/components/permissions";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { num, cn } from "@/lib/format";
 import type { Client, SeoKeyword, SeoPage, SeoRelease } from "@/lib/db";
-import { workbook, sopFacts, verdictContext, suggestionFor, inspectUrl, indexRows, aiHistory, SHEET_TABS, type Workbook, type PageAudit, type Brief, type IndexingState, asHidden } from "@/lib/seo-sop";
+import { workbook, sopFacts, verdictContext, suggestionFor, inspectUrl, indexRows, aiHistory, SHEET_TABS, type Workbook, type PageAudit, type Brief, type IndexingState, asHidden, profileState, profileClashes } from "@/lib/seo-sop";
 import { stepStates, currentStep, phaseStates, phaseOf, nextAction, type StepState, type StepKey, type SopStep, type Ticks } from "@/lib/seo-sop-steps";
 import {
-  SEED_GROUP_LABEL, SOP_INTENT_LABEL, VERDICT_LABEL, PRIORITY_LABEL, EXCLUDE_REASON_LABEL, SERP_SHOWS_LABEL, SOURCE_LABEL, ACTION_LABEL, ACTION_HELP, PAGE_TYPE_LABEL, PAGE_STATUS_LABEL,
+  SEED_GROUP_LABEL, SEED_GROUPS, SOP_INTENT_LABEL, VERDICT_LABEL, PRIORITY_LABEL, EXCLUDE_REASON_LABEL, SERP_SHOWS_LABEL, SOURCE_LABEL, ACTION_LABEL, ACTION_HELP, PAGE_TYPE_LABEL, PAGE_STATUS_LABEL,
   googleSearchUrl, cannibalisation, reviewVerdict, workOrderKey, type SopIntent, type PageType, type PageAction, type SeedGroup, type KeywordSource,
 } from "@/lib/seo-sop-keywords";
 import { QUERY_TYPES, QUERY_TYPE_LABEL, QUERY_SOURCE_LABEL, PLACEMENT_LABEL, typeCoverage, passed, type Check, type QuerySource } from "@/lib/seo-sop-content";
@@ -18,6 +19,8 @@ import { FREEZE_DAYS, isFrozen, matchExistingPage, pageKeyOf, releaseWindows } f
 import { daysAgo, today } from "@/lib/dates";
 import { ASSISTANTS, ASSISTANT_LABEL, aiPrompts, afterPublishChecks, AI_CRAWLERS, type CrawlerAccess, type LlmsAudit } from "@/lib/seo-sop-site";
 import { FIELDS } from "@/lib/onpage/fields";
+import { PROFILE_FIELDS, missingProfile, type ProfileKey } from "@/lib/business-profile";
+import { profileKey } from "@/lib/seo-profile-rules";
 import * as A from "@/app/(app)/seo/sop-actions/actions";
 
 type Sp = Record<string, string | string[] | undefined>;
@@ -172,10 +175,10 @@ function ServiceFields({ s }: { s?: { name: string; segments: string[]; problems
   return <div className="grid gap-3 md:grid-cols-3">
     <label className="block md:col-span-2"><span className="label">Service or product line</span><input name="name" required className={input} defaultValue={s?.name} placeholder="e.g. paper cups" /></label>
     <label className="block"><span className="label">Main page (pillar URL)</span><input name="pillarUrl" type="url" className={input} defaultValue={s?.pillarUrl ?? ""} placeholder="https://…" /></label>
-    {area("segments", "Who buys it (segments)", "one per line, e.g. cafes, hotels, offices", s?.segments)}
-    {area("problems", "Problems it solves", "one per line, e.g. leaking cups", s?.problems)}
-    {area("alternatives", "Alternatives buyers compare", "one per line, e.g. plastic cups", s?.alternatives)}
-    {area("areas", "Areas served", "one per line, e.g. Delhi, Noida", s?.areas)}
+    {area("segments", "Who buys it, one per line", "cafes\nhotels\noffices", s?.segments)}
+    {area("problems", "Problems it solves (for briefs, not keywords)", "leaking cups\nlate deliveries", s?.problems)}
+    {area("alternatives", "Alternatives buyers compare, one per line", "plastic cups\nglass cups", s?.alternatives)}
+    {area("areas", "Areas served, one per line", "Delhi\nNoida", s?.areas)}
   </div>;
 }
 
@@ -193,11 +196,11 @@ export async function SopServices({ searchParams }: { searchParams: SP }) {
       <div className="space-y-3">
         {w.services.map((s) => {
           const seeds = w.keywords.filter((k) => k.serviceId === s.id && k.sources.includes("seed"));
-          const groups = new Set(seeds.map((k) => k.seedGroup));
+          const groups = new Set(seeds.map((k) => k.seedGroup as SeedGroup).filter((g) => SEED_GROUPS.includes(g)));
           return <details key={s.id} className="rounded-xl border border-slate-200 p-3">
             <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm"><strong>{s.name}</strong>
               <span className="text-xs text-slate-500">{s.segments.length} segments · {s.problems.length} problems · {s.alternatives.length} alternatives · {s.areas.length} areas</span>
-              <Badge tone={groups.size >= 4 ? "green" : "amber"}>{groups.size}/4 seed groups</Badge>{s.pillarUrl && <span className="text-xs text-slate-500">{short(s.pillarUrl)}</span>}</summary>
+              <Badge tone={groups.size >= SEED_GROUPS.length ? "green" : "amber"}>{groups.size}/{SEED_GROUPS.length} seed groups</Badge>{s.pillarUrl && <span className="text-xs text-slate-500">{short(s.pillarUrl)}</span>}</summary>
             <form action={A.saveService} className="mt-3 space-y-3"><Hidden c={c} back={back} /><input type="hidden" name="id" value={s.id} /><ServiceFields s={s} />
               <div className="flex gap-2"><SubmitButton className="btn-primary btn-sm">Save</SubmitButton><SubmitButton className="btn btn-sm" formAction={A.deleteService} confirm={`Remove ${s.name}? Its keywords stay.`}>Remove</SubmitButton></div></form>
           </details>;
@@ -208,8 +211,8 @@ export async function SopServices({ searchParams }: { searchParams: SP }) {
     </Card>
 
     <Card title="1.2 Seed keywords" className="mt-5" actions={<form action={A.addSeeds}><Hidden c={c} back={back} /><SubmitButton className="btn-primary btn-sm" pendingText="Writing seeds…">Write seeds for every service</SubmitButton></form>}>
-      <p className="mb-3 text-sm text-slate-600">Four groups per service: service terms (supplier, manufacturer, near me, in [area]), segment terms ([service] for [segment]), problem terms and comparison & cost terms.</p>
-      <div className="flex flex-wrap gap-2 text-xs">{(Object.entries(SEED_GROUP_LABEL) as [SeedGroup, string][]).filter(([g]) => g !== "other").map(([g, l]) => <Badge key={g} tone="blue">{l}: {w.keywords.filter((k) => k.seedGroup === g && k.sources.includes("seed")).length}</Badge>)}</div>
+      <p className="mb-3 text-sm text-slate-600">Three groups per service: service terms (supplier, company, near me, in [area]), segment terms ([service] for [segment]) and comparison & cost terms. Problems go into page briefs, not keywords. Seeds with no volume and no impressions move to Excluded when you pull data.</p>
+      <div className="flex flex-wrap gap-2 text-xs">{SEED_GROUPS.map((g) => <Badge key={g} tone="blue">{SEED_GROUP_LABEL[g]}: {w.keywords.filter((k) => k.seedGroup === g && k.sources.includes("seed")).length}</Badge>)}</div>
     </Card>
 
     <Card title="1.3 Expand from at least three sources (all free)" className="mt-5">
@@ -220,7 +223,7 @@ export async function SopServices({ searchParams }: { searchParams: SP }) {
         <Link href={`/seo/keywords?client=${c.id}`} className="btn btn-sm">Keyword ideas (Keyword Planner) →</Link>
       </div>
       <form action={A.importKeywords} className="mt-4 space-y-2"><Hidden c={c} back={back} /><input type="hidden" name="from" value="manual" />
-        <label className="block"><span className="label">Paste keywords (competitor pages, AI tools, sales team, forums)</span><textarea name="typed" rows={4} className={input} placeholder="one per line" /></label>
+        <label className="block"><span className="label">Paste keywords (competitor pages, AI tools, sales team, forums)</span><textarea name="typed" rows={4} className={input} placeholder={"one per line\nlines with commas are not split"} /></label>
         <SubmitButton className="btn btn-sm">Add to the sheet</SubmitButton></form>
     </Card>
 
@@ -304,7 +307,7 @@ function SheetRow({ k, svc, page, hint }: { k: SeoKeyword; svc: string; page: st
     <td><select name={`v_${k.id}`} defaultValue={k.verdict} className={cn(sel, k.verdict === "keep" && "border-emerald-400", k.verdict === "exclude" && "border-red-300")}>{opts(VERDICT_LABEL)}</select></td>
     <td><select name={`r_${k.id}`} defaultValue={k.excludeReason ?? ""} className={sel}>{opts(EXCLUDE_REASON_LABEL, "—")}</select></td>
     <td><select name={`p_${k.id}`} defaultValue={k.priority ?? ""} className={sel}>{opts(PRIORITY_LABEL, "—")}</select></td>
-    <td className="max-w-[240px] text-xs">{hint ? <><Badge tone={hint.verdict === "keep" ? "green" : hint.verdict === "exclude" ? "red" : "amber"}>{VERDICT_LABEL[hint.verdict]}{hint.priority ? ` · ${PRIORITY_LABEL[hint.priority]}` : ""}</Badge> <span className="text-slate-500">{hint.why}</span></> : page ? <span className="text-slate-600">→ {page}</span> : null}</td>
+    <td className="max-w-[240px] text-xs">{hint ? <><Badge tone={hint.verdict === "keep" ? "green" : hint.verdict === "exclude" ? "red" : "amber"}>{VERDICT_LABEL[hint.verdict]}{hint.priority ? ` · ${PRIORITY_LABEL[hint.priority]}` : ""}</Badge> <span className="text-slate-500">{hint.why}</span></> : page ? <span className="text-slate-600">→ {page}</span> : k.verdict === "exclude" && k.note ? <span className="text-slate-500">{k.note}</span> : null}</td>
   </tr>;
 }
 
@@ -471,6 +474,7 @@ export async function SopBriefs({ searchParams }: { searchParams: SP }) {
       actions={<form action={A.readAllPages}><Hidden c={c} back={back} /><SubmitButton className="btn btn-sm" pendingText="Reading pages…">Read & check 15 pages</SubmitButton></form>} />
     <Flash sp={sp} />
     <Tabs active={tab} items={[["brief", "4 · Briefs"], ["queries", "5 · Hidden queries"], ["content", "6 · Rich content"], ["onpage", "8 · On-page"]].map(([k, l]) => ({ key: k, label: l, href: `/seo/briefs${q(c, { tab: k })}` }))} />
+    {tab === "brief" && ordered.length > 0 && <ProfileCheck c={c} w={w} back={back} />}
     {!ordered.length ? <Card><Empty title="No pages yet">Build the <Link href={`/seo/review?client=${c.id}`} className="link">Keyword Review</Link> first.</Empty></Card> :
       <Card padded={false}><Table head={["#", "Page", "Primary keyword", "Action", "Status", tab === "brief" ? "Brief" : tab === "queries" ? "Questions (types covered)" : tab === "content" ? "Rich content" : "On-page", "Quality", ""]}>
         {todo.map((x, i) => {
@@ -482,7 +486,7 @@ export async function SopBriefs({ searchParams }: { searchParams: SP }) {
             <td className="font-medium">{x.primaryKeyword}</td>
             <td><Badge tone={reviewVerdict(x.action as PageAction).tone}>{ACTION_LABEL[x.action as PageAction]}</Badge></td>
             <td className="text-xs">{PAGE_STATUS_LABEL[x.status as keyof typeof PAGE_STATUS_LABEL]}</td>
-            <td className="text-xs">{tab === "brief" ? ((x.brief as Brief).writtenAt ? <Badge tone="green">Written</Badge> : "—") : tab === "queries" ? `${qs.length} · ${cov}/${QUERY_TYPES.length} types` : score(tab === "content" ? a.rich : a.onpage)}</td>
+            <td className="text-xs">{tab === "brief" ? ((x.brief as Brief).writtenAt ? <Badge tone={staleBrief(c, x) ? "amber" : "green"}>{staleBrief(c, x) ? "Older profile" : "Written"}</Badge> : "—") : tab === "queries" ? `${qs.length} · ${cov}/${QUERY_TYPES.length} types` : score(tab === "content" ? a.rich : a.onpage)}</td>
             <td>{score(a.quality)}</td>
             <td><Link href={`/seo/briefs${q(c, { page: x.id, tab })}`} className="link text-xs">Open →</Link></td>
           </tr>;
@@ -491,6 +495,22 @@ export async function SopBriefs({ searchParams }: { searchParams: SP }) {
     {waiting.length > 0 && <details className="mt-5 rounded-xl border border-slate-200 bg-white p-4"><summary className="cursor-pointer text-sm font-semibold">Frozen after a change ({waiting.length})</summary>
       <ul className="mt-3 space-y-1 text-sm">{waiting.map((x) => <li key={x.id} className="flex flex-wrap justify-between gap-2"><Link href={`/seo/briefs${q(c, { page: x.id, tab })}`} className="link break-all">{short(x.url)}</Link><span className="text-xs text-slate-500">changed {niceDay(frozen(x)!.changedOn)} · leave until {niceDay(frozen(x)!.freezeUntil)}</span></li>)}</ul></details>}
   </>;
+}
+
+/** Written from a different version of the client profile (or before the version was kept). */
+const staleBrief = (c: Client, p: SeoPage) => { const b = p.brief as Brief; return Boolean(b.writtenAt) && b.profileKey !== profileKey(c.businessProfile); };
+const REVIEW_FIELDS: ProfileKey[] = ["offerings", "antiOffer", "avoid", "compliance", "competitors", "keyFacts", "markets", "conversion"];
+/** The parts of the client profile briefs are written from, for a person to confirm first. */
+function ProfileCheck({ c, w, back }: { c: Client; w: Workbook; back: string }) {
+  const state = profileState(c, w.wf), clashes = profileClashes(c, w), missing = missingProfile(c.businessProfile);
+  const clash = clashes.length > 0 && <div className="mt-4 text-sm"><p className="font-medium text-amber-900">{clashes.length} kept keyword{clashes.length === 1 ? "" : "s"} the profile rules out. Nothing was changed; <Link href={`/seo/sheet${q(c, { view: "kept" })}`} className="link">check them in the sheet</Link>.</p>
+    <ul className="mt-1 text-xs text-slate-600">{clashes.slice(0, 8).map((k) => <li key={k.keyword}><strong>{k.keyword}</strong> · {k.why}</li>)}{clashes.length > 8 && <li>and {clashes.length - 8} more</li>}</ul></div>;
+  if (state.ok) return clash ? <Card title="Client profile" className="mb-5">{clash}</Card> : null;
+  return <Card title="Check the client profile before writing briefs" className="mb-5" actions={<div className="flex gap-2"><Can permission="manage_clients"><Link href={`/clients/${c.id}/edit`} className="btn btn-sm">Edit profile</Link></Can>
+    <form action={A.confirmProfile}><Hidden c={c} back={back} /><input type="hidden" name="key" value={profileKey(c.businessProfile)} /><SubmitButton className="btn-primary btn-sm" pendingText="Saving…">The profile is right</SubmitButton></form></div>}>
+    <p className="mb-3 text-sm text-slate-600">{state.why} Briefs use these answers, and keywords they rule out are excluded.{missing.length > 0 && <> Still empty: {missing.map((f) => f.label.toLowerCase()).join(", ")}.</>}</p>
+    <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[14rem_1fr]">{PROFILE_FIELDS.filter((x) => REVIEW_FIELDS.includes(x.key)).map((x) => <div key={x.key} className="contents"><dt className="font-medium text-slate-900">{x.label}</dt><dd className="whitespace-pre-line text-slate-600">{c.businessProfile?.[x.key] || <span className="text-amber-800">Empty</span>}</dd></div>)}</dl>{clash}
+  </Card>;
 }
 
 /** One page's change, in order: numbers before, what is at stake, preview, publish, freeze, compare. */
@@ -516,7 +536,7 @@ function PageDetail({ c, w, states, p, tab, sp }: { c: Client; w: Workbook; stat
   const qs = w.queries.filter((x) => x.pageId === p.id), cov = typeCoverage(qs.map(asHidden));
   const facts = w.facts.filter((f) => (f.pageId === p.id || !f.pageId) && (f.status === "open" || f.status === "asked"));
   const drafts = w.changes.filter((ch) => ch.sourceId === p.id);
-  const fz = frozenOf(w)(p);
+  const fz = frozenOf(w)(p), ready = profileState(c, w.wf).ok;
   const act = (action: (fd: FormData) => Promise<void>, label: string, pending: string, primary = false) => <form action={action}><Hidden c={c} back={back} /><input type="hidden" name="pageId" value={p.id} /><SubmitButton className={primary ? "btn-primary btn-sm" : "btn btn-sm"} pendingText={pending}>{label}</SubmitButton></form>;
   return <>
     <PageHeader title={p.primaryKeyword ?? short(p.url)} description={<>{c.name} · {p.url ? <a href={p.url} target="_blank" rel="noreferrer" className="link">{p.url}</a> : "New page (write it from the brief, then add its URL in the Keyword Review)"} · {PAGE_TYPE_LABEL[p.pageType as PageType]} · {SOP_INTENT_LABEL[p.intent as SopIntent]} · <Badge tone={reviewVerdict(p.action as PageAction).tone}>{ACTION_LABEL[p.action as PageAction]}</Badge></>}
@@ -525,7 +545,7 @@ function PageDetail({ c, w, states, p, tab, sp }: { c: Client; w: Workbook; stat
     <Flash sp={sp} />
     <div className="mb-5 flex flex-wrap gap-2">
       {p.url && act(A.readPage, "Read the live page", "Reading…", !a.readAt)}
-      {act(A.writeBrief, "Write the brief", "Writing…", !!a.readAt && !b.writtenAt)}
+      {ready && act(A.writeBrief, "Write the brief", "Writing…", !!a.readAt && !b.writtenAt)}
       {act(A.collectQueries, "Collect questions (free sources)", "Collecting…")}
       {p.url && !fz && act(A.proposeOnPage, "Draft title, meta & H1", "Drafting…")}
       {fz && <Badge tone="blue">Frozen until {niceDay(fz.freezeUntil)}: changed {niceDay(fz.changedOn)}</Badge>}
@@ -534,6 +554,7 @@ function PageDetail({ c, w, states, p, tab, sp }: { c: Client; w: Workbook; stat
     </div>
     <Tabs active={tab} items={[["brief", "Brief"], ["queries", `Hidden queries (${qs.length})`], ["content", "Rich content & quality"], ["onpage", "On-page"]].map(([k, l]) => ({ key: k, label: l, href: `/seo/briefs${q(c, { page: p.id, tab: k })}` }))} />
 
+    {tab === "brief" && !ready && <ProfileCheck c={c} w={w} back={back} />}
     {tab === "brief" && <div className="grid gap-5 lg:grid-cols-2">
       <Card title="Current page (read-only backup)">{a.snapshot ? <dl className="space-y-2 text-sm">
         <div><dt className="text-xs text-slate-500">Title</dt><dd>{a.snapshot.title || "—"}</dd></div><div><dt className="text-xs text-slate-500">Meta description</dt><dd>{a.snapshot.meta || "—"}</dd></div>
@@ -543,9 +564,10 @@ function PageDetail({ c, w, states, p, tab, sp }: { c: Client; w: Workbook; stat
       </dl> : <p className="text-sm text-slate-500">{a.error ? `Could not read: ${a.error}` : p.url ? "Read the live page first." : "New page: nothing live yet."}</p>}</Card>
       <Card title="Keywords on this page"><ul className="space-y-1 text-sm">{ks.map((k) => <li key={k.id} className="flex justify-between gap-2"><span>{k.role === "primary" ? <strong>{k.keyword}</strong> : k.keyword}</span><span className="text-xs tabular-nums text-slate-500">{k.volumeKnown ? `${num(k.searches ?? 0)}/mo` : ""}</span></li>)}</ul></Card>
       <Card title="Brief" className="lg:col-span-2">
-        <form action={A.writeBrief} className="mb-4 flex flex-wrap items-end gap-2"><Hidden c={c} back={back} /><input type="hidden" name="pageId" value={p.id} />
+        {staleBrief(c, p) && <p className="mb-3 text-sm text-amber-800">This brief was not written from the current client profile. Rewrite it before using it.</p>}
+        {ready && <form action={A.writeBrief} className="mb-4 flex flex-wrap items-end gap-2"><Hidden c={c} back={back} /><input type="hidden" name="pageId" value={p.id} />
           <label className="min-w-72 flex-1"><span className="label">Top 3 ranking pages (from Google, one per line)</span><textarea name="competitors" rows={2} className={input} defaultValue={b.competitors?.map((x) => x.url).join("\n")} /></label>
-          <SubmitButton className="btn btn-sm" pendingText="Writing…">{b.writtenAt ? "Rewrite the brief" : "Write the brief"}</SubmitButton></form>
+          <SubmitButton className="btn btn-sm" pendingText="Writing…">{b.writtenAt ? "Rewrite the brief" : "Write the brief"}</SubmitButton></form>}
         {!b.writtenAt ? <p className="text-sm text-slate-500">No brief yet.</p> : <div className="grid gap-4 text-sm md:grid-cols-2">
           {b.coverage && <div className="md:col-span-2"><h3 className="text-xs font-semibold uppercase text-slate-500">What the top pages cover</h3><p>{b.coverage}</p></div>}
           {!!b.gaps?.length && <div><h3 className="text-xs font-semibold uppercase text-slate-500">What they miss (our angle)</h3><ul className="list-disc pl-5">{b.gaps.map((g, i) => <li key={i}>{g}</li>)}</ul></div>}

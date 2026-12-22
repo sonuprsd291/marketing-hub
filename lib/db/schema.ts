@@ -1114,14 +1114,14 @@ export const workLogs = pgTable("work_logs", {
 export type WorkLog = typeof workLogs.$inferSelect;
 
 // ─── SEO SOP: the agency's 10-step method, one workbook per client (no PII: business keywords and page addresses only) ───
-/** Step 1: what the business sells and who buys it. Seeds are written per service in four groups. */
+/** Step 1: what the business sells and who buys it. Seeds are written per service in three groups. */
 export const seoServices = pgTable("seo_services", {
   id: uuid("id").primaryKey().defaultRandom(),
   clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   /** Buyer segments, e.g. hotels, offices, events. */
   segments: text("segments").array().notNull().default([]),
-  /** What the buyer types before they know the service name. */
+  /** Problems the service solves: used in page briefs, never as keywords. */
   problems: text("problems").array().notNull().default([]),
   /** Alternatives buyers compare against ("vs" seeds). */
   alternatives: text("alternatives").array().notNull().default([]),

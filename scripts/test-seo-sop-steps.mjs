@@ -17,7 +17,7 @@ test("a new client starts at step 1; nothing counts as done with no data", () =>
 });
 
 test("the Hub ticks what it can see; a person ticks the rest", () => {
-  const f = { ...empty, services: 2, servicesWithSegments: 2, seedGroupsPerService: [4, 4], keywords: 10, sources: 3, withData: 10 };
+  const f = { ...empty, services: 2, servicesWithSegments: 2, seedGroupsPerService: [3, 3], keywords: 10, sources: 3, withData: 10 };
   const st = stepStates(f, {});
   assert.equal(st[0].status, "done");
   assert.equal(currentStep(st).step.key, "filter");

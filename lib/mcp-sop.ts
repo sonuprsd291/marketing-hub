@@ -3,9 +3,9 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db, seoKeywords, type Client } from "./db";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
-import { workbook, sopFacts, setKeywords, addQueries, logAiCheck, verdictContext, suggestionFor, listServices, saveService, addSeeds, importKeywords, expandAutocomplete, refreshKeywordData, buildMap, readPage, writeBrief, collectQueries, healthCheck, auditAiAccess, type PageAudit, type Brief } from "./seo-sop";
+import { workbook, sopFacts, setKeywords, addQueries, logAiCheck, verdictContext, suggestionFor, listServices, saveService, addSeeds, importKeywords, expandAutocomplete, refreshKeywordData, buildMap, readPage, writeBrief, collectQueries, healthCheck, auditAiAccess, profileState, type PageAudit, type Brief, type Added } from "./seo-sop";
 import { stepStates, currentStep, type Ticks } from "./seo-sop-steps";
-import { normKw, googleSearchUrl, VERDICT_LABEL, SERP_SHOWS_LABEL, EXCLUDE_REASON_LABEL, PRIORITY_LABEL, type Verdict, type SerpShows, type ExcludeReason, type Priority } from "./seo-sop-keywords";
+import { notSeedable, normKw, googleSearchUrl, VERDICT_LABEL, SERP_SHOWS_LABEL, EXCLUDE_REASON_LABEL, PRIORITY_LABEL, type Verdict, type SerpShows, type ExcludeReason, type Priority } from "./seo-sop-keywords";
 import { typeCoverage, passed } from "./seo-sop-content";
 import { ASSISTANT_LABEL } from "./seo-sop-site";
 import { asHidden } from "./seo-sop";
@@ -57,6 +57,7 @@ export async function pageBrief(c: Client, a: { page: string }) {
     client: c.name, id: p.id, page: pageLabel(p), type: p.pageType, intent: p.intent, action: p.action, status: p.status,
     keywords: w.keywords.filter((k) => k.pageId === p.id).map((k) => ({ keyword: k.keyword, role: k.role, searches: k.searches })),
     current: au.snapshot ?? null, readAt: au.readAt ?? null,
+    clientProfile: profileState(c, w.wf).ok ? "checked" : `${profileState(c, w.wf).why} A person must confirm it in the Hub (SEO → Pages → Page briefs) before a brief can be written.`,
     brief: b.writtenAt ? { coverage: b.coverage, gaps: b.gaps, outline: b.outline, factsAvailable: b.factsAvailable, factsMissing: b.factsMissing, linksTo: b.linksTo, linksFrom: b.linksFrom, cta: b.cta } : null,
     hiddenQueries: qs.map((q) => ({ question: q.question, type: q.type, source: q.source, placement: q.placement, answeredOnPage: q.answered })),
     queryTypes: typeCoverage(qs.map(asHidden)).map((t) => ({ type: t.label, status: t.status })),
@@ -126,8 +127,8 @@ export async function saveServicesTool(w: Who, a: { client: string; services: Se
     } catch (e) { throw new ToolError(`“${s.name}”: ${msg(e)}`); }
     if (id) updated++; else added++;
   }
-  const seeds = await addSeeds(c);
-  return { client: c.name, added, updated, seedKeywordsAdded: seeds, next: "Call seo_pull_keywords to add keywords from Search Console, Google suggestions and the profile." };
+  const seeds = await addSeeds(c), noSeeds = (await listServices(c.id)).flatMap(notSeedable);
+  return { client: c.name, added, updated, seedKeywordsAdded: seeds.added, excludedByProfile: seeds.excluded, ...(noSeeds.length ? { noSeedsFor: noSeeds, noSeedsWhy: "Lists or long sentences can't become searches. Give one short name per entry." } : {}), next: "Call seo_pull_keywords to add keywords from Search Console, Google suggestions and the profile." };
 }
 
 const SOURCES = ["gsc", "autocomplete", "profile", "rank", "research"] as const;
@@ -135,14 +136,16 @@ const SOURCES = ["gsc", "autocomplete", "profile", "rank", "research"] as const;
 export async function pullKeywordsTool(w: Who, a: { client: string; sources?: (typeof SOURCES)[number][]; keywords?: string[] }) {
   await allowChange(w, "drafts", "edit_content");
   const c = await resolveClient(a.client);
-  const added: Record<string, number | string> = {};
+  const added: Record<string, number | string> = {}, skipped: string[] = [];
+  let excluded = 0;
+  const take = (r: Added) => { excluded += r.excluded; skipped.push(...r.skipped); return r.added; };
   for (const src of a.sources?.length ? a.sources : SOURCES) {
-    try { added[src] = src === "autocomplete" ? await expandAutocomplete(c) : await importKeywords(c, src); } catch (e) { added[src] = `skipped: ${msg(e)}`; }
+    try { added[src] = take(src === "autocomplete" ? await expandAutocomplete(c) : await importKeywords(c, src)); } catch (e) { added[src] = `skipped: ${msg(e)}`; }
   }
-  if (a.keywords?.length) added.manual = await importKeywords(c, "manual", a.keywords.join("\n"));
+  if (a.keywords?.length) added.manual = take(await importKeywords(c, "manual", a.keywords.join("\n")));
   const data = await refreshKeywordData(c);
   const wb = await workbook(c.id);
-  return { client: c.name, added, keywords: wb.keywords.length, withVolume: wb.keywords.filter((k) => k.volumeKnown).length, dataNote: data.note, next: "Check each keyword on Google and call set_keyword_verdict (seo_keyword_review with pending: true lists them)." };
+  return { client: c.name, added, keywords: wb.keywords.length, withVolume: wb.keywords.filter((k) => k.volumeKnown).length, dataNote: data.note, excludedByProfile: excluded + data.excluded, emptySeedsDropped: data.dropped, ...(skipped.length ? { notAdded: skipped.slice(0, 20), notAddedWhy: "One keyword per entry or profile line: lists are not split." } : {}), next: "Check each keyword on Google and call set_keyword_verdict (seo_keyword_review with pending: true lists them)." };
 }
 
 /** Step 3: groups kept keywords into pages (one primary keyword per page). */

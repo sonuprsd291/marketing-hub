@@ -1,13 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { coreOf, seedKeywords, sopIntent, pageTypeFor, suggestVerdict, priorityFor, shouldUntrack, clusterKeywords, decideAction, cannibalisation, rankGroupName, workOrderKey, splitList, googleSearchUrl } from "../lib/seo-sop-keywords.ts";
+import { profileFilter } from "../lib/seo-profile-rules.ts";
+import { coreOf, seedKeywords, sopIntent, pageTypeFor, suggestVerdict, priorityFor, shouldUntrack, clusterKeywords, decideAction, cannibalisation, rankGroupName, workOrderKey, splitList, splitLines, factLines, isList, isRealKeyword, emptySeed, notSeedable, googleSearchUrl } from "../lib/seo-sop-keywords.ts";
 
 const svc = { name: "Paper Cups", segments: ["hotels", "offices"], problems: ["disposable cups for tea stall"], alternatives: ["plastic cups"], areas: ["Delhi", "Noida"] };
 
-test("seeds start from the service in all four groups", () => {
+test("seeds start from the service in three groups, never from its problems", () => {
   const s = seedKeywords(svc);
   const groups = new Set(s.map((x) => x.group));
-  for (const g of ["service", "segment", "problem", "compare"]) assert.ok(groups.has(g), g);
+  assert.deepEqual([...groups].sort(), ["compare", "segment", "service"]);
+  assert.ok(!s.some((x) => x.keyword.includes("tea stall")), "a problem is not a search");
   assert.ok(s.some((x) => x.keyword === "paper cups supplier"));
   assert.ok(s.some((x) => x.keyword === "paper cups in delhi"));
   assert.ok(s.some((x) => x.keyword === "paper cups for hotels" && x.group === "segment"));
@@ -31,7 +33,7 @@ test("intent and page type follow the SOP table", () => {
   assert.equal(priorityFor("informational"), "low");
 });
 
-const ctx = { antiOffer: ["wholesale", "plastic"], areas: ["Delhi NCR", "Noida", "Delhi"], proof: "FSSAI licence" };
+const ctx = { block: profileFilter({ name: "Acme", profile: { antiOffer: "wholesale\nplastic" }, services: ["Paper Cups"] }), areas: ["Delhi NCR", "Noida", "Delhi"], proof: "FSSAI licence" };
 const k = (keyword, extra = {}) => ({ keyword, searches: 100, volumeKnown: true, impressions: 0, serpShows: null, intent: sopIntent(keyword), ...extra });
 
 test("excludes what the business doesn't sell, other areas, unproven claims, with a reason", () => {
@@ -129,4 +131,26 @@ test("lists split on lines and commas, never inside a price", async () => {
   assert.deepEqual(splitList("Kevala Niru ₹840, AlKind ₹1,200; order ₹1,00,000"), ["Kevala Niru ₹840", "AlKind ₹1,200", "order ₹1,00,000"]);
   assert.deepEqual(splitList("a,b\n\nc,, a"), ["a", "b", "c"]);
   assert.deepEqual(splitList("500 ml,1 litre"), ["500 ml", "1 litre"]);
+});
+
+test("typed keywords split on new lines only", () => {
+  assert.deepEqual(splitLines("carton water\r\n 250, 330, 500, 750 ml \n\ncarton water"), ["carton water", "250, 330, 500, 750 ml"]);
+  assert.ok(isList("250, 330, 500, 750 ml")); assert.ok(isList("hotels, cafes")); assert.ok(!isList("water bottle 1,000 ml"));
+  for (const junk of ["500", "750 ml", "250 330 and 500 ml", "1 l", "500ml"]) assert.ok(!isRealKeyword(junk), junk);
+  for (const real of ["500 ml water", "7up", "पानी", "box water"]) assert.ok(isRealKeyword(real), real);
+  assert.deepEqual(factLines("Sizes 250, 330 and 500 ml. Lead time 3–5 weeks from approval. Made by Acme Pvt. Ltd. MOQ ₹1,200"), ["Sizes 250, 330 and 500 ml.", "Lead time 3–5 weeks from approval.", "Made by Acme Pvt. Ltd. MOQ ₹1,200"]);
+});
+
+test("lists and long sentences never become seeds", () => {
+  const s = { ...svc, segments: ["hotels, cafes and offices", "FMCG brands wanting a branded pack without owning a plant", "hotels"], alternatives: ["250, 330 ml", "plastic cups"] };
+  assert.deepEqual(seedKeywords(s).filter((x) => x.group === "segment").map((x) => x.keyword), ["paper cups for hotels"]);
+  assert.deepEqual(seedKeywords(s).filter((x) => x.keyword.includes(" vs ")).map((x) => x.keyword), ["paper cups vs plastic cups"]);
+  assert.equal(notSeedable(s).length, 3);
+  assert.deepEqual(seedKeywords({ ...svc, name: "Carton water in 250, 330 ml" }), []);
+});
+
+test("only untouched automatic seeds with no volume and no impressions are dropped", () => {
+  const seed = { sources: ["seed"], verdict: "pending", serpShows: null, pageId: null, searches: null, volumeKnown: true, impressions: 0 };
+  assert.ok(emptySeed(seed)); assert.ok(emptySeed({ ...seed, searches: 0 }));
+  for (const keep of [{ impressions: 3 }, { searches: 10 }, { volumeKnown: false }, { sources: ["seed", "gsc"] }, { sources: ["manual"] }, { verdict: "keep" }, { verdict: "hold" }, { pageId: "p" }, { serpShows: "service" }]) assert.ok(!emptySeed({ ...seed, ...keep }), JSON.stringify(keep));
 });
