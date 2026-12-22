@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SOP_STEPS, stepStates, currentStep, autoCheck, stepOf } from "../lib/seo-sop-steps.ts";
 
-const empty = { services: 0, servicesWithSegments: 0, seedGroupsPerService: [], keywords: 0, sources: 0, withData: 0, googleDue: 0, googleDone: 0, pending: 0, excludedNoReason: 0, keptNoPriority: 0, highKeywords: 0, highMapped: 0, duplicatePrimaries: 0, gaps: 0, pages: 0, pagesTracked: 0, spamPages: null, hiddenLinks: null, briefs: 0, pagesRead: 0, proposed: 0, querySourcesPerPage: [], typesCoveredPerPage: [], unansweredQueries: 0, richOk: 0, wordingHits: 0, factsBlockOk: 0, aiBlocked: null, serverHtmlOk: null, llmsHandWritten: null, orgCount: null, aiChecksThisMonth: 0, duplicateMeta: null, duplicateH1: null, broken: null, httpsOk: null, schemaErrors: null, schemaPagesChecked: 0, faqMismatch: null, submitted: 0, mappedLive: 0, mappedIndexed: 0, mapped404: 0 };
+const empty = { services: 0, servicesWithSegments: 0, seedGroupsPerService: [], plannerKeywords: 0, keywords: 0, sources: 0, withData: 0, googleDue: 0, googleDone: 0, pending: 0, excludedNoReason: 0, keptNoPriority: 0, highKeywords: 0, highMapped: 0, duplicatePrimaries: 0, gaps: 0, pages: 0, pagesTracked: 0, spamPages: null, hiddenLinks: null, briefs: 0, pagesRead: 0, proposed: 0, querySourcesPerPage: [], typesCoveredPerPage: [], unansweredQueries: 0, richOk: 0, wordingHits: 0, factsBlockOk: 0, aiBlocked: null, serverHtmlOk: null, llmsHandWritten: null, orgCount: null, aiChecksThisMonth: 0, duplicateMeta: null, duplicateH1: null, broken: null, httpsOk: null, schemaErrors: null, schemaPagesChecked: 0, faqMismatch: null, submitted: 0, mappedLive: 0, mappedIndexed: 0, mapped404: 0 };
 
 test("12 steps numbered once, in order, with no gaps", () => {
   assert.deepEqual(SOP_STEPS.map((s) => s.key), ["research", "filter", "map", "health", "ai", "pages", "queries", "rich", "onpage", "schema", "indexing", "results"]);
@@ -18,10 +18,11 @@ test("a new client starts at step 1; nothing counts as done with no data", () =>
 });
 
 test("the Hub ticks what it can see; a person ticks the rest", () => {
-  const f = { ...empty, services: 2, servicesWithSegments: 2, seedGroupsPerService: [3, 3], keywords: 10, sources: 3, withData: 10, pending: 4, googleDue: 2, googleDone: 3 };
+  const f = { ...empty, services: 2, servicesWithSegments: 2, seedGroupsPerService: [3, 3], plannerKeywords: 6, keywords: 10, sources: 3, withData: 10, pending: 4, googleDue: 2, googleDone: 3 };
   const st = stepStates(f, {});
   assert.equal(st[0].status, "done");
   assert.equal(currentStep(st).step.key, "filter");
+  assert.deepEqual(autoCheck("research", "planner", { ...f, plannerKeywords: 0 }), [false, "0 keywords from Keyword Planner"]);
   assert.deepEqual(autoCheck("research", "sources", { ...f, sources: 2 }), [false, "2 sources used"]);
   assert.deepEqual(autoCheck("filter", "serp", f), [false, "2 High and Medium keywords to check on Google, 3 known"]);
   assert.equal(autoCheck("filter", "serp", { ...f, googleDue: 0 })[0], true);
@@ -60,10 +61,10 @@ test("four phases cover every step once, in order", async () => {
   const st = stepStates(empty, {});
   const ph = phaseStates(st);
   assert.notEqual(ph[0].status, "done");
-  assert.equal(ph[0].total, 12, "keywords phase = 4 + 4 + 4 checks");
+  assert.equal(ph[0].total, 13, "keywords phase = 5 + 4 + 4 checks");
   const next = nextAction(st);
   assert.equal(next.phase.key, "keywords");
-  assert.equal(next.label, "Add services and pull keywords");
+  assert.equal(next.label, "Add services and find keywords");
   assert.equal(next.item.key, "services");
   assert.equal(next.href, "/seo/services");
 });

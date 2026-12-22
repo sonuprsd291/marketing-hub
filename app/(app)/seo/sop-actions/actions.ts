@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
+import { MAX_OWN_SEEDS } from "@/lib/seo-seed-rules";
 import * as sop from "@/lib/seo-sop";
 import { endFreeze as endPageFreeze, logOutsideChange } from "@/lib/seo-safe";
 import { notSeedable } from "@/lib/seo-sop-keywords";
@@ -78,8 +79,19 @@ export async function deleteService(fd: FormData) {
 export async function servicesFromProfile(fd: FormData) {
   await run(fd, async (c) => { const n = await sop.servicesFromProfile(c); return n ? `${plural(n, "service")} added from the business profile. Check the segments and areas.` : "No new services found. In the profile's “What you sell”, put one short name per line, or add the services here."; });
 }
-export async function addSeeds(fd: FormData) {
-  await run(fd, async (c) => addedText(await sop.addSeeds(c), "seed keyword", "added"));
+const seedsSkipped = (xs: string[]) => (xs.length ? ` Not used as seeds: ${quoted(xs)}. Give one short search per line, up to ${MAX_OWN_SEEDS}.` : "");
+export async function saveSeeds(fd: FormData) {
+  await run(fd, async (c) => { const r = await sop.saveOwnSeeds(c.id, f(fd, "seeds").slice(0, 8000)); return `${plural(r.seeds.length, "own seed")} saved.${seedsSkipped(r.skipped)}`; });
+}
+/** Saves the typed seeds, asks Google Keyword Planner about all of them and adds what it finds. Free. */
+export async function findPlannerKeywords(fd: FormData) {
+  await run(fd, async (c, u) => {
+    const s = await sop.saveOwnSeeds(c.id, f(fd, "seeds").slice(0, 8000)), r = await sop.findPlannerKeywords(c, u.userId);
+    return `Keyword Planner found ${plural(r.found, "keyword")} from ${plural(r.seeds, "seed")}. ${addedText(r, "new keyword", "added to the sheet")}${r.left.length ? ` Too many services for one run, left out: ${quoted(r.left)}.` : ""}${r.failed.length ? ` No answer for ${quoted(r.failed)}.` : ""}${seedsSkipped(s.skipped)}`;
+  });
+}
+export async function removeOldSeeds(fd: FormData) {
+  await run(fd, async (c) => `${plural(await sop.removeLeftoverSeeds(c), "old seed")} removed from the sheet.`);
 }
 export async function importKeywords(fd: FormData) {
   await run(fd, async (c) => {

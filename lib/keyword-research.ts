@@ -8,13 +8,14 @@ import { googleKeywordIdeas, googleAdsCurrency, googleKeywordVolumes, gscQuery }
 import { daysAgo } from "./dates";
 import { dataforseoKeywordIdeas } from "./integrations/dataforseo";
 import { getKeywordDataConfig } from "./keyword-data-config";
-import { spentThisMonth, addSpend } from "./keyword-data";
+import { spentThisMonth, addSpend, saveVolumes } from "./keyword-data";
 import { LANGUAGES, plannerRefused, dataforseoReady, parseVolumes, hostOf } from "./keyword-data-math";
 import { normKeyword } from "./rank-math";
+import type { SeedBatch } from "./seo-seed-rules";
 import { missingProfile } from "./business-profile";
 import {
   ideasFromPlanner, ideasFromDfs, plannerSeed, ideaRows, ideasForAi, cleanStrategy, cleanAiSeeds, gscByQuery, gscQueryPattern, gscExtraQueries, gscSeeds, goalTerms, combineSeeds, brandTerms, goalNeedsShort, cleanShortGoal, goalSummary, searchesOrEstimate, keywordIntent, COMMERCIAL_INTENTS,
-  IDEAS_PRICE_PER_REQUEST_USD, KEEP_SEARCHES, INTENT_LABEL, PAGE_TYPES, MAX_SEEDS, GSC_DAYS, GSC_LABEL,
+  IDEAS_PRICE_PER_REQUEST_USD, KEEP_SEARCHES, INTENT_LABEL, PAGE_TYPES, MAX_SEEDS, MAX_IDEAS, GSC_DAYS, GSC_LABEL,
   type ResearchInput, type SeedOrigin, type IdeaRow, type KeywordStrategy, type AiSeeds, type Idea, type GscInfo, type GscLike, type GscQueryPageRow,
 } from "./keyword-research-math";
 
@@ -83,10 +84,45 @@ export async function runResearch(c: Client, input: ResearchInput, o: { goal: st
   if (!ideas.length && source === "search_console") throw new Error(gscNote ?? "Search Console has no queries with these words in the last 90 days. Try broader seeds, or connect Google Ads / DataForSEO for new keyword ideas.");
   const gscRecord = useGsc && !gscNote ? Object.fromEntries(ideas.flatMap((i) => gsc.has(i.keyword) ? [[i.keyword, gsc.get(i.keyword)!]] : [])) : null;
   const [row] = await db.insert(keywordResearch).values({ clientId: c.id, seeds: input.seeds, url: input.url, locationCode, languageCode, source, currency, ideas, gsc: gscRecord, seedOrigin: o.seedOrigin ?? {}, goal: o.goal, costUsd: cost, createdBy: o.userId }).returning();
-  // Keep the latest searches per client.
-  const keep = await db.select({ id: keywordResearch.id }).from(keywordResearch).where(eq(keywordResearch.clientId, c.id)).orderBy(desc(keywordResearch.createdAt)).limit(KEEP_SEARCHES);
-  await db.delete(keywordResearch).where(and(eq(keywordResearch.clientId, c.id), notInArray(keywordResearch.id, keep.map((k) => k.id)))).catch(() => undefined);
+  await keepLatest(c.id);
   return { ...row, ...(refused ? { source: `dataforseo (Google Ads refused Keyword Planner for ${refused})` } : {}), gscNote };
+}
+/** Keeps the latest searches per client. */
+async function keepLatest(clientId: string) {
+  const keep = await db.select({ id: keywordResearch.id }).from(keywordResearch).where(eq(keywordResearch.clientId, clientId)).orderBy(desc(keywordResearch.createdAt)).limit(KEEP_SEARCHES);
+  await db.delete(keywordResearch).where(and(eq(keywordResearch.clientId, clientId), notInArray(keywordResearch.id, keep.map((k) => k.id)))).catch(() => undefined);
+}
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/**
+ * Asks Google Keyword Planner (never a paid source) about each batch of seeds, one request a second, and saves the
+ * answers as one search. A batch that fails doesn't stop the others; its reason comes back in `failed`.
+ */
+export async function plannerIdeas(c: Client, batches: SeedBatch[], userId: string | null) {
+  const { cfg, account } = await researchSources(c);
+  if (!account) throw new Error("Google Keyword Planner isn't set up. Add the agency's Google Ads account in Settings → Connections → Keyword data, or link the client's own in Client setup.");
+  const language = LANGUAGES[cfg.languageCode]?.googleId ?? 1000, lists: { serviceId: string | null; ideas: Idea[] }[] = [], failed: string[] = [];
+  const ask = (b: SeedBatch) => googleKeywordIdeas(account, plannerSeed({ seeds: b.seeds, url: null }), cfg.locationCode, language);
+  for (const [i, b] of batches.entries()) {
+    if (i) await pause(1100);
+    try {
+      const r = await ask(b).catch(async (e) => { if (!/RESOURCE_EXHAUSTED|\b429\b|quota|too many/i.test(String(e))) throw e; await pause(3000); return ask(b); });
+      lists.push({ serviceId: b.serviceId, ideas: ideasFromPlanner(r) });
+    } catch (e) {
+      if (plannerRefused(e)) throw new Error(`Google Ads won't give keyword ideas for account ${account}: Keyword Planner needs Basic or Standard API access (set in Google Cloud Console for the Hub's project).`);
+      failed.push(`${b.label}: ${(e instanceof Error ? e.message : String(e)).slice(0, 160)}`);
+    }
+  }
+  if (!lists.length) throw new Error(`Keyword Planner didn't answer. ${failed[0] ?? ""}`.trim());
+  const ideas = [...new Map(lists.flatMap((l) => l.ideas).map((i) => [i.keyword, i])).values()].sort((a, b) => (b.searches ?? -1) - (a.searches ?? -1)).slice(0, MAX_IDEAS);
+  if (ideas.length) {
+    // The saved search is named by its topics; the full seed list would be over a hundred phrases.
+    const seeds = [...new Set(batches.flatMap((b) => b.serviceId ? [normKeyword(b.label)] : b.seeds))];
+    await db.insert(keywordResearch).values({ clientId: c.id, seeds, url: null, locationCode: cfg.locationCode, languageCode: cfg.languageCode, source: "google_ads", currency: (await googleAdsCurrency(account)) || null, ideas, gsc: null, seedOrigin: {}, goal: null, costUsd: 0, createdBy: userId });
+    await keepLatest(c.id);
+    await saveVolumes(c.id, [...new Map(lists.flatMap((l) => l.ideas).map((i) => [i.keyword, i])).values()], "google_ads");
+  }
+  return { lists, failed };
 }
 
 export async function listResearch(clientId: string) {
