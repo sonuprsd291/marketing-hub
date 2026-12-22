@@ -51,4 +51,19 @@ export function workSentence(w: AllWork | undefined): string | null {
   return `Work done by the agency this period: ${w.brief.map((b) => `${b.label}${b.examples.length ? ` (e.g. ${b.examples.join("; ")})` : ""}`).join("; ")}.`;
 }
 
+/** Work logged by hand (GitHub, WordPress, a developer): pages changed on one day for one reason are one line. */
+export function outsideWork(rows: { url: string; changedOn: string; note: string | null }[]): WorkItem[] {
+  const groups = new Map<string, { day: string; note: string; pages: string[] }>();
+  for (const r of rows) {
+    const note = (r.note ?? "").trim(), key = `${r.changedOn}|${note}`, page = r.url.replace(/^https?:\/\/[^/]+/, "").replace(/(.)\/+$/, "$1") || "/";
+    const g = groups.get(key) ?? { day: r.changedOn, note, pages: [] };
+    if (!g.pages.includes(page)) g.pages.push(page);
+    groups.set(key, g);
+  }
+  return [...groups.values()].map(({ day, note, pages }) => ({
+    day, what: pages.length === 1 ? `Page updated: ${pages[0]}` : `${pages.length} pages updated: ${pages.slice(0, 5).join(", ")}${pages.length > 5 ? ` and ${pages.length - 5} more` : ""}`,
+    detail: note ? shorten(note, 200) : undefined,
+  }));
+}
+
 export const shorten = (s: string, n = 120) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };

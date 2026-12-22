@@ -463,7 +463,7 @@ export async function workDone(c: Client, a: { days?: number; start?: string; en
   const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
   const r = a.start && a.end ? range(a) : (() => { const n = Math.min(Math.max(Math.round(a.days ?? 30), 1), 365); return { start: day(new Date(Date.parse(today) - (n - 1) * 86400000)), end: today }; })();
   const w = await allWorkFor(c.id, { start: r.start, end: r.end });
-  if (!w) return { client: c.name, range: { start: r.start, end: r.end }, total: 0, note: "Nothing recorded as done in this period (client-visible tasks, work logs, live website/ad changes, published posts, review replies)." };
+  if (!w) return { client: c.name, range: { start: r.start, end: r.end }, total: 0, note: "Nothing recorded as done in this period (client-visible tasks, work logs, live website/ad changes, page changes logged by hand, published posts, review replies)." };
   return { client: c.name, range: { start: r.start, end: r.end }, total: w.total, summary: w.brief.map((b) => b.label), groups: w.groups.map((g) => ({ group: g.label, items: g.items })), note: "Same list the client report shows under work done. Only tasks marked visible to the client are included." };
 }
 

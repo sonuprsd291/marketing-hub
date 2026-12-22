@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
-const {shapeWork,workSentence,shorten,WORK_GROUPS,MAX_LOG_ITEMS}=require('../lib/report-work-rules.ts');
+const {outsideWork,shapeWork,workSentence,shorten,WORK_GROUPS,MAX_LOG_ITEMS}=require('../lib/report-work-rules.ts');
 const {renderReportHtml}=require('../lib/report-html.ts');
 
 const raw={
@@ -51,4 +51,12 @@ test('report shows a brief near the top and the full log at the end',()=>{
   assert.ok(!html.includes('Old style'),'old-style task table is replaced by the full log');
   const old=renderReportHtml({agency:'DBS',footer:null,data:{...data,work:undefined},summary:'',clientName:'Acme'});
   assert.ok(old.includes('Old style'),'reports stored before this change still render their task list');
+});
+
+test('work logged outside the Hub is one line per change, with every page and the reason',()=>{
+  const row=(url,changedOn,note)=>({url,changedOn,note});
+  const items=outsideWork([row('https://www.acme.in/cups/','2026-11-04','New size table'),row('https://acme.in/lids','2026-11-04','New size table '),row('https://acme.in/','2026-11-09',null)]);
+  assert.deepEqual(items,[{day:'2026-11-04',what:'2 pages updated: /cups, /lids',detail:'New size table'},{day:'2026-11-09',what:'Page updated: /',detail:undefined}]);
+  assert.match(outsideWork(Array.from({length:8},(_,i)=>row(`https://acme.in/p${i}`,'2026-11-04','x')))[0].what,/^8 pages updated: .*\/p4 and 3 more$/);
+  assert.equal(shapeWork({website:items}).brief[0].label,'2 website changes');
 });

@@ -422,7 +422,7 @@ function Releases({ c, w, back }: { c: Client; w: Workbook; back: string }) {
       <form action={A.logOutside} className="mt-3 grid gap-2 md:grid-cols-3"><Hidden c={c} back={back} />
         <textarea name="urls" required rows={3} placeholder="Page addresses, one per line" className={cn(input, "md:col-span-3")} />
         <label className="text-xs text-slate-600">Date it changed<input name="changedOn" type="date" required max={today()} min={daysAgo(365)} className={input} /></label>
-        <label className="text-xs text-slate-600 md:col-span-2">What changed and why<input name="reason" required maxLength={600} className={input} /></label>
+        <label className="text-xs text-slate-600 md:col-span-2">What changed and why (the client sees this in their report)<input name="reason" required maxLength={600} className={input} /></label>
         <div><SubmitButton className="btn-primary btn-sm" pendingText="Saving…">Log the change</SubmitButton></div></form></details>
   </Card>;
 }

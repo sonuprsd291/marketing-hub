@@ -11,6 +11,8 @@ import { sendEmail, parseEmails } from "../email";
 import { changeLabel, money, num, pct } from "../format";
 import { renderReportHtml } from "../report-html";
 import { seoWorkFor, type SeoWork } from "../report-seo-work";
+import { pageLeadsFor } from "../page-leads";
+import { pageLeadsLine, type PageLeads } from "../page-leads-rules";
 import { reportKeywords } from "../seo-insights";
 import { reportTargets } from "../target-keywords";
 import type { TargetReportRow } from "../target-keywords-math";
@@ -35,6 +37,8 @@ export type ReportData = {
   seo?: ChannelBlock & { topKeywords: { query: string; clicks: number; impressions: number; position: number }[]; keywords?: ReportKeywords; targets?: TargetReportRow[] };
   /** What the agency changed on the website this period and what it achieved (SEO clients only). */
   seoWork?: SeoWork;
+  /** Monthly reports: enquiries per landing page, so pages are judged by leads. Counts only, never who enquired. */
+  pageLeads?: PageLeads;
   analytics?: ChannelBlock;
   ecommerce?: ChannelBlock & {spend: number; previousSpend: number};
   meta?: ChannelBlock & { campaigns: CampaignLine[] };
@@ -111,6 +115,10 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
     };
   }
   if (show("seo") && offers(c, "seo")) data.seoWork = await seoWorkFor(c, current, seoCur, seoPrev).catch(() => undefined);
+  if (type === "monthly" && (show("seo") || show("analytics"))) {
+    // The report still goes out if Analytics can't be read.
+    data.pageLeads = await pageLeadsFor(c, current, previous).catch((e) => { console.error("Enquiries per page skipped:", e instanceof Error ? e.message : e); return undefined; });
+  }
   if (c.ga4PropertyId && show("analytics")) {
     data.analytics = { cur: await totalsFor(c.id, "ga4", current), prev: await totalsFor(c.id, "ga4", previous) };
   }
@@ -200,6 +208,7 @@ export function kpiLines(d: ReportData): string[] {
     if (w.sop?.ai) lines.push(`AI assistants mentioned the business in ${w.sop.ai.present} of ${w.sop.ai.checks} buyer questions tested (${w.sop.ai.share}%).`);
     if (w.bing) lines.push(`Bing: ${num(w.bing.cur.clicks)} clicks (${changeLabel(w.bing.cur.clicks, w.bing.prev.clicks)}), ${num(w.bing.cur.impressions)} impressions.`);
   }
+  if (d.pageLeads) lines.push(pageLeadsLine(d.pageLeads));
   if (d.analytics) {
     lines.push(
       `Website: ${num(d.analytics.cur.sessions)} sessions (${changeLabel(d.analytics.cur.sessions, d.analytics.prev.sessions)}), ${num(d.analytics.cur.users)} users, ${num(d.analytics.cur.conversions, 1)} key events (${changeLabel(d.analytics.cur.conversions, d.analytics.prev.conversions)}).`,

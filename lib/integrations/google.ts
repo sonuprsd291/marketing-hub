@@ -188,6 +188,26 @@ export async function ga4Daily(propertyId: string, startDate: string, endDate: s
   });
 }
 
+/** Key events per landing page (address without its query), channel and event name. Rows without a key event are left out by Google. */
+export async function ga4PageEvents(propertyId: string, startDate: string, endDate: string) {
+  const id = propertyId.replace(/^properties\//, "");
+  const res = await gget<Ga4Response>("ga4", `https://analyticsdata.googleapis.com/v1beta/properties/${id}:runReport`, {
+    method: "POST",
+    json: {
+      dateRanges: [{ startDate, endDate }],
+      dimensions: [{ name: "landingPage" }, { name: "sessionDefaultChannelGroup" }, { name: "eventName" }],
+      metrics: [{ name: "keyEvents" }],
+      metricFilter: { filter: { fieldName: "keyEvents", numericFilter: { operation: "GREATER_THAN", value: { doubleValue: 0 } } } },
+      orderBys: [{ metric: { metricName: "keyEvents" }, desc: true }],
+      limit: 10000,
+    },
+  });
+  return (res.rows ?? []).map((r) => {
+    const [page, channel, event] = r.dimensionValues.map((d) => d.value);
+    return { page, channel, event, keyEvents: Number(r.metricValues[0]?.value) || 0 };
+  });
+}
+
 // ─── Google Ads ─────────────────────────────────────────
 type AdsRow = {
   segments?: { date?: string };

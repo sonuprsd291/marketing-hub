@@ -2,6 +2,7 @@ import { isEcommerce, purchaseStats } from "./client-reporting";
 import type { ReportData, ChannelBlock, CampaignLine } from "./jobs/reports";
 import type { ReportKeywords } from "./seo-insights-math";
 import type { TargetReportRow } from "./target-keywords-math";
+import { leadNote, leadWord, noPageNote, type PageLeads } from "./page-leads-rules";
 import { derived } from "./metrics";
 import { change, money, num, pct } from "./format";
 import { prettyRange } from "./dates";
@@ -209,6 +210,7 @@ function businessBlocks(d: ReportData) {
         (d.seo.targets?.length ? targetsHtml(d.seo.targets) : "") + (d.seo.keywords ? keywordsHtml(d.seo.keywords) : ""),
     );
   }
+  if (d.pageLeads) sections.push(pageLeadsHtml(d.pageLeads));
   if (d.seoWork) sections.push(seoWorkHtml(d.seoWork, !d.work));
   if (d.analytics) {
     const a = d.analytics;
@@ -274,6 +276,22 @@ export function renderReportHtml(opts: {
   </td></tr>
   <tr><td style="padding:16px 28px;background:#f9fafb;color:#6b7280;font-size:12px">${esc(opts.footer || `Prepared by ${opts.agency}. Reply to this email with any questions.`)}</td></tr>
 </table></td></tr></table></body></html>`;
+}
+
+/** Client report: which pages bring enquiries, and which are visited without bringing any. */
+function pageLeadsHtml(p: PageLeads) {
+  const word = leadWord(p.source), clicks = p.rows.some((r) => r.clicks !== null), won = p.source === "crm" && p.rows.some((r) => r.won);
+  const muted = 'style="color:#6b7280"', gap = noPageNote(p);
+  const rows = p.rows.map((r) => `<tr style="border-top:1px solid #f3f4f6"><td style="padding:7px 8px 7px 0;word-break:break-all">${esc(r.page === "/" ? "Home page" : r.page)}${r.worked ? ` <span style="display:inline-block;padding:1px 7px;border-radius:999px;background:#eef2ff;color:#3730a3;font-size:11px;white-space:nowrap">we worked on this</span>` : ""}</td>${clicks ? `<td align="right">${num(r.clicks ?? 0)}</td>` : ""}<td align="right"><strong>${num(r.leads)}</strong></td><td align="right" ${muted}>${num(r.prevLeads)}</td><td align="right">${num(r.search)}</td>${won ? `<td align="right">${num(r.won)}</td>` : ""}</tr>`).join("");
+  const quiet = p.quiet.length ? `<p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">Visited from Google, no ${word.toLowerCase()} yet</p>
+  <p style="margin:0 0 6px;font-size:13px">${p.quiet.map((q) => `${esc(q.page === "/" ? "Home page" : q.page)} <span ${muted}>(${num(q.clicks)} clicks)</span>`).join(" · ")}</p><p style="font-size:12px;color:#64748b;margin:0">These brought none in this period or the one before, so they are the first to improve.</p>` : "";
+  return `${H2(`${word} by page`)}
+  <p style="margin:0 0 8px"><strong>${num(p.total)}</strong> ${word.toLowerCase()} this period (${num(p.prevTotal)} before), <strong>${num(p.search)}</strong> of them from search.</p>
+  <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px">
+    <tr style="color:#6b7280;font-size:11px;text-transform:uppercase"><td style="padding:4px 0">Page</td>${clicks ? '<td align="right">Google clicks</td>' : ""}<td align="right">${p.source === "crm" ? "Enquiries" : "Goals"}</td><td align="right">Before</td><td align="right">From search</td>${won ? '<td align="right">Won</td>' : ""}</tr>
+    ${rows}
+  </table>${p.more ? `<p style="font-size:12px;color:#9ca3af;margin:6px 0 0">and ${num(p.more)} more page${p.more === 1 ? "" : "s"}.</p>` : ""}
+  <p style="font-size:12px;color:#64748b;margin:8px 0 0">${leadNote(p.source)}${gap ? ` ${gap}` : ""}</p>${quiet}`;
 }
 
 /** Client report: what was changed on the website, what it achieved, and site health. Plain language. */
