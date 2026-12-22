@@ -119,6 +119,7 @@ export async function runJob(name: JobName) {
         await syncAllSocialMedia().then((r) => { if (r.errors.length) failures.push(`post results: ${r.errors.slice(0, 3).join("; ")}`); }).catch((e) => failures.push(`post results: ${e instanceof Error ? e.message : e}`));
         await measureOutcomes().catch((e) => failures.push(`outcomes: ${e instanceof Error ? e.message : e}`));
         await measureChangeOutcomes().catch((e) => failures.push(`on-page results: ${e instanceof Error ? e.message : e}`));
+        await import("../seo-safe").then((m) => m.compareReleases()).catch((e) => failures.push(`page comparisons: ${e instanceof Error ? e.message : e}`));
         // Undo automatic go-live changes whose page lost 30%+ clicks in the next 14 days.
         await autoUndoCheck().catch((e) => failures.push(`auto-undo: ${e instanceof Error ? e.message : e}`));
         // Repeating work past its end date finishes on its own.

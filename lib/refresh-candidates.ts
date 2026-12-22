@@ -10,6 +10,8 @@ import {seoChecks} from './opportunity-rules';
 import {benchmarkCtr} from './ctr-benchmark';
 import {clientPage} from './ctr-rewriter';
 import {clientImpressionAnomaly} from './seo-anomaly-db';
+import {frozenPages} from './seo-safe';
+import {pageKeyOf} from './seo-safe-rules';
 
 export type {RefreshQuery} from './refresh-rules';
 export type RefreshCandidate={page:string;clicks:number;prevClicks:number;impressions:number;ctr:number;position:number;score:number;reasons:string[];suggestions:string[];queries:RefreshQuery[];ctrFix:boolean};
@@ -27,7 +29,9 @@ export async function refreshCandidates(c:Client,current:Range,previous:Range,li
  const r=await seoForRange(c,current,previous);
  if(!r?.data)return {items:[],error:r?.error??'Search Console data is unavailable for these dates.'};
  const site=siteTotals(r.data.pages);
- const flagged=r.data.pages.map(p=>{
+ // Pages changed in the last four weeks wait until their result can be read.
+ const frozen=await frozenPages(c.id).catch(()=>new Map<string,unknown>());
+ const flagged=r.data.pages.filter(p=>!frozen.has(pageKeyOf(p.page))).map(p=>{
   const reasons:string[]=[];let score=0,siteWide=false;
   const decl=seoChecks.declining(p),ctr=!anomaly?.spike&&seoChecks.ctr(p,r?.data?.ctrCurve),striking=p.position>=8&&p.position<=20&&p.impressions>=30,quick=p.position>3&&p.position<8&&p.impressions>=100;
   // A drop the whole site shares (season, Google update) is noted but weighs little: rewriting this page will not fix it.

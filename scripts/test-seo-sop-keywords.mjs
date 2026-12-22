@@ -98,14 +98,13 @@ test("supplier, company and near-me variants share one page; segments, places an
 });
 
 test("the Action column follows the SOP table", () => {
-  const base = { url: "https://x.com/a", position: 8, pageIntent: "transactional", clusterIntent: "transactional", competing: 1, thin: false };
+  const base = { url: "https://x.com/a", position: 8, pageIntent: "transactional", clusterIntent: "transactional", thin: false };
   assert.equal(decideAction({ ...base, url: null }), "new");
   assert.equal(decideAction(base), "improve");
   assert.equal(decideAction({ ...base, position: 2 }), "keep");
   assert.equal(decideAction({ ...base, position: 35 }), "rewrite");
   assert.equal(decideAction({ ...base, thin: true }), "rewrite");
   assert.equal(decideAction({ ...base, pageIntent: "informational" }), "retarget");
-  assert.equal(decideAction({ ...base, competing: 2 }), "merge");
 });
 
 test("cannibalisation, rank groups and work order", () => {

@@ -3,6 +3,7 @@
  * Pure: no server imports, so scripts/test-seo-insights.mjs can import it.
  */
 import { expectedCtr } from "./opportunity-rules";
+import { redirectRisk } from "./seo-safe-rules";
 
 /** One Search Console row for a single dimension (query, page, device or country). */
 export type DimRow = { key: string; clicks: number; impressions: number; position: number };
@@ -233,7 +234,8 @@ const shortPath = (u: string) => { try { return new URL(u).pathname || "/"; } ca
 export function cannibalization(pq: PageQueryRow[], o: { minImpressions?: number; minShare?: number; limit?: number; brand?: string[]; prev?: PageQueryRow[] } = {}): Cannibal[] {
   const minImpressions = o.minImpressions ?? 50, minShare = o.minShare ?? 0.1, limit = o.limit ?? 30, brand = o.brand ?? [];
   const group = (rows: PageQueryRow[]) => { const m = new Map<string, PageQueryRow[]>(); for (const r of rows) m.set(r.query, [...(m.get(r.query) ?? []), r]); return m; };
-  const by = group(pq), prevBy = group(o.prev ?? []);
+  const by = group(pq), prevBy = group(o.prev ?? []), byPage = new Map<string, PageQueryRow[]>();
+  for (const r of pq) { const l = byPage.get(r.page); if (l) l.push(r); else byPage.set(r.page, [r]); }
   const out: Cannibal[] = [];
   for (const [query, rows] of by) {
     const impressions = rows.reduce((a, r) => a + r.impressions, 0);
@@ -255,7 +257,10 @@ export function cannibalization(pq: PageQueryRow[], o: { minImpressions?: number
     else if (!harm.length || (clear && !harm.some((h) => h.startsWith("Google switched")))) { action = "fine"; reason = "Google has a clear favourite page; nothing to do."; harm.length = 0; }
     else {
       const [k1, k2] = [pageKind(top.page), pageKind(pages[1].page)];
-      if (k1 === k2 && k1 !== "home") { action = "merge"; reason = `Both are ${KIND_NAME[k1]}s for the same search. Combine the useful parts into ${shortPath(top.page)}, then redirect ${shortPath(pages[1].page)} to it.`; }
+      // A page that still earns clicks or top-20 rankings, for this or any other search, is never redirected away.
+      const risk = redirectRisk((byPage.get(pages[1].page) ?? []), true);
+      if (k1 === k2 && k1 !== "home" && risk.level === "loses") { action = "sharpen"; reason = `Keep both and link ${shortPath(pages[1].page)} to ${shortPath(top.page)}, with a different main search for each. A redirect${risk.clicks ? ` could lose ${risk.clicks} click${risk.clicks === 1 ? "" : "s"}` : ""}${risk.searches.length ? `${risk.clicks ? " and" : " could lose"} ${risk.searches.length} top-20 ranking${risk.searches.length === 1 ? "" : "s"}` : ""}.`; }
+      else if (k1 === k2 && k1 !== "home") { action = "merge"; reason = `Both are ${KIND_NAME[k1]}s for the same search. ${shortPath(pages[1].page)} has no clicks or top-20 rankings to lose: combine the useful parts into ${shortPath(top.page)}, then redirect it there.`; }
       else { action = "sharpen"; reason = `These pages do different jobs: ${shortPath(top.page)} is ${aKind(k1)}, ${shortPath(pages[1].page)} is ${aKind(k2)}. Keep both: make each clearly about its own search, and link ${shortPath(pages[1].page)} to ${shortPath(top.page)} with this search as the link text.`; }
     }
     out.push({ query, impressions, clicks, pages, action, reason, harm });

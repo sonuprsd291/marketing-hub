@@ -2,6 +2,8 @@
 import { and, eq, gte, inArray, isNotNull, lt, ne, or, isNull } from "drizzle-orm";
 import { db, seoChanges, seoIssues, seoPages, aiVisibilityChecks, type Client } from "./db";
 import { aiVisibility } from "./seo-sop-site";
+import { frozenPages } from "./seo-safe";
+import { pageKeyOf } from "./seo-safe-rules";
 import { ACTION_LABEL, type PageAction } from "./seo-sop-keywords";
 import { FIELDS } from "./onpage/fields";
 import { parsePlan, textOf } from "./onpage/blocks";
@@ -60,14 +62,15 @@ export async function seoWorkFor(c: Client, period: Range, seoCur: Range, seoPre
 }
 
 async function sopWork(clientId: string, start: Date, end: Date, donePageIds: (string | null)[]): Promise<SeoWork["sop"] | null> {
-  const [pages, checks] = await Promise.all([
+  const [pages, checks, frozen] = await Promise.all([
     db.select().from(seoPages).where(eq(seoPages.clientId, clientId)).orderBy(seoPages.sort),
     db.select().from(aiVisibilityChecks).where(and(eq(aiVisibilityChecks.clientId, clientId), gte(aiVisibilityChecks.createdAt, start), lt(aiVisibilityChecks.createdAt, end))),
+    frozenPages(clientId),
   ]);
   if (!pages.length && !checks.length) return null;
   const row = (p: (typeof pages)[number]) => ({ page: p.url ? path(p.url) : "New page", keyword: p.primaryKeyword ?? "", action: ACTION_LABEL[p.action as PageAction] ?? p.action });
   const ids = new Set(donePageIds.filter(Boolean));
   const done = pages.filter((p) => ids.has(p.id));
-  const next = pages.filter((p) => !ids.has(p.id) && !["live", "indexed"].includes(p.status) && p.action !== "keep").slice(0, 6);
+  const next = pages.filter((p) => !ids.has(p.id) && !["live", "indexed"].includes(p.status) && p.action !== "keep" && !(p.url && frozen.has(pageKeyOf(p.url)))).slice(0, 6);
   return { done: done.map(row), next: next.map(row), ai: checks.length ? aiVisibility(checks) : null };
 }

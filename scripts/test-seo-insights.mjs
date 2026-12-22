@@ -230,7 +230,7 @@ test("overlap: more than one page is fine when Google has a clear favourite or i
 test("overlap: same kind of page with harm → merge; different kinds → sharpen; actions listed first", () => {
   const rows = [
     { query: "cup lids", page: "https://s.in/blog/lids-a", clicks: 1, impressions: 100, position: 14 },
-    { query: "cup lids", page: "https://s.in/blog/lids-b", clicks: 1, impressions: 90, position: 16 },
+    { query: "cup lids", page: "https://s.in/blog/lids-b", clicks: 0, impressions: 90, position: 24 },
     { query: "cup sizes", page: "https://s.in/blog/cup-sizes", clicks: 3, impressions: 120, position: 7 },
     { query: "cup sizes", page: "https://s.in/products/cups", clicks: 2, impressions: 100, position: 8 },
     { query: "big fine", page: "https://s.in/products/x", clicks: 300, impressions: 3000, position: 1.5 },
@@ -240,7 +240,11 @@ test("overlap: same kind of page with harm → merge; different kinds → sharpe
   assert.deepEqual(c.map((x) => x.action), ["sharpen", "merge", "fine"]);
   const merge = c.find((x) => x.query === "cup lids");
   assert.ok(merge.harm.some((h) => /first page/.test(h)));
-  assert.match(merge.reason, /redirect \/blog\/lids-b/);
+  assert.match(merge.reason, /\/blog\/lids-b has no clicks or top-20 rankings/);
+  const ranks = cannibalization([...rows, { query: "lid sizes", page: "https://s.in/blog/lids-b", clicks: 0, impressions: 40, position: 5.3 }]).find((x) => x.query === "cup lids");
+  assert.equal(ranks.action, "sharpen", "it ranks for another search, so it stays");
+  assert.match(ranks.reason, /Keep both and link \/blog\/lids-b/);
+  assert.match(ranks.reason, /could lose 1 top-20 ranking\./);
   assert.match(c.find((x) => x.query === "cup sizes").reason, /is an article, \/products\/cups is a product page/);
 });
 
@@ -251,7 +255,7 @@ test("overlap: Google switching the page it shows counts as harm", () => {
   ];
   const prev = [{ query: "lids", page: "https://s.in/products/lid-pack", clicks: 5, impressions: 200, position: 4 }];
   const [c] = cannibalization(cur, { prev });
-  assert.equal(c.action, "merge");
+  assert.equal(c.action, "sharpen", "the weaker page still ranks");
   assert.match(c.harm[0], /switched.*\/products\/lid-pack/);
 });
 

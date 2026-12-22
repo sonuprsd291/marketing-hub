@@ -47,7 +47,7 @@ export const ACTION_HELP: Record<PageAction, string> = {
   improve: "Ranks 4–20: keep the URL and structure; add missing answers, sections, links, schema",
   rewrite: "Right keyword, but the content is wrong, thin or off-offer: keep the URL, rewrite the body around the intent",
   retarget: "Ranks for a keyword with the wrong intent: change title, H1 and body to the mapped keyword; keep the URL",
-  merge: "Two pages compete for one intent: combine into the stronger URL and 301 the weaker",
+  merge: "This page goes into another: move its useful parts there, then 301 it. Only for a page with no clicks and no top-20 rankings; otherwise keep it and link it",
   new: "No page for this cluster yet: create it from a brief",
   keep: "Already in the top 3: protect it, small fixes only",
 };
@@ -204,11 +204,10 @@ export function clusterKeywords(rows: ClusterInput[]): Cluster[] {
   }).sort((a, b) => b.volume - a.volume || a.name.localeCompare(b.name));
 }
 
-export type ActionInput = { url: string | null; position: number | null; pageIntent: SopIntent | null; clusterIntent: SopIntent; competing: number; thin: boolean };
-/** SOP step 4 table: the Action column decides the work for every URL. */
+export type ActionInput = { url: string | null; position: number | null; pageIntent: SopIntent | null; clusterIntent: SopIntent; thin: boolean };
+/** SOP step 4 table: the Action column decides the work for every URL. Never “merge”: that ends in a redirect, so a person sets it. */
 export function decideAction(a: ActionInput): PageAction {
   if (!a.url) return "new";
-  if (a.competing > 1) return "merge";
   if (a.pageIntent && a.pageIntent !== a.clusterIntent) return "retarget";
   if (a.thin) return "rewrite";
   if (a.position !== null && a.position <= 3) return "keep";
@@ -222,7 +221,7 @@ export type Cannibal = { kind: "primary" | "intent"; text: string; pageIds: stri
 export function cannibalisation(pages: MapPage[]): Cannibal[] {
   const out: Cannibal[] = [];
   const by = (key: (p: MapPage) => string | null) => { const m = new Map<string, MapPage[]>(); for (const p of pages) { const k = key(p); if (k) m.set(k, [...(m.get(k) ?? []), p]); } return [...m.entries()].filter(([, v]) => v.length > 1); };
-  for (const [k, v] of by((p) => p.primary ? normKw(p.primary) : null)) out.push({ kind: "primary", text: `“${k}” is the primary keyword of ${v.length} pages. Merge or retarget the weaker one.`, pageIds: v.map((p) => p.id) });
+  for (const [k, v] of by((p) => p.primary ? normKw(p.primary) : null)) out.push({ kind: "primary", text: `“${k}” is the primary keyword of ${v.length} pages. Give each its own primary keyword and link them. Merge only a page with no clicks and no top-20 rankings.`, pageIds: v.map((p) => p.id) });
   for (const [k, v] of by((p) => p.cluster && p.intent ? `${normKw(p.cluster)}|${p.intent}` : null)) {
     if (out.some((o) => o.pageIds.length === v.length && v.every((p) => o.pageIds.includes(p.id)))) continue;
     out.push({ kind: "intent", text: `${v.length} pages serve the same ${SOP_INTENT_LABEL[v[0].intent!].toLowerCase()} cluster “${k.split("|")[0]}”.`, pageIds: v.map((p) => p.id) });

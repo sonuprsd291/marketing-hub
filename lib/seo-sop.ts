@@ -26,6 +26,8 @@ import { sopQuestions, autocompletePrompts, parseAutocomplete, isQuestionText, a
 import { robotsAccess, serverText, llmsAudit, draftLlmsTxt, schemaAudit, buildSchema, organizationSchema, extractJsonLd, indexNowBody, indexNowResult, isIndexNowKey, aiVisibility, type SchemaFinding } from "./seo-sop-site";
 import { stepStates, type SopFacts, type Ticks } from "./seo-sop-steps";
 import { pageKind } from "./serp-mix-rules";
+import { siteIndex, riskFor, redirectRisks, freezeReason, listReleases } from "./seo-safe";
+import { isArticle, matchExistingPage, pageKeyOf, topicKey } from "./seo-safe-rules";
 
 const UA = { "user-agent": "DBS-MarketingHub-SEO/1.0 (+https://marketingwithdbs.com)" };
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
@@ -244,8 +246,10 @@ export async function untrackExcluded(c: Client) {
 
 // ─── Step 3: map ────────────────────────────────────────
 /**
- * Clusters kept keywords, matches existing pages first (where the site already ranks), lists gaps as new pages and
- * sets the Action per page. Pages the team already edited keep their decisions; new keywords join as supporting.
+ * Clusters kept keywords and finds the page the site already has for each: the tracked target page, the page Google
+ * shows, the service's own page, then the sitemap (address, title, H1). Only what is left is a gap, one new page per
+ * group of near-identical searches. A second page for the same search is only noted: “merge” is a person's decision.
+ * Pages the team already edited keep their decisions; new keywords join as supporting.
  */
 export async function buildMap(c: Client) {
   const [kws, pages, services] = await Promise.all([
@@ -255,19 +259,28 @@ export async function buildMap(c: Client) {
   ]);
   const live = kws.filter((k) => k.priority !== "hold");
   if (!live.length) throw new Error("Keep some keywords first (step 2), then build the map.");
+  const site = await siteIndex(c, true);
+  if (c.website && !site.pages.length) throw new Error("The Hub could not read any page of this website, so it can't tell new pages from existing ones. Check the sitemap in Index coverage, then try again.");
   const svcName = new Map(services.map((s) => [s.id, s.name]));
   const unmapped = live.filter((k) => !k.pageId || !pages.some((p) => p.id === k.pageId));
   const clusters = clusterKeywords(unmapped.map((k) => ({ id: k.id, keyword: k.keyword, searches: k.searches, impressions: k.impressions, intent: k.intent as SopIntent, pages: k.gscPage ? [k.gscPage] : [], cluster: k.cluster })));
   const tracked = await db.select({ keyword: rankKeywords.keyword, target: rankKeywords.targetUrl }).from(rankKeywords).where(eq(rankKeywords.clientId, c.id));
   const targetOf = new Map(tracked.filter((t) => t.target).map((t) => [t.keyword, t.target!]));
   const byId = new Map(live.map((k) => [k.id, k]));
-  let created = 0, joined = 0;
+  const pillarOf = new Map(services.filter((s) => s.pillarUrl).map((s) => [topicKey(s.name, new Set(), "transactional"), s.pillarUrl!]));
+  let created = 0, joined = 0, gaps = 0;
   for (const cl of clusters) {
     const ks = cl.keywordIds.map((id) => byId.get(id)!);
     const primaryKw = ks[0];
-    const url = targetOf.get(primaryKw.keyword) ?? cl.pages[0] ?? null;
-    // An existing page that already owns this URL or cluster takes the keywords as supporting.
-    const page = pages.find((p) => (url && samePage(p.url, url)) || (p.cluster && normKw(p.cluster) === normKw(cl.name) && p.intent === cl.intent));
+    const learn = cl.intent === "informational";
+    const target = ks.map((k) => targetOf.get(k.keyword)).find(Boolean) ?? null, ranking = cl.pages[0] ?? null;
+    const found = ks.map((k) => matchExistingPage(k.keyword, cl.intent, site)), match = found.find((m) => m?.how === "match")?.url ?? null, close = found.find((m) => m?.how === "close")?.url ?? null;
+    // An article that ranks for a buyer's search keeps its ranking: the page made for that search takes the keyword.
+    const article = !target && !learn && ranking && isArticle(ranking) && match && !samePage(match, ranking) ? ranking : null;
+    const url = target ?? (article ? match : ranking) ?? pillarOf.get(topicKey(primaryKw.keyword, new Set(), cl.intent)) ?? match;
+    const topic = topicKey(primaryKw.keyword, site.common, cl.intent);
+    // An existing page that already owns this URL, cluster or topic takes the keywords as supporting.
+    const page = pages.find((p) => (url && samePage(p.url, url)) || (p.cluster && normKw(p.cluster) === normKw(cl.name) && p.intent === cl.intent) || (!url && topic && p.primaryKeyword && topicKey(p.primaryKeyword, site.common, p.intent) === topic));
     if (page) {
       const primary = live.find((k) => k.pageId === page.id && k.role === "primary");
       for (const k of ks) {
@@ -279,28 +292,55 @@ export async function buildMap(c: Client) {
     }
     const serviceId = ks.find((k) => k.serviceId)?.serviceId ?? null;
     const pageType: PageType = url && pathOf(url) === "/" ? "home" : pageTypeFor(cl.intent, primaryKw.keyword);
-    const competing = new Set(ks.map((k) => k.gscPage).filter((p): p is string => !!p && ks.some((x) => x.gscPage === p && x.impressions >= 20)).map(pathOf)).size;
+    const others = [...new Map(ks.filter((k) => k.gscPage && k.impressions >= 20 && !samePage(k.gscPage, url)).map((k) => [pathOf(k.gscPage!), k.gscPage!])).values()];
+    const risks = others.length ? await redirectRisks(c.id, others) : null, mergeSafe = !!risks && others.every((u) => isArticle(u) === learn && risks.get(pageKeyOf(u))?.level === "none");
     const kind = url ? pageKind(url) : "unknown";
     const pageIntent: SopIntent | null = kind === "article" ? "informational" : kind === "commercial" ? "transactional" : null;
-    const action: PageAction = decideAction({ url, position: primaryKw.position, pageIntent: pageType === "home" ? null : pageIntent, clusterIntent: cl.intent, competing, thin: false });
+    // The stored position belongs to the page Google shows; a page matched by its address hasn't ranked yet and needs improving, not a new body.
+    const ranks = !!url && samePage(url, ranking);
+    const action: PageAction = url && !ranks ? "improve" : decideAction({ url, position: primaryKw.position, pageIntent: pageType === "home" ? null : pageIntent, clusterIntent: cl.intent, thin: false });
+    const note = mergeSafe ? `${others.map(pathOf).join(", ")} also show${others.length === 1 ? "s" : ""} for these searches but ${others.length === 1 ? "has" : "have"} no clicks and no top-20 rankings: move anything useful to this page, then 301 ${others.length === 1 ? "it" : "them"} here.`
+      : others.length ? `${others.map(pathOf).join(", ")} also rank${others.length === 1 ? "s" : ""} for these searches. Keep and link here; don't redirect. ${others.map((u) => risks?.get(pageKeyOf(u))).find((r) => r?.level !== "none")?.text ?? ""}`.trim()
+      : url && !ranks ? `Existing page matched ${target ? "from rank tracking" : "by its address or title"}; not ranking for this search yet.`
+      : !url && close ? `Check ${pathOf(close)} first: it may already cover this search.` : null;
     const volume = ks.reduce((s, k) => s + (k.searches ?? 0), 0);
     const pillar = serviceId ? svcName.get(serviceId) ?? null : pageType === "service" ? cl.name : null;
     const [row] = await db.insert(seoPages).values({
       clientId: c.id, serviceId, pillar, cluster: cl.name, url, title: url ? null : titleCase(primaryKw.keyword), pageType, intent: cl.intent,
-      primaryKeyword: primaryKw.keyword, action, note: action === "merge" ? `${competing} pages of the site share these searches: pick the stronger URL and 301 the other.` : null,
+      primaryKeyword: primaryKw.keyword, action, note: note?.slice(0, 600) ?? null,
       sort: workOrderKey({ pageType, action, volume }),
     }).returning();
     pages.push(row);
     created++;
+    if (!url) gaps++;
     for (const [i, k] of ks.entries()) await db.update(seoKeywords).set({ pageId: row.id, role: i === 0 ? "primary" : "supporting", cluster: cl.name, updatedAt: now() }).where(eq(seoKeywords.id, k.id));
   }
-  return { created, joined };
+  return { created, joined, gaps };
+}
+/** A “new page” row that turns out to exist: the row takes the page's address, or joins the row that already has it. */
+export async function adoptExistingPage(clientId: string, id: string, url: string) {
+  const page = await getPage(clientId, id), to = new URL(url).toString();
+  if (page.url) throw new Error("This row already has a page.");
+  const owner = (await db.select().from(seoPages).where(eq(seoPages.clientId, clientId))).find((p) => p.id !== id && samePage(p.url, to));
+  if (!owner) { await updatePage(clientId, id, { url: to, action: "improve", note: null }); return "row" as const; }
+  await db.update(seoKeywords).set({ pageId: owner.id, role: "supporting", updatedAt: now() }).where(and(eq(seoKeywords.clientId, clientId), eq(seoKeywords.pageId, id)));
+  await db.update(seoHiddenQueries).set({ pageId: owner.id }).where(and(eq(seoHiddenQueries.clientId, clientId), eq(seoHiddenQueries.pageId, id)));
+  await db.update(seoOpenFacts).set({ pageId: owner.id }).where(and(eq(seoOpenFacts.clientId, clientId), eq(seoOpenFacts.pageId, id)));
+  await deletePage(clientId, id);
+  return "joined" as const;
 }
 const titleCase = (s: string) => s.replace(/\b\p{L}/gu, (m) => m.toUpperCase());
 
 export type PagePatch = Partial<Pick<SeoPage, "pillar" | "cluster" | "url" | "title" | "pageType" | "intent" | "primaryKeyword" | "action" | "mergeInto" | "note" | "status">>;
-export async function updatePage(clientId: string, id: string, p: PagePatch) {
+export async function updatePage(clientId: string, id: string, p: PagePatch, acceptRisk = false) {
   const page = await getPage(clientId, id);
+  // “Merge” ends in a redirect, so it is checked before it is saved: a page that still earns searches stays and links instead.
+  const into = p.mergeInto !== undefined ? p.mergeInto : page.mergeInto, from = p.url !== undefined ? p.url : page.url;
+  if ((p.action ?? page.action) === "merge" && ((p.action && p.action !== page.action) || (p.mergeInto && p.mergeInto !== page.mergeInto)) && !acceptRisk) {
+    if (!from || !into) throw new Error("To merge, give this page's URL and the page it merges into, so the Hub can check what the redirect would lose.");
+    const risk = await riskFor(clientId, from);
+    if (risk.level !== "none") throw new Error(`Not saved. ${risk.text} Keep both pages and link this one to ${pathOf(into)} instead. To merge anyway, tick “Merge even if rankings are lost”.`);
+  }
   const set: Partial<typeof seoPages.$inferInsert> = { ...p, updatedAt: now() };
   if (p.url !== undefined) set.url = p.url ? new URL(p.url).toString() : null;
   if (p.action && p.action !== page.action) set.brief = { ...page.brief, manualAction: true };
@@ -355,7 +395,7 @@ export async function syncRankTracking(c: Client) {
 // ─── The whole workbook ─────────────────────────────────
 export type Workbook = Awaited<ReturnType<typeof workbook>>;
 export async function workbook(clientId: string) {
-  const [services, keywords, pages, queries, facts, wf, tracked, aiChecks, changes] = await Promise.all([
+  const [services, keywords, pages, queries, facts, wf, tracked, aiChecks, changes, releases] = await Promise.all([
     listServices(clientId),
     db.select().from(seoKeywords).where(eq(seoKeywords.clientId, clientId)).orderBy(desc(seoKeywords.searches), asc(seoKeywords.keyword)),
     db.select().from(seoPages).where(eq(seoPages.clientId, clientId)).orderBy(asc(seoPages.sort), asc(seoPages.createdAt)),
@@ -364,9 +404,10 @@ export async function workbook(clientId: string) {
     workflowRow(clientId),
     db.select({ keyword: rankKeywords.keyword, group: rankKeywords.groupName }).from(rankKeywords).where(eq(rankKeywords.clientId, clientId)),
     db.select().from(aiVisibilityChecks).where(and(eq(aiVisibilityChecks.clientId, clientId), eq(aiVisibilityChecks.month, monthStart()))),
-    db.select({ id: seoChanges.id, url: seoChanges.url, status: seoChanges.status, sourceId: seoChanges.sourceId, applied: seoChanges.applied }).from(seoChanges).where(and(eq(seoChanges.clientId, clientId), eq(seoChanges.source, "sop"))),
+    db.select({ id: seoChanges.id, url: seoChanges.url, status: seoChanges.status, sourceId: seoChanges.sourceId, applied: seoChanges.applied, field: seoChanges.field, before: seoChanges.before, after: seoChanges.after }).from(seoChanges).where(and(eq(seoChanges.clientId, clientId), eq(seoChanges.source, "sop"))),
+    listReleases(clientId),
   ]);
-  return { services, keywords, pages, queries, facts, wf, tracked, aiChecks, changes };
+  return { services, keywords, pages, queries, facts, wf, tracked, aiChecks, changes, releases };
 }
 
 /** What the Hub can see about each SOP step, for the checklists. */
@@ -581,6 +622,8 @@ export function factsRequest(c: Pick<Client, "name" | "contactName">, open: { qu
 export async function proposeOnPage(c: Client, pageId: string) {
   const p = await getPage(c.id, pageId);
   if (!p.url) throw new Error("A new page has no live title yet. Create it first, then add its URL.");
+  const wait = await freezeReason(c.id, p.url, "title", "set");
+  if (wait) throw new Error(wait);
   const audit = (p.audit as PageAudit).snapshot ? p.audit as PageAudit : await readPage(c, pageId);
   if (!audit.snapshot) throw new Error(audit.error ?? "The page could not be read.");
   if (!(await aiReady())) throw new Error("Set up AI in Settings → Connections to draft titles, or write them in Titles & descriptions.");

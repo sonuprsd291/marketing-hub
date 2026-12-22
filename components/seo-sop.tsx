@@ -5,7 +5,7 @@ import { PageHeader, Card, Table, Empty, Badge, Flash, Tabs } from "@/components
 import { SubmitButton } from "@/components/client-widgets";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { num, cn } from "@/lib/format";
-import type { Client, SeoKeyword, SeoPage } from "@/lib/db";
+import type { Client, SeoKeyword, SeoPage, SeoRelease } from "@/lib/db";
 import { workbook, sopFacts, verdictContext, suggestionFor, inspectUrl, indexRows, aiHistory, SHEET_TABS, type Workbook, type PageAudit, type Brief, type IndexingState, asHidden } from "@/lib/seo-sop";
 import { stepStates, currentStep, phaseStates, phaseOf, nextAction, type StepState, type StepKey, type SopStep, type Ticks } from "@/lib/seo-sop-steps";
 import {
@@ -13,7 +13,11 @@ import {
   googleSearchUrl, cannibalisation, reviewVerdict, workOrderKey, type SopIntent, type PageType, type PageAction, type SeedGroup, type KeywordSource,
 } from "@/lib/seo-sop-keywords";
 import { QUERY_TYPES, QUERY_TYPE_LABEL, QUERY_SOURCE_LABEL, PLACEMENT_LABEL, typeCoverage, passed, type Check, type QuerySource } from "@/lib/seo-sop-content";
+import { redirectRisks, riskFor, pageNumbers, siteIndex, type PageNumbers, type ReleaseResult } from "@/lib/seo-safe";
+import { FREEZE_DAYS, isFrozen, matchExistingPage, pageKeyOf, releaseWindows } from "@/lib/seo-safe-rules";
+import { daysAgo, today } from "@/lib/dates";
 import { ASSISTANTS, ASSISTANT_LABEL, aiPrompts, afterPublishChecks, AI_CRAWLERS, type CrawlerAccess, type LlmsAudit } from "@/lib/seo-sop-site";
+import { FIELDS } from "@/lib/onpage/fields";
 import * as A from "@/app/(app)/seo/sop-actions/actions";
 
 type Sp = Record<string, string | string[] | undefined>;
@@ -39,6 +43,11 @@ async function load(sp: Sp) {
 function pick(title: string, path: string, why: string) {
   return <><PageHeader title={title} description={why} /><ChooseClient path={path} why={why} /></>;
 }
+
+const niceDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+/** The page's freeze, if it changed in the last four weeks. */
+const frozenOf = (w: Workbook) => { const m = new Map(w.releases.filter((r) => isFrozen(r, today())).map((r) => [r.key, r])); return (p: SeoPage) => (p.url ? m.get(pageKeyOf(p.url)) ?? null : null); };
+const VERDICT_BADGE: Record<string, ["green" | "red" | "gray", string]> = { improved: ["green", "Better"], worse: ["red", "Worse"], no_change: ["gray", "No clear change"], not_enough_data: ["gray", "Too little data"] };
 
 const stepHref = (c: Client, st: SopStep) => `${st.href}${st.href.includes("?") ? "&" : "?"}client=${c.id}`;
 const bar = (done: number, total: number) => <span className="mt-2 block h-1.5 w-full overflow-hidden rounded-full bg-slate-200" aria-hidden="true"><span className="block h-full rounded-full bg-emerald-500" style={{ width: `${total ? Math.round((done / total) * 100) : 0}%` }} /></span>;
@@ -309,6 +318,11 @@ export async function SopReview({ searchParams }: { searchParams: SP }) {
   const issues = cannibalisation(w.pages.map((p) => ({ id: p.id, url: p.url, primary: p.primaryKeyword, intent: p.intent as SopIntent, cluster: p.cluster })));
   const ordered = [...w.pages].sort((a, b) => workOrderKey({ pageType: a.pageType as PageType, action: a.action as PageAction, volume: kwOf(a).reduce((s, k) => s + (k.searches ?? 0), 0) }) - workOrderKey({ pageType: b.pageType as PageType, action: b.action as PageAction, volume: kwOf(b).reduce((s, k) => s + (k.searches ?? 0), 0) }));
   const unmapped = w.keywords.filter((k) => k.verdict === "keep" && !k.pageId);
+  // Frozen pages go to the end: nothing to do there until their result can be read.
+  const frozen = frozenOf(w), rows = [...ordered.filter((p) => !frozen(p)), ...ordered.filter((p) => frozen(p))];
+  const merging = ordered.filter((p) => p.action === "merge" && p.mergeInto && p.url);
+  const [risks, site] = await Promise.all([redirectRisks(c.id, merging.map((p) => p.url!)), ordered.some((p) => !p.url) ? siteIndex(c) : null]);
+  const already = (p: SeoPage) => (!p.url && site && p.primaryKeyword ? matchExistingPage(p.primaryKeyword, p.intent as SopIntent, site) : null);
   return <>
     <StepHeader c={c} states={states} k="map" back={back} extra="One primary keyword per page, grouped by what the buyer wants. Existing pages first; new pages only for real gaps."
       actions={<><form action={A.buildMap}><Hidden c={c} back={back} /><SubmitButton className="btn-primary btn-sm" pendingText="Mapping…">{w.pages.length ? "Update the map" : "Build the map"}</SubmitButton></form>
@@ -320,17 +334,22 @@ export async function SopReview({ searchParams }: { searchParams: SP }) {
     {!w.pages.length ? <Card><Empty title="No Keyword Review yet">Keep the buyer keywords in the <Link href={`/seo/sheet${q(c, { view: "check" })}`} className="link">sheet</Link>, then build the map.</Empty></Card> : view === "review" ?
       <Card padded={false}>
         <Table head={["Pillar", "Page", "Primary keyword", "Intent", "Supporting keywords", "Total vol.", "Action", "Status", ""]} align={["left", "left", "left", "left", "left", "right"]}>
-          {ordered.map((p) => {
+          {rows.map((p) => {
             const ks = kwOf(p), sup = ks.filter((k) => k.keyword !== p.primaryKeyword), rv = reviewVerdict(p.action as PageAction);
             const vol = ks.reduce((s, k) => s + (k.searches ?? 0), 0), prim = ks.find((k) => k.keyword === p.primaryKeyword);
+            const fz = frozen(p), have = already(p), risk = merging.includes(p) ? risks.get(pageKeyOf(p.url!)) : null;
             return <tr key={p.id} id={`p-${p.id}`}>
               <td className="text-xs">{p.pillar}<span className="block text-slate-400">{p.cluster}</span></td>
-              <td className="max-w-[220px]">{p.url ? <a href={p.url} target="_blank" rel="noreferrer" className="link break-all text-xs">{short(p.url)}</a> : <Badge tone="amber">New page</Badge>}<span className="block text-[11px] text-slate-400">{PAGE_TYPE_LABEL[p.pageType as PageType]}</span></td>
+              <td className="max-w-[220px]">{p.url ? <a href={p.url} target="_blank" rel="noreferrer" className="link break-all text-xs">{short(p.url)}</a> : <Badge tone="amber">New page</Badge>}
+                {have && <form action={A.adoptExisting} className="mt-1 text-[11px] text-amber-800"><Hidden c={c} back={back} /><input type="hidden" name="id" value={p.id} /><input type="hidden" name="existing" value={have.url} />{have.how === "match" ? "Already on the site: " : "Check first: "}<a href={have.url} target="_blank" rel="noreferrer" className="link break-all">{short(have.url)}</a> <button className="block text-blue-700 hover:underline">Use this page</button></form>}
+                <span className="block text-[11px] text-slate-400">{PAGE_TYPE_LABEL[p.pageType as PageType]}</span></td>
               <td className="font-medium">{p.primaryKeyword}<span className="block text-xs text-slate-400">{prim?.searches ? `${num(prim.searches)}/mo` : ""}</span></td>
               <td className="text-xs">{SOP_INTENT_LABEL[p.intent as SopIntent]}</td>
               <td className="max-w-[260px] text-xs text-slate-600">{sup.slice(0, 5).map((k) => k.keyword).join(", ")}{sup.length > 5 ? ` +${sup.length - 5}` : ""}</td>
               <td className="text-right tabular-nums">{num(vol)}</td>
-              <td><Badge tone={rv.tone}>{ACTION_LABEL[p.action as PageAction]}</Badge><span className="block max-w-[200px] text-[11px] text-slate-500">{p.note || rv.text}</span></td>
+              <td>{fz ? <Badge tone="blue">Frozen until {niceDay(fz.freezeUntil)}</Badge> : <Badge tone={rv.tone}>{ACTION_LABEL[p.action as PageAction]}</Badge>}<span className="block max-w-[200px] text-[11px] text-slate-500">{fz ? `Changed ${niceDay(fz.changedOn)}. Leave it until its result can be read.` : p.note || rv.text}</span>
+                {!fz && p.action === "merge" && !p.mergeInto && <span className="mt-1 block max-w-[200px] text-[11px] text-red-700">Don’t redirect this page yet. Set which page it merges into and the Hub checks what would be lost.</span>}
+                {!fz && risk && risk.level !== "none" && <span className="mt-1 block max-w-[200px] text-[11px] text-red-700">{risk.text} Keep it and link it to {short(p.mergeInto)} instead.</span>}</td>
               <td className="text-xs">{PAGE_STATUS_LABEL[p.status as keyof typeof PAGE_STATUS_LABEL]}</td>
               <td className="whitespace-nowrap text-xs"><Link href={`/seo/briefs${q(c, { page: p.id })}`} className="link">Brief →</Link>
                 <details className="mt-1"><summary className="cursor-pointer text-blue-700">Edit</summary>
@@ -340,6 +359,7 @@ export async function SopReview({ searchParams }: { searchParams: SP }) {
                     <input name="pillar" defaultValue={p.pillar ?? ""} placeholder="Pillar" className={input} />
                     <div className="flex gap-1"><select name="action" defaultValue={p.action} className={sel} title={ACTION_HELP[p.action as PageAction]}>{opts(ACTION_LABEL)}</select><select name="pageType" defaultValue={p.pageType} className={sel}>{opts(PAGE_TYPE_LABEL)}</select><select name="status" defaultValue={p.status} className={sel}>{opts(PAGE_STATUS_LABEL)}</select></div>
                     <input name="mergeInto" defaultValue={p.mergeInto ?? ""} placeholder="Merge into (URL)" className={input} />
+                    <label className="flex items-start gap-1 text-[11px] text-slate-600"><input type="checkbox" name="acceptRisk" value="1" />Merge even if rankings are lost</label>
                     <textarea name="note" rows={2} defaultValue={p.note ?? ""} placeholder="Note (why this action)" className={input} />
                     <div className="flex gap-2"><SubmitButton className="btn-primary btn-sm">Save</SubmitButton><SubmitButton className="btn btn-sm" formAction={A.deletePage} confirm="Remove this page row? Its keywords become unmapped.">Remove</SubmitButton></div>
                   </form></details></td>
@@ -362,12 +382,40 @@ export async function SopReview({ searchParams }: { searchParams: SP }) {
           <Table head={["Keyword", "Volume", "Intent", "Move to"]} align={["left", "right"]}>{unmapped.slice(0, 200).map((k) => <tr key={k.id}><td className="font-medium">{k.keyword}</td><td className="text-right tabular-nums">{k.volumeKnown ? num(k.searches ?? 0) : "—"}</td><td className="text-xs">{SOP_INTENT_LABEL[k.intent as SopIntent]}</td><td><MoveForm c={c} back={back} k={k} pages={ordered} /></td></tr>)}</Table>
         </Card>}
       </div>}
+    <Releases c={c} w={w} back={back} />
     <details className="mt-5 rounded-xl border border-slate-200 bg-white p-4"><summary className="cursor-pointer text-sm font-semibold">+ Add a page row by hand</summary>
       <form action={A.addPage} className="mt-3 grid gap-2 md:grid-cols-3"><Hidden c={c} back={back} />
         <input name="primaryKeyword" required placeholder="Primary keyword" className={input} /><input name="url" type="url" placeholder="URL (empty = new page)" className={input} /><input name="pillar" placeholder="Pillar" className={input} />
         <select name="pageType" className={input} defaultValue="service">{opts(PAGE_TYPE_LABEL)}</select><select name="intent" className={input} defaultValue="commercial">{opts(SOP_INTENT_LABEL)}</select>
         <SubmitButton className="btn-primary btn-sm">Add page</SubmitButton></form></details>
   </>;
+}
+/** Changed pages: frozen for four weeks, then before and after side by side. Work done outside the Hub is logged here. */
+function Releases({ c, w, back }: { c: Client; w: Workbook; back: string }) {
+  const rows = w.releases.filter((r) => r.result || !r.endedAt);
+  const state = (r: SeoRelease) => {
+    const x = r.result as ReleaseResult | null;
+    if (x) return <><Badge tone={VERDICT_BADGE[x.verdict][0]}>{VERDICT_BADGE[x.verdict][1]}</Badge>{x.searches.map((s) => <span key={s.query} className="block text-[11px] text-slate-500">{s.query}: {s.before.toFixed(1)} → {s.after === null ? "not shown" : s.after.toFixed(1)}</span>)}</>;
+    return isFrozen(r, today()) ? <Badge tone="blue">Frozen until {niceDay(r.freezeUntil)}</Badge> : <span className="text-xs text-slate-500">Comparing once Search Console has the data (from {niceDay(releaseWindows(r.changedOn).readyOn)})</span>;
+  };
+  return <Card title="Changed pages" padded={false} className="mt-5">
+    <p className="px-5 py-4 text-xs text-slate-500">When a page changes, its numbers from the four weeks before are kept, it is frozen for four weeks, then the same length of time is compared.</p>
+    {rows.length > 0 && <Table head={["Page", "Changed", "Clicks", "Position", "Result", ""]} align={["left", "left", "right", "right"]}>
+      {rows.slice(0, 60).map((r) => { const b = r.baseline as PageNumbers | null, x = (r.result as ReleaseResult | null)?.after; return <tr key={r.id} className="align-top">
+        <td className="max-w-[260px]"><a href={r.url} target="_blank" rel="noreferrer" className="link break-all text-xs">{short(r.url)}</a>{r.note && <span className="block text-[11px] text-slate-500">{r.note}</span>}</td>
+        <td className="text-xs">{niceDay(r.changedOn)}<span className="block text-slate-400">{r.source === "outside" ? "Outside the Hub" : "Through the Hub"}{r.by ? ` · ${r.by}` : ""}</span></td>
+        <td className="text-right tabular-nums">{b ? num(b.clicks) : "—"}{x ? ` → ${num(x.clicks)}` : ""}</td><td className="text-right tabular-nums">{b?.impressions ? b.position.toFixed(1) : "—"}{x ? ` → ${x.impressions ? x.position.toFixed(1) : "—"}` : ""}</td>
+        <td>{state(r)}</td>
+        <td>{isFrozen(r, today()) && <form action={A.endFreeze}><Hidden c={c} back={back} /><input type="hidden" name="id" value={r.id} /><SubmitButton className="btn btn-sm" confirm="End the freeze? This change can't be compared afterwards.">End freeze</SubmitButton></form>}</td>
+      </tr>; })}
+    </Table>}
+    <details className="border-t border-slate-100 px-5 py-4" open={!rows.length}><summary className="cursor-pointer text-sm font-semibold">+ Log a change made outside the Hub</summary>
+      <form action={A.logOutside} className="mt-3 grid gap-2 md:grid-cols-3"><Hidden c={c} back={back} />
+        <textarea name="urls" required rows={3} placeholder="Page addresses, one per line" className={cn(input, "md:col-span-3")} />
+        <label className="text-xs text-slate-600">Date it changed<input name="changedOn" type="date" required max={today()} min={daysAgo(365)} className={input} /></label>
+        <label className="text-xs text-slate-600 md:col-span-2">What changed and why<input name="reason" required maxLength={600} className={input} /></label>
+        <div><SubmitButton className="btn-primary btn-sm" pendingText="Saving…">Log the change</SubmitButton></div></form></details>
+  </Card>;
 }
 function MoveForm({ c, back, k, pages }: { c: Client; back: string; k: SeoKeyword; pages: SeoPage[] }) {
   return <form action={A.moveKeyword} className="flex gap-1"><Hidden c={c} back={back} /><input type="hidden" name="keywordId" value={k.id} />
@@ -417,6 +465,7 @@ export async function SopBriefs({ searchParams }: { searchParams: SP }) {
   const back = `/seo/briefs?tab=${tab}`;
   const kwOf = (x: SeoPage) => w.keywords.filter((k) => k.pageId === x.id);
   const ordered = [...w.pages].sort((a, b) => workOrderKey({ pageType: a.pageType as PageType, action: a.action as PageAction, volume: kwOf(a).reduce((s, k) => s + (k.searches ?? 0), 0) }) - workOrderKey({ pageType: b.pageType as PageType, action: b.action as PageAction, volume: kwOf(b).reduce((s, k) => s + (k.searches ?? 0), 0) }));
+  const frozen = frozenOf(w), todo = ordered.filter((x) => !frozen(x)), waiting = ordered.filter((x) => frozen(x));
   return <>
     <StepHeader c={c} states={states} k={TAB_STEP[tab]} back={back} extra="Work order: home, then service pages, location and category pages, then supporting articles."
       actions={<form action={A.readAllPages}><Hidden c={c} back={back} /><SubmitButton className="btn btn-sm" pendingText="Reading pages…">Read & check 15 pages</SubmitButton></form>} />
@@ -424,7 +473,7 @@ export async function SopBriefs({ searchParams }: { searchParams: SP }) {
     <Tabs active={tab} items={[["brief", "4 · Briefs"], ["queries", "5 · Hidden queries"], ["content", "6 · Rich content"], ["onpage", "8 · On-page"]].map(([k, l]) => ({ key: k, label: l, href: `/seo/briefs${q(c, { tab: k })}` }))} />
     {!ordered.length ? <Card><Empty title="No pages yet">Build the <Link href={`/seo/review?client=${c.id}`} className="link">Keyword Review</Link> first.</Empty></Card> :
       <Card padded={false}><Table head={["#", "Page", "Primary keyword", "Action", "Status", tab === "brief" ? "Brief" : tab === "queries" ? "Questions (types covered)" : tab === "content" ? "Rich content" : "On-page", "Quality", ""]}>
-        {ordered.map((x, i) => {
+        {todo.map((x, i) => {
           const a = x.audit as PageAudit, qs = w.queries.filter((qq) => qq.pageId === x.id);
           const cov = typeCoverage(qs.map(asHidden)).filter((t) => t.status === "covered" || t.status === "not_relevant").length;
           return <tr key={x.id}>
@@ -439,7 +488,26 @@ export async function SopBriefs({ searchParams }: { searchParams: SP }) {
           </tr>;
         })}
       </Table></Card>}
+    {waiting.length > 0 && <details className="mt-5 rounded-xl border border-slate-200 bg-white p-4"><summary className="cursor-pointer text-sm font-semibold">Frozen after a change ({waiting.length})</summary>
+      <ul className="mt-3 space-y-1 text-sm">{waiting.map((x) => <li key={x.id} className="flex flex-wrap justify-between gap-2"><Link href={`/seo/briefs${q(c, { page: x.id, tab })}`} className="link break-all">{short(x.url)}</Link><span className="text-xs text-slate-500">changed {niceDay(frozen(x)!.changedOn)} · leave until {niceDay(frozen(x)!.freezeUntil)}</span></li>)}</ul></details>}
   </>;
+}
+
+/** One page's change, in order: numbers before, what is at stake, preview, publish, freeze, compare. */
+async function SafeChange({ c, p, w, drafts }: { c: Client; p: SeoPage; w: Workbook; drafts: Workbook["changes"] }) {
+  const last = w.releases.find((r) => r.key === pageKeyOf(p.url!) && (r.result || !r.endedAt)), open = last && !last.result ? last : null, done = last?.result as ReleaseResult | null | undefined;
+  const win = releaseWindows(open?.changedOn ?? today()).before;
+  const [base, risk] = await Promise.all([open ? open.baseline as PageNumbers | null : pageNumbers(c.id, p.url!, win), riskFor(c.id, p.url!)]);
+  const waiting = drafts.filter((d) => d.status === "draft").length;
+  const rows: [string, React.ReactNode][] = [
+    ["Before", base ? `${num(base.clicks)} clicks, ${num(base.impressions)} impressions${base.impressions ? `, average position ${base.position.toFixed(1)}` : ""} (${niceDay(base.start)} to ${niceDay(base.end)}). ${open ? "Saved." : "Saved when the change goes live."}` : "Not enough Search Console data stored for these four weeks."],
+    ["At stake", risk.level === "loses" ? <>{num(risk.clicks)} clicks in 90 days{risk.searches.length ? <> and these rankings: {risk.searches.slice(0, 5).map((s) => `${s.query} (${s.position.toFixed(1)})`).join(", ")}{risk.searches.length > 5 ? ` and ${risk.searches.length - 5} more` : ""}. Keep these words in the title, H1 and text.</> : "."}</> : risk.level === "none" ? "Nothing: no clicks and no top-20 rankings in 90 days." : risk.text],
+    ["Preview", waiting ? `${waiting} draft${waiting === 1 ? "" : "s"} below, now and new side by side.` : "No drafts waiting."],
+    ["Publish", <Link key="a" href={`/inbox?tab=website&client=${c.id}`} className="link">Approve in Approvals</Link>],
+    ["Freeze", open && isFrozen(open, today()) ? `Until ${niceDay(open.freezeUntil)}.` : `${FREEZE_DAYS / 7} weeks from the day it goes live.`],
+    ["Compare", done ? <><Badge tone={VERDICT_BADGE[done.verdict][0]}>{VERDICT_BADGE[done.verdict][1]}</Badge> Change of {niceDay(last!.changedOn)}: {num((last!.baseline as PageNumbers).clicks)} → {num(done.after.clicks)} clicks</> : open ? `From ${niceDay(releaseWindows(open.changedOn).readyOn)}, the same four weeks before and after.` : "Four weeks after it goes live."],
+  ];
+  return <Card title="Safe change" className="lg:col-span-2"><dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[6rem_1fr]">{rows.map(([k, v]) => <div key={k} className="contents"><dt className="font-medium text-slate-900">{k}</dt><dd className="text-slate-600">{v}</dd></div>)}</dl></Card>;
 }
 
 function PageDetail({ c, w, states, p, tab, sp }: { c: Client; w: Workbook; states: StepState[]; p: SeoPage; tab: string; sp: Sp }) {
@@ -448,6 +516,7 @@ function PageDetail({ c, w, states, p, tab, sp }: { c: Client; w: Workbook; stat
   const qs = w.queries.filter((x) => x.pageId === p.id), cov = typeCoverage(qs.map(asHidden));
   const facts = w.facts.filter((f) => (f.pageId === p.id || !f.pageId) && (f.status === "open" || f.status === "asked"));
   const drafts = w.changes.filter((ch) => ch.sourceId === p.id);
+  const fz = frozenOf(w)(p);
   const act = (action: (fd: FormData) => Promise<void>, label: string, pending: string, primary = false) => <form action={action}><Hidden c={c} back={back} /><input type="hidden" name="pageId" value={p.id} /><SubmitButton className={primary ? "btn-primary btn-sm" : "btn btn-sm"} pendingText={pending}>{label}</SubmitButton></form>;
   return <>
     <PageHeader title={p.primaryKeyword ?? short(p.url)} description={<>{c.name} · {p.url ? <a href={p.url} target="_blank" rel="noreferrer" className="link">{p.url}</a> : "New page (write it from the brief, then add its URL in the Keyword Review)"} · {PAGE_TYPE_LABEL[p.pageType as PageType]} · {SOP_INTENT_LABEL[p.intent as SopIntent]} · <Badge tone={reviewVerdict(p.action as PageAction).tone}>{ACTION_LABEL[p.action as PageAction]}</Badge></>}
@@ -458,7 +527,8 @@ function PageDetail({ c, w, states, p, tab, sp }: { c: Client; w: Workbook; stat
       {p.url && act(A.readPage, "Read the live page", "Reading…", !a.readAt)}
       {act(A.writeBrief, "Write the brief", "Writing…", !!a.readAt && !b.writtenAt)}
       {act(A.collectQueries, "Collect questions (free sources)", "Collecting…")}
-      {p.url && act(A.proposeOnPage, "Draft title, meta & H1", "Drafting…")}
+      {p.url && !fz && act(A.proposeOnPage, "Draft title, meta & H1", "Drafting…")}
+      {fz && <Badge tone="blue">Frozen until {niceDay(fz.freezeUntil)}: changed {niceDay(fz.changedOn)}</Badge>}
       {p.url && act(A.proposeSchema, "Draft schema", "Drafting…")}
       {drafts.length > 0 && <Link href={`/inbox?tab=website&client=${c.id}`} className="btn btn-sm">{drafts.filter((d) => d.status === "draft").length} drafts waiting approval →</Link>}
     </div>
@@ -518,8 +588,9 @@ function PageDetail({ c, w, states, p, tab, sp }: { c: Client; w: Workbook; stat
     </div>}
 
     {tab === "onpage" && <div className="grid gap-5 lg:grid-cols-2">
+      {p.url && <SafeChange c={c} p={p} w={w} drafts={drafts} />}
       <Card title="Step 8: on-page checks">{<Checks list={a.onpage} />}</Card>
-      <Card title="Current → Proposed">{drafts.length ? <ul className="space-y-3 text-sm">{drafts.map((d) => <li key={d.id}><Badge tone={d.status === "draft" ? "amber" : ["live", "verified"].includes(d.status) ? "green" : "gray"}>{d.status}</Badge> <span className="text-xs text-slate-500">{short(d.url)}</span></li>)}</ul> : <p className="text-sm text-slate-500">No drafts yet. “Draft title, meta & H1” writes them from the live page; they wait in Approvals → Website with before → after.</p>}
+      <Card title="Current → Proposed">{drafts.length ? <ul className="space-y-3 text-sm">{drafts.map((d) => <li key={d.id}><Badge tone={d.status === "draft" ? "amber" : ["live", "verified"].includes(d.status) ? "green" : "gray"}>{d.status}</Badge> <span className="text-xs text-slate-500">{FIELDS[d.field].label}</span><span className="block text-xs text-slate-500">Now: {d.field === "schema" ? (d.before ? "earlier schema" : "—") : d.before.slice(0, 200) || "—"}</span><span className="block text-xs text-slate-900">New: {d.field === "schema" ? "new schema" : d.after.slice(0, 200)}</span></li>)}</ul> : <p className="text-sm text-slate-500">No drafts yet. “Draft title, meta & H1” writes them from the live page; they wait in Approvals → Website with before → after.</p>}
         <Link href={`/inbox?tab=website&client=${c.id}`} className="link mt-3 inline-block text-sm">Approvals →</Link></Card>
     </div>}
   </>;

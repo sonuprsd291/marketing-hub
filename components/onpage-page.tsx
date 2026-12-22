@@ -80,6 +80,7 @@ export async function OnpageChanges({ searchParams }: { searchParams: SP }) {
                 <Field label="New value" hint="For a redirect: the page to send visitors to. For indexing: index or noindex."><textarea name="after" required rows={2} className="input" /></Field>
                 <Field label="Image address (alt text only)"><input name="src" className="input" /></Field>
                 <Field label="Reason"><input name="reason" className="input" /></Field>
+                <label className="flex items-start gap-2 text-xs text-gray-600"><input type="checkbox" name="acceptRisk" value="1" className="mt-0.5" />Redirects only: save it even if the old page loses clicks or rankings. Leave empty to check first.</label>
                 <SubmitButton className="btn btn-sm btn-primary" pendingText="Saving…">Save for approval</SubmitButton>
               </form>
             </details>

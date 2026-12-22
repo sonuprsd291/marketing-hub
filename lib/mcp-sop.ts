@@ -9,6 +9,8 @@ import { normKw, googleSearchUrl, VERDICT_LABEL, SERP_SHOWS_LABEL, EXCLUDE_REASO
 import { typeCoverage, passed } from "./seo-sop-content";
 import { ASSISTANT_LABEL } from "./seo-sop-site";
 import { asHidden } from "./seo-sop";
+import { frozenPages, logOutsideChange } from "./seo-safe";
+import { pageKeyOf } from "./seo-safe-rules";
 
 /*
  * The SEO steps (agency SOP) through the Claude connector. Read tools show the workbook; write tools only record
@@ -23,7 +25,7 @@ export async function keywordReview(c: Client, a: { pending?: boolean; limit?: n
   const w = await workbook(c.id);
   const states = stepStates(await sopFacts(c, w), w.wf.ticks as Ticks), cur = currentStep(states);
   const ctx = verdictContext(c, w.services);
-  const limit = Math.min(a.limit ?? 100, 500);
+  const limit = Math.min(a.limit ?? 100, 500), frozen = await frozenPages(c.id);
   return {
     client: c.name,
     steps: states.map((s) => ({ step: s.step.n, title: s.step.title, done: `${s.done}/${s.total}`, open: s.items.filter((i) => !i.done).map((i) => i.label) })),
@@ -37,8 +39,9 @@ export async function keywordReview(c: Client, a: { pending?: boolean; limit?: n
     } : {}),
     review: w.pages.slice(0, limit).map((p) => {
       const ks = w.keywords.filter((k) => k.pageId === p.id);
-      return { id: p.id, pillar: p.pillar, page: pageLabel(p), primary: p.primaryKeyword, intent: p.intent, supporting: ks.filter((k) => k.keyword !== p.primaryKeyword).map((k) => k.keyword), volume: ks.reduce((s, k) => s + (k.searches ?? 0), 0), action: p.action, note: p.note, status: p.status };
+      return { id: p.id, pillar: p.pillar, page: pageLabel(p), primary: p.primaryKeyword, intent: p.intent, supporting: ks.filter((k) => k.keyword !== p.primaryKeyword).map((k) => k.keyword), volume: ks.reduce((s, k) => s + (k.searches ?? 0), 0), action: p.action, note: p.note, status: p.status, ...(p.url && frozen.has(pageKeyOf(p.url)) ? { frozenUntil: frozen.get(pageKeyOf(p.url))!.freezeUntil } : {}) };
     }),
+    rules: ["Leave pages with frozenUntil alone until that date: they changed recently and their result can't be read yet.", "Never redirect a page that has clicks or a top-20 ranking: keep it and link it to the main page."],
   };
 }
 
@@ -146,9 +149,18 @@ export async function pullKeywordsTool(w: Who, a: { client: string; sources?: (t
 export async function buildReviewTool(w: Who, a: { client: string }) {
   await allowChange(w, "drafts", "edit_content");
   const c = await resolveClient(a.client);
-  let r: { created: number; joined: number };
+  let r: { created: number; joined: number; gaps: number };
   try { r = await buildMap(c); } catch (e) { throw new ToolError(msg(e)); }
-  return { client: c.name, pagesCreated: r.created, keywordsJoinedToPages: r.joined, review: (await keywordReview(c, { limit: 50 })).review };
+  return { client: c.name, existingPagesMatched: r.created - r.gaps, newPagesSuggested: r.gaps, keywordsJoinedToPages: r.joined, review: (await keywordReview(c, { limit: 50 })).review };
+}
+
+/** Page changes made outside the Hub: numbers from before saved, pages frozen for four weeks, then compared. */
+export async function logChangeTool(w: Who, a: { client: string; pages: string[]; date: string; reason: string }) {
+  await allowChange(w, "drafts", "edit_content");
+  const c = await resolveClient(a.client);
+  let r: Awaited<ReturnType<typeof logOutsideChange>>;
+  try { r = await logOutsideChange(c, { urls: a.pages, changedOn: a.date, reason: a.reason, by: w.name }); } catch (e) { throw new ToolError(msg(e)); }
+  return { client: c.name, logged: r.logged.map((x) => ({ page: x.url, changedOn: x.changedOn, frozenUntil: x.freezeUntil, baselineSaved: Boolean(x.baseline) })), alreadyOnRecord: r.already };
 }
 
 /** Steps 4–5 for one page: read the live page, write the brief, collect the buyer questions. */

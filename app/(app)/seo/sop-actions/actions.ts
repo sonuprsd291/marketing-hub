@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { db, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import * as sop from "@/lib/seo-sop";
+import { endFreeze as endPageFreeze, logOutsideChange } from "@/lib/seo-safe";
 import { SOP_STEPS } from "@/lib/seo-sop-steps";
 import { EXCLUDE_REASON_LABEL, PRIORITY_LABEL, SERP_SHOWS_LABEL, VERDICT_LABEL, ACTION_LABEL, PAGE_STATUS_LABEL, PAGE_TYPE_LABEL, SOP_INTENT_LABEL, type ExcludeReason, type Priority, type SerpShows, type Verdict, type PageAction, type PageStatus, type PageType, type SopIntent } from "@/lib/seo-sop-keywords";
 import { PLACEMENT_LABEL, QUERY_TYPE_LABEL, type Placement } from "@/lib/seo-sop-content";
@@ -128,7 +129,7 @@ export async function untrackExcluded(fd: FormData) {
 
 // ─── Step 3 ─────────────────────────────────────────────
 export async function buildMap(fd: FormData) {
-  await run(fd, async (c) => { const r = await sop.buildMap(c); return `Keyword Review updated: ${plural(r.created, "new page row")}, ${plural(r.joined, "keyword")} placed on pages.`; });
+  await run(fd, async (c) => { const r = await sop.buildMap(c); return `Keyword Review updated: ${plural(r.created - r.gaps, "existing page")} matched, ${plural(r.gaps, "new page")} suggested, ${plural(r.joined, "keyword")} placed on pages already in the map.`; });
 }
 export async function savePage(fd: FormData) {
   await run(fd, async (c) => {
@@ -138,9 +139,23 @@ export async function savePage(fd: FormData) {
       url: url ? new URL(url).toString() : null, note: f(fd, "note").slice(0, 600) || null, pillar: f(fd, "pillar").slice(0, 120) || null,
       action: oneOf<PageAction>(ACTION_LABEL, f(fd, "action")) ?? undefined, status: oneOf<PageStatus>(PAGE_STATUS_LABEL, f(fd, "status")) ?? undefined,
       pageType: oneOf<PageType>(PAGE_TYPE_LABEL, f(fd, "pageType")) ?? undefined, primaryKeyword: f(fd, "primaryKeyword") || undefined, mergeInto: f(fd, "mergeInto") || null,
-    });
+    }, f(fd, "acceptRisk") === "1");
     return "Page saved.";
   });
+}
+/** A “new page” row that already exists on the site. */
+export async function adoptExisting(fd: FormData) {
+  await run(fd, async (c) => await sop.adoptExistingPage(c.id, z.uuid().parse(f(fd, "id")), f(fd, "existing")) === "joined" ? "Keywords moved to the row that already has this page." : "Existing page set for this row.");
+}
+/** Logs page changes made outside the Hub: saves the numbers from before, freezes the pages for four weeks, then compares. */
+export async function logOutside(fd: FormData) {
+  await run(fd, async (c, u) => {
+    const r = await logOutsideChange(c, { urls: f(fd, "urls").split(/\s+/).filter(Boolean), changedOn: f(fd, "changedOn"), reason: f(fd, "reason"), by: u.name });
+    return `${plural(r.logged.length, "page")} logged.${r.already.length ? ` ${plural(r.already.length, "page")} already had this or a later change on record.` : ""}`;
+  });
+}
+export async function endFreeze(fd: FormData) {
+  await run(fd, async (c, u) => { await endPageFreeze(c.id, z.uuid().parse(f(fd, "id")), u.name); return "Freeze ended. This change won't be compared any more."; });
 }
 export async function addPage(fd: FormData) {
   await run(fd, async (c) => {

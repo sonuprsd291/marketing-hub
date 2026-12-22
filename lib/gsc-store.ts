@@ -4,6 +4,7 @@ import { db, clients, gscFacts, gscFactDays, gscAppearance, rankKeywords, keywor
 import { gscQuery } from "./integrations/google";
 import { pageThrough } from "./gsc-sync-math";
 import { daysAgo } from "./dates";
+import { protectMerges } from "./seo-safe";
 import { clientBrandTerms, cannibalization, intentOf, productVocab } from "./seo-insights-math";
 import {
   GSC_STORE, daysToLoad, toFacts, finish, withMissing, competingPages, appearanceName, rangeCoverage, shiftDay,
@@ -224,7 +225,7 @@ export async function competingSearches(c: Pick<Client, "id" | "name" | "website
   const rows = base.rows.map((r) => ({ query: r.query!, page: r.page!, clicks: r.clicks, impressions: r.impressions, position: r.position ?? 0 }));
   let list = competingPages(rows, o.minPageImpressions ?? 1);
   if (o.pageContains) { const p = o.pageContains.toLowerCase(); list = list.filter((x) => x.pages.some((pg) => pg.page.toLowerCase().includes(p))); }
-  const verdicts = new Map(cannibalization(rows, { brand: clientBrandTerms(c), minImpressions: 10, limit: 100000 }).map((v) => [v.query, v]));
+  const verdicts = new Map((await protectMerges(c.id, cannibalization(rows, { brand: clientBrandTerms(c), minImpressions: 10, limit: 100000 }))).map((v) => [v.query, v]));
   const total = list.length, offset = Math.max(0, o.offset ?? 0), limit = Math.min(Math.max(1, o.limit ?? 100), GSC_STORE.maxLimit);
   return {
     total, offset, limit,
