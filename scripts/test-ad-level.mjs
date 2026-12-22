@@ -112,10 +112,22 @@ test("ads still load when Meta refuses the rankings", async () => {
 test("objects are read 50 at a time and merged", async () => {
   const { api, calls } = metaWith((u) => Object.fromEntries(u.searchParams.get("ids").split(",").map((id) => [id, { id }])));
   const out = await api.metaObjects(Array.from({ length: 120 }, (_, i) => String(i)), "effective_status");
-  assert.equal(calls.length, 3); assert.equal(Object.keys(out).length, 120);
-  assert.deepEqual(await api.metaObjects([], "x"), {}); assert.equal(calls.length, 3);
+  assert.equal(calls.length, 3); assert.equal(Object.keys(out.found).length, 120); assert.equal(out.problem, null);
+  assert.deepEqual(await api.metaObjects([], "x"), { found: {}, problem: null }); assert.equal(calls.length, 3);
 });
 
+test("one refused ad does not cost the others their picture", async () => {
+  const { api } = metaWith((u) => { const ids = u.searchParams.get("ids").split(","); if (ids.includes("7")) throw new Error("[meta] 400: No permission EAAabc123"); return Object.fromEntries(ids.map((id) => [id, { id }])); });
+  const out = await api.metaObjects(Array.from({ length: 40 }, (_, i) => String(i)), "a", "b");
+  assert.equal(Object.keys(out.found).length, 39); assert.equal(out.found["7"], undefined);
+  assert.equal(out.problem, "No permission [hidden]");
+});
+test("a refused field falls back to simpler fields, and a full refusal stops early", async () => {
+  const a = metaWith((u) => { if (u.searchParams.get("fields") !== "simple") throw new Error("no"); return { 1: {}, 2: {} }; });
+  assert.deepEqual(Object.keys((await a.api.metaObjects(["1", "2"], "full", "simple")).found), ["1", "2"]); assert.equal(a.calls.length, 2);
+  const b = metaWith(() => { throw new Error("no"); });
+  assert.deepEqual((await b.api.metaObjects(Array.from({ length: 50 }, (_, i) => String(i)), "a", "b")).found, {}); assert.ok(b.calls.length <= 30, String(b.calls.length));
+});
 test("the team's standards replace the published ones: client first, then agency", () => {
   const cpm = (a, c) => { const m = metricsFor("INR", a, c).find((x) => x.key === "cpm"); return [m.good, m.weak, m.custom]; };
   const agency = { cpm: { good: 90, weak: 180 } }, own = { cpm: { good: 60, weak: 120 } };

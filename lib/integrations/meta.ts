@@ -237,11 +237,27 @@ export async function metaLevelInsights(adAccountId: string, level: "account" | 
   });
 }
 
-/** Reads several objects by id (Meta allows 50 per request). */
-export async function metaObjects<T>(ids: string[], fields: string): Promise<Record<string, T>> {
-  const chunks: string[][] = [];
-  for (let i = 0; i < ids.length; i += 50) chunks.push(ids.slice(i, i + 50));
-  return Object.assign({}, ...(await Promise.all(chunks.map((c) => mget<Record<string, T>>("", { ids: c.join(","), fields })))));
+/**
+ * Reads several objects by id (Meta allows 50 per request). Meta refuses a whole request over one field or one object it won't share,
+ * so each group tries simpler `fields` in turn, then splits in half to isolate the problem. `problem` is Meta's reason when something was left out.
+ */
+export async function metaObjects<T>(ids: string[], ...fields: string[]): Promise<{ found: Record<string, T>; problem: string | null }> {
+  const found: Record<string, T> = {};
+  let problem: string | null = null, spare = 24;
+  const read = async (group: string[]): Promise<void> => {
+    for (const f of fields) {
+      try { Object.assign(found, await mget<Record<string, T>>("", { ids: group.join(","), fields: f })); return; }
+      catch (e) { problem ??= (e instanceof Error ? e.message : "Unknown error").replace(/^\[meta\] \d+: /, "").replace(/EAA\w+/g, "[hidden]").slice(0, 200); }
+      if (--spare <= 0) return;
+    }
+    if (group.length < 2) return;
+    const half = Math.ceil(group.length / 2);
+    await read(group.slice(0, half)); await read(group.slice(half));
+  };
+  const groups: string[][] = [];
+  for (let i = 0; i < ids.length; i += 50) groups.push(ids.slice(i, i + 50));
+  await Promise.all(groups.map(read));
+  return { found, problem };
 }
 
 /** Raw Graph calls for the paid write actions (lib/ad-actions.ts). Every change there is logged and can be undone. */

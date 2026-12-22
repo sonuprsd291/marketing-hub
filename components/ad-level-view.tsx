@@ -34,6 +34,7 @@ export function AdLevelView({ data, currency, ecommerce, copyHref, standardsHref
   const { account, campaigns, adsets, ads, warning } = data;
   const [view, setView] = useState<View>("campaigns");
   const [campaign, setCampaign] = useState("");
+  const [adset, setAdset] = useState("");
   const [group, setGroup] = useState<MetricGroup | "all">("all");
   const [sort, setSort] = useState("spend");
   const [shown, setShown] = useState(PAGE);
@@ -42,13 +43,17 @@ export function AdLevelView({ data, currency, ecommerce, copyHref, standardsHref
   const verdicts = useMemo(() => new Map([...judgeRows(adsets, ecommerce), ...judgeRows(ads, ecommerce)]), [adsets, ads, ecommerce]);
   const byId = useMemo(() => new Map(campaigns.map((c) => [c.id, c])), [campaigns]);
   const picked = byId.get(campaign) ?? null;
-  const total = picked ?? account;
+  /** The ad set filter only applies where it is shown. */
+  const bySet = view === "ads" || view === "creatives", pickedSet = bySet ? adsets.find((s) => s.id === adset) ?? null : null;
+  const total = pickedSet ?? picked ?? account;
   const spendAlways = (m: Metric) => m.key === "spend" || (group === "all" ? groups.includes(m.group) : m.group === group);
   const cols = all.filter(spendAlways);
   const ranks = view === "ads" && (group === "all" || group === "delivery");
   const inCampaign = (r: LevelRow) => !campaign || r.campaignId === campaign;
-  const rows: LevelRow[] = view === "creatives" ? [] : sortByMetric<LevelRow>({ campaigns, adsets, ads }[view], sort).filter(inCampaign);
-  const creatives: CreativeRow[] = view === "creatives" ? sortByMetric(byCreative(ads.filter(inCampaign)), sort) : [];
+  const inFilter = (r: LevelRow) => inCampaign(r) && (!pickedSet || r.adsetId === pickedSet.id);
+  const setOptions = sortByMetric(campaigns, "spend").filter(inCampaign).map((c) => ({ ...c, sets: sortByMetric(adsets.filter((s) => s.campaignId === c.id), "spend") })).filter((c) => c.sets.length);
+  const rows: LevelRow[] = view === "creatives" ? [] : sortByMetric<LevelRow>({ campaigns, adsets, ads }[view], sort).filter(inFilter);
+  const creatives: CreativeRow[] = view === "creatives" ? sortByMetric(byCreative(ads.filter(inFilter)), sort) : [];
   const count = view === "creatives" ? creatives.length : rows.length;
 
   const show = (m: Metric, v: number | null) => v === null ? "—" : m.fmt === "money" ? money(v, currency) : m.fmt === "pct" ? pct(v, v >= 10 ? 0 : 2) : m.fmt === "x" ? `${v.toFixed(2)}x` : m.fmt === "sec" ? `${v.toFixed(1)}s` : m.fmt === "dec" ? v.toFixed(1) : num(v);
@@ -64,10 +69,14 @@ export function AdLevelView({ data, currency, ecommerce, copyHref, standardsHref
         <div className="flex flex-wrap gap-1" role="group" aria-label="Show">
           {VIEWS.map(([k, label]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => { setView(k); setShown(PAGE); }} className={chip(view === k)}>{label}</button>)}
         </div>
-        <select aria-label="Campaign" value={campaign} onChange={(e) => { setCampaign(e.target.value); setShown(PAGE); }} className="input !w-auto max-w-full !py-1.5 sm:max-w-xs">
+        <select aria-label="Campaign" value={campaign} onChange={(e) => { setCampaign(e.target.value); setAdset(""); setShown(PAGE); }} className="input !w-auto max-w-full !py-1.5 sm:max-w-xs">
           <option value="">All campaigns</option>
           {sortByMetric(campaigns, "spend").map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
+        {bySet && <select aria-label="Ad set" value={adset} onChange={(e) => { setAdset(e.target.value); setShown(PAGE); }} className="input !w-auto max-w-full !py-1.5 sm:max-w-xs">
+          <option value="">All ad sets</option>
+          {setOptions.map((c) => campaign ? c.sets.map((s) => <option key={s.id} value={s.id}>{s.name}</option>) : <optgroup key={c.id} label={c.name}>{c.sets.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</optgroup>)}
+        </select>}
         <select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value)} className="input !w-auto max-w-full !py-1.5">
           {groups.map((g) => <optgroup key={g} label={GROUP_LABEL[g]}>{all.filter((m) => m.group === g).map((m) => <option key={m.key} value={m.key}>Sort: {m.label}</option>)}</optgroup>)}
         </select>
@@ -106,7 +115,7 @@ export function AdLevelView({ data, currency, ecommerce, copyHref, standardsHref
                 {ranks && RANKS.map(([k]) => <td key={k} className="text-gray-500">Above avg</td>)}
               </tr>
               {total && <tr className="font-medium">
-                <td className={FIRST}>{picked ? "Campaign total" : "Account total"}</td>
+                <td className={FIRST}>{pickedSet ? "Ad set total" : picked ? "Campaign total" : "Account total"}</td>
                 {cols.map((m) => <td key={m.key} className="whitespace-nowrap text-right tabular-nums"><Mark tone={toneOf(m, total)}>{show(m, m.value(total))}</Mark></td>)}
                 {ranks && RANKS.map(([k]) => <td key={k}>—</td>)}
               </tr>}
