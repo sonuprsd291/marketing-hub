@@ -120,8 +120,10 @@ export type VerdictContext = {
 export type KeywordFacts = { keyword: string; searches: number | null; volumeKnown: boolean; impressions: number; serpShows: SerpShows | null; intent: SopIntent };
 export type VerdictSuggestion = { verdict: Verdict; reason: ExcludeReason | null; priority: Priority | null; why: string };
 
-/** Areas the business serves include this place (a state or country covers its cities only when listed). */
-const served = (place: string, areas: string[]) => areas.some((a) => hasWord(a, place) || hasWord(place, a));
+/** The places in PLACES outside India; every other one is India or a city in it. */
+const ABROAD = new Set(["usa", "uk", "uae", "dubai", "australia", "canada", "singapore", "nepal", "bangladesh", "sri lanka", "pakistan", "china"]);
+/** Areas the business serves include this place. "India" (also "Pan-India") covers every Indian city; a state covers its cities only when they are listed. */
+const served = (place: string, areas: string[]) => areas.some((a) => hasWord(a, place) || hasWord(place, a) || (!ABROAD.has(place) && hasWord(a.replace(/-/g, " "), "india")));
 
 /**
  * SOP step 2: Keep, Exclude or Hold, with the reason. Judged by what Google shows when a person has tagged it,

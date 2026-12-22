@@ -46,6 +46,16 @@ test("excludes what the business doesn't sell, other areas, unproven claims, wit
   assert.equal(suggestVerdict(k("paper cups", { searches: 0, impressions: 0 }), ctx).reason, "no_volume");
 });
 
+test("a client who serves India keeps searches that name an Indian city", () => {
+  for (const area of ["India", "Pan-India", "All over India"]) {
+    const india = { ...ctx, areas: [area] };
+    for (const city of ["pune", "hyderabad", "bangalore", "new delhi", "india"]) assert.equal(suggestVerdict(k(`paper cups in ${city}`), india).verdict, "pending", `${city} is in ${area}`);
+    for (const place of ["nepal", "dubai", "usa", "sri lanka"]) assert.equal(suggestVerdict(k(`paper cups in ${place}`), india).reason, "location", `${place} is outside ${area}`);
+  }
+  assert.equal(suggestVerdict(k("paper cups supplier in pune", { serpShows: "service" }), { ...ctx, areas: ["India"] }).verdict, "keep");
+  assert.equal(suggestVerdict(k("paper cups in pune"), { ...ctx, areas: ["Delhi"] }).reason, "location", "a city client still drops other cities");
+});
+
 test("keeps buyer keywords once Google has been checked, with priority by intent", () => {
   const v = suggestVerdict(k("paper cups supplier", { serpShows: "service" }), ctx);
   assert.equal(v.verdict, "keep"); assert.equal(v.priority, "high");
