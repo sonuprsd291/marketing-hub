@@ -19,7 +19,7 @@ export function sitemapAlert(files: SitemapRow[], googleOn: boolean): HealthAler
   if (!bad.length) return null;
   const high = bad.filter((b) => b.level === "high");
   const lines = bad.slice(0, 4).map((b) => `${shortUrl(b.url)}: ${b.text}`).join(" ");
-  return { type: "sitemap_problems", severity: high.length ? "warning" : "info", message: `${bad.length} sitemap${bad.length === 1 ? " has" : "s have"} problems. ${lines}${bad.length > 4 ? ` And ${bad.length - 4} more (SEO → Index coverage).` : ""}` };
+  return { type: "sitemap_problems", severity: high.length ? "warning" : "info", message: `${bad.length} sitemap${bad.length === 1 ? " has" : "s have"} problems. ${lines}${bad.length > 4 ? ` And ${bad.length - 4} more (SEO → Indexing).` : ""}` };
 }
 
 // ─── Broken pages ───────────────────────────────────────

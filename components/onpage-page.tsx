@@ -1,3 +1,4 @@
+import { SEO_PAGE } from "@/lib/seo-pages";
 import { Select } from "@/components/select";
 import Link from "@/components/client-link";
 import { eq } from "drizzle-orm";
@@ -36,7 +37,7 @@ export async function OnpageChanges({ searchParams }: { searchParams: SP }) {
   const hid = client ? <input type="hidden" name="clientId" value={client.id} /> : null;
   return (
     <>
-      <PageHeader title="History & results" description={`${client ? `${client.name} · ` : ""}Every website change: what was there before, what replaced it, how it went live, whether it is verified, and its clicks about 5 weeks later compared with the rest of the site. Every live change can be rolled back.`}
+      <PageHeader title={SEO_PAGE.changes} description={`${client ? `${client.name} · ` : ""}Every website change: what was there before, what replaced it, how it went live, whether it is verified, and its clicks about 5 weeks later compared with the rest of the site. Every live change can be rolled back.`}
         actions={<Link href={`/inbox?tab=website${client ? `&client=${client.id}` : ""}`} className="btn btn-primary">To approve</Link>} />
       <Flash sp={sp} />
       <div className="mb-3 flex flex-wrap gap-2">

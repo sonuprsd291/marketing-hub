@@ -1,3 +1,4 @@
+import { SEO_PAGE } from "@/lib/seo-pages";
 import { and, desc, eq, ne } from "drizzle-orm";
 import { ChooseClient } from "@/components/choose-client";
 import Link from "@/components/client-link";
@@ -27,7 +28,7 @@ const daysSince = (d: Date | null) => (d ? Math.floor((Date.now() - d.getTime())
 export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
-  if (!client) return <><PageHeader title="Site problems" description="Google Search Console, Bing Webmaster and website health." /><ChooseClient path="/seo/technical" why="Site problems are checked one website at a time." /></>;
+  if (!client) return <><PageHeader title={SEO_PAGE.technical} description="Google Search Console, Bing Webmaster and website health." /><ChooseClient path="/seo/technical" why="Site problems are checked one website at a time." /></>;
   const [issues, conns, bingKey] = await Promise.all([
     db.select().from(seoIssues).where(and(eq(seoIssues.clientId, client.id), ne(seoIssues.status, "ignored"))).orderBy(desc(seoIssues.lastSeen)),
     getConnections(client.id), getBingKey(),
@@ -55,7 +56,7 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
   ], [issues.length > 0, issues.length > 0, issues.length > 0 && toSend === 0, issues.length > 0 && toSend === 0 && waiting === 0, issues.length > 0 && open.length === 0]);
   return (
     <>
-      <PageHeader title="Site problems" description={`${client.name} · Website crawl, Google Search Console and Bing Webmaster in one place. Scans are read-only. Fixes happen only when you press a button, or from Approvals.`}
+      <PageHeader title={SEO_PAGE.technical} description={`${client.name} · Website crawl, Google Search Console and Bing Webmaster in one place. Scans are read-only. Fixes happen only when you press a button, or from Approvals.`}
         actions={<div className="flex flex-wrap gap-2">{wordpress && <Link href={`/seo/missing-images?client=${client.id}`} className="btn">Missing images</Link>}<form action={scanTechnical}>{hid}<input type="hidden" name="scope" value="all" /><SubmitButton className="btn" pendingText="Scanning… this can take a few minutes">Scan everything</SubmitButton></form>{fixable > 0 && <form action={queueAllFixes}>{hid}<SubmitButton className="btn btn-primary" pendingText="Queuing…">Fix all {fixable} issues automatically</SubmitButton></form>}</div>} />
       <Flash sp={sp} />
       {scanAge !== null && scanAge > 7 && <div role="note" className="setup-notice"><span><strong>This scan is {scanAge} days old.</strong> Issues you fixed since then still show as open.</span><form action={scanTechnical}>{hid}<input type="hidden" name="scope" value="all" /><SubmitButton className="btn btn-sm" pendingText="Scanning…">Scan now</SubmitButton></form></div>}

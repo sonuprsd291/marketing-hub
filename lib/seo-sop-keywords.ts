@@ -42,7 +42,7 @@ export const SERP_SHOWS_LABEL: Record<SerpShows, string> = {
   brand_list: "Brand lists", news: "News", different: "A different product or meaning", mixed: "Mixed",
 };
 export type KeywordSource = "seed" | "research" | "gsc" | "autocomplete" | "ai" | "manual" | "rank" | "profile" | "upload";
-export const SOURCE_LABEL: Record<KeywordSource, string> = { seed: "Seed", research: "Keyword research", gsc: "Search Console", autocomplete: "Google autocomplete", ai: "AI", manual: "Typed", rank: "Rank tracker", profile: "Business profile", upload: "Uploaded file" };
+export const SOURCE_LABEL: Record<KeywordSource, string> = { seed: "Seed", research: "Keyword ideas", gsc: "Search Console", autocomplete: "Google autocomplete", ai: "AI", manual: "Typed", rank: "Rank tracker", profile: "Business profile", upload: "Uploaded file" };
 export type PageAction = "new" | "rewrite" | "improve" | "retarget" | "merge" | "keep";
 export const ACTION_LABEL: Record<PageAction, string> = { new: "New", rewrite: "Rewrite", improve: "Improve", retarget: "Retarget", merge: "Merge", keep: "Keep" };
 export const ACTION_HELP: Record<PageAction, string> = {

@@ -4,8 +4,9 @@ import { SOP_STEPS, stepStates, currentStep, autoCheck, stepOf } from "../lib/se
 
 const empty = { services: 0, servicesWithSegments: 0, seedGroupsPerService: [], keywords: 0, sources: 0, withData: 0, googleDue: 0, googleDone: 0, pending: 0, excludedNoReason: 0, keptNoPriority: 0, highKeywords: 0, highMapped: 0, duplicatePrimaries: 0, gaps: 0, pages: 0, pagesTracked: 0, spamPages: null, hiddenLinks: null, briefs: 0, pagesRead: 0, proposed: 0, querySourcesPerPage: [], typesCoveredPerPage: [], unansweredQueries: 0, richOk: 0, wordingHits: 0, factsBlockOk: 0, aiBlocked: null, serverHtmlOk: null, llmsHandWritten: null, orgCount: null, aiChecksThisMonth: 0, duplicateMeta: null, duplicateH1: null, broken: null, httpsOk: null, schemaErrors: null, schemaPagesChecked: 0, faqMismatch: null, submitted: 0, mappedLive: 0, mappedIndexed: 0, mapped404: 0 };
 
-test("the 10 SOP steps in order, with the health check before step 4 and the report last", () => {
-  assert.deepEqual(SOP_STEPS.map((s) => s.n), ["1", "2", "3", "✓", "4", "5", "6", "7", "8", "9", "10", "★"]);
+test("12 steps numbered once, in order, with no gaps", () => {
+  assert.deepEqual(SOP_STEPS.map((s) => s.key), ["research", "filter", "map", "health", "ai", "pages", "queries", "rich", "onpage", "schema", "indexing", "results"]);
+  assert.deepEqual(SOP_STEPS.map((s) => s.n), SOP_STEPS.map((_, i) => String(i + 1)));
   for (const s of SOP_STEPS) assert.ok(s.checklist.length > 0 && s.output && s.href, s.key);
 });
 
@@ -36,8 +37,11 @@ test("the Hub ticks what it can see; a person ticks the rest", () => {
 
 test("pages belong to their step in the menu", () => {
   assert.equal(stepOf("/seo/services"), "research");
-  assert.equal(stepOf("/seo/sheet", "check"), "filter");
-  assert.equal(stepOf("/seo/sheet"), "research");
+  assert.equal(stepOf("/seo/sheet"), "filter", "the sheet is one step, whichever list is open");
+  assert.equal(stepOf("/seo/briefs"), "pages");
+  assert.equal(stepOf("/seo/briefs", "queries"), "queries");
+  assert.equal(stepOf("/seo/briefs", "onpage"), "onpage");
+  assert.equal(stepOf("/seo/keywords"), null, "pages under More belong to no step");
   assert.equal(stepOf("/seo/review"), "map");
   assert.equal(stepOf("/seo/ai-search"), "ai");
   assert.equal(stepOf("/seo/schema"), "schema");
@@ -49,7 +53,7 @@ test("four phases cover every step once, in order", async () => {
   const { PHASES, phaseStates, nextAction, phaseOf } = await import("../lib/seo-sop-steps.ts");
   assert.deepEqual(PHASES.map((p) => p.title), ["Keywords", "Site setup", "Pages", "Go live"]);
   const all = PHASES.flatMap((p) => p.steps);
-  assert.deepEqual([...all].sort(), SOP_STEPS.map((s) => s.key).sort(), "every step in exactly one phase");
+  assert.deepEqual(all, SOP_STEPS.map((s) => s.key), "the phases list every step once, in number order");
   assert.equal(new Set(all).size, all.length);
   for (const s of SOP_STEPS) assert.ok(s.act.length > 5, `${s.key} has a button label`);
   assert.equal(phaseOf("ai").key, "site");

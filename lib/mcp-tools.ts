@@ -204,7 +204,7 @@ export async function indexCoverage(c: Client, a: { show?: IndexShow; engine?: "
   const { CRAWL, CRAWL_FILTERS, crawlVerdict, searchOverlap, urlKey } = await import("./crawl-math");
   const all = await db.select().from(indexStatus).where(eq(indexStatus.clientId, c.id)).orderBy(asc(indexStatus.url));
   const rows = all.filter((r) => r.inSitemap), watched = all.filter((r) => r.inSitemap || r.origin !== "sitemap");
-  if (!watched.length) return { client: c.name, note: "No pages checked yet (SEO → Index coverage → Read sitemap and check, or check_pages with write access)." };
+  if (!watched.length) return { client: c.name, note: "No pages checked yet (SEO → Indexing → Read sitemap and check, or check_pages with write access)." };
   const label = (r: string) => REASONS[r as Reason]?.label ?? r;
   const engine = (s: ReturnType<typeof summarize>) => ({ indexed: s.indexed, notIndexed: s.notIndexed, notCheckedYet: s.unchecked + s.errors, percentIndexed: s.percent, reasons: s.reasons.map((r) => ({ reason: label(r.reason), pages: r.count, advice: REASONS[r.reason]?.advice })) });
   const d = (x: Date | null) => x?.toISOString().slice(0, 10) ?? null;

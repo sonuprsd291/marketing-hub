@@ -121,4 +121,4 @@ export function shareSeen(impressions: number, days: number, searches: number | 
   return Math.min(100, Math.round(((impressions * 30.4) / days / searches) * 100));
 }
 
-export const VOLUME_SOURCES: Record<string, string> = { google_ads: "Google Ads", dataforseo: "DataForSEO", upload: "Uploaded file", keyword_research: "Keyword research" };
+export const VOLUME_SOURCES: Record<string, string> = { google_ads: "Google Ads", dataforseo: "DataForSEO", upload: "Uploaded file", keyword_research: "Keyword ideas" };

@@ -1,3 +1,4 @@
+import { SEO_PAGE } from "@/lib/seo-pages";
 import Link from "@/components/client-link";
 import { MoveArrow } from "./move-arrow";
 import { ChooseClient } from "@/components/choose-client";
@@ -30,7 +31,7 @@ const shortUrl = (u: string | null) => { if (!u) return "—"; try { const x = n
 export async function RankTracker({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const c = await findClient(await selectedClientId(sp));
-  if (!c) return <><PageHeader title="Rankings" description="Daily Google position for the keywords each client cares about." /><ChooseClient path="/seo/rankings" why="Keyword positions are tracked for one client at a time." /></>;
+  if (!c) return <><PageHeader title={SEO_PAGE.rankings} description="Daily Google position for the keywords each client cares about." /><ChooseClient path="/seo/rankings" why="Keyword positions are tracked for one client at a time." /></>;
   const [rows, ideas, user, cfg, paused] = await Promise.all([rankTable(c.id), suggestKeywords(c.id), requireUser(), getKeywordDataConfig(), pausedKeywords(c.id)]);
   const [vol, live, spent, history, extras] = await Promise.all([volumesFor(c.id, [...rows.map((r) => r.keyword), ...ideas.map((k) => k.keyword)]), livePositions(rows.map((r) => r.id)), spentThisMonth(), liveHistory(rows.map((r) => r.id), daysAgo(95)), rankExtras(c, rows)]);
   const ctrFrom = daysAgo(RANK_WINDOW_DAYS + 2);
@@ -102,7 +103,7 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
         </tr>;
   };
   return <>
-    <PageHeader title="Rankings" description={`${c.name} · daily Google positions for the keywords you track`}
+    <PageHeader title={SEO_PAGE.rankings} description={`${c.name} · daily Google positions for the keywords you track`}
       actions={<span className="inline-flex flex-wrap gap-2">{c.gscSiteUrl && rows.length > 0 && <form action={refreshRanks}>{id}<SubmitButton className="btn" pendingText="Updating…">↻ Update positions</SubmitButton></form>}<OpenPanel target="add-keywords" className="btn btn-primary">+ Add keywords</OpenPanel></span>} />
     <Flash sp={sp} />
     {paused.length > 0 && <details className="mb-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm"><summary className="cursor-pointer">{count(paused.length, "excluded keyword")} not tracked</summary>
