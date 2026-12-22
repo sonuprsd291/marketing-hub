@@ -198,6 +198,24 @@ export async function metaAdInsights(adAccountId: string, since: string, until: 
   return rows.map((r) => ({ id: r.ad_id ?? "", name: r.ad_name ?? r.ad_id ?? "Ad", adsetId: r.adset_id ?? "", campaign: r.campaign_name ?? "", frequency: Number(r.frequency ?? 0), ...normalize(r) }));
 }
 
+/** Results by ad set or by ad for exact dates. videoPlays = plays of 3 seconds or more. */
+export async function metaLevelInsights(adAccountId: string, level: "adset" | "ad", since: string, until: string) {
+  const rows = await mgetAll<InsightRow & { ad_id?: string; ad_name?: string; adset_id?: string; adset_name?: string; frequency?: string }>(`${actId(adAccountId)}/insights`, {
+    level, fields: `${level === "ad" ? "ad_id,ad_name," : ""}adset_id,adset_name,campaign_id,campaign_name,frequency,${FIELDS}`, time_range: JSON.stringify({ since, until }), limit: "500",
+  });
+  return rows.map((r) => {
+    const id = (level === "ad" ? r.ad_id : r.adset_id) ?? "";
+    return { id, name: (level === "ad" ? r.ad_name : r.adset_name) ?? id, campaignId: r.campaign_id ?? "", campaign: r.campaign_name ?? "", adsetId: r.adset_id ?? "", adset: r.adset_name ?? "", frequency: Number(r.frequency ?? 0), videoPlays: pick(r.actions, ["video_view"]), ...normalize(r) };
+  });
+}
+
+/** Reads several objects by id (Meta allows 50 per request). */
+export async function metaObjects<T>(ids: string[], fields: string): Promise<Record<string, T>> {
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += 50) chunks.push(ids.slice(i, i + 50));
+  return Object.assign({}, ...(await Promise.all(chunks.map((c) => mget<Record<string, T>>("", { ids: c.join(","), fields })))));
+}
+
 /** Raw Graph calls for the paid write actions (lib/ad-actions.ts). Every change there is logged and can be undone. */
 export const metaGet = <T,>(path: string, params: Record<string, string> = {}) => mget<T>(path, params);
 export const metaPost = async <T,>(path: string, params: Record<string, string>) => mpost<T>(path, params, await metaToken());

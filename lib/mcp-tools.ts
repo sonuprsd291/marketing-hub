@@ -259,6 +259,25 @@ export async function campaigns(c: Client, platform?: string) {
   return { client: c.name, currency: c.currency || "INR", note: "Campaign totals from the latest sync window.", campaigns: rows.map((x) => ({ platform: x.platform, name: x.name, status: x.status, spend: r2(x.spend), impressions: x.impressions, clicks: x.clicks, leads: x.leads, costPerLead: x.leads ? r2(x.spend / x.leads) : null, purchases: x.purchases, purchaseRevenue: r2(x.purchaseRevenue), roas: x.spend ? r2(x.purchaseRevenue / x.spend) : null, syncedAt: x.syncedAt })) };
 }
 
+/** Meta ad sets, ads and creatives for a date range, read live, judged against their own campaign. */
+export async function metaAds(c: Client, a: { days?: number; start?: string; end?: string; campaign?: string }) {
+  const off = await planNote(c, "paid");
+  if (off) return { client: c.name, inPlan: false, note: off };
+  if (!c.metaAdAccountId) throw new ToolError(`${c.name} has no Meta ad account connected.`);
+  const r = range(a), ecommerce = c.businessType === "ecommerce";
+  const [{ metaAdLevel }, M] = await Promise.all([import("./ad-level"), import("./ad-level-math")]);
+  const d = await metaAdLevel(c, { start: r.start, end: r.end });
+  if (d.error) throw new ToolError(d.error);
+  const keep = <T extends { campaign: string }>(rows: T[]) => (a.campaign ? rows.filter((x) => x.campaign.toLowerCase().includes(a.campaign!.toLowerCase())) : rows);
+  const nums = (x: import("./ad-level-math").AdMetrics & { videoPlays: number }) => { const cost = M.costPer(x, ecommerce), hook = M.hookRate(x); return { spend: r2(x.spend), results: M.resultsOf(x, ecommerce), costPerResult: cost === null ? null : r2(cost), ctrPct: r2(M.ctrOf(x)), ...(ecommerce ? { roas: x.spend ? r2(x.revenue / x.spend) : null } : {}), videoHookPct: hook === null ? null : r2(hook) }; };
+  const level = (rows: import("./ad-level-math").LevelRow[]) => { const v = M.judgeRows(rows, ecommerce); return M.sortAds(keep(rows), "spend", ecommerce).slice(0, 50).map((x) => { const judged = v.get(x.id); return { name: x.name, campaign: x.campaign, adSet: x.adset, status: x.status, ...nums(x), frequency: r2(x.frequency), verdict: judged ? M.VERDICT_LABEL[judged] : null }; }); };
+  return {
+    client: c.name, currency: c.currency || "INR", period: { start: r.start, end: r.end }, resultType: ecommerce ? "purchases" : "leads",
+    note: `Verdicts compare each row with its own campaign's cost per result; null means too little data. Top 50 by spend per list.${d.warning ? ` ${d.warning}` : ""}`,
+    adSets: level(d.adsets), ads: level(d.ads), creatives: M.byCreative(keep(d.ads)).slice(0, 30).map((x) => ({ name: x.name, format: x.format, usedInAds: x.ads, ...nums(x) })),
+  };
+}
+
 /** Which of the client's own posts, formats, days and times beat its usual result. */
 export async function socialResults(c: Client) {
   const off = await planNote(c, "social");

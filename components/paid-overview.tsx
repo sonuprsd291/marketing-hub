@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { MetaAdLevel } from "@/components/meta-ad-level";
 import { campaignsForRange } from "@/lib/range-details";
 import { DateToolbar } from "@/components/date-toolbar";
 import { DataCoverage } from "@/components/data-coverage";
@@ -139,6 +141,7 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
             {campaignDetail.errors.map(error=><p key={error} role="status" className="px-5 py-3 text-xs text-amber-700">{error}</p>)}
             {campaigns.length ? <CampaignTable rows={campaigns} currency={client.currency} ecommerce={ecommerce} /> : <p className="p-5 text-sm text-gray-500">No campaign data yet — sync this client.</p>}
           </Card>
+          {platform === "meta" && <Suspense key={`${client.id}:${current.start}:${current.end}`} fallback={<Card title="Ad sets and ads" className="mt-6"><p role="status" className="text-sm text-gray-500">Loading ad sets and ads from Meta…</p></Card>}><MetaAdLevel client={client} range={current} /></Suspense>}
         </>
       )}
     </>
