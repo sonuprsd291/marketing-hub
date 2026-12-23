@@ -9,11 +9,11 @@ import { db, rankKeywords, seoHiddenQueries, seoKeywords, seoMaps, seoMapVersion
 import { aiJson } from "./ai";
 import { aiReady } from "./keyword-research";
 import { listServices } from "./seo-sop";
-import { frozenPages, redirectRisks, siteIndex } from "./seo-safe";
+import { frozenPages, pageFacts, redirectRisks, siteIndex } from "./seo-safe";
 import { pageKeyOf } from "./seo-safe-rules";
 import { groupSearches, makeReader, cleanSynonyms, size, SYNONYM_SYSTEM, type GroupContext } from "./seo-group-rules";
 import { planMap, tooManyNew, type MapKeyword, type SiteRow } from "./seo-map-rules";
-import { applyEdit, byPage, diffStates, emptyState, needsSave, pageName, playPatch, reconcile, rowOrder, saveSet, type Edit, type Env, type MapPage, type MapState, type SaveSet, type SitePageRow, type Step } from "./seo-map-edit";
+import { applyEdit, byPage, diffStates, emptyState, needsSave, notBuilt, pageName, playPatch, reconcile, rowOrder, saveSet, type Edit, type Env, type MapPage, type MapState, type SaveSet, type SitePageRow, type Step } from "./seo-map-edit";
 import { SOP_INTENT_LABEL, splitList, type PageAction, type PageStatus, type PageType, type Priority, type SopIntent } from "./seo-sop-keywords";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -27,6 +27,7 @@ const rowOf = (p: SeoPage): MapPage => {
   const brief = p.brief as { manualAction?: boolean; writtenAt?: string };
   return { id: p.id, name: p.title, url: p.url, main: p.primaryKeyword, pillar: p.pillar, cluster: p.cluster, serviceId: p.serviceId, type: p.pageType as PageType, intent: p.intent as SopIntent, action: p.action as PageAction, status: p.status as PageStatus, priority: p.priority as Priority | null, mergeInto: p.mergeInto, note: p.note, why: p.why, approved: !!p.approvedAt,
     // Work that has started counts as a person's decision too.
+    named: p.named,
     locked: p.locked || !!brief.manualAction || !!brief.writtenAt || p.status !== "todo" };
 };
 async function readLive(tx: Tx | typeof db, clientId: string): Promise<MapState> {
@@ -35,7 +36,7 @@ async function readLive(tx: Tx | typeof db, clientId: string): Promise<MapState>
 }
 async function readDraft(tx: Tx | typeof db, clientId: string, lock = false) {
   const live = await readLive(tx, clientId), q = tx.select().from(seoMaps).where(eq(seoMaps.clientId, clientId)), [row] = lock ? await q.for("update") : await q;
-  const state = row ? reconcile(row.base as unknown as MapState, live, row.state as unknown as MapState) : live;
+  const state = row ? reconcile(row.base as unknown as MapState, live, { ...emptyState(), ...(row.state as unknown as MapState) }) : live;
   return { live, state, history: (row?.history ?? []) as Step[], pos: row?.pos ?? 0, rev: row?.rev ?? 0, synonyms: row?.synonyms ?? { asked: [], sets: [] } };
 }
 type Draft = Awaited<ReturnType<typeof readDraft>>;
@@ -48,11 +49,13 @@ const locked = <T>(clientId: string, work: (tx: Tx) => Promise<T>) => db.transac
 const addStep = (d: Draft, step: Step) => { d.history = [...d.history.slice(0, d.pos), step].slice(-HISTORY); d.pos = d.history.length; d.rev++; };
 
 /** Live pages of the site plus rows whose address the sitemap no longer lists. */
-async function sitePages(c: Client, state: MapState, read = false): Promise<SiteRow[]> {
-  const index = await siteIndex(c, read), out = new Map<string, SiteRow>();
+async function sitePages(c: Client, state: MapState, read = false): Promise<{ all: SiteRow[]; live: Set<string>; gone: Set<string> }> {
+  const [index, facts] = await Promise.all([siteIndex(c, read), pageFacts(c.id)]), out = new Map<string, SiteRow>(), gone = new Set(facts.broken);
+  for (const [k, http] of facts.read) if (http === 404 || http === 410) gone.add(k);
   for (const { page } of index.pages) out.set(pageKeyOf(page.url), { id: idFor(c.id, `url:${pageKeyOf(page.url)}`), url: page.url, title: page.title ?? null, h1: page.h1 ?? null });
-  for (const p of Object.values(state.pages)) if (p.url && !out.has(pageKeyOf(p.url))) out.set(pageKeyOf(p.url), { id: idFor(c.id, `url:${pageKeyOf(p.url)}`), url: p.url, title: p.name, h1: null });
-  return [...out.values()];
+  const live = new Set(out.keys()); for (const [k, http] of facts.read) if (http === 200 && !gone.has(k)) live.add(k);
+  for (const p of Object.values(state.pages)) if (p.url && !out.has(pageKeyOf(p.url))) out.set(pageKeyOf(p.url), { id: idFor(c.id, `url:${pageKeyOf(p.url)}`), url: p.url, title: p.named ? p.name : null, h1: p.main, built: !notBuilt(p, live, gone) });
+  return { all: [...out.values()], live, gone: new Set([...gone].filter((k) => !live.has(k))) };
 }
 async function keywordRows(clientId: string): Promise<MapKeyword[]> {
   const [rows, tracked] = await Promise.all([
@@ -62,7 +65,7 @@ async function keywordRows(clientId: string): Promise<MapKeyword[]> {
   const target = new Map(tracked.map((t) => [t.keyword, t.target]));
   return rows.map((r) => ({ ...r, target: target.get(r.keyword) ?? null }));
 }
-const envOf = (site: SiteRow[], kws: MapKeyword[]): Env => { const sizes = new Map(kws.map((k) => [k.keyword, size(k)])); return { site: new Map(site.map((s) => [s.id, { id: s.id, url: s.url, title: s.title }])), size: (k) => sizes.get(k) ?? 0 }; };
+const envOf = ({ all: site, live }: { all: SiteRow[]; live: Set<string> }, kws: MapKeyword[]): Env => { const sizes = new Map(kws.map((k) => [k.keyword, size(k)])); return { site: new Map(site.map((s) => [s.id, { id: s.id, url: s.url, title: s.title }])), size: (k) => sizes.get(k) ?? 0, ...(live.size ? { live } : {}) }; };
 export function groupContext(c: Client, services: { id: string; name: string; areas: string[] }[], vocabulary: string[], synonyms: string[][]): GroupContext {
   let host = ""; try { host = new URL(c.website ?? "").hostname.replace(/^www\./, "").split(".")[0]; } catch {}
   return { brand: [c.name, host], areas: [...new Set([...services.flatMap((s) => s.areas), ...splitList(c.businessProfile?.markets)])], services, vocabulary, synonyms };
@@ -73,9 +76,9 @@ export type MapView = Awaited<ReturnType<typeof loadMap>>;
 /** Everything the screen needs. Reading never writes. */
 export async function loadMap(c: Client) {
   const [d, kws, services, frozen, versions] = await Promise.all([readDraft(db, c.id), keywordRows(c.id), listServices(c.id), frozenPages(c.id), listVersions(c.id)]);
-  const site = await sitePages(c, d.state), rowKeys = new Set(Object.values(d.state.pages).filter((p) => p.url).map((p) => pageKeyOf(p.url!)));
+  const { all: site, live, gone } = await sitePages(c, d.state), rowKeys = new Set(Object.values(d.state.pages).filter((p) => p.url).map((p) => pageKeyOf(p.url!)));
   return { website: c.website, state: d.state, live: d.live, ...tags(d), history: d.history.slice(0, d.pos).slice(-30).reverse().map(({ label, by, at }) => ({ label, by, at })),
-    site: site.filter((s) => !rowKeys.has(pageKeyOf(s.url))).map(({ id, url, title }): SitePageRow => ({ id, url, title })), siteTitles: Object.fromEntries(site.filter((s) => s.title && rowKeys.has(pageKeyOf(s.url))).map((s) => [pageKeyOf(s.url), s.title!])), livePages: site.length,
+    site: site.filter((s) => !rowKeys.has(pageKeyOf(s.url))).map(({ id, url, title }): SitePageRow => ({ id, url, title })), siteTitles: Object.fromEntries(site.filter((s) => s.title && live.has(pageKeyOf(s.url)) && rowKeys.has(pageKeyOf(s.url))).map((s) => [pageKeyOf(s.url), s.title!])), livePages: live.size, builtKeys: [...live], goneKeys: [...gone],
     keywords: kws.map((k) => ({ k: k.keyword, s: k.volumeKnown ? k.searches : null, i: k.impressions, n: k.intent })), context: groupContext(c, services.map((s) => ({ id: s.id, name: s.name, areas: s.areas })), [], d.synonyms.sets),
     frozen: Object.fromEntries([...frozen].map(([k, r]) => [k, r.freezeUntil])), versions };
 }
@@ -119,7 +122,7 @@ export async function refreshSynonyms(c: Client, keywords: MapKeyword[]) {
 export async function suggestMap(c: Client, by: string) {
   const [kws, services, first] = await Promise.all([keywordRows(c.id), listServices(c.id), readDraft(db, c.id)]);
   if (!kws.length) throw new Error("Keep some keywords first (step 2), then group them.");
-  const site = await sitePages(c, first.state, true);
+  const found = await sitePages(c, first.state, true), site = found.all;
   if (c.website && !site.length) throw new Error("The Hub could not read any page of this website, so it can't tell new pages from existing ones. Check the sitemap in Indexing, then try again.");
   const svc = services.map((s) => ({ id: s.id, name: s.name, areas: s.areas })), vocabulary = [...site.flatMap((s) => [s.title ?? "", s.h1 ?? ""]), ...kws.map((k) => k.keyword)], ctx = groupContext(c, svc, vocabulary, []);
   const synonyms = await learnSynonyms(c, services, kws, ctx, first.synonyms), reader = makeReader({ ...ctx, synonyms: synonyms.sets });
@@ -129,16 +132,17 @@ export async function suggestMap(c: Client, by: string) {
     const plan = planMap({ keywords: kws, site: hidden, services: services.map((s) => ({ id: s.id, name: s.name, kind: s.kind, pillarUrl: s.pillarUrl })), state: before, idFor: (k) => idFor(c.id, k) }, reader), patch = diffStates(before, plan.state);
     d.state = plan.state; if (patch.length) addStep(d, { label: "Suggest pages", by, at: new Date().toISOString(), patch });
     await writeDraft(tx, c.id, { ...d, synonyms });
-    return { ...tags(d), counts: plan.counts, tooMany: tooManyNew(plan.counts), changed: patch.length > 0, state: d.state, env: envOf(site, kws) };
+    return { ...tags(d), counts: plan.counts, tooMany: tooManyNew(plan.counts), changed: patch.length > 0, state: d.state, env: envOf(found, kws) };
   });
 }
 
 export type SavePreview = { add: string[]; change: string[]; remove: string[]; placed: number; moved: number; unassigned: number; waiting: number; risks: { page: string; text: string }[]; any: boolean; rev: number };
 async function describe(c: Client, live: MapState, state: MapState, x: SaveSet, rev: number): Promise<SavePreview> {
-  const name = (s: MapState) => (id: string) => pageName(s.pages[id]), merging = x.pages.filter((p) => p.action === "merge" && p.url && (live.pages[p.id]?.action !== "merge" || live.pages[p.id]?.mergeInto !== p.mergeInto));
+  const { all } = await sitePages(c, state), titles = new Map(all.map((r) => [pageKeyOf(r.url), r.title])), called = (p: MapPage) => pageName(p, p.url ? titles.get(pageKeyOf(p.url)) : null);
+  const name = (s: MapState) => (id: string) => called(s.pages[id]), merging = x.pages.filter((p) => p.action === "merge" && p.url && (live.pages[p.id]?.action !== "merge" || live.pages[p.id]?.mergeInto !== p.mergeInto));
   const risks = merging.length ? await redirectRisks(c.id, merging.map((p) => p.url!)) : new Map(), to = Object.entries(x.kw), used = new Set(Object.values(state.kw));
   return { add: x.add.map(name(state)), change: x.change.map(name(state)), remove: x.remove.map(name(live)), placed: to.filter(([k, v]) => v && !live.kw[k]).length, moved: to.filter(([k, v]) => v && live.kw[k]).length, unassigned: to.filter(([, v]) => !v).length, waiting: x.waiting.filter((id) => used.has(id) || live.pages[id]).length, any: needsSave(x), rev,
-    risks: merging.flatMap((p) => { const r = risks.get(pageKeyOf(p.url!)); return r && r.level !== "none" ? [{ page: pageName(p), text: r.text }] : []; }) };
+    risks: merging.flatMap((p) => { const r = risks.get(pageKeyOf(p.url!)); return r && r.level !== "none" ? [{ page: called(p), text: r.text }] : []; }) };
 }
 export async function previewSave(c: Client): Promise<SavePreview> { const d = await readDraft(db, c.id); return describe(c, d.live, d.state, saveSet(d.live, d.state), d.rev); }
 
@@ -146,7 +150,7 @@ type Snapshot = { pages: SeoPage[]; kw: { id: string; pageId: string | null; rol
 async function snapshot(tx: Tx, clientId: string, label: string, by: string) {
   const pages = await tx.select().from(seoPages).where(eq(seoPages.clientId, clientId)), kw = await tx.select({ id: seoKeywords.id, pageId: seoKeywords.pageId, role: seoKeywords.role, cluster: seoKeywords.cluster }).from(seoKeywords).where(and(eq(seoKeywords.clientId, clientId), sql`${seoKeywords.pageId} is not null`)), queries = await tx.select().from(seoHiddenQueries).where(eq(seoHiddenQueries.clientId, clientId)), facts = await tx.select({ id: seoOpenFacts.id, pageId: seoOpenFacts.pageId }).from(seoOpenFacts).where(eq(seoOpenFacts.clientId, clientId));
   await tx.insert(seoMapVersions).values({ clientId, label, by, data: { pages, kw, queries, facts } as unknown as Record<string, unknown> });
-  const old = (await tx.select({ id: seoMapVersions.id }).from(seoMapVersions).where(eq(seoMapVersions.clientId, clientId)).orderBy(desc(seoMapVersions.createdAt)).offset(VERSIONS)).map((v) => v.id);
+  const old = (await tx.select({ id: seoMapVersions.id }).from(seoMapVersions).where(eq(seoMapVersions.clientId, clientId)).orderBy(desc(seoMapVersions.createdAt)).offset(VERSIONS)).map((v) => v.id).slice(0, -1); // the first one stays: it is the map before the Hub's own suggestions
   if (old.length) await tx.delete(seoMapVersions).where(inArray(seoMapVersions.id, old));
 }
 /** A page holds each question once: one it already has is not moved there again. */
@@ -165,7 +169,9 @@ export async function saveMap(c: Client, by: string, o: { rev?: number; acceptRi
     await snapshot(tx, c.id, `Before saving ${x.add.length + x.change.length + x.remove.length} page changes`, by);
     const now = new Date(), vol = byPage(d.state, () => 0);
     for (const p of x.pages) {
-      const set = { serviceId: p.serviceId && services.has(p.serviceId) ? p.serviceId : null, pillar: p.pillar, cluster: p.cluster, url: p.url, title: p.name, pageType: p.type, intent: p.intent, primaryKeyword: p.main, action: p.action, status: p.status, priority: p.priority, mergeInto: p.mergeInto, note: p.note, why: p.why, locked: p.locked, approvedAt: now, sort: rowOrder(p, (vol.get(p.id) ?? []).length), updatedAt: now };
+      // Reports read the saved title: a name nobody typed follows the main keyword.
+      if (!p.named && p.main) { p.name = pageName({ ...p, url: null }); d.state.pages[p.id] = p; }
+      const set = { serviceId: p.serviceId && services.has(p.serviceId) ? p.serviceId : null, pillar: p.pillar, cluster: p.cluster, url: p.url, title: p.name, named: !!p.named, pageType: p.type, intent: p.intent, primaryKeyword: p.main, action: p.action, status: p.status, priority: p.priority, mergeInto: p.mergeInto, note: p.note, why: p.why, locked: p.locked, approvedAt: now, sort: rowOrder(p, (vol.get(p.id) ?? []).length), updatedAt: now };
       await tx.insert(seoPages).values({ id: p.id, clientId: c.id, ...set }).onConflictDoUpdate({ target: seoPages.id, set, setWhere: eq(seoPages.clientId, c.id) });
     }
     const by2 = new Map<string | null, string[]>(); for (const [k, to] of Object.entries(x.kw)) by2.set(to, [...(by2.get(to) ?? []), k]);
@@ -190,9 +196,9 @@ export async function restoreVersion(c: Client, versionId: string | null, by: st
     if (!v) throw new Error("There is no earlier version yet. One is kept each time the map is saved.");
     const s = v.data as unknown as Snapshot, d = await readDraft(tx, c.id, true), before = d.state, now = new Date(), when = v.createdAt.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
     await snapshot(tx, c.id, `Before going back to ${when}`, by);
-    const ids = s.pages.map((p) => p.id), have = new Set((await tx.select({ id: seoPages.id }).from(seoPages).where(eq(seoPages.clientId, c.id))).map((p) => p.id)), date = (x: Date | string | null) => (x ? new Date(x) : null);
+    const ids = s.pages.map((p) => p.id), have = new Map((await tx.select({ id: seoPages.id, locked: seoPages.locked }).from(seoPages).where(eq(seoPages.clientId, c.id))).map((p) => [p.id, p.locked])), date = (x: Date | string | null) => (x ? new Date(x) : null);
     for (const p of s.pages) {
-      const set = { serviceId: p.serviceId && services.has(p.serviceId) ? p.serviceId : null, pillar: p.pillar, cluster: p.cluster, url: p.url, title: p.title, pageType: p.pageType, intent: p.intent, primaryKeyword: p.primaryKeyword, action: p.action, priority: p.priority, mergeInto: p.mergeInto, note: p.note, why: p.why, locked: p.locked, approvedAt: date(p.approvedAt), sort: p.sort, updatedAt: now };
+      const set = { serviceId: p.serviceId && services.has(p.serviceId) ? p.serviceId : null, pillar: p.pillar, cluster: p.cluster, url: p.url, title: p.title, named: p.named ?? false, pageType: p.pageType, intent: p.intent, primaryKeyword: p.primaryKeyword, action: p.action, priority: p.priority, mergeInto: p.mergeInto, note: p.note, why: p.why, locked: p.locked || !!have.get(p.id), approvedAt: date(p.approvedAt), sort: p.sort, updatedAt: now };
       if (have.has(p.id)) await tx.update(seoPages).set(set).where(and(eq(seoPages.id, p.id), eq(seoPages.clientId, c.id)));
       else await tx.insert(seoPages).values({ ...p, ...set, clientId: c.id, createdAt: date(p.createdAt)! });
     }
@@ -205,7 +211,7 @@ export async function restoreVersion(c: Client, versionId: string | null, by: st
     for (const part of chunks(lost, 200)) await tx.insert(seoHiddenQueries).values(part.map((q) => ({ ...q, ...Object.fromEntries(Object.entries(q).filter(([k, v]) => /At$/.test(k) && v).map(([k, v]) => [k, new Date(v as unknown as string)])) }))).onConflictDoNothing();
     for (const f of s.facts) if (f.pageId) await tx.update(seoOpenFacts).set({ pageId: f.pageId }).where(and(eq(seoOpenFacts.id, f.id), eq(seoOpenFacts.clientId, c.id)));
     await tx.delete(seoPages).where(and(eq(seoPages.clientId, c.id), ...(ids.length ? [notInArray(seoPages.id, ids)] : [])));
-    const live = await readLive(tx, c.id); d.live = live; d.state = { ...live, hidden: before.hidden };
+    const live = await readLive(tx, c.id); d.live = live; d.state = { ...live, hidden: before.hidden, apart: before.apart };
     addStep(d, { label: `Go back to the map of ${when}`, by, at: now.toISOString(), patch: diffStates(before, d.state) });
     await writeDraft(tx, c.id, d);
     return { when, pages: s.pages.length, ...tags(d) };

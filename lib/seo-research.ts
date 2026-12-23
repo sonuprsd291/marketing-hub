@@ -6,9 +6,12 @@ import { aiReady } from "./keyword-research";
 import { applyProfile, autoExcluded, lastClear, liveEvidence, listRuns, listServices, ownSeedsOf, workflowRow, refreshKeywordData } from "./seo-sop";
 import { day, pageOne } from "./seo-google-check-rules";
 import { sampleSeeds, seedBatches } from "./seo-seed-rules";
-import { makeSorter, sortKeywords, vocabularyOf, isLeft, type Env, type Facts, type Kw, type Lock, type State } from "./seo-research-rules";
+import { makeSorter, sortKeywords, vocabularyOf, isLeft, summarise, type Env, type Facts, type Kw, type Lock, type State } from "./seo-research-rules";
 import { applyEdit, diffStates, playPatch, type Edit, type Patch } from "./seo-research-edit";
 import type { ExcludeReason, Priority, SerpShows, SopIntent, Verdict } from "./seo-sop-keywords";
+import { pageName } from "./seo-map-edit";
+import { liveTitles } from "./seo-safe";
+import { pageKeyOf } from "./seo-safe-rules";
 import type { AiRun, AiTest } from "./seo-research-ai";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -17,8 +20,9 @@ const STEPS = 400;
 
 /** A keyword as people edit it. What the Hub excluded by itself is still undecided: only a person's verdict counts. */
 const toKw = (r: Row): Kw => {
-  const auto = autoExcluded(r);
-  return { k: r.keyword, v: auto ? "pending" : r.verdict as Verdict, r: auto ? null : r.excludeReason as ExcludeReason | null, p: r.priority as Priority | null, i: r.intent as SopIntent, s: r.serviceId, a: r.area, g: r.groupKey, x: r.serpShows as SerpShows | null, l: r.locked as Lock[], by: r.editedBy, at: r.editedAt ? new Date(r.editedAt).toISOString() : null, ok: r.allowed, pg: r.pageId, ro: r.role };
+  // Decided before edits were marked: still a person's decision, so it is locked like one.
+  const auto = autoExcluded(r), decided = !auto && r.verdict !== "pending", locks = r.locked as Lock[];
+  return { k: r.keyword, v: auto ? "pending" : r.verdict as Verdict, r: auto ? null : r.excludeReason as ExcludeReason | null, p: r.priority as Priority | null, i: r.intent as SopIntent, s: r.serviceId, a: r.area, g: r.groupKey, x: r.serpShows as SerpShows | null, l: decided && !locks.includes("verdict") ? [...locks, "verdict"] : locks, by: r.editedBy, at: r.editedAt ? new Date(r.editedAt).toISOString() : null, ok: r.allowed, pg: r.pageId, ro: r.role };
 };
 const factsOf = (r: Row, live: Awaited<ReturnType<typeof liveEvidence>>): Facts => { const l = live.get(r.keyword); return { n: r.volumeKnown ? r.searches ?? 0 : r.searches, known: r.volumeKnown, im: r.impressions, pos: r.position, src: r.sources, ai: r.aiCheck, live: l?.shows && l.showsDate ? { shows: l.shows, date: day(l.showsDate) } : null, one: pageOne(r, l) }; };
 
@@ -40,6 +44,7 @@ export async function readResearch(clientId: string) {
   const [d, live] = await Promise.all([read(db, clientId), liveEvidence(clientId)]), env = envFor(d, live), sorter = makeSorter(d.state, env, vocabularyOf(d.state));
   return { ...d, env, sorter, groups: sortKeywords(d.state, sorter, env) };
 }
+export async function researchSummary(clientId: string) { const d = await readResearch(clientId); return summarise(d.state, d.groups, d.sorter, d.env); }
 const tagsOf = async (tx: Tx | typeof db, clientId: string) => {
   const [u] = await tx.select({ label: seoResearchSteps.label }).from(seoResearchSteps).where(and(eq(seoResearchSteps.clientId, clientId), eq(seoResearchSteps.state, "done"))).orderBy(desc(seoResearchSteps.n)).limit(1);
   const [r] = await tx.select({ label: seoResearchSteps.label }).from(seoResearchSteps).where(and(eq(seoResearchSteps.clientId, clientId), eq(seoResearchSteps.state, "undone"))).orderBy(asc(seoResearchSteps.n)).limit(1);
@@ -50,9 +55,9 @@ export type ResearchView = Awaited<ReturnType<typeof loadResearch>>;
 export type Place = { stage: string; tab: string; group: string | null };
 /** Everything the screen needs. Reading never writes. */
 export async function loadResearch(clientId: string, userId?: string | null) {
-  const [d, live, runs, tags, pages, wf, cleared, ai] = await Promise.all([read(db, clientId), liveEvidence(clientId), listRuns(clientId), tagsOf(db, clientId), db.select({ id: seoPages.id, url: seoPages.url, title: seoPages.title, main: seoPages.primaryKeyword }).from(seoPages).where(eq(seoPages.clientId, clientId)), workflowRow(clientId), lastClear(clientId), aiReady()]);
+  const [d, live, runs, tags, pages, wf, cleared, ai, titles] = await Promise.all([read(db, clientId), liveEvidence(clientId), listRuns(clientId), tagsOf(db, clientId), db.select({ id: seoPages.id, url: seoPages.url, title: seoPages.title, named: seoPages.named, main: seoPages.primaryKeyword }).from(seoPages).where(eq(seoPages.clientId, clientId)), workflowRow(clientId), lastClear(clientId), aiReady(), liveTitles(clientId)]);
   const services = Object.entries(d.state.services).map(([id, s]) => ({ id, ...s })), own = ownSeedsOf(wf), off = d.res?.seedsOff ?? [], plan = seedBatches(services, own, off), all = plan.batches.flatMap((b) => b.seeds.map((seed) => ({ seed, label: b.label })));
-  return { state: d.state, env: envFor(d, live), rev: d.res?.rev ?? 0, ...tags, runs: runs.map((r) => ({ ...r, at: r.at.toISOString() })), pages: Object.fromEntries(pages.map((p) => [p.id, p.title || p.main || p.url || "Page"])),
+  return { state: d.state, env: envFor(d, live), rev: d.res?.rev ?? 0, ...tags, runs: runs.map((r) => ({ ...r, at: r.at.toISOString() })), pages: Object.fromEntries(pages.map((p) => [p.id, pageName({ name: p.title, named: p.named, main: p.main, url: p.url }, p.url ? titles.get(pageKeyOf(p.url)) : null)])),
     seeds: { sample: sampleSeeds(plan.batches), all, own, off, requests: plan.batches.length, left: plan.left }, confirmed: d.res?.confirmed ?? null, approved: d.res?.approved ?? null, ai: (d.res?.ai ?? null) as AiRun | null, aiTest: (d.res?.aiTest ?? null) as AiTest | null, aiReady: ai,
     place: (userId && d.res?.places[userId]) || null as Place | null, cleared: cleared ? { count: cleared.count, by: cleared.by, at: cleared.at.toISOString() } : null };
 }

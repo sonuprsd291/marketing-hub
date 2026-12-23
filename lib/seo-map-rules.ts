@@ -11,7 +11,7 @@ import { pageKind } from "./serp-mix-rules";
 import type { Hints, MapPage, MapState } from "./seo-map-edit";
 
 export type MapKeyword = { keyword: string; searches: number | null; volumeKnown: boolean; impressions: number; position: number | null; gscPage: string | null; intent: string; serviceId: string | null; priority: string | null; /** The page the rank tracker expects. */ target?: string | null };
-export type SiteRow = { id: string; url: string; title: string | null; h1: string | null };
+export type SiteRow = { id: string; url: string; title: string | null; h1: string | null; /** False for a page that has an address but isn't on the site yet. */ built?: boolean };
 export type MapService = { id: string; name: string; kind: string; pillarUrl: string | null };
 export type PlanInput = { keywords: MapKeyword[]; site: SiteRow[]; services: MapService[]; state: MapState; idFor: (key: string) => string };
 export type Plan = { state: MapState; counts: { existing: number; new: number; unassigned: number; live: number } };
@@ -118,11 +118,11 @@ export function planMap(input: PlanInput, reader: Reader): Plan {
   for (const s of fresh) slots.set(s.id, s);
 
   // ── Locked rows stay as they are ──
-  const locked = new Set(Object.values(was.pages).filter((p) => p.locked).map((p) => p.id)), next: MapState = { pages: {}, kw: {}, hidden: { ...was.hidden }, park: { ...was.park }, gone: { ...was.gone }, merged: { ...was.merged }, hints: {} };
+  const locked = new Set(Object.values(was.pages).filter((p) => p.locked).map((p) => p.id)), next: MapState = { pages: {}, kw: {}, hidden: { ...was.hidden }, park: { ...was.park }, gone: { ...was.gone }, merged: { ...was.merged }, hints: {}, apart: { ...was.apart } };
   const hints: Hints = {}, held = (k: string) => { const p = was.kw[k]; return p && locked.has(p) ? p : null; };
   for (const id of locked) next.pages[id] = was.pages[id];
   for (const k of keywords) next.kw[k.keyword] = held(k.keyword);
-  const counts = { existing: 0, new: 0, unassigned: 0, live: input.site.length };
+  const counts = { existing: 0, new: 0, unassigned: 0, live: input.site.filter((r) => r.built !== false).length }, unbuilt = new Set(input.site.filter((r) => r.built === false).map((r) => pageKeyOf(r.url)));
   for (const slot of slots.values()) {
     // Part of a group already sits on a row a person arranged: the rest is offered there, never on a second page.
     const place = (g: SearchGroup<MapKeyword>) => { const on = g.rows.map((k) => held(k.keyword)).filter(Boolean) as string[]; return on.length && !on.includes(slot.id) ? on.sort((a, b) => on.filter((x) => x === b).length - on.filter((x) => x === a).length || (a < b ? -1 : 1))[0] : slot.id; };
@@ -146,19 +146,19 @@ export function planMap(input: PlanInput, reader: Reader): Plan {
     const main = [...mine].sort((a, b) => (brandHome ? Number(reader.read(b.keyword, b).kind === "brand") - Number(reader.read(a.keyword, a).kind === "brand") : 0) || off(a) - off(b) || size(b) - size(a) || a.keyword.length - b.keyword.length || (a.keyword < b.keyword ? -1 : 1))[0];
     const mr = reader.read(main.keyword, main), intent = KIND_INTENT[mr.kind];
     const ranks = !!s && !!main.gscPage && pageKeyOf(main.gscPage) === s.key, pk = s ? pageKind(s.row.url) : "unknown";
-    const action: PageAction = !s ? "new" : !ranks ? "improve" : decideAction({ url: s.row.url, position: main.position, pageIntent: s.kind === "home" ? null : pk === "article" ? "informational" : pk === "commercial" ? "transactional" : null, clusterIntent: intent, thin: false });
+    const action: PageAction = !s || s.row.built === false ? "new" : !ranks ? "improve" : decideAction({ url: s.row.url, position: main.position, pageIntent: s.kind === "home" ? null : pk === "article" ? "informational" : pk === "commercial" ? "transactional" : null, clusterIntent: intent, thin: false });
     const total = mine.reduce((n, k) => n + (k.searches ?? 0), 0), where = mr.area ? ` in ${titleCase(mr.area)}` : "";
     const why = s ? [...new Set([whys.find((x) => x.g.rows.includes(main))?.why, whys[0]?.why])].filter(Boolean)[0] ?? "Fits this page." : `No live page fits “${main.keyword}”.${total ? ` ${total.toLocaleString("en-IN")} searches a month.` : ""}${slot.close ? ` Check ${path(slot.close.row.url)} first: it is the closest.` : ""}`;
     const together = mine.length > 1 ? ` The ${mine.length} keywords share one page: ${mr.kind === "brand" ? "they are the business name" : `same ${KIND_PLAIN[mr.kind]}${where}`}.` : "";
     const old = was.pages[slot.id];
-    const page: MapPage = { id: slot.id, name: old?.name ?? (s ? null : titleCase(main.keyword)), url: s?.row.url ?? null, main: main.keyword, pillar: svc?.name ?? (mr.kind === "buy" ? titleCase(purpose.join(" ") || main.keyword) : old?.pillar ?? null), cluster: main.keyword, serviceId: svc?.id ?? null,
+    const page: MapPage = { id: slot.id, name: old?.named ? old.name : s ? null : titleCase(main.keyword), named: old?.named ?? false, url: s?.row.url ?? null, main: main.keyword, pillar: svc?.name ?? (mr.kind === "buy" ? titleCase(purpose.join(" ") || main.keyword) : old?.pillar ?? null), cluster: main.keyword, serviceId: svc?.id ?? null,
       type: s?.type ?? (mr.kind === "partner" ? "other" : mr.kind === "list" ? "comparison" : mr.kind === "question" ? "blog" : mr.kind === "brand" ? "home" : mr.area ? "location" : svc && kindOf(svc) === "product" ? "product" : "service"), intent, action, status: old?.status ?? "todo", priority: (main.priority as Priority | null) ?? null, mergeInto: null, note: old?.note ?? null, why: `${why}${together}`, approved: false, locked: false };
     // Nothing changed: a page that was approved stays approved.
     if (old?.approved && old.main === page.main && old.url === page.url && sameSet(mine.map((k) => k.keyword), Object.keys(was.kw).filter((k) => was.kw[k] === slot.id))) { page.approved = true; page.action = old.action; page.why = old.why ?? page.why; page.pillar = old.pillar; page.cluster = old.cluster; page.priority = old.priority; page.type = old.type; page.intent = old.intent; }
     next.pages[slot.id] = page;
   }
   for (const k of keywords) if (!next.kw[k.keyword] && !hints[k.keyword]) hints[k.keyword] = { page: null, why: reasons.get(k.keyword) ?? "No live page fits yet." };
-  for (const p of Object.values(next.pages)) if (Object.values(next.kw).includes(p.id)) counts[p.url ? "existing" : "new"]++;
+  for (const p of Object.values(next.pages)) if (Object.values(next.kw).includes(p.id)) counts[p.url && !unbuilt.has(pageKeyOf(p.url)) ? "existing" : "new"]++;
   counts.unassigned = Object.values(next.kw).filter((p) => !p).length;
   next.hints = hints;
   return { state: next, counts };

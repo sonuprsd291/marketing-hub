@@ -31,6 +31,17 @@ export async function siteIndex(c: Client, read = false): Promise<SiteIndex> {
   }).map((r) => ({ url: r.url, title: r.crawl?.title, h1: r.crawl?.h1 })));
 }
 
+/** Live titles by page key. */
+export async function liveTitles(clientId: string) {
+  const rows = await db.select({ url: indexStatus.url, title: sql<string | null>`${indexStatus.crawl}->>'title'` }).from(indexStatus).where(eq(indexStatus.clientId, clientId));
+  return new Map(rows.filter((r) => r.title).map((r) => [pageKeyOf(r.url), r.title!]));
+}
+/** What the Hub saw when it last opened each page: broken addresses, and the answer of the mapped ones. */
+export async function pageFacts(clientId: string) {
+  const [rows, pages] = await Promise.all([db.select({ url: indexStatus.url, crawl: indexStatus.crawl }).from(indexStatus).where(eq(indexStatus.clientId, clientId)), db.select({ url: seoPages.url, http: sql<number | null>`(${seoPages.audit}->>'http')::int` }).from(seoPages).where(eq(seoPages.clientId, clientId))]);
+  return { broken: new Set(rows.filter((r) => { const v = crawlVerdict(r.url, r.crawl); return v === "broken" || v === "redirect_broken"; }).map((r) => pageKeyOf(r.url))), read: new Map(pages.filter((p) => p.url && p.http).map((p) => [pageKeyOf(p.url!), p.http!])) };
+}
+
 // ─── Search numbers per page ────────────────────────────
 async function searchRows(clientId: string, urls: string[], w: Win) {
   if (!urls.length) return [];

@@ -11,7 +11,8 @@ export type MapPage = {
   id: string; name: string | null; url: string | null; main: string | null; pillar: string | null; cluster: string | null; serviceId: string | null;
   type: PageType; intent: SopIntent; action: PageAction; status: PageStatus; priority: Priority | null; mergeInto: string | null; note: string | null;
   /** Why the Hub put these keywords on this page. */ why: string | null;
-  approved: boolean; /** Edited by a person: a rebuild only suggests. */ locked: boolean;
+  approved: boolean; /** Edited or arranged by a person: a rebuild only suggests. */ locked: boolean;
+  /** A person typed the name. Any other name follows the live title, or the main keyword. */ named?: boolean;
 };
 export type Hint = { page: string | null; why: string };
 export type Hints = Record<string, Hint>;
@@ -23,11 +24,16 @@ export type MapState = {
   /** Saved rows a person removed or merged away. */ gone: Record<string, boolean>;
   /** Merged row → the row that took its keywords. */ merged: Record<string, string>;
   /** What the Hub suggests where a person has decided, and why a keyword has no page. */ hints: Hints;
+  /** Pairs of pages a person said are not the same search: never advised to merge again. */ apart: Record<string, boolean>;
 };
-export const emptyState = (): MapState => ({ pages: {}, kw: {}, hidden: {}, park: {}, gone: {}, merged: {}, hints: {} });
+export const emptyState = (): MapState => ({ pages: {}, kw: {}, hidden: {}, park: {}, gone: {}, merged: {}, hints: {}, apart: {} });
 export type SitePageRow = { id: string; url: string; title: string | null };
 /** What an edit needs to know besides the draft: the live pages without a row, and how big each search is. */
-export type Env = { site: Map<string, SitePageRow>; size: (keyword: string) => number };
+export type Env = { site: Map<string, SitePageRow>; size: (keyword: string) => number; /** Addresses known to be live. Left out when the site couldn't be read. */ live?: Set<string> };
+/** The key of two pages, whichever comes first. */
+export const pairKey = (a: string, b: string) => [a, b].sort().join("|");
+/** A page is there when the site has it, not because someone typed an address for it. */
+export const notBuilt = (p: Pick<MapPage, "url" | "action">, live: Set<string>, gone: Set<string>) => { if (!p.url) return true; const k = pageKeyOf(p.url); return !live.has(k) && (p.action === "new" || gone.has(k)); };
 
 export type PageFields = Partial<Pick<MapPage, "name" | "url" | "pillar" | "type" | "intent" | "action" | "status" | "priority" | "mergeInto" | "note">>;
 export type Edit =
@@ -41,6 +47,7 @@ export type Edit =
   | { op: "approve"; pages: string[]; on: boolean }
   | { op: "unlock"; pages: string[] }
   | { op: "accept"; kws: string[] }
+  | { op: "apart"; pages: string[] }
   | { op: "batch"; edits: Edit[]; label?: string };
 
 type Section = keyof MapState;
@@ -53,7 +60,9 @@ const same = (a: unknown, b: unknown) => a === b || canon(a) === canon(b);
 const n = (c: number, one: string, many = `${one}s`) => `${c} ${c === 1 ? one : many}`;
 const title = (s: string) => s.replace(/(^|\s)\p{L}/gu, (m) => m.toUpperCase());
 export const shortUrl = (u: string) => { try { const x = new URL(u); return x.pathname === "/" ? "Homepage" : decodeURIComponent(x.pathname); } catch { return u; } };
-export const pageName = (p: Pick<MapPage, "name" | "url" | "main">, siteTitle?: string | null) => p.name || siteTitle || (p.url ? shortUrl(p.url) : p.main ? title(p.main) : "New page");
+/** A name a person typed, else the live title, else the main keyword as it is now. */
+export const pageName = (p: Pick<MapPage, "name" | "url" | "main" | "named">, siteTitle?: string | null) => (p.named && p.name) || siteTitle || (p.main ? title(p.main) : p.name || (p.url ? shortUrl(p.url) : "New page"));
+const typed = (name: string | null | undefined, main: string | null) => !!name?.trim() && name.trim().toLowerCase() !== main;
 /** Keywords per page, biggest first. */
 export function byPage(s: MapState, size: Env["size"]): Map<string | null, string[]> {
   const m = new Map<string | null, string[]>();
@@ -64,7 +73,7 @@ export function byPage(s: MapState, size: Env["size"]): Map<string | null, strin
 
 /** Applies one edit. Returns the new draft, the change to undo it, and a plain-English label. `state` is not modified. */
 export function applyEdit(state: MapState, edit: Edit, env: Env, opts: { /** The connector's edits need a person's approval again. */ keepApproval?: boolean; website?: string | null } = {}): { state: MapState; patch: Patch; label: string } {
-  const s: MapState = { pages: { ...state.pages }, kw: { ...state.kw }, hidden: { ...state.hidden }, park: { ...state.park }, gone: { ...state.gone }, merged: { ...state.merged }, hints: { ...state.hints } };
+  const s: MapState = { pages: { ...state.pages }, kw: { ...state.kw }, hidden: { ...state.hidden }, park: { ...state.park }, gone: { ...state.gone }, merged: { ...state.merged }, hints: { ...state.hints }, apart: { ...state.apart } };
   const keep = opts.keepApproval ?? true, first = new Map<string, [Section, string, unknown]>();
   const put = (sec: Section, key: string, val: unknown) => {
     const box = s[sec] as Record<string, unknown>, id = `${sec}\n${key}`;
@@ -75,7 +84,7 @@ export function applyEdit(state: MapState, edit: Edit, env: Env, opts: { /** The
     if (s.pages[id]) return s.pages[id];
     const live = env.site.get(id);
     if (!live) throw new Error("That page is no longer in the list.");
-    const home = shortUrl(live.url) === "Homepage", p: MapPage = { id, name: null, url: live.url, main: null, pillar: null, cluster: null, serviceId: null, type: home ? "home" : "service", intent: home ? "navigational" : "transactional", action: "improve", status: "todo", priority: null, mergeInto: null, note: null, why: null, approved: false, locked: false };
+    const home = shortUrl(live.url) === "Homepage", p: MapPage = { id, name: null, url: live.url, main: null, pillar: null, cluster: null, serviceId: null, type: home ? "home" : "service", intent: home ? "navigational" : "transactional", action: "improve", status: "todo", priority: null, mergeInto: null, note: null, why: null, approved: false, locked: false, named: false };
     put("pages", id, p); if (s.hidden[pageKeyOf(live.url)]) put("hidden", pageKeyOf(live.url), undefined);
     return p;
   };
@@ -113,7 +122,7 @@ export function applyEdit(state: MapState, edit: Edit, env: Env, opts: { /** The
       case "split": {
         const ks = known(e.kws); if (s.pages[e.id]) throw new Error("That page already exists.");
         const src = s.pages[s.kw[ks[0]] ?? ""], main = [...ks].sort((a, b) => env.size(b) - env.size(a) || (a < b ? -1 : 1))[0];
-        put("pages", e.id, { id: e.id, name: e.name?.trim().slice(0, 160) || title(main), url: null, main, pillar: src?.pillar ?? null, cluster: main, serviceId: src?.serviceId ?? null, type: src && src.type !== "home" ? src.type : "service", intent: src && src.type !== "home" ? src.intent : "transactional", action: "new", status: "todo", priority: null, mergeInto: null, note: null, why: "A person put these keywords together.", approved: false, locked: true } satisfies MapPage);
+        put("pages", e.id, { id: e.id, name: e.name?.trim().slice(0, 160) || title(main), url: null, main, pillar: src?.pillar ?? null, cluster: main, serviceId: src?.serviceId ?? null, type: src && src.type !== "home" ? src.type : "service", intent: src && src.type !== "home" ? src.intent : "transactional", action: "new", status: "todo", priority: null, mergeInto: null, note: null, why: "A person put these keywords together.", approved: false, locked: true, named: typed(e.name, main) } satisfies MapPage);
         move(ks, e.id); return `New page “${e.name?.trim() || title(main)}” with ${n(ks.length, "keyword")}`;
       }
       case "add": {
@@ -121,7 +130,7 @@ export function applyEdit(state: MapState, edit: Edit, env: Env, opts: { /** The
         const url = e.url ? pageAddress(e.url, opts.website) : null, main = e.main ? normKw(e.main) : null;
         if (!url && !main && !e.name?.trim()) throw new Error("Give the page a name, a main keyword or an address.");
         const taken = url && Object.values(s.pages).find((p) => p.url && pageKeyOf(p.url) === pageKeyOf(url)); if (taken) throw new Error(`${shortUrl(url!)} is already in the list.`);
-        put("pages", e.id, { id: e.id, name: e.name?.trim().slice(0, 160) || (main && !url ? title(main) : null), url, main: null, pillar: null, cluster: main, serviceId: null, type: "service", intent: "transactional", action: url ? "improve" : "new", status: "todo", priority: null, mergeInto: null, note: null, why: "Added by a person.", approved: false, locked: true } satisfies MapPage);
+        put("pages", e.id, { id: e.id, name: e.name?.trim().slice(0, 160) || (main && !url ? title(main) : null), url, main: null, pillar: null, cluster: main, serviceId: null, type: "service", intent: "transactional", action: url && (!env.live || env.live.has(pageKeyOf(url))) ? "improve" : "new", status: "todo", priority: null, mergeInto: null, note: null, why: "Added by a person.", approved: false, locked: true, named: typed(e.name, main) } satisfies MapPage);
         if (main) run({ op: "main", page: e.id, kw: main });
         return `Add page ${nameOf(e.id)}`;
       }
@@ -130,9 +139,10 @@ export function applyEdit(state: MapState, edit: Edit, env: Env, opts: { /** The
         const set = cleanFields(e.set, opts.website), label = Object.keys(set).map((k) => FIELD_LABEL[k as keyof PageFields]).join(", ");
         if (!label) throw new Error("Nothing to change.");
         for (const id of e.pages) {
-          const p = row(id), x: Partial<MapPage> = { ...set };
-          if ("url" in set) { if (set.url && p.action === "new" && !set.action) x.action = "improve"; if (!set.url && !set.action) x.action = "new"; if (set.url) { const other = Object.values(s.pages).find((o) => o.id !== id && o.url && pageKeyOf(o.url) === pageKeyOf(set.url!)); if (other) throw new Error(`${shortUrl(set.url)} already has a row (${pageName(other)}). Merge the two rows instead.`); } }
-          if (x.action === "new" && (x.url ?? p.url) && !("url" in set)) throw new Error("“New” is for pages that don't exist yet. This row has a page address.");
+          const p = row(id), x: Partial<MapPage> = { ...set }, there = (u: string) => !env.live || env.live.has(pageKeyOf(u));
+          if ("name" in set) x.named = !!set.name;
+          if ("url" in set) { if (set.url && p.action === "new" && !set.action && there(set.url)) x.action = "improve"; if (!set.url && !set.action) x.action = "new"; if (set.url) { const other = Object.values(s.pages).find((o) => o.id !== id && o.url && pageKeyOf(o.url) === pageKeyOf(set.url!)); if (other) throw new Error(`${shortUrl(set.url)} already has a row (${pageName(other)}). Merge the two rows instead.`); } }
+          if (x.action === "new" && (x.url ?? p.url) && !("url" in set) && there((x.url ?? p.url)!)) throw new Error("“New” is for pages that don't exist yet. This page is live.");
           if (x.action && x.action !== "merge") x.mergeInto = null;
           patchPage(id, x);
         }
@@ -147,6 +157,7 @@ export function applyEdit(state: MapState, edit: Edit, env: Env, opts: { /** The
       case "approve": { let c = 0; for (const id of e.pages) { const p = s.pages[id]; if (p && p.approved !== e.on) { put("pages", id, { ...p, approved: e.on }); c++; } } if (!c) throw new Error(e.on ? "Those pages are already approved." : "Those pages aren't approved."); return `${e.on ? "Approve" : "Un-approve"} ${c === 1 ? nameOf(e.pages.find((id) => s.pages[id])!) : n(c, "page")}`; }
       case "unlock": { for (const id of e.pages) { const p = s.pages[id]; if (p?.locked) put("pages", id, { ...p, locked: false }); } return `Unlock ${n(e.pages.length, "page")}`; }
       case "accept": { const ks = known(e.kws).filter((k) => s.hints[k]?.page); if (!ks.length) throw new Error("There is no suggestion to accept."); const to = new Map<string, string[]>(); for (const k of ks) { const p = s.hints[k].page!; to.set(p, [...(to.get(p) ?? []), k]); } for (const [p, l] of to) if (s.pages[p] || env.site.has(p)) move(l, p); return `Accept ${n(ks.length, "suggestion")}`; }
+      case "apart": { const [a, b] = e.pages; if (!a || !b || a === b || !s.pages[a] || !s.pages[b]) throw new Error("Name the two pages."); put("apart", pairKey(a, b), true); return `Keep ${nameOf(a)} and ${nameOf(b)} as two pages`; }
       case "batch": { if (!e.edits.length) throw new Error("Nothing to change."); const l = e.edits.map(run); return e.label ?? (l.length === 1 ? l[0] : `${n(l.length, "change")}: ${l[0]}…`); }
     }
   };
@@ -156,14 +167,14 @@ export function applyEdit(state: MapState, edit: Edit, env: Env, opts: { /** The
 }
 /** Plays a change forwards or, for undo, backwards. */
 export function playPatch(state: MapState, patch: Patch, back = false): MapState {
-  const s: MapState = { pages: { ...state.pages }, kw: { ...state.kw }, hidden: { ...state.hidden }, park: { ...state.park }, gone: { ...state.gone }, merged: { ...state.merged }, hints: { ...state.hints } };
+  const s: MapState = { pages: { ...state.pages }, kw: { ...state.kw }, hidden: { ...state.hidden }, park: { ...state.park }, gone: { ...state.gone }, merged: { ...state.merged }, hints: { ...state.hints }, apart: { ...state.apart } };
   for (const [sec, key, before, after] of patch) { const box = s[sec] as Record<string, unknown>, v = back ? before : after; if (v === null && !(sec === "kw" && key in state.kw)) delete box[key]; else box[key] = v; }
   return s;
 }
 /** The change between two whole drafts (a rebuild is one step to undo). */
 export function diffStates(a: MapState, b: MapState): Patch {
   const out: Patch = [];
-  for (const sec of ["pages", "kw", "hidden", "park", "gone", "merged", "hints"] as const) { const x = a[sec] as Record<string, unknown>, y = b[sec] as Record<string, unknown>; for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) if (!same(x[k], y[k])) out.push([sec, k, x[k] ?? null, y[k] ?? null]); }
+  for (const sec of ["pages", "kw", "hidden", "park", "gone", "merged", "hints", "apart"] as const) { const x = (a[sec] ?? {}) as Record<string, unknown>, y = (b[sec] ?? {}) as Record<string, unknown>; for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) if (!same(x[k], y[k])) out.push([sec, k, x[k] ?? null, y[k] ?? null]); }
   return out;
 }
 
@@ -186,19 +197,22 @@ export function cleanFields(f: PageFields, website?: string | null): PageFields 
 }
 
 // ─── Needs attention ────────────────────────────────────
+/** Someone asking the price, wanting to buy or looking nearby wants another page than someone reading about the thing. */
+const LANES: [string, RegExp][] = [["near", /\b(near (me|by)|nearby|nearest)\b/], ["price", /\b(prices?|pricing|costs?|rates?|quotes?|quotation|price ?list)\b/], ["buy", /\b(buy|buying|purchase|order)\b/]];
+export const askOf = (k: string) => LANES.find(([, r]) => r.test(k))?.[0] ?? "";
 export type Issue = { page: string; kind: "main" | "duplicate" | "same_search" | "merge" | "suggestion"; text: string; other?: string };
 /** Problems a person should look at, worst first. `keyOf` reads a search into its group (seo-group-rules). */
-export function findIssues(s: MapState, kws: Map<string | null, string[]>, keyOf: (keyword: string, intent: string) => string): Issue[] {
-  const out: Issue[] = [], pages = Object.values(s.pages), mains = new Map<string, MapPage>(), keys = new Map<string, MapPage>();
+export function findIssues(s: MapState, kws: Map<string | null, string[]>, keyOf: (keyword: string, intent: string) => string, name: (p: MapPage) => string = pageName): Issue[] {
+  const out: Issue[] = [], pages = Object.values(s.pages), mains = new Map<string, MapPage>(), keys = new Map<string, MapPage[]>();
   for (const p of pages) {
     const ks = kws.get(p.id) ?? [];
     if (ks.length && !p.main) out.push({ page: p.id, kind: "main", text: "No main keyword. Choose the one this page should be found for." });
     if (p.action === "merge" && !p.mergeInto) out.push({ page: p.id, kind: "merge", text: "Set to Merge, but no page to redirect to." });
     if (!p.main) continue;
-    const twin = mains.get(p.main), same = keys.get(keyOf(p.main, p.intent));
-    if (twin) out.push({ page: p.id, kind: "duplicate", other: twin.id, text: `“${p.main}” is also the main keyword of ${pageName(twin)}. Merge the two or give one another main keyword.` });
-    else if (same) out.push({ page: p.id, kind: "same_search", other: same.id, text: `Two pages for one search: “${p.main}” and “${same.main}” (${pageName(same)}) mean the same. Merge them.` });
-    if (!twin) mains.set(p.main, p); if (!same) keys.set(keyOf(p.main, p.intent), p);
+    const twin = mains.get(p.main), key = `${askOf(p.main)}|${keyOf(p.main, p.intent)}`, same = keys.get(key)?.find((o) => !s.apart?.[pairKey(o.id, p.id)]);
+    if (twin) out.push({ page: p.id, kind: "duplicate", other: twin.id, text: `“${p.main}” is also the main keyword of ${name(twin)}. Merge the two or give one another main keyword.` });
+    else if (same) out.push({ page: p.id, kind: "same_search", other: same.id, text: `Two pages for one search: “${p.main}” and “${same.main}” (${name(same)}) mean the same. Merge them, or keep both.` });
+    if (!twin) mains.set(p.main, p); keys.set(key, [...(keys.get(key) ?? []), p]);
   }
   const waiting = new Map<string, number>(); for (const [k, h] of Object.entries(s.hints)) if (h.page && k in s.kw && s.kw[k] !== h.page && (s.pages[h.page] ?? null)) waiting.set(h.page, (waiting.get(h.page) ?? 0) + 1);
   for (const [id, c] of waiting) out.push({ page: id, kind: "suggestion", text: `The Hub suggests ${n(c, "keyword")} for this page. Add or ignore them.` });
@@ -223,7 +237,7 @@ export type SaveSet = {
   /** Keyword → page after the save, only those that change. */ kw: Record<string, string | null>;
   /** Pages with changes that aren't approved yet. */ waiting: string[]; roles: string[];
 };
-const saved = (p: MapPage) => { const { approved: _a, locked: _l, why: _w, ...rest } = p; void _a; void _l; void _w; return canon(rest); };
+const saved = (p: MapPage) => { const { approved: _a, locked: _l, why: _w, named, ...rest } = p; void _a; void _l; void _w; return canon({ ...rest, name: named ? p.name : null }); };
 /** What “Save” writes: approved pages only. A row the rebuild replaced goes once its keywords are on approved pages; a row a person removed goes now. */
 export function saveSet(live: MapState, draft: MapState): SaveSet {
   const ok = (id: string | null | undefined) => !!id && !!draft.pages[id]?.approved, out: SaveSet = { pages: [], add: [], change: [], remove: [], kw: {}, waiting: [], roles: [] };

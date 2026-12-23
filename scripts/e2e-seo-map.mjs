@@ -6,7 +6,8 @@
  */
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
-import { eq, and, inArray } from "drizzle-orm";
+import { readFileSync } from "node:fs";
+import { eq, and, inArray, sql } from "drizzle-orm";
 import { db } from "../lib/db/index.ts";
 import { clients, indexStatus, seoHiddenQueries, seoKeywords, seoMaps, seoPages, seoServices, settings, users } from "../lib/db/schema.ts";
 import * as M from "../lib/seo-map.ts";
@@ -107,6 +108,28 @@ test("the connector edits the same draft, asks before changing a person's page, 
   const v = await mapTool(b2b, { show: "unassigned" }); assert.ok(v.unassigned.some((k) => k.keyword === "zinc brackets")); assert.equal((await saved(b2b.id)).length, 0);
   const save = (a) => mapSaveTool(who, { client: b2b.id, action: "approve_and_save", all_ready: true, ...a }); await assert.rejects(() => save({ confirm: true }), "drafts mode cannot approve");
   await setMode("approve"); assert.ok((await save({})).wouldApprove.length); assert.equal((await saved(b2b.id)).length, 0); assert.ok((await save({ confirm: true })).saved.added.length); assert.ok((await saved(b2b.id)).every((p) => p.approvedAt));
+});
+test("the release locks pages that hold keywords and keeps the map as it was, once", async () => {
+  const c = await client("E2E map release", "https://rel.example", [], [["/", "Rel"], ["/red-mug", "Red Mug"]], [["red mug", 900, "transactional"], ["blue bowl", 100, "transactional"]]);
+  const [a, b, empty] = await db.insert(seoPages).values([{ clientId: c.id, url: "https://rel.example/red-mug", primaryKeyword: "red mug", title: "Mug", action: "improve" }, { clientId: c.id, url: "https://rel.example/planned", primaryKeyword: "blue bowl", title: "Old name", action: "new" }, { clientId: c.id, url: "https://rel.example/", action: "improve" }]).returning();
+  for (const [k, p] of [["red mug", a], ["blue bowl", b]]) await db.update(seoKeywords).set({ pageId: p.id, role: "primary" }).where(and(eq(seoKeywords.clientId, c.id), eq(seoKeywords.keyword, k)));
+  await db.insert(seoHiddenQueries).values({ clientId: c.id, pageId: a.id, question: "Which mug?", type: "definition", source: "sales" });
+  const before = await saved(c.id), sqls = readFileSync(new URL("../drizzle/0061_wealthy_spectrum.sql", import.meta.url), "utf8").split("--> statement-breakpoint").slice(1);
+  // Only this client: the real statements cover every client.
+  await db.transaction(async (tx) => { await tx.execute(sql`create temp table keep_v on commit drop as select id from seo_map_versions`); const locks = await tx.execute(sql`select id from seo_pages where not locked and client_id <> ${c.id}`), named = await tx.execute(sql`select id from seo_pages where not named and client_id <> ${c.id}`);
+    for (let i = 0; i < 2; i++) for (const q of sqls) await tx.execute(sql.raw(q));
+    await tx.execute(sql`delete from seo_map_versions where client_id <> ${c.id} and id not in (select id from keep_v)`);
+    for (const r of locks.rows) await tx.update(seoPages).set({ locked: false }).where(eq(seoPages.id, r.id)); for (const r of named.rows) await tx.update(seoPages).set({ named: false }).where(eq(seoPages.id, r.id)); });
+  const now = await saved(c.id); assert.deepEqual([a, b, empty].map((p) => now.find((x) => x.id === p.id).locked), [true, true, false]);
+  const vs = await M.listVersions(c.id); assert.equal(vs.length, 1); assert.equal(vs[0].pages, 3); assert.match(vs[0].label, /First version/);
+  const v = await M.loadMap(c); assert.equal(v.siteTitles["rel.example/red-mug"] ?? Object.values(v.siteTitles).find((t) => t === "Red Mug"), "Red Mug");
+  const m = await mapTool(c, {}); assert.deepEqual([m.counts.plannedNotBuilt, m.counts.existing], [1, 1]); assert.equal(m.pages.find((p) => p.id === b.id).page, "Blue Bowl"); assert.equal(m.pages.find((p) => p.id === b.id).onSite, "Planned, not built");
+  // Update suggestions changes nothing on a page a person arranged.
+  await M.editMap(c, { op: "set", pages: [a.id], set: { note: "Mine", priority: "low" } }, BY); const was = await state(c); await M.suggestMap(c, BY); const is = await state(c); assert.deepEqual([is.pages[a.id], is.pages[b.id]], [was.pages[a.id], was.pages[b.id]]); assert.deepEqual(is.kw, was.kw);
+  // The first version really goes back, field by field.
+  await db.delete(seoPages).where(eq(seoPages.id, a.id)); await db.update(seoPages).set({ primaryKeyword: "changed" }).where(eq(seoPages.id, b.id)); await M.restoreVersion(c, vs[0].id, BY);
+  const back = await saved(c.id), strip = (p) => ({ ...p, updatedAt: null, locked: null }); for (const p of before) assert.deepEqual(strip(back.find((x) => x.id === p.id)), strip(p)); assert.ok(back.find((p) => p.id === a.id).locked);
+  assert.equal((await db.select().from(seoHiddenQueries).where(eq(seoHiddenQueries.clientId, c.id)))[0].pageId, a.id); assert.equal((await kws(c.id)).filter((k) => k.pageId).length, 2);
 });
 test("200 pages and 2,000 keywords load, edit and save quickly", async () => {
   const words = ["oak", "pine", "steel", "glass", "velvet", "linen", "copper", "marble", "wicker", "cork"], things = ["table", "chair", "shelf", "lamp", "stool", "bench", "cabinet", "mirror", "rug", "basket", "desk", "sofa", "bed", "clock", "vase", "tray", "frame", "rack", "crate", "hook"], uses = ["", "buy", "price", "online", "small", "large", "round", "folding", "outdoor", "cheap"];

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { makeSorter, sortKeywords, vocabularyOf, isLeft, summarise, aiQueue, pickExamples, scoreAi, NO_FACTS } from "../lib/seo-research-rules.ts";
-import { applyEdit, playPatch, PagesError, previewEdit, acceptEdit, toCsv, planImport, emptyKw } from "../lib/seo-research-edit.ts";
+import { applyEdit, playPatch, PagesError, previewEdit, acceptEdit, bulkSays, bulkSet, toCsv, planImport, emptyKw } from "../lib/seo-research-edit.ts";
 import { sopIntent, normKw } from "../lib/seo-sop-keywords.ts";
 
 const who = { by: "Asha", at: "2026-12-23T10:00:00.000Z" };
@@ -102,8 +102,46 @@ test("examples start with corrections; the test lists every wrong sure exclude",
 });
 
 test("accepting a tab, the summary and its gaps; 2,500 keywords sort fast", () => {
-  const m = make([["buy desk lamp", 900], ["lava lamp", 800], ["garden bench", 10]]), { groups } = sort(m), s = applyEdit(m.state, acceptEdit(m.state, groups.filter((g) => g.tab !== "needs")), m.env, who).state, x = sort(m, s), sum = summarise(s, x.groups, x.sorter);
+  const m = make([["buy desk lamp", 900], ["lava lamp", 800], ["garden bench", 10]]), { groups } = sort(m), s = applyEdit(m.state, acceptEdit(m.state, groups.filter((g) => g.tab !== "needs")), m.env, who).state, x = sort(m, s), sum = summarise(s, x.groups, x.sorter, m.env);
   assert.deepEqual([sum.kept, sum.excluded, sum.undecided, sum.left], [1, 1, 1, 1]); assert.ok(sum.gaps.some((g) => g.service === "Floor lamp" && g.area === null)); assert.ok(sum.covered.some((g) => g.service === "Desk lamp"));
   const w = ["desk", "floor", "table", "wall", "red", "blue", "steel", "wood", "led", "small"], big = make(Array.from({ length: 2500 }, (_, i) => [`${w[i % 10]} ${w[(i / 10 | 0) % 10]} lamp ${["price", "shop", "design", "online", "for office"][i % 5]} q${i / 50 | 0}x`, i])), t = performance.now(), { sorter } = sort(big), ms = performance.now() - t, t2 = performance.now(); sortKeywords(big.state, sorter, big.env); const again = performance.now() - t2; if (process.env.TIMES) console.log("ms", ms, again);
   assert.ok(ms < 1500, `${ms} ms`);
+});
+
+// ─── Kept work is safe in bulk ──────────────────────────
+test("“Exclude all” never touches a keyword someone kept, on screen or sent later", () => {
+  const m = make([["lava lamp", 800], ["lava lamps", 300], ["lamp lava", 90]]);
+  m.state = applyEdit(m.state, { op: "set", ids: ["k1"], set: { verdict: "keep" }, own: true }, m.env, who).state;
+  const { groups } = sort(m), pool = groups.filter((g) => g.tab === "exclude"), e = acceptEdit(m.state, pool), after = applyEdit(m.state, e, m.env, who).state;
+  assert.equal(after.kws.k1.v, "keep"); assert.deepEqual(["k0", "k2"].map((i) => after.kws[i].v), ["exclude", "exclude"]);
+  // Another person keeps k2 while the button's request is on its way: the server checks again.
+  const later = applyEdit(m.state, { op: "set", ids: ["k2"], set: { verdict: "keep" } }, m.env, who).state, r = applyEdit(later, e, m.env, who).state;
+  assert.equal(r.kws.k2.v, "keep"); assert.equal(r.kws.k0.v, "exclude");
+});
+test("a group with any human decision is never in Clear exclude", () => {
+  for (const v of ["keep", "hold", "exclude"]) {
+    const m = make([["lava lamp", 800, { g: "own:x" }], ["lava lamps", 300, { g: "own:x" }], ["lamp lava", 90, { g: "own:x" }]]); m.state = applyEdit(m.state, { op: "set", ids: ["k1"], set: { verdict: v, ...(v === "exclude" ? { reason: "other" } : {}) }, own: true }, m.env, who).state;
+    const g = of(sort(m).groups, "k0"); assert.ok(g.ids.includes("k1")); assert.equal(g.tab, "needs", v);
+  }
+});
+test("the button says the real effect; a mixed bulk change keeps what was decided", () => {
+  const m = make([["desk lamp", 900], ["desk lamps", 400, { v: "keep", l: ["verdict"] }], ["lamp desk", 90, { v: "keep", l: ["verdict"] }]]), all = ["k0", "k1", "k2"];
+  assert.equal(bulkSays(m.state, all), "1 undecided keyword, 2 kept stay");
+  const b = bulkSet(m.state, all, { verdict: "exclude", reason: "other" }); assert.deepEqual([b.ids, b.stay], [["k0"], ["k1", "k2"]]);
+  assert.deepEqual(all.map((i) => applyEdit(m.state, b.edit, m.env, who).state.kws[i].v), ["exclude", "keep", "keep"]);
+  assert.deepEqual(bulkSet(m.state, ["k1", "k2"], { verdict: "hold" }).ids, ["k1", "k2"], "decisions are changed only when nothing undecided is in the selection");
+});
+test("one word rules out its own keyword, not the group; maker searches sit apart from buyers", () => {
+  const m = make([["desk lamp", 900], ["desk lamp price", 400], ["desk lamp manufacturer", 300], ["desk lamp suppliers", 200], ["desk lamp price per piece", 50], ["desk lamp machine", 40]], { rules: [{ word: "manufacturer", reason: "not_sold" }] }), { groups } = sort(m);
+  assert.equal(of(groups, "k0").tab, "keep"); assert.ok(of(groups, "k0").ids.includes("k1")); assert.ok(of(groups, "k0").ids.includes("k4"), "per piece is how it is counted");
+  assert.deepEqual(of(groups, "k2").ids, ["k2"]); assert.equal(of(groups, "k2").tab, "exclude");
+  for (const i of ["k3", "k5"]) assert.notEqual(of(groups, i).key, of(groups, "k0").key, i);
+});
+test("rule exclusions are counted as undecided, under one name", () => {
+  const m = make([["buy desk lamp", 900, { v: "keep", l: ["verdict"] }], ["lava lamp", 800], ["lava lamp blue", 80], ["garden bench", 10], ["old thing", 5, { v: "exclude", r: "other", l: ["verdict"] }]]), { groups, sorter } = sort(m), sum = summarise(m.state, groups, sorter, m.env);
+  assert.deepEqual([sum.kept, sum.excluded, sum.undecided, sum.byRule], [1, 1, 3, 2]); assert.ok(sum.left > 0); assert.equal(sum.kept + sum.excluded + sum.held + sum.undecided + sum.noData, 5);
+});
+test("a gap is judged by the keyword's words, and a whole country is no gap", () => {
+  const m = make([["desk lamp in nashik", 40, { v: "keep", l: ["verdict"] }], ["desk lamp", 900, { v: "keep", l: ["verdict"], s: "s2" }]], { services: { s1: svc("Desk lamp", { areas: ["Nashik", "Pune", "India", "Pan India"] }), s2: svc("Floor lamp", { sort: 1, areas: ["India"] }) } }), { groups, sorter } = sort(m), gaps = summarise(m.state, groups, sorter, m.env).gaps.filter((g) => g.service === "Desk lamp").map((g) => g.area);
+  assert.deepEqual(gaps, ["Pune"]);
 });

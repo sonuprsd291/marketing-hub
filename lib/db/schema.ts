@@ -1244,6 +1244,8 @@ export const seoPages = pgTable("seo_pages", {
   why: text("why"),
   /** Edited by a person: a rebuild of the map only suggests changes beside it. */
   locked: boolean("locked").notNull().default(false),
+  /** The name was typed by a person. Otherwise the live title or the main keyword is shown. */
+  named: boolean("named").notNull().default(false),
   /** When a person approved this row of the Keyword Review. */
   approvedAt: timestamp("approved_at", { withTimezone: true }),
   sort: doublePrecision("sort").notNull().default(0),

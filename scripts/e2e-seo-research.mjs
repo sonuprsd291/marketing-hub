@@ -85,7 +85,7 @@ test("a change that touches the page map asks first", async () => {
   await db.update(seoKeywords).set({ pageId: page.id, role: "primary" }).where(eq(seoKeywords.id, (await row("desk lamp")).id));
   const e = { op: "set", ids: await ids("desk lamp"), set: { verdict: "exclude", reason: "other" } };
   await assert.rejects(edit(e), (x) => x.name === "PagesError" || /page/i.test(x.message)); assert.equal((await row("desk lamp")).verdict, "keep", "nothing changed");
-  const a = await K.researchEditTool(who, { client: NAME, action: "set", keywords: ["desk lamp"], set: { verdict: "hold" }, confirm: true }); assert.equal(a.changed, false); assert.equal(a.pagesAffected[0].page, "Desk lamps");
+  const a = await K.researchEditTool(who, { client: NAME, action: "set", keywords: ["desk lamp"], set: { verdict: "hold" }, confirm: true }); assert.equal(a.changed, false); assert.equal(a.pagesAffected[0].page, "Desk Lamp");
   await edit({ ...e, pages: "leave" }); assert.equal((await row("desk lamp")).pageId, page.id); await edit("undo");
   await edit({ ...e, pages: "update" }); assert.equal((await row("desk lamp")).pageId, null); await edit("undo"); assert.equal((await row("desk lamp")).pageId, page.id);
 });
@@ -105,6 +105,20 @@ test("the connector has the same locks: a person's edit needs a yes", async () =
   const out = await K.researchTool(c, { spreadsheet: true }); r = await K.researchEditTool(who, { client: NAME, action: "import", spreadsheet: out.spreadsheet }); assert.equal(r.wouldChange, 0, JSON.stringify(r)); 
   const list = await K.researchTool(c, { history: true }); assert.ok(list.groups.length && list.history.length); assert.ok(list.groups.some((g) => g.searches === "No search data"));
   const review = await M.keywordReview(c, {}); assert.ok(review);
+});
+
+test("bulk exclude through the connector keeps what a person kept, and every place counts the same", async () => {
+  await K.researchEditTool(who, { client: NAME, action: "add", keywords: ["brass hook", "brass hooks", "hook brass"] });
+  await edit({ op: "set", ids: await ids("brass hooks"), set: { verdict: "keep" }, own: true });
+  const { g } = await groupOf("brass hook"); assert.equal(g.ids.length, 3);
+  let r = await K.researchEditTool(who, { client: NAME, action: "set", groups: [g.key], set: { verdict: "exclude", reason: "not_sold" } }); assert.match(r.done, /2 undecided keywords, 1 kept stays/);
+  assert.deepEqual(await Promise.all(["brass hook", "brass hooks", "hook brass"].map(async (k) => (await row(k)).verdict)), ["exclude", "keep", "exclude"]); await edit("undo");
+  r = await K.setKeywordVerdict(who, { client: NAME, items: [{ keyword: "brass hook", verdict: "exclude", reason: "not_sold" }] }); assert.deepEqual([r.saved, r.alreadyDecidedStayed], [1, 1]); assert.equal((await row("brass hooks")).verdict, "keep"); await edit("undo");
+  await db.update(seoKeywords).set({ verdict: "exclude", excludeReason: "no_volume", note: "Auto: no search volume and no Search Console impressions." }).where(eq(seoKeywords.id, (await row("hook brass")).id));
+  const screen = await R.researchSummary(c.id), a = (await K.researchTool(c, {})).keywords, b = (await M.keywordReview(c, {})).keywords, facts = await sop.sopFacts(c, await sop.workbook(c.id)), total = (await db.select().from(seoKeywords).where(eq(seoKeywords.clientId, c.id))).length;
+  for (const x of [a, b]) assert.deepEqual([x.kept, x.excluded, x.onHold, x.undecided, x.ofWhichExcludedByRuleNotConfirmed, x.noSearchData], [screen.kept, screen.excluded, screen.held, screen.undecided, screen.byRule, screen.noData]);
+  assert.deepEqual([facts.pending, facts.pendingByRule], [screen.undecided, screen.byRule]); assert.equal(screen.kept + screen.excluded + screen.held + screen.undecided + screen.noData, total);
+  const l = await M.keywordList(c, { contains: "hook brass", verdict: "pending" }); assert.equal(l.keywords[0].verdict, "Excluded by rule, not confirmed"); assert.equal((await M.keywordList(c, { contains: "hook brass", verdict: "exclude" })).total, 0);
 });
 
 test("AI: no verdicts, a rule beats it, the test finds wrong sure excludes", async () => {

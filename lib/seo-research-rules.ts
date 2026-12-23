@@ -62,8 +62,15 @@ export function makeSorter(s: Pick<State, "services" | "profile" | "rules">, env
   const claim = (k: string) => CLAIM_WORDS.find((w) => has(k, w) && !proof.includes(` ${w} `));
   /** Words worth a rule: not the client's own, not a place and not a plain buying word. */
   const oddWords = (k: string) => { const own = new Set(areas.flatMap(wordKeys)); return [...new Set(k.split(" "))].filter((w) => w.length > 2 && !/^\d/.test(w) && reader.topic(w).length > 0 && !wordKeys(w).some((x) => offers.has(x) || own.has(x))); };
-  return { read, block, /** Only the client's own “always exclude” rules. */ ruled: rule, claim, matches, oddWords, services: s.services, areas, key: fitKey(s.profile, services), topic: reader.topic };
+  const trade = (k: string) => (k.match(TRADE) ?? []).some((w) => !wordKeys(w).some((x) => offers.has(x)));
+  /** What rules this one keyword out. A keyword a person let through, and the client's own service in its own area, only answer to the client's “always exclude” words. */
+  const ruledOut = (k: Kw, f: Facts) => (k.ok ? null : f.src.includes("area") ? rule(k.k) ?? null : block(k.k));
+  /** The group a keyword belongs to. Rules are tested per keyword, so one word never condemns the searches beside it; what a person kept stays with its search. */
+  const groupKey = (k: Kw, f: Facts) => { if (k.g) return k.g; const key = read(k.k).key, hit = k.v === "keep" ? null : ruledOut(k, f); return hit ? `${key}#${hit.reason}` : trade(k.k) ? `${key}#trade` : key; };
+  return { read, block, ruledOut, groupKey, /** Only the client's own “always exclude” rules. */ ruled: rule, claim, matches, oddWords, services: s.services, areas, key: fitKey(s.profile, services), topic: reader.topic };
 }
+/** Maker, supplier and wholesale searches: other people than the ones who buy one. Never one group with them. */
+const TRADE = /\b(manufactur\w*|makers?|factory|factories|suppliers?|wholesalers?|wholesale|exporters?|traders?|vendors?|bulk)\b/g;
 export const freshAi = (f: Facts, sorter: Sorter) => (f.ai?.key === sorter.key && f.ai.sure !== undefined ? f.ai : null);
 
 /** The service and area of a keyword: a person's choice, then its words, then the AI, then where it was found. */
@@ -76,7 +83,7 @@ const say = (v: Verdict, why: string, from: Suggest["from"], r: ExcludeReason | 
 /** What the Hub suggests for keywords nobody decided, and whether that is clear enough to go past a person in bulk. */
 function judge(open: { id: string; k: Kw; f: Facts }[], decided: Kw[], all: Facts[], head: Kw, headFacts: Facts, name: string, sorter: Sorter): { tab: Tab; sug: Suggest } {
   const needs = (sug: Suggest) => ({ tab: "needs" as const, sug }), clear = (sug: Suggest) => ({ tab: sug.v as "keep" | "exclude", sug });
-  const out = open.map((o) => (o.k.ok ? null : o.f.src.includes("area") ? sorter.ruled(o.k.k) : sorter.block(o.k.k))), hit = out.find(Boolean);
+  const out = open.map((o) => sorter.ruledOut(o.k, o.f)), hit = out.find(Boolean);
   if (hit && out.every(Boolean)) return clear(say("exclude", hit.why, "rule", hit.reason));
   if (hit) return needs(say("pending", `Part of this group is ruled out: ${hit.why}`, "rule"));
   const went = new Set(decided.map((k) => k.v));
@@ -112,18 +119,27 @@ function judge(open: { id: string; k: Kw; f: Facts }[], decided: Kw[], all: Fact
 /** Every keyword in its group, with the tab it belongs to. Biggest first; the same input always gives the same result. */
 export function sortKeywords(s: State, sorter: Sorter, env: Env): Group[] {
   const by = new Map<string, string[]>(), size = (id: string) => { const f = env.facts[id]; return f ? (f.n ?? 0) * 1000 + f.im : 0; };
-  for (const [id, k] of Object.entries(s.kws)) { const key = k.g ?? sorter.read(k.k).key, l = by.get(key); if (l) l.push(id); else by.set(key, [id]); }
+  for (const [id, k] of Object.entries(s.kws)) { const key = sorter.groupKey(k, env.facts[id] ?? NO_FACTS), l = by.get(key); if (l) l.push(id); else by.set(key, [id]); }
   const out: Group[] = [];
   for (const [key, ids] of by) {
     ids.sort((a, b) => size(b) - size(a) || s.kws[a].k.length - s.kws[b].k.length || (s.kws[a].k < s.kws[b].k ? -1 : 1));
     const own = s.groups[key], main = own?.main && ids.includes(own.main) ? own.main : ids[0], head = s.kws[main], facts = ids.map((id) => env.facts[id] ?? NO_FACTS), hf = env.facts[main] ?? NO_FACTS;
     const open = ids.filter((id) => s.kws[id].v === "pending").map((id) => ({ id, k: s.kws[id], f: env.facts[id] ?? NO_FACTS })), verdicts = new Set(ids.map((id) => s.kws[id].v)), name = own?.name || head.k;
-    const { tab, sug } = open.length ? judge(open, ids.map((id) => s.kws[id]).filter((k) => k.v !== "pending" && !k.l.includes("own")), facts, head, hf, name, sorter) : { tab: "done" as const, sug: say(head.v, "", "hub", head.r, head.p) };
+    const { tab: clear, sug } = open.length ? judge(open, ids.map((id) => s.kws[id]).filter((k) => k.v !== "pending" && !k.l.includes("own")), facts, head, hf, name, sorter) : { tab: "done" as const, sug: say(head.v, "", "hub", head.r, head.p) };
+    // A person decided part of this group: excluding the rest is never a bulk job.
+    const tab = clear === "exclude" && open.length < ids.length ? "needs" as const : clear;
     const where = whereOf(head, hf, sorter), searches = facts.reduce((n, f) => n + (f.n ?? 0), 0), verdict = verdicts.size === 1 ? head.v : "mixed", p = head.p ?? keepPriority(head.i);
     const google = searches > 0 && (p === "high" || p === "medium") && !ids.some((id) => s.kws[id].x) && !facts.some((f) => f.live || f.one) && (open.length ? tab === "needs" || tab === "keep" : verdict === "keep");
     out.push({ key, name, main, ids, searches, impressions: facts.reduce((n, f) => n + f.im, 0), hasNumbers: facts.some((f) => f.n !== null), ...where, intent: head.i, kind: sorter.read(head.k).kind, verdict, open: open.length > 0, tab, sug, google, by: ids.map((id) => s.kws[id]).find((k) => k.by && k.l.length)?.by ?? null, ai: freshAi(hf, sorter) });
   }
   return out.sort((a, b) => b.searches - a.searches || b.impressions - a.impressions || (a.key < b.key ? -1 : 1));
+}
+/** One name everywhere for what a rule excluded and nobody confirmed. It still counts as undecided. */
+export const RULED_LABEL = "Excluded by rule, not confirmed";
+export function byRule(s: State, groups: Group[], env: Env, sorter: Sorter): Set<string> {
+  const out = new Set<string>();
+  for (const g of groups) if (g.open) for (const id of g.ids) { const k = s.kws[id]; if (k.v === "pending" && (sorter.ruledOut(k, env.facts[id] ?? NO_FACTS) || (g.sug.v === "exclude" && g.sug.r === "no_volume" && g.sug.from === "hub"))) out.add(id); }
+  return out;
 }
 export const isLeft = (g: Group) => g.open && g.tab !== "nodata";
 /** What a decided keyword would be if the rules had their way, or null. Shown beside a person's verdict, never applied. */
@@ -131,17 +147,31 @@ export const ruleSays = (k: Kw, sorter: Sorter) => (k.v === "keep" || k.v === "h
 
 // ─── Finish ─────────────────────────────────────────────
 export type Gap = { service: string; area: string | null; waiting: number };
-export type Summary = { kept: number; excluded: number; held: number; noData: number; undecided: number; keptGroups: number; heldGroups: number; excludedGroups: number; left: number; reasons: [string, number][]; covered: { service: string; area: string | null; groups: number; searches: number }[]; gaps: Gap[] };
+/** A whole country is not a place to have a page for. */
+const NATIONWIDE = /^(?:(?:pan|all(?: over)?|across|whole(?: of)?|entire|throughout) )?(?:india|bharat|usa?|united states|uk|united kingdom|uae|australia|canada|singapore|nepal|bangladesh|country|worldwide|international|global)$|^(?:nationwide|worldwide|pan india|national)$/;
+/** The same counts, under the same names, for the screen, the checklist and the Claude connector. */
+export const statusCounts = (x: Summary) => ({ kept: x.kept, excluded: x.excluded, onHold: x.held, undecided: x.undecided, ofWhichExcludedByRuleNotConfirmed: x.byRule, noSearchData: x.noData });
+export type Summary = { kept: number; excluded: number; held: number; noData: number; undecided: number; /** of those: ruled out, waiting for a person */ byRule: number; keptGroups: number; heldGroups: number; excludedGroups: number; left: number; reasons: [string, number][]; covered: { service: string; area: string | null; groups: number; searches: number }[]; gaps: Gap[] };
 /** Kept, excluded, held, and every service in every area it serves that has no kept keyword. */
-export function summarise(s: State, groups: Group[], sorter: Sorter): Summary {
+export function summarise(s: State, groups: Group[], sorter: Sorter, env: Env): Summary {
   const ks = Object.values(s.kws), n = (v: Verdict) => ks.filter((k) => k.v === v).length, reasons = new Map<string, number>(), cells = new Map<string, { groups: number; searches: number; waiting: number }>();
   for (const k of ks) if (k.v === "exclude") { const l = EXCLUDE_REASON_LABEL[k.r ?? "other"]; reasons.set(l, (reasons.get(l) ?? 0) + 1); }
   const norm = (a: string | null) => (a ? normKw(a) : ""), at = (svc: string | null, a: string | null) => { const id = `${svc ?? ""}|${norm(a)}`; let c = cells.get(id); if (!c) cells.set(id, (c = { groups: 0, searches: 0, waiting: 0 })); return c; };
-  for (const g of groups) { const c = at(g.service, g.area); if (g.ids.some((id) => s.kws[id].v === "keep")) { c.groups++; c.searches += g.searches; } else if (g.open || g.verdict === "hold") c.waiting++; }
+  // A keyword answers for every service its words name, in every area they name, whatever its service and area fields say.
+  const svcs = svcRows(s.services).map((x) => ({ ...x, words: sorter.topic(x.name), partner: kindOf(x) === "distributor", places: [...new Set(x.areas)].filter((a) => !NATIONWIDE.test(normKw(a))).map((a) => ({ name: a, key: sorter.read(`${normKw(x.name)} ${normKw(a)}`).area ?? a })) }));
+  for (const g of groups) {
+    const kept = g.ids.filter((id) => s.kws[id].v === "keep"), mine = new Set<string>();
+    for (const id of kept.length ? kept : g.open || g.verdict === "hold" ? [g.main] : []) {
+      const k = s.kws[id], r = sorter.read(k.k), w = whereOf(k, env.facts[id] ?? NO_FACTS, sorter), text = ` ${k.k} `;
+      const mark = (svc: string | null, a: string | null) => { const cell = `${svc ?? ""}|${norm(a)}`; if (mine.has(cell)) return; mine.add(cell); const c = at(svc, a); if (kept.length) { c.groups++; c.searches += g.searches; } else c.waiting++; };
+      mark(w.service, w.area);
+      for (const x of svcs) if (x.id === w.service || (x.words.length > 0 && x.words.every((y) => r.words.includes(y)) && x.partner === (r.kind === "partner"))) { if (!w.area && !r.area) mark(x.id, null); for (const p of x.places) if ([w.area, r.area].some((a) => a && norm(a) === norm(p.key)) || text.includes(` ${normKw(p.name)} `)) mark(x.id, p.key); }
+    }
+  }
   const covered: Summary["covered"] = [], gaps: Gap[] = [];
-  for (const svc of svcRows(s.services)) for (const area of [null, ...new Set(svc.areas)]) { const c = at(svc.id, area && (sorter.read(`${normKw(svc.name)} ${normKw(area)}`).area ?? area)); if (c.groups) covered.push({ service: svc.name, area, groups: c.groups, searches: c.searches }); else gaps.push({ service: svc.name, area, waiting: c.waiting }); }
+  for (const svc of svcs) for (const p of [null, ...svc.places]) { const c = at(svc.id, p?.key ?? null), area = p?.name ?? null; if (c.groups) covered.push({ service: svc.name, area, groups: c.groups, searches: c.searches }); else gaps.push({ service: svc.name, area, waiting: c.waiting }); }
   const noData = groups.filter((g) => g.tab === "nodata").reduce((x, g) => x + g.ids.filter((id) => s.kws[id].v === "pending").length, 0);
-  return { kept: n("keep"), excluded: n("exclude"), held: n("hold"), noData, undecided: n("pending") - noData, keptGroups: groups.filter((g) => g.verdict === "keep").length, excludedGroups: groups.filter((g) => g.verdict === "exclude").length, heldGroups: groups.filter((g) => g.verdict === "hold").length, left: groups.filter(isLeft).length, reasons: [...reasons].sort((a, b) => b[1] - a[1]), covered, gaps };
+  return { kept: n("keep"), excluded: n("exclude"), held: n("hold"), noData, undecided: n("pending") - noData, byRule: byRule(s, groups, env, sorter).size, keptGroups: groups.filter((g) => g.verdict === "keep").length, excludedGroups: groups.filter((g) => g.verdict === "exclude").length, heldGroups: groups.filter((g) => g.verdict === "hold").length, left: groups.filter(isLeft).length, reasons: [...reasons].sort((a, b) => b[1] - a[1]), covered, gaps };
 }
 
 // ─── AI: what to send, what to show it, how good it was ─

@@ -82,6 +82,8 @@ export function makeReader(ctx: GroupContext) {
     t.forEach((w, i) => {
       if (/^\d+(\.\d+)?$/.test(w)) { if (t[i + 1] && (UNIT.has(t[i + 1]) || BUY.has(t[i + 1]))) return; }
       else if (/^\d+(x\d+)+$/.test(w)) return;
+      // “price per bottle”: what it is counted in, not what is bought.
+      if (t[i - 1] === "per") return;
       else if (/^\d[\d.x]*[a-z]+$/.test(w) && UNIT.has(singular(w.replace(/^[\d.x]+/, "")))) return;
       if (UNIT.has(w) && i > 0 && /^[\d.x]+$/.test(t[i - 1])) return;
       if (w === "center" && t[i - 1] === "service") return;
