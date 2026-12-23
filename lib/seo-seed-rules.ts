@@ -26,10 +26,11 @@ export function ownSeeds(raw: string | null | undefined): { seeds: string[]; ski
 
 export type SeedBatch = { label: string; serviceId: string | null; seeds: string[] };
 /** The requests of one run: the team's own seeds first, then every service, then the rest of long services (many areas). `left` names services that didn't fit completely. */
-export function seedBatches(services: (ServiceInput & { id: string })[], own: string[]): { batches: SeedBatch[]; left: string[] } {
+export function seedBatches(services: (ServiceInput & { id: string })[], own: string[], off: string[] = []): { batches: SeedBatch[]; left: string[] } {
+  const no = new Set(off); own = own.filter((s) => !no.has(s));
   const all: SeedBatch[] = [];
   for (let i = 0; i < own.length; i += SEEDS_PER_REQUEST) all.push({ label: "Your own seeds", serviceId: null, seeds: own.slice(i, i + SEEDS_PER_REQUEST) });
-  const lists = services.map((s) => ({ s, seeds: requestSeeds(seedKeywords(s)) }));
+  const lists = services.map((s) => ({ s, seeds: requestSeeds(seedKeywords(s)).filter((x) => !no.has(x)) }));
   for (let i = 0; lists.some((l) => i < l.seeds.length); i += SEEDS_PER_REQUEST) for (const { s, seeds } of lists) if (i < seeds.length) all.push({ label: s.name, serviceId: s.id, seeds: seeds.slice(i, i + SEEDS_PER_REQUEST) });
   return { batches: all.slice(0, MAX_SEED_REQUESTS), left: [...new Set(all.slice(MAX_SEED_REQUESTS).map((b) => b.label))] };
 }
@@ -37,3 +38,11 @@ export function seedBatches(services: (ServiceInput & { id: string })[], own: st
 /** An old seed row nobody searches for and nobody decided on: safe to take out of the sheet. */
 export const leftoverSeed = (k: { sources: string[]; verdict: string; note: string | null; serpShows: string | null; pageId: string | null; searches: number | null; impressions: number }, autoNote: string) =>
   k.sources.length > 0 && k.sources.every((s) => s === "seed") && !k.pageId && !k.serpShows && !k.searches && !k.impressions && (k.verdict === "pending" ? !k.note : k.verdict === "exclude" && k.note === autoNote);
+
+/** A short, mixed sample of the seeds: every service takes a turn, so a wrong service shows at once. */
+export function sampleSeeds(batches: SeedBatch[], max = 10): { seed: string; label: string }[] {
+  const by = new Map<string, string[]>(), out: { seed: string; label: string }[] = [], seen = new Set<string>();
+  for (const b of batches) by.set(b.label, [...(by.get(b.label) ?? []), ...b.seeds]);
+  for (let i = 0; out.length < max && [...by.values()].some((l) => i < l.length); i++) for (const [label, l] of by) if (l[i] && !seen.has(l[i]) && out.length < max) { seen.add(l[i]); out.push({ seed: l[i], label }); }
+  return out;
+}

@@ -1,3 +1,4 @@
+import type { ClientRule } from "../seo-profile-rules";
 import type { AiCheck } from "../seo-fit-rules";
 import type { Skip, SkipReason } from "../seo-rank-rules";
 import { sql } from "drizzle-orm";
@@ -72,6 +73,8 @@ export const clients = pgTable("clients", {
   goals: text("goals"),
   /** Marketing profile the AI reads before writing or automating anything for this client. */
   businessProfile: jsonb("business_profile").$type<BusinessProfile>(),
+  /** Words the team always excludes from this client's keywords, on top of the profile. */
+  keywordRules: jsonb("keyword_rules").$type<ClientRule[]>().notNull().default([]),
   /** Brand searches: extra words that mean this brand (abbreviations, misspellings, sub-brands) and words that never count as brand. */
   brandSearch: jsonb("brand_search").$type<{ terms?: string[]; notBrand?: string[] }>(),
   /** Rankings: keyword groups in the order the team arranged them. Null = A–Z. Groups missing here follow A–Z; ungrouped is always last. */
@@ -1328,6 +1331,13 @@ export const seoKeywords = pgTable("seo_keywords", {
   pageId: uuid("page_id").references(() => seoPages.id, { onDelete: "set null" }),
   /** primary | supporting, once mapped to a page. */
   role: text("role"),
+  /** Area and group a person gave it. Null = the Hub reads them from the words. */
+  area: text("area"),
+  groupKey: text("group_key"),
+  /** Fields a person edited: nothing but a person changes them. */
+  locked: text("locked").array().notNull().default([]),
+  editedBy: text("edited_by"),
+  editedAt: timestamp("edited_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("seo_keywords_client_keyword").on(t.clientId, t.keyword), index("seo_keywords_page").on(t.pageId)]);
@@ -1359,6 +1369,38 @@ export const seoKeywordBackups = pgTable("seo_keyword_backups", {
   count: integer("count").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("seo_keyword_backups_client").on(t.clientId, t.createdAt)]);
+
+/** Keyword research on one screen (steps 1–2): what belongs to the whole list of a client. The verdicts are on seo_keywords. */
+export const seoResearch = pgTable("seo_research", {
+  clientId: uuid("client_id").primaryKey().references(() => clients.id, { onDelete: "cascade" }),
+  /** Names and main keywords a person gave to groups. */
+  groups: jsonb("groups").$type<Record<string, { name?: string; main?: string }>>().notNull().default({}),
+  /** Keywords a person removed, with their row, so they can be put back and a new pull leaves them out. */
+  removed: jsonb("removed").$type<Record<string, Record<string, unknown>>>().notNull().default({}),
+  /** Seeds a person took out of the Keyword Planner searches. */
+  seedsOff: text("seeds_off").array().notNull().default([]),
+  rev: integer("rev").notNull().default(0),
+  confirmed: jsonb("confirmed").$type<{ by: string; at: string } | null>(),
+  approved: jsonb("approved").$type<{ by: string; at: string } | null>(),
+  /** The last AI run and the last AI test. */
+  ai: jsonb("ai").$type<Record<string, unknown> | null>(),
+  aiTest: jsonb("ai_test").$type<Record<string, unknown> | null>(),
+  /** Where each person stopped. */
+  places: jsonb("places").$type<Record<string, { stage: string; tab: string; group: string | null }>>().notNull().default({}),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+/** Every change of the keyword list: who, what, when, and what is needed to take it back. */
+export const seoResearchSteps = pgTable("seo_research_steps", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  n: integer("n").notNull(),
+  label: text("label").notNull(),
+  by: text("by").notNull(),
+  patch: jsonb("patch").$type<unknown[]>().notNull(),
+  /** done | undone (can be redone) | dropped (undone, then something else was done). */
+  state: text("state").notNull().default("done"),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("seo_research_steps_client_n").on(t.clientId, t.n)]);
 
 /** Step 5: the questions behind a page's keyword, where each is answered (H2, FAQ) or logged as an open fact. */
 export const seoHiddenQueries = pgTable("seo_hidden_queries", {

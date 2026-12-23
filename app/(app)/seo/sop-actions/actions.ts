@@ -3,20 +3,14 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { after } from "next/server";
 import { db, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
-import { MAX_OWN_SEEDS } from "@/lib/seo-seed-rules";
-import { pageAddress, type PageList } from "@/lib/page-address";
+import { type PageList } from "@/lib/page-address";
 import { pageList } from "@/lib/page-list";
 import { syncSitemapPages } from "@/lib/index-coverage";
 import * as sop from "@/lib/seo-sop";
-import { checkKeywordFit, suggestSeeds as aiSeeds } from "@/lib/seo-keyword-ai";
-import { aiReady } from "@/lib/keyword-research";
 import { endFreeze as endPageFreeze, logOutsideChange } from "@/lib/seo-safe";
-import { notSeedable } from "@/lib/seo-sop-keywords";
 import { SOP_STEPS } from "@/lib/seo-sop-steps";
-import { EXCLUDE_REASON_LABEL, PRIORITY_LABEL, SERP_SHOWS_LABEL, VERDICT_LABEL, SOP_INTENT_LABEL, type ExcludeReason, type Priority, type SerpShows, type Verdict, type SopIntent } from "@/lib/seo-sop-keywords";
 import { PLACEMENT_LABEL, QUERY_TYPE_LABEL, type Placement } from "@/lib/seo-sop-content";
 import { ASSISTANT_LABEL } from "@/lib/seo-sop-site";
 
@@ -26,9 +20,6 @@ const oneOf = <T extends string>(labels: Record<T, string>, v: string): T | null
 const ids = (fd: FormData, k = "ids") => fd.getAll(k).map(String).filter((x) => z.uuid().safeParse(x).success).slice(0, 2000);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-const quoted = (xs: string[]) => `${xs.slice(0, 3).map((x) => `“${x.slice(0, 60)}”`).join(", ")}${xs.length > 3 ? ` and ${xs.length - 3} more` : ""}`;
-/** What a run did; the page lists the reasons. */
-const addedText = (r: sop.RunReport) => { const skipped = Object.values(r.reasons).reduce((n, x) => n + x, 0); return `${plural(r.found, "keyword")} found: ${r.added} added${r.excluded ? ` (${r.excluded} of them to Excluded, by the client profile)` : ""}, ${r.already} already in the sheet, ${skipped} skipped.${skipped ? " See “Last run” for the reasons." : ""}`; };
 
 /** Where to go back to: only an SEO page of the Hub. */
 function back(fd: FormData) {
@@ -66,129 +57,6 @@ export async function tickItem(fd: FormData) {
     await sop.setTick(c.id, key, f(fd, "on") === "1", u.name);
     return f(fd, "on") === "1" ? "Ticked." : "Unticked.";
   });
-}
-
-// ─── Step 1 ─────────────────────────────────────────────
-const serviceForm = (fd: FormData, website: string | null): sop.ServiceForm => ({ kind: f(fd, "kind"), name: f(fd, "name"), segments: f(fd, "segments"), problems: f(fd, "problems"), alternatives: f(fd, "alternatives"), areas: f(fd, "areas"), pillarUrl: pageAddress(f(fd, "pillarUrl"), website) ?? "" });
-export async function saveService(fd: FormData) {
-  await run(fd, async (c) => {
-    const id = f(fd, "id");
-    const saved = await sop.saveService(c.id, serviceForm(fd, c.website), z.uuid().safeParse(id).success ? id : null);
-    const odd = notSeedable((await sop.listServices(c.id)).find((s) => s.id === saved)!);
-    if (odd.length) return `Service saved. No seeds will be written for ${quoted(odd)}: put one short name per line.`;
-    return id ? "Service saved." : "Service added. Next: find keywords in Keyword Planner.";
-  });
-}
-export async function deleteService(fd: FormData) {
-  await run(fd, async (c) => { await sop.deleteService(c.id, z.uuid().parse(f(fd, "id"))); return "Service removed. Its keywords stay in the sheet."; });
-}
-export async function servicesFromProfile(fd: FormData) {
-  await run(fd, async (c) => { const n = await sop.servicesFromProfile(c); return n ? `${plural(n, "service")} added from the business profile. Check the segments and areas.` : "No new services found. In the profile's “What you sell”, put one short name per line, or add the services here."; });
-}
-const seedsSkipped = (xs: string[]) => (xs.length ? ` Not used as seeds: ${quoted(xs)}. Give one short search per line, up to ${MAX_OWN_SEEDS}.` : "");
-export async function saveSeeds(fd: FormData) {
-  await run(fd, async (c) => { const r = await sop.saveOwnSeeds(c.id, f(fd, "seeds").slice(0, 8000)); return `${plural(r.seeds.length, "own seed")} saved.${seedsSkipped(r.skipped)}`; });
-}
-/** Saves the typed seeds, asks Google Keyword Planner about all of them and adds what it finds. Free. */
-export async function findPlannerKeywords(fd: FormData) {
-  await run(fd, async (c, u) => {
-    const s = await sop.saveOwnSeeds(c.id, f(fd, "seeds").slice(0, 8000)), r = await sop.findPlannerKeywords(c, u.userId), ai = r.added > 0 && await aiReady();
-    // The AI reads them after the page has answered; it saves suggestions only.
-    if (ai) after(() => checkKeywordFit(c).then(() => undefined, () => undefined));
-    return `Keyword Planner, ${plural(r.seeds, "seed")}. ${addedText(r)}${r.areas?.added ? ` ${plural(r.areas.added, "service + area phrase")} added.` : ""}${r.left.length ? ` Too many services for one run, left out: ${quoted(r.left)}.` : ""}${r.failed.length ? ` No answer for ${quoted(r.failed)}.` : ""}${seedsSkipped(s.skipped)}${ai ? " The AI is now checking them against the client profile; its suggestions appear in the Keyword sheet in a few minutes." : ""}`;
-  });
-}
-export async function suggestSeeds(fd: FormData) {
-  await run(fd, async (c) => { await sop.saveOwnSeeds(c.id, f(fd, "seeds").slice(0, 8000)); const n = await aiSeeds(c); return n ? `${plural(n, "seed")} added by the AI. Read them, remove what doesn't fit, then search Keyword Planner.` : "The AI's seeds were already on your list."; });
-}
-/** The AI reads undecided and kept keywords against the client profile. It changes no verdict. */
-export async function checkFit(fd: FormData) {
-  await run(fd, async (c) => {
-    const r = await checkKeywordFit(c, { max: 240 });
-    return !r.checked ? "The AI has already checked every keyword against this profile." : `${plural(r.checked, "search", "searches")} checked by the AI: ${r.misfits} don't fit the client profile. Read them under “Ready to decide”.${r.left ? ` ${r.left} left: run it again.` : ""}${r.error ? ` Some had no answer: ${r.error}` : ""}`;
-  });
-}
-export async function clearSheet(fd: FormData) {
-  await run(fd, async (c, u) => {
-    const scope = f(fd, "scope");
-    if (!(scope in sop.CLEAR_LABEL)) throw new Error("Choose what to clear.");
-    const n = await sop.clearSheet(c.id, scope as sop.ClearScope, u.name);
-    return n ? `${plural(n, "keyword")} cleared. To put them back: More actions → Undo the last clear.` : "Nothing to clear.";
-  }, "delete_content");
-}
-export async function undoClear(fd: FormData) {
-  await run(fd, async (c) => `${plural(await sop.undoClear(c.id), "keyword")} put back.`, "delete_content");
-}
-export async function removeOldSeeds(fd: FormData) {
-  await run(fd, async (c) => `${plural(await sop.removeLeftoverSeeds(c), "old seed")} removed from the sheet.`);
-}
-export async function importKeywords(fd: FormData) {
-  await run(fd, async (c) => {
-    const from = f(fd, "from");
-    if (from === "autocomplete") return addedText(await sop.expandAutocomplete(c));
-    if (!["research", "gsc", "rank", "profile", "manual", "area"].includes(from)) throw new Error("Unknown source.");
-    return addedText(await sop.importKeywords(c, from as "research", f(fd, "typed").slice(0, 60000)));
-  });
-}
-/** Adds keywords from the skipped list: the ticked ones, or all with the chosen reason. */
-export async function addSkipped(all: boolean, fd: FormData) {
-  await run(fd, async (c) => {
-    const r = await sop.addSkipped(c, { ...(all ? {} : { keywords: fd.getAll("skip").map(String).slice(0, 5000) }), source: f(fd, "source") || undefined, reason: f(fd, "reason") || undefined });
-    return `${plural(r.added + r.already, "skipped keyword")} added to the sheet.`;
-  });
-}
-/** Takes back exclusions the Hub made: one row, or everything a rule blocked. */
-export async function allowKeyword(id: string, fd: FormData) {
-  await run(fd, async (c) => { const sel = [...(await sop.withVariants(c.id, [z.uuid().parse(id)])).values()].flat(); return `${plural(await sop.allowKeywords(c, { ids: sel }), "keyword")} allowed and back under “To check”. The profile won't exclude ${sel.length === 1 ? "it" : "them"} again.`; });
-}
-export async function allowRule(fd: FormData) {
-  await run(fd, async (c) => `${plural(await sop.allowKeywords(c, { rule: f(fd, "rule") || "-" }), "keyword")} allowed. New ones will still be excluded: to stop that, change the client profile.`);
-}
-export async function refreshData(fd: FormData) {
-  await run(fd, async (c) => { const r = await sop.refreshKeywordData(c); return `Data updated for ${plural(r.updated, "keyword")}.${r.dropped ? ` ${plural(r.dropped, "seed")} with no volume and no impressions moved to Excluded.` : ""}${r.excluded ? ` ${plural(r.excluded, "keyword")} excluded by the client profile.` : ""}${r.note ? ` ${r.note}` : ""}`; }, "edit_content");
-}
-
-// ─── Step 2 ─────────────────────────────────────────────
-/** Saves the sheet: each row's verdict, reason, priority and what Google shows, only where something changed. */
-export async function saveSheet(fd: FormData) {
-  await run(fd, async (c) => {
-    let n = 0;
-    const same = await sop.withVariants(c.id, ids(fd, "row"));
-    for (const id of ids(fd, "row")) {
-      const now = [f(fd, `v_${id}`), f(fd, `r_${id}`), f(fd, `p_${id}`), f(fd, `s_${id}`), f(fd, `i_${id}`)].join("|");
-      if (now === f(fd, `o_${id}`)) continue;
-      const verdict = oneOf<Verdict>(VERDICT_LABEL, f(fd, `v_${id}`)) ?? undefined;
-      const reason = oneOf<ExcludeReason>(EXCLUDE_REASON_LABEL, f(fd, `r_${id}`));
-      if (verdict === "exclude" && !reason) throw new Error("Every excluded keyword needs a reason. Pick one and save again.");
-      n += await sop.setKeywords(c.id, same.get(id) ?? [id], { verdict, reason, priority: oneOf<Priority>(PRIORITY_LABEL, f(fd, `p_${id}`)), serpShows: oneOf<SerpShows>(SERP_SHOWS_LABEL, f(fd, `s_${id}`)), intent: oneOf<SopIntent>(SOP_INTENT_LABEL, f(fd, `i_${id}`)) ?? undefined });
-    }
-    return n ? `${plural(n, "keyword")} saved.` : "Nothing changed.";
-  });
-}
-export async function bulkKeywords(fd: FormData) {
-  await run(fd, async (c) => {
-    const ticked = ids(fd), what = f(fd, "bulk");
-    if (!ticked.length) throw new Error("Tick the keywords first.");
-    // A row stands for its near-duplicates too.
-    const sel = [...new Set([...(await sop.withVariants(c.id, ticked)).values()].flat())];
-    if (what === "delete") { await sop.deleteKeywords(c.id, sel); return `${plural(sel.length, "keyword")} deleted.`; }
-    if (what === "accept") return `${plural(await sop.acceptSuggestions(c, sel), "suggestion")} accepted.`;
-    const [k, v] = what.split(":");
-    if (k === "verdict" && oneOf<Verdict>(VERDICT_LABEL, v)) {
-      const reason = oneOf<ExcludeReason>(EXCLUDE_REASON_LABEL, f(fd, "reason"));
-      if (v === "exclude" && !reason) throw new Error("Pick the reason for excluding them.");
-      return `${plural(await sop.setKeywords(c.id, sel, { verdict: v as Verdict, reason: v === "exclude" ? reason : null }), "keyword")} set to ${VERDICT_LABEL[v as Verdict]}.`;
-    }
-    if (k === "priority" && oneOf<Priority>(PRIORITY_LABEL, v)) return `${plural(await sop.setKeywords(c.id, sel, { priority: v as Priority }), "keyword")} set to ${PRIORITY_LABEL[v as Priority]} priority.`;
-    if (k === "serp" && oneOf<SerpShows>(SERP_SHOWS_LABEL, v)) return `${plural(await sop.setKeywords(c.id, sel, { serpShows: v as SerpShows }), "keyword")} tagged.`;
-    throw new Error("Pick what to do with the ticked keywords.");
-  });
-}
-export async function acceptAll(fd: FormData) {
-  await run(fd, async (c) => `${plural(await sop.acceptSuggestions(c), "suggestion")} accepted. Check the excluded list before moving on.`);
-}
-export async function untrackNoVolume(fd: FormData) {
-  await run(fd, async (c) => `${plural(await sop.untrackNoVolume(c), "keyword")} removed from rank tracking.`);
 }
 
 // ─── Step 3 ─────────────────────────────────────────────

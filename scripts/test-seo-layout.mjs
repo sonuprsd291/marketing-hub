@@ -2,9 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SEO_PAGE } from "../lib/seo-pages.ts";
 import { CHANNELS } from "../lib/channel-navigation.ts";
-import { SEARCH_GROUPS, groupRows, searchGroupOf, stepLink } from "../lib/seo-workflow.ts";
+import { SEARCH_GROUPS, groupRows, searchGroupOf, stepNumber } from "../lib/seo-workflow.ts";
 import { SOP_STEPS } from "../lib/seo-sop-steps.ts";
-import { DEFAULT_SORT, nextSort, parseSort, sortParam, sortSheet } from "../lib/seo-sheet-rules.ts";
 import { findScore, nextForKeyword } from "../lib/seo-find-rules.ts";
 
 test("one name per page: no name is used for two pages, and the menu uses the same names", () => {
@@ -20,46 +19,22 @@ test("one name per page: no name is used for two pages, and the menu uses the sa
 
 test("the step row shows a phase's numbered steps; its other pages sit under More, never in both", () => {
   const all = SEARCH_GROUPS.flatMap((g) => groupRows(g, "wordpress").steps);
-  assert.deepEqual(all.map((s) => s.n), SOP_STEPS.map((s) => s.n), "1 to 12 across the four phases");
+  assert.deepEqual(all.map((s) => s.n), SOP_STEPS.filter((s) => s.key !== "filter").map((s) => s.n), "1 to 12 across the four phases; 1 and 2 are one screen");
   for (const g of SEARCH_GROUPS) {
     const { steps, more } = groupRows(g, "wordpress"), own = steps.map((s) => s.href.split("?")[0]);
     for (const t of more) assert.ok(!own.includes(`/seo/${t.slug}`), t.slug);
     for (const s of steps) assert.equal(searchGroupOf(s.href.split("?")[0])?.group, g.key, `${s.key} opens inside its own phase`);
   }
-  assert.equal(stepLink(SOP_STEPS.find((s) => s.key === "filter")), "/seo/sheet");
-});
-
-const row = (keyword, searches, x = {}) => ({ keyword, searches, volumeKnown: searches !== null, impressions: 0, position: null, verdict: "pending", priority: null, page: "", ...x });
-const order = (rows, sort) => sortSheet(rows, sort).map((r) => r.keyword);
-test("the keyword sheet starts with the highest volume; unknown volumes come last", () => {
-  const rows = [row("a", 10), row("b", null, { impressions: 5 }), row("c", 900), row("d", 0), row("e", null, { impressions: 50 })];
-  assert.deepEqual(order(rows, DEFAULT_SORT), ["c", "a", "d", "e", "b"]);
-  assert.deepEqual(order(rows, { key: "volume", dir: "asc" }), ["d", "a", "c", "e", "b"], "unknown stays last the other way round");
-  assert.deepEqual(rows.map((r) => r.keyword), ["a", "b", "c", "d", "e"], "the list itself is not changed");
-});
-test("every column sorts, empty cells last", () => {
-  const rows = [row("x", 5, { position: 12, verdict: "exclude", priority: "low" }), row("y", 5, { verdict: "keep", page: "Zebra" }), row("z", 5, { position: 3, page: "Apple", priority: "high" })];
-  assert.deepEqual(order(rows, parseSort("position")), ["z", "x", "y"]);
-  assert.deepEqual(order(rows, parseSort("position-desc")), ["x", "z", "y"]);
-  assert.deepEqual(order(rows, parseSort("page")), ["z", "y", "x"]);
-  assert.deepEqual(order(rows, parseSort("verdict")), ["z", "y", "x"], "still to decide first");
-  assert.deepEqual(order(rows, parseSort("priority")), ["z", "x", "y"]);
-  assert.deepEqual(order(rows, parseSort("keyword-desc")), ["z", "y", "x"]);
-});
-test("clicking a heading sorts by it, clicking again turns it round; unknown addresses fall back", () => {
-  assert.equal(sortParam(nextSort(DEFAULT_SORT, "position")), "position-asc");
-  assert.equal(sortParam(nextSort(parseSort("position-asc"), "position")), "position-desc");
-  assert.deepEqual(parseSort("toString-asc"), DEFAULT_SORT);
-  assert.deepEqual(parseSort(undefined), DEFAULT_SORT);
+  assert.equal(stepNumber(all[0]), "1–2"); assert.equal(stepNumber(all[1]), "3");
 });
 
 const facts = { inSheet: true, verdict: "keep", reason: null, googleDue: false, suggestion: null, page: { id: "p1", url: "https://a.example/cups", hasBrief: true, live: true, indexed: true }, frozenUntil: null, waiting: 0, todo: null };
 const next = (x) => nextForKeyword("paper cups", { ...facts, ...x }, (d) => `on ${d}`);
 test("the next action: one per keyword, and never work on a frozen page", () => {
   assert.equal(next({}).tone, "none");
-  assert.match(next({ inSheet: false }).text, /not in the keyword sheet/);
+  assert.match(next({ inSheet: false }).text, /not in keyword research/);
   assert.equal(next({ verdict: "exclude", reason: "Not offered" }).text, "Nothing to do. Excluded: Not offered.");
-  assert.equal(next({ verdict: "pending", googleDue: true }).href, "/seo/sheet?view=check&q=paper+cups");
+  assert.equal(next({ verdict: "pending", googleDue: true }).href, "/seo/sheet?q=paper+cups");
   assert.match(next({ verdict: "pending", suggestion: "Keep, High" }).text, /Keep, High/);
   assert.equal(next({ page: null }).label, "Choose a page");
   const frozen = next({ frozenUntil: "2027-01-12", waiting: 2, todo: { title: "Rewrite the title" } });

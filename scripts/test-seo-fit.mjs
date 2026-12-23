@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { sopIntent, suggestVerdict, variantKey, groupVariants, clusterKeywords, normKw } from "../lib/seo-sop-keywords.ts";
 import { profileFilter, readAvoid, offerMatch } from "../lib/seo-profile-rules.ts";
-import { cleanFit, fitKey, fitPrompt } from "../lib/seo-fit-rules.ts";
+import { fitKey } from "../lib/seo-fit-rules.ts";
 
 const input = (antiOffer, extra = {}) => ({ name: "Acme Water", website: "https://acme.example", services: ["Paper water bottle", "Natural mineral water distributorship"], profile: { offerings: "Paper water bottle\nNatural mineral water", antiOffer, ...extra } });
 
@@ -57,12 +57,6 @@ test("near-duplicates form one group led by the most searched; decisions are nev
   assert.equal(clusterKeywords(rows).length, 1);
 });
 
-test("the AI's answer is checked before it is saved", () => {
-  const words = ["one", "two", "three"], m = cleanFit({ items: [{ n: 1, fit: "yes", reason: "competitor", intent: "commercial", why: "x" }, { n: 2, fit: "no", reason: "made_up", intent: "nonsense", why: " a  b " }, { n: 2, fit: "yes" }, { n: 9, fit: "no" }, { n: 3, fit: "maybe" }] }, words, "K", "T");
-  assert.deepEqual(m.get("one"), { fit: "yes", reason: null, why: "", intent: "commercial", key: "K", at: "T" });
-  assert.deepEqual(m.get("two"), { fit: "no", reason: "not_sold", why: "a b", intent: null, key: "K", at: "T" });
-  assert.equal(m.size, 2);
-  for (const bad of [null, "x", {}, { items: "x" }, [null]]) assert.equal(cleanFit(bad, words, "K", "T").size, 0);
+test("a reading belongs to one profile and one set of services", () => {
   assert.notEqual(fitKey({ antiOffer: "a" }, [{ name: "S" }]), fitKey({ antiOffer: "b" }, [{ name: "S" }])); assert.notEqual(fitKey({}, [{ name: "S" }]), fitKey({}, [{ name: "T" }]));
-  assert.match(fitPrompt("Brand: X", [{ name: "S", segments: [], alternatives: ["plastic"], areas: [] }], ["a", "b"]), /not sold: plastic[\s\S]*1\. a\n2\. b/);
 });
