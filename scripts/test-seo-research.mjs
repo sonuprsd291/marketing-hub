@@ -1,0 +1,109 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { makeSorter, sortKeywords, vocabularyOf, isLeft, summarise, aiQueue, pickExamples, scoreAi, NO_FACTS } from "../lib/seo-research-rules.ts";
+import { applyEdit, playPatch, PagesError, previewEdit, acceptEdit, toCsv, planImport, emptyKw } from "../lib/seo-research-edit.ts";
+import { sopIntent, normKw } from "../lib/seo-sop-keywords.ts";
+
+const who = { by: "Asha", at: "2026-12-23T10:00:00.000Z" };
+const svc = (name, x = {}) => ({ name, kind: "product", segments: [], problems: [], alternatives: [], areas: ["Pune", "Nashik"], pillarUrl: null, sort: 0, ...x });
+/** A made-up client. Rows: [keyword, searches, extra keyword fields, extra facts]. */
+function make(rows, extra = {}) {
+  const env = { name: "Zebra Lamps", website: "https://zebralamps.example", brand: ["zebra lamps"], synonyms: [], facts: {} };
+  const state = { kws: {}, groups: {}, removed: {}, services: { s1: svc("Desk lamp"), s2: svc("Floor lamp", { sort: 1, areas: ["Pune"] }) }, profile: { offerings: "Desk lamp\nFloor lamp", antiOffer: "lava lamp", competitors: "Glowco" }, rules: [], ...extra };
+  rows.forEach(([k, n, kw = {}, f = {}], i) => { const id = `k${i}`; state.kws[id] = { ...emptyKw(normKw(k), env), ok: false, i: sopIntent(k), ...kw }; env.facts[id] = { ...NO_FACTS, n, known: true, src: ["planner"], ...f }; });
+  return { state, env, id: (k) => Object.keys(state.kws).find((i) => state.kws[i].k === normKw(k)) };
+}
+const sort = (m, s = m.state) => { const sorter = makeSorter(s, m.env, vocabularyOf(s)); return { sorter, groups: sortKeywords(s, sorter, m.env) }; };
+const of = (groups, id) => groups.find((g) => g.ids.includes(id));
+const ai = (key, x) => ({ fit: "yes", reason: null, why: "fits", intent: null, key, at: "", sure: true, verdict: "keep", ...x });
+
+test("variants are one group led by the most searched", () => {
+  const m = make([["desk lamp", 900], ["desk lamps", 400], ["lamp desk", 90], ["floor lamp", 700], ["how to clean a desk lamp", 200], ["desk lamp in pune", 50]]), { groups } = sort(m), g = of(groups, "k0");
+  assert.deepEqual(g.ids, ["k0", "k1", "k2"]); assert.equal(g.main, "k0"); assert.equal(g.searches, 1390); assert.equal(g.service, "s1");
+  assert.notEqual(of(groups, "k5").key, g.key, "another area is another group"); assert.equal(of(groups, "k5").area, "pune");
+});
+
+test("rules first, buying words that fit are clear, everything else needs a person", () => {
+  const m = make([["buy desk lamp", 900], ["lava lamp", 800], ["glowco desk lamp", 300], ["desk lamp jobs", 100], ["desk lamp in chennai", 80], ["garden bench", 500], ["how desk lamp works", 60], ["certified desk lamp", 70]]), { groups } = sort(m), tab = (i) => of(groups, `k${i}`).tab, sug = (i) => of(groups, `k${i}`).sug;
+  assert.equal(tab(0), "keep"); assert.deepEqual([1, 2, 3, 4].map(tab), Array(4).fill("exclude"));
+  assert.deepEqual([1, 2, 4].map((i) => sug(i).r), ["not_sold", "competitor", "location"]);
+  assert.deepEqual([5, 6, 7].map(tab), Array(3).fill("needs"), "never guess");
+});
+
+test("area keywords without data stay as “No search data”, are not excluded and don't count as left", () => {
+  const m = make([["desk lamp in nashik", null, {}, { src: ["area"] }], ["purple widget", null]]), { groups } = sort(m);
+  assert.equal(of(groups, "k0").tab, "nodata"); assert.equal(isLeft(of(groups, "k0")), false);
+  assert.equal(of(groups, "k1").sug.r, "no_volume");
+});
+
+test("AI: sure goes to the clear tabs, not sure goes to Needs you, a rule always wins, an old reading counts for nothing", () => {
+  const m = make([["reading light", 500], ["garden bench", 400], ["bed light", 300], ["lava lamp", 200], ["desk lamp shop", 100], ["study light", 90]]), key = sort(m).sorter.key, put = (i, x) => { m.env.facts[`k${i}`].ai = ai(key, x); };
+  put(0, {}); put(1, { fit: "no", verdict: "exclude", reason: "not_sold" }); put(2, { sure: false }); put(3, {}); put(4, { fit: "no", verdict: "exclude", reason: "not_sold" }); m.env.facts.k5.ai = { ...ai("old", {}) };
+  const { groups, sorter } = sort(m), tab = (i) => of(groups, `k${i}`).tab;
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(tab), ["keep", "exclude", "needs", "exclude", "needs", "needs"]);
+  assert.deepEqual(aiQueue(m.state, groups, m.env, sorter).map((g) => g.main), ["k5"], "only new or changed ones are sent");
+  for (const k of Object.values(m.state.kws)) assert.equal(k.v, "pending", "AI never sets a verdict");
+});
+
+test("a verdict on a group, an own verdict for one keyword, undo and redo", () => {
+  const m = make([["desk lamp", 900], ["desk lamps", 400], ["lamp desk", 90]]), a = applyEdit(m.state, { op: "set", ids: ["k1"], set: { verdict: "exclude", reason: "other" }, own: true }, m.env, who), b = applyEdit(a.state, { op: "set", ids: ["k0", "k1", "k2"], set: { verdict: "keep" } }, m.env, who);
+  assert.deepEqual(["k0", "k1", "k2"].map((i) => b.state.kws[i].v), ["keep", "exclude", "keep"]); assert.match(b.label, /own stayed/);
+  assert.equal(b.state.kws.k0.by, "Asha"); assert.ok(b.state.kws.k0.l.includes("verdict")); assert.ok(b.state.kws.k0.p);
+  assert.equal(m.state.kws.k0.v, "pending", "the state given is untouched");
+  assert.deepEqual(playPatch(b.state, b.patch, true), a.state); assert.deepEqual(playPatch(playPatch(b.state, b.patch, true), JSON.parse(JSON.stringify(b.patch))), b.state);
+});
+
+test("editing the intent doesn't regroup, reset brings the suggestion back", () => {
+  const m = make([["desk lamp", 900], ["desk lamps", 400]]), a = applyEdit(m.state, { op: "set", ids: ["k1"], set: { intent: "informational", service: "s2", area: "Pune" } }, m.env, who).state;
+  assert.equal(sort(m, a).groups.length, 1); assert.deepEqual([a.kws.k1.i, a.kws.k1.s, a.kws.k1.a], ["informational", "s2", "pune"]);
+  const r = applyEdit(a, { op: "reset", ids: ["k1"], fields: ["intent", "service", "area"] }, m.env, who).state.kws.k1;
+  assert.deepEqual([r.i, r.s, r.a, r.l, r.by], [m.state.kws.k1.i, null, null, [], null]);
+});
+
+test("merge, split, rename and main keyword; removed keywords can come back", () => {
+  const m = make([["desk lamp", 900], ["desk lamps", 400], ["floor lamp", 700]]), g = sort(m).groups, to = of(g, "k0");
+  const merged = applyEdit(m.state, { op: "join", ids: ["k2"], to: to.key, with: to.ids }, m.env, who).state; assert.equal(sort(m, merged).groups.length, 1);
+  const split = applyEdit(merged, { op: "join", ids: ["k1"], to: "m:1", name: "Lamps" }, m.env, who).state, sg = sort(m, split).groups; assert.equal(of(sg, "k1").name, "Lamps"); assert.equal(sg.length, 2);
+  const main = applyEdit(merged, { op: "main", key: to.key, id: "k2", ids: ["k0", "k1", "k2"] }, m.env, who).state; assert.equal(sort(m, main).groups[0].main, "k2");
+  const gone = applyEdit(m.state, { op: "remove", ids: ["k1"] }, m.env, who); assert.ok(gone.state.removed.k1); assert.deepEqual(playPatch(gone.state, gone.patch, true).kws.k1, m.state.kws.k1);
+  assert.equal(applyEdit(gone.state, { op: "restore", ids: ["k1"] }, m.env, who).state.kws.k1.k, "desk lamps");
+  assert.equal(applyEdit(gone.state, { op: "add", kws: [{ id: "n1", k: "Desk Lamps" }, { id: "n2", k: "desk lamp" }, { id: "n3", k: "wall lamp" }] }, m.env, who).state.kws.n3.k, "wall lamp");
+  assert.throws(() => applyEdit(m.state, { op: "add", kws: [{ id: "n", k: "desk lamp" }] }, m.env, who), /Nothing new/);
+});
+
+test("always exclude: previewed, never overrides a person, undone in one step, never the client's own words", () => {
+  const m = make([["reading light", 500], ["reading light repair", 90], ["repair desk", 40, { v: "keep", l: ["verdict"], by: "Asha" }]]), e = { op: "rule", word: "repair", reason: "not_sold", on: true }, p = previewEdit(m.state, e, m.env);
+  assert.deepEqual(p.changed.map((x) => x.keyword), ["reading light repair"]); assert.equal(p.stays[0].keyword, "repair desk");
+  const a = applyEdit(m.state, e, m.env, who); assert.equal(of(sort(m, a.state).groups, "k1").sug.why, "“repair” is always excluded for this client."); assert.equal(a.state.kws.k2.v, "keep");
+  assert.deepEqual(playPatch(a.state, a.patch, true).rules, []);
+  assert.throws(() => applyEdit(m.state, { ...e, word: "lamp" }, m.env, who), /own keywords/);
+});
+
+test("taking a mapped keyword off Keep names its page and asks", () => {
+  const m = make([["desk lamp", 900, { v: "keep", pg: "p1", ro: "primary" }]]), e = { op: "set", ids: ["k0"], set: { verdict: "exclude", reason: "other" } };
+  assert.throws(() => applyEdit(m.state, e, m.env, who), (x) => x instanceof PagesError && x.hits[0].page === "p1");
+  assert.equal(applyEdit(m.state, { ...e, pages: "update" }, m.env, who).state.kws.k0.pg, null);
+  const left = applyEdit(m.state, { ...e, pages: "leave" }, m.env, who).state.kws.k0; assert.equal(left.pg, "p1"); assert.ok(left.l.includes("page"));
+});
+
+test("spreadsheet: an export brought back changes nothing, edits are listed first", () => {
+  const m = make([["desk lamp", 900], ["desk lamps", 400], ["garden bench", 300], ["desk lamp in pune", 200], ["buy desk lamp", 100, { v: "keep" }]]), { groups, sorter } = sort(m), csv = toCsv(m.state, groups, m.env, sorter), plan = (t) => planImport(m.state, t, m.env, () => "n1");
+  assert.deepEqual(plan(csv), { edit: null, lines: [], problems: [] });
+  const r = plan("Keyword,Verdict,Reason,Area\ngarden bench,Exclude,not_sold\ndesk lamp,Maybe\nwall lamp,Keep\n"); assert.ok(r.lines.some((l) => /Add 1 keyword/.test(l))); assert.match(r.problems[0], /Maybe/);
+  const s = applyEdit(m.state, r.edit, m.env, who).state; assert.equal(s.kws.k2.v, "exclude"); assert.equal(s.kws.n1.v, "keep");
+});
+
+test("examples start with corrections; the test lists every wrong sure exclude", () => {
+  const m = make([["reading light", 500, { v: "keep" }], ["garden bench", 400, { v: "exclude", r: "not_sold" }], ["bed light", 300, { v: "keep" }]]), key = sort(m).sorter.key;
+  m.env.facts.k2.ai = ai(key, { fit: "no", verdict: "exclude" }); const ex = pickExamples(m.state, sort(m).groups, m.env);
+  assert.equal(ex[0].keyword, "bed light"); assert.equal(ex[0].corrected, true); assert.equal(ex.length, 3);
+  const t = (human, a, sure, searches) => ({ keyword: `${human}${searches}`, searches, human, ai: a, sure, why: "" }), r = scoreAi([t("keep", "exclude", true, 10), t("keep", "exclude", true, 90), t("keep", "exclude", false, 5), t("exclude", "exclude", true, 1)]);
+  assert.deepEqual([r.rate, r.sureRate, r.wrongExcludes.map((x) => x.searches)], [25, 33, [90, 10]]);
+});
+
+test("accepting a tab, the summary and its gaps; 2,500 keywords sort fast", () => {
+  const m = make([["buy desk lamp", 900], ["lava lamp", 800], ["garden bench", 10]]), { groups } = sort(m), s = applyEdit(m.state, acceptEdit(m.state, groups.filter((g) => g.tab !== "needs")), m.env, who).state, x = sort(m, s), sum = summarise(s, x.groups, x.sorter);
+  assert.deepEqual([sum.kept, sum.excluded, sum.undecided, sum.left], [1, 1, 1, 1]); assert.ok(sum.gaps.some((g) => g.service === "Floor lamp" && g.area === null)); assert.ok(sum.covered.some((g) => g.service === "Desk lamp"));
+  const w = ["desk", "floor", "table", "wall", "red", "blue", "steel", "wood", "led", "small"], big = make(Array.from({ length: 2500 }, (_, i) => [`${w[i % 10]} ${w[(i / 10 | 0) % 10]} lamp ${["price", "shop", "design", "online", "for office"][i % 5]} q${i / 50 | 0}x`, i])), t = performance.now(), { sorter } = sort(big), ms = performance.now() - t, t2 = performance.now(); sortKeywords(big.state, sorter, big.env); const again = performance.now() - t2; if (process.env.TIMES) console.log("ms", ms, again);
+  assert.ok(ms < 1500, `${ms} ms`);
+});

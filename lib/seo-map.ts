@@ -20,7 +20,8 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const HISTORY = 60, VERSIONS = 20;
 /** The same page or topic always gets the same id for a client, so a rebuild never duplicates a row. */
 const idFor = (clientId: string, key: string) => { const h = createHash("sha256").update(`${clientId}|${key}`).digest("hex"); return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`; };
-const mapped = and(eq(seoKeywords.verdict, "keep"), sql`(${seoKeywords.priority} is distinct from 'hold' or ${seoKeywords.pageId} is not null)`);
+/** Kept keywords, plus ones a person left on their page on purpose when they changed the verdict. */
+const mapped = sql`((${seoKeywords.verdict} = 'keep' and (${seoKeywords.priority} is distinct from 'hold' or ${seoKeywords.pageId} is not null)) or (${seoKeywords.pageId} is not null and 'page' = any(${seoKeywords.locked})))`;
 
 const rowOf = (p: SeoPage): MapPage => {
   const brief = p.brief as { manualAction?: boolean; writtenAt?: string };
@@ -104,6 +105,14 @@ async function learnSynonyms(c: Client, services: { name: string }[], kws: MapKe
   if (raw === null) return known;
   const used = new Set(known.sets.flat()), apart = [...topics, ...services.map((s) => reader.topic(s.name)).flatMap((a, i, all) => all.slice(i + 1).map((b) => [...a.filter((w) => !b.includes(w)), ...b.filter((w) => !a.includes(w))]))];
   return { asked: [...new Set([...known.asked, ...words])].slice(-2000), sets: [...known.sets, ...cleanSynonyms(raw, words.filter((w) => !used.has(w)), apart)] };
+}
+
+/** The same question for the whole research list, so its groups and the page map join the same words. */
+export async function refreshSynonyms(c: Client, keywords: MapKeyword[]) {
+  const [services, first] = await Promise.all([listServices(c.id), readDraft(db, c.id)]), ctx = groupContext(c, services.map((s) => ({ id: s.id, name: s.name, areas: s.areas })), keywords.map((k) => k.keyword), []);
+  const synonyms = await learnSynonyms(c, services, keywords, ctx, first.synonyms);
+  if (synonyms !== first.synonyms) await locked(c.id, async (tx) => writeDraft(tx, c.id, { ...(await readDraft(tx, c.id, true)), synonyms }));
+  return synonyms.sets;
 }
 
 /** Step 1: suggests pages for every kept keyword. The result is a draft; nothing is saved to the map. */

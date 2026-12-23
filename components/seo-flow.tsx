@@ -3,7 +3,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { ChevronDown, Search } from "lucide-react";
 import Link, { ClientScope } from "./client-link";
 import { useNavLocation } from "./nav-progress";
-import { SEARCH_GROUPS, searchGroupOf, groupRows, groupTools, stepLink, toolHref, type SearchGroupKey } from "@/lib/seo-workflow";
+import { SEARCH_GROUPS, searchGroupOf, groupRows, groupTools, stepNumber, toolHref, type SearchGroupKey } from "@/lib/seo-workflow";
 import { stepOf, type StepKey } from "@/lib/seo-sop-steps";
 import { SEO_PAGE } from "@/lib/seo-pages";
 import { ideaTabOf } from "@/lib/workspace-nav";
@@ -61,7 +61,7 @@ export function SeoFlowBar({ websiteType, clientChosen }: { websiteType?: string
     </div>
     {group && <div className="seo-flow-sub">
       <nav aria-label={`${group.label} steps`} className="seo-flow-tools">
-        {steps.map((s) => <Link key={s.key} href={stepLink(s)} aria-current={s.key === step ? "page" : undefined}>{progress?.done.includes(s.key) && <span className="seo-flow-done" title="Step done">✓</span>}{s.n}. {s.title}</Link>)}
+        {steps.map((s) => <Link key={s.key} href={s.href} aria-current={s.key === (step === "filter" ? "research" : step) ? "page" : undefined}>{progress?.done.includes(s.key) && (s.key !== "research" || progress.done.includes("filter")) && <span className="seo-flow-done" title="Step done">✓</span>}{stepNumber(s)}. {s.title}</Link>)}
         {inline ? more.map((t) => <Link key={t.slug} href={toolHref(t)} aria-current={t.slug === open?.slug ? "page" : undefined}>{t.label}</Link>)
           : open && <Link href={toolHref(open)} aria-current="page">{open.label}</Link>}
       </nav>

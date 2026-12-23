@@ -71,7 +71,7 @@ export function competitorBrands(p: BusinessProfile | null | undefined): string[
 }
 
 // ─── The filter ─────────────────────────────────────────
-export type ProfileBlock = { reason: Extract<ExcludeReason, "not_sold" | "avoid_list" | "competitor">; why: string; /** The term that blocked it. */ rule: string };
+export type ProfileBlock = { reason: ExcludeReason; why: string; /** The term that blocked it. */ rule: string };
 export type FilterInput = { name: string; website?: string | null; profile: BusinessProfile | null | undefined; services: string[] };
 
 /** The same trade in another word. One way only: a client's "coffee maker" is not a coffee manufacturer. */
@@ -147,6 +147,18 @@ export function profileFilter(f: FilterInput): (keyword: string) => ProfileBlock
     const hit = avoid.find((t) => !compares && hasTerm(kw, t.words) && !ownProduct(kw, t.words));
     if (!hit) return null;
     return { reason: hit.reason, why: hit.reason === "not_sold" ? `“${hit.term}” is on the profile's never-sell list.` : `“${hit.term}” is on the profile's never-say list.`, rule: hit.term };
+  };
+}
+
+/** “Always exclude this for this client”: a word or phrase a person chose while deciding keywords. */
+export type ClientRule = { word: string; reason: ExcludeReason; by: string; at: string };
+/** The rule a keyword falls under: the rule's words, next to each other and in that order, singular or plural. */
+export function clientRuleFor(rules: ClientRule[] | null | undefined): (keyword: string) => ProfileBlock | null {
+  const list = (rules ?? []).map((r) => ({ ...r, words: wordKeys(r.word) })).filter((r) => r.words.length);
+  return (keyword) => {
+    if (!list.length) return null;
+    const kw = wordKeys(keyword), hit = list.find((r) => kw.some((_, i) => r.words.every((w, j) => kw[i + j] === w)));
+    return hit ? { reason: hit.reason, why: `“${hit.word}” is always excluded for this client.`, rule: hit.word } : null;
   };
 }
 

@@ -13,6 +13,8 @@ import { saveKeywordDataConfig } from "../lib/keyword-data-config.ts";
 import { KEYWORD_DATA_DEFAULTS } from "../lib/keyword-data-math.ts";
 import * as sop from "../lib/seo-sop.ts";
 import * as ai from "../lib/seo-keyword-ai.ts";
+import { runResearchAi } from "../lib/seo-research-ai.ts";
+import { readResearch } from "../lib/seo-research.ts";
 
 if (!process.env.DATABASE_URL) { console.log("DATABASE_URL not set; skipping."); process.exit(0); }
 const saved = {}; let c;
@@ -75,25 +77,17 @@ test("never falls back to paid DataForSEO", async () => {
   assert.equal(mock.calls.filter((x) => x.host === "dataforseo").length, 0);
 });
 
-test("old unsearched seeds can be removed; decided ones stay", async () => {
-  await db.insert(seoKeywords).values([{ keyword: "old seed a" }, { keyword: "old seed b", verdict: "keep" }, { keyword: "old seed c", searches: 50 }].map((k) => ({ clientId: c.id, sources: ["seed"], ...k })));
-  assert.equal(await sop.removeLeftoverSeeds(c), 1);
-  const left = (await sheet()).map((k) => k.keyword); assert.ok(!left.includes("old seed a") && left.includes("old seed b") && left.includes("old seed c"));
-});
-
-test("AI check saves suggestions only, once per search, and page-one misfits aren't accepted", async () => {
+test("the AI check saves suggestions only, once per group, and a failure stops nothing", async () => {
   await db.delete(seoKeywords).where(eq(seoKeywords.clientId, c.id));
-  await db.insert(seoKeywords).values([{ keyword: "plastic cups", searches: 5000 }, { keyword: "paper cups", searches: 900 }, { keyword: "cups of paper", searches: 20 }, { keyword: "paper cup kya hai", searches: 100 }].map((k) => ({ clientId: c.id, sources: ["research"], volumeKnown: true, impressions: 200, position: 4, ...k })));
-  const asked = [], ask = async (_s, user) => { const list = user.split("Searches:\n")[1].split("\n"); asked.push(...list); return { items: list.map((l, i) => l.includes("plastic") ? { n: i + 1, fit: "no", reason: "not_sold", why: "wants plastic", intent: "transactional" } : { n: i + 1, fit: "yes", intent: l.includes("kya") ? "informational" : "transactional" }) }; };
-  const r = await ai.checkKeywordFit(c, { ask });
-  assert.deepEqual([r.checked, r.misfits, r.left], [3, 1, 0]); assert.equal(asked.length, 3, "near-duplicates asked once");
-  assert.ok((await sheet()).every((k) => k.verdict === "pending" && k.aiCheck));
-  assert.equal((await ai.checkKeywordFit(c, { ask })).checked, 0, "not asked again");
-  await sop.acceptSuggestions(c);
-  const by = new Map((await sheet()).map((k) => [k.keyword, k]));
-  assert.equal(by.get("plastic cups").verdict, "exclude"); assert.match(by.get("plastic cups").note, /^AI: wants plastic/);
-  assert.equal(by.get("paper cups").verdict, "keep"); assert.equal(by.get("cups of paper").verdict, "keep"); assert.equal(by.get("paper cup kya hai").intent, "informational");
-  await assert.rejects(ai.checkKeywordFit({ ...c, businessProfile: { antiOffer: "new" } }, { ask: async () => { throw new Error("down"); } }), /down/);
+  await db.insert(seoKeywords).values([{ keyword: "wax cups", searches: 5000 }, { keyword: "paper cups", searches: 900 }, { keyword: "cups of paper", searches: 20 }, { keyword: "rivalco sale", searches: 100 }].map((k) => ({ clientId: c.id, sources: ["research"], volumeKnown: true, ...k })));
+  const asked = [], ask = async (_s, user) => { const list = user.split("Groups:\n")[1].split("\n"); asked.push(...list); return { items: list.map((l, i) => ({ n: i + 1, sure: true, ...(l.includes("wax") ? { verdict: "exclude", reason: "not_sold", why: "wants wax cups" } : { verdict: "keep", why: "wants cups" }) })) }; };
+  await assert.rejects(runResearchAi(c.id, "T", { ask: async () => { throw new Error("down"); } }).then((r) => { if (r.error) throw new Error(r.error); }), /down/);
+  const r = await runResearchAi(c.id, "T", { ask });
+  assert.ok(!asked.some((l) => l.includes("rivalco")), "the client's rules go first; the AI isn't asked"); assert.ok(asked.length >= 1 && r.done === asked.length, asked.join("; "));
+  assert.ok((await sheet()).every((k) => k.verdict === "pending"), "no verdict from the AI"); assert.equal((await runResearchAi(c.id, "T", { ask })).done, 0, "not asked again");
+  const { groups, state } = await readResearch(c.id), of = (kw) => groups.find((g) => g.ids.some((id) => state.kws[id].k === kw));
+  assert.equal(of("wax cups").tab, "exclude"); assert.match(of("wax cups").sug.why, /wants wax cups/); assert.equal(of("paper cups").tab, "keep"); assert.equal(of("cups of paper"), of("paper cups")); assert.equal(of("rivalco sale").sug.r, "competitor");
+  await db.update(seoKeywords).set({ verdict: "exclude", excludeReason: "not_sold" }).where(and(eq(seoKeywords.clientId, c.id), eq(seoKeywords.keyword, "wax cups")));
 });
 
 test("clearing keeps a copy and can be undone exactly", async () => {

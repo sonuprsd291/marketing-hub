@@ -15,6 +15,8 @@ import { KEYWORD_DATA_DEFAULTS } from "../lib/keyword-data-math.ts";
 import { MAX_ADD } from "../lib/seo-rank-rules.ts";
 import * as sop from "../lib/seo-sop.ts";
 import * as M from "../lib/mcp-sop.ts";
+import * as R from "../lib/seo-research.ts";
+import { acceptEdit } from "../lib/seo-research-edit.ts";
 
 if (!process.env.DATABASE_URL) { console.log("DATABASE_URL not set; skipping."); process.exit(0); }
 const towns = Array.from({ length: 40 }, (_, n) => `Town ${String.fromCharCode(65 + (n % 26))}${n}`);
@@ -81,12 +83,14 @@ for (const x of CASES) test(`${x.name}: Step 1 twice, nothing that qualifies dis
   assert.ok(r2.already >= r1.added); assert.equal(r2.found, r2.added + r2.already + Object.values(r2.reasons).reduce((a, b) => a + b, 0));
 
   // Volume pull and Accept all leave the local phrases alone.
-  await sop.refreshKeywordData(c); await sop.acceptSuggestions(c);
+  await sop.refreshKeywordData(c);
+  { const { groups, state } = await R.readResearch(c.id), e = acceptEdit(state, groups.filter((g) => g.tab === "exclude")); assert.ok(e); await R.editResearch(c.id, e, "T"); }
   assert.ok((await sheet(c.id)).filter((k) => k.sources.includes("area")).every((k) => k.verdict !== "exclude"), "local phrases are never excluded by the Hub");
 
-  // Undo: allowed for good, also after the profile runs again.
-  assert.equal(await sop.allowKeywords(c, { rule: x.rule }), 1); await sop.applyProfile(c); await sop.findPlannerKeywords(c, null);
-  assert.equal((await sheet(c.id)).find((k) => k.keyword === x.blocked).verdict, "pending");
+  // Undo, then keep one the profile rules out.
+  await R.editResearch(c.id, "undo", "T");
+  await R.editResearch(c.id, { op: "set", ids: [(await sheet(c.id)).find((k) => k.keyword === x.blocked).id], set: { verdict: "keep" } }, "T"); await sop.applyProfile(c); await sop.findPlannerKeywords(c, null);
+  assert.equal((await sheet(c.id)).find((k) => k.keyword === x.blocked).verdict, "keep", "a person's Keep beats the rule, also after a new pull");
 
   // Skipped list: open it and add from it.
   const out = await sop.skippedKeywords(c.id, { source: "research", reason: "over_limit" }); assert.ok(out.length > 100);

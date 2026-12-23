@@ -15,7 +15,7 @@ export const SOP_STEPS: SopStep[] = [
     { key: "planner", label: "Keywords found in Google Keyword Planner" },
     { key: "sources", label: "Expanded with at least three sources" }, { key: "data", label: "Volume and Search Console data pulled for every keyword" },
   ] },
-  { key: "filter", n: "2", title: SEO_PAGE.sheet, output: "Buyer-intent keywords kept, the rest excluded with a reason", href: "/seo/sheet?view=check", act: "Tag keywords keep or drop", checklist: [
+  { key: "filter", n: "2", title: SEO_PAGE.sheet, output: "Buyer-intent keywords kept, the rest excluded with a reason", href: "/seo/sheet", act: "Tag keywords keep or drop", checklist: [
     { key: "serp", label: "Google results known for every High and Medium keyword" }, { key: "verdict", label: "Every keyword has a verdict" },
     { key: "excluded", label: "Excluded keywords logged with reasons" }, { key: "priority", label: "Priority set: High, Medium, Low, Hold" },
   ] },
