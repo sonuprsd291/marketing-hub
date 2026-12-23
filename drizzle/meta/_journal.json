@@ -425,8 +425,15 @@
     {
       "idx": 60,
       "version": "7",
-      "when": 1798017534159,
-      "tag": "0060_big_star_brand",
+      "when": 1798017225714,
+      "tag": "0060_low_shinobi_shaw",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798018163916,
+      "tag": "0061_wealthy_spectrum",
       "breakpoints": true
     }
   ]

@@ -1,5 +1,5 @@
 {
-  "id": "78c4f0a9-fe1c-478b-88d7-633b6d0711ba",
+  "id": "673db3e0-c7cf-4221-88bb-a32827c877ff",
   "prevId": "dae4d691-db69-4383-acef-5444ab6be403",
   "version": "7",
   "dialect": "postgresql",
@@ -1750,6 +1750,30 @@
         "ad": {
           "name": "ad",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "campaign_id": {
+          "name": "campaign_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ad_group_id": {
+          "name": "ad_group_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ad_id": {
+          "name": "ad_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "qualified": {
+          "name": "qualified",
+          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },
@@ -6356,13 +6380,6 @@
         },
         "locked": {
           "name": "locked",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "named": {
-          "name": "named",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

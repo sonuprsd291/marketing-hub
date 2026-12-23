@@ -1,5 +1,4 @@
-ALTER TABLE "seo_pages" ADD COLUMN "named" boolean DEFAULT false NOT NULL;
---> statement-breakpoint
+ALTER TABLE "seo_pages" ADD COLUMN "named" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 -- Names a person typed stay. Every other name now follows the live title or the main keyword.
 UPDATE "seo_pages" p SET "named" = true FROM "seo_maps" m
 WHERE m."client_id" = p."client_id" AND p."title" IS NOT NULL AND EXISTS (

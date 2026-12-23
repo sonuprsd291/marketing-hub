@@ -993,6 +993,11 @@ export const crmLeads = pgTable("crm_leads", {
   campaign: text("campaign"),
   adGroup: text("ad_group"),
   ad: text("ad"),
+  campaignId: text("campaign_id"),
+  adGroupId: text("ad_group_id"),
+  adId: text("ad_id"),
+  /** In a stage the CRM calls qualified, or won. Null = stored before the Hub kept this. */
+  qualified: boolean("qualified"),
   term: text("term"),
   landingPath: text("landing_path"),
   formName: text("form_name"),

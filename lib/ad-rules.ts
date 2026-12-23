@@ -3,6 +3,7 @@ import { and, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { db, adChanges, adRuleHits, adRules, alerts, metricsDaily, tasks, type AdRule, type AdRuleHit, type Client } from "./db";
 import { metaLevelInsights, metaObjects } from "./integrations/meta";
 import { memoAssets } from "./asset-memo";
+import { qualityLeads } from "./lead-quality";
 import { getAdStandards } from "./ad-standards";
 import { metricsFor } from "./ad-metrics";
 import { isEcommerce } from "./client-reporting";
@@ -37,7 +38,8 @@ async function loadHistory(c: Client, length: number, reach: { level: RuleLevel;
   }));
   const spend = await db.select({ date: metricsDaily.date, spend: sql<number>`sum(${metricsDaily.spend})::float` }).from(metricsDaily)
     .where(and(eq(metricsDaily.clientId, c.id), inArray(metricsDaily.source, ["meta", "google_ads"]), gte(metricsDaily.date, start), lte(metricsDaily.date, end))).groupBy(metricsDaily.date);
-  return buildHistory(rows, start, end, { reach: map, spend: Object.fromEntries(spend.map((s) => [s.date, s.spend])), monthlyBudget: c.thresholds?.monthlyBudget });
+  const leads = await qualityLeads(c, start, end, true);
+  return buildHistory(rows, start, end, { leads, reach: map, spend: Object.fromEntries(spend.map((s) => [s.date, s.spend])), monthlyBudget: c.thresholds?.monthlyBudget });
 }
 const plain = (e: unknown) => (e instanceof Error ? e.message : "Meta did not answer").replace(/EAA\w+/g, "[hidden]").slice(0, 200);
 

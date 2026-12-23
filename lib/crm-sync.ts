@@ -4,6 +4,7 @@ import { db, crmLeads, metricsDaily, type Client } from "./db";
 import { getLink, markLinkSync, secretOf } from "./client-integrations";
 import type { ClientIntegration } from "./db";
 import { suiteLeads } from "./integrations/dbs-suite";
+import { isQualified } from "./lead-quality-math";
 import { channelOf, campaignOf, byChannel, byCampaign, funnel, type LeadRow } from "./crm-attribution-math";
 
 /** The Business Suite link keeps two secrets: the read token (lead feed) and, optionally, the inbound key (to send IndiaMART enquiries in). */
@@ -26,13 +27,13 @@ export async function syncSuiteLeads(c: Client): Promise<string | null> {
   if (!token || !base) return null;
   try {
     const since = new Date(Date.now() - WINDOW_DAYS * 86400000).toISOString().slice(0, 10);
-    const { leads } = await suiteLeads(base, token, since);
+    const [{ leads, stages }, old] = await Promise.all([suiteLeads(base, token, since), db.select({ id: crmLeads.externalId }).from(crmLeads).where(and(eq(crmLeads.clientId, c.id), eq(crmLeads.origin, "dbs_suite"), eq(crmLeads.qualified, true)))]), before = new Set(old.map((r) => r.id));
     const rows = leads.map((l) => ({
       clientId: c.id, origin: "dbs_suite" as const, externalId: l.id,
       createdAt: ts(l.createdAt) ?? new Date(), channel: channelOf(l), source: l.source,
       stageName: l.stage.name || null, stageType: l.stage.type, stageChangedAt: ts(l.stageChangedAt),
       value: l.value || 0, invoiced: l.invoiced || 0, paid: l.paid || 0,
-      campaign: campaignOf(l), adGroup: l.ad.group, ad: l.ad.name, term: l.utm.term, landingPath: l.landingPath, formName: l.formName,
+      campaign: campaignOf(l), adGroup: l.ad.group, ad: l.ad.name, campaignId: l.utm.id ?? null, adGroupId: l.ad.groupId ?? null, adId: l.ad.id ?? null, qualified: isQualified(l.stage, stages, before.has(l.id)), term: l.utm.term, landingPath: l.landingPath, formName: l.formName,
       product: null, city: null,
     }));
     await db.transaction(async (tx) => {

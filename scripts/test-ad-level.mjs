@@ -66,9 +66,10 @@ test("rates and ROAS use one standard everywhere", () => {
 test("every standard has good on the right side of weak, and every rate has one", () => {
   for (const cur of ["INR", "USD", "AED"]) for (const m of metricsFor(cur)) {
     if (m.good !== undefined) assert.ok(m.lower ? m.good < m.weak : m.good > m.weak, m.key);
+    if (["crmMatch", "crmReturn"].includes(m.key)) continue; // No published figure: it depends on the client.
     if (["pct", "x", "dec", "sec"].includes(m.fmt) || m.money) assert.notEqual(m.good, undefined, m.key);
   }
-  assert.deepEqual(METRICS.filter((m) => m.fmt === "money" && !m.money).map((m) => m.key), ["spend", "cartValue", "checkoutValue", "revenue", "aov"]);
+  assert.deepEqual(METRICS.filter((m) => m.fmt === "money" && !m.money).map((m) => m.key), ["spend", "costQualified", "costWon", "wonValue", "cartValue", "checkoutValue", "revenue", "aov"]);
 });
 test("too little data is not judged", () => {
   assert.equal(rated("ctr", row("x", 10, 0, { impressions: 200, clicks: 0 }), "INR"), null);
@@ -160,7 +161,7 @@ test("saved standards are cleaned when read", () => {
 });
 
 test("every metric is still reachable in a tab, and the summary stays short", () => {
-  const groups = ["delivery", "video", "landing", "leads", "sales"], keys = new Set(groups.flatMap((g) => columnsFor(g, true, groups)).flatMap((c) => [c.key, ...(c.under ?? [])]));
+  const groups = ["delivery", "video", "landing", "leads", "quality", "sales"], keys = new Set(groups.flatMap((g) => columnsFor(g, true, groups)).flatMap((c) => [c.key, ...(c.under ?? [])]));
   assert.deepEqual(METRICS.map((m) => m.key).filter((k) => !keys.has(k)), []);
   for (const k of keys) assert.ok(metric(k), k);
   for (const shop of [true, false]) assert.ok(columnsFor("summary", shop, groups).length <= 9);

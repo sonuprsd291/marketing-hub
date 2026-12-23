@@ -114,7 +114,7 @@ test("the release locks pages that hold keywords and keeps the map as it was, on
   const [a, b, empty] = await db.insert(seoPages).values([{ clientId: c.id, url: "https://rel.example/red-mug", primaryKeyword: "red mug", title: "Mug", action: "improve" }, { clientId: c.id, url: "https://rel.example/planned", primaryKeyword: "blue bowl", title: "Old name", action: "new" }, { clientId: c.id, url: "https://rel.example/", action: "improve" }]).returning();
   for (const [k, p] of [["red mug", a], ["blue bowl", b]]) await db.update(seoKeywords).set({ pageId: p.id, role: "primary" }).where(and(eq(seoKeywords.clientId, c.id), eq(seoKeywords.keyword, k)));
   await db.insert(seoHiddenQueries).values({ clientId: c.id, pageId: a.id, question: "Which mug?", type: "definition", source: "sales" });
-  const before = await saved(c.id), sqls = readFileSync(new URL("../drizzle/0060_big_star_brand.sql", import.meta.url), "utf8").split("--> statement-breakpoint").slice(1);
+  const before = await saved(c.id), sqls = readFileSync(new URL("../drizzle/0061_wealthy_spectrum.sql", import.meta.url), "utf8").split("--> statement-breakpoint").slice(1);
   // Only this client: the real statements cover every client.
   await db.transaction(async (tx) => { await tx.execute(sql`create temp table keep_v on commit drop as select id from seo_map_versions`); const locks = await tx.execute(sql`select id from seo_pages where not locked and client_id <> ${c.id}`), named = await tx.execute(sql`select id from seo_pages where not named and client_id <> ${c.id}`);
     for (let i = 0; i < 2; i++) for (const q of sqls) await tx.execute(sql.raw(q));
