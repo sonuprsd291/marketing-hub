@@ -14,6 +14,7 @@ import { prettyRange } from "@/lib/dates";
 import { totalsFor, totalsByClient, derived, dailySeries, toChart, emptyTotals, type Source } from "@/lib/metrics";
 import { money, num, pct } from "@/lib/format";
 import { PageHeader, Card, Stat, Table, Empty, Flash, Delta } from "@/components/ui";
+import { AdNextCard } from "@/components/ad-workflow";
 import { PaidThisWeek } from "@/components/paid-autopilot";
 import { TrendChart } from "@/components/charts";
 import { CampaignTable } from "@/components/campaign-table";
@@ -35,6 +36,7 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
       <DataCoverage clientIds={coverageIds} range={current} sources={platform?[platform]:["meta","google_ads"]}/>
       <PaidDataGaps clientIds={coverageIds} platform={platform}/>
       <Flash sp={sp} />
+      {client && !platform && <AdNextCard client={client}/>}
       {client && !platform && <PaidThisWeek clientId={client.id}/>}
     </>
   );

@@ -863,6 +863,13 @@ export const adChanges = pgTable(
 );
 export type AdChange = typeof adChanges.$inferSelect;
 
+/** Ads workflow ticks per client (lib/ad-workflow-steps.ts). Monthly and weekly ticks stop counting when a new month or week starts. */
+export const adWorkflow = pgTable("ad_workflow", {
+  clientId: uuid("client_id").primaryKey().references(() => clients.id, { onDelete: "cascade" }),
+  ticks: jsonb("ticks").$type<Record<string, { at: string; by: string; skip?: boolean }>>().notNull().default({}),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 // ─── Meta ad rules: checked daily; changes they ask for are drafts in ad_changes ──
 export const adRules = pgTable("ad_rules", {
   id: uuid("id").primaryKey().defaultRandom(),

@@ -414,6 +414,13 @@
       "when": 1798015823094,
       "tag": "0058_true_trauma",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798016015210,
+      "tag": "0059_fast_cassandra_nova",
+      "breakpoints": true
     }
   ]
 }
