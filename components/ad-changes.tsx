@@ -21,7 +21,7 @@ function Detail({ ch, cur }: { ch: AdChange; cur: string }) {
     const items = ((ch.applied.items ?? t.items) as Item[]) ?? [], div = ch.platform === "meta" ? 100 : 1e6, sym = cur === "INR" ? "₹" : `${cur} `;
     return <ul className="mt-1 text-xs text-slate-600">{items.map((x) => <li key={x.name}>{x.name} ({x.level}): {sym}{Math.round(x.current / div).toLocaleString("en-IN")} → {sym}{Math.round(x.proposed / div).toLocaleString("en-IN")} / day</li>)}</ul>;
   }
-  if (ch.action === "pause_ad") return <p className="mt-1 text-xs text-slate-600">Ad “{String(t.name ?? t.adId)}”{t.campaign ? ` in “${String(t.campaign)}”` : ""}</p>;
+  if (ch.action === "pause_ad" || ch.action === "turn_on") return <p className="mt-1 text-xs text-slate-600">{t.level === "campaign" ? "Campaign" : t.level === "adset" ? "Ad set" : "Ad"} “{String(t.name ?? t.adId)}”{t.campaign ? ` in “${String(t.campaign)}”` : ""}</p>;
   return null;
 }
 
@@ -56,16 +56,17 @@ export async function AdChangesView({ clientId, back, embedded = false }: { clie
   };
   return <div id="ad-changes">
     <Card title="Ad account changes to approve" className={embedded ? "" : "mt-6"}>
-      <p className="mb-3 text-sm text-slate-600">Prepared by the weekly paid autopilot. Each one is checked against the client’s Paid limits again, using live account data, right before it is applied. Everything applied can be undone.</p>
+      <p className="mb-3 text-sm text-slate-600">Prepared by the weekly paid autopilot and your Ad rules. Each one is checked against the client’s Paid limits again, using live account data, right before it is applied. Everything applied can be undone.</p>
       {held > 0 && <form action={applyAllHeldAction} className="mb-3"><input type="hidden" name="clientId" value={clientId ?? ""} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Applying…">Apply all {held} approved</SubmitButton></form>}
-      {waiting.length ? <ul className="grid gap-3">{waiting.map(row)}</ul> : <Empty title="Nothing waiting">New changes appear here after the Monday paid autopilot run.</Empty>}
+      {waiting.length ? <ul className="grid gap-3">{waiting.map(row)}</ul> : <Empty title="Nothing waiting">New changes appear here after the Monday paid autopilot run or when an ad rule catches something.</Empty>}
     </Card>
     {!embedded && <Card title="History" className="mt-6">{history.length ? <ul className="grid gap-3">{history.map(row)}</ul> : <Empty title="No changes yet">Applied, undone and rejected changes are listed here.</Empty>}</Card>}
   </div>;
 }
 
 const NOTE: Record<AdAction, string> = {
-  pause_ad: "Meta ads seen 3+ times per person whose click-through fell 25%+.",
+  pause_ad: "Autopilot: Meta ads seen 3+ times per person whose click-through fell 25%+. These switches don’t apply to Ad rules, which always wait for you.",
+  turn_on: "Asked for by Ad rules. Always waits for you.",
   add_negatives: "Google search terms with spend and no conversions, added to their campaign as negatives.",
   add_keywords: "Converting Google search terms, added as keywords to the ad group they came from.",
   budget_change: "Scales daily budgets so the month lands on the monthly budget. Auto-approve only: you still press Apply.",

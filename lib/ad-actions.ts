@@ -1,5 +1,7 @@
 import "server-only";
 import { and, eq, gte, inArray } from "drizzle-orm";
+import { totalsFor } from "./metrics";
+import { daysAgo } from "./dates";
 import { db, clients, adChanges, type AdChange, type AdAction, type Client } from "./db";
 import { getSetting, setSetting } from "./settings";
 import { metaGet, metaPost, actId } from "./integrations/meta";
@@ -49,6 +51,25 @@ async function apply(ch: AdChange, c: Client, l: PaidLimits): Promise<Record<str
   const cap = weeklyCap(l, ch.action), used = await usedThisWeek(c.id, ch.action), size = changeSize(ch.action, t);
   if (used + size > cap) throw new Error(`Weekly limit reached: ${used} of ${cap} already used this week for “${ch.action.replace("_", " ")}”. Raise it in Paid limits or wait until Monday.`);
 
+  if (ch.action === "turn_on" && ch.platform === "meta") {
+    const id = String(t.adId);
+    if (!/^\d+$/.test(id)) throw new Error("Unexpected id.");
+    const before = await metaGet<{ status: string }>(id, { fields: "status" });
+    if (before.status !== "PAUSED") throw new Error("It is not paused any more, so nothing was changed.");
+    await metaPost(id, { status: "ACTIVE" });
+    return { before: before.status };
+  }
+  if (ch.action === "pause_ad" && ch.platform === "meta" && (t.level === "adset" || t.level === "campaign")) {
+    const id = String(t.adId), campaignId = String(t.campaignId ?? ""), set = t.level === "adset", active = { fields: "id", effective_status: '["ACTIVE"]', limit: "200" };
+    if (!/^\d+$/.test(id) || (set && !/^\d+$/.test(campaignId))) throw new Error("Unexpected id.");
+    if (l.keepOneActiveAd) {
+      const rest = await metaGet<{ data: { id: string }[] }>(set ? `${campaignId}/adsets` : `${actId(c.metaAdAccountId!)}/campaigns`, active);
+      if (!rest.data.some((x) => x.id !== id)) throw new Error(`Not paused: it is the only running ${set ? "ad set in its campaign" : "campaign"} (limit “keep one ad running”).`);
+    }
+    const before = await metaGet<{ status: string }>(id, { fields: "status" });
+    await metaPost(id, { status: "PAUSED" });
+    return { before: before.status };
+  }
   if (ch.action === "pause_ad" && ch.platform === "meta") {
     const adId = String(t.adId), adsetId = String(t.adsetId ?? "");
     if (!/^\d+$/.test(adId) || (adsetId && !/^\d+$/.test(adsetId))) throw new Error("Unexpected ad id.");
@@ -84,6 +105,10 @@ async function apply(ch: AdChange, c: Client, l: PaidLimits): Promise<Record<str
       else { const [row] = await googleAdsSearch(c.googleAdsCustomerId!, `SELECT campaign_budget.amount_micros FROM campaign_budget WHERE campaign_budget.resource_name = '${it.id}'`) as unknown as { campaignBudget?: { amountMicros?: string } }[]; current = Number(row?.campaignBudget?.amountMicros ?? it.current); }
       const next = clampBudget(current, Math.round(current * (it.proposed / it.current)), l.budgetMaxPct);
       if (next === current) continue;
+      if (t.ruleId && ch.platform === "meta" && next > current && l.keepBelowMonthly && c.thresholds?.monthlyBudget) {
+        const p = await monthProjection(c);
+        if (p.projected + ((next - current) / 100) * p.daysLeft > c.thresholds.monthlyBudget) throw new Error("Not raised: the month would go over the monthly budget in Client setup.");
+      }
       if (ch.platform === "meta") await metaPost(it.id, { daily_budget: String(next) });
       else await googleAdsMutate(c.googleAdsCustomerId!, "campaignBudgets", [{ update: { resourceName: it.id, amountMicros: String(next) }, updateMask: "amount_micros" }]);
       done.push({ ...it, current, proposed: next });
@@ -96,6 +121,14 @@ async function apply(ch: AdChange, c: Client, l: PaidLimits): Promise<Record<str
     return { created: (r.results ?? []).map((x) => x.resourceName) };
   }
   throw new Error(`${ch.action} on ${ch.platform} is not supported yet.`);
+}
+
+/** Where this month's Meta + Google spend is heading, from synced days up to yesterday. */
+export async function monthProjection(c: Client): Promise<{ projected: number; daysLeft: number }> {
+  const today = daysAgo(0), len = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0)).getUTCDate(), gone = Number(today.slice(8)) - 1;
+  if (!gone) return { projected: 0, daysLeft: len };
+  const spent = (await totalsFor(c.id, ["meta", "google_ads"], { start: `${today.slice(0, 8)}01`, end: daysAgo(1) })).spend;
+  return { projected: (spent / gone) * len, daysLeft: len - gone };
 }
 
 /** Approve and apply now. */
@@ -122,7 +155,7 @@ export async function undoAdChange(id: string) {
   const { ch, c } = await load(id);
   if (ch.status !== "live") throw new Error("Only live changes can be undone.");
   const a = ch.applied;
-  if (ch.action === "pause_ad" && ch.platform === "meta") await metaPost(String(ch.target.adId), { status: String(a.before ?? "ACTIVE") });
+  if ((ch.action === "pause_ad" || ch.action === "turn_on") && ch.platform === "meta") await metaPost(String(ch.target.adId), { status: String(a.before ?? (ch.action === "turn_on" ? "PAUSED" : "ACTIVE")) });
   else if (ch.action === "add_negatives" || ch.action === "add_keywords" || ch.action === "create_ad") {
     const created = (a.created as string[]) ?? [];
     if (created.length) await googleAdsMutate(c.googleAdsCustomerId!, ch.action === "add_negatives" ? "campaignCriteria" : ch.action === "add_keywords" ? "adGroupCriteria" : "adGroupAds", created.map((rn) => ({ remove: rn })));

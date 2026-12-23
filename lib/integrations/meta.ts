@@ -40,6 +40,7 @@ export const actId = (id: string) => (id.startsWith("act_") ? id : `act_${id}`);
 type Action = { action_type: string; value: string };
 type InsightRow = {
   date_start: string;
+  date_stop?: string;
   spend?: string;
   impressions?: string;
   clicks?: string;
@@ -216,18 +217,18 @@ type LevelInsight = InsightRow & {
   video_thruplay_watched_actions?: Action[]; video_p50_watched_actions?: Action[]; video_p100_watched_actions?: Action[]; video_avg_time_watched_actions?: Action[];
   quality_ranking?: string; engagement_rate_ranking?: string; conversion_rate_ranking?: string;
 };
-/** Full-funnel results for the account, or by campaign, ad set or ad, for exact dates. */
-export async function metaLevelInsights(adAccountId: string, level: "account" | "campaign" | "adset" | "ad", since: string, until: string) {
+/** Full-funnel results for the account, or by campaign, ad set or ad, for exact dates. `every` splits them into periods of that many days; `date` is each period's last day. */
+export async function metaLevelInsights(adAccountId: string, level: "account" | "campaign" | "adset" | "ad", since: string, until: string, every?: number) {
   const names = { account: "", campaign: "campaign_id,campaign_name,", adset: "campaign_id,campaign_name,adset_id,adset_name,", ad: "campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name," }[level];
-  const load = (extra = "") => mgetAll<LevelInsight>(`${actId(adAccountId)}/insights`, { level, fields: `${names}${LEVEL_FIELDS}${extra}`, time_range: JSON.stringify({ since, until }), limit: "200" });
+  const load = (extra = "") => mgetAll<LevelInsight>(`${actId(adAccountId)}/insights`, { level, fields: `${names}${LEVEL_FIELDS}${extra}`, time_range: JSON.stringify({ since, until }), limit: every ? "500" : "200", ...(every ? { time_increment: String(every) } : {}) });
   // Meta's rankings are a bonus: without them the numbers still load.
-  const rows = level === "ad" ? await load(",quality_ranking,engagement_rate_ranking,conversion_rate_ranking").catch(() => load()) : await load();
+  const rows = level === "ad" && !every ? await load(",quality_ranking,engagement_rate_ranking,conversion_rate_ranking").catch(() => load()) : await load();
   const first = (a?: Action[]) => Number(a?.[0]?.value ?? 0) || 0;
   return rows.map((r) => {
     const id = { account: "account", campaign: r.campaign_id, adset: r.adset_id, ad: r.ad_id }[level] ?? "";
     const videoPlays = pick(r.actions, ["video_view"]);
     return {
-      id, name: { account: "Account", campaign: r.campaign_name, adset: r.adset_name, ad: r.ad_name }[level] ?? id, campaignId: r.campaign_id ?? "", campaign: r.campaign_name ?? "", adsetId: r.adset_id ?? "", adset: r.adset_name ?? "",
+      id, name: { account: "Account", campaign: r.campaign_name, adset: r.adset_name, ad: r.ad_name }[level] ?? id, date: r.date_stop ?? r.date_start ?? until, campaignId: r.campaign_id ?? "", campaign: r.campaign_name ?? "", adsetId: r.adset_id ?? "", adset: r.adset_name ?? "",
       ...normalize(r), clicks: Number(r.inline_link_clicks ?? 0), reach: r.reach === undefined ? null : Number(r.reach), outbound: first(r.outbound_clicks), lpv: pick(r.actions, PAGE_VIEWS),
       videoPlays, videoImpressions: 0, thruplays: first(r.video_thruplay_watched_actions), p50: first(r.video_p50_watched_actions), p100: first(r.video_p100_watched_actions), watchSeconds: first(r.video_avg_time_watched_actions) * videoPlays,
       formLeads: pick(r.actions, FORM_LEADS), siteLeads: pick(r.actions, SITE_LEADS),
