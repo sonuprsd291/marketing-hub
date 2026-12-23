@@ -833,7 +833,7 @@ export type RankKeyword = typeof rankKeywords.$inferSelect;
 export type RankHistory = typeof rankHistory.$inferSelect;
 
 // ─── Paid ads changes: every change the app makes in Meta / Google Ads, with what it replaced (for undo) ──
-export type AdAction = "pause_ad" | "add_negatives" | "add_keywords" | "budget_change" | "create_ad";
+export type AdAction = "pause_ad" | "turn_on" | "add_negatives" | "add_keywords" | "budget_change" | "create_ad";
 export type AdChangeStatus = "draft" | "approved" | "live" | "failed" | "rolled_back" | "rejected";
 export const adChanges = pgTable(
   "ad_changes",
@@ -859,6 +859,42 @@ export const adChanges = pgTable(
   (t) => [index("ad_changes_client_status").on(t.clientId, t.status)],
 );
 export type AdChange = typeof adChanges.$inferSelect;
+
+// ─── Meta ad rules: checked daily; changes they ask for are drafts in ad_changes ──
+export const adRules = pgTable("ad_rules", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  /** Conditions, filters and action (RuleSpec in lib/ad-rules-math.ts). */
+  spec: jsonb("spec").$type<Record<string, unknown>>().notNull(),
+  mode: text("mode").$type<"off" | "watch" | "on">().notNull().default("off"),
+  lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+  lastNote: text("last_note"),
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("ad_rules_client").on(t.clientId)]);
+export type AdRule = typeof adRules.$inferSelect;
+
+/** Each time a rule caught something. */
+export const adRuleHits = pgTable("ad_rule_hits", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ruleId: uuid("rule_id").notNull().references(() => adRules.id, { onDelete: "cascade" }),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  objectId: text("object_id").notNull(),
+  objectName: text("object_name").notNull(),
+  campaignId: text("campaign_id").notNull().default(""),
+  /** Last day of data the rule looked at. */
+  day: date("day", { mode: "string" }).notNull(),
+  outcome: text("outcome").$type<"watched" | "drafted" | "task" | "alert" | "skipped">().notNull(),
+  /** The numbers that matched, or why nothing was drafted. */
+  note: text("note").notNull().default(""),
+  changeId: uuid("change_id").references(() => adChanges.id, { onDelete: "set null" }),
+  /** The campaign 7 days before and after an applied change. */
+  result: jsonb("result").$type<{ before: { spend: number; results: number }; after: { spend: number; results: number } }>(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("ad_rule_hits_once").on(t.ruleId, t.objectId, t.day), index("ad_rule_hits_client").on(t.clientId, t.createdAt)]);
+export type AdRuleHit = typeof adRuleHits.$inferSelect;
 
 // ─── Social media results (every post on the account, not only Hub posts) ──
 export type MediaFormat = "reel" | "video" | "carousel" | "image" | "text" | "story";

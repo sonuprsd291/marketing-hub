@@ -2529,3 +2529,13 @@ tr:has(.kw-verdict option[value=exclude]:checked) .kw-reason{display:block}
 tr:has(.kw-edit[open])+.kw-edit-row{display:table-row}
 .kw-edit-form{position:sticky;left:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;width:min(860px,calc(100vw - 72px));padding:6px 0 10px;white-space:normal}
 .kw-edit-form .is-wide{grid-column:1/-1}
+/* Ad rule builder */
+.rule-group{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:var(--r-lg)}
+.rule-row{display:grid;grid-template-columns:28px minmax(150px,1.5fr) minmax(120px,1fr) 100px minmax(130px,1.2fr) 150px 28px;gap:8px;align-items:center}
+.rule-and{font-size:12px;font-weight:600;color:var(--muted)}
+.rule-days{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);white-space:nowrap}
+.rule-days .input{width:66px}
+.rule-x{display:grid;place-items:center;width:28px;height:28px;border-radius:var(--r-xs);color:var(--faint)}
+.rule-x:hover:not(:disabled){background:var(--hover);color:var(--ink)}
+.rule-x:disabled{opacity:.3}
+@media (max-width:900px){.rule-row{grid-template-columns:1fr 1fr;padding-bottom:12px;border-bottom:1px solid var(--line-soft)}.rule-row>.rule-and{grid-column:1/-1}.rule-row>.rule-and:empty{display:none}.rule-row>.rule-x{justify-self:end}}

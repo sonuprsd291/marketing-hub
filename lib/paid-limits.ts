@@ -22,19 +22,20 @@ export type PaidLimits = {
 /** Which switches each action may use. Budget changes can be auto-approved (one click to apply) but never applied by themselves; new ads always wait for you. */
 export const ALLOWED: Record<AdAction, { approve: boolean; live: boolean }> = {
   pause_ad: { approve: true, live: true },
+  turn_on: { approve: false, live: false },
   add_negatives: { approve: true, live: true },
   add_keywords: { approve: true, live: true },
   budget_change: { approve: true, live: false },
   create_ad: { approve: false, live: false },
 };
-export const ACTION_LABEL: Record<AdAction, string> = { pause_ad: "Pause tired ad", add_negatives: "Add negative keywords", add_keywords: "Add keywords", budget_change: "Change budgets", create_ad: "Create new ad (paused)" };
+export const ACTION_LABEL: Record<AdAction, string> = { pause_ad: "Pause ads", turn_on: "Turn ads back on", add_negatives: "Add negative keywords", add_keywords: "Add keywords", budget_change: "Change budgets", create_ad: "Create new ad (paused)" };
 
 const off = { approve: false, live: false };
 export const DEFAULT_LIMITS: PaidLimits = {
   budgetMaxPct: 20, keepBelowMonthly: true, keepOneActiveAd: true,
   maxPausesPerWeek: 5, maxNegativesPerWeek: 30, maxKeywordsPerWeek: 20, maxBudgetChangesPerWeek: 2,
   negativeMatch: "EXACT", keywordMatch: "PHRASE",
-  modes: { pause_ad: off, add_negatives: off, add_keywords: off, budget_change: off, create_ad: off },
+  modes: { pause_ad: off, turn_on: off, add_negatives: off, add_keywords: off, budget_change: off, create_ad: off },
 };
 
 const num = (v: unknown, d: number, min: number, max: number) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : d; };
