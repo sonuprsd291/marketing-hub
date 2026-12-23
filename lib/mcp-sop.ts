@@ -1,16 +1,18 @@
 import "server-only";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { asc, eq, sql } from "drizzle-orm";
 import { db, clients, seoKeywords, type Client } from "./db";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
-import { workbook, sopFacts, setKeywords, addQueries, logAiCheck, verdictContext, suggestionFor, googleCheckOf, listServices, saveService, saveOwnSeeds, ownSeedsOf, workflowRow, withVariants, clearSheet, clearCount, undoClear, CLEAR_LABEL, applyProfile, profileTerms, type ClearScope, findPlannerKeywords, importKeywords, expandAutocomplete, refreshKeywordData, readPage, writeBrief, collectQueries, healthCheck, auditAiAccess, profileState, type PageAudit, type Brief, type RunReport, listRuns, skippedKeywords, autoExcluded } from "./seo-sop";
+import { workbook, sopFacts, addQueries, logAiCheck, listServices, saveOwnSeeds, ownSeedsOf, workflowRow, clearSheet, clearCount, undoClear, CLEAR_LABEL, applyProfile, profileTerms, type ClearScope, findPlannerKeywords, importKeywords, expandAutocomplete, refreshKeywordData, readPage, writeBrief, collectQueries, healthCheck, auditAiAccess, profileState, type PageAudit, type Brief, type RunReport, listRuns, skippedKeywords, autoExcluded } from "./seo-sop";
 import { SKIP_LABEL, type SkipReason } from "./seo-rank-rules";
 import { stepStates, currentStep, type Ticks } from "./seo-sop-steps";
 import { seedBatches } from "./seo-seed-rules";
-import { checkKeywordFit } from "./seo-keyword-ai";
+import { bumpRev, editResearch, readResearch } from "./seo-research";
+import type { Edit } from "./seo-research-edit";
 import { aiReady } from "./keyword-research";
 import { PROFILE_FIELDS, type ProfileKey } from "./business-profile";
-import { groupVariants, kindOf, SERVICE_KIND_LABEL, notSeedable, normKw, googleSearchUrl, VERDICT_LABEL, SERP_SHOWS_LABEL, EXCLUDE_REASON_LABEL, PRIORITY_LABEL, SOURCE_LABEL, type KeywordSource, type Verdict, type SerpShows, type ExcludeReason, type Priority } from "./seo-sop-keywords";
+import { kindOf, SERVICE_KIND_LABEL, notSeedable, normKw, googleSearchUrl, VERDICT_LABEL, EXCLUDE_REASON_LABEL, SOURCE_LABEL, type KeywordSource, type Verdict, type ExcludeReason } from "./seo-sop-keywords";
 import { typeCoverage, passed } from "./seo-sop-content";
 import { ASSISTANT_LABEL } from "./seo-sop-site";
 import { asHidden } from "./seo-sop";
@@ -29,11 +31,9 @@ const pageLabel = (p: { url: string | null; primaryKeyword: string | null }) => 
 export async function keywordReview(c: Client, a: { pending?: boolean; limit?: number; offset?: number }) {
   const w = await workbook(c.id);
   const states = stepStates(await sopFacts(c, w), w.wf.ticks as Ticks), cur = currentStep(states);
-  const ctx = verdictContext(c, w.services), groups = groupVariants(w.keywords), heads = groups.map((g) => g.head), others = new Map(groups.map((g) => [g.head.id, g.others.map((o) => o.keyword)]));
-  const same = (k: { id: string }) => (others.get(k.id)?.length ? { sameSearch: others.get(k.id) } : {});
-  const bySize = (x: { searches: number | null; impressions: number }, y: typeof x) => (y.searches ?? 0) + y.impressions - ((x.searches ?? 0) + x.impressions);
+  const research = await readResearch(c.id), { kws } = research.state, row = (g: (typeof research.groups)[number]) => ({ keyword: kws[g.main].k, searches: g.hasNumbers ? g.searches : null, impressions: g.impressions, intent: g.intent, ...(g.ids.length > 1 ? { sameSearch: g.ids.filter((id) => id !== g.main).map((id) => kws[id].k) } : {}) });
   const limit = Math.min(a.limit ?? 100, 500), offset = a.offset ?? 0, cut = <T,>(xs: T[]) => xs.slice(offset, offset + limit);
-  const due = heads.filter((k) => googleCheckOf(k, ctx, w.live) === "due").sort(bySize), ready = heads.filter((k) => k.verdict === "pending" && googleCheckOf(k, ctx, w.live) !== "due").sort(bySize), most = Math.max(w.pages.length, a.pending ? due.length : 0, a.pending ? ready.length : 0);
+  const due = research.groups.filter((g) => g.google), ready = research.groups.filter((g) => g.open && !g.google), most = Math.max(w.pages.length, a.pending ? due.length : 0, a.pending ? ready.length : 0);
   const frozen = await frozenPages(c.id);
   return {
     client: c.name,
@@ -43,11 +43,9 @@ export async function keywordReview(c: Client, a: { pending?: boolean; limit?: n
     keywords: { total: w.keywords.length, kept: w.keywords.filter((k) => k.verdict === "keep").length, excluded: w.keywords.filter((k) => k.verdict === "exclude").length, undecided: w.keywords.filter((k) => k.verdict === "pending").length, toCheckOnGoogle: due.length, readyToDecide: ready.length },
     paging: { offset, limit, nextOffset: offset + limit < most ? offset + limit : null, pages: w.pages.length, everyKeyword: "seo_keywords" },
     ...(a.pending ? {
-      checkOnGoogle: cut(due)
-        .map((k) => ({ keyword: k.keyword, searches: k.volumeKnown ? k.searches : null, impressions: k.impressions, intent: k.intent, verdict: VERDICT_LABEL[k.verdict as Verdict], ...same(k), googleUrl: googleSearchUrl(k.keyword) })),
-      readyToDecide: cut(ready)
-        .map((k) => { const s = suggestionFor(k, ctx, w.live); return { keyword: k.keyword, searches: k.volumeKnown ? k.searches : null, impressions: k.impressions, intent: k.intent, googleShows: k.serpShows ?? w.live.get(k.keyword)?.shows ?? null, suggestion: `${VERDICT_LABEL[s.verdict]}: ${s.why}`, ...same(k) }; }),
-      note: "checkOnGoogle: only High and Medium keywords the Hub has no results for. Open googleUrl, look at the top 10, then call set_keyword_verdict with what Google shows (and a verdict when sure). readyToDecide needs no Google check: a person accepts the suggestions in the sheet, or set a verdict here.",
+      checkOnGoogle: cut(due).map((g) => ({ ...row(g), verdict: g.verdict === "mixed" ? "Different verdicts" : VERDICT_LABEL[g.verdict], googleUrl: googleSearchUrl(kws[g.main].k) })),
+      readyToDecide: cut(ready).map((g) => ({ ...row(g), googleShows: kws[g.main].x, suggestion: `${VERDICT_LABEL[g.sug.v]}: ${g.sug.why}` })),
+      note: "checkOnGoogle: only High and Medium keywords the Hub has no results for. Open googleUrl, look at the top 10, then call set_keyword_verdict with what Google shows (and a verdict when sure). readyToDecide needs no Google check: a person accepts the suggestions in Keyword research, or set a verdict here. seo_research has the same groups with every field.",
     } : {}),
     review: cut(w.pages).map((p) => {
       const ks = w.keywords.filter((k) => k.pageId === p.id);
@@ -85,27 +83,6 @@ export async function openFacts(c: Client) {
 }
 
 // ─── Write: research only (no website changes) ──────────
-export async function setKeywordVerdict(w: Who, a: { client: string; items: { keyword: string; google_shows?: string; verdict?: string; reason?: string; priority?: string; note?: string }[] }) {
-  await allowChange(w, "drafts", "edit_content");
-  const c = await resolveClient(a.client);
-  const rows = await db.select().from(seoKeywords).where(and(eq(seoKeywords.clientId, c.id), inArray(seoKeywords.keyword, a.items.map((i) => normKw(i.keyword)))));
-  const byKw = new Map(rows.map((r) => [r.keyword, r]));
-  const done: string[] = [], missing: string[] = [], same = await withVariants(c.id, rows.map((r) => r.id));
-  for (const i of a.items) {
-    const k = byKw.get(normKw(i.keyword));
-    if (!k) { missing.push(i.keyword); continue; }
-    const verdict = i.verdict && i.verdict in VERDICT_LABEL ? i.verdict as Verdict : undefined;
-    const reason = i.reason && i.reason in EXCLUDE_REASON_LABEL ? i.reason as ExcludeReason : null;
-    if (verdict === "exclude" && !reason) throw new ToolError(`“${i.keyword}”: an excluded keyword needs a reason (${Object.keys(EXCLUDE_REASON_LABEL).join(", ")}).`);
-    await setKeywords(c.id, same.get(k.id) ?? [k.id], {
-      serpShows: i.google_shows && i.google_shows in SERP_SHOWS_LABEL ? i.google_shows as SerpShows : undefined, verdict, reason: verdict ? reason : undefined,
-      priority: i.priority && i.priority in PRIORITY_LABEL ? i.priority as Priority : undefined, note: i.note?.slice(0, 300),
-    });
-    done.push(k.keyword);
-  }
-  return { client: c.name, saved: done.length, notInSheet: missing, note: missing.length ? "Keywords not in the sheet are skipped; add them in SEO → Keyword research." : undefined };
-}
-
 export async function addHiddenQueries(w: Who, a: { client: string; page: string; questions: string[]; source?: string }) {
   await allowChange(w, "drafts", "edit_content");
   const c = await resolveClient(a.client);
@@ -130,15 +107,14 @@ type ServiceIn = { type?: string; name: string; segments?: string[]; problems?: 
 export async function saveServicesTool(w: Who, a: { client: string; services: ServiceIn[] }) {
   await allowChange(w, "drafts", "edit_content");
   const c = await resolveClient(a.client);
-  const have = new Map((await listServices(c.id)).map((s) => [normKw(s.name), s.id]));
-  let added = 0, updated = 0;
-  for (const s of a.services) {
-    const id = have.get(normKw(s.name)) ?? null;
-    try {
-      await saveService(c.id, { kind: s.type, name: s.name, segments: s.segments?.join("\n"), problems: s.problems?.join("\n"), alternatives: s.alternatives?.join("\n"), areas: s.areas?.join("\n"), pillarUrl: s.pillar_url }, id);
-    } catch (e) { throw new ToolError(`“${s.name}”: ${msg(e)}`); }
-    if (id) updated++; else added++;
+  const have = new Map((await listServices(c.id)).map((s) => [normKw(s.name), s.id])), before = have.size, edits: Edit[] = [];
+  for (const { type, pillar_url, ...s } of a.services) {
+    const id = have.get(normKw(s.name)) ?? randomUUID();
+    have.set(normKw(s.name), id);
+    edits.push({ op: "service", id, set: { ...s, ...(type ? { kind: type } : {}), ...(pillar_url !== undefined ? { pillarUrl: pillar_url || null } : {}) } });
   }
+  try { await editResearch(c.id, { op: "batch", edits, label: `Save ${edits.length} service${edits.length === 1 ? "" : "s"}` }, `${w.name} (Claude)`); } catch (e) { throw new ToolError(msg(e)); }
+  const added = have.size - before, updated = a.services.length - added;
   const services = await listServices(c.id), noSeeds = services.flatMap(notSeedable);
   const touched = new Set(a.services.map((s) => normKw(s.name)));
   return { client: c.name, added, updated, services: services.filter((s) => touched.has(normKw(s.name))).map((s) => ({ name: s.name, type: SERVICE_KIND_LABEL[kindOf(s)], segments: s.segments, problems: s.problems, alternatives: s.alternatives, areas: s.areas, pillarUrl: s.pillarUrl })), servicesNote: "Fields you didn't send kept their old value.", seeds: seedBatches(services, []).batches.map((b) => ({ service: b.label, seeds: b.seeds })), seedsNote: "Seeds are only sent to Google Keyword Planner. They are not added to the sheet.", ...(noSeeds.length ? { noSeedsFor: noSeeds, noSeedsWhy: "Lists or long sentences can't become searches. Give one short name per entry." } : {}), next: "Call seo_pull_keywords: it asks Keyword Planner about these seeds, then adds the other free sources." };
@@ -169,6 +145,7 @@ export async function pullKeywordsTool(w: Who, a: { client: string; sources?: Pu
   }
   if (a.keywords?.length) sources.typed = take(await importKeywords(c, "manual", a.keywords.join("\n")));
   const data = await refreshKeywordData(c);
+  await bumpRev(c.id);
   const wb = await workbook(c.id);
   return { client: c.name, sources, ...(planner ? { keywordPlanner: planner } : {}), keywords: wb.keywords.length, withVolume: wb.keywords.filter((k) => k.volumeKnown).length, aiCheck: (await aiReady()) ? "Call seo_ai_check: the AI reads undecided keywords against the client profile." : "AI is not set up in the Hub.", dataNote: data.note, excludedByProfile: excluded + data.excluded, emptySeedsDropped: data.dropped, ...(seedsNotUsed.length ? { seedsNotUsed: seedsNotUsed.slice(0, 20), seedsNotUsedWhy: "One short search per entry, up to the seed limit." } : {}), next: "seo_keywords lists the whole sheet, and with list: skipped the keywords left out and why. Then check each keyword on Google and call set_keyword_verdict (seo_keyword_review with pending: true lists them)." };
 }
@@ -189,21 +166,16 @@ export async function keywordList(c: Client, a: { list?: "sheet" | "skipped"; ve
   return page(rows, (k) => ({ keyword: k.keyword, searches: k.searches ?? (k.volumeKnown || k.sources.includes("area") ? "No search data" : null), impressions: k.impressions, position: k.position, service: k.serviceId ? nameOf.get(k.serviceId) ?? null : null, foundIn: k.sources.map((s) => SOURCE_LABEL[s as KeywordSource] ?? s), intent: k.intent, verdict: VERDICT_LABEL[k.verdict as Verdict], ...(k.excludeReason ? { reason: EXCLUDE_REASON_LABEL[k.excludeReason as ExcludeReason] } : {}), priority: k.priority, ...(k.note ? { note: k.note } : {}), ...(autoExcluded(k) ? { undo: "set_keyword_verdict with verdict: pending" } : {}), onPage: Boolean(k.pageId) }));
 }
 
-/** Step 2: the AI reads keywords against the client profile. Suggestions only. */
-export async function aiCheckTool(w: Who, a: { client: string }) {
-  await allowChange(w, "drafts", "edit_content");
-  const c = await resolveClient(a.client);
-  try { const r = await checkKeywordFit(c, { max: 240 }); return { client: c.name, checked: r.checked, dontFit: r.misfits, left: r.left, ...(r.error ? { someFailed: r.error } : {}), note: `Suggestions only: no verdict changed. ${r.left ? "Call again for the rest. " : ""}See readyToDecide in seo_keyword_review (pending: true).` }; } catch (e) { throw new ToolError(msg(e)); }
-}
-
 /** Clears keywords from the sheet. The first call only counts; the last clear can be undone. */
 export async function clearKeywordsTool(w: Who, a: { client: string; what: ClearScope | "undo"; confirm?: boolean }) {
   await allowChange(w, "drafts", "delete_content");
   const c = await resolveClient(a.client);
-  if (a.what === "undo") { try { return { client: c.name, putBack: await undoClear(c.id) }; } catch (e) { throw new ToolError(msg(e)); } }
+  if (a.what === "undo") { try { const putBack = await undoClear(c.id); await bumpRev(c.id); return { client: c.name, putBack }; } catch (e) { throw new ToolError(msg(e)); } }
   const n = await clearCount(c.id, a.what);
   if (!a.confirm) return { client: c.name, wouldClear: n, what: CLEAR_LABEL[a.what], note: "Nothing cleared yet. Tell the user the client and the number, and call again with confirm: true only after they agree." };
-  return { client: c.name, cleared: await clearSheet(c.id, a.what, w.name), note: "Only the keyword sheet changed: pages, rank tracking and the website are untouched. To put them back call this with what: undo." };
+  const cleared = await clearSheet(c.id, a.what, w.name);
+  await bumpRev(c.id);
+  return { client: c.name, cleared, note: "Only the keyword list changed: pages, rank tracking and the website are untouched. To put them back call this with what: undo." };
 }
 
 /** Changes named fields of the client profile; the rest stay as they are. */
@@ -221,6 +193,7 @@ export async function updateProfileTool(w: Who, a: { client: string; fields: Par
   // Merged in the database, so a field saved in the Hub at the same moment isn't lost.
   const [row] = await db.update(clients).set({ businessProfile: sql`(coalesce(${clients.businessProfile}, '{}'::jsonb) || ${JSON.stringify(set)}::jsonb) - ${sql`array[${sql.join(drop.map((d) => sql`${d}`), sql`, `)}]::text[]`}`, updatedAt: new Date() }).where(eq(clients.id, c.id)).returning();
   const r = await applyProfile(row);
+  await bumpRev(c.id);
   return { client: c.name, changed: Object.keys(before), before, now: Object.fromEntries(Object.keys(before).map((k) => [k, row.businessProfile?.[k as ProfileKey] ?? ""])), keywordsExcluded: r.excluded, exclusionsLifted: r.lifted,
     neverSellReadAs: profileTerms(row, await listServices(c.id)).active.map((t) => t.term), note: "Keep “before” to put the old text back. A person must confirm the profile in SEO → Pages → Page briefs before new briefs are written. Run seo_ai_check to check keywords against the new profile." };
 }

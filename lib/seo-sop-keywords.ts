@@ -208,7 +208,7 @@ export type VerdictSuggestion = { verdict: Verdict; reason: ExcludeReason | null
 /** The places in PLACES outside India; every other one is India or a city in it. */
 const ABROAD = new Set(["usa", "uk", "uae", "dubai", "australia", "canada", "singapore", "nepal", "bangladesh", "sri lanka", "pakistan", "china"]);
 /** Areas the business serves include this place. "India" (also "Pan-India") covers every Indian city; a state covers its cities only when they are listed. */
-const served = (place: string, areas: string[]) => areas.some((a) => hasWord(a, place) || hasWord(place, a) || (!ABROAD.has(place) && hasWord(a.replace(/-/g, " "), "india")));
+export const placeServed = (place: string, areas: string[]) => areas.some((a) => hasWord(a, place) || hasWord(place, a) || (!ABROAD.has(place) && hasWord(a.replace(/-/g, " "), "india")));
 
 /**
  * SOP step 2: Keep, Exclude or Hold, with the reason. Judged by the client profile, the words and the areas served,
@@ -223,7 +223,7 @@ export function suggestVerdict(k: KeywordFacts, ctx: VerdictContext): VerdictSug
   const off = OFF_PATH.find((w) => hasWord(kw, w));
   if (off && !cleared) return ex("not_sold", `“${off}” searchers want something other than the service.`);
   const place = PLACES.filter((p) => hasWord(kw, p)).sort((a, b) => b.length - a.length)[0];
-  if (place && !cleared && ctx.areas.length && !served(place, ctx.areas)) return ex("location", `${place[0].toUpperCase()}${place.slice(1)} isn't in the areas served.`);
+  if (place && !cleared && ctx.areas.length && !placeServed(place, ctx.areas)) return ex("location", `${place[0].toUpperCase()}${place.slice(1)} isn't in the areas served.`);
   const claim = CLAIM_WORDS.find((w) => hasWord(kw, w));
   if (claim && !cleared && !hasWord(ctx.proof, claim)) return ex("unprovable_claim", `Needs the claim “${claim}”, which the profile doesn't prove.`);
   if (k.fit?.fit === "no" && !cleared) return ex(k.fit.reason ?? "not_sold", `AI: ${k.fit.why || "doesn't fit the client profile."}`);

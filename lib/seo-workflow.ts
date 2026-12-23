@@ -46,8 +46,7 @@ export type SearchGroupKey = "keywords" | "site" | "pages" | "live";
 export type SearchGroup = { key: SearchGroupKey; label: string; text: string; tools: SeoTool[] };
 export const SEARCH_GROUPS: SearchGroup[] = [
   { key: "keywords", label: "1 Keywords", text: "Find keywords from free sources, keep the buyer ones, give each one page.", tools: [
-    { slug: "services", label: SEO_PAGE.services },
-    { slug: "sheet", label: SEO_PAGE.sheet },
+    { slug: "services", label: SEO_PAGE.services, also: ["sheet"] },
     { slug: "review", label: SEO_PAGE.review },
     { slug: "rankings", label: SEO_PAGE.rankings },
     { slug: "search-data", label: SEO_PAGE["search-data"] },
@@ -82,14 +81,14 @@ export const SEARCH_GROUPS: SearchGroup[] = [
   ] },
 ];
 
-/** The second row: the numbered steps of a phase, and its other pages for the "More" menu. */
+/** The second row: the numbered steps of a phase, and its other pages for the "More" menu. Steps 1 and 2 share one screen, so they are one entry. */
 export function groupRows(g: SearchGroup, websiteType?: string | null, clientChosen = true): { steps: SopStep[]; more: SeoTool[] } {
-  const steps = PHASES.find((p) => p.key === g.key)!.steps.map((k) => SOP_STEPS.find((s) => s.key === k)!);
+  const steps = PHASES.find((p) => p.key === g.key)!.steps.map((k) => SOP_STEPS.find((s) => s.key === k)!).filter((s) => s.key !== "filter");
   const own = new Set(steps.map((s) => s.href.split("?")[0]));
   return { steps, more: groupTools(g, websiteType, clientChosen).filter((t) => !own.has(toolHref(t))) };
 }
-/** Where a step's link in the step row goes. The keyword sheet opens on the whole list; only "Do this next" opens it on the Google checks. */
-export const stepLink = (s: SopStep) => (s.key === "filter" ? "/seo/sheet" : s.href);
+/** The number in the step row. */
+export const stepNumber = (s: SopStep) => (s.key === "research" ? "1–2" : s.n);
 
 /** The group and page a Search path belongs to (Overview and ideas belong to none). */
 export function searchGroupOf(path: string): { group: SearchGroupKey; tool: string } | null {

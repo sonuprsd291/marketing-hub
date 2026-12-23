@@ -13,7 +13,7 @@ import {SeoInsightsPage} from "@/components/seo-insights";
 import {SeoCompetitors} from "@/components/seo-competitors";
 import {SearchData} from "@/components/search-data";
 import {KeywordResearchPage} from "@/components/keyword-research";
-import {SopBoard,SopServices,SopSheet,SopReview,SopSiteCheck,SopBriefs,SopFacts,SopAiSearch,SopSchema,SopIndexing} from "@/components/seo-sop";
+import {SopBoard,SopResearch,SopReview,SopSiteCheck,SopBriefs,SopFacts,SopAiSearch,SopSchema,SopIndexing} from "@/components/seo-sop";
 
 import {SeoFind} from "@/components/seo-find";
 import {websiteApprovalsRedirect,movedHref} from "@/lib/workspace-nav";
@@ -42,8 +42,7 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  if(section==="indexing")return <><IndexCoverage searchParams={searchParams}/><SopIndexing searchParams={searchParams}/></>;
  if(section==="steps")return <SopBoard searchParams={searchParams}/>;
  if(section==="find")return <SeoFind searchParams={searchParams}/>;
- if(section==="services")return <SopServices searchParams={searchParams}/>;
- if(section==="sheet")return <SopSheet searchParams={searchParams}/>;
+ if(section==="services"||section==="sheet")return <SopResearch section={section} searchParams={searchParams}/>;
  if(section==="review")return <SopReview searchParams={searchParams}/>;
  if(section==="site-check")return <SopSiteCheck searchParams={searchParams}/>;
  if(section==="briefs")return <SopBriefs searchParams={searchParams}/>;

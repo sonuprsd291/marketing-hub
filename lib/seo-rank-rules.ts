@@ -15,10 +15,10 @@ export const MAX_BLOCKED = 200;
 /** Skipped keywords kept for a person to read, best first. The counts always cover all of them. */
 export const MAX_SKIPPED = 5000;
 
-export type SkipReason = "over_limit" | "no_match" | "no_searches" | "few_impressions" | "blocked" | "list" | "not_search" | "too_long";
+export type SkipReason = "over_limit" | "no_match" | "no_searches" | "few_impressions" | "blocked" | "list" | "not_search" | "too_long" | "removed";
 export const SKIP_LABEL: Record<SkipReason, string> = {
   over_limit: "Over the limit for one run", no_match: "Shares too little with the services", no_searches: "Google shows no monthly searches", few_impressions: "Under 10 impressions in 90 days",
-  blocked: "Ruled out by the client profile", list: "Several keywords on one line", not_search: "Only a number or size", too_long: "Longer than 80 characters or 10 words",
+  blocked: "Ruled out by the client profile", list: "Several keywords on one line", not_search: "Only a number or size", too_long: "Longer than 80 characters or 10 words", removed: "Removed by your team",
 };
 /** Skipped lines a person has to rewrite first. */
 export const canAdd = (r: SkipReason) => r !== "list" && r !== "not_search" && r !== "too_long";

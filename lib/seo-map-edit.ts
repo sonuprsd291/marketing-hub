@@ -83,7 +83,7 @@ export function applyEdit(state: MapState, edit: Edit, env: Env, opts: { /** The
   const on = (id: string) => Object.keys(s.kw).filter((k) => s.kw[k] === id).sort((a, b) => env.size(b) - env.size(a) || (a < b ? -1 : 1));
   /** A page that lost its main keyword gets its most searched one, so no page is left without. */
   const settle = (id: string) => { const p = s.pages[id]; if (!p) return; const ks = on(id); if (p.main && ks.includes(p.main)) return; if (!ks.length && p.main && !(p.main in s.kw)) return; put("pages", id, { ...p, main: ks[0] ?? null }); };
-  const known = (kws: string[]) => { const l = [...new Set(kws.map((k) => (k in s.kw ? k : normKw(k))))]; const miss = l.filter((k) => !(k in s.kw)); if (miss.length) throw new Error(`Not a kept keyword in the sheet: ${miss.slice(0, 5).map((k) => `“${k}”`).join(", ")}${miss.length > 5 ? ` and ${miss.length - 5} more` : ""}.`); if (!l.length) throw new Error("Choose at least one keyword."); return l; };
+  const known = (kws: string[]) => { const l = [...new Set(kws.map((k) => (k in s.kw ? k : normKw(k))))]; const miss = l.filter((k) => !(k in s.kw)); if (miss.length) throw new Error(`Not a kept keyword: ${miss.slice(0, 5).map((k) => `“${k}”`).join(", ")}${miss.length > 5 ? ` and ${miss.length - 5} more` : ""}.`); if (!l.length) throw new Error("Choose at least one keyword."); return l; };
   const move = (kws: string[], to: string | null) => {
     if (to) patchPage(to, {});
     const from = new Set<string>();
@@ -296,9 +296,9 @@ export function planImport(s: MapState, text: string, env: Env, newId: () => str
   });
   const label = (id: string | null) => (id ? (fresh.has(id) ? [...byName].find(([, v]) => v === id)?.[0] ?? "the new page" : pageName(s.pages[id] ?? { name: null, url: env.site.get(id)?.url ?? null, main: null }, env.site.get(id)?.title)) : "");
   for (const [id, ks] of moves) { edits.push({ op: "move", kws: ks, to: id }); lines.push(id ? `Move ${n(ks.length, "keyword")} to ${label(id)}: ${ks.slice(0, 3).join(", ")}${ks.length > 3 ? "…" : ""}` : `Unassign ${n(ks.length, "keyword")}: ${ks.slice(0, 3).join(", ")}${ks.length > 3 ? "…" : ""}`); }
-  for (const [id, m] of mains) if (m && s.pages[id]?.main !== m) { if (!(m in s.kw)) { problems.push(`Main keyword “${m}” isn't a kept keyword in the sheet, so it was left out.`); continue; } edits.push({ op: "main", page: id, kw: m }); lines.push(`${label(id)}: main keyword becomes “${m}”`); }
+  for (const [id, m] of mains) if (m && s.pages[id]?.main !== m) { if (!(m in s.kw)) { problems.push(`Main keyword “${m}” isn't a kept keyword, so it was left out.`); continue; } edits.push({ op: "main", page: id, kw: m }); lines.push(`${label(id)}: main keyword becomes “${m}”`); }
   for (const [id, f] of sets) if (Object.keys(f).length) { edits.push({ op: "set", pages: [id], set: f }); lines.push(`${label(id)}: change ${Object.keys(f).map((k) => FIELD_LABEL[k as keyof PageFields].toLowerCase()).join(", ")}`); }
-  if (unknown.size) problems.push(`${n(unknown.size, "keyword")} left out, because ${unknown.size === 1 ? "it isn't" : "they aren't"} kept in the keyword sheet: ${[...unknown].slice(0, 5).join(", ")}${unknown.size > 5 ? "…" : ""}`);
+  if (unknown.size) problems.push(`${n(unknown.size, "keyword")} left out, because ${unknown.size === 1 ? "it isn't" : "they aren't"} kept in keyword research: ${[...unknown].slice(0, 5).join(", ")}${unknown.size > 5 ? "…" : ""}`);
   if (noPage.size) problems.push(`${n(noPage.size, "page address", "page addresses")} left out, because ${noPage.size === 1 ? "it isn't" : "they aren't"} on the site or in the list: ${[...noPage].slice(0, 3).join(", ")}${noPage.size > 3 ? "…" : ""}`);
   return { edit: edits.length ? { op: "batch", edits, label: `Import a spreadsheet (${n(lines.length, "change")})` } : null, lines, problems };
 }

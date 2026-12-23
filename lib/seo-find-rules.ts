@@ -13,12 +13,12 @@ export type FindFacts = {
 export type FindNext = { text: string; label?: string; href?: string; tone: "do" | "wait" | "none" };
 
 export function nextForKeyword(keyword: string, f: FindFacts, date: (d: string) => string = (d) => d): FindNext {
-  const sheet = (view: string) => `/seo/sheet?${new URLSearchParams({ view, q: keyword })}`;
-  if (!f.inSheet) return { text: "Tracked in Rankings, but not in the keyword sheet. Add it there to give it a verdict and a page.", label: "Add it", href: "/seo/services#add-keywords", tone: "do" };
+  const sheet = `/seo/sheet?${new URLSearchParams({ q: keyword })}`;
+  if (!f.inSheet) return { text: "Tracked in Rankings, but not in keyword research. Add it there to give it a verdict and a page.", label: "Add it", href: "/seo/services?add=1", tone: "do" };
   if (f.verdict === "exclude") return { text: `Nothing to do. Excluded${f.reason ? `: ${f.reason}` : ""}.`, tone: "none" };
-  if (f.verdict === "pending" && f.googleDue) return { text: "Look at what Google shows for it, then keep or exclude it.", label: "Check it", href: sheet("check"), tone: "do" };
-  if (f.verdict === "pending") return { text: f.suggestion ? `Accept or change the suggestion: ${f.suggestion}.` : "Keep or exclude it.", label: "Decide", href: sheet("ready"), tone: "do" };
-  if (f.verdict === "hold") return { text: "On hold. Change the verdict when you are ready to work on it.", label: "Open in the sheet", href: sheet("all"), tone: "wait" };
+  if (f.verdict === "pending" && f.googleDue) return { text: "Look at what Google shows for it, then keep or exclude it.", label: "Check it", href: sheet, tone: "do" };
+  if (f.verdict === "pending") return { text: f.suggestion ? `Accept or change the suggestion: ${f.suggestion}.` : "Keep or exclude it.", label: "Decide", href: sheet, tone: "do" };
+  if (f.verdict === "hold") return { text: "On hold. Change the verdict when you are ready to work on it.", label: "Open it", href: sheet, tone: "wait" };
   if (!f.page) return { text: "Kept, but on no page yet. Give it a page.", label: "Choose a page", href: "/seo/review?page=unassigned", tone: "do" };
   if (f.frozenUntil) return { text: `Leave the page alone until ${date(f.frozenUntil)}: it changed recently and the result can't be read yet.`, tone: "wait" };
   if (f.waiting) return { text: `${f.waiting} drafted change${f.waiting === 1 ? "" : "s"} for this page wait${f.waiting === 1 ? "s" : ""} for approval.`, label: "Review", href: "/inbox?tab=website", tone: "do" };
