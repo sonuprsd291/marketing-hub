@@ -19,7 +19,7 @@ export function nextForKeyword(keyword: string, f: FindFacts, date: (d: string) 
   if (f.verdict === "pending" && f.googleDue) return { text: "Look at what Google shows for it, then keep or exclude it.", label: "Check it", href: sheet("check"), tone: "do" };
   if (f.verdict === "pending") return { text: f.suggestion ? `Accept or change the suggestion: ${f.suggestion}.` : "Keep or exclude it.", label: "Decide", href: sheet("ready"), tone: "do" };
   if (f.verdict === "hold") return { text: "On hold. Change the verdict when you are ready to work on it.", label: "Open in the sheet", href: sheet("all"), tone: "wait" };
-  if (!f.page) return { text: "Kept, but on no page yet. Give it a page.", label: "Choose a page", href: "/seo/review?view=map#unmapped", tone: "do" };
+  if (!f.page) return { text: "Kept, but on no page yet. Give it a page.", label: "Choose a page", href: "/seo/review?page=unassigned", tone: "do" };
   if (f.frozenUntil) return { text: `Leave the page alone until ${date(f.frozenUntil)}: it changed recently and the result can't be read yet.`, tone: "wait" };
   if (f.waiting) return { text: `${f.waiting} drafted change${f.waiting === 1 ? "" : "s"} for this page wait${f.waiting === 1 ? "s" : ""} for approval.`, label: "Review", href: "/inbox?tab=website", tone: "do" };
   const brief = `/seo/briefs?${new URLSearchParams({ page: f.page.id, tab: "brief" })}`;

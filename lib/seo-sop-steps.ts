@@ -19,7 +19,7 @@ export const SOP_STEPS: SopStep[] = [
     { key: "serp", label: "Google results known for every High and Medium keyword" }, { key: "verdict", label: "Every keyword has a verdict" },
     { key: "excluded", label: "Excluded keywords logged with reasons" }, { key: "priority", label: "Priority set: High, Medium, Low, Hold" },
   ] },
-  { key: "map", n: "3", title: SEO_PAGE.review, output: "One primary keyword per page, supporting keywords grouped, gaps listed", href: "/seo/review", act: "Build the Keyword Review", checklist: [
+  { key: "map", n: "3", title: SEO_PAGE.review, output: "One main keyword per page, supporting keywords grouped, gaps listed", href: "/seo/review", act: "Build the Keyword Review", checklist: [
     { key: "high_page", label: "Every High keyword has a page" }, { key: "no_dupes", label: "No primary keyword or intent used twice" },
     { key: "gaps", label: "Gaps listed as new pages" }, { key: "tracking", label: "Rank tracking set up per page" },
   ] },

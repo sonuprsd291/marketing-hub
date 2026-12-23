@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, clients, seoKeywords, type Client } from "./db";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
-import { workbook, sopFacts, setKeywords, addQueries, logAiCheck, verdictContext, suggestionFor, googleCheckOf, listServices, saveService, saveOwnSeeds, ownSeedsOf, workflowRow, withVariants, clearSheet, clearCount, undoClear, CLEAR_LABEL, applyProfile, profileTerms, type ClearScope, findPlannerKeywords, importKeywords, expandAutocomplete, refreshKeywordData, buildMap, readPage, writeBrief, collectQueries, healthCheck, auditAiAccess, profileState, type PageAudit, type Brief, type RunReport, listRuns, skippedKeywords, autoExcluded } from "./seo-sop";
+import { workbook, sopFacts, setKeywords, addQueries, logAiCheck, verdictContext, suggestionFor, googleCheckOf, listServices, saveService, saveOwnSeeds, ownSeedsOf, workflowRow, withVariants, clearSheet, clearCount, undoClear, CLEAR_LABEL, applyProfile, profileTerms, type ClearScope, findPlannerKeywords, importKeywords, expandAutocomplete, refreshKeywordData, readPage, writeBrief, collectQueries, healthCheck, auditAiAccess, profileState, type PageAudit, type Brief, type RunReport, listRuns, skippedKeywords, autoExcluded } from "./seo-sop";
 import { SKIP_LABEL, type SkipReason } from "./seo-rank-rules";
 import { stepStates, currentStep, type Ticks } from "./seo-sop-steps";
 import { seedBatches } from "./seo-seed-rules";
@@ -223,15 +223,6 @@ export async function updateProfileTool(w: Who, a: { client: string; fields: Par
   const r = await applyProfile(row);
   return { client: c.name, changed: Object.keys(before), before, now: Object.fromEntries(Object.keys(before).map((k) => [k, row.businessProfile?.[k as ProfileKey] ?? ""])), keywordsExcluded: r.excluded, exclusionsLifted: r.lifted,
     neverSellReadAs: profileTerms(row, await listServices(c.id)).active.map((t) => t.term), note: "Keep “before” to put the old text back. A person must confirm the profile in SEO → Pages → Page briefs before new briefs are written. Run seo_ai_check to check keywords against the new profile." };
-}
-
-/** Step 3: groups kept keywords into pages (one primary keyword per page). */
-export async function buildReviewTool(w: Who, a: { client: string }) {
-  await allowChange(w, "drafts", "edit_content");
-  const c = await resolveClient(a.client);
-  let r: { created: number; joined: number; gaps: number };
-  try { r = await buildMap(c); } catch (e) { throw new ToolError(msg(e)); }
-  return { client: c.name, existingPagesMatched: r.created - r.gaps, newPagesSuggested: r.gaps, keywordsJoinedToPages: r.joined, review: (await keywordReview(c, { limit: 50 })).review };
 }
 
 /** Page changes made outside the Hub: numbers from before saved, pages frozen for four weeks, then compared. */

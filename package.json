@@ -12,6 +12,7 @@
     "test:keyword-data": "node --env-file-if-exists=.env --conditions=react-server --import tsx --test --test-force-exit scripts/e2e-keyword-data.mjs",
     "test:seo-seeds": "node --env-file-if-exists=.env --conditions=react-server --import tsx --test --test-force-exit scripts/e2e-seo-seeds.mjs",
     "test:seo-keywords": "node --env-file-if-exists=.env --conditions=react-server --import ./scripts/fixtures/next-stubs.mjs --import tsx --test --test-force-exit scripts/e2e-seo-keywords.mjs",
+    "test:seo-map": "node --env-file-if-exists=.env --conditions=react-server --import ./scripts/fixtures/next-stubs.mjs --import tsx --test --test-force-exit scripts/e2e-seo-map.mjs",
     "test:mcp-write": "node --env-file-if-exists=.env --conditions=react-server --import ./scripts/fixtures/next-stubs.mjs --import tsx --test --test-force-exit --test-concurrency=1 scripts/e2e-mcp-write.mjs",
     "test:index-coverage": "node --env-file-if-exists=.env --conditions=react-server --import tsx --test --test-force-exit --test-concurrency=1 scripts/e2e-index-coverage.mjs",
     "db:generate": "drizzle-kit generate",

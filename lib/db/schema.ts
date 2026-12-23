@@ -1224,6 +1224,13 @@ export const seoPages = pgTable("seo_pages", {
   mergeInto: text("merge_into"),
   note: text("note"),
   status: text("status").notNull().default("todo"),
+  priority: text("priority"),
+  /** Why these keywords share this page, in the Hub's words. */
+  why: text("why"),
+  /** Edited by a person: a rebuild of the map only suggests changes beside it. */
+  locked: boolean("locked").notNull().default(false),
+  /** When a person approved this row of the Keyword Review. */
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
   sort: doublePrecision("sort").notNull().default(0),
   /** The page brief (step 4): top-3 coverage, facts, links, CTA. */
   brief: jsonb("brief").$type<Record<string, unknown>>().notNull().default({}),
@@ -1235,6 +1242,30 @@ export const seoPages = pgTable("seo_pages", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("seo_pages_client").on(t.clientId)]);
 export type SeoPage = typeof seoPages.$inferSelect;
+
+/** The Keyword Review being worked on: autosaved edits that reach seo_pages only when approved and saved. */
+export const seoMaps = pgTable("seo_maps", {
+  clientId: uuid("client_id").primaryKey().references(() => clients.id, { onDelete: "cascade" }),
+  state: jsonb("state").$type<Record<string, unknown>>().notNull(),
+  /** The saved map the draft was last compared with. */
+  base: jsonb("base").$type<Record<string, unknown>>().notNull(),
+  history: jsonb("history").$type<unknown[]>().notNull().default([]),
+  /** How many steps of the history are applied (undo moves it back). */
+  pos: integer("pos").notNull().default(0),
+  rev: integer("rev").notNull().default(0),
+  /** Words the AI read as the same for this client, and every word it was asked about. */
+  synonyms: jsonb("synonyms").$type<{ asked: string[]; sets: string[][] }>().notNull().default({ asked: [], sets: [] }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+/** The saved map as it was before each save, so it can be put back. */
+export const seoMapVersions = pgTable("seo_map_versions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  label: text("label").notNull(),
+  by: text("by"),
+  data: jsonb("data").$type<Record<string, unknown>>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("seo_map_versions_client").on(t.clientId, t.createdAt)]);
 
 /** One release of a page: the numbers before it, a freeze so the result can be read, then the comparison. Also logs work done outside the Hub. */
 export const seoReleases = pgTable("seo_releases", {
