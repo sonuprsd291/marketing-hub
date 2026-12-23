@@ -16,7 +16,7 @@ import { aiReady } from "@/lib/keyword-research";
 import { endFreeze as endPageFreeze, logOutsideChange } from "@/lib/seo-safe";
 import { notSeedable } from "@/lib/seo-sop-keywords";
 import { SOP_STEPS } from "@/lib/seo-sop-steps";
-import { EXCLUDE_REASON_LABEL, PRIORITY_LABEL, SERP_SHOWS_LABEL, VERDICT_LABEL, ACTION_LABEL, PAGE_STATUS_LABEL, PAGE_TYPE_LABEL, SOP_INTENT_LABEL, type ExcludeReason, type Priority, type SerpShows, type Verdict, type PageAction, type PageStatus, type PageType, type SopIntent } from "@/lib/seo-sop-keywords";
+import { EXCLUDE_REASON_LABEL, PRIORITY_LABEL, SERP_SHOWS_LABEL, VERDICT_LABEL, SOP_INTENT_LABEL, type ExcludeReason, type Priority, type SerpShows, type Verdict, type SopIntent } from "@/lib/seo-sop-keywords";
 import { PLACEMENT_LABEL, QUERY_TYPE_LABEL, type Placement } from "@/lib/seo-sop-content";
 import { ASSISTANT_LABEL } from "@/lib/seo-sop-site";
 
@@ -192,20 +192,6 @@ export async function untrackNoVolume(fd: FormData) {
 }
 
 // ─── Step 3 ─────────────────────────────────────────────
-export async function buildMap(fd: FormData) {
-  await run(fd, async (c) => { const r = await sop.buildMap(c); return `Keyword Review updated: ${plural(r.created - r.gaps, "existing page")} matched, ${plural(r.gaps, "new page")} suggested, ${plural(r.joined, "keyword")} placed on pages already in the map.`; });
-}
-export async function savePage(fd: FormData) {
-  await run(fd, async (c) => {
-    const id = z.uuid().parse(f(fd, "id"));
-    await sop.updatePage(c.id, id, {
-      url: pageAddress(f(fd, "url"), c.website), note: f(fd, "note").slice(0, 600) || null, pillar: f(fd, "pillar").slice(0, 120) || null,
-      action: oneOf<PageAction>(ACTION_LABEL, f(fd, "action")) ?? undefined, status: oneOf<PageStatus>(PAGE_STATUS_LABEL, f(fd, "status")) ?? undefined,
-      pageType: oneOf<PageType>(PAGE_TYPE_LABEL, f(fd, "pageType")) ?? undefined, primaryKeyword: f(fd, "primaryKeyword") || undefined, mergeInto: pageAddress(f(fd, "mergeInto"), c.website),
-    }, f(fd, "acceptRisk") === "1");
-    return "Page saved.";
-  });
-}
 /** Reads the client's sitemap again for the page dropdowns. No redirect, so nothing typed in an open form is lost. */
 export async function rereadSitemap(clientId: string): Promise<PageList | { error: string }> {
   await requirePermission("edit_content");
@@ -216,10 +202,6 @@ export async function rereadSitemap(clientId: string): Promise<PageList | { erro
     return await pageList(c.id);
   } catch (e) { return { error: errText(e) }; }
 }
-/** A “new page” row that already exists on the site. */
-export async function adoptExisting(fd: FormData) {
-  await run(fd, async (c) => await sop.adoptExistingPage(c.id, z.uuid().parse(f(fd, "id")), f(fd, "existing")) === "joined" ? "Keywords moved to the row that already has this page." : "Existing page set for this row.");
-}
 /** Logs page changes made outside the Hub: saves the numbers from before, freezes the pages for four weeks, then compares. */
 export async function logOutside(fd: FormData) {
   await run(fd, async (c, u) => {
@@ -229,24 +211,6 @@ export async function logOutside(fd: FormData) {
 }
 export async function endFreeze(fd: FormData) {
   await run(fd, async (c, u) => { await endPageFreeze(c.id, z.uuid().parse(f(fd, "id")), u.name); return "Freeze ended. This change won't be compared any more."; });
-}
-export async function addPage(fd: FormData) {
-  await run(fd, async (c) => {
-    const kw = f(fd, "primaryKeyword");
-    if (!kw) throw new Error("Give the page its primary keyword.");
-    await sop.addPage(c.id, { url: pageAddress(f(fd, "url"), c.website), title: f(fd, "title") || null, primaryKeyword: kw, pageType: oneOf<PageType>(PAGE_TYPE_LABEL, f(fd, "pageType")) ?? "service", intent: oneOf<SopIntent>(SOP_INTENT_LABEL, f(fd, "intent")) ?? "commercial", pillar: f(fd, "pillar") || null });
-    return "Page added to the Keyword Review.";
-  });
-}
-export async function deletePage(fd: FormData) {
-  await run(fd, async (c) => { await sop.deletePage(c.id, z.uuid().parse(f(fd, "id"))); return "Page row removed. Its keywords are unmapped."; });
-}
-export async function moveKeyword(fd: FormData) {
-  await run(fd, async (c) => {
-    const page = f(fd, "pageId");
-    await sop.moveKeyword(c.id, z.uuid().parse(f(fd, "keywordId")), z.uuid().safeParse(page).success ? page : null, f(fd, "role") === "primary" ? "primary" : "supporting");
-    return "Keyword moved.";
-  });
 }
 export async function syncRanks(fd: FormData) {
   await run(fd, async (c) => { const r = await sop.syncRankTracking(c); return `Rank tracking matches the Keyword Map: ${plural(r.added, "keyword")} added, ${plural(r.moved, "group")} updated.`; });

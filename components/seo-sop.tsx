@@ -14,13 +14,13 @@ import { seedBatches } from "@/lib/seo-seed-rules";
 import { SKIP_LABEL, canAdd, type SkipReason } from "@/lib/seo-rank-rules";
 import { stepStates, currentStep, phaseStates, nextAction, BRIEF_TAB_STEP as TAB_STEP, type StepState, type StepKey, type SopStep, type Ticks } from "@/lib/seo-sop-steps";
 import {
-  SEED_GROUP_LABEL, SEED_GROUPS, seedKeywords, SERVICE_KIND_LABEL, kindOf, groupVariants, SOP_INTENT_LABEL, VERDICT_LABEL, PRIORITY_LABEL, EXCLUDE_REASON_LABEL, SERP_SHOWS_LABEL, SOURCE_LABEL, ACTION_LABEL, ACTION_HELP, PAGE_TYPE_LABEL, PAGE_STATUS_LABEL,
-  googleSearchUrl, cannibalisation, reviewVerdict, workOrderKey, type SopIntent, type PageType, type PageAction, type SeedGroup, type KeywordSource,
+  SEED_GROUP_LABEL, SEED_GROUPS, seedKeywords, SERVICE_KIND_LABEL, kindOf, groupVariants, SOP_INTENT_LABEL, VERDICT_LABEL, PRIORITY_LABEL, EXCLUDE_REASON_LABEL, SERP_SHOWS_LABEL, SOURCE_LABEL, ACTION_LABEL, PAGE_TYPE_LABEL, PAGE_STATUS_LABEL,
+  googleSearchUrl, reviewVerdict, workOrderKey, type SopIntent, type PageType, type PageAction, type SeedGroup, type KeywordSource,
 } from "@/lib/seo-sop-keywords";
 import { QUERY_TYPES, QUERY_TYPE_LABEL, QUERY_SOURCE_LABEL, PLACEMENT_LABEL, typeCoverage, passed, type Check, type QuerySource } from "@/lib/seo-sop-content";
-import { redirectRisks, riskFor, pageNumbers, siteIndex, type PageNumbers, type ReleaseResult } from "@/lib/seo-safe";
+import { riskFor, pageNumbers, type PageNumbers, type ReleaseResult } from "@/lib/seo-safe";
 import type { LiveEvidence } from "@/lib/seo-google-check-rules";
-import { FREEZE_DAYS, isFrozen, matchExistingPage, pageKeyOf, releaseWindows } from "@/lib/seo-safe-rules";
+import { FREEZE_DAYS, isFrozen, pageKeyOf, releaseWindows } from "@/lib/seo-safe-rules";
 import { daysAgo, today } from "@/lib/dates";
 import { ASSISTANTS, ASSISTANT_LABEL, aiPrompts, afterPublishChecks, AI_CRAWLERS, type CrawlerAccess, type LlmsAudit } from "@/lib/seo-sop-site";
 import { FIELDS } from "@/lib/onpage/fields";
@@ -32,6 +32,8 @@ import { MoreMenu } from "@/components/seo-flow";
 import { SheetForm, TickAll } from "@/components/sheet-form";
 import { PageListNote, PageListProvider, PageSelect } from "@/components/page-select";
 import { pageList } from "@/lib/page-list";
+import { loadMap } from "@/lib/seo-map";
+import { KeywordMap } from "@/components/keyword-map";
 import * as A from "@/app/(app)/seo/sop-actions/actions";
 
 type Sp = Record<string, string | string[] | undefined>;
@@ -356,7 +358,7 @@ function SheetRow({ c, k, others, svc, hint, live, due, checking }: { c: Client;
       <select name={`r_${k.id}`} data-row={k.id} defaultValue={k.excludeReason ?? ""} className={cn(sel, "kw-reason")} aria-label={`Why ${k.keyword} is excluded`}>{opts(EXCLUDE_REASON_LABEL, "Pick a reason")}</select>
       {k.verdict === "exclude" && k.note && <span className="kw-sub">{k.note}</span>}
       {autoExcluded(k) && <SubmitButton className="btn btn-sm" formAction={A.allowKeyword.bind(null, k.id)} pendingText="Allowing…">Allow</SubmitButton>}</td>
-    <td className="kw-page" data-label="Page">{k.page && k.pageId ? <Link href={`/seo/briefs${q(c, { page: k.pageId, tab: "brief" })}`}>{k.page}</Link> : k.verdict === "keep" ? <Link href={`/seo/review${q(c, { view: "map" })}#unmapped`} className="is-missing">Choose a page</Link> : <span className="text-slate-400">—</span>}</td>
+    <td className="kw-page" data-label="Page">{k.page && k.pageId ? <Link href={`/seo/briefs${q(c, { page: k.pageId, tab: "brief" })}`}>{k.page}</Link> : k.verdict === "keep" ? <Link href={`/seo/review${q(c, { page: "unassigned" })}`} className="is-missing">Choose a page</Link> : <span className="text-slate-400">—</span>}</td>
     <td className="kw-priority" data-label="Priority"><select name={`p_${k.id}`} data-row={k.id} defaultValue={k.priority ?? ""} className={sel} aria-label={`Priority of ${k.keyword}`}>{opts(PRIORITY_LABEL, "—")}</select></td>
   </tr>;
 }
@@ -366,89 +368,16 @@ export async function SopReview({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const d = await load(sp);
   if (!d) return pick("Keyword Review", "/seo/review", "The Keyword Review is per client.");
-  const { c, w, states } = d, view = s1(sp.view) === "map" ? "map" : "review", back = `/seo/review?view=${view}`;
-  const kwOf = (p: SeoPage) => w.keywords.filter((k) => k.pageId === p.id);
-  const issues = cannibalisation(w.pages.map((p) => ({ id: p.id, url: p.url, primary: p.primaryKeyword, intent: p.intent as SopIntent, cluster: p.cluster })));
-  const ordered = [...w.pages].sort((a, b) => workOrderKey({ pageType: a.pageType as PageType, action: a.action as PageAction, volume: kwOf(a).reduce((s, k) => s + (k.searches ?? 0), 0) }) - workOrderKey({ pageType: b.pageType as PageType, action: b.action as PageAction, volume: kwOf(b).reduce((s, k) => s + (k.searches ?? 0), 0) }));
-  const unmapped = w.keywords.filter((k) => k.verdict === "keep" && !k.pageId);
-  // Frozen pages go to the end: nothing to do there until their result can be read.
-  const frozen = frozenOf(w), rows = [...ordered.filter((p) => !frozen(p)), ...ordered.filter((p) => frozen(p))];
-  const merging = ordered.filter((p) => p.action === "merge" && p.mergeInto && p.url);
-  const [list, risks, site] = await Promise.all([pageList(c.id), redirectRisks(c.id, merging.map((p) => p.url!)), ordered.some((p) => !p.url) ? siteIndex(c) : null]);
-  const already = (p: SeoPage) => (!p.url && site && p.primaryKeyword ? matchExistingPage(p.primaryKeyword, p.intent as SopIntent, site) : null);
-  return <PageListProvider key={c.id} clientId={c.id} list={list}>
-    <StepHeader c={c} states={states} k="map" back={back} extra="One primary keyword per page, grouped by what the buyer wants. Existing pages first; new pages only for real gaps."
-      actions={<><form action={A.buildMap}><Hidden c={c} back={back} /><SubmitButton className="btn-primary btn-sm" pendingText="Mapping…">{w.pages.length ? "Update the map" : "Build the map"}</SubmitButton></form>
-        <form action={A.syncRanks}><Hidden c={c} back={back} /><SubmitButton className="btn btn-sm" pendingText="Syncing…">Track mapped keywords</SubmitButton></form>
-        <a href={`/api/seo/sop-export${q(c, { tab: view === "map" ? "map" : "review" })}`} className="btn btn-sm" download>Export CSV</a></>} />
+  const { c, w, states } = d, back = "/seo/review", [list, view] = await Promise.all([pageList(c.id), loadMap(c)]);
+  const kept = w.keywords.some((k) => k.verdict === "keep");
+  return <>
+    <StepHeader c={c} states={states} k="map" back={back} extra="One main keyword per page, grouped by what the buyer wants. Live pages first; new pages only for real gaps."
+      actions={<form action={A.syncRanks}><Hidden c={c} back={back} /><SubmitButton className="btn btn-sm" pendingText="Syncing…">Track mapped keywords</SubmitButton></form>} />
     <Flash sp={sp} />
-    <Tabs active={view} items={[{ key: "review", label: `Keyword Review (${w.pages.length} pages)`, href: `/seo/review${q(c)}` }, { key: "map", label: "Keyword Map", href: `/seo/review${q(c, { view: "map" })}` }]} />
-    {issues.length > 0 && <Card title="Pages competing with each other" className="mb-5"><ul className="list-disc space-y-1 pl-5 text-sm text-red-700">{issues.map((i, n) => <li key={n}>{i.text}</li>)}</ul></Card>}
-    {!w.pages.length ? <Card><Empty title="No Keyword Review yet">Keep the buyer keywords in the <Link href={`/seo/sheet${q(c, { view: "check" })}`} className="link">sheet</Link>, then build the map.</Empty></Card> : view === "review" ?
-      <Card padded={false}>
-        <Table head={["Pillar", "Page", "Primary keyword", "Intent", "Supporting keywords", "Total vol.", "Action", "Status", ""]} align={["left", "left", "left", "left", "left", "right"]}>
-          {rows.map((p) => {
-            const ks = kwOf(p), sup = ks.filter((k) => k.keyword !== p.primaryKeyword), rv = reviewVerdict(p.action as PageAction);
-            const vol = ks.reduce((s, k) => s + (k.searches ?? 0), 0), prim = ks.find((k) => k.keyword === p.primaryKeyword);
-            const fz = frozen(p), have = already(p), risk = merging.includes(p) ? risks.get(pageKeyOf(p.url!)) : null;
-            return <Fragment key={p.id}><tr id={`p-${p.id}`}>
-              <td className="text-xs">{p.pillar}<span className="block text-slate-400">{p.cluster}</span></td>
-              <td className="max-w-[220px]">{p.url ? <a href={p.url} target="_blank" rel="noreferrer" className="link break-all text-xs">{short(p.url)}</a> : <Badge tone="amber">New page</Badge>}
-                {have && <form action={A.adoptExisting} className="mt-1 text-[11px] text-amber-800"><Hidden c={c} back={back} /><input type="hidden" name="id" value={p.id} /><input type="hidden" name="existing" value={have.url} />{have.how === "match" ? "Already on the site: " : "Check first: "}<a href={have.url} target="_blank" rel="noreferrer" className="link break-all">{short(have.url)}</a> <button className="block text-blue-700 hover:underline">Use this page</button></form>}
-                <span className="block text-[11px] text-slate-400">{PAGE_TYPE_LABEL[p.pageType as PageType]}</span></td>
-              <td className="font-medium">{p.primaryKeyword}<span className="block text-xs text-slate-400">{prim?.searches ? `${num(prim.searches)}/mo` : ""}</span></td>
-              <td className="text-xs">{SOP_INTENT_LABEL[p.intent as SopIntent]}</td>
-              <td className="max-w-[260px] text-xs text-slate-600">{sup.slice(0, 5).map((k) => k.keyword).join(", ")}{sup.length > 5 ? ` +${sup.length - 5}` : ""}</td>
-              <td className="text-right tabular-nums">{num(vol)}</td>
-              <td>{fz ? <Badge tone="blue">Frozen until {niceDay(fz.freezeUntil)}</Badge> : <Badge tone={rv.tone}>{ACTION_LABEL[p.action as PageAction]}</Badge>}<span className="block max-w-[200px] text-[11px] text-slate-500">{fz ? `Changed ${niceDay(fz.changedOn)}. Leave it until its result can be read.` : p.note || (rv.text === ACTION_LABEL[p.action as PageAction] ? "" : rv.text)}</span>
-                {!fz && p.action === "merge" && !p.mergeInto && <span className="mt-1 block max-w-[200px] text-[11px] text-red-700">Don’t redirect this page yet. Set which page it merges into and the Hub checks what would be lost.</span>}
-                {!fz && risk && risk.level !== "none" && <span className="mt-1 block max-w-[200px] text-[11px] text-red-700">{risk.text} Keep it and link it to {short(p.mergeInto)} instead.</span>}</td>
-              <td className="text-xs">{PAGE_STATUS_LABEL[p.status as keyof typeof PAGE_STATUS_LABEL]}</td>
-              <td className="whitespace-nowrap text-xs"><Link href={`/seo/briefs${q(c, { page: p.id })}`} className="link">Brief →</Link>
-                <details key={p.updatedAt.toISOString()} className="kw-edit mt-1"><summary className="cursor-pointer text-blue-700" aria-label={`Edit ${p.primaryKeyword ?? short(p.url)}`}>Edit</summary></details></td>
-            </tr>
-            <tr className="kw-edit-row"><td colSpan={9}><EditPageForm key={p.updatedAt.toISOString()} c={c} back={back} p={p} /></td></tr></Fragment>;
-          })}
-        </Table>
-      </Card> :
-      <div className="space-y-4">
-        {[...new Set(ordered.map((p) => p.pillar ?? "No pillar"))].map((pillar) => <Card key={pillar} title={pillar} padded={false}>
-          <Table head={["Cluster · page", "Keyword", "Role", "Volume", "Intent", "Priority", "Move to"]} align={["left", "left", "left", "right"]}>
-            {ordered.filter((p) => (p.pillar ?? "No pillar") === pillar).flatMap((p) => kwOf(p).map((k) => <tr key={k.id}>
-              <td className="text-xs">{p.cluster}<span className="block text-slate-400">{p.url ? short(p.url) : "New page"}</span></td>
-              <td className="font-medium">{k.keyword}</td><td className="text-xs">{k.role === "primary" ? <Badge tone="blue">Primary</Badge> : "Supporting"}</td>
-              <td className="text-right tabular-nums">{k.volumeKnown ? num(k.searches ?? 0) : "—"}</td><td className="text-xs">{SOP_INTENT_LABEL[k.intent as SopIntent]}</td><td className="text-xs">{k.priority ? PRIORITY_LABEL[k.priority as keyof typeof PRIORITY_LABEL] : ""}</td>
-              <td><MoveForm c={c} back={back} k={k} pages={ordered} /></td>
-            </tr>))}
-          </Table>
-        </Card>)}
-        {unmapped.length > 0 && <Card id="unmapped" title={`Buyer keywords not on a page (${unmapped.length})`} padded={false}>
-          <Table head={["Keyword", "Volume", "Intent", "Move to"]} align={["left", "right"]}>{unmapped.slice(0, 200).map((k) => <tr key={k.id}><td className="font-medium">{k.keyword}</td><td className="text-right tabular-nums">{k.volumeKnown ? num(k.searches ?? 0) : "—"}</td><td className="text-xs">{SOP_INTENT_LABEL[k.intent as SopIntent]}</td><td><MoveForm c={c} back={back} k={k} pages={ordered} /></td></tr>)}</Table>
-        </Card>}
-      </div>}
+    {!kept && !w.pages.length ? <Card><Empty title="No keywords to group yet">Keep the buyer keywords in the <Link href={`/seo/sheet${q(c, { view: "check" })}`} className="link">sheet</Link>, then come back here.</Empty></Card>
+      : <KeywordMap key={c.id} clientId={c.id} name={c.name} view={view} list={list} start={s1(sp.page)} />}
     <Releases c={c} w={w} back={back} />
-    <details className="mt-5 rounded-xl border border-slate-200 bg-white p-4"><summary className="cursor-pointer text-sm font-semibold">+ Add a page row by hand</summary>
-      <form action={A.addPage} className="mt-3 grid gap-2 md:grid-cols-3"><Hidden c={c} back={back} />
-        <input name="primaryKeyword" required placeholder="Primary keyword" className={input} /><PageSelect name="url" empty="New page (no address yet)" label="Page address" className={input} /><input name="pillar" placeholder="Pillar" className={input} />
-        <select name="pageType" className={input} defaultValue="service">{opts(PAGE_TYPE_LABEL)}</select><select name="intent" className={input} defaultValue="commercial">{opts(SOP_INTENT_LABEL)}</select>
-        <SubmitButton className="btn-primary btn-sm">Add page</SubmitButton></form></details>
-  </PageListProvider>;
-}
-/** Edits one page of the review, in its own full-width row under the page (shown by .kw-edit in globals.css). */
-function EditPageForm({ c, back, p }: { c: Client; back: string; p: SeoPage }) {
-  const field = (label: string, el: React.ReactNode, cls = "") => <label className={`block ${cls}`}><span className="label">{label}</span>{el}</label>;
-  return <form action={A.savePage} className="kw-edit-form"><Hidden c={c} back={back} hash={`p-${p.id}`} /><input type="hidden" name="id" value={p.id} />
-    <div className="is-wide">{field("Page address", <PageSelect name="url" value={p.url} empty="New page (no address yet)" label="Page address" className={input} />)}<PageListNote /></div>
-    {field("Primary keyword", <input name="primaryKeyword" defaultValue={p.primaryKeyword ?? ""} className={input} />)}
-    {field("Pillar", <input name="pillar" defaultValue={p.pillar ?? ""} className={input} />)}
-    {field("Page type", <select name="pageType" defaultValue={p.pageType} className={input}>{opts(PAGE_TYPE_LABEL)}</select>)}
-    {field("Action", <select name="action" defaultValue={p.action} className={input} title={ACTION_HELP[p.action as PageAction]}>{opts(ACTION_LABEL)}</select>)}
-    {field("Status", <select name="status" defaultValue={p.status} className={input}>{opts(PAGE_STATUS_LABEL)}</select>)}
-    {field("Merge into (only for Merge)", <PageSelect name="mergeInto" value={p.mergeInto} empty="No page" label="Merge into" className={input} />)}
-    {field("Note (why this action)", <textarea name="note" rows={2} defaultValue={p.note ?? ""} className={input} />, "is-wide")}
-    <label className="is-wide flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" name="acceptRisk" value="1" />Merge even if rankings are lost</label>
-    <div className="is-wide flex gap-2"><SubmitButton className="btn-primary btn-sm">Save</SubmitButton><SubmitButton className="btn btn-sm" formAction={A.deletePage} confirm="Remove this page row? Its keywords become unmapped.">Remove</SubmitButton></div>
-  </form>;
+  </>;
 }
 /** Changed pages: frozen for four weeks, then before and after side by side. Work done outside the Hub is logged here. */
 function Releases({ c, w, back }: { c: Client; w: Workbook; back: string }) {
@@ -476,12 +405,6 @@ function Releases({ c, w, back }: { c: Client; w: Workbook; back: string }) {
         <label className="text-xs text-slate-600 md:col-span-2">What changed and why (the client sees this in their report)<input name="reason" required maxLength={600} className={input} /></label>
         <div><SubmitButton className="btn-primary btn-sm" pendingText="Saving…">Log the change</SubmitButton></div></form></details>
   </Card>;
-}
-function MoveForm({ c, back, k, pages }: { c: Client; back: string; k: SeoKeyword; pages: SeoPage[] }) {
-  return <form action={A.moveKeyword} className="flex gap-1"><Hidden c={c} back={back} /><input type="hidden" name="keywordId" value={k.id} />
-    <select name="pageId" defaultValue={k.pageId ?? ""} className={cn(sel, "max-w-[180px]")}><option value="">Not on a page</option>{pages.map((p) => <option key={p.id} value={p.id}>{p.primaryKeyword ?? short(p.url)}</option>)}</select>
-    <select name="role" defaultValue={k.role ?? "supporting"} className={sel}><option value="supporting">Supporting</option><option value="primary">Primary</option></select>
-    <button className="btn btn-sm">Move</button></form>;
 }
 
 // ─── Step 4: site health and security ───────────

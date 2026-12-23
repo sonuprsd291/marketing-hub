@@ -23,11 +23,11 @@ export function PageListProvider({ clientId, list, children }: { clientId: strin
 }
 
 /** A page of the client's website: search the sitemap, or type an address that isn't in it. The full list is added only when the field is reached. */
-export function PageSelect({ name, value = "", empty, label, className }: { name: string; value?: string | null; empty: string; label: string; className?: string }) {
+export function PageSelect({ name, value = "", empty, label, className, disabled, onPick }: { name?: string; value?: string | null; empty: string; label: string; className?: string; disabled?: boolean; /** Saves at once instead of with a form. */ onPick?: (url: string) => void }) {
   const ctx = useContext(Pages)!, [near, setNear] = useState(false), current = value ?? "";
   const reach = () => { setNear(true); ctx.opened(); };
   return <span className="block" onPointerEnter={() => setNear(true)} onPointerDown={reach} onFocus={reach}>
-    <Select name={name} defaultValue={current} menuLabel={label} className={className} searchable allowCustom customLabel="Use" limit={200} searchPlaceholder="Search the sitemap or type an address…">
+    <Select name={name} {...(onPick ? { value: current, onChange: (e) => onPick(e.target.value) } : { defaultValue: current })} aria-label={onPick ? label : undefined} disabled={disabled} menuLabel={label} className={className} searchable allowCustom customLabel="Use" limit={200} searchPlaceholder="Search the sitemap or type an address…">
       <option value="">{empty}</option>
       {current && <option value={current}>{current}</option>}
       {near && <optgroup label={`Sitemap (${ctx.pages.length} pages)`}>{otherPages(ctx.pages, current).map((p) => <option key={p} value={p}>{p}</option>)}</optgroup>}
