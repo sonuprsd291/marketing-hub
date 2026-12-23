@@ -82,7 +82,7 @@ export function StepChecklist({ c, state, back, compact = false }: { c: Client; 
     {state.items.map((i) => <li key={i.key} className="flex items-start gap-2">
       <span aria-hidden="true" className={cn("mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold", i.done ? "bg-emerald-600 text-white" : "border border-slate-300 text-transparent")}>✓</span>
       <span className="min-w-0 flex-1"><span className={i.done ? "text-slate-500" : "text-slate-900"}>{i.label}</span>{!compact && <span className="block text-xs text-slate-500">{i.detail}</span>}</span>
-      {(i.manual || !i.done) && <form action={A.tickItem}><Hidden c={c} back={back} /><input type="hidden" name="key" value={`${state.step.key}.${i.key}`} /><input type="hidden" name="on" value={i.done ? "0" : "1"} />
+      {!i.counted && (i.manual || !i.done) && <form action={A.tickItem}><Hidden c={c} back={back} /><input type="hidden" name="key" value={`${state.step.key}.${i.key}`} /><input type="hidden" name="on" value={i.done ? "0" : "1"} />
         <button className="text-xs text-blue-700 hover:underline">{i.done ? "Untick" : i.manual ? "Tick" : "Tick anyway"}</button></form>}
     </li>)}
   </ul>;

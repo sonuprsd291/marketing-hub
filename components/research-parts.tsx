@@ -43,7 +43,7 @@ export function BulkDialog({ state, groups, ticked, shown, onClose, onApply }: {
   const word = normKw(text), pool = scope === "contains" ? (word ? Object.keys(state.kws).filter((id) => state.kws[id].k.includes(word)) : []) : (scope === "ticked" ? ticked : shown).flatMap((g) => g.ids);
   const byPerson = pool.filter((id) => state.kws[id].l.includes(field)), ids = all ? pool : pool.filter((id) => !byPerson.includes(id)), inGroups = groups.filter((g) => g.ids.some((id) => ids.includes(id))).length;
   const set = (field === "area" ? { area: value.trim() || null } : field === "verdict" ? { verdict: value as Verdict, ...(value === "exclude" ? { reason } : {}) } : { [field]: value || null }) as Fields;
-  return <Dialog title="Change many at once" onClose={onClose}><form onSubmit={(e) => { e.preventDefault(); if (ids.length) onApply({ op: "set", ids, set }); }}>
+  return <Dialog title="Change many at once" onClose={onClose}><form onSubmit={(e) => { e.preventDefault(); if (ids.length) onApply({ op: "set", ids, set, ...(field === "verdict" && !all ? { undecided: true } : {}) }); }}>
     <div className="map-choose">
       {ticked.length > 0 && <label className={cn(scope === "ticked" && "is-on")}><input type="radio" name="scope" checked={scope === "ticked"} onChange={() => setScope("ticked")} /><span>{plural(ticked.length, "ticked group")}</span></label>}
       <label className={cn(scope === "contains" && "is-on")}><input type="radio" name="scope" checked={scope === "contains"} onChange={() => setScope("contains")} /><span>Every keyword containing…</span></label>

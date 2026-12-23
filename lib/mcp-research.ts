@@ -2,14 +2,17 @@ import "server-only";
 /** Keyword research for the Claude connector: the same list, edits, locks, history and undo as the screen. */
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
+import { pageName } from "./seo-map-edit";
+import { liveTitles } from "./seo-safe";
+import { pageKeyOf } from "./seo-safe-rules";
 import { db, seoKeywords, seoPages, type Client } from "./db";
 import { resolveClient, ToolError } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
 import type { ProfileKey } from "./business-profile";
 import { approveResearch, editResearch, lookUp, readResearch, researchHistory, type Command } from "./seo-research";
 import { aiRunning, runResearchAi, testResearchAi, type AiRun } from "./seo-research-ai";
-import { PagesError, acceptEdit, planImport, previewEdit, toCsv, type Edit, type Field, type Fields, type Pages } from "./seo-research-edit";
-import { TAB_LABEL, isLeft, summarise, type Group, type Lock, type State, type Svc } from "./seo-research-rules";
+import { PagesError, acceptEdit, bulkSays, bulkSet, planImport, previewEdit, toCsv, type Edit, type Field, type Fields, type Pages } from "./seo-research-edit";
+import { TAB_LABEL, isLeft, statusCounts, summarise, type Group, type Lock, type State, type Svc } from "./seo-research-rules";
 import { EXCLUDE_REASON_LABEL, PRIORITY_LABEL, SERP_SHOWS_LABEL, SOP_INTENT_LABEL, VERDICT_LABEL, googleSearchUrl, normKw, type ExcludeReason, type Priority, type SerpShows, type SopIntent, type Verdict } from "./seo-sop-keywords";
 
 type Read = Awaited<ReturnType<typeof readResearch>>;
@@ -22,9 +25,9 @@ const groupOut = (d: Read, g: Group) => {
 };
 export type ListName = "needs" | "keep" | "exclude" | "nodata" | "done" | "google";
 export async function researchTool(c: Client, a: { list?: ListName; contains?: string; limit?: number; offset?: number; history?: boolean; spreadsheet?: boolean }) {
-  const d = await readResearch(c.id), sum = summarise(d.state, d.groups, d.sorter), text = normKw(a.contains ?? ""), limit = a.limit ?? 50, offset = a.offset ?? 0, ai = d.res?.ai as AiRun | null;
+  const d = await readResearch(c.id), sum = summarise(d.state, d.groups, d.sorter, d.env), text = normKw(a.contains ?? ""), limit = a.limit ?? 50, offset = a.offset ?? 0, ai = d.res?.ai as AiRun | null;
   const rows = d.groups.filter((g) => (!a.list || (a.list === "google" ? g.google : g.tab === a.list)) && (!text || g.ids.some((id) => d.state.kws[id].k.includes(text))));
-  return { client: c.name, left: sum.left, counts: { needsYou: d.groups.filter((g) => g.tab === "needs").length, clearKeep: d.groups.filter((g) => g.tab === "keep").length, clearExclude: d.groups.filter((g) => g.tab === "exclude").length, noSearchData: d.groups.filter((g) => g.tab === "nodata").length, decided: d.groups.filter((g) => !g.open).length, checkOnGoogle: d.groups.filter((g) => g.google).length }, keywords: { kept: sum.kept, excluded: sum.excluded, onHold: sum.held }, gaps: sum.gaps.map((g) => `${g.service}${g.area ? ` in ${g.area}` : ""}`).slice(0, 60),
+  return { client: c.name, left: sum.left, counts: { needsYou: d.groups.filter((g) => g.tab === "needs").length, clearKeep: d.groups.filter((g) => g.tab === "keep").length, clearExclude: d.groups.filter((g) => g.tab === "exclude").length, noSearchData: d.groups.filter((g) => g.tab === "nodata").length, decided: d.groups.filter((g) => !g.open).length, checkOnGoogle: d.groups.filter((g) => g.google).length }, keywords: statusCounts(sum), gaps: sum.gaps.map((g) => `${g.service}${g.area ? ` in ${g.area}` : ""}`).slice(0, 60),
     alwaysExcluded: d.state.rules.map((r) => ({ word: r.word, reason: EXCLUDE_REASON_LABEL[r.reason], by: r.by })), setupConfirmed: d.res?.confirmed ?? null, approved: d.res?.approved ?? null, ai: ai ? { running: aiRunning(ai), read: ai.done, of: ai.total, sure: ai.sure, notSure: ai.unsure, costUsd: ai.cost, ...(ai.error ? { problem: ai.error } : {}) } : null,
     ...(a.spreadsheet ? { spreadsheet: toCsv(d.state, rows, d.env, d.sorter).slice(1) } : { groups: rows.slice(offset, offset + limit).map((g) => groupOut(d, g)) }), paging: { total: rows.length, nextOffset: !a.spreadsheet && offset + limit < rows.length ? offset + limit : null }, ...(a.history ? { history: (await researchHistory(c.id)).slice(0, 60) } : {}),
     note: "Suggestions only, until someone decides. Edit with seo_research_edit. Never state a search number that isn't here." };
@@ -42,7 +45,7 @@ const LOCK_OF: Record<string, Lock[]> = { verdict: ["verdict", "own"], reason: [
 function personSet(d: Read, e: Edit): string[] {
   if (e.op === "batch") return [...new Set(e.edits.flatMap((x) => personSet(d, x)))];
   const by = (ids: string[], locks: Lock[]) => ids.filter((id) => d.state.kws[id]?.l.some((l) => locks.includes(l)) && !d.state.kws[id].by?.endsWith("(Claude)")).map((id) => d.state.kws[id].k);
-  if (e.op === "set") return by(e.ids, Object.keys(e.set).flatMap((f) => LOCK_OF[f] ?? []));
+  if (e.op === "set") return by(e.undecided ? e.ids.filter((id) => d.state.kws[id]?.v === "pending") : e.ids, Object.keys(e.set).flatMap((f) => LOCK_OF[f] ?? []));
   if (e.op === "reset") return by(e.ids, e.fields.flatMap((f) => LOCK_OF[f] ?? []));
   if (e.op === "join") return by(e.ids, ["group", "own"]);
   if (e.op === "remove") return by(e.ids, ["verdict", "reason", "intent", "service", "area", "priority", "google", "group"]);
@@ -72,7 +75,8 @@ export async function researchEditTool(w: Who, a: ResearchEditArgs) {
     switch (a.action) {
       case "set": { const set = fieldsOf(s, need(a.set, "set: the fields to change")), all = need(ids, "keywords, groups or containing"), part = all.filter((id) => (a.keywords ?? []).some((k) => normKw(k) === s.kws[id].k) && groupOf.get(id)!.ids.some((x) => !all.includes(x)));
         // One keyword of a group keeps its own verdict; the similar spellings are named in the answer, not changed.
-        const rest = all.filter((id) => !part.includes(id)); e = set.verdict && part.length ? { op: "batch", label: `${VERDICT_LABEL[set.verdict]} ${all.length} keyword${all.length === 1 ? "" : "s"}`, edits: [{ op: "set", ids: part, set, own: true }, ...(rest.length ? [{ op: "set" as const, ids: rest, set }] : [])] } : { op: "set", ids: all, set };
+        // A keyword the user named is changed as asked. Keywords that only came along with a group or a word keep a decision someone made.
+        const named = new Set(all.filter((id) => (a.keywords ?? []).some((k) => normKw(k) === s.kws[id].k))), bulk = (l: string[]): Edit => bulkSet(s, l, set).edit, rest = all.filter((id) => !part.includes(id)); e = set.verdict && part.length ? { op: "batch", label: `${VERDICT_LABEL[set.verdict]} ${all.length} keyword${all.length === 1 ? "" : "s"}`, edits: [{ op: "set", ids: part, set, own: true }, ...(rest.length ? [bulk(rest)] : [])] } : set.verdict && all.some((id) => !named.has(id)) ? { op: "batch", label: `${VERDICT_LABEL[set.verdict]} ${bulkSays(s, all.filter((id) => !named.has(id)))}${named.size ? ` and ${named.size} named` : ""}`, edits: [...(named.size ? [{ op: "set" as const, ids: [...named], set }] : []), bulk(all.filter((id) => !named.has(id)))] } : { op: "set", ids: all, set };
         lines = [...new Set(part.flatMap((id) => groupOf.get(id)!.ids))].filter((id) => !all.includes(id)).map((id) => s.kws[id].k); break; }
       case "reset": e = { op: "reset", ids: need(ids, "keywords or groups"), fields: need(a.fields, "fields") }; break;
       case "move": { const g = findGroup(need(a.to, "to: the group")); e = { op: "join", ids: need(ids, "the keywords"), to: g.key, with: g.ids }; break; }
@@ -83,7 +87,7 @@ export async function researchEditTool(w: Who, a: ResearchEditArgs) {
       case "add": look = need(a.keywords, "keywords"); e = { op: "add", kws: look.map((k) => ({ id: randomUUID(), k })) }; break;
       case "remove": e = { op: "remove", ids: need(ids, "keywords or groups") }; break;
       case "restore": e = { op: "restore", ids: need((a.keywords ?? []).flatMap((k) => gone.get(normKw(k)) ?? []), "keywords that were removed") }; break;
-      case "accept": { const l = need(a.list, "list: keep or exclude"), x = acceptEdit(s, d.groups.filter((g) => g.tab === l && (!groups.length || groups.includes(g)))); if (!x) throw new ToolError("Nothing is waiting in that list."); e = x; if (!a.confirm) return { client: c.name, wouldAccept: d.groups.filter((g) => g.tab === l && (!groups.length || groups.includes(g))).slice(0, 200).map((g) => `${g.name}: ${g.sug.why}`), note: `Nothing changed yet. ${x.op === "batch" ? x.label : ""}. Show the user the list and call again with confirm: true only after they agree.` }; break; }
+      case "accept": { const l = need(a.list, "list: keep or exclude"), x = acceptEdit(s, d.groups.filter((g) => g.tab === l && (!groups.length || groups.includes(g)))); if (!x) throw new ToolError("Nothing is waiting in that list."); e = x; if (!a.confirm) return { client: c.name, wouldAccept: d.groups.filter((g) => g.tab === l && (!groups.length || groups.includes(g))).slice(0, 200).map((g) => `${g.name}: ${g.sug.why}`), note: `Nothing changed yet. ${x.op === "batch" ? x.label : ""}: ${bulkSays(s, d.groups.filter((g) => g.tab === l && (!groups.length || groups.includes(g))).flatMap((g) => g.ids))}. Show the user the list and call again with confirm: true only after they agree.` }; break; }
       case "always_exclude": case "stop_excluding": e = { op: "rule", word: need(a.word, "word"), reason: oneOf<ExcludeReason>(EXCLUDE_REASON_LABEL, a.reason ?? s.rules.find((r) => r.word === normKw(a.word ?? ""))?.reason ?? "not_sold", "reason"), on: a.action === "always_exclude" }; break;
       case "service": { const { name, rename, ...x } = need(a.service, "service"), have = Object.entries(s.services).find(([, v]) => normKw(v.name) === normKw(name)); e = { op: "service", id: have?.[0] ?? randomUUID(), set: { ...x, name: rename ?? name } }; break; }
       case "remove_service": e = { op: "service", id: serviceId(s, need(a.name, "name: the service")), set: null }; break;
@@ -95,7 +99,7 @@ export async function researchEditTool(w: Who, a: ResearchEditArgs) {
     if (!a.confirm) { const hit = personSet(d, e); if (hit.length) return { client: c.name, changed: false, editedByPerson: hit.slice(0, 50), note: `Nothing changed. A person set this on ${hit.length} of the keywords. Tell the user what you want to change, and call again with confirm: true only after they agree.` }; if (word && ids.length > 1) return { client: c.name, changed: false, wouldChange: ids.length, keywords: ids.slice(0, 200).map((id) => s.kws[id].k), note: "Nothing changed yet. Show the user the count and call again with confirm: true." }; }
     if (a.pages) e = { ...e, pages: a.pages };
     let r: Awaited<ReturnType<typeof editResearch>>;
-    try { r = await editResearch(c.id, e, by, { clients: canClients }); } catch (x) { if (!(x instanceof PagesError)) throw x; const names = new Map((await db.select({ id: seoPages.id, url: seoPages.url, title: seoPages.title, main: seoPages.primaryKeyword }).from(seoPages).where(eq(seoPages.clientId, c.id))).map((p) => [p.id, p.title || p.main || p.url])); return { client: c.name, changed: false, pagesAffected: x.hits.map((h) => ({ page: names.get(h.page) ?? h.page, keywords: h.keywords })), note: "Nothing changed. These keywords are on the page map. Ask the user: pages: update also takes them off those pages, pages: leave keeps the pages as they are. Then call again with their choice." }; }
+    try { r = await editResearch(c.id, e, by, { clients: canClients }); } catch (x) { if (!(x instanceof PagesError)) throw x; const titles = await liveTitles(c.id), names = new Map((await db.select({ id: seoPages.id, url: seoPages.url, title: seoPages.title, named: seoPages.named, main: seoPages.primaryKeyword }).from(seoPages).where(eq(seoPages.clientId, c.id))).map((p) => [p.id, pageName({ name: p.title, named: p.named, main: p.main, url: p.url }, p.url ? titles.get(pageKeyOf(p.url)) : null)])); return { client: c.name, changed: false, pagesAffected: x.hits.map((h) => ({ page: names.get(h.page) ?? h.page, keywords: h.keywords })), note: "Nothing changed. These keywords are on the page map. Ask the user: pages: update also takes them off those pages, pages: leave keeps the pages as they are. Then call again with their choice." }; }
     if (look.length) await lookUp(c, look.map(normKw)).catch(() => undefined);
     return { client: c.name, done: r.label, undo: r.undo, ...(lines.length ? { similarNotChanged: lines.slice(0, 30), similarNote: "Same search, other spelling. Ask the user before changing these too." } : {}), note: "Saved in keyword research. Undo with action: undo. Nothing changed on the website." };
   } catch (e) { return said(e); }
@@ -105,12 +109,13 @@ export async function researchEditTool(w: Who, a: ResearchEditArgs) {
 export async function setKeywordVerdict(w: Who, a: { client: string; items: { keyword: string; google_shows?: string; verdict?: string; reason?: string; priority?: string; note?: string }[]; confirm?: boolean }) {
   await allowChange(w, "drafts", "edit_content");
   const c = await resolveClient(a.client), d = await readResearch(c.id), groupOf = new Map(d.groups.flatMap((g) => g.ids.map((id) => [d.state.kws[id].k, g] as const))), missing: string[] = [], edits: Edit[] = [], notes: { id: string; note: string }[] = [];
+  let stayed = 0;
   try {
     for (const i of a.items) {
       const g = groupOf.get(normKw(i.keyword)); if (!g) { missing.push(i.keyword); continue; }
-      const { google, ...rest } = fieldsOf(d.state, { ...(i.verdict ? { verdict: i.verdict } : {}), ...(i.verdict && i.reason ? { reason: i.reason } : {}), ...(i.priority ? { priority: i.priority } : {}), ...(i.google_shows ? { google_shows: i.google_shows } : {}) }), open = g.ids.filter((id) => !d.state.kws[id].l.includes("own"));
+      const { google, ...rest } = fieldsOf(d.state, { ...(i.verdict ? { verdict: i.verdict } : {}), ...(i.verdict && i.reason ? { reason: i.reason } : {}), ...(i.priority ? { priority: i.priority } : {}), ...(i.google_shows ? { google_shows: i.google_shows } : {}) }), id = g.ids.find((x) => d.state.kws[x].k === normKw(i.keyword))!, others = g.ids.filter((x) => x !== id && d.state.kws[x].v === "pending"); stayed += rest.verdict ? g.ids.length - 1 - others.length : 0;
       if (google) edits.push({ op: "set", ids: g.ids, set: { google } });
-      if (Object.keys(rest).length) edits.push({ op: "set", ids: open.length ? open : g.ids, set: rest });
+      if (Object.keys(rest).length) edits.push({ op: "set", ids: [id], set: rest }, ...(rest.verdict ? others.length ? [{ op: "set" as const, ids: others, set: rest, undecided: true }] : [] : g.ids.length > 1 ? [{ op: "set" as const, ids: g.ids.filter((x) => x !== id), set: rest }] : []));
       if (i.note) notes.push(...g.ids.map((id) => ({ id, note: i.note!.slice(0, 300) })));
     }
     if (edits.length) {
@@ -119,7 +124,7 @@ export async function setKeywordVerdict(w: Who, a: { client: string; items: { ke
       try { await editResearch(c.id, e, `${w.name} (Claude)`, { clients: false }); } catch (x) { if (x instanceof PagesError) throw new ToolError(`These are on the page map: ${x.hits.flatMap((h) => h.keywords).slice(0, 10).join(", ")}. Use seo_research_edit with pages: update or leave, after asking the user.`); throw x; }
       for (const n of new Set(notes.map((x) => x.note))) await db.update(seoKeywords).set({ note: n }).where(and(eq(seoKeywords.clientId, c.id), inArray(seoKeywords.id, notes.filter((x) => x.note === n).map((x) => x.id))));
     }
-    return { client: c.name, saved: a.items.length - missing.length, notInSheet: missing, note: missing.length ? "Keywords not on the list are skipped; add them with seo_research_edit, action: add." : undefined };
+    return { client: c.name, saved: a.items.length - missing.length, notInSheet: missing, ...(stayed ? { alreadyDecidedStayed: stayed } : {}), note: missing.length ? "Keywords not on the list are skipped; add them with seo_research_edit, action: add." : undefined };
   } catch (e) { return said(e); }
 }
 
@@ -136,7 +141,7 @@ export async function approveResearchTool(w: Who, a: { client: string; confirm?:
   await allowChange(w, "approve", "edit_content");
   const c = await resolveClient(a.client);
   try {
-    if (!a.confirm) { const d = await readResearch(c.id), s = summarise(d.state, d.groups, d.sorter); return { client: c.name, left: s.left, kept: s.kept, excluded: s.excluded, onHold: s.held, gaps: s.gaps.length, note: s.left ? "Not possible yet: every group needs a verdict." : "Nothing approved yet. Show the user this summary and call again with confirm: true only after they agree." }; }
+    if (!a.confirm) { const d = await readResearch(c.id), s = summarise(d.state, d.groups, d.sorter, d.env); return { client: c.name, left: s.left, keywords: statusCounts(s), gaps: s.gaps.length, note: s.left ? "Not possible yet: every group needs a verdict." : "Nothing approved yet. Show the user this summary and call again with confirm: true only after they agree." }; }
     return { client: c.name, approved: await approveResearch(c.id, `${w.name} (Claude)`), note: "Keyword research is approved. Next: seo_build_review suggests the pages, as a draft." };
   } catch (e) { return said(e); }
 }

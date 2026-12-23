@@ -7,6 +7,8 @@ import "server-only";
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { fitKey } from "./seo-fit-rules";
+import { pageName } from "./seo-map-edit";
+import { RULED_LABEL } from "./seo-research-rules";
 import { clientRuleFor, profileFilter, readAvoid, offerMatch, competitorBrands, profileKey, reviewState, type ProfileBlock, type ProfileReview } from "./seo-profile-rules";
 import {
   db, serpResults, seoServices, seoKeywords, seoKeywordBackups, seoKeywordRuns, seoResearch, type SeoKeywordRun, seoPages, seoHiddenQueries, seoOpenFacts, aiVisibilityChecks, seoWorkflow, seoChanges,
@@ -370,9 +372,10 @@ export const googleCheckOf = (k: SeoKeyword, ctx: ReturnType<typeof verdictConte
 export const autoExcluded = (k: Pick<SeoKeyword, "verdict" | "note">) => k.verdict === "exclude" && !!k.note?.startsWith(AUTO);
 export type ClearScope = "undecided" | "excluded" | "all";
 export const CLEAR_LABEL: Record<ClearScope, string> = { undecided: "undecided keywords", excluded: "excluded keywords", all: "every keyword" };
-const inScope = (k: Pick<SeoKeyword, "verdict">, s: ClearScope) => s === "all" || k.verdict === (s === "excluded" ? "exclude" : "pending");
+// Excluded by a rule and not confirmed counts as undecided here too.
+const inScope = (k: Pick<SeoKeyword, "verdict" | "note">, s: ClearScope) => s === "all" || (autoExcluded(k) ? "pending" : k.verdict) === (s === "excluded" ? "exclude" : "pending");
 export async function clearCount(clientId: string, scope: ClearScope) {
-  return (await db.select({ verdict: seoKeywords.verdict }).from(seoKeywords).where(eq(seoKeywords.clientId, clientId))).filter((k) => inScope(k, scope)).length;
+  return (await db.select({ verdict: seoKeywords.verdict, note: seoKeywords.note }).from(seoKeywords).where(eq(seoKeywords.clientId, clientId))).filter((k) => inScope(k, scope)).length;
 }
 const KEEP_CLEARS = 3;
 /** Empties the sheet (or part of it) and keeps a copy, so the clear can be undone. Pages, rank tracking and the website are untouched. */
@@ -475,6 +478,8 @@ export async function sopFacts(c: Client, w: Workbook): Promise<SopFacts> {
   const kept = ks.filter((k) => k.verdict === "keep");
   const ctx = verdictContext(c, services), google = groupVariants(ks).map((g) => googleCheckOf(g.head, ctx, w.live));
   const approved = Boolean((await db.select({ a: seoResearch.approved }).from(seoResearch).where(eq(seoResearch.clientId, c.id)))[0]?.a);
+  // The same count as the research screen, so a step is never done while the screen still has groups left.
+  const list = await import("./seo-research").then((m) => m.researchSummary(c.id));
   const trackedSet = new Set(tracked.map((t) => t.keyword));
   const mappedUrls = pages.filter((p) => p.url).map((p) => p.url!);
   const idx = mappedUrls.length ? await db.select().from(indexStatus).where(and(eq(indexStatus.clientId, c.id), inArray(indexStatus.url, mappedUrls))) : [];
@@ -486,7 +491,7 @@ export async function sopFacts(c: Client, w: Workbook): Promise<SopFacts> {
     keywords: ks.length, sources: new Set(ks.flatMap((k) => k.sources).filter((s) => s !== "seed" && s !== "area")).size, withData: ks.filter((k) => k.volumeKnown || k.impressions > 0).length,
     // Finished by a person on the research screen: a look at Google that was left out was left out on purpose.
     googleDue: approved ? 0 : google.filter((g) => g === "due").length, googleDone: google.filter((g) => g === "done").length,
-    pending: ks.filter((k) => k.verdict === "pending" && !(k.sources.includes("area") && !k.searches && !k.impressions)).length, excludedNoReason: ks.filter((k) => k.verdict === "exclude" && !k.excludeReason).length,
+    pending: list.undecided, pendingByRule: list.byRule, excludedNoReason: ks.filter((k) => k.verdict === "exclude" && !k.excludeReason).length,
     keptNoPriority: kept.filter((k) => !k.priority).length,
     highKeywords: kept.filter((k) => k.priority === "high").length, highMapped: kept.filter((k) => k.priority === "high" && k.pageId).length,
     duplicatePrimaries: cannibalisation(pages.map((p) => ({ id: p.id, url: p.url, primary: p.primaryKeyword, intent: p.intent as SopIntent, cluster: p.cluster }))).length,
@@ -755,7 +760,7 @@ export async function proposeLlms(c: Client, body?: string) {
   const pages = (await db.select().from(seoPages).where(eq(seoPages.clientId, c.id)).orderBy(asc(seoPages.sort))).filter((p) => p.url && ["home", "service", "location", "product", "category", "comparison", "about"].includes(p.pageType));
   const text = body?.trim() || draftLlmsTxt({
     name: c.name, summary: c.businessProfile?.offerings?.split("\n")[0] ?? c.industry ?? c.name, facts: factLines(c.businessProfile?.keyFacts, 6),
-    pages: pages.map((p) => ({ url: p.url!, title: p.title ?? titleCase(p.primaryKeyword ?? pathOf(p.url!)), line: (p.audit as PageAudit).snapshot?.meta || `${titleCase(p.primaryKeyword ?? "")}${p.pillar ? ` · ${p.pillar}` : ""}`, group: p.pageType === "product" || p.pageType === "category" ? "Products" : p.pageType === "home" || p.pageType === "about" ? "About" : "Services" })),
+    pages: pages.map((p) => ({ url: p.url!, title: (p.named && p.title) || titleCase(p.primaryKeyword ?? p.title ?? pathOf(p.url!)), line: (p.audit as PageAudit).snapshot?.meta || `${titleCase(p.primaryKeyword ?? "")}${p.pillar ? ` · ${p.pillar}` : ""}`, group: p.pageType === "product" || p.pageType === "category" ? "Products" : p.pageType === "home" || p.pageType === "about" ? "About" : "Services" })),
     contactUrl: `${origin}/contact/`,
   });
   const w = await workflowRow(c.id);
@@ -835,6 +840,7 @@ export async function indexRows(clientId: string, urls: string[]) {
   return urls.length ? db.select().from(indexStatus).where(and(eq(indexStatus.clientId, clientId), inArray(indexStatus.url, urls))) : [];
 }
 
+const rowName = (p: Workbook["pages"][number]) => pageName({ name: p.title, named: p.named, main: p.primaryKeyword, url: p.url });
 // ─── Exports (one SEO sheet per client) ─────────────────
 export type SheetTab = "review" | "map" | "seed" | "buyer" | "excluded" | "facts" | "changes";
 export const SHEET_TABS: Record<SheetTab, string> = { review: "Keyword Review", map: "Keyword Map", seed: "Seed Research", buyer: "Buyer Keywords", excluded: "Excluded Keywords", facts: "Open facts", changes: "Change log" };
@@ -842,16 +848,16 @@ export async function sheetRows(clientId: string, tab: SheetTab): Promise<{ head
   const w = await workbook(clientId);
   const pageOf = new Map(w.pages.map((p) => [p.id, p]));
   const svc = new Map(w.services.map((s) => [s.id, s.name]));
-  if (tab === "review") return { head: ["Pillar", "URL", "Primary keyword", "Volume", "Intent", "Supporting keywords", "Total volume", "Action", "Note", "Status"], rows: w.pages.map((p) => { const ks = w.keywords.filter((k) => k.pageId === p.id); const prim = ks.find((k) => k.role === "primary"); return [p.pillar, p.url ?? `(new) ${p.title ?? ""}`, p.primaryKeyword, prim?.searches ?? null, p.intent, ks.filter((k) => k.role !== "primary").map((k) => k.keyword).join(", "), ks.reduce((s, k) => s + (k.searches ?? 0), 0), p.action, p.note, p.status]; }) };
-  if (tab === "map") return { head: ["Pillar", "Cluster", "Page", "Keyword", "Role", "Volume", "Intent", "Priority"], rows: w.keywords.filter((k) => k.pageId).map((k) => { const p = pageOf.get(k.pageId!); return [p?.pillar ?? "", p?.cluster ?? "", p?.url ?? p?.title ?? "", k.keyword, k.role, k.searches, k.intent, k.priority]; }) };
-  if (tab === "excluded") return { head: ["Keyword", "Volume", "Reason", "Note"], rows: w.keywords.filter((k) => k.verdict === "exclude").map((k) => [k.keyword, k.searches, k.excludeReason, k.note]) };
-  if (tab === "buyer") return { head: ["Page", "URL", "Keyword", "Role", "Intent", "Priority"], rows: w.keywords.filter((k) => k.verdict === "keep").map((k) => { const p = k.pageId ? pageOf.get(k.pageId) : null; return [p?.title ?? p?.primaryKeyword ?? "", p?.url ?? "", k.keyword, k.role ?? "", k.intent, k.priority ?? "Hold"]; }) };
+  if (tab === "review") return { head: ["Pillar", "URL", "Primary keyword", "Volume", "Intent", "Supporting keywords", "Total volume", "Action", "Note", "Status"], rows: w.pages.map((p) => { const ks = w.keywords.filter((k) => k.pageId === p.id); const prim = ks.find((k) => k.role === "primary"); return [p.pillar, p.url ?? `(new) ${rowName(p)}`, p.primaryKeyword, prim?.searches ?? null, p.intent, ks.filter((k) => k.role !== "primary").map((k) => k.keyword).join(", "), ks.reduce((s, k) => s + (k.searches ?? 0), 0), p.action, p.note, p.status]; }) };
+  if (tab === "map") return { head: ["Pillar", "Cluster", "Page", "Keyword", "Role", "Volume", "Intent", "Priority"], rows: w.keywords.filter((k) => k.pageId).map((k) => { const p = pageOf.get(k.pageId!); return [p?.pillar ?? "", p?.cluster ?? "", p ? p.url ?? rowName(p) : "", k.keyword, k.role, k.searches, k.intent, k.priority]; }) };
+  if (tab === "excluded") return { head: ["Keyword", "Volume", "Reason", "Note", "Status"], rows: w.keywords.filter((k) => k.verdict === "exclude").map((k) => [k.keyword, k.searches, k.excludeReason, k.note, autoExcluded(k) ? RULED_LABEL : "Excluded"]) };
+  if (tab === "buyer") return { head: ["Page", "URL", "Keyword", "Role", "Intent", "Priority"], rows: w.keywords.filter((k) => k.verdict === "keep").map((k) => { const p = k.pageId ? pageOf.get(k.pageId) : null; return [p ? rowName(p) : "", p?.url ?? "", k.keyword, k.role ?? "", k.intent, k.priority ?? "Hold"]; }) };
   if (tab === "facts") return { head: ["Question", "Status", "Answer", "Source page"], rows: w.facts.map((f) => [f.question, f.status, f.answer, f.sourceUrl]) };
   if (tab === "changes") {
     const rows = await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, clientId), inArray(seoChanges.status, ["live", "verified", "rolled_back", "approved", "queued"]))).orderBy(desc(seoChanges.createdAt)).limit(500);
     return { head: ["Date", "URL", "Change", "Approved by", "Backup", "Verified live", "Indexing submitted"], rows: rows.map((r) => [(r.appliedAt ?? r.approvedAt ?? r.createdAt).toISOString().slice(0, 10), r.url, `${r.field}: ${r.after.slice(0, 120)}`, r.approvedBy, r.before || r.applied.before ? "Yes (previous value kept)" : "", r.verifiedAt ? r.verifiedAt.toISOString().slice(0, 10) : "", (r.applied as { indexing?: { at?: string } }).indexing?.at?.slice(0, 10) ?? ""]) };
   }
-  return { head: ["Keyword", "Seed group", "Service", "Sources", "Volume", "Impressions", "Position", "Difficulty", "CPC", "Intent", "What Google shows", "Verdict", "Priority", "Page", "In Keyword Map"], rows: w.keywords.map((k) => [k.keyword, k.seedGroup, k.serviceId ? svc.get(k.serviceId) ?? "" : "", k.sources.join(" "), k.searches, k.impressions, k.position, k.difficulty, k.cpc, k.intent, k.serpShows, k.verdict, k.priority, k.pageId ? pageOf.get(k.pageId)?.url ?? pageOf.get(k.pageId)?.title ?? "" : "", k.pageId ? "yes" : "no"]) };
+  return { head: ["Keyword", "Seed group", "Service", "Sources", "Volume", "Impressions", "Position", "Difficulty", "CPC", "Intent", "What Google shows", "Verdict", "Priority", "Page", "In Keyword Map"], rows: w.keywords.map((k) => [k.keyword, k.seedGroup, k.serviceId ? svc.get(k.serviceId) ?? "" : "", k.sources.join(" "), k.searches, k.impressions, k.position, k.difficulty, k.cpc, k.intent, k.serpShows, autoExcluded(k) ? RULED_LABEL : k.verdict, k.priority, k.pageId ? pageOf.get(k.pageId)?.url ?? pageOf.get(k.pageId)?.title ?? "" : "", k.pageId ? "yes" : "no"]) };
 }
 
 /** Pages the monthly report lists: done this month (before → after) and next month's pages. */

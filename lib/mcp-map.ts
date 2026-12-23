@@ -5,13 +5,14 @@ import type { Client } from "./db";
 import { resolveClient, ToolError } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
 import { editMap, loadMap, previewSave, restoreVersion, saveMap, suggestMap, type MapView } from "./seo-map";
-import { byPage, findIssues, pageName, planImport, type Edit, type MapPage, type PageFields } from "./seo-map-edit";
+import { byPage, findIssues, notBuilt, pageName, planImport, type Edit, type MapPage, type PageFields } from "./seo-map-edit";
 import { makeReader } from "./seo-group-rules";
 import { pageKeyOf } from "./seo-safe-rules";
 import { normKw } from "./seo-sop-keywords";
 
 const fail = (e: unknown): never => { throw e instanceof ToolError ? e : new ToolError(e instanceof Error ? e.message : "Something went wrong."); };
 const FREE = "unassigned";
+const namer = (v: MapView) => (p: MapPage) => pageName(p, p.url ? v.siteTitles[pageKeyOf(p.url)] : null);
 
 /** Finds a page by id, address, main keyword or name. Two matches are never guessed between. */
 function findPage(v: MapView, ref: string): string {
@@ -21,14 +22,14 @@ function findPage(v: MapView, ref: string): string {
   throw new ToolError(hits.length ? `More than one page matches “${ref}”. Use its id from seo_map.` : `No page matches “${ref}”. Use an id, address or main keyword from seo_map.`);
 }
 function overview(v: MapView, o: { show?: "all" | "attention" | "new" | "existing" | "approved" | "unassigned"; contains?: string; offset?: number; limit?: number } = {}) {
-  const facts = new Map(v.keywords.map((k) => [k.k, k])), groups = byPage(v.state, (k) => (facts.get(k)?.s ?? 0) * 1000 + (facts.get(k)?.i ?? 0)), reader = makeReader(v.context), issues = findIssues(v.state, groups, (k, intent) => reader.read(k, { intent }).key);
+  const facts = new Map(v.keywords.map((k) => [k.k, k])), groups = byPage(v.state, (k) => (facts.get(k)?.s ?? 0) * 1000 + (facts.get(k)?.i ?? 0)), reader = makeReader(v.context), name = namer(v), issues = findIssues(v.state, groups, (k, intent) => reader.read(k, { intent }).key, name), live = new Set(v.builtKeys), gone = new Set(v.goneKeys), planned = (p: MapPage) => notBuilt(p, live, gone);
   const pages = Object.values(v.state.pages).filter((p) => p.url || groups.get(p.id)?.length), full = pages.filter((p) => groups.get(p.id)?.length), free = groups.get(null) ?? [], of = (id: string) => issues.filter((i) => i.page === id);
-  const row = (p: MapPage) => { const ks = groups.get(p.id) ?? []; return { id: p.id, page: pageName(p, p.url ? v.siteTitles[pageKeyOf(p.url)] : null), url: p.url, mainKeyword: p.main, supporting: ks.filter((k) => k !== p.main), searches: ks.reduce((n, k) => n + (facts.get(k)?.s ?? 0), 0), action: p.action, priority: p.priority, status: p.status, approved: p.approved, editedByPerson: p.locked, whyTogether: p.why, attention: of(p.id).map((i) => i.text), ...(p.mergeInto ? { mergeInto: p.mergeInto } : {}), ...(p.url && v.frozen[pageKeyOf(p.url)] ? { frozenUntil: v.frozen[pageKeyOf(p.url)] } : {}) }; };
+  const row = (p: MapPage) => { const ks = groups.get(p.id) ?? []; return { id: p.id, page: name(p), url: p.url, onSite: planned(p) ? "Planned, not built" : "Live", mainKeyword: p.main, supporting: ks.filter((k) => k !== p.main), searches: ks.reduce((n, k) => n + (facts.get(k)?.s ?? 0), 0), action: p.action, priority: p.priority, status: p.status, approved: p.approved, editedByPerson: p.locked, whyTogether: p.why, attention: of(p.id).map((i) => i.text), ...(p.mergeInto ? { mergeInto: p.mergeInto } : {}), ...(p.url && v.frozen[pageKeyOf(p.url)] ? { frozenUntil: v.frozen[pageKeyOf(p.url)] } : {}) }; };
   const find = o.contains?.toLowerCase(), offset = o.offset ?? 0, limit = o.limit ?? 50, show = o.show ?? "all";
-  const list = pages.map(row).filter((r) => (show === "all" || (show === "attention" && r.attention.length) || (show === "new" && !r.url) || (show === "existing" && r.url) || (show === "approved" && r.approved)) && (!find || [r.page, r.url, r.mainKeyword, ...r.supporting].some((x) => x?.toLowerCase().includes(find)))).sort((a, b) => b.searches - a.searches || (a.id < b.id ? -1 : 1));
-  const loose = free.filter((k) => !find || k.includes(find)).map((k) => { const h = v.state.hints[k], to = h?.page ? v.state.pages[h.page] : null; return { keyword: k, searches: facts.get(k)?.s ?? null, ...(to ? { suggestedPage: pageName(to), suggestedPageId: to.id } : {}), ...(h?.why ? { why: h.why } : {}) }; }), total = show === "unassigned" ? loose.length : list.length;
-  return { counts: { pages: full.length, approved: full.filter((p) => p.approved).length, new: full.filter((p) => !p.url).length, existing: full.filter((p) => p.url).length, livePagesWithoutKeywords: v.livePages - full.filter((p) => p.url).length, unassignedKeywords: free.length, needAttention: new Set(issues.map((i) => i.page)).size },
-    ...(full.filter((p) => !p.url).length > v.livePages ? { warning: "More new pages than live pages. Check that the whole sitemap was read, and merge new pages that answer the same search." } : {}),
+  const list = pages.map(row).filter((r) => (show === "all" || (show === "attention" && r.attention.length) || (show === "new" && r.onSite !== "Live") || (show === "existing" && r.onSite === "Live") || (show === "approved" && r.approved)) && (!find || [r.page, r.url, r.mainKeyword, ...r.supporting].some((x) => x?.toLowerCase().includes(find)))).sort((a, b) => b.searches - a.searches || (a.id < b.id ? -1 : 1));
+  const loose = free.filter((k) => !find || k.includes(find)).map((k) => { const h = v.state.hints[k], to = h?.page ? v.state.pages[h.page] : null; return { keyword: k, searches: facts.get(k)?.s ?? null, ...(to ? { suggestedPage: name(to), suggestedPageId: to.id } : {}), ...(h?.why ? { why: h.why } : {}) }; }), total = show === "unassigned" ? loose.length : list.length;
+  return { counts: { pages: full.length, approved: full.filter((p) => p.approved).length, plannedNotBuilt: full.filter(planned).length, existing: full.filter((p) => !planned(p)).length, livePagesWithoutKeywords: Math.max(0, v.livePages - full.filter((p) => !planned(p)).length), unassignedKeywords: free.length, needAttention: new Set(issues.map((i) => i.page)).size },
+    ...(full.filter(planned).length > v.livePages ? { warning: "More new pages than live pages. Check that the whole sitemap was read, and merge new pages that answer the same search." } : {}),
     pages: show === "unassigned" ? [] : list.slice(offset, offset + limit), ...(show === "unassigned" ? { unassigned: loose.slice(offset, offset + limit) } : {}), paging: { total, nextOffset: offset + limit < total ? offset + limit : null }, undo: v.undo, redo: v.redo };
 }
 
@@ -42,7 +43,7 @@ export async function mapSuggestTool(w: Who, a: { client: string }) {
   try { const r = await suggestMap(c, `${w.name} (Claude)`); return { client: c.name, suggested: r.counts, changed: r.changed, ...overview(await loadMap(c)), note: "A draft only: nothing is saved to the map. Pages a person edited were not changed. Show the user the counts and the reasons, then edit with seo_map_edit." }; } catch (e) { return fail(e); }
 }
 
-export type MapEditArgs = { client: string; action: "move" | "make_main" | "merge" | "split" | "add_page" | "set" | "remove" | "unlock" | "accept" | "import" | "undo" | "redo"; keywords?: string[]; pages?: string[]; to?: string; name?: string; url?: string; set?: PageFields; spreadsheet?: string; confirm?: boolean };
+export type MapEditArgs = { client: string; action: "move" | "make_main" | "merge" | "split" | "add_page" | "set" | "remove" | "unlock" | "accept" | "keep_both" | "import" | "undo" | "redo"; keywords?: string[]; pages?: string[]; to?: string; name?: string; url?: string; set?: PageFields; spreadsheet?: string; confirm?: boolean };
 /** One edit of the draft. Editing a page a person has worked on needs their yes first. */
 export async function mapEditTool(w: Who, a: MapEditArgs) {
   await allowChange(w, "drafts", "edit_content");
@@ -63,11 +64,12 @@ export async function mapEditTool(w: Who, a: MapEditArgs) {
       case "set": edit = { op: "set", pages: need(pages, "the pages"), set: need(a.set, "set: the fields to change") }; break;
       case "remove": edit = { op: "remove", pages: need(pages, "the pages") }; break;
       case "unlock": edit = { op: "unlock", pages: need(pages, "the pages") }; break;
+      case "keep_both": edit = { op: "apart", pages: need(pages.length === 2 ? pages : undefined, "pages: the two that should both stay") }; break;
       case "accept": edit = { op: "accept", kws: need(kws, "the keywords") }; break;
-      case "import": { const facts = new Map(v.keywords.map((k) => [k.k, k])), plan = planImport(v.state, need(a.spreadsheet, "spreadsheet: the rows with their heading row"), { site: new Map(v.site.map((s) => [s.id, s])), size: (k) => (facts.get(k)?.s ?? 0) * 1000 + (facts.get(k)?.i ?? 0) }, randomUUID, c.website); lines = plan.lines; if (!plan.edit) return { client: c.name, changes: 0, problems: plan.problems }; if (!a.confirm) return { client: c.name, wouldChange: lines.length, lines: lines.slice(0, 200), problems: plan.problems.slice(0, 50), note: "Nothing changed yet. Show the user this list and call again with confirm: true after they agree." }; edit = plan.edit; break; }
+      case "import": { const facts = new Map(v.keywords.map((k) => [k.k, k])), plan = planImport(v.state, need(a.spreadsheet, "spreadsheet: the rows with their heading row"), { site: new Map(v.site.map((s) => [s.id, s])), size: (k) => (facts.get(k)?.s ?? 0) * 1000 + (facts.get(k)?.i ?? 0), ...(v.builtKeys.length ? { live: new Set(v.builtKeys) } : {}) }, randomUUID, c.website); lines = plan.lines; if (!plan.edit) return { client: c.name, changes: 0, problems: plan.problems }; if (!a.confirm) return { client: c.name, wouldChange: lines.length, lines: lines.slice(0, 200), problems: plan.problems.slice(0, 50), note: "Nothing changed yet. Show the user this list and call again with confirm: true after they agree." }; edit = plan.edit; break; }
     }
     const froms = kws.map((k) => v.state.kw[k]).filter((x): x is string => !!x), hit = [...new Set([...pages, ...(to ? [to] : []), ...froms])].map((id) => v.state.pages[id]).filter((p) => p?.locked);
-    if (hit.length && !a.confirm) return { client: c.name, changed: false, editedByPerson: hit.slice(0, 20).map((p) => ({ id: p.id, page: pageName(p) })), note: "Nothing changed. A person has edited these pages. Tell the user what you want to change on them, and call again with confirm: true only after they agree." };
+    if (hit.length && !a.confirm) return { client: c.name, changed: false, editedByPerson: hit.slice(0, 20).map((p) => ({ id: p.id, page: namer(v)(p) })), note: "Nothing changed. These pages are locked: a person edited or arranged them. Tell the user what you want to change on them, and call again with confirm: true only after they agree." };
     const r = await editMap(c, edit, by, { connector: true });
     return { client: c.name, done: r.label, undo: r.undo, ...(edit.op === "split" || edit.op === "add" ? { newPageId: edit.id } : {}), note: "Changed in the draft. The pages need a person's approval before they are saved. Undo with action: undo." };
   } catch (e) { return fail(e); }
@@ -85,7 +87,7 @@ export async function mapSaveTool(w: Who, a: { client: string; action: "approve_
       const r = await restoreVersion(c, pick.id, by); return { client: c.name, restored: r.when, pages: r.pages, note: "The map it replaced is kept as a version." };
     }
     const o = overview(v, { limit: 5000 }), ready = o.pages.filter((p) => p.mainKeyword && !p.approved && !p.attention.length).map((p) => p.id), ids = a.all_ready ? ready : (a.pages ?? []).map((r) => findPage(v, r)), waiting = ids.filter((id) => !v.state.pages[id]?.approved);
-    if (!a.confirm) return { client: c.name, wouldApprove: waiting.map((id) => pageName(v.state.pages[id])).slice(0, 200), alreadyApproved: o.counts.approved, needAttention: o.counts.needAttention, note: "Nothing approved or saved yet. Show the user this list and call again with confirm: true only after they agree." };
+    if (!a.confirm) return { client: c.name, wouldApprove: waiting.map((id) => namer(v)(v.state.pages[id])).slice(0, 200), alreadyApproved: o.counts.approved, needAttention: o.counts.needAttention, note: "Nothing approved or saved yet. Show the user this list and call again with confirm: true only after they agree." };
     if (waiting.length) await editMap(c, { op: "approve", pages: waiting, on: true }, by);
     const r = await saveMap(c, by, { acceptRisk: a.accept_ranking_loss });
     return { client: c.name, saved: { added: r.add, changed: r.change, removed: r.remove, keywordsPlaced: r.placed, keywordsMoved: r.moved, stillWaiting: r.waiting }, note: "Saved to the Keyword Review. The earlier map is kept: put it back with action: restore. Nothing changed on the website." };

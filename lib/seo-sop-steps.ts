@@ -65,7 +65,7 @@ export const SOP_STEPS: SopStep[] = [
 /** Numbers the Hub can see for one client, used to tick checklist items itself. */
 export type SopFacts = {
   services: number; servicesWithSegments: number; seedGroupsPerService: number[]; plannerKeywords: number; keywords: number; sources: number; withData: number;
-  googleDue: number; googleDone: number; pending: number; excludedNoReason: number; keptNoPriority: number;
+  googleDue: number; googleDone: number; pending: number; /** of those: excluded by a rule, not confirmed */ pendingByRule?: number; excludedNoReason: number; keptNoPriority: number;
   highKeywords: number; highMapped: number; duplicatePrimaries: number; gaps: number; pages: number; pagesTracked: number;
   spamPages: number | null; hiddenLinks: number | null;
   briefs: number; pagesRead: number; proposed: number;
@@ -77,7 +77,7 @@ export type SopFacts = {
   submitted: number; mappedLive: number; mappedIndexed: number; mapped404: number;
 };
 export type Ticks = Record<string, { at: string; by: string }>;
-export type ItemState = { key: string; label: string; done: boolean; manual: boolean; detail: string };
+export type ItemState = { key: string; label: string; done: boolean; manual: boolean; detail: string; /** Counted from the list itself: a tick can't say it is done while something is left. */ counted?: boolean };
 export type StepState = { step: SopStep; items: ItemState[]; done: number; total: number; status: "done" | "doing" | "todo" };
 
 const all = (xs: number[], min: number) => xs.length > 0 && xs.every((x) => x >= min);
@@ -91,7 +91,7 @@ export function autoCheck(step: StepKey, key: string, f: SopFacts): [boolean, st
     case "research.sources": return [f.sources >= 3, `${f.sources} source${f.sources === 1 ? "" : "s"} used`];
     case "research.data": return [f.keywords > 0 && f.withData === f.keywords, `${f.withData} of ${f.keywords} keywords have volume or Search Console data`];
     case "filter.serp": return [f.googleDue === 0 && f.googleDone > 0, !f.googleDue && !f.googleDone ? "No Google results on record yet" : f.googleDue ? `${f.googleDue} High and Medium keyword${f.googleDue === 1 ? "" : "s"} to check on Google, ${f.googleDone} known` : `${f.googleDone} High and Medium keywords known, none left to check`];
-    case "filter.verdict": return [f.keywords > 0 && f.pending === 0, `${f.pending} keyword${f.pending === 1 ? "" : "s"} still to decide`];
+    case "filter.verdict": return [f.keywords > 0 && f.pending === 0, `${f.pending} keyword${f.pending === 1 ? "" : "s"} still to decide${f.pendingByRule ? ` (${f.pendingByRule} excluded by rule, not confirmed)` : ""}`];
     case "filter.excluded": return [f.keywords > 0 && f.excludedNoReason === 0, !f.keywords ? "No keywords yet" : f.excludedNoReason ? `${f.excludedNoReason} excluded without a reason` : "Every exclusion has a reason"];
     case "filter.priority": return [f.keywords > 0 && f.keptNoPriority === 0, f.keptNoPriority ? `${f.keptNoPriority} kept keywords without a priority` : "All kept keywords have a priority"];
     case "map.high_page": return [f.highKeywords > 0 && f.highMapped === f.highKeywords, `${f.highMapped} of ${f.highKeywords} High keywords on a page`];
@@ -134,6 +134,7 @@ export function stepStates(f: SopFacts, ticks: Ticks): StepState[] {
     const items = step.checklist.map((it): ItemState => {
       const auto = it.manual ? undefined : autoCheck(step.key, it.key, f);
       const tick = ticks[`${step.key}.${it.key}`];
+      if (auto && step.key === "filter" && it.key === "verdict") return { key: it.key, label: it.label, done: auto[0], manual: false, detail: auto[1], counted: true };
       if (auto) return { key: it.key, label: it.label, done: auto[0] || Boolean(tick), manual: false, detail: tick && !auto[0] ? `${auto[1]} · ticked by ${tick.by}` : auto[1] };
       return { key: it.key, label: it.label, done: Boolean(tick), manual: true, detail: tick ? `Ticked by ${tick.by} on ${tick.at.slice(0, 10)}` : "Tick when done" };
     });

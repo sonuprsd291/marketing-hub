@@ -17,6 +17,7 @@ import { typeCoverage, passed } from "./seo-sop-content";
 import { ASSISTANT_LABEL } from "./seo-sop-site";
 import { asHidden } from "./seo-sop";
 import { frozenPages, logOutsideChange } from "./seo-safe";
+import { RULED_LABEL, statusCounts, summarise } from "./seo-research-rules";
 import { pageKeyOf } from "./seo-safe-rules";
 
 /*
@@ -40,7 +41,7 @@ export async function keywordReview(c: Client, a: { pending?: boolean; limit?: n
     steps: states.map((s) => ({ step: s.step.n, title: s.step.title, done: `${s.done}/${s.total}`, open: s.items.filter((i) => !i.done).map((i) => i.label) })),
     now: cur ? `Step ${cur.step.n}: ${cur.step.title}` : "All steps done",
     services: w.services.map((s) => ({ name: s.name, type: SERVICE_KIND_LABEL[kindOf(s)], segments: s.segments, areas: s.areas })),
-    keywords: { total: w.keywords.length, kept: w.keywords.filter((k) => k.verdict === "keep").length, excluded: w.keywords.filter((k) => k.verdict === "exclude").length, undecided: w.keywords.filter((k) => k.verdict === "pending").length, toCheckOnGoogle: due.length, readyToDecide: ready.length },
+    keywords: { total: w.keywords.length, ...statusCounts(summarise(research.state, research.groups, research.sorter, research.env)), toCheckOnGoogle: due.length, readyToDecide: ready.length },
     paging: { offset, limit, nextOffset: offset + limit < most ? offset + limit : null, pages: w.pages.length, everyKeyword: "seo_keywords" },
     ...(a.pending ? {
       checkOnGoogle: cut(due).map((g) => ({ ...row(g), verdict: g.verdict === "mixed" ? "Different verdicts" : VERDICT_LABEL[g.verdict], googleUrl: googleSearchUrl(kws[g.main].k) })),
@@ -162,8 +163,8 @@ export async function keywordList(c: Client, a: { list?: "sheet" | "skipped"; ve
     return { ...page(rows, (k) => ({ keyword: k.keyword, searches: k.source === "gsc" ? null : k.searches, ...(k.source === "gsc" ? { impressions: k.searches } : {}), service: k.serviceId ? nameOf.get(k.serviceId) ?? null : null, foundIn: SOURCE_LABEL[k.source], skippedBecause: k.why ?? SKIP_LABEL[k.reason] })), lastRuns: (await listRuns(c.id)).map((r) => ({ source: SOURCE_LABEL[r.source as KeywordSource] ?? r.source, at: r.at, ...runOut(r) })), note: "From each source's last run. A person can add them in SEO → Keyword research → Skipped keywords." };
   }
   const rows = (await db.select().from(seoKeywords).where(eq(seoKeywords.clientId, c.id)).orderBy(sql`${seoKeywords.searches} desc nulls last`, asc(seoKeywords.keyword)))
-    .filter((k) => (!a.verdict || k.verdict === a.verdict) && (!source || k.sources.includes(source)) && (!svc || k.serviceId === svc.id) && (!text || k.keyword.includes(text)));
-  return page(rows, (k) => ({ keyword: k.keyword, searches: k.searches ?? (k.volumeKnown || k.sources.includes("area") ? "No search data" : null), impressions: k.impressions, position: k.position, service: k.serviceId ? nameOf.get(k.serviceId) ?? null : null, foundIn: k.sources.map((s) => SOURCE_LABEL[s as KeywordSource] ?? s), intent: k.intent, verdict: VERDICT_LABEL[k.verdict as Verdict], ...(k.excludeReason ? { reason: EXCLUDE_REASON_LABEL[k.excludeReason as ExcludeReason] } : {}), priority: k.priority, ...(k.note ? { note: k.note } : {}), ...(autoExcluded(k) ? { undo: "set_keyword_verdict with verdict: pending" } : {}), onPage: Boolean(k.pageId) }));
+    .filter((k) => (!a.verdict || (autoExcluded(k) ? "pending" : k.verdict) === a.verdict) && (!source || k.sources.includes(source)) && (!svc || k.serviceId === svc.id) && (!text || k.keyword.includes(text)));
+  return page(rows, (k) => ({ keyword: k.keyword, searches: k.searches ?? (k.volumeKnown || k.sources.includes("area") ? "No search data" : null), impressions: k.impressions, position: k.position, service: k.serviceId ? nameOf.get(k.serviceId) ?? null : null, foundIn: k.sources.map((s) => SOURCE_LABEL[s as KeywordSource] ?? s), intent: k.intent, verdict: autoExcluded(k) ? RULED_LABEL : VERDICT_LABEL[k.verdict as Verdict], ...(k.excludeReason ? { reason: EXCLUDE_REASON_LABEL[k.excludeReason as ExcludeReason] } : {}), priority: k.priority, ...(k.note ? { note: k.note } : {}), ...(autoExcluded(k) ? { undo: "set_keyword_verdict with verdict: pending" } : {}), onPage: Boolean(k.pageId) }));
 }
 
 /** Clears keywords from the sheet. The first call only counts; the last clear can be undone. */

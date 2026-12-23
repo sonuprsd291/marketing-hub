@@ -15,7 +15,7 @@ export const FIELD_LABEL: Record<Field, string> = { verdict: "Verdict", reason: 
 /** What happens to keywords that already have a page when they stop being kept. Never decided without asking. */
 export type Pages = "update" | "leave";
 export type Edit = { pages?: Pages } & (
-  | { op: "set"; ids: string[]; set: Fields; /** for one keyword of a group: it keeps this verdict when the group changes */ own?: boolean }
+  | { op: "set"; ids: string[]; set: Fields; /** for one keyword of a group: it keeps this verdict when the group changes */ own?: boolean; /** bulk and suggested verdicts: what someone decided meanwhile stays, checked again on the server */ undecided?: boolean }
   | { op: "reset"; ids: string[]; fields: Field[] }
   /** Move, merge and split: these keywords form or join group `to`. `with` are the ones already in it. */
   | { op: "join"; ids: string[]; to: string; with?: string[]; name?: string }
@@ -82,11 +82,11 @@ function run(d: Draft, e: Edit, w: Who, env: Env): string {
   const s = d.s, live = (ids: string[]) => [...new Set(ids)].filter((id) => s.kws[id]), what = (ids: string[]) => (ids.length === 1 && s.kws[ids[0]] ? `“${s.kws[ids[0]].k}”` : n(ids.length, "keyword"));
   switch (e.op) {
     case "set": {
-      const all = live(e.ids), skip = e.set.verdict !== undefined && !e.own && all.length > 1 ? all.filter((id) => s.kws[id].l.includes("own") && s.kws[id].v !== e.set.verdict) : [], ids = all.filter((id) => !skip.includes(id)), kws = part(d, "kws"), was = what(ids);
+      const asked = live(e.ids), all = e.undecided ? asked.filter((id) => s.kws[id].v === "pending") : asked, stay = asked.length - all.length, skip = e.set.verdict !== undefined && !e.own && all.length > 1 ? all.filter((id) => s.kws[id].l.includes("own") && s.kws[id].v !== e.set.verdict) : [], ids = all.filter((id) => !skip.includes(id)), kws = part(d, "kws"), was = what(ids);
       for (const id of ids) kws[id] = setKw(kws[id], e.set, w, s.services, e.own);
       const [f, v] = Object.entries(e.set)[0] ?? [];
       const label = e.set.verdict !== undefined ? `${VERDICT_LABEL[e.set.verdict]} ${was}${e.set.verdict === "exclude" && e.set.reason ? ` (${EXCLUDE_REASON_LABEL[e.set.reason].toLowerCase()})` : ""}` : `${FIELD_LABEL[f as Field] ?? "Change"} of ${was}: ${f === "service" ? (v ? s.services[v as string]?.name : "none") : f === "reason" ? EXCLUDE_REASON_LABEL[v as ExcludeReason] : f === "google" ? (v ? SERP_SHOWS_LABEL[v as SerpShows] : "not checked") : f === "priority" ? (v ? PRIORITY_LABEL[v as Priority] : "none") : f === "intent" ? SOP_INTENT_LABEL[v as SopIntent] : v || "none"}`;
-      return skip.length ? `${label}. ${n(skip.length, "keyword")} with a verdict of ${skip.length === 1 ? "its" : "their"} own stayed` : label;
+      return skip.length ? `${label}. ${n(skip.length, "keyword")} with a verdict of ${skip.length === 1 ? "its" : "their"} own stayed` : stay ? `${label}. ${n(stay, "keyword")} decided already stayed` : label;
     }
     case "reset": { const ids = live(e.ids), kws = part(d, "kws"), was = what(ids); for (const id of ids) kws[id] = resetKw(id, kws[id], e.fields, w, env); return `Reset ${e.fields.map((f) => FIELD_LABEL[f].toLowerCase()).join(", ")} of ${was}`; }
     case "join": {
@@ -199,11 +199,24 @@ export const caughtBy = (s: State, word: string) => { const f = clientRuleFor([{
 
 // ─── Group edits ────────────────────────────────────────
 /** Accepts what the Hub suggests for these groups, as one edit. Undecided keywords only. */
+/**
+ * One verdict for many keywords. Undecided ones change; what a person decided stays. Only when nothing in the
+ * selection is undecided is it a deliberate change of decisions already made. Used by the screen and the connector.
+ */
+export function bulkSet(s: State, ids: string[], set: Fields): { edit: Edit; ids: string[]; stay: string[] } {
+  const open = ids.filter((id) => s.kws[id]?.v === "pending"), free = ids.filter((id) => !s.kws[id]?.l.includes("own")), to = open.length ? open : free.length ? free : ids;
+  return { edit: { op: "set", ids: to, set, ...(open.length ? { undecided: true } : {}) }, ids: to, stay: ids.filter((id) => !to.includes(id)) };
+}
+/** What a bulk button really does: “145 undecided keywords, 20 kept stay”. */
+export function bulkSays(s: State, ids: string[]): string {
+  const open = ids.filter((id) => s.kws[id].v === "pending").length, stay = ids.filter((id) => s.kws[id].v !== "pending"), kept = stay.every((id) => s.kws[id].v === "keep");
+  return `${n(open, "undecided keyword")}${stay.length ? `, ${stay.length} ${kept ? "kept" : "decided"} ${stay.length === 1 ? "stays" : "stay"}` : ""}`;
+}
 export function acceptEdit(s: State, groups: Group[]): Edit | null {
   const by = new Map<string, { set: Fields; ids: string[] }>(); let count = 0;
   for (const g of groups) { if (!g.open || (g.sug.v !== "keep" && g.sug.v !== "exclude" && g.sug.v !== "hold")) continue; const set: Fields = { verdict: g.sug.v, ...(g.sug.v === "exclude" ? { reason: g.sug.r ?? "other" } : g.sug.p ? { priority: g.sug.p } : {}) }, k = canon(set), x = by.get(k) ?? { set, ids: [] }; x.ids.push(...g.ids.filter((id) => s.kws[id].v === "pending")); by.set(k, x); count++; }
   if (!count) return null;
-  const edits: Edit[] = [...by.values()].map((x) => ({ op: "set", ids: x.ids, set: x.set })), v = new Set(groups.map((g) => g.sug.v));
+  const edits: Edit[] = [...by.values()].map((x) => ({ op: "set", ids: x.ids, set: x.set, undecided: true })), v = new Set(groups.map((g) => g.sug.v));
   return { op: "batch", edits, label: `${v.size === 1 ? VERDICT_LABEL[[...v][0]] : "Accept"} ${n(count, "group")}` };
 }
 

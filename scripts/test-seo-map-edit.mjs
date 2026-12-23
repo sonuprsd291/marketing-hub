@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyEdit, byPage, diffStates, emptyState, findIssues, needsSave, planImport, playPatch, readCells, reconcile, saveSet, toCsv } from "../lib/seo-map-edit.ts";
+import { applyEdit, byPage, diffStates, emptyState, findIssues, needsSave, notBuilt, pageName, planImport, playPatch, readCells, reconcile, saveSet, toCsv } from "../lib/seo-map-edit.ts";
 import { makeReader } from "../lib/seo-group-rules.ts";
 
 const P = (id, o = {}) => ({ id, name: null, url: `https://a.example/${id}`, main: null, pillar: null, cluster: null, serviceId: null, type: "service", intent: "transactional", action: "improve", status: "todo", priority: null, mergeInto: null, note: null, why: null, approved: false, locked: false, ...o });
@@ -52,4 +52,22 @@ test("spreadsheet: out and straight back changes nothing; edits come back as a p
   const out = applyEdit(s, p.edit, env).state; assert.equal(out.kw["tea tray"], "fresh"); assert.equal(out.kw["mug red"], "new1"); assert.equal(out.pages.fresh.main, "tea tray");
   assert.match(planImport(s, "a,b\n1,2", env, id).problems[0], /Keyword/);
   assert.match(toCsv(run(s, { op: "set", pages: ["one"], set: { name: "=HYPERLINK(1)" } }), env, () => 1), /'=HYPERLINK/);
+});
+test("a price, buy or near-me search is another intent; “keep both” is for good and can be undone", () => {
+  const reader = makeReader({ brand: [], areas: [], services: [] }), key = (k, intent) => reader.read(k, { intent }).key, of = (s) => findIssues(s, byPage(s, env.size), key).filter((i) => i.kind === "same_search");
+  for (const main of ["red mug price", "buy red mug", "red mug near me"]) { const s = start(); s.pages.two.main = main; assert.deepEqual(of(s), [], main); }
+  const s = start(); s.pages.two.main = "red mugs"; assert.equal(of(s).length, 1);
+  const r = applyEdit(s, { op: "apart", pages: ["two", "one"] }, env); assert.deepEqual(of(r.state), []); assert.equal(of(playPatch(r.state, r.patch, true)).length, 1);
+  assert.deepEqual(of(reconcile(s, s, r.state)), [], "it survives a reload"); delete r.state.apart; assert.equal(of(r.state).length, 1, "drafts from before still open");
+});
+test("names follow the live title, then the main keyword as it is now, unless a person typed one", () => {
+  const p = P("x", { url: null, name: "Old Name", main: "red mug" }); assert.equal(pageName(p), "Red Mug"); assert.equal(pageName({ ...p, main: "blue mug" }), "Blue Mug"); assert.equal(pageName(p, "Live title"), "Live title"); assert.equal(pageName({ ...p, named: true }, "Live title"), "Old Name");
+  const s = run(start(), { op: "set", pages: ["one"], set: { name: "My name" } }); assert.equal(pageName(s.pages.one, "Live title"), "My name"); assert.equal(pageName(run(s, { op: "set", pages: ["one"], set: { name: null } }).pages.one, "Live title"), "Live title");
+  const a = start(), b = start(); b.pages.new1.main = "glass jar"; b.pages.new1.name = "Something Old"; assert.equal(needsSave(saveSet(a, b)), false, "a derived name is not a change");
+});
+test("a page exists when it is live, not when it has an address", () => {
+  const live = new Set(["a.example/one"]), gone = new Set(["a.example/dead"]);
+  const is = (path, action = "improve") => notBuilt({ url: path && `https://a.example/${path}`, action }, live, gone);
+  assert.deepEqual([is("one"), is("one", "new"), is("planned", "new"), is("dead"), is(null, "new"), is("unknown")], [false, false, true, true, true, false]);
+  const e = { ...env, live }, s = applyEdit(start(), { op: "set", pages: ["new1"], set: { url: "https://a.example/planned" } }, e, { website: "https://a.example" }).state; assert.equal(s.pages.new1.action, "new", "an address alone doesn't build it");
 });

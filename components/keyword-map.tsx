@@ -6,7 +6,7 @@ import Link from "@/components/client-link";
 import { cn, num } from "@/lib/format";
 import { editMap, previewSave, restoreMap, saveMap, suggestPages } from "@/app/(app)/seo/map-actions/actions";
 import type { MapView, SavePreview } from "@/lib/seo-map";
-import { applyEdit, byPage, findIssues, needsSave, pageName, planImport, playPatch, rowOrder, saveSet, shortUrl, toCsv, type Edit, type Env, type Issue, type MapPage, type MapState, type PageFields } from "@/lib/seo-map-edit";
+import { applyEdit, byPage, findIssues, needsSave, notBuilt, pageName, planImport, playPatch, rowOrder, saveSet, shortUrl, toCsv, type Edit, type Env, type Issue, type MapPage, type MapState, type PageFields } from "@/lib/seo-map-edit";
 import { makeReader } from "@/lib/seo-group-rules";
 import { pageKeyOf } from "@/lib/seo-safe-rules";
 import { ACTION_HELP, ACTION_LABEL, PAGE_STATUS_LABEL, PAGE_TYPE_LABEL, PRIORITY_LABEL, SOP_INTENT_HELP, SOP_INTENT_LABEL } from "@/lib/seo-sop-keywords";
@@ -15,8 +15,8 @@ import { Dialog, Help, Inline, PagePicker, Rows, type Choice } from "./map-parts
 import { PageListNote, PageListProvider, PageSelect } from "./page-select";
 import { useAllowed } from "./permissions";
 
-type Row = { id: string; page: MapPage | null; name: string; url: string | null; kws: string[]; searches: number; issues: Issue[] };
-type Filter = "all" | "attention" | "new" | "existing" | "approved" | "empty";
+type Row = { id: string; page: MapPage | null; name: string; url: string | null; kws: string[]; searches: number; issues: Issue[]; /** Has no live page, whatever address was typed for it. */ planned: boolean };
+type Filter = "mapped" | "all" | "attention" | "new" | "existing" | "approved" | "empty";
 type Open = { kind: "move"; kws: string[] } | { kind: "merge"; pages: string[] } | { kind: "save"; info: SavePreview } | { kind: "remove"; pages: string[] } | { kind: "import" } | { kind: "versions" } | { kind: "keys" } | { kind: "split"; kws: string[] } | { kind: "redirect"; page: string } | null;
 const FREE = "unassigned", ROW = 62, KROW = 40;
 const newId = () => crypto.randomUUID?.() ?? "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (+c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (+c / 4)))).toString(16));
@@ -30,11 +30,11 @@ function topicReader(view: MapView) {
   return (k: string, intent: string) => { const id = `${intent}|${k}`; let v = seen.get(id); if (!v) { v = reader.read(k, { intent }).key; seen.set(id, v); } return v; };
 }
 /** Every row of the map, plus live pages that have no keywords yet. */
-function rowsOf(view: MapView, state: MapState, groups: Map<string | null, string[]>, issues: Issue[], sum: (ks: string[]) => number): Row[] {
+function rowsOf(view: MapView, state: MapState, groups: Map<string | null, string[]>, issues: Issue[], sum: (ks: string[]) => number, planned: (p: MapPage) => boolean): Row[] {
   const byIssue = new Map<string, Issue[]>(); for (const i of issues) byIssue.set(i.page, [...(byIssue.get(i.page) ?? []), i]);
   const titles = new Map(view.site.map((s) => [s.id, s.title])), used = new Set(Object.values(state.pages).filter((p) => p.url).map((p) => pageKeyOf(p.url!)));
-  const out: Row[] = Object.values(state.pages).map((p) => { const kws = groups.get(p.id) ?? []; return { id: p.id, page: p, name: pageName(p, p.url ? view.siteTitles[pageKeyOf(p.url)] ?? titles.get(p.id) : null), url: p.url, kws, searches: sum(kws), issues: byIssue.get(p.id) ?? [] }; });
-  for (const s of view.site) if (!state.pages[s.id] && !used.has(pageKeyOf(s.url)) && !state.hidden[pageKeyOf(s.url)]) out.push({ id: s.id, page: null, name: s.title || shortUrl(s.url), url: s.url, kws: [], searches: 0, issues: [] });
+  const out: Row[] = Object.values(state.pages).map((p) => { const kws = groups.get(p.id) ?? []; return { id: p.id, page: p, name: pageName(p, p.url ? view.siteTitles[pageKeyOf(p.url)] ?? titles.get(p.id) : null), url: p.url, kws, searches: sum(kws), issues: byIssue.get(p.id) ?? [], planned: planned(p) }; });
+  for (const s of view.site) if (!state.pages[s.id] && !used.has(pageKeyOf(s.url)) && !state.hidden[pageKeyOf(s.url)]) out.push({ id: s.id, page: null, name: s.title || shortUrl(s.url), url: s.url, kws: [], searches: 0, issues: [], planned: false });
   return out;
 }
 
@@ -43,28 +43,30 @@ export function KeywordMap({ clientId, name, view: first, list, start }: { clien
   const [view, setView] = useState(first), [state, setState] = useState<MapState>(first.state), [tags, setTags] = useState({ undo: first.undo, redo: first.redo });
   const [busy, setBusy] = useState(0), [work, setWork] = useState<string | null>(null), [say, setSay] = useState<{ text: string; bad?: boolean; undo?: boolean } | null>(null);
   const [at, setAt] = useState<string | null>(start && (start === FREE || first.state.pages[start]) ? start : null), [ticked, setTicked] = useState<Set<string>>(new Set()), [kwTicked, setKwTicked] = useState<Set<string>>(new Set());
-  const [filter, setFilter] = useState<Filter>("all"), [q, setQ] = useState(""), [open, setOpen] = useState<Open>(null), [over, setOver] = useState<string | null>(null), [phone, setPhone] = useState(false);
+  const [picked, setFilter] = useState<Filter | null>(null), [q, setQ] = useState(""), [open, setOpen] = useState<Open>(null), [over, setOver] = useState<string | null>(null), [phone, setPhone] = useState(false);
   const now = useRef(state), rev = useRef(first.rev), queue = useRef<Promise<unknown>>(Promise.resolve()), waiting = useRef(0), dragged = useRef<string[]>([]), root = useRef<HTMLDivElement>(null), find = useRef<HTMLInputElement>(null), listBox = useRef<HTMLDivElement>(null);
   const put = useCallback((s: MapState) => { now.current = s; setState(s); }, []);
 
   const facts = useMemo(() => new Map(view.keywords.map((k) => [k.k, k])), [view]);
   const size = useCallback((k: string) => { const f = facts.get(k); return f ? (f.s ?? 0) * 1000 + f.i : 0; }, [facts]);
-  const env = useMemo<Env>(() => ({ site: new Map(view.site.map((s) => [s.id, s])), size }), [view, size]);
+  const env = useMemo<Env>(() => ({ site: new Map(view.site.map((s) => [s.id, s])), size, ...(view.builtKeys.length ? { live: new Set(view.builtKeys) } : {}) }), [view, size]);
   const keyOf = useMemo(() => topicReader(view), [view]);
+  const planned = useMemo(() => { const live = new Set(view.builtKeys), gone = new Set(view.goneKeys); return (p: MapPage) => notBuilt(p, live, gone); }, [view]), called = useCallback((p: MapPage) => pageName(p, p.url ? view.siteTitles[pageKeyOf(p.url)] ?? view.site.find((s) => pageKeyOf(s.url) === pageKeyOf(p.url!))?.title : null), [view]);
   // The React Compiler is not used here, so these stay memoised by hand: 2,000 keywords are too many to regroup on every render.
   // eslint-disable-next-line react-hooks/preserve-manual-memoization
-  const groups = useMemo(() => byPage(state, size), [state, size]), issues = useMemo(() => findIssues(state, groups, keyOf), [state, groups, keyOf]);
+  const groups = useMemo(() => byPage(state, size), [state, size]), issues = useMemo(() => findIssues(state, groups, keyOf, called), [state, groups, keyOf, called]);
   const sum = useCallback((ks: string[]) => ks.reduce((n, k) => n + (facts.get(k)?.s ?? 0), 0), [facts]);
 
   // ── Rows. The order is fixed while someone works, so nothing jumps under the cursor. ──
-  const place = useMemo(() => new Map(rowsOf(view, view.state, byPage(view.state, size), [], sum).sort((a, b) => Number(!a.kws.length) - Number(!b.kws.length) || (a.page && b.page ? rowOrder(a.page, a.searches) - rowOrder(b.page, b.searches) : 0) || (a.name < b.name ? -1 : 1)).map((r, i) => [r.id, i])), [view, size, sum]);
-  const rows = useMemo(() => rowsOf(view, state, groups, issues, sum).sort((a, b) => (place.get(a.id) ?? -1) - (place.get(b.id) ?? -1)), [view, state, groups, issues, sum, place]);
+  const place = useMemo(() => new Map(rowsOf(view, view.state, byPage(view.state, size), [], sum, planned).sort((a, b) => Number(!a.kws.length) - Number(!b.kws.length) || (a.page && b.page ? rowOrder(a.page, a.searches) - rowOrder(b.page, b.searches) : 0) || (a.name < b.name ? -1 : 1)).map((r, i) => [r.id, i])), [view, size, sum, planned]);
+  const rows = useMemo(() => rowsOf(view, state, groups, issues, sum, planned).sort((a, b) => (place.get(a.id) ?? -1) - (place.get(b.id) ?? -1)), [view, state, groups, issues, sum, place, planned]);
   const byId = useMemo(() => new Map(rows.map((r) => [r.id, r])), [rows]);
   const free = useMemo(() => groups.get(null) ?? [], [groups]), full = rows.filter((r) => r.kws.length), hard = (r: Row) => r.issues.some((i) => i.kind !== "suggestion");
-  const count = { all: rows.length, attention: rows.filter((r) => r.issues.length).length, new: full.filter((r) => !r.url).length, existing: rows.filter((r) => r.url).length, approved: full.filter((r) => r.page?.approved).length, empty: rows.filter((r) => !r.kws.length).length };
+  const filter: Filter = picked ?? (full.length ? "mapped" : "all");
+  const count = { mapped: full.length, all: rows.length, attention: rows.filter((r) => r.issues.length).length, new: full.filter((r) => r.planned).length, existing: full.filter((r) => !r.planned).length, approved: full.filter((r) => r.page?.approved).length, empty: rows.filter((r) => !r.kws.length).length };
   const ready = full.filter((r) => !r.page!.approved && !hard(r)), blocked = rows.filter(hard), dirty = useMemo(() => needsSave(saveSet(view.live, state)), [view, state]);
   const words = q.toLowerCase().split(/\s+/).filter(Boolean), hit = (r: Row) => !words.length || words.every((w) => r.name.toLowerCase().includes(w) || (r.url ?? "").toLowerCase().includes(w) || (r.page?.main ?? "").includes(w) || r.kws.some((k) => k.includes(w)));
-  const shown = rows.filter((r) => (filter === "all" || (filter === "attention" && r.issues.length) || (filter === "new" && !r.url) || (filter === "existing" && r.url) || (filter === "approved" && r.page?.approved && r.kws.length) || (filter === "empty" && !r.kws.length)) && hit(r));
+  const shown = rows.filter((r) => (filter === "all" || (filter === "mapped" && r.kws.length) || (filter === "attention" && r.issues.length) || (filter === "new" && r.planned && r.kws.length) || (filter === "existing" && !r.planned && r.kws.length) || (filter === "approved" && r.page?.approved && r.kws.length) || (filter === "empty" && !r.kws.length)) && hit(r));
   const current = at === FREE ? null : byId.get(at ?? "") ?? null, sel = at === FREE ? FREE : current?.id ?? null, index = shown.findIndex((r) => r.id === sel);
   const hinted = free.filter((k) => { const p = state.hints[k]?.page; return p && (state.pages[p] || env.site.has(p)); });
 
@@ -130,7 +132,7 @@ export function KeywordMap({ clientId, name, view: first, list, start }: { clien
   const last = useRef<string | null>(null);
   const toggle = (id: string, range = false) => { setTicked((s) => { const n = new Set(s), a = shown.findIndex((r) => r.id === last.current), b = shown.findIndex((r) => r.id === id); if (range && a >= 0 && b >= 0) for (const r of shown.slice(Math.min(a, b), Math.max(a, b) + 1)) n.add(r.id); else if (n.has(id)) n.delete(id); else n.add(id); return n; }); last.current = id; };
 
-  const choices = (skip: string | null): Choice[] => rows.filter((r) => r.id !== skip).map((r) => ({ id: r.id, name: r.name, sub: `${r.url ? shortUrl(r.url) : "New page"}${r.page?.main ? ` · ${r.page.main}` : ""} · ${plural(r.kws.length, "keyword")}`, find: `${r.name} ${r.url ?? "new page"} ${r.kws.join(" ")}`.toLowerCase() }));
+  const choices = (skip: string | null): Choice[] => rows.filter((r) => r.id !== skip).map((r) => ({ id: r.id, name: r.name, sub: `${r.url ? shortUrl(r.url) : "Planned, not built"}${r.page?.main ? ` · ${r.page.main}` : ""} · ${plural(r.kws.length, "keyword")}`, find: `${r.name} ${r.url ?? "new page"} ${r.kws.join(" ")}`.toLowerCase() }));
   const setPages = (pages: string[], set: PageFields) => edit({ op: "set", pages, set });
   const exportCsv = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([toCsv(now.current, env, (k) => facts.get(k)?.s ?? null)], { type: "text/csv" })); a.download = `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-keyword-review.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
 
@@ -149,20 +151,20 @@ export function KeywordMap({ clientId, name, view: first, list, start }: { clien
         <button type="button" className="map-icon" disabled={!tags.redo || ro} onClick={() => step("redo")} aria-label={tags.redo ? `Redo: ${tags.redo}` : "Redo"} title={tags.redo ? `Redo: ${tags.redo} (Ctrl+Shift+Z)` : "Nothing to redo"}><Redo2 size={16} /></button>
         <details className="map-more"><summary className="btn btn-sm">More</summary><div onClick={(e) => { e.currentTarget.parentElement!.removeAttribute("open"); }}>
           {phase > 0 && !ro && <button type="button" onClick={suggest}>Update suggestions<small>Locked pages stay as they are</small></button>}
-          {!ro && ready.length > 0 && <button type="button" onClick={() => edit({ op: "approve", pages: ready.map((r) => r.id), on: true })}>Approve all {num(ready.length)} ready pages</button>}
           {!ro && <button type="button" onClick={() => setOpen({ kind: "import" })}>Import a spreadsheet</button>}
           <button type="button" onClick={exportCsv}>Export a spreadsheet</button><button type="button" onClick={() => setOpen({ kind: "versions" })}>Versions and history</button><button type="button" onClick={() => setOpen({ kind: "keys" })}>Keyboard shortcuts</button></div></details>
         {dirty && phase < 3 && !ro && <button type="button" className="btn btn-sm" disabled={!!work} onClick={askSave}>Save</button>}
+        {!ro && ready.length > 0 && <button type="button" className="btn btn-sm" disabled={!!work} title="Every page with nothing to fix. Nothing is saved or changed on the website yet." onClick={() => edit({ op: "approve", pages: ready.map((r) => r.id), on: true })}>Approve all {num(ready.length)} ready {ready.length === 1 ? "page" : "pages"}</button>}
         {main && !ro ? <button type="button" className="btn-primary btn-sm" disabled={!!work && work !== "offline"} onClick={() => { if (phase === 0) void suggest(); else if (phase === 1) nextIssue(); else if (phase === 2) approveNext(); else void askSave(); }}>{main}</button> : phase === 4 && <Link className="btn-primary btn-sm" href={`/seo/briefs?client=${clientId}`}>Write page briefs</Link>}
       </div>
-      <div className="map-progress"><progress max={Math.max(1, full.length)} value={count.approved} aria-label="Pages approved" /><span>{count.approved} of {plural(full.length, "page")} approved · {count.new} new · {num(free.length)} unassigned</span></div>
-      {tooMany && <p className="map-warn">More new pages ({count.new}) than the site has today ({view.livePages}). Check that the whole sitemap was read, and merge new pages that answer the same search.</p>}
+      <div className="map-progress"><progress max={Math.max(1, full.length)} value={count.approved} aria-label="Pages approved" /><span>{count.approved} of {plural(full.length, "page")} approved · {count.new} planned, not built · {num(free.length)} unassigned</span></div>
+      {tooMany && <p className="map-warn">More planned pages ({count.new}) than the site has today ({view.livePages}). Check that the whole sitemap was read, and merge new pages that answer the same search.</p>}
     </div>
 
     <div className="map-body">
       <section className="map-list" aria-label="Pages">
         <div className="map-find"><Search size={14} aria-hidden /><input ref={find} type="search" placeholder="Find a page or keyword" aria-label="Find a page or keyword" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); listBox.current?.focus(); if (shown[0] && index < 0) go(shown[0].id); } }} /></div>
-        <div className="map-filters" role="group" aria-label="Show">{([["all", "All"], ["attention", "Needs attention"], ["new", "New"], ["existing", "Existing"], ["approved", "Approved"], ["empty", "No keywords"]] as [Filter, string][]).map(([k, l]) => <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}>{l} <i>{num(count[k])}</i></button>)}</div>
+        <div className="map-filters" role="group" aria-label="Show">{([["mapped", "With keywords"], ["attention", "Needs attention"], ["new", "Planned, not built"], ["existing", "Existing"], ["approved", "Approved"], ["empty", "No keywords"], ["all", "All"]] as [Filter, string][]).map(([k, l]) => <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}>{l} <i>{num(count[k])}</i></button>)}</div>
         {ticked.size > 0 && !ro && <div className="map-bulk" role="toolbar" aria-label="Change the ticked pages"><b>{ticked.size} ticked</b>
           <button type="button" className="btn btn-sm" onClick={() => edit({ op: "approve", pages: pool, on: true })}>Approve</button>
           {ticked.size > 1 && <button type="button" className="btn btn-sm" onClick={() => setOpen({ kind: "merge", pages: pool })}>Merge…</button>}
@@ -210,9 +212,9 @@ function PageRow({ r, on, ticked, over, frozen, hard, ro, open, tick, dragOver, 
   return <div id={`map-${r.id}`} role="option" aria-selected={on} aria-label={`${r.name}, ${dot[1]}, ${p?.main ?? "no main keyword"}, ${plural(r.kws.length, "keyword")}`} className={cn("map-row", on && "is-on", over && "is-over", ticked && "is-ticked")} style={{ height: ROW }} onClick={open} onDragOver={(e) => { e.preventDefault(); if (!over) dragOver(true); }} onDragLeave={() => dragOver(false)} onDrop={(e) => { e.preventDefault(); drop(); }}>
     <input type="checkbox" tabIndex={-1} aria-label={`Tick ${r.name}`} checked={ticked} disabled={ro} onClick={(e) => { e.stopPropagation(); tick(e.shiftKey); }} onChange={() => {}} />
     <span className={`map-dot is-${dot[0]}`} title={dot[1]} />
-    <span className="map-row-text"><strong>{r.name}{p?.locked && <Lock size={11} aria-label="Edited by a person" />}</strong><span>{p?.main ?? (r.url ? shortUrl(r.url) : "No main keyword")}</span></span>
+    <span className="map-row-text"><strong title={p?.main ?? r.name}>{p?.locked && <Lock size={11} aria-label="Locked" />}{p?.main ?? r.name}</strong><span title={r.name}>{p?.main && r.name.toLowerCase() !== p.main ? r.name : r.url ? shortUrl(r.url) : p?.main ? "No address yet" : "No main keyword"}</span></span>
     <span className="map-row-num">{r.kws.length ? <>{plural(r.kws.length, "keyword")}<small>{num(r.searches)}/mo</small></> : null}</span>
-    <span className={`map-tag is-${frozen ? "frozen" : r.url ? p?.action ?? "none" : "new"}`} title={frozen ? `Changed recently. Leave it until ${frozen}.` : undefined}>{frozen ? "Frozen" : p ? ACTION_LABEL[p.action] : "Live"}</span>
+    <span className={`map-tag is-${frozen ? "frozen" : r.planned ? "new" : p?.action ?? "none"}`} title={frozen ? `Changed recently. Leave it until ${frozen}.` : r.planned ? "Planned, not built" : undefined}>{frozen ? "Frozen" : r.planned ? "Planned" : p ? ACTION_LABEL[p.action] : "Live"}</span>
   </div>;
 }
 
@@ -236,16 +238,16 @@ function KeywordList({ kws, facts, state, rows, ticked, setTicked, ro, edit, ask
 }
 
 function Detail({ r, rows, state, facts, frozen, ro, edit, ask, go, ticked, setTicked, drag, clientId, saved }: ListProps & { r: Row; frozen?: string; go: (id: string) => void; clientId: string; saved: boolean }) {
-  const p = r.page, id = r.id, set = (f: PageFields) => edit({ op: "set", pages: [id], set: f }), field = (label: string, help: React.ReactNode, el: React.ReactNode) => <div className="map-field"><span>{label}{help && <Help term={label}>{help}</Help>}</span>{el}</div>;
+  const p = r.page, id = r.id, set = (f: PageFields) => edit({ op: "set", pages: [id], set: f }), field = (label: string, help: React.ReactNode, el: React.ReactNode, wide = false) => <div className={cn("map-field", wide && "is-wide")}><span>{label}{help && <Help term={label}>{help}</Help>}</span>{el}</div>;
   const offers = Object.keys(state.hints).filter((k) => state.hints[k].page === id && k in state.kw && state.kw[k] !== id);
   return <><header className="map-head">
       <Inline value={r.name} label="Page name" placeholder="Name this page" className="is-title" disabled={ro} onSave={(name) => set({ name })} />
-      <div className="map-url">{r.url ? <a href={r.url} target="_blank" rel="noreferrer">{shortUrl(r.url)} <ExternalLink size={12} aria-label="opens in a new tab" /></a> : <span>New page, not on the site yet</span>}{p?.locked && <span className="map-lock"><Lock size={11} /> Edited by a person<Help term="a locked page">“Update suggestions” never changes a page a person has edited. It shows its ideas here instead.</Help>{!ro && <button type="button" onClick={() => edit({ op: "unlock", pages: [id] })}>Unlock</button>}</span>}</div>
+      <div className="map-url">{r.planned && r.url ? <span>{shortUrl(r.url)} · Planned, not built</span> : r.url ? <a href={r.url} target="_blank" rel="noreferrer">{shortUrl(r.url)} <ExternalLink size={12} aria-label="opens in a new tab" /></a> : <span>Planned, not built</span>}{p?.locked && <span className="map-lock"><Lock size={11} /> Locked<Help term="a locked page">A person edited or arranged this page, so “Update suggestions” never changes it. It shows its ideas here instead.</Help>{!ro && <button type="button" onClick={() => edit({ op: "unlock", pages: [id] })}>Unlock</button>}</span>}</div>
       {!ro && <div className="map-head-actions">{p && (r.kws.length > 0 || saved) && <button type="button" className={p.approved ? "btn btn-sm" : "btn-primary btn-sm"} onClick={() => edit({ op: "approve", pages: [id], on: !p.approved })}>{p.approved ? "Approved ✓ Take back" : "Approve this page"}</button>}<button type="button" className="btn btn-sm" onClick={() => ask({ kind: "remove", pages: [id] })} title="The live web page is not deleted">Remove row (keeps the web page)</button>{p && saved && <Link className="btn btn-sm" href={`/seo/briefs?client=${clientId}&page=${id}`}>Brief</Link>}</div>}
     </header>
     <div className="map-scroll">
       {frozen && <p className="map-note is-info">This page changed recently. Leave it alone until {new Date(frozen).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, so the result can be read.</p>}
-      {r.issues.filter((i) => i.kind !== "suggestion").map((i, n) => <div key={n} className="map-note is-bad"><p>{i.text}</p>{!ro && i.other && <><button type="button" className="btn btn-sm" onClick={() => ask({ kind: "merge", pages: [id, i.other!] })}>Merge the two…</button><button type="button" className="btn btn-sm" onClick={() => go(i.other!)}>See the other page</button></>}{!ro && i.kind === "main" && r.kws[0] && <button type="button" className="btn btn-sm" onClick={() => edit({ op: "main", page: id, kw: r.kws[0] })}>Use “{r.kws[0]}”</button>}</div>)}
+      {r.issues.filter((i) => i.kind !== "suggestion").map((i, n) => <div key={n} className="map-note is-bad"><p>{i.text}</p>{!ro && i.other && <><button type="button" className="btn btn-sm" onClick={() => ask({ kind: "merge", pages: [id, i.other!] })}>Merge the two…</button><button type="button" className="btn btn-sm" onClick={() => go(i.other!)}>See the other page</button>{i.kind === "same_search" && <button type="button" className="btn btn-sm" onClick={() => edit({ op: "apart", pages: [id, i.other!] })}>Keep both, don&apos;t ask again</button>}</>}{!ro && i.kind === "main" && r.kws[0] && <button type="button" className="btn btn-sm" onClick={() => edit({ op: "main", page: id, kw: r.kws[0] })}>Use “{r.kws[0]}”</button>}</div>)}
       {offers.length > 0 && <div className="map-note is-idea"><p><b>The Hub suggests adding {plural(offers.length, "keyword")}:</b> {offers.slice(0, 6).join(", ")}{offers.length > 6 ? "…" : ""}<br />{state.hints[offers[0]].why}</p>{!ro && <button type="button" className="btn btn-sm" onClick={() => edit({ op: "accept", kws: offers })}>Add {offers.length === 1 ? "it" : "all"}</button>}</div>}
       <div className="map-main"><span>Main keyword<Help term="main keyword">The one search this page should be found for. Each page has its own.</Help></span><Inline value={p?.main ?? ""} label="Main keyword" placeholder="Choose or type one" disabled={ro} onSave={(kw) => kw && edit({ op: "main", page: id, kw })} />{p?.main && facts.get(p.main)?.s != null && <small>{num(facts.get(p.main)!.s!)} searches a month</small>}</div>
       {p?.why && <p className="map-why"><b>Why together:</b> {p.why}</p>}
@@ -253,8 +255,8 @@ function Detail({ r, rows, state, facts, frozen, ro, edit, ask, go, ticked, setT
         {field("Action", <>{(Object.keys(ACTION_LABEL) as (keyof typeof ACTION_LABEL)[]).map((a) => <span key={a}><b>{ACTION_LABEL[a]}:</b> {ACTION_HELP[a]}<br /></span>)}</>, <select className="input" disabled={ro} aria-label="Action" value={p?.action ?? "improve"} onChange={(e) => set({ action: e.target.value } as PageFields)}>{options(ACTION_LABEL)}</select>)}
         {field("Priority", "How soon to work on this page.", <select className="input" disabled={ro} aria-label="Priority" value={p?.priority ?? ""} onChange={(e) => set({ priority: e.target.value || null } as PageFields)}><option value="">Not set</option>{options(PRIORITY_LABEL)}</select>)}
         {field("Status", "How far the work on this page is.", <select className="input" disabled={ro} aria-label="Status" value={p?.status ?? "todo"} onChange={(e) => set({ status: e.target.value } as PageFields)}>{options(PAGE_STATUS_LABEL)}</select>)}
-        {field("Page address", "The live page these keywords belong to. Leave it as “New page” if it doesn't exist yet.", <PageSelect value={r.url} empty="New page (no address yet)" label="Page address" className="input" disabled={ro} onPick={(url) => set({ url: url || null })} />)}
-        {p?.action === "merge" && field("Redirect to", "Visitors of this page will be sent there. Before saving, the Hub checks which rankings would be lost.", <PageSelect value={p.mergeInto} empty="Choose a page" label="Redirect to" className="input" disabled={ro} onPick={(url) => set({ mergeInto: url || null })} />)}
+        {field("Page address", "The live page these keywords belong to. Leave it as “New page” if it doesn't exist yet.", <PageSelect value={r.url} empty="New page (no address yet)" label="Page address" className="input" disabled={ro} onPick={(url) => set({ url: url || null })} />, true)}
+        {p?.action === "merge" && field("Redirect to", "Visitors of this page will be sent there. Before saving, the Hub checks which rankings would be lost.", <PageSelect value={p.mergeInto} empty="Choose a page" label="Redirect to" className="input" disabled={ro} onPick={(url) => set({ mergeInto: url || null })} />, true)}
       </div>
       <details className="map-extra"><summary>More fields</summary><div className="map-fields">
         {field("Page type", "What kind of page this is. It decides the order of work.", <select className="input" disabled={ro} aria-label="Page type" value={p?.type ?? "service"} onChange={(e) => set({ type: e.target.value } as PageFields)}>{options(PAGE_TYPE_LABEL)}</select>)}
