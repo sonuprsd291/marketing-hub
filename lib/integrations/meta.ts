@@ -232,7 +232,7 @@ export async function metaLevelInsights(adAccountId: string, level: "account" | 
       ...normalize(r), clicks: Number(r.inline_link_clicks ?? 0), reach: r.reach === undefined ? null : Number(r.reach), outbound: first(r.outbound_clicks), lpv: pick(r.actions, PAGE_VIEWS),
       videoPlays, videoImpressions: 0, thruplays: first(r.video_thruplay_watched_actions), p50: first(r.video_p50_watched_actions), p100: first(r.video_p100_watched_actions), watchSeconds: first(r.video_avg_time_watched_actions) * videoPlays,
       formLeads: pick(r.actions, FORM_LEADS), siteLeads: pick(r.actions, SITE_LEADS),
-      carts: pick(r.actions, CARTS), cartValue: pick(r.action_values, CARTS), checkouts: pick(r.actions, CHECKOUTS), checkoutValue: pick(r.action_values, CHECKOUTS),
+      carts: pick(r.actions, CARTS), cartValue: pick(r.action_values, CARTS), checkouts: pick(r.actions, CHECKOUTS), checkoutValue: pick(r.action_values, CHECKOUTS), crmLeads: 0, qualified: 0, won: 0, wonValue: 0, // filled in from the CRM (lib/lead-quality.ts)
       rankings: { quality: r.quality_ranking, engagement: r.engagement_rate_ranking, conversion: r.conversion_rate_ranking },
     };
   });

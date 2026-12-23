@@ -274,7 +274,7 @@ export async function metaAds(c: Client, a: { days?: number; start?: string; end
   const keep = <T extends { campaign: string }>(rows: T[]) => (a.campaign ? rows.filter((x) => x.campaign.toLowerCase().includes(a.campaign!.toLowerCase())) : rows);
   const show = (x: import("./ad-level-math").AdMetrics) => {
     const good: string[] = [], weak: string[] = [], out: Record<string, number> = {};
-    for (const m of metrics) { const v = m.value(x); if (v === null || (v === 0 && !["leads", "purchases"].includes(m.key))) continue; out[m.key] = r2(v); const t = X.toneOf(m, x); if (t) (t === "good" ? good : weak).push(m.key); }
+    for (const m of metrics) { const v = m.value(x); if (v === null || (v === 0 && !["leads", "purchases", "qualified", "won"].includes(m.key))) continue; out[m.key] = r2(v); const t = X.toneOf(m, x); if (t) (t === "good" ? good : weak).push(m.key); }
     return { ...out, good, weak };
   };
   const top = 25;
@@ -288,7 +288,7 @@ export async function metaAds(c: Client, a: { days?: number; start?: string; end
     });
   return {
     client: c.name, currency: c.currency || "INR", period: { start: r.start, end: r.end }, level: lvl,
-    note: `Top ${top} by spend. good/weak list metrics past the fixed standard. verdict compares ads inside one campaign. Missing metrics are zero or do not apply.${d.warning ? ` ${d.warning}` : ""}`,
+    note: `Top ${top} by spend. good/weak list metrics past the fixed standard. verdict compares ads inside one campaign. Missing metrics are zero or do not apply. Lead quality (crmLeads, qualified, won) comes from the client's CRM.${[d.warning, d.qualityNote].filter(Boolean).map((x) => ` ${x}`).join("")}`,
     metrics: Object.fromEntries(metrics.map((m) => [m.key, `${m.label}: ${m.help}${m.good !== undefined ? ` Standard: good ${m.lower ? "≤" : "≥"} ${r2(m.good)}, weak ${m.lower ? "≥" : "<"} ${r2(m.weak!)}${m.custom ? " (set by the team)" : m.suggested ? " (suggested)" : ""}.` : ""}`])),
     account: d.account ? show(d.account) : null, rows,
   };

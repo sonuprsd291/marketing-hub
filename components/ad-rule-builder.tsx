@@ -3,7 +3,7 @@ import { useMemo, useState, useTransition } from "react";
 import { Loader2, Plus, X } from "lucide-react";
 import { GROUP_LABEL, METRICS, type MetricGroup } from "@/lib/ad-metrics";
 import {
-  comparesFor, costGoal, EXTRA_FIELDS, fieldLabel, LEVEL_LABEL, MODE_LABEL, OP_LABEL, readRule, RULE_ACTION_LABEL, sayFound, sayIn, sayRule, saySimulation, starterRules,
+  comparesFor, costGoal, EXTRA_FIELDS, fieldLabel, LEVEL_LABEL, MODE_LABEL, OP_LABEL, readRule, RULE_ACTION_LABEL, sayFound, sayIn, sayRule, saySimulation, starterRules, usesQuality,
   type CompareWith, type Goals, type RuleActionType, type RuleCondition, type RuleLevel, type RuleMode, type RuleOp, type RuleSpec, type Simulation,
 } from "@/lib/ad-rules-math";
 import { saveRuleAction, simulateRuleAction } from "@/app/(app)/ads/rule-actions/actions";
@@ -17,12 +17,12 @@ const toNumber = (s: string) => (s.trim() === "" ? NaN : Number(s));
 const NEW: Draft = { field: "spend", days: "7", op: "gte", with: "value", v: "" };
 
 /** Writes any rule from Meta metrics, tests it on past days and saves it. Used for new, suggested and saved rules. */
-export function AdRuleBuilder({ clientId, currency, metrics, costKey, maxPct, hasBudget, rule }: {
-  clientId: string; currency: string; metrics: { key: string; good?: number; weak?: number }[]; costKey: Goals["costKey"]; maxPct: number; hasBudget: boolean;
+export function AdRuleBuilder({ clientId, currency, metrics, costKey, maxPct, hasBudget, crm, rule }: {
+  clientId: string; currency: string; metrics: { key: string; good?: number; weak?: number }[]; costKey: Goals["costKey"]; maxPct: number; hasBudget: boolean; crm: boolean;
   rule: { id: string; name: string; mode: RuleMode; spec: RuleSpec };
 }) {
   const g: Goals = useMemo(() => { const own = new Map(metrics.map((m) => [m.key, m])); return { metrics: METRICS.map((m) => ({ ...m, ...own.get(m.key) })), costKey }; }, [metrics, costKey]);
-  const say = useMemo(() => sayIn(currency), [currency]), starters = useMemo(() => starterRules(costKey === "cpa"), [costKey]);
+  const say = useMemo(() => sayIn(currency), [currency]), starters = useMemo(() => starterRules(costKey === "cpa", crm), [costKey, crm]);
   const [name, setName] = useState(rule.name), [mode, setMode] = useState<RuleMode>(rule.mode), [base, setBase] = useState(rule.spec);
   const [groups, setGroups] = useState<Draft[][]>(rule.spec.groups.map((x) => x.map(toDraft)));
   const [pct, setPct] = useState(String(rule.spec.action.pct)), [cooldown, setCooldown] = useState(String(rule.spec.cooldown));
@@ -95,6 +95,7 @@ export function AdRuleBuilder({ clientId, currency, metrics, costKey, maxPct, ha
 
         <div className="rounded-xl bg-slate-50 p-4 text-sm">{spec ? <p className="text-slate-900">{sayRule(spec, g, say)}</p> : <p role="status" className="text-amber-700">{problem}</p>}
           {costGoal(g) === null && <p className="mt-1 text-xs text-gray-500">There is no published cost goal for {currency}. Add yours in Set standards to use “% of goal”.</p>}
+          {!crm && usesQuality(draft) && <p className="mt-1 text-xs text-gray-500">Lead quality needs recent Meta leads in the client’s Business Suite. Without them these conditions never match.</p>}
           {!hasBudget && groups.flat().some((c) => c.field === "pace") && <p className="mt-1 text-xs text-gray-500">Add a monthly budget in Client setup first.</p>}
         </div>
 

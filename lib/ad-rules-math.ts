@@ -5,6 +5,7 @@
  */
 import { isVideo, type AdMetrics, type LevelRow } from "./ad-level-math";
 import { money, num, pct } from "./format";
+import { MIN_QUALIFIED, NO_QUALITY, placer, tally, type QualityLead } from "./lead-quality-math";
 import { METRICS, metric, type Metric } from "./ad-metrics";
 
 export type RuleLevel = "campaign" | "adset" | "ad";
@@ -88,15 +89,15 @@ export function readRule(raw: unknown, goals: Metric[] = METRICS): { spec: RuleS
 // ─── History ────────────────────────────────────────────
 export type DayRow = Omit<LevelRow, "status"> & { date: string };
 const SUMS = ["spend", "impressions", "clicks", "outbound", "lpv", "videoPlays", "videoImpressions", "thruplays", "p50", "p100", "watchSeconds", "leads", "formLeads", "siteLeads", "carts", "cartValue", "checkouts", "checkoutValue", "purchases", "revenue"] as const;
-export type Item = { id: string; name: string; campaignId: string; campaign: string; adsetId: string; adset: string; /** Running totals: sums[d + 1] - sums[a] = days a..d. */ sums: Float64Array[]; first: number };
+export type Item = { id: string; name: string; campaignId: string; campaign: string; adsetId: string; adset: string; /** Running totals: sums[d + 1] - sums[a] = days a..d. */ sums: Float64Array[]; first: number; /** CRM leads it brought: day it came in, day its stage last changed. */ leads: { at: number; known: number; qualified: boolean; won: boolean; value: number }[] };
 /** Reach per level, period length, item and last day of the period. */
 export type ReachMap = Record<string, number>;
 export const reachKey = (level: RuleLevel, days: number, id: string, end: string) => `${level}:${days}:${id}:${end}`;
-export type History = { days: string[]; items: Record<RuleLevel, Item[]>; reach: ReachMap; /** Month projection as % of the monthly budget, per day; null without a budget. */ pace: (number | null)[] };
+export type History = { days: string[]; items: Record<RuleLevel, Item[]>; reach: ReachMap; /** Month projection as % of the monthly budget, per day; null without a budget. */ pace: (number | null)[]; /** CRM leads matched to these ads; null when there are none. */ quality: { leads: number; qualified: number } | null };
 export const addDays = (day: string, n: number) => { const d = new Date(`${day}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
 /** Daily ad rows → every ad, ad set and campaign with running totals. `spend` = all ad spend per day, for the monthly budget. */
-export function buildHistory(rows: DayRow[], start: string, end: string, extra: { reach?: ReachMap; spend?: Record<string, number>; monthlyBudget?: number | null } = {}): History {
+export function buildHistory(rows: DayRow[], start: string, end: string, extra: { reach?: ReachMap; spend?: Record<string, number>; monthlyBudget?: number | null; leads?: QualityLead[] } = {}): History {
   const days: string[] = []; for (let d = start; d <= end; d = addDays(d, 1)) days.push(d);
   const at = new Map(days.map((d, i) => [d, i]));
   const total = new Map<string, { videoPlays: number; impressions: number }>();
@@ -107,7 +108,7 @@ export function buildHistory(rows: DayRow[], start: string, end: string, extra: 
       const i = at.get(r.date), id = level === "ad" ? r.id : level === "adset" ? r.adsetId : r.campaignId;
       if (i === undefined || !id) continue;
       let e = map.get(id);
-      if (!e) map.set(id, e = { item: { id, name: level === "ad" ? r.name : level === "adset" ? r.adset : r.campaign, campaignId: r.campaignId, campaign: r.campaign, adsetId: level === "campaign" ? "" : r.adsetId, adset: level === "campaign" ? "" : r.adset, sums: [], first: days.length }, daily: days.map(() => new Float64Array(SUMS.length)) });
+      if (!e) map.set(id, e = { item: { id, name: level === "ad" ? r.name : level === "adset" ? r.adset : r.campaign, campaignId: r.campaignId, campaign: r.campaign, adsetId: level === "campaign" ? "" : r.adsetId, adset: level === "campaign" ? "" : r.adset, sums: [], first: days.length, leads: [] }, daily: days.map(() => new Float64Array(SUMS.length)) });
       const vid = isVideo(total.get(r.id)!) ? r.impressions : 0;
       SUMS.forEach((k, j) => { e.daily[i][j] += k === "videoImpressions" ? vid : r[k]; });
       if (r.spend > 0) e.item.first = Math.min(e.item.first, i);
@@ -118,6 +119,19 @@ export function buildHistory(rows: DayRow[], start: string, end: string, extra: 
       return { ...item, sums };
     })];
   })) as Record<RuleLevel, Item[]>;
+  let quality: History["quality"] = null;
+  if (extra.leads?.length) {
+    const find = Object.fromEntries((["campaign", "adset", "ad"] as const).map((l) => [l, new Map(items[l].map((x) => [x.id, x]))])) as Record<RuleLevel, Map<string, Item>>;
+    const place = placer({ campaigns: items.campaign, adsets: items.adset, ads: items.ad }), placed: QualityLead[] = [];
+    for (const l of extra.leads) {
+      const i = at.get(l.day), p = i === undefined ? null : place(l);
+      if (i === undefined || !p) continue;
+      placed.push(l);
+      const one = { at: i, known: at.get(l.known) ?? (l.known > end ? days.length : i), qualified: l.qualified, won: l.won, value: l.value };
+      for (const x of [find.campaign.get(p.campaignId), find.adset.get(p.adsetId ?? ""), find.ad.get(p.adId ?? "")]) x?.leads.push(one);
+    }
+    if (placed.length) { const t = tally(placed); quality = { leads: t.crmLeads, qualified: t.qualified }; }
+  }
   const pace = days.map((d) => {
     if (!extra.monthlyBudget || !extra.spend || `${d.slice(0, 8)}01` < start) return null;
     const n = Number(d.slice(8)), len = new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)), 0)).getUTCDate();
@@ -125,7 +139,7 @@ export function buildHistory(rows: DayRow[], start: string, end: string, extra: 
     let spent = 0; for (let i = 1; i <= n; i++) spent += extra.spend[`${d.slice(0, 8)}${String(i).padStart(2, "0")}`] ?? 0;
     return (spent / n) * len / extra.monthlyBudget * 100;
   });
-  return { days, items, reach: extra.reach ?? {}, pace };
+  return { days, items, reach: extra.reach ?? {}, pace, quality };
 }
 
 /** Totals for the `n` days ending on day index `d`. Null when the history starts later than that. */
@@ -133,6 +147,9 @@ export function totalsOn(h: History, level: RuleLevel, it: Item, d: number, n: n
   const from = d - n + 1;
   if (from < 0) return null;
   const a = it.sums[from], b = it.sums[d + 1], out = Object.fromEntries(SUMS.map((k, j) => [k, b[j] - a[j]])) as unknown as AdMetrics;
+  // On a past day a lead only counts as qualified or won if its stage had already changed by then. Today everything known counts.
+  const now = d === h.days.length - 1;
+  Object.assign(out, it.leads.length ? tally(it.leads.filter((l) => l.at >= from && l.at <= d).map((l) => (now || l.known <= d ? l : { ...l, qualified: false, won: false }))) : NO_QUALITY);
   out.reach = h.reach[reachKey(level, n, it.id, h.days[d])] ?? null;
   return out;
 }
@@ -141,6 +158,8 @@ export function totalsOn(h: History, level: RuleLevel, it: Item, d: number, n: n
 export function daysNeeded(spec: RuleSpec): number {
   return Math.max(3, ...spec.groups.flat().map((c) => (c.field === "age" ? c.v + 1 : c.field === "pace" ? 31 : c.days * (c.with === "change" ? 2 : 1))));
 }
+/** Whether a rule needs CRM leads. */
+export const usesQuality = (spec: Pick<RuleSpec, "groups">) => spec.groups.flat().some((c) => metric(c.field)?.group === "quality");
 export const reachPeriods = (spec: RuleSpec) => [...new Set(spec.groups.flat().filter((c) => needsReach(c.field)).map((c) => c.days))];
 
 // ─── Matching ───────────────────────────────────────────
@@ -188,16 +207,17 @@ export function matchOn(spec: RuleSpec, h: History, it: Item, d: number, g: Goal
 
 // ─── Simulation ─────────────────────────────────────────
 /** `other` = the result this client is not judged on (purchases for a lead client). A mixed account can have both. */
-export type After = { spend: number; results: number; revenue: number; other: number };
+export type After = { spend: number; results: number; revenue: number; other: number; /** Of the leads: how many are in the CRM, and how many of those have qualified by now. */ crm: number; qualified: number };
 export type SimEvent = { date: string; id: string; name: string; campaign: string; found: Found[]; /** What really happened from the next day to the end. */ after: After };
 export type Simulation = { from: string; to: string; events: SimEvent[]; items: number; after: After; all: After; /** Items it would catch today. */ now: number; notes: string[] };
 const resultKey = (g: Goals) => (g.costKey === "cpa" ? "purchases" : "leads");
 function between(it: Item, a: number, b: number, g: Goals): After {
   const get = (k: (typeof SUMS)[number]) => (b < a ? 0 : it.sums[b + 1][SUMS.indexOf(k)] - it.sums[a][SUMS.indexOf(k)]);
-  return { spend: get("spend"), results: get(resultKey(g)), revenue: get("revenue"), other: get(g.costKey === "cpa" ? "leads" : "purchases") };
+  const t = tally(b < a ? [] : it.leads.filter((l) => l.at >= a && l.at <= b));
+  return { crm: t.crmLeads, qualified: t.qualified, spend: get("spend"), results: get(resultKey(g)), revenue: get("revenue"), other: get(g.costKey === "cpa" ? "leads" : "purchases") };
 }
-const add = (a: After, b: After): After => ({ spend: a.spend + b.spend, results: a.results + b.results, revenue: a.revenue + b.revenue, other: a.other + b.other });
-const ZERO: After = { spend: 0, results: 0, revenue: 0, other: 0 };
+const add = (a: After, b: After): After => ({ spend: a.spend + b.spend, results: a.results + b.results, revenue: a.revenue + b.revenue, other: a.other + b.other, crm: a.crm + b.crm, qualified: a.qualified + b.qualified });
+const ZERO: After = { spend: 0, results: 0, revenue: 0, other: 0, crm: 0, qualified: 0 };
 
 /** Checks the rule on each of the last `length` days, as if it had been running. Nothing it "did" changes the later days: those are what really happened. */
 export function simulate(spec: RuleSpec, h: History, length: number, g: Goals): Simulation {
@@ -222,6 +242,7 @@ export function simulate(spec: RuleSpec, h: History, length: number, g: Goals): 
   const notes: string[] = [];
   for (const n of reachPeriods(spec)) if (n > 1) notes.push(`Meta gives reach and frequency only for whole periods, so past days are checked once every ${n} days. The live rule checks daily.`);
   if (spec.groups.flat().some((c) => targetOf(c, g) === null)) notes.push("A condition uses a goal that isn't set for this currency, so it never matches. Set it in Set standards or enter a value.");
+  if (usesQuality(spec)) notes.push(h.quality ? "On past days a lead counts as qualified from the day its CRM stage last changed." : "No recent CRM leads match this client's Meta ads, so lead quality conditions never match.");
   if (spec.groups.flat().some((c) => c.field === "pace") && h.pace.every((p) => p === null)) notes.push("There is no monthly budget in Client setup, so the budget condition never matches.");
   return { from: h.days[from], to: h.days[last], events, items: firsts.length, after: firsts.reduce(add, ZERO), all, now, notes };
 }
@@ -260,7 +281,7 @@ export function saySimulation(s: RuleSpec, sim: Simulation, g: Goals, say: Say):
   if (!sim.items) return `It would not have caught any ${one} in this period.`;
   const verb = { pause: "paused", turn_on: "turned back on", budget_up: "raised the budget of", budget_down: "lowered the budget of", task: "created a task for", alert: "sent an alert about" }[s.action.type];
   const cost = a.results ? `, ${cash(a.spend / a.results)} each` : "";
-  return `It would have ${verb} ${sim.items} ${sim.items === 1 ? one : many}. After that, ${sim.items === 1 ? "it" : "they"} spent ${cash(a.spend)} and brought ${results(a.results, g)}${cost}.`;
+  return `It would have ${verb} ${sim.items} ${sim.items === 1 ? one : many}. After that, ${sim.items === 1 ? "it" : "they"} spent ${cash(a.spend)} and brought ${results(a.results, g)}${cost}.${usesQuality(s) && a.crm ? ` Of those, ${a.crm} are in the CRM and ${a.qualified} qualified.` : ""}`;
 }
 
 // ─── Ready rules and suggestions ────────────────────────
@@ -268,13 +289,16 @@ const c = (field: string, days: number, op: RuleOp, by: CompareWith, v: number):
 const rule = (level: RuleLevel, conditions: RuleCondition[], action: Partial<RuleSpec["action"]> & { type: RuleActionType }, cooldown = 7): RuleSpec => ({ level, groups: [conditions], enough: true, campaign: "", name: "", exclude: "", action: { pct: 20, text: "", ...action }, cooldown });
 export type RuleIdea = { key: string; name: string; spec: RuleSpec };
 /** Starting points for the builder. Each `key` may have several versions; suggestions pick the version the data supports best. */
-export function ruleIdeas(ecommerce: boolean, hasBudget = true): RuleIdea[] {
+export function ruleIdeas(ecommerce: boolean, hasBudget = true, crm = false): RuleIdea[] {
+  const quality = crm && !ecommerce; // With a CRM, a cheap lead is only a win when leads also qualify.
   const count = ecommerce ? "purchases" : "leads", cost = ecommerce ? "cpa" : "cpl", what = ecommerce ? "sales" : "leads";
   const out: (RuleIdea | false)[] = [
     ...[200, 150, 300].flatMap((x) => [7, 14, 3].map((d) => ({ key: "no_results", name: `No ${what} after ${x / 100}x the goal cost`, spec: rule("ad", [c("spend", d, "gte", "cost_goal", x), c(count, d, "eq", "value", 0), c(ecommerce ? "leads" : "purchases", d, "eq", "value", 0)], { type: "pause" }) }))),
     ...[150, 200, 130].flatMap((x) => [7, 14].map((d) => ({ key: "costly", name: `Cost ${x - 100}% over goal`, spec: rule("adset", [c(cost, d, "gte", "good", x)], { type: "budget_down" }, 4) }))),
     ...(ecommerce ? [7, 14].map((d) => ({ key: "low_roas", name: "ROAS below the weak limit", spec: rule("ad", [c("roas", d, "lt", "weak", 100), c("spend", d, "gte", "cost_goal", 200)], { type: "pause" }) })) : []),
-    ...[80, 100].map((x) => ({ key: "winner", name: x === 100 ? "Winner: cost within goal" : "Winner: cost 20% under goal", spec: rule("adset", [c(cost, 7, "lte", "good", x), c(count, 7, "gte", "value", 10)], { type: "budget_up" }, 4) })),
+    ...[80, 100].map((x) => ({ key: "winner", name: x === 100 ? "Winner: cost within goal" : "Winner: cost 20% under goal", spec: rule("adset", [c(cost, 7, "lte", "good", x), c(count, 7, "gte", "value", 10), ...(quality ? [c("qualRate", 30, "gte", "weak", 100)] : [])], { type: "budget_up" }, 4) })),
+    quality && { key: "poor_leads", name: "Leads that don’t qualify", spec: rule("ad", [c("qualRate", 30, "lt", "weak", 100), c("spend", 30, "gte", "cost_goal", 1000)], { type: "pause" }, 14) },
+    quality && { key: "good_leads", name: "Winner: leads that qualify", spec: rule("adset", [c("qualRate", 30, "gte", "good", 100), c("qualified", 30, "gte", "value", MIN_QUALIFIED)], { type: "budget_up" }, 7) },
     ...[3, 2.5, 4].map((x) => ({ key: "tired", name: "Tired ad", spec: rule("ad", [c("frequency", 7, "gte", "value", x), c("ctr", 7, "lte", "change", 25)], { type: "pause" }) })),
     ...[7, 14].flatMap((d) => [
       { key: "weak_hook", name: "Weak video opening", spec: rule("ad", [c("hook", d, "lt", "weak", 100)], { type: "task", text: "Make a new video opening" }, 14) },
@@ -286,7 +310,7 @@ export function ruleIdeas(ecommerce: boolean, hasBudget = true): RuleIdea[] {
   return out.filter((x): x is RuleIdea => !!x);
 }
 /** One version of each ready rule, for the "Start from" list. */
-export const starterRules = (ecommerce: boolean) => ruleIdeas(ecommerce).filter((x, i, l) => l.findIndex((y) => y.key === x.key) === i);
+export const starterRules = (ecommerce: boolean, crm = false) => ruleIdeas(ecommerce, true, crm).filter((x, i, l) => l.findIndex((y) => y.key === x.key) === i);
 
 const signature = (s: RuleSpec) => `${s.action.type.replace(/budget_down|pause/, "stop")}:${[...new Set(s.groups.flat().map((x) => x.field))].sort().join(",")}`;
 export type Suggestion = RuleIdea & { sim: Simulation; /** Spend beyond what the results were worth at the goal cost. */ waste: number };
@@ -297,7 +321,7 @@ export type Suggestion = RuleIdea & { sim: Simulation; /** Spend beyond what the
  */
 export function suggestRules(h: History, length: number, g: Goals, existing: RuleSpec[], hasBudget: boolean): Suggestion[] {
   const goal = costGoal(g), have = new Set(existing.map(signature)), best = new Map<string, Suggestion & { score: number }>();
-  for (const idea of ruleIdeas(g.costKey === "cpa", hasBudget)) {
+  for (const idea of ruleIdeas(g.costKey === "cpa", hasBudget, !!h.quality)) {
     if (have.has(signature(idea.spec))) continue;
     const sim = simulate(idea.spec, h, length, g), { type } = idea.spec.action, a = sim.after;
     if (!sim.items) continue;
@@ -305,6 +329,7 @@ export function suggestRules(h: History, length: number, g: Goals, existing: Rul
     let score = 0;
     if (idea.key === "over_budget") score = sim.now ? 1 : 0;
     else if (!goal) continue;
+    else if (idea.key === "poor_leads") score = (h.quality?.qualified ?? 0) >= MIN_QUALIFIED ? sim.now : 0; // Too few qualified leads usually means the CRM isn't kept up to date.
     else if (type === "pause" || type === "budget_down") score = waste >= goal && a.other <= a.results ? waste : 0; // Ads that bring the other kind of result aren't waste.
     else if (type === "budget_up") score = a.results >= 5 && a.spend / a.results <= goal ? a.results * goal - a.spend : 0;
     else score = sim.now ? sim.now : 0;

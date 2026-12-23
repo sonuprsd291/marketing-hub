@@ -421,6 +421,13 @@
       "when": 1798016015210,
       "tag": "0059_fast_cassandra_nova",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798017225714,
+      "tag": "0060_low_shinobi_shaw",
+      "breakpoints": true
     }
   ]
 }

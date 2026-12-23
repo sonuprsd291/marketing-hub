@@ -3,6 +3,8 @@ import Link from "@/components/client-link";
 import type { AdRuleHit, Client } from "@/lib/db";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { goalsFor, recentHits, rulesOf, suggestionsFor, SUGGEST_DAYS } from "@/lib/ad-rules";
+import { qualityLeads } from "@/lib/lead-quality";
+import { daysAgo } from "@/lib/dates";
 import { getPaidLimits } from "@/lib/ad-actions";
 import { MODE_LABEL, readRule, sayIn, sayRule, saySimulation, starterRules, type Goals, type RuleMode, type RuleSpec } from "@/lib/ad-rules-math";
 import { isEcommerce } from "@/lib/client-reporting";
@@ -26,10 +28,11 @@ export async function AdRulesPage({ searchParams }: { searchParams: SP }) {
   const [rules, g, limits] = await Promise.all([rulesOf(c.id), goalsFor(c), getPaidLimits(c.id)]), currency = c.currency || "INR", say = sayIn(currency), home = `/ads/rules?client=${c.id}`;
   if (edit) {
     const rule = rules.find((r) => r.id === edit);
+    const crm = (await qualityLeads(c, daysAgo(60), daysAgo(1), true)).length > 0;
     let raw: unknown = rule?.spec; if (!rule && one(sp.spec)) { try { raw = JSON.parse(one(sp.spec)); } catch { /* starts from the default */ } }
     return <>
       {header(<Link href={home} className="btn">Back to rules</Link>)}
-      <AdRuleBuilder key={edit + one(sp.spec)} clientId={c.id} currency={currency} metrics={g.metrics.map(({ key, good, weak }) => ({ key, good, weak }))} costKey={g.costKey} maxPct={limits.budgetMaxPct} hasBudget={!!c.thresholds?.monthlyBudget}
+      <AdRuleBuilder key={edit + one(sp.spec)} clientId={c.id} currency={currency} metrics={g.metrics.map(({ key, good, weak }) => ({ key, good, weak }))} costKey={g.costKey} maxPct={limits.budgetMaxPct} hasBudget={!!c.thresholds?.monthlyBudget} crm={crm}
         rule={{ id: rule?.id ?? "", name: rule?.name ?? one(sp.name), mode: rule?.mode ?? "off", spec: readRule(raw, g.metrics).spec ?? starterRules(isEcommerce(c))[0].spec }} />
     </>;
   }

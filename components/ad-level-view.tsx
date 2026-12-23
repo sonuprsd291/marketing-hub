@@ -43,8 +43,8 @@ function Cell({ m, under, row, show }: { m: Metric; under: Metric[]; row: AdMetr
   </td>;
 }
 
-export function AdLevelView({ data, currency, ecommerce, copyHref, standardsHref, agency, own }: { data: { account: AdMetrics | null; campaigns: LevelRow[]; adsets: LevelRow[]; ads: AdLevelRow[]; warning: string | null }; currency: string; ecommerce: boolean; copyHref: string; standardsHref: string; agency: Standards; own: Standards }) {
-  const { account, campaigns, adsets, ads, warning } = data;
+export function AdLevelView({ data, currency, ecommerce, copyHref, standardsHref, agency, own }: { data: { account: AdMetrics | null; campaigns: LevelRow[]; adsets: LevelRow[]; ads: AdLevelRow[]; warning: string | null; qualityNote: string | null }; currency: string; ecommerce: boolean; copyHref: string; standardsHref: string; agency: Standards; own: Standards }) {
+  const { account, campaigns, adsets, ads, warning, qualityNote } = data;
   const [view, setView] = useState<View>("campaigns");
   const [campaign, setCampaign] = useState("");
   const [adset, setAdset] = useState("");
@@ -75,7 +75,7 @@ export function AdLevelView({ data, currency, ecommerce, copyHref, standardsHref
   const limit = (m: Metric, v: number) => (m.fmt === "pct" ? `${+v.toFixed(1)}%` : show(m, v));
   const standard = (m: Metric) => (m.good === undefined ? "" : `${m.lower ? "≤" : "≥"} ${limit(m, m.good)}`);
   const head = (m: Metric) => `${m.help}${m.good === undefined ? "" : ` Good: ${standard(m)}. Weak: ${m.lower ? "≥" : "<"} ${limit(m, m.weak!)}. ${m.custom ? `Set by your team for ${m.custom === "client" ? "this client" : `all ${currency} clients`}.` : m.suggested ? "Suggested value: published figures disagree or are missing." : "From published 2026 figures."}`}`;
-  const cardKeys = ["spend", ...(ecommerce ? ["purchases", "cpa", "roas"] : ["leads", "cpl"]), "ctr", "cpm", "hook", "hold", "avgWatch", "lpvRate", ...(ecommerce ? ["cartRate", "saleLpRate"] : ["formRate", "leadLpRate"])];
+  const cardKeys = ["spend", ...(ecommerce ? ["purchases", "cpa", "roas"] : ["leads", "cpl", "qualified", "costQualified"]), "ctr", "cpm", "hook", "hold", "avgWatch", "lpvRate", ...(ecommerce ? ["cartRate", "saleLpRate"] : ["formRate", "leadLpRate"])];
 
   return (
     <Card title="Campaigns, ad sets and ads" className="mt-6" padded={false} actions={<span className="flex flex-wrap gap-4"><Link href={standardsHref} className="link text-xs">Set standards</Link><Link href={copyHref} className="link text-xs">✨ Write new ad copy</Link></span>}>
@@ -101,6 +101,7 @@ export function AdLevelView({ data, currency, ecommerce, copyHref, standardsHref
         {([["summary", "Summary"], ...groups.map((g) => [g, GROUP_LABEL[g]]), ...(view === "ads" ? [["rank", "Meta ranking"]] : [])] as [TabKey | "rank", string][]).map(([k, label]) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => setGroup(k)}>{label}</button>)}
       </div> : <div className="mt-4 border-b border-gray-100" />}
       {warning && <p role="status" className="px-5 pt-3 text-xs text-amber-700">{warning}</p>}
+      {qualityNote && view !== "creatives" && tab === "quality" && <p role="status" className="border-b border-gray-100 px-5 py-3 text-xs text-slate-500">{qualityNote}</p>}
       {view === "creatives" ? (
         <div className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {creatives.slice(0, shown).map((c) => (
@@ -173,7 +174,7 @@ export function AdLevelView({ data, currency, ecommerce, copyHref, standardsHref
             <li>Point at a heading for what it means and its goal. Click it to sort.</li>
             <li>* Suggested goal: published figures disagree or are missing. Change any goal in Set standards.</li>
             <li>“—” means it does not apply, for example landing page rates on lead form ads.</li>
-            <li>Best value, Costly and No results compare rows inside one campaign.</li>
+            <li>Best value, Costly and No results compare rows inside one campaign{groups.includes("quality") && !ecommerce ? ", by cost per qualified lead when the CRM has enough of them, else by cost per lead" : ""}.</li>
           </ul></details>}
           {view === "creatives" && <span>The same image or video used in several ads is counted once.</span>}
         </div>

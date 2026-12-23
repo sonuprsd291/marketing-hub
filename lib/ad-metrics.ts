@@ -7,12 +7,13 @@
  *   8.5% of clicks and landing pages 4-8% (WordStream, Unbounce); median ROAS 1.9 (Triple Whale), 2.4-3.2 in India.
  * USD: CPM 14-16, CPC 1.2-1.9, lead 27, purchase 40, add to cart 8 (Triple Whale, WordStream, AdKit).
  * INR: CPM 60-250, CPC 6-22, form lead 40-150, purchase 250-900, add to cart 50-200, ThruPlay 0.4-0.9 (Indian agency reports).
+ * Lead quality: no reliable figure is published for the share of Meta leads that qualify, so 20% / 5% are suggestions and costs have none.
  * `suggested` marks values where sources disagree widely or none was found. Review them once a year.
  */
 import type { AdMetrics } from "./ad-level-math";
 
-export type MetricGroup = "delivery" | "video" | "landing" | "leads" | "sales";
-export const GROUP_LABEL: Record<MetricGroup, string> = { delivery: "Delivery and clicks", video: "Video", landing: "Landing page", leads: "Leads", sales: "Sales" };
+export type MetricGroup = "delivery" | "video" | "landing" | "leads" | "quality" | "sales";
+export const GROUP_LABEL: Record<MetricGroup, string> = { delivery: "Delivery and clicks", video: "Video", landing: "Landing page", leads: "Leads", quality: "Lead quality", sales: "Sales" };
 export type Tone = "good" | "weak" | null;
 type Standard = { good: number; weak: number };
 export type Metric = {
@@ -41,6 +42,8 @@ const lpvRate = (r: AdMetrics) => { const v = site(r, div(r.lpv, r.outbound, 100
 const seen = (r: AdMetrics) => r.impressions >= 1000;
 const clicked = (r: AdMetrics) => r.clicks >= 30;
 const landed = (r: AdMetrics) => r.lpv >= 50;
+/** Without matched CRM leads there is nothing to say about quality: never "0 qualified". */
+const crm = (r: AdMetrics, v: number | null) => (r.crmLeads > 0 ? v : null);
 
 export const METRICS: Metric[] = [
   { key: "spend", label: "Spend", group: "delivery", fmt: "money", help: "Amount spent.", value: (r) => r.spend },
@@ -72,6 +75,16 @@ export const METRICS: Metric[] = [
   { key: "formRate", label: "Form conversion", group: "leads", fmt: "pct", help: "Instant form submits ÷ link clicks.", value: (r) => (r.formLeads ? div(r.formLeads, r.clicks, 100) : null), good: 10, weak: 6, enough: clicked },
   { key: "siteLeads", label: "Website form submits", group: "leads", fmt: "int", help: "Lead events recorded by the pixel on the website.", value: (r) => r.siteLeads },
   { key: "leadLpRate", label: "Landing page conversion", group: "leads", fmt: "pct", help: "Website form submits ÷ landing page views. Blank for instant form ads.", value: (r) => site(r, div(r.siteLeads, r.lpv, 100)), good: 5, weak: 2, enough: (r) => landed(r) && r.siteLeads > 0 },
+
+  { key: "crmLeads", label: "CRM leads", group: "quality", fmt: "int", help: "Leads from these ads that are in the client's CRM, by the day they came in.", value: (r) => crm(r, r.crmLeads) },
+  { key: "crmMatch", label: "Reached the CRM", group: "quality", fmt: "pct", help: "CRM leads ÷ leads Meta counts. The CRM can hold fewer when the same person sends a form twice. Very low means leads are not reaching the CRM.", value: (r) => crm(r, div(r.crmLeads, r.leads, 100)) },
+  { key: "qualified", label: "Qualified", group: "quality", fmt: "int", help: "CRM leads in a stage the CRM calls qualified, or won. Recent leads may still qualify.", value: (r) => crm(r, r.qualified) },
+  { key: "qualRate", label: "Qualified rate", group: "quality", fmt: "pct", help: "Qualified leads ÷ CRM leads.", value: (r) => crm(r, div(r.qualified, r.crmLeads, 100)), good: 20, weak: 5, suggested: true, enough: (r) => r.crmLeads >= 20 },
+  { key: "costQualified", label: "Cost / qualified", group: "quality", fmt: "money", help: "Spend ÷ qualified leads.", value: (r) => crm(r, div(r.spend, r.qualified)), lower: true, enough: (r) => r.qualified >= 3 },
+  { key: "won", label: "Won", group: "quality", fmt: "int", help: "CRM leads that became customers.", value: (r) => crm(r, r.won) },
+  { key: "costWon", label: "Cost / won", group: "quality", fmt: "money", help: "Spend ÷ won leads.", value: (r) => crm(r, div(r.spend, r.won)), lower: true, enough: (r) => r.won >= 3 },
+  { key: "wonValue", label: "Won value", group: "quality", fmt: "money", help: "Invoiced amount of won leads, or the deal value when there is no invoice.", value: (r) => crm(r, r.wonValue) },
+  { key: "crmReturn", label: "Return", group: "quality", fmt: "x", help: "Won value ÷ spend.", value: (r) => crm(r, div(r.wonValue, r.spend)), enough: (r) => r.won >= 3 },
 
   { key: "carts", label: "Add to cart", group: "sales", fmt: "int", help: "Times a product was added to the cart.", value: (r) => r.carts },
   { key: "cartValue", label: "Cart value", group: "sales", fmt: "money", help: "Value of products added to the cart.", value: (r) => r.cartValue },
@@ -108,7 +121,7 @@ export function metricsFor(currency = "INR", agency: Standards = {}, client: Sta
   });
 }
 /** Metrics that can have a standard: rates and costs, not plain counts and totals. */
-export const canHaveStandard = (m: Metric) => m.good !== undefined || !!m.money || m.key === "aov";
+export const canHaveStandard = (m: Metric) => m.good !== undefined || !!m.money || ["aov", "costQualified", "costWon", "crmReturn"].includes(m.key);
 
 /** Reads saved standards, dropping anything unknown or impossible. */
 export function parseStandards(raw: string | null | undefined): Standards {
@@ -149,8 +162,8 @@ export function toneOf(m: Metric, r: AdMetrics): Tone {
 /** Which groups to show: the client's own goal always, the other only when it has data; video only when there are videos. */
 export function groupsFor(rows: AdMetrics[], ecommerce: boolean): MetricGroup[] {
   const any = (f: (r: AdMetrics) => number) => rows.some((r) => f(r) > 0);
-  return (["delivery", "video", "landing", "leads", "sales"] as const).filter((g) =>
-    g === "video" ? any((r) => r.videoImpressions) : g === "leads" ? !ecommerce || any((r) => r.leads) : g === "sales" ? ecommerce || any((r) => r.purchases + r.carts) : true);
+  return (["delivery", "video", "landing", "leads", "quality", "sales"] as const).filter((g) =>
+    g === "video" ? any((r) => r.videoImpressions) : g === "leads" ? !ecommerce || any((r) => r.leads) : g === "quality" ? any((r) => r.crmLeads) : g === "sales" ? ecommerce || any((r) => r.purchases + r.carts) : true);
 }
 
 export type TabKey = "summary" | MetricGroup;
@@ -161,13 +174,14 @@ const DETAIL: Record<MetricGroup, Column[]> = {
   video: [{ key: "hook" }, { key: "hold" }, { key: "thruplays", under: ["costThruplay"] }, { key: "avgWatch" }, { key: "p50" }, { key: "p100" }],
   landing: [{ key: "outbound" }, { key: "lpv", under: ["lpvRate"] }, { key: "costLpv" }],
   leads: [{ key: "leads" }, { key: "cpl" }, { key: "formLeads", under: ["formRate"] }, { key: "siteLeads", under: ["leadLpRate"] }],
+  quality: [{ key: "leads" }, { key: "crmLeads", under: ["crmMatch"] }, { key: "qualified", under: ["qualRate"] }, { key: "costQualified" }, { key: "won" }, { key: "costWon" }, { key: "wonValue", under: ["crmReturn"] }],
   sales: [{ key: "carts", under: ["cartValue", "cartRate"] }, { key: "checkouts", under: ["checkoutValue", "checkoutRate"] }, { key: "purchases", under: ["revenue", "buyRate"] }, { key: "cartBuyRate" }, { key: "saleLpRate" }, { key: "costCart" }, { key: "cpa" }, { key: "roas" }, { key: "aov" }],
 };
 /** Columns for a tab. Spend always comes first; the summary holds only what decides whether to keep, fix or stop something. */
 export function columnsFor(tab: TabKey, ecommerce: boolean, groups: MetricGroup[]): Column[] {
   const rest = tab !== "summary" ? DETAIL[tab] : [
-    ...(ecommerce ? ["purchases", "cpa", "roas"] : ["leads", "cpl"]), "ctr", "cpc", ...(ecommerce ? [] : ["cpm"]), ...(groups.includes("video") ? ["hook"] : []), ...(ecommerce ? ["cartRate"] : []),
-  ].map((key) => ({ key }));
+    ...(ecommerce ? ["purchases", "cpa", "roas"] : ["leads", "cpl", ...(groups.includes("quality") ? ["qualified", "costQualified"] : [])]), "ctr", "cpc", ...(ecommerce || groups.includes("quality") ? [] : ["cpm"]), ...(groups.includes("video") ? ["hook"] : []), ...(ecommerce ? ["cartRate"] : []),
+  ].map((key) => ({ key, ...(key === "qualified" ? { under: ["qualRate"] } : {}) }));
   return [{ key: "spend" }, ...rest];
 }
 
