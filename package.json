@@ -19,7 +19,7 @@
     "db:push": "drizzle-kit push",
     "credentials:reseal": "node --conditions=react-server --import tsx scripts/reseal-credentials.mjs",
     "create-user": "tsx scripts/create-user.ts",
-    "seed:demo": "tsx scripts/seed-demo.ts"
+    "seed:demo": "node --conditions=react-server --import tsx scripts/seed-demo.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",
