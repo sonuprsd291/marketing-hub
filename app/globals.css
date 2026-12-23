@@ -898,6 +898,8 @@ a.stat-card { color: inherit; text-decoration: none; }
 @media(prefers-reduced-motion:reduce){.dbs-select-popover{animation:none}.dbs-select-trigger,.dbs-select-chevron{transition:none}}
 .dbs-select-trigger:focus-visible{outline:none}
 .custom-date-panel form{padding:18px;z-index:105}
+/* Entrance animations give every page section its own layer, so lift the section with an open date panel above the ones after it */
+.date-toolbar:has(.custom-date-panel[open]),.page-enter>:has(.custom-date-panel[open]),.section-stack>:has(.custom-date-panel[open]){position:relative;z-index:15}
 .dbs-select{flex-direction:column}
 .dbs-select-trigger[aria-invalid=true]{border-color:var(--bad)}
 .dbs-select-error{display:block;margin-top:6px;color:var(--bad);font-size:11px;line-height:1.5}
