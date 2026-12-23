@@ -153,6 +153,7 @@ export async function approveSocialPost(w: Who, a: { id: string; date?: string; 
   const when = istDate(a.date, a.time) ?? post.scheduledAt ?? new Date();
   if (when.getTime() < Date.now() - 60000) throw new ToolError("That time is in the past. Give a future date and time.");
   await db.update(socialPosts).set({ status: "scheduled", scheduledAt: when, error: null, results: { ...(post.results ?? {}), approvedBy: by(w) } }).where(eq(socialPosts.id, post.id));
+  await (await import("./ai-learning")).recordSocialFeedback(post, "approve");
   return { id: post.id, status: "scheduled", publishesAt: when };
 }
 

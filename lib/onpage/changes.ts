@@ -1,4 +1,6 @@
 import "server-only";
+import { recordFeedback } from "../ai-learning";
+import { outcomeOf } from "../ai-learning-rules";
 import { fetchSitemapUrls, sitemapList } from "../sitemap";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db, clients, seoChanges, contentIdeas, seoIssues, siteConnections, seoWorkflow, seoPages, type Client, type SeoChange, type ChangeField, type ChangeRoute } from "../db";
@@ -163,6 +165,7 @@ export async function approveChange(id: string, by: string, editedAfter?: string
   await stillSafe(ch, after);
   const route = pickRoute(await routeContext(c), ch.field, ch.before, after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url, ch.target.src ?? "");
   const row = await save(id, { after, route, status: "approved", approvedAt: new Date(), approvedBy: by, error: null });
+  if (ch.source !== "manual") await recordFeedback({ clientId: ch.clientId, feature: "website_copy", outcome: outcomeOf(ch.after, after), aiText: `${ch.field}: ${ch.after}`, finalText: `${ch.field}: ${after}` });
   return goLive(row, c);
 }
 
@@ -216,6 +219,7 @@ export async function rejectChange(id: string, by = "") {
   const { ch } = await load(id);
   if (!["draft", "failed", "manual"].includes(ch.status) && !(ch.status === "approved" && ch.applied.held)) throw new Error("Only waiting changes can be rejected.");
   const row = await save(id, { status: "rejected", applied: { ...ch.applied, rejectedBy: by, rejectedAt: new Date().toISOString() } });
+  if (ch.source !== "manual") await recordFeedback({ clientId: ch.clientId, feature: "website_copy", outcome: "rejected", aiText: `${ch.field}: ${ch.after}` });
   await syncIssuesFor(id).catch(() => null);
   return row;
 }

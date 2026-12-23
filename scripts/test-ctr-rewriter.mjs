@@ -6,15 +6,15 @@ const client={id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',website:'https://brand.e
 const variants=Array.from({length:3},(_,i)=>({title:`Useful page title option ${i+1}`,description:'A useful and factual description of this page for the intended audience, based on the supplied information.',angle:'Intent match',reason:'Matches the supplied page query without inventing claims.'}));
 const keywordVariants=variants.map((v,i)=>({...v,title:`Page keyword guide ${i+1}`,description:v.description+' Page keyword.'}));
 test('CTR page scope accepts the selected brand and rejects other clients or unsafe URLs',()=>{
- const api=load('lib/ctr-rewriter.ts',{'server-only':{},'./integrations/google':{},'./ai':{}});assert.equal(api.clientPage(client,'https://www.brand.example/page#section'),'https://www.brand.example/page');
+ const api=load('lib/ctr-rewriter.ts',{'server-only':{},'./ai-learning':{learnedContext:async()=>''},'./integrations/google':{},'./ai':{}});assert.equal(api.clientPage(client,'https://www.brand.example/page#section'),'https://www.brand.example/page');
  for(const url of ['https://other.example/page','http://brand.example/page','https://user:pass@brand.example/page','https://brand.example:444/page'])assert.throws(()=>api.clientPage(client,url));
 });
 test('CTR evidence uses exact page filters and selected dates for both page metrics and queries',async()=>{
- const calls=[];const api=load('lib/ctr-rewriter.ts',{'server-only':{},'./integrations/google':{gscQuery:async(site,body)=>{calls.push({site,body});return[{keys:[body.dimensions[0]==='page'?'https://brand.example/page':'target query'],clicks:4,impressions:1000,ctr:.004,position:6}];}},'./ai':{}});
+ const calls=[];const api=load('lib/ctr-rewriter.ts',{'server-only':{},'./ai-learning':{learnedContext:async()=>''},'./integrations/google':{gscQuery:async(site,body)=>{calls.push({site,body});return[{keys:[body.dimensions[0]==='page'?'https://brand.example/page':'target query'],clicks:4,impressions:1000,ctr:.004,position:6}];}},'./ai':{}});
  const data=await api.ctrEvidence(client,'https://brand.example/page',{start:'2026-10-01',end:'2026-10-31'});assert.equal(calls.length,2);for(const c of calls){assert.equal(c.body.startDate,'2026-10-01');assert.equal(c.body.endDate,'2026-10-31');assert.equal(c.body.dimensionFilterGroups[0].filters[0].expression,'https://brand.example/page');assert.equal(c.body.dimensionFilterGroups[0].filters[0].operator,'equals');}assert.equal(data.pageMetrics.ctr,.4);assert.equal(data.queries[0].query,'target query');
 });
 test('manual CTR rewrites use supplied facts without invented search metrics and validate all three pairs',async()=>{
- let input;const api=load('lib/ctr-rewriter.ts',{'server-only':{},'./integrations/google':{},'./ai':{brandContext:()=> 'Brand: Brand',aiJson:async(_system,user)=>{input=JSON.parse(user);return{variants:keywordVariants};}}});
+ let input;const api=load('lib/ctr-rewriter.ts',{'server-only':{},'./ai-learning':{learnedContext:async()=>''},'./integrations/google':{},'./ai':{brandContext:()=> 'Brand: Brand',aiJson:async(_system,user)=>{input=JSON.parse(user);return{variants:keywordVariants};}}});
  const result=await api.writeCtrVariants({...client,gscSiteUrl:null},{page:'https://brand.example/page',title:'Existing title',description:'Current description',brief:'Verified facts about this specific page.',keywords:'page keyword',targetKeyword:'page keyword'},{start:'2026-10-01',end:'2026-10-31'});assert.equal(result.variants.length,3);assert.equal(input.evidence.pageMetrics,null);assert.ok(input.evidence.notice.includes('not connected'));assert.equal(input.brief,'Verified facts about this specific page.');assert.equal(input.targetKeyword,'page keyword');assert.equal(result.targetKeyword,'page keyword');
 });
 test('CTR variant selection is role-guarded and client-scoped',async()=>{
@@ -23,12 +23,12 @@ test('CTR variant selection is role-guarded and client-scoped',async()=>{
 });
 
 test('every option must contain the exact target keyword: retried with feedback, then refused',async()=>{
- const calls=[];const api=load('lib/ctr-rewriter.ts',{'server-only':{},'./integrations/google':{},'./ai':{brandContext:()=>'Brand: Brand',aiJson:async(_s,user)=>{calls.push(JSON.parse(user));return{variants};}}});
+ const calls=[];const api=load('lib/ctr-rewriter.ts',{'server-only':{},'./ai-learning':{learnedContext:async()=>''},'./integrations/google':{},'./ai':{brandContext:()=>'Brand: Brand',aiJson:async(_s,user)=>{calls.push(JSON.parse(user));return{variants};}}});
  await assert.rejects(()=>api.writeCtrVariants({...client,gscSiteUrl:null},{page:'https://brand.example/page',title:'Existing title',description:'',brief:'Verified facts about this specific page.',keywords:'',targetKeyword:'bottled water'},{start:'2026-10-01',end:'2026-10-31'}),/CTR_KEYWORD_MISSING/);
  assert.equal(calls.length,3);assert.equal(calls[0].previousAttemptProblem,undefined);assert.match(calls[1].previousAttemptProblem,/bottled water/);
 });
 test('a retry that fixes the keyword succeeds',async()=>{
- let n=0;const api=load('lib/ctr-rewriter.ts',{'server-only':{},'./integrations/google':{},'./ai':{brandContext:()=>'Brand: Brand',aiJson:async()=>({variants:n++?variants.map((v,i)=>({...v,title:`Bottled water guide ${i+1}`,description:v.description+' Bottled water.'})):variants})}});
+ let n=0;const api=load('lib/ctr-rewriter.ts',{'server-only':{},'./ai-learning':{learnedContext:async()=>''},'./integrations/google':{},'./ai':{brandContext:()=>'Brand: Brand',aiJson:async()=>({variants:n++?variants.map((v,i)=>({...v,title:`Bottled water guide ${i+1}`,description:v.description+' Bottled water.'})):variants})}});
  const r=await api.writeCtrVariants({...client,gscSiteUrl:null},{page:'https://brand.example/page',title:'Existing title',description:'',brief:'Verified facts about this specific page.',keywords:'',targetKeyword:'Bottled  Water'},{start:'2026-10-01',end:'2026-10-31'});
  assert.equal(n,2);assert.equal(r.targetKeyword,'Bottled Water');
 });

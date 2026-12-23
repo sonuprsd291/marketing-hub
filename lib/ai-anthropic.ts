@@ -1,4 +1,5 @@
 import "server-only";
+import { billedInputTokens } from "./ai-learning-rules";
 import Anthropic from "@anthropic-ai/sdk";
 import { CLAUDE_BASE_URL, claudeMaxTokens, supportsServerFallback, toClaudeContent } from "./ai-anthropic-shared";
 
@@ -23,14 +24,16 @@ export async function callClaude(p: Conn & { model: string }, system: string, us
     res = await client(p, opts.timeoutMs).beta.messages.create({
       model: p.model,
       max_tokens: claudeMaxTokens(opts.maxTokens ?? 1500),
-      system,
+      // Cache the instructions: repeated prompts (daily alerts, weekly ideas, every client's report) reread them at 0.1x.
+      // Prompts under the model's minimum cacheable length are simply not cached, at no extra cost.
+      system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
       messages: [{ role: "user", content: toClaudeContent(user) }],
       ...(fallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
     });
   } catch (e) { throw asFailure(e); }
   const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
   const u = res.usage;
-  const usage: Usage = { promptTokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), completionTokens: u.output_tokens ?? 0, estimated: false };
+  const usage: Usage = { promptTokens: billedInputTokens(u.input_tokens ?? 0, u.cache_read_input_tokens ?? 0, u.cache_creation_input_tokens ?? 0), completionTokens: u.output_tokens ?? 0, estimated: false };
   if (res.stop_reason === "refusal") throw Object.assign(new Error("Claude declined this request."), { usage });
   if (res.stop_reason === "max_tokens") throw Object.assign(new Error("AI_OUTPUT_TRUNCATED"), { usage });
   return { text, usage };

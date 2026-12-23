@@ -61,7 +61,7 @@ export function markdownToHtml(md: string) {
   return out.join("\n");
 }
 
-/** Splits the AI summary into coloured blocks: wins green, watch-outs amber, next steps blue. */
+/** Splits the AI summary into coloured blocks: wins green, what we're improving teal, watch-outs amber, next steps blue. */
 export function summaryHtml(md: string) {
   const parts = md.split(/^###\s+/m).filter((p) => p.trim());
   if (!parts.length) return "";
@@ -70,7 +70,7 @@ export function summaryHtml(md: string) {
     const title = (nl === -1 ? part : part.slice(0, nl)).trim();
     const body = nl === -1 ? "" : part.slice(nl + 1);
     const t = title.toLowerCase();
-    const [bar, bg] = /win|good|went well/.test(t) ? ["#059669", "#ecfdf5"] : /watch|risk|concern/.test(t) ? ["#d97706", "#fffbeb"] : /next|plan|action/.test(t) ? ["#2563eb", "#eff6ff"] : ["#6366f1", "#f5f3ff"];
+    const [bar, bg] = /win|good|went well/.test(t) ? ["#059669", "#ecfdf5"] : /improv|focus/.test(t) ? ["#0d9488", "#f0fdfa"] : /watch|risk|concern/.test(t) ? ["#d97706", "#fffbeb"] : /next|plan|action/.test(t) ? ["#2563eb", "#eff6ff"] : ["#6366f1", "#f5f3ff"];
     return `<div style="border-left:4px solid ${bar};background:${bg};padding:12px 16px;margin:14px 0;border-radius:6px"><div style="font-size:13px;font-weight:700;color:${bar};text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px">${esc(title)}</div>${markdownToHtml(body)}</div>`;
   }).join("\n");
 }

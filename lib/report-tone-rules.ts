@@ -1,0 +1,91 @@
+// Report tone: which movements the client summary leads with, which it reframes, which it leaves to the numbers table.
+// Pure logic (no server imports) so scripts/test-report-tone.mjs can import it.
+
+type T = { clicks: number; impressions: number; sessions: number; conversions: number; spend: number; leads: number; revenue: number; purchases: number; purchaseRevenue: number };
+type Block = { cur: T; prev: T };
+export type ToneData = {
+  client: { businessType?: string };
+  seo?: Block; analytics?: Block; ecommerce?: Block; meta?: Block; googleAds?: Block;
+  businesses?: { name: string; data: ToneData }[];
+};
+export type Signal = { label: string; cur: number; prev: number; change: number; key: boolean; lowerIsBetter?: boolean };
+export type ToneSignals = { wins: Signal[]; minor: Signal[]; major: Signal[] };
+
+/** A key metric that got this much worse is never left out of the client text. */
+export const MAJOR_DROP = 15;
+/** Below these previous-period values a swing is noise, so it is never called major. */
+const MIN_BASE: Record<string, number> = { clicks: 20, sessions: 50, conversions: 3, leads: 3, purchases: 3, revenue: 1, purchaseRevenue: 1, cpl: 1 };
+
+const pctChange = (cur: number, prev: number) => prev > 0 ? ((cur - prev) / prev) * 100 : null;
+const empty = (t: T | undefined) => !t || Object.values(t).every((v) => typeof v !== "number" || v === 0);
+
+function blockSignals(d: ToneData, prefix: string): { out: (Signal & { base: string })[]; combos: Signal[] } {
+  const out: (Signal & { base: string })[] = [], combos: Signal[] = [];
+  const add = (label: string, base: string, cur: number, prev: number, key: boolean, lowerIsBetter = false) => {
+    const c = pctChange(cur, prev);
+    if (c === null || Math.abs(c) < 0.5) return;
+    out.push({ label: prefix + label, base, cur, prev, change: c, key, lowerIsBetter });
+  };
+  const ecom = d.client.businessType === "ecommerce";
+  if (d.seo) { add("Organic search clicks", "clicks", d.seo.cur.clicks, d.seo.prev.clicks, true); add("Organic search impressions", "impressions", d.seo.cur.impressions, d.seo.prev.impressions, false); }
+  if (d.analytics) { add("Website sessions", "sessions", d.analytics.cur.sessions, d.analytics.prev.sessions, false); add("Website key events", "conversions", d.analytics.cur.conversions, d.analytics.prev.conversions, true); }
+  if (d.ecommerce) { add("Purchases", "purchases", d.ecommerce.cur.purchases, d.ecommerce.prev.purchases, true); add("Purchase revenue", "purchaseRevenue", d.ecommerce.cur.purchaseRevenue, d.ecommerce.prev.purchaseRevenue, true); }
+  for (const [name, b] of [["Meta Ads", d.meta], ["Google Ads", d.googleAds]] as const) {
+    if (!b || empty(b.cur) || empty(b.prev)) continue; // no data is never a drop
+    if (ecom) { add(`${name} purchases`, "purchases", b.cur.purchases, b.prev.purchases, true); add(`${name} purchase value`, "purchaseRevenue", b.cur.purchaseRevenue, b.prev.purchaseRevenue, true); continue; }
+    add(`${name} leads`, "leads", b.cur.leads, b.prev.leads, true);
+    if (b.cur.leads > 0 && b.prev.leads > 0) add(`${name} cost per lead`, "cpl", b.cur.spend / b.cur.leads, b.prev.spend / b.prev.leads, true, true);
+    const s = pctChange(b.cur.spend, b.prev.spend), l = pctChange(b.cur.leads, b.prev.leads);
+    if (s !== null && l !== null && s >= 10 && l <= -MAJOR_DROP && b.prev.leads >= MIN_BASE.leads) combos.push({ label: `${prefix}${name}: spend up while leads fell`, cur: b.cur.leads, prev: b.prev.leads, change: l, key: true });
+  }
+  return { out, combos };
+}
+
+/** Splits every movement into wins (lead with them), minor dips (numbers table only) and major drops (mentioned once, as what we're improving). */
+export function toneSignals(d: ToneData): ToneSignals {
+  const parts = d.businesses?.length ? d.businesses.map((b) => blockSignals({ ...b.data, client: { ...d.client, ...b.data.client } }, `${b.name}: `)) : [blockSignals(d, "")];
+  const all = parts.flatMap((p) => p.out), combos = parts.flatMap((p) => p.combos);
+  const worse = (s: Signal) => s.lowerIsBetter ? s.change > 0 : s.change < 0;
+  const wins = all.filter((s) => !worse(s)).sort((a, b) => Number(b.key) - Number(a.key) || Math.abs(b.change) - Math.abs(a.change));
+  const major: Signal[] = [], minor: Signal[] = [];
+  for (const s of all.filter(worse)) {
+    const big = s.key && Math.abs(s.change) >= MAJOR_DROP && s.prev >= (MIN_BASE[s.base] ?? 0);
+    (big ? major : minor).push(s);
+  }
+  major.push(...combos);
+  return { wins, minor, major };
+}
+
+const fmt = (s: Signal) => `${s.label} ${s.change >= 0 ? "+" : "−"}${Math.abs(s.change).toFixed(1)}%`;
+
+/** Instructions added to the client prompt so the AI knows what to lead with, what to reframe and what to leave out. */
+export function toneBrief(t: ToneSignals): string {
+  return [
+    `LEAD WITH THESE (strongest first): ${t.wins.length ? t.wins.slice(0, 6).map(fmt).join("; ") : "none; lead with the work delivered and what it sets up"}.`,
+    `MENTION EACH OF THESE ONCE, under "What we're improving", as what we are doing about it and the result we expect (never hide them, never soften the number): ${t.major.length ? t.major.map(fmt).join("; ") : "none"}.`,
+    `LEAVE THESE OUT OF THE TEXT (they stay in the numbers table): ${t.minor.length ? t.minor.map(fmt).join("; ") : "none"}.`,
+  ].join("\n");
+}
+
+/** Client summary when AI is off: wins first, then the numbers, then each big drop with our next step. */
+export function clientFallback(t: ToneSignals, lines: string[], period: "week" | "month"): string {
+  const out: string[] = [];
+  if (t.wins.length) out.push(`### Wins\n${t.wins.slice(0, 4).map((s) => `- ${fmt(s)}`).join("\n")}`);
+  out.push(`### Performance summary\n${lines.map((l) => `- ${l.trim()}`).join("\n")}`);
+  if (t.major.length) out.push(`### What we're improving\n${t.major.map((s) => `- ${s.label}: we're working on this next ${period} and will report the result.`).join("\n")}`);
+  out.push(`### Next ${period}\n- We'll keep building on what worked above and report back next ${period}.`);
+  return out.join("\n\n");
+}
+
+/** Team-only brief when AI is off: every metric that got worse, biggest first. Never sent to the client. */
+export function teamFallback(t: ToneSignals): string {
+  const bad = [...t.major, ...t.minor];
+  if (!bad.length) return "### Team view\n- Nothing got worse this period.";
+  return [
+    "### Big drops (the client report mentions these once, as what we're improving)",
+    ...(t.major.length ? t.major.map((s) => `- ${fmt(s)}`) : ["- None"]),
+    "",
+    "### Smaller dips (left out of the client text, still in the numbers table)",
+    ...(t.minor.length ? t.minor.map((s) => `- ${fmt(s)}`) : ["- None"]),
+  ].join("\n");
+}

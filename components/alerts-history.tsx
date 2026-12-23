@@ -8,8 +8,11 @@ import { DateToolbar } from "@/components/date-toolbar";
 import { Card, Badge, statusTone, Table, Empty, Tabs } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { BusinessName } from "@/components/client-options";
-import { resolveAlert, noteAlert } from "@/app/(app)/actions";
+import { resolveAlert, noteAlert, explainAlertNow } from "@/app/(app)/actions";
 import { ALERT_NOTE_MAX } from "@/lib/alert-notes";
+import { readExplanation } from "@/lib/alert-explain-rules";
+import { aiFeatureState } from "@/lib/ai-features";
+import { AiLocked } from "@/components/ai-locked";
 
 /** The alerts history: a tab of Today. Open alerts also appear in the Today list; this is where you resolve them, explain them and look back. */
 export async function AlertsHistory({ sp, client }: { sp: Awaited<SP>; client: Client | null }) {
@@ -24,6 +27,7 @@ export async function AlertsHistory({ sp, client }: { sp: Awaited<SP>; client: C
     .where(and(between(alerts.day,current.start,current.end),eq(alerts.resolved, showResolved), client ? eq(alerts.clientId, client.id) : undefined))
     .orderBy(desc(alerts.createdAt))
     .limit(200);
+  const ai = await aiFeatureState("alert_explainer");
 
   return (
     <>
@@ -37,6 +41,7 @@ export async function AlertsHistory({ sp, client }: { sp: Awaited<SP>; client: C
           </form>
         )}
       </div>
+      {ai !== "on" && <AiLocked feature="alert_explainer" state={ai} />}
       <DateToolbar defaultDays={30} description="Alerts by event date" compare={false}/>
       <Tabs
         active={showResolved ? "resolved" : "open"}
@@ -55,6 +60,24 @@ export async function AlertsHistory({ sp, client }: { sp: Awaited<SP>; client: C
                 <td className="text-gray-700">
                   {a.message}
                   {a.note && <p className="mt-1 text-xs text-emerald-700"><span className="font-medium">Reason:</span> {a.note}</p>}
+                  {!a.note && (() => {
+                    const e = readExplanation(a.aiExplanation);
+                    if (e) return (
+                      <div className="mt-1 rounded bg-indigo-50 px-2 py-1.5 text-xs text-indigo-900">
+                        <p><span className="font-medium">Likely why (AI{e.confidence === "low" ? ", unsure" : ""}):</span> {e.why}</p>
+                        <p><span className="font-medium">Next step:</span> {e.next}</p>
+                        <p className="mt-0.5 text-[11px] text-indigo-700/80">A suggestion for the team. Add the real reason below; reports use only that.</p>
+                      </div>
+                    );
+                    if (ai === "on" && !a.resolved && a.severity !== "info") return (
+                      <form action={explainAlertNow} className="mt-1">
+                        <input type="hidden" name="id" value={a.id} />
+                        <input type="hidden" name="returnTo" value={here} />
+                        <SubmitButton className="text-xs font-medium text-indigo-600 hover:underline" pendingText="Explaining…">Explain with AI</SubmitButton>
+                      </form>
+                    );
+                    return null;
+                  })()}
                   <details className="mt-1">
                     <summary className="cursor-pointer text-xs text-indigo-600">{a.note ? "Edit reason" : "Add reason"}</summary>
                     <form action={noteAlert} className="mt-2 flex flex-wrap items-center gap-2">

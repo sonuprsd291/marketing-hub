@@ -12,6 +12,9 @@ export function classifyFeature(system: string, user: string): string {
   if (/editorial strategist|content writer/i.test(s)) return "Articles";
   if (/ad copy|Google Search|Meta \(Facebook/i.test(s)) return "Ad copy";
   if (/social media manager/i.test(s)) return "Social posts";
+  if (/understand an automated alert/i.test(s)) return "Alert explainer";
+  if (/decisions on AI drafts/i.test(s)) return "AI lessons";
+  if (/INTERNAL note for your own team/i.test(s)) return "Report team brief";
   if (/report for a client|writing the .* report/i.test(s)) return "Reports";
   if (/opportunit|plan|strategist|ideas/i.test(s)) return "Opportunities & plans";
   return "Other";

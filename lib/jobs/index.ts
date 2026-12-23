@@ -113,8 +113,15 @@ export async function runJob(name: JobName) {
         }).catch((e) => failures.push(`website logins: ${e instanceof Error ? e.message : e}`));
         try { if (!(await import("../secret-box")).credentialKeyInfo().configured) sites += ". CREDENTIALS_KEY is not set: saved logins still use the AUTH_SECRET key"; }
         catch (e) { failures.push(e instanceof Error ? e.message : String(e)); }
+        // AI "likely why + next step" on today's open alerts (Settings → AI → Alert explainer). Capped; failures are reported, not fatal.
+        let explained = "";
+        await import("../alert-explain").then((m) => m.explainOpenAlerts(list.map((c) => c.id))).then((r) => {
+          failures.push(...r.errors.slice(0, 3).map((e) => `alert explainer: ${e}`));
+          if (r.explained) explained = `, ${r.explained} alert${r.explained === 1 ? "" : "s"} explained`;
+        }).catch((e) => failures.push(`alert explainer: ${e instanceof Error ? e.message : e}`));
         await measurePaidOutcomes().catch((e) => failures.push(`paid outcomes: ${e instanceof Error ? e.message : e}`));
         await cleanupMedia().catch(() => {});
+        await import("../ai-usage").then((m) => m.pruneAiCache()).catch(() => {});
         await measureSocialOutcomes().catch((e) => failures.push(`social outcomes: ${e instanceof Error ? e.message : e}`));
         await syncAllSocialMedia().then((r) => { if (r.errors.length) failures.push(`post results: ${r.errors.slice(0, 3).join("; ")}`); }).catch((e) => failures.push(`post results: ${e instanceof Error ? e.message : e}`));
         await measureOutcomes().catch((e) => failures.push(`outcomes: ${e instanceof Error ? e.message : e}`));
@@ -127,7 +134,7 @@ export async function runJob(name: JobName) {
         await emailAlertDigest(newAlerts).catch((e) => failures.push(`alert email: ${e.message}`));
         return {
           status: failures.length ? "partial" : "success",
-          message: `${list.length} clients synced, ${newAlerts.length} new alerts${sites}${failures.length ? `. Errors: ${failures.join("; ")}` : ""}`,
+          message: `${list.length} clients synced, ${newAlerts.length} new alerts${explained}${sites}${failures.length ? `. Errors: ${failures.join("; ")}` : ""}`,
         };
       });
     case "publish":
@@ -165,9 +172,12 @@ export async function runJob(name: JobName) {
         if (name === "weekly") await emailPaidDigest().catch((e) => errors.push(`paid digest: ${e instanceof Error ? e.message : e}`));
         if (name === "weekly") await emailSocialDigest().catch((e) => errors.push(`social digest: ${e instanceof Error ? e.message : e}`));
         if (name === "weekly") await emailSeoDigest().catch((e) => errors.push(`seo digest: ${e instanceof Error ? e.message : e}`));
+        // What the team approved, edited or rejected this week becomes short per-client rules for later drafts.
+        let lessons = 0;
+        if (name === "weekly") await import("../ai-learning").then((m) => m.buildLessons()).then((r) => { lessons = r.built; errors.push(...r.errors.slice(0, 3).map((e) => `AI lessons: ${e}`)); }).catch((e) => errors.push(`AI lessons: ${e instanceof Error ? e.message : e}`));
         return {
           status: errors.length ? "partial" : "success",
-          message: `${made} ${name} reports created${name === "weekly" ? `, ${ideas} content ideas` : ""}${errors.length ? `. Errors: ${errors.join("; ")}` : ""}`,
+          message: `${made} ${name} reports created${name === "weekly" ? `, ${ideas} content ideas${lessons ? `, ${lessons} AI lesson sets updated` : ""}` : ""}${errors.length ? `. Errors: ${errors.join("; ")}` : ""}`,
         };
       });
   }

@@ -15,6 +15,7 @@ import { queueFixAll } from "./tech-fix-queue";
 import { scanInternalLinks, sendLinks, isSent } from "./internal-links";
 import { auditProducts, writeProductFixes } from "./product-seo";
 import { weeklySeoIdeas } from "./channel-plans";
+import { aiFeatureOn } from "./ai-features";
 import { AUTOPILOT_TZ, autopilotKey, autopilotReady, parseAutopilot, failMarkerKey, digestMarkerKey, GMB_WEEKLY_BRIEF, approvalKind, APPROVAL_LABEL, type AutopilotConfig, type ApprovalKind } from "./seo-autopilot-policy";
 
 export async function getAutopilot(clientId: string): Promise<AutopilotConfig> { return parseAutopilot(await getSetting(autopilotKey(clientId))); }
@@ -130,8 +131,8 @@ async function runJob(c: Client, kind: Kind, day: string, week: string) {
     } else if (kind === "technical") made = await technicalWeekly(c);
     else if (kind === "refresh") made = c.gscSiteUrl ? await refreshWeekly(c, day, week) : false;
     else if (kind === "links") made = c.gscSiteUrl ? await linksWeekly(c) : false;
-    else if (kind === "products") made = (await isConfigured.ai()) ? await productsWeekly(c) : false;
-    else if (kind === "ideas") made = c.gscSiteUrl && (await isConfigured.ai()) ? (await weeklySeoIdeas(c, week)) > 0 : false;
+    else if (kind === "products") made = (await aiFeatureOn("product_seo")) ? await productsWeekly(c) : false;
+    else if (kind === "ideas") made = c.gscSiteUrl && (await aiFeatureOn("seo_ideas")) ? (await weeklySeoIdeas(c, week)) > 0 : false;
     else {
       if (!(await getSetting(`gmb_profile:${c.id}`))) made = false;
       else { await buildGmbDraft(c, { start: shiftDay(day, -27), end: day }, "post", GMB_WEEKLY_BRIEF, { automation: true, autopilotWeek: week, autopilotKind: "gmb" }); made = true; }

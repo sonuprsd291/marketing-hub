@@ -81,11 +81,11 @@ export async function gbpSummary(clientId: string, range: { start: string; end: 
 /** AI draft of a reply in the brand's voice. Saved as a draft; nothing is posted. */
 export async function draftReviewReply(c: Client, review: GbpReview): Promise<string> {
   const res = await aiJson<{ reply: string }>(
-    `You reply to Google reviews for a business. ${brandContext(c)}
+    `You reply to Google reviews for a business. ${brandContext(c, { compact: true })}
 Rules: thank the reviewer by first name if given; mention one specific thing they said; 2–4 short sentences; no hashtags or emojis;
 never admit legal fault, promise refunds or share private details. For 1–3 stars: apologise once, take it offline (invite them to call or message), no excuses.
 Write in the same language as the review. Return {"reply": "..."}.`,
-    `Rating: ${review.rating}/5\nReviewer: ${review.reviewer ?? "(anonymous)"}\nReview: ${review.comment || "(no text, rating only)"}`, 400);
+    `Rating: ${review.rating}/5\nReviewer: ${review.reviewer ?? "(anonymous)"}\nReview: ${review.comment || "(no text, rating only)"}`, 400, { light: true, feature: "Google Business" });
   const text = String(res.reply ?? "").trim().slice(0, 4000);
   if (!text) throw new Error("The AI returned an empty reply. Try again.");
   await db.update(gbpReviews).set({ draft: text, draftedBy: "ai" }).where(eq(gbpReviews.name, review.name));

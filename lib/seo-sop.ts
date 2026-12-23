@@ -16,6 +16,7 @@ import {
 import { safeFetch } from "./safe-fetch";
 import { aiJson, brandContext } from "./ai";
 import { aiReady } from "./keyword-research";
+import { learnedContext } from "./ai-learning";
 import { livePositions, lookupVolumes } from "./keyword-data";
 import { addKeywords, setKeywordTarget, removeKeywords } from "./rank-tracker";
 import { proposeChange } from "./onpage/changes";
@@ -869,7 +870,7 @@ export async function proposeOnPage(c: Client, pageId: string) {
   if (!(await aiReady())) throw new Error("Set up AI in Settings → Connections to draft titles, or write them in Titles & descriptions.");
   const s = audit.snapshot, prof = c.businessProfile ?? {};
   const sys = "You rewrite a page's SEO title, meta description and H1 for an SEO agency. Rules: title 50–60 characters, primary keyword first, benefit or brand after a pipe; meta 140–160 characters = answer + offer + audience + reason to click; H1 contains the primary keyword. Offer first. Never invent facts, numbers, prices, reviews or certifications. Use only the client facts given. Never use words the client never sells.";
-  const user = `${brandContext(c)}\nNever sell / never say: ${[prof.antiOffer, prof.avoid].filter(Boolean).join("; ") || "(none)"}\nPage: ${p.url}\nPrimary keyword: ${p.primaryKeyword}\nIntent: ${p.intent}\nCurrent title: ${s.title}\nCurrent meta: ${s.meta}\nCurrent H1: ${s.h1}\nFirst line: ${s.firstLine}\nReturn {"title": "...", "meta": "...", "h1": "...", "why": "one line"}`;
+  const user = `${brandContext(c)}${await learnedContext(c.id, "website_copy")}\nNever sell / never say: ${[prof.antiOffer, prof.avoid].filter(Boolean).join("; ") || "(none)"}\nPage: ${p.url}\nPrimary keyword: ${p.primaryKeyword}\nIntent: ${p.intent}\nCurrent title: ${s.title}\nCurrent meta: ${s.meta}\nCurrent H1: ${s.h1}\nFirst line: ${s.firstLine}\nReturn {"title": "...", "meta": "...", "h1": "...", "why": "one line"}`;
   const r = await aiJson<{ title?: string; meta?: string; h1?: string; why?: string }>(sys, user, 700);
   const made: string[] = [];
   for (const [field, before, after] of [["title", s.title, r.title], ["meta", s.meta, r.meta], ["h1", s.h1, r.h1]] as const) {

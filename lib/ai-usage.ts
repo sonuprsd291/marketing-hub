@@ -1,6 +1,8 @@
 import "server-only";
-import { and, desc, eq, gte, sql } from "drizzle-orm";
-import { db, aiUsage } from "./db";
+import { createHash } from "node:crypto";
+import { and, desc, eq, gt, gte, lt, sql } from "drizzle-orm";
+import { db, aiUsage, aiCache } from "./db";
+import { cacheKeyText } from "./ai-learning-rules";
 import type { AiProvider } from "./service-config";
 import { costUsd, isBilled } from "./ai-usage-shared";
 import { effectivePrices } from "./ai-prices";
@@ -126,4 +128,20 @@ export async function providerBalance(p: AiProvider): Promise<Balance | null> {
   } catch { b = { label: "Balance unavailable", error: "The provider could not be reached." }; }
   balanceCache.set(p.id, { at: Date.now(), b });
   return b;
+}
+
+// ─── Saved answers: the same request within the cache window costs nothing ───
+/** sha256 of the normalised request; light-model and full answers are kept apart. */
+export const cacheKey = (system: string, user: string, maxTokens: number, light: boolean) => createHash("sha256").update(cacheKeyText(system, user, maxTokens, light)).digest("hex");
+export async function cacheGet(key: string): Promise<string | null> {
+  const hit = await db.select({ value: aiCache.value }).from(aiCache).where(and(eq(aiCache.key, key), gt(aiCache.expiresAt, new Date()))).limit(1).catch(() => []);
+  return hit[0]?.value ?? null;
+}
+export async function cachePut(key: string, value: string, feature: string, hours: number) {
+  const expiresAt = new Date(Date.now() + hours * 3600000);
+  await db.insert(aiCache).values({ key, value, feature, expiresAt }).onConflictDoUpdate({ target: aiCache.key, set: { value, expiresAt } }).catch(() => {});
+}
+/** Daily: drop expired saved answers. */
+export async function pruneAiCache() {
+  await db.delete(aiCache).where(lt(aiCache.expiresAt, new Date()));
 }

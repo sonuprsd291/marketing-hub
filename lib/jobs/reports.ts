@@ -6,7 +6,7 @@ import { totalsFor, derived, type Totals } from "../metrics";
 import { metaCampaignInsights } from "../integrations/meta";
 import { googleAdsCampaigns } from "./sync";
 import { aiComplete, brandContext } from "../ai";
-import { isConfigured, agencyName, getSetting, SETTING_KEYS } from "../settings";
+import { agencyName, getSetting, SETTING_KEYS } from "../settings";
 import { sendEmail, parseEmails } from "../email";
 import { changeLabel, money, num, pct } from "../format";
 import { renderReportHtml } from "../report-html";
@@ -24,6 +24,9 @@ import { workSentence, type AllWork } from "../report-work-rules";
 import { clientGroupOf, type ClientGroup } from "../client-group-query";
 import { alertForReport } from "../alert-notes";
 import { friendlyEmailError } from "../email-errors";
+import { aiFeatureOn } from "../ai-features";
+import { learnedContext } from "../ai-learning";
+import { toneSignals, toneBrief, clientFallback, teamFallback, type ToneSignals } from "../report-tone-rules";
 
 export type ChannelBlock = { cur: Totals; prev: Totals };
 export type CampaignLine = { name: string; spend: number; clicks: number; impressions: number; leads: number; revenue: number; purchases?: number; purchaseRevenue?: number };
@@ -248,27 +251,46 @@ export function kpiLines(d: ReportData): string[] {
   return lines;
 }
 
-async function writeSummary(c: Client, d: ReportData): Promise<string> {
-  const lines = reportLines(d);
-  if (!(await isConfigured.ai())) {
-    const plain = d.businesses?.length
-      ? d.businesses.map((b) => `**${b.name}**\n${kpiLines(b.data).map((l) => `- ${l.trim()}`).join("\n")}`).join("\n\n")
-      : lines.map((l) => `- ${l.trim()}`).join("\n");
-    return `### Performance summary\n${plain}\n\n### Next steps\n- We'll keep optimising the channels above and report back next ${d.type === "weekly" ? "week" : "month"}.`;
+/** Client-facing summary: leads with wins, mentions each big drop once as what we're improving, leaves small dips to the numbers table. */
+async function writeSummary(c: Client, d: ReportData, t: ToneSignals): Promise<string> {
+  const lines = reportLines(d), period = d.type === "weekly" ? "week" : "month";
+  if (!(await aiFeatureOn("report_summary"))) {
+    if (d.businesses?.length) return clientFallback(t, d.businesses.map((b) => `**${b.name}**: ${kpiLines(b.data).map((l) => l.trim()).join(" ")}`), period);
+    return clientFallback(t, lines, period);
   }
   const many = d.businesses?.length ? `The client ${d.client.name} owns ${d.businesses.length} businesses (${d.businesses.map((b) => b.name).join(", ")}); the data is listed per business. Name the business each point is about, and cover every business at least once.\n` : "";
   return aiComplete(
     `You are a senior performance-marketing strategist at an agency writing the ${d.type} report for a client.
-${many}Write for a busy business owner who is not a marketer: plain English, specific, honest. Avoid jargon and acronyms (say "cost per enquiry" not CPL, "click rate" not CTR, "return on ad spend" not ROAS) and explain what each number means for their business in one clause. Use ONLY the numbers given, exactly as given; never invent data.
-Rules: a channel marked NO DATA is reported as "no data available this period", never as zero results or poor performance. Never call a channel new, launched or a "start" unless the data says so. Never say we are analysing, reviewing or optimising something unless a listed figure shows it needs it. Take CTR only from the channel totals line, not from single-day checks. Do not recommend actions for channels without data except connecting or verifying tracking.
+${many}Write for a busy business owner who is not a marketer: plain English, specific, confident and positive. Lead with progress and wins. Avoid jargon and acronyms (say "cost per enquiry" not CPL, "click rate" not CTR, "return on ad spend" not ROAS) and explain what each number means for their business in one clause. Use ONLY the numbers given, exactly as given; never invent data, never round a drop to look smaller, never call a fall a rise.
+Tone plan (follow it exactly):
+${toneBrief(t)}
+Frame each item under "What we're improving" as: what we noticed, what we are doing about it, the result we expect. No alarm words (worrying, poor, failed, disappointing, decline in performance). Keep each to one bullet.
+Rules: a channel marked NO DATA is reported as "no data available this period", never as zero results or poor performance. Never call a channel new, launched or a "start" unless the data says so. Never say we are analysing, reviewing or optimising something unless a listed figure shows it needs it. Take CTR only from the channel totals line, not from single-day checks. Do not recommend actions for channels without data except connecting or verifying tracking. Single-day automated checks are internal: do not list them unless one is in the "mention" list above.
 A flagged check marked "EXPLAINED BY OUR TEAM" already has its real reason: state that reason plainly (e.g. "ads were paused on purpose"), do not list it as a problem, and do not suggest checking billing, approvals or tracking for it. Each flagged check belongs only to the business it is listed under; never say "all businesses" unless every business lists it.
 Format in Markdown with exactly these sections:
-### Summary (2-3 sentences: what happened overall)
-### Wins (2-4 bullets)
-### Watch-outs (1-3 bullets; say what we are doing about each)
-### Next ${d.type === "weekly" ? "week" : "month"} (3-5 concrete action bullets)
+### Summary (2-3 sentences: the progress made, upbeat and true)
+### Wins (2-5 bullets)
+### What we're improving (one bullet per item in the "mention" list; omit this section only when that list is "none")
+### Next ${period} (3-5 concrete action bullets)
 No preamble, no sign-off. Under 280 words.`,
-    `${brandContext(c)}\nReporting period: ${prettyRange(d.period)} (compared with ${prettyRange(d.previous)})\n\nData:\n${lines.join("\n")}`,
+    `${brandContext(c)}\nReporting period: ${prettyRange(d.period)} (compared with ${prettyRange(d.previous)})\n\nData:\n${lines.join("\n")}${await learnedContext(c.id, "report_summary")}`,
+    { maxTokens: 900 },
+  );
+}
+
+/** Team-only brief: the blunt version, never emailed, rendered into the client HTML or returned by MCP. */
+async function writeTeamSummary(c: Client, d: ReportData, t: ToneSignals): Promise<string> {
+  if (!(await aiFeatureOn("report_team_brief"))) return teamFallback(t);
+  return aiComplete(
+    `You are the account lead at a marketing agency writing an INTERNAL note for your own team about one client's ${d.type} results. The client never sees this. Be blunt and specific. Use ONLY the numbers given; never invent data.
+Format in Markdown with exactly these sections:
+### What went wrong (every metric that got worse, biggest first, with the number; "none" if nothing did)
+### Likely causes (only causes the data supports; say "unclear from the data" otherwise)
+### Wasted spend (ad money that bought little or nothing; "none" if not supported by the data)
+### Client risk (low / medium / high, and why in one line)
+### Fix before the next report (3-5 concrete actions, most important first)
+No preamble. Under 300 words.`,
+    `${brandContext(c, { compact: true })}\nReporting period: ${prettyRange(d.period)} (compared with ${prettyRange(d.previous)})\n\nWhat the client report mentions as "what we're improving": ${t.major.map((s) => s.label).join("; ") || "nothing"}\nWhat it leaves out of the text: ${t.minor.map((s) => s.label).join("; ") || "nothing"}\n\nData:\n${reportLines(d).join("\n")}`,
     { maxTokens: 900 },
   );
 }
@@ -291,16 +313,23 @@ export async function generateReport(clientId: string, type: "weekly" | "monthly
     const dup = await db.query.reports.findFirst({ where: and(eq(reports.clientId, c.id), eq(reports.type, type), eq(reports.periodStart, data.period.start), eq(reports.periodEnd, data.period.end), ne(reports.status, "failed")) });
     if (dup) return null;
   }
-  let summary: string;
+  const tone = toneSignals(data);
+  let summary: string, teamSummary: string;
   try {
-    summary = await writeSummary(c, data);
+    summary = await writeSummary(c, data, tone);
   } catch (e) {
-    summary = `### Performance summary\n${kpiLines(data).map((l) => `- ${l.trim()}`).join("\n")}`;
-    console.error("AI summary failed", e);
+    summary = clientFallback(tone, reportLines(data), type === "weekly" ? "week" : "month");
+    console.error("AI summary failed", e instanceof Error ? e.message : e);
+  }
+  try {
+    teamSummary = await writeTeamSummary(c, data, tone);
+  } catch (e) {
+    teamSummary = teamFallback(tone);
+    console.error("AI team summary failed", e instanceof Error ? e.message : e);
   }
   const [report] = await db
     .insert(reports)
-    .values({ clientId: c.id, type, periodStart: data.period.start, periodEnd: data.period.end, data, summary })
+    .values({ clientId: c.id, type, periodStart: data.period.start, periodEnd: data.period.end, data, summary, teamSummary })
     .returning();
   if (c.autoSendReports && reportRecipients(group.businesses).length) {
     await sendReport(report.id).catch(() => {});

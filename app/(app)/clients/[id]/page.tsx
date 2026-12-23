@@ -21,6 +21,7 @@ import { ClientHeader } from "@/components/client-header";
 import { MonthCycleCard } from "@/components/month-cycle-card";
 import { SetupNotice } from "@/components/setup-notice";
 import { LeadResults } from "@/components/lead-results";
+import { AiLessonsCard } from "@/components/ai-lessons-card";
 import { missingProfile, profileProgress } from "@/lib/business-profile";
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000);
@@ -29,7 +30,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
   const c = await getClientOr404((await params).id);
   const sp = await searchParams;
   const here = `/clients/${c.id}?${rangeQuery(sp)}`;
-  if (isEcommerce(c)) return <EcommerceDashboard client={c} sp={sp} workspace cycle={<MonthCycleCard client={c} here={here} />} />;
+  if (isEcommerce(c)) return <><EcommerceDashboard client={c} sp={sp} workspace cycle={<MonthCycleCard client={c} here={here} />} /><div className="mt-6 max-w-2xl"><AiLessonsCard clientId={c.id} /></div></>;
   const { current, previous } = selectedRange(sp);
   const chart = current;
 
@@ -218,6 +219,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
             <p className="text-sm text-gray-500">No reports yet.</p>
           )}
         </Card>
+        <AiLessonsCard clientId={c.id} />
         {offerSocial && <Card title="Social posts · selected dates" actions={<Link href={`/social?client=${c.id}`} className="link text-xs">Planner</Link>}>
           {upcoming.length ? (
             <ul className="space-y-2 text-sm">

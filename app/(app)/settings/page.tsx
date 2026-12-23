@@ -4,6 +4,8 @@ import {db,clients} from "@/lib/db";
 import { Select } from "@/components/select";
 import { autoPrice } from "@/lib/ai-prices";
 import { AiUsageCard } from "@/components/ai-usage-card";
+import { AI_FEATURES, featureOn } from "@/lib/ai-features-rules";
+import { getAiFeatureToggles } from "@/lib/ai-features";
 import {isEcommerce,reportingFor} from "@/lib/client-reporting";
 import {redirect} from "next/navigation";
 import {AccountSettings} from "@/components/account-settings";
@@ -38,7 +40,7 @@ import { headers as getHeaders } from "next/headers";
 import { revokeClaudeConnection, saveClaudeWriteMode } from "./claude/actions";
 import { checkMetaPermissions, missingPermissions, META_PERMISSIONS } from "@/lib/meta-permissions";
 import { saveYoutubeSettings } from "../social/idea-actions/actions";
-import { saveAiProvider, removeAiProvider, saveAiGlobal, testAiProvider, loadAiModels, testAiChain } from "./ai-actions";
+import { saveAiProvider, removeAiProvider, saveAiGlobal, testAiProvider, loadAiModels, testAiChain, saveAiFeatures } from "./ai-actions";
 import { saveEmailSettings, testEmailConnection, saveGoogleCredentials, saveMetaToken, disconnect, saveAgencySettings, sendTestEmail } from "../actions";
 
 import {OpportunityRules} from "@/components/opportunity-rules";
@@ -82,7 +84,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const claudeConns=tab==="connections"?(await activeConnections()).filter(c=>c.userId===user.userId||hasPermission(user.role,"manage_settings")):[];
   const metaPerms=tab==="connections"&&metaOn?await checkMetaPermissions().catch(()=>null):null;
   const metaMissing=metaPerms?missingPermissions(metaPerms):[];
-  const [config,ai,email]=await Promise.all([tab==="connections"?getGoogleConfig():null,tab==="ai"?getAiProviders():null,tab==="email"?getEmailConfig():null]);
+  const [config,ai,email,aiToggles]=await Promise.all([tab==="connections"?getGoogleConfig():null,tab==="ai"?getAiProviders():null,tab==="email"?getEmailConfig():null,tab==="ai"?getAiFeatureToggles():Promise.resolve({})]);
   const aiModels:Record<string,string[]>=ai?Object.fromEntries(await Promise.all(ai.providers.map(async p=>[p.id,await cachedModels(p.id)]))):{};
   const aiLast=ai?await lastUsedProvider():null;
   const aiAuto:Record<string,{in:number;out:number}|null>=ai?Object.fromEntries(await Promise.all(ai.providers.map(async p=>[p.id,await autoPrice(p).catch(()=>null)]))):{};
@@ -251,6 +253,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
               <div><label htmlFor={`key-${p.id}`} className="label">API key</label><PasswordInput id={`key-${p.id}`} name="apiKey" autoComplete="new-password" placeholder={p.apiKey?"Key saved — leave blank to keep":"Paste the API key"}/></div>
               <Field label="API base URL"><input name="baseUrl" type="url" defaultValue={p.baseUrl} className="input"/></Field>
               <Field label="Model" hint={aiModels[p.id]?.length?`${aiModels[p.id].length} models loaded. Click to search the list, or type a name and choose “Use”.`:"Press “Load models” to list what this key can use, or type the exact model name and choose “Use”."}><Select aria-label={`Model for ${p.label}`} name="model" required searchable allowCustom defaultValue={p.model}>{[...new Set([p.model,...(aiModels[p.id]??[])])].filter(Boolean).map(m=>{const c=p.preset==="anthropic"?claudePrice(m):null;return <option key={m} value={m}>{c?`${m} · $${c.in} in / $${c.out} out`:m}</option>;})}</Select></Field>
+              <Field label="Light model (optional)" hint="A cheaper model on the same key for small jobs: alert explanations, review replies and AI lessons. Blank = use the main model."><input name="lightModel" defaultValue={p.lightModel??""} placeholder={p.preset==="anthropic"?"e.g. claude-haiku-5-5":p.preset==="openai"?"e.g. gpt-4o-mini":"Leave blank"} maxLength={120} className="input"/></Field>
               <div className="grid gap-3 sm:grid-cols-3"><Field label="Cost"><Select name="tier" defaultValue={p.tier} className="input"><option value="free">Free (tried first)</option><option value="paid">Paid (fallback only)</option></Select></Field>
               <Field label="Priority" hint="Lower is tried first."><input type="number" name="priority" min={1} max={99} defaultValue={p.priority} className="input"/></Field>
               <label className="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" name="enabled" defaultChecked={p.enabled}/> Enabled</label></div>
@@ -274,6 +277,14 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
             </form></details>
           {ai.providers.some(providerReady)&&<form action={testAiChain} className="mt-4"><SubmitButton className="btn" pendingText="Testing…">Test the full fallback chain</SubmitButton><p className="mt-1 text-xs text-gray-500">Sends one small request the way the app does and shows which provider answered.</p></form>}
           <p className="mt-3 text-xs text-gray-500">API keys are encrypted and never shown again. A provider that fails is skipped for a minute. Free tiers are rate-limited, and a paid provider is charged per use, so check its balance. Models listed by “Load models” come from the provider itself.</p>
+        </Card>
+        <Card id="settings-ai-features" title="AI features">
+          <p className="mb-3 text-sm text-gray-600">These run on their own and use AI credit. Untick one to stop it. Features you start by clicking a button are always available once AI is connected.</p>
+          <form action={saveAiFeatures} className="space-y-3">
+            {AI_FEATURES.map(f=><label key={f.id} className="flex items-start gap-3 text-sm"><input type="checkbox" name="feature" value={f.id} defaultChecked={featureOn(aiToggles,f.id)} className="mt-1"/><span><span className="font-medium text-gray-900">{f.label}</span> <span className="text-xs text-gray-500">· {f.where}</span><span className="block text-gray-600">{f.unlocks}</span></span></label>)}
+            {!(ai.enabled&&ai.providers.some(providerReady))&&<p className="text-xs text-amber-700">No AI provider is active, so none of these run yet.</p>}
+            <SubmitButton className="btn" pendingText="Saving…">Save AI features</SubmitButton>
+          </form>
         </Card>
         <AiUsageCard providers={ai.providers} period={typeof sp.usage==="string"?sp.usage:undefined}/>
 

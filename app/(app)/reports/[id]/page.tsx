@@ -5,15 +5,22 @@ import { reportHtml, reportRecipients, type ReportData } from "@/lib/jobs/report
 import { isConfigured } from "@/lib/settings";
 import { prettyDate, prettyRange } from "@/lib/dates";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
+import { requireUser } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
+import { summaryHtml } from "@/lib/report-html";
 import { clientGroupOf } from "@/lib/client-group-query";
 import { PageHeader, Card, Badge, statusTone, Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
-import { saveReportSummary, sendReportNow, deleteReport } from "../../actions";
+import { saveReportSummary, saveTeamSummary, sendReportNow, deleteReport } from "../../actions";
 
 export default async function ReportPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
-  const selected = await findClient(await selectedClientId(await searchParams));
+  const sp = await searchParams;
+  // The team view (every drop, causes, risk) is for the agency only: viewers never see it.
+  const team = hasPermission((await requireUser()).role, "generate_reports");
+  const view = team && sp.view === "team" ? "team" : "client";
+  const selected = await findClient(await selectedClientId(sp));
   // A report of a multi-business client opens from any of its businesses' workspaces.
   const scope = selected ? (await clientGroupOf(selected)).businesses.map((b) => b.id) : null;
   const r = await db.query.reports.findFirst({ where: and(eq(reports.id, id), scope ? inArray(reports.clientId, scope) : undefined) });
@@ -24,7 +31,9 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   const name = d.client?.name || c.name;
   const html = await reportHtml(r, c);
   const to = reportRecipients(group.businesses);
-  const here = `/reports/${r.id}?client=${r.clientId}`;
+  const base = `/reports/${r.id}?client=${r.clientId}`;
+  const here = view === "team" ? `${base}&view=team` : base;
+  const tab = (v: "client" | "team", label: string) => <a href={v === "team" ? `${base}&view=team` : base} className={`rounded-md px-3 py-1.5 text-sm font-medium ${view === v ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-100"}`}>{label}</a>;
 
   return (
     <>
@@ -41,11 +50,19 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
           </>
         }
       />
-      <Flash sp={await searchParams} />
+      <Flash sp={sp} />
+      {team && <div className="mb-4 flex gap-1">{tab("client", "Client view")}{tab("team", "Team view")}</div>}
       <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
-        <Card title="Preview (exactly what the client receives)" padded={false}>
-          <iframe srcDoc={html} className="h-[1100px] w-full rounded-b-xl" title="Report preview" />
-        </Card>
+        {view === "team" ? (
+          <Card title="Team view (never sent to the client)">
+            <p className="mb-3 rounded bg-amber-50 px-2 py-1.5 text-xs text-amber-800">For your team only. This is not in the email, the PDF or the client preview.</p>
+            {r.teamSummary ? <div className="text-sm text-gray-800" dangerouslySetInnerHTML={{ __html: summaryHtml(r.teamSummary) }} /> : <p className="text-sm text-gray-500">No team brief for this report. Reports created from now on include one.</p>}
+          </Card>
+        ) : (
+          <Card title="Preview (exactly what the client receives)" padded={false}>
+            <iframe srcDoc={html} className="h-[1100px] w-full rounded-b-xl" title="Report preview" />
+          </Card>
+        )}
         <div className="space-y-6">
           <Card title="Send to client">
             {r.status === "sent" ? (
@@ -67,6 +84,16 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
               </form>
             )}
           </Card>
+          {view === "team" ? (
+          <Card title="Edit team brief">
+            <form action={saveTeamSummary} className="space-y-3">
+              <input type="hidden" name="id" value={r.id} />
+              <input type="hidden" name="returnTo" value={here} />
+              <textarea name="teamSummary" rows={20} defaultValue={r.teamSummary ?? ""} className="input font-mono text-xs" />
+              <SubmitButton className="btn w-full" pendingText="Saving…">Save team brief</SubmitButton>
+            </form>
+          </Card>
+          ) : (
           <Card title="Edit summary">
             <form action={saveReportSummary} className="space-y-3">
               <input type="hidden" name="id" value={r.id} />
@@ -76,6 +103,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
               <SubmitButton className="btn w-full" pendingText="Saving…">Save summary</SubmitButton>
             </form>
           </Card>
+          )}
         </div>
       </div>
     </>

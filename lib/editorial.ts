@@ -1,4 +1,5 @@
 import 'server-only';
+import {learnedContext} from './ai-learning';
 import {targetsFirst,targetLevel} from './target-keywords-math';
 import {contentMatches} from './content-overlap';
 import {publishedInventory} from './published-content';
@@ -72,7 +73,7 @@ export async function generateEditorial(id:string,clientId:string){
  const candidates=rankLinkCandidates([...sitemapUrls,...inventory.articles.map(a=>a.url)],c.website??'',[entry.title,...entry.keywords,entry.brief??''],30);
  evidence.urls=internalUrls([...candidates,...evidence.urls],c.website??'');
  const linkChoices=evidence.urls.map(url=>({url,about:tokens(decodeURIComponent(new URL(url).pathname)).join(' ')||'home'}));
- const input={business:brandContext(c),businessType:c.businessType,title:entry.title,primaryKeyword:entry.keywords[0]??null,keywords:entry.keywords,brief:entry.brief,internalLinkChoices:linkChoices,evidence:entry.data.evidence};
+ const input={business:brandContext(c)+(await learnedContext(c.id,"article")),businessType:c.businessType,title:entry.title,primaryKeyword:entry.keywords[0]??null,keywords:entry.keywords,brief:entry.brief,internalLinkChoices:linkChoices,evidence:entry.data.evidence};
  const began=Date.now();
  let result=articleDraft.parse(await aiJson(ARTICLE_PROMPT,JSON.stringify(input),7000,{timeoutMs:240000,jsonSchema:z.toJSONSchema(articleOutput)}));
  let quality=articleQuality(result.article),revised=false;
