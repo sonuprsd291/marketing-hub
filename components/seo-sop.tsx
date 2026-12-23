@@ -30,6 +30,8 @@ import { SEO_PAGE } from "@/lib/seo-pages";
 import { SHEET_SORTS, nextSort, parseSort, sortParam, sortSheet, type SheetSort, type SheetSortKey } from "@/lib/seo-sheet-rules";
 import { MoreMenu } from "@/components/seo-flow";
 import { SheetForm, TickAll } from "@/components/sheet-form";
+import { PageListNote, PageListProvider, PageSelect } from "@/components/page-select";
+import { pageList } from "@/lib/page-list";
 import * as A from "@/app/(app)/seo/sop-actions/actions";
 
 type Sp = Record<string, string | string[] | undefined>;
@@ -149,7 +151,7 @@ function ServiceFields({ s }: { s?: { kind: string; name: string; segments: stri
   return <div className="grid gap-3 md:grid-cols-3">
     <label className="block"><span className="label">Service or product line</span><input name="name" required className={input} defaultValue={s?.name} placeholder="A short name buyers would type" /></label>
     <label className="block"><span className="label">Type (decides the seeds)</span><select name="kind" className={input} defaultValue={s?.kind ?? "auto"}>{opts(SERVICE_KIND_LABEL)}</select></label>
-    <label className="block"><span className="label">Main page (pillar URL)</span><input name="pillarUrl" type="url" className={input} defaultValue={s?.pillarUrl ?? ""} placeholder="https://…" /></label>
+    <div><label className="block"><span className="label">Main page (pillar)</span><PageSelect name="pillarUrl" value={s?.pillarUrl} empty="No main page yet" label="Main page" className={input} /></label><PageListNote /></div>
     {area("segments", "Who buys it, one per line", "cafes\nhotels\noffices", s?.segments)}
     {area("problems", "Problems it solves (for briefs, not keywords)", "leaking cups\nlate deliveries", s?.problems)}
     {area("alternatives", "Alternatives buyers compare, one per line", "plastic cups\nglass cups", s?.alternatives)}
@@ -166,7 +168,8 @@ export async function SopServices({ searchParams }: { searchParams: SP }) {
   const runs = await listRuns(c.id), kept = blockedByRule(c, w), skipSource = s1(sp.source), skipReason = s1(sp.reason) in SKIP_LABEL ? s1(sp.reason) : "", skipOpen = s1(sp.skipped) === "1", at = Math.max(1, Number(s1(sp.p)) || 1);
   const skipped = skipOpen ? await skippedKeywords(c.id, { source: skipSource || undefined, reason: skipReason || undefined }) : [], nSkipped = (r: { reasons: object }) => Object.values(r.reasons).reduce((n: number, x) => n + Number(x), 0);
   const skipHref = (x: Record<string, string>) => `/seo/services${q(c, { skipped: "1", ...x })}#skipped`, now = { ...(skipSource ? { source: skipSource } : {}), ...(skipReason ? { reason: skipReason } : {}) };
-  return <>
+  const list = await pageList(c.id);
+  return <PageListProvider key={c.id} clientId={c.id} list={list}>
     <StepHeader c={c} states={states} k="research" back={back} extra="Seeds go to Google Keyword Planner, which finds the keywords. Search Console, Google autocomplete and the business profile add to them. All free." />
     <Flash sp={sp} />
     <Card title="Services and segments" actions={<form action={A.servicesFromProfile}><Hidden c={c} back={back} /><SubmitButton className="btn btn-sm" pendingText="Adding…">Add from business profile</SubmitButton></form>}>
@@ -255,7 +258,7 @@ export async function SopServices({ searchParams }: { searchParams: SP }) {
       <p className="text-sm text-slate-600">Volume comes from Google Ads Keyword Planner (free with an Ads account) or a Keyword Planner file uploaded in <Link href={`/seo/search-data?client=${c.id}`} className="link">Search terms</Link>. Impressions, clicks, position and top page come from Search Console. DataForSEO stays off unless an owner turns it on in Settings.</p>
       <p className="mt-2 text-sm"><strong>{num(w.keywords.filter((k) => k.volumeKnown || k.impressions > 0).length)}</strong> of {num(w.keywords.length)} keywords have data. <Link href={`/seo/sheet?client=${c.id}`} className="link">Open the sheet →</Link></p>
     </Card>
-  </>;
+  </PageListProvider>;
 }
 
 // ─── Step 2: the keyword sheet ────────────────────────
@@ -371,9 +374,9 @@ export async function SopReview({ searchParams }: { searchParams: SP }) {
   // Frozen pages go to the end: nothing to do there until their result can be read.
   const frozen = frozenOf(w), rows = [...ordered.filter((p) => !frozen(p)), ...ordered.filter((p) => frozen(p))];
   const merging = ordered.filter((p) => p.action === "merge" && p.mergeInto && p.url);
-  const [risks, site] = await Promise.all([redirectRisks(c.id, merging.map((p) => p.url!)), ordered.some((p) => !p.url) ? siteIndex(c) : null]);
+  const [list, risks, site] = await Promise.all([pageList(c.id), redirectRisks(c.id, merging.map((p) => p.url!)), ordered.some((p) => !p.url) ? siteIndex(c) : null]);
   const already = (p: SeoPage) => (!p.url && site && p.primaryKeyword ? matchExistingPage(p.primaryKeyword, p.intent as SopIntent, site) : null);
-  return <>
+  return <PageListProvider key={c.id} clientId={c.id} list={list}>
     <StepHeader c={c} states={states} k="map" back={back} extra="One primary keyword per page, grouped by what the buyer wants. Existing pages first; new pages only for real gaps."
       actions={<><form action={A.buildMap}><Hidden c={c} back={back} /><SubmitButton className="btn-primary btn-sm" pendingText="Mapping…">{w.pages.length ? "Update the map" : "Build the map"}</SubmitButton></form>
         <form action={A.syncRanks}><Hidden c={c} back={back} /><SubmitButton className="btn btn-sm" pendingText="Syncing…">Track mapped keywords</SubmitButton></form>
@@ -426,22 +429,22 @@ export async function SopReview({ searchParams }: { searchParams: SP }) {
     <Releases c={c} w={w} back={back} />
     <details className="mt-5 rounded-xl border border-slate-200 bg-white p-4"><summary className="cursor-pointer text-sm font-semibold">+ Add a page row by hand</summary>
       <form action={A.addPage} className="mt-3 grid gap-2 md:grid-cols-3"><Hidden c={c} back={back} />
-        <input name="primaryKeyword" required placeholder="Primary keyword" className={input} /><input name="url" type="url" placeholder="URL (empty = new page)" className={input} /><input name="pillar" placeholder="Pillar" className={input} />
+        <input name="primaryKeyword" required placeholder="Primary keyword" className={input} /><PageSelect name="url" empty="New page (no address yet)" label="Page address" className={input} /><input name="pillar" placeholder="Pillar" className={input} />
         <select name="pageType" className={input} defaultValue="service">{opts(PAGE_TYPE_LABEL)}</select><select name="intent" className={input} defaultValue="commercial">{opts(SOP_INTENT_LABEL)}</select>
         <SubmitButton className="btn-primary btn-sm">Add page</SubmitButton></form></details>
-  </>;
+  </PageListProvider>;
 }
 /** Edits one page of the review, in its own full-width row under the page (shown by .kw-edit in globals.css). */
 function EditPageForm({ c, back, p }: { c: Client; back: string; p: SeoPage }) {
   const field = (label: string, el: React.ReactNode, cls = "") => <label className={`block ${cls}`}><span className="label">{label}</span>{el}</label>;
   return <form action={A.savePage} className="kw-edit-form"><Hidden c={c} back={back} hash={`p-${p.id}`} /><input type="hidden" name="id" value={p.id} />
-    {field("Page address (empty = new page)", <input name="url" type="url" defaultValue={p.url ?? ""} placeholder="https://…" className={input} />, "is-wide")}
+    <div className="is-wide">{field("Page address", <PageSelect name="url" value={p.url} empty="New page (no address yet)" label="Page address" className={input} />)}<PageListNote /></div>
     {field("Primary keyword", <input name="primaryKeyword" defaultValue={p.primaryKeyword ?? ""} className={input} />)}
     {field("Pillar", <input name="pillar" defaultValue={p.pillar ?? ""} className={input} />)}
     {field("Page type", <select name="pageType" defaultValue={p.pageType} className={input}>{opts(PAGE_TYPE_LABEL)}</select>)}
     {field("Action", <select name="action" defaultValue={p.action} className={input} title={ACTION_HELP[p.action as PageAction]}>{opts(ACTION_LABEL)}</select>)}
     {field("Status", <select name="status" defaultValue={p.status} className={input}>{opts(PAGE_STATUS_LABEL)}</select>)}
-    {field("Merge into (page address, only for Merge)", <input name="mergeInto" defaultValue={p.mergeInto ?? ""} placeholder="https://…" className={input} />)}
+    {field("Merge into (only for Merge)", <PageSelect name="mergeInto" value={p.mergeInto} empty="No page" label="Merge into" className={input} />)}
     {field("Note (why this action)", <textarea name="note" rows={2} defaultValue={p.note ?? ""} className={input} />, "is-wide")}
     <label className="is-wide flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" name="acceptRisk" value="1" />Merge even if rankings are lost</label>
     <div className="is-wide flex gap-2"><SubmitButton className="btn-primary btn-sm">Save</SubmitButton><SubmitButton className="btn btn-sm" formAction={A.deletePage} confirm="Remove this page row? Its keywords become unmapped.">Remove</SubmitButton></div>

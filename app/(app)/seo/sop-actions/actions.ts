@@ -7,6 +7,9 @@ import { after } from "next/server";
 import { db, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { MAX_OWN_SEEDS } from "@/lib/seo-seed-rules";
+import { pageAddress, type PageList } from "@/lib/page-address";
+import { pageList } from "@/lib/page-list";
+import { syncSitemapPages } from "@/lib/index-coverage";
 import * as sop from "@/lib/seo-sop";
 import { checkKeywordFit, suggestSeeds as aiSeeds } from "@/lib/seo-keyword-ai";
 import { aiReady } from "@/lib/keyword-research";
@@ -66,11 +69,11 @@ export async function tickItem(fd: FormData) {
 }
 
 // ─── Step 1 ─────────────────────────────────────────────
-const serviceForm = (fd: FormData): sop.ServiceForm => ({ kind: f(fd, "kind"), name: f(fd, "name"), segments: f(fd, "segments"), problems: f(fd, "problems"), alternatives: f(fd, "alternatives"), areas: f(fd, "areas"), pillarUrl: f(fd, "pillarUrl") });
+const serviceForm = (fd: FormData, website: string | null): sop.ServiceForm => ({ kind: f(fd, "kind"), name: f(fd, "name"), segments: f(fd, "segments"), problems: f(fd, "problems"), alternatives: f(fd, "alternatives"), areas: f(fd, "areas"), pillarUrl: pageAddress(f(fd, "pillarUrl"), website) ?? "" });
 export async function saveService(fd: FormData) {
   await run(fd, async (c) => {
     const id = f(fd, "id");
-    const saved = await sop.saveService(c.id, serviceForm(fd), z.uuid().safeParse(id).success ? id : null);
+    const saved = await sop.saveService(c.id, serviceForm(fd, c.website), z.uuid().safeParse(id).success ? id : null);
     const odd = notSeedable((await sop.listServices(c.id)).find((s) => s.id === saved)!);
     if (odd.length) return `Service saved. No seeds will be written for ${quoted(odd)}: put one short name per line.`;
     return id ? "Service saved." : "Service added. Next: find keywords in Keyword Planner.";
@@ -195,14 +198,23 @@ export async function buildMap(fd: FormData) {
 export async function savePage(fd: FormData) {
   await run(fd, async (c) => {
     const id = z.uuid().parse(f(fd, "id"));
-    const url = f(fd, "url");
     await sop.updatePage(c.id, id, {
-      url: url ? new URL(url).toString() : null, note: f(fd, "note").slice(0, 600) || null, pillar: f(fd, "pillar").slice(0, 120) || null,
+      url: pageAddress(f(fd, "url"), c.website), note: f(fd, "note").slice(0, 600) || null, pillar: f(fd, "pillar").slice(0, 120) || null,
       action: oneOf<PageAction>(ACTION_LABEL, f(fd, "action")) ?? undefined, status: oneOf<PageStatus>(PAGE_STATUS_LABEL, f(fd, "status")) ?? undefined,
-      pageType: oneOf<PageType>(PAGE_TYPE_LABEL, f(fd, "pageType")) ?? undefined, primaryKeyword: f(fd, "primaryKeyword") || undefined, mergeInto: f(fd, "mergeInto") || null,
+      pageType: oneOf<PageType>(PAGE_TYPE_LABEL, f(fd, "pageType")) ?? undefined, primaryKeyword: f(fd, "primaryKeyword") || undefined, mergeInto: pageAddress(f(fd, "mergeInto"), c.website),
     }, f(fd, "acceptRisk") === "1");
     return "Page saved.";
   });
+}
+/** Reads the client's sitemap again for the page dropdowns. No redirect, so nothing typed in an open form is lost. */
+export async function rereadSitemap(clientId: string): Promise<PageList | { error: string }> {
+  await requirePermission("edit_content");
+  try {
+    const c = await db.query.clients.findFirst({ where: eq(clients.id, z.uuid().parse(clientId)) });
+    if (!c) throw new Error("Client not found.");
+    if (!(await syncSitemapPages(c))) throw new Error("The sitemap couldn't be read or lists no pages. The last list is kept.");
+    return await pageList(c.id);
+  } catch (e) { return { error: errText(e) }; }
 }
 /** A “new page” row that already exists on the site. */
 export async function adoptExisting(fd: FormData) {
@@ -222,7 +234,7 @@ export async function addPage(fd: FormData) {
   await run(fd, async (c) => {
     const kw = f(fd, "primaryKeyword");
     if (!kw) throw new Error("Give the page its primary keyword.");
-    await sop.addPage(c.id, { url: f(fd, "url") || null, title: f(fd, "title") || null, primaryKeyword: kw, pageType: oneOf<PageType>(PAGE_TYPE_LABEL, f(fd, "pageType")) ?? "service", intent: oneOf<SopIntent>(SOP_INTENT_LABEL, f(fd, "intent")) ?? "commercial", pillar: f(fd, "pillar") || null });
+    await sop.addPage(c.id, { url: pageAddress(f(fd, "url"), c.website), title: f(fd, "title") || null, primaryKeyword: kw, pageType: oneOf<PageType>(PAGE_TYPE_LABEL, f(fd, "pageType")) ?? "service", intent: oneOf<SopIntent>(SOP_INTENT_LABEL, f(fd, "intent")) ?? "commercial", pillar: f(fd, "pillar") || null });
     return "Page added to the Keyword Review.";
   });
 }
