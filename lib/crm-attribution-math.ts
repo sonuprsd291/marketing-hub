@@ -19,7 +19,7 @@ export type FeedLead = {
   id: string; createdAt: string; stageChangedAt: string | null; source: string | null; formName: string | null;
   stage: { name: string; type: "open" | "won" | "lost" }; value: number;
   utm: { source: string | null; medium: string | null; campaign: string | null; content: string | null; term: string | null; id?: string | null };
-  ad: { group: string | null; name: string | null; id?: string | null; headline?: string | null };
+  ad: { group: string | null; groupId?: string | null; name: string | null; id?: string | null; headline?: string | null };
   clicks: { google: boolean; meta: boolean; microsoft: boolean; tiktok?: boolean; whatsappAd: boolean };
   landingPath: string | null; referrerHost?: string | null; invoiced: number; paid: number;
 };

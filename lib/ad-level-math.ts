@@ -1,4 +1,5 @@
 /** Meta results by ad set, ad and creative. Pure: no server imports, so it can be unit-tested. */
+import { MIN_QUALIFIED } from "./lead-quality-math";
 
 export type AdMetrics = {
   spend: number; impressions: number;
@@ -10,8 +11,10 @@ export type AdMetrics = {
   videoPlays: number; videoImpressions: number; thruplays: number; p50: number; p100: number; watchSeconds: number;
   leads: number; formLeads: number; siteLeads: number;
   carts: number; cartValue: number; checkouts: number; checkoutValue: number; purchases: number; revenue: number;
+  /** From the CRM, not Meta: leads this row brought, by the day they came in. All 0 without a CRM. */
+  crmLeads: number; qualified: number; won: number; wonValue: number;
 };
-const SUMS = ["spend", "impressions", "clicks", "outbound", "lpv", "videoPlays", "videoImpressions", "thruplays", "p50", "p100", "watchSeconds", "leads", "formLeads", "siteLeads", "carts", "cartValue", "checkouts", "checkoutValue", "purchases", "revenue"] as const;
+const SUMS = ["spend", "impressions", "clicks", "outbound", "lpv", "videoPlays", "videoImpressions", "thruplays", "p50", "p100", "watchSeconds", "leads", "formLeads", "siteLeads", "carts", "cartValue", "checkouts", "checkoutValue", "purchases", "revenue", "crmLeads", "qualified", "won", "wonValue"] as const;
 export type LevelRow = AdMetrics & { id: string; name: string; status: string | null; campaignId: string; campaign: string; adsetId: string; adset: string };
 /** Meta's own comparison with ads competing for the same audience. */
 export type Ranking = "above" | "average" | "below" | null;
@@ -34,6 +37,7 @@ export function withVideoImpressions<T extends AdMetrics>(rows: T[], ads: LevelR
 
 /**
  * Judges each row against its own campaign's cost per result, because campaigns have different goals.
+ * With enough qualified leads in the CRM, a lead campaign is judged by cost per qualified lead, so cheap leads that never qualify don't win.
  * No verdict when the campaign has too few results to compare with, or the row is the only one in it.
  */
 export function judgeRows(rows: LevelRow[], ecommerce: boolean): Map<string, Verdict | null> {
@@ -41,11 +45,13 @@ export function judgeRows(rows: LevelRow[], ecommerce: boolean): Map<string, Ver
   for (const r of rows) groups.set(r.campaignId, [...(groups.get(r.campaignId) ?? []), r]);
   const out = new Map<string, Verdict | null>();
   for (const list of groups.values()) {
-    const spend = list.reduce((n, r) => n + r.spend, 0), results = list.reduce((n, r) => n + resultsOf(r, ecommerce), 0);
+    const sum = (f: (r: LevelRow) => number) => list.reduce((n, r) => n + f(r), 0), byQuality = !ecommerce && sum((r) => r.qualified) >= MIN_QUALIFIED && sum((r) => r.crmLeads) >= sum((r) => r.leads) / 2;
+    const count = (r: LevelRow) => (byQuality ? r.qualified : resultsOf(r, ecommerce)), spend = sum((r) => r.spend), results = sum(count);
     const usual = results ? spend / results : 0;
     for (const r of list) {
       if (list.length < 2 || results < AD_RULES.minResults) { out.set(r.id, null); continue; }
-      const n = resultsOf(r, ecommerce);
+      const n = count(r);
+      if (byQuality && !n && r.leads > 0 && r.crmLeads < 20) { out.set(r.id, r.crmLeads ? "early" : null); continue; } // New leads need time to qualify; unmatched ones say nothing.
       if (!n) { out.set(r.id, r.spend >= usual * AD_RULES.noResults ? "no_results" : "early"); continue; }
       if (n < AD_RULES.minResults && r.spend < usual * AD_RULES.minResults) { out.set(r.id, "early"); continue; }
       const ratio = r.spend / n / usual;

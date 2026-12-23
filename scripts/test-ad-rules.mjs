@@ -69,7 +69,7 @@ test("month pace needs a budget", () => {
 });
 test("a simulation counts only what happened after the rule acted", () => {
   const h = hist(days("1", 20, { spend: 100 })), sim = simulate(spec([[cond("spend", "gte", 300), cond("leads", "eq", 0)]]), h, 30, g);
-  assert.equal(sim.events.length, 1, "a paused ad is caught once"); assert.equal(sim.events[0].date, addDays(END, -17)); assert.deepEqual(sim.after, { spend: 1700, results: 0, revenue: 0, other: 0 });
+  assert.equal(sim.events.length, 1, "a paused ad is caught once"); assert.equal(sim.events[0].date, addDays(END, -17)); assert.deepEqual(sim.after, { spend: 1700, results: 0, revenue: 0, other: 0, crm: 0, qualified: 0 });
   assert.equal(sim.all.spend, 2000); assert.equal(sim.now, 1);
   assert.match(saySimulation(spec([[cond("spend", "gte", 300)]]), sim, g, say), /paused 1 ad\. After that, it spent ₹1,700 and brought 0 leads\./);
   const alert = simulate(spec([[cond("spend", "gte", 300)]], { type: "alert" }, { cooldown: 5 }), h, 30, g);
