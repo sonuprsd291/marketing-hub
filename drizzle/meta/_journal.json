@@ -407,6 +407,13 @@
       "when": 1798013630208,
       "tag": "0057_loud_multiple_man",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1798015052848,
+      "tag": "0058_wealthy_norrin_radd",
+      "breakpoints": true
     }
   ]
 }
