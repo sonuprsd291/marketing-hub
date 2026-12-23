@@ -119,6 +119,9 @@ export async function runJob(name: JobName) {
           failures.push(...r.errors.slice(0, 3).map((e) => `alert explainer: ${e}`));
           if (r.explained) explained = `, ${r.explained} alert${r.explained === 1 ? "" : "s"} explained`;
         }).catch((e) => failures.push(`alert explainer: ${e instanceof Error ? e.message : e}`));
+        // Meta ad rules: note what they catch and draft what they ask for. Nothing changes in an ad account until a person approves it.
+        let ruleMsg = "";
+        await import("../ad-rules").then((m) => m.runAllAdRules(list)).then((r) => { failures.push(...r.errors); if (r.caught) ruleMsg = `, ad rules caught ${r.caught}`; }).catch((e) => failures.push(`ad rules: ${e instanceof Error ? e.message : e}`));
         await measurePaidOutcomes().catch((e) => failures.push(`paid outcomes: ${e instanceof Error ? e.message : e}`));
         await cleanupMedia().catch(() => {});
         await import("../ai-usage").then((m) => m.pruneAiCache()).catch(() => {});
@@ -134,7 +137,7 @@ export async function runJob(name: JobName) {
         await emailAlertDigest(newAlerts).catch((e) => failures.push(`alert email: ${e.message}`));
         return {
           status: failures.length ? "partial" : "success",
-          message: `${list.length} clients synced, ${newAlerts.length} new alerts${explained}${sites}${failures.length ? `. Errors: ${failures.join("; ")}` : ""}`,
+          message: `${list.length} clients synced, ${newAlerts.length} new alerts${explained}${ruleMsg}${sites}${failures.length ? `. Errors: ${failures.join("; ")}` : ""}`,
         };
       });
     case "publish":
