@@ -75,6 +75,7 @@ For an OAuth consent screen in Testing, add the agency email as a test user. Tes
 1. Meta Business Settings → Users → **System users** → Add (Admin).
 2. Assign assets: each client's ad account, Facebook Page and Instagram account.
 3. Generate token (your Meta app) with: `ads_read, pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic, instagram_content_publish, business_management`.
+   For creator search from Claude, also add `instagram_creator_marketplace_discovery, pages_manage_metadata`. Meta returns test creators until the app passes review for advanced access, and each brand must be eligible for Instagram's creator marketplace and have accepted its terms.
 4. In the app: **Settings → paste token → Save & test**. Settings then lists every ad account, Page and Instagram ID you can copy into clients.
 
 **AI** — in **Settings → AI**, enter the API key, OpenAI-compatible API base URL and model, then save. The connection test makes a small request using those saved values. Environment variables `AI_API_KEY`, `AI_MODEL` and `AI_BASE_URL` remain supported as defaults.
