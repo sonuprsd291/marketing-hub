@@ -25,6 +25,7 @@ import {
   index,
   check,
   primaryKey,
+  numeric,
 } from "drizzle-orm/pg-core";
 
 export type Thresholds = {
@@ -1538,3 +1539,53 @@ export const seoWorkflow = pgTable("seo_workflow", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 export type SeoWorkflow = typeof seoWorkflow.$inferSelect;
+
+// ─── Creator collaborations (Instagram creators: public username and deal only, no phone, email or address) ───
+export const creatorCollabs = pgTable("creator_collabs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  /** Instagram username, lower case, without @. */
+  username: text("username").notNull(),
+  /** The month the collaboration is planned for, YYYY-MM. */
+  month: text("month").notNull(),
+  stage: text("stage").$type<import("../creator-collab-rules").CollabStage>().notNull().default("shortlisted"),
+  followers: integer("followers"),
+  /** Why this creator fits. */
+  reason: text("reason"),
+  product: text("product"),
+  deliverables: text("deliverables"),
+  brief: text("brief"),
+  /** Agreed fee in the client's currency. 0 = products only; null = not agreed yet. */
+  fee: numeric("fee", { mode: "number" }),
+  paid: boolean("paid").notNull().default(false),
+  /** Day the reel should go live. */
+  reelDate: date("reel_date", { mode: "string" }),
+  draftUrl: text("draft_url"),
+  postUrl: text("post_url"),
+  adPermission: text("ad_permission").$type<import("../creator-collab-rules").AdPermission>().notNull().default("none"),
+  /** Meta ad made from the reel. */
+  adId: text("ad_id"),
+  note: text("note"),
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("creator_collabs_once").on(t.clientId, t.username, t.month), index("creator_collabs_month").on(t.month)]);
+export type CreatorCollab = typeof creatorCollabs.$inferSelect;
+
+/** Messages to creators. A draft goes out only after a person approves it. */
+export const creatorMessages = pgTable("creator_messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  collabId: uuid("collab_id").notNull().references(() => creatorCollabs.id, { onDelete: "cascade" }),
+  text: text("text").notNull(),
+  status: text("status").$type<import("../creator-collab-rules").MessageStatus>().notNull().default("draft"),
+  /** meta = sent by the Hub; hand = a person sent it and marked it. */
+  sentVia: text("sent_via"),
+  error: text("error"),
+  createdBy: text("created_by"),
+  decidedBy: text("decided_by"),
+  /** When a person last approved, dropped or marked it. */
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+  sentAt: timestamp("sent_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("creator_messages_collab").on(t.collabId), index("creator_messages_status").on(t.status)]);
+export type CreatorMessage = typeof creatorMessages.$inferSelect;

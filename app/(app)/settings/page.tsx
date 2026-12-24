@@ -1,3 +1,5 @@
+import { CreatorLoginCard } from "@/components/creator-login-card";
+import { creatorLogin } from "@/lib/creator-login";
 import { claudePrice } from "@/lib/ai-anthropic-shared";
 import { isBilled } from "@/lib/ai-usage-shared";
 import {db,clients} from "@/lib/db";
@@ -74,6 +76,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   }
   const [google,meta,s]=await Promise.all([tab==="connections"?getIntegration("google"):null,tab==="connections"?getIntegration("meta"):null,tab==="general"?getSettings():{} as Record<string,string>]);
   const googleOn=Boolean(google?.refreshToken),googleMissing=googleOn?missingGoogleScopes(storedGranted(google?.data)):[],googleChecked=googleOn&&storedGranted(google?.data)!==null,metaOn=Boolean(meta?.accessToken||process.env.META_ACCESS_TOKEN);
+  const creators=tab==="connections"?await creatorLogin():null;
   const bingOn=tab==="connections"?Boolean(await getBingKey()):false;
   const ytOn=tab==="connections"?Boolean(await getYoutubeKey()):false;
   const kw=tab==="connections"?await getKeywordDataConfig():null, dfsOn=Boolean(kw&&dataforseoReady(kw)), dfsSaved=Boolean(kw&&dataforseoSaved(kw)), kwSpent=dfsOn?await spentThisMonth().catch(()=>null):null;
@@ -94,6 +97,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
 {tab==="connections"&&config&&<nav aria-label="Connections overview" className="conn-overview">{([
   ["#settings-google","Google","Search Console · GA4 · Ads · Business Profile · Merchant",googleOn?(googleMissing.length?"warn":"on"):"off",googleOn?(googleMissing.length?`${googleMissing.length} permission${googleMissing.length===1?"":"s"} missing`:"Connected"):"Not connected"],
   ["#settings-meta","Meta","Ads · Pages · Instagram",metaOn?(metaMissing.length?"warn":"on"):"off",metaOn?(metaMissing.length?`${metaMissing.length} permission${metaMissing.length===1?"":"s"} missing`:"Connected"):"Not connected"],
+  ["#settings-creators","Creator login","Creator search · Messages",creators?.state==="ok"?"on":creators?.state==="none"?"idle":"warn",creators?.state==="ok"?"Connected":creators?.state==="ended"?"Ended":creators?.state==="ending"?"Ends soon":"Optional"],
   ["#settings-bing","Bing","Webmaster Tools",bingOn?"on":"idle",bingOn?"Connected":"Optional"],
   ["#settings-keyword-data","Keyword data","Search volume · Live rankings",dfsOn||kw?.plannerCustomerId?"on":"idle",dfsOn?"Connected":kw?.plannerCustomerId?"Volumes on":"Optional"],
   ["#settings-youtube","YouTube","Social trends",ytOn?"on":"idle",ytOn?"Connected":"Optional"],
@@ -102,7 +106,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   ["#ads-write","Ads write","Apply approved ad changes","idle","Setup"],
   ["#accounts","Accounts","Properties, ad accounts & Pages","idle",googleOn||metaOn?"View":"None yet"],
 ] as const).map(([href,name,sub,state,label])=><a key={href} href={href} className="conn-tile"><span className={`conn-dot ${state==="on"?"is-on":state==="warn"?"is-warn":state==="off"?"is-off":""}`}/><span className="min-w-0 flex-1"><span className="flex items-center justify-between gap-2"><b>{name}</b><span className={`conn-tile-state ${state}`}>{label}</span></span><span className="block truncate text-xs text-slate-500">{sub}</span></span></a>)}</nav>}
-{tab==="connections"&&config&&<SectionSwitch ids={["settings-google","settings-meta","settings-bing","settings-keyword-data","settings-youtube","linkedin","settings-claude","ads-write","accounts"]}/>}
+{tab==="connections"&&config&&<SectionSwitch ids={["settings-google","settings-meta","settings-creators","settings-bing","settings-keyword-data","settings-youtube","linkedin","settings-claude","ads-write","accounts"]}/>}
 {tab==="connections"&&config&&<div className="grid gap-6 xl:grid-cols-2">        <Card id="settings-google" title="Google" actions={googleOn ? (googleMissing.length ? <Badge tone="amber">{googleMissing.length} permission{googleMissing.length===1?"":"s"} missing</Badge> : <Badge tone="green">Connected</Badge>) : <Badge tone="amber">Not connected</Badge>}>
           <div className="space-y-4 text-sm">
             <p className="text-gray-600">Search Console, Analytics (GA4), Google Ads, Business Profile and Merchant Center for all clients, through one agency Google account.{googleOn && !googleChecked && " Connected before December 2026? Reconnect once so the Hub can check every permission and allow Business Profile and Merchant Center."}</p>
@@ -169,6 +173,8 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
             {meta?.accessToken && <form action={disconnect}><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/><input type="hidden" name="provider" value="meta" /><SubmitButton className="btn btn-sm" confirm="Disconnect Meta? Ads, Pages and Instagram stop syncing for all clients.">Disconnect</SubmitButton></form>}
           </div>
         </Card>
+
+        {creators&&<CreatorLoginCard login={creators}/>}
 
 </div>}
 

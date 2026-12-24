@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { INBOX_SECTIONS, sectionOffered } from "../lib/inbox-sections.ts";
 
 test("Approvals holds only things that go live", () => {
-  assert.deepEqual(INBOX_SECTIONS.map((s) => s.tab), ["website", "paid-changes", "reports", "reviews", "social"]);
+  assert.deepEqual(INBOX_SECTIONS.map((s) => s.tab), ["website", "paid-changes", "reports", "reviews", "social", "creators"]);
   assert.ok(INBOX_SECTIONS.every((s) => s.kind === "approve"), "ideas live in Ideas, not Approvals");
 });
 
