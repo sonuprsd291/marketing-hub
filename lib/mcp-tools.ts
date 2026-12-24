@@ -350,10 +350,12 @@ export async function ideas(c: Client | null, kind?: "social" | "seo" | "paid", 
 /** Everything waiting for a person: website changes, ad-account changes, social posts. */
 export async function approvals(c: Client | null) {
   const scope = <T extends { clientId: unknown }>(col: T["clientId"]) => (c ? eq(col as never, c.id) : undefined);
-  const [web, ads, posts] = await Promise.all([
+  const { waitingMessages } = await import("./creator-collabs");
+  const [web, ads, posts, creatorMessages] = await Promise.all([
     db.select().from(seoChanges).where(and(scope(seoChanges.clientId), inArray(seoChanges.status, ["draft", "approved"]))).orderBy(desc(seoChanges.createdAt)).limit(100),
     db.select().from(adChanges).where(and(scope(adChanges.clientId), inArray(adChanges.status, ["draft", "approved", "failed"]))).orderBy(desc(adChanges.createdAt)).limit(50),
     db.select().from(socialPosts).where(and(scope(socialPosts.clientId), eq(socialPosts.status, "draft"))).orderBy(desc(socialPosts.createdAt)).limit(50),
+    waitingMessages(c ? [c.id] : null),
   ]);
   const names = new Map((await db.select({ id: clients.id, name: clients.name }).from(clients)).map((x) => [x.id, x.name]));
   const broken = await changeProblems(web.filter((x) => !x.applied.rulesAccepted));
@@ -361,6 +363,7 @@ export async function approvals(c: Client | null) {
     websiteChanges: web.map((x) => ({ ...(broken.has(x.id) ? { breaksClientRules: broken.get(x.id)!.map((h) => h.text) } : {}), id: x.id, client: names.get(x.clientId), url: x.url, field: x.field, before: String(x.before ?? "").slice(0, 300), after: String(x.after ?? "").slice(0, 300), reason: x.reason, status: x.status === "approved" ? "approved, waiting to go live" : "to approve", createdAt: x.createdAt })),
     adAccountChanges: ads.map((x) => ({ id: x.id, client: names.get(x.clientId), platform: x.platform, action: x.action, title: x.title, reason: x.reason, status: x.status, error: x.error, createdAt: x.createdAt })),
     socialPosts: posts.map((x) => ({ id: x.id, client: names.get(x.clientId), platforms: x.platforms, plannedFor: x.scheduledAt, text: x.content.slice(0, 500), createdAt: x.createdAt })),
+    creatorMessages: creatorMessages.map(({ m, c: x, client }) => ({ id: m.id, client, creator: x.username, text: m.text, status: m.status, error: m.error, createdAt: m.createdAt })),
     note: "Approve these in the Hub (Inbox), or with the approve tools if this connection has write access.",
   };
 }

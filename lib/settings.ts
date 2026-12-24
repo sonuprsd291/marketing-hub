@@ -30,10 +30,13 @@ export async function agencyName() {
   return (await getSetting(SETTING_KEYS.agencyName)) || process.env.AGENCY_NAME || "Marketing Hub";
 }
 
-/** Agency OAuth tokens are sealed with lib/secret-box, one purpose per provider; tokens saved before that stay readable. */
-export const tokenPurpose = (provider: "google" | "meta") => `oauth-token:${provider}`;
+/** meta_creators = the separate Facebook login for creator search and messages (lib/creator-login.ts). */
+export type AgencyProvider = "google" | "meta" | "meta_creators";
 
-export async function getIntegration(provider: "google" | "meta") {
+/** Agency OAuth tokens are sealed with lib/secret-box, one purpose per provider; tokens saved before that stay readable. */
+export const tokenPurpose = (provider: AgencyProvider) => `oauth-token:${provider}`;
+
+export async function getIntegration(provider: AgencyProvider) {
   const row = await db.query.integrations.findFirst({ where: eq(integrations.provider, provider) });
   if (!row) return row;
   const purpose = tokenPurpose(provider);
@@ -41,7 +44,7 @@ export async function getIntegration(provider: "google" | "meta") {
 }
 
 export async function saveIntegration(
-  provider: "google" | "meta",
+  provider: AgencyProvider,
   values: Partial<typeof integrations.$inferInsert>,
 ) {
   const purpose = tokenPurpose(provider);
