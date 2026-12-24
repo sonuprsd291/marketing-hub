@@ -43,7 +43,7 @@ export function taskTabOf(path: string): TaskTabKey | null {
 }
 
 /** The client part of the menu, in the order the work flows. SEO, Ads and Social open their own pages underneath. */
-export type ClientSectionKey = "overview" | "results" | "profit" | "seo" | "local" | "ads" | "social" | "ideas" | "setup";
+export type ClientSectionKey = "overview" | "results" | "profit" | "seo" | "local" | "ads" | "social" | "content" | "ideas" | "setup";
 export type ClientSection = { key: ClientSectionKey; label: string; href: string; channel?: "seo" | "paid" | "social" };
 export function clientSections(clientId: string | null, offer: { seo: boolean; paid: boolean; social: boolean; store?: boolean }, canManage: boolean): ClientSection[] {
   const list: (ClientSection | false)[] = [
@@ -54,6 +54,7 @@ export function clientSections(clientId: string | null, offer: { seo: boolean; p
     offer.seo && { key: "local", label: "Local", href: "/local" },
     offer.paid && { key: "ads", label: "Ads", href: "/ads", channel: "paid" },
     offer.social && { key: "social", label: "Social", href: "/social", channel: "social" },
+    { key: "content", label: "Content", href: "/content" },
     (offer.seo || offer.paid || offer.social) && { key: "ideas", label: "Ideas", href: "/ideas" },
     !!clientId && canManage && { key: "setup", label: "Setup", href: `/clients/${clientId}/edit` },
   ];
@@ -72,6 +73,7 @@ export function clientSectionOf(path: string, clientId: string | null): ClientSe
   if (path === "/seo" || path.startsWith("/seo/")) return "seo";
   if (path === "/ads" || path.startsWith("/ads/")) return "ads";
   if (path === "/social" || path.startsWith("/social/")) return "social";
+  if (path === "/content" || path.startsWith("/content/")) return "content";
   return null;
 }
 

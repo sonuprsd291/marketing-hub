@@ -13,6 +13,7 @@ const KEYWORDS: Record<string, string> = {
   "/seo/opportunities": "ideas suggestions ai inbox",
   "/ads/opportunities": "ideas suggestions ai inbox",
   "/social/opportunities": "ideas suggestions ai inbox",
+  "/content": "content studio graphic image poster creative design video reel story create",
   "/seo/content": "article studio blog write draft content create",
   "/seo/rankings": "rank tracker keyword position serp google ranking",
   "/seo/insights": "keyword insights semrush ahrefs organic keywords position distribution winners losers movers lost new intent brand cannibalization top pages traffic value export csv",

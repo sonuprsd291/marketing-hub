@@ -30,6 +30,7 @@ test('all clients remains explicit and client detail links select their own clie
 test('switching clients discards old record editors and notifications',()=>{
   assert.equal(clientSwitchHref('/social','client='+A+'&edit=old&ok=saved&error=bad&view=open',B),'/social?view=open&client='+B);
   assert.equal(clientSwitchHref('/reports/report-a','',B),'/reports?client='+B);
+  assert.equal(clientSwitchHref('/content/piece-a','kind=video',B),'/content?client='+B);
   assert.equal(clientSwitchHref('/clients/'+A+'/edit','',B),'/clients/'+B+'?client='+B);
   assert.equal(clientSwitchHref('/clients/'+A,'',null),'/clients?client=');
 });

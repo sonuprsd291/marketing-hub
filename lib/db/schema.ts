@@ -8,6 +8,7 @@ import type { WebsiteType } from "../website-type";
 import type { BusinessProfile } from "../business-profile";
 import type { KeywordStrategy, GscInfo, SeedOrigin } from "../keyword-research-math";
 import type { CrawlFacts } from "../crawl-math";
+import type { StudioDesign, StudioKind } from "../studio-rules";
 import {
   pgTable,
   uuid,
@@ -371,6 +372,22 @@ export const socialPosts = pgTable("social_posts", {
   publishedAt: timestamp("published_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Content studio: graphics and short videos. Only the design is kept; the picture or video file is made in the browser when someone downloads it. */
+export const studioPieces = pgTable("studio_pieces", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<StudioKind>().notNull(),
+  title: text("title").notNull(),
+  brief: text("brief").notNull().default(""),
+  caption: text("caption").notNull().default(""),
+  design: jsonb("design").$type<StudioDesign>().notNull(),
+  /** Last time it was added to the Social calendar as a draft. */
+  sentAt: timestamp("sent_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("studio_pieces_client_updated").on(t.clientId, t.updatedAt)]);
+export type StudioPiece = typeof studioPieces.$inferSelect;
 
 // ─── Content ideas / SEO tasks ──────────────────────────
 export const contentIdeas = pgTable("content_ideas", {
