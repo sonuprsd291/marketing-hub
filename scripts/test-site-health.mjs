@@ -65,6 +65,12 @@ function harness(conns, { openAlerts = [], probe = {}, failSave = null, shopScop
   const api = load("lib/site-health.ts", {
     "server-only": {}, "drizzle-orm": drizzle,
     "./db": { db, alerts, siteConnections: { id: "id", clientId: "clientId" } },
+    "./alert-recheck-rules": { emptyChecked: () => ({ found: [], gone: new Map(), still: new Set(), items: new Map() }) },
+    // The saving itself is tested against a real database in e2e-alerts.mjs.
+    "./alert-store": {
+      latestAlerts: async (clientId, types) => new Map(openAlerts.filter((a) => a.clientId === clientId && types.includes(a.type)).map((a) => [a.type, a])),
+      saveCheck: async (clientId, day, rows, x) => { resolved.push(...x.gone.keys()); return x.found.map((f) => { const alert = { ...f, clientId, day }; if (!rows.has(f.type)) inserted.push(alert); return { alert, fresh: !rows.has(f.type) }; }); },
+    },
     "./site-connections": { wordpressFor: wp, shopifyFor: () => ({ shop: async () => ({ name: "Shop" }), scopes: shopScopes }) },
     "./dates": { today: () => "2026-12-12" },
     "./site-health-rules": load("lib/site-health-rules.ts"),

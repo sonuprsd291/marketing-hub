@@ -389,31 +389,39 @@ export async function ideaToPost(fd: FormData) {
 }
 
 // ─── alerts ─────────────────────────────────────────────
+/** "Resolve all" on the open list: everything open for this client, or for every client. Each keeps who closed it. */
 export async function resolveAlert(fd: FormData) {
-  await requirePermission("edit_content");
-  const id = str(fd, "id");
-  const clientId = str(fd, "clientId");
-  if (id) await db.update(alerts).set({ resolved: true }).where(eq(alerts.id, id));
-  else if (clientId) await db.update(alerts).set({ resolved: true }).where(and(eq(alerts.clientId, clientId), eq(alerts.resolved, false)));
-  else await db.update(alerts).set({ resolved: true }).where(eq(alerts.resolved, false));
-  back(fd, "/dashboard?tab=alerts", { ok: "Resolved" });
+  const user = await requirePermission("edit_content"), clientId = str(fd, "clientId");
+  const open = await db.select().from(alerts).where(and(clientId ? eq(alerts.clientId, clientId) : undefined, eq(alerts.resolved, false)));
+  const n = await (await import("@/lib/alert-store")).closeAlerts(open, "fixed", user.name, null);
+  back(fd, "/dashboard?tab=alerts", { ok: `${n} alert${n === 1 ? "" : "s"} resolved. Any that are still there open again after the next daily check.` });
 }
 
-/** Save the team's reason for an alert; reports then explain it instead of guessing. Optionally resolves it too. */
+/** Opens a closed alert again. */
+export async function reopenAlertNow(fd: FormData) {
+  const user = await requirePermission("edit_content"), a = await db.query.alerts.findFirst({ where: eq(alerts.id, str(fd, "id") ?? "00000000-0000-0000-0000-000000000000") });
+  if (!a || !(await (await import("@/lib/alert-store")).reopenAlert(a, user.name))) back(fd, "/dashboard?tab=alerts", { error: "This alert is already open." });
+  back(fd, "/dashboard?tab=alerts", { ok: "Opened again" });
+}
+
+/** Saves the team's note on an alert (reports use it instead of guessing). how = fixed ("Resolved") or ours ("This was us") closes it too. */
 export async function noteAlert(fd: FormData) {
-  await requirePermission("edit_content");
+  const user = await requirePermission("edit_content");
   const id = str(fd, "id");
   if (!id) back(fd, "/dashboard?tab=alerts", { error: "Not found" });
   const note = cleanAlertNote(fd.get("note"));
-  const resolve = str(fd, "resolve") === "1";
+  const how = ({ fixed: "fixed", ours: "ours" } as const)[str(fd, "how") ?? ""];
   const prior = await db.query.alerts.findFirst({ where: eq(alerts.id, id!) });
-  await db.update(alerts).set({ note, ...(resolve ? { resolved: true } : {}) }).where(eq(alerts.id, id!));
+  if (!prior) back(fd, "/dashboard?tab=alerts", { error: "Not found" });
+  // Closing without typing a note keeps the one that is there.
+  if (!how) await db.update(alerts).set({ note }).where(eq(alerts.id, id!));
+  else if (!(await (await import("@/lib/alert-store")).closeAlerts([prior!], how, user.name, note))) back(fd, "/dashboard?tab=alerts", { error: "Someone else closed this alert already." });
   if (note && prior?.aiExplanation && !prior.note) {
     const { readExplanation } = await import("@/lib/alert-explain-rules");
     const e = readExplanation(prior.aiExplanation);
     if (e) await (await import("@/lib/ai-learning")).recordFeedback({ clientId: prior.clientId, feature: "alert_explainer", outcome: "edited", aiText: `${prior.message} → AI guessed: ${e.why}`, finalText: `Real reason: ${note}` });
   }
-  back(fd, "/dashboard?tab=alerts", { ok: note ? (resolve ? "Reason saved and resolved" : "Reason saved") : "Reason cleared" });
+  back(fd, "/dashboard?tab=alerts", { ok: how === "ours" ? "Closed as “This was us”. The same thing won't raise this alert again." : how ? "Resolved" : note ? "Note saved" : "Note cleared" });
 }
 
 /** Asks AI for a likely reason and next step on one alert. A suggestion for the team; reports still use only the team's reason. */

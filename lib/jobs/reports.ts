@@ -1,5 +1,5 @@
 import { isEcommerce, reportingFor, purchaseStats } from "../client-reporting";
-import { and, between, desc, eq, gte, ne } from "drizzle-orm";
+import { and, between, desc, eq, ne, sql } from "drizzle-orm";
 import { db, clients, reports, keywordStats, socialPosts, alerts, type Client, type Report } from "../db";
 import { lastMonth, lastNDays, lagRange, type Range, prettyRange } from "../dates";
 import { totalsFor, derived, type Totals } from "../metrics";
@@ -167,7 +167,7 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
     await db
       .select({ message: alerts.message, severity: alerts.severity, note: alerts.note })
       .from(alerts)
-      .where(and(eq(alerts.clientId, c.id), gte(alerts.day, current.start)))
+      .where(and(eq(alerts.clientId, c.id), sql`coalesce(${alerts.lastDay}, ${alerts.day}) >= ${current.start}`))
       .limit(10)
   ).map((a) => a);
   if (!show("alerts")) data.alerts = [];

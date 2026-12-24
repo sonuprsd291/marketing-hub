@@ -15,6 +15,9 @@ const STATUS: Record<string, string> = { draft: "draft", pending: "pending revie
 const list = (xs: string[], n = 4) => xs.slice(0, n).join(", ") + (xs.length > n ? ` and ${xs.length - n} more` : "");
 const path = (u: string) => { try { return new URL(u).pathname; } catch { return u; } };
 
+export const adminMessage = (ids: string[]) => { const one = ids.length === 1, it = one ? "it" : "them"; return `${ids.length} new administrator account${one ? "" : "s"} on the website (user id ${ids.join(", ")}). If nobody on the team added ${it}, remove ${it} and change all admin passwords.`; };
+export const pluginMessage = (items: string[]) => { const of = (k: string) => items.filter((i) => i.startsWith(`${k}:`)).map((i) => i.slice(k.length + 1)), added = of("added"), stopped = of("stopped"); return [added.length ? `New plugin${added.length === 1 ? "" : "s"} installed: ${list(added)}.` : "", stopped.length ? `Security plugin switched off: ${list(stopped)}.` : "", "Check that someone on the team did this."].filter(Boolean).join(" "); };
+
 export function securityAlerts(prev: WpSnapshot | null, cur: WpSnapshot): HealthAlert[] {
   const out: HealthAlert[] = [];
   if (prev?.published && cur.published) {
@@ -23,17 +26,18 @@ export function securityAlerts(prev: WpSnapshot | null, cur: WpSnapshot): Health
       const known = new Map((cur.leftPublished ?? []).map((x) => [x.key, x]));
       const seen = gone.map((k) => known.get(k)).filter((x): x is NonNullable<typeof x> => !!x);
       const by = Object.entries(seen.reduce<Record<string, number>>((m, x) => ({ ...m, [x.status]: (m[x.status] ?? 0) + 1 }), {})).map(([s, n]) => `${n} to ${STATUS[s] ?? s}`).join(", ");
-      out.push({ type: "posts_unpublished", severity: "critical", message: `${gone.length} published posts and pages were taken down since the last check${by ? ` (${by})` : ""}: ${list(seen.map((x) => path(x.link)).filter(Boolean)) || list(gone)}. If nobody on the team did this, the site may be hacked: check WordPress users and plugins, then restore them.` });
+      out.push({ type: "posts_unpublished", severity: "critical", message: `${gone.length} published posts and pages were taken down since the last check${by ? ` (${by})` : ""}: ${list(seen.map((x) => path(x.link)).filter(Boolean)) || list(gone)}. If nobody on the team did this, the site may be hacked: check WordPress users and plugins, then restore them.`, evidence: { items: gone } });
     }
   }
   if (prev?.admins && cur.admins) {
     const before = new Set(prev.admins.map((a) => a.id)), added = cur.admins.filter((a) => !before.has(a.id));
-    if (added.length) out.push({ type: "wp_new_admin", severity: "critical", message: `${added.length} new administrator account${added.length === 1 ? "" : "s"} on the website (user id ${added.map((a) => a.id).join(", ")}). If nobody on the team added ${added.length === 1 ? "it" : "them"}, remove ${added.length === 1 ? "it" : "them"} and change all admin passwords.` });
+    if (added.length) out.push({ type: "wp_new_admin", severity: "critical", message: adminMessage(added.map((a) => String(a.id))), evidence: { items: added.map((a) => String(a.id)) } });
   }
   if (prev?.plugins && cur.plugins) {
     const before = new Map(prev.plugins.map((p) => [p.plugin, p])), added = cur.plugins.filter((p) => !before.has(p.plugin));
     const stopped = cur.plugins.filter((p) => !p.active && before.get(p.plugin)?.active && /wordfence|sucuri|ithemes|solid-security|all-in-one-wp-security|malcare|jetpack|limit-login/i.test(p.plugin));
-    if (added.length || stopped.length) out.push({ type: "wp_plugins_changed", severity: stopped.length ? "critical" : "warning", message: [added.length ? `New plugin${added.length === 1 ? "" : "s"} installed: ${list(added.map((p) => p.plugin.split("/")[0]))}.` : "", stopped.length ? `Security plugin switched off: ${list(stopped.map((p) => p.plugin.split("/")[0]))}.` : "", "Check that someone on the team did this."].filter(Boolean).join(" ") });
+    const slug = (p: { plugin: string }) => p.plugin.split("/")[0], items = [...added.map((p) => `added:${slug(p)}`), ...stopped.map((p) => `stopped:${slug(p)}`)];
+    if (items.length) out.push({ type: "wp_plugins_changed", severity: stopped.length ? "critical" : "warning", message: pluginMessage(items), evidence: { items } });
   }
   return out;
 }

@@ -453,10 +453,33 @@ export const alerts = pgTable(
     /** AI suggestion {why, next, confidence} as JSON. Shown to the team only; reports never use it (only `note` counts). */
     aiExplanation: text("ai_explanation"),
     aiExplainedAt: timestamp("ai_explained_at", { withTimezone: true }),
+    /** Last day the daily check saw the problem (day = the first). */
+    lastDay: date("last_day", { mode: "string" }),
+    /** Last retest: still (seen again) | unknown (could not be confirmed) | gone. */
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+    checkState: text("check_state"),
+    /** What is wrong, so the next check can test exactly that (lib/alert-recheck-rules.ts). */
+    evidence: jsonb("evidence").$type<{ items?: string[]; ours?: string[]; usual?: number }>(),
+    /** fixed | ours | auto | replaced. Null on alerts closed before this was kept. */
+    closedHow: text("closed_how"),
+    closedBy: text("closed_by"),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    /** "This was us": the same problem stays closed until a check has seen it gone once. */
+    quiet: boolean("quiet").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("alerts_dedupe").on(t.clientId, t.type, t.day)],
 );
+
+/** Every open, close and reopen of an alert: who, when and their note. */
+export const alertEvents = pgTable("alert_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  alertId: uuid("alert_id").notNull().references(() => alerts.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(), // opened | reopened | fixed | ours | auto
+  by: text("by").notNull(),
+  note: text("note"),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("alert_events_alert").on(t.alertId, t.at)]);
 
 // ─── Job log ────────────────────────────────────────────
 export const jobRuns = pgTable("job_runs", {

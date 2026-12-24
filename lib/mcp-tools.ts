@@ -1,5 +1,6 @@
 import "server-only";
 import { and, desc, eq, gte, inArray, lte, sql, asc } from "drizzle-orm";
+import { checkLine } from "./alert-recheck-rules";
 import { db, indexStatus, sitemapFiles, clients, siteConnections, metricsDaily, keywordStats, pageStats, campaignStats, alerts, seoChanges, adChanges, socialPosts, contentIdeas, rankKeywords, rankHistory, socialMedia, type Client } from "./db";
 import { servicesOf } from "./client-services";
 import { countryCode, deviceCode } from "./gsc-store-math";
@@ -335,7 +336,7 @@ export async function approvals(c: Client | null) {
 export async function openAlerts(c: Client | null) {
   const rows = await db.select().from(alerts).where(and(c ? eq(alerts.clientId, c.id) : undefined, eq(alerts.resolved, false))).orderBy(desc(alerts.createdAt)).limit(100);
   const names = new Map((await db.select({ id: clients.id, name: clients.name }).from(clients)).map((x) => [x.id, x.name]));
-  return rows.map((a) => ({ client: names.get(a.clientId) ?? a.clientId, type: a.type, severity: a.severity, message: a.message, reason: a.note, day: a.day, createdAt: a.createdAt }));
+  return rows.map((a) => ({ client: names.get(a.clientId) ?? a.clientId, type: a.type, severity: a.severity, message: a.message, reason: a.note, day: a.day, lastSeen: a.lastDay ?? a.day, lastCheck: checkLine(a, (d) => d.toISOString().slice(0, 10)), createdAt: a.createdAt }));
 }
 
 /** What was changed recently: website (SEO) and ad-account changes, including undone ones. */
