@@ -1,3 +1,4 @@
+import {adviceStub} from './fixtures/advice-stub.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -30,7 +31,7 @@ test('dates survive navigation without overwriting an explicit period or leaking
  assert.equal(dateScopedHref('/ads?range=7',query),'/ads?range=7');
  for(const route of ['/settings','/clients/new','/clients/uuid/edit','/reports/snapshot','https://example.com'])assert.equal(dateScopedHref(route,query),route);
 });
-function load(file,mocks){const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:id=>{if(id in mocks)return mocks[id];throw Error('Unexpected '+id)},Map,Promise});return exports;}
+function load(file,mocks){mocks={...adviceStub(),...mocks};const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:id=>{if(id in mocks)return mocks[id];throw Error('Unexpected '+id)},Map,Promise});return exports;}
 test('campaign detail requests use the selected period for both platforms, without relabeling fixed snapshots',async()=>{
  const calls=[];
  const metrics={campaignId:'1',name:'test',status:'ACTIVE',spend:12,impressions:100,clicks:2,revenue:30,purchases:1};

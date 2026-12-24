@@ -1,9 +1,9 @@
 import "server-only";
 import { getSetting, setSetting } from "./settings";
-import { KNOWN_UPDATES, parseStatusFeed, type SearchUpdate } from "./organic-drop-rules";
+import { KNOWN_UPDATES, mergeUpdates, parseStatusFeed, type SearchUpdate } from "./organic-drop-rules";
 
 const FEED = "https://status.search.google.com/incidents.json";
-const KEY = "search_status_updates";
+const KEY = "search_status_updates_v2";
 const DAY = 86400000;
 
 /** Google ranking updates: built-in dates plus the live Search Status Dashboard feed (cached a day). Never throws. */
@@ -20,5 +20,5 @@ export async function searchUpdates(): Promise<SearchUpdate[]> {
       } else if (saved?.items) live = saved.items;
     }
   } catch { /* offline or new feed shape: built-in dates only */ }
-  return [...live, ...KNOWN_UPDATES];
+  return mergeUpdates(KNOWN_UPDATES, live);
 }

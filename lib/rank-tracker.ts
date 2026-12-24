@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db, clients, rankKeywords, rankHistory, keywordStats, alerts, gscFacts, serpResults, type Client } from "./db";
 import { gscQuery } from "./integrations/google";
+import { adviceOf } from "./advice";
 import { daysAgo, today } from "./dates";
 import { trackedNow } from "./tracked-keywords";
 import { liveHistory } from "./keyword-data";
@@ -92,7 +93,7 @@ export async function rankTable(clientId: string): Promise<TrackedKeyword[]> {
 export async function suggestKeywords(clientId: string, limit = 15) {
   const tracked = new Set((await db.select({ k: rankKeywords.keyword }).from(rankKeywords).where(eq(rankKeywords.clientId, clientId))).map((r) => r.k));
   const rows = await db.select().from(keywordStats).where(and(eq(keywordStats.clientId, clientId), gte(keywordStats.impressions, 30))).orderBy(desc(keywordStats.impressions)).limit(400);
-  const fresh = rows.filter((r) => !tracked.has(normKeyword(r.query)) && r.query.length <= 120);
+  const advice = await adviceOf(clientId), fresh = rows.filter((r) => !tracked.has(normKeyword(r.query)) && r.query.length <= 120 && !advice.keyword(r.query));
   const striking = fresh.filter((r) => r.position > 10 && r.position <= 20);
   const page1 = fresh.filter((r) => r.position > 3 && r.position <= 10);
   return [...striking, ...page1].slice(0, limit).map((r) => ({ keyword: normKeyword(r.query), position: Math.round(r.position * 10) / 10, impressions: r.impressions, clicks: r.clicks, easy: r.position > 10 }));

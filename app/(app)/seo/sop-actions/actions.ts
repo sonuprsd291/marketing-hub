@@ -13,6 +13,7 @@ import { endFreeze as endPageFreeze, logOutsideChange } from "@/lib/seo-safe";
 import { SOP_STEPS } from "@/lib/seo-sop-steps";
 import { PLACEMENT_LABEL, QUERY_TYPE_LABEL, type Placement } from "@/lib/seo-sop-content";
 import { ASSISTANT_LABEL } from "@/lib/seo-sop-site";
+import { spamState, SPAM_SAYS } from "@/lib/spam-rules";
 
 const f = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.").slice(0, 400);
@@ -86,7 +87,7 @@ export async function syncRanks(fd: FormData) {
 
 // ─── Site check, pages, briefs, queries, facts ──────────
 export async function healthCheck(fd: FormData) {
-  await run(fd, async (c) => { const r = await sop.healthCheck(c); return r.spam || r.hiddenLinks ? `Found ${plural(r.spam, "spam URL")} and ${plural(r.hiddenLinks, "page")} with hidden links. Clean these up before changing pages.` : "No spam pages or hidden links found."; });
+  await run(fd, async (c) => { const r = await sop.healthCheck(c); return `${SPAM_SAYS[spamState(r.spam)]}${r.hiddenLinks ? ` ${plural(r.hiddenLinks, "page")} with hidden links.` : ""}`; });
 }
 export async function readPage(fd: FormData) {
   await run(fd, async (c) => { const a = await sop.readPage(c, z.uuid().parse(f(fd, "pageId"))); return a.error ? `Could not read the page: ${a.error}` : `Page read (HTTP ${a.http}). Checks updated.`; });
