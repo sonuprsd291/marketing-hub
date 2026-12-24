@@ -67,7 +67,7 @@ const VERDICT_BADGE: Record<string, ["green" | "red" | "gray", string]> = { impr
 const stepHref = (c: Client, st: SopStep) => `${st.href}${st.href.includes("?") ? "&" : "?"}client=${c.id}`;
 
 /** The one thing to do next for this client. */
-function NextCard({ c, states }: { c: Client; states: StepState[] }) {
+export function NextCard({ c, states }: { c: Client; states: StepState[] }) {
   const next = nextAction(states);
   if (!next) return <section className="mb-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-900">Every step is done for {c.name}. Send the monthly report, then start again with next month&apos;s pages.</section>;
   return <section className="mb-5 flex flex-wrap items-center gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-5" aria-labelledby="sop-next">
@@ -136,15 +136,6 @@ export async function SopBoard({ searchParams }: { searchParams: SP }) {
   </>;
 }
 
-/** The SEO overview for one client: what to do next, and the four phases. */
-export async function SopOverview({ c }: { c: Client }) {
-  const w = await workbook(c.id);
-  const states = stepStates(await sopFacts(c, w), w.wf.ticks as Ticks);
-  return <section className="mb-5" aria-label="SEO steps">
-    <NextCard c={c} states={states} />
-    <p className="-mt-2 mb-5 text-right text-sm"><Link href={`/seo/steps?client=${c.id}`} className="text-blue-700">All steps & checklists →</Link></p>
-  </section>;
-}
 
 // ─── Steps 1 and 2: keyword research, on one screen ─────
 /** Links from before the two steps became one screen. */
