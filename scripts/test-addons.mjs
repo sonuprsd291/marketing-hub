@@ -4,6 +4,8 @@ import { addonFileProblem, safeFilename, fileSize, MAX_ADDON_BYTES } from "../li
 import { settingsHref, settingsRouteTab, settingsGroups } from "../lib/settings-navigation.ts";
 import { breadcrumbName } from "../lib/workspace-nav.ts";
 import { zipStore } from "../lib/zip.ts";
+import { siteShieldVersion, siteShieldZip } from "../lib/site-shield.ts";
+import { readFileSync } from "node:fs";
 
 test("only real, reasonably sized add-on files are accepted", () => {
   const zip = zipStore([{ name: "a/a.php", data: Buffer.from("<?php") }]);
@@ -30,4 +32,12 @@ test("Plugins & add-ons is a settings page for the owner and admins", () => {
   const ids = (manager) => settingsGroups(manager).flatMap((g) => g.tabs.map((t) => t.id));
   assert.ok(ids(true).includes("addons") && !ids(false).includes("addons"));
   assert.equal(breadcrumbName("/settings/addons", null), "Settings / Plugins & add-ons");
+});
+
+test("DBS Site Shield downloads as an installable plugin zip with one version number", async () => {
+  const src = readFileSync(new URL("../wordpress-plugin/dbs-site-shield/dbs-site-shield.php", import.meta.url));
+  const zip = await siteShieldZip();
+  assert.equal(addonFileProblem("dbs-site-shield.zip", zip), null);
+  assert.ok(zip.includes("dbs-site-shield/dbs-site-shield.php") && zip.includes(src));
+  assert.equal(await siteShieldVersion(), /DBS_SHIELD_VERSION', '([\d.]+)'/.exec(src.toString())[1]);
 });

@@ -3,6 +3,7 @@ import { Download } from "lucide-react";
 import { db, addons } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { pluginVersion } from "@/lib/wp-plugin";
+import { SITE_SHIELD, siteShieldVersion } from "@/lib/site-shield";
 import { ADDON_KINDS, fileSize } from "@/lib/addon-rules";
 import { prettyDate } from "@/lib/dates";
 import { SETTINGS_TABS } from "@/lib/settings-navigation";
@@ -18,8 +19,9 @@ const DownloadLink = ({ href, name }: { href: string; name: string }) => <a href
 export default async function AddonsPage({ searchParams }: { searchParams: SP }) {
   await requirePermission("manage_settings");
   const tab = SETTINGS_TABS.find((t) => t.id === "addons")!;
-  const [version, rows] = await Promise.all([
+  const [version, shieldVersion, rows] = await Promise.all([
     pluginVersion(),
+    siteShieldVersion(),
     // Everything except the file itself, which can be several MB.
     db.select({ id: addons.id, name: addons.name, kind: addons.kind, version: addons.version, description: addons.description, filename: addons.filename, size: addons.size, updatedAt: addons.updatedAt }).from(addons).orderBy(asc(addons.name)),
   ]);
@@ -34,6 +36,17 @@ export default async function AddonsPage({ searchParams }: { searchParams: SP })
             <p className="mt-2 text-xs text-slate-500">To install: in WordPress go to Plugins → Add New → Upload Plugin, choose the file, then Activate. Then open the client&rsquo;s Setup page and click “Check plugin”. This file is always the latest version.</p>
           </div>
           <DownloadLink href="/api/wp-plugin" name="DBS SEO Connector" />
+        </div>
+      </Card>
+
+      <Card title="DBS Site Shield" actions={<><Badge tone="blue">WordPress</Badge><Badge>v{shieldVersion}</Badge></>}>
+        <div className="flex flex-wrap items-start justify-between gap-4 sm:flex-nowrap">
+          <div className="min-w-0 max-w-2xl text-sm text-slate-600">
+            <p>Basic WordPress security: limits failed logins, emails admins a login code, warns about new admin accounts, blocks PHP in uploads and hides usernames.</p>
+            <p className="mt-2 text-xs text-slate-500">To install: in WordPress go to Plugins → Add New → Upload Plugin, choose the file, then Activate. Switch each part on or off under Settings → Site Shield. New versions are not installed on their own: upload the new file again.</p>
+            <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900"><b>Before you activate it:</b> check that the website can send email, because admins need the emailed code to log in. If you are locked out, add <code className="break-all">define( &apos;DBS_SHIELD_LOGIN_OFF&apos;, true );</code> to wp-config.php. If the Hub connects to this site with an Editor login, switch off “Application passwords only for administrators” or the connection stops working.</p>
+          </div>
+          <DownloadLink href={`/api/addons/${SITE_SHIELD}`} name="DBS Site Shield" />
         </div>
       </Card>
 
