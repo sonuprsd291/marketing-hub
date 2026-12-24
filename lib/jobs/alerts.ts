@@ -15,7 +15,7 @@ import { money, pct, safeDiv } from "../format";
 import { siteHealthAlerts } from "../seo-health";
 import { sourceEntries } from "../source-state";
 import { sourceAlert } from "../source-state-rules";
-import { emptyChecked, type AlertRow, type Checked } from "../alert-recheck-rules";
+import { emptyChecked, untestable, type AlertRow, type Checked } from "../alert-recheck-rules";
 import { latestAlerts, saveCheck } from "../alert-store";
 
 type NewAlert = { type: string; severity: "info" | "warning" | "critical"; message: string; evidence?: { items?: string[]; usual?: number } };
@@ -150,11 +150,15 @@ export async function checkAlerts(c: Client, rows: Map<string, AlertRow> = new M
   const sources = await sourceEntries([c.id]).catch(() => null);
   if (sources) { const quiet = sourceAlert(sources); if (quiet) out.push(quiet); else gone("source_no_data", true, "Every connected source is sending data again."); }
   out.push(...await siteHealthAlerts(c, { rows, read, res }).catch(() => []));
-  if ((await getLink(c.id, "gbp").catch(() => null))?.config.location) {
+  const gbp = await getLink(c.id, "gbp").then((l) => Boolean(l?.config.location), () => null);
+  if (gbp) {
     const flow = await gbpReviewFlow(c.id).catch(() => null);
     if (flow?.status === "stalled") out.push({ type: "gbp_reviews_stalled", severity: "warning", message: `Google reviews: ${flow.message}` });
     else gone("gbp_reviews_stalled", !!flow && flow.status !== "none" && read.has("google_business"), "New Google reviews are coming in again.");
   }
+  // An alert whose source was disconnected would stay open for ever.
+  const ads = !!(c.metaAdAccountId || c.googleAdsCustomerId), connected = { meta: !!c.metaAdAccountId, google_ads: !!c.googleAdsCustomerId, ads, gsc: !!c.gscSiteUrl, website: !!c.website, ga4: !!c.ga4PropertyId, gbp: gbp ?? true };
+  for (const t of rows.keys()) { const why = untestable(t, connected); if (why) res.gone.set(t, why); }
   // A problem seen today is never also gone.
   for (const f of res.found) res.gone.delete(f.type);
   return res;
@@ -200,7 +204,8 @@ async function organicDropAlert(c: Client) {
 export async function runAlerts(c: Client, read: Set<string> = new Set()) {
   // Older open alerts already repeated by a newer one of the same kind (from before alerts replaced each other).
   await db.execute(sql`update alerts a set resolved = true, closed_how = 'replaced', closed_at = now() where a.client_id = ${c.id} and a.resolved = false and exists (select 1 from alerts b where b.client_id = a.client_id and b.type = a.type and b.resolved = false and b.day > a.day)`);
-  // Website logins are tested on their own (lib/site-health.ts).
+  // Website logins (lib/site-health.ts) and rankings (lib/rank-tracker.ts, right after the positions are read) are tested on their own.
   const rows = await latestAlerts(c.id); for (const t of rows.keys()) if (t.startsWith("site_login:") || t.startsWith("site_key_age:")) rows.delete(t);
+  if (c.gscSiteUrl) rows.delete("rank_drop");
   return (await saveCheck(c.id, daysAgo(1), rows, await checkAlerts(c, rows, read))).map((x) => x.alert);
 }

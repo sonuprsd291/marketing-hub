@@ -52,7 +52,7 @@ test("SEO queue: main keyword work first, and targets not in the top 3 get their
   assert.equal(own.action.href, "/seo/content?keyword=water%20in%20carton&client=c1");
   assert.ok(!q.some((i) => i.key === "target|top one"), "already in the top 3");
   assert.ok(!q.some((i) => i.key === "target|water bottle manufacturer"), "its page already has work in the list");
-  assert.ok(q.findIndex((i) => i.page === "https://shop.in/big") > q.findIndex((i) => i.kind === "target"));
+  assert.ok(q.every((i, n) => !n || ["high", "medium", "low"].indexOf(q[n - 1].priority) <= ["high", "medium", "low"].indexOf(i.priority)), "sorted by priority");
 });
 
 test("title rewrites aim at a target keyword the page shows for, before the most-seen search", () => {

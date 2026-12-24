@@ -117,14 +117,15 @@ test("pages changed in the last four weeks are left out of every kind of page wo
     targets: [{ keyword: "paper cups", main: true, page: "https://shop.in/cups", position: 9, impressions: 100, checked: true }] };
   const q = buildQueue(input);
   assert.ok(!q.some((i) => i.page && pagePath(i.page).toLowerCase() === "/cups"), "nothing on the frozen page");
-  assert.deepEqual(q.map((i) => i.key).sort(), ["problem:crawl|title_long", "title:/lids"]);
-  assert.equal(q.find((i) => i.kind === "problem").issueId, "b", "the frozen page is not counted in the group");
+  assert.equal(q.length, 1, "one item for the one page left");
+  assert.deepEqual(q[0].jobs.map((j) => j.key).sort(), ["problem:crawl|title_long", "title:/lids"]);
+  assert.equal(q[0].jobs.find((i) => i.kind === "problem").issueId, "b", "the frozen page is not counted in the group");
   assert.ok(buildQueue({ ...input, frozen: [] }).some((i) => i.page && pagePath(i.page) === "/cups"), "listed again once the freeze ends");
 });
 
 test("a real fault on a frozen page is still listed", () => {
   const q = buildQueue({ ...base, frozen: [{ url: "https://shop.in/cups", freezeUntil: "2027-01-10" }], issues: [issue("a", "/cups", { kind: "http_error", severity: "high" }), issue("b", "/cups", { kind: "missing_title", severity: "high" })] });
-  assert.deepEqual(q.map((i) => i.issueId).sort(), ["a", "b"]);
+  assert.deepEqual(q[0].jobs.map((i) => i.issueId).sort(), ["a", "b"]);
 });
 
 test("a frozen address with a query never freezes the page without it", () => {

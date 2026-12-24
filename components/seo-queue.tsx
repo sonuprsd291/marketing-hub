@@ -7,36 +7,41 @@ import { findClient, selectedClientId, one, type SP } from "@/lib/queries";
 import { servicesOf, channelOffered } from "@/lib/client-services";
 import { inboxCounts } from "@/lib/inbox";
 import { seoQueue } from "@/lib/seo-queue";
-import { KIND_LABEL, QUEUE_TABS, gainText, pagePath, type QueueItem, type QueueKind } from "@/lib/seo-queue-rules";
+import { changedPages, type ChangedPage } from "@/lib/page-changes";
+import { prettyDate } from "@/lib/dates";
+import { settlePageChanges } from "@/app/(app)/seo/sop-actions/actions";
+import { KIND_LABEL, QUEUE_TABS, gainText, hasKind, pagePath, type QueueItem, type QueueKind } from "@/lib/seo-queue-rules";
 import { PageHeader, Card, Empty, Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { sendIssueToApprovals, sendGroupToApprovals } from "@/app/(app)/onpage/actions";
 import { markIssue } from "@/app/(app)/seo/technical-actions/actions";
 import { approveSeoIdea, updateChannelWork } from "@/app/(app)/channels/actions";
 
-const PAGE_SIZE = 25;
+/** The list opens on the ten most useful items. */
+const PAGE_SIZE = 10;
+const CHANGED_SHOWN = 10;
 const PRIORITY_TONE: Record<QueueItem["priority"], string> = { high: "is-high", medium: "is-medium", low: "is-low" };
 
-/** SEO › To do: one list of every piece of SEO work, duplicates merged, biggest impact first. */
+/** SEO › To do: one list of every piece of SEO work, one item per page, high priority first. */
 export async function SeoQueuePage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
   const list = client ? [client] : (await db.select().from(clients).where(eq(clients.active, true))).filter((c) => channelOffered(servicesOf(c), "seo"));
-  const [{ items, onTheWay, frozen }, inbox] = await Promise.all([seoQueue(list), inboxCounts(list.map((c) => c.id))]);
+  const [{ items, onTheWay, frozen }, inbox, changed] = await Promise.all([seoQueue(list), inboxCounts(list.map((c) => c.id)), changedPages(list.map((c) => c.id))]);
   const kind = (one(sp.kind) ?? "") as QueueKind | "";
-  const shown = kind && QUEUE_TABS.includes(kind) ? items.filter((i) => i.kind === kind) : items;
+  const shown = kind && QUEUE_TABS.includes(kind) ? items.filter((i) => hasKind(i, kind)) : items;
   const all = one(sp.all) === "1";
   const visible = all ? shown : shown.slice(0, PAGE_SIZE);
   const here = `/seo/queue`;
   const back = `${here}?${new URLSearchParams({ ...(client ? { client: client.id } : {}), ...(kind ? { kind } : {}) })}`;
   const href = (k: string) => `${here}?${new URLSearchParams({ ...(client ? { client: client.id } : {}), ...(k ? { kind: k } : {}) })}`;
-  const counts = Object.fromEntries(QUEUE_TABS.map((k) => [k, items.filter((i) => i.kind === k).length]));
+  const counts = Object.fromEntries(QUEUE_TABS.map((k) => [k, items.filter((i) => hasKind(i, k)).length]));
   const high = items.filter((i) => i.priority === "high").length;
   const waiting = inbox.counts.website;
   const noGsc = list.length > 0 && list.every((c) => !c.gscSiteUrl);
 
   return <>
-    <PageHeader title={SEO_PAGE.queue} description={`${client ? `${client.name} · ` : "All clients · "}Everything worth doing for SEO, biggest impact first. Doing an item drafts the change for you; nothing changes on a website until you approve it.`} />
+    <PageHeader title={SEO_PAGE.queue} description={`${client ? `${client.name} · ` : "All clients · "}Everything worth doing for SEO: one item per page, high priority first. Doing an item drafts the change for you; nothing changes on a website until you approve it.`} />
     <Flash sp={sp} />
     <div className="queue-summary">
       <div><strong>{items.length}</strong><span>to do</span></div>
@@ -51,6 +56,8 @@ export async function SeoQueuePage({ searchParams }: { searchParams: SP }) {
         <ul className="mt-2 space-y-1">{frozen.map((f) => <li key={f.url} className="flex flex-wrap justify-between gap-2"><span className="break-all">{pagePath(f.url)}</span><span className="text-xs text-slate-500">until {new Date(`${f.freezeUntil}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}</span></li>)}</ul>
         <p className="mt-2 text-xs text-slate-500">Broken pages, missing titles and other faults on these pages are still listed. <Link href={`/seo/review?client=${client.id}`} className="link">End a freeze early in the Keyword Review</Link></p></details>
       : <p className="mb-4 text-sm text-slate-500">{frozen.length} page{frozen.length === 1 ? " is" : "s are"} left out: changed in the last four weeks. Choose a client to see which.</p>)}
+    {changed.length > 0 && (client ? <ChangedPages rows={changed} clientId={client.id} back={back} all={one(sp.changed) === "all"} />
+      : <p className="mb-4 text-sm text-slate-500">{changed.length} page{changed.length === 1 ? "" : "s"} changed on the clients&apos; websites. Choose a client to mark finished work as done.</p>)}
     <nav className="queue-filters" aria-label="Filter the to-do list">
       <Link href={href("")} aria-current={!kind ? "page" : undefined}>All <span>{items.length}</span></Link>
       {QUEUE_TABS.filter((k) => counts[k]).map((k) => <Link key={k} href={href(k)} aria-current={kind === k ? "page" : undefined}>{KIND_LABEL[k]} <span>{counts[k]}</span></Link>)}
@@ -60,23 +67,51 @@ export async function SeoQueuePage({ searchParams }: { searchParams: SP }) {
         {visible.map((i, n) => <li key={`${i.clientId}:${i.key}`} className={`queue-item ${PRIORITY_TONE[i.priority]}`}>
           <span className="queue-rank" aria-hidden="true">{n + 1}</span>
           <div className="queue-main">
-            <p className="queue-meta"><span className="queue-kind">{KIND_LABEL[i.kind]}</span>{i.target && <span className={`queue-kind ${i.target.level === "main" ? "text-amber-700" : "text-blue-700"}`} title={i.target.level === "main" ? "Main keyword: comes first" : "Tracked target keyword"}>{i.target.level === "main" ? "★ Main" : "Target"}: {i.target.keyword}</span>}{!client && <span className="queue-client">{i.clientName}</span>}<span className="queue-gain">{gainText(i)}</span></p>
+            <p className="queue-meta">{[...new Set((i.jobs ?? [i]).map((j) => j.kind))].map((k) => <span key={k} className="queue-kind">{KIND_LABEL[k]}</span>)}{i.target && i.target.keyword.toLowerCase() !== i.mainKeyword?.toLowerCase() && <span className={`queue-kind ${i.target.level === "main" ? "text-amber-700" : "text-blue-700"}`} title={i.target.level === "main" ? "Main keyword: comes first" : "Tracked target keyword"}>{i.target.level === "main" ? "★ Main" : "Target"}: {i.target.keyword}</span>}{!client && <span className="queue-client">{i.clientName}</span>}<span className="queue-gain">{gainText(i)}</span></p>
             <h3>{i.title}</h3>
-            <p className="queue-why">{i.why}</p>
+            {i.mainKeyword !== undefined && <p className="queue-keyword">{i.mainKeyword ? <>Main keyword: <strong>{i.mainKeyword}</strong></> : <>No main keyword chosen yet. <Link href={`/seo/review?client=${i.clientId}`}>Choose one in the Keyword Review</Link></>}</p>}
+            {i.jobs ? <>
+              <ul className="queue-jobs">{i.jobs.map((j) => <li key={j.key}><div><strong>{j.title}</strong><span>{j.why}</span></div><div className="queue-actions"><JobButtons item={j} back={back} here={here} /></div></li>)}</ul>
+              {/Client rule: /.test(i.why) && <p className="queue-why">{i.why.slice(i.why.indexOf("Client rule: "))}</p>}
+            </> : <p className="queue-why">{i.why}</p>}
             <p className="queue-links">
               {i.page && <Link href={`/seo/page-improve?${new URLSearchParams({ client: i.clientId, page: i.page })}`}>Everything about {pagePath(i.page)}</Link>}
-              <Link href={i.tool.href}>Open in {i.tool.label}</Link>
+              {!i.jobs && <Link href={i.tool.href}>Open in {i.tool.label}</Link>}
             </p>
           </div>
-          <div className="queue-actions">
-            <QueueAction item={i} back={back} />
-            {i.ideaId && <form action={updateChannelWork}><input type="hidden" name="id" value={i.ideaId} /><input type="hidden" name="clientId" value={i.clientId} /><input type="hidden" name="channel" value="seo" /><input type="hidden" name="status" value="dismissed" /><input type="hidden" name="returnTo" value={back} /><SubmitButton className="btn btn-sm">Not now</SubmitButton></form>}
-            {i.issueId && <form action={markIssue}><input type="hidden" name="id" value={i.issueId} /><input type="hidden" name="status" value="ignored" /><input type="hidden" name="back" value={here} /><SubmitButton className="btn btn-sm" confirm="Ignore this problem? It won't be listed again unless you reopen it in Site problems.">Ignore</SubmitButton></form>}
-          </div>
+          {!i.jobs && <div className="queue-actions"><JobButtons item={i} back={back} here={here} /></div>}
         </li>)}
       </ol>}
     {!all && shown.length > PAGE_SIZE && <p className="mt-4 text-center"><Link href={`${href(kind)}&all=1`} className="btn">Show all {shown.length}</Link></p>}
-    <p className="queue-foot">The list combines the site scan, Search Console and SEO ideas; the same page is never listed twice for the same job. Order uses the last 28 days of Search Console data. <Link href="/seo/opportunities" className="link">Find more ideas with AI</Link> · <Link href="/seo/technical" className="link">Scan the site again</Link></p>
+    <p className="queue-foot">The list combines the site scan, Search Console and SEO ideas. A problem found on many pages is one item for all of them; everything else is listed once per page. Clicks and positions are from the last 28 days of Search Console data. <Link href="/seo/opportunities" className="link">Find more ideas with AI</Link> · <Link href="/seo/technical" className="link">Scan the site again</Link></p>
+  </>;
+}
+
+/** Live pages that no longer match their saved copy. Our own finished work is marked here, so it is measured and not asked for again. */
+function ChangedPages({ rows, clientId, back, all }: { rows: ChangedPage[]; clientId: string; back: string; all: boolean }) {
+  const shown = all ? rows : rows.slice(0, CHANGED_SHOWN);
+  return <Card title={rows.length === 1 ? "This page changed, mark as done?" : `${rows.length} pages changed, mark as done?`} className="mb-4">
+    <p className="mb-3 text-sm text-slate-600">The daily check saw a difference that was not made through the Hub. If it is your finished work, mark it as done: the Hub logs it, leaves the page alone for four weeks and then compares the result.</p>
+    <form action={settlePageChanges}><input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="back" value={back} />
+      <ul className="queue-changed">{shown.map((p) => <li key={p.id}>
+        <label><input type="checkbox" name="ids" value={p.id} defaultChecked={rows.length === 1} /> <strong>{pagePath(p.url)}</strong> <span>{p.what} changed, seen {prettyDate(p.on)}</span></label>
+        <details><summary>Before and after</summary><dl>{p.lines.map((l) => <div key={l.part}><dt>{l.part[0].toUpperCase()}{l.part.slice(1)}</dt><dd><del>{l.before}</del><ins>{l.after}</ins></dd></div>)}</dl></details>
+      </li>)}</ul>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <SubmitButton name="as" value="done" className="btn-primary btn-sm" permission="edit_content" pendingText="Saving…">Mark as done</SubmitButton>
+        <SubmitButton name="as" value="other" className="btn btn-sm" permission="edit_content" pendingText="Saving…">Not our work</SubmitButton>
+        {rows.length > shown.length && <Link href={`${back}&changed=all`} className="link text-sm">Show all {rows.length}</Link>}
+      </div>
+    </form>
+  </Card>;
+}
+
+/** What can be done with one job: do it, put it off, or ignore it. */
+function JobButtons({ item: i, back, here }: { item: QueueItem; back: string; here: string }) {
+  return <>
+    <QueueAction item={i} back={back} />
+    {i.ideaId && <form action={updateChannelWork}><input type="hidden" name="id" value={i.ideaId} /><input type="hidden" name="clientId" value={i.clientId} /><input type="hidden" name="channel" value="seo" /><input type="hidden" name="status" value="dismissed" /><input type="hidden" name="returnTo" value={back} /><SubmitButton className="btn btn-sm">Not now</SubmitButton></form>}
+    {i.issueId && <form action={markIssue}><input type="hidden" name="id" value={i.issueId} /><input type="hidden" name="status" value="ignored" /><input type="hidden" name="back" value={here} /><SubmitButton className="btn btn-sm" confirm="Ignore this problem? It won't be listed again unless you reopen it in Site problems.">Ignore</SubmitButton></form>}
   </>;
 }
 

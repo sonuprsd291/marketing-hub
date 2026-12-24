@@ -4,6 +4,7 @@
  */
 
 import { sentHome } from "./missing-page-rules";
+import type { PageCopy, PageChange } from "./page-change-rules";
 
 export type CrawlHop = { url: string; status: number };
 export type CrawlFacts = {
@@ -18,6 +19,10 @@ export type CrawlFacts = {
   words: number; ms: number; bytes: number;
   /** Fingerprint of the counted text: the same on many pages = a template was counted, not the page. */
   textHash?: string;
+  /** Fingerprints of the text, to see whether the page was rewritten (page-change-rules). */
+  sketch?: string[];
+  /** The page as the Hub last saved it, and what is different now. */
+  saved?: PageCopy; changed?: PageChange;
   error: string;
 };
 
@@ -62,13 +67,15 @@ export const CRAWL_FILTERS: Record<string, CrawlVerdict[]> = {
 };
 
 /** Days before a page is fetched again. Problem pages are rechecked sooner. */
-export const CRAWL_RECHECK_DAYS = { ok: 7, problem: 2 };
+export const CRAWL_RECHECK_DAYS = { ok: 7, daily: 1, problem: 2 };
+/** Sites up to this size are read whole every day; on larger ones only the pages that matter are. */
+export const DAILY_SITE = 500;
 
 /** Pages to fetch now: never-fetched first, then the oldest checks that are due. */
-export function crawlDue<T extends { url: string; crawl: CrawlFacts | null; crawledAt: Date | null }>(rows: T[], now: Date, limit: number): T[] {
+export function crawlDue<T extends { url: string; crawl: CrawlFacts | null; crawledAt: Date | null }>(rows: T[], now: Date, limit: number, daily: (url: string) => boolean = () => false): T[] {
   const due = rows.filter((r) => {
     if (!r.crawledAt) return true;
-    const v = crawlVerdict(r.url, r.crawl), days = v === "ok" || v === null ? CRAWL_RECHECK_DAYS.ok : CRAWL_RECHECK_DAYS.problem;
+    const v = crawlVerdict(r.url, r.crawl), days = v === "ok" || v === null ? (daily(r.url) ? CRAWL_RECHECK_DAYS.daily : CRAWL_RECHECK_DAYS.ok) : CRAWL_RECHECK_DAYS.problem;
     return now.getTime() - r.crawledAt.getTime() >= days * 864e5;
   });
   return due.sort((a, b) => (a.crawledAt?.getTime() ?? 0) - (b.crawledAt?.getTime() ?? 0)).slice(0, Math.max(0, limit));

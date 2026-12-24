@@ -1,4 +1,5 @@
 import "server-only";
+import { writtenDraft } from "@/lib/draft-rules";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, seoIssues, contentIdeas, clients } from "../db";
@@ -146,7 +147,7 @@ export async function proposeRefresh(ideaId: string) {
   } else {
     // No text-block access (not WordPress, older plugin or a page builder): the draft becomes a manual task, never a whole-page replace.
     const { body, changeLog, facts } = splitRefresh(String(idea.data.article ?? ""));
-    if (body.length < 200) throw new Error("The refreshed text is too short.");
+    if (!writtenDraft({ article: body, brief: idea.brief })) throw new Error("There is no finished draft yet, only the brief. Write the new text first, then send it.");
     const c = await db.query.clients.findFirst({ where: eq(clients.id, idea.clientId) });
     if (!c) throw new Error("Client not found.");
     const before = await readPageMarkdown(c, url, 20000).then((p) => p.text.slice(0, 20000)).catch(() => "");

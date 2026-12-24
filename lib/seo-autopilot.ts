@@ -1,4 +1,5 @@
 import "server-only";
+import { writtenDraft } from "./draft-rules";
 import { offers } from "./client-services";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { db, clients, contentIdeas, editorialEntries, seoChanges, type Client } from "./db";
@@ -33,7 +34,7 @@ export async function pendingApprovals(clientId?: string): Promise<ApprovalItem[
   ]);
   const name = new Map(list.map((c) => [c.id, c.name]));
   const out: ApprovalItem[] = [];
-  for (const i of ideas) { const kind = approvalKind(i); if (kind && name.has(i.clientId)) out.push({ id: i.id, source: "idea", clientId: i.clientId, clientName: name.get(i.clientId)!, kind, title: i.title, createdAt: i.createdAt, automated: true }); }
+  for (const i of ideas) { const kind = approvalKind(i); if (kind && name.has(i.clientId) && ((kind !== "refresh" && kind !== "article") || writtenDraft({ article: i.data.article, brief: i.brief, blocks: i.data.blocks }))) out.push({ id: i.id, source: "idea", clientId: i.clientId, clientName: name.get(i.clientId)!, kind, title: i.title, createdAt: i.createdAt, automated: true }); }
   for (const a of articles) if (name.has(a.clientId) && a.article?.trim()) out.push({ id: a.id, source: "article", clientId: a.clientId, clientName: name.get(a.clientId)!, kind: "article", title: a.title, createdAt: a.updatedAt, automated: (a.data as Record<string, unknown>)?.source === "automation" || Boolean((a.data as Record<string, unknown>)?.occurrence) || Boolean(a.occurrence) });
   return out.sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime());
 }

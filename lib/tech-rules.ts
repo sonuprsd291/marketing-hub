@@ -1,4 +1,5 @@
 import { contentText } from "./content-text";
+import { textSketch } from "./page-change-rules";
 import { sentHome } from "./missing-page-rules";
 import type { Platform } from "./website-type";
 /** Pure technical SEO rules. No network or database access. */
@@ -56,7 +57,7 @@ export function extract(html: string) {
     h1: [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)].map((m) => dec(text(m[1]))).filter(Boolean),
     imagesTotal: imgs.length, imagesNoAlt: imgs.filter(noAlt).length,
     noAltSrcs: [...new Set(imgs.filter(noAlt).map((t) => imageKey(attr(t, "data-src") || attr(t, "src") || "")).filter(Boolean))],
-    ...(() => { const t = contentText(html); return { words: t.words, textHash: t.hash }; })(),
+    ...(() => { const t = contentText(html); return { words: t.words, textHash: t.hash, sketch: textSketch(t.text) }; })(),
     mixed: insecureResources(html).length > 0,
     appShell: appShell(html),
   };

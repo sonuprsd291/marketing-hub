@@ -1,10 +1,11 @@
 /**
- * The SEO to-do list: every piece of SEO work for a client in one list, duplicates merged, biggest impact first.
+ * The SEO to-do list: every piece of SEO work for a client in one list, duplicates merged, one item per page, high priority first.
  * Pure (no server imports) so scripts/test-seo-queue.mjs can import it. Data loading is in lib/seo-queue.ts.
  */
 import { seoChecks } from "./opportunity-rules";
 import { benchmarkCtr, type CtrCurve } from "./ctr-benchmark";
 import { frozenLookup, issueWaits } from "./seo-safe-rules";
+import type { NewPage } from "./new-page-rules";
 import { pageLevel, targetWeight, TARGET_LABEL, type TargetKeyword, type TargetLevel } from "./target-keywords-math";
 
 export type PageStat = { page: string; clicks: number; impressions: number; ctr: number; position: number; prevClicks: number };
@@ -28,6 +29,10 @@ export type QueueItem = {
   ideaId?: string; issueId?: string;
   /** The page ranks for one of the client's target keywords: main ones come first in the list. */
   target?: { keyword: string; level: "main" | "tracked" };
+  /** The page's main keyword in the Keyword Review. Null = none chosen yet. Left out when the item is not about one page. */
+  mainKeyword?: string | null;
+  /** Everything to do on this page, most useful first, when there is more than one job. The item itself repeats the first. */
+  jobs?: QueueItem[];
 };
 
 export const KIND_LABEL: Record<QueueKind, string> = { target: "Target keyword", problem: "Site problem", title: "Title & description", content: "Improve page", article: "New article", index: "Indexing", idea: "SEO idea" };
@@ -59,9 +64,41 @@ export function pagePath(url: string | null | undefined): string {
   return p || "/";
 }
 
+/** One page = one item, also when only the address style differs. A ?query makes it another page. */
+const pageId = (url: string) => { let q = ""; try { q = new URL(url, "https://x.invalid").search; } catch { /* keep the path only */ } return `${pagePath(url).toLowerCase()}${q}`; };
+/** What a page can realistically reach from here. Page one is only a goal for a page that is not on it. Null = nothing to push. */
+export function pushGoal(position: number): "onto page one" | "into the top 3" | null {
+  const p = Math.round(position * 10) / 10;
+  return p > 10 ? "onto page one" : p > 3 ? "into the top 3" : null;
+}
+const niceDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+
+const PRIORITY_RANK = { high: 0, medium: 1, low: 2 } as const;
+/** High priority first; then the client's main keywords, their other target keywords, and the size of the gain. */
+export function queueOrder(a: QueueItem, b: QueueItem) {
+  const target = (i: QueueItem) => (i.target?.level === "main" ? 0 : i.target ? 1 : 2);
+  return PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || target(a) - target(b) || b.gain - a.gain || a.title.localeCompare(b.title);
+}
+
+/** Every job on one page becomes one item: the most useful job leads and the rest are listed under it. */
+function onePerPage(items: QueueItem[]): QueueItem[] {
+  const by = new Map<string, QueueItem[]>(), out: QueueItem[] = [];
+  for (const i of items) if (i.page) by.set(pageId(i.page), [...(by.get(pageId(i.page)) ?? []), i]); else out.push(i);
+  for (const list of by.values()) {
+    const jobs = list.sort(queueOrder), lead = jobs[0];
+    if (jobs.length === 1) { out.push(lead); continue; }
+    out.push({ ...lead, title: `Work on ${pagePath(lead.page)}: ${jobs.length} jobs`, why: jobs.map((j) => j.title).join(". ") + ".", gain: jobs.reduce((n, j) => n + j.gain, 0), target: jobs.find((j) => j.target?.level === "main")?.target ?? jobs.find((j) => j.target)?.target, jobs });
+  }
+  return out;
+}
+/** The item, or one of its jobs, is of this kind. */
+export const hasKind = (i: QueueItem, kind: QueueKind) => (i.jobs ?? [i]).some((j) => j.kind === kind);
+
 const round = (n: number) => Math.max(0, Math.round(n));
 const pct = (n: number) => `${n.toFixed(n < 1 ? 2 : 1)}%`;
 const priorityOf = (gain: number): QueueItem["priority"] => (gain >= 20 ? "high" : gain >= 5 ? "medium" : "low");
+/** More new pages than this are listed as one item. */
+const WAIT_EACH = 10;
 const SEVERITY_FLOOR: Record<string, number> = { high: 12, medium: 4, low: 1 };
 const SEVERITY_SHARE: Record<string, number> = { high: 0.15, medium: 0.05, low: 0.01 };
 
@@ -71,6 +108,10 @@ export function buildQueue(input: {
   notIndexed: number; articlesThisWeek: number; searchConsole: boolean;
   /** Pages changed in the last four weeks: nothing that would rewrite them is listed until their result can be read. */
   frozen?: { url: string; freezeUntil: string }[];
+  /** Pages that went live lately and are not in Google yet: each gets one "Waiting for Google" item instead of more work. */
+  fresh?: NewPage[];
+  /** Pages with a main keyword in the Keyword Review. Left out = the review was not read. */
+  mainKeywords?: { url: string; keyword: string }[];
   /** This site's non-brand CTR by position; the generic curve is used without it. */
   ctrCurve?: CtrCurve | null;
   /** Tracked keywords (targets) with their Search Console numbers when known. */
@@ -81,7 +122,10 @@ export function buildQueue(input: {
   const isBusy = (page: string | null, area: Busy["area"]) => busy.has(`${pagePath(page)}|${area}`);
   const stat = new Map(input.pages.map((p) => [pagePath(p.page), p]));
   const clicksOf = (url: string) => stat.get(pagePath(url))?.clicks ?? 0;
-  const waits = frozenLookup(input.frozen ?? []);
+  const fresh = input.fresh ?? [], isNew = new Set(fresh.map((f) => pageId(f.url)));
+  const frozenUntil = frozenLookup(input.frozen ?? []);
+  /** No rewriting now: the page changed lately, or Google has not seen it yet. */
+  const waits = (url: string | null | undefined) => frozenUntil(url) ?? (url && isNew.has(pageId(url)) ? "new" : null);
   const items: QueueItem[] = [];
   const taken = new Set<string>(); // page|area already in the list
   const q = (path: string) => `${path}${path.includes("?") ? "&" : "?"}client=${clientId}`;
@@ -128,15 +172,15 @@ export function buildQueue(input: {
   // 3. Pages to improve: losing clicks, or close to page one.
   for (const p of input.pages) {
     if (waits(p.page) || isBusy(p.page, "content") || taken.has(`${pagePath(p.page)}|content`)) continue;
-    const falling = seoChecks.declining(p), near = !falling && p.position >= 8 && p.position <= 20 && p.impressions >= 200;
+    const falling = seoChecks.declining(p), goal = pushGoal(p.position), near = !falling && goal !== null && p.position <= 20 && p.impressions >= 200;
     if (!falling && !near) continue;
     const gain = falling ? p.prevClicks - p.clicks : p.impressions * 0.04;
     const idea = ideaFor(p.page, "content");
     taken.add(`${pagePath(p.page)}|content`);
     items.push({
       key: `content:${pagePath(p.page)}`, clientId, kind: "content", page: p.page,
-      title: falling ? `Win back clicks on ${pagePath(p.page)}` : `Push ${pagePath(p.page)} onto page one`,
-      why: falling ? `Clicks fell from ${p.prevClicks} to ${p.clicks} compared with the month before.` : `Average position ${p.position.toFixed(1)} with ${p.impressions.toLocaleString("en-IN")} impressions. A stronger page could reach the top 5.`,
+      title: falling ? `Win back clicks on ${pagePath(p.page)}` : `Push ${pagePath(p.page)} ${goal}`,
+      why: falling ? `Clicks fell from ${p.prevClicks} to ${p.clicks} compared with the month before.` : `Average position ${p.position.toFixed(1)} with ${p.impressions.toLocaleString("en-IN")} impressions.`,
       gain, estimate: false, priority: priorityOf(gain), // ranks the list only: a fixed CTR curve cannot predict real extra clicks
       action: idea ? { type: "work-idea", ideaId: idea.id } : { type: "link", href: pageHref(p.page) },
       actionLabel: "Improve this page", tool: { label: "Pages to refresh", href: q("/seo/content-refresh") }, ideaId: idea?.id,
@@ -166,7 +210,16 @@ export function buildQueue(input: {
     });
   }
 
-  // 5. Pages Google hasn't indexed.
+  // 5. Pages Google hasn't indexed. New pages get time first: one item each, with the day to look again.
+  const broken = new Set(input.issues.filter((i) => i.severity === "high").map((i) => pageId(i.url)));
+  const wait = fresh.filter((f) => !broken.has(pageId(f.url)));
+  const unknown = "Search Console has no answer for it yet, so the Hub can't say whether Google has it.";
+  const waiting = (key: string, title: string, why: string, page: string | null): QueueItem => ({
+    key, clientId, kind: "index", page, title, why, gain: 0, estimate: false, priority: "low",
+    action: { type: "link", href: page ? pageHref(page) : q("/seo/indexing") }, actionLabel: page ? "See the page" : "See the pages", tool: { label: "Indexing", href: q("/seo/indexing") },
+  });
+  if (wait.length > WAIT_EACH) items.push(waiting("waiting", `Waiting for Google: ${wait.length} new pages`, `They went live in the last four weeks and are not in Google yet. Leave them alone and look again from ${niceDay(wait[0].review)}.`, null));
+  else for (const f of wait) items.push(waiting(`waiting:${pageId(f.url)}`, `Waiting for Google: ${pagePath(f.url)}`, `New since ${niceDay(f.since)}. ${f.checked ? "Google has not added it yet, which is normal for a new page." : unknown} Leave it alone and look again on ${niceDay(f.review)}.`, f.url));
   if (input.notIndexed > 0) items.push({
     key: "index", clientId, kind: "index", page: null,
     title: `${input.notIndexed} page${input.notIndexed === 1 ? " is" : "s are"} not in Google`,
@@ -186,7 +239,9 @@ export function buildQueue(input: {
 
   // 7. Target keywords. Work on a target keyword's page counts more (main ×3, tracked ×1.5), and main keywords
   // never sit below medium priority. A target that is not yet in the top 3 gets its own item if nothing else covers its page.
-  const targets = input.targets ?? [];
+  // A keyword that ranks nowhere yet belongs to the page the Keyword Review chose for it.
+  const pageFor = new Map((input.mainKeywords ?? []).map((k) => [k.keyword.toLowerCase(), k.url]));
+  const targets = (input.targets ?? []).map((t) => (t.page ? t : { ...t, page: pageFor.get(t.keyword.toLowerCase()) ?? null }));
   if (targets.length) {
     for (const i of items) {
       const level: TargetLevel = pageLevel(i.page, targets);
@@ -206,7 +261,7 @@ export function buildQueue(input: {
       items.push({
         key: `target|${t.keyword}`, clientId, kind: "target", page: t.page ?? null,
         title: `${t.main ? "Main" : "Target"} keyword “${t.keyword}” ${pos !== null ? `is #${Math.round(pos)}` : t.checked ? "isn't ranking" : "has no position yet"}`,
-        why: t.page ? `${TARGET_LABEL[level]} that ${where}. Improve the page that ranks for it (${pagePath(t.page)}): answer the search fully, add proof and internal links to it.` : `${TARGET_LABEL[level]} that ${where}. Pick the page that should rank for it, or plan an article for it.`,
+        why: t.page ? `${TARGET_LABEL[level]} that ${where}. ${pos !== null ? `Goal: ${pushGoal(pos)}. ` : ""}Improve ${pos !== null ? "the page that ranks for it" : "its page"} (${pagePath(t.page)}): answer the search fully, add proof and internal links to it.` : `${TARGET_LABEL[level]} that ${where}. Pick the page that should rank for it, or plan an article for it.`,
         gain: (t.main ? 25 : 8) + Math.min(40, (t.impressions ?? 0) * 0.02), estimate: false, priority: t.main ? "high" : "medium",
         action: { type: "link", href: t.page ? q(`/seo/page-improve?page=${encodeURIComponent(t.page)}&keyword=${encodeURIComponent(t.keyword)}`) : q(`/seo/content?keyword=${encodeURIComponent(t.keyword)}`) },
         actionLabel: t.page ? "Improve the page" : "Plan content", tool: { label: "Rankings", href: q("/seo/rankings") },
@@ -215,9 +270,12 @@ export function buildQueue(input: {
     }
   }
 
-  // Main keyword work first, then target keyword work, then by expected gain.
-  const rankOf = (i: QueueItem) => (i.target?.level === "main" ? 0 : i.target ? 1 : 2);
-  return items.sort((a, b) => rankOf(a) - rankOf(b) || b.gain - a.gain || a.title.localeCompare(b.title));
+  // The Keyword Review says what each page is for.
+  if (input.mainKeywords) {
+    const chosen = new Map(input.mainKeywords.map((k) => [pageId(k.url), k.keyword]));
+    for (const i of items) if (i.page) i.mainKeyword = chosen.get(pageId(i.page)) ?? null;
+  }
+  return onePerPage(items).sort(queueOrder);
 }
 
 /** "~40 more clicks a month" for real estimates; otherwise the priority. */

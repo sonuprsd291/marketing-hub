@@ -10,6 +10,7 @@ import { pageList } from "@/lib/page-list";
 import { syncSitemapPages } from "@/lib/index-coverage";
 import * as sop from "@/lib/seo-sop";
 import { endFreeze as endPageFreeze, logOutsideChange } from "@/lib/seo-safe";
+import { settleChanges } from "@/lib/page-changes";
 import { SOP_STEPS } from "@/lib/seo-sop-steps";
 import { PLACEMENT_LABEL, QUERY_TYPE_LABEL, type Placement } from "@/lib/seo-sop-content";
 import { ASSISTANT_LABEL } from "@/lib/seo-sop-site";
@@ -76,6 +77,13 @@ export async function logOutside(fd: FormData) {
   await run(fd, async (c, u) => {
     const r = await logOutsideChange(c, { urls: f(fd, "urls").split(/\s+/).filter(Boolean), changedOn: f(fd, "changedOn"), reason: f(fd, "reason"), by: u.name });
     return `${plural(r.logged.length, "page")} logged.${r.already.length ? ` ${plural(r.already.length, "page")} already had this or a later change on record.` : ""}`;
+  });
+}
+/** Pages the daily check found changed: our finished work, or something else. */
+export async function settlePageChanges(fd: FormData) {
+  await run(fd, async (c, u) => {
+    const done = f(fd, "as") === "done", n = await settleChanges(c, ids(fd), done, u.name);
+    return done ? `${plural(n, "page")} marked as done. The result is compared after four weeks; until then leave ${n === 1 ? "it" : "them"} alone.` : `${plural(n, "page")} saved as ${n === 1 ? "it is" : "they are"} now. No work was logged.`;
   });
 }
 export async function endFreeze(fd: FormData) {

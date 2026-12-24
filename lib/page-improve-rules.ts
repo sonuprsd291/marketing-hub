@@ -45,7 +45,7 @@ export function improvementPlan(x: ImproveInput): ImproveStep[] {
 
   // 4. Internal links
   const linkWhy = find("links").map((f) => f.text);
-  if (!a && (x.evidence.position >= 8 || x.evidence.prevClicks > x.evidence.clicks)) linkWhy.push("Links from related pages help a page that is close to page one.");
+  if (!a && (x.evidence.position >= 8 || x.evidence.prevClicks > x.evidence.clicks)) linkWhy.push("Links from related pages help Google see that this page matters.");
   out.push({ id: "links", priority: linkWhy.length ? "medium" : "low", title: "Add internal links to and from this page", why: linkWhy.length ? linkWhy : ["Link to it from related pages with descriptive anchor text."], action: "link", href: tool("internal-links"), label: "Open Internal links" });
 
   // 5. Schema / FAQ markup

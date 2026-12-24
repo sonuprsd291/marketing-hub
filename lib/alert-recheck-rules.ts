@@ -11,13 +11,24 @@ export type Finding = { type: string; severity: string; message: string; evidenc
 export type ClosedHow = "fixed" | "ours" | "auto" | "replaced";
 export type AlertRow = { resolved: boolean; closedHow: string | null; quiet: boolean; day: string; lastDay: string | null; evidence: Evidence | null; message: string };
 /** What one daily check learned. Types it says nothing about could not be checked. */
-export type Checked = { found: Finding[]; gone: Map<string, string>; still: Set<string>; items: Map<string, { items: string[]; ours: string[] }> };
+export type Checked = { found: Finding[]; gone: Map<string, string>; still: Set<string>; items: Map<string, { items: string[]; ours: string[]; /** What to say now that some of it is over. */ message?: string }> };
 export const emptyChecked = (): Checked => ({ found: [], gone: new Map(), still: new Set(), items: new Map() });
 
 /** A closed alert that returns after this long is a new problem, not the old one. */
 export const REOPEN_DAYS = 90;
 /** Things that happened once: no check can prove them gone, so a person closes them. */
-export const oneOff = (type: string) => /^(ad_rule:|auto_undo:|rank_drop$)/.test(type);
+export const oneOff = (type: string) => /^(ad_rule:|auto_undo:)/.test(type);
+/** Alerts that need a source to be tested. Without it they can never be confirmed or cleared, so they close and say why. */
+const NEEDS: { type: RegExp; source: "meta" | "google_ads" | "ads" | "gsc" | "website" | "ga4" | "gbp" }[] = [
+  { type: /^meta_/, source: "meta" }, { type: /^gads_/, source: "google_ads" }, { type: /^budget_/, source: "ads" }, { type: /^(seo_clicks_drop|rank_drop)$/, source: "gsc" },
+  { type: /^(site_down|robots_server_error|sitemap_problems|broken_pages|missing_pages_hidden|content_quality)$/, source: "website" }, { type: /^ga4_/, source: "ga4" }, { type: /^gbp_reviews_stalled$/, source: "gbp" },
+];
+const SOURCE_NAME = { meta: "Meta Ads", google_ads: "Google Ads", ads: "An ad account", gsc: "Search Console", website: "The website", ga4: "GA4", gbp: "Google Business Profile" } as const;
+/** Why an alert can't be tested any more, or null while its source is connected. */
+export function untestable(type: string, connected: Record<keyof typeof SOURCE_NAME, boolean>): string | null {
+  const n = NEEDS.find((x) => x.type.test(type));
+  return n && !connected[n.source] ? `${SOURCE_NAME[n.source]} is no longer ${n.source === "website" ? "saved for this client" : "connected"}, so this can't be tested. It was not confirmed as fixed.` : null;
+}
 export const SECURITY = ["wp_new_admin", "wp_plugins_changed", "posts_unpublished"] as const;
 
 const uniq = (xs: string[]) => [...new Set(xs)];

@@ -203,7 +203,7 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
       <div className="rank-panel-body grid gap-8 xl:grid-cols-2">
         <form action={trackKeywords} className="space-y-3">{id}
           <h3 className="rank-panel-h">Type keywords</h3>
-          <textarea name="keywords" rows={7} className="input" placeholder={"One per line, e.g.\nwater in carton\ncustom branded water bottles\n\nSeveral groups at once:\nBottles:\ncustom branded water bottles"} />
+          <textarea name="keywords" rows={7} className="input" placeholder={"One per line, e.g.\nyour product + buyer word\nyour service + city\n\nSeveral groups at once:\nGroup name:\nfirst keyword"} />
           <div className="flex flex-wrap items-center gap-x-5 gap-y-3">{groupInput("Group")}<label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="main" value="1" /> Main keywords</label></div>
           <p className="text-xs text-slate-500">Tracked keywords steer the SEO queue, rewrites, refreshes, links and article ideas; main ones come first. A line ending in “:” starts a group. History loads 90 days back.</p>
           <SubmitButton className="btn-primary" pendingText="Adding and loading 90 days…">Track keywords</SubmitButton>

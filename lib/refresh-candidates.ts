@@ -8,6 +8,7 @@ import {seoForRange} from './range-details';
 import {gscQuery} from './integrations/google';
 import {adviceOf} from './advice';
 import {seoChecks} from './opportunity-rules';
+import {pushGoal} from './seo-queue-rules';
 import {benchmarkCtr} from './ctr-benchmark';
 import {clientPage} from './ctr-rewriter';
 import {clientImpressionAnomaly} from './seo-anomaly-db';
@@ -38,7 +39,7 @@ export async function refreshCandidates(c:Client,current:Range,previous:Range,li
   // A drop the whole site shares (season, Google update) is noted but weighs little: rewriting this page will not fix it.
   if(decl){const d=declineReason(p,site);siteWide=d.siteWide;score+=(p.prevClicks-p.clicks)*(siteWide?0.5:3);reasons.push(d.text);}
   if(ctr){const exp=benchmarkCtr(p.position,r.data.ctrCurve);score+=p.impressions*Math.max(0,exp-p.ctr)/100;reasons.push(`CTR is ${pct(p.ctr)} at average position ${p.position.toFixed(1)}; this site's non-brand searches at that position get about ${pct(exp)}.`);}
-  if(striking){score+=p.impressions*0.05;reasons.push(`Average position ${p.position.toFixed(1)} with ${p.impressions} impressions: close enough to page one that answering its searches better could move it up.`);}
+  if(striking){score+=p.impressions*0.05;reasons.push(`Average position ${p.position.toFixed(1)} with ${p.impressions} impressions: answering its searches better could move it ${pushGoal(p.position)}.`);}
   if(quick){score+=p.impressions*0.03;reasons.push(`Position ${p.position.toFixed(1)} with ${p.impressions} impressions: just below the top three, where most clicks go.`);}
   return {p,reasons,score,ctrFix:ctr,decl,siteWide,striking};
  }).filter(x=>x.reasons.length);
@@ -81,7 +82,7 @@ export async function pageEvidence(c:Client,current:Range,previous:Range,page:st
  const decl=p.impressions>0&&seoChecks.declining(p),ctr=p.impressions>0&&!anomaly?.spike&&seoChecks.ctr(p,r?.data?.ctrCurve),striking=p.position>=8&&p.position<=20&&p.impressions>=30;
  if(decl){const d=declineReason(p,siteTotals(r?.data?.pages??[]));siteWide=d.siteWide;reasons.push(d.text);}
  if(ctr)reasons.push(`CTR is ${pct(p.ctr)} at average position ${p.position.toFixed(1)}; this site's non-brand searches at that position get about ${pct(benchmarkCtr(p.position,r?.data?.ctrCurve))}.`);
- if(striking)reasons.push(`Average position ${p.position.toFixed(1)} with ${p.impressions} impressions: close to page one.`);
+ if(striking)reasons.push(`Average position ${p.position.toFixed(1)} with ${p.impressions} impressions: the next goal is to get it ${pushGoal(p.position)}.`);
  let rows:RefreshQuery[]=[];
  try{rows=(await gscQuery(c.gscSiteUrl,{startDate:current.start,endDate:current.end,dimensions:['query'],rowLimit:250,dimensionFilterGroups:[{groupType:'and',filters:[{dimension:'page',operator:'equals',expression:page}]}]})).map(row=>({query:row.keys[0],clicks:row.clicks,impressions:row.impressions,position:row.position,ctr:row.ctr*100}));}catch{rows=[];}
  // Which of its searches another page ranks clearly better for, so they are linked to, not added here.

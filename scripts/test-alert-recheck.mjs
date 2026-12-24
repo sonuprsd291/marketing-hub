@@ -60,5 +60,5 @@ test("the line under an alert says what the last check could tell", () => {
   assert.ok(oneOff("ad_rule:x:1") && !oneOff("wp_new_admin"));
   assert.match(checkLine({ type: "site_down", checkState: "still", checkedAt: at }, d), /still there/);
   assert.match(checkLine({ type: "site_down", checkState: "unknown", checkedAt: at }, d), /stays open/);
-  assert.match(checkLine({ type: "rank_drop", checkState: null, checkedAt: null }, d), /can't retest/);
+  assert.match(checkLine({ type: "ad_rule:1", checkState: null, checkedAt: null }, d), /can't retest/);
 });
