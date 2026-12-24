@@ -9,7 +9,9 @@ import { requireUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { summaryHtml } from "@/lib/report-html";
 import { clientGroupOf } from "@/lib/client-group-query";
-import { PageHeader, Card, Badge, statusTone, Flash } from "@/components/ui";
+import { PageHeader, Card, Badge, Flash } from "@/components/ui";
+import { reportPlaces, waitingReports } from "@/lib/report-queue";
+import { placeLabel, placeTone } from "@/lib/report-queue-rules";
 import { SubmitButton } from "@/components/client-widgets";
 import { saveReportSummary, saveTeamSummary, sendReportNow, deleteReport } from "../../actions";
 
@@ -27,6 +29,9 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   if (!r) notFound();
   const c = (await db.query.clients.findFirst({ where: eq(clients.id, r.clientId) }))!;
   const group = await clientGroupOf(c);
+  const places = await reportPlaces(group.businesses.map((b) => b.id)), place = places.find((x) => x.id === r.id)?.place ?? "queue";
+  const latest = place === "not_sent" ? places.find((x) => x.type === r.type) : null;
+  const waiting = (await waitingReports(null)).filter((x) => x.id !== r.id), next = r.status === "sent" ? waiting[0] : null;
   const d = r.data as Partial<ReportData>;
   const name = d.client?.name || c.name;
   const html = await reportHtml(r, c);
@@ -39,7 +44,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
     <>
       <PageHeader
         title={`${name} — ${r.type === "weekly" ? "Weekly" : "Monthly"} report`}
-        description={<>{prettyRange({ start: r.periodStart, end: r.periodEnd })}{d.businesses?.length ? ` · covers ${d.businesses.map((b) => b.name).join(", ")}` : ""} · created {prettyDate(r.createdAt)} · <Badge tone={statusTone(r.status)}>{r.status === "draft" ? "awaiting approval" : r.status}</Badge></>}
+        description={<>{prettyRange({ start: r.periodStart, end: r.periodEnd })}{d.businesses?.length ? ` · covers ${d.businesses.map((b) => b.name).join(", ")}` : ""} · created {prettyDate(r.createdAt)} · <Badge tone={placeTone(place, r.status)}>{placeLabel(place, r.status)}</Badge></>}
         actions={
           <>
             <a href={`/api/reports/${r.id}/html`} target="_blank" className="btn">Open / save as PDF</a>
@@ -66,8 +71,9 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         <div className="space-y-6">
           <Card title="Send to client">
             {r.status === "sent" ? (
-              <p className="text-sm text-gray-600">Sent {prettyDate(r.sentAt)} to {r.sentTo}.</p>
+              <p className="text-sm text-gray-600">Sent {prettyDate(r.sentAt)}{r.sentBy ? ` by ${r.sentBy}` : ""} to {r.sentTo}.{next && <> <a className="link" href={`/reports/${next.id}?client=${next.clientId}`}>Review the next one: {next.client}</a></>}</p>
             ) : null}
+            {latest && <p className="mb-3 rounded bg-amber-50 px-2 py-1.5 text-xs text-amber-900">This is an older report. <a className="link" href={`/reports/${latest.id}?client=${latest.clientId}`}>Open the latest one</a> ({prettyRange({ start: latest.periodStart, end: latest.periodEnd })}).</p>}
             {r.error && <p className="mb-3 rounded bg-red-50 px-2 py-1.5 text-xs text-red-700">{r.error}</p>}
             {!to.length ? (
               <p className="text-sm text-amber-700">This client has no report recipients. Add emails on the settings of {group.businesses.length > 1 ? "any of its businesses" : "the client"}.</p>
@@ -77,8 +83,9 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
               <form action={sendReportNow} className="mt-2 space-y-3">
                 <input type="hidden" name="id" value={r.id} />
                 <input type="hidden" name="returnTo" value={here} />
+                {r.status === "sent" && <input type="hidden" name="resend" value="1" />}
                 <p className="text-sm text-gray-600">Recipients: <span className="font-medium">{to.join(", ")}</span></p>
-                <SubmitButton permission="send_reports" className="btn-primary w-full" pendingText="Sending…" confirm={`Email this report to ${to.join(", ")}?`}>
+                <SubmitButton permission="send_reports" className="btn-primary w-full" pendingText="Sending…" confirm={`${place === "not_sent" ? "This is an older report. " : ""}Email this report to ${to.join(", ")}?`}>
                   {r.status === "sent" ? "Re-send report" : "Approve & send"}
                 </SubmitButton>
               </form>

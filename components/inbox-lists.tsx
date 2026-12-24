@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { format } from "date-fns";
 import Link from "@/components/client-link";
-import { db, socialPosts, reports, clients } from "@/lib/db";
+import { db, socialPosts, clients } from "@/lib/db";
+import { waitingReports } from "@/lib/report-queue";
 import { prettyDate } from "@/lib/dates";
 import { Card, Empty, Badge } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
@@ -44,15 +45,13 @@ export async function SocialDraftsList({ clientIds, back, ideas, ideasHref }: { 
   </div>;
 }
 
-/** Reports waiting to be checked and sent. Opening one shows the full report with Send. */
+/** The latest unsent report per client and type. Opening one shows the full report with Send. */
 export async function ReportDraftsList({ clientIds }: { clientIds: string[] | null }) {
-  const ids = scope(clientIds);
-  const rows = await db.select({ id: reports.id, type: reports.type, periodStart: reports.periodStart, periodEnd: reports.periodEnd, createdAt: reports.createdAt, clientName: clients.name }).from(reports).innerJoin(clients, eq(reports.clientId, clients.id))
-    .where(and(eq(reports.status, "draft"), ids ? inArray(reports.clientId, ids) : undefined)).orderBy(desc(reports.createdAt)).limit(50);
-  return <Card title={`Reports to check and send (${rows.length})`} padded={false}>
+  const rows = await waitingReports(clientIds);
+  return <Card title={`Review and send (${rows.length})`} padded={false} actions={<Link href="/reports?status=not_sent" className="link text-xs">Older unsent reports</Link>}>
     {rows.length ? <ul className="divide-y divide-slate-100">{rows.map((r) => <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-      <div><p className="text-sm font-semibold text-slate-900">{r.clientName}</p><p className="text-xs text-slate-500">{r.type === "monthly" ? "Monthly" : "Weekly"} report · {prettyDate(r.periodStart)} – {prettyDate(r.periodEnd)}</p></div>
-      <Link href={`/reports/${r.id}`} className="btn-primary btn-sm">Check and send</Link>
-    </li>)}</ul> : <div className="p-5"><Empty title="No reports waiting">Weekly and monthly reports appear here before they are sent.</Empty></div>}
+      <div><p className="text-sm font-semibold text-slate-900">{r.client}{r.status === "failed" && <span className="ml-2"><Badge tone="red">Didn&apos;t send</Badge></span>}</p><p className="text-xs text-slate-500">{r.type === "monthly" ? "Monthly" : "Weekly"} report · {prettyDate(r.periodStart)} – {prettyDate(r.periodEnd)}</p></div>
+      <Link href={`/reports/${r.id}`} className="btn-primary btn-sm">Review and send</Link>
+    </li>)}</ul> : <div className="p-5"><Empty title="No reports waiting">The latest weekly and monthly report of each client appears here. Nothing is sent until you approve it.</Empty></div>}
   </Card>;
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mondayIdeaPlan, weeklyFlow } from "../lib/weekly-flow-policy.ts";
 
 const off = { technical: false, refresh: false, links: false, products: false, ideas: false, gmb: false };
-const base = { seo: true, paid: false, social: false, searchConsole: true, reports: { weekly: true, monthly: true, recipients: true, autoSend: false }, autopilot: { ...off }, paidChecks: false, socialIdeas: false, articles: false, ctr: false };
+const base = { seo: true, paid: false, social: false, searchConsole: true, reports: { weekly: true, monthly: true, recipients: true }, autopilot: { ...off }, paidChecks: false, socialIdeas: false, articles: false, ctr: false };
 
 test("Monday ideas run fully when no automation covers them", () => assert.deepEqual(mondayIdeaPlan(base), { run: true, ctr: true, refresh: true, articles: true }));
 test("autopilot SEO ideas replace the Monday ideas", () => assert.equal(mondayIdeaPlan({ ...base, autopilot: { ...off, ideas: true } }).run, false));

@@ -13,6 +13,7 @@ import { internalLinkPlan } from "@/lib/seo-write";
 import { generateAdCopy, improveAdCopy, restoreAdCopy } from "@/lib/jobs/content";
 import { getSetting, setSetting } from "@/lib/settings";
 import { applySeoToSite, undoSeoApply } from "@/lib/seo-publish";
+import { isIdea } from "@/lib/idea-queue-rules";
 import { seoToolLink } from "@/lib/seo-tools";
 import { refreshCandidates, pageEvidence } from "@/lib/refresh-candidates";
 import { buildGmbDraft, buildRefreshDraft } from "@/lib/content-drafts";
@@ -54,7 +55,7 @@ export async function updateChannelWork(fd:FormData) {
     if(!idea||ideaChannel(idea)!==channel)throw new Error("Work item not found in this client/channel.");
     const status=z.enum(["new","approved","done","dismissed"]).parse(field(fd,"status"));
     const owner=z.string().max(120).parse(field(fd,"owner")),due=field(fd,"due");if(due&&!validDay(due))throw new Error("Choose a valid due date.");
-    const base:Record<string,unknown>={...idea.data};if(fd.has("owner")){base.owner=owner;base.due=due||null;}if(status==="done"&&idea.status!=="done"){base.doneAt=new Date().toISOString();delete base.outcome;}if(status!=="done"&&idea.status==="done")delete base.doneAt;await db.update(contentIdeas).set({status,data:base}).where(and(eq(contentIdeas.id,id),eq(contentIdeas.clientId,c.id)));
+    const base:Record<string,unknown>={...idea.data};if(fd.has("owner")){base.owner=owner;base.due=due||null;}if(status==="done"&&idea.status!=="done"){base.doneAt=new Date().toISOString();delete base.outcome;}if(status!=="done"&&idea.status==="done")delete base.doneAt;await db.update(contentIdeas).set({status,data:base,...(status==="new"?{lastOpenedAt:new Date()}:{})}).where(and(eq(contentIdeas.id,id),eq(contentIdeas.clientId,c.id)));
     message={ok:status==="approved"?"Added to the task queue.":`Work item marked ${status}.`};
   }catch(error){message={error:errorText(error)};}
   finish(fd,message);
@@ -273,8 +274,10 @@ function inScope(idea:Idea,mode:string,state:string){
   if(mode==="content-refresh")return idea.type==="refresh";
   if(mode==="ad-copy")return idea.type==="ad_copy";
   if(mode==="gmb")return idea.type==="gmb_draft";
+  if(mode==="opportunities"&&state==="archived")return ["archived","merged"].includes(idea.status);
   const want=state==="done"?"done":state==="approved"?"approved":state==="dismissed"?"dismissed":mode==="tasks"?"approved":"new";
   if(idea.status!==want)return false;
+  if(mode==="opportunities"&&want==="new")return isIdea(idea);
   if(mode==="opportunities")return !["article","refresh","gmb","ctr_rewrite"].includes(String(idea.data.kind))&&idea.type!=="ad_copy";
   return true;
 }

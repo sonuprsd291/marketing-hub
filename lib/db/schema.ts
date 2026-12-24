@@ -82,7 +82,7 @@ export const clients = pgTable("clients", {
   /** Services the agency provides (seo, google_ads, meta_ads, social). Null = all. Others are hidden in the dashboard. */
   services: jsonb("services").$type<string[]>(),
   active: boolean("active").notNull().default(true),
-  /** Send reports without manual approval */
+  /** No longer used: every report waits for a person to approve and send it. */
   autoSendReports: boolean("auto_send_reports").notNull().default(false),
   /** Publish AI-generated social posts without manual approval */
   autoPublishSocial: boolean("auto_publish_social").notNull().default(false),
@@ -297,6 +297,8 @@ export const reports = pgTable("reports", {
   status: text("status").$type<ReportStatus>().notNull().default("draft"),
   sentAt: timestamp("sent_at", { withTimezone: true }),
   sentTo: text("sent_to"),
+  /** The person who approved and sent it. */
+  sentBy: text("sent_by"),
   error: text("error"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -346,7 +348,9 @@ export const contentIdeas = pgTable("content_ideas", {
   brief: text("brief"),
   keywords: text("keywords").array().notNull().default([]),
   data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
-  status: text("status").notNull().default("new"), // new | approved | done | dismissed
+  status: text("status").notNull().default("new"), // new | approved | done | dismissed | archived (not opened for 30 days) | merged (duplicate)
+  /** When a person last opened it (or it was made or restored). Unopened for 30 days = archived. */
+  lastOpenedAt: timestamp("last_opened_at", { withTimezone: true }).notNull().defaultNow(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

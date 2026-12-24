@@ -1,4 +1,5 @@
 import { isEcommerce, reportingFor, purchaseStats } from "../client-reporting";
+import { sendBlock } from "../report-queue-rules";
 import { and, between, desc, eq, ne, sql } from "drizzle-orm";
 import { db, clients, reports, keywordStats, socialPosts, alerts, type Client, type Report } from "../db";
 import { lastMonth, lastNDays, lagRange, type Range, prettyRange } from "../dates";
@@ -331,9 +332,6 @@ export async function generateReport(clientId: string, type: "weekly" | "monthly
     .insert(reports)
     .values({ clientId: c.id, type, periodStart: data.period.start, periodEnd: data.period.end, data, summary, teamSummary })
     .returning();
-  if (c.autoSendReports && reportRecipients(group.businesses).length) {
-    await sendReport(report.id).catch(() => {});
-  }
   return report;
 }
 
@@ -347,9 +345,12 @@ export async function reportHtml(r: Report, c: Client) {
   });
 }
 
-export async function sendReport(reportId: string) {
+/** Emails a report. Only called for a person who pressed send: `by` is who approved it, and it is saved with the report. */
+export async function sendReport(reportId: string, o: { by: string; resend?: boolean }) {
   const r = await db.query.reports.findFirst({ where: eq(reports.id, reportId) });
   if (!r) throw new Error("Report not found");
+  const no = sendBlock(r, { by: o.by, resend: !!o.resend });
+  if (no) throw new Error(no);
   const c = await db.query.clients.findFirst({ where: eq(clients.id, r.clientId) });
   if (!c) throw new Error("Client not found");
   const d = r.data as ReportData;
@@ -362,10 +363,10 @@ export async function sendReport(reportId: string) {
       subject: `${name} — ${d.type === "weekly" ? "Weekly" : "Monthly"} marketing report (${prettyRange(d.period)})`,
       html: await reportHtml(r, c),
     });
-    await db.update(reports).set({ status: "sent", sentAt: new Date(), sentTo: to.join(", "), error: null }).where(eq(reports.id, r.id));
+    await db.update(reports).set({ status: "sent", sentAt: new Date(), sentTo: to.join(", "), sentBy: o.by.slice(0, 200), error: null }).where(eq(reports.id, r.id));
   } catch (e) {
     const msg = friendlyEmailError(e instanceof Error ? e.message : String(e));
-    await db.update(reports).set({ status: "failed", error: msg }).where(eq(reports.id, r.id));
+    await db.update(reports).set({ ...(r.status === "sent" ? {} : { status: "failed" as const }), error: msg }).where(eq(reports.id, r.id));
     throw new Error(msg);
   }
 }

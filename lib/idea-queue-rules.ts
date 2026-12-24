@@ -1,0 +1,116 @@
+/**
+ * Saved ideas: one card per piece of work, best first, and old unopened ones put away.
+ * Pure (no server imports) so scripts/test-idea-queue.mjs can import it. Data loading is in lib/idea-queue.ts.
+ */
+import { benchmarkCtr } from "./ctr-benchmark";
+import { normPage, normTitle } from "./idea-dedupe";
+import { ideaArea } from "./seo-queue-rules";
+import { variantKey } from "./seo-sop-keywords";
+
+/** How many ideas a client's list shows before "Show all". */
+export const TOP_IDEAS = 5;
+/** An idea nobody opened for this many days is archived. It can be restored. */
+export const ARCHIVE_DAYS = 30;
+/** Below this many impressions the numbers say nothing. */
+const MIN_IMPRESSIONS = 10;
+
+export type SavedIdea = { id: string; clientId: string; type: string; title: string; keywords: string[]; data: Record<string, unknown>; status: string; createdAt: Date; lastOpenedAt: Date };
+export type IdeaChannel = "seo" | "paid" | "social";
+export type Impact = { level: "high" | "medium" | "low" | "unknown"; score: number; why: string };
+export type ImpactFacts = {
+  pages: Map<string, { clicks: number; impressions: number; ctr: number; position: number; prevClicks: number }>; // by normPage
+  searches: Map<string, { monthly: number | null; impressions: number }>;                                          // by lower-case keyword
+};
+export const NO_FACTS: ImpactFacts = { pages: new Map(), searches: new Map() };
+
+/** Finished drafts and tool output are saved in the same table; they are work waiting for approval, not ideas. */
+export const DRAFT_KINDS = ["article", "refresh", "gmb", "ctr_rewrite", "task"];
+export const DRAFT_TYPES = ["ad_copy", "gmb_draft", "ctr_rewrite", "channel_task", "technical_report"];
+export const isIdea = (i: Pick<SavedIdea, "type" | "data">) => !DRAFT_TYPES.includes(i.type) && !DRAFT_KINDS.includes(String(i.data.kind ?? "")) && i.data.automation !== true && !i.data.article && !i.data.postId;
+
+export const channelOf = (i: Pick<SavedIdea, "type" | "data">): IdeaChannel => {
+  const c = i.data.channel;
+  return c === "seo" || c === "paid" || c === "social" ? c : i.type === "social_idea" ? "social" : i.type === "ad_copy" ? "paid" : "seo";
+};
+const pageOf = (i: Pick<SavedIdea, "data">) => { const p = i.data.page ?? i.data.sourceUrl; return typeof p === "string" && p ? p : null; };
+const areaOf = (i: Pick<SavedIdea, "type" | "data">) => ideaArea({ type: i.type, tool: typeof i.data.tool === "string" ? i.data.tool : null });
+
+/** Two ideas that share a key are the same work: the same topic, the same job on the same page, or an article for the same search. */
+export function workKeys(i: Pick<SavedIdea, "type" | "title" | "keywords" | "data">): string[] {
+  const ch = channelOf(i), topic = normTitle(i.title), page = pageOf(i), area = areaOf(i), keys: string[] = [];
+  if (topic) keys.push(`${ch}|topic|${page ? normPage(page) : ""}|${topic}`);
+  if (ch !== "seo") return keys;
+  if (page && area && area !== "other" && area !== "article") keys.push(`seo|${typeof i.data.tool === "string" && i.data.tool === "links" ? "links" : area}|${normPage(page)}`);
+  const main = area === "article" && !page && i.keywords[0] ? variantKey(i.keywords[0]) : "";
+  if (main) keys.push(`seo|article|${main}`);
+  return keys;
+}
+
+const n = (x: number) => Math.round(x).toLocaleString("en-IN");
+const level = (gain: number): Impact["level"] => (gain >= 20 ? "high" : gain >= 5 ? "medium" : "low");
+const UNKNOWN: Impact = { level: "unknown", score: 0, why: "No numbers for this yet" };
+
+/** Likely impact from the client's own numbers. Without numbers it says so; it never guesses. */
+export function impactOf(i: Pick<SavedIdea, "type" | "keywords" | "data">, facts: ImpactFacts): Impact {
+  const ch = channelOf(i);
+  if (ch === "social") {
+    const s = Number(i.data.score);
+    return Number.isFinite(s) && s > 0 ? { level: s >= 75 ? "high" : s >= 55 ? "medium" : "low", score: s, why: `Scored ${Math.round(s)} out of 100` } : UNKNOWN;
+  }
+  if (ch === "paid") {
+    const sev = (i.data.finding as { severity?: unknown } | undefined)?.severity;
+    return sev === "high" || sev === "medium" || sev === "low" ? { level: sev, score: { high: 30, medium: 10, low: 2 }[sev], why: "From the weekly check of the ad account's numbers" } : UNKNOWN;
+  }
+  const area = areaOf(i), page = pageOf(i), p = page ? facts.pages.get(normPage(page)) : undefined;
+  if (page && area !== "article") {
+    if (!p || p.impressions < MIN_IMPRESSIONS && p.prevClicks < MIN_IMPRESSIONS) return UNKNOWN;
+    const seen = `The page was seen ${n(p.impressions)} times`;
+    if (area === "title") { const g = p.impressions * Math.max(0, benchmarkCtr(p.position) - p.ctr) / 100; return { level: level(g), score: g, why: `${seen} and clicked ${n(p.clicks)} times, at position ${p.position.toFixed(1)}` }; }
+    const lost = p.prevClicks - p.clicks;
+    if (area === "content" && lost > 0) return { level: level(lost), score: lost, why: `The page lost ${n(lost)} clicks (${n(p.prevClicks)} to ${n(p.clicks)})` };
+    const g = area === "content" && p.position >= 8 && p.position <= 20 ? p.impressions * 0.04 : p.clicks * 0.1;
+    return { level: level(g), score: g, why: `${seen} and clicked ${n(p.clicks)} times` };
+  }
+  const known = i.keywords.map((k) => ({ k, ...facts.searches.get(k.toLowerCase().trim()) })).filter((x) => (x.monthly ?? 0) > 0 || (x.impressions ?? 0) >= MIN_IMPRESSIONS);
+  if (!known.length) return UNKNOWN;
+  // The best single search, never a sum: Google gives close variants the same volume.
+  const best = known.sort((a, b) => Math.max(b.monthly ?? 0, b.impressions ?? 0) - Math.max(a.monthly ?? 0, a.impressions ?? 0))[0], g = Math.max(best.monthly ?? 0, best.impressions ?? 0) * 0.03;
+  return { level: level(g), score: g, why: (best.monthly ?? 0) >= (best.impressions ?? 0) ? `About ${n(best.monthly!)} searches a month for “${best.k}”` : `The site was seen ${n(best.impressions!)} times for “${best.k}”` };
+}
+export const IMPACT_LABEL: Record<Impact["level"], string> = { high: "High impact", medium: "Medium impact", low: "Low impact", unknown: "Impact not known" };
+
+/** Best first. Ideas with no numbers come after every idea with numbers; among equals the newest wins. */
+export function rankIdeas<T extends SavedIdea>(ideas: T[], facts: ImpactFacts): (T & { impact: Impact })[] {
+  return ideas.map((i) => ({ ...i, impact: impactOf(i, facts) }))
+    .sort((a, b) => Number(a.impact.level === "unknown") - Number(b.impact.level === "unknown") || b.impact.score - a.impact.score || b.createdAt.getTime() - a.createdAt.getTime() || a.id.localeCompare(b.id));
+}
+/** The first few per client, keeping the order given. */
+export function topPerClient<T extends { clientId: string }>(ranked: T[], max = TOP_IDEAS): T[] {
+  const seen = new Map<string, number>();
+  return ranked.filter((i) => { const k = (seen.get(i.clientId) ?? 0) + 1; seen.set(i.clientId, k); return k <= max; });
+}
+
+export type Tidy = { merge: { id: string; into: string }[]; archive: string[] };
+/**
+ * What the daily tidy does with one client's open ideas (new + approved).
+ * Duplicates join the idea already being worked on, else the one with the best numbers; one that breaks the client's rules
+ * never hides a clean one. What a person restored is left alone. Then new ideas nobody opened for 30 days are archived.
+ */
+export function tidyPlan(ideas: SavedIdea[], facts: ImpactFacts, now: Date, broken: ReadonlySet<string> = new Set()): Tidy {
+  const list = rankIdeas(ideas.filter(isIdea), facts), order = (i: SavedIdea) => (i.status === "approved" ? 0 : broken.has(i.id) ? 2 : 1);
+  const owner = new Map<string, string>(), opened = new Map<string, number>(), merge: Tidy["merge"] = [];
+  for (const i of list.sort((a, b) => order(a) - order(b))) {
+    const keys = workKeys(i), into = i.status === "new" && i.data.keepSeparate !== true ? keys.map((k) => owner.get(k)).find(Boolean) : undefined;
+    if (into) { merge.push({ id: i.id, into }); opened.set(into, Math.max(opened.get(into)!, i.lastOpenedAt.getTime())); continue; }
+    opened.set(i.id, i.lastOpenedAt.getTime());
+    for (const k of keys) if (!owner.has(k)) owner.set(k, i.id);
+  }
+  const cut = now.getTime() - ARCHIVE_DAYS * 86400000, gone = new Set(merge.map((m) => m.id));
+  return { merge, archive: list.filter((i) => i.status === "new" && !gone.has(i.id) && opened.get(i.id)! <= cut).map((i) => i.id) };
+}
+
+/** The saved fields when a person puts an idea back: the 30 days start again, and a merged one stays on its own. */
+export function restoredData(data: Record<string, unknown>, status: string): Record<string, unknown> {
+  const rest = { ...data }; delete rest.putAwayAt; delete rest.mergedInto; delete rest.mergedTitle;
+  return status === "merged" ? { ...rest, keepSeparate: true } : rest;
+}

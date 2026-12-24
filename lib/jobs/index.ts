@@ -13,7 +13,7 @@ import { db, clients, jobRuns, type Alert } from "../db";
 import { syncClient } from "./sync";
 import { keywordDataDaily, collectSerpResults } from "../keyword-data";
 import { runAlerts } from "./alerts";
-import { generateReport, generateReportOnce, sendReport } from "./reports";
+import { generateReport, generateReportOnce } from "./reports";
 import { generateContentIdeas } from "./content";
 import { measureOutcomes, measureChangeOutcomes } from "../seo-outcomes";
 import { autoUndoCheck } from "../autopilot-advance";
@@ -34,8 +34,8 @@ export const JOBS = {
   editorial: {label:"Autopilot & automations",schedule:"Every 15 minutes",description:"Runs the weekly SEO, paid and social autopilots from Monday 09:00 (one task per client per run, 3 clients at a time), plus article and CTR automations on the days you picked. Everything it makes waits for approval unless you turned on auto-approve or auto go-live. Also sends approved website changes live and checks they show on the page, and checks sitemap pages with Google and Bing (Index coverage, a small batch per client each run)."},
   daily: { label: "Daily data sync + alerts", schedule: "Every day 07:00", description: "Pulls yesterday's data for every active client (Search Console, GA4, Bing, rankings, search volumes, live Google positions where turned on, Google Ads, Meta Ads, store orders, Business Suite leads, Google Business, Merchant Center, LinkedIn), checks for problems, emails the alert digest and measures how earlier changes did. Every weekly task is built from this data." },
   publish: { label: "Publish scheduled posts + IndiaMART enquiries", schedule: "Every 15 minutes", description: "Publishes approved social posts whose scheduled time has arrived, pulls new IndiaMART enquiries (sent on to the client's Business Suite when connected) and saves finished live Google position checks. Also loads a slice of each client's 16-month Search Console history (every search × page × country × device, and rich results) until it is complete." },
-  weekly: { label: "Weekly reports + digests", schedule: "Mondays 09:00", description: "Creates weekly reports (sent automatically only for auto-send clients, otherwise waiting in Reports) and emails the SEO, paid and social digests. Also writes SEO ideas for clients whose autopilot SEO ideas switch is off, skipping anything CTR automation or autopilot page refresh already covers." },
-  monthly: { label: "Monthly reports", schedule: "1st of month 09:00", description: "Creates last month's report for every client." },
+  weekly: { label: "Weekly reports + digests", schedule: "Mondays 09:00", description: "Creates weekly reports (never emailed on their own: each waits in Reports → Review and send) and emails the SEO, paid and social digests. Also writes SEO ideas for clients whose autopilot SEO ideas switch is off, skipping anything CTR automation or autopilot page refresh already covers." },
+  monthly: { label: "Monthly reports", schedule: "1st of month 09:00", description: "Creates last month's report for every client. Each waits in Reports → Review and send." },
 } as const;
 
 export type JobName = keyof typeof JOBS;
@@ -132,12 +132,15 @@ export async function runJob(name: JobName) {
         await import("../seo-safe").then((m) => m.compareReleases()).catch((e) => failures.push(`page comparisons: ${e instanceof Error ? e.message : e}`));
         // Undo automatic go-live changes whose page lost 30%+ clicks in the next 14 days.
         await autoUndoCheck().catch((e) => failures.push(`auto-undo: ${e instanceof Error ? e.message : e}`));
+        // Duplicate ideas become one, and ideas nobody opened for 30 days go to the archive. Both can be restored.
+        let tidied = "";
+        await import("../idea-queue").then((m) => m.tidyIdeas()).then((r) => { failures.push(...r.errors.slice(0, 3).map((e) => `ideas: ${e}`)); if (r.merged || r.archived) tidied = `, ${r.merged} duplicate idea${r.merged === 1 ? "" : "s"} joined, ${r.archived} old idea${r.archived === 1 ? "" : "s"} archived`; }).catch((e) => failures.push(`ideas: ${e instanceof Error ? e.message : e}`));
         // Repeating work past its end date finishes on its own.
         await import("../tasks").then((m) => m.closeEndedRepeats()).catch((e) => failures.push(`ended repeating work: ${e instanceof Error ? e.message : e}`));
         await emailAlertDigest(newAlerts).catch((e) => failures.push(`alert email: ${e.message}`));
         return {
           status: failures.length ? "partial" : "success",
-          message: `${list.length} clients synced, ${newAlerts.length} new alerts${explained}${ruleMsg}${sites}${failures.length ? `. Errors: ${failures.join("; ")}` : ""}`,
+          message: `${list.length} clients synced, ${newAlerts.length} new alerts${explained}${ruleMsg}${tidied}${sites}${failures.length ? `. Errors: ${failures.join("; ")}` : ""}`,
         };
       });
     case "publish":
@@ -186,4 +189,4 @@ export async function runJob(name: JobName) {
   }
 }
 
-export { syncClient, runAlerts, generateReport, sendReport, generateContentIdeas, publishDuePosts };
+export { syncClient, runAlerts, generateReport, generateContentIdeas, publishDuePosts };

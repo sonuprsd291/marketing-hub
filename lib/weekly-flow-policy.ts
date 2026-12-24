@@ -4,7 +4,7 @@
 export type WeeklySwitches = {
   seo: boolean; paid: boolean; social: boolean; // services the agency provides to this client
   searchConsole: boolean;
-  reports: { weekly: boolean; monthly: boolean; recipients: boolean; autoSend: boolean };
+  reports: { weekly: boolean; monthly: boolean; recipients: boolean };
   autopilot: { technical: boolean; refresh: boolean; links: boolean; products: boolean; ideas: boolean; gmb: boolean };
   paidChecks: boolean; socialIdeas: boolean; articles: boolean; ctr: boolean;
 };
@@ -20,7 +20,7 @@ export function mondayIdeaPlan(s: Pick<WeeklySwitches, "seo" | "searchConsole" |
 }
 
 /** Says plainly when a report can't reach the client, so reports don't pile up unnoticed. */
-const reportMakes = (s: WeeklySwitches, what: string) => s.reports.autoSend && s.reports.recipients ? `${what}, emailed automatically` : `${what}, waits for you to approve and send`;
+const reportMakes = (what: string) => `${what}, waits for you to review and send`;
 const reportWarn = (s: WeeklySwitches) => s.reports.recipients ? undefined : "No report recipients, so reports can't be sent. Add emails in Client setup → Reporting.";
 
 export type FlowGroup = "monday" | "autopilot" | "custom" | "monthly";
@@ -32,8 +32,8 @@ export function weeklyFlow(s: WeeklySwitches, clientId: string): FlowRow[] {
   const monday = mondayIdeaPlan(s);
   const mondayMakes = [monday.refresh && "pages losing traffic", monday.ctr && "title and description fixes", monday.articles && "article topics"].filter(Boolean).join(", ");
   const rows: (FlowRow | false)[] = [
-    { group: "monday", maker: "Weekly report", when: "Monday 09:00", on: s.reports.weekly, makes: reportMakes(s, "Last week's report"), warn: s.reports.weekly ? reportWarn(s) : undefined, where: "Reports", href: `/reports${q}`, change: "Report schedule", changeHref: `/clients/${clientId}/edit#reporting` },
-    { group: "monthly", maker: "Monthly report", when: "1st of the month, 09:00", on: s.reports.monthly, makes: reportMakes(s, "Last month's report"), warn: s.reports.monthly ? reportWarn(s) : undefined, where: "Reports", href: `/reports${q}`, change: "Report schedule", changeHref: `/clients/${clientId}/edit#reporting` },
+    { group: "monday", maker: "Weekly report", when: "Monday 09:00", on: s.reports.weekly, makes: reportMakes("Last week's report"), warn: s.reports.weekly ? reportWarn(s) : undefined, where: "Reports", href: `/reports${q}`, change: "Report schedule", changeHref: `/clients/${clientId}/edit#reporting` },
+    { group: "monthly", maker: "Monthly report", when: "1st of the month, 09:00", on: s.reports.monthly, makes: reportMakes("Last month's report"), warn: s.reports.monthly ? reportWarn(s) : undefined, where: "Reports", href: `/reports${q}`, change: "Report schedule", changeHref: `/clients/${clientId}/edit#reporting` },
     s.seo && { group: "monday", maker: "Monday SEO ideas", when: "Monday 09:00", on: monday.run, makes: monday.run ? mondayMakes : s.autopilot.ideas ? "Replaced by autopilot SEO ideas" : "Needs Search Console", where: "SEO ideas", href: `/seo/opportunities${q}`, change: "Autopilot", changeHref: ap },
     s.seo && { group: "autopilot", maker: "Autopilot: technical scan + fixes", when: "Monday from 09:00", on: s.autopilot.technical, makes: "Fixes for titles, descriptions, H1s, alt text, redirects", where: "Approvals", href: `/inbox?tab=website${q.replace("?", "&")}`, change: "Autopilot", changeHref: ap },
     s.seo && { group: "autopilot", maker: "Autopilot: page refresh", when: "Monday from 09:00", on: s.autopilot.refresh, makes: "One rewrite of the page that lost most clicks", where: "Approvals", href: `/inbox?tab=website${q.replace("?", "&")}`, change: "Autopilot", changeHref: ap },
