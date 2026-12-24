@@ -56,6 +56,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const manager=hasPermission(user.role,"manage_settings");
   const tab=settingsTab(Array.isArray(sp.tab)?sp.tab[0]:sp.tab,manager);
   if(tab==="team")redirect("/settings/team");
+  if(tab==="addons")redirect("/settings/addons");
   if(tab==="automation")redirect("/settings/automation");
   const selected=SETTINGS_TABS.find(t=>t.id===tab)!;
   if(tab==="rules"){

@@ -25,6 +25,7 @@ jobs:
       - name: WordPress plugin (lint + unit test)
         run: |
           php -l wordpress-plugin/dbs-seo-connector/dbs-seo-connector.php
+          php -l wordpress-plugin/dbs-site-shield/dbs-site-shield.php
           for e in none yoast rankmath; do ENGINE=$e php wordpress-plugin/tests/stub-test.php; done
           php wordpress-plugin/tests/updater-run.php
           php wordpress-plugin/tests/media-test.php

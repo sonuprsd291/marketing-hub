@@ -54,7 +54,7 @@ export function CommandMenu({ clients }: { clients: { id: string; name: string }
   // Words people type that aren't in the page name ("approve" → Inbox and Reports, "ideas" → the AI inboxes).
   const words = (href: string, label: string) => `${label} ${KEYWORDS[href] ?? ""}`;
   const manageTeam=useAllowed("manage_team");
-  const routes = NAV.filter(item => (item.href!=="/settings/team"||manageTeam)&&match(words(item.href,item.label)));
+  const routes = NAV.filter(item => ((item.href!=="/settings/team"&&item.href!=="/settings/addons")||manageTeam)&&match(words(item.href,item.label)));
   const matches = clients.filter(client => match(client.name));
   return <>
     <button onClick={open} className="command-trigger" aria-label="Search pages and clients"><Search size={16}/><span>Jump to…</span><kbd>⌘ K</kbd></button>
