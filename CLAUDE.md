@@ -19,7 +19,7 @@ Read `AGENTS.md` first: this is Next.js 16 with breaking changes. Check `node_mo
 ## Folder layout
 
 ```
-app/(app)/            logged-in pages: dashboard, clients, seo, ads, social, content, reports,
+app/(app)/            logged-in pages: dashboard, clients, seo, ads, social, content (graphics + videos), reports,
                       alerts, approvals, automation, channels, inbox, onpage, settings
 app/(app)/actions.ts  shared server actions; feature actions live in */*-actions/ folders
 app/api/              cron/[job], mcp, oauth, google + linkedin OAuth callbacks, media, reports, wp-plugin
@@ -30,6 +30,7 @@ lib/db/               schema.ts (all tables) + index.ts (lazy db proxy)
 lib/integrations/     Google, Meta, Shopify, WordPress, GitHub, LinkedIn, Bing, GBP, Merchant, IndiaMART, DBS Suite
 lib/jobs/             index.ts = job runner (editorial, daily, publish, weekly, monthly) + sync/alerts/reports/content/social
 lib/onpage/           website change proposals, verification, code edits via GitHub PRs
+lib/studio*.ts        content studio (/content): designs drawn on canvas in the browser; only the design is stored, never the video
 lib/mcp-tools.ts      read tools for the connector; lib/mcp-write.ts = draft/approve tools
 drizzle/              generated SQL migrations + meta/ (never hand-edit meta)
 scripts/              migrate.mjs, create-user, seed-demo, local trial, test-*.mjs

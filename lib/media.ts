@@ -1,6 +1,7 @@
 import "server-only";
-import { and, eq, inArray, lt, notInArray } from "drizzle-orm";
-import { db, mediaUploads, socialPosts } from "./db";
+import { and, eq, inArray, like, lt, notInArray } from "drizzle-orm";
+import { db, mediaUploads, settings, socialPosts, studioPieces } from "./db";
+import { cleanBrand, mediaIdsOf } from "./studio-rules";
 
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 export const IMAGE_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png" };
@@ -22,10 +23,13 @@ export async function deleteMedia(id: string | null | undefined) {
   if (id) await db.delete(mediaUploads).where(eq(mediaUploads.id, id));
 }
 
-/** Removes uploads no longer attached to a post that still needs them (older than 1 day, so a fresh upload is never lost). */
+/** Removes uploads no longer used by a post that still needs them, a content studio piece or a client's saved logo (older than 1 day, so a fresh upload is never lost). */
 export async function cleanupMedia() {
   const live = await db.select({ results: socialPosts.results }).from(socialPosts).where(inArray(socialPosts.status, ["draft", "scheduled", "failed"]));
-  const keep = live.map((p) => mediaIdOf(p.results)).filter((x): x is string => !!x);
+  const studio = await db.select({ design: studioPieces.design }).from(studioPieces);
+  const brands = await db.select({ value: settings.value }).from(settings).where(like(settings.key, "studio\\_brand:%"));
+  const logos = brands.flatMap((b) => { try { return cleanBrand(JSON.parse(b.value ?? "{}")).logoId ?? []; } catch { return []; } });
+  const keep = [...new Set([...live.flatMap((p) => mediaIdOf(p.results) ?? []), ...studio.flatMap((p) => mediaIdsOf(p.design)), ...logos])];
   const cutoff = new Date(Date.now() - 86400000);
   const where = keep.length ? and(lt(mediaUploads.createdAt, cutoff), notInArray(mediaUploads.id, keep)) : lt(mediaUploads.createdAt, cutoff);
   const gone = await db.delete(mediaUploads).where(where).returning({ id: mediaUploads.id });

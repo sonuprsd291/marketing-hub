@@ -12,6 +12,7 @@ export function clientSwitchHref(pathname: string, search: string, clientId: str
   // Record IDs and editors belong to the old workspace.
   if (/^\/clients\/[^/]+/.test(pathname)) return dateScopedHref(scopedHref(clientId ? `/clients/${clientId}` : "/clients", clientId), search);
   if (/^\/reports\/[^/]+/.test(pathname)) return dateScopedHref(scopedHref("/reports", clientId), search);
+  if (/^\/content\/[^/]+/.test(pathname)) return dateScopedHref(scopedHref("/content", clientId), search);
   const params = new URLSearchParams(search);
   for (const key of ["client", "edit", "brief", "ok", "error"]) params.delete(key);
   params.set("client", clientId ?? "");
