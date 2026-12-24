@@ -4,6 +4,7 @@ import "server-only";
  * open facts → page checks → indexing. Free sources only (Keyword Planner or uploaded volumes, Search Console, Google
  * autocomplete, the team's own SERP tags). Nothing here changes a website: changes become drafts for approval.
  */
+import { platformOf } from "./website-type";
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { fitKey } from "./seo-fit-rules";
@@ -491,6 +492,7 @@ export async function sopFacts(c: Client, w: Workbook): Promise<SopFacts> {
   const audits = pages.map((p) => p.audit as PageAudit).filter((x) => x?.readAt);
   const perPage = pages.map((p) => queries.filter((q) => q.pageId === p.id));
   return {
+    platform: platformOf(c.websiteType),
     services: services.length, servicesWithSegments: services.filter((s) => s.segments.length > 0).length,
     seedGroupsPerService: services.map((s) => new Set(seedKeywords(s).map((x) => x.group)).size), plannerKeywords: ks.filter((k) => k.sources.includes("research")).length,
     keywords: ks.length, sources: new Set(ks.flatMap((k) => k.sources).filter((s) => s !== "seed" && s !== "area")).size, withData: ks.filter((k) => k.volumeKnown || k.impressions > 0).length,
@@ -513,10 +515,11 @@ export async function sopFacts(c: Client, w: Workbook): Promise<SopFacts> {
     richOk: audits.filter((x) => x.rich && x.rich.every((r) => r.ok || r.level === "should")).length,
     wordingHits: audits.reduce((s, x) => s + (x.wording?.length ?? 0), 0),
     factsBlockOk: audits.filter((x) => x.rich?.find((r) => r.key === "key_facts")?.ok).length,
-    aiBlocked: a.ai ? (a.ai.robots as { allowed: boolean }[] | undefined)?.filter((r) => !r.allowed).length ?? null : null,
-    serverHtmlOk: a.ai ? Boolean((a.ai.serverText as { ok?: boolean } | undefined)?.ok) : null,
-    llmsHandWritten: a.ai ? Boolean((a.ai.llms as { handWritten?: boolean } | undefined)?.handWritten) : null,
-    orgCount: a.ai && typeof a.ai.orgCount === "number" ? a.ai.orgCount as number : null,
+    // A site that gave no clear answer is "not checked", not "fine" and not "bad".
+    aiBlocked: a.ai && (a.ai.robotsStatus === undefined || (Number(a.ai.robotsStatus) >= 200 && Number(a.ai.robotsStatus) < 500)) ? (a.ai.robots as { allowed: boolean }[] | undefined)?.filter((r) => !r.allowed).length ?? null : null,
+    serverHtmlOk: a.ai && (a.ai.homeStatus === undefined || a.ai.homeStatus === 200) ? Boolean((a.ai.serverText as { ok?: boolean } | undefined)?.ok) : null,
+    llmsOk: a.ai ? savedLlms(a.ai, originOf(c)).read ? savedLlms(a.ai, originOf(c)).ok : null : null,
+    orgCount: a.ai && typeof a.ai.orgCount === "number" && (a.ai.homeStatus === undefined || a.ai.homeStatus === 200) ? a.ai.orgCount as number : null,
     aiChecksThisMonth: aiChecks.length,
     duplicateMeta: audits.length ? audits.filter((x) => x.onpage?.find((o) => o.key === "meta_one")?.ok === false).length : null,
     duplicateH1: audits.length ? audits.filter((x) => x.onpage?.find((o) => o.key === "h1_one")?.ok === false).length : null,
@@ -748,16 +751,18 @@ export async function proposeSchema(c: Client, pageId: string) {
 }
 
 // ─── Step 7: AI search ──────────────────────────────────
-/** robots.txt, the home page (server HTML, Organization nodes) and /llms.txt. */
+/** The /llms.txt read at the last check, judged by today's rules (checks saved earlier kept only the text). */
+export const savedLlms = (ai: Record<string, unknown>, origin: string | null) => llmsAudit(typeof ai.llmsStatus === "number" ? ai.llmsStatus : ai.llmsBody ? 200 : 404, String(ai.llmsBody ?? ""), "", origin);
+const liveFile = async (u: string) => { try { const r = await safeFetch(u, { headers: { ...UA, "cache-control": "no-cache" }, cache: "no-store", signal: AbortSignal.timeout(15000) }); return { status: r.status, type: r.headers.get("content-type") ?? "", body: (await r.text()).slice(0, 2_000_000) }; } catch { return { status: 0, type: "", body: "" }; } };
+/** robots.txt, the home page (server HTML, Organization nodes) and /llms.txt, all read live. */
 export async function auditAiAccess(c: Client) {
   const origin = originOf(c);
   if (!origin) throw new Error("Set the client's website first.");
-  const get = async (u: string) => { try { const r = await safeFetch(u, { headers: UA, signal: AbortSignal.timeout(15000) }); return { status: r.status, type: r.headers.get("content-type") ?? "", body: (await r.text()).slice(0, 2_000_000) }; } catch (e) { return { status: 0, type: "", body: "", error: errText(e) }; } };
-  const [robots, home, llms] = await Promise.all([get(`${origin}/robots.txt`), get(`${origin}/`), get(`${origin}/llms.txt`)]);
+  const [robots, home, llms] = await Promise.all([liveFile(`${origin}/robots.txt`), liveFile(`${origin}/`), liveFile(`${origin}/llms.txt`)]);
   const nodes = extractJsonLd(home.body).nodes;
   const orgCount = new Set(nodes.filter((n) => (Array.isArray(n["@type"]) ? n["@type"] : [n["@type"]]).some((t) => ["Organization", "LocalBusiness", "Corporation", "ProfessionalService", "OnlineStore", "Store"].includes(String(t)))).map((n) => String(n["@id"] ?? n.name ?? ""))).size;
   const sameAs = nodes.flatMap((n) => (Array.isArray(n.sameAs) ? n.sameAs : n.sameAs ? [n.sameAs] : []).map(String));
-  const result = { at: now().toISOString(), robots: robotsAccess(robots.status === 200 ? robots.body : null), robotsStatus: robots.status, serverText: serverText(home.body), homeStatus: home.status, llms: llmsAudit(llms.status, llms.body, llms.type), llmsBody: llms.status === 200 ? llms.body.slice(0, 20000) : "", orgCount, sameAs };
+  const result = { at: now().toISOString(), robots: robotsAccess(robots.status === 200 ? robots.body : null), robotsStatus: robots.status, serverText: serverText(home.body), homeStatus: home.status, llms: llmsAudit(llms.status, llms.body, llms.type, origin), llmsStatus: llms.status === 200 && !llmsAudit(200, llms.body, llms.type, origin).exists ? 404 : llms.status, llmsBody: llms.status === 200 && llmsAudit(200, llms.body, llms.type, origin).exists ? llms.body.slice(0, 20000) : "", orgCount, sameAs };
   await saveAudit(c.id, "ai", result);
   return result;
 }
@@ -771,9 +776,11 @@ export async function proposeLlms(c: Client, body?: string) {
     pages: pages.map((p) => ({ url: p.url!, title: (p.named && p.title) || titleCase(p.primaryKeyword ?? p.title ?? pathOf(p.url!)), line: (p.audit as PageAudit).snapshot?.meta || `${titleCase(p.primaryKeyword ?? "")}${p.pillar ? ` · ${p.pillar}` : ""}`, group: p.pageType === "product" || p.pageType === "category" ? "Products" : p.pageType === "home" || p.pageType === "about" ? "About" : "Services" })),
     contactUrl: `${origin}/contact/`,
   });
-  const w = await workflowRow(c.id);
-  const before = String((w.audits as { ai?: { llmsBody?: string } }).ai?.llmsBody ?? "");
-  return proposeChange({ clientId: c.id, url: `${origin}/llms.txt`, field: "site_file", target: { path: "/llms.txt" }, after: text, before, reason: "AI search: hand-written /llms.txt listing the buyer pages with one line each. The old file stays as the undo.", source: "sop" });
+  // The file as it is now, not as it was at the last check: this is what the undo puts back.
+  const live = await liveFile(`${origin}/llms.txt`), audit = llmsAudit(live.status, live.body, live.type, origin);
+  if (!audit.read) throw new Error(`${audit.note} Try again when the site answers: the Hub keeps the current file for the undo.`);
+  const before = audit.exists ? live.body.slice(0, 200_000) : "";
+  return proposeChange({ clientId: c.id, url: `${origin}/llms.txt`, field: "site_file", target: { path: "/llms.txt" }, after: text, before, reason: "AI search: /llms.txt listing the buyer pages with one line each. The old file stays as the undo.", source: "sop" });
 }
 /** The one site-wide Organization node, as a draft schema change on the home page. */
 export async function proposeOrganization(c: Client, sameAs: string[]) {

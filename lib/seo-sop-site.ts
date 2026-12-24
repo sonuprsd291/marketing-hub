@@ -40,15 +40,21 @@ export function serverText(html: string) {
   return { words, ok: words >= 150 && !appShell, appShell };
 }
 
-export type LlmsAudit = { exists: boolean; handWritten: boolean; plugin: string | null; links: string[]; note: string };
-/** Is /llms.txt a real hand-written file listing buyer pages, or SEO-plugin output (or missing)? */
-export function llmsAudit(status: number, body: string, contentType = ""): LlmsAudit {
-  if (status !== 200 || /<html|<!doctype/i.test(body.slice(0, 500)) || (contentType && !/text\/(plain|markdown)/i.test(contentType) && !/^#/.test(body.trim()))) return { exists: false, handWritten: false, plugin: null, links: [], note: "No /llms.txt (or it returns a web page)." };
-  const plugin = /yoast/i.test(body) ? "Yoast" : /rank ?math/i.test(body) ? "Rank Math" : /aioseo|all in one seo/i.test(body) ? "AIOSEO" : /generated (by|with)/i.test(body) ? "a generator" : null;
-  const links = [...body.matchAll(/\]\((https?:\/\/[^)\s]+)\)/g)].map((m) => m[1]);
-  const described = [...body.matchAll(/^\s*-\s*\[[^\]]+\]\([^)]+\)\s*:\s*\S+/gm)].length;
-  const handWritten = !plugin && /^#\s+\S/m.test(body) && described >= Math.min(3, links.length) && links.length > 0;
-  return { exists: true, handWritten, plugin, links, note: plugin ? `Made by ${plugin}: replace it with a hand-written list of buyer pages.` : handWritten ? `${links.length} pages listed with a one-line description.` : "Exists, but pages are not listed with one-line descriptions." };
+export type LlmsAudit = { /** False: the site gave no clear answer, so nothing is known. */ read: boolean; exists: boolean; /** The file does its job: it introduces the business and lists own pages with a line about each. */ ok: boolean; links: string[]; problems: string[]; note: string };
+/** Judges what /llms.txt says, whoever or whatever wrote it: a title, a line about the business, and the site's own pages each with a short description. */
+export function llmsAudit(status: number, body: string, contentType = "", origin?: string | null): LlmsAudit {
+  const none = (read: boolean, note: string): LlmsAudit => ({ read, exists: false, ok: false, links: [], problems: read ? [note] : [], note });
+  if (status !== 200 && status !== 404 && status !== 410) return none(false, status ? `The site answered HTTP ${status}, so the file couldn't be read.` : "The site didn't answer, so the file couldn't be read.");
+  if (status !== 200 || !body.trim() || /<html|<!doctype/i.test(body.slice(0, 500)) || (contentType && !/text\/(plain|markdown)/i.test(contentType) && !/^#/.test(body.trim()))) return none(true, "No /llms.txt (or it returns a web page).");
+  const host = (u: string) => { try { return new URL(u, origin ?? undefined).host.replace(/^www\./, "").toLowerCase(); } catch { return ""; } };
+  const items = [...body.matchAll(/^\s*(?:[-*+]|\d+\.)\s*\[([^\]]+)\]\(([^)\s]+)\)[ \t]*(.*)$/gm)].map((m) => ({ url: m[2], line: m[3].replace(/^[\s:–—-]+/, "").trim() }));
+  const own = items.filter((i) => !origin || host(i.url) === host(origin)), links = own.map((i) => i.url), described = own.filter((i) => i.line.split(/\s+/).filter(Boolean).length >= 2).length;
+  const intro = /^>\s*\S+(\s+\S+){2,}/m.test(body) || body.split("\n").some((l) => l.trim().split(/\s+/).length >= 6 && !/^\s*([#>*+-]|\d+\.)/.test(l));
+  const problems = [
+    ...(/^#\s+\S/m.test(body) ? [] : ["it has no title with the business name"]), ...(intro ? [] : ["it doesn't say what the business does"]),
+    ...(!own.length ? ["it lists none of the site's pages"] : described < own.length * 0.6 ? [`only ${described} of ${own.length} pages have a line saying what they are about`] : []),
+  ];
+  return { read: true, exists: true, ok: !problems.length, links, problems, note: problems.length ? `To improve: ${problems.join("; ")}.` : `${own.length} page${own.length === 1 ? "" : "s"} listed, ${described} with a description.` };
 }
 
 export type LlmsPage = { url: string; title: string; line: string; group: string };

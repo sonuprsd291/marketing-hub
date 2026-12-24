@@ -3,6 +3,8 @@
  * that decide indexing (title, canonical, robots, word count). Pure: no server imports, so tests can load it.
  */
 
+import { sentHome } from "./missing-page-rules";
+
 export type CrawlHop = { url: string; status: number };
 export type CrawlFacts = {
   status: number; // final answer code (0 = no answer)
@@ -19,11 +21,12 @@ export type CrawlFacts = {
   error: string;
 };
 
-export type CrawlVerdict = "ok" | "redirect" | "redirect_broken" | "broken" | "server_error" | "unreachable" | "noindex" | "canonical_elsewhere";
+export type CrawlVerdict = "ok" | "redirect" | "redirect_home" | "redirect_broken" | "broken" | "server_error" | "unreachable" | "noindex" | "canonical_elsewhere";
 
 export const CRAWL: Record<CrawlVerdict, { label: string; tone: "green" | "amber" | "red" | "gray"; advice: string }> = {
   ok: { label: "Opens normally", tone: "green", advice: "" },
   redirect: { label: "Redirects", tone: "amber", advice: "Google indexes where the redirect ends, not this address. List the final address in the sitemap and point internal links straight at it." },
+  redirect_home: { label: "Sent to the homepage", tone: "red", advice: "The page probably no longer exists: visitors land on the homepage instead. Google treats that as a missing page. Redirect it to the closest matching page, or let it answer 404 and take it out of the sitemap." },
   redirect_broken: { label: "Redirects to a broken page", tone: "red", advice: "The redirect ends on an error page. Point it at a live page, or remove this address from the sitemap." },
   broken: { label: "Broken (not found)", tone: "red", advice: "Google drops pages that answer 404/410. Restore the page, redirect it to the closest live page, or remove it from the sitemap." },
   server_error: { label: "Server error", tone: "red", advice: "The server failed (5xx). Repeated errors make Google crawl less and drop pages. Ask the developer or host to check the logs." },
@@ -40,7 +43,7 @@ export function urlKey(raw: string): string {
 /** One verdict per checked page, most serious first. */
 export function crawlVerdict(url: string, c: CrawlFacts | null | undefined): CrawlVerdict | null {
   if (!c) return null;
-  if (c.hops.length) return c.error || !c.status || c.status >= 400 ? "redirect_broken" : "redirect";
+  if (c.hops.length) return c.error || !c.status || c.status >= 400 ? "redirect_broken" : sentHome(url, c.finalUrl) ? "redirect_home" : "redirect";
   if (!c.status || c.error) return "unreachable";
   if (c.status >= 500) return "server_error";
   if (c.status >= 400) return "broken";
@@ -51,8 +54,9 @@ export function crawlVerdict(url: string, c: CrawlFacts | null | undefined): Cra
 
 /** Filters on the index coverage page that come from the Hub's own check. */
 export const CRAWL_FILTERS: Record<string, CrawlVerdict[]> = {
-  redirect: ["redirect", "redirect_broken"],
+  redirect: ["redirect", "redirect_home", "redirect_broken"],
   broken: ["broken", "server_error", "redirect_broken"],
+  home: ["redirect_home"],
   noindex: ["noindex"],
   canonical: ["canonical_elsewhere"],
 };
@@ -97,7 +101,7 @@ export function redirectTargets(rows: { url: string; crawl: CrawlFacts | null | 
   const out = new Map<string, RedirectTarget>();
   for (const r of rows) {
     const v = crawlVerdict(r.url, r.crawl);
-    if (v === "redirect" || v === "redirect_broken") out.set(urlKey(r.url), { to: r.crawl!.finalUrl || r.crawl!.hops.at(-1)?.url || "", broken: v === "redirect_broken" });
+    if (v === "redirect" || v === "redirect_home" || v === "redirect_broken") out.set(urlKey(r.url), { to: r.crawl!.finalUrl || r.crawl!.hops.at(-1)?.url || "", broken: v === "redirect_broken" });
   }
   return out;
 }

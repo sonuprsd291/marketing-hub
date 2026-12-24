@@ -4,7 +4,7 @@ import type { Client } from "@/lib/db";
 import { pageWorkbench } from "@/lib/page-workbench";
 import { snippetChecks, ctrCheck, pagePath, type PageCheck, type CheckTone } from "@/lib/page-workbench-rules";
 import { crawlVerdict, CRAWL } from "@/lib/crawl-math";
-import { REASONS, type Reason } from "@/lib/index-coverage-math";
+import { REASONS, stateWord, type Reason } from "@/lib/index-coverage-math";
 import { FIELDS } from "@/lib/onpage/fields";
 import { prettyDate } from "@/lib/dates";
 import { proposeManualChange, sendIssueToApprovals } from "@/app/(app)/onpage/actions";
@@ -16,7 +16,6 @@ import { Can } from "./permissions";
 
 const TONE: Record<CheckTone, "red" | "amber" | "gray" | "green"> = { bad: "red", warn: "amber", info: "gray", ok: "green" };
 const WORD: Record<CheckTone, string> = { bad: "Fix", warn: "Check", info: "Note", ok: "OK" };
-const STATE: Record<string, string> = { indexed: "Indexed", not_indexed: "Not indexed", unchecked: "Not checked yet", error: "Check failed" };
 
 /** The page workbench sections: snippet and page check, index status, links, open problems and tracked keywords. Every fix is a draft for approval. */
 export async function PageWorkbench({ c, page, here, evidence }: { c: Client; page: string; here: string; evidence: { clicks: number; impressions: number; position: number } | null }) {
@@ -54,10 +53,10 @@ export async function PageWorkbench({ c, page, here, evidence }: { c: Client; pa
 
     <Card title="Index status" actions={<Can permission="edit_content"><form action={checkOneUrl}><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="url" value={page} /><input type="hidden" name="back" value={here} /><SubmitButton className="btn btn-sm" pendingText="Checking…">Check now</SubmitButton></form></Can>}>
       {w.index ? <dl className="pw-facts">
-        <dt>Google</dt><dd><Badge tone={w.index.state === "indexed" ? "green" : w.index.state === "not_indexed" ? "red" : "gray"}>{STATE[w.index.state] ?? w.index.state}</Badge>{w.index.reason && w.index.state !== "indexed" && <span className="ml-2 text-sm">{REASONS[w.index.reason as Reason]?.label ?? w.index.reason}</span>}</dd>
+        <dt>Google</dt><dd><Badge tone={w.index.state === "indexed" ? "green" : w.index.state === "not_indexed" ? "red" : "gray"}>{stateWord("google", w.index.state)}</Badge>{w.index.reason && w.index.state !== "indexed" && <span className="ml-2 text-sm">{REASONS[w.index.reason as Reason]?.label ?? w.index.reason}</span>}</dd>
         {w.index.googleCanonical && <><dt>Google&apos;s canonical</dt><dd className="break-all text-sm">{w.index.googleCanonical === page ? "This page" : w.index.googleCanonical}</dd></>}
-        <dt>Last crawled by Google</dt><dd className="text-sm">{w.index.lastCrawl ? prettyDate(w.index.lastCrawl) : "Not known"}</dd>
-        <dt>Bing</dt><dd className="text-sm">{STATE[w.index.bingState] ?? w.index.bingState}</dd>
+        <dt>Google&apos;s last visit</dt><dd className="text-sm">{w.index.lastCrawl ? prettyDate(w.index.lastCrawl) : "Not known"}</dd>
+        <dt>Bing</dt><dd className="text-sm">{stateWord("bing", w.index.bingState)}</dd>
         <dt>In sitemap</dt><dd className="text-sm">{w.index.inSitemap ? "Yes" : "No"}</dd>
         <dt>Page check</dt><dd className="text-sm">{v ? CRAWL[v].label : "Not run yet"}</dd>
         <dt>Checked</dt><dd className="text-sm">{w.index.checkedAt ? prettyDate(w.index.checkedAt) : "Never"}</dd>

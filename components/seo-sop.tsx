@@ -8,8 +8,9 @@ import { Can } from "@/components/permissions";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { num, cn } from "@/lib/format";
 import type { Client, SeoPage, SeoRelease } from "@/lib/db";
-import { workbook, sopFacts, inspectUrl, indexRows, aiHistory, SHEET_TABS, type Workbook, type PageAudit, type Brief, type IndexingState, type HealthResult, asHidden, profileState, profileClashes } from "@/lib/seo-sop";
-import { stepStates, currentStep, phaseStates, nextAction, BRIEF_TAB_STEP as TAB_STEP, type StepState, type StepKey, type SopStep, type Ticks } from "@/lib/seo-sop-steps";
+import { workbook, sopFacts, inspectUrl, indexRows, aiHistory, SHEET_TABS, type Workbook, type PageAudit, type Brief, type IndexingState, type HealthResult, savedLlms, asHidden, profileState, profileClashes } from "@/lib/seo-sop";
+import { platformOf } from "@/lib/website-type";
+import { stepStates, currentStep, phaseStates, nextAction, countText, BRIEF_TAB_STEP as TAB_STEP, type StepState, type StepKey, type SopStep, type Ticks } from "@/lib/seo-sop-steps";
 import {
   SOP_INTENT_LABEL, ACTION_LABEL, PAGE_TYPE_LABEL, PAGE_STATUS_LABEL,
   reviewVerdict, workOrderKey, type SopIntent, type PageType, type PageAction, 
@@ -97,7 +98,7 @@ function StepHeader({ c, states, k, back, title, actions, extra, note }: { c: Cl
   return <>
     <header className="seo-head"><div className="min-w-0"><h1>{title ?? `${st.step.n}. ${st.step.title}`}</h1><p>{c.name} · {note ?? `${st.step.output}.`}</p></div>{actions && <div className="seo-head-actions">{actions}</div>}</header>
     <details className="seo-check">
-      <summary>{st.status === "done" ? "✓ Step done" : `Checklist ${st.done}/${st.total}`}{open && <span> · next: {open.label}</span>}</summary>
+      <summary>{st.status === "done" ? "✓ Step done" : st.unchecked ? "Checklist: not checked yet" : `Checklist ${st.done}/${st.total}`}{open && <span> · next: {open.label}</span>}</summary>
       {extra && <p className="mb-3 mt-2 text-sm text-slate-600">{extra}</p>}
       <StepChecklist c={c} state={st} back={back} />
     </details>
@@ -115,12 +116,12 @@ export async function SopBoard({ searchParams }: { searchParams: SP }) {
     <Flash sp={sp} />
     <NextCard c={c} states={states} />
     {phaseStates(states).map((p) => <section key={p.phase.key} className="mb-6">
-      <h2 className="mb-1 text-base font-semibold text-slate-900">{p.phase.n}. {p.phase.title} <span className="text-sm font-normal text-slate-500">· {p.done}/{p.total}</span></h2>
+      <h2 className="mb-1 text-base font-semibold text-slate-900">{p.phase.n}. {p.phase.title} <span className="text-sm font-normal text-slate-500">· {countText(p)}</span></h2>
       <p className="mb-3 text-sm text-slate-600">{p.phase.what}</p>
       <div className="grid items-start gap-3 md:grid-cols-2">
         {p.steps.map((s) => <details key={s.step.key} open={s.step.key === cur?.step.key} className="rounded-xl border border-slate-200 bg-white p-4">
           <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
-            <Badge tone={s.status === "done" ? "green" : s.status === "doing" ? "amber" : "gray"}>{s.status === "done" ? "Done" : `${s.done}/${s.total}`}</Badge>{s.step.n}. {s.step.title}
+            <Badge tone={s.status === "done" ? "green" : s.status === "doing" ? "amber" : "gray"}>{s.status === "done" ? "Done" : countText(s)}</Badge>{s.step.n}. {s.step.title}
             <Link href={stepHref(c, s.step)} className="ml-auto text-xs font-normal text-blue-700">{s.step.act} →</Link>
           </summary>
           <p className="mb-3 mt-2 text-xs text-slate-500">{s.step.output}</p>
@@ -441,13 +442,14 @@ export async function SopFacts({ searchParams }: { searchParams: SP }) {
 }
 
 // ─── Step 5: AI search ──────────────────────────────────
-type AiAudit = { at: string; robots: CrawlerAccess[]; robotsStatus: number; serverText: { ok: boolean; words?: number; note?: string }; homeStatus: number; llms: LlmsAudit; llmsBody: string; orgCount: number; sameAs: string[] };
+type AiAudit = { at: string; robots: CrawlerAccess[]; robotsStatus: number; serverText: { ok: boolean; words?: number; note?: string }; homeStatus: number; llms: LlmsAudit; llmsBody: string; orgCount: number; sameAs: string[]; llmsStatus?: number };
 export async function SopAiSearch({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const d = await load(sp);
   if (!d) return pick("AI search", "/seo/ai-search", "AI search checks are per client.");
   const { c, w, states } = d, tab = s1(sp.tab) === "visibility" ? "visibility" : "access", back = `/seo/ai-search?tab=${tab}`;
-  const a = (w.wf.audits as { ai?: AiAudit }).ai;
+  const a = (w.wf.audits as { ai?: AiAudit }).ai, llms = a ? savedLlms(a, c.website ? new URL(c.website).origin : null) : null, platform = platformOf(c.websiteType);
+  const robotsRead = a ? a.robotsStatus >= 200 && a.robotsStatus < 500 : false, homeRead = a?.homeStatus === 200;
   const tabs = <Tabs active={tab} items={[{ key: "access", label: "Access, llms.txt & entity", href: `/seo/ai-search${q(c)}` }, { key: "visibility", label: "Monthly AI test", href: `/seo/ai-search${q(c, { tab: "visibility" })}` }]} />;
   if (tab === "visibility") {
     const h = await aiHistory(c.id);
@@ -471,20 +473,21 @@ export async function SopAiSearch({ searchParams }: { searchParams: SP }) {
     </>;
   }
   return <>
-    <StepHeader c={c} states={states} k="ai" back={back} extra="AI assistants must be able to read the site, find a clear entity and a hand-written /llms.txt."
+    <StepHeader c={c} states={states} k="ai" back={back} extra="AI assistants must be able to read the site, see who the business is and find its key pages in /llms.txt."
       actions={<form action={A.auditAi}><Hidden c={c} back={back} /><SubmitButton className="btn-primary btn-sm" pendingText="Checking…">{a ? "Check again" : "Check AI access"}</SubmitButton></form>} />
     <Flash sp={sp} />{tabs}
     {!a ? <Card><Empty title="Not checked yet">Reads robots.txt, the home page as a crawler sees it, and /llms.txt. Changes nothing.</Empty></Card> : <div className="grid gap-5 lg:grid-cols-2">
-      <Card title="AI crawlers in robots.txt">{a.robotsStatus !== 200 && <p className="mb-2 text-xs text-slate-500">No robots.txt (HTTP {a.robotsStatus}): everything is allowed.</p>}
-        <ul className="space-y-1 text-sm">{(a.robots.length ? a.robots : AI_CRAWLERS.map((bot) => ({ bot, allowed: true, rule: "" }))).map((r) => <li key={r.bot} className="flex justify-between gap-2"><span>{r.bot}</span>{r.allowed ? <Badge tone="green">Allowed</Badge> : <Badge tone="red">Blocked {r.rule}</Badge>}</li>)}</ul></Card>
-      <Card title="Home page without JavaScript"><p className="text-sm">{a.serverText.ok ? "✓ The text is in the server HTML." : "✗ Little or no text in the server HTML: AI crawlers may see an empty page."}</p><p className="mt-1 text-xs text-slate-500">{a.serverText.note}</p>
-        <p className="mt-3 text-sm">Organization nodes on the home page: <strong>{a.orgCount}</strong> {a.orgCount === 1 ? <Badge tone="green">One entity</Badge> : <Badge tone="amber">{a.orgCount ? "More than one" : "None"}</Badge>}</p></Card>
+      <p className="text-sm text-slate-600 lg:col-span-2">Read from the live site on <strong>{a.at.slice(0, 16).replace("T", " ")} UTC</strong>. Anything changed since then shows after you press Check again.</p>
+      <Card title="AI crawlers in robots.txt">{!robotsRead ? <p className="text-sm text-amber-800">Couldn&apos;t read robots.txt ({a.robotsStatus ? `HTTP ${a.robotsStatus}` : "the site didn't answer"}), so it isn&apos;t known which crawlers are allowed.</p> : <>{a.robotsStatus !== 200 && <p className="mb-2 text-xs text-slate-500">No robots.txt (HTTP {a.robotsStatus}): everything is allowed.</p>}
+        <ul className="space-y-1 text-sm">{(a.robots.length ? a.robots : AI_CRAWLERS.map((bot) => ({ bot, allowed: true, rule: "" }))).map((r) => <li key={r.bot} className="flex justify-between gap-2"><span>{r.bot}</span>{r.allowed ? <Badge tone="green">Allowed</Badge> : <Badge tone="red">Blocked {r.rule}</Badge>}</li>)}</ul></>}</Card>
+      <Card title="Home page without JavaScript">{!homeRead ? <p className="text-sm text-amber-800">Couldn&apos;t open the home page ({a.homeStatus ? `HTTP ${a.homeStatus}` : "the site didn't answer"}), so this isn&apos;t known.</p> : <><p className="text-sm">{a.serverText.ok ? "✓ The text is in the server HTML." : "✗ Little or no text in the server HTML: AI crawlers may see an empty page."}</p><p className="mt-1 text-xs text-slate-500">{a.serverText.note}</p>
+        <p className="mt-3 text-sm">Organization nodes on the home page: <strong>{a.orgCount}</strong> {a.orgCount === 1 ? <Badge tone="green">One entity</Badge> : <Badge tone="amber">{a.orgCount ? "More than one" : "None"}</Badge>}</p></>}</Card>
       <Card title="/llms.txt" className="lg:col-span-2">
-        <p className="text-sm">{a.llms.exists ? a.llms.handWritten ? "✓ A hand-written file is live." : `Exists but looks auto-made${a.llms.plugin ? ` (${a.llms.plugin})` : ""}.` : "Not found."} <span className="text-xs text-slate-500">{a.llms.note}</span></p>
+        <p className="text-sm">{!llms!.read ? "Not known." : llms!.ok ? "✓ The live file describes the business and its pages." : llms!.exists ? "The live file could say more." : "Not found."} <span className="text-xs text-slate-500">{llms!.note}</span></p>
         <form action={A.proposeLlms} className="mt-3 space-y-2"><Hidden c={c} back={back} />
           <textarea name="body" rows={8} className={cn(input, "font-mono text-xs")} placeholder="Leave empty to draft it from the Keyword Review: the business in one line, key facts, and every buyer page with one line each." />
           <SubmitButton className="btn-primary btn-sm" pendingText="Drafting…">Draft /llms.txt for approval</SubmitButton>
-          <p className="text-xs text-slate-500">WordPress sites need the Hub plugin 1.7.0+; on other sites the approved file is uploaded by hand.</p></form></Card>
+          <p className="text-xs text-slate-500">{platform === "wordpress" ? "After approval it goes live through the DBS WordPress plugin (1.7.0 or later)." : platform === null ? "After approval it goes live through the website connection, or is listed as a file to upload by hand." : "After approval the file is listed as a manual task: upload it as /llms.txt."}</p></form></Card>
       <Card title="One entity: Organization schema" className="lg:col-span-2"><form action={A.proposeOrganization} className="space-y-2"><Hidden c={c} back={back} />
         <textarea name="sameAs" rows={4} className={input} defaultValue={a.sameAs.join("\n")} placeholder="Every official profile, one per line: Google Business Profile, LinkedIn, Facebook, Instagram, IndiaMART, YouTube" />
         <SubmitButton className="btn btn-sm" pendingText="Drafting…">Draft Organization schema</SubmitButton></form></Card>

@@ -2,11 +2,15 @@ import "server-only";
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { db, seoIssues, pageStats, type Client } from "./db";
 import { fetchSitemapUrls } from "./sitemap";
-import { analyzePage, crawlOrder, duplicates, extract, inspectOrder, robotsIssues, robotsOutage, sameCanonical, themeImages, pageImageUrls, sameSiteHost, type Found } from "./tech-rules";
+import { isPageUrl } from "./index-coverage-math";
+import { analyzePage, crawlOrder, duplicates, extract, inspectOrder, robotsIssues, robotsOutage, sameCanonical, themeImages, pageImageUrls, type Found } from "./tech-rules";
 import { gscInspect, gscSitemaps } from "./integrations/google";
 import { getBingKey } from "./service-config";
 import { bingSites, matchSite, bingCrawlIssues } from "./integrations/bing";
 import { assertPublicUrl, safeFetch } from "./safe-fetch";
+import { recordScan } from "./scan-log";
+import { probeMissingPage } from "./missing-page-check";
+import { probeText, probeUnreliable } from "./missing-page-rules";
 
 const UA = { "user-agent": "MarketingHubAudit/1.0 (+technical SEO check)" };
 const MAX_PAGES = 120;
@@ -50,7 +54,7 @@ async function save(clientId: string, source: Row["source"], rows: Row[], scope:
 }
 
 /** Checks each image address once (HEAD, then GET when HEAD isn't allowed). Returns the ones that are gone (404/410). */
-async function missingImages(urls: string[], max = 600): Promise<Set<string>> {
+export async function missingImages(urls: string[], max = 600): Promise<Set<string>> {
   const gone = new Set<string>(), list = urls.slice(0, max);
   let i = 0;
   await Promise.all(Array.from({ length: 6 }, async () => {
@@ -65,6 +69,20 @@ async function missingImages(urls: string[], max = 600): Promise<Set<string>> {
 }
 
 const robotsFetch = (origin: string) => safeFetch(`${origin}/robots.txt`, { headers: UA, signal: AbortSignal.timeout(10000) }).catch(() => null);
+
+/** Opens pages live and tests the exact image addresses they use: which ones fail to load. Null = the page couldn't be read. */
+export async function brokenImagesOn(pages: string[], origin: string, want: (image: string) => boolean = () => true, budgetMs = 25_000): Promise<Map<string, string[] | null>> {
+  const out = new Map<string, string[] | null>(), found = new Map<string, string[]>(), until = Date.now() + budgetMs, queue = [...new Set(pages)];
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    for (let url = queue.shift(); url; url = queue.shift()) {
+      const p = Date.now() < until ? await fetchPage(url, origin) : null;
+      if (p?.html && p.status === 200) found.set(url, pageImageUrls(p.html, p.finalUrl).filter(want)); else out.set(url, null);
+    }
+  }));
+  const gone = await missingImages([...new Set([...found.values()].flat())], 200);
+  for (const [url, imgs] of found) out.set(url, imgs.filter((u) => gone.has(u)));
+  return out;
+}
 
 /** The client's pages by Search Console impressions (last 28-day snapshot). */
 async function topPages(clientId: string) {
@@ -95,8 +113,10 @@ export async function auditSite(c: Client): Promise<AuditResult> {
   const robots = robotsRes?.ok ? await robotsRes.text() : null;
   const sitemapUrls = await fetchSitemapUrls(origin, c.sitemapUrl).catch(() => []);
   const stats = await topPages(c.id);
-  const { urls, ranked } = crawlOrder(origin + "/", sitemapUrls, stats, MAX_PAGES);
+  const { urls, ranked } = crawlOrder(origin + "/", sitemapUrls.filter(isPageUrl), stats, MAX_PAGES);
   const rows: Row[] = robotsIssues(robots, sitemapUrls.length > 0, origin.startsWith("https://"), robotsRes ? robotsRes.status : 0).map((f) => row("site", origin + "/", f));
+  const probe = await probeMissingPage(c, true).catch(() => null);
+  if (probeUnreliable(probe)) rows.push(row("site", origin + "/", { kind: "missing_pages_hidden", severity: "medium", title: "Missing pages don't answer 404", detail: { tested: probe!.url, status: probe!.status, finalUrl: probe!.finalUrl, note: probeText(probe) } }));
   const facts: { url: string; title: string; description: string; noAlt: string[] }[] = [];
   const pageImages = new Map<string, string[]>();
   let next = 0;
@@ -105,7 +125,8 @@ export async function auditSite(c: Client): Promise<AuditResult> {
       const url = urls[next++];
       const p = await fetchPage(url, origin);
       for (const f of analyzePage({ url, ...p })) rows.push(row("site", url, f));
-      if (p.html) { const e = extract(p.html); facts.push({ url, title: e.title, description: e.description, noAlt: e.noAltSrcs }); pageImages.set(url, pageImageUrls(p.html, url).filter((u) => sameSiteHost(u, origin))); }
+      // A page that redirects shows another page, so its title and images are not its own.
+      if (p.html && (!p.hops || sameCanonical(p.finalUrl || url, url))) { const e = extract(p.html); facts.push({ url, title: e.title, description: e.description, noAlt: e.noAltSrcs }); pageImages.set(url, pageImageUrls(p.html, url)); }
     }
   }));
   for (const d of duplicates(facts)) rows.push(row("site", d.url, d.found));
@@ -132,6 +153,7 @@ export async function auditSite(c: Client): Promise<AuditResult> {
   if (sitemapUrls.length > MAX_PAGES) notes.push(`Checked ${MAX_PAGES} of ${sitemapUrls.length} sitemap pages: ${ranked ? `the ${ranked} Google shows most first, then` : ""} the rest in sitemap order.`);
   const scanned = new Set(urls);
   const fixed = await save(c.id, "site", rows, (u) => u === "" || scanned.has(u) || u === origin + "/", started);
+  await recordScan(c.id, "site", { pages: urls.length, found: rows.length });
   return { pages: urls.length, found: rows.length, fixed, notes };
 }
 
@@ -152,6 +174,8 @@ export async function auditGoogle(c: Client, pages: string[], limit = 50): Promi
     } catch (e) { notes.push(e instanceof Error ? e.message.slice(0, 120) : "Inspection failed."); break; }
   }
   const fixed = await save(c.id, "gsc", rows, (u) => u === "" || u.includes("sitemap") || checked.includes(u), started);
+  // Google refusing every page is not a finished scan.
+  if (checked.length || !pages.length) await recordScan(c.id, "gsc", { pages: checked.length, found: rows.length });
   return { pages: checked.length, found: rows.length, fixed, notes };
 }
 
@@ -165,5 +189,6 @@ export async function auditBing(c: Client): Promise<AuditResult> {
   const issues = await bingCrawlIssues(key, site.url);
   const rows = issues.map((i) => row("bing", i.url, { kind: "bing_crawl_issue", severity: i.httpCode >= 400 ? "high" : "medium", title: i.httpCode >= 400 ? `Bing sees HTTP ${i.httpCode}` : "Bing reports a crawl or index issue", detail: { httpCode: i.httpCode, flags: i.issues, inLinks: i.inLinks } }));
   const fixed = await save(c.id, "bing", rows, () => true, started);
+  await recordScan(c.id, "bing", { pages: issues.length, found: rows.length });
   return { pages: issues.length, found: rows.length, fixed, notes: [] };
 }

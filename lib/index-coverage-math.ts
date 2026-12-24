@@ -1,5 +1,6 @@
 /** Index coverage rules: turns Google URL Inspection results into Indexed / Not indexed with a plain-English reason. Pure (no server imports). */
 
+const DAY = 864e5;
 export type IndexState = "indexed" | "not_indexed" | "unchecked" | "error";
 export type Inspection = { verdict: string; coverage: string; robots: string; indexing: string; fetch: string; googleCanonical: string; userCanonical: string };
 
@@ -12,15 +13,50 @@ export const REASONS = {
   access: { label: "Access blocked (401 / 403)", advice: "Google was refused access. Check login walls, security plugins and firewall/CDN bot rules." },
   redirect: { label: "Redirects", advice: "The sitemap lists an address that redirects. Put the final address in the sitemap instead." },
   duplicate: { label: "Duplicate / other canonical", advice: "Google treats this as a copy of another page. Make the content unique, or point the canonical at the main page and remove this one from the sitemap." },
-  crawled: { label: "Crawled, not indexed", advice: "Google read the page but chose not to index it, usually thin or similar content. Improve the content and add internal links from strong pages." },
+  crawled: { label: "Crawled, not indexed", advice: "Google read the page but chose not to index it. Google gives no reason. Where the Hub's own check found a fault on the page, it is shown beside it as a guess." },
   discovered: { label: "Found, not crawled yet", advice: "Google knows the address but has not crawled it. Add internal links and keep the sitemap fresh; large sites can wait weeks." },
   unknown: { label: "Unknown to Google", advice: "Google has never seen this address. Make sure the sitemap is submitted in Search Console and link to the page from other pages." },
-  bing_unknown: { label: "Not in Bing yet", advice: "Bing has no record of this address. Submit the sitemap in Bing Webmaster and send the URL to Bing (SEO › To do › Site problems → Resubmit to Bing)." },
+  bing_unknown: { label: "Unknown to Bing", advice: "Bing has no record of this address. Submit the sitemap in Bing Webmaster and send the URL to Bing (SEO › To do › Site problems → Resubmit to Bing)." },
   other: { label: "Other", advice: "See the Google status for details, then use URL Inspection in Search Console." },
   indexed: { label: "Indexed", advice: "In the search engine's index and can appear in search results." },
   indexed_warning: { label: "Indexed, with a warning", advice: "Indexed, but robots.txt blocks crawling or Google picked a different canonical. Check it." },
 } as const;
 export type Reason = keyof typeof REASONS;
+
+/**
+ * Bing's API tells when Bing found and last opened an address and the answer it got. It never says whether the page is in
+ * Bing's index, so "indexed" is a word for Google only: for Bing the same stored state reads "Opened by Bing".
+ */
+const BING_REASONS: Partial<Record<Reason, { label: string; advice: string }>> = {
+  indexed: { label: "Opened by Bing, no error", advice: "Bing opened the page and got a normal answer. Bing doesn't tell the Hub whether the page is in its index." },
+  discovered: { label: "Found, not opened yet", advice: "Bing knows the address but has not opened it. Add internal links and submit the sitemap in Bing Webmaster." },
+  server_error: { label: "Server error (5xx)", advice: "Bing got a server error. Check hosting, caching and firewall rules, then send the address to Bing again." },
+  access: { label: "Access blocked (401 / 403)", advice: "Bing was refused access. Check login walls, security plugins or apps and firewall/CDN bot rules." },
+  other: { label: "Other error", advice: "Bing got an error when it opened the page. Open Bing Webmaster → URL Inspection for details." },
+};
+export type IndexEngine = "google" | "bing";
+export const reasonInfo = (engine: IndexEngine, r: Reason): { label: string; advice: string } => (engine === "bing" ? BING_REASONS[r] : undefined) ?? REASONS[r] ?? { label: r, advice: "" };
+export const STATE_WORD: Record<IndexEngine, Record<IndexState, string>> = {
+  google: { indexed: "Indexed", not_indexed: "Not indexed", unchecked: "Not checked yet", error: "Couldn't check" },
+  bing: { indexed: "Opened by Bing", not_indexed: "Not opened", unchecked: "Not checked yet", error: "Couldn't check" },
+};
+export const stateWord = (engine: IndexEngine, s: string) => STATE_WORD[engine][s as IndexState] ?? s;
+
+/** Files a search engine can list but nobody edits as a page: pictures, documents, feeds, scripts. They have no place in page results. */
+const FILE_RE = /\.(jpe?g|png|gif|webp|avif|svg|ico|bmp|tiff?|pdf|docx?|xlsx?|pptx?|csv|txt|xml|xsl|rss|atom|json|js|mjs|css|map|zip|rar|7z|gz|mp[34]|m4[av]|mov|avi|webm|wav|ogg|woff2?|ttf|otf|eot|apk|exe|dmg)$/i;
+export function isPageUrl(url: string): boolean {
+  try { const u = new URL(url); return !FILE_RE.test(u.pathname) && !/\/feed\/?$/i.test(u.pathname) && !/[?&]feed=/i.test(u.search); } catch { return false; }
+}
+
+/** After this many days a stored answer may no longer be true. */
+export const OLD_FACT_DAYS = 30;
+/** "checked 3 Dec 2026", and whether that is long enough ago to doubt it. */
+export function factAge(at: Date | string | null | undefined, now: Date, oldDays = OLD_FACT_DAYS): { days: number; old: boolean; text: string } | null {
+  if (!at) return null;
+  const d = new Date(at), days = Math.max(0, Math.floor((now.getTime() - d.getTime()) / DAY));
+  if (isNaN(d.getTime())) return null;
+  return { days, old: days > oldDays, text: d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }) };
+}
 
 /** Indexed or not, and why. Google's verdict PASS means indexed; FAIL / NEUTRAL means not indexed. */
 export function classify(r: Inspection): { state: IndexState; reason: Reason } {
@@ -46,7 +82,6 @@ export function classify(r: Inspection): { state: IndexState; reason: Reason } {
 }
 
 type Due = { url: string; state: string; checkedAt: Date | null };
-const DAY = 864e5;
 /** How long a result stays fresh: not-indexed pages are rechecked sooner than indexed ones. */
 export const RECHECK_DAYS: Record<string, number> = { unchecked: 0, error: 1, not_indexed: 3, indexed: 14 };
 /** Pages to inspect next: never-checked first, then the stalest results that are due. */
@@ -89,9 +124,9 @@ export function inProperty(url: string, siteUrl: string) {
   } catch { return false; }
 }
 
-/** Bing (GetUrlInfo): what Bing's index holds for one URL. found=false when Bing has no record of it. */
+/** Bing (GetUrlInfo): what Bing's crawler knows about one URL. found=false when Bing has no record of it. */
 export type BingInfo = { found: boolean; http: number; discovered: Date | null; crawled: Date | null };
-/** Bing has no "indexed" verdict like Google; a URL Bing has crawled with a 2xx answer is treated as in Bing's index. */
+/** Bing gives no index verdict. State "indexed" here means only: Bing opened the page and got a normal (2xx) answer; it is shown as "Opened by Bing" (STATE_WORD). */
 export function classifyBing(b: BingInfo): { state: IndexState; reason: Reason } {
   if (!b.found || (!b.discovered && !b.crawled)) return { state: "not_indexed", reason: "bing_unknown" };
   if (b.http === 404 || b.http === 410) return { state: "not_indexed", reason: "not_found" };

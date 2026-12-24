@@ -298,6 +298,8 @@ function pageLeadsHtml(p: PageLeads) {
 /** Client report: what was changed on the website, what it achieved, and site health. Plain language. */
 function seoWorkHtml(w: NonNullable<ReportData["seoWork"]>, withItems = true) {
   const card = (label: string, value: string, note: string) => `<td width="33%" valign="top" style="background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;padding:12px 14px"><div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.04em">${esc(label)}</div><div style="font-size:22px;font-weight:700;color:#111827;margin:4px 0">${value}</div><div style="font-size:12px;color:#6b7280">${note}</div></td>`;
+  // A site nobody scanned has no score: 100/100 would be a made-up number. (Reports saved before this was noted keep theirs.)
+  const noScan = w.health.scanned === false;
   const healthDelta = w.health.now - w.health.before;
   const healthNote = healthDelta ? `<span style="color:${healthDelta > 0 ? "#2f6f57" : "#a34a44"};font-weight:500">${healthDelta > 0 ? "+" : "−"}${Math.abs(healthDelta)}</span> from ${w.health.before}` : `same as before`;
   const resultValue = w.results.pages ? `${w.results.improved} up · ${w.results.worse} down` : "—";
@@ -316,7 +318,7 @@ function seoWorkHtml(w: NonNullable<ReportData["seoWork"]>, withItems = true) {
   return `<h2 style="font-size:16px;margin:28px 0 10px;color:#111827;border-bottom:2px solid #e5e7eb;padding-bottom:6px">SEO work this period</h2>
   <table width="100%" cellpadding="0" cellspacing="8" style="margin:0 -4px"><tr>
     ${card("Fixes live", num(w.verified), `checked on the live site${w.inProgress ? ` · ${w.inProgress} in progress` : ""}`)}
-    ${card("Site health", `${w.health.now}/100`, `${healthNote} · ${w.health.fixed} issue${w.health.fixed === 1 ? "" : "s"} fixed`)}
+    ${noScan ? card("Site health", "Not scanned", "no website scan has run yet") : card("Site health", `${w.health.now}/100`, `${healthNote} · ${w.health.fixed} issue${w.health.fixed === 1 ? "" : "s"} fixed`)}
     ${card("Results so far", resultValue, resultNote)}
   </tr></table>
   ${items}${sop}${bing}`;

@@ -67,7 +67,10 @@ export async function listClients() {
 }
 
 export async function clientProfile(c: Client) {
-  return { ...SAFE_CLIENT(c, (await siteLinks([c.id])).get(c.id)), businessType: c.businessType, brandVoice: c.brandVoice, goals: c.goals, profile: c.businessProfile ?? {}, monthlyBudget: (c.thresholds as { monthlyBudget?: number } | null)?.monthlyBudget ?? null };
+  const [{ sourceEntries }, { scanLog }, { scanText }] = await Promise.all([import("./source-state"), import("./scan-log"), import("./scan-rules")]);
+  const [sources, scan] = await Promise.all([sourceEntries([c.id]), scanLog(c.id)]);
+  return { ...SAFE_CLIENT(c, (await siteLinks([c.id])).get(c.id)), businessType: c.businessType, brandVoice: c.brandVoice, goals: c.goals, profile: c.businessProfile ?? {}, monthlyBudget: (c.thresholds as { monthlyBudget?: number } | null)?.monthlyBudget ?? null,
+    dataSources: sources.map((s) => ({ source: s.label, status: s.state.text, needsAttention: s.state.alert || s.state.kind === "error" })), websiteScan: scanText(scan, new Date()).text };
 }
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
@@ -216,19 +219,27 @@ export type IndexShow = (typeof INDEX_SHOW)[number];
 export async function indexCoverage(c: Client, a: { show?: IndexShow; engine?: "google" | "bing"; contains?: string; limit?: number; offset?: number; format?: "json" | "csv" } = {}) {
   const { searchByPage } = await import("./index-coverage");
   const { CRAWL, CRAWL_FILTERS, crawlVerdict, searchOverlap, urlKey } = await import("./crawl-math");
-  const all = await db.select().from(indexStatus).where(eq(indexStatus.clientId, c.id)).orderBy(asc(indexStatus.url));
+  const { isPageUrl, reasonInfo, stateWord, factAge } = await import("./index-coverage-math");
+  const { savedProbe } = await import("./missing-page-check"), { probeText } = await import("./missing-page-rules");
+  const all = (await db.select().from(indexStatus).where(eq(indexStatus.clientId, c.id)).orderBy(asc(indexStatus.url))).filter((r) => isPageUrl(r.url)), nowAt = new Date();
   const rows = all.filter((r) => r.inSitemap), watched = all.filter((r) => r.inSitemap || r.origin !== "sitemap");
   if (!watched.length) return { client: c.name, note: "No pages checked yet (SEO → Indexing → Read sitemap and check, or check_pages with write access)." };
-  const label = (r: string) => REASONS[r as Reason]?.label ?? r;
-  const engine = (s: ReturnType<typeof summarize>) => ({ indexed: s.indexed, notIndexed: s.notIndexed, notCheckedYet: s.unchecked + s.errors, percentIndexed: s.percent, reasons: s.reasons.map((r) => ({ reason: label(r.reason), pages: r.count, advice: REASONS[r.reason]?.advice })) });
+  const label = (e: "google" | "bing", r: string) => (r ? reasonInfo(e, r as Reason).label : "");
+  const reasons = (e: "google" | "bing", s: ReturnType<typeof summarize>) => s.reasons.map((r) => ({ reason: label(e, r.reason), pages: r.count, advice: reasonInfo(e, r.reason).advice }));
+  const gs = summarize(rows), bs = summarize(rows.map((r) => ({ state: r.bingState, reason: r.bingReason })));
+  // Not connected, not checked and 0 are three different answers.
+  const none = (s: typeof gs, on: boolean) => (s.indexed + s.notIndexed ? null : { status: on ? "Not checked yet" : "Not connected", pages: s.total });
+  const google = none(gs, !!c.gscSiteUrl) ?? { indexed: gs.indexed, notIndexed: gs.notIndexed, notCheckedYet: gs.unchecked + gs.errors, percentIndexed: gs.percent, reasons: reasons("google", gs) };
+  const bing = none(bs, true) ?? { openedByBing: bs.indexed, notOpened: bs.notIndexed, notCheckedYet: bs.unchecked + bs.errors, reasons: reasons("bing", bs), note: "Bing only says when it opened a page and the answer it got. It does not say whether a page is in its index." };
   const d = (x: Date | null) => x?.toISOString().slice(0, 10) ?? null;
   const search = await searchByPage(c.id), sn = (u: string) => search.get(urlKey(u));
   const verdict = new Map(watched.map((r) => [r.id, crawlVerdict(r.url, r.crawl)]));
   const { templateCounted } = await import("./content-text");
   const tpl = templateCounted(watched.filter((r) => r.crawl).map((r) => ({ url: r.url, words: r.crawl!.words, hash: r.crawl!.textHash })));
   const { qualityReport } = await import("./content-quality-rules");
-  const qr = qualityReport(rows.filter((r) => r.crawl?.status === 200).map((r) => ({ url: r.url, title: r.crawl!.title, h1: r.crawl!.h1, words: r.crawl!.words, noindex: r.crawl!.noindex, canonical: r.crawl!.canonical, template: tpl.has(r.url), googleReason: r.reason })));
-  const likely = new Map(qr.notIndexed.map((n) => [n.url, n.reason.text]));
+  const qr = qualityReport(rows.filter((r) => r.crawl?.status === 200 && !r.crawl.hops?.length).map((r) => ({ url: r.url, title: r.crawl!.title, h1: r.crawl!.h1, words: r.crawl!.words, noindex: r.crawl!.noindex, canonical: r.crawl!.canonical, template: tpl.has(r.url), googleReason: r.reason })));
+  const likely = new Map(qr.notIndexed.map((n) => [n.url, n.reason]));
+  const guess = (u: string): { hubsGuess?: string; reasonUnknown?: string } => { const n = likely.get(u); return !n ? {} : n.code === "unknown" ? { reasonUnknown: n.text } : { hubsGuess: n.text }; };
   const inCrawl = (r: (typeof all)[number], k: string) => (CRAWL_FILTERS[k] ?? []).includes(verdict.get(r.id)!);
   const show: IndexShow = a.show ?? "not_indexed", eng = a.engine ?? "google", st = (r: (typeof all)[number]) => (eng === "bing" ? r.bingState : r.state);
   const pick: Record<IndexShow, (r: (typeof all)[number]) => boolean> = {
@@ -243,8 +254,8 @@ export async function indexCoverage(c: Client, a: { show?: IndexShow; engine?: "
   const page = (r: (typeof all)[number]) => {
     const v = verdict.get(r.id), cr = r.crawl;
     return { url: r.url, inSitemap: r.inSitemap, foundFrom: r.origin === "search" ? "google_search" : r.origin === "manual" ? "added_by_hand" : "sitemap",
-      google: r.state, googleReason: label(r.reason), ...(likely.has(r.url) ? { likelyReason: likely.get(r.url) } : {}), googleSays: r.coverage, googleLastCrawled: d(r.lastCrawl), googleCanonical: r.googleCanonical || null,
-      bing: r.bingState, bingReason: label(r.bingReason), bingHttp: r.bingHttp, bingLastCrawled: d(r.bingCrawl),
+      google: r.state, googleReason: label("google", r.reason), googleSays: r.coverage, googleCheckedOn: d(r.checkedAt), ...(factAge(r.checkedAt, nowAt)?.old ? { googleAnswerIsOld: "Checked over 30 days ago: it may have changed." } : {}), googleLastVisit: d(r.lastCrawl), ...guess(r.url), googleCanonical: r.googleCanonical || null,
+      bing: stateWord("bing", r.bingState), bingReason: label("bing", r.bingReason), bingHttp: r.bingHttp, bingCheckedOn: d(r.bingCheckedAt), bingLastVisit: d(r.bingCrawl),
       pageCheck: v ? { verdict: CRAWL[v].label, status: cr!.status, redirectsTo: cr!.hops.length ? cr!.finalUrl : null, redirectChain: cr!.hops.map((h) => `${h.status} ${h.url}`), title: cr!.title, metaDescription: cr!.description, h1: cr!.h1, h1Count: cr!.h1Count, canonical: cr!.canonical || null, robots: cr!.robots || null, words: cr!.words, ...(tpl.has(r.url) ? { wordsUnreliable: "Same count as many other pages: a shared template was counted, not this page. Re-check the page to recount." } : {}), responseMs: cr!.ms, fetched: d(r.crawledAt), error: cr!.error || null } : null,
       search90d: sn(r.url) ?? { clicks: 0, impressions: 0 } };
   };
@@ -253,17 +264,17 @@ export async function indexCoverage(c: Client, a: { show?: IndexShow; engine?: "
   const base = {
     client: c.name, sitemapPages: rows.length, otherPagesWatched: watched.length - rows.length,
     sitemaps: await db.select().from(sitemapFiles).where(eq(sitemapFiles.clientId, c.id)).then((fs) => fs.map((f) => ({ url: f.url, kind: f.kind, pages: f.pages, googleSubmitted: f.google?.submitted ?? null, googleLastRead: f.google?.lastRead ?? null, bingSubmitted: f.bing?.submitted ?? null, bingStatus: f.bing?.status ?? null, problems: sitemapProblems({ ...f, googleOn: !!c.gscSiteUrl, bingOn: !!f.bing, childOf: fs.some((x) => x.url === f.parent) }).map((p) => p.text) }))),
-    google: engine(summarize(rows)), bing: engine(summarize(rows.map((r) => ({ state: r.bingState, reason: r.bingReason })))),
+    google, bing, missingPageTest: probeText(await savedProbe(c)),
     sitemapVsSearch90d: search.size ? searchOverlap(rows.map((r) => r.url), search) : null,
     pageCheck: { wordCountsFromTemplate: tpl.size, fetched: watched.filter((r) => r.crawledAt).length, ok: watched.filter((r) => verdict.get(r.id) === "ok").length, redirects: counts.redirect, brokenOrFailing: counts.broken, noindex: counts.noindex, canonicalElsewhere: counts.canonical },
-    contentQuality: { crawledNotIndexedLikely: qr.reasonCounts, duplicateTitles: qr.duplicateTitles.slice(0, 20), duplicateH1s: qr.duplicateH1s.slice(0, 10).map((g) => ({ text: g.text, pages: g.urls.length })), copiedPages: qr.slugCopies.slice(0, 30), titleMismatches: qr.titleMismatches.slice(0, 30), note: "likelyReason (per page) = the strongest fault the Hub found on a page Google crawled but left out; Google itself gives no reason. titleMismatches = titles sharing no word with the address (often copied from another page)." },
+    contentQuality: { crawledNotIndexedLikely: qr.reasonCounts, duplicateTitles: qr.duplicateTitles.slice(0, 20), duplicateH1s: qr.duplicateH1s.slice(0, 10).map((g) => ({ text: g.text, pages: g.urls.length })), copiedPages: qr.slugCopies.slice(0, 30), titleMismatches: qr.titleMismatches.slice(0, 30), note: "Per page, google / googleSays / googleLastVisit are what Google answered on googleCheckedOn. hubsGuess = the strongest fault the Hub found on a page Google crawled but left out: a guess, Google gives no reason. reasonUnknown = no fault found. titleMismatches = titles sharing no word with the address (often copied from another page)." },
     show, total: list.length, offset, more: offset + pages.length < list.length,
     note: "show: not_indexed | indexed | unchecked | all | redirects | broken | noindex | canonical_elsewhere | not_in_sitemap (shown in Google search, missing from the sitemap) | no_search (sitemap pages with no impressions in 90 days).",
   };
   if (a.format !== "csv") return { ...base, pages };
   const { exportCsv } = await import("./channel-navigation");
-  const csv = exportCsv([["URL", "In sitemap", "Found from", "Google", "Google reason", "Likely reason (crawled, not indexed)", "Google last crawled", "Bing", "Bing reason", "Page check", "HTTP", "Redirects to", "Title", "Meta description", "H1", "Canonical", "Robots", "Words", "Response ms", "Fetched", "Impressions 90d", "Clicks 90d"],
-    ...pages.map((p) => [p.url, p.inSitemap ? "yes" : "no", p.foundFrom, p.google, p.googleReason, p.likelyReason ?? "", p.googleLastCrawled ?? "", p.bing, p.bingReason, p.pageCheck?.verdict ?? "", p.pageCheck?.status ?? "", p.pageCheck?.redirectsTo ?? "", p.pageCheck?.title ?? "", p.pageCheck?.metaDescription ?? "", p.pageCheck?.h1 ?? "", p.pageCheck?.canonical ?? "", p.pageCheck?.robots ?? "", p.pageCheck?.words ?? "", p.pageCheck?.responseMs ?? "", p.pageCheck?.fetched ?? "", p.search90d.impressions, p.search90d.clicks])]);
+  const csv = exportCsv([["URL", "In sitemap", "Found from", "Google", "Google reason", "Hub's guess (crawled, not indexed)", "Google last crawled", "Bing", "Bing reason", "Page check", "HTTP", "Redirects to", "Title", "Meta description", "H1", "Canonical", "Robots", "Words", "Response ms", "Fetched", "Impressions 90d", "Clicks 90d"],
+    ...pages.map((p) => [p.url, p.inSitemap ? "yes" : "no", p.foundFrom, p.google, p.googleReason, p.hubsGuess ?? p.reasonUnknown ?? "", p.googleLastVisit ?? "", p.bing, p.bingReason, p.pageCheck?.verdict ?? "", p.pageCheck?.status ?? "", p.pageCheck?.redirectsTo ?? "", p.pageCheck?.title ?? "", p.pageCheck?.metaDescription ?? "", p.pageCheck?.h1 ?? "", p.pageCheck?.canonical ?? "", p.pageCheck?.robots ?? "", p.pageCheck?.words ?? "", p.pageCheck?.responseMs ?? "", p.pageCheck?.fetched ?? "", p.search90d.impressions, p.search90d.clicks])]);
   return { ...base, csv };
 }
 
@@ -544,12 +555,12 @@ export async function pageUrl(c: Client, value: string): Promise<string> {
 
 /** What the Hub already holds for one page: Google/Bing index status, its own fetch of the page and Search Console numbers (28 days). */
 async function liveFacts(c: Client, url: string) {
-  const { crawlVerdict, CRAWL } = await import("./crawl-math");
+  const { crawlVerdict, CRAWL } = await import("./crawl-math"), { stateWord } = await import("./index-coverage-math");
   const [row] = await db.select().from(indexStatus).where(and(eq(indexStatus.clientId, c.id), eq(indexStatus.url, url))).limit(1);
   const d = (x: Date | null) => x?.toISOString().slice(0, 10) ?? null, v = row ? crawlVerdict(row.url, row.crawl) : null;
   const [ps] = await db.select().from(pageStats).where(and(eq(pageStats.clientId, c.id), eq(pageStats.page, url))).limit(1);
   return {
-    indexStatus: row ? { inSitemap: row.inSitemap, google: row.state, googleReason: REASONS[row.reason as Reason]?.label ?? row.reason, googleLastCrawled: d(row.lastCrawl), googleCanonical: row.googleCanonical || null, bing: row.bingState, checked: d(row.checkedAt) } : null,
+    indexStatus: row ? { inSitemap: row.inSitemap, google: row.state, googleReason: REASONS[row.reason as Reason]?.label ?? row.reason, googleLastVisit: d(row.lastCrawl), googleCanonical: row.googleCanonical || null, bing: stateWord("bing", row.bingState), checked: d(row.checkedAt) } : null,
     pageCheck: row?.crawl && v ? { verdict: CRAWL[v].label, status: row.crawl.status, redirectsTo: row.crawl.hops.length ? row.crawl.finalUrl : null, title: row.crawl.title, metaDescription: row.crawl.description, h1: row.crawl.h1, canonical: row.crawl.canonical || null, robots: row.crawl.robots || null, words: row.crawl.words, fetched: d(row.crawledAt) } : null,
     search28d: ps ? noChance({ clicks: ps.clicks, impressions: ps.impressions, ctrPct: r2(ps.ctr), position: r2(ps.position) }) : null,
   };

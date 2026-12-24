@@ -8,7 +8,7 @@ import { stepOf, type StepKey } from "@/lib/seo-sop-steps";
 import { SEO_PAGE } from "@/lib/seo-pages";
 import { ideaTabOf } from "@/lib/workspace-nav";
 
-type Progress = { client: string; phases: Record<SearchGroupKey, { done: number; total: number }>; done: StepKey[] };
+type Progress = { client: string; phases: Record<SearchGroupKey, { done: number; total: number; unchecked?: boolean }>; done: StepKey[] };
 
 /** The client's progress, read again when a page opens (at most every 20 seconds, or straight after something was saved). */
 function useProgress(client: string | null, page: string, saved: boolean) {
@@ -48,7 +48,7 @@ export function SeoFlowBar({ websiteType, clientChosen }: { websiteType?: string
           <li><Link href="/seo" aria-current={home ? "step" : undefined} className="seo-flow-step is-group">Overview</Link></li>
           {SEARCH_GROUPS.map((g) => { const p = progress?.phases[g.key]; return <li key={g.key}>
             <Link href={toolHref(groupTools(g, websiteType, clientChosen)[0])} aria-current={g.key === here?.group ? "step" : undefined} className="seo-flow-step is-group is-phase" title={g.text}>
-              {g.label}{clientChosen && <><span className="seo-flow-count">{p ? `${p.done}/${p.total}` : ""}</span><span className="seo-flow-bar" aria-hidden="true"><span style={{ width: `${p?.total ? Math.round((p.done / p.total) * 100) : 0}%` }} /></span></>}
+              {g.label}{clientChosen && <><span className="seo-flow-count">{p ? p.unchecked ? "Not checked" : `${p.done}/${p.total}` : ""}</span><span className="seo-flow-bar" aria-hidden="true"><span style={{ width: `${p?.total ? Math.round((p.done / p.total) * 100) : 0}%` }} /></span></>}
             </Link>
           </li>; })}
         </ol>

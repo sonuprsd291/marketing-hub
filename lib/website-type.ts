@@ -42,3 +42,12 @@ export function isWordpressPart(url: string, parts: string[]): boolean {
     return (u.pathname.replace(/\/*$/, "/")).startsWith(path);
   });
 }
+
+/** What the site runs on, for showing only the instructions that fit. Null = not known, so give advice that fits any site. */
+export type Platform = "wordpress" | "shopify" | "other";
+export function platformOf(type: string | null | undefined, connected: { wordpress?: boolean; shopify?: boolean } = {}): Platform | null {
+  if (type === "shopify") return "shopify";
+  if (type === "wordpress" || type === "woocommerce" || type === "hybrid") return "wordpress";
+  if (type === "custom") return "other";
+  return connected.wordpress ? "wordpress" : connected.shopify ? "shopify" : null;
+}

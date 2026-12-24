@@ -38,7 +38,7 @@ export async function BingPanel({ client, cur, prev }: { client: Client; cur: Ra
           <Table head={head("Query")} align={align}>{queries.slice(0, 15).map((r) => <tr key={r.key}><td className="max-w-xs truncate" title={r.key}>{r.key}</td><td className="text-right tabular-nums">{num(r.clicks)}</td><td className="text-right tabular-nums">{num(r.impressions)}</td><td className="text-right tabular-nums">{r.position ? r.position.toFixed(1) : "–"}</td></tr>)}</Table>
         </Card>
         <Card title="Top Bing pages">
-          <p className="mb-3 text-xs text-gray-500">Only pages that showed up in Bing results in this period.{idx > 0 && <> {num(pages.length)} of {num(idx)} pages Bing has indexed did. Being indexed only means Bing can show a page; it appears once it ranks for what people search.</>}</p>
+          <p className="mb-3 text-xs text-gray-500">Only pages that showed up in Bing results in this period.{idx > 0 && <> {num(pages.length)} of {num(idx)} pages Bing has opened did. Bing doesn&apos;t say whether an opened page is in its index; a page appears here once it ranks for what people search.</>}</p>
           <Table head={head("Page")} align={align}>{pages.slice(0, 15).map((r) => <tr key={r.key}><td className="max-w-xs truncate" title={r.key}>{path(r.key)}</td><td className="text-right tabular-nums">{num(r.clicks)}</td><td className="text-right tabular-nums">{num(r.impressions)}</td><td className="text-right tabular-nums">{r.position ? r.position.toFixed(1) : "–"}</td></tr>)}</Table>
         </Card>
       </div>}

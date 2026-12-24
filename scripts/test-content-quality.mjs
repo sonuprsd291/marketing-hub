@@ -26,7 +26,7 @@ test("likely reason picks the strongest fault, and ignores template word counts"
   assert.equal(likelyNotIndexedReason(pg("/x/", { noindex: true }), { duplicateTitle: false, slugCopy: false }).code, "noindex");
   assert.equal(likelyNotIndexedReason(pg("/x/", { canonical: `${S}/y/` }), { duplicateTitle: false, slugCopy: false }).code, "canonical_elsewhere");
   assert.equal(likelyNotIndexedReason(pg("/x/", { words: 120 }), { duplicateTitle: false, slugCopy: false }).code, "thin");
-  assert.equal(likelyNotIndexedReason(pg("/x/", { words: 78, template: true }), { duplicateTitle: false, slugCopy: false }).code, "weak_links");
+  assert.equal(likelyNotIndexedReason(pg("/x/", { words: 78, template: true }), { duplicateTitle: false, slugCopy: false }).code, "unknown");
   assert.equal(likelyNotIndexedReason(pg("/x/"), { duplicateTitle: true, slugCopy: false }).code, "duplicate_title");
 });
 

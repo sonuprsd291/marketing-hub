@@ -29,13 +29,15 @@ export function sitemapAlert(files: SitemapRow[], googleOn: boolean, website?: s
 }
 
 // ─── Broken pages ───────────────────────────────────────
-export type PageCheckRow = { url: string; inSitemap: boolean; status: number | null; impressions: number };
+export type PageCheckRow = { url: string; inSitemap: boolean; status: number | null; impressions: number; /** The address ends on the homepage: probably gone. */ home?: boolean };
 /** Pages the Hub's page check found gone (404/410) that are still in the sitemap or still shown in Google. */
 export function brokenPagesAlert(rows: PageCheckRow[], website?: string | null): HealthAlert | null {
   const gone = rows.filter((r) => r.status === 404 || r.status === 410).filter((r) => r.inSitemap || r.impressions > 0).sort((a, b) => b.impressions - a.impressions);
-  if (!gone.length) return null;
+  const home = rows.filter((r) => r.home && (r.inSitemap || r.impressions > 0)).sort((a, b) => b.impressions - a.impressions);
+  const homeText = home.length ? `${home.length} page${home.length === 1 ? " is" : "s are"} sent to the homepage and probably gone: ${list(home.map((g) => shortUrl(g.url, website)))}. Redirect ${home.length === 1 ? "it" : "each"} to the closest page instead.` : "";
+  if (!gone.length) return home.length ? { type: "broken_pages", severity: home.some((g) => g.impressions > 0) ? "warning" : "info", message: homeText } : null;
   const seen = gone.filter((g) => g.impressions > 0).length;
-  return { type: "broken_pages", severity: seen ? "warning" : "info", message: `${gone.length} page${gone.length === 1 ? " is" : "s are"} not found (404)${seen ? `, ${seen} still shown in Google` : ""}: ${list(gone.map((g) => shortUrl(g.url, website)))}. Restore them, redirect them to the closest page, or take them out of the sitemap.` };
+  return { type: "broken_pages", severity: seen ? "warning" : "info", message: `${gone.length} page${gone.length === 1 ? " is" : "s are"} not found (404)${seen ? `, ${seen} still shown in Google` : ""}: ${list(gone.map((g) => shortUrl(g.url, website)))}. Restore them, redirect them to the closest page, or take them out of the sitemap.${homeText ? ` ${homeText}` : ""}` };
 }
 
 // ─── GA4 key events ─────────────────────────────────────

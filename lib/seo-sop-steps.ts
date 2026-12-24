@@ -4,6 +4,7 @@
  * Pure (no server imports) so scripts/test-seo-sop-steps.mjs can import it.
  */
 import { SEO_PAGE } from "./seo-pages";
+import type { Platform } from "./website-type";
 
 export type StepKey = "research" | "filter" | "map" | "pages" | "health" | "queries" | "rich" | "ai" | "onpage" | "schema" | "indexing" | "results";
 export type CheckItem = { key: string; label: string; manual?: true };
@@ -30,7 +31,7 @@ export const SOP_STEPS: SopStep[] = [
   ] },
   { key: "ai", n: "5", title: SEO_PAGE["ai-search"], output: "Content that AI assistants can read, trust and quote", href: "/seo/ai-search", act: "Check AI search access", checklist: [
     { key: "robots", label: "robots.txt allows the AI crawlers" }, { key: "server_html", label: "Full text is in the server HTML" },
-    { key: "llms", label: "/llms.txt lists the key service pages (hand-written)" }, { key: "org", label: "One Organization node with sameAs links" },
+    { key: "llms", label: "/llms.txt introduces the business and lists its key pages" }, { key: "org", label: "One Organization node with sameAs links" },
     { key: "listings", label: "Same name, address and phone on Google Business Profile, Bing Places, LinkedIn and directories", manual: true },
     { key: "tested", label: "Assistants tested this month (who appears, which sources are cited)" },
   ] },
@@ -71,14 +72,24 @@ export type SopFacts = {
   briefs: number; pagesRead: number; proposed: number;
   querySourcesPerPage: number[]; typesCoveredPerPage: number[]; unansweredQueries: number;
   richOk: number; wordingHits: number; factsBlockOk: number;
-  aiBlocked: number | null; serverHtmlOk: boolean | null; llmsHandWritten: boolean | null; orgCount: number | null; aiChecksThisMonth: number;
+  aiBlocked: number | null; serverHtmlOk: boolean | null; llmsOk: boolean | null; orgCount: number | null; aiChecksThisMonth: number;
   duplicateMeta: number | null; duplicateH1: number | null; broken: number | null; httpsOk: boolean | null;
   schemaErrors: number | null; schemaPagesChecked: number; faqMismatch: number | null;
   submitted: number; mappedLive: number; mappedIndexed: number; mapped404: number;
+  /** What the site runs on, so a checklist never asks for something the site doesn't have. */ platform?: Platform | null;
+};
+/** Site safety checks in the words of the platform. The keys, and so the ticks, stay the same. */
+const PLATFORM_LABEL: Record<Platform, Record<string, string>> = {
+  wordpress: {},
+  shopify: { "health.plugins": "Staff accounts and apps checked (no unknown staff, no apps nobody uses)", "health.files": "Theme code checked for scripts and links nobody added" },
+  other: { "health.plugins": "Admin users and extensions checked (no unknown admins)", "health.files": "Website files checked for code nobody added" },
 };
 export type Ticks = Record<string, { at: string; by: string }>;
-export type ItemState = { key: string; label: string; done: boolean; manual: boolean; detail: string; /** Counted from the list itself: a tick can't say it is done while something is left. */ counted?: boolean };
-export type StepState = { step: SopStep; items: ItemState[]; done: number; total: number; status: "done" | "doing" | "todo" };
+export type ItemState = { key: string; label: string; done: boolean; manual: boolean; detail: string; /** Counted from the list itself: a tick can't say it is done while something is left. */ counted?: boolean; /** The Hub answers this one itself, but has not looked yet. */ unchecked?: boolean };
+export type StepState = { step: SopStep; items: ItemState[]; done: number; total: number; status: "done" | "doing" | "todo"; /** Nothing here has been checked yet: "not checked", never "0 of 6". */ unchecked: boolean };
+export const NOT_CHECKED = "Not checked yet";
+/** "2/6", or that nothing was checked yet. */
+export const countText = (s: { done: number; total: number; unchecked?: boolean }) => (s.unchecked ? NOT_CHECKED : `${s.done}/${s.total}`);
 
 const all = (xs: number[], min: number) => xs.length > 0 && xs.every((x) => x >= min);
 /** Auto answers: [done, detail]. Undefined = a person ticks it. */
@@ -111,7 +122,7 @@ export function autoCheck(step: StepKey, key: string, f: SopFacts): [boolean, st
     case "rich.facts_block": return [f.pagesRead > 0 && f.factsBlockOk === f.pagesRead, `${f.factsBlockOk} of ${f.pagesRead} pages have a facts block`];
     case "ai.robots": return f.aiBlocked === null ? undefined : [f.aiBlocked === 0, f.aiBlocked ? `${f.aiBlocked} AI crawler${f.aiBlocked === 1 ? "" : "s"} blocked` : "All allowed"];
     case "ai.server_html": return f.serverHtmlOk === null ? undefined : [f.serverHtmlOk, f.serverHtmlOk ? "Text is in the HTML" : "Text loads only with JavaScript"];
-    case "ai.llms": return f.llmsHandWritten === null ? undefined : [f.llmsHandWritten, f.llmsHandWritten ? "Hand-written list found" : "Missing or plugin-made"];
+    case "ai.llms": return f.llmsOk === null ? undefined : [f.llmsOk, f.llmsOk ? "Business and pages described" : "Missing, or it doesn't describe the business and its pages"];
     case "ai.org": return f.orgCount === null ? undefined : [f.orgCount === 1, `${f.orgCount} Organization node${f.orgCount === 1 ? "" : "s"} on the home page`];
     case "ai.tested": return [f.aiChecksThisMonth > 0, `${f.aiChecksThisMonth} assistant answer${f.aiChecksThisMonth === 1 ? "" : "s"} logged this month`];
     case "onpage.one_meta": return f.duplicateMeta === null ? undefined : [f.duplicateMeta === 0, f.duplicateMeta ? `${f.duplicateMeta} pages with more or fewer than one` : "One each"];
@@ -132,14 +143,17 @@ export function autoCheck(step: StepKey, key: string, f: SopFacts): [boolean, st
 export function stepStates(f: SopFacts, ticks: Ticks): StepState[] {
   return SOP_STEPS.map((step) => {
     const items = step.checklist.map((it): ItemState => {
+      // Not known what the site runs on (null): the wording that fits any site.
+      const label = (f.platform !== undefined && PLATFORM_LABEL[f.platform ?? "other"][`${step.key}.${it.key}`]) || it.label;
       const auto = it.manual ? undefined : autoCheck(step.key, it.key, f);
       const tick = ticks[`${step.key}.${it.key}`];
-      if (auto && step.key === "filter" && it.key === "verdict") return { key: it.key, label: it.label, done: auto[0], manual: false, detail: auto[1], counted: true };
-      if (auto) return { key: it.key, label: it.label, done: auto[0] || Boolean(tick), manual: false, detail: tick && !auto[0] ? `${auto[1]} · ticked by ${tick.by}` : auto[1] };
-      return { key: it.key, label: it.label, done: Boolean(tick), manual: true, detail: tick ? `Ticked by ${tick.by} on ${tick.at.slice(0, 10)}` : "Tick when done" };
+      if (auto && step.key === "filter" && it.key === "verdict") return { key: it.key, label, done: auto[0], manual: false, detail: auto[1], counted: true };
+      if (auto) return { key: it.key, label, done: auto[0] || Boolean(tick), manual: false, detail: tick && !auto[0] ? `${auto[1]} · ticked by ${tick.by}` : auto[1] };
+      if (!it.manual) return { key: it.key, label, done: Boolean(tick), manual: true, unchecked: !tick, detail: tick ? `${NOT_CHECKED} by the Hub · ticked by ${tick.by}` : NOT_CHECKED };
+      return { key: it.key, label, done: Boolean(tick), manual: true, detail: tick ? `Ticked by ${tick.by} on ${tick.at.slice(0, 10)}` : "Tick when done" };
     });
     const done = items.filter((i) => i.done).length;
-    return { step, items, done, total: items.length, status: done === items.length ? "done" : done > 0 ? "doing" : "todo" };
+    return { step, items, done, total: items.length, status: done === items.length ? "done" : done > 0 ? "doing" : "todo", unchecked: done === 0 && items.some((i) => i.unchecked) };
   });
 }
 
@@ -167,13 +181,13 @@ export const PHASES: Phase[] = [
   { key: "pages", n: 3, title: "Pages", what: "Page by page: brief, questions, content, title and schema, then send for approval.", steps: ["pages", "queries", "rich", "onpage", "schema"] },
   { key: "live", n: 4, title: "Go live", what: "Get approved pages indexed and report the results.", steps: ["indexing", "results"] },
 ];
-export type PhaseState = { phase: Phase; steps: StepState[]; done: number; total: number; status: "done" | "doing" | "todo" };
+export type PhaseState = { phase: Phase; steps: StepState[]; done: number; total: number; status: "done" | "doing" | "todo"; unchecked: boolean };
 export const phaseOf = (k: StepKey) => PHASES.find((p) => p.steps.includes(k))!;
 export function phaseStates(states: StepState[]): PhaseState[] {
   return PHASES.map((phase) => {
     const steps = phase.steps.map((k) => states.find((s) => s.step.key === k)!);
     const done = steps.reduce((n, s) => n + s.done, 0), total = steps.reduce((n, s) => n + s.total, 0);
-    return { phase, steps, done, total, status: steps.every((s) => s.status === "done") ? "done" : done > 0 ? "doing" : "todo" };
+    return { phase, steps, done, total, unchecked: steps.every((s) => s.unchecked), status: steps.every((s) => s.status === "done") ? "done" : done > 0 ? "doing" : "todo" };
   });
 }
 

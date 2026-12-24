@@ -59,7 +59,7 @@ export const pageOrder = (a: PageRow, b: PageRow) => b.clicks - a.clicks || b.im
 
 /** Short status for a row: the worst thing known about the page, or null when nothing is wrong. */
 export function rowProblem(r: PageRow): { text: string; tone: CheckTone } | null {
-  if (r.verdict && ["broken", "server_error", "unreachable", "redirect_broken"].includes(r.verdict)) return { text: "Page broken", tone: "bad" };
+  if (r.verdict && ["broken", "server_error", "unreachable", "redirect_broken", "redirect_home"].includes(r.verdict)) return { text: "Page broken", tone: "bad" };
   if (r.verdict === "noindex") return { text: "Set to noindex", tone: "bad" };
   if (r.verdict === "canonical_elsewhere") return { text: "Canonical points elsewhere", tone: "bad" };
   if (r.google === "not_indexed") return { text: "Not indexed", tone: r.impressions > 0 ? "warn" : "bad" };

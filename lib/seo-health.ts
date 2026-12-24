@@ -10,6 +10,10 @@ import { securityAlerts, mergeSnapshot, type WpSnapshot } from "./site-security-
 import { emptyChecked, recheckSecurity, type AlertRow, type Checked } from "./alert-recheck-rules";
 import { sitemapAlert, brokenPagesAlert, ga4TrackingAlert, shortUrl, type HealthAlert } from "./seo-health-rules";
 import { spamAlert } from "./spam-rules";
+import { savedProbe } from "./missing-page-check";
+import { probeAlert, probeUnreliable } from "./missing-page-rules";
+import { crawlVerdict } from "./crawl-math";
+import { isPageUrl } from "./index-coverage-math";
 
 type Ctx = { rows: Map<string, AlertRow>; read: Set<string>; res: Checked };
 /** Sitemap, broken-page, GA4 tracking, spam, content-quality and WordPress security alerts for one client, from data already synced (no extra API calls). */
@@ -26,16 +30,21 @@ export async function siteHealthAlerts(c: Client, { rows: known, read, res }: Ct
 
   await safe(async () => {
     const since = daysAgo(28);
-    const rows = await db.select({ url: indexStatus.url, inSitemap: indexStatus.inSitemap, crawl: indexStatus.crawl }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), sql`(${indexStatus.crawl}->>'status')::int in (404, 410)`));
+    const probe = await savedProbe(c), hidden = probeUnreliable(probe);
+    add(probeAlert(probe));
+    gone("missing_pages_hidden", probe?.result === "ok", "The site answers 404 for missing pages again.");
+    const rows = (await db.select({ url: indexStatus.url, inSitemap: indexStatus.inSitemap, crawl: indexStatus.crawl }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), sql`((${indexStatus.crawl}->>'status')::int in (404, 410) or jsonb_array_length(coalesce(${indexStatus.crawl}->'hops', '[]'::jsonb)) > 0)`)))
+      .map((r) => ({ ...r, home: crawlVerdict(r.url, r.crawl) === "redirect_home" })).filter((r) => isPageUrl(r.url) && (r.home || r.crawl?.status === 404 || r.crawl?.status === 410));
     // No answer from a page is not proof that it works: every page must have been read.
     const confirm = async () => {
       const [n] = await db.select({ ok: sql<number>`count(*) filter (where (${indexStatus.crawl}->>'status')::int between 200 and 399)::int`, unread: sql<number>`count(*) filter (where ${indexStatus.crawl} is not null and (coalesce((${indexStatus.crawl}->>'status')::int, 0) in (0, 429) or (${indexStatus.crawl}->>'status')::int >= 500))::int` }).from(indexStatus).where(eq(indexStatus.clientId, c.id));
-      gone("broken_pages", n.ok > 0 && !n.unread, "No missing pages were found in the last page check.");
+      // Where missing pages answer "OK", no 404 proves nothing.
+      gone("broken_pages", n.ok > 0 && !n.unread && !hidden, "No missing pages were found in the last page check.");
     };
     if (!rows.length) return confirm();
     const { rows: imp } = await pageTotalsFor(c.id, { start: since, end: today() }, { pages: rows.map((r) => r.url) });
     const by = new Map(imp.map((r) => [r.page, r.impressions]));
-    add(brokenPagesAlert(rows.map((r) => ({ url: r.url, inSitemap: r.inSitemap, status: r.crawl?.status ?? null, impressions: by.get(r.url) ?? 0 })), c.website));
+    add(brokenPagesAlert(rows.map((r) => ({ url: r.url, inSitemap: r.inSitemap, status: r.crawl?.status ?? null, impressions: by.get(r.url) ?? 0, home: r.home })), c.website));
     if (!out.some((a) => a.type === "broken_pages")) await confirm();
   });
 
@@ -57,7 +66,7 @@ export async function siteHealthAlerts(c: Client, { rows: known, read, res }: Ct
     const rows = await db.select({ url: indexStatus.url, reason: indexStatus.reason, crawl: indexStatus.crawl }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), eq(indexStatus.inSitemap, true), sql`${indexStatus.crawl} is not null and (${indexStatus.crawl}->>'status')::int = 200`));
     if (rows.length < 5) return;
     const tpl = templateCounted(rows.map((r) => ({ url: r.url, words: r.crawl!.words, hash: r.crawl!.textHash })));
-    add(contentQualityAlert(qualityReport(rows.map((r) => ({ url: r.url, title: r.crawl!.title, h1: r.crawl!.h1, words: r.crawl!.words, noindex: r.crawl!.noindex, canonical: r.crawl!.canonical, template: tpl.has(r.url), googleReason: r.reason })))));
+    add(contentQualityAlert(qualityReport(rows.filter((r) => !r.crawl!.hops?.length).map((r) => ({ url: r.url, title: r.crawl!.title, h1: r.crawl!.h1, words: r.crawl!.words, noindex: r.crawl!.noindex, canonical: r.crawl!.canonical, template: tpl.has(r.url), googleReason: r.reason })))));
     gone("content_quality", true, "The content problems are fixed.");
   });
   await safe(async () => {

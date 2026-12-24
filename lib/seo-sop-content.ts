@@ -170,7 +170,7 @@ export function onPageChecks(f: PageFacts, primary: string): Check[] {
     c("title_keyword", "Primary keyword first in the title", Boolean(t) && titleStart, kw ? (titleStart ? "Primary keyword leads the title" : `“${kw}” is not at the start of the title`) : "No primary keyword set"),
     c("title_one", "Exactly one title", f.titleCount === 1, `${f.titleCount} title tag${f.titleCount === 1 ? "" : "s"}`),
     c("meta_length", "Meta description 140–160 characters", d.length >= 140 && d.length <= 160, d ? `${d.length} characters` : "No meta description", "should"),
-    c("meta_one", "Exactly one meta description", f.metaCount === 1, `${f.metaCount} meta description tags (theme + SEO plugin both printing one?)`),
+    c("meta_one", "Exactly one meta description", f.metaCount === 1, `${f.metaCount} meta description tags (theme + SEO plugin or app both printing one?)`),
     c("h1_one", "One H1", f.h1Count === 1, `${f.h1Count} H1 headings${f.h1Count > 1 ? `: ${f.h1.slice(0, 3).map((h) => `“${h}”`).join(", ")}` : ""}`),
     c("h1_keyword", "H1 contains the primary keyword", !kw || f.h1.some((h) => mentions(h, kw)), f.h1[0] ? `H1: “${f.h1[0]}”` : "No H1"),
     c("first100", "Primary keyword and a direct answer in the first 100 words", !kw || mentions(f.first100, kw), kw ? (mentions(f.first100, kw) ? "Found in the opening" : "Not in the first 100 words") : ""),

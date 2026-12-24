@@ -1,4 +1,6 @@
 import { contentText } from "./content-text";
+import { sentHome } from "./missing-page-rules";
+import type { Platform } from "./website-type";
 /** Pure technical SEO rules. No network or database access. */
 export type Severity = "high" | "medium" | "low";
 export type Found = { kind: string; severity: Severity; title: string; detail?: Record<string, unknown> };
@@ -39,7 +41,7 @@ export function pageImageUrls(html: string, pageUrl: string): string[] {
   return [...out];
 }
 
-/** Same website (www or not): only the client's own images are checked for missing files. */
+/** Same website (www or not). */
 export const sameSiteHost = (a: string, b: string) => { try { return new URL(a).host.replace(/^www\./, "") === new URL(b).host.replace(/^www\./, ""); } catch { return false; } };
 
 export function extract(html: string) {
@@ -112,6 +114,7 @@ export function analyzePage(p: PageFacts): Found[] {
   if (isGoneStatus(p.status)) return [{ kind: "http_error", severity: "high", title: `Page returns HTTP ${p.status} (not found)`, detail: { status: p.status } }];
   // Timeouts, 5xx and access errors are temporary to Google: fix the server, never redirect the page away.
   if (p.status >= 400 || p.status === 0) return [{ kind: "server_error", severity: "high", title: p.status ? `Page returns HTTP ${p.status}` : "Page could not be reached (timeout or connection error)", detail: { status: p.status } }];
+  if (p.hops && sentHome(p.url, p.finalUrl || p.url)) return [{ kind: "redirect_to_home", severity: "medium", title: "Sent to the homepage: the page probably no longer exists", detail: { finalUrl: p.finalUrl } }]; // What it shows is the homepage, checked under its own address.
   if (p.hops > 1) out.push({ kind: "redirect_chain", severity: "medium", title: `Redirect chain (${p.hops} hops)`, detail: { hops: p.hops, finalUrl: p.finalUrl } });
   else if (p.hops === 1) out.push({ kind: "redirect_in_sitemap", severity: "low", title: "Sitemap lists a URL that redirects", detail: { finalUrl: p.finalUrl } });
   if (!/html/i.test(p.html.slice(0, 2000)) && !/<head|<body/i.test(p.html.slice(0, 5000))) return out;
@@ -166,6 +169,8 @@ export const KIND_ADVICE: Record<string, string> = {
   http_error: "Restore the page or 301-redirect it to the closest relevant page; remove it from the sitemap and internal links.",
   server_error: "Fix the server or hosting problem. Do not redirect: Google treats timeouts and 5xx errors as temporary, and a 301 would move the page's rankings away for good.",
   redirect_chain: "Point the original URL straight to the final URL with one 301 and update internal links.",
+  redirect_to_home: "Google treats a page that sends everyone to the homepage as missing. Redirect it to the closest matching page, or let it answer 404 and take it out of the sitemap.",
+  missing_pages_hidden: "For an address that doesn't exist, the site should answer 404 (not found). It doesn't, so the Hub and Google can't tell which pages are gone, and broken-page results are unreliable. Ask the developer to return a real 404 page.",
   redirect_in_sitemap: "List only final, indexable URLs in the sitemap.",
   noindex: "Remove the noindex directive if the page should rank.",
   missing_title: "Add a unique title of 30-60 characters led by the main keyword.",
@@ -182,12 +187,12 @@ export const KIND_ADVICE: Record<string, string> = {
   canonical_invalid: "Fix the canonical tag so it holds this page's full https:// address.",
   gsc_canonical_differs: "Google ignored the declared canonical. Check for near-duplicate pages, internal links and sitemap entries that point at the address Google chose, and make them agree.",
   images_no_alt: "Add short descriptive alt text to meaningful images.",
-  theme_images_no_alt: "These images come from the theme (header, footer, sidebar or related-post blocks) and appear on many pages. Set their alt text once: in WordPress, Media Library → open the image → Alternative Text (theme logos: Appearance → Customize → Site Identity); on Shopify, the theme editor or Files. One change fixes every page.",
+  theme_images_no_alt: "These images come from the theme (header, footer, sidebar or related-post blocks) and appear on many pages. Set their alt text once, where the theme or template is edited. One change fixes every page.",
   thin_content: "Check the page shows its text without JavaScript. If it really has almost nothing, add what buyers need to know, or merge it into a related page.",
   mixed_content: "Load the listed files over https:// (or from your own site). Links to other http:// sites are fine.",
   duplicate_title: "Give each page a unique title.",
   duplicate_meta: "Give each page a unique meta description.",
-  broken_images: "The image files are gone (deleted or moved). On WordPress, use Replace missing images to upload a new picture once and put it back everywhere; or restore the files from a backup.",
+  broken_images: "The image files are gone (deleted or moved). Upload each picture again under the same address, or restore the files from a backup.",
   robots_missing: "Optional: Google treats a missing robots.txt as \"crawl everything\". Add one only to list the sitemap or keep crawlers out of admin and search pages.",
   robots_server_error: "Urgent: fix the server so /robots.txt returns 200 (or 404 if you have none). While it errors, Google stops crawling the whole site.",
   js_rendered: "Google can usually render JavaScript, but check: Search Console → URL Inspection → View crawled page. If the text is missing there, render the main content on the server.",
@@ -196,8 +201,22 @@ export const KIND_ADVICE: Record<string, string> = {
   not_https: "Install an SSL certificate and redirect all HTTP URLs to HTTPS.",
 };
 
+const PLATFORM_ADVICE: Record<Platform, Record<string, string>> = {
+  wordpress: {
+    theme_images_no_alt: "In WordPress: Media Library → open the image → Alternative Text. Theme logos: Appearance → Customize → Site Identity.",
+    broken_images: "On WordPress, Replace missing images uploads a new picture once and puts it back everywhere.",
+  },
+  shopify: {
+    theme_images_no_alt: "In Shopify: Online Store → Themes → Customize, open the section and add the alt text to its image, or edit the file under Content → Files.",
+    broken_images: "In Shopify: for a product, open the product and add the picture again under Media; for theme and page images, upload it under Content → Files and pick it again in the theme editor or page.",
+  },
+  other: { broken_images: "On this site the developer (or the site's admin panel) puts the file back at the same address." },
+};
+/** What to do about a problem, with the steps for this client's platform only. */
+export const kindAdvice = (kind: string, platform: Platform | null) => [KIND_ADVICE[kind], platform ? PLATFORM_ADVICE[platform][kind] : undefined].filter(Boolean).join(" ");
+
 export const KIND_LABEL: Record<string, string> = {
-  http_error: "Pages not found (404 / 410)", server_error: "Pages down or erroring (5xx / timeouts)", redirect_chain: "Redirect chains", redirect_in_sitemap: "Sitemap lists URLs that redirect",
+  http_error: "Pages not found (404 / 410)", server_error: "Pages down or erroring (5xx / timeouts)", redirect_chain: "Redirect chains", redirect_to_home: "Pages sent to the homepage", missing_pages_hidden: "Missing pages don't answer 404", redirect_in_sitemap: "Sitemap lists URLs that redirect",
   noindex: "Pages blocked from search (noindex)", missing_title: "Missing title tag", title_long: "Title too long", title_short: "Title too short",
   missing_meta: "Missing meta description", meta_long: "Meta description too long", missing_h1: "Missing H1 heading", multiple_h1: "More than one H1 heading",
   missing_canonical: "No canonical tag", canonical_mismatch: "Canonical points to another page", canonical_other_site: "Canonical points to another website", canonical_insecure: "Canonical uses http://", canonical_invalid: "Invalid canonical tag", images_no_alt: "Images without alt text", theme_images_no_alt: "Theme images without alt text (on every page)",
