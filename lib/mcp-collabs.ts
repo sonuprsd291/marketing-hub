@@ -1,7 +1,8 @@
 import "server-only";
 import type { Client } from "./db";
 import { ApiError } from "./integrations/http";
-import { creatorToken, partnershipThreads } from "./integrations/meta-creators";
+import { creatorToken } from "./creator-login";
+import { partnershipThreads } from "./integrations/meta-creators";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
 import { explain } from "./mcp-creators";

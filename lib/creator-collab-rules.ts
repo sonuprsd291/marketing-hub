@@ -78,6 +78,6 @@ export function sendProblem(code: number | undefined, subcode: number | undefine
   if (subcode === 2207095) return "Meta's limit of 2 messages in 30 days to this creator is used up.";
   if (subcode === 2207096) return "This creator got messages from too many brands today. Try again tomorrow.";
   if (code === 10 || code === 200) return "Meta hasn't allowed the agency's app to message this creator. Until Meta approves the app, only test accounts work. Copy the message and send it by hand, then mark it as sent.";
-  if (code === 190) return "The Hub's Meta token has expired or was revoked. Paste a new one in Settings → Connections → Meta.";
+  if (code === 190) return "The creator login has expired or was revoked. Paste a new one in Settings → Connections → Creator login.";
   return `Meta refused the message: ${message.slice(0, 200)}`;
 }

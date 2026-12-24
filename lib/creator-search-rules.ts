@@ -136,16 +136,18 @@ export const mediaOf = (e: Edge<Media>, max = 12) => rows(e).slice(0, max).map((
 }));
 
 export const DISCOVERY_PERMISSION = "instagram_creator_marketplace_discovery";
-export const TEST_DATA_NOTE = "Until Meta approves the agency's app for creator search (advanced access), it returns test creators, not real ones. Confirm approval before contacting anyone from this list.";
+/** Before app review Meta answers with made-up creators ("mocked_username_1", "This is mocked creator data…"). */
+export const isTestCreator = (c: Pick<RawCreator, "username" | "biography">) => /^mocked_/i.test(c.username ?? "") || /mocked creator data/i.test(c.biography ?? "");
+export const TEST_DATA_NOTE = "These are Meta's made-up test creators, not real people. Real creators show once Meta approves the agency's app for creator search (advanced access).";
 
 /** Plain words for a Meta error; null when it is not one we know. tokenHasPermission: null = could not check. */
 export function creatorError(code: number | undefined, subcode: number | undefined, message: string, tokenHasPermission: boolean | null): string | null {
   if (subcode === 3961033) return "No Instagram account has that username. Check the spelling.";
   if (code === 210) return "Meta won't show this creator to this brand right now. That can change later.";
   if (code === 10 || code === 200) return tokenHasPermission === false
-    ? `The Hub's Meta token doesn't have ${DISCOVERY_PERMISSION}. Add it to the Meta app, generate a new token and paste it in Settings → Connections → Meta.`
+    ? `The creator login doesn't have ${DISCOVERY_PERMISSION}. Make a new one and paste it in Settings → Connections → Creator login.`
     : "Meta refused creator search for this brand. Either the app or token lacks a permission it needs, or the brand isn't eligible for Instagram's creator marketplace. Open Creator Marketing Hub as the brand to check and accept its terms.";
-  if (code === 190) return "The Hub's Meta token has expired or was revoked. Paste a new one in Settings → Connections → Meta.";
+  if (code === 190) return "The creator login has expired or was revoked. Paste a new one in Settings → Connections → Creator login.";
   if (code === 4 || code === 17 || code === 32 || code === 613) return "Meta's hourly limit for creator search is used up. Try again in an hour.";
   if (code === 100) return `Meta didn't accept this search: ${message.slice(0, 200)}`;
   return null;

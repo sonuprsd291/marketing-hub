@@ -1,18 +1,20 @@
 import "server-only";
 import type { Client } from "./db";
 import { ApiError } from "./integrations/http";
-import { creatorToken, metaCreators, type CreatorPage } from "./integrations/meta-creators";
-import { checkMetaPermissions } from "./meta-permissions";
+import { creatorLogin, creatorToken } from "./creator-login";
+import { CreatorLoginError } from "./creator-login-rules";
+import { metaCreators, type CreatorPage } from "./integrations/meta-creators";
 import { ToolError } from "./mcp-tools";
-import { DETAIL_PARTS, DISCOVERY_PERMISSION, PROFILE_FIELDS, SEARCH_FIELDS, TEST_DATA_NOTE, creatorError, creatorUsername, insightBreakdowns, insightValues, mediaOf, profileOf, searchInsights, searchParams, type CreatorSearch, type DetailPart, type RawCreator } from "./creator-search-rules";
+import { DETAIL_PARTS, DISCOVERY_PERMISSION, PROFILE_FIELDS, SEARCH_FIELDS, TEST_DATA_NOTE, creatorError, creatorUsername, insightBreakdowns, insightValues, isTestCreator, mediaOf, profileOf, searchInsights, searchParams, type CreatorSearch, type DetailPart, type RawCreator } from "./creator-search-rules";
 
 /* Creator search for the Claude connector. Read only, and nothing found is stored. */
 
 const invalid = (e: unknown) => e instanceof ApiError && e.code === 100;
 
 export async function explain(e: unknown): Promise<never> {
+  if (e instanceof CreatorLoginError) throw new ToolError(e.message);
   if (e instanceof ApiError) {
-    const has = e.code === 10 || e.code === 200 ? (await checkMetaPermissions()).granted?.has(DISCOVERY_PERMISSION) ?? null : null;
+    const has = e.code === 10 || e.code === 200 ? (await creatorLogin().catch(() => null))?.scopes?.includes(DISCOVERY_PERMISSION) ?? null : null;
     const text = creatorError(e.code, e.subcode, e.message, has);
     if (text) throw new ToolError(text);
   }
@@ -40,7 +42,7 @@ export async function findCreators(c: Client, a: CreatorSearch, tokenFor: TokenF
     notes.push("Meta didn't give follower and reel numbers for this list. Use creator_details for one creator.");
   }
   const creators = (res.data ?? []).map((r) => ({ ...profileOf(r), ...insightValues(r.insights) }));
-  return { client: c.name, count: creators.length, creators, nextCursor: res.paging?.next ? res.paging.cursors?.after ?? null : null, notes: [...notes, TEST_DATA_NOTE] };
+  return { client: c.name, count: creators.length, creators, nextCursor: res.paging?.next ? res.paging.cursors?.after ?? null : null, notes: (res.data ?? []).some(isTestCreator) ? [...notes, TEST_DATA_NOTE] : notes };
 }
 
 export async function creatorDetails(c: Client, raw: string, tokenFor: TokenFor = creatorToken) {
@@ -64,6 +66,6 @@ export async function creatorDetails(c: Client, raw: string, tokenFor: TokenFor 
     recentPosts: posts("recentPosts", "recent_media"), brandedPosts: posts("brandedPosts", "branded_content_media"), partnershipAds: posts("partnershipAds", "past_partnership_ads_media"),
     /** Parts Meta refused: unknown, not zero. */
     notAvailable: keys.filter((_, i) => got[i].status === "rejected"),
-    notes: [TEST_DATA_NOTE],
+    notes: isTestCreator(profile) ? [TEST_DATA_NOTE] : [],
   };
 }

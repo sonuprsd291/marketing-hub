@@ -1,12 +1,8 @@
 import "server-only";
 import { jsonFetch } from "./http";
-import { pageToken } from "./meta";
 import type { RawCreator } from "../creator-search-rules";
 
 export type CreatorPage = { data?: RawCreator[]; paging?: { next?: string; cursors?: { after?: string } } };
-
-/** The Page access token creator search needs (the Page linked to the brand's Instagram account). */
-export const creatorToken = (pageId: string) => pageToken(pageId);
 
 /** Reads Meta's Creator Discovery API as one brand. Read only: nothing is sent to creators. */
 export function metaCreators(igUserId: string, token: string, params: Record<string, string>) {

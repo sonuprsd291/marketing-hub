@@ -43,7 +43,7 @@ test("platform numbers are asked for only off Instagram", () => {
   assert.match(searchInsights("any"), /platform\(instagram,facebook\)/);
 });
 test("errors in plain words", () => {
-  assert.match(creatorError(10, undefined, "", false), /doesn't have instagram_creator/);
+  assert.match(creatorError(10, undefined, "", false), /login doesn't have instagram_creator/);
   assert.match(creatorError(10, undefined, "", true), /eligible/);
   assert.match(creatorError(210, 3961033, "", null), /spelling/);
   assert.match(creatorError(210, 1349253, "", null), /won't show/);
@@ -66,7 +66,7 @@ function fakeMeta(t, answer) {
 const refuse = (code, error_subcode) => ({ error: { message: "bad", code, error_subcode } });
 
 test("search uses the Page token and returns the next cursor", async (t) => {
-  const calls = fakeMeta(t, () => ({ data: [{ id: "1", username: "a", insights: { data: [{ name: "total_followers", total_value: { value: 12000 } }] } }], paging: { next: "https://x", cursors: { after: "CUR" } } }));
+  const calls = fakeMeta(t, () => ({ data: [{ id: "1", username: "mocked_username_1", insights: { data: [{ name: "total_followers", total_value: { value: 12000 } }] } }], paging: { next: "https://x", cursors: { after: "CUR" } } }));
   const r = await findCreators(client, { query: "tea" }, token);
   assert.match(calls[0].path, /\/178\/creator_marketplace_creators$/);
   assert.equal(calls[0].auth, "Bearer page-token");
@@ -78,7 +78,7 @@ test("search uses the Page token and returns the next cursor", async (t) => {
 test("search still lists creators when Meta refuses the numbers", async (t) => {
   const calls = fakeMeta(t, (q) => (/insights/.test(q.fields) ? refuse(100) : { data: [{ id: "1", username: "a" }] }));
   const r = await findCreators(client, {}, token);
-  assert.equal(calls.length, 2); assert.equal(r.count, 1); assert.equal(r.nextCursor, null); assert.match(r.notes[0], /didn't give/);
+  assert.equal(calls.length, 2); assert.equal(r.count, 1); assert.equal(r.notes.length, 1, "real creators carry no test note"); assert.equal(r.nextCursor, null); assert.match(r.notes[0], /didn't give/);
 });
 test("wrong filters come back as Meta's reason", async (t) => {
   fakeMeta(t, () => refuse(100));

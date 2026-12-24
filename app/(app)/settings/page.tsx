@@ -1,3 +1,5 @@
+import { CreatorLoginCard } from "@/components/creator-login-card";
+import { creatorLogin } from "@/lib/creator-login";
 import { claudePrice } from "@/lib/ai-anthropic-shared";
 import { isBilled } from "@/lib/ai-usage-shared";
 import {db,clients} from "@/lib/db";
@@ -38,7 +40,7 @@ import { CopyText } from "@/components/channel-tools";
 import { activeConnections, baseUrl, getWriteMode, hasWrite } from "@/lib/oauth";
 import { headers as getHeaders } from "next/headers";
 import { revokeClaudeConnection, saveClaudeWriteMode } from "./claude/actions";
-import { checkMetaPermissions, missingPermissions, META_PERMISSIONS, OPTIONAL_META_PERMISSIONS } from "@/lib/meta-permissions";
+import { checkMetaPermissions, missingPermissions, META_PERMISSIONS } from "@/lib/meta-permissions";
 import { saveYoutubeSettings } from "../social/idea-actions/actions";
 import { saveAiProvider, removeAiProvider, saveAiGlobal, testAiProvider, loadAiModels, testAiChain, saveAiFeatures } from "./ai-actions";
 import { saveEmailSettings, testEmailConnection, saveGoogleCredentials, saveMetaToken, disconnect, saveAgencySettings, sendTestEmail } from "../actions";
@@ -74,6 +76,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   }
   const [google,meta,s]=await Promise.all([tab==="connections"?getIntegration("google"):null,tab==="connections"?getIntegration("meta"):null,tab==="general"?getSettings():{} as Record<string,string>]);
   const googleOn=Boolean(google?.refreshToken),googleMissing=googleOn?missingGoogleScopes(storedGranted(google?.data)):[],googleChecked=googleOn&&storedGranted(google?.data)!==null,metaOn=Boolean(meta?.accessToken||process.env.META_ACCESS_TOKEN);
+  const creators=tab==="connections"?await creatorLogin():null;
   const bingOn=tab==="connections"?Boolean(await getBingKey()):false;
   const ytOn=tab==="connections"?Boolean(await getYoutubeKey()):false;
   const kw=tab==="connections"?await getKeywordDataConfig():null, dfsOn=Boolean(kw&&dataforseoReady(kw)), dfsSaved=Boolean(kw&&dataforseoSaved(kw)), kwSpent=dfsOn?await spentThisMonth().catch(()=>null):null;
@@ -94,6 +97,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
 {tab==="connections"&&config&&<nav aria-label="Connections overview" className="conn-overview">{([
   ["#settings-google","Google","Search Console · GA4 · Ads · Business Profile · Merchant",googleOn?(googleMissing.length?"warn":"on"):"off",googleOn?(googleMissing.length?`${googleMissing.length} permission${googleMissing.length===1?"":"s"} missing`:"Connected"):"Not connected"],
   ["#settings-meta","Meta","Ads · Pages · Instagram",metaOn?(metaMissing.length?"warn":"on"):"off",metaOn?(metaMissing.length?`${metaMissing.length} permission${metaMissing.length===1?"":"s"} missing`:"Connected"):"Not connected"],
+  ["#settings-creators","Creator login","Creator search · Messages",creators?.state==="ok"?"on":creators?.state==="none"?"idle":"warn",creators?.state==="ok"?"Connected":creators?.state==="ended"?"Ended":creators?.state==="ending"?"Ends soon":"Optional"],
   ["#settings-bing","Bing","Webmaster Tools",bingOn?"on":"idle",bingOn?"Connected":"Optional"],
   ["#settings-keyword-data","Keyword data","Search volume · Live rankings",dfsOn||kw?.plannerCustomerId?"on":"idle",dfsOn?"Connected":kw?.plannerCustomerId?"Volumes on":"Optional"],
   ["#settings-youtube","YouTube","Social trends",ytOn?"on":"idle",ytOn?"Connected":"Optional"],
@@ -102,7 +106,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   ["#ads-write","Ads write","Apply approved ad changes","idle","Setup"],
   ["#accounts","Accounts","Properties, ad accounts & Pages","idle",googleOn||metaOn?"View":"None yet"],
 ] as const).map(([href,name,sub,state,label])=><a key={href} href={href} className="conn-tile"><span className={`conn-dot ${state==="on"?"is-on":state==="warn"?"is-warn":state==="off"?"is-off":""}`}/><span className="min-w-0 flex-1"><span className="flex items-center justify-between gap-2"><b>{name}</b><span className={`conn-tile-state ${state}`}>{label}</span></span><span className="block truncate text-xs text-slate-500">{sub}</span></span></a>)}</nav>}
-{tab==="connections"&&config&&<SectionSwitch ids={["settings-google","settings-meta","settings-bing","settings-keyword-data","settings-youtube","linkedin","settings-claude","ads-write","accounts"]}/>}
+{tab==="connections"&&config&&<SectionSwitch ids={["settings-google","settings-meta","settings-creators","settings-bing","settings-keyword-data","settings-youtube","linkedin","settings-claude","ads-write","accounts"]}/>}
 {tab==="connections"&&config&&<div className="grid gap-6 xl:grid-cols-2">        <Card id="settings-google" title="Google" actions={googleOn ? (googleMissing.length ? <Badge tone="amber">{googleMissing.length} permission{googleMissing.length===1?"":"s"} missing</Badge> : <Badge tone="green">Connected</Badge>) : <Badge tone="amber">Not connected</Badge>}>
           <div className="space-y-4 text-sm">
             <p className="text-gray-600">Search Console, Analytics (GA4), Google Ads, Business Profile and Merchant Center for all clients, through one agency Google account.{googleOn && !googleChecked && " Connected before December 2026? Reconnect once so the Hub can check every permission and allow Business Profile and Merchant Center."}</p>
@@ -155,7 +159,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
             {metaOn ? <div className="conn-status"><span className={`conn-dot ${metaMissing.length||metaPerms?.error?"is-warn":"is-on"}`}/><div className="min-w-0"><p className="font-medium text-slate-900">Connected as {meta?.accountLabel ?? "Meta"}</p><p className="text-xs text-slate-500">{metaPerms?.error ? metaPerms.error : metaPerms?.granted ? `${META_PERMISSIONS.length-metaMissing.length} of ${META_PERMISSIONS.length} permissions${metaPerms.expires?` · token expires ${prettyDate(metaPerms.expires.toISOString().slice(0,10))}`:" · token does not expire"}` : "Permissions could not be listed."} · {Object.keys(adAccounts).length} ad accounts · {Object.keys(pages).length} Pages</p></div></div>
               : <div className="conn-status"><span className="conn-dot"/><p className="text-slate-700">Paste a System User token to connect. See “How to get the token” below.</p></div>}
             {metaOn && metaMissing.length > 0 && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3"><p className="mb-1 font-medium text-amber-900">Missing permissions</p><ul className="space-y-1 text-xs text-amber-900">{metaMissing.map(p=><li key={p.perm}><code>{p.perm}</code> · {p.feature} won’t work.</li>)}</ul><p className="mt-2 text-xs text-amber-800">Generate a new token with these ticked and paste it below.</p></div>}
-            {metaOn && metaPerms?.granted && <details className="conn-more"><summary>All permissions<span className="conn-more-hint">what each one powers</span></summary><ul className="mt-2 space-y-1">{META_PERMISSIONS.map(p=>{const ok=metaPerms.granted!.has(p.perm);return <li key={p.perm} className="flex items-start gap-2 text-xs"><span className={ok?"text-green-700":"font-semibold text-red-700"}>{ok?"✓":"✗"}</span><span className="min-w-0"><code className={ok?"text-slate-700":"text-red-700"}>{p.perm}</code> <span className="text-slate-500">· {p.feature}</span></span></li>;})}{OPTIONAL_META_PERMISSIONS.map(p=>{const ok=metaPerms.granted!.has(p.perm);return <li key={p.perm} className="flex items-start gap-2 text-xs"><span className={ok?"text-green-700":"text-slate-400"}>{ok?"✓":"–"}</span><span className="min-w-0"><code className="text-slate-700">{p.perm}</code> <span className="text-slate-500">· {p.feature}{ok?"":" · optional"}</span></span></li>;})}</ul></details>}
+            {metaOn && metaPerms?.granted && <details className="conn-more"><summary>All permissions<span className="conn-more-hint">what each one powers</span></summary><ul className="mt-2 space-y-1">{META_PERMISSIONS.map(p=>{const ok=metaPerms.granted!.has(p.perm);return <li key={p.perm} className="flex items-start gap-2 text-xs"><span className={ok?"text-green-700":"font-semibold text-red-700"}>{ok?"✓":"✗"}</span><span className="min-w-0"><code className={ok?"text-slate-700":"text-red-700"}>{p.perm}</code> <span className="text-slate-500">· {p.feature}</span></span></li>;})}</ul></details>}
             <details className="conn-more" open={!metaOn || metaMissing.length > 0 || undefined}>
               <summary>{metaOn ? "Replace token" : "Connect Meta"}</summary>
               <form action={saveMetaToken} className="mt-3 space-y-2"><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
@@ -163,12 +167,14 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
                 <SubmitButton className="btn-primary" pendingText="Testing…">Save &amp; test</SubmitButton>
               </form>
               <details className="setup-details mt-3 rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary className="font-medium text-gray-800">How to get the token</summary>
-                <ol className="mt-2 list-decimal space-y-1 pl-4"><li>Meta Business Settings → Users → System Users → Add (Admin).</li><li>Assign assets: each client’s ad account, Facebook Page and Instagram account (full control).</li><li>Generate new token → pick your app → never expires → tick: <code className="break-words">{META_PERMISSIONS.map(p=>p.perm).join(", ")}</code>. For creator search and messages, also tick: <code className="break-words">{OPTIONAL_META_PERMISSIONS.map(p=>p.perm).join(", ")}</code>.</li><li>Paste it above and Save &amp; test. The permission check runs automatically.</li></ol>
+                <ol className="mt-2 list-decimal space-y-1 pl-4"><li>Meta Business Settings → Users → System Users → Add (Admin).</li><li>Assign assets: each client’s ad account, Facebook Page and Instagram account (full control).</li><li>Generate new token → pick your app → never expires → tick: <code className="break-words">{META_PERMISSIONS.map(p=>p.perm).join(", ")}</code>.</li><li>Paste it above and Save &amp; test. The permission check runs automatically.</li></ol>
               </details>
             </details>
             {meta?.accessToken && <form action={disconnect}><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/><input type="hidden" name="provider" value="meta" /><SubmitButton className="btn btn-sm" confirm="Disconnect Meta? Ads, Pages and Instagram stop syncing for all clients.">Disconnect</SubmitButton></form>}
           </div>
         </Card>
+
+        {creators&&<CreatorLoginCard login={creators}/>}
 
 </div>}
 

@@ -6,15 +6,17 @@ import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 import { db } from "../lib/db/index.ts";
-import { clients, creatorCollabs, creatorMessages, settings } from "../lib/db/schema.ts";
+import { clients, creatorCollabs, creatorMessages, integrations, settings } from "../lib/db/schema.ts";
 import { approveMessage, draftMessages, listCollabs, saveCollabs, settleMessage, waitingMessages } from "../lib/creator-collabs.ts";
 import * as C from "../lib/mcp-collabs.ts";
 import { approvals } from "../lib/mcp-tools.ts";
 import { inboxCounts } from "../lib/inbox.ts";
+import { creatorLogin, creatorToken, removeCreatorLogin, saveCreatorLogin } from "../lib/creator-login.ts";
+import { CREATOR_LOGIN_PERMISSIONS } from "../lib/creator-login-rules.ts";
 import { ApiError } from "../lib/integrations/http.ts";
 
 const NAME = "E2E creators client", M = "2031-01";
-let c, saved;
+let c, saved, savedLogin;
 const sent = [];
 const meta = (over = {}) => ({ token: async () => "t", find: async () => ({ data: [{ id: "1", messaging_id: "77" }] }), send: async (...a) => { sent.push(a); return {}; }, ...over });
 const status = async (id) => (await db.query.creatorMessages.findFirst({ where: eq(creatorMessages.id, id) })).status;
@@ -23,10 +25,12 @@ const setMode = (value) => db.insert(settings).values({ key: "claude_write_mode"
 
 before(async () => {
   saved = await db.query.settings.findFirst({ where: eq(settings.key, "claude_write_mode") });
+  savedLogin = await db.query.integrations.findFirst({ where: eq(integrations.provider, "meta_creators") });
   await db.delete(clients).where(eq(clients.name, NAME));
   [c] = await db.insert(clients).values({ name: NAME, active: true, facebookPageId: "55", instagramAccountId: "178" }).returning();
 });
 after(async () => {
+  await db.delete(integrations).where(eq(integrations.provider, "meta_creators")); if (savedLogin) await db.insert(integrations).values(savedLogin);
   await db.delete(clients).where(eq(clients.id, c.id));
   if (saved) await setMode(saved.value); else await db.delete(settings).where(eq(settings.key, "claude_write_mode"));
 });
@@ -85,4 +89,27 @@ test("the connector: drafts need write access, sending needs approve mode and an
   assert.equal((await C.decideCreatorMessage(w, { id: drafts[0].id, decision: "reject" })).status, "rejected");
   const p = await C.creatorPipeline(c, { month: M });
   assert.equal(p.plans[0].client, NAME); assert.equal(p.plans[0].agreedFees, 5000);
+});
+test("the creator login: checked, encrypted, used alone, and never replaced by a bad one", async (t) => {
+  const real = globalThis.fetch, auths = []; t.after(() => { globalThis.fetch = real; });
+  let days = 60;
+  globalThis.fetch = async (url, init) => {
+    const u = new URL(url); auths.push(init.headers.Authorization);
+    if (u.pathname.endsWith("/debug_token")) return Response.json({ data: { is_valid: true, scopes: [...CREATOR_LOGIN_PERMISSIONS], expires_at: Math.floor(Date.now() / 1000) + days * 86400 } });
+    if (u.pathname.endsWith("/me")) return Response.json({ name: "Tester" });
+    return Response.json(u.pathname.endsWith("/55") ? { access_token: "page-55" } : { id: "9" });
+  };
+  await removeCreatorLogin();
+  await assert.rejects(creatorToken("55"), /own Facebook login/);
+  await saveCreatorLogin("user-login-1");
+  const row = await db.query.integrations.findFirst({ where: eq(integrations.provider, "meta_creators") });
+  assert.doesNotMatch(row.accessToken, /user-login/);
+  assert.equal(await creatorToken("55"), "page-55"); assert.equal(auths.at(-1), "Bearer user-login-1");
+  await assert.rejects(creatorToken("99"), /no access to this client/);
+  days = 0; await assert.rejects(saveCreatorLogin("user-login-2"), /Extend/);
+  await creatorToken("55"); assert.equal(auths.at(-1), "Bearer user-login-1");
+  assert.equal((await creatorLogin()).state, "ok");
+  await db.update(integrations).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(integrations.provider, "meta_creators"));
+  const id = await add("seven"), r = await approveMessage(id, "A");
+  assert.equal(r.status, "failed"); assert.match(r.error, /login has ended/);
 });

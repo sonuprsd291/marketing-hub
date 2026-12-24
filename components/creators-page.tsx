@@ -6,6 +6,8 @@ import { money } from "@/lib/format";
 import { prettyDate } from "@/lib/dates";
 import { listCollabs, thisMonth, waitingMessages } from "@/lib/creator-collabs";
 import { AD_PERMISSIONS, COLLAB_STAGES, STAGE_LABEL, isMonth, monthPlan } from "@/lib/creator-collab-rules";
+import { CreatorSearch, type CreatorQuery } from "./creator-search";
+import { creatorLogin } from "@/lib/creator-login";
 import { addCreators, draftCreatorMessage, sendCreatorMessageNow, settleCreatorMessage, updateCreator } from "@/app/(app)/social/creator-actions/actions";
 
 const shiftMonth = (m: string, n: number) => { const d = new Date(`${m}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
@@ -17,13 +19,15 @@ export async function CreatorsPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams, c = await findClient(await selectedClientId(sp)), ids = c ? [c.id] : null;
   const asked = one(sp.month), month = asked && isMonth(asked) ? asked : thisMonth();
   const here = (m: string) => `/social/creators?client=${c?.id ?? ""}&month=${m}`, back = here(month);
-  const [rows, waiting] = await Promise.all([listCollabs(ids, { month }), waitingMessages(ids)]);
+  const [rows, waiting, login] = await Promise.all([listCollabs(ids, { month }), waitingMessages(ids), creatorLogin()]);
+  const query: CreatorQuery = Object.fromEntries((["find", "q", "interest", "country", "min", "max", "after", "look", "replies"] as const).map((k) => [k, one(sp[k])?.slice(0, 500)]));
   const plan = monthPlan(rows.map((r) => r.c)), currency = c?.currency || rows[0]?.currency || "INR";
   const sameMoney = new Set(rows.map((r) => r.currency || "INR")).size <= 1;
   const amount = (n: number) => (sameMoney ? money(n, currency) : "Pick a client");
   return <>
     <PageHeader title="Creators" description={`${c?.name ?? "All clients"} · creator collaborations for ${monthName(month)}, from shortlist to ad.`} />
     <Flash sp={sp} />
+    {(login.state === "ending" || login.state === "ended") && <p className="mb-5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{login.state === "ended" ? "The creator login has ended, so search and sending are off." : `The creator login ends on ${prettyDate(login.expires!.toISOString().slice(0, 10))}.`} <Link href="/settings?tab=connections#settings-creators" className="link">Add a new one</Link></p>}
     <div className="mb-5 flex items-center gap-2 text-sm"><Link href={here(shiftMonth(month, -1))} className="btn btn-sm">← {monthName(shiftMonth(month, -1))}</Link><span className="font-semibold text-slate-900">{monthName(month)}</span><Link href={here(shiftMonth(month, 1))} className="btn btn-sm">{monthName(shiftMonth(month, 1))} →</Link></div>
     <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Stat label="Creators" value={String(plan.creators)} /><Stat label="Reels agreed" value={String(plan.reelsAgreed)} /><Stat label="Reels live" value={String(plan.reelsLive)} /><Stat label="Fees still to pay" value={amount(plan.stillToPay)} />
@@ -71,7 +75,9 @@ export async function CreatorsPage({ searchParams }: { searchParams: SP }) {
       </li>)}</ul> : <div className="p-5"><Empty title={`No creators planned for ${monthName(month)}`}>{c ? "Add usernames below, or ask Claude to find creators and save them here." : "Pick a client to add creators."}</Empty></div>}
     </Card>
 
-    {c && <Card title="Add creators"><form action={addCreators} className="space-y-3"><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="month" value={month} /><input type="hidden" name="back" value={back} />
+    {c && <CreatorSearch c={c} month={month} back={back} q={query} />}
+
+    {c && <Card title="Add creators by username"><form action={addCreators} className="space-y-3"><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="month" value={month} /><input type="hidden" name="back" value={back} />
       <Field label="Instagram usernames or profile links" hint="One per line or separated by commas"><textarea name="usernames" required rows={3} className="input" /></Field><SubmitButton className="btn-primary btn-sm">Add to {monthName(month)}</SubmitButton></form></Card>}
   </>;
 }
