@@ -14,7 +14,7 @@ generates content tasks and publishes posts on schedule. You approve; it does th
 | **Paid Ads** | Meta + Google Ads: spend, leads, CPL, CTR, CPC, ROAS with trends; campaign table flagging spend with no results |
 | **Social Planner** | Compose or **AI-generate** posts (from a topic or by repurposing any URL), approve, schedule, auto-publish to Facebook & Instagram |
 | **Content & Copy** | AI-written SEO tasks (new title/meta, new articles, refresh briefs) from real GSC data + Meta/Google ad copy generator |
-| **Reports** | Weekly & monthly client reports with AI summary (wins, watch-outs, next steps). Edit, approve, email — or auto-send |
+| **Reports** | Weekly & monthly client reports with AI summary (wins, watch-outs, next steps). Edit, approve, email. Nothing is sent without a person |
 | **Alerts** | Daily checks: spend stopped, zero-lead days, CPL/CPC spikes, low CTR, budget cap, organic traffic drops. Emailed digest |
 | **Automation** | Scheduled jobs with run history and **Run now** buttons |
 
@@ -25,10 +25,10 @@ generates content tasks and publishes posts on schedule. You approve; it does th
 | `daily` | 07:00 | Sync GSC, GA4, Meta Ads, Google Ads for every active client → run alert checks → email you the digest |
 | `publish` | every 15 min | Publish approved posts whose time has come |
 | `editorial` | every 15 min | Generate planned articles, deliver scheduled website drafts, weekly CTR suggestions (never publishes live) |
-| `weekly` | Mon 09:00 | Weekly report per client (auto-sent or queued for approval) + new SEO content tasks |
+| `weekly` | Mon 09:00 | Weekly report per client (waits for a person to review and send) + new SEO content tasks |
 | `monthly` | 1st, 09:00 | Last month's report per client |
 
-Per client you choose: **auto-send reports** and **auto-schedule AI posts** — otherwise everything waits in an approval queue.
+Per client you choose **auto-schedule AI posts**; otherwise everything waits in an approval queue. Reports always wait for a person to review and send them.
 
 ## Stack
 

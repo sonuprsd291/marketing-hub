@@ -5,7 +5,8 @@ import { DataCoverage } from "@/components/data-coverage";
 import { selectedRange, rangeQuery } from "@/lib/date-range";
 import Link from "./client-link";
 import { and, count, desc, eq } from "drizzle-orm";
-import { db, reports, socialPosts, alerts, type Client } from "@/lib/db";
+import { db, socialPosts, alerts, type Client } from "@/lib/db";
+import { waitingReports } from "@/lib/report-queue";
 import { reportingFor, purchaseStats } from "@/lib/client-reporting";
 import { prettyRange, prettyDate } from "@/lib/dates";
 import { dailySeries, totalsFor, toChart, type Source } from "@/lib/metrics";
@@ -23,7 +24,7 @@ export async function EcommerceDashboard({client:c, sp, workspace=false, cycle}:
     totalsFor(c.id,"ga4",current),totalsFor(c.id,"ga4",previous),totalsFor(c.id,sources,current),totalsFor(c.id,sources,previous),
     dailySeries(c.id,["ga4"],chart),
     Promise.all(sources.map(async source=>({source,totals:await totalsFor(c.id,source,current)}))),
-    db.select({n:count()}).from(reports).where(and(eq(reports.clientId,c.id),eq(reports.status,"draft"))),
+    waitingReports([c.id]).then(rows=>[{n:rows.length}]),
     db.select({n:count()}).from(socialPosts).where(and(eq(socialPosts.clientId,c.id),eq(socialPosts.status,"scheduled"))),
     db.select().from(alerts).where(and(eq(alerts.clientId,c.id),eq(alerts.resolved,false))).orderBy(desc(alerts.createdAt)).limit(5),
   ]);

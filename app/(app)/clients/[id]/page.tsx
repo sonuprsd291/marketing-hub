@@ -5,6 +5,7 @@ import { DateToolbar } from "@/components/date-toolbar";
 import { DataCoverage } from "@/components/data-coverage";
 import { selectedRange, rangeQuery, timestampBounds } from "@/lib/date-range";
 import { isEcommerce } from "@/lib/client-reporting";
+import { placeLabel, placeReports, placeTone } from "@/lib/report-queue-rules";
 import { EcommerceDashboard } from "@/components/ecommerce-dashboard";
 import Link from "@/components/client-link";
 import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
@@ -206,14 +207,14 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
         <Card title="Recent reports" actions={<Link href="/reports" className="link text-xs">All reports</Link>}>
           {recentReports.length ? (
             <ul className="space-y-2 text-sm">
-              {recentReports.map((r) => (
+              {recentReports.map((r) => { const place = placeReports(recentReports.map((x) => ({ ...x, client: c.id }))).get(r.id)!; return (
                 <li key={r.id} className="flex items-center justify-between">
                   <Link href={`/reports/${r.id}`} className="hover:text-indigo-600">
                     {r.type === "weekly" ? "Weekly" : "Monthly"} · {prettyRange({ start: r.periodStart, end: r.periodEnd })}
                   </Link>
-                  <Badge tone={statusTone(r.status)}>{r.status}</Badge>
+                  <Badge tone={placeTone(place, r.status)}>{placeLabel(place, r.status)}</Badge>
                 </li>
-              ))}
+              ); })}
             </ul>
           ) : (
             <p className="text-sm text-gray-500">No reports yet.</p>

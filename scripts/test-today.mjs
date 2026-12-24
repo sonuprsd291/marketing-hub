@@ -74,7 +74,7 @@ test("review replies and reports read naturally", () => {
   const items = todayQueue({ ...base, approvals: { reviews: [{ clientId: "a", n: 1 }], reports: [{ clientId: "b", n: 2 }] } });
   assert.deepEqual(items.map((i) => i.title), ["1 review reply to approve", "2 client reports ready to send"]);
   assert.equal(items[0].href, "/local?client=a#gbp-reviews");
-  assert.equal(items[1].href, "/reports?client=b&status=draft");
+  assert.equal(items[1].href, "/reports?client=b");
 });
 
 test("bigger piles first within a kind, then client name, so the order is stable", () => {

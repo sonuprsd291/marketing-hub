@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { placeLabel, placeReports, reportTab, sendBlock } from "../lib/report-queue-rules.ts";
+import { hasPermission } from "../lib/permissions.ts";
+
+const r = (id, periodEnd, status = "draft", o = {}) => ({ id, client: "Shop", type: "weekly", periodEnd, createdAt: new Date(`${periodEnd}T09:00:00Z`), status, ...o });
+const read = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
+
+test("only the latest unsent report per client and type waits; older ones are Not sent", () => {
+  const p = placeReports([r("w1", "2026-12-06"), r("w3", "2026-12-20"), r("w2", "2026-12-13", "failed"), r("m1", "2026-11-30", "draft", { type: "monthly" }), r("b1", "2026-12-06", "draft", { client: "Clinic" })]);
+  assert.deepEqual(Object.fromEntries(p), { w3: "queue", w2: "not_sent", w1: "not_sent", m1: "queue", b1: "queue" });
+});
+test("when the newest was sent, an older unsent one doesn't come back into the queue", () => {
+  assert.deepEqual(Object.fromEntries(placeReports([r("old", "2026-12-06"), r("new", "2026-12-13", "sent")])), { new: "sent", old: "not_sent" });
+});
+test("a second report for the same dates replaces the first; a failed one stays in the queue and says so", () => {
+  const p = placeReports([r("a", "2026-12-20"), r("b", "2026-12-20", "failed", { createdAt: new Date("2026-12-22T09:00:00Z") })]);
+  assert.equal(p.get("a"), "not_sent"); assert.equal(p.get("b"), "queue");
+  assert.equal(placeLabel("queue", "failed"), "Didn't send"); assert.equal(placeLabel("not_sent", "failed"), "Not sent");
+});
+test("businesses of one client share a queue whatever the spelling", () => {
+  const p = placeReports([r("a", "2026-12-13", "draft", { client: "Acme " }), r("b", "2026-12-20", "draft", { client: "acme" })]);
+  assert.equal(p.get("a"), "not_sent");
+});
+test("sending needs a named person, and never sends twice by accident", () => {
+  assert.match(sendBlock({ status: "draft" }, { by: " ", resend: false }), /person approves/);
+  assert.equal(sendBlock({ status: "draft" }, { by: "Asha", resend: false }), null);
+  assert.match(sendBlock({ status: "sent", sentBy: "Asha" }, { by: "Ravi", resend: false }), /already sent by Asha/);
+  assert.equal(sendBlock({ status: "sent" }, { by: "Ravi", resend: true }), null);
+  for (const role of ["owner", "admin"]) assert.ok(hasPermission(role, "send_reports"));
+  for (const role of ["editor", "viewer"]) assert.ok(!hasPermission(role, "send_reports"));
+});
+test("no job, connector tool or setting can send a report on its own", () => {
+  for (const f of ["lib/jobs/index.ts", "lib/mcp-tools.ts", "lib/mcp-write.ts", "app/api/mcp/route.ts"]) assert.doesNotMatch(read(f), /\bsendReport\b/, f);
+  const code = read("lib/jobs/reports.ts");
+  assert.equal(code.match(/\bsendReport\(/g).length, 1, "only its own definition");
+  for (const f of ["lib/jobs/reports.ts", "app/(app)/actions.ts", "components/client-onboarding.tsx", "lib/weekly-flow.ts"]) assert.doesNotMatch(read(f), /autoSendReports/, f);
+  assert.match(read("app/(app)/actions.ts"), /requirePermission\("send_reports"\);[\s\S]{0,200}sendReport\(id, \{ by:/);
+});
+test("old report links open the queue", () => { assert.deepEqual([undefined, "draft", "failed", "sent", "not_sent"].map(reportTab), ["queue", "queue", "queue", "sent", "not_sent"]); });

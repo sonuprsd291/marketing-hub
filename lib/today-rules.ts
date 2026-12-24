@@ -63,7 +63,7 @@ const APPROVAL: Record<ApprovalKind, { one: string; many?: string; verb?: string
   website: { one: "website change", detail: "SEO fixes, articles and page refreshes for the website.", path: "/inbox", query: "tab=website", action: "Review changes", service: "seo" },
   social: { one: "social post", detail: "Drafted posts wait for approval before they are scheduled.", path: "/inbox", query: "tab=social", action: "Review posts", service: "social" },
   reviews: { one: "review reply", many: "review replies", detail: "Replies to Google reviews. Posted only after you approve.", path: "/local#gbp-reviews", action: "Review replies", service: "seo" },
-  reports: { one: "client report", verb: "ready to send", detail: "Check the summary, then send it to the client.", path: "/reports", query: "status=draft", action: "Check reports" },
+  reports: { one: "client report", verb: "ready to send", detail: "Check the summary, then send it to the client.", path: "/reports", action: "Review and send" },
 };
 
 export function todayQueue(i: TodayInput): TodayItem[] {

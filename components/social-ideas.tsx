@@ -3,7 +3,7 @@ import Link from "@/components/client-link";
 import { ChooseClient } from "@/components/choose-client";
 import { and, eq, inArray, desc } from "drizzle-orm";
 import { db, contentIdeas, socialMedia } from "@/lib/db";
-import { findClient, selectedClientId, type SP } from "@/lib/queries";
+import { findClient, selectedClientId, one, type SP } from "@/lib/queries";
 import { PageHeader, Card, Badge, Empty, Flash, Field } from "./ui";
 import { SubmitButton } from "./client-widgets";
 import { SOCIAL_IDEA, type SocialIdeaData } from "@/lib/social-ideas";
@@ -11,6 +11,9 @@ import { getTrendSettings } from "@/lib/social-trends";
 import { getYoutubeKey } from "@/lib/service-config";
 import { SOURCES, SCORE_LABEL, type IdeaScores } from "@/lib/social-ideas-math";
 import { findSocialIdeas, addIdeaToCalendar, dismissSocialIdea, saveSocialTrendSettings } from "@/app/(app)/social/idea-actions/actions";
+import { TOP_IDEAS } from "@/lib/idea-queue-rules";
+import { IdeaOpened } from "./idea-opened";
+import { ArchiveNote, IdeaImpact, PutAway, TopNote } from "./idea-parts";
 import { offers } from "@/lib/client-services";
 
 const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
@@ -22,10 +25,12 @@ export async function SocialIdeas({ searchParams }: { searchParams: SP }) {
   const back = `/social/opportunities?client=${c.id}`;
   const [settings, ytKey, ideas, posts] = await Promise.all([
     getTrendSettings(c.id), getYoutubeKey(),
-    db.select().from(contentIdeas).where(and(eq(contentIdeas.clientId, c.id), eq(contentIdeas.type, SOCIAL_IDEA), inArray(contentIdeas.status, ["new", "approved"]))).orderBy(desc(contentIdeas.createdAt)).limit(60),
+    db.select().from(contentIdeas).where(and(eq(contentIdeas.clientId, c.id), eq(contentIdeas.type, SOCIAL_IDEA), inArray(contentIdeas.status, ["new", "approved", "archived", "merged"]))).orderBy(desc(contentIdeas.createdAt)).limit(200),
     db.select({ id: socialMedia.id }).from(socialMedia).where(eq(socialMedia.clientId, c.id)),
   ]);
-  const list = ideas.map((i) => ({ i, d: i.data as SocialIdeaData })).sort((a, b) => (a.i.status === b.i.status ? b.d.score - a.d.score : a.i.status === "new" ? -1 : 1));
+  const byScore = ideas.map((i) => ({ i, d: i.data as SocialIdeaData })).sort((a, b) => b.d.score - a.d.score), all = one(sp.all) === "1";
+  const open = byScore.filter((x) => x.i.status === "new"), away = byScore.filter((x) => x.i.status === "archived" || x.i.status === "merged");
+  const top = all ? open : open.slice(0, TOP_IDEAS), list = [...top, ...byScore.filter((x) => x.i.status === "approved")];
   const sources: [string, boolean, string][] = [
     ["Your best posts", posts.length >= 4, posts.length >= 4 ? `${posts.length} posts` : "Refresh post results in Social overview"],
     ["Competitors", settings.competitors.length > 0, settings.competitors.length ? settings.competitors.map((h) => `@${h}`).join(", ") : "Add usernames below"],
@@ -45,7 +50,9 @@ export async function SocialIdeas({ searchParams }: { searchParams: SP }) {
       <p className="mt-2 text-xs text-slate-500">{settings.weekly ? `Runs by itself every Monday from 9:00 IST (${settings.perWeek} ideas).` : "Weekly ideas are off: switch them on below."} Ideas never post by themselves: “Add to calendar” makes a draft you approve.</p>
     </Card>
 
-    {list.length ? <ul className="mb-6 grid gap-3">{list.map(({ i, d }) => <li key={i.id} className="rounded-xl border border-slate-200 bg-white p-4">
+    <TopNote shown={top.length} total={open.length} all={all} href={`${back}${all ? "" : "&all=1"}`} />
+    {list.length ? <ul className="mb-6 grid gap-3">{list.map(({ i, d }) => <li key={i.id} className="rounded-xl border border-slate-200 bg-white p-4"><IdeaOpened id={i.id}>
+      <IdeaImpact data={i.data} />
       <div className="flex flex-wrap items-start gap-3">
         <div className={`grid h-12 w-12 shrink-0 place-items-center rounded-lg text-lg font-bold ${d.score >= 75 ? "bg-green-50 text-green-700" : d.score >= 55 ? "bg-blue-50 text-blue-700" : "bg-slate-100 text-slate-600"}`} title="Score out of 100">{d.score}</div>
         <div className="min-w-0 flex-1">
@@ -65,7 +72,10 @@ export async function SocialIdeas({ searchParams }: { searchParams: SP }) {
           {!d.postId && <SubmitButton formAction={dismissSocialIdea} className="btn btn-sm" pendingText="…">Dismiss</SubmitButton>}
         </form>
       </div>
-    </li>)}</ul> : <Card className="mb-6"><Empty title="No ideas yet">Press “Find ideas now”, or switch on weekly ideas below.</Empty></Card>}
+    </IdeaOpened></li>)}</ul> : <Card className="mb-6"><Empty title="No ideas yet">Press “Find ideas now”, or switch on weekly ideas below.</Empty></Card>}
+
+    {away.length > 0 && <details className="mb-6 rounded-xl border border-slate-200 bg-white p-4"><summary className="cursor-pointer text-sm font-medium">Archived ideas ({away.length})</summary><div className="mt-3"><ArchiveNote />
+      <ul className="divide-y divide-slate-100">{away.map(({ i, d }) => <li key={i.id} className="py-3"><p className="text-sm font-semibold">{i.title}</p><p className="mt-1 text-xs text-slate-600">{d.hook}</p><PutAway id={i.id} status={i.status} data={i.data} back={back} /></li>)}</ul></div></details>}
 
     <Card id="idea-settings" title="Idea settings" className="mb-6">
       <form action={saveSocialTrendSettings} className="grid gap-4 sm:grid-cols-2"><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="back" value={back} />

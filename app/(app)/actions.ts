@@ -123,7 +123,6 @@ export async function saveClient(fd: FormData) {
     facebookPageId: str(fd, "facebookPageId"),
     instagramAccountId: str(fd, "instagramAccountId"),
     active: fd.get("active") === "on",
-    autoSendReports: fd.get("autoSendReports") === "on",
     autoPublishSocial: fd.get("autoPublishSocial") === "on",
     thresholds,
     updatedAt: new Date(),
@@ -208,11 +207,11 @@ export async function saveTeamSummary(fd: FormData) {
 }
 
 export async function sendReportNow(fd: FormData) {
-  await requirePermission("send_reports");
+  const user = await requirePermission("send_reports");
   const id = str(fd, "id")!;
   let msg: { ok?: string; error?: string };
   try {
-    await sendReport(id);
+    await sendReport(id, { by: user.name || user.email, resend: str(fd, "resend") === "1" });
     msg = { ok: "Report emailed to the client" };
   } catch (e) {
     msg = { error: errMsg(e) };

@@ -20,7 +20,7 @@ export async function weeklySwitches(c: Client): Promise<WeeklySwitches> {
   ]);
   return {
     seo: offers(c, "seo"), paid: offersAds(c), social: offers(c, "social"), searchConsole: !!c.gscSiteUrl,
-    reports: { weekly: reportDue(c, "weekly"), monthly: reportDue(c, "monthly"), recipients: !!c.reportEmails?.trim(), autoSend: c.autoSendReports },
+    reports: { weekly: reportDue(c, "weekly"), monthly: reportDue(c, "monthly"), recipients: !!c.reportEmails?.trim() },
     autopilot: { technical: ap.technical, refresh: ap.refresh, links: ap.links, products: ap.products, ideas: ap.ideas, gmb: ap.gmb },
     paidChecks: !!paid?.on, socialIdeas: !!social?.weekly, ctr: !!ctr[0]?.on, articles: !!art[0]?.on,
   };
