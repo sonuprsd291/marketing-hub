@@ -72,3 +72,8 @@ test("next step: setup, then approvals, then a first scan, then the top of the t
   assert.deepEqual([n.stage, n.title, n.href, n.action], ["work", top.title, top.href, top.action]);
   assert.equal(seoNextStep(ok, "").stage, "results");
 });
+
+test("every SEO page is in the four-phase menu, so the overview needs no menu of its own", () => {
+  const menu = new Set(SEARCH_GROUPS.flatMap((g) => g.tools.map(toolHref)));
+  for (const s of SEO_STAGES) for (const t of s.tools) assert.ok(menu.has(toolHref(t)), t.slug);
+});
