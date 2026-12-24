@@ -12,7 +12,8 @@ export const CHANNELS: { key: Channel; label: string; root: string; description:
     ...(Object.entries(SEO_PAGE).filter(([slug])=>!["services","site-check","briefs","indexing"].includes(slug)).map(([slug,label])=>({slug,label,hidden:true}))),
   ]},
   { key:"paid", label:"Ads", root:"/ads", description:"Paid media performance and creative operations.", items:[
-    {slug:"",label:"Overview"},{slug:"workflow",label:"Workflow"},{slug:"google",label:"Google Ads"},{slug:"meta",label:"Meta Ads"},{slug:"opportunities",label:"Ad ideas",hidden:true},{slug:"shopping",label:"Shopping (Merchant Center)"},{slug:"rules",label:"Ad rules"},{slug:"changes",label:"Ad changes"},{slug:"ad-copy",label:"Write ads"},{slug:"reports",label:"Ads report",hidden:true},
+    // The bar groups these by phase (lib/ad-workflow-steps.ts AD_PHASES).
+    {slug:"",label:"Overview"},{slug:"setup",label:"Accounts & tracking"},{slug:"standards",label:"Ad standards"},{slug:"ad-copy",label:"Write ads"},{slug:"meta",label:"Meta Ads"},{slug:"google",label:"Google Ads"},{slug:"shopping",label:"Shopping (Merchant Center)"},{slug:"changes",label:"Ad changes"},{slug:"rules",label:"Ad rules"},{slug:"opportunities",label:"Ad ideas",hidden:true},{slug:"reports",label:"Ads report",hidden:true},
   ]},
   { key:"social", label:"Social", root:"/social", description:"Connected platforms, content and publishing.", items:[
     {slug:"",label:"Overview"},{slug:"calendar",label:"Content calendar"},{slug:"create",label:"Create posts"},{slug:"linkedin",label:"LinkedIn"},{slug:"opportunities",label:"Social ideas",hidden:true},

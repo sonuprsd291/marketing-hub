@@ -25,7 +25,7 @@ const KEYWORDS: Record<string, string> = {
   "/seo/indexing": "index coverage indexed not indexed sitemap pages google inspection excluded",
   "/local": "google business profile gbp local maps reviews calls",
   "/seo/changes": "history rollback undo results live verified",
-  "/ads/workflow": "ads sop steps checklist what to do next",
+  "/ads/setup": "ads workflow steps checklist pixel conversions budget connect",
   "/ads/rules": "automation simulate pause budget rule",
   "/ads/ad-copy": "write ads headlines creative",
   "/settings": "agency branding ai provider connections updates",

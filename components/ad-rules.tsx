@@ -9,6 +9,7 @@ import { getPaidLimits } from "@/lib/ad-actions";
 import { MODE_LABEL, readRule, sayIn, sayRule, saySimulation, starterRules, type Goals, type RuleMode, type RuleSpec } from "@/lib/ad-rules-math";
 import { isEcommerce } from "@/lib/client-reporting";
 import { deleteRuleAction, runRulesNowAction, saveRuleAction, setRuleModeAction } from "@/app/(app)/ads/rule-actions/actions";
+import { AdStepCheck } from "./ad-workflow";
 import { AdRuleBuilder } from "./ad-rule-builder";
 import { SubmitButton } from "./client-widgets";
 import { Badge, Card, Empty, Flash, PageHeader, Table } from "./ui";
@@ -39,6 +40,7 @@ export async function AdRulesPage({ searchParams }: { searchParams: SP }) {
   const active = rules.some((r) => r.mode !== "off");
   return <>
     {header(<><form action={runRulesNowAction}><input type="hidden" name="clientId" value={c.id} /><SubmitButton className="btn" pendingText="Checking…" blockedReason={active ? undefined : "Turn on a rule first."}>Check now</SubmitButton></form><Link href={`${home}&edit=new`} className="btn btn-primary">New rule</Link></>)}
+    <AdStepCheck client={c} step="rules" />
     <Card title={`Rules for ${c.name}`} padded={false}>
       {rules.length ? <ul className="divide-y divide-gray-100">{rules.map((r) => {
         const { spec, problem } = readRule(r.spec, g.metrics);

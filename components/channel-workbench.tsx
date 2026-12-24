@@ -24,6 +24,7 @@ import { prettyDate, prettyRange } from "@/lib/dates";
 import { plainText } from "@/lib/format";
 import { getSetting, isConfigured } from "@/lib/settings";
 import { PageHeader, Card, Empty, Badge, Field, Flash, Tabs } from "./ui";
+import { AdStepCheck } from "./ad-workflow";
 import { ClientField } from "./client-field";
 import { SubmitButton } from "./client-widgets";
 import { CopyText } from "./channel-tools";
@@ -119,6 +120,7 @@ export async function ChannelWorkbench({channel,mode,searchParams}:{channel:Chan
     <PageHeader title={inbox?(channel==="seo"?SEO_PAGE.opportunities:channel==="paid"?"Ad ideas":"Social ideas"):TITLES[mode]} description={inbox?"One place for every idea: review the evidence, approve it, work on it, then see the result.":DESCRIPTIONS[mode]} actions={(mode==="opportunities"||mode==="tasks")?<Link href="/settings?tab=rules" className="btn">What does AI check? <OutArrow /></Link>:undefined}/>
     {mode==="opportunities"||mode==="tasks"||mode==="content-refresh"?<DateToolbar defaultDays={30} description="AI analysis period · Search Console data is final, about 3 days behind · saved queue is not limited by date" compare={false}/>:null}
     <Flash sp={sp}/>
+    {mode==="ad-copy"&&client&&<AdStepCheck client={client} step="write"/>}
     {client&&<Steps steps={wizardSteps}/>}
     {!ready&&<div className="channel-notice">AI is not configured. <Link href="/settings?tab=ai" className="link">Configure your AI provider</Link> to generate drafts and plans. Saved work remains available.</div>}
     {view===1&&<>
