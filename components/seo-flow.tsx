@@ -8,19 +8,19 @@ import { stepOf, type StepKey } from "@/lib/seo-sop-steps";
 import { SEO_PAGE } from "@/lib/seo-pages";
 import { ideaTabOf } from "@/lib/workspace-nav";
 
-type Progress = { client: string; phases: Record<SearchGroupKey, { done: number; total: number; unchecked?: boolean }>; done: StepKey[] };
+type SeoProgress = { client: string; phases: Record<SearchGroupKey, { done: number; total: number; unchecked?: boolean }>; done: StepKey[] };
 
 /** The client's progress, read again when a page opens (at most every 20 seconds, or straight after something was saved). */
-function useProgress(client: string | null, page: string, saved: boolean) {
-  const [data, setData] = useState<Progress | null>(null);
+export function useProgress<T extends { client: string }>(api: string, client: string | null, page: string, saved: boolean) {
+  const [data, setData] = useState<T | null>(null);
   const last = useRef({ client: "", at: 0 });
   useEffect(() => {
     if (!client || (last.current.client === client && Date.now() - last.current.at < 20_000 && !saved)) return;
     last.current = { client, at: Date.now() };
     let live = true;
-    fetch(`/api/seo/progress?client=${encodeURIComponent(client)}`).then((r) => (r.ok ? r.json() : null)).then((d) => { if (live && d) setData({ ...d, client }); }).catch(() => {});
+    fetch(`${api}?client=${encodeURIComponent(client)}`).then((r) => (r.ok ? r.json() : null)).then((d) => { if (live && d) setData({ ...d, client }); }).catch(() => {});
     return () => { live = false; last.current.at = 0; };
-  }, [client, page, saved]);
+  }, [api, client, page, saved]);
   return data?.client === client ? data : null;
 }
 
@@ -32,7 +32,7 @@ export function SeoFlowBar({ websiteType, clientChosen }: { websiteType?: string
   const ref = useRef<HTMLDivElement>(null);
   const home = pathname === "/seo" || pathname === "/seo/steps" || pathname === "/seo/find";
   const shown = (Boolean(here) || home) && !ideaTabOf(pathname); // Search ideas sit in the Ideas area, which has its own tabs.
-  const progress = useProgress(shown && clientChosen ? client : null, `${pathname}?${search}`, search.has("ok"));
+  const progress = useProgress<SeoProgress>("/api/seo/progress", shown && clientChosen ? client : null, `${pathname}?${search}`, search.has("ok"));
   const step = stepOf(pathname, search.get("tab"));
   // Phones: keep the current phase and step in view in their scrolling rows.
   useEffect(() => { ref.current?.querySelectorAll<HTMLElement>("[aria-current]").forEach((el) => el.scrollIntoView({ inline: "center", block: "nearest" })); }, [here?.group, here?.tool, step]);

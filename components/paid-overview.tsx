@@ -14,7 +14,7 @@ import { prettyRange } from "@/lib/dates";
 import { totalsFor, totalsByClient, derived, dailySeries, toChart, emptyTotals, type Source } from "@/lib/metrics";
 import { money, num, pct } from "@/lib/format";
 import { PageHeader, Card, Stat, Table, Empty, Flash, Delta } from "@/components/ui";
-import { AdNextCard } from "@/components/ad-workflow";
+import { AdNextCard, AdStanding, AdsByClient, AdStepCheck } from "@/components/ad-workflow";
 import { PaidThisWeek } from "@/components/paid-autopilot";
 import { TrendChart } from "@/components/charts";
 import { CampaignTable } from "@/components/campaign-table";
@@ -30,13 +30,15 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
     <>
       <PageHeader
         title={pageTitle}
-        description={`Meta & Google Ads · ${prettyRange(current)} vs previous ${days} days`}
+        description={`${client ? `${client.name} · ` : ""}${platform ? "" : "Meta & Google Ads · "}${prettyRange(current)} vs previous ${days} days`}
       />
+      <Flash sp={sp} />
+      {client && !platform && <AdNextCard client={client}/>}
+      {client && platform && <AdStepCheck client={client} step={platform === "meta" ? "meta" : "google"}/>}
       <DateToolbar/>
       <DataCoverage clientIds={coverageIds} range={current} sources={platform?[platform]:["meta","google_ads"]}/>
       <PaidDataGaps clientIds={coverageIds} platform={platform}/>
-      <Flash sp={sp} />
-      {client && !platform && <AdNextCard client={client}/>}
+      {client && !platform && <AdStanding client={client}/>}
       {client && !platform && <PaidThisWeek clientId={client.id}/>}
     </>
   );
@@ -90,6 +92,7 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
             <div className="p-6"><Empty title="No ad accounts connected">Add a Meta ad account or Google Ads customer ID on a client.</Empty></div>
           )}
         </Card>
+        {!platform && <AdsByClient />}
       </>
     );
   }

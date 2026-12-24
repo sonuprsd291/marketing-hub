@@ -2,6 +2,7 @@ import Link from "@/components/client-link";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { getAdStandards } from "@/lib/ad-standards";
 import { Card, Empty, Flash, PageHeader, Tabs } from "./ui";
+import { AdStepCheck } from "./ad-workflow";
 import { AdStandardsForm } from "./ad-standards-form";
 
 /** Set your own good and weak value per Meta metric, for one client or for every client in the same currency. */
@@ -14,6 +15,7 @@ export async function AdStandardsPage({ searchParams }: { searchParams: SP }) {
   const href = (s: string) => `/ads/standards?client=${c.id}&scope=${s}`;
   return <>
     {header}
+    <AdStepCheck client={c} step="goals" />
     <Tabs active={scope} items={[{ key: "client", label: c.name, href: href("client") }, { key: "agency", label: `All ${currency} clients`, href: href("agency") }]} />
     <AdStandardsForm key={`${c.id}:${scope}:${JSON.stringify(saved)}`} clientId={c.id} scope={scope} who={scope === "agency" ? `all ${currency} clients` : c.name} currency={currency} agency={scope === "client" ? saved.agency : {}} saved={scope === "agency" ? saved.agency : saved.client} />
     <p className="mt-4 text-sm"><Link href={`/ads/meta?client=${c.id}`} className="link">Back to Meta Ads</Link></p>
