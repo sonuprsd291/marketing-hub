@@ -1,0 +1,64 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { nextStep, itemsOf, stillThere, recheckSecurity, emptyChecked, mergeEvidence, markOurs, checkLine, oneOff } from "../lib/alert-recheck-rules.ts";
+import { securityAlerts, adminMessage } from "../lib/site-security-rules.ts";
+
+const row = (x = {}) => ({ resolved: false, closedHow: null, quiet: false, day: "2026-12-01", lastDay: "2026-12-10", evidence: null, message: "", ...x });
+const closed = (how, x = {}) => row({ resolved: true, closedHow: how, ...x });
+const f = (evidence) => ({ type: "t", severity: "critical", message: "m", evidence }), day = "2026-12-20";
+const site = (x = {}) => ({ at: "", published: ["post:1", "post:2"], leftPublished: [], admins: [{ id: 1, since: null }], plugins: [{ plugin: "seo/seo.php", active: true, version: "1" }], ...x });
+
+test("an open alert closes only when the check confirms it is gone", () => {
+  assert.equal(nextStep(row(), { gone: true, day }), "close");
+  assert.equal(nextStep(row(), { day }), "none", "nothing learned: stays open");
+  assert.equal(nextStep(row(), { still: true, day }), "none");
+  assert.equal(nextStep(row(), { finding: f(), day }), "refresh");
+});
+test("a closed alert opens again when the problem is back, and only after a new reading", () => {
+  for (const how of ["auto", "fixed"]) assert.equal(nextStep(closed(how), { finding: f(), day }), "reopen");
+  assert.equal(nextStep(closed("fixed", { lastDay: day }), { finding: f(), day }), "none", "same day's data");
+  assert.equal(nextStep(closed("fixed"), { still: true, day }), "reopen", "marked resolved, but the check still finds it");
+  assert.equal(nextStep(closed("auto", { lastDay: "2026-01-01" }), { finding: f(), day }), "create", "a year later it is a new problem");
+  assert.equal(nextStep(closed(null), { finding: f(), day }), "create", "closed before history was kept");
+  assert.equal(nextStep(null, { finding: f(), day }), "create");
+});
+test("“This was us” stays quiet until the problem has gone once", () => {
+  const q = closed("ours", { quiet: true });
+  assert.equal(nextStep(q, { finding: f(), day }), "none");
+  assert.equal(nextStep(q, { still: true, day }), "none");
+  assert.equal(nextStep(q, { gone: true, day }), "unquiet");
+  const e = markOurs("wp_new_admin", adminMessage(["5"]), { items: ["5"] });
+  assert.deepEqual(e, { items: [], ours: ["5"] });
+  const mine = closed("ours", { quiet: true, evidence: e });
+  assert.equal(nextStep(mine, { finding: f({ items: ["5"] }), day }), "none");
+  assert.equal(nextStep(mine, { finding: f({ items: ["9"] }), day }), "reopen", "another account is a new problem");
+  assert.deepEqual(mergeEvidence(mine, { ...f({ items: ["9"] }), type: "wp_new_admin" }, { items: [], ours: ["5"] }), { items: ["9"], ours: ["5"] });
+});
+test("a deleted admin account closes its alert, also one raised before evidence was kept", () => {
+  const old = new Map([["wp_new_admin", row({ message: adminMessage(["5", "7"]) })]]);
+  let x = emptyChecked(); recheckSecurity(old, site(), x); assert.ok(x.gone.has("wp_new_admin"));
+  x = emptyChecked(); recheckSecurity(old, site({ admins: [{ id: 7 }] }), x); assert.ok(x.still.has("wp_new_admin") && !x.gone.size); assert.deepEqual(x.items.get("wp_new_admin").items, ["7"]);
+  x = emptyChecked(); recheckSecurity(old, site({ admins: null }), x); assert.ok(!x.gone.size && !x.still.size && !x.items.size, "the users could not be read");
+});
+test("plugins and pages are tested one by one", () => {
+  assert.deepEqual(stillThere("wp_plugins_changed", ["added:seo", "added:gone", "stopped:wordfence"], site()), ["added:seo", "stopped:wordfence"]);
+  assert.deepEqual(stillThere("wp_plugins_changed", ["stopped:seo"], site()), []);
+  assert.deepEqual(stillThere("posts_unpublished", ["post:1", "page:9"], site()), ["page:9"]);
+  assert.equal(stillThere("posts_unpublished", ["post:1"], site({ published: null })), null);
+  assert.deepEqual(itemsOf("wp_plugins_changed", "New plugins installed: a, b. Security plugin switched off: w. Check that someone on the team did this.", null), ["added:a", "added:b", "stopped:w"]);
+  assert.equal(itemsOf("wp_plugins_changed", "New plugins installed: a, b, c, d and 2 more. Check that someone on the team did this.", null), null, "a cut list is never guessed");
+  assert.equal(itemsOf("posts_unpublished", "6 published posts and pages were taken down", null), null);
+});
+test("a new finding is added to what is still wrong", () => {
+  const [a] = securityAlerts(site({ admins: [{ id: 1 }, { id: 5 }] }), site({ admins: [{ id: 1 }, { id: 5 }, { id: 9 }] }));
+  assert.deepEqual(a.evidence, { items: ["9"] });
+  assert.deepEqual(mergeEvidence(row({ evidence: { items: ["5"] } }), a, { items: ["5"], ours: [] }).items, ["5", "9"]);
+  assert.equal(mergeEvidence(row({ evidence: { usual: 100 } }), f({ usual: 180 })).usual, 100, "the normal figure is the one from before the problem");
+});
+test("the line under an alert says what the last check could tell", () => {
+  const d = () => "24 Dec", at = new Date();
+  assert.ok(oneOff("ad_rule:x:1") && !oneOff("wp_new_admin"));
+  assert.match(checkLine({ type: "site_down", checkState: "still", checkedAt: at }, d), /still there/);
+  assert.match(checkLine({ type: "site_down", checkState: "unknown", checkedAt: at }, d), /stays open/);
+  assert.match(checkLine({ type: "rank_drop", checkState: null, checkedAt: null }, d), /can't retest/);
+});

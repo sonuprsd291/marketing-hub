@@ -1,7 +1,7 @@
 /** Site-health alerts built from data the Hub already stores: sitemaps, broken pages, GA4 key events, spam in search. Pure, no server imports. */
 import { sitemapProblems, type SitemapCheck } from "./index-coverage-math";
 
-export type HealthAlert = { type: string; severity: "info" | "warning" | "critical"; message: string };
+export type HealthAlert = { type: string; severity: "info" | "warning" | "critical"; message: string; evidence?: { items?: string[]; usual?: number } };
 
 const list = (xs: string[], n = 3) => xs.slice(0, n).join(", ") + (xs.length > n ? ` and ${xs.length - n} more` : "");
 const shortUrl = (u: string) => { try { const x = new URL(u); return x.pathname + x.search || "/"; } catch { return u; } };

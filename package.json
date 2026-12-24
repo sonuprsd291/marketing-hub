@@ -16,6 +16,7 @@
     "test:seo-map": "node --env-file-if-exists=.env --conditions=react-server --import ./scripts/fixtures/next-stubs.mjs --import tsx --test --test-force-exit scripts/e2e-seo-map.mjs",
     "test:mcp-write": "node --env-file-if-exists=.env --conditions=react-server --import ./scripts/fixtures/next-stubs.mjs --import tsx --test --test-force-exit --test-concurrency=1 scripts/e2e-mcp-write.mjs",
     "test:index-coverage": "node --env-file-if-exists=.env --conditions=react-server --import tsx --test --test-force-exit --test-concurrency=1 scripts/e2e-index-coverage.mjs",
+    "test:alerts": "node --env-file-if-exists=.env --conditions=react-server --import ./scripts/fixtures/next-stubs.mjs --import tsx --test --test-force-exit scripts/e2e-alerts.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node scripts/migrate.mjs",
     "db:push": "drizzle-kit push",

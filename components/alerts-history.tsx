@@ -1,22 +1,28 @@
 import { selectedRange, rangeQuery } from "@/lib/date-range";
 import Link from "@/components/client-link";
-import { and, desc, eq, between } from "drizzle-orm";
-import { db, alerts, clients, type Client } from "@/lib/db";
+import { and, asc, desc, eq, between, inArray, sql } from "drizzle-orm";
+import { db, alerts, alertEvents, clients, type Client } from "@/lib/db";
 import { one, type SP } from "@/lib/queries";
-import { prettyDate } from "@/lib/dates";
+import { daysAgo, prettyDate, today } from "@/lib/dates";
 import { DateToolbar } from "@/components/date-toolbar";
 import { Card, Badge, statusTone, Table, Empty, Tabs } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { BusinessName } from "@/components/client-options";
-import { resolveAlert, noteAlert, explainAlertNow } from "@/app/(app)/actions";
+import { resolveAlert, noteAlert, explainAlertNow, reopenAlertNow } from "@/app/(app)/actions";
 import { ALERT_NOTE_MAX } from "@/lib/alert-notes";
+import { checkLine, HOW_LABEL, type ClosedHow } from "@/lib/alert-recheck-rules";
 import { readExplanation } from "@/lib/alert-explain-rules";
 import { aiFeatureState } from "@/lib/ai-features";
 import { AiLocked } from "@/components/ai-locked";
 
+const EVENT: Record<string, string> = { opened: "Opened", reopened: "Opened again", fixed: "Resolved", ours: "Marked “This was us”", auto: "Closed" };
+const when = (d: Date) => d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
+
 /** The alerts history: a tab of Today. Open alerts also appear in the Today list; this is where you resolve them, explain them and look back. */
 export async function AlertsHistory({ sp, client }: { sp: Awaited<SP>; client: Client | null }) {
   const { current } = selectedRange(sp, 30);
+  // Date ranges end yesterday because of late data; what was closed today belongs in the history too.
+  const until = current.end >= daysAgo(1) ? today() : current.end;
   const showResolved = one(sp.view) === "resolved";
   const base: Record<string, string> = { ...Object.fromEntries(rangeQuery(sp)), ...(client ? { client: client.id } : {}), tab: "alerts" };
   const here = `/dashboard?${new URLSearchParams({ ...base, ...(showResolved ? { view: "resolved" } : {}) })}`;
@@ -24,32 +30,35 @@ export async function AlertsHistory({ sp, client }: { sp: Awaited<SP>; client: C
     .select({ a: alerts, clientName: clients.name, clientGroup: clients.clientGroup })
     .from(alerts)
     .innerJoin(clients, eq(alerts.clientId, clients.id))
-    .where(and(between(alerts.day,current.start,current.end),eq(alerts.resolved, showResolved), client ? eq(alerts.clientId, client.id) : undefined))
-    .orderBy(desc(alerts.createdAt))
+    // Open alerts show whatever their age; the dates only filter the history.
+    .where(and(showResolved ? between(sql`coalesce((${alerts.closedAt} at time zone 'Asia/Kolkata')::date, ${alerts.day})`, current.start, until) : undefined, eq(alerts.resolved, showResolved), client ? eq(alerts.clientId, client.id) : undefined))
+    .orderBy(...(showResolved ? [desc(sql`coalesce(${alerts.closedAt}, ${alerts.createdAt})`)] : [sql`case ${alerts.severity} when 'critical' then 0 when 'warning' then 1 else 2 end`, desc(alerts.createdAt)]))
     .limit(200);
+  const events = list.length ? await db.select().from(alertEvents).where(inArray(alertEvents.alertId, list.map((x) => x.a.id))).orderBy(asc(alertEvents.at)) : [];
   const ai = await aiFeatureState("alert_explainer");
 
   return (
     <>
       <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-        <p className="max-w-3xl text-sm text-gray-600">Raised by the daily check: spend stopping, zero-lead days, CPL / CPC spikes, low CTR, budget overspend and organic traffic drops. Add a reason and reports use it instead of guessing.</p>
+        <p className="max-w-3xl text-sm text-gray-600">Raised by the daily check: spend stopping, zero-lead days, CPL / CPC spikes, low CTR, budget overspend and organic traffic drops. Open alerts are tested again every day and close only when the check confirms the problem is gone.</p>
         {!showResolved && list.length > 0 && (
           <form action={resolveAlert}>
             {client && <input type="hidden" name="clientId" value={client.id} />}
             <input type="hidden" name="returnTo" value={here} />
-            <SubmitButton className="btn" confirm="Resolve all open alerts in this view?">Resolve all</SubmitButton>
+            <SubmitButton className="btn" confirm={`Resolve every open alert for ${client ? client.name : "all clients"}? Any that are still there open again after the next daily check.`}>Resolve all</SubmitButton>
           </form>
         )}
       </div>
       {ai !== "on" && <AiLocked feature="alert_explainer" state={ai} />}
-      <DateToolbar defaultDays={30} description="Alerts by event date" compare={false}/>
+      {showResolved && <DateToolbar defaultDays={30} description="Closed alerts, by the day they were closed" compare={false}/>}
       <Tabs
         active={showResolved ? "resolved" : "open"}
         items={[
           { key: "open", label: "Open", href: `/dashboard?${new URLSearchParams(base)}` },
-          { key: "resolved", label: "Resolved", href: `/dashboard?${new URLSearchParams({ ...base, view: "resolved" })}` },
+          { key: "resolved", label: "History", href: `/dashboard?${new URLSearchParams({ ...base, view: "resolved" })}` },
         ]}
       />
+      {!showResolved && list.length > 0 && <p className="mb-3 text-xs text-gray-600"><b>Resolved</b>: you fixed it. If the next check still finds it, it opens again. <b>This was us</b>: your team did it on purpose. The same thing stays quiet. Reports use your note instead of guessing.</p>}
       <Card padded={false}>
         {list.length ? (
           <Table stack head={["Severity", "Business", "Alert", "Day", ""]}>
@@ -59,7 +68,8 @@ export async function AlertsHistory({ sp, client }: { sp: Awaited<SP>; client: C
                 <td className="whitespace-nowrap"><Link href={`/clients/${a.clientId}`} className="font-medium hover:text-indigo-600"><BusinessName name={clientName} client={clientGroup} /></Link></td>
                 <td className="text-gray-700">
                   {a.message}
-                  {a.note && <p className="mt-1 text-xs text-emerald-700"><span className="font-medium">Reason:</span> {a.note}</p>}
+                  {a.note && <p className="mt-1 text-xs text-emerald-700"><span className="font-medium">Note:</span> {a.note}</p>}
+                  <p className="mt-1 text-xs text-gray-500">{a.resolved ? `${HOW_LABEL[(a.closedHow ?? "fixed") as ClosedHow]}${a.closedHow && a.closedBy && a.closedHow !== "auto" ? ` · ${a.closedBy}` : ""}${a.closedAt ? ` · ${when(a.closedAt)}` : ""}${a.quiet ? " · Stays quiet until this has gone away once" : ""}` : checkLine(a, when)}</p>
                   {!a.note && (() => {
                     const e = readExplanation(a.aiExplanation);
                     if (e) return (
@@ -78,25 +88,22 @@ export async function AlertsHistory({ sp, client }: { sp: Awaited<SP>; client: C
                     );
                     return null;
                   })()}
-                  <details className="mt-1">
-                    <summary className="cursor-pointer text-xs text-indigo-600">{a.note ? "Edit reason" : "Add reason"}</summary>
-                    <form action={noteAlert} className="mt-2 flex flex-wrap items-center gap-2">
-                      <input type="hidden" name="id" value={a.id} />
-                      <input type="hidden" name="returnTo" value={here} />
-                      <input name="note" defaultValue={a.note ?? ""} maxLength={ALERT_NOTE_MAX} placeholder="e.g. We paused the ads on purpose" className="input min-w-[16rem] flex-1 text-sm" />
-                      <SubmitButton className="btn btn-sm">Save</SubmitButton>
-                      {!a.resolved && <SubmitButton className="btn btn-sm" name="resolve" value="1">Save &amp; resolve</SubmitButton>}
-                    </form>
-                    <p className="mt-1 text-xs text-gray-500">Reports use this reason instead of guessing why it happened.</p>
-                  </details>
+                  <form action={noteAlert} className="alert-close">
+                    <input type="hidden" name="id" value={a.id} />
+                    <input type="hidden" name="returnTo" value={here} />
+                    <input name="note" defaultValue={a.note ?? ""} maxLength={ALERT_NOTE_MAX} aria-label="Note" placeholder={a.resolved ? "Note" : "Note, e.g. We paused the ads on purpose"} className="input" />
+                    {!a.resolved && <><SubmitButton className="btn-primary btn-sm" name="how" value="fixed">Resolved</SubmitButton><SubmitButton className="btn btn-sm" name="how" value="ours">This was us</SubmitButton></>}
+                    <SubmitButton className="btn btn-sm">Save note</SubmitButton>
+                  </form>
+                  {(() => { const h = events.filter((e) => e.alertId === a.id); return h.length > 1 || a.resolved && h.length ? <details className="mt-1"><summary className="cursor-pointer text-xs text-indigo-600">What happened ({h.length})</summary><ul className="mt-1 space-y-0.5 text-xs text-gray-600">{h.map((e) => <li key={e.id}>{when(e.at)} · {EVENT[e.kind] ?? e.kind} · {e.by}{e.note ? `: ${e.note}` : ""}</li>)}</ul></details> : null; })()}
                 </td>
                 <td className="whitespace-nowrap text-xs text-gray-500">{a.day}<span className="alert-created block">{prettyDate(a.createdAt)}</span></td>
                 <td className="text-right">
-                  {!a.resolved && (
-                    <form action={resolveAlert}>
+                  {a.resolved && (
+                    <form action={reopenAlertNow}>
                       <input type="hidden" name="id" value={a.id} />
                       <input type="hidden" name="returnTo" value={here} />
-                      <SubmitButton className="btn btn-sm">Resolve</SubmitButton>
+                      <SubmitButton className="btn btn-sm">Reopen</SubmitButton>
                     </form>
                   )}
                 </td>
@@ -104,7 +111,7 @@ export async function AlertsHistory({ sp, client }: { sp: Awaited<SP>; client: C
             ))}
           </Table>
         ) : (
-          <div className="p-6"><Empty title={showResolved ? "No resolved alerts" : "No open alerts — everything looks healthy"} /></div>
+          <div className="p-6"><Empty title={showResolved ? "No closed alerts in these dates" : "No open alerts — everything looks healthy"} /></div>
         )}
       </Card>
     </>

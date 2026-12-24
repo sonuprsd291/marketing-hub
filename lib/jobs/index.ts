@@ -98,7 +98,7 @@ export async function runJob(name: JobName) {
           for (const r of results.filter((r) => !r.ok)) failures.push(`${c.name}/${r.source}: ${r.message}`);
           for (const e of await keywordDataDaily(c).catch((e) => [`keyword data: ${e instanceof Error ? e.message : e}`])) failures.push(`${c.name}/${e}`);
           try {
-            for (const a of await runAlerts(c)) newAlerts.push({ client: c.name, alert: a });
+            for (const a of await runAlerts(c, new Set(results.filter((r) => r.ok).map((r) => r.source)))) newAlerts.push({ client: c.name, alert: a });
           } catch (e) {
             failures.push(`${c.name}/alerts: ${e instanceof Error ? e.message : e}`);
           }
