@@ -15,7 +15,7 @@ export const CHANNELS: { key: Channel; label: string; root: string; description:
     {slug:"",label:"Overview"},{slug:"workflow",label:"Workflow"},{slug:"google",label:"Google Ads"},{slug:"meta",label:"Meta Ads"},{slug:"opportunities",label:"Ad ideas",hidden:true},{slug:"shopping",label:"Shopping (Merchant Center)"},{slug:"rules",label:"Ad rules"},{slug:"changes",label:"Ad changes"},{slug:"ad-copy",label:"Write ads"},{slug:"reports",label:"Ads report",hidden:true},
   ]},
   { key:"social", label:"Social", root:"/social", description:"Connected platforms, content and publishing.", items:[
-    {slug:"",label:"Overview"},{slug:"calendar",label:"Content calendar"},{slug:"create",label:"Create posts"},{slug:"linkedin",label:"LinkedIn"},{slug:"opportunities",label:"Social ideas",hidden:true},
+    {slug:"",label:"Overview"},{slug:"calendar",label:"Content calendar"},{slug:"create",label:"Create posts"},{slug:"creators",label:"Creators"},{slug:"linkedin",label:"LinkedIn"},{slug:"opportunities",label:"Social ideas",hidden:true},
   ]},
 ];
 export const channelConfig=(channel:Channel)=>CHANNELS.find(c=>c.key===channel)!;

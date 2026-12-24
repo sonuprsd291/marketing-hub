@@ -106,7 +106,7 @@ type Insight = { name: string; platform?: string; total_value?: { value?: number
 type Edge<T> = { data?: T[] } | T[] | undefined;
 type Media = { id: string; media_type?: string; product_type?: string; caption?: string; creation_time?: string; permalink?: string; tagged_brand?: unknown; insights?: Edge<Insight> };
 export type RawCreator = {
-  id: string; username?: string; page_name?: string; platforms?: string[]; biography?: string; country?: string; gender?: string; age_bucket?: string; category?: string;
+  id: string; messaging_id?: string; username?: string; page_name?: string; platforms?: string[]; biography?: string; country?: string; gender?: string; age_bucket?: string; category?: string;
   is_account_verified?: boolean; onboarded_status?: unknown; badges?: string[]; portfolio_url?: string; insights?: Edge<Insight>;
   is_brand_following_creator?: boolean; is_creator_following_brand?: boolean; has_brand_partnership_experience?: boolean; past_brand_partnership_partners?: unknown;
   recent_media?: Edge<Media>; branded_content_media?: Edge<Media>; past_partnership_ads_media?: Edge<Media>;

@@ -6,11 +6,11 @@ import { checkMetaPermissions } from "./meta-permissions";
 import { ToolError } from "./mcp-tools";
 import { DETAIL_PARTS, DISCOVERY_PERMISSION, PROFILE_FIELDS, SEARCH_FIELDS, TEST_DATA_NOTE, creatorError, creatorUsername, insightBreakdowns, insightValues, mediaOf, profileOf, searchInsights, searchParams, type CreatorSearch, type DetailPart, type RawCreator } from "./creator-search-rules";
 
-/* Creator search for the Claude connector. Read only, and nothing about creators is stored. */
+/* Creator search for the Claude connector. Read only, and nothing found is stored. */
 
 const invalid = (e: unknown) => e instanceof ApiError && e.code === 100;
 
-async function explain(e: unknown): Promise<never> {
+export async function explain(e: unknown): Promise<never> {
   if (e instanceof ApiError) {
     const has = e.code === 10 || e.code === 200 ? (await checkMetaPermissions()).granted?.has(DISCOVERY_PERMISSION) ?? null : null;
     const text = creatorError(e.code, e.subcode, e.message, has);

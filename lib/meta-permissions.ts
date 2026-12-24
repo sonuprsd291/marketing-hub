@@ -17,10 +17,11 @@ export const META_PERMISSIONS: { perm: string; feature: string; area: "Paid" | "
   { perm: "instagram_content_publish", feature: "Publishing and scheduling Instagram posts", area: "Instagram" },
 ];
 
-/** Only needed for creator search in the Claude connector; never reported as missing, so nothing else looks broken without them. */
+/** Only needed for creator search and messages; never reported as missing, so nothing else looks broken without them. */
 export const OPTIONAL_META_PERMISSIONS: { perm: string; feature: string }[] = [
   { perm: "instagram_creator_marketplace_discovery", feature: "Creator search from Claude (needs Meta’s app review for real creators)" },
   { perm: "pages_manage_metadata", feature: "Creator search from Claude" },
+  { perm: "instagram_creator_marketplace_messaging", feature: "Sending approved messages to creators (needs Meta’s app review)" },
 ];
 
 export type PermissionCheck = { granted: Set<string> | null; error: string | null; expires: Date | null; source: "debug_token" | "me/permissions" | null };
