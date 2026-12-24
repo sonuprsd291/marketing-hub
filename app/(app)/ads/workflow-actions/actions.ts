@@ -12,9 +12,10 @@ import { AD_STEPS } from "@/lib/ad-workflow-steps";
 export async function tickAdItem(fd: FormData) {
   const u = await requirePermission("edit_content"), clientId = z.uuid().safeParse(fd.get("clientId")), id = String(fd.get("item") ?? ""), mark = String(fd.get("mark") ?? "");
   const c = clientId.success ? await db.query.clients.findFirst({ where: eq(clients.id, clientId.data), columns: { id: true } }) : null;
-  if (!c) redirect("/ads/workflow?error=Client+not+found.");
-  if (!AD_STEPS.some((s) => s.items.some((i) => `${s.key}.${i.key}` === id)) || !["done", "skip", "clear"].includes(mark)) redirect(`/ads/workflow?client=${c.id}&error=Unknown+item.`);
+  if (!c) redirect("/ads?error=Client+not+found.");
+  const step = AD_STEPS.find((x) => x.items.some((i) => i.id === id));
+  if (!step || !["done", "skip", "clear"].includes(mark)) redirect(`/ads?client=${c.id}&error=Unknown+item.`);
   await setAdTick(c.id, id, mark as "done" | "skip" | "clear", u.name ?? u.email ?? "Team");
   revalidatePath("/ads");
-  redirect(`/ads/workflow?client=${c.id}&step=${id.split(".")[0]}`);
+  redirect(`${step.href}?client=${c.id}&ok=${mark === "clear" ? "Undone" : "Saved"}`);
 }

@@ -196,7 +196,7 @@ export function ChannelTabs({ counts, services }: { counts: Record<string, numbe
   const ref = useRef<HTMLDivElement>(null);
   const activeHref = channel ? activeMenuHref(channel.root, channel.items, pathname) : null;
   useEffect(() => { ref.current?.querySelector<HTMLElement>("[aria-current]")?.scrollIntoView({ inline: "center", block: "nearest" }); }, [activeHref]);
-  if (!channel || channel.key === "seo" || !activeHref) return null;
+  if (!channel || channel.key === "seo" || channel.key === "paid" || !activeHref) return null; // SEO and Ads have their own step bars.
   const items = menuItems(channel).filter((i) => !services || channelOffered(services, channel.key, i.slug));
   return <div ref={ref} className="seo-flow no-print">
     <nav aria-label={`${channel.label} pages`} className="seo-flow-steps"><ol className="is-groups">

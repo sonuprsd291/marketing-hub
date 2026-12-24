@@ -1,47 +1,52 @@
-import { SEO_PAGE } from "@/lib/seo-pages";
 import Link from "@/components/client-link";
 import { ArrowRight } from "lucide-react";
-import { and, desc, eq, gte, inArray, ne } from "drizzle-orm";
-import { db, alerts, metricsDaily, seoChanges, type Client } from "@/lib/db";
-import { changeResults } from "@/lib/onpage/scores";
+import { and, desc, eq, gte, inArray, ne, or } from "drizzle-orm";
+import { db, alerts, indexStatus, metricsDaily, seoReleases, type Client } from "@/lib/db";
 import { inboxCounts } from "@/lib/inbox";
 import { seoQueue } from "@/lib/seo-queue";
 import { KIND_LABEL, gainText } from "@/lib/seo-queue-rules";
-import { prettyDate } from "@/lib/dates";
-import { MIN_IMPRESSIONS, TOO_LITTLE, TRAFFIC_ALERTS, addWindows, windowOf } from "@/lib/seo-number-rules";
+import { prettyDate, today } from "@/lib/dates";
+import { MIN_IMPRESSIONS, TRAFFIC_ALERTS, addWindows, windowOf } from "@/lib/seo-number-rules";
 import { num } from "@/lib/format";
-import { SEO_STAGES, stageTools, toolHref, seoNextStep, type SeoStageKey } from "@/lib/seo-workflow";
+import { seoNextStep } from "@/lib/seo-workflow";
+import { phaseStates, type StepState } from "@/lib/seo-sop-steps";
+import { indexedText, pageOneText, phaseLines, releaseLine, weeklyClicks } from "@/lib/seo-overview-rules";
+import { rankTable } from "@/lib/rank-tracker";
+import { pagePath } from "@/lib/seo-queue-rules";
+import { TrendChart } from "@/components/charts";
+import { Badge } from "@/components/ui";
 import { scanLogs } from "@/lib/scan-log";
 import { scanText } from "@/lib/scan-rules";
 import { ThisWeek } from "@/components/this-week";
 
 const nowMs = () => Date.now();
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000);
-type Tone = "next" | "attention" | "ok" | "idle";
-const TONE_LABEL: Record<Tone, string> = { next: "Do this next", attention: "Needs you", ok: "Up to date", idle: "Nothing yet" };
+const shortDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+const Change = ({ n }: { n: number | null | undefined }) => n === null || n === undefined ? null : <i className={n < 0 ? "trend-bad" : "trend-good"}>{n > 0 ? "+" : ""}{n}%</i>;
+type Tile = { label: string; href: string; value: React.ReactNode; caption: string; words?: boolean };
 
-/** SEO overview: the one thing to do next, the four steps, and the top of the to-do list. */
-/** The numbers at a glance. Not steps: the SEO steps are the four phases in components/seo-sop.tsx. */
-const CARD_TITLE: Record<SeoStageKey, string> = { check: "Clicks from Google", work: "To-do list", approve: "Waiting for approval", results: "Results" };
-
-export async function SeoHome({ clients }: { clients: Client[] }) {
+/**
+ * The SEO overview, in the order it is read: how Google search is going, where the work stands, the top jobs, and what
+ * recent changes did. The menu is the phase bar on top; nothing here repeats it.
+ */
+export async function SeoHome({ clients, states }: { clients: Client[]; /** The steps of the one chosen client. */ states?: StepState[] | null }) {
   const ids = clients.map((c) => c.id);
   if (!ids.length) return null;
   const one = clients.length === 1 ? clients[0] : null;
   const connected = clients.filter((c) => c.gscSiteUrl).map((c) => c.id);
-  const [logs, changes, inbox, queue, days] = await Promise.all([
+  const [logs, inbox, queue, days, index, ranks, releases] = await Promise.all([
     scanLogs(ids),
-    db.select().from(seoChanges).where(and(inArray(seoChanges.clientId, ids), ne(seoChanges.status, "rejected"), gte(seoChanges.createdAt, daysAgo(90)))),
     inboxCounts(ids),
     seoQueue(clients),
-    connected.length ? db.select({ clientId: metricsDaily.clientId, date: metricsDaily.date, clicks: metricsDaily.clicks, impressions: metricsDaily.impressions, positionSum: metricsDaily.positionSum }).from(metricsDaily).where(and(eq(metricsDaily.source, "gsc"), inArray(metricsDaily.clientId, connected), gte(metricsDaily.date, daysAgo(70).toISOString().slice(0, 10)))) : [],
+    connected.length ? db.select({ clientId: metricsDaily.clientId, date: metricsDaily.date, clicks: metricsDaily.clicks, impressions: metricsDaily.impressions, positionSum: metricsDaily.positionSum }).from(metricsDaily).where(and(eq(metricsDaily.source, "gsc"), inArray(metricsDaily.clientId, connected), gte(metricsDaily.date, daysAgo(95).toISOString().slice(0, 10)))) : [],
+    one ? db.select({ state: indexStatus.state }).from(indexStatus).where(and(eq(indexStatus.clientId, one.id), or(eq(indexStatus.inSitemap, true), ne(indexStatus.origin, "sitemap")))) : [],
+    one?.gscSiteUrl ? rankTable(one.id) : [],
+    one ? db.select().from(seoReleases).where(eq(seoReleases.clientId, one.id)).orderBy(desc(seoReleases.changedOn), desc(seoReleases.createdAt)).limit(5) : [],
   ]);
   const now = new Date(nowMs()), scans = new Map(ids.map((id) => [id, scanText(logs.get(id)!, now)])), everScanned = [...scans.values()].some((s) => s.scanned);
   // The last 7 days next to the last 30, both ending on each site's newest day with data, so a fresh drop shows.
   const windows = connected.map((id) => { const mine = days.filter((d) => d.clientId === id), end = mine.reduce((a, d) => (d.date > a ? d.date : a), ""); return { week: end ? windowOf(mine, end, 7) : null, month: end ? windowOf(mine, end, 30) : null }; });
   const week = addWindows(windows.map((w) => w.week)), month = addWindows(windows.map((w) => w.month));
-  const verified = changes.filter((c) => c.status === "verified").length;
-  const results = changeResults(changes);
   const toApprove = inbox.counts.website;
   const items = queue.items, high = items.filter((i) => i.priority === "high").length;
   const queueHref = (clientId: string) => `/seo/queue${one ? "" : `?client=${clientId}`}`;
@@ -55,19 +60,21 @@ export async function SeoHome({ clients }: { clients: Client[] }) {
   const setupHref = one ? `/clients/${one.id}/edit#channels` : "/clients";
   const next = seoNextStep({ searchConsole: connected.length > 0, scanned: everScanned, toApprove, top }, setupHref);
 
-  const card: Record<SeoStageKey, { value: React.ReactNode; caption: string; tone: Tone }> = {
-    check: !connected.length ? { value: "Not connected", caption: "Search Console isn't connected yet, so clicks are unknown.", tone: "attention" }
-      : !days.length ? { value: "Collecting", caption: "Search Console is connected. The first numbers arrive with the next daily sync.", tone: "idle" }
-      : { value: <span className="seo-two">{([["Last 7 days", week], ["Last 30 days", month]] as const).map(([label, w]) => <span key={label}><small>{label}</small>{w ? <b>{num(w.clicks)}{w.change !== null && <i className={w.change < 0 ? "trend-bad" : "trend-good"}>{w.change > 0 ? "+" : ""}{w.change}%</i>}</b> : <b className="is-few">{TOO_LITTLE}</b>}</span>)}</span>,
-        caption: `Clicks, each against the same number of days before${(week ?? month) ? ` · data to ${prettyDate((week ?? month)!.end)}` : ""}${week?.change === null || month?.change === null ? ` · no % when there were under ${MIN_IMPRESSIONS} clicks or missing days before` : ""}`, tone: week?.change != null && week.change < -10 ? "attention" : "ok" },
-    work: !everScanned && !items.length ? { value: "—", caption: "Scan the website to fill your to-do list", tone: "attention" }
-      : { value: String(items.length), caption: `things to do · ${high} high priority${queue.onTheWay ? ` · ${queue.onTheWay} already on the way` : ""}${one ? ` · website ${scans.get(one.id)!.text.toLowerCase()}` : ""}`, tone: high ? "attention" : items.length ? "idle" : "ok" },
-    approve: { value: String(toApprove), caption: toApprove === 1 ? "website change waiting for you" : "website changes waiting for you", tone: toApprove ? "attention" : "ok" },
-    results: results.pages
-      ? { value: `${results.improved} up · ${results.worse} down`, caption: `of ${results.pages} measured page${results.pages === 1 ? "" : "s"}, compared with the rest of the site${results.compared ? ` (${results.clicks >= 0 ? "+" : ""}${results.clicks} clicks beyond the site’s own trend)` : ""} · ${verified} verified live in 90 days`, tone: "ok" }
-      : { value: String(verified), caption: "changes verified live in 90 days · clicks are measured 28 days after a fix goes live", tone: verified ? "ok" : "idle" },
-  };
-  const nextIndex = SEO_STAGES.findIndex((s) => s.key === next.stage);
+  // What a tile says when there are no numbers: not connected and nothing in yet are two different things.
+  const none = !connected.length ? { value: "Not connected", caption: "Connect Search Console to see this", words: true } : !days.length ? { value: "Collecting", caption: "The first numbers arrive with the next daily sync", words: true } : { value: "Too few days", caption: "Not enough days of data yet", words: true };
+  const since = month ? `last 30 days, to ${prettyDate(month.end)}` : "";
+  const tiles: Tile[] = [
+    { label: "Clicks", href: "/seo/performance", ...(month ? { value: <>{num(month.clicks)}<Change n={month.change} /></>, caption: `${since}${week ? ` · last 7 days ${num(week.clicks)}${week.change === null ? "" : ` (${week.change > 0 ? "+" : ""}${week.change}%)`}` : ""}` } : week ? { value: <>{num(week.clicks)}<Change n={week.change} /></>, caption: `last 7 days, to ${prettyDate(week.end)}` } : none) },
+    { label: "Times shown in Google", href: "/seo/search-data", ...(month ? { value: num(month.impressions), caption: since } : week ? { value: num(week.impressions), caption: `last 7 days, to ${prettyDate(week.end)}` } : none) },
+    ...(one ? [
+      (() => { const t = pageOneText(ranks, !!one.gscSiteUrl); return { label: "Keywords on page one", href: "/seo/rankings", ...t, words: !/^\d/.test(t.value) }; })(),
+      (() => { const t = indexedText(index, !!one.gscSiteUrl); return { label: "Pages in Google", href: "/seo/indexing", ...t, words: !/^\d/.test(t.value) }; })(),
+    ] : [
+      { label: "To do", href: "/seo/queue", value: num(items.length), caption: `${high} high priority` },
+      { label: "Waiting for approval", href: "/inbox?tab=website", value: num(toApprove), caption: toApprove === 1 ? "website change" : "website changes" },
+    ]),
+  ];
+  const weeks = one ? weeklyClicks(days) : null, lines = states ? phaseLines(phaseStates(states)) : [];
   const byClient = one ? [] : clients.map((c) => {
     const mine = items.filter((i) => i.clientId === c.id);
     return { c, n: mine.length, high: mine.filter((i) => i.priority === "high").length, waiting: inbox.websitePerClient.get(c.id) ?? 0, top: mine[0] };
@@ -77,7 +84,7 @@ export async function SeoHome({ clients }: { clients: Client[] }) {
     <div className="mb-6 space-y-5">
       {/* One client: the SEO steps card above says what to do next, so this block is for all clients only. */}
       {!one && <section className="seo-next" aria-labelledby="seo-next-title">
-        <span className="seo-next-step">{CARD_TITLE[SEO_STAGES[nextIndex].key]}</span>
+        <span className="seo-next-step">Do this next</span>
         <div className="min-w-0 flex-1">
           <h2 id="seo-next-title">{next.title}</h2>
           <p>{next.text}</p>
@@ -85,33 +92,44 @@ export async function SeoHome({ clients }: { clients: Client[] }) {
         <Link href={next.href} className="btn-primary">{next.action} <ArrowRight size={14} aria-hidden="true" /></Link>
       </section>}
 
-      <ol className="seo-stage-grid" aria-label="Search at a glance">
-        {SEO_STAGES.map((s) => {
-          const c = card[s.key], tone: Tone = !one && s.key === next.stage ? "next" : c.tone;
-          const links = stageTools(s, one?.websiteType, Boolean(one)).filter((tool) => !tool.tool);
-          return <li key={s.key} className={`seo-stage is-${tone}`}>
-            <div className="seo-stage-head"><h3>{CARD_TITLE[s.key]}</h3><span className="seo-stage-tone">{TONE_LABEL[tone]}</span></div>
-            <p className="seo-stage-text">{s.text}</p>
-            <div className="seo-stage-value">{c.value}</div>
-            <p className="seo-stage-caption">{c.caption}</p>
-            <ul className="seo-stage-tools">
-              {links.map((tool) => <li key={tool.slug}><Link href={toolHref(tool)}>{tool.label} <ArrowRight size={12} aria-hidden="true" /></Link></li>)}
-              {s.key === "results" && <li><Link href="/seo/reports">{SEO_PAGE.reports} <ArrowRight size={12} aria-hidden="true" /></Link></li>}
-            </ul>
-          </li>;
-        })}
-      </ol>
+      <section className="seo-top" aria-labelledby="seo-google-title">
+        <div className="seo-top-head"><h2 id="seo-google-title">{one ? "How Google search is going" : "At a glance"}</h2>{month && <span className="text-xs text-slate-500">% compares with the 30 days before{month.change === null ? `; not shown under ${MIN_IMPRESSIONS} clicks or with missing days` : ""}</span>}</div>
+        <ul className="seo-tiles">{tiles.map((t) => <li key={t.label}><Link href={t.href}><span>{t.label}</span><b className={t.words ? "is-words" : undefined}>{t.value}</b><small>{t.caption}</small></Link></li>)}</ul>
+        {one && connected.length > 0 && (weeks ? <figure className="seo-trend"><figcaption>Clicks per week</figcaption><TrendChart height={180} data={weeks.map((w) => ({ date: shortDay(w.end), clicks: w.clicks }))} series={[{ key: "clicks", label: "Clicks in the 7 days to this date", color: "#2563eb" }]} /></figure> : <p className="mt-3 text-sm text-slate-500">The weekly trend appears after three weeks of Search Console data.</p>)}
+      </section>
 
+      <div className={one ? "seo-pair" : undefined}>
+        {lines.length > 0 && <section className="seo-top" aria-labelledby="seo-work-title">
+          <div className="seo-top-head"><h2 id="seo-work-title">Where the work stands</h2><Link href="/seo/steps" className="link text-sm">All steps →</Link></div>
+          <ul className="seo-phases">{lines.map((l) => <li key={l.key}>
+            <div><strong>{l.title}</strong><Badge tone={l.tone}>{l.label}</Badge></div>
+            <span className="seo-phase-bar" aria-hidden="true"><i style={{ width: `${l.percent ?? 0}%` }} /></span>
+            <p>{l.text}</p>
+          </li>)}</ul>
+        </section>}
 
-      {items.length > 0 && <section className="seo-top" aria-labelledby="seo-top-title">
-        <div className="seo-top-head"><h2 id="seo-top-title">Top of your to-do list</h2><Link href="/seo/queue" className="link text-sm">See all {items.length} →</Link></div>
-        <ol>{items.slice(0, 5).map((i, n) => <li key={`${i.clientId}:${i.key}`}>
-          <Link href={queueHref(i.clientId)} className={`seo-top-row is-${i.priority}`}>
-            <span className="queue-rank" aria-hidden="true">{n + 1}</span>
-            <span className="min-w-0 flex-1"><span className="seo-top-title">{i.title}</span><span className="seo-top-meta">{KIND_LABEL[i.kind]}{one ? "" : ` · ${i.clientName}`}</span></span>
-            <span className="queue-gain">{gainText(i)}</span>
-          </Link>
-        </li>)}</ol>
+        {(one || items.length > 0) && <section className="seo-top" aria-labelledby="seo-top-title">
+          <div className="seo-top-head"><h2 id="seo-top-title">Top jobs</h2>{items.length > 0 && <Link href="/seo/queue" className="link text-sm">See all {items.length} →</Link>}</div>
+          {one && <p className="seo-top-note">{high} high priority · {toApprove ? <Link href="/inbox?tab=website" className="link">{toApprove} waiting for your approval</Link> : "nothing waiting for your approval"} · website {scans.get(one.id)!.text.toLowerCase()}</p>}
+          {!items.length ? <p className="text-sm text-slate-500">{everScanned ? "Nothing to do right now." : <>Unknown until the website is scanned. <Link href="/seo/technical" className="link">Scan the website</Link></>}</p>
+            : <ol>{items.slice(0, one ? 4 : 5).map((i, n) => <li key={`${i.clientId}:${i.key}`}>
+              <Link href={queueHref(i.clientId)} className={`seo-top-row is-${i.priority}`}>
+                <span className="queue-rank" aria-hidden="true">{n + 1}</span>
+                <span className="min-w-0 flex-1"><span className="seo-top-title">{i.title}</span><span className="seo-top-meta">{KIND_LABEL[i.kind]}{one ? "" : ` · ${i.clientName}`}</span></span>
+                <span className="queue-gain">{gainText(i)}</span>
+              </Link>
+            </li>)}</ol>}
+        </section>}
+      </div>
+
+      {one && <section className="seo-top" aria-labelledby="seo-changes-title">
+        <div className="seo-top-head"><h2 id="seo-changes-title">What recent changes did</h2>{releases.length > 0 && <Link href="/seo/changes" className="link text-sm">All results →</Link>}</div>
+        {!releases.length ? <p className="text-sm text-slate-500">No page changes yet. Each change is compared with the four weeks before it, once four weeks have passed.</p>
+          : <ul className="seo-results">{releases.map((r) => {
+            const result = r.result as { verdict?: string; after?: { clicks?: number } } | null;
+            const l = releaseLine({ url: r.url, changedOn: r.changedOn, freezeUntil: r.freezeUntil, ended: !!r.endedAt, endReason: r.endReason, before: (r.baseline as { clicks?: number } | null)?.clicks ?? null, after: result?.after?.clicks ?? null, verdict: result?.verdict ?? null }, today(), shortDay);
+            return <li key={r.id}><strong>{pagePath(r.url)}</strong><span>changed {shortDay(r.changedOn)}</span><Badge tone={l.tone}>{l.label}</Badge><span className="seo-result-text">{l.text}</span></li>;
+          })}</ul>}
       </section>}
 
       {byClient.length > 0 && <section className="seo-top" aria-labelledby="seo-clients-title">
