@@ -137,7 +137,7 @@ function TargetTag({ level, variant, keyword }: { level: TargetLevel; variant?: 
   return <span className={`ml-1.5 inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-medium ${tone}`} title={variant && keyword ? `Contains the ${main ? "main" : "target"} keyword “${keyword}”` : undefined}>{text}</span>;
 }
 
-function KwTable({ rows, hint, targets }: { rows: { id: number; query: string; clicks: number; impressions: number; ctr: number; position: number; prevPosition: number | null }[]; hint?: string; targets: TargetKeyword[] }) {
+function KwTable({ rows, hint, targets }: { rows: { id: number; query: string; clicks: number; impressions: number; ctr: number; position: number; prevPosition: number | null; rules?: string[]; approvedPage?: string | null }[]; hint?: string; targets: TargetKeyword[] }) {
   if (!rows.length) return <p className="p-5 text-sm text-gray-500">Nothing here yet.</p>;
   return (
     <>
@@ -145,7 +145,7 @@ function KwTable({ rows, hint, targets }: { rows: { id: number; query: string; c
       <Table head={["Query", "Clicks", "Impr.", "CTR", "Pos."]} align={["left", "right", "right", "right", "right"]}>
         {rows.map((k) => (
           <tr key={k.id}>
-            <td className="min-w-[9rem] break-words" title={k.query}>{k.query}{(() => { const t = targetTag(k.query, targets); return t ? <TargetTag level={t.level} variant={t.variant} keyword={t.keyword} /> : null; })()}</td>
+            <td className="min-w-[9rem] break-words" title={k.query}>{k.query}{(() => { const t = targetTag(k.query, targets); return t ? <TargetTag level={t.level} variant={t.variant} keyword={t.keyword} /> : null; })()}{k.approvedPage && <div className="text-xs text-gray-500">Approved page: {path(k.approvedPage)}</div>}{k.rules?.map((r) => <div key={r} className="text-xs text-amber-800">Client rule: {r}</div>)}</td>
             <td className="text-right tabular-nums">{num(k.clicks)}</td>
             <td className="text-right tabular-nums">{num(k.impressions)}</td>
             <td className="text-right tabular-nums">{pct(k.ctr)}</td>
@@ -173,6 +173,7 @@ async function GscDetail({ client, cur, prev, siteClicks, siteImpressions }: { c
   const hidden = hiddenShare({ clicks: siteClicks, impressions: siteImpressions }, opp.keywords);
   return (
     <div className="mt-6 grid gap-6 xl:grid-cols-2">
+            {(opp.rules.note || opp.rules.leftOut > 0) && <p role="note" className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900 xl:col-span-2">{opp.rules.note ?? `${opp.rules.leftOut} near-win ${opp.rules.leftOut === 1 ? "search is" : "searches are"} left out below: excluded in Keyword Review, or ruled out by the client profile.`}</p>}
             <Card title="Quick wins — positions 4–7" padded={false}>
               <KwTable targets={opp.targets} rows={opp.quickWins} hint="Small on-page improvements can push these into the top 3." />
             </Card>

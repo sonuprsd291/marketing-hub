@@ -435,6 +435,13 @@
       "when": 1798018163916,
       "tag": "0061_wealthy_spectrum",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798103756261,
+      "tag": "0062_fair_hemingway",
+      "breakpoints": true
     }
   ]
 }

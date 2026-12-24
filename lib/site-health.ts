@@ -1,8 +1,10 @@
 import "server-only";
-import { and, eq, inArray, lt } from "drizzle-orm";
-import { db, alerts, siteConnections, type Alert, type Client, type SiteConnection } from "./db";
+import { eq, inArray } from "drizzle-orm";
+import { db, siteConnections, type Alert, type Client, type SiteConnection } from "./db";
 import { wordpressFor, shopifyFor } from "./site-connections";
 import { today } from "./dates";
+import { emptyChecked } from "./alert-recheck-rules";
+import { latestAlerts, saveCheck } from "./alert-store";
 import { alertType, cleanError, keyAge, keyAgeAlert, loginAlert, type Provider } from "./site-health-rules";
 
 type Result = { ok: true; data: Record<string, unknown> } | { ok: false; error: string };
@@ -27,20 +29,12 @@ async function probe(conn: SiteConnection): Promise<Result> {
   }
 }
 
-/** Opens a new alert unless the same kind is already open for this client; returns it when created. */
-async function raise(clientId: string, a: { type: string; severity: string; message: string }, repeatDaily: boolean): Promise<Alert | null> {
-  if (!repeatDaily) {
-    const open = await db.select({ id: alerts.id }).from(alerts).where(and(eq(alerts.clientId, clientId), eq(alerts.type, a.type), eq(alerts.resolved, false))).limit(1);
-    if (open.length) return null;
-  }
-  const day = today();
-  const [created] = await db.insert(alerts).values({ ...a, clientId, day }).onConflictDoNothing().returning();
-  // A newer alert of the same kind replaces older open ones, so each problem shows once.
-  if (created) await db.update(alerts).set({ resolved: true }).where(and(eq(alerts.clientId, clientId), eq(alerts.type, a.type), eq(alerts.resolved, false), lt(alerts.day, day)));
-  return created ?? null;
+/** One login check: opens, keeps, closes or reopens its alert (lib/alert-store.ts). `quiet`: email only when it opens, not every day. */
+async function note(clientId: string, type: string, a: { type: string; severity: string; message: string } | null, ok: string, quiet = false): Promise<Alert | null> {
+  const x = emptyChecked(); if (a) x.found.push(a); else x.gone.set(type, ok);
+  const [hit] = await saveCheck(clientId, today(), await latestAlerts(clientId, [type]), x);
+  return hit && (!quiet || hit.fresh) ? hit.alert : null;
 }
-
-const resolve = (clientId: string, type: string) => db.update(alerts).set({ resolved: true }).where(and(eq(alerts.clientId, clientId), eq(alerts.type, type), eq(alerts.resolved, false)));
 
 /**
  * Daily check of every saved website login for these clients (part of the daily job).
@@ -60,18 +54,18 @@ export async function checkSiteConnections(list: Client[]) {
       const at = new Date().toISOString();
       if (r.ok) {
         await db.update(siteConnections).set({ status: "ok", lastError: null, data: { ...conn.data, ...r.data, healthCheckedAt: at } }).where(eq(siteConnections.id, conn.id));
-        await resolve(conn.clientId, alertType("site_login", provider));
+        await note(conn.clientId, alertType("site_login", provider), null, "The saved login works again.");
       } else {
         out.failed.push(`${client} (${provider})`);
         await db.update(siteConnections).set({ status: "error", lastError: r.error, data: { ...conn.data, healthCheckedAt: at } }).where(eq(siteConnections.id, conn.id));
-        const a = await raise(conn.clientId, loginAlert(provider, conn.siteUrl, r.error), true);
+        const a = await note(conn.clientId, alertType("site_login", provider), loginAlert(provider, conn.siteUrl, r.error), "");
         if (a) out.alerts.push({ client, alert: a });
       }
       const age = keyAge(conn.data);
       if (age.due) {
-        const a = await raise(conn.clientId, keyAgeAlert(provider, conn.siteUrl, age.days!), false);
+        const a = await note(conn.clientId, alertType("site_key_age", provider), keyAgeAlert(provider, conn.siteUrl, age.days!), "", true);
         if (a) out.alerts.push({ client, alert: a });
-      } else if (age.days !== null) await resolve(conn.clientId, alertType("site_key_age", provider));
+      } else if (age.days !== null) await note(conn.clientId, alertType("site_key_age", provider), null, "The key was replaced.");
     } catch (e) {
       out.errors.push(`${client}/${provider} check: ${cleanError(e instanceof Error ? e.message : String(e))}`);
     }

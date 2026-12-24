@@ -1,4 +1,6 @@
 import { Select } from "@/components/select";
+import { RuleProblems } from "./rule-problems";
+import type { AdviceHit } from "@/lib/advice-rules";
 import { Fragment } from "react";
 import Link from "@/components/client-link";
 import sanitizeHtml from "sanitize-html";
@@ -42,7 +44,7 @@ function Value({ v, field }: { v: string; field: SeoChange["field"] }) {
 }
 
 /** Draft changes waiting for approval, with an editable new value. */
-export function OnpageApprovals({ rows, names, back }: { rows: SeoChange[]; names: Map<string, string>; back: string }) {
+export function OnpageApprovals({ rows, names, back, problems }: { rows: SeoChange[]; names: Map<string, string>; back: string; problems?: Map<string, AdviceHit[]> }) {
   const byClient = new Map<string, SeoChange[]>();
   for (const r of rows) byClient.set(r.clientId, [...(byClient.get(r.clientId) ?? []), r]);
   return (
@@ -72,6 +74,7 @@ export function OnpageApprovals({ rows, names, back }: { rows: SeoChange[]; name
                 {r.field === "content" && parsePlan(r.after) ? (
                   <form className="mt-3 space-y-3">
                     <input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} />
+                    <RuleProblems hits={problems?.get(r.id)} accept />
                     <BlocksDiff plan={parsePlan(r.after)!} />
                     <div className="flex flex-wrap items-center gap-2">
                       <SubmitButton formAction={approveOnpage} permission="publish_content" className="btn btn-sm btn-primary" pendingText="Updating…" confirm={r.route === "manual" ? undefined : "Change the text of these blocks on the live page? Images, buttons and layout stay as they are, and the old version is kept for rollback."}>{r.route === "manual" ? "Approve as manual task" : "Approve & update text"}</SubmitButton>
@@ -83,6 +86,7 @@ export function OnpageApprovals({ rows, names, back }: { rows: SeoChange[]; name
                 ) : r.field === "content" ? (
                   <form className="mt-3 grid gap-3 md:grid-cols-2">
                     <input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} />
+                    <RuleProblems hits={problems?.get(r.id)} accept />
                     <div className="rounded-lg bg-gray-50 p-3 text-sm"><div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Now on the site</div><div className="max-h-96 overflow-auto whitespace-pre-wrap text-xs text-gray-700">{r.before || "Could not read the live page."}</div></div>
                     <div className="rounded-lg border border-blue-100 bg-blue-50/40 p-3 text-sm"><div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-blue-700">Updated page</div><div className="page-preview max-h-96 overflow-auto" dangerouslySetInnerHTML={{ __html: sanitizeHtml(r.after, { allowedTags: ["p", "h2", "h3", "h4", "ul", "ol", "li", "strong", "em", "blockquote", "a", "br", "table", "thead", "tbody", "tr", "th", "td", "span"], allowedAttributes: { a: ["href"] }, allowedSchemes: ["https"] }) }} /></div>
                     <div className="flex flex-wrap items-center gap-2 md:col-span-2">
@@ -95,6 +99,7 @@ export function OnpageApprovals({ rows, names, back }: { rows: SeoChange[]; name
                 ) : (
                 <form className="mt-3 grid gap-3 md:grid-cols-2">
                   <input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} />
+                    <RuleProblems hits={problems?.get(r.id)} accept />
                   <div className="rounded-lg bg-gray-50 p-3 text-sm"><div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Now on the site</div><Value v={r.before} field={r.field} /></div>
                   <div className="rounded-lg border border-blue-100 bg-blue-50/40 p-3 text-sm">
                     <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-blue-700" htmlFor={`after-${r.id}`}>Change to {r.field !== "schema" && r.field !== "redirect" && r.field !== "noindex" && <span className="font-normal normal-case text-gray-500">({r.after.length}/{FIELDS[r.field].max})</span>}</label>

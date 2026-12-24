@@ -6,6 +6,7 @@ import type {Client} from './db';
 import type {Range} from './dates';
 import {seoForRange} from './range-details';
 import {gscQuery} from './integrations/google';
+import {adviceOf} from './advice';
 import {seoChecks} from './opportunity-rules';
 import {benchmarkCtr} from './ctr-benchmark';
 import {clientPage} from './ctr-rewriter';
@@ -44,7 +45,8 @@ export async function refreshCandidates(c:Client,current:Range,previous:Range,li
  let byPage=new Map<string,RefreshQuery[]>(),best=new Map<string,BetterPage>();
  if(flagged.length){try{
   const rows=await gscQuery(c.gscSiteUrl,{startDate:current.start,endDate:current.end,dimensions:['page','query'],rowLimit:5000});
-  for(const row of rows){const list=byPage.get(row.keys[0])??[];list.push({query:row.keys[1],clicks:row.clicks,impressions:row.impressions,position:row.position,ctr:row.ctr*100});byPage.set(row.keys[0],list);}
+  const advice=await adviceOf(c.id);
+  for(const row of rows){if(advice.keyword(row.keys[1]))continue;const list=byPage.get(row.keys[0])??[];list.push({query:row.keys[1],clicks:row.clicks,impressions:row.impressions,position:row.position,ctr:row.ctr*100});byPage.set(row.keys[0],list);}
   best=bestPages(rows.map(row=>({page:row.keys[0],query:row.keys[1],impressions:row.impressions,position:row.position})));
  }catch{byPage=new Map();}}
  // A page that holds a target keyword (as its ranking page, or by its own searches) counts more (main ×3, tracked ×1.5) and says so.

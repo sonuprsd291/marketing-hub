@@ -1,4 +1,6 @@
 import 'server-only';
+import {adviceOf} from './advice';
+import {plainUrl} from './spam-rules';
 import {targetKeywords} from './target-keywords';
 import {targetLevel,pageLevel} from './target-keywords-math';
 import {proposeChange} from './onpage/changes';
@@ -60,9 +62,10 @@ export async function runCtrAutomation(now=new Date()){
     // Never target a brand search or one with little demand: the title is for what new customers search.
     const terms=clientBrandTerms(client),branded=(q:string)=>terms.length>0&&isBranded(q,terms);
     const targets=await targetKeywords(client.id),level=(q:string)=>targetLevel(q,targets);
-    const target=options.length?pickTarget(options,branded,level):pickTarget(evidence.queries.map(q=>({...q,elsewhere:null})),branded,level);
+    const advice=await adviceOf(client.id),fits=(q:{query:string})=>{if(advice.keyword(q.query))return false;const own=advice.pageFor(q.query);return !own||plainUrl(own)===plainUrl(snap.url);};
+    const target=options.length?pickTarget(options.filter(fits),branded,level):pickTarget(evidence.queries.filter(fits).map(q=>({...q,elsewhere:null})),branded,level);
     if(!target)throw new Error('NO_TARGET_KEYWORD');
-    const keywords=[target,...evidence.queries.slice(0,8).map(q=>q.query).filter(q=>q!==target&&!branded(q))];
+    const keywords=[target,...evidence.queries.slice(0,8).map(q=>q.query).filter(q=>q!==target&&!branded(q)&&!advice.keyword(q))];
     const brief=`Improve this page's search snippet. Use only these facts from the live page. Visible text excerpt: ${snap.text}`;
     const result=await writeCtrVariants(client,{page:snap.url,title:snap.title,description:snap.description,keywords:keywords.join(', '),brief,targetKeyword:target},period!);
     const [idea]=await db.insert(contentIdeas).values({clientId:client.id,type:'ctr_rewrite',title:snap.title,brief,keywords,status:'new',data:{channel:'seo',kind:'ctr_rewrite',page:result.page,currentTitle:snap.title,currentDescription:snap.description,evidence:result.evidence,variants:result.variants,targetKeyword:result.targetKeyword,targetElsewhere:result.targetElsewhere,avoid:result.avoid,automation:true,runDay:day,generatedAt:new Date().toISOString()}}).returning();
@@ -79,7 +82,7 @@ export async function runCtrAutomation(now=new Date()){
     }
     return {generated:1,errors:[] as string[]};
    }catch(e){
-    const known:Record<string,string>={PAGE_UNREADABLE:'The page could not be read. Skipped.',NO_TARGET_KEYWORD:'No non-brand search with at least 20 impressions belongs only to this page, so no safe target keyword was found. Choose one manually in the CTR Rewriter. Skipped.',CTR_KEYWORD_MISSING:'The AI could not work the target keyword into every title. Skipped.'};
+    const known:Record<string,string>={PAGE_UNREADABLE:'The page could not be read. Skipped.',CTR_BREAKS_RULES:'Every title the AI wrote broke this client\'s own rules. Skipped.',NO_TARGET_KEYWORD:'No non-brand search with at least 20 impressions belongs only to this page and fits the client\'s rules, so no safe target keyword was found. Choose one manually in the CTR Rewriter. Skipped.',CTR_KEYWORD_MISSING:'The AI could not work the target keyword into every title. Skipped.'};
     const msg=e instanceof Error&&known[e.message]?known[e.message]:editorialError(e).replace('Topic discovery could not finish.','CTR suggestions could not be created.');
     await db.update(ctrAutoRuns).set({status:'error',error:msg}).where(eq(ctrAutoRuns.id,run.id));
     return {generated:0,errors:[`${client.name}: ${msg}`]};

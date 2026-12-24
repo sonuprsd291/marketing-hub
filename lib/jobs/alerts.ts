@@ -1,7 +1,7 @@
 import { ALERT_RULES, spendStoppedYesterday, MIN_STOP_SPEND_PER_DAY } from "../opportunity-rules";
 import { isEcommerce, reportingFor } from "../client-reporting";
-import { and, eq, lt, sql } from "drizzle-orm";
-import { db, alerts, type Client } from "../db";
+import { sql } from "drizzle-orm";
+import { db, type Client } from "../db";
 import { daysAgo, lagRange, lastNDays } from "../dates";
 import { gscQuery } from "../integrations/google";
 import { organicDrop, shiftDays, weeksEnding, ORGANIC_DROP, type WeekTotals } from "../organic-drop-rules";
@@ -13,8 +13,10 @@ import { gbpReviewFlow } from "../gbp";
 import { totalsFor, derived, type Totals } from "../metrics";
 import { money, pct, safeDiv } from "../format";
 import { siteHealthAlerts } from "../seo-health";
+import { emptyChecked, type AlertRow, type Checked } from "../alert-recheck-rules";
+import { latestAlerts, saveCheck } from "../alert-store";
 
-type NewAlert = { type: string; severity: "info" | "warning" | "critical"; message: string };
+type NewAlert = { type: string; severity: "info" | "warning" | "critical"; message: string; evidence?: { items?: string[]; usual?: number } };
 
 const perDay = (t: Totals, days: number) => {
   const out = { ...t };
@@ -23,14 +25,24 @@ const perDay = (t: Totals, days: number) => {
 };
 
 /** Evaluate yesterday's performance against thresholds and the prior 7-day baseline. */
-export async function evaluateAlerts(c: Client): Promise<NewAlert[]> {
-  const th = c.thresholds ?? {};
-  if (!reportingFor(c).sections.includes("alerts")) return [];
+export const evaluateAlerts = async (c: Client): Promise<NewAlert[]> => (await checkAlerts(c)).found as NewAlert[];
+
+/**
+ * The daily check: what is wrong now, and which open problems are confirmed gone. `read` = the sources whose data was
+ * read without an error today; a problem is never called gone on data that could not be read.
+ */
+export async function checkAlerts(c: Client, rows: Map<string, AlertRow> = new Map(), read: Set<string> = new Set()): Promise<Checked> {
+  const th = c.thresholds ?? {}, res = emptyChecked();
+  if (!reportingFor(c).sections.includes("alerts")) return res;
+  const isOpen = (type: string) => rows.has(type) && !rows.get(type)!.resolved;
+  const gone = (type: string, ok: boolean, why: string) => { if (ok) res.gone.set(type, why); };
+  // What was normal when the alert opened: the running average soon includes the bad days.
+  const usual = (type: string, now: number) => (isOpen(type) ? rows.get(type)!.evidence?.usual : undefined) ?? now;
   const ecommerce = isEcommerce(c);
   const resultLabel = ecommerce ? "purchases" : "leads";
   const y = { start: daysAgo(1), end: daysAgo(1) };
   const base = { start: daysAgo(8), end: daysAgo(2) };
-  const out: NewAlert[] = [];
+  const out = res.found as NewAlert[];
   const m = (v: number) => money(v, c.currency);
 
   let totalSpend = 0;
@@ -48,6 +60,12 @@ export async function evaluateAlerts(c: Client): Promise<NewAlert[]> {
     if (avg.spend >= MIN_STOP_SPEND_PER_DAY && spendStoppedYesterday(avg.spend, yt.spend, y2t.spend)) {
       out.push({ type: "meta_stopped", severity: "critical", message: `Meta Ads stopped spending yesterday (7-day avg ${m(avg.spend)}/day). Check billing, approvals or paused campaigns.` });
     }
+    const metaRead = read.has("meta"), cost = ecommerce ? "Purchase cost" : "Cost per lead";
+    gone("meta_stopped", metaRead && yt.spend > 0, "Meta Ads is spending again.");
+    gone("meta_zero_leads", metaRead && yt.leads > 0, `Meta brought ${resultLabel} again.`);
+    gone("meta_cpl_high", metaRead && (!th.cplMax || (yt.leads > 0 && yd.cpl <= th.cplMax)), th.cplMax ? `${cost} is back under your limit.` : "The cost limit was removed.");
+    gone("meta_cpl_spike", metaRead && yt.leads > 0 && bd.cpl > 0 && yd.cpl <= usual("meta_cpl_spike", bd.cpl) * ALERT_RULES.costRatio, `${cost} is back to normal.`);
+    gone("meta_low_ctr", metaRead && yt.impressions >= ALERT_RULES.minMetaImpressions && yd.ctr >= (th.ctrMin ?? ALERT_RULES.metaCtrMin) * 0.9, "Link CTR is back on target.");
     const zeroLeadLimit = th.zeroLeadSpend ?? ALERT_RULES.zeroResultSpend;
     if (yt.spend >= zeroLeadLimit && yt.leads === 0 && bt.leads > 0) {
       out.push({ type: "meta_zero_leads", severity: "critical", message: `Meta spent ${m(yt.spend)} yesterday with zero ${resultLabel} (usually ${(avg.leads).toFixed(1)}/day).` });
@@ -56,7 +74,7 @@ export async function evaluateAlerts(c: Client): Promise<NewAlert[]> {
       if (th.cplMax && yd.cpl > th.cplMax) {
         out.push({ type: "meta_cpl_high", severity: "critical", message: `Meta ${ecommerce ? "purchase CPA" : "CPL"} was ${m(yd.cpl)} yesterday — above your ${m(th.cplMax)} limit.` });
       } else if (bd.cpl > 0 && yd.cpl > bd.cpl * ALERT_RULES.costRatio && yt.spend >= zeroLeadLimit * ALERT_RULES.costSpikeSpendRatio && y2t.leads > 0 && y2d.cpl > bd.cpl * ALERT_RULES.costRatio) {
-        out.push({ type: "meta_cpl_spike", severity: "warning", message: `Meta ${ecommerce ? "purchase CPA" : "CPL"} jumped to ${m(yd.cpl)} (7-day avg ${m(bd.cpl)}).` });
+        out.push({ type: "meta_cpl_spike", severity: "warning", message: `Meta ${ecommerce ? "purchase CPA" : "CPL"} jumped to ${m(yd.cpl)} (7-day avg ${m(bd.cpl)}).`, evidence: { usual: bd.cpl } });
       }
     }
     const ctrMin = th.ctrMin ?? ALERT_RULES.metaCtrMin;
@@ -75,17 +93,25 @@ export async function evaluateAlerts(c: Client): Promise<NewAlert[]> {
     }
     const cpc = safeDiv(yt.spend, yt.clicks);
     const avgCpc = safeDiv(bt.spend, bt.clicks);
+    const adsRead = read.has("google_ads");
+    gone("gads_stopped", adsRead && yt.spend > 0, "Google Ads is spending again.");
+    gone("gads_cpc_spike", adsRead && yt.clicks >= ALERT_RULES.minGoogleClicks && cpc <= usual("gads_cpc_spike", avgCpc) * ALERT_RULES.costRatio, "Cost per click is back to normal.");
+    gone("gads_cost_spike", adsRead && yt.spend > 0 && yt.spend <= usual("gads_cost_spike", avg.spend) * ALERT_RULES.googleSpendRatio, "Daily spend is back to normal.");
+    gone("gads_zero_conv", adsRead && yt.leads > 0, `Google Ads brought ${ecommerce ? "purchases" : "conversions"} again.`);
     if (yt.clicks >= ALERT_RULES.minGoogleClicks && avgCpc > 0 && cpc > avgCpc * ALERT_RULES.costRatio) {
-      out.push({ type: "gads_cpc_spike", severity: "warning", message: `Google Ads CPC rose to ${m(cpc)} (7-day avg ${m(avgCpc)}). Check auction competition and bids.` });
+      out.push({ type: "gads_cpc_spike", severity: "warning", message: `Google Ads CPC rose to ${m(cpc)} (7-day avg ${m(avgCpc)}). Check auction competition and bids.`, evidence: { usual: avgCpc } });
     }
     if (avg.spend > 0 && yt.spend > avg.spend * ALERT_RULES.googleSpendRatio) {
-      out.push({ type: "gads_cost_spike", severity: "warning", message: `Google Ads spent ${m(yt.spend)} yesterday vs ${m(avg.spend)}/day average.` });
+      out.push({ type: "gads_cost_spike", severity: "warning", message: `Google Ads spent ${m(yt.spend)} yesterday vs ${m(avg.spend)}/day average.`, evidence: { usual: avg.spend } });
     }
     if (yt.spend >= (th.zeroLeadSpend ?? ALERT_RULES.zeroResultSpend) && yt.leads === 0 && bt.leads > 0) {
       out.push({ type: "gads_zero_conv", severity: "critical", message: `Google Ads spent ${m(yt.spend)} yesterday with zero ${ecommerce ? "purchases" : "conversions"}.` });
     }
   }
 
+  const spendRead = !!(c.metaAdAccountId || c.googleAdsCustomerId) && (!c.metaAdAccountId || read.has("meta")) && (!c.googleAdsCustomerId || read.has("google_ads"));
+  gone("budget_overspend", !th.dailySpendMax || (spendRead && totalSpend <= th.dailySpendMax), th.dailySpendMax ? "Spend is back under the daily cap." : "The daily cap was removed.");
+  if (!th.monthlyBudget) for (const t of ["budget_pacing_over", "budget_pacing_under"]) gone(t, true, "The monthly budget was removed.");
   if (th.dailySpendMax && totalSpend > th.dailySpendMax) {
     out.push({ type: "budget_overspend", severity: "warning", message: `Total ad spend yesterday was ${m(totalSpend)} — above the ${m(th.dailySpendMax)} daily cap.` });
   }
@@ -98,6 +124,8 @@ export async function evaluateAlerts(c: Client): Promise<NewAlert[]> {
       const sources = [c.metaAdAccountId && "meta", c.googleAdsCustomerId && "google_ads"].filter(Boolean) as ("meta" | "google_ads")[];
       const mtd = (await totalsFor(c.id, sources, { start: `${yesterday.slice(0, 8)}01`, end: yesterday })).spend;
       const projected = (mtd / elapsed) * monthDays;
+      gone("budget_pacing_over", spendRead && projected <= th.monthlyBudget * 1.1, "Spend is back within the monthly budget.");
+      gone("budget_pacing_under", spendRead && elapsed >= 10 && projected >= th.monthlyBudget * 0.6, "Spend is back on track for the monthly budget.");
       if (projected > th.monthlyBudget * 1.1) {
         out.push({ type: "budget_pacing_over", severity: "warning", message: `Ad spend is on track for ${m(projected)} this month against a ${m(th.monthlyBudget)} budget (${m(mtd)} spent in ${elapsed} days).` });
       } else if (elapsed >= 10 && projected < th.monthlyBudget * 0.6) {
@@ -107,35 +135,40 @@ export async function evaluateAlerts(c: Client): Promise<NewAlert[]> {
   }
 
   if (c.website) {
-    const robots = await robotsAlert(c.website).catch(() => null);
-    if (robots) out.push(robots);
+    const site = await robotsAlert(c.website).catch(() => null);
+    if (site?.alert) out.push(site.alert);
+    if (site) { gone("site_down", site.up, "The website is answering again."); gone("robots_server_error", site.robotsOk, "robots.txt is answering again."); }
   }
   if (c.gscSiteUrl) {
-    const drop = await organicDropAlert(c).catch(() => null);
-    if (drop) out.push({ type: "seo_clicks_drop", severity: drop.severity, message: drop.message });
+    const seen = await organicDropAlert(c).catch(() => null), drop = seen?.drop;
+    if (drop) out.push({ type: "seo_clicks_drop", severity: drop.severity, message: drop.message, evidence: { usual: seen!.usual } });
+    else if (seen) gone("seo_clicks_drop", read.has("gsc") && seen.current > 0 && usual("seo_clicks_drop", seen.usual) > 0 && seen.current >= usual("seo_clicks_drop", seen.usual) * ORGANIC_DROP.retainedRatio, "Organic clicks are back to a usual week.");
   }
-  out.push(...await siteHealthAlerts(c).catch(() => []));
+  out.push(...await siteHealthAlerts(c, { rows, read, res }).catch(() => []));
   if ((await getLink(c.id, "gbp").catch(() => null))?.config.location) {
     const flow = await gbpReviewFlow(c.id).catch(() => null);
     if (flow?.status === "stalled") out.push({ type: "gbp_reviews_stalled", severity: "warning", message: `Google reviews: ${flow.message}` });
+    else gone("gbp_reviews_stalled", !!flow && flow.status !== "none" && read.has("google_business"), "New Google reviews are coming in again.");
   }
-  return out;
+  // A problem seen today is never also gone.
+  for (const f of res.found) res.gone.delete(f.type);
+  return res;
 }
 
 /** robots.txt answering 5xx/429 (or not at all) twice: Google stops crawling the whole site until it recovers. */
-async function robotsAlert(website: string): Promise<NewAlert | null> {
+async function robotsAlert(website: string): Promise<{ alert: NewAlert | null; up: boolean; robotsOk: boolean }> {
   const url = `${new URL(website).origin}/robots.txt`;
   const status = () => safeFetch(url, { headers: { "user-agent": "MarketingHubAudit/1.0 (+technical SEO check)" }, signal: AbortSignal.timeout(10000) }).then((r) => { r.body?.cancel().catch(() => {}); return r.status; }).catch(() => 0);
   const first = await status();
-  if (!robotsOutage(first)) return null;
+  if (!robotsOutage(first)) return { alert: null, up: true, robotsOk: true };
   await new Promise((r) => setTimeout(r, 5000));
   const second = await status();
-  if (!robotsOutage(second)) return null;
+  if (!robotsOutage(second)) return { alert: null, up: true, robotsOk: true };
   // Whole site down is a different problem (and a different fix): only alert when the home page answers.
   const home = await safeFetch(`${new URL(website).origin}/`, { signal: AbortSignal.timeout(15000) }).then((r) => { r.body?.cancel().catch(() => {}); return r.status; }).catch(() => 0);
   const site = new URL(website).host.replace(/^www\./, "");
-  if (!home || home >= 500) return { type: "site_down", severity: "critical", message: `${site} is not answering (${home ? `HTTP ${home}` : "no response"}), and neither is its robots.txt. Google stops crawling while this lasts. Check the hosting.` };
-  return { type: "robots_server_error", severity: "critical", message: `${site}/robots.txt returns ${second ? `HTTP ${second}` : "no response"} (checked twice). While it does, Google stops crawling the whole site. Ask the developer or host to make it return 200 (or 404 if there is none).` };
+  if (!home || home >= 500) return { up: false, robotsOk: false, alert: { type: "site_down", severity: "critical", message: `${site} is not answering (${home ? `HTTP ${home}` : "no response"}), and neither is its robots.txt. Google stops crawling while this lasts. Check the hosting.` } };
+  return { up: true, robotsOk: false, alert: { type: "robots_server_error", severity: "critical", message: `${site}/robots.txt returns ${second ? `HTTP ${second}` : "no response"} (checked twice). While it does, Google stops crawling the whole site. Ask the developer or host to make it return 200 (or 404 if there is none).` } };
 }
 
 /**
@@ -146,8 +179,8 @@ async function organicDropAlert(c: Client) {
   const week = lagRange(lastNDays(7).current);
   const ranges = Array.from({ length: ORGANIC_DROP.baselineWeeks + 1 }, (_, i) => ({ start: shiftDays(week.start, -7 * i), end: shiftDays(week.end, -7 * i) }));
   const [current, ...baseline] = await Promise.all(ranges.map((r) => totalsFor(c.id, "gsc", r)));
-  const first = organicDrop({ week, current, baseline, updates: [] });
-  if (!first) return null;
+  const first = organicDrop({ week, current, baseline, updates: [] }), usual = baseline.reduce((n, w) => n + w.clicks, 0) / baseline.length;
+  if (!first) return { drop: null, current: current.clicks, usual };
   let yearAgo: { current: WeekTotals; baseline: WeekTotals[] } | null = null;
   try {
     const end = shiftDays(week.end, -364), start = shiftDays(end, -(7 * (ORGANIC_DROP.baselineWeeks + 1) - 1));
@@ -155,22 +188,14 @@ async function organicDropAlert(c: Client) {
     const [cur, ...base] = weeksEnding(rows, end, ORGANIC_DROP.baselineWeeks + 1);
     yearAgo = { current: cur, baseline: base };
   } catch { yearAgo = null; }
-  return organicDrop({ week, current, baseline, yearAgo, updates: await searchUpdates() });
+  return { drop: organicDrop({ week, current, baseline, yearAgo, updates: await searchUpdates(), today: daysAgo(0) }), current: current.clicks, usual };
 }
 
-/** Store new alerts (deduplicated per client/type/day). Returns only newly created ones. */
-export async function runAlerts(c: Client) {
+/** Tests a client's alerts: opens new ones, closes those confirmed gone, reopens those that came back. `read` = sources synced without an error. Returns the ones to email. */
+export async function runAlerts(c: Client, read: Set<string> = new Set()) {
   // Older open alerts already repeated by a newer one of the same kind (from before alerts replaced each other).
-  await db.execute(sql`update alerts a set resolved = true where a.client_id = ${c.id} and a.resolved = false and exists (select 1 from alerts b where b.client_id = a.client_id and b.type = a.type and b.resolved = false and b.day > a.day)`);
-  const found = await evaluateAlerts(c);
-  if (!found.length) return [];
-  const day = daysAgo(1);
-  const created = await db
-    .insert(alerts)
-    .values(found.map((a) => ({ ...a, clientId: c.id, day })))
-    .onConflictDoNothing()
-    .returning();
-  // A new alert replaces older open ones of the same kind for this client, so the list shows each problem once.
-  for (const a of created) await db.update(alerts).set({ resolved: true }).where(and(eq(alerts.clientId, c.id), eq(alerts.type, a.type), eq(alerts.resolved, false), lt(alerts.day, a.day)));
-  return created;
+  await db.execute(sql`update alerts a set resolved = true, closed_how = 'replaced', closed_at = now() where a.client_id = ${c.id} and a.resolved = false and exists (select 1 from alerts b where b.client_id = a.client_id and b.type = a.type and b.resolved = false and b.day > a.day)`);
+  // Website logins are tested on their own (lib/site-health.ts).
+  const rows = await latestAlerts(c.id); for (const t of rows.keys()) if (t.startsWith("site_login:") || t.startsWith("site_key_age:")) rows.delete(t);
+  return (await saveCheck(c.id, daysAgo(1), rows, await checkAlerts(c, rows, read))).map((x) => x.alert);
 }

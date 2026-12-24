@@ -13,6 +13,7 @@ import {sendArticle} from './site-connections';
 import {ARTICLE_MIN_CHARS,CONTENT_STANDARD,articleDraft,articleOutput,articleQuality,unfilledMarkers,automationDue,internalUrls,localDay,monday,restrictLinks,shiftDay,scheduledInstant,editorialError} from './editorial-policy';
 import {runCtrAutomation} from './ctr-automation';
 import {gscQuery} from './integrations/google';
+import {allowedIdeas,articleProblems} from './advice';
 import {findCoverage,coveredQueries,type PageQuery} from './cannibalization';
 import {z} from 'zod';
 import {getSetting} from './settings';
@@ -49,7 +50,8 @@ export async function discoverEditorial(c:Client,weekStart:string,focus:string,c
  const ask=Math.min(6,count+3);
  const result=topicsSchema.parse(await aiJson('You are an SEO editorial strategist. Return JSON {topics:[{title,keywords:[\"keyword\"],brief,reason,query?}]}. Return exactly the requested count, best first; each brief and reason is 1–2 concise sentences. Propose original useful article topics matching the business goals and audience. Use actual supplied Search Console queries when relevant; query must exactly match a supplied query or be omitted. keywords[0] is the one search the article is for. Explain the evidence and business fit. Do not invent search volumes, competitor research or business claims. Use publishedTitles as context, not as a ban on related subjects. Suggest useful new angles for specific audiences, questions, use cases or buying stages. Avoid exact title repeats. Do NOT propose a topic whose main search is in alreadyRanking (an existing page already ranks on the first two pages; a new article would compete with it, so that page should be improved instead). Prefer gaps: real questions and subjects with no ranking page. Shared subject matter is welcome when the article answers a different search. When Search Console is missing, clearly state business-context suggestion in reason. Never claim keyword research was performed beyond supplied data.',JSON.stringify({business:brandContext(c),businessType:c.businessType,focus,weekStart,count:ask,existing:existing.slice(-60),publishedTitles:inventory.articles.slice(0,80).map(a=>a.title),alreadyRanking:coveredQueries(pageQueries),targetKeywords:evidence.targets.length?{main:evidence.targets.filter(t=>t.main).map(t=>({keyword:t.keyword,rankingPage:t.page})),other:evidence.targets.filter(t=>!t.main).slice(0,20).map(t=>({keyword:t.keyword,rankingPage:t.page})),rule:'These are the client\'s chosen target keywords; main ones matter most. Prefer topics that win them. When a target already has a rankingPage, do not propose an article for that same keyword: propose a supporting article on a related question that will link to that page.'}:undefined,search:{period:evidence.period,notice:evidence.notice,queries:evidence.queries.slice(0,20).map(q=>({query:q.query,clicks:q.clicks,impressions:q.impressions,position:Math.round(q.position*10)/10}))}}),1800,{timeoutMs:180000,jsonSchema:z.toJSONSchema(topicsSchema)}));
  // Hard check after the AI: a topic whose main search already has a ranking page is skipped (improve that page instead).
- const checked=result.topics.map(topic=>({topic,coverage:findCoverage([topic.query??'',topic.keywords[0]??''].filter(Boolean),pageQueries,undefined,undefined,evidence.targets)}));
+ const allowed=await allowedIdeas(c.id,result.topics.map(t=>({...t,type:'blog'})));
+ const checked=allowed.map(topic=>({topic,coverage:findCoverage([topic.query??'',topic.keywords[0]??''].filter(Boolean),pageQueries,undefined,undefined,evidence.targets)}));
  const fresh=checked.filter(t=>!t.coverage).slice(0,count);
  const skipped:SkippedTopic[]=checked.filter(t=>t.coverage).map(t=>({title:t.topic.title,page:t.coverage!.page,query:t.coverage!.query,position:t.coverage!.position}));
  if(!fresh.length)return Object.assign([] as EditorialEntry[],{skipped});
@@ -114,6 +116,9 @@ export async function deliverEditorial(entry:EditorialEntry){
  assertArticleClear(review);
  const markers=unfilledMarkers(entry.article);
  if(markers.length){await db.update(editorialEntries).set({status:'needs_review',error:`${markers.length} fact${markers.length===1?'':'s'} still need checking (${markers.slice(0,3).join(' ')}). Fill or remove them in the article, then deliver again.`,updatedAt:new Date()}).where(and(eq(editorialEntries.id,entry.id),eq(editorialEntries.clientId,entry.clientId)));return false;}
+ // The schedule sends this without anyone looking, so a rule the article breaks today stops it.
+ const broken=(await articleProblems([entry])).get(entry.id);
+ if(broken){await db.update(editorialEntries).set({status:'review',error:`Not sent: this breaks the client's rules. ${broken.slice(0,2).map(h=>h.text).join(' ')} Change the article, or approve it anyway from To approve.`,updatedAt:new Date()}).where(and(eq(editorialEntries.id,entry.id),eq(editorialEntries.clientId,entry.clientId)));return false;}
  const [claimed]=await db.update(editorialEntries).set({status:'delivering',updatedAt:new Date()}).where(and(eq(editorialEntries.id,entry.id),eq(editorialEntries.clientId,entry.clientId),eq(editorialEntries.status,'scheduled'))).returning();
  if(!claimed)return false;
  try{

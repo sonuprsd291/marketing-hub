@@ -1,5 +1,8 @@
 import "server-only";
+import { adviceOf, changeProblems, ideaProblems } from "./advice";
+import { NO_RULES } from "./advice-rules";
 import { and, desc, eq, gte, inArray, lte, sql, asc } from "drizzle-orm";
+import { checkLine } from "./alert-recheck-rules";
 import { db, indexStatus, sitemapFiles, clients, siteConnections, metricsDaily, keywordStats, pageStats, campaignStats, alerts, seoChanges, adChanges, socialPosts, contentIdeas, rankKeywords, rankHistory, socialMedia, type Client } from "./db";
 import { servicesOf } from "./client-services";
 import { countryCode, deviceCode } from "./gsc-store-math";
@@ -126,6 +129,10 @@ export async function seo(c: Client, a: StoreArgs & { limit?: number; offset?: n
   const limit = Math.min(Math.max(a.limit ?? 25, 1), 1000), offset = Math.max(0, a.offset ?? 0);
   const { storeStatus, exploreGsc } = await import("./gsc-store");
   const st = c.gscSiteUrl ? await storeStatus(c.id) : null;
+  // Easy wins never include a search this client excluded or its profile rules out; each one carries the rules that concern it.
+  const advice = await adviceOf(c.id), fits = (x: { query: string }) => !advice.keyword(x.query);
+  const ruled = <T extends { query: string }>(x: T) => { const rules = advice.remind(x.query), approvedPage = advice.pageFor(x.query); return { ...x, ...(approvedPage ? { approvedPage } : {}), ...(rules.length ? { clientRules: rules } : {}) }; };
+  const clientRules = advice.known.profile || advice.known.keywords ? "nearPageOne and lowCtr leave out searches this client excluded or its profile rules out." : NO_RULES;
   if (st?.days) {
     const r = await storeRange(c, a), f = storeFilters(a);
     const base = { start: r.start, end: r.end, ...f, compare: true };
@@ -138,9 +145,10 @@ export async function seo(c: Client, a: StoreArgs & { limit?: number; offset?: n
     return {
       client: c.name, window: `Search Console ${r.start} to ${r.end} vs the ${r.days} days before${f.country ? `, country ${f.country.toUpperCase()}` : ""}${f.device ? `, ${f.device.toLowerCase()}` : ""}`,
       totals: { searches: qs.total, pages: ps.total }, coverage: qs.coverage, storeNote: storeNote(r.store),
+      clientRules,
       topQueries: byClicks.slice(offset, offset + limit), nextOffset: offset + limit < byClicks.length ? offset + limit : null,
-      nearPageOne: q.filter((x) => x.position >= 8 && x.position <= 20 && x.impressions >= 30).sort((x, y) => y.impressions - x.impressions).slice(0, Math.max(15, limit)),
-      lowCtr: q.filter((x) => x.position <= 10 && x.impressions >= 100 && x.ctrPct < 2).sort((x, y) => y.impressions - x.impressions).slice(0, Math.max(10, limit)),
+      nearPageOne: q.filter((x) => x.position >= 8 && x.position <= 20 && x.impressions >= 30 && fits(x)).sort((x, y) => y.impressions - x.impressions).slice(0, Math.max(15, limit)).map(ruled),
+      lowCtr: q.filter((x) => x.position <= 10 && x.impressions >= 100 && x.ctrPct < 2 && fits(x)).sort((x, y) => y.impressions - x.impressions).slice(0, Math.max(10, limit)),
       gaining: q.filter((x) => x.clicks >= 5 && x.clicks >= 1.5 * Math.max(1, x.prevClicks)).sort((x, y) => (y.clicks - y.prevClicks) - (x.clicks - x.prevClicks)).slice(0, Math.max(10, limit)),
       losing: q.filter((x) => x.prevClicks >= 10 && x.clicks <= 0.6 * x.prevClicks).sort((x, y) => (y.prevClicks - y.clicks) - (x.prevClicks - x.clicks)).slice(0, Math.max(10, limit)),
       topPages: ps.rows.map((x) => ({ page: x.page, clicks: x.clicks, prevClicks: x.previous?.clicks ?? 0, impressions: x.impressions, ctrPct: x.ctr, position: x.position })),
@@ -155,9 +163,10 @@ export async function seo(c: Client, a: StoreArgs & { limit?: number; offset?: n
   const qq = (x: (typeof q)[number]) => ({ query: x.query, clicks: x.clicks, prevClicks: x.prevClicks, impressions: x.impressions, ctrPct: r2(x.ctr), position: r2(x.position), prevPosition: x.prevPosition != null ? r2(x.prevPosition) : null });
   return {
     client: c.name, window: "Search Console, last 28 days vs the 28 before",
+    clientRules,
     topQueries: q.slice(0, limit).map(qq),
-    nearPageOne: q.filter((x) => x.position >= 8 && x.position <= 20 && x.impressions >= 30).sort((a, b) => b.impressions - a.impressions).slice(0, 15).map(qq),
-    lowCtr: q.filter((x) => x.position <= 10 && x.impressions >= 100 && x.ctr < 2).sort((a, b) => b.impressions - a.impressions).slice(0, 10).map(qq),
+    nearPageOne: q.filter((x) => x.position >= 8 && x.position <= 20 && x.impressions >= 30 && fits(x)).sort((a, b) => b.impressions - a.impressions).slice(0, 15).map((x) => ruled(qq(x))),
+    lowCtr: q.filter((x) => x.position <= 10 && x.impressions >= 100 && x.ctr < 2 && fits(x)).sort((a, b) => b.impressions - a.impressions).slice(0, 10).map(qq),
     gaining: q.filter((x) => x.clicks >= 5 && x.clicks >= 1.5 * Math.max(1, x.prevClicks)).sort((a, b) => (b.clicks - b.prevClicks) - (a.clicks - a.prevClicks)).slice(0, 10).map(qq),
     losing: q.filter((x) => x.prevClicks >= 10 && x.clicks <= 0.6 * x.prevClicks).sort((a, b) => (b.prevClicks - b.clicks) - (a.prevClicks - a.clicks)).slice(0, 10).map(qq),
     topPages: p.slice(0, limit).map((x) => ({ page: x.page, clicks: x.clicks, prevClicks: x.prevClicks, impressions: x.impressions, ctrPct: r2(x.ctr), position: r2(x.position) })),
@@ -309,9 +318,10 @@ export async function socialResults(c: Client) {
 export async function ideas(c: Client | null, kind?: "social" | "seo" | "paid") {
   const rows = await db.select().from(contentIdeas).where(and(c ? eq(contentIdeas.clientId, c.id) : undefined, inArray(contentIdeas.status, ["new", "approved"]))).orderBy(desc(contentIdeas.createdAt)).limit(150);
   const channelOf = (r: (typeof rows)[number]) => (r.type === "social_idea" ? "social" : r.type === "ad_copy" ? "paid" : String((r.data as Record<string, unknown>)?.channel ?? "seo"));
-  return rows.filter((r) => !kind || channelOf(r) === kind).slice(0, 60).map((r) => {
+  const shown = rows.filter((r) => !kind || channelOf(r) === kind).slice(0, 60), broken = await ideaProblems(shown.filter((r) => channelOf(r) !== "social"));
+  return shown.map((r) => {
     const d = (r.data ?? {}) as Record<string, unknown>;
-    return { id: r.id, channel: channelOf(r), type: r.type, title: r.title, status: r.status, score: d.score ?? null, format: d.format ?? null, hook: d.hook ?? null, why: d.why ?? null, suggestedDate: d.date ?? null, brief: (r.brief ?? "").slice(0, 600), createdAt: r.createdAt };
+    return { ...(broken.has(r.id) ? { breaksClientRules: broken.get(r.id)!.map((h) => h.text) } : {}), id: r.id, channel: channelOf(r), type: r.type, title: r.title, status: r.status, score: d.score ?? null, format: d.format ?? null, hook: d.hook ?? null, why: d.why ?? null, suggestedDate: d.date ?? null, brief: (r.brief ?? "").slice(0, 600), createdAt: r.createdAt };
   });
 }
 
@@ -324,8 +334,9 @@ export async function approvals(c: Client | null) {
     db.select().from(socialPosts).where(and(scope(socialPosts.clientId), eq(socialPosts.status, "draft"))).orderBy(desc(socialPosts.createdAt)).limit(50),
   ]);
   const names = new Map((await db.select({ id: clients.id, name: clients.name }).from(clients)).map((x) => [x.id, x.name]));
+  const broken = await changeProblems(web.filter((x) => !x.applied.rulesAccepted));
   return {
-    websiteChanges: web.map((x) => ({ id: x.id, client: names.get(x.clientId), url: x.url, field: x.field, before: String(x.before ?? "").slice(0, 300), after: String(x.after ?? "").slice(0, 300), reason: x.reason, status: x.status === "approved" ? "approved, waiting to go live" : "to approve", createdAt: x.createdAt })),
+    websiteChanges: web.map((x) => ({ ...(broken.has(x.id) ? { breaksClientRules: broken.get(x.id)!.map((h) => h.text) } : {}), id: x.id, client: names.get(x.clientId), url: x.url, field: x.field, before: String(x.before ?? "").slice(0, 300), after: String(x.after ?? "").slice(0, 300), reason: x.reason, status: x.status === "approved" ? "approved, waiting to go live" : "to approve", createdAt: x.createdAt })),
     adAccountChanges: ads.map((x) => ({ id: x.id, client: names.get(x.clientId), platform: x.platform, action: x.action, title: x.title, reason: x.reason, status: x.status, error: x.error, createdAt: x.createdAt })),
     socialPosts: posts.map((x) => ({ id: x.id, client: names.get(x.clientId), platforms: x.platforms, plannedFor: x.scheduledAt, text: x.content.slice(0, 500), createdAt: x.createdAt })),
     note: "Approve these in the Hub (Inbox), or with the approve tools if this connection has write access.",
@@ -335,7 +346,7 @@ export async function approvals(c: Client | null) {
 export async function openAlerts(c: Client | null) {
   const rows = await db.select().from(alerts).where(and(c ? eq(alerts.clientId, c.id) : undefined, eq(alerts.resolved, false))).orderBy(desc(alerts.createdAt)).limit(100);
   const names = new Map((await db.select({ id: clients.id, name: clients.name }).from(clients)).map((x) => [x.id, x.name]));
-  return rows.map((a) => ({ client: names.get(a.clientId) ?? a.clientId, type: a.type, severity: a.severity, message: a.message, reason: a.note, day: a.day, createdAt: a.createdAt }));
+  return rows.map((a) => ({ client: names.get(a.clientId) ?? a.clientId, type: a.type, severity: a.severity, message: a.message, reason: a.note, day: a.day, lastSeen: a.lastDay ?? a.day, lastCheck: checkLine(a, (d) => d.toISOString().slice(0, 10)), createdAt: a.createdAt }));
 }
 
 /** What was changed recently: website (SEO) and ad-account changes, including undone ones. */

@@ -1,4 +1,5 @@
 "use server";
+import { articleProblems, ideaProblems } from "@/lib/advice";
 import { recordFeedback } from "@/lib/ai-learning";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -41,6 +42,11 @@ export async function approveDraft(fd: FormData) {
     const idea = await db.query.contentIdeas.findFirst({ where: eq(contentIdeas.id, id) });
     if (!idea || idea.status !== "new") throw new Error("This draft is no longer waiting for approval.");
     const kind = approvalKind(idea);
+    // Titles and page updates are checked when they become website changes; these go straight out.
+    if ((kind === "article" || kind === "gmb") && fd.get("acceptRules") !== "1") {
+      const broken = (await ideaProblems([idea])).get(idea.id);
+      if (broken) throw new Error(`Not approved: this breaks the client's rules. ${broken[0].text} Change it in the tool, or tick “Approve anyway”.`);
+    }
     if (kind === "refresh") {
       await proposeRefresh(idea.id);
       done({ ok: "The refreshed page is now in On-page changes above, with before and after. Approve it there to update the live page." });
@@ -127,6 +133,8 @@ export async function approveArticle(fd: FormData) {
     const id = z.uuid().parse(field(fd, "id")), publish = field(fd, "publish") === "1";
     const entry = await db.query.editorialEntries.findFirst({ where: eq(editorialEntries.id, id) });
     if (!entry || entry.status !== "review" || !entry.article.trim()) throw new Error("This article is no longer waiting for approval.");
+    const broken = fd.get("acceptRules") === "1" ? null : (await articleProblems([entry])).get(entry.id);
+    if (broken) throw new Error(`Not sent: this breaks the client's rules. ${broken[0].text} Change the article, or tick “Approve anyway”.`);
     const conns = (await getConnections(entry.clientId)).filter((c) => c.provider === "wordpress" || c.provider === "shopify");
     const conn = conns.find((c) => c.provider === entry.provider) ?? conns.find((c) => c.provider === "wordpress") ?? conns[0];
     if (!conn) throw new Error("Connect this client's WordPress or Shopify site first (Clients > Edit).");

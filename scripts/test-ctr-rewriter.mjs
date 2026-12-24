@@ -1,7 +1,8 @@
+import {adviceStub} from './fixtures/advice-stub.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';import ts from 'typescript';import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const helpers=require('../lib/ctr-helpers.ts');
-const load=(file,mocks={})=>{mocks={'./ctr-helpers':helpers,'@/lib/ctr-helpers':helpers,...mocks};const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:id=>id in mocks?mocks[id]:require(id),URL,URLSearchParams,Date,FormData});return exports;};
+const load=(file,mocks={})=>{mocks={...adviceStub(),...mocks};mocks={'./ctr-helpers':helpers,'@/lib/ctr-helpers':helpers,...mocks};const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:id=>id in mocks?mocks[id]:require(id),URL,URLSearchParams,Date,FormData});return exports;};
 const client={id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',website:'https://brand.example',gscSiteUrl:'sc-domain:brand.example',name:'Brand'};
 const variants=Array.from({length:3},(_,i)=>({title:`Useful page title option ${i+1}`,description:'A useful and factual description of this page for the intended audience, based on the supplied information.',angle:'Intent match',reason:'Matches the supplied page query without inventing claims.'}));
 const keywordVariants=variants.map((v,i)=>({...v,title:`Page keyword guide ${i+1}`,description:v.description+' Page keyword.'}));

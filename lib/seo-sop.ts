@@ -16,6 +16,8 @@ import {
   type Client, type SeoKeyword, type SeoService, type SeoHiddenQuery,
 } from "./db";
 import { safeFetch } from "./safe-fetch";
+import { findSpam } from "./spam-check";
+import { isSpamResult, type SpamResult } from "./spam-rules";
 import { aiJson, brandContext } from "./ai";
 import { aiReady } from "./keyword-research";
 import { learnedContext } from "./ai-learning";
@@ -497,7 +499,9 @@ export async function sopFacts(c: Client, w: Workbook): Promise<SopFacts> {
     duplicatePrimaries: cannibalisation(pages.map((p) => ({ id: p.id, url: p.url, primary: p.primaryKeyword, intent: p.intent as SopIntent, cluster: p.cluster }))).length,
     gaps: pages.filter((p) => !p.url).length, pages: pages.length,
     pagesTracked: pages.filter((p) => ks.some((k) => k.pageId === p.id && trackedSet.has(k.keyword))).length,
-    spamPages: typeof a.health?.spam === "number" ? a.health.spam as number : null, hiddenLinks: typeof a.health?.hiddenLinks === "number" ? a.health.hiddenLinks as number : null,
+    // Nothing looked at is "not checked", never "none found".
+    spamPages: isSpamResult(a.health?.spam) && a.health.spam.pages ? a.health.spam.live.length + a.health.spam.cleanWords.length : null, spamToCheck: isSpamResult(a.health?.spam) ? a.health.spam.check.length : 0,
+    hiddenLinks: typeof a.health?.hiddenLinks === "number" && a.health.pagesRead ? a.health.hiddenLinks as number : null,
     briefs: pages.filter((p) => (p.brief as { writtenAt?: string }).writtenAt).length, pagesRead: audits.length,
     proposed: changes.length,
     querySourcesPerPage: perPage.map((qs) => new Set(qs.map((q) => q.source)).size).filter((_, i) => pages[i].status !== "todo" || perPage[i].length),
@@ -787,18 +791,12 @@ export async function aiHistory(clientId: string) {
 }
 
 // ─── Site health (before step 4) ────────────────────────
-const SPAM = /\b(casino|slot|slots|betting|bet365|poker|viagra|cialis|pharma|porn|xxx|escort|loan app|replica|crypto bonus|togel|judi)\b|[\u3040-\u30ff\u4e00-\u9fff]/i;
-/** Spam in Search Console and the sitemap (hack leftovers), plus hidden links found on mapped pages. */
-export async function healthCheck(c: Client) {
-  const [q, urls, pages] = await Promise.all([
-    db.select({ query: gscFacts.query, page: gscFacts.page }).from(gscFacts).where(and(eq(gscFacts.clientId, c.id), gte(gscFacts.date, daysAgo(90)))).limit(50000),
-    db.select({ url: indexStatus.url }).from(indexStatus).where(eq(indexStatus.clientId, c.id)),
-    db.select().from(seoPages).where(eq(seoPages.clientId, c.id)),
-  ]);
-  const spamUrls = [...new Set([...q.filter((r) => SPAM.test(r.query) || SPAM.test(decodeURIComponent(r.page))).map((r) => r.page), ...urls.filter((u) => SPAM.test(decodeURIComponent(u.url))).map((u) => u.url)].filter(Boolean))].slice(0, 100);
-  const spamQueries = [...new Set(q.filter((r) => SPAM.test(r.query)).map((r) => r.query))].slice(0, 30);
-  const hidden = pages.filter((p) => ((p.audit as PageAudit).hiddenLinks ?? 0) > 0).map((p) => p.url!);
-  const result = { at: now().toISOString(), spam: spamUrls.length, spamUrls, spamQueries, hiddenLinks: hidden.length, hiddenPages: hidden, pagesRead: pages.filter((p) => (p.audit as PageAudit).readAt).length };
+export type HealthResult = { at: string; spam: SpamResult; hiddenLinks: number; hiddenPages: string[]; pagesRead: number };
+/** Spam pages (one judgement for the alert, the screen and the connector), plus hidden links found on mapped pages. Saves the result. */
+export async function healthCheck(c: Client): Promise<HealthResult> {
+  const [spam, pages] = await Promise.all([findSpam(c), db.select({ url: seoPages.url, audit: seoPages.audit }).from(seoPages).where(eq(seoPages.clientId, c.id))]);
+  const read = pages.filter((p) => p.url && (p.audit as PageAudit).readAt), hidden = read.filter((p) => ((p.audit as PageAudit).hiddenLinks ?? 0) > 0).map((p) => p.url!);
+  const result: HealthResult = { at: now().toISOString(), spam, hiddenLinks: hidden.length, hiddenPages: hidden, pagesRead: read.length };
   await saveAudit(c.id, "health", result);
   return result;
 }

@@ -1,4 +1,5 @@
 "use server";
+import { changeProblems } from "@/lib/advice";
 import { frozenPages } from "@/lib/seo-safe";
 import { issueWaits, pageKeyOf } from "@/lib/seo-safe-rules";
 import { and, eq } from "drizzle-orm";
@@ -95,7 +96,7 @@ export async function approveOnpage(fd: FormData) {
   let msg: { ok?: string; error?: string };
   try {
     const edited = fd.get("after");
-    const r = await approveChange(z.uuid().parse(field(fd, "id")), user.email, typeof edited === "string" ? edited : undefined);
+    const r = await approveChange(z.uuid().parse(field(fd, "id")), user.email, typeof edited === "string" ? edited : undefined, fd.get("acceptRules") === "1");
     msg = r.status === "failed" ? { error: `Approved, but the website refused it: ${r.error}` }
       : r.status === "verified" ? { ok: "Approved and live. Verified on the page." }
       : r.status === "live" ? { ok: "Approved and sent to the website. It will be verified once the page cache refreshes." }
@@ -125,11 +126,15 @@ export async function approveAllOnpage(fd: FormData) {
   // Optional url: approve every waiting change on one page only.
   const url = field(fd, "url");
   const rows = (await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, clientId), eq(seoChanges.status, "draft")))).filter((r) => !url || r.url === url);
+  // Drafts that break the client's rules wait for a person to look at them one by one.
+  const problems = await changeProblems(rows);
   let live = 0, failed = 0, other = 0;
   for (const r of rows) {
+    if (problems.has(r.id) && !r.applied.rulesAccepted) continue;
     try { const x = await approveChange(r.id, user.email); if (x.status === "failed") failed++; else if (x.status === "live" || x.status === "verified") live++; else other++; } catch { failed++; }
   }
-  back(fd, failed ? { error: `${live} live, ${other} queued or manual, ${failed} failed. See the Changes page for details.` } : { ok: `${live} live, ${other} queued for a pull request or listed as manual tasks.` });
+  const n = rows.filter((r) => problems.has(r.id) && !r.applied.rulesAccepted).length, left = n ? ` ${n} left for you to look at: ${n === 1 ? "it breaks" : "they break"} the client's rules.` : "";
+  back(fd, failed ? { error: `${live} live, ${other} queued or manual, ${failed} failed.${left} See the Changes page for details.` } : { ok: `${live} live, ${other} queued for a pull request or listed as manual tasks.${left}` });
 }
 
 export async function rejectOnpage(fd: FormData) {

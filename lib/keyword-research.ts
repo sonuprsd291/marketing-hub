@@ -1,4 +1,5 @@
 import "server-only";
+import { adviceOf } from "./advice";
 import { and, desc, eq, inArray, notInArray } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { db, settings, keywordResearch, keywordStats, pageStats, rankKeywords, type Client, type KeywordResearch } from "./db";
@@ -221,6 +222,8 @@ Return JSON {"summary":"3-4 plain sentences: the strategy and why it fits the go
     6000, { timeoutMs: 180000 },
   );
   const strategy = cleanStrategy(raw, research.ideas, c.website, brief.missing, new Date(), new Map(Object.entries(research.gsc ?? {})));
+  const advice = await adviceOf(c.id);
+  strategy.quickWins = strategy.quickWins.filter((k) => !advice.keyword(k));
   if (!strategy.clusters.length) throw new Error("The AI didn't return a usable plan for these keywords. Try again, or run a broader search first.");
   await db.update(keywordResearch).set({ strategy }).where(eq(keywordResearch.id, research.id));
   return strategy;
