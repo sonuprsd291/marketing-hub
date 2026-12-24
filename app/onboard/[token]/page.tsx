@@ -1,3 +1,4 @@
+import { BrandMark } from "@/components/brand-mark";
 import { Select } from "@/components/select";
 import { clientForToken, intakeSubmission } from "@/lib/client-intake";
 import { agencyName, getSetting, SETTING_KEYS } from "@/lib/settings";
@@ -30,7 +31,7 @@ const ASK: Record<ProfileKey, { q: string; help: string; required?: boolean }> =
 const input = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100";
 const Q = ({ label, help, children, req }: { label: string; help?: string; children: React.ReactNode; req?: boolean }) => <label className="block"><span className="text-sm font-medium text-slate-900">{label}{req && <span className="text-red-600"> *</span>}</span>{help && <span className="mt-0.5 block text-xs text-slate-500">{help}</span>}<span className="mt-2 block">{children}</span></label>;
 const Section = ({ n, title, desc, children }: { n: number; title: string; desc: string; children: React.ReactNode }) => <section className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200 sm:p-8"><p className="text-xs font-semibold uppercase tracking-widest text-blue-600">Step {n}</p><h2 className="mt-1 text-lg font-semibold">{title}</h2><p className="mt-1 text-sm text-slate-500">{desc}</p><div className="mt-6 space-y-5">{children}</div></section>;
-function Shell({ agency, children }: { agency: string; children: React.ReactNode }) { return <main className="min-h-screen bg-slate-50 px-4 py-10"><div className="mx-auto max-w-3xl"><div className="mb-6 flex items-center gap-3"><span className="brand-mark" aria-hidden="true">dbs<span className="brand-spark">✦</span></span><div><p className="text-sm font-semibold text-slate-900">{agency}</p><p className="text-xs text-slate-500">Client onboarding</p></div></div>{children}</div></main>; }
+function Shell({ agency, children }: { agency: string; children: React.ReactNode }) { return <main className="min-h-screen bg-slate-50 px-4 py-10"><div className="mx-auto max-w-3xl"><div className="mb-6 flex items-center gap-3"><BrandMark /><div><p className="text-sm font-semibold text-slate-900">{agency}</p><p className="text-xs text-slate-500">Client onboarding</p></div></div>{children}</div></main>; }
 
 export default async function OnboardPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const { token } = await params, sp = await searchParams;

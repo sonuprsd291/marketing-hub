@@ -738,8 +738,6 @@ a.stat-card { color: inherit; text-decoration: none; }
 
 /* ═══ Brand layer: update progress, login, page preview ═══ */
 
-/* Brand details. */
-.brand-spark{letter-spacing:0}
 .client-switcher select option{background:white}
 .nav-item[aria-current=page]:before{width:3px;left:-14px}
 .sidebar-account{border-color:#ffffff14}
@@ -1565,9 +1563,9 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
 .hub-workspace{margin:8px 8px 8px var(--side-w);min-height:calc(100dvh - 16px);background:var(--sheet);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-1)}
 .hub-main{background:none;max-width:1440px;margin:0 auto;padding:28px 36px 64px;min-height:auto}
 .sidebar-brand{display:flex;align-items:center;gap:11px;padding:2px 8px 20px}
-.brand-mark,.login-bg .brand-mark{position:relative;display:grid;place-items:center;width:34px;height:34px;border:0;border-radius:9px;background:var(--accent);color:#fff;box-shadow:inset 0 1px 0 rgb(255 255 255 / .22),0 1px 2px rgb(16 24 40 / .12);font-size:15px;font-weight:800;letter-spacing:-1.2px;padding-right:1px}
-.login-bg .brand-mark{width:44px;height:44px;font-size:19px}
-.brand-spark{position:absolute;right:3px;top:1px;font-size:8px;line-height:1;color:#bcd0fb}
+.brand-mark,.login-bg .brand-mark{position:relative;display:grid;place-items:center;width:34px;height:34px;border:0;border-radius:9px;background:#fff;color:#0050ff;box-shadow:0 0 0 1px rgb(16 24 40 / .08),0 1px 2px rgb(16 24 40 / .12)}
+.brand-mark svg{width:86%;height:auto}
+.login-bg .brand-mark{width:48px;height:48px}
 .brand-title{display:flex;align-items:center;gap:7px;color:var(--ink);font-family:var(--font-heading);font-size:14px;font-weight:700;letter-spacing:-.2px}
 .brand-title span{border:1px solid var(--line-strong);border-radius:4px;color:var(--muted);background:var(--surface);font-family:var(--font-sans);font-size:9px;font-weight:600;letter-spacing:.6px;padding:1px 4px}
 .brand-agency{margin-top:2px;color:var(--muted);font-size:12px}
@@ -1960,7 +1958,6 @@ dialog[open].command-dialog::backdrop{animation:fade-in var(--dur) ease}
 .tone-slate{--tone:var(--c-slate);--tone-soft:var(--c-slate-soft)}
 
 /* Brand and page-change bar */
-.brand-mark,.login-bg .brand-mark{background:linear-gradient(135deg,#2563eb 0%,#7c3aed 100%)}
 .nav-progress>span{background:linear-gradient(90deg,#2563eb,#7c3aed 55%,#db2777)}
 
 /* Sidebar: coloured icons; the open page sits on its own tint */
