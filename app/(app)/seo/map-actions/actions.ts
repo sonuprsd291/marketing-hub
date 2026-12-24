@@ -25,9 +25,9 @@ export async function editMap(clientId: string, edit: Edit | "undo" | "redo", re
     return r.rev === rev + 1 || !r.patch.length && r.rev === rev ? tags : { ...tags, state: r.state };
   } catch (e) { return { error: text(e), state: (await map.loadMap(c)).state }; }
 }
-export async function suggestPages(clientId: string): Promise<{ view: map.MapView; counts: { existing: number; new: number; unassigned: number; live: number }; tooMany: boolean; changed: boolean } | { error: string }> {
+export async function suggestPages(clientId: string): Promise<{ view: map.MapView; counts: { existing: number; new: number; unassigned: number; live: number; check: number; outside: number }; total: string; tooMany: boolean; changed: boolean } | { error: string }> {
   const { c, by } = await start(clientId);
-  try { const r = await map.suggestMap(c, by); return { view: await map.loadMap(c), counts: r.counts, tooMany: r.tooMany, changed: r.changed }; } catch (e) { return { error: text(e) }; }
+  try { const r = await map.suggestMap(c, by); return { view: await map.loadMap(c), counts: r.counts, total: r.total, tooMany: r.tooMany, changed: r.changed }; } catch (e) { return { error: text(e) }; }
 }
 export async function previewSave(clientId: string): Promise<map.SavePreview | { error: string }> {
   const { c } = await start(clientId);

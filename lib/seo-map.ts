@@ -4,17 +4,18 @@ import "server-only";
  * Every edit autosaves to seo_maps; seo_pages and seo_keywords change only in saveMap and restoreVersion.
  */
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
-import { db, rankKeywords, seoHiddenQueries, seoKeywords, seoMaps, seoMapVersions, seoOpenFacts, seoPages, type Client, type SeoPage } from "./db";
+import { and, asc, desc, eq, gte, inArray, notInArray, sql } from "drizzle-orm";
+import { db, rankKeywords, seoHiddenQueries, seoKeywords, seoMaps, seoMapVersions, seoOpenFacts, seoPages, serpResults, type Client, type SeoPage } from "./db";
 import { aiJson } from "./ai";
 import { aiReady } from "./keyword-research";
 import { listServices } from "./seo-sop";
 import { frozenPages, pageFacts, redirectRisks, siteIndex } from "./seo-safe";
 import { pageKeyOf } from "./seo-safe-rules";
 import { groupSearches, makeReader, cleanSynonyms, size, SYNONYM_SYSTEM, type GroupContext } from "./seo-group-rules";
-import { planMap, tooManyNew, type MapKeyword, type SiteRow } from "./seo-map-rules";
+import { askText, makeJudge, newAsks, planMap, readAnswers, SAME_PAGE_SYSTEM, tooManyNew, totalLine, type MapKeyword, type PlanInput, type SiteRow, type Verdicts } from "./seo-map-rules";
 import { applyEdit, byPage, diffStates, emptyState, needsSave, notBuilt, pageName, playPatch, reconcile, rowOrder, saveSet, type Edit, type Env, type MapPage, type MapState, type SaveSet, type SitePageRow, type Step } from "./seo-map-edit";
-import { SOP_INTENT_LABEL, splitList, type PageAction, type PageStatus, type PageType, type Priority, type SopIntent } from "./seo-sop-keywords";
+import { daysAgo } from "./dates";
+import { SOP_INTENT_LABEL, normKw, splitList, type PageAction, type PageStatus, type PageType, type Priority, type SopIntent } from "./seo-sop-keywords";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const HISTORY = 60, VERSIONS = 20;
@@ -107,7 +108,7 @@ async function learnSynonyms(c: Client, services: { name: string }[], kws: MapKe
   const raw = await aiJson(SYNONYM_SYSTEM, JSON.stringify({ services: services.map((s) => s.name).slice(0, 40), words }), 2000, { feature: "keywords", timeoutMs: 45000 }).catch(() => null);
   if (raw === null) return known;
   const used = new Set(known.sets.flat()), apart = [...topics, ...services.map((s) => reader.topic(s.name)).flatMap((a, i, all) => all.slice(i + 1).map((b) => [...a.filter((w) => !b.includes(w)), ...b.filter((w) => !a.includes(w))]))];
-  return { asked: [...new Set([...known.asked, ...words])].slice(-2000), sets: [...known.sets, ...cleanSynonyms(raw, words.filter((w) => !used.has(w)), apart)] };
+  return { ...known, asked: [...new Set([...known.asked, ...words])].slice(-2000), sets: [...known.sets, ...cleanSynonyms(raw, words.filter((w) => !used.has(w)), apart)] };
 }
 
 /** The same question for the whole research list, so its groups and the page map join the same words. */
@@ -118,6 +119,26 @@ export async function refreshSynonyms(c: Client, keywords: MapKeyword[]) {
   return synonyms.sets;
 }
 
+/** The first Google results already saved for this client's tracked keywords. Reads the database only. */
+async function savedResults(clientId: string) {
+  const rows = await db.select({ k: rankKeywords.keyword, d: serpResults.date, u: sql<string>`coalesce(${serpResults.url}, ${serpResults.domain})` }).from(serpResults).innerJoin(rankKeywords, eq(rankKeywords.id, serpResults.keywordId)).where(and(eq(rankKeywords.clientId, clientId), gte(serpResults.date, daysAgo(120)))).orderBy(desc(serpResults.date), asc(serpResults.position));
+  const out = new Map<string, string[]>(), day = new Map<string, string>();
+  for (const r of rows) { const k = normKw(r.k); if (!day.has(k)) day.set(k, r.d); if (day.get(k) === r.d) out.set(k, [...(out.get(k) ?? []), r.u.replace(/[?#].*$/, "").replace(/\/+$/, "")]); }
+  return out;
+}
+/** Asks the AI, once per pair, whether two searches want the same page. What nobody can answer stays “Check first”. */
+async function judgePairs(services: { name: string }[], input: Omit<PlanInput, "judge">, reader: ReturnType<typeof makeReader>, results: Map<string, string[]>, known: Verdicts): Promise<Verdicts> {
+  let pairs = known; if (!(await aiReady())) return pairs;
+  // A new answer can bring a page closer to the next search, so ask again until nothing new comes up.
+  for (let round = 0; round < 3; round++) {
+    const asks = newAsks(planMap({ ...input, judge: makeJudge(results, pairs) }, reader).asks, pairs).slice(0, 160); if (!asks.length) break;
+    const got = await Promise.all(chunks(asks, 40).map(async (part) => readAnswers(await aiJson(SAME_PAGE_SYSTEM, JSON.stringify({ services: services.map((s) => s.name).slice(0, 40), searches: askText(part) }), 2500, { feature: "keywords", timeoutMs: 45000 }).catch(() => null), part)));
+    const more = Object.assign({}, ...got) as Verdicts; if (!Object.keys(more).length) break;
+    pairs = { ...pairs, ...more };
+  }
+  return Object.fromEntries(Object.entries(pairs).slice(-4000));
+}
+
 /** Step 1: suggests pages for every kept keyword. The result is a draft; nothing is saved to the map. */
 export async function suggestMap(c: Client, by: string) {
   const [kws, services, first] = await Promise.all([keywordRows(c.id), listServices(c.id), readDraft(db, c.id)]);
@@ -125,14 +146,15 @@ export async function suggestMap(c: Client, by: string) {
   const found = await sitePages(c, first.state, true), site = found.all;
   if (c.website && !site.length) throw new Error("The Hub could not read any page of this website, so it can't tell new pages from existing ones. Check the sitemap in Indexing, then try again.");
   const svc = services.map((s) => ({ id: s.id, name: s.name, areas: s.areas })), vocabulary = [...site.flatMap((s) => [s.title ?? "", s.h1 ?? ""]), ...kws.map((k) => k.keyword)], ctx = groupContext(c, svc, vocabulary, []);
-  const synonyms = await learnSynonyms(c, services, kws, ctx, first.synonyms), reader = makeReader({ ...ctx, synonyms: synonyms.sets });
+  const [learned, results] = await Promise.all([learnSynonyms(c, services, kws, ctx, first.synonyms), savedResults(c.id)]), reader = makeReader({ ...ctx, synonyms: learned.sets });
+  const input = (state: MapState): Omit<PlanInput, "judge"> => ({ keywords: kws, site: site.filter((s) => !state.hidden[pageKeyOf(s.url)]), services: services.map((s) => ({ id: s.id, name: s.name, kind: s.kind, pillarUrl: s.pillarUrl })), state, idFor: (k) => idFor(c.id, k) });
+  const synonyms: Draft["synonyms"] = { ...learned, pairs: await judgePairs(services, input(first.state), reader, results, learned.pairs ?? {}) };
   return locked(c.id, async (tx) => {
     const d = await readDraft(tx, c.id, true), before = d.state;
-    const hidden = site.filter((s) => !before.hidden[pageKeyOf(s.url)]);
-    const plan = planMap({ keywords: kws, site: hidden, services: services.map((s) => ({ id: s.id, name: s.name, kind: s.kind, pillarUrl: s.pillarUrl })), state: before, idFor: (k) => idFor(c.id, k) }, reader), patch = diffStates(before, plan.state);
+    const plan = planMap({ ...input(before), judge: makeJudge(results, synonyms.pairs ?? {}) }, reader), patch = diffStates(before, plan.state);
     d.state = plan.state; if (patch.length) addStep(d, { label: "Suggest pages", by, at: new Date().toISOString(), patch });
     await writeDraft(tx, c.id, { ...d, synonyms });
-    return { ...tags(d), counts: plan.counts, tooMany: tooManyNew(plan.counts), changed: patch.length > 0, state: d.state, env: envOf(found, kws) };
+    return { ...tags(d), counts: plan.counts, total: totalLine(plan.counts), tooMany: tooManyNew(plan.counts), changed: patch.length > 0, state: d.state, env: envOf(found, kws) };
   });
 }
 

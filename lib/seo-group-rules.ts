@@ -35,6 +35,8 @@ const SAME_PLACE: Record<string, string> = { "new delhi": "delhi", gurugram: "gu
 const SPELLING: Record<string, string> = { colour: "color", grey: "gray", jewellery: "jewelry", jewelery: "jewelry", tyre: "tire", centre: "center", aluminium: "aluminum", customised: "custom", customized: "custom", customise: "custom", customize: "custom", personalised: "custom", personalized: "custom", bespoke: "custom", branded: "custom", printed: "custom", logo: "custom", fibre: "fiber", mould: "mold" };
 
 const plain = (s: string) => normKw(s.normalize("NFD").replace(/\p{M}+/gu, (m) => (/[̀-ͯ]/.test(m) ? "" : m)).replace(/[-_/.&+|:,]+/g, " ")).replace(/(^| )and(?= |$)/g, " ").replace(/\s+/g, " ").trim();
+/** Ways to ask one thing: “kinds of x” is “types of x”, “choosing x” is “how to choose x”. */
+const learnt = (s: string) => s.replace(/\b(?:kinds?|variet(?:y|ies)|sorts?) of\b/g, "types of").replace(/\b(?:how to (?:pick|select|buy)|(?<!how to )choosing|choose the right)\b/g, "how to choose").replace(/\bhow to how to\b/g, "how to");
 const tokens = (s: string) => plain(s).split(" ").filter(Boolean).map((w) => { const x = singular(w); return SPELLING[x] ?? SPELLING[w] ?? x; });
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const phrases = (xs: string[]) => { const u = [...new Set(xs)].filter(Boolean).sort((a, b) => b.length - a.length); return u.length ? new RegExp(`(?<=^| )(${u.map(esc).join("|")})(?=$| )`, "g") : null; };
@@ -94,10 +96,10 @@ export function makeReader(ctx: GroupContext) {
   };
   const services = ctx.services.map((s) => ({ id: s.id, words: topic(s.name.replace(areaRe, " ")) })).filter((s) => s.words.length).sort((a, b) => b.words.length - a.words.length || a.id.localeCompare(b.id));
   const areaOf = (text: string) => { const m = plain(text).match(areaRe); const a = m?.map(place).find((x) => x !== only) ?? null; return a; };
-  const strip = (text: string) => { let t = plain(text).replace(areaRe, " "); if (brandRe) t = t.replace(brandRe, " "); return t.replace(/\s+/g, " ").trim(); };
+  const strip = (text: string) => { let t = learnt(plain(text)).replace(areaRe, " "); if (brandRe) t = t.replace(brandRe, " "); return t.replace(/\s+/g, " ").trim(); };
 
   function read(keyword: string, o: { intent?: string | null; serviceId?: string | null } = {}): Reading {
-    const kw = plain(keyword), named = !!brandRe && new RegExp(brandRe.source).test(kw), area = areaOf(kw), rest = strip(kw);
+    const kw = learnt(plain(keyword)), named = !!brandRe && new RegExp(brandRe.source).test(kw), area = areaOf(kw), rest = strip(kw);
     const words = topic(rest), first = rest.split(" ")[0];
     let kind: SearchKind;
     if (named && words.every((w) => BRAND_EXTRA.has(w) || (own.has(w) && brands.some((b) => tokens(b).includes(w)) && words.length === 1 && !PRICE.test(kw)))) kind = "brand";
