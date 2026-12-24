@@ -188,7 +188,7 @@ async function organicDropAlert(c: Client) {
     const [cur, ...base] = weeksEnding(rows, end, ORGANIC_DROP.baselineWeeks + 1);
     yearAgo = { current: cur, baseline: base };
   } catch { yearAgo = null; }
-  return { drop: organicDrop({ week, current, baseline, yearAgo, updates: await searchUpdates() }), current: current.clicks, usual };
+  return { drop: organicDrop({ week, current, baseline, yearAgo, updates: await searchUpdates(), today: daysAgo(0) }), current: current.clicks, usual };
 }
 
 /** Tests a client's alerts: opens new ones, closes those confirmed gone, reopens those that came back. `read` = sources synced without an error. Returns the ones to email. */

@@ -1,4 +1,6 @@
 import "server-only";
+import { adviceOf } from "../advice";
+import { changeHits } from "../advice-rules";
 import { recordFeedback } from "../ai-learning";
 import { outcomeOf } from "../ai-learning-rules";
 import { fetchSitemapUrls, sitemapList } from "../sitemap";
@@ -123,6 +125,11 @@ export async function proposeChange(p: Proposal) {
   // Page unreachable right now: use the value from the last page check, so the preview and undo are not blank.
   before = before ?? p.knownBefore ?? "";
   if (p.field !== "schema" && p.field !== "content" && before && norm(before) === norm(after)) throw new Error(`The page already shows this ${FIELDS[p.field].label.toLowerCase()}.`);
+  // Short text the Hub wrote itself is not saved when it breaks the client's rules. A person's own text is saved and marked for whoever approves it.
+  if ((p.source ?? "manual") !== "manual" && !["content", "site_file"].includes(p.field)) {
+    const hits = changeHits(await adviceOf(c.id), { field: p.field, before, after });
+    if (hits.length) throw new Error(`Not saved: it breaks this client's rules. ${hits[0].text}`);
+  }
   const wait = await freezeReason(c.id, url, p.field, before, p.source);
   if (wait) throw new Error(wait);
   const guard = p.field === "redirect" && after ? await redirectGuard(c.id, target.from ?? url, after) : null;
@@ -157,14 +164,22 @@ async function stillSafe(ch: SeoChange, after: string) {
   if (guard) throw new Error(`Not approved. ${guard.advice}`);
 }
 
+/** A draft is checked against the client's rules as they are today, not as they were when it was written. */
+async function stillAllowed(ch: SeoChange, after: string, accept = false) {
+  if (accept || ch.applied.rulesAccepted) return;
+  const hits = changeHits(await adviceOf(ch.clientId), { field: ch.field, before: ch.before, after });
+  if (hits.length) throw new Error(`Not approved: this breaks the client's rules. ${hits.slice(0, 2).map((h) => h.text).join(" ")} Change the wording, or tick “Approve anyway” in To approve.`);
+}
+
 /** Approves a draft (optionally edited) and sends it to the website by the best available route. */
-export async function approveChange(id: string, by: string, editedAfter?: string) {
+export async function approveChange(id: string, by: string, editedAfter?: string, acceptRules = false) {
   const { ch, c } = await load(id);
   if (!["draft", "failed", "manual"].includes(ch.status)) throw new Error("This change is not waiting for approval.");
   const after = editedAfter !== undefined && editedAfter.trim() ? cleanValue(ch.field, editedAfter) : ch.after;
   await stillSafe(ch, after);
+  await stillAllowed(ch, after, acceptRules);
   const route = pickRoute(await routeContext(c), ch.field, ch.before, after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url, ch.target.src ?? "");
-  const row = await save(id, { after, route, status: "approved", approvedAt: new Date(), approvedBy: by, error: null });
+  const row = await save(id, { after, route, status: "approved", approvedAt: new Date(), approvedBy: by, error: null, ...(acceptRules ? { applied: { ...ch.applied, rulesAccepted: true } } : {}) });
   if (ch.source !== "manual") await recordFeedback({ clientId: ch.clientId, feature: "website_copy", outcome: outcomeOf(ch.after, after), aiText: `${ch.field}: ${ch.after}`, finalText: `${ch.field}: ${after}` });
   return goLive(row, c);
 }
@@ -174,6 +189,7 @@ export async function holdChange(id: string, by: string) {
   const { ch, c } = await load(id);
   if (ch.status !== "draft") throw new Error("This change is not waiting for approval.");
   await stillSafe(ch, ch.after);
+  await stillAllowed(ch, ch.after);
   const route = pickRoute(await routeContext(c), ch.field, ch.before, ch.after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url, ch.target.src ?? "");
   return save(id, { route, status: "approved", approvedAt: new Date(), approvedBy: by, error: null, applied: { ...ch.applied, held: true } });
 }
@@ -183,6 +199,7 @@ export async function releaseChange(id: string, by: string) {
   const { ch, c } = await load(id);
   if (ch.status !== "approved" || !ch.applied.held) throw new Error("This change is not waiting to go live.");
   await stillSafe(ch, ch.after);
+  await stillAllowed(ch, ch.after);
   const applied = { ...ch.applied };
   delete applied.held;
   const row = await save(id, { applied, approvedBy: ch.approvedBy ? `${ch.approvedBy}, released by ${by}` : by });

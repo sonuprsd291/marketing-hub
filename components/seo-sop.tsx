@@ -8,7 +8,7 @@ import { Can } from "@/components/permissions";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { num, cn } from "@/lib/format";
 import type { Client, SeoPage, SeoRelease } from "@/lib/db";
-import { workbook, sopFacts, inspectUrl, indexRows, aiHistory, SHEET_TABS, type Workbook, type PageAudit, type Brief, type IndexingState, asHidden, profileState, profileClashes } from "@/lib/seo-sop";
+import { workbook, sopFacts, inspectUrl, indexRows, aiHistory, SHEET_TABS, type Workbook, type PageAudit, type Brief, type IndexingState, type HealthResult, asHidden, profileState, profileClashes } from "@/lib/seo-sop";
 import { stepStates, currentStep, phaseStates, nextAction, BRIEF_TAB_STEP as TAB_STEP, type StepState, type StepKey, type SopStep, type Ticks } from "@/lib/seo-sop-steps";
 import {
   SOP_INTENT_LABEL, ACTION_LABEL, PAGE_TYPE_LABEL, PAGE_STATUS_LABEL,
@@ -28,12 +28,14 @@ import { loadMap } from "@/lib/seo-map";
 import { loadResearch } from "@/lib/seo-research";
 import { KeywordResearch } from "@/components/research-screen";
 import { requireUser } from "@/lib/auth";
+import { isSpamResult, spamState, SPAM_SAYS, type SpamPageRow } from "@/lib/spam-rules";
 import { KeywordMap } from "@/components/keyword-map";
 import * as A from "@/app/(app)/seo/sop-actions/actions";
 
 type Sp = Record<string, string | string[] | undefined>;
 const s1 = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 const short = (u: string | null | undefined) => { if (!u) return ""; try { const x = new URL(u); return x.pathname === "/" ? x.hostname : decodeURIComponent(x.pathname); } catch { return u; } };
+const decoded = (u: string) => { try { return decodeURI(u); } catch { return u; } };
 const opts = <T extends string>(labels: Record<T, string>, empty?: string) => <>{empty !== undefined && <option value="">{empty}</option>}{(Object.entries(labels) as [T, string][]).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</>;
 const q = (c: Client, extra: Record<string, string> = {}) => `?${new URLSearchParams({ client: c.id, ...extra })}`;
 const sel = "rounded-md border border-slate-300 bg-white px-1.5 py-1 text-xs";
@@ -205,18 +207,34 @@ export async function SopSiteCheck({ searchParams }: { searchParams: SP }) {
   const d = await load(sp);
   if (!d) return pick("Site health check", "/seo/site-check", "The site check is per client.");
   const { c, w, states } = d, back = "/seo/site-check";
-  const h = (w.wf.audits as Record<string, { at?: string; spam?: number; spamUrls?: string[]; spamQueries?: string[]; hiddenLinks?: number; hiddenPages?: string[]; pagesRead?: number } | undefined>).health;
+  const h = (w.wf.audits as Record<string, Partial<HealthResult> | undefined>).health, r = isSpamResult(h?.spam) ? h.spam : null, state = spamState(r);
+  const pages = (list: SpamPageRow[]) => <ul className="space-y-2.5 text-xs">{list.slice(0, 40).map((p) => <li key={p.url}><a href={p.url} target="_blank" rel="noreferrer nofollow" className="break-all font-medium text-slate-800 hover:underline">{decoded(p.url)}</a><span className="mt-0.5 block text-slate-500">{p.why}{p.impressions ? ` Seen ${num(p.impressions)} times in Google in 28 days.` : ""}</span></li>)}{list.length > 40 && <li className="text-slate-500">And {num(list.length - 40)} more.</li>}</ul>;
+  const source = r && [
+    `Looked at ${num(r.pages)} page${r.pages === 1 ? "" : "s"}${r.opened ? ` and opened ${num(r.opened)}` : ""}.`,
+    r.notOpened ? `${num(r.notOpened)} more look unusual but were not opened this time.` : "",
+    r.sources.search === "off" ? "Search Console is not connected, so pages only Google knows can't be seen." : r.sources.search === "none" ? "Search Console has no data yet." : "",
+    r.sources.newest === "failed" ? "Google's newest 3 days could not be read." : "",
+    r.sources.sitemap === "none" ? "No sitemap pages are known." : "",
+  ].filter(Boolean).join(" ");
   return <>
     <StepHeader c={c} states={states} k="health" back={back} extra="Clean up first: changing pages on a hacked or broken site wastes the work."
       actions={<><form action={A.healthCheck}><Hidden c={c} back={back} /><SubmitButton className="btn-primary btn-sm" pendingText="Checking…">Run the check</SubmitButton></form><Link href={`/seo/technical?client=${c.id}`} className="btn btn-sm">Site problems scan →</Link></>} />
     <Flash sp={sp} />
-    {!h ? <Card><Empty title="Not checked yet">The check looks for spam pages and spam searches in Search Console and the index data, and hidden links on the pages in your Keyword Review (read them in Briefs first).</Empty></Card> : <div className="grid gap-5 lg:grid-cols-3">
-      <Card title={`Spam URLs (${h.spam ?? 0})`}>{h.spamUrls?.length ? <ul className="space-y-1 text-xs">{h.spamUrls.slice(0, 40).map((u) => <li key={u} className="break-all text-red-700">{u}</li>)}</ul> : <p className="text-sm text-emerald-700">None found.</p>}
-        <p className="mt-3 text-xs text-slate-500">Hack leftovers: return 410 for them, remove them from the sitemap and use Search Console → Removals if they still show.</p></Card>
-      <Card title={`Spam searches (${h.spamQueries?.length ?? 0})`}>{h.spamQueries?.length ? <ul className="space-y-1 text-xs">{h.spamQueries.map((x) => <li key={x}>{x}</li>)}</ul> : <p className="text-sm text-emerald-700">None found.</p>}</Card>
-      <Card title={`Hidden links (${h.hiddenLinks ?? 0} pages)`}>{h.hiddenPages?.length ? <ul className="space-y-1 text-xs">{h.hiddenPages.map((u) => <li key={u} className="break-all text-red-700">{u}</li>)}</ul> : <p className="text-sm text-emerald-700">None found on {h.pagesRead ?? 0} pages read.</p>}</Card>
-      <p className="text-xs text-slate-500 lg:col-span-3">Checked {h.at?.slice(0, 16).replace("T", " ")} UTC. Also tick the manual items above: updates, admin users, backups and the security plugin.</p>
-    </div>}
+    {!r ? <Card><Empty title="Not checked yet">The check runs every day by itself. It looks at each page&apos;s own address, title and text for spam, and at hidden links on the pages in your Keyword Review.</Empty></Card>
+      : <div className="space-y-5">
+        <div className={cn("rounded-xl border px-4 py-3 text-sm", state === "spam" ? "border-red-200 bg-red-50 text-red-900" : state === "clear" ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-200 bg-amber-50 text-amber-900")}>
+          <p className="font-semibold">{SPAM_SAYS[state]}</p><p className="mt-0.5 text-xs opacity-80">{source} Checked {r.at.slice(0, 16).replace("T", " ")} UTC.</p>
+        </div>
+        {r.pages > 0 && <div className="grid gap-5 lg:grid-cols-2">
+          {r.live.length > 0 && <Card title={`Spam pages still live (${r.live.length})`}>{pages(r.live)}<p className="mt-3 text-xs text-slate-500">Open one to be sure. Then remove them so they answer 410, take them out of the sitemap, and check admin users and recently added plugins or apps.</p></Card>}
+          {r.cleanWords.length > 0 && <Card title={`Your pages with spam words in them (${r.cleanWords.length})`}>{pages(r.cleanWords)}<p className="mt-3 text-xs text-slate-500">Keep these pages. Clean the title or heading, then look for how the words got in.</p></Card>}
+          {r.check.length > 0 && <Card title={`Please check (${r.check.length})`}>{pages(r.check)}<p className="mt-3 text-xs text-slate-500">The Hub isn&apos;t sure about these. They may be genuine, so look before changing anything.</p></Card>}
+          {r.removed.length > 0 && <Card title={`Removed, waiting for Google (${r.removed.length})`}>{pages(r.removed)}<p className="mt-3 text-xs text-slate-500">Nothing left to fix on the site. Google drops removed pages by itself, usually within weeks.</p></Card>}
+          <Card title="Hidden links">{h?.hiddenPages?.length ? <ul className="space-y-1 text-xs">{h.hiddenPages.map((u) => <li key={u} className="break-all text-red-700">{u}</li>)}</ul> : h?.pagesRead ? <p className="text-sm text-emerald-700">None found on {h.pagesRead} page{h.pagesRead === 1 ? "" : "s"} read.</p> : <p className="text-sm text-slate-500">Not checked: no Keyword Review page has been read yet. Read them in Pages first.</p>}</Card>
+          {r.searches.length > 0 && <Card title={`Searches with spam words (${r.searches.length})`}><ul className="space-y-1 text-xs text-slate-700">{r.searches.map((x) => <li key={x}>{x}</li>)}</ul><p className="mt-3 text-xs text-slate-500">For information. Google showed the site for these; that alone doesn&apos;t make a page spam.</p></Card>}
+        </div>}
+        <p className="text-xs text-slate-500">Also tick the manual items above: updates, admin users, backups and the security plugin or app.</p>
+      </div>}
   </>;
 }
 

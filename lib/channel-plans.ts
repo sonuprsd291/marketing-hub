@@ -12,6 +12,7 @@ import { channelConfig, type Channel } from "./channel-navigation";
 import { belowEvidenceFloor } from "./evidence-floor";
 import { knownIdeas } from "./idea-memory";
 import { freshIdeas } from "./idea-dedupe";
+import { allowedIdeas } from "./advice";
 import { channelPlanPrompt, RULESET_VERSION, REVIEW_RULES } from "./opportunity-rules";
 export const channelPlanSchema=z.object({items:z.array(z.object({title:z.string().min(3).max(180),brief:z.string().min(10).max(5000),keywords:z.array(z.string().max(100)).max(12).optional(),page:z.string().max(600).optional(),tool:z.enum(["ctr","refresh","article","links","technical"]).optional().catch(undefined)})).min(1).max(6)});
 export async function generateChannelPlan(fd:FormData,tasks=false):Promise<never> {
@@ -32,8 +33,10 @@ export async function generateChannelPlan(fd:FormData,tasks=false):Promise<never
     const kept=parsed.items.filter(i=>!belowEvidenceFloor(`${i.title} ${i.brief}`));
     if(!kept.length)throw new Error("The AI only found changes based on very small numbers (under 10 clicks or 100 impressions), so nothing was saved. Try a longer date range.");
     // Never repeat a page or topic that is already in the list (open, or done/dismissed in the last 90 days).
-    const fresh=freshIdeas(kept.map(item=>({...item,type:"channel_opportunity",data:ideaTarget(item)})),await knownIdeas(client.id));
-    if(!fresh.length)throw new Error("Nothing new: everything the AI found is already in your list (open, done or dismissed in the last 90 days).");
+    const unseen=freshIdeas(kept.map(item=>({...item,type:"channel_opportunity",data:ideaTarget(item)})),await knownIdeas(client.id));
+    if(!unseen.length)throw new Error("Nothing new: everything the AI found is already in your list (open, done or dismissed in the last 90 days).");
+    const fresh=await allowedIdeas(client.id,unseen);
+    if(!fresh.length)throw new Error("Everything the AI found breaks this client's own rules (excluded keywords, or what the profile says never to say), so nothing was saved.");
     const result={items:fresh};
     await db.insert(contentIdeas).values(result.items.map(item=>({clientId:client.id,type:tasks?"channel_task":"channel_opportunity",title:item.title,brief:item.brief,keywords:item.keywords??[],status:tasks?"approved":"new",data:{channel:type,kind:tasks?"task":"opportunity",period:current,source:"ai",...ideaTarget(item),analysis:{version:RULESET_VERSION,system,evidence,checks:REVIEW_RULES.filter(r=>r.channel===type&&r.kind!=="Performance alert"&&r.kind!=="Weekly autopilot").map(r=>r.id)}}})));
     message={ok:`${result.items.length} AI ${tasks?"tasks added to your queue":"opportunities saved for review"}.`};
@@ -68,7 +71,7 @@ export async function weeklyChannelIdeas(client:typeof clients.$inferSelect,chan
   const evidence=`${brandContext(client)}\nFocus: this week's most valuable ${channel==="seo"?"SEO":"paid ads"} actions.\nSelected-period evidence:\n${JSON.stringify(facts).slice(0,22000)}`;
   const parsed=channelPlanSchema.parse(await aiJson(system,evidence,2600));
   const kept=parsed.items.filter(i=>!belowEvidenceFloor(`${i.title} ${i.brief}`)&&(channel!=="seo"||i.tool));
-  const fresh=freshIdeas(kept.map(item=>({...item,type:"channel_opportunity",data:ideaTarget(item)})),await knownIdeas(client.id));
+  const fresh=await allowedIdeas(client.id,freshIdeas(kept.map(item=>({...item,type:"channel_opportunity",data:ideaTarget(item)})),await knownIdeas(client.id)));
   if(!fresh.length)return 0;
   await db.insert(contentIdeas).values(fresh.map(item=>({clientId:client.id,type:"channel_opportunity",title:item.title,brief:item.brief,keywords:item.keywords??[],status:"new" as const,data:{channel,kind:"opportunity",period:current,source:"ai",autopilotWeek:week,...ideaTarget(item),analysis:{version:RULESET_VERSION,system,evidence,checks:REVIEW_RULES.filter(r=>r.channel===channel&&r.kind!=="Performance alert"&&r.kind!=="Weekly autopilot").map(r=>r.id)}}})));
   return fresh.length;

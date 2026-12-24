@@ -17,6 +17,7 @@ import { typeCoverage, passed } from "./seo-sop-content";
 import { ASSISTANT_LABEL } from "./seo-sop-site";
 import { asHidden } from "./seo-sop";
 import { frozenPages, logOutsideChange } from "./seo-safe";
+import { spamState, SPAM_SAYS } from "./spam-rules";
 import { RULED_LABEL, statusCounts, summarise } from "./seo-research-rules";
 import { pageKeyOf } from "./seo-safe-rules";
 
@@ -224,12 +225,13 @@ export async function preparePageTool(w: Who, a: { client: string; page: string;
 export async function siteCheckTool(w: Who, a: { client: string }) {
   await allowChange(w, "drafts", "edit_content");
   const c = await resolveClient(a.client);
-  const health = await healthCheck(c);
+  const health = await healthCheck(c), spam = health.spam;
   let ai: Awaited<ReturnType<typeof auditAiAccess>> | { error: string };
   try { ai = await auditAiAccess(c); } catch (e) { ai = { error: msg(e) }; }
   return {
     client: c.name,
-    health: { spamUrls: health.spamUrls.slice(0, 20), spamQueries: health.spamQueries.slice(0, 10), hiddenLinkPages: health.hiddenPages, pagesRead: health.pagesRead },
+    spam: spam.pages ? { state: SPAM_SAYS[spamState(spam)], pagesLookedAt: spam.pages, liveSpamPages: spam.live.slice(0, 20), removedWaitingForGoogle: spam.removed.slice(0, 20), pleaseCheck: spam.check.slice(0, 20), cleanTheWordsKeepThePage: spam.cleanWords, searchesWithSpamWords: spam.searches.slice(0, 10), sources: spam.sources, suspiciousPagesNotOpened: spam.notOpened } : { state: SPAM_SAYS.nothing_to_check, sources: spam.sources },
+    hiddenLinks: health.pagesRead ? { pages: health.hiddenPages, pagesRead: health.pagesRead } : "Not checked: no Keyword Review page has been read yet.",
     ai: "error" in ai ? ai : { robots: ai.robots, serverText: ai.serverText, llms: ai.llms, homeStatus: ai.homeStatus },
     manual: ["Admin users and plugins (no unknown admins, no nulled plugins)", "Uploads, mu-plugins and themes over FTP for planted PHP"],
   };

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sitemapAlert, brokenPagesAlert, ga4TrackingAlert, spamAlert, spamTerm } from "../lib/seo-health-rules.ts";
+import { sitemapAlert, brokenPagesAlert, ga4TrackingAlert, shortUrl } from "../lib/seo-health-rules.ts";
 
 const file = (o) => ({ url: "https://x.com/sitemap_index.xml", parent: "", kind: "index", http: 200, pages: 0, children: 3, bytes: 900, error: "", google: { submitted: true, lastRead: new Date().toISOString() }, bing: null, ...o });
 
@@ -27,7 +27,7 @@ test("404 pages in the sitemap or still in Google are flagged, busiest first", (
     { url: "https://x.com/b/", inSitemap: false, status: 410, impressions: 120 },
     { url: "https://x.com/c/", inSitemap: false, status: 404, impressions: 0 },
     { url: "https://x.com/d/", inSitemap: true, status: 200, impressions: 50 },
-  ]);
+  ], "https://x.com");
   assert.match(a.message, /^2 pages are not found \(404\), 1 still shown in Google: \/b\/, \/a\//);
   assert.equal(brokenPagesAlert([{ url: "https://x.com/d/", inSitemap: true, status: 200, impressions: 5 }]), null);
 });
@@ -41,15 +41,9 @@ test("GA4: thousands of sessions with zero key events is a tracking problem", ()
   assert.equal(ga4TrackingAlert({ sessions: 5000, conversions: 3 }, { sessions: 0, conversions: 0 }), null);
 });
 
-test("casino spam and foreign-script pages are flagged; normal searches are not", () => {
-  assert.equal(spamTerm("pla bottles manufacturer"), null);
-  assert.equal(spamTerm("best online casino india"), "casino");
-  assert.equal(spamTerm("https://x.com/カジノ/"), "foreign-language text");
-  const a = spamAlert([
-    { query: "online casino real money", page: "https://x.com/?p=8812", impressions: 300 },
-    { query: "pla bottle", page: "https://x.com/pla/", impressions: 900 },
-  ], "Not A Pet Bottle plant-based bottles");
-  assert.equal(a.severity, "critical");
-  assert.match(a.message, /"casino" on 1 page \(\/\?p=8812\)/);
-  assert.equal(spamAlert([{ query: "casino furniture", page: "https://casino.example/", impressions: 9 }], "Casino Royale Furniture casino"), null);
+test("alert addresses: long ones are cut, a front page or another website keeps its name", () => {
+  assert.equal(shortUrl("https://x.example/", "https://www.x.example"), "x.example");
+  assert.equal(shortUrl("https://x.example/a/?p=1", "x.example"), "/a/?p=1");
+  assert.equal(shortUrl("https://shop.x.example/", "x.example"), "shop.x.example");
+  assert.ok(shortUrl(`https://x.example/${"a".repeat(300)}.xml`, "x.example").length <= 70);
 });

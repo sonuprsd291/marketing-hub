@@ -22,6 +22,7 @@ import { clientBrandTerms, isBranded } from "../seo-insights-math";
 import { frozenPages } from "../seo-safe";
 import { pageKeyOf } from "../seo-safe-rules";
 import { targetKeywords } from "../target-keywords";
+import { adviceOf, allowedIdeas } from "../advice";
 import { targetsFirst, targetLevel, pageLevel, targetsBrief } from "../target-keywords-math";
 export {expectedCtr} from "../opportunity-rules";
 
@@ -34,13 +35,13 @@ export async function seoOpportunities(clientId: string) {
   const terms = client ? clientBrandTerms(client) : [];
   const curve = siteCtrCurve(keywords, (q) => terms.length > 0 && isBranded(q, terms));
   // Target keywords first (main, then tracked), each list otherwise in its usual order.
-  const targets = await targetKeywords(clientId);
+  const targets = await targetKeywords(clientId), advice = await adviceOf(clientId), fits = (k: { query: string }) => !advice?.keyword(k.query);
   const kwFirst = <T extends { query: string }>(xs: T[]) => targetsFirst(xs, (k) => targetLevel(k.query, targets));
   const pageFirst = <T extends { page: string }>(xs: T[]) => targetsFirst(xs, (p) => pageLevel(p.page, targets));
   const ctrFixes = pageFirst(pages.filter((p) => seoChecks.ctr(p, curve))).slice(0, SEO_RULES.ctr.limit);
-  const striking = kwFirst(keywords.filter(seoChecks.striking)).slice(0, SEO_RULES.striking.limit);
+  const striking = kwFirst(keywords.filter((k) => seoChecks.striking(k) && fits(k))).slice(0, SEO_RULES.striking.limit);
   const declining = pageFirst(pages.filter(seoChecks.declining).sort((a, b) => b.prevClicks - b.clicks - (a.prevClicks - a.clicks))).slice(0, SEO_RULES.declining.limit);
-  const quickWins = kwFirst(keywords.filter(seoChecks.quickWin)).slice(0, SEO_RULES.quickWin.limit);
+  const quickWins = kwFirst(keywords.filter((k) => seoChecks.quickWin(k) && fits(k))).slice(0, SEO_RULES.quickWin.limit);
   return { keywords, pages, ctrFixes, striking, declining, quickWins, curve, targets };
 }
 
@@ -143,7 +144,7 @@ ${declining.map((p) => `${p.page} | ${p.clicks} | ${p.prevClicks}`).join("\n") |
     rows.push({ clientId: c.id, type: "blog", title: b.title, brief: b.brief, keywords: b.keywords ?? [] });
   }
   // Same rule as every other idea source: no page or topic that is already in the list (open, or done/dismissed in the last 90 days).
-  const fresh = freshIdeas(rows, await knownIdeas(c.id));
+  const fresh = await allowedIdeas(c.id, freshIdeas(rows as (typeof rows[number] & { title: string })[], await knownIdeas(c.id)));
   rows.splice(0, rows.length, ...fresh);
   rows.length = Math.min(rows.length, room);
   // Per-client auto mode: low-risk title/meta rewrites go straight to the task queue.

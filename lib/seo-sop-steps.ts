@@ -67,7 +67,7 @@ export type SopFacts = {
   services: number; servicesWithSegments: number; seedGroupsPerService: number[]; plannerKeywords: number; keywords: number; sources: number; withData: number;
   googleDue: number; googleDone: number; pending: number; /** of those: excluded by a rule, not confirmed */ pendingByRule?: number; excludedNoReason: number; keptNoPriority: number;
   highKeywords: number; highMapped: number; duplicatePrimaries: number; gaps: number; pages: number; pagesTracked: number;
-  spamPages: number | null; hiddenLinks: number | null;
+  spamPages: number | null; spamToCheck: number; hiddenLinks: number | null;
   briefs: number; pagesRead: number; proposed: number;
   querySourcesPerPage: number[]; typesCoveredPerPage: number[]; unansweredQueries: number;
   richOk: number; wordingHits: number; factsBlockOk: number;
@@ -98,7 +98,7 @@ export function autoCheck(step: StepKey, key: string, f: SopFacts): [boolean, st
     case "map.no_dupes": return [f.pages > 0 && f.duplicatePrimaries === 0, f.duplicatePrimaries ? `${f.duplicatePrimaries} clash${f.duplicatePrimaries === 1 ? "" : "es"}` : "No clashes"];
     case "map.gaps": return [f.pages > 0, `${f.gaps} new page${f.gaps === 1 ? "" : "s"} to create`];
     case "map.tracking": return [f.pages > 0 && f.pagesTracked === f.pages, `${f.pagesTracked} of ${f.pages} pages tracked as a rank group`];
-    case "health.spam": return f.spamPages === null ? undefined : [f.spamPages === 0, f.spamPages ? `${f.spamPages} spam-looking URLs` : "None found"];
+    case "health.spam": return f.spamPages === null ? undefined : [f.spamPages === 0 && !f.spamToCheck, f.spamPages ? `${f.spamPages} spam page${f.spamPages === 1 ? "" : "s"} on the site` : f.spamToCheck ? `No spam found; ${f.spamToCheck} page${f.spamToCheck === 1 ? "" : "s"} to look at` : "None found"];
     case "health.hidden_links": return f.hiddenLinks === null ? undefined : [f.hiddenLinks === 0, f.hiddenLinks ? `${f.hiddenLinks} pages with hidden links` : "None found"];
     case "pages.briefs": return [f.pages > 0 && f.briefs === f.pages, `${f.briefs} of ${f.pages} pages have a brief`];
     case "pages.dump": return [f.pages > 0 && f.pagesRead >= f.pages - f.gaps, `${f.pagesRead} of ${f.pages - f.gaps} existing pages read`];

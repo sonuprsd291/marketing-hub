@@ -2,6 +2,8 @@ import 'server-only';
 import {z} from 'zod';
 import type {Client} from './db';
 import {gscQuery} from './integrations/google';
+import {adviceOf} from './advice';
+import {plainUrl} from './spam-rules';
 import {aiJson,brandContext} from './ai';
 import {learnedContext} from './ai-learning';
 import type {Range} from './dates';
@@ -37,13 +39,19 @@ export async function writeCtrVariants(c:Client,input:{page:string;title:string;
  const avoid=options.filter(o=>o.elsewhere&&!keywordIn(target,o.query)&&!keywordIn(o.query,target)).map(o=>o.query).slice(0,8);
  const chosen=options.find(o=>keywordIn(o.query,target)&&keywordIn(target,o.query));
  const payload={business:brandContext(c)+(await learnedContext(c.id,"website_copy")),...input,targetKeyword:target,queriesTargetedByOtherPages:avoid,page,evidence};
- let note='';
+ const advice=await adviceOf(c.id),ruledOut=advice.keyword(target),own=advice.pageFor(target);
+ if(ruledOut)throw new Error(`FIELD:${ruledOut.text} Choose another target keyword, or change that decision in Keyword Review.`);
+ if(own&&plainUrl(own)!==plainUrl(page))throw new Error(`FIELD:The page approved for “${target}” is ${own}. Choose a keyword that belongs to this page.`);
+ let note='',ruled=false;
  for(let attempt=0;attempt<3;attempt++){
   const raw=await aiJson(CTR_PROMPT+KEYWORD_RULES,JSON.stringify(note?{...payload,previousAttemptProblem:note}:payload),1500,{timeoutMs:180000,jsonSchema:z.toJSONSchema(ctrOutput)});
   const result=ctrOutput.safeParse(raw);if(!result.success)throw new Error('CTR_AI_FORMAT');
   const bad=missingKeyword(result.data.variants,target);
-  if(!bad.length)return {page,evidence,variants:result.data.variants,targetKeyword:target,targetElsewhere:chosen?.elsewhere??null,avoid};
+  const broken=result.data.variants.map(v=>({v,hits:advice.check({title:`${v.title}\n${v.description}`})})),kept=broken.filter(b=>!b.hits.length).map(b=>b.v);
+  // The clear option comes first, so what is left keeps its order. All three broken: tell the AI why and try again.
+  if(!bad.length&&!kept.length){note=`These options break the client's rules: ${broken.flatMap(b=>b.hits.map(h=>h.text)).slice(0,4).join(' ')} Rewrite all three without that.`;ruled=true;continue;}
+  if(!bad.length)return {page,evidence,variants:kept,targetKeyword:target,targetElsewhere:chosen?.elsewhere??null,avoid};
   note=`These options did not target the keyword "${target}": ${bad.map(b=>`option ${b.index+1} (${b.missing.join(' and ')})`).join('; ')}. Rewrite all three so every title contains it near the start.`;
  }
- throw new Error('CTR_KEYWORD_MISSING');
+ throw new Error(ruled?'CTR_BREAKS_RULES':'CTR_KEYWORD_MISSING');
 }

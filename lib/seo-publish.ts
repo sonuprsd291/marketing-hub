@@ -1,4 +1,5 @@
 import "server-only";
+import { adviceOf } from "./advice";
 import { eq } from "drizzle-orm";
 import { db, contentIdeas } from "./db";
 import { getConnection, shopifyFor } from "./site-connections";
@@ -17,6 +18,8 @@ export async function applySeoToSite(ideaId: string) {
   const title = clean(data.title), description = clean(data.metaDescription);
   if (!data.page || !title || !description) throw new Error("This item has no page, title or description to apply.");
   if (title.length > 70 || description.length > 320) throw new Error("The title (max 70) or description (max 320) is too long. Edit it first.");
+  const bad = (await adviceOf(idea.clientId)).check({ title: `${title}\n${description}`, keywords: idea.keywords, page: data.page });
+  if (bad.length) throw new Error(`Not applied: this breaks the client's rules. ${bad[0].text}`);
   const conn = await getConnection(idea.clientId, "shopify");
   if (!conn) throw new Error("Direct publishing works for Shopify stores. Connect Shopify for this client, or copy the text to your website manually.");
   const shop = shopifyFor(conn);

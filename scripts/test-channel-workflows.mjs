@@ -1,3 +1,4 @@
+import {adviceStub} from './fixtures/advice-stub.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -21,7 +22,7 @@ test('CSV exports quote fields and neutralize spreadsheet formulas',()=>{
  assert.ok(csv.includes('"\'=HYPERLINK(""bad"")"'));assert.ok(csv.includes('"\'+formula"'));assert.ok(csv.includes('"ordinary, text"'));assert.ok(csv.endsWith('"-12"'));
 });
 const A='3a369b17-4ae1-49aa-8f9a-bf4b0b99cc26',B='b11a0d23-b727-4065-9205-2b43731c8ddd',ID='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-function load(file,mocks){const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:id=>{if(id in mocks)return mocks[id];throw Error('Unexpected import '+id)},URL,URLSearchParams,Date,FormData});return exports;}
+function load(file,mocks){mocks={...adviceStub(),...mocks};const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:id=>{if(id in mocks)return mocks[id];throw Error('Unexpected import '+id)},URL,URLSearchParams,Date,FormData});return exports;}
 function harness({idea,ai='A complete draft with verified facts.',auth=true}={}){
  const inserted=[],updated=[],copyPlatforms=[];let authCalls=0;
  const client={id:A,name:'Test brand',facebookPageId:'page',instagramAccountId:'ig'};
