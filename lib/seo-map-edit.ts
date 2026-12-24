@@ -13,8 +13,10 @@ export type MapPage = {
   /** Why the Hub put these keywords on this page. */ why: string | null;
   approved: boolean; /** Edited or arranged by a person: a rebuild only suggests. */ locked: boolean;
   /** A person typed the name. Any other name follows the live title, or the main keyword. */ named?: boolean;
+  /** For a suggested new page: the page nearest to it, which could take its keywords instead. */ closest?: string | null;
 };
-export type Hint = { page: string | null; why: string };
+/** “check”: maybe the same search as `page`, a person decides. “outside”: names a place or service the client profile doesn't have. */
+export type Hint = { page: string | null; why: string; kind?: "check" | "outside" };
 export type Hints = Record<string, Hint>;
 export type MapState = {
   pages: Record<string, MapPage>;
@@ -237,7 +239,7 @@ export type SaveSet = {
   /** Keyword → page after the save, only those that change. */ kw: Record<string, string | null>;
   /** Pages with changes that aren't approved yet. */ waiting: string[]; roles: string[];
 };
-const saved = (p: MapPage) => { const { approved: _a, locked: _l, why: _w, named, ...rest } = p; void _a; void _l; void _w; return canon({ ...rest, name: named ? p.name : null }); };
+const saved = (p: MapPage) => { const { approved: _a, locked: _l, why: _w, closest: _c, named, ...rest } = p; void _a; void _c; void _l; void _w; return canon({ ...rest, name: named ? p.name : null }); };
 /** What “Save” writes: approved pages only. A row the rebuild replaced goes once its keywords are on approved pages; a row a person removed goes now. */
 export function saveSet(live: MapState, draft: MapState): SaveSet {
   const ok = (id: string | null | undefined) => !!id && !!draft.pages[id]?.approved, out: SaveSet = { pages: [], add: [], change: [], remove: [], kw: {}, waiting: [], roles: [] };

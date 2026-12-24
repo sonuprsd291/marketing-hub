@@ -1294,7 +1294,7 @@ export const seoMaps = pgTable("seo_maps", {
   pos: integer("pos").notNull().default(0),
   rev: integer("rev").notNull().default(0),
   /** Words the AI read as the same for this client, and every word it was asked about. */
-  synonyms: jsonb("synonyms").$type<{ asked: string[]; sets: string[][] }>().notNull().default({ asked: [], sets: [] }),
+  synonyms: jsonb("synonyms").$type<{ asked: string[]; sets: string[][]; /** Which searches share a page, as judged once. */ pairs?: Record<string, "same" | "different" | "unsure"> }>().notNull().default({ asked: [], sets: [] }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 /** The saved map as it was before each save, so it can be put back. */

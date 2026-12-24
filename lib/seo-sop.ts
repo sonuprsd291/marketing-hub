@@ -610,6 +610,7 @@ export async function confirmProfile(c: Client, by: string, key: string) {
 /** The page brief: what the top pages cover and miss, hidden queries, facts available/missing, links and CTA. */
 export async function writeBrief(c: Client, pageId: string, competitorUrls: string[]) {
   const p = await getPage(c.id, pageId);
+  if (p.action === "new" && !p.approvedAt) throw new Error("This new page is only a suggestion. Approve it in Keyword Review and save the map first.");
   const checked = profileState(c, await workflowRow(c.id));
   if (!checked.ok) throw new Error(`${checked.why} Check it in SEO → Pages → Page briefs first: briefs are written from it.`);
   const [kws, pages, queries, facts, services] = await Promise.all([

@@ -59,7 +59,7 @@ test("local service: one page per area, and near me belongs to the service", () 
   const m = local.r.state.pages[same(local, ["laptop repair mumbai", "best laptop repair in mumbai", "laptop repair cost mumbai"])];
   assert.equal(m.action, "new"); assert.equal(m.type, "location"); assert.equal(m.main, "laptop repair mumbai");
   assert.equal(same(local, ["laptop screen replacement", "laptop screen replacement cost"]), "s:/services/laptop-screen-replacement");
-  assert.equal(same(local, ["data recovery", "hard disk data recovery"]), "s:/data-recovery"); assert.equal(local.r.state.pages[local.on("laptop battery replacement")].action, "new"); assert.equal(local.on("fixright"), "s:/");
+  assert.equal(same(local, ["data recovery", "hard disk data recovery"]), "s:/data-recovery"); assert.equal(local.on("laptop battery replacement"), null); assert.equal(local.r.state.hints["laptop battery replacement"].kind, "check"); assert.equal(local.on("fixright"), "s:/");
 });
 test("B2B: page fit beats Search Console, dealers get the dealer page, states get their own page", () => {
   assert.equal(same(b2b, ["ball valve", "ball valves manufacturer", "ball valve 50 mm", "ball valve price", "industrial ball valve supplier", "ball valve for steam"]), "s:/products/ball-valves");
