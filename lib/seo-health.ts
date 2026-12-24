@@ -64,10 +64,12 @@ export async function siteHealthAlerts(c: Client, { rows: known, read, res }: Ct
   });
   await safe(async () => {
     const rows = await db.select({ url: indexStatus.url, reason: indexStatus.reason, crawl: indexStatus.crawl }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), eq(indexStatus.inSitemap, true), sql`${indexStatus.crawl} is not null and (${indexStatus.crawl}->>'status')::int = 200`));
-    if (rows.length < 5) return;
+    if (!rows.length) return;
+    // On a very small site every page must have been read before the problem can be called fixed.
+    const [all] = await db.select({ n: sql<number>`count(*)::int` }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), eq(indexStatus.inSitemap, true)));
     const tpl = templateCounted(rows.map((r) => ({ url: r.url, words: r.crawl!.words, hash: r.crawl!.textHash })));
-    add(contentQualityAlert(qualityReport(rows.filter((r) => !r.crawl!.hops?.length).map((r) => ({ url: r.url, title: r.crawl!.title, h1: r.crawl!.h1, words: r.crawl!.words, noindex: r.crawl!.noindex, canonical: r.crawl!.canonical, template: tpl.has(r.url), googleReason: r.reason })))));
-    gone("content_quality", true, "The content problems are fixed.");
+    if (rows.length >= 5) add(contentQualityAlert(qualityReport(rows.filter((r) => !r.crawl!.hops?.length).map((r) => ({ url: r.url, title: r.crawl!.title, h1: r.crawl!.h1, words: r.crawl!.words, noindex: r.crawl!.noindex, canonical: r.crawl!.canonical, template: tpl.has(r.url), googleReason: r.reason }))), (u) => shortUrl(u, c.website)));
+    gone("content_quality", rows.length >= 5 || rows.length >= Number(all.n), "The content problems are fixed.");
   });
   await safe(async () => {
     const { getConnection, wordpressFor } = await import("./site-connections");

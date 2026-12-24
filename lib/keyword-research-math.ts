@@ -533,7 +533,7 @@ export type BrandTerms = { own: string[]; competitors: string[] };
 export const NO_BRANDS: BrandTerms = { own: [], competitors: [] };
 const compact = (s: string) => normKeyword(s).replace(/[^\p{L}\p{N}]+/gu, "");
 const LEGAL = new Set(["pvt", "private", "ltd", "limited", "llp", "llc", "inc", "co", "company", "corp", "corporation", "the", "and", "group", "india", "www", "com", "in", "net", "org"]);
-/** "Gable Top Pak Pvt Ltd" or "https://www.gabletoppak.com/x" → "gable top pak" / "gabletoppak". */
+/** "Blue Widget Co Pvt Ltd" or "https://www.bluewidgetco.com/x" → "blue widget co" / "bluewidgetco". */
 function brandName(raw: string): string {
   const t = raw.trim().toLowerCase();
   const url = /^(https?:\/\/)?(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/.test(t) ? t.replace(/^(https?:\/\/)?(www\.)?/, "").split(/[./]/)[0] : null;
@@ -553,7 +553,7 @@ export function brandTerms(c: { name: string; website?: string | null; competito
   const competitors = [...brandList(c.competitors), ...aiBrands.map(brandName)].filter((b) => compact(b).length >= 3 && !mine.has(compact(b)) && ![...mine].some((m) => m.includes(compact(b))));
   return { own, competitors: [...new Set(competitors)] };
 }
-/** Whole words match ("dbs" in "dbs agency"); long names match without spaces too ("gabletoppak" in "gable top pak"). */
+/** Whole words match ("dbs" in "dbs agency"); long names match without spaces too ("bluewidgetco" in "blue widget co"). */
 function hasBrand(keyword: string, brand: string): boolean {
   const c = compact(brand);
   if (c.length >= 5 && compact(keyword).includes(c)) return true;

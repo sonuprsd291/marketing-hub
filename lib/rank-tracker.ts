@@ -11,6 +11,9 @@ import { dailyRanks, keywordRegexes, normKeyword, summarise, isBigDrop, bucketOf
 import { ownPages, serpCompetitors, RANK_WINDOW_DAYS, type OwnPage, type Competitor } from "./rank-insight-math";
 import { countryName } from "./gsc-store-math";
 import { NOT_SHOWING } from "./seo-number-rules";
+import { emptyChecked } from "./alert-recheck-rules";
+import { latestAlerts, saveCheck } from "./alert-store";
+import { rankDropCheck } from "./rank-drop-rules";
 import { rankBasis, rankPoints, type RankBasis } from "./rank-points";
 
 export const MAX_KEYWORDS = 500;
@@ -100,21 +103,27 @@ export async function suggestKeywords(clientId: string, limit = 15) {
   return [...striking, ...page1].slice(0, limit).map((r) => ({ keyword: normKeyword(r.query), position: Math.round(r.position * 10) / 10, impressions: r.impressions, clicks: r.clicks, easy: r.position > 10 }));
 }
 
-/** Daily: refresh positions, then raise one alert per client listing big drops (shows in Alerts and the daily email). */
+/** Daily: refresh positions, then test the ranking drops. */
 export async function dailyRankCheck(c: Client) {
   const msg = await syncRanks(c);
-  if (msg === null) return null;
+  if (msg !== null) await checkRankDrops(c);
+  return msg;
+}
+/** One alert per client that names the keywords that dropped (shows in Alerts and the daily email). */
+export async function checkRankDrops(c: Client) {
   const basis = await rankBasis(c.id), table = await rankTable(c.id, basis);
   // Live checks (when on) are the more exact source: a keyword with a clear live drop is reported from those.
   const live = c.serpTracking ? await liveHistory(table.map((k) => k.id), daysAgo(21)) : new Map();
   const liveDrops = table.flatMap((k) => { const h = live.get(k.id); const d = h ? liveDrop(h, h.at(-1)!.depth) : null; return d ? [{ keyword: k.keyword, ...d, live: true }] : []; });
   const seen = new Set(liveDrops.map((d) => d.keyword));
   const drops = [...liveDrops, ...table.filter((k) => !seen.has(k.keyword) && !live.has(k.id) && isBigDrop(k)).map((k) => ({ keyword: k.keyword, previous: k.previous!, current: k.current, live: false }))];
-  if (drops.length) {
-    const list = drops.slice(0, 5).map((d) => `“${d.keyword}” ${d.previous} → ${d.current ?? (d.live ? "not found" : NOT_SHOWING.toLowerCase())}${d.live ? " (live)" : ""}`).join(", ");
-    await db.insert(alerts).values({ clientId: c.id, type: "rank_drop", severity: drops.some((d) => bucketOf(d.previous) === "top3" || bucketOf(d.previous) === "top10") ? "warning" : "info", message: `Google rankings dropped for ${drops.length} tracked keyword${drops.length === 1 ? "" : "s"}${basis.market ? ` in ${basis.label}` : ""}: ${list}${drops.length > 5 ? "…" : ""}`, day: today() }).onConflictDoNothing();
-  }
-  return msg;
+  // One alert that follows the keywords: kept up to date while they are down, closed when they are back.
+  const rows = await latestAlerts(c.id, ["rank_drop"]), res = emptyChecked(), at = (k: (typeof table)[number]) => { const h = live.get(k.id)?.at(-1); return h ? { current: h.position ?? null, known: true } : { current: k.current, known: k.current !== null || k.impressions === 0 }; };
+  const r = rankDropCheck(rows.get("rank_drop") ?? null, drops, table.map((k) => ({ keyword: k.keyword, ...at(k) })), basis.market ? ` in ${basis.label}` : "", today());
+  if (r.finding) res.found.push(r.finding);
+  if (r.still) { res.still.add("rank_drop"); res.items.set("rank_drop", { items: r.still.items, ours: rows.get("rank_drop")?.evidence?.ours ?? [], message: r.still.message }); }
+  if (r.gone) res.gone.set("rank_drop", r.gone);
+  await saveCheck(c.id, today(), rows, res);
 }
 
 export async function clientForRanks(id: string) {

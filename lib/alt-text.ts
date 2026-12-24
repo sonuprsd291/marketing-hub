@@ -2,7 +2,7 @@
 
 const JUNK = new Set(["img", "image", "images", "photo", "pic", "picture", "dsc", "dscn", "dcim", "screenshot", "whatsapp", "untitled", "copy", "final", "new", "edited", "scaled", "rotated", "thumb", "thumbnail", "banner", "hero", "bg", "background", "default", "placeholder", "large", "medium", "small", "min", "web", "mobile", "desktop", "cropped", "pexels", "unsplash", "pixabay", "freepik", "shutterstock", "stock", "file", "upload", "uploads", "wp", "content", "at", "pm", "am"]);
 
-/** "gable-top-carton-500ml-300x200.jpg" → "Gable top carton 500ml". null when the name is a camera number, hash or stock-photo id. */
+/** "blue-widget-500ml-300x200.jpg" → "Blue widget 500ml". null when the name is a camera number, hash or stock-photo id. */
 export function altFromFilename(src: string): string | null {
   let name = src;
   try { name = decodeURIComponent(new URL(src, "https://x.local").pathname.split("/").pop() ?? ""); } catch { name = src.split(/[?#]/)[0].split("/").pop() ?? ""; }
@@ -55,7 +55,7 @@ export function imagesWithoutAlt(html: string, pageUrl: string, max = 30): Image
 export function humanAlt(i: ImageInfo): { alt: string; how: string } | null {
   const ok = (s: string) => s.length >= 5 && s.length <= 125 && /[a-z]{3,}/i.test(s);
   if (ok(i.caption)) return { alt: i.caption, how: "from its caption" };
-  // WordPress copies the file name into the title ("gable-top-carton-500ml"): that is a file name, not a description.
+  // WordPress copies the file name into the title ("blue-widget-500ml"): that is a file name, not a description.
   if (ok(i.title) && !/^(img|image|dsc)[-_ ]?\d+/i.test(i.title) && !/^[\w.]+([-_][\w.]+)+$/.test(i.title)) return { alt: i.title, how: "from its title" };
   return null;
 }
@@ -79,7 +79,7 @@ export function cleanAlt(raw: unknown): string | null {
 }
 
 const STOP = new Set(["a", "an", "the", "and", "or", "of", "in", "on", "with", "for", "to", "at", "by", "from", "its", "is"]);
-/** Keyword lists ("carton, cartons, gable top, carton supplier") or one word repeated 3+ times. */
+/** Keyword lists ("widget, widgets, blue widget, widget supplier") or one word repeated 3+ times. */
 export function stuffedAlt(s: string): boolean {
   if (s.split(",").length >= 4) return true;
   const n = new Map<string, number>();

@@ -1,6 +1,6 @@
 /**
  * The client profile as a keyword filter: products never sold, things never to say or claim, and competitor brands.
- * Reads the profile's own sentences ("never offer empty cartons or bottles") into short terms, and decides when the
+ * Reads the profile's own sentences ("never offer used widgets or gadgets") into short terms, and decides when the
  * profile needs a person's check before page briefs. Pure (no server imports) so scripts/test-seo-profile-rules.mjs can import it.
  */
 import { PROFILE_FIELDS, type BusinessProfile } from "./business-profile";
@@ -28,14 +28,14 @@ function termsIn(text: string): string[] {
     if (NAMING.test(part)) continue;
     let prefix: string[] = [];
     const pieces = part.split(/\s*\/\s*|\s+(?:or|and|nor)\s+/i);
-    // "bottle or carton manufacturers" means bottle manufacturers, not every bottle.
+    // "widget or gadget makers" means widget makers, not every widget.
     const role = /\s(manufacturers?|makers?|manufacturing|making|factory|factories|suppliers?|dealers?|traders?|recycling|printing|machines?)$/i.exec(pieces[pieces.length - 1])?.[1];
     for (const [i, raw] of pieces.entries()) {
       const piece = role && i < pieces.length - 1 && !new RegExp(`\\b${role}$`, "i").test(raw.trim()) ? `${raw.trim()} ${role}` : raw;
       let t = piece.trim(), before = "";
       while (t !== before) { before = t; t = t.replace(LEAD, "").replace(TAIL, "").trim(); }
       let w = wordsOf(t);
-      // "empty cartons or bottles" means empty bottles, not every bottle.
+      // "used widgets or gadgets" means used gadgets, not every gadget.
       if (w.length === 1 && prefix.length) w = [...prefix, ...w]; else prefix = w.slice(0, -1);
       if (!w.length || w.length > 4 || (w.length === 1 && (w[0].length < 3 || TOO_WIDE.has(w[0]))) || !isRealKeyword(w.join(" "))) continue;
       out.push(w.join(" "));

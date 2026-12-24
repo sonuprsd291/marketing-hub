@@ -10,6 +10,7 @@ import { classify, classifyBing, bingWhen, pickDue, quotaLeft, isFatal, inProper
 import { crawlDue, crawlVerdict, urlKey, type SearchNumbers } from "./crawl-math";
 import { crawlUrl } from "./url-crawl";
 import { probeMissingPage } from "./missing-page-check";
+import { dailyPages, knownChanges, saveCrawl } from "./page-changes";
 import { daysAgo, today } from "./dates";
 import { pageTotalsFor } from "./page-totals";
 
@@ -176,7 +177,8 @@ const bingFailed = async (r: { id: string }, msg: string) => { await db.update(i
 export async function crawlPages(c: Client, opts: { limit?: number; deadline?: number; sitemaps?: string[] } = {}): Promise<CrawlRun> {
   const rows = (await db.select({ id: indexStatus.id, url: indexStatus.url, crawl: indexStatus.crawl, crawledAt: indexStatus.crawledAt }).from(indexStatus)
     .where(and(eq(indexStatus.clientId, c.id), opts.sitemaps?.length ? and(eq(indexStatus.inSitemap, true), inSitemaps(opts.sitemaps)) : tracked))).filter((r) => isPageUrl(r.url));
-  const all = crawlDue(rows, new Date(), 1e6), due = all.slice(0, opts.limit ?? 300), deadline = opts.deadline ?? Date.now() + 120_000;
+  const [daily, known] = await Promise.all([dailyPages(c.id, rows.length), knownChanges(c.id)]);
+  const all = crawlDue(rows, new Date(), 1e6, daily), due = all.slice(0, opts.limit ?? 300), deadline = opts.deadline ?? Date.now() + 120_000;
   const out: CrawlRun = { crawled: 0, redirects: 0, broken: 0, left: 0 };
   // One made-up address a week: does this site answer 404 for a page that doesn't exist?
   if (due.length) await probeMissingPage(c).catch(() => null);
@@ -185,7 +187,7 @@ export async function crawlPages(c: Client, opts: { limit?: number; deadline?: n
     while (next < due.length && Date.now() < deadline - 5_000) {
       const r = due[next++];
       const crawl = await crawlUrl(r.url, Math.min(15_000, Math.max(3_000, deadline - Date.now() - 2_000)));
-      await db.update(indexStatus).set({ crawl, crawledAt: new Date() }).where(eq(indexStatus.id, r.id));
+      await saveCrawl(r, crawl, known);
       const v = crawlVerdict(r.url, crawl);
       out.crawled++; if (v === "redirect" || v === "redirect_home" || v === "redirect_broken") out.redirects++; if (v === "broken" || v === "server_error" || v === "redirect_broken") out.broken++;
     }
@@ -212,14 +214,14 @@ export async function checkUrls(c: Client, urls: string[], o: { watch?: boolean 
   if (!c.website) throw new Error("Add the client's website first.");
   const list = [...new Set(urls.map((u) => u.trim()).filter(Boolean))].slice(0, 20);
   for (const u of list) if (!/^https?:\/\//i.test(u) || !sameSite(u, c.website)) throw new Error(`${u.slice(0, 120)} isn't a page on ${c.website}.`);
-  const known = new Map((await db.select({ id: indexStatus.id, url: indexStatus.url, inSitemap: indexStatus.inSitemap, origin: indexStatus.origin, state: indexStatus.state, reason: indexStatus.reason, checkedAt: indexStatus.checkedAt }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), inArray(indexStatus.url, list)))).map((r) => [r.url, r]));
+  const known = new Map((await db.select({ id: indexStatus.id, url: indexStatus.url, inSitemap: indexStatus.inSitemap, origin: indexStatus.origin, state: indexStatus.state, reason: indexStatus.reason, checkedAt: indexStatus.checkedAt, crawl: indexStatus.crawl, crawledAt: indexStatus.crawledAt }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), inArray(indexStatus.url, list)))).map((r) => [r.url, r]));
   const fresh = list.filter((u) => !known.has(u));
-  if (fresh.length) for (const r of await db.insert(indexStatus).values(fresh.map((url) => ({ clientId: c.id, url, inSitemap: false, origin: watch ? "manual" : "sitemap" }))).onConflictDoNothing().returning({ id: indexStatus.id, url: indexStatus.url, inSitemap: indexStatus.inSitemap, origin: indexStatus.origin, state: indexStatus.state, reason: indexStatus.reason, checkedAt: indexStatus.checkedAt })) known.set(r.url, r);
+  if (fresh.length) for (const r of await db.insert(indexStatus).values(fresh.map((url) => ({ clientId: c.id, url, inSitemap: false, origin: watch ? "manual" : "sitemap" }))).onConflictDoNothing().returning({ id: indexStatus.id, url: indexStatus.url, inSitemap: indexStatus.inSitemap, origin: indexStatus.origin, state: indexStatus.state, reason: indexStatus.reason, checkedAt: indexStatus.checkedAt, crawl: indexStatus.crawl, crawledAt: indexStatus.crawledAt })) known.set(r.url, r);
   // Pages that left the sitemap are watched again once someone checks them by hand.
   // (A one-off check, watch: false, stores its answer on a row index coverage doesn't watch.)
   const revive = watch ? [...known.values()].filter((r) => !r.inSitemap && r.origin === "sitemap").map((r) => r.id) : [];
   if (revive.length) await db.update(indexStatus).set({ origin: "manual" }).where(inArray(indexStatus.id, revive));
-  const google = await googleQuotaLeft(c);
+  const google = await googleQuotaLeft(c), recorded = await knownChanges(c.id);
   const bing = await bingSiteFor(c).catch((e) => ({ why: clean(e) }));
   const recent = (r: { checkedAt: Date | null; state: string } | undefined) => !!r?.checkedAt && r.checkedAt.getTime() > since().getTime() && (r.state === "indexed" || r.state === "not_indexed");
   let slot = 0;
@@ -231,7 +233,7 @@ export async function checkUrls(c: Client, urls: string[], o: { watch?: boolean 
     const [g, b, cr] = await Promise.all([
       !c.gscSiteUrl ? "Search Console not connected" : !inProperty(url, c.gscSiteUrl) ? "Outside the Search Console property" : i < 0 ? `${row.state === "indexed" ? "Indexed" : "Not indexed"}${row.reason && row.state !== "indexed" ? ` (${row.reason})` : ""}, checked in the last 24 hours (no new inspection used)` : i >= google ? "Today's Google limit is used up" : inspectGoogle(c.gscSiteUrl, row).catch(async (e) => { const m = clean(e); await googleFailed(row, m); return `Couldn't check: ${m}`; }),
       "key" in bing ? inspectBing(bing.key, bing.site, row).catch(async (e) => { const m = clean(e); await bingFailed(row, m); return `Couldn't check: ${m}`; }) : bing.why,
-      crawlUrl(url).then(async (crawl) => { await db.update(indexStatus).set({ crawl, crawledAt: new Date() }).where(eq(indexStatus.id, row.id)); return crawlVerdict(url, crawl) ?? ""; }),
+      crawlUrl(url).then(async (crawl) => { await saveCrawl(row, crawl, recorded); return crawlVerdict(url, crawl) ?? ""; }),
     ]);
     return { ...res, google: g, bing: b, crawl: cr };
   }));
@@ -273,7 +275,9 @@ export async function checkIndexCoverage(c: Client, opts: { engines?: Engine[]; 
 
 /** Background top-up for the 15-minute job: one small batch per client, within a time budget. */
 export async function runIndexCoverage(budgetMs = 60_000): Promise<{ checked: number; errors: string[] }> {
-  const list = await db.select().from(clients).where(and(eq(clients.active, true), isNotNull(clients.website)));
+  const every = await db.select().from(clients).where(and(eq(clients.active, true), isNotNull(clients.website))).orderBy(asc(clients.id));
+  // Start with another client each time, so a large site can't use up everyone's turn.
+  const turn = every.length ? Math.floor(Date.now() / 900_000) % every.length : 0, list = [...every.slice(turn), ...every.slice(0, turn)];
   const started = Date.now(), errors: string[] = [], bingCache: { sites?: BingSite[] } = {};
   let checked = 0;
   for (const c of list) {

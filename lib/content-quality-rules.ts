@@ -65,13 +65,14 @@ export function qualityReport(pages: QualityPage[]): QualityReport {
 }
 
 /** One alert when content problems are worth a look. Null when there is nothing (or too little) to report. */
-export function contentQualityAlert(r: QualityReport): { type: string; severity: "warning"; message: string } | null {
+export function contentQualityAlert(r: QualityReport, show: (url: string) => string = (u) => u): { type: string; severity: "warning"; message: string } | null {
   const dupPages = r.duplicateTitles.reduce((n, g) => n + g.urls.length, 0);
+  const names = (urls: string[]) => ` (${urls.slice(0, 2).map(show).join(", ")}${urls.length > 2 ? ` and ${urls.length - 2} more` : ""})`;
   const parts = [
-    dupPages >= 4 ? `${dupPages} pages share ${r.duplicateTitles.length} title${r.duplicateTitles.length === 1 ? "" : "s"}` : "",
-    r.slugCopies.length ? `${r.slugCopies.length} copied page${r.slugCopies.length === 1 ? "" : "s"} (-2 addresses)` : "",
-    r.titleMismatches.length ? `${r.titleMismatches.length} title${r.titleMismatches.length === 1 ? "" : "s"} that don't match the page` : "",
-    r.notIndexed.length >= 5 ? `${r.notIndexed.length} pages crawled but not indexed (${Object.entries(r.reasonCounts).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, n]) => k === "unknown" ? `${n} for an unknown reason` : `${n} maybe ${REASON_WORD[k as LikelyReason["code"]]}`).join(", ")})` : "",
+    dupPages >= 4 ? `${dupPages} pages share ${r.duplicateTitles.length} title${r.duplicateTitles.length === 1 ? "" : "s"}${names(r.duplicateTitles.flatMap((g) => g.urls))}` : "",
+    r.slugCopies.length ? `${r.slugCopies.length} copied page${r.slugCopies.length === 1 ? "" : "s"} with a -2 address${names(r.slugCopies.map((c) => c.copy))}` : "",
+    r.titleMismatches.length ? `${r.titleMismatches.length} title${r.titleMismatches.length === 1 ? "" : "s"} that don't match the page${names(r.titleMismatches.map((t) => t.url))}` : "",
+    r.notIndexed.length >= 5 ? `${r.notIndexed.length} pages crawled but not indexed${names(r.notIndexed.map((n) => n.url))}, ${Object.entries(r.reasonCounts).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, n]) => k === "unknown" ? `${n} for an unknown reason` : `${n} maybe ${REASON_WORD[k as LikelyReason["code"]]}`).join(", ")}` : "",
   ].filter(Boolean);
   if (!parts.length) return null;
   return { type: "content_quality", severity: "warning", message: `Content problems on the site: ${parts.join("; ")}. See SEO → Indexing for the pages and fixes.` };

@@ -24,6 +24,7 @@ import { pageKeyOf } from "../seo-safe-rules";
 import { targetKeywords } from "../target-keywords";
 import { adviceOf, allowedIdeas } from "../advice";
 import { targetsFirst, targetLevel, pageLevel, targetsBrief } from "../target-keywords-math";
+import { pushGoal } from "../seo-queue-rules";
 export {expectedCtr} from "../opportunity-rules";
 
 export async function seoOpportunities(clientId: string) {
@@ -95,7 +96,7 @@ ${declining.map((p) => `${p.page} | ${p.clicks} | ${p.prevClicks}`).join("\n") |
       })),
       blogIdeas: striking.slice(0, 5).map((k) => ({
         title: `Create/expand content for “${k.query}”`,
-        brief: `Ranking at position ${k.position.toFixed(1)} with ${k.impressions} impressions. A dedicated, in-depth section or article could move this onto page 1.`,
+        brief: `Ranking at position ${k.position.toFixed(1)} with ${k.impressions} impressions. A dedicated, in-depth section or article could help it move ${pushGoal(k.position) ?? "up"}.`,
         keywords: [k.query],
       })),
       refreshes: declining.map((p) => ({

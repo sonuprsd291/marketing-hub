@@ -25,7 +25,7 @@ export async function saveCheck(clientId: string, day: string, rows: Map<string,
   const found = new Map<string, Finding>(x.found.map((f) => [f.type, f])), out: { alert: Alert; fresh: boolean }[] = [], now = new Date();
   for (const type of new Set([...found.keys(), ...rows.keys()])) {
     const row = rows.get(type) ?? null, f = found.get(type) ?? null, still = x.still.has(type), items = x.items.get(type);
-    const step = nextStep(row, { finding: f, gone: x.gone.has(type), still, day }), evidence = mergeEvidence(row, f, items), message = wording(type, evidence, f?.message ?? row?.message ?? "");
+    const step = nextStep(row, { finding: f, gone: x.gone.has(type), still, day }), evidence = mergeEvidence(row, f, items), message = items?.message ?? wording(type, evidence, f?.message ?? row?.message ?? "");
     if (step === "create") {
       const [a] = await db.insert(alerts).values({ clientId, type, severity: f!.severity, message, day, lastDay: day, evidence, checkedAt: now, checkState: "still" }).onConflictDoNothing().returning();
       if (a) { await log([{ alertId: a.id, kind: "opened", by: CHECK }]); out.push({ alert: a, fresh: true }); }
