@@ -30,6 +30,7 @@ import { KeywordResearch } from "@/components/research-screen";
 import { requireUser } from "@/lib/auth";
 import { isSpamResult, spamState, SPAM_SAYS, type SpamPageRow } from "@/lib/spam-rules";
 import { KeywordMap } from "@/components/keyword-map";
+import { sumVolumes } from "@/lib/seo-number-rules";
 import * as A from "@/app/(app)/seo/sop-actions/actions";
 
 type Sp = Record<string, string | string[] | undefined>;
@@ -256,7 +257,7 @@ export async function SopBriefs({ searchParams }: { searchParams: SP }) {
   if (p) return <PageDetail c={c} w={w} p={p} tab={tab} sp={sp} />;
   const back = `/seo/briefs?tab=${tab}`;
   const kwOf = (x: SeoPage) => w.keywords.filter((k) => k.pageId === x.id);
-  const ordered = [...w.pages].sort((a, b) => workOrderKey({ pageType: a.pageType as PageType, action: a.action as PageAction, volume: kwOf(a).reduce((s, k) => s + (k.searches ?? 0), 0) }) - workOrderKey({ pageType: b.pageType as PageType, action: b.action as PageAction, volume: kwOf(b).reduce((s, k) => s + (k.searches ?? 0), 0) }));
+  const ordered = [...w.pages].sort((a, b) => workOrderKey({ pageType: a.pageType as PageType, action: a.action as PageAction, volume: sumVolumes(kwOf(a)) }) - workOrderKey({ pageType: b.pageType as PageType, action: b.action as PageAction, volume: sumVolumes(kwOf(b)) }));
   const frozen = frozenOf(w), todo = ordered.filter((x) => !frozen(x)), waiting = ordered.filter((x) => frozen(x));
   return <>
     <StepHeader c={c} states={states} k={TAB_STEP[tab]} back={back} extra="Work order: home, then service pages, location and category pages, then supporting articles."

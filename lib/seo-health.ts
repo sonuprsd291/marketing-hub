@@ -1,7 +1,8 @@
 import "server-only";
-import { and, eq, gte, sql } from "drizzle-orm";
-import { db, gscFacts, indexStatus, sitemapFiles, type Client } from "./db";
-import { daysAgo, lastNDays } from "./dates";
+import { and, eq, sql } from "drizzle-orm";
+import { db, indexStatus, sitemapFiles, type Client } from "./db";
+import { daysAgo, lastNDays, today } from "./dates";
+import { pageTotalsFor } from "./page-totals";
 import { totalsFor } from "./metrics";
 import { qualityReport, contentQualityAlert } from "./content-quality-rules";
 import { templateCounted } from "./content-text";
@@ -32,8 +33,7 @@ export async function siteHealthAlerts(c: Client, { rows: known, read, res }: Ct
       gone("broken_pages", n.ok > 0 && !n.unread, "No missing pages were found in the last page check.");
     };
     if (!rows.length) return confirm();
-    const imp = await db.select({ page: gscFacts.page, impressions: sql<number>`sum(${gscFacts.impressions})::int` }).from(gscFacts)
-      .where(and(eq(gscFacts.clientId, c.id), gte(gscFacts.date, since), sql`${gscFacts.page} in (${sql.join(rows.map((r) => sql`${r.url}`), sql`, `)})`)).groupBy(gscFacts.page);
+    const { rows: imp } = await pageTotalsFor(c.id, { start: since, end: today() }, { pages: rows.map((r) => r.url) });
     const by = new Map(imp.map((r) => [r.page, r.impressions]));
     add(brokenPagesAlert(rows.map((r) => ({ url: r.url, inSitemap: r.inSitemap, status: r.crawl?.status ?? null, impressions: by.get(r.url) ?? 0 })), c.website));
     if (!out.some((a) => a.type === "broken_pages")) await confirm();

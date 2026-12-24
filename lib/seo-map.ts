@@ -60,7 +60,7 @@ async function sitePages(c: Client, state: MapState, read = false): Promise<{ al
 }
 async function keywordRows(clientId: string): Promise<MapKeyword[]> {
   const [rows, tracked] = await Promise.all([
-    db.select({ keyword: seoKeywords.keyword, searches: seoKeywords.searches, volumeKnown: seoKeywords.volumeKnown, impressions: seoKeywords.impressions, position: seoKeywords.position, gscPage: seoKeywords.gscPage, intent: seoKeywords.intent, serviceId: seoKeywords.serviceId, priority: seoKeywords.priority }).from(seoKeywords).where(and(eq(seoKeywords.clientId, clientId), mapped)).orderBy(desc(sql`coalesce(${seoKeywords.searches}, 0)`), asc(seoKeywords.keyword)),
+    db.select({ keyword: seoKeywords.keyword, searches: seoKeywords.searches, volumeKnown: seoKeywords.volumeKnown, volumeKey: seoKeywords.volumeKey, impressions: seoKeywords.impressions, position: seoKeywords.position, gscPage: seoKeywords.gscPage, intent: seoKeywords.intent, serviceId: seoKeywords.serviceId, priority: seoKeywords.priority }).from(seoKeywords).where(and(eq(seoKeywords.clientId, clientId), mapped)).orderBy(desc(sql`coalesce(${seoKeywords.searches}, 0)`), asc(seoKeywords.keyword)),
     db.select({ keyword: rankKeywords.keyword, target: rankKeywords.targetUrl }).from(rankKeywords).where(eq(rankKeywords.clientId, clientId)),
   ]);
   const target = new Map(tracked.map((t) => [t.keyword, t.target]));
@@ -80,7 +80,7 @@ export async function loadMap(c: Client) {
   const { all: site, live, gone } = await sitePages(c, d.state), rowKeys = new Set(Object.values(d.state.pages).filter((p) => p.url).map((p) => pageKeyOf(p.url!)));
   return { website: c.website, state: d.state, live: d.live, ...tags(d), history: d.history.slice(0, d.pos).slice(-30).reverse().map(({ label, by, at }) => ({ label, by, at })),
     site: site.filter((s) => !rowKeys.has(pageKeyOf(s.url))).map(({ id, url, title }): SitePageRow => ({ id, url, title })), siteTitles: Object.fromEntries(site.filter((s) => s.title && live.has(pageKeyOf(s.url)) && rowKeys.has(pageKeyOf(s.url))).map((s) => [pageKeyOf(s.url), s.title!])), livePages: live.size, builtKeys: [...live], goneKeys: [...gone],
-    keywords: kws.map((k) => ({ k: k.keyword, s: k.volumeKnown ? k.searches : null, i: k.impressions, n: k.intent })), context: groupContext(c, services.map((s) => ({ id: s.id, name: s.name, areas: s.areas })), [], d.synonyms.sets),
+    keywords: kws.map((k) => ({ k: k.keyword, s: k.volumeKnown ? k.searches : null, v: k.volumeKey, i: k.impressions, n: k.intent })), context: groupContext(c, services.map((s) => ({ id: s.id, name: s.name, areas: s.areas })), [], d.synonyms.sets),
     frozen: Object.fromEntries([...frozen].map(([k, r]) => [k, r.freezeUntil])), versions };
 }
 

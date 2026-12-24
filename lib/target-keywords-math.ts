@@ -3,6 +3,7 @@
  * Pure helpers so every SEO list (queue, opportunities, rewrites, articles, refreshes, links) ranks them first the same way.
  */
 import { keywordFits } from "./ctr-helpers";
+import { enoughData } from "./seo-number-rules";
 
 export type TargetKeyword = {
   keyword: string; main: boolean; group?: string | null; page?: string | null;
@@ -20,7 +21,7 @@ export const TARGET_WEIGHT = { main: 3, tracked: 1.5 } as const;
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 
-/** The target a search term belongs to: the exact keyword, or a longer search that holds all of its words ("water bottle manufacturer in mumbai"). Main wins over tracked. */
+/** The target a search term belongs to: the exact keyword, or a longer search that holds all of its words ("[service] provider in [city]"). Main wins over tracked. */
 export function targetFor(query: string | null | undefined, targets: TargetKeyword[]): TargetKeyword | null {
   const q = norm(String(query ?? ""));
   if (!q || !targets.length) return null;
@@ -67,21 +68,20 @@ export function targetsBrief(targets: TargetKeyword[], max = 15) {
   return [main.length ? `Main target keywords (highest priority): ${main.slice(0, max).join(", ")}.` : "", rest.length ? `Other target keywords: ${rest.slice(0, max).join(", ")}.` : ""].filter(Boolean).join(" ");
 }
 
-export type TargetReportRow = { keyword: string; main: boolean; position: number | null; prevPosition: number | null; change: number | null };
+export type TargetReportRow = { keyword: string; main: boolean; position: number | null; prevPosition: number | null; change: number | null; /** Impressions in each period: 0 = not showing, under 10 = too little data. Missing on reports saved earlier. */ impressions?: number; prevImpressions?: number };
 type PeriodPoint = { date: string; position: number; impressions: number };
-/** Impression-weighted average position over a date range (plain average when no day had impressions); null when no data. */
+/** Impression-weighted average position over a date range; null when it showed under 10 times (too little data to say). */
 export function periodPosition(points: PeriodPoint[], start: string, end: string): number | null {
   const pts = points.filter((p) => p.date >= start && p.date <= end);
-  if (!pts.length) return null;
   const w = pts.reduce((s, p) => s + p.impressions, 0);
-  const v = w > 0 ? pts.reduce((s, p) => s + p.position * p.impressions, 0) / w : pts.reduce((s, p) => s + p.position, 0) / pts.length;
-  return Math.round(v * 10) / 10;
+  return enoughData(w) ? Math.round((pts.reduce((s, p) => s + p.position * p.impressions, 0) / w) * 10) / 10 : null;
 }
 /** Report rows for the client's target keywords: main first, then by current position (unranked last). Positive change = moved up. */
 export function targetReportRows(kws: { keyword: string; main: boolean; points: PeriodPoint[] }[], cur: { start: string; end: string }, prev: { start: string; end: string }, max = 20): TargetReportRow[] {
   return kws.map((k) => {
     const position = periodPosition(k.points, cur.start, cur.end), prevPosition = periodPosition(k.points, prev.start, prev.end);
-    return { keyword: k.keyword, main: k.main, position, prevPosition, change: position != null && prevPosition != null ? Math.round((prevPosition - position) * 10) / 10 : null };
+    const shown = (w: { start: string; end: string }) => k.points.reduce((n, p) => n + (p.date >= w.start && p.date <= w.end ? p.impressions : 0), 0);
+    return { keyword: k.keyword, main: k.main, position, prevPosition, impressions: shown(cur), prevImpressions: shown(prev), change: position != null && prevPosition != null ? Math.round((prevPosition - position) * 10) / 10 : null };
   }).sort((a, b) => Number(b.main) - Number(a.main) || (a.position ?? 999) - (b.position ?? 999)).slice(0, max);
 }
 
@@ -89,18 +89,16 @@ type LivePoint = { date: string; position: number | null };
 type GscPoint = { date: string; position: number; impressions: number };
 /**
  * Where a tracked keyword stands now. A live check from the last 7 days wins (null there = not in the results read);
- * otherwise the impression-weighted Search Console position over the latest 7 days with data. No data at all → unchecked.
+ * otherwise the impression-weighted Search Console position over the 7 days up to `end`, the newest day stored. A few
+ * impressions say nothing (unchecked); a full week without any, after it did show, means it is not showing now.
  */
-export function targetStatus(live: LivePoint[], gsc: GscPoint[], today: string): { position: number | null; impressions: number; checked: boolean } {
+export function targetStatus(live: LivePoint[], gsc: GscPoint[], today: string, end?: string): { position: number | null; impressions: number; checked: boolean } {
   const back = (d: string, n: number) => { const t = new Date(`${d}T00:00:00Z`); t.setUTCDate(t.getUTCDate() - n); return t.toISOString().slice(0, 10); };
-  const g = [...gsc].sort((a, b) => a.date.localeCompare(b.date)), last = g.at(-1)?.date;
+  const g = [...gsc].sort((a, b) => a.date.localeCompare(b.date)), last = end ?? g.at(-1)?.date;
   const week = last ? g.filter((p) => p.date > back(last, 7)) : [];
   const impressions = week.reduce((s, p) => s + p.impressions, 0);
   const l = [...live].sort((a, b) => a.date.localeCompare(b.date)).at(-1);
   if (l && l.date > back(today, 7)) return { position: l.position, impressions, checked: true };
-  if (week.length) {
-    const w = impressions || week.length, pos = week.reduce((s, p) => s + p.position * (impressions ? p.impressions : 1), 0) / w;
-    return { position: Math.round(pos * 10) / 10, impressions, checked: true };
-  }
-  return { position: null, impressions: 0, checked: !!l };
+  if (enoughData(impressions)) return { position: Math.round((week.reduce((s, p) => s + p.position * p.impressions, 0) / impressions) * 10) / 10, impressions, checked: true };
+  return { position: null, impressions, checked: !!l || (!impressions && g.length > 0) };
 }

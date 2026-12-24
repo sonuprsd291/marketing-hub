@@ -1,4 +1,5 @@
 /** Pure helpers for the full Search Console store and explorer (no server imports, so scripts/test-gsc-store.mjs can load it). */
+import { countryOf } from "./countries";
 
 export const GSC_STORE = {
   /** Google keeps 16 months; 486 days covers it with a day to spare. */
@@ -36,20 +37,27 @@ export function toFacts(date: string, rows: ApiRow[], withPage: boolean): FactRo
   });
 }
 
-/** Common ISO 3166 alpha-2 codes and names → Search Console's lowercase alpha-3. Alpha-3 passes through. */
-const COUNTRIES: Record<string, string> = {
-  in: "ind", india: "ind", us: "usa", usa: "usa", "united states": "usa", gb: "gbr", uk: "gbr", "united kingdom": "gbr", ae: "are", uae: "are", "united arab emirates": "are",
-  sa: "sau", "saudi arabia": "sau", ca: "can", canada: "can", au: "aus", australia: "aus", sg: "sgp", singapore: "sgp", np: "npl", nepal: "npl", bd: "bgd", bangladesh: "bgd",
-  lk: "lka", "sri lanka": "lka", pk: "pak", pakistan: "pak", de: "deu", germany: "deu", fr: "fra", france: "fra", my: "mys", malaysia: "mys", qa: "qat", qatar: "qat",
-  om: "omn", oman: "omn", kw: "kwt", kuwait: "kwt", bh: "bhr", bahrain: "bhr", ke: "ken", kenya: "ken", ng: "nga", nigeria: "nga", za: "zaf", "south africa": "zaf",
-  ph: "phl", philippines: "phl", id: "idn", indonesia: "idn", nl: "nld", netherlands: "nld", it: "ita", italy: "ita", es: "esp", spain: "esp", nz: "nzl", "new zealand": "nzl",
-};
-export function countryCode(input: string | null | undefined): string | null {
-  const v = (input ?? "").trim().toLowerCase();
-  if (!v) return null;
-  if (/^[a-z]{3}$/.test(v) && !COUNTRIES[v]) return v;
-  return COUNTRIES[v] ?? null;
+export type PageDay = { date: string; page: string; clicks: number; impressions: number; positionSum: number };
+/** Page totals come as [date, page]. */
+export const toPageDays = (rows: ApiRow[]): PageDay[] => rows.map((r) => ({ date: r.keys[0], page: (r.keys[1] ?? "").slice(0, 2000), clicks: r.clicks, impressions: r.impressions, positionSum: r.position * r.impressions }));
+
+/** Stored days still without page totals, as date ranges to ask Google for in one go, newest first. */
+export function totalRanges(days: string[], maxDays = 31, max = 6): { start: string; end: string; days: string[] }[] {
+  const out: { start: string; end: string; days: string[] }[] = [];
+  for (const d of [...days].sort().reverse()) {
+    const cur = out.at(-1);
+    if (cur && shiftDay(cur.end, -maxDays) < d) { cur.start = d; cur.days.push(d); }
+    else if (out.length < max) out.push({ start: d, end: d, days: [d] });
+    else break;
+  }
+  return out;
 }
+
+/** Whether an answer can use Google's own page totals: whole pages (or pages per day), with nothing that splits a page's traffic by search, country or device. */
+export const wantsPageTotals = (o: { groupBy: readonly Group[]; queries?: unknown[]; queryContains?: string; country?: string | null; device?: string | null }) =>
+  o.groupBy.includes("page") && o.groupBy.every((g) => g === "page" || g === "date") && !o.queries?.length && !o.queryContains && !o.country && !o.device;
+
+export { countryName, countryOf as countryCode } from "./countries";
 export const DEVICES = ["DESKTOP", "MOBILE", "TABLET"] as const;
 export function deviceCode(input: string | null | undefined): string | null {
   const v = (input ?? "").trim().toUpperCase();
@@ -114,13 +122,6 @@ export function rangeCoverage(start: string, end: string, loaded: Set<string>) {
   return { days, loaded: have, complete: days > 0 && have === days };
 }
 
-const NAMES: Record<string, string> = {
-  ind: "India", usa: "United States", gbr: "United Kingdom", are: "UAE", sau: "Saudi Arabia", can: "Canada", aus: "Australia", sgp: "Singapore", npl: "Nepal", bgd: "Bangladesh",
-  lka: "Sri Lanka", pak: "Pakistan", deu: "Germany", fra: "France", mys: "Malaysia", qat: "Qatar", omn: "Oman", kwt: "Kuwait", bhr: "Bahrain", ken: "Kenya", nga: "Nigeria",
-  zaf: "South Africa", phl: "Philippines", idn: "Indonesia", nld: "Netherlands", ita: "Italy", esp: "Spain", nzl: "New Zealand",
-};
-export const countryName = (code: string) => NAMES[code] ?? code.toUpperCase();
-
 export type ExplorerView = "searches" | "competing" | "appearance" | "volumes";
 export type ExplorerSort = "clicks" | "impressions" | "ctr" | "position" | "volume";
 export type ExplorerParams = {
@@ -144,7 +145,7 @@ export function explorerParams(sp: Record<string, string | string[] | undefined>
   if (start && end && start > end) [start, end] = [end, start];
   return {
     view, start, end, groupBy, keywords, q: one("q").slice(0, 200), page: one("page").slice(0, 500),
-    country: countryCode(one("country")), device: deviceCode(one("device")), appearance: one("appearance").replace(/[^A-Z_]/g, "").slice(0, 60),
+    country: countryOf(one("country")), device: deviceCode(one("device")), appearance: one("appearance").replace(/[^A-Z_]/g, "").slice(0, 60),
     compare: one("compare") === "1", unseen: one("unseen") === "1", sort, offset: Math.max(0, Math.min(1_000_000, parseInt(one("offset"), 10) || 0)),
   };
 }

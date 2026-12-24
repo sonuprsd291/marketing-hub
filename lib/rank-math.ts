@@ -1,5 +1,6 @@
 /** Rank tracking maths. Pure: no server imports, so it can be unit-tested. */
 import { genericCtr } from "./ctr-benchmark";
+import { MIN_IMPRESSIONS, NOT_SHOWING, TOO_LITTLE, enoughData } from "./seo-number-rules";
 
 export type GscRow = { keys: string[]; clicks: number; impressions: number; position: number };
 export type DayRank = { date: string; query: string; position: number; clicks: number; impressions: number; page: string | null; mobile?: number | null; desktop?: number | null };
@@ -24,7 +25,7 @@ export const cleanGroup = (s: unknown): string | null => { const g = String(s ??
 export type GroupedKeyword = { keyword: string; group: string | null };
 /**
  * Like parseKeywords, but a line ending in ":" starts a group for the lines below it, e.g.
- * "Bottles:\ncustom water bottles\nCartons:\nwater in carton". Keywords before any heading get `fallback`.
+ * "Group A:\nfirst keyword\nGroup B:\nsecond keyword". Keywords before any heading get `fallback`.
  */
 export function parseGroupedKeywords(raw: string, fallback: string | null = null, max = 200): GroupedKeyword[] {
   const out = new Map<string, string | null>();
@@ -140,9 +141,25 @@ export function dailyRanks(rows: GscRow[], queryRows: GscRow[] = [], deviceRows:
 }
 
 export type RankPoint = { date: string; position: number; clicks: number; impressions: number; page: string | null; mobile?: number | null; desktop?: number | null };
-export type RankSummary = { current: number | null; previous: number | null; change: number | null; best: number | null; clicks: number; impressions: number; prevImpressions: number; mobile: number | null; desktop: number | null; page: string | null; points: RankPoint[] };
+/** ok = a position worth showing; few = it showed, but too rarely to say; none = a whole week of data without showing. */
+export type RankState = "ok" | "few" | "none";
+export type RankSummary = { state: RankState; /** The figure behind “Too little data”: for a hover only, never a position. */ thin: number | null; current: number | null; previous: number | null; change: number | null; best: number | null; clicks: number; impressions: number; prevImpressions: number; mobile: number | null; desktop: number | null; page: string | null; points: RankPoint[] };
 
-/** Average position over the last `window` days with data vs the window before it. Positive change = moved up. */
+/** The best average position of any seven days in a row with enough impressions: one lucky day is not a best position. */
+function bestWeek(sorted: RankPoint[]): number | null {
+  let best: number | null = null, a = 0, imp = 0, sum = 0;
+  for (let b = 0; b < sorted.length; b++) {
+    imp += sorted[b].impressions; sum += sorted[b].position * sorted[b].impressions;
+    while (Date.parse(sorted[b].date) - Date.parse(sorted[a].date) > 6 * 86400000) { imp -= sorted[a].impressions; sum -= sorted[a].position * sorted[a].impressions; a++; }
+    if (imp >= MIN_IMPRESSIONS && (best === null || sum / imp < best)) best = sum / imp;
+  }
+  return best === null ? null : Math.round(best * 10) / 10;
+}
+
+/**
+ * Average position over the last `window` days vs the window before it. Positive change = moved up. A window with
+ * under 10 impressions gives no position. `today` is the newest day that is really stored, so a late sync is never “not showing”.
+ */
 export function summarise(points: RankPoint[], today: string, window = 7): RankSummary {
   const sorted = [...points].sort((a, b) => a.date.localeCompare(b.date));
   const day = (d: string, n: number) => { const t = new Date(`${d}T00:00:00Z`); t.setUTCDate(t.getUTCDate() - n); return t.toISOString().slice(0, 10); };
@@ -150,21 +167,22 @@ export function summarise(points: RankPoint[], today: string, window = 7): RankS
   const avg = (ps: RankPoint[]) => { const imp = ps.reduce((a, p) => a + Math.max(p.impressions, 1), 0); return ps.length ? Math.round((ps.reduce((a, p) => a + p.position * Math.max(p.impressions, 1), 0) / imp) * 10) / 10 : null; };
   const plain = (xs: (number | null | undefined)[]) => { const v = xs.filter((x): x is number => typeof x === "number"); return v.length ? Math.round((v.reduce((a, x) => a + x, 0) / v.length) * 10) / 10 : null; };
   const cur = inRange(day(today, window), today), prev = inRange(day(today, window * 2), day(today, window));
-  const current = avg(cur), previous = avg(prev);
+  const shown = (ps: RankPoint[]) => ps.reduce((a, p) => a + p.impressions, 0), now = shown(cur);
+  const current = enoughData(now) ? avg(cur) : null, previous = enoughData(shown(prev)) ? avg(prev) : null;
   return {
-    current, previous,
+    state: current !== null ? "ok" : now ? "few" : "none", thin: current === null && now ? avg(cur) : null, current, previous,
     change: current !== null && previous !== null ? Math.round((previous - current) * 10) / 10 : null,
-    best: sorted.length ? Math.min(...sorted.map((p) => p.position)) : null,
+    best: bestWeek(sorted),
     clicks: cur.reduce((a, p) => a + p.clicks, 0), impressions: cur.reduce((a, p) => a + p.impressions, 0), prevImpressions: prev.reduce((a, p) => a + p.impressions, 0),
-    mobile: plain(cur.map((p) => p.mobile)), desktop: plain(cur.map((p) => p.desktop)),
+    mobile: current === null ? null : plain(cur.map((p) => p.mobile)), desktop: current === null ? null : plain(cur.map((p) => p.desktop)),
     page: [...cur].reverse().find((p) => p.page)?.page ?? sorted.at(-1)?.page ?? null,
     points: sorted,
   };
 }
 
-export type Bucket = "top3" | "top10" | "striking" | "deep" | "none";
-export const BUCKET_LABEL: Record<Bucket, string> = { top3: "Top 3", top10: "4–10", striking: "11–20 (easy wins)", deep: "21+", none: "Not ranking" };
-export const bucketOf = (p: number | null): Bucket => p === null ? "none" : p <= 3 ? "top3" : p <= 10 ? "top10" : p <= 20 ? "striking" : "deep";
+export type Bucket = "top3" | "top10" | "striking" | "deep" | "few" | "none";
+export const BUCKET_LABEL: Record<Bucket, string> = { top3: "Top 3", top10: "4–10", striking: "11–20 (easy wins)", deep: "21+", few: TOO_LITTLE, none: NOT_SHOWING };
+export const bucketOf = (p: number | null, state?: RankState): Bucket => p === null ? (state === "few" ? "few" : "none") : p <= 3 ? "top3" : p <= 10 ? "top10" : p <= 20 ? "striking" : "deep";
 
 /** Each 7-day window needs this many impressions before a move counts: below it, positions jump around by chance. */
 export const ALERT_MIN_IMPRESSIONS = 20;
@@ -175,7 +193,7 @@ export const ALERT_MIN_IMPRESSIONS = 20;
 export const isBigDrop = (s: Pick<RankSummary, "current" | "previous"> & Partial<Pick<RankSummary, "impressions" | "prevImpressions">>) => {
   const prevOk = (s.prevImpressions ?? ALERT_MIN_IMPRESSIONS) >= ALERT_MIN_IMPRESSIONS;
   if (s.previous === null || !prevOk) return false;
-  if (s.current === null) return s.previous <= 10 && s.prevImpressions !== undefined; // stopped showing
+  if (s.current === null) return s.previous <= 10 && s.prevImpressions !== undefined && !s.impressions; // stopped showing: a whole week without one impression
   if ((s.impressions ?? ALERT_MIN_IMPRESSIONS) < ALERT_MIN_IMPRESSIONS) return false;
   return s.previous <= 20 && (s.current - s.previous >= 5 || (s.previous <= 10 && s.current > 10 && s.current - s.previous >= 2));
 };
@@ -190,7 +208,7 @@ export function sparkPath(points: RankPoint[], w = 90, h = 24): string {
 // ─── History and comparison (rank tracker views) ───
 
 /** One day's position from one source. null = checked but not in the results read; a missing day = no data. */
-export type DayPos = { date: string; position: number | null; page?: string | null };
+export type DayPos = { date: string; position: number | null; page?: string | null; /** Search Console days only: under 10 is too little data. */ impressions?: number };
 const shift = (d: string, n: number) => { const t = new Date(`${d}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 
 /** `days` dates ending at `end`, newest first. */
@@ -260,12 +278,12 @@ export type GroupSection<R> = { key: string; label: string; stats: GroupStat; ro
  * keywords the current filter shows (groups with none are left out). Open by default: every section when a filter is
  * on or the list is short (≤ 30 keywords); otherwise the sections holding a main keyword, or the first one.
  */
-export function groupSections<R extends { group: string | null; current: number | null; change: number | null; clicks: number; impressions?: number; main: boolean }>(all: R[], shown: R[], filtered: boolean, order?: string[] | null): GroupSection<R>[] {
+export function groupSections<R extends { group: string | null; current: number | null; state?: RankState; change: number | null; clicks: number; impressions?: number; main: boolean }>(all: R[], shown: R[], filtered: boolean, order?: string[] | null): GroupSection<R>[] {
   const stats = groupStats(all, order);
   const sections = stats.map((s) => {
     const members = all.filter((r) => r.group === s.group);
-    const dist = { top3: 0, top10: 0, striking: 0, deep: 0, none: 0 } as Record<Bucket, number>;
-    for (const r of members) dist[bucketOf(r.current)]++;
+    const dist = { top3: 0, top10: 0, striking: 0, deep: 0, few: 0, none: 0 } as Record<Bucket, number>;
+    for (const r of members) dist[bucketOf(r.current, r.state)]++;
     return { key: s.group ?? "_none", label: s.group ?? "Ungrouped", stats: s, rows: shown.filter((r) => r.group === s.group), open: false, dist, impressions: members.reduce((a, r) => a + (r.impressions ?? 0), 0) };
   }).filter((s) => s.rows.length);
   const openAll = filtered || shown.length <= 30, withMain = sections.filter((s) => s.rows.some((r) => r.main));

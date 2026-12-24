@@ -5,10 +5,11 @@ import { adviceOf, changeProblems, ideaProblems } from "./advice";
 import { NO_RULES } from "./advice-rules";
 import { and, desc, eq, gte, inArray, lte, sql, asc } from "drizzle-orm";
 import { checkLine } from "./alert-recheck-rules";
-import { db, indexStatus, sitemapFiles, clients, siteConnections, metricsDaily, keywordStats, pageStats, campaignStats, alerts, seoChanges, adChanges, socialPosts, contentIdeas, rankKeywords, rankHistory, socialMedia, type Client } from "./db";
+import { db, indexStatus, sitemapFiles, clients, siteConnections, metricsDaily, keywordStats, pageStats, campaignStats, alerts, seoChanges, adChanges, socialPosts, contentIdeas, rankKeywords, socialMedia, type Client } from "./db";
 import { servicesOf } from "./client-services";
 import { countryCode, deviceCode } from "./gsc-store-math";
 import { volumesFor, livePositions } from "./keyword-data";
+import { NOT_SHOWING, TOO_LITTLE, enoughData, noChance } from "./seo-number-rules";
 import { seoInsights, competitorInsights } from "./seo-insights";
 import { redirectOf } from "./crawl-math";
 import { volumeState, volumeCell } from "./keyword-data-math";
@@ -142,18 +143,18 @@ export async function seo(c: Client, a: StoreArgs & { limit?: number; offset?: n
       exploreGsc(c, { ...base, groupBy: ["query"], sort: "impressions", limit: 5000 }),
       exploreGsc(c, { ...base, groupBy: ["page"], sort: "clicks", limit, offset }),
     ]);
-    const q = qs.rows.map((x) => ({ query: x.query!, clicks: x.clicks, prevClicks: x.previous?.clicks ?? 0, impressions: x.impressions, ctrPct: x.ctr, position: x.position ?? 0, prevPosition: x.previous?.position ?? null }));
+    const q = qs.rows.map((x) => ({ query: x.query!, clicks: x.clicks, prevClicks: x.previous?.clicks ?? 0, impressions: x.impressions, ctrPct: x.ctr, position: x.position ?? 0, prevPosition: enoughData(x.previous?.impressions) ? x.previous?.position ?? null : null }));
     const byClicks = [...q].sort((x, y) => y.clicks - x.clicks || y.impressions - x.impressions);
     return {
       client: c.name, window: `Search Console ${r.start} to ${r.end} vs the ${r.days} days before${f.country ? `, country ${f.country.toUpperCase()}` : ""}${f.device ? `, ${f.device.toLowerCase()}` : ""}`,
-      totals: { searches: qs.total, pages: ps.total }, coverage: qs.coverage, storeNote: storeNote(r.store),
+      totals: { searches: qs.total, pages: ps.total, pageClicks: ps.sums.clicks, siteClicks: qs.hidden?.total.clicks ?? null }, hiddenByGoogle: qs.hidden ? { clicksPct: qs.hidden.clicks, impressionsPct: qs.hidden.impressions, meaning: "Share of the site's clicks and impressions whose searches Google hides, so topQueries never adds up to siteClicks." } : null, pageTotals: ps.note, coverage: qs.coverage, storeNote: storeNote(r.store),
       clientRules,
-      topQueries: byClicks.slice(offset, offset + limit), nextOffset: offset + limit < byClicks.length ? offset + limit : null,
+      topQueries: noChance(byClicks.slice(offset, offset + limit)), nextOffset: offset + limit < byClicks.length ? offset + limit : null,
       nearPageOne: q.filter((x) => x.position >= 8 && x.position <= 20 && x.impressions >= 30 && fits(x)).sort((x, y) => y.impressions - x.impressions).slice(0, Math.max(15, limit)).map(ruled),
       lowCtr: q.filter((x) => x.position <= 10 && x.impressions >= 100 && x.ctrPct < 2 && fits(x)).sort((x, y) => y.impressions - x.impressions).slice(0, Math.max(10, limit)),
       gaining: q.filter((x) => x.clicks >= 5 && x.clicks >= 1.5 * Math.max(1, x.prevClicks)).sort((x, y) => (y.clicks - y.prevClicks) - (x.clicks - x.prevClicks)).slice(0, Math.max(10, limit)),
       losing: q.filter((x) => x.prevClicks >= 10 && x.clicks <= 0.6 * x.prevClicks).sort((x, y) => (y.prevClicks - y.clicks) - (x.prevClicks - x.clicks)).slice(0, Math.max(10, limit)),
-      topPages: ps.rows.map((x) => ({ page: x.page, clicks: x.clicks, prevClicks: x.previous?.clicks ?? 0, impressions: x.impressions, ctrPct: x.ctr, position: x.position })),
+      topPages: noChance(ps.rows.map((x) => ({ page: x.page, clicks: x.clicks, prevClicks: x.previous?.clicks ?? 0, impressions: x.impressions, ctrPct: x.ctr, position: x.position }))),
       note: "For every search with its page use seo_search_data (bulk keyword lookup, any grouping, CSV); for pages competing for a search use seo_competing_pages.",
     };
   }
@@ -166,12 +167,12 @@ export async function seo(c: Client, a: StoreArgs & { limit?: number; offset?: n
   return {
     client: c.name, window: "Search Console, last 28 days vs the 28 before",
     clientRules,
-    topQueries: q.slice(0, limit).map(qq),
+    topQueries: noChance(q.slice(0, limit).map(qq)),
     nearPageOne: q.filter((x) => x.position >= 8 && x.position <= 20 && x.impressions >= 30 && fits(x)).sort((a, b) => b.impressions - a.impressions).slice(0, 15).map((x) => ruled(qq(x))),
     lowCtr: q.filter((x) => x.position <= 10 && x.impressions >= 100 && x.ctr < 2 && fits(x)).sort((a, b) => b.impressions - a.impressions).slice(0, 10).map(qq),
     gaining: q.filter((x) => x.clicks >= 5 && x.clicks >= 1.5 * Math.max(1, x.prevClicks)).sort((a, b) => (b.clicks - b.prevClicks) - (a.clicks - a.prevClicks)).slice(0, 10).map(qq),
     losing: q.filter((x) => x.prevClicks >= 10 && x.clicks <= 0.6 * x.prevClicks).sort((a, b) => (b.prevClicks - b.clicks) - (a.prevClicks - a.clicks)).slice(0, 10).map(qq),
-    topPages: p.slice(0, limit).map((x) => ({ page: x.page, clicks: x.clicks, prevClicks: x.prevClicks, impressions: x.impressions, ctrPct: r2(x.ctr), position: r2(x.position) })),
+    topPages: noChance(p.slice(0, limit).map((x) => ({ page: x.page, clicks: x.clicks, prevClicks: x.prevClicks, impressions: x.impressions, ctrPct: r2(x.ctr), position: r2(x.position) }))),
   };
 }
 
@@ -187,20 +188,22 @@ export async function rankings(c: Client, a: { keywords?: string[]; group?: stri
   // Excluded keywords are paused: they are read only when asked for by name.
   const kws = (await db.select().from(rankKeywords).where(and(eq(rankKeywords.clientId, c.id), want ? undefined : trackedNow))).filter((k) => (!want || want.has(k.keyword)) && (!a.group || (k.groupName ?? "").toLowerCase() === a.group.toLowerCase()));
   if (!kws.length) return { client: c.name, keywords: [], note: want || a.group ? "None of the tracked keywords match. Use track_keywords to add them (needs write access), or seo_search_data / seo_keyword_volumes for any keyword." : "No keywords are tracked yet (SEO → Rankings, or track_keywords)." };
-  const hist = await db.select().from(rankHistory).where(and(inArray(rankHistory.keywordId, kws.map((k) => k.id)), gte(rankHistory.date, day(new Date(Date.now() - 40 * 86400000))))).orderBy(asc(rankHistory.date));
+  const { rankBasis, rankPoints, windowStart } = await import("./rank-points");
+  const { summarise } = await import("./rank-math");
+  const basis = await rankBasis(c.id), points = await rankPoints(c.id, kws, windowStart(basis, 40), basis);
   const [vol, live, extra] = await Promise.all([volumesFor(c.id, kws.map((k) => k.keyword)), livePositions(kws.map((k) => k.id)), rankExtras(c, kws)]);
-  const from = day(new Date(Date.now() - (RANK_WINDOW_DAYS + 2) * 86400000));
+  const from = windowStart(basis, RANK_WINDOW_DAYS);
   const details = a.details ?? kws.length <= 25;
   const groupNames = [...new Set(kws.map((k) => k.groupName ?? ""))];
   const directories = groupNames.map((g) => ({ group: g || null, ...directoryShare(kws.filter((k) => (k.groupName ?? "") === g).map((k) => extra.get(k.id)?.serp ?? [])) })).filter((g) => g.withDirectory);
-  return { client: c.name, directories, note: `searchKind = buyer (ready to buy or enquire), research or mixed, from the words. intent = whether the site's page type fits what Google shows (mismatch = e.g. a blog post where Google shows suppliers; directories = 4+ directory listings on page one). directories = per group, how much of page one IndiaMART, Justdial, TradeIndia and similar take (from live checks). These tracked keywords are the client's targets; main = true marks the most important ones (listed first). position = Search Console average over all countries (about 2 days behind); topCountry = where most impressions come from; byCountry (in details) splits it. ctr/typicalCtr/ctrStatus cover the last ${RANK_WINDOW_DAYS} days (low = clearly below what the position usually gets). ownPages = every page of the site that showed (competingPages = 2+ pages each take 10%+ of impressions). targetPage = the page meant to rank; pageCheck: wrong_page = Google shows another page, split = several pages share the search. livePosition = a real Google results page (DataForSEO); competitors = who ranks on the latest live check. Details (pages, countries, competitors) are included for up to 25 keywords unless details is set.${details ? "" : " Pass details: true or fewer keywords for pages, countries and competitors."}`, keywords: kws.map((k) => {
-    const h = hist.filter((x) => x.keywordId === k.id), last = h.at(-1), first = h.find((x) => x.position != null), v = vol.get(k.keyword), l = live.get(k.id), x = extra.get(k.id);
-    const ctr = ctrCheck(h.map((p) => ({ date: String(p.date), clicks: p.clicks, impressions: p.impressions, position: p.position })), from);
-    const tc = targetCheck(k.targetUrl, last?.page, x?.competing ?? false);
-    const mix = serpMix(x?.serp ?? []), ic = intentCheck(mix, k.targetUrl ?? last?.page);
-    return { keyword: k.keyword, main: k.main, group: k.groupName ?? null, searchKind: keywordKind(k.keyword), intent: ic.status, ...(ic.status === "mismatch" || ic.status === "directories" ? { intentNote: ic.text } : {}), directoriesOnPageOne: mix.directories, targetPage: k.targetUrl ?? null, pageCheck: tc.status, pageCheckNote: tc.status === "ok" || tc.status === "no_target" ? undefined : tc.text, position: last?.position != null ? r2(last.position) : null, date: last?.date ?? null, page: last?.page ?? null, change30d: last?.position != null && first?.position != null ? r2(first.position - last.position) : null,
-      clicks28d: ctr.clicks, impressions28d: ctr.impressions, ctr: ctr.impressions ? ctr.ctr : null, typicalCtr: ctr.typical, ctrStatus: ctr.status, competingPages: x?.competing ?? false,
-      monthlySearches: v?.searches ?? null, ...(v?.searches == null ? { volumeNote: volumeCell(volumeState(v, ctr.impressions)).hint } : {}), adCompetition: v?.competition ?? null, livePosition: l?.position ?? null, liveChecked: l?.date ?? null, liveUrl: l?.url ?? null, mapPack: l?.localPack ?? null, aiOverview: l?.aiOverview ?? null, topCountry: x?.countries[0] ? { name: x.countries[0].name, impressions: x.countries[0].impressions, position: x.countries[0].position } : null,
+  return { client: c.name, mainPosition: { market: basis.label, why: basis.why, window: "the last 7 days with data, the site's best page", upTo: basis.end }, directories, note: `position = the main position (see mainPosition), the same one the Hub shows; byCountry, topCountry and livePosition are other readings, never the main one. Under 10 impressions there is no position: positionNote says “Too little data”, or “Not showing” after 7 days without an impression. searchKind = buyer (ready to buy or enquire), research or mixed, from the words. intent = whether the site's page type fits what Google shows (mismatch = e.g. a blog post where Google shows suppliers; directories = 4+ directory listings on page one). directories = per group, how much of page one IndiaMART, Justdial, TradeIndia and similar take (from live checks). These tracked keywords are the client's targets; main = true marks the most important ones (listed first). position = Search Console average over all countries (about 2 days behind); topCountry = where most impressions come from; byCountry (in details) splits it. ctr/typicalCtr/ctrStatus cover the last ${RANK_WINDOW_DAYS} days (low = clearly below what the position usually gets). ownPages = every page of the site that showed (competingPages = 2+ pages each take 10%+ of impressions). targetPage = the page meant to rank; pageCheck: wrong_page = Google shows another page, split = several pages share the search. livePosition = a real Google results page (DataForSEO); competitors = who ranks on the latest live check. Details (pages, countries, competitors) are included for up to 25 keywords unless details is set.${details ? "" : " Pass details: true or fewer keywords for pages, countries and competitors."}`, keywords: kws.map((k) => {
+    const h = points.get(k.id) ?? [], now = summarise(h, basis.end), before = summarise(h, windowStart(basis, 31)), v = vol.get(k.keyword), l = live.get(k.id), x = extra.get(k.id);
+    const ctr = ctrCheck(h, from, now.current);
+    const tc = targetCheck(k.targetUrl, now.page, x?.competing ?? false);
+    const mix = serpMix(x?.serp ?? []), ic = intentCheck(mix, k.targetUrl ?? now.page);
+    return { keyword: k.keyword, main: k.main, group: k.groupName ?? null, searchKind: keywordKind(k.keyword), intent: ic.status, ...(ic.status === "mismatch" || ic.status === "directories" ? { intentNote: ic.text } : {}), directoriesOnPageOne: mix.directories, targetPage: k.targetUrl ?? null, pageCheck: tc.status, pageCheckNote: tc.status === "ok" || tc.status === "no_target" ? undefined : tc.text, position: now.current, ...(now.current === null ? { positionNote: !basis.connected ? "Search Console not connected" : now.state === "few" ? TOO_LITTLE : NOT_SHOWING } : {}), date: h.at(-1)?.date ?? null, page: now.page, change30d: now.current !== null && before.current !== null ? r2(before.current - now.current) : null,
+      clicks28d: ctr.clicks, impressions28d: ctr.impressions, ctr: enoughData(ctr.impressions) ? ctr.ctr : null, typicalCtr: ctr.typical, ctrStatus: ctr.status, competingPages: x?.competing ?? false,
+      monthlySearches: v?.searches ?? null, ...(v?.searches == null ? { volumeNote: volumeCell(volumeState(v, ctr.impressions)).hint } : {}), adCompetition: v?.competition ?? null, livePosition: l?.position ?? null, liveChecked: l?.date ?? null, liveUrl: l?.url ?? null, mapPack: l?.localPack ?? null, aiOverview: l?.aiOverview ?? null, topCountry: x?.countries[0] ? { name: x.countries[0].name, impressions: x.countries[0].impressions, position: enoughData(x.countries[0].impressions) ? x.countries[0].position : null } : null,
       ...(details ? { ownPages: x?.pages.slice(0, 8) ?? [], byCountry: x?.countries ?? [], competitors: x?.serp ?? [], nextToBeat: toBeat(x?.serp ?? []).at(-1) ?? null } : {}) };
   }).sort((a, b) => Number(b.main) - Number(a.main) || (a.position ?? 999) - (b.position ?? 999)) };
 }
@@ -548,7 +551,7 @@ async function liveFacts(c: Client, url: string) {
   return {
     indexStatus: row ? { inSitemap: row.inSitemap, google: row.state, googleReason: REASONS[row.reason as Reason]?.label ?? row.reason, googleLastCrawled: d(row.lastCrawl), googleCanonical: row.googleCanonical || null, bing: row.bingState, checked: d(row.checkedAt) } : null,
     pageCheck: row?.crawl && v ? { verdict: CRAWL[v].label, status: row.crawl.status, redirectsTo: row.crawl.hops.length ? row.crawl.finalUrl : null, title: row.crawl.title, metaDescription: row.crawl.description, h1: row.crawl.h1, canonical: row.crawl.canonical || null, robots: row.crawl.robots || null, words: row.crawl.words, fetched: d(row.crawledAt) } : null,
-    search28d: ps ? { clicks: ps.clicks, impressions: ps.impressions, ctrPct: r2(ps.ctr), position: r2(ps.position) } : null,
+    search28d: ps ? noChance({ clicks: ps.clicks, impressions: ps.impressions, ctrPct: r2(ps.ctr), position: r2(ps.position) }) : null,
   };
 }
 
@@ -566,13 +569,13 @@ export async function seoInsightsTool(c: Client, a: { days?: number; start?: str
   return {
     client: c.name, period: { start: r.start, end: r.end }, previous: { start: r.prevStart, end: r.prevEnd },
     note: "Search Console (final data, about 3 days behind). Each list shows up to `limit` rows; `listed` has the full counts. redirectsTo = the Hub's page check saw this address redirect (Search Console still reports the old one). change > 0 = moved up. Intent and brand are rule-based labels. trafficValue = clicks × average top-of-page bid, only for keywords with a saved bid, in the client's currency.",
-    totals: d.totals, positionBands: d.distribution.map((b) => ({ band: b.label, keywords: b.keywords, previous: b.prevKeywords, clicks: b.clicks })),
+    totals: { ...d.totals, pageClicks: d.pageClicks, siteClicks: d.hidden?.siteClicks ?? null }, hiddenByGoogle: d.hidden ? { clicksPct: d.hidden.clicks, impressionsPct: d.hidden.impressions } : null, tooLittleData: { keywords: d.few.keywords, previous: d.few.prev, clicks: d.few.clicks, meaning: "Under 10 impressions: no position, in no band and not on page one." }, positionBands: d.distribution.map((b) => ({ band: b.label, keywords: b.keywords, previous: b.prevKeywords, clicks: b.clicks })),
     movers: { counts: d.movers.counts, enteredPageOne: d.movers.enteredTop10, leftPageOne: d.movers.leftTop10, improved: mv(d.movers.improved), declined: mv(d.movers.declined), newKeywords: mv(d.movers.gained), lostKeywords: mv(d.movers.lost) },
-    brandTerms: d.brand, brandSplit: d.brandSplit, intent: d.intent, ctrByPosition: d.ctr.filter((p) => p.impressions > 0),
+    brandTerms: d.brand, brandSplit: noChance(d.brandSplit), intent: noChance(d.intent), ctrByPosition: d.ctr.filter((p) => enoughData(p.impressions)),
     trafficValue: d.value.keywords ? { value: d.value.value, currency: c.currency, pricedShareOfClicks: d.value.coverage } : null,
     listed: { limit: n, topPages: d.topPages.length, competingPages: competing.length, improved: d.movers.improved.length, declined: d.movers.declined.length, newKeywords: d.movers.gained.length, lostKeywords: d.movers.lost.length },
-    topPages: d.topPages.slice(0, n).map((p) => ({ ...p, ...moved(p.page) })),
-    competingPages: competing.slice(0, n).map((x) => ({ ...x, pages: x.pages.map((p) => ({ ...p, ...moved(p.page) })) })), competingPagesFine: d.cannibalization.filter((c) => c.action === "fine").length, devices: d.devices, countries: d.countries,
+    topPages: noChance(d.topPages.slice(0, n).map((p) => ({ ...p, ...moved(p.page) }))),
+    competingPages: competing.slice(0, n).map((x) => ({ ...x, pages: x.pages.map((p) => ({ ...p, ...moved(p.page) })) })), competingPagesFine: d.cannibalization.filter((c) => c.action === "fine").length, devices: noChance(d.devices), countries: noChance(d.countries),
   };
 }
 
@@ -636,12 +639,13 @@ export async function searchData(c: Client, a: SearchDataArgs) {
   const groupBy = a.groupBy?.length ? [...new Set(a.groupBy)] : keywords ? ["query" as const, "page" as const] : ["query" as const];
   const out = await exploreGsc(c, { start: r.start, end: r.end, groupBy, queries: keywords, queryContains: a.queryContains, page: a.page, pageContains: a.pageContains, appearance: a.appearance, ...f, minImpressions: a.minImpressions, sort: a.sort, order: a.order, limit: a.limit ?? 500, offset: a.offset, compare: a.compare });
   const more = out.offset + out.rows.filter((x) => (x as { found?: boolean }).found !== false).length < out.total;
-  const base = { client: c.name, ...out, filters: { country: f.country, device: f.device, appearance: a.appearance ?? null }, nextOffset: more ? out.offset + out.limit : null, storeNote: storeNote(r.store) };
+  const rows = noChance(out.rows);
+  const base = { client: c.name, ...out, rows, note: `${out.note} Under 10 impressions a row has no position or CTR (dataNote).`, filters: { country: f.country, device: f.device, appearance: a.appearance ?? null }, nextOffset: more ? out.offset + out.limit : null, storeNote: storeNote(r.store) };
   if (a.fresh && c.gscSiteUrl) Object.assign(base, { freshDays: await freshGsc(c, groupBy, a) });
   if (a.format !== "csv") return base;
   const { exportCsv } = await import("./channel-navigation");
   const cols = [...groupBy, "clicks", "impressions", "ctr", "position", ...(groupBy.includes("query") ? ["volume", "intent"] : []), ...(a.compare ? ["prevClicks", "prevImpressions", "prevPosition"] : [])];
-  const csv = exportCsv([cols, ...out.rows.map((row) => {
+  const csv = exportCsv([cols, ...rows.map((row) => {
     const x = row as Record<string, unknown> & { previous?: { clicks: number; impressions: number; position: number | null } | null };
     return cols.map((k) => k === "prevClicks" ? x.previous?.clicks ?? "" : k === "prevImpressions" ? x.previous?.impressions ?? "" : k === "prevPosition" ? x.previous?.position ?? "" : (x[k] ?? "") as string | number);
   })]);
@@ -668,13 +672,13 @@ export async function keywordVolumesTool(c: Client, a: KeywordVolumeArgs) {
       client: c.name, range: { start: r.start, end: r.end }, note, fetchNote: look.error ?? look.note ?? (a.fetchMissing || look.keywords.every((k) => look.volumes.has(k)) ? null : "Some keywords have no stored volume. Pass fetchMissing: true to look up missing ones (Keyword Planner free; DataForSEO costs about $0.08 per 1,000 within the monthly limit)."),
       keywords: look.keywords.map((k) => {
         const v = look.volumes.get(k), g = by.get(k), impressions = g?.impressions ?? 0;
-        return { keyword: k, searches: v?.searches ?? null, competition: v?.competition ?? null, lowBid: v?.lowBid ?? null, highBid: v?.highBid ?? null, trend: v?.trend ?? [], source: v?.source ?? null, clicks: g?.clicks ?? 0, impressions, position: g?.position ?? null, seen: shareSeen(impressions, days, v?.searches) };
+        return { keyword: k, searches: v?.searches ?? null, competition: v?.competition ?? null, lowBid: v?.lowBid ?? null, highBid: v?.highBid ?? null, trend: v?.trend ?? [], source: v?.source ?? null, clicks: g?.clicks ?? 0, impressions, position: enoughData(impressions) ? g?.position ?? null : null, ...(impressions && !enoughData(impressions) ? { dataNote: TOO_LITTLE } : {}), seen: shareSeen(impressions, days, v?.searches) };
       }),
       storeNote: storeNote(r.store),
     };
   }
   const out = await volumeView(c, { start: r.start, end: r.end, q: a.queryContains, unseen: a.unseenOnly, limit: a.limit ?? 500, offset: a.offset });
-  return { client: c.name, range: out.range, note, summary: out.summary, total: out.total, rows: out.rows.map(({ updatedAt, share, ...x }) => ({ ...x, seen: share, updated: updatedAt.toISOString().slice(0, 10) })), nextOffset: out.offset + out.rows.length < out.total ? out.offset + out.limit : null, storeNote: storeNote(r.store) };
+  return { client: c.name, range: out.range, note, summary: out.summary, total: out.total, rows: noChance(out.rows.map(({ updatedAt, share, ...x }) => ({ ...x, seen: share, updated: updatedAt.toISOString().slice(0, 10) }))), nextOffset: out.offset + out.rows.length < out.total ? out.offset + out.limit : null, storeNote: storeNote(r.store) };
 }
 
 /** Searches where two or more of the client's pages got impressions. */
@@ -682,7 +686,7 @@ export async function competingPagesTool(c: Client, a: StoreArgs & { query?: str
   const { competingSearches } = await import("./gsc-store");
   const r = await storeRange(c, a);
   const out = await competingSearches(c, { start: r.start, end: r.end, query: a.query, pageContains: a.pageContains, minPageImpressions: a.minPageImpressions, limit: a.limit ?? 200, offset: a.offset });
-  return { client: c.name, range: { start: r.start, end: r.end }, note: "Every search where 2+ pages got impressions. action: fine = Google has a clear favourite; merge/sharpen = the overlap costs clicks; minor = too small to matter yet.", ...out, nextOffset: out.offset + out.searches.length < out.total ? out.offset + out.limit : null, storeNote: storeNote(r.store) };
+  return { client: c.name, range: { start: r.start, end: r.end }, note: "Every search where 2+ pages got impressions. action: fine = Google has a clear favourite; merge/sharpen = the overlap costs clicks; minor = too small to matter yet.", ...noChance(out), nextOffset: out.offset + out.searches.length < out.total ? out.offset + out.limit : null, storeNote: storeNote(r.store) };
 }
 
 /** Rich results and other search appearances (review stars, FAQ, video…) and the pages that earned them. */
@@ -690,5 +694,5 @@ export async function searchAppearanceTool(c: Client, a: StoreArgs) {
   const { searchAppearances } = await import("./gsc-store");
   const r = await storeRange(c, a);
   const types = await searchAppearances(c, { start: r.start, end: r.end });
-  return { client: c.name, range: { start: r.start, end: r.end }, appearances: types, note: types.length ? "total = Google's figures for that appearance; pages = pages that showed with it." : "No rich results or special appearances in this range.", storeNote: storeNote(r.store) };
+  return { client: c.name, range: { start: r.start, end: r.end }, appearances: noChance(types), note: types.length ? "total = Google's figures for that appearance; pages = pages that showed with it." : "No rich results or special appearances in this range.", storeNote: storeNote(r.store) };
 }

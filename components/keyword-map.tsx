@@ -13,6 +13,7 @@ import { ACTION_HELP, ACTION_LABEL, PAGE_STATUS_LABEL, PAGE_TYPE_LABEL, PRIORITY
 import type { PageList } from "@/lib/page-address";
 import { Dialog, Help, Inline, PagePicker, Rows, type Choice } from "./map-parts";
 import { PageListNote, PageListProvider, PageSelect } from "./page-select";
+import { sumVolumes } from "@/lib/seo-number-rules";
 import { useAllowed } from "./permissions";
 
 type Row = { id: string; page: MapPage | null; name: string; url: string | null; kws: string[]; searches: number; issues: Issue[]; /** Has no live page, whatever address was typed for it. */ planned: boolean };
@@ -55,7 +56,7 @@ export function KeywordMap({ clientId, name, view: first, list, start }: { clien
   // The React Compiler is not used here, so these stay memoised by hand: 2,000 keywords are too many to regroup on every render.
   // eslint-disable-next-line react-hooks/preserve-manual-memoization
   const groups = useMemo(() => byPage(state, size), [state, size]), issues = useMemo(() => findIssues(state, groups, keyOf, called), [state, groups, keyOf, called]);
-  const sum = useCallback((ks: string[]) => ks.reduce((n, k) => n + (facts.get(k)?.s ?? 0), 0), [facts]);
+  const sum = useCallback((ks: string[]) => sumVolumes(ks.map((k) => ({ searches: facts.get(k)?.s, volumeKey: facts.get(k)?.v }))), [facts]);
 
   // ── Rows. The order is fixed while someone works, so nothing jumps under the cursor. ──
   const place = useMemo(() => new Map(rowsOf(view, view.state, byPage(view.state, size), [], sum, planned).sort((a, b) => Number(!a.kws.length) - Number(!b.kws.length) || (a.page && b.page ? rowOrder(a.page, a.searches) - rowOrder(b.page, b.searches) : 0) || (a.name < b.name ? -1 : 1)).map((r, i) => [r.id, i])), [view, size, sum, planned]);

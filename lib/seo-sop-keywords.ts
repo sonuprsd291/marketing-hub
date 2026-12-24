@@ -5,6 +5,7 @@
  * Pure (no server imports) so scripts/test-seo-sop-keywords.mjs can import it.
  */
 import { keywordIntent } from "./keyword-research-math";
+import { sumVolumes } from "./seo-number-rules";
 import { sameSearch } from "./cannibalization";
 
 // ─── Vocabulary ─────────────────────────────────────────
@@ -265,7 +266,7 @@ export function googleSearchUrl(keyword: string, country = "in") {
 }
 
 // ─── Step 3: clustering and mapping ─────────────────────
-export type ClusterInput = { id: string; keyword: string; searches: number | null; impressions: number; intent: SopIntent; pages: string[]; cluster?: string | null };
+export type ClusterInput = { id: string; keyword: string; searches: number | null; volumeKey?: string | null; impressions: number; intent: SopIntent; pages: string[]; cluster?: string | null };
 export type Cluster = { name: string; primary: string; intent: SopIntent; keywordIds: string[]; volume: number; pages: string[] };
 
 const pathOf = (u: string) => { try { return new URL(u).pathname.replace(/\/+$/, "") || "/"; } catch { return u; } };
@@ -286,7 +287,7 @@ export function coreOf(keyword: string) {
     .replace(SAME_PAGE, " ").split(" ").filter(Boolean).map(singular).sort().join(" ");
 }
 const FILLER = new Set("of for in the a an".split(" "));
-/** The same words in any order: "paper water bottle", "water paper bottle" and "paper bottle for water" are one search. */
+/** The same words in any order: "red garden chair", "garden red chair" and "red chair for garden" are one search. */
 export const variantKey = (keyword: string) => normKw(keyword).split(" ").filter((w) => w && !FILLER.has(w)).map(singular).sort().join(" ");
 type Variant = { id: string; keyword: string; searches: number | null; impressions: number; verdict: string; pageId: string | null };
 /** Near-duplicates as one group, led by the most searched. Only keywords with the same verdict and page share a group, so no decision is hidden. */
@@ -313,7 +314,7 @@ export function clusterKeywords(rows: ClusterInput[]): Cluster[] {
   return [...groups.values()].map((g) => {
     const sorted = [...g].sort((a, b) => score(b) - score(a) || a.keyword.length - b.keyword.length);
     const named = g.find((r) => r.cluster)?.cluster;
-    return { name: named ?? sorted[0].keyword, primary: sorted[0].keyword, intent: sorted[0].intent, keywordIds: sorted.map((r) => r.id), volume: g.reduce((s, r) => s + (r.searches ?? 0), 0), pages: [...new Set(g.flatMap((r) => r.pages.slice(0, 1)))] };
+    return { name: named ?? sorted[0].keyword, primary: sorted[0].keyword, intent: sorted[0].intent, keywordIds: sorted.map((r) => r.id), volume: sumVolumes(g), pages: [...new Set(g.flatMap((r) => r.pages.slice(0, 1)))] };
   }).sort((a, b) => b.volume - a.volume || a.name.localeCompare(b.name));
 }
 

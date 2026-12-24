@@ -8,6 +8,7 @@ import type { BusinessProfile } from "./business-profile";
 import { fitKey, type AiCheck } from "./seo-fit-rules";
 import { makeReader, type Reading } from "./seo-group-rules";
 import { clientRuleFor, offerMatch, profileFilter, wordKeys, type ClientRule } from "./seo-profile-rules";
+import { sumVolumes } from "./seo-number-rules";
 import { CLAIM_WORDS, EXCLUDE_REASON_LABEL, OFF_PATH, PLACES, SERP_SHOWS_LABEL, kindOf, normKw, placeServed, priorityFor, splitList, type ExcludeReason, type Priority, type SerpShows, type SopIntent, type Verdict } from "./seo-sop-keywords";
 
 export type Svc = { name: string; kind: string; segments: string[]; problems: string[]; alternatives: string[]; areas: string[]; pillarUrl: string | null; sort: number };
@@ -20,7 +21,7 @@ export type Kw = {
 };
 export type State = { kws: Record<string, Kw>; groups: Record<string, { name?: string; main?: string }>; removed: Record<string, Kw>; services: Record<string, Svc>; profile: BusinessProfile; rules: ClientRule[] };
 /** What nobody edits: Google's numbers and the AI's reading. */
-export type Facts = { n: number | null; known: boolean; im: number; pos: number | null; src: string[]; ai: AiCheck | null; live: { shows: SerpShows; date: string } | null; /** why the site counts as on page one */ one: string | null };
+export type Facts = { n: number | null; /** same key = Google shares one figure between them */ vk?: string | null; known: boolean; im: number; pos: number | null; src: string[]; ai: AiCheck | null; live: { shows: SerpShows; date: string } | null; /** why the site counts as on page one */ one: string | null };
 export type Env = { name: string; website: string | null; brand: string[]; synonyms: string[][]; facts: Record<string, Facts> };
 export const NO_FACTS: Facts = { n: null, known: false, im: 0, pos: null, src: ["manual"], ai: null, live: null, one: null };
 
@@ -128,7 +129,7 @@ export function sortKeywords(s: State, sorter: Sorter, env: Env): Group[] {
     const { tab: clear, sug } = open.length ? judge(open, ids.map((id) => s.kws[id]).filter((k) => k.v !== "pending" && !k.l.includes("own")), facts, head, hf, name, sorter) : { tab: "done" as const, sug: say(head.v, "", "hub", head.r, head.p) };
     // A person decided part of this group: excluding the rest is never a bulk job.
     const tab = clear === "exclude" && open.length < ids.length ? "needs" as const : clear;
-    const where = whereOf(head, hf, sorter), searches = facts.reduce((n, f) => n + (f.n ?? 0), 0), verdict = verdicts.size === 1 ? head.v : "mixed", p = head.p ?? keepPriority(head.i);
+    const where = whereOf(head, hf, sorter), searches = sumVolumes(facts.map((f) => ({ searches: f.n, volumeKey: f.vk }))), verdict = verdicts.size === 1 ? head.v : "mixed", p = head.p ?? keepPriority(head.i);
     const google = searches > 0 && (p === "high" || p === "medium") && !ids.some((id) => s.kws[id].x) && !facts.some((f) => f.live || f.one) && (open.length ? tab === "needs" || tab === "keep" : verdict === "keep");
     out.push({ key, name, main, ids, searches, impressions: facts.reduce((n, f) => n + f.im, 0), hasNumbers: facts.some((f) => f.n !== null), ...where, intent: head.i, kind: sorter.read(head.k).kind, verdict, open: open.length > 0, tab, sug, google, by: ids.map((id) => s.kws[id]).find((k) => k.by && k.l.length)?.by ?? null, ai: freshAi(hf, sorter) });
   }

@@ -23,7 +23,7 @@ test("country and device accept codes and plain names", () => {
   assert.equal(countryCode("IN"), "ind"); assert.equal(countryCode("india"), "ind"); assert.equal(countryCode("IND"), "ind");
   assert.equal(countryCode("UAE"), "are"); assert.equal(countryCode("jpn"), "jpn"); assert.equal(countryCode("narnia"), null); assert.equal(countryCode(""), null);
   assert.equal(deviceCode("phone"), "MOBILE"); assert.equal(deviceCode("desktop"), "DESKTOP"); assert.equal(deviceCode("watch"), null);
-  assert.equal(countryName("ind"), "India"); assert.equal(countryName("jpn"), "JPN");
+  assert.equal(countryName("ind"), "India"); assert.equal(countryName("jpn"), "Japan");
 });
 
 test("keyword list: lines or commas, lower case, single spaces, no duplicates", () => {

@@ -1,7 +1,8 @@
 import "server-only";
 import { and, eq, gte, ne, sql } from "drizzle-orm";
 import { db, gscFacts, indexStatus, seoKeywords, seoPages, seoServices, type Client } from "./db";
-import { daysAgo } from "./dates";
+import { daysAgo, today } from "./dates";
+import { pageTotalsFor } from "./page-totals";
 import { gscQuery } from "./integrations/google";
 import { safeFetch } from "./safe-fetch";
 import { pageFacts } from "./seo-sop-content";
@@ -28,7 +29,7 @@ export async function findSpam(c: Client): Promise<SpamResult> {
     db.select({ url: seoPages.url }).from(seoPages).where(eq(seoPages.clientId, c.id)),
     db.select({ name: seoServices.name }).from(seoServices).where(eq(seoServices.clientId, c.id)),
     db.select({ keyword: seoKeywords.keyword }).from(seoKeywords).where(and(eq(seoKeywords.clientId, c.id), eq(seoKeywords.verdict, "keep"))).limit(5000),
-    c.gscSiteUrl ? db.select({ page: gscFacts.page, impressions: sql<number>`sum(${gscFacts.impressions})::int` }).from(gscFacts).where(and(eq(gscFacts.clientId, c.id), gte(gscFacts.date, daysAgo(28)), ne(gscFacts.page, ""))).groupBy(gscFacts.page) : [],
+    c.gscSiteUrl ? pageTotalsFor(c.id, { start: daysAgo(28), end: today() }).then((t) => t.rows) : [],
     c.gscSiteUrl ? db.select({ page: gscFacts.page, query: gscFacts.query, impressions: sql<number>`sum(${gscFacts.impressions})::int` }).from(gscFacts).where(and(eq(gscFacts.clientId, c.id), gte(gscFacts.date, daysAgo(28)), ne(gscFacts.page, ""), sql`${gscFacts.query} ilike any(array[${sql.join(SPAM_LIKE.map((x) => sql`${x}`), sql`, `)}])`)).groupBy(gscFacts.page, gscFacts.query).limit(20000) : [],
   ]);
   const p = c.businessProfile ?? {};

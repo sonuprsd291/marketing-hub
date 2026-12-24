@@ -8,9 +8,10 @@ import { groupSearches, size, type Reader, type Reading, type SearchGroup, type 
 import { decideAction, kindOf, type PageAction, type PageType, type Priority, type SopIntent } from "./seo-sop-keywords";
 import { isArticle, isUtilityPage, pageKeyOf } from "./seo-safe-rules";
 import { pageKind } from "./serp-mix-rules";
+import { sumVolumes } from "./seo-number-rules";
 import type { Hints, MapPage, MapState } from "./seo-map-edit";
 
-export type MapKeyword = { keyword: string; searches: number | null; volumeKnown: boolean; impressions: number; position: number | null; gscPage: string | null; intent: string; serviceId: string | null; priority: string | null; /** The page the rank tracker expects. */ target?: string | null };
+export type MapKeyword = { keyword: string; searches: number | null; volumeKnown: boolean; volumeKey?: string | null; impressions: number; position: number | null; gscPage: string | null; intent: string; serviceId: string | null; priority: string | null; /** The page the rank tracker expects. */ target?: string | null };
 export type SiteRow = { id: string; url: string; title: string | null; h1: string | null; /** False for a page that has an address but isn't on the site yet. */ built?: boolean };
 export type MapService = { id: string; name: string; kind: string; pillarUrl: string | null };
 /** One search, or one page, in a “same page or not?” question. The key stays the same from run to run, so an answer is kept. */
@@ -204,7 +205,7 @@ export function planMap(input: PlanInput, reader: Reader): Plan {
     const mr = reader.read(main.keyword, main), intent = KIND_INTENT[mr.kind];
     const ranks = !!s && !!main.gscPage && pageKeyOf(main.gscPage) === s.key, pk = s ? pageKind(s.row.url) : "unknown";
     const action: PageAction = !s || s.row.built === false ? "new" : !ranks ? "improve" : decideAction({ url: s.row.url, position: main.position, pageIntent: s.kind === "home" ? null : pk === "article" ? "informational" : pk === "commercial" ? "transactional" : null, clusterIntent: intent, thin: false });
-    const total = mine.reduce((n, k) => n + (k.searches ?? 0), 0), where = mr.area ? ` in ${titleCase(mr.area)}` : "";
+    const total = sumVolumes(mine), where = mr.area ? ` in ${titleCase(mr.area)}` : "";
     const why = s ? [...new Set([whys.find((x) => x.g.rows.includes(main))?.why, whys[0]?.why])].filter(Boolean)[0] ?? "Fits this page." : `No live page fits “${main.keyword}”.${total ? ` ${total.toLocaleString("en-IN")} searches a month.` : ""}${nearest.has(slot.id) ? ` Closest page: ${labelOf(nearest.get(slot.id)!)}.` : " No page on the site is close to it."}`;
     const together = mine.length > 1 ? ` The ${mine.length} keywords share one page: ${mr.kind === "brand" ? "they are the business name" : `same ${KIND_PLAIN[mr.kind]}${where}`}.` : "";
     const old = was.pages[slot.id];

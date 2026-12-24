@@ -4,13 +4,15 @@ import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db, rankKeywords, serpResults, keywordVolumes, indexStatus, type Client } from "./db";
 import { redirectTargets } from "./crawl-math";
 import { gscQuery } from "./integrations/google";
-import { pageThrough } from "./gsc-sync-math";
+import { hiddenShare, pageThrough } from "./gsc-sync-math";
+import { totalsFor } from "./metrics";
+import { enoughData } from "./seo-number-rules";
 import { memoAssets } from "./asset-memo";
 import { volumesFor } from "./keyword-data";
 import { normKeyword } from "./rank-math";
 import { hostOf } from "./keyword-data-math";
 import {
-  positionDistribution, keywordMovers, productVocab, clientBrandTerms, brandSplit, intentMix, ctrByPosition, topPages, cannibalization, trafficValue, breakdown,
+  positionDistribution, tooFew, keywordMovers, productVocab, clientBrandTerms, brandSplit, intentMix, ctrByPosition, topPages, cannibalization, trafficValue, breakdown,
   shareOfVoice, keywordGap, reportKeywordSummary, type DimRow, type PageQueryRow, type SerpKeyword, type Bid,
 } from "./seo-insights-math";
 import { protectMerges } from "./seo-safe";
@@ -49,6 +51,8 @@ export async function seoInsights(client: Client, cur: Range, prev: Range) {
   const [rows, bids, tracked, checked] = await Promise.all([insightRows(client, cur, prev), bidsFor(client.id), db.select({ k: rankKeywords.keyword }).from(rankKeywords).where(and(eq(rankKeywords.clientId, client.id), trackedNow)),
     db.select({ url: indexStatus.url, crawl: indexStatus.crawl }).from(indexStatus).where(and(eq(indexStatus.clientId, client.id), sql`${indexStatus.crawl} is not null`))]);
   const brand = clientBrandTerms(client);
+  const site = await totalsFor(client.id, "gsc", cur).catch(() => null), listed = { clicks: rows.queries.reduce((a, r) => a + r.clicks, 0), impressions: rows.queries.reduce((a, r) => a + r.impressions, 0) };
+  const hidden = site?.impressions ? { ...hiddenShare(site, [listed]), siteClicks: site.clicks } : null;
   // What the site sells: AI profile, tracked keywords and its own page addresses (for the "Product / service" intent).
   const vocab = productVocab([client.businessProfile?.offerings, client.businessProfile?.keywords, ...tracked.map((t) => t.k)], rows.pages.slice(0, 500).map((p) => p.key), brand);
   const ranking = rows.queries.filter((r) => r.impressions > 0);
@@ -60,10 +64,15 @@ export async function seoInsights(client: Client, cur: Range, prev: Range) {
     totals: {
       keywords: ranking.length,
       prevKeywords: rows.prevQueries.filter((r) => r.impressions > 0).length,
-      top10: ranking.filter((r) => r.position <= 10).length,
-      prevTop10: rows.prevQueries.filter((r) => r.impressions > 0 && r.position <= 10).length,
+      top10: ranking.filter((r) => enoughData(r.impressions) && r.position <= 10).length,
+      prevTop10: rows.prevQueries.filter((r) => enoughData(r.impressions) && r.position <= 10).length,
       pages: rows.pages.filter((r) => r.clicks > 0).length,
     },
+    /** Keywords in no band: they showed under 10 times. */
+    few: { ...tooFew(rows.queries), prev: tooFew(rows.prevQueries).keywords },
+    /** Clicks on all pages, as in Search terms and All pages. */
+    pageClicks: rows.pages.reduce((a, r) => a + r.clicks, 0),
+    hidden,
     distribution: positionDistribution(rows.queries, rows.prevQueries),
     movers: keywordMovers(rows.queries, rows.prevQueries),
     brandSplit: brandSplit(rows.queries, rows.prevQueries, brand),

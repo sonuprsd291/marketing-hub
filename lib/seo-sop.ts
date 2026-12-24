@@ -36,6 +36,8 @@ import { MAX_ADD, MAX_SKIPPED, SKIP_LABEL, canAdd, pickKeywords, serviceMatcher,
 import { plannerIdeas } from "./keyword-research";
 import { stepStates, type SopFacts, type Ticks } from "./seo-sop-steps";
 import { day, googleCheck, pageOne, showsFromResults, LIVE_RESULT_DAYS, type LiveEvidence } from "./seo-google-check-rules";
+import { sumVolumes } from "./seo-number-rules";
+import { volumeKey } from "./volume-key";
 import { freezeReason, listReleases } from "./seo-safe";
 
 const UA = { "user-agent": "DBS-MarketingHub-SEO/1.0 (+https://marketingwithdbs.com)" };
@@ -137,7 +139,7 @@ export async function upsertKeywords(c: Client, items: NewKw[]): Promise<Added> 
     const fresh = l.searches != null && e.searches !== l.searches && (l.source === "research" || !e.volumeKnown);
     const local = l.source === "area" && !e.sources.includes("area"), lift = ((fresh && l.searches! > 0) || l.allowed || local) && e.verdict === "exclude" && (e.note === AUTO_EMPTY || ((l.allowed || local) && e.note?.startsWith(AUTO))) ? { verdict: "pending" as const, excludeReason: null, note: null } : {};
     if (fresh || (l.allowed && !e.allowed) || sources.length !== e.sources.length || (!decided && !e.serviceId && l.serviceId) || (e.seedGroup === "other" && l.group && l.group !== "other"))
-      await db.update(seoKeywords).set({ sources, ...(l.allowed ? { allowed: true } : {}), ...(fresh ? { searches: l.searches, volumeKnown: true } : {}), ...lift, serviceId: decided ? e.serviceId : e.serviceId ?? l.serviceId ?? null, seedGroup: e.seedGroup === "other" ? l.group ?? "other" : e.seedGroup, updatedAt: now() }).where(eq(seoKeywords.id, e.id));
+      await db.update(seoKeywords).set({ sources, ...(l.allowed ? { allowed: true } : {}), ...(fresh ? { searches: l.searches, volumeKnown: true, volumeKey: null } : {}), ...lift, serviceId: decided ? e.serviceId : e.serviceId ?? l.serviceId ?? null, seedGroup: e.seedGroup === "other" ? l.group ?? "other" : e.seedGroup, updatedAt: now() }).where(eq(seoKeywords.id, e.id));
   }
   return { found: byKw.size + bad.size, added, excluded, already: byKw.size - added, skipped: [...bad.values()] };
 }
@@ -264,9 +266,9 @@ export async function importKeywords(c: Client, from: "research" | "gsc" | "rank
     if (!runs.length) throw new Error("No saved Keyword Planner research yet. Use “Find keywords in Keyword Planner” first.");
     return (await takeFound(c, "research", runs.map((r) => ({ serviceId: null, ideas: r.ideas })), { note: "From the last saved Keyword Planner searches." })).report;
   }
-  // Search Console: the site's real queries with impressions in the last 90 days.
+  // Search Console: the site's real queries with impressions in the last 90 days. Only the per-search rows: the per-page rows repeat them.
   const rows = await db.select({ q: gscFacts.query, imp: sql<number>`sum(${gscFacts.impressions})::int` }).from(gscFacts)
-    .where(and(eq(gscFacts.clientId, c.id), gte(gscFacts.date, daysAgo(90)))).groupBy(gscFacts.query).orderBy(desc(sql`sum(${gscFacts.impressions})`)).limit(20000);
+    .where(and(eq(gscFacts.clientId, c.id), eq(gscFacts.page, ""), gte(gscFacts.date, daysAgo(90)))).groupBy(gscFacts.query).orderBy(desc(sql`sum(${gscFacts.impressions})`)).limit(20000);
   if (!rows.length) throw new Error("No Search Console data stored for this client yet. Connect Search Console in Client setup; it fills in with the daily sync.");
   // Google already shows the site for these, so a search in other words than the services counts too.
   return (await takeFound(c, "gsc", [{ serviceId: null, ideas: rows.map((r) => ({ keyword: r.q, searches: r.imp })) }], { low: "few_impressions", min: 10, loose: MAX_ADD, noVolume: true })).report;
@@ -305,7 +307,7 @@ export async function refreshKeywordData(c: Client, only?: string[]) {
   for (const r of rows) {
     const vol = v.volumes.get(r.keyword), g = gsc.get(r.keyword);
     const set: Partial<typeof seoKeywords.$inferInsert> = {
-      searches: vol ? vol.searches : r.searches, volumeKnown: r.volumeKnown || Boolean(vol),
+      searches: vol ? vol.searches : r.searches, volumeKnown: r.volumeKnown || Boolean(vol), volumeKey: vol ? volumeKey(vol.searches, vol.trend) : r.volumeKey,
       difficulty: vol?.competitionIndex ?? r.difficulty, cpc: vol ? vol.highBid ?? vol.lowBid ?? null : r.cpc,
       impressions: g?.impressions ?? 0, clicks: g?.clicks ?? 0, position: g?.position ?? null, gscPage: g?.page ?? null,
       intent: r.verdict === "pending" && !r.serpShows && !r.locked.includes("intent") ? (r.aiCheck?.key === key && r.aiCheck.intent) || sopIntent(r.keyword, brands) : r.intent, updatedAt: now(),
@@ -328,7 +330,8 @@ async function gscTotals(clientId: string, keywords: string[]) {
       .from(gscFacts).where(and(eq(gscFacts.clientId, clientId), gte(gscFacts.date, daysAgo(90)), inArray(gscFacts.query, part))).groupBy(gscFacts.query, gscFacts.page);
     for (const r of rows) {
       const cur = out.get(r.q) ?? { impressions: 0, clicks: 0, position: null, page: null, best: 0, posSum: 0 };
-      cur.impressions += r.imp; cur.clicks += r.clicks; cur.posSum += r.pos;
+      // Rows without a page are Google's totals for the search; rows with one only say which page shows most.
+      if (!r.page) { cur.impressions += r.imp; cur.clicks += r.clicks; cur.posSum += r.pos; }
       if (r.page && r.imp > cur.best) { cur.best = r.imp; cur.page = r.page; }
       cur.position = cur.impressions ? Math.round((cur.posSum / cur.impressions) * 10) / 10 : null;
       out.set(r.q, cur);
@@ -847,7 +850,7 @@ export async function sheetRows(clientId: string, tab: SheetTab): Promise<{ head
   const w = await workbook(clientId);
   const pageOf = new Map(w.pages.map((p) => [p.id, p]));
   const svc = new Map(w.services.map((s) => [s.id, s.name]));
-  if (tab === "review") return { head: ["Pillar", "URL", "Primary keyword", "Volume", "Intent", "Supporting keywords", "Total volume", "Action", "Note", "Status"], rows: w.pages.map((p) => { const ks = w.keywords.filter((k) => k.pageId === p.id); const prim = ks.find((k) => k.role === "primary"); return [p.pillar, p.url ?? `(new) ${rowName(p)}`, p.primaryKeyword, prim?.searches ?? null, p.intent, ks.filter((k) => k.role !== "primary").map((k) => k.keyword).join(", "), ks.reduce((s, k) => s + (k.searches ?? 0), 0), p.action, p.note, p.status]; }) };
+  if (tab === "review") return { head: ["Pillar", "URL", "Primary keyword", "Volume", "Intent", "Supporting keywords", "Total volume", "Action", "Note", "Status"], rows: w.pages.map((p) => { const ks = w.keywords.filter((k) => k.pageId === p.id); const prim = ks.find((k) => k.role === "primary"); return [p.pillar, p.url ?? `(new) ${rowName(p)}`, p.primaryKeyword, prim?.searches ?? null, p.intent, ks.filter((k) => k.role !== "primary").map((k) => k.keyword).join(", "), sumVolumes(ks), p.action, p.note, p.status]; }) };
   if (tab === "map") return { head: ["Pillar", "Cluster", "Page", "Keyword", "Role", "Volume", "Intent", "Priority"], rows: w.keywords.filter((k) => k.pageId).map((k) => { const p = pageOf.get(k.pageId!); return [p?.pillar ?? "", p?.cluster ?? "", p ? p.url ?? rowName(p) : "", k.keyword, k.role, k.searches, k.intent, k.priority]; }) };
   if (tab === "excluded") return { head: ["Keyword", "Volume", "Reason", "Note", "Status"], rows: w.keywords.filter((k) => k.verdict === "exclude").map((k) => [k.keyword, k.searches, k.excludeReason, k.note, autoExcluded(k) ? RULED_LABEL : "Excluded"]) };
   if (tab === "buyer") return { head: ["Page", "URL", "Keyword", "Role", "Intent", "Priority"], rows: w.keywords.filter((k) => k.verdict === "keep").map((k) => { const p = k.pageId ? pageOf.get(k.pageId) : null; return [p ? rowName(p) : "", p?.url ?? "", k.keyword, k.role ?? "", k.intent, k.priority ?? "Hold"]; }) };

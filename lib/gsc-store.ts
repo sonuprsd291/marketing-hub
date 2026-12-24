@@ -1,13 +1,13 @@
 import "server-only";
 import { and, asc, desc, eq, gte, ilike, inArray, lt, lte, ne, sql, type SQL } from "drizzle-orm";
-import { db, clients, gscFacts, gscFactDays, gscAppearance, rankKeywords, keywordVolumes, type Client } from "./db";
+import { db, clients, gscFacts, gscFactDays, gscPageDays, gscAppearance, metricsDaily, rankKeywords, keywordVolumes, type Client } from "./db";
 import { gscQuery } from "./integrations/google";
-import { pageThrough } from "./gsc-sync-math";
+import { hiddenShare, pageThrough } from "./gsc-sync-math";
 import { daysAgo } from "./dates";
 import { protectMerges } from "./seo-safe";
 import { clientBrandTerms, cannibalization, intentOf, productVocab } from "./seo-insights-math";
 import {
-  GSC_STORE, daysToLoad, toFacts, finish, withMissing, competingPages, appearanceName, rangeCoverage, shiftDay,
+  GSC_STORE, daysToLoad, toFacts, finish, withMissing, competingPages, appearanceName, rangeCoverage, shiftDay, toPageDays, totalRanges, wantsPageTotals,
   type ApiRow, type FactRow, type Group, type ExplorerRow, type ExplorerSort,
 } from "./gsc-store-math";
 import { shareSeen } from "./keyword-volume-import";
@@ -18,7 +18,7 @@ import { shareSeen } from "./keyword-volume-import";
  */
 
 type Tx = Pick<typeof db, "insert">;
-async function insertChunks(table: typeof gscFacts | typeof gscAppearance, rows: Record<string, unknown>[], tx: Tx) {
+async function insertChunks(table: typeof gscFacts | typeof gscAppearance | typeof gscPageDays, rows: Record<string, unknown>[], tx: Tx) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   for (let i = 0; i < rows.length; i += 500) await tx.insert(table).values(rows.slice(i, i + 500) as any);
 }
@@ -30,7 +30,7 @@ export async function loadGscDay(c: Client, date: string): Promise<{ queryRows: 
   const site = c.gscSiteUrl!;
   const range = { startDate: date, endDate: date };
   const all = (dimensions: string[]) => pageThrough((startRow, rowLimit) => gscQuery(site, { ...range, dimensions, rowLimit, startRow }), ROW_CAP);
-  const [qRows, pRows] = await Promise.all([all(["query", "country", "device"]), all(["query", "page", "country", "device"])]);
+  const [qRows, pRows, totals] = await Promise.all([all(["query", "country", "device"]), all(["query", "page", "country", "device"]), all(["date", "page"])]);
   // Not final yet (Google returns nothing for days it is still counting): try again on a later run.
   if (!qRows.length && !pRows.length && date >= daysAgo(6)) return null;
 
@@ -52,8 +52,10 @@ export async function loadGscDay(c: Client, date: string): Promise<{ queryRows: 
     await tx.delete(gscFacts).where(and(eq(gscFacts.clientId, c.id), eq(gscFacts.date, date)));
     await tx.delete(gscAppearance).where(and(eq(gscAppearance.clientId, c.id), eq(gscAppearance.date, date)));
     await insertChunks(gscFacts, facts, tx);
+    await tx.delete(gscPageDays).where(and(eq(gscPageDays.clientId, c.id), eq(gscPageDays.date, date)));
+    await insertChunks(gscPageDays, toPageDays(totals as ApiRow[]).map((p) => ({ clientId: c.id, ...p })), tx);
     if (appearance.length) await insertChunks(gscAppearance, appearance, tx);
-    const day = { queryRows: qRows.length, pageRows: pRows.length, capped, appearance: appearanceOk, loadedAt: new Date() };
+    const day = { queryRows: qRows.length, pageRows: pRows.length, capped, appearance: appearanceOk, pageTotals: true, loadedAt: new Date() };
     await tx.insert(gscFactDays).values({ clientId: c.id, date, ...day }).onConflictDoUpdate({ target: [gscFactDays.clientId, gscFactDays.date], set: day });
   });
   return { queryRows: qRows.length, pageRows: pRows.length };
@@ -64,12 +66,33 @@ export async function loadedDays(clientId: string): Promise<Set<string>> {
   return new Set(rows.map((r) => r.date));
 }
 
+/** Days loaded before page totals were kept: fetches Google's own page totals for them, about a month per request. */
+export async function fillPageTotals(c: Client, budgetMs: number) {
+  if (!c.gscSiteUrl) return 0;
+  const started = Date.now();
+  const todo = (await db.select({ date: gscFactDays.date }).from(gscFactDays).where(and(eq(gscFactDays.clientId, c.id), eq(gscFactDays.pageTotals, false), gte(gscFactDays.date, daysAgo(GSC_STORE.keepDays))))).map((r) => r.date);
+  let done = 0;
+  for (const r of totalRanges(todo)) {
+    if (Date.now() - started > budgetMs) break;
+    const rows = await pageThrough((startRow, rowLimit) => gscQuery(c.gscSiteUrl!, { startDate: r.start, endDate: r.end, dimensions: ["date", "page"], rowLimit, startRow }), ROW_CAP * 10);
+    const days = new Set(r.days), keep = toPageDays(rows as ApiRow[]).filter((p) => days.has(p.date));
+    await db.transaction(async (tx) => {
+      await tx.delete(gscPageDays).where(and(eq(gscPageDays.clientId, c.id), inArray(gscPageDays.date, r.days)));
+      await insertChunks(gscPageDays, keep.map((p) => ({ clientId: c.id, ...p })), tx);
+      await tx.update(gscFactDays).set({ pageTotals: true }).where(and(eq(gscFactDays.clientId, c.id), inArray(gscFactDays.date, r.days)));
+    });
+    done += r.days.length;
+  }
+  return done;
+}
+
 /** Loads the newest missing days for one client within a time budget. */
 export async function fillGsc(c: Client, maxDays: number, budgetMs: number) {
   if (!c.gscSiteUrl) return 0;
   const started = Date.now();
   const todo = daysToLoad(daysAgo(0), await loadedDays(c.id), maxDays);
   let done = 0;
+  await fillPageTotals(c, budgetMs / 3);
   for (const d of todo) {
     if (Date.now() - started > budgetMs) break;
     if (await loadGscDay(c, d)) done++;
@@ -93,6 +116,7 @@ export async function backfillGsc(budgetMs = 90000) {
   const edge = daysAgo(GSC_STORE.keepDays + 30);
   await db.delete(gscFacts).where(lt(gscFacts.date, edge)).catch(() => {});
   await db.delete(gscAppearance).where(lt(gscAppearance.date, edge)).catch(() => {});
+  await db.delete(gscPageDays).where(lt(gscPageDays.date, edge)).catch(() => {});
   return { days, errors };
 }
 
@@ -135,13 +159,49 @@ async function grouped(clientId: string, o: ExploreOptions, start: string, end: 
   const asc_ = (o.order ?? (sortKey === "position" ? "asc" : "desc")) === "asc";
   const order = sortKey === "volume" ? (asc_ ? sql`${volume} asc nulls last` : sql`${volume} desc nulls last`)
     : (asc_ ? asc : desc)({ clicks, impressions, ctr: sql`sum(${gscFacts.clicks})::float / nullif(sum(${gscFacts.impressions}), 0)`, position: sql`sum(${gscFacts.positionSum}) / nullif(sum(${gscFacts.impressions}), 0)` }[sortKey]);
-  const rows = await db.select({ ...fields, clicks, impressions, positionSum, total: sql<number>`count(*) over()::int` }).from(gscFacts)
+  const rows = await db.select({ ...fields, clicks, impressions, positionSum, total: sql<number>`count(*) over()::int`, allClicks: sql<number>`(sum(sum(${gscFacts.clicks})) over())::int`, allImpressions: sql<number>`(sum(sum(${gscFacts.impressions})) over())::int` }).from(gscFacts)
     .where(filters(clientId, o, start, end, pageLevel))
     .groupBy(...groupBy.map((g) => COL[g]))
     .having(sql`sum(${gscFacts.impressions}) >= ${o.minImpressions ?? 1}`)
     .orderBy(order, desc(impressions), ...groupBy.map((g) => asc(COL[g])))
     .limit(limit).offset(offset);
-  return { pageLevel, total: rows[0]?.total ?? 0, rows: rows.map((r) => { const { total, ...rest } = r; void total; return finish(rest as Parameters<typeof finish>[0]); }) };
+  return { pageLevel, total: rows[0]?.total ?? 0, sums: { clicks: rows[0]?.allClicks ?? 0, impressions: rows[0]?.allImpressions ?? 0 }, rows: rows.map((r) => { const { total, allClicks, allImpressions, ...rest } = r; void [total, allClicks, allImpressions]; return finish(rest as Parameters<typeof finish>[0]); }) };
+}
+
+/** Google's own totals per page (or page and day), hidden searches included. */
+async function pageTotals(clientId: string, o: ExploreOptions, start: string, end: string, limit: number, offset: number) {
+  const byDate = o.groupBy.includes("date"), t = gscPageDays;
+  const clicks = sql<number>`sum(${t.clicks})::int`, impressions = sql<number>`sum(${t.impressions})::int`, positionSum = sql<number>`sum(${t.positionSum})::float`;
+  const w: SQL[] = [eq(t.clientId, clientId), gte(t.date, start), lte(t.date, end)];
+  if (o.page) w.push(eq(t.page, o.page));
+  if (o.pageContains) w.push(ilike(t.page, like(o.pageContains)));
+  if (o.appearance) w.push(sql`${t.page} in (select distinct ${gscAppearance.page} from ${gscAppearance} where ${gscAppearance.clientId} = ${clientId} and ${gscAppearance.date} between ${start} and ${end} and ${gscAppearance.appearance} = ${o.appearance} and ${gscAppearance.page} <> '')`);
+  const key = o.sort === "volume" ? "clicks" : o.sort ?? "clicks", up = (o.order ?? (key === "position" ? "asc" : "desc")) === "asc";
+  const sort = { clicks, impressions, ctr: sql`sum(${t.clicks})::float / nullif(sum(${t.impressions}), 0)`, position: sql`sum(${t.positionSum}) / nullif(sum(${t.impressions}), 0)` }[key];
+  const cols: Record<string, SQL> = { page: sql`${t.page}`, ...(byDate ? { date: sql`${t.date}::text` } : {}) };
+  const rows = await db.select({ ...cols, clicks, impressions, positionSum, total: sql<number>`count(*) over()::int`, allClicks: sql<number>`(sum(sum(${t.clicks})) over())::int`, allImpressions: sql<number>`(sum(sum(${t.impressions})) over())::int` }).from(t).where(and(...w))
+    .groupBy(t.page, ...(byDate ? [t.date] : [])).having(sql`sum(${t.impressions}) >= ${o.minImpressions ?? 1}`)
+    .orderBy((up ? asc : desc)(sort), desc(impressions), asc(t.page), ...(byDate ? [asc(t.date)] : [])).limit(limit).offset(offset);
+  return { pageLevel: true, total: rows[0]?.total ?? 0, sums: { clicks: rows[0]?.allClicks ?? 0, impressions: rows[0]?.allImpressions ?? 0 }, rows: rows.map((r) => { const { total, allClicks, allImpressions, ...rest } = r; void [total, allClicks, allImpressions]; return finish(rest as Parameters<typeof finish>[0]); }) };
+}
+/** Stored days in the range that don't have Google's page totals yet. */
+async function daysWithoutTotals(clientId: string, start: string, end: string) {
+  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(gscFactDays).where(and(eq(gscFactDays.clientId, clientId), eq(gscFactDays.pageTotals, false), gte(gscFactDays.date, start), lte(gscFactDays.date, end)));
+  return r?.n ?? 0;
+}
+/** Share of clicks and impressions Google hides from the list of searches: for the whole site, or for one page. Null when it can't be worked out. */
+export async function hiddenFrom(clientId: string, start: string, end: string, page?: string) {
+  const sums = { clicks: sql<number>`coalesce(sum(${gscFacts.clicks}), 0)::int`, impressions: sql<number>`coalesce(sum(${gscFacts.impressions}), 0)::int` };
+  // Only days whose searches are stored, so a day still loading is never counted as hidden.
+  const stored = db.select({ d: gscFactDays.date }).from(gscFactDays).where(and(eq(gscFactDays.clientId, clientId), gte(gscFactDays.date, start), lte(gscFactDays.date, end)));
+  const [[seen], [all]] = await Promise.all([
+    db.select(sums).from(gscFacts).where(and(eq(gscFacts.clientId, clientId), eq(gscFacts.page, page ?? ""), gte(gscFacts.date, start), lte(gscFacts.date, end))),
+    page
+      ? db.select({ clicks: sql<number>`coalesce(sum(${gscPageDays.clicks}), 0)::int`, impressions: sql<number>`coalesce(sum(${gscPageDays.impressions}), 0)::int` }).from(gscPageDays).where(and(eq(gscPageDays.clientId, clientId), eq(gscPageDays.page, page), inArray(gscPageDays.date, stored)))
+      : db.select({ clicks: sql<number>`coalesce(sum(${metricsDaily.clicks}), 0)::int`, impressions: sql<number>`coalesce(sum(${metricsDaily.impressions}), 0)::int` }).from(metricsDaily).where(and(eq(metricsDaily.clientId, clientId), eq(metricsDaily.source, "gsc"), inArray(metricsDaily.date, stored))),
+  ]);
+  if (!all?.impressions || (page && (await daysWithoutTotals(clientId, start, end)))) return null;
+  return { ...hiddenShare(all, [seen]), total: all, seen };
 }
 
 type LabelClient = Pick<Client, "id" | "name" | "website" | "brandSearch" | "businessProfile">;
@@ -159,13 +219,17 @@ async function intentLabeller(c: LabelClient, end: string) {
 /** Any slice of the stored data: any date range, any grouping, keyword list, page, country, device or rich result. */
 export async function exploreGsc(c: LabelClient, o: ExploreOptions) {
   const limit = Math.min(Math.max(1, o.limit ?? 100), GSC_STORE.maxLimit), offset = Math.max(0, o.offset ?? 0);
-  const [cur, loaded] = await Promise.all([grouped(c.id, o, o.start, o.end, limit, offset), loadedDays(c.id)]);
+  const compared = o.compare && !o.groupBy.includes("date") ? { start: shiftDay(o.start, -Math.round((Date.parse(o.end) - Date.parse(o.start)) / 86400000) - 1), end: shiftDay(o.start, -1) } : null;
+  // Whole pages use Google's own totals once every stored day has them, so both periods are counted the same way.
+  const whole = wantsPageTotals(o), missing = whole ? await daysWithoutTotals(c.id, compared?.start ?? o.start, o.end) : 0, useTotals = whole && !missing;
+  const read = useTotals ? pageTotals : grouped;
+  const plain = o.groupBy.includes("query") && !o.queries?.length && !o.queryContains && !o.pageContains && !o.country && !o.device && !o.appearance;
+  const [cur, loaded, hidden] = await Promise.all([read(c.id, o, o.start, o.end, limit, offset), loadedDays(c.id), plain ? hiddenFrom(c.id, o.start, o.end, o.page) : null]);
   let rows: (ExplorerRow & { found?: boolean; previous?: ExplorerRow | null; intent?: string })[] = o.queries?.length && o.groupBy.includes("query") && !offset ? withMissing(o.queries, cur.rows) : cur.rows;
   let previous: { start: string; end: string } | null = null;
-  if (o.compare && !o.groupBy.includes("date")) {
-    const days = Math.round((Date.parse(o.end) - Date.parse(o.start)) / 86400000) + 1;
-    previous = { start: shiftDay(o.start, -days), end: shiftDay(o.start, -1) };
-    const prev = await grouped(c.id, { ...o, minImpressions: 1 }, previous.start, previous.end, 50000, 0);
+  if (compared) {
+    previous = compared;
+    const prev = await read(c.id, { ...o, minImpressions: 1 }, previous.start, previous.end, 50000, 0);
     const key = (r: ExplorerRow) => o.groupBy.map((g) => r[g] ?? "").join("\u0001");
     const map = new Map(prev.rows.map((r) => [key(r), r]));
     rows = rows.map((r) => ({ ...r, previous: map.get(key(r)) ?? null }));
@@ -182,8 +246,10 @@ export async function exploreGsc(c: LabelClient, o: ExploreOptions) {
   }
   const coverage = rangeCoverage(o.start, o.end, loaded);
   return {
-    range: { start: o.start, end: o.end }, previous, level: cur.pageLevel ? "page" as const : "query" as const, total: cur.total, offset, limit, rows, coverage,
-    note: cur.pageLevel
+    range: { start: o.start, end: o.end }, previous, level: cur.pageLevel ? "page" as const : "query" as const, total: cur.total, sums: cur.sums, offset, limit, rows, coverage, hidden,
+    note: useTotals ? "Google's own totals per page, including searches it hides for privacy."
+      : whole ? `Added up from the searches Google lists, so hidden searches are missing and totals are too low. Google's own page totals are still loading for ${missing} day${missing === 1 ? "" : "s"}.`
+      : cur.pageLevel
       ? "Page rows: Google counts impressions per page, so a search that showed two of your pages counts twice."
       : "Search rows: Google's own per-search figures (position of your best page). Searches Google hides for privacy are not listed.",
   };
@@ -202,16 +268,20 @@ export async function volumeView(c: Pick<Client, "id">, o: { start: string; end:
   const base: SQL[] = [eq(keywordVolumes.clientId, c.id)];
   if (o.q) base.push(ilike(keywordVolumes.keyword, like(o.q)));
   const where = and(...base, ...(o.unseen ? [sql`${seen} = 0`, sql`coalesce(${keywordVolumes.searches}, 0) > 0`] : []));
-  const [rows, [sum], [loaded]] = await Promise.all([
+  // Close variants with one shared Google figure (same number, same twelve months) count once.
+  const once = db.select({ n: sql<number>`max(${keywordVolumes.searches})`.as("n") }).from(keywordVolumes).leftJoin(g, eq(g.query, keywordVolumes.keyword)).where(and(...base, sql`${seen} = 0`, sql`coalesce(${keywordVolumes.searches}, 0) > 0`))
+    .groupBy(keywordVolumes.searches, sql`case when jsonb_array_length(${keywordVolumes.trend}) > 0 then ${keywordVolumes.trend}::text else ${keywordVolumes.keyword} end`).as("once");
+  const [rows, [sum], [loaded], [demand]] = await Promise.all([
     db.select({ keyword: keywordVolumes.keyword, searches: keywordVolumes.searches, competition: keywordVolumes.competition, lowBid: keywordVolumes.lowBid, highBid: keywordVolumes.highBid, trend: keywordVolumes.trend, source: keywordVolumes.source, updatedAt: keywordVolumes.updatedAt, clicks: g.clicks, impressions: g.impressions, ps: g.ps, total: sql<number>`count(*) over()::int` })
       .from(keywordVolumes).leftJoin(g, eq(g.query, keywordVolumes.keyword)).where(where)
       .orderBy(sql`${keywordVolumes.searches} desc nulls last`, asc(keywordVolumes.keyword)).limit(limit).offset(offset),
-    db.select({ stored: sql<number>`count(*)::int`, unseen: sql<number>`(count(*) filter (where ${seen} = 0 and coalesce(${keywordVolumes.searches}, 0) > 0))::int`, unseenSearches: sql<number>`coalesce(sum(${keywordVolumes.searches}) filter (where ${seen} = 0), 0)::int`, uploaded: sql<number>`(count(*) filter (where ${keywordVolumes.source} = 'upload'))::int`, newest: sql<string | null>`max(${keywordVolumes.updatedAt})::text` })
+    db.select({ stored: sql<number>`count(*)::int`, unseen: sql<number>`(count(*) filter (where ${seen} = 0 and coalesce(${keywordVolumes.searches}, 0) > 0))::int`, uploaded: sql<number>`(count(*) filter (where ${keywordVolumes.source} = 'upload'))::int`, newest: sql<string | null>`max(${keywordVolumes.updatedAt})::text` })
       .from(keywordVolumes).leftJoin(g, eq(g.query, keywordVolumes.keyword)).where(and(...base)),
     db.select({ days: sql<number>`count(*)::int` }).from(gscFactDays).where(and(eq(gscFactDays.clientId, c.id), gte(gscFactDays.date, o.start), lte(gscFactDays.date, o.end))),
+    db.select({ n: sql<number>`coalesce(sum(${once.n}), 0)::int` }).from(once),
   ]);
   return {
-    range: { start: o.start, end: o.end }, days, total: rows[0]?.total ?? 0, offset, limit, summary: sum, storedDays: loaded?.days ?? 0,
+    range: { start: o.start, end: o.end }, days, total: rows[0]?.total ?? 0, offset, limit, summary: sum && { ...sum, unseenSearches: demand?.n ?? 0 }, storedDays: loaded?.days ?? 0,
     rows: rows.map((r) => {
       const impressions = r.impressions ?? 0, clicks = r.clicks ?? 0;
       return { keyword: r.keyword, searches: r.searches, competition: r.competition, lowBid: r.lowBid, highBid: r.highBid, trend: r.trend, source: r.source, updatedAt: r.updatedAt, clicks, impressions, position: impressions && r.ps ? Math.round((r.ps / impressions) * 10) / 10 : null, share: shareSeen(impressions, days, r.searches) };

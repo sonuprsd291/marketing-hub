@@ -1,6 +1,6 @@
 import "server-only";
 import { and, arrayOverlaps, asc, eq, gte, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
-import { db, clients, indexStatus, sitemapFiles, gscFacts, pageStats, type Client } from "./db";
+import { db, clients, indexStatus, sitemapFiles, pageStats, type Client } from "./db";
 import { readSitemapTree, sameSite } from "./sitemap";
 import { gscInspect, gscSitemaps, gscSubmitSitemap, type GscSitemap } from "./integrations/google";
 import { bingSites, bingUrlInfo, bingFeeds, bingSubmitFeed, matchSite, type BingSite, type BingFeed } from "./integrations/bing";
@@ -9,7 +9,8 @@ import { getBingKey } from "./service-config";
 import { classify, classifyBing, bingWhen, pickDue, quotaLeft, isFatal, inProperty, DAILY_QUOTA, BING_DAILY_QUOTA, familyOf } from "./index-coverage-math";
 import { crawlDue, crawlVerdict, urlKey, type SearchNumbers } from "./crawl-math";
 import { crawlUrl } from "./url-crawl";
-import { daysAgo } from "./dates";
+import { daysAgo, today } from "./dates";
+import { pageTotalsFor } from "./page-totals";
 
 /*
  * Index coverage: every page in the client's sitemap, checked one by one with Google (URL Inspection API) and
@@ -28,8 +29,7 @@ export const tracked = or(eq(indexStatus.inSitemap, true), ne(indexStatus.origin
 
 /** Search Console clicks and impressions per page over the last `days` (stored daily data, or the 28-day snapshot when none is stored). */
 export async function searchByPage(clientId: string, days = 90): Promise<Map<string, SearchNumbers>> {
-  const rows = await db.select({ page: gscFacts.page, clicks: sql<number>`sum(${gscFacts.clicks})::int`, impressions: sql<number>`sum(${gscFacts.impressions})::int` }).from(gscFacts)
-    .where(and(eq(gscFacts.clientId, clientId), ne(gscFacts.page, ""), gte(gscFacts.date, daysAgo(days)))).groupBy(gscFacts.page);
+  const { rows } = await pageTotalsFor(clientId, { start: daysAgo(days), end: today() });
   const list = rows.length ? rows : await db.select({ page: pageStats.page, clicks: pageStats.clicks, impressions: pageStats.impressions }).from(pageStats).where(eq(pageStats.clientId, clientId));
   const out = new Map<string, SearchNumbers>();
   for (const r of list) { const k = urlKey(r.page), o = out.get(k); out.set(k, { clicks: (o?.clicks ?? 0) + r.clicks, impressions: (o?.impressions ?? 0) + r.impressions }); }

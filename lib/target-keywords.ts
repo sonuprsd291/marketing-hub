@@ -1,6 +1,8 @@
 import "server-only";
-import { and, asc, gte, inArray, lte, sql } from "drizzle-orm";
-import { db, rankKeywords, rankHistory, serpRanks } from "./db";
+import { and, asc, gte, inArray, sql } from "drizzle-orm";
+import { db, rankKeywords, serpRanks } from "./db";
+import { daysAgo } from "./dates";
+import { rankBasis, rankPoints } from "./rank-points";
 import { trackedNow } from "./tracked-keywords";
 import { targetReportRows, targetStatus, type TargetKeyword, type TargetReportRow } from "./target-keywords-math";
 
@@ -14,17 +16,21 @@ export async function targetKeywordsFor(clientIds: string[]): Promise<Map<string
   const kws = await db.select().from(rankKeywords).where(and(inArray(rankKeywords.clientId, clientIds), trackedNow)).orderBy(asc(rankKeywords.keyword));
   if (!kws.length) return out;
   const ids = kws.map((k) => k.id), since = sql`current_date - 30`;
-  const [live, gsc] = await Promise.all([
+  // One main position everywhere: each client's own main market (see rankBasis).
+  const clientIdsHere = [...new Set(kws.map((k) => k.clientId))], from = daysAgo(32);
+  const [live, read] = await Promise.all([
     db.select({ id: serpRanks.keywordId, date: serpRanks.date, page: serpRanks.url, position: serpRanks.position }).from(serpRanks).where(and(inArray(serpRanks.keywordId, ids), gte(serpRanks.date, since))),
-    db.select({ id: rankHistory.keywordId, date: rankHistory.date, page: rankHistory.page, position: rankHistory.position, impressions: rankHistory.impressions }).from(rankHistory).where(and(inArray(rankHistory.keywordId, ids), gte(rankHistory.date, since))),
+    Promise.all(clientIdsHere.map(async (id) => { const basis = await rankBasis(id), mine = kws.filter((k) => k.clientId === id); return { id, end: basis.end, points: await rankPoints(id, mine, from, basis) }; })),
   ]);
+  const ends = new Map(read.map((r) => [r.id, r.end]));
+  const gsc = read.flatMap((r) => [...r.points].flatMap(([id, ps]) => ps.map((p) => ({ id, date: p.date, page: p.page, position: p.position, impressions: p.impressions }))));
   // Latest day wins; on the same day the live check (a real results page) wins.
   const pageOf = new Map<string, { date: string; page: string }>();
   for (const r of [...gsc, ...live]) { const d = String(r.date), cur = pageOf.get(r.id); if (r.page && (!cur || d >= cur.date)) pageOf.set(r.id, { date: d, page: r.page }); }
   const group = <T extends { id: string }>(rows: T[]) => { const m = new Map<string, T[]>(); for (const r of rows) m.set(r.id, [...(m.get(r.id) ?? []), r]); return m; };
   const liveBy = group(live), gscBy = group(gsc), today = new Date().toISOString().slice(0, 10);
   for (const k of kws) {
-    const st = targetStatus((liveBy.get(k.id) ?? []).map((r) => ({ date: String(r.date), position: r.position })), (gscBy.get(k.id) ?? []).map((r) => ({ date: String(r.date), position: r.position, impressions: r.impressions })), today);
+    const st = targetStatus((liveBy.get(k.id) ?? []).map((r) => ({ date: String(r.date), position: r.position })), (gscBy.get(k.id) ?? []).map((r) => ({ date: String(r.date), position: r.position, impressions: r.impressions })), today, ends.get(k.clientId));
     out.set(k.clientId, [...(out.get(k.clientId) ?? []), { keyword: k.keyword, main: k.main, group: k.groupName, page: pageOf.get(k.id)?.page ?? null, ...st }]);
   }
   for (const [id, list] of out) out.set(id, list.sort((a, b) => Number(b.main) - Number(a.main)));
@@ -46,10 +52,7 @@ export const mainKeywordCount = async (clientId: string) => (await db.select({ i
 export async function reportTargets(clientId: string, cur: { start: string; end: string }, prev: { start: string; end: string }): Promise<TargetReportRow[]> {
   const kws = await db.select().from(rankKeywords).where(and(sql`${rankKeywords.clientId} = ${clientId}`, trackedNow));
   if (!kws.length) return [];
-  const from = prev.start < cur.start ? prev.start : cur.start, to = prev.end > cur.end ? prev.end : cur.end;
-  const rows = await db.select({ id: rankHistory.keywordId, date: rankHistory.date, position: rankHistory.position, impressions: rankHistory.impressions }).from(rankHistory)
-    .where(and(inArray(rankHistory.keywordId, kws.map((k) => k.id)), gte(rankHistory.date, from), lte(rankHistory.date, to)));
-  const by = new Map<string, { date: string; position: number; impressions: number }[]>();
-  for (const r of rows) by.set(r.id, [...(by.get(r.id) ?? []), { date: String(r.date), position: r.position, impressions: r.impressions }]);
+  const from = prev.start < cur.start ? prev.start : cur.start;
+  const by = await rankPoints(clientId, kws, from, await rankBasis(clientId));
   return targetReportRows(kws.map((k) => ({ keyword: k.keyword, main: k.main, points: by.get(k.id) ?? [] })), cur, prev);
 }

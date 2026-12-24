@@ -5,6 +5,7 @@ import { Card, Empty, Badge } from "./ui";
 import { bucketOf, dateList, positionOn, visibility, compareSummary, placesMoved, pagesSummary, samePage, type DayPos } from "@/lib/rank-math";
 import { volumeLabel } from "@/lib/keyword-data-math";
 import type { TrackedKeyword } from "@/lib/rank-tracker";
+import { NOT_SHOWING, TOO_LITTLE, enoughData } from "@/lib/seo-number-rules";
 
 export type RankSource = "live" | "gsc";
 type LiveRow = { date: string; position: number | null; depth: number; device: string | null; location: string | null; localPack: number | null; aiOverview: boolean; url: string | null };
@@ -25,19 +26,25 @@ const fmtDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-
 
 /** Daily positions for one keyword from one source. */
 export function series(k: TrackedKeyword, live: Props["live"], src: RankSource): DayPos[] {
-  return src === "live" ? (live.get(k.id) ?? []).map((r) => ({ date: r.date, position: r.position, page: r.url })) : k.points.map((p) => ({ date: p.date, position: Math.round(p.position * 10) / 10, page: p.page }));
+  return src === "live" ? (live.get(k.id) ?? []).map((r) => ({ date: r.date, position: r.position, page: r.url })) : k.points.map((p) => ({ date: p.date, position: Math.round(p.position * 10) / 10, page: p.page, impressions: p.impressions }));
 }
 const depthOf = (live: Props["live"]) => { for (const v of live.values()) if (v.length) return v.at(-1)!.depth; return 100; };
+
+/** One day under 10 impressions: the figure is Google's, but too thin to read as a position, so it is grey and says why. */
+const thin = (p: DayPos) => p.impressions !== undefined && !enoughData(p.impressions);
+const Thin = ({ p }: { p: DayPos }) => <span className="text-xs text-slate-400" title={`${TOO_LITTLE}: ${p.impressions} impression${p.impressions === 1 ? "" : "s"} that day.`}>({Math.round(p.position!)})</span>;
 
 function Pos({ p, depth }: { p: DayPos | undefined; depth: number }) {
   if (!p) return <span className="text-slate-300" title="No data that day">·</span>;
   if (p.position === null) return <span className="text-xs text-slate-400" title={`Not in the top ${depth}`}>{depth}+</span>;
+  if (thin(p)) return <Thin p={p} />;
   return <span className={`rank-pos rank-${bucketOf(p.position)}`} title={p.page ? `Ranking page: ${path(p.page)}` : undefined}>{p.position}</span>;
 }
 /** One day in the history grid: just the rounded position; the exact figure, the move and the page are in the hover text. */
 function DayCell({ p, older, depth }: { p: DayPos | undefined; older: DayPos | undefined; depth: number }) {
   if (!p) return <span className="sr-only">No data</span>;
   if (p.position === null) return <span className="text-xs text-slate-400" title={`Not in the top ${depth}`}>{depth}+</span>;
+  if (thin(p)) return <Thin p={p} />;
   const n = placesMoved(pos(older), pos(p)), switched = Boolean(p.page && older?.page && !samePage(p.page, older.page));
   const tip = [`Position ${p.position}`, n !== null && Math.abs(n) >= 0.5 ? `${n > 0 ? "up" : "down"} ${Math.abs(n)} since the day before` : "", p.page ? (switched ? `Page changed: ${path(older!.page!)} → ${path(p.page)}` : `Page: ${path(p.page)}`) : ""].filter(Boolean).join(" · ");
   return <span className={`rank-pos rank-${bucketOf(p.position)}${switched ? " rank-switched" : ""}`} title={tip}>{Math.round(p.position)}</span>;
@@ -150,7 +157,7 @@ export function KeywordHistory({ k, live, end, vol, link }: Omit<Props, "rows" |
   return <Card title={`“${k.keyword}” · ranking history`} className="mb-6" actions={<Link href={link({})} className="text-sm text-blue-700">Back to all keywords</Link>}>
     <p className="mb-3 text-sm text-slate-600">{volumeLabel(vol.get(k.keyword)?.searches)} searches a month{k.group ? ` · group ${k.group}` : ""} · comparisons use {SRC_LABEL[main.src].toLowerCase()}.</p>
     <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-      <div className="rounded-lg border border-slate-200 p-3"><div className="text-xs text-slate-500">Now</div><div className="mt-1"><Pos p={now} depth={depth} /></div></div>
+      <div className="rounded-lg border border-slate-200 p-3"><div className="text-xs text-slate-500">{main.src === "gsc" ? "Now · 7 days" : "Now"}</div><div className="mt-1">{main.src === "gsc" ? k.current !== null ? <span className={`rank-pos rank-${bucketOf(k.current)}`}>{k.current}</span> : <span className="text-sm text-slate-500">{k.state === "few" ? TOO_LITTLE : NOT_SHOWING}</span> : <Pos p={now} depth={depth} />}</div></div>
       {vs.map(({ n, p }) => <div key={n} className="rounded-lg border border-slate-200 p-3"><div className="text-xs text-slate-500">{n === 1 ? "Yesterday" : `${n} days ago`}</div><div className="mt-1"><Pos p={p} depth={depth} /><Moved n={placesMoved(pos(p), pos(now))} /></div></div>)}
       <div className="rounded-lg border border-slate-200 p-3"><div className="text-xs text-slate-500">Best · worst (90 days)</div><div className="mt-1 text-sm font-semibold">{ranked.length ? `${Math.min(...ranked)} · ${Math.max(...ranked)}` : "—"}</div></div>
     </div>
@@ -167,7 +174,7 @@ export function KeywordHistory({ k, live, end, vol, link }: Omit<Props, "rows" |
         {lv.length > 0 && <td>{l ? <><Pos p={{ date: d, position: l.position }} depth={l.depth} /><Moved n={lp ? placesMoved(lp.position ?? undefined, l.position ?? undefined) : null} /></> : <span className="text-slate-300">·</span>}</td>}
         {lv.length > 0 && <td>{l?.localPack ? <Badge tone="green">#{l.localPack}</Badge> : <span className="text-slate-400">{l ? "—" : "·"}</span>}</td>}
         {lv.length > 0 && <td>{l ? (l.aiOverview ? "Yes" : "No") : <span className="text-slate-300">·</span>}</td>}
-        <td>{g ? <><Pos p={{ date: d, position: Math.round(g.position * 10) / 10 }} depth={depth} /><Moved n={gp ? placesMoved(gp.position, g.position) : null} /></> : <span className="text-slate-300">·</span>}</td>
+        <td>{g ? <><Pos p={{ date: d, position: Math.round(g.position * 10) / 10, impressions: g.impressions }} depth={depth} /><Moved n={gp ? placesMoved(gp.position, g.position) : null} /></> : <span className="text-slate-300">·</span>}</td>
         <td>{g?.mobile ?? "—"}</td><td>{g?.desktop ?? "—"}</td><td>{g?.impressions ?? "—"}</td><td>{g?.clicks ?? "—"}</td>
         <td className="max-w-[220px] truncate">{(l?.url || g?.page) ? <a href={(l?.url || g?.page)!} target="_blank" rel="noreferrer" className="link">{path((l?.url || g?.page)!)}</a> : "—"}</td>
       </tr>; })}</tbody>

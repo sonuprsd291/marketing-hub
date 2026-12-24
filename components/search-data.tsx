@@ -8,6 +8,7 @@ import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { exploreGsc, competingSearches, searchAppearances, storeStatus, volumeView } from "@/lib/gsc-store";
 import { explorerParams, shiftDay, countryName, appearanceName, GROUPS, type ExplorerParams, type Group } from "@/lib/gsc-store-math";
 import { num } from "@/lib/format";
+import { ctrText, enoughData, positionText } from "@/lib/seo-number-rules";
 import { INTENTS } from "@/lib/seo-insights-math";
 import { volumeLabel } from "@/lib/keyword-data-math";
 import { volumesFor } from "@/lib/keyword-data";
@@ -77,7 +78,7 @@ export async function SearchData({ searchParams }: { searchParams: SP }) {
       {p.view !== "volumes" && <><Field label="Country"><Select name="country" defaultValue={p.country ?? ""} menuLabel="Country"><option value="">All countries</option>{countries.map((x) => <option key={x.country} value={x.country}>{countryName(x.country!)} ({num(x.impressions)} impressions)</option>)}</Select></Field>
       <Field label="Device"><Select name="device" defaultValue={p.device ?? ""} menuLabel="Device"><option value="">All devices</option><option value="MOBILE">Phone</option><option value="DESKTOP">Computer</option><option value="TABLET">Tablet</option></Select></Field></>}
       {p.view === "searches" && <>
-        <Field label="Keyword list (optional)" hint="One per line. Every keyword comes back, with “no impressions” where Google never showed the site."><textarea name="keywords" rows={4} defaultValue={p.keywords.join("\n")} className="input" placeholder={"gable top carton\nwater in carton"} /></Field>
+        <Field label="Keyword list (optional)" hint="One per line. Every keyword comes back, with “no impressions” where Google never showed the site."><textarea name="keywords" rows={4} defaultValue={p.keywords.join("\n")} className="input" placeholder={"one search per line\nanother search"} /></Field>
         <div className="space-y-4">
           <Field label="Search contains"><input name="q" defaultValue={p.q} className="input" /></Field>
           <Field label="Page contains"><input name="page" defaultValue={p.page} className="input" placeholder="/blog/" /></Field>
@@ -108,7 +109,7 @@ export async function SearchData({ searchParams }: { searchParams: SP }) {
               <td className="font-medium">{i ? "" : <>{s.query}{(s.action === "merge" || s.action === "sharpen") && <span className="mt-1 block max-w-xs text-xs font-normal text-slate-500">{[...s.harm, s.reason].join(" ")}</span>}</>}</td>
               <td><a href={pg.page} target="_blank" rel="noreferrer" className="link break-all">{short(pg.page)}</a></td>
               <td className="text-right tabular-nums">{num(pg.impressions)}</td><td className="text-right tabular-nums">{Math.round(pg.share * 100)}%</td>
-              <td className="text-right tabular-nums">{num(pg.clicks)}</td><td className="text-right tabular-nums">{pg.position.toFixed(1)}</td>
+              <td className="text-right tabular-nums">{num(pg.clicks)}</td><td className="text-right tabular-nums">{positionText(pg.position, pg.impressions)}</td>
               <td>{i ? null : <span title={[...s.harm, s.reason].join(" ")}><Badge tone={ACT[s.action][0]}>{ACT[s.action][1]}</Badge></span>}</td>
             </tr>))}
           </Table>}
@@ -141,7 +142,7 @@ export async function SearchData({ searchParams }: { searchParams: SP }) {
               <td className="capitalize">{r.competition ?? "—"}</td>
               <td className="text-right tabular-nums">{num(r.impressions)}</td>
               <td className="text-right tabular-nums">{num(r.clicks)}</td>
-              <td className="text-right tabular-nums">{r.position?.toFixed(1) ?? "—"}</td>
+              <td className="text-right tabular-nums">{positionText(r.position, r.impressions)}</td>
               <td className="text-right tabular-nums">{r.share === null ? "—" : `${r.share}%`}</td>
               <td className="text-xs text-slate-500">{VOLUME_SOURCES[r.source ?? ""] ?? "Earlier sync"}</td>
             </tr>)}
@@ -158,10 +159,10 @@ export async function SearchData({ searchParams }: { searchParams: SP }) {
       {!types.length ? <Card><Empty title="No rich results in these dates">Google showed no review stars, FAQ, product, video or other special results for this site between {prettyDate(start)} and {prettyDate(end)}.</Empty></Card> :
         <div className="space-y-5">{types.map((t) => <Card key={t.code} title={t.name} actions={<Link href={`/seo/search-data?${query(p, c.id, { view: "searches", appearance: t.code, by: "query,page", offset: null })}`} className="link text-xs">Searches with {t.name.toLowerCase()} →</Link>} padded={false}>
           <div className="grid grid-cols-2 gap-4 p-5 sm:grid-cols-4">
-            {[["Clicks", num(t.total?.clicks ?? 0)], ["Impressions", num(t.total?.impressions ?? 0)], ["CTR", `${t.total?.ctr ?? 0}%`], ["Pages", num(t.pageCount)]].map(([k, v]) => <div key={k}><div className="text-xs text-slate-500">{k}</div><div className="text-lg font-semibold">{v}</div></div>)}
+            {[["Clicks", num(t.total?.clicks ?? 0)], ["Impressions", num(t.total?.impressions ?? 0)], ["CTR", ctrText(t.total?.ctr ?? 0, t.total?.impressions ?? 0)], ["Pages", num(t.pageCount)]].map(([k, v]) => <div key={k}><div className="text-xs text-slate-500">{k}</div><div className="text-lg font-semibold">{v}</div></div>)}
           </div>
           {t.pages.length > 0 && <Table head={["Page", "Clicks", "Impressions", "CTR", "Position"]} align={["left", "right", "right", "right", "right"]}>
-            {t.pages.map((pg) => <tr key={pg.page}><td><a href={pg.page} target="_blank" rel="noreferrer" className="link break-all">{short(pg.page)}</a></td><td className="text-right tabular-nums">{num(pg.clicks)}</td><td className="text-right tabular-nums">{num(pg.impressions)}</td><td className="text-right tabular-nums">{pg.ctr}%</td><td className="text-right tabular-nums">{pg.position?.toFixed(1) ?? "—"}</td></tr>)}
+            {t.pages.map((pg) => <tr key={pg.page}><td><a href={pg.page} target="_blank" rel="noreferrer" className="link break-all">{short(pg.page)}</a></td><td className="text-right tabular-nums">{num(pg.clicks)}</td><td className="text-right tabular-nums">{num(pg.impressions)}</td><td className="text-right tabular-nums">{ctrText(pg.ctr, pg.impressions)}</td><td className="text-right tabular-nums">{positionText(pg.position, pg.impressions)}</td></tr>)}
           </Table>}
         </Card>)}</div>}
     </>;
@@ -179,6 +180,7 @@ export async function SearchData({ searchParams }: { searchParams: SP }) {
   const noVolume = p.keywords.filter((k) => !looked.has(k)).length;
   return <>{header}{status}<Flash sp={sp} /><Tabs items={tabs} active="searches" />{filters}
     {p.appearance && <p className="mb-3 text-sm">Only pages that showed with <strong>{appearanceName(p.appearance)}</strong>. <Link href={`/seo/search-data?${query(p, c.id, { appearance: null, offset: null })}`} className="link">Show all</Link></p>}
+    <p className="mb-3 text-sm text-slate-600"><strong className="text-slate-900">{num(d.sums.clicks)}</strong> clicks and <strong className="text-slate-900">{num(d.sums.impressions)}</strong> impressions in {d.total === 1 ? "this row" : `these ${num(d.total)} rows`}.{d.hidden && (d.hidden.clicks > 0 || d.hidden.impressions > 0) ? ` The site had ${num(d.hidden.total.clicks)} clicks in all: Google hides the searches behind ${d.hidden.clicks}% of clicks and ${d.hidden.impressions}% of impressions, so searches never add up to the total.` : ""}</p>
     {!d.coverage.complete && <p className="mb-3 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">Only {d.coverage.loaded} of the {d.coverage.days} days in this range are stored so far; totals are partial.</p>}
     <Card title={`${num(d.total)} ${d.total === 1 ? "row" : "rows"} · ${prettyDate(start)} to ${prettyDate(end)}${p.country ? ` · ${countryName(p.country)}` : ""}${p.device ? ` · ${DEVICE[p.device]}` : ""}`} padded={false}
       actions={<span className="text-xs text-slate-500">Sort: {sortLink("clicks", "Clicks")} · {sortLink("impressions", "Impressions")} · {sortLink("ctr", "CTR")} · {sortLink("position", "Position")}{byQuery && <> · {sortLink("volume", "Searches / mo")}</>}</span>}>
@@ -190,8 +192,8 @@ export async function SearchData({ searchParams }: { searchParams: SP }) {
               {p.groupBy.map((g) => <td key={g} className={g === "query" ? "font-medium" : undefined}>{cell(g, r[g])}{none && g === "query" && <span className="ml-2 text-xs">no impressions</span>}{g === "query" && !none && "intent" in r && r.intent && <span className="ml-2 align-middle" title={INTENT_NAME.get(r.intent)?.hint}><Badge tone={r.intent === "brand" ? "blue" : r.intent === "other" ? "gray" : "green"}>{INTENT_NAME.get(r.intent)?.label ?? r.intent}</Badge></span>}</td>)}
               <td className="text-right tabular-nums">{num(r.clicks)}{p.compare && !none && <Change cur={r.clicks} prev={prev?.clicks} />}</td>
               <td className="text-right tabular-nums">{num(r.impressions)}{p.compare && !none && <Change cur={r.impressions} prev={prev?.impressions} />}</td>
-              <td className="text-right tabular-nums">{none ? "—" : `${r.ctr}%`}</td>
-              <td className="text-right tabular-nums">{r.position?.toFixed(1) ?? "—"}{p.compare && !none && r.position !== null && <Change cur={r.position} prev={prev?.position} lowerBetter />}</td>
+              <td className="text-right tabular-nums">{none ? "—" : ctrText(r.ctr, r.impressions)}</td>
+              <td className="text-right tabular-nums">{positionText(r.position, r.impressions)}{p.compare && !none && r.position !== null && enoughData(r.impressions) && enoughData(prev?.impressions) && <Change cur={r.position} prev={prev?.position} lowerBetter />}</td>
               {byQuery && <td className="text-right tabular-nums" title={r.volume === null && r.query && looked.has(r.query) ? "Google has too few searches to give a number" : undefined}>{volumeLabel(r.volume)}</td>}
               {showShare && <td className="text-right tabular-nums">{share(r.impressions, r.volume)}</td>}
             </tr>;

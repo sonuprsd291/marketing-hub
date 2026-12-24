@@ -23,8 +23,13 @@ export async function auditProducts(c: Client, max = 80): Promise<ProductAudit> 
   if (!c.website) throw new Error("Add the client's website first.");
   const urls = productUrls(await fetchSitemapUrls(c.website, c.sitemapUrl));
   if (!urls.length) throw new Error("No product pages found in the sitemap (looked for /products/… and /product/… addresses).");
-  const pq = c.gscSiteUrl ? await gscQuery(c.gscSiteUrl, { startDate: daysAgo(31), endDate: daysAgo(3), dimensions: ["page", "query"], rowLimit: 10000 }).catch(() => []) : [];
-  const stats = (u: string) => { const rs = pq.filter((r) => samePage(r.keys[0], u)); const imp = rs.reduce((a, r) => a + r.impressions, 0); return { impressions: imp, clicks: rs.reduce((a, r) => a + r.clicks, 0), position: imp ? Math.round((rs.reduce((a, r) => a + r.position * r.impressions, 0) / imp) * 10) / 10 : null, queries: rs.sort((a, b) => b.impressions - a.impressions).slice(0, 5).map((r) => r.keys[1]) }; };
+  const range = { startDate: daysAgo(31), endDate: daysAgo(3) };
+  // The page's own totals from Google; its searches only name the top ones (adding them up misses what Google hides).
+  const [own, pq] = c.gscSiteUrl ? await Promise.all([gscQuery(c.gscSiteUrl, { ...range, dimensions: ["page"], rowLimit: 25000 }).catch(() => []), gscQuery(c.gscSiteUrl, { ...range, dimensions: ["page", "query"], rowLimit: 10000 }).catch(() => [])]) : [[], []];
+  const stats = (u: string) => {
+    const mine = own.filter((r) => samePage(r.keys[0], u)), impressions = mine.reduce((a, r) => a + r.impressions, 0);
+    return { impressions, clicks: mine.reduce((a, r) => a + r.clicks, 0), position: impressions ? Math.round((mine.reduce((a, r) => a + r.position * r.impressions, 0) / impressions) * 10) / 10 : null, queries: pq.filter((r) => samePage(r.keys[0], u)).sort((a, b) => b.impressions - a.impressions).slice(0, 5).map((r) => r.keys[1]) };
+  };
   const ordered = urls.map((u) => ({ u, s: stats(u) })).sort((a, b) => b.s.impressions - a.s.impressions).slice(0, max);
   const pages: (ReturnType<typeof readProduct> & { s: ReturnType<typeof stats> })[] = [];
   for (let i = 0; i < ordered.length; i += 5) {

@@ -5,15 +5,15 @@ import { ctrCheck, ownPages, serpCompetitors, toBeat } from "../lib/rank-insight
 const days = (n, f) => Array.from({ length: n }, (_, i) => ({ date: `2026-11-${String(i + 1).padStart(2, "0")}`, ...f(i) }));
 
 test("CTR over the window against the typical rate for the position", () => {
-  const low = ctrCheck(days(28, () => ({ clicks: 0, impressions: 40, position: 3 })), "2026-11-01");
+  const low = ctrCheck(days(28, () => ({ clicks: 0, impressions: 40, position: 3 })), "2026-11-01", 3);
   assert.equal(low.impressions, 1120); assert.equal(low.position, 3); assert.equal(low.typical, 11); assert.equal(low.status, "low");
-  const high = ctrCheck(days(28, () => ({ clicks: 15, impressions: 40, position: 3 })), "2026-11-01");
+  const high = ctrCheck(days(28, () => ({ clicks: 15, impressions: 40, position: 3 })), "2026-11-01", 3);
   assert.equal(high.status, "high"); assert.equal(high.ctr, 37.5);
-  const typical = ctrCheck(days(28, () => ({ clicks: 4, impressions: 40, position: 3 })), "2026-11-01");
+  const typical = ctrCheck(days(28, () => ({ clicks: 4, impressions: 40, position: 3 })), "2026-11-01", 3);
   assert.equal(typical.status, "typical");
-  assert.equal(ctrCheck(days(5, () => ({ clicks: 0, impressions: 5, position: 3 })), "2026-11-01").status, "few");
-  assert.equal(ctrCheck([], "2026-11-01").status, "none");
-  const old = ctrCheck(days(28, (i) => ({ clicks: i < 20 ? 0 : 5, impressions: 40, position: 3 })), "2026-11-21");
+  assert.equal(ctrCheck(days(5, () => ({ clicks: 0, impressions: 5, position: 3 })), "2026-11-01", 3).status, "few");
+  assert.equal(ctrCheck([], "2026-11-01", 3).status, "none");
+  const old = ctrCheck(days(28, (i) => ({ clicks: i < 20 ? 0 : 5, impressions: 40, position: 3 })), "2026-11-21", 3);
   assert.equal(old.impressions, 320, "days before the window are left out");
 });
 
