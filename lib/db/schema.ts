@@ -340,6 +340,21 @@ export const mediaUploads = pgTable("media_uploads", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Plugins and add-ons the agency makes, for download in Settings. Files only: no client data. */
+export const addons = pgTable("addons", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  kind: text("kind").$type<"wordpress" | "shopify" | "browser" | "script" | "other">().notNull(),
+  version: text("version").notNull(),
+  description: text("description").notNull().default(""),
+  filename: text("filename").notNull(),
+  size: integer("size").notNull(),
+  data: bytea("data").notNull(),
+  uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const socialPosts = pgTable("social_posts", {
   id: uuid("id").primaryKey().defaultRandom(),
   clientId: uuid("client_id")

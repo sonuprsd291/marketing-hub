@@ -34,7 +34,7 @@ lib/studio*.ts        content studio (/content): designs drawn on canvas in the 
 lib/mcp-tools.ts      read tools for the connector; lib/mcp-write.ts = draft/approve tools
 drizzle/              generated SQL migrations + meta/ (never hand-edit meta)
 scripts/              migrate.mjs, create-user, seed-demo, local trial, test-*.mjs
-wordpress-plugin/     PHP connector plugin + its tests (CI lints it)
+wordpress-plugin/     PHP plugins (SEO connector, Site Shield) + connector tests (CI lints them)
 ```
 
 ## Setup in a fresh cloud session

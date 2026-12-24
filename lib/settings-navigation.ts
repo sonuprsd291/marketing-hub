@@ -6,21 +6,22 @@ export const SETTINGS_TABS=[
  {id:"automation",label:"Schedules & run history",description:"When the daily, weekly and monthly jobs run, what they did, and a button to run one now."},
  {id:"email",label:"Email delivery",description:"Configure and test email delivery for reports and alerts."},
  {id:"updates",label:"Updates",description:"See the running version and install the latest update."},
+ {id:"addons",label:"Plugins & add-ons",description:"Download the plugins and add-ons we make for client websites, and add new ones."},
  {id:"team",label:"Team & roles",description:"Manage agency-wide access and invitation links."},
  {id:"account",label:"Account settings",description:"Your profile, password, access level and sign-in sessions."},
 ] as const;
 export type SettingsTab=typeof SETTINGS_TABS[number]["id"];
 export function settingsTab(value:unknown,manager:boolean):SettingsTab {const selected=SETTINGS_TABS.find(t=>t.id===(value==="accounts"?"connections":value))?.id??(manager?"general":"account");return !manager&&!["account","rules","automation"].includes(selected)?"account":selected;}
-export const settingsHref=(tab:SettingsTab)=>tab==="team"?"/settings/team":tab==="automation"?"/settings/automation":`/settings?tab=${tab}`;
+export const settingsHref=(tab:SettingsTab)=>tab==="team"?"/settings/team":tab==="addons"?"/settings/addons":tab==="automation"?"/settings/automation":`/settings?tab=${tab}`;
 /** Settings sections that live on their own route rather than /settings?tab=… */
-export const settingsRouteTab=(path:string):SettingsTab|null=>path==="/settings/team"?"team":path==="/settings/automation"?"automation":null;
+export const settingsRouteTab=(path:string):SettingsTab|null=>path==="/settings/team"?"team":path==="/settings/addons"?"addons":path==="/settings/automation"?"automation":null;
 
 /** Settings are grouped by purpose. Ids are unchanged, so existing /settings?tab=… links keep working. */
 /** "Schedules & run history" is the second half of Automation (see AUTOMATION_PARTS), so it has no menu entry of its own. */
 export const SETTINGS_GROUPS:{label:string;tabs:SettingsTab[]}[]=[
  {label:"Agency",tabs:["general","team","rules"]},
  {label:"Connections",tabs:["connections","email","ai"]},
- {label:"Software",tabs:["updates"]},
+ {label:"Software",tabs:["addons","updates"]},
  {label:"Your account",tabs:["account"]},
 ];
 /** The menu entry to light up: both halves of Automation light up "Automation". */

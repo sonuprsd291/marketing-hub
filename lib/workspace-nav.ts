@@ -110,6 +110,7 @@ export const clientInitials = (name: string) => name.replace(/[^\p{L}\p{N} ]/gu,
 const AREA_NAMES: Record<string, string> = { dashboard: "Today", inbox: "Approvals", approvals: "Approvals / Website changes", clients: "Clients", tasks: "Tasks", worklog: "Tasks / Done (work log)", results: "Leads & sales", profit: "Orders & profit", local: "Local / Google Business Profile", ideas: "Ideas", vault: "Client logins", seo: "SEO", ads: "Ads", social: "Social", content: "Content", reports: "Reports", alerts: "Today / Alerts", automation: "Settings / Automation", settings: "Settings" };
 export function breadcrumbName(path: string, channelPage: string | null): string {
   if (path === "/settings/team") return "Settings / Team & roles";
+  if (path === "/settings/addons") return "Settings / Plugins & add-ons";
   if (path === "/settings/automation") return "Settings / Schedules & run history";
   if (path === "/clients/new") return "Add client";
   if (/^\/clients\/[^/]+\/edit$/.test(path)) return "Client setup";

@@ -34,6 +34,7 @@ import {
   Lightbulb,
   SlidersHorizontal,
   Clapperboard,
+  Download,
 } from "lucide-react";
 import { CHANNELS, menuItems, activeMenuHref, itemHref } from "@/lib/channel-navigation";
 import { AGENCY_SECTIONS, agencySectionOf, clientSections, clientSectionOf } from "@/lib/workspace-nav";
@@ -57,7 +58,7 @@ const CHANNEL_ICONS = { seo: Search, paid: Megaphone, social: CalendarDays };
 /** Agency pages you set up once and rarely visit: listed last, under their own label. */
 const SETUP_HREFS: string[] = ["/clients", "/settings"];
 const SECTION_ICONS = { overview: Gauge, results: TrendingUp, profit: IndianRupee, local: MapPin, content: Clapperboard, ideas: Lightbulb, setup: SlidersHorizontal } as const;
-export const NAV = [...AGENCY_SECTIONS.map((s) => ({ href: s.href, label: s.label, icon: AGENCY_ICONS[s.href] })), ...MORE_NAV, { href: "/settings/team", label: "Settings · Team & roles", icon: Users }, ...CHANNELS.flatMap(channel=>channel.items.filter(item=>item.slug!=="opportunities").map(item=>({href:`${channel.root}${item.slug?`/${item.slug}`:""}`,label:`${channel.label} · ${item.label}`,icon:CHANNEL_ICONS[channel.key]}))), { href: "/seo/opportunities", label: "Ideas · Search ideas", icon: Lightbulb }, { href: "/ads/opportunities", label: "Ideas · Ad ideas", icon: Lightbulb }, { href: "/social/opportunities", label: "Ideas · Social ideas", icon: Lightbulb }];
+export const NAV = [...AGENCY_SECTIONS.map((s) => ({ href: s.href, label: s.label, icon: AGENCY_ICONS[s.href] })), ...MORE_NAV, { href: "/settings/team", label: "Settings · Team & roles", icon: Users }, { href: "/settings/addons", label: "Settings · Plugins & add-ons", icon: Download }, ...CHANNELS.flatMap(channel=>channel.items.filter(item=>item.slug!=="opportunities").map(item=>({href:`${channel.root}${item.slug?`/${item.slug}`:""}`,label:`${channel.label} · ${item.label}`,icon:CHANNEL_ICONS[channel.key]}))), { href: "/seo/opportunities", label: "Ideas · Search ideas", icon: Lightbulb }, { href: "/ads/opportunities", label: "Ideas · Ad ideas", icon: Lightbulb }, { href: "/social/opportunities", label: "Ideas · Social ideas", icon: Lightbulb }];
 
 /** One menu: the agency's own pages first, then the chosen client's workspace (or every client's services when none is chosen). */
 export function SidebarNav({ counts, services, client }: { counts: Record<string, number>; services?: ServiceId[] | null; client?: { id: string; name: string; store?: boolean } | null }) {
