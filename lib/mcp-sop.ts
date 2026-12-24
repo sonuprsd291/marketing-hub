@@ -6,7 +6,7 @@ import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
 import { workbook, sopFacts, addQueries, logAiCheck, listServices, saveOwnSeeds, ownSeedsOf, workflowRow, clearSheet, clearCount, undoClear, CLEAR_LABEL, applyProfile, profileTerms, type ClearScope, findPlannerKeywords, importKeywords, expandAutocomplete, refreshKeywordData, readPage, writeBrief, collectQueries, healthCheck, auditAiAccess, profileState, type PageAudit, type Brief, type RunReport, listRuns, skippedKeywords, autoExcluded } from "./seo-sop";
 import { SKIP_LABEL, type SkipReason } from "./seo-rank-rules";
-import { stepStates, currentStep, type Ticks } from "./seo-sop-steps";
+import { stepStates, currentStep, countText, type Ticks } from "./seo-sop-steps";
 import { seedBatches } from "./seo-seed-rules";
 import { bumpRev, editResearch, readResearch } from "./seo-research";
 import type { Edit } from "./seo-research-edit";
@@ -40,7 +40,7 @@ export async function keywordReview(c: Client, a: { pending?: boolean; limit?: n
   const frozen = await frozenPages(c.id);
   return {
     client: c.name,
-    steps: states.map((s) => ({ step: s.step.n, title: s.step.title, done: `${s.done}/${s.total}`, open: s.items.filter((i) => !i.done).map((i) => i.label) })),
+    steps: states.map((s) => ({ step: s.step.n, title: s.step.title, done: countText(s), open: s.items.filter((i) => !i.done).map((i) => i.label) })),
     now: cur ? `Step ${cur.step.n}: ${cur.step.title}` : "All steps done",
     services: w.services.map((s) => ({ name: s.name, type: SERVICE_KIND_LABEL[kindOf(s)], segments: s.segments, areas: s.areas })),
     keywords: { total: w.keywords.length, ...statusCounts(summarise(research.state, research.groups, research.sorter, research.env)), toCheckOnGoogle: due.length, readyToDecide: ready.length },
@@ -233,7 +233,7 @@ export async function siteCheckTool(w: Who, a: { client: string }) {
     client: c.name,
     spam: spam.pages ? { state: SPAM_SAYS[spamState(spam)], pagesLookedAt: spam.pages, liveSpamPages: spam.live.slice(0, 20), removedWaitingForGoogle: spam.removed.slice(0, 20), pleaseCheck: spam.check.slice(0, 20), cleanTheWordsKeepThePage: spam.cleanWords, searchesWithSpamWords: spam.searches.slice(0, 10), sources: spam.sources, suspiciousPagesNotOpened: spam.notOpened } : { state: SPAM_SAYS.nothing_to_check, sources: spam.sources },
     hiddenLinks: health.pagesRead ? { pages: health.hiddenPages, pagesRead: health.pagesRead } : "Not checked: no Keyword Review page has been read yet.",
-    ai: "error" in ai ? ai : { robots: ai.robots, serverText: ai.serverText, llms: ai.llms, homeStatus: ai.homeStatus },
-    manual: ["Admin users and plugins (no unknown admins, no nulled plugins)", "Uploads, mu-plugins and themes over FTP for planted PHP"],
+    ai: "error" in ai ? ai : { checkedAt: ai.at, robots: ai.robotsStatus === 0 || ai.robotsStatus >= 500 ? "Couldn't be read" : ai.robots, serverText: ai.serverText, llms: ai.llms, homeStatus: ai.homeStatus },
+    manual: stepStates(await sopFacts(c, await workbook(c.id)), {}).find((s) => s.step.key === "health")!.items.filter((i) => i.manual && !i.unchecked).map((i) => i.label),
   };
 }

@@ -1,3 +1,4 @@
+import { scanLog } from "./scan-log";
 /** "SEO work this period" for client reports: fixes that went live, their measured results, site health and Bing. */
 import { and, eq, gte, inArray, isNotNull, lt, ne, or, isNull } from "drizzle-orm";
 import { db, seoChanges, seoIssues, seoPages, aiVisibilityChecks, type Client } from "./db";
@@ -15,7 +16,7 @@ export type SeoWorkItem = { page: string; what: string; before: string; after: s
 export type SeoWork = {
   verified: number; inProgress: number; items: SeoWorkItem[];
   results: { pages: number; compared: number; clicks: number; improved: number; worse: number; unclear: number };
-  health: { now: number; before: number; fixed: number; open: number };
+  health: { now: number; before: number; fixed: number; open: number; /** False when no website scan has ever run: then there is no score to show. */ scanned?: boolean };
   bing?: { cur: Totals; prev: Totals };
   /** SEO steps (agency SOP): pages finished this period, next period's pages and the monthly AI test. */
   sop?: { done: { page: string; keyword: string; action: string }[]; next: { page: string; keyword: string; action: string }[]; ai: { checks: number; present: number; share: number; topSources: { site: string; n: number }[] } | null };
@@ -55,7 +56,7 @@ export async function seoWorkFor(c: Client, period: Range, seoCur: Range, seoPre
   return {
     verified: done.length, inProgress: moving.length, items,
     results: changeResults(measured),
-    health: { now: healthScore(openIssues).score, before: healthScore(atStart).score, fixed: fixed.length, open: openIssues.length },
+    health: { now: healthScore(openIssues).score, before: healthScore(atStart).score, fixed: fixed.length, open: openIssues.length, scanned: Boolean((await scanLog(c.id)).site) },
     ...(bing ? { bing } : {}),
     ...(sop ? { sop } : {}),
   };

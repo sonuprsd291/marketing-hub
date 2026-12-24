@@ -9,6 +9,8 @@ import { placeLabel, placeReports, placeTone } from "@/lib/report-queue-rules";
 import { EcommerceDashboard } from "@/components/ecommerce-dashboard";
 import Link from "@/components/client-link";
 import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { scanLog } from "@/lib/scan-log";
+import { scanText } from "@/lib/scan-rules";
 import { db, alerts, reports, socialPosts, seoIssues, seoChanges } from "@/lib/db";
 import { getClientOr404, type SP } from "@/lib/queries";
 import { clientGroupOf } from "@/lib/client-group-query";
@@ -27,6 +29,7 @@ import { missingProfile, profileProgress } from "@/lib/business-profile";
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000);
 
+const nowMs = () => Date.now();
 export default async function ClientPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   const c = await getClientOr404((await params).id);
   const sp = await searchParams;
@@ -60,6 +63,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
       count(db.select({ n: sql<number>`count(*)::int` }).from(seoChanges).where(and(eq(seoChanges.clientId, c.id), eq(seoChanges.status, "verified"), gte(seoChanges.verifiedAt, monthAgo)))),
     ]);
 
+  const scan = scanText(await scanLog(c.id), new Date(nowMs()));
   const campaigns=campaignDetail.rows, keywords=seoDetail?.data?.keywords.slice().sort((a,b)=>b.clicks-a.clicks).slice(0,10)??[];
   const m = (v: number) => money(v, c.currency);
   const sv = servicesOf(c), offerSeo = sv.includes("seo"), offerAds = sv.includes("google_ads") || sv.includes("meta_ads"), offerSocial = sv.includes("social");
@@ -184,10 +188,10 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
           <Card title="SEO work" actions={<Link href={`/seo?client=${c.id}`} className="link text-xs">Search overview</Link>}>
             <div className="grid grid-cols-3 gap-3">
               <Link href={`/inbox?tab=website&client=${c.id}`} className="rounded-xl bg-amber-50 p-3 hover:bg-amber-100"><p className="text-2xl font-semibold tabular-nums text-amber-900">{toApprove}</p><p className="mt-1 text-xs text-amber-800">changes to approve</p></Link>
-              <Link href={`/seo/technical?client=${c.id}`} className="rounded-xl bg-slate-50 p-3 hover:bg-slate-100"><p className="text-2xl font-semibold tabular-nums text-slate-900">{openIssues}</p><p className="mt-1 text-xs text-slate-600">open technical issues{highIssues ? ` · ${highIssues} high` : ""}</p></Link>
+              <Link href={`/seo/technical?client=${c.id}`} className="rounded-xl bg-slate-50 p-3 hover:bg-slate-100">{scan.scanned || openIssues ? <><p className="text-2xl font-semibold tabular-nums text-slate-900">{openIssues}</p><p className="mt-1 text-xs text-slate-600">open technical issues{highIssues ? ` · ${highIssues} high` : ""}</p></> : <><p className="text-lg font-semibold text-slate-900">Not scanned</p><p className="mt-1 text-xs text-slate-600">technical issues unknown</p></>}</Link>
               <Link href={`/seo/changes?client=${c.id}&status=all`} className="rounded-xl bg-emerald-50 p-3 hover:bg-emerald-100"><p className="text-2xl font-semibold tabular-nums text-emerald-900">{verified}</p><p className="mt-1 text-xs text-emerald-800">fixes live in 30 days</p></Link>
             </div>
-            <p className="mt-3 text-xs text-gray-500">{toApprove ? "Approve the waiting changes to send them to the website." : openIssues ? "Send the open issues to approvals from Technical to fix them." : "Nothing waiting. The weekly scan keeps checking the site."}</p>
+            <p className="mt-3 text-xs text-gray-500">{toApprove ? "Approve the waiting changes to send them to the website." : openIssues ? "Send the open issues to approvals from Technical to fix them." : scan.scanned ? "Nothing waiting." : "The website has not been scanned yet, so problems are unknown."} {scan.scanned && `${scan.text}. The Hub scans it every week.`}</p>
           </Card>
         )}
         <Card title="Open alerts" actions={<Link href={`/dashboard?client=${c.id}&tab=alerts`} className="link text-xs">All alerts</Link>}>

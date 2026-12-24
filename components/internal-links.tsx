@@ -8,6 +8,7 @@ import { prettyDate } from "@/lib/dates";
 import { PageHeader, Card, Empty, Flash, Badge } from "./ui";
 import { SubmitButton } from "./client-widgets";
 import { Steps, withCurrent } from "./steps";
+import { platformOf } from "@/lib/website-type";
 import { scanLinks, sendLinksToApprovals, dismissLinkIdeas } from "@/app/(app)/seo/link-actions/actions";
 
 const path = (u: string) => { try { const x = new URL(u); return x.pathname === "/" ? "Home page" : decodeURIComponent(x.pathname); } catch { return u; } };
@@ -52,6 +53,6 @@ export async function InternalLinks({ searchParams }: { searchParams: SP }) {
             </label></li>)}</ul>
           </Card>)}</div>
         </form>}
-    <p className="mt-4 text-xs text-slate-500">On WordPress (DBS SEO Connector 1.3+) the link is added inside the existing paragraph and checked on the live page. Other sites get a manual task listing the exact words to link. Up to 3 new links per page.</p>
+    <p className="mt-4 text-xs text-slate-500">{platformOf(c.websiteType) === "wordpress" ? "After approval the DBS SEO Connector (1.3 or later) adds the link inside the existing paragraph and checks it on the live page." : platformOf(c.websiteType) ? "After approval you get a manual task listing the exact words to link." : "After approval the link is added through the website connection, or you get a manual task listing the exact words to link."} Up to 3 new links per page.</p>
   </>;
 }

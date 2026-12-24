@@ -9,6 +9,7 @@ import { db, gscFacts, gscFactDays, indexStatus, metricsDaily, seoPages, seoRele
 import { daysAgo, today } from "./dates";
 import { pageTotalsFor } from "./page-totals";
 import { crawlVerdict } from "./crawl-math";
+import { isPageUrl } from "./index-coverage-math";
 import { judgeDetail, type PageStats, type Judgement } from "./seo-outcome-math";
 import { compareSearches, freezeBlock, indexSite, isFrozen, pageKeyOf, redirectRisk, releaseWindows, urlVariants, FREEZE_DAYS, FREEZE_FIELDS, GSC_DELAY, type PageSearch, type RedirectRisk, type SiteIndex } from "./seo-safe-rules";
 
@@ -24,6 +25,7 @@ export async function siteIndex(c: Client, read = false): Promise<SiteIndex> {
   if (read && c.website && !rows.some((r) => r.inSitemap)) { await import("./index-coverage").then((m) => m.syncSitemapPages(c)).catch(() => 0); rows = await load(); }
   const seen = new Set<string>();
   return indexSite(rows.filter((r) => {
+    if (!isPageUrl(r.url)) return false;
     const v = crawlVerdict(r.url, r.crawl), key = pageKeyOf(r.url);
     // Pages that left the sitemap and were never fetched may be gone, so they don't count as existing.
     if ((v && v !== "ok" && v !== "unreachable" && v !== "server_error") || (!v && !r.inSitemap) || seen.has(key)) return false;
@@ -40,7 +42,7 @@ export async function liveTitles(clientId: string) {
 /** What the Hub saw when it last opened each page: broken addresses, and the answer of the mapped ones. */
 export async function pageFacts(clientId: string) {
   const [rows, pages] = await Promise.all([db.select({ url: indexStatus.url, crawl: indexStatus.crawl }).from(indexStatus).where(eq(indexStatus.clientId, clientId)), db.select({ url: seoPages.url, http: sql<number | null>`(${seoPages.audit}->>'http')::int` }).from(seoPages).where(eq(seoPages.clientId, clientId))]);
-  return { broken: new Set(rows.filter((r) => { const v = crawlVerdict(r.url, r.crawl); return v === "broken" || v === "redirect_broken"; }).map((r) => pageKeyOf(r.url))), read: new Map(pages.filter((p) => p.url && p.http).map((p) => [pageKeyOf(p.url!), p.http!])) };
+  return { broken: new Set(rows.filter((r) => { const v = crawlVerdict(r.url, r.crawl); return v === "broken" || v === "redirect_broken" || v === "redirect_home"; }).map((r) => pageKeyOf(r.url))), read: new Map(pages.filter((p) => p.url && p.http).map((p) => [pageKeyOf(p.url!), p.http!])) };
 }
 
 // ─── Search numbers per page ────────────────────────────

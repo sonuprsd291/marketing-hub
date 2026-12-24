@@ -24,7 +24,7 @@ test("one verdict per page, most serious first", () => {
 });
 
 test("filters group the verdicts, and every verdict has copy", () => {
-  assert.deepEqual(CRAWL_FILTERS.redirect, ["redirect", "redirect_broken"]);
+  assert.deepEqual(CRAWL_FILTERS.redirect, ["redirect", "redirect_home", "redirect_broken"]);
   assert.ok(CRAWL_FILTERS.broken.includes("redirect_broken") && CRAWL_FILTERS.broken.includes("server_error"));
   for (const [k, v] of Object.entries(CRAWL)) { assert.ok(v.label, k); if (k !== "ok") assert.ok(v.advice.length > 20, k); }
 });

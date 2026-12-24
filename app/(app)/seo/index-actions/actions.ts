@@ -69,7 +69,7 @@ export async function checkOneUrl(fd: FormData) {
     if (!urls.length) throw new Error("Paste a page address first.");
     const out = await checkUrls(c, urls);
     const word = (s: string) => s === "indexed" ? "indexed" : s === "not_indexed" ? "not indexed" : s;
-    msg = { ok: out.map((r) => `${r.url.replace(/^https?:\/\/[^/]+/, "") || "/"}: Google ${word(r.google)}, ${r.bing.startsWith("Bing") ? r.bing.replace(/\.$/, "") : `Bing ${word(r.bing)}`}, page check ${CRAWL[r.crawl as CrawlVerdict]?.label.toLowerCase() ?? (r.crawl || "not run")}${r.added ? " (added to the list)" : ""}.`).join(" ") };
+    msg = { ok: out.map((r) => `${r.url.replace(/^https?:\/\/[^/]+/, "") || "/"}: Google ${word(r.google)}, ${r.bing.startsWith("Bing") ? r.bing.replace(/\.$/, "") : `Bing ${r.bing === "indexed" ? "opened it" : r.bing === "not_indexed" ? "has not opened it" : word(r.bing)}`}, page check ${CRAWL[r.crawl as CrawlVerdict]?.label.toLowerCase() ?? (r.crawl || "not run")}${r.added ? " (added to the list)" : ""}.`).join(" ") };
     if (out.length === 1) q = out[0].url;
   } catch (e) { msg = { error: message(e) }; }
   back(c.id, msg, q ? { q: q.replace(/^https?:\/\/[^/]+/, "") || "/" } : {}, fd);

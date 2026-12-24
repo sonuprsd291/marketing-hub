@@ -13,6 +13,8 @@ import { gbpReviewFlow } from "../gbp";
 import { totalsFor, derived, type Totals } from "../metrics";
 import { money, pct, safeDiv } from "../format";
 import { siteHealthAlerts } from "../seo-health";
+import { sourceEntries } from "../source-state";
+import { sourceAlert } from "../source-state-rules";
 import { emptyChecked, type AlertRow, type Checked } from "../alert-recheck-rules";
 import { latestAlerts, saveCheck } from "../alert-store";
 
@@ -144,6 +146,9 @@ export async function checkAlerts(c: Client, rows: Map<string, AlertRow> = new M
     if (drop) out.push({ type: "seo_clicks_drop", severity: drop.severity, message: drop.message, evidence: { usual: seen!.usual } });
     else if (seen) gone("seo_clicks_drop", read.has("gsc") && seen.current > 0 && usual("seo_clicks_drop", seen.usual) > 0 && seen.current >= usual("seo_clicks_drop", seen.usual) * ORGANIC_DROP.retainedRatio, "Organic clicks are back to a usual week.");
   }
+  // A connected source that has gone quiet: the other numbers can't be trusted past that day.
+  const sources = await sourceEntries([c.id]).catch(() => null);
+  if (sources) { const quiet = sourceAlert(sources); if (quiet) out.push(quiet); else gone("source_no_data", true, "Every connected source is sending data again."); }
   out.push(...await siteHealthAlerts(c, { rows, read, res }).catch(() => []));
   if ((await getLink(c.id, "gbp").catch(() => null))?.config.location) {
     const flow = await gbpReviewFlow(c.id).catch(() => null);

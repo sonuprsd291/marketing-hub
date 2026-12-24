@@ -6,7 +6,10 @@ import { db, seoIssues, type SeoIssue } from "@/lib/db";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { getConnections } from "@/lib/site-connections";
 import { getBingKey } from "@/lib/service-config";
-import { KIND_ADVICE, KIND_LABEL } from "@/lib/tech-rules";
+import { kindAdvice, KIND_LABEL } from "@/lib/tech-rules";
+import { scanLog } from "@/lib/scan-log";
+import { scanAgo, scanDays, SCAN_DAYS } from "@/lib/scan-rules";
+import { platformOf } from "@/lib/website-type";
 import { PageHeader, Card, Badge, Empty, Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { articleToHtml } from "@/lib/article-html";
@@ -22,16 +25,16 @@ const SOURCE = { site: "Website", gsc: "Google", bing: "Bing" } as const;
 const tone = { high: "red", medium: "amber", low: "gray" } as const;
 const path = (u: string) => (u.replace(/^https?:\/\/[^/]+/, "") || "/");
 
-/** Whole days since a timestamp (module level so render stays pure). */
-const daysSince = (d: Date | null) => (d ? Math.floor((Date.now() - d.getTime()) / 864e5) : null);
+/** The time now (module level so render stays pure). */
+const nowMs = () => Date.now();
 
 export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
   if (!client) return <><PageHeader title={SEO_PAGE.technical} description="Google Search Console, Bing Webmaster and website health." /><ChooseClient path="/seo/technical" why="Site problems are checked one website at a time." /></>;
-  const [issues, conns, bingKey] = await Promise.all([
+  const [issues, conns, bingKey, log] = await Promise.all([
     db.select().from(seoIssues).where(and(eq(seoIssues.clientId, client.id), ne(seoIssues.status, "ignored"))).orderBy(desc(seoIssues.lastSeen)),
-    getConnections(client.id), getBingKey(),
+    getConnections(client.id), getBingKey(), scanLog(client.id),
   ]);
   const open = issues.filter((i) => i.status === "open" || i.status === "awaiting_approval");
   const fixed = issues.filter((i) => i.status === "fixed");
@@ -42,8 +45,8 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
   const hid = <input type="hidden" name="clientId" value={client.id} />;
   const queued = new Set(await fixQueue(client.id));
   const fixable = issues.filter((i) => i.status === "open" && canPropose(i) && !NOT_AUTO.includes(i.kind)).length;
-  const last = issues.reduce<Date | null>((m, i) => (!m || i.lastSeen > m ? i.lastSeen : m), null);
-  const scanAge = daysSince(last);
+  const now = new Date(nowMs()), scanned = Boolean(log.site || log.gsc || log.bing), scanAge = log.site ? scanDays(log.site.at, now) : null;
+  const platform = platformOf(client.websiteType, { wordpress, shopify });
   const changes = await db.select({ status: seoChanges.status }).from(seoChanges).where(and(eq(seoChanges.clientId, client.id), eq(seoChanges.source, "technical")));
   const toSend = open.filter((i) => i.status === "open" && canPropose(i)).length;
   const waiting = changes.filter((c) => c.status === "draft" || c.status === "failed").length, verifiedN = changes.filter((c) => c.status === "verified").length;
@@ -53,19 +56,20 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
     { title: "Send fixes", text: "AI writes each fix for approval", href: "#issues", count: toSend },
     { title: "Approve", text: "Check before → after in Approvals", href: `/inbox?tab=website&client=${client.id}`, count: waiting },
     { title: "Verified live", text: "Checked on the page, then rescan", href: `/seo/changes?client=${client.id}&status=done`, count: verifiedN || undefined },
-  ], [issues.length > 0, issues.length > 0, issues.length > 0 && toSend === 0, issues.length > 0 && toSend === 0 && waiting === 0, issues.length > 0 && open.length === 0]);
+  ], [scanned, scanned, scanned && toSend === 0, scanned && toSend === 0 && waiting === 0, scanned && open.length === 0]);
   return (
     <>
       <PageHeader title={SEO_PAGE.technical} description={`${client.name} · Website crawl, Google Search Console and Bing Webmaster in one place. Scans are read-only. Fixes happen only when you press a button, or from Approvals.`}
-        actions={<div className="flex flex-wrap gap-2">{wordpress && <Link href={`/seo/missing-images?client=${client.id}`} className="btn">Missing images</Link>}<form action={scanTechnical}>{hid}<input type="hidden" name="scope" value="all" /><SubmitButton className="btn" pendingText="Scanning… this can take a few minutes">Scan everything</SubmitButton></form>{fixable > 0 && <form action={queueAllFixes}>{hid}<SubmitButton className="btn btn-primary" pendingText="Queuing…">Fix all {fixable} issues automatically</SubmitButton></form>}</div>} />
+        actions={<div className="flex flex-wrap gap-2"><Link href={`/seo/missing-images?client=${client.id}`} className="btn">Missing images</Link><form action={scanTechnical}>{hid}<input type="hidden" name="scope" value="all" /><SubmitButton className="btn" pendingText="Scanning… this can take a few minutes">Scan everything</SubmitButton></form>{fixable > 0 && <form action={queueAllFixes}>{hid}<SubmitButton className="btn btn-primary" pendingText="Queuing…">Fix all {fixable} issues automatically</SubmitButton></form>}</div>} />
       <Flash sp={sp} />
-      {scanAge !== null && scanAge > 7 && <div role="note" className="setup-notice"><span><strong>This scan is {scanAge} days old.</strong> Issues you fixed since then still show as open.</span><form action={scanTechnical}>{hid}<input type="hidden" name="scope" value="all" /><SubmitButton className="btn btn-sm" pendingText="Scanning…">Scan now</SubmitButton></form></div>}
+      {scanAge !== null && scanAge > SCAN_DAYS && <div role="note" className="setup-notice"><span><strong>This scan is {scanAge} days old.</strong> Issues you fixed since then still show as open.</span><form action={scanTechnical}>{hid}<input type="hidden" name="scope" value="all" /><SubmitButton className="btn btn-sm" pendingText="Scanning…">Scan now</SubmitButton></form></div>}
+      {!log.site && <div role="note" className="setup-notice"><span><strong>{client.website ? "This website has not been scanned." : "No website address is set, so there is nothing to scan."}</strong> {log.failed ? `The last try failed: ${log.failed}` : client.website ? "Problems are unknown until the first scan has run. The Hub also scans every active client once a week." : ""}</span>{!client.website && <Link href={`/clients/${client.id}/edit`} className="btn btn-sm">Open client</Link>}</div>}
       <Steps steps={steps} />
       <div id="scan" className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-        <Card title="Open issues"><div className="text-2xl font-semibold">{open.length}</div><p className="text-xs text-gray-500">{open.filter((i) => i.severity === "high").length} high priority</p></Card>
-        <Card title="Fixed (verified)"><div className="text-2xl font-semibold text-emerald-700">{fixed.length}</div><p className="text-xs text-gray-500">Gone on the latest scan</p></Card>
+        <Card title="Open issues">{scanned ? <><div className="text-2xl font-semibold">{open.length}</div><p className="text-xs text-gray-500">{open.filter((i) => i.severity === "high").length} high priority</p></> : <div className="text-lg font-semibold text-gray-700">Not scanned</div>}</Card>
+        <Card title="Fixed (verified)">{scanned ? <><div className="text-2xl font-semibold text-emerald-700">{fixed.length}</div><p className="text-xs text-gray-500">Gone on the latest scan</p></> : <div className="text-lg font-semibold text-gray-700">Not scanned</div>}</Card>
         <Card title="Connections"><div className="flex flex-wrap gap-1.5 text-xs"><Badge tone={client.website ? "green" : "amber"}>Website</Badge><Badge tone={client.gscSiteUrl ? "green" : "amber"}>Search Console</Badge><Badge tone={bingKey ? "green" : "amber"}>Bing</Badge><Badge tone={shopify || wordpress ? "green" : "gray"}>{shopify ? "Shopify" : wordpress ? "WordPress" : "No site login"}</Badge></div></Card>
-        <Card title="Last scan"><div className="text-sm">{last ? last.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) : "Never"}</div></Card>
+        <Card title="Last scan"><ul className="space-y-0.5 text-sm">{(["site", "gsc", "bing"] as const).map((k) => { const r = log[k], on = k === "site" ? client.website : k === "gsc" ? client.gscSiteUrl : bingKey; return <li key={k}><span className="text-gray-500">{SOURCE[k]}:</span> {r ? <>{scanAgo(r.at, now)}{r.pages > 0 && k !== "bing" ? ` · ${r.pages} page${r.pages === 1 ? "" : "s"}` : ""}</> : on ? "not scanned" : "not connected"}</li>; })}</ul></Card>
       </div>
       <Card title="Console actions" className="mt-6">
         <div className="flex flex-wrap gap-2">
@@ -73,15 +77,15 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
           <form action={submitSitemaps}>{hid}<SubmitButton className="btn btn-sm" pendingText="Submitting…">Resubmit sitemap to Google and Bing</SubmitButton></form>
           <form action={submitFixedToBing}>{hid}<SubmitButton className="btn btn-sm" pendingText="Submitting…">Send fixed URLs to Bing for re-crawl</SubmitButton></form>
         </div>
-        <p className="mt-2 text-xs text-gray-500">Google sitemap submission needs Google reconnected once after this update (Settings &gt; Connections), because it needs permission to write to Search Console. Website fixes: “Send to approvals” has the AI write the fix (title, description, H1, image alt text, canonical or a redirect) and saves it in Approvals. Nothing changes on the website until you approve it there; it then goes live through the DBS WordPress plugin, Shopify or a GitHub pull request, or is listed as a manual task.</p>
+        <p className="mt-2 text-xs text-gray-500">Google sitemap submission needs Google reconnected once after this update (Settings &gt; Connections), because it needs permission to write to Search Console. Website fixes: “Send to approvals” has the AI write the fix (title, description, H1, image alt text, canonical or a redirect) and saves it in Approvals. Nothing changes on the website until you approve it there; it then goes live {platform === "wordpress" ? "through the DBS WordPress plugin" : platform === "shopify" ? "through Shopify" : platform === "other" ? "through a GitHub pull request" : "through the connected website"}, or is listed as a manual task.</p>
       </Card>
       <div id="issues" className="mt-6 space-y-3">
-        {!groups.length ? <Card><Empty title={issues.length ? "No open issues" : "No scan yet"}>{issues.length ? "Everything found earlier is fixed." : "Press Scan everything to check the website, Google and Bing."}</Empty></Card> : groups.map(([key, rows]) => {
+        {!groups.length ? <Card><Empty title={scanned ? "No open issues" : "Not scanned"}>{!scanned ? "Press Scan everything to check the website, Google and Bing." : log.site ? issues.length ? "Everything found earlier is fixed." : "The last scan found nothing to fix." : "Google and Bing report nothing. The website itself has not been scanned yet."}</Empty></Card> : groups.map(([key, rows]) => {
           const [source, kind] = key.split(":"), top = rows[0];
           return (
             <details key={key} className="rounded-xl border border-gray-200 bg-white p-4" open={rows.some((r) => r.severity === "high") && groups.length < 6}>
               <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm"><Badge tone={tone[top.severity as keyof typeof tone] ?? "gray"}>{top.severity}</Badge><Badge tone="blue">{SOURCE[source as keyof typeof SOURCE]}</Badge><span className="font-medium text-gray-900">{KIND_LABEL[kind] ?? top.title}</span><span className="text-gray-500">· {rows.length} page{rows.length === 1 ? "" : "s"}</span></summary>
-              {KIND_ADVICE[kind] && <p className="mt-2 text-xs text-gray-600">{KIND_ADVICE[kind]}</p>}
+              {kindAdvice(kind, platform) && <p className="mt-2 text-xs text-gray-600">{kindAdvice(kind, platform)}</p>}
               {kind === "broken_images" && wordpress && <Link href={`/seo/missing-images?client=${client.id}`} className="btn btn-sm btn-primary mt-2 inline-flex">Replace missing images</Link>}
               {PROPOSABLE.includes(kind) && rows.some((r) => r.status === "open" && canPropose(r)) && <div className="mt-2 flex flex-wrap items-center gap-2"><form action={sendGroupToApprovals} className="">{hid}<input type="hidden" name="source" value={source} /><input type="hidden" name="kind" value={kind} /><input type="hidden" name="back" value={`/seo/technical?client=${client.id}`} /><SubmitButton className="btn btn-sm" pendingText="Writing fixes… (up to a few minutes)">Send {Math.min(10, rows.filter((r) => r.status === "open" && canPropose(r)).length)} to approvals</SubmitButton></form>{!NOT_AUTO.includes(kind) && <form action={queueAllFixes}>{hid}<input type="hidden" name="source" value={source} /><input type="hidden" name="kind" value={kind} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Queuing…">Fix all {rows.filter((r) => r.status === "open" && canPropose(r)).length} automatically</SubmitButton></form>}{rows.some((r) => queued.has(r.id)) && <span className="text-xs text-amber-700">{rows.filter((r) => queued.has(r.id)).length} queued · prepared every 15 min</span>}</div>}
               <ul className="mt-3 divide-y divide-gray-100">
@@ -107,7 +111,7 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
                         </div>
                       </div>
                       {fix.steps && !canPropose(i) && <div className="mt-2 rounded-lg bg-gray-50 p-3 text-xs text-gray-700"><ol className="list-decimal space-y-1 pl-4">{fix.steps.map((s) => <li key={s}>{s}</li>)}</ol>{fix.title && <p className="mt-2"><strong>Suggested title:</strong> {fix.title}</p>}{fix.description && <p className="mt-1"><strong>Suggested description:</strong> {fix.description}</p>}{fix.redirectTo && <p className="mt-1"><strong>Redirect to:</strong> {fix.redirectTo}</p>}</div>}
-                      {fix.draft && <PageDraftBox d={fix.draft} />}
+                      {fix.draft && <PageDraftBox d={fix.draft} wordpress={platform === "wordpress"} />}
                     </li>
                   );
                 })}
@@ -123,7 +127,7 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
 
 type PageDraft = { title: string; description: string; h1: string; markdown: string; kept: string[]; added: string[]; steps: string[]; words: number; before: number; toFill: string[]; searches: number; at: string };
 /** Merged page copy for a thin page. Shown for manual updating only; nothing is sent to the website. */
-function PageDraftBox({ d }: { d: PageDraft }) {
+function PageDraftBox({ d, wordpress }: { d: PageDraft; wordpress: boolean }) {
   const html = articleToHtml(d.markdown);
   return (
     <details className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50/40 p-3 text-xs text-gray-700" open>
@@ -144,7 +148,7 @@ function PageDraftBox({ d }: { d: PageDraft }) {
           {d.kept.length > 0 && <div><strong>Kept from your page</strong><ul className="mt-1 list-disc pl-4">{d.kept.map((x) => <li key={x}>{x}</li>)}</ul></div>}
           {d.added.length > 0 && <div><strong>Added</strong><ul className="mt-1 list-disc pl-4">{d.added.map((x) => <li key={x}>{x}</li>)}</ul></div>}
         </div>}
-        <p className="text-gray-500">Paste into the page editor (WordPress: open the page, use a Custom HTML block for “Copy HTML”, or paste the text into the editor). After updating, press Mark fixed; the next scan checks the word count.</p>
+        <p className="text-gray-500">Paste into the page editor{wordpress ? " (use a Custom HTML block for “Copy HTML”, or paste the text into the editor)" : " (“Copy HTML” goes into the HTML view, “Copy text” into the normal view)"}. After updating, press Mark fixed; the next scan checks the word count.</p>
       </div>
     </details>
   );

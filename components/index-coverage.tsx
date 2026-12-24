@@ -6,9 +6,11 @@ import Link from "@/components/client-link";
 import { db, indexStatus, sitemapFiles, type IndexStatus, type SitemapFileRow } from "@/lib/db";
 import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
 import { getBingKey } from "@/lib/service-config";
-import { REASONS, summarize, sitemapProblems, familyOf, listedIn, type Reason, type Summary } from "@/lib/index-coverage-math";
+import { REASONS, reasonInfo, stateWord, factAge, isPageUrl, summarize, sitemapProblems, familyOf, listedIn, type IndexState, type Reason, type Summary } from "@/lib/index-coverage-math";
+import { savedProbe } from "@/lib/missing-page-check";
+import { probeText, probeUnreliable } from "@/lib/missing-page-rules";
 import { templateCounted } from "@/lib/content-text";
-import { qualityReport } from "@/lib/content-quality-rules";
+import { qualityReport, REASON_WORD, type LikelyReason } from "@/lib/content-quality-rules";
 import { PageHeader, Card, Badge, Empty, Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { AutoFilterForm } from "@/components/task-widgets";
@@ -23,30 +25,33 @@ import { CRAWL, CRAWL_FILTERS, crawlVerdict, redirectNote, searchOverlap, urlKey
 const PER_PAGE = 100;
 const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, "") || "/";
 const ist = (d: Date | null) => (d ? d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium" }) : "—");
-const STATE = { indexed: ["green", "Indexed"], not_indexed: ["red", "Not indexed"], unchecked: ["gray", "Not checked yet"], error: ["amber", "Couldn't check"] } as const;
+const TONE: Record<IndexState, "green" | "red" | "gray" | "amber"> = { indexed: "green", not_indexed: "red", unchecked: "gray", error: "amber" };
 type Engine = "google" | "bing";
 const NAME = { google: "Google", bing: "Bing" } as const;
 const view = (r: IndexStatus, e: Engine) => (e === "bing" ? { state: r.bingState, reason: r.bingReason } : { state: r.state, reason: r.reason });
-const reasonLabel = (x: { state: string; reason: string }) => (x.state === "indexed" || x.state === "not_indexed" ? REASONS[x.reason as Reason]?.label ?? "" : "");
-const badge = (state: string) => { const st = STATE[state as keyof typeof STATE] ?? STATE.unchecked; return <Badge tone={st[0]}>{st[1]}</Badge>; };
+const reasonLabel = (e: Engine, x: { state: string; reason: string }) => ((x.state === "indexed" || x.state === "not_indexed") && x.reason in REASONS ? reasonInfo(e, x.reason as Reason).label : "");
+const badge = (e: Engine, state: string) => <Badge tone={e === "bing" && state === "not_indexed" ? "amber" : TONE[state as IndexState] ?? "gray"}>{stateWord(e, state)}</Badge>;
+const nowMs = () => Date.now();
 const num = (n: number) => n.toLocaleString("en-IN");
 /** Filters beyond the index status: the Hub's own page check and the sitemap against Google search. */
-const EXTRA: Record<string, string> = { redirect: "Redirects", broken: "Broken or failing", noindex: "Marked noindex", canonical: "Canonical points elsewhere", nosearch: "In sitemap, no search impressions", outside: "In search, not in sitemap", manual: "Added by hand" };
+const EXTRA: Record<string, string> = { redirect: "Redirects", home: "Sent to the homepage", broken: "Broken or failing", noindex: "Marked noindex", canonical: "Canonical points elsewhere", nosearch: "In sitemap, no search impressions", outside: "In search, not in sitemap", manual: "Added by hand" };
 
-/** Every sitemap page, split into Indexed / Not indexed on Google and Bing, with the reason. */
+/** Every sitemap page: what Google said about it, whether Bing opened it, and the Hub's own check, with the dates. */
 export async function IndexCoverage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
   const title = SEO_PAGE.indexing;
-  if (!client) return <><PageHeader title={title} description="Which sitemap pages Google and Bing have indexed, and why the others are not." /><ChooseClient path="/seo/indexing" why="Index coverage checks one website at a time." /></>;
-  const [all, bingKey, files, search] = await Promise.all([db.select().from(indexStatus).where(eq(indexStatus.clientId, client.id)).orderBy(asc(indexStatus.url)), getBingKey(), db.select().from(sitemapFiles).where(eq(sitemapFiles.clientId, client.id)).orderBy(asc(sitemapFiles.url)), searchByPage(client.id)]);
+  if (!client) return <><PageHeader title={title} description="Which sitemap pages Google has indexed, which ones Bing has opened, and what is wrong with the others." /><ChooseClient path="/seo/indexing" why="Index coverage checks one website at a time." /></>;
+  const [everything, bingKey, files, search, probe] = await Promise.all([db.select().from(indexStatus).where(eq(indexStatus.clientId, client.id)).orderBy(asc(indexStatus.url)), getBingKey(), db.select().from(sitemapFiles).where(eq(sitemapFiles.clientId, client.id)).orderBy(asc(sitemapFiles.url)), searchByPage(client.id), savedProbe(client)]);
+  // Pictures, PDFs and feeds are not pages: they have no place in page results.
+  const all = everything.filter((r) => isPageUrl(r.url)), fileCount = everything.filter((r) => !isPageUrl(r.url) && (r.inSitemap || r.origin !== "sitemap")).length, now = new Date(nowMs());
   const listed = all.filter((r) => r.inSitemap), extraRows = all.filter((r) => !r.inSitemap && r.origin !== "sitemap"), removed = all.filter((r) => !r.inSitemap && r.origin === "sitemap").length;
   const watched = [...listed, ...extraRows], sn = (r: IndexStatus) => search.get(urlKey(r.url));
   const verdict = new Map(watched.map((r) => [r.id, crawlVerdict(r.url, r.crawl)]));
   const tpl = templateCounted(watched.filter((r) => r.crawl).map((r) => ({ url: r.url, words: r.crawl!.words, hash: r.crawl!.textHash })));
   const overlap = searchOverlap(listed.map((r) => r.url), search);
-  const qr = qualityReport(listed.filter((r) => r.crawl?.status === 200).map((r) => ({ url: r.url, title: r.crawl!.title, h1: r.crawl!.h1, words: r.crawl!.words, noindex: r.crawl!.noindex, canonical: r.crawl!.canonical, template: tpl.has(r.url), googleReason: r.reason })));
-  const likely = new Map(qr.notIndexed.map((n) => [n.url, n.reason.text]));
+  const qr = qualityReport(listed.filter((r) => r.crawl?.status === 200 && !r.crawl.hops?.length).map((r) => ({ url: r.url, title: r.crawl!.title, h1: r.crawl!.h1, words: r.crawl!.words, noindex: r.crawl!.noindex, canonical: r.crawl!.canonical, template: tpl.has(r.url), googleReason: r.reason })));
+  const likely = new Map(qr.notIndexed.map((n) => [n.url, n.reason]));
   const qrCount = qr.duplicateTitles.length + qr.duplicateH1s.length + qr.slugCopies.length + qr.titleMismatches.length;
   const extraOf: Record<string, (r: IndexStatus) => boolean> = {
     ...Object.fromEntries(Object.entries(CRAWL_FILTERS).map(([k, vs]) => [k, (r: IndexStatus) => vs.includes(verdict.get(r.id) as CrawlVerdict)])),
@@ -73,14 +78,14 @@ export async function IndexCoverage({ searchParams }: { searchParams: SP }) {
   const href = (x: Record<string, string>) => { const p = new URLSearchParams({ client: client.id, ...(engine !== "google" ? { engine } : {}), ...(state !== "all" ? { state } : {}), ...(reason ? { reason } : {}), ...(q ? { q } : {}), ...(showRemoved ? { removed: "1" } : {}), ...(sitemap ? { sitemap } : {}), ...x }); for (const [k, v] of [...p]) if (!v) p.delete(k); return `/seo/indexing?${p}`; };
   const lastCheck = listed.reduce<Date | null>((m, r) => { for (const d of [r.checkedAt, r.bingCheckedAt]) if (d && (!m || d > m)) m = d; return m; }, null);
   const hid = <input type="hidden" name="clientId" value={client.id} />;
-  const csv: (string | number)[][] = [["URL", "Google status", "Google reason", "Google says", "Google last crawled", "Google checked", "Bing status", "Bing reason", "Bing HTTP", "Bing discovered", "Bing last crawled", "Bing checked", "Google canonical", "Declared canonical", "In sitemap", "Sitemap files", "Found from", "Page check", "HTTP status", "Redirects to", "Title", "Meta description", "H1", "Canonical on page", "Robots", "Words", "Response ms", "Fetched", "Search impressions (90 days)", "Search clicks (90 days)"],
-    ...rows.map((r) => { const g = view(r, "google"), b = view(r, "bing"), c = r.crawl, v = verdict.get(r.id); const d = (x: Date | null) => x?.toISOString().slice(0, 10) ?? ""; return [r.url, STATE[g.state as keyof typeof STATE]?.[1] ?? g.state, reasonLabel(g), r.coverage, d(r.lastCrawl), d(r.checkedAt), STATE[b.state as keyof typeof STATE]?.[1] ?? b.state, reasonLabel(b) || r.bingNote, r.bingHttp ?? "", d(r.bingDiscovered), d(r.bingCrawl), d(r.bingCheckedAt), r.googleCanonical, r.userCanonical, r.inSitemap ? "yes" : "no", fileNames(r).join(" | "), r.origin === "search" ? "Google search" : r.origin === "manual" ? "Added by hand" : "Sitemap", v ? CRAWL[v].label : "", c?.status ?? "", c?.hops.length ? c.finalUrl : "", c?.title ?? "", c?.description ?? "", c?.h1 ?? "", c?.canonical ?? "", c?.robots ?? "", c?.words ?? "", c?.ms ?? "", d(r.crawledAt), sn(r)?.impressions ?? 0, sn(r)?.clicks ?? 0]; })];
-  const tabs: [string, string, number][] = [["all", "All", scope.length], ["indexed", "Indexed", ts.indexed], ["not_indexed", "Not indexed", ts.notIndexed], ["unchecked", "Not checked yet", ts.unchecked], ...(ts.errors ? [["error", "Couldn't check", ts.errors] as [string, string, number]] : []), ...(tNowhere ? [["nowhere", "Not on Google or Bing", tNowhere] as [string, string, number]] : [])];
+  const csv: (string | number)[][] = [["URL", "Google status", "Google reason", "Google says", "Google last visit", "Google checked", "Bing", "Bing details", "Bing HTTP", "Bing discovered", "Bing last crawled", "Bing checked", "Google canonical", "Declared canonical", "In sitemap", "Sitemap files", "Found from", "Page check", "HTTP status", "Redirects to", "Title", "Meta description", "H1", "Canonical on page", "Robots", "Words", "Response ms", "Fetched", "Search impressions (90 days)", "Search clicks (90 days)"],
+    ...rows.map((r) => { const g = view(r, "google"), b = view(r, "bing"), c = r.crawl, v = verdict.get(r.id); const d = (x: Date | null) => x?.toISOString().slice(0, 10) ?? ""; return [r.url, stateWord("google", g.state), reasonLabel("google", g), r.coverage, d(r.lastCrawl), d(r.checkedAt), stateWord("bing", b.state), reasonLabel("bing", b) || r.bingNote, r.bingHttp ?? "", d(r.bingDiscovered), d(r.bingCrawl), d(r.bingCheckedAt), r.googleCanonical, r.userCanonical, r.inSitemap ? "yes" : "no", fileNames(r).join(" | "), r.origin === "search" ? "Google search" : r.origin === "manual" ? "Added by hand" : "Sitemap", v ? CRAWL[v].label : "", c?.status ?? "", c?.hops.length ? c.finalUrl : "", c?.title ?? "", c?.description ?? "", c?.h1 ?? "", c?.canonical ?? "", c?.robots ?? "", c?.words ?? "", c?.ms ?? "", d(r.crawledAt), sn(r)?.impressions ?? 0, sn(r)?.clicks ?? 0]; })];
+  const tabs: [string, string, number][] = [["all", "All", scope.length], ["indexed", stateWord(engine, "indexed"), ts.indexed], ["not_indexed", stateWord(engine, "not_indexed"), ts.notIndexed], ["unchecked", "Not checked yet", ts.unchecked], ...(ts.errors ? [["error", "Couldn't check", ts.errors] as [string, string, number]] : []), ...(tNowhere ? [["nowhere", "Not indexed by Google, not opened by Bing", tNowhere] as [string, string, number]] : [])];
   const pct = (x: Summary) => (x.percent === null ? "Nothing checked yet" : `${x.percent}% of checked pages`);
 
   return (
     <>
-      <PageHeader title={title} description={`${client.name} · Every page in the sitemap, checked with Google Search Console (URL Inspection) and Bing Webmaster. Read-only: nothing on the website changes. New and not-indexed pages are rechecked automatically.`}
+      <PageHeader title={title} description={`${client.name} · Every page in the sitemap, checked with Google Search Console (URL Inspection) and Bing Webmaster. Read-only: nothing on the website changes.`}
         actions={client.website ? <div className="flex flex-wrap gap-2">
           {(sum.google.notIndexed > 0 || sum.bing.notIndexed > 0) && <form action={checkIndexing}>{hid}<input type="hidden" name="only" value="not_indexed" /><SubmitButton className="btn" pendingText="Rechecking…">Recheck not indexed</SubmitButton></form>}
           <form action={readSitemaps}>{hid}<SubmitButton className="btn" pendingText="Reading sitemaps…">Check sitemaps</SubmitButton></form>
@@ -88,10 +93,11 @@ export async function IndexCoverage({ searchParams }: { searchParams: SP }) {
         </div> : undefined} />
       <Flash sp={sp} />
       {(!client.gscSiteUrl || !bingKey) && <div role="note" className="setup-notice"><span><strong>{!client.gscSiteUrl && !bingKey ? "Neither Search Console nor Bing Webmaster is connected." : !client.gscSiteUrl ? "Search Console isn't connected for this client, so Google status can't be checked." : "Bing Webmaster isn't connected, so Bing status can't be checked."}</strong></span><Link href={!client.gscSiteUrl ? `/clients/${client.id}/edit` : "/settings"} className="btn btn-sm">{!client.gscSiteUrl ? "Open client" : "Open settings"}</Link></div>}
+      {probeUnreliable(probe) && <div role="note" className="setup-notice"><span><strong>Broken pages may be missed.</strong> {probeText(probe)}</span></div>}
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-        <Card title="Sitemap pages"><div className="text-2xl font-semibold">{listed.length}</div><p className="text-xs text-gray-500">{removed ? `${removed} removed from sitemap since` : client.sitemapUrl ? "From the client's sitemap" : "From /sitemap.xml and robots.txt"}</p></Card>
-        {(["google", "bing"] as const).map((e) => <Card key={e} title={`${NAME[e]} index`}><div className="flex items-baseline gap-2"><span className="text-2xl font-semibold text-emerald-700">{sum[e].indexed}</span><span className="text-sm text-gray-500">indexed</span><span className="ml-2 text-2xl font-semibold text-red-700">{sum[e].notIndexed}</span><span className="text-sm text-gray-500">not</span></div><p className="text-xs text-gray-500">{pct(sum[e])}{sum[e].unchecked + sum[e].errors ? ` · ${sum[e].unchecked + sum[e].errors} not checked yet` : ""}</p></Card>)}
-        <Card title="Not on Google or Bing"><div className="text-2xl font-semibold text-red-700">{nowhere}</div><p className="text-xs text-gray-500">Last check: {lastCheck ? lastCheck.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) : "never"}</p></Card>
+        <Card title="Sitemap pages"><div className="text-2xl font-semibold">{listed.length}</div><p className="text-xs text-gray-500">{fileCount ? `${fileCount} file${fileCount === 1 ? "" : "s"} (pictures, documents) left out` : removed ? `${removed} removed from sitemap since` : client.sitemapUrl ? "From the client's sitemap" : "From /sitemap.xml and robots.txt"}</p></Card>
+        {(["google", "bing"] as const).map((e) => sum[e].indexed + sum[e].notIndexed === 0 ? <Card key={e} title={e === "google" ? "Google index" : "Opened by Bing"}><div className="text-lg font-semibold text-gray-700">{(e === "google" ? client.gscSiteUrl : bingKey) ? "Not checked yet" : "Not connected"}</div><p className="text-xs text-gray-500">{(e === "google" ? client.gscSiteUrl : bingKey) ? "The numbers appear after the first check." : "Unknown, not 0."}</p></Card> : <Card key={e} title={e === "google" ? "Google index" : "Opened by Bing"}><div className="flex items-baseline gap-2"><span className="text-2xl font-semibold text-emerald-700">{sum[e].indexed}</span><span className="text-sm text-gray-500">{e === "google" ? "indexed" : "opened"}</span><span className="ml-2 text-2xl font-semibold text-red-700">{sum[e].notIndexed}</span><span className="text-sm text-gray-500">not</span></div><p className="text-xs text-gray-500">{pct(sum[e])}{sum[e].unchecked + sum[e].errors ? ` · ${sum[e].unchecked + sum[e].errors} not checked yet` : ""}</p></Card>)}
+        <Card title="Neither of them"><div className="text-2xl font-semibold text-red-700">{lastCheck ? nowhere : "—"}</div><p className="text-xs text-gray-500">Last check: {lastCheck ? lastCheck.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) : "never"}</p></Card>
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
@@ -106,7 +112,7 @@ export async function IndexCoverage({ searchParams }: { searchParams: SP }) {
           {crawled ? <><div className="grid grid-cols-4 gap-3 text-sm">
             {([["", "Open normally", watched.filter((r) => verdict.get(r.id) === "ok").length, "text-emerald-700"], ["redirect", "Redirect", extraCount.redirect, "text-amber-700"], ["broken", "Broken or failing", extraCount.broken, "text-red-700"], ["noindex", "Noindex", extraCount.noindex, "text-red-700"]] as const).map(([k, label, n, tone]) =>
               <Link key={label} href={href({ state: k, reason: "", page: "", removed: "" })} className="rounded-lg border border-gray-100 p-2 hover:bg-gray-50"><div className={`text-xl font-semibold ${tone}`}>{num(n)}</div><p className="text-xs text-gray-600">{label}</p></Link>)}
-          </div><p className="mt-2 text-xs text-gray-500">{num(crawled)} of {num(watched.length)} pages fetched · last {lastFetch ? lastFetch.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) : "never"}. Shows where redirects lead, broken pages, noindex tags and canonicals.</p></>
+          </div><p className="mt-2 text-xs text-gray-500">{num(crawled)} of {num(watched.length)} pages fetched · last {lastFetch ? lastFetch.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) : "never"}. {!probeUnreliable(probe) && probeText(probe)}</p></>
             : <p className="text-sm text-gray-600">Not run yet. <strong>Check now</strong> fetches every page to find redirects, broken pages, noindex tags and canonicals.</p>}
         </Card>
       </div>
@@ -116,26 +122,26 @@ export async function IndexCoverage({ searchParams }: { searchParams: SP }) {
       <SheetLink clientId={client.id} />
 
       <nav className="mt-6 flex flex-wrap gap-1.5" aria-label="Search engine">
-        {(["google", "bing"] as const).map((e) => <Link key={e} href={href({ engine: e === "google" ? "" : e, state: "", reason: "", page: "" })} className={`btn ${engine === e ? "btn-primary" : ""}`}>{NAME[e]} · {sum[e].indexed} indexed · {sum[e].notIndexed} not</Link>)}
+        {(["google", "bing"] as const).map((e) => <Link key={e} href={href({ engine: e === "google" ? "" : e, state: "", reason: "", page: "" })} className={`btn ${engine === e ? "btn-primary" : ""}`}>{NAME[e]}{sum[e].indexed + sum[e].notIndexed ? <> · {sum[e].indexed} {e === "google" ? "indexed" : "opened"} · {sum[e].notIndexed} not</> : " · not checked yet"}</Link>)}
       </nav>
 
-      {s.reasons.length > 0 && <Card title={`Why pages are or aren't indexed on ${NAME[engine]}`} className="mt-3">
+      {s.reasons.length > 0 && <Card title={engine === "google" ? "What Google says about the pages" : "What Bing knows about the pages"} className="mt-3">
         <ul className="divide-y divide-gray-100 text-sm">
           {s.reasons.map(({ reason: r, count }) => {
             const ok = r === "indexed" || r === "indexed_warning";
             return <li key={r} className="flex flex-wrap items-start justify-between gap-2 py-2.5">
-              <div className="min-w-0 max-w-3xl"><Link href={href({ state: ok ? "indexed" : "not_indexed", reason: r, page: "", removed: "" })} className="font-medium text-gray-900 hover:underline">{REASONS[r].label}</Link><p className="text-xs text-gray-600">{REASONS[r].advice}</p></div>
+              <div className="min-w-0 max-w-3xl"><Link href={href({ state: ok ? "indexed" : "not_indexed", reason: r, page: "", removed: "" })} className="font-medium text-gray-900 hover:underline">{reasonInfo(engine, r).label}</Link><p className="text-xs text-gray-600">{reasonInfo(engine, r).advice}</p></div>
               <Badge tone={r === "indexed" ? "green" : ok ? "amber" : "red"}>{count} page{count === 1 ? "" : "s"}</Badge>
             </li>;
           })}
         </ul>
-        {engine === "bing" && <p className="mt-2 text-xs text-gray-500">Bing doesn&apos;t give a yes/no index verdict like Google. A page counts as indexed when Bing has crawled it and got a normal (2xx) answer.</p>}
+        {engine === "bing" && <p className="mt-2 text-xs text-gray-500">Bing doesn&apos;t tell the Hub whether a page is in its index, only when it opened the page and the answer it got. So nothing here is called &ldquo;indexed&rdquo; for Bing.</p>}
       </Card>}
 
       {(qrCount > 0 || qr.notIndexed.length > 0) && <Card title="Content problems · from the page check" className="mt-3">
         <div className="space-y-3 text-sm">
-          {qr.notIndexed.length > 0 && <div><p className="font-medium text-gray-900">Likely reasons for {qr.notIndexed.length} &ldquo;crawled, not indexed&rdquo; page{qr.notIndexed.length === 1 ? "" : "s"}</p><p className="text-xs text-gray-600">Google doesn&apos;t say why, so this is the strongest fault the Hub found on each page (shown per page below).</p>
-            <ul className="mt-1 flex flex-wrap gap-1.5">{Object.entries(qr.reasonCounts).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).map(([k, n]) => <li key={k}><Badge tone={k === "weak_links" ? "gray" : "amber"}>{n} {({ thin: "thin content", duplicate_title: "same title as another page", slug_copy: "copy (-2 address)", canonical_elsewhere: "canonical elsewhere", noindex: "noindex", weak_links: "no page fault: weak links or low demand" } as Record<string, string>)[k]}</Badge></li>)}</ul></div>}
+          {qr.notIndexed.length > 0 && <div><p className="font-medium text-gray-900">The Hub&apos;s guess for {qr.notIndexed.length} &ldquo;crawled, not indexed&rdquo; page{qr.notIndexed.length === 1 ? "" : "s"}</p><p className="text-xs text-gray-600">Google doesn&apos;t say why it leaves a page out. Where the Hub found a fault on the page, that is its best guess. Where it found none, the reason is unknown.</p>
+            <ul className="mt-1 flex flex-wrap gap-1.5">{Object.entries(qr.reasonCounts).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).map(([k, n]) => <li key={k}><Badge tone={k === "unknown" ? "gray" : "amber"}>{n} {REASON_WORD[k as LikelyReason["code"]]}</Badge></li>)}</ul></div>}
           {qr.duplicateTitles.length > 0 && <div><p className="font-medium text-gray-900">Same title on several pages</p><ul className="text-xs text-gray-600">{qr.duplicateTitles.slice(0, 5).map((g) => <li key={g.text}>&ldquo;{g.text}&rdquo; on {g.urls.length} pages: {g.urls.slice(0, 3).map(path).join(", ")}{g.urls.length > 3 ? "…" : ""}</li>)}</ul></div>}
           {qr.duplicateH1s.length > 0 && <div><p className="font-medium text-gray-900">Same H1 on several pages</p><ul className="text-xs text-gray-600">{qr.duplicateH1s.slice(0, 5).map((g) => <li key={g.text}>&ldquo;{g.text}&rdquo; on {g.urls.length} pages{g.urls.length >= listed.length / 2 ? " (looks like the site name is the H1 on every page)" : ""}</li>)}</ul></div>}
           {qr.slugCopies.length > 0 && <div><p className="font-medium text-gray-900">Copied pages</p><ul className="text-xs text-gray-600">{qr.slugCopies.slice(0, 8).map((x) => <li key={x.copy}>{path(x.copy)} copies {path(x.original)}: redirect it to the original or delete it.</li>)}</ul></div>}
@@ -163,20 +169,20 @@ export async function IndexCoverage({ searchParams }: { searchParams: SP }) {
         </div>
         {sitemap && <p className="border-b border-gray-100 px-4 py-2 text-xs text-gray-600">Sitemap: <strong className="break-all">{path(sitemap)}</strong> · {base.length} page{base.length === 1 ? "" : "s"} · <Link href={href({ sitemap: "", page: "" })} className="text-blue-700 hover:underline">all sitemaps</Link></p>}
         {extra && <p className="border-b border-gray-100 px-4 py-2 text-xs text-gray-600"><strong>{EXTRA[extra]}</strong>{extra === "outside" ? ": Google shows these addresses in search but the sitemap doesn't list them. Add the real pages to the sitemap; if they are old or duplicate addresses, redirect them." : extra === "nosearch" ? ": listed in the sitemap but not shown in Google search in the last 90 days. Check they are indexed, then improve or merge thin pages." : extra === "manual" ? ": pages checked by hand that aren't in the sitemap." : `: ${CRAWL[CRAWL_FILTERS[extra][0]].advice}`} · <Link href={href({ state: "", page: "" })} className="text-blue-700 hover:underline">clear</Link></p>}
-        {reason && <p className="border-b border-gray-100 px-4 py-2 text-xs text-gray-600">Showing {NAME[engine]}: <strong>{REASONS[reason as Reason]?.label ?? reason}</strong> · <Link href={href({ reason: "", page: "" })} className="text-blue-700 hover:underline">clear</Link></p>}
+        {reason && <p className="border-b border-gray-100 px-4 py-2 text-xs text-gray-600">Showing {NAME[engine]}: <strong>{reasonInfo(engine, reason as Reason).label}</strong> · <Link href={href({ reason: "", page: "" })} className="text-blue-700 hover:underline">clear</Link></p>}
         {!shown.length ? <div className="p-5"><Empty title={all.length ? "No pages here" : "No sitemap pages yet"}>{all.length ? "Try another filter." : client.gscSiteUrl || bingKey ? "Press “Read sitemap and check” to load every sitemap page and check it with Google and Bing." : "Connect Search Console or Bing Webmaster first."}</Empty></div> :
           <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-            <thead className="text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-2">Page</th><th className="px-2 py-2">Google</th><th className="px-2 py-2">Bing</th><th className="px-2 py-2 whitespace-nowrap">Page check</th><th className="px-2 py-2 whitespace-nowrap text-right">Search · 90d</th><th className="px-4 py-2 whitespace-nowrap">Last crawled</th></tr></thead>
+            <thead className="text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-2">Page</th><th className="px-2 py-2">Google</th><th className="px-2 py-2">Bing</th><th className="px-2 py-2 whitespace-nowrap">Page check</th><th className="px-2 py-2 whitespace-nowrap text-right">Search · 90d</th><th className="px-4 py-2 whitespace-nowrap">Last visit</th></tr></thead>
             <tbody>{shown.map((r) => {
               const g = view(r, "google"), b = view(r, "bing");
               return <tr key={r.id} className="border-t border-gray-100 align-top">
                 <td className="max-w-md px-4 py-2"><a href={r.url} target="_blank" rel="noreferrer noopener" className="break-all text-gray-900 hover:underline">{path(r.url)}</a>{!r.inSitemap && r.origin !== "sitemap" && <> <Badge tone="blue">{r.origin === "search" ? "Not in sitemap" : "Added by hand"}</Badge></>}{!sitemap && choices.length > 1 && fileNames(r).length > 0 && <p className="break-all text-xs text-gray-400">{fileNames(r).join(", ")}</p>}{r.googleCanonical && r.userCanonical && r.googleCanonical !== r.userCanonical && <p className="break-all text-xs text-amber-700">Google&apos;s canonical: {path(r.googleCanonical)}</p>}
                   {r.crawl && <PageFacts r={r} template={tpl.has(r.url)} />}</td>
-                <td className="px-2 py-2">{badge(g.state)}<p className="mt-0.5 text-xs text-gray-600" title={r.coverage}>{reasonLabel(g) || (g.state === "error" ? r.coverage : "")}</p>{engine === "google" && likely.has(r.url) && <p className="mt-0.5 max-w-[16rem] text-xs text-amber-800">Likely: {likely.get(r.url)}</p>}</td>
-                <td className="px-2 py-2">{badge(b.state)}<p className="mt-0.5 text-xs text-gray-600">{reasonLabel(b) || (b.state === "error" ? r.bingNote : "")}{r.bingHttp && r.bingHttp !== 200 ? ` · HTTP ${r.bingHttp}` : ""}</p></td>
+                <td className="px-2 py-2">{badge("google", g.state)}<p className="mt-0.5 text-xs text-gray-600" title={r.coverage}>{reasonLabel("google", g) || (g.state === "error" ? r.coverage : "")}</p><Checked at={r.checkedAt} state={g.state} now={now} />{engine === "google" && likely.has(r.url) && <p className="mt-0.5 max-w-[16rem] text-xs text-amber-800">{likely.get(r.url)!.code === "unknown" ? likely.get(r.url)!.text : <><strong>The Hub&apos;s guess:</strong> {likely.get(r.url)!.text}</>}</p>}</td>
+                <td className="px-2 py-2">{badge("bing", b.state)}<p className="mt-0.5 text-xs text-gray-600">{reasonLabel("bing", b) || (b.state === "error" ? r.bingNote : "")}{r.bingHttp && r.bingHttp !== 200 ? ` · HTTP ${r.bingHttp}` : ""}</p><Checked at={r.bingCheckedAt} state={b.state} now={now} /></td>
                 <td className="max-w-xs px-2 py-2">{(() => { const v = verdict.get(r.id); if (!v) return <span className="text-xs text-gray-400">Not fetched yet</span>; return <><Badge tone={CRAWL[v].tone}>{CRAWL[v].label}</Badge><p className="mt-0.5 break-words text-xs text-gray-600">{redirectNote(r.crawl, path) || (v === "canonical_elsewhere" ? `→ ${path(r.crawl!.canonical)}` : v === "unreachable" ? r.crawl!.error : r.crawl!.status !== 200 ? `HTTP ${r.crawl!.status}` : "")}</p></>; })()}</td>
                 <td className="px-2 py-2 text-right text-xs whitespace-nowrap">{sn(r)?.impressions ? <>{num(sn(r)!.impressions)} impr.<br /><span className="text-gray-500">{num(sn(r)!.clicks)} clicks</span></> : <span className="text-gray-400">—</span>}</td>
-                <td className="px-4 py-2 text-xs text-gray-500 whitespace-nowrap">Google {ist(r.lastCrawl)}<br />Bing {ist(r.bingCrawl)}</td>
+                <td className="px-4 py-2 text-xs text-gray-500 whitespace-nowrap">Google: {r.lastCrawl ? ist(r.lastCrawl) : r.checkedAt ? "none on record" : "not known"}<br />Bing: {r.bingCrawl ? ist(r.bingCrawl) : r.bingCheckedAt ? "none on record" : "not known"}</td>
               </tr>;
             })}</tbody>
           </table></div>}
@@ -185,6 +191,12 @@ export async function IndexCoverage({ searchParams }: { searchParams: SP }) {
       <p className="mt-3 text-xs text-gray-500">Google allows about 2,000 checks a day per site and Bing limits API use, so large sitemaps fill in over a few days. Not-indexed pages are rechecked every 3 days, indexed pages every 14. To fix a page, use <Link href={`/seo/technical?client=${client.id}`} className="text-blue-700 hover:underline">Site problems</Link>, then request indexing in Search Console or resubmit to Bing there.</p>
     </>
   );
+}
+
+/** When the search engine was asked: an answer from long ago may no longer be true. */
+function Checked({ at, state, now }: { at: Date | null; state: string; now: Date }) {
+  const age = state === "unchecked" ? null : factAge(at, now);
+  return age && <p className={`mt-0.5 text-xs ${age.old ? "text-amber-700" : "text-gray-400"}`}>{age.old ? `Old answer from ${age.text}, may have changed` : `Checked ${age.text}`}</p>;
 }
 
 /** What the Hub saw when it fetched the page: answer, title, description, H1, canonical, robots, words. */
@@ -212,7 +224,7 @@ function Sitemaps({ files, pages, clientId, googleOn, bingOn, active }: { files:
     <Card title="Sitemaps" className="mt-6" padded={false}>
       <p className="border-b border-gray-100 px-4 py-2 text-xs text-gray-600">{files.length} file{files.length === 1 ? "" : "s"} · {problemsAll ? <span className="text-red-700">{problemsAll} problem{problemsAll === 1 ? "" : "s"} to fix</span> : "no problems found"} · last read {fmt(files[0].checkedAt.toISOString())}</p>
       <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-        <thead className="text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-2">Sitemap</th><th className="px-2 py-2">Pages</th><th className="px-2 py-2">Google index</th><th className="px-2 py-2">Bing index</th><th className="px-2 py-2">Search Console</th><th className="px-2 py-2">Bing Webmaster</th><th className="px-4 py-2"></th></tr></thead>
+        <thead className="text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-2">Sitemap</th><th className="px-2 py-2">Pages</th><th className="px-2 py-2">Google index</th><th className="px-2 py-2">Opened by Bing</th><th className="px-2 py-2">Search Console</th><th className="px-2 py-2">Bing Webmaster</th><th className="px-4 py-2"></th></tr></thead>
         <tbody>{order.map(({ f, depth }) => {
           const fam = new Set(familyOf(files, f.url)), mine = pages.filter((p) => listedIn(p, fam));
           const g = summarize(mine.map((p) => ({ state: p.state, reason: p.reason }))), b = summarize(mine.map((p) => ({ state: p.bingState, reason: p.bingReason })));
@@ -226,7 +238,7 @@ function Sitemaps({ files, pages, clientId, googleOn, bingOn, active }: { files:
             </td>
             <td className="px-2 py-2 text-sm">{f.kind === "index" ? <span>{mine.length}<span className="block text-xs text-gray-500">in {f.children} sitemap{f.children === 1 ? "" : "s"}</span></span> : f.pages}</td>
             <td className="px-2 py-2 text-xs whitespace-nowrap">{g.indexed + g.notIndexed ? <><span className="text-emerald-700">{g.indexed} indexed</span><br /><span className="text-red-700">{g.notIndexed} not</span>{g.unchecked ? <><br /><span className="text-gray-500">{g.unchecked} unchecked</span></> : null}</> : <span className="text-gray-400">—</span>}</td>
-            <td className="px-2 py-2 text-xs whitespace-nowrap">{b.indexed + b.notIndexed ? <><span className="text-emerald-700">{b.indexed} indexed</span><br /><span className="text-red-700">{b.notIndexed} not</span>{b.unchecked ? <><br /><span className="text-gray-500">{b.unchecked} unchecked</span></> : null}</> : <span className="text-gray-400">—</span>}</td>
+            <td className="px-2 py-2 text-xs whitespace-nowrap">{b.indexed + b.notIndexed ? <><span className="text-emerald-700">{b.indexed} opened</span><br /><span className="text-red-700">{b.notIndexed} not</span>{b.unchecked ? <><br /><span className="text-gray-500">{b.unchecked} unchecked</span></> : null}</> : <span className="text-gray-400">—</span>}</td>
             <td className="px-2 py-2 text-xs">{!googleOn ? <span className="text-gray-400">Not connected</span> : !f.google ? <span className="text-gray-400">—</span> : f.google.submitted ? <><Badge tone={f.google.errors ? "red" : "green"}>Submitted</Badge><span className="block text-gray-500">{f.google.pending ? "Waiting for Google" : f.google.lastRead ? `Read ${fmt(f.google.lastRead)}` : "Not read yet"}{f.google.errors ? ` · ${f.google.errors} errors` : ""}{f.google.warnings ? ` · ${f.google.warnings} warnings` : ""}</span></> : <Badge tone={f.parent && urls.has(f.parent) ? "gray" : "amber"}>{f.parent && urls.has(f.parent) ? "Via index" : "Not submitted"}</Badge>}</td>
             <td className="px-2 py-2 text-xs">{!bingOn ? <span className="text-gray-400">Not connected</span> : !f.bing ? <span className="text-gray-400">—</span> : f.bing.submitted ? <><Badge tone={f.bing.status && !/success|pending|processing/i.test(f.bing.status) ? "red" : "green"}>{f.bing.status || "Submitted"}</Badge><span className="block text-gray-500">{f.bing.lastRead ? `Read ${fmt(f.bing.lastRead)}` : "Not read yet"}{f.bing.urls ? ` · ${f.bing.urls} URLs` : ""}</span></> : <Badge tone={f.parent && urls.has(f.parent) ? "gray" : "amber"}>{f.parent && urls.has(f.parent) ? "Via index" : "Not submitted"}</Badge>}</td>
             <td className="px-4 py-2"><div className="flex flex-wrap justify-end gap-1.5">

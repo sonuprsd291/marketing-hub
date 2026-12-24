@@ -33,10 +33,10 @@ export function titleMismatch(url: string, title: string): boolean {
   return !s.some((w) => t.has(w));
 }
 
-export type LikelyReason = { code: "thin" | "duplicate_title" | "slug_copy" | "canonical_elsewhere" | "noindex" | "weak_links"; text: string };
+export type LikelyReason = { code: "thin" | "duplicate_title" | "slug_copy" | "canonical_elsewhere" | "noindex" | "unknown"; text: string };
 /**
  * The most likely reason Google crawled a page but left it out, from what the Hub's check saw. Google never says why,
- * so this is the strongest page fault found, or weak links / low demand when the page itself looks fine.
+ * so this is the strongest page fault found: a guess. With no fault found the reason is unknown, and is called that.
  */
 export function likelyNotIndexedReason(p: QualityPage, ctx: { duplicateTitle: boolean; slugCopy: boolean }): LikelyReason {
   if (p.noindex) return { code: "noindex", text: "The page says noindex." };
@@ -44,9 +44,10 @@ export function likelyNotIndexedReason(p: QualityPage, ctx: { duplicateTitle: bo
   if (ctx.slugCopy) return { code: "slug_copy", text: "It is a copy of another page (same address with -2). Redirect it to the original or delete it." };
   if (!p.template && p.words > 0 && p.words < 300) return { code: "thin", text: `Only ${p.words} words of main text: Google often skips short pages. Add useful detail or merge it into a stronger page.` };
   if (ctx.duplicateTitle) return { code: "duplicate_title", text: "Another page has the same title, so Google sees two pages on one topic. Give each a distinct title and purpose." };
-  return { code: "weak_links", text: "No page fault found. Usually too few internal links point here, or Google sees little demand. Link to it from related, well-visited pages." };
+  return { code: "unknown", text: "Reason unknown. The Hub's check found no fault on the page, and Google gives no reason." };
 }
 
+export const REASON_WORD: Record<LikelyReason["code"], string> = { thin: "thin content", duplicate_title: "same title as another page", slug_copy: "copy (-2 address)", canonical_elsewhere: "canonical elsewhere", noindex: "noindex", unknown: "reason unknown" };
 export type QualityReport = {
   duplicateTitles: { text: string; urls: string[] }[]; duplicateH1s: { text: string; urls: string[] }[];
   slugCopies: { copy: string; original: string }[]; titleMismatches: { url: string; title: string }[];
@@ -58,7 +59,7 @@ export function qualityReport(pages: QualityPage[]): QualityReport {
   const dupTitle = new Set(duplicateTitles.flatMap((g) => g.urls)), copies = slugCopies(pages.map((p) => p.url)), copySet = new Set(copies.map((c) => c.copy));
   const titleMismatches = pages.filter((p) => p.title && titleMismatch(p.url, p.title)).map((p) => ({ url: p.url, title: p.title }));
   const notIndexed = pages.filter((p) => p.googleReason === "crawled").map((p) => ({ url: p.url, reason: likelyNotIndexedReason(p, { duplicateTitle: dupTitle.has(p.url), slugCopy: copySet.has(p.url) }) }));
-  const reasonCounts = { thin: 0, duplicate_title: 0, slug_copy: 0, canonical_elsewhere: 0, noindex: 0, weak_links: 0 };
+  const reasonCounts = { thin: 0, duplicate_title: 0, slug_copy: 0, canonical_elsewhere: 0, noindex: 0, unknown: 0 };
   for (const n of notIndexed) reasonCounts[n.reason.code]++;
   return { duplicateTitles, duplicateH1s, slugCopies: copies, titleMismatches, notIndexed, reasonCounts };
 }
@@ -70,7 +71,7 @@ export function contentQualityAlert(r: QualityReport): { type: string; severity:
     dupPages >= 4 ? `${dupPages} pages share ${r.duplicateTitles.length} title${r.duplicateTitles.length === 1 ? "" : "s"}` : "",
     r.slugCopies.length ? `${r.slugCopies.length} copied page${r.slugCopies.length === 1 ? "" : "s"} (-2 addresses)` : "",
     r.titleMismatches.length ? `${r.titleMismatches.length} title${r.titleMismatches.length === 1 ? "" : "s"} that don't match the page` : "",
-    r.notIndexed.length >= 5 ? `${r.notIndexed.length} pages crawled but not indexed (likely: ${Object.entries(r.reasonCounts).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, n]) => `${n} ${k.replace(/_/g, " ")}`).join(", ")})` : "",
+    r.notIndexed.length >= 5 ? `${r.notIndexed.length} pages crawled but not indexed (${Object.entries(r.reasonCounts).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, n]) => k === "unknown" ? `${n} for an unknown reason` : `${n} maybe ${REASON_WORD[k as LikelyReason["code"]]}`).join(", ")})` : "",
   ].filter(Boolean);
   if (!parts.length) return null;
   return { type: "content_quality", severity: "warning", message: `Content problems on the site: ${parts.join("; ")}. See SEO → Indexing for the pages and fixes.` };

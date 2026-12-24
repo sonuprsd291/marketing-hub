@@ -3,6 +3,7 @@ import { backfillGsc } from "../gsc-store";
 import {runSeoAutopilot} from "../seo-autopilot";
 import {runFixQueues} from "../tech-fix-queue";
 import {runIndexCoverage} from "../index-coverage";
+import {runWeeklyScans} from "../weekly-scans";
 import {runPaidAutopilot} from "../paid-autopilot";
 import {runSocialAutopilot} from "../social-ideas";
 import {runOnpageJobs} from "../onpage/changes";
@@ -31,7 +32,7 @@ import { escapeHtml } from "../html";
 import { getSetting, SETTING_KEYS, isConfigured, agencyName } from "../settings";
 
 export const JOBS = {
-  editorial: {label:"Autopilot & automations",schedule:"Every 15 minutes",description:"Runs the weekly SEO, paid and social autopilots from Monday 09:00 (one task per client per run, 3 clients at a time), plus article and CTR automations on the days you picked. Everything it makes waits for approval unless you turned on auto-approve or auto go-live. Also sends approved website changes live and checks they show on the page, and checks sitemap pages with Google and Bing (Index coverage, a small batch per client each run)."},
+  editorial: {label:"Autopilot & automations",schedule:"Every 15 minutes",description:"Runs the weekly SEO, paid and social autopilots from Monday 09:00 (one task per client per run, 3 clients at a time), plus article and CTR automations on the days you picked. Also scans each active website once a week (read-only). Everything it makes waits for approval unless you turned on auto-approve or auto go-live. Also sends approved website changes live and checks they show on the page, and checks sitemap pages with Google and Bing (Index coverage, a small batch per client each run)."},
   daily: { label: "Daily data sync + alerts", schedule: "Every day 07:00", description: "Pulls yesterday's data for every active client (Search Console, GA4, Bing, rankings, search volumes, live Google positions where turned on, Google Ads, Meta Ads, store orders, Business Suite leads, Google Business, Merchant Center, LinkedIn), checks for problems, emails the alert digest and measures how earlier changes did. Every weekly task is built from this data." },
   publish: { label: "Publish scheduled posts + IndiaMART enquiries", schedule: "Every 15 minutes", description: "Publishes approved social posts whose scheduled time has arrived, pulls new IndiaMART enquiries (sent on to the client's Business Suite when connected) and saves finished live Google position checks. Also loads a slice of each client's 16-month Search Console history (every search × page × country × device, and rich results) until it is complete." },
   weekly: { label: "Weekly reports + digests", schedule: "Mondays 09:00", description: "Creates weekly reports (never emailed on their own: each waits in Reports → Review and send) and emails the SEO, paid and social digests. Also writes SEO ideas for clients whose autopilot SEO ideas switch is off, skipping anything CTR automation or autopilot page refresh already covers." },
@@ -83,6 +84,7 @@ export async function runJob(name: JobName) {
       try{const n=await runOnpageJobs();if(n.length)onpage=` On-page: ${n.join("; ")}.`;}catch(e){onpage=` On-page checks failed: ${e instanceof Error?e.message:String(e)}.`;}
       try{const q=await runFixQueues();if(q)onpage+=` Fix queue: ${q} change${q===1?"":"s"} prepared.`;}catch{onpage+=" Fix queue could not run.";}
       try{const ix=await runIndexCoverage();if(ix.checked)onpage+=` Index coverage: ${ix.checked} page${ix.checked===1?"":"s"} checked.`;if(ix.errors.length)onpage+=` Index coverage: ${ix.errors.slice(0,3).join("; ")}.`;}catch{onpage+=" Index coverage could not run.";}
+      try{const w=await runWeeklyScans();if(w.scanned.length)onpage+=` Weekly website scan: ${w.scanned.join(", ")}.`;if(w.errors.length)onpage+=` Weekly website scan: ${w.errors.slice(0,3).join("; ")}.`;}catch{onpage+=" Weekly website scan could not run.";}
       try{const p=await runPaidAutopilot();if(p.generated)onpage+=` Paid autopilot: ${p.generated} finding${p.generated===1?"":"s"}.`;if(p.errors.length)onpage+=` Paid autopilot: ${p.errors.join("; ")}.`;}catch{onpage+=" Paid autopilot could not run.";}
       try{const so=await runSocialAutopilot();if(so.generated)onpage+=` Social ideas: ${so.generated}.`;if(so.errors.length)onpage+=` Social ideas: ${so.errors.join("; ")}.`;}catch{onpage+=" Social ideas could not run.";}
       try{const a=await runSeoAutopilot();return {status:a.errors.length?"partial" as const:r.status,message:`${r.message}. Autopilot: ${a.generated} weekly draft${a.generated===1?"":"s"} ready for approval${a.errors.length?`. ${a.errors.join("; ")}`:""}${onpage}`};}

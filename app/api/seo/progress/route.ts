@@ -11,7 +11,7 @@ export async function GET(req: Request) {
   if (!client) return new Response("Not found", { status: 404 });
   const phases = phaseStates(await sopStates(client));
   return Response.json({
-    phases: Object.fromEntries(phases.map((p) => [p.phase.key, { done: p.done, total: p.total }])),
+    phases: Object.fromEntries(phases.map((p) => [p.phase.key, { done: p.done, total: p.total, unchecked: p.unchecked }])),
     done: phases.flatMap((p) => p.steps).filter((s) => s.status === "done").map((s) => s.step.key),
   }, { headers: { "cache-control": "no-store" } });
 }
