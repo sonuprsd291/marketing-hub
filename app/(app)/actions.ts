@@ -1,5 +1,7 @@
 "use server";
 
+import { removeCreatorLogin, saveCreatorLogin } from "@/lib/creator-login";
+import { CreatorLoginError } from "@/lib/creator-login-rules";
 import { termList } from "@/lib/seo-insights-math";
 import { forgetRouteCache } from "@/lib/onpage/changes";
 import { ALL_SERVICES, type ServiceId } from "@/lib/client-services";
@@ -570,9 +572,24 @@ export async function saveMetaToken(fd: FormData) {
   back(fd, "/settings", msg);
 }
 
+/** The Facebook login for creator search and messages. Checked first: a bad one never replaces a working one. */
+export async function saveCreatorLoginToken(fd: FormData) {
+  await requirePermission("manage_settings");
+  const token = str(fd, "token");
+  if (!token) back(fd, "/settings", { error: "Paste a token" });
+  let msg: { ok?: string; error?: string };
+  try {
+    const r = await saveCreatorLogin(token);
+    msg = r.missing.length ? { error: `Creator login saved, but it is missing ${r.missing.join(", ")}.` } : { ok: `Creator login saved${r.name ? ` as ${r.name}` : ""}.` };
+  } catch (e) { msg = { error: e instanceof CreatorLoginError ? e.message : "The login could not be saved. Try again." }; }
+  back(fd, "/settings", msg);
+}
+
 export async function disconnect(fd: FormData) {
   await requirePermission("manage_settings");
-  const provider = str(fd, "provider") === "google" ? "google" : "meta";
+  const asked = str(fd, "provider");
+  if (asked === "meta_creators") { await removeCreatorLogin(); back(fd, "/settings", { ok: "Creator login removed" }); }
+  const provider = asked === "google" ? "google" : "meta";
   await saveIntegration(provider, { accessToken: null, refreshToken: null, expiresAt: null, accountLabel: null });
   back(fd, "/settings", { ok: `${provider === "google" ? "Google" : "Meta"} disconnected` });
 }

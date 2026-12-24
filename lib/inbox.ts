@@ -2,8 +2,9 @@ import { and, count, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm
 import { waitingReports } from "@/lib/report-queue";
 import { ideaOnly } from "@/lib/idea-queue";
 import { TOP_IDEAS } from "@/lib/idea-queue-rules";
-import { db, socialPosts, contentIdeas, seoChanges, adChanges, gbpReviews } from "@/lib/db";
+import { db, socialPosts, contentIdeas, seoChanges, adChanges, gbpReviews, creatorCollabs, creatorMessages } from "@/lib/db";
 import { channelCondition } from "@/lib/channel-data";
+import { OPEN_MESSAGES } from "@/lib/creator-collab-rules";
 import { pendingApprovals } from "@/lib/seo-autopilot";
 
 import { type InboxTab, type InboxSection, INBOX_SECTIONS, sectionOffered } from "@/lib/inbox-sections";
@@ -16,7 +17,7 @@ const total = (m: Map<string, number>, ids: string[] | null) => [...m].reduce((n
 /** Counts per inbox tab (and per client, for the menu badge). `ids` null = every client. */
 export async function inboxCounts(ids: string[] | null) {
   const scope = ids ? (ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]) : null;
-  const [approvals, drafts, adWaiting, rep, seoIdeas, paidIdeas, socialIdeas, posts, replies] = await Promise.all([
+  const [approvals, drafts, adWaiting, rep, seoIdeas, paidIdeas, socialIdeas, posts, replies, creatorMsgs] = await Promise.all([
     pendingApprovals().then((rows) => rows.map((r) => ({ clientId: r.clientId, n: 1 }))).catch(() => [] as Row[]),
     db.select({ clientId: seoChanges.clientId, n: count() }).from(seoChanges).where(and(or(eq(seoChanges.status, "draft"), and(eq(seoChanges.status, "approved"), sql`${seoChanges.applied} ? 'held'`)), (scope ? inArray(seoChanges.clientId, scope) : undefined))).groupBy(seoChanges.clientId).catch(() => [] as Row[]),
     db.select({ clientId: adChanges.clientId, n: count() }).from(adChanges).where(and(inArray(adChanges.status, ["draft", "approved"]), (scope ? inArray(adChanges.clientId, scope) : undefined))).groupBy(adChanges.clientId).catch(() => [] as Row[]),
@@ -26,6 +27,7 @@ export async function inboxCounts(ids: string[] | null) {
     db.select({ clientId: contentIdeas.clientId, n: count() }).from(contentIdeas).where(and(channelCondition("social"), ideaOnly(), eq(contentIdeas.status, "new"), (scope ? inArray(contentIdeas.clientId, scope) : undefined))).groupBy(contentIdeas.clientId),
     db.select({ clientId: socialPosts.clientId, n: count() }).from(socialPosts).where(and(eq(socialPosts.status, "draft"), (scope ? inArray(socialPosts.clientId, scope) : undefined))).groupBy(socialPosts.clientId),
     db.select({ clientId: gbpReviews.clientId, n: count() }).from(gbpReviews).where(and(isNotNull(gbpReviews.draft), isNull(gbpReviews.reply), (scope ? inArray(gbpReviews.clientId, scope) : undefined))).groupBy(gbpReviews.clientId).catch(() => [] as Row[]),
+    db.select({ clientId: creatorCollabs.clientId, n: count() }).from(creatorMessages).innerJoin(creatorCollabs, eq(creatorMessages.collabId, creatorCollabs.id)).where(and(inArray(creatorMessages.status, OPEN_MESSAGES), (scope ? inArray(creatorCollabs.clientId, scope) : undefined))).groupBy(creatorCollabs.clientId).catch(() => [] as Row[]),
   ]);
   // A list opens on its top ideas, so that is what the badge counts.
   const top = (rows: Row[]) => rows.map((r) => ({ ...r, n: Math.min(Number(r.n), TOP_IDEAS) }));
@@ -37,15 +39,16 @@ export async function inboxCounts(ids: string[] | null) {
     "seo-ideas": add(new Map(), top(seoIdeas)),
     "paid-ideas": add(new Map(), top(paidIdeas)),
     social: add(add(new Map(), top(socialIdeas)), posts),
+    creators: add(new Map(), creatorMsgs),
   };
   const counts = Object.fromEntries(Object.entries(maps).map(([k, m]) => [k, total(m, ids)])) as Record<InboxTab, number>;
   // Approvals badge: only what goes live or gets sent once someone says yes. Ideas are counted on their own.
   const postsOnly = add(new Map(), posts), ideasOnly = add(new Map(), top(socialIdeas));
   const sum = (list: Map<string, number>[]) => { const m = new Map<string, number>(); for (const x of list) for (const [id, n] of x) m.set(id, (m.get(id) ?? 0) + n); return [...m].map(([clientId, n]) => ({ clientId, n })); };
-  const perClient = sum([maps.website, maps["paid-changes"], maps.reports, maps.reviews, postsOnly]);
+  const perClient = sum([maps.website, maps["paid-changes"], maps.reports, maps.reviews, postsOnly, maps.creators]);
   const ideasPerClient = sum([maps["seo-ideas"], maps["paid-ideas"], ideasOnly]);
   const rows = (m: Map<string, number>) => [...m].map(([clientId, n]) => ({ clientId, n }));
   const ideasByChannel = { seo: rows(maps["seo-ideas"]), paid: rows(maps["paid-ideas"]), social: rows(ideasOnly) };
-  const byTab = { website: rows(maps.website), "paid-changes": rows(maps["paid-changes"]), reports: rows(maps.reports), reviews: rows(maps.reviews), social: rows(postsOnly) };
+  const byTab = { website: rows(maps.website), "paid-changes": rows(maps["paid-changes"]), reports: rows(maps.reports), reviews: rows(maps.reviews), social: rows(postsOnly), creators: rows(maps.creators) };
   return { counts, perClient, ideasPerClient, ideasByChannel, byTab, websitePerClient: maps.website, socialPosts: total(postsOnly, ids), socialIdeas: total(ideasOnly, ids) };
 }
