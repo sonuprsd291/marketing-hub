@@ -15,13 +15,14 @@ import {
   type Intent, type IdeaRow,
 } from "@/lib/keyword-research-math";
 import type { KeywordResearch } from "@/lib/db";
+import { sumVolumes } from "@/lib/seo-number-rules";
 import { startResearch, rebuildPlan, adoptCluster, deleteResearch } from "@/app/(app)/seo/keyword-actions/actions";
 
 const dateTime = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, "") || "/";
 const INTENT_TONE: Record<Intent, "green" | "blue" | "indigo" | "amber" | "gray"> = { buy: "green", local: "blue", compare: "indigo", learn: "amber", general: "gray" };
 const PRIORITY = { 1: "Do this month", 2: "Next", 3: "Later" } as const;
-const sum = (rows: IdeaRow[]) => volumeLabel(rows.reduce((s, r) => s + (r.searches ?? 0), 0));
+const sum = (rows: IdeaRow[]) => volumeLabel(sumVolumes(rows));
 
 /**
  * SEO > Check > Keyword research. One goal-led run: seeds from the site's Search Console queries and the business profile,

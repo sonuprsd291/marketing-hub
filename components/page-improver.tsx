@@ -12,6 +12,7 @@ import { clientPage } from "@/lib/ctr-rewriter";
 import { pageEvidence } from "@/lib/refresh-candidates";
 import { savedPageAnalysis } from "@/lib/page-analysis";
 import { rankTable } from "@/lib/rank-tracker";
+import { NOT_SHOWING, TOO_LITTLE, ctrText, positionText } from "@/lib/seo-number-rules";
 import { improvementPlan } from "@/lib/page-improve-rules";
 import { analyseRefreshPage, createRefreshDraft } from "@/app/(app)/channels/actions";
 import { PageHeader, Card, Empty, Flash, Badge } from "./ui";
@@ -56,10 +57,10 @@ export async function PageImprover({ searchParams }: { searchParams: SP }) {
     <Flash sp={sp} />
     <Card className="mb-6">
       <a href={page} target="_blank" rel="noreferrer" className="link break-all font-semibold">{page.replace(/^https?:\/\//, "")}</a>
-      {keyword && <p className="mt-1 text-sm">Keyword: <strong>{keyword}</strong>{rank?.current != null && <> · position {rank.current.toFixed(1)}{rank.best != null && <> · best {rank.best}</>}</>}</p>}
-      {ev ? <p className="mt-1 text-xs text-slate-500">{prettyRange(current)}: {ev.clicks} clicks (was {ev.prevClicks}) · {ev.impressions} impressions · CTR {ev.ctr.toFixed(1)}% · position {ev.position ? ev.position.toFixed(1) : "–"}</p> : <p className="mt-1 text-xs text-amber-700">{evidence.error}</p>}
+      {keyword && <p className="mt-1 text-sm">Keyword: <strong>{keyword}</strong>{rank && (rank.current != null ? <> · position {rank.current.toFixed(1)}{rank.best != null && <> · best {rank.best}</>}</> : <> · {rank.state === "few" ? TOO_LITTLE : NOT_SHOWING}</>)}</p>}
+      {ev ? <p className="mt-1 text-xs text-slate-500">{prettyRange(current)}: {ev.clicks} clicks (was {ev.prevClicks}) · {ev.impressions} impressions · CTR {ctrText(ev.ctr, ev.impressions)} · position {positionText(ev.position, ev.impressions)}</p> : <p className="mt-1 text-xs text-amber-700">{evidence.error}</p>}
     </Card>
-    {ev && ev.queries.length > 0 && <Card title={`Searches this page shows for · ${ev.queries.length}`} className="mb-6"><ul className="space-y-0.5 text-sm">{ev.queries.map((q) => <li key={q.query}>{q.query} · position {q.position.toFixed(1)} · {q.impressions} impressions · {q.clicks} clicks</li>)}</ul></Card>}
+    {ev && ev.queries.length > 0 && <Card title={`Searches this page shows for · ${ev.queries.length}`} className="mb-6"><ul className="space-y-0.5 text-sm">{ev.queries.map((q) => <li key={q.query}>{q.query} · position {positionText(q.position, q.impressions)} · {q.impressions} impressions · {q.clicks} clicks</li>)}</ul></Card>}
     <PageWorkbench c={c} page={page} here={here} evidence={ev ? { clicks: ev.clicks, impressions: ev.impressions, position: ev.position } : null} />
     {steps.length > 0 && <Card title="What to do" className="mb-6" padded={false}>
       <ol className="divide-y divide-slate-100">{steps.map((s, n) => <li key={s.id} className="flex flex-wrap items-start justify-between gap-3 p-5">

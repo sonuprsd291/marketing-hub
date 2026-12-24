@@ -1,15 +1,14 @@
 import { SEO_PAGE } from "@/lib/seo-pages";
 import Link from "@/components/client-link";
 import { ArrowRight } from "lucide-react";
-import { and, count, gte, inArray, ne } from "drizzle-orm";
-import { db, seoChanges, seoIssues, type Client } from "@/lib/db";
+import { and, count, desc, eq, gte, inArray, ne } from "drizzle-orm";
+import { db, alerts, metricsDaily, seoChanges, seoIssues, type Client } from "@/lib/db";
 import { changeResults } from "@/lib/onpage/scores";
 import { inboxCounts } from "@/lib/inbox";
 import { seoQueue } from "@/lib/seo-queue";
 import { KIND_LABEL, gainText } from "@/lib/seo-queue-rules";
-import { totalsByClient, addTotals, emptyTotals, derived } from "@/lib/metrics";
-import type { Range } from "@/lib/dates";
-import { prettyRange } from "@/lib/dates";
+import { prettyDate } from "@/lib/dates";
+import { MIN_IMPRESSIONS, TOO_LITTLE, TRAFFIC_ALERTS, addWindows, windowOf } from "@/lib/seo-number-rules";
 import { num } from "@/lib/format";
 import { SEO_STAGES, stageTools, toolHref, seoNextStep, type SeoStageKey } from "@/lib/seo-workflow";
 import { ThisWeek } from "@/components/this-week";
@@ -22,21 +21,21 @@ const TONE_LABEL: Record<Tone, string> = { next: "Do this next", attention: "Nee
 /** The numbers at a glance. Not steps: the SEO steps are the four phases in components/seo-sop.tsx. */
 const CARD_TITLE: Record<SeoStageKey, string> = { check: "Clicks from Google", work: "To-do list", approve: "Waiting for approval", results: "Results" };
 
-export async function SeoHome({ clients, range, previous }: { clients: Client[]; range: Range; previous: Range }) {
+export async function SeoHome({ clients }: { clients: Client[] }) {
   const ids = clients.map((c) => c.id);
   if (!ids.length) return null;
   const one = clients.length === 1 ? clients[0] : null;
   const connected = clients.filter((c) => c.gscSiteUrl).map((c) => c.id);
-  const [everScanned, changes, inbox, queue, cur, prev] = await Promise.all([
+  const [everScanned, changes, inbox, queue, days] = await Promise.all([
     db.select({ n: count() }).from(seoIssues).where(inArray(seoIssues.clientId, ids)).then((r) => Number(r[0]?.n ?? 0) > 0),
     db.select().from(seoChanges).where(and(inArray(seoChanges.clientId, ids), ne(seoChanges.status, "rejected"), gte(seoChanges.createdAt, daysAgo(90)))),
     inboxCounts(ids),
     seoQueue(clients),
-    connected.length ? totalsByClient("gsc", range, connected) : null,
-    connected.length ? totalsByClient("gsc", previous, connected) : null,
+    connected.length ? db.select({ clientId: metricsDaily.clientId, date: metricsDaily.date, clicks: metricsDaily.clicks, impressions: metricsDaily.impressions, positionSum: metricsDaily.positionSum }).from(metricsDaily).where(and(eq(metricsDaily.source, "gsc"), inArray(metricsDaily.clientId, connected), gte(metricsDaily.date, daysAgo(70).toISOString().slice(0, 10)))) : [],
   ]);
-  const t = cur ? [...cur.values()].reduce(addTotals, emptyTotals()) : null;
-  const p = prev ? [...prev.values()].reduce(addTotals, emptyTotals()) : null;
+  // The last 7 days next to the last 30, both ending on each site's newest day with data, so a fresh drop shows.
+  const windows = connected.map((id) => { const mine = days.filter((d) => d.clientId === id), end = mine.reduce((a, d) => (d.date > a ? d.date : a), ""); return { week: end ? windowOf(mine, end, 7) : null, month: end ? windowOf(mine, end, 30) : null }; });
+  const week = addWindows(windows.map((w) => w.week)), month = addWindows(windows.map((w) => w.month));
   const verified = changes.filter((c) => c.status === "verified").length;
   const results = changeResults(changes);
   const toApprove = inbox.counts.website;
@@ -51,11 +50,12 @@ export async function SeoHome({ clients, range, previous }: { clients: Client[];
   } : null;
   const setupHref = one ? `/clients/${one.id}/edit#channels` : "/clients";
   const next = seoNextStep({ searchConsole: connected.length > 0, scanned: everScanned, toApprove, top }, setupHref);
-  const change = t && p && p.clicks ? Math.round(((t.clicks - p.clicks) / p.clicks) * 100) : null;
 
-  const card: Record<SeoStageKey, { value: string; caption: string; tone: Tone }> = {
-    check: t ? { value: num(t.clicks), caption: `clicks from Google · ${prettyRange(range)}${change !== null ? ` (${change >= 0 ? "+" : ""}${change}%)` : ""} · avg position ${derived(t).position.toFixed(1)}`, tone: change !== null && change < -10 ? "attention" : "ok" }
-      : { value: "—", caption: "Search Console isn't connected yet", tone: "attention" },
+  const card: Record<SeoStageKey, { value: React.ReactNode; caption: string; tone: Tone }> = {
+    check: !connected.length ? { value: "Not connected", caption: "Search Console isn't connected yet, so clicks are unknown.", tone: "attention" }
+      : !days.length ? { value: "Collecting", caption: "Search Console is connected. The first numbers arrive with the next daily sync.", tone: "idle" }
+      : { value: <span className="seo-two">{([["Last 7 days", week], ["Last 30 days", month]] as const).map(([label, w]) => <span key={label}><small>{label}</small>{w ? <b>{num(w.clicks)}{w.change !== null && <i className={w.change < 0 ? "trend-bad" : "trend-good"}>{w.change > 0 ? "+" : ""}{w.change}%</i>}</b> : <b className="is-few">{TOO_LITTLE}</b>}</span>)}</span>,
+        caption: `Clicks, each against the same number of days before${(week ?? month) ? ` · data to ${prettyDate((week ?? month)!.end)}` : ""}${week?.change === null || month?.change === null ? ` · no % when there were under ${MIN_IMPRESSIONS} clicks or missing days before` : ""}`, tone: week?.change != null && week.change < -10 ? "attention" : "ok" },
     work: !everScanned && !items.length ? { value: "—", caption: "Scan the website to fill your to-do list", tone: "attention" }
       : { value: String(items.length), caption: `things to do · ${high} high priority${queue.onTheWay ? ` · ${queue.onTheWay} already on the way` : ""}`, tone: high ? "attention" : items.length ? "idle" : "ok" },
     approve: { value: String(toApprove), caption: toApprove === 1 ? "website change waiting for you" : "website changes waiting for you", tone: toApprove ? "attention" : "ok" },
@@ -129,4 +129,15 @@ export async function SeoHome({ clients, range, previous }: { clients: Client[];
       {one && <ThisWeek clientId={one.id} />}
     </div>
   );
+}
+
+/** Open alerts about search traffic, first on the page: a drop must not hide under the steps. */
+export async function TrafficAlerts({ clients }: { clients: Client[] }) {
+  if (!clients.length) return null;
+  const open = await db.select().from(alerts).where(and(inArray(alerts.clientId, clients.map((c) => c.id)), eq(alerts.resolved, false), inArray(alerts.type, [...TRAFFIC_ALERTS]))).orderBy(desc(eq(alerts.severity, "critical")), desc(alerts.day)).limit(6);
+  if (!open.length) return null;
+  const name = new Map(clients.map((c) => [c.id, c.name]));
+  return <section className="seo-alerts" role="alert" aria-label="Open traffic alerts">
+    {open.map((a) => <p key={a.id} className={a.severity === "critical" ? "is-critical" : undefined}><span>{clients.length > 1 && <strong>{name.get(a.clientId)}: </strong>}{a.message}</span><small>since {prettyDate(a.day)}</small><Link href={`/dashboard?${new URLSearchParams({ tab: "alerts", client: a.clientId })}`} className="link">Open alert</Link></p>)}
+  </section>;
 }

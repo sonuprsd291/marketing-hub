@@ -4,6 +4,7 @@
  */
 import { isLowCtr } from "./ctr-benchmark";
 import { parseVolumes, parseDfsVolumes, type PlannerMetrics, type DfsVolumeResult, type Volume } from "./keyword-data-math";
+import { sumVolumes } from "./seo-number-rules";
 import { normKeyword, parseKeywords } from "./rank-math";
 
 export const MAX_SEEDS = 10;
@@ -268,7 +269,7 @@ export function cleanAiSeeds(raw: unknown): AiSeeds {
  */
 export function cleanStrategy(raw: unknown, ideas: Idea[], site: string | null, profileMissing: string[] = [], now = new Date(), gsc: Map<string, GscInfo> = new Map()): KeywordStrategy {
   const r = (raw ?? {}) as Record<string, unknown>;
-  const vol = new Map(ideas.map((i) => [i.keyword, i.searches ?? 0]));
+  const vol = new Map(ideas.map((i) => [i.keyword, i]));
   const money = new Map(ideas.map((i) => [i.keyword, isCommercial({ ...i, intent: keywordIntent(i.keyword) })]));
   const used = new Set<string>();
   const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
@@ -292,7 +293,7 @@ export function cleanStrategy(raw: unknown, ideas: Idea[], site: string | null, 
     // "Do this month" is for commercial pages only; anything else waits at least one round.
     const asked = ([1, 2, 3] as const).find((p) => p === Number(o.priority)) ?? 2;
     const priority = !commercial && asked === 1 ? 2 : asked;
-    return [{ name, intent, commercial, mappedBy, split: mapped.split, pageType, action: page ? "improve" : "new", page, priority, why: str(o.why, 400), keywords, searches: keywords.reduce((s, k) => s + (vol.get(k) ?? 0), 0) }];
+    return [{ name, intent, commercial, mappedBy, split: mapped.split, pageType, action: page ? "improve" : "new", page, priority, why: str(o.why, 400), keywords, searches: sumVolumes(keywords.map((k) => vol.get(k)!)) }];
   }).sort((a, b) => a.priority - b.priority || Number(b.commercial) - Number(a.commercial) || b.searches - a.searches).slice(0, 20);
   const skipped = (Array.isArray(r.skipped) ? r.skipped : []).flatMap((s) => {
     const o = (s ?? {}) as Record<string, unknown>, keyword = normKeyword(str(o.keyword, 120));
@@ -390,13 +391,14 @@ export const searchesOrEstimate = (searches: number | null, g: GscInfo | null | 
 
 export type PageGroup = { page: string; keywords: string[]; clicks: number; impressions: number; commercial: number; split: number; searches: number };
 /** Page map: which page Google shows for which keywords (from Search Console), busiest pages first. */
-export function pageMap(rows: Pick<IdeaRow, "keyword" | "page" | "gsc" | "commercial" | "gscStatus" | "searches">[]): PageGroup[] {
-  const by = new Map<string, PageGroup>();
+export function pageMap(rows: Pick<IdeaRow, "keyword" | "page" | "gsc" | "commercial" | "gscStatus" | "searches" | "trend">[]): PageGroup[] {
+  const by = new Map<string, PageGroup>(), figures = new Map<string, { searches: number | null; trend: number[] }[]>();
   for (const r of rows) {
     if (!r.page || !r.gsc) continue;
     const g = by.get(r.page) ?? { page: r.page, keywords: [], clicks: 0, impressions: 0, commercial: 0, split: 0, searches: 0 };
     const mine = r.gsc.pages.find((p) => p.page === r.page);
-    g.keywords.push(r.keyword); g.clicks += mine?.clicks ?? 0; g.impressions += mine?.impressions ?? 0; g.searches += r.searches ?? 0;
+    g.keywords.push(r.keyword); g.clicks += mine?.clicks ?? 0; g.impressions += mine?.impressions ?? 0;
+    figures.set(r.page, [...(figures.get(r.page) ?? []), r]); g.searches = sumVolumes(figures.get(r.page)!);
     if (r.commercial) g.commercial++;
     if (r.gscStatus === "split") g.split++;
     by.set(r.page, g);

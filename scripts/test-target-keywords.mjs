@@ -75,7 +75,7 @@ test("internal links: target pages get links first, even near the top or with fe
 
 test("report rows: weighted position per period, main first", async () => {
   const { periodPosition, targetReportRows } = await import("../lib/target-keywords-math.ts");
-  const pts = [{ date: "2026-11-02", position: 10, impressions: 30 }, { date: "2026-11-03", position: 4, impressions: 10 }, { date: "2026-12-02", position: 3, impressions: 0 }, { date: "2026-12-03", position: 5, impressions: 0 }];
+  const pts = [{ date: "2026-11-02", position: 10, impressions: 30 }, { date: "2026-11-03", position: 4, impressions: 10 }, { date: "2026-12-02", position: 3, impressions: 20 }, { date: "2026-12-03", position: 5, impressions: 20 }];
   assert.equal(periodPosition(pts, "2026-11-01", "2026-11-30"), 8.5);
   assert.equal(periodPosition(pts, "2026-12-01", "2026-12-31"), 4);
   assert.equal(periodPosition(pts, "2026-10-01", "2026-10-31"), null);

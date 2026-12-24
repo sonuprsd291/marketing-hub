@@ -4,6 +4,7 @@
  * client's own services, areas, name and pages; the lists here are plain English buying and question words only.
  * Pure (no server imports) so scripts/test-seo-map-rules.mjs can import it.
  */
+import { sumVolumes } from "./seo-number-rules";
 import { DEALER, PLACES, normKw, singular } from "./seo-sop-keywords";
 
 export type SearchKind = "brand" | "buy" | "list" | "question" | "partner";
@@ -118,7 +119,7 @@ export function makeReader(ctx: GroupContext) {
   return { read, topic: (t: string) => topic(strip(t)), areaOf, only, served };
 }
 
-export type GroupRow = { keyword: string; searches: number | null; volumeKnown?: boolean; impressions: number; intent?: string | null; serviceId?: string | null };
+export type GroupRow = { keyword: string; searches: number | null; volumeKnown?: boolean; volumeKey?: string | null; impressions: number; intent?: string | null; serviceId?: string | null };
 export const size = (k: { searches: number | null; impressions: number }) => (k.searches ?? 0) * 1000 + k.impressions;
 export type SearchGroup<T extends GroupRow> = { key: string; reading: Reading; rows: T[]; searches: number; impressions: number };
 /** Groups of searches one page answers, biggest first. The same input always gives the same groups in the same order. */
@@ -126,10 +127,10 @@ export function groupSearches<T extends GroupRow>(rows: T[], reader: Reader): Se
   const m = new Map<string, SearchGroup<T>>();
   for (const r of rows) {
     const reading = reader.read(r.keyword, r), g = m.get(reading.key) ?? { key: reading.key, reading, rows: [], searches: 0, impressions: 0 };
-    g.rows.push(r); g.searches += r.searches ?? 0; g.impressions += r.impressions; if (!g.reading.serviceId && reading.serviceId) g.reading = { ...g.reading, serviceId: reading.serviceId };
+    g.rows.push(r); g.impressions += r.impressions; if (!g.reading.serviceId && reading.serviceId) g.reading = { ...g.reading, serviceId: reading.serviceId };
     m.set(reading.key, g);
   }
-  for (const g of m.values()) g.rows.sort((a, b) => size(b) - size(a) || a.keyword.length - b.keyword.length || (a.keyword < b.keyword ? -1 : 1));
+  for (const g of m.values()) { g.searches = sumVolumes(g.rows); g.rows.sort((a, b) => size(b) - size(a) || a.keyword.length - b.keyword.length || (a.keyword < b.keyword ? -1 : 1)); }
   return [...m.values()].sort((a, b) => b.searches - a.searches || b.impressions - a.impressions || (a.key < b.key ? -1 : 1));
 }
 

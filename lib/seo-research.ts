@@ -24,7 +24,7 @@ const toKw = (r: Row): Kw => {
   const auto = autoExcluded(r), decided = !auto && r.verdict !== "pending", locks = r.locked as Lock[];
   return { k: r.keyword, v: auto ? "pending" : r.verdict as Verdict, r: auto ? null : r.excludeReason as ExcludeReason | null, p: r.priority as Priority | null, i: r.intent as SopIntent, s: r.serviceId, a: r.area, g: r.groupKey, x: r.serpShows as SerpShows | null, l: decided && !locks.includes("verdict") ? [...locks, "verdict"] : locks, by: r.editedBy, at: r.editedAt ? new Date(r.editedAt).toISOString() : null, ok: r.allowed, pg: r.pageId, ro: r.role };
 };
-const factsOf = (r: Row, live: Awaited<ReturnType<typeof liveEvidence>>): Facts => { const l = live.get(r.keyword); return { n: r.volumeKnown ? r.searches ?? 0 : r.searches, known: r.volumeKnown, im: r.impressions, pos: r.position, src: r.sources, ai: r.aiCheck, live: l?.shows && l.showsDate ? { shows: l.shows, date: day(l.showsDate) } : null, one: pageOne(r, l) }; };
+const factsOf = (r: Row, live: Awaited<ReturnType<typeof liveEvidence>>): Facts => { const l = live.get(r.keyword); return { n: r.volumeKnown ? r.searches ?? 0 : r.searches, vk: r.volumeKey, known: r.volumeKnown, im: r.impressions, pos: r.position, src: r.sources, ai: r.aiCheck, live: l?.shows && l.showsDate ? { shows: l.shows, date: day(l.showsDate) } : null, one: pageOne(r, l) }; };
 
 async function read(tx: Tx | typeof db, id: string) {
   const [c] = await tx.select().from(clients).where(eq(clients.id, id));

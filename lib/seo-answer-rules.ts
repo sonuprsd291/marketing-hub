@@ -28,7 +28,7 @@ const ASKS: Ask[] = [
 ];
 const FILLER = new Set("a an the of for in on at to and or with from by as is are was be been do does did can could will would should may i we you they he she it its this that these those my our your their me us them what which who whom whose where when why how there here any some all have has get got give offer offers provide available various much many more own one please used use using into about also else if so not no without".split(" "));
 const terms = (s: string) => s.split(" ").map((w) => w.replace(/^'+|'+$|'s$|\.$/g, "")).filter((w) => w && w !== "." && !FILLER.has(w));
-/** Singular or plural, and close endings: "cartons" and "carton", "recycling" and "recyclable". */
+/** Singular or plural, and close endings: "tools" and "tool", "recycling" and "recyclable". */
 const stem = (w: string) => w.length <= 4 ? w.replace(/s$/, "") : w.replace(/(ability|able|ing|ies|es|ed|s|e|y)$/, "") || w;
 const has = (hay: string, w: string) => (/^\d/.test(w) ? hay.includes(` ${w} `) : hay.includes(` ${stem(w)}`));
 

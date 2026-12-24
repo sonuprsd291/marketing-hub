@@ -56,7 +56,7 @@ export const users = pgTable("users", {
 export const clients = pgTable("clients", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
-  /** The client this business belongs to, when one client has several businesses (e.g. "Gable Top Pak" owns three brands). Null = the business is its own client. */
+  /** The client this business belongs to, when one client has several businesses (e.g. one company owns three brands). Null = the business is its own client. */
   clientGroup: text("client_group"),
   website: text("website"),
   /** Platform the client's website runs on; null = not set. */
@@ -218,9 +218,28 @@ export const gscFactDays = pgTable(
     /** Google stopped at its per-day row limit, so the long tail of that day is missing. */
     capped: boolean("capped").notNull().default(false),
     appearance: boolean("appearance").notNull().default(false),
+    /** Google's own total per page is stored for this day (gsc_page_days). */
+    pageTotals: boolean("page_totals").notNull().default(false),
     loadedAt: timestamp("loaded_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.clientId, t.date] })],
+);
+
+/**
+ * Google's own total per page per day, including the searches it hides for privacy. Adding up a page's searches in
+ * gsc_facts misses those, so every page total comes from here.
+ */
+export const gscPageDays = pgTable(
+  "gsc_page_days",
+  {
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    page: text("page").notNull(),
+    clicks: integer("clicks").notNull().default(0),
+    impressions: integer("impressions").notNull().default(0),
+    positionSum: doublePrecision("position_sum").notNull().default(0),
+  },
+  (t) => [index("gsc_page_days_client_date").on(t.clientId, t.date), index("gsc_page_days_client_page").on(t.clientId, t.page)],
 );
 
 /** Rich results and other search appearances (review stars, FAQ, video…) per day and page. */
@@ -1348,6 +1367,8 @@ export const seoKeywords = pgTable("seo_keywords", {
   searches: integer("searches"),
   /** A volume lookup ran (searches null = Google had no figure). */
   volumeKnown: boolean("volume_known").notNull().default(false),
+  /** Same number and same twelve months as another keyword = the same key (lib/volume-key.ts): Google gives close variants one shared figure, so a group counts it once. */
+  volumeKey: text("volume_key"),
   impressions: integer("impressions").notNull().default(0),
   clicks: integer("clicks").notNull().default(0),
   position: doublePrecision("position"),

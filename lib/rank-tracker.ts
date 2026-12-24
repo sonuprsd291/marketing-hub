@@ -7,9 +7,11 @@ import { daysAgo, today } from "./dates";
 import { trackedNow } from "./tracked-keywords";
 import { liveHistory } from "./keyword-data";
 import { liveDrop } from "./keyword-data-math";
-import { dailyRanks, keywordRegexes, normKeyword, summarise, isBigDrop, bucketOf, type RankPoint, type RankSummary, type GroupedKeyword } from "./rank-math";
+import { dailyRanks, keywordRegexes, normKeyword, summarise, isBigDrop, bucketOf, type RankSummary, type GroupedKeyword } from "./rank-math";
 import { ownPages, serpCompetitors, RANK_WINDOW_DAYS, type OwnPage, type Competitor } from "./rank-insight-math";
 import { countryName } from "./gsc-store-math";
+import { NOT_SHOWING } from "./seo-number-rules";
+import { rankBasis, rankPoints, type RankBasis } from "./rank-points";
 
 export const MAX_KEYWORDS = 500;
 
@@ -77,16 +79,15 @@ export const removeKeywords = async (clientId: string, ids: string[]) => ids.len
 
 export type TrackedKeyword = { id: string; keyword: string; group: string | null; main: boolean; target: string | null; createdAt: Date } & RankSummary;
 
-/** Every tracked keyword (excluded ones are paused and left out) with its current position, change and 90-day history. */
-export async function rankTable(clientId: string): Promise<TrackedKeyword[]> {
+/**
+ * Every tracked keyword (excluded ones are paused and left out) with its current position, change and 90-day history.
+ * Positions are the main ones: the client's main market, the site's best page (see rankBasis).
+ */
+export async function rankTable(clientId: string, given?: RankBasis): Promise<TrackedKeyword[]> {
   const kws = await db.select().from(rankKeywords).where(and(eq(rankKeywords.clientId, clientId), trackedNow)).orderBy(asc(rankKeywords.keyword));
   if (!kws.length) return [];
-  const hist = await db.select().from(rankHistory).where(and(inArray(rankHistory.keywordId, kws.map((k) => k.id)), gte(rankHistory.date, daysAgo(95)))).orderBy(asc(rankHistory.date));
-  const by = new Map<string, RankPoint[]>();
-  for (const h of hist) { const list = by.get(h.keywordId) ?? []; list.push({ date: String(h.date), position: h.position, clicks: h.clicks, impressions: h.impressions, page: h.page, mobile: h.mobilePosition, desktop: h.desktopPosition }); by.set(h.keywordId, list); }
-  // Search Console is about 2 days behind, so "this week" ends at its latest final day.
-  const end = daysAgo(2);
-  return kws.map((k) => ({ id: k.id, keyword: k.keyword, group: k.groupName, main: k.main, target: k.targetUrl, createdAt: k.createdAt, ...summarise(by.get(k.id) ?? [], end) }));
+  const basis = given ?? await rankBasis(clientId), by = await rankPoints(clientId, kws, daysAgo(95), basis);
+  return kws.map((k) => ({ id: k.id, keyword: k.keyword, group: k.groupName, main: k.main, target: k.targetUrl, createdAt: k.createdAt, ...summarise(by.get(k.id) ?? [], basis.end) }));
 }
 
 /** Keywords worth tracking that aren't tracked yet: page 2 (easy wins) first, then high-impression page-1 terms. */
@@ -103,15 +104,15 @@ export async function suggestKeywords(clientId: string, limit = 15) {
 export async function dailyRankCheck(c: Client) {
   const msg = await syncRanks(c);
   if (msg === null) return null;
-  const table = await rankTable(c.id);
+  const basis = await rankBasis(c.id), table = await rankTable(c.id, basis);
   // Live checks (when on) are the more exact source: a keyword with a clear live drop is reported from those.
   const live = c.serpTracking ? await liveHistory(table.map((k) => k.id), daysAgo(21)) : new Map();
   const liveDrops = table.flatMap((k) => { const h = live.get(k.id); const d = h ? liveDrop(h, h.at(-1)!.depth) : null; return d ? [{ keyword: k.keyword, ...d, live: true }] : []; });
   const seen = new Set(liveDrops.map((d) => d.keyword));
   const drops = [...liveDrops, ...table.filter((k) => !seen.has(k.keyword) && !live.has(k.id) && isBigDrop(k)).map((k) => ({ keyword: k.keyword, previous: k.previous!, current: k.current, live: false }))];
   if (drops.length) {
-    const list = drops.slice(0, 5).map((d) => `“${d.keyword}” ${d.previous} → ${d.current ?? "not showing"}${d.live ? " (live)" : ""}`).join(", ");
-    await db.insert(alerts).values({ clientId: c.id, type: "rank_drop", severity: drops.some((d) => bucketOf(d.previous) === "top3" || bucketOf(d.previous) === "top10") ? "warning" : "info", message: `Google rankings dropped for ${drops.length} tracked keyword${drops.length === 1 ? "" : "s"}: ${list}${drops.length > 5 ? "…" : ""}`, day: today() }).onConflictDoNothing();
+    const list = drops.slice(0, 5).map((d) => `“${d.keyword}” ${d.previous} → ${d.current ?? (d.live ? "not found" : NOT_SHOWING.toLowerCase())}${d.live ? " (live)" : ""}`).join(", ");
+    await db.insert(alerts).values({ clientId: c.id, type: "rank_drop", severity: drops.some((d) => bucketOf(d.previous) === "top3" || bucketOf(d.previous) === "top10") ? "warning" : "info", message: `Google rankings dropped for ${drops.length} tracked keyword${drops.length === 1 ? "" : "s"}${basis.market ? ` in ${basis.label}` : ""}: ${list}${drops.length > 5 ? "…" : ""}`, day: today() }).onConflictDoNothing();
   }
   return msg;
 }

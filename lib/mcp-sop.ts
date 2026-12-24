@@ -19,6 +19,7 @@ import { asHidden } from "./seo-sop";
 import { frozenPages, logOutsideChange } from "./seo-safe";
 import { spamState, SPAM_SAYS } from "./spam-rules";
 import { RULED_LABEL, statusCounts, summarise } from "./seo-research-rules";
+import { sumVolumes } from "./seo-number-rules";
 import { pageKeyOf } from "./seo-safe-rules";
 
 /*
@@ -51,7 +52,7 @@ export async function keywordReview(c: Client, a: { pending?: boolean; limit?: n
     } : {}),
     review: cut(w.pages).map((p) => {
       const ks = w.keywords.filter((k) => k.pageId === p.id);
-      return { id: p.id, pillar: p.pillar, page: pageLabel(p), primary: p.primaryKeyword, intent: p.intent, supporting: ks.filter((k) => k.keyword !== p.primaryKeyword).map((k) => k.keyword), volume: ks.reduce((s, k) => s + (k.searches ?? 0), 0), action: p.action, note: p.note, status: p.status, ...(p.url && frozen.has(pageKeyOf(p.url)) ? { frozenUntil: frozen.get(pageKeyOf(p.url))!.freezeUntil } : {}) };
+      return { id: p.id, pillar: p.pillar, page: pageLabel(p), primary: p.primaryKeyword, intent: p.intent, supporting: ks.filter((k) => k.keyword !== p.primaryKeyword).map((k) => k.keyword), volume: sumVolumes(ks), action: p.action, note: p.note, status: p.status, ...(p.url && frozen.has(pageKeyOf(p.url)) ? { frozenUntil: frozen.get(pageKeyOf(p.url))!.freezeUntil } : {}) };
     }),
     rules: ["Leave pages with frozenUntil alone until that date: they changed recently and their result can't be read yet.", "Never redirect a page that has clicks or a top-20 ranking: keep it and link it to the main page."],
   };

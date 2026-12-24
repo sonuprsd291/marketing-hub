@@ -3,6 +3,7 @@
  * Pure: no server imports, so scripts/test-seo-insights.mjs can import it.
  */
 import { expectedCtr } from "./opportunity-rules";
+import { MIN_IMPRESSIONS, enoughData } from "./seo-number-rules";
 import { redirectRisk } from "./seo-safe-rules";
 
 /** One Search Console row for a single dimension (query, page, device or country). */
@@ -26,8 +27,11 @@ export type BandKey = (typeof POSITION_BANDS)[number]["key"];
 export const bandOf = (position: number): BandKey => POSITION_BANDS.find((b) => position <= b.max)!.key;
 export type Band = { key: BandKey; label: string; keywords: number; prevKeywords: number; clicks: number; impressions: number };
 
-/** How many keywords rank in each position band now and in the previous period (Ahrefs "Organic positions"). */
-export function positionDistribution(cur: DimRow[], prev: DimRow[], minImpressions = 1): Band[] {
+/** Keywords that showed, but too rarely for a position. */
+export const tooFew = (rows: DimRow[]) => { const few = rows.filter((r) => r.impressions > 0 && !enoughData(r.impressions)); return { keywords: few.length, clicks: few.reduce((a, r) => a + r.clicks, 0) }; };
+
+/** How many keywords rank in each position band now and in the previous period (Ahrefs "Organic positions"). Too few impressions = in no band. */
+export function positionDistribution(cur: DimRow[], prev: DimRow[], minImpressions = MIN_IMPRESSIONS): Band[] {
   const count = (rows: DimRow[]) => {
     const m = new Map<BandKey, { n: number; clicks: number; impressions: number }>();
     for (const r of rows) {
@@ -56,9 +60,9 @@ export function keywordMovers(cur: DimRow[], prev: DimRow[], o: { minImpressions
   let enteredTop10 = 0, leftTop10 = 0;
   for (const r of cur) {
     const p = before.get(r.key);
-    const m: Mover = { query: r.key, position: r1(r.position), prevPosition: p ? r1(p.position) : null, change: p ? r1(p.position - r.position) : null, clicks: r.clicks, prevClicks: p?.clicks ?? 0, impressions: r.impressions, prevImpressions: p?.impressions ?? 0 };
+    const m: Mover = { query: r.key, position: r1(r.position), prevPosition: p && p.impressions >= minImpressions ? r1(p.position) : null, change: p ? r1(p.position - r.position) : null, clicks: r.clicks, prevClicks: p?.clicks ?? 0, impressions: r.impressions, prevImpressions: p?.impressions ?? 0 };
     if (r.impressions >= minImpressions && (!p || p.impressions < Math.max(2, minImpressions / 5))) gained.push(m);
-    if (!p || Math.max(r.impressions, p.impressions) < minImpressions) continue;
+    if (!p || Math.min(r.impressions, p.impressions) < minImpressions) continue; // a move needs enough data on both sides
     if (m.change! >= minChange) improved.push(m);
     else if (m.change! <= -minChange) declined.push(m);
     if (r.position <= 10 && p.position > 10) enteredTop10++;
@@ -68,7 +72,7 @@ export function keywordMovers(cur: DimRow[], prev: DimRow[], o: { minImpressions
     if (p.impressions < minImpressions) continue;
     const r = now.get(p.key);
     if (r && r.impressions >= Math.max(2, minImpressions / 5)) continue;
-    lost.push({ query: p.key, position: r ? r1(r.position) : null, prevPosition: r1(p.position), change: null, clicks: r?.clicks ?? 0, prevClicks: p.clicks, impressions: r?.impressions ?? 0, prevImpressions: p.impressions });
+    lost.push({ query: p.key, position: null, prevPosition: r1(p.position), change: null, clicks: r?.clicks ?? 0, prevClicks: p.clicks, impressions: r?.impressions ?? 0, prevImpressions: p.impressions });
     if (p.position <= 10) leftTop10++;
   }
   // Biggest traffic effect first: a move on a big keyword matters more than a jump on a tiny one.
@@ -85,8 +89,8 @@ const nameWords = (name: string) => name.toLowerCase().split(/[^a-z0-9ऀ-ॿ]+/
 
 /**
  * What marks a search as being for this brand: the full name (legal words such as "Pvt Ltd" dropped) and the domain name,
- * matched however they are spaced ("gabletop pak" = "Gable Top Pak"), plus words the team adds. Single words of a
- * multi-word name never count on their own: "Gable Top Pak" must not turn "gable top packaging" into a brand search.
+ * matched however they are spaced ("acmetools pro" = "Acme Tools Pro"), plus words the team adds. Single words of a
+ * multi-word name never count on their own: "Acme Tools Pro" must not turn "tools near me" into a brand search.
  */
 export function brandTerms(name: string, website?: string | null, extra: string[] = [], notBrand: string[] = []): string[] {
   const out = new Set<string>();
@@ -191,13 +195,13 @@ export function topPages(pages: DimRow[], prevPages: DimRow[], pq: PageQueryRow[
   const kw = new Map<string, { keywords: number; top10: number; best: PageQueryRow | null }>();
   for (const r of pq) {
     const x = kw.get(r.page) ?? { keywords: 0, top10: 0, best: null };
-    x.keywords++; if (r.position <= 10) x.top10++;
+    x.keywords++; if (enoughData(r.impressions) && r.position <= 10) x.top10++;
     if (!x.best || r.clicks > x.best.clicks || (r.clicks === x.best.clicks && r.impressions > x.best.impressions)) x.best = r;
     kw.set(r.page, x);
   }
   return [...pages].sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions).slice(0, limit).map((p) => {
     const k = kw.get(p.key);
-    return { page: p.key, clicks: p.clicks, prevClicks: before.get(p.key) ?? 0, impressions: p.impressions, position: r1(p.position), keywords: k?.keywords ?? 0, top10: k?.top10 ?? 0, topKeyword: k?.best?.query ?? null, topKeywordPosition: k?.best ? r1(k.best.position) : null };
+    return { page: p.key, clicks: p.clicks, prevClicks: before.get(p.key) ?? 0, impressions: p.impressions, position: r1(p.position), keywords: k?.keywords ?? 0, top10: k?.top10 ?? 0, topKeyword: k?.best?.query ?? null, topKeywordPosition: k?.best && enoughData(k.best.impressions) ? r1(k.best.position) : null };
   });
 }
 
@@ -292,8 +296,7 @@ export function breakdown(cur: DimRow[], prev: DimRow[], limit = 10): Breakdown[
   return [...cur].sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions).slice(0, limit)
     .map((r) => ({ key: r.key, clicks: r.clicks, prevClicks: before.get(r.key) ?? 0, impressions: r.impressions, ctr: r2(ratio(r.clicks, r.impressions) * 100), position: r1(r.position), share: r2(ratio(r.clicks, total)) }));
 }
-const COUNTRIES: Record<string, string> = { ind: "India", usa: "United States", gbr: "United Kingdom", are: "UAE", aus: "Australia", can: "Canada", sgp: "Singapore", sau: "Saudi Arabia", npl: "Nepal", bgd: "Bangladesh", pak: "Pakistan", lka: "Sri Lanka", deu: "Germany", fra: "France", nld: "Netherlands", qat: "Qatar", kwt: "Kuwait", omn: "Oman", mys: "Malaysia", phl: "Philippines", idn: "Indonesia", zaf: "South Africa", nga: "Nigeria", ken: "Kenya", nzl: "New Zealand", irl: "Ireland", ita: "Italy", esp: "Spain", jpn: "Japan", chn: "China", hkg: "Hong Kong", bhr: "Bahrain" };
-export const countryName = (code: string) => COUNTRIES[code.toLowerCase()] ?? code.toUpperCase();
+export { countryName } from "./countries";
 export const deviceName = (d: string) => ({ DESKTOP: "Desktop", MOBILE: "Mobile", TABLET: "Tablet" } as Record<string, string>)[d.toUpperCase()] ?? d;
 
 // ─── Live Google results: competitors and share of voice ─

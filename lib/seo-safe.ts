@@ -5,8 +5,9 @@ import "server-only";
  * Hub; nothing here changes a website.
  */
 import { and, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
-import { db, gscFacts, gscFactDays, indexStatus, seoPages, seoReleases, type Client, type SeoChange, type SeoRelease } from "./db";
+import { db, gscFacts, gscFactDays, indexStatus, metricsDaily, seoPages, seoReleases, type Client, type SeoChange, type SeoRelease } from "./db";
 import { daysAgo, today } from "./dates";
+import { pageTotalsFor } from "./page-totals";
 import { crawlVerdict } from "./crawl-math";
 import { judgeDetail, type PageStats, type Judgement } from "./seo-outcome-math";
 import { compareSearches, freezeBlock, indexSite, isFrozen, pageKeyOf, redirectRisk, releaseWindows, urlVariants, FREEZE_DAYS, FREEZE_FIELDS, GSC_DELAY, type PageSearch, type RedirectRisk, type SiteIndex } from "./seo-safe-rules";
@@ -81,19 +82,20 @@ export async function protectMerges<T extends { action: string; reason: string; 
 
 /** A page's numbers for a window; null when Search Console data isn't stored for it. */
 export async function pageNumbers(clientId: string, url: string, w: Win): Promise<PageNumbers | null> {
-  const [days, by] = await Promise.all([daysLoaded(clientId, w), searchesByPage(clientId, [url], w)]);
-  if (days < FREEZE_DAYS - GSC_DELAY) return null;
-  const rows = by.get(pageKeyOf(url)) ?? [];
-  const clicks = rows.reduce((s, r) => s + r.clicks, 0), impressions = rows.reduce((s, r) => s + r.impressions, 0);
+  const [by, own] = await Promise.all([searchesByPage(clientId, [url], w), pageTotalsFor(clientId, w, { pages: urlVariants(url) })]);
+  if (own.days < FREEZE_DAYS - GSC_DELAY) return null;
+  const rows = by.get(pageKeyOf(url)) ?? [], sum = (k: "clicks" | "impressions" | "positionSum") => own.rows.reduce((s, r) => s + r[k], 0);
+  const clicks = sum("clicks"), impressions = sum("impressions");
   return {
     ...w, clicks, impressions, ctr: impressions ? Math.round((clicks / impressions) * 10000) / 100 : 0,
-    position: impressions ? Math.round((rows.reduce((s, r) => s + r.position * r.impressions, 0) / impressions) * 10) / 10 : 0,
+    position: impressions ? Math.round((sum("positionSum") / impressions) * 10) / 10 : 0,
     searches: rows.filter((r) => r.query).sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions).slice(0, 25),
   };
 }
+/** The whole site, from Google's site totals (hidden searches included), as the page numbers are. */
 async function siteNumbers(clientId: string, w: Win) {
-  const [r] = await db.select({ clicks: sql<number>`coalesce(sum(${gscFacts.clicks}),0)::int`, impressions: sql<number>`coalesce(sum(${gscFacts.impressions}),0)::int` })
-    .from(gscFacts).where(and(eq(gscFacts.clientId, clientId), eq(gscFacts.page, ""), gte(gscFacts.date, w.start), lte(gscFacts.date, w.end)));
+  const [r] = await db.select({ clicks: sql<number>`coalesce(sum(${metricsDaily.clicks}),0)::int`, impressions: sql<number>`coalesce(sum(${metricsDaily.impressions}),0)::int` })
+    .from(metricsDaily).where(and(eq(metricsDaily.clientId, clientId), eq(metricsDaily.source, "gsc"), gte(metricsDaily.date, w.start), lte(metricsDaily.date, w.end)));
   return r;
 }
 

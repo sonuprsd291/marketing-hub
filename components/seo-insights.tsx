@@ -9,6 +9,7 @@ import { findClient, selectedClientId, one, type SP } from "@/lib/queries";
 import { selectedRange, rangeQuery } from "@/lib/date-range";
 import { prettyRange, type Range } from "@/lib/dates";
 import { num, pct, money } from "@/lib/format";
+import { MIN_IMPRESSIONS, TOO_LITTLE, ctrText, enoughData, positionText } from "@/lib/seo-number-rules";
 import { seoInsights } from "@/lib/seo-insights";
 import { INTENTS, countryName, deviceName, type Mover, type Split, type Breakdown } from "@/lib/seo-insights-math";
 import type { Client } from "@/lib/db";
@@ -58,8 +59,8 @@ async function Insights({ client, cur, prev, tab, sp }: { client: Client; cur: R
   return <>
     <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
       <Stat label="Keywords ranking" value={num(d.totals.keywords)} cur={d.totals.keywords} prev={d.totals.prevKeywords} hint="with at least 1 impression" />
-      <Stat label="Keywords on page one" value={num(d.totals.top10)} cur={d.totals.top10} prev={d.totals.prevTop10} hint={`${d.movers.enteredTop10} new · ${d.movers.leftTop10} dropped off`} />
-      <Stat label="Brand share of clicks" value={pct(totalClicks ? (brand.clicks / totalClicks) * 100 : 0, 0)} hint={`${num(totalClicks - brand.clicks)} non-brand clicks`} />
+      <Stat label="Keywords on page one" value={num(d.totals.top10)} cur={d.totals.top10} prev={d.totals.prevTop10} hint={`${d.movers.enteredTop10} new · ${d.movers.leftTop10} dropped off · ${MIN_IMPRESSIONS}+ impressions only`} />
+      <Stat label="Brand share of clicks" value={pct(totalClicks ? (brand.clicks / totalClicks) * 100 : 0, 0)} hint={`${num(totalClicks - brand.clicks)} non-brand clicks${d.hidden?.clicks ? ` · of the searches Google lists; it hides ${d.hidden.clicks}% of clicks` : ""}`} />
       {d.value.keywords
         ? <Stat label="Est. traffic value" value={money(d.value.value, client.currency)} hint={`What these clicks would cost as ads · ${pct(d.value.coverage * 100, 0)} of clicks priced`} />
         : <Stat label="Pages getting clicks" value={num(d.totals.pages)} hint="Add search volumes in Rankings for traffic value" />}
@@ -75,8 +76,9 @@ async function Insights({ client, cur, prev, tab, sp }: { client: Client; cur: R
             <span className="block h-1.5 rounded bg-slate-200" style={{ width: `${Math.max(1, (b.prevKeywords / maxBand) * 100)}%` }} title={`${b.prevKeywords} keywords before`} />
           </span>
           <span className="text-right tabular-nums">{num(b.keywords)} <Delta cur={b.keywords} prev={b.prevKeywords} /></span>
-        </li>)}</ul>
-        <p className="mt-4 text-xs text-slate-500">{num(d.distribution.slice(0, 2).reduce((a, b) => a + b.clicks, 0))} of {num(d.distribution.reduce((a, b) => a + b.clicks, 0))} clicks come from page-one keywords.</p>
+        </li>)}
+          <li className="grid grid-cols-[56px_1fr_120px] items-center gap-3 border-t border-slate-100 pt-3 text-sm text-slate-500"><span className="col-span-2">{TOO_LITTLE}: under {MIN_IMPRESSIONS} impressions, so no position</span><span className="text-right tabular-nums">{num(d.few.keywords)} <Delta cur={d.few.keywords} prev={d.few.prev} /></span></li></ul>
+        <p className="mt-4 text-xs text-slate-500">{num(d.distribution.slice(0, 2).reduce((a, b) => a + b.clicks, 0))} of {num(d.distribution.reduce((a, b) => a + b.clicks, d.few.clicks))} listed clicks come from page-one keywords.{d.hidden ? ` The site had ${num(d.hidden.siteClicks)} clicks in all; Google hides the searches behind ${d.hidden.clicks}% of them.` : ""}</p>
       </Card>
 
       <Card title="Search intent" actions={<span className="text-xs text-slate-400">Why people search</span>}>
@@ -89,7 +91,7 @@ async function Insights({ client, cur, prev, tab, sp }: { client: Client; cur: R
       <div className="px-5 pt-4"><Tabs active={tab} items={MOVER_TABS.map((t) => ({ key: t.key, label: `${t.label} · ${num(d.movers.counts[t.key])}`, href: href({ movers: t.key }) }))} /></div>
       <MoverTable rows={list.slice(0, all === "movers" ? FULL : 25)} tab={tab} />
       {all !== "movers" && <ShowAll total={list.length} shown={25} href={href({ movers: tab, all: "movers" })} label={MOVER_TABS.find((t) => t.key === tab)!.label.toLowerCase()} />}
-      <p className="px-5 pb-4 text-xs text-slate-500">Keywords with at least 10 impressions in either period. Biggest effect on traffic first.</p>
+      <p className="px-5 pb-4 text-xs text-slate-500">Moves need at least 10 impressions in both periods. Biggest effect on traffic first.</p>
     </Card>
 
     <div className="mt-6 grid gap-6 xl:grid-cols-2">
@@ -103,7 +105,7 @@ async function Insights({ client, cur, prev, tab, sp }: { client: Client; cur: R
         <Table head={["Position", "Keywords", "Your CTR", "Typical", ""]} align={["left", "right", "right", "right", "left"]}>
           {d.ctr.filter((p) => p.impressions > 0).map((p) => <tr key={p.position}>
             <td>{p.position}</td><td className="text-right tabular-nums">{p.keywords}</td>
-            <td className={`text-right tabular-nums ${p.ctr < p.expected * 0.6 ? "text-red-600" : p.ctr >= p.expected ? "text-emerald-700" : ""}`}>{pct(p.ctr, 1)}</td>
+            <td className={`text-right tabular-nums ${!enoughData(p.impressions) ? "text-slate-500" : p.ctr < p.expected * 0.6 ? "text-red-600" : p.ctr >= p.expected ? "text-emerald-700" : ""}`}>{ctrText(p.ctr, p.impressions)}</td>
             <td className="text-right tabular-nums text-slate-500">{pct(p.expected, 1)}</td>
             <td className="w-32"><span className="block h-2 rounded bg-slate-100"><span className="block h-2 rounded bg-sky-500" style={{ width: `${Math.min(100, (p.ctr / Math.max(p.expected, 0.1)) * 50)}%` }} /></span></td>
           </tr>)}
@@ -112,14 +114,14 @@ async function Insights({ client, cur, prev, tab, sp }: { client: Client; cur: R
       </Card>
     </div>
 
-    <Card title="Top pages" className="mt-6" padded={false} actions={csv("pages")}>
+    <Card title={`Top pages · ${num(d.pageClicks)} clicks on all pages`} className="mt-6" padded={false} actions={csv("pages")}>
       {!d.topPages.length ? <div className="p-5"><Empty title="No pages with clicks in this period" /></div> :
         <Table head={["Page", "Clicks", "Impr.", "Pos.", "Keywords", "On page one", "Top keyword"]} align={["left", "right", "right", "right", "right", "right", "left"]}>
           {d.topPages.slice(0, all === "pages" ? FULL : 25).map((p) => <tr key={p.page}>
             <td className="max-w-xs" title={p.page}><a href={p.page} target="_blank" rel="noreferrer" className="block truncate hover:text-indigo-600">{path(p.page)}</a><Moved map={d.redirects} url={p.page} /></td>
             <td className="whitespace-nowrap text-right tabular-nums">{num(p.clicks)} <Delta cur={p.clicks} prev={p.prevClicks} /></td>
             <td className="text-right tabular-nums">{num(p.impressions)}</td>
-            <td className="text-right tabular-nums">{p.position.toFixed(1)}</td>
+            <td className="text-right tabular-nums">{positionText(p.position, p.impressions)}</td>
             <td className="text-right tabular-nums">{num(p.keywords)}</td>
             <td className="text-right tabular-nums">{num(p.top10)}</td>
             <td className="max-w-[220px] truncate" title={p.topKeyword ?? ""}>{p.topKeyword ?? "—"}{p.topKeywordPosition ? <span className="ml-1 text-xs text-slate-400">#{p.topKeywordPosition}</span> : null}</td>
@@ -137,7 +139,7 @@ async function Insights({ client, cur, prev, tab, sp }: { client: Client; cur: R
             {act.slice(0, all === "competing" ? FULL : 15).map((c) => <tr key={c.query} className="align-top">
               <td className="max-w-[200px] font-medium break-words">{c.query}</td>
               <td className="text-right tabular-nums">{num(c.impressions)}</td>
-              <td><ul className="space-y-0.5 text-xs">{c.pages.slice(0, 4).map((p) => <li key={p.page} className="break-all" title={p.page}><span className="tabular-nums text-slate-500">{Math.round(p.share * 100)}% · #{p.position}</span> {path(p.page)}<Moved map={d.redirects} url={p.page} /></li>)}</ul></td>
+              <td><ul className="space-y-0.5 text-xs">{c.pages.slice(0, 4).map((p) => <li key={p.page} className="break-all" title={p.page}><span className="tabular-nums text-slate-500">{Math.round(p.share * 100)}% · {enoughData(p.impressions) ? `#${p.position}` : TOO_LITTLE.toLowerCase()}</span> {path(p.page)}<Moved map={d.redirects} url={p.page} /></li>)}</ul></td>
               <td className="min-w-[260px] text-xs">
                 <Badge tone={c.action === "merge" ? "red" : "amber"}>{c.action === "merge" ? "Merge" : "Sharpen"}</Badge>
                 <ul className="mt-1 space-y-0.5 text-slate-500">{c.harm.map((h) => <li key={h}>{h}</li>)}</ul>
@@ -157,7 +159,7 @@ async function Insights({ client, cur, prev, tab, sp }: { client: Client; cur: R
       <Card title="Devices" padded={false}><BreakdownTable rows={d.devices} name={deviceName} /></Card>
       <Card title="Countries" padded={false}><BreakdownTable rows={d.countries} name={countryName} /></Card>
     </div>
-    <p className="mt-4 text-xs text-slate-400">Search Console hides very rare searches for privacy, so keyword totals are a little below the site totals. Competitors and share of voice: <Link href={`/seo/competitors?client=${client.id}`} className="link">Competitors</Link>.</p>
+    <p className="mt-4 text-xs text-slate-400">{d.hidden ? `Google hides rare searches for privacy: ${d.hidden.clicks}% of clicks and ${d.hidden.impressions}% of impressions here have no search named, so keyword totals stay below the site and page totals.` : "Google hides rare searches for privacy, so keyword totals stay below the site and page totals."} Competitors and share of voice: <Link href={`/seo/competitors?client=${client.id}`} className="link">Competitors</Link>.</p>
   </>;
 }
 
@@ -187,8 +189,8 @@ function SplitTable({ rows, hints, colors }: { rows: Split[]; hints?: Record<str
       <td className="min-w-[7rem]" title={hints?.[s.key]}><span className="mr-2 inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: colors[s.key] }} />{s.label}</td>
       <td className="text-right tabular-nums">{num(s.keywords)}</td>
       <td className="text-right tabular-nums">{num(s.clicks)}<div className="text-xs"><Delta cur={s.clicks} prev={s.prevClicks} /></div></td>
-      <td className="text-right tabular-nums">{pct(s.ctr, 1)}</td>
-      <td className="text-right tabular-nums">{s.position ? s.position.toFixed(1) : "—"}</td>
+      <td className="text-right tabular-nums">{ctrText(s.ctr, s.impressions)}</td>
+      <td className="text-right tabular-nums">{positionText(s.position, s.impressions)}</td>
     </tr>)}
   </Table>;
 }
@@ -199,8 +201,8 @@ function MoverTable({ rows, tab }: { rows: Mover[]; tab: MoverTab }) {
   return <Table head={["Search term", "Position", "Before", "Change", lost ? "Clicks before" : "Clicks", lost ? "Impr. before" : "Impr."]} align={["left", "right", "right", "right", "right", "right"]}>
     {rows.map((m) => <tr key={m.query}>
       <td className="max-w-xs truncate" title={m.query}>{m.query}</td>
-      <td className="text-right tabular-nums">{m.position ?? <Badge tone="red">gone</Badge>}</td>
-      <td className="text-right tabular-nums text-slate-500">{m.prevPosition ?? <Badge tone="green">new</Badge>}</td>
+      <td className="text-right tabular-nums">{m.position ?? (m.impressions ? TOO_LITTLE : <Badge tone="red">Not showing</Badge>)}</td>
+      <td className="text-right tabular-nums text-slate-500">{m.prevPosition ?? (m.prevImpressions ? TOO_LITTLE : <Badge tone="green">new</Badge>)}</td>
       <td className="text-right tabular-nums">{m.change === null ? "—" : <Trend dir={m.change > 0 ? "up" : "down"} good={m.change > 0}>{Math.abs(m.change)}</Trend>}</td>
       <td className="whitespace-nowrap text-right tabular-nums">{lost ? num(m.prevClicks) : <>{num(m.clicks)} {m.prevPosition !== null && <Delta cur={m.clicks} prev={m.prevClicks} />}</>}</td>
       <td className="text-right tabular-nums">{num(lost ? m.prevImpressions : m.impressions)}</td>
@@ -215,8 +217,8 @@ function BreakdownTable({ rows, name }: { rows: Breakdown[]; name: (k: string) =
       <td>{name(r.key)}</td>
       <td className="whitespace-nowrap text-right tabular-nums">{num(r.clicks)} <Delta cur={r.clicks} prev={r.prevClicks} /></td>
       <td className="text-right tabular-nums">{pct(r.share * 100, 0)}</td>
-      <td className="text-right tabular-nums">{pct(r.ctr, 1)}</td>
-      <td className="text-right tabular-nums">{r.position.toFixed(1)}</td>
+      <td className="text-right tabular-nums">{ctrText(r.ctr, r.impressions)}</td>
+      <td className="text-right tabular-nums">{positionText(r.position, r.impressions)}</td>
     </tr>)}
   </Table>;
 }

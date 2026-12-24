@@ -4,19 +4,22 @@ import { sameSite } from "./seo-insights-math";
 /** Days of Search Console data behind the CTR, own-pages and country figures on Rankings. */
 export const RANK_WINDOW_DAYS = 28;
 
-export type CtrCheck = { clicks: number; impressions: number; ctr: number; position: number | null; typical: number | null; status: "low" | "typical" | "high" | "few" | "none" };
+export type CtrCheck = { clicks: number; impressions: number; ctr: number; position: number | null; typical: number | null; status: "low" | "typical" | "high" | "few" | "moved" | "none" };
+/** Places a keyword may move inside the window before its clicks belong to another position than the one shown. */
+const MOVED = 3;
 /**
- * CTR over the window against what that position usually gets (the site's own curve when known).
- * "low" only when the data is clear (see isLowCtr); "few" = too few impressions to judge.
+ * CTR over the window against what the position on screen usually gets (the site's own curve when known).
+ * `shown` is that position. "low" only when the data is clear (see isLowCtr); "few" = too few impressions to judge;
+ * "moved" = the position changed too much in the window for a fair comparison.
  */
-export function ctrCheck(points: { date: string; clicks: number; impressions: number; position: number }[], from: string, curve?: CtrCurve | null): CtrCheck {
+export function ctrCheck(points: { date: string; clicks: number; impressions: number; position: number }[], from: string, shown: number | null, curve?: CtrCurve | null): CtrCheck {
   let clicks = 0, impressions = 0, weighted = 0;
   for (const p of points) if (p.date >= from) { clicks += p.clicks; impressions += p.impressions; weighted += p.position * p.impressions; }
-  if (!impressions) return { clicks, impressions, ctr: 0, position: null, typical: null, status: "none" };
-  const position = Math.round((weighted / impressions) * 10) / 10, ctr = Math.round((clicks / impressions) * 1000) / 10;
-  const typical = position <= 20 ? Math.round(benchmarkCtr(position, curve) * 10) / 10 : null;
-  const status = impressions < 50 || typical === null ? "few" : isLowCtr({ position, impressions, clicks, ctr }, curve) ? "low" : ctr >= typical * 1.3 ? "high" : "typical";
-  return { clicks, impressions, ctr, position, typical, status };
+  if (!impressions) return { clicks, impressions, ctr: 0, position: shown, typical: null, status: "none" };
+  const ctr = Math.round((clicks / impressions) * 1000) / 10, few = impressions < 50 || shown === null || shown > 20;
+  const typical = shown !== null && shown <= 20 ? Math.round(benchmarkCtr(shown, curve) * 10) / 10 : null;
+  const status = few || typical === null ? "few" : Math.abs(weighted / impressions - shown!) > MOVED ? "moved" : isLowCtr({ position: shown!, impressions, clicks, ctr }, curve) ? "low" : ctr >= typical * 1.3 ? "high" : "typical";
+  return { clicks, impressions, ctr, position: shown, typical, status };
 }
 
 export type OwnPage = { page: string; clicks: number; impressions: number; position: number; share: number };
