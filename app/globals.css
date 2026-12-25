@@ -2107,7 +2107,7 @@ input[type=checkbox],input[type=radio]{accent-color:#2563eb}
 html{scrollbar-gutter:stable}
 
 /* One highlight per menu that slides to the item you pick (components/glide.tsx) */
-.glide-menu,.workspace-tabs,.mobile-tabbar{position:relative}
+.glide-menu,.workspace-tabs{position:relative} /* not .mobile-tabbar: it is fixed to the bottom of the screen */
 .glide{position:absolute;left:0;top:0;z-index:0;pointer-events:none;width:var(--gw,0);height:var(--gh,0);transform:translate(var(--gx,0),var(--gy,0));opacity:0}
 .glide[data-on=true]{opacity:1}
 .glide[data-ready=true]{transition:transform .32s var(--ease-out),width .32s var(--ease-out),height .32s var(--ease-out),background-color .25s ease,opacity .15s ease}
