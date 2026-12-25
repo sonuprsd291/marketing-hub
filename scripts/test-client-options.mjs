@@ -12,3 +12,10 @@ test('client pickers get real option elements, grouped by client', () => {
   assert.deepEqual(nodes[0].props.children.map((o) => [o.type, o.props.value, o.props.children]), [['option', '1', 'Gable Top Pak'], ['option', '2', 'Kevala Niru']]);
   assert.deepEqual([nodes[1].props.value, nodes[1].props.children], ['3', 'Lass Natural']);
 });
+
+test('the business named after the client comes first in its group', () => {
+  const [group] = clientOptionNodes([
+    { id: '1', name: 'NSS Laptop Parts', clientGroup: 'NSS Laptop Service Center' }, { id: '2', name: 'NSS Laptop Service Center', clientGroup: null },
+  ]);
+  assert.deepEqual(group.props.children.map((o) => o.props.children), ['NSS Laptop Service Center', 'NSS Laptop Parts']);
+});

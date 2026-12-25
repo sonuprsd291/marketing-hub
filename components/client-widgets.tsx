@@ -35,12 +35,13 @@ import {
   SlidersHorizontal,
   Clapperboard,
   Download,
+  Layers3,
 } from "lucide-react";
 import { CHANNELS, menuItems, activeMenuHref, itemHref } from "@/lib/channel-navigation";
-import { AGENCY_SECTIONS, agencySectionOf, clientSections, clientSectionOf } from "@/lib/workspace-nav";
+import { AGENCY_SECTIONS, agencySectionOf, clientSections, clientSectionOf, clientInitials } from "@/lib/workspace-nav";
 import { channelOffered, type ServiceId } from "@/lib/client-services";
 import { cn } from "@/lib/format";
-import { toneClass } from "@/lib/tones";
+import { toneClass, clientHue } from "@/lib/tones";
 import { Glide } from "./glide";
 
 const AGENCY_ICONS: Record<string, typeof Search> = { "/dashboard": LayoutDashboard, "/inbox": Inbox, "/tasks": ListChecks, "/alerts": Bell, "/reports": FileText, "/clients": Users, "/settings": Settings };
@@ -127,6 +128,10 @@ export function SubmitButton({
   );
 }
 
+const clientAvatar = ({ value, label }: { value: string; label: string }) => value
+  ? <span aria-hidden="true" className="workspace-avatar has-hue" style={{ "--avatar-h": clientHue(label) } as React.CSSProperties}>{clientInitials(label)}</span>
+  : <span aria-hidden="true" className="workspace-avatar"><Layers3 size={14} /></span>;
+
 export function ClientSwitcher({ clients, selected, compact = false }: { clients: { id: string; name: string; clientGroup?: string | null }[]; selected: string | null; compact?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -159,7 +164,9 @@ export function ClientSwitcher({ clients, selected, compact = false }: { clients
       {!compact && <label className="mb-1 block px-2 text-[11px] font-medium uppercase tracking-wide text-gray-500">Client workspace</label>}
       <div className="relative">
         <Select
-          searchable menuLabel="Switch workspace"
+          searchable nested menuLabel="Switch workspace" menuClassName="is-client-menu" menuHeight={560}
+          searchPlaceholder="Search clients…" emptyLabel="No clients match your search"
+          iconOf={clientAvatar}
           aria-label="Select client workspace"
           value={current}
           disabled={pending}

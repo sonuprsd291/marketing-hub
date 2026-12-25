@@ -2688,3 +2688,20 @@ button.map-inline.is-title{font-size:18px;font-weight:600;line-height:1.3}
 .adw-act,.adw-act form{display:flex;flex:none;align-items:center;gap:12px;font-size:12px}.adw-act a,.adw-act button{color:var(--accent-hover)}.adw-act a:hover,.adw-act button:hover{text-decoration:underline}
 @media (max-width:639px){.adw-list li{flex-wrap:wrap}.adw-list .adw-body{flex-basis:calc(100% - 30px)}.adw-act{margin-left:25px}}
 .res-danger{margin-top:28px;padding:16px 18px;border:1px solid var(--bad);border-radius:var(--r-lg);background:var(--surface)}.res-danger h2{font-size:14px;font-weight:600;color:var(--bad)}.res-danger p{margin:4px 0 12px;color:var(--ink-2);font-size:13px}.res-danger div{display:flex;flex-wrap:wrap;gap:8px}
+
+/* ═══ Client switcher: avatars, businesses hang under their client ═══ */
+.client-switcher .dbs-select-trigger,.client-switcher-compact .dbs-select-trigger{gap:10px}
+.client-switcher .dbs-select-value,.client-switcher-compact .dbs-select-value{flex:1}
+.client-switcher .workspace-avatar svg,.client-switcher-compact .workspace-avatar svg{position:static;width:14px;height:14px;color:inherit}
+.is-client-menu .dbs-select-options{padding:2px;background:linear-gradient(var(--surface) 40%,transparent) top/100% 28px no-repeat local,linear-gradient(transparent,var(--surface) 60%) bottom/100% 28px no-repeat local,linear-gradient(rgb(15 23 42 / .1),transparent) top/100% 10px no-repeat scroll,linear-gradient(transparent,rgb(15 23 42 / .1)) bottom/100% 10px no-repeat scroll}
+.is-client-menu .dbs-select-option{flex-wrap:nowrap;min-height:38px;padding:6px 10px 6px 8px;font-weight:500;color:var(--ink)}
+.is-client-menu .dbs-select-option.is-selected{color:var(--accent);font-weight:600}
+.is-client-menu .dbs-select-option.is-grouped{margin-left:30px;font-weight:400}
+.is-client-menu .dbs-select-option.is-grouped.is-selected{font-weight:600}
+.is-client-menu .dbs-select-option.is-grouped .workspace-avatar{width:20px;height:20px;font-size:8.5px;border-radius:5px}
+/* Line from the client down to each of its businesses */
+.is-client-menu .dbs-select-option.is-grouped::before{content:"";position:absolute;left:-12px;right:auto;top:-3px;bottom:-1px;border:0;border-left:1px solid var(--line-strong)}
+.is-client-menu .dbs-select-option.is-grouped+.dbs-select-option:not(.is-grouped)::before{content:none}
+.is-client-menu .dbs-select-group{border-top:0;margin-top:0;padding:8px 10px 4px 8px}
+@media (min-width:640px){.is-client-menu .dbs-select-menu-heading{display:none}.is-client-menu .dbs-select-search{margin:2px 2px 6px}}
+@media (max-width:639px){.is-client-menu .dbs-select-option.is-grouped{margin-left:30px!important}}
