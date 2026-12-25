@@ -3,7 +3,7 @@ import type { Client } from "./db";
 import { ApiError } from "./integrations/http";
 import { creatorLogin, creatorToken } from "./creator-login";
 import { CreatorLoginError } from "./creator-login-rules";
-import { metaCreators, type CreatorPage } from "./integrations/meta-creators";
+import { creatorLookup, metaCreators, type CreatorPage } from "./integrations/meta-creators";
 import { ToolError } from "./mcp-tools";
 import { DETAIL_PARTS, DISCOVERY_PERMISSION, PROFILE_FIELDS, SEARCH_FIELDS, TEST_DATA_NOTE, creatorError, creatorUsername, insightBreakdowns, insightValues, isTestCreator, mediaOf, profileOf, searchInsights, searchParams, type CreatorSearch, type DetailPart, type RawCreator } from "./creator-search-rules";
 
@@ -49,7 +49,7 @@ export async function creatorDetails(c: Client, raw: string, tokenFor: TokenFor 
   const username = creatorUsername(raw);
   if (!username) throw new ToolError("Give one Instagram username, e.g. “creatorname”.");
   const ask = await brand(c, tokenFor);
-  const first = async (fields: string) => (await ask({ username, fields })).data?.[0];
+  const first = creatorLookup(ask, username);
   const profile = await first(PROFILE_FIELDS).catch(explain);
   if (!profile) throw new ToolError(`Meta returned nothing for @${username}.`);
 

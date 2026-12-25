@@ -71,6 +71,14 @@ test("a clear no can be tried again; an unclear answer needs a person first", as
   await settleMessage(id, "reject", "A"); assert.equal((await waitingMessages([c.id])).length, 0);
   await assert.rejects(approveMessage(id, "A", meta()), /can't be sent now/);
 });
+test("before app review an Instagram Tester is found in the brand's list, and only by exact username", async () => {
+  const listOnly = (data) => async (_ig, _t, q) => { if (q.username) throw new ApiError("m", 403, "x", 210); return { data }; };
+  const id = await add("tester.one"), before = sent.length;
+  assert.equal((await approveMessage(id, "A", meta({ find: listOnly([{ id: "1", username: "tester.on", messaging_id: "88" }]) }))).status, "failed");
+  assert.equal(sent.length, before);
+  assert.equal((await approveMessage(id, "A", meta({ find: listOnly([{ id: "1", username: "other", messaging_id: "88" }, { id: "2", username: "Tester.One", messaging_id: "99" }]) }))).status, "sent");
+  assert.equal(sent.at(-1)[2], "99");
+});
 test("blanks and unknown creators are refused", async () => {
   await saveCollabs(c, [{ username: "five", month: M }], "T");
   await assert.rejects(draftMessages(c, [{ username: "five", text: "Hi [name]" }], "T"), /blank/);

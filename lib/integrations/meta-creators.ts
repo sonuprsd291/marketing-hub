@@ -1,5 +1,5 @@
 import "server-only";
-import { jsonFetch } from "./http";
+import { ApiError, jsonFetch } from "./http";
 import type { RawCreator } from "../creator-search-rules";
 
 export type CreatorPage = { data?: RawCreator[]; paging?: { next?: string; cursors?: { after?: string } } };
@@ -9,6 +9,27 @@ export function metaCreators(igUserId: string, token: string, params: Record<str
   return jsonFetch<CreatorPage>("meta-creators", `${graph()}/${igUserId}/creator_marketplace_creators?${new URLSearchParams(params)}`, {
     headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30000),
   });
+}
+
+/**
+ * Reads one creator by username. Before app review Meta refuses that lookup (error 210) even for the app's own Instagram Testers,
+ * but does list them, so then the brand's list is read and only the exact username is accepted.
+ */
+export function creatorLookup(ask: (params: Record<string, string>) => Promise<CreatorPage>, username: string) {
+  let listed = false;
+  const fromList = async (fields: string) => (await ask({ fields: /(^|,)username(,|$)/.test(fields) ? fields : `username,${fields}` })).data?.find((r) => r.username?.toLowerCase() === username.toLowerCase());
+  return async (fields: string): Promise<RawCreator | undefined> => {
+    if (listed) return fromList(fields);
+    try { return (await ask({ username, fields })).data?.[0]; }
+    catch (e) {
+      // 3961033 = no such username: nothing to look for in the list.
+      if (!(e instanceof ApiError) || e.code !== 210 || e.subcode === 3961033) throw e;
+      const found = await fromList(fields).catch(() => undefined);
+      if (!found) throw e;
+      listed = true;
+      return found;
+    }
+  };
 }
 
 const graph = () => `https://graph.facebook.com/${process.env.META_API_VERSION || "v26.0"}`;

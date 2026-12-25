@@ -89,6 +89,13 @@ test("details keep what Meta gave and name what it refused", async (t) => {
   const r = await creatorDetails(client, "@A", token);
   assert.equal(r.username, "a"); assert.deepEqual(r.notAvailable, ["audienceCities"]); assert.equal(r.recentPosts[0].link, "p");
 });
+test("an Instagram Tester that Meta refuses by username is read from the brand's list", async (t) => {
+  const calls = fakeMeta(t, (q) => (q.username ? refuse(210) : { data: [{ id: "1", username: "b" }, { id: "2", username: "a", is_brand_following_creator: true }] }));
+  const r = await creatorDetails(client, "a", token);
+  assert.equal(r.username, "a"); assert.equal(r.brandFollowsCreator, true); assert.deepEqual(r.notAvailable, []);
+  assert.equal(calls.filter((x) => x.q.username).length, 1, "the refused lookup is not repeated");
+  await assert.rejects(creatorDetails(client, "c", token), /won't show this creator/);
+});
 test("an unknown creator and an unconnected client say so", async (t) => {
   fakeMeta(t, () => refuse(210, 3961033));
   await assert.rejects(creatorDetails(client, "nobody", token), /spelling/);
