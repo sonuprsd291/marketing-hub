@@ -17,19 +17,19 @@ async function attempt<T>(work: () => Promise<T>): Promise<{ data: T; error: nul
 }
 const Problem = ({ text }: { text: string }) => <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{text}</p>;
 
-/** Finds creators in Meta's marketplace, shows one in detail, and reads the partnership inbox. Nothing is stored or sent. */
-export async function CreatorSearch({ c, month, back, q }: { c: Client; month: string; back: string; q: CreatorQuery }) {
-  const link = (over: Partial<Record<keyof CreatorQuery, string | undefined>>) => { const u = new URLSearchParams(back.split("?")[1]); for (const [k, v] of Object.entries({ ...q, after: undefined, look: undefined, replies: undefined, ...over })) if (v) u.set(k, v); return `/social/creators?${u}`; };
+/** Finds creators in Meta's marketplace, shows one in detail, and reads the partnership inbox. Nothing is stored or sent. The review page (app/review) uses it read-only and sees replies from its test creator alone. */
+export async function CreatorSearch({ c, month, back, q, base = "/social/creators", readOnly = false, repliesFrom }: { c: Client; month: string; back: string; q: CreatorQuery; base?: string; readOnly?: boolean; repliesFrom?: string }) {
+  const link = (over: Partial<Record<keyof CreatorQuery, string | undefined>>) => { const u = new URLSearchParams(back.split("?")[1]); for (const [k, v] of Object.entries({ ...q, after: undefined, look: undefined, replies: undefined, ...over })) if (v) u.set(k, v); return `${base}?${u}`; };
   const country = q.find ? q.country?.trim() : "IN";
   const [found, one, replies] = await Promise.all([
     q.find && !q.look ? attempt(() => findCreators(c, { query: q.q, interests: q.interest && (CREATOR_INTERESTS as readonly string[]).includes(q.interest) ? [q.interest] : undefined, countries: country ? [country] : undefined, min_followers: num(q.min), max_followers: num(q.max), after: q.after })) : null,
     q.look ? attempt(() => creatorDetails(c, q.look!)) : null,
-    q.replies ? attempt(() => creatorReplies(c)) : null,
+    q.replies ? attempt(() => creatorReplies(c, repliesFrom)) : null,
   ]);
-  const add = (username: string) => <form action={addCreators}><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="month" value={month} /><input type="hidden" name="back" value={back} /><input type="hidden" name="usernames" value={username} /><SubmitButton className="btn btn-sm">Add to plan</SubmitButton></form>;
+  const add = (username: string) => readOnly ? null : <form action={addCreators}><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="month" value={month} /><input type="hidden" name="back" value={back} /><input type="hidden" name="usernames" value={username} /><SubmitButton className="btn btn-sm">Add to plan</SubmitButton></form>;
   return <>
     <Card title="Find creators" className="mb-6">
-      <form action="/social/creators" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><input type="hidden" name="client" value={c.id} /><input type="hidden" name="month" value={month} /><input type="hidden" name="find" value="1" />
+      <form action={base} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><input type="hidden" name="client" value={c.id} /><input type="hidden" name="month" value={month} /><input type="hidden" name="find" value="1" />
         <Field label="Topic or keyword"><input name="q" defaultValue={q.q ?? ""} maxLength={100} placeholder="natural skincare" className="input" /></Field>
         <Field label="Interest"><select name="interest" defaultValue={q.interest ?? ""} className="input"><option value="">Any</option>{CREATOR_INTERESTS.map((i) => <option key={i} value={i}>{words(i)}</option>)}</select></Field>
         <Field label="Country code"><input name="country" defaultValue={country ?? ""} maxLength={2} className="input" /></Field>
