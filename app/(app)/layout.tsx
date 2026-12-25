@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { db, alerts } from "@/lib/db";
 import { agencyName } from "@/lib/settings";
 import { AppShell } from "@/components/app-shell";
+import { PushSync } from "@/components/push-sync";
 import { clientOptions, selectedClientId } from "@/lib/queries";
 import { inboxCounts } from "@/lib/inbox";
 import { storeClientIds } from "@/lib/store-orders";
@@ -18,5 +19,5 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     overdueCounts().catch(() => []),
     storeClientIds().catch(() => new Set<string>()),
   ]);
-  return <AppShell options={options.map((o) => ({ ...o, store: stores.has(o.id) }))} selected={selected} name={name} email={user.email} role={user.role} counts={{ "/inbox": inbox?.perClient ?? [], "/alerts": a, "/tasks": overdue, "/ideas": inbox?.ideasPerClient ?? [], "/ideas/seo": inbox?.ideasByChannel.seo ?? [], "/ideas/paid": inbox?.ideasByChannel.paid ?? [], "/ideas/social": inbox?.ideasByChannel.social ?? [] }}>{children}</AppShell>;
+  return <><PushSync who={`${user.userId}:${user.sessionVersion}`} /><AppShell options={options.map((o) => ({ ...o, store: stores.has(o.id) }))} selected={selected} name={name} email={user.email} role={user.role} counts={{ "/inbox": inbox?.perClient ?? [], "/alerts": a, "/tasks": overdue, "/ideas": inbox?.ideasPerClient ?? [], "/ideas/seo": inbox?.ideasByChannel.seo ?? [], "/ideas/paid": inbox?.ideasByChannel.paid ?? [], "/ideas/social": inbox?.ideasByChannel.social ?? [] }}>{children}</AppShell></>;
 }

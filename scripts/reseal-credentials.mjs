@@ -19,7 +19,7 @@
 import "dotenv/config";
 import { and, eq } from "drizzle-orm";
 import { db } from "../lib/db/index.ts";
-import { siteConnections, clientIntegrations, repoConnections, settings, integrations } from "../lib/db/schema.ts";
+import { pushDevices, siteConnections, clientIntegrations, repoConnections, settings, integrations } from "../lib/db/schema.ts";
 import { seal, open, needsReseal, sealedWith, credentialKeyInfo } from "../lib/secret-box.ts";
 
 const SETTINGS = {
@@ -30,6 +30,7 @@ const SETTINGS = {
   bing_connection_config: "bing-config",
   youtube_connection_config: "youtube-config",
   linkedin_connection_config: "linkedin-config",
+  push_keys: "push-keys",
 };
 
 /** Every place a sealed value lives: how to list it and how to swap it (only if still unchanged). */
@@ -48,6 +49,11 @@ const TARGETS = [
     name: "repo_connections", purpose: "repo-connection",
     rows: async () => (await db.select({ id: repoConnections.id, value: repoConnections.secret }).from(repoConnections)),
     write: (r, next) => db.update(repoConnections).set({ secret: next }).where(and(eq(repoConnections.id, r.id), eq(repoConnections.secret, r.value))).returning({ id: repoConnections.id }),
+  },
+  {
+    name: "push_devices", purpose: "push-device",
+    rows: async () => (await db.select({ id: pushDevices.id, value: pushDevices.secret }).from(pushDevices)),
+    write: (r, next) => db.update(pushDevices).set({ secret: next }).where(and(eq(pushDevices.id, r.id), eq(pushDevices.secret, r.value))).returning({ id: pushDevices.id }),
   },
   // Agency OAuth tokens: one purpose per provider (see tokenPurpose in lib/settings.ts). May still be plain text.
   ...[["access_token", "accessToken"], ["refresh_token", "refreshToken"]].map(([column, field]) => ({

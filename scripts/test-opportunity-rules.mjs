@@ -11,7 +11,7 @@ test('settings groups hide tabs the user cannot open and cover every tab once',(
   const all=tabs.settingsGroups(true).flatMap(g=>g.tabs.map(t=>t.id)).sort();
   assert.deepEqual(all,tabs.SETTINGS_TABS.map(t=>t.id).filter(id=>id!=='automation').sort());
   assert.equal(tabs.menuTab('automation'),'rules');
-  assert.deepEqual(tabs.settingsGroups(false).flatMap(g=>g.tabs.map(t=>t.id)).sort(),['account','rules']);
+  assert.deepEqual(tabs.settingsGroups(false).flatMap(g=>g.tabs.map(t=>t.id)).sort(),['account','notifications','rules']);
   assert.equal(tabs.settingsHref('automation'),'/settings/automation');
   assert.equal(tabs.settingsRouteTab('/settings/automation'),'automation');
   assert.ok(tabs.settingsGroups(false).every(g=>g.tabs.length>0));

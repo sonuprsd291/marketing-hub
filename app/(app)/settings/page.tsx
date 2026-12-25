@@ -2,7 +2,7 @@ import { CreatorLoginCard } from "@/components/creator-login-card";
 import { creatorLogin } from "@/lib/creator-login";
 import { claudePrice } from "@/lib/ai-anthropic-shared";
 import { isBilled } from "@/lib/ai-usage-shared";
-import {db,clients} from "@/lib/db";
+import {db,clients,users} from "@/lib/db";
 import { Select } from "@/components/select";
 import { autoPrice } from "@/lib/ai-prices";
 import { AiUsageCard } from "@/components/ai-usage-card";
@@ -16,7 +16,7 @@ import { getAiProviders, getEmailConfig, providerReady, emailReady, AI_PRESETS }
 import { cachedModels, lastUsedProvider } from "@/lib/ai";
 import { PasswordInput } from "@/components/password-input";
 import { getGoogleConfig } from "@/lib/google-config";
-import { getIntegration, getSettings, SETTING_KEYS } from "@/lib/settings";
+import { getIntegration, getSetting, getSettings, isConfigured, SETTING_KEYS } from "@/lib/settings";
 import { googleRedirectUri } from "@/lib/integrations/google";
 import { missingGoogleScopes, storedGranted } from "@/lib/google-scopes";
 import { googleAssets, metaAssets } from "@/lib/asset-discovery";
@@ -38,7 +38,13 @@ import { saveLinkedinApp, disconnectLinkedin } from "./linkedin-actions";
 import { prettyDate } from "@/lib/dates";
 import { CopyText } from "@/components/channel-tools";
 import { activeConnections, baseUrl, getWriteMode, hasWrite } from "@/lib/oauth";
-import { headers as getHeaders } from "next/headers";
+import { cookies, headers as getHeaders } from "next/headers";
+import { eq } from "drizzle-orm";
+import { NotificationSettings } from "@/components/notification-settings";
+import { NOTIFY_FEATURES, NOTIFY_EMAILS, featureAllowed, featureOn as notifyOn } from "@/lib/notify-rules";
+import { getEmailSwitches } from "@/lib/notify-settings";
+import { activeDevices, pushKeys } from "@/lib/push";
+import { PUSH_COOKIE } from "@/lib/push-cookie";
 import { revokeClaudeConnection, saveClaudeWriteMode } from "./claude/actions";
 import { checkMetaPermissions, missingPermissions, META_PERMISSIONS } from "@/lib/meta-permissions";
 import { saveYoutubeSettings } from "../social/idea-actions/actions";
@@ -64,6 +70,15 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
     return <><PageHeader title={selected.label} description={selected.description}/><AutomationParts current="rules"/>{(()=>{const rows=list.map(c=>({...c,ecommerce:isEcommerce(c),alertsEnabled:reportingFor(c).sections.includes("alerts")}));return <OpportunityRules clients={rows} summary={<AutomationSummary clients={rows}/>}/>;})()}</>;
   }
   if(tab==="account")return <><PageHeader title={selected.label} description={selected.description}/><Flash sp={sp}/><AccountSettings user={user}/></>;
+  if(tab==="notifications"){
+    const [keys,devices,emails,to,smtp,me,jar]=await Promise.all([pushKeys().catch(()=>null),activeDevices(user.userId),manager?getEmailSwitches():null,manager?getSetting(SETTING_KEYS.alertEmail):null,manager?isConfigured.smtp():false,db.query.users.findFirst({where:eq(users.id,user.userId),columns:{notifications:true}}),cookies()]);
+    const address=to||process.env.ALERT_EMAIL,ready=Boolean(address&&smtp);
+    return <div className="settings-page"><PageHeader title={selected.label} description={selected.description}/><NotificationSettings publicKey={keys?.publicKey??null} currentId={jar.get(PUSH_COOKIE)?.value??null}
+      devices={devices.map(d=>({id:d.id,label:d.label,added:d.createdAt.toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric",timeZone:"Asia/Kolkata"})}))}
+      features={NOTIFY_FEATURES.filter(f=>featureAllowed(f.id,p=>hasPermission(user.role,p))).map(f=>({id:f.id,label:f.label,text:f.text,on:notifyOn(me?.notifications,f.id)}))}
+      emails={emails&&NOTIFY_EMAILS.map(f=>({id:f.id,label:f.label,text:f.text,on:emails[f.id]!==false}))}
+      emailNote={ready?`Sent to ${address} for the whole agency. Change the address in Agency details.`:"No emails are sent yet: set up Email delivery and add an alert address in Agency details."}/></div>;
+  }
   if(tab==="updates"){
     const u=await readUpdateStatus(),prog=await readUpdateProgress(),busy=!!prog&&isActive(prog.stage);
     return <div className="settings-page"><PageHeader title={selected.label} description={selected.description}/><Flash sp={sp}/><div className="settings-form-panel"><Card title="Software version" actions={!u?<Badge tone="amber">Not set up</Badge>:busy?<Badge tone="amber">Updating</Badge>:u.state==="error"?<Badge tone="red">Error</Badge>:u.behind>0?<Badge tone="amber">Update available</Badge>:<Badge tone="green">Up to date</Badge>}>

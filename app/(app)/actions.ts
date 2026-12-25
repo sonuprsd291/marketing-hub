@@ -14,6 +14,8 @@ import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { requireUser, requirePermission, destroySession } from "@/lib/auth";
+import { forgetDevice } from "@/lib/push";
+import { PUSH_COOKIE } from "@/lib/push-cookie";
 import { db, clients, reports, socialPosts, contentIdeas, alerts, type Thresholds } from "@/lib/db";
 import { saveIntegration, setSetting, SETTING_KEYS } from "@/lib/settings";
 import { runJob, JOBS, type JobName } from "@/lib/jobs";
@@ -70,6 +72,10 @@ export async function setActiveClient(id: string | null) {
 
 // ─── auth ───────────────────────────────────────────────
 export async function logout() {
+  // Signing out also stops this device's push notifications; they come back at the next sign-in here.
+  const jar = await cookies(), device = jar.get(PUSH_COOKIE)?.value;
+  if (device && /^[0-9a-f-]{36}$/i.test(device)) await forgetDevice(device).catch(() => {});
+  jar.delete(PUSH_COOKIE);
   await destroySession();
   redirect("/login");
 }

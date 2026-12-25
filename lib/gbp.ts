@@ -6,6 +6,7 @@ import { gbpDailyMetrics, gbpLocationMeta, gbpReviews as fetchReviews, gbpReply 
 import { reviewFlow, reviewLink } from "./review-rules";
 import { getSetting } from "./settings";
 import { aiJson, brandContext } from "./ai";
+import { isRecent, noteNew } from "./notify-settings";
 
 /** Google Business Profile for a client: daily views/calls/directions and reviews (replies only after a person clicks Post). */
 
@@ -23,6 +24,7 @@ export async function syncGbp(c: Client): Promise<string | null> {
     for (const m of metrics) {
       await db.insert(gbpDaily).values({ clientId: c.id, ...m }).onConflictDoUpdate({ target: [gbpDaily.clientId, gbpDaily.date], set: { views: m.views, searchViews: m.searchViews, mapsViews: m.mapsViews, calls: m.calls, websiteClicks: m.websiteClicks, directions: m.directions, bookings: m.bookings } });
     }
+    const known = new Set((await db.select({ name: gbpReviews.name }).from(gbpReviews).where(eq(gbpReviews.clientId, c.id))).map((r) => r.name));
     for (const r of reviews.reviews) {
       const row = {
         clientId: c.id, reviewer: r.reviewer?.isAnonymous ? null : r.reviewer?.displayName?.slice(0, 120) ?? null, rating: r.rating, comment: r.comment?.slice(0, 5000) ?? null,
@@ -31,6 +33,7 @@ export async function syncGbp(c: Client): Promise<string | null> {
       };
       await db.insert(gbpReviews).values({ name: r.name, ...row }).onConflictDoUpdate({ target: gbpReviews.name, set: row });
     }
+    await noteNew(c.id, "review", reviews.reviews.filter((r) => !known.has(r.name) && isRecent(new Date(r.createTime))).length);
     // Google's lifetime rating and count (the synced rows are only the latest 300), and the review link.
     const meta = await gbpLocationMeta(locationId).catch(() => null);
     await mergeLinkConfig(c.id, "gbp", {

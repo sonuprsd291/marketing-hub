@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, inArray } from "drizzle-orm";
 import { db, clients, contentIdeas } from "./db";
 import { sendEmail } from "./email";
+import { emailWanted } from "./notify-settings";
 import { totalsFor } from "./metrics";
 import { daysAgo } from "./dates";
 import { money } from "./format";
@@ -14,7 +15,7 @@ const change = (a: number, b: number) => (b > 0 ? `${a >= b ? "+" : ""}${(((a - 
 /** Weekly paid email: spend, results and cost per result per client, plus items waiting for approval. */
 export async function emailPaidDigest(): Promise<boolean> {
   const to = (await getSetting(SETTING_KEYS.alertEmail)) || process.env.ALERT_EMAIL;
-  if (!to || !(await isConfigured.smtp())) return false;
+  if (!to || !(await isConfigured.smtp()) || !(await emailWanted("paid"))) return false;
   const cur = { start: daysAgo(7), end: daysAgo(1) }, prev = { start: daysAgo(14), end: daysAgo(8) };
   const list = await db.select().from(clients).where(eq(clients.active, true));
   const sections: string[] = [];

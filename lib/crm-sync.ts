@@ -6,6 +6,7 @@ import type { ClientIntegration } from "./db";
 import { suiteLeads } from "./integrations/dbs-suite";
 import { isQualified } from "./lead-quality-math";
 import { channelOf, campaignOf, byChannel, byCampaign, funnel, type LeadRow } from "./crm-attribution-math";
+import { isRecent, noteNew } from "./notify-settings";
 
 /** The Business Suite link keeps two secrets: the read token (lead feed) and, optionally, the inbound key (to send IndiaMART enquiries in). */
 export function suiteSecrets(link: ClientIntegration): { token: string | null; inboundKey: string | null } {
@@ -36,11 +37,15 @@ export async function syncSuiteLeads(c: Client): Promise<string | null> {
       campaign: campaignOf(l), adGroup: l.ad.group, ad: l.ad.name, campaignId: l.utm.id ?? null, adGroupId: l.ad.groupId ?? null, adId: l.ad.id ?? null, qualified: isQualified(l.stage, stages, before.has(l.id)), term: l.utm.term, landingPath: l.landingPath, formName: l.formName,
       product: null, city: null,
     }));
+    // Counted before the window is replaced. IndiaMART enquiries the Hub sent on were already counted when they arrived.
+    const known = new Set((await db.select({ id: crmLeads.externalId }).from(crmLeads).where(and(eq(crmLeads.clientId, c.id), eq(crmLeads.origin, "dbs_suite")))).map((r) => r.id)), viaHub = Boolean(await getLink(c.id, "indiamart"));
+    const fresh = rows.filter((r) => !known.has(r.externalId) && isRecent(r.createdAt) && !(viaHub && r.channel === "indiamart")).length;
     await db.transaction(async (tx) => {
       // Replace the whole window, so leads deleted or merged in the CRM disappear here too.
       await tx.delete(crmLeads).where(and(eq(crmLeads.clientId, c.id), eq(crmLeads.origin, "dbs_suite"), gte(crmLeads.createdAt, new Date(since))));
       for (let i = 0; i < rows.length; i += 300) if (rows.slice(i, i + 300).length) await tx.insert(crmLeads).values(rows.slice(i, i + 300)).onConflictDoNothing();
     });
+    await noteNew(c.id, "lead", fresh);
     await markLinkSync(c.id, "dbs_suite", null);
     const won = rows.filter((r) => r.stageType === "won").length;
     return `${rows.length} leads, ${won} won`;

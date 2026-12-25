@@ -8,10 +8,11 @@ export const SETTINGS_TABS=[
  {id:"updates",label:"Updates",description:"See the running version and install the latest update."},
  {id:"addons",label:"Plugins & add-ons",description:"Download the plugins and add-ons we make for client websites, and add new ones."},
  {id:"team",label:"Team & roles",description:"Manage agency-wide access and invitation links."},
+ {id:"notifications",label:"Notifications",description:"Choose what you are told about, and get it on your phone or computer."},
  {id:"account",label:"Account settings",description:"Your profile, password, access level and sign-in sessions."},
 ] as const;
 export type SettingsTab=typeof SETTINGS_TABS[number]["id"];
-export function settingsTab(value:unknown,manager:boolean):SettingsTab {const selected=SETTINGS_TABS.find(t=>t.id===(value==="accounts"?"connections":value))?.id??(manager?"general":"account");return !manager&&!["account","rules","automation"].includes(selected)?"account":selected;}
+export function settingsTab(value:unknown,manager:boolean):SettingsTab {const selected=SETTINGS_TABS.find(t=>t.id===(value==="accounts"?"connections":value))?.id??(manager?"general":"account");return !manager&&!["account","notifications","rules","automation"].includes(selected)?"account":selected;}
 export const settingsHref=(tab:SettingsTab)=>tab==="team"?"/settings/team":tab==="addons"?"/settings/addons":tab==="automation"?"/settings/automation":`/settings?tab=${tab}`;
 /** Settings sections that live on their own route rather than /settings?tab=… */
 export const settingsRouteTab=(path:string):SettingsTab|null=>path==="/settings/team"?"team":path==="/settings/addons"?"addons":path==="/settings/automation"?"automation":null;
@@ -22,12 +23,12 @@ export const SETTINGS_GROUPS:{label:string;tabs:SettingsTab[]}[]=[
  {label:"Agency",tabs:["general","team","rules"]},
  {label:"Connections",tabs:["connections","email","ai"]},
  {label:"Software",tabs:["addons","updates"]},
- {label:"Your account",tabs:["account"]},
+ {label:"Your account",tabs:["notifications","account"]},
 ];
 /** The menu entry to light up: both halves of Automation light up "Automation". */
 export const menuTab=(tab:SettingsTab):SettingsTab=>tab==="automation"?"rules":tab;
 /** The two halves of the Automation settings, shown as tabs at the top of both pages. */
 export const AUTOMATION_PARTS=[{id:"rules",label:"What runs & rules",href:"/settings?tab=rules"},{id:"automation",label:"Schedules & run history",href:"/settings/automation"}] as const;
-export const canSeeSettingsTab=(id:SettingsTab,manager:boolean)=>manager||id==="account"||id==="rules"||id==="automation";
+export const canSeeSettingsTab=(id:SettingsTab,manager:boolean)=>manager||id==="account"||id==="notifications"||id==="rules"||id==="automation";
 /** Groups with only the tabs this user may open; empty groups are dropped. */
 export function settingsGroups(manager:boolean){return SETTINGS_GROUPS.map(g=>({label:g.label,tabs:g.tabs.filter(id=>canSeeSettingsTab(id,manager)).map(id=>SETTINGS_TABS.find(t=>t.id===id)!)})).filter(g=>g.tabs.length>0);}

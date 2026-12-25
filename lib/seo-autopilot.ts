@@ -10,6 +10,7 @@ import { refreshCandidates } from "./refresh-candidates";
 import { buildRefreshDraft, buildGmbDraft } from "./content-drafts";
 import { auditSite, auditGoogle, auditBing, inspectionPages } from "./tech-audit";
 import { sendEmail } from "./email";
+import { emailWanted } from "./notify-settings";
 import { proposeRefresh } from "./onpage/proposals";
 import { advanceChanges } from "./autopilot-advance";
 import { queueFixAll } from "./tech-fix-queue";
@@ -150,7 +151,7 @@ async function runJob(c: Client, kind: Kind, day: string, week: string) {
 export async function sendDigestOnce(week: string): Promise<boolean> {
   if (await getSetting(digestMarkerKey(week))) return false;
   const to = (await getSetting(SETTING_KEYS.alertEmail)) || process.env.ALERT_EMAIL;
-  if (!to || !(await isConfigured.smtp())) return false;
+  if (!to || !(await isConfigured.smtp()) || !(await emailWanted("approvals"))) return false;
   const items = await pendingApprovals();
   const changes = await db.select({ clientId: seoChanges.clientId, field: seoChanges.field }).from(seoChanges).where(eq(seoChanges.status, "draft"));
   await setSetting(digestMarkerKey(week), "sent");

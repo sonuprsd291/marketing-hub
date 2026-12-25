@@ -2107,7 +2107,7 @@ input[type=checkbox],input[type=radio]{accent-color:#2563eb}
 html{scrollbar-gutter:stable}
 
 /* One highlight per menu that slides to the item you pick (components/glide.tsx) */
-.glide-menu,.workspace-tabs,.mobile-tabbar{position:relative}
+.glide-menu,.workspace-tabs{position:relative} /* not .mobile-tabbar: it is fixed to the bottom of the screen */
 .glide{position:absolute;left:0;top:0;z-index:0;pointer-events:none;width:var(--gw,0);height:var(--gh,0);transform:translate(var(--gx,0),var(--gy,0));opacity:0}
 .glide[data-on=true]{opacity:1}
 .glide[data-ready=true]{transition:transform .32s var(--ease-out),width .32s var(--ease-out),height .32s var(--ease-out),background-color .25s ease,opacity .15s ease}
@@ -2702,3 +2702,17 @@ button.map-inline.is-title{font-size:18px;font-weight:600;line-height:1.3}
 .is-client-menu .dbs-select-group{border-top:0;margin-top:0;padding:8px 10px 4px 8px}
 @media (min-width:640px){.is-client-menu .dbs-select-menu-heading{display:none}.is-client-menu .dbs-select-search{margin:2px 2px 6px}}
 @media (max-width:639px){.is-client-menu .dbs-select-option.is-grouped{margin-left:30px!important}}
+
+/* ═══ On/off switch and the notification list (Settings → Notifications) ═══ */
+.notify-list>li+li{border-top:1px solid var(--line-soft)}
+.notify-row{display:flex;align-items:center;gap:14px;padding:12px 0;font-size:14px}
+label.notify-row{cursor:pointer}
+.notify-row b{display:block;font-weight:600;color:var(--ink)}
+.notify-row b+span{display:block;font-size:13px;color:var(--muted)}
+.notify-row>svg{flex-shrink:0;color:var(--faint)}
+.hub-main input.switch{appearance:none;flex-shrink:0;position:relative;width:42px;height:24px;margin:0;border:0;border-radius:999px;background:var(--line-strong);cursor:pointer;transition:background .15s}
+.hub-main input.switch::before{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:999px;background:#fff;box-shadow:0 1px 2px rgb(15 23 42 / .25);transition:transform .15s}
+.hub-main input.switch:checked{background:var(--accent)}
+.hub-main input.switch:checked::before{transform:translateX(18px)}
+.hub-main input.switch:focus-visible{outline:none;box-shadow:0 0 0 3px var(--accent-ring)}
+@media(prefers-reduced-motion:reduce){.hub-main input.switch,.hub-main input.switch::before{transition:none}}

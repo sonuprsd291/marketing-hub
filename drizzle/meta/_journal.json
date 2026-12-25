@@ -477,6 +477,13 @@
       "when": 1798137891837,
       "tag": "0067_military_luke_cage",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1798200590693,
+      "tag": "0068_shocking_miracleman",
+      "breakpoints": true
     }
   ]
 }

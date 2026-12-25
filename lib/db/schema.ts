@@ -51,8 +51,22 @@ export const users = pgTable("users", {
   active: boolean("active").notNull().default(true),
   sessionVersion: integer("session_version").notNull().default(0),
   lastLoginAt: timestamp("last_login_at", {withTimezone:true}),
+  /** Push notification switches, {feature: on}. A missing feature uses its default (lib/notify-rules.ts). */
+  notifications: jsonb("notifications").$type<Record<string, boolean>>().notNull().default({}),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, t=>[check("users_role_valid",sql`${t.role} in ('owner','admin','editor','viewer')`),uniqueIndex("users_single_owner").on(t.role).where(sql`${t.role}='owner'`),uniqueIndex("users_email_normalized").on(sql`lower(${t.email})`)]);
+
+/** Phones and browsers that receive push notifications. The subscription (address and keys) is sealed; only its hash is searchable. */
+export const pushDevices = pgTable("push_devices", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  endpointHash: text("endpoint_hash").notNull().unique(),
+  secret: text("secret").notNull(),
+  label: text("label").notNull(),
+  /** Login version when it was added: "sign out everywhere" and password changes stop old devices. */
+  sessionVersion: integer("session_version").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("push_devices_user").on(t.userId)]);
 
 // ─── Clients ────────────────────────────────────────────
 export const clients = pgTable("clients", {
@@ -1604,3 +1618,12 @@ export const creatorMessages = pgTable("creator_messages", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("creator_messages_collab").on(t.collabId), index("creator_messages_status").on(t.status)]);
 export type CreatorMessage = typeof creatorMessages.$inferSelect;
+
+/** New leads and reviews noticed during a sync, kept until the next push notification run. Counts only, never names. */
+export const notifyEvents = pgTable("notify_events", {
+  id: serial("id").primaryKey(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(), // lead | review
+  n: integer("n").notNull(),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("notify_events_at").on(t.at)]);

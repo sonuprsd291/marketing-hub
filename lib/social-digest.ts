@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, gte } from "drizzle-orm";
 import { db, clients, socialPosts } from "./db";
 import { sendEmail } from "./email";
+import { emailWanted } from "./notify-settings";
 import { daysAgo } from "./dates";
 import { getSetting, SETTING_KEYS, isConfigured, agencyName } from "./settings";
 import { engagementScore, type PostOutcome } from "./social-outcomes";
@@ -13,7 +14,7 @@ const score = (r: R) => Object.values(r.outcome3 ?? {}).reduce((a, o) => a + eng
 /** Weekly social email: what was published, best and weakest posts, and what is waiting for approval. */
 export async function emailSocialDigest(): Promise<boolean> {
   const to = (await getSetting(SETTING_KEYS.alertEmail)) || process.env.ALERT_EMAIL;
-  if (!to || !(await isConfigured.smtp())) return false;
+  if (!to || !(await isConfigured.smtp()) || !(await emailWanted("social"))) return false;
   const since = new Date(`${daysAgo(7)}T00:00:00Z`);
   const list = await db.select().from(clients).where(eq(clients.active, true));
   const sections: string[] = [];
