@@ -4,7 +4,8 @@ import {Select} from "@/components/select";
 
 import Link from "@/components/client-link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useTransition, useRef, useEffect } from "react";
+import { useTransition, useRef, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavLocation, startNavigation } from "./nav-progress";
 import { useAllowed } from "./permissions";
 import type { Permission } from "@/lib/permissions";
@@ -43,6 +44,7 @@ import { channelOffered, type ServiceId } from "@/lib/client-services";
 import { cn } from "@/lib/format";
 import { toneClass, clientHue } from "@/lib/tones";
 import { Glide } from "./glide";
+import { Dialog } from "./map-parts";
 
 const AGENCY_ICONS: Record<string, typeof Search> = { "/dashboard": LayoutDashboard, "/inbox": Inbox, "/tasks": ListChecks, "/alerts": Bell, "/reports": FileText, "/clients": Users, "/settings": Settings };
 /** Reachable from search, not the menu. */
@@ -85,6 +87,7 @@ export function SidebarNav({ counts, services, client }: { counts: Record<string
   </nav>;
 }
 
+/** A form's submit button. With `confirm`, it asks first in a box on the page: some browsers block the built-in confirm popup and answer "Cancel". */
 export function SubmitButton({
   children,
   className = "btn",
@@ -108,8 +111,11 @@ export function SubmitButton({
 }) {
   const { pending } = useFormStatus();
   const allowed=useAllowed(permission);
-  return (
+  const button = useRef<HTMLButtonElement>(null);
+  const [asking, setAsking] = useState(false);
+  return (<>
     <button
+      ref={button}
       type="submit"
       name={name}
       value={value}
@@ -119,13 +125,24 @@ export function SubmitButton({
       formAction={formAction}
       className={className}
       onClick={(e) => {
-        if (confirm && !window.confirm(confirm)) e.preventDefault();
+        // An incomplete form goes on to the browser's own "fill in this field" message.
+        const form = e.currentTarget.form;
+        if (!confirm || (form && !form.noValidate && !form.checkValidity())) return;
+        e.preventDefault();
+        setAsking(true);
       }}
     >
       {pending && <Loader2 className="size-3.5 animate-spin" />}
       {pending && pendingText ? pendingText : children}
     </button>
-  );
+    {asking && createPortal(<Dialog title="Are you sure?" onClose={() => setAsking(false)}>
+      <p className="whitespace-pre-line">{confirm}</p>
+      <footer>
+        <button type="button" data-first className="btn" onClick={() => setAsking(false)}>Cancel</button>
+        <button type="button" className="btn-primary" onClick={() => { setAsking(false); button.current?.form?.requestSubmit(button.current); }}>{children}</button>
+      </footer>
+    </Dialog>, document.body)}
+  </>);
 }
 
 const clientAvatar = ({ value, label }: { value: string; label: string }) => value
