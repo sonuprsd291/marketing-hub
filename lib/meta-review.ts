@@ -11,7 +11,7 @@ import { db, clients, creatorCollabs, creatorMessages, settings, users } from ".
 import { CollabError, approveMessage, draftMessages, saveCollabs, waitingMessages, type Send } from "./creator-collabs";
 import { creatorUsername } from "./creator-search-rules";
 import { setSetting } from "./settings";
-import { REVIEWER, REVIEW_DAYS, REVIEW_SENDS, REVIEW_SUBJECT, forTestCreator, openReview, reviewTokenFits, type ReviewLogin } from "./meta-review-rules";
+import { REVIEWER, REVIEW_SENDS, REVIEW_SUBJECT, forTestCreator, openReview, reviewEnds, reviewTokenFits, type ReviewLogin } from "./meta-review-rules";
 
 /* Meta's app reviewers sign in here: one client, one test creator, one page. They have no row in `users`, so getSession() never knows them and every other page, action and API stays closed. */
 
@@ -31,9 +31,17 @@ export async function createReviewLogin(a: { email: string; clientId: string; cr
   if (taken) throw new CollabError("A team member already uses this email. Use another one.");
   const inPlan = await db.query.creatorCollabs.findFirst({ where: and(eq(creatorCollabs.clientId, c.id), eq(creatorCollabs.username, creator)) });
   if (!inPlan) await saveCollabs(c, [{ username: creator }], by);
-  const password = randomBytes(15).toString("base64url"), endsAt = new Date(Date.now() + REVIEW_DAYS * 86400000).toISOString();
+  const password = randomBytes(15).toString("base64url"), endsAt = reviewEnds();
   await setSetting(KEY, JSON.stringify({ id: randomUUID(), email: email.data, passwordHash: await bcrypt.hash(password, 12), clientId: c.id, creator, endsAt } satisfies ReviewLogin));
   return { email: email.data, password, endsAt };
+}
+/** Moves the end to a year from now. The email, password and anyone signed in stay as they are. An ended login stays ended. */
+export async function extendReviewLogin() {
+  const saved = (await db.query.settings.findFirst({ where: eq(settings.key, KEY) }))?.value, r = openReview(saved ?? null);
+  if (!saved || !r) throw new CollabError("There is no active review login to extend.");
+  // Only the row just read is changed, so a login ended or replaced meanwhile isn't brought back.
+  const done = await db.update(settings).set({ value: JSON.stringify({ ...r, endsAt: reviewEnds() } satisfies ReviewLogin) }).where(and(eq(settings.key, KEY), eq(settings.value, saved))).returning({ key: settings.key });
+  if (!done.length) throw new CollabError("The review login just changed. Reload the page and try again.");
 }
 export const endReviewLogin = () => db.delete(settings).where(eq(settings.key, KEY));
 

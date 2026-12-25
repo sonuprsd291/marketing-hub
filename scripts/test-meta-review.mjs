@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { REVIEW_SUBJECT, forTestCreator, openReview, reviewTokenFits } from "../lib/meta-review-rules.ts";
+import { REVIEW_SUBJECT, forTestCreator, openReview, reviewEnds, reviewTokenFits } from "../lib/meta-review-rules.ts";
 import { ROLES } from "../lib/permissions.ts";
 
 const root = new URL("../", import.meta.url).pathname, read = (f) => fs.readFileSync(path.join(root, f), "utf8");
@@ -14,6 +14,7 @@ test("a missing, damaged or ended login lets nobody in", () => {
   assert.deepEqual(openReview(JSON.stringify(login), now), login);
   for (const bad of [null, "", "{", "null", "1", "[]", JSON.stringify({ ...login, clientId: "" }), JSON.stringify({ ...login, creator: undefined }), JSON.stringify({ ...login, endsAt: "soon" }), JSON.stringify({ ...login, endsAt: "2030-01-01T00:00:00Z" })]) assert.equal(openReview(bad, now), null, String(bad));
 });
+test("the login lasts a year, as Meta asks", () => assert.equal(reviewEnds(now), "2031-01-01T00:00:00.000Z"));
 test("only a token made for this login fits; a team session or an older login does not", () => {
   assert.equal(reviewTokenFits({ sub: REVIEW_SUBJECT, rid: "r1" }, login), true);
   for (const p of [{ sub: "user-1", rid: "r1" }, { sub: REVIEW_SUBJECT, rid: "r0" }, { sub: REVIEW_SUBJECT }, {}]) assert.equal(reviewTokenFits(p, login), false);

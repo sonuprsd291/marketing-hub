@@ -1,6 +1,8 @@
 /* The login Meta's app reviewers use. Pure (no server imports). It is not a team account: it opens /review and nothing else. */
 
-export const REVIEW_DAYS = 60;
+/** Meta asks for test logins that work for a year after the request is sent. */
+export const REVIEW_DAYS = 365;
+export const reviewEnds = (now = Date.now()) => new Date(now + REVIEW_DAYS * 86400000).toISOString();
 /** Messages a reviewer may send in 24 hours. */
 export const REVIEW_SENDS = 10;
 export const REVIEWER = "Meta reviewer";

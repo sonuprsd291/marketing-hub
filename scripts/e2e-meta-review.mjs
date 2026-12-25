@@ -8,7 +8,7 @@ import { eq } from "drizzle-orm";
 import { db } from "../lib/db/index.ts";
 import { clients, creatorMessages, settings, users } from "../lib/db/schema.ts";
 import { draftMessages, saveCollabs, waitingMessages } from "../lib/creator-collabs.ts";
-import { checkReviewLogin, createReviewLogin, endReviewLogin, reviewDraft, reviewLogin, reviewMessages, reviewSend } from "../lib/meta-review.ts";
+import { checkReviewLogin, createReviewLogin, endReviewLogin, extendReviewLogin, reviewDraft, reviewLogin, reviewMessages, reviewSend } from "../lib/meta-review.ts";
 import { REVIEWER, REVIEW_SENDS } from "../lib/meta-review-rules.ts";
 
 const NAMES = ["E2E review client", "E2E review other"], KEY = "meta_review_login", EMAIL = "e2e-review@example.com", TEAM = "e2e-review-team@example.com";
@@ -38,6 +38,18 @@ test("sign-in needs the right email and password", async () => {
   assert.ok(await checkReviewLogin(EMAIL, made.password));
   assert.equal(await checkReviewLogin(EMAIL, "wrong"), null);
   assert.equal(await checkReviewLogin(TEAM, made.password), null);
+});
+test("extending moves only the end date; an ended login can't be brought back", async () => {
+  const row = eq(settings.key, KEY), before = JSON.parse((await db.query.settings.findFirst({ where: row })).value);
+  await db.update(settings).set({ value: JSON.stringify({ ...before, endsAt: new Date(Date.now() + 86400000).toISOString() }) }).where(row);
+  await extendReviewLogin();
+  const after = JSON.parse((await db.query.settings.findFirst({ where: row })).value);
+  assert.deepEqual({ ...after, endsAt: before.endsAt }, before);
+  assert.ok(Date.parse(after.endsAt) > Date.now() + 364 * 86400000);
+  assert.ok(await checkReviewLogin(EMAIL, made.password));
+  await db.update(settings).set({ value: JSON.stringify({ ...before, endsAt: new Date(Date.now() - 1000).toISOString() }) }).where(row);
+  await assert.rejects(extendReviewLogin(), /no active review login/);
+  await db.update(settings).set({ value: JSON.stringify(before) }).where(row);
 });
 test("it sends to the test creator, and to nobody else", async () => {
   const r = await reviewLogin();
