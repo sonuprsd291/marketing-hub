@@ -1,3 +1,4 @@
+import { BrandMark } from "@/components/brand-mark";
 import Link from "next/link";
 import { PasswordInput } from "@/components/password-input";
 import { login } from "./actions";
@@ -11,7 +12,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <div className="login-bg flex min-h-screen flex-col items-center justify-center gap-6 px-4">
       <div className="flex items-center gap-3 text-white">
-        <span className="brand-mark" aria-label="DBS">dbs<span aria-hidden="true" className="brand-spark">✦</span></span>
+        <BrandMark />
         <div><div className="text-base font-bold leading-tight tracking-tight">Marketing Hub</div><div className="text-[11px] leading-tight text-[#9eacd0]">Marketing With DBS</div></div>
       </div>
       <form action={login} className="w-full max-w-sm rounded-2xl bg-white p-8 shadow-xl">

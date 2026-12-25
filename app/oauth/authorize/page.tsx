@@ -1,3 +1,4 @@
+import { BrandMark } from "@/components/brand-mark";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { getClient, getWriteMode, redirectMatches } from "@/lib/oauth";
@@ -37,7 +38,7 @@ export default async function Authorize({ searchParams }: { searchParams: SP }) 
   return <main className="grid min-h-screen place-items-center bg-slate-50 p-6">
     <form action={decide} className="w-full max-w-md rounded-2xl bg-white p-8 shadow-xl">
       {Object.entries(q).filter(([k]) => !["response_type", "code_challenge_method"].includes(k)).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
-      <div className="mb-5 flex items-center gap-3"><span className="brand-mark" aria-hidden="true">dbs</span><div><h1 className="text-xl font-semibold text-slate-900">Connect {client.name} to Marketing Hub</h1><p className="text-sm text-slate-500">Signed in as {session.email}</p></div></div>
+      <div className="mb-5 flex items-center gap-3"><BrandMark /><div><h1 className="text-xl font-semibold text-slate-900">Connect {client.name} to Marketing Hub</h1><p className="text-sm text-slate-500">Signed in as {session.email}</p></div></div>
       <ul className="space-y-3 text-sm text-slate-700">
         <li className="flex gap-3"><Eye className="mt-0.5 size-4 shrink-0 text-blue-600" /><span><b>Read only.</b> Claude can look up clients, results, SEO, paid and social data, ideas, approvals waiting and alerts.</span></li>
         <li className="flex gap-3"><Lock className="mt-0.5 size-4 shrink-0 text-blue-600" /><span><b>No settings, passwords or connection keys</b>, ever.{!canWrite && " Read only: Claude can’t change anything."}</span></li>
