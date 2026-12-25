@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, inArray } from "drizzle-orm";
 import { db, clients, contentIdeas } from "./db";
 import { sendEmail } from "./email";
+import { emailWanted } from "./notify-settings";
 import { getSetting, SETTING_KEYS, isConfigured, agencyName } from "./settings";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -9,7 +10,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 /** Weekly "what changed" email: what shipped, what moved, what needs approval. Sent to the alert address. */
 export async function emailSeoDigest(): Promise<boolean> {
   const to = (await getSetting(SETTING_KEYS.alertEmail)) || process.env.ALERT_EMAIL;
-  if (!to || !(await isConfigured.smtp())) return false;
+  if (!to || !(await isConfigured.smtp()) || !(await emailWanted("seo"))) return false;
   const week = Date.now() - 7 * 86400000;
   const list = await db.select().from(clients).where(eq(clients.active, true));
   const sections: string[] = [];

@@ -5,6 +5,7 @@ import { allLinks, getLink, markLinkSync, saveLink, secretOf } from "./client-in
 import { indiamartLeads, fromImTime, QUERY_TYPE, type IndiamartLead } from "./integrations/indiamart";
 import { suiteSecrets } from "./crm-sync";
 import { assertPublicUrl } from "./safe-fetch";
+import { isRecent, noteNew } from "./notify-settings";
 
 /*
  * IndiaMART enquiries. Each one is counted in Leads & sales (channel “IndiaMART”, no personal data kept here).
@@ -51,7 +52,7 @@ export async function pullIndiamart(c: Client, force = false): Promise<string | 
 
     const suite = await getLink(c.id, "dbs_suite");
     const inbound = suite && link.config.forward !== "0" ? suiteSecrets(suite).inboundKey : null;
-    let sent = 0;
+    let sent = 0, added = 0;
     const errors: string[] = [];
     for (const l of fresh) {
       let forwarded = false;
@@ -64,7 +65,9 @@ export async function pullIndiamart(c: Client, force = false): Promise<string | 
         campaign: l.QUERY_MCAT_NAME?.slice(0, 200) || null, formName: QUERY_TYPE[l.QUERY_TYPE ?? ""] ?? l.QUERY_TYPE ?? null,
         product: l.QUERY_PRODUCT_NAME?.slice(0, 200) || null, city: l.SENDER_CITY?.slice(0, 80) || null, forwarded,
       }).onConflictDoNothing();
+      if (isRecent(fromImTime(l.QUERY_TIME))) added++;
     }
+    await noteNew(c.id, "lead", added);
     // Only move the window forward when every enquiry reached the CRM; failed ones are retried next time.
     await saveLink(c.id, "indiamart", { ...config, pulledTo: errors.length ? from.toISOString() : to.toISOString() });
     await markLinkSync(c.id, "indiamart", errors.length ? errors[0] : null);
