@@ -4,7 +4,7 @@ import { db, clients, creatorCollabs, creatorMessages, type Client, type Creator
 import { creatorUsername, withoutContacts } from "./creator-search-rules";
 import { AD_PERMISSIONS, COLLAB_STAGES, OPEN_MESSAGES, isDay, isHttp, isMonth, messageBlock, nextStep, sendProblem, stageAfterSend, type AdPermission, type CollabStage } from "./creator-collab-rules";
 import { ApiError } from "./integrations/http";
-import { metaCreators, sendCreatorMessage } from "./integrations/meta-creators";
+import { creatorLookup, metaCreators, sendCreatorMessage } from "./integrations/meta-creators";
 import { creatorToken } from "./creator-login";
 import { CreatorLoginError } from "./creator-login-rules";
 import { taskToday } from "./tasks";
@@ -130,7 +130,8 @@ export async function approveMessage(id: string, by: string, meta: Send = META):
   let token: string, to: string | undefined;
   try {
     token = await meta.token(client.facebookPageId);
-    to = (await meta.find(client.instagramAccountId, token, { username: c.username, fields: "messaging_id,is_paid_partnership_messages_enabled" })).data?.[0]?.messaging_id;
+    const ig = client.instagramAccountId;
+    to = (await creatorLookup((params) => meta.find(ig, token, params), c.username)("messaging_id"))?.messaging_id;
   } catch (e) { return stop("failed", e instanceof CreatorLoginError ? e.message : e instanceof ApiError ? sendProblem(e.code, e.subcode, e.message) : "Could not reach Meta. Nothing was sent; try again."); }
   if (!to) return stop("failed", "Meta gives no way to message this creator: they haven't joined the creator marketplace, have over 250,000 followers or switched brand messages off. Send it by hand or by email, then mark it as sent.");
   try { await meta.send(client.facebookPageId, token, to, m.text); }
