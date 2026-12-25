@@ -3,6 +3,7 @@ import { jwtVerify } from "jose";
 
 /**
  * First-line auth check: visitors without a valid, unexpired session token are sent to /login.
+ * /review is left out: it has its own sign-in for Meta's app reviewers (lib/meta-review.ts).
  * This checks the signature and expiry only. Pages and server actions still load the account from the
  * database (getSession / requireUser / requirePermission), which is what enforces roles and revoked sessions.
  */
@@ -28,5 +29,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!login|\\.well-known|api/mcp|api/oauth|forgot-password|reset-password|join|onboard|api/wp-plugin/update|api/wp-plugin/download|api/cron|api/media|api/sheet-feed|_next/static|_next/image|favicon.ico|icon|apple-icon|manifest.webmanifest|icon-).*)"],
+  matcher: ["/((?!login|\\.well-known|api/mcp|api/oauth|forgot-password|reset-password|join|onboard|review$|api/wp-plugin/update|api/wp-plugin/download|api/cron|api/media|api/sheet-feed|_next/static|_next/image|favicon.ico|icon|apple-icon|manifest.webmanifest|icon-).*)"],
 };

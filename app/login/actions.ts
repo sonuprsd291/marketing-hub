@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createSession, verifyLogin } from "@/lib/auth";
+import { checkReviewLogin, startReview } from "@/lib/meta-review";
 import { clientIp } from "@/lib/client-ip";
 import { clearAttempts, isThrottled, recordAttempt, throttleKeys } from "@/lib/auth-throttle";
 
@@ -14,6 +15,9 @@ export async function login(fd: FormData) {
   const h = await headers();
   const keys = throttleKeys(email, clientIp((n) => h.get(n)));
   if (await isThrottled("login", keys)) redirect(`/login?error=Too+many+attempts.+Try+again+in+15+minutes${nextQ(fd)}`);
+  // Meta's app reviewers get their own page and never a team session.
+  const review = await checkReviewLogin(email, password);
+  if (review) { await clearAttempts("login", keys.filter((k) => k.key.startsWith("email:"))); await startReview(review); redirect("/review"); }
   const user = await verifyLogin(email, password);
   if (!user) {
     await recordAttempt("login", keys);
