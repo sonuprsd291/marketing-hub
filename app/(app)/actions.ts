@@ -147,6 +147,14 @@ export async function saveClient(fd: FormData) {
   }
   const {recordSourceLink}=await import("@/lib/data-history");
   await Promise.all(([ ["gsc","gscSiteUrl"], ["ga4","ga4PropertyId"], ["meta","metaAdAccountId"], ["google_ads","googleAdsCustomerId"], ["facebook","facebookPageId"], ["instagram","instagramAccountId"] ] as const).map(([source,field])=>recordSourceLink(clientId!,source,values[field],oldClient?.[field]??null)));
+  if (!id && fd.get("intake") === "1") {
+    // New client whose details come from the client: create the onboarding link straight away.
+    const base = process.env.APP_URL;
+    if (base) { const { createIntakeLink } = await import("@/lib/client-intake"); await createIntakeLink(clientId!, base); }
+    revalidatePath("/", "layout");
+    const q = base ? `ok=${encodeURIComponent("Client created. Copy the onboarding link below and send it to the client.")}` : `error=${encodeURIComponent("Client created, but set APP_URL on the server so the onboarding link points to your app's address.")}`;
+    redirect(`/clients/${clientId}/edit?${q}#onboarding`);
+  }
   back(null, `/clients/${clientId}`, { ok: id ? "Client updated" : "Client created — click “Sync now” to pull data" });
 }
 
