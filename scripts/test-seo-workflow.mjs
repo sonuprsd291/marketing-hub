@@ -31,11 +31,11 @@ test("the Search menu groups pages by what you work on, and each group opens its
   for (const [i, g] of SEARCH_GROUPS.entries()) for (const t of g.tools) if (!t.href) assert.equal(activeMenuHref(seo.root, seo.items, `/seo/${t.slug}`), `/seo/${menu[i + 1].slug}`, t.slug);
 });
 
-test("every Search page belongs to exactly one of the four phases", () => {
-  assert.deepEqual(SEARCH_GROUPS.map((g) => g.label), ["1 Keywords", "2 Site setup", "3 Pages", "4 Go live"]);
+test("every Search page belongs to exactly one group: To do or one of the four phases", () => {
+  assert.deepEqual(SEARCH_GROUPS.map((g) => g.label), ["To do", "Keywords", "Site setup", "Pages", "Go live"]);
   const cases = { "/seo/services": "keywords", "/seo/sheet": "keywords", "/seo/review": "keywords", "/seo/rankings": "keywords", "/seo/keywords": "keywords", "/seo/insights": "keywords", "/seo/search-data": "keywords", "/seo/competitors": "keywords",
     "/seo/site-check": "site", "/seo/technical": "site", "/seo/ai-search": "site",
-    "/seo/briefs": "pages", "/seo/facts": "pages", "/seo/queue": "pages", "/seo/page-improve": "pages", "/seo/pages": "pages", "/seo/content-refresh": "pages", "/seo/internal-links": "pages", "/seo/missing-images": "pages", "/seo/products": "pages", "/seo/content": "pages", "/seo/article-drafting": "pages", "/seo/ctr-rewriter": "pages", "/seo/schema": "pages",
+    "/seo/briefs": "pages", "/seo/facts": "todo", "/seo/queue": "todo", "/seo/page-improve": "todo", "/seo/pages": "pages", "/seo/content-refresh": "pages", "/seo/internal-links": "pages", "/seo/missing-images": "site", "/seo/products": "pages", "/seo/content": "pages", "/seo/article-drafting": "pages", "/seo/ctr-rewriter": "pages", "/seo/schema": "pages",
     "/seo/indexing": "live", "/seo/performance": "live", "/seo/changes": "live", "/seo/reports": "live" };
   for (const [path, group] of Object.entries(cases)) assert.equal(searchGroupOf(path)?.group, group, path);
   assert.equal(searchGroupOf("/seo"), null, "the overview belongs to no group");
@@ -44,7 +44,7 @@ test("every Search page belongs to exactly one of the four phases", () => {
   assert.equal(searchGroupOf("/inbox"), null, "approvals belong to Approvals");
   const all = SEARCH_GROUPS.flatMap((g) => g.tools.map((t) => t.slug));
   assert.equal(new Set(all).size, all.length, "no page in two groups");
-  assert.equal(searchGroup("pages").tools.find((t) => t.slug === "approvals").href, "/inbox?tab=website", "pages link to what is waiting for approval");
+  assert.equal(searchGroup("todo").tools.find((t) => t.slug === "approvals").href, "/inbox?tab=website", "To do links to what is waiting for approval");
 });
 
 test("product pages appear under Pages only for online stores", () => {
@@ -73,7 +73,7 @@ test("next step: setup, then approvals, then a first scan, then the top of the t
   assert.equal(seoNextStep(ok, "").stage, "results");
 });
 
-test("every SEO page is in the four-phase menu, so the overview needs no menu of its own", () => {
+test("every SEO page is in the menu, so the overview needs no menu of its own", () => {
   const menu = new Set(SEARCH_GROUPS.flatMap((g) => g.tools.map(toolHref)));
   for (const s of SEO_STAGES) for (const t of s.tools) assert.ok(menu.has(toolHref(t)), t.slug);
 });

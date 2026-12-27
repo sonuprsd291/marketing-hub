@@ -2422,7 +2422,6 @@ td>.rank-tag:first-child{margin-left:0}
 .is-seo .seo-flow-tools{flex:1 1 auto;order:0;min-width:0}
 .is-seo .seo-flow-tools a{padding:5px 11px;white-space:nowrap}
 .seo-flow-done{margin-right:4px;color:#059669;font-weight:700}
-.seo-flow-more{flex:none}
 .row-menu-panel a{display:block;border-radius:8px;padding:8px 10px;font-size:13px;color:var(--ink-2);text-decoration:none;white-space:nowrap}
 .row-menu-panel a:hover,.row-menu-panel a[aria-current=page]{background:#f0f4ff;color:var(--accent-hover)}
 .seo-flow.is-seo{position:relative;z-index:8}

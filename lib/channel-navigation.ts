@@ -3,13 +3,14 @@ export type Channel = "seo" | "paid" | "social";
 export type ChannelItem = { slug: string; label: string; hidden?: boolean; match?: string[]; menu?: string; href?: string };
 export const CHANNELS: { key: Channel; label: string; root: string; description: string; items: ChannelItem[] }[] = [
   { key:"seo", label:"SEO", root:"/seo", description:"Google search: keywords, pages, site health, content and results.", items:[
-    // The menu groups Search by what you work on (lib/seo-workflow.ts SEARCH_GROUPS): each group opens its first page; its other pages are tabs on that group.
+    // The menu groups Search by what you work on (lib/seo-workflow.ts SEARCH_GROUPS): each group opens its first page; its other pages are in the row below.
     {slug:"",label:"Overview",match:["steps","find"]},
-    {slug:"services",label:SEO_PAGE.services,menu:"1 Keywords",match:["sheet","review","keywords","search-data","rankings","insights","competitors"]},
-    {slug:"site-check",label:SEO_PAGE["site-check"],menu:"2 Site setup",match:["ai-search","technical"]},
-    {slug:"briefs",label:SEO_PAGE.briefs,menu:"3 Pages",match:["facts","ctr-rewriter","schema","queue","pages","page-improve","content-refresh","internal-links","missing-images","products","content","article-drafting"]},
-    {slug:"indexing",label:SEO_PAGE.indexing,menu:"4 Go live",match:["performance","changes","reports"]},
-    ...(Object.entries(SEO_PAGE).filter(([slug])=>!["services","site-check","briefs","indexing"].includes(slug)).map(([slug,label])=>({slug,label,hidden:true}))),
+    {slug:"queue",label:SEO_PAGE.queue,menu:"To do",match:["facts","page-improve"]},
+    {slug:"services",label:SEO_PAGE.services,menu:"Keywords",match:["sheet","review","keywords","search-data","rankings","insights","competitors"]},
+    {slug:"site-check",label:SEO_PAGE["site-check"],menu:"Site setup",match:["ai-search","technical","missing-images"]},
+    {slug:"briefs",label:SEO_PAGE.briefs,menu:"Pages",match:["schema","pages","ctr-rewriter","content-refresh","internal-links","products","content","article-drafting"]},
+    {slug:"indexing",label:SEO_PAGE.indexing,menu:"Go live",match:["performance","changes","reports"]},
+    ...(Object.entries(SEO_PAGE).filter(([slug])=>!["queue","services","site-check","briefs","indexing"].includes(slug)).map(([slug,label])=>({slug,label,hidden:true}))),
   ]},
   { key:"paid", label:"Ads", root:"/ads", description:"Paid media performance and creative operations.", items:[
     // The bar groups these by phase (lib/ad-workflow-steps.ts AD_PHASES).
