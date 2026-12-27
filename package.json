@@ -20,6 +20,7 @@
     "test:meta-review": "node --env-file-if-exists=.env --conditions=react-server --import ./scripts/fixtures/next-stubs.mjs --import tsx --test --test-force-exit scripts/e2e-meta-review.mjs",
     "test:notify": "node --env-file-if-exists=.env --conditions=react-server --import ./scripts/fixtures/next-stubs.mjs --import tsx --test --test-force-exit scripts/e2e-notify.mjs",
     "test:alerts": "node --env-file-if-exists=.env --conditions=react-server --import ./scripts/fixtures/next-stubs.mjs --import tsx --test --test-force-exit scripts/e2e-alerts.mjs",
+    "test:mcp-reports": "node --env-file-if-exists=.env --conditions=react-server --import ./scripts/fixtures/next-stubs.mjs --import tsx --test --test-force-exit scripts/e2e-mcp-reports.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node scripts/migrate.mjs",
     "db:push": "drizzle-kit push",
