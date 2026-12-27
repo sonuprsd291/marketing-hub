@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, tasks, taskLogs, clients } from "./db";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
+import { MonthPlanError, planClientMonth, planSummary } from "./month-plan";
 import { teamMembers, memberName, taskToday, changeTaskStatus, workEntries } from "./tasks";
 import { matchMember, parseMinutes, isOverdue, serviceLabel, statusLabel, recurrenceLabel, OPEN_STATUSES, SERVICE_KEYS, PRIORITY_KEYS, RECURRENCE_KEYS, STATUS_KEYS, taskLinks, withMainLink, isLink, MAX_TASK_LINKS, type TaskStatus, isRepeating, splitQuantity, countLabel, outcomeLabel, worked } from "./task-rules";
 
@@ -170,4 +171,14 @@ export async function workLogReport(a: { person?: string; client?: string; from?
     entries: rows.slice(0, Math.min(a.limit ?? 100, 500)).map(({ e, clientName, taskTitle }) => ({ day: e.day, person: name(e.userId), client: clientName ?? "Internal", service: serviceLabel(e.service), task: taskTitle ?? undefined, what: e.note, link: e.link ?? undefined })),
     note: "The work log is separate from tasks: people write down what they did each day. It does not track time. Days are IST.",
   };
+}
+
+/** Plans a client's month exactly like the Hub's Plan month button. Safe to repeat: work the client already has is skipped. */
+export async function planMonthTool(w: Who, a: { client: string; month?: string; assignee?: string; onboarding?: boolean }) {
+  await allowChange(w, "drafts", "edit_content");
+  const c = await resolveClient(a.client);
+  if (a.month !== undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(a.month)) throw new ToolError("month: use YYYY-MM.");
+  const assigneeId = (await assignee(a.assignee, w)) ?? null;
+  const p = await planClientMonth({ clientId: c.id, userId: w.userId, month: a.month, assigneeId, onboarding: !!a.onboarding }).catch((e) => { throw e instanceof MonthPlanError ? new ToolError(e.message) : e; });
+  return { client: c.name, month: p.month, result: planSummary(p), tasksAdded: p.tasks, repeatingAdded: p.repeating, link: `${process.env.APP_URL || ""}/clients/${c.id}` };
 }

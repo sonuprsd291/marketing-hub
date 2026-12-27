@@ -4,8 +4,9 @@ import { ARCHIVE_DAYS, TOP_IDEAS, channelOf, rankIdeas, topPerClient } from "./i
 import { adviceOf, changeProblems, ideaProblems } from "./advice";
 import { NO_RULES } from "./advice-rules";
 import { and, desc, eq, gte, inArray, lte, ne, sql, asc } from "drizzle-orm";
+import { changePct, dataGap, yearBefore, type Compare, type Dates } from "./mcp-range-math";
 import { checkLine } from "./alert-recheck-rules";
-import { db, indexStatus, sitemapFiles, clients, siteConnections, metricsDaily, keywordStats, pageStats, campaignStats, alerts, seoChanges, adChanges, socialPosts, contentIdeas, rankKeywords, socialMedia, type Client } from "./db";
+import { db, indexStatus, sitemapFiles, clients, siteConnections, metricsDaily, gbpDaily, merchantDaily, linkedinDaily, crmLeads, keywordStats, pageStats, campaignStats, alerts, seoChanges, adChanges, socialPosts, contentIdeas, rankKeywords, socialMedia, type Client } from "./db";
 import { servicesOf } from "./client-services";
 import { countryCode, deviceCode } from "./gsc-store-math";
 import { volumesFor, livePositions } from "./keyword-data";
@@ -74,8 +75,25 @@ export async function clientProfile(c: Client) {
 }
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
-/** Date range: explicit start/end (YYYY-MM-DD), or the last `days` days ending yesterday. */
-export function range(a: { days?: number; start?: string; end?: string }) {
+type RangeArgs = { days?: number; start?: string; end?: string; compare?: Compare };
+/** Date range: explicit start/end (YYYY-MM-DD), or the last `days` days ending yesterday. Compared with the equal period just before, or the same dates last year. */
+export function range(a: RangeArgs) {
+  const r = baseRange(a);
+  if (a.compare !== "year") return r;
+  if (r.days > 366) throw new ToolError("Use a range of a year or less to compare with last year.");
+  return { ...r, prevStart: yearBefore(r.start), prevEnd: yearBefore(r.end) };
+}
+/** For tools that compare only when asked: the earlier dates, and why they can't be used (if so). */
+const earlier = (r: { prevStart: string; prevEnd: string }, firstDay: string | null | undefined) => { const dates: Dates = { start: r.prevStart, end: r.prevEnd }; return { dates, gap: dataGap(firstDay, dates) }; };
+const DAILY = { gbp: gbpDaily, merchant: merchantDaily, linkedin: linkedinDaily };
+/** With compare: the dates used, and a plain reason when the Hub holds too little to compare with. Without it the answer stays as it was. */
+async function dailyGap(c: Client, a: RangeArgs, r: { prevStart: string; prevEnd: string }, kind: keyof typeof DAILY) {
+  if (!a.compare) return { gap: null, extra: {} };
+  const t = DAILY[kind], [first] = await db.select({ day: sql<string | null>`min(${t.date})::text` }).from(t).where(eq(t.clientId, c.id));
+  const { dates, gap } = earlier(r, first?.day);
+  return { gap, extra: { comparedWith: dates, ...(gap ? { comparison: gap } : {}) } };
+}
+function baseRange(a: { days?: number; start?: string; end?: string }) {
   const iso = /^\d{4}-\d{2}-\d{2}$/;
   if (a.start && a.end) {
     if (!iso.test(a.start) || !iso.test(a.end) || a.start > a.end) throw new ToolError("start and end must be YYYY-MM-DD with start ≤ end.");
@@ -114,19 +132,22 @@ async function planNote(c: Client, need: "paid" | "social") {
   return has ? null : `${need === "paid" ? "Paid ads are" : "Social media is"} not part of ${c.name}'s plan (services: ${servicesLabel(servicesOf(c))}), so there is nothing to show here.`;
 }
 
-export async function performance(c: Client, a: { days?: number; start?: string; end?: string }) {
+export async function performance(c: Client, a: RangeArgs) {
   const r = range(a);
-  const [now, prev] = await Promise.all([totals(c.id, r.start, r.end), totals(c.id, r.prevStart, r.prevEnd)]);
+  const [now, prev, firsts] = await Promise.all([totals(c.id, r.start, r.end), totals(c.id, r.prevStart, r.prevEnd),
+    a.compare ? db.select({ source: metricsDaily.source, day: sql<string | null>`min(${metricsDaily.date})::text` }).from(metricsDaily).where(eq(metricsDaily.clientId, c.id)).groupBy(metricsDaily.source) : []]);
+  const gapOf = (s: string) => (a.compare ? earlier(r, firsts.find((f) => f.source === s)?.day).gap : null);
   const sources = Object.fromEntries(Object.keys(now).map((s) => {
-    const cur = shape(s, now[s] as unknown as Record<string, number>), before = prev[s] ? shape(s, prev[s] as unknown as Record<string, number>) : null;
+    const cur = shape(s, now[s] as unknown as Record<string, number>), gap = gapOf(s), before = prev[s] && !gap ? shape(s, prev[s] as unknown as Record<string, number>) : null;
     const change = before ? Object.fromEntries(Object.entries(cur).map(([k, v]) => { const b = before[k]; return [k, typeof v === "number" && typeof b === "number" ? pct(v, b) : null]; })) : null;
-    return [s, { ...cur, changePct: change, daysWithData: now[s].daysWithData }];
+    return [s, { ...cur, changePct: change, daysWithData: now[s].daysWithData, ...(a.compare ? { before, ...(gap ? { comparison: gap } : before ? { daysWithDataBefore: prev[s].daysWithData } : { comparison: "Nothing recorded in the earlier dates." }) } : {}) }];
   }));
+  const stopped = a.compare ? Object.keys(prev).filter((s) => !now[s]) : [];
   const paid = ["meta", "google_ads"].map((s) => now[s]).filter(Boolean);
   const spend = paid.reduce((n, x) => n + x.spend, 0), leads = paid.reduce((n, x) => n + x.leads, 0);
   const { servicesOf, servicesLabel, offersAds } = await import("./client-services");
   const plan = { services: servicesLabel(servicesOf(c)), ...(offersAds(c) ? {} : { paidAds: "Not part of this client's plan, so paidTotal stays at zero." }) };
-  return { client: c.name, currency: c.currency || "INR", plan, period: { start: r.start, end: r.end, comparedWith: { start: r.prevStart, end: r.prevEnd } }, paidTotal: { spend: r2(spend), leads, costPerLead: leads ? r2(spend / leads) : null }, sources, note: "gsc = Google Search Console, ga4 = Google Analytics, meta / google_ads = ad platforms. Latest 2–3 days of Search Console data may be incomplete." };
+  return { client: c.name, currency: c.currency || "INR", plan, period: { start: r.start, end: r.end, comparedWith: { start: r.prevStart, end: r.prevEnd } }, paidTotal: { spend: r2(spend), leads, costPerLead: leads ? r2(spend / leads) : null }, sources, ...(stopped.length ? { onlyInEarlierDates: Object.fromEntries(stopped.map((s) => [s, shape(s, prev[s] as unknown as Record<string, number>)])) } : {}), note: "gsc = Google Search Console, ga4 = Google Analytics, meta / google_ads = ad platforms. Latest 2–3 days of Search Console data may be incomplete." };
 }
 
 /** Search Console queries and pages (last 28 days, with the previous 28) plus easy wins. */
@@ -409,30 +430,42 @@ export async function postStatus(c: Client, ids: string[]) {
 }
 
 // ─── Leads & listings (Business Suite, IndiaMART, Google Business Profile, Merchant Center) ──
-export async function leadResults(c: Client, a: { days?: number; start?: string; end?: string }) {
+export async function leadResults(c: Client, a: RangeArgs) {
   const { crmResults } = await import("./crm-sync");
   const { linksOf } = await import("./client-integrations");
   const has = new Set((await linksOf(c.id)).map((l) => l.provider));
   if (!has.has("dbs_suite") && !has.has("indiamart")) throw new ToolError(`${c.name} has no Business Suite or IndiaMART connected (Client setup → Leads & listings).`);
   const r = range(a);
   const x = await crmResults(c.id, r);
+  const total = (t: typeof x.total) => ({ ...t, winRate: t.winRate === null ? null : Math.round(t.winRate * 100) });
+  let compared = {};
+  if (a.compare) {
+    const [first] = await db.select({ day: sql<string | null>`to_char(min(${crmLeads.createdAt}) at time zone 'UTC', 'YYYY-MM-DD')` }).from(crmLeads).where(and(eq(crmLeads.clientId, c.id), eq(crmLeads.forwarded, false)));
+    const { dates, gap } = earlier(r, first?.day), old = gap ? null : (await crmResults(c.id, dates)).total;
+    compared = { comparedWith: dates, ...(old ? { before: total(old), changePct: { leads: changePct(x.total.leads, old.leads), won: changePct(x.total.won, old.won), wonValue: changePct(x.total.wonValue, old.wonValue) }, comparison: "Newer leads have had less time to be won, so compare lead numbers first." } : { comparison: gap }) };
+  }
   return {
     client: c.name, currency: c.currency || "INR", range: { start: r.start, end: r.end }, sources: x.origins,
-    total: { ...x.total, winRate: x.total.winRate === null ? null : Math.round(x.total.winRate * 100) },
+    total: total(x.total), ...compared,
     byChannel: x.channels.map((ch) => ({ channel: ch.label, leads: ch.leads, won: ch.won, lost: ch.lost, winRatePct: ch.winRate === null ? null : Math.round(ch.winRate * 100), wonValue: r2(ch.wonValue), paid: r2(ch.paid), adSpend: ch.spend === null ? null : r2(ch.spend), costPerLead: ch.costPerLead === null ? null : r2(ch.costPerLead), costPerSale: ch.costPerSale === null ? null : r2(ch.costPerSale), returnOnSpend: ch.roas === null ? null : r2(ch.roas) })),
     topCampaigns: x.campaigns.map((cp) => ({ campaign: cp.campaign, channel: cp.channel, leads: cp.leads, won: cp.won, wonValue: r2(cp.wonValue) })),
     note: "Won value = invoiced amount, else the deal value. Win rate needs at least 3 closed leads. Ad spend appears only where a channel maps to one ad platform.",
   };
 }
 
-export async function orderProfit(c: Client, a: { days?: number; start?: string; end?: string }) {
-  const { profitFor, storeOf } = await import("./store-orders");
+export async function orderProfit(c: Client, a: RangeArgs) {
+  const { profitFor, profitTotals, storeOf } = await import("./store-orders");
   if (!(await storeOf(c.id))) throw new ToolError(`${c.name} has no online store with order sync on (Client setup → Website & store).`);
   const r = range(a), x = await profitFor(c, { start: r.start, end: r.end });
   const pc = (v: number | null) => (v === null ? null : Math.round(v * 100));
   const row = (t: typeof x.total) => ({ orders: t.orders, delivered: t.delivered, returned: t.returned, cancelled: t.cancelled, onTheWay: t.pending, returnRatePct: pc(t.returnRate), deliveredSales: r2(t.sales) });
+  let compared = {};
+  if (a.compare) {
+    const { dates, gap } = earlier(r, x.firstDay), old = gap ? null : await profitTotals(c, dates);
+    compared = { comparedWith: dates, ...(old ? { before: { ...row(old.total), adSpend: r2(old.spend), profitAfterAds: old.ready ? r2(old.total.contribution - old.spend) : null }, changePct: { orders: changePct(x.total.orders, old.total.orders), delivered: changePct(x.total.delivered, old.total.delivered), deliveredSales: changePct(x.total.sales, old.total.sales), adSpend: changePct(x.spend, old.spend) } } : { comparison: gap }) };
+  }
   return {
-    client: c.name, currency: c.currency || "INR", range: { start: r.start, end: r.end }, ordersLoadedFrom: x.firstDay,
+    client: c.name, currency: c.currency || "INR", range: { start: r.start, end: r.end }, ...compared, ordersLoadedFrom: x.firstDay,
     total: { ...row(x.total), onTheWayValue: r2(x.total.pendingValue), adSpend: r2(x.spend), deliveredReturnOnSpend: x.spend ? r2(x.total.sales / x.spend) : null },
     costsEntered: x.ready, profitAfterAds: x.ready ? r2(x.total.contribution - x.spend) : null, breakEvenAdCostPerOrder: x.ready && x.breakEven !== null ? r2(x.breakEven) : null,
     cod: row(x.cod), prepaid: row(x.prepaid),
@@ -442,50 +475,50 @@ export async function orderProfit(c: Client, a: { days?: number; start?: string;
   };
 }
 
-export async function googleBusiness(c: Client, a: { days?: number; start?: string; end?: string }) {
+export async function googleBusiness(c: Client, a: RangeArgs) {
   const { gbpSummary } = await import("./gbp");
   const { getLink } = await import("./client-integrations");
   const link = await getLink(c.id, "gbp");
   if (!link?.config.location) throw new ToolError(`${c.name} has no Google Business Profile linked (Client setup → Leads & listings).`);
   const r = range(a);
-  const s = await gbpSummary(c.id, r, { start: r.prevStart, end: r.prevEnd });
+  const [s, { gap, extra }] = await Promise.all([gbpSummary(c.id, r, { start: r.prevStart, end: r.prevEnd }), dailyGap(c, a, r, "gbp")]);
   return {
-    client: c.name, location: link.config.title, range: { start: r.start, end: r.end }, note: "Google publishes these figures 2–3 days late.",
-    current: s.cur, previous: s.old,
-    change: { calls: pct(s.cur.calls, s.old.calls), websiteClicks: pct(s.cur.websiteClicks, s.old.websiteClicks), directions: pct(s.cur.directions, s.old.directions), views: pct(s.cur.views, s.old.views) },
+    client: c.name, location: link.config.title, range: { start: r.start, end: r.end }, ...extra, note: "Google publishes these figures 2–3 days late.",
+    current: s.cur, previous: gap ? null : s.old,
+    change: gap ? null : { calls: pct(s.cur.calls, s.old.calls), websiteClicks: pct(s.cur.websiteClicks, s.old.websiteClicks), directions: pct(s.cur.directions, s.old.directions), views: pct(s.cur.views, s.old.views) },
     rating: { average: s.lifetime.avg === null ? null : r2(s.lifetime.avg), reviews: s.lifetime.n, source: s.lifetime.fromGoogle ? "Google lifetime figures" : "average of synced reviews", syncedAtOrBelow3Stars: s.rating.low, newInRange: s.newReviews },
     reviewFlow: { last30Days: s.flow.last30, last90Days: s.flow.last90, previous90Days: s.flow.prev90, daysSinceLastReview: s.flow.daysSinceLast, usualDaysBetween: s.flow.typicalGap, status: s.flow.status, summary: s.flow.message, perMonth: s.flow.months },
     waitingForReply: s.waiting.map((w) => ({ rating: w.rating, reviewer: w.reviewer, comment: (w.comment ?? "").slice(0, 500), date: w.createdAt.toISOString().slice(0, 10), hasDraft: !!w.draft })),
   };
 }
 
-export async function merchantCenter(c: Client, a: { days?: number; start?: string; end?: string }) {
+export async function merchantCenter(c: Client, a: RangeArgs) {
   const { merchantSummary, STATUS_LABEL, issueLabel } = await import("./merchant");
   const { getLink } = await import("./client-integrations");
   const link = await getLink(c.id, "merchant");
   if (!link?.config.accountId) throw new ToolError(`${c.name} has no Merchant Center linked (Client setup → Leads & listings).`);
   const r = range(a);
-  const s = await merchantSummary(c.id, r, { start: r.prevStart, end: r.prevEnd });
+  const [s, { gap, extra }] = await Promise.all([merchantSummary(c.id, r, { start: r.prevStart, end: r.prevEnd }), dailyGap(c, a, r, "merchant")]);
   return {
-    client: c.name, account: link.config.name, range: { start: r.start, end: r.end },
-    current: s.cur, previous: s.old, change: { clicks: pct(s.cur.clicks, s.old.clicks), impressions: pct(s.cur.impressions, s.old.impressions) },
+    client: c.name, account: link.config.name, range: { start: r.start, end: r.end }, ...extra,
+    current: s.cur, previous: gap ? null : s.old, change: gap ? null : { clicks: pct(s.cur.clicks, s.old.clicks), impressions: pct(s.cur.impressions, s.old.impressions) },
     products: Object.fromEntries(Object.entries(s.statuses).map(([k, v]) => [STATUS_LABEL[k] ?? k, v])),
     problems: s.issues.slice(0, 15).map((i) => ({ problem: issueLabel(i.code), blocksProduct: i.severity === "DISAPPROVED", products: i.products })),
     worstAffected: s.problemProducts.slice(0, 10).map((p) => ({ offerId: p.offerId, title: p.title, status: STATUS_LABEL[p.status ?? ""] ?? p.status, clicks30d: p.clicks30, issues: p.issues.map((i) => issueLabel(i.code)) })),
   };
 }
 
-export async function linkedinPage(c: Client, a: { days?: number; start?: string; end?: string }) {
+export async function linkedinPage(c: Client, a: RangeArgs) {
   const { linkedinSummary } = await import("./linkedin");
   const { getLink } = await import("./client-integrations");
   const link = await getLink(c.id, "linkedin");
   if (!link?.config.orgId) throw new ToolError(`${c.name} has no LinkedIn page linked (Client setup → Leads & listings).`);
   const r = range(a);
-  const s = await linkedinSummary(c.id, r, { start: r.prevStart, end: r.prevEnd });
+  const [s, { gap, extra }] = await Promise.all([linkedinSummary(c.id, r, { start: r.prevStart, end: r.prevEnd }), dailyGap(c, a, r, "linkedin")]);
   return {
-    client: c.name, page: link.config.name, followers: link.config.followers ? Number(link.config.followers) : null, range: { start: r.start, end: r.end },
-    current: s.cur, previous: s.old, change: { impressions: pct(s.cur.impressions, s.old.impressions), clicks: pct(s.cur.clicks, s.old.clicks) },
-    engagementRatePct: s.engagementRate === null ? null : r2(s.engagementRate * 100), previousEngagementRatePct: s.prevEngagementRate === null ? null : r2(s.prevEngagementRate * 100),
+    client: c.name, page: link.config.name, followers: link.config.followers ? Number(link.config.followers) : null, range: { start: r.start, end: r.end }, ...extra,
+    current: s.cur, previous: gap ? null : s.old, change: gap ? null : { impressions: pct(s.cur.impressions, s.old.impressions), clicks: pct(s.cur.clicks, s.old.clicks) },
+    engagementRatePct: s.engagementRate === null ? null : r2(s.engagementRate * 100), previousEngagementRatePct: gap || s.prevEngagementRate === null ? null : r2(s.prevEngagementRate * 100),
   };
 }
 
@@ -507,14 +540,19 @@ export async function monthCycleStatus(c: Client | null) {
 }
 
 /** Everything done for the client in the range: tasks finished, daily work logged, and what went live through the Hub. */
-export async function workDone(c: Client, a: { days?: number; start?: string; end?: string }) {
+export async function workDone(c: Client, a: RangeArgs) {
   const { allWorkFor } = await import("./report-work");
   // Work logged today counts: without explicit dates the range ends today (India time), not yesterday.
   const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
   const r = a.start && a.end ? range(a) : (() => { const n = Math.min(Math.max(Math.round(a.days ?? 30), 1), 365); return { start: day(new Date(Date.parse(today) - (n - 1) * 86400000)), end: today }; })();
   const w = await allWorkFor(c.id, { start: r.start, end: r.end });
-  if (!w) return { client: c.name, range: { start: r.start, end: r.end }, total: 0, note: "Nothing recorded as done in this period (client-visible tasks, work logs, live website/ad changes, page changes logged by hand, published posts, review replies)." };
-  return { client: c.name, range: { start: r.start, end: r.end }, total: w.total, summary: w.brief.map((b) => b.label), groups: w.groups.map((g) => ({ group: g.label, items: g.items })), note: "Same list the client report shows under work done. Only tasks marked visible to the client are included." };
+  let compared = {};
+  if (a.compare) {
+    const b = range({ start: r.start, end: r.end, compare: a.compare }), { dates, gap } = earlier(b, day(c.createdAt)), old = gap ? null : await allWorkFor(c.id, dates);
+    compared = { comparedWith: dates, ...(gap ? { comparison: `Not compared: ${c.name} was added to the Hub on ${day(c.createdAt)}, so work from ${dates.start} to ${dates.end} is missing or incomplete.` } : { before: { total: old?.total ?? 0, summary: old?.brief.map((x) => x.label) ?? [] } }) };
+  }
+  if (!w) return { client: c.name, range: { start: r.start, end: r.end }, ...compared, total: 0, note: "Nothing recorded as done in this period (client-visible tasks, work logs, live website/ad changes, page changes logged by hand, published posts, review replies)." };
+  return { client: c.name, range: { start: r.start, end: r.end }, ...compared, total: w.total, summary: w.brief.map((b) => b.label), groups: w.groups.map((g) => ({ group: g.label, items: g.items })), note: "Same list the client report shows under work done. Only tasks marked visible to the client are included." };
 }
 
 /** The Home "Needs you" queue: ranked items needing a person, plus the caller's own tasks due within 3 days. */
@@ -584,9 +622,10 @@ async function liveFacts(c: Client, url: string) {
 }
 
 /** Keyword reports (Keyword insights page): position bands, movers, intent, brand split, competing pages, top pages, devices and countries. */
-export async function seoInsightsTool(c: Client, a: { days?: number; start?: string; end?: string; limit?: number }) {
+export async function seoInsightsTool(c: Client, a: RangeArgs & { limit?: number }) {
   if (!c.gscSiteUrl) throw new ToolError(`${c.name} has no Search Console property connected.`);
   const r = range(a);
+  if (a.compare === "year" && r.prevStart < day(new Date(Date.now() - 486 * 86400000))) throw new ToolError("Search Console keeps 16 months of data, so last year's dates are not available for this range. Use more recent dates.");
   let d: Awaited<ReturnType<typeof seoInsights>>;
   try { d = await seoInsights(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }); }
   catch { throw new ToolError("Search Console could not be read for these dates. Try again shortly."); }
@@ -595,7 +634,7 @@ export async function seoInsightsTool(c: Client, a: { days?: number; start?: str
   const competing = d.cannibalization.filter((x) => x.action !== "fine");
   const mv = (l: typeof d.movers.improved) => l.slice(0, n).map((m) => ({ query: m.query, position: m.position, previous: m.prevPosition, change: m.change, clicks: m.clicks, prevClicks: m.prevClicks, impressions: m.impressions || m.prevImpressions }));
   return {
-    client: c.name, period: { start: r.start, end: r.end }, previous: { start: r.prevStart, end: r.prevEnd },
+    client: c.name, period: { start: r.start, end: r.end }, previous: { start: r.prevStart, end: r.prevEnd }, ...(d.totals.prevKeywords ? {} : { comparison: "Search Console has nothing for the earlier dates, so “new” keywords and changes mean nothing here." }),
     note: "Search Console (final data, about 3 days behind). Each list shows up to `limit` rows; `listed` has the full counts. redirectsTo = the Hub's page check saw this address redirect (Search Console still reports the old one). change > 0 = moved up. Intent and brand are rule-based labels. trafficValue = clicks × average top-of-page bid, only for keywords with a saved bid, in the client's currency.",
     totals: { ...d.totals, pageClicks: d.pageClicks, siteClicks: d.hidden?.siteClicks ?? null }, hiddenByGoogle: d.hidden ? { clicksPct: d.hidden.clicks, impressionsPct: d.hidden.impressions } : null, tooLittleData: { keywords: d.few.keywords, previous: d.few.prev, clicks: d.few.clicks, meaning: "Under 10 impressions: no position, in no band and not on page one." }, positionBands: d.distribution.map((b) => ({ band: b.label, keywords: b.keywords, previous: b.prevKeywords, clicks: b.clicks })),
     movers: { counts: d.movers.counts, enteredPageOne: d.movers.enteredTop10, leftPageOne: d.movers.leftTop10, improved: mv(d.movers.improved), declined: mv(d.movers.declined), newKeywords: mv(d.movers.gained), lostKeywords: mv(d.movers.lost) },
