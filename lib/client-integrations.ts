@@ -35,10 +35,16 @@ export async function saveLink(clientId: string, provider: ExtraProvider, config
     .onConflictDoUpdate({ target: [clientIntegrations.clientId, clientIntegrations.provider], set: { config, lastError: null, ...(sealed ? { secret: sealed } : {}) } });
 }
 
-/** Merge sync-time facts (rating, review link) into the saved config without touching the secret or the last error. */
-export async function mergeLinkConfig(clientId: string, provider: ExtraProvider, patch: Record<string, string>) {
-  const row = await db.query.clientIntegrations.findFirst({ where: and(eq(clientIntegrations.clientId, clientId), eq(clientIntegrations.provider, provider)) });
-  if (row) await db.update(clientIntegrations).set({ config: { ...row.config, ...patch } }).where(and(eq(clientIntegrations.clientId, clientId), eq(clientIntegrations.provider, provider)));
+/** Change the saved config from its current value (row locked, so two changes can't overwrite each other). Leaves the secret and last error alone; null when not linked. */
+export async function updateLinkConfig(clientId: string, provider: ExtraProvider, change: (config: Record<string, string>) => Record<string, string>) {
+  const where = and(eq(clientIntegrations.clientId, clientId), eq(clientIntegrations.provider, provider));
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select().from(clientIntegrations).where(where).for("update");
+    if (!row) return null;
+    const config = change(row.config);
+    await tx.update(clientIntegrations).set({ config }).where(where);
+    return config;
+  });
 }
 
 export async function removeLink(clientId: string, provider: ExtraProvider) {

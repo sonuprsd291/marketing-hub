@@ -491,6 +491,13 @@
       "when": 1798354656968,
       "tag": "0069_neat_mandrill",
       "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1798358590624,
+      "tag": "0070_elite_the_hand",
+      "breakpoints": true
     }
   ]
 }

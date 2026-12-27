@@ -5,13 +5,14 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db, clients, gbpReviews, type ExtraProvider } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
-import { getLink, removeLink, saveLink } from "@/lib/client-integrations";
+import { getLink, removeLink, saveLink, updateLinkConfig } from "@/lib/client-integrations";
 import { normalizeSuiteUrl, testSuite } from "@/lib/integrations/dbs-suite";
 import { suiteSecrets, syncSuiteLeads } from "@/lib/crm-sync";
 import { pullIndiamart } from "@/lib/indiamart";
 import { indiamartLeads } from "@/lib/integrations/indiamart";
 import { syncGbp, draftReviewReply, postReviewReply } from "@/lib/gbp";
 import { gbpListLocations } from "@/lib/integrations/google-business";
+import { MAX_LOCATIONS, configOf, pickPlaces, placeLabels, placesOf, withMain } from "@/lib/gbp-locations-rules";
 import { syncMerchant } from "@/lib/merchant";
 import { merchantListAccounts, merchantCheckAccess, merchantRegister } from "@/lib/integrations/google-merchant";
 import { parseMerchantId, registerProblem } from "@/lib/merchant-registration-rules";
@@ -102,13 +103,29 @@ export async function saveGbpLink(fd: FormData) {
   let msg: Msg, id = f(fd, "clientId");
   try {
     const c = await client(fd); id = c.id;
-    const location = f(fd, "location");
-    const loc = (await gbpListLocations()).find((l) => l.name === location);
-    if (!loc) throw new Error("Pick a location from the list.");
-    await saveLink(c.id, "gbp", { location: loc.name, title: loc.title, address: loc.address, ...(loc.mapsUri ? { mapsUri: loc.mapsUri } : {}), ...(loc.placeId ? { placeId: loc.placeId } : {}), ...(loc.newReviewUri ? { newReviewUri: loc.newReviewUri } : {}) });
+    const ticked = new Set(fd.getAll("location").map(String).filter(Boolean));
+    if (!ticked.size) throw new Error("Tick at least one location. To stop using the profile, click Unlink instead.");
+    if (ticked.size > MAX_LOCATIONS) throw new Error(`Tick up to ${MAX_LOCATIONS} locations.`);
+    const picked = (await gbpListLocations()).filter((l) => ticked.has(l.name));
+    if (picked.length !== ticked.size) throw new Error("A ticked location is no longer in your Google account. Reload the page and pick again.");
+    const places = pickPlaces(placesOf((await getLink(c.id, "gbp"))?.config), picked.map((l) => ({ location: l.name, title: l.title, address: l.address, ...(l.mapsUri ? { mapsUri: l.mapsUri } : {}), ...(l.placeId ? { placeId: l.placeId } : {}), ...(l.newReviewUri ? { newReviewUri: l.newReviewUri } : {}) })));
+    await saveLink(c.id, "gbp", configOf(places));
     const synced = await syncGbp(c).catch((e) => `first sync failed: ${err(e)}`);
-    msg = { ok: `Google Business Profile linked: ${loc.title}. ${synced ?? ""}` };
+    msg = { ok: `Google Business Profile linked: ${places[0].title}${places.length > 1 ? ` and ${places.length - 1} more` : ""}. ${synced ?? ""}` };
   } catch (e) { msg = { error: `Not saved. ${err(e)}` }; }
+  done(fd, edit(id), msg);
+}
+
+/** The main location: its review link is the one shown first. */
+export async function setMainGbpLocation(fd: FormData) {
+  await requirePermission("manage_clients");
+  let msg: Msg, id = f(fd, "clientId");
+  try {
+    const c = await client(fd); id = c.id;
+    const config = await updateLinkConfig(c.id, "gbp", (now) => configOf(withMain(placesOf(now), f(fd, "location"))));
+    if (!config) throw new Error("Google Business Profile isn't linked.");
+    msg = { ok: `Main location: ${placeLabels(placesOf(config)).get(config.location) ?? config.title}.` };
+  } catch (e) { msg = { error: err(e) }; }
   done(fd, edit(id), msg);
 }
 
