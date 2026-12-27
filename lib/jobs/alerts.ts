@@ -157,7 +157,9 @@ export async function checkAlerts(c: Client, rows: Map<string, AlertRow> = new M
   if (gbp) {
     const flow = await gbpReviewFlow(c.id).catch(() => null);
     if (flow?.status === "stalled") out.push({ type: "gbp_reviews_stalled", severity: "warning", message: `Google reviews: ${flow.message}` });
-    else gone("gbp_reviews_stalled", !!flow && flow.status !== "none" && read.has("google_business"), "New Google reviews are coming in again.");
+    if (flow?.status === "slowing") out.push({ type: "gbp_reviews_slowing", severity: "info", message: `Google reviews are slowing: ${flow.message}` });
+    else gone("gbp_reviews_slowing", !!flow && flow.status !== "none" && read.has("google_business"), flow?.status === "stalled" ? "Reviews have now stopped; there is a newer alert for that." : "Google reviews are back to a usual pace.");
+    if (flow?.status !== "stalled") gone("gbp_reviews_stalled", !!flow && flow.status !== "none" && read.has("google_business"), "New Google reviews are coming in again.");
   }
   // An alert whose source was disconnected would stay open for ever.
   const ads = !!(c.metaAdAccountId || c.googleAdsCustomerId), connected = { meta: !!c.metaAdAccountId, google_ads: !!c.googleAdsCustomerId, ads, gsc: !!c.gscSiteUrl, website: !!c.website, ga4: !!c.ga4PropertyId, gbp: gbp ?? true };

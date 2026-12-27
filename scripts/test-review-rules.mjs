@@ -67,6 +67,14 @@ test("slowing and growing need a change beyond normal noise", () => {
   assert.equal(g.status, "growing"); assert.match(g.message, /20 reviews in the last 90 days, up from 6/);
 });
 
+test("a sudden drop shows within the month, before the 90-day count moves", () => {
+  const spread = (n, from, to) => Array.from({ length: n }, (_, i) => ago(from + ((to - from) * (i + 0.5)) / n));
+  const f = reviewFlow([...spread(8, 0, 30), ...spread(63, 30, 90), ...spread(60, 90, 180)], now);
+  assert.equal(f.status, "slowing"); assert.match(f.message, /^8 reviews in the last 30 days, usually about 32\./);
+  assert.equal(reviewFlow([...spread(20, 0, 30), ...spread(63, 30, 90), ...spread(80, 90, 180)], now).status, "steady");
+  assert.equal(reviewFlow([...spread(1, 0, 30), ...spread(6, 30, 90), ...spread(6, 90, 180)], now).status, "steady", "too few to tell");
+});
+
 test("future-dated reviews (clock skew) are ignored", () => {
   assert.equal(reviewFlow([new Date(now.getTime() + 86400000)], now).status, "none");
 });

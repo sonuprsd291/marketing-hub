@@ -2,6 +2,7 @@ import Link from "@/components/client-link";
 import type { Client } from "@/lib/db";
 import { gbpCheckReport } from "@/lib/gbp-check";
 import { countLabel, type Finding, type ProfileKeywords } from "@/lib/gbp-check-rules";
+import { locationId } from "@/lib/gbp-locations-rules";
 import { OutArrow } from "./move-arrow";
 import { Badge, Card } from "./ui";
 
@@ -9,7 +10,9 @@ const monthName = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleString("e
 const SHOWN = 5;
 const more = "cursor-pointer text-sm font-medium text-blue-700";
 
-const Todo = ({ items }: { items: Finding[] }) => <ul className="space-y-4">{items.map((f) => <li key={f.id} className="text-sm"><strong className="text-slate-900">{f.title}</strong><p className="mt-0.5 text-slate-600">{f.todo}</p></li>)}</ul>;
+/** Problems the Hub can fix itself, and the part of Local → Profile that does it. */
+const HERE: Record<string, string> = { website: "website", website_other: "website", website_home: "website", website_broken: "website", website_redirect: "website", website_untracked: "website", hours: "hours", description: "description", description_short: "description", services: "services" };
+const Todo = ({ items, href }: { items: Finding[]; href: string }) => <ul className="space-y-4">{items.map((f) => <li key={f.id} className="text-sm"><strong className="text-slate-900">{f.title}</strong><p className="mt-0.5 text-slate-600">{f.todo}{HERE[f.id] && <> <Link href={`${href}&edit=${HERE[f.id]}#${HERE[f.id]}`} className="link">Fix it here</Link></>}</p></li>)}</ul>;
 
 function Searches({ k }: { k: ProfileKeywords }) {
   if (!k.rows.length) return <p className="text-sm text-slate-500">Google lists no searches for {monthName(k.month)}.</p>;
@@ -18,18 +21,19 @@ function Searches({ k }: { k: ProfileKeywords }) {
 }
 
 /** Local → Overview: what to fix on the profile and the top searches that showed it. One branch at a time, main first; read-only. */
-export async function GbpCheck({ client: c, writeHref }: { client: Client; writeHref: string }) {
+export async function GbpCheck({ client: c, profileHref }: { client: Client; profileHref: string }) {
   const branches = await gbpCheckReport(c);
   if (!branches.length) return null;
   const body = (b: (typeof branches)[number]) => {
+    const href = `${profileHref}&loc=${locationId(b.location)}`;
     const fixes = b.result?.findings.filter((f) => f.severity === "fix") ?? [], ideas = b.result?.findings.filter((f) => f.severity === "improve") ?? [];
     return <div className="grid gap-8 lg:grid-cols-2">
       <section className="min-w-0">
         <h3 className="mb-3 text-sm font-semibold text-slate-900">What to fix</h3>
         {b.factsError && <p className="mb-3 break-words rounded bg-red-50 px-2 py-1 text-xs text-red-700">The profile could not be read last time: {b.factsError}</p>}
         {!b.result ? !b.factsError && <p className="text-sm text-slate-500">Press Update now above, or wait for the daily update.</p> : <>
-          {fixes.length ? <Todo items={fixes} /> : <p className="text-sm text-slate-600">Nothing needs fixing.</p>}
-          {ideas.length > 0 && <details className="mt-4"><summary className={more}>{ideas.length} {ideas.length === 1 ? "way" : "ways"} to improve</summary><div className="mt-3"><Todo items={ideas} />{ideas.some((f) => f.id.startsWith("description")) && <p className="mt-3 text-sm"><Link href={writeHref} className="link">Write a description with AI</Link></p>}</div></details>}
+          {fixes.length ? <Todo items={fixes} href={href} /> : <p className="text-sm text-slate-600">Nothing needs fixing.</p>}
+          {ideas.length > 0 && <details className="mt-4"><summary className={more}>{ideas.length} {ideas.length === 1 ? "way" : "ways"} to improve</summary><div className="mt-3"><Todo items={ideas} href={href} /></div></details>}
           {b.result.findings.length > 0 && <a href="https://business.google.com/" target="_blank" rel="noreferrer" className="btn btn-sm mt-4">Edit on Google <OutArrow /></a>}
         </>}
       </section>

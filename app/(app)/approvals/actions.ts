@@ -7,7 +7,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db, clients, contentIdeas } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
-import { getConnections, sendArticle } from "@/lib/site-connections";
+import { getConnections, sendArticle, sendPageDraft } from "@/lib/site-connections";
+import { assertPageReady, localPageText } from "@/lib/local-pages";
 import { articleToHtml } from "@/lib/article-html";
 import { saveAutopilot, getAutopilot } from "@/lib/seo-autopilot";
 import { submitSitemapToGoogle, submitUrlsToBing } from "@/lib/tech-fix";
@@ -43,9 +44,23 @@ export async function approveDraft(fd: FormData) {
     if (!idea || idea.status !== "new") throw new Error("This draft is no longer waiting for approval.");
     const kind = approvalKind(idea);
     // Titles and page updates are checked when they become website changes; these go straight out.
-    if ((kind === "article" || kind === "gmb") && fd.get("acceptRules") !== "1") {
+    if ((kind === "article" || kind === "gmb" || kind === "page") && fd.get("acceptRules") !== "1") {
       const broken = (await ideaProblems([idea])).get(idea.id);
       if (broken) throw new Error(`Not approved: this breaks the client's rules. ${broken[0].text} Change it in the tool, or tick “Approve anyway”.`);
+    }
+    if (kind === "page") {
+      // This one puts something on the website (unpublished), so it needs a person who may publish.
+      await requirePermission("publish_content");
+      const c = await db.query.clients.findFirst({ where: eq(clients.id, idea.clientId) });
+      if (!c) throw new Error("Client not found.");
+      await assertPageReady(c, idea);
+      const [claimed] = await db.update(contentIdeas).set({ status: "approved" }).where(and(eq(contentIdeas.id, id), eq(contentIdeas.status, "new"))).returning({ id: contentIdeas.id });
+      if (!claimed) throw new Error("This page is already being sent.");
+      let res;
+      try { res = await sendPageDraft(c.id, { title: idea.title, html: articleToHtml(localPageText(idea)), slug: String(idea.data.slug ?? ""), seoTitle: String(idea.data.seoTitle ?? ""), metaDescription: String(idea.data.metaDescription ?? "") }); }
+      catch (e) { await db.update(contentIdeas).set({ status: "new" }).where(eq(contentIdeas.id, id)); throw e; }
+      await db.update(contentIdeas).set({ data: { ...idea.data, sentTo: { ...res, at: new Date().toISOString() } } }).where(eq(contentIdeas.id, id));
+      done({ ok: `The page is on the website as a draft. Add real photos and a menu link, then publish it there. ${res.seo}`.trim() });
     }
     if (kind === "refresh") {
       await proposeRefresh(idea.id);

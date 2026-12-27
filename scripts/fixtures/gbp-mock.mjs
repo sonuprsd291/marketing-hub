@@ -9,22 +9,31 @@ export const PLACES = [
 ];
 /** Location ids whose calls fail, as a suspended profile's would. */
 export const broken = new Set((process.env.GBP_MOCK_BROKEN ?? "").split(",").filter(Boolean));
+/** What was sent to Google per location, and every write call (validateOnly ones included). Set `refuse` to make Google reject edits. */
+export const edited = {}, writes = [], google = { refuse: null };
 export const name = (id) => `${A}/locations/${id}`;
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const real = globalThis.fetch;
 
-function answer(url) {
+function answer(url, init) {
   const u = new URL(url), at = (id) => PLACES.find((p) => p.id === id);
   if (u.hostname === "mybusinessaccountmanagement.googleapis.com") return json({ accounts: [{ name: A }] });
   if (u.hostname === "mybusinessbusinessinformation.googleapis.com") {
     if (u.pathname.endsWith("/locations")) return json({ locations: PLACES.map((p) => ({ name: `locations/${p.id}`, title: p.title, storefrontAddress: { addressLines: p.address.slice(0, -2), locality: p.address.at(-2), administrativeArea: p.address.at(-1) }, metadata: { placeId: `P${p.id}`, mapsUri: `https://maps.example/${p.id}` } })) });
     const id = u.pathname.split("/").at(-1);
+    if (init?.method === "PATCH") {
+      const check = u.searchParams.get("validateOnly") === "true", body = JSON.parse(init.body);
+      writes.push({ id, check, mask: u.searchParams.get("updateMask"), body });
+      if (google.refuse) return json({ error: { code: 400, status: "INVALID_ARGUMENT", message: google.refuse } }, 400);
+      if (!check) edited[id] = { ...edited[id], ...body };
+      return json(check ? {} : body);
+    }
     if (u.searchParams.get("readMask")?.includes("categories")) {
       if (broken.has(id)) return json({ error: { code: 403, status: "PERMISSION_DENIED", message: "This profile is suspended." } }, 403);
       const p = at(id);
       return json({ title: p.title, storefrontAddress: { addressLines: p.address.slice(0, -2), locality: p.address.at(-2) }, openInfo: { status: "OPEN" }, metadata: { hasVoiceOfMerchant: true, canModifyServiceList: true }, websiteUri: "https://laptopcare.example/",
-        ...(id === "101" ? { phoneNumbers: { primaryPhone: "+91 98765 43210" }, categories: { primaryCategory: { displayName: "Laptop repair service" } }, regularHours: { periods: [{ openDay: "MONDAY" }] } } : {}) });
+        ...(id === "101" ? { phoneNumbers: { primaryPhone: "+91 98765 43210" }, categories: { primaryCategory: { name: "categories/gcid:laptop_repair", displayName: "Laptop repair service" } }, regularHours: { periods: [{ openDay: "MONDAY", openTime: { hours: 10 }, closeDay: "MONDAY", closeTime: { hours: 19 } }] } } : {}), ...edited[id] });
     }
     return json({ metadata: { placeId: `P${id}`, mapsUri: `https://maps.example/${id}`, newReviewUri: `https://search.google.com/local/writereview?placeid=P${id}` } });
   }
@@ -52,7 +61,7 @@ globalThis.fetch = async (input, init) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   const host = new URL(url).hostname;
   if (["localhost", "127.0.0.1", "[::1]"].includes(host)) return real(input, init);
-  const r = answer(url);
+  const r = answer(url, init);
   if (r) return r;
   throw new Error(`Blocked in tests: ${host}`);
 };
