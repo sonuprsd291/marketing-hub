@@ -48,7 +48,7 @@ export const NOTIFY_KINDS = {
   postFailed: { feature: "social", url: "/social/calendar", title: (n: number) => `${s(n, "social post")} failed to publish` },
   creator: { feature: "creators", url: "/social/creators", title: (n: number) => `${s(n, "creator message")} to approve` },
   lead: { feature: "leads", url: "/results", title: (n: number) => s(n, "new lead") },
-  review: { feature: "reviews", url: "/local", title: (n: number) => s(n, "new Google review") },
+  review: { feature: "reviews", url: "/local?part=reviews", title: (n: number) => s(n, "new Google review") },
   report: { feature: "reports", url: "/reports", title: (n: number) => `${s(n, "report")} to review and send` },
   idea: { feature: "ideas", url: "/ideas", title: (n: number) => s(n, "new idea") },
   job: { feature: "jobs", url: "/settings/automation", title: (n: number) => `${s(n, "scheduled job")} failed` },

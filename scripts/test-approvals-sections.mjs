@@ -9,7 +9,7 @@ test("Approvals holds only things that go live", () => {
 
 test("review replies are approved from Local, and only for SEO clients", () => {
   const reviews = INBOX_SECTIONS.find((s) => s.tab === "reviews");
-  assert.equal(reviews.href, "/local#gbp-reviews");
+  assert.equal(reviews.href, "/local?part=reviews#gbp-reviews");
   assert.equal(sectionOffered(reviews, ["seo"]), true);
   assert.equal(sectionOffered(reviews, ["meta_ads"]), false);
   assert.equal(sectionOffered(reviews, null), true);

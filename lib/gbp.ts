@@ -101,6 +101,13 @@ export async function gbpReviewFlow(clientId: string, now = new Date()) {
   return reviewFlow(rows.map((r) => r.at), now);
 }
 
+/** Reviews without a reply, lowest rating first, named by branch when there are several. */
+export async function gbpWaiting(clientId: string) {
+  const places = placesOf((await getLink(clientId, "gbp"))?.config), labels = placeLabels(places);
+  const rows = await db.select().from(gbpReviews).where(and(eq(gbpReviews.clientId, clientId), linkedReview, isNull(gbpReviews.reply))).orderBy(gbpReviews.rating, desc(gbpReviews.createdAt)).limit(10);
+  return rows.map((w) => ({ ...w, branch: places.length > 1 ? labels.get(reviewLocation(w.name)) ?? null : null }));
+}
+
 export async function gbpSummary(clientId: string, range: { start: string; end: string }, prev: { start: string; end: string }) {
   const places = placesOf((await getLink(clientId, "gbp"))?.config), labels = placeLabels(places), ids = places.map((p) => locationId(p.location));
   const sums = {
@@ -114,7 +121,7 @@ export async function gbpSummary(clientId: string, range: { start: string; end: 
   const [cur, old, curBy, oldBy, rating, waiting, recent, flow] = await Promise.all([
     totals(range), totals(prev), perPlace(range), perPlace(prev),
     db.select({ avg: sql<number | null>`avg(${gbpReviews.rating})::float`, n: sql<number>`count(*)::int`, low: sql<number>`count(*) filter (where ${gbpReviews.rating} <= 3)::int` }).from(gbpReviews).where(and(eq(gbpReviews.clientId, clientId), linkedReview)).then((x) => x[0]),
-    db.select().from(gbpReviews).where(and(eq(gbpReviews.clientId, clientId), linkedReview, isNull(gbpReviews.reply))).orderBy(gbpReviews.rating, desc(gbpReviews.createdAt)).limit(10),
+    gbpWaiting(clientId),
     db.select().from(gbpReviews).where(and(eq(gbpReviews.clientId, clientId), linkedReview, gte(gbpReviews.createdAt, new Date(`${range.start}T00:00:00Z`)), lte(gbpReviews.createdAt, new Date(`${range.end}T23:59:59Z`)))),
     gbpReviewFlow(clientId),
   ]);
@@ -127,7 +134,7 @@ export async function gbpSummary(clientId: string, range: { start: string; end: 
     const id = locationId(p.location), own = lifetimeRating([p]);
     return { location: p.location, label: labels.get(p.location)!, address: p.address, mapsUri: p.mapsUri ?? null, error: p.error ?? null, rating: own?.avg ?? null, reviews: own?.n ?? 0, cur: curBy.find((x) => x.location === id) ?? none, old: oldBy.find((x) => x.location === id) ?? none };
   }) : [];
-  return { cur, old, branches, rating, lifetime, flow, waiting: waiting.map((w) => ({ ...w, branch: places.length > 1 ? labels.get(reviewLocation(w.name)) ?? null : null })), newReviews: recent.length, newAverage: recent.length ? recent.reduce((s, r) => s + r.rating, 0) / recent.length : null };
+  return { cur, old, branches, rating, lifetime, flow, waiting, newReviews: recent.length, newAverage: recent.length ? recent.reduce((s, r) => s + r.rating, 0) / recent.length : null };
 }
 
 /** AI draft of a reply in the brand's voice. Saved as a draft; nothing is posted. */

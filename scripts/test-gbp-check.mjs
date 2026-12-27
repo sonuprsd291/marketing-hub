@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { brandShare, checkProfile, countLabel, factsOf, keywordRows, monthBack, tooOld, MAX_KEYWORDS } from "../lib/gbp-check-rules.ts";
+import { checkProfile, countLabel, factsOf, keywordRows, monthBack, tooOld, MAX_KEYWORDS } from "../lib/gbp-check-rules.ts";
 
 const full = {
   title: "Laptop Care", websiteUri: "https://www.laptopcare.example/delhi/", phoneNumbers: { primaryPhone: "+91 98765 43210" }, profile: { description: "x".repeat(400) }, openInfo: { status: "OPEN" },
@@ -49,8 +49,6 @@ test("searches: counts and Google's 'under' figures stay apart, with the month b
   assert.deepEqual(rows.map((r) => r.keyword), ["laptop repair near me", "Laptop Care", "rare one"]);
   assert.deepEqual(rows.map(countLabel), ["240", "80", "under 15"]);
   assert.deepEqual(rows.map((r) => countLabel(r.before)), ["200", "under 15", "—"]);
-  assert.equal(brandShare(rows, (k) => /care/i.test(k)), 25);
-  assert.equal(brandShare([rows[2]], () => true), null);
   assert.equal(keywordRows(Array.from({ length: 400 }, (_, i) => ({ searchKeyword: `k${i}`, insightsValue: { value: "1" } })), []).length, MAX_KEYWORDS);
 });
 test("months cross the year, and old answers expire", () => {

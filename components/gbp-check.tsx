@@ -1,60 +1,53 @@
+import Link from "@/components/client-link";
 import type { Client } from "@/lib/db";
 import { gbpCheckReport } from "@/lib/gbp-check";
-import { brandShare, countLabel, type ProfileKeywords } from "@/lib/gbp-check-rules";
-import { clientBrandTerms, isBranded } from "@/lib/seo-insights-math";
-import { prettyDate } from "@/lib/dates";
+import { countLabel, type Finding, type ProfileKeywords } from "@/lib/gbp-check-rules";
 import { OutArrow } from "./move-arrow";
 import { Badge, Card } from "./ui";
 
-const monthName = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
-const SHOWN = 15;
+const monthName = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleString("en-IN", { month: "long", timeZone: "UTC" });
+const SHOWN = 5;
+const more = "cursor-pointer text-sm font-medium text-blue-700";
 
-function Keywords({ k, branded }: { k: ProfileKeywords; branded: (q: string) => boolean }) {
-  if (!k.rows.length) return <p className="text-sm text-slate-500">Google lists no searches for this profile in {monthName(k.month)}.</p>;
-  const share = brandShare(k.rows, branded);
-  const table = (rows: ProfileKeywords["rows"], label: string) => <div className="overflow-x-auto"><table aria-label={label} className="w-full text-sm">
-    <thead><tr className="border-b border-slate-200 text-left text-xs text-slate-500"><th scope="col" className="py-2 pr-3 font-medium">Search</th><th scope="col" className="px-3 py-2 text-right font-medium">People</th><th scope="col" className="py-2 pl-3 text-right font-medium">Month before</th></tr></thead>
-    <tbody className="divide-y divide-slate-100">{rows.map((r) => <tr key={r.keyword}>
-      <th scope="row" className="break-words py-2 pr-3 text-left font-normal text-slate-900">{r.keyword}{branded(r.keyword) && <span className="ml-2"><Badge tone="gray">Your name</Badge></span>}</th>
-      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{countLabel(r)}</td><td className="whitespace-nowrap py-2 pl-3 text-right tabular-nums text-slate-500">{countLabel(r.before)}</td>
-    </tr>)}</tbody>
-  </table></div>;
-  return <>
-    {share !== null && <p className="mb-2 text-sm text-slate-700">{share}% of the counted searches used the business name. The other {100 - share}% were looking for a service or place.</p>}
-    {table(k.rows.slice(0, SHOWN), "Top searches")}
-    {k.rows.length > SHOWN && <details className="mt-3"><summary className="cursor-pointer text-sm text-blue-700">Show {k.rows.length - SHOWN} more</summary>{table(k.rows.slice(SHOWN), "More searches")}</details>}
-  </>;
+const Todo = ({ items }: { items: Finding[] }) => <ul className="space-y-4">{items.map((f) => <li key={f.id} className="text-sm"><strong className="text-slate-900">{f.title}</strong><p className="mt-0.5 text-slate-600">{f.todo}</p></li>)}</ul>;
+
+function Searches({ k }: { k: ProfileKeywords }) {
+  if (!k.rows.length) return <p className="text-sm text-slate-500">Google lists no searches for {monthName(k.month)}.</p>;
+  const list = (rows: ProfileKeywords["rows"]) => <ul className="divide-y divide-slate-100 text-sm">{rows.map((r) => <li key={r.keyword} className="flex justify-between gap-4 py-2"><span className="min-w-0 break-words text-slate-900">{r.keyword}</span><span className="shrink-0 tabular-nums text-slate-600">{countLabel(r)}</span></li>)}</ul>;
+  return <>{list(k.rows.slice(0, SHOWN))}{k.rows.length > SHOWN && <details className="mt-2"><summary className={more}>Show {k.rows.length - SHOWN} more</summary>{list(k.rows.slice(SHOWN))}</details>}</>;
 }
 
-/** SEO → Google Business Profile: what to fix on each branch's profile, and the searches it showed up for. Read-only. */
-export async function GbpCheck({ client: c }: { client: Client }) {
+/** Local → Overview: what to fix on the profile and the top searches that showed it. One branch at a time, main first; read-only. */
+export async function GbpCheck({ client: c, writeHref }: { client: Client; writeHref: string }) {
   const branches = await gbpCheckReport(c);
   if (!branches.length) return null;
-  const terms = clientBrandTerms(c), branded = (q: string) => isBranded(q, terms);
-  return <Card id="gbp-check" title="Profile check and Maps searches" className="mb-6 scroll-mt-24" padded={false}>
+  const body = (b: (typeof branches)[number]) => {
+    const fixes = b.result?.findings.filter((f) => f.severity === "fix") ?? [], ideas = b.result?.findings.filter((f) => f.severity === "improve") ?? [];
+    return <div className="grid gap-8 lg:grid-cols-2">
+      <section className="min-w-0">
+        <h3 className="mb-3 text-sm font-semibold text-slate-900">What to fix</h3>
+        {b.factsError && <p className="mb-3 break-words rounded bg-red-50 px-2 py-1 text-xs text-red-700">The profile could not be read last time: {b.factsError}</p>}
+        {!b.result ? !b.factsError && <p className="text-sm text-slate-500">The check runs with the next daily sync.</p> : <>
+          {fixes.length ? <Todo items={fixes} /> : <p className="text-sm text-slate-600">Nothing needs fixing.</p>}
+          {ideas.length > 0 && <details className="mt-4"><summary className={more}>{ideas.length} {ideas.length === 1 ? "way" : "ways"} to improve</summary><div className="mt-3"><Todo items={ideas} />{ideas.some((f) => f.id.startsWith("description")) && <p className="mt-3 text-sm"><Link href={writeHref} className="link">Write a description with AI</Link></p>}</div></details>}
+          {b.result.findings.length > 0 && <a href="https://business.google.com/" target="_blank" rel="noreferrer" className="btn btn-sm mt-4">Edit on Google <OutArrow /></a>}
+        </>}
+      </section>
+      <section className="min-w-0">
+        <h3 className="mb-1 text-sm font-semibold text-slate-900">How people find you</h3>
+        {b.keywordsError && <p className="mb-3 break-words rounded bg-red-50 px-2 py-1 text-xs text-red-700">Searches could not be read last time: {b.keywordsError}</p>}
+        {b.keywords ? <><p className="mb-1 text-xs text-slate-500">Top Google searches in {monthName(b.keywords.month)}, and how many people saw you</p><Searches k={b.keywords} /></>
+          : !b.keywordsError && <p className="text-sm text-slate-500">Searches arrive with the next daily sync.</p>}
+      </section>
+    </div>;
+  };
+  if (branches.length === 1) return <Card id="gbp-check" className="mb-6 scroll-mt-24">{body(branches[0])}</Card>;
+  return <Card id="gbp-check" title="Your locations" className="mb-6 scroll-mt-24" padded={false}>
     <div className="divide-y divide-slate-100">{branches.map((b, i) => {
-      const fixes = b.result?.findings.filter((f) => f.severity === "fix").length ?? 0, ideas = (b.result?.findings.length ?? 0) - fixes;
+      const fixes = b.result?.findings.filter((f) => f.severity === "fix").length;
       return <details key={b.location} open={i === 0} className="p-5">
-        <summary className="cursor-pointer text-sm font-semibold text-slate-900">{b.label}
-          <span className="ml-2 inline-flex flex-wrap gap-1 align-middle">{!b.result ? <Badge tone="gray">Not checked yet</Badge> : <>{fixes > 0 && <Badge tone="red">{`${fixes} to fix`}</Badge>}{ideas > 0 && <Badge tone="amber">{`${ideas} to improve`}</Badge>}{!b.result.findings.length && <Badge tone="green">All good</Badge>}</>}</span>
-        </summary>
-        <div className="mt-4 grid gap-6 xl:grid-cols-2">
-          <section className="min-w-0">
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Profile</h3>
-            {b.factsError && <p className="mb-3 break-words rounded bg-red-50 px-2 py-1 text-xs text-red-700">The profile could not be read last time: {b.factsError}</p>}
-            {!b.result ? !b.factsError && <p className="text-sm text-slate-500">The check runs with the next daily sync.</p> : <>
-              <ul className="space-y-3">{b.result.findings.map((f) => <li key={f.id} className="text-sm"><Badge tone={f.severity === "fix" ? "red" : "amber"}>{f.severity === "fix" ? "Fix" : "Improve"}</Badge> <strong className="ml-1 text-slate-900">{f.title}</strong><p className="mt-1 text-slate-600">{f.todo}</p></li>)}</ul>
-              {b.result.passed.length > 0 && <p className="mt-4 text-xs text-slate-500">Already fine: {b.result.passed.join(" · ")}.</p>}
-              <p className="mt-2 text-xs text-slate-500">Checked {prettyDate(b.checkedAt!.toISOString())}. Make changes in <a href="https://business.google.com/" target="_blank" rel="noreferrer" className="link">Google Business Profile <OutArrow /></a>{b.mapsUri && <> or <a href={b.mapsUri} target="_blank" rel="noreferrer" className="link">see it on Maps <OutArrow /></a></>}.</p>
-            </>}
-          </section>
-          <section className="min-w-0">
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Searches that showed this profile{b.keywords ? ` · ${monthName(b.keywords.month)}` : ""}</h3>
-            {b.keywordsError && <p className="mb-3 break-words rounded bg-red-50 px-2 py-1 text-xs text-red-700">Searches could not be read last time: {b.keywordsError}</p>}
-            {b.keywords ? <><Keywords k={b.keywords} branded={branded} /><p className="mt-3 text-xs text-slate-500">People who used each search and saw the profile on Google Search or Maps. For rare searches Google only says the number is under a limit.</p></>
-              : !b.keywordsError && <p className="text-sm text-slate-500">Searches arrive with the next daily sync.</p>}
-          </section>
-        </div>
+        <summary className="cursor-pointer text-sm font-semibold text-slate-900">{b.label} <span className="ml-1"><Badge tone={fixes === undefined ? "gray" : fixes ? "red" : "green"}>{fixes === undefined ? "Not checked yet" : fixes ? `${fixes} to fix` : "Good"}</Badge></span></summary>
+        <div className="mt-5">{body(b)}</div>
       </details>;
     })}</div>
   </Card>;

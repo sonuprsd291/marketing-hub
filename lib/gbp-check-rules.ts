@@ -104,7 +104,7 @@ export function checkProfile(f: GbpFacts, ctx: CheckContext = {}): { findings: F
   if (!f.address && !f.area) fix("address", "No address or service area", "Add the address customers visit, or the areas you serve if you go to them.");
   else passed.push(f.address ? "Address added" : "Service area added");
 
-  if (!f.description) improve("description", "No description", "Write up to 750 characters on what this branch does and who it serves. AI can draft it below: Profile boost.");
+  if (!f.description) improve("description", "No description", "Write up to 750 characters on what this branch does and who it serves.");
   else if (f.description.length < GBP_CHECK.shortDescription) improve("description_short", "Short description", `It has ${f.description.length} of the 750 characters allowed. Add the main services and areas served.`);
   else passed.push("Description added");
   // Some categories have no service list, so an empty one is only raised where Google allows it.
@@ -133,13 +133,6 @@ export function keywordRows(now: RawKeyword[], before: RawKeyword[]): KeywordRow
     .sort((a, b) => (b.people ?? -1) - (a.people ?? -1) || a.keyword.localeCompare(b.keyword)).slice(0, MAX_KEYWORDS);
 }
 export const countLabel = (c: KeywordCount | null) => (!c ? "—" : c.people !== null ? c.people.toLocaleString("en-IN") : c.under !== null ? `under ${c.under}` : "—");
-
-/** Share of searches made with the business name, from exact counts only. Null when there are none. */
-export function brandShare(rows: KeywordRow[], branded: (k: string) => boolean): number | null {
-  let all = 0, brand = 0;
-  for (const r of rows) if (r.people) { all += r.people; if (branded(r.keyword)) brand += r.people; }
-  return all ? Math.round((brand / all) * 100) : null;
-}
 
 /** The month `back` whole months before `now`: 1 = last month. YYYY-MM. */
 export const monthBack = (now: Date, back: number) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1)).toISOString().slice(0, 7);
