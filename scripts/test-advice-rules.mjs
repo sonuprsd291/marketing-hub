@@ -77,3 +77,23 @@ test("automatic approval and scheduled sending go through the check", () => {
   assert.equal(ch.match(/await stillAllowed\(/g).length, 3, "approve, hold and release");
   assert.match(readFileSync("lib/editorial.ts", "utf8"), /articleProblems\(\[entry\]\)[\s\S]*status:'delivering'/);
 });
+test("a ban on a kind of claim is read from the profile, and only applies to that client", () => {
+  const care = adviceFor({ ...base, name: "Balm Co", profile: { compliance: "No health or cure claims" } }), say = (t) => kinds(care.check({ title: t }));
+  assert.deepEqual(say("Balm that visibly reduces the appearance of scars"), ["never_say"]);
+  assert.deepEqual(say("Health benefits of balm"), ["never_say"]);
+  assert.deepEqual(say("Balm in three sizes"), []);
+  assert.deepEqual(blank.check({ title: "Balm that reduces scars" }), []);
+  const careful = adviceFor({ ...base, name: "Pot Lab", profile: { compliance: "Health claims need a source" } });
+  assert.deepEqual(careful.check({ title: "Health benefits of plants" }), [], "a note that bans nothing is not a ban");
+});
+test("British and American spelling are the same word", () => {
+  assert.ok(repair.check({ title: "Your authorized Zenbo repair center" }).length);
+  assert.deepEqual(repair.remind("zenbo repair center"), repair.remind("zenbo repair centre"));
+  assert.ok(repair.remind("zenbo repair center").length);
+});
+test("a word that waits for a yes, and a figure that must not be given", () => {
+  const c = adviceFor({ ...base, name: "Glaze Co", profile: { avoid: "Use 'lead-free' only once the lab confirms\nNo hardness figure for the range" } });
+  assert.deepEqual(kinds(c.check({ title: "Lead-free pots" })), ["never_say"]);
+  assert.deepEqual(kinds(c.check({ title: "Pots with hardness of 7" })), ["never_say"]);
+  assert.deepEqual(c.check({ title: "Hardness explained" }), []);
+});

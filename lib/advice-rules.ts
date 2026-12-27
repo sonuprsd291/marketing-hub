@@ -5,7 +5,7 @@
  * Pure (no server imports) so scripts/test-advice-rules.mjs can import it.
  */
 import type { BusinessProfile } from "./business-profile";
-import { clientRuleFor, profileFilter, wordKeys, type ClientRule } from "./seo-profile-rules";
+import { clientRuleFor, oneSpelling, profileFilter, wordKeys, type ClientRule } from "./seo-profile-rules";
 import { EXCLUDE_REASON_LABEL, normKw, type ExcludeReason } from "./seo-sop-keywords";
 import { topicWords } from "./seo-safe-rules";
 import { plainUrl } from "./spam-rules";
@@ -54,6 +54,30 @@ const SCRIPTS: { name: string; re: RegExp; languages: RegExp }[] = [
   { name: "Korean script", re: /[\uac00-\ud7af]/, languages: /korean/i },
   { name: "Cyrillic script", re: /[\u0400-\u04ff]/, languages: /russian|ukrainian|bulgarian|serbian|kazakh|mongolian/i },
 ];
+/** Claims about the body. Used only for a client whose own profile rules them out; for everyone else they are ordinary words. */
+const BODY = "acne|pimples?|scars?|(?:stretch|dark|age) ?marks?|wrinkles?|fine lines|eczema|psoriasis|dandruff|hair ?(?:fall|loss)|pigmentation|inflammation|infections?|diseases?|illness(?:es)?|diabetes|blood (?:pressure|sugar)|cholesterol|acidity|acid reflux|indigestion|constipation|immunity|digestion|metabolism|pain|arthritis|asthma|allerg(?:y|ies)|anxiety|insomnia|cancer|ulcers?|migraines?|obesity|age?ing";
+const EFFECT = "cur(?:es?|ed|ing)|heal(?:s|ed|ing)?|treat(?:s|ed|ing)?|prevent(?:s|ed|ing)?|reliev(?:es?|ed|ing)|remov(?:es?|ed|ing)|reduc(?:es?|ed|ing)|revers(?:es?|ed|ing)|eliminat(?:es?|ed|ing)|fad(?:es?|ed|ing)|fight(?:s|ing)?|stop(?:s|ped|ping)?|improv(?:es?|ed|ing)|boost(?:s|ed|ing)?|lower(?:s|ed|ing)?|minimi[sz](?:es?|ed|ing)|get(?:s|ting)? rid of";
+const TREATS = new RegExp(`\\b(?:${EFFECT})\\b(?:[^.!?]{0,40}\\b(?:${BODY})\\b| the (?:appearance|look|signs) of\\b)|\\b(?:effective|proven|natural|home) (?:treatments?|cures?|remed(?:y|ies))\\b`, "i");
+const HEALTH = /\bhealth benefits?\b|\b(?:good|better|great) for (?:your |the )?(?:health|body|heart|gut)\b|\b(?:medicinal|therapeutic|healing) (?:propert(?:y|ies)|benefits?|effects?)\b|\bdetox/i;
+const BANS_HEALTH = /\b(?:health|medical|medicinal|therapeutic)\b/i, BANS_TREATS = /\b(?:cures?|curative|treatments?|treats?|heal(?:s|ing)?|diseases?)\b/i;
+const QUOTED = /(?<!\w)['"‘“]([^'"‘’“”]{3,40})['"’”](?!\w)/g;
+type SayRule = { what: string; re: RegExp; text: string };
+const wordsRe = (s: string) => s.trim().split(/[\s-]+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s-]+");
+/** Rules a list of words can't hold: a kind of claim, a word that waits for the client's yes, a figure that must not be given. */
+function sayRules(p: BusinessProfile): SayRule[] {
+  const avoid = ruleLines(p.avoid), all = [...avoid, ...ruleLines(p.compliance)], out: SayRule[] = [];
+  // Under "avoid" a line is a ban by itself; elsewhere it has to say so.
+  const claims = [...avoid, ...ruleLines(p.compliance).filter((l) => DENIES.test(l))].filter((l) => /\bclaim/i.test(l)), health = claims.find((l) => BANS_HEALTH.test(l)), treats = claims.find((l) => BANS_TREATS.test(l)) ?? health;
+  if (treats) out.push({ what: "treatment claim", re: TREATS, text: `Reads as a treatment claim, and the client profile says “${cut(treats)}”.` });
+  if (health) out.push({ what: "health claim", re: HEALTH, text: `Reads as a health claim, and the client profile says “${cut(health)}”.` });
+  for (const line of all) {
+    const waits = /^(.*?)\bonly (?:once|after|when|if)\b/i.exec(line)?.[1];
+    if (waits) for (const [, w] of waits.matchAll(QUOTED)) out.push({ what: w.toLowerCase(), re: new RegExp(`(?<![\\w-])${wordsRe(w)}(?![\\w-])`, "i"), text: `“${w}” may only be used once it is confirmed: “${cut(line)}”.` });
+    const figure = /\bno ([\w-]+(?: [\w-]+)?) (?:figures?|values?)\b/i.exec(line)?.[1];
+    if (figure) out.push({ what: `${figure.toLowerCase()} figure`, re: new RegExp(`\\b${wordsRe(figure)}\\b[^.!?\\d]{0,15}\\d|\\d\\s?${wordsRe(figure)}\\b`, "i"), text: `Gives a ${figure} figure, and the client profile says “${cut(line)}”.` });
+  }
+  return out;
+}
 /** "We are not an authorised centre" obeys the rule it mentions. */
 const DENIES = /\b(?:not|never|no|isn'?t|aren'?t|don'?t|doesn'?t|without|avoid|unlike|instead of|rather than)\b/i;
 const sentences = (s: string) => s.replace(/<[^>]+>/g, " ").split(/(?<=[.!?])\s+|\n+|\s[|–—]\s/).map((x) => x.trim()).filter(Boolean).slice(0, 2000);
@@ -66,7 +90,8 @@ export function adviceFor(c: AdviceClient): Advice {
   const decided = new Map(c.keywords.map((k) => [normKw(k.keyword), k]));
   const proofText = [p.keyFacts, p.compliance, p.differentiators, p.pricing, p.offerings].filter(Boolean).join("\n");
   const noProof = PROOF.filter((x) => !x.has.test(proofText)), scripts = p.languages?.trim() ? SCRIPTS.filter((s) => !s.languages.test(p.languages!)) : [];
-  const reminders = [...ruleLines(p.avoid), ...ruleLines(p.compliance)].map((line) => ({ line, words: new Set(topicWords(line)) }));
+  const sayings = sayRules(p), spelt = (s: string) => topicWords(s).map(oneSpelling);
+  const reminders = [...ruleLines(p.avoid), ...ruleLines(p.compliance)].map((line) => ({ line, words: new Set(spelt(line)) }));
 
   const keyword = (k: string): AdviceHit | null => {
     const d = decided.get(normKw(k));
@@ -83,6 +108,7 @@ export function adviceFor(c: AdviceClient): Advice {
       const b = (short ? all : spoken)(line);
       // A title that is itself a keyword a person kept is fine.
       if (b && decided.get(normKw(line))?.verdict !== "keep") out.push({ kind: b.reason === "competitor" ? "competitor" : b.reason === "not_sold" ? "not_sold" : "never_say", what: b.rule, text: `${b.why} Found in “${cut(line)}”.` });
+      for (const x of sayings) if (x.re.test(line)) out.push({ kind: "never_say", what: x.what, text: `${x.text} Found in “${cut(line)}”.` });
       for (const x of noProof) if (x.re.test(line)) out.push({ kind: "proof", what: x.what, text: `Mentions ${x.what}, but the client profile has none. Found in “${cut(line)}”.` });
     }
     const s = scripts.find((x) => x.re.test(line));
@@ -105,7 +131,7 @@ export function adviceFor(c: AdviceClient): Advice {
       return out.filter((h) => !seen.has(`${h.kind}|${h.what}`) && seen.add(`${h.kind}|${h.what}`)).slice(0, 8);
     },
     remind(s) {
-      const words = new Set([...topicWords(s), ...wordKeys(s)].filter((w) => w.length > 2));
+      const words = new Set([...spelt(s), ...wordKeys(s).map(oneSpelling)].filter((w) => w.length > 2));
       return reminders.filter((r) => [...r.words].some((w) => words.has(w))).map((r) => r.line).slice(0, 2);
     },
   };

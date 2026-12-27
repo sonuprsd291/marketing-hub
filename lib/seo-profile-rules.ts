@@ -13,6 +13,8 @@ const wordsOf = (s: string) => plain(s).split(" ").filter(Boolean).map(singular)
 const key = (w: string) => { const s = singular(w).replace(/ie$/, "y"); return (/ing$/.test(s) && s.length >= 7 ? s.slice(0, -3) : s).replace(/(?<=\w{4})e$/, ""); };
 /** The words of a phrase in a form that can be compared: singular, without -ing. */
 export const wordKeys = (s: string) => wordsOf(s).map(key);
+/** One spelling for British and American English, only to compare words: "authorised centre" meets "authorized center". */
+export const oneSpelling = (w: string) => w.replace(/^(cent|lit|met|fib|theat)re$/, "$1er").replace(/^(col|flav|fav|hon|lab|od|behavi|neighb|hum|vap|harb)our/, "$1or").replace(/(?<=[a-z]{4})is(e|ed|er|ing|ation)$/, "iz$1").replace(/(?<=[a-z]{3})ys(e|ed|er|ing)$/, "yz$1");
 
 const LEAD = /^(?:(?:please|always|absolutely|strictly|never|no|not|don'?t|do not|avoid|any|to|the|our|a|an|we|be|as|or|and)\s+|(?:say(?:ing)?|mention(?:ing)?|claim(?:ing)?|us(?:e|ing)|sell(?:ing)?|offer(?:ing)?|promot(?:e|ing)|suppl(?:y|ying)|mak(?:e|ing)|provid(?:e|ing)|writ(?:e|ing)|target(?:ing)?)\s+)/i;
 /** "Never call the product Tetra Pak" is about wording: people still search for it, and a page can answer them. */
@@ -93,7 +95,7 @@ function joined(kw: string[], term: string[]): string[] {
 }
 /** Every word of the term, in any order, singular or plural, with at most two other words between neighbours. "plastic free" and "non plastic" are not "plastic". */
 function hasTerm(raw: string[], term: string[]): boolean {
-  const kw = joined(raw, term), same = (x: string, w: string) => x === w || !!ALSO[w]?.includes(x) || (term.length > 1 && key(x) === key(w));
+  const kw = joined(raw, term), same = (x: string, w: string) => oneSpelling(x) === oneSpelling(w) || !!ALSO[w]?.includes(x) || (term.length > 1 && key(x) === key(w));
   for (let start = 0; start < kw.length; start++) {
     const left = [...term], at: number[] = [];
     for (let i = start; i < kw.length && left.length && (!at.length || i <= at[at.length - 1] + 3); i++) { const hit = left.findIndex((w) => same(kw[i], w)); if (hit >= 0) { left.splice(hit, 1); at.push(i); } else if (!at.length) break; }
@@ -154,10 +156,10 @@ export function profileFilter(f: FilterInput): (keyword: string) => ProfileBlock
 export type ClientRule = { word: string; reason: ExcludeReason; by: string; at: string };
 /** The rule a keyword falls under: the rule's words, next to each other and in that order, singular or plural. */
 export function clientRuleFor(rules: ClientRule[] | null | undefined): (keyword: string) => ProfileBlock | null {
-  const list = (rules ?? []).map((r) => ({ ...r, words: wordKeys(r.word) })).filter((r) => r.words.length);
+  const list = (rules ?? []).map((r) => ({ ...r, words: wordKeys(r.word).map(oneSpelling) })).filter((r) => r.words.length);
   return (keyword) => {
     if (!list.length) return null;
-    const kw = wordKeys(keyword), hit = list.find((r) => kw.some((_, i) => r.words.every((w, j) => kw[i + j] === w)));
+    const kw = wordKeys(keyword).map(oneSpelling), hit = list.find((r) => kw.some((_, i) => r.words.every((w, j) => kw[i + j] === w)));
     return hit ? { reason: hit.reason, why: `“${hit.word}” is always excluded for this client.`, rule: hit.word } : null;
   };
 }

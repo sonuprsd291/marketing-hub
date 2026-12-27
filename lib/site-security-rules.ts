@@ -1,10 +1,12 @@
 /** Hacked-site signals from two daily WordPress snapshots. Pure, no server imports. */
 import type { HealthAlert } from "./seo-health-rules";
 
+/** A post or page that is not published now. WordPress gives a draft the address /?page_id=12, so its slug and title are kept to name it. */
+export type OffPage = { key: string; link: string; status: string; slug?: string; title?: string };
 export type WpSnapshot = {
   at: string;
   published: string[] | null;
-  leftPublished: { key: string; link: string; status: string }[] | null;
+  leftPublished: OffPage[] | null;
   admins: { id: number; since: string | null }[] | null;
   plugins: { plugin: string; active: boolean; version: string }[] | null;
 };
@@ -13,7 +15,20 @@ export type WpSnapshot = {
 export const UNPUBLISH_ALERT = 5;
 const STATUS: Record<string, string> = { draft: "draft", pending: "pending review", private: "private", trash: "trash" };
 const list = (xs: string[], n = 4) => xs.slice(0, n).join(", ") + (xs.length > n ? ` and ${xs.length - n} more` : "");
-const path = (u: string) => { try { return new URL(u).pathname; } catch { return u; } };
+const pageName = (p: OffPage) => {
+  try { const u = new URL(p.link).pathname; if (u !== "/") return u; } catch { /* no address: use the slug */ }
+  const slug = (p.slug ?? "").replace(/__trashed(-\d+)?$/, ""), title = (p.title ?? "").replace(/<[^>]+>/g, "").trim();
+  return slug ? `/${slug}/` : title ? `“${title}”` : "";
+};
+const byKey = (k: string) => k.replace(":", " ");
+/** `still` = said again on a later day about pages that are not back yet. */
+export function unpublishedMessage(keys: string[], off: OffPage[] | null, still = false): string {
+  const known = new Map((off ?? []).map((x) => [x.key, x])), seen = keys.map((k) => known.get(k)).filter((x): x is OffPage => !!x);
+  const by = Object.entries(seen.reduce<Record<string, number>>((m, x) => ({ ...m, [x.status]: (m[x.status] ?? 0) + 1 }), {})).map(([s, n]) => `${n} to ${STATUS[s] ?? s}`).join(", ");
+  // Pages with a name first, so the few that fit in the message say something.
+  const names = keys.map((k) => { const p = known.get(k), name = p ? pageName(p) : ""; return { name: name || byKey(k), named: !!name }; }).sort((a, b) => Number(b.named) - Number(a.named)).map((x) => x.name), one = keys.length === 1;
+  return `${keys.length} published ${one ? "post or page" : "posts and pages"} ${one ? "was" : "were"} taken down${still ? ` and ${one ? "is" : "are"} not back` : " since the last check"}${by ? ` (${by})` : ""}: ${list(names)}. If nobody on the team did this, the site may be hacked: check WordPress users and plugins, then restore them.`;
+}
 
 export const adminMessage = (ids: string[]) => { const one = ids.length === 1, it = one ? "it" : "them"; return `${ids.length} new administrator account${one ? "" : "s"} on the website (user id ${ids.join(", ")}). If nobody on the team added ${it}, remove ${it} and change all admin passwords.`; };
 export const pluginMessage = (items: string[]) => { const of = (k: string) => items.filter((i) => i.startsWith(`${k}:`)).map((i) => i.slice(k.length + 1)), added = of("added"), stopped = of("stopped"); return [added.length ? `New plugin${added.length === 1 ? "" : "s"} installed: ${list(added)}.` : "", stopped.length ? `Security plugin switched off: ${list(stopped)}.` : "", "Check that someone on the team did this."].filter(Boolean).join(" "); };
@@ -23,10 +38,7 @@ export function securityAlerts(prev: WpSnapshot | null, cur: WpSnapshot): Health
   if (prev?.published && cur.published) {
     const now = new Set(cur.published), gone = prev.published.filter((k) => !now.has(k));
     if (gone.length >= UNPUBLISH_ALERT) {
-      const known = new Map((cur.leftPublished ?? []).map((x) => [x.key, x]));
-      const seen = gone.map((k) => known.get(k)).filter((x): x is NonNullable<typeof x> => !!x);
-      const by = Object.entries(seen.reduce<Record<string, number>>((m, x) => ({ ...m, [x.status]: (m[x.status] ?? 0) + 1 }), {})).map(([s, n]) => `${n} to ${STATUS[s] ?? s}`).join(", ");
-      out.push({ type: "posts_unpublished", severity: "critical", message: `${gone.length} published posts and pages were taken down since the last check${by ? ` (${by})` : ""}: ${list(seen.map((x) => path(x.link)).filter(Boolean)) || list(gone)}. If nobody on the team did this, the site may be hacked: check WordPress users and plugins, then restore them.`, evidence: { items: gone } });
+      out.push({ type: "posts_unpublished", severity: "critical", message: unpublishedMessage(gone, cur.leftPublished), evidence: { items: gone } });
     }
   }
   if (prev?.admins && cur.admins) {
