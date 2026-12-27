@@ -11,7 +11,7 @@ import { parseBusinessProfile } from "@/lib/business-profile";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { and, eq } from "drizzle-orm";
+import { and, eq, notInArray } from "drizzle-orm";
 import { z } from "zod";
 import { requireUser, requirePermission, destroySession } from "@/lib/auth";
 import { forgetDevice } from "@/lib/push";
@@ -23,6 +23,8 @@ import { syncClient } from "@/lib/jobs/sync";
 import { runAlerts } from "@/lib/jobs/alerts";
 import { generateReport, sendReport } from "@/lib/jobs/reports";
 import { generateContentIdeas, generateAdCopy } from "@/lib/jobs/content";
+import { approvePost, ApproveProblem, freshTries, rejectPost, withoutWork } from "@/lib/social-approve";
+import { fromIndiaInput, indiaWords, postVersion, timePassed } from "@/lib/post-rules";
 import { generateSocialPosts, publishPost, PLATFORMS, type Platform } from "@/lib/jobs/social";
 import { metaMe } from "@/lib/integrations/meta";
 import { getGoogleConfig, saveGoogleConfig } from "@/lib/google-config";
@@ -262,31 +264,41 @@ export async function savePost(fd: FormData) {
     platforms: fd.getAll("platforms").map(String),
     imageUrl: str(fd, "imageUrl"),
     link: str(fd, "link"),
-    scheduledAt: scheduled ? new Date(scheduled) : null,
+    scheduledAt: scheduled ? fromIndiaInput(scheduled) : null,
   });
   if (!parsed.success) back(fd, "/social", { error: parsed.error.issues[0].message });
   const v = parsed.data!;
   if (intent === "schedule" && !v.scheduledAt) back(fd, "/social", { error: "Pick a date/time to schedule" });
+  if (intent === "schedule" && timePassed(v.scheduledAt!)) back(fd, "/social", { error: "That time is in the past. Pick a new date and time." });
+  const id = str(fd, "id");
+  const previous = id ? await db.query.socialPosts.findFirst({ where: eq(socialPosts.id, id) }) : undefined;
+  if (id && !previous) back(fd, "/social", { error: "Post not found" });
+  if (previous && str(fd, "version") && str(fd, "version") !== postVersion(previous)) back(fd, "/social", { error: "This post was changed after you opened it. Open it again to see the new version." });
+  // The files belong to one client, and the sending app knows the post by its client.
+  if (previous && (previous.media.length || previous.externalRef)) v.clientId = previous.clientId;
+  if (previous?.media.length) v.imageUrl = null;
+  if (previous && ["publishing", "published"].includes(previous.status)) back(fd, "/social", { error: `This post is ${previous.status === "published" ? "already published" : "being published right now"}, so it can't be changed.` });
   if (intent !== "draft") {
     const { postIssues } = await import("@/lib/social-guard");
     const { blockerText } = await import("@/lib/social-check");
-    const bad = blockerText(await postIssues({ ...v, clientId: v.clientId }));
+    const bad = blockerText(await postIssues({ ...v, clientId: v.clientId, kind: previous?.kind, files: previous ? await (await import("@/lib/post-media")).fileFacts(previous) : [] }));
     if (bad) back(fd, "/social", { error: `Cannot ${intent === "schedule" ? "schedule" : "publish"}: ${bad}` });
   }
 
-  const id = str(fd, "id");
-  if(id){const previous=await db.query.socialPosts.findFirst({where:eq(socialPosts.id,id)});if(previous&&!['draft','failed'].includes(previous.status))await requirePermission("publish_content");}
+  if (previous && !["draft", "failed"].includes(previous.status)) await requirePermission("publish_content");
   const values = { ...v, status: intent === "schedule" ? ("scheduled" as const) : ("draft" as const) };
   const [post] = id
-    ? await db.update(socialPosts).set(values).where(eq(socialPosts.id, id)).returning()
+    ? await db.update(socialPosts).set({ ...values, error: null, failedAt: null, results: postVersion({ ...previous!, ...values }) === postVersion(previous!) ? freshTries(previous!.results) : withoutWork(previous!.results) }).where(and(eq(socialPosts.id, id), notInArray(socialPosts.status, ["publishing", "published"]))).returning()
     : await db.insert(socialPosts).values(values).returning();
+  if (!post) back(fd, "/social", { error: "This post is being published right now, so it can't be changed." });
 
   if (intent === "publish") {
-    const r = await publishPost(post);
-    back(fd, "/social", r.status === "published" ? { ok: "Published" } : { error: `Publish failed: ${r.error}` });
+    back(fd, "/social", published(await publishPost(post)));
   }
-  back(fd, "/social", { ok: intent === "schedule" ? "Post scheduled" : "Draft saved" });
+  back(fd, "/social", { ok: intent === "schedule" ? `Approved. It goes out on ${indiaWords(post.scheduledAt!)}.` : "Draft saved" });
 }
+
+const published = (r: { status: string; error: string | null }) => r.status === "published" ? { ok: "Published" } : r.status === "publishing" ? { ok: "Posting now. Videos need a few minutes; the Hub finishes this by itself." } : { error: `Publish failed: ${r.error}` };
 
 export async function postAction(fd: FormData) {
   await requirePermission("edit_content");
@@ -296,7 +308,13 @@ export async function postAction(fd: FormData) {
   if(action==="delete")await requirePermission("delete_content");
   const post = await db.query.socialPosts.findFirst({ where: eq(socialPosts.id, id) });
   if (!post) back(fd, "/social", { error: "Post not found" });
+  if (post!.status === "publishing") back(fd, "/social", { error: "This post is being published right now. Wait until it is finished." });
 
+  if (action === "reject") {
+    if (post!.status === "scheduled") await requirePermission("publish_content");
+    const done = await rejectPost(id);
+    back(fd, "/social", done ? { ok: "Post rejected. It will not go out." } : { error: "This post can no longer be rejected." });
+  }
   if (action === "delete") {
     const { deleteMedia, mediaIdOf } = await import("@/lib/media");
     await deleteMedia(mediaIdOf(post!.results));
@@ -304,26 +322,31 @@ export async function postAction(fd: FormData) {
     await db.delete(socialPosts).where(eq(socialPosts.id, id));
     back(fd, "/social", { ok: "Post deleted" });
   }
-  if (action === "approve" || action === "publish") {
+  if (action === "publish") {
+    if (post!.status === "published") back(fd, "/social", { error: "This post is already published." });
+    if (str(fd, "version") && str(fd, "version") !== postVersion(post!)) back(fd, "/social", { error: "This post was changed after you opened it. Look at the new version first." });
     const { postIssuesFor } = await import("@/lib/social-guard");
     const { blockerText } = await import("@/lib/social-check");
     const bad = blockerText(await postIssuesFor(post!));
     if (bad) back(fd, "/social", { error: `Cannot ${action}: ${bad}` });
   }
   if (action === "approve") {
-    const when = str(fd, "scheduledAt");
-    const scheduledAt = when ? new Date(when) : post!.scheduledAt ?? new Date();
-    await db.update(socialPosts).set({ status: "scheduled", scheduledAt, error: null }).where(eq(socialPosts.id, id));
-    await (await import("@/lib/ai-learning")).recordSocialFeedback(post!, "approve");
-    back(fd, "/social", { ok: "Approved and scheduled" });
+    const when = str(fd, "scheduledAt"), at = when ? fromIndiaInput(when) : null;
+    if (when && !at) back(fd, "/social", { error: "That date or time is not valid." });
+    let message: { ok?: string; error?: string };
+    try {
+      const { post: row, before } = await approvePost(id, { when: at, version: str(fd, "version") });
+      await (await import("@/lib/ai-learning")).recordSocialFeedback(before, "approve");
+      message = { ok: `Approved. It goes out on ${indiaWords(row.scheduledAt!)}.` };
+    } catch (e) { if (!(e instanceof ApproveProblem)) throw e; message = { error: e.message }; }
+    back(fd, "/social", message);
   }
   if (action === "unschedule") {
-    await db.update(socialPosts).set({ status: "draft" }).where(eq(socialPosts.id, id));
-    back(fd, "/social", { ok: "Moved back to drafts" });
+    const [row] = await db.update(socialPosts).set({ status: "draft" }).where(and(eq(socialPosts.id, id), eq(socialPosts.status, "scheduled"))).returning({ id: socialPosts.id });
+    back(fd, "/social", row ? { ok: "Moved back to drafts" } : { error: "This post is no longer waiting for its time." });
   }
   if (action === "publish") {
-    const r = await publishPost(post!);
-    back(fd, "/social", r.status === "published" ? { ok: "Published" } : { error: `Publish failed: ${r.error}` });
+    back(fd, "/social", published(await publishPost(post!)));
   }
   back(fd, "/social", { error: "Unknown action" });
 }

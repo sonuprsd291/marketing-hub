@@ -9,6 +9,10 @@
       "schedule": "*/15 * * * *"
     },
     {
+      "path": "/api/cron/social",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/weekly",
       "schedule": "30 3 * * 1"
     },

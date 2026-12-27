@@ -1,6 +1,6 @@
 import "server-only";
-import { eq, sql } from "drizzle-orm";
-import { db, clients, socialPosts, contentIdeas, seoChanges, adChanges, rankKeywords } from "./db";
+import { eq, inArray, sql } from "drizzle-orm";
+import { db, clients, socialPosts, contentIdeas, seoChanges, adChanges, rankKeywords, postMedia, type PostKind, type PostMediaRef } from "./db";
 import { hasPermission, type Permission, type UserRole } from "./permissions";
 import { getWriteMode, hasWrite } from "./oauth";
 import { ToolError, resolveClient } from "./mcp-tools";
@@ -8,6 +8,9 @@ import { generateSocialIdeas, ideaToPost, SOCIAL_IDEA } from "./social-ideas";
 import { generateAdCopy } from "./jobs/content";
 import { approveChange, rejectChange, releaseChange } from "./onpage/changes";
 import { approveAdChange, rejectAdChange } from "./ad-actions";
+import { guessKind, indiaTime, kindProblem } from "./post-rules";
+import { checkedFiles, createUpload, FileProblem } from "./post-media";
+import { approvePost, ApproveProblem, freshTries } from "./social-approve";
 import { newClientValues, ClientInputError, type NewClientInput } from "./client-create-rules";
 
 /*
@@ -31,8 +34,8 @@ const uuid = (id: string) => { if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ToolE
 const istDate = (date?: string, time?: string) => {
   if (!date) return null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || (time && !/^\d{2}:\d{2}$/.test(time))) throw new ToolError("Use date YYYY-MM-DD and time HH:MM (24h, India time).");
-  const d = new Date(`${date}T${time ?? "19:00"}:00+05:30`);
-  if (Number.isNaN(d.getTime())) throw new ToolError("Invalid date.");
+  const d = indiaTime(date, time ?? "19:00");
+  if (!d) throw new ToolError("Invalid date.");
   return d;
 };
 
@@ -56,12 +59,50 @@ export async function createClientTool(w: Who, a: NewClientInput) {
   };
 }
 
-export async function createSocialPost(w: Who, a: { client: string; text: string; platforms?: ("facebook" | "instagram")[]; date?: string; time?: string }) {
+const files = async <T>(fn: () => Promise<T>) => { try { return await fn(); } catch (e) { throw e instanceof FileProblem ? new ToolError(e.message) : e; } };
+
+/** Opens an upload for one picture or video of this client. The file goes straight to storage, not through the Hub. */
+export async function createMediaUpload(w: Who, a: { client: string; filename: string; content_type: string; size: number; sha256: string }) {
   await allowChange(w, "drafts", "edit_content");
   const c = await resolveClient(a.client);
-  const platforms = a.platforms?.length ? a.platforms : [c.facebookPageId ? "facebook" : null, c.instagramAccountId ? "instagram" : null].filter((x): x is "facebook" | "instagram" => !!x);
-  const [p] = await db.insert(socialPosts).values({ clientId: c.id, platforms: platforms.length ? platforms : ["facebook"], content: a.text.slice(0, 2200), scheduledAt: istDate(a.date, a.time), status: "draft", source: "ai", results: { createdBy: by(w) } }).returning();
-  return { created: "draft social post", id: p.id, client: c.name, plannedFor: p.scheduledAt, note: "It waits in the Hub’s calendar for approval. Instagram posts need an image added in the Hub." };
+  return files(() => createUpload(c.id, a));
+}
+
+export type SocialPostArgs = { client: string; text: string; platforms?: ("facebook" | "instagram")[]; date?: string; time?: string; kind?: PostKind; media?: PostMediaRef[]; external_ref?: string };
+/** Saves a post as waiting for approval. The same external_ref again replaces that post. Never publishes and never approves. */
+export async function createSocialPost(w: Who, a: SocialPostArgs) {
+  await allowChange(w, "drafts", "edit_content");
+  const c = await resolveClient(a.client), ref = a.external_ref?.trim() || null;
+  const linked = [c.facebookPageId ? "facebook" : null, c.instagramAccountId ? "instagram" : null].filter((x): x is "facebook" | "instagram" => !!x);
+  const chosen = a.platforms?.length ? [...new Set(a.platforms)] : a.kind === "text" ? ["facebook" as const] : linked;
+  const platforms = chosen.length ? chosen : ["facebook" as const];
+  const media = a.media?.map((m) => ({ id: m.id.toLowerCase(), role: m.role }));
+  const facts = await files(() => checkedFiles(c.id, media ?? []));
+  const kind = a.kind ?? guessKind(facts), wrong = kind && (a.kind || media?.length) ? kindProblem(kind, facts, platforms) : null;
+  if (wrong) throw new ToolError(wrong);
+  const values = { platforms, content: a.text.slice(0, 2200), scheduledAt: istDate(a.date, a.time), status: "draft" as const, kind };
+  const saved = await db.transaction(async (tx) => {
+    if (media?.length) {
+      // Marks the files as used; the clean-up of unused files then leaves them alone.
+      const ids = [...new Set(media.map((m) => m.id))];
+      if ((await tx.update(postMedia).set({ usedAt: new Date() }).where(inArray(postMedia.id, ids)).returning({ id: postMedia.id })).length !== ids.length) throw new ToolError("A file of this post was just removed. Upload it again.");
+    }
+    const [made] = await tx.insert(socialPosts).values({ ...values, clientId: c.id, media: media ?? [], externalRef: ref, source: ref ? "manual" : "ai", results: { createdBy: by(w) } }).onConflictDoNothing({ target: [socialPosts.clientId, socialPosts.externalRef] }).returning();
+    if (made) return { post: made, oldPicture: null };
+    const [old] = await tx.select().from(socialPosts).where(sql`${socialPosts.clientId} = ${c.id} and ${socialPosts.externalRef} = ${ref}`).for("update");
+    if (!old) throw new ToolError("This post was just deleted in the Hub. Send it again.");
+    if (old.status === "publishing") throw new ToolError("This post is being published right now, so it can’t be changed.");
+    if (old.status === "published") throw new ToolError("This post is already published, so it can’t be changed.");
+    // Where it is already live stays recorded, so it is never posted there twice. Unfinished steps belong to the old files.
+    const { work: _work, mediaId, ...results } = freshTries(old.results);
+    // Without `media`, a picture added by hand in the Hub stays (for callers that send words only).
+    const swap = media !== undefined || a.kind === "text";
+    const [post] = await tx.update(socialPosts).set({ ...values, ...(swap ? { media: media ?? [], imageUrl: null } : { kind: old.kind }), error: null, failedAt: null, retryAt: null, createdAt: old.status === "draft" ? old.createdAt : new Date(), results: { ...results, ...(swap || !mediaId ? {} : { mediaId }), createdBy: by(w) } }).where(eq(socialPosts.id, old.id)).returning();
+    return { post, oldPicture: swap ? mediaId : null };
+  });
+  if (typeof saved.oldPicture === "string") await (await import("./media")).deleteMedia(saved.oldPicture);
+  const p = saved.post;
+  return { id: p.id, status: "needs_approval", created: "draft social post", client: c.name, plannedFor: p.scheduledAt, note: `It waits in the Hub’s calendar for approval.${p.media.length || !platforms.includes("instagram") ? "" : " Instagram posts need an image added in the Hub."}` };
 }
 
 export async function findSocialIdeas(w: Who, a: { client: string; focus?: string; count?: number }) {
@@ -144,17 +185,9 @@ export async function decideAdChange(w: Who, a: { id: string; decision: "approve
 
 export async function approveSocialPost(w: Who, a: { id: string; date?: string; time?: string }) {
   await allowChange(w, "approve", "publish_content");
-  const post = await db.query.socialPosts.findFirst({ where: eq(socialPosts.id, uuid(a.id)) });
-  if (!post || post.status !== "draft") throw new ToolError("Draft post not found.");
-  const { postIssuesFor } = await import("./social-guard");
-  const { blockerText } = await import("./social-check");
-  const bad = blockerText(await postIssuesFor(post));
-  if (bad) throw new ToolError(`Can’t schedule: ${bad}`);
-  const when = istDate(a.date, a.time) ?? post.scheduledAt ?? new Date();
-  if (when.getTime() < Date.now() - 60000) throw new ToolError("That time is in the past. Give a future date and time.");
-  await db.update(socialPosts).set({ status: "scheduled", scheduledAt: when, error: null, results: { ...(post.results ?? {}), approvedBy: by(w) } }).where(eq(socialPosts.id, post.id));
-  await (await import("./ai-learning")).recordSocialFeedback(post, "approve");
-  return { id: post.id, status: "scheduled", publishesAt: when };
+  const { post, before } = await approvePost(uuid(a.id), { when: istDate(a.date, a.time), by: by(w) }).catch((e) => { throw e instanceof ApproveProblem ? new ToolError(e.message) : e; });
+  await (await import("./ai-learning")).recordSocialFeedback(before, "approve");
+  return { id: post.id, status: "scheduled", publishesAt: post.scheduledAt };
 }
 
 /** Reads the live page in depth (headings, query coverage, links, schema, AI content gaps) and saves the analysis. Never changes the website. */

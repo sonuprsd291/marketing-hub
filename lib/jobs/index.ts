@@ -37,6 +37,7 @@ export const JOBS = {
   editorial: {label:"Autopilot & automations",schedule:"Every 15 minutes",description:"Runs the weekly SEO, paid and social autopilots from Monday 09:00 (one task per client per run, 3 clients at a time), plus article and CTR automations on the days you picked. Also scans each active website once a week (read-only). Everything it makes waits for approval unless you turned on auto-approve or auto go-live. Also sends approved website changes live and checks they show on the page, and checks sitemap pages with Google and Bing (Index coverage, a small batch per client each run)."},
   daily: { label: "Daily data sync + alerts", schedule: "Every day 07:00", description: "Pulls yesterday's data for every active client (Search Console, GA4, Bing, rankings, search volumes, live Google positions where turned on, Google Ads, Meta Ads, store orders, Business Suite leads, Google Business, Merchant Center, LinkedIn), checks for problems, emails the alert digest and measures how earlier changes did. Every weekly task is built from this data." },
   publish: { label: "Publish scheduled posts + IndiaMART enquiries", schedule: "Every 15 minutes", description: "Publishes approved social posts whose scheduled time has arrived, pulls new IndiaMART enquiries (sent on to the client's Business Suite when connected) saves finished live Google position checks and sends push notifications. Also loads a slice of each client's 16-month Search Console history (every search × page × country × device, and rich results) until it is complete." },
+  social: { label: "Post approved social posts", schedule: "Every 5 minutes", description: "Posts approved social posts to Facebook, Instagram and LinkedIn at their date and time. Each post is locked first, so it can never go out twice. A temporary error is tried again up to 3 times, only on the platform that failed; then the post is marked failed and shown on Today." },
   weekly: { label: "Weekly reports + digests", schedule: "Mondays 09:00", description: "Creates weekly reports (never emailed on their own: each waits in Reports → Review and send) and emails the SEO, paid and social digests. Also writes SEO ideas for clients whose autopilot SEO ideas switch is off, skipping anything CTR automation or autopilot page refresh already covers." },
   monthly: { label: "Monthly reports", schedule: "1st of month 09:00", description: "Creates last month's report for every client. Each waits in Reports → Review and send." },
 } as const;
@@ -45,9 +46,9 @@ export type JobName = keyof typeof JOBS;
 
 const activeClients = () => db.select().from(clients).where(eq(clients.active, true));
 
-async function logRun<T>(job: string, fn: () => Promise<{ status: "success" | "partial" | "error"; message: string; value?: T }>) {
-  // Overlap guard: skip if the same job started within the last 30 min and is still running.
-  const since = new Date(Date.now() - 30 * 60 * 1000);
+async function logRun<T>(job: string, fn: () => Promise<{ status: "success" | "partial" | "error"; message: string; value?: T }>, guardMinutes = 30) {
+  // Overlap guard: skip if the same job started within the last 30 min (or guardMinutes) and is still running.
+  const since = new Date(Date.now() - guardMinutes * 60 * 1000);
   const [busy] = await db.select({ id: jobRuns.id }).from(jobRuns).where(and(eq(jobRuns.job, job), eq(jobRuns.status, "running"), gt(jobRuns.startedAt, since))).limit(1);
   if (busy) return { status: "success" as const, message: `${job} skipped: previous run still in progress` };
   const [run] = await db.insert(jobRuns).values({ job, status: "running" }).returning();
@@ -128,6 +129,7 @@ export async function runJob(name: JobName) {
         await import("../ad-rules").then((m) => m.runAllAdRules(list)).then((r) => { failures.push(...r.errors); if (r.caught) ruleMsg = `, ad rules caught ${r.caught}`; }).catch((e) => failures.push(`ad rules: ${e instanceof Error ? e.message : e}`));
         await measurePaidOutcomes().catch((e) => failures.push(`paid outcomes: ${e instanceof Error ? e.message : e}`));
         await cleanupMedia().catch(() => {});
+        await import("../post-media").then((m) => m.cleanupPostMedia()).catch((e) => failures.push(`unused post files: ${e instanceof Error ? e.message : e}`));
         await import("../ai-usage").then((m) => m.pruneAiCache()).catch(() => {});
         await measureSocialOutcomes().catch((e) => failures.push(`social outcomes: ${e instanceof Error ? e.message : e}`));
         await syncAllSocialMedia().then((r) => { if (r.errors.length) failures.push(`post results: ${r.errors.slice(0, 3).join("; ")}`); }).catch((e) => failures.push(`post results: ${e instanceof Error ? e.message : e}`));
@@ -147,8 +149,15 @@ export async function runJob(name: JobName) {
           message: `${list.length} clients synced, ${newAlerts.length} new alerts${explained}${ruleMsg}${tidied}${sites}${failures.length ? `. Errors: ${failures.join("; ")}` : ""}`,
         };
       });
+    case "social":
+      // Posts are locked one by one, so a run cut off by a restart must not block the next ones for long.
+      return logRun("social", async () => {
+        const r = await publishDuePosts(90000);
+        return { status: r.failed ? "partial" : "success", message: `${r.published} published, ${r.failed} failed${r.waiting ? `, ${r.waiting} still working (video processing or another try later)` : ""}` };
+      }, 6);
     case "publish":
       return logRun("publish", async () => {
+        // The social job does this every 5 minutes; here too, for servers whose schedule does not have that job yet.
         const r = await publishDuePosts();
         // IndiaMART enquiries are pulled here too, so they reach the CRM within ~15 minutes.
         const im = await pullAllIndiamart().catch((e) => [`IndiaMART: ${e instanceof Error ? e.message : e}`]);

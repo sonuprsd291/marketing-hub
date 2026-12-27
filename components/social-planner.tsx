@@ -18,8 +18,10 @@ import { suggestSlot, calendarGaps, blockers, type PostIssue } from "@/lib/socia
 import { socialAutoOn, socialBannedKey } from "@/lib/social-settings";
 import { clientBestHour, engagementScore, type PostOutcome } from "@/lib/social-outcomes";
 import { getSetting } from "@/lib/settings";
+import { shownFiles, type ShownFile } from "@/lib/post-media";
+import { indiaInput, postVersion, timePassed } from "@/lib/post-rules";
+import { GoesOut, kindLabel, LiveOn, PostMedia } from "@/components/post-media";
 
-const local = (d: Date | null) => (d ? format(d, "yyyy-MM-dd'T'HH:mm") : "");
 
 export async function SocialPlanner({ searchParams, mode }: { searchParams: SP; mode: "calendar"|"create" }) {
   const sp = await searchParams;
@@ -38,7 +40,7 @@ export async function SocialPlanner({ searchParams, mode }: { searchParams: SP; 
   const [drafts, scheduled, recent] = await Promise.all([
     select.where(and(filter,inArray(socialPosts.status, ["draft", "failed"]))).orderBy(desc(socialPosts.createdAt)),
     db.select({ post: socialPosts, clientName: clients.name }).from(socialPosts).innerJoin(clients, eq(socialPosts.clientId, clients.id))
-      .where(and(filter,gte(socialPosts.scheduledAt,bounds.start),lt(socialPosts.scheduledAt,bounds.end), eq(socialPosts.status, "scheduled"))).orderBy(asc(socialPosts.scheduledAt)),
+      .where(and(filter,gte(socialPosts.scheduledAt,bounds.start),lt(socialPosts.scheduledAt,bounds.end), inArray(socialPosts.status, ["scheduled", "publishing"]))).orderBy(asc(socialPosts.scheduledAt)),
     db.select({ post: socialPosts, clientName: clients.name }).from(socialPosts).innerJoin(clients, eq(socialPosts.clientId, clients.id))
       .where(and(filter, eq(socialPosts.status, "published"), gte(socialPosts.publishedAt,bounds.start),lt(socialPosts.publishedAt,bounds.end)))
       .orderBy(desc(socialPosts.publishedAt)),
@@ -46,6 +48,7 @@ export async function SocialPlanner({ searchParams, mode }: { searchParams: SP; 
 
   const issues = new Map<string, PostIssue[]>();
   await Promise.all([...drafts, ...scheduled].map(async ({ post }) => { issues.set(post.id, await postIssuesFor(post)); }));
+  const files = await shownFiles([...drafts, ...scheduled, ...recent].map((r) => r.post));
   const bestHr = client ? await clientBestHour(client.id) : null;
   const slot = suggestSlot(scheduled.map((s) => s.post.scheduledAt!).filter(Boolean), new Date(), bestHr, 330);
   const autoOn = client ? await socialAutoOn(client.id) : false;
@@ -88,7 +91,7 @@ export async function SocialPlanner({ searchParams, mode }: { searchParams: SP; 
                 </div>
                 <ul className="mt-1 space-y-1">
                   {items.map(({ post, clientName }) => (
-                    <li key={post.id} className={`truncate rounded px-2 py-1 text-sm sm:px-1.5 sm:py-0.5 sm:text-[11px] ${post.status === "scheduled" ? "bg-blue-50 text-blue-800" : "border border-dashed border-amber-300 bg-amber-50 text-amber-800"}`} title={`${post.status === "scheduled" ? "Scheduled" : "Draft, needs approval"}: ${post.content}`}>{format(post.scheduledAt!, "HH:mm")} · {post.status === "scheduled" ? "" : "Draft · "}{typeof post.results?.format === "string" ? `${post.results.format} · ` : ""}{clientName}</li>
+                    <li key={post.id} className={`truncate rounded px-2 py-1 text-sm sm:px-1.5 sm:py-0.5 sm:text-[11px] ${approved(post) ? "bg-blue-50 text-blue-800" : "border border-dashed border-amber-300 bg-amber-50 text-amber-800"}`} title={`${approved(post) ? "Scheduled" : post.status === "failed" ? "Failed" : "Draft, needs approval"}: ${post.content}`}>{indiaInput(post.scheduledAt).slice(11)} · {approved(post) ? "" : post.status === "failed" ? "Failed · " : "Draft · "}{kindLabel(post) ? `${kindLabel(post)} · ` : typeof post.results?.format === "string" ? `${post.results.format} · ` : ""}{clientName}</li>
                   ))}
                 </ul>
                 {!items.length && !past && gaps.includes(format(d, "yyyy-MM-dd")) && <p className="mt-1 text-xs text-slate-400 sm:mt-2 sm:text-[10px] sm:text-slate-300">Free</p>}
@@ -102,24 +105,25 @@ export async function SocialPlanner({ searchParams, mode }: { searchParams: SP; 
       {(mode==="create"||editing)&&<div className="grid gap-6 xl:grid-cols-2">
         <Card title={editing ? "Edit post" : "Compose post"}>
           <form key={`${client?.id ?? "all"}:${editing?.id ?? "new"}`} action={savePost} className="space-y-3">
-            {editing && <input type="hidden" name="id" value={editing.id} />}
+            {editing && <><input type="hidden" name="id" value={editing.id} /><input type="hidden" name="version" value={postVersion(editing)} /></>}
+            {editing && <PostMedia post={editing} files={(await shownFiles([editing])).get(editing.id)} />}
             <input type="hidden" name="returnTo" value={here} />
             <ClientField options={options} clientId={client?.id} value={defaultClient} />
             <Field label="Post text">
               <textarea name="content" rows={6} required defaultValue={editing?.content} className="input" placeholder="Hook line…" />
             </Field>
             <div className="grid gap-3 md:grid-cols-2">
-              <Field label="Image URL" hint="Public https URL. Required for Instagram.">
+              {!editing?.media.length && <Field label="Image URL" hint="Public https URL. Required for Instagram.">
                 <input name="imageUrl" type="url" defaultValue={editing?.imageUrl ?? ""} className="input" />
-              </Field>
+              </Field>}
               <Field label="Link (optional)">
                 <input name="link" type="url" defaultValue={editing?.link ?? ""} className="input" />
               </Field>
             </div>
             <div className="grid gap-3 md:grid-cols-2">
               <PlatformChecks selected={editing?.platforms ?? ["facebook"]} />
-              <Field label="Publish at">
-                <input name="scheduledAt" type="datetime-local" defaultValue={local(editing?.scheduledAt ?? null)} className="input" />
+              <Field label="Publish at (India time)">
+                <input name="scheduledAt" type="datetime-local" defaultValue={planned(editing?.scheduledAt ?? null)} className="input" />
               </Field>
             </div>
             <div className="flex flex-wrap gap-2 pt-1">
@@ -158,12 +162,16 @@ export async function SocialPlanner({ searchParams, mode }: { searchParams: SP; 
 
       {mode==="calendar"&&gaps.length>0&&<p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"><strong>{gaps.length} upcoming day{gaps.length===1?"":"s"} with nothing scheduled.</strong> {bestHr!==null?`Suggested time from your past results: ${String(bestHr).padStart(2,"0")}:00 IST.`:"Suggested time: 10:00 IST until there are enough past results."}</p>}
       {mode==="calendar"&&client&&<Card title={`Safety and auto mode · ${client.name}`} className="mb-6"><form action={saveSocialSettings} className="grid gap-3 md:grid-cols-2"><input type="hidden" name="channel" value="social"/><input type="hidden" name="clientId" value={client.id}/><input type="hidden" name="returnTo" value={here}/><Field label="Words this client never allows" hint="One per line or comma separated. Posts containing them are blocked."><textarea name="banned" rows={3} defaultValue={bannedRaw} className="input" placeholder="skin lightening&#10;guaranteed results"/></Field><div><span className="label">Auto mode</span><label className="mt-1.5 flex items-start gap-2 text-sm"><input type="checkbox" name="auto" value="1" defaultChecked={autoOn} className="mt-1 size-4 rounded border-gray-300"/><span>Schedule AI drafts that pass every check, at the next free time. Off by default. Posts that fail a check stay in “Needs approval”.</span></label><SubmitButton permission="publish_content" className="btn btn-sm mt-3">Save</SubmitButton></div></form></Card>}
-      <PostSection title="Needs approval" posts={drafts} here={here} empty="Nothing waiting for approval." issues={issues} slot={slot} />
-      {mode==="calendar"&&<PostSection title="Scheduled" posts={scheduled} here={here} empty="Nothing scheduled." issues={issues} slot={slot} />}
-      {mode==="calendar"&&<PostSection title="Published · selected dates" posts={recent} here={here} empty="Nothing published yet." />}
+      <PostSection title="Needs approval" posts={drafts} here={here} empty="Nothing waiting for approval." issues={issues} slot={slot} files={files} />
+      {mode==="calendar"&&<PostSection title="Scheduled" posts={scheduled} here={here} empty="Nothing scheduled." issues={issues} slot={slot} files={files} />}
+      {mode==="calendar"&&<PostSection title="Published · selected dates" posts={recent} here={here} empty="Nothing published yet." files={files} />}
     </>
   );
 }
+
+const approved = (p: SocialPost) => p.status === "scheduled" || p.status === "publishing";
+/** The planned time, or empty when it has passed: the approver then picks a new one. */
+const planned = (d: Date | null) => (d && !timePassed(d) ? indiaInput(d) : "");
 
 function PlatformChecks({ selected }: { selected: string[] }) {
   return (
@@ -180,7 +188,7 @@ function PlatformChecks({ selected }: { selected: string[] }) {
   );
 }
 
-function PostSection({ title, posts, here, empty, issues, slot }: { title: string; posts: { post: SocialPost; clientName: string }[]; here: string; empty: string; issues?: Map<string, PostIssue[]>; slot?: Date }) {
+function PostSection({ title, posts, here, empty, issues, slot, files }: { title: string; posts: { post: SocialPost; clientName: string }[]; here: string; empty: string; issues?: Map<string, PostIssue[]>; slot?: Date; files: Map<string, ShownFile[]> }) {
   return (
     <Card id={title.startsWith("Needs") ? "approval" : title === "Scheduled" ? "scheduled" : undefined} title={`${title} (${posts.length})`} className="mt-6">
       {!posts.length ? (
@@ -193,22 +201,25 @@ function PostSection({ title, posts, here, empty, issues, slot }: { title: strin
                 <span className="font-semibold text-gray-800">{clientName}</span>
                 <Badge tone={statusTone(post.status)}>{post.status}</Badge>
                 {post.platforms.map((p) => <Badge key={p}>{p}</Badge>)}
+                {kindLabel(post) && <Badge>{kindLabel(post)}</Badge>}
                 {post.source === "ai" && <Badge tone="indigo">AI</Badge>}
               </div>
               {post.imageUrl && (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={post.imageUrl} alt="" className="mb-2 h-36 w-full rounded-md object-cover" />
               )}
-              <p className="line-clamp-6 whitespace-pre-line text-sm text-gray-700">{post.content}</p>
+              <PostMedia post={post} files={files.get(post.id)} />
+              <p className={`${post.externalRef && post.status !== "published" ? "" : "line-clamp-6 "}whitespace-pre-line break-words text-sm text-gray-700`}>{post.content}</p>
+              <LiveOn post={post} />
               {typeof post.results.visualBrief==="string"&&<details className="mt-3 rounded-lg bg-violet-50/60 p-3"><summary className="cursor-pointer text-xs font-medium text-violet-700">AI visual brief</summary><p className="mt-2 whitespace-pre-line text-xs leading-6 text-slate-600">{post.results.visualBrief}</p></details>}
               {post.error && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{post.error}</p>}
               {(() => {
                 const list = issues?.get(post.id) ?? [];
-                if (!list.length) return post.status === "published" ? null : <p className="mt-2 text-xs text-emerald-700">Ready: passed every check.</p>;
+                if (!list.length) return post.status === "published" || post.status === "publishing" ? null : <p className="mt-2 text-xs text-emerald-700">Ready: passed every check.</p>;
                 return <ul className="mt-2 space-y-0.5 text-xs">{list.map((i, n) => <li key={n} className={i.level === "block" ? "text-red-700" : "text-amber-700"}>{i.level === "block" ? "Fix: " : "Check: "}{i.message}</li>)}</ul>;
               })()}
               {post.imageUrl && post.status !== "published" && <img src={post.imageUrl} alt="Post image" className="mt-2 h-24 w-24 rounded-lg border border-slate-200 object-cover" />}
-              {post.status !== "published" && (
+              {post.status !== "published" && post.status !== "publishing" && !post.media.length && (
                 <details className="mt-2 text-xs" open={(issues?.get(post.id) ?? []).some((i) => i.code === "needs_image" || i.code === "image_url")}>
                   <summary className="cursor-pointer font-medium text-indigo-700">{post.imageUrl ? "Replace image" : "Add image"}</summary>
                   <form action={uploadPostImage} className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -222,24 +233,27 @@ function PostSection({ title, posts, here, empty, issues, slot }: { title: strin
               )}
               {post.status === "published" && <OutcomeLine results={post.results} />}
               <div className="mt-auto pt-3 text-xs text-gray-500">
-                {post.status === "published" ? `Published ${prettyDate(post.publishedAt)}` : post.scheduledAt ? `Scheduled ${prettyDate(post.scheduledAt)}` : "Not scheduled"}
+                {post.status === "published" ? `Published ${prettyDate(post.publishedAt)}` : <GoesOut post={post} />}
               </div>
-              {post.status !== "published" && (() => {
+              {post.status !== "published" && post.status !== "publishing" && (() => {
                 const blocked = blockers(issues?.get(post.id) ?? []).map((i) => i.message).join("; ") || undefined;
                 return (
                 <form action={postAction} className="mt-2 flex flex-wrap items-center gap-1.5">
                   <input type="hidden" name="id" value={post.id} />
                   <input type="hidden" name="returnTo" value={here} />
+                  <input type="hidden" name="version" value={postVersion(post)} />
                   {post.status !== "scheduled" && (
                     <>
-                      <input type="datetime-local" name="scheduledAt" defaultValue={local(post.scheduledAt ?? slot ?? null)} className="input w-auto py-1 text-xs" />
+                      <input type="datetime-local" name="scheduledAt" aria-label="Publish at, India time" defaultValue={post.scheduledAt ? planned(post.scheduledAt) : indiaInput(slot ?? null)} className="input w-auto py-1 text-xs" />
                       <SubmitButton permission="publish_content" name="action" value="approve" className="btn-primary btn-sm disabled:opacity-50" blockedReason={blocked}>Approve</SubmitButton>
                     </>
                   )}
                   {post.status === "scheduled" && <SubmitButton permission="publish_content" name="action" value="unschedule" className="btn btn-sm">Unschedule</SubmitButton>}
                   <SubmitButton permission="publish_content" name="action" value="publish" className="btn btn-sm disabled:opacity-50" blockedReason={blocked} confirm="Publish now?">Publish now</SubmitButton>
                   <Link href={`${here}${here.includes("?") ? "&" : "?"}edit=${post.id}`} className="btn btn-sm">Edit</Link>
-                  <SubmitButton permission="delete_content" name="action" value="delete" className="btn-danger btn-sm" confirm="Delete this post?">Delete</SubmitButton>
+                  {post.externalRef
+                    ? <SubmitButton name="action" value="reject" className="btn-danger btn-sm" confirm="Reject this post? It will not go out.">Reject</SubmitButton>
+                    : <SubmitButton permission="delete_content" name="action" value="delete" className="btn-danger btn-sm" confirm="Delete this post?">Delete</SubmitButton>}
                 </form>
                 );
               })()}

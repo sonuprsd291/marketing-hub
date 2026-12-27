@@ -23,7 +23,8 @@ generates content tasks and publishes posts on schedule. You approve; it does th
 | Job | When | Does |
 |---|---|---|
 | `daily` | 07:00 | Sync GSC, GA4, Meta Ads, Google Ads for every active client → run alert checks → email you the digest |
-| `publish` | every 15 min | Publish approved posts whose time has come, then send push notifications (Settings → Notifications) |
+| `social` | every 5 min | Post approved social posts whose time has come; try a temporary error again up to 3 times |
+| `publish` | every 15 min | Post anything the `social` job missed, pull IndiaMART enquiries, then send push notifications (Settings → Notifications) |
 | `editorial` | every 15 min | Generate planned articles, deliver scheduled website drafts, weekly CTR suggestions (never publishes live) |
 | `weekly` | Mon 09:00 | Weekly report per client (waits for a person to review and send) + new SEO content tasks |
 | `monthly` | 1st, 09:00 | Last month's report per client |
@@ -132,6 +133,16 @@ Every self-hosted Hub has its own connector at `{APP_URL}/api/mcp`, so Claude ca
 - **Connect:** Claude → Settings → Connectors → Add custom connector → paste the URL → Connect, then sign in with a Hub account and allow. Claude Code: `claude mcp add --transport http marketing-hub {APP_URL}/api/mcp`, then `/mcp`.
 - **Access:** read only by default. An owner/admin chooses in Settings → Connections → Claude connector whether connections may also create drafts, or create drafts and approve changes. Each person opts in when connecting, and their Hub role still applies.
 - **Security:** OAuth 2.1 with PKCE; only Claude's callback addresses are accepted; codes and tokens are stored hashed; access tokens last 1 hour and refresh tokens rotate (30 days). Disconnect any connection in Settings.
+
+### Posts from Content Hub
+
+Content Hub signs in to the connector with write access and hands over finished posts. They wait in the calendar and the approvals inbox like any other draft; the `social` job posts them after approval.
+
+- **Tools:** `create_media_upload` (one JPEG up to 8 MB or MP4 up to 300 MB, link valid for 30 minutes), `create_social_post` (`kind`, `media`, `external_ref`), `social_post_status`.
+- **File storage:** set the `STORAGE_*` values in `.env` (Cloudflare R2, AWS S3 or MinIO) and restart. Use a private bucket and a key limited to it. Until then `create_media_upload` and `media` are not offered, so Content Hub sends words only. Files no post uses are deleted after 7 days.
+- **Meta permissions:** Facebook `pages_show_list, pages_read_engagement, pages_manage_posts`; Instagram `instagram_basic, instagram_content_publish, pages_read_engagement`. Optional: `pages_manage_engagement`, to set the cover picture of a Facebook Reel.
+- **Safety:** each post is locked before it is sent, each platform keeps its own result, and after a lost answer Meta is asked whether the post is live before anything is sent again.
+- **Check:** `npm run test:content-hub` runs the whole path against the local database with a made-up storage and Meta.
 
 ## Useful commands
 

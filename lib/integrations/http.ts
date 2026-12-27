@@ -6,6 +6,8 @@ export class ApiError extends Error {
     /** Meta's own error numbers, when the answer carries them. */
     public code?: number,
     public subcode?: number,
+    /** Meta says trying again later can work. */
+    public transient?: boolean,
   ) {
     super(`[${service}] ${status}: ${message}`);
   }
@@ -37,9 +39,9 @@ export async function jsonFetch<T>(
     const msg =
       (data as { error?: { message?: string } })?.error?.message ??
       (typeof data === "string" ? data.slice(0, 300) : JSON.stringify(data).slice(0, 300));
-    const err = (data as { error?: { code?: unknown; error_subcode?: unknown } } | null)?.error;
+    const err = (data as { error?: { code?: unknown; error_subcode?: unknown; is_transient?: unknown } } | null)?.error;
     const num = (v: unknown) => (typeof v === "number" ? v : undefined);
-    throw new ApiError(service, res.status, msg, num(err?.code), num(err?.error_subcode));
+    throw new ApiError(service, res.status, msg, num(err?.code), num(err?.error_subcode), err?.is_transient === true);
   }
   return data as T;
 }
