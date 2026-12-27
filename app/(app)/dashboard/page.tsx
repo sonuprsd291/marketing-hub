@@ -86,7 +86,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
               <TrendChart
                 data={toChart(series, chartRange, { spend: (t) => t.spend, leads: (t) => t.leads })}
                 series={[
-                  { key: "spend", label: "Spend", color: "#2563EB", type: "bar" },
+                  { key: "spend", label: "Spend", color: "#1746ff", type: "bar" },
                   { key: "leads", label: "Leads", color: "#10b981", axis: "right" },
                 ]}
               />

@@ -1,4 +1,4 @@
-import { BrandMark } from "@/components/brand-mark";
+import { BrandLockup } from "@/components/brand-mark";
 import Link from "next/link";
 import { PasswordInput } from "@/components/password-input";
 import { login } from "./actions";
@@ -11,10 +11,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const forClaude = typeof next === "string" && next.startsWith("/oauth/authorize?");
   return (
     <div className="login-bg flex min-h-screen flex-col items-center justify-center gap-6 px-4">
-      <div className="flex items-center gap-3 text-white">
-        <BrandMark />
-        <div><div className="text-base font-bold leading-tight tracking-tight">Marketing Hub</div><div className="text-[11px] leading-tight text-[#9eacd0]">Marketing With DBS</div></div>
-      </div>
+      <BrandLockup />
       <form action={login} className="w-full max-w-sm rounded-2xl bg-white p-8 shadow-xl">
         <div className="page-eyebrow">Welcome back</div>
         <h1 className="mt-1 text-xl font-semibold">Sign in</h1>

@@ -31,6 +31,7 @@ lib/integrations/     Google, Meta, Shopify, WordPress, GitHub, LinkedIn, Bing, 
 lib/jobs/             index.ts = job runner (editorial, daily, publish, weekly, monthly) + sync/alerts/reports/content/social
 lib/onpage/           website change proposals, verification, code edits via GitHub PRs
 lib/studio*.ts        content studio (/content): designs drawn on canvas in the browser; only the design is stored, never the video
+lib/brand.ts          logo drawing and brand colours; scripts/build-brand.ts writes every icon from it
 lib/mcp-tools.ts      read tools for the connector; lib/mcp-write.ts = draft/approve tools
 drizzle/              generated SQL migrations + meta/ (never hand-edit meta)
 scripts/              migrate.mjs, create-user, seed-demo, local trial, test-*.mjs

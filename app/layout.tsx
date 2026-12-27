@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "Marketing Hub", statusBarStyle: "black-translucent" },
 };
 
-export const viewport: Viewport = { themeColor: "#2563eb", width: "device-width", initialScale: 1, viewportFit: "cover" };
+export const viewport: Viewport = { themeColor: "#1746ff", width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 // Self-hosted variable fonts (SIL Open Font License): no request to Google, preloaded, and a size-matched
 // fallback while they load, so text shows immediately without a layout jump.

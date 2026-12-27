@@ -1,6 +1,6 @@
 "use client";
 
-import { BrandMark } from "@/components/brand-mark";
+import { BrandMark, BrandWordmark } from "@/components/brand-mark";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useState, useEffect, useRef } from "react";
 import { Menu, X, ArrowUpRight, Layers3, Bell, Plus, ChevronRight, LogOut, KeyRound } from "lucide-react";
@@ -75,7 +75,7 @@ export function AppShell({ children, options, selected, name, email, counts, rol
         <aside ref={drawer} id="hub-navigation" className={`hub-sidebar no-print ${open ? "is-open" : ""}`} onClick={e => { if ((e.target as HTMLElement).closest("a")) setOpen(false); }}>
           <div className="sidebar-brand">
             <BrandMark />
-            <div className="min-w-0"><div className="brand-title">Marketing Hub<span>PRO</span></div><div className="brand-agency">{name}</div></div>
+            <div className="min-w-0"><BrandWordmark onDark /><div className="brand-agency">{name}</div></div>
             <button className="ml-auto lg:hidden" aria-label="Close navigation" onClick={() => { setOpen(false); menu.current?.focus(); }}><X size={19}/></button>
           </div>
           <ClientSwitcher clients={options} selected={scope} />
