@@ -51,25 +51,26 @@ export function wordpressClient(c: WpCreds) {
     },
     /**
      * Read-only security snapshot from the standard REST API (no plugin needed): published post/page ids, posts and pages
-     * that left "published" in the last 3 days, administrator accounts and installed plugins. Parts the login can't read
+     * that are not published and changed in the last 30 days (so an open alert keeps their names), administrator accounts and installed plugins. Parts the login can't read
      * come back null. No names or emails are kept.
      */
     async securitySnapshot() {
-      const since = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 19);
-      type Item = { id: number; link?: string; status?: string; modified_gmt?: string };
+      const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 19);
+      type Item = { id: number; link?: string; status?: string; slug?: string; title?: { raw?: string; rendered?: string } };
+      const off = (kind: string) => (p: Item) => ({ key: `${kind}:${p.id}`, link: p.link ?? "", status: p.status ?? "", slug: p.slug ?? "", title: p.title?.raw ?? p.title?.rendered ?? "" });
       const opt = async <T>(f: () => Promise<T>) => f().catch(() => null);
       const [posts, pages, offPosts, offPages, admins, plugins] = await Promise.all([
         opt(() => all<Item>("/wp/v2/posts?status=publish&_fields=id")),
         opt(() => all<Item>("/wp/v2/pages?status=publish&_fields=id")),
-        opt(() => all<Item>(`/wp/v2/posts?status=draft,pending,private,trash&context=edit&modified_after=${since}&_fields=id,link,status,modified_gmt`)),
-        opt(() => all<Item>(`/wp/v2/pages?status=draft,pending,private,trash&context=edit&modified_after=${since}&_fields=id,link,status,modified_gmt`)),
+        opt(() => all<Item>(`/wp/v2/posts?status=draft,pending,private,trash&context=edit&modified_after=${since}&_fields=id,link,status,slug,title`)),
+        opt(() => all<Item>(`/wp/v2/pages?status=draft,pending,private,trash&context=edit&modified_after=${since}&_fields=id,link,status,slug,title`)),
         opt(() => all<{ id: number; registered_date?: string }>("/wp/v2/users?roles=administrator&context=edit&_fields=id,registered_date")),
         opt(() => call<{ plugin: string; status: string; version: string }[]>("/wp/v2/plugins?_fields=plugin,status,version")),
       ]);
       return {
         at: new Date().toISOString(),
         published: posts && pages ? [...posts.map((p) => `post:${p.id}`), ...pages.map((p) => `page:${p.id}`)] : null,
-        leftPublished: offPosts && offPages ? [...offPosts.map((p) => ({ key: `post:${p.id}`, link: p.link ?? "", status: p.status ?? "" })), ...offPages.map((p) => ({ key: `page:${p.id}`, link: p.link ?? "", status: p.status ?? "" }))] : null,
+        leftPublished: offPosts && offPages ? [...offPosts.map(off("post")), ...offPages.map(off("page"))] : null,
         admins: admins ? admins.map((a) => ({ id: a.id, since: a.registered_date ?? null })) : null,
         plugins: plugins ? plugins.map((p) => ({ plugin: p.plugin, active: p.status === "active", version: p.version })) : null,
       };

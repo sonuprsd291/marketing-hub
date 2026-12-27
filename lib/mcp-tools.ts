@@ -134,7 +134,9 @@ export async function performance(c: Client, a: { days?: number; start?: string;
 export async function seo(c: Client, a: StoreArgs & { limit?: number; offset?: number } = {}) {
   const limit = Math.min(Math.max(a.limit ?? 25, 1), 1000), offset = Math.max(0, a.offset ?? 0);
   const { storeStatus, exploreGsc } = await import("./gsc-store");
-  const st = c.gscSiteUrl ? await storeStatus(c.id) : null;
+  // An empty list would read as "no searches".
+  if (!c.gscSiteUrl) throw new ToolError(`${c.name} has no Search Console property connected.`);
+  const st = await storeStatus(c.id);
   // Easy wins never include a search this client excluded or its profile rules out; each one carries the rules that concern it.
   const advice = await adviceOf(c.id), fits = (x: { query: string }) => !advice.keyword(x.query);
   const ruled = <T extends { query: string }>(x: T) => { const rules = advice.remind(x.query), approvedPage = advice.pageFor(x.query); return { ...x, ...(approvedPage ? { approvedPage } : {}), ...(rules.length ? { clientRules: rules } : {}) }; };
@@ -154,7 +156,7 @@ export async function seo(c: Client, a: StoreArgs & { limit?: number; offset?: n
       clientRules,
       topQueries: noChance(byClicks.slice(offset, offset + limit)), nextOffset: offset + limit < byClicks.length ? offset + limit : null,
       nearPageOne: q.filter((x) => x.position >= 8 && x.position <= 20 && x.impressions >= 30 && fits(x)).sort((x, y) => y.impressions - x.impressions).slice(0, Math.max(15, limit)).map(ruled),
-      lowCtr: q.filter((x) => x.position <= 10 && x.impressions >= 100 && x.ctrPct < 2 && fits(x)).sort((x, y) => y.impressions - x.impressions).slice(0, Math.max(10, limit)),
+      lowCtr: q.filter((x) => x.position <= 10 && x.impressions >= 100 && x.ctrPct < 2 && fits(x)).sort((x, y) => y.impressions - x.impressions).slice(0, Math.max(10, limit)).map(ruled),
       gaining: q.filter((x) => x.clicks >= 5 && x.clicks >= 1.5 * Math.max(1, x.prevClicks)).sort((x, y) => (y.clicks - y.prevClicks) - (x.clicks - x.prevClicks)).slice(0, Math.max(10, limit)),
       losing: q.filter((x) => x.prevClicks >= 10 && x.clicks <= 0.6 * x.prevClicks).sort((x, y) => (y.prevClicks - y.clicks) - (x.prevClicks - x.clicks)).slice(0, Math.max(10, limit)),
       topPages: noChance(ps.rows.map((x) => ({ page: x.page, clicks: x.clicks, prevClicks: x.previous?.clicks ?? 0, impressions: x.impressions, ctrPct: x.ctr, position: x.position }))),
@@ -172,7 +174,7 @@ export async function seo(c: Client, a: StoreArgs & { limit?: number; offset?: n
     clientRules,
     topQueries: noChance(q.slice(0, limit).map(qq)),
     nearPageOne: q.filter((x) => x.position >= 8 && x.position <= 20 && x.impressions >= 30 && fits(x)).sort((a, b) => b.impressions - a.impressions).slice(0, 15).map((x) => ruled(qq(x))),
-    lowCtr: q.filter((x) => x.position <= 10 && x.impressions >= 100 && x.ctr < 2 && fits(x)).sort((a, b) => b.impressions - a.impressions).slice(0, 10).map(qq),
+    lowCtr: q.filter((x) => x.position <= 10 && x.impressions >= 100 && x.ctr < 2 && fits(x)).sort((a, b) => b.impressions - a.impressions).slice(0, 10).map((x) => ruled(qq(x))),
     gaining: q.filter((x) => x.clicks >= 5 && x.clicks >= 1.5 * Math.max(1, x.prevClicks)).sort((a, b) => (b.clicks - b.prevClicks) - (a.clicks - a.prevClicks)).slice(0, 10).map(qq),
     losing: q.filter((x) => x.prevClicks >= 10 && x.clicks <= 0.6 * x.prevClicks).sort((a, b) => (b.prevClicks - b.clicks) - (a.prevClicks - a.clicks)).slice(0, 10).map(qq),
     topPages: noChance(p.slice(0, limit).map((x) => ({ page: x.page, clicks: x.clicks, prevClicks: x.prevClicks, impressions: x.impressions, ctrPct: r2(x.ctr), position: r2(x.position) }))),
@@ -199,7 +201,7 @@ export async function rankings(c: Client, a: { keywords?: string[]; group?: stri
   const details = a.details ?? kws.length <= 25;
   const groupNames = [...new Set(kws.map((k) => k.groupName ?? ""))];
   const directories = groupNames.map((g) => ({ group: g || null, ...directoryShare(kws.filter((k) => (k.groupName ?? "") === g).map((k) => extra.get(k.id)?.serp ?? [])) })).filter((g) => g.withDirectory);
-  return { client: c.name, mainPosition: { market: basis.label, why: basis.why, window: "the last 7 days with data, the site's best page", upTo: basis.end }, directories, note: `position = the main position (see mainPosition), the same one the Hub shows; byCountry, topCountry and livePosition are other readings, never the main one. Under 10 impressions there is no position: positionNote says “Too little data”, or “Not showing” after 7 days without an impression. searchKind = buyer (ready to buy or enquire), research or mixed, from the words. intent = whether the site's page type fits what Google shows (mismatch = e.g. a blog post where Google shows suppliers; directories = 4+ directory listings on page one). directories = per group, how much of page one IndiaMART, Justdial, TradeIndia and similar take (from live checks). These tracked keywords are the client's targets; main = true marks the most important ones (listed first). position = Search Console average over all countries (about 2 days behind); topCountry = where most impressions come from; byCountry (in details) splits it. ctr/typicalCtr/ctrStatus cover the last ${RANK_WINDOW_DAYS} days (low = clearly below what the position usually gets). ownPages = every page of the site that showed (competingPages = 2+ pages each take 10%+ of impressions). targetPage = the page meant to rank; pageCheck: wrong_page = Google shows another page, split = several pages share the search. livePosition = a real Google results page (DataForSEO); competitors = who ranks on the latest live check. Details (pages, countries, competitors) are included for up to 25 keywords unless details is set.${details ? "" : " Pass details: true or fewer keywords for pages, countries and competitors."}`, keywords: kws.map((k) => {
+  return { client: c.name, mainPosition: { market: basis.label, why: basis.why, window: "the last 7 days with data, the site's best page", upTo: basis.end }, directories, note: `position = the main position (see mainPosition), the same one the Hub shows; byCountry, topCountry and livePosition are other readings, never the main one. Under 10 impressions there is no position: positionNote says “Too little data”, or “Not showing” after 7 days without an impression. searchKind = buyer (ready to buy or enquire), research or mixed, from the words. intent = whether the site's page type fits what Google shows (mismatch = e.g. a blog post where Google shows suppliers; directories = 4+ directory listings on page one). directories = per group, how much of page one IndiaMART, Justdial, TradeIndia and similar take (from live checks). These tracked keywords are the client's targets; main = true marks the most important ones (listed first). Search Console is about 2 days behind. topCountry = where most impressions come from; byCountry (in details) splits it. ctr/typicalCtr/ctrStatus cover the last ${RANK_WINDOW_DAYS} days (low = clearly below what the position usually gets). ownPages = every page of the site that showed (competingPages = 2+ pages each take 10%+ of impressions). targetPage = the page meant to rank; pageCheck: wrong_page = Google shows another page, split = several pages share the search. livePosition = a real Google results page (DataForSEO); competitors = who ranks on the latest live check. Details (pages, countries, competitors) are included for up to 25 keywords unless details is set.${details ? "" : " Pass details: true or fewer keywords for pages, countries and competitors."}`, keywords: kws.map((k) => {
     const h = points.get(k.id) ?? [], now = summarise(h, basis.end), before = summarise(h, windowStart(basis, 31)), v = vol.get(k.keyword), l = live.get(k.id), x = extra.get(k.id);
     const ctr = ctrCheck(h, from, now.current);
     const tc = targetCheck(k.targetUrl, now.page, x?.competing ?? false);
@@ -457,6 +459,25 @@ export async function googleBusiness(c: Client, a: { days?: number; start?: stri
     reviewFlow: { last30Days: s.flow.last30, last90Days: s.flow.last90, previous90Days: s.flow.prev90, daysSinceLastReview: s.flow.daysSinceLast, usualDaysBetween: s.flow.typicalGap, status: s.flow.status, summary: s.flow.message, perMonth: s.flow.months },
     waitingForReply: s.waiting.map((w) => ({ rating: w.rating, reviewer: w.reviewer, comment: (w.comment ?? "").slice(0, 500), date: w.createdAt.toISOString().slice(0, 10), hasDraft: !!w.draft, ...(w.branch ? { location: w.branch } : {}) })),
     ...(s.branches.length ? { locations: s.branches.map((b) => ({ location: b.label, address: b.address, current: b.cur, previous: b.old, rating: b.rating === null ? null : r2(b.rating), reviews: b.reviews, ...(b.error ? { problem: b.error } : {}) })) } : {}),
+  };
+}
+
+/** What to fix on each branch's Google profile, and the searches that showed it. */
+export async function localProfileCheck(c: Client) {
+  const { gbpCheckReport } = await import("./gbp-check");
+  const branches = await gbpCheckReport(c);
+  if (!branches.length) throw new ToolError(`${c.name} has no Google Business Profile linked (Client setup → Leads & listings).`);
+  return {
+    client: c.name,
+    locations: branches.map((b) => ({
+      location: b.label, checkedOn: b.checkedAt?.toISOString().slice(0, 10) ?? null,
+      toFix: b.result?.findings.filter((f) => f.severity === "fix").map((f) => ({ problem: f.title, todo: f.todo })) ?? null,
+      toImprove: b.result?.findings.filter((f) => f.severity === "improve").map((f) => ({ problem: f.title, todo: f.todo })) ?? null,
+      alreadyFine: b.result?.passed ?? null,
+      searches: b.keywords ? { month: b.keywords.month, previousMonth: b.keywords.previousMonth, total: b.keywords.rows.length, top: b.keywords.rows.slice(0, 50).map((r) => ({ search: r.keyword, people: r.people, ...(r.under !== null ? { peopleUnder: r.under } : {}), previousMonth: r.before && (r.before.people ?? (r.before.under !== null ? `under ${r.before.under}` : null)) })) } : null,
+      ...(b.factsError ? { profileNotRead: b.factsError } : {}), ...(b.keywordsError ? { searchesNotRead: b.keywordsError } : {}),
+    })),
+    note: "Read with the daily sync; null means not read yet. people = people who used the search and saw the profile; for rare searches Google only gives peopleUnder. Changes are made by a person in Google Business Profile.",
   };
 }
 

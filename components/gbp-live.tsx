@@ -1,9 +1,8 @@
-import { OutArrow } from "./move-arrow";
 import Link from "@/components/client-link";
 import type { Client } from "@/lib/db";
 import { getLink } from "@/lib/client-integrations";
 import QRCode from "qrcode";
-import { gbpSummary, gbpReviewFlow, clientReviewLink, branchReviewLinks } from "@/lib/gbp";
+import { gbpSummary, gbpWaiting, gbpReviewFlow, clientReviewLink, branchReviewLinks } from "@/lib/gbp";
 import type { ReviewFlow } from "@/lib/review-rules";
 import { ReviewAsk } from "./review-ask";
 import { CopyText } from "./channel-tools";
@@ -15,32 +14,30 @@ import { SubmitButton } from "./client-widgets";
 
 const stars = (n: number) => "★".repeat(n) + "☆".repeat(Math.max(0, 5 - n));
 
-/** SEO → Google Business Profile: live numbers and reviews waiting for a reply (drafted here, posted only on click). */
-export async function GbpLive({ client: c, range, prev, here }: { client: Client; range: { start: string; end: string }; prev: { start: string; end: string }; here: string }) {
-  const link = await getLink(c.id, "gbp");
-  if (!link?.config.location) return (
-    <div className="mb-6 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
-      <strong>See calls, directions and reviews here, and reply from the Hub.</strong> Link {c.name}&apos;s Google Business Profile in{" "}
-      <Link href={`/clients/${c.id}/edit#lead-sources`} className="link">Client setup → Leads & listings</Link>.
-    </div>
-  );
-  const s = await gbpSummary(c.id, range, prev), notLoaded = s.branches.filter((b) => b.error).length;
-  const back = <input type="hidden" name="returnTo" value={here} />;
-  return <>
-    <Card title={`${s.branches.length ? `${s.branches.length} locations together` : link.config.title} · ${prettyRange(range)}`} className="mb-6" actions={<div className="flex items-center gap-2">{link.lastError ? <Badge tone="red">Sync error</Badge> : notLoaded ? <Badge tone="amber">{`${notLoaded} not fully loaded`}</Badge> : <Badge tone="green">Live</Badge>}{!s.branches.length && link.config.mapsUri && <a href={link.config.mapsUri} target="_blank" rel="noreferrer" className="link text-xs">Maps <OutArrow /></a>}</div>}>
-      {link.lastError && <p className="mb-3 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{link.lastError}</p>}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <Stat label="Calls" value={num(s.cur.calls)} cur={s.cur.calls} prev={s.old.calls} />
-        <Stat label="Website clicks" value={num(s.cur.websiteClicks)} cur={s.cur.websiteClicks} prev={s.old.websiteClicks} />
-        <Stat label="Directions" value={num(s.cur.directions)} cur={s.cur.directions} prev={s.old.directions} />
-        <Stat label="Profile views" value={num(s.cur.views)} cur={s.cur.views} prev={s.old.views} hint={`${num(s.cur.searchViews)} Search · ${num(s.cur.mapsViews)} Maps`} />
-        <Stat label="Rating on Google" value={s.lifetime.n ? `${(s.lifetime.avg ?? 0).toFixed(1)}★` : "—"} hint={`${num(s.lifetime.n)} reviews in all${s.lifetime.fromGoogle ? "" : " (synced)"} · ${num(s.flow.last90)} in the last 90 days`} />
-      </div>
-      <p className="mt-3 text-xs text-slate-500">Google publishes these 2–3 days late. Synced daily{link.lastSyncAt ? `, last ${prettyDate(link.lastSyncAt.toISOString())}` : ""}.</p>
-    </Card>
+const NotLinked = ({ c }: { c: Client }) => <div className="mb-6 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
+  <strong>See calls, directions and reviews here, and reply from the Hub.</strong> Link {c.name}&apos;s Google Business Profile in{" "}
+  <Link href={`/clients/${c.id}/edit#lead-sources`} className="link">Client setup → Leads & listings</Link>.
+</div>;
 
-    {s.branches.length > 0 && <Card title="Each location" className="mb-6" padded={false}>
-      <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-sm">
+/** Local → Overview: the live numbers, with each branch one click away. */
+export async function GbpNumbers({ client: c, range, prev, reviewsHref }: { client: Client; range: { start: string; end: string }; prev: { start: string; end: string }; reviewsHref: string }) {
+  const link = await getLink(c.id, "gbp");
+  if (!link?.config.location) return <NotLinked c={c} />;
+  const s = await gbpSummary(c.id, range, prev), notLoaded = s.branches.filter((b) => b.error).length, waiting = s.waiting.length;
+  // With data for these dates, none at all is a real 0, not "no data".
+  const before = (k: "calls" | "websiteClicks" | "directions") => (s.cur.days && !s.cur[k] && !s.old[k] ? undefined : s.old[k]);
+  return <Card title={`Results · ${prettyRange(range)}`} className="mb-6" actions={link.lastError ? <Badge tone="red">Sync error</Badge> : notLoaded ? <Badge tone="amber">{`${notLoaded} not fully loaded`}</Badge> : undefined}>
+    {link.lastError && <p className="mb-3 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{link.lastError}</p>}
+    <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+      <Stat label="Calls" value={num(s.cur.calls)} cur={s.cur.calls} prev={before("calls")} />
+      <Stat label="Website clicks" value={num(s.cur.websiteClicks)} cur={s.cur.websiteClicks} prev={before("websiteClicks")} />
+      <Stat label="Directions" value={num(s.cur.directions)} cur={s.cur.directions} prev={before("directions")} />
+      <Stat label="Profile views" value={num(s.cur.views)} cur={s.cur.views} prev={s.old.views} hint={`${num(s.cur.searchViews)} Search · ${num(s.cur.mapsViews)} Maps`} />
+      <Stat label="Rating on Google" value={s.lifetime.n ? `${(s.lifetime.avg ?? 0).toFixed(1)}★` : "—"} hint={`${num(s.lifetime.n)} reviews in all${s.lifetime.fromGoogle ? "" : " (synced)"} · ${num(s.flow.last90)} in the last 90 days`} />
+    </div>
+    {waiting > 0 && <p className="mt-4 text-sm"><Link href={reviewsHref} className="link">{waiting === 10 ? "10 or more" : waiting} review{waiting === 1 ? "" : "s"} waiting for a reply</Link></p>}
+    {s.branches.length > 0 && <details className="mt-4" open={notLoaded > 0}><summary className="cursor-pointer text-sm font-medium text-blue-700">Compare {s.branches.length} locations</summary>
+      <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[640px] text-sm">
         <thead><tr className="border-b border-slate-200 text-left text-xs text-slate-500"><th scope="col" className="px-5 py-2 font-medium">Location</th>{["Calls", "Website clicks", "Directions", "Profile views", "Rating"].map((h) => <th key={h} scope="col" className="px-3 py-2 text-right font-medium last:pr-5">{h}</th>)}</tr></thead>
         <tbody className="divide-y divide-slate-100">{s.branches.map((b, i) => <tr key={b.location} className="align-top">
           <th scope="row" className="px-5 py-3 text-left font-medium text-slate-900">{b.mapsUri ? <a href={b.mapsUri} target="_blank" rel="noreferrer" className="hover:underline">{b.label}</a> : b.label}{i === 0 && <span className="ml-2"><Badge tone="blue">Main</Badge></span>}{b.error && <p className="mt-1 max-w-md break-words text-xs font-normal text-red-700">Not fully loaded: {b.error}</p>}</th>
@@ -48,17 +45,24 @@ export async function GbpLive({ client: c, range, prev, here }: { client: Client
           <td className="px-3 py-3 pr-5 text-right tabular-nums">{b.rating === null ? "—" : `${b.rating.toFixed(1)}★`}<span className="block text-xs text-slate-500">{num(b.reviews)} reviews</span></td>
         </tr>)}</tbody>
       </table></div>
-    </Card>}
+    </details>}
+  </Card>;
+}
 
-    <Card id="gbp-reviews" title={`Reviews waiting for a reply${s.waiting.length ? ` · ${s.waiting.length}${s.waiting.length === 10 ? "+" : ""}` : ""}`} className="mb-6 scroll-mt-24" padded={false}>
-      {!s.waiting.length ? <p className="p-5 text-sm text-slate-500">Every review has a reply.</p> : <div className="divide-y divide-slate-100">
-        {s.waiting.map((r) => <div key={r.name} className="space-y-3 p-5">
+/** Local → Reviews: the ones waiting for a reply (drafted here, posted only on click). */
+export async function GbpReviews({ client: c, here }: { client: Client; here: string }) {
+  if (!(await getLink(c.id, "gbp"))?.config.location) return <NotLinked c={c} />;
+  const waiting = await gbpWaiting(c.id);
+  const back = <input type="hidden" name="returnTo" value={here} />;
+  return <Card id="gbp-reviews" title={`Reviews waiting for a reply${waiting.length ? ` · ${waiting.length}${waiting.length === 10 ? "+" : ""}` : ""}`} className="mb-6 scroll-mt-24" padded={false}>
+    {!waiting.length ? <p className="p-5 text-sm text-slate-500">Every review has a reply.</p> : <div className="divide-y divide-slate-100">
+        {waiting.map((r) => <div key={r.name} className="space-y-3 p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <p className="text-sm"><span className={r.rating <= 3 ? "text-red-600" : "text-amber-500"} aria-label={`${r.rating} stars`}>{stars(r.rating)}</span> <strong className="ml-1">{r.reviewer ?? "Anonymous"}</strong>{r.branch && <span className="block text-xs text-slate-500">{r.branch}</span>}</p>
             <span className="text-xs text-slate-500">{prettyDate(r.createdAt.toISOString())}</span>
           </div>
           <p className="whitespace-pre-line text-sm text-slate-700">{r.comment || <em className="text-slate-400">Rating only, no text</em>}</p>
-          <form className="space-y-2">{back}<input type="hidden" name="review" value={r.name} />
+          <details open={!!r.draft}><summary className="cursor-pointer text-sm font-medium text-blue-700">{r.draft ? "Check the reply" : "Write a reply"}</summary><form className="mt-3 space-y-2">{back}<input type="hidden" name="review" value={r.name} />
             <textarea name="text" rows={3} maxLength={4000} defaultValue={r.draft ?? ""} className="input" placeholder="Write a reply, or let AI draft one in the brand's voice" aria-label={`Reply to ${r.reviewer ?? "review"}`} />
             <div className="flex flex-wrap gap-2">
               <SubmitButton formAction={draftReply} permission="edit_content" className="btn btn-sm" pendingText="Drafting…">{r.draft ? "Redraft with AI" : "Draft with AI"}</SubmitButton>
@@ -66,11 +70,10 @@ export async function GbpLive({ client: c, range, prev, here }: { client: Client
               <SubmitButton formAction={postReply} permission="publish_content" className="btn-primary btn-sm" pendingText="Posting…" confirm="Post this reply publicly on Google?">Post reply</SubmitButton>
             </div>
             {r.draft && r.draftedBy === "ai" && <p className="text-xs text-slate-500">AI draft. Check names and facts before posting.</p>}
-          </form>
+          </form></details>
         </div>)}
-      </div>}
-    </Card>
-  </>;
+    </div>}
+  </Card>;
 }
 
 const FLOW_TONE: Record<ReviewFlow["status"], "green" | "amber" | "red" | "gray"> = { growing: "green", steady: "gray", slowing: "amber", stalled: "red", none: "amber" };
@@ -87,7 +90,7 @@ export async function ReviewGrowth({ client: c }: { client: Client }) {
   return <div id="gbp-review-growth" className="mb-6 grid scroll-mt-24 gap-6 xl:grid-cols-[3fr_2fr]">
     <Card title="Get more Google reviews">
       {link ? <ReviewAsk link={link} business={business} qrSvg={qrSvg} />
-        : <p className="text-sm text-slate-600">No review link yet. In Google Business Profile, open <strong>Ask for reviews</strong>, copy the link and paste it into <strong>Review link</strong> in the local business profile below{linked ? "" : <>, or link the profile in <Link href={`/clients/${c.id}/edit#lead-sources`} className="link">Client setup → Leads & listings</Link> and the Hub picks it up</>}.</p>}
+        : <p className="text-sm text-slate-600">No review link yet. In Google Business Profile, open <strong>Ask for reviews</strong>, copy the link and paste it into <strong>Review link</strong> under Posts → Business details{linked ? "" : <>, or link the profile in <Link href={`/clients/${c.id}/edit#lead-sources`} className="link">Client setup → Leads & listings</Link> and the Hub picks it up</>}.</p>}
       {branches.length > 0 && <div className="mt-5 border-t border-slate-100 pt-4">
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Review link for each location</p>
         <p className="mt-1 text-xs text-slate-500">Send customers the link of the branch they visited. The message above uses the main location.</p>

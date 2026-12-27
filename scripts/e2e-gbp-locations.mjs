@@ -7,12 +7,14 @@ import assert from "node:assert/strict";
 import { and, eq } from "drizzle-orm";
 import { PLACES, broken, name } from "./fixtures/gbp-mock.mjs";
 import { db } from "../lib/db/index.ts";
-import { clients, gbpDaily, gbpReviews, integrations } from "../lib/db/schema.ts";
+import { clients, gbpChecks, gbpDaily, gbpReviews, integrations } from "../lib/db/schema.ts";
 import { getLink, saveLink } from "../lib/client-integrations.ts";
 import { branchReviewLinks, gbpReviewFlow, gbpSummary, syncGbp } from "../lib/gbp.ts";
+import { gbpCheckReport } from "../lib/gbp-check.ts";
+import { monthBack } from "../lib/gbp-check-rules.ts";
 import { configOf, placesOf } from "../lib/gbp-locations-rules.ts";
 import { takenElsewhere } from "../lib/client-auto-link.ts";
-import { googleBusiness } from "../lib/mcp-tools.ts";
+import { googleBusiness, localProfileCheck } from "../lib/mcp-tools.ts";
 import { saveIntegration } from "../lib/settings.ts";
 
 const NAME = "E2E branches", day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
@@ -82,4 +84,25 @@ test("auto-link sees every branch as taken, and Claude gets each one", async () 
   assert.ok(taken.has(name("101")) && taken.has(name("102")));
   const r = await googleBusiness(c, { ...range });
   assert.equal(r.locations.length, 2); assert.equal(r.locations[1].current.views, 120); assert.equal(r.current.views, 420);
+});
+test("each branch gets a profile check and its searches; a failed read keeps the last good one", async () => {
+  await saveLink(c.id, "gbp", configOf(["101", "102"].map(place))); await syncGbp(c);
+  const [a, b] = await gbpCheckReport(c);
+  assert.deepEqual(a.result.findings.map((f) => f.id), ["more_categories", "website_home", "description", "services"]);
+  assert.deepEqual(b.result.findings.filter((f) => f.severity === "fix").map((f) => f.id), ["category", "phone", "hours"]);
+  assert.equal(a.keywords.month, monthBack(new Date(), 2));
+  assert.deepEqual(a.keywords.rows.map((r) => [r.keyword, r.people, r.under, r.before?.people ?? null]), [["laptop repair near me", 200, null, 300], ["motherboard repair", null, 15, null]]);
+  broken.add("102"); await syncGbp(c); broken.clear();
+  const after = (await gbpCheckReport(c))[1];
+  assert.equal(after.factsError, "This profile is suspended."); assert.ok(after.result && after.keywords);
+  assert.equal((await localProfileCheck(c)).locations[1].profileNotRead, "This profile is suspended.");
+});
+test("checks past 30 days are dropped, and so are unlinked branches", async () => {
+  const old = new Date(Date.now() - 31 * 86400000), stored = () => db.select().from(gbpChecks).where(eq(gbpChecks.clientId, c.id));
+  await db.update(gbpChecks).set({ factsAt: old, keywordsAt: old }).where(eq(gbpChecks.clientId, c.id));
+  assert.ok((await gbpCheckReport(c)).every((x) => !x.result && !x.keywords));
+  broken.add("101"); broken.add("102"); await syncGbp(c).catch(() => undefined); broken.clear();
+  assert.ok((await stored()).every((r) => r.facts === null && r.keywords === null));
+  await saveLink(c.id, "gbp", configOf([place("101")])); await syncGbp(c);
+  assert.deepEqual((await stored()).map((r) => r.location), ["101"]);
 });

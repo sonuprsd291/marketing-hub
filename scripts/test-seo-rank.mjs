@@ -49,3 +49,21 @@ test("a local phrase without searches is never suggested for exclusion; an allow
   assert.equal(suggestVerdict(k("laptop repair in pune", {}), ctx).verdict, "exclude"); assert.equal(suggestVerdict(k("laptop repair in pune", { local: true }), ctx).verdict, "hold");
   assert.equal(suggestVerdict(k("used laptop repair", { searches: 50 }), ctx).verdict, "exclude"); assert.notEqual(suggestVerdict(k("used laptop repair", { searches: 50, allowed: true }), ctx).verdict, "exclude");
 });
+
+test("keywords already in the sheet use no place: every pull brings the next best", () => {
+  const ideas = Array.from({ length: 25 }, (_, n) => i(`laptop repair k${n}z`, 100 - n)), have = new Set(), counts = [];
+  for (let run = 0; run < 4; run++) {
+    const r = pickKeywords([{ serviceId: "a", ideas }], match, { ...free, max: 10, known: (k) => have.has(k) });
+    assert.equal(r.known.length, have.size); assert.equal(r.picked.length + r.known.length + r.skipped.length, 25, "nothing disappears");
+    counts.push([r.picked.length, r.skipped.length]); for (const k of r.picked) have.add(k.keyword);
+  }
+  assert.deepEqual(counts, [[10, 15], [10, 5], [5, 0], [0, 0]]);
+});
+
+test("pulling again doesn't fill the sheet with weak matches or ruled-out keywords", () => {
+  const weak = Array.from({ length: 20 }, (_, n) => i(`cricket score k${n}z`, 50)), o = { ...free, max: 10, loose: 4 };
+  const one = pickKeywords([{ serviceId: "a", ideas: weak }], match, o), have = new Set(one.picked.map((k) => k.keyword));
+  assert.equal(one.picked.length, 4); assert.equal(pickKeywords([{ serviceId: "a", ideas: weak }], match, { ...o, known: (k) => have.has(k) }).picked.length, 0);
+  const off = Array.from({ length: MAX_BLOCKED + 5 }, (_, n) => i(`laptop repair course k${n}z`, 5)), rule = { blocked: () => "rule" }, first = new Set(pickKeywords([{ serviceId: "a", ideas: off }], match, rule).blocked.map((k) => k.keyword));
+  assert.equal(pickKeywords([{ serviceId: "a", ideas: off }], match, { ...rule, known: (k) => first.has(k) }).blocked.length, 0);
+});

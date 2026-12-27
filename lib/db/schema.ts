@@ -1,6 +1,7 @@
 import type { ClientRule } from "../seo-profile-rules";
 import type { AiCheck } from "../seo-fit-rules";
 import type { Skip, SkipReason } from "../seo-rank-rules";
+import type { GbpFacts, ProfileKeywords } from "../gbp-check-rules";
 import { sql } from "drizzle-orm";
 import type { UserRole } from "../permissions";
 import type { BusinessType, ReportingConfig } from "../client-reporting";
@@ -1182,6 +1183,19 @@ export const gbpReviews = pgTable("gbp_reviews", {
   draftedBy: text("drafted_by"),
 }, (t) => [index("gbp_reviews_client").on(t.clientId, t.createdAt)]);
 export type GbpReview = typeof gbpReviews.$inferSelect;
+
+/** The latest profile check and Maps searches per Google location. Overwritten on every read and dropped after 30 days (Google's limit on keeping profile data). */
+export const gbpChecks = pgTable("gbp_checks", {
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  /** The bare Google location id */
+  location: text("location").notNull(),
+  facts: jsonb("facts").$type<GbpFacts>(),
+  factsAt: timestamp("facts_at", { withTimezone: true }),
+  factsError: text("facts_error"),
+  keywords: jsonb("keywords").$type<ProfileKeywords>(),
+  keywordsAt: timestamp("keywords_at", { withTimezone: true }),
+  keywordsError: text("keywords_error"),
+}, (t) => [primaryKey({ columns: [t.clientId, t.location] })]);
 
 /** Google Merchant Center: daily Shopping results and the latest product status snapshot. */
 export const merchantDaily = pgTable("merchant_daily", {

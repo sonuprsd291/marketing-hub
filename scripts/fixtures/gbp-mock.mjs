@@ -20,11 +20,24 @@ function answer(url) {
   if (u.hostname === "mybusinessbusinessinformation.googleapis.com") {
     if (u.pathname.endsWith("/locations")) return json({ locations: PLACES.map((p) => ({ name: `locations/${p.id}`, title: p.title, storefrontAddress: { addressLines: p.address.slice(0, -2), locality: p.address.at(-2), administrativeArea: p.address.at(-1) }, metadata: { placeId: `P${p.id}`, mapsUri: `https://maps.example/${p.id}` } })) });
     const id = u.pathname.split("/").at(-1);
+    if (u.searchParams.get("readMask")?.includes("categories")) {
+      if (broken.has(id)) return json({ error: { code: 403, status: "PERMISSION_DENIED", message: "This profile is suspended." } }, 403);
+      const p = at(id);
+      return json({ title: p.title, storefrontAddress: { addressLines: p.address.slice(0, -2), locality: p.address.at(-2) }, openInfo: { status: "OPEN" }, metadata: { hasVoiceOfMerchant: true, canModifyServiceList: true }, websiteUri: "https://laptopcare.example/",
+        ...(id === "101" ? { phoneNumbers: { primaryPhone: "+91 98765 43210" }, categories: { primaryCategory: { displayName: "Laptop repair service" } }, regularHours: { periods: [{ openDay: "MONDAY" }] } } : {}) });
+    }
     return json({ metadata: { placeId: `P${id}`, mapsUri: `https://maps.example/${id}`, newReviewUri: `https://search.google.com/local/writereview?placeid=P${id}` } });
   }
   const id = u.pathname.match(/locations\/(\d+)/)?.[1], p = at(id);
   if (broken.has(id)) return json({ error: { code: 403, status: "PERMISSION_DENIED", message: "This profile is suspended." } }, 403);
   if (u.hostname === "businessprofileperformance.googleapis.com") {
+    if (u.pathname.endsWith("/searchkeywords/impressions/monthly")) {
+      // Last month isn't published yet, so the month before it is the newest; its list comes in two pages.
+      const now = new Date(), back = (now.getUTCFullYear() - Number(u.searchParams.get("monthlyRange.start_month.year"))) * 12 + now.getUTCMonth() + 1 - Number(u.searchParams.get("monthlyRange.start_month.month"));
+      if (back === 1) return json({});
+      if (u.searchParams.get("pageToken")) return json({ searchKeywordsCounts: [{ searchKeyword: "motherboard repair", insightsValue: { threshold: "15" } }] });
+      return json({ searchKeywordsCounts: [{ searchKeyword: "laptop repair near me", insightsValue: { value: String(100 * back) } }], ...(back === 2 ? { nextPageToken: "2" } : {}) });
+    }
     const datedValues = (n) => Array.from({ length: 90 }, (_, i) => { const d = new Date(Date.now() - (i + 2) * 86400000); return { date: { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() }, value: String(n) }; });
     return json({ multiDailyMetricTimeSeries: [{ dailyMetricTimeSeries: [["BUSINESS_IMPRESSIONS_MOBILE_SEARCH", p.views], ["CALL_CLICKS", p.calls], ["WEBSITE_CLICKS", p.calls * 2], ["BUSINESS_DIRECTION_REQUESTS", p.calls * 3]].map(([dailyMetric, n]) => ({ dailyMetric, timeSeries: { datedValues: datedValues(n) } })) }] });
   }
