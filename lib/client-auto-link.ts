@@ -10,6 +10,7 @@ import { getLinkedinConfig } from "./service-config";
 import { saveLink, linksOf } from "./client-integrations";
 import { recordSourceLink } from "./data-history";
 import { servicesOf } from "./client-services";
+import { placesOf } from "./gbp-locations-rules";
 import { isEcommerce } from "./client-reporting";
 import { proposeMatches, SLOT_LABEL, type MatchAssets, type MatchResult, type MatchSlot } from "./client-match-rules";
 
@@ -41,7 +42,7 @@ export async function takenElsewhere(clientId?: string) {
   const others = await db.select({ gsc: clients.gscSiteUrl, ga4: clients.ga4PropertyId, google_ads: clients.googleAdsCustomerId, meta_ads: clients.metaAdAccountId, facebook: clients.facebookPageId, instagram: clients.instagramAccountId }).from(clients).where(clientId ? ne(clients.id, clientId) : undefined);
   for (const o of others) for (const s of Object.keys(COLUMN) as ColumnSlot[]) add(s, o[s]);
   for (const l of await db.select().from(clientIntegrations).where(clientId ? ne(clientIntegrations.clientId, clientId) : undefined)) {
-    if (l.provider === "gbp") add("gbp", l.config.location);
+    if (l.provider === "gbp") for (const p of placesOf(l.config)) add("gbp", p.location);
     if (l.provider === "merchant") add("merchant", l.config.accountId);
     if (l.provider === "linkedin") add("linkedin", l.config.orgId);
   }

@@ -3,6 +3,7 @@ import { waitingReports } from "@/lib/report-queue";
 import { ideaOnly } from "@/lib/idea-queue";
 import { TOP_IDEAS } from "@/lib/idea-queue-rules";
 import { db, socialPosts, contentIdeas, seoChanges, adChanges, gbpReviews, creatorCollabs, creatorMessages } from "@/lib/db";
+import { linkedReview } from "@/lib/gbp-scope";
 import { channelCondition } from "@/lib/channel-data";
 import { OPEN_MESSAGES } from "@/lib/creator-collab-rules";
 import { pendingApprovals } from "@/lib/seo-autopilot";
@@ -26,7 +27,7 @@ export async function inboxCounts(ids: string[] | null) {
     db.select({ clientId: contentIdeas.clientId, n: count() }).from(contentIdeas).where(and(channelCondition("paid"), ideaOnly(), eq(contentIdeas.status, "new"), (scope ? inArray(contentIdeas.clientId, scope) : undefined))).groupBy(contentIdeas.clientId),
     db.select({ clientId: contentIdeas.clientId, n: count() }).from(contentIdeas).where(and(channelCondition("social"), ideaOnly(), eq(contentIdeas.status, "new"), (scope ? inArray(contentIdeas.clientId, scope) : undefined))).groupBy(contentIdeas.clientId),
     db.select({ clientId: socialPosts.clientId, n: count() }).from(socialPosts).where(and(eq(socialPosts.status, "draft"), (scope ? inArray(socialPosts.clientId, scope) : undefined))).groupBy(socialPosts.clientId),
-    db.select({ clientId: gbpReviews.clientId, n: count() }).from(gbpReviews).where(and(isNotNull(gbpReviews.draft), isNull(gbpReviews.reply), (scope ? inArray(gbpReviews.clientId, scope) : undefined))).groupBy(gbpReviews.clientId).catch(() => [] as Row[]),
+    db.select({ clientId: gbpReviews.clientId, n: count() }).from(gbpReviews).where(and(isNotNull(gbpReviews.draft), isNull(gbpReviews.reply), linkedReview, (scope ? inArray(gbpReviews.clientId, scope) : undefined))).groupBy(gbpReviews.clientId).catch(() => [] as Row[]),
     db.select({ clientId: creatorCollabs.clientId, n: count() }).from(creatorMessages).innerJoin(creatorCollabs, eq(creatorMessages.collabId, creatorCollabs.id)).where(and(inArray(creatorMessages.status, OPEN_MESSAGES), (scope ? inArray(creatorCollabs.clientId, scope) : undefined))).groupBy(creatorCollabs.clientId).catch(() => [] as Row[]),
   ]);
   // A list opens on its top ideas, so that is what the badge counts.

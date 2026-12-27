@@ -450,12 +450,13 @@ export async function googleBusiness(c: Client, a: { days?: number; start?: stri
   const r = range(a);
   const s = await gbpSummary(c.id, r, { start: r.prevStart, end: r.prevEnd });
   return {
-    client: c.name, location: link.config.title, range: { start: r.start, end: r.end }, note: "Google publishes these figures 2–3 days late.",
+    client: c.name, location: s.branches.length ? `${s.branches.length} locations (totals below, each one under locations)` : link.config.title, range: { start: r.start, end: r.end }, note: "Google publishes these figures 2–3 days late.",
     current: s.cur, previous: s.old,
     change: { calls: pct(s.cur.calls, s.old.calls), websiteClicks: pct(s.cur.websiteClicks, s.old.websiteClicks), directions: pct(s.cur.directions, s.old.directions), views: pct(s.cur.views, s.old.views) },
     rating: { average: s.lifetime.avg === null ? null : r2(s.lifetime.avg), reviews: s.lifetime.n, source: s.lifetime.fromGoogle ? "Google lifetime figures" : "average of synced reviews", syncedAtOrBelow3Stars: s.rating.low, newInRange: s.newReviews },
     reviewFlow: { last30Days: s.flow.last30, last90Days: s.flow.last90, previous90Days: s.flow.prev90, daysSinceLastReview: s.flow.daysSinceLast, usualDaysBetween: s.flow.typicalGap, status: s.flow.status, summary: s.flow.message, perMonth: s.flow.months },
-    waitingForReply: s.waiting.map((w) => ({ rating: w.rating, reviewer: w.reviewer, comment: (w.comment ?? "").slice(0, 500), date: w.createdAt.toISOString().slice(0, 10), hasDraft: !!w.draft })),
+    waitingForReply: s.waiting.map((w) => ({ rating: w.rating, reviewer: w.reviewer, comment: (w.comment ?? "").slice(0, 500), date: w.createdAt.toISOString().slice(0, 10), hasDraft: !!w.draft, ...(w.branch ? { location: w.branch } : {}) })),
+    ...(s.branches.length ? { locations: s.branches.map((b) => ({ location: b.label, address: b.address, current: b.cur, previous: b.old, rating: b.rating === null ? null : r2(b.rating), reviews: b.reviews, ...(b.error ? { problem: b.error } : {}) })) } : {}),
   };
 }
 

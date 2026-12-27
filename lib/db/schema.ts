@@ -1152,9 +1152,11 @@ export const storeOrders = pgTable("store_orders", {
 }, (t) => [primaryKey({ columns: [t.clientId, t.source, t.externalId] }), index("store_orders_client_day").on(t.clientId, t.day)]);
 export type StoreOrder = typeof storeOrders.$inferSelect;
 
-/** Google Business Profile: daily actions (calls, website clicks, directions) and views. */
+/** Google Business Profile: daily actions (calls, website clicks, directions) and views, one row per location. */
 export const gbpDaily = pgTable("gbp_daily", {
   clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  /** The bare Google location id; empty on rows from before branches whose profile was already unlinked */
+  location: text("location").notNull().default(""),
   date: date("date").notNull(),
   views: integer("views").notNull().default(0),
   searchViews: integer("search_views").notNull().default(0),
@@ -1163,7 +1165,7 @@ export const gbpDaily = pgTable("gbp_daily", {
   websiteClicks: integer("website_clicks").notNull().default(0),
   directions: integer("directions").notNull().default(0),
   bookings: integer("bookings").notNull().default(0),
-}, (t) => [primaryKey({ columns: [t.clientId, t.date] })]);
+}, (t) => [primaryKey({ columns: [t.clientId, t.location, t.date] })]);
 
 /** Google reviews. A reply is drafted here and posted only when someone clicks “Post reply”. */
 export const gbpReviews = pgTable("gbp_reviews", {

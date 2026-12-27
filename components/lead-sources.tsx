@@ -9,9 +9,11 @@ import { getGoogleConfig } from "@/lib/google-config";
 import { prettyDate } from "@/lib/dates";
 import type { ExtraProvider } from "@/lib/db";
 import type { ServiceId } from "@/lib/client-services";
-import { saveSuiteLink, saveIndiamartLink, pullIndiamartNow, saveGbpLink, saveMerchantLink, registerMerchantCenter, saveLinkedinLink, removeClientLink, syncClientLink } from "@/app/(app)/clients/link-actions/actions";
+import { saveSuiteLink, saveIndiamartLink, pullIndiamartNow, saveGbpLink, setMainGbpLocation, saveMerchantLink, registerMerchantCenter, saveLinkedinLink, removeClientLink, syncClientLink } from "@/app/(app)/clients/link-actions/actions";
 import { linkedinOrganizations, type LinkedinOrg } from "@/lib/integrations/linkedin";
 import { getLinkedinConfig } from "@/lib/service-config";
+import { takenElsewhere } from "@/lib/client-auto-link";
+import { placesOf, type GbpPlace } from "@/lib/gbp-locations-rules";
 import { Card, Badge, Field } from "./ui";
 import { Select } from "./select";
 import { SubmitButton } from "./client-widgets";
@@ -36,6 +38,8 @@ export async function LeadSources({ clientId, change, services, ecommerce }: { c
     pickLinkedin ? linkedinOrganizations().then((v) => ({ v, e: null as string | null })).catch((e) => ({ v: [] as LinkedinOrg[], e: e instanceof Error ? e.message : String(e) })) : null,
     pickMerchant ? merchantListAccounts().then((v) => ({ v, e: null as string | null })).catch((e) => ({ v: [] as MerchantAccount[], e: e instanceof Error ? e.message : String(e) })) : null,
   ]);
+  const places = placesOf(gbp?.config), gone = locations && !locations.e ? places.filter((p) => !locations.v.some((l) => l.name === p.location)) : [];
+  const taken = pickGbp ? (await takenElsewhere(clientId)).gbp ?? new Set<string>() : new Set<string>();
   const id = <input type="hidden" name="clientId" value={clientId} />;
   const changeHref = (p: string) => `/clients/${clientId}/edit?change=${p}#lead-sources`;
   const local = services.includes("seo");
@@ -89,14 +93,24 @@ export async function LeadSources({ clientId, change, services, ecommerce }: { c
 
       {(local || gbp) && <Card title="Google Business Profile" actions={<Status l={gbp} />}>
         {!google ? <NeedGoogle /> : gbp && change !== "gbp" ? <>
-          <p className="text-sm"><strong>{gbp.config.title}</strong>{gbp.config.address && <span className="text-gray-500"> · {gbp.config.address}</span>}</p>
+          <GbpPlaces places={places} clientId={clientId} />
           <p className="mt-1 text-xs text-gray-500">Views, calls, website clicks, directions and reviews sync daily. Reply to reviews on SEO → Google Business Profile.</p>
-          <div className="mt-3 flex flex-wrap gap-2"><a href={changeHref("gbp")} className="btn btn-sm">Change location</a>{gbp.config.mapsUri && <a href={gbp.config.mapsUri} target="_blank" rel="noreferrer" className="btn btn-sm">Open on Maps <OutArrow /></a>}<form action={syncClientLink}>{id}<input type="hidden" name="provider" value="gbp" /><SubmitButton permission="sync_data" className="btn btn-sm" pendingText="Syncing…">Sync now</SubmitButton></form><form action={removeClientLink}>{id}<input type="hidden" name="provider" value="gbp" /><SubmitButton permission="manage_clients" className="btn btn-sm" confirm="Unlink this Google Business Profile?">Unlink</SubmitButton></form></div>
+          <div className="mt-3 flex flex-wrap gap-2"><a href={changeHref("gbp")} className="btn btn-sm">Add or change locations</a><form action={syncClientLink}>{id}<input type="hidden" name="provider" value="gbp" /><SubmitButton permission="sync_data" className="btn btn-sm" pendingText="Syncing…">Sync now</SubmitButton></form><form action={removeClientLink}>{id}<input type="hidden" name="provider" value="gbp" /><SubmitButton permission="manage_clients" className="btn btn-sm" confirm={places.length > 1 ? `Unlink all ${places.length} locations?` : "Unlink this Google Business Profile?"}>Unlink</SubmitButton></form></div>
           <Meta l={gbp} />
         </> : locations?.e ? <GoogleError message={locations.e} what="Google Business Profile" /> : !locations?.v.length ? <p className="text-sm text-gray-600">The Google account connected in Settings doesn&apos;t manage any Business Profile. Ask the client to add it as a Manager in Google Business Profile → Business profile settings → Managers, then reload.</p> :
           <form action={saveGbpLink} className="space-y-3">{id}
-            <Field label="Location"><Select name="location" required searchable className="input" defaultValue={gbp?.config.location ?? ""}><option value="">Choose…</option>{locations.v.map((l) => <option key={l.name} value={l.name}>{l.title}{l.address ? ` — ${l.address}` : ""}</option>)}</Select></Field>
-            <SubmitButton permission="manage_clients" className="btn-primary" pendingText="Linking…">Link location</SubmitButton>
+            <fieldset>
+              <legend className="text-sm font-medium text-slate-700">Locations</legend>
+              <p className="mt-0.5 text-xs text-gray-500">Tick every branch that belongs to this client. The Hub adds their numbers together and also shows each one.</p>
+              <div className="mt-2 max-h-96 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
+                {locations.v.map((l) => <label key={l.name} className="flex cursor-pointer items-start gap-3 p-3 text-sm hover:bg-slate-50 has-[:checked]:bg-blue-50">
+                  <input type="checkbox" name="location" value={l.name} defaultChecked={places.some((p) => p.location === l.name)} className="mt-0.5 size-4 shrink-0 rounded border-gray-300" />
+                  <span className="min-w-0"><span className="font-medium">{l.title}</span>{taken.has(l.name) && <span className="ml-2 text-xs text-amber-700">Linked to another client</span>}{l.address && <span className="block text-xs text-gray-500">{l.address}</span>}</span>
+                </label>)}
+              </div>
+            </fieldset>
+            {gone.length > 0 && <p className="rounded bg-amber-50 px-2 py-1 text-xs text-amber-900">Your Google account no longer manages {gone.map((p) => p.title + (p.address ? ` (${p.address})` : "")).join("; ")}. Saving removes {gone.length === 1 ? "it" : "them"} from this client.</p>}
+            <div className="flex flex-wrap gap-2"><SubmitButton permission="manage_clients" className="btn-primary" pendingText="Linking and syncing…">{gbp ? "Save locations" : "Link locations"}</SubmitButton>{gbp && <a href={`/clients/${clientId}/edit#lead-sources`} className="btn">Cancel</a>}</div>
           </form>}
       </Card>}
 
@@ -130,6 +144,24 @@ export async function LeadSources({ clientId, change, services, ecommerce }: { c
       </Card>
     </div>
   );
+}
+
+/** The linked branches, main first. */
+function GbpPlaces({ places, clientId }: { places: GbpPlace[]; clientId: string }) {
+  const many = places.length > 1;
+  return <ul className={many ? "divide-y divide-slate-100 rounded-lg border border-slate-200" : ""}>
+    {places.map((p, i) => <li key={p.location} className={many ? "flex flex-wrap items-start justify-between gap-3 p-3 text-sm" : "text-sm"}>
+      <div className="min-w-0 flex-1">
+        <p><strong>{p.title}</strong>{many && i === 0 && <span className="ml-2"><Badge tone="blue">Main</Badge></span>}</p>
+        {p.address && <p className="text-xs text-gray-500">{p.address}</p>}
+        {many && p.error && <p className="mt-1 break-words rounded bg-red-50 px-2 py-1 text-xs text-red-700">Not fully loaded: {p.error}</p>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {p.mapsUri && <a href={p.mapsUri} target="_blank" rel="noreferrer" className="link text-xs">Maps <OutArrow /></a>}
+        {many && i > 0 && <form action={setMainGbpLocation}><input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="location" value={p.location} /><SubmitButton permission="manage_clients" className="btn btn-sm" pendingText="Saving…">Make main</SubmitButton></form>}
+      </div>
+    </li>)}
+  </ul>;
 }
 
 function Status({ l }: { l: PublicLink | null }) {
