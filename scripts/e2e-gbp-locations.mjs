@@ -88,7 +88,7 @@ test("auto-link sees every branch as taken, and Claude gets each one", async () 
 test("each branch gets a profile check and its searches; a failed read keeps the last good one", async () => {
   await saveLink(c.id, "gbp", configOf(["101", "102"].map(place))); await syncGbp(c);
   const [a, b] = await gbpCheckReport(c);
-  assert.deepEqual(a.result.findings.map((f) => f.id), ["more_categories", "website_home", "description", "services"]);
+  assert.deepEqual(a.result.findings.map((f) => f.id), ["more_categories", "website_home", "website_untracked", "description", "services"]);
   assert.deepEqual(b.result.findings.filter((f) => f.severity === "fix").map((f) => f.id), ["category", "phone", "hours"]);
   assert.equal(a.keywords.month, monthBack(new Date(), 2));
   assert.deepEqual(a.keywords.rows.map((r) => [r.keyword, r.people, r.under, r.before?.people ?? null]), [["laptop repair near me", 200, null, 300], ["motherboard repair", null, 15, null]]);

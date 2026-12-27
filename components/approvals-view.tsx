@@ -18,7 +18,7 @@ import { approveDraft, rejectDraft, approveArticle, rejectArticle } from "@/app/
 import { releaseOnpage, rejectOnpage } from "@/app/(app)/onpage/actions";
 import { FIELDS, ROUTE_LABEL } from "@/lib/onpage/fields";
 
-const TOOL: Record<ApprovalKind, string> = { article: "/seo/article-drafting", refresh: "/seo/content-refresh", ctr: "/seo/ctr-rewriter", gmb: "/local", technical: "/seo/technical" };
+const TOOL: Record<ApprovalKind, string> = { article: "/seo/article-drafting", refresh: "/seo/content-refresh", ctr: "/seo/ctr-rewriter", gmb: "/local", technical: "/seo/technical", page: "/local" };
 const excerpt = (s: string, n = 600) => { const t = s.replace(/^#+\s*/gm, "").replace(/[*_`>]/g, "").replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
 
 /** SEO > To approve: one inbox for everything the tools and the autopilot prepared. */
@@ -107,7 +107,7 @@ export async function ApprovalsView({ searchParams, base = "/seo/approvals", emb
                   ) : text ? (
                     <details className="mt-2"><summary className="cursor-pointer text-xs text-blue-700">Preview</summary><p className="mt-2 whitespace-pre-wrap rounded-lg bg-gray-50 p-3 text-sm text-gray-700">{excerpt(text, 1500)}</p></details>
                   ) : null}
-                  {i.kind !== "article" && i.kind !== "gmb" && <RuleProblems hits={bad} />}
+                  {i.kind !== "article" && i.kind !== "gmb" && i.kind !== "page" && <RuleProblems hits={bad} />}
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     {i.kind === "article" && art && <>
                       <form action={approveArticle}>{hid(i.id)}<input type="hidden" name="publish" value="1" /><RuleProblems hits={bad} accept /><SubmitButton className="btn btn-sm btn-primary" permission="publish_content" pendingText="Publishing…" confirm="Publish this article on the website now?">Approve &amp; publish</SubmitButton></form>
@@ -117,9 +117,10 @@ export async function ApprovalsView({ searchParams, base = "/seo/approvals", emb
                     {i.kind === "refresh" && <form action={approveDraft}>{hid(i.id)}<SubmitButton className="btn btn-sm btn-primary" pendingText="Preparing…">Review as page update</SubmitButton></form>}
                     {i.kind === "gmb" && <><form action={approveDraft}>{hid(i.id)}<RuleProblems hits={bad} accept /><SubmitButton className="btn btn-sm btn-primary" pendingText="Approving…">Approve</SubmitButton></form><CopyText text={text} label="Copy posts" /><a href="https://business.google.com/" target="_blank" rel="noreferrer" className="btn btn-sm">Open Google Business <OutArrow /></a></>}
                     {i.kind === "technical" && <form action={approveDraft}>{hid(i.id)}<SubmitButton className="btn btn-sm btn-primary" pendingText="Approving…">Approve</SubmitButton></form>}
+                    {i.kind === "page" && <form action={approveDraft}>{hid(i.id)}<RuleProblems hits={bad} accept /><SubmitButton className="btn btn-sm btn-primary" permission="publish_content" pendingText="Sending…">Send as website draft</SubmitButton></form>}
                     {i.source === "idea" && <form action={rejectDraft}>{hid(i.id)}<SubmitButton className="btn btn-sm" pendingText="…">Reject</SubmitButton></form>}
-                    <Link href={`${TOOL[i.kind]}?client=${i.clientId}`} className="btn btn-sm">Edit in tool</Link>
-                    <span className="text-xs text-gray-500">{i.kind === "article" ? "Publishes a new post on the website." : i.kind === "refresh" ? "Moves it to Website changes above, with before and after." : i.kind === "gmb" ? "Copy the posts into Google Business Profile." : i.kind === "ctr" ? "Your choice goes to Website changes for the final approval." : "Resubmits the sitemap to Google and fixed URLs to Bing."}</span>
+                    <Link href={`${TOOL[i.kind]}?client=${i.clientId}${i.kind === "page" ? "&part=pages" : ""}`} className="btn btn-sm">Edit in tool</Link>
+                    <span className="text-xs text-gray-500">{i.kind === "page" ? "Adds an unpublished page to the website." : i.kind === "article" ? "Publishes a new post on the website." : i.kind === "refresh" ? "Moves it to Website changes above, with before and after." : i.kind === "gmb" ? "Copy the posts into Google Business Profile." : i.kind === "ctr" ? "Your choice goes to Website changes for the final approval." : "Resubmits the sitemap to Google and fixed URLs to Bing."}</span>
                   </div>
                 </li>
               );

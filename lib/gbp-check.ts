@@ -3,11 +3,12 @@ import { and, eq, gte, inArray, lt, notInArray, sql } from "drizzle-orm";
 import { db, gbpChecks, gbpDaily, type Client } from "./db";
 import { getLink } from "./client-integrations";
 import { locationId, placeLabels, placesOf, type GbpPlace } from "./gbp-locations-rules";
-import { GBP_CHECK, KEEP_DAYS, checkProfile, factsOf, keywordRows, monthBack, tooOld, type ProfileKeywords } from "./gbp-check-rules";
+import { GBP_CHECK, KEEP_DAYS, checkProfile, factsOf, linkFacts, keywordRows, monthBack, tooOld, type GbpFacts, type LinkFacts, type ProfileKeywords } from "./gbp-check-rules";
 import { gbpLocationDetails, gbpMonthlyKeywords } from "./integrations/google-business";
+import { safeFetch } from "./safe-fetch";
 import { getSetting } from "./settings";
 
-/** Google Business Profile check and Maps searches per branch. Read-only: nothing is ever changed on Google. */
+/** Google Business Profile check and Maps searches per branch. Read-only: edits are drafted in gbp-profile.ts and need approval. */
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^\[[\w-]+\]\s*(\d+:\s*)?/, "").slice(0, 300);
 /** Searches are monthly figures, so they are read again only every few days. */
@@ -30,12 +31,21 @@ export async function tidyGbpChecks(clientId: string, ids: string[]) {
   await db.delete(gbpChecks).where(and(eq(gbpChecks.clientId, clientId), ids.length ? notInArray(gbpChecks.location, ids) : undefined));
 }
 
+/** Opens the profile's website link as a visitor would. Null when it can't be read: a site that blocks the Hub isn't a broken one. */
+async function readLink(f: GbpFacts): Promise<LinkFacts | null> {
+  if (!f.website) return null;
+  try {
+    const r = await safeFetch(f.website, { signal: AbortSignal.timeout(15000), headers: { "user-agent": "MarketingHubAudit/1.0 (+profile link check)" } });
+    return linkFacts({ status: r.status, url: r.url || f.website, html: (await r.text()).slice(0, 1_500_000) }, f.phone);
+  } catch { return null; }
+}
+
 /** Reads one branch. Each half is saved on its own; one that fails keeps the last good answer and says why. */
 export async function syncGbpCheck(clientId: string, p: GbpPlace, now = new Date()) {
   const location = locationId(p.location), where = and(eq(gbpChecks.clientId, clientId), eq(gbpChecks.location, location));
   const [old] = await db.select().from(gbpChecks).where(where);
   const due = !old?.keywordsAt || !!old.keywordsError || now.getTime() - old.keywordsAt.getTime() >= KEYWORDS_EVERY;
-  const [d, k] = await Promise.allSettled([gbpLocationDetails(location).then(factsOf), due ? readKeywords(location, now) : null]);
+  const [d, k] = await Promise.allSettled([gbpLocationDetails(location).then(factsOf).then(async (f) => ({ ...f, link: await readLink(f) })), due ? readKeywords(location, now) : null]);
   const set = {
     ...(d.status === "fulfilled" ? { facts: d.value, factsAt: now, factsError: null } : { factsError: why(d.reason) }),
     ...(k.status === "rejected" ? { keywordsError: why(k.reason) } : k.value ? { keywords: k.value, keywordsAt: now, keywordsError: null } : {}),
@@ -51,7 +61,7 @@ export async function gbpCheckReport(c: Client) {
   const end = Date.now() - 3 * 86400000, start = new Date(end - (GBP_CHECK.callDays - 1) * 86400000).toISOString().slice(0, 10), last = new Date(end).toISOString().slice(0, 10);
   const [rows, activity, saved] = await Promise.all([
     db.select().from(gbpChecks).where(and(eq(gbpChecks.clientId, c.id), inArray(gbpChecks.location, ids))),
-    db.select({ location: gbpDaily.location, days: sql<number>`count(*)::int`, views: sql<number>`sum(${gbpDaily.views})::int`, calls: sql<number>`sum(${gbpDaily.calls})::int` }).from(gbpDaily)
+    db.select({ location: gbpDaily.location, days: sql<number>`count(*)::int`, views: sql<number>`sum(${gbpDaily.views})::int`, calls: sql<number>`sum(${gbpDaily.calls})::int`, clicks: sql<number>`sum(${gbpDaily.websiteClicks})::int` }).from(gbpDaily)
       .where(and(eq(gbpDaily.clientId, c.id), inArray(gbpDaily.location, ids), gte(gbpDaily.date, start), sql`${gbpDaily.date} <= ${last}`)).groupBy(gbpDaily.location),
     getSetting(`gmb_profile:${c.id}`),
   ]);

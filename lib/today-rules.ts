@@ -4,7 +4,7 @@ export type TodayTone = "urgent" | "approve" | "work" | "review";
 export type TodayKind =
   | "critical-alerts" | "sync" | "failed-posts" | "alerts"
   | "my-overdue" | "team-overdue" | "unplanned"
-  | "ad-changes" | "website" | "social" | "reviews" | "reports"
+  | "ad-changes" | "website" | "social" | "reviews" | "profile" | "reports"
   | "unassigned" | "ideas";
 export type TodayItem = {
   key: string; kind: TodayKind; tone: TodayTone; n: number;
@@ -19,7 +19,7 @@ export type AlertCount = ClientCount & { critical: number; latest?: string | nul
 export type OverdueCount = ClientCount & { mine: number };
 /** anchor: the Client setup section where the connection is fixed. */
 export type BrokenSync = { clientId: string; sources: string[]; anchor?: "channels" | "site-connections" | "lead-sources" };
-export type ApprovalKind = "ad-changes" | "website" | "social" | "reviews" | "reports";
+export type ApprovalKind = "ad-changes" | "website" | "social" | "reviews" | "profile" | "reports";
 
 export type TodayInput = {
   /** Client names by id. */
@@ -53,7 +53,7 @@ const withClient = (path: string, id: string | null, extra = "") => {
 export const WEIGHT: Record<TodayKind, number> = {
   "critical-alerts": 100, sync: 90, "failed-posts": 80, alerts: 70,
   "my-overdue": 60, "team-overdue": 55, unplanned: 50,
-  "ad-changes": 48, website: 46, social: 44, reviews: 42, reports: 40,
+  "ad-changes": 48, website: 46, social: 44, reviews: 42, profile: 41, reports: 40,
   unassigned: 20, ideas: 10,
 };
 export const toneOf = (k: TodayKind): TodayTone => WEIGHT[k] >= 70 ? "urgent" : WEIGHT[k] >= 50 ? "work" : WEIGHT[k] >= 40 ? "approve" : "review";
@@ -63,6 +63,7 @@ const APPROVAL: Record<ApprovalKind, { one: string; many?: string; verb?: string
   website: { one: "website change", detail: "SEO fixes, articles and page refreshes for the website.", path: "/inbox", query: "tab=website", action: "Review changes", service: "seo" },
   social: { one: "social post", detail: "Drafted posts wait for approval before they are scheduled.", path: "/inbox", query: "tab=social", action: "Review posts", service: "social" },
   reviews: { one: "review reply", many: "review replies", detail: "Replies to Google reviews. Posted only after you approve.", path: "/local#gbp-reviews", query: "part=reviews", action: "Review replies", service: "seo" },
+  profile: { one: "Google profile edit", detail: "Hours, services, description or links. Sent to Google only after you approve.", path: "/local#waiting", query: "part=profile", action: "Review edits", service: "seo" },
   reports: { one: "client report", verb: "ready to send", detail: "Check the summary, then send it to the client.", path: "/reports", action: "Review and send" },
 };
 

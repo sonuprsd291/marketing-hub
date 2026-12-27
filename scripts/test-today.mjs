@@ -77,6 +77,11 @@ test("review replies and reports read naturally", () => {
   assert.equal(items[1].href, "/reports?client=b");
 });
 
+test("Google profile edits open the client's Profile tab", () => {
+  const [i] = todayQueue({ ...base, approvals: { profile: [{ clientId: "a", n: 2 }] } });
+  assert.equal(i.title, "2 Google profile edits to approve"); assert.equal(i.href, "/local?client=a&part=profile#waiting"); assert.equal(i.tone, "approve");
+});
+
 test("bigger piles first within a kind, then client name, so the order is stable", () => {
   const mk = (client, n) => ({ key: client, kind: "website", tone: "approve", n, clientId: client, client, title: "", detail: "", href: "", action: "" });
   assert.deepEqual(rankToday([mk("Zed", 1), mk("Amb", 1), mk("Mid", 4)]).map((i) => i.client), ["Mid", "Amb", "Zed"]);

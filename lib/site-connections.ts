@@ -194,3 +194,20 @@ export async function refreshWpPlugin(conn: SiteConnection) {
   await db.update(siteConnections).set({ data: { ...conn.data, dbsPlugin } }).where(eq(siteConnections.id, conn.id));
   return dbsPlugin;
 }
+
+/** Adds a page (not a blog post) to the client's site, unpublished. A person publishes it there. */
+export async function sendPageDraft(clientId: string, page: { title: string; html: string; slug?: string; seoTitle: string; metaDescription: string }): Promise<{ provider: SiteProvider; id: string; url: string; seo: string }> {
+  const conns = await getConnections(clientId), conn = conns.find((c) => c.provider === "wordpress") ?? conns.find((c) => c.provider === "shopify");
+  if (!conn) throw new Error("Connect this client's WordPress or Shopify site first (Client setup), or copy the page and add it yourself.");
+  if (conn.provider === "shopify") {
+    const p = await shopifyFor(conn).createPage(page), id = p.id.split("/").pop()!;
+    return { provider: "shopify", id, url: `https://${conn.siteUrl}/admin/pages/${id}`, seo: "" };
+  }
+  const wp = wordpressFor(conn), site = normalizeSite(conn.siteUrl), p = await wp.createPage(page);
+  let seo = "Add the SEO title and meta description in the page's SEO box.";
+  if (publicView(conn).data.dbsPlugin) {
+    const done = await Promise.allSettled(([["title", page.seoTitle], ["meta", page.metaDescription]] as const).map(([field, value]) => wp.dbsApply({ url: `${site}/?page_id=${p.id}`, field, value })));
+    if (done.every((d) => d.status === "fulfilled")) seo = "";
+  }
+  return { provider: "wordpress", id: String(p.id), url: `${site}/wp-admin/post.php?post=${p.id}&action=edit`, seo };
+}

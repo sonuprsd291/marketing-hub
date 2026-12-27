@@ -1,11 +1,11 @@
 "use client";
 import { useState } from "react";
-import { MessageCircle, Download } from "lucide-react";
+import { MessageCircle, Download, Printer } from "lucide-react";
 import { askMessage, askProblems, whatsappShare, type AskLang } from "@/lib/review-rules";
 import { CopyText } from "./channel-tools";
 
 /** Review link + the message the client sends to every customer, with a live policy check on any edit. */
-export function ReviewAsk({ link, business, qrSvg }: { link: string; business: string; qrSvg: string | null }) {
+export function ReviewAsk({ link, business, qrSvg, posterHref }: { link: string; business: string; qrSvg: string | null; posterHref: string | null }) {
   const [lang, setLang] = useState<AskLang>("en");
   const [text, setText] = useState(() => askMessage(business, link, "en"));
   const problems = askProblems(text);
@@ -43,6 +43,7 @@ export function ReviewAsk({ link, business, qrSvg }: { link: string; business: s
       {qrSvg && <div className="flex flex-col items-center gap-2">
         <div className="h-36 w-36 rounded-lg border border-slate-200 bg-white p-2" dangerouslySetInnerHTML={{ __html: qrSvg }} aria-label="QR code for the review link" role="img" />
         <a href={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(qrSvg)}`} download="google-review-qr.svg" className="btn btn-sm"><Download size={12} /> QR for counter / bill</a>
+        {posterHref && <a href={posterHref} target="_blank" rel="noreferrer" className="btn btn-sm"><Printer size={12} /> Print a poster</a>}
       </div>}
     </div>
   );

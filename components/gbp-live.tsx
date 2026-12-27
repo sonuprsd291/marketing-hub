@@ -3,7 +3,9 @@ import type { Client } from "@/lib/db";
 import { getLink } from "@/lib/client-integrations";
 import QRCode from "qrcode";
 import { gbpSummary, gbpWaiting, gbpReviewFlow, clientReviewLink, branchReviewLinks } from "@/lib/gbp";
-import type { ReviewFlow } from "@/lib/review-rules";
+import { targetProgress, type ReviewFlow } from "@/lib/review-rules";
+import { getSetting } from "@/lib/settings";
+import { saveReviewTarget } from "@/app/(app)/local/profile-actions/actions";
 import { ReviewAsk } from "./review-ask";
 import { CopyText } from "./channel-tools";
 import { num } from "@/lib/format";
@@ -84,19 +86,20 @@ const monthName = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleString("e
 
 /** SEO → Google Business Profile: the review link and message to send every customer, and how steadily reviews arrive. */
 export async function ReviewGrowth({ client: c }: { client: Client }) {
-  const [{ link, business }, gbp, branches] = await Promise.all([clientReviewLink(c), getLink(c.id, "gbp"), branchReviewLinks(c.id)]);
+  const [{ link, business }, gbp, branches, saved] = await Promise.all([clientReviewLink(c), getLink(c.id, "gbp"), branchReviewLinks(c.id), getSetting(`review_target:${c.id}`)]);
   const linked = !!gbp?.config.location;
   const flow = linked ? await gbpReviewFlow(c.id) : null;
   const qrSvg = link ? await QRCode.toString(link, { type: "svg", margin: 1, errorCorrectionLevel: "M" }).catch(() => null) : null;
+  const target = Number(saved) || 0, got = flow?.months.at(-1)?.n ?? 0, goal = target ? targetProgress(got, target, new Date()) : null;
   const max = Math.max(1, ...(flow?.months.map((m) => m.n) ?? [0]));
   return <div id="gbp-review-growth" className="mb-6 grid scroll-mt-24 gap-6 xl:grid-cols-[3fr_2fr]">
     <Card title="Get more Google reviews">
-      {link ? <ReviewAsk link={link} business={business} qrSvg={qrSvg} />
+      {link ? <ReviewAsk link={link} business={business} qrSvg={qrSvg} posterHref={branches.length ? null : `/api/gbp-poster?client=${c.id}`} />
         : <p className="text-sm text-slate-600">No review link yet. In Google Business Profile, open <strong>Ask for reviews</strong>, copy the link and paste it into <strong>Review link</strong> under Posts → Business details{linked ? "" : <>, or link the profile in <Link href={`/clients/${c.id}/edit#lead-sources`} className="link">Client setup → Leads & listings</Link> and the Hub picks it up</>}.</p>}
       {branches.length > 0 && <div className="mt-5 border-t border-slate-100 pt-4">
-        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Review link for each location</p>
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Link and poster for each location</p>
         <p className="mt-1 text-xs text-slate-500">Send customers the link of the branch they visited. The message above uses the main location.</p>
-        <ul className="mt-2 space-y-2">{branches.map((b) => <li key={b.label} className="flex flex-wrap items-center justify-between gap-2 text-sm"><a href={b.link} target="_blank" rel="noreferrer" className="link min-w-0 break-words">{b.label}</a><CopyText text={b.link} label="Copy link" /></li>)}</ul>
+        <ul className="mt-2 space-y-2">{branches.map((b) => <li key={b.label} className="flex flex-wrap items-center justify-between gap-2 text-sm"><a href={b.link} target="_blank" rel="noreferrer" className="link min-w-0 break-words">{b.label}</a><span className="flex gap-2"><a href={`/api/gbp-poster?client=${c.id}&loc=${b.id}`} target="_blank" rel="noreferrer" className="btn btn-sm">Poster</a><CopyText text={b.link} label="Copy link" /></span></li>)}</ul>
       </div>}
     </Card>
     <Card title="Review flow" actions={flow && <Badge tone={FLOW_TONE[flow.status]}>{FLOW_LABEL[flow.status]}</Badge>}>
@@ -114,6 +117,8 @@ export async function ReviewGrowth({ client: c }: { client: Client }) {
           </div>)}
         </div>
         <p className="mt-3 text-sm text-slate-700">{flow.message}</p>
+        {goal && <div className="mt-4"><div className="flex items-baseline justify-between gap-2 text-sm"><strong className="text-slate-900">{got} of {target} this month</strong><span className={goal.onTrack ? "text-emerald-700" : "text-amber-700"}>{goal.text}</span></div><div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100" aria-hidden><div className={`h-full rounded-full ${goal.onTrack ? "bg-emerald-600" : "bg-amber-500"}`} style={{ width: `${Math.min(100, (got / target) * 100)}%` }} /></div></div>}
+        <Can permission="edit_content"><details className="mt-3"><summary className="cursor-pointer text-sm font-medium text-blue-700">{target ? "Change the monthly target" : "Set a monthly target"}</summary><form action={saveReviewTarget} className="mt-2 flex flex-wrap items-center gap-2"><input type="hidden" name="clientId" value={c.id} /><input name="target" type="number" min={0} max={1000} defaultValue={target || ""} placeholder={String(Math.max(1, Math.round(flow.last90 / 3)))} className="input w-28!" aria-label="New reviews per month" /><span className="text-sm text-slate-600">new reviews a month</span><SubmitButton permission="edit_content" className="btn btn-sm" pendingText="Saving…">Save</SubmitButton></form></details></Can>
         <p className="mt-1 text-xs text-slate-500">Recent reviews and a steady flow matter more for local rankings than the star average or owner replies. From the latest 300 reviews Google returns.</p>
       </>}
     </Card>

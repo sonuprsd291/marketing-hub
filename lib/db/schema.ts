@@ -3,6 +3,7 @@ import type { AiCheck } from "../seo-fit-rules";
 import type { Skip, SkipReason } from "../seo-rank-rules";
 import type { GbpFacts, ProfileKeywords } from "../gbp-check-rules";
 import type { MapPlace } from "../map-grid-rules";
+import type { ProfileEdit, ProfileValue } from "../gbp-profile-rules";
 import { sql } from "drizzle-orm";
 import type { UserRole } from "../permissions";
 import type { BusinessType, ReportingConfig } from "../client-reporting";
@@ -1197,6 +1198,25 @@ export const gbpChecks = pgTable("gbp_checks", {
   keywordsAt: timestamp("keywords_at", { withTimezone: true }),
   keywordsError: text("keywords_error"),
 }, (t) => [primaryKey({ columns: [t.clientId, t.location] })]);
+
+/** Edits to a Google Business Profile: a draft reaches Google only when someone approves it. Old values are cleared after 30 days (Google's limit on keeping profile data). */
+export const gbpChanges = pgTable("gbp_changes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  /** The bare Google location id */
+  location: text("location").notNull(),
+  edit: text("edit").$type<ProfileEdit>().notNull(),
+  /** What Google had when it was drafted (and, once live, what undo puts back) */
+  before: jsonb("before").$type<ProfileValue>(),
+  after: jsonb("after").$type<ProfileValue>(),
+  source: text("source").notNull().default("person"), // person | ai | hub
+  status: text("status").$type<"draft" | "live" | "undone">().notNull().default("draft"),
+  error: text("error"),
+  approvedBy: text("approved_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  appliedAt: timestamp("applied_at", { withTimezone: true }),
+}, (t) => [index("gbp_changes_client").on(t.clientId, t.status), uniqueIndex("gbp_changes_one_draft").on(t.clientId, t.location, t.edit).where(sql`${t.status} = 'draft'`)]);
+export type GbpChange = typeof gbpChanges.$inferSelect;
 
 /** Google Maps ranking grid, per branch: where its middle is, how far it reaches and whether it is checked weekly (paid, off by default). */
 export const mapBranches = pgTable("map_branches", {

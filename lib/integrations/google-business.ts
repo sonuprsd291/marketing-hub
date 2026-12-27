@@ -1,6 +1,7 @@
 import "server-only";
 import { gget } from "./google";
 import { MAX_KEYWORDS, type RawKeyword, type factsOf } from "../gbp-check-rules";
+import type { ProfileRaw } from "../gbp-profile-rules";
 
 /*
  * Google Business Profile, through the agency's Google sign-in (scope business.manage).
@@ -21,6 +22,15 @@ const DETAILS = "title,storefrontAddress,phoneNumbers,categories,websiteUri,regu
 /** The profile's public details, for the profile check. */
 export async function gbpLocationDetails(locationId: string) {
   return gget<Parameters<typeof factsOf>[0]>("google-business", `https://mybusinessbusinessinformation.googleapis.com/v1/locations/${encodeURIComponent(locationId)}?readMask=${DETAILS}`);
+}
+
+/** The parts of the profile the Hub can edit, as Google has them now. */
+export async function gbpEditable(locationId: string) {
+  return gget<ProfileRaw>("google-business", `https://mybusinessbusinessinformation.googleapis.com/v1/locations/${encodeURIComponent(locationId)}?readMask=title,storefrontAddress,phoneNumbers,categories,websiteUri,regularHours,specialHours,profile,serviceItems,metadata`);
+}
+/** Replaces one part of the profile. With `check`, Google only says whether it would accept it and nothing changes. */
+export async function gbpUpdate(locationId: string, p: { mask: string; body: Record<string, unknown> }, check = false) {
+  return gget<ProfileRaw>("google-business", `https://mybusinessbusinessinformation.googleapis.com/v1/locations/${encodeURIComponent(locationId)}?${new URLSearchParams({ updateMask: p.mask, ...(check ? { validateOnly: "true" } : {}) })}`, { method: "PATCH", json: p.body });
 }
 
 /** Searches that showed the profile in one month (YYYY-MM), as Google lists them: the most used first, up to `max`. */

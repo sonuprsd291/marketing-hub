@@ -42,14 +42,15 @@ export function autopilotReady(day: string, week: string, hour: number) {
 export const failMarkerKey = (clientId: string, kind: string, week: string) => `seo_autopilot_done:${clientId}:${kind}:${week}`;
 export const digestMarkerKey = (week: string) => `seo_autopilot_digest:${week}`;
 export const GMB_WEEKLY_BRIEF = "Write this week's Google Business posts for the business using only the saved profile. Cover one helpful local tip, one service highlight and one trust-building update. Use [ADD: ...] for any fact that is missing.";
-export type ApprovalKind = "article" | "refresh" | "ctr" | "gmb" | "technical";
-export const APPROVAL_LABEL: Record<ApprovalKind, string> = { article: "New article", refresh: "Content refresh", ctr: "CTR rewrite", gmb: "Google Business", technical: "Technical scan" };
+export type ApprovalKind = "article" | "refresh" | "ctr" | "gmb" | "technical" | "page";
+export const APPROVAL_LABEL: Record<ApprovalKind, string> = { article: "New article", refresh: "Content refresh", ctr: "CTR rewrite", gmb: "Google Business", technical: "Technical scan", page: "Local page" };
 export function approvalKind(idea: { type: string; data?: Record<string, unknown> | null }): ApprovalKind | null {
   const k = String(idea.data?.kind ?? idea.type);
   if (k === "refresh" || idea.type === "refresh") return "refresh";
   if (k === "ctr_rewrite" || idea.type === "ctr_rewrite") return "ctr";
   if (k === "gmb" || idea.type === "gmb_draft") return "gmb";
   if (k === "technical" || idea.type === "technical_report") return "technical";
+  if (k === "local_page") return "page";
   if (k === "article") return "article";
   return null;
 }

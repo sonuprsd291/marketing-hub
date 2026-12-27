@@ -136,6 +136,11 @@ export function wordpressClient(c: WpCreds) {
       });
     },
 
+    /** Creates a page as a draft. It is never published from here. */
+    async createPage(p: { title: string; html: string; slug?: string }) {
+      return call<{ id: number; link: string; status: string }>("/wp/v2/pages", { method: "POST", json: { title: p.title, content: p.html, ...(p.slug ? { slug: p.slug } : {}), status: "draft" } });
+    },
+
     /** Every WooCommerce order since a date with its outcome, items and campaign tags. Customer details are not requested; of the order's meta only marketing tags are kept. */
     async orderFacts(since: string): Promise<StoreOrderFacts[]> {
       type Item = { product_id: number; variation_id: number; name: string; quantity: number; total: string; total_tax?: string; cost_of_goods_sold?: { value?: number; total_value?: number } };
