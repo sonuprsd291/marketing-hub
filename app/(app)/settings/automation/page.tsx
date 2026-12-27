@@ -19,6 +19,7 @@ const CRON: Record<JobName, string> = {
   editorial: "*/15 * * * *",
   daily: "0 7 * * *",
   publish: "*/15 * * * *",
+  social: "*/5 * * * *",
   weekly: "0 9 * * 1",
   monthly: "0 9 1 * *",
 };

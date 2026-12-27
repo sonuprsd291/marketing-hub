@@ -339,7 +339,10 @@ export const reports = pgTable("reports", {
 });
 
 // ─── Social posts ───────────────────────────────────────
-export type PostStatus = "draft" | "scheduled" | "published" | "failed";
+/** draft = waiting for approval. scheduled = approved, waits for its time. rejected = turned down, kept so the app that sent it can see that. */
+export type PostStatus = "draft" | "scheduled" | "publishing" | "published" | "failed" | "rejected";
+export type PostKind = "reel" | "carousel" | "picture" | "story" | "text";
+export type PostMediaRef = { id: string; role: "media" | "cover" };
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
@@ -384,6 +387,34 @@ export const socialPosts = pgTable("social_posts", {
   results: jsonb("results").$type<Record<string, unknown>>().notNull().default({}),
   error: text("error"),
   publishedAt: timestamp("published_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  /** What the files make together; null for posts written in the Hub (text, or one picture in imageUrl). */
+  kind: text("kind").$type<PostKind>(),
+  /** Files from post_media, in the order they are shown. */
+  media: jsonb("media").$type<PostMediaRef[]>().notNull().default([]),
+  /** The sending app's own reference. One post per client and reference. */
+  externalRef: text("external_ref"),
+  /** Publishing lock: only the run holding this token may post, until the time runs out. */
+  lockToken: text("lock_token"),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }),
+  retryAt: timestamp("retry_at", { withTimezone: true }),
+  failedAt: timestamp("failed_at", { withTimezone: true }),
+}, (t) => [uniqueIndex("social_posts_client_ref").on(t.clientId, t.externalRef)]);
+
+/** Pictures and videos for social posts. The file itself is in S3-type storage (lib/storage.ts); this is its record. */
+export const postMedia = pgTable("post_media", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull(),
+  filename: text("filename").notNull(),
+  contentType: text("content_type").$type<"image/jpeg" | "video/mp4">().notNull(),
+  size: integer("size").notNull(),
+  sha256: text("sha256").notNull(),
+  storageKey: text("storage_key").notNull(),
+  /** Set once the file arrived and its size, type and sha256 were checked. */
+  checkedAt: timestamp("checked_at", { withTimezone: true }),
+  /** Storage's fingerprint of the checked file, so a later swap is noticed. */
+  etag: text("etag"),
+  usedAt: timestamp("used_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

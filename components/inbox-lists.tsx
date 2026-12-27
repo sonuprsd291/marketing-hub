@@ -1,5 +1,4 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
-import { format } from "date-fns";
 import Link from "@/components/client-link";
 import { db, socialPosts, clients } from "@/lib/db";
 import { waitingReports } from "@/lib/report-queue";
@@ -9,8 +8,12 @@ import { SubmitButton } from "@/components/client-widgets";
 import { postAction } from "@/app/(app)/actions";
 import { postIssuesFor } from "@/lib/social-guard";
 import { blockers } from "@/lib/social-check";
+import { shownFiles } from "@/lib/post-media";
+import { indiaInput, postVersion, timePassed } from "@/lib/post-rules";
+import { GoesOut, kindLabel, LiveOn, PostMedia } from "@/components/post-media";
 
-const local = (d: Date | null) => (d ? format(d, "yyyy-MM-dd'T'HH:mm") : "");
+/** The planned time, or empty when it has passed: the approver then picks a new one. */
+const planned = (d: Date | null) => (d && !timePassed(d) ? indiaInput(d) : "");
 const scope = (ids: string[] | null) => (ids ? (ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]) : null);
 
 /** Social drafts approved right here: check the text and picture, pick a time, approve. */
@@ -18,7 +21,8 @@ export async function SocialDraftsList({ clientIds, back, ideas, ideasHref }: { 
   const ids = scope(clientIds);
   const rows = await db.select({ post: socialPosts, clientName: clients.name }).from(socialPosts).innerJoin(clients, eq(socialPosts.clientId, clients.id))
     .where(and(eq(socialPosts.status, "draft"), ids ? inArray(socialPosts.clientId, ids) : undefined)).orderBy(asc(socialPosts.scheduledAt), desc(socialPosts.createdAt)).limit(50);
-  const issues = new Map(await Promise.all(rows.map(async ({ post }) => [post.id, await postIssuesFor(post)] as const)));
+  const [files, checked] = await Promise.all([shownFiles(rows.map((r) => r.post)), Promise.all(rows.map(async ({ post }) => [post.id, await postIssuesFor(post)] as const))]);
+  const issues = new Map(checked);
   return <div className="space-y-4">
     <Card title={`Posts to approve (${rows.length})`} padded={false}>
       {rows.length ? <ul className="divide-y divide-slate-100">{rows.map(({ post, clientName }) => {
@@ -28,14 +32,18 @@ export async function SocialDraftsList({ clientIds, back, ideas, ideasHref }: { 
           {/* eslint-disable-next-line @next/next/no-img-element */}
           {post.imageUrl && /^https:\/\//.test(post.imageUrl) && <img src={post.imageUrl} alt="" className="size-20 shrink-0 rounded-lg object-cover" />}
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500"><span className="font-semibold text-slate-800">{clientName}</span>{post.platforms.map((p) => <Badge key={p} tone="blue">{p}</Badge>)}<span>{post.scheduledAt ? `Planned ${prettyDate(post.scheduledAt)}` : "No time set"}</span></div>
-            <p className="mt-1.5 line-clamp-4 whitespace-pre-wrap text-sm text-slate-800">{post.content}</p>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500"><span className="font-semibold text-slate-800">{clientName}</span>{post.platforms.map((p) => <Badge key={p} tone="blue">{p}</Badge>)}{kindLabel(post) && <Badge>{kindLabel(post)}</Badge>}</div>
+            <PostMedia post={post} files={files.get(post.id)} />
+            <p className={`mt-1.5 ${post.externalRef ? "" : "line-clamp-4 "}whitespace-pre-wrap break-words text-sm text-slate-800`}>{post.content}</p>
             {blocked && <p className="mt-1.5 text-xs text-amber-700">Fix first: {blocked}</p>}
-            <form action={postAction} className="mt-3 flex flex-wrap items-center gap-2">
-              <input type="hidden" name="id" value={post.id} /><input type="hidden" name="returnTo" value={back} />
-              <input type="datetime-local" name="scheduledAt" aria-label="Publish at" defaultValue={local(post.scheduledAt)} className="input w-auto py-1 text-xs" />
+            <LiveOn post={post} />
+            <div className="mt-2"><GoesOut post={post} /></div>
+            <form action={postAction} className="mt-2 flex flex-wrap items-center gap-2">
+              <input type="hidden" name="id" value={post.id} /><input type="hidden" name="returnTo" value={back} /><input type="hidden" name="version" value={postVersion(post)} />
+              <input type="datetime-local" name="scheduledAt" aria-label="Publish at, India time" defaultValue={planned(post.scheduledAt)} className="input w-auto py-1 text-xs" />
               <SubmitButton permission="publish_content" name="action" value="approve" className="btn-primary btn-sm disabled:opacity-50" blockedReason={blocked}>Approve &amp; schedule</SubmitButton>
               <Link href={`/social/calendar?client=${post.clientId}`} className="btn btn-sm">Edit in calendar</Link>
+              {post.externalRef && <SubmitButton name="action" value="reject" className="btn btn-sm" confirm="Reject this post? It will not go out.">Reject</SubmitButton>}
             </form>
           </div>
         </li>;

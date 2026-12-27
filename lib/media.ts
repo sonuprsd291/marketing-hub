@@ -25,7 +25,7 @@ export async function deleteMedia(id: string | null | undefined) {
 
 /** Removes uploads no longer used by a post that still needs them, a content studio piece or a client's saved logo (older than 1 day, so a fresh upload is never lost). */
 export async function cleanupMedia() {
-  const live = await db.select({ results: socialPosts.results }).from(socialPosts).where(inArray(socialPosts.status, ["draft", "scheduled", "failed"]));
+  const live = await db.select({ results: socialPosts.results }).from(socialPosts).where(inArray(socialPosts.status, ["draft", "scheduled", "publishing", "failed"]));
   const studio = await db.select({ design: studioPieces.design }).from(studioPieces);
   const brands = await db.select({ value: settings.value }).from(settings).where(like(settings.key, "studio\\_brand:%"));
   const logos = brands.flatMap((b) => { try { return cleanBrand(JSON.parse(b.value ?? "{}")).logoId ?? []; } catch { return []; } });

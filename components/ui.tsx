@@ -134,6 +134,7 @@ export const statusTone = (s: string): keyof typeof tones =>
       draft: "amber",
       new: "amber",
       running: "indigo",
+      publishing: "indigo",
       partial: "amber",
       warning: "amber",
       failed: "red",

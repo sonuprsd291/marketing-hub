@@ -1,8 +1,10 @@
 import { riskyClaims } from "./ad-copy-check";
+import { kindProblem, type FileFact } from "./post-rules";
+import type { PostKind } from "./db/schema";
 
 /** Pure pre-publish checks for one social post. "block" stops scheduling or publishing; "warn" is advice. */
 export type PostIssue = { level: "block" | "warn"; code: string; message: string };
-export type PostInput = { content: string; platforms: string[]; imageUrl?: string | null; link?: string | null };
+export type PostInput = { content: string; platforms: string[]; imageUrl?: string | null; link?: string | null; kind?: PostKind | null; files?: FileFact[] };
 export type PostContext = { facebookPageId?: string | null; instagramAccountId?: string | null; linkedinOrgId?: string | null; banned?: string[] };
 
 const LIMITS: Record<string, number> = { facebook: 63206, instagram: 2200, linkedin: 3000 };
@@ -22,12 +24,14 @@ export function checkPost(post: PostInput, ctx: PostContext = {}): PostIssue[] {
     if (max && text.length > max) add("block", "too_long", `Text is ${text.length} characters; ${p} allows ${max}`);
   }
   if (post.platforms.includes("instagram")) {
-    if (!post.imageUrl) add("block", "needs_image", "Instagram needs an image");
+    if (!post.imageUrl && !post.files?.length) add("block", "needs_image", "Instagram needs an image");
     if ((text.match(/#\w+/g) ?? []).length > MAX_HASHTAGS) add("block", "hashtags", `Instagram allows at most ${MAX_HASHTAGS} hashtags`);
     if (!ctx.instagramAccountId) add("block", "no_instagram", "No Instagram account connected for this client");
   }
   if (post.platforms.includes("linkedin") && !ctx.linkedinOrgId) add("block", "no_linkedin", "No LinkedIn page linked for this client (Client setup → Leads & listings)");
   if (post.platforms.includes("facebook") && !ctx.facebookPageId) add("block", "no_facebook", "No Facebook Page connected for this client");
+  if (post.files?.some((f) => f.type === "missing")) add("block", "file_gone", "A file of this post is no longer stored. Send the post again from Content Hub");
+  else if (post.kind && (post.files?.length || (post.kind === "text" && !post.imageUrl))) { const why = kindProblem(post.kind, post.files ?? [], post.platforms); if (why) add("block", "files", why); }
   if (post.imageUrl && !/^https:\/\//i.test(post.imageUrl)) add("block", "image_url", "Image URL must be a public https link");
   if (post.link && !/^https?:\/\/[^\s/]+\.[^\s/]+/i.test(post.link)) add("block", "bad_link", "Link is not a valid web address");
   const lower = text.toLowerCase();

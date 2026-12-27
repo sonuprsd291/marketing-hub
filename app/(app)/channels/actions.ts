@@ -4,6 +4,7 @@ import { z } from "zod";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db, clients, contentIdeas, socialPosts } from "@/lib/db";
+import { withoutWork } from "@/lib/social-approve";
 import { requirePermission } from "@/lib/auth";
 import { aiJson, aiComplete, brandContext } from "@/lib/ai";
 import { selectedRange, validDay } from "@/lib/date-range";
@@ -219,10 +220,13 @@ export async function setPostImage(fd:FormData) {
     const post=await db.query.socialPosts.findFirst({where:and(eq(socialPosts.id,id),eq(socialPosts.clientId,c.id))});
     if(!post)throw new Error("Post not found.");
     if(post.status==="published")throw new Error("This post is already published.");
+    if(["publishing","rejected"].includes(post.status))throw new Error("This post can't be changed now.");
+    if(post.media.length)throw new Error("This post's files come from Content Hub. Change them there and send the post again.");
     const {deleteMedia,mediaIdOf}=await import("@/lib/media");
     const oldMedia=mediaIdOf(post.results);
-    if(oldMedia){await deleteMedia(oldMedia);const {mediaId:_m,...rest}=(post.results??{}) as Record<string,unknown>;await db.update(socialPosts).set({results:rest}).where(eq(socialPosts.id,id));}
-    await db.update(socialPosts).set({imageUrl,...(post.status==="failed"?{status:"draft" as const,error:null}:{})}).where(eq(socialPosts.id,id));
+    if(oldMedia){await deleteMedia(oldMedia);}
+    const {mediaId:_m,...rest}=withoutWork(post.results);
+    await db.update(socialPosts).set({imageUrl,results:rest,...(post.status==="failed"?{status:"draft" as const,error:null}:{})}).where(eq(socialPosts.id,id));
     message={ok:"Image added."};
   }catch(error){message={error:errorText(error)};}
   finish(fd,message);
@@ -244,9 +248,11 @@ export async function uploadPostImage(fd:FormData) {
     const post=await db.query.socialPosts.findFirst({where:and(eq(socialPosts.id,id),eq(socialPosts.clientId,c.id))});
     if(!post)throw new Error("Post not found.");
     if(post.status==="published")throw new Error("This post is already published.");
+    if(["publishing","rejected"].includes(post.status))throw new Error("This post can't be changed now.");
+    if(post.media.length)throw new Error("This post's files come from Content Hub. Change them there and send the post again.");
     const [row]=await db.insert(mediaUploads).values({clientId:c.id,filename:file.name.slice(0,120),contentType:type,size:file.size,data}).returning({id:mediaUploads.id});
     await deleteMedia(mediaIdOf(post.results));
-    await db.update(socialPosts).set({imageUrl:mediaUrl(row.id),results:{...(post.results??{}),mediaId:row.id},...(post.status==="failed"?{status:"draft" as const,error:null}:{})}).where(eq(socialPosts.id,id));
+    await db.update(socialPosts).set({imageUrl:mediaUrl(row.id),results:{...withoutWork(post.results),mediaId:row.id},...(post.status==="failed"?{status:"draft" as const,error:null}:{})}).where(eq(socialPosts.id,id));
     message={ok:"Image uploaded. It is deleted automatically after the post is published."};
   }catch(error){message={error:errorText(error)};}
   finish(fd,message);

@@ -3,7 +3,7 @@ import { ideaOnly, impactFacts, lightIdea } from "./idea-queue";
 import { ARCHIVE_DAYS, TOP_IDEAS, channelOf, rankIdeas, topPerClient } from "./idea-queue-rules";
 import { adviceOf, changeProblems, ideaProblems } from "./advice";
 import { NO_RULES } from "./advice-rules";
-import { and, desc, eq, gte, inArray, lte, sql, asc } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lte, ne, sql, asc } from "drizzle-orm";
 import { checkLine } from "./alert-recheck-rules";
 import { db, indexStatus, sitemapFiles, clients, siteConnections, metricsDaily, keywordStats, pageStats, campaignStats, alerts, seoChanges, adChanges, socialPosts, contentIdeas, rankKeywords, socialMedia, type Client } from "./db";
 import { servicesOf } from "./client-services";
@@ -390,8 +390,22 @@ export async function history(c: Client, days = 30) {
 
 export async function calendar(c: Client | null, days = 30) {
   const from = new Date(Date.now() - 86400000), to = new Date(Date.now() + Math.min(Math.max(days, 1), 120) * 86400000);
-  const rows = await db.select().from(socialPosts).where(and(c ? eq(socialPosts.clientId, c.id) : undefined, gte(socialPosts.scheduledAt, from), lte(socialPosts.scheduledAt, to))).orderBy(asc(socialPosts.scheduledAt)).limit(200);
-  return rows.map((p) => ({ when: p.scheduledAt, status: p.status, platforms: p.platforms, format: (p.results as Record<string, unknown> | null)?.format ?? null, text: p.content.slice(0, 300) }));
+  const rows = await db.select().from(socialPosts).where(and(c ? eq(socialPosts.clientId, c.id) : undefined, ne(socialPosts.status, "rejected"), gte(socialPosts.scheduledAt, from), lte(socialPosts.scheduledAt, to))).orderBy(asc(socialPosts.scheduledAt)).limit(200);
+  return rows.map((p) => ({ id: p.id, when: p.scheduledAt, status: p.status, kind: p.kind, platforms: p.platforms, format: (p.results as Record<string, unknown> | null)?.format ?? null, text: p.content.slice(0, 300) }));
+}
+
+/** How posts are doing, for the app that sent them. Ids of other clients are left out. */
+export async function postStatus(c: Client, ids: string[]) {
+  const { outsideStatus } = await import("./post-rules"), { httpsLink } = await import("./social-publish-rules");
+  const want = [...new Set(ids.map((id) => id.toLowerCase()))].filter((id) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id));
+  if (!want.length) return [];
+  const rows = await db.select().from(socialPosts).where(and(eq(socialPosts.clientId, c.id), inArray(socialPosts.id, want)));
+  return rows.map((p) => {
+    const at = (x: string) => (p.results[x] ?? {}) as { id?: string; url?: string };
+    // Posts from before links were saved: a Facebook post's address is its id (Pages API, "Page Post URLs").
+    const fb = at("facebook"), url = httpsLink(at("instagram").url) ?? httpsLink(fb.url) ?? (/^\d+_\d+$/.test(fb.id ?? "") ? `https://www.facebook.com/${fb.id}` : null) ?? httpsLink(at("linkedin").url);
+    return { id: p.id, status: outsideStatus(p.status), url, error: p.status === "failed" ? p.error ?? "The post did not go out." : null, publishedAt: p.status === "published" ? p.publishedAt?.toISOString() ?? null : null };
+  });
 }
 
 // ─── Leads & listings (Business Suite, IndiaMART, Google Business Profile, Merchant Center) ──

@@ -1,5 +1,6 @@
 import { getIntegration } from "../settings";
 import { jsonFetch } from "./http";
+import type { MetaApi } from "../meta-publish";
 
 const graph = () => `https://graph.facebook.com/${process.env.META_API_VERSION || "v26.0"}`;
 
@@ -143,39 +144,21 @@ export async function pageToken(pageId: string) {
   return res.access_token ?? (await metaToken());
 }
 
-export async function publishToFacebook(pageId: string, post: { message: string; link?: string | null; imageUrl?: string | null }) {
-  const token = await pageToken(pageId);
-  if (post.imageUrl) {
-    const caption = post.link ? `${post.message}\n\n${post.link}` : post.message;
-    const res = await mpost<{ id: string; post_id?: string }>(`${pageId}/photos`, { url: post.imageUrl, caption }, token);
-    return res.post_id ?? res.id;
-  }
-  const params: Record<string, string> = { message: post.message };
-  if (post.link) params.link = post.link;
-  const res = await mpost<{ id: string }>(`${pageId}/feed`, params, token);
-  return res.id;
-}
-
-export async function publishToInstagram(
-  igUserId: string,
-  pageId: string | null,
-  post: { caption: string; imageUrl: string },
-) {
+/** Calls for posting as one Page and its Instagram account (steps: lib/meta-publish.ts). The token goes in a header, never in an address. */
+export async function metaPostingApi(pageId: string | null): Promise<MetaApi> {
   const token = pageId ? await pageToken(pageId) : await metaToken();
-  const container = await mpost<{ id: string }>(
-    `${igUserId}/media`,
-    { image_url: post.imageUrl, caption: post.caption },
-    token,
-  );
-  // Image containers are usually ready immediately; poll briefly just in case.
-  for (let i = 0; i < 10; i++) {
-    const s = await mget<{ status_code?: string }>(container.id, { fields: "status_code" }, token);
-    if (!s.status_code || s.status_code === "FINISHED") break;
-    if (s.status_code === "ERROR") throw new Error("Instagram rejected the media (check image URL/format)");
-    await new Promise((r) => setTimeout(r, 2000));
-  }
-  const res = await mpost<{ id: string }>(`${igUserId}/media_publish`, { creation_id: container.id }, token);
-  return res.id;
+  const auth = { Authorization: `Bearer ${token}` };
+  return {
+    get: (path, params = {}) => jsonFetch("meta", `${graph()}/${path}?${new URLSearchParams(params)}`, { headers: auth, signal: AbortSignal.timeout(30000) }),
+    post: (path, params) => jsonFetch("meta", `${graph()}/${path}`, { method: "POST", headers: auth, body: new URLSearchParams(params), signal: AbortSignal.timeout(90000) }),
+    upload: (uploadUrl, fileUrl) => jsonFetch("meta", uploadUrl, { method: "POST", headers: { Authorization: `OAuth ${token}`, file_url: fileUrl }, signal: AbortSignal.timeout(240000) }),
+    thumbnail: (videoId, picture) => {
+      const body = new FormData();
+      body.set("is_preferred", "true");
+      body.set("source", new Blob([new Uint8Array(picture)], { type: "image/jpeg" }), "cover.jpg");
+      return jsonFetch("meta", `${graph()}/${videoId}/thumbnails`, { method: "POST", headers: auth, body, signal: AbortSignal.timeout(60000) });
+    },
+  };
 }
 
 // ─── Post engagement ────────────────────────────────────
