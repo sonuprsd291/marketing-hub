@@ -5,6 +5,7 @@ import { getLink, markLinkSync, updateLinkConfig } from "./client-integrations";
 import { linkedReview } from "./gbp-scope";
 import { configOf, lifetimeRating, locationId, placeLabels, placesOf, reviewLocation, type GbpPlace } from "./gbp-locations-rules";
 import { gbpDailyMetrics, gbpLocationMeta, gbpReviews as fetchReviews, gbpReply } from "./integrations/google-business";
+import { syncGbpCheck, tidyGbpChecks } from "./gbp-check";
 import { reviewFlow, reviewLink } from "./review-rules";
 import { getSetting } from "./settings";
 import { aiJson, brandContext } from "./ai";
@@ -51,6 +52,8 @@ async function syncPlace(c: Client, p: GbpPlace, known: Set<string>): Promise<{ 
 /** Syncs every linked location. One branch failing doesn't stop the others; it only counts as a failed sync when none loaded fully. */
 export async function syncGbp(c: Client): Promise<string | null> {
   const places = placesOf((await getLink(c.id, "gbp"))?.config);
+  // The profile check is an extra: it keeps its own errors and never fails the sync.
+  await tidyGbpChecks(c.id, places.map((p) => locationId(p.location))).catch(() => undefined);
   if (!places.length) return null;
   try {
     const known = new Set((await db.select({ name: gbpReviews.name }).from(gbpReviews).where(eq(gbpReviews.clientId, c.id))).map((r) => r.name));
@@ -59,6 +62,7 @@ export async function syncGbp(c: Client): Promise<string | null> {
     for (let i = 0; i < places.length; i += 4) {
       await Promise.all(places.slice(i, i + 4).map(async (p) => {
         const r = await syncPlace(c, p, known).catch((e) => ({ days: 0, reviews: 0, fresh: 0, facts: { error: plain(e) } as Partial<GbpPlace> }));
+        await syncGbpCheck(c.id, p).catch(() => undefined);
         facts.set(p.location, r.facts); days = Math.max(days, r.days); reviews += r.reviews; fresh += r.fresh;
       }));
     }
