@@ -17,7 +17,7 @@ import { newClientValues, ClientInputError, type NewClientInput } from "./client
  */
 
 export type Who = { userId: string; email: string; name: string; role: UserRole; scope: string };
-const by = (w: Who) => `Claude · ${w.name}`;
+export const by = (w: Who) => `Claude · ${w.name}`;
 
 export async function allowChange(w: Who, level: "drafts" | "approve", permission: Permission) {
   if (!hasWrite(w.scope)) throw new ToolError("This Claude connection is read only. Reconnect and tick “Also let Claude make changes” to allow it.");

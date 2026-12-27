@@ -70,12 +70,13 @@ test("propose_website_change saves drafts only, one per spot, and refuses other 
     { page: "https://other-site.example/x", field: "title", value: "Nope" },
     { page: "/pla-bottles/", field: "alt", value: "PLA bottle" },
   ] });
-  assert.equal(r.saved, 3);
-  assert.equal(r.notSaved, 2);
+  assert.equal(r.saved, 2);
+  assert.equal(r.notSaved, 3);
+  // No Search Console data for this client, so what the old page would lose is unknown: the redirect is refused.
+  assert.match(r.changes.find((x) => x.field === "redirect").error, /No Search Console data/);
   const rows = await db.select().from(seoChanges).where(eq(seoChanges.clientId, c.id));
-  assert.equal(rows.length, 3);
+  assert.equal(rows.length, 2);
   assert.ok(rows.every((x) => x.status === "draft"), "nothing goes live");
-  assert.equal(rows.find((x) => x.field === "redirect").target.from, "https://e2e-hub-test.invalid/old-page/");
   // Proposing the same spot again updates the open draft instead of adding another.
   await W.proposeWebsiteChanges(owner, { client: NAME, changes: [{ page: "/pla-bottles/", field: "title", value: "PLA Bottles | Not A Pet Bottle" }] });
   const titles = await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, c.id), eq(seoChanges.field, "title")));
