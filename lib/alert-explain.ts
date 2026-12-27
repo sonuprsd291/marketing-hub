@@ -18,7 +18,7 @@ async function recentChanges(clientId: string): Promise<string[]> {
   ]);
   const day = (d: Date | null) => d ? d.toISOString().slice(0, 10) : "";
   return [
-    ...ads.map((a) => `${day(a.at)} ${a.platform === "google_ads" ? "Google Ads" : "Meta Ads"}: ${a.title}`),
+    ...ads.map((a) => `${day(a.at)} ${a.platform === "google_ads" ? "Google Ads" : a.platform === "merchant" ? "Google Shopping" : "Meta Ads"}: ${a.title}`),
     ...site.map((s) => `${day(s.at)} Website ${s.field} changed on ${s.url}`),
   ];
 }

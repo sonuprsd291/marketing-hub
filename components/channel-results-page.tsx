@@ -1,13 +1,14 @@
 import Link from "@/components/client-link";
 import { ChooseClient } from "@/components/choose-client";
 import { DateToolbar } from "@/components/date-toolbar";
+import { ProductGrowth } from "@/components/product-growth";
 import { LeadResults, type ResultPart } from "@/components/lead-results";
 import { PageHeader, Card, Empty, Flash } from "@/components/ui";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { selectedRange } from "@/lib/date-range";
 
 const PAGES = {
-  merchant: { title: "Shopping (Merchant Center)", path: "/ads/shopping", description: "Shopping clicks from ads and free listings, product approval status and the problems to fix.", setup: "Connect Google Merchant Center" },
+  merchant: { title: "Shopping (Merchant Center)", path: "/ads/shopping", description: "Shopping clicks from ads and free listings, product approval status, and which products to improve for Shopping and SEO.", setup: "Connect Google Merchant Center" },
   linkedin: { title: "LinkedIn", path: "/social/linkedin", description: "The company page's impressions, clicks, reactions, reposts and engagement.", setup: "Connect the LinkedIn company page" },
 } as const;
 
@@ -23,5 +24,6 @@ export async function ChannelResultsPage({ part, searchParams }: { part: Extract
     <DateToolbar />
     <Flash sp={sp} />
     <LeadResults client={c} range={current} prev={previous} parts={[part]} empty={<Card><Empty title="Not connected">{p.setup} in <Link href={`/clients/${c.id}/edit#lead-sources`} className="link">Client setup → Leads &amp; listings</Link>.</Empty></Card>} />
+    {part === "merchant" && <ProductGrowth client={c} />}
   </>;
 }
