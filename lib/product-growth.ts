@@ -112,11 +112,11 @@ export async function draftGrowth(c: Client, picks: GrowthPick[], aiReady: boole
   return out;
 }
 
-/** Pages with a Shopping title waiting for approval or already live. */
+/** Pages with a Shopping title waiting for approval, or live for under a week (Google needs time to show it). After that a title that still reads badly can be drafted again. */
 export async function titleStates(clientId: string): Promise<Map<string, "waiting" | "live">> {
-  const rows = await db.select({ target: adChanges.target, status: adChanges.status }).from(adChanges).where(and(eq(adChanges.clientId, clientId), eq(adChanges.action, "shopping_title"), inArray(adChanges.status, ["draft", "approved", "failed", "live"])));
+  const rows = await db.select({ target: adChanges.target, status: adChanges.status, appliedAt: adChanges.appliedAt }).from(adChanges).where(and(eq(adChanges.clientId, clientId), eq(adChanges.action, "shopping_title"), inArray(adChanges.status, ["draft", "approved", "failed", "live"])));
   const out = new Map<string, "waiting" | "live">();
-  for (const r of rows) { const u = String(r.target.url ?? ""); if (r.status !== "live") out.set(u, "waiting"); else if (!out.has(u)) out.set(u, "live"); }
+  for (const r of rows) { const u = String(r.target.url ?? ""); if (r.status !== "live") out.set(u, "waiting"); else if (!out.has(u) && r.appliedAt && r.appliedAt > new Date(Date.now() - 7 * 86400000)) out.set(u, "live"); }
   return out;
 }
 

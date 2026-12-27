@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shoppingTitle, titleChanges, missingSearches, productFindings, averageCostPerSale, growthScore, linkedOrder, lastSent, draftMessage, hasPromo, isShouting } from '../lib/product-growth-math.ts';
+import { shoppingTitle, titleChanges, missingSearches, productFindings, averageCostPerSale, growthScore, linkedOrder, lastSent, draftMessage, hubWillFix, openFindings, hasPromo, isShouting } from '../lib/product-growth-math.ts';
 import { parseLimits, weeklyCap, DEFAULT_LIMITS } from '../lib/paid-limits.ts';
 
 const offer = (o = {}) => ({ offerId: 'a1', language: 'en', feedLabel: 'IN', dataSource: 'accounts/1/dataSources/2', title: 'Acme Whey Isolate 1kg', description: 'x'.repeat(200), link: 'https://s.in/products/whey', brand: 'Acme', color: '', size: '', material: '', gtin: true, status: 'ELIGIBLE', issues: [], clicks: 5, impressions: 100, ads: null, ...o });
@@ -68,4 +68,14 @@ test('shopping titles always wait for a person and have a weekly cap', () => {
 test('message says when nothing was drafted', () => {
   assert.ok(draftMessage({ products: 1, shopping: 0, seo: 0, notes: [] }).error);
   assert.match(draftMessage({ products: 2, shopping: 1, seo: 3, notes: [] }).ok, /1 Shopping title, 3 page fixes/);
+});
+test('says in plain words what the Hub will fix', () => {
+  const f = (area, fix) => ({ area, fix, text: '' });
+  assert.deepEqual(hubWillFix({ findings: [f('seo', 'hub'), f('shopping', 'hub'), f('ads', 'person')] }), ['Shopping title', 'Google search text']);
+  assert.deepEqual(hubWillFix({ findings: [f('shopping', 'person')] }), []);
+});
+test('drafted fixes leave the list, a person\'s jobs stay', () => {
+  const row = { seo: seo({ sent: true }), findings: [{ area: 'shopping', fix: 'hub', text: 'a' }, { area: 'seo', fix: 'hub', text: 'b' }, { area: 'ads', fix: 'person', text: 'c' }] };
+  assert.equal(texts(openFindings(row, true)), 'c'); assert.equal(texts(openFindings(row, false)), 'a | c');
+  assert.equal(texts(openFindings({ ...row, seo: seo() }, true)), 'b | c');
 });

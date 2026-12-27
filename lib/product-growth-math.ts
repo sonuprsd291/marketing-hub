@@ -101,7 +101,10 @@ export function growthScore(r: Pick<GrowthRow, "offers" | "seo" | "findings">): 
   return Math.round((1 + Math.log10(1 + seen) + Math.log10(1 + spend)) * urgent * 100 + r.findings.length);
 }
 
-export const hubCanFix = (r: Pick<GrowthRow, "findings">) => r.findings.some((f) => f.fix === "hub");
+/** What the Hub will draft for a product, in plain words. */
+export const hubWillFix = (r: Pick<GrowthRow, "findings">) => (["shopping", "seo"] as const).filter((a) => r.findings.some((f) => f.area === a && f.fix === "hub")).map((a) => (a === "shopping" ? "Shopping title" : "Google search text"));
+/** What is still open: a title that waits or just went live, and page fixes already drafted, are left out. A person's jobs stay until fixed. */
+export const openFindings = (r: Pick<GrowthRow, "findings" | "seo">, titleHandled: boolean) => r.findings.filter((f) => f.fix === "person" || (f.area === "shopping" ? !titleHandled : !r.seo?.sent));
 
 type SourceRef = { self?: boolean; supplementalDataSourceName?: string; primaryDataSourceName?: string };
 /** The main feed's source order with the Hub's feed first. Null when it is already linked. Everything else keeps its place, and the feed itself is never dropped. */
