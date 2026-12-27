@@ -11,9 +11,9 @@ export type ToolSchedule = {
   /** The day this schedule was last changed. Null = never changed: the built-in schedule applies. Nothing due before it runs. */
   since: string | null;
 };
-export type ToolGroup = "seo" | "local" | "ads" | "social" | "reports";
+export type ToolGroup = "seo" | "meta" | "google" | "website" | "social" | "content" | "reports";
 export type ToolDef = {
-  id: string; group: ToolGroup; label: string; text: string;
+  id: string; group: ToolGroup; /** Heading inside the group. */ sub?: string; label: string; text: string;
   /** How often it may run; empty = on/off only. */
   every: readonly Every[];
   /** Several weekdays may be ticked. */
@@ -29,12 +29,13 @@ const MON = { every: "week" as Every, days: [1], date: 1 }, WEEKLY = ["week", "2
 export const TOOLS = [
   { id: "rankings", group: "seo", label: "Keyword ranking check", text: "Looks up live Google positions for tracked keywords (DataForSEO, paid). Free Search Console positions update every day either way.", every: ["day", "week", "2weeks", "month"], multi: true, hour: 7, start: { every: "day", days: [], date: 1 } },
   { id: "volumes", group: "seo", label: "Search volume updates", text: "Fills in monthly searches for keywords that have none, and refreshes figures older than 4 weeks.", every: [], hour: 7, start: { every: "day", days: [], date: 1 } },
-  { id: "site_scan", group: "seo", label: "Website scan", text: "Scans each website, plus Google and Bing, for technical problems. Read-only.", every: WEEKLY, anyDay: true, hour: 0, start: { every: "week", days: [], date: 1 } },
+  { id: "site_scan", group: "website", label: "Website scan", text: "Scans each website, plus Google and Bing, for technical problems. Read-only.", every: WEEKLY, anyDay: true, hour: 0, start: { every: "week", days: [], date: 1 } },
   { id: "index_coverage", group: "seo", label: "Index coverage", text: "Checks a small batch of sitemap pages with Google and Bing every 15 minutes, all day.", every: [], hour: 0, start: { every: "day", days: [], date: 1 } },
   { id: "seo_autopilot", group: "seo", label: "SEO autopilot", text: "Technical fixes, page refresh, internal links, product SEO, ideas and Google Business posts. Work waits for approval unless a client is set otherwise.", every: WEEKLY, hour: 9, start: MON },
-  { id: "seo_ideas", group: "seo", label: "SEO ideas from Search Console", text: "Writes ideas for clients whose autopilot SEO ideas are off, and updates what the AI learned from your team's decisions.", every: WEEKLY, hour: 9, start: MON },
-  { id: "map_ranking", group: "local", label: "Map ranking check", text: "Checks Google Maps positions around each branch that has automatic checks on (DataForSEO, paid).", every: WEEKLY, anyDay: true, hour: 7, start: { every: "week", days: [], date: 1 } },
-  { id: "paid_autopilot", group: "ads", label: "Paid ads checks", text: "Budget pacing, week-on-week changes, tired ads and search terms. Findings become ideas and ad changes within each client's limits.", every: WEEKLY, hour: 9, start: MON },
+  { id: "seo_ideas", group: "content", label: "SEO ideas from Search Console", text: "Writes ideas for clients whose autopilot SEO ideas are off, and updates what the AI learned from your team's decisions.", every: WEEKLY, hour: 9, start: MON },
+  { id: "map_ranking", group: "seo", sub: "Local SEO", label: "Map ranking check", text: "Checks Google Maps positions around each branch that has automatic checks on (DataForSEO, paid).", every: WEEKLY, anyDay: true, hour: 7, start: { every: "week", days: [], date: 1 } },
+  { id: "meta_ads", group: "meta", label: "Meta Ads checks", text: "Week-on-week changes and tired ads, plus budget pacing and AI ad ideas across platforms. Findings become ideas and ad changes within each client's limits.", every: WEEKLY, hour: 9, start: MON },
+  { id: "google_ads", group: "google", label: "Google Ads checks", text: "Week-on-week changes and search terms to block or add. Also does budget pacing and AI ad ideas for clients whose Meta checks are off. Findings become ideas and ad changes within each client's limits.", every: WEEKLY, hour: 9, start: MON },
   { id: "social_ideas", group: "social", label: "Social post ideas", text: "Finds new post ideas. Nothing is posted.", every: WEEKLY, hour: 9, start: MON },
   { id: "weekly_reports", group: "reports", label: "Weekly client reports", text: "Creates each client's report for the last 7 days. It waits in Reports until a person sends it.", every: ["week"], hour: 9, start: MON },
   { id: "monthly_reports", group: "reports", label: "Monthly client reports", text: "Creates last month's report for each client. It waits in Reports until a person sends it.", every: ["month"], hour: 9, start: { every: "month", days: [], date: 1 } },
@@ -43,7 +44,7 @@ export const TOOLS = [
 
 export type ToolId = (typeof TOOLS)[number]["id"];
 export type ToolSchedules = Record<ToolId, ToolSchedule>;
-export const TOOL_GROUPS: { id: ToolGroup; label: string }[] = [{ id: "seo", label: "SEO" }, { id: "local", label: "Local" }, { id: "ads", label: "Paid ads" }, { id: "social", label: "Social media" }, { id: "reports", label: "Reports & emails" }];
+export const TOOL_GROUPS: { id: ToolGroup; label: string }[] = [{ id: "seo", label: "SEO" }, { id: "meta", label: "Meta Ads" }, { id: "google", label: "Google Ads" }, { id: "website", label: "Website" }, { id: "social", label: "Social" }, { id: "content", label: "Content" }, { id: "reports", label: "Reports & emails" }];
 export const toolDef = (id: ToolId): ToolDef => TOOLS.find((t) => t.id === id)!;
 export const isTool = (v: unknown): v is ToolId => TOOLS.some((t) => t.id === v);
 export const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];

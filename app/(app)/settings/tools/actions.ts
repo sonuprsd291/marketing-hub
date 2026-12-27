@@ -6,7 +6,8 @@ import { db, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { getKeywordDataConfig, saveKeywordDataConfig } from "@/lib/keyword-data-config";
 import { setSerpTracking } from "@/lib/keyword-data";
-import { getPaidAutopilot, savePaidAutopilot } from "@/lib/paid-autopilot";
+import { getPaidAutopilot, paidPlatforms, savePaidAutopilot } from "@/lib/paid-autopilot";
+import { PLATFORMS, platformOn, withPlatform } from "@/lib/paid-platforms";
 import { getTrendSettings, saveTrendSettings } from "@/lib/social-trends";
 import { saveEmailSwitch } from "@/lib/notify-settings";
 import { saveSchedule } from "@/lib/tool-schedules";
@@ -19,10 +20,11 @@ const all = (fd: FormData, k: string) => fd.getAll(k).map(String);
 async function saveClients(id: ToolId, fd: FormData) {
   const shown = all(fd, "shown").filter((x) => /^[0-9a-f-]{36}$/i.test(x)), on = new Set(all(fd, "client"));
   if (!shown.length) return;
-  for (const c of await db.select({ id: clients.id, serp: clients.serpTracking }).from(clients).where(inArray(clients.id, shown))) {
+  const platform = PLATFORMS.find((p) => p.tool === id)?.id;
+  for (const c of await db.select().from(clients).where(inArray(clients.id, shown))) {
     const want = on.has(c.id);
-    if (id === "rankings") { if (c.serp !== want) await setSerpTracking(c.id, want); }
-    else if (id === "paid_autopilot") { const v = await getPaidAutopilot(c.id); if (v.on !== want) await savePaidAutopilot(c.id, { ...v, on: want }); }
+    if (id === "rankings") { if (c.serpTracking !== want) await setSerpTracking(c.id, want); }
+    else if (platform) { const v = await getPaidAutopilot(c.id); if (platformOn(v, platform) !== want) await savePaidAutopilot(c.id, withPlatform(v, platform, want, paidPlatforms(c).map((p) => p.id))); }
     else if (id === "social_ideas") { const v = await getTrendSettings(c.id); if (v.weekly !== want) await saveTrendSettings(c.id, { ...v, weekly: want }); }
   }
 }

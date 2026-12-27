@@ -8,17 +8,22 @@ import { metaAdInsights } from "./integrations/meta";
 import { googleAdsSearch } from "./integrations/google";
 import { weeklyChannelIdeas } from "./channel-plans";
 import { localDay } from "./editorial-policy";
-import { currentCycle, toolRunDue } from "./tool-schedules";
+import { currentCycle, getSchedules, toolRunDue } from "./tool-schedules";
+import { PLATFORMS, platformOn, sharedRunner, type Platform } from "./paid-platforms";
 import { AUTOPILOT_TZ } from "./seo-autopilot-policy";
 import { proposeAdChange, advanceAdChange, getPaidLimits, liveBudgets } from "./ad-actions";
 import { pacingFactor, weeklyCap } from "./paid-limits";
 import { pacing, weekChecks, tiredAds, searchTermFindings, bridge, type Finding, type TermRow } from "./paid-math";
 
 /** Weekly paid checks per client. Recommend-only: findings land in Ad ideas; nothing changes in the ad accounts. */
-export type PaidAutopilot = { on: boolean; budget: boolean; performance: boolean; tiredAds: boolean; searchTerms: boolean; ideas: boolean; seoBridge: boolean };
-export const PAID_OFF: PaidAutopilot = { on: false, budget: true, performance: true, tiredAds: true, searchTerms: true, ideas: true, seoBridge: true };
+export type PaidAutopilot = { on: boolean; budget: boolean; performance: boolean; tiredAds: boolean; searchTerms: boolean; ideas: boolean; seoBridge: boolean; /** Per platform, while `on`. */ meta: boolean; google: boolean };
+export const PAID_OFF: PaidAutopilot = { on: false, budget: true, performance: true, tiredAds: true, searchTerms: true, ideas: true, seoBridge: true, meta: true, google: true };
 const key = (id: string) => `paid_autopilot:${id}`;
-const doneKey = (id: string, week: string) => `paid_autopilot_done:${id}:${week}`;
+const doneKey = (id: string, p: Platform, week: string) => `paid_autopilot_done:${id}:${p}:${week}`;
+/** Runs from before Meta and Google had their own schedules were saved without a platform. */
+const doneStatus = async (id: string, p: Platform, week: string) => (await getSetting(doneKey(id, p, week))) ?? getSetting(`paid_autopilot_done:${id}:${week}`);
+/** The platforms this client uses. */
+export const paidPlatforms = (c: Client) => PLATFORMS.filter((p) => offers(c, p.tool));
 
 export async function getPaidAutopilot(clientId: string): Promise<PaidAutopilot> {
   try { return { ...PAID_OFF, ...JSON.parse((await getSetting(key(clientId))) ?? "{}") }; } catch { return PAID_OFF; }
@@ -32,13 +37,13 @@ async function totals(clientId: string, source: string, from: string, to: string
   return r ?? { spend: 0, leads: 0, clicks: 0, impressions: 0 };
 }
 
-/** All checks for one client (also used by "Run now"). Returns how many new findings were saved. */
-export async function runPaidChecks(c: Client, week: string) {
+/** All checks of one platform for one client (also used by "Run now"). `shared` adds what covers all platforms together: budget pacing and AI ideas. Returns how many new findings were saved. */
+export async function runPaidChecks(c: Client, week: string, platform: Platform, shared: boolean) {
   const cfg = await getPaidAutopilot(c.id);
   const today = localDay(new Date(), AUTOPILOT_TZ), end = shift(today, -1), cur = c.currency || "INR";
   const findings: Finding[] = [];
   const platforms = [c.metaAdAccountId && offers(c, "meta_ads") ? ["meta", "Meta Ads"] : null, c.googleAdsCustomerId && offers(c, "google_ads") ? ["google_ads", "Google Ads"] : null].filter(Boolean) as [string, string][];
-  if (cfg.budget && c.thresholds?.monthlyBudget) {
+  if (shared && cfg.budget && c.thresholds?.monthlyBudget) {
     const monthStart = `${today.slice(0, 8)}01`;
     let spent = 0;
     for (const [src] of platforms) spent += (await totals(c.id, src, monthStart, end)).spend;
@@ -46,13 +51,13 @@ export async function runPaidChecks(c: Client, week: string) {
     const f = pacing(spent, c.thresholds.monthlyBudget, Number(today.slice(8, 10)) - 1, days, cur);
     if (f) findings.push(f);
   }
-  if (cfg.performance) for (const [src, label] of platforms) findings.push(...weekChecks(label, await totals(c.id, src, shift(end, -6), end), await totals(c.id, src, shift(end, -13), shift(end, -7)), cur));
-  if (cfg.tiredAds && c.metaAdAccountId && offers(c, "meta_ads")) {
+  if (cfg.performance) for (const [src, label] of platforms.filter(([src]) => src === platform)) findings.push(...weekChecks(label, await totals(c.id, src, shift(end, -6), end), await totals(c.id, src, shift(end, -13), shift(end, -7)), cur));
+  if (platform === "meta" && cfg.tiredAds && c.metaAdAccountId && offers(c, "meta_ads")) {
     const [now, before] = await Promise.all([metaAdInsights(c.metaAdAccountId, shift(end, -6), end), metaAdInsights(c.metaAdAccountId, shift(end, -13), shift(end, -7))]).catch(() => [[], []]);
     findings.push(...tiredAds(now.map((a) => ({ ...a, clicks: a.clicks })), before));
   }
   let terms: TermRow[] = [];
-  if ((cfg.searchTerms || cfg.seoBridge) && c.googleAdsCustomerId && offers(c, "google_ads")) {
+  if (platform === "google_ads" && (cfg.searchTerms || cfg.seoBridge) && c.googleAdsCustomerId && offers(c, "google_ads")) {
     const rows = await googleAdsSearch(c.googleAdsCustomerId, "SELECT search_term_view.search_term, search_term_view.status, campaign.name, campaign.resource_name, ad_group.resource_name, metrics.clicks, metrics.cost_micros, metrics.conversions FROM search_term_view WHERE segments.date DURING LAST_30_DAYS AND metrics.clicks > 0").catch(() => []);
     terms = (rows as unknown as { searchTermView?: { searchTerm?: string; status?: string }; campaign?: { name?: string; resourceName?: string }; adGroup?: { resourceName?: string }; metrics?: { clicks?: string; costMicros?: string; conversions?: number } }[]).map((r) => ({ term: r.searchTermView?.searchTerm ?? "", status: r.searchTermView?.status ?? "NONE", campaign: r.campaign?.name ?? "", campaignRn: r.campaign?.resourceName, adGroupRn: r.adGroup?.resourceName, clicks: Number(r.metrics?.clicks ?? 0), cost: Number(r.metrics?.costMicros ?? 0) / 1e6, conversions: Number(r.metrics?.conversions ?? 0) })).filter((t) => t.term);
     if (cfg.searchTerms) findings.push(...searchTermFindings(terms, cur));
@@ -71,29 +76,45 @@ export async function runPaidChecks(c: Client, week: string) {
   }));
   const drafts = await draftAdChanges(c, findings, terms).catch(() => 0);
   let ideas = 0;
-  if (cfg.ideas && (await aiFeatureOn("paid_ideas"))) ideas = await weeklyChannelIdeas(c, "paid", week).catch(() => 0);
+  if (shared && cfg.ideas && (await aiFeatureOn("paid_ideas"))) ideas = await weeklyChannelIdeas(c, "paid", week).catch(() => 0);
   return fresh.length + ideas + drafts;
 }
 
-/** On its scheduled day (Mondays from 9:00 by default): each client with the paid autopilot on, up to 3 per worker run. */
+/** On each platform's scheduled day (Mondays from 9:00 by default): clients with its checks on, up to 3 per worker run, one platform per client at a time. */
 export async function runPaidAutopilot(now = new Date()) {
-  const week = await toolRunDue("paid_autopilot", now);
-  if (!week) return { generated: 0, errors: [] as string[] };
+  const plans = await getSchedules(), due = new Map<Platform, string>();
+  for (const p of PLATFORMS) { const week = await toolRunDue(p.tool, now); if (week) due.set(p.id, week); }
+  if (!due.size) return { generated: 0, errors: [] as string[] };
   const list = await db.select().from(clients).where(eq(clients.active, true));
-  const todo: Client[] = [];
-  for (const c of list) if ((offers(c, "meta_ads") || offers(c, "google_ads")) && (await getPaidAutopilot(c.id)).on && !(await getSetting(doneKey(c.id, week)))) todo.push(c);
-  const out = await Promise.all(todo.slice(0, 3).map(async (c) => {
-    try { const n = await runPaidChecks(c, week); await setSetting(doneKey(c.id, week), `done: ${n}`); return { n, err: null }; }
-    catch (e) { await setSetting(doneKey(c.id, week), `error: ${e instanceof Error ? e.message.slice(0, 150) : "failed"}`); return { n: 0, err: `${c.name}: ${e instanceof Error ? e.message.slice(0, 100) : "failed"}` }; }
+  const todo: { c: Client; p: Platform; week: string; shared: boolean }[] = [];
+  for (const c of list) {
+    const has = paidPlatforms(c), cfg = has.length ? await getPaidAutopilot(c.id) : PAID_OFF;
+    const running = has.filter((p) => plans[p.tool].on && platformOn(cfg, p.id)).map((p) => p.id);
+    for (const p of running) {
+      const week = due.get(p);
+      if (week && !(await doneStatus(c.id, p, week))) { todo.push({ c, p, week, shared: sharedRunner(running) === p }); break; }
+    }
+  }
+  const out = await Promise.all(todo.slice(0, 3).map(async ({ c, p, week, shared }) => {
+    try { const n = await runPaidChecks(c, week, p, shared); await setSetting(doneKey(c.id, p, week), `done: ${n}`); return { n, err: null }; }
+    catch (e) { await setSetting(doneKey(c.id, p, week), `error: ${e instanceof Error ? e.message.slice(0, 150) : "failed"}`); return { n: 0, err: `${c.name}: ${e instanceof Error ? e.message.slice(0, 100) : "failed"}` }; }
   }));
   return { generated: out.reduce((a, b) => a + b.n, 0), errors: out.flatMap((o) => (o.err ? [o.err] : [])) };
 }
 
+/** "Run checks now": every platform the client uses, whatever the schedule says. */
+export async function runPaidChecksNow(c: Client) {
+  const has = paidPlatforms(c).map((p) => p.id);
+  let n = 0;
+  for (const p of paidPlatforms(c)) n += await runPaidChecks(c, await currentCycle(p.tool), p.id, sharedRunner(has) === p.id);
+  return n;
+}
+
 /** This week's paid findings for one client (Paid overview). */
 export async function paidThisWeek(clientId: string) {
-  const week = await currentCycle("paid_autopilot");
-  const rows = await db.select().from(contentIdeas).where(and(eq(contentIdeas.clientId, clientId), sql`${contentIdeas.data}->>'autopilotWeek' = ${week}`, sql`${contentIdeas.data}->>'channel' in ('paid','seo')`, sql`(${contentIdeas.data}->>'source' = 'autopilot' or ${contentIdeas.data}->>'channel' = 'paid')`));
-  return { week, rows, status: await getSetting(doneKey(clientId, week)) };
+  const runs = await Promise.all(PLATFORMS.map(async (p) => { const week = await currentCycle(p.tool); return { week, status: await doneStatus(clientId, p.id, week) }; }));
+  const rows = await db.select().from(contentIdeas).where(and(eq(contentIdeas.clientId, clientId), inArray(sql<string>`${contentIdeas.data}->>'autopilotWeek'`, [...new Set(runs.map((r) => r.week))]), sql`${contentIdeas.data}->>'channel' in ('paid','seo')`, sql`(${contentIdeas.data}->>'source' = 'autopilot' or ${contentIdeas.data}->>'channel' = 'paid')`));
+  return { rows, status: runs.find((r) => r.status?.startsWith("error"))?.status ?? runs.find((r) => r.status)?.status ?? null };
 }
 
 /** Turns findings into ad changes (drafts, or further per the client's Paid limits switches). Returns how many were created. */

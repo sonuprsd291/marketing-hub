@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mondayIdeaPlan, weeklyFlow } from "../lib/weekly-flow-policy.ts";
 
 const off = { technical: false, refresh: false, links: false, products: false, ideas: false, gmb: false };
-const base = { seo: true, paid: false, social: false, searchConsole: true, reports: { weekly: true, monthly: true, recipients: true }, autopilot: { ...off }, paidChecks: false, socialIdeas: false, articles: false, ctr: false };
+const base = { seo: true, social: false, searchConsole: true, reports: { weekly: true, monthly: true, recipients: true }, autopilot: { ...off }, metaAds: null, googleAds: null, socialIdeas: false, articles: false, ctr: false };
 
 test("Monday ideas run fully when no automation covers them", () => assert.deepEqual(mondayIdeaPlan(base), { run: true, ctr: true, refresh: true, articles: true }));
 test("autopilot SEO ideas replace the Monday ideas", () => assert.equal(mondayIdeaPlan({ ...base, autopilot: { ...off, ideas: true } }).run, false));
@@ -17,9 +17,9 @@ test("no ideas without SEO service or Search Console", () => {
 test("flow lists only the services the client gets", () => {
   const makers = weeklyFlow(base, "c1").map((r) => r.maker);
   assert.ok(makers.includes("Autopilot: technical scan + fixes"));
-  assert.ok(!makers.includes("Paid autopilot") && !makers.includes("Weekly social ideas"));
-  const all = weeklyFlow({ ...base, paid: true, social: true }, "c1").map((r) => r.maker);
-  assert.ok(all.includes("Paid autopilot") && all.includes("Weekly social ideas"));
+  assert.ok(!makers.includes("Meta Ads checks") && !makers.includes("Weekly social ideas"));
+  const all = weeklyFlow({ ...base, metaAds: true, googleAds: false, social: true }, "c1").map((r) => r.maker);
+  assert.ok(all.includes("Meta Ads checks") && all.includes("Weekly social ideas"));
 });
 test("switched-on items are marked on and link to where the work lands", () => {
   const r = weeklyFlow({ ...base, autopilot: { ...off, links: true } }, "c1").find((x) => x.maker === "Autopilot: internal links");
@@ -37,7 +37,7 @@ test("reports say plainly when they can't be sent", () => {
   assert.equal(off2.on, false);
 });
 test("every row belongs to a time group", () => {
-  const rows = weeklyFlow({ ...base, paid: true, social: true }, "c1");
+  const rows = weeklyFlow({ ...base, metaAds: true, googleAds: false, social: true }, "c1");
   assert.ok(rows.every((r) => ["monday", "autopilot", "custom", "monthly"].includes(r.group)));
   assert.equal(rows.find((r) => r.maker === "Monthly report").group, "monthly");
 });

@@ -5,11 +5,11 @@ import type { ToolId } from "./tool-schedule-rules";
 export type WeeklySwitches = {
   /** When each agency-wide tool runs, and the ones switched off for everyone (Settings → Tools & schedules). */
   when?: Partial<Record<ToolId, string>>; stopped?: ToolId[];
-  seo: boolean; paid: boolean; social: boolean; // services the agency provides to this client
+  seo: boolean; social: boolean; // services the agency provides to this client
   searchConsole: boolean;
   reports: { weekly: boolean; monthly: boolean; recipients: boolean };
   autopilot: { technical: boolean; refresh: boolean; links: boolean; products: boolean; ideas: boolean; gmb: boolean };
-  paidChecks: boolean; socialIdeas: boolean; articles: boolean; ctr: boolean;
+  /** Ad checks per platform; null = not a service for this client. */ metaAds: boolean | null; googleAds: boolean | null; socialIdeas: boolean; articles: boolean; ctr: boolean;
 };
 
 /**
@@ -37,7 +37,7 @@ export function weeklyFlow(s: WeeklySwitches, clientId: string): FlowRow[] {
   // Switched off for the whole agency: say so, and send people to the switch that matters.
   const tool = (id: ToolId, on: boolean, changeHref: string) => s.stopped?.includes(id)
     ? { on: false, when: "Off for all clients", changeHref: `/settings/tools#${id}` }
-    : { on, when: s.when?.[id] ?? (id === "monthly_reports" ? "1st of the month, 09:00" : id.endsWith("autopilot") || id === "social_ideas" ? "Monday from 09:00" : "Monday 09:00"), changeHref };
+    : { on, when: s.when?.[id] ?? (id === "monthly_reports" ? "1st of the month, 09:00" : id === "seo_autopilot" || id === "meta_ads" || id === "google_ads" || id === "social_ideas" ? "Monday from 09:00" : "Monday 09:00"), changeHref };
   const rows: (FlowRow | false)[] = [
     { group: "monday", maker: "Weekly report", ...tool("weekly_reports", s.reports.weekly, `/clients/${clientId}/edit#reporting`), makes: reportMakes("Last week's report"), warn: s.reports.weekly && !s.stopped?.includes("weekly_reports") ? reportWarn(s) : undefined, where: "Reports", href: `/reports${q}`, change: "Report schedule" },
     { group: "monthly", maker: "Monthly report", ...tool("monthly_reports", s.reports.monthly, `/clients/${clientId}/edit#reporting`), makes: reportMakes("Last month's report"), warn: s.reports.monthly && !s.stopped?.includes("monthly_reports") ? reportWarn(s) : undefined, where: "Reports", href: `/reports${q}`, change: "Report schedule" },
@@ -50,7 +50,8 @@ export function weeklyFlow(s: WeeklySwitches, clientId: string): FlowRow[] {
     s.seo && { group: "autopilot", maker: "Autopilot: Google Business post", ...tool("seo_autopilot", s.autopilot.gmb, ap), makes: "One post draft to copy into Google", where: "Google Business", href: `/local${q}`, change: "Autopilot" },
     s.seo && { group: "custom", maker: "CTR automation", when: "Days you pick", on: s.ctr, makes: "New titles and descriptions for pages seen but not clicked", where: "Approvals", href: `/inbox?tab=website${q.replace("?", "&")}`, change: "Titles & descriptions", changeHref: `/seo/ctr-rewriter${q}` },
     s.seo && { group: "custom", maker: "Article automation", when: "Days you pick", on: s.articles, makes: "One article per run, sent to the website as a draft", where: "New articles", href: `/seo/content${q}`, change: "New articles", changeHref: `/seo/content${q}` },
-    s.paid && { group: "autopilot", maker: "Paid autopilot", ...tool("paid_autopilot", s.paidChecks, `/ads/opportunities${q}#paid-autopilot`), makes: "Budget pacing, tired ads, search terms", where: "Ad changes", href: `/ads/changes${q}`, change: "Paid ideas" },
+    s.metaAds !== null && { group: "autopilot", maker: "Meta Ads checks", ...tool("meta_ads", s.metaAds, `/ads/opportunities${q}#paid-autopilot`), makes: "Week-on-week changes, tired ads, budget pacing", where: "Ad changes", href: `/ads/changes${q}`, change: "Paid ideas" },
+    s.googleAds !== null && { group: "autopilot", maker: "Google Ads checks", ...tool("google_ads", s.googleAds, `/ads/opportunities${q}#paid-autopilot`), makes: "Week-on-week changes, search terms", where: "Ad changes", href: `/ads/changes${q}`, change: "Paid ideas" },
     s.social && { group: "autopilot", maker: "Weekly social ideas", ...tool("social_ideas", s.socialIdeas, `/social/opportunities${q}`), makes: "This week's post ideas", where: "Social ideas", href: `/social/opportunities${q}`, change: "Social ideas" },
   ];
   return rows.filter((r): r is FlowRow => !!r);

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { TOOLS, changedSchedule, cleanSchedule, cycleOf, dueSince, nextRun, parseSchedules, runDue, runsPerMonth, scheduleText } from "../lib/tool-schedule-rules.ts";
+import { platformOn, sharedRunner, withPlatform } from "../lib/paid-platforms.ts";
+import { TOOLS, TOOL_GROUPS, changedSchedule, cleanSchedule, cycleOf, dueSince, nextRun, parseSchedules, runDue, runsPerMonth, scheduleText } from "../lib/tool-schedule-rules.ts";
 
 // 2026-12-28 is a Monday.
 const s = (id, v, since = null) => ({ ...cleanSchedule(id, v), since });
@@ -27,12 +28,12 @@ test("a chosen day runs that day, and a late week still gets two more days", () 
   assert.equal(runDue("seo_autopilot", p, "2027-01-06", 12), null);
 });
 test("changing the day never catches up a day that already passed", () => {
-  const before = parseSchedules(null).paid_autopilot;
-  const p = changedSchedule("paid_autopilot", before, { on: true, every: "week", days: [3] }, "2026-12-31");
+  const before = parseSchedules(null).google_ads;
+  const p = changedSchedule("google_ads", before, { on: true, every: "week", days: [3] }, "2026-12-31");
   assert.equal(p.since, "2026-12-31");
-  assert.equal(runDue("paid_autopilot", p, "2026-12-31", 12), null);
-  assert.equal(runDue("paid_autopilot", p, "2027-01-06", 9), "2027-01-06");
-  assert.equal(changedSchedule("paid_autopilot", p, { on: true, every: "week", days: [3] }, "2027-01-02").since, "2026-12-31", "saving without a change keeps the date");
+  assert.equal(runDue("google_ads", p, "2026-12-31", 12), null);
+  assert.equal(runDue("google_ads", p, "2027-01-06", 9), "2027-01-06");
+  assert.equal(changedSchedule("google_ads", p, { on: true, every: "week", days: [3] }, "2027-01-02").since, "2026-12-31", "saving without a change keeps the date");
 });
 test("every 2 weeks counts from the first chosen day", () => {
   const p = s("social_ideas", { every: "2weeks", days: [5] }, "2026-12-30");
@@ -68,4 +69,20 @@ test("a tool only takes what it supports", () => {
   assert.equal(cleanSchedule("weekly_reports", { every: "day" }).every, "week");
   assert.deepEqual(cleanSchedule("seo_autopilot", { every: "week", days: [2, 4] }).days, [2]);
   assert.deepEqual(cleanSchedule("seo_autopilot", { every: "week", days: [] }).days, [1]);
+});
+test("tools are grouped by service, with Local SEO inside SEO", () => {
+  assert.deepEqual(TOOL_GROUPS.map((g) => g.label), ["SEO", "Meta Ads", "Google Ads", "Website", "Social", "Content", "Reports & emails"]);
+  assert.ok(TOOLS.every((t) => TOOL_GROUPS.some((g) => g.id === t.group)));
+  assert.equal(TOOLS.find((t) => t.id === "map_ranking").sub, "Local SEO");
+});
+test("Meta and Google checks switch separately for a client", () => {
+  const both = ["meta", "google_ads"], off = { on: false, meta: true, google: true };
+  const google = withPlatform(off, "google_ads", true, both);
+  assert.deepEqual(google, { on: true, meta: false, google: true }, "turning Google on never turns Meta on");
+  assert.deepEqual(withPlatform(google, "google_ads", false, both), off);
+  assert.equal(withPlatform({ on: true, meta: true, google: true }, "meta", false, ["meta"]).on, false, "nothing left to run");
+  assert.equal(platformOn(withPlatform({ on: true, meta: true, google: true }, "meta", false, both), "google_ads"), true);
+});
+test("budget pacing and AI ideas run once, with the first platform that is running", () => {
+  assert.equal(sharedRunner(["google_ads", "meta"]), "meta"); assert.equal(sharedRunner(["google_ads"]), "google_ads"); assert.equal(sharedRunner([]), null);
 });

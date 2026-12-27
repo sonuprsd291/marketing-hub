@@ -67,7 +67,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   if(tab==="tools")redirect("/settings/tools");
   const selected=SETTINGS_TABS.find(t=>t.id===tab)!;
   if(tab==="rules"){
-    const list=await db.select({id:clients.id,name:clients.name,currency:clients.currency,businessType:clients.businessType,reporting:clients.reporting,active:clients.active,thresholds:clients.thresholds}).from(clients).orderBy(clients.name);
+    const list=await db.select({id:clients.id,name:clients.name,currency:clients.currency,businessType:clients.businessType,reporting:clients.reporting,services:clients.services,active:clients.active,thresholds:clients.thresholds}).from(clients).orderBy(clients.name);
     return <><PageHeader title={selected.label} description={selected.description}/><AutomationParts current="rules"/>{(()=>{const rows=list.map(c=>({...c,ecommerce:isEcommerce(c),alertsEnabled:reportingFor(c).sections.includes("alerts")}));return <OpportunityRules clients={rows} summary={<AutomationSummary clients={rows}/>}/>;})()}</>;
   }
   if(tab==="account")return <><PageHeader title={selected.label} description={selected.description}/><Flash sp={sp}/><AccountSettings user={user}/></>;
