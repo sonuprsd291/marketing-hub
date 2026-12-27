@@ -5,9 +5,9 @@
  */
 export const LOGIN = "test@agency.example", PASSWORD = "right-password-123";
 const auth = `Basic ${Buffer.from(`${LOGIN}:${PASSWORD}`).toString("base64")}`;
-const state = globalThis.__kwMock ??= { calls: [], pending: new Map(), nextId: 1, ranks: { carton: { position: 4, url: "https://www.example.com/carton" } }, adsDenied: new Set(["9999999999"]) };
+const state = globalThis.__kwMock ??= { calls: [], pending: new Map(), maps: new Map(), mapPlaces: [], mapAnswer: () => null, nextId: 1, ranks: { carton: { position: 4, url: "https://www.example.com/carton" } }, adsDenied: new Set(["9999999999"]) };
 export const mock = state;
-export const reset = () => { state.calls.length = 0; state.pending.clear(); };
+export const reset = () => { state.calls.length = 0; state.pending.clear(); state.maps.clear(); };
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const ok = (tasks, cost = 0) => json({ version: "0.1", status_code: 20000, status_message: "Ok.", cost, tasks_count: tasks.length, tasks });
@@ -38,6 +38,23 @@ async function dataforseo(url, init) {
     const result = t.keywords.filter((k) => !k.includes("nodata")).map((k) => ({ keyword: k, location_code: t.location_code, language_code: t.language_code, search_volume: k.length * 10, competition: "LOW", competition_index: 12, low_top_of_page_bid: 0.11, high_top_of_page_bid: 0.876,
       monthly_searches: [{ year: 2026, month: 11, search_volume: 70 }, { year: 2026, month: 10, search_volume: 60 }] }));
     return ok([{ id: "v", status_code: 20000, status_message: "Ok.", cost: 0.075, result }], 0.075);
+  }
+  // Google Maps: queued spots, the ready list, one spot's answer and the immediate lookup that finds a branch.
+  if (path === "/serp/google/maps/task_post") {
+    const body = JSON.parse(init.body);
+    if (body.some((t) => t.keyword.includes("refused"))) return ok(body.map((t) => ({ id: "x", status_code: 40501, status_message: "Invalid Field: 'keyword'.", cost: 0, data: t })));
+    const tasks = body.map((t) => { const id = `map-${state.nextId++}`; state.maps.set(id, t); return { id, status_code: 20100, status_message: "Task Created.", cost: 0.0006, data: t }; });
+    return ok(tasks, tasks.length * 0.0006);
+  }
+  if (path === "/serp/google/maps/tasks_ready") return ok([{ id: "r", status_code: 20000, result: [...state.maps].map(([id, t]) => ({ id, tag: t.tag })).concat([{ id: "foreign-2", tag: "other-tool" }]) }]);
+  if (path === "/serp/google/maps/live/advanced") return ok([{ id: "l", status_code: 20000, cost: 0.002, result: [{ items: state.mapPlaces }] }], 0.002);
+  const g = /^\/serp\/google\/maps\/task_get\/advanced\/(.+)$/.exec(path);
+  if (g) {
+    const t = state.maps.get(g[1]);
+    state.maps.delete(g[1]);
+    if (!t) return ok([{ id: g[1], status_code: 40403, status_message: "Results Expired.", result: null }]);
+    const items = state.mapAnswer(t);
+    return ok([{ id: g[1], ...(items ? { status_code: 20000, result: [{ items }] } : { status_code: 40102, status_message: "No Search Results.", result: null }), data: { tag: t.tag } }]);
   }
   const m = /^\/serp\/google\/organic\/task_get\/regular\/(.+)$/.exec(path);
   if (m) {

@@ -11,7 +11,7 @@ import { today } from "./dates";
 import { LANGUAGES, parseVolumes, parseDfsVolumes, dfsKeywordOk, plannerRefused, VOLUME_PRICE_PER_REQUEST_USD, staleKeywords, volumeGaps, mergeVolumes, checksAllowed, dueLiveChecks, serpTag, parseSerpTag, sitePosition, serpFeatures, LOCATIONS, dataforseoReady as dfsConfigured, monthKey, type KeywordDataConfig, type Volume } from "./keyword-data-math";
 
 const DFS = "dataforseo";
-const login = (c: KeywordDataConfig): DfsLogin => ({ login: c.dataforseoLogin, password: c.dataforseoPassword });
+export const login = (c: KeywordDataConfig): DfsLogin => ({ login: c.dataforseoLogin, password: c.dataforseoPassword });
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 200);
 
 // ─── Search volume (Google Ads Keyword Planner, free) ───
