@@ -6,7 +6,7 @@
 export const GRID = 7;
 export const POINTS = GRID * GRID;
 /** Searches tracked per branch, and days between automatic checks. */
-export const MAX_MAP_KEYWORDS = 10, MAP_EVERY_DAYS = 7;
+export const MAX_MAP_KEYWORDS = 10;
 /** How far the grid reaches from the branch, each way. */
 export const REACH_KM = [2, 5, 10, 20] as const;
 /** Places read at each spot; below this the branch counts as not found. DataForSEO bills per 100, so this doesn't change the cost. */
@@ -15,7 +15,7 @@ export const MAP_DEPTH = 20;
 export const MAP_PRICE_USD = 0.0006, MAP_LIVE_PRICE_USD = 0.002;
 export const keywordCost = (keywords: number) => Math.round(keywords * POINTS * MAP_PRICE_USD * 10_000) / 10_000;
 /** Weekly checks come to about 4.35 a month. */
-export const monthlyMapCost = (keywords: number) => keywordCost(keywords) * 4.35;
+export const monthlyMapCost = (keywords: number, runs = 4.35) => keywordCost(keywords) * runs;
 /** Whole searches that still fit under the limit. */
 export const mapChecksAllowed = (spentUsd: number, capUsd: number, wanted: number) => (capUsd <= 0 ? 0 : Math.max(0, Math.min(wanted, Math.floor((capUsd - spentUsd) / keywordCost(1) + 1e-9))));
 

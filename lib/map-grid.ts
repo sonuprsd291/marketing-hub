@@ -3,13 +3,15 @@ import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { db, mapBranches, mapScans, mapSpots, type Client } from "./db";
 import { getLink } from "./client-integrations";
 import { today } from "./dates";
+import { getSchedule } from "./tool-schedules";
+import { dueSince, runsPerMonth, scheduleText } from "./tool-schedule-rules";
 import { locationId, placeLabels, placesOf, type GbpPlace } from "./gbp-locations-rules";
 import { gbpCheckReport } from "./gbp-check";
 import { dataforseoMapsLive, dataforseoMapsReady, dataforseoMapsResult, dataforseoPostMaps } from "./integrations/dataforseo";
 import { addSpend, clientSpendKey, login, spentThisMonth } from "./keyword-data";
 import { getKeywordDataConfig } from "./keyword-data-config";
 import { dataforseoReady, type KeywordDataConfig } from "./keyword-data-math";
-import { MAP_EVERY_DAYS, MAP_LIVE_PRICE_USD, MAX_MAP_KEYWORDS, POINTS, REACH_KM, findPlace, gapsOf, gridPoints, keywordCost, mapChecksAllowed, mapTag, parseMapTag, pickScan, readSpot, rivalsOf, scanSummary, suggestMapKeywords, type LatLng } from "./map-grid-rules";
+import { MAP_LIVE_PRICE_USD, MAX_MAP_KEYWORDS, POINTS, REACH_KM, findPlace, gapsOf, gridPoints, keywordCost, mapChecksAllowed, mapTag, parseMapTag, pickScan, readSpot, rivalsOf, scanSummary, suggestMapKeywords, type LatLng } from "./map-grid-rules";
 
 /** Google Maps ranking grid per branch (DataForSEO, paid, inside the same monthly limits as live positions). Read-only: nothing changes on Google. */
 
@@ -105,16 +107,17 @@ export async function collectMapResults(max = 500): Promise<{ saved: number; err
   return { saved, errors };
 }
 
-/** Daily, per client: starts the weekly check of each branch that has it on and is due. */
+/** Daily, per client: starts the automatic check of each branch that has it on and is due (Settings → Tools & schedules). */
 export async function mapGridWeekly(c: Client): Promise<string[]> {
   await db.delete(mapScans).where(and(eq(mapScans.clientId, c.id), lt(mapScans.date, new Date(Date.now() - KEEP_DAYS * 86400000).toISOString().slice(0, 10))));
   const rows = await db.select().from(mapBranches).where(and(eq(mapBranches.clientId, c.id), eq(mapBranches.weekly, true)));
   if (!rows.length || !dataforseoReady(await getKeywordDataConfig())) return [];
-  const linked = placesOf((await getLink(c.id, "gbp"))?.config).map((p) => locationId(p.location)), errors: string[] = [];
+  const linked = placesOf((await getLink(c.id, "gbp"))?.config).map((p) => locationId(p.location)), errors: string[] = [], plan = await getSchedule("map_ranking");
+  if (!plan.on) return [];
   const last = await db.select({ location: mapScans.location, date: sql<string>`max(${mapScans.date})::text` }).from(mapScans).where(eq(mapScans.clientId, c.id)).groupBy(mapScans.location);
   for (const b of rows) {
     const date = last.find((l) => l.location === b.location)?.date;
-    if (!b.keywords.length || !linked.includes(b.location) || (date && Date.parse(today()) - Date.parse(date) < MAP_EVERY_DAYS * 86400000)) continue;
+    if (!b.keywords.length || !linked.includes(b.location) || !dueSince("map_ranking", plan, date, today())) continue;
     await postMapChecks(c, b.location).catch((e) => errors.push(why(e)));
   }
   return errors;
@@ -125,7 +128,7 @@ export async function mapReport(c: Client, ask: { location?: string; keyword?: s
   const places = placesOf((await getLink(c.id, "gbp"))?.config);
   if (!places.length) return null;
   const labels = placeLabels(places), place = places.find((p) => locationId(p.location) === ask.location) ?? places[0], location = locationId(place.location);
-  const [[setup], cfg, checks] = await Promise.all([db.select().from(mapBranches).where(at(c.id, location)), getKeywordDataConfig(), gbpCheckReport(c)]);
+  const [plan, [setup], cfg, checks] = await Promise.all([getSchedule("map_ranking"), db.select().from(mapBranches).where(at(c.id, location)), getKeywordDataConfig(), gbpCheckReport(c)]);
   const check = checks.find((x) => x.location === place.location), keywords = setup?.keywords ?? [];
   const keyword = keywords.find((k) => k === ask.keyword) ?? keywords[0] ?? null;
   const scans = keyword ? await db.select({ id: mapScans.id, date: mapScans.date, expected: mapScans.expected, createdAt: mapScans.createdAt, lat: mapScans.lat, lng: mapScans.lng, reachKm: mapScans.reachKm, got: sql<number>`(select count(*) from ${mapSpots} where ${mapSpots.scanId} = ${mapScans.id})::int` })
@@ -137,7 +140,7 @@ export async function mapReport(c: Client, ask: { location?: string; keyword?: s
   const rivals = rivalsOf(spots, places.flatMap((p) => (p.placeId ? [p.placeId] : [])));
   return {
     places: places.map((p) => ({ id: locationId(p.location), label: labels.get(p.location)! })), location, label: labels.get(place.location)!,
-    connected: dataforseoReady(cfg), keywords, keyword, reachKm: setup?.reachKm ?? 5, weekly: setup?.weekly ?? false, located: setup?.lat != null,
+    connected: dataforseoReady(cfg), keywords, keyword, reachKm: setup?.reachKm ?? 5, weekly: setup?.weekly ?? false, schedule: scheduleText("map_ranking", plan), runs: runsPerMonth(plan), located: setup?.lat != null,
     suggestions: suggestMapKeywords((check?.keywords?.rows ?? []).map((r) => r.keyword), keywords, [c.name, place.title]),
     scan: shown && { ...shown, points: gridPoints(shown, shown.reachKm), spots }, dates: scans.filter((s) => s.got > 0).map((s) => s.date), running,
     // Compared only when both checks covered the same area.

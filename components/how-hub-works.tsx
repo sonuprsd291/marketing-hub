@@ -6,7 +6,7 @@ import type { Client } from "@/lib/db";
 
 const STEPS = [
   { icon: Database, when: "Daily · 07:00", title: "Data comes in", body: "Google, Meta, Bing, store, leads and listings sync for every client.", link: "Sync history", href: "/settings/automation?job=daily#runs" },
-  { icon: CalendarClock, when: "Monday · from 09:00", title: "Tasks are made", body: "Reports, ideas and fixes are built from that saved data.", link: "Monday runs", href: "/settings/automation?job=weekly#runs" },
+  { icon: CalendarClock, when: "Weekly · on its day", title: "Tasks are made", body: "Reports, ideas and fixes are built from that saved data.", link: "Weekly runs", href: "/settings/automation?job=weekly#runs" },
   { icon: BadgeCheck, when: "Any time", title: "You approve", body: "Nothing changes on a site or ad account without approval.", link: "Open Inbox", href: "/inbox" },
   { icon: Rocket, when: "Within 15 min", title: "Live, then measured", body: "Checked on the live page; results tracked for 28 days.", link: "History & results", href: "/seo/changes" },
 ] as const;
@@ -14,10 +14,10 @@ const STEPS = [
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 const GROUPS: { key: FlowGroup; title: string; when: string }[] = [
-  { key: "monday", title: "Reports & ideas", when: "Monday 09:00" },
-  { key: "autopilot", title: "Autopilot tasks", when: "Monday from 09:00, one per 15 min" },
+  { key: "monday", title: "Reports & ideas", when: "" },
+  { key: "autopilot", title: "Autopilot tasks", when: "One per 15 min" },
   { key: "custom", title: "Scheduled automations", when: "Days you pick" },
-  { key: "monthly", title: "Monthly", when: "1st of the month, 09:00" },
+  { key: "monthly", title: "Monthly", when: "" },
 ];
 
 /** The weekly flow as four steps, then one client's week: what runs, when, and where its work lands. */
@@ -94,7 +94,7 @@ function ClientWeek({ list, cur }: { list: { c: Client; rows: FlowRow[] }[]; cur
                       <span className="size-2 shrink-0 rounded-full bg-green-500" aria-hidden />
                       <span className="min-w-0 flex-1">
                         <span className="block text-sm font-medium text-slate-900">{cap(r.maker.replace(/^Autopilot: /, ""))}</span>
-                        <span className="block text-xs text-slate-500">{r.makes}</span>
+                        <span className="block text-xs text-slate-500">{r.when} · {r.makes}</span>
                       </span>
                       <span className="shrink-0 text-xs font-medium text-indigo-600 group-hover:text-indigo-700">{r.where} →</span>
                     </Link>
@@ -116,7 +116,7 @@ function ClientWeek({ list, cur }: { list: { c: Client; rows: FlowRow[] }[]; cur
             {off.map((r) => (
               <li key={r.maker} className="flex items-center justify-between gap-3 py-1.5 text-sm">
                 <span className="text-slate-500">{r.maker}</span>
-                {r.maker === "Monday SEO ideas"
+                {r.maker === "SEO ideas from Search Console" && !r.changeHref.startsWith("/settings")
                   ? <span className="shrink-0 text-xs text-slate-400">{r.makes}</span>
                   : <Link href={r.changeHref} className="shrink-0 text-xs font-medium text-indigo-600 hover:text-indigo-700">Switch on →</Link>}
               </li>

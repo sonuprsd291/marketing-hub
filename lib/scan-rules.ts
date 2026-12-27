@@ -16,10 +16,11 @@ export function scanText(log: ScanLog, now: Date): { scanned: boolean; old: bool
   const old = scanDays(log.site.at, now) > SCAN_DAYS;
   return { scanned: true, old, text: `Scanned ${scanAgo(log.site.at, now)} · ${log.site.pages} page${log.site.pages === 1 ? "" : "s"}${old ? " · old, scan again" : ""}${log.failed ? `. The last try failed: ${log.failed}` : ""}` };
 }
-/** Weekly scan: due when never scanned or a week old, and not tried in the last day (a site that is down must not be scanned every 15 minutes). */
-export function scanDue(log: ScanLog, now: Date): boolean {
+/** Automatic scan: due when never scanned or a week old (or when `due` says so for the last scan), and not tried in the last day (a site that is down must not be scanned every 15 minutes). */
+export function scanDue(log: ScanLog, now: Date, due?: (lastScan: string | null) => boolean): boolean {
   if (log.tried && now.getTime() - Date.parse(log.tried) < 864e5) return false;
+  if (due) return due(log.site?.at ?? null);
   return !log.site || now.getTime() - Date.parse(log.site.at) >= SCAN_DAYS * 864e5;
 }
 /** Never scanned first, then the oldest. */
-export const scanOrder = <T extends { log: ScanLog }>(list: T[], now: Date) => list.filter((x) => scanDue(x.log, now)).sort((a, b) => (a.log.site ? Date.parse(a.log.site.at) : 0) - (b.log.site ? Date.parse(b.log.site.at) : 0));
+export const scanOrder = <T extends { log: ScanLog }>(list: T[], now: Date, due?: (lastScan: string | null) => boolean) => list.filter((x) => scanDue(x.log, now, due)).sort((a, b) => (a.log.site ? Date.parse(a.log.site.at) : 0) - (b.log.site ? Date.parse(b.log.site.at) : 0));
