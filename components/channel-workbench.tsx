@@ -128,7 +128,7 @@ export async function ChannelWorkbench({channel,mode,searchParams}:{channel:Chan
   const wizardNext=w.three&&!(mode==="content-refresh"&&!needsReview&&briefs>0)?{label:w.three[0],href:w.three[2]}:null;
   const tabs=<Tabs active={state} items={(inbox?[["new","To review"],["approved","Approved · to do"],["done","Done"],["dismissed","Dismissed"],["archived","Archived"]]:mode==="tasks"?[["approved","To do"],["done","Completed"]]:[["new","To review"],["dismissed","Dismissed"]]).map(([key,label])=>({key,label,href:`${here}&step=2&state=${key}`}))}/>;
   return <>
-    <PageHeader title={inbox?(channel==="seo"?SEO_PAGE.opportunities:channel==="paid"?"Ad ideas":"Social ideas"):TITLES[mode]} description={inbox?"One place for every idea: review the evidence, approve it, work on it, then see the result.":DESCRIPTIONS[mode]} actions={(mode==="opportunities"||mode==="tasks")?<Link href="/settings?tab=rules" className="btn">What does AI check? <OutArrow /></Link>:undefined}/>
+    <PageHeader title={inbox?(channel==="seo"?SEO_PAGE.opportunities:channel==="paid"?"Ad ideas":"Social ideas"):TITLES[mode]} description={inbox?"One place for every idea: review the evidence, approve it, work on it, then see the result.":`${client?`${client.name} · `:""}${DESCRIPTIONS[mode]}`} actions={(mode==="opportunities"||mode==="tasks")?<Link href="/settings?tab=rules" className="btn">What does AI check? <OutArrow /></Link>:undefined}/>
     {mode==="opportunities"||mode==="tasks"||mode==="content-refresh"?<DateToolbar defaultDays={30} description="AI analysis period · Search Console data is final, about 3 days behind · saved queue is not limited by date" compare={false}/>:null}
     <Flash sp={sp}/>
     {mode==="ad-copy"&&client&&<AdStepCheck client={client} step="write"/>}
@@ -168,7 +168,7 @@ export async function ChannelWorkbench({channel,mode,searchParams}:{channel:Chan
         </div></details>
         <div><SubmitButton className="btn-primary" pendingText="Writing ads… (about 30 seconds)">Write ads</SubmitButton><p className="mt-2 text-xs text-slate-500">Uses the client profile and recent ad results. Only facts from the profile are used. Nothing is published or changed in the ad accounts.</p></div>
       </form>}</Card>;})()}
-    {mode==="gmb"&&client&&part==="overview"&&<><DateToolbar defaultDays={30} description="Google publishes these 2–3 days late"/><GbpNumbers client={client} range={current} prev={previous} here={here} reviewsHref={partHref("reviews")}/><GbpCheck client={client} profileHref={partHref("profile")}/></>}
+    {mode==="gmb"&&client&&part==="overview"&&<><DateToolbar defaultDays={30} description="2–3 days behind"/><GbpNumbers client={client} range={current} prev={previous} here={here} reviewsHref={partHref("reviews")}/><GbpCheck client={client} profileHref={partHref("profile")}/></>}
     {mode==="gmb"&&client&&part==="profile"&&<GbpProfile client={client} location={one(sp.loc)} open={one(sp.edit)}/>}
     {mode==="gmb"&&client&&part==="pages"&&<LocalPages client={client}/>}
     {mode==="gmb"&&client&&part==="map"&&<MapRanking client={client} location={one(sp.loc)} keyword={one(sp.q)} date={one(sp.on)}/>}

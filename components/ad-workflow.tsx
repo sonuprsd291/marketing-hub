@@ -10,7 +10,7 @@ import { tickAdItem } from "@/app/(app)/ads/workflow-actions/actions";
 import { ChooseClient } from "./choose-client";
 import { SubmitButton } from "./client-widgets";
 import { Can } from "./permissions";
-import { Badge, Card, Empty, Flash, PageHeader, Table } from "./ui";
+import { Badge, Card, Empty, Flash, NextStepCard, PageHeader, Table } from "./ui";
 
 /** Read once per page, however many parts of it need the steps. */
 const workflowOf = cache(async (c: Client) => (await adWorkflowFor([c])).get(c.id)!);
@@ -47,14 +47,9 @@ export async function AdNextCard({ client }: { client: Client }) {
   const [next] = adNext((await workflowOf(client)).states, 1);
   if (!next) return <section className="mb-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-900">Nothing to do on {client.name}&apos;s ads right now. The weekly checks start again on Monday.</section>;
   const { step, item } = next;
-  return <section className="mb-5 flex flex-wrap items-center gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-5" aria-labelledby="ads-next">
-    <div className="min-w-0 flex-1">
-      <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">{item.status === "problem" ? "Fix this first" : "Do this next"} · {step.n}. {step.title}</p>
-      <h2 id="ads-next" className="text-lg font-semibold text-slate-900">{item.act}</h2>
-      <p className="text-sm text-slate-600">{item.detail && `${item.detail}. `}<span className="text-slate-500">{item.how}</span></p>
-    </div>
-    <Link href={adHref(item.href, client.id)} className="btn-primary">{item.go} →</Link>
-  </section>;
+  return <NextStepCard label={`${item.status === "problem" ? "Fix this first" : "Do this next"} · ${step.title}`} title={item.act} action={<Link href={adHref(item.href, client.id)} className="btn-primary">{item.go} →</Link>}>
+    {item.detail && `${item.detail}. `}<span className="text-slate-500">{item.how}</span>
+  </NextStepCard>;
 }
 
 /** Where the four phases stand and the jobs after the first one, on the Ads overview. */
@@ -63,7 +58,7 @@ export async function AdStanding({ client }: { client: Client }) {
   return <div className="seo-pair mb-6">
     <section className="seo-top" aria-labelledby="ads-work"><div className="seo-top-head"><h2 id="ads-work">Where the work stands</h2></div>
       <ul className="seo-phases">{adPhaseStates(states).filter((p) => p.steps.length).map((p) => <li key={p.phase.key}>
-        <div><strong>{p.phase.n}. {p.phase.title}</strong><Badge tone={p.problems ? "red" : !p.total ? "gray" : p.done === p.total ? "green" : p.done ? "amber" : "gray"}>{p.problems ? `${p.problems} to fix` : !p.total ? "Starts when ads run" : p.done === p.total ? "Done" : p.done ? `${p.done} of ${p.total}` : "Not started"}</Badge></div>
+        <div><strong>{p.phase.title}</strong><Badge tone={p.problems ? "red" : !p.total ? "gray" : p.done === p.total ? "green" : p.done ? "amber" : "gray"}>{p.problems ? `${p.problems} to fix` : !p.total ? "Starts when ads run" : p.done === p.total ? "Done" : p.done ? `${p.done} of ${p.total}` : "Not started"}</Badge></div>
         <span className="seo-phase-bar" aria-hidden="true"><i style={{ width: `${p.total ? Math.round((p.done / p.total) * 100) : 0}%` }} /></span>
         <p>{p.open ? `Still open: ${p.open.act}` : p.total ? "Everything is done." : p.phase.what}</p>
       </li>)}</ul>
@@ -71,7 +66,7 @@ export async function AdStanding({ client }: { client: Client }) {
     <section className="seo-top" aria-labelledby="ads-jobs"><div className="seo-top-head"><h2 id="ads-jobs">After that</h2></div>
       {!jobs.length ? <p className="text-sm text-slate-500">Nothing else to do right now.</p> : <ol>{jobs.map(({ step, item }, n) => <li key={item.id}><Link href={adHref(item.href, client.id)} className={`seo-top-row${item.status === "problem" ? " is-high" : ""}`}>
         <span className="queue-rank" aria-hidden="true">{n + 2}</span>
-        <span className="min-w-0 flex-1"><span className="seo-top-title">{item.act}</span><span className="seo-top-meta">{step.n}. {step.title}{item.detail && ` · ${item.detail}`}</span></span>
+        <span className="min-w-0 flex-1"><span className="seo-top-title">{item.act}</span><span className="seo-top-meta">{step.title}{item.detail && ` · ${item.detail}`}</span></span>
       </Link></li>)}</ol>}
     </section>
   </div>;
@@ -82,7 +77,7 @@ export async function AdsByClient() {
   const list = (await activeClients()).filter((c) => offersAds(c)), all = await adWorkflowFor(list);
   if (!list.length) return null;
   const rows = list.map((c) => { const { states } = all.get(c.id)!; return { c, phases: adPhaseStates(states), next: adNext(states, 1)[0], problems: states.reduce((n, s) => n + s.problems, 0) }; }).sort((a, b) => b.problems - a.problems || a.c.name.localeCompare(b.c.name));
-  return <Card padded={false} title="Do this next, by client" className="mt-6"><Table head={["Client", "Do this next", ...rows[0].phases.map((p) => `${p.phase.n} ${p.phase.title}`)]}>{rows.map(({ c, phases, next }) => <tr key={c.id}>
+  return <Card padded={false} title="Do this next, by client" className="mt-6"><Table head={["Client", "Do this next", ...rows[0].phases.map((p) => p.phase.title)]}>{rows.map(({ c, phases, next }) => <tr key={c.id}>
     <td><Link href={`/ads?client=${c.id}`} className="font-medium hover:text-indigo-600">{c.name}</Link></td>
     <td>{next ? <><p className="font-medium">{next.item.act}</p><p className="text-xs text-slate-500">{next.item.detail}</p></> : <span className="text-slate-500">Nothing right now</span>}</td>
     {phases.map((p) => <td key={p.phase.key} className="tabular-nums">{p.problems ? <span className="font-medium text-red-700">{p.problems} to fix</span> : p.total ? `${p.done}/${p.total}` : "–"}</td>)}

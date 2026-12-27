@@ -37,7 +37,7 @@ export async function GbpNumbers({ client: c, range, prev, here, reviewsHref }: 
       <Stat label="Website clicks" value={num(s.cur.websiteClicks)} cur={s.cur.websiteClicks} prev={before("websiteClicks")} />
       <Stat label="Directions" value={num(s.cur.directions)} cur={s.cur.directions} prev={before("directions")} />
       <Stat label="Profile views" value={num(s.cur.views)} cur={s.cur.views} prev={s.old.views} hint={`${num(s.cur.searchViews)} Search · ${num(s.cur.mapsViews)} Maps`} />
-      <Stat label="Rating on Google" value={s.lifetime.n ? `${(s.lifetime.avg ?? 0).toFixed(1)}★` : "—"} hint={`${num(s.lifetime.n)} reviews in all${s.lifetime.fromGoogle ? "" : " (synced)"} · ${num(s.flow.last90)} in the last 90 days`} />
+      <Stat label="Rating on Google" value={s.lifetime.n ? `${(s.lifetime.avg ?? 0).toFixed(1)}★` : "—"} hint={`${num(s.lifetime.n)} review${s.lifetime.n === 1 ? "" : "s"} in all${s.lifetime.fromGoogle ? "" : " (synced)"} · ${num(s.flow.last90)} in the last 90 days`} />
     </div>
     {waiting > 0 && <p className="mt-4 text-sm"><Link href={reviewsHref} className="link">{waiting === 10 ? "10 or more" : waiting} review{waiting === 1 ? "" : "s"} waiting for a reply</Link></p>}
     {s.branches.length > 0 && <details className="mt-4" open={notLoaded > 0}><summary className="cursor-pointer text-sm font-medium text-blue-700">Compare {s.branches.length} locations</summary>

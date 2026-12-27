@@ -1,28 +1,23 @@
 /**
- * What the SEO overview says: clicks per week, where each phase stands, and what recent changes did. Nothing is shown as
+ * What the SEO overview says: clicks per day, where each phase stands, and what recent changes did. Nothing is shown as
  * a 0 when it is really unknown. Pure (no server imports) so scripts/test-seo-overview.mjs can import it.
  */
 import type { PhaseState } from "./seo-sop-steps";
 
-const back = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) - n * 864e5).toISOString().slice(0, 10);
-const WEEKS = 12, MIN_DAYS = 5, MIN_WEEKS = 3;
-/** Clicks per seven days, ending on the newest day with data. A week with too few days of data is a gap. Null when there is too little to draw. */
-export function weeklyClicks(days: { date: string; clicks: number }[], weeks = WEEKS): { end: string; clicks: number | null }[] | null {
-  const end = days.reduce((a, d) => (d.date > a ? d.date : a), "");
-  if (!end) return null;
-  const out = Array.from({ length: weeks }, (_, i) => {
-    const to = back(end, (weeks - 1 - i) * 7), from = back(to, 6), mine = days.filter((d) => d.date >= from && d.date <= to);
-    return { end: to, clicks: mine.length >= MIN_DAYS ? mine.reduce((n, d) => n + d.clicks, 0) : null };
-  });
-  const first = out.findIndex((w) => w.clicks !== null), known = out.filter((w) => w.clicks !== null).length;
-  return known >= MIN_WEEKS ? out.slice(first) : null;
+/** Clicks for each day of the chosen dates, up to Google's newest day. A day without data is a gap, not a 0. Null under a week of data: too little to draw. */
+export function dailyClicks(days: { date: string; clicks: number }[], range: { start: string; end: string }): { date: string; clicks: number | null }[] | null {
+  const mine = new Map(days.filter((d) => d.date >= range.start && d.date <= range.end).map((d) => [d.date, d.clicks]));
+  if (mine.size < 7) return null;
+  const end = [...mine.keys()].sort().at(-1)!, out: { date: string; clicks: number | null }[] = [];
+  for (let t = Date.parse(range.start); t <= Date.parse(end); t += 864e5) { const date = new Date(t).toISOString().slice(0, 10); out.push({ date, clicks: mine.get(date) ?? null }); }
+  return out;
 }
 
 export type PhaseLine = { key: string; title: string; label: string; tone: "green" | "amber" | "gray"; percent: number | null; text: string };
 /** One line per phase: its state, and the first thing still open. */
 export function phaseLines(phases: PhaseState[]): PhaseLine[] {
   return phases.map((p) => {
-    const open = p.steps.flatMap((s) => s.items).find((i) => !i.done), title = `${p.phase.n}. ${p.phase.title}`;
+    const open = p.steps.flatMap((s) => s.items).find((i) => !i.done), title = p.phase.title;
     const text = p.status === "done" ? "Everything is done." : open ? `Still open: ${open.label}` : p.phase.what;
     if (p.unchecked) return { key: p.phase.key, title, label: "Not checked", tone: "gray", percent: null, text };
     return { key: p.phase.key, title, label: p.status === "done" ? "Done" : p.done ? `${p.done} of ${p.total}` : "Not started", tone: p.status === "done" ? "green" : p.done ? "amber" : "gray", percent: p.total ? Math.round((p.done / p.total) * 100) : 0, text };

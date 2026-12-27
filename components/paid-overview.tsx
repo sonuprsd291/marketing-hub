@@ -23,14 +23,14 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
   const sp = await searchParams;
   const pageTitle=platform==="meta"?"Meta Ads":platform==="google_ads"?"Google Ads":"Ads overview";
   const client = await findClient(await selectedClientId(sp));
-  const { current, previous, days } = selectedRange(sp);
+  const { current, previous } = selectedRange(sp);
   const coverageIds=client?[client.id]:(await activeClients()).map(c=>c.id);
 
   const header = (
     <>
       <PageHeader
         title={pageTitle}
-        description={`${client ? `${client.name} · ` : ""}${platform ? "" : "Meta & Google Ads · "}${prettyRange(current)} vs previous ${days} days`}
+        description={`${client ? `${client.name} · ` : ""}${platform ? `What ${pageTitle} cost and what it brought in.` : "What Meta and Google ads cost, what they brought in and what to do next."}`}
       />
       <Flash sp={sp} />
       {client && !platform && <AdNextCard client={client}/>}

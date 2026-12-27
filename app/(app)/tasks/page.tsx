@@ -8,6 +8,7 @@ import { teamMembers, memberName, taskToday, taskClients, savedTaskTypes, doneIn
 import { OPEN_STATUSES, TASK_SERVICES, dueFilterOf, matchesDue, serviceLabel, isOverdue, isRepeating, monthRange, recurrenceLabel, groupTasks, dueText } from "@/lib/task-rules";
 import { shift } from "@/lib/dates";
 import { PageHeader, Empty, Flash } from "@/components/ui";
+import { PlanMonth } from "@/components/month-cycle-card";
 import { Select } from "@/components/select";
 import { Can } from "@/components/permissions";
 import { AutoFilterForm } from "@/components/task-widgets";
@@ -92,6 +93,8 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
         <TaskQuickAdd action={createTask} back={here} clients={clientList} members={people} clientId={client?.id} service={service} dueDate={due === "today" ? today : undefined} me={user.userId} autoFocus={one(sp.ok) === "Task added."} savedTypes={savedTypes} />
       </section>
     </Can>
+
+    {client && <PlanMonth client={client} back={here} />}
 
     <div className="task-bar">
       <nav className="task-chips" aria-label="Show">

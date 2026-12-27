@@ -96,7 +96,7 @@ export function todayQueue(i: TodayInput): TodayItem[] {
   // Many unplanned clients (start of the month): one line for all of them, not one each.
   const unplanned = (i.unplanned ?? []).filter(inScope);
   if (unplanned.length > 3) out.push({ key: "unplanned:agency", kind: "unplanned", tone: "work", n: unplanned.length, clientId: null, client: only ? null : "All clients", title: `${plural(unplanned.length, "client has", "clients have")} no plan for ${i.month ?? "this month"}`, detail: "Plan each month in one click from the services the client buys.", href: "/dashboard#board-title", action: "Plan the month" });
-  else for (const id of unplanned) push("unplanned", id, 1, `${i.month ?? "This month"} isn't planned yet`, "Plan the month in one click from the services the client buys.", `/clients/${id}`, "Plan the month");
+  else for (const id of unplanned) push("unplanned", id, 1, `${i.month ?? "This month"} isn't planned yet`, "Plan the month in one click from the services the client buys.", `/tasks?client=${id}`, "Plan the month");
   for (const [kind, rows] of Object.entries(i.approvals ?? {}) as [ApprovalKind, ClientCount[]][]) {
     const a = APPROVAL[kind];
     if (a.service && !s[a.service]) continue;

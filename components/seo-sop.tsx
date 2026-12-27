@@ -2,7 +2,7 @@ import { Fragment } from "react";
 import { OutArrow } from "./move-arrow";
 import Link from "@/components/client-link";
 import { ChooseClient } from "@/components/choose-client";
-import { PageHeader, Card, Table, Empty, Badge, Flash, Tabs } from "@/components/ui";
+import { PageHeader, Card, Table, Empty, Badge, Flash, Tabs, NextStepCard } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { Can } from "@/components/permissions";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
@@ -69,24 +69,12 @@ const stepHref = (c: Client, st: SopStep) => `${st.href}${st.href.includes("?") 
 /** The one thing to do next for this client. */
 export function NextCard({ c, states }: { c: Client; states: StepState[] }) {
   // Without Search Console most steps have nothing to read, so connecting comes before step 1.
-  if (!c.gscSiteUrl) return <section className="mb-5 flex flex-wrap items-center gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-5" aria-labelledby="sop-next">
-    <div className="min-w-0 flex-1">
-      <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">Do this first</p>
-      <h2 id="sop-next" className="text-lg font-semibold text-slate-900">Connect {c.websiteType ? "Search Console" : "the website and Search Console"}</h2>
-      <p className="text-sm text-slate-600">Clicks, rankings, indexing and most of the to-do list need {c.websiteType ? "it" : "them"}.</p>
-    </div>
-    <Can permission="manage_clients"><Link href={`/clients/${c.id}/edit#channels`} className="btn-primary">Connect →</Link></Can>
-  </section>;
+  if (!c.gscSiteUrl) return <NextStepCard label="Do this first" title={`Connect ${c.websiteType ? "Search Console" : "the website and Search Console"}`} action={<Can permission="manage_clients"><Link href={`/clients/${c.id}/edit#channels`} className="btn-primary">Connect →</Link></Can>}>Clicks, rankings, indexing and most of the to-do list need {c.websiteType ? "it" : "them"}.</NextStepCard>;
   const next = nextAction(states);
   if (!next) return <section className="mb-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-900">Every step is done for {c.name}. Send the monthly report, then start again with next month&apos;s pages.</section>;
-  return <section className="mb-5 flex flex-wrap items-center gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-5" aria-labelledby="sop-next">
-    <div className="min-w-0 flex-1">
-      <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">Do this next · {next.phase.title}</p>
-      <h2 id="sop-next" className="text-lg font-semibold text-slate-900">{next.label}</h2>
-      {next.item && <p className="text-sm text-slate-600">{next.item.label}. <span className="text-slate-500">{next.item.detail}</span></p>}
-    </div>
-    <Link href={stepHref(c, next.step)} className="btn-primary">Start →</Link>
-  </section>;
+  return <NextStepCard label={`Do this next · ${next.phase.title}`} title={next.label} action={<Link href={stepHref(c, next.step)} className="btn-primary">Start →</Link>}>
+    {next.item && <>{next.item.label}. <span className="text-slate-500">{next.item.detail}</span></>}
+  </NextStepCard>;
 }
 
 /** One step's checklist: ticked by the Hub when it can see the answer, otherwise by a person. */
@@ -101,11 +89,11 @@ export function StepChecklist({ c, state, back, compact = false }: { c: Client; 
   </ul>;
 }
 
-/** A step's page: its number and name, one line on what it produces, and the checklist folded into one row so the work starts high on the screen. */
+/** A step's page: its name, one line on what it produces, and the checklist folded into one row so the work starts high on the screen. */
 function StepHeader({ c, states, k, back, title, actions, extra, note }: { c: Client; states: StepState[]; k: StepKey; back: string; /** For a page that belongs to a step but has its own name. */ title?: string; actions?: React.ReactNode; extra?: React.ReactNode; note?: React.ReactNode }) {
   const st = states.find((s) => s.step.key === k)!, open = st.items.find((i) => !i.done);
   return <>
-    <header className="seo-head"><div className="min-w-0"><h1>{title ?? `${st.step.n}. ${st.step.title}`}</h1><p>{c.name} · {note ?? `${st.step.output}.`}</p></div>{actions && <div className="seo-head-actions">{actions}</div>}</header>
+    <PageHeader title={title ?? st.step.title} description={<>{c.name} · {note ?? `${st.step.output}.`}</>} actions={actions} />
     <details className="seo-check">
       <summary>{st.status === "done" ? "✓ Step done" : st.unchecked ? "Checklist: not checked yet" : `Checklist ${st.done}/${st.total}`}{open && <span> · next: {open.label}</span>}</summary>
       {extra && <p className="mb-3 mt-2 text-sm text-slate-600">{extra}</p>}
@@ -125,12 +113,12 @@ export async function SopBoard({ searchParams }: { searchParams: SP }) {
     <Flash sp={sp} />
     <NextCard c={c} states={states} />
     {phaseStates(states).map((p) => <section key={p.phase.key} className="mb-6">
-      <h2 className="mb-1 text-base font-semibold text-slate-900">{p.phase.n}. {p.phase.title} <span className="text-sm font-normal text-slate-500">· {countText(p)}</span></h2>
+      <h2 className="mb-1 text-base font-semibold text-slate-900">{p.phase.title} <span className="text-sm font-normal text-slate-500">· {countText(p)}</span></h2>
       <p className="mb-3 text-sm text-slate-600">{p.phase.what}</p>
       <div className="grid items-start gap-3 md:grid-cols-2">
         {p.steps.map((s) => <details key={s.step.key} open={s.step.key === cur?.step.key} className="rounded-xl border border-slate-200 bg-white p-4">
           <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
-            <Badge tone={s.status === "done" ? "green" : s.status === "doing" ? "amber" : "gray"}>{s.status === "done" ? "Done" : countText(s)}</Badge>{s.step.n}. {s.step.title}
+            <Badge tone={s.status === "done" ? "green" : s.status === "doing" ? "amber" : "gray"}>{s.status === "done" ? "Done" : countText(s)}</Badge>{s.step.title}
             <Link href={stepHref(c, s.step)} className="ml-auto text-xs font-normal text-blue-700">{s.step.act} →</Link>
           </summary>
           <p className="mb-3 mt-2 text-xs text-slate-500">{s.step.output}</p>

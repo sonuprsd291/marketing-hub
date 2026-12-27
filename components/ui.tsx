@@ -18,7 +18,7 @@ export function PageHeader({
       <div className="min-w-0">
         <div className="page-eyebrow">Marketing workspace</div>
         <h1 className="text-3xl font-semibold tracking-tight text-slate-900 sm:text-[34px]">{title}</h1>
-        {description && <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-500">{description}</p>}
+        {description && <p className="mt-2 max-w-5xl text-sm leading-relaxed text-slate-500">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -103,6 +103,18 @@ export function Stat({
   return href
     ? <Link href={href} className={cn("stat-card block", active && "is-active")} aria-current={active ? "true" : undefined}>{body}</Link>
     : <div className="stat-card">{body}</div>;
+}
+
+/** The one thing to do next, the same on every overview. */
+export function NextStepCard({ label = "Do this next", title, children, action }: { label?: string; title: React.ReactNode; children?: React.ReactNode; action?: React.ReactNode }) {
+  return <section className="mb-5 flex flex-wrap items-center gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-5" aria-labelledby="next-step">
+    <div className="min-w-0 flex-1">
+      <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">{label}</p>
+      <h2 id="next-step" className="text-lg font-semibold text-slate-900">{title}</h2>
+      {children && <p className="text-sm text-slate-600">{children}</p>}
+    </div>
+    {action}
+  </section>;
 }
 
 const tones = {

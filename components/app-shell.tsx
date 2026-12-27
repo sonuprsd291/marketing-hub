@@ -58,7 +58,7 @@ export function AppShell({ children, options, selected, name, email, counts, rol
   }, [open]);
   const channel = channelPage(pathname);
   // Search pages name their group too ("Search / Pages / Internal links"), matching the bar under the header.
-  const seoAt = searchGroupOf(pathname), adsAt = adPlace(pathname), phaseName = seoAt ? searchGroup(seoAt.group).label : adsAt ? `${adsAt.phase.n} ${adsAt.phase.title}` : "";
+  const seoAt = searchGroupOf(pathname), adsAt = adPlace(pathname), phaseName = seoAt ? searchGroup(seoAt.group).label : adsAt ? adsAt.phase.title : "";
   const pageName = breadcrumbName(pathname, channel ? `${channel.channel.label} / ${phaseName && `${phaseName} / `}${channel.label.replace(" (AI)", "")}` : null);
   // A page for a service this client doesn't get from the agency (e.g. an old link): say so instead of hiding it silently.
   const area = pathname.startsWith("/seo") ? "seo" : pathname.startsWith("/ads") ? "paid" : pathname.startsWith("/social") ? "social" : null;

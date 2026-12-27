@@ -1,5 +1,5 @@
 import Link from "@/components/client-link";
-import { Card, Empty, Badge } from "@/components/ui";
+import { PageHeader, Card, Empty, Badge } from "@/components/ui";
 import { ChooseClient } from "@/components/choose-client";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { num } from "@/lib/format";
@@ -21,7 +21,7 @@ const TONE: Record<string, "green" | "red" | "amber" | "gray"> = { keep: "green"
 export async function SeoFind({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams, c = await findClient(await selectedClientId(sp));
   const typed = String(Array.isArray(sp.q) ? sp.q[0] : sp.q ?? "").trim().slice(0, 200);
-  const head = (text: string) => <header className="seo-head"><div className="min-w-0"><h1>{SEO_PAGE.find}</h1><p>{text}</p></div></header>;
+  const head = (text: string) => <PageHeader title={SEO_PAGE.find} description={text} />;
   if (!c) return <>{head("See a keyword, its page, its position and what to do next.")}<ChooseClient path="/seo/find" why="Keywords are kept per client." /></>;
   const form = <form action="/seo/find" role="search" className="mb-4 flex gap-2"><input type="hidden" name="client" value={c.id} /><input name="q" type="search" defaultValue={typed} placeholder="A keyword, or part of a page address" aria-label="Keyword or page" className="input max-w-md" autoFocus={!typed} /><button className="btn-primary btn-sm">Find</button></form>;
   if (!typed) return <>{head(`${c.name} · See a keyword, its page, its position and what to do next.`)}{form}</>;

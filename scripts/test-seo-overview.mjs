@@ -1,15 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { weeklyClicks, phaseLines, indexedText, pageOneText, releaseLine } from "../lib/seo-overview-rules.ts";
+import { dailyClicks, phaseLines, indexedText, pageOneText, releaseLine } from "../lib/seo-overview-rules.ts";
 import { PHASES, SOP_STEPS, phaseStates } from "../lib/seo-sop-steps.ts";
 
 const day = (n) => new Date(Date.UTC(2026, 11, 20 - n)).toISOString().slice(0, 10);
-test("weekly clicks end on the newest day; missing days are a gap, not a drop to zero", () => {
-  const days = Array.from({ length: 28 }, (_, n) => ({ date: day(n), clicks: 2 }));
-  assert.deepEqual(weeklyClicks(days).map((w) => w.clicks), [14, 14, 14, 14]);
-  assert.equal(weeklyClicks(days).at(-1).end, day(0));
-  assert.deepEqual(weeklyClicks(days.filter((d) => d.date > day(7) || d.date < day(12))).map((w) => w.clicks), [14, 14, null, 14]);
-  assert.equal(weeklyClicks(days.slice(0, 14)), null, "two weeks are not a trend"); assert.equal(weeklyClicks([]), null);
+test("clicks per day follow the chosen dates; a missing day is a gap, not a drop to zero", () => {
+  const days = Array.from({ length: 28 }, (_, n) => ({ date: day(n), clicks: 2 })), range = { start: day(9), end: day(-3) };
+  const out = dailyClicks(days.filter((d) => d.date !== day(4)), range);
+  assert.equal(out.length, 10); assert.equal(out.at(-1).date, day(0), "stops at the newest day"); assert.equal(out.find((d) => d.date === day(4)).clicks, null);
+  assert.equal(dailyClicks(days.slice(0, 6), range), null, "six days are not a trend"); assert.equal(dailyClicks([], range), null);
 });
 const states = (done, unchecked = false) => SOP_STEPS.map((step) => { const items = step.checklist.map((i, n) => ({ ...i, manual: false, detail: "", done: done === "all" || n < done })), d = items.filter((i) => i.done).length; return { step, items, done: d, total: items.length, unchecked, status: d === items.length ? "done" : d ? "doing" : "todo" }; });
 test("each phase says where it stands and what is next", () => {

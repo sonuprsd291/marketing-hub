@@ -21,7 +21,6 @@ import { Card, Stat, Badge, statusTone, Table, Empty, Flash } from "@/components
 import { TrendChart } from "@/components/charts";
 import { CampaignTable } from "@/components/campaign-table";
 import { ClientHeader } from "@/components/client-header";
-import { MonthCycleCard } from "@/components/month-cycle-card";
 import { SetupNotice } from "@/components/setup-notice";
 import { LeadResults } from "@/components/lead-results";
 import { AiLessonsCard } from "@/components/ai-lessons-card";
@@ -34,7 +33,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
   const c = await getClientOr404((await params).id);
   const sp = await searchParams;
   const here = `/clients/${c.id}?${rangeQuery(sp)}`;
-  if (isEcommerce(c)) return <><EcommerceDashboard client={c} sp={sp} workspace cycle={<MonthCycleCard client={c} here={here} />} /><div className="mt-6 max-w-2xl"><AiLessonsCard clientId={c.id} /></div></>;
+  if (isEcommerce(c)) return <><EcommerceDashboard client={c} sp={sp} workspace /><div className="mt-6 max-w-2xl"><AiLessonsCard clientId={c.id} /></div></>;
   const { current, previous } = selectedRange(sp);
   const chart = current;
 
@@ -84,7 +83,6 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
       )}
       <ClientHeader client={c} range={current} here={here} />
       <SetupNotice client={c} />
-      <MonthCycleCard client={c} here={here} />
       <DateToolbar/>
       <DataCoverage clientIds={[c.id]} range={current}/>
       <Flash sp={sp} />
