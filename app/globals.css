@@ -2720,3 +2720,36 @@ label.notify-row{cursor:pointer}
 .hub-main input.switch:checked::before{transform:translateX(18px)}
 .hub-main input.switch:focus-visible{outline:none;box-shadow:0 0 0 3px var(--accent-ring)}
 @media(prefers-reduced-motion:reduce){.hub-main input.switch,.hub-main input.switch::before{transition:none}}
+
+/* ═══ Brand look: the agency site's style inside the Hub ═══
+   Solid brand-blue buttons, heavy Jakarta titles and figures, a night sidebar with a blue glow and faint grid,
+   and the logo's yellow spark for one thing only: where you are now. */
+.hub-sidebar{background:
+  radial-gradient(420px 300px at 100% -40px,rgb(23 70 255 / .5),transparent 70%),
+  linear-gradient(rgb(255 255 255 / .025) 1px,transparent 1px) 0 0/28px 28px,
+  linear-gradient(90deg,rgb(255 255 255 / .025) 1px,transparent 1px) 0 0/28px 28px,
+  #080b1c}
+.hub-sidebar .nav-item[aria-current=page]::before,.glide-side::before{background:#ffb800;box-shadow:0 0 12px rgb(255 184 0 / .55)}
+.glide-side,.hub-sidebar .nav-item[aria-current=page],.hub-sidebar .channel-nav .channel-submenu a[aria-current=page]{background:rgb(23 70 255 / .55)}
+.hub-sidebar .sidebar-add,.hub-sidebar .client-switcher .dbs-select-trigger{border-radius:12px}
+.login-bg{background:
+  radial-gradient(760px 520px at 85% -5%,rgb(23 70 255 / .55),transparent 70%),
+  radial-gradient(620px 420px at 0% 105%,rgb(23 70 255 / .28),transparent 70%),
+  linear-gradient(rgb(255 255 255 / .03) 1px,transparent 1px) 0 0/56px 56px,
+  linear-gradient(90deg,rgb(255 255 255 / .03) 1px,transparent 1px) 0 0/56px 56px,
+  #080b1c}
+html:has(.login-bg){background:#080b1c}
+.login-bg h1{font-family:var(--font-heading);font-weight:800;letter-spacing:-.03em}
+
+.page-heading h1,.hub-main h1{font-size:28px!important;font-weight:800;letter-spacing:-.035em;line-height:1.2}
+.hub-main h2{font-weight:700;letter-spacing:-.02em}
+.stat-value,.seo-tiles b:not(.is-words){font-family:var(--font-heading);font-weight:800;letter-spacing:-.04em}
+
+/* Jakarta has a narrow space; widen it where letters are pulled tight */
+.hub-main h1,.hub-main h2,.hub-main h3,.login-bg h1,.btn-primary{word-spacing:.09em}
+.btn,.btn-primary,.btn-danger{border-radius:10px}
+.btn-primary,.btn.btn-primary{background:var(--accent);border-color:var(--accent);font-family:var(--font-heading);font-weight:700;box-shadow:0 1px 2px rgb(23 70 255 / .25)}
+@media (hover:hover){.btn-primary:hover:not(:disabled),.btn.btn-primary:hover:not(:disabled){background:var(--accent-hover);border-color:var(--accent-hover);box-shadow:0 8px 20px -8px rgb(23 70 255 / .7)}}
+.hub-main .empty-icon{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
+.date-toolbar-icon{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
+@media (max-width:639px){.page-heading h1,.hub-main h1{font-size:24px!important}}
