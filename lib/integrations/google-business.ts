@@ -1,5 +1,6 @@
 import "server-only";
 import { gget } from "./google";
+import { MAX_KEYWORDS, type RawKeyword, type factsOf } from "../gbp-check-rules";
 
 /*
  * Google Business Profile, through the agency's Google sign-in (scope business.manage).
@@ -14,6 +15,25 @@ type LocationMeta = { placeId?: string; mapsUri?: string; newReviewUri?: string 
 export async function gbpLocationMeta(locationId: string) {
   const r = await gget<{ metadata?: LocationMeta }>("google-business", `https://mybusinessbusinessinformation.googleapis.com/v1/locations/${encodeURIComponent(locationId)}?readMask=metadata`);
   return { placeId: r.metadata?.placeId ?? null, mapsUri: r.metadata?.mapsUri ?? null, newReviewUri: r.metadata?.newReviewUri ?? null };
+}
+
+const DETAILS = "title,storefrontAddress,phoneNumbers,categories,websiteUri,regularHours,serviceArea,openInfo,metadata,profile,serviceItems";
+/** The profile's public details, for the profile check. */
+export async function gbpLocationDetails(locationId: string) {
+  return gget<Parameters<typeof factsOf>[0]>("google-business", `https://mybusinessbusinessinformation.googleapis.com/v1/locations/${encodeURIComponent(locationId)}?readMask=${DETAILS}`);
+}
+
+/** Searches that showed the profile in one month (YYYY-MM), as Google lists them: the most used first, up to `max`. */
+export async function gbpMonthlyKeywords(locationId: string, month: string, max = MAX_KEYWORDS) {
+  const [y, m] = month.split("-").map(Number), out: RawKeyword[] = [];
+  let page = "";
+  do {
+    const qs = new URLSearchParams({ "monthlyRange.start_month.year": String(y), "monthlyRange.start_month.month": String(m), "monthlyRange.end_month.year": String(y), "monthlyRange.end_month.month": String(m), pageSize: "100", ...(page ? { pageToken: page } : {}) });
+    const r = await gget<{ searchKeywordsCounts?: RawKeyword[]; nextPageToken?: string }>("google-business", `https://businessprofileperformance.googleapis.com/v1/locations/${encodeURIComponent(locationId)}/searchkeywords/impressions/monthly?${qs}`);
+    out.push(...(r.searchKeywordsCounts ?? []));
+    page = r.nextPageToken ?? "";
+  } while (page && out.length < max);
+  return out;
 }
 
 type Address = { addressLines?: string[]; locality?: string; administrativeArea?: string; postalCode?: string };

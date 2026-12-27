@@ -5,6 +5,7 @@ import { getLink, markLinkSync, updateLinkConfig } from "./client-integrations";
 import { linkedReview } from "./gbp-scope";
 import { configOf, lifetimeRating, locationId, placeLabels, placesOf, reviewLocation, type GbpPlace } from "./gbp-locations-rules";
 import { gbpDailyMetrics, gbpLocationMeta, gbpReviews as fetchReviews, gbpReply } from "./integrations/google-business";
+import { syncGbpCheck, tidyGbpChecks } from "./gbp-check";
 import { reviewFlow, reviewLink } from "./review-rules";
 import { getSetting } from "./settings";
 import { aiJson, brandContext } from "./ai";
@@ -51,6 +52,8 @@ async function syncPlace(c: Client, p: GbpPlace, known: Set<string>): Promise<{ 
 /** Syncs every linked location. One branch failing doesn't stop the others; it only counts as a failed sync when none loaded fully. */
 export async function syncGbp(c: Client): Promise<string | null> {
   const places = placesOf((await getLink(c.id, "gbp"))?.config);
+  // The profile check is an extra: it keeps its own errors and never fails the sync.
+  await tidyGbpChecks(c.id, places.map((p) => locationId(p.location))).catch(() => undefined);
   if (!places.length) return null;
   try {
     const known = new Set((await db.select({ name: gbpReviews.name }).from(gbpReviews).where(eq(gbpReviews.clientId, c.id))).map((r) => r.name));
@@ -59,6 +62,7 @@ export async function syncGbp(c: Client): Promise<string | null> {
     for (let i = 0; i < places.length; i += 4) {
       await Promise.all(places.slice(i, i + 4).map(async (p) => {
         const r = await syncPlace(c, p, known).catch((e) => ({ days: 0, reviews: 0, fresh: 0, facts: { error: plain(e) } as Partial<GbpPlace> }));
+        await syncGbpCheck(c.id, p).catch(() => undefined);
         facts.set(p.location, r.facts); days = Math.max(days, r.days); reviews += r.reviews; fresh += r.fresh;
       }));
     }
@@ -97,6 +101,13 @@ export async function gbpReviewFlow(clientId: string, now = new Date()) {
   return reviewFlow(rows.map((r) => r.at), now);
 }
 
+/** Reviews without a reply, lowest rating first, named by branch when there are several. */
+export async function gbpWaiting(clientId: string) {
+  const places = placesOf((await getLink(clientId, "gbp"))?.config), labels = placeLabels(places);
+  const rows = await db.select().from(gbpReviews).where(and(eq(gbpReviews.clientId, clientId), linkedReview, isNull(gbpReviews.reply))).orderBy(gbpReviews.rating, desc(gbpReviews.createdAt)).limit(10);
+  return rows.map((w) => ({ ...w, branch: places.length > 1 ? labels.get(reviewLocation(w.name)) ?? null : null }));
+}
+
 export async function gbpSummary(clientId: string, range: { start: string; end: string }, prev: { start: string; end: string }) {
   const places = placesOf((await getLink(clientId, "gbp"))?.config), labels = placeLabels(places), ids = places.map((p) => locationId(p.location));
   const sums = {
@@ -110,7 +121,7 @@ export async function gbpSummary(clientId: string, range: { start: string; end: 
   const [cur, old, curBy, oldBy, rating, waiting, recent, flow] = await Promise.all([
     totals(range), totals(prev), perPlace(range), perPlace(prev),
     db.select({ avg: sql<number | null>`avg(${gbpReviews.rating})::float`, n: sql<number>`count(*)::int`, low: sql<number>`count(*) filter (where ${gbpReviews.rating} <= 3)::int` }).from(gbpReviews).where(and(eq(gbpReviews.clientId, clientId), linkedReview)).then((x) => x[0]),
-    db.select().from(gbpReviews).where(and(eq(gbpReviews.clientId, clientId), linkedReview, isNull(gbpReviews.reply))).orderBy(gbpReviews.rating, desc(gbpReviews.createdAt)).limit(10),
+    gbpWaiting(clientId),
     db.select().from(gbpReviews).where(and(eq(gbpReviews.clientId, clientId), linkedReview, gte(gbpReviews.createdAt, new Date(`${range.start}T00:00:00Z`)), lte(gbpReviews.createdAt, new Date(`${range.end}T23:59:59Z`)))),
     gbpReviewFlow(clientId),
   ]);
@@ -123,7 +134,7 @@ export async function gbpSummary(clientId: string, range: { start: string; end: 
     const id = locationId(p.location), own = lifetimeRating([p]);
     return { location: p.location, label: labels.get(p.location)!, address: p.address, mapsUri: p.mapsUri ?? null, error: p.error ?? null, rating: own?.avg ?? null, reviews: own?.n ?? 0, cur: curBy.find((x) => x.location === id) ?? none, old: oldBy.find((x) => x.location === id) ?? none };
   }) : [];
-  return { cur, old, branches, rating, lifetime, flow, waiting: waiting.map((w) => ({ ...w, branch: places.length > 1 ? labels.get(reviewLocation(w.name)) ?? null : null })), newReviews: recent.length, newAverage: recent.length ? recent.reduce((s, r) => s + r.rating, 0) / recent.length : null };
+  return { cur, old, branches, rating, lifetime, flow, waiting, newReviews: recent.length, newAverage: recent.length ? recent.reduce((s, r) => s + r.rating, 0) / recent.length : null };
 }
 
 /** AI draft of a reply in the brand's voice. Saved as a draft; nothing is posted. */

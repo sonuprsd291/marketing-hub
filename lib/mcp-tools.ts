@@ -462,6 +462,25 @@ export async function googleBusiness(c: Client, a: { days?: number; start?: stri
   };
 }
 
+/** What to fix on each branch's Google profile, and the searches that showed it. */
+export async function localProfileCheck(c: Client) {
+  const { gbpCheckReport } = await import("./gbp-check");
+  const branches = await gbpCheckReport(c);
+  if (!branches.length) throw new ToolError(`${c.name} has no Google Business Profile linked (Client setup → Leads & listings).`);
+  return {
+    client: c.name,
+    locations: branches.map((b) => ({
+      location: b.label, checkedOn: b.checkedAt?.toISOString().slice(0, 10) ?? null,
+      toFix: b.result?.findings.filter((f) => f.severity === "fix").map((f) => ({ problem: f.title, todo: f.todo })) ?? null,
+      toImprove: b.result?.findings.filter((f) => f.severity === "improve").map((f) => ({ problem: f.title, todo: f.todo })) ?? null,
+      alreadyFine: b.result?.passed ?? null,
+      searches: b.keywords ? { month: b.keywords.month, previousMonth: b.keywords.previousMonth, total: b.keywords.rows.length, top: b.keywords.rows.slice(0, 50).map((r) => ({ search: r.keyword, people: r.people, ...(r.under !== null ? { peopleUnder: r.under } : {}), previousMonth: r.before && (r.before.people ?? (r.before.under !== null ? `under ${r.before.under}` : null)) })) } : null,
+      ...(b.factsError ? { profileNotRead: b.factsError } : {}), ...(b.keywordsError ? { searchesNotRead: b.keywordsError } : {}),
+    })),
+    note: "Read with the daily sync; null means not read yet. people = people who used the search and saw the profile; for rare searches Google only gives peopleUnder. Changes are made by a person in Google Business Profile.",
+  };
+}
+
 export async function merchantCenter(c: Client, a: { days?: number; start?: string; end?: string }) {
   const { merchantSummary, STATUS_LABEL, issueLabel } = await import("./merchant");
   const { getLink } = await import("./client-integrations");

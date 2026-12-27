@@ -60,14 +60,14 @@ export async function LeadResults({ client: c, range, prev, parts = ["leads", "g
       </Card>}
 
       {(gbp || merchant) && <div className="grid gap-6 xl:grid-cols-2">
-        {gbp && <Card title={`Google Business Profile · ${prettyRange(range)}`} actions={<Link href={`/local?client=${c.id}`} className="link text-xs">Reviews & replies</Link>}>
+        {gbp && <Card title={`Google Business Profile · ${prettyRange(range)}`} actions={<Link href={`/local?client=${c.id}&part=reviews`} className="link text-xs">Reviews & replies</Link>}>
           {!gbp.cur.days ? <p className="text-sm text-slate-500">No data for these dates yet. Google publishes it 2–3 days late.</p> : <div className="grid grid-cols-2 gap-4">
             <Stat label="Calls" value={num(gbp.cur.calls)} cur={gbp.cur.calls} prev={gbp.old.calls} />
             <Stat label="Website clicks" value={num(gbp.cur.websiteClicks)} cur={gbp.cur.websiteClicks} prev={gbp.old.websiteClicks} />
             <Stat label="Directions" value={num(gbp.cur.directions)} cur={gbp.cur.directions} prev={gbp.old.directions} />
             <Stat label="Profile views" value={num(gbp.cur.views)} cur={gbp.cur.views} prev={gbp.old.views} hint={`${num(gbp.cur.searchViews)} Search · ${num(gbp.cur.mapsViews)} Maps`} />
           </div>}
-          <p className="mt-4 text-sm">{gbp.rating.n ? <>Rating <strong>{(gbp.rating.avg ?? 0).toFixed(1)}★</strong> from {num(gbp.rating.n)} reviews · {gbp.newReviews} new in these dates{gbp.waiting.length ? <> · <Link href={`/local?client=${c.id}#gbp-reviews`} className="link">{gbp.waiting.length}{gbp.waiting.length === 10 ? "+" : ""} waiting for a reply</Link></> : " · all replied"}</> : "No reviews yet."}</p>
+          <p className="mt-4 text-sm">{gbp.rating.n ? <>Rating <strong>{(gbp.rating.avg ?? 0).toFixed(1)}★</strong> from {num(gbp.rating.n)} reviews · {gbp.newReviews} new in these dates{gbp.waiting.length ? <> · <Link href={`/local?client=${c.id}&part=reviews#gbp-reviews`} className="link">{gbp.waiting.length}{gbp.waiting.length === 10 ? "+" : ""} waiting for a reply</Link></> : " · all replied"}</> : "No reviews yet."}</p>
         </Card>}
         {merchant && <Card title={`Merchant Center · ${prettyRange(range)}`}>
           <div className="grid grid-cols-2 gap-4">

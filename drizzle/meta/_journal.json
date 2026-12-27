@@ -498,6 +498,13 @@
       "when": 1798358590624,
       "tag": "0070_elite_the_hand",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1798378066435,
+      "tag": "0071_soft_namor",
+      "breakpoints": true
     }
   ]
 }
