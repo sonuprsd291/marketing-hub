@@ -192,16 +192,16 @@ export async function addAreaKeywords(c: Client) {
 /** Ranks what a source found by the client's services, adds the best and reports the rest. */
 async function takeFound(c: Client, source: KeywordSource, lists: { serviceId: string | null; ideas: { keyword: string; searches: number | null }[] }[], o: { note?: string | null; low?: SkipReason; min?: number; loose?: number; /** What `searches` holds isn't a search volume. */ noVolume?: boolean; keepOld?: boolean } = {}) {
   const [services, wf] = await Promise.all([listServices(c.id), workflowRow(c.id)]), block = blockOf(c, services);
-  const p = pickKeywords(lists, serviceMatcher(services, ownSeedsOf(wf)), { blocked: (k) => block(k)?.why ?? null, low: o.low, min: o.min, loose: o.loose });
-  const have = new Set((await db.select({ k: seoKeywords.keyword }).from(seoKeywords).where(eq(seoKeywords.clientId, c.id))).map((r) => r.k));
+  const have = new Set((await db.select({ k: seoKeywords.keyword }).from(seoKeywords).where(eq(seoKeywords.clientId, c.id))).map((r) => r.k)), gone = await removedKeywords(c.id);
+  const p = pickKeywords(lists, serviceMatcher(services, ownSeedsOf(wf)), { blocked: (k) => block(k)?.why ?? null, low: o.low, min: o.min, loose: o.loose, known: (k) => have.has(k) || gone.has(k) });
   // A keyword already in the sheet stays there whatever its rank today; it only gets fresh numbers.
-  const there = p.skipped.filter((s) => have.has(s.keyword)), out = p.skipped.filter((s) => !have.has(s.keyword)), take = [...p.picked, ...p.blocked, ...there];
+  const out = p.skipped, take = [...p.picked, ...p.blocked, ...p.known];
   const r = await upsertKeywords(c, take.map((k) => ({ keyword: k.keyword, source, serviceId: k.serviceId, ...(o.noVolume ? {} : { searches: k.searches }) })));
   const skipped = [...out, ...r.skipped], now = new Set([...take, ...out].map((k) => k.keyword));
   // When some requests failed, what they returned last time is still worth reading.
   const old = o.keepOld ? (await skippedKeywords(c.id, { source })).filter((s) => !now.has(s.keyword)).map((s): Skip => ({ keyword: s.keyword, searches: s.searches, serviceId: s.serviceId, reason: s.reason, ...(s.why ? { why: s.why } : {}) })) : [];
   const report = await saveRun(c.id, source, { ...r, found: r.found + out.length + old.length, skipped: [...skipped, ...old] }, o.note);
-  return { ranked: [...p.picked, ...p.blocked, ...p.skipped], report };
+  return { ranked: [...p.picked, ...p.known, ...p.blocked, ...p.skipped], report };
 }
 /**
  * Runs the client profile over keywords nobody has decided yet. Exclusions the Hub made from an older profile are

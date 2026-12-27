@@ -80,6 +80,7 @@ for (const x of CASES) test(`${x.name}: Step 1 twice, nothing that qualifies dis
   const r2 = await sop.findPlannerKeywords(c, null), second = new Map((await sheet(c.id)).map((k) => [k.keyword, k]));
   const lost = first.filter((k) => !second.has(k.keyword) || (k.verdict !== "exclude" && second.get(k.keyword).verdict === "exclude"));
   assert.deepEqual(lost.map((k) => k.keyword), [], "no keyword disappears on the second run");
+  assert.ok(r2.added > 100 && (r2.reasons.over_limit ?? 0) < r1.reasons.over_limit, "the second run brings the next best, not the same ones again");
   assert.ok(r2.already >= r1.added); assert.equal(r2.found, r2.added + r2.already + Object.values(r2.reasons).reduce((a, b) => a + b, 0));
 
   // Volume pull and Accept all leave the local phrases alone.
@@ -93,7 +94,7 @@ for (const x of CASES) test(`${x.name}: Step 1 twice, nothing that qualifies dis
   assert.equal((await sheet(c.id)).find((k) => k.keyword === x.blocked).verdict, "keep", "a person's Keep beats the rule, also after a new pull");
 
   // Skipped list: open it and add from it.
-  const out = await sop.skippedKeywords(c.id, { source: "research", reason: "over_limit" }); assert.ok(out.length > 100);
+  const out = await sop.skippedKeywords(c.id, { source: "research", reason: "no_match" }); assert.equal(out.length, 20, "weak matches stay out however often it is pulled");
   assert.equal((await sop.addSkipped(c, { keywords: [out[0].keyword] })).added, 1);
   assert.ok(!(await sop.skippedKeywords(c.id, {})).some((k) => k.keyword === out[0].keyword));
 
