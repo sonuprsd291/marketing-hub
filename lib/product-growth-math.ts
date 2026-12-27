@@ -5,13 +5,13 @@ import { money, num } from "./format";
 export type Offer = {
   offerId: string; language: string; feedLabel: string; dataSource: string;
   title: string; description: string; link: string;
-  brand: string; color: string; size: string; material: string; gtin: boolean;
+  brand: string; color: string; size: string; material: string; gtin: boolean; image: string;
   status: string | null; issues: string[]; clicks: number; impressions: number;
   /** Shopping ads, last 30 days. Null when Google Ads is not linked or could not be read. */
   ads: AdNumbers | null;
 };
 export type AdNumbers = { spend: number; clicks: number; conversions: number; value: number };
-export type SeoSide = { issues: string[]; impressions: number; clicks: number; position: number | null; queries: string[]; sent: boolean };
+export type SeoSide = { issues: string[]; impressions: number; clicks: number; position: number | null; queries: string[] };
 /** `fix`: the Hub can draft it, or a person has to do it (in the store, Merchant Center or Google Ads). */
 export type Finding = { area: "shopping" | "ads" | "seo"; text: string; fix: "hub" | "person" };
 export type GrowthRow = { url: string; name: string; offers: Offer[]; seo: SeoSide | null; findings: Finding[]; missingWords: string[]; score: number };
@@ -88,7 +88,7 @@ export function productFindings(offers: Offer[], seo: SeoSide | null, avgCost: n
   if (n((o) => !o.brand)) add("shopping", "No brand in the product data");
   if (n((o) => !o.gtin)) add("shopping", "No barcode number (GTIN) in the product data. Add it if the product has one");
   if (n((o) => o.description.length < 150)) add("shopping", "Product description missing or very short");
-  if (seo && !seo.sent) for (const i of seo.issues) add("seo", i, "hub");
+  if (seo) for (const i of seo.issues) add("seo", i, "hub");
   if (seo && seo.clicks >= 10 && offers.every((o) => !o.impressions) && !blocked) add("shopping", `${num(seo.clicks)} free Google clicks, but no views in Shopping`);
   return out;
 }
@@ -101,10 +101,29 @@ export function growthScore(r: Pick<GrowthRow, "offers" | "seo" | "findings">): 
   return Math.round((1 + Math.log10(1 + seen) + Math.log10(1 + spend)) * urgent * 100 + r.findings.length);
 }
 
-/** What the Hub will draft for a product, in plain words. */
-export const hubWillFix = (r: Pick<GrowthRow, "findings">) => (["shopping", "seo"] as const).filter((a) => r.findings.some((f) => f.area === a && f.fix === "hub")).map((a) => (a === "shopping" ? "Shopping title" : "Google search text"));
-/** What is still open: a title that waits or just went live, and page fixes already drafted, are left out. A person's jobs stay until fixed. */
-export const openFindings = (r: Pick<GrowthRow, "findings" | "seo">, titleHandled: boolean) => r.findings.filter((f) => f.fix === "person" || (f.area === "shopping" ? !titleHandled : !r.seo?.sent));
+/** What is still open: titles and page text already drafted or just gone live are left out. A person's jobs stay until fixed. */
+export const openFindings = (r: Pick<GrowthRow, "findings">, done: { title: boolean; page: boolean }) => r.findings.filter((f) => f.fix === "person" || !(f.area === "shopping" ? done.title : done.page));
+
+const blocked = (f: Finding) => f.area === "shopping" && f.text.startsWith("Not showing");
+export type Filter = "all" | "blocked" | "spend" | "titles" | "pages";
+export const FILTERS: { key: Filter; label: string; test: (r: Pick<GrowthRow, "findings">) => boolean }[] = [
+  { key: "all", label: "All", test: (r) => r.findings.length > 0 },
+  { key: "blocked", label: "Not showing", test: (r) => r.findings.some(blocked) },
+  { key: "spend", label: "Ads without sales", test: (r) => r.findings.some((f) => f.area === "ads") },
+  { key: "titles", label: "Shopping title", test: (r) => r.findings.some((f) => f.area === "shopping" && f.fix === "hub") },
+  { key: "pages", label: "Google text", test: (r) => r.findings.some((f) => f.area === "seo" && f.fix === "hub") },
+];
+/** The two problems that cost sales or money now; everything else a person can do is a smaller tip. */
+export const isUrgent = (f: Finding) => blocked(f) || f.area === "ads";
+
+/** The titles a person just read and approved. One item: the text as they left it. Several: the suggested ones. */
+export function approvedTitles(offers: Offer[], typed?: string): TitleChange[] {
+  if (typed === undefined || offers.length !== 1) return titleChanges(offers);
+  const [o] = offers, after = squash(typed);
+  if (!after) throw new Error("The new title is empty.");
+  if (after.length > TITLE_MAX) throw new Error(`The new title is too long (${after.length} of ${TITLE_MAX} characters).`);
+  return after === squash(o.title) ? [] : [{ offerId: o.offerId, language: o.language, feedLabel: o.feedLabel, dataSource: o.dataSource, before: o.title, after }];
+}
 
 type SourceRef = { self?: boolean; supplementalDataSourceName?: string; primaryDataSourceName?: string };
 /** The main feed's source order with the Hub's feed first. Null when it is already linked. Everything else keeps its place, and the feed itself is never dropped. */

@@ -131,11 +131,11 @@ export async function merchantProductClicks(accountId: string, start: string, en
 }
 
 // ─── Product details, and better titles through the Hub's own supplemental feed ──
-export type MerchantOffer = { offerId: string; language: string; feedLabel: string; dataSource: string; title: string; description: string; link: string; brand: string; color: string; size: string; material: string; gtin: boolean };
-type RawProduct = { offerId?: string; contentLanguage?: string; feedLabel?: string; dataSource?: string; legacyLocal?: boolean; archived?: boolean; productAttributes?: { title?: string; description?: string; link?: string; canonicalLink?: string; brand?: string; color?: string; size?: string; material?: string; gtins?: string[]; identifierExists?: boolean } };
+export type MerchantOffer = { offerId: string; language: string; feedLabel: string; dataSource: string; title: string; description: string; link: string; brand: string; color: string; size: string; material: string; gtin: boolean; image: string };
+type RawProduct = { offerId?: string; contentLanguage?: string; feedLabel?: string; dataSource?: string; legacyLocal?: boolean; archived?: boolean; productAttributes?: { title?: string; description?: string; link?: string; canonicalLink?: string; imageLink?: string; brand?: string; color?: string; size?: string; material?: string; gtins?: string[]; identifierExists?: boolean } };
 const toOffer = (p: RawProduct): MerchantOffer => {
   const a = p.productAttributes ?? {};
-  return { offerId: p.offerId ?? "", language: p.contentLanguage ?? "", feedLabel: p.feedLabel ?? "", dataSource: p.dataSource ?? "", title: a.title ?? "", description: a.description ?? "", link: a.link ?? a.canonicalLink ?? "", brand: a.brand ?? "", color: a.color ?? "", size: a.size ?? "", material: a.material ?? "", gtin: !!a.gtins?.length || a.identifierExists === false };
+  return { offerId: p.offerId ?? "", language: p.contentLanguage ?? "", feedLabel: p.feedLabel ?? "", dataSource: p.dataSource ?? "", title: a.title ?? "", description: a.description ?? "", link: a.link ?? a.canonicalLink ?? "", brand: a.brand ?? "", color: a.color ?? "", size: a.size ?? "", material: a.material ?? "", gtin: !!a.gtins?.length || a.identifierExists === false, image: /^https:\/\//i.test(a.imageLink ?? "") ? a.imageLink! : "" };
 };
 const idPart = (o: { language: string; feedLabel: string; offerId: string }) => Buffer.from(`${o.language}~${o.feedLabel}~${o.offerId}`).toString("base64url");
 

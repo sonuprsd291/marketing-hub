@@ -1,6 +1,6 @@
 import "server-only";
 import { and, eq, inArray } from "drizzle-orm";
-import { db, adChanges, merchantProducts, type Client } from "./db";
+import { db, adChanges, merchantProducts, seoChanges, type AdChange, type Client, type SeoChange } from "./db";
 import { getLink } from "./client-integrations";
 import { getSetting, setSetting } from "./settings";
 import { daysAgo } from "./dates";
@@ -10,14 +10,14 @@ import { issueLabel, syncMerchant } from "./merchant";
 import { samePage } from "./internal-links-math";
 import { auditProducts, writeProductFixes } from "./product-seo";
 import { proposeAdChange } from "./ad-actions";
-import { averageCostPerSale, growthScore, missingSearches, productFindings, sumAds, titleChanges, MAX_OFFERS, type AdNumbers, type GrowthRow, type Offer, type SeoSide } from "./product-growth-math";
+import { approvedTitles, averageCostPerSale, growthScore, missingSearches, openFindings, productFindings, titleChanges, FILTERS, MAX_OFFERS, type AdNumbers, type GrowthRow, type Offer, type SeoSide, type TitleChange } from "./product-growth-math";
 
 /*
  * Shopping and SEO for each product in one list: Merchant Center data, Shopping ad spend and Google search data joined on the
  * product page. Checking changes nothing; fixes are drafts (titles for Shopping in Ad changes, page fixes in website changes).
  */
 
-export type GrowthCheck = { at: string; account: string; products: number; items: number; adsRead: boolean; averageCost: number | null; notes: string[]; rows: (GrowthRow & { sentAt?: string })[] };
+export type GrowthCheck = { at: string; account: string; products: number; items: number; adsRead: boolean; averageCost: number | null; notes: string[]; rows: GrowthRow[] };
 const key = (id: string) => `product_growth:${id}`;
 const KEEP = 300;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 200);
@@ -64,10 +64,10 @@ export async function checkGrowth(c: Client): Promise<GrowthCheck> {
     const k = pageKey(o.link);
     groups.set(k, [...(groups.get(k) ?? []), offer]);
   }
-  const averageCost = averageCostPerSale([...groups.values()].flat()), pages = new Map((seo?.rows ?? []).map((r) => [pageKey(r.url), r])), old = await loadGrowth(c.id);
+  const averageCost = averageCostPerSale([...groups.values()].flat()), pages = new Map((seo?.rows ?? []).map((r) => [pageKey(r.url), r]));
   const rows = [...groups].map(([k, offers]) => {
-    const p = pages.get(k), side: SeoSide | null = p ? { issues: p.issues, impressions: p.impressions, clicks: p.clicks, position: p.position, queries: p.queries, sent: !!p.sentAt } : null;
-    const row = { url: p?.url ?? offers[0].link.replace(/[?#].*$/, ""), name: p?.h1 || offers[0].title, offers: offers.slice(0, MAX_OFFERS), seo: side, findings: productFindings(offers, side, averageCost, c.currency || "INR"), missingWords: missingSearches(offers.map((o) => o.title).join(" "), side?.queries ?? []), score: 0, sentAt: old?.rows.find((r) => samePage(r.url, p?.url ?? offers[0].link))?.sentAt };
+    const p = pages.get(k), side: SeoSide | null = p ? { issues: p.issues, impressions: p.impressions, clicks: p.clicks, position: p.position, queries: p.queries } : null;
+    const row = { url: p?.url ?? offers[0].link.replace(/[?#].*$/, ""), name: p?.h1 || offers[0].title, offers: offers.slice(0, MAX_OFFERS), seo: side, findings: productFindings(offers, side, averageCost, c.currency || "INR"), missingWords: missingSearches(offers.map((o) => o.title).join(" "), side?.queries ?? []), score: 0 };
     return { ...row, score: growthScore(row) };
   }).sort((a, b) => b.score - a.score);
   const big = rows.filter((r) => groups.get(pageKey(r.url))!.length > MAX_OFFERS).length;
@@ -78,51 +78,66 @@ export async function checkGrowth(c: Client): Promise<GrowthCheck> {
   return check;
 }
 
+export type OpenRow = GrowthRow & { /** Waiting for approval. */ titleDraft: AdChange | null; pageDrafts: SeoChange[] };
+/** The saved list with what already waits for approval, and without what was just fixed (Google needs about a week to show it). */
+export async function openRows(clientId: string, g: GrowthCheck): Promise<OpenRow[]> {
+  const week = new Date(Date.now() - 7 * 86400000);
+  const [ads, pages] = await Promise.all([
+    db.select().from(adChanges).where(and(eq(adChanges.clientId, clientId), eq(adChanges.action, "shopping_title"), inArray(adChanges.status, ["draft", "approved", "failed", "live"]))),
+    db.select().from(seoChanges).where(and(eq(seoChanges.clientId, clientId), eq(seoChanges.source, "product_seo"), inArray(seoChanges.status, ["draft", "failed", "approved", "queued", "manual", "live", "verified"]))),
+  ]);
+  const titles = new Map<string, AdChange>(), drafts = new Map<string, SeoChange[]>(), doneTitle = new Set<string>(), donePage = new Set<string>();
+  for (const a of ads) { const k = pageKey(String(a.target.url ?? "")); if (a.status !== "live") titles.set(k, a); else if (a.appliedAt && a.appliedAt > week) doneTitle.add(k); }
+  for (const p of pages) { const k = pageKey(p.url); if (p.status === "draft" || p.status === "failed") drafts.set(k, [...(drafts.get(k) ?? []), p]); else if ((p.appliedAt ?? p.approvedAt ?? p.createdAt) > week || !["live", "verified"].includes(p.status)) donePage.add(k); }
+  return g.rows.map((r) => { const k = pageKey(r.url); return { ...r, titleDraft: titles.get(k) ?? null, pageDrafts: drafts.get(k) ?? [], findings: openFindings(r, { title: doneTitle.has(k) && !titles.has(k), page: donePage.has(k) && !drafts.has(k) }) }; });
+}
+
+async function draftTitle(c: Client, g: GrowthCheck, r: GrowthRow, items: TitleChange[], words = "") {
+  const why = [...r.findings.filter((f) => f.area === "shopping" && f.fix === "hub").map((f) => f.text), ...(words ? [`Added words: ${words}`] : [])].join("; ") || "Clearer title";
+  return proposeAdChange({ clientId: c.id, platform: "merchant", action: "shopping_title", title: `Clearer Shopping title for “${r.name.slice(0, 90)}”`, source: "product_growth",
+    reason: `${why}.\nUsed in Shopping ads and free listings. It goes into a separate Merchant Center feed made by the Hub (“DBS Marketing Hub titles”), so the store itself does not change.`, target: { key: r.url, url: r.url, name: r.name, account: g.account, items } });
+}
+async function currentCheck(c: Client) {
+  const g = await loadGrowth(c.id);
+  if (!g) throw new Error("Check the products first.");
+  if ((await getLink(c.id, "merchant"))?.config.accountId !== g.account) throw new Error("Another Merchant Center account is linked now. Check the products again.");
+  return g;
+}
+
+/** Drafts the title shown on a product card. `at` is the check the person was looking at, so a list refreshed meanwhile is never approved unseen. */
+export async function draftShownTitle(c: Client, a: { url: string; at: string; typed?: string }) {
+  const g = await currentCheck(c), r = g.rows.find((x) => samePage(x.url, a.url));
+  if (g.at !== a.at || !r) throw new Error("The list was refreshed. Look at the new title and try again.");
+  const items = approvedTitles(r.offers, a.typed);
+  if (!items.length) throw new Error("The new title is the same as the current one.");
+  const row = await draftTitle(c, g, r, items);
+  if (!row) throw new Error("A title for this product is already waiting for approval.");
+  return row;
+}
+
 export type GrowthPick = { url: string; words?: string };
-/** Drafts both sides for the chosen products. Nothing reaches Google or the website until a person approves each draft. */
-export async function draftGrowth(c: Client, picks: GrowthPick[], aiReady: boolean) {
-  const check = await loadGrowth(c.id);
-  if (!check) throw new Error("Check the products first.");
-  const account = (await getLink(c.id, "merchant"))?.config.accountId;
-  if (account !== check.account) throw new Error("Another Merchant Center account is linked now. Check the products again.");
-  const chosen = check.rows.map((r) => ({ r, pick: picks.find((p) => samePage(p.url, r.url)) })).filter((x) => x.pick).slice(0, 15);
-  if (!chosen.length) throw new Error("Tick at least one product.");
-  const out = { products: chosen.length, shopping: 0, seo: 0, notes: [] as string[] }, sent = new Set<string>();
-  for (const { r, pick } of chosen) {
+/** Drafts fixes for the chosen products. Nothing reaches Google or the website until a person approves each draft. */
+export async function draftGrowth(c: Client, picks: GrowthPick[], aiReady: boolean, only: "both" | "pages" = "both") {
+  const g = await currentCheck(c), rows = await openRows(c.id, g);
+  const chosen = rows.map((r) => ({ r, pick: picks.find((p) => samePage(p.url, r.url)) })).filter((x) => x.pick).slice(0, 15);
+  if (!chosen.length) throw new Error("Choose at least one product.");
+  const out = { products: chosen.length, shopping: 0, seo: 0, notes: [] as string[] };
+  if (only === "both") for (const { r, pick } of chosen) {
     const words = (pick!.words ?? "").replace(/\s+/g, " ").trim().slice(0, 60), items = titleChanges(r.offers, words);
     if (!items.length) continue;
-    const why = [...r.findings.filter((f) => f.area === "shopping" && f.fix === "hub").map((f) => f.text), ...(words ? [`Added words: ${words}`] : [])];
-    const row = await proposeAdChange({ clientId: c.id, platform: "merchant", action: "shopping_title", title: `Clearer Shopping title for “${r.name.slice(0, 90)}”`, source: "product_growth",
-      reason: `${why.join("; ")}.\nUsed in Shopping ads and free listings. It goes into a separate Merchant Center feed made by the Hub (“DBS Marketing Hub titles”), so the store itself does not change.`, target: { key: r.url, url: r.url, name: r.name, account, items } });
-    if (row) { out.shopping++; sent.add(r.url); } else out.notes.push(`${r.name}: a Shopping title is already waiting.`);
+    if (await draftTitle(c, g, r, items, words)) out.shopping++; else out.notes.push(`${r.name}: a Shopping title is already waiting.`);
   }
-  const pages = chosen.map((x) => x.r).filter((r) => r.seo && !r.seo.sent && r.seo.issues.length).map((r) => r.url);
-  if (pages.length && !aiReady) out.notes.push("Page fixes need an AI provider (Settings).");
+  const pages = chosen.map((x) => x.r).filter((r) => !r.pageDrafts.length && r.findings.some((f) => f.area === "seo" && f.fix === "hub")).map((r) => r.url);
+  if (pages.length && !aiReady) out.notes.push("Writing page text needs an AI provider (Settings).");
   else if (pages.length) {
     try {
       const x = await writeProductFixes(c, pages);
       out.seo = x.made;
-      const made = new Set(x.rows.map((s) => pageKey(s.url)));
-      for (const r of check.rows) if (made.has(pageKey(r.url))) { sent.add(r.url); if (r.seo) r.seo.sent = true; }
       if (x.failed.length) out.notes.push(`${x.failed.length} page${x.failed.length === 1 ? "" : "s"} got no AI answer; try again.`);
-    } catch (e) { out.notes.push(`Page fixes were not written: ${message(e)}`); }
+    } catch (e) { out.notes.push(`Page text was not written: ${message(e)}`); }
   }
-  for (const r of check.rows) if (sent.has(r.url)) r.sentAt = new Date().toISOString();
-  await setSetting(key(c.id), JSON.stringify(check));
   return out;
 }
 
-/** Pages with a Shopping title waiting for approval, or live for under a week (Google needs time to show it). After that a title that still reads badly can be drafted again. */
-export async function titleStates(clientId: string): Promise<Map<string, "waiting" | "live">> {
-  const rows = await db.select({ target: adChanges.target, status: adChanges.status, appliedAt: adChanges.appliedAt }).from(adChanges).where(and(eq(adChanges.clientId, clientId), eq(adChanges.action, "shopping_title"), inArray(adChanges.status, ["draft", "approved", "failed", "live"])));
-  const out = new Map<string, "waiting" | "live">();
-  for (const r of rows) { const u = String(r.target.url ?? ""); if (r.status !== "live") out.set(u, "waiting"); else if (!out.has(u) && r.appliedAt && r.appliedAt > new Date(Date.now() - 7 * 86400000)) out.set(u, "live"); }
-  return out;
-}
-
-/** Totals for the top of the list. */
-export function growthTotals(g: GrowthCheck) {
-  const count = (area: string, test: RegExp) => g.rows.filter((r) => r.findings.some((f) => f.area === area && test.test(f.text))).length;
-  const wasted = g.rows.filter((r) => r.findings.some((f) => f.area === "ads"));
-  return { toFix: g.rows.filter((r) => r.findings.length).length, blocked: count("shopping", /^Not showing/), wastedProducts: wasted.length, wastedSpend: wasted.reduce((s, r) => s + (sumAds(r.offers)?.spend ?? 0), 0), seo: g.rows.filter((r) => r.findings.some((f) => f.area === "seo")).length };
-}
+/** How many products each filter holds. */
+export const filterCounts = (rows: GrowthRow[]) => Object.fromEntries(FILTERS.map((f) => [f.key, rows.filter(f.test).length]));

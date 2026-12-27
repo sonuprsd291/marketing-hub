@@ -1,7 +1,7 @@
 import "server-only";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
-import { checkGrowth, draftGrowth, growthTotals, loadGrowth, type GrowthCheck } from "./product-growth";
+import { checkGrowth, draftGrowth, filterCounts, loadGrowth, openRows, type GrowthCheck } from "./product-growth";
 import { sumAds } from "./product-growth-math";
 import { isConfigured } from "./settings";
 import type { Client } from "./db";
@@ -10,10 +10,10 @@ import type { Client } from "./db";
 const plain = async <T>(fn: () => Promise<T>) => { try { return await fn(); } catch (e) { throw e instanceof ToolError ? e : new ToolError(e instanceof Error ? e.message : "Could not do that."); } };
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
-function view(c: Client, g: GrowthCheck, limit: number) {
-  const todo = g.rows.filter((r) => r.findings.length);
+async function view(c: Client, g: GrowthCheck, limit: number) {
+  const rows = await openRows(c.id, g), n = filterCounts(rows), todo = rows.filter((r) => r.findings.length);
   return {
-    client: c.name, currency: c.currency || "INR", checkedAt: g.at, products: g.products, totals: growthTotals(g), notes: g.notes,
+    client: c.name, currency: c.currency || "INR", checkedAt: g.at, products: g.products, totals: { toImprove: n.all, notShowing: n.blocked, adSpendWithoutSales: n.spend, shoppingTitles: n.titles, pageText: n.pages }, notes: g.notes,
     productsToImprove: todo.slice(0, limit).map((r) => {
       const ads = sumAds(r.offers);
       return {
@@ -21,7 +21,7 @@ function view(c: Client, g: GrowthCheck, limit: number) {
         findings: r.findings.map((f) => ({ area: f.area, problem: f.text, hubCanDraft: f.fix === "hub" })),
         shopping30d: { clicks: r.offers.reduce((s, o) => s + o.clicks, 0), impressions: r.offers.reduce((s, o) => s + o.impressions, 0) },
         shoppingAds30d: ads && { spend: r2(ads.spend), sales: r2(ads.conversions), salesValue: r2(ads.value) },
-        freeGoogle28d: r.seo && { clicks: r.seo.clicks, impressions: r.seo.impressions, position: r.seo.position }, searchesNotInTitle: r.missingWords, draftedAt: r.sentAt ?? null,
+        freeGoogle28d: r.seo && { clicks: r.seo.clicks, impressions: r.seo.impressions, position: r.seo.position }, searchesNotInTitle: r.missingWords, waitingForApproval: [...(r.titleDraft ? ["Shopping title"] : []), ...(r.pageDrafts.length ? ["page text"] : [])],
       };
     }),
     more: Math.max(0, todo.length - limit),

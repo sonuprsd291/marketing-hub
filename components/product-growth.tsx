@@ -1,70 +1,81 @@
 import Link from "@/components/client-link";
 import type { Client } from "@/lib/db";
-import { getLink } from "@/lib/client-integrations";
-import { growthTotals, loadGrowth, titleStates, type GrowthCheck } from "@/lib/product-growth";
-import { hubWillFix, openFindings, sumAds } from "@/lib/product-growth-math";
+import { requireUser } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
+import { filterCounts, loadGrowth, openRows, type OpenRow } from "@/lib/product-growth";
+import { FILTERS, isUrgent, titleChanges, TITLE_MAX, type Filter, type TitleChange } from "@/lib/product-growth-math";
 import { prettyDate } from "@/lib/dates";
-import { count, money, num } from "@/lib/format";
+import { num } from "@/lib/format";
 import { Card, Empty } from "./ui";
 import { SubmitButton } from "./client-widgets";
-import { checkShoppingProducts, draftShoppingFixes } from "@/app/(app)/ads/shopping-actions/actions";
+import { acceptPageText, acceptTitle, checkShoppingProducts, dropPageText, dropTitle, writePageText } from "@/app/(app)/ads/shopping-actions/actions";
 
-const FIRST = 10, MOST = 50;
-type Row = GrowthCheck["rows"][number];
+const PAGE = 10;
+const PART: Record<string, string> = { title: "Title", meta: "Description", alt: "Image text" };
 
-/** Ads → Shopping: which products to improve. One line per product; numbers and extras are behind Details. */
-export async function ProductGrowth({ client: c }: { client: Client }) {
-  if (!(await getLink(c.id, "merchant"))?.config.accountId) return null;
-  const [g, states] = await Promise.all([loadGrowth(c.id), titleStates(c.id)]);
-  const id = <input type="hidden" name="clientId" value={c.id} />, cur = c.currency || "INR";
-  const check = <form action={checkShoppingProducts}>{id}<SubmitButton className={g ? "btn btn-sm" : "btn btn-sm btn-primary"} pendingText="Checking… up to 2 minutes">{g ? "Check again" : "Check products"}</SubmitButton></form>;
-  if (!g) return <Card title="Improve products" className="mt-6" actions={check}><Empty title="See which products to improve">Press <strong>Check products</strong>. Nothing is changed.</Empty></Card>;
-  const t = growthTotals(g), rows = g.rows.map((r) => ({ ...r, findings: openFindings(r, states.has(r.url)) })), all = rows.filter((r) => r.findings.length);
-  const ready = all.filter((r) => hubWillFix(r).length), yours = all.filter((r) => !hubWillFix(r).length), waiting = [...states.values()].filter((x) => x === "waiting").length, pages = rows.filter((r) => r.seo?.sent).length;
+export function CheckProducts({ clientId, again }: { clientId: string; again: boolean }) {
+  return <form action={checkShoppingProducts}><input type="hidden" name="clientId" value={clientId} /><SubmitButton className={again ? "btn" : "btn-primary"} pendingText="Checking… up to 2 minutes">{again ? "Check again" : "Check products"}</SubmitButton></form>;
+}
 
-  const details = (r: Row, words: boolean) => {
-    const ads = sumAds(r.offers), sum = (k: "clicks" | "impressions") => r.offers.reduce((s, o) => s + o[k], 0);
-    return <details className="mt-1 text-sm"><summary className="cursor-pointer text-xs text-slate-500">Details</summary>
-      <div className="mt-2 grid gap-3 rounded-lg bg-slate-50 p-3">
-        <ul className="list-disc space-y-1 pl-4 text-slate-700">{r.findings.map((f) => <li key={f.area + f.text}>{f.text}</li>)}</ul>
-        <p className="text-slate-600">Shopping, 30 days: {num(sum("clicks"))} clicks{ads && `, ${money(ads.spend, cur)} spent, ${num(ads.conversions, ads.conversions % 1 ? 1 : 0)} sales`}
-          {r.seo && <><br />Free Google, 28 days: {num(r.seo.clicks)} clicks{r.seo.position !== null && `, position ${r.seo.position}`}</>}</p>
-        {words && <label className="block max-w-sm"><span className="font-medium text-slate-800">Add words to the Shopping title (optional)</span>
-          <input name={`words:${r.url}`} maxLength={60} className="input mt-1" />
-          <span className="mt-1 block text-xs text-slate-500">{r.missingWords.length ? `People search: ${r.missingWords.join(", ")}. ` : ""}Only add what is true for this product.</span></label>}
-        <a href={r.url} target="_blank" rel="noreferrer" className="link text-xs">Open product page</a>
-      </div></details>;
-  };
-  const list = (rows: Row[], one: (r: Row, i: number) => React.ReactNode) => <>
-    <ul className="divide-y divide-gray-100">{rows.slice(0, FIRST).map(one)}</ul>
-    {rows.length > FIRST && <details className="border-t border-gray-100 pt-3"><summary className="cursor-pointer text-sm text-slate-600">Show {Math.min(rows.length, MOST) - FIRST} more</summary><ul className="divide-y divide-gray-100">{rows.slice(FIRST, MOST).map((r, i) => one(r, i + FIRST))}</ul></details>}
-  </>;
-  /** The most urgent thing only a person can do for a product the Hub also drafts a fix for. */
-  const urgent = (r: Row) => r.findings.find((f) => f.area === "ads" || f.text.startsWith("Not showing"));
+/** One job on a card: what it is on the left, the content in the middle, its button on the right. */
+function Job({ label, children, action }: { label: string; children: React.ReactNode; action?: React.ReactNode }) {
+  return <div className="grid gap-x-5 gap-y-2 border-t border-slate-100 px-5 py-4 md:grid-cols-[120px_minmax(0,1fr)_auto] md:items-start">
+    <p className="text-sm font-medium text-slate-500 md:pt-0.5">{label}</p><div className="min-w-0 text-sm">{children}</div>{action && <div className="flex flex-wrap items-center gap-2 md:justify-end">{action}</div>}
+  </div>;
+}
+const Old = ({ children }: { children: React.ReactNode }) => <p className="text-slate-400 line-through">{children}</p>;
+const New = ({ children }: { children: React.ReactNode }) => <p className="font-medium text-slate-900">{children}</p>;
 
-  return <Card id="improve-products" title="Improve products" className="mt-6" actions={check}>
-    <p className="text-sm text-slate-600">{all.length ? <><strong className="text-slate-900">{num(all.length)} of {count(g.products, "product")}</strong> can do better{t.blocked ? ` · ${num(t.blocked)} not showing in Shopping` : ""}{t.wastedSpend ? ` · ${money(t.wastedSpend, cur)} ad spend without sales` : ""}</> : "Every product reads well in Shopping and on Google."}</p>
-    <p className="mt-1 text-xs text-slate-500">Checked {prettyDate(g.at)}</p>
+function Picture({ row }: { row: OpenRow }) {
+  const src = row.offers.find((o) => o.image)?.image;
+  // eslint-disable-next-line @next/next/no-img-element -- pictures come from any store's own address
+  return src ? <img src={src} alt="" width={56} height={56} loading="lazy" referrerPolicy="no-referrer" className="size-14 shrink-0 rounded-xl border border-slate-200 bg-white object-contain" />
+    : <span aria-hidden className="grid size-14 shrink-0 place-items-center rounded-xl bg-slate-100 text-lg font-semibold text-slate-400">{row.name.slice(0, 1).toUpperCase()}</span>;
+}
+
+function ProductCard({ row: r, clientId, at, show, publish }: { row: OpenRow; clientId: string; at: string; show: Filter; publish: boolean }) {
+  const has = (area: string) => r.findings.some((f) => f.area === area && f.fix === "hub"), hidden = <><input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="show" value={show} /></>;
+  const waiting = r.titleDraft?.target.items as TitleChange[] | undefined, titles = waiting ?? (has("shopping") ? titleChanges(r.offers) : []), form = `title-${r.offers[0].offerId}`.replace(/[^\w-]/g, "_");
+  const editable = !waiting && r.offers.length === 1, urgent = r.findings.filter(isUrgent), tips = r.findings.filter((f) => f.fix === "person" && !isUrgent(f));
+  return <li className="hub-card overflow-hidden rounded-2xl border border-slate-200/80 bg-white">
+    <div className="flex items-center gap-4 px-5 py-4"><Picture row={r} />
+      <div className="min-w-0"><h3 className="truncate text-base font-semibold text-slate-900"><a href={r.url} target="_blank" rel="noreferrer" className="hover:underline">{r.name}</a></h3>
+        {urgent.map((f) => <p key={f.text} className="mt-0.5 text-sm font-medium text-red-700">{f.text}. <a href={f.area === "ads" ? "https://ads.google.com/aw/products" : "https://merchants.google.com/mc/products/diagnostics"} target="_blank" rel="noreferrer" className="underline">{f.area === "ads" ? "Open Google Ads" : "Open Merchant Center"}</a></p>)}</div>
+    </div>
+    {titles.length > 0 && <form id={form}>{hidden}<input type="hidden" name="url" value={r.url} /><input type="hidden" name="at" value={at} />{r.titleDraft && <input type="hidden" name="id" value={r.titleDraft.id} />}
+      <Job label="Shopping title" action={<>
+        {(publish || !waiting) && <SubmitButton formAction={acceptTitle} className="btn-primary" pendingText="Sending…">{publish ? "Use new title" : "Send for approval"}</SubmitButton>}
+        {waiting && <SubmitButton formAction={dropTitle} className="btn" pendingText="…">Drop</SubmitButton>}</>}>
+        <Old>{titles[0].before}</Old>
+        {editable ? <><textarea name="title" rows={1} defaultValue={titles[0].after} maxLength={TITLE_MAX} required className="input mt-1.5 w-full resize-none font-medium [field-sizing:content]" aria-label={`New Shopping title for ${r.name}`} />{r.missingWords.length > 0 && <p className="mt-1.5 text-xs text-slate-500">People also search: {r.missingWords.join(", ")}</p>}</>
+          : titles.slice(0, 3).map((t) => <New key={t.offerId + t.feedLabel + t.language}>{t.after}</New>)}
+        {!editable && titles.length > 3 && <details className="mt-1"><summary className="cursor-pointer text-xs text-slate-500">{titles.length - 3} more</summary>{titles.slice(3).map((t) => <New key={t.offerId + t.feedLabel + t.language}>{t.after}</New>)}</details>}
+        {r.titleDraft?.error && <p className="mt-1 text-red-700">{r.titleDraft.error}</p>}
+      </Job></form>}
+    {r.pageDrafts.length > 0 ? <form>{hidden}{r.pageDrafts.map((d) => <input key={d.id} type="hidden" name="change" value={d.id} />)}
+      <Job label="Google text" action={<>{publish && <SubmitButton formAction={acceptPageText} className="btn-primary" pendingText="Sending…">Use new text</SubmitButton>}<SubmitButton formAction={dropPageText} className="btn" pendingText="…">Drop</SubmitButton></>}>
+        <ul className="space-y-3">{r.pageDrafts.map((d) => <li key={d.id}><p className="text-xs text-slate-500">{PART[d.field] ?? d.field}</p>{d.before && <Old>{d.before}</Old>}<New>{d.after}</New>{d.error && <p className="mt-1 text-red-700">{d.error}</p>}</li>)}</ul>
+      </Job></form>
+      : has("seo") && <form>{hidden}<input type="hidden" name="product" value={r.url} /><Job label="Google text" action={<SubmitButton formAction={writePageText} className="btn" pendingText="Writing…">Write with AI</SubmitButton>}>
+        <p className="text-slate-700">{r.findings.filter((f) => f.area === "seo" && f.fix === "hub").map((f) => f.text).join(" · ")}</p></Job></form>}
+    {tips.length > 0 && <details className="border-t border-slate-100 px-5 py-3 text-sm"><summary className="cursor-pointer text-slate-500">{tips.length} more {tips.length === 1 ? "tip" : "tips"}</summary><ul className="mt-2 list-disc space-y-1 pl-5 text-slate-700">{tips.map((f) => <li key={f.text}>{f.text}</li>)}</ul></details>}
+  </li>;
+}
+
+/** Ads → Shopping → Improve: one card per product. See the old and new text, then use it, without leaving the page. */
+export async function ProductGrowth({ client: c, show, limit }: { client: Client; show: Filter; limit: number }) {
+  const [g, user] = await Promise.all([loadGrowth(c.id), requireUser()]);
+  if (!g) return <Card><Empty title="Find products that can sell more"><p className="mb-4">The Hub reads your Shopping products, ad spend and product pages, then suggests better titles and text. Nothing changes until you say so.</p><div className="flex justify-center"><CheckProducts clientId={c.id} again={false} /></div></Empty></Card>;
+  const rows = await openRows(c.id, g), counts = filterCounts(rows), list = rows.filter(FILTERS.find((f) => f.key === show)!.test);
+  const href = (f: Filter, n?: number) => `/ads/shopping?${new URLSearchParams({ client: c.id, ...(f === "all" ? {} : { show: f }), ...(n ? { limit: String(n) } : {}) })}`;
+  const unwritten = list.slice(0, limit).filter((r) => !r.pageDrafts.length && r.findings.some((f) => f.area === "seo" && f.fix === "hub")).slice(0, 15);
+  return <div id="improve-products">
+    <nav aria-label="Show products" className="task-chips">{FILTERS.filter((f) => f.key === "all" || f.key === show || counts[f.key]).map((f) => <Link key={f.key} href={href(f.key)} aria-current={f.key === show ? "page" : undefined} className={`task-chip${f.key === show ? " is-active" : ""}${f.key === "blocked" || f.key === "spend" ? " is-bad" : ""}`}>{f.label} <span>{num(counts[f.key])}</span></Link>)}</nav>
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-slate-500">Most urgent first · checked {prettyDate(g.at)}</p>
+      {show === "pages" && unwritten.length > 1 && <form><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="show" value={show} />{unwritten.map((r) => <input key={r.url} type="hidden" name="product" value={r.url} />)}<SubmitButton formAction={writePageText} className="btn btn-sm" pendingText="Writing… up to 2 minutes">Write all {unwritten.length} with AI</SubmitButton></form>}</div>
     {g.notes.map((n) => <p key={n} className="mt-1 text-xs text-amber-800">{n}</p>)}
-    {waiting + pages > 0 && <p className="mt-3 text-sm text-slate-700">Already drafted: {[waiting > 0 && <Link key="t" href={`/ads/changes?client=${c.id}`} className="link">{count(waiting, "Shopping title")} to approve</Link>, pages > 0 && <Link key="p" href={`/inbox?tab=website&client=${c.id}`} className="link">page fixes for {count(pages, "product")}</Link>].filter(Boolean).flatMap((x, i) => (i ? [" · ", x] : [x]))}</p>}
-
-    {ready.length > 0 && <form className="mt-6">{id}
-      <h3 className="font-semibold text-slate-900">The Hub can fix these</h3>
-      <p className="text-sm text-slate-500">Tick up to 15. You approve every change before it goes live.</p>
-      <div className="mt-2">{list(ready, (r, i) => <li key={r.url} className="flex items-start gap-3 py-3">
-        <input type="checkbox" name="product" value={r.url} defaultChecked={i < FIRST} aria-label={`Fix ${r.name}`} className="mt-1 shrink-0" />
-        <div className="min-w-0 flex-1"><p className="font-medium text-slate-900">{r.name}</p>
-          <p className="text-sm text-slate-600">Will improve: {hubWillFix(r).join(" and ")}</p>
-          {urgent(r) && <p className="text-sm text-red-700">For you: {urgent(r)!.text}</p>}
-          {details(r, true)}</div>
-      </li>)}</div>
-      <div className="mt-4"><SubmitButton formAction={draftShoppingFixes} className="btn-primary" pendingText="Writing… up to 2 minutes">Draft fixes</SubmitButton></div>
-    </form>}
-
-    {yours.length > 0 && <div className="mt-8">
-      <h3 className="font-semibold text-slate-900">Fix these yourself</h3>
-      <p className="text-sm text-slate-500">In the store, Merchant Center or Google Ads.</p>
-      <div className="mt-2">{list(yours, (r) => <li key={r.url} className="py-3"><p className="font-medium text-slate-900">{r.name}</p><p className="text-sm text-slate-600">{r.findings[0].text}</p>{details(r, false)}</li>)}</div>
-    </div>}
-  </Card>;
+    {list.length ? <ul className="mt-4 grid gap-4">{list.slice(0, limit).map((r) => <ProductCard key={r.url} row={r} clientId={c.id} at={g.at} show={show} publish={hasPermission(user.role, "publish_content")} />)}</ul>
+      : <Card className="mt-4"><Empty title="Nothing left to do here">{show === "all" ? "All products read well. Check again next week." : <Link href={href("all")} className="link">See all products</Link>}</Empty></Card>}
+    {list.length > limit && <div className="mt-5 text-center"><Link href={href(show, limit + PAGE)} scroll={false} className="btn">Show {Math.min(PAGE, list.length - limit)} more of {num(list.length - limit)}</Link></div>}
+  </div>;
 }

@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shoppingTitle, titleChanges, missingSearches, productFindings, averageCostPerSale, growthScore, linkedOrder, lastSent, draftMessage, hubWillFix, openFindings, hasPromo, isShouting } from '../lib/product-growth-math.ts';
+import { shoppingTitle, titleChanges, missingSearches, productFindings, averageCostPerSale, growthScore, linkedOrder, lastSent, draftMessage, openFindings, approvedTitles, FILTERS, hasPromo, isShouting } from '../lib/product-growth-math.ts';
 import { parseLimits, weeklyCap, DEFAULT_LIMITS } from '../lib/paid-limits.ts';
 
-const offer = (o = {}) => ({ offerId: 'a1', language: 'en', feedLabel: 'IN', dataSource: 'accounts/1/dataSources/2', title: 'Acme Whey Isolate 1kg', description: 'x'.repeat(200), link: 'https://s.in/products/whey', brand: 'Acme', color: '', size: '', material: '', gtin: true, status: 'ELIGIBLE', issues: [], clicks: 5, impressions: 100, ads: null, ...o });
-const seo = (o = {}) => ({ issues: [], impressions: 100, clicks: 5, position: 4, queries: [], sent: false, ...o });
+const offer = (o = {}) => ({ offerId: 'a1', language: 'en', feedLabel: 'IN', dataSource: 'accounts/1/dataSources/2', title: 'Acme Whey Isolate 1kg', description: 'x'.repeat(200), link: 'https://s.in/products/whey', brand: 'Acme', color: '', size: '', material: '', gtin: true, image: '', status: 'ELIGIBLE', issues: [], clicks: 5, impressions: 100, ads: null, ...o });
+const seo = (o = {}) => ({ issues: [], impressions: 100, clicks: 5, position: 4, queries: [], ...o });
 const texts = (f) => f.map((x) => x.text).join(' | ');
 
 test('shopping title uses only store facts and typed words', () => {
@@ -43,7 +43,6 @@ test('shopping and SEO inform each other', () => {
   assert.match(texts(productFindings([sells], seo({ position: 18 }), 25)), /Sells through ads, but sits at position 18/);
   assert.match(texts(productFindings([offer({ impressions: 0 })], seo({ clicks: 50 }), null)), /no views in Shopping/);
   assert.equal(productFindings([offer()], seo({ issues: ['No meta description'] }), null)[0].fix, 'hub');
-  assert.deepEqual(productFindings([offer()], seo({ issues: ['No meta description'], sent: true }), null), []);
 });
 test('blocked products come first', () => {
   const row = (o, s = null) => { const offers = [offer(o)]; return { offers, seo: s, findings: productFindings(offers, s, null) }; };
@@ -69,13 +68,20 @@ test('message says when nothing was drafted', () => {
   assert.ok(draftMessage({ products: 1, shopping: 0, seo: 0, notes: [] }).error);
   assert.match(draftMessage({ products: 2, shopping: 1, seo: 3, notes: [] }).ok, /1 Shopping title, 3 page fixes/);
 });
-test('says in plain words what the Hub will fix', () => {
-  const f = (area, fix) => ({ area, fix, text: '' });
-  assert.deepEqual(hubWillFix({ findings: [f('seo', 'hub'), f('shopping', 'hub'), f('ads', 'person')] }), ['Shopping title', 'Google search text']);
-  assert.deepEqual(hubWillFix({ findings: [f('shopping', 'person')] }), []);
-});
 test('drafted fixes leave the list, a person\'s jobs stay', () => {
-  const row = { seo: seo({ sent: true }), findings: [{ area: 'shopping', fix: 'hub', text: 'a' }, { area: 'seo', fix: 'hub', text: 'b' }, { area: 'ads', fix: 'person', text: 'c' }] };
-  assert.equal(texts(openFindings(row, true)), 'c'); assert.equal(texts(openFindings(row, false)), 'a | c');
-  assert.equal(texts(openFindings({ ...row, seo: seo() }, true)), 'b | c');
+  const row = { findings: [{ area: 'shopping', fix: 'hub', text: 'a' }, { area: 'seo', fix: 'hub', text: 'b' }, { area: 'ads', fix: 'person', text: 'c' }] };
+  assert.equal(texts(openFindings(row, { title: true, page: true })), 'c');
+  assert.equal(texts(openFindings(row, { title: false, page: true })), 'a | c');
+});
+test('the title a person typed is what gets approved', () => {
+  assert.equal(approvedTitles([offer({ title: 'Whey' })], '  My own  title ')[0].after, 'My own title');
+  assert.deepEqual(approvedTitles([offer()], 'Acme Whey Isolate 1kg'), []);
+  assert.throws(() => approvedTitles([offer()], '  '), /empty/); assert.throws(() => approvedTitles([offer()], 'x'.repeat(151)), /too long/);
+  assert.deepEqual(approvedTitles([offer({ title: 'Whey', size: '1kg' }), offer({ offerId: 'b', title: 'Whey', size: '2kg' })], 'ignored').map((x) => x.after), ['Acme Whey - 1kg', 'Acme Whey - 2kg']);
+});
+test('filters pick the right products', () => {
+  const by = (findings) => FILTERS.filter((f) => f.test({ findings })).map((f) => f.key);
+  assert.deepEqual(by(productFindings([offer({ status: 'NOT_ELIGIBLE_OR_DISAPPROVED' })], null, null)), ['all', 'blocked']);
+  assert.deepEqual(by(productFindings([offer({ title: 'Whey' })], seo({ issues: ['No meta description'] }), null)), ['all', 'titles', 'pages']);
+  assert.deepEqual(by([]), []);
 });

@@ -9,7 +9,7 @@ import {AdSetupPage,AdStepCheck} from "@/components/ad-workflow";
 import {AdRulesPage} from "@/components/ad-rules";
 import {AdChangesView} from "@/components/ad-changes";
 import {PageHeader,Flash} from "@/components/ui";
-import {ChannelResultsPage} from "@/components/channel-results-page";
+import {ShoppingPage} from "@/components/shopping-page";
 export const maxDuration=600;
 export default async function ChannelSection({params,searchParams}:{params:Promise<{section:string}>;searchParams:SP}) {
  const {section}=await params;
@@ -20,7 +20,7 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  if(section==="rules")return <AdRulesPage searchParams={searchParams}/>;
  if(section==="standards")return <AdStandardsPage searchParams={searchParams}/>;
  if(section==="reports")return <ChannelReports channel="paid" searchParams={searchParams}/>;
- if(section==="shopping")return <ChannelResultsPage part="merchant" searchParams={searchParams}/>;
+ if(section==="shopping")return <ShoppingPage searchParams={searchParams}/>;
  if(!["opportunities", "tasks", "ad-copy"].includes(section))notFound();
  const view=<ChannelWorkbench channel="paid" mode={section as "opportunities"|"tasks"|"ad-copy"} searchParams={searchParams}/>;
  if(section!=="opportunities")return view;
