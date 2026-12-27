@@ -10,6 +10,8 @@ import { OutArrow } from "./move-arrow";
 import { Steps, atStep } from "@/components/steps";
 import { ChooseClient } from "@/components/choose-client";
 import { MapRanking } from "./map-ranking";
+import { getKeywordDataConfig } from "@/lib/keyword-data-config";
+import { dataforseoReady } from "@/lib/keyword-data-math";
 import { GbpNumbers, GbpReviews, ReviewGrowth } from "./gbp-live";
 import { GbpCheck } from "./gbp-check";
 import { getLink } from "@/lib/client-integrations";
@@ -61,7 +63,9 @@ export async function ChannelWorkbench({channel,mode,searchParams}:{channel:Chan
   const {current,previous}=selectedRange(sp,30), ready=await isConfigured.ai();
   const params=new URLSearchParams({...Object.fromEntries(rangeQuery(sp)),client:client?.id??""});
   // Local is split into short tabs; a link to a step (saved drafts) belongs to the writing one.
-  const part=mode!=="gmb"?null:LOCAL_PARTS.find(p=>p.key===one(sp.part))?.key??(sp.step?"posts":"overview");if(part)params.set("part",part);
+  // Map ranking only works with DataForSEO (paid), so its tab stays hidden until that is switched on.
+  const parts=mode==="gmb"&&!dataforseoReady(await getKeywordDataConfig())?LOCAL_PARTS.filter(p=>p.key!=="map"):LOCAL_PARTS;
+  const part=mode!=="gmb"?null:parts.find(p=>p.key===one(sp.part))?.key??(sp.step?"posts":"overview");if(part)params.set("part",part);
   const page=mode==="gmb"?"/local":`${config.root}/${mode}`;const here=`${page}?${params}`;const partHref=(p:string)=>{const q=new URLSearchParams(params);q.set("part",p);return `${page}?${q}`;};
   const inbox=mode==="opportunities";
   const state=one(sp.state)??(mode==="tasks"?"approved":"new");
@@ -126,7 +130,7 @@ export async function ChannelWorkbench({channel,mode,searchParams}:{channel:Chan
     {mode==="opportunities"||mode==="tasks"||mode==="content-refresh"?<DateToolbar defaultDays={30} description="AI analysis period · Search Console data is final, about 3 days behind · saved queue is not limited by date" compare={false}/>:null}
     <Flash sp={sp}/>
     {mode==="ad-copy"&&client&&<AdStepCheck client={client} step="write"/>}
-    {part&&client&&<Tabs active={part} items={LOCAL_PARTS.map(p=>({...p,href:partHref(p.key)}))}/>}
+    {part&&client&&<Tabs active={part} items={parts.map(p=>({...p,href:partHref(p.key)}))}/>}
     {part&&!client&&<ChooseClient path="/local" why="The Google profile is shown for one client at a time."/>}
     {client&&(!part||part==="posts")&&<Steps steps={wizardSteps}/>}
     {!ready&&(!part||(client&&(part==="reviews"||part==="posts")))&&<div className="channel-notice">AI is not configured. <Link href="/settings?tab=ai" className="link">Configure your AI provider</Link> to generate drafts and plans. Saved work remains available.</div>}

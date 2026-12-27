@@ -49,6 +49,8 @@ after(async () => {
 test("nothing is paid for until DataForSEO is on and searches are saved", async () => {
   await saveKeywordDataConfig(KEYWORD_DATA_DEFAULTS);
   await assert.rejects(postMapChecks(c, "101"), /Connect DataForSEO/);
+  assert.match((await localMapRanking(c)).note, /Map ranking is off/);
+  assert.deepEqual([await mapGridWeekly(c), await collectMapResults()], [[], { saved: 0, errors: [] }]);
   await config();
   await assert.rejects(postMapChecks(c, "101"), /Add at least one search/);
   await assert.rejects(saveMapSetup(c.id, "999", { keywords: ["x y"], reachKm: 5 }), /isn't linked/);

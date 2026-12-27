@@ -486,6 +486,7 @@ export async function localMapRanking(c: Client, a: { location?: string; search?
   const [{ mapReport }, { spotName }] = await Promise.all([import("./map-grid"), import("./map-grid-rules")]);
   const first = await mapReport(c);
   if (!first) throw new ToolError(`${c.name} has no Google Business Profile linked (Client setup → Leads & listings).`);
+  if (!first.connected) return { client: c.name, searches: [], note: "Map ranking is off: it needs DataForSEO, which isn't switched on." };
   const place = a.location ? first.places.find((p) => p.label.toLowerCase().includes(a.location!.toLowerCase())) : first.places[0];
   if (!place) throw new ToolError(`No linked location matches “${a.location}”. Linked: ${first.places.map((p) => p.label).join("; ")}.`);
   const base = place.id === first.location ? first : (await mapReport(c, { location: place.id }))!;
