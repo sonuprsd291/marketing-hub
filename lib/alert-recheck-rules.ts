@@ -21,7 +21,7 @@ export const oneOff = (type: string) => /^(ad_rule:|auto_undo:)/.test(type);
 /** Alerts that need a source to be tested. Without it they can never be confirmed or cleared, so they close and say why. */
 const NEEDS: { type: RegExp; source: "meta" | "google_ads" | "ads" | "gsc" | "website" | "ga4" | "gbp" }[] = [
   { type: /^meta_/, source: "meta" }, { type: /^gads_/, source: "google_ads" }, { type: /^budget_/, source: "ads" }, { type: /^(seo_clicks_drop|rank_drop)$/, source: "gsc" },
-  { type: /^(site_down|robots_server_error|sitemap_problems|broken_pages|missing_pages_hidden|content_quality)$/, source: "website" }, { type: /^ga4_/, source: "ga4" }, { type: /^gbp_reviews_(stalled|slowing)$/, source: "gbp" },
+  { type: /^(site_down|robots_server_error|sitemap_problems|broken_pages|missing_pages_hidden|content_quality)$/, source: "website" }, { type: /^ga4_/, source: "ga4" }, { type: /^gbp_(reviews_(stalled|slowing)|profile_changed)$/, source: "gbp" },
 ];
 const SOURCE_NAME = { meta: "Meta Ads", google_ads: "Google Ads", ads: "An ad account", gsc: "Search Console", website: "The website", ga4: "GA4", gbp: "Google Business Profile" } as const;
 /** Why an alert can't be tested any more, or null while its source is connected. */

@@ -56,6 +56,7 @@ export async function syncGbp(c: Client): Promise<string | null> {
   // The profile check is an extra: it keeps its own errors and never fails the sync.
   await tidyGbpChecks(c.id, places.map((p) => locationId(p.location))).catch(() => undefined);
   await tidyProfileChanges().catch(() => undefined);
+  await import("./gbp-items").then((m) => m.tidyItems()).catch(() => undefined);
   if (!places.length) return null;
   try {
     const known = new Set((await db.select({ name: gbpReviews.name }).from(gbpReviews).where(eq(gbpReviews.clientId, c.id))).map((r) => r.name));

@@ -10,6 +10,7 @@ import { safeFetch } from "../safe-fetch";
 import { robotsOutage } from "../tech-rules";
 import { getLink } from "../client-integrations";
 import { gbpReviewFlow } from "../gbp";
+import { outsideEdits } from "../gbp-check";
 import { totalsFor, derived, type Totals } from "../metrics";
 import { money, pct, safeDiv } from "../format";
 import { siteHealthAlerts } from "../seo-health";
@@ -155,6 +156,9 @@ export async function checkAlerts(c: Client, rows: Map<string, AlertRow> = new M
   out.push(...await siteHealthAlerts(c, { rows, read, res }).catch(() => []));
   const gbp = await getLink(c.id, "gbp").then((l) => Boolean(l?.config.location), () => null);
   if (gbp) {
+    const edits = await outsideEdits(c.id).catch(() => null);
+    if (edits?.length) out.push({ type: "gbp_profile_changed", severity: "warning", message: `The Google profile changed outside the Hub: ${edits.map((e) => `${e.label ? `${e.label}: ` : ""}${e.changes.map((x) => x.what.toLowerCase()).join(", ")}`).join("; ")}. Check that it is right in Local → Profile.` });
+    else gone("gbp_profile_changed", !!edits, "Someone checked the change, or it was put back.");
     const flow = await gbpReviewFlow(c.id).catch(() => null);
     if (flow?.status === "stalled") out.push({ type: "gbp_reviews_stalled", severity: "warning", message: `Google reviews: ${flow.message}` });
     if (flow?.status === "slowing") out.push({ type: "gbp_reviews_slowing", severity: "info", message: `Google reviews are slowing: ${flow.message}` });

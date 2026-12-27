@@ -11,6 +11,9 @@ export const PLACES = [
 export const broken = new Set((process.env.GBP_MOCK_BROKEN ?? "").split(",").filter(Boolean));
 /** What was sent to Google per location, and every write call (validateOnly ones included). Set `refuse` to make Google reject edits. */
 export const edited = {}, writes = [], google = { refuse: null };
+/** Photos, posts and features per location. */
+export const media = {}, posts = {}, attributes = {};
+const CATEGORIES = ["Laptop repair service", "Computer repair service", "Data recovery service", "Laptop store", "Electronics repair shop"].map((displayName) => ({ name: `categories/gcid:${displayName.toLowerCase().replace(/ /g, "_")}`, displayName }));
 export const name = (id) => `${A}/locations/${id}`;
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -20,6 +23,19 @@ function answer(url, init) {
   const u = new URL(url), at = (id) => PLACES.find((p) => p.id === id);
   if (u.hostname === "mybusinessaccountmanagement.googleapis.com") return json({ accounts: [{ name: A }] });
   if (u.hostname === "mybusinessbusinessinformation.googleapis.com") {
+    if (u.pathname === "/v1/categories") { const w = u.searchParams.get("filter").split("=")[1].toLowerCase(); return json({ categories: CATEGORIES.filter((c) => c.displayName.toLowerCase().includes(w)) }); }
+    if (u.pathname === "/v1/attributes") return json({ attributeMetadata: [
+      { parent: "attributes/url_instagram", valueType: "URL", displayName: "Instagram", groupDisplayName: "Social media" }, { parent: "attributes/has_wheelchair_accessible_entrance", valueType: "BOOL", displayName: "Wheelchair accessible entrance", groupDisplayName: "Accessibility" },
+      { parent: "attributes/pay_card", valueType: "REPEATED_ENUM", displayName: "Cards accepted", groupDisplayName: "Payments", valueMetadata: [{ value: "visa", displayName: "Visa" }, { value: "rupay", displayName: "RuPay" }] }, { parent: "attributes/old", valueType: "BOOL", displayName: "Old", deprecated: true }] });
+    if (u.pathname.endsWith("/attributes")) {
+      const id = u.pathname.split("/").at(-2), now = (attributes[id] ??= {});
+      if (init?.method === "PATCH") {
+        const body = JSON.parse(init.body), mask = u.searchParams.get("attributeMask").split(",");
+        writes.push({ id, check: false, mask: mask.join(","), body });
+        for (const n of mask) { const a = body.attributes.find((x) => x.name === n); if (a) now[n] = a; else delete now[n]; }
+      }
+      return json({ name: `locations/${id}/attributes`, attributes: Object.values(now) });
+    }
     if (u.pathname.endsWith("/locations")) return json({ locations: PLACES.map((p) => ({ name: `locations/${p.id}`, title: p.title, storefrontAddress: { addressLines: p.address.slice(0, -2), locality: p.address.at(-2), administrativeArea: p.address.at(-1) }, metadata: { placeId: `P${p.id}`, mapsUri: `https://maps.example/${p.id}` } })) });
     const id = u.pathname.split("/").at(-1);
     if (init?.method === "PATCH") {
@@ -49,6 +65,17 @@ function answer(url, init) {
     }
     const datedValues = (n) => Array.from({ length: 90 }, (_, i) => { const d = new Date(Date.now() - (i + 2) * 86400000); return { date: { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() }, value: String(n) }; });
     return json({ multiDailyMetricTimeSeries: [{ dailyMetricTimeSeries: [["BUSINESS_IMPRESSIONS_MOBILE_SEARCH", p.views], ["CALL_CLICKS", p.calls], ["WEBSITE_CLICKS", p.calls * 2], ["BUSINESS_DIRECTION_REQUESTS", p.calls * 3]].map(([dailyMetric, n]) => ({ dailyMetric, timeSeries: { datedValues: datedValues(n) } })) }] });
+  }
+  const v4 = u.hostname === "mybusiness.googleapis.com" && u.pathname.match(/^\/v4\/(accounts\/\d+\/locations\/\d+)\/(media|localPosts)(?:\/([\w-]+))?$/);
+  if (v4) {
+    const [, place, kind, item] = v4, list = ((kind === "media" ? media : posts)[id] ??= []);
+    if (init?.method === "DELETE") { const i = list.findIndex((x) => x.name.endsWith(`/${item}`)); if (i < 0) return json({ error: { code: 404, message: "Not found." } }, 404); list.splice(i, 1); return json({}); }
+    if (init?.method === "POST") {
+      if (google.refuse) return json({ error: { code: 400, status: "INVALID_ARGUMENT", message: google.refuse } }, 400);
+      const made = { name: `${place}/${kind}/${kind}${list.length + 1}-${Date.now()}`, createTime: new Date().toISOString(), ...JSON.parse(init.body), ...(kind === "localPosts" ? { state: "LIVE", searchUrl: "https://search.example/post" } : {}) };
+      list.unshift(made); return json(made);
+    }
+    return json(kind === "media" ? { mediaItems: list, totalMediaItemCount: list.length } : { localPosts: list });
   }
   if (u.hostname === "mybusiness.googleapis.com" && u.pathname.endsWith("/reviews")) {
     const reviews = p.count ? [0, 1].map((i) => ({ name: `${name(id)}/reviews/r${i}`, reviewId: `r${i}`, reviewer: { displayName: `Reviewer ${id}-${i}` }, starRating: i ? "FIVE" : "FOUR", comment: "Quick repair, thank you.", createTime: new Date(Date.now() - (5 + i) * 86400000).toISOString(), ...(i ? { reviewReply: { comment: "Thank you!", updateTime: new Date().toISOString() } } : {}) })) : [];

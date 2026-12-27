@@ -27,6 +27,7 @@ import { measureSocialOutcomes } from "../social-outcomes";
 import { syncAllSocialMedia } from "../social-media-sync";
 import { measurePaidOutcomes } from "../paid-outcomes";
 import { publishDuePosts } from "./social";
+import { publishDueItems } from "../gbp-items";
 import { pullAllIndiamart } from "../indiamart";
 import { sendEmail } from "../email";
 import { emailWanted } from "../notify-settings";
@@ -194,6 +195,9 @@ export async function runJob(name: JobName, parts?: readonly ToolId[]) {
       return logRun("publish", async () => {
         // The social job does this every 5 minutes; here too, for servers whose schedule does not have that job yet.
         const r = await publishDuePosts();
+        // Google Business Profile posts someone approved for a later time.
+        const gbp = await publishDueItems().catch((e) => ({ sent: 0, errors: [e instanceof Error ? e.message : String(e)] }));
+        const gbpMsg = `${gbp.sent ? `. ${gbp.sent} Google Business post${gbp.sent === 1 ? "" : "s"} sent` : ""}${gbp.errors.length ? `. Google Business posts: ${gbp.errors.slice(0, 3).join("; ")}` : ""}`;
         // IndiaMART enquiries are pulled here too, so they reach the CRM within ~15 minutes.
         const im = await pullAllIndiamart().catch((e) => [`IndiaMART: ${e instanceof Error ? e.message : e}`]);
         // Live Google checks queued by the daily sync are read as soon as DataForSEO finishes them.
@@ -207,7 +211,7 @@ export async function runJob(name: JobName, parts?: readonly ToolId[]) {
         // Last, so it also covers what this run just did.
         const push = await runNotifications().catch((e) => ({ sent: 0, errors: [e instanceof Error ? e.message : String(e)] }));
         const pushMsg = `${push.sent ? `. ${push.sent} notification${push.sent === 1 ? "" : "s"} sent` : ""}${push.errors.length ? `. Notifications: ${push.errors.join("; ")}` : ""}`;
-        return { status: r.failed || serp.errors.length || gsc.errors.length || push.errors.length ? "partial" : "success", message: `${r.published} published, ${r.failed} failed${im.length ? `. IndiaMART: ${im.join("; ")}` : ""}${serpMsg}${gscMsg}${pushMsg}` };
+        return { status: r.failed || gbp.errors.length || serp.errors.length || gsc.errors.length || push.errors.length ? "partial" : "success", message: `${r.published} published, ${r.failed} failed${im.length ? `. IndiaMART: ${im.join("; ")}` : ""}${gbpMsg}${serpMsg}${gscMsg}${pushMsg}` };
       });
     case "weekly":
     case "monthly":

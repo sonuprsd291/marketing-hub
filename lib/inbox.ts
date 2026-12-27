@@ -2,8 +2,8 @@ import { and, count, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm
 import { waitingReports } from "@/lib/report-queue";
 import { ideaOnly } from "@/lib/idea-queue";
 import { TOP_IDEAS } from "@/lib/idea-queue-rules";
-import { db, socialPosts, contentIdeas, seoChanges, adChanges, gbpReviews, gbpChanges, creatorCollabs, creatorMessages } from "@/lib/db";
-import { linkedLocation, linkedReview } from "@/lib/gbp-scope";
+import { db, socialPosts, contentIdeas, seoChanges, adChanges, gbpReviews, gbpChanges, gbpItems, creatorCollabs, creatorMessages } from "@/lib/db";
+import { linkedItem, linkedLocation, linkedReview } from "@/lib/gbp-scope";
 import { channelCondition } from "@/lib/channel-data";
 import { OPEN_MESSAGES } from "@/lib/creator-collab-rules";
 import { pendingApprovals } from "@/lib/seo-autopilot";
@@ -18,7 +18,7 @@ const total = (m: Map<string, number>, ids: string[] | null) => [...m].reduce((n
 /** Counts per inbox tab (and per client, for the menu badge). `ids` null = every client. */
 export async function inboxCounts(ids: string[] | null) {
   const scope = ids ? (ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]) : null;
-  const [approvals, drafts, adWaiting, rep, seoIdeas, paidIdeas, socialIdeas, posts, replies, creatorMsgs, profile] = await Promise.all([
+  const [approvals, drafts, adWaiting, rep, seoIdeas, paidIdeas, socialIdeas, posts, replies, creatorMsgs, profile, gbpPosts] = await Promise.all([
     pendingApprovals().then((rows) => rows.map((r) => ({ clientId: r.clientId, n: 1 }))).catch(() => [] as Row[]),
     db.select({ clientId: seoChanges.clientId, n: count() }).from(seoChanges).where(and(or(eq(seoChanges.status, "draft"), and(eq(seoChanges.status, "approved"), sql`${seoChanges.applied} ? 'held'`)), (scope ? inArray(seoChanges.clientId, scope) : undefined))).groupBy(seoChanges.clientId).catch(() => [] as Row[]),
     db.select({ clientId: adChanges.clientId, n: count() }).from(adChanges).where(and(inArray(adChanges.status, ["draft", "approved"]), (scope ? inArray(adChanges.clientId, scope) : undefined))).groupBy(adChanges.clientId).catch(() => [] as Row[]),
@@ -30,6 +30,7 @@ export async function inboxCounts(ids: string[] | null) {
     db.select({ clientId: gbpReviews.clientId, n: count() }).from(gbpReviews).where(and(isNotNull(gbpReviews.draft), isNull(gbpReviews.reply), linkedReview, (scope ? inArray(gbpReviews.clientId, scope) : undefined))).groupBy(gbpReviews.clientId).catch(() => [] as Row[]),
     db.select({ clientId: creatorCollabs.clientId, n: count() }).from(creatorMessages).innerJoin(creatorCollabs, eq(creatorMessages.collabId, creatorCollabs.id)).where(and(inArray(creatorMessages.status, OPEN_MESSAGES), (scope ? inArray(creatorCollabs.clientId, scope) : undefined))).groupBy(creatorCollabs.clientId).catch(() => [] as Row[]),
     db.select({ clientId: gbpChanges.clientId, n: count() }).from(gbpChanges).where(and(eq(gbpChanges.status, "draft"), linkedLocation, (scope ? inArray(gbpChanges.clientId, scope) : undefined))).groupBy(gbpChanges.clientId).catch(() => [] as Row[]),
+    db.select({ clientId: gbpItems.clientId, n: count() }).from(gbpItems).where(and(eq(gbpItems.status, "draft"), linkedItem, (scope ? inArray(gbpItems.clientId, scope) : undefined))).groupBy(gbpItems.clientId).catch(() => [] as Row[]),
   ]);
   // A list opens on its top ideas, so that is what the badge counts.
   const top = (rows: Row[]) => rows.map((r) => ({ ...r, n: Math.min(Number(r.n), TOP_IDEAS) }));
@@ -38,7 +39,7 @@ export async function inboxCounts(ids: string[] | null) {
     "paid-changes": add(new Map(), adWaiting),
     reports: add(new Map(), rep),
     reviews: add(new Map(), replies),
-    profile: add(new Map(), profile),
+    profile: add(add(new Map(), profile), gbpPosts),
     "seo-ideas": add(new Map(), top(seoIdeas)),
     "paid-ideas": add(new Map(), top(paidIdeas)),
     social: add(add(new Map(), top(socialIdeas)), posts),

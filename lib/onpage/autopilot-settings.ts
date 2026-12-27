@@ -1,4 +1,5 @@
 import "server-only";
+import { getLink } from "@/lib/client-integrations";
 import { eq } from "drizzle-orm";
 import { db, ctrAutomations, editorialAutomations, type Client } from "../db";
 import { getAutopilot, saveAutopilot } from "../seo-autopilot";
@@ -11,14 +12,15 @@ import { getSetting } from "../settings";
  */
 export type SeoAutopilot = { technical: boolean; ctr: boolean; ctrPages: number; refresh: boolean; articles: boolean; gmb: boolean; links: boolean; products: boolean; ideas: boolean; modes: Record<AutoJob, JobMode> };
 
-export async function getSeoAutopilot(clientId: string): Promise<SeoAutopilot & { needs: { gmbProfile: boolean } }> {
-  const [base, ctr, ed, gmb] = await Promise.all([
+export async function getSeoAutopilot(clientId: string): Promise<SeoAutopilot & { needs: { gmbProfile: boolean; gbpLinked: boolean } }> {
+  const [base, ctr, ed, gmb, gbp] = await Promise.all([
     getAutopilot(clientId),
     db.query.ctrAutomations.findFirst({ where: eq(ctrAutomations.clientId, clientId) }),
     db.query.editorialAutomations.findFirst({ where: eq(editorialAutomations.clientId, clientId) }),
     getSetting(`gmb_profile:${clientId}`),
+    getLink(clientId, "gbp").then((l) => !!l?.config.location, () => false),
   ]);
-  return { technical: base.technical, refresh: base.refresh, gmb: base.gmb, links: base.links, products: base.products, ideas: base.ideas, modes: base.modes, ctr: Boolean(ctr?.enabled), ctrPages: ctr?.pagesPerRun ?? 2, articles: Boolean(ed?.enabled), needs: { gmbProfile: Boolean(gmb) } };
+  return { technical: base.technical, refresh: base.refresh, gmb: base.gmb, links: base.links, products: base.products, ideas: base.ideas, modes: base.modes, ctr: Boolean(ctr?.enabled), ctrPages: ctr?.pagesPerRun ?? 2, articles: Boolean(ed?.enabled), needs: { gmbProfile: Boolean(gmb), gbpLinked: gbp } };
 }
 
 /** Saves the switches. Days and times keep their earlier values (Monday 09:00 India time by default). */
