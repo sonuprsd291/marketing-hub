@@ -14,6 +14,8 @@ export type SourceFacts = {
 };
 
 export const NO_DATA_DAYS = 3;
+/** A source whose first numbers are newer than this is still new: a month's total from it is not a full month. */
+export const NEW_DAYS = 28;
 /** How many days behind each source normally is. */
 const LAG: Record<string, number> = { gsc: 3, bing: 3 };
 /** These send no row for a day without activity (a paused ad account, a quiet lead form), so only the reading itself can be late. */
@@ -39,7 +41,9 @@ export function sourceState(f: SourceFacts): SourceState {
     if (since < NO_DATA_DAYS + lag) return out(f.error ? "error" : "collecting", `Collecting since ${niceDate(f.linkedAt!)}${failed}`);
     return out("no_data", `Connected on ${niceDate(f.linkedAt!)}, no data in ${nDays(since)}${failed}`, since, true);
   }
-  const base = `Connected, last data on ${niceDate(f.last)}`;
+  // Ad accounts and lead sources start with the first activity, not with the connection.
+  const young = !sparse && !!f.first && gap(f.first, f.today) < NEW_DAYS;
+  const base = young ? `Collecting since ${niceDate(f.first!)}, last data on ${niceDate(f.last)}` : `Connected, last data on ${niceDate(f.last)}`;
   if (sparse) {
     // No row is normal here; no successful reading is not. Connections from before readings were recorded fall back on the last row.
     const late = readLate ?? Math.max(0, gap(f.last, f.today) - lag);

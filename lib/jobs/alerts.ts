@@ -15,11 +15,12 @@ import { money, pct, safeDiv } from "../format";
 import { siteHealthAlerts } from "../seo-health";
 import { sourceEntries } from "../source-state";
 import { sourceAlert } from "../source-state-rules";
-import { emptyChecked, untestable, type AlertRow, type Checked } from "../alert-recheck-rules";
+import { adsQuiet, emptyChecked, untestable, type AlertRow, type Checked } from "../alert-recheck-rules";
 import { latestAlerts, saveCheck } from "../alert-store";
 
 type NewAlert = { type: string; severity: "info" | "warning" | "critical"; message: string; evidence?: { items?: string[]; usual?: number } };
 
+const QUIET = "No ads ran in the last 8 days, so this daily figure no longer applies.";
 const perDay = (t: Totals, days: number) => {
   const out = { ...t };
   for (const k of Object.keys(out) as (keyof Totals)[]) out[k] = out[k] / days;
@@ -68,6 +69,7 @@ export async function checkAlerts(c: Client, rows: Map<string, AlertRow> = new M
     gone("meta_cpl_high", metaRead && (!th.cplMax || (yt.leads > 0 && yd.cpl <= th.cplMax)), th.cplMax ? `${cost} is back under your limit.` : "The cost limit was removed.");
     gone("meta_cpl_spike", metaRead && yt.leads > 0 && bd.cpl > 0 && yd.cpl <= usual("meta_cpl_spike", bd.cpl) * ALERT_RULES.costRatio, `${cost} is back to normal.`);
     gone("meta_low_ctr", metaRead && yt.impressions >= ALERT_RULES.minMetaImpressions && yd.ctr >= (th.ctrMin ?? ALERT_RULES.metaCtrMin) * 0.9, "Link CTR is back on target.");
+    for (const t of adsQuiet(rows.keys(), "meta_", { read: metaRead, spend: yt.spend + bt.spend, impressions: yt.impressions + bt.impressions })) gone(t, true, QUIET);
     const zeroLeadLimit = th.zeroLeadSpend ?? ALERT_RULES.zeroResultSpend;
     if (yt.spend >= zeroLeadLimit && yt.leads === 0 && bt.leads > 0) {
       out.push({ type: "meta_zero_leads", severity: "critical", message: `Meta spent ${m(yt.spend)} yesterday with zero ${resultLabel} (usually ${(avg.leads).toFixed(1)}/day).` });
@@ -100,6 +102,7 @@ export async function checkAlerts(c: Client, rows: Map<string, AlertRow> = new M
     gone("gads_cpc_spike", adsRead && yt.clicks >= ALERT_RULES.minGoogleClicks && cpc <= usual("gads_cpc_spike", avgCpc) * ALERT_RULES.costRatio, "Cost per click is back to normal.");
     gone("gads_cost_spike", adsRead && yt.spend > 0 && yt.spend <= usual("gads_cost_spike", avg.spend) * ALERT_RULES.googleSpendRatio, "Daily spend is back to normal.");
     gone("gads_zero_conv", adsRead && yt.leads > 0, `Google Ads brought ${ecommerce ? "purchases" : "conversions"} again.`);
+    for (const t of adsQuiet(rows.keys(), "gads_", { read: adsRead, spend: yt.spend + bt.spend, impressions: yt.impressions + bt.impressions })) gone(t, true, QUIET);
     if (yt.clicks >= ALERT_RULES.minGoogleClicks && avgCpc > 0 && cpc > avgCpc * ALERT_RULES.costRatio) {
       out.push({ type: "gads_cpc_spike", severity: "warning", message: `Google Ads CPC rose to ${m(cpc)} (7-day avg ${m(avgCpc)}). Check auction competition and bids.`, evidence: { usual: avgCpc } });
     }

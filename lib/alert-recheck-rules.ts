@@ -3,7 +3,7 @@
  * An alert closes on its own only when a check that worked says the problem is gone; a check that failed changes nothing.
  * Pure (no server imports) so scripts/test-alert-recheck.mjs can import it.
  */
-import type { WpSnapshot } from "./site-security-rules";
+import { unpublishedMessage, type WpSnapshot } from "./site-security-rules";
 
 /** items: what is still wrong (account ids, plugins, pages). ours: the ones the team said were theirs. usual: the normal figure when it started. */
 export type Evidence = { items?: string[]; ours?: string[]; usual?: number };
@@ -29,6 +29,10 @@ export function untestable(type: string, connected: Record<keyof typeof SOURCE_N
   const n = NEEDS.find((x) => x.type.test(type));
   return n && !connected[n.source] ? `${SOURCE_NAME[n.source]} is no longer ${n.source === "website" ? "saved for this client" : "connected"}, so this can't be tested. It was not confirmed as fixed.` : null;
 }
+/** Alerts about one day's ad figures. When no ads run any more there is no such day left to compare. */
+const DAY_FIGURE = /^(meta_(cpl_high|cpl_spike|low_ctr|zero_leads)|gads_(cpc_spike|cost_spike|zero_conv))$/;
+/** Day-figure alerts of an ad source that was read and showed nothing for the whole period. "Stopped spending" stays: that is still true. */
+export const adsQuiet = (types: Iterable<string>, prefix: "meta_" | "gads_", x: { read: boolean; spend: number; impressions: number }): string[] => (x.read && !(x.spend > 0) && !(x.impressions > 0) ? [...types].filter((t) => t.startsWith(prefix) && DAY_FIGURE.test(t)) : []);
 export const SECURITY = ["wp_new_admin", "wp_plugins_changed", "posts_unpublished"] as const;
 
 const uniq = (xs: string[]) => [...new Set(xs)];
@@ -65,7 +69,9 @@ export function recheckSecurity(rows: Map<string, AlertRow>, cur: WpSnapshot, ou
     const row = rows.get(type); if (!row || (row.resolved && !row.closedHow)) continue;
     const items = itemsOf(type, row.message, row.evidence); if (!items) continue;
     const left = stillThere(type, items, cur), ours = stillThere(type, row.evidence?.ours ?? [], cur); if (!left || !ours) continue;
-    out.items.set(type, { items: left, ours });
+    // Pages are named from today's reading; without one the first message stays. New ones found today are counted in.
+    const now = type === "posts_unpublished" ? uniq([...left, ...(out.found.find((f) => f.type === type)?.evidence?.items ?? [])]).filter((i) => !ours.includes(i)) : [], named = now.length > 0 && cur.leftPublished?.some((p) => now.includes(p.key));
+    out.items.set(type, { items: left, ours, ...(named ? { message: unpublishedMessage(now, cur.leftPublished, true) } : {}) });
     if (left.length) out.still.add(type); else if (!ours.length || !row.quiet) out.gone.set(type, GONE_SECURITY[type]);
   }
 }

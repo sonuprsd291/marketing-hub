@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nextStep, itemsOf, stillThere, recheckSecurity, emptyChecked, mergeEvidence, markOurs, checkLine, oneOff } from "../lib/alert-recheck-rules.ts";
+import { nextStep, itemsOf, stillThere, recheckSecurity, emptyChecked, mergeEvidence, markOurs, checkLine, oneOff, adsQuiet } from "../lib/alert-recheck-rules.ts";
 import { securityAlerts, adminMessage } from "../lib/site-security-rules.ts";
 
 const row = (x = {}) => ({ resolved: false, closedHow: null, quiet: false, day: "2026-12-01", lastDay: "2026-12-10", evidence: null, message: "", ...x });
@@ -61,4 +61,18 @@ test("the line under an alert says what the last check could tell", () => {
   assert.match(checkLine({ type: "site_down", checkState: "still", checkedAt: at }, d), /still there/);
   assert.match(checkLine({ type: "site_down", checkState: "unknown", checkedAt: at }, d), /stays open/);
   assert.match(checkLine({ type: "ad_rule:1", checkState: null, checkedAt: null }, d), /can't retest/);
+});
+test("an open alert about pages taken down is reworded with the names read today", () => {
+  const old = new Map([["posts_unpublished", row({ message: "2 published posts and pages were taken down: /, /.", evidence: { items: ["page:8", "page:9"] } })]]);
+  const x = emptyChecked(); recheckSecurity(old, site({ leftPublished: [{ key: "page:9", link: "https://x.com/?page_id=9", status: "draft", slug: "contact", title: "" }] }), x);
+  assert.match(x.items.get("posts_unpublished").message, /\/contact\//);
+  const y = emptyChecked(); recheckSecurity(old, site({ leftPublished: null }), y);
+  assert.equal(y.items.get("posts_unpublished").message, undefined, "nothing read: the first message stays");
+});
+test("daily ad alerts close once no ads run; a failed read or a stopped account closes nothing", () => {
+  const types = ["meta_low_ctr", "meta_stopped", "gads_cpc_spike", "ad_rule:1"], none = { read: true, spend: 0, impressions: 0 };
+  assert.deepEqual(adsQuiet(types, "meta_", none), ["meta_low_ctr"]);
+  assert.deepEqual(adsQuiet(types, "gads_", none), ["gads_cpc_spike"]);
+  assert.deepEqual(adsQuiet(types, "gads_", { ...none, read: false }), []);
+  assert.deepEqual(adsQuiet(types, "gads_", { ...none, impressions: 40 }), []);
 });

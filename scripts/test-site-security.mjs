@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { securityAlerts, mergeSnapshot } from "../lib/site-security-rules.ts";
+import { securityAlerts, mergeSnapshot, unpublishedMessage } from "../lib/site-security-rules.ts";
 
 const snap = (o = {}) => ({ at: "2026-12-18T00:00:00Z", published: Array.from({ length: 60 }, (_, i) => `post:${i + 1}`), leftPublished: [], admins: [{ id: 1, since: null }], plugins: [{ plugin: "wordfence/wordfence.php", active: true, version: "8" }, { plugin: "seo-by-rank-math/rank-math.php", active: true, version: "1" }], ...o });
 
@@ -29,4 +29,13 @@ test("a part the login can't read keeps yesterday's value, so it doesn't look li
   const m = mergeSnapshot(prev, snap({ admins: null, plugins: null }));
   assert.deepEqual(m.admins, prev.admins);
   assert.deepEqual(securityAlerts(prev, snap({ admins: null, plugins: null, published: null })), []);
+});
+
+test("a draft is named by its slug or title, never by a bare /", () => {
+  const off = [["", "price-list__trashed", ""], ["", "", "Spring <b>sale</b>"], ["", "", ""], ["", "about", ""], ["", "team", ""], ["", "news", ""]].map(([, slug, title], i) => ({ key: `page:${i + 1}`, link: `https://x.com/?page_id=${i + 1}`, status: "draft", slug: slug.replace("__trashed", "__trashed-2"), title }));
+  const [a] = securityAlerts(snap({ published: off.map((p) => p.key) }), snap({ published: [], leftPublished: off }));
+  assert.match(a.message, /\/price-list\//); assert.match(a.message, /“Spring sale”/);
+  assert.doesNotMatch(a.message, /: \/,|, \/,/);
+  assert.match(unpublishedMessage(["page:3"], off, true), /^1 published post or page was taken down and is not back \(1 to draft\): page 3\./);
+  assert.match(unpublishedMessage(["post:9"], null), /post 9/);
 });

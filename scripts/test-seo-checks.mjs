@@ -120,3 +120,9 @@ test("an image is 'on a live page' only when the exact address that page uses fa
   assert.equal(shownText(imageUse({ missing: ["x.jpg"], pages: [] }, new Map()), true), "Not on any published page");
   assert.deepEqual(byLive([{ id: 1, use: fine }, { id: 2, use: live }]).map((x) => x.id), [2, 1]);
 });
+
+test("a source with only a few days of data still says since when it collects", () => {
+  const s = st({ first: "2026-06-18", last: "2026-06-19", activeDays: 2, lastSuccess: "2026-06-20T01:00:00Z" });
+  assert.equal(s.text, "Collecting since 18 Jun 2026, last data on 19 Jun 2026"); assert.equal(s.alert, false);
+  assert.match(sourceState({ source: "meta", connected: true, first: "2026-06-18", last: "2026-06-19", lastSuccess: "2026-06-20T01:00:00Z", today }).text, /^Connected/, "first ad activity is not the day it was connected");
+});

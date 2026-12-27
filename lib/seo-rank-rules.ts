@@ -6,7 +6,7 @@
 import { DEALER, kindOf, normKw } from "./seo-sop-keywords";
 import { wordKeys } from "./seo-profile-rules";
 
-/** Keywords one run may bring into the sheet. Ones already there never lose their place. */
+/** New keywords one run may bring into the sheet. Ones already there use no place, so the next run brings the next best. */
 export const MAX_ADD = 1000;
 /** Keywords that share too little with any service only fill a run up to here. */
 export const MAX_LOOSE = 400;
@@ -50,8 +50,10 @@ export type Pick<T> = T & Match;
 /**
  * Splits what a source found into keywords for the sheet and skipped ones with the reason. Services take turns, each
  * with its best matches first, so one big topic can't crowd out a small one. The same input always gives the same answer.
+ * Known keywords are handed back apart and use no place. They do count for the caps on weak matches and ruled-out ones,
+ * so pulling again and again never fills the sheet with those.
  */
-export function pickKeywords<T extends Found>(lists: { serviceId: string | null; ideas: T[] }[], match: ReturnType<typeof serviceMatcher>, o: { blocked: (keyword: string) => string | null; low?: SkipReason; min?: number; max?: number; loose?: number }) {
+export function pickKeywords<T extends Found>(lists: { serviceId: string | null; ideas: T[] }[], match: ReturnType<typeof serviceMatcher>, o: { blocked: (keyword: string) => string | null; low?: SkipReason; min?: number; max?: number; loose?: number; /** Already in the sheet, or taken out by a person. */ known?: (keyword: string) => boolean }) {
   const max = o.max ?? MAX_ADD, loose = Math.min(o.loose ?? MAX_LOOSE, max), byKw = new Map<string, Pick<T>>();
   for (const l of lists) for (const i of l.ideas) {
     const keyword = normKw(i.keyword), cur = byKw.get(keyword);
@@ -60,9 +62,10 @@ export function pickKeywords<T extends Found>(lists: { serviceId: string | null;
     else if ((i.searches ?? -1) > (cur.searches ?? -1)) cur.searches = i.searches;
   }
   const size = (k: Found) => k.searches ?? -1, better = (a: Pick<T>, b: Pick<T>) => b.score - a.score || size(b) - size(a) || (a.keyword < b.keyword ? -1 : 1);
-  const all = [...byKw.values()].sort(better), skip = (k: Pick<T>, reason: SkipReason, why?: string): Skip => ({ keyword: k.keyword, searches: k.searches, serviceId: k.serviceId, reason, ...(why ? { why } : {}) });
+  const every = [...byKw.values()].sort(better), known = o.known ? every.filter((k) => o.known!(k.keyword)) : [], old = new Set(known), all = every.filter((k) => !old.has(k)), skip = (k: Pick<T>, reason: SkipReason, why?: string): Skip => ({ keyword: k.keyword, searches: k.searches, serviceId: k.serviceId, reason, ...(why ? { why } : {}) });
   const picked: Pick<T>[] = [], blocked: Pick<T>[] = [], skipped: Skip[] = [], taken = new Set<string>();
   const low = all.filter((k) => size(k) < (o.min ?? 1)), good = all.filter((k) => size(k) >= (o.min ?? 1));
+  const oldBlocked = known.filter((k) => o.blocked(k.keyword)).length, oldGood = known.filter((k) => size(k) >= (o.min ?? 1)).length - oldBlocked;
   const fill = (rows: Pick<T>[], limit: number) => {
     const queues = new Map<string | null, Pick<T>[]>();
     for (const k of rows) { const q = queues.get(k.serviceId); if (q) q.push(k); else queues.set(k.serviceId, [k]); }
@@ -72,12 +75,12 @@ export function pickKeywords<T extends Found>(lists: { serviceId: string | null;
         const k = l.rows[l.at++], why = o.blocked(k.keyword);
         taken.add(k.keyword);
         if (!why) { picked.push(k); break; }
-        if (blocked.length < MAX_BLOCKED) blocked.push(k); else skipped.push(skip(k, "blocked", why));
+        if (blocked.length < MAX_BLOCKED - oldBlocked) blocked.push(k); else skipped.push(skip(k, "blocked", why));
       }
     }
   };
-  fill(good.filter((k) => k.score >= 2), max); fill(good.filter((k) => k.score < 2), loose);
+  fill(good.filter((k) => k.score >= 2), max); fill(good.filter((k) => k.score < 2), loose < max ? loose - oldGood : max);
   for (const k of good) if (!taken.has(k.keyword)) { const why = o.blocked(k.keyword); skipped.push(why ? skip(k, "blocked", why) : skip(k, k.score >= 2 ? "over_limit" : "no_match")); }
   for (const k of low) skipped.push(skip(k, o.low ?? "no_searches"));
-  return { picked, blocked, skipped };
+  return { picked, blocked, skipped, known };
 }
