@@ -32,15 +32,17 @@ import { sendEmail } from "../email";
 import { emailWanted } from "../notify-settings";
 import { runNotifications } from "../notify";
 import { escapeHtml } from "../html";
+import { claimRun, getSchedule, getSchedules, releaseRun, toolRunDue } from "../tool-schedules";
+import { type ToolId } from "../tool-schedule-rules";
 import { getSetting, SETTING_KEYS, isConfigured, agencyName } from "../settings";
 
 export const JOBS = {
-  editorial: {label:"Autopilot & automations",schedule:"Every 15 minutes",description:"Runs the weekly SEO, paid and social autopilots from Monday 09:00 (one task per client per run, 3 clients at a time), plus article and CTR automations on the days you picked. Also scans each active website once a week (read-only). Everything it makes waits for approval unless you turned on auto-approve or auto go-live. Also sends approved website changes live and checks they show on the page, and checks sitemap pages with Google and Bing (Index coverage, a small batch per client each run)."},
+  editorial: {label:"Autopilot & automations",schedule:"Every 15 minutes",description:"Runs the weekly SEO, paid and social autopilots on their scheduled days (one task per client per run, 3 clients at a time), plus article and CTR automations on the days you picked. Also scans each active website (read-only), and starts reports and summary emails that have a day of their own. Everything it makes waits for approval unless you turned on auto-approve or auto go-live. Also sends approved website changes live and checks they show on the page, and checks sitemap pages with Google and Bing (Index coverage, a small batch per client each run)."},
   daily: { label: "Daily data sync + alerts", schedule: "Every day 07:00", description: "Pulls yesterday's data for every active client (Search Console, GA4, Bing, rankings, search volumes, live Google positions where turned on, Google Ads, Meta Ads, store orders, Business Suite leads, Google Business, Merchant Center, LinkedIn), checks for problems, emails the alert digest and measures how earlier changes did. Every weekly task is built from this data." },
   publish: { label: "Publish scheduled posts + IndiaMART enquiries", schedule: "Every 15 minutes", description: "Publishes approved social posts whose scheduled time has arrived, pulls new IndiaMART enquiries (sent on to the client's Business Suite when connected) saves finished live Google position checks and sends push notifications. Also loads a slice of each client's 16-month Search Console history (every search × page × country × device, and rich results) until it is complete." },
   social: { label: "Post approved social posts", schedule: "Every 5 minutes", description: "Posts approved social posts to Facebook, Instagram and LinkedIn at their date and time. Each post is locked first, so it can never go out twice. A temporary error is tried again up to 3 times, only on the platform that failed; then the post is marked failed and shown on Today." },
-  weekly: { label: "Weekly reports + digests", schedule: "Mondays 09:00", description: "Creates weekly reports (never emailed on their own: each waits in Reports → Review and send) and emails the SEO, paid and social digests. Also writes SEO ideas for clients whose autopilot SEO ideas switch is off, skipping anything CTR automation or autopilot page refresh already covers." },
-  monthly: { label: "Monthly reports", schedule: "1st of month 09:00", description: "Creates last month's report for every client. Each waits in Reports → Review and send." },
+  weekly: { label: "Weekly reports + digests", schedule: "Mondays 09:00, or the days set in Tools & schedules", description: "Creates weekly reports (never emailed on their own: each waits in Reports → Review and send) and emails the SEO, paid and social digests. Also writes SEO ideas for clients whose autopilot SEO ideas switch is off, skipping anything CTR automation or autopilot page refresh already covers." },
+  monthly: { label: "Monthly reports", schedule: "1st of month 09:00, or the day set in Tools & schedules", description: "Creates last month's report for every client. Each waits in Reports → Review and send." },
 } as const;
 
 export type JobName = keyof typeof JOBS;
@@ -51,7 +53,7 @@ async function logRun<T>(job: string, fn: () => Promise<{ status: "success" | "p
   // Overlap guard: skip if the same job started within the last 30 min (or guardMinutes) and is still running.
   const since = new Date(Date.now() - guardMinutes * 60 * 1000);
   const [busy] = await db.select({ id: jobRuns.id }).from(jobRuns).where(and(eq(jobRuns.job, job), eq(jobRuns.status, "running"), gt(jobRuns.startedAt, since))).limit(1);
-  if (busy) return { status: "success" as const, message: `${job} skipped: previous run still in progress` };
+  if (busy) return { status: "success" as const, skipped: true, message: `${job} skipped: previous run still in progress` };
   const [run] = await db.insert(jobRuns).values({ job, status: "running" }).returning();
   try {
     const r = await fn();
@@ -80,14 +82,45 @@ async function emailAlertDigest(items: { client: string; alert: Alert }[]) {
   });
 }
 
-export async function runJob(name: JobName) {
+/** The parts of the weekly and monthly jobs, each with its own switch and day in Settings → Tools & schedules. */
+const REPORT_TOOLS = { weekly: ["weekly_reports", "seo_ideas", "weekly_emails"], monthly: ["monthly_reports"] } as const satisfies Record<string, readonly ToolId[]>;
+
+/**
+ * What the server's schedule calls. The weekly and monthly calls run only the parts still on their built-in day; a part
+ * with a day of its own is started by the 15-minute job (runScheduledReports), so the server's schedule never needs editing.
+ */
+export async function runScheduledJob(name: JobName) {
+  if (name === "weekly" || name === "monthly") {
+    const s = await getSchedules(), parts = REPORT_TOOLS[name].filter((id) => s[id].on && !s[id].since);
+    return parts.length ? runJob(name, parts) : { status: "success" as const, message: `${name} job: nothing on the built-in schedule` };
+  }
+  if (name === "editorial") await runScheduledReports().catch((e) => console.error("scheduled reports:", e instanceof Error ? e.message : e));
+  return runJob(name);
+}
+async function runScheduledReports() {
+  const s = await getSchedules();
+  for (const name of ["weekly", "monthly"] as const) {
+    const runs: { id: ToolId; cycle: string }[] = [];
+    for (const id of REPORT_TOOLS[name]) {
+      const cycle = s[id].since ? await toolRunDue(id) : null;
+      if (cycle && await claimRun(id, cycle)) runs.push({ id, cycle });
+    }
+    if (!runs.length) continue;
+    const r = await runJob(name, runs.map((x) => x.id));
+    if (r.status === "error" || "skipped" in r) for (const x of runs) await releaseRun(x.id, x.cycle);
+  }
+}
+
+/** `parts` limits the weekly and monthly jobs to some of their tools; without it ("Run now") everything runs. */
+export async function runJob(name: JobName, parts?: readonly ToolId[]) {
+  const wants = (id: ToolId) => !parts || parts.includes(id);
   switch (name) {
     case "editorial": return logRun("editorial",async()=>{
       const r=await runEditorial();
       let onpage="";
       try{const n=await runOnpageJobs();if(n.length)onpage=` On-page: ${n.join("; ")}.`;}catch(e){onpage=` On-page checks failed: ${e instanceof Error?e.message:String(e)}.`;}
       try{const q=await runFixQueues();if(q)onpage+=` Fix queue: ${q} change${q===1?"":"s"} prepared.`;}catch{onpage+=" Fix queue could not run.";}
-      try{const ix=await runIndexCoverage();if(ix.checked)onpage+=` Index coverage: ${ix.checked} page${ix.checked===1?"":"s"} checked.`;if(ix.errors.length)onpage+=` Index coverage: ${ix.errors.slice(0,3).join("; ")}.`;}catch{onpage+=" Index coverage could not run.";}
+      try{const ix=(await getSchedule("index_coverage")).on?await runIndexCoverage():{checked:0,errors:[] as string[]};if(ix.checked)onpage+=` Index coverage: ${ix.checked} page${ix.checked===1?"":"s"} checked.`;if(ix.errors.length)onpage+=` Index coverage: ${ix.errors.slice(0,3).join("; ")}.`;}catch{onpage+=" Index coverage could not run.";}
       try{const w=await runWeeklyScans();if(w.scanned.length)onpage+=` Weekly website scan: ${w.scanned.join(", ")}.`;if(w.errors.length)onpage+=` Weekly website scan: ${w.errors.slice(0,3).join("; ")}.`;}catch{onpage+=" Weekly website scan could not run.";}
       try{const p=await runPaidAutopilot();if(p.generated)onpage+=` Paid autopilot: ${p.generated} finding${p.generated===1?"":"s"}.`;if(p.errors.length)onpage+=` Paid autopilot: ${p.errors.join("; ")}.`;}catch{onpage+=" Paid autopilot could not run.";}
       try{const so=await runSocialAutopilot();if(so.generated)onpage+=` Social ideas: ${so.generated}.`;if(so.errors.length)onpage+=` Social ideas: ${so.errors.join("; ")}.`;}catch{onpage+=" Social ideas could not run.";}
@@ -187,20 +220,21 @@ export async function runJob(name: JobName) {
         let ideas = 0;
         for (const c of list) {
           try {
-            if (leads.has(c.id) && reportDue(c, name) && await generateReportOnce(c.id, name)) made++;
+            if (wants(name === "weekly" ? "weekly_reports" : "monthly_reports") && leads.has(c.id) && reportDue(c, name) && await generateReportOnce(c.id, name)) made++;
           } catch (e) {
             errors.push(`${c.name}: ${e instanceof Error ? e.message : e}`);
           }
-          if (name === "weekly" && c.gscSiteUrl && reportingFor(c).sections.includes("seo")) {
+          if (name === "weekly" && wants("seo_ideas") && c.gscSiteUrl && reportingFor(c).sections.includes("seo")) {
             ideas += await generateContentIdeas(c.id, { weekly: true }).catch(() => 0);
           }
         }
-        if (name === "weekly") await emailPaidDigest().catch((e) => errors.push(`paid digest: ${e instanceof Error ? e.message : e}`));
-        if (name === "weekly") await emailSocialDigest().catch((e) => errors.push(`social digest: ${e instanceof Error ? e.message : e}`));
-        if (name === "weekly") await emailSeoDigest().catch((e) => errors.push(`seo digest: ${e instanceof Error ? e.message : e}`));
+        const emails = name === "weekly" && wants("weekly_emails");
+        if (emails) await emailPaidDigest().catch((e) => errors.push(`paid digest: ${e instanceof Error ? e.message : e}`));
+        if (emails) await emailSocialDigest().catch((e) => errors.push(`social digest: ${e instanceof Error ? e.message : e}`));
+        if (emails) await emailSeoDigest().catch((e) => errors.push(`seo digest: ${e instanceof Error ? e.message : e}`));
         // What the team approved, edited or rejected this week becomes short per-client rules for later drafts.
         let lessons = 0;
-        if (name === "weekly") await import("../ai-learning").then((m) => m.buildLessons()).then((r) => { lessons = r.built; errors.push(...r.errors.slice(0, 3).map((e) => `AI lessons: ${e}`)); }).catch((e) => errors.push(`AI lessons: ${e instanceof Error ? e.message : e}`));
+        if (name === "weekly" && wants("seo_ideas")) await import("../ai-learning").then((m) => m.buildLessons()).then((r) => { lessons = r.built; errors.push(...r.errors.slice(0, 3).map((e) => `AI lessons: ${e}`)); }).catch((e) => errors.push(`AI lessons: ${e instanceof Error ? e.message : e}`));
         return {
           status: errors.length ? "partial" : "success",
           message: `${made} ${name} reports created${name === "weekly" ? `, ${ideas} content ideas${lessons ? `, ${lessons} AI lesson sets updated` : ""}` : ""}${errors.length ? `. Errors: ${errors.join("; ")}` : ""}`,

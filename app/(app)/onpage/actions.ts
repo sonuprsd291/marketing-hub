@@ -1,4 +1,5 @@
 "use server";
+import { scheduleLine } from "@/lib/tool-schedules";
 import { changeProblems } from "@/lib/advice";
 import { frozenPages } from "@/lib/seo-safe";
 import { issueWaits, pageKeyOf } from "@/lib/seo-safe-rules";
@@ -272,7 +273,7 @@ export async function saveSeoAutopilotSettings(fd: FormData) {
     const modes = Object.fromEntries(AUTO_JOBS.map((j) => [j, { approve: on(`${j}_approve`), live: on(`${j}_live`) }])) as SeoAutopilot["modes"];
     await saveSeoAutopilot(c, { technical: on("technical"), ctr: on("ctr"), ctrPages: Number(field(fd, "ctrPages") || 2), refresh: on("refresh"), articles: on("articles"), gmb: on("gmb"), links: on("links"), products: on("products"), ideas: on("ideas"), modes });
     const live = AUTO_JOBS.filter((j) => modes[j].live && on(j === "technical" ? "technical" : j)).length;
-    msg = { ok: `Autopilot saved for ${c.name}. Runs every Monday from 9:00.${live ? ` ${live} job${live === 1 ? " goes" : "s go"} live automatically; a change is undone if its page loses 30%+ clicks in the next 14 days.` : " Nothing goes live without you."}` };
+    msg = { ok: `Autopilot saved for ${c.name}. When it runs: ${await scheduleLine("seo_autopilot")}.${live ? ` ${live} job${live === 1 ? " goes" : "s go"} live automatically; a change is undone if its page loses 30%+ clicks in the next 14 days.` : " Nothing goes live without you."}` };
   } catch (e) { msg = { error: text(e) }; }
   back(fd, msg, "/inbox?tab=website");
 }

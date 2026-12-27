@@ -64,6 +64,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   if(tab==="team")redirect("/settings/team");
   if(tab==="addons")redirect("/settings/addons");
   if(tab==="automation")redirect("/settings/automation");
+  if(tab==="tools")redirect("/settings/tools");
   const selected=SETTINGS_TABS.find(t=>t.id===tab)!;
   if(tab==="rules"){
     const list=await db.select({id:clients.id,name:clients.name,currency:clients.currency,businessType:clients.businessType,reporting:clients.reporting,active:clients.active,thresholds:clients.thresholds}).from(clients).orderBy(clients.name);
@@ -214,11 +215,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
       <Field label="DataForSEO API login"><input name="dataforseoLogin" className="input" defaultValue={kw.dataforseoLogin} autoComplete="off" placeholder="API login from DataForSEO → API Access" /></Field>
       <Field label="DataForSEO API password"><PasswordInput name="dataforseoPassword" placeholder={dfsSaved?"Saved":"Paste API password"} /></Field>
       <label className="flex items-start gap-2 sm:col-span-2"><input type="checkbox" name="dataforseoOn" value="on" defaultChecked={kw.dataforseoOn} className="mt-0.5" /><span><span className="font-medium text-gray-800">Use DataForSEO (paid)</span><span className="block text-xs text-gray-500">Off = no DataForSEO calls at all: positions come from Search Console, volumes from Keyword Planner or an uploaded file. The saved login is kept.</span></span></label>
-      <Field label="Monthly limit (US$)" hint={kwSpent?`${usd(kwSpent.costUsd)} used this month, ${kwSpent.calls} checks.`:"Live checks stop for the month at this amount."}><input name="monthlyCapUsd" type="number" min="0" max="1000" step="1" className="input" defaultValue={kw.monthlyCapUsd} /></Field>
-      <Field label="Limit per client (US$)" hint="Each client stops at this amount, inside the monthly limit. 0 = no separate limit."><input name="clientCapUsd" type="number" min="0" max="1000" step="0.5" className="input" defaultValue={kw.clientCapUsd} /></Field>
-      <Field label="Check other keywords every" hint="Main keywords are checked daily. The rest on this cycle, or sooner when Search Console shows a move of 3+ places."><Select name="otherEveryDays" aria-label="Check other keywords every" defaultValue={String(kw.otherEveryDays)}>{[1,3,7,14].map(d=><option key={d} value={String(d)}>{d===1?"Day (all daily)":`${d} days`}</option>)}</Select></Field>
-      <Field label="Results to read per keyword" hint="Deeper finds lower rankings but costs more."><Select name="depth" aria-label="Results per keyword" defaultValue={String(kw.depth)}>{[10,20,30,50,100].map(d=><option key={d} value={String(d)}>Top {d}</option>)}</Select></Field>
-      <Field label="Results page to check" hint="Most searches in India are on phones, and phone and computer results differ."><Select name="device" aria-label="Results page to check" defaultValue={kw.device}><option value="mobile">Phone</option><option value="desktop">Computer</option></Select></Field>
+      <p className="text-xs text-gray-500 sm:col-span-2">Spending limits, how many results to read and when to check are in <a href="/settings/tools#rankings" className="link">Tools &amp; schedules → Keyword ranking check</a>.{kwSpent&&` ${usd(kwSpent.costUsd)} of ${usd(kw.monthlyCapUsd)} used this month.`}</p>
     </div>
     <SubmitButton className="btn btn-primary" pendingText="Saving…">Save</SubmitButton>
   </form>

@@ -22,7 +22,7 @@ export async function AutomationSummary({ clients }: { clients: SummaryClient[] 
     return { c, seoJobs, paidOn: !!paid?.on, paidAuto };
   }));
   return <section className="mb-8 rounded-2xl border border-slate-200 bg-white p-5">
-    <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-base font-semibold text-slate-900">What runs automatically</h2><span className="text-xs text-slate-500">Weekly jobs run Monday from 9:00 IST · alerts check daily after sync</span></div>
+    <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-base font-semibold text-slate-900">What runs automatically</h2><span className="text-xs text-slate-500"><Link href="/settings/tools" className="link">When each tool runs</Link> · alerts check daily after sync</span></div>
     <p className="mb-4 text-sm text-slate-600"><b>Drafts</b>: waits for you to approve. <b>Auto-approve</b>: approved, one click to apply. <b>Auto go-live</b>: applied by itself, logged, and undoable.</p>
     <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-xs uppercase tracking-wide text-slate-500"><tr><th className="py-2 pr-4">Client</th><th className="py-2 pr-4">SEO weekly</th><th className="py-2 pr-4">Paid weekly checks</th><th className="py-2 pr-4">Ad account changes</th><th className="py-2">Daily alerts</th></tr></thead>
       <tbody className="divide-y divide-slate-100">{rows.map(({ c, seoJobs, paidOn, paidAuto }) => <tr key={c.id} className="align-top">

@@ -4,6 +4,7 @@ import { db, seoChanges, contentIdeas, alerts, editorialEntries, type Client } f
 import { getSetting } from "./settings";
 import { failMarkerKey, AUTOPILOT_TZ } from "./seo-autopilot-policy";
 import { localDay, monday } from "./editorial-policy";
+import { currentCycle } from "./tool-schedules";
 import { rankTable } from "./rank-tracker";
 
 export type JobLine = { job: string; label: string; href: string; status: string; tone: "green" | "amber" | "gray" | "red"; detail: string };
@@ -19,14 +20,15 @@ const SOURCE: Record<string, { label: string; href: string }> = {
 /** What the autopilot and tools did for one client since Monday: drafted, approved, live, undone, plus ranking movement. */
 export async function thisWeek(c: Pick<Client, "id">) {
   const week = monday(localDay(new Date(), AUTOPILOT_TZ));
+  const cycle = await currentCycle("seo_autopilot");
   const since = new Date(`${week}T00:00:00+05:30`);
   const [changes, ideas, articles, undone, ranks, markers] = await Promise.all([
     db.select({ source: seoChanges.source, status: seoChanges.status, applied: seoChanges.applied }).from(seoChanges).where(and(eq(seoChanges.clientId, c.id), gte(seoChanges.createdAt, since))),
-    db.select({ n: sql<number>`count(*)::int` }).from(contentIdeas).where(and(eq(contentIdeas.clientId, c.id), eq(contentIdeas.type, "channel_opportunity"), sql`${contentIdeas.data}->>'autopilotWeek' = ${week}`)),
+    db.select({ n: sql<number>`count(*)::int` }).from(contentIdeas).where(and(eq(contentIdeas.clientId, c.id), eq(contentIdeas.type, "channel_opportunity"), sql`${contentIdeas.data}->>'autopilotWeek' = ${cycle}`)),
     db.select({ status: editorialEntries.status }).from(editorialEntries).where(and(eq(editorialEntries.clientId, c.id), gte(editorialEntries.updatedAt, since), inArray(editorialEntries.status, ["review", "delivered", "scheduled"]))),
     db.select({ message: alerts.message }).from(alerts).where(and(eq(alerts.clientId, c.id), like(alerts.type, "auto_undo:%"), gte(alerts.createdAt, since))),
     rankTable(c.id).catch(() => []),
-    Promise.all(["technical", "fixes", "refresh", "links", "products", "ideas", "gmb"].map(async (k) => [k, await getSetting(failMarkerKey(c.id, k, week))] as const)),
+    Promise.all(["technical", "fixes", "refresh", "links", "products", "ideas", "gmb"].map(async (k) => [k, await getSetting(failMarkerKey(c.id, k, cycle))] as const)),
   ]);
   const marker = Object.fromEntries(markers);
   const lines: JobLine[] = [];

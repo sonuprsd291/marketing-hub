@@ -26,7 +26,7 @@ test("switched-on items are marked on and link to where the work lands", () => {
   assert.equal(r.on, true); assert.equal(r.href, "/inbox?tab=website&client=c1");
 });
 test("Monday ideas row explains when autopilot replaces it", () => {
-  const r = weeklyFlow({ ...base, autopilot: { ...off, ideas: true } }, "c1").find((x) => x.maker === "Monday SEO ideas");
+  const r = weeklyFlow({ ...base, autopilot: { ...off, ideas: true } }, "c1").find((x) => x.maker === "SEO ideas from Search Console");
   assert.equal(r.on, false); assert.match(r.makes, /Replaced by autopilot/);
 });
 test("reports say plainly when they can't be sent", () => {
@@ -40,4 +40,10 @@ test("every row belongs to a time group", () => {
   const rows = weeklyFlow({ ...base, paid: true, social: true }, "c1");
   assert.ok(rows.every((r) => ["monday", "autopilot", "custom", "monthly"].includes(r.group)));
   assert.equal(rows.find((r) => r.maker === "Monthly report").group, "monthly");
+});
+test("a tool switched off for the agency shows as off and links to its switch", () => {
+  const r = weeklyFlow({ ...base, autopilot: { ...off, links: true }, stopped: ["seo_autopilot"], when: { weekly_reports: "Every Friday from 9:00" } }, "c1");
+  const links = r.find((x) => x.maker === "Autopilot: internal links");
+  assert.equal(links.on, false); assert.equal(links.changeHref, "/settings/tools#seo_autopilot");
+  assert.equal(r.find((x) => x.maker === "Weekly report").when, "Every Friday from 9:00");
 });

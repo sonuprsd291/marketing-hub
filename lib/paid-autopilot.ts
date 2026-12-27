@@ -7,8 +7,9 @@ import { offers } from "./client-services";
 import { metaAdInsights } from "./integrations/meta";
 import { googleAdsSearch } from "./integrations/google";
 import { weeklyChannelIdeas } from "./channel-plans";
-import { localDay, monday } from "./editorial-policy";
-import { AUTOPILOT_TZ, autopilotReady } from "./seo-autopilot-policy";
+import { localDay } from "./editorial-policy";
+import { currentCycle, toolRunDue } from "./tool-schedules";
+import { AUTOPILOT_TZ } from "./seo-autopilot-policy";
 import { proposeAdChange, advanceAdChange, getPaidLimits, liveBudgets } from "./ad-actions";
 import { pacingFactor, weeklyCap } from "./paid-limits";
 import { pacing, weekChecks, tiredAds, searchTermFindings, bridge, type Finding, type TermRow } from "./paid-math";
@@ -74,11 +75,10 @@ export async function runPaidChecks(c: Client, week: string) {
   return fresh.length + ideas + drafts;
 }
 
-/** Monday from 9:00 India time: each client with the paid autopilot on, up to 3 per worker run. */
+/** On its scheduled day (Mondays from 9:00 by default): each client with the paid autopilot on, up to 3 per worker run. */
 export async function runPaidAutopilot(now = new Date()) {
-  const day = localDay(now, AUTOPILOT_TZ), week = monday(day);
-  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: AUTOPILOT_TZ, hour: "2-digit", hourCycle: "h23" }).format(now));
-  if (!autopilotReady(day, week, hour)) return { generated: 0, errors: [] as string[] };
+  const week = await toolRunDue("paid_autopilot", now);
+  if (!week) return { generated: 0, errors: [] as string[] };
   const list = await db.select().from(clients).where(eq(clients.active, true));
   const todo: Client[] = [];
   for (const c of list) if ((offers(c, "meta_ads") || offers(c, "google_ads")) && (await getPaidAutopilot(c.id)).on && !(await getSetting(doneKey(c.id, week)))) todo.push(c);
@@ -91,7 +91,7 @@ export async function runPaidAutopilot(now = new Date()) {
 
 /** This week's paid findings for one client (Paid overview). */
 export async function paidThisWeek(clientId: string) {
-  const week = monday(localDay(new Date(), AUTOPILOT_TZ));
+  const week = await currentCycle("paid_autopilot");
   const rows = await db.select().from(contentIdeas).where(and(eq(contentIdeas.clientId, clientId), sql`${contentIdeas.data}->>'autopilotWeek' = ${week}`, sql`${contentIdeas.data}->>'channel' in ('paid','seo')`, sql`(${contentIdeas.data}->>'source' = 'autopilot' or ${contentIdeas.data}->>'channel' = 'paid')`));
   return { week, rows, status: await getSetting(doneKey(clientId, week)) };
 }

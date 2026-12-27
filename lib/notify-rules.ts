@@ -20,9 +20,9 @@ export type NotifyFeature = (typeof NOTIFY_FEATURES)[number]["id"];
 export const NOTIFY_EMAILS = [
   { id: "alerts", label: "Daily alerts", text: "New alerts after the morning data sync." },
   { id: "approvals", label: "SEO work ready", text: "When the week's SEO work is ready to approve." },
-  { id: "seo", label: "SEO weekly summary", text: "Mondays: what shipped and what moved." },
-  { id: "paid", label: "Ads weekly summary", text: "Mondays: spend, results and cost per result." },
-  { id: "social", label: "Social weekly summary", text: "Mondays: posts published and how they did." },
+  { id: "seo", label: "SEO weekly summary", text: "What shipped and what moved." },
+  { id: "paid", label: "Ads weekly summary", text: "Spend, results and cost per result." },
+  { id: "social", label: "Social weekly summary", text: "Posts published and how they did." },
 ] as const;
 export type NotifyEmail = (typeof NOTIFY_EMAILS)[number]["id"];
 

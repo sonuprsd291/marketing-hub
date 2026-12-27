@@ -2707,6 +2707,24 @@ button.map-inline.is-title{font-size:18px;font-weight:600;line-height:1.3}
 @media (min-width:640px){.is-client-menu .dbs-select-menu-heading{display:none}.is-client-menu .dbs-select-search{margin:2px 2px 6px}}
 @media (max-width:639px){.is-client-menu .dbs-select-option.is-grouped{margin-left:30px!important}}
 
+/* ═══ Settings → Tools & schedules ═══ */
+.tool-list{display:grid;gap:14px}
+.tool-card{scroll-margin-top:80px;border:1px solid var(--line);border-radius:14px;background:#fff;padding:16px 18px}
+.tool-card:target{border-color:var(--accent)}
+.tool-head{padding:0 0 14px;align-items:flex-start}
+.tool-when{display:flex;flex-wrap:wrap;gap:14px 24px;align-items:flex-start}
+.tool-field{min-width:180px;margin:0;padding:0;border:0}
+.tool-days{display:flex;flex-wrap:wrap;gap:6px}
+.tool-days button{min-height:38px;min-width:46px;padding:0 10px;border:1px solid var(--line-strong);border-radius:9px;background:#fff;font-size:13px;font-weight:500;color:var(--ink);cursor:pointer}
+.tool-days button:hover{background:var(--line-soft)}
+.tool-days button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+.tool-days button:focus-visible{outline:none;box-shadow:0 0 0 3px var(--accent-ring)}
+.tool-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:16px}
+.tool-clients{margin-top:8px;font-size:14px}
+.tool-clients>li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:8px 0}
+.tool-clients>li+li{border-top:1px solid var(--line-soft)}
+.tool-clients label{display:flex;align-items:center;gap:9px;cursor:pointer}
+
 /* ═══ On/off switch and the notification list (Settings → Notifications) ═══ */
 .notify-list>li+li{border-top:1px solid var(--line-soft)}
 .notify-row{display:flex;align-items:center;gap:14px;padding:12px 0;font-size:14px}

@@ -58,7 +58,7 @@ export async function AdChangesView({ clientId, back, embedded = false }: { clie
     <Card title="Ad account changes to approve" className={embedded ? "" : "mt-6"}>
       <p className="mb-3 text-sm text-slate-600">Prepared by the weekly paid autopilot and your Ad rules. Each one is checked against the client’s Paid limits again, using live account data, right before it is applied. Everything applied can be undone.</p>
       {held > 0 && <form action={applyAllHeldAction} className="mb-3"><input type="hidden" name="clientId" value={clientId ?? ""} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Applying…">Apply all {held} approved</SubmitButton></form>}
-      {waiting.length ? <ul className="grid gap-3">{waiting.map(row)}</ul> : <Empty title="Nothing waiting">New changes appear here after the Monday paid autopilot run or when an ad rule catches something.</Empty>}
+      {waiting.length ? <ul className="grid gap-3">{waiting.map(row)}</ul> : <Empty title="Nothing waiting">New changes appear here after the paid ads checks run or when an ad rule catches something.</Empty>}
     </Card>
     {!embedded && <Card title="History" className="mt-6">{history.length ? <ul className="grid gap-3">{history.map(row)}</ul> : <Empty title="No changes yet">Applied, undone and rejected changes are listed here.</Empty>}</Card>}
   </div>;

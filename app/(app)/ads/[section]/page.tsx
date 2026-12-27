@@ -24,5 +24,5 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  const view=<ChannelWorkbench channel="paid" mode={section as "opportunities"|"tasks"|"ad-copy"} searchParams={searchParams}/>;
  if(section!=="opportunities")return view;
  const c=await findClient(await selectedClientId(await searchParams));
- return <>{view}{c&&<p className="mt-6 text-sm text-slate-500">Which checks run every Monday for {c.name} is set in <Link href={`/clients/${c.id}/edit#paid-autopilot`} className="link">Client setup → Paid autopilot</Link>.</p>}</>;
+ return <>{view}{c&&<p className="mt-6 text-sm text-slate-500">Which checks run on their own for {c.name} is set in <Link href={`/clients/${c.id}/edit#paid-autopilot`} className="link">Client setup → Paid autopilot</Link>.</p>}</>;
 }
