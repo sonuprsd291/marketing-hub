@@ -7,10 +7,11 @@ import type { ReviewFlow } from "@/lib/review-rules";
 import { ReviewAsk } from "./review-ask";
 import { CopyText } from "./channel-tools";
 import { num } from "@/lib/format";
-import { prettyDate, prettyRange } from "@/lib/dates";
-import { draftReply, postReply, saveReplyDraft } from "@/app/(app)/clients/link-actions/actions";
+import { prettyDate } from "@/lib/dates";
+import { draftReply, postReply, saveReplyDraft, syncClientLink } from "@/app/(app)/clients/link-actions/actions";
 import { Card, Stat, Badge } from "./ui";
 import { SubmitButton } from "./client-widgets";
+import { Can } from "./permissions";
 
 const stars = (n: number) => "★".repeat(n) + "☆".repeat(Math.max(0, 5 - n));
 
@@ -20,13 +21,14 @@ const NotLinked = ({ c }: { c: Client }) => <div className="mb-6 rounded-xl bord
 </div>;
 
 /** Local → Overview: the live numbers, with each branch one click away. */
-export async function GbpNumbers({ client: c, range, prev, reviewsHref }: { client: Client; range: { start: string; end: string }; prev: { start: string; end: string }; reviewsHref: string }) {
+export async function GbpNumbers({ client: c, range, prev, here, reviewsHref }: { client: Client; here: string; range: { start: string; end: string }; prev: { start: string; end: string }; reviewsHref: string }) {
   const link = await getLink(c.id, "gbp");
   if (!link?.config.location) return <NotLinked c={c} />;
   const s = await gbpSummary(c.id, range, prev), notLoaded = s.branches.filter((b) => b.error).length, waiting = s.waiting.length;
   // With data for these dates, none at all is a real 0, not "no data".
   const before = (k: "calls" | "websiteClicks" | "directions") => (s.cur.days && !s.cur[k] && !s.old[k] ? undefined : s.old[k]);
-  return <Card title={`Results · ${prettyRange(range)}`} className="mb-6" actions={link.lastError ? <Badge tone="red">Sync error</Badge> : notLoaded ? <Badge tone="amber">{`${notLoaded} not fully loaded`}</Badge> : undefined}>
+  return <Card title="Results" className="mb-6" actions={<div className="flex flex-wrap items-center gap-2">{link.lastError ? <Badge tone="red">Sync error</Badge> : notLoaded ? <Badge tone="amber">{`${notLoaded} not fully loaded`}</Badge> : null}
+    <Can permission="sync_data"><form action={syncClientLink}><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="provider" value="gbp" /><input type="hidden" name="returnTo" value={here} /><SubmitButton permission="sync_data" className="btn btn-sm" pendingText="Updating…">Update now</SubmitButton></form></Can></div>}>
     {link.lastError && <p className="mb-3 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{link.lastError}</p>}
     <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
       <Stat label="Calls" value={num(s.cur.calls)} cur={s.cur.calls} prev={before("calls")} />

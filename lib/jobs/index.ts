@@ -13,6 +13,7 @@ import { and, eq, gt } from "drizzle-orm";
 import { db, clients, jobRuns, type Alert } from "../db";
 import { syncClient } from "./sync";
 import { keywordDataDaily, collectSerpResults } from "../keyword-data";
+import { collectMapResults, mapGridWeekly } from "../map-grid";
 import { runAlerts } from "./alerts";
 import { generateReport, generateReportOnce } from "./reports";
 import { generateContentIdeas } from "./content";
@@ -102,6 +103,7 @@ export async function runJob(name: JobName) {
           const results = await syncClient(c);
           for (const r of results.filter((r) => !r.ok)) failures.push(`${c.name}/${r.source}: ${r.message}`);
           for (const e of await keywordDataDaily(c).catch((e) => [`keyword data: ${e instanceof Error ? e.message : e}`])) failures.push(`${c.name}/${e}`);
+          for (const e of await mapGridWeekly(c).catch((e) => [e instanceof Error ? e.message : String(e)])) failures.push(`${c.name}/map ranking: ${e}`);
           try {
             for (const a of await runAlerts(c, new Set(results.filter((r) => r.ok).map((r) => r.source)))) newAlerts.push({ client: c.name, alert: a });
           } catch (e) {
@@ -163,6 +165,8 @@ export async function runJob(name: JobName) {
         const im = await pullAllIndiamart().catch((e) => [`IndiaMART: ${e instanceof Error ? e.message : e}`]);
         // Live Google checks queued by the daily sync are read as soon as DataForSEO finishes them.
         const serp = await collectSerpResults().catch((e) => ({ saved: 0, errors: [e instanceof Error ? e.message : String(e)] }));
+        const maps = await collectMapResults().catch((e) => ({ saved: 0, errors: [e instanceof Error ? e.message : String(e)] }));
+        serp.errors.push(...maps.errors.map((e) => `Map ranking: ${e}`));
         const serpMsg = `${serp.saved ? `. ${serp.saved} live position${serp.saved === 1 ? "" : "s"} saved` : ""}${serp.errors.length ? `. Live positions: ${serp.errors.join("; ")}` : ""}`;
         // A slice of the 16-month Search Console backfill each run, so the daily sync never runs long.
         const gsc = await backfillGsc(90000).catch((e) => ({ days: 0, errors: [e instanceof Error ? e.message : String(e)] }));

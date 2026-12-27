@@ -27,7 +27,7 @@ export async function GbpCheck({ client: c, writeHref }: { client: Client; write
       <section className="min-w-0">
         <h3 className="mb-3 text-sm font-semibold text-slate-900">What to fix</h3>
         {b.factsError && <p className="mb-3 break-words rounded bg-red-50 px-2 py-1 text-xs text-red-700">The profile could not be read last time: {b.factsError}</p>}
-        {!b.result ? !b.factsError && <p className="text-sm text-slate-500">The check runs with the next daily sync.</p> : <>
+        {!b.result ? !b.factsError && <p className="text-sm text-slate-500">Press Update now above, or wait for the daily update.</p> : <>
           {fixes.length ? <Todo items={fixes} /> : <p className="text-sm text-slate-600">Nothing needs fixing.</p>}
           {ideas.length > 0 && <details className="mt-4"><summary className={more}>{ideas.length} {ideas.length === 1 ? "way" : "ways"} to improve</summary><div className="mt-3"><Todo items={ideas} />{ideas.some((f) => f.id.startsWith("description")) && <p className="mt-3 text-sm"><Link href={writeHref} className="link">Write a description with AI</Link></p>}</div></details>}
           {b.result.findings.length > 0 && <a href="https://business.google.com/" target="_blank" rel="noreferrer" className="btn btn-sm mt-4">Edit on Google <OutArrow /></a>}
@@ -37,7 +37,7 @@ export async function GbpCheck({ client: c, writeHref }: { client: Client; write
         <h3 className="mb-1 text-sm font-semibold text-slate-900">How people find you</h3>
         {b.keywordsError && <p className="mb-3 break-words rounded bg-red-50 px-2 py-1 text-xs text-red-700">Searches could not be read last time: {b.keywordsError}</p>}
         {b.keywords ? <><p className="mb-1 text-xs text-slate-500">Top Google searches in {monthName(b.keywords.month)}, and how many people saw you</p><Searches k={b.keywords} /></>
-          : !b.keywordsError && <p className="text-sm text-slate-500">Searches arrive with the next daily sync.</p>}
+          : !b.keywordsError && <p className="text-sm text-slate-500">Press Update now above, or wait for the daily update.</p>}
       </section>
     </div>;
   };

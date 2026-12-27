@@ -1,6 +1,7 @@
 import "server-only";
 import { jsonFetch, ApiError } from "./http";
 import type { SerpItem, DfsVolumeResult } from "../keyword-data-math";
+import { MAP_DEPTH, type LatLng, type MapItem } from "../map-grid-rules";
 
 const BASE = "https://api.dataforseo.com/v3";
 export type DfsLogin = { login: string; password: string };
@@ -82,4 +83,28 @@ export async function dataforseoKeywordIdeas(auth: DfsLogin, input: { seeds: str
   const t = r.tasks?.[0];
   if (t && t.status_code !== 20000) throw new Error(`DataForSEO: ${t.status_message ?? "keyword ideas request failed"}`);
   return { results: t?.result ?? [], cost: Number(r.cost ?? 0) };
+}
+
+/** Queues one Google Maps search from each spot (standard queue, the cheapest). Up to 100 spots per call. */
+export async function dataforseoPostMaps(auth: DfsLogin, keyword: string, spots: (LatLng & { tag: string })[], o: { languageCode: string; device?: "mobile" | "desktop" }) {
+  const r = await call<unknown>(auth, "/serp/google/maps/task_post", spots.map((s) => ({ keyword, tag: s.tag, location_coordinate: `${s.lat},${s.lng},14z`, language_code: o.languageCode, device: o.device ?? "mobile", depth: MAP_DEPTH, priority: 1 })));
+  const accepted = (r.tasks ?? []).filter((t) => t.status_code === 20100).length;
+  return { cost: Number(r.cost ?? 0), accepted, error: (r.tasks ?? []).find((t) => t.status_code !== 20100)?.status_message ?? null };
+}
+/** Finished Maps checks waiting to be read (up to 1,000 per call; listed for three days). Reading is free. */
+export async function dataforseoMapsReady(auth: DfsLogin): Promise<{ id: string; tag: string }[]> {
+  const r = await call<{ id?: string; tag?: string }>(auth, "/serp/google/maps/tasks_ready");
+  return (r.tasks ?? []).flatMap((t) => t.result ?? []).filter((x) => x.id).map((x) => ({ id: String(x.id), tag: String(x.tag ?? "") }));
+}
+/** "No search results" is an answer (nobody shows there), not a failure. */
+const answered = (code: number | undefined) => code === 20000 || code === 40102;
+export async function dataforseoMapsResult(auth: DfsLogin, id: string): Promise<{ ok: boolean; items: MapItem[] }> {
+  const t = (await call<{ items?: MapItem[] | null }>(auth, `/serp/google/maps/task_get/advanced/${encodeURIComponent(id)}`)).tasks?.[0];
+  return { ok: answered(t?.status_code), items: t?.result?.[0]?.items ?? [] };
+}
+/** One Maps search answered straight away, country-wide: used once per branch to find where it is. */
+export async function dataforseoMapsLive(auth: DfsLogin, keyword: string, o: { languageCode: string; locationCode: number }): Promise<{ items: MapItem[]; cost: number }> {
+  const r = await call<{ items?: MapItem[] | null }>(auth, "/serp/google/maps/live/advanced", [{ keyword, location_code: o.locationCode, language_code: o.languageCode, depth: MAP_DEPTH }]), t = r.tasks?.[0];
+  if (t && !answered(t.status_code)) throw new Error(`DataForSEO: ${t.status_message ?? "Maps lookup failed"}`);
+  return { items: t?.result?.[0]?.items ?? [], cost: Number(r.cost ?? 0) };
 }

@@ -481,6 +481,30 @@ export async function localProfileCheck(c: Client) {
   };
 }
 
+/** Where each branch ranks on Google Maps around it, per tracked search, and who shows above it. */
+export async function localMapRanking(c: Client, a: { location?: string; search?: string } = {}) {
+  const [{ mapReport }, { spotName }] = await Promise.all([import("./map-grid"), import("./map-grid-rules")]);
+  const first = await mapReport(c);
+  if (!first) throw new ToolError(`${c.name} has no Google Business Profile linked (Client setup → Leads & listings).`);
+  const place = a.location ? first.places.find((p) => p.label.toLowerCase().includes(a.location!.toLowerCase())) : first.places[0];
+  if (!place) throw new ToolError(`No linked location matches “${a.location}”. Linked: ${first.places.map((p) => p.label).join("; ")}.`);
+  const base = place.id === first.location ? first : (await mapReport(c, { location: place.id }))!;
+  if (!base.keywords.length) return { client: c.name, location: place.label, searches: [], note: "No searches are tracked for this location. Add them in Local → Map ranking." };
+  const want = a.search?.trim().toLowerCase(), keywords = want ? base.keywords.filter((k) => k.includes(want)) : base.keywords;
+  if (!keywords.length) throw new ToolError(`“${a.search}” isn't tracked for this location. Tracked: ${base.keywords.join(", ")}.`);
+  const reports = await Promise.all(keywords.map((k) => mapReport(c, { location: place.id, keyword: k })));
+  return {
+    client: c.name, location: place.label, otherLocations: first.places.filter((p) => p.id !== place.id).map((p) => p.label), checkedWeekly: base.weekly,
+    searches: reports.flatMap((r) => (r ? [{
+      search: r.keyword, checkedOn: r.scan?.date ?? null, areaKm: r.scan?.reachKm ?? r.reachKm,
+      ...(r.scan ? { spotsChecked: r.summary.n, spotsInTop3: r.summary.top3, spotsFound: r.summary.found, weakestSide: r.summary.weakest, before: r.previous && { date: r.previous.date, spotsInTop3: r.previous.top3 } } : {}),
+      branch: r.you, competitors: r.rivals.map(({ name, spots, rating, reviews, category }) => ({ name, spotsInTop3: spots, rating, reviews, category })), gaps: r.gaps,
+      ...(want && r.scan ? { spots: r.scan.spots.map((s) => ({ where: spotName(s.point, r.scan!.reachKm), rank: s.rank })) } : {}),
+    }] : [])),
+    note: "Google Maps read from 49 spots around the branch; rank null = not in the first 20 results. Gaps are differences from the leaders, not proven causes.",
+  };
+}
+
 export async function merchantCenter(c: Client, a: { days?: number; start?: string; end?: string }) {
   const { merchantSummary, STATUS_LABEL, issueLabel } = await import("./merchant");
   const { getLink } = await import("./client-integrations");

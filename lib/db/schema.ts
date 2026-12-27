@@ -2,6 +2,7 @@ import type { ClientRule } from "../seo-profile-rules";
 import type { AiCheck } from "../seo-fit-rules";
 import type { Skip, SkipReason } from "../seo-rank-rules";
 import type { GbpFacts, ProfileKeywords } from "../gbp-check-rules";
+import type { MapPlace } from "../map-grid-rules";
 import { sql } from "drizzle-orm";
 import type { UserRole } from "../permissions";
 import type { BusinessType, ReportingConfig } from "../client-reporting";
@@ -1196,6 +1197,40 @@ export const gbpChecks = pgTable("gbp_checks", {
   keywordsAt: timestamp("keywords_at", { withTimezone: true }),
   keywordsError: text("keywords_error"),
 }, (t) => [primaryKey({ columns: [t.clientId, t.location] })]);
+
+/** Google Maps ranking grid, per branch: where its middle is, how far it reaches and whether it is checked weekly (paid, off by default). */
+export const mapBranches = pgTable("map_branches", {
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  /** The bare Google location id */
+  location: text("location").notNull(),
+  lat: doublePrecision("lat"),
+  lng: doublePrecision("lng"),
+  reachKm: integer("reach_km").notNull().default(5),
+  weekly: boolean("weekly").notNull().default(false),
+  keywords: text("keywords").array().notNull().default([]),
+}, (t) => [primaryKey({ columns: [t.clientId, t.location] })]);
+/** One search checked from every spot of the grid on one day, with the grid as it was then. */
+export const mapScans = pgTable("map_scans", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  location: text("location").notNull(),
+  placeId: text("place_id").notNull(),
+  keyword: text("keyword").notNull(),
+  date: date("date").notNull(),
+  lat: doublePrecision("lat").notNull(),
+  lng: doublePrecision("lng").notNull(),
+  reachKm: integer("reach_km").notNull(),
+  /** Spots DataForSEO accepted */
+  expected: integer("expected").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("map_scans_once_a_day").on(t.clientId, t.location, t.keyword, t.date)]);
+/** The answer at one spot: the branch's place on Google Maps (null = not in the results read) and the top three. */
+export const mapSpots = pgTable("map_spots", {
+  scanId: uuid("scan_id").notNull().references(() => mapScans.id, { onDelete: "cascade" }),
+  point: integer("point").notNull(),
+  rank: integer("rank"),
+  top: jsonb("top").$type<MapPlace[]>().notNull().default([]),
+}, (t) => [primaryKey({ columns: [t.scanId, t.point] })]);
 
 /** Google Merchant Center: daily Shopping results and the latest product status snapshot. */
 export const merchantDaily = pgTable("merchant_daily", {
