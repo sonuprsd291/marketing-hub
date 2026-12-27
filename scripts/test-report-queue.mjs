@@ -32,7 +32,7 @@ test("sending needs a named person, and never sends twice by accident", () => {
   for (const role of ["editor", "viewer"]) assert.ok(!hasPermission(role, "send_reports"));
 });
 test("no job, connector tool or setting can send a report on its own", () => {
-  for (const f of ["lib/jobs/index.ts", "lib/mcp-tools.ts", "lib/mcp-write.ts", "app/api/mcp/route.ts"]) assert.doesNotMatch(read(f), /\bsendReport\b/, f);
+  for (const f of ["lib/jobs/index.ts", "lib/mcp-tools.ts", "lib/mcp-write.ts", "lib/mcp-reports.ts", "app/api/mcp/route.ts"]) assert.doesNotMatch(read(f), /\bsendReport\b/, f);
   const code = read("lib/jobs/reports.ts");
   assert.equal(code.match(/\bsendReport\(/g).length, 1, "only its own definition");
   for (const f of ["lib/jobs/reports.ts", "app/(app)/actions.ts", "components/client-onboarding.tsx", "lib/weekly-flow.ts"]) assert.doesNotMatch(read(f), /autoSendReports/, f);
