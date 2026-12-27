@@ -27,7 +27,7 @@ test('presets cover complete days; social planning supports future dates explici
 });
 test('dates survive navigation without overwriting an explicit period or leaking onto configuration and report snapshots',()=>{
  const query='client=abc&range=custom&start=2024-01-01&end=2024-01-31';
- for(const route of ['/dashboard','/ads','/seo','/social','/content','/reports','/alerts','/automation','/clients/uuid']){const url=new URL(dateScopedHref(route,query),'https://hub.local');assert.equal(url.searchParams.get('start'),'2024-01-01');assert.equal(url.searchParams.get('end'),'2024-01-31');}
+ for(const route of ['/dashboard','/ads','/seo','/social','/content','/reports','/alerts','/automation','/results','/profit','/clients/uuid']){const url=new URL(dateScopedHref(route,query),'https://hub.local');assert.equal(url.searchParams.get('start'),'2024-01-01');assert.equal(url.searchParams.get('end'),'2024-01-31');}
  assert.equal(dateScopedHref('/ads?range=7',query),'/ads?range=7');
  for(const route of ['/settings','/clients/new','/clients/uuid/edit','/reports/snapshot','https://example.com'])assert.equal(dateScopedHref(route,query),route);
 });

@@ -35,6 +35,6 @@ export default async function ResultsPage({ searchParams }: { searchParams: SP }
       </div>
       <p className="mt-3 text-xs text-slate-500">As reported by Meta and Google Ads. Leads that reached the CRM are counted below, by channel.</p>
     </Card>}
-    <LeadResults client={c} range={current} prev={previous} parts={["leads", "gbp", "merchant"]} empty={<Card><Empty title={ads ? "Leads and sales not connected" : "No results sources connected"}>{ads ? "Ad platforms count conversions; to see which became real leads and sales, connect" : "Connect"} the DBS Business Suite or IndiaMART (leads and sales), Google Business Profile (calls and directions) or Merchant Center in <Link href={`/clients/${c.id}/edit#lead-sources`} className="link">Client setup</Link>.</Empty></Card>} />
+    <LeadResults client={c} range={current} prev={previous} parts={["leads", "gbp", "merchant"]} empty={<Card className={ads ? "mt-6" : undefined}><Empty title={ads ? "Leads and sales not connected" : "No results sources connected"}>{ads ? "Ad platforms count conversions; to see which became real leads and sales, connect" : "Connect"} the DBS Business Suite or IndiaMART (leads and sales), Google Business Profile (calls and directions) or Merchant Center in <Link href={`/clients/${c.id}/edit#lead-sources`} className="link">Client setup</Link>.</Empty></Card>} />
   </>;
 }

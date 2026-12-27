@@ -51,7 +51,7 @@ test("overdue work splits yours from the team's, and agency-internal tasks are l
 
 test("a few unplanned clients get a line each; many get one line", () => {
   const few = todayQueue({ ...base, unplanned: ["a", "b"], month: "December" });
-  assert.deepEqual(few.map((i) => [i.client, i.title, i.href]), [["Asha Foods", "December isn't planned yet", "/clients/a"], ["Bright Dental", "December isn't planned yet", "/clients/b"]]);
+  assert.deepEqual(few.map((i) => [i.client, i.title, i.href]), [["Asha Foods", "December isn't planned yet", "/tasks?client=a"], ["Bright Dental", "December isn't planned yet", "/tasks?client=b"]]);
   const many = todayQueue({ ...base, unplanned: ["a", "b", "c", "d"], month: "December" });
   assert.equal(many.length, 1);
   assert.equal(many[0].title, "4 clients have no plan for December");

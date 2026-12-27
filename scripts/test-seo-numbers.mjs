@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { MIN_IMPRESSIONS, positionText, ctrText, noChance, mainMarket, marketWhy, sumVolumes, windowOf, addWindows, TOO_LITTLE } from "../lib/seo-number-rules.ts";
+import { MIN_IMPRESSIONS, positionText, ctrText, noChance, mainMarket, marketWhy, sumVolumes, rangeTotals, addRangeTotals, TOO_LITTLE } from "../lib/seo-number-rules.ts";
 import { countriesIn, countryName, countryOf } from "../lib/countries.ts";
 import { volumeKey } from "../lib/volume-key.ts";
 import { summarise, bucketOf, isBigDrop } from "../lib/rank-math.ts";
@@ -78,10 +78,15 @@ test("position bands leave rare searches out and count them apart; moves need da
   assert.equal(positionDistribution(cur, prev).reduce((n, b) => n + b.keywords, 0), 1); assert.deepEqual(tooFew(cur), { keywords: 1, clicks: 1 });
   const m = keywordMovers(cur, prev); assert.deepEqual(m.improved.map((x) => x.query), ["a"]);
 });
-test("last 7 days beside last 30: each ends on the newest day and is compared with the days before", () => {
-  const rows = Array.from({ length: 60 }, (_, n) => ({ date: day(END, n), clicks: n < 7 ? 5 : 10, impressions: 100, positionSum: 500 }));
-  const w = windowOf(rows, END, 7), m = windowOf(rows, END, 30);
-  assert.equal(w.clicks, 35); assert.equal(w.change, -50); assert.equal(w.position, 5); assert.equal(m.clicks, 265); assert.equal(m.change, -12);
-  assert.equal(windowOf(rows.slice(0, 3), END, 7), null); assert.equal(windowOf(rows.slice(0, 7), END, 7).change, null);
-  assert.equal(addWindows([null, null]), null); assert.equal(addWindows([w, null, w]).clicks, 70); assert.equal(addWindows([w, w]).change, -50);
+test("the chosen dates stop at Google's newest day, and the period before is cut by the same days", () => {
+  const day = (n) => new Date(Date.UTC(2026, 11, 26 - n)).toISOString().slice(0, 10), current = { start: day(29), end: day(0) }, previous = { start: day(59), end: day(30) };
+  const rows = Array.from({ length: 57 }, (_, i) => ({ date: day(i + 3), clicks: 10, impressions: 100, positionSum: 500 })); // nothing for the last three days
+  const t = rangeTotals(rows, current, previous);
+  assert.equal(t.end, day(3)); assert.equal(t.clicks, 270); assert.deepEqual(t.compare, { clicks: 270, impressions: 2700, prevClicks: 270, prevImpressions: 2700 }, "steady traffic is not a drop");
+  assert.equal(rangeTotals([], current, previous), null); assert.equal(rangeTotals(rows.slice(0, 4).concat(rows.slice(24)), current, previous), null, "most days missing");
+  assert.equal(rangeTotals(rows.slice(0, 27), current, previous).compare, null, "nothing before to compare with");
+  assert.equal(rangeTotals(rows.map((r) => ({ ...r, clicks: 0 })), current, previous).compare, null, "too few clicks before");
+  assert.equal(rangeTotals(rows, current, { start: day(36), end: day(30) }).compare.prevClicks, 70, "compare dates of another length are used whole");
+  const alone = rangeTotals(rows.slice(0, 27), current, previous), sum = addRangeTotals([t, null, alone]);
+  assert.equal(sum.clicks, 540); assert.equal(sum.compare.clicks, 270, "a site without a past is not counted as growth"); assert.equal(addRangeTotals([null]), null);
 });
