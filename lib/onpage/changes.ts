@@ -14,7 +14,7 @@ import { isGoneStatus } from "../tech-rules";
 import { getConnection, shopifyFor, wordpressFor, publicView, refreshWpPlugin, refreshShopifyScopes } from "../site-connections";
 import { scopeForChange, hasScope } from "../shopify-scopes";
 import { cleanValue, changeKey, pickRoute, rerouteFromGithub, ROUTE_LABEL, type RouteContext, FIELDS, isSiteFilePath } from "./fields";
-import { extractField, isLive, imageKey, norm } from "./verify";
+import { extractField, isLive, imageKey, norm, movedTo, movedMessage, movedRefusal, MOVED_PREFIX } from "./verify";
 import { readTarball, locate, applyEdit, type Edit } from "./code-edit";
 import { parsePlan, pluginPayload, rebasePlan, type PageStructure } from "./blocks";
 import { getRepo, repoClient } from "./repos";
@@ -25,13 +25,27 @@ const OPEN: SeoChange["status"][] = ["draft", "approved", "queued", "manual", "f
 const UA = { "user-agent": "DBS-MarketingHub-Verify/1.0 (+https://marketingwithdbs.com)" };
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 500);
 
+/** The live page's HTML and, when the address redirects to another page, where it ends up. */
 async function fetchPage(url: string, bust = false) {
   const u = new URL(url);
   if (bust) u.searchParams.set("dbs_verify", String(Date.now()));
   const res = await safeFetch(u, { headers: UA, signal: AbortSignal.timeout(20000) });
   if (!res.ok) throw new Error(`The page returned HTTP ${res.status}.`);
-  return (await res.text()).slice(0, 3_000_000);
+  return { html: (await res.text()).slice(0, 3_000_000), moved: movedTo(url, res.url) };
 }
+
+const movedCache = new Map<string, { at: number; to: Promise<string | null> }>();
+/** Where an address redirects to, or null when it doesn't or the site can't be asked. Kept for a minute, as one page often gets several drafts at once. */
+function movedNow(url: string, fresh = false) {
+  const hit = movedCache.get(url);
+  if (hit && !fresh && Date.now() - hit.at < 60_000) return hit.to;
+  if (movedCache.size > 500) movedCache.clear();
+  const to = safeFetch(url, { headers: UA, signal: AbortSignal.timeout(15000) }).then(async (res) => { await res.body?.cancel().catch(() => {}); return res.ok ? movedTo(url, res.url) : null; }).catch(() => null);
+  movedCache.set(url, { at: Date.now(), to });
+  return to;
+}
+/** Redirects and site files are about an address itself; every other change needs a page people can see. */
+const needsPage = (field: ChangeField) => field !== "redirect" && field !== "site_file";
 
 const ctxCache = new Map<string, { at: number; ctx: RouteContext }>();
 export async function routeContext(c: Client): Promise<RouteContext> {
@@ -121,7 +135,12 @@ export async function proposeChange(p: Proposal) {
   if (p.field === "site_file" && !isSiteFilePath(target.path ?? "")) throw new Error("Only /llms.txt or an IndexNow key file can be published.");
   const after = cleanValue(p.field, p.after);
   let before = p.before;
-  if (before === undefined && p.field !== "redirect" && p.field !== "content") before = await fetchPage(url).then((h) => extractField(h, p.field, target) ?? "").catch(() => undefined);
+  let moved: string | null = null;
+  if (before === undefined && p.field !== "redirect" && p.field !== "content") {
+    const page = await fetchPage(url).catch(() => null);
+    if (page) { before = extractField(page.html, p.field, target) ?? ""; moved = page.moved; }
+  } else if (needsPage(p.field)) moved = await movedNow(url);
+  if (moved && needsPage(p.field)) throw new Error(`Not saved. ${movedRefusal(url, moved)}`);
   // Page unreachable right now: use the value from the last page check, so the preview and undo are not blank.
   before = before ?? p.knownBefore ?? "";
   if (p.field !== "schema" && p.field !== "content" && before && norm(before) === norm(after)) throw new Error(`The page already shows this ${FIELDS[p.field].label.toLowerCase()}.`);
@@ -155,10 +174,12 @@ async function load(id: string) {
 }
 const save = (id: string, set: Partial<typeof seoChanges.$inferInsert>) => db.update(seoChanges).set(set).where(eq(seoChanges.id, id)).returning().then((r) => r[0]);
 
-/** Checked again before going live: the draft may be older than the freeze or the page's rankings. */
+/** Checked again before going live: the draft may be older than the freeze, a redirect on the page or the page's rankings. */
 async function stillSafe(ch: SeoChange, after: string) {
   const wait = await freezeReason(ch.clientId, ch.url, ch.field, ch.before, ch.source);
   if (wait) throw new Error(wait);
+  const moved = needsPage(ch.field) ? await movedNow(ch.url, true) : null;
+  if (moved) throw new Error(`Not approved. ${movedRefusal(ch.url, moved)}`);
   if (ch.field !== "redirect" || !after || ch.applied.riskAccepted) return;
   const guard = await redirectGuard(ch.clientId, ch.target.from ?? ch.url, after);
   if (guard) throw new Error(`Not approved. ${guard.advice}`);
@@ -451,7 +472,11 @@ export async function verifyChange(ch: SeoChange) {
     const loc = res?.headers.get("location");
     ok = Boolean(res && res.status >= 300 && res.status < 400 && loc && new URL(loc, ch.url).toString().replace(/\/+$/, "") === ch.after.replace(/\/+$/, ""));
   } else {
-    ok = isLive(await fetchPage(ch.url, true), ch.field, ch.after, ch.target);
+    const page = await fetchPage(ch.url, true);
+    // Sends visitors elsewhere, so the change can never show here: say so instead of waiting for a cache.
+    if (page.moved && needsPage(ch.field)) { const error = movedMessage(page.moved); return ch.error === error ? ch : save(ch.id, { error }); }
+    ok = isLive(page.html, ch.field, ch.after, ch.target);
+    if (!ok && ch.error?.startsWith(MOVED_PREFIX)) return save(ch.id, { error: null }); // the redirect is gone: back to normal checking
   }
   if (!ok) return ch;
   let row = await save(ch.id, { status: "verified", verifiedAt: new Date(), error: null });
