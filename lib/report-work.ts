@@ -12,7 +12,7 @@ import type { Range } from "./dates";
 const ist = (d: string, end = false) => new Date(`${d}T${end ? "23:59:59.999" : "00:00:00"}+05:30`);
 const day = (d: Date | string) => localDay(typeof d === "string" ? new Date(d) : d, "Asia/Kolkata");
 const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, "") || "/";
-const PLATFORM: Record<string, string> = { meta: "Meta Ads", google_ads: "Google Ads", facebook: "Facebook", instagram: "Instagram" };
+const PLATFORM: Record<string, string> = { meta: "Meta Ads", google_ads: "Google Ads", merchant: "Google Shopping", facebook: "Facebook", instagram: "Instagram" };
 
 /**
  * Everything done for one client in the period: tasks finished and daily work logged by the team, plus what went live

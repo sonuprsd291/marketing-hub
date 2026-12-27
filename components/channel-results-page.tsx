@@ -7,12 +7,11 @@ import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { selectedRange } from "@/lib/date-range";
 
 const PAGES = {
-  merchant: { title: "Shopping (Merchant Center)", path: "/ads/shopping", description: "Shopping clicks from ads and free listings, product approval status and the problems to fix.", setup: "Connect Google Merchant Center" },
   linkedin: { title: "LinkedIn", path: "/social/linkedin", description: "The company page's impressions, clicks, reactions, reposts and engagement.", setup: "Connect the LinkedIn company page" },
 } as const;
 
-/** One connected source on its own page: Merchant Center under Ads, LinkedIn under Social. */
-export async function ChannelResultsPage({ part, searchParams }: { part: Extract<ResultPart, "merchant" | "linkedin">; searchParams: SP }) {
+/** One connected source on its own page: LinkedIn under Social. */
+export async function ChannelResultsPage({ part, searchParams }: { part: Extract<ResultPart, "linkedin">; searchParams: SP }) {
   const sp = await searchParams;
   const p = PAGES[part];
   const c = await findClient(await selectedClientId(sp));

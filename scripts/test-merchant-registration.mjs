@@ -62,6 +62,7 @@ function merchantWith(gget) {
     "../google-config": { getGoogleConfig: async () => ({ accountEmail: "agency@example.com" }) },
     "./http": { ApiError },
     "../merchant-registration-rules": { explainMerchantError, isNotRegistered, isAlreadyRegistered },
+    "../product-growth-math": {},
   });
   return { mod, calls, ApiError };
 }

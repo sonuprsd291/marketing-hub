@@ -14,6 +14,7 @@ export type PaidLimits = {
   maxNegativesPerWeek: number;
   maxKeywordsPerWeek: number;
   maxBudgetChangesPerWeek: number;
+  maxShoppingTitlesPerWeek: number;
   negativeMatch: "EXACT" | "PHRASE";
   keywordMatch: "EXACT" | "PHRASE" | "BROAD";
   modes: Record<AdAction, ActionMode>;
@@ -27,15 +28,16 @@ export const ALLOWED: Record<AdAction, { approve: boolean; live: boolean }> = {
   add_keywords: { approve: true, live: true },
   budget_change: { approve: true, live: false },
   create_ad: { approve: false, live: false },
+  shopping_title: { approve: false, live: false },
 };
-export const ACTION_LABEL: Record<AdAction, string> = { pause_ad: "Pause ads", turn_on: "Turn ads back on", add_negatives: "Add negative keywords", add_keywords: "Add keywords", budget_change: "Change budgets", create_ad: "Create new ad (paused)" };
+export const ACTION_LABEL: Record<AdAction, string> = { pause_ad: "Pause ads", turn_on: "Turn ads back on", add_negatives: "Add negative keywords", add_keywords: "Add keywords", budget_change: "Change budgets", create_ad: "Create new ad (paused)", shopping_title: "Improve Shopping title" };
 
 const off = { approve: false, live: false };
 export const DEFAULT_LIMITS: PaidLimits = {
   budgetMaxPct: 20, keepBelowMonthly: true, keepOneActiveAd: true,
-  maxPausesPerWeek: 5, maxNegativesPerWeek: 30, maxKeywordsPerWeek: 20, maxBudgetChangesPerWeek: 2,
+  maxPausesPerWeek: 5, maxNegativesPerWeek: 30, maxKeywordsPerWeek: 20, maxBudgetChangesPerWeek: 2, maxShoppingTitlesPerWeek: 50,
   negativeMatch: "EXACT", keywordMatch: "PHRASE",
-  modes: { pause_ad: off, turn_on: off, add_negatives: off, add_keywords: off, budget_change: off, create_ad: off },
+  modes: { pause_ad: off, turn_on: off, add_negatives: off, add_keywords: off, budget_change: off, create_ad: off, shopping_title: off },
 };
 
 const num = (v: unknown, d: number, min: number, max: number) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : d; };
@@ -56,6 +58,7 @@ export function parseLimits(raw: string | null | undefined): PaidLimits {
     maxNegativesPerWeek: num(v.maxNegativesPerWeek, d.maxNegativesPerWeek, 0, 500),
     maxKeywordsPerWeek: num(v.maxKeywordsPerWeek, d.maxKeywordsPerWeek, 0, 500),
     maxBudgetChangesPerWeek: num(v.maxBudgetChangesPerWeek, d.maxBudgetChangesPerWeek, 0, 20),
+    maxShoppingTitlesPerWeek: num(v.maxShoppingTitlesPerWeek, d.maxShoppingTitlesPerWeek, 0, 500),
     negativeMatch: v.negativeMatch === "PHRASE" ? "PHRASE" : "EXACT",
     keywordMatch: v.keywordMatch === "EXACT" || v.keywordMatch === "BROAD" ? v.keywordMatch : "PHRASE",
     modes,
@@ -83,4 +86,4 @@ export function pacingFactor(projected: number, budget: number, maxPct: number, 
 
 /** How many items this action changes (counts toward the weekly cap). */
 export const changeSize = (action: AdAction, target: Record<string, unknown>) => action === "add_negatives" || action === "add_keywords" ? ((target.terms as unknown[]) ?? []).length : 1;
-export const weeklyCap = (l: PaidLimits, action: AdAction) => action === "pause_ad" ? l.maxPausesPerWeek : action === "add_negatives" ? l.maxNegativesPerWeek : action === "add_keywords" ? l.maxKeywordsPerWeek : action === "budget_change" ? l.maxBudgetChangesPerWeek : 10;
+export const weeklyCap = (l: PaidLimits, action: AdAction) => action === "pause_ad" ? l.maxPausesPerWeek : action === "add_negatives" ? l.maxNegativesPerWeek : action === "add_keywords" ? l.maxKeywordsPerWeek : action === "budget_change" ? l.maxBudgetChangesPerWeek : action === "shopping_title" ? l.maxShoppingTitlesPerWeek : 10;

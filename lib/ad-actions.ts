@@ -8,6 +8,7 @@ import { metaGet, metaPost, actId } from "./integrations/meta";
 import { googleAdsMutate, googleAdsSearch } from "./integrations/google";
 import { parseLimits, clampBudget, changeSize, weeklyCap, type PaidLimits } from "./paid-limits";
 import { localDay, monday } from "./editorial-policy";
+import { applyShoppingTitles, undoShoppingTitles } from "./merchant-titles";
 
 /*
  * Changes in Meta / Google Ads. Each one is a row in ad_changes: drafted (usually by the weekly paid autopilot),
@@ -30,7 +31,7 @@ async function load(id: string) {
 const save = async (id: string, set: Partial<AdChange>) => (await db.update(adChanges).set(set).where(eq(adChanges.id, id)).returning())[0];
 
 /** Creates a draft unless the same change (same action, platform and target.key) is already waiting for this client. */
-export async function proposeAdChange(v: { clientId: string; platform: "meta" | "google_ads"; action: AdAction; title: string; reason: string; target: Record<string, unknown>; source?: string }) {
+export async function proposeAdChange(v: { clientId: string; platform: "meta" | "google_ads" | "merchant"; action: AdAction; title: string; reason: string; target: Record<string, unknown>; source?: string }) {
   const open = await db.select({ target: adChanges.target }).from(adChanges).where(and(eq(adChanges.clientId, v.clientId), eq(adChanges.action, v.action), eq(adChanges.platform, v.platform), inArray(adChanges.status, OPEN)));
   if (open.some((o) => (o.target.key ?? "") === (v.target.key ?? ""))) return null;
   return (await db.insert(adChanges).values({ ...v, source: v.source ?? "autopilot" }).returning())[0];
@@ -120,6 +121,7 @@ async function apply(ch: AdChange, c: Client, l: PaidLimits): Promise<Record<str
     const r = await googleAdsMutate(c.googleAdsCustomerId!, "adGroupAds", [{ create: { adGroup: t.adGroup, status: "PAUSED", ad: { finalUrls: [t.finalUrl], responsiveSearchAd: { headlines: (t.headlines as string[]).slice(0, 15).map((text) => ({ text })), descriptions: (t.descriptions as string[]).slice(0, 4).map((text) => ({ text })) } } } }]);
     return { created: (r.results ?? []).map((x) => x.resourceName) };
   }
+  if (ch.action === "shopping_title" && ch.platform === "merchant") return applyShoppingTitles(ch, c);
   throw new Error(`${ch.action} on ${ch.platform} is not supported yet.`);
 }
 
@@ -156,6 +158,7 @@ export async function undoAdChange(id: string) {
   if (ch.status !== "live") throw new Error("Only live changes can be undone.");
   const a = ch.applied;
   if ((ch.action === "pause_ad" || ch.action === "turn_on") && ch.platform === "meta") await metaPost(String(ch.target.adId), { status: String(a.before ?? (ch.action === "turn_on" ? "PAUSED" : "ACTIVE")) });
+  else if (ch.action === "shopping_title") await undoShoppingTitles(ch, c);
   else if (ch.action === "add_negatives" || ch.action === "add_keywords" || ch.action === "create_ad") {
     const created = (a.created as string[]) ?? [];
     if (created.length) await googleAdsMutate(c.googleAdsCustomerId!, ch.action === "add_negatives" ? "campaignCriteria" : ch.action === "add_keywords" ? "adGroupCriteria" : "adGroupAds", created.map((rn) => ({ remove: rn })));

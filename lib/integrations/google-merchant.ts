@@ -3,6 +3,7 @@ import { gget } from "./google";
 import { getGoogleConfig } from "../google-config";
 import { ApiError } from "./http";
 import { explainMerchantError, isNotRegistered, isAlreadyRegistered } from "../merchant-registration-rules";
+import { linkedOrder } from "../product-growth-math";
 
 /** Turns Google's "project not registered" error into the plain step to take; other errors pass through. */
 const explain = (e: unknown) => (e instanceof Error && isNotRegistered(e.message) ? new Error(explainMerchantError(e.message)) : e);
@@ -127,4 +128,65 @@ export async function merchantProductClicks(accountId: string, start: string, en
     cur.clicks += n(v.clicks); cur.impressions += n(v.impressions); out.set(id, cur);
   }
   return out;
+}
+
+// ─── Product details, and better titles through the Hub's own supplemental feed ──
+export type MerchantOffer = { offerId: string; language: string; feedLabel: string; dataSource: string; title: string; description: string; link: string; brand: string; color: string; size: string; material: string; gtin: boolean; image: string };
+type RawProduct = { offerId?: string; contentLanguage?: string; feedLabel?: string; dataSource?: string; legacyLocal?: boolean; archived?: boolean; productAttributes?: { title?: string; description?: string; link?: string; canonicalLink?: string; imageLink?: string; brand?: string; color?: string; size?: string; material?: string; gtins?: string[]; identifierExists?: boolean } };
+const toOffer = (p: RawProduct): MerchantOffer => {
+  const a = p.productAttributes ?? {};
+  return { offerId: p.offerId ?? "", language: p.contentLanguage ?? "", feedLabel: p.feedLabel ?? "", dataSource: p.dataSource ?? "", title: a.title ?? "", description: a.description ?? "", link: a.link ?? a.canonicalLink ?? "", brand: a.brand ?? "", color: a.color ?? "", size: a.size ?? "", material: a.material ?? "", gtin: !!a.gtins?.length || a.identifierExists === false, image: /^https:\/\//i.test(a.imageLink ?? "") ? a.imageLink! : "" };
+};
+const idPart = (o: { language: string; feedLabel: string; offerId: string }) => Buffer.from(`${o.language}~${o.feedLabel}~${o.offerId}`).toString("base64url");
+
+/** The products as Google has them now (local-only and archived ones skipped). */
+export async function merchantOffers(accountId: string, max = 5000): Promise<MerchantOffer[]> {
+  const out: MerchantOffer[] = [];
+  let page = "";
+  try {
+    do {
+      const r = await gget<{ products?: RawProduct[]; nextPageToken?: string }>("merchant", `${BASE}/products/v1/accounts/${accountId}/products?pageSize=1000${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`);
+      out.push(...(r.products ?? []).filter((p) => p.offerId && !p.legacyLocal && !p.archived).map(toOffer));
+      page = r.nextPageToken ?? "";
+    } while (page && out.length < max);
+  } catch (e) { throw explain(e); }
+  return out.slice(0, max);
+}
+
+export async function merchantOffer(accountId: string, o: { language: string; feedLabel: string; offerId: string }): Promise<MerchantOffer> {
+  return toOffer(await gget<RawProduct>("merchant", `${BASE}/products/v1/accounts/${accountId}/products/${idPart(o)}`));
+}
+
+const HUB_FEED = "DBS Marketing Hub titles";
+type DataSource = { name: string; displayName?: string; input?: string; supplementalProductDataSource?: object; primaryProductDataSource?: { defaultRule?: { takeFromDataSources?: { self?: boolean; supplementalDataSourceName?: string }[] } } };
+
+/** The Hub's own extra feed in this account (made the first time). The store's feed is never edited. */
+export async function merchantHubFeed(accountId: string): Promise<string> {
+  let page = "";
+  do {
+    const r = await gget<{ dataSources?: DataSource[]; nextPageToken?: string }>("merchant", `${BASE}/datasources/v1/accounts/${accountId}/dataSources?pageSize=250${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`);
+    const own = r.dataSources?.find((d) => d.displayName === HUB_FEED && d.supplementalProductDataSource && d.input === "API");
+    if (own) return own.name;
+    page = r.nextPageToken ?? "";
+  } while (page);
+  return (await gget<DataSource>("merchant", `${BASE}/datasources/v1/accounts/${accountId}/dataSources`, { method: "POST", json: { displayName: HUB_FEED, supplementalProductDataSource: {} } })).name;
+}
+
+const sourceName = (accountId: string, name: string) => { if (!new RegExp(`^accounts/${accountId}/dataSources/\\d+$`).test(name)) throw new Error("Unexpected Merchant Center feed name."); return name; };
+/** Lets the Hub's feed fill in titles for a main feed. Google replaces the whole order, so the current one is read first and kept. */
+export async function merchantLinkFeed(accountId: string, primary: string, hubFeed: string) {
+  const src = await gget<DataSource>("merchant", `${BASE}/datasources/v1/${sourceName(accountId, primary)}`);
+  const order = linkedOrder(src.primaryProductDataSource?.defaultRule?.takeFromDataSources, hubFeed);
+  if (!order) return;
+  await gget("merchant", `${BASE}/datasources/v1/${primary}?updateMask=primaryProductDataSource.defaultRule`, { method: "PATCH", json: { name: primary, primaryProductDataSource: { defaultRule: { takeFromDataSources: order } } } });
+}
+
+/** Sets a title in the Hub's feed; null takes it out again, so the store's own title is used. */
+export async function merchantSetTitle(accountId: string, hubFeed: string, o: { language: string; feedLabel: string; offerId: string }, title: string | null) {
+  const feed = `dataSource=${encodeURIComponent(sourceName(accountId, hubFeed))}`;
+  if (title === null) {
+    await gget("merchant", `${BASE}/products/v1/accounts/${accountId}/productInputs/${idPart(o)}?${feed}`, { method: "DELETE" }).catch((e) => { if (!(e instanceof ApiError && e.status === 404)) throw e; });
+    return;
+  }
+  await gget("merchant", `${BASE}/products/v1/accounts/${accountId}/productInputs:insert?${feed}`, { method: "POST", json: { offerId: o.offerId, contentLanguage: o.language, feedLabel: o.feedLabel, productAttributes: { title } } });
 }
