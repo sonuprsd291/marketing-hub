@@ -1,3 +1,4 @@
+import { BrandLockup } from "@/components/brand-mark";
 import Link from "next/link";
 import { forgotPassword } from "./actions";
 import { SubmitButton } from "@/components/client-widgets";
@@ -9,6 +10,7 @@ export default async function ForgotPasswordPage({ searchParams }: { searchParam
   const { error, sent } = await searchParams;
   return (
     <div className="login-bg flex min-h-screen flex-col items-center justify-center gap-6 px-4">
+      <BrandLockup />
       <form action={forgotPassword} className="w-full max-w-sm rounded-2xl bg-white p-8 shadow-xl">
         <div className="page-eyebrow">Account recovery</div>
         <h1 className="mt-1 text-xl font-semibold">Forgot your password?</h1>

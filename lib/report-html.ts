@@ -71,7 +71,7 @@ export function summaryHtml(md: string) {
     const title = (nl === -1 ? part : part.slice(0, nl)).trim();
     const body = nl === -1 ? "" : part.slice(nl + 1);
     const t = title.toLowerCase();
-    const [bar, bg] = /win|good|went well/.test(t) ? ["#059669", "#ecfdf5"] : /improv|focus/.test(t) ? ["#0d9488", "#f0fdfa"] : /watch|risk|concern/.test(t) ? ["#d97706", "#fffbeb"] : /next|plan|action/.test(t) ? ["#2563eb", "#eff6ff"] : ["#6366f1", "#f5f3ff"];
+    const [bar, bg] = /win|good|went well/.test(t) ? ["#059669", "#ecfdf5"] : /improv|focus/.test(t) ? ["#0d9488", "#f0fdfa"] : /watch|risk|concern/.test(t) ? ["#d97706", "#fffbeb"] : /next|plan|action/.test(t) ? ["#1746ff", "#eff6ff"] : ["#6366f1", "#f5f3ff"];
     return `<div style="border-left:4px solid ${bar};background:${bg};padding:12px 16px;margin:14px 0;border-radius:6px"><div style="font-size:13px;font-weight:700;color:${bar};text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px">${esc(title)}</div>${markdownToHtml(body)}</div>`;
   }).join("\n");
 }
@@ -260,7 +260,7 @@ export function renderReportHtml(opts: {
 <body style="margin:0;background:#f3f4f6;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1f2937">
 <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
 <table width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%;background:#ffffff;border-radius:12px;overflow:hidden">
-  <tr><td style="background:#111827;color:#ffffff;padding:24px 28px">
+  <tr><td style="background:#0b0b0f;color:#ffffff;padding:24px 28px;border-bottom:4px solid #1746ff">
     <div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.7">${esc(opts.agency)}</div>
     <div style="font-size:22px;font-weight:700;margin-top:6px">${esc(opts.clientName)} — ${d.type === "weekly" ? "Weekly" : "Monthly"} Report</div>
     <div style="font-size:13px;opacity:.8;margin-top:4px">${prettyRange(d.period)} · compared with ${prettyRange(d.previous)}</div>

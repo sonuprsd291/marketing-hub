@@ -23,8 +23,8 @@ const MOVER_TABS = [
   { key: "lost", label: "Lost keywords" },
 ] as const;
 type MoverTab = (typeof MOVER_TABS)[number]["key"];
-const BAND_COLORS = ["#1d4ed8", "#3b82f6", "#93c5fd", "#cbd5e1", "#e2e8f0"];
-const INTENT_COLORS: Record<string, string> = { brand: "#7c3aed", local: "#0891b2", buy: "#059669", compare: "#d97706", learn: "#2563eb", product: "#db2777", other: "#94a3b8" };
+const BAND_COLORS = ["#0f33c7", "#4f7bff", "#93c5fd", "#cbd5e1", "#e2e8f0"];
+const INTENT_COLORS: Record<string, string> = { brand: "#7c3aed", local: "#0891b2", buy: "#059669", compare: "#d97706", learn: "#1746ff", product: "#db2777", other: "#94a3b8" };
 
 /** SEO > Check > Keyword insights: the Semrush / Ahrefs style keyword reports, from Search Console. */
 export async function SeoInsightsPage({ searchParams }: { searchParams: SP }) {

@@ -17,7 +17,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: SP })
   const query: CreatorQuery = Object.fromEntries((["find", "q", "interest", "country", "min", "max", "after", "look", "replies"] as const).map((k) => [k, one(sp[k])?.slice(0, 500)]));
   return <div className="min-h-screen bg-slate-50">
     <header className="border-b border-slate-200 bg-white"><div className="mx-auto flex max-w-5xl flex-wrap items-center gap-3 px-4 py-3">
-      <span className="rounded-lg bg-[#0b1530] p-1.5 text-white"><BrandMark /></span>
+      <BrandMark />
       <div className="min-w-0"><p className="text-sm font-semibold text-slate-900">DBS Marketing Hub</p><p className="text-xs text-slate-500">{c.name} · Social / Creators</p></div>
       <form action={signOutReview} className="ml-auto"><SubmitButton className="btn btn-sm">Sign out</SubmitButton></form></div></header>
     <main className="mx-auto max-w-5xl px-4 py-8">

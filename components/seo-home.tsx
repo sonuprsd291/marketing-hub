@@ -95,7 +95,7 @@ export async function SeoHome({ clients, states }: { clients: Client[]; /** The 
       <section className="seo-top" aria-labelledby="seo-google-title">
         <div className="seo-top-head"><h2 id="seo-google-title">{one ? "How Google search is going" : "At a glance"}</h2>{month && <span className="text-xs text-slate-500">% compares with the 30 days before{month.change === null ? `; not shown under ${MIN_IMPRESSIONS} clicks or with missing days` : ""}</span>}</div>
         <ul className="seo-tiles">{tiles.map((t) => <li key={t.label}><Link href={t.href}><span>{t.label}</span><b className={t.words ? "is-words" : undefined}>{t.value}</b><small>{t.caption}</small></Link></li>)}</ul>
-        {one && connected.length > 0 && (weeks ? <figure className="seo-trend"><figcaption>Clicks per week</figcaption><TrendChart height={180} data={weeks.map((w) => ({ date: shortDay(w.end), clicks: w.clicks }))} series={[{ key: "clicks", label: "Clicks in the 7 days to this date", color: "#2563eb" }]} /></figure> : <p className="mt-3 text-sm text-slate-500">The weekly trend appears after three weeks of Search Console data.</p>)}
+        {one && connected.length > 0 && (weeks ? <figure className="seo-trend"><figcaption>Clicks per week</figcaption><TrendChart height={180} data={weeks.map((w) => ({ date: shortDay(w.end), clicks: w.clicks }))} series={[{ key: "clicks", label: "Clicks in the 7 days to this date", color: "#1746ff" }]} /></figure> : <p className="mt-3 text-sm text-slate-500">The weekly trend appears after three weeks of Search Console data.</p>)}
       </section>
 
       <div className={one ? "seo-pair" : undefined}>

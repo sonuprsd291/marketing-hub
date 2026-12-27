@@ -1,3 +1,4 @@
+import { BrandLockup } from "@/components/brand-mark";
 import Link from "next/link";
 import { resetLinkOwner } from "@/lib/password-reset";
 import { resetPassword } from "./actions";
@@ -13,6 +14,7 @@ export default async function ResetPasswordPage({ params, searchParams }: { para
   const owner = await resetLinkOwner(token);
   return (
     <div className="login-bg flex min-h-screen flex-col items-center justify-center gap-6 px-4">
+      <BrandLockup />
       <div className="w-full max-w-sm rounded-2xl bg-white p-8 shadow-xl">
         <div className="page-eyebrow">Account recovery</div>
         {!owner ? (
