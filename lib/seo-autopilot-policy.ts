@@ -9,7 +9,6 @@ export type AutopilotConfig = { refresh: boolean; gmb: boolean; technical: boole
 const NO_MODES = Object.fromEntries(AUTO_JOBS.map((j) => [j, { approve: false, live: false }])) as Record<AutoJob, JobMode>;
 export const AUTOPILOT_OFF: AutopilotConfig = { refresh: false, gmb: false, technical: false, links: false, products: false, ideas: false, modes: NO_MODES };
 export const AUTOPILOT_TZ = "Asia/Kolkata";
-export const AUTOPILOT_START_HOUR = 9;
 export const autopilotKey = (clientId: string) => `seo_autopilot:${clientId}`;
 /** Auto go-live always includes auto-approve. */
 export const cleanMode = (m: Partial<JobMode> | undefined): JobMode => ({ approve: m?.approve === true || m?.live === true, live: m?.live === true });
@@ -35,10 +34,6 @@ export const shouldAutoUndo = (before: { clicks: number }, after: { clicks: numb
   const n = before.clicks + after.clicks, p = siteTrend / (1 + siteTrend);
   return (after.clicks - n * p) / Math.sqrt(n * p * (1 - p)) <= AUTO_UNDO_Z;
 };
-/** Weekly runs start Monday 09:00 India time and may catch up any later day in that week. */
-export function autopilotReady(day: string, week: string, hour: number) {
-  return day !== week || hour >= AUTOPILOT_START_HOUR;
-}
 export const failMarkerKey = (clientId: string, kind: string, week: string) => `seo_autopilot_done:${clientId}:${kind}:${week}`;
 export const digestMarkerKey = (week: string) => `seo_autopilot_digest:${week}`;
 export const GMB_WEEKLY_BRIEF = "Write this week's Google Business posts for the business using only the saved profile. Cover one helpful local tip, one service highlight and one trust-building update. Use [ADD: ...] for any fact that is missing.";

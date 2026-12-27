@@ -65,7 +65,7 @@ export async function savePaidLimitsAction(fd: FormData) {
   const modes = Object.fromEntries((Object.keys(ALLOWED) as AdAction[]).map((a) => [a, { approve: fd.get(`${a}_approve`) === "on", live: fd.get(`${a}_live`) === "on" }]));
   const l = parseLimits(JSON.stringify({
     budgetMaxPct: field(fd, "budgetMaxPct"), keepBelowMonthly: fd.get("keepBelowMonthly") === "on", keepOneActiveAd: fd.get("keepOneActiveAd") === "on",
-    maxPausesPerWeek: field(fd, "maxPausesPerWeek"), maxNegativesPerWeek: field(fd, "maxNegativesPerWeek"), maxKeywordsPerWeek: field(fd, "maxKeywordsPerWeek"), maxBudgetChangesPerWeek: field(fd, "maxBudgetChangesPerWeek"),
+    maxPausesPerWeek: field(fd, "maxPausesPerWeek"), maxNegativesPerWeek: field(fd, "maxNegativesPerWeek"), maxKeywordsPerWeek: field(fd, "maxKeywordsPerWeek"), maxBudgetChangesPerWeek: field(fd, "maxBudgetChangesPerWeek"), maxShoppingTitlesPerWeek: field(fd, "maxShoppingTitlesPerWeek"),
     negativeMatch: field(fd, "negativeMatch"), keywordMatch: field(fd, "keywordMatch"), modes,
   }));
   await savePaidLimits(c.id, l);

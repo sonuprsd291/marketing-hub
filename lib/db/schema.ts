@@ -963,14 +963,14 @@ export type RankKeyword = typeof rankKeywords.$inferSelect;
 export type RankHistory = typeof rankHistory.$inferSelect;
 
 // ─── Paid ads changes: every change the app makes in Meta / Google Ads, with what it replaced (for undo) ──
-export type AdAction = "pause_ad" | "turn_on" | "add_negatives" | "add_keywords" | "budget_change" | "create_ad";
+export type AdAction = "pause_ad" | "turn_on" | "add_negatives" | "add_keywords" | "budget_change" | "create_ad" | "shopping_title";
 export type AdChangeStatus = "draft" | "approved" | "live" | "failed" | "rolled_back" | "rejected";
 export const adChanges = pgTable(
   "ad_changes",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
-    platform: text("platform").notNull(), // meta | google_ads
+    platform: text("platform").notNull(), // meta | google_ads | merchant
     action: text("action").$type<AdAction>().notNull(),
     title: text("title").notNull(),
     reason: text("reason").notNull().default(""),

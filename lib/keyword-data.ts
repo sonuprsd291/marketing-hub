@@ -8,6 +8,8 @@ import { dataforseoPostSerp, dataforseoReady, dataforseoSerpResult, dataforseoVo
 import { getKeywordDataConfig } from "./keyword-data-config";
 import { normKeyword } from "./rank-math";
 import { today } from "./dates";
+import { getSchedule } from "./tool-schedules";
+import { dueSince, scheduleText } from "./tool-schedule-rules";
 import { LANGUAGES, parseVolumes, parseDfsVolumes, dfsKeywordOk, plannerRefused, VOLUME_PRICE_PER_REQUEST_USD, staleKeywords, volumeGaps, mergeVolumes, checksAllowed, dueLiveChecks, serpTag, parseSerpTag, sitePosition, serpFeatures, LOCATIONS, dataforseoReady as dfsConfigured, monthKey, type KeywordDataConfig, type Volume } from "./keyword-data-math";
 
 const DFS = "dataforseo";
@@ -153,11 +155,14 @@ export async function postSerpChecks(c: Pick<Client, "id" | "website" | "serpTra
   const day = today();
   const posted = oneOff ? null : await db.query.settings.findFirst({ where: eq(settings.key, postedKey(c.id)) });
   if (posted?.value === day && !o.force) return "live positions already requested today";
+  // Settings → Tools & schedules decides the days. "Check now" and one-off checks always run.
+  const plan = await getSchedule("rankings");
+  if (!oneOff && !o.force && !dueSince("rankings", plan, posted?.value, day)) return `live positions not due today (${scheduleText("rankings", plan)})`;
   const all = await db.select({ id: rankKeywords.id, keyword: rankKeywords.keyword, main: rankKeywords.main }).from(rankKeywords).where(and(eq(rankKeywords.clientId, c.id), oneOff ? inArray(rankKeywords.id, o.only!.length ? o.only! : ["00000000-0000-0000-0000-000000000000"]) : trackedNow));
   if (!all.length) return "0 keywords";
-  // Daily runs check main keywords every day and the rest on a slower cycle (or when Search Console shows a move).
+  // On a daily schedule: main keywords every day and the rest on a slower cycle (or when Search Console shows a move). Any other schedule checks every keyword on its day.
   // ("Check now" with force, and one-off checks, check every keyword asked for.)
-  const kws = oneOff || o.force ? all : await liveDue(all, day, cfg.otherEveryDays);
+  const kws = oneOff || o.force || plan.every !== "day" ? all : await liveDue(all, day, cfg.otherEveryDays);
   const waiting = all.length - kws.length;
   if (!kws.length) {
     await db.insert(settings).values({ key: postedKey(c.id), value: day }).onConflictDoUpdate({ target: settings.key, set: { value: day } });
@@ -212,7 +217,7 @@ export async function collectSerpResults(max = 300): Promise<{ saved: number; er
 /** Daily, per client: search volumes, then today's live checks. Each part fails on its own. */
 export async function keywordDataDaily(c: Client): Promise<string[]> {
   const errors: string[] = [];
-  await refreshVolumes(c).catch((e) => errors.push(`search volume: ${errText(e)}`));
+  if ((await getSchedule("volumes")).on) await refreshVolumes(c).catch((e) => errors.push(`search volume: ${errText(e)}`));
   await postSerpChecks(c).catch((e) => errors.push(`live positions: ${errText(e)}`));
   return errors;
 }

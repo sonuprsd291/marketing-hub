@@ -41,7 +41,8 @@ export default async function AutomationPage({ searchParams }: { searchParams: S
       <AutomationParts current="automation" />
       <Flash sp={sp} />
       <HowHubWorks clients={active} selected={selectedClient} />
-      <h2 className="mb-3 text-base font-semibold text-slate-900">Schedules</h2>
+      <h2 className="mb-1 text-base font-semibold text-slate-900">Schedules</h2>
+      <p className="mb-3 text-sm text-slate-600">These server jobs start the tools. To switch a tool on or off or change its day, open <Link href="/settings/tools" className="link">Tools &amp; schedules</Link>. “Run now” on reports runs everything in that job.</p>
       {trial && <Card title="30-day local trial" className="mb-6">
         <p className="text-sm">{prettyDate(trial.startedAt)} to {prettyDate(trial.endsAt)} · {new Date(trial.endsAt) > new Date() ? "Active" : "Ended"}</p>
         <p className="mt-2 text-sm text-gray-600">{trial.lastStatus}</p>

@@ -4,6 +4,8 @@ import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { loadProductAudit } from "@/lib/product-seo";
 import { prettyDate } from "@/lib/dates";
 import { PageHeader, Card, Empty, Flash, Badge } from "./ui";
+import Link from "@/components/client-link";
+import { getLink } from "@/lib/client-integrations";
 import { SubmitButton } from "./client-widgets";
 import { Steps, withCurrent } from "./steps";
 import { checkProducts, fixProducts } from "@/app/(app)/seo/product-actions/actions";
@@ -15,7 +17,7 @@ export async function ProductSeo({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const c = await findClient(await selectedClientId(sp));
   if (!c) return <><PageHeader title={SEO_PAGE.products} description="Better search listings for every product, in batches you approve." /><ChooseClient path="/seo/products" why="Product pages are improved on one store at a time." /></>;
-  const audit = await loadProductAudit(c.id);
+  const [audit, merchant] = await Promise.all([loadProductAudit(c.id), getLink(c.id, "merchant")]);
   const todo = audit?.rows.filter((r) => r.issues.length && !r.sentAt) ?? [];
   const sent = audit?.rows.filter((r) => r.sentAt).length ?? 0;
   const id = <input type="hidden" name="clientId" value={c.id} />;
@@ -30,6 +32,7 @@ export async function ProductSeo({ searchParams }: { searchParams: SP }) {
       actions={<form action={checkProducts}>{id}<SubmitButton className={audit ? "btn" : "btn-primary"} pendingText="Reading product pages…">{audit ? "Check again" : "Check products"}</SubmitButton></form>} />
     <Flash sp={sp} />
     <Steps steps={steps} />
+    {merchant?.config.accountId && <p className="mb-4 text-sm text-slate-600">This store is also in Merchant Center. <Link href={`/ads/shopping?client=${c.id}#improve-products`} className="link">Improve Shopping and SEO together</Link></p>}
     {!audit ? <Card><Empty title="No check yet">Press <strong>Check products</strong>. It finds product pages in the sitemap, reads up to 80 of them and changes nothing.</Empty></Card>
       : <form>{id}
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

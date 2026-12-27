@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { JOBS, runJob, type JobName } from "@/lib/jobs";
+import { JOBS, runScheduledJob, type JobName } from "@/lib/jobs";
 import { sameSecret } from "@/lib/auth";
 
 export const maxDuration = 300;
@@ -13,7 +13,7 @@ async function handle(request: NextRequest, { params }: { params: Promise<{ job:
   }
   const { job } = await params;
   if (!Object.prototype.hasOwnProperty.call(JOBS, job)) return NextResponse.json({ error: `unknown job: ${job}` }, { status: 404 });
-  const result = await runJob(job as JobName);
+  const result = await runScheduledJob(job as JobName);
   return NextResponse.json({ job, ...result }, { status: result.status === "error" ? 500 : 200 });
 }
 

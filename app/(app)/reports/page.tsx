@@ -33,7 +33,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: SP }
   const full = new Map(picked.length ? (await db.select({ id: reports.id, data: reports.data, error: reports.error, sentAt: reports.sentAt, sentBy: reports.sentBy }).from(reports).where(inArray(reports.id, picked.map((r) => r.id)))).map((r) => [r.id, r]) : []);
   const href = (t: ReportTab) => `/reports?${new URLSearchParams({ ...Object.fromEntries(rangeQuery(sp)), client: client?.id ?? "", status: t })}`;
   const EMPTY: Record<ReportTab, [string, string]> = {
-    queue: ["Nothing to review", "The latest weekly and monthly report of each client appears here every Monday and on the 1st. Nothing is sent until a person approves it."],
+    queue: ["Nothing to review", "The latest weekly and monthly report of each client appears here as soon as it is made. Nothing is sent until a person approves it."],
     sent: ["No reports sent in these dates", "Pick other dates to see earlier ones."],
     not_sent: ["No older unsent reports", "When a newer report is made, the older unsent one is kept here."],
     all: ["No reports in these dates", "Generate one above, or pick other dates."],

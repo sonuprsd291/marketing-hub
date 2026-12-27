@@ -5,7 +5,8 @@ import { and, eq, gte, sql } from "drizzle-orm";
 import { db, clients, contentIdeas, editorialEntries, seoChanges, type Client } from "./db";
 import { FIELDS } from "./onpage/fields";
 import { getSetting, setSetting, SETTING_KEYS, isConfigured, agencyName } from "./settings";
-import { localDay, monday, shiftDay, editorialError } from "./editorial-policy";
+import { localDay, shiftDay, editorialError } from "./editorial-policy";
+import { toolRunDue } from "./tool-schedules";
 import { refreshCandidates } from "./refresh-candidates";
 import { buildRefreshDraft, buildGmbDraft } from "./content-drafts";
 import { auditSite, auditGoogle, auditBing, inspectionPages } from "./tech-audit";
@@ -18,7 +19,7 @@ import { scanInternalLinks, sendLinks, isSent } from "./internal-links";
 import { auditProducts, writeProductFixes } from "./product-seo";
 import { weeklySeoIdeas } from "./channel-plans";
 import { aiFeatureOn } from "./ai-features";
-import { AUTOPILOT_TZ, autopilotKey, autopilotReady, parseAutopilot, failMarkerKey, digestMarkerKey, GMB_WEEKLY_BRIEF, approvalKind, APPROVAL_LABEL, type AutopilotConfig, type ApprovalKind } from "./seo-autopilot-policy";
+import { AUTOPILOT_TZ, autopilotKey, parseAutopilot, failMarkerKey, digestMarkerKey, GMB_WEEKLY_BRIEF, approvalKind, APPROVAL_LABEL, type AutopilotConfig, type ApprovalKind } from "./seo-autopilot-policy";
 
 export async function getAutopilot(clientId: string): Promise<AutopilotConfig> { return parseAutopilot(await getSetting(autopilotKey(clientId))); }
 export async function saveAutopilot(clientId: string, config: AutopilotConfig) { await setSetting(autopilotKey(clientId), JSON.stringify(config)); }
@@ -53,8 +54,6 @@ async function technicalFixes(c: Client) {
   const n = await queueFixAll(c.id);
   return { made: n, finished: true };
 }
-
-async function hourIn(now: Date) { return Number(new Intl.DateTimeFormat("en-GB", { timeZone: AUTOPILOT_TZ, hour: "2-digit", hour12: false }).format(now)) % 24; }
 
 /** Weekly: rescan for internal-link opportunities and send the best 5 new ones (per the job's approve / go-live switches). */
 async function linksWeekly(c: Client) {
@@ -97,11 +96,11 @@ async function refreshWeekly(c: Client, day: string, week: string) {
 
 /**
  * One draft per tick keeps each worker run short. Drafts only: nothing is sent to a website or Google.
- * Each client gets at most one refresh and one Google Business draft per week.
+ * Each client gets at most one refresh and one Google Business draft per run. `week` is the run's scheduled day.
  */
 export async function runSeoAutopilot(now = new Date()) {
-  const day = localDay(now, AUTOPILOT_TZ), week = monday(day);
-  if (!autopilotReady(day, week, await hourIn(now))) return { generated: 0, errors: [] as string[] };
+  const day = localDay(now, AUTOPILOT_TZ), week = await toolRunDue("seo_autopilot", now);
+  if (!week) return { generated: 0, errors: [] as string[] };
   const list = await db.select().from(clients).where(eq(clients.active, true));
   const todo: { c: Client; kind: Kind }[] = [];
   for (const c of list) {

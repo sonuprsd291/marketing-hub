@@ -22,14 +22,14 @@ export async function saveKeywordData(fd: FormData) {
   await requirePermission("manage_settings");
   const prev = await getKeywordDataConfig();
   const login = f(fd, "dataforseoLogin");
+  // Limits, depth and device are saved in Settings → Tools & schedules; keep them.
   const next = cleanKeywordConfig({
+    ...prev,
     plannerCustomerId: f(fd, "plannerCustomerId"), locationCode: f(fd, "locationCode"), languageCode: f(fd, "languageCode"),
     dataforseoLogin: login,
     // Blank password keeps the saved one, unless the login was cleared.
     dataforseoPassword: login ? f(fd, "dataforseoPassword") || prev.dataforseoPassword : "",
     dataforseoOn: f(fd, "dataforseoOn"),
-    monthlyCapUsd: f(fd, "monthlyCapUsd"), depth: f(fd, "depth"), device: f(fd, "device"),
-    clientCapUsd: f(fd, "clientCapUsd"), otherEveryDays: f(fd, "otherEveryDays"),
   });
   let msg: { ok?: string; error?: string };
   try {

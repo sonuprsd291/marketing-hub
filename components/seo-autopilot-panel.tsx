@@ -3,6 +3,7 @@ import Link from "@/components/client-link";
 import type { Client } from "@/lib/db";
 import { getSeoAutopilot } from "@/lib/onpage/autopilot-settings";
 import type { AutoJob } from "@/lib/seo-autopilot-policy";
+import { scheduleLine } from "@/lib/tool-schedules";
 import { SubmitButton } from "@/components/client-widgets";
 import { saveSeoAutopilotSettings } from "@/app/(app)/onpage/actions";
 
@@ -19,9 +20,10 @@ function Modes({ job, mode }: { job: AutoJob; mode: { approve: boolean; live: bo
 /** One block per client: every weekly SEO job, and how far each may go on its own. */
 export async function SeoAutopilotPanel({ clients, back }: { clients: Client[]; back: string }) {
   const rows = await Promise.all(clients.map(async (c) => ({ c, v: await getSeoAutopilot(c.id) })));
+  const when = await scheduleLine("seo_autopilot");
   return (
     <div className="space-y-3">
-      <p className="text-sm text-gray-600">Every Monday from 9:00 India time each ticked job pulls fresh data and does its work. By default everything waits in <strong>Approvals</strong>. <strong>Auto-approve</strong> skips that step and leaves a one-click <em>Go live</em>; <strong>Auto go-live</strong> publishes by itself, and any automatic change is undone if its page loses 30% or more clicks in the next 14 days. You get one email when the week&apos;s work is ready.</p>
+      <p className="text-sm text-gray-600">{when === "Off" ? <><b>The SEO autopilot is off for all clients</b>, so nothing below runs.</> : <>{when} India time, each ticked job pulls fresh data and does its work.</>} <Link href="/settings/tools#seo_autopilot" className="text-blue-700 hover:underline">Change when</Link>. By default everything waits in <strong>Approvals</strong>. <strong>Auto-approve</strong> skips that step and leaves a one-click <em>Go live</em>; <strong>Auto go-live</strong> publishes by itself, and any automatic change is undone if its page loses 30% or more clicks in the next 14 days. You get one email when the week&apos;s work is ready.</p>
       {rows.map(({ c, v }) => {
         const store = ["shopify", "woocommerce"].includes(c.websiteType ?? "");
         const noGsc = c.gscSiteUrl ? undefined : "Needs Search Console";

@@ -5,8 +5,9 @@ import { aiJson, brandContext } from "./ai";
 import { learnedContext } from "./ai-learning";
 import { getSetting, setSetting } from "./settings";
 import { offers } from "./client-services";
-import { localDay, monday } from "./editorial-policy";
-import { AUTOPILOT_TZ, autopilotReady } from "./seo-autopilot-policy";
+import { localDay } from "./editorial-policy";
+import { toolRunDue } from "./tool-schedules";
+import { AUTOPILOT_TZ } from "./seo-autopilot-policy";
 import { gatherSignals, getTrendSettings, type TrendSignals } from "./social-trends";
 import { cleanScores, ideaScore, pickDate, sameIdea, FORMATS, SOURCES, type IdeaSource } from "./social-ideas-math";
 import { clientBestHour } from "./social-outcomes";
@@ -71,11 +72,10 @@ export async function ideaToPost(idea: ContentIdea) {
 }
 
 const doneKey = (id: string, week: string) => `social_ideas_done:${id}:${week}`;
-/** Monday from 9:00 IST: ideas for clients with weekly ideas switched on, up to 3 clients per run. */
+/** On its scheduled day (Mondays from 9:00 by default): ideas for clients with weekly ideas switched on, up to 3 clients per run. */
 export async function runSocialAutopilot(now = new Date()) {
-  const day = localDay(now, AUTOPILOT_TZ), week = monday(day);
-  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: AUTOPILOT_TZ, hour: "2-digit", hourCycle: "h23" }).format(now));
-  if (!autopilotReady(day, week, hour)) return { generated: 0, errors: [] as string[] };
+  const week = await toolRunDue("social_ideas", now);
+  if (!week) return { generated: 0, errors: [] as string[] };
   const list = await db.select().from(clients).where(eq(clients.active, true));
   const todo: Client[] = [];
   for (const c of list) if (offers(c, "social") && (await getTrendSettings(c.id)).weekly && !(await getSetting(doneKey(c.id, week)))) todo.push(c);

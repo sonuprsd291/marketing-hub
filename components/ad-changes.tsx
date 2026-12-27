@@ -9,7 +9,7 @@ import { SubmitButton } from "./client-widgets";
 import { applyAdChangeAction, applyAllHeldAction, rejectAdChangeAction, reopenAdChangeAction, undoAdChangeAction, savePaidLimitsAction } from "@/app/(app)/ads/change-actions/actions";
 
 const when = (d: Date | null) => (d ? d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
-const PLATFORM: Record<string, string> = { meta: "Meta", google_ads: "Google Ads" };
+const PLATFORM: Record<string, string> = { meta: "Meta", google_ads: "Google Ads", merchant: "Merchant Center" };
 const STATUS: Record<AdChange["status"], [string, "gray" | "amber" | "green" | "red" | "blue"]> = { draft: ["To approve", "amber"], approved: ["Approved · ready to apply", "blue"], live: ["Live", "green"], failed: ["Failed", "red"], rolled_back: ["Undone", "gray"], rejected: ["Rejected", "gray"] };
 
 type Term = { text: string; campaignName?: string };
@@ -22,6 +22,10 @@ function Detail({ ch, cur }: { ch: AdChange; cur: string }) {
     return <ul className="mt-1 text-xs text-slate-600">{items.map((x) => <li key={x.name}>{x.name} ({x.level}): {sym}{Math.round(x.current / div).toLocaleString("en-IN")} → {sym}{Math.round(x.proposed / div).toLocaleString("en-IN")} / day</li>)}</ul>;
   }
   if (ch.action === "pause_ad" || ch.action === "turn_on") return <p className="mt-1 text-xs text-slate-600">{t.level === "campaign" ? "Campaign" : t.level === "adset" ? "Ad set" : "Ad"} “{String(t.name ?? t.adId)}”{t.campaign ? ` in “${String(t.campaign)}”` : ""}</p>;
+  if (ch.action === "shopping_title") {
+    const items = (t.items as { offerId: string; before: string; after: string }[]) ?? [], line = (x: (typeof items)[number]) => <li key={x.offerId} className="mt-1"><s className="text-slate-400">{x.before}</s><br /><span className="text-slate-800">{x.after}</span></li>;
+    return <div className="mt-1 text-xs"><ul>{items.slice(0, 3).map(line)}</ul>{items.length > 3 && <details className="mt-1"><summary className="cursor-pointer text-slate-500">{items.length - 3} more</summary><ul>{items.slice(3).map(line)}</ul></details>}</div>;
+  }
   return null;
 }
 
@@ -56,9 +60,9 @@ export async function AdChangesView({ clientId, back, embedded = false }: { clie
   };
   return <div id="ad-changes">
     <Card title="Ad account changes to approve" className={embedded ? "" : "mt-6"}>
-      <p className="mb-3 text-sm text-slate-600">Prepared by the weekly paid autopilot and your Ad rules. Each one is checked against the client’s Paid limits again, using live account data, right before it is applied. Everything applied can be undone.</p>
+      <p className="mb-3 text-sm text-slate-600">Prepared by the weekly paid autopilot, your Ad rules and the Shopping product check. Each one is checked against the client’s Paid limits again, using live account data, right before it is applied. Everything applied can be undone.</p>
       {held > 0 && <form action={applyAllHeldAction} className="mb-3"><input type="hidden" name="clientId" value={clientId ?? ""} /><input type="hidden" name="back" value={back} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Applying…">Apply all {held} approved</SubmitButton></form>}
-      {waiting.length ? <ul className="grid gap-3">{waiting.map(row)}</ul> : <Empty title="Nothing waiting">New changes appear here after the Monday paid autopilot run or when an ad rule catches something.</Empty>}
+      {waiting.length ? <ul className="grid gap-3">{waiting.map(row)}</ul> : <Empty title="Nothing waiting">New changes appear here after the paid ads checks run or when an ad rule catches something.</Empty>}
     </Card>
     {!embedded && <Card title="History" className="mt-6">{history.length ? <ul className="grid gap-3">{history.map(row)}</ul> : <Empty title="No changes yet">Applied, undone and rejected changes are listed here.</Empty>}</Card>}
   </div>;
@@ -71,6 +75,7 @@ const NOTE: Record<AdAction, string> = {
   add_keywords: "Converting Google search terms, added as keywords to the ad group they came from.",
   budget_change: "Scales daily budgets so the month lands on the monthly budget. Auto-approve only: you still press Apply.",
   create_ad: "New ads are created paused, and only after you approve. No automatic switches.",
+  shopping_title: "Titles for Shopping ads and free listings, from Ads → Shopping. Always waits for you.",
 };
 
 /** Per-client limits and switches for ad-account changes. */
@@ -84,6 +89,7 @@ export async function PaidLimitsPanel({ client: c, back }: { client: Client; bac
       <div className="grid gap-4 sm:grid-cols-3">
         {n("budgetMaxPct", "Max budget change (%)", "Per campaign per change, up or down.", 100)}
         {n("maxBudgetChangesPerWeek", "Budget changes / week", "Applied budget changes per platform.", 20)}
+        {n("maxShoppingTitlesPerWeek", "Shopping titles / week", "Products, not sizes or colours.", 500)}
         {n("maxPausesPerWeek", "Ad pauses / week", "0 stops pausing.", 50)}
         {n("maxNegativesPerWeek", "Negative keywords / week", "Terms, not batches.", 500)}
         {n("maxKeywordsPerWeek", "New keywords / week", "Terms, not batches.", 500)}

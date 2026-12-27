@@ -8,6 +8,7 @@ import { PageHeader, Card, Badge, Empty, Flash, Field } from "./ui";
 import { SubmitButton } from "./client-widgets";
 import { SOCIAL_IDEA, type SocialIdeaData } from "@/lib/social-ideas";
 import { getTrendSettings } from "@/lib/social-trends";
+import { scheduleLine } from "@/lib/tool-schedules";
 import { getYoutubeKey } from "@/lib/service-config";
 import { SOURCES, SCORE_LABEL, type IdeaScores } from "@/lib/social-ideas-math";
 import { findSocialIdeas, addIdeaToCalendar, dismissSocialIdea, saveSocialTrendSettings } from "@/app/(app)/social/idea-actions/actions";
@@ -23,7 +24,8 @@ export async function SocialIdeas({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams, c = await findClient(await selectedClientId(sp));
   if (!c) return <><PageHeader title="Social ideas" description="Weekly post ideas from what works for the client, competitors and trends." /><ChooseClient path="/social/opportunities" why="Post ideas are found for one client at a time." /></>;
   const back = `/social/opportunities?client=${c.id}`;
-  const [settings, ytKey, ideas, posts] = await Promise.all([
+  const [when, settings, ytKey, ideas, posts] = await Promise.all([
+    scheduleLine("social_ideas"),
     getTrendSettings(c.id), getYoutubeKey(),
     db.select().from(contentIdeas).where(and(eq(contentIdeas.clientId, c.id), eq(contentIdeas.type, SOCIAL_IDEA), inArray(contentIdeas.status, ["new", "approved", "archived", "merged"]))).orderBy(desc(contentIdeas.createdAt)).limit(200),
     db.select({ id: socialMedia.id }).from(socialMedia).where(eq(socialMedia.clientId, c.id)),
@@ -47,7 +49,7 @@ export async function SocialIdeas({ searchParams }: { searchParams: SP }) {
       <form action={findSocialIdeas} className="flex flex-wrap items-end gap-3"><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="back" value={back} />
         <div className="min-w-64 flex-1"><Field label="Focus (optional)"><input name="focus" className="input" placeholder="e.g. summer hydration, new 1 L bottle, Diwali gifting" /></Field></div>
         <SubmitButton className="btn-primary" pendingText="Reading trends and writing ideas… (about a minute)">Find ideas now</SubmitButton></form>
-      <p className="mt-2 text-xs text-slate-500">{settings.weekly ? `Runs by itself every Monday from 9:00 IST (${settings.perWeek} ideas).` : "Weekly ideas are off: switch them on below."} Ideas never post by themselves: “Add to calendar” makes a draft you approve.</p>
+      <p className="mt-2 text-xs text-slate-500">{settings.weekly ? when === "Off" ? "Social ideas are off for all clients in Settings → Tools & schedules." : `Runs by itself ${when.charAt(0).toLowerCase()}${when.slice(1)} IST (${settings.perWeek} ideas).` : "Weekly ideas are off: switch them on below."} Ideas never post by themselves: “Add to calendar” makes a draft you approve.</p>
     </Card>
 
     <TopNote shown={top.length} total={open.length} all={all} href={`${back}${all ? "" : "&all=1"}`} />
@@ -81,7 +83,7 @@ export async function SocialIdeas({ searchParams }: { searchParams: SP }) {
       <form action={saveSocialTrendSettings} className="grid gap-4 sm:grid-cols-2"><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="back" value={back} />
         <Field label="Competitor Instagram accounts"><textarea name="competitors" rows={4} className="input" defaultValue={settings.competitors.map((h) => `@${h}`).join("\n")} placeholder={"@brandone\n@brandtwo"} /><span className="mt-1 block text-xs text-slate-500">Up to 10 public Business or Creator accounts. Their posts that did 2× their usual are used as patterns.</span></Field>
         <Field label="Topics and keywords to watch"><textarea name="keywords" rows={4} className="input" defaultValue={settings.keywords.join("\n")} placeholder={"packaged drinking water\nalkaline water\nhydration"} /><span className="mt-1 block text-xs text-slate-500">Up to 5. Used for YouTube and news. Blank uses the client’s industry and first product.</span></Field>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="weekly" defaultChecked={settings.weekly} /> Find new ideas every Monday</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="weekly" defaultChecked={settings.weekly} /> Find new ideas automatically</label>
         <Field label="Ideas per week"><input type="number" name="perWeek" min={3} max={10} defaultValue={settings.perWeek} className="input w-24" /></Field>
         <div className="sm:col-span-2"><SubmitButton className="btn btn-sm btn-primary" pendingText="Saving…">Save idea settings</SubmitButton></div>
       </form>

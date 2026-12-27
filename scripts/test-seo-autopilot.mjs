@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseAutopilot, autopilotReady, approvalKind, failMarkerKey, digestMarkerKey, autopilotKey } from "../lib/seo-autopilot-policy.ts";
+import { parseAutopilot, approvalKind, failMarkerKey, digestMarkerKey, autopilotKey } from "../lib/seo-autopilot-policy.ts";
 
 test("autopilot is off unless explicitly enabled", () => {
   const off = { approve: false, live: false }, modes = { technical: off, ctr: off, refresh: off, articles: off, links: off, products: off };
@@ -10,11 +10,6 @@ test("autopilot is off unless explicitly enabled", () => {
   assert.deepEqual(parseAutopilot('{"refresh":"yes","gmb":true}'), { ...base, gmb: true });
   // Auto go-live always includes auto-approve.
   assert.deepEqual(parseAutopilot('{"modes":{"ctr":{"live":true}}}').modes.ctr, { approve: true, live: true });
-});
-test("weekly run waits for Monday 09:00 and may catch up later in the week", () => {
-  assert.equal(autopilotReady("2026-11-16", "2026-11-16", 8), false);
-  assert.equal(autopilotReady("2026-11-16", "2026-11-16", 9), true);
-  assert.equal(autopilotReady("2026-11-18", "2026-11-16", 2), true);
 });
 test("approval kinds map every automated draft type", () => {
   assert.equal(approvalKind({ type: "refresh", data: { kind: "refresh" } }), "refresh");
