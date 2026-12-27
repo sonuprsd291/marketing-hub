@@ -52,7 +52,7 @@ export async function todayFor(ids: string[] | null, userId: string, services: T
     clientId: ids?.length === 1 ? ids[0] : null, services, month: month.label.split(" ")[0],
     syncs, alerts: alertRows, failedPosts: failed.map((f) => ({ clientId: f.clientId, n: Number(f.n) })),
     overdue: overdue.map((o) => ({ clientId: o.clientId, n: o.n, mine: o.mine })), unplanned: unplanned.map((c) => c.id),
-    approvals: b ? { "ad-changes": b["paid-changes"], website: b.website, social: b.social, reviews: b.reviews, reports: b.reports } : {},
+    approvals: b ? { "ad-changes": b["paid-changes"], website: b.website, social: b.social, reviews: b.reviews, profile: b.profile, reports: b.reports } : {},
     unassigned: u?.n ?? 0, ideas,
   });
   // Dated work first (overdue, then soonest), undated after.

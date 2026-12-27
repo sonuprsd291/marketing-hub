@@ -238,6 +238,16 @@ export function shopifyClient(c: ShopifyCreds) {
       return d.blogs.nodes;
     },
 
+    /** Creates a page, hidden. It is never published from here. */
+    async createPage(p: { title: string; html: string; slug?: string; seoTitle?: string; metaDescription?: string }) {
+      const metafields = [p.seoTitle && { namespace: "global", key: "title_tag", type: "single_line_text_field", value: p.seoTitle }, p.metaDescription && { namespace: "global", key: "description_tag", type: "multi_line_text_field", value: p.metaDescription }].filter(Boolean);
+      const d = await gql<{ pageCreate: { page: { id: string } | null; userErrors: { message: string }[] } }>(
+        `mutation($page: PageCreateInput!){ pageCreate(page:$page){ page{ id } userErrors{ message } } }`,
+        { page: { title: p.title, body: p.html, isPublished: false, ...(p.slug ? { handle: p.slug } : {}), ...(metafields.length ? { metafields } : {}) } });
+      if (d.pageCreate.userErrors.length) throw new Error(d.pageCreate.userErrors.map((e) => e.message).join("; "));
+      return d.pageCreate.page!;
+    },
+
     /** Creates a blog article. Unpublished (draft) unless publish = true. */
     async createArticle(a: { blogId: string; title: string; html: string; summary?: string; tags?: string[]; publish?: boolean; seoTitle?: string; metaDescription?: string; slug?: string }) {
       // Shopify's search title and description for an article are the global title_tag / description_tag metafields.

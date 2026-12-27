@@ -6,6 +6,7 @@ import { linkedReview } from "./gbp-scope";
 import { configOf, lifetimeRating, locationId, placeLabels, placesOf, reviewLocation, type GbpPlace } from "./gbp-locations-rules";
 import { gbpDailyMetrics, gbpLocationMeta, gbpReviews as fetchReviews, gbpReply } from "./integrations/google-business";
 import { syncGbpCheck, tidyGbpChecks } from "./gbp-check";
+import { tidyProfileChanges } from "./gbp-profile";
 import { reviewFlow, reviewLink } from "./review-rules";
 import { getSetting } from "./settings";
 import { aiJson, brandContext } from "./ai";
@@ -54,6 +55,7 @@ export async function syncGbp(c: Client): Promise<string | null> {
   const places = placesOf((await getLink(c.id, "gbp"))?.config);
   // The profile check is an extra: it keeps its own errors and never fails the sync.
   await tidyGbpChecks(c.id, places.map((p) => locationId(p.location))).catch(() => undefined);
+  await tidyProfileChanges().catch(() => undefined);
   if (!places.length) return null;
   try {
     const known = new Set((await db.select({ name: gbpReviews.name }).from(gbpReviews).where(eq(gbpReviews.clientId, c.id))).map((r) => r.name));
@@ -89,10 +91,10 @@ export async function clientReviewLink(c: Client): Promise<{ link: string | null
 }
 
 /** With several branches: each one's own review link, so a customer rates the branch they visited. Empty for a single location. */
-export async function branchReviewLinks(clientId: string): Promise<{ label: string; link: string }[]> {
+export async function branchReviewLinks(clientId: string): Promise<{ id: string; label: string; link: string }[]> {
   const places = placesOf((await getLink(clientId, "gbp"))?.config), labels = placeLabels(places);
   if (places.length < 2) return [];
-  return places.flatMap((p) => { const link = reviewLink({ newReviewUri: p.newReviewUri, placeId: p.placeId }); return link ? [{ label: labels.get(p.location)!, link }] : []; });
+  return places.flatMap((p) => { const link = reviewLink({ newReviewUri: p.newReviewUri, placeId: p.placeId }); return link ? [{ id: locationId(p.location), label: labels.get(p.location)!, link }] : []; });
 }
 
 /** Review flow from synced reviews (last two years is plenty for 90-day windows and 12 months). */

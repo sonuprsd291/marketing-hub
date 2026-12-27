@@ -132,7 +132,7 @@ test("the ranking alert follows its keywords and closes when they are back", () 
 
 test("an alert whose source was disconnected closes and says it was not confirmed", () => {
   const on = { meta: true, google_ads: true, ads: true, gsc: true, website: true, ga4: true, gbp: true };
-  for (const t of ["meta_stopped", "gads_cost_spike", "budget_overspend", "seo_clicks_drop", "rank_drop", "broken_pages", "ga4_no_conversions", "gbp_reviews_stalled"]) assert.equal(untestable(t, on), null);
+  for (const t of ["meta_stopped", "gads_cost_spike", "budget_overspend", "seo_clicks_drop", "rank_drop", "broken_pages", "ga4_no_conversions", "gbp_reviews_stalled", "gbp_reviews_slowing"]) assert.equal(untestable(t, on), null);
   assert.match(untestable("rank_drop", { ...on, gsc: false }), /^Search Console is no longer connected.*not confirmed as fixed/);
   assert.match(untestable("content_quality", { ...on, website: false }), /website is no longer saved/);
   assert.equal(untestable("wp_new_admin", { ...on, website: false }), null, "a security alert is never closed for lack of access");

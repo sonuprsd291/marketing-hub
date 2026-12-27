@@ -477,7 +477,7 @@ export async function localProfileCheck(c: Client) {
       searches: b.keywords ? { month: b.keywords.month, previousMonth: b.keywords.previousMonth, total: b.keywords.rows.length, top: b.keywords.rows.slice(0, 50).map((r) => ({ search: r.keyword, people: r.people, ...(r.under !== null ? { peopleUnder: r.under } : {}), previousMonth: r.before && (r.before.people ?? (r.before.under !== null ? `under ${r.before.under}` : null)) })) } : null,
       ...(b.factsError ? { profileNotRead: b.factsError } : {}), ...(b.keywordsError ? { searchesNotRead: b.keywordsError } : {}),
     })),
-    note: "Read with the daily sync; null means not read yet. people = people who used the search and saw the profile; for rare searches Google only gives peopleUnder. Changes are made by a person in Google Business Profile.",
+    note: "Read with the daily sync; null means not read yet. people = people who used the search and saw the profile; for rare searches Google only gives peopleUnder. Hours, services, description and links are edited in the Hub under Local → Profile, and reach Google after a person approves them.",
   };
 }
 

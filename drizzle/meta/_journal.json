@@ -512,6 +512,13 @@
       "when": 1798383672828,
       "tag": "0072_dark_aqueduct",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798386132870,
+      "tag": "0073_quick_roulette",
+      "breakpoints": true
     }
   ]
 }

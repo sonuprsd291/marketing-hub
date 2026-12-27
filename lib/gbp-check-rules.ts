@@ -5,6 +5,7 @@
  * Why these checks: in expert surveys of local ranking (Whitespark 2026) the primary category is the top factor, with a
  * visible address, being open at the time of the search and listed services also scored. A missing phone or website loses customers directly.
  */
+import { isTracked } from "./gbp-profile-rules";
 import { hostOf } from "./keyword-data-math";
 
 /** Google's API policy limits how long profile data may be kept, so each half is overwritten on every read and dropped after this. */
@@ -14,6 +15,10 @@ export const GBP_CHECK = {
   callDays: 28, minDays: 21,
   /** Views in that time before zero calls is suspicious. */
   minViews: 500,
+  /** Below 1 website click in 200 views, something is likely putting people off. */
+  minClickRate: 0.005,
+  /** A page with fewer words than this was probably not readable, so nothing is said about what it lacks. */
+  minWords: 80,
   /** Google allows 750 characters. */
   shortDescription: 250,
 } as const;
@@ -26,9 +31,12 @@ type Raw = {
   serviceItems?: { structuredServiceItem?: { serviceTypeId?: string }; freeFormServiceItem?: { label?: { displayName?: string } } }[];
   metadata?: { hasVoiceOfMerchant?: boolean; duplicateLocation?: string; hasGoogleUpdated?: boolean; canModifyServiceList?: boolean };
 };
+export type LinkFacts = { status: number; home: boolean; words: number; phone: boolean };
 export type GbpFacts = {
   status: "open" | "closed" | "paused"; verified: boolean; duplicate: boolean; googleUpdated: boolean;
   category: string | null; otherCategories: string[]; phone: string | null; website: string | null; description: string | null;
+  /** What the profile's website link opened, when the Hub could read it. */
+  link?: LinkFacts | null;
   openDays: number; address: boolean; area: boolean; services: string[]; canListServices: boolean;
 };
 
@@ -51,6 +59,12 @@ export function factsOf(raw: Raw): GbpFacts {
   };
 }
 
+/** What a customer sees after tapping the website link: does it open, where it ends up, and is this branch's number on it. */
+export function linkFacts(r: { status: number; url: string; html: string }, phone: string | null): LinkFacts {
+  const words = r.html.replace(/<(script|style|noscript)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+  return { status: r.status, home: isHome(r.url), words, phone: !!phone && r.html.replace(/&nbsp;|&#160;|[\s().–-]/g, "").includes(digits(phone)) };
+}
+
 export type Finding = { id: string; severity: "fix" | "improve"; title: string; todo: string };
 export type CheckContext = {
   /** The client's own website, and how many branches are linked. */
@@ -58,7 +72,7 @@ export type CheckContext = {
   /** The public phone saved in the Hub for this branch, when there is one. */
   savedPhone?: string | null;
   /** The last GBP_CHECK.callDays days: days with data, profile views and taps on Call. */
-  activity?: { days: number; views: number; calls: number } | null;
+  activity?: { days: number; views: number; calls: number; clicks?: number } | null;
 };
 
 const digits = (p: string) => p.replace(/\D/g, "").slice(-10);
@@ -92,12 +106,23 @@ export function checkProfile(f: GbpFacts, ctx: CheckContext = {}): { findings: F
     if (a && a.days >= GBP_CHECK.minDays && a.views >= GBP_CHECK.minViews && a.calls === 0)
       fix("no_calls", `No calls from ${a.views.toLocaleString("en-IN")} profile views in ${a.days} days`, "Open the profile on a phone and tap Call to check the button and the number. If both work, Google may not be counting calls for this profile.");
   }
+  const act = ctx.activity, enough = !!act && act.days >= GBP_CHECK.minDays && act.views >= GBP_CHECK.minViews;
 
   const site = hostOf(ctx.site);
   if (!f.website) fix("website", "No website link", "Add the website, ideally the page about this branch.");
   else if (site && !sameSite(hostOf(f.website), site)) improve("website_other", "Links to a different website", `The profile links to ${hostOf(f.website)}, not ${site}. Check that this is intended.`);
   else if ((ctx.branches ?? 1) > 1 && isHome(f.website)) improve("website_home", "Links to the homepage", "Link to this branch's own page, so visitors see the right address and number.");
   else passed.push("Website linked");
+  if (f.website) {
+    const l = f.link;
+    if (l && (l.status === 404 || l.status === 410)) fix("website_broken", "The website link opens a missing page", "Everyone who taps Website sees an error. Point it to a page that works.");
+    else if (l && l.status < 400) {
+      if (l.home && !isHome(f.website)) improve("website_redirect", "The website link ends up on the homepage", "The page it points to sends visitors to the homepage. Link to a page that exists.");
+      if (f.phone && l.words >= GBP_CHECK.minWords && !l.phone) improve("website_phone", "The linked page doesn't show this number", `Visitors can't find ${f.phone} there. Add it at the top of the page, so people can call.`);
+    }
+    if (enough && act.clicks !== undefined && act.clicks / act.views < GBP_CHECK.minClickRate) fix("few_clicks", `Only ${act.clicks} website click${act.clicks === 1 ? "" : "s"} from ${act.views.toLocaleString("en-IN")} profile views`, "Give people a reason to tap: list your services with a line on each, add a clear description and recent photos, and link to a page about this branch.");
+    if (!isTracked(f.website)) improve("website_untracked", "Visits from this profile aren't tracked", "Add tracking to the website link, so Analytics shows which visits and leads came from this profile.");
+  }
 
   if (!f.openDays) fix("hours", "No opening hours", "Add the hours. Google favours businesses that are open when someone searches.");
   else passed.push(`Opening hours for ${f.openDays} day${f.openDays === 1 ? "" : "s"} a week`);

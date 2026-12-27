@@ -19,6 +19,8 @@ export const REVIEW_FLOW = {
   stallDays: 30,
   /** Slowing/growing only when the 90-day count moves by more than 2·√(previous) (Poisson noise) and the larger side has this many. */
   minForTrend: 6,
+  /** A sudden drop: the last 30 days have under half of a usual month (the average of the 60 days before), when that is at least this many. */
+  dropMinUsual: 5, dropRatio: 0.5,
 } as const;
 
 const GOOGLE_HOSTS = /^(?:[\w-]+\.)*(?:google\.(?:[a-z]{2,3}|com?\.[a-z]{2})|g\.page|goo\.gl|maps\.app\.goo\.gl)$/i;
@@ -79,6 +81,12 @@ export type ReviewFlow = {
 const ymd = (d: Date) => d.toISOString().slice(0, 7);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
+/** This calendar month against the target the team set. */
+export function targetProgress(got: number, target: number, now: Date) {
+  const day = now.getUTCDate(), days = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate(), left = Math.max(0, target - got), daysLeft = days - day;
+  return { left, daysLeft, onTrack: got >= Math.floor((target * day) / days), text: !left ? "Target reached." : daysLeft ? `${left} to go in ${plural(daysLeft, "day")}.` : `${left} to go today.` };
+}
+
 /** Review flow from review dates (any order). `now` is injectable for tests. */
 export function reviewFlow(dates: Date[], now: Date = new Date()): ReviewFlow {
   const t = now.getTime(), W = REVIEW_FLOW.windowDays * DAY;
@@ -96,11 +104,14 @@ export function reviewFlow(dates: Date[], now: Date = new Date()): ReviewFlow {
   let status: FlowStatus = "steady", message: string;
   const priorToGap = daysSinceLast === null ? 0 : ts.filter((x) => x <= ts[0] && x > ts[0] - 180 * DAY).length;
   const stallAfter = Math.max(REVIEW_FLOW.stallDays, (typicalGap ?? 0) * 3);
+  const usual = within(30 * DAY, W) / 2;
   const noise = (n: number) => 2 * Math.sqrt(Math.max(n, 1));
   if (!ts.length) { status = "none"; message = "No Google reviews yet. Start sending the review link to every customer."; }
   else if (daysSinceLast! >= stallAfter && priorToGap >= REVIEW_FLOW.stallMinPrior) {
     status = "stalled";
     message = `No new review for ${plural(daysSinceLast!, "day")}${typicalGap ? ` (usually one every ${plural(typicalGap, "day")})` : ""}. Recent reviews help local rankings; send the review link to recent customers.`;
+  } else if (usual >= REVIEW_FLOW.dropMinUsual && last30 < usual * REVIEW_FLOW.dropRatio && usual - last30 > noise(usual)) {
+    status = "slowing"; message = `${plural(last30, "review")} in the last 30 days, usually about ${Math.round(usual)}. Ask every customer again.`;
   } else if (prev90 >= REVIEW_FLOW.minForTrend && prev90 - last90 > noise(prev90)) {
     status = "slowing"; message = `${last90} reviews in the last 90 days, down from ${prev90} in the 90 days before. Ask more customers.`;
   } else if (last90 >= REVIEW_FLOW.minForTrend && last90 - prev90 > noise(prev90)) {
