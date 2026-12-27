@@ -88,3 +88,38 @@ export function isLive(html: string, field: ChangeField, after: string, target: 
   if (field === "h1") return norm(cur).includes(norm(after));
   return norm(cur) === norm(after);
 }
+
+/* ─── Pages that send visitors somewhere else ─── */
+
+const address = (u: string) => {
+  const x = new URL(u);
+  let path = x.pathname;
+  try { path = decodeURI(path); } catch { /* keep as written */ }
+  return { host: x.host.replace(/^www\./, "").toLowerCase(), path: path.replace(/\/+$/, "").toLowerCase() };
+};
+/** A sign-in, password or maintenance page stands in front of the whole site; the page itself has not moved. */
+const WALL = /^(\/[a-z]{2}(-[a-z]{2})?)?\/(password|login|signin|sign-in|wp-login\.php|account\/login|maintenance|coming-soon)$/;
+
+/**
+ * The page an address now redirects to, or null when it is still served in its own place. http/https, www, a trailing
+ * slash, capitals, the query, a language folder added for the visitor (/en-in/…) and a shop's myshopify.com address are not moves.
+ */
+export function movedTo(requested: string, final: string | null | undefined): string | null {
+  if (!final) return null;
+  try {
+    const from = address(requested), to = address(final);
+    if (WALL.test(to.path) && !WALL.test(from.path)) return null;
+    const sameHost = from.host === to.host || from.host.endsWith(".myshopify.com");
+    const samePath = from.path === to.path || (to.path.endsWith(from.path) && /^\/[a-z]{2}(-[a-z]{2})?$/.test(to.path.slice(0, to.path.length - from.path.length)));
+    if (sameHost && samePath) return null;
+    const x = new URL(final);
+    x.searchParams.delete("dbs_verify");
+    return x.toString();
+  } catch { return null; }
+}
+
+/** Why a change for a redirecting address is not saved or approved. */
+export const movedRefusal = (url: string, to: string) => `${new URL(url).pathname} redirects to ${to}, so nobody would see this change. Make it on that page instead.`;
+export const MOVED_PREFIX = "This page now redirects to";
+/** Shown on a change already sent to an address that visitors and Google no longer reach. */
+export const movedMessage = (to: string) => `${MOVED_PREFIX} ${to}, so visitors and Google don't see this change. Make it on that page instead.`;

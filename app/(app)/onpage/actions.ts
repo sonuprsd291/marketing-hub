@@ -17,6 +17,7 @@ import { saveRepo, removeRepo } from "@/lib/onpage/repos";
 import { approveChange, releaseChange, listChanges, rejectChange, reopenChange, rollbackChange, verifyChange, flushRepo, proposeChange, notifySearchEngines, saveWordpressParts } from "@/lib/onpage/changes";
 import { canPropose, proposeFromIssue, proposeRefresh } from "@/lib/onpage/proposals";
 import { ROUTE_LABEL } from "@/lib/onpage/fields";
+import { MOVED_PREFIX } from "@/lib/onpage/verify";
 import { editPlan, parsePlan, planMarkdown, type PageBlock } from "@/lib/onpage/blocks";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
@@ -113,9 +114,9 @@ export async function releaseOnpage(fd: FormData) {
   try {
     const id = field(fd, "id");
     const ids = id ? [z.uuid().parse(id)] : (await listChanges(z.uuid().parse(field(fd, "clientId")), ["approved"], 100)).filter((r) => r.applied.held).map((r) => r.id);
-    let ok = 0, failed = 0;
-    for (const x of ids) { try { const r = await releaseChange(x, user.email); if (r.status === "failed") failed++; else ok++; } catch { failed++; } }
-    msg = failed ? { error: `${ok} sent live, ${failed} could not be sent. See History & results.` } : { ok: `${ok} change${ok === 1 ? "" : "s"} sent to the website.` };
+    let ok = 0, failed = 0, why = "";
+    for (const x of ids) { try { const r = await releaseChange(x, user.email); if (r.status === "failed") failed++; else ok++; } catch (e) { failed++; why ||= text(e); } }
+    msg = failed && id && why ? { error: why } : failed ? { error: `${ok} sent live, ${failed} could not be sent. See History & results.` } : { ok: `${ok} change${ok === 1 ? "" : "s"} sent to the website.` };
   } catch (e) { msg = { error: text(e) }; }
   back(fd, msg);
 }
@@ -128,13 +129,13 @@ export async function approveAllOnpage(fd: FormData) {
   const rows = (await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, clientId), eq(seoChanges.status, "draft")))).filter((r) => !url || r.url === url);
   // Drafts that break the client's rules wait for a person to look at them one by one.
   const problems = await changeProblems(rows);
-  let live = 0, failed = 0, other = 0;
+  let live = 0, failed = 0, other = 0, why = "";
   for (const r of rows) {
     if (problems.has(r.id) && !r.applied.rulesAccepted) continue;
-    try { const x = await approveChange(r.id, user.email); if (x.status === "failed") failed++; else if (x.status === "live" || x.status === "verified") live++; else other++; } catch { failed++; }
+    try { const x = await approveChange(r.id, user.email); if (x.status === "failed") failed++; else if (x.status === "live" || x.status === "verified") live++; else other++; } catch (e) { failed++; why ||= ` ${text(e)}`; }
   }
   const n = rows.filter((r) => problems.has(r.id) && !r.applied.rulesAccepted).length, left = n ? ` ${n} left for you to look at: ${n === 1 ? "it breaks" : "they break"} the client's rules.` : "";
-  back(fd, failed ? { error: `${live} live, ${other} queued or manual, ${failed} failed.${left} See the Changes page for details.` } : { ok: `${live} live, ${other} queued for a pull request or listed as manual tasks.${left}` });
+  back(fd, failed ? { error: `${live} live, ${other} queued or manual, ${failed} failed.${why}${left} See the Changes page for details.` } : { ok: `${live} live, ${other} queued for a pull request or listed as manual tasks.${left}` });
 }
 
 export async function rejectOnpage(fd: FormData) {
@@ -168,7 +169,7 @@ export async function verifyOnpage(fd: FormData) {
     const ch = await db.query.seoChanges.findFirst({ where: eq(seoChanges.id, z.uuid().parse(field(fd, "id"))) });
     if (!ch) throw new Error("Change not found.");
     const r = await verifyChange(ch);
-    msg = r.status === "verified" ? { ok: "Verified: the live page shows the new version." } : { error: "The live page doesn't show it yet. Caches can take a few minutes; it's re-checked automatically every 15 minutes." };
+    msg = r.status === "verified" ? { ok: "Verified: the live page shows the new version." } : r.error?.startsWith(MOVED_PREFIX) ? { error: r.error } : { error: "The live page doesn't show it yet. Caches can take a few minutes; it's re-checked automatically every 15 minutes." };
   } catch (e) { msg = { error: text(e) }; }
   back(fd, msg, "/seo/changes");
 }
