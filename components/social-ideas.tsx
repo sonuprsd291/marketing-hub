@@ -11,6 +11,7 @@ import { getTrendSettings } from "@/lib/social-trends";
 import { scheduleLine } from "@/lib/tool-schedules";
 import { getYoutubeKey } from "@/lib/service-config";
 import { SOURCES, SCORE_LABEL, type IdeaScores } from "@/lib/social-ideas-math";
+import { makeIdeaInContentHub } from "@/app/(app)/social/content-hub-actions/actions";
 import { findSocialIdeas, addIdeaToCalendar, dismissSocialIdea, saveSocialTrendSettings } from "@/app/(app)/social/idea-actions/actions";
 import { TOP_IDEAS } from "@/lib/idea-queue-rules";
 import { IdeaOpened } from "./idea-opened";
@@ -70,8 +71,9 @@ export async function SocialIdeas({ searchParams }: { searchParams: SP }) {
           </details>
         </div>
         <form className="flex flex-col gap-2"><input type="hidden" name="id" value={i.id} /><input type="hidden" name="back" value={back} />
-          {d.postId ? <Link href={`/social/calendar?client=${c.id}`} className="btn btn-sm">In calendar <OutArrow /></Link> : <SubmitButton formAction={addIdeaToCalendar} className="btn btn-sm btn-primary" pendingText="Adding…">Add to calendar</SubmitButton>}
-          {!d.postId && <SubmitButton formAction={dismissSocialIdea} className="btn btn-sm" pendingText="…">Dismiss</SubmitButton>}
+          {d.postId ? <Link href={`/social/calendar?client=${c.id}`} className="btn btn-sm">In calendar <OutArrow /></Link> : !d.asked && <SubmitButton formAction={addIdeaToCalendar} className="btn btn-sm btn-primary" pendingText="Adding…">Add to calendar</SubmitButton>}
+          {d.asked ? <Link href={`/social/content-hub?client=${c.id}`} className="btn btn-sm">In Content Hub <OutArrow /></Link> : !d.postId && <SubmitButton formAction={makeIdeaInContentHub} className="btn btn-sm" pendingText="Sending…">Make in Content Hub</SubmitButton>}
+          {!d.postId && !d.asked && <SubmitButton formAction={dismissSocialIdea} className="btn btn-sm" pendingText="…">Dismiss</SubmitButton>}
         </form>
       </div>
     </IdeaOpened></li>)}</ul> : <Card className="mb-6"><Empty title="No ideas yet">Press “Find ideas now”, or switch on weekly ideas below.</Empty></Card>}

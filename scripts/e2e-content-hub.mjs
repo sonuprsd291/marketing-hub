@@ -187,3 +187,24 @@ test("no token or upload link in logs or in saved posts", async () => {
   const text = logged.join("\n") + JSON.stringify(await db.select().from(socialPosts).where(eq(socialPosts.clientId, a.id)));
   assert.equal((await status(id)).status, "failed"); assert.doesNotMatch(text, /X-Amz-|EAA|TOPSECRET|storage\.test/);
 });
+
+test("the link works both ways: the list comes in, requests go out once", async () => {
+  const { askContentHub, askForIdea, cancelRequest } = await import("../lib/content-hub.ts"), { contentHubItems, contentIdeas, contentRequests } = await import("../lib/db/schema.ts");
+  const item = (n, over = {}) => ({ ref: `content-hub:x:reels:${n}`, kind: "reel", title: `Reel ${n}`, stage: "check", date: "2099-01-05", link: `http://localhost:4310/go/r${n}`, ...over });
+  const list = async (c) => (await db.select().from(contentHubItems).where(eq(contentHubItems.clientId, c.id))).sort((x, y) => x.ref.localeCompare(y.ref));
+  const r = await askContentHub({ clientId: a.id, kind: "carousel", topic: "Five tips", note: "Short", day: "2099-03-01", by: "E2E" }); await askContentHub({ clientId: b.id, kind: "reel", topic: "For B", by: "E2E" });
+  const first = await W.contentHubSync(who, { client: a.id, items: [item(1), item(2, { link: "javascript:alert(1)", date: "nonsense" })] });
+  assert.deepEqual(first.requests, [{ id: r.id, kind: "carousel", topic: "Five tips", note: "Short", date: "2099-03-01" }], "only this client's requests");
+  assert.deepEqual((await list(a)).map((x) => [x.title, x.day, x.link]), [["Reel 1", "2099-01-05", "http://localhost:4310/go/r1"], ["Reel 2", null, null]]);
+  await W.contentHubSync(who, { client: b.id, items: [item(1)], taken: [{ id: r.id, ref: "stolen" }] });
+  const second = await W.contentHubSync(who, { client: a.id, items: [item(1, { stage: "sent" })], taken: [{ id: r.id, ref: "content-hub:x:posts:9" }] }); assert.deepEqual(second.requests, []);
+  assert.deepEqual((await list(a)).map((x) => [x.ref, x.stage]), [["content-hub:x:reels:1", "sent"]], "what is gone there is gone here"); assert.equal((await list(b)).length, 1);
+  const row = await db.query.contentRequests.findFirst({ where: eq(contentRequests.id, r.id) }); assert.deepEqual([row.status, row.itemRef], ["taken", "content-hub:x:posts:9"], "another client cannot take it");
+  await assert.rejects(cancelRequest(a.id, r.id), /already has this request/);
+  const [idea] = await db.insert(contentIdeas).values({ clientId: a.id, type: "social_idea", title: "Idea", brief: "x", data: { format: "Reel", hook: "Hook", angle: "Angle", visual: "Box", date: "2099-02-02" } }).returning();
+  await askForIdea(idea, "E2E"); await askForIdea(idea, "E2E");
+  const [q, ...more] = (await W.contentHubSync(who, { client: a.id, items: [] })).requests; assert.equal(more.length, 0); assert.deepEqual([q.kind, q.date, q.note], ["reel", "2099-02-02", "Hook: Hook\nAngle\nVisual: Box"]);
+  await cancelRequest(a.id, q.id); const again = await db.query.contentIdeas.findFirst({ where: eq(contentIdeas.id, idea.id) }); assert.deepEqual([again.status, again.data.asked], ["new", undefined]);
+  await assert.rejects(W.contentHubSync({ ...who, scope: "hub:read" }, { client: a.id, items: [] }), /read only/);
+  await Promise.all([1, 2, 3].map((n) => W.contentHubSync(who, { client: a.id, items: [item(1), item(n + 1)] }))); assert.equal((await list(a)).length, 2, "calls at the same moment do not mix");
+});

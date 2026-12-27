@@ -139,6 +139,7 @@ Every self-hosted Hub has its own connector at `{APP_URL}/api/mcp`, so Claude ca
 Content Hub signs in to the connector with write access and hands over finished posts. They wait in the calendar and the approvals inbox like any other draft; the `social` job posts them after approval.
 
 - **Tools:** `create_media_upload` (one JPEG up to 8 MB or MP4 up to 300 MB, link valid for 30 minutes), `create_social_post` (`kind`, `media`, `external_ref`), `social_post_status`.
+- **Both ways:** Social → Content Hub shows what is being made there and takes requests for new content; Social ideas has “Make in Content Hub”. Content Hub runs on a person's own computer, so it calls `content_hub_sync` every few minutes while it is open: its list replaces the last one, and open requests go back. Only titles, days and states are stored here.
 - **File storage:** set the `STORAGE_*` values in `.env` (Cloudflare R2, AWS S3 or MinIO) and restart. Use a private bucket and a key limited to it. Until then `create_media_upload` and `media` are not offered, so Content Hub sends words only. Files no post uses are deleted after 7 days.
 - **Meta permissions:** Facebook `pages_show_list, pages_read_engagement, pages_manage_posts`; Instagram `instagram_basic, instagram_content_publish, pages_read_engagement`. Optional: `pages_manage_engagement`, to set the cover picture of a Facebook Reel.
 - **Safety:** each post is locked before it is sent, each platform keeps its own result, and after a lost answer Meta is asked whether the post is live before anything is sent again.
