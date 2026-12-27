@@ -1,14 +1,14 @@
 "use client";
 import { useContext, useEffect, useRef, useState } from "react";
-import { ChevronDown, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import Link, { ClientScope } from "./client-link";
 import { useNavLocation } from "./nav-progress";
-import { SEARCH_GROUPS, searchGroupOf, groupRows, groupTools, stepNumber, toolHref, type SearchGroupKey } from "@/lib/seo-workflow";
-import { stepOf, type StepKey } from "@/lib/seo-sop-steps";
+import { SEARCH_GROUPS, searchGroupOf, groupRow, toolHref, toolSteps } from "@/lib/seo-workflow";
+import { stepOf, type PhaseKey, type StepKey } from "@/lib/seo-sop-steps";
 import { SEO_PAGE } from "@/lib/seo-pages";
 import { ideaTabOf } from "@/lib/workspace-nav";
 
-type SeoProgress = { client: string; phases: Record<SearchGroupKey, { done: number; total: number; unchecked?: boolean }>; done: StepKey[] };
+type SeoProgress = { client: string; phases: Record<PhaseKey, { done: number; total: number; unchecked?: boolean }>; done: StepKey[] };
 
 /** The client's progress, read again when a page opens (at most every 20 seconds, or straight after something was saved). */
 export function useProgress<T extends { client: string }>(api: string, client: string | null, page: string, saved: boolean) {
@@ -24,8 +24,8 @@ export function useProgress<T extends { client: string }>(api: string, client: s
   return data?.client === client ? data : null;
 }
 
-/** The only navigation on SEO pages: one bar with the four phases and their progress, and one row with the steps of the phase you are in. */
-export function SeoFlowBar({ websiteType, clientChosen }: { websiteType?: string | null; clientChosen: boolean }) {
+/** The only navigation on SEO pages: one bar with To do and the four phases (a line shows their progress), and one row with every page of the group you are in. */
+export function SeoFlowBar({ websiteType, clientChosen, liveResults }: { websiteType?: string | null; clientChosen: boolean; /** DataForSEO is on, so pages that need live Google results have something to show. */ liveResults: boolean }) {
   const { pathname, search } = useNavLocation();
   const client = useContext(ClientScope);
   const here = searchGroupOf(pathname);
@@ -38,17 +38,14 @@ export function SeoFlowBar({ websiteType, clientChosen }: { websiteType?: string
   useEffect(() => { ref.current?.querySelectorAll<HTMLElement>("[aria-current]").forEach((el) => el.scrollIntoView({ inline: "center", block: "nearest" })); }, [here?.group, here?.tool, step]);
   if (!shown) return null;
   const group = here ? SEARCH_GROUPS.find((g) => g.key === here.group)! : null;
-  const { steps, more } = group ? groupRows(group, websiteType, clientChosen) : { steps: [], more: [] };
-  const open = step ? null : more.find((t) => t.slug === here?.tool);
-  const inline = more.length <= 2;
   return <div ref={ref} className="seo-flow is-seo no-print">
     <div className="seo-flow-top">
       <nav aria-label="SEO phases" className="seo-flow-steps">
         <ol className="is-groups">
           <li><Link href="/seo" aria-current={home ? "step" : undefined} className="seo-flow-step is-group">Overview</Link></li>
-          {SEARCH_GROUPS.map((g) => { const p = progress?.phases[g.key]; return <li key={g.key}>
-            <Link href={toolHref(groupTools(g, websiteType, clientChosen)[0])} aria-current={g.key === here?.group ? "step" : undefined} className="seo-flow-step is-group is-phase" title={g.text}>
-              {g.label}{clientChosen && <><span className="seo-flow-count">{p ? p.unchecked ? "Not checked" : `${p.done}/${p.total}` : ""}</span><span className="seo-flow-bar" aria-hidden="true"><span style={{ width: `${p?.total ? Math.round((p.done / p.total) * 100) : 0}%` }} /></span></>}
+          {SEARCH_GROUPS.map((g) => { const p = g.key === "todo" ? undefined : progress?.phases[g.key]; return <li key={g.key}>
+            <Link href={toolHref(g.tools[0])} aria-current={g.key === here?.group ? "step" : undefined} className={`seo-flow-step is-group${g.key === "todo" ? "" : " is-phase"}`} title={g.text}>
+              {g.label}{clientChosen && g.key !== "todo" && <>{p && <span className="sr-only">, {p.unchecked ? "not checked" : `${p.done} of ${p.total} checks done`}</span>}<span className="seo-flow-bar" aria-hidden="true"><span style={{ width: `${p?.total ? Math.round((p.done / p.total) * 100) : 0}%` }} /></span></>}
             </Link>
           </li>; })}
         </ol>
@@ -60,23 +57,11 @@ export function SeoFlowBar({ websiteType, clientChosen }: { websiteType?: string
       <Link href="/seo/find" className="seo-flow-find-icon" aria-label={SEO_PAGE.find}><Search size={17} aria-hidden="true" /></Link>
     </div>
     {group && <div className="seo-flow-sub">
-      <nav aria-label={`${group.label} steps`} className="seo-flow-tools">
-        {steps.map((s) => <Link key={s.key} href={s.href} aria-current={s.key === (step === "filter" ? "research" : step) ? "page" : undefined}>{progress?.done.includes(s.key) && (s.key !== "research" || progress.done.includes("filter")) && <span className="seo-flow-done" title="Step done">✓</span>}{stepNumber(s)}. {s.title}</Link>)}
-        {inline ? more.map((t) => <Link key={t.slug} href={toolHref(t)} aria-current={t.slug === open?.slug ? "page" : undefined}>{t.label}</Link>)
-          : open && <Link href={toolHref(open)} aria-current="page">{open.label}</Link>}
+      <nav aria-label={`${group.label} pages`} className="seo-flow-tools">
+        {groupRow(group, { websiteType, clientChosen, liveResults, open: here?.tool }).map((t) => { const own = toolSteps(t); return <Link key={t.slug} href={toolHref(t)} aria-current={t.slug === here?.tool ? "page" : undefined}>
+          {own.length > 0 && own.every((k) => progress?.done.includes(k)) && <span className="seo-flow-done" title="Step done">✓</span>}{t.label}
+        </Link>; })}
       </nav>
-      {!inline && <MoreMenu key={pathname}>{more.map((t) => <Link key={t.slug} href={toolHref(t)} aria-current={t.slug === open?.slug ? "page" : undefined}>{t.label}</Link>)}</MoreMenu>}
     </div>}
   </div>;
-}
-
-/** Closes when you click elsewhere or press Escape. */
-export function MoreMenu({ children, label = "More", className = "seo-flow-more" }: { children: React.ReactNode; label?: string; className?: string }) {
-  const ref = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    const shut = (e: Event) => { const d = ref.current; if (d?.open && (e instanceof KeyboardEvent ? e.key === "Escape" : !d.contains(e.target as Node))) { d.open = false; if (e instanceof KeyboardEvent) d.querySelector("summary")?.focus(); } };
-    document.addEventListener("pointerdown", shut); document.addEventListener("keydown", shut);
-    return () => { document.removeEventListener("pointerdown", shut); document.removeEventListener("keydown", shut); };
-  }, []);
-  return <details ref={ref} className={`row-menu ${className}`}><summary className="btn btn-sm">{label} <ChevronDown size={13} aria-hidden="true" /></summary><div className="row-menu-panel">{children}</div></details>;
 }

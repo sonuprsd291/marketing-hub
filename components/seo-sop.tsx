@@ -68,11 +68,20 @@ const stepHref = (c: Client, st: SopStep) => `${st.href}${st.href.includes("?") 
 
 /** The one thing to do next for this client. */
 export function NextCard({ c, states }: { c: Client; states: StepState[] }) {
+  // Without Search Console most steps have nothing to read, so connecting comes before step 1.
+  if (!c.gscSiteUrl) return <section className="mb-5 flex flex-wrap items-center gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-5" aria-labelledby="sop-next">
+    <div className="min-w-0 flex-1">
+      <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">Do this first</p>
+      <h2 id="sop-next" className="text-lg font-semibold text-slate-900">Connect {c.websiteType ? "Search Console" : "the website and Search Console"}</h2>
+      <p className="text-sm text-slate-600">Clicks, rankings, indexing and most of the to-do list need {c.websiteType ? "it" : "them"}.</p>
+    </div>
+    <Can permission="manage_clients"><Link href={`/clients/${c.id}/edit#channels`} className="btn-primary">Connect →</Link></Can>
+  </section>;
   const next = nextAction(states);
   if (!next) return <section className="mb-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-900">Every step is done for {c.name}. Send the monthly report, then start again with next month&apos;s pages.</section>;
   return <section className="mb-5 flex flex-wrap items-center gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-5" aria-labelledby="sop-next">
     <div className="min-w-0 flex-1">
-      <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">Do this next · {next.phase.n} {next.phase.title}</p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">Do this next · {next.phase.title}</p>
       <h2 id="sop-next" className="text-lg font-semibold text-slate-900">{next.label}</h2>
       {next.item && <p className="text-sm text-slate-600">{next.item.label}. <span className="text-slate-500">{next.item.detail}</span></p>}
     </div>
@@ -239,6 +248,7 @@ function Checks({ list, empty = "Read the live page to run the checks." }: { lis
 }
 const score = (list?: Check[]) => { if (!list?.length) return <span className="text-slate-400">—</span>; const p = passed(list); return <Badge tone={p.mustFail ? "red" : p.ok === p.total ? "green" : "amber"}>{p.ok}/{p.total}</Badge>; };
 
+const BRIEF_TABS = [["brief", "Brief"], ["queries", "Buyer questions"], ["content", "Page content"], ["onpage", "On-page SEO"]] as const;
 export async function SopBriefs({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const d = await load(sp);
@@ -255,6 +265,7 @@ export async function SopBriefs({ searchParams }: { searchParams: SP }) {
     <StepHeader c={c} states={states} k={TAB_STEP[tab]} back={back} extra="Work order: home, then service pages, location and category pages, then supporting articles."
       actions={<form action={A.readAllPages}><Hidden c={c} back={back} /><SubmitButton className="btn btn-sm" pendingText="Reading pages…">Read & check 15 pages</SubmitButton></form>} />
     <Flash sp={sp} />
+    <Tabs active={tab} items={BRIEF_TABS.map(([k, l]) => ({ key: k, label: l, href: `/seo/briefs${q(c, { tab: k })}` }))} />
     {tab === "brief" && ordered.length > 0 && <ProfileCheck c={c} w={w} back={back} />}
     {!ordered.length ? <Card><Empty title="No pages yet">Build the <Link href={`/seo/review?client=${c.id}`} className="link">Keyword Review</Link> first.</Empty></Card> :
       <Card padded={false}><Table head={["#", "Page", "Primary keyword", "Action", "Status", tab === "brief" ? "Brief" : tab === "queries" ? "Questions (types covered)" : tab === "content" ? "Page content" : "On-page SEO", "Quality", ""]}>
@@ -332,7 +343,7 @@ function PageDetail({ c, w, p, tab, sp }: { c: Client; w: Workbook; p: SeoPage; 
       {p.url && act(A.proposeSchema, "Draft schema", "Drafting…")}
       {drafts.length > 0 && <Link href={`/inbox?tab=website&client=${c.id}`} className="btn btn-sm">{drafts.filter((d) => d.status === "draft").length} drafts waiting approval →</Link>}
     </div>
-    <Tabs active={tab} items={[["brief", "Brief"], ["queries", `Buyer questions (${qs.length})`], ["content", "Page content"], ["onpage", "On-page SEO"]].map(([k, l]) => ({ key: k, label: l, href: `/seo/briefs${q(c, { page: p.id, tab: k })}` }))} />
+    <Tabs active={tab} items={BRIEF_TABS.map(([k, l]) => ({ key: k, label: k === "queries" ? `${l} (${qs.length})` : l, href: `/seo/briefs${q(c, { page: p.id, tab: k })}` }))} />
 
     {tab === "brief" && !ready && <ProfileCheck c={c} w={w} back={back} />}
     {tab === "brief" && <div className="grid gap-5 lg:grid-cols-2">

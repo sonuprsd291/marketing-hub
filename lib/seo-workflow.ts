@@ -3,7 +3,7 @@
  * → Approve the drafted changes → see the Results. Pure (no server imports) so scripts/test-seo-workflow.mjs can import it.
  */
 import { SEO_PAGE } from "./seo-pages";
-import { PHASES, SOP_STEPS, type SopStep } from "./seo-sop-steps";
+import { SOP_STEPS, type PhaseKey, type StepKey } from "./seo-sop-steps";
 
 export type SeoStageKey = "check" | "work" | "approve" | "results";
 /** One page inside a step. `also` lists pages opened from it that should keep it highlighted. `tool`: a hands-on tool, shown after the step's main page. */
@@ -38,57 +38,61 @@ export const SEO_STAGES: SeoStage[] = [
 ];
 
 /**
- * The Search menu: the agency's SEO steps in four phases (lib/seo-sop-steps.ts PHASES). Keywords → Site setup →
- * Pages → Go live. Each group opens its first page; its other pages are tabs on that group. The Overview shows the
- * one thing to do next.
+ * The Search menu: what is waiting on a person, then the agency's SEO steps in four phases (lib/seo-sop-steps.ts PHASES).
+ * Keywords → Site setup → Pages → Go live. Each group opens its first page; its other pages sit in the row below, all visible.
+ * Names only, no numbers. The Overview shows the one thing to do next.
  */
-export type SearchGroupKey = "keywords" | "site" | "pages" | "live";
-export type SearchGroup = { key: SearchGroupKey; label: string; text: string; tools: SeoTool[] };
+export type SearchGroupKey = "todo" | PhaseKey;
+export type SearchGroup = { key: SearchGroupKey; label: string; text: string; tools: SearchTool[] };
+/** `linked`: reached from another page, so it is in the row only while it is open. `live`: the same, unless DataForSEO is on (it only shows live Google results). */
+export type SearchTool = SeoTool & { linked?: true; live?: true };
 export const SEARCH_GROUPS: SearchGroup[] = [
-  { key: "keywords", label: "1 Keywords", text: "Find keywords from free sources, keep the buyer ones, give each one page.", tools: [
+  { key: "todo", label: "To do", text: "Everything waiting on a person: jobs, approvals and questions for the client.", tools: [
+    { slug: "queue", label: SEO_PAGE.queue, also: ["page-improve"] },
+    { slug: "approvals", label: "Waiting for approval", href: "/inbox?tab=website" },
+    { slug: "facts", label: SEO_PAGE.facts },
+  ] },
+  { key: "keywords", label: "Keywords", text: "Find keywords from free sources, keep the buyer ones, give each one page.", tools: [
     { slug: "services", label: SEO_PAGE.services, also: ["sheet"] },
     { slug: "review", label: SEO_PAGE.review },
     { slug: "rankings", label: SEO_PAGE.rankings },
     { slug: "search-data", label: SEO_PAGE["search-data"] },
-    { slug: "keywords", label: SEO_PAGE.keywords },
     { slug: "insights", label: SEO_PAGE.insights },
-    { slug: "competitors", label: SEO_PAGE.competitors },
+    { slug: "keywords", label: SEO_PAGE.keywords, linked: true },
+    { slug: "competitors", label: SEO_PAGE.competitors, live: true },
   ] },
-  { key: "site", label: "2 Site setup", text: "Once per client: no hack or spam, site problems fixed, AI assistants can read the site.", tools: [
+  { key: "site", label: "Site setup", text: "No hack or spam, site problems fixed, AI assistants can read the site.", tools: [
     { slug: "site-check", label: SEO_PAGE["site-check"] },
     { slug: "ai-search", label: SEO_PAGE["ai-search"] },
     { slug: "technical", label: SEO_PAGE.technical },
+    { slug: "missing-images", label: SEO_PAGE["missing-images"] },
   ] },
-  { key: "pages", label: "3 Pages", text: "Page by page: brief, buyer questions, content, title and schema, sent for approval.", tools: [
+  { key: "pages", label: "Pages", text: "Page by page: brief, buyer questions, content, title and schema, sent for approval.", tools: [
     { slug: "briefs", label: SEO_PAGE.briefs },
-    { slug: "facts", label: SEO_PAGE.facts },
-    { slug: "ctr-rewriter", label: SEO_PAGE["ctr-rewriter"] },
     { slug: "schema", label: SEO_PAGE.schema },
-    { slug: "queue", label: SEO_PAGE.queue, also: ["page-improve"] },
     { slug: "pages", label: SEO_PAGE.pages },
+    { slug: "ctr-rewriter", label: SEO_PAGE["ctr-rewriter"] },
     { slug: "content-refresh", label: SEO_PAGE["content-refresh"] },
     { slug: "internal-links", label: SEO_PAGE["internal-links"] },
-    { slug: "missing-images", label: SEO_PAGE["missing-images"] },
-    { slug: "products", label: SEO_PAGE.products, store: true },
     { slug: "content", label: SEO_PAGE.content, also: ["article-drafting"] },
-    { slug: "approvals", label: "Waiting for approval", href: "/inbox?tab=website" },
+    { slug: "products", label: SEO_PAGE.products, store: true },
   ] },
-  { key: "live", label: "4 Go live", text: "Indexing, clicks from Google, what each change achieved, the report.", tools: [
+  { key: "live", label: "Go live", text: "Indexing, the report, clicks from Google, what each change achieved.", tools: [
     { slug: "indexing", label: SEO_PAGE.indexing },
+    { slug: "reports", label: SEO_PAGE.reports },
     { slug: "performance", label: SEO_PAGE.performance },
     { slug: "changes", label: SEO_PAGE.changes },
-    { slug: "reports", label: SEO_PAGE.reports },
   ] },
 ];
 
-/** The second row: the numbered steps of a phase, and its other pages for the "More" menu. Steps 1 and 2 share one screen, so they are one entry. */
-export function groupRows(g: SearchGroup, websiteType?: string | null, clientChosen = true): { steps: SopStep[]; more: SeoTool[] } {
-  const steps = PHASES.find((p) => p.key === g.key)!.steps.map((k) => SOP_STEPS.find((s) => s.key === k)!).filter((s) => s.key !== "filter");
-  const own = new Set(steps.map((s) => s.href.split("?")[0]));
-  return { steps, more: groupTools(g, websiteType, clientChosen).filter((t) => !own.has(toolHref(t))) };
+/** The steps worked on at a page: Keyword research holds steps 1–2, Page briefs steps 6–9 (its tabs). Empty for a page that is not a step. */
+export const toolSteps = (t: SeoTool): StepKey[] => SOP_STEPS.filter((s) => [t.slug, ...(t.also ?? [])].includes(s.href.split("?")[0].replace("/seo/", ""))).map((s) => s.key);
+
+/** The second row: every page of the group. `open` is the page being looked at, which is always shown. */
+export function groupRow(g: SearchGroup, o: { websiteType?: string | null; clientChosen?: boolean; liveResults?: boolean; open?: string | null } = {}): SearchTool[] {
+  const { websiteType, clientChosen = true, liveResults = false, open } = o, tools = groupTools(g, websiteType, clientChosen) as SearchTool[];
+  return g.tools.filter((t) => t.slug === open || (tools.includes(t) && !t.linked && (!t.live || liveResults)));
 }
-/** The number in the step row. */
-export const stepNumber = (s: SopStep) => (s.key === "research" ? "1–2" : s.n);
 
 /** The group and page a Search path belongs to (Overview and ideas belong to none). */
 export function searchGroupOf(path: string): { group: SearchGroupKey; tool: string } | null {

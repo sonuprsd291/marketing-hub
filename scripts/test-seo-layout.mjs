@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SEO_PAGE } from "../lib/seo-pages.ts";
 import { CHANNELS } from "../lib/channel-navigation.ts";
-import { SEARCH_GROUPS, groupRows, searchGroupOf, stepNumber } from "../lib/seo-workflow.ts";
-import { SOP_STEPS } from "../lib/seo-sop-steps.ts";
+import { SEARCH_GROUPS, groupRow, searchGroupOf, toolSteps } from "../lib/seo-workflow.ts";
+import { PHASES, SOP_STEPS } from "../lib/seo-sop-steps.ts";
 import { findScore, nextForKeyword } from "../lib/seo-find-rules.ts";
 
 test("one name per page: no name is used for two pages, and the menu uses the same names", () => {
@@ -17,15 +17,30 @@ test("one name per page: no name is used for two pages, and the menu uses the sa
   assert.equal(SEO_PAGE.keywords, "Keyword ideas");
 });
 
-test("the step row shows a phase's numbered steps; its other pages sit under More, never in both", () => {
-  const all = SEARCH_GROUPS.flatMap((g) => groupRows(g, "wordpress").steps);
-  assert.deepEqual(all.map((s) => s.n), SOP_STEPS.filter((s) => s.key !== "filter").map((s) => s.n), "1 to 12 across the four phases; 1 and 2 are one screen");
-  for (const g of SEARCH_GROUPS) {
-    const { steps, more } = groupRows(g, "wordpress"), own = steps.map((s) => s.href.split("?")[0]);
-    for (const t of more) assert.ok(!own.includes(`/seo/${t.slug}`), t.slug);
-    for (const s of steps) assert.equal(searchGroupOf(s.href.split("?")[0])?.group, g.key, `${s.key} opens inside its own phase`);
-  }
-  assert.equal(stepNumber(all[0]), "1–2"); assert.equal(stepNumber(all[1]), "3");
+const row = (o) => SEARCH_GROUPS.flatMap((g) => groupRow(g, o).map((t) => t.slug));
+test("no SEO tool is hidden: each one is in the menu, or on this short list with a reason", () => {
+  const notInMenu = {
+    steps: "opened from the overview", find: "the search box in the bar", opportunities: "in the Ideas area",
+    sheet: "part of Keyword research", "page-improve": "opened from a job or a page", "article-drafting": "opened from New articles",
+    keywords: "opened from Keyword research", competitors: "only while DataForSEO is on", products: "only for online stores",
+  };
+  const site = row({ websiteType: "wordpress" });
+  assert.deepEqual(Object.keys(SEO_PAGE).filter((s) => !site.includes(s)).sort(), Object.keys(notInMenu).sort());
+  assert.ok(row({ websiteType: "shopify" }).includes("products"));
+  assert.ok(row({ liveResults: true }).includes("competitors"));
+});
+test("a page that is not in the row shows there while it is open", () => {
+  const keywords = SEARCH_GROUPS.find((g) => g.key === "keywords");
+  for (const open of ["keywords", "competitors"]) assert.ok(groupRow(keywords, { open }).some((t) => t.slug === open), open);
+});
+test("the menu has no numbers in it", () => {
+  for (const g of SEARCH_GROUPS) for (const label of [g.label, ...g.tools.map((t) => t.label)]) assert.doesNotMatch(label, /\d/);
+  for (const i of CHANNELS.find((c) => c.key === "seo").items) assert.doesNotMatch(i.menu ?? i.label, /\d/);
+});
+test("every step of the SEO process opens from one page of its own phase, in order", () => {
+  const steps = SEARCH_GROUPS.flatMap((g) => g.tools.flatMap(toolSteps));
+  assert.deepEqual(steps, SOP_STEPS.map((s) => s.key));
+  for (const p of PHASES) for (const k of p.steps) assert.equal(searchGroupOf(SOP_STEPS.find((s) => s.key === k).href.split("?")[0])?.group, p.key, k);
 });
 
 const facts = { inSheet: true, verdict: "keep", reason: null, googleDue: false, suggestion: null, page: { id: "p1", url: "https://a.example/cups", hasBrief: true, live: true, indexed: true }, frozenUntil: null, waiting: 0, todo: null };
