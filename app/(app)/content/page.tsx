@@ -25,7 +25,7 @@ export default async function ContentPage({ searchParams }: { searchParams: SP }
     <Link href="/content/new?kind=video" className="btn"><Clapperboard size={16} />New video</Link>
   </div></Can>;
   return <>
-    <PageHeader title="Content" description="Make graphics and short videos in the client's colours. AI can write the words; you check and download." actions={create} />
+    <PageHeader title="Content" description={`${client ? `${client.name} · ` : ""}Make graphics and short videos in the client's colours. AI writes the words, you check them.`} actions={create} />
     <Flash sp={sp} />
     <Tabs active={kind} items={[{ key: "all", label: `All (${rows.length})`, href: "/content" }, { key: "graphic", label: `Graphics (${n("graphic")})`, href: "/content?kind=graphic" }, { key: "video", label: `Videos (${n("video")})`, href: "/content?kind=video" }]} />
     {!list.length ? <Card><Empty title={`No ${kind === "all" ? "content" : `${kind}s`} yet`}>Start with a graphic for the feed, or a short video for Reels and Stories.</Empty></Card>

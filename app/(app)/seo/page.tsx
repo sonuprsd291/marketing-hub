@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { DateToolbar } from "@/components/date-toolbar";
 import { DataCoverage } from "@/components/data-coverage";
 import { selectedRange } from "@/lib/date-range";
 import { db, clients } from "@/lib/db";
@@ -14,7 +15,7 @@ import { sopStates } from "@/lib/seo-sop";
 export default async function SeoPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
-  const { current } = selectedRange(sp);
+  const { current, previous } = selectedRange(sp);
   // A client the agency doesn't do SEO for gets no SEO to-do list (the page says why, above).
   if (client && !channelOffered(servicesOf(client), "seo")) return <><PageHeader title="SEO" description={client.name} /><Card><Empty title="SEO is off for this client">Add SEO to their services in <Link href={`/clients/${client.id}/edit#business`} className="link">Client setup</Link> to see the SEO steps.</Empty></Card></>;
   const list = client ? [client] : (await db.select().from(clients).where(eq(clients.active, true))).filter((c) => channelOffered(servicesOf(c), "seo"));
@@ -25,8 +26,8 @@ export default async function SeoPage({ searchParams }: { searchParams: SP }) {
       <Flash sp={sp} />
       <TrafficAlerts clients={list} />
       {client && states && <NextCard c={client} states={states} />}
-      <SeoHome clients={list} states={states} />
-      <DataCoverage clientIds={list.map((c) => c.id)} range={current} sources={["gsc"]} />
+      <SeoHome clients={list} states={states} range={{ current, previous }}
+        dates={<><DateToolbar description="About 3 days behind" /><DataCoverage clientIds={list.map((c) => c.id)} range={current} sources={["gsc"]} /></>} />
     </>
   );
 }

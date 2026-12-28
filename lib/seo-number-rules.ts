@@ -65,26 +65,33 @@ export function sumVolumes(rows: { searches: number | null | undefined; volumeKe
   return n;
 }
 
-// ─── Last 7 days beside last 30 ─────────────────────────
+// ─── Totals for the chosen dates ─────────────────────────
 export type DayTotals = { date: string; clicks: number; impressions: number; positionSum: number };
-export type Window = { start: string; end: string; days: number; clicks: number; impressions: number; position: number | null; perDay: number; prevClicks: number; change: number | null };
 const back = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) - n * 86400000).toISOString().slice(0, 10);
-/** Totals for the last `days` days ending on the newest day with data, next to the same number of days before. Null when a day is missing from most of it. */
-export function windowOf(rows: DayTotals[], end: string, days: number): Window | null {
-  const start = back(end, days - 1), pick = (a: string, b: string) => rows.filter((r) => r.date >= a && r.date <= b);
-  const cur = pick(start, end), prev = pick(back(end, days * 2 - 1), back(end, days)), sum = (l: DayTotals[], k: "clicks" | "impressions" | "positionSum") => l.reduce((n, r) => n + r[k], 0);
-  if (cur.length < Math.ceil(days * 0.6)) return null;
-  const clicks = sum(cur, "clicks"), impressions = sum(cur, "impressions"), prevClicks = sum(prev, "clicks");
-  // A change is only said when both sides have most of their days and enough clicks before to mean something.
-  const fair = prev.length >= Math.ceil(days * 0.8) && cur.length >= Math.ceil(days * 0.8) && prevClicks >= MIN_IMPRESSIONS;
-  return { start, end, days, clicks, impressions, position: enoughData(impressions) ? Math.round((sum(cur, "positionSum") / impressions) * 10) / 10 : null, perDay: Math.round((clicks / cur.length) * 10) / 10, prevClicks, change: fair ? Math.round(((clicks - prevClicks) / prevClicks) * 100) : null };
+type Period = { start: string; end: string };
+export type RangeTotals = { end: string; clicks: number; impressions: number; /** The part that can fairly be compared with the period before; null when none can. */ compare: { clicks: number; impressions: number; prevClicks: number; prevImpressions: number } | null };
+const span = (p: Period) => Math.round((Date.parse(p.end) - Date.parse(p.start)) / 86400000) + 1;
+/**
+ * Totals for the chosen dates of one site. Google is about three days behind, so the figures stop at its newest day, and
+ * a period of the same length before is cut by the same days: otherwise every recent range would look like a drop.
+ * Null when most days have no data.
+ */
+export function rangeTotals(rows: DayTotals[], current: Period, previous: Period): RangeTotals | null {
+  const pick = (a: string, b: string) => rows.filter((r) => r.date >= a && r.date <= b), all = pick(current.start, current.end);
+  if (!all.length) return null;
+  const end = all.reduce((a, r) => (r.date > a ? r.date : a), ""), days = span({ start: current.start, end });
+  if (all.length < Math.ceil(days * 0.6)) return null;
+  const prevEnd = span(current) === span(previous) ? back(previous.end, span({ start: end, end: current.end }) - 1) : previous.end, prev = pick(previous.start, prevEnd);
+  const sum = (l: DayTotals[], k: "clicks" | "impressions") => l.reduce((n, r) => n + r[k], 0), clicks = sum(all, "clicks"), impressions = sum(all, "impressions"), prevClicks = sum(prev, "clicks");
+  const fair = all.length >= Math.ceil(days * 0.8) && prev.length >= Math.ceil(span({ start: previous.start, end: prevEnd }) * 0.8) && prevClicks >= MIN_IMPRESSIONS;
+  return { end, clicks, impressions, compare: fair ? { clicks, impressions, prevClicks, prevImpressions: sum(prev, "impressions") } : null };
+}
+/** Several sites added up. Only the ones that can be compared count towards the change. */
+export function addRangeTotals(list: (RangeTotals | null)[]): RangeTotals | null {
+  const t = list.filter((x): x is RangeTotals => !!x), c = t.flatMap((x) => x.compare ?? []);
+  if (!t.length) return null;
+  const sum = (k: "clicks" | "impressions" | "prevClicks" | "prevImpressions") => c.reduce((n, x) => n + x[k], 0);
+  return { end: t.reduce((a, x) => (x.end > a ? x.end : a), ""), clicks: t.reduce((n, x) => n + x.clicks, 0), impressions: t.reduce((n, x) => n + x.impressions, 0), compare: c.length ? { clicks: sum("clicks"), impressions: sum("impressions"), prevClicks: sum("prevClicks"), prevImpressions: sum("prevImpressions") } : null };
 }
 /** Alerts about search traffic: these go on top of the SEO overview, whatever their age. */
 export const TRAFFIC_ALERTS = ["seo_clicks_drop", "rank_drop", "site_down", "robots_server_error"] as const;
-/** Windows of several clients added up; null when none has enough days. */
-export function addWindows(list: (Window | null)[]): Pick<Window, "clicks" | "impressions" | "change"> & { end: string; clients: number } | null {
-  const w = list.filter((x): x is Window => !!x);
-  if (!w.length) return null;
-  const sum = (k: "clicks" | "impressions" | "prevClicks", l = w) => l.reduce((n, x) => n + x[k], 0), fair = w.filter((x) => x.change !== null);
-  return { clicks: sum("clicks"), impressions: sum("impressions"), end: w.reduce((a, x) => (x.end > a ? x.end : a), w[0].end), clients: w.length, change: fair.length ? Math.round(((sum("clicks", fair) - sum("prevClicks", fair)) / sum("prevClicks", fair)) * 100) : null };
-}

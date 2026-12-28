@@ -13,7 +13,7 @@ import { cleanScores, ideaScore, pickDate, sameIdea, FORMATS, SOURCES, type Idea
 import { clientBestHour } from "./social-outcomes";
 
 export const SOCIAL_IDEA = "social_idea";
-export type SocialIdeaData = { format: string; hook: string; angle: string; why: string; source: IdeaSource; date: string; scores: ReturnType<typeof cleanScores>; score: number; caption: string; hashtags: string[]; visual: string; week?: string; postId?: string };
+export type SocialIdeaData = { format: string; hook: string; angle: string; why: string; source: IdeaSource; date: string; scores: ReturnType<typeof cleanScores>; score: number; caption: string; hashtags: string[]; visual: string; week?: string; postId?: string; asked?: boolean };
 
 const SYSTEM = `You are a senior social media strategist for Instagram and Facebook in India. From the signals, write post ideas the client can make this week or for upcoming dates.
 Rules:

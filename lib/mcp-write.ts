@@ -11,6 +11,7 @@ import { approveAdChange, rejectAdChange } from "./ad-actions";
 import { guessKind, indiaTime, kindProblem } from "./post-rules";
 import { checkedFiles, createUpload, FileProblem } from "./post-media";
 import { approvePost, ApproveProblem, freshTries } from "./social-approve";
+import { syncContentHub, type HubItemIn, type HubTaken } from "./content-hub";
 import { newClientValues, ClientInputError, type NewClientInput } from "./client-create-rules";
 
 /*
@@ -103,6 +104,13 @@ export async function createSocialPost(w: Who, a: SocialPostArgs) {
   if (typeof saved.oldPicture === "string") await (await import("./media")).deleteMedia(saved.oldPicture);
   const p = saved.post;
   return { id: p.id, status: "needs_approval", created: "draft social post", client: c.name, plannedFor: p.scheduledAt, note: `It waits in the Hub’s calendar for approval.${p.media.length || !platforms.includes("instagram") ? "" : " Instagram posts need an image added in the Hub."}` };
+}
+
+/** The two-way link with Content Hub: its list comes in, open requests go out. It only touches those two lists. */
+export async function contentHubSync(w: Who, a: { client: string; items: HubItemIn[]; taken?: HubTaken[] }) {
+  await allowChange(w, "drafts", "edit_content");
+  const c = await resolveClient(a.client);
+  return syncContentHub(c.id, a.items, (a.taken ?? []).map((t) => ({ id: uuid(t.id), ref: t.ref })));
 }
 
 export async function findSocialIdeas(w: Who, a: { client: string; focus?: string; count?: number }) {

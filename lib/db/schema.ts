@@ -1769,3 +1769,36 @@ export const notifyEvents = pgTable("notify_events", {
   n: integer("n").notNull(),
   at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("notify_events_at").on(t.at)]);
+
+/** What Content Hub is making for a client, as it last reported. Shown here, changed only there. */
+export const contentHubItems = pgTable("content_hub_items", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  /** Content Hub's own reference, the same one its post is sent with. */
+  ref: text("ref").notNull(),
+  kind: text("kind").$type<import("../content-hub-rules").HubKind>().notNull(),
+  title: text("title").notNull(),
+  stage: text("stage").$type<import("../content-hub-rules").HubStage>().notNull(),
+  day: date("day"),
+  link: text("link"),
+  seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("content_hub_items_ref").on(t.clientId, t.ref)]);
+export type ContentHubItem = typeof contentHubItems.$inferSelect;
+
+/** Content asked for in the Hub, to be made in Content Hub. open = not collected yet. */
+export const contentRequests = pgTable("content_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<import("../content-hub-rules").HubKind>().notNull(),
+  topic: text("topic").notNull(),
+  note: text("note").notNull().default(""),
+  day: date("day"),
+  status: text("status").$type<"open" | "taken">().notNull().default("open"),
+  itemRef: text("item_ref"),
+  /** The social idea it came from, so one idea is asked for once. */
+  ideaId: uuid("idea_id"),
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  takenAt: timestamp("taken_at", { withTimezone: true }),
+}, (t) => [index("content_requests_client").on(t.clientId, t.status), uniqueIndex("content_requests_idea").on(t.ideaId)]);
+export type ContentRequest = typeof contentRequests.$inferSelect;

@@ -22,13 +22,13 @@ export function AdsFlowBar({ services, waiting }: { services: ServiceId[] | null
       <li><Link href="/ads" aria-current={here ? undefined : "step"} className="seo-flow-step is-group">Overview</Link></li>
       {AD_PHASES.map((p) => { const x = progress?.phases[p.key], first = adPhaseRow(p, offer).steps[0]; return first && <li key={p.key}>
         <Link href={first.href} aria-current={p === here?.phase ? "step" : undefined} className="seo-flow-step is-group is-phase" title={p.what}>
-          {p.n} {p.title}{p.key === "improve" && waiting > 0 && <span className="seo-flow-badge" title="Ad changes waiting for approval">{waiting}</span>}
-          {services && <><span className="seo-flow-count">{x ? (x.total ? `${x.done}/${x.total}` : "–") : ""}</span><span className="seo-flow-bar" aria-hidden="true"><span style={{ width: `${x?.total ? Math.round((x.done / x.total) * 100) : 0}%` }} /></span></>}
+          {p.title}{p.key === "improve" && waiting > 0 && <span className="seo-flow-badge" title="Ad changes waiting for approval">{waiting}</span>}
+          {services && <>{x && x.total > 0 && <span className="sr-only">, {x.done} of {x.total} checks done</span>}<span className="seo-flow-bar" aria-hidden="true"><span style={{ width: `${x?.total ? Math.round((x.done / x.total) * 100) : 0}%` }} /></span></>}
         </Link>
       </li>; })}
     </ol></nav></div>
-    {row && <div className="seo-flow-sub"><nav aria-label={`${here.phase.title} steps`} className="seo-flow-tools">
-      {row.steps.map((s) => <Link key={s.key} href={s.href} aria-current={s.key === here.step ? "page" : undefined}>{progress?.done.includes(s.key) && <span className="seo-flow-done" title="Step done">✓</span>}{s.n}. {s.title}</Link>)}
+    {row && <div className="seo-flow-sub"><nav aria-label={`${here.phase.title} pages`} className="seo-flow-tools">
+      {row.steps.map((s) => <Link key={s.key} href={s.href} aria-current={s.key === here.step ? "page" : undefined}>{progress?.done.includes(s.key) && <span className="seo-flow-done" title="Step done">✓</span>}{s.title}</Link>)}
       {row.more.map((m) => <Link key={m.slug} href={`/ads/${m.slug}`} aria-current={m.slug === here.slug ? "page" : undefined}>{m.label}</Link>)}
     </nav></div>}
   </div>;
