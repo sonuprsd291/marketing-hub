@@ -1,9 +1,10 @@
 import "server-only";
 import { and, eq, gte, inArray, lt, notInArray, sql } from "drizzle-orm";
-import { db, gbpChecks, gbpDaily, type Client } from "./db";
+import { db, gbpChanges, gbpChecks, gbpDaily, type Client } from "./db";
 import { getLink } from "./client-integrations";
 import { locationId, placeLabels, placesOf, type GbpPlace } from "./gbp-locations-rules";
-import { GBP_CHECK, KEEP_DAYS, checkProfile, factsOf, linkFacts, keywordRows, monthBack, tooOld, type GbpFacts, type LinkFacts, type ProfileKeywords } from "./gbp-check-rules";
+import { GBP_CHECK, KEEP_DAYS, checkProfile, factsOf, linkFacts, keywordRows, mergeChanges, monthBack, outsideChanges, tooOld, type GbpFacts, type LinkFacts, type ProfileKeywords } from "./gbp-check-rules";
+import type { ProfileEdit } from "./gbp-profile-rules";
 import { gbpLocationDetails, gbpMonthlyKeywords } from "./integrations/google-business";
 import { safeFetch } from "./safe-fetch";
 import { getSetting } from "./settings";
@@ -41,17 +42,33 @@ async function readLink(f: GbpFacts): Promise<LinkFacts | null> {
 }
 
 /** Reads one branch. Each half is saved on its own; one that fails keeps the last good answer and says why. */
-export async function syncGbpCheck(clientId: string, p: GbpPlace, now = new Date()) {
+export async function syncGbpCheck(clientId: string, p: GbpPlace, now = new Date(), mine: ProfileEdit[] = []) {
   const location = locationId(p.location), where = and(eq(gbpChecks.clientId, clientId), eq(gbpChecks.location, location));
   const [old] = await db.select().from(gbpChecks).where(where);
   const due = !old?.keywordsAt || !!old.keywordsError || now.getTime() - old.keywordsAt.getTime() >= KEYWORDS_EVERY;
   const [d, k] = await Promise.allSettled([gbpLocationDetails(location).then(factsOf).then(async (f) => ({ ...f, link: await readLink(f) })), due ? readKeywords(location, now) : null]);
+  let changes = old?.changes ?? [];
+  if (d.status === "fulfilled" && old?.facts) {
+    // An edit sent from the Hub since the last look isn't somebody else's.
+    const sent = await db.select({ edit: gbpChanges.edit }).from(gbpChanges).where(and(eq(gbpChanges.clientId, clientId), eq(gbpChanges.location, location), gte(gbpChanges.appliedAt, old.factsAt ?? now)));
+    changes = mergeChanges(changes, outsideChanges(old.facts, d.value, [...mine, ...sent.map((s) => s.edit)], now.toISOString()), now);
+  }
   const set = {
+    changes,
     ...(d.status === "fulfilled" ? { facts: d.value, factsAt: now, factsError: null } : { factsError: why(d.reason) }),
     ...(k.status === "rejected" ? { keywordsError: why(k.reason) } : k.value ? { keywords: k.value, keywordsAt: now, keywordsError: null } : {}),
   };
   await db.insert(gbpChecks).values({ clientId, location, ...set }).onConflictDoUpdate({ target: [gbpChecks.clientId, gbpChecks.location], set });
 }
+
+/** Changes made outside the Hub that nobody has looked at yet, per linked branch. */
+export async function outsideEdits(clientId: string) {
+  const places = placesOf((await getLink(clientId, "gbp"))?.config), labels = placeLabels(places);
+  if (!places.length) return [];
+  const rows = await db.select({ location: gbpChecks.location, changes: gbpChecks.changes }).from(gbpChecks).where(eq(gbpChecks.clientId, clientId));
+  return places.flatMap((p) => { const r = rows.find((x) => x.location === locationId(p.location)); return r?.changes.length ? [{ id: r.location, label: places.length > 1 ? labels.get(p.location)! : null, changes: r.changes }] : []; });
+}
+export const acceptOutsideEdits = (clientId: string, location: string) => db.update(gbpChecks).set({ changes: [] }).where(and(eq(gbpChecks.clientId, clientId), eq(gbpChecks.location, location)));
 
 /** The check for every linked branch, main first. */
 export async function gbpCheckReport(c: Client) {

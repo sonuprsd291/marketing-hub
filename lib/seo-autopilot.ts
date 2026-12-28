@@ -1,4 +1,6 @@
 import "server-only";
+import { writePosts } from "./gbp-items";
+import { profilePlaces } from "./gbp-profile";
 import { writtenDraft } from "./draft-rules";
 import { offers } from "./client-services";
 import { and, eq, gte, sql } from "drizzle-orm";
@@ -135,7 +137,10 @@ async function runJob(c: Client, kind: Kind, day: string, week: string) {
     else if (kind === "products") made = (await aiFeatureOn("product_seo")) ? await productsWeekly(c) : false;
     else if (kind === "ideas") made = c.gscSiteUrl && (await aiFeatureOn("seo_ideas")) ? (await weeklySeoIdeas(c, week)) > 0 : false;
     else {
-      if (!(await getSetting(`gmb_profile:${c.id}`))) made = false;
+      const places = await profilePlaces(c.id);
+      // A linked profile gets a post that goes out once someone approves it; otherwise a draft to copy by hand.
+      if (places.length) made = (await writePosts(c, places[0].id, 1, GMB_WEEKLY_BRIEF)) > 0;
+      else if (!(await getSetting(`gmb_profile:${c.id}`))) made = false;
       else { await buildGmbDraft(c, { start: shiftDay(day, -27), end: day }, "post", GMB_WEEKLY_BRIEF, { automation: true, autopilotWeek: week, autopilotKind: "gmb" }); made = true; }
     }
     await setSetting(failMarkerKey(c.id, kind, week), made ? "done" : "nothing to do");

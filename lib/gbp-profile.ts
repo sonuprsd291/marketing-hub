@@ -1,18 +1,19 @@
 import "server-only";
 import { and, desc, eq, isNotNull, lt, ne } from "drizzle-orm";
-import { aiComplete, brandContext } from "./ai";
+import { aiComplete, aiJson, brandContext } from "./ai";
 import { learnedContext } from "./ai-learning";
 import { getLink } from "./client-integrations";
 import { today } from "./dates";
 import { db, clients, gbpChanges, seoServices, type Client, type GbpChange } from "./db";
 import { syncGbpCheck } from "./gbp-check";
 import { locationId, placeLabels, placeNames, placesOf } from "./gbp-locations-rules";
-import { EDIT_LABEL, UNDO_DAYS, cleanDescription, mergeHolidays, patchOf, sameValue, serviceTitle, servicesOf, slug, trackedLink, valuesOf, type ProfileEdit, type ProfileRaw, type ProfileValue, type Service, type Special } from "./gbp-profile-rules";
-import { gbpEditable, gbpUpdate } from "./integrations/google-business";
+import { EDIT_LABEL, MAX_CATEGORIES, UNDO_DAYS, attributesFrom, attributesNow, categoriesOf, cleanDescription, mergeHolidays, patchOf, sameValue, serviceTitle, servicesOf, slug, trackedLink, valuesOf, type Attribute, type Category, type ProfileEdit, type ProfileRaw, type ProfileValue, type Service, type Special } from "./gbp-profile-rules";
+import { gbpAttributeList, gbpAttributes, gbpEditable, gbpFindCategories, gbpUpdate, gbpUpdateAttributes } from "./integrations/google-business";
+import { keywordNotes, type Keywords } from "./gbp-keywords";
 
 /** Editing a Google Business Profile: every edit is a draft first. Google checks it, then it is sent, only when a person approves. */
 
-const plainError = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^\[[\w-]+\]\s*(\d+:\s*)?/, "").slice(0, 300);
+export const plainError = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^\[[\w-]+\]\s*(\d+:\s*)?/, "").slice(0, 300);
 
 /** Linked branches with the short id used in addresses, main first. */
 export async function profilePlaces(clientId: string) {
@@ -20,7 +21,7 @@ export async function profilePlaces(clientId: string) {
   return places.map((p) => ({ ...p, id: locationId(p.location), label: labels.get(p.location)!, short: places.length > 1 ? names.get(p.location) || p.title : p.title }));
 }
 export type ProfilePlace = Awaited<ReturnType<typeof profilePlaces>>[number];
-async function placeOf(clientId: string, id: string) {
+export async function placeOf(clientId: string, id: string) {
   const all = await profilePlaces(clientId), place = all.find((p) => p.id === id);
   if (!place) throw new Error("That location isn't linked to this client any more.");
   return { place, all };
@@ -39,6 +40,19 @@ export async function draftProfileChange(c: Client, id: string, edit: ProfileEdi
   const raw = await gbpEditable(id), before = valuesOf(raw, today())[edit], after = await make(raw);
   if (sameValue(edit, before, after, today())) throw new Error("Google already has this. Nothing to change.");
   await saveDraft(c.id, id, edit, before, after, source);
+}
+
+/** Features ("Wheelchair accessible", an Instagram link): only the ones that differ from Google become the draft. */
+export async function draftAttributes(c: Client, id: string, get: (name: string) => string[] | null) {
+  await placeOf(c.id, id);
+  const [metas, raw] = await Promise.all([gbpAttributeList(id), gbpAttributes(id)]), d = attributesFrom(metas, valuesOf({ attributes: raw }, today()).attributes, get);
+  if (!d.after.length) throw new Error("Google already has this. Nothing to change.");
+  await saveDraft(c.id, id, "attributes", d.before, d.after, "person");
+}
+/** What Google has now for one part; for features, only the ones in this change. */
+async function valueNow(location: string, edit: ProfileEdit, like: ProfileValue | null): Promise<ProfileValue> {
+  if (edit === "attributes") return attributesNow(valuesOf({ attributes: await gbpAttributes(location) }, today()).attributes, (like ?? []) as Attribute[]);
+  return valuesOf(await gbpEditable(location), today())[edit];
 }
 
 /** The same holiday dates for every branch: each keeps the other dates it already has. */
@@ -80,12 +94,13 @@ async function changeOf(changeId: string, status: GbpChange["status"]) {
 /** Google says whether it would accept the edit before anything is sent. */
 async function send(location: string, edit: ProfileEdit, value: ProfileValue) {
   const p = patchOf(edit, value);
+  if (edit === "attributes") { await gbpUpdateAttributes(location, p); return; }
   await gbpUpdate(location, p, true);
   await gbpUpdate(location, p);
 }
 
 export async function approveProfileChange(changeId: string, by: string) {
-  const { row, c, place } = await changeOf(changeId, "draft"), now = valuesOf(await gbpEditable(row.location), today())[row.edit];
+  const { row, c, place } = await changeOf(changeId, "draft"), now = await valueNow(row.location, row.edit, row.after);
   // Someone edited the profile on Google in between: approving would silently overwrite that.
   if (!sameValue(row.edit, now, row.before ?? (Array.isArray(now) ? [] : ""), today())) {
     await db.update(gbpChanges).set({ before: now }).where(eq(gbpChanges.id, row.id));
@@ -96,18 +111,18 @@ export async function approveProfileChange(changeId: string, by: string) {
   try { await send(row.location, row.edit, value); }
   catch (e) { await db.update(gbpChanges).set({ error: plainError(e) }).where(eq(gbpChanges.id, row.id)); throw new Error(`Google refused it: ${plainError(e)}`); }
   await db.update(gbpChanges).set({ status: "live", before: now, after: value, error: null, approvedBy: by, appliedAt: new Date() }).where(eq(gbpChanges.id, row.id));
-  await syncGbpCheck(c.id, place).catch(() => undefined);
+  await syncGbpCheck(c.id, place, new Date(), [row.edit]).catch(() => undefined);
   return EDIT_LABEL[row.edit];
 }
 
 export async function undoProfileChange(changeId: string) {
   const { row, c, place } = await changeOf(changeId, "live");
   if (row.before === null) throw new Error(`The old value is kept for ${UNDO_DAYS} days only.`);
-  const now = valuesOf(await gbpEditable(row.location), today())[row.edit];
+  const now = await valueNow(row.location, row.edit, row.after);
   if (!sameValue(row.edit, now, row.after!, today()) && !sameValue(row.edit, now, row.before, today())) throw new Error(`${EDIT_LABEL[row.edit]} changed on Google after this. Undoing would remove the newer edit.`);
   await send(row.location, row.edit, row.edit === "holidays" ? valuesOf({ specialHours: { specialHourPeriods: row.before as Special[] } }, today()).holidays : row.before);
   await db.update(gbpChanges).set({ status: "undone" }).where(eq(gbpChanges.id, row.id));
-  await syncGbpCheck(c.id, place).catch(() => undefined);
+  await syncGbpCheck(c.id, place, new Date(), [row.edit]).catch(() => undefined);
   return EDIT_LABEL[row.edit];
 }
 
@@ -120,13 +135,13 @@ export async function tidyProfileChanges() {
   await db.update(gbpChanges).set({ before: null }).where(and(ne(gbpChanges.status, "draft"), lt(gbpChanges.appliedAt, cutoff), isNotNull(gbpChanges.before)));
 }
 
-const FACTS = "Use ONLY the supplied facts. Never invent prices, offers, awards, years in business, brands, certifications or guarantees. No links, phone numbers, e-mail addresses, emoji, capitals for emphasis or superlatives such as best, leading or No. 1. Plain text only.";
+export const FACTS = "Use ONLY the supplied facts. Never invent prices, offers, awards, years in business, brands, certifications or guarantees. No links, phone numbers, e-mail addresses, emoji, capitals for emphasis or superlatives such as best, leading or No. 1. Plain text only.";
 /** AI writes from what the profile and the client's saved details say. Saved as a draft like any other edit. */
-export async function writeWithAi(c: Client, id: string, edit: "description" | "services", notes: string) {
+export async function writeWithAi(c: Client, id: string, edit: "description" | "services", notes: string, plan?: Keywords) {
   const { place } = await placeOf(c.id, id), saved = await db.select({ name: seoServices.name }).from(seoServices).where(eq(seoServices.clientId, c.id));
   const learned = await learnedContext(c.id, "gmb_post");
   await draftProfileChange(c, id, edit, async (raw) => {
-    const facts = `${brandContext(c)}\nBranch: ${place.title}, ${place.address}\nMain category: ${raw.categories?.primaryCategory?.displayName ?? "not set"}\nServices on the profile: ${(raw.serviceItems ?? []).map(serviceTitle).join(", ") || "none"}\nServices saved in the Hub: ${saved.map((s) => s.name).join(", ") || "none"}\nNotes from the team: ${notes || "none"}${learned}`;
+    const facts = `${brandContext(c)}\nBranch: ${place.title}, ${place.address}\nMain category: ${raw.categories?.primaryCategory?.displayName ?? "not set"}\nServices on the profile: ${(raw.serviceItems ?? []).map(serviceTitle).join(", ") || "none"}\nServices saved in the Hub: ${saved.map((s) => s.name).join(", ") || "none"}\nNotes from the team: ${notes || "none"}${plan ? keywordNotes(plan) : ""}${learned}`;
     if (edit === "description") {
       let why = "";
       for (let i = 0; i < 2; i++) {
@@ -146,4 +161,23 @@ export async function writeWithAi(c: Client, id: string, edit: "description" | "
     const kept = custom.filter((s) => !lines.some((l) => slug(l.split("|")[0]) === slug(serviceTitle(s)))).map((s) => [serviceTitle(s), s.freeFormServiceItem!.label?.description].filter(Boolean).join(" | "));
     return servicesOf([...kept, ...lines].join("\n"), now, raw.categories?.primaryCategory?.name ?? null);
   }, "ai");
+}
+
+/** Categories chosen by AI from Google's own list, for what the client is known to offer. The main one stays unless there is none. */
+export async function suggestCategories(c: Client, id: string, plan?: Keywords) {
+  await placeOf(c.id, id);
+  const raw = await gbpEditable(id), now = valuesOf(raw, today()).categories, saved = await db.select({ name: seoServices.name }).from(seoServices).where(eq(seoServices.clientId, c.id));
+  const facts = `${brandContext(c)}\nCategories now: ${[now.primary, ...now.additional].map((x) => x?.displayName).filter(Boolean).join(", ") || "none"}\nServices: ${[...saved.map((s) => s.name), ...(raw.serviceItems ?? []).map(serviceTitle)].slice(0, 40).join(", ") || "none"}${plan ? keywordNotes(plan) : ""}`;
+  const ask = await aiJson<{ words?: unknown }>('Google Business Profile has a fixed list of about 4,000 categories, such as "Computer repair service" or "Packaging company". Give up to 8 short search terms (one or two words) that would find the categories that name what this business IS. Return {"words":["..."]}.', facts, 400, { feature: "website_copy", timeoutMs: 60000 });
+  const terms = (Array.isArray(ask.words) ? ask.words : []).map((w) => String(w).slice(0, 40)).filter(Boolean).slice(0, 8);
+  const found = new Map<string, Category>();
+  for (const list of await Promise.all(terms.map((t) => gbpFindCategories(t, raw.storefrontAddress?.regionCode).catch(() => [])))) for (const x of list) found.set(x.name, x);
+  const own = [now.primary, ...now.additional].flatMap((x) => x ?? []);
+  for (const x of own) found.delete(x.name);
+  if (!found.size) throw new Error("No other category on Google's list matches this business.");
+  const list = [...found.values()].slice(0, 120);
+  const pick = await aiJson<{ primary?: unknown; additional?: unknown }>('Choose Google Business Profile categories from the numbered list only. Choose the fewest that together describe what this business truly is. Leave out anything it only uses, sells to, or merely resembles; an unfitting category can get a profile suspended. An empty list is a good answer. Return {"primary": <number or null>, "additional": [<numbers, at most 5>]}. "primary" only matters when there is no main category yet.', `${facts}\n\nList:\n${list.map((x, i) => `${i + 1}. ${x.displayName}`).join("\n")}`, 300, { feature: "website_copy", timeoutMs: 60000 });
+  const at = (n: unknown) => list[Number(n) - 1], primary = now.primary ?? at(pick.primary) ?? null, more = (Array.isArray(pick.additional) ? pick.additional : []).flatMap((n) => at(n) ?? []).slice(0, 5);
+  if (!primary || (!more.length && now.primary)) throw new Error("No other category fits this business.");
+  await draftProfileChange(c, id, "categories", () => categoriesOf(primary.name, [...now.additional, ...more].map((x) => x.name).slice(0, MAX_CATEGORIES - 1), [...own, ...list]), "ai");
 }

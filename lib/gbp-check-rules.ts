@@ -5,7 +5,7 @@
  * Why these checks: in expert surveys of local ranking (Whitespark 2026) the primary category is the top factor, with a
  * visible address, being open at the time of the search and listed services also scored. A missing phone or website loses customers directly.
  */
-import { isTracked } from "./gbp-profile-rules";
+import { hoursText, isTracked, type Period, type ProfileEdit } from "./gbp-profile-rules";
 import { hostOf } from "./keyword-data-math";
 
 /** Google's API policy limits how long profile data may be kept, so each half is overwritten on every read and dropped after this. */
@@ -26,7 +26,7 @@ export const GBP_CHECK = {
 type Raw = {
   title?: string; websiteUri?: string; phoneNumbers?: { primaryPhone?: string }; profile?: { description?: string }; openInfo?: { status?: string };
   categories?: { primaryCategory?: { displayName?: string; name?: string }; additionalCategories?: { displayName?: string; name?: string }[] };
-  regularHours?: { periods?: { openDay?: string }[] }; storefrontAddress?: { addressLines?: string[]; locality?: string };
+  regularHours?: { periods?: Period[] }; storefrontAddress?: { addressLines?: string[]; locality?: string };
   serviceArea?: { businessType?: string; places?: { placeInfos?: unknown[] } };
   serviceItems?: { structuredServiceItem?: { serviceTypeId?: string }; freeFormServiceItem?: { label?: { displayName?: string } } }[];
   metadata?: { hasVoiceOfMerchant?: boolean; duplicateLocation?: string; hasGoogleUpdated?: boolean; canModifyServiceList?: boolean };
@@ -37,12 +37,37 @@ export type GbpFacts = {
   category: string | null; otherCategories: string[]; phone: string | null; website: string | null; description: string | null;
   /** What the profile's website link opened, when the Hub could read it. */
   link?: LinkFacts | null;
+  /** Compared day to day, to notice edits made outside the Hub. */
+  watch?: { name: string; address: string; hours: string };
   openDays: number; address: boolean; area: boolean; services: string[]; canListServices: boolean;
 };
 
 const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
 /** "job_type_id:laptop_repair" → "laptop repair" */
 const serviceName = (id: string | undefined) => text(id?.split(":").pop()?.replace(/_/g, " "));
+
+function hoursLine(periods: Period[]) {
+  const t = hoursText(periods);
+  return t ? Object.entries(t).map(([d, h]) => `${d[0]}${d.slice(1, 3).toLowerCase()} ${h || "closed"}`).join("; ") : "Unusual hours";
+}
+
+export type OutsideChange = { what: string; from: string; to: string; at: string; edit?: ProfileEdit };
+/** What customers see that differs from the last check. `mine` = parts the Hub itself just changed. */
+export function outsideChanges(old: GbpFacts, now: GbpFacts, mine: ProfileEdit[], at: string): OutsideChange[] {
+  if (!old.watch || !now.watch) return [];
+  const STATUS = { open: "Open", paused: "Temporarily closed", closed: "Permanently closed" };
+  const rows: [string, string, string, ProfileEdit?][] = [
+    ["Business name", old.watch.name, now.watch.name], ["Address", old.watch.address, now.watch.address], ["Open or closed", STATUS[old.status], STATUS[now.status]],
+    ["Phone number", old.phone ?? "", now.phone ?? "", "phone"], ["Website link", old.website ?? "", now.website ?? "", "website"], ["Main category", old.category ?? "", now.category ?? "", "categories"],
+    ["Opening hours", old.watch.hours, now.watch.hours, "hours"], ["Description", old.description ?? "", now.description ?? "", "description"],
+  ];
+  return rows.filter(([, a, b, edit]) => a !== b && !(edit && mine.includes(edit))).map(([what, from, to, edit]) => ({ what, from, to, at, ...(edit ? { edit } : {}) }));
+}
+/** New differences added to the ones nobody has looked at. One that went back to how it was is dropped, and so is anything past the keep limit. */
+export function mergeChanges(open: OutsideChange[], fresh: OutsideChange[], now = new Date()): OutsideChange[] {
+  const out = open.filter((o) => now.getTime() - Date.parse(o.at) < KEEP_DAYS * 86400000).map((o) => { const f = fresh.find((x) => x.what === o.what); return f ? { ...f, from: o.from } : o; }).filter((o) => o.from !== o.to);
+  return [...out, ...fresh.filter((f) => !open.some((o) => o.what === f.what))];
+}
 
 /** Google leaves empty fields and false flags out of its answer, so a missing one means "not set". */
 export function factsOf(raw: Raw): GbpFacts {
@@ -56,6 +81,7 @@ export function factsOf(raw: Raw): GbpFacts {
     address: !!(raw.storefrontAddress?.addressLines?.some((l) => text(l)) || text(raw.storefrontAddress?.locality)), area: !!raw.serviceArea?.places?.placeInfos?.length,
     services: (raw.serviceItems ?? []).map((i) => text(i.freeFormServiceItem?.label?.displayName) ?? serviceName(i.structuredServiceItem?.serviceTypeId)).filter((x) => x !== null).slice(0, 100),
     canListServices: m?.canModifyServiceList === true,
+    watch: { name: raw.title?.trim() ?? "", address: [...(raw.storefrontAddress?.addressLines ?? []), raw.storefrontAddress?.locality].filter(Boolean).join(", "), hours: hoursLine(raw.regularHours?.periods ?? []) },
   };
 }
 

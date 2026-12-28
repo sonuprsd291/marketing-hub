@@ -1,7 +1,8 @@
 import type { ClientRule } from "../seo-profile-rules";
 import type { AiCheck } from "../seo-fit-rules";
 import type { Skip, SkipReason } from "../seo-rank-rules";
-import type { GbpFacts, ProfileKeywords } from "../gbp-check-rules";
+import type { GbpFacts, OutsideChange, ProfileKeywords } from "../gbp-check-rules";
+import type { ItemData } from "../gbp-items-rules";
 import type { MapPlace } from "../map-grid-rules";
 import type { ProfileEdit, ProfileValue } from "../gbp-profile-rules";
 import { sql } from "drizzle-orm";
@@ -1197,6 +1198,8 @@ export const gbpChecks = pgTable("gbp_checks", {
   keywords: jsonb("keywords").$type<ProfileKeywords>(),
   keywordsAt: timestamp("keywords_at", { withTimezone: true }),
   keywordsError: text("keywords_error"),
+  /** Public details that changed on Google without the Hub, until a person says they are right. */
+  changes: jsonb("changes").$type<OutsideChange[]>().notNull().default([]),
 }, (t) => [primaryKey({ columns: [t.clientId, t.location] })]);
 
 /** Edits to a Google Business Profile: a draft reaches Google only when someone approves it. Old values are cleared after 30 days (Google's limit on keeping profile data). */
@@ -1217,6 +1220,43 @@ export const gbpChanges = pgTable("gbp_changes", {
   appliedAt: timestamp("applied_at", { withTimezone: true }),
 }, (t) => [index("gbp_changes_client").on(t.clientId, t.status), uniqueIndex("gbp_changes_one_draft").on(t.clientId, t.location, t.edit).where(sql`${t.status} = 'draft'`)]);
 export type GbpChange = typeof gbpChanges.$inferSelect;
+
+/** Posts and photos for a Google Business Profile. A draft goes out only after someone approves it: at once, or at its time. */
+export const gbpItems = pgTable("gbp_items", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  /** The bare Google location id */
+  location: text("location").notNull(),
+  kind: text("kind").$type<"post" | "photo">().notNull(),
+  data: jsonb("data").$type<ItemData>().notNull(),
+  mediaId: uuid("media_id"),
+  scheduledAt: timestamp("scheduled_at", { withTimezone: true }),
+  source: text("source").notNull().default("person"), // person | ai
+  status: text("status").$type<"draft" | "approved" | "sending" | "live">().notNull().default("draft"),
+  error: text("error"),
+  /** Google's own name for it, so it can be taken off again */
+  googleName: text("google_name"),
+  approvedBy: text("approved_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  sentAt: timestamp("sent_at", { withTimezone: true }),
+}, (t) => [index("gbp_items_client").on(t.clientId, t.status), index("gbp_items_due").on(t.status, t.scheduledAt)]);
+export type GbpItem = typeof gbpItems.$inferSelect;
+
+/** Products prepared for the profile. Google has no way for apps to add them, so a person copies each one in and ticks it off. */
+export const gbpProducts = pgTable("gbp_products", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  category: text("category").notNull().default(""),
+  price: text("price").notNull().default(""),
+  description: text("description").notNull().default(""),
+  link: text("link").notNull().default(""),
+  mediaId: uuid("media_id"),
+  source: text("source").notNull().default("person"), // person | ai
+  doneAt: timestamp("done_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("gbp_products_client").on(t.clientId)]);
+export type GbpProduct = typeof gbpProducts.$inferSelect;
 
 /** Google Maps ranking grid, per branch: where its middle is, how far it reaches and whether it is checked weekly (paid, off by default). */
 export const mapBranches = pgTable("map_branches", {

@@ -3,9 +3,9 @@
  * Pure: no server imports, so scripts/test-gbp-profile.mjs can load it.
  */
 
-export const PROFILE_EDITS = ["website", "description", "services", "hours", "holidays"] as const;
+export const PROFILE_EDITS = ["categories", "description", "services", "website", "phone", "hours", "holidays", "attributes", "opening"] as const;
 export type ProfileEdit = (typeof PROFILE_EDITS)[number];
-export const EDIT_LABEL: Record<ProfileEdit, string> = { website: "Website link", description: "Description", services: "Services", hours: "Opening hours", holidays: "Holiday hours" };
+export const EDIT_LABEL: Record<ProfileEdit, string> = { categories: "Categories", description: "Description", services: "Services", website: "Website link", phone: "Phone number", hours: "Opening hours", holidays: "Holiday hours", attributes: "Features and social links", opening: "Opening date" };
 export const MAX_DESCRIPTION = 750, MAX_SERVICES = 100;
 /** Google's profile data may be kept 30 days, so old values (and the undo that needs them) go after that. */
 export const UNDO_DAYS = 30;
@@ -15,12 +15,20 @@ export type Period = { openDay: string; openTime?: Time; closeDay: string; close
 type GDate = { year?: number; month?: number; day?: number };
 export type Special = { startDate: GDate; endDate?: GDate; openTime?: Time; closeTime?: Time; closed?: boolean };
 export type Service = { price?: unknown; structuredServiceItem?: { serviceTypeId?: string; description?: string }; freeFormServiceItem?: { category?: string; label?: { displayName?: string; description?: string; languageCode?: string } } };
+export type Category = { name: string; displayName: string };
+export type Categories = { primary: Category | null; additional: Category[] };
+export type Phones = { primary: string; additional: string[] };
+export type RawAttribute = { name?: string; valueType?: string; values?: unknown[]; repeatedEnumValue?: { setValues?: string[]; unsetValues?: string[] }; uriValues?: { uri?: string }[] };
+export type AttributeMeta = { parent?: string; valueType?: string; displayName?: string; groupDisplayName?: string; deprecated?: boolean; repeatable?: boolean; valueMetadata?: { value?: unknown; displayName?: string }[] };
+/** One feature of the profile ("Wheelchair accessible", an Instagram link). Null = not set. `show` is the value in words. */
+export type Attribute = { name: string; label: string; value: boolean | string | string[] | null; show: string };
 export type ProfileRaw = {
-  title?: string; websiteUri?: string; profile?: { description?: string }; phoneNumbers?: { primaryPhone?: string }; storefrontAddress?: { addressLines?: string[]; locality?: string; administrativeArea?: string; postalCode?: string };
-  regularHours?: { periods?: Period[] }; specialHours?: { specialHourPeriods?: Special[] }; serviceItems?: Service[]; categories?: { primaryCategory?: { name?: string; displayName?: string } };
+  title?: string; websiteUri?: string; profile?: { description?: string }; phoneNumbers?: { primaryPhone?: string; additionalPhones?: string[] }; storefrontAddress?: { regionCode?: string; addressLines?: string[]; locality?: string; administrativeArea?: string; postalCode?: string };
+  regularHours?: { periods?: Period[] }; specialHours?: { specialHourPeriods?: Special[] }; serviceItems?: Service[]; categories?: { primaryCategory?: Partial<Category>; additionalCategories?: Partial<Category>[] };
+  openInfo?: { status?: string; openingDate?: GDate }; attributes?: RawAttribute[];
   metadata?: { mapsUri?: string; canModifyServiceList?: boolean };
 };
-export type ProfileValues = { website: string; description: string; services: Service[]; hours: Period[]; holidays: Special[] };
+export type ProfileValues = { website: string; description: string; services: Service[]; hours: Period[]; holidays: Special[]; categories: Categories; phone: Phones; attributes: Attribute[]; opening: string };
 export type ProfileValue = ProfileValues[ProfileEdit];
 
 export const DAYS = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"] as const;
@@ -33,10 +41,79 @@ const dateOf = (iso: string): GDate => { const [year, month, day] = iso.split("-
 const nextDate = (iso: string) => new Date(Date.parse(`${iso}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
 const nextDay = (d: Day) => DAYS[(DAYS.indexOf(d) + 1) % 7];
 
+const catOf = (c?: Partial<Category>): Category | null => (c?.name ? { name: c.name, displayName: c.displayName ?? readable(c.name) } : null);
+export const MAX_CATEGORIES = 10;
+/** Ticked categories → the full set. Google allows one main and nine others. */
+export function categoriesOf(primary: string, additional: string[], known: Category[]): Categories {
+  const find = (n: string) => { const c = known.find((x) => x.name === n); if (!c) throw new Error("Choose categories from Google's list."); return c; };
+  if (!primary) throw new Error("Choose a main category.");
+  const rest = [...new Set(additional)].filter((n) => n !== primary);
+  if (rest.length > MAX_CATEGORIES - 1) throw new Error(`Google allows ${MAX_CATEGORIES - 1} extra categories. You chose ${rest.length}.`);
+  return { primary: find(primary), additional: rest.map(find) };
+}
+export function cleanPhones(primary: string, additional: string[]): Phones {
+  const clean = (p: string) => { const s = p.trim().replace(/\s+/g, " "), n = s.replace(/\D/g, "").length; if (!/^\+?[\d\s()-]+$/.test(s) || n < 8 || n > 15) throw new Error(`“${s.slice(0, 30)}” isn't a phone number. Write it like +91 98765 43210.`); return s; };
+  if (!primary.trim()) throw new Error("Enter the main phone number.");
+  const rest = additional.filter((p) => p.trim()).map(clean);
+  if (rest.length > 2) throw new Error("Google allows two extra numbers.");
+  return { primary: clean(primary), additional: rest };
+}
+/** "2019", "2019-05" or "2019-05-12": Google needs at least the year and month. */
+export function cleanOpening(raw: string, today: string): string {
+  const s = raw.trim(), full = s.length === 7 ? `${s}-01` : s;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(full) || Number.isNaN(Date.parse(full)) || new Date(full).toISOString().slice(0, 10) !== full) throw new Error("Choose the month and year the business opened.");
+  if (full > today) throw new Error("The opening date is in the future.");
+  if (full < "1800-01-01") throw new Error("Choose the month and year the business opened.");
+  return s;
+}
+
+export function attributeValue(a: RawAttribute): Attribute["value"] {
+  if (a.uriValues?.length) return a.uriValues.flatMap((u) => u.uri ?? [])[0] ?? null;
+  if (a.repeatedEnumValue) return a.repeatedEnumValue.setValues?.length ? [...a.repeatedEnumValue.setValues].sort() : null;
+  const v = a.values?.[0];
+  return typeof v === "boolean" || typeof v === "string" ? v : null;
+}
+/** "attributes/url_instagram" → its name; metadata calls the same thing `parent`. */
+export const attributeName = (m: AttributeMeta) => (m.parent ? (m.parent.startsWith("attributes/") ? m.parent : `attributes/${m.parent}`) : "");
+export const attributeChoices = (m: AttributeMeta) => (m.valueMetadata ?? []).flatMap((v) => (typeof v.value === "string" ? [{ value: v.value, label: v.displayName ?? readable(v.value) }] : []));
+export function showAttribute(m: AttributeMeta, v: Attribute["value"]): string {
+  if (v === null) return "Not set";
+  if (typeof v === "boolean") return v ? "Yes" : "No";
+  const names = new Map(attributeChoices(m).map((c) => [c.value, c.label]));
+  return (Array.isArray(v) ? v : [v]).map((x) => names.get(x) ?? x).join(", ");
+}
+/** The form's answers, only where they differ from Google. `get` returns every value sent for a feature. */
+export function attributesFrom(metas: AttributeMeta[], now: Attribute[], get: (name: string) => string[] | null): { before: Attribute[]; after: Attribute[] } {
+  const before: Attribute[] = [], after: Attribute[] = [];
+  for (const m of metas) {
+    const name = attributeName(m), sent = name ? get(name) : null;
+    if (!sent) continue;
+    const label = m.displayName ?? readable(name.split("/").pop()), filled = sent.map((s) => s.trim()).filter(Boolean), choices = new Set(attributeChoices(m).map((c) => c.value));
+    let value: Attribute["value"] = null;
+    if (m.valueType === "BOOL") value = filled[0] === "yes" ? true : filled[0] === "no" ? false : null;
+    else if (m.valueType === "URL") { if (filled[0]) try { value = cleanWebsite(filled[0]); } catch { throw new Error(`${label}: enter the full link, starting with https://`); } }
+    else {
+      if (filled.some((v) => !choices.has(v))) throw new Error(`${label}: choose from the list.`);
+      value = m.valueType === "REPEATED_ENUM" ? (filled.length ? [...new Set(filled)].sort() : null) : filled[0] ?? null;
+    }
+    const old = now.find((a) => a.name === name)?.value ?? null;
+    if (JSON.stringify(old) === JSON.stringify(value)) continue;
+    before.push({ name, label, value: old, show: showAttribute(m, old) }); after.push({ name, label, value, show: showAttribute(m, value) });
+  }
+  return { before, after };
+}
+/** The same features as `wanted`, with what Google has for them now. */
+export const attributesNow = (now: Attribute[], wanted: Attribute[]): Attribute[] => wanted.map((w) => { const value = now.find((a) => a.name === w.name)?.value ?? null; return { ...w, value, show: JSON.stringify(value) === JSON.stringify(w.value) ? w.show : value === null ? "Not set" : typeof value === "boolean" ? (value ? "Yes" : "No") : [value].flat().join(", ") }; });
+const rawAttribute = ({ name, value }: Attribute): RawAttribute => ({ name, ...(Array.isArray(value) ? { repeatedEnumValue: { setValues: value } } : typeof value === "string" && /^https?:/.test(value) ? { uriValues: [{ uri: value }] } : { values: [value] }) });
+
 /** What Google has now, per editable part. Holiday dates already past are left out: they no longer matter and Google drops them. */
 export function valuesOf(raw: ProfileRaw, today: string): ProfileValues {
   return {
     website: raw.websiteUri ?? "", description: raw.profile?.description ?? "", services: raw.serviceItems ?? [], hours: raw.regularHours?.periods ?? [],
+    categories: { primary: catOf(raw.categories?.primaryCategory), additional: (raw.categories?.additionalCategories ?? []).flatMap((c) => catOf(c) ?? []) },
+    phone: { primary: raw.phoneNumbers?.primaryPhone ?? "", additional: raw.phoneNumbers?.additionalPhones ?? [] },
+    attributes: (raw.attributes ?? []).flatMap((a) => (a.name ? [{ name: a.name, label: a.name, value: attributeValue(a), show: "" }] : [])),
+    opening: raw.openInfo?.openingDate?.year ? isoOf(raw.openInfo.openingDate).replace(/(-00)+$/, "") : "",
     holidays: (raw.specialHours?.specialHourPeriods ?? []).filter((p) => isoOf(p.startDate) >= today),
   };
 }
@@ -149,9 +226,12 @@ export function trackedLink(url: string, branch: string | null): string {
 }
 
 const stable = (v: unknown): unknown => (Array.isArray(v) ? v.map(stable) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined && x !== 0 && x !== false).sort(([a], [b]) => a.localeCompare(b)).map(([k, x]) => [k, stable(x)])) : v);
-const sorted = (v: ProfileValue) => (Array.isArray(v) ? (v as unknown[]).map((x) => JSON.stringify(stable(x))).sort().join("\n") : v.trim());
+const sorted = (v: ProfileValue) => (Array.isArray(v) ? (v as unknown[]).map((x) => JSON.stringify(stable(x))).sort().join("\n") : typeof v === "string" ? v.trim() : JSON.stringify(v));
 /** Same meaning, whatever order Google lists things in and though it leaves zeros out. Past holidays are ignored. */
 export function sameValue(edit: ProfileEdit, a: ProfileValue, b: ProfileValue, today: string): boolean {
+  if (edit === "attributes") { const key = (v: ProfileValue) => (v as Attribute[]).map((x) => `${x.name}=${JSON.stringify(x.value)}`).sort().join("\n"); return key(a) === key(b); }
+  if (edit === "categories") { const key = (v: ProfileValue) => { const c = v as Categories; return [c.primary?.name, ...c.additional.map((x) => x.name).sort()].join("\n"); }; return key(a) === key(b); }
+  if (edit === "phone") { const key = (v: ProfileValue) => { const p = v as Phones; return [p.primary, ...p.additional].map((x) => x.replace(/\D/g, "").replace(/^0+/, "").slice(-10)).join("\n"); }; return key(a) === key(b); }
   const live = (v: ProfileValue) => (edit === "holidays" ? (v as Special[]).filter((s) => isoOf(s.startDate) >= today).map((s) => (s.closed ? { startDate: s.startDate, closed: true } : { ...s, endDate: s.endDate ?? s.startDate })) : v);
   return sorted(live(a) as ProfileValue) === sorted(live(b) as ProfileValue);
 }
@@ -162,6 +242,11 @@ export function patchOf(edit: ProfileEdit, v: ProfileValue): { mask: string; bod
     case "website": return { mask: "websiteUri", body: { websiteUri: v } };
     case "description": return { mask: "profile", body: { profile: { description: v } } };
     case "services": return { mask: "serviceItems", body: { serviceItems: v } };
+    case "categories": { const c = v as Categories; return { mask: "categories", body: { categories: { primaryCategory: { name: c.primary?.name }, additionalCategories: c.additional.map((x) => ({ name: x.name })) } } }; }
+    case "phone": { const p = v as Phones; return { mask: "phoneNumbers", body: { phoneNumbers: { primaryPhone: p.primary, additionalPhones: p.additional } } }; }
+    case "opening": { const [year, month, day] = String(v).split("-").map(Number); return { mask: "openInfo.openingDate", body: v ? { openInfo: { openingDate: { year, month, ...(day ? { day } : {}) } } } : {} }; }
+    // Features have their own address at Google. One named in the mask but left out of the list is cleared.
+    case "attributes": { const list = v as Attribute[]; return { mask: list.map((a) => a.name).join(","), body: { attributes: list.filter((a) => a.value !== null).map(rawAttribute) } }; }
     case "hours": return { mask: "regularHours", body: { regularHours: { periods: v } } };
     case "holidays": return { mask: "specialHours", body: { specialHours: { specialHourPeriods: v } } };
   }
@@ -172,5 +257,8 @@ export function showValue(edit: ProfileEdit, v: ProfileValue): string[] {
   if (edit === "hours") { const t = hoursText(v as Period[]); return t ? DAYS.map((d) => `${dayName(d)}: ${t[d] || "Closed"}`) : ["Unusual hours, shown on Google only"]; }
   if (edit === "holidays") return holidayRows(v as Special[]).map((r) => `${r.date}: ${r.hours || "Closed"}`);
   if (edit === "services") return (v as Service[]).map((s) => { const d = s.freeFormServiceItem?.label?.description ?? s.structuredServiceItem?.description; return `${serviceTitle(s)}${d ? `: ${d}` : ""}`; });
+  if (edit === "categories") { const c = v as Categories; return [...(c.primary ? [`Main: ${c.primary.displayName}`] : []), ...c.additional.map((x) => x.displayName)]; }
+  if (edit === "phone") { const p = v as Phones; return [p.primary, ...p.additional].filter(Boolean); }
+  if (edit === "attributes") return (v as Attribute[]).map((a) => `${a.label}: ${a.show || "Not set"}`);
   return v ? [v as string] : [];
 }
