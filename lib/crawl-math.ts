@@ -3,6 +3,7 @@
  * that decide indexing (title, canonical, robots, word count). Pure: no server imports, so tests can load it.
  */
 
+import { normPage } from "./idea-dedupe";
 import { sentHome } from "./missing-page-rules";
 import type { PageCopy, PageChange } from "./page-change-rules";
 
@@ -33,7 +34,7 @@ export const CRAWL: Record<CrawlVerdict, { label: string; tone: "green" | "amber
   redirect: { label: "Redirects", tone: "amber", advice: "Google indexes where the redirect ends, not this address. List the final address in the sitemap and point internal links straight at it." },
   redirect_home: { label: "Sent to the homepage", tone: "red", advice: "The page probably no longer exists: visitors land on the homepage instead. Google treats that as a missing page. Redirect it to the closest matching page, or let it answer 404 and take it out of the sitemap." },
   redirect_broken: { label: "Redirects to a broken page", tone: "red", advice: "The redirect ends on an error page. Point it at a live page, or remove this address from the sitemap." },
-  broken: { label: "Broken (not found)", tone: "red", advice: "Google drops pages that answer 404/410. Restore the page, redirect it to the closest live page, or remove it from the sitemap." },
+  broken: { label: "Broken (not found)", tone: "red", advice: "Google drops pages that answer 404/410. If you removed the page on purpose, take it out of the sitemap or redirect it to the closest live page. If not, restore it." },
   server_error: { label: "Server error", tone: "red", advice: "The server failed (5xx). Repeated errors make Google crawl less and drop pages. Ask the developer or host to check the logs." },
   unreachable: { label: "Didn't answer", tone: "amber", advice: "The page didn't answer in time or the connection failed. Check again later; if it keeps happening, the site may block crawlers or be overloaded." },
   noindex: { label: "Marked noindex", tone: "red", advice: "The page tells search engines not to index it. Remove the noindex tag if the page should appear in search; otherwise remove it from the sitemap." },
@@ -55,6 +56,13 @@ export function crawlVerdict(url: string, c: CrawlFacts | null | undefined): Cra
   if (c.noindex) return "noindex";
   if (c.canonical && urlKey(c.canonical) !== urlKey(c.finalUrl || url)) return "canonical_elsewhere";
   return "ok";
+}
+
+/** The page is no longer there: it answers 404/410, or its address now leads to another page. A new spelling of the same address (www, https, a slash) is still the page. */
+export function movedOrGone(url: string, c: CrawlFacts | null | undefined): "forwards" | "gone" | null {
+  if (!c) return null;
+  if (c.status === 404 || c.status === 410) return "gone";
+  return c.hops.length && c.finalUrl && normPage(c.finalUrl) !== normPage(url) ? "forwards" : null;
 }
 
 /** Filters on the index coverage page that come from the Hub's own check. */

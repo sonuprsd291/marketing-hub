@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pageThrough, monthsToArchive, monthRange, hiddenShare, QUERY_CAP } from "../lib/gsc-sync-math.ts";
+import { pageThrough, monthsToArchive, monthRange, hiddenShare, foldSections, QUERY_CAP } from "../lib/gsc-sync-math.ts";
 
 const row = (i) => ({ keys: [`q${i}`], clicks: 1, impressions: 10, ctr: 0.1, position: 5 });
 
@@ -27,4 +27,13 @@ test("hidden searches: share of site clicks not in the query list", () => {
   assert.deepEqual(hiddenShare({ clicks: 200, impressions: 10000 }, [{ clicks: 120, impressions: 4000 }]), { clicks: 40, impressions: 60 });
   assert.deepEqual(hiddenShare({ clicks: 0, impressions: 0 }, []), { clicks: 0, impressions: 0 });
   assert.equal(hiddenShare({ clicks: 10, impressions: 10 }, [{ clicks: 12, impressions: 12 }]).clicks, 0); // never negative
+});
+
+test("a page and its #sections are one page", () => {
+  const r = (page, clicks, impressions, position) => ({ keys: ["pots", page], clicks, impressions, ctr: 0, position });
+  const out = foldSections([r("https://a.in/x", 2, 100, 4), r("https://a.in/x#price", 1, 300, 8), r("https://a.in/y", 9, 50, 1)], 1);
+  assert.deepEqual(out.map((x) => [x.keys[1], x.clicks, x.impressions, x.position, x.ctr]), [["https://a.in/y", 9, 50, 1, 0], ["https://a.in/x", 3, 400, 7, 3 / 400]]);
+  const same = [r("https://a.in/x", 1, 1, 1)];
+  assert.equal(foldSections(same, 1), same);
+  assert.equal(foldSections([{ keys: ["c# course", "https://a.in/x"], clicks: 1, impressions: 1, ctr: 1, position: 1 }], 1)[0].keys[0], "c# course", "only the address is cut");
 });

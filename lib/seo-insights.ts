@@ -4,7 +4,7 @@ import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db, rankKeywords, serpResults, keywordVolumes, indexStatus, type Client } from "./db";
 import { redirectTargets } from "./crawl-math";
 import { gscQuery } from "./integrations/google";
-import { hiddenShare, pageThrough } from "./gsc-sync-math";
+import { foldSections, hiddenShare, pageThrough } from "./gsc-sync-math";
 import { totalsFor } from "./metrics";
 import { enoughData } from "./seo-number-rules";
 import { memoAssets } from "./asset-memo";
@@ -26,8 +26,9 @@ export async function insightRows(client: Pick<Client, "gscSiteUrl">, cur: Range
   const site = client.gscSiteUrl!;
   return memoAssets(`seo-insights:${site}:${cur.start}:${cur.end}:${prev.start}:${prev.end}`, async () => {
     const q = (range: Range, dimensions: string[]) => pageThrough((startRow, rowLimit) => gscQuery(site, { startDate: range.start, endDate: range.end, dimensions, rowLimit, startRow }), 200000);
+    const page = async (rows: ReturnType<typeof q>, at: number) => foldSections(await rows, at);
     const [queries, prevQueries, pages, prevPages, pq, prevPq, devices, prevDevices, countries, prevCountries] = await Promise.all([
-      q(cur, ["query"]), q(prev, ["query"]), q(cur, ["page"]), q(prev, ["page"]), q(cur, ["query", "page"]), q(prev, ["query", "page"]),
+      q(cur, ["query"]), q(prev, ["query"]), page(q(cur, ["page"]), 0), page(q(prev, ["page"]), 0), page(q(cur, ["query", "page"]), 1), page(q(prev, ["query", "page"]), 1),
       q(cur, ["device"]), q(prev, ["device"]), q(cur, ["country"]), q(prev, ["country"]),
     ]);
     return {

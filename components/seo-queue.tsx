@@ -10,15 +10,13 @@ import { seoQueue } from "@/lib/seo-queue";
 import { changedPages, type ChangedPage } from "@/lib/page-changes";
 import { prettyDate } from "@/lib/dates";
 import { settlePageChanges } from "@/app/(app)/seo/sop-actions/actions";
-import { KIND_LABEL, QUEUE_TABS, gainText, hasKind, pagePath, type QueueItem, type QueueKind } from "@/lib/seo-queue-rules";
+import { KIND_LABEL, QUEUE_TABS, gainText, hasKind, pagePath, todayList, TODAY_MAX, type QueueItem, type QueueKind } from "@/lib/seo-queue-rules";
 import { PageHeader, Card, Empty, Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { sendIssueToApprovals, sendGroupToApprovals } from "@/app/(app)/onpage/actions";
 import { markIssue } from "@/app/(app)/seo/technical-actions/actions";
 import { approveSeoIdea, updateChannelWork } from "@/app/(app)/channels/actions";
 
-/** The list opens on the ten most useful items. */
-const PAGE_SIZE = 10;
 const CHANGED_SHOWN = 10;
 const PRIORITY_TONE: Record<QueueItem["priority"], string> = { high: "is-high", medium: "is-medium", low: "is-low" };
 
@@ -31,7 +29,9 @@ export async function SeoQueuePage({ searchParams }: { searchParams: SP }) {
   const kind = (one(sp.kind) ?? "") as QueueKind | "";
   const shown = kind && QUEUE_TABS.includes(kind) ? items.filter((i) => hasKind(i, kind)) : items;
   const all = one(sp.all) === "1";
-  const visible = all ? shown : shown.slice(0, PAGE_SIZE);
+  // The list opens on today's few jobs; everything else is one click away under "Later" or its own type.
+  const todays = todayList(items), today = !kind && !all, later = items.length - todays.length;
+  const visible = today ? todays : all ? shown : shown.slice(0, TODAY_MAX);
   const here = `/seo/queue`;
   const back = `${here}?${new URLSearchParams({ ...(client ? { client: client.id } : {}), ...(kind ? { kind } : {}) })}`;
   const href = (k: string) => `${here}?${new URLSearchParams({ ...(client ? { client: client.id } : {}), ...(k ? { kind: k } : {}) })}`;
@@ -41,11 +41,11 @@ export async function SeoQueuePage({ searchParams }: { searchParams: SP }) {
   const noGsc = list.length > 0 && list.every((c) => !c.gscSiteUrl);
 
   return <>
-    <PageHeader title={SEO_PAGE.queue} description={`${client ? `${client.name} · ` : "All clients · "}Everything worth doing for SEO: one item per page, high priority first. Doing an item drafts the change for you; nothing changes on a website until you approve it.`} />
+    <PageHeader title={SEO_PAGE.queue} description={`${client ? `${client.name} · ` : "All clients · "}The most useful SEO jobs for today, best first. Doing an item drafts the change for you; nothing changes on a website until you approve it.`} />
     <Flash sp={sp} />
     <div className="queue-summary">
-      <div><strong>{items.length}</strong><span>to do</span></div>
-      <div className={high ? "is-high" : ""}><strong>{high}</strong><span>high priority</span></div>
+      <div><strong>{todays.length}</strong><span>for today</span></div>
+      <Link href={`${href("")}${client ? "&" : ""}all=1`}><strong>{later}</strong><span>later{high > todays.length ? `, ${high - todays.filter((i) => i.priority === "high").length} high priority` : ""}</span></Link>
       <Link href="/inbox?tab=website" className={waiting ? "is-waiting" : ""}><strong>{waiting}</strong><span>waiting for your approval</span></Link>
       <Link href="/seo/changes"><strong>{onTheWay}</strong><span>already on the way</span></Link>
     </div>
@@ -59,7 +59,8 @@ export async function SeoQueuePage({ searchParams }: { searchParams: SP }) {
     {changed.length > 0 && (client ? <ChangedPages rows={changed} clientId={client.id} back={back} all={one(sp.changed) === "all"} />
       : <p className="mb-4 text-sm text-slate-500">{changed.length} page{changed.length === 1 ? "" : "s"} changed on the clients&apos; websites. Choose a client to mark finished work as done.</p>)}
     <nav className="queue-filters" aria-label="Filter the to-do list">
-      <Link href={href("")} aria-current={!kind ? "page" : undefined}>All <span>{items.length}</span></Link>
+      <Link href={href("")} aria-current={today ? "page" : undefined}>Today <span>{todays.length}</span></Link>
+      <Link href={`${href("")}${client ? "&" : ""}all=1`} aria-current={!kind && all ? "page" : undefined}>Everything <span>{items.length}</span></Link>
       {QUEUE_TABS.filter((k) => counts[k]).map((k) => <Link key={k} href={href(k)} aria-current={kind === k ? "page" : undefined}>{KIND_LABEL[k]} <span>{counts[k]}</span></Link>)}
     </nav>
     {!visible.length ? <Card><Empty title={items.length ? "Nothing of this type" : "Nothing to do right now"}>{items.length ? <Link href={href("")} className="link">Show everything</Link> : <>New work appears after each scan and each Monday&apos;s autopilot. <Link href="/seo/changes" className="link">See your results</Link> or <Link href="/seo/opportunities" className="link">find new ideas with AI</Link>.</>}</Empty></Card> :
@@ -72,8 +73,8 @@ export async function SeoQueuePage({ searchParams }: { searchParams: SP }) {
             {i.mainKeyword !== undefined && <p className="queue-keyword">{i.mainKeyword ? <>Main keyword: <strong>{i.mainKeyword}</strong></> : <>No main keyword chosen yet. <Link href={`/seo/review?client=${i.clientId}`}>Choose one in the Keyword Review</Link></>}</p>}
             {i.jobs ? <>
               <ul className="queue-jobs">{i.jobs.map((j) => <li key={j.key}><div><strong>{j.title}</strong><span>{j.why}</span></div><div className="queue-actions"><JobButtons item={j} back={back} here={here} /></div></li>)}</ul>
-              {/Client rule: /.test(i.why) && <p className="queue-why">{i.why.slice(i.why.indexOf("Client rule: "))}</p>}
             </> : <p className="queue-why">{i.why}</p>}
+            {i.rules?.map((r) => <p key={r} className="queue-why"><strong>{r.slice(0, r.indexOf(":") + 1)}</strong>{r.slice(r.indexOf(":") + 1)}</p>)}
             <p className="queue-links">
               {i.page && <Link href={`/seo/page-improve?${new URLSearchParams({ client: i.clientId, page: i.page })}`}>Everything about {pagePath(i.page)}</Link>}
               {!i.jobs && <Link href={i.tool.href}>Open in {i.tool.label}</Link>}
@@ -82,7 +83,8 @@ export async function SeoQueuePage({ searchParams }: { searchParams: SP }) {
           {!i.jobs && <div className="queue-actions"><JobButtons item={i} back={back} here={here} /></div>}
         </li>)}
       </ol>}
-    {!all && shown.length > PAGE_SIZE && <p className="mt-4 text-center"><Link href={`${href(kind)}&all=1`} className="btn">Show all {shown.length}</Link></p>}
+    {today ? later > 0 && <p className="mt-4 text-center text-sm text-slate-600">{later} more can wait. As you finish these, the next ones move up. <Link href={`${href("")}${client ? "&" : ""}all=1`} className="link">See the later list</Link></p>
+      : !all && shown.length > TODAY_MAX && <p className="mt-4 text-center"><Link href={`${href(kind)}&all=1`} className="btn">Show all {shown.length}</Link></p>}
     <p className="queue-foot">The list combines the site scan, Search Console and SEO ideas. A problem found on many pages is one item for all of them; everything else is listed once per page. Clicks and positions are from the last 28 days of Search Console data. <Link href="/seo/opportunities" className="link">Find more ideas with AI</Link> · <Link href="/seo/technical" className="link">Scan the site again</Link></p>
   </>;
 }

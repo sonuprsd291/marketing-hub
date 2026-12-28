@@ -1,4 +1,5 @@
 import "server-only";
+import { onPage, wholePage } from "./gsc-page-sql";
 /**
  * The SEO SOP workbook for one client: services → keyword sheet → Keyword Review (pages) → briefs, hidden queries,
  * open facts → page checks → indexing. Free sources only (Keyword Planner or uploaded volumes, Search Console, Google
@@ -14,7 +15,7 @@ import { clientRuleFor, profileFilter, readAvoid, offerMatch, competitorBrands, 
 import {
   db, serpResults, seoServices, seoKeywords, seoKeywordBackups, seoKeywordRuns, seoResearch, type SeoKeywordRun, seoPages, seoHiddenQueries, seoOpenFacts, aiVisibilityChecks, seoWorkflow, seoChanges,
   keywordResearch, rankKeywords, gscFacts, indexStatus,
-  type Client, type SeoKeyword, type SeoService, type SeoHiddenQuery,
+  type Client, type SeoKeyword, type SeoService, type SeoHiddenQuery, type SeoPage,
 } from "./db";
 import { safeFetch } from "./safe-fetch";
 import { findSpam } from "./spam-check";
@@ -327,8 +328,8 @@ async function gscTotals(clientId: string, keywords: string[]) {
   type Acc = { impressions: number; clicks: number; position: number | null; page: string | null; best: number; posSum: number };
   const out = new Map<string, Acc>();
   for (const part of chunk(keywords, 400)) {
-    const rows = await db.select({ q: gscFacts.query, page: gscFacts.page, imp: sql<number>`sum(${gscFacts.impressions})::int`, clicks: sql<number>`sum(${gscFacts.clicks})::int`, pos: sql<number>`sum(${gscFacts.positionSum})::float` })
-      .from(gscFacts).where(and(eq(gscFacts.clientId, clientId), gte(gscFacts.date, daysAgo(90)), inArray(gscFacts.query, part))).groupBy(gscFacts.query, gscFacts.page);
+    const rows = await db.select({ q: gscFacts.query, page: wholePage(gscFacts.page), imp: sql<number>`sum(${gscFacts.impressions})::int`, clicks: sql<number>`sum(${gscFacts.clicks})::int`, pos: sql<number>`sum(${gscFacts.positionSum})::float` })
+      .from(gscFacts).where(and(eq(gscFacts.clientId, clientId), gte(gscFacts.date, daysAgo(90)), inArray(gscFacts.query, part))).groupBy(gscFacts.query, wholePage(gscFacts.page));
     for (const r of rows) {
       const cur = out.get(r.q) ?? { impressions: 0, clicks: 0, position: null, page: null, best: 0, posSum: 0 };
       // Rows without a page are Google's totals for the search; rows with one only say which page shows most.
@@ -491,7 +492,24 @@ export async function sopFacts(c: Client, w: Workbook): Promise<SopFacts> {
   const idx = mappedUrls.length ? await db.select().from(indexStatus).where(and(eq(indexStatus.clientId, c.id), inArray(indexStatus.url, mappedUrls))) : [];
   const audits = pages.map((p) => p.audit as PageAudit).filter((x) => x?.readAt);
   const perPage = pages.map((p) => queries.filter((q) => q.pageId === p.id));
+  // The names behind each count, so "95% done" still says what is left.
+  const label = (p: SeoPage) => p.url ?? `New page: ${p.primaryKeyword ?? p.title ?? "no keyword yet"}`, names = (xs: string[]) => [...new Set(xs)].slice(0, 30), live = pages.filter((p) => p.url && (p.audit as PageAudit).http === 200);
+  const read = pages.filter((p) => (p.audit as PageAudit)?.readAt), check = (p: SeoPage) => (p.audit as PageAudit).rich, words = (xs: typeof ks) => names(xs.map((k) => k.keyword));
+  const left: Record<string, string[]> = {
+    "research.services": names(services.filter((s) => !s.segments.length).map((s) => s.name)),
+    "research.seeds": names(services.filter((s) => new Set(seedKeywords(s).map((x) => x.group)).size < 3).map((s) => s.name)),
+    "research.data": words(ks.filter((k) => !k.volumeKnown && !(k.impressions > 0))),
+    "filter.serp": approved ? [] : names(groupVariants(ks).filter((_, i) => google[i] === "due").map((g) => g.head.keyword)),
+    "filter.excluded": words(ks.filter((k) => k.verdict === "exclude" && !k.excludeReason)), "filter.priority": words(kept.filter((k) => !k.priority)),
+    "map.high_page": words(kept.filter((k) => k.priority === "high" && !k.pageId)), "map.tracking": names(pages.filter((p) => !ks.some((k) => k.pageId === p.id && trackedSet.has(k.keyword))).map(label)),
+    "pages.briefs": names(pages.filter((p) => !(p.brief as { writtenAt?: string }).writtenAt).map(label)), "pages.dump": names(pages.filter((p) => p.url && !(p.audit as PageAudit)?.readAt).map(label)),
+    "queries.answered": names(queries.filter((q) => q.placement !== "not_relevant" && q.placement !== "open_fact" && !q.answered).map((q) => q.question)),
+    "rich.structure": names(read.filter((p) => !check(p) || check(p)!.some((r) => !r.ok && r.level !== "should")).map(label)), "rich.facts_block": names(read.filter((p) => !check(p)?.find((r) => r.key === "key_facts")?.ok).map(label)),
+    "indexing.submitted": names(live.filter((p) => !(p.indexing as IndexingState).indexnowAt && !(p.indexing as IndexingState).inspectedAt).map(label)),
+    "indexing.indexed": names(live.filter((p) => !idx.some((i) => samePage(i.url, p.url) && i.state === "indexed")).map(label)),
+  };
   return {
+    left, excluded: ks.filter((k) => k.verdict === "exclude").length, kept: kept.length, questions: queries.filter((q) => q.placement !== "not_relevant" && q.placement !== "open_fact").length,
     platform: platformOf(c.websiteType),
     services: services.length, servicesWithSegments: services.filter((s) => s.segments.length > 0).length,
     seedGroupsPerService: services.map((s) => new Set(seedKeywords(s).map((x) => x.group)).size), plannerKeywords: ks.filter((k) => k.sources.includes("research")).length,
@@ -664,7 +682,7 @@ export async function collectQueries(c: Client, pageId: string) {
   const add: { question: string; source: QuerySource }[] = sopQuestions(kw, alt).map((q) => ({ question: q.question, source: "sop" }));
   for (const pr of [kw, `how ${kw}`, `what ${kw}`, `${kw} price`, `is ${kw}`]) { for (const s of (await suggest(pr)).filter(isQuestionText)) add.push({ question: asQuestion(s), source: "autocomplete" }); }
   if (p.url) {
-    const rows = await db.select({ q: gscFacts.query, imp: sql<number>`sum(${gscFacts.impressions})::int` }).from(gscFacts).where(and(eq(gscFacts.clientId, c.id), eq(gscFacts.page, p.url), gte(gscFacts.date, daysAgo(90)))).groupBy(gscFacts.query).orderBy(desc(sql`sum(${gscFacts.impressions})`)).limit(200);
+    const rows = await db.select({ q: gscFacts.query, imp: sql<number>`sum(${gscFacts.impressions})::int` }).from(gscFacts).where(and(eq(gscFacts.clientId, c.id), onPage(gscFacts.page, p.url), gte(gscFacts.date, daysAgo(90)))).groupBy(gscFacts.query).orderBy(desc(sql`sum(${gscFacts.impressions})`)).limit(200);
     for (const r of rows.filter((r) => isQuestionText(r.q)).slice(0, 20)) add.push({ question: asQuestion(r.q), source: "gsc" });
   }
   for (const comp of (p.brief as Brief).competitors ?? []) for (const h of comp.headings.filter((h) => h.trim().endsWith("?")).slice(0, 10)) add.push({ question: h.trim(), source: "competitor" });

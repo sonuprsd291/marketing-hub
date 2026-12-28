@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { adviceFor, changeHits, ideaSuggestion, newHits } from "../lib/advice-rules.ts";
+import { adviceFor, changeHits, ideaSuggestion, newHits, ruleText, snippetHits } from "../lib/advice-rules.ts";
 
 // Made-up clients: one shop, one local service, one B2B maker. None of these words are in the code.
 const base = { website: "https://shop.test", services: [], rules: [], keywords: [] };
@@ -47,7 +47,7 @@ test("work goes to the page approved for the keyword", () => {
   assert.deepEqual(shop.check({ title: "Clay pots", keywords: ["clay pots"], page: "https://www.shop.test/clay-pots" }), [], "www and the last slash don't matter");
 });
 test("the client's own rule is shown beside a search it concerns", () => {
-  assert.deepEqual(repair.remind("zenbo repair centre"), ["Do not claim to be an authorised Zenbo repair centre"]);
+  assert.deepEqual(repair.remind("zenbo repair centre"), ["Avoid: claiming to be an authorised Zenbo repair centre"]);
   assert.deepEqual(repair.remind("plant stands"), []);
 });
 test("a client with no rules says so and nothing is guessed", () => {
@@ -96,4 +96,33 @@ test("a word that waits for a yes, and a figure that must not be given", () => {
   assert.deepEqual(kinds(c.check({ title: "Lead-free pots" })), ["never_say"]);
   assert.deepEqual(kinds(c.check({ title: "Pots with hardness of 7" })), ["never_say"]);
   assert.deepEqual(c.check({ title: "Hardness explained" }), []);
+});
+test("a rule always starts with Avoid or Always", () => {
+  assert.equal(ruleText("Never say glazed", true), "Avoid: saying glazed");
+  assert.equal(ruleText("Calling the pots unbreakable", true), "Avoid: calling the pots unbreakable");
+  assert.equal(ruleText("Avoid: the word cheap.", true), "Avoid: the word cheap");
+  assert.equal(ruleText("Don't put prices in titles", false), "Avoid: putting prices in titles");
+  assert.equal(ruleText("Mention the 2-year warranty", false), "Always: mention the 2-year warranty");
+  assert.equal(ruleText("Use 'lead-free' only once the lab confirms", true), "Always: use 'lead-free' only once the lab confirms");
+});
+test("a rule is not shown on unrelated work just because it names what the client sells", () => {
+  const c = adviceFor({ ...base, name: "Pot Lab", profile: { offerings: "Clay pots, plant stands", avoid: "Calling the clay pots unbreakable\nNever say 'fully waterproof'" } });
+  assert.deepEqual(c.remind("clay pots price"), []);
+  assert.deepEqual(c.remind("unbreakable clay pots"), ["Avoid: calling the clay pots unbreakable"]);
+  assert.deepEqual(c.remind("waterproof pots"), [], "only the whole phrase");
+  assert.equal(c.remind("fully waterproof pots").length, 1);
+});
+test("an unproven leading claim is caught, an ordinary search is not", () => {
+  const c = (profile) => adviceFor({ ...base, name: "Pot Lab", profile: { offerings: "Clay pots", ...profile } }), t = (x, p = {}) => kinds(c(p).check({ title: x }));
+  assert.deepEqual(t("India's leading clay pot brand"), ["proof"]);
+  assert.deepEqual(t("The No. 1 pot supplier"), ["proof"]);
+  assert.deepEqual(t("Largest clay pot manufacturer"), ["proof"]);
+  assert.deepEqual(t("India's leading clay pot brand", { keyFacts: "Named market leader by a trade body in 2025" }), []);
+  for (const ok of ["Best clay pots for balconies", "Large clay pots", "Clay pot size no. 12", "Steps leading to the garden"]) assert.deepEqual(t(ok), [], ok);
+});
+test("each title option is judged on its own", () => {
+  assert.deepEqual(snippetHits(shop, { title: "Clay pots in 6 sizes", description: "See the range.", keyword: "clay pots" }), []);
+  assert.match(snippetHits(shop, { title: "Clay pots", description: "All handmade.", keyword: "clay pots" })[0].text, /handmade/i);
+  assert.match(readFileSync("app/(app)/seo/ctr-actions/actions.ts", "utf8"), /snippetHits\([\s\S]*Not saved: this version breaks/);
+  assert.match(readFileSync("app/(app)/onpage/actions.ts", "utf8"), /snippetHits\([\s\S]*Not sent: this version breaks/);
 });

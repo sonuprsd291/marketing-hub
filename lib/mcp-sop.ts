@@ -40,7 +40,7 @@ export async function keywordReview(c: Client, a: { pending?: boolean; limit?: n
   const frozen = await frozenPages(c.id);
   return {
     client: c.name,
-    steps: states.map((s) => ({ step: s.step.n, title: s.step.title, done: countText(s), open: s.items.filter((i) => !i.done).map((i) => i.label) })),
+    steps: states.map((s) => ({ step: s.step.n, title: s.step.title, done: countText(s), open: s.items.filter((i) => !i.done).map((i) => i.label), ...(s.items.some((i) => i.left) ? { left: s.items.filter((i) => i.left).map((i) => ({ item: i.label, count: i.left!.n, names: i.left!.names.slice(0, 10) })) } : {}) })),
     now: cur ? `Step ${cur.step.n}: ${cur.step.title}` : "All steps done",
     services: w.services.map((s) => ({ name: s.name, type: SERVICE_KIND_LABEL[kindOf(s)], segments: s.segments, areas: s.areas })),
     keywords: { total: w.keywords.length, ...statusCounts(summarise(research.state, research.groups, research.sorter, research.env)), toCheckOnGoogle: due.length, readyToDecide: ready.length },

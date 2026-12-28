@@ -8,7 +8,7 @@ export type Inspection = { verdict: string; coverage: string; robots: string; in
 export const REASONS = {
   noindex: { label: "Blocked by noindex", advice: "The page tells Google not to index it (meta robots or X-Robots-Tag). Remove noindex if the page should rank, or drop it from the sitemap." },
   robots: { label: "Blocked by robots.txt", advice: "robots.txt stops Google crawling it. Allow the path in robots.txt, or remove the page from the sitemap." },
-  not_found: { label: "Page not found (404 / soft 404)", advice: "The page is gone or looks empty. Restore it, redirect it to the closest page, or remove it from the sitemap." },
+  not_found: { label: "Page not found (404 / soft 404)", advice: "The page is gone or looks empty. If it was removed on purpose, take it out of the sitemap or redirect it to the closest page. If not, restore it." },
   server_error: { label: "Server error (5xx)", advice: "Google got a server error. Check hosting, caching and firewall rules, then request indexing again." },
   access: { label: "Access blocked (401 / 403)", advice: "Google was refused access. Check login walls, security plugins and firewall/CDN bot rules." },
   redirect: { label: "Redirects", advice: "The sitemap lists an address that redirects. Put the final address in the sitemap instead." },

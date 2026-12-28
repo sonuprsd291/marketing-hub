@@ -1,6 +1,6 @@
 import { and, count, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { waitingReports } from "@/lib/report-queue";
-import { ideaOnly } from "@/lib/idea-queue";
+import { ideaOnly, recentIdea } from "@/lib/idea-queue";
 import { TOP_IDEAS } from "@/lib/idea-queue-rules";
 import { db, socialPosts, contentIdeas, seoChanges, adChanges, gbpReviews, gbpChanges, gbpItems, creatorCollabs, creatorMessages } from "@/lib/db";
 import { linkedItem, linkedLocation, linkedReview } from "@/lib/gbp-scope";
@@ -23,9 +23,9 @@ export async function inboxCounts(ids: string[] | null) {
     db.select({ clientId: seoChanges.clientId, n: count() }).from(seoChanges).where(and(or(eq(seoChanges.status, "draft"), and(eq(seoChanges.status, "approved"), sql`${seoChanges.applied} ? 'held'`)), (scope ? inArray(seoChanges.clientId, scope) : undefined))).groupBy(seoChanges.clientId).catch(() => [] as Row[]),
     db.select({ clientId: adChanges.clientId, n: count() }).from(adChanges).where(and(inArray(adChanges.status, ["draft", "approved"]), (scope ? inArray(adChanges.clientId, scope) : undefined))).groupBy(adChanges.clientId).catch(() => [] as Row[]),
     waitingReports(scope).then((rows) => rows.map((r) => ({ clientId: r.clientId, n: 1 }))),
-    db.select({ clientId: contentIdeas.clientId, n: count() }).from(contentIdeas).where(and(channelCondition("seo"), ideaOnly(), eq(contentIdeas.status, "new"), (scope ? inArray(contentIdeas.clientId, scope) : undefined))).groupBy(contentIdeas.clientId),
-    db.select({ clientId: contentIdeas.clientId, n: count() }).from(contentIdeas).where(and(channelCondition("paid"), ideaOnly(), eq(contentIdeas.status, "new"), (scope ? inArray(contentIdeas.clientId, scope) : undefined))).groupBy(contentIdeas.clientId),
-    db.select({ clientId: contentIdeas.clientId, n: count() }).from(contentIdeas).where(and(channelCondition("social"), ideaOnly(), eq(contentIdeas.status, "new"), (scope ? inArray(contentIdeas.clientId, scope) : undefined))).groupBy(contentIdeas.clientId),
+    db.select({ clientId: contentIdeas.clientId, n: count() }).from(contentIdeas).where(and(channelCondition("seo"), ideaOnly(), recentIdea(), eq(contentIdeas.status, "new"), (scope ? inArray(contentIdeas.clientId, scope) : undefined))).groupBy(contentIdeas.clientId),
+    db.select({ clientId: contentIdeas.clientId, n: count() }).from(contentIdeas).where(and(channelCondition("paid"), ideaOnly(), recentIdea(), eq(contentIdeas.status, "new"), (scope ? inArray(contentIdeas.clientId, scope) : undefined))).groupBy(contentIdeas.clientId),
+    db.select({ clientId: contentIdeas.clientId, n: count() }).from(contentIdeas).where(and(channelCondition("social"), ideaOnly(), recentIdea(), eq(contentIdeas.status, "new"), (scope ? inArray(contentIdeas.clientId, scope) : undefined))).groupBy(contentIdeas.clientId),
     db.select({ clientId: socialPosts.clientId, n: count() }).from(socialPosts).where(and(eq(socialPosts.status, "draft"), (scope ? inArray(socialPosts.clientId, scope) : undefined))).groupBy(socialPosts.clientId),
     db.select({ clientId: gbpReviews.clientId, n: count() }).from(gbpReviews).where(and(isNotNull(gbpReviews.draft), isNull(gbpReviews.reply), linkedReview, (scope ? inArray(gbpReviews.clientId, scope) : undefined))).groupBy(gbpReviews.clientId).catch(() => [] as Row[]),
     db.select({ clientId: creatorCollabs.clientId, n: count() }).from(creatorMessages).innerJoin(creatorCollabs, eq(creatorMessages.collabId, creatorCollabs.id)).where(and(inArray(creatorMessages.status, OPEN_MESSAGES), (scope ? inArray(creatorCollabs.clientId, scope) : undefined))).groupBy(creatorCollabs.clientId).catch(() => [] as Row[]),

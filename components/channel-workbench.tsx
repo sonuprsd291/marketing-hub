@@ -1,7 +1,7 @@
 import { SEO_PAGE } from "@/lib/seo-pages";
 import { ideaProblems } from "@/lib/advice";
 import type { AdviceHit } from "@/lib/advice-rules";
-import { ideaOnly, impactFacts, lightIdea } from "@/lib/idea-queue";
+import { ideaOnly, impactFacts, lightIdea, staleIdeas } from "@/lib/idea-queue";
 import { rankIdeas, topPerClient } from "@/lib/idea-queue-rules";
 import { IdeaOpened } from "./idea-opened";
 import { ArchiveNote, IdeaImpact, PutAway, TopNote } from "./idea-parts";
@@ -74,7 +74,9 @@ export async function ChannelWorkbench({channel,mode,searchParams}:{channel:Chan
   const state=one(sp.state)??(mode==="tasks"?"approved":"new");
   const taskLike=mode==="tasks"||(inbox&&(state==="approved"||state==="done")), queue=inbox&&state==="new", away=inbox&&state==="archived", all=one(sp.all)==="1";
   // New ideas: rank them all on a short version, then load only the ones shown in full.
-  const light=queue?await db.select(lightIdea).from(contentIdeas).where(and(client?eq(contentIdeas.clientId,client.id):undefined,channelCondition(channel),eq(contentIdeas.status,"new"),ideaOnly())):[];
+  const undecided=queue?await db.select(lightIdea).from(contentIdeas).where(and(client?eq(contentIdeas.clientId,client.id):undefined,channelCondition(channel),eq(contentIdeas.status,"new"),ideaOnly())):[];
+  // Too old, or for a page that is gone: hidden at once, archived by the daily check.
+  const stale=await staleIdeas(undecided),light=undecided.filter(i=>!stale.has(i.id));
   const raw=queue?[]:await db.select({idea:contentIdeas,clientName:clients.name,websiteType:clients.websiteType}).from(contentIdeas).innerJoin(clients,eq(contentIdeas.clientId,clients.id)).where(and(client?eq(contentIdeas.clientId,client.id):undefined,channelCondition(channel),mode==="article-drafting"?eq(contentIdeas.type,"blog"):mode==="content-refresh"?eq(contentIdeas.type,"refresh"):mode==="ad-copy"?eq(contentIdeas.type,"ad_copy"):mode==="gmb"?eq(contentIdeas.type,"gmb_draft"):inArray(contentIdeas.status,state==="done"?["done"]:state==="approved"?["approved"]:state==="dismissed"?["dismissed"]:away?["archived","merged"]:mode==="tasks"?["approved"]:["new"]))).orderBy(desc(contentIdeas.createdAt)).limit(200);
   const saved=mode==="opportunities"?raw.filter(({idea})=>!["article","refresh","gmb","ctr_rewrite"].includes(String(idea.data.kind))&&idea.type!=="ad_copy"):raw;
   // Checked as the page opens, so an old idea is caught when the client's rules change. New ideas that break a rule are held back, with a link to see them.

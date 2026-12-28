@@ -31,6 +31,8 @@ export type QueueItem = {
   target?: { keyword: string; level: "main" | "tracked" };
   /** The page's main keyword in the Keyword Review. Null = none chosen yet. Left out when the item is not about one page. */
   mainKeyword?: string | null;
+  /** The client's own rules that concern this item: "Avoid: …" or "Always: …". */
+  rules?: string[];
   /** Everything to do on this page, most useful first, when there is more than one job. The item itself repeats the first. */
   jobs?: QueueItem[];
 };
@@ -277,6 +279,11 @@ export function buildQueue(input: {
   }
   return onePerPage(items).sort(queueOrder);
 }
+
+/** Today's list is never longer than this. */
+export const TODAY_MAX = 10;
+/** What to do today: the most valuable jobs, in the queue's order. An item that only says "wait for Google" is not a job. */
+export const todayList = <T extends QueueItem>(items: T[], max = TODAY_MAX): T[] => items.filter((i) => !/^waiting(?::|$)/.test(i.key)).slice(0, max);
 
 /** "~40 more clicks a month" for real estimates; otherwise the priority. */
 export const gainText = (i: Pick<QueueItem, "gain" | "estimate" | "priority">) =>

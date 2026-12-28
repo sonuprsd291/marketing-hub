@@ -3,7 +3,7 @@ import { and, desc, eq, gte, inArray, ne, or } from "drizzle-orm";
 import { db, alerts, indexStatus, metricsDaily, seoReleases, type Client } from "@/lib/db";
 import { inboxCounts } from "@/lib/inbox";
 import { seoQueue } from "@/lib/seo-queue";
-import { KIND_LABEL, gainText } from "@/lib/seo-queue-rules";
+import { KIND_LABEL, gainText, todayList } from "@/lib/seo-queue-rules";
 import { prettyDate, prettyRange, today, type Range } from "@/lib/dates";
 import { TRAFFIC_ALERTS, addRangeTotals, rangeTotals } from "@/lib/seo-number-rules";
 import { num } from "@/lib/format";
@@ -98,10 +98,10 @@ export async function SeoHome({ clients, states, range, dates }: { clients: Clie
         </section>}
 
         {(one || items.length > 0) && <section className="seo-top" aria-labelledby="seo-top-title">
-          <div className="seo-top-head"><h2 id="seo-top-title">Top jobs</h2>{items.length > 0 && <Link href="/seo/queue" className="link text-sm">See all {items.length} →</Link>}</div>
+          <div className="seo-top-head"><h2 id="seo-top-title">Top jobs</h2>{items.length > 0 && <Link href="/seo/queue" className="link text-sm">See today&apos;s list →</Link>}</div>
           {one && <p className="seo-top-note">{high} high priority · {toApprove ? <Link href="/inbox?tab=website" className="link">{toApprove} waiting for your approval</Link> : "nothing waiting for your approval"} · website {scans.get(one.id)!.text.toLowerCase()}</p>}
           {!items.length ? <p className="text-sm text-slate-500">{everScanned ? "Nothing to do right now." : <>Unknown until the website is scanned. <Link href="/seo/technical" className="link">Scan the website</Link></>}</p>
-            : <ol>{items.slice(0, one ? 4 : 5).map((i, n) => <li key={`${i.clientId}:${i.key}`}>
+            : <ol>{todayList(items, one ? 4 : 5).map((i, n) => <li key={`${i.clientId}:${i.key}`}>
               <Link href={queueHref(i.clientId)} className={`seo-top-row is-${i.priority}`}>
                 <span className="queue-rank" aria-hidden="true">{n + 1}</span>
                 <span className="min-w-0 flex-1"><span className="seo-top-title">{i.title}</span><span className="seo-top-meta">{KIND_LABEL[i.kind]}{one ? "" : ` · ${i.clientName}`}</span></span>

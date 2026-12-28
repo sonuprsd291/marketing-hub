@@ -1,7 +1,9 @@
 import "server-only";
+import { staleIdeas } from "./idea-queue";
+import { plannedPages } from "./planned-removals";
 import { ideaProblems, loadAdvice } from "@/lib/advice";
 import { targetKeywordsFor } from "./target-keywords";
-import { and, asc, count, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, gte, inArray, isNotNull, isNull, sql, desc } from "drizzle-orm";
 import { db, pageStats, keywordStats, seoIssues, seoChanges, contentIdeas, indexStatus, editorialEntries, seoReleases, seoPages, type Client } from "@/lib/db";
 import { channelCondition } from "@/lib/channel-data";
 import { canPropose } from "@/lib/onpage/proposals";
@@ -36,7 +38,7 @@ export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem &
   const [pages, issues, ideas, changes, started, site, map, articles, queries, frozen] = await Promise.all([
     db.select().from(pageStats).where(inArray(pageStats.clientId, ids)),
     db.select({ id: seoIssues.id, clientId: seoIssues.clientId, url: seoIssues.url, kind: seoIssues.kind, source: seoIssues.source, severity: seoIssues.severity, title: seoIssues.title, detail: seoIssues.detail }).from(seoIssues).where(and(inArray(seoIssues.clientId, ids), eq(seoIssues.status, "open"))),
-    db.select({ id: contentIdeas.id, clientId: contentIdeas.clientId, type: contentIdeas.type, title: contentIdeas.title, brief: contentIdeas.brief, keywords: contentIdeas.keywords, data: contentIdeas.data }).from(contentIdeas).where(and(inArray(contentIdeas.clientId, ids), channelCondition("seo"), eq(contentIdeas.status, "new"))).limit(500),
+    db.select({ id: contentIdeas.id, clientId: contentIdeas.clientId, type: contentIdeas.type, title: contentIdeas.title, brief: contentIdeas.brief, keywords: contentIdeas.keywords, data: contentIdeas.data, createdAt: contentIdeas.createdAt, lastOpenedAt: contentIdeas.lastOpenedAt }).from(contentIdeas).where(and(inArray(contentIdeas.clientId, ids), channelCondition("seo"), eq(contentIdeas.status, "new"))).orderBy(desc(contentIdeas.createdAt)).limit(500),
     db.select({ clientId: seoChanges.clientId, url: seoChanges.url, field: seoChanges.field, source: seoChanges.source, status: seoChanges.status }).from(seoChanges).where(and(inArray(seoChanges.clientId, ids), inArray(seoChanges.status, ["draft", "approved", "queued", "live", "manual", "failed"]))),
     db.select({ clientId: contentIdeas.clientId, type: contentIdeas.type, data: contentIdeas.data }).from(contentIdeas).where(and(inArray(contentIdeas.clientId, ids), channelCondition("seo"), eq(contentIdeas.status, "approved"))).limit(500),
     db.select({ clientId: indexStatus.clientId, url: indexStatus.url, state: indexStatus.state, crawl: sql<CrawlFacts | null>`case when ${indexStatus.firstSeen} > now() - interval '30 days' then ${indexStatus.crawl} end`, firstSeen: indexStatus.firstSeen }).from(indexStatus).where(and(inArray(indexStatus.clientId, ids), eq(indexStatus.inSitemap, true))).catch(() => []),
@@ -45,7 +47,7 @@ export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem &
     db.select({ clientId: keywordStats.clientId, query: keywordStats.query, clicks: keywordStats.clicks, impressions: keywordStats.impressions, position: keywordStats.position }).from(keywordStats).where(inArray(keywordStats.clientId, ids)),
     db.select({ clientId: seoReleases.clientId, url: seoReleases.url, freezeUntil: seoReleases.freezeUntil }).from(seoReleases).where(and(inArray(seoReleases.clientId, ids), isNull(seoReleases.endedAt), gte(seoReleases.freezeUntil, today()))).orderBy(asc(seoReleases.freezeUntil)),
   ]);
-  const [targetMap, advice, broken] = await Promise.all([targetKeywordsFor(ids), loadAdvice(ids), ideaProblems(ideas)]);
+  const [targetMap, advice, broken, stale, planned] = await Promise.all([targetKeywordsFor(ids), loadAdvice(ids), ideaProblems(ideas), staleIdeas(ideas), Promise.all(ids.map(async (id) => [id, await plannedPages(id)] as const)).then((x) => new Map(x))]);
   const pageOf = (d: Record<string, unknown>) => (typeof d.page === "string" ? d.page : typeof d.sourceUrl === "string" ? d.sourceUrl : null);
   const toolOf = (d: Record<string, unknown>) => (typeof d.tool === "string" ? d.tool : null);
   const items = clients.flatMap((c) => {
@@ -62,12 +64,12 @@ export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem &
     return buildQueue({
       clientId: c.id, searchConsole: Boolean(c.gscSiteUrl), ctrCurve: curveFor(c, queries.filter((k) => k.clientId === c.id)),
       pages: ownPages, fresh, mainKeywords: rows.flatMap((r) => (r.keyword && r.approvedAt ? [{ url: r.url!, keyword: r.keyword }] : [])),
-      issues: issues.filter((i) => i.clientId === c.id).map((i) => ({ ...i, proposable: canPropose(i) })),
-      ideas: ideas.filter((i) => i.clientId === c.id && !broken.has(i.id)).map((i) => ({ id: i.id, type: i.type, title: i.title, brief: i.brief, page: pageOf(i.data), tool: toolOf(i.data) })),
+      issues: issues.filter((i) => i.clientId === c.id && !(i.kind === "http_error" && planned.get(c.id)!(i.url))).map((i) => ({ ...i, proposable: canPropose(i) })),
+      ideas: ideas.filter((i) => i.clientId === c.id && !broken.has(i.id) && !stale.has(i.id)).map((i) => ({ id: i.id, type: i.type, title: i.title, brief: i.brief, page: pageOf(i.data), tool: toolOf(i.data) })),
       busy, frozen: frozen.filter((f) => f.clientId === c.id), notIndexed: mine.filter((r) => r.state === "not_indexed" && !waiting.has(pageKeyOf(r.url))).length, articlesThisWeek: articles.get(c.id) ?? 0,
       // Rankings data first (live check or Search Console per keyword); the search-terms snapshot only fills a keyword with no ranking data yet.
       targets: (targetMap.get(c.id) ?? []).filter((t) => !advice.get(c.id)?.keyword(t.keyword)).map((t) => { if (t.checked) return t; const k = queries.find((x) => x.clientId === c.id && x.query.toLowerCase() === t.keyword); return k ? { ...t, position: k.position, impressions: k.impressions, checked: true } : t; }),
-    }).map((i) => { const own = advice.get(c.id)?.remind(i.target?.keyword ?? i.mainKeyword ?? i.title) ?? []; return { ...i, why: own.length ? `${i.why} Client rule: ${own.join(" ")}` : i.why, clientName: c.name }; });
+    }).map((i) => { const own = advice.get(c.id)?.remind(i.target?.keyword ?? i.mainKeyword ?? i.title) ?? []; return { ...i, ...(own.length ? { rules: own } : {}), clientName: c.name }; });
   }).sort(queueOrder);
   // "On the way": drafted, approved or queued, not yet live.
   return { items, onTheWay: changes.filter((x) => ["draft", "approved", "queued"].includes(x.status)).length + started.length, frozen };

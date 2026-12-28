@@ -2,7 +2,8 @@ import "server-only";
 import { and, asc, desc, eq, gte, ilike, inArray, lt, lte, ne, sql, type SQL } from "drizzle-orm";
 import { db, clients, gscFacts, gscFactDays, gscPageDays, gscAppearance, metricsDaily, rankKeywords, keywordVolumes, type Client } from "./db";
 import { gscQuery } from "./integrations/google";
-import { hiddenShare, pageThrough } from "./gsc-sync-math";
+import { foldSections, hiddenShare, pageThrough } from "./gsc-sync-math";
+import { onPage, wholePage } from "./gsc-page-sql";
 import { daysAgo } from "./dates";
 import { protectMerges } from "./seo-safe";
 import { clientBrandTerms, cannibalization, intentOf, productVocab } from "./seo-insights-math";
@@ -30,7 +31,7 @@ export async function loadGscDay(c: Client, date: string): Promise<{ queryRows: 
   const site = c.gscSiteUrl!;
   const range = { startDate: date, endDate: date };
   const all = (dimensions: string[]) => pageThrough((startRow, rowLimit) => gscQuery(site, { ...range, dimensions, rowLimit, startRow }), ROW_CAP);
-  const [qRows, pRows, totals] = await Promise.all([all(["query", "country", "device"]), all(["query", "page", "country", "device"]), all(["date", "page"])]);
+  const [qRows, pRows, totals] = await Promise.all([all(["query", "country", "device"]), all(["query", "page", "country", "device"]).then((r) => foldSections(r, 1)), all(["date", "page"]).then((r) => foldSections(r, 1))]);
   // Not final yet (Google returns nothing for days it is still counting): try again on a later run.
   if (!qRows.length && !pRows.length && date >= daysAgo(6)) return null;
 
@@ -42,7 +43,7 @@ export async function loadGscDay(c: Client, date: string): Promise<{ queryRows: 
       const code = t.keys[0];
       const pages = await gscQuery(site, { ...range, dimensions: ["page"], rowLimit: 25000, dimensionFilterGroups: [{ groupType: "and", filters: [{ dimension: "searchAppearance", operator: "equals", expression: code }] }] }).catch(() => null);
       appearance.push({ clientId: c.id, date, appearance: code, page: "", clicks: t.clicks, impressions: t.impressions, positionSum: t.position * t.impressions });
-      for (const p of pages ?? []) appearance.push({ clientId: c.id, date, appearance: code, page: p.keys[0], clicks: p.clicks, impressions: p.impressions, positionSum: p.position * p.impressions });
+      for (const p of foldSections(pages ?? [], 0)) appearance.push({ clientId: c.id, date, appearance: code, page: p.keys[0], clicks: p.clicks, impressions: p.impressions, positionSum: p.position * p.impressions });
     }
   } catch { appearanceOk = false; }
 
@@ -75,7 +76,7 @@ export async function fillPageTotals(c: Client, budgetMs: number) {
   for (const r of totalRanges(todo)) {
     if (Date.now() - started > budgetMs) break;
     const rows = await pageThrough((startRow, rowLimit) => gscQuery(c.gscSiteUrl!, { startDate: r.start, endDate: r.end, dimensions: ["date", "page"], rowLimit, startRow }), ROW_CAP * 10);
-    const days = new Set(r.days), keep = toPageDays(rows as ApiRow[]).filter((p) => days.has(p.date));
+    const days = new Set(r.days), keep = toPageDays(foldSections(rows, 1) as ApiRow[]).filter((p) => days.has(p.date));
     await db.transaction(async (tx) => {
       await tx.delete(gscPageDays).where(and(eq(gscPageDays.clientId, c.id), inArray(gscPageDays.date, r.days)));
       await insertChunks(gscPageDays, keep.map((p) => ({ clientId: c.id, ...p })), tx);
@@ -123,7 +124,7 @@ export async function backfillGsc(budgetMs = 90000) {
 // ─── Explorer ───────────────────────────────────────────
 
 const COL: Record<Group, SQL> = {
-  query: sql`${gscFacts.query}`, page: sql`${gscFacts.page}`, date: sql`${gscFacts.date}::text`, country: sql`${gscFacts.country}`, device: sql`${gscFacts.device}`,
+  query: sql`${gscFacts.query}`, page: wholePage(gscFacts.page), date: sql`${gscFacts.date}::text`, country: sql`${gscFacts.country}`, device: sql`${gscFacts.device}`,
 };
 const like = (s: string) => `%${s.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
 
@@ -137,7 +138,7 @@ function filters(clientId: string, o: ExploreOptions, start: string, end: string
   const w: SQL[] = [eq(gscFacts.clientId, clientId), gte(gscFacts.date, start), lte(gscFacts.date, end), pageLevel ? ne(gscFacts.page, "") : eq(gscFacts.page, "")];
   if (o.queries?.length) w.push(inArray(gscFacts.query, o.queries));
   if (o.queryContains) w.push(ilike(gscFacts.query, like(o.queryContains)));
-  if (o.page) w.push(eq(gscFacts.page, o.page));
+  if (o.page) w.push(onPage(gscFacts.page, o.page));
   if (o.pageContains) w.push(ilike(gscFacts.page, like(o.pageContains)));
   if (o.country) w.push(eq(gscFacts.country, o.country));
   if (o.device) w.push(eq(gscFacts.device, o.device));
@@ -173,15 +174,15 @@ async function pageTotals(clientId: string, o: ExploreOptions, start: string, en
   const byDate = o.groupBy.includes("date"), t = gscPageDays;
   const clicks = sql<number>`sum(${t.clicks})::int`, impressions = sql<number>`sum(${t.impressions})::int`, positionSum = sql<number>`sum(${t.positionSum})::float`;
   const w: SQL[] = [eq(t.clientId, clientId), gte(t.date, start), lte(t.date, end)];
-  if (o.page) w.push(eq(t.page, o.page));
+  if (o.page) w.push(onPage(t.page, o.page));
   if (o.pageContains) w.push(ilike(t.page, like(o.pageContains)));
   if (o.appearance) w.push(sql`${t.page} in (select distinct ${gscAppearance.page} from ${gscAppearance} where ${gscAppearance.clientId} = ${clientId} and ${gscAppearance.date} between ${start} and ${end} and ${gscAppearance.appearance} = ${o.appearance} and ${gscAppearance.page} <> '')`);
   const key = o.sort === "volume" ? "clicks" : o.sort ?? "clicks", up = (o.order ?? (key === "position" ? "asc" : "desc")) === "asc";
   const sort = { clicks, impressions, ctr: sql`sum(${t.clicks})::float / nullif(sum(${t.impressions}), 0)`, position: sql`sum(${t.positionSum}) / nullif(sum(${t.impressions}), 0)` }[key];
-  const cols: Record<string, SQL> = { page: sql`${t.page}`, ...(byDate ? { date: sql`${t.date}::text` } : {}) };
+  const cols: Record<string, SQL> = { page: wholePage(t.page), ...(byDate ? { date: sql`${t.date}::text` } : {}) };
   const rows = await db.select({ ...cols, clicks, impressions, positionSum, total: sql<number>`count(*) over()::int`, allClicks: sql<number>`(sum(sum(${t.clicks})) over())::int`, allImpressions: sql<number>`(sum(sum(${t.impressions})) over())::int` }).from(t).where(and(...w))
-    .groupBy(t.page, ...(byDate ? [t.date] : [])).having(sql`sum(${t.impressions}) >= ${o.minImpressions ?? 1}`)
-    .orderBy((up ? asc : desc)(sort), desc(impressions), asc(t.page), ...(byDate ? [asc(t.date)] : [])).limit(limit).offset(offset);
+    .groupBy(cols.page, ...(byDate ? [t.date] : [])).having(sql`sum(${t.impressions}) >= ${o.minImpressions ?? 1}`)
+    .orderBy((up ? asc : desc)(sort), desc(impressions), asc(cols.page), ...(byDate ? [asc(t.date)] : [])).limit(limit).offset(offset);
   return { pageLevel: true, total: rows[0]?.total ?? 0, sums: { clicks: rows[0]?.allClicks ?? 0, impressions: rows[0]?.allImpressions ?? 0 }, rows: rows.map((r) => { const { total, allClicks, allImpressions, ...rest } = r; void [total, allClicks, allImpressions]; return finish(rest as Parameters<typeof finish>[0]); }) };
 }
 /** Stored days in the range that don't have Google's page totals yet. */
@@ -195,9 +196,9 @@ export async function hiddenFrom(clientId: string, start: string, end: string, p
   // Only days whose searches are stored, so a day still loading is never counted as hidden.
   const stored = db.select({ d: gscFactDays.date }).from(gscFactDays).where(and(eq(gscFactDays.clientId, clientId), gte(gscFactDays.date, start), lte(gscFactDays.date, end)));
   const [[seen], [all]] = await Promise.all([
-    db.select(sums).from(gscFacts).where(and(eq(gscFacts.clientId, clientId), eq(gscFacts.page, page ?? ""), gte(gscFacts.date, start), lte(gscFacts.date, end))),
+    db.select(sums).from(gscFacts).where(and(eq(gscFacts.clientId, clientId), page ? onPage(gscFacts.page, page) : eq(gscFacts.page, ""), gte(gscFacts.date, start), lte(gscFacts.date, end))),
     page
-      ? db.select({ clicks: sql<number>`coalesce(sum(${gscPageDays.clicks}), 0)::int`, impressions: sql<number>`coalesce(sum(${gscPageDays.impressions}), 0)::int` }).from(gscPageDays).where(and(eq(gscPageDays.clientId, clientId), eq(gscPageDays.page, page), inArray(gscPageDays.date, stored)))
+      ? db.select({ clicks: sql<number>`coalesce(sum(${gscPageDays.clicks}), 0)::int`, impressions: sql<number>`coalesce(sum(${gscPageDays.impressions}), 0)::int` }).from(gscPageDays).where(and(eq(gscPageDays.clientId, clientId), onPage(gscPageDays.page, page), inArray(gscPageDays.date, stored)))
       : db.select({ clicks: sql<number>`coalesce(sum(${metricsDaily.clicks}), 0)::int`, impressions: sql<number>`coalesce(sum(${metricsDaily.impressions}), 0)::int` }).from(metricsDaily).where(and(eq(metricsDaily.clientId, clientId), eq(metricsDaily.source, "gsc"), inArray(metricsDaily.date, stored))),
   ]);
   if (!all?.impressions || (page && (await daysWithoutTotals(clientId, start, end)))) return null;

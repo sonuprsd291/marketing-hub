@@ -1,4 +1,5 @@
 import "server-only";
+import { wholePage } from "./gsc-page-sql";
 /** The one place ranking positions are read from: the client's main market, the site's best page for each search. */
 import { and, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
 import { db, clients, gscFacts, gscFactDays, rankHistory, type Client } from "./db";
@@ -50,8 +51,8 @@ export async function rankPoints(clientId: string, kws: { id: string; keyword: s
     db.select({ query: gscFacts.query, date: sql<string>`${gscFacts.date}::text`, device: gscFacts.device, clicks: sum(gscFacts.clicks), impressions: sum(gscFacts.impressions), ps: sql<number>`sum(${gscFacts.positionSum})::float` })
       .from(gscFacts).where(and(where, eq(gscFacts.page, ""))).groupBy(gscFacts.query, gscFacts.date, gscFacts.device),
     // The page shown most on each day.
-    db.selectDistinctOn([gscFacts.query, gscFacts.date], { query: gscFacts.query, date: sql<string>`${gscFacts.date}::text`, page: gscFacts.page })
-      .from(gscFacts).where(and(where, ne(gscFacts.page, ""))).groupBy(gscFacts.query, gscFacts.date, gscFacts.page).orderBy(gscFacts.query, gscFacts.date, sql`sum(${gscFacts.impressions}) desc`),
+    db.selectDistinctOn([gscFacts.query, gscFacts.date], { query: gscFacts.query, date: sql<string>`${gscFacts.date}::text`, page: wholePage(gscFacts.page) })
+      .from(gscFacts).where(and(where, ne(gscFacts.page, ""))).groupBy(gscFacts.query, gscFacts.date, wholePage(gscFacts.page)).orderBy(gscFacts.query, gscFacts.date, sql`sum(${gscFacts.impressions}) desc`),
   ]);
   const ids = new Map(kws.map((k) => [k.keyword, k.id])), page = new Map(pages.map((p) => [`${p.query}|${p.date}`, p.page]));
   const day = new Map<string, { query: string; date: string; clicks: number; impressions: number; ps: number; dev: Record<string, number> }>();

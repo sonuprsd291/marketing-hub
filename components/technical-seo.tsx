@@ -3,10 +3,13 @@ import { and, desc, eq, ne } from "drizzle-orm";
 import { ChooseClient } from "@/components/choose-client";
 import Link from "@/components/client-link";
 import { db, seoIssues, type SeoIssue } from "@/lib/db";
-import { findClient, selectedClientId, type SP } from "@/lib/queries";
+import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
 import { getConnections } from "@/lib/site-connections";
 import { getBingKey } from "@/lib/service-config";
 import { kindAdvice, KIND_LABEL } from "@/lib/tech-rules";
+import { batchWait, FIX_BATCH, nextBatch } from "@/lib/fix-batch-rules";
+import { plannedRemovals } from "@/lib/planned-removals";
+import { PLANNED_ADVICE, plannedCheck, plannedLabel } from "@/lib/planned-removals-rules";
 import { scanLog } from "@/lib/scan-log";
 import { scanAgo, scanDays, SCAN_DAYS } from "@/lib/scan-rules";
 import { platformOf } from "@/lib/website-type";
@@ -14,7 +17,7 @@ import { PageHeader, Card, Badge, Empty, Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { articleToHtml } from "@/lib/article-html";
 import { CopyText } from "@/components/channel-tools";
-import { scanTechnical, planIssue, draftIssueContent, markIssue, resubmitBing, submitFixedToBing, submitSitemaps, queueAllFixes } from "@/app/(app)/seo/technical-actions/actions";
+import { scanTechnical, planIssue, draftIssueContent, markIssue, resubmitBing, submitFixedToBing, submitSitemaps, queueFixBatch, planRemovals, unplanRemoval } from "@/app/(app)/seo/technical-actions/actions";
 import { fixQueue } from "@/lib/tech-fix-queue";
 import { sendIssueToApprovals, sendGroupToApprovals } from "@/app/(app)/onpage/actions";
 import { PROPOSABLE, NOT_AUTO, canPropose } from "@/lib/onpage/proposals";
@@ -44,12 +47,14 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
   const groups = [...by].sort((a, b) => Math.min(...a[1].map((i) => "high medium low".indexOf(i.severity))) - Math.min(...b[1].map((i) => "high medium low".indexOf(i.severity))) || b[1].length - a[1].length);
   const hid = <input type="hidden" name="clientId" value={client.id} />;
   const queued = new Set(await fixQueue(client.id));
-  const fixable = issues.filter((i) => i.status === "open" && canPropose(i) && !NOT_AUTO.includes(i.kind)).length;
+  // Automatic fixes go in small batches of one type; the next one starts when the last is decided.
+  const next = nextBatch(issues.filter((i) => i.status === "open" && canPropose(i) && !NOT_AUTO.includes(i.kind)));
+  const removals = await plannedRemovals(client.id), planned = plannedCheck(removals);
   const now = new Date(nowMs()), scanned = Boolean(log.site || log.gsc || log.bing), scanAge = log.site ? scanDays(log.site.at, now) : null;
   const platform = platformOf(client.websiteType, { wordpress, shopify });
   const changes = await db.select({ status: seoChanges.status }).from(seoChanges).where(and(eq(seoChanges.clientId, client.id), eq(seoChanges.source, "technical")));
   const toSend = open.filter((i) => i.status === "open" && canPropose(i)).length;
-  const waiting = changes.filter((c) => c.status === "draft" || c.status === "failed").length, verifiedN = changes.filter((c) => c.status === "verified").length;
+  const waiting = changes.filter((c) => c.status === "draft" || c.status === "failed").length, wait = batchWait({ queued: queued.size, undecided: changes.filter((c) => c.status === "draft").length }), verifiedN = changes.filter((c) => c.status === "verified").length;
   const steps = withCurrent([
     { title: "Scan", text: "Website, Google and Bing", href: "#scan" },
     { title: "Review issues", text: "Grouped by type, worst first", href: "#issues", count: open.length },
@@ -60,8 +65,9 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
   return (
     <>
       <PageHeader title={SEO_PAGE.technical} description={`${client.name} · Website crawl, Google Search Console and Bing Webmaster in one place. Scans are read-only. Fixes happen only when you press a button, or from Approvals.`}
-        actions={<div className="flex flex-wrap gap-2"><Link href={`/seo/missing-images?client=${client.id}`} className="btn">Missing images</Link><form action={scanTechnical}>{hid}<input type="hidden" name="scope" value="all" /><SubmitButton className="btn" pendingText="Scanning… this can take a few minutes">Scan everything</SubmitButton></form>{fixable > 0 && <form action={queueAllFixes}>{hid}<SubmitButton className="btn btn-primary" pendingText="Queuing…">Fix all {fixable} issues automatically</SubmitButton></form>}</div>} />
+        actions={<div className="flex flex-wrap gap-2"><Link href={`/seo/missing-images?client=${client.id}`} className="btn">Missing images</Link><form action={scanTechnical}>{hid}<input type="hidden" name="scope" value="all" /><SubmitButton className="btn" pendingText="Scanning… this can take a few minutes">Scan everything</SubmitButton></form>{next.length > 0 && <form action={queueFixBatch}>{hid}<input type="hidden" name="kind" value={next[0].kind} /><SubmitButton className="btn btn-primary" pendingText="Starting…" blockedReason={wait ?? undefined}>Fix the next {next.length}: {KIND_LABEL[next[0].kind] ?? next[0].title}</SubmitButton></form>}</div>} />
       <Flash sp={sp} />
+      {next.length > 0 && wait && <p className="mb-3 text-sm text-slate-600">{wait}</p>}
       {scanAge !== null && scanAge > SCAN_DAYS && <div role="note" className="setup-notice"><span><strong>This scan is {scanAge} days old.</strong> Issues you fixed since then still show as open.</span><form action={scanTechnical}>{hid}<input type="hidden" name="scope" value="all" /><SubmitButton className="btn btn-sm" pendingText="Scanning…">Scan now</SubmitButton></form></div>}
       {!log.site && <div role="note" className="setup-notice"><span><strong>{client.website ? "This website has not been scanned." : "No website address is set, so there is nothing to scan."}</strong> {log.failed ? `The last try failed: ${log.failed}` : client.website ? "Problems are unknown until the first scan has run. The Hub also scans every active client once a week." : ""}</span>{!client.website && <Link href={`/clients/${client.id}/edit`} className="btn btn-sm">Open client</Link>}</div>}
       <Steps steps={steps} />
@@ -79,6 +85,14 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
         </div>
         <p className="mt-2 text-xs text-gray-500">Google sitemap submission needs Google reconnected once after this update (Settings &gt; Connections), because it needs permission to write to Search Console. Website fixes: “Send to approvals” has the AI write the fix (title, description, H1, image alt text, canonical or a redirect) and saves it in Approvals. Nothing changes on the website until you approve it there; it then goes live {platform === "wordpress" ? "through the DBS WordPress plugin" : platform === "shopify" ? "through Shopify" : platform === "other" ? "through a GitHub pull request" : "through the connected website"}, or is listed as a manual task.</p>
       </Card>
+      <details id="removed" className="mt-6 rounded-xl border border-gray-200 bg-white p-4" open={one(sp.removed) === "1"}>
+        <summary className="cursor-pointer text-sm font-medium">Pages removed on purpose{removals.length ? ` (${removals.length})` : ""}</summary>
+        <p className="mt-2 text-xs text-gray-600">Cleaning up old posts or pages? List them here, before or after you take them down. The Hub then raises no hack alert for them and never tells you to restore them.</p>
+        <form action={planRemovals} className="mt-3 space-y-2">{hid}<textarea name="pages" rows={4} required className="input w-full" aria-label="Page addresses" placeholder={"One address per line\n/blog/old-post/"} /><SubmitButton className="btn btn-sm" pendingText="Saving…">Mark as removed on purpose</SubmitButton></form>
+        {removals.length > 0 && <><ul className="mt-3 divide-y divide-gray-100 text-xs">{removals.slice(-50).reverse().map((p) => <li key={p.page} className="flex flex-wrap items-center justify-between gap-2 py-1.5"><span className="min-w-0 break-all">{plannedLabel(p.page)} <span className="text-gray-500">· {p.by}</span></span><form action={unplanRemoval}>{hid}<input type="hidden" name="page" value={p.page} /><SubmitButton className="btn btn-sm" pendingText="…">Take off the list</SubmitButton></form></li>)}</ul>
+          {removals.length > 50 && <p className="mt-2 text-xs text-gray-500">The last 50 of {removals.length}.</p>}
+          <form action={unplanRemoval} className="mt-2">{hid}<input type="hidden" name="page" value="all" /><SubmitButton className="btn btn-sm" confirm={`Take all ${removals.length} pages off the list? Missing ones raise alerts again.`}>Clear the list</SubmitButton></form></>}
+      </details>
       <div id="issues" className="mt-6 space-y-3">
         {!groups.length ? <Card><Empty title={scanned ? "No open issues" : "Not scanned"}>{!scanned ? "Press Scan everything to check the website, Google and Bing." : log.site ? issues.length ? "Everything found earlier is fixed." : "The last scan found nothing to fix." : "Google and Bing report nothing. The website itself has not been scanned yet."}</Empty></Card> : groups.map(([key, rows]) => {
           const [source, kind] = key.split(":"), top = rows[0];
@@ -87,14 +101,14 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
               <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm"><Badge tone={tone[top.severity as keyof typeof tone] ?? "gray"}>{top.severity}</Badge><Badge tone="blue">{SOURCE[source as keyof typeof SOURCE]}</Badge><span className="font-medium text-gray-900">{KIND_LABEL[kind] ?? top.title}</span><span className="text-gray-500">· {rows.length} page{rows.length === 1 ? "" : "s"}</span></summary>
               {kindAdvice(kind, platform) && <p className="mt-2 text-xs text-gray-600">{kindAdvice(kind, platform)}</p>}
               {kind === "broken_images" && wordpress && <Link href={`/seo/missing-images?client=${client.id}`} className="btn btn-sm btn-primary mt-2 inline-flex">Replace missing images</Link>}
-              {PROPOSABLE.includes(kind) && rows.some((r) => r.status === "open" && canPropose(r)) && <div className="mt-2 flex flex-wrap items-center gap-2"><form action={sendGroupToApprovals} className="">{hid}<input type="hidden" name="source" value={source} /><input type="hidden" name="kind" value={kind} /><input type="hidden" name="back" value={`/seo/technical?client=${client.id}`} /><SubmitButton className="btn btn-sm" pendingText="Writing fixes… (up to a few minutes)">Send {Math.min(10, rows.filter((r) => r.status === "open" && canPropose(r)).length)} to approvals</SubmitButton></form>{!NOT_AUTO.includes(kind) && <form action={queueAllFixes}>{hid}<input type="hidden" name="source" value={source} /><input type="hidden" name="kind" value={kind} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Queuing…">Fix all {rows.filter((r) => r.status === "open" && canPropose(r)).length} automatically</SubmitButton></form>}{rows.some((r) => queued.has(r.id)) && <span className="text-xs text-amber-700">{rows.filter((r) => queued.has(r.id)).length} queued · prepared every 15 min</span>}</div>}
+              {PROPOSABLE.includes(kind) && rows.some((r) => r.status === "open" && canPropose(r)) && <div className="mt-2 flex flex-wrap items-center gap-2"><form action={sendGroupToApprovals} className="">{hid}<input type="hidden" name="source" value={source} /><input type="hidden" name="kind" value={kind} /><input type="hidden" name="back" value={`/seo/technical?client=${client.id}`} /><SubmitButton className="btn btn-sm" pendingText="Writing fixes… (up to a few minutes)">Send {Math.min(10, rows.filter((r) => r.status === "open" && canPropose(r)).length)} to approvals</SubmitButton></form>{!NOT_AUTO.includes(kind) && <form action={queueFixBatch}>{hid}<input type="hidden" name="source" value={source} /><input type="hidden" name="kind" value={kind} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Starting…" blockedReason={wait ?? undefined}>Fix the next {Math.min(FIX_BATCH, rows.filter((r) => r.status === "open" && canPropose(r)).length)} automatically</SubmitButton></form>}{rows.some((r) => queued.has(r.id)) && <span className="text-xs text-amber-700">{rows.filter((r) => queued.has(r.id)).length} queued · prepared every 15 min</span>}</div>}
               <ul className="mt-3 divide-y divide-gray-100">
                 {rows.slice(0, 40).map((i) => {
                   const fix = i.fix as { steps?: string[]; title?: string; description?: string; redirectTo?: string; applied?: { at: string }; draft?: PageDraft; rejectedAt?: string };
                   return (
                     <li key={i.id} className="py-3 text-sm">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0"><span className="break-all font-medium">{i.url ? path(i.url) : "Whole site"}</span> {i.status === "open" && fix.rejectedAt && <Badge tone="gray">last fix rejected</Badge>} {i.status === "awaiting_approval" && <Badge tone="amber">{(i.fix as { proposed?: unknown }).proposed ? "in Approvals" : "applied · rescan to verify"}</Badge>}<p className="text-xs text-gray-500">{i.title}</p>{kind === "broken_images" && <ul className="mt-1 space-y-0.5 text-xs text-red-700">{((i.detail as { images?: string[] })?.images ?? []).slice(0, 6).map((u) => <li key={u} className="break-all">{u.replace(/^https?:\/\/[^/]+/, "")}</li>)}</ul>}{kind === "mixed_content" && <ul className="mt-1 space-y-0.5 text-xs text-amber-800">{((i.detail as { files?: string[] })?.files ?? []).slice(0, 6).map((u) => <li key={u} className="break-all">{u}</li>)}</ul>}</div>
+                        <div className="min-w-0"><span className="break-all font-medium">{i.url ? path(i.url) : "Whole site"}</span> {i.status === "open" && fix.rejectedAt && <Badge tone="gray">last fix rejected</Badge>} {i.status === "awaiting_approval" && <Badge tone="amber">{(i.fix as { proposed?: unknown }).proposed ? "in Approvals" : "applied · rescan to verify"}</Badge>}<p className="text-xs text-gray-500">{i.title}</p>{["http_error", "redirect_to_home"].includes(kind) && planned(i.url) && <p className="text-xs text-gray-700">{PLANNED_ADVICE}</p>}{kind === "broken_images" && <ul className="mt-1 space-y-0.5 text-xs text-red-700">{((i.detail as { images?: string[] })?.images ?? []).slice(0, 6).map((u) => <li key={u} className="break-all">{u.replace(/^https?:\/\/[^/]+/, "")}</li>)}</ul>}{kind === "mixed_content" && <ul className="mt-1 space-y-0.5 text-xs text-amber-800">{((i.detail as { files?: string[] })?.files ?? []).slice(0, 6).map((u) => <li key={u} className="break-all">{u}</li>)}</ul>}</div>
                         <div className="flex flex-wrap items-center gap-1.5">
                           {canPropose(i) && i.status === "open" && <form action={sendIssueToApprovals}><input type="hidden" name="id" value={i.id} /><input type="hidden" name="back" value={`/seo/technical?client=${client.id}`} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Writing fix…">Send to approvals</SubmitButton></form>}
                           {/* A fix plan only where the automation cannot do the fix itself. */}

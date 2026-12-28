@@ -17,8 +17,8 @@ export type PhaseLine = { key: string; title: string; label: string; tone: "gree
 /** One line per phase: its state, and the first thing still open. */
 export function phaseLines(phases: PhaseState[]): PhaseLine[] {
   return phases.map((p) => {
-    const open = p.steps.flatMap((s) => s.items).find((i) => !i.done), title = p.phase.title;
-    const text = p.status === "done" ? "Everything is done." : open ? `Still open: ${open.label}` : p.phase.what;
+    const items = p.steps.flatMap((s) => s.items), open = items.find((i) => !i.done), few = items.find((i) => i.done && i.left), title = p.phase.title;
+    const text = p.status === "done" ? (few ? `Done. ${few.left!.n} left to tidy up: ${few.label}` : "Everything is done.") : open ? `Still open: ${open.label}` : p.phase.what;
     if (p.unchecked) return { key: p.phase.key, title, label: "Not checked", tone: "gray", percent: null, text };
     return { key: p.phase.key, title, label: p.status === "done" ? "Done" : p.done ? `${p.done} of ${p.total}` : "Not started", tone: p.status === "done" ? "green" : p.done ? "amber" : "gray", percent: p.total ? Math.round((p.done / p.total) * 100) : 0, text };
   });

@@ -1,5 +1,5 @@
 /**
- * Saved ideas: one card per piece of work, best first, and old unopened ones put away.
+ * Saved ideas: one card per piece of work, best first, and old ones put away.
  * Pure (no server imports) so scripts/test-idea-queue.mjs can import it. Data loading is in lib/idea-queue.ts.
  */
 import { benchmarkCtr } from "./ctr-benchmark";
@@ -9,7 +9,7 @@ import { variantKey } from "./seo-sop-keywords";
 
 /** How many ideas a client's list shows before "Show all". */
 export const TOP_IDEAS = 5;
-/** An idea nobody opened for this many days is archived. It can be restored. */
+/** An idea older than this is archived. It can be restored, and then its days start again. */
 export const ARCHIVE_DAYS = 30;
 /** Below this many impressions the numbers say nothing. */
 const MIN_IMPRESSIONS = 10;
@@ -90,27 +90,42 @@ export function topPerClient<T extends { clientId: string }>(ranked: T[], max = 
   return ranked.filter((i) => { const k = (seen.get(i.clientId) ?? 0) + 1; seen.set(i.clientId, k); return k <= max; });
 }
 
-export type Tidy = { merge: { id: string; into: string }[]; archive: string[] };
+export type PageState = "forwards" | "gone";
+export type StaleWhy = "old" | PageState;
+export const STALE_TEXT: Record<StaleWhy, string> = { old: `Older than ${ARCHIVE_DAYS} days`, forwards: "Its page now forwards to another page", gone: "Its page no longer exists" };
+/**
+ * Why an undecided idea is no longer worth showing: more than 30 days old, or its page is gone or forwards elsewhere.
+ * An idea a person put back counts from that day and is shown whatever its page does. A written page is work, so it only ages while nobody opens it.
+ */
+export function staleReason(i: Pick<SavedIdea, "type" | "data" | "createdAt"> & { lastOpenedAt?: Date }, now: Date, pageState: (page: string) => PageState | null | undefined = () => null): StaleWhy | null {
+  const cut = now.getTime() - ARCHIVE_DAYS * 86400000, back = typeof i.data.restoredAt === "string" ? Date.parse(i.data.restoredAt) : NaN;
+  if (back > cut) return null;
+  const page = pageOf(i), state = page ? pageState(page) : null;
+  if (state) return state;
+  return Math.max(i.createdAt.getTime(), i.type === "local_page" ? i.lastOpenedAt?.getTime() ?? 0 : 0) <= cut ? "old" : null;
+}
+
+export type Tidy = { merge: { id: string; into: string }[]; archive: { id: string; why: StaleWhy }[] };
 /**
  * What the daily tidy does with one client's open ideas (new + approved).
- * Duplicates join the idea already being worked on, else the one with the best numbers; one that breaks the client's rules
- * never hides a clean one. What a person restored is left alone. Then new ideas nobody opened for 30 days are archived.
+ * New ideas that are too old, or whose page is gone, are archived first, so they never take a fresh one with them.
+ * Then duplicates join the idea already being worked on, else the one with the best numbers; one that breaks the client's rules
+ * never hides a clean one. What a person restored is left alone.
  */
-export function tidyPlan(ideas: SavedIdea[], facts: ImpactFacts, now: Date, broken: ReadonlySet<string> = new Set()): Tidy {
-  const list = rankIdeas(ideas.filter(isIdea), facts), order = (i: SavedIdea) => (i.status === "approved" ? 0 : broken.has(i.id) ? 2 : 1);
-  const owner = new Map<string, string>(), opened = new Map<string, number>(), merge: Tidy["merge"] = [];
+export function tidyPlan(ideas: SavedIdea[], facts: ImpactFacts, now: Date, broken: ReadonlySet<string> = new Set(), pageState?: (page: string) => PageState | null | undefined): Tidy {
+  const own = ideas.filter(isIdea), archive = own.flatMap((i) => { const why = i.status === "new" ? staleReason(i, now, pageState) : null; return why ? [{ id: i.id, why }] : []; }), gone = new Set(archive.map((x) => x.id));
+  const list = rankIdeas(own.filter((i) => !gone.has(i.id)), facts), order = (i: SavedIdea) => (i.status === "approved" ? 0 : broken.has(i.id) ? 2 : 1);
+  const owner = new Map<string, string>(), merge: Tidy["merge"] = [];
   for (const i of list.sort((a, b) => order(a) - order(b))) {
     const keys = workKeys(i), into = i.status === "new" && i.data.keepSeparate !== true ? keys.map((k) => owner.get(k)).find(Boolean) : undefined;
-    if (into) { merge.push({ id: i.id, into }); opened.set(into, Math.max(opened.get(into)!, i.lastOpenedAt.getTime())); continue; }
-    opened.set(i.id, i.lastOpenedAt.getTime());
+    if (into) { merge.push({ id: i.id, into }); continue; }
     for (const k of keys) if (!owner.has(k)) owner.set(k, i.id);
   }
-  const cut = now.getTime() - ARCHIVE_DAYS * 86400000, gone = new Set(merge.map((m) => m.id));
-  return { merge, archive: list.filter((i) => i.status === "new" && !gone.has(i.id) && opened.get(i.id)! <= cut).map((i) => i.id) };
+  return { merge, archive };
 }
 
 /** The saved fields when a person puts an idea back: the 30 days start again, and a merged one stays on its own. */
-export function restoredData(data: Record<string, unknown>, status: string): Record<string, unknown> {
-  const rest = { ...data }; delete rest.putAwayAt; delete rest.mergedInto; delete rest.mergedTitle;
+export function restoredData(data: Record<string, unknown>, status: string, now = new Date()): Record<string, unknown> {
+  const rest: Record<string, unknown> = { ...data, restoredAt: now.toISOString() }; delete rest.putAwayAt; delete rest.putAwayWhy; delete rest.mergedInto; delete rest.mergedTitle;
   return status === "merged" ? { ...rest, keepSeparate: true } : rest;
 }

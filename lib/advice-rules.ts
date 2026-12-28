@@ -29,16 +29,18 @@ export type Advice = {
   keyword(k: string): AdviceHit | null;
   pageFor(k: string): string | null;
   check(s: Suggestion): AdviceHit[];
-  /** The client's own rules that concern this search or title, in the client's words. */
+  /** The client's own rules that concern this search or title, each as "Avoid: …" or "Always: …". */
   remind(s: string): string[];
 };
 
+const TOP = "no\\.? ?1|number one|#1", TRADE = "brand|company|maker|manufacturer|supplier|seller|provider|agency|store|shop|clinic|exporter|dealer|distributor|platform";
 /** Proof a business has to have before anyone writes about it. */
 const PROOF: { what: string; re: RegExp; has: RegExp }[] = [
   { what: "testimonials", re: /\b(testimonials?|customer (?:reviews?|quotes?|stories)|client (?:reviews?|quotes?|stories)|reviews? from (?:customers|clients))\b/i, has: /\b(testimonials?|reviews?|rated|ratings?|customer stories)\b/i },
   { what: "case studies", re: /\b(case stud(?:y|ies)|success stor(?:y|ies))\b/i, has: /\b(case stud(?:y|ies)|success stor(?:y|ies)|project examples?)\b/i },
   { what: "awards", re: /\b(award[- ]winning|awards?|awarded)\b/i, has: /\baward/i },
   { what: "statistics", re: /\b(statistics|stats|\d+(?:\.\d+)?\s?% of (?:our |all )?(?:customers|clients|buyers|users|people|businesses)|(?:over|more than)?\s?\d[\d,]*\+? (?:happy|satisfied) (?:customers|clients|users))/i, has: /\d/ },
+  { what: "a “leading” or “No. 1” claim", re: new RegExp(`['’]s (?:leading|most trusted|${TOP})(?!\\w)|(?<![\\w#])(?:leading|largest|biggest|most trusted|${TOP}) (?:[\\w&-]+ ){0,3}(?:${TRADE})\\b`, "i"), has: new RegExp(`\\b(?:leading|largest|biggest|most trusted|market leader)\\b|(?<![\\w#])(?:${TOP})(?!\\w)`, "i") },
 ];
 const SCRIPTS: { name: string; re: RegExp; languages: RegExp }[] = [
   { name: "Devanagari script", re: /[\u0900-\u097f]/, languages: /hindi|marathi|nepali|sanskrit|konkani|bhojpuri|devanagari/i },
@@ -79,9 +81,22 @@ function sayRules(p: BusinessProfile): SayRule[] {
   return out;
 }
 /** "We are not an authorised centre" obeys the rule it mentions. */
-const DENIES = /\b(?:not|never|no|isn'?t|aren'?t|don'?t|doesn'?t|without|avoid|unlike|instead of|rather than)\b/i;
-const sentences = (s: string) => s.replace(/<[^>]+>/g, " ").split(/(?<=[.!?])\s+|\n+|\s[|–—]\s/).map((x) => x.trim()).filter(Boolean).slice(0, 2000);
+const DENIES = /\b(?:not|never|no(?!\.? ?\d)|isn'?t|aren'?t|don'?t|doesn'?t|without|avoid|unlike|instead of|rather than)\b/i;
+const sentences = (s: string) => s.replace(/<[^>]+>/g, " ").split(/(?<=[.!?])(?<!\b[Nn]o\.(?=\s+\d))\s+|\n+|\s[|–—]\s/).map((x) => x.trim()).filter(Boolean).slice(0, 2000);
 const cut = (s: string, n = 90) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s.replace(/[.\s]+$/, ""));
+/** Words every rule is written with. They don't say what a rule is about. */
+const RULE_WORDS = new Set(topicWords("say saying said call calling called claim claims claiming use using used word words mention mentioning write writing written describe describing offer offering promise promising show showing state stating include including add adding name naming product products service services brand client customer customers company business website site page pages content text title anything only always never avoid must should").map(oneSpelling));
+const ING = (w: string) => (w === "be" ? "being" : /[^aeiou]e$/.test(w) ? `${w.slice(0, -1)}ing` : /^[^aeiou]*[aeiou][^aeiouwxy]$/.test(w) ? `${w}${w.at(-1)}ing` : `${w}ing`);
+const lower = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
+/** A rule in one form: "Avoid: …" for what must not be done, "Always: …" for what must. `avoid` = it comes from the "never say or do" list. */
+export function ruleText(line: string, avoid: boolean): string {
+  const s = line.trim().replace(/[.\s]+$/, ""), doing = /^(?:please )?(?:do not|don['’]t|never|must not|should not)(?: ever)? ([a-z]+)\b(.*)$/i.exec(s), none = /^(?:avoid|no)[: ]+(.+)$/i.exec(s), always = /^always[: ]+(.+)$/i.exec(s);
+  if (doing) return `Avoid: ${/ing$/i.test(doing[1]) && doing[1].length > 5 ? doing[1].toLowerCase() : ING(doing[1].toLowerCase())}${doing[2]}`;
+  if (none) return `Avoid: ${lower(none[1])}`;
+  if (always) return `Always: ${lower(always[1])}`;
+  if (!avoid || /\bonly (?:once|after|when|if)\b/i.test(s) || /^(?:must|only)\b/i.test(s)) return `Always: ${/^(?:use|say|write|mention|show|add|state|include|call|keep|only|must)\b/i.test(s) ? lower(s) : s}`;
+  return `Avoid: ${/^[A-Za-z]+ing\b/.test(s) ? lower(s) : s}`;
+}
 const ruleLines = (s: string | undefined) => (s ?? "").split(/[\n;]+|(?<=[.!?])\s+/).map((x) => x.trim()).filter((x) => x.length > 3);
 
 export function adviceFor(c: AdviceClient): Advice {
@@ -91,7 +106,11 @@ export function adviceFor(c: AdviceClient): Advice {
   const proofText = [p.keyFacts, p.compliance, p.differentiators, p.pricing, p.offerings].filter(Boolean).join("\n");
   const noProof = PROOF.filter((x) => !x.has.test(proofText)), scripts = p.languages?.trim() ? SCRIPTS.filter((s) => !s.languages.test(p.languages!)) : [];
   const sayings = sayRules(p), spelt = (s: string) => topicWords(s).map(oneSpelling);
-  const reminders = [...ruleLines(p.avoid), ...ruleLines(p.compliance)].map((line) => ({ line, words: new Set(spelt(line)) }));
+  // What the client sells is in every search and title, so sharing one of those words doesn't make a rule about it.
+  const offer = new Set(spelt([c.name, p.offerings, p.keywords, ...c.services].filter(Boolean).join(" ")));
+  const rules = [...ruleLines(p.avoid).map((line) => ({ line, avoid: true })), ...ruleLines(p.compliance).map((line) => ({ line, avoid: false }))].map((r) => ({ ...r, words: [...new Set(spelt(r.line))].filter((w) => !RULE_WORDS.has(w)) }));
+  const often = (w: string) => rules.filter((r) => r.words.includes(w)).length > 2;
+  const reminders = rules.map((r) => ({ text: ruleText(r.line, r.avoid), own: r.words.filter((w) => !offer.has(w) && !often(w)), phrases: [...r.line.matchAll(QUOTED)].map((m) => spelt(m[1])).filter((x) => x.length) }));
 
   const keyword = (k: string): AdviceHit | null => {
     const d = decided.get(normKw(k));
@@ -132,7 +151,8 @@ export function adviceFor(c: AdviceClient): Advice {
     },
     remind(s) {
       const words = new Set([...spelt(s), ...wordKeys(s).map(oneSpelling)].filter((w) => w.length > 2));
-      return reminders.filter((r) => [...r.words].some((w) => words.has(w))).map((r) => r.line).slice(0, 2);
+      // A rule about a quoted phrase concerns only text with that phrase; any other rule needs a word of its own in common.
+      return [...new Set(reminders.filter((r) => (r.phrases.length ? r.phrases.some((x) => x.every((w) => words.has(w))) : r.own.some((w) => words.has(w)))).map((r) => r.text))].slice(0, 2);
     },
   };
 }
@@ -142,6 +162,9 @@ export function newHits(a: Advice, after: Suggestion, before: Suggestion): Advic
   const old = new Set(a.check({ title: before.title, text: before.text }).map((h) => `${h.kind}|${h.what}`));
   return a.check(after).filter((h) => !old.has(`${h.kind}|${h.what}`));
 }
+
+/** What one title and description break. Every option is judged on its own, so a clean one can still be used. */
+export const snippetHits = (a: Advice, v: { title: string; description: string; keyword?: string; page?: string }) => a.check({ title: `${v.title}\n${v.description}`, keywords: v.keyword ? [v.keyword] : [], page: v.page || null });
 
 /** Website fields with words a visitor or Google reads. */
 export const WORDED = new Set(["title", "meta", "h1", "og_title", "og_description", "alt", "content", "site_file"]);

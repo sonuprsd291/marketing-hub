@@ -174,7 +174,7 @@ export async function runJob(name: JobName, parts?: readonly ToolId[]) {
         await import("../seo-safe").then((m) => m.compareReleases()).catch((e) => failures.push(`page comparisons: ${e instanceof Error ? e.message : e}`));
         // Undo automatic go-live changes whose page lost 30%+ clicks in the next 14 days.
         await autoUndoCheck().catch((e) => failures.push(`auto-undo: ${e instanceof Error ? e.message : e}`));
-        // Duplicate ideas become one, and ideas nobody opened for 30 days go to the archive. Both can be restored.
+        // Duplicate ideas become one, and ideas over 30 days old or for a page that is gone go to the archive. Both can be restored.
         let tidied = "";
         await import("../idea-queue").then((m) => m.tidyIdeas()).then((r) => { failures.push(...r.errors.slice(0, 3).map((e) => `ideas: ${e}`)); if (r.merged || r.archived) tidied = `, ${r.merged} duplicate idea${r.merged === 1 ? "" : "s"} joined, ${r.archived} old idea${r.archived === 1 ? "" : "s"} archived`; }).catch((e) => failures.push(`ideas: ${e instanceof Error ? e.message : e}`));
         // Repeating work past its end date finishes on its own.

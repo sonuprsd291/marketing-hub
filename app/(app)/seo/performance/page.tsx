@@ -145,7 +145,7 @@ function KwTable({ rows, hint, targets }: { rows: { id: number; query: string; c
       <Table head={["Query", "Clicks", "Impr.", "CTR", "Pos."]} align={["left", "right", "right", "right", "right"]}>
         {rows.map((k) => (
           <tr key={k.id}>
-            <td className="min-w-[9rem] break-words" title={k.query}>{k.query}{(() => { const t = targetTag(k.query, targets); return t ? <TargetTag level={t.level} variant={t.variant} keyword={t.keyword} /> : null; })()}{k.approvedPage && <div className="text-xs text-gray-500">Approved page: {path(k.approvedPage)}</div>}{k.rules?.map((r) => <div key={r} className="text-xs text-amber-800">Client rule: {r}</div>)}</td>
+            <td className="min-w-[9rem] break-words" title={k.query}>{k.query}{(() => { const t = targetTag(k.query, targets); return t ? <TargetTag level={t.level} variant={t.variant} keyword={t.keyword} /> : null; })()}{k.approvedPage && <div className="text-xs text-gray-500">Approved page: {path(k.approvedPage)}</div>}{k.rules?.map((r) => <div key={r} className="text-xs text-amber-800">{r}</div>)}</td>
             <td className="text-right tabular-nums">{num(k.clicks)}</td>
             <td className="text-right tabular-nums">{num(k.impressions)}</td>
             <td className="text-right tabular-nums">{pct(k.ctr)}</td>

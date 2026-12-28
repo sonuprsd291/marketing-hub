@@ -1,4 +1,5 @@
 import "server-only";
+import { wholePage } from "./gsc-page-sql";
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db, clients, rankKeywords, rankHistory, keywordStats, alerts, gscFacts, serpResults, type Client } from "./db";
 import { gscQuery } from "./integrations/google";
@@ -142,7 +143,7 @@ export async function rankExtras(c: Pick<Client, "id" | "website">, kws: { id: s
   const sums = { clicks: sql<number>`sum(${gscFacts.clicks})::int`, impressions: sql<number>`sum(${gscFacts.impressions})::int`, positionSum: sql<number>`sum(${gscFacts.positionSum})::float` };
   const inRange = and(eq(gscFacts.clientId, c.id), gte(gscFacts.date, start), sql`${gscFacts.date} <= ${end}`, inArray(gscFacts.query, words));
   const [pageRows, countryRows, serpRows] = await Promise.all([
-    db.select({ query: gscFacts.query, page: gscFacts.page, ...sums }).from(gscFacts).where(and(inRange, sql`${gscFacts.page} <> ''`)).groupBy(gscFacts.query, gscFacts.page),
+    db.select({ query: gscFacts.query, page: wholePage(gscFacts.page), ...sums }).from(gscFacts).where(and(inRange, sql`${gscFacts.page} <> ''`)).groupBy(gscFacts.query, wholePage(gscFacts.page)),
     db.select({ query: gscFacts.query, country: gscFacts.country, ...sums }).from(gscFacts).where(and(inRange, eq(gscFacts.page, ""))).groupBy(gscFacts.query, gscFacts.country),
     db.select().from(serpResults).where(and(inArray(serpResults.keywordId, ids), sql`(${serpResults.keywordId}, ${serpResults.date}) in (select keyword_id, max(date) from serp_results where keyword_id in (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)}) group by keyword_id)`)),
   ]);

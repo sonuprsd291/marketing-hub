@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { NO_FACTS, impactOf, isIdea, rankIdeas, restoredData, tidyPlan, topPerClient } from "../lib/idea-queue-rules.ts";
+import { NO_FACTS, impactOf, isIdea, rankIdeas, restoredData, tidyPlan, topPerClient, staleReason } from "../lib/idea-queue-rules.ts";
+import { movedOrGone } from "../lib/crawl-math.ts";
 
 const now = new Date("2026-12-24T07:00:00Z"), ago = (d) => new Date(now.getTime() - d * 86400000);
 let k = 0;
@@ -29,16 +30,31 @@ test("work already approved keeps its place, and an idea that breaks the client'
   const same = idea("Improve CTR", { id: "same", createdAt: ago(9), ...page("clay-pots", "ctr") });
   assert.deepEqual(tidyPlan([big, same], facts, now, new Set(["big"])).merge, [{ id: "big", into: "same" }]);
 });
-test("archived only after 30 days unopened; opening one, or its duplicate, keeps it", () => {
-  const old = idea("Old", { id: "old", lastOpenedAt: ago(30) }), day29 = idea("Nearly", { id: "d29", lastOpenedAt: ago(29.9) }), madeLongAgo = idea("Opened", { id: "op", createdAt: ago(90), lastOpenedAt: ago(2) }), doing = idea("Doing", { id: "do", status: "approved", lastOpenedAt: ago(80) });
-  assert.deepEqual(tidyPlan([old, day29, madeLongAgo, doing], NO_FACTS, now).archive, ["old"]);
-  const p = tidyPlan([idea("Twin", { id: "t1", createdAt: ago(40), lastOpenedAt: ago(2) }), idea("Twin", { id: "t2", createdAt: ago(35), lastOpenedAt: ago(35) })], NO_FACTS, now);
-  assert.equal(p.merge.length, 1); assert.deepEqual(p.archive, []);
+test("archived 30 days after it was made, or at once when its page is gone", () => {
+  const old = idea("Old", { id: "old", createdAt: ago(30), lastOpenedAt: ago(1) }), day29 = idea("Nearly", { id: "d29", createdAt: ago(29.9) }), doing = idea("Doing", { id: "do", status: "approved", createdAt: ago(80) });
+  assert.deepEqual(tidyPlan([old, day29, doing], NO_FACTS, now).archive, [{ id: "old", why: "old" }]);
+  const moved = idea("Moved", { id: "mv", data: { page: "https://a.in/moved" } }), state = (p) => (p.endsWith("/moved") ? "forwards" : null);
+  assert.deepEqual(tidyPlan([moved, day29], NO_FACTS, now, new Set(), state).archive, [{ id: "mv", why: "forwards" }]);
+  const p = tidyPlan([idea("Twin", { id: "t1", createdAt: ago(40) }), idea("Twin", { id: "t2", createdAt: ago(5) })], NO_FACTS, now);
+  assert.deepEqual(p, { merge: [], archive: [{ id: "t1", why: "old" }] }, "an old idea never takes a fresh one with it");
+});
+test("a restored idea is shown again for 30 days, whatever its page does", () => {
+  const back = (days) => idea("Back", { createdAt: ago(200), data: { page: "https://a.in/moved", restoredAt: ago(days).toISOString() } });
+  assert.equal(staleReason(back(3), now, () => "gone"), null);
+  assert.equal(staleReason(back(31), now), "old");
+});
+test("a page that only changed its spelling is still the page", () => {
+  const c = (finalUrl, status = 200, hops = [{ url: "x", status: 301 }]) => ({ status, finalUrl, hops, error: "" });
+  assert.equal(movedOrGone("http://a.in/x", c("https://www.a.in/x/")), null);
+  assert.equal(movedOrGone("https://a.in/x", c("https://a.in/y")), "forwards");
+  assert.equal(movedOrGone("https://a.in/x", c("https://a.in/x", 404, [])), "gone");
+  assert.equal(movedOrGone("https://a.in/x", c("https://a.in/x", 503, [])), null, "a server error is not proof");
+  assert.equal(movedOrGone("https://a.in/x", null), null, "never read");
 });
 test("a restored duplicate is left alone", () => {
-  const data = restoredData({ page: "x", mergedInto: "a", mergedTitle: "A", putAwayAt: "t" }, "merged");
-  assert.deepEqual(data, { page: "x", keepSeparate: true });
-  assert.deepEqual(restoredData({ putAwayAt: "t" }, "archived"), {});
+  const data = restoredData({ page: "x", mergedInto: "a", mergedTitle: "A", putAwayAt: "t", putAwayWhy: "old" }, "merged", now);
+  assert.deepEqual(data, { page: "x", restoredAt: now.toISOString(), keepSeparate: true });
+  assert.deepEqual(restoredData({ putAwayAt: "t" }, "archived", now), { restoredAt: now.toISOString() });
   assert.deepEqual(tidyPlan([idea("Twin"), idea("Twin", { data: { keepSeparate: true } })], NO_FACTS, now).merge, []);
 });
 test("finished drafts waiting for approval are never merged or archived", () => {
