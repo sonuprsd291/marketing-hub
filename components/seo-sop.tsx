@@ -82,7 +82,7 @@ export function StepChecklist({ c, state, back, compact = false }: { c: Client; 
   return <ul className={cn("space-y-1.5 text-sm", compact && "text-xs")}>
     {state.items.map((i) => <li key={i.key} className="flex items-start gap-2">
       <span aria-hidden="true" className={cn("mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold", i.done ? "bg-emerald-600 text-white" : "border border-slate-300 text-transparent")}>✓</span>
-      <span className="min-w-0 flex-1"><span className={i.done ? "text-slate-500" : "text-slate-900"}>{i.label}</span>{!compact && <span className="block text-xs text-slate-500">{i.detail}</span>}</span>
+      <span className="min-w-0 flex-1"><span className={i.done ? "text-slate-500" : "text-slate-900"}>{i.label}</span>{!compact && <span className="block text-xs text-slate-500">{i.detail}</span>}{!compact && i.left && i.left.names.length > 0 && <details className="text-xs text-slate-600"><summary className="cursor-pointer text-blue-700">{num(i.left.n)} left{i.done ? ", when you have time" : ""}</summary><ul className="mt-1 list-disc space-y-0.5 pl-4">{i.left.names.map((x) => <li key={x} className="break-all">{x}</li>)}{i.left.n > i.left.names.length && <li>and {num(i.left.n - i.left.names.length)} more</li>}</ul></details>}</span>
       {!i.counted && (i.manual || !i.done) && <form action={A.tickItem}><Hidden c={c} back={back} /><input type="hidden" name="key" value={`${state.step.key}.${i.key}`} /><input type="hidden" name="on" value={i.done ? "0" : "1"} />
         <button className="text-xs text-blue-700 hover:underline">{i.done ? "Untick" : i.manual ? "Tick" : "Tick anyway"}</button></form>}
     </li>)}

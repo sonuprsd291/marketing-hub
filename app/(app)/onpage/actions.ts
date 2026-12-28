@@ -1,6 +1,7 @@
 "use server";
 import { scheduleLine } from "@/lib/tool-schedules";
-import { changeProblems } from "@/lib/advice";
+import { adviceOf, changeProblems } from "@/lib/advice";
+import { snippetHits } from "@/lib/advice-rules";
 import { frozenPages } from "@/lib/seo-safe";
 import { issueWaits, pageKeyOf } from "@/lib/seo-safe-rules";
 import { and, eq } from "drizzle-orm";
@@ -205,6 +206,8 @@ export async function sendCtrToApprovals(fd: FormData) {
     if (idea.type === "ctr_rewrite" && !sel) throw new Error("Choose one of the three options first.");
     const d = (idea.type === "ctr_rewrite" ? { page: idea.data.page, title: sel?.title, metaDescription: sel?.description } : idea.data) as { page?: string; title?: string; metaDescription?: string };
     if (!d.page) throw new Error("This suggestion has no page address.");
+    const target = idea.data.targetKeyword, hits = snippetHits(await adviceOf(idea.clientId), { title: d.title ?? "", description: d.metaDescription ?? "", keyword: typeof target === "string" ? target : undefined, page: d.page });
+    if (hits.length) throw new Error(`Not sent: this version breaks the client's own rules. ${hits.map((h) => h.text).join(" ")}`);
     const reason = `CTR Rewriter: ${String((idea.data as { reason?: string }).reason ?? idea.brief ?? "").slice(0, 300)}`.trim();
     let n = 0; const notes: string[] = [];
     for (const [f, v] of [["title", d.title], ["meta", d.metaDescription]] as const) {

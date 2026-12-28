@@ -7,7 +7,10 @@ import { revalidatePath } from "next/cache";
 import { db, clients, seoIssues } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { auditSite, auditGoogle, auditBing, inspectionPages } from "@/lib/tech-audit";
-import { queueFixAll } from "@/lib/tech-fix-queue";
+import { queueNextFixes } from "@/lib/tech-fix-queue";
+import { KIND_LABEL } from "@/lib/tech-rules";
+import { addPlanned, forgetPlanned } from "@/lib/planned-removals";
+import { readRemovals } from "@/lib/planned-removals-rules";
 import { draftThinContent } from "@/lib/thin-content";
 import { replaceMissingMedia } from "@/lib/missing-media";
 import { planFix, setIssueStatus, submitUrlsToBing, submitSitemapToGoogle, issueWithClient } from "@/lib/tech-fix";
@@ -72,16 +75,30 @@ export async function submitSitemaps(fd: FormData) {
   done(c.id, { ok: out.join(" ") });
 }
 
-/** "Fix all": queue every open fixable issue (or one group); the worker prepares them every 15 minutes. */
-export async function queueAllFixes(fd: FormData) {
+/** Pages the team is removing on purpose: they raise no hack alert and are never "restore it" advice. */
+export async function planRemovals(fd: FormData) {
+  const user = await requirePermission("edit_content"), c = await client(fd), { pages, bad } = readRemovals(field(fd, "pages") ?? "", c.website);
+  if (!pages.length) done(c.id, { error: bad.length ? `Not a page of ${c.website ?? "this website"}: ${bad.slice(0, 3).join(", ")}` : "Paste at least one page address." });
+  await addPlanned(c.id, pages, user.name);
+  done(c.id, { ok: `${pages.length} page${pages.length === 1 ? "" : "s"} marked as removed on purpose.${bad.length ? ` Left out, not a page of this website: ${bad.slice(0, 3).join(", ")}${bad.length > 3 ? ` and ${bad.length - 3} more` : ""}.` : ""}` });
+}
+export async function unplanRemoval(fd: FormData) {
+  await requirePermission("edit_content");
+  const c = await client(fd), page = field(fd, "page") ?? "";
+  await forgetPlanned(c.id, (p) => page === "all" || p.page === page);
+  done(c.id, { ok: page === "all" ? "The list is empty again." : "Taken off the list." });
+}
+
+/** Queues the next small batch of one problem type; the worker prepares it every 15 minutes. */
+export async function queueFixBatch(fd: FormData) {
   await requirePermission("edit_content");
   const c = await client(fd);
   const kind = field(fd, "kind") || undefined, source = field(fd, "source") || undefined;
   // done() redirects, so it must run outside the try (a redirect is thrown and would be caught as an error).
   let msg: { ok?: string; error?: string };
   try {
-    const n = await queueFixAll(c.id, { kind, source });
-    msg = n ? { ok: `${n} issue${n === 1 ? "" : "s"} queued. Fixes are prepared every 15 minutes (titles and descriptions 8 pages at a time) and land in To approve, or go further if Technical fixes is set to auto-approve / auto go-live.` } : { error: "Nothing fixable is open." };
+    const r = await queueNextFixes(c.id, { kind, source }), n = r.added;
+    msg = r.wait ? { error: r.wait } : n ? { ok: `${n} fix${n === 1 ? "" : "es"} started: ${KIND_LABEL[r.kind!] ?? r.kind}. ${n === 1 ? "It is" : "They are"} prepared within about 15 minutes and wait in Approvals, unless Technical fixes is set to approve on its own.${r.left ? ` ${r.left} more of this type can follow after that.` : ""}` } : { error: "Nothing fixable is open." };
   } catch (e) { msg = { error: text(e) }; }
   done(c.id, msg);
 }

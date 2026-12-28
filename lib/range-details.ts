@@ -1,4 +1,5 @@
 import "server-only";
+import {foldSections} from "./gsc-sync-math";
 import { metaCampaignInsights } from "./integrations/meta";
 import { gscQuery } from "./integrations/google";
 import { targetKeywords } from "./target-keywords";
@@ -28,7 +29,7 @@ export async function seoForRange(client:Client,current:Range,previous:Range) {
   try {
     const result=await memoAssets(`seo-range:${client.gscSiteUrl}:${current.start}:${current.end}:${previous.start}:${previous.end}`,async()=>{
       const query=(range:Range,dimension:string)=>gscQuery(client.gscSiteUrl!,{startDate:range.start,endDate:range.end,dimensions:[dimension],rowLimit:25000});
-      const [curK,prevK,curP,prevP]=await Promise.all([query(current,"query"),query(previous,"query"),query(current,"page"),query(previous,"page")]);
+      const [curK,prevK,curP,prevP]=await Promise.all([query(current,"query"),query(previous,"query"),query(current,"page").then(r=>foldSections(r,0)),query(previous,"page").then(r=>foldSections(r,0))]);
       function combine(cur:typeof curK,prev:typeof curK) { const old=new Map(prev.map(r=>[r.keys[0],r])); return cur.map((r,id)=>({id,term:r.keys[0],clicks:r.clicks,impressions:r.impressions,ctr:r.ctr*100,position:r.position,prevClicks:old.get(r.keys[0])?.clicks??0,prevPosition:old.get(r.keys[0])?.position??null})); }
       const keywords=combine(curK,prevK).map(r=>({...r,query:r.term}));
       const pages=combine(curP,prevP).map(r=>({...r,page:r.term}));

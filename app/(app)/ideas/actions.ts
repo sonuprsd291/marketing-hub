@@ -7,7 +7,7 @@ import { db, contentIdeas } from "@/lib/db";
 import { requirePermission, requireUser } from "@/lib/auth";
 import { restoredData } from "@/lib/idea-queue-rules";
 
-/** Someone looked at an idea, so its 30 days start again. Changes nothing else. */
+/** Someone looked at an idea. Changes nothing else. */
 export async function markIdeaOpened(id: string) {
   await requireUser();
   if (z.uuid().safeParse(id).success) await db.update(contentIdeas).set({ lastOpenedAt: new Date() }).where(and(eq(contentIdeas.id, id), eq(contentIdeas.status, "new")));

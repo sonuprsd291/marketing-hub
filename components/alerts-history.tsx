@@ -13,6 +13,7 @@ import { ALERT_NOTE_MAX } from "@/lib/alert-notes";
 import { checkLine, HOW_LABEL, type ClosedHow } from "@/lib/alert-recheck-rules";
 import { readExplanation } from "@/lib/alert-explain-rules";
 import { aiFeatureState } from "@/lib/ai-features";
+import { REMOVAL_ALERTS } from "@/lib/planned-removals";
 import { AiLocked } from "@/components/ai-locked";
 
 const EVENT: Record<string, string> = { opened: "Opened", reopened: "Opened again", fixed: "Resolved", ours: "Marked “This was us”", auto: "Closed" };
@@ -92,7 +93,7 @@ export async function AlertsHistory({ sp, client }: { sp: Awaited<SP>; client: C
                     <input type="hidden" name="id" value={a.id} />
                     <input type="hidden" name="returnTo" value={here} />
                     <input name="note" defaultValue={a.note ?? ""} maxLength={ALERT_NOTE_MAX} aria-label="Note" placeholder={a.resolved ? "Note" : "Note, e.g. We paused the ads on purpose"} className="input" />
-                    {!a.resolved && <><SubmitButton className="btn-primary btn-sm" name="how" value="fixed">Resolved</SubmitButton><SubmitButton className="btn btn-sm" name="how" value="ours">This was us</SubmitButton></>}
+                    {!a.resolved && <><SubmitButton className="btn-primary btn-sm" name="how" value="fixed">Resolved</SubmitButton><SubmitButton className="btn btn-sm" name="how" value="ours">{REMOVAL_ALERTS.includes(a.type) ? "We removed these on purpose" : "This was us"}</SubmitButton></>}
                     <SubmitButton className="btn btn-sm">Save note</SubmitButton>
                   </form>
                   {(() => { const h = events.filter((e) => e.alertId === a.id); return h.length > 1 || a.resolved && h.length ? <details className="mt-1"><summary className="cursor-pointer text-xs text-indigo-600">What happened ({h.length})</summary><ul className="mt-1 space-y-0.5 text-xs text-gray-600">{h.map((e) => <li key={e.id}>{when(e.at)} · {EVENT[e.kind] ?? e.kind} · {e.by}{e.note ? `: ${e.note}` : ""}</li>)}</ul></details> : null; })()}

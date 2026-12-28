@@ -6,14 +6,14 @@ import { pageTotalsFor } from "./page-totals";
 import { totalsFor } from "./metrics";
 import { qualityReport, contentQualityAlert } from "./content-quality-rules";
 import { templateCounted } from "./content-text";
+import { missingPages, plannedPages, plannedRemovals } from "./planned-removals";
+import { plannedKeys } from "./planned-removals-rules";
 import { securityAlerts, mergeSnapshot, type WpSnapshot } from "./site-security-rules";
 import { emptyChecked, recheckSecurity, type AlertRow, type Checked } from "./alert-recheck-rules";
 import { sitemapAlert, brokenPagesAlert, ga4TrackingAlert, shortUrl, type HealthAlert } from "./seo-health-rules";
 import { spamAlert } from "./spam-rules";
 import { savedProbe } from "./missing-page-check";
 import { probeAlert, probeUnreliable } from "./missing-page-rules";
-import { crawlVerdict } from "./crawl-math";
-import { isPageUrl } from "./index-coverage-math";
 
 type Ctx = { rows: Map<string, AlertRow>; read: Set<string>; res: Checked };
 /** Sitemap, broken-page, GA4 tracking, spam, content-quality and WordPress security alerts for one client, from data already synced (no extra API calls). */
@@ -33,13 +33,12 @@ export async function siteHealthAlerts(c: Client, { rows: known, read, res }: Ct
     const probe = await savedProbe(c), hidden = probeUnreliable(probe);
     add(probeAlert(probe));
     gone("missing_pages_hidden", probe?.result === "ok", "The site answers 404 for missing pages again.");
-    const rows = (await db.select({ url: indexStatus.url, inSitemap: indexStatus.inSitemap, crawl: indexStatus.crawl }).from(indexStatus).where(and(eq(indexStatus.clientId, c.id), sql`((${indexStatus.crawl}->>'status')::int in (404, 410) or jsonb_array_length(coalesce(${indexStatus.crawl}->'hops', '[]'::jsonb)) > 0)`)))
-      .map((r) => ({ ...r, home: crawlVerdict(r.url, r.crawl) === "redirect_home" })).filter((r) => isPageUrl(r.url) && (r.home || r.crawl?.status === 404 || r.crawl?.status === 410));
+    const missing = await missingPages(c.id), planned = await plannedPages(c.id), rows = missing.filter((r) => !planned(r.url));
     // No answer from a page is not proof that it works: every page must have been read.
     const confirm = async () => {
       const [n] = await db.select({ ok: sql<number>`count(*) filter (where (${indexStatus.crawl}->>'status')::int between 200 and 399)::int`, unread: sql<number>`count(*) filter (where ${indexStatus.crawl} is not null and (coalesce((${indexStatus.crawl}->>'status')::int, 0) in (0, 429) or (${indexStatus.crawl}->>'status')::int >= 500))::int` }).from(indexStatus).where(eq(indexStatus.clientId, c.id));
       // Where missing pages answer "OK", no 404 proves nothing.
-      gone("broken_pages", n.ok > 0 && !n.unread && !hidden, "No missing pages were found in the last page check.");
+      gone("broken_pages", n.ok > 0 && !n.unread && !hidden, missing.length ? "The missing pages were removed on purpose." : "No missing pages were found in the last page check.");
     };
     if (!rows.length) return confirm();
     const { rows: imp } = await pageTotalsFor(c.id, { start: since, end: today() }, { pages: rows.map((r) => r.url) });
@@ -79,8 +78,9 @@ export async function siteHealthAlerts(c: Client, { rows: known, read, res }: Ct
     const key = `wp_security_${c.id}`, raw = await getSetting(key);
     const prev = raw ? (JSON.parse(raw) as WpSnapshot) : null;
     const cur = await wordpressFor(conn).securitySnapshot();
-    out.push(...securityAlerts(prev, cur));
-    recheckSecurity(known, cur, res);
+    const planned = plannedKeys(await plannedRemovals(c.id), cur.leftPublished);
+    out.push(...securityAlerts(prev, cur, planned));
+    recheckSecurity(known, cur, res, planned);
     await setSetting(key, JSON.stringify(mergeSnapshot(prev, cur)));
   });
   return out;

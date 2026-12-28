@@ -20,6 +20,21 @@ export async function pageThrough(fetch: (startRow: number, rowLimit: number) =>
   return out;
 }
 
+/** An address without its #section: Google lists "/page#part" beside "/page", but it is one page. */
+export const noSection = (url: string) => url.replace(/#.*$/, "");
+/** Rows that differ only by a #section become one: clicks and impressions add up, the position is weighted by impressions. `at` = where the page sits in the row's keys. */
+export function foldSections<T extends GscRow>(rows: T[], at: number): T[] {
+  if (!rows.some((r) => r.keys[at]?.includes("#"))) return rows;
+  const by = new Map<string, T>();
+  for (const r of rows) {
+    const keys = r.keys.map((k, i) => (i === at ? noSection(k) : k)), id = keys.join("\u0000"), had = by.get(id);
+    if (!had) { by.set(id, { ...r, keys }); continue; }
+    const clicks = had.clicks + r.clicks, impressions = had.impressions + r.impressions;
+    by.set(id, { ...had, clicks, impressions, ctr: impressions ? clicks / impressions : 0, position: impressions ? (had.position * had.impressions + r.position * r.impressions) / impressions : Math.min(had.position, r.position) });
+  }
+  return [...by.values()].sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions);
+}
+
 const ym = (y: number, m: number) => { const d = new Date(Date.UTC(y, m, 1)); return d.toISOString().slice(0, 7); };
 /** First and last day of a "YYYY-MM" month. */
 export function monthRange(month: string) {

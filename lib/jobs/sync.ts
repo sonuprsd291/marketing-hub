@@ -8,7 +8,7 @@ import { syncMerchant } from "../merchant";
 import { syncLinkedin } from "../linkedin";
 import { and, eq, sql } from "drizzle-orm";
 import { db, metricsDaily, keywordStats, pageStats, gscMonthly, campaignStats, clients, settings, type Client } from "../db";
-import { pageThrough, monthsToArchive, monthRange, hiddenShare, QUERY_CAP, PAGE_CAP } from "../gsc-sync-math";
+import { foldSections, pageThrough, monthsToArchive, monthRange, hiddenShare, QUERY_CAP, PAGE_CAP } from "../gsc-sync-math";
 import { daysAgo } from "../dates";
 import { fillGsc } from "../gsc-store";
 import { gscQuery, ga4Daily, googleAdsSearch, adsMetrics, type GscRow } from "../integrations/google";
@@ -93,7 +93,7 @@ export async function syncGsc(c: Client) {
   const prev = { startDate: daysAgo(58), endDate: daysAgo(31) };
   const all = (range: typeof cur, dim: string, cap: number) => pageThrough((startRow, rowLimit) => gscQuery(c.gscSiteUrl!, { ...range, dimensions: [dim], rowLimit, startRow }), cap);
   const [qCur, qPrev, pCur, pPrev, siteCur] = await Promise.all([
-    all(cur, "query", QUERY_CAP), all(prev, "query", QUERY_CAP), all(cur, "page", PAGE_CAP), all(prev, "page", PAGE_CAP),
+    all(cur, "query", QUERY_CAP), all(prev, "query", QUERY_CAP), all(cur, "page", PAGE_CAP).then((r) => foldSections(r, 0)), all(prev, "page", PAGE_CAP).then((r) => foldSections(r, 0)),
     gscQuery(c.gscSiteUrl, { ...cur, dimensions: [], rowLimit: 1 }),
   ]);
 
@@ -137,7 +137,7 @@ export async function archiveGscMonths(c: Client) {
     const r = monthRange(month);
     const range = { startDate: r.start, endDate: r.end };
     const all = (dim: string, cap: number) => pageThrough((startRow, rowLimit) => gscQuery(c.gscSiteUrl!, { ...range, dimensions: [dim], rowLimit, startRow }), cap);
-    const [queries, pages, total] = await Promise.all([all("query", QUERY_CAP), all("page", PAGE_CAP), gscQuery(c.gscSiteUrl, { ...range, dimensions: [], rowLimit: 1 })]);
+    const [queries, pages, total] = await Promise.all([all("query", QUERY_CAP), all("page", PAGE_CAP).then((r) => foldSections(r, 0)), gscQuery(c.gscSiteUrl, { ...range, dimensions: [], rowLimit: 1 })]);
     const row = (kind: string) => (x: { keys: string[]; clicks: number; impressions: number; position: number }) => ({ clientId: c.id, month, kind, key: x.keys[0] ?? "", clicks: x.clicks, impressions: x.impressions, position: x.position });
     await db.transaction(async (tx) => {
       await tx.delete(gscMonthly).where(and(eq(gscMonthly.clientId, c.id), eq(gscMonthly.month, month)));

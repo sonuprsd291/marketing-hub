@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildQueue, pagePath, gainText } from "../lib/seo-queue-rules.ts";
+import { buildQueue, pagePath, gainText, todayList } from "../lib/seo-queue-rules.ts";
 
 const base = { clientId: "c1", pages: [], issues: [], ideas: [], busy: [], notIndexed: 0, articlesThisWeek: 1, searchConsole: true };
 const page = (p, o = {}) => ({ page: `https://shop.in${p}`, clicks: 10, impressions: 100, ctr: 10, position: 3, prevClicks: 10, ...o });
@@ -131,4 +131,10 @@ test("a real fault on a frozen page is still listed", () => {
 test("a frozen address with a query never freezes the page without it", () => {
   const weak = page("/", { impressions: 2000, ctr: 1, position: 3 });
   assert.equal(buildQueue({ ...base, pages: [weak], frozen: [{ url: "https://shop.in/?p=12", freezeUntil: "2027-01-10" }] }).length, 1);
+});
+
+test("today is at most ten jobs, in value order, without items that only wait", () => {
+  const q = [{ key: "waiting:x" }, ...Array.from({ length: 338 }, (_, i) => ({ key: `page:${i}` }))];
+  const t = todayList(q);
+  assert.equal(t.length, 10); assert.equal(t[0].key, "page:0"); assert.equal(todayList(q.slice(0, 3)).length, 2); assert.deepEqual(todayList([]), []);
 });

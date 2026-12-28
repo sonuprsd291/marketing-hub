@@ -1,6 +1,7 @@
 import "server-only";
-import { and, eq, inArray } from "drizzle-orm";
-import { db, clients, seoIssues } from "./db";
+import { and, count, eq, inArray } from "drizzle-orm";
+import { batchWait, FIX_BATCH, nextBatch } from "./fix-batch-rules";
+import { db, clients, seoChanges, seoIssues } from "./db";
 import { getSetting, setSetting } from "./settings";
 import { PROPOSABLE, NOT_AUTO, canPropose, proposeFromIssue, proposeTitleMetaBatch, isTitleMeta } from "./onpage/proposals";
 import { advanceChanges, draftsFor } from "./autopilot-advance";
@@ -8,23 +9,25 @@ import { targetKeywords } from "./target-keywords";
 import { targetsFirst, pageLevel } from "./target-keywords-math";
 
 /**
- * "Fix all": every open, fixable Technical SEO issue is queued and worked through by the background worker
- * (every 15 minutes, about a minute of work per client each time) instead of 10 at a time by hand.
- * Results follow the Technical fixes autopilot switches (wait in To approve, auto-approve, or auto go-live).
+ * Automatic fixes: one small batch of one problem type at a time (fix-batch-rules), worked through by the background worker
+ * every 15 minutes. Results follow the Technical fixes autopilot switches (wait in To approve, auto-approve, or auto go-live).
  */
 const key = (clientId: string) => `tech_fix_queue:${clientId}`;
 export async function fixQueue(clientId: string): Promise<string[]> { try { const v = JSON.parse((await getSetting(key(clientId))) ?? "[]"); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } }
 const saveQueue = (clientId: string, ids: string[]) => setSetting(key(clientId), JSON.stringify([...new Set(ids)]));
 
-/** Queues open fixable issues (optionally one kind) for a client. Returns how many are now waiting. */
-export async function queueFixAll(clientId: string, filter?: { source?: string; kind?: string }) {
-  const rows = (await db.select({ id: seoIssues.id, kind: seoIssues.kind, detail: seoIssues.detail, url: seoIssues.url }).from(seoIssues).where(and(eq(seoIssues.clientId, clientId), eq(seoIssues.status, "open"), inArray(seoIssues.kind, filter?.kind ? [filter.kind].filter((k) => PROPOSABLE.includes(k)) : PROPOSABLE), filter?.source ? eq(seoIssues.source, filter.source) : undefined))).filter(canPropose).filter((r) => !NOT_AUTO.includes(r.kind));
+/** Website fixes from site problems that nobody has decided on yet. */
+const undecided = async (clientId: string) => (await db.select({ n: count() }).from(seoChanges).where(and(eq(seoChanges.clientId, clientId), eq(seoChanges.source, "technical"), eq(seoChanges.status, "draft"))))[0].n;
+
+/** Queues the next batch of open fixable issues (optionally of one kind). Nothing is added while the last batch is unfinished; `wait` says why. */
+export async function queueNextFixes(clientId: string, filter?: { source?: string; kind?: string }): Promise<{ added: number; kind: string | null; left: number; wait: string | null }> {
+  const wait = batchWait({ queued: (await fixQueue(clientId)).length, undecided: await undecided(clientId) });
+  if (wait) return { added: 0, kind: null, left: 0, wait };
+  const rows = (await db.select({ id: seoIssues.id, kind: seoIssues.kind, detail: seoIssues.detail, url: seoIssues.url, severity: seoIssues.severity }).from(seoIssues).where(and(eq(seoIssues.clientId, clientId), eq(seoIssues.status, "open"), inArray(seoIssues.kind, filter?.kind ? [filter.kind].filter((k) => PROPOSABLE.includes(k)) : PROPOSABLE), filter?.source ? eq(seoIssues.source, filter.source) : undefined))).filter(canPropose).filter((r) => !NOT_AUTO.includes(r.kind));
   // Pages that rank for main keywords are fixed first, then other target keyword pages.
-  const targets = await targetKeywords(clientId);
-  const ordered = targetsFirst(rows, (r) => pageLevel(r.url, targets));
-  const queue = [...new Set([...(await fixQueue(clientId)), ...ordered.map((r) => r.id)])];
-  await saveQueue(clientId, queue);
-  return queue.length;
+  const targets = await targetKeywords(clientId), batch = nextBatch(targetsFirst(rows, (r) => pageLevel(r.url, targets)));
+  await saveQueue(clientId, batch.map((r) => r.id));
+  return { added: batch.length, kind: batch[0]?.kind ?? null, left: batch.length ? rows.filter((r) => r.kind === batch[0].kind).length - batch.length : 0, wait: null };
 }
 
 /** One worker tick: prepares queued fixes until the time budget is used. Titles and descriptions go 8 pages per AI call. */
@@ -47,6 +50,8 @@ async function runClientQueue(c: typeof clients.$inferSelect, started: number, b
   let queue = await fixQueue(c.id);
   const open = new Map((await db.select().from(seoIssues).where(and(inArray(seoIssues.id, queue.slice(0, 500)), eq(seoIssues.status, "open")))).map((i) => [i.id, i]));
   queue = queue.filter((id) => open.has(id));
+  // A long queue from before batches were small is cut to one batch; the rest stays open under Site problems.
+  if (queue.length > FIX_BATCH) queue = nextBatch(queue.map((id) => open.get(id)!)).map((i) => i.id);
   if (!queue.length) { await saveQueue(c.id, []); return 0; }
   while (queue.length && Date.now() - started < budgetMs) {
     const first = open.get(queue[0])!;

@@ -76,6 +76,8 @@ export type SopFacts = {
   duplicateMeta: number | null; duplicateH1: number | null; broken: number | null; httpsOk: boolean | null;
   schemaErrors: number | null; schemaPagesChecked: number; faqMismatch: number | null;
   submitted: number; mappedLive: number; mappedIndexed: number; mapped404: number;
+  excluded?: number; kept?: number; questions?: number;
+  /** Names of what is still open, per checklist item ("research.data"), so nothing left behind is forgotten. */ left?: Record<string, string[]>;
   /** What the site runs on, so a checklist never asks for something the site doesn't have. */ platform?: Platform | null;
 };
 /** Site safety checks in the words of the platform. The keys, and so the ticks, stay the same. */
@@ -85,41 +87,71 @@ const PLATFORM_LABEL: Record<Platform, Record<string, string>> = {
   other: { "health.plugins": "Admin users and extensions checked (no unknown admins)", "health.files": "Website files checked for code nobody added" },
 };
 export type Ticks = Record<string, { at: string; by: string }>;
-export type ItemState = { key: string; label: string; done: boolean; manual: boolean; detail: string; /** Counted from the list itself: a tick can't say it is done while something is left. */ counted?: boolean; /** The Hub answers this one itself, but has not looked yet. */ unchecked?: boolean };
+export type ItemState = { key: string; label: string; done: boolean; manual: boolean; detail: string; /** Counted from the list itself: a tick can't say it is done while something is left. */ counted?: boolean; /** The Hub answers this one itself, but has not looked yet. */ unchecked?: boolean; /** What is still open: how many, and their names when known. An item can be done with a few left. */ left?: { n: number; names: string[] } };
 export type StepState = { step: SopStep; items: ItemState[]; done: number; total: number; status: "done" | "doing" | "todo"; /** Nothing here has been checked yet: "not checked", never "0 of 6". */ unchecked: boolean };
 export const NOT_CHECKED = "Not checked yet";
 /** "2/6", or that nothing was checked yet. */
 export const countText = (s: { done: number; total: number; unchecked?: boolean }) => (s.unchecked ? NOT_CHECKED : `${s.done}/${s.total}`);
 
-const all = (xs: number[], min: number) => xs.length > 0 && xs.every((x) => x >= min);
+/** This share finished counts as done: a few stragglers never send a client back to an earlier step. They are listed instead. */
+export const DONE_SHARE = 0.95;
+const atLeast = (xs: number[], min: number) => xs.filter((x) => x >= min).length;
+/** Items that are a count, as [finished, all]. Checks where one is too many (spam, 404s, clashes, errors) are not here: those need zero. */
+const PARTS: Record<string, (f: SopFacts) => [number, number]> = {
+  "research.services": (f) => [f.servicesWithSegments, f.services],
+  "research.seeds": (f) => [atLeast(f.seedGroupsPerService, 3), f.seedGroupsPerService.length],
+  "research.data": (f) => [f.withData, f.keywords],
+  "filter.serp": (f) => [f.googleDone, f.googleDone + f.googleDue],
+  "filter.verdict": (f) => [f.keywords - f.pending, f.keywords],
+  "filter.excluded": (f) => [(f.excluded ?? f.excludedNoReason) - f.excludedNoReason, f.excluded ?? f.excludedNoReason],
+  "filter.priority": (f) => [(f.kept ?? f.keptNoPriority) - f.keptNoPriority, f.kept ?? f.keptNoPriority],
+  "map.high_page": (f) => [f.highMapped, f.highKeywords],
+  "map.tracking": (f) => [f.pagesTracked, f.pages],
+  "pages.briefs": (f) => [f.briefs, f.pages],
+  "pages.dump": (f) => [Math.min(f.pagesRead, f.pages - f.gaps), f.pages - f.gaps],
+  "queries.four_sources": (f) => [atLeast(f.querySourcesPerPage, 4), f.querySourcesPerPage.length],
+  "queries.types": (f) => [atLeast(f.typesCoveredPerPage, 9), f.typesCoveredPerPage.length],
+  "queries.answered": (f) => [(f.questions ?? f.unansweredQueries) - f.unansweredQueries, f.questions ?? f.unansweredQueries],
+  "rich.structure": (f) => [f.richOk, f.pagesRead],
+  "rich.facts_block": (f) => [f.factsBlockOk, f.pagesRead],
+  "indexing.submitted": (f) => [Math.min(f.submitted, f.mappedLive), f.mappedLive],
+  "indexing.indexed": (f) => [f.mappedIndexed, f.mappedLive],
+};
+/** Enough of it is finished. `none` = the answer when there is nothing to count. */
+const enough = (k: string, f: SopFacts, none = false) => { const [n, of] = PARTS[k](f); return of > 0 ? n / of >= DONE_SHARE : none; };
+/** What is still open on a counted item, with names when the Hub has them. */
+export function leftOf(k: string, f: SopFacts): { n: number; names: string[] } | undefined {
+  const [n, of] = PARTS[k]?.(f) ?? [0, 0];
+  return of > n ? { n: of - n, names: f.left?.[k] ?? [] } : undefined;
+}
 /** Auto answers: [done, detail]. Undefined = a person ticks it. */
 export function autoCheck(step: StepKey, key: string, f: SopFacts): [boolean, string] | undefined {
   const k = `${step}.${key}`;
   switch (k) {
-    case "research.services": return [f.services > 0 && f.servicesWithSegments === f.services, `${f.services} service${f.services === 1 ? "" : "s"}, ${f.servicesWithSegments} with buyer segments`];
-    case "research.seeds": return [all(f.seedGroupsPerService, 3), f.seedGroupsPerService.length ? `${f.seedGroupsPerService.filter((n) => n >= 3).length} of ${f.seedGroupsPerService.length} services have all three seed groups` : "No services yet"];
+    case "research.services": return [enough(k, f), `${f.services} service${f.services === 1 ? "" : "s"}, ${f.servicesWithSegments} with buyer segments`];
+    case "research.seeds": return [enough(k, f), f.seedGroupsPerService.length ? `${f.seedGroupsPerService.filter((n) => n >= 3).length} of ${f.seedGroupsPerService.length} services have all three seed groups` : "No services yet"];
     case "research.planner": return [f.plannerKeywords > 0, `${f.plannerKeywords} keyword${f.plannerKeywords === 1 ? "" : "s"} from Keyword Planner`];
     case "research.sources": return [f.sources >= 3, `${f.sources} source${f.sources === 1 ? "" : "s"} used`];
-    case "research.data": return [f.keywords > 0 && f.withData === f.keywords, `${f.withData} of ${f.keywords} keywords have volume or Search Console data`];
-    case "filter.serp": return [f.googleDue === 0 && f.googleDone > 0, !f.googleDue && !f.googleDone ? "No Google results on record yet" : f.googleDue ? `${f.googleDue} High and Medium keyword${f.googleDue === 1 ? "" : "s"} to check on Google, ${f.googleDone} known` : `${f.googleDone} High and Medium keywords known, none left to check`];
-    case "filter.verdict": return [f.keywords > 0 && f.pending === 0, `${f.pending} keyword${f.pending === 1 ? "" : "s"} still to decide${f.pendingByRule ? ` (${f.pendingByRule} excluded by rule, not confirmed)` : ""}`];
-    case "filter.excluded": return [f.keywords > 0 && f.excludedNoReason === 0, !f.keywords ? "No keywords yet" : f.excludedNoReason ? `${f.excludedNoReason} excluded without a reason` : "Every exclusion has a reason"];
-    case "filter.priority": return [f.keywords > 0 && f.keptNoPriority === 0, f.keptNoPriority ? `${f.keptNoPriority} kept keywords without a priority` : "All kept keywords have a priority"];
-    case "map.high_page": return [f.highKeywords > 0 && f.highMapped === f.highKeywords, `${f.highMapped} of ${f.highKeywords} High keywords on a page`];
+    case "research.data": return [enough(k, f), `${f.withData} of ${f.keywords} keywords have volume or Search Console data`];
+    case "filter.serp": return [enough(k, f), !f.googleDue && !f.googleDone ? "No Google results on record yet" : f.googleDue ? `${f.googleDue} High and Medium keyword${f.googleDue === 1 ? "" : "s"} to check on Google, ${f.googleDone} known` : `${f.googleDone} High and Medium keywords known, none left to check`];
+    case "filter.verdict": return [enough(k, f), `${f.pending} keyword${f.pending === 1 ? "" : "s"} still to decide${f.pendingByRule ? ` (${f.pendingByRule} excluded by rule, not confirmed)` : ""}`];
+    case "filter.excluded": return [f.keywords > 0 && enough(k, f, true), !f.keywords ? "No keywords yet" : f.excludedNoReason ? `${f.excludedNoReason} excluded without a reason` : "Every exclusion has a reason"];
+    case "filter.priority": return [f.keywords > 0 && enough(k, f, true), f.keptNoPriority ? `${f.keptNoPriority} kept keywords without a priority` : "All kept keywords have a priority"];
+    case "map.high_page": return [enough(k, f), `${f.highMapped} of ${f.highKeywords} High keywords on a page`];
     case "map.no_dupes": return [f.pages > 0 && f.duplicatePrimaries === 0, f.duplicatePrimaries ? `${f.duplicatePrimaries} clash${f.duplicatePrimaries === 1 ? "" : "es"}` : "No clashes"];
     case "map.gaps": return [f.pages > 0, `${f.gaps} new page${f.gaps === 1 ? "" : "s"} to create`];
-    case "map.tracking": return [f.pages > 0 && f.pagesTracked === f.pages, `${f.pagesTracked} of ${f.pages} pages tracked as a rank group`];
+    case "map.tracking": return [enough(k, f), `${f.pagesTracked} of ${f.pages} pages tracked as a rank group`];
     case "health.spam": return f.spamPages === null ? undefined : [f.spamPages === 0 && !f.spamToCheck, f.spamPages ? `${f.spamPages} spam page${f.spamPages === 1 ? "" : "s"} on the site` : f.spamToCheck ? `No spam found; ${f.spamToCheck} page${f.spamToCheck === 1 ? "" : "s"} to look at` : "None found"];
     case "health.hidden_links": return f.hiddenLinks === null ? undefined : [f.hiddenLinks === 0, f.hiddenLinks ? `${f.hiddenLinks} pages with hidden links` : "None found"];
-    case "pages.briefs": return [f.pages > 0 && f.briefs === f.pages, `${f.briefs} of ${f.pages} pages have a brief`];
-    case "pages.dump": return [f.pages > 0 && f.pagesRead >= f.pages - f.gaps, `${f.pagesRead} of ${f.pages - f.gaps} existing pages read`];
+    case "pages.briefs": return [enough(k, f), `${f.briefs} of ${f.pages} pages have a brief`];
+    case "pages.dump": return [f.pages > 0 && enough(k, f, true), `${f.pagesRead} of ${f.pages - f.gaps} existing pages read`];
     case "pages.proposed": return [f.proposed > 0, `${f.proposed} change${f.proposed === 1 ? "" : "s"} sent for approval`];
-    case "queries.four_sources": return [all(f.querySourcesPerPage, 4), `${f.querySourcesPerPage.filter((n) => n >= 4).length} of ${f.querySourcesPerPage.length} pages with four or more sources`];
-    case "queries.types": return [all(f.typesCoveredPerPage, 9), `${f.typesCoveredPerPage.filter((n) => n >= 9).length} of ${f.typesCoveredPerPage.length} pages cover all nine types`];
-    case "queries.answered": return [f.briefs > 0 && f.unansweredQueries === 0, `${f.unansweredQueries} question${f.unansweredQueries === 1 ? "" : "s"} not answered or logged`];
-    case "rich.structure": return [f.pagesRead > 0 && f.richOk === f.pagesRead, `${f.richOk} of ${f.pagesRead} pages pass the content check`];
+    case "queries.four_sources": return [enough(k, f), `${f.querySourcesPerPage.filter((n) => n >= 4).length} of ${f.querySourcesPerPage.length} pages with four or more sources`];
+    case "queries.types": return [enough(k, f), `${f.typesCoveredPerPage.filter((n) => n >= 9).length} of ${f.typesCoveredPerPage.length} pages cover all nine types`];
+    case "queries.answered": return [f.briefs > 0 && enough(k, f, true), `${f.unansweredQueries} question${f.unansweredQueries === 1 ? "" : "s"} not answered or logged`];
+    case "rich.structure": return [enough(k, f), `${f.richOk} of ${f.pagesRead} pages pass the content check`];
     case "rich.wording": return [f.pagesRead > 0 && f.wordingHits === 0, f.wordingHits ? `${f.wordingHits} off-offer or claim word${f.wordingHits === 1 ? "" : "s"} found` : "Clean"];
-    case "rich.facts_block": return [f.pagesRead > 0 && f.factsBlockOk === f.pagesRead, `${f.factsBlockOk} of ${f.pagesRead} pages have a facts block`];
+    case "rich.facts_block": return [enough(k, f), `${f.factsBlockOk} of ${f.pagesRead} pages have a facts block`];
     case "ai.robots": return f.aiBlocked === null ? undefined : [f.aiBlocked === 0, f.aiBlocked ? `${f.aiBlocked} AI crawler${f.aiBlocked === 1 ? "" : "s"} blocked` : "All allowed"];
     case "ai.server_html": return f.serverHtmlOk === null ? undefined : [f.serverHtmlOk, f.serverHtmlOk ? "Text is in the HTML" : "Text loads only with JavaScript"];
     case "ai.llms": return f.llmsOk === null ? undefined : [f.llmsOk, f.llmsOk ? "Business and pages described" : "Missing, or it doesn't describe the business and its pages"];
@@ -132,8 +164,8 @@ export function autoCheck(step: StepKey, key: string, f: SopFacts): [boolean, st
     case "schema.valid": return f.schemaErrors === null ? undefined : [f.schemaPagesChecked > 0 && f.schemaErrors === 0, `${f.schemaErrors} error${f.schemaErrors === 1 ? "" : "s"} on ${f.schemaPagesChecked} pages checked`];
     case "schema.one_org": return f.orgCount === null ? undefined : [f.orgCount <= 1, `${f.orgCount} Organization node${f.orgCount === 1 ? "" : "s"}`];
     case "schema.matches": return f.faqMismatch === null ? undefined : [f.faqMismatch === 0, f.faqMismatch ? `${f.faqMismatch} pages where FAQ schema differs from the page` : "Matches"];
-    case "indexing.submitted": return [f.mappedLive > 0 && f.submitted >= f.mappedLive, `${f.submitted} of ${f.mappedLive} live mapped pages submitted`];
-    case "indexing.indexed": return [f.mappedLive > 0 && f.mappedIndexed === f.mappedLive, `${f.mappedIndexed} of ${f.mappedLive} indexed`];
+    case "indexing.submitted": return [enough(k, f), `${f.submitted} of ${f.mappedLive} live mapped pages submitted`];
+    case "indexing.indexed": return [enough(k, f), `${f.mappedIndexed} of ${f.mappedLive} indexed`];
     case "indexing.no_404": return [f.mappedLive > 0 && f.mapped404 === 0, !f.mappedLive ? "No live pages on the map yet" : f.mapped404 ? `${f.mapped404} mapped URL${f.mapped404 === 1 ? "" : "s"} return 404: fix first` : "None"];
   }
   return undefined;
@@ -147,8 +179,9 @@ export function stepStates(f: SopFacts, ticks: Ticks): StepState[] {
       const label = (f.platform !== undefined && PLATFORM_LABEL[f.platform ?? "other"][`${step.key}.${it.key}`]) || it.label;
       const auto = it.manual ? undefined : autoCheck(step.key, it.key, f);
       const tick = ticks[`${step.key}.${it.key}`];
-      if (auto && step.key === "filter" && it.key === "verdict") return { key: it.key, label, done: auto[0], manual: false, detail: auto[1], counted: true };
-      if (auto) return { key: it.key, label, done: auto[0] || Boolean(tick), manual: false, detail: tick && !auto[0] ? `${auto[1]} · ticked by ${tick.by}` : auto[1] };
+      const open = auto && leftOf(`${step.key}.${it.key}`, f), left = open ? { left: open } : {};
+      if (auto && step.key === "filter" && it.key === "verdict") return { ...left, key: it.key, label, done: auto[0], manual: false, detail: auto[1], counted: true };
+      if (auto) return { ...left, key: it.key, label, done: auto[0] || Boolean(tick), manual: false, detail: tick && !auto[0] ? `${auto[1]} · ticked by ${tick.by}` : auto[1] };
       if (!it.manual) return { key: it.key, label, done: Boolean(tick), manual: true, unchecked: !tick, detail: tick ? `${NOT_CHECKED} by the Hub · ticked by ${tick.by}` : NOT_CHECKED };
       return { key: it.key, label, done: Boolean(tick), manual: true, detail: tick ? `Ticked by ${tick.by} on ${tick.at.slice(0, 10)}` : "Tick when done" };
     });

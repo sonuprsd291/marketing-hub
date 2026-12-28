@@ -1,4 +1,5 @@
 import "server-only";
+import { wholePage } from "./gsc-page-sql";
 /**
  * Keeps SEO work from costing rankings: the site's own pages for matching, what a redirect would lose, and one release
  * per page change (numbers before, a four-week freeze, then the comparison). Reads Search Console data stored in the
@@ -48,8 +49,8 @@ export async function pageFacts(clientId: string) {
 // ─── Search numbers per page ────────────────────────────
 async function searchRows(clientId: string, urls: string[], w: Win) {
   if (!urls.length) return [];
-  return db.select({ page: gscFacts.page, query: gscFacts.query, clicks: sql<number>`sum(${gscFacts.clicks})::int`, impressions: sql<number>`sum(${gscFacts.impressions})::int`, pos: sql<number>`sum(${gscFacts.positionSum})::float` })
-    .from(gscFacts).where(and(eq(gscFacts.clientId, clientId), inArray(gscFacts.page, [...new Set(urls.flatMap(urlVariants))]), gte(gscFacts.date, w.start), lte(gscFacts.date, w.end))).groupBy(gscFacts.page, gscFacts.query);
+  return db.select({ page: wholePage(gscFacts.page), query: gscFacts.query, clicks: sql<number>`sum(${gscFacts.clicks})::int`, impressions: sql<number>`sum(${gscFacts.impressions})::int`, pos: sql<number>`sum(${gscFacts.positionSum})::float` })
+    .from(gscFacts).where(and(eq(gscFacts.clientId, clientId), inArray(wholePage(gscFacts.page), [...new Set(urls.flatMap(urlVariants))]), gte(gscFacts.date, w.start), lte(gscFacts.date, w.end))).groupBy(wholePage(gscFacts.page), gscFacts.query);
 }
 async function searchesByPage(clientId: string, urls: string[], w: Win): Promise<Map<string, PageSearch[]>> {
   const acc = new Map<string, Map<string, PageSearch & { pos: number }>>();

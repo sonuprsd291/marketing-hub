@@ -64,15 +64,15 @@ export function stillThere(type: string, items: string[], cur: WpSnapshot): stri
 }
 
 /** Retests the security alerts against today's reading of the site. */
-export function recheckSecurity(rows: Map<string, AlertRow>, cur: WpSnapshot, out: Checked) {
+export function recheckSecurity(rows: Map<string, AlertRow>, cur: WpSnapshot, out: Checked, planned: ReadonlySet<string> = new Set()) {
   for (const type of SECURITY) {
     const row = rows.get(type); if (!row || (row.resolved && !row.closedHow)) continue;
     const items = itemsOf(type, row.message, row.evidence); if (!items) continue;
-    const left = stillThere(type, items, cur), ours = stillThere(type, row.evidence?.ours ?? [], cur); if (!left || !ours) continue;
+    const there = stillThere(type, items, cur), left = there?.filter((i) => !planned.has(i)), ours = stillThere(type, row.evidence?.ours ?? [], cur); if (!left || !ours) continue;
     // Pages are named from today's reading; without one the first message stays. New ones found today are counted in.
     const now = type === "posts_unpublished" ? uniq([...left, ...(out.found.find((f) => f.type === type)?.evidence?.items ?? [])]).filter((i) => !ours.includes(i)) : [], named = now.length > 0 && cur.leftPublished?.some((p) => now.includes(p.key));
     out.items.set(type, { items: left, ours, ...(named ? { message: unpublishedMessage(now, cur.leftPublished, true) } : {}) });
-    if (left.length) out.still.add(type); else if (!ours.length || !row.quiet) out.gone.set(type, GONE_SECURITY[type]);
+    if (left.length) out.still.add(type); else if (!ours.length || !row.quiet) out.gone.set(type, there!.length ? "The pages were removed on purpose." : GONE_SECURITY[type]);
   }
 }
 const GONE_SECURITY: Record<(typeof SECURITY)[number], string> = { wp_new_admin: "The administrator account no longer exists.", wp_plugins_changed: "The plugins are back as they were.", posts_unpublished: "The pages are published again." };

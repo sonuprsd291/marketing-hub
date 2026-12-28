@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, alerts, alertEvents, type Alert } from "./db";
 import { nextStep, mergeEvidence, markOurs, type Checked, type ClosedHow, type Evidence, type Finding } from "./alert-recheck-rules";
+import { forgetPlanned, planFromAlert, REMOVAL_ALERTS } from "./planned-removals";
 import { adminMessage, pluginMessage } from "./site-security-rules";
 
 const CHECK = "Daily check";
@@ -54,7 +55,9 @@ export async function saveCheck(clientId: string, day: string, rows: Map<string,
 export async function closeAlerts(rows: Alert[], how: Extract<ClosedHow, "fixed" | "ours">, by: string, note: string | null) {
   let n = 0;
   for (const a of rows) {
-    const [done] = await db.update(alerts).set({ resolved: true, closedHow: how, closedBy: by, closedAt: new Date(), quiet: how === "ours", ...(note ? { note } : {}), ...(how === "ours" ? { evidence: markOurs(a.type, a.message, a.evidence) } : {}) }).where(and(eq(alerts.id, a.id), eq(alerts.resolved, false))).returning({ id: alerts.id });
+    // Pages removed on purpose are remembered one by one, so other pages going missing still raises the alert.
+    const listed = how === "ours" && !a.resolved && REMOVAL_ALERTS.includes(a.type) && (await planFromAlert(a, by)) > 0 && a.type === "broken_pages";
+    const [done] = await db.update(alerts).set({ resolved: true, closedHow: how, closedBy: by, closedAt: new Date(), quiet: how === "ours" && !listed, ...(note ? { note } : {}), ...(how === "ours" ? { evidence: markOurs(a.type, a.message, a.evidence) } : {}) }).where(and(eq(alerts.id, a.id), eq(alerts.resolved, false))).returning({ id: alerts.id });
     if (done) { n++; await log([{ alertId: a.id, kind: how, by, note }]); }
   }
   return n;
@@ -64,6 +67,6 @@ export async function closeAlerts(rows: Alert[], how: Extract<ClosedHow, "fixed"
 export async function reopenAlert(a: Alert, by: string) {
   const e = a.evidence, evidence = e?.ours?.length ? { ...e, items: [...new Set([...(e.items ?? []), ...e.ours])], ours: [] } : e;
   const [done] = await db.update(alerts).set({ resolved: false, quiet: false, closedHow: null, closedBy: null, closedAt: null, evidence }).where(and(eq(alerts.id, a.id), eq(alerts.resolved, true))).returning({ id: alerts.id });
-  if (done) await log([{ alertId: a.id, kind: "reopened", by }]);
+  if (done) { await forgetPlanned(a.clientId, (p) => p.alert === a.id); await log([{ alertId: a.id, kind: "reopened", by }]); }
   return !!done;
 }

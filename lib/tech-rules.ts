@@ -167,7 +167,7 @@ export function robotsIssues(robots: string | null, sitemapFound: boolean, https
 }
 
 export const KIND_ADVICE: Record<string, string> = {
-  http_error: "Restore the page or 301-redirect it to the closest relevant page; remove it from the sitemap and internal links.",
+  http_error: "If the page was removed on purpose, 301-redirect it to the closest relevant page, or take it out of the sitemap and internal links. If not, restore it.",
   server_error: "Fix the server or hosting problem. Do not redirect: Google treats timeouts and 5xx errors as temporary, and a 301 would move the page's rankings away for good.",
   redirect_chain: "Point the original URL straight to the final URL with one 301 and update internal links.",
   redirect_to_home: "Google treats a page that sends everyone to the homepage as missing. Redirect it to the closest matching page, or let it answer 404 and take it out of the sitemap.",

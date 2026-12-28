@@ -16,7 +16,7 @@ import { sendEmail } from "./email";
 import { emailWanted } from "./notify-settings";
 import { proposeRefresh } from "./onpage/proposals";
 import { advanceChanges } from "./autopilot-advance";
-import { queueFixAll } from "./tech-fix-queue";
+import { queueNextFixes } from "./tech-fix-queue";
 import { scanInternalLinks, sendLinks, isSent } from "./internal-links";
 import { auditProducts, writeProductFixes } from "./product-seo";
 import { weeklySeoIdeas } from "./channel-plans";
@@ -51,10 +51,10 @@ async function technicalWeekly(c: Client) {
   return true;
 }
 
-/** After the weekly scan: every open fixable issue goes into the fix queue, which the worker clears over the following runs. */
+/** After the weekly scan: the next small batch of one problem type goes into the fix queue, once the last batch is decided. */
 async function technicalFixes(c: Client) {
-  const n = await queueFixAll(c.id);
-  return { made: n, finished: true };
+  const n = await queueNextFixes(c.id);
+  return { made: n.added, finished: true };
 }
 
 /** Weekly: rescan for internal-link opportunities and send the best 5 new ones (per the job's approve / go-live switches). */

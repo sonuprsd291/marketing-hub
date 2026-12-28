@@ -1,5 +1,5 @@
 import "server-only";
-import { ideaOnly, impactFacts, lightIdea } from "./idea-queue";
+import { ideaOnly, impactFacts, lightIdea, staleIdeas } from "./idea-queue";
 import { ARCHIVE_DAYS, TOP_IDEAS, channelOf, rankIdeas, topPerClient } from "./idea-queue-rules";
 import { adviceOf, changeProblems, ideaProblems } from "./advice";
 import { NO_RULES } from "./advice-rules";
@@ -334,7 +334,8 @@ export async function socialResults(c: Client) {
 
 /** Ideas to review (top ones per client by likely impact, or all) and the approved ones still to do. */
 export async function ideas(c: Client | null, kind?: "social" | "seo" | "paid", all = false) {
-  const rows = (await db.select(lightIdea).from(contentIdeas).where(and(c ? eq(contentIdeas.clientId, c.id) : undefined, inArray(contentIdeas.status, ["new", "approved"]), ideaOnly()))).filter((r) => !kind || channelOf(r) === kind);
+  const saved = (await db.select(lightIdea).from(contentIdeas).where(and(c ? eq(contentIdeas.clientId, c.id) : undefined, inArray(contentIdeas.status, ["new", "approved"]), ideaOnly()))).filter((r) => !kind || channelOf(r) === kind);
+  const stale = await staleIdeas(saved), rows = saved.filter((r) => !stale.has(r.id));
   const facts = await impactFacts(rows), names = new Map((await db.select({ id: clients.id, name: clients.name }).from(clients)).map((x) => [x.id, x.name]));
   const ranked = [...new Set(rows.map((r) => r.clientId))].flatMap((id) => ["social", "seo", "paid"].flatMap((ch) => rankIdeas(rows.filter((r) => r.clientId === id && channelOf(r) === ch), facts(id))));
   const broken = await ideaProblems(ranked.filter((r) => channelOf(r) !== "social")), clean = ranked.filter((r) => r.status === "new" && !broken.has(r.id));
@@ -345,7 +346,7 @@ export async function ideas(c: Client | null, kind?: "social" | "seo" | "paid", 
   });
   return {
     toReview: fresh.slice(0, 100).map(line), approved: ranked.filter((r) => r.status === "approved").slice(0, 60).map(line), totalToReview: ranked.filter((r) => r.status === "new").length,
-    note: `${all ? "Every idea to review" : `The top ${TOP_IDEAS} ideas to review per client and channel`}, best first by the client's own numbers. impact "unknown" means there are no numbers yet, not that it is low. Ideas that break a client's own rules are ${all ? "marked" : "left out; ask for all to see them"}. Ideas nobody opened for ${ARCHIVE_DAYS} days are archived in the Hub and can be restored there.`,
+    note: `${all ? "Every idea to review" : `The top ${TOP_IDEAS} ideas to review per client and channel`}, best first by the client's own numbers. impact "unknown" means there are no numbers yet, not that it is low. Ideas that break a client's own rules are ${all ? "marked" : "left out; ask for all to see them"}. Ideas over ${ARCHIVE_DAYS} days old, or for a page that is gone or forwards elsewhere, are archived in the Hub and can be restored there.`,
   };
 }
 

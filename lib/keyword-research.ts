@@ -1,4 +1,5 @@
 import "server-only";
+import { foldSections } from "./gsc-sync-math";
 import { adviceOf } from "./advice";
 import { and, desc, eq, inArray, notInArray } from "drizzle-orm";
 import { createHash } from "node:crypto";
@@ -40,7 +41,7 @@ async function researchGsc(c: Client, input: ResearchInput): Promise<Map<string,
   // A competitor's page with no seeds: Search Console has nothing to say about it.
   if (!filters.length && input.url) return new Map();
   const rows = await gscQuery(c.gscSiteUrl, { startDate: daysAgo(GSC_DAYS + 3), endDate: daysAgo(3), dimensions: ["query", "page"], rowLimit: 25000, ...(filters.length ? { dimensionFilterGroups: [{ groupType: "and", filters }] } : {}) });
-  return gscByQuery(rows as GscQueryPageRow[]);
+  return gscByQuery(foldSections(rows, 1) as GscQueryPageRow[]);
 }
 
 /**

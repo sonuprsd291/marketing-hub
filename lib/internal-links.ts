@@ -1,4 +1,5 @@
 import "server-only";
+import { foldSections } from "./gsc-sync-math";
 import { targetKeywords } from "./target-keywords";
 import { targetLevel } from "./target-keywords-math";
 import type { Client } from "./db";
@@ -35,7 +36,7 @@ async function readPage(url: string) {
  */
 export async function scanInternalLinks(c: Client, maxSources = 40): Promise<LinkScan> {
   if (!c.gscSiteUrl) throw new Error("Connect Search Console for this client first.");
-  const rows = (await gscQuery(c.gscSiteUrl, { startDate: daysAgo(31), endDate: daysAgo(3), dimensions: ["query", "page"], rowLimit: 5000 }))
+  const rows = foldSections(await gscQuery(c.gscSiteUrl, { startDate: daysAgo(31), endDate: daysAgo(3), dimensions: ["query", "page"], rowLimit: 5000 }), 1)
     .map((r) => ({ query: r.keys[0], page: r.keys[1], impressions: r.impressions, clicks: r.clicks, position: r.position }))
     .filter((r) => !c.website || sameSite(r.page, c.website));
   const goals = await targetKeywords(c.id);

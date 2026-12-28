@@ -27,16 +27,17 @@ export function unpublishedMessage(keys: string[], off: OffPage[] | null, still 
   const by = Object.entries(seen.reduce<Record<string, number>>((m, x) => ({ ...m, [x.status]: (m[x.status] ?? 0) + 1 }), {})).map(([s, n]) => `${n} to ${STATUS[s] ?? s}`).join(", ");
   // Pages with a name first, so the few that fit in the message say something.
   const names = keys.map((k) => { const p = known.get(k), name = p ? pageName(p) : ""; return { name: name || byKey(k), named: !!name }; }).sort((a, b) => Number(b.named) - Number(a.named)).map((x) => x.name), one = keys.length === 1;
-  return `${keys.length} published ${one ? "post or page" : "posts and pages"} ${one ? "was" : "were"} taken down${still ? ` and ${one ? "is" : "are"} not back` : " since the last check"}${by ? ` (${by})` : ""}: ${list(names)}. If nobody on the team did this, the site may be hacked: check WordPress users and plugins, then restore them.`;
+  return `${keys.length} published ${one ? "post or page" : "posts and pages"} ${one ? "was" : "were"} taken down${still ? ` and ${one ? "is" : "are"} not back` : " since the last check"}${by ? ` (${by})` : ""}: ${list(names)}. If your team did this, press “We removed these on purpose”. If nobody did, the site may be hacked: check WordPress users and plugins, then restore them.`;
 }
 
 export const adminMessage = (ids: string[]) => { const one = ids.length === 1, it = one ? "it" : "them"; return `${ids.length} new administrator account${one ? "" : "s"} on the website (user id ${ids.join(", ")}). If nobody on the team added ${it}, remove ${it} and change all admin passwords.`; };
 export const pluginMessage = (items: string[]) => { const of = (k: string) => items.filter((i) => i.startsWith(`${k}:`)).map((i) => i.slice(k.length + 1)), added = of("added"), stopped = of("stopped"); return [added.length ? `New plugin${added.length === 1 ? "" : "s"} installed: ${list(added)}.` : "", stopped.length ? `Security plugin switched off: ${list(stopped)}.` : "", "Check that someone on the team did this."].filter(Boolean).join(" "); };
 
-export function securityAlerts(prev: WpSnapshot | null, cur: WpSnapshot): HealthAlert[] {
+/** `planned` = keys of posts and pages the team removed on purpose: never a sign of a hack. */
+export function securityAlerts(prev: WpSnapshot | null, cur: WpSnapshot, planned: ReadonlySet<string> = new Set()): HealthAlert[] {
   const out: HealthAlert[] = [];
   if (prev?.published && cur.published) {
-    const now = new Set(cur.published), gone = prev.published.filter((k) => !now.has(k));
+    const now = new Set(cur.published), gone = prev.published.filter((k) => !now.has(k) && !planned.has(k));
     if (gone.length >= UNPUBLISH_ALERT) {
       out.push({ type: "posts_unpublished", severity: "critical", message: unpublishedMessage(gone, cur.leftPublished), evidence: { items: gone } });
     }

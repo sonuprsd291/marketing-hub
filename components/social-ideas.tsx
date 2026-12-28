@@ -13,11 +13,12 @@ import { getYoutubeKey } from "@/lib/service-config";
 import { SOURCES, SCORE_LABEL, type IdeaScores } from "@/lib/social-ideas-math";
 import { makeIdeaInContentHub } from "@/app/(app)/social/content-hub-actions/actions";
 import { findSocialIdeas, addIdeaToCalendar, dismissSocialIdea, saveSocialTrendSettings } from "@/app/(app)/social/idea-actions/actions";
-import { TOP_IDEAS } from "@/lib/idea-queue-rules";
+import { staleReason, TOP_IDEAS } from "@/lib/idea-queue-rules";
 import { IdeaOpened } from "./idea-opened";
 import { ArchiveNote, IdeaImpact, PutAway, TopNote } from "./idea-parts";
 import { offers } from "@/lib/client-services";
 
+const nowMs = () => Date.now();
 const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 const tone = (n: number) => (n >= 75 ? "green" : n >= 55 ? "blue" : "gray") as "green" | "blue" | "gray";
 
@@ -32,7 +33,7 @@ export async function SocialIdeas({ searchParams }: { searchParams: SP }) {
     db.select({ id: socialMedia.id }).from(socialMedia).where(eq(socialMedia.clientId, c.id)),
   ]);
   const byScore = ideas.map((i) => ({ i, d: i.data as SocialIdeaData })).sort((a, b) => b.d.score - a.d.score), all = one(sp.all) === "1";
-  const open = byScore.filter((x) => x.i.status === "new"), away = byScore.filter((x) => x.i.status === "archived" || x.i.status === "merged");
+  const open = byScore.filter((x) => x.i.status === "new" && !staleReason(x.i, new Date(nowMs()))), away = byScore.filter((x) => x.i.status === "archived" || x.i.status === "merged");
   const top = all ? open : open.slice(0, TOP_IDEAS), list = [...top, ...byScore.filter((x) => x.i.status === "approved")];
   const sources: [string, boolean, string][] = [
     ["Your best posts", posts.length >= 4, posts.length >= 4 ? `${posts.length} posts` : "Refresh post results in Social overview"],

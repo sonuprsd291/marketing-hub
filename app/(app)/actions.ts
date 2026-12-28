@@ -459,7 +459,7 @@ export async function noteAlert(fd: FormData) {
     const e = readExplanation(prior.aiExplanation);
     if (e) await (await import("@/lib/ai-learning")).recordFeedback({ clientId: prior.clientId, feature: "alert_explainer", outcome: "edited", aiText: `${prior.message} → AI guessed: ${e.why}`, finalText: `Real reason: ${note}` });
   }
-  back(fd, "/dashboard?tab=alerts", { ok: how === "ours" ? "Closed as “This was us”. The same thing won't raise this alert again." : how ? "Resolved" : note ? "Note saved" : "Note cleared" });
+  back(fd, "/dashboard?tab=alerts", { ok: how === "ours" && ["posts_unpublished", "broken_pages"].includes(prior!.type) ? "Closed. The Hub remembers these pages as removed on purpose. The list is under Site problems." : how === "ours" ? "Closed as “This was us”. The same thing won't raise this alert again." : how ? "Resolved" : note ? "Note saved" : "Note cleared" });
 }
 
 /** Asks AI for a likely reason and next step on one alert. A suggestion for the team; reports still use only the team's reason. */

@@ -4,6 +4,7 @@ import { db, crmLeads, seoReleases, type Client } from "./db";
 import type { Range } from "./dates";
 import { isEcommerce } from "./client-reporting";
 import { ga4PageEvents, gscQuery } from "./integrations/google";
+import { foldSections } from "./gsc-sync-math";
 import { hasPages, isEnquiryEvent, pageLeads, type PageCount, type PageLeads } from "./page-leads-rules";
 
 /** Enquiries in the CRM per landing page: counts only. Same dates and rules as the Leads & sales page. */
@@ -16,7 +17,7 @@ async function crmCounts(clientId: string, r: Range): Promise<PageCount[]> {
 const ga4Counts = async (property: string, r: Range): Promise<PageCount[]> =>
   (await ga4PageEvents(property, r.start, r.end)).filter((x) => isEnquiryEvent(x.event)).map((x) => ({ page: x.page, search: x.channel === "Organic Search", n: x.keyEvents }));
 const pageClicks = async (site: string, r: Range) =>
-  (await gscQuery(site, { startDate: r.start, endDate: r.end, dimensions: ["page"], rowLimit: 5000 })).map((x) => ({ page: x.keys[0], clicks: x.clicks }));
+  foldSections(await gscQuery(site, { startDate: r.start, endDate: r.end, dimensions: ["page"], rowLimit: 5000 }), 0).map((x) => ({ page: x.keys[0], clicks: x.clicks }));
 
 /** Pages changed since the earlier period began: changes made in the Hub and ones logged by hand. */
 const workedPages = async (clientId: string, from: string, to: string) =>

@@ -68,3 +68,17 @@ test("four phases cover every step once, in order", async () => {
   assert.equal(next.item.key, "services");
   assert.equal(next.href, "/seo/services");
 });
+
+test("95% complete is done, with what is left listed; nothing and too little are not", () => {
+  const f = { ...empty, services: 1, servicesWithSegments: 1, seedGroupsPerService: [3], plannerKeywords: 6, sources: 3, keywords: 2583, withData: 2577, left: { "research.data": ["odd pot", "rare pot"] } };
+  const step = stepStates(f, {})[0], data = step.items.find((i) => i.key === "data");
+  assert.equal(step.status, "done"); assert.deepEqual(data.left, { n: 6, names: ["odd pot", "rare pot"] });
+  assert.notEqual(currentStep(stepStates(f, {})).step.key, "research", "6 of 2,583 never sends a client back to step 1");
+  assert.equal(autoCheck("research", "data", { ...f, withData: 2453 })[0], false, "94.97%");
+  assert.equal(autoCheck("research", "data", { ...f, keywords: 100, withData: 95 })[0], true);
+  assert.equal(autoCheck("indexing", "indexed", { ...empty, mappedLive: 10, mappedIndexed: 9 })[0], false);
+  assert.equal(autoCheck("indexing", "indexed", empty)[0], false, "no pages is not done");
+  assert.equal(autoCheck("indexing", "no_404", { ...empty, mappedLive: 100, mapped404: 1 })[0], false, "one broken page is one too many");
+  assert.equal(autoCheck("health", "spam", { ...empty, spamPages: 1, spamToCheck: 0 })[0], false);
+  assert.equal(stepStates({ ...f, withData: 2583 }, {})[0].items.find((i) => i.key === "data").left, undefined);
+});
