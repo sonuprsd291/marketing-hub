@@ -69,6 +69,17 @@ test("who closed it is kept; “This was us” ignores that account but not anot
   await security(daysAgo(0), snap([1, 5, 9]), snap([1, 5, 9])); a = await one("wp_new_admin"); assert.ok(!a.resolved, "marked resolved but account 9 is still there");
   await closeAlerts([a], "ours", "Asha", null); a = await one("wp_new_admin"); assert.ok(await reopenAlert(a, "Asha")); assert.deepEqual((await one("wp_new_admin")).evidence.items.sort(), ["5", "9"]);
 });
+test("put away stays closed over daily checks, keeps its reason out of reports, and is refused for critical alerts", async () => {
+  const say = (message, severity = "warning") => ({ type: "broken_pages", severity, message }), check = async (d, f) => { const rows = await latestAlerts(c.id, ["broken_pages"]), x = emptyChecked(); x.found.push(f); return saveCheck(c.id, d, rows, x); };
+  await check(daysAgo(3), say("3 pages are not found (404): /a")); let a = await one("broken_pages");
+  assert.equal(await closeAlerts([a], "away", "Asha", "Old pages"), 1); a = await one("broken_pages");
+  assert.deepEqual([a.resolved, a.closedHow, a.quiet, a.note], [true, "away", true, null]);
+  assert.equal((await db.select().from(alertEvents).where(eq(alertEvents.alertId, a.id))).find((e) => e.kind === "away").note, "Old pages");
+  assert.deepEqual(await check(daysAgo(2), say("4 pages are not found (404): /a")), []); assert.ok((await one("broken_pages")).resolved);
+  assert.equal((await check(daysAgo(1), say("12 pages are not found (404): /a"))).length, 1); assert.ok(!(await one("broken_pages")).resolved);
+  await db.update(alerts).set({ severity: "critical" }).where(eq(alerts.id, a.id)); assert.equal(await closeAlerts([await one("broken_pages")], "away", "Asha", null), 0);
+  await db.delete(alerts).where(eq(alerts.id, a.id));
+});
 test("an explanation goes when the alert's text changes, and stays when it doesn't", async () => {
   await security(daysAgo(0), snap([1]), snap([1, 21])); let a = await one("wp_new_admin"); assert.ok(!a.resolved);
   const set = () => db.update(alerts).set({ aiExplanation: "about account 21", aiExplainedAt: new Date() }).where(eq(alerts.id, a.id));

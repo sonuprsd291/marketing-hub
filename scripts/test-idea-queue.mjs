@@ -30,18 +30,23 @@ test("work already approved keeps its place, and an idea that breaks the client'
   const same = idea("Improve CTR", { id: "same", createdAt: ago(9), ...page("clay-pots", "ctr") });
   assert.deepEqual(tidyPlan([big, same], facts, now, new Set(["big"])).merge, [{ id: "big", into: "same" }]);
 });
-test("archived 30 days after it was made, or at once when its page is gone", () => {
-  const old = idea("Old", { id: "old", createdAt: ago(30), lastOpenedAt: ago(1) }), day29 = idea("Nearly", { id: "d29", createdAt: ago(29.9) }), doing = idea("Doing", { id: "do", status: "approved", createdAt: ago(80) });
+test("archived 14 days after it was made, or at once when its page is gone", () => {
+  const old = idea("Old", { id: "old", createdAt: ago(14), lastOpenedAt: ago(1) }), day29 = idea("Nearly", { id: "d29", createdAt: ago(13.9) }), doing = idea("Doing", { id: "do", status: "approved", createdAt: ago(80) });
   assert.deepEqual(tidyPlan([old, day29, doing], NO_FACTS, now).archive, [{ id: "old", why: "old" }]);
   const moved = idea("Moved", { id: "mv", data: { page: "https://a.in/moved" } }), state = (p) => (p.endsWith("/moved") ? "forwards" : null);
   assert.deepEqual(tidyPlan([moved, day29], NO_FACTS, now, new Set(), state).archive, [{ id: "mv", why: "forwards" }]);
   const p = tidyPlan([idea("Twin", { id: "t1", createdAt: ago(40) }), idea("Twin", { id: "t2", createdAt: ago(5) })], NO_FACTS, now);
   assert.deepEqual(p, { merge: [], archive: [{ id: "t1", why: "old" }] }, "an old idea never takes a fresh one with it");
 });
-test("a restored idea is shown again for 30 days, whatever its page does", () => {
+test("a restored idea is shown again for 14 days, whatever its page does", () => {
   const back = (days) => idea("Back", { createdAt: ago(200), data: { page: "https://a.in/moved", restoredAt: ago(days).toISOString() } });
   assert.equal(staleReason(back(3), now, () => "gone"), null);
-  assert.equal(staleReason(back(31), now), "old");
+  assert.equal(staleReason(back(15), now), "old");
+});
+test("an approved idea nobody started is put away after 30 days; one with work on it stays", () => {
+  const past = { status: "approved", createdAt: ago(35), lastOpenedAt: ago(35) };
+  const list = [idea("Idle", { id: "idle", ...past }), idea("Opened lately", { id: "seen", ...past, lastOpenedAt: ago(10) }), idea("Being built", { id: "work", ...past, data: { changeId: "x" } }), idea("Post", { id: "post", ...past, type: "social_idea", data: { channel: "social" } })];
+  assert.deepEqual(tidyPlan(list, NO_FACTS, now).archive, [{ id: "idle", why: "idle" }]);
 });
 test("a page that only changed its spelling is still the page", () => {
   const c = (finalUrl, status = 200, hops = [{ url: "x", status: 301 }]) => ({ status, finalUrl, hops, error: "" });

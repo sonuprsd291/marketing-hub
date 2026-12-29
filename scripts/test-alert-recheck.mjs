@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nextStep, itemsOf, stillThere, recheckSecurity, emptyChecked, mergeEvidence, markOurs, checkLine, oneOff, adsQuiet, stoppedNow, withoutAwareness } from "../lib/alert-recheck-rules.ts";
+import { oldDayFigure, nextStep, itemsOf, stillThere, recheckSecurity, emptyChecked, mergeEvidence, markOurs, checkLine, oneOff, adsQuiet, stoppedNow, withoutAwareness } from "../lib/alert-recheck-rules.ts";
 import { securityAlerts, adminMessage } from "../lib/site-security-rules.ts";
 
 const row = (x = {}) => ({ resolved: false, closedHow: null, quiet: false, day: "2026-12-01", lastDay: "2026-12-10", evidence: null, message: "", ...x });
@@ -90,4 +90,24 @@ test("awareness campaigns are taken out of clicks and cost per lead", () => {
   const views = [{ date: "2026-12-28", spend: 500, impressions: 100000, clicks: 0, leads: 0 }, { date: "2026-12-27", spend: 900, impressions: 9000, clicks: 9, leads: 0 }];
   assert.deepEqual(withoutAwareness(all, views, day), { spend: 1000, impressions: 10000, clicks: 140, leads: 20, purchases: 3 });
   assert.deepEqual(withoutAwareness(all, [], day), all);
+});
+test("put away: quiet while it is the same, back when it is worse or returns after it was gone", () => {
+  const away = (x) => row({ resolved: true, closedHow: "away", quiet: true, severity: "warning", message: "10 pages are not found (404): /a", ...x }), g = (message, severity = "warning", evidence) => ({ type: "broken_pages", severity, message, evidence });
+  assert.equal(nextStep(away(), { finding: g("11 pages are not found (404): /a"), day }), "none");
+  assert.equal(nextStep(away(), { still: true, day }), "none");
+  assert.equal(nextStep(away(), { finding: g("25 pages are not found (404): /a"), day }), "reopen", "many more");
+  assert.equal(nextStep(away({ message: "1 page is not found (404): /a" }), { finding: g("3 pages are not found (404): /a"), day }), "none", "a few more is not news");
+  assert.equal(nextStep(away({ severity: "info" }), { finding: g("10 pages are not found (404): /a"), day }), "reopen", "more serious");
+  assert.equal(nextStep(away(), { gone: true, day }), "unquiet");
+  const plugins = away({ message: "New plugin installed: a.", evidence: { items: ["added:a"] } });
+  assert.equal(nextStep(plugins, { finding: g("New plugin installed: a.", "warning", { items: ["added:a"] }), day }), "none");
+  assert.equal(nextStep(plugins, { finding: g("New plugin installed: b.", "warning", { items: ["added:b"] }), day }), "reopen", "another plugin is news");
+  const drop = away({ message: "Google rankings dropped", evidence: { items: ["8.8|pla"] } });
+  assert.equal(nextStep(drop, { finding: g("x", "warning", { items: ["9.1|pla"] }), day }), "none", "the same keyword");
+  assert.equal(nextStep(drop, { finding: g("x", "warning", { items: ["4|corn"] }), day }), "reopen");
+});
+test("one bad day's cost or click rate closes after a week without a repeat; days without leads need proof", () => {
+  const r = (lastDay, x = {}) => row({ lastDay, ...x });
+  assert.ok(oldDayFigure("meta_cpl_spike", r("2026-12-10"), "2026-12-18")); assert.ok(!oldDayFigure("meta_cpl_spike", r("2026-12-10"), "2026-12-17"));
+  assert.ok(!oldDayFigure("meta_zero_leads", r("2026-12-10"), "2026-12-28")); assert.ok(!oldDayFigure("meta_cpl_spike", r("2026-12-10", { resolved: true }), "2026-12-28"));
 });

@@ -1,7 +1,7 @@
 import { Badge } from "./ui";
 import Link from "./client-link";
 import { SubmitButton } from "./client-widgets";
-import { ARCHIVE_DAYS, IMPACT_LABEL, STALE_TEXT, TOP_IDEAS, type Impact, type StaleWhy } from "@/lib/idea-queue-rules";
+import { ARCHIVE_DAYS, IDLE_DAYS, IMPACT_LABEL, STALE_TEXT, TOP_IDEAS, type Impact, type StaleWhy } from "@/lib/idea-queue-rules";
 import { restoreIdea } from "@/app/(app)/ideas/actions";
 
 const TONE = { high: "green", medium: "blue", low: "gray", unknown: "gray" } as const;
@@ -21,7 +21,7 @@ export function TopNote({ shown, total, all, href, perClient }: { shown: number;
   if (all && total <= TOP_IDEAS) return null;
   return <p className="mb-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">{all ? `All ${total} ideas, likely best first.` : `The top ${TOP_IDEAS}${perClient ? " for each client" : ""} by likely impact, out of ${total}.`} <Link href={href} className="link">{all ? `Show the top ${TOP_IDEAS}` : `Show all ${total}`}</Link></p>;
 }
-export const ArchiveNote = () => <p className="mb-3 text-xs text-slate-500">Ideas over {ARCHIVE_DAYS} days old, ideas for a page that is gone or forwards elsewhere, and duplicates joined with another idea. Nothing here is deleted.</p>;
+export const ArchiveNote = () => <p className="mb-3 text-xs text-slate-500">Ideas over {ARCHIVE_DAYS} days old, ideas for a page that is gone or forwards elsewhere, approved ideas nobody started in {IDLE_DAYS} days, and duplicates joined with another idea. Nothing here is deleted.</p>;
 
 export function PutAway({ id, status, data, back }: { id: string; status: string; data: Record<string, unknown>; back: string }) {
   return <form action={restoreIdea} className="mt-3 flex flex-wrap items-center gap-3"><input type="hidden" name="id" value={id} /><input type="hidden" name="back" value={back} />

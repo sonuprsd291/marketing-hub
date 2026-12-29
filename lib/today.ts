@@ -1,5 +1,5 @@
 import "server-only";
-import { and, count, desc, eq, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { db, alerts, socialPosts, tasks, clients } from "@/lib/db";
 import { monthRange } from "@/lib/task-rules";
 import { inboxCounts } from "@/lib/inbox";
@@ -26,7 +26,7 @@ export async function todayFor(ids: string[] | null, userId: string, services: T
       clientId: alerts.clientId, n: sql<number>`count(*)::int`,
       critical: sql<number>`count(*) filter (where ${alerts.severity} = 'critical')::int`,
       latest: sql<string | null>`(array_agg(${alerts.message} order by (${alerts.severity} = 'critical') desc, ${alerts.createdAt} desc))[1]`,
-    }).from(alerts).where(and(eq(alerts.resolved, false), inScope(alerts.clientId))).groupBy(alerts.clientId),
+    }).from(alerts).where(and(eq(alerts.resolved, false), ne(alerts.severity, "info"), inScope(alerts.clientId))).groupBy(alerts.clientId),
     db.select({ clientId: socialPosts.clientId, n: count() }).from(socialPosts).where(and(eq(socialPosts.status, "failed"), inScope(socialPosts.clientId))).groupBy(socialPosts.clientId),
     db.select({
       clientId: tasks.clientId, n: sql<number>`count(*)::int`,

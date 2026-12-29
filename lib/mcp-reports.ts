@@ -65,7 +65,7 @@ export async function updateReportSummary(w: Who, a: { id: string; summary: stri
 }
 
 /** Closes an alert the way the Hub's buttons do (who and why are kept), or only saves the reason for it. */
-export async function updateAlert(w: Who, a: { id: string; action: "resolved" | "this_was_us" | "note"; reason?: string }) {
+export async function updateAlert(w: Who, a: { id: string; action: "resolved" | "this_was_us" | "put_away" | "note"; reason?: string }) {
   await allowChange(w, "drafts", "edit_content");
   const al = await db.query.alerts.findFirst({ where: eq(alerts.id, uuid(a.id, "open_alerts")) });
   if (!al) throw new ToolError("Alert not found. Get ids from open_alerts.");
@@ -73,9 +73,10 @@ export async function updateAlert(w: Who, a: { id: string; action: "resolved" | 
   if (a.action === "note") {
     if (!note) throw new ToolError("Give the reason to save.");
     await db.update(alerts).set({ note }).where(eq(alerts.id, al.id));
-  } else if (!(await closeAlerts([al], a.action === "this_was_us" ? "ours" : "fixed", by(w), note))) throw new ToolError("This alert is already closed.");
+  } else if (a.action === "put_away" && al.severity === "critical") throw new ToolError("A critical alert can't be put away. Fix it, or close it as this_was_us if it was done on purpose.");
+  else if (!(await closeAlerts([al], a.action === "this_was_us" ? "ours" : a.action === "put_away" ? "away" : "fixed", by(w), note))) throw new ToolError("This alert is already closed.");
   return {
-    id: al.id, alert: al.message, closed: a.action !== "note" || al.resolved, reason: note ?? al.note,
-    note: a.action === "note" ? "Reason saved; client reports use it." : a.action === "this_was_us" ? "Closed. The same thing won't raise this alert again until it has gone away once." : "Closed. It opens again if the next daily check still finds the problem.",
+    id: al.id, alert: al.message, closed: a.action !== "note" || al.resolved, reason: a.action === "put_away" ? al.note : note ?? al.note,
+    note: a.action === "note" ? "Reason saved; client reports use it." : a.action === "put_away" ? "Put away. It opens again only if it gets worse, or comes back after it has gone. The reason is kept in the alert's history, not in reports." : a.action === "this_was_us" ? "Closed. The same thing won't raise this alert again until it has gone away once." : "Closed. It opens again if the next daily check still finds the problem.",
   };
 }

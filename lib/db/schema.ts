@@ -566,11 +566,11 @@ export const alerts = pgTable(
     checkState: text("check_state"),
     /** What is wrong, so the next check can test exactly that (lib/alert-recheck-rules.ts). */
     evidence: jsonb("evidence").$type<{ items?: string[]; ours?: string[]; usual?: number }>(),
-    /** fixed | ours | auto | replaced. Null on alerts closed before this was kept. */
+    /** fixed | ours | away | auto | replaced. Null on alerts closed before this was kept. */
     closedHow: text("closed_how"),
     closedBy: text("closed_by"),
     closedAt: timestamp("closed_at", { withTimezone: true }),
-    /** "This was us": the same problem stays closed until a check has seen it gone once. */
+    /** "This was us" and "Put away": the same problem stays closed until a check has seen it gone once (put away: or until it is worse). */
     quiet: boolean("quiet").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -581,7 +581,7 @@ export const alerts = pgTable(
 export const alertEvents = pgTable("alert_events", {
   id: uuid("id").primaryKey().defaultRandom(),
   alertId: uuid("alert_id").notNull().references(() => alerts.id, { onDelete: "cascade" }),
-  kind: text("kind").notNull(), // opened | reopened | fixed | ours | auto
+  kind: text("kind").notNull(), // opened | reopened | fixed | ours | away | auto
   by: text("by").notNull(),
   note: text("note"),
   at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),

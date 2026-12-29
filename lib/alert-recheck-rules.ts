@@ -8,8 +8,8 @@ import { unpublishedMessage, type WpSnapshot } from "./site-security-rules";
 /** items: what is still wrong (account ids, plugins, pages). ours: the ones the team said were theirs. usual: the normal figure when it started. */
 export type Evidence = { items?: string[]; ours?: string[]; usual?: number };
 export type Finding = { type: string; severity: string; message: string; evidence?: Evidence };
-export type ClosedHow = "fixed" | "ours" | "auto" | "replaced";
-export type AlertRow = { resolved: boolean; closedHow: string | null; quiet: boolean; day: string; lastDay: string | null; evidence: Evidence | null; message: string };
+export type ClosedHow = "fixed" | "ours" | "away" | "auto" | "replaced";
+export type AlertRow = { resolved: boolean; closedHow: string | null; quiet: boolean; day: string; lastDay: string | null; evidence: Evidence | null; message: string; severity?: string };
 /** What one daily check learned. Types it says nothing about could not be checked. */
 export type Checked = { found: Finding[]; gone: Map<string, string>; still: Set<string>; items: Map<string, { items: string[]; ours: string[]; /** What to say now that some of it is over. */ message?: string; severity?: string }> };
 export const emptyChecked = (): Checked => ({ found: [], gone: new Map(), still: new Set(), items: new Map() });
@@ -33,6 +33,9 @@ export function untestable(type: string, connected: Record<keyof typeof SOURCE_N
 const DAY_FIGURE = /^(meta_(cpl_high|cpl_spike|low_ctr|zero_leads)|gads_(cpc_spike|cost_spike|zero_conv))$/;
 /** Day-figure alerts of an ad source that was read and showed nothing for the whole period. "Stopped spending" stays: that is still true. */
 export const adsQuiet = (types: Iterable<string>, prefix: "meta_" | "gads_", x: { read: boolean; spend: number; impressions: number }): string[] => (x.read && !(x.spend > 0) && !(x.impressions > 0) ? [...types].filter((t) => t.startsWith(prefix) && DAY_FIGURE.test(t)) : []);
+/** One bad day's cost or click rate, not seen again for this long, is old news. Days without any leads are left out: those need proof. */
+export const DAY_FIGURE_DAYS = 7;
+export const oldDayFigure = (type: string, row: Pick<AlertRow, "resolved" | "day" | "lastDay">, today: string) => /^(meta_(cpl_high|cpl_spike|low_ctr)|gads_(cpc_spike|cost_spike))$/.test(type) && !row.resolved && daysBetween(row.lastDay ?? row.day, today) > DAY_FIGURE_DAYS;
 /** The numbers left after taking out campaigns that only buy views: those are not judged on clicks or cost per lead. */
 export function withoutAwareness<T extends { spend: number; impressions: number; clicks: number; leads: number }>(t: T, rows: { date: string; spend: number; impressions: number; clicks: number; leads: number }[], range: { start: string; end: string }): T {
   const out = { ...t };
@@ -96,6 +99,16 @@ const GONE_SECURITY: Record<(typeof SECURITY)[number], string> = { wp_new_admin:
 
 export type Step = "create" | "refresh" | "reopen" | "close" | "unquiet" | "none";
 const daysBetween = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 86400000;
+const RANK: Record<string, number> = { info: 0, warning: 1, critical: 2 };
+const leading = (m: string) => Number(/^(\d+) /.exec(m)?.[1] ?? NaN);
+/** Something put away comes back only when it is worse: more serious, about something new, or at least twice as many (and five more). */
+export function worse(row: Pick<AlertRow, "severity" | "evidence" | "message">, f: Finding): boolean {
+  if ((RANK[f.severity] ?? 0) > (RANK[row.severity ?? "critical"] ?? 0)) return true;
+  // A dropped keyword is kept as "place|keyword"; the place differs a little from week to week.
+  const name = (i: string) => i.replace(/^[\d.]+\|/, ""), known = [...(row.evidence?.items ?? []), ...(row.evidence?.ours ?? [])].map(name), was = leading(row.message), is = leading(f.message);
+  if (row.evidence?.items && f.evidence?.items?.some((i) => !known.includes(name(i)))) return true;
+  return is >= was * 2 && is >= was + 5;
+}
 /** What to do with the newest alert of one kind after a check. */
 export function nextStep(row: AlertRow | null, x: { finding?: Finding | null; gone?: boolean; still?: boolean; day: string }): Step {
   const f = x.finding ?? null;
@@ -104,6 +117,7 @@ export function nextStep(row: AlertRow | null, x: { finding?: Finding | null; go
   // Closed before the Hub kept who closed it: leave it in the past.
   if (!row.closedHow) return f ? "create" : "none";
   if (!f) return x.gone && row.quiet ? "unquiet" : x.still && !row.quiet ? "reopen" : "none";
+  if (row.quiet && row.closedHow === "away") return worse(row, f) ? "reopen" : "none";
   if (f.evidence?.items) { if (!f.evidence.items.some((i) => !(row.evidence?.ours ?? []).includes(i))) return "none"; return "reopen"; }
   if (row.quiet) return "none";
   const last = row.lastDay ?? row.day;
@@ -122,7 +136,7 @@ export function mergeEvidence(row: AlertRow | null, f: Finding | null, now?: { i
 /** "This was us": everything it was about is now known to be the team's. */
 export const markOurs = (type: string, message: string, e: Evidence | null): Evidence | null => { const items = itemsOf(type, message, e); return items ? { ...e, items: [], ours: uniq([...(e?.ours ?? []), ...items]) } : e; };
 
-export const HOW_LABEL: Record<ClosedHow, string> = { fixed: "Resolved", ours: "This was us", auto: "Closed by the daily check", replaced: "Replaced by a newer alert" };
+export const HOW_LABEL: Record<ClosedHow, string> = { fixed: "Resolved", ours: "This was us", away: "Put away", auto: "Closed by the daily check", replaced: "Replaced by a newer alert" };
 /** One plain line under an open alert: what the last check could say about it. */
 export function checkLine(a: { type: string; checkState: string | null; checkedAt: Date | null }, date: (d: Date) => string): string {
   if (oneOff(a.type)) return "This happened once, so the Hub can't retest it. Close it when you have dealt with it.";

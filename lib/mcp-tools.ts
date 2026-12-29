@@ -1,6 +1,6 @@
 import "server-only";
 import { ideaOnly, impactFacts, lightIdea, staleIdeas } from "./idea-queue";
-import { ARCHIVE_DAYS, TOP_IDEAS, channelOf, rankIdeas, topPerClient } from "./idea-queue-rules";
+import { ARCHIVE_DAYS, IDLE_DAYS, TOP_IDEAS, channelOf, rankIdeas, topPerClient } from "./idea-queue-rules";
 import { adviceOf, changeProblems, ideaProblems } from "./advice";
 import { NO_RULES } from "./advice-rules";
 import { and, desc, eq, gte, inArray, lte, ne, sql, asc } from "drizzle-orm";
@@ -348,7 +348,7 @@ export async function ideas(c: Client | null, kind?: "social" | "seo" | "paid", 
   });
   return {
     toReview: fresh.slice(0, 100).map(line), approved: ranked.filter((r) => r.status === "approved").slice(0, 60).map(line), totalToReview: ranked.filter((r) => r.status === "new").length,
-    note: `${all ? "Every idea to review" : `The top ${TOP_IDEAS} ideas to review per client and channel`}, best first by the client's own numbers. impact "unknown" means there are no numbers yet, not that it is low. Ideas that break a client's own rules are ${all ? "marked" : "left out; ask for all to see them"}. Ideas over ${ARCHIVE_DAYS} days old, or for a page that is gone or forwards elsewhere, are archived in the Hub and can be restored there.`,
+    note: `${all ? "Every idea to review" : `The top ${TOP_IDEAS} ideas to review per client and channel`}, best first by the client's own numbers. impact "unknown" means there are no numbers yet, not that it is low. Ideas that break a client's own rules are ${all ? "marked" : "left out; ask for all to see them"}. Ideas over ${ARCHIVE_DAYS} days old, or for a page that is gone or forwards elsewhere, and approved ones nobody started in ${IDLE_DAYS} days, are archived in the Hub and can be restored there.`,
   };
 }
 
