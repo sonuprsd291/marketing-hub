@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkPhoto, checklist, cleanPost, cleanProduct, imageSize, keywordPlan, listingResult, photoPlan, postBody, weeklySlots, whenOf, words } from "../lib/gbp-items-rules.ts";
+import { checkPhoto, checklist, cleanPost, cleanProduct, imageSize, keywordPlan, listingResult, photoKinds, photoPlan, postBody, weeklySlots, whenOf, words } from "../lib/gbp-items-rules.ts";
 import { attributesFrom, attributesNow, categoriesOf, cleanOpening, cleanPhones, patchOf, sameValue, showValue, valuesOf } from "../lib/gbp-profile-rules.ts";
 import { factsOf, mergeChanges, outsideChanges } from "../lib/gbp-check-rules.ts";
 
@@ -83,4 +83,15 @@ test("other listing sites: same number, another number, or no answer", () => {
   assert.equal(listingResult("<p>Call +91 98765-43210</p>", "+91 98765 43210"), "same");
   assert.equal(listingResult('<a href="tel:+919999988888">', "+91 98765 43210"), "differs");
   assert.equal(listingResult("<p>Please enable JavaScript</p>", "+91 98765 43210"), "unread");
+});
+
+test("photo choices put what is missing first, and guess nothing without Google's answer", () => {
+  const plan = photoPlan([{ category: "LOGO", at: "2026-10-01T00:00:00Z" }, ...[1, 2, 3].map(() => ({ category: "EXTERIOR", at: "2026-09-01T00:00:00Z" }))], new Date("2026-12-27"));
+  const kinds = photoKinds(plan), at = (k) => kinds.findIndex((x) => x.key === k), of = (k) => kinds[at(k)];
+  assert.ok(at("COVER") < at("EXTERIOR"));
+  assert.equal(of("COVER").have, 0);
+  assert.ok(of("EXTERIOR").have >= of("EXTERIOR").want);
+  assert.equal(kinds.at(-1).key, "ADDITIONAL");
+  assert.equal(of("ADDITIONAL").want, 0);
+  assert.ok(photoKinds(null).every((k) => k.want === 0 && k.have === 0));
 });

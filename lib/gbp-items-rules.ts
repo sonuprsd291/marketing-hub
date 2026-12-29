@@ -169,3 +169,10 @@ export function listingResult(html: string, phone: string): ListingResult {
   if (squeezed.includes(own)) return "same";
   return /(?:tel:|\+91)0?\d{10}/.test(squeezed) ? "differs" : "unread";
 }
+
+/** Every kind of photo to choose from, the ones still missing first. Without an answer from Google (`null`) nothing is called missing. */
+export function photoKinds(plan: ReturnType<typeof photoPlan> | null) {
+  const need = new Map(plan?.needs.map((n) => [n.category as string, n]));
+  return Object.entries(PHOTO_CATEGORIES).map(([key, label]) => { const n = need.get(key), want = plan && key !== "ADDITIONAL" ? n?.want ?? 1 : 0; return { key, label, tip: n?.tip, have: n?.have ?? want, want }; })
+    .sort((a, b) => Number(b.have < b.want) - Number(a.have < a.want) || Number(b.want > 0) - Number(a.want > 0));
+}

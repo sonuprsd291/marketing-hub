@@ -8,6 +8,7 @@ import { cn, num } from "@/lib/format";
 import { SubmitButton } from "./client-widgets";
 import { Can } from "./permissions";
 import { Select } from "./select";
+import { BranchBar, NotLinked } from "./local-ui";
 import { Badge, Card, Field } from "./ui";
 
 const TONE: Record<Band, string> = { top: "bg-emerald-600 text-white", near: "bg-amber-300 text-amber-950", low: "bg-orange-600 text-white", none: "bg-slate-200 text-slate-600" };
@@ -18,13 +19,13 @@ const more = "cursor-pointer text-sm font-medium text-blue-700";
 /** Local → Map ranking: where the branch shows on Google Maps around it, and who shows above it. */
 export async function MapRanking({ client: c, location, keyword, date }: { client: Client; location?: string; keyword?: string; date?: string }) {
   const r = await mapReport(c, { location, keyword, date });
-  if (!r) return <Card className="mb-6"><p className="text-sm text-slate-600">Link {c.name}&apos;s Google Business Profile in <Link href={`/clients/${c.id}/edit#lead-sources`} className="link">Client setup → Leads & listings</Link> to see where it ranks on Google Maps.</p></Card>;
+  if (!r) return <NotLinked c={c} />;
   const href = (o: { loc?: string; q?: string | null; on?: string }) => `/local?${new URLSearchParams({ client: c.id, part: "map", loc: o.loc ?? r.location, ...(o.q ? { q: o.q } : {}), ...(o.on ? { on: o.on } : {}) })}`;
   const ids = <><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="location" value={r.location} />{r.keyword && <input type="hidden" name="q" value={r.keyword} />}</>;
   const { scan, summary: s, previous } = r, spots = new Map(scan?.spots.map((x) => [x.point, x])), moved = previous ? s.top3 - previous.top3 : 0;
   return <>
     {!r.connected && <div className="mb-6 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">Map checks use DataForSEO, a paid service (about $0.03 per search). Turn it on in <Link href="/settings?tab=connections" className="link">Settings → Connections</Link>.</div>}
-    {r.places.length > 1 && <nav aria-label="Location" className="mb-4 flex flex-wrap gap-2">{r.places.map((p) => <Link key={p.id} href={href({ loc: p.id })} aria-current={p.id === r.location ? "page" : undefined} className={chip(p.id === r.location)}>{p.label}</Link>)}</nav>}
+    <BranchBar c={c} places={r.places} id={r.location} part="map" />
     {r.keyword && <Card title={`“${r.keyword}”`} className="mb-6" actions={r.connected ? <Can permission="manage_clients"><form action={checkMapNow}>{ids}<SubmitButton permission="manage_clients" className="btn-primary btn-sm" pendingText="Starting…" confirm={`Check ${r.keywords.length} ${r.keywords.length === 1 ? "search" : "searches"} now? DataForSEO charges about $${r.cost.toFixed(2)}.`}>Check now</SubmitButton></form></Can> : undefined}>
       {r.keywords.length > 1 && <nav aria-label="Search" className="mb-5 flex flex-wrap gap-2">{r.keywords.map((k) => <Link key={k} href={href({ q: k })} aria-current={k === r.keyword ? "page" : undefined} className={chip(k === r.keyword)}>{k}</Link>)}</nav>}
       {r.running && <form action={readMapResults} className="mb-5 flex flex-wrap items-center gap-3 rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-900">{ids}<span>Checking now: {r.running.got} of {r.running.expected} spots in.</span><SubmitButton className="btn btn-sm" pendingText="Loading…">Refresh</SubmitButton></form>}
