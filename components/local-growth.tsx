@@ -6,6 +6,7 @@ import { prettyDate, prettyRange } from "@/lib/dates";
 import { num } from "@/lib/format";
 import { INSIGHTS } from "@/lib/review-insight-rules";
 import { SubmitButton } from "./client-widgets";
+import { NotLinked } from "./gbp-live";
 import { OutArrow } from "./move-arrow";
 import { Can } from "./permissions";
 import { Badge, Card, Delta, Field } from "./ui";
@@ -17,7 +18,7 @@ const Page = ({ url }: { url: string }) => <a href={url} target="_blank" rel="no
 const dayOf = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 type Range = { start: string; end: string };
 
-/** Local → Searches: "near me" and city searches on Google, how high the site ranks and with which page. */
+/** Local → Local searches: "near me" and city searches on Google, how high the site ranks and with which page. */
 export async function LocalSearches({ client: c, range, prev, pagesHref }: { client: Client; range: Range; prev: Range; pagesHref: string }) {
   if (!c.gscSiteUrl) return <Card className="mb-6"><p className="text-sm text-slate-600">Connect {c.name}&apos;s Search Console in <Link href={`/clients/${c.id}/edit#channels`} className="link">Client setup</Link> to see the &ldquo;near me&rdquo; and city searches people use.</p></Card>;
   const r = await localSearches(c, range, prev);
@@ -43,14 +44,14 @@ export async function LocalSearches({ client: c, range, prev, pagesHref }: { cli
   </Card>;
 }
 
-/** Local → Reviews: what customers praise and complain about. Read by AI only when someone asks. */
+/** Local → What customers say: what they praise and complain about. Read by AI only when someone asks. */
 export async function ReviewInsights({ client: c }: { client: Client }) {
   const r = await reviewInsights(c.id), d = r.data;
-  if (!d && r.written < INSIGHTS.min) return null;
+  if (!d && r.written < INSIGHTS.min) return <Card className="mb-6"><p className="text-sm text-slate-600">{r.written ? `Only ${num(r.written)} written review${r.written === 1 ? "" : "s"} in the last year. ` : "No written reviews in the last year. "}At least {INSIGHTS.min} are needed to see a pattern. <Link href="/local?part=growth" className="link">Get more reviews</Link></p></Card>;
   const id = <input type="hidden" name="clientId" value={c.id} />;
   const read = <Can permission="edit_content"><form action={readReviewThemes}>{id}<SubmitButton permission="edit_content" className={d ? "btn btn-sm" : "btn-primary btn-sm"} pendingText="Reading, about a minute…">{d ? "Read again" : "Read the reviews with AI"}</SubmitButton></form></Can>;
-  if (!d) return <Card id="review-insights" title="What customers say" className="mb-6 scroll-mt-24" actions={read}><p className="text-sm text-slate-600">See what customers praise and what they complain about, from {num(r.written)} written reviews in the last year.</p></Card>;
-  return <Card id="review-insights" title="What customers say" className="mb-6 scroll-mt-24" actions={read}>
+  if (!d) return <Card id="review-insights" title="Themes in the reviews" className="mb-6 scroll-mt-24" actions={read}><p className="text-sm text-slate-600">See what customers praise and what they complain about, from {num(r.written)} written reviews in the last year.</p></Card>;
+  return <Card id="review-insights" title="Themes in the reviews" className="mb-6 scroll-mt-24" actions={read}>
     <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2">
       {([["They like", d.praise, false], ["They complain about", d.complaints, true]] as const).map(([title, list, bad]) => <section key={title}>
         <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
@@ -67,13 +68,13 @@ export async function ReviewInsights({ client: c }: { client: Client }) {
   </Card>;
 }
 
-/** Local → Reviews: up to three competitors per branch, with figures typed in once a month. */
+/** Local → Competitors: up to three competitors per branch, with figures typed in once a month. */
 export async function LocalCompetitors({ client: c }: { client: Client }) {
   const r = await competitorNotes(c.id);
-  if (!r.branches.length) return null;
+  if (!r.branches.length) return <NotLinked c={c} />;
   const many = r.branches.length > 1, shown = r.branches.filter((b) => b.rows.length), open = r.branches.filter((b) => !b.full), due = shown.some((b) => b.due), id = <input type="hidden" name="clientId" value={c.id} />;
   const mapsLink = (x: { name: string; mapsUrl: string }) => x.mapsUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(x.name)}`;
-  return <Card id="competitors" title="Competitors" className="mb-6 scroll-mt-24" actions={due ? <Badge tone="amber">Update due this month</Badge> : undefined}>
+  return <Card id="competitors" title="You and nearby businesses" className="mb-6 scroll-mt-24" actions={due ? <Badge tone="amber">Update due this month</Badge> : undefined}>
     {!shown.length && <p className="text-sm text-slate-600">Pick up to three nearby competitors and enter their Google rating and review count once a month to see the gap.</p>}
     <div className="space-y-8">{shown.map((b) => <section key={b.id}>
       {many && <h3 className="mb-2 text-sm font-semibold text-slate-900">{b.label}</h3>}

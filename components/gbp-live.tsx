@@ -9,7 +9,7 @@ import { saveReviewTarget } from "@/app/(app)/local/profile-actions/actions";
 import { ReviewAsk } from "./review-ask";
 import { CopyText } from "./channel-tools";
 import { num } from "@/lib/format";
-import { prettyDate } from "@/lib/dates";
+import { prettyDate, prettyRange } from "@/lib/dates";
 import { draftReply, postReply, saveReplyDraft, syncClientLink } from "@/app/(app)/clients/link-actions/actions";
 import { Card, Stat, Badge } from "./ui";
 import { SubmitButton } from "./client-widgets";
@@ -17,19 +17,19 @@ import { Can } from "./permissions";
 
 const stars = (n: number) => "★".repeat(n) + "☆".repeat(Math.max(0, 5 - n));
 
-const NotLinked = ({ c }: { c: Client }) => <div className="mb-6 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
+export const NotLinked = ({ c }: { c: Client }) => <div className="mb-6 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
   <strong>See calls, directions and reviews here, and reply from the Hub.</strong> Link {c.name}&apos;s Google Business Profile in{" "}
   <Link href={`/clients/${c.id}/edit#lead-sources`} className="link">Client setup → Leads & listings</Link>.
 </div>;
 
 /** Local → Overview: the live numbers, with each branch one click away. */
-export async function GbpNumbers({ client: c, range, prev, here, reviewsHref }: { client: Client; here: string; range: { start: string; end: string }; prev: { start: string; end: string }; reviewsHref: string }) {
+export async function GbpNumbers({ client: c, range, prev, here, href }: { client: Client; here: string; range: { start: string; end: string }; prev: { start: string; end: string }; /** Address of another Local page. */ href: (part: string) => string }) {
   const link = await getLink(c.id, "gbp");
   if (!link?.config.location) return <NotLinked c={c} />;
-  const s = await gbpSummary(c.id, range, prev), notLoaded = s.branches.filter((b) => b.error).length, waiting = s.waiting.length;
+  const s = await gbpSummary(c.id, range, prev), notLoaded = s.branches.filter((b) => b.error).length;
   // With data for these dates, none at all is a real 0, not "no data".
   const before = (k: "calls" | "websiteClicks" | "directions") => (s.cur.days && !s.cur[k] && !s.old[k] ? undefined : s.old[k]);
-  return <Card title="Results" className="mb-6" actions={<div className="flex flex-wrap items-center gap-2">{link.lastError ? <Badge tone="red">Sync error</Badge> : notLoaded ? <Badge tone="amber">{`${notLoaded} not fully loaded`}</Badge> : null}
+  return <Card title={`How the Google profile is going · ${prettyRange(range)}`} className="mb-6" actions={<div className="flex flex-wrap items-center gap-2">{link.lastError ? <Badge tone="red">Sync error</Badge> : notLoaded ? <Badge tone="amber">{`${notLoaded} not fully loaded`}</Badge> : null}
     <Can permission="sync_data"><form action={syncClientLink}><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="provider" value="gbp" /><input type="hidden" name="returnTo" value={here} /><SubmitButton permission="sync_data" className="btn btn-sm" pendingText="Updating…">Update now</SubmitButton></form></Can></div>}>
     {link.lastError && <p className="mb-3 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{link.lastError}</p>}
     <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
@@ -37,9 +37,8 @@ export async function GbpNumbers({ client: c, range, prev, here, reviewsHref }: 
       <Stat label="Website clicks" value={num(s.cur.websiteClicks)} cur={s.cur.websiteClicks} prev={before("websiteClicks")} />
       <Stat label="Directions" value={num(s.cur.directions)} cur={s.cur.directions} prev={before("directions")} />
       <Stat label="Profile views" value={num(s.cur.views)} cur={s.cur.views} prev={s.old.views} hint={`${num(s.cur.searchViews)} Search · ${num(s.cur.mapsViews)} Maps`} />
-      <Stat label="Rating on Google" value={s.lifetime.n ? `${(s.lifetime.avg ?? 0).toFixed(1)}★` : "—"} hint={`${num(s.lifetime.n)} review${s.lifetime.n === 1 ? "" : "s"} in all${s.lifetime.fromGoogle ? "" : " (synced)"} · ${num(s.flow.last90)} in the last 90 days`} />
+      <Stat label="Rating on Google" href={href("growth")} value={s.lifetime.n ? `${(s.lifetime.avg ?? 0).toFixed(1)}★` : "—"} hint={`${num(s.lifetime.n)} review${s.lifetime.n === 1 ? "" : "s"} in all${s.lifetime.fromGoogle ? "" : " (synced)"} · ${num(s.flow.last90)} in the last 90 days`} />
     </div>
-    {waiting > 0 && <p className="mt-4 text-sm"><Link href={reviewsHref} className="link">{waiting === 10 ? "10 or more" : waiting} review{waiting === 1 ? "" : "s"} waiting for a reply</Link></p>}
     {s.branches.length > 0 && <details className="mt-4" open={notLoaded > 0}><summary className="cursor-pointer text-sm font-medium text-blue-700">Compare {s.branches.length} locations</summary>
       <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[640px] text-sm">
         <thead><tr className="border-b border-slate-200 text-left text-xs text-slate-500"><th scope="col" className="px-5 py-2 font-medium">Location</th>{["Calls", "Website clicks", "Directions", "Profile views", "Rating"].map((h) => <th key={h} scope="col" className="px-3 py-2 text-right font-medium last:pr-5">{h}</th>)}</tr></thead>

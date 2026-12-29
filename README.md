@@ -132,6 +132,7 @@ Every self-hosted Hub has its own connector at `{APP_URL}/api/mcp`, so Claude ca
 - **Requirements:** a public HTTPS domain, and `APP_URL` in `.env` set to it (the VPS setup script does this). If a firewall or IP allow-list sits in front, allow Anthropic's range `160.79.104.0/21` for `/api/mcp`, `/api/oauth/*` and `/.well-known/*`. Without `APP_URL` the Hub falls back to the `Host` / `X-Forwarded-Proto` headers from the reverse proxy.
 - **Connect:** Claude → Settings → Connectors → Add custom connector → paste the URL → Connect, then sign in with a Hub account and allow. Claude Code: `claude mcp add --transport http marketing-hub {APP_URL}/api/mcp`, then `/mcp`.
 - **Access:** read only by default. An owner/admin chooses in Settings → Connections → Claude connector whether connections may also create drafts, or create drafts and approve changes. Each person opts in when connecting, and their Hub role still applies.
+- **Local SEO:** the `local_` tools read the Google profile, reviews (without reviewer names), “near me” searches, competitors, branch and city pages and listings, and draft profile edits, posts, review replies and pages. Google profile drafts are approved in the Hub only, never through Claude.
 - **Security:** OAuth 2.1 with PKCE; only Claude's callback addresses are accepted; codes and tokens are stored hashed; access tokens last 1 hour and refresh tokens rotate (30 days). Disconnect any connection in Settings.
 
 ### Posts from Content Hub

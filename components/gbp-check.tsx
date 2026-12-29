@@ -11,8 +11,8 @@ const SHOWN = 5;
 const more = "cursor-pointer text-sm font-medium text-blue-700";
 
 /** Problems the Hub can fix itself, and the part of Local → Profile that does it. */
-const HERE: Record<string, string> = { website: "website", website_other: "website", website_home: "website", website_broken: "website", website_redirect: "website", website_untracked: "website", hours: "hours", description: "description", description_short: "description", services: "services", category: "categories", more_categories: "categories", phone: "phone", phone_differs: "phone" };
-const Todo = ({ items, href }: { items: Finding[]; href: string }) => <ul className="space-y-4">{items.map((f) => <li key={f.id} className="text-sm"><strong className="text-slate-900">{f.title}</strong><p className="mt-0.5 text-slate-600">{f.todo}{HERE[f.id] && <> <Link href={`${href}&edit=${HERE[f.id]}#${HERE[f.id]}`} className="link">Fix it here</Link></>}</p></li>)}</ul>;
+export const FIX_HERE: Record<string, string> = { website: "website", website_other: "website", website_home: "website", website_broken: "website", website_redirect: "website", website_untracked: "website", hours: "hours", description: "description", description_short: "description", services: "services", category: "categories", more_categories: "categories", phone: "phone", phone_differs: "phone" };
+const Todo = ({ items, href }: { items: Finding[]; href: string }) => <ul className="space-y-4">{items.map((f) => <li key={f.id} className="text-sm"><strong className="text-slate-900">{f.title}</strong><p className="mt-0.5 text-slate-600">{f.todo}{FIX_HERE[f.id] && <> <Link href={`${href}&edit=${FIX_HERE[f.id]}#${FIX_HERE[f.id]}`} className="link">Fix it here</Link></>}</p></li>)}</ul>;
 
 function Searches({ k }: { k: ProfileKeywords }) {
   if (!k.rows.length) return <p className="text-sm text-slate-500">Google lists no searches for {monthName(k.month)}.</p>;

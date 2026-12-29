@@ -22,5 +22,5 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     storeClientIds().catch(() => new Set<string>()),
     getKeywordDataConfig().then(dataforseoReady).catch(() => false),
   ]);
-  return <><PushSync who={`${user.userId}:${user.sessionVersion}`} /><AppShell options={options.map((o) => ({ ...o, store: stores.has(o.id) }))} selected={selected} name={name} email={user.email} role={user.role} liveResults={liveResults} counts={{ "/inbox": inbox?.perClient ?? [], "/alerts": a, "/tasks": overdue, "/ideas": inbox?.ideasPerClient ?? [], "/ideas/seo": inbox?.ideasByChannel.seo ?? [], "/ideas/paid": inbox?.ideasByChannel.paid ?? [], "/ideas/social": inbox?.ideasByChannel.social ?? [] }}>{children}</AppShell></>;
+  return <><PushSync who={`${user.userId}:${user.sessionVersion}`} /><AppShell options={options.map((o) => ({ ...o, store: stores.has(o.id) }))} selected={selected} name={name} email={user.email} role={user.role} liveResults={liveResults} counts={{ "/inbox": inbox?.perClient ?? [], "/alerts": a, "/tasks": overdue, "/ideas": inbox?.ideasPerClient ?? [], "/local/profile": inbox?.byTab.profile ?? [], "/local/reviews": inbox?.byTab.reviews ?? [], "/ideas/seo": inbox?.ideasByChannel.seo ?? [], "/ideas/paid": inbox?.ideasByChannel.paid ?? [], "/ideas/social": inbox?.ideasByChannel.social ?? [] }}>{children}</AppShell></>;
 }

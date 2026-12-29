@@ -18,6 +18,8 @@ import { ClientSwitcher, SidebarNav, MobileTabBar, ChannelTabs } from "./client-
 import { ReportsNav, IdeasNav, TasksNav } from "./workspace-nav";
 import { SeoFlowBar } from "./seo-flow";
 import { AdsFlowBar } from "./ads-flow";
+import { LocalFlowBar } from "./local-flow";
+import { localPageName, localPart } from "@/lib/local-parts";
 import { adPlace } from "@/lib/ad-workflow-steps";
 import { searchGroupOf, searchGroup } from "@/lib/seo-workflow";
 import { clientInitials, breadcrumbName } from "@/lib/workspace-nav";
@@ -59,7 +61,7 @@ export function AppShell({ children, options, selected, name, email, counts, rol
   const channel = channelPage(pathname);
   // Search pages name their group too ("Search / Pages / Internal links"), matching the bar under the header.
   const seoAt = searchGroupOf(pathname), adsAt = adPlace(pathname), phaseName = seoAt ? searchGroup(seoAt.group).label : adsAt ? adsAt.phase.title : "";
-  const pageName = breadcrumbName(pathname, channel ? `${channel.channel.label} / ${phaseName && `${phaseName} / `}${channel.label.replace(" (AI)", "")}` : null);
+  const pageName = pathname === "/local" ? localPageName(localPart(search.get("part"), search.has("step"), liveResults)) : breadcrumbName(pathname, channel ? `${channel.channel.label} / ${phaseName && `${phaseName} / `}${channel.label.replace(" (AI)", "")}` : null);
   // A page for a service this client doesn't get from the agency (e.g. an old link): say so instead of hiding it silently.
   const area = pathname.startsWith("/seo") ? "seo" : pathname.startsWith("/ads") ? "paid" : pathname.startsWith("/social") ? "social" : null;
   const areaSlug = area === "paid" ? pathname.split("/")[2] ?? "" : "";
@@ -94,7 +96,7 @@ export function AppShell({ children, options, selected, name, email, counts, rol
             <div className="topbar-breadcrumb"><span className={`workspace-avatar${client && !agency ? " has-hue" : ""}`} style={client && !agency ? { "--avatar-h": clientHue(client.name) } as React.CSSProperties : undefined}>{agency ? <Layers3 size={15}/> : client ? clientInitials(client.name) : <Layers3 size={15}/>}</span><span className="breadcrumb-client">{agency ? "Agency" : client?.name ?? "All clients"}</span><ChevronRight size={13}/><span>{pageName}</span></div>
             <div className="topbar-actions"><CommandMenu clients={options}/><Link href="/dashboard?tab=alerts" className="icon-button notification-button" aria-label={`${badges["/alerts"] || 0} open alerts`}><Bell size={18}/>{Boolean(badges["/alerts"]) && <span/>}</Link></div>
           </header>
-          <main id="main-content" className="hub-main" key={`${scope ?? "all"}:${pathname}`}><div className="page-enter">{role==="viewer"&&<div className="role-notice">Viewer access · You can explore all client data and reports. Editing and publishing are disabled.</div>}{offNote&&<div className="mb-5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">{offNote} <Link href={`/clients/${client!.id}/edit#business`} className="font-semibold underline">Change services</Link></div>}<ReportsNav services={client ? servicesOf(client) : null} /><IdeasNav services={client ? servicesOf(client) : null} counts={ideaCounts} /><TasksNav /><ChannelTabs counts={badges} services={client ? servicesOf(client) : null} /><AdsFlowBar services={client ? servicesOf(client) : null} waiting={badges["/ads/changes"] ?? 0} />{(!client || channelOffered(servicesOf(client), "seo")) && <SeoFlowBar websiteType={client?.websiteType} clientChosen={Boolean(client)} liveResults={liveResults} />}{children}</div></main>
+          <main id="main-content" className="hub-main" key={`${scope ?? "all"}:${pathname}`}><div className="page-enter">{role==="viewer"&&<div className="role-notice">Viewer access · You can explore all client data and reports. Editing and publishing are disabled.</div>}{offNote&&<div className="mb-5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">{offNote} <Link href={`/clients/${client!.id}/edit#business`} className="font-semibold underline">Change services</Link></div>}<ReportsNav services={client ? servicesOf(client) : null} /><IdeasNav services={client ? servicesOf(client) : null} counts={ideaCounts} /><TasksNav /><ChannelTabs counts={badges} services={client ? servicesOf(client) : null} /><AdsFlowBar services={client ? servicesOf(client) : null} waiting={badges["/ads/changes"] ?? 0} /><LocalFlowBar liveResults={liveResults} waiting={{ profile: badges["/local/profile"], reviews: badges["/local/reviews"] }} />{(!client || channelOffered(servicesOf(client), "seo")) && <SeoFlowBar websiteType={client?.websiteType} clientChosen={Boolean(client)} liveResults={liveResults} />}{children}</div></main>
         </div>
         <MobileTabBar counts={badges} services={client ? servicesOf(client) : null} moreOpen={open} onMore={() => setOpen(true)} />
       </div>
