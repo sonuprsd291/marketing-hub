@@ -2,7 +2,7 @@
 // Pure: no server imports, so scripts/test-alert-explain.mjs can import it.
 // The explanation is a suggestion for the team. Reports never use it: only the reason a person adds counts as the real reason.
 
-export type ExplainAlert = { id: string; clientId: string; type: string; severity: string; message: string; day: string; resolved: boolean; note: string | null; aiExplanation: string | null };
+export type ExplainAlert = { id: string; clientId: string; type: string; severity: string; message: string; day: string; resolved: boolean; note: string | null; aiExplanation: string | null; aiExplainedAt?: Date | null };
 export type PastNote = { type: string; message: string; note: string };
 export type Explanation = { why: string; next: string; confidence: "low" | "medium" | "high" };
 
@@ -10,11 +10,12 @@ export type Explanation = { why: string; next: string; confidence: "low" | "medi
 export const DAILY_EXPLAIN_CAP = 20;
 const RANK: Record<string, number> = { critical: 0, warning: 1 };
 
-/** Open, unexplained warning/critical alerts with no team reason yet; critical first, newest first, capped. */
+/** Open, unexplained warning/critical alerts with no team reason yet, capped. Critical first, then ones never explained (newest first), then the one explained longest ago: a text that changes every day must not keep the others waiting. */
 export function pickAlertsToExplain(list: ExplainAlert[], cap = DAILY_EXPLAIN_CAP): ExplainAlert[] {
+  const last = (a: ExplainAlert) => a.aiExplainedAt?.getTime() ?? 0;
   return list
     .filter((a) => !a.resolved && !a.note && !a.aiExplanation && a.severity in RANK)
-    .sort((a, b) => RANK[a.severity] - RANK[b.severity] || b.day.localeCompare(a.day))
+    .sort((a, b) => RANK[a.severity] - RANK[b.severity] || last(a) - last(b) || b.day.localeCompare(a.day))
     .slice(0, Math.max(0, cap));
 }
 

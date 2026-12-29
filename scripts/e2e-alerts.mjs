@@ -1,8 +1,8 @@
 /** Alert retesting on a made-up client, against the local database: npm run test:alerts */
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-const { db, alerts, alertEvents, clients, metricsDaily } = await import("../lib/db/index.ts");
-const { eq, and, asc } = await import("drizzle-orm");
+const { db, alerts, alertEvents, clients, metricsDaily, settings, aiUsage, aiCache } = await import("../lib/db/index.ts");
+const { eq, and, asc, gte, inArray } = await import("drizzle-orm");
 const { runAlerts } = await import("../lib/jobs/alerts.ts");
 const { latestAlerts, saveCheck, closeAlerts, reopenAlert } = await import("../lib/alert-store.ts");
 const { emptyChecked, recheckSecurity } = await import("../lib/alert-recheck-rules.ts");
@@ -60,4 +60,33 @@ test("an explanation goes when the alert's text changes, and stays when it doesn
   const set = () => db.update(alerts).set({ aiExplanation: "about account 21", aiExplainedAt: new Date() }).where(eq(alerts.id, a.id));
   await set(); await security(daysAgo(0), snap([1, 21]), snap([1, 21])); a = await one("wp_new_admin"); const text = a.message; assert.equal(a.aiExplanation, "about account 21");
   await security(daysAgo(0), snap([1, 21]), snap([1, 21, 22])); a = await one("wp_new_admin"); assert.notEqual(a.message, text); assert.equal(a.aiExplanation, null); assert.ok(a.aiExplainedAt, "so the daily job explains it again");
+});
+test("explanations older than the last check are cleared once and written again for today's text", async () => {
+  const { explainOpenAlerts } = await import("../lib/alert-explain.ts"), { saveAiProviders } = await import("../lib/service-config.ts"), { readExplanation, storeExplanation } = await import("../lib/alert-explain-rules.ts");
+  const keys = ["alert_explanations_match_text", "ai_connection_config", "ai_features", "ai_last_used"], before = await db.select().from(settings).where(inArray(settings.key, keys)), began = new Date(), realFetch = globalThis.fetch;
+  const OLD = storeExplanation({ why: "Two other plugins were added.", next: "Ask who added those two.", confidence: "medium" }), hours = (n) => new Date(Date.now() - n * 3600000);
+  // Seen again the day after it opened and explained that same day, then reworded by a retest, which is not a new sighting: lastDay never passes the day of the explanation.
+  const add = async (type, x = {}) => (await db.insert(alerts).values({ clientId: c.id, type, severity: "warning", message: `Text of today for ${type}`, day: daysAgo(3), lastDay: daysAgo(2), evidence: { items: ["b"] }, aiExplanation: OLD, aiExplainedAt: hours(48), checkedAt: hours(1), checkState: "still", ...x }).returning())[0];
+  const now = async (a) => (await db.select().from(alerts).where(eq(alerts.id, a.id)))[0];
+  let asked = 0;
+  globalThis.fetch = async (url, init) => {
+    assert.match(String(url), /^http:\/\/127\.0\.0\.1:9\/v1\/chat\/completions$/, "nothing else is called"); asked++;
+    const text = /^Alert \([^)]*\): (.*)$/m.exec(JSON.parse(init.body).messages[1].content)[1];
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ why: `About: ${text}`, next: "Ask the team who did it.", confidence: "medium" }) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+  };
+  try {
+    await db.delete(settings).where(inArray(settings.key, keys));
+    await saveAiProviders(true, [{ id: "zz-test", label: "Test", preset: "custom", tier: "free", priority: 1, enabled: true, apiKey: "", baseUrl: "http://127.0.0.1:9/v1", model: "test" }]);
+    const stale = await add("zz_reworded"), fresh = await add("zz_explained_after_check", { aiExplainedAt: hours(0) }), closed = await add("zz_closed", { resolved: true });
+    const r = await explainOpenAlerts([c.id]); assert.deepEqual(r.errors, []); assert.ok(r.explained >= 1 && asked === r.explained);
+    const a = await now(stale); assert.equal(readExplanation(a.aiExplanation).why, "About: Text of today for zz_reworded"); assert.ok(a.aiExplainedAt >= began);
+    assert.equal((await now(fresh)).aiExplanation, OLD); assert.equal((await now(closed)).aiExplanation, OLD, "history is left alone");
+    // Once: from here on the text decides, so the next check with the same text keeps it.
+    await db.update(alerts).set({ checkedAt: new Date(Date.now() + 1000) }).where(eq(alerts.id, stale.id)); const n = asked;
+    await explainOpenAlerts([c.id]); assert.equal(asked, n); assert.equal((await now(stale)).aiExplanation, a.aiExplanation);
+  } finally {
+    globalThis.fetch = realFetch;
+    await db.delete(settings).where(inArray(settings.key, keys)); if (before.length) await db.insert(settings).values(before);
+    await db.delete(aiUsage).where(eq(aiUsage.providerId, "zz-test")); await db.delete(aiCache).where(and(eq(aiCache.feature, "Alert explainer"), gte(aiCache.createdAt, began)));
+  }
 });

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { db, alerts, clients, adChanges, seoChanges, type Client } from "./db";
 import { aiJson, brandContext } from "./ai";
 import { learnedContext } from "./ai-learning";
@@ -41,15 +41,15 @@ export async function explainAlert(a: ExplainAlert, c: Client) {
   return e;
 }
 
-const CLEARED = "alert_explanations_follow_text";
-/** Once: explanations saved before they followed the text. Any alert found again after its explanation was written may describe something else by now. */
+const CLEARED = "alert_explanations_match_text";
+/** Once: explanations saved before they followed the text. Every check that rewords an alert also saves when it ran, so an explanation older than the last check may be about something else. The day the alert was last seen says less: a retest can change the text without it. */
 export async function clearOldExplanations() {
   if (await getSetting(CLEARED)) return;
-  await db.update(alerts).set({ aiExplanation: null }).where(and(eq(alerts.resolved, false), isNotNull(alerts.aiExplanation), isNotNull(alerts.aiExplainedAt), sql`${alerts.lastDay} > (${alerts.aiExplainedAt})::date`));
+  await db.update(alerts).set({ aiExplanation: null }).where(and(eq(alerts.resolved, false), isNotNull(alerts.aiExplanation), gt(alerts.checkedAt, alerts.aiExplainedAt)));
   await setSetting(CLEARED, new Date().toISOString());
 }
 
-/** Daily job: explains the newest open alerts (critical first), and again those whose text changed, capped. One alert's failure never stops the rest. */
+/** Daily job: explains new open alerts and again those whose text changed (critical first, then whoever waited longest), capped. One alert's failure never stops the rest. */
 export async function explainOpenAlerts(clientIds: string[]): Promise<{ explained: number; errors: string[] }> {
   await clearOldExplanations();
   if (!clientIds.length || !(await aiFeatureOn("alert_explainer"))) return { explained: 0, errors: [] };
