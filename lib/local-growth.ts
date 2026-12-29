@@ -121,7 +121,7 @@ export async function competitorNotes(clientId: string) {
     month, branches: places.map((p) => {
       const own = lifetimeRating([p]), dates = mine.filter((r) => reviewLocation(r.name) === p.location).map((r) => r.at);
       const rows = list.filter((x) => x.location === locationId(p.location)).map((x) => ({ ...x, gap: competitorGap(own, checks.filter((k) => k.competitorId === x.id), dates) }));
-      return { id: p.id, label: p.label, own, rows, due: rows.some((r) => r.gap.now?.month !== month), full: rows.length >= MAX_COMPETITORS };
+      return { id: p.id, label: p.label, short: p.short, own, rows, due: rows.some((r) => r.gap.now?.month !== month), full: rows.length >= MAX_COMPETITORS };
     }),
   };
 }

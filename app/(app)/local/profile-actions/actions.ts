@@ -210,7 +210,7 @@ export async function addPhotos(fd: FormData) {
     const c = await client(fd), category = z.enum(Object.keys(PHOTO_CATEGORIES) as [PhotoCategory]).parse(f(fd, "category")), ids = await targets(fd, c.id), mediaId = await savePhoto(c.id, fd.get("photo"));
     if (!mediaId) throw new Error("Choose a photo first.");
     await draftItem(c, ids, "photo", { category }, { mediaId });
-    msg = { ok: "Photo saved. Approve it below to send it to Google." };
+    msg = { ok: "Photo saved. Approve it here to send it to Google." };
   } catch (e) { msg = err(e); }
   done(fd, "photos", msg, msg.ok ? "waiting" : "");
 }

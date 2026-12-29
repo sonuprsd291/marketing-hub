@@ -2722,3 +2722,60 @@ html:has(.login-bg){background:#080b1c}
 .hub-main .empty-icon{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
 .date-toolbar-icon{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
 @media (max-width:639px){.page-heading h1,.hub-main h1{font-size:24px!important}}
+
+/* Local pages (components/local-ui.tsx): branch bar, approval panel, buttons that open a form, status marks. */
+.seo-flow-tools a:has(.seo-flow-badge){display:inline-flex;align-items:center;gap:6px}
+.branch-bar{display:flex;align-items:center;gap:12px;margin:0 0 20px;padding:6px 6px 6px 14px;border:1px solid #e3e8f2;border-radius:14px;background:#fff}
+.branch-bar-label{display:inline-flex;align-items:center;gap:6px;flex:none;font-size:13px;color:var(--muted)}
+.branch-bar-list{display:flex;gap:4px;min-width:0;overflow-x:auto;scrollbar-width:none}
+.branch-bar-list::-webkit-scrollbar{display:none}
+.branch-bar-list a{display:inline-flex;align-items:center;gap:6px;flex:none;padding:7px 13px;border-radius:9px;font-size:13px;font-weight:600;color:#4b515d;text-decoration:none;white-space:nowrap}
+.branch-bar-list a:hover{background:#f1f2f4;color:var(--ink)}
+.branch-bar-list a[aria-current]{background:#e9efff;color:var(--accent)}
+.reveal>summary{width:fit-content;cursor:pointer;list-style:none}
+.reveal>summary::-webkit-details-marker{display:none}
+.reveal>summary svg{transition:transform .15s}
+.reveal[open]>summary svg{transform:rotate(180deg)}
+.reveal:not([open])>summary .reveal-close,.reveal[open]>summary .reveal-label{display:none}
+.reveal[open]{flex:1 0 100%;min-width:0}
+.reveal-body{margin-top:14px}
+.approvals{margin:0 0 24px;border:1px solid #f3d48a;border-radius:16px;background:#fff;overflow:hidden;scroll-margin-top:96px}
+.approvals>header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px;background:#fffaeb;border-bottom:1px solid #f7e3b1}
+.approvals>header h2{font-size:15px;font-weight:650;color:var(--ink)}
+.approvals>header p{font-size:13px;color:#7a5a14}
+.meter{height:8px;overflow:hidden;border-radius:99px;background:#eef1f6}
+.meter>div{height:100%;border-radius:99px}
+.tick{display:grid;place-items:center;flex:none;width:22px;height:22px;border-radius:99px}
+.tick.is-done{background:#dcf7ea;color:#047857}
+.tick.is-todo{border:2px solid #e9a21b;background:#fffaeb}
+.tick.is-none{border:2px solid #dde3ee}
+.local-group{padding:9px 20px;background:#f8fafd;border-block:1px solid #eef1f6;font-size:12px;font-weight:600;color:var(--muted)}
+.local-group:first-child{border-top:0}
+.local-step{margin-bottom:8px;font-size:13px;font-weight:600;color:var(--ink)}
+.profile-row{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:14px 20px;cursor:pointer;list-style:none}
+.profile-row::-webkit-details-marker{display:none}
+.profile-row:hover{background:#fafbfe}
+.profile-row .is-main{display:grid;gap:2px 20px;min-width:0}
+@media(min-width:640px){.profile-row .is-main{grid-template-columns:150px minmax(0,1fr)}.profile-row+.is-open{padding-left:56px}}
+.panes{display:inline-flex;gap:3px;max-width:100%;padding:3px;border-radius:11px;background:#eef1f7}
+.panes button{padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;color:#4b515d}
+.panes button[aria-pressed=true]{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgb(15 23 42 / .12)}
+.photo-kinds{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px}
+.photo-kind{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1.5px solid #e3e8f2;border-radius:11px;font-size:13px;cursor:pointer}
+.photo-kind:hover{border-color:#b9c8f5}
+.photo-kind:has(:checked){border-color:var(--accent);background:#f3f6ff}
+.photo-kind:has(:focus-visible),.photo-drop:has(:focus-visible){outline:3px solid rgb(59 124 246 / .35)}
+.photo-drop{display:flex;align-items:center;gap:16px;padding:18px;border:1.5px dashed #c3cde0;border-radius:13px;background:#fafbfe;font-size:13px;cursor:pointer}
+.photo-drop:hover,.photo-drop.is-over{border-color:var(--accent);background:#f3f6ff}
+.gpost{display:flex;flex-direction:column;overflow:hidden;border:1px solid #e3e8f2;border-radius:14px;background:#fff;font-size:14px}
+.gpost>img{width:100%;aspect-ratio:16/9;object-fit:cover}
+.gpost-foot{margin-top:auto;padding:12px 16px;border-top:1px solid #eef1f6}
+/* A post form shows offer and event fields, and the button's link, only when they apply. */
+.post-form:has([name=topic] option[value=STANDARD]:checked) .post-extra,.post-form:not(:has([name=topic] option[value=OFFER]:checked)) .post-offer,.post-form:has([name=topic] option[value=OFFER]:checked) .post-button,.post-form:has([name=button] option:is([value=""],[value=CALL]):checked):not(:has([name=topic] option[value=OFFER]:checked)) .post-url{display:none}
+/* Overview › Your branches on a phone: the name, then every number with its label. */
+@media (max-width:639px){
+  .branch-table .table-stack tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px}
+  .branch-table .table-stack tbody td{order:0}
+  .branch-table .table-stack tbody td:first-child{grid-column:1/-1}
+  .branch-table .table-stack tbody td:not(:first-child)::before{content:attr(data-label);display:block;font-size:12px;color:var(--muted)}
+}

@@ -30,7 +30,7 @@ export async function inboxCounts(ids: string[] | null) {
     db.select({ clientId: gbpReviews.clientId, n: count() }).from(gbpReviews).where(and(isNotNull(gbpReviews.draft), isNull(gbpReviews.reply), linkedReview, (scope ? inArray(gbpReviews.clientId, scope) : undefined))).groupBy(gbpReviews.clientId).catch(() => [] as Row[]),
     db.select({ clientId: creatorCollabs.clientId, n: count() }).from(creatorMessages).innerJoin(creatorCollabs, eq(creatorMessages.collabId, creatorCollabs.id)).where(and(inArray(creatorMessages.status, OPEN_MESSAGES), (scope ? inArray(creatorCollabs.clientId, scope) : undefined))).groupBy(creatorCollabs.clientId).catch(() => [] as Row[]),
     db.select({ clientId: gbpChanges.clientId, n: count() }).from(gbpChanges).where(and(eq(gbpChanges.status, "draft"), linkedLocation, (scope ? inArray(gbpChanges.clientId, scope) : undefined))).groupBy(gbpChanges.clientId).catch(() => [] as Row[]),
-    db.select({ clientId: gbpItems.clientId, n: count() }).from(gbpItems).where(and(eq(gbpItems.status, "draft"), linkedItem, (scope ? inArray(gbpItems.clientId, scope) : undefined))).groupBy(gbpItems.clientId).catch(() => [] as Row[]),
+    db.select({ clientId: gbpItems.clientId, kind: gbpItems.kind, n: count() }).from(gbpItems).where(and(eq(gbpItems.status, "draft"), linkedItem, (scope ? inArray(gbpItems.clientId, scope) : undefined))).groupBy(gbpItems.clientId, gbpItems.kind).catch(() => [] as (Row & { kind: string })[]),
   ]);
   // A list opens on its top ideas, so that is what the badge counts.
   const top = (rows: Row[]) => rows.map((r) => ({ ...r, n: Math.min(Number(r.n), TOP_IDEAS) }));
@@ -54,5 +54,8 @@ export async function inboxCounts(ids: string[] | null) {
   const rows = (m: Map<string, number>) => [...m].map(([clientId, n]) => ({ clientId, n }));
   const ideasByChannel = { seo: rows(maps["seo-ideas"]), paid: rows(maps["paid-ideas"]), social: rows(ideasOnly) };
   const byTab = { website: rows(maps.website), "paid-changes": rows(maps["paid-changes"]), reports: rows(maps.reports), reviews: rows(maps.reviews), profile: rows(maps.profile), social: rows(postsOnly), creators: rows(maps.creators) };
-  return { counts, perClient, ideasPerClient, ideasByChannel, byTab, websitePerClient: maps.website, socialPosts: total(postsOnly, ids), socialIdeas: total(ideasOnly, ids) };
+  const plain = (r: Row[]) => r.map((x) => ({ clientId: x.clientId, n: Number(x.n) }));
+  /** Google profile drafts by the Local page that shows them. */
+  const byLocalPage = { profile: plain(profile), photos: plain(gbpPosts.filter((r) => r.kind === "photo")), posts: plain(gbpPosts.filter((r) => r.kind === "post")) };
+  return { counts, perClient, byLocalPage, ideasPerClient, ideasByChannel, byTab, websitePerClient: maps.website, socialPosts: total(postsOnly, ids), socialIdeas: total(ideasOnly, ids) };
 }

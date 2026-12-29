@@ -5,7 +5,7 @@ import { getLink } from "./client-integrations";
 import { today } from "./dates";
 import { getSchedule } from "./tool-schedules";
 import { dueSince, runsPerMonth, scheduleText } from "./tool-schedule-rules";
-import { locationId, placeLabels, placesOf, type GbpPlace } from "./gbp-locations-rules";
+import { placeNames, locationId, placeLabels, placesOf, type GbpPlace } from "./gbp-locations-rules";
 import { gbpCheckReport } from "./gbp-check";
 import { dataforseoMapsLive, dataforseoMapsReady, dataforseoMapsResult, dataforseoPostMaps } from "./integrations/dataforseo";
 import { addSpend, clientSpendKey, login, spentThisMonth } from "./keyword-data";
@@ -127,7 +127,7 @@ export async function mapGridWeekly(c: Client): Promise<string[]> {
 export async function mapReport(c: Client, ask: { location?: string; keyword?: string; date?: string } = {}, now = new Date()) {
   const places = placesOf((await getLink(c.id, "gbp"))?.config);
   if (!places.length) return null;
-  const labels = placeLabels(places), place = places.find((p) => locationId(p.location) === ask.location) ?? places[0], location = locationId(place.location);
+  const labels = placeLabels(places), names = placeNames(places), place = places.find((p) => locationId(p.location) === ask.location) ?? places[0], location = locationId(place.location);
   const [plan, [setup], cfg, checks] = await Promise.all([getSchedule("map_ranking"), db.select().from(mapBranches).where(at(c.id, location)), getKeywordDataConfig(), gbpCheckReport(c)]);
   const check = checks.find((x) => x.location === place.location), keywords = setup?.keywords ?? [];
   const keyword = keywords.find((k) => k === ask.keyword) ?? keywords[0] ?? null;
@@ -139,7 +139,7 @@ export async function mapReport(c: Client, ask: { location?: string; keyword?: s
   const you = { rating: Number(place.rating) || null, reviews: place.reviewCount ? Number(place.reviewCount) : null, category: check?.facts?.category ?? null };
   const rivals = rivalsOf(spots, places.flatMap((p) => (p.placeId ? [p.placeId] : [])));
   return {
-    places: places.map((p) => ({ id: locationId(p.location), label: labels.get(p.location)! })), location, label: labels.get(place.location)!,
+    places: places.map((p) => ({ id: locationId(p.location), label: labels.get(p.location)!, short: names.get(p.location) || p.title })), location, label: labels.get(place.location)!,
     connected: dataforseoReady(cfg), keywords, keyword, reachKm: setup?.reachKm ?? 5, weekly: setup?.weekly ?? false, schedule: scheduleText("map_ranking", plan), runs: runsPerMonth(plan), located: setup?.lat != null,
     suggestions: suggestMapKeywords((check?.keywords?.rows ?? []).map((r) => r.keyword), keywords, [c.name, place.title]),
     scan: shown && { ...shown, points: gridPoints(shown, shown.reachKm), spots }, dates: scans.filter((s) => s.got > 0).map((s) => s.date), running,
