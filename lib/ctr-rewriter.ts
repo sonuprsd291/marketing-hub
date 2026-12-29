@@ -47,7 +47,7 @@ export async function writeCtrVariants(c:Client,input:{page:string;title:string;
   const raw=await aiJson(CTR_PROMPT+KEYWORD_RULES,JSON.stringify(note?{...payload,previousAttemptProblem:note}:payload),1500,{timeoutMs:180000,jsonSchema:z.toJSONSchema(ctrOutput)});
   const result=ctrOutput.safeParse(raw);if(!result.success)throw new Error('CTR_AI_FORMAT');
   const bad=missingKeyword(result.data.variants,target);
-  const broken=result.data.variants.map(v=>({v,hits:advice.check({title:`${v.title}\n${v.description}`})})),kept=broken.filter(b=>!b.hits.length).map(b=>b.v);
+  const broken=result.data.variants.map(v=>({v,hits:advice.check({title:`${v.title}\n${v.description}`,page})})),kept=broken.filter(b=>!b.hits.length).map(b=>b.v);
   // The clear option comes first, so what is left keeps its order. All three broken: tell the AI why and try again.
   if(!bad.length&&!kept.length){note=`These options break the client's rules: ${broken.flatMap(b=>b.hits.map(h=>h.text)).slice(0,4).join(' ')} Rewrite all three without that.`;ruled=true;continue;}
   if(!bad.length)return {page,evidence,variants:kept,targetKeyword:target,targetElsewhere:chosen?.elsewhere??null,avoid};

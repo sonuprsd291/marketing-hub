@@ -6,7 +6,7 @@
 import { PROFILE_FIELDS, type BusinessProfile, type ProfileKey } from "./business-profile";
 import { oneSpelling, wordKeys } from "./seo-profile-rules";
 
-export type WrittenBan = { /** The rule as the profile has it. */ line: string; /** The profile box it is in. */ box: string; /** Any one of these, with all of its words in the sentence, breaks it. */ terms: string[][] };
+export type WrittenBan = { /** The rule as the profile has it. */ line: string; /** The profile box it is in. */ box: string; /** Any one of these, with all of its words in the sentence, breaks it. */ terms: string[][]; /** The product names the rule is about. Empty = everything. */ only: string[] };
 
 const SAY = "use|using|claim|claiming|say|saying|call|calling|mention|mentioning|describe|describing|state|stating|promise|promising|write|writing|advertise|advertising|show|showing|imply|implying|suggest|suggesting|present|market|refer|include|including|offer|offering|put|putting|promote|promoting|make|making|target|targeting";
 /** "never use …" anywhere in a sentence. "Never frozen" is a selling point, not a ban on a word. */
@@ -26,9 +26,50 @@ const VAGUE = new Set(keysOf("long short big small new good bad many much more f
 /** The same word in another form: "alp" is not "alps", but "himalaya" is "himalayan". */
 const same = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 6 && Math.abs(a.length - b.length) <= 2 && (a.startsWith(b) || b.startsWith(a)));
 
+export type ProductName = { name: string; /** Its words, and a short form the profile uses on its own. */ forms: string[][] };
+const flat = (s: string) => s.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ").filter(Boolean);
+/** The client's own product or brand names: "Name – what it is" lines under What you sell, and the client's name. */
+export function productNames(p: BusinessProfile, client: string): ProductName[] {
+  const found = (p.offerings ?? "").split(/\n+|(?<=[.!?])\s+/).flatMap((l) => {
+    const n = /^[\s•*-]*(\p{Lu}[^–—:\n.,;]{1,40}?)(?:\s+[–—-]\s+|\s*:\s+)\S/u.exec(l)?.[1].trim();
+    // A name is written with capitals throughout; "Custom boxes – …" is a description.
+    return n && n.split(/\s+/).length <= 4 && n.split(/\s+/).every((w) => /^[\p{Lu}\p{N}&]/u.test(w)) ? [n] : [];
+  });
+  const list = [...new Map([client, ...found].map((n) => [flat(n).join(" "), n])).values()].filter((n) => flat(n).length), text = Object.values(p).filter(Boolean).join("\n");
+  return list.map((name) => {
+    const w = flat(name), first = name.split(/\s+/)[0], rest = name.slice(first.length).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const alone = w.length > 1 && w[0].length > 3 && !list.some((o) => o !== name && flat(o).includes(w[0])) && new RegExp(`(?<![\\p{L}])${first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])(?!\\s+${rest})`, "u").test(text);
+    return { name, forms: alone ? [w, [w[0]]] : [w] };
+  });
+}
+/** The product names in a text and where they stand, the longest name first: "Oak Kids" is not "Oak". */
+export function namesIn(text: string, names: ProductName[]): { name: string; at: number }[] {
+  const t = flat(text), used = new Set<number>(), out: { name: string; at: number }[] = [];
+  for (const f of names.flatMap((n) => n.forms.map((words) => ({ name: n.name, words }))).sort((a, b) => b.words.length - a.words.length))
+    for (let i = 0; i + f.words.length <= t.length; i++) if (f.words.every((w, j) => t[i + j] === w && !used.has(i + j))) { f.words.forEach((_, j) => used.add(i + j)); out.push({ name: f.name, at: i }); }
+  return out;
+}
+/** Whether a rule about one product applies: not when the sentence, or else the page and the rest of the snippet, is about another one. */
+export function ruleApplies(only: string[], names: ProductName[], sentence: string, words: string[], context: string): boolean {
+  if (!only.length) return true;
+  const here = namesIn(sentence, names);
+  if (here.length) {
+    // Two products in one sentence: the one next to the ruled-out word counts.
+    const at = flat(sentence).findIndex((x) => keysOf(x).some((k) => words.some((w) => same(k, w)))), near = Math.min(...here.map((n) => Math.abs(n.at - at)));
+    return here.some((n) => Math.abs(n.at - at) === near && only.includes(n.name));
+  }
+  const around = namesIn(context, names);
+  return !around.length || around.some((n) => only.includes(n.name));
+}
+/** The names say who a rule is for. They are not what it rules out. */
+const scoped = (terms: string[][], line: string, names: ProductName[]) => {
+  const own = new Set(namesIn(line, names).flatMap((n) => names.find((x) => x.name === n.name)!.forms[0]).flatMap(keysOf));
+  return terms.map((t) => { const left = t.filter((w) => !own.has(w)); return left.length ? left : t; });
+};
+
 export function writtenBans(p: BusinessProfile, c: { name: string; services: string[] }, linesOf: (s: string | undefined) => string[], skip: (line: string) => boolean = () => false): WrittenBan[] {
   const brand = new Set(keysOf(c.name)), offer = new Set(keysOf([p.offerings, p.keywords, ...c.services].filter(Boolean).join(" ")));
-  const out: WrittenBan[] = [];
+  const out: WrittenBan[] = [], products = productNames(p, c.name);
   for (const key of ["avoid", "compliance", "differentiators"] as ProfileKey[]) {
     const box = PROFILE_FIELDS.find((f) => f.key === key)!.label;
     for (const line of linesOf(p[key])) {
@@ -45,7 +86,7 @@ export function writtenBans(p: BusinessProfile, c: { name: string; services: str
         const words = own.length ? own : core.length > 1 || core.some((w) => names.has(w)) ? core : [];
         return !words.length || (words.length === 1 && VAGUE.has(words[0])) ? [] : [words];
       });
-      if (terms.length) out.push({ line, box, terms });
+      if (terms.length) out.push({ line, box, terms: scoped(terms, line, products), only: [...new Set(namesIn(line, products).map((n) => n.name))] });
     }
   }
   return out;

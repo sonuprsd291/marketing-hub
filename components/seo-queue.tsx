@@ -102,7 +102,7 @@ function ChangedPages({ rows, clientId, back, by, open }: { rows: ChangedPage[];
       const name = g.type ?? `Seen ${prettyDate(g.key)}`, full = open === g.key || g.rows.length <= CHANGED_SHOWN;
       return <ChangedGroup key={`${by}:${g.key}`} total={g.rows.length} name={name} open={open === g.key || rows.length <= CHANGED_SHOWN}><input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="back" value={back} />
         <ul className="queue-changed">{g.rows.map((p, n) => <li key={p.id}>
-          <label><input type="checkbox" name="ids" value={p.id} defaultChecked /> <strong>{pagePath(p.url)}</strong> <span>{p.what} changed{by === "type" ? `, seen ${prettyDate(p.on)}` : ""}</span></label>
+          <label><input type="checkbox" name="ids" value={p.id} /> <strong>{pagePath(p.url)}</strong> <span>{p.what} changed{by === "type" ? `, seen ${prettyDate(p.on)}` : ""}</span></label>
           {(full || n < CHANGED_SHOWN) && <details><summary>Before and after</summary><dl>{p.lines.map((l) => <div key={l.part}><dt>{l.part[0].toUpperCase()}{l.part.slice(1)}</dt><dd><del>{l.before}</del><ins>{l.after}</ins></dd></div>)}</dl></details>}
         </li>)}</ul>
         {!full && <p className="mt-2 text-sm"><Link href={link({ by, changed: g.key })} className="link">Show before and after for all {g.rows.length}</Link></p>}
