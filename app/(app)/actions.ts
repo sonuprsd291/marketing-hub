@@ -427,12 +427,12 @@ export async function ideaToPost(fd: FormData) {
 }
 
 // ─── alerts ─────────────────────────────────────────────
-/** "Resolve all" on the open list: everything open for this client, or for every client. Each keeps who closed it. */
+/** "Resolve all" or "Put all away" on the open list: for this client, or for every client. Each keeps who closed it. Critical alerts are never put away. */
 export async function resolveAlert(fd: FormData) {
-  const user = await requirePermission("edit_content"), clientId = str(fd, "clientId");
+  const user = await requirePermission("edit_content"), clientId = str(fd, "clientId"), away = str(fd, "how") === "away";
   const open = await db.select().from(alerts).where(and(clientId ? eq(alerts.clientId, clientId) : undefined, eq(alerts.resolved, false)));
-  const n = await (await import("@/lib/alert-store")).closeAlerts(open, "fixed", user.name, null);
-  back(fd, "/dashboard?tab=alerts", { ok: `${n} alert${n === 1 ? "" : "s"} resolved. Any that are still there open again after the next daily check.` });
+  const n = await (await import("@/lib/alert-store")).closeAlerts(open, away ? "away" : "fixed", user.name, null);
+  back(fd, "/dashboard?tab=alerts", { ok: away ? `${n} alert${n === 1 ? "" : "s"} put away. Each opens again only if it gets worse.` : `${n} alert${n === 1 ? "" : "s"} resolved. Any that are still there open again after the next daily check.` });
 }
 
 /** Opens a closed alert again. */
@@ -448,18 +448,18 @@ export async function noteAlert(fd: FormData) {
   const id = str(fd, "id");
   if (!id) back(fd, "/dashboard?tab=alerts", { error: "Not found" });
   const note = cleanAlertNote(fd.get("note"));
-  const how = ({ fixed: "fixed", ours: "ours" } as const)[str(fd, "how") ?? ""];
+  const how = ({ fixed: "fixed", ours: "ours", away: "away" } as const)[str(fd, "how") ?? ""];
   const prior = await db.query.alerts.findFirst({ where: eq(alerts.id, id!) });
   if (!prior) back(fd, "/dashboard?tab=alerts", { error: "Not found" });
   // Closing without typing a note keeps the one that is there.
   if (!how) await db.update(alerts).set({ note }).where(eq(alerts.id, id!));
-  else if (!(await (await import("@/lib/alert-store")).closeAlerts([prior!], how, user.name, note))) back(fd, "/dashboard?tab=alerts", { error: "Someone else closed this alert already." });
+  else if (!(await (await import("@/lib/alert-store")).closeAlerts([prior!], how, user.name, note))) back(fd, "/dashboard?tab=alerts", { error: how === "away" && prior!.severity === "critical" ? "A critical alert can't be put away." : "Someone else closed this alert already." });
   if (note && prior?.aiExplanation && !prior.note) {
     const { readExplanation } = await import("@/lib/alert-explain-rules");
     const e = readExplanation(prior.aiExplanation);
     if (e) await (await import("@/lib/ai-learning")).recordFeedback({ clientId: prior.clientId, feature: "alert_explainer", outcome: "edited", aiText: `${prior.message} → AI guessed: ${e.why}`, finalText: `Real reason: ${note}` });
   }
-  back(fd, "/dashboard?tab=alerts", { ok: how === "ours" && ["posts_unpublished", "broken_pages"].includes(prior!.type) ? "Closed. The Hub remembers these pages as removed on purpose. The list is under Site problems." : how === "ours" ? "Closed as “This was us”. The same thing won't raise this alert again." : how ? "Resolved" : note ? "Note saved" : "Note cleared" });
+  back(fd, "/dashboard?tab=alerts", { ok: how === "ours" && ["posts_unpublished", "broken_pages"].includes(prior!.type) ? "Closed. The Hub remembers these pages as removed on purpose. The list is under Site problems." : how === "ours" ? "Closed as “This was us”. The same thing won't raise this alert again." : how === "away" ? "Put away. It opens again only if it gets worse." : how ? "Resolved" : note ? "Note saved" : "Note cleared" });
 }
 
 /** Asks AI for a likely reason and next step on one alert. A suggestion for the team; reports still use only the team's reason. */

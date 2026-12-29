@@ -21,7 +21,7 @@ import { sourceEntries } from "../source-state";
 import { niceDate, sourceAlert } from "../source-state-rules";
 import { offers } from "../client-services";
 import { metaAwarenessDaily } from "../integrations/meta";
-import { adsQuiet, emptyChecked, stoppedNow, untestable, withoutAwareness, type AlertRow, type Checked } from "../alert-recheck-rules";
+import { DAY_FIGURE_DAYS, oldDayFigure, adsQuiet, emptyChecked, stoppedNow, untestable, withoutAwareness, type AlertRow, type Checked } from "../alert-recheck-rules";
 import { latestAlerts, saveCheck } from "../alert-store";
 
 type NewAlert = { type: string; severity: "info" | "warning" | "critical"; message: string; evidence?: { items?: string[]; usual?: number } };
@@ -202,6 +202,7 @@ export async function checkAlerts(c: Client, rows: Map<string, AlertRow> = new M
     const why = untestable(t, connected), notBought = /^meta_/.test(t) ? !!c.metaAdAccountId && !metaOn : /^gads_/.test(t) ? !!c.googleAdsCustomerId && !gadsOn : /^budget_/.test(t) && !!(c.metaAdAccountId || c.googleAdsCustomerId) && !ads;
     if (why) res.gone.set(t, notBought ? "These ads are not one of this client's services, so the Hub doesn't watch them. It was not confirmed as fixed." : why);
   }
+  for (const [t, row] of rows) if (oldDayFigure(t, row, daysAgo(0)) && read.has(t.startsWith("meta_") ? "meta" : "google_ads") && !res.still.has(t)) res.gone.set(t, `It was about one day and has not been seen again for over ${DAY_FIGURE_DAYS} days.`);
   // A problem seen today is never also gone.
   for (const f of res.found) res.gone.delete(f.type);
   return res;

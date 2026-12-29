@@ -1,4 +1,4 @@
-import { count, eq } from "drizzle-orm";
+import { and, count, eq, ne } from "drizzle-orm";
 import { requireUser } from "@/lib/auth";
 import { db, alerts } from "@/lib/db";
 import { agencyName } from "@/lib/settings";
@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const [user, options, selected, name, a, inbox, overdue, stores, liveResults] = await Promise.all([
     requireUser(), clientOptions(), selectedClientId(), agencyName(),
-    db.select({ clientId: alerts.clientId, n: count() }).from(alerts).where(eq(alerts.resolved, false)).groupBy(alerts.clientId),
+    db.select({ clientId: alerts.clientId, n: count() }).from(alerts).where(and(eq(alerts.resolved, false), ne(alerts.severity, "info"))).groupBy(alerts.clientId),
     // One badge for everything waiting on a person (website changes, reports, AI ideas, social drafts).
     inboxCounts(null).catch(() => null),
     overdueCounts().catch(() => []),
