@@ -13,6 +13,7 @@ import { MAX_SHARED, branchPages, cityOf, cityPages, servedCities, sharedWording
 import { pageList } from "./page-list";
 import { readPageMarkdown } from "./page-reader";
 import { internalLinkPlan } from "./seo-write";
+import { customerNotes } from "./local-growth";
 
 /** Branch and city pages: finds the ones missing on the website and drafts them. A draft reaches the website only as an unpublished page, after approval. */
 
@@ -71,7 +72,7 @@ export async function draftLocalPage(c: Client, target: { location?: string; cit
   const saved = await db.select({ name: seoServices.name }).from(seoServices).where(eq(seoServices.clientId, c.id));
   const services = [...new Map([...(raw?.serviceItems ?? []).map(serviceTitle), ...saved.map((s) => s.name)].map((s) => [slug(s), s])).values()].slice(0, 40);
   const links = await internalLinkPlan(c, [city, ...services.slice(0, 6)]);
-  const facts = { business: brandContext(c) + (await learnedContext(c.id, "website_copy")), ...(branch ? { branch: branch.title, address: branch.address } : { city, nearestBranches: places.map((p) => `${p.title}, ${p.address}`).slice(0, 5) }), services, whatIsSpecialHere: notes || "Nothing supplied", internalLinkChoices: links.choices };
+  const facts = { business: brandContext(c) + (await learnedContext(c.id, "website_copy")) + (await customerNotes(c.id)), ...(branch ? { branch: branch.title, address: branch.address } : { city, nearestBranches: places.map((p) => `${p.title}, ${p.address}`).slice(0, 5) }), services, whatIsSpecialHere: notes || "Nothing supplied", internalLinkChoices: links.choices };
   let note = "", made: z.infer<typeof output> | null = null, close: Awaited<ReturnType<typeof tooClose>> = null;
   for (let i = 0; i < 2; i++) {
     const r = output.safeParse(await aiJson(PROMPT, JSON.stringify(note ? { ...facts, lastTryProblem: note } : facts), 5000, { timeoutMs: 180000, feature: "website_copy" }));

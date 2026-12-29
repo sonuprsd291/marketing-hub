@@ -533,6 +533,13 @@
       "when": 1798442255120,
       "tag": "0075_redundant_leader",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1798528946666,
+      "tag": "0076_heavy_blade",
+      "breakpoints": true
     }
   ]
 }

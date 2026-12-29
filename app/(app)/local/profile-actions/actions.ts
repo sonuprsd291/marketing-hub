@@ -14,7 +14,9 @@ import { saveListings } from "@/lib/gbp-listings";
 import { optimiseProfile } from "@/lib/gbp-optimise";
 import { approveProfileChange, discardProfileChange, draftAttributes, draftHolidaysEverywhere, draftProfileChange, draftTracking, placeOf, suggestCategories, undoProfileChange, writeWithAi } from "@/lib/gbp-profile";
 import { DAYS, PROFILE_EDITS, categoriesOf, cleanDescription, cleanOpening, cleanPhones, cleanWebsite, periodsOf, servicesOf, specialsOf, valuesOf, type ProfileEdit, type ProfileRaw, type ProfileValue } from "@/lib/gbp-profile-rules";
+import { addCompetitor, addComplaintTask, readReviews, removeCompetitor, saveFigures } from "@/lib/local-growth";
 import { draftLocalPage } from "@/lib/local-pages";
+import { cleanFigures, cleanMapsUrl } from "@/lib/review-insight-rules";
 import { gbpEditable } from "@/lib/integrations/google-business";
 import { setSetting } from "@/lib/settings";
 import { prettyDate } from "@/lib/dates";
@@ -266,4 +268,45 @@ export async function saveListingLinks(fd: FormData) {
   let msg: Msg = { ok: "Saved and checked." };
   try { await saveListings(await client(fd), f(fd, "location"), LISTING_SITES.map((s) => ({ site: s.id, url: f(fd, `url:${s.id}`).slice(0, 500), skip: fd.get(`skip:${s.id}`) === "on" }))); } catch (e) { msg = err(e); }
   done(fd, "pages", msg, "listings");
+}
+
+// ── What reviews say, and competitor notes ───────────────────────────────────
+export async function readReviewThemes(fd: FormData) {
+  await requirePermission("edit_content");
+  let msg: Msg;
+  try { const c = await client(fd), d = await readReviews(c); msg = { ok: `Read ${d.read} reviews.` }; } catch (e) { msg = err(e); }
+  done(fd, "reviews", msg, "review-insights");
+}
+export async function complaintToTask(fd: FormData) {
+  const user = await requirePermission("edit_content");
+  let msg: Msg;
+  try { await addComplaintTask(await client(fd), f(fd, "theme"), user.userId); msg = { ok: "Added to Tasks, due in a week." }; } catch (e) { msg = err(e); }
+  done(fd, "reviews", msg, "review-insights");
+}
+export async function addLocalCompetitor(fd: FormData) {
+  await requirePermission("edit_content");
+  let msg: Msg;
+  try {
+    const c = await client(fd), name = f(fd, "name").replace(/\s+/g, " ").slice(0, 120);
+    if (name.length < 2) throw new Error("Enter the competitor's name.");
+    await addCompetitor(c.id, f(fd, "location"), name, cleanMapsUrl(f(fd, "mapsUrl")), cleanFigures(f(fd, "rating"), f(fd, "reviews")));
+    msg = { ok: `${name} added.` };
+  } catch (e) { msg = err(e); }
+  done(fd, "reviews", msg, "competitors");
+}
+export async function saveCompetitorFigures(fd: FormData) {
+  await requirePermission("edit_content");
+  let msg: Msg;
+  try {
+    const c = await client(fd), rows = fd.getAll("id").map(String).flatMap((id) => { const v = cleanFigures(f(fd, `rating:${id}`), f(fd, `reviews:${id}`)); return v ? [{ id: z.uuid().parse(id), ...v }] : []; });
+    await saveFigures(c.id, rows);
+    msg = { ok: "Figures saved for this month." };
+  } catch (e) { msg = err(e); }
+  done(fd, "reviews", msg, "competitors");
+}
+export async function removeLocalCompetitor(fd: FormData) {
+  await requirePermission("edit_content");
+  let msg: Msg;
+  try { const c = await client(fd); await removeCompetitor(c.id, z.uuid().parse(f(fd, "id"))); msg = { ok: "Competitor removed." }; } catch (e) { msg = err(e); }
+  done(fd, "reviews", msg, "competitors");
 }

@@ -1,4 +1,5 @@
 import "server-only";
+import { customerNotes } from "./local-growth";
 import { and, asc, desc, eq, gte, inArray, lt, lte, max, ne, or, sql } from "drizzle-orm";
 import { aiJson, brandContext } from "./ai";
 import { learnedContext } from "./ai-learning";
@@ -95,7 +96,7 @@ export const tidyItems = () => db.delete(gbpItems).where(and(eq(gbpItems.status,
 
 async function context(c: Client, id: string) {
   const { place } = await placeOf(c.id, id), raw = await gbpEditable(id), values = valuesOf(raw, today()), [plan, saved] = await Promise.all([profileKeywordPlan(c, id, values), savedServices(c.id)]);
-  return { raw, plan, facts: `${brandContext(c)}\nBranch: ${place.title}, ${place.address}\nMain category: ${values.categories.primary?.displayName ?? "not set"}\nServices: ${[...new Set([...values.services.map(serviceTitle), ...saved.map((s) => s.name)])].slice(0, 60).join(", ") || "none"}` };
+  return { raw, plan, facts: `${brandContext(c)}\nBranch: ${place.title}, ${place.address}\nMain category: ${values.categories.primary?.displayName ?? "not set"}\nServices: ${[...new Set([...values.services.map(serviceTitle), ...saved.map((s) => s.name)])].slice(0, 60).join(", ") || "none"}${await customerNotes(c.id)}` };
 }
 
 /** AI writes posts from the client's saved facts and keywords, one a week. All of them wait for approval. */

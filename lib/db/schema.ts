@@ -1,3 +1,4 @@
+import type { ReviewInsightsData } from "../review-insight-rules";
 import type { ClientRule } from "../seo-profile-rules";
 import type { AiCheck } from "../seo-fit-rules";
 import type { Skip, SkipReason } from "../seo-rank-rules";
@@ -1257,6 +1258,33 @@ export const gbpProducts = pgTable("gbp_products", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("gbp_products_client").on(t.clientId)]);
 export type GbpProduct = typeof gbpProducts.$inferSelect;
+
+/** What customers praise and complain about, read by AI from the synced reviews when someone asks. Dropped after 30 days (Google's limit on keeping profile data). */
+export const gbpInsights = pgTable("gbp_insights", {
+  clientId: uuid("client_id").primaryKey().references(() => clients.id, { onDelete: "cascade" }),
+  data: jsonb("data").$type<ReviewInsightsData>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Nearby competitors a person keeps an eye on. Their figures are typed in by hand: nothing is read from Google. */
+export const localCompetitors = pgTable("local_competitors", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  /** The bare Google location id of the branch they compete with */
+  location: text("location").notNull(),
+  name: text("name").notNull(),
+  mapsUrl: text("maps_url").notNull().default(""),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("local_competitors_client").on(t.clientId)]);
+export type LocalCompetitor = typeof localCompetitors.$inferSelect;
+/** One competitor's rating and review count, once a month (a second entry in the month replaces the first). */
+export const localCompetitorChecks = pgTable("local_competitor_checks", {
+  competitorId: uuid("competitor_id").notNull().references(() => localCompetitors.id, { onDelete: "cascade" }),
+  month: text("month").notNull(), // YYYY-MM
+  rating: doublePrecision("rating").notNull(),
+  reviews: integer("reviews").notNull(),
+  checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.competitorId, t.month] })]);
 
 /** Google Maps ranking grid, per branch: where its middle is, how far it reaches and whether it is checked weekly (paid, off by default). */
 export const mapBranches = pgTable("map_branches", {

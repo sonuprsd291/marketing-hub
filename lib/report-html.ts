@@ -7,6 +7,7 @@ import { leadNote, leadWord, noPageNote, type PageLeads } from "./page-leads-rul
 import { derived } from "./metrics";
 import { change, money, num, pct } from "./format";
 import { prettyRange } from "./dates";
+import type { LocalReport } from "./local-report-rules";
 
 /** Keyword positions per band and the biggest moves, for the SEO section of a client report. */
 function keywordsHtml(k: ReportKeywords) {
@@ -102,6 +103,23 @@ function kpiTable(title: string, rows: Row[]) {
   </table>`;
 }
 
+/** The Google Business Profile: calls, directions, reviews, each branch, and the month's searches. */
+function localHtml(l: LocalReport) {
+  const th = 'style="color:#6b7280;font-size:11px;text-transform:uppercase;padding:4px 0"', sub = (t: string) => `<p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">${esc(t)}</p>`;
+  const row = (label: string, k: "calls" | "directions" | "websiteClicks" | "views"): Row => [label, num(l.cur[k]), l.prev ? num(l.prev[k]) : "—", l.prev ? delta(l.cur[k], l.prev[k]) : "—"];
+  const was = (now: number, old: number | undefined) => `${num(now)}${old === undefined ? "" : `<div style="font-size:11px;color:#9ca3af">was ${num(old)}</div>`}`;
+  const table = kpiTable(`Google Business Profile · ${prettyRange(l.period)}`, [
+    row("Calls|from your listing on Google Maps and Search", "calls"), row("Direction requests|people who asked for the way to you", "directions"), row("Website clicks", "websiteClicks"), row("Profile views", "views"),
+    [`New reviews${l.newAverage !== null ? `|${l.newAverage.toFixed(1)}★ on average` : ""}`, num(l.newReviews), num(l.prevReviews), l.newReviews === l.prevReviews ? "—" : delta(l.newReviews, l.prevReviews)],
+  ]);
+  const notes = [l.rating ? `Overall rating: ${l.rating.avg.toFixed(1)}★ from ${num(l.rating.n)} reviews.` : "", l.days < l.wanted ? `Google has published ${l.days} of ${l.wanted} days so far${l.prev ? "; they are compared with the same number of days before" : ""}. Reviews cover the whole period.` : ""].filter(Boolean).join(" ");
+  const branches = l.branches.length < 2 ? "" : `${sub("Each branch")}<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px"><tr><td ${th}>Branch</td><td ${th} align="right">Calls</td><td ${th} align="right">Directions</td><td ${th} align="right">New reviews</td><td ${th} align="right">Rating</td></tr>
+        ${l.branches.map((b) => `<tr style="border-top:1px solid #f3f4f6" valign="top"><td style="padding:7px 8px 7px 0">${esc(b.label)}</td><td align="right" style="padding:7px 0">${was(b.cur.calls, b.prev?.calls)}</td><td align="right" style="padding:7px 0">${was(b.cur.directions, b.prev?.directions)}</td><td align="right" style="padding:7px 0">${num(b.newReviews)}</td><td align="right" style="padding:7px 0">${b.rating === null ? "—" : `${b.rating.toFixed(1)}★`}</td></tr>`).join("")}</table>`;
+  const month = l.searches ? new Date(`${l.searches.month}-01T00:00:00Z`).toLocaleString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }) : "";
+  const searches = !l.searches?.lists.length ? "" : `${sub(`What people searched to find you in ${month}`)}${l.searches.lists.map((s) => `<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px;margin-bottom:10px"><tr><td ${th}>${esc(s.label || "Search")}</td><td ${th} align="right">People</td></tr>${s.rows.map((r) => `<tr style="border-top:1px solid #f3f4f6"><td style="padding:7px 8px 7px 0">${esc(r.keyword)}</td><td align="right">${esc(r.people)}</td></tr>`).join("")}</table>`).join("")}`;
+  return `${table}${notes ? `<p style="font-size:12px;color:#64748b;margin:8px 0 0">${esc(notes)}</p>` : ""}${branches}${searches}`;
+}
+
 function adsRows(b: ChannelBlock, cur: string, ecommerce = false): Row[] {
   if (ecommerce) {
     const c = purchaseStats(b.cur), p = purchaseStats(b.prev);
@@ -160,6 +178,7 @@ function headlineCards(d: ReportData, cur: string, ecommerce: boolean) {
   }
   if (d.seo) add("Google clicks", d.seo.cur.clicks, d.seo.prev.clicks, num(d.seo.cur.clicks));
   if (d.analytics) add("Website visits", d.analytics.cur.sessions, d.analytics.prev.sessions, num(d.analytics.cur.sessions));
+  if (d.local?.prev) add("Calls from Google Maps & Search", d.local.cur.calls, d.local.prev.calls, num(d.local.cur.calls));
   return out.slice(0, 4);
 }
 
@@ -211,6 +230,7 @@ function businessBlocks(d: ReportData) {
         (d.seo.targets?.length ? targetsHtml(d.seo.targets) : "") + (d.seo.keywords ? keywordsHtml(d.seo.keywords) : ""),
     );
   }
+  if (d.local) sections.push(localHtml(d.local));
   if (d.pageLeads) sections.push(pageLeadsHtml(d.pageLeads));
   if (d.seoWork) sections.push(seoWorkHtml(d.seoWork, !d.work));
   if (d.analytics) {

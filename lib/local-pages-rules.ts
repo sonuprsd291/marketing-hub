@@ -14,7 +14,7 @@ const parts = (address: string) => address.split(",").map((x) => x.trim()).filte
 /** Addresses are "street, city, state". */
 export const cityOf = (address: string) => { const p = parts(address); return p.length > 1 ? p[p.length - 2] : p[0] ?? ""; };
 /** The neighbourhood, when the address names one before the city. */
-const areaOf = (address: string) => { const p = parts(address); return p.length > 3 ? p[p.length - 3] : ""; };
+export const areaOf = (address: string) => { const p = parts(address); return p.length > 3 ? p[p.length - 3] : ""; };
 const pathOf = (u: string) => { try { return decodeURIComponent(new URL(u).pathname).toLowerCase(); } catch { return "/"; } };
 export const isHome = (u: string) => pathOf(u).replace(/\/+$/, "") === "";
 const plainPage = (u: string) => { try { const x = new URL(u); return `${x.hostname.replace(/^www\./, "")}${x.pathname.replace(/\/+$/, "")}`.toLowerCase(); } catch { return u; } };

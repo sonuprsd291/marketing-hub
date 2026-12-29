@@ -12,7 +12,7 @@ export type BusinessType = z.infer<typeof businessTypeSchema>;
 export const REPORT_SECTIONS = [
   { id: "ecommerce", label: "Ecommerce performance", detail: "GA4 purchases, purchase revenue, AOV and marketing efficiency" },
   { id: "paid_ads", label: "Paid media", detail: "Spend, campaign results and channel-specific ROAS" },
-  { id: "seo", label: "Organic search", detail: "Clicks, rankings and search opportunities" },
+  { id: "seo", label: "Organic search", detail: "Clicks, rankings and Google Business Profile" },
   { id: "analytics", label: "Website analytics", detail: "Sessions, users and key events" },
   { id: "social", label: "Social publishing", detail: "Publishing activity and content delivery" },
   { id: "alerts", label: "Performance alerts", detail: "Issues that need attention" },
