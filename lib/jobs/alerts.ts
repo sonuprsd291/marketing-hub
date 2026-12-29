@@ -10,6 +10,9 @@ import { safeFetch } from "../safe-fetch";
 import { robotsOutage } from "../tech-rules";
 import { getLink } from "../client-integrations";
 import { gbpReviewFlow } from "../gbp";
+import { adLoss, lossAlert, worstCampaign, LOSS_DAYS, LOSS_MIN_SPEND } from "../ad-loss-rules";
+import { offers as buys } from "../client-services";
+import { campaignStats } from "../db";
 import { outsideEdits } from "../gbp-check";
 import { totalsFor, derived, type Totals } from "../metrics";
 import { money, pct, safeDiv } from "../format";
@@ -155,6 +158,17 @@ export async function checkAlerts(c: Client, rows: Map<string, AlertRow> = new M
         out.push({ type: "budget_pacing_under", severity: "info", message: `Ad spend is on track for only ${m(projected)} of the ${m(th.monthlyBudget)} monthly budget (${m(mtd)} spent in ${elapsed} days). Check for stalled campaigns.` });
       }
     }
+  }
+
+  if (ecommerce) for (const [source, linked, tool, type] of [["meta", c.metaAdAccountId, "meta_ads", "meta_losing_money"], ["google_ads", c.googleAdsCustomerId, "google_ads", "gads_losing_money"]] as const) {
+    if (!linked || !buys(c, tool)) continue;
+    const [t, week] = await Promise.all([totalsFor(c.id, source, { start: daysAgo(LOSS_DAYS), end: daysAgo(1) }), totalsFor(c.id, source, { start: daysAgo(7), end: daysAgo(1) })]);
+    const verdict = adLoss(t, (th.zeroLeadSpend ?? ALERT_RULES.zeroResultSpend) * LOSS_MIN_SPEND);
+    // Nothing spent this week: the money is no longer being lost.
+    if (verdict === "loss" && week.spend > 0) {
+      const list = await db.select().from(campaignStats).where(sql`${campaignStats.clientId} = ${c.id} and ${campaignStats.platform} = ${source}`);
+      out.push(lossAlert(source, t, worstCampaign(list.filter((x) => x.status === "ACTIVE" || x.status === "ENABLED")), m));
+    } else gone(type, read.has(source) && (verdict === "ok" || week.spend === 0), verdict === "ok" ? "The ads sell for more than they cost again." : "These ads are no longer spending.");
   }
 
   if (c.website) {
