@@ -43,6 +43,10 @@ test('only open, unexplained warning/critical alerts without a team reason are e
   ];
   assert.deepEqual(pickAlertsToExplain(list).map((a)=>a.id),['c1','w1','w0']);
   assert.equal(pickAlertsToExplain(list,1).length,1);
+  // Two texts change every day and there is room for two: the alert that waited longest still gets its turn, after new and critical ones.
+  const at=(d)=>new Date(`2026-12-${d}T02:00:00Z`),daily=[alert({id:'d1',day:'2026-12-22',aiExplainedAt:at(22)}),alert({id:'d2',day:'2026-12-22',aiExplainedAt:at(22)}),alert({id:'waiting',day:'2026-12-10',aiExplainedAt:at(11)})];
+  assert.equal(pickAlertsToExplain(daily,2)[0].id,'waiting');
+  assert.deepEqual(pickAlertsToExplain([...daily,alert({id:'new',day:'2026-12-21'}),alert({id:'crit',severity:'critical',aiExplainedAt:at(22)})],3).map((a)=>a.id),['crit','new','waiting']);
   assert.ok(DAILY_EXPLAIN_CAP>0&&DAILY_EXPLAIN_CAP<=50,'the daily job has a sensible cost cap');
 });
 
