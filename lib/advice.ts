@@ -49,7 +49,7 @@ export async function ideaProblems(rows: (IdeaLike & { id: string; clientId: str
   const all = await loadAdvice(rows.map((r) => r.clientId));
   return new Map(rows.map((r) => [r.id, (all.get(r.clientId)?.check(ideaSuggestion(r)) ?? []).filter((h) => !accepted(r.data).has(hitKey(h)))] as const).filter(([, h]) => h.length));
 }
-export async function changeProblems(rows: { id: string; clientId: string; field: string; before: string; after: string }[]): Promise<Map<string, AdviceHit[]>> {
+export async function changeProblems(rows: { id: string; clientId: string; field: string; before: string; after: string; url?: string }[]): Promise<Map<string, AdviceHit[]>> {
   const all = await loadAdvice(rows.map((r) => r.clientId));
   return new Map(rows.map((r) => [r.id, all.has(r.clientId) ? changeHits(all.get(r.clientId)!, r) : []] as const).filter(([, h]) => h.length));
 }

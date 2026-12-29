@@ -9,7 +9,7 @@ import { clientRuleFor, oneSpelling, profileFilter, wordKeys, type ClientRule } 
 import { EXCLUDE_REASON_LABEL, normKw, type ExcludeReason } from "./seo-sop-keywords";
 import { topicWords } from "./seo-safe-rules";
 import { plainUrl } from "./spam-rules";
-import { breaksBan, writtenBans } from "./written-rules";
+import { breaksBan, productNames, ruleApplies, writtenBans } from "./written-rules";
 
 export type AdviceClient = {
   name: string; website: string | null; profile: BusinessProfile | null; services: string[]; rules: ClientRule[];
@@ -100,6 +100,8 @@ export function ruleText(line: string, avoid: boolean): string {
 }
 const ruleLines = (s: string | undefined) => (s ?? "").split(/[\n;]+|(?<=[.!?])\s+/).map((x) => x.trim()).filter((x) => x.length > 3);
 
+const pagePath = (u: string | null | undefined) => { try { return u ? decodeURIComponent(new URL(u).pathname) : ""; } catch { return u ?? ""; } };
+
 export function adviceFor(c: AdviceClient): Advice {
   const p = c.profile ?? {}, base = { name: c.name, website: c.website, services: c.services };
   const all = profileFilter({ ...base, profile: p }), spoken = profileFilter({ ...base, profile: { ...p, antiOffer: "" } }), rule = clientRuleFor(c.rules);
@@ -112,6 +114,7 @@ export function adviceFor(c: AdviceClient): Advice {
   const rules = [...ruleLines(p.avoid).map((line) => ({ line, avoid: true })), ...ruleLines(p.compliance).map((line) => ({ line, avoid: false }))].map((r) => ({ ...r, words: [...new Set(spelt(r.line))].filter((w) => !RULE_WORDS.has(w)) }));
   // Health and treatment claims, and words that wait for the client's yes, have their own checks above.
   const bans = writtenBans(p, c, ruleLines, (l) => /\bclaim/i.test(l) && (BANS_HEALTH.test(l) || BANS_TREATS.test(l)));
+  const products = productNames(p, c.name);
   const keptWords = c.keywords.filter((k) => k.verdict === "keep").map((k) => wordKeys(k.keyword).map(oneSpelling));
   /** The client chose to be found for these words, so a title made for that keyword may use them. */
   const chosen = (words: string[], line: string) => { const has = new Set(wordKeys(line).map(oneSpelling)); return keptWords.some((k) => k.length > 0 && k.every((w) => has.has(w)) && words.every((w) => k.includes(w))); };
@@ -127,7 +130,7 @@ export function adviceFor(c: AdviceClient): Advice {
     return b ? { kind: b.reason === "competitor" ? "competitor" : b.reason === "not_sold" ? "not_sold" : b.reason === "avoid_list" ? "never_say" : "excluded", what: b.rule, text: `“${k}”: ${b.why}` } : null;
   };
   const pageFor = (k: string) => { const d = decided.get(normKw(k)); return d?.verdict === "keep" ? d.page : null; };
-  const said = (line: string, short: boolean): AdviceHit[] => {
+  const said = (line: string, short: boolean, context = ""): AdviceHit[] => {
     const out: AdviceHit[] = [];
     if (!DENIES.test(line)) {
       const b = (short ? all : spoken)(line);
@@ -138,7 +141,7 @@ export function adviceFor(c: AdviceClient): Advice {
     }
     if (short && !out.some((h) => h.kind === "never_say")) for (const x of bans) {
       const words = breaksBan(x, line);
-      if (words && !chosen(words, line)) out.push({ kind: "never_say", what: x.line.toLowerCase(), text: `Breaks the client's rule “${cut(x.line, 140)}” (“${x.box}” in the client profile). Found in “${cut(line)}”.` });
+      if (words && !chosen(words, line) && ruleApplies(x.only, products, line, words, context)) out.push({ kind: "never_say", what: x.line.toLowerCase(), text: `Breaks the client's rule “${cut(x.line, 140)}” (“${x.box}” in the client profile). Found in “${cut(line)}”.` });
     }
     const s = scripts.find((x) => x.re.test(line));
     if (s) out.push({ kind: "language", what: s.name, text: `Written in ${s.name}, but the client's content languages are: ${cut(p.languages!, 60)}.` });
@@ -154,7 +157,9 @@ export function adviceFor(c: AdviceClient): Advice {
         if (k) out.push(k);
         else if (page && (s.newPage || (s.page && plainUrl(s.page) !== plainUrl(page)))) out.push({ kind: "other_page", what: normKw(main), text: `The page approved for “${main}” is ${page}. ${s.newPage ? "Improve that page instead of making a new one." : "Work on that page instead."}` });
       }
-      for (const line of sentences(s.title ?? "")) out.push(...said(line, true));
+      // What the page is about: its address, its keyword and the rest of the snippet. The client's name at the end of a title says nothing.
+      const lines = sentences(s.title ?? ""), own = normKw(c.name), context = [pagePath(s.page), ...(s.keywords ?? []).slice(0, 1), ...lines.filter((l) => normKw(l) !== own)].join("\n");
+      for (const line of lines) out.push(...said(line, true, context));
       for (const line of sentences(s.text ?? "")) out.push(...said(line, false));
       const seen = new Set<string>();
       return out.filter((h) => !seen.has(`${h.kind}|${h.what}`) && seen.add(`${h.kind}|${h.what}`)).slice(0, 8);
@@ -169,7 +174,7 @@ export function adviceFor(c: AdviceClient): Advice {
 
 /** Problems a change adds: what the page already says today was not put there by this draft. */
 export function newHits(a: Advice, after: Suggestion, before: Suggestion): AdviceHit[] {
-  const old = new Set(a.check({ title: before.title, text: before.text }).map((h) => `${h.kind}|${h.what}`));
+  const old = new Set(a.check({ title: before.title, text: before.text, page: before.page }).map((h) => `${h.kind}|${h.what}`));
   return a.check(after).filter((h) => !old.has(`${h.kind}|${h.what}`));
 }
 
@@ -179,15 +184,15 @@ export const snippetHits = (a: Advice, v: { title: string; description: string; 
 /** Website fields with words a visitor or Google reads. */
 export const WORDED = new Set(["title", "meta", "h1", "og_title", "og_description", "alt", "content", "site_file"]);
 /** The new and old words of a website draft. A page plan is a list of edits; other drafts are plain text or HTML. */
-export function changeText(field: string, before: string, after: string): { after: Suggestion; before: Suggestion } {
-  if (field !== "content" && field !== "site_file") return { after: { title: after }, before: { title: before } };
+export function changeText(field: string, before: string, after: string, page?: string): { after: Suggestion; before: Suggestion } {
+  if (field !== "content" && field !== "site_file") return { after: { title: after, page }, before: { title: before, page } };
   try {
     const plan = JSON.parse(after) as { edits?: { before?: string; after?: string }[] };
     if (Array.isArray(plan.edits)) return { after: { text: plan.edits.map((e) => e.after ?? "").join("\n") }, before: { text: plan.edits.map((e) => e.before ?? "").join("\n") } };
   } catch { /* plain text */ }
   return { after: { text: after }, before: { text: before } };
 }
-export const changeHits = (a: Advice, ch: { field: string; before: string; after: string }) => { if (!WORDED.has(ch.field) || !ch.after) return []; const t = changeText(ch.field, ch.before, ch.after); return newHits(a, t.after, t.before); };
+export const changeHits = (a: Advice, ch: { field: string; before: string; after: string; url?: string }) => { if (!WORDED.has(ch.field) || !ch.after) return []; const t = changeText(ch.field, ch.before, ch.after, ch.url); return newHits(a, t.after, t.before); };
 
 export type IdeaLike = { type: string; title: string; brief?: string | null; keywords?: string[] | null; data?: Record<string, unknown> | null };
 /** An idea as the check sees it. The keyword comes from the idea, or from the page work it was written for. */

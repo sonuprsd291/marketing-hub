@@ -42,3 +42,22 @@ test("a title that says the banned thing is absent keeps the rule, and style rul
   for (const t of ["Plastic-Free Paper Trays", "Plastic Free Trays", "Paper Trays vs Plastic Trays", "An Alternative to Plastic Trays", "Bottle Caps in Bulk", "Compostable Paper Trays"]) assert.deepEqual(hits(c, t), [], t);
   assert.equal(hits(c, "Plastic Trays in Bulk").length, 1);
 });
+test("a rule about one product of the client doesn't block another", () => {
+  const p = { offerings: "Rowan Hill – Olive oil. Pressed twice.\nTerra Vita – Table olives from Tuscan hills.\nTerra Vita Kids – small jars.\nAlto Oro – Vinegar.\nAll packed in glass.", pricing: "Rowan Hill 40; Alto 90", compliance: "No health claims. Never use a Tuscan source claim for Rowan Hill." };
+  const c = make("Rowan Hill", p, ["Olive oil", "Table olives"]), S = "https://rowanhill.example";
+  const n = (title, page, keyword) => c.check({ title, page, keywords: keyword ? [keyword] : [] }).length;
+  assert.equal(n("Tuscan Olive Oil in Glass"), 1, "no product named: the rule counts"); assert.equal(n("Rowan Hill Tuscan Olive Oil"), 1);
+  for (const t of ["Terra Vita: Tuscan Table Olives", "Terra Vita Tuscan Table Olives | Rowan Hill", "Terra Vita Kids Tuscan Olives", "Tuscan Vinegar by Alto Oro", "Alto Tuscan Vinegar"]) assert.equal(n(t), 0, t);
+  assert.equal(n("Tuscan Table Olives | Rowan Hill", S + "/product/terra-vita/"), 0, "the page says which product"); assert.equal(n("Tuscan Oil", S + "/product/rowan-hill-oil/", "terra vita"), 1);
+  assert.equal(n("Tuscan Table Olives", S + "/olives", "terra vita olives"), 0); assert.equal(n("Tuscan Table Olives\nTerra Vita olives in small jars."), 0);
+  assert.equal(n("Tuscan Rowan Hill Oil and Terra Vita Olives"), 1); assert.equal(n("Tuscan Oil", S + "/oil"), 1);
+});
+test("a rule that names no product, or a client with one brand, works as before", () => {
+  const c = make("Rowan Hill", { offerings: "Rowan Hill – Oil.\nTerra Vita – Olives.", compliance: "Never use a Tuscan source claim." }), d = make("Elm Co", { offerings: "Custom boxes: any size", compliance: "Never use a Tuscan source claim for Elm Co." });
+  assert.equal(c.check({ title: "Terra Vita Tuscan Olives" }).length, 1); assert.equal(d.check({ title: "Custom Boxes, Tuscan Style" }).length, 1);
+});
+test("a website draft is judged with its page", async () => {
+  const { changeHits } = await import("../lib/advice-rules.ts");
+  const c = make("Rowan Hill", { offerings: "Rowan Hill – Oil.\nTerra Vita – Olives.", compliance: "Never use a Tuscan source claim for Rowan Hill." }), ch = { field: "title", before: "Olives", after: "Tuscan Olives" };
+  assert.equal(changeHits(c, { ...ch, url: "https://rowanhill.example/terra-vita" }).length, 0); assert.equal(changeHits(c, { ...ch, url: "https://rowanhill.example/" }).length, 1);
+});
