@@ -55,3 +55,9 @@ test("who closed it is kept; “This was us” ignores that account but not anot
   await security(daysAgo(0), snap([1, 5, 9]), snap([1, 5, 9])); a = await one("wp_new_admin"); assert.ok(!a.resolved, "marked resolved but account 9 is still there");
   await closeAlerts([a], "ours", "Asha", null); a = await one("wp_new_admin"); assert.ok(await reopenAlert(a, "Asha")); assert.deepEqual((await one("wp_new_admin")).evidence.items.sort(), ["5", "9"]);
 });
+test("an explanation goes when the alert's text changes, and stays when it doesn't", async () => {
+  await security(daysAgo(0), snap([1]), snap([1, 21])); let a = await one("wp_new_admin"); assert.ok(!a.resolved);
+  const set = () => db.update(alerts).set({ aiExplanation: "about account 21", aiExplainedAt: new Date() }).where(eq(alerts.id, a.id));
+  await set(); await security(daysAgo(0), snap([1, 21]), snap([1, 21])); a = await one("wp_new_admin"); const text = a.message; assert.equal(a.aiExplanation, "about account 21");
+  await security(daysAgo(0), snap([1, 21]), snap([1, 21, 22])); a = await one("wp_new_admin"); assert.notEqual(a.message, text); assert.equal(a.aiExplanation, null); assert.ok(a.aiExplainedAt, "so the daily job explains it again");
+});

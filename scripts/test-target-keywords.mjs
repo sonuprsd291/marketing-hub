@@ -48,7 +48,7 @@ test("SEO queue: main keyword work first, and targets not in the top 3 get their
   assert.equal(q[0].page, "https://shop.in/bottles");
   assert.deepEqual(q[0].target, { keyword: "water bottle manufacturer", level: "main" });
   const own = q.find((i) => i.kind === "target");
-  assert.match(own.title, /Target keyword “water in carton” is #14/);
+  assert.match(own.title, /Tracked keyword “water in carton” is #14/);
   assert.equal(own.action.href, "/seo/content?keyword=water%20in%20carton&client=c1");
   assert.ok(!q.some((i) => i.key === "target|top one"), "already in the top 3");
   assert.ok(!q.some((i) => i.key === "target|water bottle manufacturer"), "its page already has work in the list");
@@ -104,6 +104,6 @@ test("target status: recent live check wins, else Search Console week, else unch
 test("queue: a target with no data says so instead of 'isn't ranking'", () => {
   const items = buildQueue({ clientId: "c", pages: [], issues: [], ideas: [], busy: [], notIndexed: 0, articlesThisWeek: 1, searchConsole: true, targets: [{ keyword: "new kw", main: true, page: null, position: null, checked: false }, { keyword: "gone kw", main: false, page: null, position: null, checked: true }] });
   const titles = items.filter((i) => i.kind === "target").map((i) => i.title);
-  assert.ok(titles.includes("Main keyword “new kw” has no position yet"), titles.join(" | "));
-  assert.ok(titles.includes("Target keyword “gone kw” isn't ranking"), titles.join(" | "));
+  assert.ok(titles.includes("Priority keyword “new kw” has no position yet"), titles.join(" | "));
+  assert.ok(titles.includes("Tracked keyword “gone kw” isn't ranking"), titles.join(" | "));
 });

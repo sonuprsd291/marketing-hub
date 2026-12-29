@@ -6,6 +6,7 @@ import { seoChecks } from "./opportunity-rules";
 import { benchmarkCtr, type CtrCurve } from "./ctr-benchmark";
 import { frozenLookup, issueWaits } from "./seo-safe-rules";
 import type { NewPage } from "./new-page-rules";
+import { pageKeywordLookup, type PageKeywordRow } from "./page-keyword-rules";
 import { pageLevel, targetWeight, TARGET_LABEL, type TargetKeyword, type TargetLevel } from "./target-keywords-math";
 
 export type PageStat = { page: string; clicks: number; impressions: number; ctr: number; position: number; prevClicks: number };
@@ -31,6 +32,8 @@ export type QueueItem = {
   target?: { keyword: string; level: "main" | "tracked" };
   /** The page's main keyword in the Keyword Review. Null = none chosen yet. Left out when the item is not about one page. */
   mainKeyword?: string | null;
+  /** Shown instead while the page is not approved in the Keyword Review. */
+  suggestedKeyword?: string;
   /** The client's own rules that concern this item: "Avoid: …" or "Always: …". */
   rules?: string[];
   /** Everything to do on this page, most useful first, when there is more than one job. The item itself repeats the first. */
@@ -112,8 +115,8 @@ export function buildQueue(input: {
   frozen?: { url: string; freezeUntil: string }[];
   /** Pages that went live lately and are not in Google yet: each gets one "Waiting for Google" item instead of more work. */
   fresh?: NewPage[];
-  /** Pages with a main keyword in the Keyword Review. Left out = the review was not read. */
-  mainKeywords?: { url: string; keyword: string }[];
+  /** Pages with a keyword in the Keyword Review. Left out = the review was not read. */
+  mainKeywords?: PageKeywordRow[];
   /** This site's non-brand CTR by position; the generic curve is used without it. */
   ctrCurve?: CtrCurve | null;
   /** Tracked keywords (targets) with their Search Console numbers when known. */
@@ -242,8 +245,9 @@ export function buildQueue(input: {
   // 7. Target keywords. Work on a target keyword's page counts more (main ×3, tracked ×1.5), and main keywords
   // never sit below medium priority. A target that is not yet in the top 3 gets its own item if nothing else covers its page.
   // A keyword that ranks nowhere yet belongs to the page the Keyword Review chose for it.
-  const pageFor = new Map((input.mainKeywords ?? []).map((k) => [k.keyword.toLowerCase(), k.url]));
+  const pageFor = new Map((input.mainKeywords ?? []).filter((k) => k.approved !== false).map((k) => [k.keyword.toLowerCase(), k.url]));
   const targets = (input.targets ?? []).map((t) => (t.page ? t : { ...t, page: pageFor.get(t.keyword.toLowerCase()) ?? null }));
+  const mainOf = pageKeywordLookup(input.mainKeywords ?? [], targets);
   if (targets.length) {
     for (const i of items) {
       const level: TargetLevel = pageLevel(i.page, targets);
@@ -258,12 +262,13 @@ export function buildQueue(input: {
       if ((pos !== null && pos <= 3) || waits(t.page)) continue;
       if (t.page && items.some((i) => i.page && pagePath(i.page) === pagePath(t.page) && i.kind !== "problem")) continue;
       const level = t.main ? "main" : "tracked";
+      const own = t.page ? mainOf(t.page) : null, label = own?.approved && own.keyword.toLowerCase() === t.keyword.toLowerCase() ? "Main keyword" : TARGET_LABEL[level];
       // Only say "not ranking" when it was checked; with no data yet, say so instead of guessing.
       const where = pos !== null ? `is at position ${Math.round(pos * 10) / 10}` : t.checked ? "isn't in Google's results yet" : "has no ranking data yet (checks start after the next sync)";
       items.push({
         key: `target|${t.keyword}`, clientId, kind: "target", page: t.page ?? null,
-        title: `${t.main ? "Main" : "Target"} keyword “${t.keyword}” ${pos !== null ? `is #${Math.round(pos)}` : t.checked ? "isn't ranking" : "has no position yet"}`,
-        why: t.page ? `${TARGET_LABEL[level]} that ${where}. ${pos !== null ? `Goal: ${pushGoal(pos)}. ` : ""}Improve ${pos !== null ? "the page that ranks for it" : "its page"} (${pagePath(t.page)}): answer the search fully, add proof and internal links to it.` : `${TARGET_LABEL[level]} that ${where}. Pick the page that should rank for it, or plan an article for it.`,
+        title: `${label} “${t.keyword}” ${pos !== null ? `is #${Math.round(pos)}` : t.checked ? "isn't ranking" : "has no position yet"}`,
+        why: t.page ? `${label} that ${where}. ${pos !== null ? `Goal: ${pushGoal(pos)}. ` : ""}Improve ${pos !== null ? "the page that ranks for it" : "its page"} (${pagePath(t.page)}): answer the search fully, add proof and internal links to it.` : `${label} that ${where}. Pick the page that should rank for it, or plan an article for it.`,
         gain: (t.main ? 25 : 8) + Math.min(40, (t.impressions ?? 0) * 0.02), estimate: false, priority: t.main ? "high" : "medium",
         action: { type: "link", href: t.page ? q(`/seo/page-improve?page=${encodeURIComponent(t.page)}&keyword=${encodeURIComponent(t.keyword)}`) : q(`/seo/content?keyword=${encodeURIComponent(t.keyword)}`) },
         actionLabel: t.page ? "Improve the page" : "Plan content", tool: { label: "Rankings", href: q("/seo/rankings") },
@@ -274,8 +279,7 @@ export function buildQueue(input: {
 
   // The Keyword Review says what each page is for.
   if (input.mainKeywords) {
-    const chosen = new Map(input.mainKeywords.map((k) => [pageId(k.url), k.keyword]));
-    for (const i of items) if (i.page) i.mainKeyword = chosen.get(pageId(i.page)) ?? null;
+    for (const i of items) if (i.page) { const k = mainOf(i.page); i.mainKeyword = k?.approved ? k.keyword : null; if (k && !k.approved) i.suggestedKeyword = k.keyword; }
   }
   return onePerPage(items).sort(queueOrder);
 }

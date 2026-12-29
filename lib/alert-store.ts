@@ -15,6 +15,8 @@ export async function latestAlerts(clientId: string, types?: string[]): Promise<
   return new Map(rows.map((r) => [r.type, r]));
 }
 
+/** An explanation of the old text would mislead. It is cleared, and aiExplainedAt stays so the daily job writes a new one whatever the alert's age. */
+const reword = (row: Alert, message: string) => (message === row.message ? { message } : { message, aiExplanation: null });
 /** The message always describes what is still wrong, not what was wrong on the first day. */
 const wording = (type: string, e: Evidence | null, fallback: string) => (!e?.items?.length ? fallback : type === "wp_new_admin" ? adminMessage(e.items) : type === "wp_plugins_changed" ? pluginMessage(e.items) : fallback);
 
@@ -35,7 +37,7 @@ export async function saveCheck(clientId: string, day: string, rows: Map<string,
     if (!row) continue;
     if (step === "refresh") {
       const newDay = (row.lastDay ?? row.day) < day;
-      const [a] = await db.update(alerts).set({ severity: f!.severity, message, lastDay: newDay ? day : row.lastDay ?? row.day, evidence, checkedAt: now, checkState: "still" }).where(and(eq(alerts.id, row.id), eq(alerts.resolved, false))).returning();
+      const [a] = await db.update(alerts).set({ severity: f!.severity, ...reword(row, message), lastDay: newDay ? day : row.lastDay ?? row.day, evidence, checkedAt: now, checkState: "still" }).where(and(eq(alerts.id, row.id), eq(alerts.resolved, false))).returning();
       if (a && newDay) out.push({ alert: a, fresh: false });
     } else if (step === "reopen") {
       // The old reason explained the last time, not this one. It stays in the history.
@@ -45,7 +47,7 @@ export async function saveCheck(clientId: string, day: string, rows: Map<string,
       const why = x.gone.get(type)!, [a] = await db.update(alerts).set({ resolved: true, closedHow: "auto", closedBy: CHECK, closedAt: now, checkedAt: now, checkState: "gone", quiet: false }).where(and(eq(alerts.id, row.id), eq(alerts.resolved, false))).returning({ id: alerts.id });
       if (a) await log([{ alertId: a.id, kind: "auto", by: CHECK, note: why }]);
     } else if (step === "unquiet") await db.update(alerts).set({ quiet: false, evidence }).where(and(eq(alerts.id, row.id), eq(alerts.quiet, true)));
-    else if (!row.resolved) await db.update(alerts).set({ checkedAt: now, checkState: still ? "still" : "unknown", ...(items ? { evidence, message } : {}) }).where(and(eq(alerts.id, row.id), eq(alerts.resolved, false)));
+    else if (!row.resolved) await db.update(alerts).set({ checkedAt: now, checkState: still ? "still" : "unknown", ...(items ? { evidence, ...reword(row, message) } : {}) }).where(and(eq(alerts.id, row.id), eq(alerts.resolved, false)));
     else if (items && row.quiet) await db.update(alerts).set({ evidence }).where(eq(alerts.id, row.id));
   }
   return out;

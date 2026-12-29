@@ -1,4 +1,5 @@
 import "server-only";
+import { mainKeywordLabel } from "./page-keyword-rules";
 import { randomUUID } from "node:crypto";
 import { asc, eq, sql } from "drizzle-orm";
 import { db, clients, seoKeywords, type Client } from "./db";
@@ -52,7 +53,7 @@ export async function keywordReview(c: Client, a: { pending?: boolean; limit?: n
     } : {}),
     review: cut(w.pages).map((p) => {
       const ks = w.keywords.filter((k) => k.pageId === p.id);
-      return { id: p.id, pillar: p.pillar, page: pageLabel(p), primary: p.primaryKeyword, intent: p.intent, supporting: ks.filter((k) => k.keyword !== p.primaryKeyword).map((k) => k.keyword), volume: sumVolumes(ks), action: p.action, note: p.note, status: p.status, ...(p.url && frozen.has(pageKeyOf(p.url)) ? { frozenUntil: frozen.get(pageKeyOf(p.url))!.freezeUntil } : {}) };
+      return { id: p.id, pillar: p.pillar, page: pageLabel(p), primary: p.primaryKeyword, primaryIs: p.primaryKeyword ? mainKeywordLabel({ approved: !!p.approvedAt }) : null, intent: p.intent, supporting: ks.filter((k) => k.keyword !== p.primaryKeyword).map((k) => k.keyword), volume: sumVolumes(ks), action: p.action, note: p.note, status: p.status, ...(p.url && frozen.has(pageKeyOf(p.url)) ? { frozenUntil: frozen.get(pageKeyOf(p.url))!.freezeUntil } : {}) };
     }),
     rules: ["Leave pages with frozenUntil alone until that date: they changed recently and their result can't be read yet.", "Never redirect a page that has clicks or a top-20 ranking: keep it and link it to the main page."],
   };

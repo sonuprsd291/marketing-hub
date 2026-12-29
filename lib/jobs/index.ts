@@ -176,7 +176,7 @@ export async function runJob(name: JobName, parts?: readonly ToolId[]) {
         await autoUndoCheck().catch((e) => failures.push(`auto-undo: ${e instanceof Error ? e.message : e}`));
         // Duplicate ideas become one, and ideas over 30 days old or for a page that is gone go to the archive. Both can be restored.
         let tidied = "";
-        await import("../idea-queue").then((m) => m.tidyIdeas()).then((r) => { failures.push(...r.errors.slice(0, 3).map((e) => `ideas: ${e}`)); if (r.merged || r.archived) tidied = `, ${r.merged} duplicate idea${r.merged === 1 ? "" : "s"} joined, ${r.archived} old idea${r.archived === 1 ? "" : "s"} archived`; }).catch((e) => failures.push(`ideas: ${e instanceof Error ? e.message : e}`));
+        await import("../idea-queue").then((m) => m.tidyIdeas()).then((r) => { failures.push(...r.errors.slice(0, 3).map((e) => `ideas: ${e}`)); if (r.merged || r.archived || r.back) tidied = `, ${r.merged} duplicate idea${r.merged === 1 ? "" : "s"} joined, ${r.archived} old idea${r.archived === 1 ? "" : "s"} archived${r.back ? `, ${r.back} approved idea${r.back === 1 ? "" : "s"} moved back to review` : ""}`; }).catch((e) => failures.push(`ideas: ${e instanceof Error ? e.message : e}`));
         // Repeating work past its end date finishes on its own.
         await import("../tasks").then((m) => m.closeEndedRepeats()).catch((e) => failures.push(`ended repeating work: ${e instanceof Error ? e.message : e}`));
         await emailAlertDigest(newAlerts).catch((e) => failures.push(`alert email: ${e.message}`));

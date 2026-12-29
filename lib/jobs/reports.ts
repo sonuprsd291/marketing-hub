@@ -203,7 +203,7 @@ export function kpiLines(d: ReportData): string[] {
   const tg = d.seo?.targets?.filter((t) => t.main && t.position != null) ?? [];
   if (tg.length) {
     // Main keywords lead the SEO story: they are what we are working to rank.
-    lines.push(`Main keywords: ${tg.slice(0, 5).map((t) => `"${t.keyword}" position ${t.position!.toFixed(1)}${t.change ? ` (${t.change > 0 ? "up" : "down"} ${Math.abs(t.change).toFixed(1)})` : ""}`).join(", ")}.`);
+    lines.push(`Priority keywords: ${tg.slice(0, 5).map((t) => `"${t.keyword}" position ${t.position!.toFixed(1)}${t.change ? ` (${t.change > 0 ? "up" : "down"} ${Math.abs(t.change).toFixed(1)})` : ""}`).join(", ")}.`);
   }
   if (d.seoWork) {
     const w = d.seoWork;

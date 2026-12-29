@@ -1,4 +1,8 @@
 import { SEO_PAGE } from "@/lib/seo-pages";
+import { ChangedGroup } from "@/components/changed-group";
+import { changedGroups, type ChangedBy } from "@/lib/page-change-rules";
+import { MAIN_KEYWORD, SUGGESTED_KEYWORD } from "@/lib/page-keyword-rules";
+import { TARGET_LABEL } from "@/lib/target-keywords-math";
 import Link from "@/components/client-link";
 import { eq } from "drizzle-orm";
 import { ArrowRight } from "lucide-react";
@@ -9,7 +13,6 @@ import { inboxCounts } from "@/lib/inbox";
 import { seoQueue } from "@/lib/seo-queue";
 import { changedPages, type ChangedPage } from "@/lib/page-changes";
 import { prettyDate } from "@/lib/dates";
-import { settlePageChanges } from "@/app/(app)/seo/sop-actions/actions";
 import { KIND_LABEL, QUEUE_TABS, gainText, hasKind, pagePath, todayList, TODAY_MAX, type QueueItem, type QueueKind } from "@/lib/seo-queue-rules";
 import { PageHeader, Card, Empty, Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
@@ -56,7 +59,7 @@ export async function SeoQueuePage({ searchParams }: { searchParams: SP }) {
         <ul className="mt-2 space-y-1">{frozen.map((f) => <li key={f.url} className="flex flex-wrap justify-between gap-2"><span className="break-all">{pagePath(f.url)}</span><span className="text-xs text-slate-500">until {new Date(`${f.freezeUntil}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}</span></li>)}</ul>
         <p className="mt-2 text-xs text-slate-500">Broken pages, missing titles and other faults on these pages are still listed. <Link href={`/seo/review?client=${client.id}`} className="link">End a freeze early in the Keyword Review</Link></p></details>
       : <p className="mb-4 text-sm text-slate-500">{frozen.length} page{frozen.length === 1 ? " is" : "s are"} left out: changed in the last four weeks. Choose a client to see which.</p>)}
-    {changed.length > 0 && (client ? <ChangedPages rows={changed} clientId={client.id} back={back} all={one(sp.changed) === "all"} />
+    {changed.length > 0 && (client ? <ChangedPages rows={changed} clientId={client.id} back={back} by={one(sp.by) === "type" ? "type" : "date"} open={one(sp.changed) ?? ""} />
       : <p className="mb-4 text-sm text-slate-500">{changed.length} page{changed.length === 1 ? "" : "s"} changed on the clients&apos; websites. Choose a client to mark finished work as done.</p>)}
     <nav className="queue-filters" aria-label="Filter the to-do list">
       <Link href={href("")} aria-current={today ? "page" : undefined}>Today <span>{todays.length}</span></Link>
@@ -68,9 +71,9 @@ export async function SeoQueuePage({ searchParams }: { searchParams: SP }) {
         {visible.map((i, n) => <li key={`${i.clientId}:${i.key}`} className={`queue-item ${PRIORITY_TONE[i.priority]}`}>
           <span className="queue-rank" aria-hidden="true">{n + 1}</span>
           <div className="queue-main">
-            <p className="queue-meta">{[...new Set((i.jobs ?? [i]).map((j) => j.kind))].map((k) => <span key={k} className="queue-kind">{KIND_LABEL[k]}</span>)}{i.target && i.target.keyword.toLowerCase() !== i.mainKeyword?.toLowerCase() && <span className={`queue-kind ${i.target.level === "main" ? "text-amber-700" : "text-blue-700"}`} title={i.target.level === "main" ? "Main keyword: comes first" : "Tracked target keyword"}>{i.target.level === "main" ? "★ Main" : "Target"}: {i.target.keyword}</span>}{!client && <span className="queue-client">{i.clientName}</span>}<span className="queue-gain">{gainText(i)}</span></p>
+            <p className="queue-meta">{[...new Set((i.jobs ?? [i]).map((j) => j.kind))].map((k) => <span key={k} className="queue-kind">{KIND_LABEL[k]}</span>)}{i.target && ![i.mainKeyword, i.suggestedKeyword].some((k) => k?.toLowerCase() === i.target!.keyword.toLowerCase()) && <span className={`queue-kind ${i.target.level === "main" ? "text-amber-700" : "text-blue-700"}`} title={i.target.level === "main" ? "Marked as priority in Rankings. The page also shows for this search." : "Tracked in Rankings. The page also shows for this search."}>{TARGET_LABEL[i.target.level]}: {i.target.keyword}</span>}{!client && <span className="queue-client">{i.clientName}</span>}<span className="queue-gain">{gainText(i)}</span></p>
             <h3>{i.title}</h3>
-            {i.mainKeyword !== undefined && <p className="queue-keyword">{i.mainKeyword ? <>Main keyword: <strong>{i.mainKeyword}</strong></> : <>No main keyword chosen yet. <Link href={`/seo/review?client=${i.clientId}`}>Choose one in the Keyword Review</Link></>}</p>}
+            {i.mainKeyword !== undefined && <p className="queue-keyword">{i.mainKeyword ? <>{MAIN_KEYWORD}: <strong>{i.mainKeyword}</strong></> : i.suggestedKeyword ? <>{SUGGESTED_KEYWORD}: <strong>{i.suggestedKeyword}</strong>. <Link href={`/seo/review?client=${i.clientId}`}>Approve the page in the Keyword Review</Link></> : <>No main keyword chosen yet. <Link href={`/seo/review?client=${i.clientId}`}>Choose one in the Keyword Review</Link></>}</p>}
             {i.jobs ? <>
               <ul className="queue-jobs">{i.jobs.map((j) => <li key={j.key}><div><strong>{j.title}</strong><span>{j.why}</span></div><div className="queue-actions"><JobButtons item={j} back={back} here={here} /></div></li>)}</ul>
             </> : <p className="queue-why">{i.why}</p>}
@@ -90,22 +93,22 @@ export async function SeoQueuePage({ searchParams }: { searchParams: SP }) {
 }
 
 /** Live pages that no longer match their saved copy. Our own finished work is marked here, so it is measured and not asked for again. */
-function ChangedPages({ rows, clientId, back, all }: { rows: ChangedPage[]; clientId: string; back: string; all: boolean }) {
-  const shown = all ? rows : rows.slice(0, CHANGED_SHOWN);
-  return <Card title={rows.length === 1 ? "This page changed, mark as done?" : `${rows.length} pages changed, mark as done?`} className="mb-4">
+function ChangedPages({ rows, clientId, back, by, open }: { rows: ChangedPage[]; clientId: string; back: string; by: ChangedBy; open: string }) {
+  const groups = changedGroups(rows, by), link = (q: Record<string, string>) => `${back}&${new URLSearchParams(q)}#changed`;
+  return <div id="changed"><Card title={rows.length === 1 ? "This page changed, mark as done?" : `${rows.length} pages changed, mark as done?`} className="mb-4">
     <p className="mb-3 text-sm text-slate-600">The daily check saw a difference that was not made through the Hub. If it is your finished work, mark it as done: the Hub logs it, leaves the page alone for four weeks and then compares the result.</p>
-    <form action={settlePageChanges}><input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="back" value={back} />
-      <ul className="queue-changed">{shown.map((p) => <li key={p.id}>
-        <label><input type="checkbox" name="ids" value={p.id} defaultChecked={rows.length === 1} /> <strong>{pagePath(p.url)}</strong> <span>{p.what} changed, seen {prettyDate(p.on)}</span></label>
-        <details><summary>Before and after</summary><dl>{p.lines.map((l) => <div key={l.part}><dt>{l.part[0].toUpperCase()}{l.part.slice(1)}</dt><dd><del>{l.before}</del><ins>{l.after}</ins></dd></div>)}</dl></details>
-      </li>)}</ul>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <SubmitButton name="as" value="done" className="btn-primary btn-sm" permission="edit_content" pendingText="Saving…">Mark as done</SubmitButton>
-        <SubmitButton name="as" value="other" className="btn btn-sm" permission="edit_content" pendingText="Saving…">Not our work</SubmitButton>
-        {rows.length > shown.length && <Link href={`${back}&changed=all`} className="link text-sm">Show all {rows.length}</Link>}
-      </div>
-    </form>
-  </Card>;
+    {rows.length > 1 && <nav className="queue-filters" aria-label="Group the changed pages"><Link href={link({ by: "date" })} aria-current={by === "date" ? "page" : undefined}>By date</Link><Link href={link({ by: "type" })} aria-current={by === "type" ? "page" : undefined}>By page type</Link></nav>}
+    {groups.map((g) => {
+      const name = g.type ?? `Seen ${prettyDate(g.key)}`, full = open === g.key || g.rows.length <= CHANGED_SHOWN;
+      return <ChangedGroup key={`${by}:${g.key}`} total={g.rows.length} name={name} open={open === g.key || rows.length <= CHANGED_SHOWN}><input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="back" value={back} />
+        <ul className="queue-changed">{g.rows.map((p, n) => <li key={p.id}>
+          <label><input type="checkbox" name="ids" value={p.id} defaultChecked /> <strong>{pagePath(p.url)}</strong> <span>{p.what} changed{by === "type" ? `, seen ${prettyDate(p.on)}` : ""}</span></label>
+          {(full || n < CHANGED_SHOWN) && <details><summary>Before and after</summary><dl>{p.lines.map((l) => <div key={l.part}><dt>{l.part[0].toUpperCase()}{l.part.slice(1)}</dt><dd><del>{l.before}</del><ins>{l.after}</ins></dd></div>)}</dl></details>}
+        </li>)}</ul>
+        {!full && <p className="mt-2 text-sm"><Link href={link({ by, changed: g.key })} className="link">Show before and after for all {g.rows.length}</Link></p>}
+      </ChangedGroup>;
+    })}
+  </Card></div>;
 }
 
 /** What can be done with one job: do it, put it off, or ignore it. */

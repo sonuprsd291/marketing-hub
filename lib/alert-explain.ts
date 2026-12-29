@@ -1,10 +1,11 @@
 import "server-only";
-import { and, desc, eq, gte, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { db, alerts, clients, adChanges, seoChanges, type Client } from "./db";
 import { aiJson, brandContext } from "./ai";
 import { learnedContext } from "./ai-learning";
 import { aiFeatureOn } from "./ai-features";
 import { daysAgo } from "./dates";
+import { getSetting, setSetting } from "./settings";
 import { pickAlertsToExplain, pickExamples, explainPrompt, parseExplanation, storeExplanation, EXPLAIN_SYSTEM, DAILY_EXPLAIN_CAP, type ExplainAlert, type PastNote } from "./alert-explain-rules";
 
 /** What changed for the client in the last 14 days: applied ad and website changes. Titles only, never personal data. */
@@ -36,15 +37,24 @@ export async function explainAlert(a: ExplainAlert, c: Client) {
   const raw = await aiJson<unknown>(EXPLAIN_SYSTEM, explainPrompt(a, brandContext(c, { compact: true }), changes, pickExamples(a, past)) + (await learnedContext(c.id, "alert_explainer")), 400, { timeoutMs: 60000, light: true, cacheHours: 24, feature: "Alert explainer" });
   const e = parseExplanation(raw);
   if (!e) throw new Error("The AI answer could not be used.");
-  await db.update(alerts).set({ aiExplanation: storeExplanation(e), aiExplainedAt: new Date() }).where(eq(alerts.id, a.id));
+  await db.update(alerts).set({ aiExplanation: storeExplanation(e), aiExplainedAt: new Date() }).where(and(eq(alerts.id, a.id), eq(alerts.message, a.message)));
   return e;
 }
 
-/** Daily job: explains the newest open alerts (critical first), capped. One alert's failure never stops the rest. */
+const CLEARED = "alert_explanations_follow_text";
+/** Once: explanations saved before they followed the text. Any alert found again after its explanation was written may describe something else by now. */
+export async function clearOldExplanations() {
+  if (await getSetting(CLEARED)) return;
+  await db.update(alerts).set({ aiExplanation: null }).where(and(eq(alerts.resolved, false), isNotNull(alerts.aiExplanation), isNotNull(alerts.aiExplainedAt), sql`${alerts.lastDay} > (${alerts.aiExplainedAt})::date`));
+  await setSetting(CLEARED, new Date().toISOString());
+}
+
+/** Daily job: explains the newest open alerts (critical first), and again those whose text changed, capped. One alert's failure never stops the rest. */
 export async function explainOpenAlerts(clientIds: string[]): Promise<{ explained: number; errors: string[] }> {
+  await clearOldExplanations();
   if (!clientIds.length || !(await aiFeatureOn("alert_explainer"))) return { explained: 0, errors: [] };
   const open = await db.select().from(alerts)
-    .where(and(inArray(alerts.clientId, clientIds), eq(alerts.resolved, false), isNull(alerts.note), isNull(alerts.aiExplanation), gte(alerts.day, daysAgo(3))))
+    .where(and(inArray(alerts.clientId, clientIds), eq(alerts.resolved, false), isNull(alerts.note), isNull(alerts.aiExplanation), or(gte(alerts.day, daysAgo(3)), isNotNull(alerts.aiExplainedAt))))
     .orderBy(desc(alerts.createdAt)).limit(200);
   const pick = pickAlertsToExplain(open, DAILY_EXPLAIN_CAP);
   if (!pick.length) return { explained: 0, errors: [] };

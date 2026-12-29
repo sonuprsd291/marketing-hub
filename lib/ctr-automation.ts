@@ -1,4 +1,6 @@
 import 'server-only';
+import {pageKeywords} from './page-keywords';
+import {targetChoices} from './page-keyword-rules';
 import {adviceOf} from './advice';
 import {plainUrl} from './spam-rules';
 import {targetKeywords} from './target-keywords';
@@ -63,7 +65,10 @@ export async function runCtrAutomation(now=new Date()){
     const terms=clientBrandTerms(client),branded=(q:string)=>terms.length>0&&isBranded(q,terms);
     const targets=await targetKeywords(client.id),level=(q:string)=>targetLevel(q,targets);
     const advice=await adviceOf(client.id),fits=(q:{query:string})=>{if(advice.keyword(q.query))return false;const own=advice.pageFor(q.query);return !own||plainUrl(own)===plainUrl(snap.url);};
-    const target=options.length?pickTarget(options.filter(fits),branded,level):pickTarget(evidence.queries.filter(fits).map(q=>({...q,elsewhere:null})),branded,level);
+    const own=(await pageKeywords(client.id,advice))(snap.url);
+    // The page's own main keyword from the Keyword Review wins, also when it is only suggested and no other page ranks better for it.
+    const start=targetChoices(options,own,q=>fits({query:q})&&q.length<=50?null:'not for this page').options.find(o=>o.own&&(o.own==='main'||!o.elsewhere)&&!branded(o.query))?.query;
+    const target=start??(options.length?pickTarget(options.filter(fits),branded,level):pickTarget(evidence.queries.filter(fits).map(q=>({...q,elsewhere:null})),branded,level));
     if(!target)throw new Error('NO_TARGET_KEYWORD');
     const keywords=[target,...evidence.queries.slice(0,8).map(q=>q.query).filter(q=>q!==target&&!branded(q)&&!advice.keyword(q))];
     const brief=`Improve this page's search snippet. Use only these facts from the live page. Visible text excerpt: ${snap.text}`;

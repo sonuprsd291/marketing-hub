@@ -129,3 +129,8 @@ export function restoredData(data: Record<string, unknown>, status: string, now 
   const rest: Record<string, unknown> = { ...data, restoredAt: now.toISOString() }; delete rest.putAwayAt; delete rest.putAwayWhy; delete rest.mergedInto; delete rest.mergedTitle;
   return status === "merged" ? { ...rest, keepSeparate: true } : rest;
 }
+
+/** An approved idea nobody has built on yet. One that already became a draft, a change or a post is checked there. */
+export const canGoBack = (i: Pick<SavedIdea, "type" | "data" | "status">) => i.status === "approved" && isIdea(i) && channelOf(i) !== "social" && !["changeId", "sentTo", "sentToApprovalsAt", "selected", "applied", "appliedAt", "doneAt", "asked", "blocks"].some((k) => i.data[k]);
+/** What is saved when an approved idea goes back to review. Its 30 days start again, so it is not put away before a person has seen it. */
+export const backToReview = (why: string, now: Date) => ({ backToReview: { at: now.toISOString(), why: why.slice(0, 400) }, restoredAt: now.toISOString() });
