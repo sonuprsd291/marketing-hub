@@ -23,5 +23,13 @@ test("approve tools only register in approve mode", () => {
   for (const name of ["create_client", "create_task", "update_task", "analyse_page", "create_social_post", "create_media_upload", "track_keywords", "untrack_keywords", "check_live_positions", "check_pages", "set_keyword_verdict", "add_hidden_query", "log_ai_check", "seo_save_services", "seo_pull_keywords", "seo_ai_check", "seo_clear_keywords", "update_client_profile", "seo_build_review", "seo_map_edit", "seo_research_edit", "log_website_change", "seo_prepare_page", "seo_site_check", "save_creators", "draft_creator_messages", "mark_creator_message", "check_products", "draft_product_fixes", "create_report", "update_report_summary", "update_alert"]) assert.ok(tools.find((t) => t.name === name).at < approveGate && tools.find((t) => t.name === name).at > gate, name);
 });
 test("new read tools are registered", () => {
-  for (const name of ["month_status", "social_post_status", "work_done", "needs_attention", "seo_refresh_pages", "page_analysis", "task_details", "work_log", "seo_insights", "seo_competitors", "seo_search_data", "seo_competing_pages", "seo_search_appearance", "seo_keyword_volumes", "seo_keyword_review", "seo_map", "seo_research", "seo_keywords", "seo_page_brief", "seo_open_facts", "find_creators", "creator_details", "creator_pipeline", "creator_replies", "list_reports", "products_to_improve"]) assert.ok(tools.some((t) => t.name === name && t.at < gate), name);
+  for (const name of ["month_status", "social_post_status", "work_done", "needs_attention", "seo_refresh_pages", "page_analysis", "task_details", "work_log", "seo_insights", "seo_competitors", "seo_search_data", "seo_competing_pages", "seo_search_appearance", "seo_keyword_volumes", "seo_keyword_review", "seo_map", "seo_research", "seo_keywords", "seo_page_brief", "seo_open_facts", "find_creators", "creator_details", "creator_pipeline", "creator_replies", "list_reports", "products_to_improve", "local_profile_details", "local_searches", "local_reviews", "local_competitors", "local_pages", "local_drafts"]) assert.ok(tools.some((t) => t.name === name && t.at < gate), name);
+});
+test("local tools only draft: none of them can approve, post or send", () => {
+  const local = tools.filter((t) => t.name.startsWith("local_") && t.at > gate);
+  assert.equal(local.length, 7);
+  for (const t of local) { assert.ok(t.at < approveGate, t.name); assert.equal(t.annotations, "DRAFT", t.name); }
+  const lib = readFileSync(new URL("../lib/mcp-local.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(lib, /\b(approveItem|approveProfileChange|postReviewReply|gbpUpdate\w*|gbpAddPost|gbpAddPhoto|gbpReply|removeFromGoogle)\b/);
+  assert.doesNotMatch(lib, /reviewer: /, "reviewer names stay in the Hub");
 });

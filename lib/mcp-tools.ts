@@ -5,7 +5,7 @@ import { adviceOf, changeProblems, ideaProblems } from "./advice";
 import { NO_RULES } from "./advice-rules";
 import { and, desc, eq, gte, inArray, lte, ne, sql, asc } from "drizzle-orm";
 import { checkLine } from "./alert-recheck-rules";
-import { db, indexStatus, sitemapFiles, clients, siteConnections, metricsDaily, keywordStats, pageStats, campaignStats, alerts, seoChanges, adChanges, socialPosts, contentIdeas, rankKeywords, socialMedia, type Client } from "./db";
+import { db, indexStatus, sitemapFiles, clients, siteConnections, metricsDaily, keywordStats, pageStats, campaignStats, alerts, seoChanges, adChanges, socialPosts, contentIdeas, rankKeywords, socialMedia, gbpChanges, gbpItems, type Client } from "./db";
 import { servicesOf } from "./client-services";
 import { countryCode, deviceCode } from "./gsc-store-math";
 import { volumesFor, livePositions } from "./keyword-data";
@@ -366,9 +366,18 @@ export async function approvals(c: Client | null) {
     websiteChanges: web.map((x) => ({ ...(broken.has(x.id) ? { breaksClientRules: broken.get(x.id)!.map((h) => h.text) } : {}), id: x.id, client: names.get(x.clientId), url: x.url, field: x.field, before: String(x.before ?? "").slice(0, 300), after: String(x.after ?? "").slice(0, 300), reason: x.reason, status: x.status === "approved" ? "approved, waiting to go live" : "to approve", createdAt: x.createdAt })),
     adAccountChanges: ads.map((x) => ({ id: x.id, client: names.get(x.clientId), platform: x.platform, action: x.action, title: x.title, reason: x.reason, status: x.status, error: x.error, createdAt: x.createdAt })),
     socialPosts: posts.map((x) => ({ id: x.id, client: names.get(x.clientId), platforms: x.platforms, plannedFor: x.scheduledAt, text: x.content.slice(0, 500), createdAt: x.createdAt })),
+    googleProfile: await googleProfileWaiting(c),
     creatorMessages: creatorMessages.map(({ m, c: x, client }) => ({ id: m.id, client, creator: x.username, text: m.text, status: m.status, error: m.error, createdAt: m.createdAt })),
-    note: "Approve these in the Hub (Inbox), or with the approve tools if this connection has write access.",
+    note: "Approve these in the Hub (Inbox), or with the approve tools if this connection has write access. Google profile drafts are approved in the Hub only.",
   };
+}
+
+/** Google Business Profile edits, posts and photos waiting, for one client or for every client that has any. */
+async function googleProfileWaiting(c: Client | null) {
+  const { waitingFor } = await import("./mcp-local");
+  const list = c ? [c] : await db.select().from(clients).where(and(eq(clients.active, true), sql`(exists (select 1 from ${gbpChanges} where ${gbpChanges.clientId} = ${clients.id} and ${gbpChanges.status} = 'draft') or exists (select 1 from ${gbpItems} where ${gbpItems.clientId} = ${clients.id} and ${gbpItems.status} = 'draft'))`));
+  const all = await Promise.all(list.map(async (x) => { const w = await waitingFor(x); return [...w.edits, ...w.posts].map((d) => ({ client: x.name, ...d })); }));
+  return all.flat().slice(0, 100);
 }
 
 export async function openAlerts(c: Client | null) {

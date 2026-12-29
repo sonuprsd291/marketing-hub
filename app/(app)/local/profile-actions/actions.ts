@@ -16,6 +16,7 @@ import { approveProfileChange, discardProfileChange, draftAttributes, draftHolid
 import { DAYS, PROFILE_EDITS, categoriesOf, cleanDescription, cleanOpening, cleanPhones, cleanWebsite, periodsOf, servicesOf, specialsOf, valuesOf, type ProfileEdit, type ProfileRaw, type ProfileValue } from "@/lib/gbp-profile-rules";
 import { addCompetitor, addComplaintTask, readReviews, removeCompetitor, saveFigures } from "@/lib/local-growth";
 import { draftLocalPage } from "@/lib/local-pages";
+import type { LocalPartKey } from "@/lib/local-parts";
 import { cleanFigures, cleanMapsUrl } from "@/lib/review-insight-rules";
 import { gbpEditable } from "@/lib/integrations/google-business";
 import { setSetting } from "@/lib/settings";
@@ -24,7 +25,7 @@ import { prettyDate } from "@/lib/dates";
 const f = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 type Msg = { ok?: string; error?: string };
 const err = (e: unknown): Msg => ({ error: (e instanceof Error ? e.message : "Something went wrong.").replace(/^\[[\w-]+\]\s*/, "").slice(0, 300) });
-function done(fd: FormData, part: "profile" | "photos" | "posts" | "products" | "reviews" | "pages", msg: Msg, hash = ""): never {
+function done(fd: FormData, part: LocalPartKey, msg: Msg, hash = ""): never {
   revalidatePath("/", "layout");
   redirect(`/local?${new URLSearchParams({ client: f(fd, "clientId"), part, ...(f(fd, "location") ? { loc: f(fd, "location") } : {}), ...msg })}${hash ? `#${hash}` : ""}`);
 }
@@ -135,7 +136,7 @@ export async function saveReviewTarget(fd: FormData) {
     await setSetting(`review_target:${c.id}`, n ? String(n) : "");
     msg = { ok: n ? "Monthly target saved." : "Monthly target removed." };
   } catch (e) { msg = err(e); }
-  done(fd, "reviews", msg, "gbp-review-growth");
+  done(fd, "growth", msg);
 }
 
 // ── Branch and city pages ────────────────────────────────────────────────────
@@ -267,7 +268,7 @@ export async function saveListingLinks(fd: FormData) {
   await requirePermission("edit_content");
   let msg: Msg = { ok: "Saved and checked." };
   try { await saveListings(await client(fd), f(fd, "location"), LISTING_SITES.map((s) => ({ site: s.id, url: f(fd, `url:${s.id}`).slice(0, 500), skip: fd.get(`skip:${s.id}`) === "on" }))); } catch (e) { msg = err(e); }
-  done(fd, "pages", msg, "listings");
+  done(fd, "listings", msg);
 }
 
 // ── What reviews say, and competitor notes ───────────────────────────────────
@@ -275,13 +276,13 @@ export async function readReviewThemes(fd: FormData) {
   await requirePermission("edit_content");
   let msg: Msg;
   try { const c = await client(fd), d = await readReviews(c); msg = { ok: `Read ${d.read} reviews.` }; } catch (e) { msg = err(e); }
-  done(fd, "reviews", msg, "review-insights");
+  done(fd, "insights", msg);
 }
 export async function complaintToTask(fd: FormData) {
   const user = await requirePermission("edit_content");
   let msg: Msg;
   try { await addComplaintTask(await client(fd), f(fd, "theme"), user.userId); msg = { ok: "Added to Tasks, due in a week." }; } catch (e) { msg = err(e); }
-  done(fd, "reviews", msg, "review-insights");
+  done(fd, "insights", msg);
 }
 export async function addLocalCompetitor(fd: FormData) {
   await requirePermission("edit_content");
@@ -292,7 +293,7 @@ export async function addLocalCompetitor(fd: FormData) {
     await addCompetitor(c.id, f(fd, "location"), name, cleanMapsUrl(f(fd, "mapsUrl")), cleanFigures(f(fd, "rating"), f(fd, "reviews")));
     msg = { ok: `${name} added.` };
   } catch (e) { msg = err(e); }
-  done(fd, "reviews", msg, "competitors");
+  done(fd, "competitors", msg);
 }
 export async function saveCompetitorFigures(fd: FormData) {
   await requirePermission("edit_content");
@@ -302,11 +303,11 @@ export async function saveCompetitorFigures(fd: FormData) {
     await saveFigures(c.id, rows);
     msg = { ok: "Figures saved for this month." };
   } catch (e) { msg = err(e); }
-  done(fd, "reviews", msg, "competitors");
+  done(fd, "competitors", msg);
 }
 export async function removeLocalCompetitor(fd: FormData) {
   await requirePermission("edit_content");
   let msg: Msg;
   try { const c = await client(fd); await removeCompetitor(c.id, z.uuid().parse(f(fd, "id"))); msg = { ok: "Competitor removed." }; } catch (e) { msg = err(e); }
-  done(fd, "reviews", msg, "competitors");
+  done(fd, "competitors", msg);
 }

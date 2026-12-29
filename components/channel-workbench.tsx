@@ -12,8 +12,9 @@ import { ChooseClient } from "@/components/choose-client";
 import { MapRanking } from "./map-ranking";
 import { getKeywordDataConfig } from "@/lib/keyword-data-config";
 import { dataforseoReady } from "@/lib/keyword-data-math";
-import { GbpNumbers, GbpReviews, ReviewGrowth } from "./gbp-live";
-import { GbpCheck } from "./gbp-check";
+import { GbpReviews, ReviewGrowth } from "./gbp-live";
+import { LocalHome } from "./local-home";
+import { localPart, localPlace } from "@/lib/local-parts";
 import { GbpProfile } from "./gbp-profile";
 import { LocalPages } from "./local-pages";
 import { LocalCompetitors, LocalSearches, ReviewInsights } from "./local-growth";
@@ -57,7 +58,6 @@ import { Can } from "./permissions";
 import { parsePlan } from "@/lib/onpage/blocks";
 import { writtenDraft, NO_DRAFT } from "@/lib/draft-rules";
 
-const LOCAL_PARTS=[{key:"overview",label:"Overview"},{key:"profile",label:"Profile"},{key:"photos",label:"Photos"},{key:"posts",label:"Posts"},{key:"products",label:"Products"},{key:"map",label:"Map ranking"},{key:"reviews",label:"Reviews"},{key:"searches",label:"Searches"},{key:"pages",label:"Pages & listings"}];
 type Mode="opportunities"|"tasks"|"article-drafting"|"content-refresh"|"ad-copy"|"gmb";
 const TITLES:Record<Mode,string>={opportunities:"Ideas",tasks:"Tasks","article-drafting":"New articles","content-refresh":SEO_PAGE["content-refresh"],"ad-copy":"Write ads",gmb:"Google Business Profile"};
 const DESCRIPTIONS:Record<Mode,string>={opportunities:"Find opportunities, review the evidence and turn the best ideas into work.",tasks:"A focused queue of approved work, with ownership, due dates and AI task plans.","article-drafting":"Turn a brief into a complete, editable article draft for your connected website.","content-refresh":"Improve a page that already ranks: answer its searches better, fix what is outdated, and review every change before it goes live.","ad-copy":"Pick what to advertise and where. The AI writes the ads from the client profile.",gmb:"How customers find and contact this business on Google Search and Maps."};
@@ -66,10 +66,8 @@ export async function ChannelWorkbench({channel,mode,searchParams}:{channel:Chan
   const client=await findClient(await selectedClientId(sp));
   const {current,previous}=selectedRange(sp,30), ready=await isConfigured.ai();
   const params=new URLSearchParams({...Object.fromEntries(rangeQuery(sp)),client:client?.id??""});
-  // Local is split into short tabs; a link to a step (saved drafts) belongs to the writing one.
-  // Map ranking only works with DataForSEO (paid), so its tab stays hidden until that is switched on.
-  const parts=mode==="gmb"&&!dataforseoReady(await getKeywordDataConfig())?LOCAL_PARTS.filter(p=>p.key!=="map"):LOCAL_PARTS;
-  const part=mode!=="gmb"?null:parts.find(p=>p.key===one(sp.part))?.key??(sp.step?"posts":"overview");if(part)params.set("part",part);
+  // Local is split into short pages (lib/local-parts.ts); its menu bar is LocalFlowBar.
+  const part=mode!=="gmb"?null:localPart(one(sp.part),!!sp.step,dataforseoReady(await getKeywordDataConfig())), localPage=part&&localPlace(part)?.page;if(part)params.set("part",part);
   const page=mode==="gmb"?"/local":`${config.root}/${mode}`;const here=`${page}?${params}`;const partHref=(p:string)=>{const q=new URLSearchParams(params);q.set("part",p);return `${page}?${q}`;};
   const inbox=mode==="opportunities";
   const state=one(sp.state)??(mode==="tasks"?"approved":"new");
@@ -133,14 +131,13 @@ export async function ChannelWorkbench({channel,mode,searchParams}:{channel:Chan
   const wizardNext=w.three&&!(mode==="content-refresh"&&!needsReview&&briefs>0)?{label:w.three[0],href:w.three[2]}:null;
   const tabs=<Tabs active={state} items={(inbox?[["new","To review"],["approved","Approved · to do"],["done","Done"],["dismissed","Dismissed"],["archived","Archived"]]:mode==="tasks"?[["approved","To do"],["done","Completed"]]:[["new","To review"],["dismissed","Dismissed"]]).map(([key,label])=>({key,label,href:`${here}&step=2&state=${key}`}))}/>;
   return <>
-    <PageHeader title={inbox?(channel==="seo"?SEO_PAGE.opportunities:channel==="paid"?"Ad ideas":"Social ideas"):TITLES[mode]} description={inbox?"One place for every idea: review the evidence, approve it, work on it, then see the result.":`${client?`${client.name} · `:""}${DESCRIPTIONS[mode]}`} actions={(mode==="opportunities"||mode==="tasks")?<Link href="/settings?tab=rules" className="btn">What does AI check? <OutArrow /></Link>:undefined}/>
+    <PageHeader title={inbox?(channel==="seo"?SEO_PAGE.opportunities:channel==="paid"?"Ad ideas":"Social ideas"):part?localPage?.label??"Local overview":TITLES[mode]} description={inbox?"One place for every idea: review the evidence, approve it, work on it, then see the result.":`${client?`${client.name} · `:""}${localPage?.text??DESCRIPTIONS[mode]}`} actions={(mode==="opportunities"||mode==="tasks")?<Link href="/settings?tab=rules" className="btn">What does AI check? <OutArrow /></Link>:undefined}/>
     {mode==="opportunities"||mode==="tasks"||mode==="content-refresh"?<DateToolbar defaultDays={30} description="AI analysis period · Search Console data is final, about 3 days behind · saved queue is not limited by date" compare={false}/>:null}
     <Flash sp={sp}/>
     {mode==="ad-copy"&&client&&<AdStepCheck client={client} step="write"/>}
-    {part&&client&&<Tabs active={part} items={parts.map(p=>({...p,href:partHref(p.key)}))}/>}
     {part&&!client&&<ChooseClient path="/local" why="The Google profile is shown for one client at a time."/>}
     {client&&(!part||part==="posts")&&!newPosts&&<Steps steps={wizardSteps}/>}
-    {!ready&&(!part||(client&&(part==="profile"||part==="products"||part==="reviews"||part==="pages"||part==="posts")))&&<div className="channel-notice">AI is not configured. <Link href="/settings?tab=ai" className="link">Configure your AI provider</Link> to generate drafts and plans. Saved work remains available.</div>}
+    {!ready&&(!part||(client&&["profile","products","reviews","insights","pages","posts"].includes(part)))&&<div className="channel-notice">AI is not configured. <Link href="/settings?tab=ai" className="link">Configure your AI provider</Link> to generate drafts and plans. Saved work remains available.</div>}
     {view===1&&<>
     {(mode==="opportunities"||mode==="tasks")&&<>
       <Card title={mode==="opportunities"?"AI opportunity discovery":"AI task planner"} className="mb-6"><form action={mode==="opportunities"?generateChannelOpportunities:createChannelTask} className="channel-generator">{fields()}<ClientField options={options} clientId={client?.id}/><Field label={mode==="tasks"?"What should the task plan achieve?":"Focus or campaign context (optional)"}><textarea name="brief" rows={3} required={mode==="tasks"} className="input" placeholder={mode==="tasks"?"Turn approved priorities into a practical plan for this week…":"Product priorities, target market or a specific issue to investigate…"}/></Field><div><SubmitButton className="btn-primary" pendingText="Building your plan…">{mode==="opportunities"?"Discover opportunities with AI":"Generate AI task plan"}</SubmitButton><p className="mt-2 text-xs text-slate-500">{mode==="opportunities"?`Uses ${prettyRange(current)} and this client's available data. Suggestions need your review.`:"AI creates tasks for review. It does not change campaigns or publish content."}</p></div></form></Card>
@@ -173,14 +170,18 @@ export async function ChannelWorkbench({channel,mode,searchParams}:{channel:Chan
         </div></details>
         <div><SubmitButton className="btn-primary" pendingText="Writing ads… (about 30 seconds)">Write ads</SubmitButton><p className="mt-2 text-xs text-slate-500">Uses the client profile and recent ad results. Only facts from the profile are used. Nothing is published or changed in the ad accounts.</p></div>
       </form>}</Card>;})()}
-    {mode==="gmb"&&client&&part==="overview"&&<><DateToolbar defaultDays={30} description="2–3 days behind"/><GbpNumbers client={client} range={current} prev={previous} here={here} reviewsHref={partHref("reviews")}/><GbpCheck client={client} profileHref={partHref("profile")}/></>}
+    {mode==="gmb"&&client&&part==="overview"&&<LocalHome client={client} range={current} prev={previous} here={here} href={partHref}/>}
     {mode==="gmb"&&client&&part==="profile"&&<GbpProfile client={client} location={one(sp.loc)} open={one(sp.edit)} search={one(sp.cq)}/>}
     {mode==="gmb"&&client&&part==="photos"&&<GbpPhotos client={client} location={one(sp.loc)}/>}
     {newPosts&&client&&<GbpPosts client={client} location={one(sp.loc)} olderHref={`${partHref("posts")}&step=1`}/>}
     {mode==="gmb"&&client&&part==="products"&&<GbpProducts client={client} location={one(sp.loc)}/>}
-    {mode==="gmb"&&client&&part==="pages"&&<><LocalPages client={client}/><Listings client={client}/></>}
+    {mode==="gmb"&&client&&part==="pages"&&<LocalPages client={client}/>}
+    {mode==="gmb"&&client&&part==="listings"&&<Listings client={client}/>}
     {mode==="gmb"&&client&&part==="map"&&<MapRanking client={client} location={one(sp.loc)} keyword={one(sp.q)} date={one(sp.on)}/>}
-    {mode==="gmb"&&client&&part==="reviews"&&<><GbpReviews client={client} here={here}/><ReviewInsights client={client}/><ReviewGrowth client={client}/><LocalCompetitors client={client}/></>}
+    {mode==="gmb"&&client&&part==="reviews"&&<GbpReviews client={client} here={here}/>}
+    {mode==="gmb"&&client&&part==="growth"&&<ReviewGrowth client={client}/>}
+    {mode==="gmb"&&client&&part==="insights"&&<ReviewInsights client={client}/>}
+    {mode==="gmb"&&client&&part==="competitors"&&<LocalCompetitors client={client}/>}
     {mode==="gmb"&&client&&part==="searches"&&<><DateToolbar defaultDays={30} description="2–3 days behind"/><LocalSearches client={client} range={current} prev={previous} pagesHref={partHref("pages")}/></>}
     {mode==="gmb"&&client&&part==="posts"&&!newPosts&&<div className="mb-6 space-y-6"><Card id="gmb-create" title="Write for Google"><form action={draftGmbContent} className="space-y-4">{fields()}<ClientField options={options} clientId={client?.id}/><Field label="Create"><Select aria-label="Create" name="kind" className="input"><option value="post">Business update / post</option><option value="review_reply">Review reply</option><option value="local_tasks">Local visibility task plan</option><option value="profile_boost">Profile boost: services, Q&A and schema</option></Select></Field><Field label="Verified business facts, update or review text"><textarea name="brief" required minLength={5} rows={7} className="input"/></Field><SubmitButton className="btn-primary" pendingText="Drafting…">Generate draft</SubmitButton><p className="text-xs text-slate-500">Review and copy drafts to Google Business Profile manually.</p></form></Card><Card id="gmb-profile"><details open={!profile.url}><summary className="cursor-pointer text-sm font-semibold text-slate-900">Business details used in your posts</summary><form action={saveGmbProfile} className="mt-4 space-y-3">{identity(client.id)}<Field label="Business name"><input name="name" defaultValue={profile.name??client.name} required className="input"/></Field><Field label="Google Business / Maps profile URL"><input name="profileUrl" type="url" required defaultValue={profile.url} className="input" placeholder="https://maps.google.com/…"/></Field><Field label="Primary category"><input name="category" defaultValue={profile.category} className="input"/></Field><Field label="Public address"><input name="address" defaultValue={profile.address} className="input"/></Field><Field label="Public phone"><input name="phone" defaultValue={profile.phone} className="input"/></Field><Field label="Review link (optional)"><input name="reviewUrl" type="url" defaultValue={profile.reviewUrl} className="input" placeholder="https://g.page/r/…/review"/></Field><div className="flex flex-wrap gap-2"><SubmitButton permission="manage_clients" className="btn-primary">Save details</SubmitButton>{profile.url&&<a href={profile.url} target="_blank" rel="noreferrer" className="btn">Open profile <OutArrow /></a>}<a href="https://business.google.com/" target="_blank" rel="noreferrer" className="btn">Manage in Google <OutArrow /></a></div><p className="text-xs text-slate-500">{gbpLinked?"These details are used by the writing assistant. Live numbers and reviews come from the linked profile.":<>This reference is used by the writing assistant. For live numbers and review replies, link the profile in <Link href={`/clients/${client.id}/edit#lead-sources`} className="link">Client setup → Leads & listings</Link>.</>}</p></form></details></Card></div>}
     </>}
