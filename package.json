@@ -25,6 +25,7 @@
     "test:map-grid": "node --env-file-if-exists=.env --conditions=react-server --import ./scripts/fixtures/next-stubs.mjs --import tsx --test --test-force-exit scripts/e2e-map-grid.mjs",
     "test:gbp-profile": "node --env-file-if-exists=.env --conditions=react-server --import ./scripts/fixtures/next-stubs.mjs --import tsx --test --test-force-exit scripts/e2e-gbp-profile.mjs",
     "test:gbp-items": "node --env-file-if-exists=.env --conditions=react-server --import ./scripts/fixtures/next-stubs.mjs --import tsx --test --test-force-exit scripts/e2e-gbp-items.mjs",
+    "test:local-growth": "node --env-file-if-exists=.env --conditions=react-server --import ./scripts/fixtures/next-stubs.mjs --import tsx --test --test-force-exit scripts/e2e-local-growth.mjs",
     "test:gbp-locations": "node --env-file-if-exists=.env --conditions=react-server --import ./scripts/fixtures/next-stubs.mjs --import tsx --test --test-force-exit scripts/e2e-gbp-locations.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node scripts/migrate.mjs",

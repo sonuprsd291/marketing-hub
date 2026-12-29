@@ -3,9 +3,11 @@
 
 type T = { clicks: number; impressions: number; sessions: number; conversions: number; spend: number; leads: number; revenue: number; purchases: number; purchaseRevenue: number };
 type Block = { cur: T; prev: T };
+type Local = { calls: number; directions: number; websiteClicks: number };
 export type ToneData = {
   client: { businessType?: string };
   seo?: Block; analytics?: Block; ecommerce?: Block; meta?: Block; googleAds?: Block;
+  local?: { cur: Local; prev: Local | null };
   businesses?: { name: string; data: ToneData }[];
 };
 export type Signal = { label: string; cur: number; prev: number; change: number; key: boolean; lowerIsBetter?: boolean };
@@ -14,7 +16,7 @@ export type ToneSignals = { wins: Signal[]; minor: Signal[]; major: Signal[] };
 /** A key metric that got this much worse is never left out of the client text. */
 export const MAJOR_DROP = 15;
 /** Below these previous-period values a swing is noise, so it is never called major. */
-const MIN_BASE: Record<string, number> = { clicks: 20, sessions: 50, conversions: 3, leads: 3, purchases: 3, revenue: 1, purchaseRevenue: 1, cpl: 1 };
+const MIN_BASE: Record<string, number> = { clicks: 20, sessions: 50, conversions: 3, leads: 3, purchases: 3, revenue: 1, purchaseRevenue: 1, cpl: 1, calls: 10, directions: 10 };
 
 const pctChange = (cur: number, prev: number) => prev > 0 ? ((cur - prev) / prev) * 100 : null;
 const empty = (t: T | undefined) => !t || Object.values(t).every((v) => typeof v !== "number" || v === 0);
@@ -28,6 +30,7 @@ function blockSignals(d: ToneData, prefix: string): { out: (Signal & { base: str
   };
   const ecom = d.client.businessType === "ecommerce";
   if (d.seo) { add("Organic search clicks", "clicks", d.seo.cur.clicks, d.seo.prev.clicks, true); add("Organic search impressions", "impressions", d.seo.cur.impressions, d.seo.prev.impressions, false); }
+  if (d.local?.prev) { const { cur, prev } = d.local; add("Calls from the Google profile", "calls", cur.calls, prev.calls, true); add("Direction requests from the Google profile", "directions", cur.directions, prev.directions, true); add("Website clicks from the Google profile", "websiteClicks", cur.websiteClicks, prev.websiteClicks, false); }
   if (d.analytics) { add("Website sessions", "sessions", d.analytics.cur.sessions, d.analytics.prev.sessions, false); add("Website key events", "conversions", d.analytics.cur.conversions, d.analytics.prev.conversions, true); }
   if (d.ecommerce) { add("Purchases", "purchases", d.ecommerce.cur.purchases, d.ecommerce.prev.purchases, true); add("Purchase revenue", "purchaseRevenue", d.ecommerce.cur.purchaseRevenue, d.ecommerce.prev.purchaseRevenue, true); }
   for (const [name, b] of [["Meta Ads", d.meta], ["Google Ads", d.googleAds]] as const) {

@@ -18,6 +18,8 @@ import { reportKeywords } from "../seo-insights";
 import { reportTargets } from "../target-keywords";
 import type { TargetReportRow } from "../target-keywords-math";
 import type { ReportKeywords } from "../seo-insights-math";
+import { localReport, reportSearches } from "../local-growth";
+import { localLine, type LocalReport } from "../local-report-rules";
 import { offers } from "../client-services";
 import { workDoneFor, type WorkDone } from "../tasks";
 import { allWorkFor } from "../report-work";
@@ -43,6 +45,8 @@ export type ReportData = {
   seoWork?: SeoWork;
   /** Monthly reports: enquiries per landing page, so pages are judged by leads. Counts only, never who enquired. */
   pageLeads?: PageLeads;
+  /** Calls, directions and reviews from the linked Google Business Profile. */
+  local?: LocalReport;
   analytics?: ChannelBlock;
   ecommerce?: ChannelBlock & {spend: number; previousSpend: number};
   meta?: ChannelBlock & { campaigns: CampaignLine[] };
@@ -119,6 +123,8 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
     };
   }
   if (show("seo") && offers(c, "seo")) data.seoWork = await seoWorkFor(c, current, seoCur, seoPrev).catch(() => undefined);
+  // Google publishes profile figures about 3 days late, so a weekly report steps back to full days.
+  if (show("seo")) data.local = await localReport(c, type === "weekly" ? lagRange(current, 3) : current, type === "weekly" ? lagRange(previous, 3) : previous).catch((e) => { console.error("Google Business Profile left out of the report:", e instanceof Error ? e.message : e); return undefined; });
   if (type === "monthly" && (show("seo") || show("analytics"))) {
     // The report still goes out if Analytics can't be read.
     data.pageLeads = await pageLeadsFor(c, current, previous).catch((e) => { console.error("Enquiries per page skipped:", e instanceof Error ? e.message : e); return undefined; });
@@ -212,6 +218,7 @@ export function kpiLines(d: ReportData): string[] {
     if (w.sop?.ai) lines.push(`AI assistants mentioned the business in ${w.sop.ai.present} of ${w.sop.ai.checks} buyer questions tested (${w.sop.ai.share}%).`);
     if (w.bing) lines.push(`Bing: ${num(w.bing.cur.clicks)} clicks (${changeLabel(w.bing.cur.clicks, w.bing.prev.clicks)}), ${num(w.bing.cur.impressions)} impressions.`);
   }
+  if (d.local) lines.push(localLine(d.local));
   if (d.pageLeads) lines.push(pageLeadsLine(d.pageLeads));
   if (d.analytics) {
     lines.push(
@@ -335,11 +342,20 @@ export async function generateReport(clientId: string, type: "weekly" | "monthly
   return report;
 }
 
+/** Adds the month's Google searches to a monthly report as it is shown. They are never saved with it. */
+async function withSearches(d: ReportData, clientId: string): Promise<ReportData> {
+  if (d.type !== "monthly") return d;
+  if (d.businesses?.length) return { ...d, businesses: await Promise.all(d.businesses.map(async (b) => ({ ...b, data: await withSearches(b.data, b.id) }))) };
+  if (!d.local) return d;
+  const searches = await reportSearches(clientId, d.period).catch(() => undefined);
+  return searches ? { ...d, local: { ...d.local, searches } } : d;
+}
+
 export async function reportHtml(r: Report, c: Client) {
   return renderReportHtml({
     agency: await agencyName(),
     footer: await getSetting(SETTING_KEYS.reportFooter),
-    data: r.data as ReportData,
+    data: await withSearches(r.data as ReportData, r.clientId),
     summary: r.summary ?? "",
     clientName: (r.data as ReportData).client?.name || c.name,
   });

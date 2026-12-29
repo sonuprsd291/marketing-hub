@@ -139,9 +139,10 @@ export const FACTS = "Use ONLY the supplied facts. Never invent prices, offers, 
 /** AI writes from what the profile and the client's saved details say. Saved as a draft like any other edit. */
 export async function writeWithAi(c: Client, id: string, edit: "description" | "services", notes: string, plan?: Keywords) {
   const { place } = await placeOf(c.id, id), saved = await db.select({ name: seoServices.name }).from(seoServices).where(eq(seoServices.clientId, c.id));
-  const learned = await learnedContext(c.id, "gmb_post");
+  // Loaded here because local-growth reads the linked places from this file.
+  const learned = await learnedContext(c.id, "gmb_post"), praise = await import("./local-growth").then((m) => m.customerNotes(c.id));
   await draftProfileChange(c, id, edit, async (raw) => {
-    const facts = `${brandContext(c)}\nBranch: ${place.title}, ${place.address}\nMain category: ${raw.categories?.primaryCategory?.displayName ?? "not set"}\nServices on the profile: ${(raw.serviceItems ?? []).map(serviceTitle).join(", ") || "none"}\nServices saved in the Hub: ${saved.map((s) => s.name).join(", ") || "none"}\nNotes from the team: ${notes || "none"}${plan ? keywordNotes(plan) : ""}${learned}`;
+    const facts = `${brandContext(c)}\nBranch: ${place.title}, ${place.address}\nMain category: ${raw.categories?.primaryCategory?.displayName ?? "not set"}\nServices on the profile: ${(raw.serviceItems ?? []).map(serviceTitle).join(", ") || "none"}\nServices saved in the Hub: ${saved.map((s) => s.name).join(", ") || "none"}\nNotes from the team: ${notes || "none"}${plan ? keywordNotes(plan) : ""}${praise}${learned}`;
     if (edit === "description") {
       let why = "";
       for (let i = 0; i < 2; i++) {
