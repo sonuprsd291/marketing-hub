@@ -2,6 +2,7 @@
  * Did a live page change since the Hub last saved it? Compares today's page check with the saved copy, so work done
  * straight on the website can be marked as done. Pure (no server imports) so scripts/test-seo-worklists.mjs can import it.
  */
+import { pageKind } from "./seo-insights-math";
 import type { CrawlFacts } from "./crawl-math";
 
 /** What is kept of a page: its search fields and a sketch of its text (never the text itself). */
@@ -69,3 +70,13 @@ export function changeLines(saved: PageCopy, now: Pick<CrawlFacts, "title" | "h1
 
 /** The kinds of work the change finishes: a new title closes title work, new text or a heading closes page work. */
 export const finishes = (parts: ChangedPart[]) => ({ title: parts.some((p) => p === "title" || p === "description"), content: parts.some((p) => p === "text" || p === "heading") });
+
+export type ChangedBy = "date" | "type";
+const TYPE_NAME: Record<string, string> = { home: "Home page", product: "Product pages", category: "Category pages", article: "Articles", page: "Other pages" };
+/** Changed pages in groups a person can answer in one go: one group per day they were seen (newest first), or one per page type (largest first). */
+export function changedGroups<T extends { url: string; on: string }>(rows: T[], by: ChangedBy): { key: string; type: string | null; rows: T[] }[] {
+  const m = new Map<string, T[]>();
+  for (const r of rows) { const k = by === "date" ? r.on : pageKind(r.url); m.set(k, [...(m.get(k) ?? []), r]); }
+  const list = [...m].map(([key, rows]) => ({ key, type: by === "type" ? TYPE_NAME[key] ?? key : null, rows }));
+  return list.sort((a, b) => by === "date" ? b.key.localeCompare(a.key) : b.rows.length - a.rows.length || a.key.localeCompare(b.key));
+}

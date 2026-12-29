@@ -35,10 +35,19 @@ export async function articleProblems(rows: ArticleRow[]): Promise<Map<string, A
   return new Map(rows.map((r) => [r.id, r.data.rulesAccepted ? [] : all.get(r.clientId)?.check(articleSuggestion(r)) ?? []] as const).filter(([, h]) => h.length));
 }
 
+/** A rule a person looked at and accepted for one idea. Only that one: a rule added later is raised again. */
+export const hitKey = (h: AdviceHit) => `${h.kind}:${h.what}`;
+const accepted = (d: IdeaLike["data"]) => new Set(Array.isArray(d?.rulesAccepted) ? d.rulesAccepted.map(String) : []);
+/** For an idea about to be approved: what it breaks stops it, unless the person ticked “Approve anyway”. Gives what to save with it. */
+export async function acceptIdea(idea: IdeaLike & { id: string; clientId: string }, accept: boolean): Promise<Record<string, unknown>> {
+  const hits = (await ideaProblems([idea])).get(idea.id) ?? [];
+  if (hits.length && !accept) throw new Error(`Not approved: this breaks the client's rules. ${hits[0].text} Dismiss it, or tick “Approve anyway”.`);
+  return hits.length ? { rulesAccepted: [...accepted(idea.data), ...hits.map(hitKey)] } : {};
+}
 /** What each saved idea or website draft breaks today, by id. Only those with something to say are in the map. */
 export async function ideaProblems(rows: (IdeaLike & { id: string; clientId: string })[]): Promise<Map<string, AdviceHit[]>> {
   const all = await loadAdvice(rows.map((r) => r.clientId));
-  return new Map(rows.map((r) => [r.id, all.get(r.clientId)?.check(ideaSuggestion(r)) ?? []] as const).filter(([, h]) => h.length));
+  return new Map(rows.map((r) => [r.id, (all.get(r.clientId)?.check(ideaSuggestion(r)) ?? []).filter((h) => !accepted(r.data).has(hitKey(h)))] as const).filter(([, h]) => h.length));
 }
 export async function changeProblems(rows: { id: string; clientId: string; field: string; before: string; after: string }[]): Promise<Map<string, AdviceHit[]>> {
   const all = await loadAdvice(rows.map((r) => r.clientId));

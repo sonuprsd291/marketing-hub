@@ -128,13 +128,13 @@ export default async function SeoPerformancePage({ searchParams }: { searchParam
   );
 }
 
-/** Small "★ Main" / "Target" tag for the client's tracked keywords (and pages that rank for them). A longer search containing the keyword gets a lighter "variant" tag. */
+/** Small "★ Priority" / "Tracked" tag for the client's tracked keywords (and pages that rank for them). A longer search containing the keyword gets a lighter "variant" tag. */
 function TargetTag({ level, variant, keyword }: { level: TargetLevel; variant?: boolean; keyword?: string }) {
   if (!level) return null;
   const main = level === "main";
-  const text = variant ? (main ? "★ Main variant" : "Target variant") : main ? "★ Main" : "Target";
+  const text = variant ? (main ? "★ Priority variant" : "Tracked variant") : main ? "★ Priority" : "Tracked";
   const tone = variant ? (main ? "border border-amber-200 text-amber-700" : "border border-blue-200 text-blue-700") : main ? "bg-amber-50 text-amber-700" : "bg-blue-50 text-blue-700";
-  return <span className={`ml-1.5 inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-medium ${tone}`} title={variant && keyword ? `Contains the ${main ? "main" : "target"} keyword “${keyword}”` : undefined}>{text}</span>;
+  return <span className={`ml-1.5 inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-medium ${tone}`} title={variant && keyword ? `Contains the ${main ? "priority" : "tracked"} keyword “${keyword}”` : undefined}>{text}</span>;
 }
 
 function KwTable({ rows, hint, targets }: { rows: { id: number; query: string; clicks: number; impressions: number; ctr: number; position: number; prevPosition: number | null; rules?: string[]; approvedPage?: string | null }[]; hint?: string; targets: TargetKeyword[] }) {

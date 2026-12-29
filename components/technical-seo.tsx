@@ -9,7 +9,7 @@ import { getBingKey } from "@/lib/service-config";
 import { kindAdvice, KIND_LABEL } from "@/lib/tech-rules";
 import { batchWait, FIX_BATCH, nextBatch } from "@/lib/fix-batch-rules";
 import { plannedRemovals } from "@/lib/planned-removals";
-import { PLANNED_ADVICE, plannedCheck, plannedLabel } from "@/lib/planned-removals-rules";
+import { PLANNED_ADVICE, plannedCheck, plannedLabel, removedOnPurpose } from "@/lib/planned-removals-rules";
 import { scanLog } from "@/lib/scan-log";
 import { scanAgo, scanDays, SCAN_DAYS } from "@/lib/scan-rules";
 import { platformOf } from "@/lib/website-type";
@@ -48,12 +48,14 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
   const hid = <input type="hidden" name="clientId" value={client.id} />;
   const queued = new Set(await fixQueue(client.id));
   // Automatic fixes go in small batches of one type; the next one starts when the last is decided.
-  const next = nextBatch(issues.filter((i) => i.status === "open" && canPropose(i) && !NOT_AUTO.includes(i.kind)));
   const removals = await plannedRemovals(client.id), planned = plannedCheck(removals);
+  // A page someone took down on purpose is listed, but no automatic fix starts with it.
+  const fixable = (i: (typeof issues)[number]) => i.status === "open" && canPropose(i) && !removedOnPurpose(i, planned);
+  const next = nextBatch(issues.filter((i) => fixable(i) && !NOT_AUTO.includes(i.kind)));
   const now = new Date(nowMs()), scanned = Boolean(log.site || log.gsc || log.bing), scanAge = log.site ? scanDays(log.site.at, now) : null;
   const platform = platformOf(client.websiteType, { wordpress, shopify });
   const changes = await db.select({ status: seoChanges.status }).from(seoChanges).where(and(eq(seoChanges.clientId, client.id), eq(seoChanges.source, "technical")));
-  const toSend = open.filter((i) => i.status === "open" && canPropose(i)).length;
+  const toSend = open.filter(fixable).length;
   const waiting = changes.filter((c) => c.status === "draft" || c.status === "failed").length, wait = batchWait({ queued: queued.size, undecided: changes.filter((c) => c.status === "draft").length }), verifiedN = changes.filter((c) => c.status === "verified").length;
   const steps = withCurrent([
     { title: "Scan", text: "Website, Google and Bing", href: "#scan" },
@@ -101,7 +103,7 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
               <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm"><Badge tone={tone[top.severity as keyof typeof tone] ?? "gray"}>{top.severity}</Badge><Badge tone="blue">{SOURCE[source as keyof typeof SOURCE]}</Badge><span className="font-medium text-gray-900">{KIND_LABEL[kind] ?? top.title}</span><span className="text-gray-500">· {rows.length} page{rows.length === 1 ? "" : "s"}</span></summary>
               {kindAdvice(kind, platform) && <p className="mt-2 text-xs text-gray-600">{kindAdvice(kind, platform)}</p>}
               {kind === "broken_images" && wordpress && <Link href={`/seo/missing-images?client=${client.id}`} className="btn btn-sm btn-primary mt-2 inline-flex">Replace missing images</Link>}
-              {PROPOSABLE.includes(kind) && rows.some((r) => r.status === "open" && canPropose(r)) && <div className="mt-2 flex flex-wrap items-center gap-2"><form action={sendGroupToApprovals} className="">{hid}<input type="hidden" name="source" value={source} /><input type="hidden" name="kind" value={kind} /><input type="hidden" name="back" value={`/seo/technical?client=${client.id}`} /><SubmitButton className="btn btn-sm" pendingText="Writing fixes… (up to a few minutes)">Send {Math.min(10, rows.filter((r) => r.status === "open" && canPropose(r)).length)} to approvals</SubmitButton></form>{!NOT_AUTO.includes(kind) && <form action={queueFixBatch}>{hid}<input type="hidden" name="source" value={source} /><input type="hidden" name="kind" value={kind} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Starting…" blockedReason={wait ?? undefined}>Fix the next {Math.min(FIX_BATCH, rows.filter((r) => r.status === "open" && canPropose(r)).length)} automatically</SubmitButton></form>}{rows.some((r) => queued.has(r.id)) && <span className="text-xs text-amber-700">{rows.filter((r) => queued.has(r.id)).length} queued · prepared every 15 min</span>}</div>}
+              {PROPOSABLE.includes(kind) && rows.some(fixable) && <div className="mt-2 flex flex-wrap items-center gap-2"><form action={sendGroupToApprovals} className="">{hid}<input type="hidden" name="source" value={source} /><input type="hidden" name="kind" value={kind} /><input type="hidden" name="back" value={`/seo/technical?client=${client.id}`} /><SubmitButton className="btn btn-sm" pendingText="Writing fixes… (up to a few minutes)">Send {Math.min(10, rows.filter(fixable).length)} to approvals</SubmitButton></form>{!NOT_AUTO.includes(kind) && <form action={queueFixBatch}>{hid}<input type="hidden" name="source" value={source} /><input type="hidden" name="kind" value={kind} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Starting…" blockedReason={wait ?? undefined}>Fix the next {Math.min(FIX_BATCH, rows.filter(fixable).length)} automatically</SubmitButton></form>}{rows.some((r) => queued.has(r.id)) && <span className="text-xs text-amber-700">{rows.filter((r) => queued.has(r.id)).length} queued · prepared every 15 min</span>}</div>}
               <ul className="mt-3 divide-y divide-gray-100">
                 {rows.slice(0, 40).map((i) => {
                   const fix = i.fix as { steps?: string[]; title?: string; description?: string; redirectTo?: string; applied?: { at: string }; draft?: PageDraft; rejectedAt?: string };

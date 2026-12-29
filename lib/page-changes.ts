@@ -54,7 +54,7 @@ export async function settleChanges(c: Client, ids: string[], done: boolean, by:
   const rows = (await rowsOf(and(eq(indexStatus.clientId, c.id), inArray(indexStatus.id, ids)))).filter((r) => r.crawl?.changed);
   if (!rows.length) throw new Error("These pages are already marked.");
   const ideas = done ? await db.select().from(contentIdeas).where(and(eq(contentIdeas.clientId, c.id), channelCondition("seo"), eq(contentIdeas.status, "approved"))) : [];
-  for (const r of rows) {
+  const one = async (r: (typeof rows)[number]) => {
     const { on, parts } = r.crawl!.changed!;
     if (done) {
       await logOutsideChange(c, { urls: [r.url], changedOn: on, reason: `Changed on the website: ${partsText(parts)}. Noticed by the daily page check.`, by });
@@ -66,6 +66,10 @@ export async function settleChanges(c: Client, ids: string[], done: boolean, by:
       }
     }
     await db.update(indexStatus).set({ crawl: acceptCopy(r.crawl!, today()) }).where(eq(indexStatus.id, r.id));
-  }
-  return rows.length;
+  };
+  // A few pages at a time: a group can hold hundreds. One that fails stays on the list, the others are saved.
+  let saved = 0, failed: unknown = null;
+  for (let i = 0; i < rows.length; i += 5) for (const x of await Promise.allSettled(rows.slice(i, i + 5).map(one))) { if (x.status === "fulfilled") saved++; else failed ??= x.reason; }
+  if (failed && !saved) throw failed;
+  return saved;
 }

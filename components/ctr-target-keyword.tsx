@@ -1,19 +1,18 @@
 'use client';
 import { Select } from "@/components/select";
 import {useState} from 'react';
-import type {KeywordOption} from '@/lib/ctr-helpers';
+import {MAIN_KEYWORD,SUGGESTED_KEYWORD,type TargetChoice} from '@/lib/page-keyword-rules';
 
 const CUSTOM=-1;
 /** Pick the keyword the snippet must be written around. Queries another page already ranks for are flagged, not hidden. */
-export function CtrTargetKeyword({options}:{options:KeywordOption[]}){
- const firstSafe=options.findIndex(o=>!o.elsewhere);
- const [choice,setChoice]=useState(options.length?(firstSafe>=0?firstSafe:CUSTOM):CUSTOM);
+export function CtrTargetKeyword({options,start}:{options:TargetChoice[];start:number}){
+ const [choice,setChoice]=useState(start>=0?start:CUSTOM);
  const [custom,setCustom]=useState('');
  const picked=choice>=0?options[choice]:null;
  return <div className="space-y-2">
   <label className="block"><span className="label">Target keyword</span>
    {options.length>0&&<Select className="input" value={choice} onChange={e=>setChoice(Number(e.target.value))} aria-label="Target keyword">
-    {options.map((o,i)=><option key={o.query} value={i}>{o.elsewhere?'⚠ ':''}{o.query} · {o.impressions.toLocaleString()} impressions · pos {o.position.toFixed(1)}{o.elsewhere?' · targeted by another page':''}</option>)}
+    {options.map((o,i)=><option key={o.query} value={i} disabled={!!o.blocked}>{o.elsewhere||o.blocked?'⚠ ':''}{o.query}{o.own?` · ${o.own==='main'?MAIN_KEYWORD:SUGGESTED_KEYWORD}`:''}{o.impressions>0?` · ${o.impressions.toLocaleString()} impressions · pos ${o.position.toFixed(1)}`:' · not seen in Search Console for this page'}{o.blocked?' · can’t be used here':o.elsewhere?' · targeted by another page':''}</option>)}
     <option value={CUSTOM}>Type my own keyword…</option>
    </Select>}
    {picked?<input type="hidden" name="targetKeyword" value={picked.query}/>:<input name="targetKeyword" required minLength={2} maxLength={80} className={`input ${options.length?'mt-2':''}`} value={custom} onChange={e=>setCustom(e.target.value)} placeholder="The exact search phrase this page should win, e.g. bottled water for hotels"/>}

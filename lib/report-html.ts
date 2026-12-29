@@ -30,7 +30,7 @@ function targetsHtml(rows: TargetReportRow[]) {
   return `<p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">Your target keywords</p>
         <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px"><tr><td ${th}>Keyword</td><td ${th} align="right">Before</td><td ${th} align="right">Now</td><td ${th} align="right">Change</td></tr>
         ${rows.map((r) => `<tr style="border-top:1px solid #f3f4f6"><td style="padding:7px 8px 7px 0">${r.main ? "★ " : ""}${esc(r.keyword)}</td><td align="right" style="color:#6b7280">${fmt(r.prevPosition, r.prevImpressions)}</td><td align="right" style="font-weight:600">${fmt(r.position, r.impressions)}</td><td align="right" style="color:${r.change == null || r.change === 0 ? "#6b7280" : r.change > 0 ? "#2f6f57" : "#a34a44"}">${r.change == null || r.change === 0 ? "—" : r.change > 0 ? `+${r.change.toFixed(1)}` : `−${(-r.change).toFixed(1)}`}</td></tr>`).join("")}
-        </table><p style="font-size:12px;color:#64748b;margin:6px 0">Average Google position from Search Console. ★ = main keyword.</p>`;
+        </table><p style="font-size:12px;color:#64748b;margin:6px 0">Average Google position from Search Console. ★ = priority keyword.</p>`;
 }
 
 const esc = (s: string) =>

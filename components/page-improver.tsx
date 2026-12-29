@@ -1,4 +1,7 @@
 import { SEO_PAGE } from "@/lib/seo-pages";
+import { adviceOf } from "@/lib/advice";
+import { pageKeywords } from "@/lib/page-keywords";
+import { mainKeywordLabel } from "@/lib/page-keyword-rules";
 import { OutArrow } from "./move-arrow";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { ChooseClient } from "@/components/choose-client";
@@ -36,13 +39,14 @@ export async function PageImprover({ searchParams }: { searchParams: SP }) {
   try { page = clientPage(c, rawPage); } catch { return <>{head}<Card><Empty title="Pick a page on this client's website"><Link href={`/seo/pages?client=${c.id}`} className="link">Open All pages</Link> and choose one.</Empty></Card></>; }
   const { current, previous } = selectedRange(sp, 30);
   const here = `/seo/page-improve?${new URLSearchParams({ ...Object.fromEntries(rangeQuery(sp)), client: c.id, page, ...(keyword ? { keyword } : {}) })}`;
-  const [evidence, analysis, issues, ranks, drafts, changes] = await Promise.all([
+  const [evidence, analysis, issues, ranks, drafts, changes, own] = await Promise.all([
     pageEvidence(c, current, previous, page, keyword || undefined).then((e) => ({ e, error: null as string | null }), (err) => ({ e: null, error: err instanceof Error ? err.message : "Search Console data is unavailable." })),
     savedPageAnalysis(c.id, page),
     db.select({ title: seoIssues.title, severity: seoIssues.severity }).from(seoIssues).where(and(eq(seoIssues.clientId, c.id), eq(seoIssues.url, page), eq(seoIssues.status, "open"))).limit(20),
     keyword ? rankTable(c.id) : Promise.resolve([]),
     db.select({ id: contentIdeas.id, title: contentIdeas.title, status: contentIdeas.status, createdAt: contentIdeas.createdAt }).from(contentIdeas).where(and(eq(contentIdeas.clientId, c.id), eq(contentIdeas.type, "refresh"), sql`${contentIdeas.data}->>'sourceUrl' = ${page}`)).orderBy(desc(contentIdeas.createdAt)).limit(5),
     db.select({ id: seoChanges.id, field: seoChanges.field, after: seoChanges.after, status: seoChanges.status, createdAt: seoChanges.createdAt }).from(seoChanges).where(and(eq(seoChanges.clientId, c.id), eq(seoChanges.url, page))).orderBy(desc(seoChanges.createdAt)).limit(10),
+    adviceOf(c.id).then((a) => pageKeywords(c.id, a)).then((of) => of(page)),
   ]);
   const ev = evidence.e;
   const rank = ranks.find((r) => r.keyword.toLowerCase() === keyword.toLowerCase());
@@ -57,7 +61,8 @@ export async function PageImprover({ searchParams }: { searchParams: SP }) {
     <Flash sp={sp} />
     <Card className="mb-6">
       <a href={page} target="_blank" rel="noreferrer" className="link break-all font-semibold">{page.replace(/^https?:\/\//, "")}</a>
-      {keyword && <p className="mt-1 text-sm">Keyword: <strong>{keyword}</strong>{rank && (rank.current != null ? <> · position {rank.current.toFixed(1)}{rank.best != null && <> · best {rank.best}</>}</> : <> · {rank.state === "few" ? TOO_LITTLE : NOT_SHOWING}</>)}</p>}
+      <p className="mt-1 text-sm">{own ? <>{mainKeywordLabel(own)}: <strong>{own.keyword}</strong></> : <>No main keyword chosen yet</>}</p>
+      {keyword && keyword.toLowerCase() !== own?.keyword.toLowerCase() && <p className="mt-1 text-sm">Search looked at: <strong>{keyword}</strong>{rank && (rank.current != null ? <> · position {rank.current.toFixed(1)}{rank.best != null && <> · best {rank.best}</>}</> : <> · {rank.state === "few" ? TOO_LITTLE : NOT_SHOWING}</>)}</p>}
       {ev ? <p className="mt-1 text-xs text-slate-500">{prettyRange(current)}: {ev.clicks} clicks (was {ev.prevClicks}) · {ev.impressions} impressions · CTR {ctrText(ev.ctr, ev.impressions)} · position {positionText(ev.position, ev.impressions)}</p> : <p className="mt-1 text-xs text-amber-700">{evidence.error}</p>}
     </Card>
     {ev && ev.queries.length > 0 && <Card title={`Searches this page shows for · ${ev.queries.length}`} className="mb-6"><ul className="space-y-0.5 text-sm">{ev.queries.map((q) => <li key={q.query}>{q.query} · position {positionText(q.position, q.impressions)} · {q.impressions} impressions · {q.clicks} clicks</li>)}</ul></Card>}

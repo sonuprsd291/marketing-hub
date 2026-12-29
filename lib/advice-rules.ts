@@ -9,6 +9,7 @@ import { clientRuleFor, oneSpelling, profileFilter, wordKeys, type ClientRule } 
 import { EXCLUDE_REASON_LABEL, normKw, type ExcludeReason } from "./seo-sop-keywords";
 import { topicWords } from "./seo-safe-rules";
 import { plainUrl } from "./spam-rules";
+import { breaksBan, writtenBans } from "./written-rules";
 
 export type AdviceClient = {
   name: string; website: string | null; profile: BusinessProfile | null; services: string[]; rules: ClientRule[];
@@ -109,6 +110,11 @@ export function adviceFor(c: AdviceClient): Advice {
   // What the client sells is in every search and title, so sharing one of those words doesn't make a rule about it.
   const offer = new Set(spelt([c.name, p.offerings, p.keywords, ...c.services].filter(Boolean).join(" ")));
   const rules = [...ruleLines(p.avoid).map((line) => ({ line, avoid: true })), ...ruleLines(p.compliance).map((line) => ({ line, avoid: false }))].map((r) => ({ ...r, words: [...new Set(spelt(r.line))].filter((w) => !RULE_WORDS.has(w)) }));
+  // Health and treatment claims, and words that wait for the client's yes, have their own checks above.
+  const bans = writtenBans(p, c, ruleLines, (l) => /\bclaim/i.test(l) && (BANS_HEALTH.test(l) || BANS_TREATS.test(l)));
+  const keptWords = c.keywords.filter((k) => k.verdict === "keep").map((k) => wordKeys(k.keyword).map(oneSpelling));
+  /** The client chose to be found for these words, so a title made for that keyword may use them. */
+  const chosen = (words: string[], line: string) => { const has = new Set(wordKeys(line).map(oneSpelling)); return keptWords.some((k) => k.length > 0 && k.every((w) => has.has(w)) && words.every((w) => k.includes(w))); };
   const often = (w: string) => rules.filter((r) => r.words.includes(w)).length > 2;
   const reminders = rules.map((r) => ({ text: ruleText(r.line, r.avoid), own: r.words.filter((w) => !offer.has(w) && !often(w)), phrases: [...r.line.matchAll(QUOTED)].map((m) => spelt(m[1])).filter((x) => x.length) }));
 
@@ -129,6 +135,10 @@ export function adviceFor(c: AdviceClient): Advice {
       if (b && decided.get(normKw(line))?.verdict !== "keep") out.push({ kind: b.reason === "competitor" ? "competitor" : b.reason === "not_sold" ? "not_sold" : "never_say", what: b.rule, text: `${b.why} Found in “${cut(line)}”.` });
       for (const x of sayings) if (x.re.test(line)) out.push({ kind: "never_say", what: x.what, text: `${x.text} Found in “${cut(line)}”.` });
       for (const x of noProof) if (x.re.test(line)) out.push({ kind: "proof", what: x.what, text: `Mentions ${x.what}, but the client profile has none. Found in “${cut(line)}”.` });
+    }
+    if (short && !out.some((h) => h.kind === "never_say")) for (const x of bans) {
+      const words = breaksBan(x, line);
+      if (words && !chosen(words, line)) out.push({ kind: "never_say", what: x.line.toLowerCase(), text: `Breaks the client's rule “${cut(x.line, 140)}” (“${x.box}” in the client profile). Found in “${cut(line)}”.` });
     }
     const s = scripts.find((x) => x.re.test(line));
     if (s) out.push({ kind: "language", what: s.name, text: `Written in ${s.name}, but the client's content languages are: ${cut(p.languages!, 60)}.` });

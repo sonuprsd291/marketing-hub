@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import { mainKeywordLabel } from "@/lib/page-keyword-rules";
 import { OutArrow } from "./move-arrow";
 import Link from "@/components/client-link";
 import { ChooseClient } from "@/components/choose-client";
@@ -256,14 +257,14 @@ export async function SopBriefs({ searchParams }: { searchParams: SP }) {
     <Tabs active={tab} items={BRIEF_TABS.map(([k, l]) => ({ key: k, label: l, href: `/seo/briefs${q(c, { tab: k })}` }))} />
     {tab === "brief" && ordered.length > 0 && <ProfileCheck c={c} w={w} back={back} />}
     {!ordered.length ? <Card><Empty title="No pages yet">Build the <Link href={`/seo/review?client=${c.id}`} className="link">Keyword Review</Link> first.</Empty></Card> :
-      <Card padded={false}><Table head={["#", "Page", "Primary keyword", "Action", "Status", tab === "brief" ? "Brief" : tab === "queries" ? "Questions (types covered)" : tab === "content" ? "Page content" : "On-page SEO", "Quality", ""]}>
+      <Card padded={false}><Table head={["#", "Page", "Main keyword", "Action", "Status", tab === "brief" ? "Brief" : tab === "queries" ? "Questions (types covered)" : tab === "content" ? "Page content" : "On-page SEO", "Quality", ""]}>
         {todo.map((x, i) => {
           const a = x.audit as PageAudit, qs = w.queries.filter((qq) => qq.pageId === x.id);
           const cov = typeCoverage(qs.map(asHidden)).filter((t) => t.status === "covered" || t.status === "not_relevant").length;
           return <tr key={x.id}>
             <td className="tabular-nums text-slate-400">{i + 1}</td>
             <td className="max-w-[240px] text-xs">{x.url ? short(x.url) : <Badge tone="amber">New page</Badge>}<span className="block text-slate-400">{PAGE_TYPE_LABEL[x.pageType as PageType]}</span></td>
-            <td className="font-medium">{x.primaryKeyword}</td>
+            <td className="font-medium">{x.primaryKeyword}{x.primaryKeyword && !x.approvedAt && <span className="block text-xs font-normal text-slate-500">Suggested, page not approved yet</span>}</td>
             <td><Badge tone={reviewVerdict(x.action as PageAction).tone}>{ACTION_LABEL[x.action as PageAction]}</Badge></td>
             <td className="text-xs">{PAGE_STATUS_LABEL[x.status as keyof typeof PAGE_STATUS_LABEL]}</td>
             <td className="text-xs">{tab === "brief" ? ((x.brief as Brief).writtenAt ? <Badge tone={staleBrief(c, x) ? "amber" : "green"}>{staleBrief(c, x) ? "Older profile" : "Written"}</Badge> : "—") : tab === "queries" ? `${qs.length} · ${cov}/${QUERY_TYPES.length} types` : score(tab === "content" ? a.rich : a.onpage)}</td>
@@ -319,7 +320,7 @@ function PageDetail({ c, w, p, tab, sp }: { c: Client; w: Workbook; p: SeoPage; 
   const fz = frozenOf(w)(p), ready = profileState(c, w.wf).ok;
   const act = (action: (fd: FormData) => Promise<void>, label: string, pending: string, primary = false) => <form action={action}><Hidden c={c} back={back} /><input type="hidden" name="pageId" value={p.id} /><SubmitButton className={primary ? "btn-primary btn-sm" : "btn btn-sm"} pendingText={pending}>{label}</SubmitButton></form>;
   return <>
-    <PageHeader title={p.primaryKeyword ?? short(p.url)} description={<>{c.name} · {p.url ? <a href={p.url} target="_blank" rel="noreferrer" className="link">{p.url}</a> : "New page (write it from the brief, then add its URL in the Keyword Review)"} · {PAGE_TYPE_LABEL[p.pageType as PageType]} · {SOP_INTENT_LABEL[p.intent as SopIntent]} · <Badge tone={reviewVerdict(p.action as PageAction).tone}>{ACTION_LABEL[p.action as PageAction]}</Badge></>}
+    <PageHeader title={p.primaryKeyword ?? short(p.url)} description={<>{c.name} · {p.primaryKeyword && <>{mainKeywordLabel({ approved: !!p.approvedAt })} · </>}{p.url ? <a href={p.url} target="_blank" rel="noreferrer" className="link">{p.url}</a> : "New page (write it from the brief, then add its URL in the Keyword Review)"} · {PAGE_TYPE_LABEL[p.pageType as PageType]} · {SOP_INTENT_LABEL[p.intent as SopIntent]} · <Badge tone={reviewVerdict(p.action as PageAction).tone}>{ACTION_LABEL[p.action as PageAction]}</Badge></>}
       actions={<Link href={`/seo/briefs${q(c, { tab })}`} className="btn btn-sm">← All pages</Link>} />
     <Flash sp={sp} />
     <div className="mb-5 flex flex-wrap gap-2">

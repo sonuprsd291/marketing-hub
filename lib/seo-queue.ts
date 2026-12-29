@@ -1,6 +1,7 @@
 import "server-only";
 import { staleIdeas } from "./idea-queue";
 import { plannedPages } from "./planned-removals";
+import { removedOnPurpose } from "./planned-removals-rules";
 import { ideaProblems, loadAdvice } from "@/lib/advice";
 import { targetKeywordsFor } from "./target-keywords";
 import { and, asc, count, eq, gte, inArray, isNotNull, isNull, sql, desc } from "drizzle-orm";
@@ -63,13 +64,16 @@ export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem &
     }), waiting = new Set(fresh.map((f) => pageKeyOf(f.url)));
     return buildQueue({
       clientId: c.id, searchConsole: Boolean(c.gscSiteUrl), ctrCurve: curveFor(c, queries.filter((k) => k.clientId === c.id)),
-      pages: ownPages, fresh, mainKeywords: rows.flatMap((r) => (r.keyword && r.approvedAt ? [{ url: r.url!, keyword: r.keyword }] : [])),
-      issues: issues.filter((i) => i.clientId === c.id && !(i.kind === "http_error" && planned.get(c.id)!(i.url))).map((i) => ({ ...i, proposable: canPropose(i) })),
+      pages: ownPages, fresh, mainKeywords: rows.flatMap((r) => (r.keyword ? [{ url: r.url!, keyword: r.keyword, approved: !!r.approvedAt }] : [])),
+      issues: issues.filter((i) => i.clientId === c.id && !((i.kind === "http_error" || i.kind === "bing_crawl_issue") && removedOnPurpose(i, planned.get(c.id)!))).map((i) => ({ ...i, proposable: canPropose(i) })),
       ideas: ideas.filter((i) => i.clientId === c.id && !broken.has(i.id) && !stale.has(i.id)).map((i) => ({ id: i.id, type: i.type, title: i.title, brief: i.brief, page: pageOf(i.data), tool: toolOf(i.data) })),
       busy, frozen: frozen.filter((f) => f.clientId === c.id), notIndexed: mine.filter((r) => r.state === "not_indexed" && !waiting.has(pageKeyOf(r.url))).length, articlesThisWeek: articles.get(c.id) ?? 0,
       // Rankings data first (live check or Search Console per keyword); the search-terms snapshot only fills a keyword with no ranking data yet.
       targets: (targetMap.get(c.id) ?? []).filter((t) => !advice.get(c.id)?.keyword(t.keyword)).map((t) => { if (t.checked) return t; const k = queries.find((x) => x.clientId === c.id && x.query.toLowerCase() === t.keyword); return k ? { ...t, position: k.position, impressions: k.impressions, checked: true } : t; }),
-    }).map((i) => { const own = advice.get(c.id)?.remind(i.target?.keyword ?? i.mainKeyword ?? i.title) ?? []; return { ...i, ...(own.length ? { rules: own } : {}), clientName: c.name }; });
+    }).map((i) => {
+      // Rules about wording belong beside work that writes words, not beside a missing image or a broken page.
+      const own = (i.jobs ?? [i]).every((j) => j.kind === "problem" || j.kind === "index") ? [] : advice.get(c.id)?.remind(i.mainKeyword ?? i.suggestedKeyword ?? i.target?.keyword ?? i.title) ?? [];
+      return { ...i, ...(own.length ? { rules: own } : {}), clientName: c.name }; });
   }).sort(queueOrder);
   // "On the way": drafted, approved or queued, not yet live.
   return { items, onTheWay: changes.filter((x) => ["draft", "approved", "queued"].includes(x.status)).length + started.length, frozen };

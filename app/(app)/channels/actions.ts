@@ -1,4 +1,5 @@
 "use server";
+import { acceptIdea } from "@/lib/advice";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { redirect } from "next/navigation";
@@ -47,6 +48,7 @@ export async function createChannelTask(fd:FormData) {
   try {const {channel,c,current}=await context(fd);const title=z.string().min(1).max(180).parse(field(fd,"title")),brief=z.string().max(10000).parse(field(fd,"brief"));await db.insert(contentIdeas).values({clientId:c.id,type:"channel_task",title,brief,status:"approved",data:{channel,kind:"task",period:current}});message={ok:"Task added."};}catch(error){message={error:errorText(error)};}
   finish(fd,message);
 }
+const approvedData=(d:Record<string,unknown>,more:Record<string,unknown>)=>{const n={...d,...more};delete n.backToReview;return n;};
 export async function updateChannelWork(fd:FormData) {
   await requirePermission("edit_content");
   let message:{ok?:string;error?:string};
@@ -56,7 +58,7 @@ export async function updateChannelWork(fd:FormData) {
     if(!idea||ideaChannel(idea)!==channel)throw new Error("Work item not found in this client/channel.");
     const status=z.enum(["new","approved","done","dismissed"]).parse(field(fd,"status"));
     const owner=z.string().max(120).parse(field(fd,"owner")),due=field(fd,"due");if(due&&!validDay(due))throw new Error("Choose a valid due date.");
-    const base:Record<string,unknown>={...idea.data};if(fd.has("owner")){base.owner=owner;base.due=due||null;}if(status==="done"&&idea.status!=="done"){base.doneAt=new Date().toISOString();delete base.outcome;}if(status!=="done"&&idea.status==="done")delete base.doneAt;if(status==="new"&&idea.status!=="new")base.restoredAt=new Date().toISOString();await db.update(contentIdeas).set({status,data:base,...(status==="new"?{lastOpenedAt:new Date()}:{})}).where(and(eq(contentIdeas.id,id),eq(contentIdeas.clientId,c.id)));
+    const start=status==="approved"&&idea.status!=="approved"&&idea.status!=="done"&&channel!=="social"&&isIdea(idea);const base:Record<string,unknown>=start?approvedData(idea.data,await acceptIdea(idea,fd.get("acceptRules")==="1")):{...idea.data};if(fd.has("owner")){base.owner=owner;base.due=due||null;}if(status==="done"&&idea.status!=="done"){base.doneAt=new Date().toISOString();delete base.outcome;}if(status!=="done"&&idea.status==="done")delete base.doneAt;if(status==="new"&&idea.status!=="new")base.restoredAt=new Date().toISOString();await db.update(contentIdeas).set({status,data:base,...(status==="new"?{lastOpenedAt:new Date()}:{})}).where(and(eq(contentIdeas.id,id),eq(contentIdeas.clientId,c.id)));
     message={ok:status==="approved"?"Added to the task queue.":`Work item marked ${status}.`};
   }catch(error){message={error:errorText(error)};}
   finish(fd,message);
@@ -162,7 +164,8 @@ export async function approveSeoIdea(fd:FormData) {
     const {channel,c}=await context(fd),id=z.uuid().parse(field(fd,"id"));
     const idea=await db.query.contentIdeas.findFirst({where:and(eq(contentIdeas.id,id),eq(contentIdeas.clientId,c.id))});
     if(!idea||ideaChannel(idea)!==channel)throw new Error("Item not found for this client.");
-    await db.update(contentIdeas).set({status:"approved"}).where(eq(contentIdeas.id,id));
+    const ok=channel==="social"?{}:await acceptIdea(idea,fd.get("acceptRules")==="1");
+    await db.update(contentIdeas).set({status:"approved",data:approvedData(idea.data,ok)}).where(eq(contentIdeas.id,id));
     // Ideas with no tool of their own become a task the team works through in SEO ideas › To do.
     dest=seoToolLink(idea)?.href??(channel==="seo"?`/seo/opportunities?client=${c.id}&state=approved`:null);
     message={ok:"Approved."};

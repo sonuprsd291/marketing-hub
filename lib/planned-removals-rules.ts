@@ -42,3 +42,6 @@ export function mergePlanned(list: Planned[], pages: string[], by: string, at: s
 }
 /** How a saved one is shown. */
 export const plannedLabel = (page: string) => (page.startsWith("~") ? page.slice(1) : `/${page.split("/").slice(1).join("/")}/`);
+
+/** A missing page nobody should "fix": it answers 410 (gone for good, a status someone chose), or a person marked it as removed on purpose. */
+export const removedOnPurpose = (i: { url: string; detail?: Record<string, unknown> | null }, planned: (url: string) => boolean) => i.detail?.status === 410 || i.detail?.httpCode === 410 || planned(i.url);

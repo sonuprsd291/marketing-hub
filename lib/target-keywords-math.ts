@@ -58,8 +58,8 @@ export function targetsFirst<T>(items: T[], level: (item: T) => TargetLevel): T[
   return items.map((item, i) => ({ item, i, r: RANK[level(item) ?? "none"] })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.item);
 }
 
-/** Short label for lists: "Main keyword" / "Target keyword". */
-export const TARGET_LABEL: Record<"main" | "tracked", string> = { main: "Main keyword", tracked: "Target keyword" };
+/** Labels for the marks in Rankings. "Main keyword" is only ever a page's own keyword from the Keyword Review (page-keyword-rules). */
+export const TARGET_LABEL: Record<"main" | "tracked", string> = { main: "Priority keyword", tracked: "Tracked keyword" };
 
 /** One line for AI briefs, so drafts aim at the client's targets (main ones first). Empty when there are none. */
 export function targetsBrief(targets: TargetKeyword[], max = 15) {

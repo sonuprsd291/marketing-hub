@@ -4,7 +4,7 @@ import { movedOrGone } from "./crawl-math";
 import { db, contentIdeas, indexStatus, keywordStats, keywordVolumes, pageStats } from "./db";
 import { ideaProblems } from "./advice";
 import { normPage } from "./idea-dedupe";
-import { ARCHIVE_DAYS, DRAFT_KINDS, DRAFT_TYPES, staleReason, tidyPlan, type ImpactFacts, type PageState, type SavedIdea, type StaleWhy } from "./idea-queue-rules";
+import { backToReview, canGoBack, ARCHIVE_DAYS, DRAFT_KINDS, DRAFT_TYPES, staleReason, tidyPlan, type ImpactFacts, type PageState, type SavedIdea, type StaleWhy } from "./idea-queue-rules";
 
 const field = (k: string) => sql`${contentIdeas.data}->>${sql.raw(`'${k}'`)}`;
 /** The database form of isIdea: ideas only, not finished drafts or tool output. */
@@ -48,10 +48,10 @@ export async function staleIdeas(ideas: (Pick<SavedIdea, "id" | "clientId" | "ty
   return new Map(ideas.flatMap((i) => { const why = (i.status ?? "new") === "new" ? staleReason(i, now, (p) => state(i.clientId, p)) : null; return why ? [[i.id, why] as const] : []; }));
 }
 
-/** Daily: merges duplicate ideas and archives the ones over 30 days old or whose page is gone. Nothing is deleted; every one can be restored. */
-export async function tidyIdeas(now = new Date(), only?: string[]): Promise<{ merged: number; archived: number; errors: string[] }> {
-  const out = { merged: 0, archived: 0, errors: [] as string[] };
-  const ids = (await db.selectDistinct({ id: contentIdeas.clientId }).from(contentIdeas).where(and(eq(contentIdeas.status, "new"), ideaOnly(), only ? inArray(contentIdeas.clientId, only) : undefined))).map((r) => r.id);
+/** Daily: merges duplicate ideas archives the ones over 30 days old or whose page is gone, and moves approved ones that break the client's rules today back to review. Nothing is deleted; every one can be restored. */
+export async function tidyIdeas(now = new Date(), only?: string[]): Promise<{ merged: number; archived: number; back: number; errors: string[] }> {
+  const out = { merged: 0, archived: 0, back: 0, errors: [] as string[] };
+  const ids = (await db.selectDistinct({ id: contentIdeas.clientId }).from(contentIdeas).where(and(inArray(contentIdeas.status, ["new", "approved"]), ideaOnly(), only ? inArray(contentIdeas.clientId, only) : undefined))).map((r) => r.id);
   for (const id of ids) {
     try {
       const rows = await db.select(lightIdea).from(contentIdeas).where(and(eq(contentIdeas.clientId, id), inArray(contentIdeas.status, ["new", "approved"]), ideaOnly()));
@@ -59,6 +59,10 @@ export async function tidyIdeas(now = new Date(), only?: string[]): Promise<{ me
       const plan = tidyPlan(rows, facts(id), now, new Set(broken.keys()), (p) => state(id, p)), byId = new Map(rows.map((r) => [r.id, r])), at = now.toISOString();
       await db.transaction(async (tx) => {
         const put = (patch: Record<string, unknown>) => sql`${contentIdeas.data} || ${JSON.stringify(patch)}::jsonb`;
+        for (const i of rows.filter((x) => broken.has(x.id) && canGoBack(x))) {
+          const [moved] = await tx.update(contentIdeas).set({ status: "new", data: put(backToReview(broken.get(i.id)!.map((h) => h.text).join(" "), now)) }).where(and(eq(contentIdeas.id, i.id), eq(contentIdeas.status, "approved"))).returning({ id: contentIdeas.id });
+          if (moved) out.back++;
+        }
         const joined = new Map<string, SavedIdea[]>();
         for (const m of plan.merge) {
           const into = byId.get(m.into)!;

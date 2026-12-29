@@ -5,6 +5,8 @@ import { db, clients, seoChanges, seoIssues } from "./db";
 import { getSetting, setSetting } from "./settings";
 import { PROPOSABLE, NOT_AUTO, canPropose, proposeFromIssue, proposeTitleMetaBatch, isTitleMeta } from "./onpage/proposals";
 import { advanceChanges, draftsFor } from "./autopilot-advance";
+import { plannedPages } from "./planned-removals";
+import { removedOnPurpose } from "./planned-removals-rules";
 import { targetKeywords } from "./target-keywords";
 import { targetsFirst, pageLevel } from "./target-keywords-math";
 
@@ -23,7 +25,8 @@ const undecided = async (clientId: string) => (await db.select({ n: count() }).f
 export async function queueNextFixes(clientId: string, filter?: { source?: string; kind?: string }): Promise<{ added: number; kind: string | null; left: number; wait: string | null }> {
   const wait = batchWait({ queued: (await fixQueue(clientId)).length, undecided: await undecided(clientId) });
   if (wait) return { added: 0, kind: null, left: 0, wait };
-  const rows = (await db.select({ id: seoIssues.id, kind: seoIssues.kind, detail: seoIssues.detail, url: seoIssues.url, severity: seoIssues.severity }).from(seoIssues).where(and(eq(seoIssues.clientId, clientId), eq(seoIssues.status, "open"), inArray(seoIssues.kind, filter?.kind ? [filter.kind].filter((k) => PROPOSABLE.includes(k)) : PROPOSABLE), filter?.source ? eq(seoIssues.source, filter.source) : undefined))).filter(canPropose).filter((r) => !NOT_AUTO.includes(r.kind));
+  const planned = await plannedPages(clientId);
+  const rows = (await db.select({ id: seoIssues.id, kind: seoIssues.kind, detail: seoIssues.detail, url: seoIssues.url, severity: seoIssues.severity }).from(seoIssues).where(and(eq(seoIssues.clientId, clientId), eq(seoIssues.status, "open"), inArray(seoIssues.kind, filter?.kind ? [filter.kind].filter((k) => PROPOSABLE.includes(k)) : PROPOSABLE), filter?.source ? eq(seoIssues.source, filter.source) : undefined))).filter(canPropose).filter((r) => !NOT_AUTO.includes(r.kind) && !removedOnPurpose(r, planned));
   // Pages that rank for main keywords are fixed first, then other target keyword pages.
   const targets = await targetKeywords(clientId), batch = nextBatch(targetsFirst(rows, (r) => pageLevel(r.url, targets)));
   await saveQueue(clientId, batch.map((r) => r.id));
@@ -48,7 +51,8 @@ export async function runFixQueues(budgetMs = 70_000) {
 async function runClientQueue(c: typeof clients.$inferSelect, started: number, budgetMs: number) {
   let made = 0;
   let queue = await fixQueue(c.id);
-  const open = new Map((await db.select().from(seoIssues).where(and(inArray(seoIssues.id, queue.slice(0, 500)), eq(seoIssues.status, "open")))).map((i) => [i.id, i]));
+  const planned = await plannedPages(c.id);
+  const open = new Map((await db.select().from(seoIssues).where(and(inArray(seoIssues.id, queue.slice(0, 500)), eq(seoIssues.status, "open")))).filter((i) => !removedOnPurpose(i, planned)).map((i) => [i.id, i]));
   queue = queue.filter((id) => open.has(id));
   // A long queue from before batches were small is cut to one batch; the rest stays open under Site problems.
   if (queue.length > FIX_BATCH) queue = nextBatch(queue.map((id) => open.get(id)!)).map((i) => i.id);
