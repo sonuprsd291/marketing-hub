@@ -111,6 +111,18 @@ export async function metaCampaignInsights(adAccountId: string, since: string, u
   }));
 }
 
+const AWARENESS = new Set(["OUTCOME_AWARENESS", "BRAND_AWARENESS", "REACH"]);
+/** Daily numbers of the campaigns that only buy views. They are not meant to bring clicks or leads, so alerts don't judge them on either. */
+export async function metaAwarenessDaily(adAccountId: string, since: string, until: string) {
+  const ids = (await mgetAll<{ id: string; objective?: string }>(`${actId(adAccountId)}/campaigns`, { fields: "id,objective", limit: "500" })).filter((c) => AWARENESS.has(c.objective ?? "")).map((c) => c.id);
+  if (!ids.length) return [];
+  const rows = await mgetAll<InsightRow>(`${actId(adAccountId)}/insights`, {
+    level: "campaign", fields: `campaign_id,${FIELDS}`, time_range: JSON.stringify({ since, until }), time_increment: "1", limit: "500",
+    filtering: JSON.stringify([{ field: "campaign.id", operator: "IN", value: ids }]),
+  });
+  return rows.map((r) => ({ date: r.date_start, ...normalize(r) }));
+}
+
 /** Which campaign each ad set and ad belongs to, so an order tagged with an ad or ad set id finds its campaign. */
 export async function metaCampaignOfAds(adAccountId: string): Promise<Record<string, string>> {
   type Row = { id: string; campaign_id: string };

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nextStep, itemsOf, stillThere, recheckSecurity, emptyChecked, mergeEvidence, markOurs, checkLine, oneOff, adsQuiet } from "../lib/alert-recheck-rules.ts";
+import { nextStep, itemsOf, stillThere, recheckSecurity, emptyChecked, mergeEvidence, markOurs, checkLine, oneOff, adsQuiet, stoppedNow, withoutAwareness } from "../lib/alert-recheck-rules.ts";
 import { securityAlerts, adminMessage } from "../lib/site-security-rules.ts";
 
 const row = (x = {}) => ({ resolved: false, closedHow: null, quiet: false, day: "2026-12-01", lastDay: "2026-12-10", evidence: null, message: "", ...x });
@@ -75,4 +75,19 @@ test("daily ad alerts close once no ads run; a failed read or a stopped account 
   assert.deepEqual(adsQuiet(types, "gads_", none), ["gads_cpc_spike"]);
   assert.deepEqual(adsQuiet(types, "gads_", { ...none, read: false }), []);
   assert.deepEqual(adsQuiet(types, "gads_", { ...none, impressions: 40 }), []);
+});
+
+test("a stopped account says since when, calms down after a week, and closes when the restart was too small to watch", () => {
+  const x = { label: "Meta Ads", lastSpend: "2026-11-27", average: 0, minimum: 50, today: "2026-12-29", date: (d) => d };
+  const old = stoppedNow({ day: "2026-12-01", lastDay: "2026-12-01" }, x);
+  assert.equal(old.severity, "warning"); assert.match(old.message, /spent nothing since 2026-11-27/); assert.doesNotMatch(old.message, /yesterday/);
+  assert.equal(stoppedNow({ day: "2026-12-26", lastDay: null }, { ...x, lastSpend: "2026-12-25" }).severity, "critical");
+  assert.match(stoppedNow({ day: "2026-12-01", lastDay: null }, { ...x, lastSpend: "2026-12-20", average: 2 }).gone, /until 2026-12-20/);
+  assert.ok("message" in stoppedNow({ day: "2026-12-01", lastDay: null }, { ...x, lastSpend: "2026-12-20", average: 400 }), "a real restart that stopped again");
+});
+test("awareness campaigns are taken out of clicks and cost per lead", () => {
+  const all = { spend: 1500, impressions: 110000, clicks: 140, leads: 20, purchases: 3 }, day = { start: "2026-12-28", end: "2026-12-28" };
+  const views = [{ date: "2026-12-28", spend: 500, impressions: 100000, clicks: 0, leads: 0 }, { date: "2026-12-27", spend: 900, impressions: 9000, clicks: 9, leads: 0 }];
+  assert.deepEqual(withoutAwareness(all, views, day), { spend: 1000, impressions: 10000, clicks: 140, leads: 20, purchases: 3 });
+  assert.deepEqual(withoutAwareness(all, [], day), all);
 });

@@ -151,7 +151,10 @@ export type SitemapCheck = { kind: string; http: number; pages: number; children
 /** Plain-English problems with one sitemap file, worst first. `childOf`: listed inside a sitemap index (then submitting the index is enough). */
 export function sitemapProblems(s: SitemapCheck, now = new Date()): { level: "high" | "medium" | "low"; text: string }[] {
   const out: { level: "high" | "medium" | "low"; text: string }[] = [];
-  if (s.kind === "error") out.push({ level: "high", text: s.http ? `The file doesn't open (HTTP ${s.http}).` : `The file doesn't open${s.error ? ` (${s.error})` : ""}.` });
+  // A firewall that refuses the Hub says nothing about the sitemap. Google reading it without errors settles the matter.
+  const refused = s.kind === "error" && [401, 403, 429].includes(s.http);
+  if (refused) out.push({ level: s.googleOn && s.google?.lastRead && !s.google.errors ? "low" : "medium", text: `The site refused the Hub (HTTP ${s.http}), so this file could not be checked. It may work for visitors and Google. Ask the host to allow “MarketingHubBot”.` });
+  else if (s.kind === "error") out.push({ level: "high", text: s.http ? `The file doesn't open (HTTP ${s.http}).` : `The file doesn't open${s.error ? ` (${s.error})` : ""}.` });
   if (s.kind === "invalid") out.push({ level: "high", text: "Not a valid sitemap: no <urlset> or <sitemapindex>." });
   if (s.kind === "urlset" && !s.pages) out.push({ level: "medium", text: "The sitemap lists no pages." });
   if (s.kind === "index" && !s.children) out.push({ level: "medium", text: "The sitemap index lists no sitemaps." });

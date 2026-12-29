@@ -120,6 +120,8 @@ export function judgePage(p: SpamPage, c: SpamClient): SpamVerdict {
 
 /** Whether a page needs opening: its stored address or title, or most of its searches, look wrong. */
 export const worthOpening = (p: SpamPage, c: SpamClient) => judgePage({ ...p, status: 200, movedTo: null }, c).group !== "ok";
+/** The address alone gives it away. `own` = the client's own words, which are never spam. For pages that are gone and can't be read any more. */
+export const spamAddress = (url: string, own: string) => { const o = ownWords(own), address = readAddress(url).replace(/[-_/+=?&.]+/g, " "); return strongIn(address, o, true).length > 0 || weakIn(address, o).length > 1; };
 /** A search with spam words in it, unless they are the client's own. */
 export const spamWordsIn = (query: string, own: string) => strongIn(query, ownWords(own));
 
