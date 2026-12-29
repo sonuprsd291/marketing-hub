@@ -30,14 +30,24 @@ export function sitemapAlert(files: SitemapRow[], googleOn: boolean, website?: s
 
 // ─── Broken pages ───────────────────────────────────────
 export type PageCheckRow = { url: string; inSitemap: boolean; status: number | null; impressions: number; /** The address ends on the homepage: probably gone. */ home?: boolean };
-/** Pages the Hub's page check found gone (404/410) that are still in the sitemap or still shown in Google. */
-export function brokenPagesAlert(rows: PageCheckRow[], website?: string | null): HealthAlert | null {
-  const gone = rows.filter((r) => r.status === 404 || r.status === 410).filter((r) => r.inSitemap || r.impressions > 0).sort((a, b) => b.impressions - a.impressions);
+/** A page taken down for good is worth a redirect only when people still find it this often in 28 days. */
+export const STILL_SEARCHED = 20;
+/**
+ * Pages the Hub's page check found missing that are still in the sitemap or still shown in Google. 404 = missing.
+ * 410 = someone chose "gone for good" (planned-removals-rules), so it is never told to be restored, only redirected
+ * while people still search for it. `spam` = removed hacked pages: they must stay gone.
+ */
+export function brokenPagesAlert(all: PageCheckRow[], website?: string | null, spam: ReadonlySet<string> = new Set()): HealthAlert | null {
+  const rows = all.filter((r) => !spam.has(r.url));
+  const gone = rows.filter((r) => r.status === 404 || (r.status === 410 && r.inSitemap)).filter((r) => r.inSitemap || r.impressions > 0).sort((a, b) => b.impressions - a.impressions);
   const home = rows.filter((r) => r.home && (r.inSitemap || r.impressions > 0)).sort((a, b) => b.impressions - a.impressions);
   const homeText = home.length ? `${home.length} page${home.length === 1 ? " is" : "s are"} sent to the homepage and probably gone: ${list(home.map((g) => shortUrl(g.url, website)))}. Redirect ${home.length === 1 ? "it" : "each"} to the closest page instead.` : "";
-  if (!gone.length) return home.length ? { type: "broken_pages", severity: home.some((g) => g.impressions > 0) ? "warning" : "info", message: homeText } : null;
+  const wanted = rows.filter((r) => r.status === 410 && !r.inSitemap && r.impressions >= STILL_SEARCHED).sort((a, b) => b.impressions - a.impressions);
+  const wantedText = wanted.length ? `${wanted.length} page${wanted.length === 1 ? " was" : "s were"} removed for good (410), but Google still showed ${wanted.length === 1 ? "it" : "them"} ${wanted.reduce((n, r) => n + r.impressions, 0).toLocaleString("en-IN")} times in 28 days: ${list(wanted.map((g) => shortUrl(g.url, website)))}. Redirect ${wanted.length === 1 ? "it" : "each"} to the closest live page to keep those visitors.` : "";
+  const more = [wantedText, homeText].filter(Boolean).join(" ");
+  if (!gone.length) return more ? { type: "broken_pages", severity: home.some((g) => g.impressions > 0) || wanted.length ? "warning" : "info", message: more } : null;
   const seen = gone.filter((g) => g.impressions > 0).length;
-  return { type: "broken_pages", severity: seen ? "warning" : "info", message: `${gone.length} page${gone.length === 1 ? " is" : "s are"} not found (404)${seen ? `, ${seen} still shown in Google` : ""}: ${list(gone.map((g) => shortUrl(g.url, website)))}. If you removed them on purpose, press “We removed these on purpose”, then take them out of the sitemap or redirect them. If not, restore them.${homeText ? ` ${homeText}` : ""}` };
+  return { type: "broken_pages", severity: seen ? "warning" : "info", message: `${gone.length} page${gone.length === 1 ? " is" : "s are"} not found (404)${seen ? `, ${seen} still shown in Google` : ""}: ${list(gone.map((g) => shortUrl(g.url, website)))}. If you removed them on purpose, press “We removed these on purpose”, then take them out of the sitemap or redirect them. If not, restore them.${more ? ` ${more}` : ""}` };
 }
 
 // ─── GA4 key events ─────────────────────────────────────

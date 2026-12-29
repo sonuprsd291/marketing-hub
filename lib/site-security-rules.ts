@@ -30,6 +30,21 @@ export function unpublishedMessage(keys: string[], off: OffPage[] | null, still 
   return `${keys.length} published ${one ? "post or page" : "posts and pages"} ${one ? "was" : "were"} taken down${still ? ` and ${one ? "is" : "are"} not back` : " since the last check"}${by ? ` (${by})` : ""}: ${list(names)}. If your team did this, press “We removed these on purpose”. If nobody did, the site may be hacked: check WordPress users and plugins, then restore them.`;
 }
 
+/** How a taken-down page's old address answers now: sent to another page of the site, gone for good (410), or anything else. */
+export type OldAddress = "forwards" | "gone" | "other";
+/**
+ * A clean-up or a hack? Someone who plans a clean-up redirects the old addresses or answers 410; an attacker or a
+ * mistake leaves them broken. Needs an answer for at least half of the pages, nearly all of them tidy. Null = can't tell.
+ */
+export function plannedCleanUp(keys: string[], off: OffPage[] | null, answer: (slug: string) => OldAddress | undefined): string | null {
+  const known = new Map((off ?? []).map((x) => [x.key, x])), n = { forwards: 0, gone: 0, other: 0 };
+  for (const k of keys) { const slug = (known.get(k)?.slug ?? "").replace(/__trashed(-\d+)?$/, "").toLowerCase(), a = slug ? answer(slug) : undefined; if (a) n[a]++; }
+  const tidy = n.forwards + n.gone;
+  if (keys.length < UNPUBLISH_ALERT || tidy * 2 < keys.length || tidy < (tidy + n.other) * 0.9) return null;
+  const parts = [n.forwards ? `${n.forwards} now lead to another page of the site` : "", n.gone ? `${n.gone} answer “gone for good” (410)` : ""].filter(Boolean).join(" and ");
+  return `${keys.length} posts and pages were taken down, and ${parts}. That looks like a planned clean-up, not a hack. If it was your team, press “We removed these on purpose”. If nobody did this, check WordPress users and plugins.`;
+}
+
 export const adminMessage = (ids: string[]) => { const one = ids.length === 1, it = one ? "it" : "them"; return `${ids.length} new administrator account${one ? "" : "s"} on the website (user id ${ids.join(", ")}). If nobody on the team added ${it}, remove ${it} and change all admin passwords.`; };
 export const pluginMessage = (items: string[]) => { const of = (k: string) => items.filter((i) => i.startsWith(`${k}:`)).map((i) => i.slice(k.length + 1)), added = of("added"), stopped = of("stopped"); return [added.length ? `New plugin${added.length === 1 ? "" : "s"} installed: ${list(added)}.` : "", stopped.length ? `Security plugin switched off: ${list(stopped)}.` : "", "Check that someone on the team did this."].filter(Boolean).join(" "); };
 

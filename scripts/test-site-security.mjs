@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { securityAlerts, mergeSnapshot, unpublishedMessage } from "../lib/site-security-rules.ts";
+import { securityAlerts, mergeSnapshot, unpublishedMessage, plannedCleanUp } from "../lib/site-security-rules.ts";
 
 const snap = (o = {}) => ({ at: "2026-12-18T00:00:00Z", published: Array.from({ length: 60 }, (_, i) => `post:${i + 1}`), leftPublished: [], admins: [{ id: 1, since: null }], plugins: [{ plugin: "wordfence/wordfence.php", active: true, version: "8" }, { plugin: "seo-by-rank-math/rank-math.php", active: true, version: "1" }], ...o });
 
@@ -38,4 +38,14 @@ test("a draft is named by its slug or title, never by a bare /", () => {
   assert.doesNotMatch(a.message, /: \/,|, \/,/);
   assert.match(unpublishedMessage(["page:3"], off, true), /^1 published post or page was taken down and is not back \(1 to draft\): page 3\./);
   assert.match(unpublishedMessage(["post:9"], null), /post 9/);
+});
+
+test("pages whose old addresses redirect or answer 410 look like a clean-up, not a hack", () => {
+  const off = Array.from({ length: 10 }, (_, i) => ({ key: `post:${i}`, link: `https://x.com/?p=${i}`, status: "draft", slug: `p${i}` })), keys = off.map((p) => p.key);
+  const says = (f) => plannedCleanUp(keys, off, (slug) => f(Number(slug.slice(1))));
+  assert.match(says((i) => (i < 6 ? "forwards" : i < 9 ? "gone" : undefined)), /^10 posts and pages were taken down, and 6 now lead to another page of the site and 3 answer “gone for good” \(410\)/);
+  assert.equal(says(() => "other"), null, "broken addresses: could be a hack");
+  assert.equal(says((i) => (i < 4 ? "forwards" : undefined)), null, "too few answers to say");
+  assert.equal(says((i) => (i < 7 ? "forwards" : "other")), null, "too many are broken");
+  assert.equal(plannedCleanUp(keys, null, () => "gone"), null, "drafts could not be read");
 });

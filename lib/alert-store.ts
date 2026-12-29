@@ -47,7 +47,7 @@ export async function saveCheck(clientId: string, day: string, rows: Map<string,
       const why = x.gone.get(type)!, [a] = await db.update(alerts).set({ resolved: true, closedHow: "auto", closedBy: CHECK, closedAt: now, checkedAt: now, checkState: "gone", quiet: false }).where(and(eq(alerts.id, row.id), eq(alerts.resolved, false))).returning({ id: alerts.id });
       if (a) await log([{ alertId: a.id, kind: "auto", by: CHECK, note: why }]);
     } else if (step === "unquiet") await db.update(alerts).set({ quiet: false, evidence }).where(and(eq(alerts.id, row.id), eq(alerts.quiet, true)));
-    else if (!row.resolved) await db.update(alerts).set({ checkedAt: now, checkState: still ? "still" : "unknown", ...(items ? { evidence, ...reword(row, message) } : {}) }).where(and(eq(alerts.id, row.id), eq(alerts.resolved, false)));
+    else if (!row.resolved) await db.update(alerts).set({ checkedAt: now, checkState: still ? "still" : "unknown", ...(items ? { evidence, ...(items.severity ? { severity: items.severity } : {}), ...reword(row, message) } : {}) }).where(and(eq(alerts.id, row.id), eq(alerts.resolved, false)));
     else if (items && row.quiet) await db.update(alerts).set({ evidence }).where(eq(alerts.id, row.id));
   }
   return out;

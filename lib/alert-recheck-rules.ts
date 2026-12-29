@@ -11,7 +11,7 @@ export type Finding = { type: string; severity: string; message: string; evidenc
 export type ClosedHow = "fixed" | "ours" | "auto" | "replaced";
 export type AlertRow = { resolved: boolean; closedHow: string | null; quiet: boolean; day: string; lastDay: string | null; evidence: Evidence | null; message: string };
 /** What one daily check learned. Types it says nothing about could not be checked. */
-export type Checked = { found: Finding[]; gone: Map<string, string>; still: Set<string>; items: Map<string, { items: string[]; ours: string[]; /** What to say now that some of it is over. */ message?: string }> };
+export type Checked = { found: Finding[]; gone: Map<string, string>; still: Set<string>; items: Map<string, { items: string[]; ours: string[]; /** What to say now that some of it is over. */ message?: string; severity?: string }> };
 export const emptyChecked = (): Checked => ({ found: [], gone: new Map(), still: new Set(), items: new Map() });
 
 /** A closed alert that returns after this long is a new problem, not the old one. */
@@ -33,6 +33,23 @@ export function untestable(type: string, connected: Record<keyof typeof SOURCE_N
 const DAY_FIGURE = /^(meta_(cpl_high|cpl_spike|low_ctr|zero_leads)|gads_(cpc_spike|cost_spike|zero_conv))$/;
 /** Day-figure alerts of an ad source that was read and showed nothing for the whole period. "Stopped spending" stays: that is still true. */
 export const adsQuiet = (types: Iterable<string>, prefix: "meta_" | "gads_", x: { read: boolean; spend: number; impressions: number }): string[] => (x.read && !(x.spend > 0) && !(x.impressions > 0) ? [...types].filter((t) => t.startsWith(prefix) && DAY_FIGURE.test(t)) : []);
+/** The numbers left after taking out campaigns that only buy views: those are not judged on clicks or cost per lead. */
+export function withoutAwareness<T extends { spend: number; impressions: number; clicks: number; leads: number }>(t: T, rows: { date: string; spend: number; impressions: number; clicks: number; leads: number }[], range: { start: string; end: string }): T {
+  const out = { ...t };
+  for (const r of rows) if (r.date >= range.start && r.date <= range.end) for (const k of ["spend", "impressions", "clicks", "leads"] as const) out[k] = Math.max(0, out[k] - r[k]) as T[typeof k];
+  return out;
+}
+/** After this many days without spend it is a paused account, not an emergency. */
+export const STOPPED_URGENT_DAYS = 7;
+/**
+ * An open "stopped spending" alert, retested. It must not keep saying "yesterday" for weeks, and a restart that has
+ * since ended in too little spend to matter closes it. lastSpend = last day with any spend; average = per day, last week.
+ */
+export function stoppedNow(row: Pick<AlertRow, "day" | "lastDay">, x: { label: string; lastSpend: string | null; average: number; minimum: number; today: string; date: (day: string) => string }): { gone: string } | { message: string; severity: "critical" | "warning" } {
+  if (x.lastSpend && x.lastSpend > (row.lastDay ?? row.day) && x.average < x.minimum) return { gone: `${x.label} spent again until ${x.date(x.lastSpend)}. What it spends now is too little to watch.` };
+  const since = x.lastSpend ?? row.day;
+  return { severity: daysBetween(since, x.today) > STOPPED_URGENT_DAYS ? "warning" : "critical", message: `${x.label} has spent nothing since ${x.date(since)}. If you paused it on purpose, press “This was us”. If not, check billing, approvals and paused campaigns.` };
+}
 export const SECURITY = ["wp_new_admin", "wp_plugins_changed", "posts_unpublished"] as const;
 
 const uniq = (xs: string[]) => [...new Set(xs)];

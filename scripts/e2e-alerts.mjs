@@ -90,3 +90,42 @@ test("explanations older than the last check are cleared once and written again 
     await db.delete(aiUsage).where(eq(aiUsage.providerId, "zz-test")); await db.delete(aiCache).where(and(eq(aiCache.feature, "Alert explainer"), gte(aiCache.createdAt, began)));
   }
 });
+
+test("ads the client doesn't buy raise nothing and close what was open; a long stop is reworded", async () => {
+  await db.delete(metricsDaily).where(eq(metricsDaily.clientId, c.id)); await db.delete(alerts).where(eq(alerts.clientId, c.id));
+  await spend(daysAgo(30), 5000, 10);
+  await db.insert(alerts).values({ clientId: c.id, type: "meta_stopped", severity: "critical", message: "Meta Ads stopped spending yesterday", day: daysAgo(29) });
+  assert.equal((await runAlerts(c, new Set(["meta"]))).length, 0, "no new email for an old problem");
+  let a = await one("meta_stopped"); assert.ok(!a.resolved); assert.equal(a.severity, "warning"); assert.match(a.message, /has spent nothing since/); assert.equal(a.checkState, "still");
+  const seoOnly = { ...c, services: ["seo"] };
+  await runAlerts(seoOnly, new Set(["meta"])); a = await one("meta_stopped"); assert.ok(a.resolved); assert.equal(a.closedHow, "auto");
+  for (let i = 2; i < 10; i++) await spend(daysAgo(i), 5000, 10);
+  assert.equal((await runAlerts(seoOnly, new Set(["meta"]))).length, 0); assert.ok((await one("meta_stopped")).resolved);
+  assert.ok((await runAlerts(c, new Set(["meta"]))).some((x) => x.type === "meta_stopped"), "a client who buys them is still warned");
+});
+test("a planned clean-up on a real-looking site: calm wording, spam left out, only wanted pages named", async () => {
+  const { indexStatus, siteConnections, gscFactDays, gscPageDays } = await import("../lib/db/index.ts"), { seal } = await import("../lib/secret-box.ts"), dns = (await import("node:dns/promises")).default;
+  await db.delete(alerts).where(eq(alerts.clientId, c.id)); await db.update(clients).set({ website: "https://zz-site.com" }).where(eq(clients.id, c.id)); const site = { ...c, metaAdAccountId: null, website: "https://zz-site.com" };
+  const crawl = (url, x) => ({ status: 200, finalUrl: url, hops: [], type: "text/html", title: "T", description: "", h1: "", h1Count: 0, canonical: "", robots: "", noindex: false, words: 500, ms: 1, bytes: 1, error: "", ...x }), url = (s) => `https://zz-site.com/${s}/`;
+  const off = Array.from({ length: 10 }, (_, i) => ({ id: i + 1, link: `https://zz-site.com/?p=${i + 1}`, status: "draft", slug: `guide-${i + 1}`, title: { raw: `Guide ${i + 1}` } }));
+  const page = (slug, x) => ({ clientId: c.id, url: url(slug), inSitemap: false, crawl: crawl(url(slug), x) });
+  const rows = [...off.map((p, i) => page(p.slug, i < 6 ? { hops: [{ url: url(p.slug), status: 301 }], finalUrl: url("best-guide") } : { status: 410 })), page("casino-bonus-1xbet", { status: 410 }), page("best-guide", {})];
+  await db.insert(indexStatus).values(rows);
+  await db.insert(gscFactDays).values({ clientId: c.id, date: daysAgo(5), pageTotals: true });
+  await db.insert(gscPageDays).values([["guide-7", 300], ["guide-8", 4], ["casino-bonus-1xbet", 90]].map(([s, impressions]) => ({ clientId: c.id, date: daysAgo(5), page: url(s), clicks: 0, impressions, positionSum: 0 })));
+  await db.insert(siteConnections).values({ clientId: c.id, provider: "wordpress", siteUrl: "https://zz-site.com", username: "u", secret: seal("site-connection", "p") });
+  const day1 = { at: "", published: [...off.map((p) => `post:${p.id}`), "post:99"], leftPublished: [], admins: null, plugins: null }, key = `wp_security_${c.id}`;
+  await db.insert(settings).values({ key, value: JSON.stringify(day1) });
+  const realFetch = globalThis.fetch, realLookup = dns.lookup;
+  dns.lookup = async () => [{ address: "93.184.216.34", family: 4 }];
+  globalThis.fetch = async (u) => { u = String(u); return /status=publish/.test(u) ? Response.json(/posts/.test(u) ? [{ id: 99 }] : []) : /status=draft/.test(u) ? Response.json(/posts/.test(u) ? off : []) : new Response("no", { status: 403 }); };
+  try {
+    await runAlerts(site, new Set());
+    let a = await one("posts_unpublished"); assert.ok(a, "the alert is raised"); assert.equal(a.severity, "warning"); assert.match(a.message, /6 now lead to another page of the site and 4 answer “gone for good”/);
+    const b = await one("broken_pages"); assert.match(b.message, /^1 page was removed for good \(410\).*300 times in 28 days: \/guide-7\//); assert.doesNotMatch(b.message, /casino|guide-8|restore/);
+    // An alert from before this rule: critical, "may be hacked". The next check calms it without a new email.
+    await db.update(alerts).set({ severity: "critical", message: "the site may be hacked", day: daysAgo(5), lastDay: daysAgo(5) }).where(eq(alerts.id, a.id));
+    assert.ok(!(await runAlerts(site, new Set())).some((x) => x.type === "posts_unpublished"));
+    a = await one("posts_unpublished"); assert.equal(a.severity, "warning"); assert.match(a.message, /planned clean-up/); assert.ok(!a.resolved);
+  } finally { globalThis.fetch = realFetch; dns.lookup = realLookup; await db.delete(settings).where(eq(settings.key, key)); }
+});

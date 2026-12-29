@@ -1,7 +1,7 @@
 import { ALERT_RULES, spendStoppedYesterday, MIN_STOP_SPEND_PER_DAY } from "../opportunity-rules";
 import { isEcommerce, reportingFor } from "../client-reporting";
-import { sql } from "drizzle-orm";
-import { db, type Client } from "../db";
+import { and, eq, gt, sql } from "drizzle-orm";
+import { db, metricsDaily, type Client } from "../db";
 import { daysAgo, lagRange, lastNDays } from "../dates";
 import { gscQuery } from "../integrations/google";
 import { organicDrop, shiftDays, weeksEnding, ORGANIC_DROP, type WeekTotals } from "../organic-drop-rules";
@@ -15,8 +15,10 @@ import { totalsFor, derived, type Totals } from "../metrics";
 import { money, pct, safeDiv } from "../format";
 import { siteHealthAlerts } from "../seo-health";
 import { sourceEntries } from "../source-state";
-import { sourceAlert } from "../source-state-rules";
-import { adsQuiet, emptyChecked, untestable, type AlertRow, type Checked } from "../alert-recheck-rules";
+import { niceDate, sourceAlert } from "../source-state-rules";
+import { offers } from "../client-services";
+import { metaAwarenessDaily } from "../integrations/meta";
+import { adsQuiet, emptyChecked, stoppedNow, untestable, withoutAwareness, type AlertRow, type Checked } from "../alert-recheck-rules";
 import { latestAlerts, saveCheck } from "../alert-store";
 
 type NewAlert = { type: string; severity: "info" | "warning" | "critical"; message: string; evidence?: { items?: string[]; usual?: number } };
@@ -50,27 +52,41 @@ export async function checkAlerts(c: Client, rows: Map<string, AlertRow> = new M
   const m = (v: number) => money(v, c.currency);
 
   let totalSpend = 0;
+  // An ad account can stay linked for a client who doesn't buy ads from the agency: nobody runs it, so nothing there is an alert.
+  const metaOn = !!c.metaAdAccountId && offers(c, "meta_ads"), gadsOn = !!c.googleAdsCustomerId && offers(c, "google_ads");
+  const stopped = async (type: "meta_stopped" | "gads_stopped", source: "meta" | "google_ads", label: string, average: number, spentYesterday: number) => {
+    if (!isOpen(type) || !read.has(source) || spentYesterday > 0 || out.some((f) => f.type === type)) return;
+    const [last] = await db.select({ day: sql<string | null>`max(${metricsDaily.date})::text` }).from(metricsDaily).where(and(eq(metricsDaily.clientId, c.id), eq(metricsDaily.source, source), gt(metricsDaily.spend, 0)));
+    const now = stoppedNow(rows.get(type)!, { label, lastSpend: last?.day ?? null, average, minimum: MIN_STOP_SPEND_PER_DAY, today: daysAgo(0), date: niceDate });
+    if ("gone" in now) res.gone.set(type, now.gone); else { res.still.add(type); res.items.set(type, { items: [], ours: [], ...now }); }
+  };
 
-  if (c.metaAdAccountId) {
+  if (metaOn) {
     const dayBefore = { start: daysAgo(2), end: daysAgo(2) };
-    const [yt, bt, y2t] = await Promise.all([totalsFor(c.id, "meta", y), totalsFor(c.id, "meta", base), totalsFor(c.id, "meta", dayBefore)]);
+    const [yAll, bAll, y2All] = await Promise.all([totalsFor(c.id, "meta", y), totalsFor(c.id, "meta", base), totalsFor(c.id, "meta", dayBefore)]);
+    // Views-only campaigns bring no clicks or leads by design; counted in, they look like tired ads and dear leads.
+    const views = read.has("meta") && yAll.impressions + bAll.impressions > 0 ? await metaAwarenessDaily(c.metaAdAccountId!, base.start, y.end).catch(() => []) : [];
+    const yt = withoutAwareness(yAll, views, y), bt = withoutAwareness(bAll, views, base), y2t = withoutAwareness(y2All, views, dayBefore);
     if (ecommerce) { yt.leads = yt.purchases; bt.leads = bt.purchases; y2t.leads = y2t.purchases; }
     const y2d = derived(y2t);
     const avg = perDay(bt, 7);
-    totalSpend += yt.spend;
+    totalSpend += yAll.spend;
+    const spendAvg = bAll.spend / 7;
     const yd = derived(yt);
     const bd = derived(bt);
 
-    if (avg.spend >= MIN_STOP_SPEND_PER_DAY && spendStoppedYesterday(avg.spend, yt.spend, y2t.spend)) {
-      out.push({ type: "meta_stopped", severity: "critical", message: `Meta Ads stopped spending yesterday (7-day avg ${m(avg.spend)}/day). Check billing, approvals or paused campaigns.` });
+    if (spendAvg >= MIN_STOP_SPEND_PER_DAY && spendStoppedYesterday(spendAvg, yAll.spend, y2All.spend)) {
+      out.push({ type: "meta_stopped", severity: "critical", message: `Meta Ads stopped spending yesterday (7-day avg ${m(spendAvg)}/day). Check billing, approvals or paused campaigns.` });
     }
     const metaRead = read.has("meta"), cost = ecommerce ? "Purchase cost" : "Cost per lead";
-    gone("meta_stopped", metaRead && yt.spend > 0, "Meta Ads is spending again.");
+    gone("meta_stopped", metaRead && yAll.spend > 0, "Meta Ads is spending again.");
+    await stopped("meta_stopped", "meta", "Meta Ads", spendAvg, yAll.spend);
+    if (views.length && !(yt.impressions + bt.impressions > 0)) gone("meta_low_ctr", metaRead, "Only awareness campaigns are running, and those are not judged on clicks.");
     gone("meta_zero_leads", metaRead && yt.leads > 0, `Meta brought ${resultLabel} again.`);
     gone("meta_cpl_high", metaRead && (!th.cplMax || (yt.leads > 0 && yd.cpl <= th.cplMax)), th.cplMax ? `${cost} is back under your limit.` : "The cost limit was removed.");
     gone("meta_cpl_spike", metaRead && yt.leads > 0 && bd.cpl > 0 && yd.cpl <= usual("meta_cpl_spike", bd.cpl) * ALERT_RULES.costRatio, `${cost} is back to normal.`);
     gone("meta_low_ctr", metaRead && yt.impressions >= ALERT_RULES.minMetaImpressions && yd.ctr >= (th.ctrMin ?? ALERT_RULES.metaCtrMin) * 0.9, "Link CTR is back on target.");
-    for (const t of adsQuiet(rows.keys(), "meta_", { read: metaRead, spend: yt.spend + bt.spend, impressions: yt.impressions + bt.impressions })) gone(t, true, QUIET);
+    for (const t of adsQuiet(rows.keys(), "meta_", { read: metaRead, spend: yAll.spend + bAll.spend, impressions: yAll.impressions + bAll.impressions })) gone(t, true, QUIET);
     const zeroLeadLimit = th.zeroLeadSpend ?? ALERT_RULES.zeroResultSpend;
     if (yt.spend >= zeroLeadLimit && yt.leads === 0 && bt.leads > 0) {
       out.push({ type: "meta_zero_leads", severity: "critical", message: `Meta spent ${m(yt.spend)} yesterday with zero ${resultLabel} (usually ${(avg.leads).toFixed(1)}/day).` });
@@ -88,7 +104,7 @@ export async function checkAlerts(c: Client, rows: Map<string, AlertRow> = new M
     }
   }
 
-  if (c.googleAdsCustomerId) {
+  if (gadsOn) {
     const [yt, bt, y2t] = await Promise.all([totalsFor(c.id, "google_ads", y), totalsFor(c.id, "google_ads", base), totalsFor(c.id, "google_ads", { start: daysAgo(2), end: daysAgo(2) })]);
     if (ecommerce) { yt.leads = yt.purchases; bt.leads = bt.purchases; }
     const avg = perDay(bt, 7);
@@ -100,6 +116,7 @@ export async function checkAlerts(c: Client, rows: Map<string, AlertRow> = new M
     const avgCpc = safeDiv(bt.spend, bt.clicks);
     const adsRead = read.has("google_ads");
     gone("gads_stopped", adsRead && yt.spend > 0, "Google Ads is spending again.");
+    await stopped("gads_stopped", "google_ads", "Google Ads", avg.spend, yt.spend);
     gone("gads_cpc_spike", adsRead && yt.clicks >= ALERT_RULES.minGoogleClicks && cpc <= usual("gads_cpc_spike", avgCpc) * ALERT_RULES.costRatio, "Cost per click is back to normal.");
     gone("gads_cost_spike", adsRead && yt.spend > 0 && yt.spend <= usual("gads_cost_spike", avg.spend) * ALERT_RULES.googleSpendRatio, "Daily spend is back to normal.");
     gone("gads_zero_conv", adsRead && yt.leads > 0, `Google Ads brought ${ecommerce ? "purchases" : "conversions"} again.`);
@@ -115,19 +132,19 @@ export async function checkAlerts(c: Client, rows: Map<string, AlertRow> = new M
     }
   }
 
-  const spendRead = !!(c.metaAdAccountId || c.googleAdsCustomerId) && (!c.metaAdAccountId || read.has("meta")) && (!c.googleAdsCustomerId || read.has("google_ads"));
+  const spendRead = (metaOn || gadsOn) && (!metaOn || read.has("meta")) && (!gadsOn || read.has("google_ads"));
   gone("budget_overspend", !th.dailySpendMax || (spendRead && totalSpend <= th.dailySpendMax), th.dailySpendMax ? "Spend is back under the daily cap." : "The daily cap was removed.");
   if (!th.monthlyBudget) for (const t of ["budget_pacing_over", "budget_pacing_under"]) gone(t, true, "The monthly budget was removed.");
   if (th.dailySpendMax && totalSpend > th.dailySpendMax) {
     out.push({ type: "budget_overspend", severity: "warning", message: `Total ad spend yesterday was ${m(totalSpend)} — above the ${m(th.dailySpendMax)} daily cap.` });
   }
 
-  if (th.monthlyBudget && (c.metaAdAccountId || c.googleAdsCustomerId)) {
+  if (th.monthlyBudget && (metaOn || gadsOn)) {
     const yesterday = daysAgo(1);
     const elapsed = Number(yesterday.slice(8, 10));
     const monthDays = new Date(Number(yesterday.slice(0, 4)), Number(yesterday.slice(5, 7)), 0).getDate();
     if (elapsed >= 5) {
-      const sources = [c.metaAdAccountId && "meta", c.googleAdsCustomerId && "google_ads"].filter(Boolean) as ("meta" | "google_ads")[];
+      const sources = [metaOn && "meta", gadsOn && "google_ads"].filter(Boolean) as ("meta" | "google_ads")[];
       const mtd = (await totalsFor(c.id, sources, { start: `${yesterday.slice(0, 8)}01`, end: yesterday })).spend;
       const projected = (mtd / elapsed) * monthDays;
       gone("budget_pacing_over", spendRead && projected <= th.monthlyBudget * 1.1, "Spend is back within the monthly budget.");
@@ -152,7 +169,7 @@ export async function checkAlerts(c: Client, rows: Map<string, AlertRow> = new M
   }
   // A connected source that has gone quiet: the other numbers can't be trusted past that day.
   const sources = await sourceEntries([c.id]).catch(() => null);
-  if (sources) { const quiet = sourceAlert(sources); if (quiet) out.push(quiet); else gone("source_no_data", true, "Every connected source is sending data again."); }
+  if (sources) { const quiet = sourceAlert(sources.filter((s) => (s.source !== "meta" || metaOn) && (s.source !== "google_ads" || gadsOn))); if (quiet) out.push(quiet); else gone("source_no_data", true, "Every source this client's services need is sending data."); }
   out.push(...await siteHealthAlerts(c, { rows, read, res }).catch(() => []));
   const gbp = await getLink(c.id, "gbp").then((l) => Boolean(l?.config.location), () => null);
   if (gbp) {
@@ -166,8 +183,11 @@ export async function checkAlerts(c: Client, rows: Map<string, AlertRow> = new M
     if (flow?.status !== "stalled") gone("gbp_reviews_stalled", !!flow && flow.status !== "none" && read.has("google_business"), "New Google reviews are coming in again.");
   }
   // An alert whose source was disconnected would stay open for ever.
-  const ads = !!(c.metaAdAccountId || c.googleAdsCustomerId), connected = { meta: !!c.metaAdAccountId, google_ads: !!c.googleAdsCustomerId, ads, gsc: !!c.gscSiteUrl, website: !!c.website, ga4: !!c.ga4PropertyId, gbp: gbp ?? true };
-  for (const t of rows.keys()) { const why = untestable(t, connected); if (why) res.gone.set(t, why); }
+  const ads = metaOn || gadsOn, connected = { meta: metaOn, google_ads: gadsOn, ads, gsc: !!c.gscSiteUrl, website: !!c.website, ga4: !!c.ga4PropertyId, gbp: gbp ?? true };
+  for (const t of rows.keys()) {
+    const why = untestable(t, connected), notBought = /^meta_/.test(t) ? !!c.metaAdAccountId && !metaOn : /^gads_/.test(t) ? !!c.googleAdsCustomerId && !gadsOn : /^budget_/.test(t) && !!(c.metaAdAccountId || c.googleAdsCustomerId) && !ads;
+    if (why) res.gone.set(t, notBought ? "These ads are not one of this client's services, so the Hub doesn't watch them. It was not confirmed as fixed." : why);
+  }
   // A problem seen today is never also gone.
   for (const f of res.found) res.gone.delete(f.type);
   return res;

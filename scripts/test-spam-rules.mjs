@@ -83,3 +83,10 @@ test("the newest Search Console days are read, and every screen uses the shared 
   assert.match(read("lib/seo-health.ts"), /healthCheck\(c\)/);
   assert.doesNotMatch(read("lib/seo-health.ts") + read("lib/seo-sop.ts"), /casino/i);
 });
+
+test("a removed page can be known as spam by its address alone, but not by the client's own words", async () => {
+  const { spamAddress } = await import("../lib/spam-rules.ts");
+  for (const p of ["pin-up-casino-kzt-payments", "bonus-1xbet-2025-benin-guide", "betify-casino-en-ligne"]) assert.ok(spamAddress(`https://a.example/${p}/`, "bottled water"), p);
+  for (const p of ["what-is-a-bottle-preform", "how-to-start-a-bottled-water-distribution-business-in-india", "slot-machine-parts"]) assert.ok(!spamAddress(`https://a.example/${p}/`, "bottled water"), p);
+  assert.ok(!spamAddress("https://a.example/casino-tables/", "casino tables and chairs"));
+});
