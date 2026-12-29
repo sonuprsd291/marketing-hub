@@ -38,6 +38,20 @@ test("a stopped account is not called fixed because its average has dropped", as
   await runAlerts(c, new Set(["meta"])); assert.ok(!(await one("meta_stopped")).resolved);
   await spend(daysAgo(1), 10, 0); await runAlerts(c, new Set(["meta"])); assert.ok((await one("meta_stopped")).resolved);
 });
+test("a shop whose ads sell less than they cost is warned once, and it closes when sales pass spend", async () => {
+  await db.delete(metricsDaily).where(eq(metricsDaily.clientId, c.id)); await db.delete(alerts).where(eq(alerts.clientId, c.id));
+  const day = (i, purchaseRevenue) => db.insert(metricsDaily).values({ clientId: c.id, source: "meta", date: daysAgo(i), spend: 1500, impressions: 900, clicks: 60, purchases: 4, purchaseRevenue }).onConflictDoUpdate({ target: [metricsDaily.clientId, metricsDaily.source, metricsDaily.date], set: { purchaseRevenue } });
+  for (let i = 1; i <= 28; i++) await day(i, 1390);
+  const shop = { ...c, businessType: "ecommerce" }, { performance } = await import("../lib/mcp-tools.ts");
+  assert.ok(!(await runAlerts({ ...c, businessType: "lead_gen" }, new Set(["meta"]))).some((x) => x.type === "meta_losing_money"), "lead clients are not judged on sales");
+  assert.ok((await runAlerts(shop, new Set(["meta"]))).some((x) => x.type === "meta_losing_money")); assert.equal((await one("meta_losing_money")).severity, "critical");
+  const p = await performance(shop, { days: 28 }); assert.equal(p.paidTotal.roas, 0.93); assert.ok(p.paidTotal.warning); assert.ok(!("costPerLead" in p.paidTotal)); assert.equal(p.sources.meta.costPerPurchase, 375);
+  assert.ok("costPerLead" in (await performance({ ...c, businessType: "lead_gen" }, { days: 28 })).paidTotal);
+  assert.equal((await runAlerts({ ...shop, services: ["seo"] }, new Set())).length, 0);
+  for (let i = 1; i <= 28; i++) await day(i, 3000);
+  await runAlerts(shop, new Set()); assert.ok(!(await one("meta_losing_money")).resolved, "Meta could not be read");
+  await runAlerts(shop, new Set(["meta"])); assert.ok((await one("meta_losing_money")).resolved);
+});
 test("new admin: kept while the account exists, closed once it is deleted, back if it returns", async () => {
   await security(daysAgo(6), snap([1]), snap([1, 5]));
   await security(daysAgo(5), snap([1, 5]), snap([1, 5])); let a = await one("wp_new_admin"); assert.ok(!a.resolved); assert.equal(a.checkState, "still");

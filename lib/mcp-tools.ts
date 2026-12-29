@@ -7,6 +7,7 @@ import { and, desc, eq, gte, inArray, lte, ne, sql, asc } from "drizzle-orm";
 import { checkLine } from "./alert-recheck-rules";
 import { db, indexStatus, sitemapFiles, clients, siteConnections, metricsDaily, keywordStats, pageStats, campaignStats, alerts, seoChanges, adChanges, socialPosts, contentIdeas, rankKeywords, socialMedia, gbpChanges, gbpItems, type Client } from "./db";
 import { servicesOf } from "./client-services";
+import { isEcommerce } from "./client-reporting";
 import { countryCode, deviceCode } from "./gsc-store-math";
 import { volumesFor, livePositions } from "./keyword-data";
 import { NOT_SHOWING, TOO_LITTLE, enoughData, noChance } from "./seo-number-rules";
@@ -100,10 +101,10 @@ async function totals(clientId: string, start: string, end: string) {
 const pct = (a: number, b: number) => (b ? Math.round(((a - b) / b) * 1000) / 10 : null);
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-function shape(src: string, t: Record<string, number>): Record<string, number | null> {
+function shape(src: string, t: Record<string, number>, shop = false): Record<string, number | null> {
   if (src === "gsc") return { clicks: t.clicks, impressions: t.impressions, ctrPct: t.impressions ? r2((t.clicks / t.impressions) * 100) : null, avgPosition: t.impressions ? r2(t.positionSum / t.impressions) : null };
   if (src === "ga4") return { sessions: t.sessions, users: t.users, conversions: t.conversions, revenue: r2(t.revenue) };
-  return { spend: r2(t.spend), impressions: t.impressions, clicks: t.clicks, ctrPct: t.impressions ? r2((t.clicks / t.impressions) * 100) : null, cpc: t.clicks ? r2(t.spend / t.clicks) : null, leads: t.leads, costPerLead: t.leads ? r2(t.spend / t.leads) : null, purchases: t.purchases, purchaseRevenue: r2(t.purchaseRevenue), roas: t.spend ? r2(t.purchaseRevenue / t.spend) : null };
+  return { spend: r2(t.spend), impressions: t.impressions, clicks: t.clicks, ctrPct: t.impressions ? r2((t.clicks / t.impressions) * 100) : null, cpc: t.clicks ? r2(t.spend / t.clicks) : null, leads: t.leads, costPerLead: !shop && t.leads ? r2(t.spend / t.leads) : null, purchases: t.purchases, ...(shop ? { costPerPurchase: t.spend && t.purchases ? r2(t.spend / t.purchases) : null } : {}), purchaseRevenue: r2(t.purchaseRevenue), roas: t.spend ? r2(t.purchaseRevenue / t.spend) : null };
 }
 
 /** KPIs per data source for the range, with the previous period of equal length for comparison. */
@@ -115,18 +116,19 @@ async function planNote(c: Client, need: "paid" | "social") {
 }
 
 export async function performance(c: Client, a: { days?: number; start?: string; end?: string }) {
-  const r = range(a);
+  const r = range(a), shop = isEcommerce(c);
   const [now, prev] = await Promise.all([totals(c.id, r.start, r.end), totals(c.id, r.prevStart, r.prevEnd)]);
   const sources = Object.fromEntries(Object.keys(now).map((s) => {
-    const cur = shape(s, now[s] as unknown as Record<string, number>), before = prev[s] ? shape(s, prev[s] as unknown as Record<string, number>) : null;
+    const cur = shape(s, now[s] as unknown as Record<string, number>, shop), before = prev[s] ? shape(s, prev[s] as unknown as Record<string, number>, shop) : null;
     const change = before ? Object.fromEntries(Object.entries(cur).map(([k, v]) => { const b = before[k]; return [k, typeof v === "number" && typeof b === "number" ? pct(v, b) : null]; })) : null;
     return [s, { ...cur, changePct: change, daysWithData: now[s].daysWithData }];
   }));
   const paid = ["meta", "google_ads"].map((s) => now[s]).filter(Boolean);
-  const spend = paid.reduce((n, x) => n + x.spend, 0), leads = paid.reduce((n, x) => n + x.leads, 0);
+  const spend = paid.reduce((n, x) => n + x.spend, 0), leads = paid.reduce((n, x) => n + x.leads, 0), bought = paid.reduce((n, x) => n + x.purchases, 0), sold = paid.reduce((n, x) => n + x.purchaseRevenue, 0);
   const { servicesOf, servicesLabel, offersAds } = await import("./client-services");
   const plan = { services: servicesLabel(servicesOf(c)), ...(offersAds(c) ? {} : { paidAds: "Not part of this client's plan, so paidTotal stays at zero." }) };
-  return { client: c.name, currency: c.currency || "INR", plan, period: { start: r.start, end: r.end, comparedWith: { start: r.prevStart, end: r.prevEnd } }, paidTotal: { spend: r2(spend), leads, costPerLead: leads ? r2(spend / leads) : null }, sources, note: "gsc = Google Search Console, ga4 = Google Analytics, meta / google_ads = ad platforms. Latest 2–3 days of Search Console data may be incomplete." };
+  return { client: c.name, currency: c.currency || "INR", plan, period: { start: r.start, end: r.end, comparedWith: { start: r.prevStart, end: r.prevEnd } }, // A shop is judged on sales: its spend divided by a stray lead is a meaningless figure.
+    paidTotal: shop ? { spend: r2(spend), purchases: bought, costPerPurchase: bought ? r2(spend / bought) : null, purchaseRevenue: r2(sold), roas: spend ? r2(sold / spend) : null, ...(spend > 0 && bought > 0 && sold > 0 && sold < spend ? { warning: "The ads cost more than they sold in this period, by the ad platforms' own count." } : {}) } : { spend: r2(spend), leads, costPerLead: leads ? r2(spend / leads) : null }, sources, note: "gsc = Google Search Console, ga4 = Google Analytics, meta / google_ads = ad platforms. Latest 2–3 days of Search Console data may be incomplete." };
 }
 
 /** Search Console queries and pages (last 28 days, with the previous 28) plus easy wins. */
@@ -285,7 +287,7 @@ export async function campaigns(c: Client, platform?: string) {
   const off = await planNote(c, "paid");
   if (off) return { client: c.name, inPlan: false, note: off, campaigns: [] };
   const rows = await db.select().from(campaignStats).where(and(eq(campaignStats.clientId, c.id), platform ? eq(campaignStats.platform, platform) : undefined)).orderBy(desc(campaignStats.spend)).limit(60);
-  return { client: c.name, currency: c.currency || "INR", note: "Campaign totals from the latest sync window.", campaigns: rows.map((x) => ({ platform: x.platform, name: x.name, status: x.status, spend: r2(x.spend), impressions: x.impressions, clicks: x.clicks, leads: x.leads, costPerLead: x.leads ? r2(x.spend / x.leads) : null, purchases: x.purchases, purchaseRevenue: r2(x.purchaseRevenue), roas: x.spend ? r2(x.purchaseRevenue / x.spend) : null, syncedAt: x.syncedAt })) };
+  return { client: c.name, currency: c.currency || "INR", note: "Campaign totals from the latest sync window.", campaigns: rows.map((x) => ({ platform: x.platform, name: x.name, status: x.status, spend: r2(x.spend), impressions: x.impressions, clicks: x.clicks, leads: x.leads, costPerLead: !isEcommerce(c) && x.leads ? r2(x.spend / x.leads) : null, purchases: x.purchases, purchaseRevenue: r2(x.purchaseRevenue), roas: x.spend ? r2(x.purchaseRevenue / x.spend) : null, syncedAt: x.syncedAt })) };
 }
 
 /** Meta campaigns, ad sets, ads or creatives for a date range, read live: full funnel with good/weak marks. */
