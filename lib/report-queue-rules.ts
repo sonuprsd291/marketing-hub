@@ -21,10 +21,22 @@ export function placeReports(rows: ReportRow[]): Map<string, ReportPlace> {
 export const placeLabel = (place: ReportPlace, status: string) => place === "sent" ? "Sent" : place === "not_sent" ? "Not sent" : status === "failed" ? "Didn't send" : "Ready to review";
 export const placeTone = (place: ReportPlace, status: string) => place === "sent" ? "green" as const : place === "not_sent" ? "gray" as const : status === "failed" ? "red" as const : "amber" as const;
 
-export type ReportTab = "queue" | "sent" | "not_sent" | "all";
-export const REPORT_TABS: [ReportTab, string][] = [["queue", "Review and send"], ["sent", "Sent"], ["not_sent", "Not sent"], ["all", "All"]];
-/** Old links used the saved status; both of those now live in the queue. */
-export const reportTab = (status: string | undefined): ReportTab => status === "sent" || status === "not_sent" || status === "all" ? status : "queue";
+export type ReportTab = ReportPlace;
+export const REPORT_TABS: [ReportTab, string][] = [["queue", "To review"], ["sent", "Sent"], ["not_sent", "Older, not sent"]];
+/** Old links used the saved status, or "all"; those open the queue. */
+export const reportTab = (status: string | undefined): ReportTab => status === "sent" || status === "not_sent" ? status : "queue";
+
+/** The list in short sections: what waits is split into monthly and weekly, everything else by the month it covers, newest first. */
+export function reportSections<T extends { type: string; periodEnd: string }>(rows: T[], tab: ReportTab): { key: string; label: string; rows: T[] }[] {
+  const out = new Map<string, { key: string; label: string; rows: T[] }>();
+  if (tab === "queue") for (const [key, label] of [["monthly", "Monthly reports"], ["weekly", "Weekly reports"]]) out.set(key, { key, label, rows: [] });
+  for (const r of rows) {
+    const key = tab === "queue" ? (r.type === "monthly" ? "monthly" : "weekly") : r.periodEnd.slice(0, 7);
+    const s = out.get(key) ?? { key, label: new Date(`${key}-01T00:00:00Z`).toLocaleString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }), rows: [] };
+    s.rows.push(r); out.set(key, s);
+  }
+  return [...out.values()].filter((s) => s.rows.length);
+}
 
 /** Why a report may not be emailed now, or null. A report is only ever sent because a named person pressed send. */
 export function sendBlock(r: { status: string; sentBy?: string | null }, o: { by: string; resend: boolean }): string | null {

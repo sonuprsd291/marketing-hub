@@ -9,7 +9,8 @@ import Link from "@/components/client-link";
 import { activeClients, findClient, selectedClientId, type SP } from "@/lib/queries";
 import { prettyDate, prettyRange } from "@/lib/dates";
 import { requireUser } from "@/lib/auth";
-import { TodayPanel } from "@/components/today-panel";
+import { TodayPanel, todayShow, type TodayTab } from "@/components/today-panel";
+import { HomeResults } from "@/components/home-results";
 import { totalsByClient, addTotals, emptyTotals, derived, dailySeries, toChart } from "@/lib/metrics";
 import { money, num } from "@/lib/format";
 import { Card, Stat, Table, Empty, Delta, Flash } from "@/components/ui";
@@ -23,9 +24,11 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
   const [all, baseline, google, user] = await Promise.all([activeClients(), getSetting("trial_search_baseline"), getIntegration("google"), requireUser()]);
   const selected = await selectedClientId(sp);
   const chosen = await findClient(selected);
-  const tab = one(sp.tab) === "alerts" ? "alerts" : "now";
-  const panel = <TodayPanel client={chosen ?? null} ids={chosen ? [chosen.id] : null} userId={user.userId} tab={tab} />;
+  const tab: TodayTab = one(sp.tab) === "alerts" ? "alerts" : one(sp.tab) === "numbers" ? "numbers" : "now", show0 = todayShow(one(sp.show));
+  const panel = <TodayPanel client={chosen ?? null} ids={chosen ? [chosen.id] : null} userId={user.userId} tab={tab} show={show0} />;
   if (tab === "alerts") return <>{panel}<Flash sp={sp} /><AlertsHistory sp={sp} client={chosen ?? null} /></>;
+  // Home shows a handful of numbers; the charts, dates and the table by client are on the Results tab.
+  if (tab === "now" && (chosen || all.length)) return <>{panel}<Flash sp={sp} />{!show0 && <HomeResults clients={chosen ? [chosen] : all} one={chosen ?? null} />}</>;
   if (chosen && isEcommerce(chosen)) return <>{panel}<EcommerceDashboard client={chosen} sp={sp} /></>;
   const show = (section: ReportingConfig["sections"][number]) => !chosen || reportingFor(chosen).sections.includes(section);
   const scoped = chosen ? [chosen] : [];
@@ -54,7 +57,6 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
     <>
       {panel}
       <Flash sp={sp} />
-      <div className="home-section-head"><h2>{chosen ? `${chosen.name} performance` : "Agency performance"}</h2><p>{scoped.length ? scoped[0].name : "All active clients"} · {prettyRange(current)}</p></div>
       <DateToolbar/>
       <DataCoverage clientIds={ids} range={current}/>
       {chosen && <SetupNotice client={chosen} />}

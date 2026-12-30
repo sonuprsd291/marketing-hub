@@ -76,10 +76,9 @@ export function todayQueue(i: TodayInput): TodayItem[] {
   };
 
   for (const a of i.alerts ?? []) {
-    const latest = a.latest ? ` Latest: ${a.latest}` : "";
-    if (a.critical > 0) push("critical-alerts", a.clientId, a.critical, `${plural(a.critical, "critical alert")}`, `Spend stopped, zero leads or a big drop found in the daily check.${latest}`, withClient("/dashboard", a.clientId, "tab=alerts"), "See alerts");
+    if (a.critical > 0) push("critical-alerts", a.clientId, a.critical, `${plural(a.critical, "critical alert")}`, a.latest || "Spend stopped, zero leads or a big drop found in the daily check.", withClient("/dashboard", a.clientId, "tab=alerts"), "See alerts");
     const rest = a.n - a.critical;
-    if (rest > 0) push("alerts", a.clientId, rest, `${plural(rest, "open alert")}`, `Cost spikes, low CTR or traffic drops.${a.critical ? "" : latest}`, withClient("/dashboard", a.clientId, "tab=alerts"), "See alerts");
+    if (rest > 0) push("alerts", a.clientId, rest, `${plural(rest, "open alert")}`, (!a.critical && a.latest) || "Cost spikes, low CTR or traffic drops.", withClient("/dashboard", a.clientId, "tab=alerts"), "See alerts");
   }
   for (const b of i.syncs ?? []) {
     if (!b.sources.length) continue;
@@ -114,12 +113,39 @@ export function rankToday(items: TodayItem[]): TodayItem[] {
 /** One sentence for the top of the page. */
 export function todaySummary(items: TodayItem[]) {
   if (!items.length) return "All clear. Nothing needs you right now.";
-  const urgent = items.filter((x) => x.tone === "urgent").length;
-  const blocking = items.filter((x) => x.tone === "approve" || x.tone === "work").length;
-  const clients = new Set(items.filter((x) => x.tone !== "review" && x.clientId).map((x) => x.clientId)).size;
-  const parts = [urgent && `${urgent} urgent`, blocking && `${blocking} waiting on you`, items.length - urgent - blocking && `${items.length - urgent - blocking} to review when you can`].filter(Boolean);
-  const text = `${parts.join(", ")}.`;
-  return clients > 1 ? `Across ${clients} clients: ${text}` : text.replace(/^./, (c) => c.toUpperCase());
+  const [fix, approve, late] = (["urgent", "approve", "work"] as const).map((t) => items.reduce((n, x) => n + (x.tone === t ? x.n : 0), 0));
+  const parts = [fix && `${plural(fix, "thing")} to fix`, approve && `${approve} to approve`, late && `${plural(late, "late task")}`].filter(Boolean) as string[];
+  if (!parts.length) return "Nothing urgent. A few things to look at when you can.";
+  return `${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]}.`;
+}
+
+export type TodayTile = { key: "fix" | "approve" | "late" | "review"; label: string; n: number; text: string; href: string };
+/** The four counts on Home. Each opens the page where that work is done; the lines behind them stay off Home. */
+export function todayTiles(items: TodayItem[], clientId: string | null = null): TodayTile[] {
+  const of = (tone: TodayTone) => items.filter((x) => x.tone === tone);
+  const tile = (key: TodayTile["key"], tone: TodayTone, label: string, none: string, many: string, href: string): TodayTile => {
+    const rows = of(tone), n = rows.reduce((a, x) => a + x.n, 0), ids = new Set(rows.map((x) => x.clientId).filter(Boolean)).size;
+    return { key, label, n, text: !n ? none : !clientId && ids > 0 ? `${many} · ${plural(ids, "client")}` : many, href };
+  };
+  return [
+    tile("fix", "urgent", "To fix", "Nothing is broken", "Alerts and broken connections", withClient("/dashboard", clientId, "show=fix")),
+    tile("approve", "approve", "To approve", "Nothing is waiting", "Drafts waiting for a yes", withClient("/inbox", clientId)),
+    tile("late", "work", "Late tasks", "Everything is on time", "Past their due date", withClient("/tasks", clientId, "show=overdue&view=list")),
+    tile("review", "review", "When you can", "Nothing to look at", "Ideas and unassigned tasks", withClient("/dashboard", clientId, "show=review")),
+  ];
+}
+
+export type WatchInput = { id: string; name: string; result: string; results: [number, number]; clicks: [number, number] };
+export type WatchCard = { id: string; name: string; label: string; drop: number; now: number; before: number };
+/** The few clients whose results or Google clicks fell the most. Small numbers swing on their own, so they never count. Clicks need a bigger fall: Google's last days arrive late. */
+export function clientsToWatch(rows: WatchInput[], limit = 3): WatchCard[] {
+  const fall = ([now, before]: [number, number], min: number, least: number) => before >= min && (before - now) / before >= least ? Math.round((before - now) / before * 100) : 0;
+  return rows.flatMap((r) => {
+    const a = { label: r.result, drop: fall(r.results, 20, .15), now: r.results[0], before: r.results[1] };
+    const b = { label: "Google clicks", drop: fall(r.clicks, 100, .25), now: r.clicks[0], before: r.clicks[1] };
+    const w = a.drop ? a : b;
+    return w.drop ? [{ id: r.id, name: r.name, ...w }] : [];
+  }).sort((x, y) => y.drop - x.drop || x.name.localeCompare(y.name)).slice(0, limit);
 }
 
 /** "Good morning" etc. for an IST hour. */

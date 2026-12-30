@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { placeLabel, placeReports, reportTab, sendBlock } from "../lib/report-queue-rules.ts";
+import { placeLabel, placeReports, reportSections, reportTab, sendBlock } from "../lib/report-queue-rules.ts";
 import { hasPermission } from "../lib/permissions.ts";
 
 const r = (id, periodEnd, status = "draft", o = {}) => ({ id, client: "Shop", type: "weekly", periodEnd, createdAt: new Date(`${periodEnd}T09:00:00Z`), status, ...o });
@@ -38,4 +38,11 @@ test("no job, connector tool or setting can send a report on its own", () => {
   for (const f of ["lib/jobs/reports.ts", "app/(app)/actions.ts", "components/client-onboarding.tsx", "lib/weekly-flow.ts"]) assert.doesNotMatch(read(f), /autoSendReports/, f);
   assert.match(read("app/(app)/actions.ts"), /requirePermission\("send_reports"\);[\s\S]{0,200}sendReport\(id, \{ by:/);
 });
-test("old report links open the queue", () => { assert.deepEqual([undefined, "draft", "failed", "sent", "not_sent"].map(reportTab), ["queue", "queue", "queue", "sent", "not_sent"]); });
+test("old report links open the queue", () => { assert.deepEqual([undefined, "draft", "failed", "all", "sent", "not_sent"].map(reportTab), ["queue", "queue", "queue", "queue", "sent", "not_sent"]); });
+test("the queue is split into monthly and weekly; other lists go by month", () => {
+  const rows = [r("w", "2026-12-27"), r("m", "2026-11-30", "draft", { type: "monthly" }), r("w0", "2026-11-22")];
+  const show = (tab) => reportSections(rows, tab).map((s) => [s.label, s.rows.map((x) => x.id)]);
+  assert.deepEqual(show("queue"), [["Monthly reports", ["m"]], ["Weekly reports", ["w", "w0"]]]);
+  assert.deepEqual(show("sent"), [["December 2026", ["w"]], ["November 2026", ["m", "w0"]]]);
+  assert.deepEqual(reportSections([], "queue"), []);
+});
