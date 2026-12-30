@@ -59,7 +59,7 @@ export default async function AddonsPage({ searchParams }: { searchParams: SP })
           <DownloadLink href={`/api/addons/${a.id}`} name={a.name} />
         </div>
         <details className="mt-4 border-t border-slate-100 pt-3">
-          <summary className="cursor-pointer text-xs font-medium text-slate-600">Upload a new version or delete</summary>
+          <summary>Upload a new version or delete</summary>
           <form action={replaceAddon} className="mt-3 grid items-end gap-4 md:grid-cols-[140px_minmax(0,1fr)_auto]">
             <input type="hidden" name="id" value={a.id} />
             <Field label="New version"><input name="version" required maxLength={20} className="input" placeholder="1.2.0" /></Field>

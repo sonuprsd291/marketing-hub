@@ -40,6 +40,21 @@ export function AppShell({ children, options, selected, name, email, counts, rol
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLElement>(null);
+  // Menus that open from a button close on a click elsewhere or Escape, like every other dropdown.
+  useEffect(() => {
+    const MENUS = ".row-menu[open],.map-more[open],.task-filter[open],.report-new[open],.studio-date[open],.custom-date-panel[open]";
+    const away = (event: PointerEvent) => {
+      const target = event.target as Element;
+      if (target.closest(".dbs-select-popover")) return;
+      document.querySelectorAll<HTMLDetailsElement>(MENUS).forEach((m) => { if (!m.contains(target)) m.open = false; });
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      document.querySelectorAll<HTMLDetailsElement>(MENUS).forEach((m) => { const inside = m.contains(document.activeElement); m.open = false; if (inside) m.querySelector("summary")?.focus(); });
+    };
+    document.addEventListener("pointerdown", away); document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", escape); };
+  }, []);
   useEffect(() => {
     if (!open) return;
     const previous = document.body.style.overflow;

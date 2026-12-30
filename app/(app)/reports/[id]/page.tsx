@@ -89,7 +89,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
           <p className="mb-3 text-xs text-amber-800">Only your team sees this. It is not in the email or the PDF.</p>
           {r.teamSummary ? <div className="text-sm text-gray-800" dangerouslySetInnerHTML={{ __html: summaryHtml(r.teamSummary) }} /> : <p className="text-sm text-gray-500">No team notes for this report.</p>}
         </Card>
-        <details className="hub-card p-5"><summary className="cursor-pointer text-sm font-semibold text-slate-800">Edit team notes</summary>
+        <details className="hub-card p-5"><summary>Edit team notes</summary>
           <form action={saveTeamSummary} className="mt-3 space-y-3">
             <input type="hidden" name="id" value={r.id} /><input type="hidden" name="returnTo" value={here} />
             <textarea name="teamSummary" aria-label="Team notes" rows={16} defaultValue={r.teamSummary ?? ""} className="input text-sm leading-relaxed" />

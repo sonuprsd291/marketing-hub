@@ -11,7 +11,7 @@ export function PageAnalysisPanel({ a }: { a: PageAnalysis }) {
   const f = a.facts;
   return (
     <details open className="rounded-lg border border-slate-200 bg-slate-50/60 p-4 text-sm">
-      <summary className="cursor-pointer font-semibold">
+      <summary>
         Page analysis · <Badge tone={a.score >= 75 ? "green" : a.score >= 50 ? "amber" : "red"}>{a.score}/100</Badge>{" "}
         <span className="text-xs font-normal text-slate-500">checked {prettyDate(a.at)} · {a.findings.length} finding{a.findings.length === 1 ? "" : "s"}</span>
       </summary>
@@ -38,7 +38,7 @@ export function PageAnalysisPanel({ a }: { a: PageAnalysis }) {
           </div>
           {a.ai.actions.length > 0 && <div><h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Recommended edits (added to the draft)</h4><ol className="mt-1 list-decimal space-y-1 pl-5">{a.ai.actions.map((x) => <li key={x}>{x}</li>)}</ol></div>}
         </div>}
-        {a.outline.length > 0 && <details className="text-xs text-slate-600"><summary className="cursor-pointer">Current page outline · {a.outline.length} headings</summary><ul className="mt-1 space-y-0.5">{a.outline.map((h, n) => <li key={n} style={{ paddingLeft: (h.level - 1) * 12 }}><span className="text-slate-400">H{h.level}</span> {h.text}</li>)}</ul></details>}
+        {a.outline.length > 0 && <details className="text-xs text-slate-600"><summary>Current page outline · {a.outline.length} headings</summary><ul className="mt-1 space-y-0.5">{a.outline.map((h, n) => <li key={n} style={{ paddingLeft: (h.level - 1) * 12 }}><span className="text-slate-400">H{h.level}</span> {h.text}</li>)}</ul></details>}
       </div>
     </details>
   );

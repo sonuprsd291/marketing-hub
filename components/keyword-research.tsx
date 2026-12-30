@@ -71,7 +71,7 @@ export async function KeywordResearchPage({ searchParams }: { searchParams: SP }
             <span><span className="font-medium text-slate-800">{u.label}</span> <span className="text-slate-500">· {u.text}</span></span>
           </li>)}</ul>
           <details className="rounded-lg border border-slate-200 px-3 py-2" open={Boolean(typedSeeds || typedUrl) || undefined}>
-            <summary className="cursor-pointer text-sm font-medium text-slate-700">Choose seeds yourself <span className="font-normal text-slate-400">(optional)</span></summary>
+            <summary>Choose seeds yourself <span className="font-normal text-slate-400">(optional)</span></summary>
             <p className="mt-2 text-xs text-slate-500">Leave empty and the Hub picks up to {MAX_SEEDS} seeds: the site&apos;s best commercial Search Console queries that fit the goal, plus what the business profile says it sells.</p>
             <div className="mt-3 grid gap-4 md:grid-cols-2">
               <label className="block"><span className="label">Seed keywords <span className="font-normal text-slate-400">(one per line)</span></span>
@@ -208,7 +208,7 @@ function Plan({ c, research, rows, ai }: { c: { id: string; name: string }; rese
       {s.quickWins.length > 0 && <Card title="Quick wins"><p className="mb-2 text-sm text-slate-600">Commercial keywords already at positions 4–20. A better page or title moves these fastest.</p><div className="flex flex-wrap gap-1.5">{s.quickWins.map(chip)}</div></Card>}
       {s.gaps.length > 0 && <Card title="Gaps"><ul className="list-disc space-y-1 pl-5 text-sm text-slate-700">{s.gaps.map((g, i) => <li key={i}>{g}</li>)}</ul></Card>}
     </div>
-    {s.skipped.length > 0 && <Card title={`Set aside · ${s.skipped.length}`}><details><summary className="cursor-pointer text-sm text-slate-600">Keywords the AI judged not a fit for {c.name}</summary>
+    {s.skipped.length > 0 && <Card title={`Set aside · ${s.skipped.length}`}><details><summary>Keywords the AI judged not a fit for {c.name}</summary>
       <ul className="mt-3 space-y-1 text-sm">{s.skipped.map((x) => <li key={x.keyword}><span className="font-medium text-slate-800">{x.keyword}</span> <span className="text-slate-500">— {x.why}</span></li>)}</ul></details></Card>}
   </div>;
 }

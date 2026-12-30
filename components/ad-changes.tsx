@@ -24,7 +24,7 @@ function Detail({ ch, cur }: { ch: AdChange; cur: string }) {
   if (ch.action === "pause_ad" || ch.action === "turn_on") return <p className="mt-1 text-xs text-slate-600">{t.level === "campaign" ? "Campaign" : t.level === "adset" ? "Ad set" : "Ad"} “{String(t.name ?? t.adId)}”{t.campaign ? ` in “${String(t.campaign)}”` : ""}</p>;
   if (ch.action === "shopping_title") {
     const items = (t.items as { offerId: string; before: string; after: string }[]) ?? [], line = (x: (typeof items)[number]) => <li key={x.offerId} className="mt-1"><s className="text-slate-400">{x.before}</s><br /><span className="text-slate-800">{x.after}</span></li>;
-    return <div className="mt-1 text-xs"><ul>{items.slice(0, 3).map(line)}</ul>{items.length > 3 && <details className="mt-1"><summary className="cursor-pointer text-slate-500">{items.length - 3} more</summary><ul>{items.slice(3).map(line)}</ul></details>}</div>;
+    return <div className="mt-1 text-xs"><ul>{items.slice(0, 3).map(line)}</ul>{items.length > 3 && <details className="mt-1"><summary>{items.length - 3} more</summary><ul>{items.slice(3).map(line)}</ul></details>}</div>;
   }
   return null;
 }
@@ -45,7 +45,7 @@ export async function AdChangesView({ clientId, back, embedded = false }: { clie
           <div className="flex flex-wrap items-center gap-2"><Badge tone={tone}>{label}</Badge><span className="text-xs text-slate-500">{PLATFORM[ch.platform]} · {ACTION_LABEL[ch.action]}{!clientId && c ? ` · ${c.name}` : ""}{ch.applied.auto ? " · by autopilot" : ""}</span></div>
           <p className="mt-1 text-sm font-semibold text-slate-900">{ch.title}</p>
           <Detail ch={ch} cur={c?.currency || "INR"} />
-          {ch.reason && <details className="mt-1 text-xs text-slate-500"><summary className="cursor-pointer">Why</summary><p className="mt-1 whitespace-pre-line">{ch.reason}</p></details>}
+          {ch.reason && <details className="mt-1 text-xs text-slate-500"><summary>Why</summary><p className="mt-1 whitespace-pre-line">{ch.reason}</p></details>}
           {ch.error && <p className="mt-1 text-xs text-red-700">{ch.error}</p>}
           <p className="mt-1 text-xs text-slate-400">{ch.appliedAt ? `Applied ${when(ch.appliedAt)}${ch.approvedBy ? ` · ${ch.approvedBy}` : ""}` : `Drafted ${when(ch.createdAt)}`}</p>
         </div>

@@ -11,7 +11,7 @@ export function IdeaImpact({ impact, data }: { impact?: Impact; data: Record<str
   const also = Array.isArray(data.alsoCovers) ? data.alsoCovers.map(String) : [];
   return <>
     {impact && <p className="mb-2 flex flex-wrap items-center gap-2 text-xs text-slate-600"><Badge tone={TONE[impact.level]}>{IMPACT_LABEL[impact.level]}</Badge>{impact.why}</p>}
-    {also.length > 0 && <details className="mb-2 text-xs text-slate-600"><summary className="cursor-pointer">Joined with {also.length} similar {also.length === 1 ? "idea" : "ideas"}</summary><ul className="mt-1 list-disc pl-4">{also.map((t) => <li key={t}>{t}</li>)}</ul></details>}
+    {also.length > 0 && <details className="mb-2 text-xs text-slate-600"><summary>Joined with {also.length} similar {also.length === 1 ? "idea" : "ideas"}</summary><ul className="mt-1 list-disc pl-4">{also.map((t) => <li key={t}>{t}</li>)}</ul></details>}
   </>;
 }
 

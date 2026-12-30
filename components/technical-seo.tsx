@@ -88,7 +88,7 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
         <p className="mt-2 text-xs text-gray-500">Google sitemap submission needs Google reconnected once after this update (Settings &gt; Connections), because it needs permission to write to Search Console. Website fixes: “Send to approvals” has the AI write the fix (title, description, H1, image alt text, canonical or a redirect) and saves it in Approvals. Nothing changes on the website until you approve it there; it then goes live {platform === "wordpress" ? "through the DBS WordPress plugin" : platform === "shopify" ? "through Shopify" : platform === "other" ? "through a GitHub pull request" : "through the connected website"}, or is listed as a manual task.</p>
       </Card>
       <details id="removed" className="mt-6 rounded-xl border border-gray-200 bg-white p-4" open={one(sp.removed) === "1"}>
-        <summary className="cursor-pointer text-sm font-medium">Pages removed on purpose{removals.length ? ` (${removals.length})` : ""}</summary>
+        <summary>Pages removed on purpose{removals.length ? ` (${removals.length})` : ""}</summary>
         <p className="mt-2 text-xs text-gray-600">Cleaning up old posts or pages? List them here, before or after you take them down. The Hub then raises no hack alert for them and never tells you to restore them.</p>
         <form action={planRemovals} className="mt-3 space-y-2">{hid}<textarea name="pages" rows={4} required className="input w-full" aria-label="Page addresses" placeholder={"One address per line\n/blog/old-post/"} /><SubmitButton className="btn btn-sm" pendingText="Saving…">Mark as removed on purpose</SubmitButton></form>
         {removals.length > 0 && <><ul className="mt-3 divide-y divide-gray-100 text-xs">{removals.slice(-50).reverse().map((p) => <li key={p.page} className="flex flex-wrap items-center justify-between gap-2 py-1.5"><span className="min-w-0 break-all">{plannedLabel(p.page)} <span className="text-gray-500">· {p.by}</span></span><form action={unplanRemoval}>{hid}<input type="hidden" name="page" value={p.page} /><SubmitButton className="btn btn-sm" pendingText="…">Take off the list</SubmitButton></form></li>)}</ul>
@@ -100,7 +100,7 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
           const [source, kind] = key.split(":"), top = rows[0];
           return (
             <details key={key} className="rounded-xl border border-gray-200 bg-white p-4" open={rows.some((r) => r.severity === "high") && groups.length < 6}>
-              <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm"><Badge tone={tone[top.severity as keyof typeof tone] ?? "gray"}>{top.severity}</Badge><Badge tone="blue">{SOURCE[source as keyof typeof SOURCE]}</Badge><span className="font-medium text-gray-900">{KIND_LABEL[kind] ?? top.title}</span><span className="text-gray-500">· {rows.length} page{rows.length === 1 ? "" : "s"}</span></summary>
+              <summary><Badge tone={tone[top.severity as keyof typeof tone] ?? "gray"}>{top.severity}</Badge><Badge tone="blue">{SOURCE[source as keyof typeof SOURCE]}</Badge><span className="font-medium text-gray-900">{KIND_LABEL[kind] ?? top.title}</span><span className="text-gray-500">· {rows.length} page{rows.length === 1 ? "" : "s"}</span></summary>
               {kindAdvice(kind, platform) && <p className="mt-2 text-xs text-gray-600">{kindAdvice(kind, platform)}</p>}
               {kind === "broken_images" && wordpress && <Link href={`/seo/missing-images?client=${client.id}`} className="btn btn-sm btn-primary mt-2 inline-flex">Replace missing images</Link>}
               {PROPOSABLE.includes(kind) && rows.some(fixable) && <div className="mt-2 flex flex-wrap items-center gap-2"><form action={sendGroupToApprovals} className="">{hid}<input type="hidden" name="source" value={source} /><input type="hidden" name="kind" value={kind} /><input type="hidden" name="back" value={`/seo/technical?client=${client.id}`} /><SubmitButton className="btn btn-sm" pendingText="Writing fixes… (up to a few minutes)">Send {Math.min(10, rows.filter(fixable).length)} to approvals</SubmitButton></form>{!NOT_AUTO.includes(kind) && <form action={queueFixBatch}>{hid}<input type="hidden" name="source" value={source} /><input type="hidden" name="kind" value={kind} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Starting…" blockedReason={wait ?? undefined}>Fix the next {Math.min(FIX_BATCH, rows.filter(fixable).length)} automatically</SubmitButton></form>}{rows.some((r) => queued.has(r.id)) && <span className="text-xs text-amber-700">{rows.filter((r) => queued.has(r.id)).length} queued · prepared every 15 min</span>}</div>}
@@ -117,7 +117,7 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
                           {kind === "thin_content" && i.status === "open" && i.url.startsWith("http") && <form action={draftIssueContent}><input type="hidden" name="id" value={i.id} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Writing page… (up to 3 min)">{fix.draft ? "Redraft page content" : "Draft full page content"}</SubmitButton></form>}
                           {!canPropose(i) && <form action={planIssue}><input type="hidden" name="id" value={i.id} /><SubmitButton className="btn btn-sm" pendingText="Thinking…">{fix.steps ? "Redo fix plan" : "How to fix"}</SubmitButton></form>}
                           <details className="row-menu">
-                            <summary className="btn btn-sm" aria-label="More actions">More ▾</summary>
+                            <summary className="btn btn-sm" aria-label="More actions">More</summary>
                             <div className="row-menu-panel">
                               {i.url.startsWith("https://") && bingKey && <form action={resubmitBing}><input type="hidden" name="id" value={i.id} /><SubmitButton className="" pendingText="Sending…">Resubmit to Bing</SubmitButton></form>}
                               <form action={markIssue}><input type="hidden" name="id" value={i.id} /><input type="hidden" name="status" value="fixed" /><SubmitButton className="" pendingText="…">Mark fixed</SubmitButton></form>
@@ -147,7 +147,7 @@ function PageDraftBox({ d, wordpress }: { d: PageDraft; wordpress: boolean }) {
   const html = articleToHtml(d.markdown);
   return (
     <details className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50/40 p-3 text-xs text-gray-700" open>
-      <summary className="cursor-pointer font-medium text-gray-900">Page draft · {d.words} words (now {d.before}){d.searches ? ` · uses ${d.searches} real Google searches` : ""}{d.toFill.length ? ` · ${d.toFill.length} facts to fill in` : ""}</summary>
+      <summary>Page draft · {d.words} words (now {d.before}){d.searches ? ` · uses ${d.searches} real Google searches` : ""}{d.toFill.length ? ` · ${d.toFill.length} facts to fill in` : ""}</summary>
       <div className="mt-3 space-y-3">
         <div className="space-y-1.5">
           <p><strong>SEO title:</strong> {d.title} <CopyText text={d.title} /></p>

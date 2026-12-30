@@ -1,3 +1,4 @@
+import { Select } from "@/components/select";
 import Link from "@/components/client-link";
 import { findClient, selectedClientId, one, type SP } from "@/lib/queries";
 import { PageHeader, Card, Badge, Empty, Flash, Field, Stat } from "./ui";
@@ -55,13 +56,13 @@ export async function CreatorsPage({ searchParams }: { searchParams: SP }) {
           {x.followers !== null && <span className="text-slate-500">{x.followers.toLocaleString("en-IN")} followers</span>}{x.fee !== null && <span className="text-slate-500">{x.fee ? money(x.fee, cur || "INR") : "Products only"}{x.fee > 0 && x.paid ? " · paid" : ""}</span>}{x.reelDate && <span className="text-slate-500">Reel {prettyDate(x.reelDate)}</span>}</div>
         {next && <p className={`mt-1 text-sm ${next.late ? "font-medium text-amber-800" : "text-slate-700"}`}>Next: {next.text}</p>}
         {(x.reason || x.deliverables) && <p className="mt-1 text-xs text-slate-500">{[x.deliverables, x.reason].filter(Boolean).join(" · ")}</p>}
-        <details className="mt-2"><summary className="cursor-pointer text-xs font-medium text-indigo-700">Update or write a message</summary>
+        <details className="mt-2"><summary>Update or write a message</summary>
           <form action={updateCreator} className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <input type="hidden" name="clientId" value={x.clientId} /><input type="hidden" name="username" value={x.username} /><input type="hidden" name="month" value={x.month} /><input type="hidden" name="back" value={back} />
-            <Field label="Stage"><select name="stage" defaultValue={x.stage} className="input">{COLLAB_STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}</select></Field>
+            <Field label="Stage"><Select name="stage" defaultValue={x.stage} className="input">{COLLAB_STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}</Select></Field>
             <Field label={`Fee (${cur || "INR"})`} hint="0 = products only"><input name="fee" type="number" min="0" step="any" defaultValue={x.fee ?? ""} className="input" /></Field>
             <Field label="Reel goes live"><input name="reel_date" type="date" defaultValue={x.reelDate ?? ""} className="input" /></Field>
-            <Field label="Ad permission"><select name="ad_permission" defaultValue={x.adPermission} className="input">{AD_PERMISSIONS.map((s) => <option key={s} value={s}>{AD_LABEL[s]}</option>)}</select></Field>
+            <Field label="Ad permission"><Select name="ad_permission" defaultValue={x.adPermission} className="input">{AD_PERMISSIONS.map((s) => <option key={s} value={s}>{AD_LABEL[s]}</option>)}</Select></Field>
             <Field label="What they make"><input name="deliverables" maxLength={300} defaultValue={x.deliverables ?? ""} className="input" /></Field>
             <Field label="Draft reel link"><input name="draft_url" type="url" defaultValue={x.draftUrl ?? ""} className="input" /></Field>
             <Field label="Live reel link"><input name="post_url" type="url" defaultValue={x.postUrl ?? ""} className="input" /></Field>

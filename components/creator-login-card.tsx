@@ -17,7 +17,7 @@ export function CreatorLoginCard({ login }: { login: Awaited<ReturnType<typeof c
         <form action={saveCreatorLoginToken} className="mt-3 space-y-2"><input type="hidden" name="returnTo" value={back} />
           <input name="token" type="password" placeholder="Paste the extended user token" aria-label="Creator login token" className="input" autoComplete="off" />
           <SubmitButton className="btn-primary" pendingText="Checking…">Check &amp; save</SubmitButton></form>
-        <details className="setup-details mt-3 rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary className="font-medium text-gray-800">How to get it</summary>
+        <details className="setup-details mt-3 rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary>How to get it</summary>
           <ol className="mt-2 list-decimal space-y-1 pl-4">
             <li>Open <a className="link" href="https://developers.facebook.com/tools/explorer" target="_blank" rel="noreferrer">Graph API Explorer</a>, choose your app, then Get User Access Token.</li>
             <li>Add: <code className="break-words">{CREATOR_LOGIN_PERMISSIONS.join(", ")}</code>.</li>

@@ -1,7 +1,7 @@
 import Link from "@/components/client-link";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
-import { ArrowLeft, ChevronDown, ExternalLink, NotebookPen, Pencil, Repeat } from "lucide-react";
+import { ArrowLeft, ExternalLink, NotebookPen, Pencil, Repeat } from "lucide-react";
 import { z } from "zod";
 import { db, tasks, clients } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
@@ -47,7 +47,7 @@ export default async function TaskPage({ params, searchParams }: { params: Promi
         {e.link && <a href={e.link} target="_blank" rel="noreferrer" className="mt-1 inline-flex max-w-full items-center gap-1 text-xs text-indigo-600 hover:underline"><ExternalLink size={11} className="shrink-0" /><span className="truncate">{e.link.replace(/^https?:\/\/(www\.)?/, "")}</span></a>}
       </div>
     </li>)}</ol> : <p className="text-sm text-slate-500">Nothing in the Work log for this task yet. Your team writes what they did in the <Link href="/worklog" className="link">Work log</Link> and picks this task.</p>}
-    {earlier.length > 0 && <details className="mt-4 border-t border-slate-100 pt-4 text-sm"><summary className="cursor-pointer text-xs text-slate-500">Earlier notes on this task ({earlier.length})</summary>
+    {earlier.length > 0 && <details className="mt-4 border-t border-slate-100 pt-4 text-sm"><summary>Earlier notes on this task ({earlier.length})</summary>
       <ol className="task-log mt-3">{earlier.map((l) => <li key={l.id} className="task-log-entry">
         <div className="task-log-day">{prettyDate(l.day)}</div>
         <div className="min-w-0 flex-1">
@@ -63,7 +63,7 @@ export default async function TaskPage({ params, searchParams }: { params: Promi
   const detailsCard = <Card title="Brief" padded={false}>
     <div className="space-y-2 p-5 text-sm text-slate-700 sm:p-6"><p className="whitespace-pre-wrap">{t.description || <span className="text-slate-400">No brief yet.</span>}</p><LinkList links={links} /></div>
     {canEdit && <details className="disclosure" open={one(sp.edit) === "1"}>
-      <summary><span className="disclosure-icon"><Pencil size={15} /></span><span className="disclosure-text"><strong>Edit task</strong><small>Title, client, service, owner, due date, repeats, priority, brief and links</small></span><ChevronDown size={16} className="disclosure-chevron" aria-hidden="true" /></summary>
+      <summary><span className="disclosure-icon"><Pencil size={15} /></span><span className="disclosure-text"><strong>Edit task</strong><small>Title, client, service, owner, due date, repeats, priority, brief and links</small></span></summary>
       <div className="disclosure-body"><TaskForm action={updateTask} back={`${here}?edit=1`} task={t} clients={clientList} members={people} me={user.userId} submit="Save changes" savedTypes={savedTypes} /></div>
     </details>}
   </Card>;
@@ -95,7 +95,7 @@ export default async function TaskPage({ params, searchParams }: { params: Promi
             {t.workDate && <div className="flex justify-between gap-3"><dt className="text-slate-500">Work date</dt><dd>{prettyDate(t.workDate)}</dd></div>}
             {t.completedAt && <div className="flex justify-between gap-3"><dt className="text-slate-500">Closed</dt><dd>{prettyDate(t.completedAt)}</dd></div>}
           </dl>
-          {history.length > 0 && <details className="mt-4 text-xs text-slate-500"><summary className="cursor-pointer">History ({history.length})</summary><ul className="mt-2 space-y-1">{history.map((l) => <li key={l.id}>{prettyDate(l.createdAt)} · {l.note}{l.userId && <> · {nameOf.get(l.userId) ?? "Former member"}</>}</li>)}</ul></details>}
+          {history.length > 0 && <details className="mt-4 text-xs text-slate-500"><summary>History ({history.length})</summary><ul className="mt-2 space-y-1">{history.map((l) => <li key={l.id}>{prettyDate(l.createdAt)} · {l.note}{l.userId && <> · {nameOf.get(l.userId) ?? "Former member"}</>}</li>)}</ul></details>}
           <Can permission="delete_content"><form action={deleteTask} className="mt-4 border-t border-slate-100 pt-4"><input type="hidden" name="id" value={t.id} /><input type="hidden" name="back" value={here} /><SubmitButton className="btn-danger btn-sm" permission="delete_content" confirm="Delete this task? This can't be undone. Its Work log entries stay.">Delete task</SubmitButton></form></Can>
         </Card>
       </div>

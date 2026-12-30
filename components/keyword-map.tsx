@@ -1,4 +1,5 @@
 "use client";
+import { Select } from "@/components/select";
 import { MAIN_KEYWORD, mainKeywordLabel } from "@/lib/page-keyword-rules";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -171,9 +172,9 @@ export function KeywordMap({ clientId, name, view: first, list, start }: { clien
         {ticked.size > 0 && !ro && <div className="map-bulk" role="toolbar" aria-label="Change the ticked pages"><b>{ticked.size} ticked</b>
           <button type="button" className="btn btn-sm" onClick={() => edit({ op: "approve", pages: pool, on: true })}>Approve</button>
           {ticked.size > 1 && <button type="button" className="btn btn-sm" onClick={() => setOpen({ kind: "merge", pages: pool })}>Merge…</button>}
-          <select aria-label="Set action" value="" onChange={(e) => e.target.value && setPages(pool, { action: e.target.value } as PageFields)}><option value="">Action…</option>{options(ACTION_LABEL, ["merge"])}</select>
-          <select aria-label="Set priority" value="" onChange={(e) => e.target.value && setPages(pool, { priority: e.target.value } as PageFields)}><option value="">Priority…</option>{options(PRIORITY_LABEL)}</select>
-          <select aria-label="Set status" value="" onChange={(e) => e.target.value && setPages(pool, { status: e.target.value } as PageFields)}><option value="">Status…</option>{options(PAGE_STATUS_LABEL)}</select>
+          <Select aria-label="Set action" value="" onChange={(e) => e.target.value && setPages(pool, { action: e.target.value } as PageFields)}><option value="">Action…</option>{options(ACTION_LABEL, ["merge"])}</Select>
+          <Select aria-label="Set priority" value="" onChange={(e) => e.target.value && setPages(pool, { priority: e.target.value } as PageFields)}><option value="">Priority…</option>{options(PRIORITY_LABEL)}</Select>
+          <Select aria-label="Set status" value="" onChange={(e) => e.target.value && setPages(pool, { status: e.target.value } as PageFields)}><option value="">Status…</option>{options(PAGE_STATUS_LABEL)}</Select>
           <button type="button" className="btn btn-sm" onClick={() => setOpen({ kind: "remove", pages: pool })}>Remove…</button><button type="button" className="map-clear" onClick={() => setTicked(new Set())}>Clear</button></div>}
         <div ref={listBox} tabIndex={0} role="listbox" aria-label={`${plural(shown.length, "page")}. Arrow keys to move, Space to tick, Enter to open.`} aria-multiselectable aria-activedescendant={index >= 0 ? `map-${sel}` : undefined} className="map-listbox" onKeyDown={listKey}>
           {shown.length ? <Rows items={shown} height={ROW} focus={index} row={(r) => <PageRow key={r.id} r={r} on={r.id === sel} ticked={ticked.has(r.id)} over={over === r.id} frozen={r.url ? view.frozen[pageKeyOf(r.url)] : undefined} hard={hard(r)} ro={ro}
@@ -264,15 +265,15 @@ function Detail({ r, rows, state, facts, frozen, ro, edit, ask, go, ticked, setT
       {r.planned && p && !p.approved && !p.locked && r.kws.length > 0 ? <div className="map-note is-idea"><p><b>Suggested new page.</b> {p.why}{near && <> <button type="button" className="map-link" onClick={() => go(near.id)}>See {near.name}</button></>}</p>{!ro && near && <button type="button" className="btn btn-sm" onClick={() => { if (edit({ op: "merge", pages: [id, near.id], into: near.id })) go(near.id); }}>Add to that page instead</button>}</div>
         : p?.why && <p className="map-why"><b>Why together:</b> {p.why}</p>}
       <div className="map-fields">
-        {field("Action", <>{(Object.keys(ACTION_LABEL) as (keyof typeof ACTION_LABEL)[]).map((a) => <span key={a}><b>{ACTION_LABEL[a]}:</b> {ACTION_HELP[a]}<br /></span>)}</>, <select className="input" disabled={ro} aria-label="Action" value={p?.action ?? "improve"} onChange={(e) => set({ action: e.target.value } as PageFields)}>{options(ACTION_LABEL)}</select>)}
-        {field("Priority", "How soon to work on this page.", <select className="input" disabled={ro} aria-label="Priority" value={p?.priority ?? ""} onChange={(e) => set({ priority: e.target.value || null } as PageFields)}><option value="">Not set</option>{options(PRIORITY_LABEL)}</select>)}
-        {field("Status", "How far the work on this page is.", <select className="input" disabled={ro} aria-label="Status" value={p?.status ?? "todo"} onChange={(e) => set({ status: e.target.value } as PageFields)}>{options(PAGE_STATUS_LABEL)}</select>)}
+        {field("Action", <>{(Object.keys(ACTION_LABEL) as (keyof typeof ACTION_LABEL)[]).map((a) => <span key={a}><b>{ACTION_LABEL[a]}:</b> {ACTION_HELP[a]}<br /></span>)}</>, <Select className="input" disabled={ro} aria-label="Action" value={p?.action ?? "improve"} onChange={(e) => set({ action: e.target.value } as PageFields)}>{options(ACTION_LABEL)}</Select>)}
+        {field("Priority", "How soon to work on this page.", <Select className="input" disabled={ro} aria-label="Priority" value={p?.priority ?? ""} onChange={(e) => set({ priority: e.target.value || null } as PageFields)}><option value="">Not set</option>{options(PRIORITY_LABEL)}</Select>)}
+        {field("Status", "How far the work on this page is.", <Select className="input" disabled={ro} aria-label="Status" value={p?.status ?? "todo"} onChange={(e) => set({ status: e.target.value } as PageFields)}>{options(PAGE_STATUS_LABEL)}</Select>)}
         {field("Page address", "The live page these keywords belong to. Leave it as “New page” if it doesn't exist yet.", <PageSelect value={r.url} empty="New page (no address yet)" label="Page address" className="input" disabled={ro} onPick={(url) => set({ url: url || null })} />, true)}
         {p?.action === "merge" && field("Redirect to", "Visitors of this page will be sent there. Before saving, the Hub checks which rankings would be lost.", <PageSelect value={p.mergeInto} empty="Choose a page" label="Redirect to" className="input" disabled={ro} onPick={(url) => set({ mergeInto: url || null })} />, true)}
       </div>
       <details className="map-extra"><summary>More fields</summary><div className="map-fields">
-        {field("Page type", "What kind of page this is. It decides the order of work.", <select className="input" disabled={ro} aria-label="Page type" value={p?.type ?? "service"} onChange={(e) => set({ type: e.target.value } as PageFields)}>{options(PAGE_TYPE_LABEL)}</select>)}
-        {field("Purpose", <>{(Object.keys(SOP_INTENT_LABEL) as (keyof typeof SOP_INTENT_LABEL)[]).map((i) => <span key={i}><b>{SOP_INTENT_LABEL[i]}:</b> {SOP_INTENT_HELP[i]}<br /></span>)}</>, <select className="input" disabled={ro} aria-label="Purpose" value={p?.intent ?? "transactional"} onChange={(e) => set({ intent: e.target.value } as PageFields)}>{options(SOP_INTENT_LABEL)}</select>)}
+        {field("Page type", "What kind of page this is. It decides the order of work.", <Select className="input" disabled={ro} aria-label="Page type" value={p?.type ?? "service"} onChange={(e) => set({ type: e.target.value } as PageFields)}>{options(PAGE_TYPE_LABEL)}</Select>)}
+        {field("Purpose", <>{(Object.keys(SOP_INTENT_LABEL) as (keyof typeof SOP_INTENT_LABEL)[]).map((i) => <span key={i}><b>{SOP_INTENT_LABEL[i]}:</b> {SOP_INTENT_HELP[i]}<br /></span>)}</>, <Select className="input" disabled={ro} aria-label="Purpose" value={p?.intent ?? "transactional"} onChange={(e) => set({ intent: e.target.value } as PageFields)}>{options(SOP_INTENT_LABEL)}</Select>)}
         {field("Topic", "The service or subject this page belongs to.", <Inline value={p?.pillar ?? ""} label="Topic" placeholder="Add a topic" disabled={ro} onSave={(pillar) => set({ pillar })} />)}
         {field("Note", null, <Inline area value={p?.note ?? ""} label="Note" placeholder="Add a note" disabled={ro} onSave={(note) => set({ note })} />)}
       </div><PageListNote /></details>

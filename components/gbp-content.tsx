@@ -1,3 +1,4 @@
+import { Select } from "@/components/select";
 import type { ReactNode } from "react";
 import { CalendarClock, Sparkles } from "lucide-react";
 import Link from "@/components/client-link";
@@ -66,14 +67,14 @@ export async function GbpPhotos({ client: c, location }: { client: Client; locat
 function PostFields({ p, at }: { p?: PostData; at?: Date | null }) {
   return <>
     <div className="grid gap-4 sm:grid-cols-2">
-      <Field label="Type"><select name="topic" defaultValue={p?.topic ?? "STANDARD"} className="input">{Object.entries(TOPICS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+      <Field label="Type"><Select name="topic" defaultValue={p?.topic ?? "STANDARD"} className="input">{Object.entries(TOPICS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
       <div className="post-extra"><Field label="Title"><input name="title" maxLength={58} defaultValue={p?.title} className="input" /></Field></div>
       <div className="post-extra"><Field label="Starts"><input name="start" type="date" defaultValue={p?.start} className="input" /></Field></div><div className="post-extra"><Field label="Ends"><input name="end" type="date" defaultValue={p?.end} className="input" /></Field></div>
       <div className="post-offer"><Field label="Coupon code (optional)"><input name="coupon" maxLength={58} defaultValue={p?.coupon} className="input" /></Field></div><div className="post-offer"><Field label="Terms (optional)"><input name="terms" maxLength={1000} defaultValue={p?.terms} className="input" /></Field></div>
     </div>
     <Field label="Text" hint="Say the main thing in the first sentence. No phone numbers: use the Call now button."><textarea name="text" required rows={p ? 7 : 5} maxLength={MAX_POST} defaultValue={p?.text} className="input" /></Field>
     <div className="grid gap-4 sm:grid-cols-2">
-      <div className="post-button"><Field label="Button"><select name="button" defaultValue={p?.button ?? "LEARN_MORE"} className="input">{Object.entries(BUTTONS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field></div>
+      <div className="post-button"><Field label="Button"><Select name="button" defaultValue={p?.button ?? "LEARN_MORE"} className="input">{Object.entries(BUTTONS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field></div>
       <div className="post-url"><Field label="Page it opens"><input name="url" inputMode="url" defaultValue={p?.url} placeholder="https://" className="input" /></Field></div>
       <Field label={p ? "New picture (optional)" : "Picture (optional)"}><input name="photo" type="file" accept="image/jpeg,image/png" className="input" /></Field>
       <Field label="Post on" hint="India time. Empty means right after approval."><input name="at" type="datetime-local" defaultValue={at ? inputTime(at) : ""} className="input" /></Field>
@@ -123,7 +124,7 @@ export async function GbpProducts({ client: c, location }: { client: Client; loc
   const act = (p: GbpProduct, what: string, label: string, look = "btn btn-sm", confirm?: string) => <form action={productAction}><Ids c={c} place={place} /><input type="hidden" name="id" value={p.id} /><input type="hidden" name="act" value={what} /><SubmitButton permission="edit_content" className={look} pendingText="…" confirm={confirm}>{label}</SubmitButton></form>;
   const line = (label: string, text: string) => text && <div className="flex items-start justify-between gap-3 py-2.5"><div className="min-w-0"><p className="text-xs text-slate-500">{label}</p><p className="whitespace-pre-line break-words text-slate-900">{text}</p></div><span className="shrink-0"><CopyText text={text} /></span></div>;
   // Products belong to the business, so the branch only matters when one becomes a post or a photo.
-  const reuse = (p: GbpProduct) => <form action={productAction} className="flex flex-wrap items-center gap-2"><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="id" value={p.id} />{places.length > 1 ? <select name="location" defaultValue={place.id} aria-label="Branch" className="input w-44!">{places.map((x) => <option key={x.id} value={x.id}>{x.short}</option>)}</select> : <input type="hidden" name="location" value={place.id} />}
+  const reuse = (p: GbpProduct) => <form action={productAction} className="flex flex-wrap items-center gap-2"><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="id" value={p.id} />{places.length > 1 ? <span className="w-44"><Select name="location" defaultValue={place.id} aria-label="Branch" className="input">{places.map((x) => <option key={x.id} value={x.id}>{x.short}</option>)}</Select></span> : <input type="hidden" name="location" value={place.id} />}
     <SubmitButton permission="edit_content" className="btn btn-sm" name="act" value="post" pendingText="…">Draft a post</SubmitButton>{p.mediaId && <SubmitButton permission="edit_content" className="btn btn-sm" name="act" value="photo" pendingText="…">Draft its photo</SubmitButton>}</form>;
   const card = (p: GbpProduct) => <li key={p.id} className="p-5 text-sm"><div className="flex gap-4">{p.mediaId && <a href={`/api/media/${p.mediaId}`} target="_blank" rel="noreferrer" title="Open the photo"><Pic src={`/api/media/${p.mediaId}`} alt={p.name} /></a>}<div className="min-w-0 flex-1"><p className="font-semibold text-slate-900">{p.name}</p><p className="text-slate-500">{[p.category, p.price].filter(Boolean).join(" · ")}</p>{p.description && <p className="mt-1 line-clamp-2 text-slate-600">{p.description}</p>}</div></div>
     <div className="mt-3 flex flex-wrap items-start gap-2">{!p.doneAt && <><Reveal label="Copy to Google"><div className="divide-y divide-slate-100 rounded-xl border border-slate-200 px-4 py-1">{line("Name", p.name)}{line("Category", p.category)}{line("Price", p.price)}{line("Description", p.description)}{line("Link", p.link)}</div>{p.source === "ai" && <p className="mt-2 text-xs text-slate-500">Written by AI. Check the facts first.</p>}</Reveal>{act(p, "done", "I added it", "btn-primary btn-sm")}</>}

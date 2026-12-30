@@ -1,3 +1,4 @@
+import { Select } from "@/components/select";
 import { Fragment } from "react";
 import { mainKeywordLabel } from "@/lib/page-keyword-rules";
 import { OutArrow } from "./move-arrow";
@@ -41,7 +42,7 @@ const short = (u: string | null | undefined) => { if (!u) return ""; try { const
 const decoded = (u: string) => { try { return decodeURI(u); } catch { return u; } };
 const opts = <T extends string>(labels: Record<T, string>, empty?: string) => <>{empty !== undefined && <option value="">{empty}</option>}{(Object.entries(labels) as [T, string][]).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</>;
 const q = (c: Client, extra: Record<string, string> = {}) => `?${new URLSearchParams({ client: c.id, ...extra })}`;
-const sel = "rounded-md border border-slate-300 bg-white px-1.5 py-1 text-xs";
+const sel = "inline-select";
 const input = "input";
 
 /** Hidden fields every SOP form sends. */
@@ -83,7 +84,7 @@ export function StepChecklist({ c, state, back, compact = false }: { c: Client; 
   return <ul className={cn("space-y-1.5 text-sm", compact && "text-xs")}>
     {state.items.map((i) => <li key={i.key} className="flex items-start gap-2">
       <span aria-hidden="true" className={cn("mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold", i.done ? "bg-emerald-600 text-white" : "border border-slate-300 text-transparent")}>✓</span>
-      <span className="min-w-0 flex-1"><span className={i.done ? "text-slate-500" : "text-slate-900"}>{i.label}</span>{!compact && <span className="block text-xs text-slate-500">{i.detail}</span>}{!compact && i.left && i.left.names.length > 0 && <details className="text-xs text-slate-600"><summary className="cursor-pointer text-blue-700">{num(i.left.n)} left{i.done ? ", when you have time" : ""}</summary><ul className="mt-1 list-disc space-y-0.5 pl-4">{i.left.names.map((x) => <li key={x} className="break-all">{x}</li>)}{i.left.n > i.left.names.length && <li>and {num(i.left.n - i.left.names.length)} more</li>}</ul></details>}</span>
+      <span className="min-w-0 flex-1"><span className={i.done ? "text-slate-500" : "text-slate-900"}>{i.label}</span>{!compact && <span className="block text-xs text-slate-500">{i.detail}</span>}{!compact && i.left && i.left.names.length > 0 && <details className="text-xs text-slate-600"><summary>{num(i.left.n)} left{i.done ? ", when you have time" : ""}</summary><ul className="mt-1 list-disc space-y-0.5 pl-4">{i.left.names.map((x) => <li key={x} className="break-all">{x}</li>)}{i.left.n > i.left.names.length && <li>and {num(i.left.n - i.left.names.length)} more</li>}</ul></details>}</span>
       {!i.counted && (i.manual || !i.done) && <form action={A.tickItem}><Hidden c={c} back={back} /><input type="hidden" name="key" value={`${state.step.key}.${i.key}`} /><input type="hidden" name="on" value={i.done ? "0" : "1"} />
         <button className="text-xs text-blue-700 hover:underline">{i.done ? "Untick" : i.manual ? "Tick" : "Tick anyway"}</button></form>}
     </li>)}
@@ -118,7 +119,7 @@ export async function SopBoard({ searchParams }: { searchParams: SP }) {
       <p className="mb-3 text-sm text-slate-600">{p.phase.what}</p>
       <div className="grid items-start gap-3 md:grid-cols-2">
         {p.steps.map((s) => <details key={s.step.key} open={s.step.key === cur?.step.key} className="rounded-xl border border-slate-200 bg-white p-4">
-          <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
+          <summary>
             <Badge tone={s.status === "done" ? "green" : s.status === "doing" ? "amber" : "gray"}>{s.status === "done" ? "Done" : countText(s)}</Badge>{s.step.title}
             <Link href={stepHref(c, s.step)} className="ml-auto text-xs font-normal text-blue-700">{s.step.act} →</Link>
           </summary>
@@ -183,7 +184,7 @@ function Releases({ c, w, back }: { c: Client; w: Workbook; back: string }) {
         <td>{isFrozen(r, today()) && <form action={A.endFreeze}><Hidden c={c} back={back} /><input type="hidden" name="id" value={r.id} /><SubmitButton className="btn btn-sm" confirm="End the freeze? This change can't be compared afterwards.">End freeze</SubmitButton></form>}</td>
       </tr>; })}
     </Table>}
-    <details className="border-t border-slate-100 px-5 py-4" open={!rows.length}><summary className="cursor-pointer text-sm font-semibold">+ Log a change made outside the Hub</summary>
+    <details className="border-t border-slate-100 px-5 py-4" open={!rows.length}><summary>Log a change made outside the Hub</summary>
       <form action={A.logOutside} className="mt-3 grid gap-2 md:grid-cols-3"><Hidden c={c} back={back} />
         <textarea name="urls" required rows={3} placeholder="Page addresses, one per line" className={cn(input, "md:col-span-3")} />
         <label className="text-xs text-slate-600">Date it changed<input name="changedOn" type="date" required max={today()} min={daysAgo(365)} className={input} /></label>
@@ -273,7 +274,7 @@ export async function SopBriefs({ searchParams }: { searchParams: SP }) {
           </tr>;
         })}
       </Table></Card>}
-    {waiting.length > 0 && <details className="mt-5 rounded-xl border border-slate-200 bg-white p-4"><summary className="cursor-pointer text-sm font-semibold">Frozen after a change ({waiting.length})</summary>
+    {waiting.length > 0 && <details className="mt-5 rounded-xl border border-slate-200 bg-white p-4"><summary>Frozen after a change ({waiting.length})</summary>
       <ul className="mt-3 space-y-1 text-sm">{waiting.map((x) => <li key={x.id} className="flex flex-wrap justify-between gap-2"><Link href={`/seo/briefs${q(c, { page: x.id, tab })}`} className="link break-all">{short(x.url)}</Link><span className="text-xs text-slate-500">changed {niceDay(frozen(x)!.changedOn)} · leave until {niceDay(frozen(x)!.freezeUntil)}</span></li>)}</ul></details>}
   </>;
 }
@@ -340,7 +341,7 @@ function PageDetail({ c, w, p, tab, sp }: { c: Client; w: Workbook; p: SeoPage; 
         <div><dt className="text-xs text-slate-500">Title</dt><dd>{a.snapshot.title || "—"}</dd></div><div><dt className="text-xs text-slate-500">Meta description</dt><dd>{a.snapshot.meta || "—"}</dd></div>
         <div><dt className="text-xs text-slate-500">H1</dt><dd>{a.snapshot.h1 || "—"}</dd></div><div><dt className="text-xs text-slate-500">First line</dt><dd>{a.snapshot.firstLine}</dd></div>
         <div><dt className="text-xs text-slate-500">Words · read</dt><dd>{num(a.snapshot.words)} · {a.readAt?.slice(0, 10)}</dd></div>
-        <details><summary className="cursor-pointer text-xs text-blue-700">Headings ({a.snapshot.headings.length})</summary><ul className="mt-1 text-xs text-slate-600">{a.snapshot.headings.map((h, i) => <li key={i}>{h}</li>)}</ul></details>
+        <details><summary>Headings ({a.snapshot.headings.length})</summary><ul className="mt-1 text-xs text-slate-600">{a.snapshot.headings.map((h, i) => <li key={i}>{h}</li>)}</ul></details>
       </dl> : <p className="text-sm text-slate-500">{a.error ? `Could not read: ${a.error}` : p.url ? "Read the live page first." : "New page: nothing live yet."}</p>}</Card>
       <Card title="Keywords on this page"><ul className="space-y-1 text-sm">{ks.map((k) => <li key={k.id} className="flex justify-between gap-2"><span>{k.role === "primary" ? <strong>{k.keyword}</strong> : k.keyword}</span><span className="text-xs tabular-nums text-slate-500">{k.volumeKnown ? `${num(k.searches ?? 0)}/mo` : ""}</span></li>)}</ul></Card>
       <Card title="Brief" className="lg:col-span-2">
@@ -370,16 +371,16 @@ function PageDetail({ c, w, p, tab, sp }: { c: Client; w: Workbook; p: SeoPage; 
         <Table head={["Question", "Type", "Source", "Place it as", "On the page", "Delete"]}>
           {qs.map((x) => <tr key={x.id}>
             <td className="font-medium">{x.question}<input type="hidden" name="row" value={x.id} /><input type="hidden" name={`o_${x.id}`} value={`${x.placement}|${x.type}`} /></td>
-            <td><select name={`t_${x.id}`} defaultValue={x.type} className={sel}>{opts(QUERY_TYPE_LABEL)}</select></td>
+            <td><Select name={`t_${x.id}`} aria-label="Question type" defaultValue={x.type} className={sel}>{opts(QUERY_TYPE_LABEL)}</Select></td>
             <td className="text-xs">{QUERY_SOURCE_LABEL[x.source as QuerySource] ?? x.source}</td>
-            <td><select name={`pl_${x.id}`} defaultValue={x.placement} className={sel}>{opts(PLACEMENT_LABEL)}</select></td>
+            <td><Select name={`pl_${x.id}`} aria-label="Place it as" defaultValue={x.placement} className={sel}>{opts(PLACEMENT_LABEL)}</Select></td>
             <td>{x.answered ? <Badge tone="green">Answered</Badge> : <span className="text-xs text-slate-400">Not yet</span>}</td>
             <td><input type="checkbox" name="del" value={x.id} aria-label="Delete" /></td>
           </tr>)}
         </Table></Card></form>}
       <Card title="Add questions" className="mt-5"><form action={A.addQueries} className="space-y-2"><Hidden c={c} back={back} /><input type="hidden" name="pageId" value={p.id} />
         <textarea name="questions" rows={4} className={input} placeholder="One per line: People Also Ask, sales calls, WhatsApp chats, forums, AI answers" />
-        <div className="flex gap-2"><select name="source" className={sel} defaultValue="paa">{opts({ paa: "People Also Ask", sales: "Sales & support", forum: "Forums", ai: "AI assistants", competitor: "Competitor pages", manual: "Other" })}</select><SubmitButton className="btn btn-sm">Add</SubmitButton></div></form></Card>
+        <div className="flex gap-2"><Select name="source" aria-label="Where the questions come from" className="input" defaultValue="paa">{opts({ paa: "People Also Ask", sales: "Sales & support", forum: "Forums", ai: "AI assistants", competitor: "Competitor pages", manual: "Other" })}</Select><SubmitButton className="btn btn-sm">Add</SubmitButton></div></form></Card>
     </>}
 
     {tab === "content" && <div className="grid gap-5 lg:grid-cols-2">
@@ -416,7 +417,7 @@ export async function SopFacts({ searchParams }: { searchParams: SP }) {
           <Table head={["Question", "Page", "Status", "Answer"]}>{w.facts.map((f) => <tr key={f.id} className={f.status === "dropped" ? "text-slate-400" : undefined}>
             <td className="font-medium">{f.question}</td><td className="text-xs">{f.pageId ? pageName.get(f.pageId) : "All pages"}</td>
             <td colSpan={2}><form action={A.saveFact} className="flex flex-wrap gap-1"><Hidden c={c} back={back} /><input type="hidden" name="id" value={f.id} />
-              <select name="status" defaultValue={f.status} className={sel}>{opts({ open: "Open", asked: "Asked", answered: "Answered", dropped: "Dropped" })}</select>
+              <Select name="status" aria-label="Status" defaultValue={f.status} className={sel}>{opts({ open: "Open", asked: "Asked", answered: "Answered", dropped: "Dropped" })}</Select>
               <input name="answer" defaultValue={f.answer ?? ""} placeholder="Client's answer" className={cn(sel, "min-w-48 flex-1")} />
               <input name="sourceUrl" defaultValue={f.sourceUrl ?? ""} placeholder="Where it is published" className={cn(sel, "w-40")} />
               <button className="btn btn-sm">Save</button></form></td>
@@ -426,7 +427,7 @@ export async function SopFacts({ searchParams }: { searchParams: SP }) {
         <Card title="Message to the client"><textarea readOnly rows={10} className={cn(input, "text-xs")} value={msg} />
           <form action={A.markAllAsked} className="mt-2"><Hidden c={c} back={back} /><SubmitButton className="btn btn-sm">Mark all as asked</SubmitButton></form></Card>
         <Card title="Add a fact"><form action={A.addFact} className="space-y-2"><Hidden c={c} back={back} /><input name="question" required placeholder="e.g. What is your minimum order quantity?" className={input} />
-          <select name="pageId" className={input} defaultValue=""><option value="">All pages</option>{w.pages.map((p) => <option key={p.id} value={p.id}>{pageName.get(p.id)}</option>)}</select><SubmitButton className="btn btn-sm">Add</SubmitButton></form></Card>
+          <Select name="pageId" aria-label="Page" className={input} defaultValue=""><option value="">All pages</option>{w.pages.map((p) => <option key={p.id} value={p.id}>{pageName.get(p.id)}</option>)}</Select><SubmitButton className="btn btn-sm">Add</SubmitButton></form></Card>
       </div>
     </div>
   </>;
@@ -451,7 +452,7 @@ export async function SopAiSearch({ searchParams }: { searchParams: SP }) {
       <div className="grid gap-5 lg:grid-cols-3">
         <Card title="Log a check" className="lg:col-span-1"><form action={A.logAiCheck} className="space-y-2"><Hidden c={c} back={back} />
           <input name="prompt" required list="sop-prompts" placeholder="The question you asked" className={input} /><datalist id="sop-prompts">{prompts.map((p) => <option key={p} value={p} />)}</datalist>
-          <select name="assistant" className={input}>{ASSISTANTS.map((x) => <option key={x} value={x}>{ASSISTANT_LABEL[x]}</option>)}</select>
+          <Select name="assistant" aria-label="Assistant" className={input}>{ASSISTANTS.map((x) => <option key={x} value={x}>{ASSISTANT_LABEL[x]}</option>)}</Select>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="present" value="1" /> {c.name} was mentioned</label>
           <textarea name="said" rows={2} placeholder="What it said about the client (short)" className={input} />
           <textarea name="sources" rows={2} placeholder="Sites it cited, one per line" className={input} />

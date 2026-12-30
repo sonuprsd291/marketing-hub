@@ -1,3 +1,4 @@
+import { Select } from "@/components/select";
 import Link from "@/components/client-link";
 import type { Client } from "@/lib/db";
 import { Badge, Card, Empty, Field } from "./ui";
@@ -31,7 +32,7 @@ export async function CreatorSearch({ c, month, back, q, base = "/social/creator
     <Card title="Find creators" className="mb-6">
       <form action={base} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><input type="hidden" name="client" value={c.id} /><input type="hidden" name="month" value={month} /><input type="hidden" name="find" value="1" />
         <Field label="Topic or keyword"><input name="q" defaultValue={q.q ?? ""} maxLength={100} placeholder="natural skincare" className="input" /></Field>
-        <Field label="Interest"><select name="interest" defaultValue={q.interest ?? ""} className="input"><option value="">Any</option>{CREATOR_INTERESTS.map((i) => <option key={i} value={i}>{words(i)}</option>)}</select></Field>
+        <Field label="Interest"><Select name="interest" defaultValue={q.interest ?? ""} className="input"><option value="">Any</option>{CREATOR_INTERESTS.map((i) => <option key={i} value={i}>{words(i)}</option>)}</Select></Field>
         <Field label="Country code"><input name="country" defaultValue={country ?? ""} maxLength={2} className="input" /></Field>
         <Field label="Followers from"><input name="min" type="number" min="0" defaultValue={q.min ?? ""} className="input" /></Field>
         <Field label="Followers to"><input name="max" type="number" min="1" defaultValue={q.max ?? ""} className="input" /></Field>
