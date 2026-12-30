@@ -315,19 +315,19 @@ export function matchMember<T extends { id: string; name: string | null; email: 
 }
 
 // ─── Simple list view ───
-/** List sections, in order. Open tasks fall into exactly one. */
-export const LIST_GROUPS = [
-  { key: "overdue", label: "Overdue" },
-  { key: "today", label: "Today" },
-  { key: "upcoming", label: "Upcoming" },
-  { key: "nodate", label: "No due date" },
-] as const;
-export type ListGroup = typeof LIST_GROUPS[number]["key"];
-export const listGroup = (t: { status: string; dueDate: string | null; endDate?: string | null }, today: string): ListGroup =>
-  !t.dueDate ? "nodate" : isOverdue(t, today) ? "overdue" : t.dueDate <= today ? "today" : "upcoming";
-/** Open tasks split into the list sections (each sorted by due date, then priority); empty sections are left out. */
-export function groupTasks<T extends { status: string; dueDate: string | null; endDate?: string | null; priority: string }>(rows: T[], today: string) {
-  return LIST_GROUPS.map((g) => ({ ...g, tasks: rows.filter((t) => listGroup(t, today) === g.key).sort(taskOrder) })).filter((g) => g.tasks.length);
+/** The Tasks page in a few plain categories, named like the ones in Approvals. A service not listed falls under Other. */
+export const TASK_CATEGORIES: { key: string; label: string; services: TaskService[] }[] = [
+  { key: "website", label: "Website & SEO", services: ["seo", "website", "content"] },
+  { key: "google", label: "Google profile", services: ["gbp"] },
+  { key: "social", label: "Social media & design", services: ["social", "design", "video", "linkedin"] },
+  { key: "ads", label: "Ads", services: ["google_ads", "meta_ads"] },
+  { key: "reports", label: "Reports & planning", services: ["reporting", "strategy"] },
+  { key: "other", label: "Other", services: ["email", "marketplace", "other"] },
+];
+export const taskCategory = (service: string) => TASK_CATEGORIES.find((c) => (c.services as string[]).includes(service))?.key ?? "other";
+/** Open tasks by category, each sorted by due date (so overdue comes first), then priority. Empty categories are left out. */
+export function groupTasks<T extends { service: string; dueDate: string | null; priority: string }>(rows: T[]) {
+  return TASK_CATEGORIES.map((c) => ({ key: c.key, label: c.label, tasks: rows.filter((t) => taskCategory(t.service) === c.key).sort(taskOrder) })).filter((c) => c.tasks.length);
 }
 /** Short due text for a list row: "Today", "Tomorrow", "Yesterday", or "12 Dec". */
 export function dueText(due: string | null, today: string): string {

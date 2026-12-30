@@ -532,7 +532,7 @@ a.stat-card { color: inherit; text-decoration: none; }
 .task-section { background: #fff; border: 1px solid #e6e8f0; border-radius: 14px; overflow: hidden; }
 .task-section-head { display: flex; align-items: center; gap: 8px; padding: 10px 16px; font-size: 12px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: #6b7280; border-bottom: 1px solid #f0f1f6; user-select: none; }
 .task-section-head span { border-radius: 999px; background: #f0f1f6; padding: 0 7px; font-size: 11px; color: #4b5163; }
-.task-section.is-overdue .task-section-head { color: #e11d48; }
+.task-section-head em { margin-left: auto; font-style: normal; letter-spacing: 0; text-transform: none; color: #e11d48; }
 .task-section ul { list-style: none; margin: 0; padding: 0; }
 .task-row { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-top: 1px solid #f3f4f8; transition: background 120ms, opacity 150ms; }
 .task-row:first-child { border-top: 0; }
@@ -1073,6 +1073,17 @@ html:has(.login-bg){background:#0a1030;scrollbar-gutter:auto}
 }
 
 /* Inbox tabs */
+.approval-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-bottom:18px}
+.approval-group{display:flex;align-items:flex-start;gap:10px;padding:14px;border:1px solid #e3e8f2;border-radius:14px;background:#fff;color:#4b515d}
+.approval-group>svg{flex:none;margin-top:1px;color:var(--accent)}
+.approval-group-text{flex:1;min-width:0}
+.approval-group strong{display:block;font-size:14px;font-weight:600;color:var(--ink)}
+.approval-group small{display:block;margin-top:2px;font-size:12px;line-height:1.4;color:var(--muted)}
+.approval-group-n{flex:none;min-width:24px;border-radius:999px;background:#fbbf24;color:var(--ink);padding:0 7px;font-size:12px;font-weight:700;line-height:22px;text-align:center}
+.approval-group.is-clear .approval-group-n{background:#f0f1f6;color:var(--muted)}
+.approval-group:hover{border-color:#c2d0ff}
+.approval-group.is-active{border-color:var(--accent);background:#f0f4ff}
+@media (max-width:639px){.approval-groups{grid-template-columns:1fr;gap:6px}.approval-group{align-items:center;padding:10px 12px}.approval-group>svg{margin-top:0}.approval-group small{display:none}}
 .inbox-tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:18px;padding-bottom:2px;scrollbar-width:thin}
 .inbox-tabs a{display:inline-flex;align-items:center;gap:8px;flex:none;padding:8px 14px;border:1px solid #e3e8f2;border-radius:999px;background:#fff;font-size:13px;font-weight:550;color:#4b515d}
 .inbox-tabs a:hover{border-color:#c2d0ff;color:#23272f}

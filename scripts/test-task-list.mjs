@@ -1,22 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { listGroup, groupTasks, dueText, guessService } from "../lib/task-rules.ts";
+import { SERVICE_KEYS, TASK_CATEGORIES, taskCategory, groupTasks, dueText, guessService } from "../lib/task-rules.ts";
 
 const today = "2026-12-09";
-const t = (dueDate, priority = "normal", status = "todo") => ({ dueDate, priority, status });
+const t = (service, dueDate, priority = "normal") => ({ service, dueDate, priority });
 
-test("each open task lands in one list section", () => {
-  assert.equal(listGroup(t("2026-12-01"), today), "overdue");
-  assert.equal(listGroup(t(today), today), "today");
-  assert.equal(listGroup(t("2026-12-10"), today), "upcoming");
-  assert.equal(listGroup(t(null), today), "nodate");
+test("every service has exactly one category, and an unknown one is Other", () => {
+  assert.deepEqual(TASK_CATEGORIES.flatMap((c) => c.services).sort(), [...SERVICE_KEYS].sort());
+  assert.equal(taskCategory("content"), "website"); assert.equal(taskCategory("meta_ads"), "ads"); assert.equal(taskCategory("gone"), "other");
 });
 
-test("groupTasks keeps section order, drops empty sections and sorts by date then priority", () => {
-  const g = groupTasks([t("2026-12-20"), t(today, "low"), t(today, "urgent"), t(null), t("2026-12-12")], today);
-  assert.deepEqual(g.map((x) => x.key), ["today", "upcoming", "nodate"]);
-  assert.deepEqual(g[0].tasks.map((x) => x.priority), ["urgent", "low"]);
-  assert.deepEqual(g[1].tasks.map((x) => x.dueDate), ["2026-12-12", "2026-12-20"]);
+test("tasks are listed by category, empty ones left out, soonest first, then priority", () => {
+  const g = groupTasks([t("gbp", null), t("seo", "2026-12-20"), t("website", today, "low"), t("content", today, "urgent"), t("seo", "2026-12-01"), t("gbp", "2026-12-12")]);
+  assert.deepEqual(g.map((x) => x.label), ["Website & SEO", "Google profile"]);
+  assert.deepEqual(g[0].tasks.map((x) => [x.dueDate, x.priority]), [["2026-12-01", "normal"], [today, "urgent"], [today, "low"], ["2026-12-20", "normal"]]);
+  assert.deepEqual(g[1].tasks.map((x) => x.dueDate), ["2026-12-12", null], "no date comes last");
 });
 
 test("dueText reads like a person would say it", () => {
