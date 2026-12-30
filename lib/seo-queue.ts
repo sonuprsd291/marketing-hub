@@ -5,6 +5,7 @@ import { removedOnPurpose } from "./planned-removals-rules";
 import { ideaProblems, loadAdvice } from "@/lib/advice";
 import { targetKeywordsFor } from "./target-keywords";
 import { and, asc, count, eq, gte, inArray, isNotNull, isNull, sql, desc } from "drizzle-orm";
+import { requestList, type RequestMarks } from "./index-request-rules";
 import { db, pageStats, keywordStats, seoIssues, seoChanges, contentIdeas, indexStatus, editorialEntries, seoReleases, seoPages, type Client } from "@/lib/db";
 import { channelCondition } from "@/lib/channel-data";
 import { canPropose } from "@/lib/onpage/proposals";
@@ -67,7 +68,7 @@ export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem &
       pages: ownPages, fresh, mainKeywords: rows.flatMap((r) => (r.keyword ? [{ url: r.url!, keyword: r.keyword, approved: !!r.approvedAt }] : [])),
       issues: issues.filter((i) => i.clientId === c.id && !((i.kind === "http_error" || i.kind === "bing_crawl_issue") && removedOnPurpose(i, planned.get(c.id)!))).map((i) => ({ ...i, proposable: canPropose(i) })),
       ideas: ideas.filter((i) => i.clientId === c.id && !broken.has(i.id) && !stale.has(i.id)).map((i) => ({ id: i.id, type: i.type, title: i.title, brief: i.brief, page: pageOf(i.data), tool: toolOf(i.data) })),
-      busy, frozen: frozen.filter((f) => f.clientId === c.id), notIndexed: mine.filter((r) => r.state === "not_indexed" && !waiting.has(pageKeyOf(r.url))).length, articlesThisWeek: articles.get(c.id) ?? 0,
+      busy, frozen: frozen.filter((f) => f.clientId === c.id), askAgain: rows.filter((r) => requestList(r.indexing as RequestMarks, today()) === "today").length, notIndexed: mine.filter((r) => r.state === "not_indexed" && !waiting.has(pageKeyOf(r.url))).length, articlesThisWeek: articles.get(c.id) ?? 0,
       // Rankings data first (live check or Search Console per keyword); the search-terms snapshot only fills a keyword with no ranking data yet.
       targets: (targetMap.get(c.id) ?? []).filter((t) => !advice.get(c.id)?.keyword(t.keyword)).map((t) => { if (t.checked) return t; const k = queries.find((x) => x.clientId === c.id && x.query.toLowerCase() === t.keyword); return k ? { ...t, position: k.position, impressions: k.impressions, checked: true } : t; }),
     }).map((i) => {

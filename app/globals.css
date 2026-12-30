@@ -2937,3 +2937,14 @@ details:where(:is([class*="rounded-"],.hub-card.p-5):not(.channel-nav,.custom-da
 .link-group:first-child{border-top:0}
 .link-group>details{margin:8px 0 0 28px}
 .link-group ul{margin-top:10px;display:grid;gap:12px}
+
+/* Indexing: on a phone each page is a small block, with the two answers in reach */
+@media(max-width:639px){
+  .index-requests .table-stack tbody th{flex-basis:100%;padding:0!important}
+  .index-requests .table-stack tbody tr:has(>th){padding-block:10px}
+  .index-requests .table-stack tbody td{order:0;flex:none;width:auto;min-width:0}
+  .index-requests .table-stack tbody td:nth-child(2){flex:1;max-width:none}
+  .index-requests .table-stack tbody td:nth-child(3){flex-basis:auto}
+  .index-requests .table-stack tbody td:nth-child(4){flex-basis:100%}
+  .index-requests .table-stack tbody td:nth-child(5){flex-basis:100%}
+}

@@ -6,12 +6,14 @@ import Link from "@/components/client-link";
 import { ChooseClient } from "@/components/choose-client";
 import { PageHeader, Card, Table, Empty, Badge, Flash, Tabs, NextStepCard } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
+import { ScrollHere } from "@/components/scroll-here";
 import { Can } from "@/components/permissions";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { num, cn } from "@/lib/format";
 import type { Client, SeoPage, SeoRelease } from "@/lib/db";
 import { workbook, sopFacts, inspectUrl, indexRows, aiHistory, SHEET_TABS, type Workbook, type PageAudit, type Brief, type IndexingState, type HealthResult, savedLlms, asHidden, profileState, profileClashes } from "@/lib/seo-sop";
 import { platformOf } from "@/lib/website-type";
+import { REQUEST_LABEL, REQUEST_LISTS, requestList } from "@/lib/index-request-rules";
 import { stepStates, currentStep, phaseStates, nextAction, countText, BRIEF_TAB_STEP as TAB_STEP, type StepState, type StepKey, type SopStep, type Ticks } from "@/lib/seo-sop-steps";
 import {
   SOP_INTENT_LABEL, ACTION_LABEL, PAGE_TYPE_LABEL, PAGE_STATUS_LABEL,
@@ -518,25 +520,27 @@ export async function SopIndexing({ searchParams }: { searchParams: SP }) {
   const { c, w, states } = d, back = "/seo/indexing";
   const st = states.find((s) => s.step.key === "indexing")!;
   const live = w.pages.filter((p) => p.url);
-  const idx = await indexRows(c.id, live.map((p) => p.url!));
-  return <section id="sop-indexing" className="mt-8 space-y-5">
+  const idx = await indexRows(c.id, live.map((p) => p.url!)), day = today(), prettyDay = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" });
+  return <section id="sop-indexing" className="section-anchor mt-8 space-y-5"><ScrollHere id="sop-indexing" />
     <Card title={`Get every changed page indexed · ${st.done}/${st.total}`}
       actions={w.wf.indexnowKey ? <Badge tone="green">IndexNow key ready</Badge> : <form action={A.setupIndexNow}><Hidden c={c} back={back} hash="sop-indexing" /><SubmitButton className="btn btn-sm">Set up IndexNow (free)</SubmitButton></form>}>
       <StepChecklist c={c} state={st} back={back} />
-      <p className="mt-3 text-xs text-slate-500">Approved changes resubmit the sitemap to Google and Bing{w.wf.indexnowKey ? " and go to IndexNow" : ""} automatically. Google has no API to request indexing: open URL Inspection for each page and click “Request indexing”, then mark it here. Recheck after 3–7 days.</p>
+      <p className="mt-3 text-xs text-slate-500">Approved changes resubmit the sitemap to Google and Bing{w.wf.indexnowKey ? " and go to IndexNow" : ""} automatically. Google has no API to request indexing: open URL Inspection for each page and click “Request indexing”, then mark here what Google answered. Recheck after 3–7 days.</p>
     </Card>
     {live.length > 0 && <form action={A.submitIndexNow}><Hidden c={c} back={back} hash="sop-indexing" />
-      <Card title="Pages in the Keyword Review" padded={false} actions={w.wf.indexnowKey ? <SubmitButton className="btn btn-sm" permission="publish_content" pendingText="Submitting…">Submit ticked to IndexNow</SubmitButton> : undefined}>
-        <Table head={["", "Page", "Google", "After publishing", "URL Inspection"]}>{live.map((p) => {
+      <Card title="Pages in the Keyword Review" className="index-requests" padded={false} actions={w.wf.indexnowKey ? <SubmitButton className="btn btn-sm" permission="publish_content" pendingText="Submitting…">Submit ticked to IndexNow</SubmitButton> : undefined}>
+        <Table stack head={["", "Page", "Google", "IndexNow", "Ask Google (URL Inspection)"]}>{REQUEST_LISTS.map((list) => ({ list, pages: live.filter((p) => requestList(p.indexing as IndexingState, day) === list) })).filter((g) => g.pages.length).map(({ list, pages }) => <Fragment key={list}><tr className="bg-slate-50"><th colSpan={5} scope="colgroup" className="px-4 py-2 text-left text-xs font-semibold text-slate-700">{REQUEST_LABEL[list]} · {pages.length}{list === "today" && <span className="ml-2 font-normal text-slate-500">Google&apos;s daily limit was used up last time.</span>}</th></tr>{pages.map((p) => {
           const ix = p.indexing as IndexingState, a = p.audit as PageAudit, g = idx.find((r) => r.url === p.url);
           const chk = afterPublishChecks({ http: a.http ?? null, noindex: false, selfCanonical: true, inSitemap: Boolean(g), linkedFromIndexed: true, indexNow: Boolean(ix.indexnowAt), inspected: Boolean(ix.inspectedAt), googleState: g?.state ?? null, publishedAt: ix.publishedAt ?? ix.indexnowAt ?? ix.inspectedAt ?? null });
           const link = inspectUrl(c, p.url!);
           return <tr key={p.id}><td><input type="checkbox" name="ids" value={p.id} aria-label="Tick" /></td><td className="max-w-[260px] break-all text-xs">{short(p.url)}</td>
-            <td className="text-xs">{g?.state ?? "—"}</td>
-            <td className="text-xs">{chk.items.filter((i) => ["indexnow", "inspect", "on_google"].includes(i.key)).map((i) => <span key={i.key} className={cn("mr-2", i.ok ? "text-emerald-700" : "text-slate-500")}>{i.ok ? "✓" : "○"} {i.key === "indexnow" ? "IndexNow" : i.key === "inspect" ? "Requested" : "On Google"}</span>)}{chk.recheckDue && <Badge tone="amber">Recheck now</Badge>}</td>
+            <td className="text-xs first-letter:uppercase">{g?.state.replace(/_/g, " ") ?? "—"}</td>
+            <td className="text-xs"><span className={cn("mr-2", ix.indexnowAt ? "text-emerald-700" : "text-slate-500")}>{ix.indexnowAt ? "✓ Sent" : "Not sent"}<span className="sm:hidden"> to IndexNow</span></span>{chk.recheckDue && <Badge tone="amber">Recheck now</Badge>}</td>
             <td className="whitespace-nowrap text-xs">{link && <a href={link} target="_blank" rel="noreferrer" className="link mr-2">Open <OutArrow /></a>}
-              <button formAction={A.markInspected.bind(null, p.id, !ix.inspectedAt)} className="text-blue-700 hover:underline">{ix.inspectedAt ? "Requested ✓" : "Mark requested"}</button></td></tr>;
-        })}</Table>
+              {list === "accepted" || list === "tomorrow"
+                ? <><span className={list === "accepted" ? "text-emerald-700" : "text-amber-700"}>{list === "accepted" ? `Google accepted · ${prettyDay(ix.inspectedAt!)}` : "Quota exceeded, try tomorrow"}</span> <button formAction={A.markIndexRequest.bind(null, p.id, "undo")} className="btn btn-sm ml-2" aria-label={`Undo the mark on ${short(p.url)}`}>Undo</button></>
+                : <span className="inline-flex flex-wrap gap-1.5"><button formAction={A.markIndexRequest.bind(null, p.id, "accepted")} className="btn btn-sm">Google accepted</button><button formAction={A.markIndexRequest.bind(null, p.id, "quota")} className="btn btn-sm">Quota exceeded, try tomorrow</button></span>}</td></tr>;
+        })}</Fragment>)}</Table>
       </Card></form>}
   </section>;
 }

@@ -1,4 +1,5 @@
 import "server-only";
+import { markRequest, type RequestMark, type RequestMarks } from "./index-request-rules";
 import { onPage, wholePage } from "./gsc-page-sql";
 /**
  * The SEO SOP workbook for one client: services → keyword sheet → Keyword Review (pages) → briefs, hidden queries,
@@ -564,7 +565,7 @@ export type PageAudit = {
   onpage?: Check[]; rich?: Check[]; quality?: Check[]; wording?: { word: string; kind: string; excerpt: string }[];
   schema?: { types: string[]; findings: SchemaFinding[] }; faq?: { q: string; a: string }[]; hiddenLinks?: number;
 };
-export type IndexingState = { indexnowAt?: string; indexnow?: string; inspectedAt?: string; publishedAt?: string };
+export type IndexingState = RequestMarks & { indexnowAt?: string; indexnow?: string; publishedAt?: string };
 export const asHidden = (q: SeoHiddenQuery) => ({ question: q.question, type: q.type as ReturnType<typeof queryType>, source: q.source as QuerySource, placement: q.placement as Placement, answered: q.answered });
 
 async function fetchHtml(url: string) {
@@ -856,11 +857,10 @@ export async function submitIndexNow(c: Pick<Client, "id" | "website" | "gscSite
   }
   return r;
 }
-export async function markInspected(clientId: string, pageId: string, on: boolean) {
+/** Records what Google answered to "Request indexing". Nothing is sent to Google. */
+export async function markIndexRequest(clientId: string, pageId: string, mark: RequestMark) {
   const p = await getPage(clientId, pageId);
-  const ix = { ...(p.indexing as IndexingState) };
-  if (on) ix.inspectedAt = now().toISOString(); else delete ix.inspectedAt;
-  await db.update(seoPages).set({ indexing: ix }).where(eq(seoPages.id, p.id));
+  await db.update(seoPages).set({ indexing: markRequest(p.indexing as IndexingState, mark, now().toISOString()) }).where(eq(seoPages.id, p.id));
 }
 export const inspectUrl = (c: Pick<Client, "gscSiteUrl">, url: string) => c.gscSiteUrl ? `https://search.google.com/search-console/inspect?${new URLSearchParams({ resource_id: c.gscSiteUrl, id: url })}` : null;
 export async function indexRows(clientId: string, urls: string[]) {

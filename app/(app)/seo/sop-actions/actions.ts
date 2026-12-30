@@ -9,6 +9,7 @@ import { type PageList } from "@/lib/page-address";
 import { pageList } from "@/lib/page-list";
 import { syncSitemapPages } from "@/lib/index-coverage";
 import * as sop from "@/lib/seo-sop";
+import { isRequestMark, type RequestMark } from "@/lib/index-request-rules";
 import { endFreeze as endPageFreeze, logOutsideChange } from "@/lib/seo-safe";
 import { settleChanges } from "@/lib/page-changes";
 import { SOP_STEPS } from "@/lib/seo-sop-steps";
@@ -202,9 +203,10 @@ export async function submitIndexNow(fd: FormData) {
   }, "publish_content");
 }
 /** The page comes bound to the action: React drops a button's own name and value when formAction is a server action. */
-export async function markInspected(pageId: string, on: boolean, fd: FormData) {
+export async function markIndexRequest(pageId: string, mark: RequestMark, fd: FormData) {
   await run(fd, async (c) => {
-    await sop.markInspected(c.id, z.uuid().parse(pageId), on === true);
-    return on === true ? "Marked as requested in URL Inspection." : "Unmarked.";
+    if (!isRequestMark(mark)) throw new Error("Unknown choice.");
+    await sop.markIndexRequest(c.id, z.uuid().parse(pageId), mark);
+    return mark === "accepted" ? "Saved: Google accepted the request." : mark === "quota" ? "Saved. The page is on tomorrow's list." : "Mark undone.";
   });
 }
