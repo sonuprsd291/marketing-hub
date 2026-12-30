@@ -1,5 +1,7 @@
 /** Reads on-page values out of HTML and checks whether an approved change is live. Pure: no server imports. */
 import type { ChangeField } from "../db/schema";
+import { addedLinks, removedLinks } from "./change-view";
+import { withoutChrome } from "../content-text";
 
 const ENT: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", "#39": "'", ndash: "–", mdash: "—", hellip: "…", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“" };
 export const decode = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z0-9]+);/gi, (m, e: string) => {
@@ -70,8 +72,15 @@ function blocksMarker(after: string): string | null {
 /** True when the page now shows the approved value. */
 export function isLive(html: string, field: ChangeField, after: string, target: Record<string, string> = {}): boolean {
   if (field === "content") {
-    // Internal links: live when every new link is on the page (the words themselves don't change).
-    if (target.hrefs) { const hrefs = [...html.matchAll(/href\s*=\s*["']([^"']+)["']/gi)].map((m) => decode(m[1]).replace(/\/+$/, "")); return target.hrefs.split(" ").filter(Boolean).every((h) => hrefs.some((x) => x === h.replace(/\/+$/, "") || x.endsWith(new URL(h).pathname.replace(/\/+$/, "")) && new URL(h).pathname !== "/")); }
+    // Links: the words themselves don't change, so the page must hold the exact link. The menu and footer don't count.
+    const body = withoutChrome(html.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " ")), added = addedLinks(after, target), gone = removedLinks(after);
+    const links = added.length || gone.length || target.hrefs ? [...body.matchAll(/<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi)].map((m) => ({ href: decode(m[1] ?? m[2]), words: norm(m[3]) })) : [];
+    const opens = (href: string, want: string) => { const at = (u: string) => { try { const x = new URL(u, "https://x.invalid"); return { host: x.host.replace(/^www\./, ""), path: `${x.pathname.replace(/\/+$/, "")}${x.search}` }; } catch { return { host: "", path: u }; } }, a = at(href), b = at(want); return a.path === b.path && (a.host === b.host || a.host === "x.invalid"); };
+    const there = (l: { href: string; words: string }) => links.some((x) => opens(x.href, l.href) && x.words.includes(norm(l.words)));
+    // Added by hand: the person may have linked other words, so the address is enough.
+    if (target.hrefs && !after.trimStart().startsWith("{")) return target.hrefs.split(" ").filter(Boolean).every((h) => links.some((x) => opens(x.href, h)));
+    if (added.some((l) => !there(l)) || gone.some(there)) return false;
+    if (target.hrefs && added.length) return true;
     const tight = (s: string) => norm(s).replace(/\s+([.,!?;:)])/g, "$1").replace(/([(])\s+/g, "$1");
     const m = tight(blocksMarker(after) ?? contentMarker(after));
     return m.length > 20 && tight(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ")).includes(m);

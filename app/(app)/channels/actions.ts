@@ -124,8 +124,11 @@ export async function createRefreshDraft(fd:FormData) {
     const {items}=await refreshCandidates(c,current,previous,25);
     const item=items.find(i=>i.page===page)??(field(fd,"any")==="1"?await pageEvidence(c,current,previous,page,field(fd,"keyword").slice(0,200)||undefined):null);if(!item)throw new Error("This page no longer matches the refresh checks for these dates. Reload the list.");
     const analysis=await savedPageAnalysis(c.id,page);
-    await buildRefreshDraft(c,current,withAnalysis(item,analysis));
-    message={ok:`Refreshed draft created with all suggestions${analysis?" and the page analysis":""} applied. Review the change log and verify flagged facts.`};
+    // The page's own form lists the edits with a tick each; without it (an older link) every edit is used.
+    const picked=fd.has("choose")?fd.getAll("edit").map(String):undefined,ready=withAnalysis(item,analysis,picked);
+    if(picked&&!ready.suggestions.some(x=>!x.startsWith("Keep as is:")))throw new Error(picked.length?"The edits changed since this page was opened. Look at the list again, then create the draft.":"Tick at least one edit for the draft.");
+    await buildRefreshDraft(c,current,ready);
+    const n=ready.suggestions.filter(x=>!x.startsWith("Keep as is:")).length;message={ok:`Refreshed draft created with ${picked?`the ${n} edit${n===1?"":"s"} you ticked`:"all suggested edits"}. Review the change log and verify flagged facts.`};
   }catch(error){message={error:error instanceof Error&&!["TimeoutError","AbortError","SyntaxError"].includes(error.name)&&!error.message.startsWith("AI request failed")&&error.message!=="fetch failed"?errorText(error):editorialError(error).replace("Topic discovery could not finish.","The refreshed draft could not be created.")};}
   finish(fd,message);
 }
@@ -141,7 +144,7 @@ export async function analyseRefreshPage(fd:FormData) {
     const a=await analysePage(c,current,item);
     // A page typed in by hand isn't in the list, so show its analysis on its Page workbench.
     if(field(fd,"toWorkbench")==="1")fd.set("returnTo",`/seo/page-improve?${new URLSearchParams({page,range:"custom",start:current.start,end:current.end})}`);
-    message=a.aiError?{error:`Page checked (score ${a.score}/100), but ${a.aiError.charAt(0).toLowerCase()}${a.aiError.slice(1)}`}:{ok:`Page analysed: score ${a.score}/100, ${a.findings.length} finding${a.findings.length===1?"":"s"}. Review them, then create the draft.`};
+    message=a.aiError?{error:`Page checked (technical checks ${a.score}/100), but ${a.aiError.charAt(0).toLowerCase()}${a.aiError.slice(1)}`}:{ok:`Page analysed: ${a.ai?.gaps.length??0} content gap${a.ai?.gaps.length===1?"":"s"}, technical checks ${a.score}/100. Choose the edits, then create the draft.`};
   }catch(error){message={error:error instanceof Error&&!["TimeoutError","AbortError"].includes(error.name)&&error.message!=="fetch failed"?errorText(error):"The page could not be read in time. Try again."};}
   finish(fd,message);
 }

@@ -2910,3 +2910,30 @@ details:where(:is([class*="rounded-"],.hub-card.p-5):not(.channel-nav,.custom-da
 .page-enter>:has(.report-new[open]),.page-enter>:has(.task-filter[open]),.page-enter>:has(.row-menu[open]),.page-enter>:has(.map-more[open]),.page-enter>:has(.studio-date[open]){position:relative;z-index:20}
 .tool-row[open]>summary{border-radius:13px 13px 0 0;border-bottom:0}
 .disclosure[open]>summary{border-bottom:0}
+
+/* Before and after of a website change: the label has its own line, and links or bold that the words don't show are marked. */
+.change-label{margin-bottom:6px;font-size:12px;font-weight:600;color:var(--ink)}
+.change-label>span{font-weight:400;color:var(--muted)}
+.change-box{border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:12px 14px;font-size:13px;line-height:1.65;color:var(--ink)}
+.change-box.is-new{border-color:#cfd9ff;background:#f7f9ff}
+.change-side{margin-bottom:2px;font-size:11px;font-weight:600;color:var(--muted)}
+.change-link{text-decoration:underline;text-underline-offset:3px;text-decoration-color:currentColor}
+.change-mark{border-radius:4px;padding:1px 3px;color:inherit}
+.change-mark.is-new{background:#dfe7ff;color:#1746ff}
+.change-mark.is-now{background:#fdecc8}
+.change-notes{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12px;color:var(--muted)}
+.done-line{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 16px}
+.done-line+.done-line{border-top:1px solid var(--line)}
+.done-line>svg{flex:none;color:#12804a}
+.done-line.is-waiting>svg{color:#a16207}
+.add-link{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));align-items:end;padding:4px 20px 20px}
+.add-link label{display:block;margin-bottom:6px;font-size:12px;font-weight:500;color:var(--muted)}
+.add-link>button{justify-self:start}
+.add-link>p{grid-column:1/-1;font-size:12px;color:var(--muted)}
+.tick-head{display:flex;align-items:center;gap:12px;font-size:14px;cursor:pointer}
+.tick-head>span:first-of-type{flex:1;min-width:0}
+.tick-n{flex:none;font-size:12px;color:var(--muted)}
+.link-group{border-top:1px solid var(--line);padding:16px 20px}
+.link-group:first-child{border-top:0}
+.link-group>details{margin:8px 0 0 28px}
+.link-group ul{margin-top:10px;display:grid;gap:12px}

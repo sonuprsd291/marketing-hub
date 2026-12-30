@@ -1,7 +1,7 @@
 // Internal link rules, checked on a small made-up site with forwarded, removed and hidden pages.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { findLinks, linkPhrase, pageBody, ideasForSource, samePage } from "../lib/internal-links-math.ts";
+import { byTarget, findLinks, findWords, linkPhrase, pageBody, ideasForSource, samePage } from "../lib/internal-links-math.ts";
 
 const S = "https://shop.test";
 const page = (main, head = "") => ({ status: 200, html: `<html><head>${head}</head><body><header><nav><a href="/boxed-aqua/">Boxed Aqua</a></nav></header><main>${main}</main><footer><a href="/boxed-aqua/">Boxed Aqua</a></footer></body></html>` });
@@ -86,4 +86,36 @@ test("a long article inside a card, or with a call to action, is still read", ()
   const long = p("This is a normal paragraph with quite a few words in it, enough to read as real text.").repeat(6);
   assert.equal(pageBody(`<body><div class="card"><h1>Guide</h1>${long}<a href="/shop">Shop now</a></div></body>`).paras.length, 6);
   assert.equal(pageBody(`<body><div class="grid"><div class="post-card"><h3>A</h3><p>A short line about a post we wrote</p></div></div>${long}</body>`).paras.length, 6);
+});
+
+const sale = { page: S + "/boxed-aqua/", anchors: ["drinking water", "paper water bottles"], position: 8, impressions: 50, score: 1, by: "map", sells: true };
+test("sentences about bans, warnings or another brand's product never link to a sales page", async () => {
+  const { brandFinder } = await import("../lib/link-topic.ts"), brands = brandFinder(["Kevala Niru"], ["boxed aqua", "pet bottle"], ["Not A Pet Bottle"]);
+  const n = (para, over = {}) => ideasForSource({ url: S + "/a/", paras: [para], links: [], ...over }, [sale], [], 3, brands).length;
+  assert.equal(n("Packaged drinking water in PET bottles is banned in Sikkim."), 0);
+  assert.equal(n("The new label warns that drinking water can hold microplastics."), 0);
+  assert.equal(n("NotAPetBottle sells paper water bottles in three sizes."), 0);
+  assert.equal(n("Not A Pet Bottle has drinking water in three sizes."), 0);
+  assert.equal(n("Bisleri's drinking water comes in many sizes."), 0);
+  assert.equal(n("Their paper water bottles come in three sizes.", { about: brands.ofPage(S + "/notapetbottle-review/", "A review") }), 0);
+  for (const ok of ["This is not a PET bottle, but paper water bottles are easy to carry.", "Kevala Niru sells drinking water in cartons.", "India's drinking water is often sold in plastic.", "Boxed Aqua is drinking water in a carton."]) assert.equal(n(ok), 1, ok);
+  assert.equal(n("PET bottles are banned there. We bring drinking water in cartons."), 1, "only the sentence itself counts");
+  assert.equal(ideasForSource({ url: S + "/a/", paras: ["Packaged drinking water is banned."], links: [] }, [{ ...sale, sells: false }]).length, 1, "a link to an article is fine");
+});
+test("only the sentence with the words is quoted, without joined blocks", () => {
+  const [i] = ideasForSource({ url: S + "/a/", paras: ["Ours come in a pack. How long does drinking water last? Ours keeps for nine months."], links: [] }, [sale]);
+  assert.equal(i.snippet, "How long does drinking water last?"); assert.equal(i.snippet.slice(i.at, i.at + 14), "drinking water");
+});
+test("ideas from articles come first and repeats are grouped by target", async () => {
+  const items = (await scan({ pages: ["/boxed-aqua/", "/paper-bottle-distributor-in-delhi-and-the-nearby-cities/", "/flask-story/"].map((x) => S + x), read: async (u) => (u.includes("distributor") ? { url: u, ...page(p("Our boxed water is in shops across the city every week.")) } : read(u)) })).items;
+  assert.ok(items.some((i) => i.source.includes("distributor")));
+  assert.ok(items.every((i, n) => n === 0 || Number(!!items[n - 1].article) >= Number(!!i.article)));
+  assert.ok(items.filter((i) => i.source.includes("distributor")).every((i) => !i.article));
+  const g = byTarget(items); assert.equal(new Set(g.map((x) => x.target)).size, g.length); assert.equal(g.flatMap((x) => x.items).length, items.length);
+});
+test("words a person chooses may be part of a longer name, but must be in a paragraph", () => {
+  const paras = ["Each water box bottle is easy to pack."];
+  assert.equal(findWords(paras, "Water Box").anchor, "water box"); assert.equal(findWords(paras, "water box bottle").at, 5);
+  assert.equal(findWords(paras, "water box bottles").closest, "water box bottle"); assert.equal(findWords(paras, "water box flask").closest, "water box"); assert.equal(findWords(paras, "steel flask").closest, null);
+  assert.match(linkPhrase(paras[0], "water box", "/x", undefined, true), /<a href="\/x">water box<\/a> bottle/);
 });

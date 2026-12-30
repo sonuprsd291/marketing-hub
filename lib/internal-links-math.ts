@@ -5,12 +5,14 @@
 import { decode, movedTo } from "./onpage/verify";
 import { sentHome } from "./missing-page-rules";
 import { isArticle, isUtilityPage } from "./seo-safe-rules";
+import { sentenceAt } from "./sentence";
+import { aboutBan, brandFinder, type BrandFinder } from "./link-topic";
 
 export type PQ = { query: string; page: string; impressions: number; clicks: number; position: number };
 export type LinkTarget = { page: string; anchors: string[]; position: number; impressions: number; score: number; level?: "main" | "tracked"; by?: LinkBasis; /** The page's own main keyword. */ main?: string; /** A page that sells, not an article. */ sells?: boolean };
 /** Who chose the target: the approved keyword map, the page set in Rankings, or only what Google shows today. */
 export type LinkBasis = "map" | "rankings" | "google";
-export type LinkIdea = { id: string; source: string; target: string; /** The words as written on the page. */ anchor: string; snippet: string; /** Where the words start in the snippet. */ at: number; by: LinkBasis; sells: boolean; why: string; position: number | null; impressions: number; score: number };
+export type LinkIdea = { id: string; source: string; target: string; /** The words as written on the page. */ anchor: string; snippet: string; /** Where the words start in the snippet. */ at: number; by: LinkBasis; sells: boolean; why: string; position: number | null; impressions: number; score: number; /** The words are in an article, not on a product or location page. */ article?: boolean };
 /** A phrase that belongs to one page. */
 export type Owner = { phrase: string; page: string; main: boolean; by: "map" | "rankings"; sells: boolean };
 
@@ -19,7 +21,7 @@ export const samePage = (a: string, b: string) => pageKey(a) === pageKey(b);
 const words = (s: string) => s.trim().split(/\s+/).length;
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Whole-word, case-insensitive match that tolerates any whitespace between words. */
-export const phraseRe = (phrase: string, flags = "i") => new RegExp(`(^|[^\\p{L}\\p{N}])(${phrase.trim().split(/\s+/).map(esc).join("\\s+")})(?=$|[^\\p{L}\\p{N}])`, `${flags}u`);
+export const phraseRe = (phrase: string, flags = "i") => new RegExp(`(^|[^\\p{L}\\p{M}\\p{N}])(${phrase.trim().split(/\s+/).map(esc).join("\\s+")})(?=$|[^\\p{L}\\p{M}\\p{N}])`, `${flags}u`);
 
 /**
  * Pages worth pointing links at: Google already shows them for a query at positions 4–30 (links can push them up),
@@ -84,9 +86,9 @@ function flatten(html: string): Flat {
   return f;
 }
 
-type Match = { from: number; to: number; anchor: string; snippet: string; at: number };
+type Match = { from: number; to: number; anchor: string; snippet: string; at: number; /** The whole sentence. */ sentence: string };
 /** Every place where the phrase stands on its own as plain words. `longer` = longer phrases that have their own page: a match inside one of them is not this phrase. `joined` = words that make another name with the first word ("paper" + "water" box). */
-function matches(f: Flat, html: string, phrase: string, longer: string[] = [], joined: Set<string> = new Set()): Match[] {
+function matches(f: Flat, html: string, phrase: string, longer: string[] = [], joined: Set<string> = new Set(), /** A person chose the words, so they may be part of a longer name. */ chosen = false): Match[] {
   const out: Match[] = [], p = phrase.trim();
   if (!p) return out;
   const covered = longer.flatMap((l) => [...f.text.matchAll(phraseRe(l, "gi"))].map((m) => [m.index + m[1].length, m.index + m[1].length + m[2].length]));
@@ -95,32 +97,39 @@ function matches(f: Flat, html: string, phrase: string, longer: string[] = [], j
     if (m[2].includes("\n") || covered.some(([a, b]) => a <= at && b >= end)) continue;
     if (f.free.slice(at, end).includes(false)) continue;
     if (/[-‑/_]$/.test(f.text.slice(0, at)) || /^[-‑/_'’][\p{L}\p{N}]/u.test(after)) continue;
-    if (joined.has(/([\p{L}\p{N}]+) $/u.exec(f.text.slice(Math.max(0, at - 40), at))?.[1].toLowerCase() ?? "")) continue;
-    const next = /^ ([\p{L}\p{N}]+)/u.exec(after)?.[1].toLowerCase();
-    if (next && !AFTER.has(next) && !/^[a-z]{3,}ed$/.test(next)) continue;
+    if (!chosen && joined.has(/([\p{L}\p{M}\p{N}]+) $/u.exec(f.text.slice(Math.max(0, at - 40), at))?.[1].toLowerCase() ?? "")) continue;
+    const next = /^ ([\p{L}\p{M}\p{N}]+)/u.exec(after)?.[1].toLowerCase();
+    if (!chosen && next && !AFTER.has(next) && !/^[a-z]{3,}ed$/.test(next)) continue;
     const from = f.from[at], to = f.to[end - 1];
     if (html.slice(from, to).includes("<")) continue; // the words are split by formatting
     out.push({ from, to, anchor: m[2], ...around(f.text, at, end) });
   }
   return out;
 }
-/** The sentence around the words, for showing where the link goes. Never runs into another paragraph. */
-function around(text: string, at: number, end: number, room = 90): { snippet: string; at: number } {
-  const top = text.lastIndexOf("\n", at - 1) + 1, foot = text.indexOf("\n", end), bottom = foot < 0 ? text.length : foot;
-  let start = Math.max(top, text.lastIndexOf(". ", at) + 1, at - room);
-  while (text[start] === " ") start++;
-  const stop = Math.min(bottom, end + room), lead = start > top ? "…" : "";
-  return { snippet: `${lead}${text.slice(start, stop).trimEnd()}${stop < bottom ? "…" : ""}`, at: lead.length + at - start };
+/** Only the sentence the words are in, for showing where the link goes. A very long one is cut around the words. */
+function around(text: string, at: number, end: number, room = 200): { snippet: string; at: number; sentence: string } {
+  const { from, to } = sentenceAt(text, at, end), start = Math.max(from, at - room), stop = Math.min(to, end + room), lead = start > from ? "…" : "";
+  return { snippet: `${lead}${text.slice(start, stop).trimEnd()}${stop < to ? "…" : ""}`, at: lead.length + at - start, sentence: text.slice(from, to) };
 }
 
 /**
  * Links the phrase where it stands on its own in plain text: never inside a link, heading, table, list or button, or as part of a longer name.
  * With `snippet`, only the place that was shown to the person is linked. Null when it isn't there.
  */
-export function linkPhrase(html: string, phrase: string, href: string, snippet?: string): string | null {
-  const same = (a: string, b: string) => a.replace(/[^\p{L}\p{N}]+/gu, " ").trim() === b.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  const m = matches(flatten(html), html, phrase).find((x) => !snippet || same(x.snippet, snippet));
+export function linkPhrase(html: string, phrase: string, href: string, snippet?: string, chosen = false): string | null {
+  const same = (a: string, b: string) => a.replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim() === b.replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
+  const m = matches(flatten(html), html, phrase, [], new Set(), chosen).find((x) => !snippet || same(x.snippet, snippet));
   return m ? `${html.slice(0, m.from)}<a href="${href.replace(/"/g, "&quot;")}">${html.slice(m.from, m.to)}</a>${html.slice(m.to)}` : null;
+}
+
+/** Where words a person chose stand in the page's normal paragraphs, or the closest words that do. */
+export function findWords(paras: string[], phrase: string): { anchor: string; snippet: string; at: number } | { closest: string | null } {
+  const flats = paras.map((html) => ({ html, flat: flatten(html) })), find = (p: string) => flats.flatMap((f) => matches(f.flat, f.html, p, [], new Set(), true))[0];
+  const m = find(phrase); if (m) return { anchor: m.anchor, snippet: m.snippet, at: m.at };
+  const w = phrase.trim().split(/\s+/);
+  const other = find(/s$/i.test(phrase.trim()) ? phrase.trim().slice(0, -1) : `${phrase.trim()}s`); if (other) return { closest: other.anchor };
+  for (let n = w.length - 1; n >= 2; n--) for (let k = 0; k + n <= w.length; k++) { const c = find(w.slice(k, k + n).join(" ")); if (c) return { closest: c.anchor }; }
+  return { closest: null };
 }
 
 // ─── Reading a page ─────────────────────────────────────
@@ -167,7 +176,7 @@ export function pageBody(raw: string): PageBody {
 // ─── Ideas ──────────────────────────────────────────────
 const flatPhrase = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 /** The same keyword in another order or number: "water bottle paper" = "paper water bottles". */
-const sameWords = (a: string, b: string) => { const n = (s: string) => flatPhrase(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/s$/, "") : w)).sort().join(" "); return n(a) === n(b); };
+const sameWords = (a: string, b: string) => { const n = (s: string) => flatPhrase(s).split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/s$/, "") : w)).sort().join(" "); return n(a) === n(b); };
 const usable = (q: string) => words(q) >= 2 && words(q) <= 6 && q.length >= 8 && q.length <= 60;
 
 /** Why this page is the target, in plain words. */
@@ -177,21 +186,23 @@ export function linkWhy(t: LinkTarget, phrase: string): string {
   return `No page in your keyword map has this phrase. Google shows this page for it (position ${Math.round(t.position * 10) / 10})`;
 }
 
-export type SourcePage = { url: string; paras: string[]; links: string[]; /** Its own main keyword, never linked away. */ own?: string | null };
+export type SourcePage = { url: string; paras: string[]; links: string[]; /** Its own main keyword, never linked away. */ own?: string | null; article?: boolean; /** Another brand this page is about. */ about?: string | null };
 /** Ideas for one source page: targets whose words stand on their own in a paragraph, that its content doesn't link to yet. */
-export function ideasForSource(source: SourcePage, targets: LinkTarget[], owners: Owner[] = [], perSource = 3): LinkIdea[] {
+export function ideasForSource(source: SourcePage, targets: LinkTarget[], owners: Owner[] = [], perSource = 3, brands: BrandFinder = brandFinder([])): LinkIdea[] {
   const out: LinkIdea[] = [], flats = source.paras.map((html) => ({ html, flat: flatten(html) })), all = flats.map((f) => f.flat.text.toLowerCase()).join("\n");
   const names = [...owners.map((o) => o.phrase), ...targets.flatMap((t) => t.anchors)].map((n) => n.split(" "));
   for (const t of targets) {
     if (out.length >= perSource) break;
+    // A sales page is never linked from a page about another brand, or from a sentence about a ban, a warning or another brand's product.
+    if (t.sells && source.about) continue;
     if (samePage(t.page, source.url) || source.links.some((l) => samePage(l, t.page))) continue;
     for (const phrase of t.anchors) {
       if ((source.own && sameWords(phrase, source.own)) || !all.includes(phrase) || out.some((o) => flatPhrase(o.anchor) === phrase)) continue;
       const longer = owners.filter((o) => o.phrase.length > phrase.length && phraseRe(phrase).test(o.phrase) && all.includes(o.phrase)).map((o) => o.phrase);
       const head = phrase.split(" ")[0], joined = new Set(names.flatMap((n) => n.flatMap((w, k) => (n[k + 1] === head && !AFTER.has(w) ? [w] : []))));
-      const m = flats.flatMap((f) => matches(f.flat, f.html, phrase, longer, joined))[0];
+      const m = flats.flatMap((f) => matches(f.flat, f.html, phrase, longer, joined)).find((x) => !t.sells || (!aboutBan(x.sentence) && !brands.inSentence(x.sentence, x.anchor)));
       if (!m) continue;
-      out.push({ id: hash(`${source.url}|${t.page}`), source: source.url, target: t.page, anchor: m.anchor, snippet: m.snippet, at: m.at, by: t.by ?? "google", sells: !!t.sells, why: linkWhy(t, phrase), position: t.position ? Math.round(t.position * 10) / 10 : null, impressions: t.impressions, score: t.score });
+      out.push({ id: hash(`${source.url}|${t.page}`), source: source.url, target: t.page, anchor: m.anchor, snippet: m.snippet, at: m.at, by: t.by ?? "google", sells: !!t.sells, why: linkWhy(t, phrase), position: t.position ? Math.round(t.position * 10) / 10 : null, impressions: t.impressions, score: t.score, article: !!source.article });
       break;
     }
   }
@@ -207,16 +218,28 @@ export type ScanInput = {
   owners: Owner[];
   ownKeyword?: (page: string) => string | null;
   level?: (query: string) => "main" | "tracked" | null;
+  /** Names of other brands the Hub knows, and a check for the client's competitors. */
+  otherBrands?: string[]; rival?: (text: string) => boolean;
   read: (url: string) => Promise<ReadPage>;
   maxSources?: number; maxReads?: number; deadline?: number; now?: () => number;
 };
 export type ScanResult = { items: LinkIdea[]; checked: number; /** Addresses left out because they forward to another page. */ forwarded: number; /** Left out because the page is gone or didn't open. */ gone: number };
-type Live = { url: string; moved: boolean; body: PageBody; noindex: boolean };
+type Facts = { body: PageBody; noindex: boolean; title: string; article: boolean };
+type Live = Facts & { url: string; moved: boolean };
+/** Pages for a trade or a place ("paper-bottle-distributor-in-delhi") read like articles by their length, but they are not. */
+const TRADE = /(^|-)(distributors?|dealers?|suppliers?|manufacturers?|wholesalers?|exporters?|franchise)(-|$)/;
+function articlePage(url: string, html: string) {
+  const slug = url.replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").pop()!.toLowerCase();
+  if (TRADE.test(slug) && !/^(how|why|what|when|is|are|can)-/.test(slug)) return false;
+  if (isArticle(url)) return true;
+  // Post pages say so in the page code, whatever their address is.
+  return /<body\b[^>]*\bclass\s*=\s*["'][^"']*\b(single-post|post-template)/i.test(html) || /<meta\b[^>]*article:published_time/i.test(html) || /"@type"\s*:\s*"(BlogPosting|NewsArticle)"/.test(html);
+}
 
 /** Reads the site and returns the links worth adding. Every address is followed first: a forwarded one is never a source or a target. */
 export async function findLinks(i: ScanInput): Promise<ScanResult> {
   const { maxSources = 60, maxReads = 220, deadline = Infinity, now = Date.now, level = () => null } = i;
-  const known = new Map<string, Live | null>(), bodies = new Map<string, { body: PageBody; noindex: boolean }>();
+  const known = new Map<string, Live | null>(), bodies = new Map<string, Facts>();
   const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, "").toLowerCase(); } catch { return ""; } };
   const onSite = (u: string) => !i.site || host(u) === host(i.site);
   async function open(url: string): Promise<Live | null> {
@@ -235,7 +258,8 @@ export async function findLinks(i: ScanInput): Promise<ScanResult> {
     const live = final ?? url, key = pageKey(live);
     if (!bodies.has(key)) {
       const body = pageBody(page!.html);
-      bodies.set(key, { noindex: (page!.html.match(/<meta\b[^>]*>/gi) ?? []).some((t) => /\bname\s*=\s*["']?(robots|googlebot)\b/i.test(t) && /noindex/i.test(t)), body: { paras: body.paras, links: body.links.map((l) => { try { return new URL(l, page!.url).toString(); } catch { return l; } }) } });
+      const heads = [/<title[^>]*>([\s\S]*?)<\/title>/i, /<h1\b[^>]*>([\s\S]*?)<\/h1>/i].map((re) => plain(re.exec(page!.html)?.[1] ?? "")).join(" \n ");
+      bodies.set(key, { title: heads, article: articlePage(live, page!.html), noindex: (page!.html.match(/<meta\b[^>]*>/gi) ?? []).some((t) => /\bname\s*=\s*["']?(robots|googlebot)\b/i.test(t) && /noindex/i.test(t)), body: { paras: body.paras, links: body.links.map((l) => { try { return new URL(l, page!.url).toString(); } catch { return l; } }) } });
     }
     return { url: live, moved: !!final, ...bodies.get(key)! };
   }
@@ -281,16 +305,24 @@ export async function findLinks(i: ScanInput): Promise<ScanResult> {
   // A page's own keyword: the map's, else the search Google shows it for most.
   const top = new Map<string, PQ>(); for (const r of rows) { const k = pageKey(r.page), b = top.get(k); if (!b || r.impressions > b.impressions) top.set(k, r); }
   const sources = [...from().values()].slice(0, maxSources), tried = [...known.values()];
+  const brands = brandFinder([i.brand, host(i.site).split(".")[0]], [...owners.map((o) => o.phrase), ...owners.map((o) => o.page.replace(/\/+$/, "").split("/").pop()!)], i.otherBrands, i.rival);
   const ideas = (s: Live) => {
     const key = pageKey(s.url), own = targets.get(key)?.main ?? i.ownKeyword?.(s.url) ?? top.get(key)?.query ?? null;
-    return ideasForSource({ url: s.url, paras: s.body.paras, links: s.body.links.map((l) => liveUrl(l) ?? l), own }, order, owners);
+    return ideasForSource({ url: s.url, paras: s.body.paras, links: s.body.links.map((l) => liveUrl(l) ?? l), own, article: s.article, about: brands.ofPage(s.url, s.title) }, order, owners, 3, brands);
   };
   // A page may already link to the target through an old address, so its own links are followed before an idea is kept.
   const hits = sources.filter((s) => ideas(s).length);
   await follow(hits.flatMap((s) => s.body.links).filter((l) => /^https?:/i.test(l) && readable(l)), undefined, maxReads + 100);
   const items = hits.flatMap(ideas);
-  // Articles that name something the client sells, without a link to it, come first.
-  return { items: items.sort((a, b) => rank(a) - rank(b) || Number(isArticle(b.source)) - Number(isArticle(a.source)) || b.score - a.score).slice(0, 60), checked: sources.length, forwarded: tried.filter((l) => l?.moved).length, gone: tried.filter((l) => !l).length };
+  // Articles first, then links the keyword map backs, then links to pages that sell.
+  return { items: items.sort((a, b) => Number(!!b.article) - Number(!!a.article) || rank(a) - rank(b) || b.score - a.score).slice(0, 60), checked: sources.length, forwarded: tried.filter((l) => l?.moved).length, gone: tried.filter((l) => !l).length };
+}
+
+/** Ideas grouped by the page they link to, best first, so one tick can take a whole group. */
+export function byTarget(items: LinkIdea[]): { target: string; sells: boolean; items: LinkIdea[] }[] {
+  const m = new Map<string, LinkIdea[]>();
+  for (const i of items) m.set(pageKey(i.target), [...(m.get(pageKey(i.target)) ?? []), i]);
+  return [...m.values()].map((list) => ({ target: list[0].target, sells: list.some((i) => i.sells), items: list }));
 }
 
 function hash(s: string) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }

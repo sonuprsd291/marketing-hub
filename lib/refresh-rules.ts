@@ -66,17 +66,19 @@ const at = (q: RefreshQuery) => `position ${q.position.toFixed(1)}, ${q.impressi
  * What to change on the page. Evidence only: every line comes from the supplied Search Console rows.
  * No FAQ per keyword: a question gets a direct answer; a search another page ranks better for gets a link, not a new section.
  */
-export function refreshSuggestions(x: { page: string; queries: RefreshQuery[]; best?: Map<string, BetterPage>; brand?: string[]; ctrFix: boolean; decl: boolean; siteWide?: boolean; striking: boolean }): string[] {
+export function refreshSuggestions(x: { page: string; queries: RefreshQuery[]; best?: Map<string, BetterPage>; brand?: string[]; ctrFix: boolean; decl: boolean; siteWide?: boolean; striking: boolean; /** The page the keyword map gives a search to, when it is not this one. */ owner?: (query: string) => string | null }): string[] {
   const list = distinctQueries(x.queries.filter((q) => !(x.brand?.length && isBranded(q.query, x.brand))));
   const out: string[] = [];
-  const gaps = list.filter((q) => q.position > 8 && q.impressions >= 10);
+  const mapped = list.filter((q) => x.owner?.(q.query)), free = list.filter((q) => !x.owner?.(q.query));
+  for (const q of mapped.slice(0, 2)) out.push(`“${q.query}” belongs to ${short(x.owner!(q.query)!)} in your keyword map. Don't add it here; link to that page instead.`);
+  const gaps = free.filter((q) => q.position > 8 && q.impressions >= 10);
   const moved = gaps.map((q) => ({ q, b: betterElsewhere(x.page, q, x.best) })).filter((m) => m.b);
   const own = gaps.filter((q) => !betterElsewhere(x.page, q, x.best)).sort((a, b) => Number(isQuestion(b.query)) - Number(isQuestion(a.query)) || b.impressions - a.impressions).slice(0, 3);
   for (const q of own) out.push(isQuestion(q.query)
     ? `Answer “${q.query}” directly: a short paragraph under a clear heading, or in the page's FAQ if it already has one (${at(q)}).`
     : `Cover “${q.query}” in a heading or the opening lines, only if the page really offers it (${at(q)}).`);
   for (const { q, b } of moved.slice(0, 2)) out.push(`“${q.query}” is better served by ${short(b!.page)} (position ${b!.position.toFixed(1)}). Don't add it here; link to that page instead.`);
-  for (const q of list.filter((q) => q.position <= 8 && q.impressions >= 10).slice(0, 2)) out.push(`Strengthen the opening and headings around “${q.query}”, where the page already ranks (position ${q.position.toFixed(1)}).`);
+  for (const q of free.filter((q) => q.position <= 8 && q.impressions >= 10).slice(0, 2)) out.push(`Strengthen the opening and headings around “${q.query}”, where the page already ranks (position ${q.position.toFixed(1)}).`);
   if (x.ctrFix) out.push("Rewrite the SEO title and meta description with the CTR Rewriter, using the search queries above.");
   const stale = x.decl && !x.siteWide;
   if (x.decl && x.siteWide) out.push("The rest of the site lost clicks by a similar amount, so this is likely the season or a Google change, not this page. Compare with the same weeks last year before rewriting.");

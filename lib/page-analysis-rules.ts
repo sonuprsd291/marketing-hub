@@ -1,8 +1,8 @@
 /** Pure on-page checks for one page against its Search Console queries. No server imports: tested in scripts/test-page-analysis.mjs. */
 import { contentPart } from "./content-text";
-export type PageQuery = { query: string; clicks: number; impressions: number; position: number };
-export type PageOutline = { title: string; description: string; h1: string[]; headings: { level: number; text: string }[]; words: number; text: string; internalLinks: number; externalLinks: number; imagesTotal: number; imagesNoAlt: number; schemaTypes: string[]; hasFaq: boolean; canonical: string; robots: string };
-export type QueryCoverage = { query: string; position: number; impressions: number; inTitle: boolean; inH1: boolean; inHeadings: boolean; inBody: boolean; status: "strong" | "partial" | "missing" };
+export type PageQuery = { query: string; clicks: number; impressions: number; position: number; /** The client's keyword decisions or rules leave this search out. */ excluded?: boolean };
+export type PageOutline = { title: string; description: string; h1: string[]; headings: { level: number; text: string }[]; words: number; text: string; internalLinks: number; externalLinks: number; imagesTotal: number; imagesNoAlt: number; schemaTypes: string[]; hasFaq: boolean; canonical: string; robots: string; /** Links in the page's own content to pages of the same site. */ pageLinks: { text: string; href: string }[]; /** Table rows with cells, and how many of them hold a link. */ tableRows: { rows: number; linked: number }; /** The day the page says it was last changed. */ modified: string | null };
+export type QueryCoverage = { query: string; position: number; impressions: number; inTitle: boolean; inH1: boolean; inHeadings: boolean; inBody: boolean; status: "strong" | "partial" | "missing"; excluded?: boolean; /** The keyword map gives this search to this other page. */ owner?: string; /** This page already links there. */ linked?: boolean };
 export type PageFinding = { severity: "high" | "medium" | "low"; area: "search" | "content" | "structure" | "links" | "media" | "schema"; text: string; fix: string };
 
 const ENT: Record<string, string> = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " ", ndash: "–", mdash: "—", rsquo: "’", lsquo: "‘", ldquo: "“", rdquo: "”", hellip: "…", rupee: "₹" };
@@ -25,16 +25,21 @@ export function outlinePage(html: string, pageUrl: string): PageOutline {
   const h1 = [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)].map((m) => strip(m[1])).filter(Boolean);
   const text = strip(body.replace(/<\/(p|div|li|h\d|section|tr)>/gi, "\n"));
   const self = host(pageUrl);
-  let internalLinks = 0, externalLinks = 0;
-  for (const m of body.matchAll(/<a\b[^>]*>/gi)) { const href = attr(m[0], "href"); if (!href || /^(#|mailto:|tel:|javascript:)/i.test(href)) continue; try { const u = new URL(href, pageUrl); if (host(u.toString()) === self) internalLinks++; else externalLinks++; } catch { /* skip */ } }
+  let internalLinks = 0, externalLinks = 0; const links: PageOutline["pageLinks"] = [];
+  for (const m of body.matchAll(/(<a\b[^>]*>)([\s\S]*?)(?=<\/a>|<a\b|$)/gi)) { const href = attr(m[1], "href"); if (!href || /^(#|mailto:|tel:|javascript:)/i.test(href)) continue; try { const u = new URL(href, pageUrl); if (host(u.toString()) === self) { internalLinks++; if (links.length < 300) links.push({ text: strip(m[2]).slice(0, 120), href: u.toString() }); } else externalLinks++; } catch { /* skip */ } }
   const imgs = [...body.matchAll(/<img\b[^>]*>/gi)].map((m) => m[0]);
   const imagesNoAlt = imgs.filter((t) => !(attr(t, "alt") ?? "").trim()).length;
+  const rows = [...body.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map((m) => m[1]).filter((r) => /<td\b/i.test(r));
+  const metaProp = metas.find((m) => /^(article:modified_time|og:updated_time)$/i.test(attr(m, "property") ?? "")), stamp = (metaProp && attr(metaProp, "content")) || /"dateModified"\s*:\s*"([^"]+)"/.exec(html)?.[1] || "";
   const hasFaq = schemaTypes.has("FAQPage") || headings.some((h) => /\b(faq|frequently asked)/i.test(h.text)) || headings.filter((h) => h.level >= 2 && h.text.trim().endsWith("?")).length >= 3;
-  return { title: dec(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1] ?? "").replace(/\s+/g, " ").trim(), description: meta("description"), h1, headings, words: text.split(/\s+/).filter(Boolean).length, text: text.slice(0, 16000), internalLinks, externalLinks, imagesTotal: imgs.length, imagesNoAlt, schemaTypes: [...schemaTypes].slice(0, 20), hasFaq, canonical: canonTag ? attr(canonTag, "href") ?? "" : "", robots: meta("robots").toLowerCase() };
+  return { title: dec(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1] ?? "").replace(/\s+/g, " ").trim(), description: meta("description"), h1, headings, words: text.split(/\s+/).filter(Boolean).length, text: text.slice(0, 16000), internalLinks, externalLinks, imagesTotal: imgs.length, imagesNoAlt, schemaTypes: [...schemaTypes].slice(0, 20), hasFaq, canonical: canonTag ? attr(canonTag, "href") ?? "" : "", robots: meta("robots").toLowerCase(), pageLinks: links, tableRows: { rows: rows.length, linked: rows.filter((r) => /<a\b[^>]*\bhref/i.test(r)).length }, modified: /^\d{4}-\d{2}-\d{2}/.test(stamp) ? stamp.slice(0, 10) : null };
 }
 
 const STOP = new Set(["the", "a", "an", "of", "for", "in", "on", "to", "and", "or", "with", "near", "me", "best", "is", "are", "what", "how", "in", "by"]);
-const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+/** Lower case words in any script. Vowel signs (\p{M}) are part of Hindi, Tamil and other words, so they stay. */
+const norm = (s: string) => s.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+export const normText = norm;
+export const addressOf = (u: string) => { let v = u; try { v = decodeURI(u); } catch { /* keep as written */ } return v.replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/^https?:\/\/(www\.)?/i, "").toLowerCase(); };
 const terms = (q: string) => norm(q).split(" ").filter((t) => t && !STOP.has(t));
 /** True when the phrase appears, or every meaningful word of it does (singular/plural tolerant). */
 export function mentions(haystack: string, query: string) {
@@ -44,19 +49,24 @@ export function mentions(haystack: string, query: string) {
   return t.length > 0 && t.every((w) => h.includes(` ${w}`) || h.includes(` ${w.replace(/s$/, "")}`));
 }
 
-export function queryCoverage(o: PageOutline, queries: PageQuery[]): QueryCoverage[] {
+export function queryCoverage(o: PageOutline, queries: PageQuery[], ownerOf: (query: string) => string | null = () => null): QueryCoverage[] {
   const heads = o.headings.map((h) => h.text).join(" \n ");
   return queries.slice(0, 15).map((q) => {
     const inTitle = mentions(o.title, q.query), inH1 = mentions(o.h1.join(" "), q.query), inHeadings = mentions(heads, q.query), inBody = mentions(o.text, q.query);
     const status = (inTitle || inH1 || inHeadings) && inBody ? "strong" : inBody || inHeadings ? "partial" : "missing";
-    return { query: q.query, position: q.position, impressions: q.impressions, inTitle, inH1, inHeadings, inBody, status };
+    const owner = ownerOf(q.query);
+    return { query: q.query, position: q.position, impressions: q.impressions, inTitle, inH1, inHeadings, inBody, status, ...(q.excluded ? { excluded: true } : {}), ...(owner ? { owner, linked: o.pageLinks.some((l) => addressOf(l.href) === addressOf(owner)) } : {}) };
   });
 }
 
 /** Evidence-only findings, most important first. Every finding names the fix. */
-export function pageFindings(o: PageOutline, cov: QueryCoverage[], pageType: "home" | "page" = "page"): PageFinding[] {
+export function pageFindings(o: PageOutline, all: QueryCoverage[], pageType: "home" | "page" = "page"): PageFinding[] {
   const out: PageFinding[] = [];
-  const top = cov[0];
+  // Searches that belong to another page, or that the client leaves out, are not gaps on this one.
+  const cov = all.filter((c) => !c.owner && !c.excluded), top = cov[0];
+  for (const c of all.filter((x) => x.owner && !x.linked && !x.excluded).slice(0, 2)) out.push({ severity: "medium", area: "links", text: `“${c.query}” belongs to ${addressOf(c.owner!).replace(/^[^/]+/, "") || "/"}/ in your keyword map, and this page doesn't link there.`, fix: "Link to that page instead of covering it here." });
+  const left = all.filter((c) => c.excluded && c.status === "missing" && c.impressions >= 30 && c.position <= 20);
+  if (left.length) out.push({ severity: "low", area: "content", text: `${left.slice(0, 3).map((c) => `“${c.query}” (${c.impressions} views)`).join(", ")} ${left.length === 1 ? "is" : "are"} not on the page, and your keyword decisions leave ${left.length === 1 ? "it" : "them"} out, so no edit is suggested.`, fix: "To cover it, mark the search as Keep in Keyword Review." });
   if (/noindex/.test(o.robots)) out.push({ severity: "high", area: "search", text: "The page tells search engines not to index it (noindex).", fix: "Remove noindex if this page should rank." });
   if (!o.title) out.push({ severity: "high", area: "search", text: "No SEO title.", fix: "Add a title of 30–60 characters with the main search term." });
   else if (o.title.length > 65) out.push({ severity: "low", area: "search", text: `SEO title is ${o.title.length} characters and gets cut off in Google.`, fix: "Shorten it to 60 characters or less." });

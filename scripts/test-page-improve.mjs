@@ -27,3 +27,9 @@ test('with analysis every area gets a step with its evidence and a tool', () => 
   const order = { high: 0, medium: 1, low: 2 };
   for (let i = 1; i < p.length; i++) assert.ok(order[p[i - 1].priority] <= order[p[i].priority]);
 });
+
+test('stale numbers come first, and a search that belongs to another page opens the form that adds the link', () => {
+  const p = improvementPlan({ ...base, analysis, here: '/seo/page-improve?client=c1&page=x', linkTo: [{ phrase: 'boxed water', page: 'https://brand.example/boxed-aqua/' }], behind: { changed: '2026-12-24', visit: '2026-12-04' }, inspect: 'https://search.google.com/x' });
+  assert.equal(p[0].id, 'index'); assert.match(p[0].why[0], /Google may not have read this version yet: the page changed on 24 December/);
+  const l = p.find((s) => s.id === 'links'); assert.equal(l.label, 'Add this link'); assert.match(l.href, /words=boxed\+water&to=.*#add-link$/);
+});

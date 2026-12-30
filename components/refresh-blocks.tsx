@@ -1,4 +1,6 @@
 import { Badge } from "./ui";
+import { ChangePair } from "./change-pair";
+import { changeView } from "@/lib/onpage/change-view";
 import { SubmitButton } from "./client-widgets";
 import { CopyText } from "./channel-tools";
 import { saveRefreshBlocks, sendRefreshToApprovals } from "@/app/(app)/onpage/actions";
@@ -57,20 +59,15 @@ export function RefreshBlocksDraft({ id, clientId, data, back, article }: { id: 
 
 /** Approval card: block-by-block before and after. */
 export function BlocksDiff({ plan }: { plan: BlocksPlan }) {
+  const quiet = !plan.insert && plan.edits.every((e) => changeView(e.before, e.html).sameText);
   return (
     <div className="space-y-2">
-      <PageKind plan={plan} />
-      <ol className="max-h-[28rem] space-y-2 overflow-auto">
-        {plan.edits.map((e) => (
-          <li key={e.id} className="grid gap-2 rounded-lg border border-gray-200 p-2 text-xs md:grid-cols-[3.5rem_1fr_1fr]">
-            <span className="font-semibold uppercase tracking-wide text-gray-500">{tag(e)}</span>
-            <div className="rounded bg-gray-50 p-2 text-gray-600"><div className="mb-0.5 text-[10px] font-semibold uppercase text-gray-400">Now</div>{textOf(e.before)}</div>
-            <div className="rounded bg-blue-50/60 p-2 text-gray-900"><div className="mb-0.5 text-[10px] font-semibold uppercase text-blue-600">New</div>{textOf(e.html)}</div>
-          </li>
-        ))}
+      {quiet ? <p className="text-xs text-gray-500">The words, images and layout stay exactly as they are.</p> : <PageKind plan={plan} />}
+      <ol className="max-h-[32rem] space-y-3 overflow-auto">
+        {plan.edits.map((e) => <li key={e.id}><ChangePair label={tag(e)} before={e.before} after={e.html} /></li>)}
         {plan.insert && (
-          <li className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-2 text-xs">
-            <div className="mb-1 text-[10px] font-semibold uppercase text-emerald-700">New section after “{plan.insert.afterText.slice(0, 60)}”</div>
+          <li className="change-box is-new">
+            <div className="change-side">New section after “{plan.insert.afterText.slice(0, 60)}”</div>
             {plan.insert.items.map((i, n) => <p key={n} className={i.kind === "heading" ? "font-semibold" : ""}>{textOf(i.html)}</p>)}
           </li>
         )}
