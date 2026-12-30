@@ -69,8 +69,8 @@ export async function PageWorkbench({ c, page, here, evidence }: { c: Client; pa
         : <form action={sendLinksToApprovals} className="space-y-2">
           <input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="back" value={here} />
           {[...w.linksIn.map((l) => ({ l, dir: "in" as const })), ...w.linksOut.map((l) => ({ l, dir: "out" as const }))].slice(0, 12).map(({ l, dir }) => <label key={l.id} className="flex items-start gap-2 text-sm">
-            <input type="checkbox" name="link" value={l.id} defaultChecked className="mt-1" />
-            <span>{dir === "in" ? <>Link <strong>here</strong> from {pagePath(l.source)}</> : <>Link to {pagePath(l.target)}</>} with “{l.anchor}”</span>
+            <input type="checkbox" name="link" value={l.id} className="mt-1" />
+            <span>{dir === "in" ? <>Link <strong>here</strong> from {pagePath(l.source)}</> : <>Link to {pagePath(l.target)}</>} with “{l.anchor}”<span className="block text-xs text-slate-500">{l.why}</span></span>
           </label>)}
           <Can permission="edit_content"><SubmitButton className="btn btn-sm">Send ticked links as drafts</SubmitButton></Can>
         </form>}

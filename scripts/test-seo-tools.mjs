@@ -45,17 +45,17 @@ test('internal links: targets rank 4–30, anchors already on the source page, n
   ];
   const t = linkTargets(rows, 'Acme');
   assert.equal(t.length, 1); assert.deepEqual(t[0].anchors, ['custom water bottles']);
-  const ideas = ideasForSource({ url: 'https://x.com/blog/a', text: 'We make Custom  Water Bottles for events.', links: [] }, t);
+  const ideas = ideasForSource({ url: 'https://x.com/blog/a', paras: ['We make Custom  Water Bottles for events.'], links: [] }, t);
   assert.equal(ideas.length, 1); assert.match(ideas[0].snippet, /Custom Water Bottles/);
-  assert.equal(ideasForSource({ url: 'https://x.com/blog/a', text: 'custom water bottles', links: ['https://www.x.com/custom'] }, t).length, 0);
+  assert.equal(ideasForSource({ url: 'https://x.com/blog/a', paras: ['custom water bottles'], links: ['https://www.x.com/custom'] }, t).length, 0);
   assert.equal(samePage('https://www.x.com/custom/', 'http://x.com/custom'), true);
 });
 test('a link is added inside plain text only, never inside an existing link', () => {
   assert.equal(linkPhrase('<p>See <a href="/x">custom water bottles</a> and custom water bottles here.</p>', 'custom water bottles', '/c'), '<p>See <a href="/x">custom water bottles</a> and <a href="/c">custom water bottles</a> here.</p>');
   assert.equal(linkPhrase('<p>Nothing here</p>', 'custom water', '/c'), null);
   assert.equal(linkPhrase('<p>uncustom water</p>', 'custom water', '/c'), null);
-  const b = pageBody('<header><a href="/menu">m</a></header><main><p>Hello <b>world</b></p></main>');
-  assert.equal(b.text, 'Hello world .'); assert.deepEqual(b.links, ['/menu']);
+  const b = pageBody('<header><a href="/menu">m</a></header><main><p>We sell <b>good</b> water in <a href="/box">boxes</a>.</p></main>');
+  assert.deepEqual(b.paras, ['We sell <b>good</b> water in <a href="/box">boxes</a>.']); assert.deepEqual(b.links, ['/box'], 'menu links are on every page, so they do not count');
 });
 test('product pages are found and their search listings checked', () => {
   assert.deepEqual(productUrls(['https://s.com/products/a-b?variant=1', 'https://s.com/collections/x/products/a-b', 'https://w.com/product/kit', 'https://w.com/blog/x']), ['https://s.com/products/a-b', 'https://w.com/product/kit/']);

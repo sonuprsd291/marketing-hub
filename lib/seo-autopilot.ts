@@ -57,10 +57,10 @@ async function technicalFixes(c: Client) {
   return { made: n.added, finished: true };
 }
 
-/** Weekly: rescan for internal-link opportunities and send the best 5 new ones (per the job's approve / go-live switches). */
+/** Weekly: rescan for internal-link opportunities and send the best 5 new ones (with a keyword map, only links the map backs; per the job's approve / go-live switches). */
 async function linksWeekly(c: Client) {
   const scan = await scanInternalLinks(c);
-  const fresh = scan.items.filter((i) => !isSent(scan, i)).slice(0, 5).map((i) => i.id);
+  const fresh = scan.items.filter((i) => !isSent(scan, i) && (i.by !== "google" || !scan.mapped)).slice(0, 5).map((i) => i.id);
   if (!fresh.length) return false;
   const r = await sendLinks(c, fresh);
   await advanceChanges(c, "links", r.rows);
