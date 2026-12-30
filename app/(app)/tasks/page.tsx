@@ -69,7 +69,7 @@ export default async function TasksPage({ searchParams }: { searchParams: SP }) 
     late: !done && isOverdue(t, today), assignee: t.assigneeId ? nameOf.get(t.assigneeId) ?? "Former member" : null,
     repeats: recurrenceLabel(t), done,
   });
-  const sections = groupTasks(shown.map((r) => r.t), today).map((g) => ({ key: g.key, label: g.label, tasks: g.tasks.map((t) => item(byId.get(t.id)!)) }));
+  const sections = groupTasks(shown.map((r) => r.t)).map((g) => ({ key: g.key, label: g.label, tasks: g.tasks.map((t) => item(byId.get(t.id)!)) }));
   const completed = show === "all" ? doneRows.map((r) => item(r, true)) : [];
 
   const chips = [

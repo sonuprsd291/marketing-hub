@@ -32,6 +32,7 @@ export function TaskList({ sections, completed, showClient, empty }: { sections:
     });
   };
 
+  const late = (s: ListSection) => s.tasks.filter((t) => t.late && !ticked[t.id]).length;
   const row = (t: ListTask) => {
     const done = ticked[t.id] ?? t.done;
     return <li key={t.id} className={`task-row${done ? " is-done" : ""}${t.id in ticked ? " is-saving" : ""}`}>
@@ -54,8 +55,8 @@ export function TaskList({ sections, completed, showClient, empty }: { sections:
 
   return <div className="task-list">
     {note && <p className={`task-list-note${note.error ? " is-error" : ""}`} role="status">{note.error ?? note.ok} <button type="button" onClick={() => setNote(null)} aria-label="Dismiss">×</button></p>}
-    {sections.length ? sections.map((s) => <section key={s.key} className={`task-section is-${s.key}`} aria-label={s.label}>
-      <h2 className="task-section-head">{s.label}<span>{s.tasks.length}</span></h2>
+    {sections.length ? sections.map((s) => <section key={s.key} className="task-section" aria-label={s.label}>
+      <h2 className="task-section-head">{s.label}<span>{s.tasks.length}</span>{late(s) > 0 && <em>{late(s)} overdue</em>}</h2>
       <ul>{s.tasks.map(row)}</ul>
     </section>) : empty}
     {completed.length > 0 && <details className="task-section task-done">

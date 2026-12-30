@@ -8,8 +8,8 @@ import { channelCondition } from "@/lib/channel-data";
 import { OPEN_MESSAGES } from "@/lib/creator-collab-rules";
 import { pendingApprovals } from "@/lib/seo-autopilot";
 
-import { type InboxTab, type InboxSection, INBOX_SECTIONS, sectionOffered } from "@/lib/inbox-sections";
-export { type InboxTab, type InboxSection, INBOX_SECTIONS, sectionOffered };
+import { type InboxTab, type InboxSection, INBOX_SECTIONS, sectionOffered, approvalGroups } from "@/lib/inbox-sections";
+export { type InboxTab, type InboxSection, INBOX_SECTIONS, sectionOffered, approvalGroups };
 
 type Row = { clientId: string; n: number };
 const add = (m: Map<string, number>, rows: Row[]) => { for (const r of rows) m.set(r.clientId, (m.get(r.clientId) ?? 0) + Number(r.n)); return m; };
@@ -19,7 +19,7 @@ const total = (m: Map<string, number>, ids: string[] | null) => [...m].reduce((n
 export async function inboxCounts(ids: string[] | null) {
   const scope = ids ? (ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]) : null;
   const [approvals, drafts, adWaiting, rep, seoIdeas, paidIdeas, socialIdeas, posts, replies, creatorMsgs, profile, gbpPosts] = await Promise.all([
-    pendingApprovals().then((rows) => rows.map((r) => ({ clientId: r.clientId, n: 1 }))).catch(() => [] as Row[]),
+    pendingApprovals().then((rows) => rows.map((r) => ({ clientId: r.clientId, n: 1, google: r.kind === "gmb" }))).catch(() => [] as (Row & { google: boolean })[]),
     db.select({ clientId: seoChanges.clientId, n: count() }).from(seoChanges).where(and(or(eq(seoChanges.status, "draft"), and(eq(seoChanges.status, "approved"), sql`${seoChanges.applied} ? 'held'`)), (scope ? inArray(seoChanges.clientId, scope) : undefined))).groupBy(seoChanges.clientId).catch(() => [] as Row[]),
     db.select({ clientId: adChanges.clientId, n: count() }).from(adChanges).where(and(inArray(adChanges.status, ["draft", "approved"]), (scope ? inArray(adChanges.clientId, scope) : undefined))).groupBy(adChanges.clientId).catch(() => [] as Row[]),
     waitingReports(scope).then((rows) => rows.map((r) => ({ clientId: r.clientId, n: 1 }))),
@@ -35,11 +35,12 @@ export async function inboxCounts(ids: string[] | null) {
   // A list opens on its top ideas, so that is what the badge counts.
   const top = (rows: Row[]) => rows.map((r) => ({ ...r, n: Math.min(Number(r.n), TOP_IDEAS) }));
   const maps: Record<InboxTab, Map<string, number>> = {
-    website: add(add(new Map(), approvals), drafts),
+    website: add(add(new Map(), approvals.filter((r) => !r.google)), drafts),
     "paid-changes": add(new Map(), adWaiting),
     reports: add(new Map(), rep),
     reviews: add(new Map(), replies),
-    profile: add(add(new Map(), profile), gbpPosts),
+    // Posts the autopilot wrote for the Google profile sit with the profile, not the website.
+    profile: add(add(add(new Map(), profile), gbpPosts), approvals.filter((r) => r.google)),
     "seo-ideas": add(new Map(), top(seoIdeas)),
     "paid-ideas": add(new Map(), top(paidIdeas)),
     social: add(add(new Map(), top(socialIdeas)), posts),

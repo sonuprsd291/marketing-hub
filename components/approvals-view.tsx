@@ -21,14 +21,16 @@ import { FIELDS, ROUTE_LABEL } from "@/lib/onpage/fields";
 const TOOL: Record<ApprovalKind, string> = { article: "/seo/article-drafting", refresh: "/seo/content-refresh", ctr: "/seo/ctr-rewriter", gmb: "/local", technical: "/seo/technical", page: "/local" };
 const excerpt = (s: string, n = 600) => { const t = s.replace(/^#+\s*/gm, "").replace(/[*_`>]/g, "").replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
 
-/** SEO > To approve: one inbox for everything the tools and the autopilot prepared. */
-export async function ApprovalsView({ searchParams, base = "/seo/approvals", embedded = false }: { searchParams: SP; base?: string; embedded?: boolean }) {
+/** SEO > To approve: one inbox for everything the tools and the autopilot prepared. `only`: just the website part, or just the posts written for the Google profile. */
+export async function ApprovalsView({ searchParams, base = "/seo/approvals", embedded = false, only }: { searchParams: SP; base?: string; embedded?: boolean; only?: "website" | "google" }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
-  const [items, list, changes, approvedRows] = await Promise.all([pendingApprovals(client?.id), db.select().from(clients).where(eq(clients.active, true)), listChanges(client?.id ?? null, ["draft", "failed"], 300).then(refreshRoutes), listChanges(client?.id ?? null, ["approved"], 300)]);
+  const google = only === "google";
+  const [pending, list, changes, approvedRows] = await Promise.all([pendingApprovals(client?.id), db.select().from(clients).where(eq(clients.active, true)), google ? [] : listChanges(client?.id ?? null, ["draft", "failed"], 300).then(refreshRoutes), google ? [] : listChanges(client?.id ?? null, ["approved"], 300)]);
+  const items = only ? pending.filter((i) => (i.kind === "gmb") === google) : pending;
   const held = approvedRows.filter((r) => r.applied.held);
   const names = new Map(list.map((c) => [c.id, c.name]));
-  const back = `${base}${client ? `?client=${client.id}` : ""}${embedded ? `${client ? "&" : "?"}tab=website` : ""}`;
+  const back = `${base}${client ? `?client=${client.id}` : ""}${embedded ? `${client ? "&" : "?"}tab=${google ? "profile" : "website"}` : ""}`;
   const ideaIds = items.filter((i) => i.source === "idea").map((i) => i.id), articleIds = items.filter((i) => i.source === "article").map((i) => i.id);
   const [ideas, articles] = await Promise.all([
     ideaIds.length ? db.select().from(contentIdeas).where(inArray(contentIdeas.id, ideaIds)) : [],
@@ -39,6 +41,7 @@ export async function ApprovalsView({ searchParams, base = "/seo/approvals", emb
   const idea = new Map(ideas.map((i) => [i.id, i])), article = new Map(articles.map((a) => [a.id, a]));
   const scoped = client ? list.filter((c) => c.id === client.id) : list;
   const total = changes.length + items.length + held.length;
+  if (google && !total) return null;
   const recent = await listChanges(client?.id ?? null, ["approved", "queued", "live", "manual", "verified"], 300);
   const moving = recent.filter((r) => r.status !== "verified").length, verifiedN = recent.filter((r) => r.status === "verified").length;
   const q = client ? `?client=${client.id}` : "";
@@ -82,7 +85,7 @@ export async function ApprovalsView({ searchParams, base = "/seo/approvals", emb
       )}
 
       {items.length > 0 && (
-        <Card title={`Content and posts (${items.length})`} className="mb-6">
+        <Card title={`${google ? "Posts written for Google" : only ? "Articles and content" : "Content and posts"} (${items.length})`} className="mb-6">
           <ul className="space-y-3">
             {items.map((i) => {
               const row = i.source === "idea" ? idea.get(i.id) : null, art = i.source === "article" ? article.get(i.id) : null;
@@ -129,7 +132,7 @@ export async function ApprovalsView({ searchParams, base = "/seo/approvals", emb
         </Card>
       )}
 
-      <p className="text-sm text-slate-500">What the weekly autopilot prepares, and whether it may approve or publish on its own, is set per client in {scoped.length === 1 ? <Link href={`/clients/${scoped[0].id}/edit#autopilot`} className="link">Client setup → SEO autopilot</Link> : <>Client setup → SEO autopilot</>}.</p>
+      {!google && <p className="text-sm text-slate-500">What the weekly autopilot prepares, and whether it may approve or publish on its own, is set per client in {scoped.length === 1 ? <Link href={`/clients/${scoped[0].id}/edit#autopilot`} className="link">Client setup → SEO autopilot</Link> : <>Client setup → SEO autopilot</>}.</p>}
     </>
   );
 }

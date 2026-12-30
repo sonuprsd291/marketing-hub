@@ -71,9 +71,9 @@ test("review replies and reports read naturally", () => {
   assert.equal(items[1].href, "/reports?client=b");
 });
 
-test("Google profile edits open the client's Profile tab", () => {
+test("Google profile edits open that part of Approvals", () => {
   const [i] = todayQueue({ ...base, approvals: { profile: [{ clientId: "a", n: 2 }] } });
-  assert.equal(i.title, "2 Google profile edits to approve"); assert.equal(i.href, "/local?client=a&part=profile#waiting"); assert.equal(i.tone, "approve");
+  assert.equal(i.title, "2 Google profile edits to approve"); assert.equal(i.href, "/inbox?client=a&tab=profile"); assert.equal(i.tone, "approve");
 });
 
 test("bigger piles first within a kind, then client name, so the order is stable", () => {
