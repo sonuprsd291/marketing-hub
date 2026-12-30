@@ -1,8 +1,6 @@
 import "server-only";
 import { and, between, eq, gte, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { db, tasks, taskLogs } from "./db";
-import { taskToday } from "./tasks";
-import { expectedDays, checkUpTo } from "./daily-work-rules";
 
 /** The hour now in India (0–23). */
 export const istHour = () => Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
@@ -27,24 +25,4 @@ export async function repeatingWork(from: string, to: string, clientIds: string[
     for (const r of rows) { const m = logs.get(r.taskId) ?? new Map<string, boolean>(); m.set(r.day, !!r.worked); logs.set(r.taskId, m); }
   }
   return { tasks: list, logs };
-}
-
-/** Per client: repeating tasks running this month, days expected so far (today from 7 PM) and days with work logged. */
-export async function monthRepeating(clientIds: string[], month: { start: string; end: string }) {
-  const out = new Map<string, { tasks: number; days: number; daysWorked: number }>();
-  if (!clientIds.length) return out;
-  const upTo = checkUpTo(taskToday(), istHour());
-  const { tasks: list, logs } = await repeatingWork(month.start, month.end, clientIds);
-  for (const t of list) {
-    if (!t.clientId) continue;
-    const r = out.get(t.clientId) ?? { tasks: 0, days: 0, daysWorked: 0 };
-    r.tasks++;
-    if (upTo >= month.start) {
-      const days = expectedDays(t, month.start, upTo < month.end ? upTo : month.end);
-      r.days += days.length;
-      r.daysWorked += days.filter((d) => logs.get(t.id)?.get(d)).length;
-    }
-    out.set(t.clientId, r);
-  }
-  return out;
 }

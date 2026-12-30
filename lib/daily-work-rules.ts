@@ -1,9 +1,6 @@
-/** Daily accountability for repeating work: which days are expected, which were logged, missed streaks, heatmaps,
- * month progress and the repeating work planned from a client's services. Pure (no server imports) so
- * scripts/test-daily-work.mjs can import it. */
+/** Daily accountability for repeating work: which days are expected, which were logged, missed streaks and
+ * heatmaps. Pure (no server imports) so scripts/test-daily-work.mjs can import it. */
 import { addDays, endOfMonth, format, getDate, getDay, parseISO } from "date-fns";
-import type { ServiceId } from "./client-services";
-import type { TaskService } from "./task-rules";
 
 const ymd = (d: Date) => format(d, "yyyy-MM-dd");
 
@@ -86,37 +83,4 @@ export function heatRows<T extends HeatTask>(tasks: T[], keyOf: (t: T) => string
   const groups = new Map<string, T[]>();
   for (const t of tasks) { const k = keyOf(t); groups.set(k, [...(groups.get(k) ?? []), t]); }
   return [...groups].map(([k, ts]) => heatRow(k, ts, logs, days, today, todayOpen)).filter((r) => r.expected || r.cells.some((c) => c === "open")).sort((a, b) => b.expected - a.expected);
-}
-
-// ─── Month progress: one-off tasks done + days logged ÷ days expected ───
-export type Progress = { tasks: number; tasksDone: number; days: number; daysWorked: number };
-/** Share of the month's work done so far, 0–100, or null when nothing is planned. */
-export const progressPct = (p: Progress) => (p.tasks + p.days ? Math.round(((p.tasksDone + Math.min(p.daysWorked, p.days)) / (p.tasks + p.days)) * 100) : null);
-
-// ─── Repeating work planned with the month, from the services a client buys ───
-export type RepeatPlan = { title: string; service: TaskService; type: string; days: number[]; perDay: number; aMonth: string };
-export const REPEAT_PLANS: Partial<Record<ServiceId, RepeatPlan[]>> = {
-  seo: [
-    // No link quotas or article-directory submissions: Google's spam policies treat those as link schemes.
-    { title: "Off-page outreach", service: "seo", type: "Backlinks / off-page", days: [2], perDay: 1, aMonth: "one session every Tuesday: business listings, suppliers, partners, associations and local press (no paid, directory or article-submission links)" },
-    { title: "Ask customers for Google reviews", service: "seo", type: "Local SEO", days: [4], perDay: 1, aMonth: "send the review link to every recent customer each Thursday (ask everyone, never only happy customers)" },
-  ],
-};
-
-/** The repeating work to create when a month is planned: runs from the later of the month start and today to the month end. */
-export function repeatingForMonth(services: ServiceId[], month: string, today: string) {
-  const first = `${month}-01`, last = ymd(endOfMonth(parseISO(first)));
-  const start = today > first ? today : first;
-  if (start > last) return [];
-  return services.flatMap((s) => REPEAT_PLANS[s] ?? []).flatMap((p) => {
-    const t = { recurrence: "weekly", repeatDays: p.days, startDate: start, endDate: last };
-    const firstDay = eachDay(start, last).find((d) => scheduledOn(t, d));
-    return firstDay ? [{ title: p.title, service: p.service, type: p.type, recurrence: "weekly" as const, repeatDays: p.days, target: p.perDay, startDate: start, dueDate: firstDay, endDate: last, aMonth: p.aMonth }] : [];
-  });
-}
-
-/** Drop planned repeating work the client already has running (same service and title, or same service and type). */
-export function newRepeating<T extends { title: string; service: string; type: string }>(rows: T[], running: { title: string; service: string; type: string | null }[]) {
-  const norm = (s: string | null) => (s ?? "").trim().toLowerCase();
-  return rows.filter((r) => !running.some((x) => x.service === r.service && (norm(x.title) === norm(r.title) || (!!x.type && norm(x.type) === norm(r.type)))));
 }

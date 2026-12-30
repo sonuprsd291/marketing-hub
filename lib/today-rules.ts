@@ -3,7 +3,7 @@
 export type TodayTone = "urgent" | "approve" | "work" | "review";
 export type TodayKind =
   | "critical-alerts" | "sync" | "failed-posts" | "alerts"
-  | "my-overdue" | "team-overdue" | "unplanned"
+  | "my-overdue" | "team-overdue"
   | "ad-changes" | "website" | "social" | "reviews" | "profile" | "reports"
   | "unassigned" | "ideas";
 export type TodayItem = {
@@ -32,9 +32,6 @@ export type TodayInput = {
   alerts?: AlertCount[];
   failedPosts?: ClientCount[];
   overdue?: OverdueCount[];
-  /** Active clients with no work planned this month. */
-  unplanned?: string[];
-  month?: string;
   approvals?: Partial<Record<ApprovalKind, ClientCount[]>>;
   unassigned?: number;
   ideas?: number;
@@ -52,7 +49,7 @@ const withClient = (path: string, id: string | null, extra = "") => {
 /** How much each kind matters. Money and broken data first, then late work, then approvals that block the team, then optional reviews. */
 export const WEIGHT: Record<TodayKind, number> = {
   "critical-alerts": 100, sync: 90, "failed-posts": 80, alerts: 70,
-  "my-overdue": 60, "team-overdue": 55, unplanned: 50,
+  "my-overdue": 60, "team-overdue": 55,
   "ad-changes": 48, website: 46, social: 44, reviews: 42, profile: 41, reports: 40,
   unassigned: 20, ideas: 10,
 };
@@ -93,10 +90,6 @@ export function todayQueue(i: TodayInput): TodayItem[] {
     push("my-overdue", o.clientId, o.mine, `${plural(o.mine, "of your tasks is", "of your tasks are")} overdue`, "Finish them or move the due date so the plan stays honest.", withClient("/tasks", o.clientId, "show=overdue&who=me&view=list"), "Open my tasks");
     push("team-overdue", o.clientId, o.n - o.mine, `${plural(o.n - o.mine, "team task")} overdue`, "Check in with the owner or reassign.", withClient("/tasks", o.clientId, "show=overdue&view=list"), "See overdue");
   }
-  // Many unplanned clients (start of the month): one line for all of them, not one each.
-  const unplanned = (i.unplanned ?? []).filter(inScope);
-  if (unplanned.length > 3) out.push({ key: "unplanned:agency", kind: "unplanned", tone: "work", n: unplanned.length, clientId: null, client: only ? null : "All clients", title: `${plural(unplanned.length, "client has", "clients have")} no plan for ${i.month ?? "this month"}`, detail: "Plan each month in one click from the services the client buys.", href: "/dashboard#board-title", action: "Plan the month" });
-  else for (const id of unplanned) push("unplanned", id, 1, `${i.month ?? "This month"} isn't planned yet`, "Plan the month in one click from the services the client buys.", `/tasks?client=${id}`, "Plan the month");
   for (const [kind, rows] of Object.entries(i.approvals ?? {}) as [ApprovalKind, ClientCount[]][]) {
     const a = APPROVAL[kind];
     if (a.service && !s[a.service]) continue;
