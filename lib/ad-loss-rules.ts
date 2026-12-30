@@ -21,7 +21,10 @@ export function worstCampaign<T extends AdSales & { name: string }>(list: T[]): 
 export type LossAlert = { type: "meta_losing_money" | "gads_losing_money"; severity: "critical"; message: string };
 export function lossAlert(platform: "meta" | "google_ads", t: AdSales, worst: (AdSales & { name: string }) | null, money: (n: number) => string): LossAlert {
   const label = platform === "meta" ? "Meta Ads" : "Google Ads";
-  const sold = t.purchases > 0 ? `${label} spent ${money(t.spend)} and sold ${money(t.purchaseRevenue)}, by its own count: ${money(t.purchaseRevenue / t.spend)} back for every ${money(1)}, before product and courier costs.` : `${label} spent ${money(t.spend)} without a recorded sale. Check first that purchases are being tracked.`;
+  const alert = (message: string): LossAlert => platform === "meta" ? { type: "meta_losing_money", severity: "critical", message } : { type: "gads_losing_money", severity: "critical", message };
+  // No sale at all is more often broken tracking or a broken checkout than a weak offer, so that comes first.
+  if (!t.purchases) return alert(`${label} spent ${money(t.spend)} in the last ${LOSS_DAYS} days without one recorded sale. Make a test order: check that the checkout works and that the purchase is counted.${worst ? ` The most was spent on “${worst.name}”: ${money(worst.spend)} in the last 7 days.` : ""}`);
+  const sold = `${label} spent ${money(t.spend)} and sold ${money(t.purchaseRevenue)}, by its own count: ${money(t.purchaseRevenue / t.spend)} back for every ${money(1)}, before product and courier costs.`;
   const message = `Ads cost more than they sold in the last ${LOSS_DAYS} days. ${sold}${worst ? ` Look first at “${worst.name}”: ${money(worst.spend)} spent and ${money(worst.purchaseRevenue)} sold in the last 7 days.` : ""} Lower the budget or fix the offer before spending more.`;
-  return platform === "meta" ? { type: "meta_losing_money", severity: "critical", message } : { type: "gads_losing_money", severity: "critical", message };
+  return alert(message);
 }

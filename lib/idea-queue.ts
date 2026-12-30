@@ -59,7 +59,8 @@ export async function tidyIdeas(now = new Date(), only?: string[]): Promise<{ me
       const plan = tidyPlan(rows, facts(id), now, new Set(broken.keys()), (p) => state(id, p)), byId = new Map(rows.map((r) => [r.id, r])), at = now.toISOString();
       await db.transaction(async (tx) => {
         const put = (patch: Record<string, unknown>) => sql`${contentIdeas.data} || ${JSON.stringify(patch)}::jsonb`;
-        for (const i of rows.filter((x) => broken.has(x.id) && canGoBack(x))) {
+        const old = new Set(plan.archive.map((x) => x.id));
+        for (const i of rows.filter((x) => broken.has(x.id) && !old.has(x.id) && canGoBack(x))) {
           const [moved] = await tx.update(contentIdeas).set({ status: "new", data: put(backToReview(broken.get(i.id)!.map((h) => h.text).join(" "), now)) }).where(and(eq(contentIdeas.id, i.id), eq(contentIdeas.status, "approved"))).returning({ id: contentIdeas.id });
           if (moved) out.back++;
         }
@@ -74,7 +75,7 @@ export async function tidyIdeas(now = new Date(), only?: string[]): Promise<{ me
           await tx.update(contentIdeas).set({ data: put({ alsoCovers: [...new Set([...had, ...list.map((x) => x.title)])].slice(0, 20) }), lastOpenedAt: new Date(Math.max(keep.lastOpenedAt.getTime(), ...list.map((x) => x.lastOpenedAt.getTime()))) }).where(eq(contentIdeas.id, into));
         }
         // Checked again in the update: an idea restored a moment ago stays.
-        for (const why of new Set(plan.archive.map((x) => x.why))) out.archived += (await tx.update(contentIdeas).set({ status: "archived", data: put({ putAwayAt: at, putAwayWhy: why }) }).where(and(inArray(contentIdeas.id, plan.archive.filter((x) => x.why === why).map((x) => x.id)), eq(contentIdeas.status, why === "idle" ? "approved" : "new"), sql`coalesce((${field("restoredAt")})::timestamptz, 'epoch') < ${new Date(now.getTime() - (ARCHIVE_DAYS - 1) * 86400000)}`)).returning({ id: contentIdeas.id })).length;
+        for (const why of new Set(plan.archive.map((x) => x.why))) out.archived += (await tx.update(contentIdeas).set({ status: "archived", data: put({ putAwayAt: at, putAwayWhy: why }) }).where(and(inArray(contentIdeas.id, plan.archive.filter((x) => x.why === why).map((x) => x.id)), why === "idle" ? inArray(contentIdeas.status, ["approved", "new"]) : eq(contentIdeas.status, "new"), sql`(${field("restoredAt")} is not distinct from ${contentIdeas.data}->'backToReview'->>'at' or coalesce((${field("restoredAt")})::timestamptz, 'epoch') < ${new Date(now.getTime() - (ARCHIVE_DAYS - 1) * 86400000)})`)).returning({ id: contentIdeas.id })).length;
       });
     } catch (e) { out.errors.push(`${id}: ${e instanceof Error ? e.message : e}`); }
   }

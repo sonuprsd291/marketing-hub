@@ -20,5 +20,5 @@ test("the alert gives the figures and says whose count it is", () => {
   const a = lossAlert("meta", t(41855, 108, 38792), { name: "Soap", ...t(9998, 24, 9607) }, money);
   assert.equal(a.type, "meta_losing_money"); assert.equal(a.severity, "critical");
   assert.match(a.message, /spent ₹41855\.00 and sold ₹38792\.00, by its own count: ₹0\.93 back for every ₹1\.00/); assert.match(a.message, /“Soap”: ₹9998\.00 spent and ₹9607\.00 sold/);
-  const none = lossAlert("google_ads", t(9000, 0, 0), null, money); assert.equal(none.type, "gads_losing_money"); assert.match(none.message, /Check first that purchases are being tracked/);
+  const none = lossAlert("google_ads", t(9000, 0, 0), null, money); assert.equal(none.type, "gads_losing_money"); assert.match(none.message, /without one recorded sale\. Make a test order/); assert.doesNotMatch(none.message, /cost more than they sold/);
 });

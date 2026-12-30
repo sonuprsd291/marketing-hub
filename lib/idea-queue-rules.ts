@@ -107,8 +107,16 @@ export function staleReason(i: Pick<SavedIdea, "type" | "data" | "createdAt"> & 
   return Math.max(i.createdAt.getTime(), i.type === "local_page" ? i.lastOpenedAt?.getTime() ?? 0 : 0) <= cut ? "old" : null;
 }
 
-/** An approved idea nobody has built on. Counts from the last time it was made, opened or put back. */
-export const idle = (i: Pick<SavedIdea, "type" | "data" | "status" | "createdAt" | "lastOpenedAt">, now: Date) => canGoBack(i) && Math.max(i.createdAt.getTime(), i.lastOpenedAt.getTime(), typeof i.data.restoredAt === "string" ? Date.parse(i.data.restoredAt) || 0 : 0) <= now.getTime() - IDLE_DAYS * 86400000;
+/**
+ * An approved idea nobody has built on, counted from the day it was made or a person put it back. lastOpenedAt says nothing here:
+ * it is only kept for ideas to review. One that was already this old when the daily tidy sent it back to review counts too.
+ */
+export function idle(i: Pick<SavedIdea, "type" | "data" | "status" | "createdAt">, now: Date): boolean {
+  const at = (x: unknown) => (typeof x === "string" ? Date.parse(x) || 0 : 0), old = (from: number, to: number) => from <= to - IDLE_DAYS * 86400000;
+  const sent = at((i.data.backToReview as { at?: unknown } | undefined)?.at), back = at(i.data.restoredAt);
+  if (i.status === "new") return sent > 0 && back === sent && old(i.createdAt.getTime(), sent) && canGoBack({ ...i, status: "approved" });
+  return canGoBack(i) && old(Math.max(i.createdAt.getTime(), back), now.getTime());
+}
 
 export type Tidy = { merge: { id: string; into: string }[]; archive: { id: string; why: StaleWhy }[] };
 /**
@@ -118,7 +126,7 @@ export type Tidy = { merge: { id: string; into: string }[]; archive: { id: strin
  * never hides a clean one. What a person restored is left alone.
  */
 export function tidyPlan(ideas: SavedIdea[], facts: ImpactFacts, now: Date, broken: ReadonlySet<string> = new Set(), pageState?: (page: string) => PageState | null | undefined): Tidy {
-  const own = ideas.filter(isIdea), archive = own.flatMap((i) => { const why = i.status === "new" ? staleReason(i, now, pageState) : idle(i, now) ? "idle" as const : null; return why ? [{ id: i.id, why }] : []; }), gone = new Set(archive.map((x) => x.id));
+  const own = ideas.filter(isIdea), archive = own.flatMap((i) => { const why = idle(i, now) ? "idle" as const : i.status === "new" ? staleReason(i, now, pageState) : null; return why ? [{ id: i.id, why }] : []; }), gone = new Set(archive.map((x) => x.id));
   const list = rankIdeas(own.filter((i) => !gone.has(i.id)), facts), order = (i: SavedIdea) => (i.status === "approved" ? 0 : broken.has(i.id) ? 2 : 1);
   const owner = new Map<string, string>(), merge: Tidy["merge"] = [];
   for (const i of list.sort((a, b) => order(a) - order(b))) {
