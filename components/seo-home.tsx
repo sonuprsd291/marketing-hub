@@ -13,7 +13,7 @@ import { indexedText, pageOneText, dailyClicks, phaseLines, releaseLine } from "
 import { rankTable } from "@/lib/rank-tracker";
 import { pagePath } from "@/lib/seo-queue-rules";
 import { TrendChart } from "@/components/charts";
-import { Badge, Card, NextStepCard, Stat } from "@/components/ui";
+import { Badge, Card, Fold, NextStepCard, Numbers } from "@/components/ui";
 import { scanLogs } from "@/lib/scan-log";
 import { scanText } from "@/lib/scan-rules";
 import { ThisWeek } from "@/components/this-week";
@@ -82,26 +82,19 @@ export async function SeoHome({ clients, states, range, dates }: { clients: Clie
       <div>{dates}</div>
 
       <Card title={`${one ? "How Google search is going" : "At a glance"} · ${prettyRange(range.current)}`} actions={one ? <Link href="/seo/performance" className="link text-xs">Clicks from Google</Link> : undefined}>
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">{tiles.map((t) => <Stat key={t.label} {...t} />)}</div>
+        <Numbers cells={tiles} className="is-plain" />
         {total && !fair && <p className="mt-3 text-xs text-slate-500">No comparison: the period before has too few clicks or missing days.</p>}
         {one && connected.length > 0 && (daily ? <div className="mt-5"><p className="mb-1 text-xs font-medium text-slate-600">Clicks per day</p><TrendChart height={180} data={daily.map((d) => ({ date: d.date.slice(5), clicks: d.clicks }))} series={[{ key: "clicks", label: "Clicks", color: "#1746ff" }]} /></div> : <p className="mt-4 text-sm text-slate-500">Too few days of clicks to draw a line for these dates.</p>)}
       </Card>
 
-      <div className={one ? "seo-pair" : undefined}>
-        {lines.length > 0 && <section className="seo-top" aria-labelledby="seo-work-title">
-          <div className="seo-top-head"><h2 id="seo-work-title">Where the work stands</h2><Link href="/seo/steps" className="link text-sm">All steps →</Link></div>
-          <ul className="seo-phases">{lines.map((l) => <li key={l.key}>
-            <div><strong>{l.title}</strong><Badge tone={l.tone}>{l.label}</Badge></div>
-            <span className="seo-phase-bar" aria-hidden="true"><i style={{ width: `${l.percent ?? 0}%` }} /></span>
-            <p>{l.text}</p>
-          </li>)}</ul>
-        </section>}
+      <div>
+
 
         {(one || items.length > 0) && <section className="seo-top" aria-labelledby="seo-top-title">
           <div className="seo-top-head"><h2 id="seo-top-title">Top jobs</h2>{items.length > 0 && <Link href="/seo/queue" className="link text-sm">See today&apos;s list →</Link>}</div>
           {one && <p className="seo-top-note">{high} high priority · {toApprove ? <Link href="/inbox?tab=website" className="link">{toApprove} waiting for your approval</Link> : "nothing waiting for your approval"} · website {scans.get(one.id)!.text.toLowerCase()}</p>}
           {!items.length ? <p className="text-sm text-slate-500">{everScanned ? "Nothing to do right now." : <>Unknown until the website is scanned. <Link href="/seo/technical" className="link">Scan the website</Link></>}</p>
-            : <ol>{todayList(items, one ? 4 : 5).map((i, n) => <li key={`${i.clientId}:${i.key}`}>
+            : <ol>{todayList(items, 3).map((i, n) => <li key={`${i.clientId}:${i.key}`}>
               <Link href={queueHref(i.clientId)} className={`seo-top-row is-${i.priority}`}>
                 <span className="queue-rank" aria-hidden="true">{n + 1}</span>
                 <span className="min-w-0 flex-1"><span className="seo-top-title">{i.title}</span><span className="seo-top-meta">{KIND_LABEL[i.kind]}{one ? "" : ` · ${i.clientName}`}</span></span>
@@ -111,18 +104,23 @@ export async function SeoHome({ clients, states, range, dates }: { clients: Clie
         </section>}
       </div>
 
-      {one && <section className="seo-top" aria-labelledby="seo-changes-title">
-        <div className="seo-top-head"><h2 id="seo-changes-title">What recent changes did</h2>{releases.length > 0 && <Link href="/seo/changes" className="link text-sm">All results →</Link>}</div>
+      {lines.length > 0 && <Fold title="Where the work stands" hint={lines.map((l) => `${l.title}: ${l.label.toLowerCase()}`).join(" · ")}>
+          <ul className="seo-phases">{lines.map((l) => <li key={l.key}>
+            <div><strong>{l.title}</strong><Badge tone={l.tone}>{l.label}</Badge></div>
+            <span className="seo-phase-bar" aria-hidden="true"><i style={{ width: `${l.percent ?? 0}%` }} /></span>
+            <p>{l.text}</p>
+          </li>)}</ul>
+        <p className="mt-3"><Link href="/seo/steps" className="link text-sm">All steps →</Link></p></Fold>}
+      {one && <Fold title="What recent changes did" hint={releases.length ? `${releases.length} latest page changes` : "No page changes yet"}>
         {!releases.length ? <p className="text-sm text-slate-500">No page changes yet. Each change is compared with the four weeks before it, once four weeks have passed.</p>
           : <ul className="seo-results">{releases.map((r) => {
             const result = r.result as { verdict?: string; after?: { clicks?: number } } | null;
             const l = releaseLine({ url: r.url, changedOn: r.changedOn, freezeUntil: r.freezeUntil, ended: !!r.endedAt, endReason: r.endReason, before: (r.baseline as { clicks?: number } | null)?.clicks ?? null, after: result?.after?.clicks ?? null, verdict: result?.verdict ?? null }, today(), shortDay);
             return <li key={r.id}><strong>{pagePath(r.url)}</strong><span>changed {shortDay(r.changedOn)}</span><Badge tone={l.tone}>{l.label}</Badge><span className="seo-result-text">{l.text}</span></li>;
           })}</ul>}
-      </section>}
+      {releases.length > 0 && <p className="mt-3"><Link href="/seo/changes" className="link text-sm">All results →</Link></p>}</Fold>}
 
-      {byClient.length > 0 && <section className="seo-top" aria-labelledby="seo-clients-title">
-        <div className="seo-top-head"><h2 id="seo-clients-title">By client</h2><span className="text-xs text-slate-500">Approvals first, then high-priority work</span></div>
+      {byClient.length > 0 && <Fold title="By client" hint="To do, approvals and website scan for each client">
         <div className="seo-client-table">
           <table>
             <thead><tr><th scope="col">Client</th><th scope="col">To do</th><th scope="col">High priority</th><th scope="col">Waiting approval</th><th scope="col">Website scan</th><th scope="col">Top job</th></tr></thead>
@@ -136,9 +134,9 @@ export async function SeoHome({ clients, states, range, dates }: { clients: Clie
             </tr>)}</tbody>
           </table>
         </div>
-      </section>}
+      </Fold>}
 
-      {one && <ThisWeek clientId={one.id} />}
+      {one && <Fold title="This week" hint="What the weekly jobs did"><ThisWeek clientId={one.id} /></Fold>}
     </div>
   );
 }
@@ -150,6 +148,6 @@ export async function TrafficAlerts({ clients }: { clients: Client[] }) {
   if (!open.length) return null;
   const name = new Map(clients.map((c) => [c.id, c.name]));
   return <section className="seo-alerts" role="alert" aria-label="Open traffic alerts">
-    {open.map((a) => <p key={a.id} className={a.severity === "critical" ? "is-critical" : undefined}><span>{clients.length > 1 && <strong>{name.get(a.clientId)}: </strong>}{a.message}</span><small>since {prettyDate(a.day)}</small><Link href={`/dashboard?${new URLSearchParams({ tab: "alerts", client: a.clientId })}`} className="link">Open alert</Link></p>)}
+    {open.length > 2 ? <p className={open.some((a) => a.severity === "critical") ? "is-critical" : undefined}><span><strong>{open.length} open traffic alerts</strong>{clients.length > 1 && ` for ${new Set(open.map((a) => a.clientId)).size} clients`}</span><Link href={`/dashboard?${new URLSearchParams({ tab: "alerts", ...(clients.length === 1 ? { client: clients[0].id } : {}) })}`} className="link">Open alerts</Link></p> : open.map((a) => <p key={a.id} className={a.severity === "critical" ? "is-critical" : undefined}><span>{clients.length > 1 && <strong>{name.get(a.clientId)}: </strong>}{a.message}</span><small>since {prettyDate(a.day)}</small><Link href={`/dashboard?${new URLSearchParams({ tab: "alerts", client: a.clientId })}`} className="link">Open alert</Link></p>)}
   </section>;
 }

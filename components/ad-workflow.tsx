@@ -10,7 +10,7 @@ import { tickAdItem } from "@/app/(app)/ads/workflow-actions/actions";
 import { ChooseClient } from "./choose-client";
 import { SubmitButton } from "./client-widgets";
 import { Can } from "./permissions";
-import { Badge, Card, Empty, Flash, NextStepCard, PageHeader, Table } from "./ui";
+import { Badge, Card, Empty, Flash, Fold, NextStepCard, PageHeader, Table } from "./ui";
 
 /** Read once per page, however many parts of it need the steps. */
 const workflowOf = cache(async (c: Client) => (await adWorkflowFor([c])).get(c.id)!);
@@ -72,16 +72,28 @@ export async function AdStanding({ client }: { client: Client }) {
   </div>;
 }
 
-/** All clients: the next ads job for each, clients with something to fix first. */
-export async function AdsByClient() {
+/** The next ads job for each client, clients with something to fix first. Read once per page. */
+const jobsByClient = cache(async () => {
   const list = (await activeClients()).filter((c) => offersAds(c)), all = await adWorkflowFor(list);
-  if (!list.length) return null;
-  const rows = list.map((c) => { const { states } = all.get(c.id)!; return { c, phases: adPhaseStates(states), next: adNext(states, 1)[0], problems: states.reduce((n, s) => n + s.problems, 0) }; }).sort((a, b) => b.problems - a.problems || a.c.name.localeCompare(b.c.name));
-  return <Card padded={false} title="Do this next, by client" className="mt-6"><Table head={["Client", "Do this next", ...rows[0].phases.map((p) => p.phase.title)]}>{rows.map(({ c, phases, next }) => <tr key={c.id}>
+  return list.map((c) => { const { states } = all.get(c.id)!; return { c, phases: adPhaseStates(states), next: adNext(states, 1)[0], problems: states.reduce((n, s) => n + s.problems, 0) }; }).sort((a, b) => b.problems - a.problems || a.c.name.localeCompare(b.c.name));
+});
+
+/** All clients: the one thing to do next. */
+export async function AdNextAll() {
+  const first = (await jobsByClient()).find((r) => r.next);
+  if (!first?.next) return null;
+  return <NextStepCard label={`${first.problems ? "Fix this first" : "Do this next"} · ${first.c.name}`} title={first.next.item.act} action={<Link href={adHref(first.next.item.href, first.c.id)} className="btn-primary">{first.next.item.go} →</Link>}>{first.next.item.detail}</NextStepCard>;
+}
+
+/** All clients: every client's next step, folded. */
+export async function AdsByClient() {
+  const rows = await jobsByClient(), more = rows.length;
+  if (!more) return null;
+  return <Fold padded={false} title="Next step for every client" hint={`${more} ${more === 1 ? "client" : "clients"}${rows.some((r) => r.problems) ? `, ${rows.filter((r) => r.problems).length} with something to fix` : ""}`}><Table head={["Client", "Do this next", ...rows[0].phases.map((p) => p.phase.title)]}>{rows.map(({ c, phases, next }) => <tr key={c.id}>
     <td><Link href={`/ads?client=${c.id}`} className="font-medium hover:text-indigo-600">{c.name}</Link></td>
     <td>{next ? <><p className="font-medium">{next.item.act}</p><p className="text-xs text-slate-500">{next.item.detail}</p></> : <span className="text-slate-500">Nothing right now</span>}</td>
     {phases.map((p) => <td key={p.phase.key} className="tabular-nums">{p.problems ? <span className="font-medium text-red-700">{p.problems} to fix</span> : p.total ? `${p.done}/${p.total}` : "–"}</td>)}
-  </tr>)}</Table></Card>;
+  </tr>)}</Table></Fold>;
 }
 
 /** Ads → step 1: is each account connected, is data arriving and are results being counted? */

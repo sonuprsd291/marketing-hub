@@ -133,8 +133,8 @@ test("a frozen address with a query never freezes the page without it", () => {
   assert.equal(buildQueue({ ...base, pages: [weak], frozen: [{ url: "https://shop.in/?p=12", freezeUntil: "2027-01-10" }] }).length, 1);
 });
 
-test("today is at most ten jobs, in value order, without items that only wait", () => {
+test("today is at most five jobs, in value order, without items that only wait", () => {
   const q = [{ key: "waiting:x" }, ...Array.from({ length: 338 }, (_, i) => ({ key: `page:${i}` }))];
   const t = todayList(q);
-  assert.equal(t.length, 10); assert.equal(t[0].key, "page:0"); assert.equal(todayList(q.slice(0, 3)).length, 2); assert.deepEqual(todayList([]), []);
+  assert.equal(t.length, 5); assert.equal(t[0].key, "page:0"); assert.equal(todayList(q.slice(0, 3)).length, 2); assert.deepEqual(todayList([]), []);
 });

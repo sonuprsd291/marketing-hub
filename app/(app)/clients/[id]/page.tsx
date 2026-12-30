@@ -17,7 +17,7 @@ import { clientGroupOf } from "@/lib/client-group-query";
 import { prettyRange } from "@/lib/dates";
 import { totalsFor, derived, dailySeries, toChart } from "@/lib/metrics";
 import { money, num, pct } from "@/lib/format";
-import { Card, Stat, Badge, statusTone, Table, Empty, Flash } from "@/components/ui";
+import { Fold, Card, Numbers, Badge, statusTone, Table, Empty, Flash } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
 import { CampaignTable } from "@/components/campaign-table";
 import { ClientHeader } from "@/components/client-header";
@@ -33,7 +33,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
   const c = await getClientOr404((await params).id);
   const sp = await searchParams;
   const here = `/clients/${c.id}?${rangeQuery(sp)}`;
-  if (isEcommerce(c)) return <><EcommerceDashboard client={c} sp={sp} workspace /><div className="mt-6 max-w-2xl"><AiLessonsCard clientId={c.id} /></div></>;
+  if (isEcommerce(c)) return <><EcommerceDashboard client={c} sp={sp} workspace /><div className="mt-2.5"><Fold title="What the AI has learned" hint="Rules from your approvals and edits"><AiLessonsCard clientId={c.id} bare /></Fold></div></>;
   const { current, previous } = selectedRange(sp);
   const chart = current;
 
@@ -75,8 +75,8 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
     <>
       {profileGaps.length > 0 && (
         <Can permission="manage_clients">
-          <div role="note" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-            <strong>AI marketing profile is {profileDone.done} of {profileDone.total} complete.</strong> Articles, posts, ads and rewrites for this client will be generic until you add: {profileGaps.map((f) => f.label.toLowerCase()).join(", ")}.{" "}
+          <div role="note" className="mb-4 text-sm text-slate-600">
+            AI drafts stay generic until the business profile is filled in ({profileDone.done} of {profileDone.total} done).{" "}
             <Link href={`/clients/${c.id}/edit`} className="link">Complete the profile</Link>
           </div>
         </Can>
@@ -98,18 +98,17 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
       {(() => {
         // With no paid media, the SEO and website numbers get the room instead of leaving gaps.
         const tiles = [
-          offerAds && <Stat key="spend" label="Ad spend" value={m(ads.spend)} cur={ads.spend} prev={adsPrev.spend} />,
-          offerAds && <Stat key="leads" label="Leads / conv." value={num(ads.leads, 1)} cur={ads.leads} prev={adsPrev.leads} />,
-          offerAds && <Stat key="cpl" label="Cost per lead" value={ads.leads ? m(derived(ads).cpl) : "—"} cur={derived(ads).cpl} prev={derived(adsPrev).cpl} invert />,
-          offerSeo && <Stat key="clicks" label="Organic clicks" value={num(seo.clicks)} cur={seo.clicks} prev={seoPrev.clicks} hint={offerAds ? `pos ${derived(seo).position.toFixed(1)} · ~3 days behind` : "Final data, ~3 days behind"} />,
-          offerSeo && !offerAds && <Stat key="impr" label="Impressions" value={num(seo.impressions)} cur={seo.impressions} prev={seoPrev.impressions} hint="Times you appeared in Google" />,
-          offerSeo && !offerAds && <Stat key="pos" label="Average position" value={seo.impressions ? derived(seo).position.toFixed(1) : "—"} cur={derived(seo).position} prev={derived(seoPrev).position} invert places hint="Lower is better" />,
-          offerSeo && !offerAds && <Stat key="ctr" label="Search CTR" value={seo.impressions ? pct(derived(seo).ctr) : "—"} cur={derived(seo).ctr} prev={derived(seoPrev).ctr} hint="Clicks ÷ impressions" />,
-          <Stat key="sessions" label="Sessions" value={num(ga.sessions)} cur={ga.sessions} prev={gaPrev.sessions} hint={offerAds ? `${num(ga.conversions, 1)} key events` : `${num(ga.users)} users`} />,
-          !offerAds && <Stat key="events" label="Key events" value={num(ga.conversions, 1)} cur={ga.conversions} prev={gaPrev.conversions} hint={ga.sessions ? `${pct(derived(ga).convRate)} of sessions` : "Set up key events in GA4"} />,
-        ].filter(Boolean);
-        const cols = ["", "lg:grid-cols-1", "lg:grid-cols-2", "lg:grid-cols-3", "lg:grid-cols-4", "lg:grid-cols-5", "lg:grid-cols-3 2xl:grid-cols-6"][Math.min(tiles.length, 6)];
-        return <div className={`grid grid-cols-2 gap-4 ${cols}`}>{tiles}</div>;
+          offerAds && { label: "Ad spend", value: m(ads.spend), cur: ads.spend, prev: adsPrev.spend },
+          offerAds && { label: "Leads / conv.", value: num(ads.leads, 1), cur: ads.leads, prev: adsPrev.leads },
+          offerAds && { label: "Cost per lead", value: ads.leads ? m(derived(ads).cpl) : "—", cur: derived(ads).cpl, prev: derived(adsPrev).cpl, invert: true },
+          offerSeo && { label: "Organic clicks", value: num(seo.clicks), cur: seo.clicks, prev: seoPrev.clicks, hint: offerAds ? `pos ${derived(seo).position.toFixed(1)} · ~3 days behind` : "Final data, ~3 days behind" },
+          offerSeo && !offerAds && { label: "Impressions", value: num(seo.impressions), cur: seo.impressions, prev: seoPrev.impressions, hint: "Times you appeared in Google" },
+          offerSeo && !offerAds && { label: "Average position", value: seo.impressions ? derived(seo).position.toFixed(1) : "—", cur: derived(seo).position, prev: derived(seoPrev).position, invert: true, places: true, hint: "Lower is better" },
+          offerSeo && !offerAds && { label: "Search CTR", value: seo.impressions ? pct(derived(seo).ctr) : "—", cur: derived(seo).ctr, prev: derived(seoPrev).ctr, hint: "Clicks ÷ impressions" },
+          { label: "Sessions", value: num(ga.sessions), cur: ga.sessions, prev: gaPrev.sessions, hint: offerAds ? `${num(ga.conversions, 1)} key events` : `${num(ga.users)} users` },
+          !offerAds && { label: "Key events", value: num(ga.conversions, 1), cur: ga.conversions, prev: gaPrev.conversions, hint: ga.sessions ? `${pct(derived(ga).convRate)} of sessions` : "Set up key events in GA4" },
+        ];
+        return <Numbers cells={tiles} />;
       })()}
 
       <LeadResults client={c} range={current} prev={previous} />
@@ -150,20 +149,42 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
         )}
       </div>
 
-      {hasAds && (
-        <Card title="Campaigns · selected dates" className="mt-6" padded={false} actions={<Link href={`/ads?client=${c.id}`} className="link text-xs">Ads details</Link>}>
-          {campaignDetail.errors.length > 0 && <p className="px-5 py-3 text-xs text-amber-700">{campaignNotice(campaignDetail.errors)} <Link href={`/clients/${c.id}/edit#channels`} className="font-semibold underline">Check connections</Link></p>}
-          {campaigns.length ? <CampaignTable rows={campaigns} currency={c.currency} /> : !campaignDetail.errors.length && <p className="p-5 text-sm text-gray-500">No campaign data yet — run a sync.</p>}
-        </Card>
-      )}
 
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
+        {offerSeo && (
+          <Card title="SEO work" actions={<Link href={`/seo?client=${c.id}`} className="link text-xs">Search overview</Link>}>
+            <div className="grid grid-cols-3 gap-3">
+              <Link href={`/inbox?tab=website&client=${c.id}`} className="rounded-xl bg-amber-50 p-3 hover:bg-amber-100"><p className="text-2xl font-semibold tabular-nums text-amber-900">{toApprove}</p><p className="mt-1 text-xs text-amber-800">changes to approve</p></Link>
+              <Link href={`/seo/technical?client=${c.id}`} className="rounded-xl bg-slate-50 p-3 hover:bg-slate-100">{scan.scanned || openIssues ? <><p className="text-2xl font-semibold tabular-nums text-slate-900">{openIssues}</p><p className="mt-1 text-xs text-slate-600">open technical issues{highIssues ? ` · ${highIssues} high` : ""}</p></> : <><p className="text-lg font-semibold text-slate-900">Not scanned</p><p className="mt-1 text-xs text-slate-600">technical issues unknown</p></>}</Link>
+              <Link href={`/seo/changes?client=${c.id}&status=all`} className="rounded-xl bg-emerald-50 p-3 hover:bg-emerald-100"><p className="text-2xl font-semibold tabular-nums text-emerald-900">{verified}</p><p className="mt-1 text-xs text-emerald-800">fixes live in 30 days</p></Link>
+            </div>
+            <p className="mt-3 text-xs text-gray-500">{toApprove ? "Approve the waiting changes to send them to the website." : openIssues ? "Send the open issues to approvals from Technical to fix them." : scan.scanned ? "Nothing waiting." : "The website has not been scanned yet, so problems are unknown."} {scan.scanned && `${scan.text}. The Hub scans it every week.`}</p>
+          </Card>
+        )}
+        <Card title="Open alerts" actions={openAlerts.length > 0 && <Link href={`/dashboard?client=${c.id}&tab=alerts`} className="link text-xs">See all</Link>}>
+          {openAlerts.length ? (
+            <ul className="space-y-2.5 text-sm">
+              {openAlerts.slice(0, 2).map((a) => (
+                <li key={a.id} className="flex gap-2">
+                  <Badge tone={statusTone(a.severity)}>{a.severity}</Badge>
+                  <span>{a.message}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-gray-500">No open alerts.</p>
+          )}
+        </Card>
+      </div>
+      <div className="fold-list">
+      {hasAds && (
+        <Fold title="Campaigns" hint={campaigns.length ? `${campaigns.length} in these dates` : "None to show for these dates"} padded={false}>
+          {campaignDetail.errors.length > 0 && <p className="px-5 py-3 text-xs text-amber-700">{campaignNotice(campaignDetail.errors)} <Link href={`/clients/${c.id}/edit#channels`} className="font-semibold underline">Check connections</Link></p>}
+          {campaigns.length ? <CampaignTable rows={campaigns} currency={c.currency} /> : !campaignDetail.errors.length && <p className="p-5 text-sm text-gray-500">No campaign data yet — run a sync.</p>}
+        </Fold>
+      )}
         {c.gscSiteUrl && (
-          <Card
-            title="Top search terms · selected dates"
-            padded={false}
-            actions={<Link href={`/seo/opportunities?client=${c.id}`} className="link text-xs">Search ideas</Link>}
-          >
+          <Fold title="Top search terms" hint={keywords[0] ? `Most clicks: ${keywords[0].query}` : undefined} padded={false}>
             {seoDetail?.error&&<p className="px-5 py-3 text-xs text-amber-700">Search terms for these dates are unavailable right now. <Link href={`/clients/${c.id}/edit#channels`} className="font-semibold underline">Check connections</Link></p>}
             {keywords.length ? (
               <Table head={["Query", "Clicks", "Impr.", "CTR", "Pos."]} align={["left", "right", "right", "right", "right"]}>
@@ -180,33 +201,9 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
             ) : !seoDetail?.error && (
               <p className="p-5 text-sm text-gray-500">No keyword data yet — run a sync.</p>
             )}
-          </Card>
+          </Fold>
         )}
-        {offerSeo && (
-          <Card title="SEO work" actions={<Link href={`/seo?client=${c.id}`} className="link text-xs">Search overview</Link>}>
-            <div className="grid grid-cols-3 gap-3">
-              <Link href={`/inbox?tab=website&client=${c.id}`} className="rounded-xl bg-amber-50 p-3 hover:bg-amber-100"><p className="text-2xl font-semibold tabular-nums text-amber-900">{toApprove}</p><p className="mt-1 text-xs text-amber-800">changes to approve</p></Link>
-              <Link href={`/seo/technical?client=${c.id}`} className="rounded-xl bg-slate-50 p-3 hover:bg-slate-100">{scan.scanned || openIssues ? <><p className="text-2xl font-semibold tabular-nums text-slate-900">{openIssues}</p><p className="mt-1 text-xs text-slate-600">open technical issues{highIssues ? ` · ${highIssues} high` : ""}</p></> : <><p className="text-lg font-semibold text-slate-900">Not scanned</p><p className="mt-1 text-xs text-slate-600">technical issues unknown</p></>}</Link>
-              <Link href={`/seo/changes?client=${c.id}&status=all`} className="rounded-xl bg-emerald-50 p-3 hover:bg-emerald-100"><p className="text-2xl font-semibold tabular-nums text-emerald-900">{verified}</p><p className="mt-1 text-xs text-emerald-800">fixes live in 30 days</p></Link>
-            </div>
-            <p className="mt-3 text-xs text-gray-500">{toApprove ? "Approve the waiting changes to send them to the website." : openIssues ? "Send the open issues to approvals from Technical to fix them." : scan.scanned ? "Nothing waiting." : "The website has not been scanned yet, so problems are unknown."} {scan.scanned && `${scan.text}. The Hub scans it every week.`}</p>
-          </Card>
-        )}
-        <Card title="Open alerts" actions={<Link href={`/dashboard?client=${c.id}&tab=alerts`} className="link text-xs">All alerts</Link>}>
-          {openAlerts.length ? (
-            <ul className="space-y-2.5 text-sm">
-              {openAlerts.map((a) => (
-                <li key={a.id} className="flex gap-2">
-                  <Badge tone={statusTone(a.severity)}>{a.severity}</Badge>
-                  <span>{a.message}</span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-sm text-gray-500">No open alerts.</p>
-          )}
-        </Card>
-        <Card title="Recent reports" actions={<Link href="/reports" className="link text-xs">All reports</Link>}>
+        <Fold title="Recent reports" hint={recentReports[0] ? `Latest: ${prettyRange({ start: recentReports[0].periodStart, end: recentReports[0].periodEnd })}` : "None yet"}>
           {recentReports.length ? (
             <ul className="space-y-2 text-sm">
               {recentReports.map((r) => { const place = placeReports(recentReports.map((x) => ({ ...x, client: c.id }))).get(r.id)!; return (
@@ -221,9 +218,9 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
           ) : (
             <p className="text-sm text-gray-500">No reports yet.</p>
           )}
-        </Card>
-        <AiLessonsCard clientId={c.id} />
-        {offerSocial && <Card title="Social posts · selected dates" actions={<Link href={`/social?client=${c.id}`} className="link text-xs">Planner</Link>}>
+        </Fold>
+        <Fold title="What the AI has learned" hint="Rules from your approvals and edits"><AiLessonsCard clientId={c.id} bare /></Fold>
+        {offerSocial && <Fold title="Social posts" hint={upcoming.length ? `${upcoming.length} in these dates` : "None in these dates"}>
           {upcoming.length ? (
             <ul className="space-y-2 text-sm">
               {upcoming.map((p) => (
@@ -236,7 +233,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
           ) : (
             <p className="text-sm text-gray-500">No posts yet.</p>
           )}
-        </Card>}
+        </Fold>}
       </div>
     </>
   );

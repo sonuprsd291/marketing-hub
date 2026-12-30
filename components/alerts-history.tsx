@@ -5,7 +5,7 @@ import { db, alerts, alertEvents, clients, type Client } from "@/lib/db";
 import { one, type SP } from "@/lib/queries";
 import { daysAgo, prettyDate, today } from "@/lib/dates";
 import { DateToolbar } from "@/components/date-toolbar";
-import { Card, Badge, statusTone, Table, Empty, Tabs } from "@/components/ui";
+import { Card, Badge, statusTone, Empty, Tabs } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { BusinessName } from "@/components/client-options";
 import { resolveAlert, noteAlert, explainAlertNow, reopenAlertNow } from "@/app/(app)/actions";
@@ -14,7 +14,6 @@ import { checkLine, HOW_LABEL, type ClosedHow } from "@/lib/alert-recheck-rules"
 import { readExplanation } from "@/lib/alert-explain-rules";
 import { aiFeatureState } from "@/lib/ai-features";
 import { REMOVAL_ALERTS } from "@/lib/planned-removals";
-import { AiLocked } from "@/components/ai-locked";
 
 const EVENT: Record<string, string> = { opened: "Opened", reopened: "Opened again", fixed: "Resolved", ours: "Marked “This was us”", away: "Put away", auto: "Closed" };
 const when = (d: Date) => d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
@@ -40,61 +39,40 @@ export async function AlertsHistory({ sp, client }: { sp: Awaited<SP>; client: C
 
   const main = showResolved ? list : list.filter((x) => x.a.severity !== "info"), minor = showResolved ? [] : list.filter((x) => x.a.severity === "info");
   const table = (rows: typeof list) => (
-    <Table stack head={["Severity", "Business", "Alert", "Day", ""]}>
-      {rows.map(({ a, clientName, clientGroup }) => (
-        <tr key={a.id}>
-          <td><Badge tone={statusTone(a.severity)}>{a.severity}</Badge></td>
-          <td className="whitespace-nowrap"><Link href={`/clients/${a.clientId}`} className="font-medium hover:text-indigo-600"><BusinessName name={clientName} client={clientGroup} /></Link></td>
-          <td className="text-gray-700">
-            {a.message}
-            {a.note && <p className="mt-1 text-xs text-emerald-700"><span className="font-medium">Note:</span> {a.note}</p>}
-            <p className="mt-1 text-xs text-gray-500">{a.resolved ? `${HOW_LABEL[(a.closedHow ?? "fixed") as ClosedHow]}${a.closedHow && a.closedBy && a.closedHow !== "auto" ? ` · ${a.closedBy}` : ""}${a.closedAt ? ` · ${when(a.closedAt)}` : ""}${a.quiet ? ` · Stays quiet until this has gone away once${a.closedHow === "away" ? " or gets worse" : ""}` : ""}` : checkLine(a, when)}</p>
-            {!a.note && (() => {
-              const e = readExplanation(a.aiExplanation);
-              if (e) return (
-                <div className="mt-1 rounded bg-indigo-50 px-2 py-1.5 text-xs text-indigo-900">
-                  <p><span className="font-medium">Likely why (AI{e.confidence === "low" ? ", unsure" : ""}):</span> {e.why}</p>
-                  <p><span className="font-medium">Next step:</span> {e.next}</p>
-                  <p className="mt-0.5 text-[11px] text-indigo-700/80">A suggestion for the team. Add the real reason below; reports use only that.</p>
-                </div>
-              );
-              if (ai === "on" && !a.resolved && a.severity !== "info") return (
-                <form action={explainAlertNow} className="mt-1">
-                  <input type="hidden" name="id" value={a.id} />
-                  <input type="hidden" name="returnTo" value={here} />
-                  <SubmitButton className="text-xs font-medium text-indigo-600 hover:underline" pendingText="Explaining…">Explain with AI</SubmitButton>
-                </form>
-              );
-              return null;
-            })()}
-            <form action={noteAlert} className="alert-close">
-              <input type="hidden" name="id" value={a.id} />
-              <input type="hidden" name="returnTo" value={here} />
-              <input name="note" defaultValue={a.note ?? ""} maxLength={ALERT_NOTE_MAX} aria-label="Note" placeholder={a.resolved ? "Note" : "Note, e.g. We paused the ads on purpose"} className="input" />
-              {!a.resolved && <><SubmitButton className="btn-primary btn-sm" name="how" value="fixed">Resolved</SubmitButton><SubmitButton className="btn btn-sm" name="how" value="ours">{REMOVAL_ALERTS.includes(a.type) ? "We removed these on purpose" : "This was us"}</SubmitButton>{a.severity !== "critical" && <SubmitButton className="btn btn-sm" name="how" value="away">Put away</SubmitButton>}</>}
-              <SubmitButton className="btn btn-sm">Save note</SubmitButton>
-            </form>
-            {(() => { const h = events.filter((e) => e.alertId === a.id); return h.length > 1 || a.resolved && h.length ? <details className="mt-1"><summary className="cursor-pointer text-xs text-indigo-600">What happened ({h.length})</summary><ul className="mt-1 space-y-0.5 text-xs text-gray-600">{h.map((e) => <li key={e.id}>{when(e.at)} · {EVENT[e.kind] ?? e.kind} · {e.by}{e.note ? `: ${e.note}` : ""}</li>)}</ul></details> : null; })()}
-          </td>
-          <td className="whitespace-nowrap text-xs text-gray-500">{a.day}<span className="alert-created block">{prettyDate(a.createdAt)}</span></td>
-          <td className="text-right">
-            {a.resolved && (
-              <form action={reopenAlertNow}>
-                <input type="hidden" name="id" value={a.id} />
-                <input type="hidden" name="returnTo" value={here} />
-                <SubmitButton className="btn btn-sm">Reopen</SubmitButton>
-              </form>
-            )}
-          </td>
-        </tr>
-      ))}
-    </Table>
+    <div className="alert-cards">
+      {rows.map(({ a, clientName, clientGroup }) => {
+        const e = a.note ? null : readExplanation(a.aiExplanation), h = events.filter((x) => x.alertId === a.id);
+        return <article key={a.id} className={`alert-card is-${a.severity}`}>
+          <p className="alert-card-top"><Link href={`/clients/${a.clientId}`} className="hover:underline"><BusinessName name={clientName} client={clientGroup} /></Link>{a.severity === "critical" && !a.resolved && <Badge tone={statusTone(a.severity)}>Critical</Badge>}<span>{a.resolved ? "" : `since ${prettyDate(a.day)}`}</span></p>
+          <p className="alert-card-text">{a.message}</p>
+          {a.note && <p className="alert-card-note"><b>Note:</b> {a.note}</p>}
+          {e && <p className="alert-card-note"><b>Next step{e.confidence === "low" ? " (AI, unsure)" : " (AI)"}:</b> {e.next}</p>}
+          {a.resolved && <p className="alert-card-note">{`${HOW_LABEL[(a.closedHow ?? "fixed") as ClosedHow]}${a.closedHow && a.closedBy && a.closedHow !== "auto" ? ` · ${a.closedBy}` : ""}${a.closedAt ? ` · ${when(a.closedAt)}` : ""}${a.quiet ? ` · Stays quiet until this has gone away once${a.closedHow === "away" ? " or gets worse" : ""}` : ""}`}</p>}
+          <form action={noteAlert} className="alert-card-actions">
+            <input type="hidden" name="id" value={a.id} />
+            <input type="hidden" name="returnTo" value={here} />
+            {!a.resolved && <><SubmitButton className="btn-primary btn-sm" name="how" value="fixed">Resolved</SubmitButton><SubmitButton className="btn btn-sm" name="how" value="ours">{REMOVAL_ALERTS.includes(a.type) ? "We removed these on purpose" : "This was us"}</SubmitButton>{a.severity !== "critical" && <SubmitButton className="btn btn-sm" name="how" value="away">Put away</SubmitButton>}</>}
+            <details className="alert-card-more"><summary>{a.note ? "Edit note" : "Note and details"}</summary>
+              <div className="alert-close"><input name="note" defaultValue={a.note ?? ""} maxLength={ALERT_NOTE_MAX} aria-label="Note" placeholder={a.resolved ? "Note" : "Note, e.g. We paused the ads on purpose"} className="input" /><SubmitButton className="btn btn-sm">Save note</SubmitButton></div>
+              {!a.resolved && <p>{checkLine(a, when)}</p>}
+              {e && <p><b>Likely why (AI{e.confidence === "low" ? ", unsure" : ""}):</b> {e.why} This is a suggestion for the team. Reports use only your note.</p>}
+              {h.length > 0 && <ul>{h.map((x) => <li key={x.id}>{when(x.at)} · {EVENT[x.kind] ?? x.kind} · {x.by}{x.note ? `: ${x.note}` : ""}</li>)}</ul>}
+            </details>
+          </form>
+          {(a.resolved || !a.note && !e && ai === "on" && a.severity !== "info") && <form action={a.resolved ? reopenAlertNow : explainAlertNow} className="alert-card-extra">
+            <input type="hidden" name="id" value={a.id} />
+            <input type="hidden" name="returnTo" value={here} />
+            {a.resolved ? <SubmitButton className="btn btn-sm">Reopen</SubmitButton> : <SubmitButton className="link text-xs" pendingText="Explaining…">Explain with AI</SubmitButton>}
+          </form>}
+        </article>;
+      })}
+    </div>
   );
 
   return (
     <>
       <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-        <p className="max-w-3xl text-sm text-gray-600">Raised by the daily check: spend stopping, zero-lead days, CPL / CPC spikes, low CTR, budget overspend and organic traffic drops. Open alerts are tested again every day and close only when the check confirms the problem is gone.</p>
+        <p className="text-sm text-gray-600">Checked again every morning. An alert closes on its own once the problem is gone.</p>
         {!showResolved && list.length > 0 && (
           <form action={resolveAlert}>
             {client && <input type="hidden" name="clientId" value={client.id} />}
@@ -104,8 +82,7 @@ export async function AlertsHistory({ sp, client }: { sp: Awaited<SP>; client: C
           </form>
         )}
       </div>
-      {ai !== "on" && <AiLocked feature="alert_explainer" state={ai} />}
-      {showResolved && <DateToolbar defaultDays={30} description="Closed alerts, by the day they were closed" compare={false}/>}
+            {showResolved && <DateToolbar defaultDays={30} description="Closed alerts, by the day they were closed" compare={false}/>}
       <Tabs
         active={showResolved ? "resolved" : "open"}
         items={[
@@ -113,15 +90,11 @@ export async function AlertsHistory({ sp, client }: { sp: Awaited<SP>; client: C
           { key: "resolved", label: "History", href: `/dashboard?${new URLSearchParams({ ...base, view: "resolved" })}` },
         ]}
       />
-      {!showResolved && list.length > 0 && <p className="mb-3 text-xs text-gray-600"><b>Resolved</b>: you fixed it. If the next check still finds it, it opens again. <b>This was us</b>: your team did it on purpose. The same thing stays quiet. <b>Put away</b>: true, but not worth doing now. It stays closed until it gets worse. Reports use your note instead of guessing.</p>}
-      <Card padded={false}>
-        {main.length ? (
-          table(main)
-        ) : (
-          <div className="p-6"><Empty title={showResolved ? "No closed alerts in these dates" : minor.length ? "Nothing needs you. Small things are listed below." : "No open alerts — everything looks healthy"} /></div>
-        )}
-      </Card>
-      {minor.length > 0 && <details className="mt-3"><summary className="cursor-pointer text-sm font-medium text-gray-700">Good to know ({minor.length})</summary><p className="my-2 text-xs text-gray-600">Small things with no hurry. They are not counted in Today.</p><Card padded={false}>{table(minor)}</Card></details>}
+      {main.length ? table(main) : <Card>
+          <div><Empty title={showResolved ? "No closed alerts in these dates" : minor.length ? "Nothing needs you. Small things are listed below." : "No open alerts — everything looks healthy"} /></div>
+      </Card>}
+      {minor.length > 0 && <details className="mt-3"><summary className="cursor-pointer text-sm font-medium text-gray-700">Good to know ({minor.length})</summary><p className="my-2 text-xs text-gray-600">Small things with no hurry. They are not counted in Today.</p>{table(minor)}</details>}
+      {!showResolved && list.length > 0 && <details className="alert-help"><summary>What do the buttons do?</summary><p><b>Resolved</b>: you fixed it. If the next check still finds it, it opens again. <b>This was us</b>: your team did it on purpose. The same thing stays quiet. <b>Put away</b>: true, but not worth doing now. It stays closed until it gets worse. Reports use your note instead of guessing.</p></details>}
     </>
   );
 }

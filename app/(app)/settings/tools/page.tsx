@@ -18,7 +18,8 @@ import { getSchedules, indiaNow } from "@/lib/tool-schedules";
 import { nextRun, rolling, TOOL_GROUPS, TOOLS, toolDef, type ToolId } from "@/lib/tool-schedule-rules";
 import { SETTINGS_TABS } from "@/lib/settings-navigation";
 import type { SP } from "@/lib/queries";
-import { PageHeader, Flash } from "@/components/ui";
+import { ChevronDown } from "lucide-react";
+import { Fold, PageHeader, Flash } from "@/components/ui";
 import { RankLimitFields, ToolCard, type ToolCardProps, type ToolClient } from "@/components/tool-settings";
 
 const dayText = (iso: string, today: string) => (iso === today ? "today" : new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }));
@@ -76,10 +77,8 @@ export default async function ToolsPage({ searchParams }: { searchParams: SP }) 
     { title: "New articles", text: "One article each run. Each client has its own days, time and topic focus.", clients: perClient(seo, articles, (id) => `/seo/content?client=${id}&tab=articles`) },
   ];
   return <div className="settings-page">
-    <PageHeader title={tab.label} description={tab.description} />
+    <PageHeader title={tab.label} description="Open a tool to switch it on or off or change its days. It applies to every client." />
     <Flash sp={await searchParams} />
-    <p className="mb-5 text-sm text-slate-600">A switch here applies to every client. Off means the tool no longer runs on its own; “Run now” and “Check now” buttons still work. Times are India time.</p>
-    <nav aria-label="Tool groups" className="reports-nav no-print mb-5">{TOOL_GROUPS.map((g) => <a key={g.id} href={`#tools-${g.id}`}>{g.label}</a>)}</nav>
     {TOOL_GROUPS.map((g) => <section key={g.id} id={`tools-${g.id}`} className="mb-8 scroll-mt-20" aria-labelledby={`h-${g.id}`}>
       <h2 id={`h-${g.id}`} className="mb-3 text-base font-semibold text-slate-900">{g.label}</h2>
       <div className="tool-list">
@@ -89,11 +88,11 @@ export default async function ToolsPage({ searchParams }: { searchParams: SP }) 
           // The key redraws the form with the saved values after a save.
           return <Fragment key={id}>{t.sub && <h3 className="tool-sub">{t.sub}</h3>}<ToolCard key={JSON.stringify([s, extra[id]?.clients?.map((c) => c.on), id === "rankings" && [kw.monthlyCapUsd, kw.clientCapUsd, kw.depth, kw.device, kw.otherEveryDays], id === "weekly_emails" && emails])} id={id} label={t.label} text={t.text} every={t.every} multi={t.multi} anyDay={t.anyDay} schedule={s} next={next} {...extra[id]} /></Fragment>;
         })}
-        {g.id === "content" && own.map((o) => <div key={o.title} className="tool-card"><p className="font-semibold text-slate-900">{o.title}</p><p className="mb-3 text-sm text-slate-500">{o.text}</p>
-          <details className="conn-more"><summary>Clients<span className="conn-more-hint">{on(o.clients.filter((c) => c.note === "On").length, o.clients.length)}</span></summary><ul className="tool-clients">{o.clients.map((c) => <li key={c.id}><span>{c.name}</span><span className="text-xs text-slate-500">{c.note}</span><Link href={c.href!} className="link ml-auto text-xs">{c.link}</Link></li>)}</ul></details></div>)}
+        {g.id === "content" && own.map((o) => <details key={o.title} className="tool-row"><summary><b>{o.title}</b><span className="tool-plan">{on(o.clients.filter((c) => c.note === "On").length, o.clients.length)}</span><ChevronDown size={16} aria-hidden="true" /></summary>
+          <div className="tool-body"><p className="text-sm text-slate-500">{o.text}</p><ul className="tool-clients">{o.clients.map((c) => <li key={c.id}><span>{c.name}</span><span className="text-xs text-slate-500">{c.note}</span><Link href={c.href!} className="link ml-auto text-xs">{c.link}</Link></li>)}</ul></div></details>)}
       </div>
     </section>)}
-    <section className="mb-8"><h2 className="mb-2 text-base font-semibold text-slate-900">Always on</h2>
-      <p className="text-sm text-slate-600">The 7:00 data sync and alert check run every day, and approved social posts go out at their set time. See <Link href="/settings/automation" className="link">Schedules &amp; run history</Link>, <Link href="/settings?tab=rules" className="link">Automation rules</Link> and <Link href="/settings?tab=notifications" className="link">Notifications</Link>.</p></section>
+    <Fold title="What always runs" className="mb-8">
+      <p className="text-sm text-slate-600">“Off” only stops a tool running on its own: “Run now” and “Check now” still work. Times are India time. The 7:00 data sync and alert check run every day, and approved social posts go out at their set time. See <Link href="/settings/automation" className="link">Schedules &amp; run history</Link>, <Link href="/settings?tab=rules" className="link">Automation rules</Link> and <Link href="/settings?tab=notifications" className="link">Notifications</Link>.</p></Fold>
   </div>;
 }

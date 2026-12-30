@@ -53,6 +53,24 @@ export function Card({
   );
 }
 
+/** Details that most visits don't need: one line until it is opened. `hint` says what is inside. */
+export function Fold({ title, hint, children, open, className, padded = true, id }: { title: React.ReactNode; hint?: React.ReactNode; children: React.ReactNode; open?: boolean; className?: string; padded?: boolean; id?: string }) {
+  return <details id={id} open={open} className={cn("fold hub-card", className)}>
+    <summary><strong>{title}</strong>{hint && <span>{hint}</span>}</summary>
+    <div className={padded ? "fold-body" : undefined}>{children}</div>
+  </details>;
+}
+
+export type NumberCell = { label: string; value: React.ReactNode; cur?: number; prev?: number; invert?: boolean; places?: boolean; hint?: React.ReactNode; href?: string };
+/** A few numbers in one strip instead of a row of separate boxes. */
+export function Numbers({ cells, className }: { cells: (NumberCell | false | null | undefined)[]; className?: string }) {
+  return <dl className={cn("home-numbers", className)}>{cells.filter((c): c is NumberCell => !!c).map((c) => <div key={c.label}>
+    <dt>{c.href ? <Link href={c.href} className="hover:underline">{c.label}</Link> : c.label}</dt>
+    <dd>{c.value} {c.cur !== undefined && c.prev !== undefined && <Delta cur={c.cur} prev={c.prev} invert={c.invert} places={c.places} />}</dd>
+    {c.hint && <dd className="number-hint">{c.hint}</dd>}
+  </div>)}</dl>;
+}
+
 export function Delta({ cur, prev, invert = false, places = false }: { cur: number; prev: number; invert?: boolean; places?: boolean }) {
   if (places) {
     // Google position: show places moved, not a percentage. Lower is better, so a smaller number is "up".
@@ -107,11 +125,11 @@ export function Stat({
 
 /** The one thing to do next, the same on every overview. */
 export function NextStepCard({ label = "Do this next", title, children, action }: { label?: string; title: React.ReactNode; children?: React.ReactNode; action?: React.ReactNode }) {
-  return <section className="mb-5 flex flex-wrap items-center gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-5" aria-labelledby="next-step">
+  return <section className="next-step" aria-labelledby="next-step">
     <div className="min-w-0 flex-1">
-      <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">{label}</p>
-      <h2 id="next-step" className="text-lg font-semibold text-slate-900">{title}</h2>
-      {children && <p className="text-sm text-slate-600">{children}</p>}
+      <p className="next-step-label">{label}</p>
+      <h2 id="next-step">{title}</h2>
+      {children && <p className="next-step-text">{children}</p>}
     </div>
     {action}
   </section>;
