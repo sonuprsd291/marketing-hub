@@ -9,7 +9,7 @@ import { workLogEntries, openTasksFor } from "@/lib/work-log";
 import { TASK_SERVICES, serviceLabel } from "@/lib/task-rules";
 import { weekOf, countsBy, missingDays, entriesLabel, canChange, earliestDay } from "@/lib/work-log-rules";
 import { shift } from "@/lib/dates";
-import { PageHeader, Card, Table, Empty, Flash, Tabs, Stat } from "@/components/ui";
+import { Fold, PageHeader, Card, Table, Empty, Flash, Tabs, Stat } from "@/components/ui";
 import { Select } from "@/components/select";
 import { SubmitButton } from "@/components/client-widgets";
 import { clientOptionNodes } from "@/components/client-options";
@@ -108,14 +108,14 @@ export default async function WorkLogPage({ searchParams }: { searchParams: SP }
           })}</ul>
           {mine && gaps.length > 0 && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Nothing logged on {gaps.map((d) => dayName(d, "EEE")).join(", ")}. Click a day to fill it in.</p>}
         </Card>
-        <Card title="How it works">
+        <Fold title="How it works">
           <ul className="list-disc space-y-1.5 pl-4 text-sm text-slate-600">
             <li><strong>Tasks</strong> are what needs doing. <strong>Work log</strong> is what you actually did each day.</li>
             <li>One line per piece of work. Pick the client and press Log work.</li>
             <li>Forgot a day? Use the arrows or click a day in the week. You can fill in the last 7 days.</li>
             <li>Working on a task? Pick it under &ldquo;Link or task&rdquo; and the client fills in for you. The entry shows on the task too.</li>
           </ul>
-        </Card>
+        </Fold>
       </div>
     </div>
   </>;

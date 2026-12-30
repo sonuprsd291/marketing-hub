@@ -4,11 +4,9 @@ import { lessonsFor } from "@/lib/ai-learning";
 import { clearAiLessons } from "@/app/(app)/actions";
 
 /** What the AI has learned from this client's approvals, edits and rejections. The team can clear a set if it went wrong. */
-export async function AiLessonsCard({ clientId }: { clientId: string }) {
+export async function AiLessonsCard({ clientId, bare = false }: { clientId: string; /** Without its own box, inside a fold. */ bare?: boolean }) {
   const sets = await lessonsFor(clientId).catch(() => []);
-  return (
-    <Card title="AI lessons">
-      {sets.length ? (
+  const body = sets.length ? (
         <div className="space-y-4 text-sm">
           {sets.map((s) => (
             <div key={s.feature}>
@@ -28,7 +26,6 @@ export async function AiLessonsCard({ clientId }: { clientId: string }) {
         </div>
       ) : (
         <p className="text-sm text-gray-500">Nothing learned yet. As your team approves, edits or rejects AI drafts for this client, short rules appear here each week and every later draft follows them.</p>
-      )}
-    </Card>
-  );
+      );
+  return bare ? body : <Card title="AI lessons">{body}</Card>;
 }

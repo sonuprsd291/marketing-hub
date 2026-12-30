@@ -10,7 +10,7 @@ import Link from "@/components/client-link";
 import { JOBS, type JobName } from "@/lib/jobs";
 import { prettyDate } from "@/lib/dates";
 import type { SP } from "@/lib/queries";
-import { PageHeader, Card, Badge, statusTone, Table, Flash } from "@/components/ui";
+import { Fold, PageHeader, Card, Badge, statusTone, Table, Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { runJobNow } from "@/app/(app)/actions";
 import { AutomationParts } from "@/components/automation-parts";
@@ -42,27 +42,21 @@ export default async function AutomationPage({ searchParams }: { searchParams: S
       <Flash sp={sp} />
       <HowHubWorks clients={active} selected={selectedClient} />
       <h2 className="mb-1 text-base font-semibold text-slate-900">Schedules</h2>
-      <p className="mb-3 text-sm text-slate-600">These server jobs start the tools. To switch a tool on or off or change its day, open <Link href="/settings/tools" className="link">Tools &amp; schedules</Link>. “Run now” on reports runs everything in that job.</p>
+      <p className="mb-3 text-sm text-slate-600">Open one to read what it does or run it now. To switch a tool on or off or change its day, open <Link href="/settings/tools" className="link">Tools &amp; schedules</Link>.</p>
       {trial && <Card title="30-day local trial" className="mb-6">
         <p className="text-sm">{prettyDate(trial.startedAt)} to {prettyDate(trial.endsAt)} · {new Date(trial.endsAt) > new Date() ? "Active" : "Ended"}</p>
         <p className="mt-2 text-sm text-gray-600">{trial.lastStatus}</p>
         <p className="mt-2 text-xs text-gray-500">Checks every 15 minutes while this Mac is awake and signed in. Monthly reports run from the 4th to allow Search Console data to settle. Reports and posts follow each client’s approval settings.</p>
       </Card>}
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="fold-list">
         {(Object.entries(JOBS) as [JobName, (typeof JOBS)[JobName]][]).map(([key, job]) => (
-          <Card key={key}>
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h3 className="font-semibold">{job.label}</h3>
-                <p className="mt-0.5 text-xs font-medium text-indigo-600">{job.schedule}</p>
-                <p className="mt-2 text-sm text-gray-600">{job.description}</p>
-              </div>
-              <form action={runJobNow}>
-                <input type="hidden" name="job" value={key} />
-                <SubmitButton permission="run_automation" className="btn-primary whitespace-nowrap" pendingText="Running…">Run now</SubmitButton>
-              </form>
-            </div>
-          </Card>
+          <Fold key={key} title={job.label} hint={job.schedule}>
+            <p className="text-sm leading-6 text-gray-600">{job.description}</p>
+            <form action={runJobNow} className="mt-4">
+              <input type="hidden" name="job" value={key} />
+              <SubmitButton permission="run_automation" className="btn-primary" pendingText="Running…">Run now</SubmitButton>
+            </form>
+          </Fold>
         ))}
       </div>
 

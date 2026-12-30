@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import Link from "./client-link";
 import { Select } from "./select";
 import { Field } from "./ui";
@@ -15,8 +16,23 @@ export type ToolCardProps = {
 };
 const MON_FIRST = [1, 2, 3, 4, 5, 6, 0];
 
-/** One tool: switch, how often, which day, then its own settings. One Save per tool. */
+/** "Every week, Mon" for the closed row. */
+const planText = (s: ToolSchedule, every: readonly Every[]) => {
+  if (!s.on) return "Off";
+  if (!every.length) return "On";
+  const byDay = s.every === "week" || s.every === "2weeks";
+  return `${EVERY_LABEL[s.every]}${byDay && s.days.length ? `, ${s.days.map((d) => DAY_NAMES[d].slice(0, 3)).join(", ")}` : s.every === "month" ? `, date ${s.date}` : ""}`;
+};
+
+/** One tool as one line. Open it for the switch, how often, which day and its own settings. One Save per tool. */
 export function ToolCard(p: ToolCardProps) {
+  const box = useRef<HTMLDetailsElement>(null);
+  // Links such as /settings/tools#rankings open the tool they point at.
+  useEffect(() => {
+    const show = () => { if (window.location.hash === `#${p.id}` && box.current) { box.current.open = true; box.current.scrollIntoView({ block: "start" }); } };
+    show(); window.addEventListener("hashchange", show);
+    return () => window.removeEventListener("hashchange", show);
+  }, [p.id]);
   const [on, setOn] = useState(p.schedule.on), [every, setEvery] = useState<Every>(p.schedule.every);
   const [days, setDays] = useState<number[]>(p.schedule.days);
   const byDay = every === "week" || every === "2weeks", many = !!p.multi && every === "week";
@@ -24,9 +40,10 @@ export function ToolCard(p: ToolCardProps) {
   const shownDays = many ? days : days.slice(0, 1);
   const missing = on && byDay && !p.anyDay && !shownDays.length;
   const ticked = p.clients?.filter((c) => c.on).length ?? 0, switches = p.clients?.some((c) => c.on !== null);
-  return <form action={saveTool} id={p.id} className="tool-card" aria-label={p.label}>
+  return <details ref={box} id={p.id} className="tool-row"><summary><b>{p.label}</b>{p.warn && p.schedule.on && <span className="tool-warn">Needs setup</span>}<span className={p.schedule.on ? "tool-plan is-on" : "tool-plan"}>{planText(p.schedule, p.every)}</span><ChevronDown size={16} aria-hidden="true" /></summary>
+  <form action={saveTool} className="tool-body" aria-label={p.label}>
     <input type="hidden" name="tool" value={p.id} />
-    <label className="notify-row tool-head"><span className="min-w-0 flex-1"><b>{p.label}</b><span>{p.text}</span></span>
+    <label className="notify-row tool-head"><span className="min-w-0 flex-1"><b>{on ? "On" : "Off"}</b><span>{p.text}</span></span>
       <input type="checkbox" role="switch" className="switch" name="on" checked={on} onChange={(e) => setOn(e.target.checked)} /></label>
     {p.warn && <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{p.warn.text} <Link href={p.warn.href} className="link">{p.warn.link}</Link></p>}
     {/* Hidden rather than removed while off, so switching a tool off never loses its settings. */}
@@ -59,7 +76,7 @@ export function ToolCard(p: ToolCardProps) {
     <div className="tool-foot"><SubmitButton permission="manage_settings" className="btn btn-sm btn-primary" pendingText="Saving…" blockedReason={missing ? "Pick at least one day." : undefined}>Save</SubmitButton>
       <span className="text-xs text-slate-500">{p.schedule.on ? p.next : "Off for all clients"}</span>
       {p.links?.map((l) => <Link key={l.href} href={l.href} className="link text-xs">{l.label}</Link>)}</div>
-  </form>;
+  </form></details>;
 }
 
 export type RankLimits = { monthlyCapUsd: number; clientCapUsd: number; depth: number; device: string; otherEveryDays: number; used: string | null };

@@ -13,8 +13,8 @@ import { activeClients, findClient, selectedClientId, type SP } from "@/lib/quer
 import { prettyRange } from "@/lib/dates";
 import { totalsFor, totalsByClient, derived, dailySeries, toChart, emptyTotals, type Source } from "@/lib/metrics";
 import { money, num, pct } from "@/lib/format";
-import { PageHeader, Card, Stat, Table, Empty, Flash, Delta } from "@/components/ui";
-import { AdNextCard, AdStanding, AdsByClient, AdStepCheck } from "@/components/ad-workflow";
+import { PageHeader, Card, Fold, Numbers, Table, Empty, Flash, Delta } from "@/components/ui";
+import { AdNextAll, AdNextCard, AdStanding, AdsByClient, AdStepCheck } from "@/components/ad-workflow";
 import { PaidThisWeek } from "@/components/paid-autopilot";
 import { TrendChart } from "@/components/charts";
 import { CampaignTable } from "@/components/campaign-table";
@@ -33,13 +33,11 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
         description={`${client ? `${client.name} · ` : ""}${platform ? `What ${pageTitle} cost and what it brought in.` : "What Meta and Google ads cost, what they brought in and what to do next."}`}
       />
       <Flash sp={sp} />
-      {client && !platform && <AdNextCard client={client}/>}
+      {!platform && (client ? <AdNextCard client={client}/> : <AdNextAll/>)}
       {client && platform && <AdStepCheck client={client} step={platform === "meta" ? "meta" : "google"}/>}
       <DateToolbar/>
       <DataCoverage clientIds={coverageIds} range={current} sources={platform?[platform]:["meta","google_ads"]}/>
       <PaidDataGaps clientIds={coverageIds} platform={platform}/>
-      {client && !platform && <AdStanding client={client}/>}
-      {client && !platform && <PaidThisWeek clientId={client.id}/>}
     </>
   );
 
@@ -67,7 +65,16 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
     return (
       <>
         {header}
-        <Card padded={false} title="All ad accounts">
+        {!platform && rows.length > 0 && <Numbers className="mb-6" cells={(() => {
+          const sum = (k: "t" | "p") => rows.reduce((o, r) => ({ spend: o.spend + r[k].spend, n: o.n + (isEcommerce(r.c) ? r[k].purchases : r[k].leads) }), { spend: 0, n: 0 }), now = sum("t"), was = sum("p"), cur = rows[0].c.currency;
+          return [
+            { label: "Spend", value: money(now.spend, cur), cur: now.spend, prev: was.spend },
+            { label: "Leads and sales", value: num(now.n), cur: now.n, prev: was.n },
+            { label: "Cost for each", value: now.n ? money(now.spend / now.n, cur) : "—", cur: now.n ? now.spend / now.n : 0, prev: was.n ? was.spend / was.n : 0, invert: true },
+          ];
+        })()} />}
+        {!platform && <AdsByClient />}
+        <Fold padded={false} title="Every ad account" hint={`${rows.length} accounts with spend, results and cost`} open={!!platform || !rows.length} className="mt-4">
           {rows.length ? (
             <Table head={["Client", "Platform", "Spend", "Results", "Cost / result", "CTR", "CPC", "ROAS"]} align={["left", "left", "right", "right", "right", "right", "right", "right"]}>
               {rows.map(({ c, src, label, t, p }) => {
@@ -91,8 +98,7 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
           ) : (
             <div className="p-6"><Empty title="No ad accounts connected">Add a Meta ad account or Google Ads customer ID on a client.</Empty></div>
           )}
-        </Card>
-        {!platform && <AdsByClient />}
+        </Fold>
       </>
     );
   }
@@ -117,18 +123,15 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
         <>
           {blocks.map(({ s, t, p }) => {
             const d = derived(t);
-            const dp = derived(p);
             return (
               <div key={s} className="mb-6">
                 <h2 className="mb-3 text-sm font-semibold text-gray-700">{s === "meta" ? "Meta Ads" : "Google Ads"}</h2>
-                <div className="grid grid-cols-2 gap-4 lg:grid-cols-6">
-                  <Stat label="Spend" value={m(t.spend)} cur={t.spend} prev={p.spend} />
-                  <Stat label={ecommerce?"Attributed purchases":"Leads / conv."} value={num(ecommerce?t.purchases:t.leads, 1)} cur={ecommerce?t.purchases:t.leads} prev={ecommerce?p.purchases:p.leads} />
-                  <Stat label={ecommerce?"Purchase CPA":"Cost per lead"} value={ecommerce?(t.purchases?m(t.spend/t.purchases):"—"):(t.leads?m(d.cpl):"—")} hint={ecommerce?"Spend / attributed purchases":undefined} />
-                  <Stat label="CTR" value={pct(d.ctr)} cur={d.ctr} prev={dp.ctr} />
-                  <Stat label="CPC" value={m(d.cpc)} cur={d.cpc} prev={dp.cpc} invert />
-                  <Stat label={ecommerce?"Purchase ROAS":"ROAS"} value={t.spend&&(ecommerce?t.purchaseRevenue:t.revenue)>0?`${((ecommerce?t.purchaseRevenue:t.revenue)/t.spend).toFixed(2)}x`:"—"} hint={m(ecommerce?t.purchaseRevenue:t.revenue)} />
-                </div>
+                <Numbers cells={[
+                  { label: "Spend", value: m(t.spend), cur: t.spend, prev: p.spend },
+                  { label: ecommerce ? "Sales from ads" : "Leads", value: num(ecommerce ? t.purchases : t.leads, 1), cur: ecommerce ? t.purchases : t.leads, prev: ecommerce ? p.purchases : p.leads },
+                  { label: ecommerce ? "Cost per sale" : "Cost per lead", value: ecommerce ? (t.purchases ? m(t.spend / t.purchases) : "—") : (t.leads ? m(d.cpl) : "—"), hint: `Click rate ${pct(d.ctr)} · ${m(d.cpc)} a click` },
+                  t.spend > 0 && (ecommerce ? t.purchaseRevenue : t.revenue) > 0 && { label: "Return on ad spend", value: `${((ecommerce ? t.purchaseRevenue : t.revenue) / t.spend).toFixed(2)}x`, hint: `${m(ecommerce ? t.purchaseRevenue : t.revenue)} in sales` },
+                ]} />
               </div>
             );
           })}
@@ -142,13 +145,17 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
               ]}
             />
           </Card>}
-          {platform !== "meta" && <Card title={`Campaigns · ${prettyRange(current)}`} className="mt-6" padded={false} actions={<Link href={`/ads/ad-copy?client=${client.id}`} className="link text-xs">✨ Write new ad copy</Link>}>
+          {platform !== "meta" && <Fold title="Campaigns" hint={campaigns.length ? `${campaigns.length} · ${prettyRange(current)}` : "None to show for these dates"} open={!!platform} className="mt-6" padded={false}>
             {campaignDetail.errors.map(error=><p key={error} role="status" className="px-5 py-3 text-xs text-amber-700">{error}</p>)}
             {campaigns.length ? <CampaignTable rows={campaigns} currency={client.currency} ecommerce={ecommerce} /> : <p className="p-5 text-sm text-gray-500">No campaign data yet — sync this client.</p>}
-          </Card>}
+          </Fold>}
           {platform === "meta" && <Suspense key={`${client.id}:${current.start}:${current.end}`} fallback={<Card title="Campaigns, ad sets and ads" className="mt-6"><p role="status" className="text-sm text-gray-500">Loading campaigns and ads from Meta…</p></Card>}><MetaAdLevel client={client} range={current} /></Suspense>}
         </>
       )}
+      {!platform && <div className="fold-list">
+        <Fold title="Where the work stands" hint="Set up, create, campaigns and improve"><AdStanding client={client}/></Fold>
+        <Fold title="This week" hint="What the weekly ad checks found"><PaidThisWeek clientId={client.id}/></Fold>
+      </div>}
     </>
   );
 }

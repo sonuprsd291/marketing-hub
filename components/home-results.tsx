@@ -1,6 +1,6 @@
 import Link from "@/components/client-link";
 import { ArrowRight } from "lucide-react";
-import { Delta } from "@/components/ui";
+import { Numbers } from "@/components/ui";
 import { SetupNotice } from "@/components/setup-notice";
 import { isEcommerce, reportingFor } from "@/lib/client-reporting";
 import { selectedRange } from "@/lib/date-range";
@@ -25,11 +25,11 @@ export async function HomeResults({ clients, one }: { clients: Client[]; one: Cl
   const res = shop ? [A.purchases, Ap.purchases] : [A.leads, Ap.leads], cur = clients[0]?.currency ?? "INR", word = shop ? "sale" : "lead";
   const cost = (spend: number, n: number) => n > 0 ? spend / n : 0;
   const numbers = [
-    has("paid_ads") && { label: "Ad spend", value: money(A.spend, cur), now: A.spend, was: Ap.spend },
-    has("paid_ads") && { label: shop ? "Sales from ads" : "Leads from ads", value: num(res[0]), now: res[0], was: res[1] },
-    has("paid_ads") && { label: `Cost per ${word}`, value: res[0] > 0 ? money(cost(A.spend, res[0]), cur) : "—", now: cost(A.spend, res[0]), was: cost(Ap.spend, res[1]), invert: true },
-    has("seo") && { label: "Clicks from Google", value: num(S.clicks), now: S.clicks, was: Sp.clicks },
-    !has("paid_ads") && has("analytics") && { label: "Website visits", value: num(G.sessions), now: G.sessions, was: Gp.sessions },
+    has("paid_ads") && { label: "Ad spend", value: money(A.spend, cur), cur: A.spend, prev: Ap.spend },
+    has("paid_ads") && { label: shop ? "Sales from ads" : "Leads from ads", value: num(res[0]), cur: res[0], prev: res[1] },
+    has("paid_ads") && { label: `Cost per ${word}`, value: res[0] > 0 ? money(cost(A.spend, res[0]), cur) : "—", cur: cost(A.spend, res[0]), prev: cost(Ap.spend, res[1]), invert: true },
+    has("seo") && { label: "Clicks from Google", value: num(S.clicks), cur: S.clicks, prev: Sp.clicks },
+    !has("paid_ads") && has("analytics") && { label: "Website visits", value: num(G.sessions), cur: G.sessions, prev: Gp.sessions },
   ].filter((x) => !!x);
   const watch = one ? [] : clientsToWatch(clients.map((c) => {
     const e = isEcommerce(c), a = get(ads, c.id), b = get(oldAds, c.id);
@@ -40,7 +40,7 @@ export async function HomeResults({ clients, one }: { clients: Client[]; one: Cl
     {one && <SetupNotice client={one} />}
     {numbers.length > 0 && <section className="home-results" aria-labelledby="home-results">
       <header><h2 id="home-results">Last 30 days</h2><p>compared with the 30 days before</p><Link href={more} className="today-link">See all results <ArrowRight size={14} aria-hidden="true" /></Link></header>
-      <dl className="home-numbers">{numbers.map((n) => <div key={n.label}><dt>{n.label}</dt><dd>{n.value} <Delta cur={n.now} prev={n.was} invert={"invert" in n && n.invert} /></dd></div>)}</dl>
+      <Numbers cells={numbers} />
     </section>}
     {watch.length > 0 && <section className="home-results" aria-labelledby="home-watch">
       <header><h2 id="home-watch">Falling the most</h2><p>worth a look this week</p></header>

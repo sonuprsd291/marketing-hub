@@ -285,7 +285,7 @@ export function buildQueue(input: {
 }
 
 /** Today's list is never longer than this. */
-export const TODAY_MAX = 10;
+export const TODAY_MAX = 5;
 /** What to do today: the most valuable jobs, in the queue's order. An item that only says "wait for Google" is not a job. */
 export const todayList = <T extends QueueItem>(items: T[], max = TODAY_MAX): T[] => items.filter((i) => !/^waiting(?::|$)/.test(i.key)).slice(0, max);
 

@@ -1,17 +1,15 @@
-import { OutArrow } from "./move-arrow";
 import { DateToolbar } from "@/components/date-toolbar";
 import { LeadResults } from "./lead-results";
 import { DataCoverage } from "@/components/data-coverage";
 import { selectedRange, rangeQuery } from "@/lib/date-range";
 import Link from "./client-link";
-import { and, count, desc, eq } from "drizzle-orm";
-import { db, socialPosts, alerts, type Client } from "@/lib/db";
-import { waitingReports } from "@/lib/report-queue";
+import { and, desc, eq } from "drizzle-orm";
+import { db, alerts, type Client } from "@/lib/db";
 import { reportingFor, purchaseStats } from "@/lib/client-reporting";
-import { prettyRange, prettyDate } from "@/lib/dates";
+import { prettyDate } from "@/lib/dates";
 import { dailySeries, totalsFor, toChart, type Source } from "@/lib/metrics";
 import { money, num, pct } from "@/lib/format";
-import { Stat, Card, Empty, Flash, Badge } from "./ui";
+import { Card, Empty, Flash, Fold, Numbers } from "./ui";
 import { ClientHeader } from "./client-header";
 import { SetupNotice } from "./setup-notice";
 import { TrendChart } from "./charts";
@@ -20,12 +18,10 @@ export async function EcommerceDashboard({client:c, sp, workspace=false}:{client
   const config=reportingFor(c), show=(section:typeof config.sections[number])=>config.sections.includes(section);
   const {current,previous}=selectedRange(sp), chart=current;
   const sources=[c.metaAdAccountId&&"meta",c.googleAdsCustomerId&&"google_ads"].filter(Boolean) as Source[];
-  const [ga,oldGa,ads,oldAds,series,channels,[drafts],[scheduled],issues]=await Promise.all([
+  const [ga,oldGa,ads,oldAds,series,channels,issues]=await Promise.all([
     totalsFor(c.id,"ga4",current),totalsFor(c.id,"ga4",previous),totalsFor(c.id,sources,current),totalsFor(c.id,sources,previous),
     dailySeries(c.id,["ga4"],chart),
     Promise.all(sources.map(async source=>({source,totals:await totalsFor(c.id,source,current)}))),
-    waitingReports([c.id]).then(rows=>[{n:rows.length}]),
-    db.select({n:count()}).from(socialPosts).where(and(eq(socialPosts.clientId,c.id),eq(socialPosts.status,"scheduled"))),
     db.select().from(alerts).where(and(eq(alerts.clientId,c.id),eq(alerts.resolved,false))).orderBy(desc(alerts.createdAt)).limit(5),
   ]);
   const stats=purchaseStats(ga), before=purchaseStats(oldGa);
@@ -37,24 +33,20 @@ export async function EcommerceDashboard({client:c, sp, workspace=false}:{client
     <DateToolbar/>
     <DataCoverage clientIds={[c.id]} range={current}/>
     <Flash sp={sp}/>
-    <section className="overview-banner"><div><div className="overview-banner-label">Workspace pulse</div><h2>{issues.length ? `${issues.length} performance ${issues.length===1?"alert":"alerts"} to review.` : "A clear view of your next move."}</h2><p>{drafts.n} {drafts.n===1?"report":"reports"} waiting for review · {scheduled.n} {scheduled.n===1?"post":"posts"} scheduled. Open an alert to understand what changed, or plan your next piece of content.</p></div><div className="overview-banner-actions"><Link href={issues.length ? "/dashboard?tab=alerts" : "/reports"} className="btn">{issues.length ? "Review alerts" : "Review reports"} <OutArrow /></Link><Link href="/social" className="btn-primary">Plan content <OutArrow /></Link></div></section>
     <LeadResults client={c} range={current} prev={previous}/>
-    <div className="overview-period"><span/><span>Website sales · Google Analytics</span><span className="ml-auto">Last sync: {prettyDate(c.lastSyncedAt)}</span></div>
     {show("ecommerce")&&<>
-      {!c.ga4PropertyId?<Card className="mb-6"><Empty title="Connect GA4 to see website purchase performance"><Link href={`/clients/${c.id}/edit`} className="link">Add your analytics property</Link></Empty></Card>:<div className="ecommerce-stats mb-6 grid grid-cols-2 gap-4 xl:grid-cols-3">
-        <Stat label="Purchase revenue" value={m(ga.purchaseRevenue)} cur={ga.purchaseRevenue} prev={oldGa.purchaseRevenue} hint="GA4 · after tracked refunds"/>
-        <Stat label="Purchases" value={num(ga.purchases)} cur={ga.purchases} prev={oldGa.purchases} hint="GA4 purchase events"/>
-        <Stat label="Average order value" value={m(stats.aov)} cur={stats.aov??undefined} prev={before.aov??undefined} hint="Purchase revenue / purchases"/>
-        <Stat label="Tracked ad spend" value={m(ads.spend)} cur={ads.spend} prev={oldAds.spend} hint="Connected Meta + Google accounts"/>
-        <Stat label="Marketing efficiency" value={ratio(ga.purchaseRevenue,ads.spend)} hint="GA4 revenue / tracked ad spend"/>
-        <Stat label="Purchase rate" value={stats.purchaseRate===null?"—":pct(stats.purchaseRate)} cur={stats.purchaseRate??undefined} prev={before.purchaseRate??undefined} hint="Purchases / sessions"/>
-      </div>}
-      {c.ga4PropertyId&&<Card title={`Revenue & purchases · ${prettyRange(current)}`} className="mb-6"><TrendChart data={toChart(series,chart,{revenue:t=>t.purchaseRevenue,purchases:t=>t.purchases})} series={[{key:"revenue",label:`Purchase revenue (${c.currency})`,color:"#1746ff",type:"bar"},{key:"purchases",label:"Purchases",color:"#10b981",axis:"right"}]}/><p className="mt-3 text-xs leading-relaxed text-slate-500">GA4 reflects tracked purchases. Fulfilled orders, store refunds, inventory and profit need a store connection. Ad-platform attribution is kept separate below.</p></Card>}
+      {!c.ga4PropertyId?<Card className="mb-6"><Empty title="Connect GA4 to see website purchase performance"><Link href={`/clients/${c.id}/edit`} className="link">Add your analytics property</Link></Empty></Card>:<Numbers className="mb-6" cells={[
+        {label:"Website sales",value:m(ga.purchaseRevenue),cur:ga.purchaseRevenue,prev:oldGa.purchaseRevenue},
+        {label:"Orders",value:num(ga.purchases),cur:ga.purchases,prev:oldGa.purchases},
+        {label:"Average order",value:m(stats.aov),cur:stats.aov??undefined,prev:before.aov??undefined},
+        sources.length>0&&{label:"Ad spend",value:m(ads.spend),cur:ads.spend,prev:oldAds.spend},
+      ]}/>}
+      {c.ga4PropertyId&&<Card title="Sales and orders" className="mb-6"><TrendChart data={toChart(series,chart,{revenue:t=>t.purchaseRevenue,purchases:t=>t.purchases})} series={[{key:"revenue",label:`Sales (${c.currency})`,color:"#1746ff",type:"bar"},{key:"purchases",label:"Orders",color:"#10b981",axis:"right"}]}/></Card>}
     </>}
-    {show("paid_ads")&&<Card title="Paid media · purchase attribution" className="mb-6">{channels.length?<div className="grid gap-4 md:grid-cols-2">{channels.map(({source,totals:t})=>{const p=purchaseStats(t);return <div key={source} className="rounded-xl border border-slate-100 bg-slate-50/60 p-5"><div className="mb-4 flex items-center justify-between"><h3 className="text-sm font-semibold">{source==="meta"?"Meta Ads":"Google Ads"}</h3><Badge tone="indigo">ROAS {ratio(t.purchaseRevenue,t.spend)}</Badge></div><dl className="grid grid-cols-2 gap-4 text-sm">{[["Spend",m(t.spend)],["Attributed purchases",num(t.purchases,1)],["Purchase value",m(t.purchaseRevenue)],["Purchase CPA",m(p.cpa)]].map(([label,value])=><div key={label}><dt className="text-xs text-slate-500">{label}</dt><dd className="mt-1 font-semibold tabular-nums">{value}</dd></div>)}</dl></div>})}</div>:<Empty title="No ad accounts connected"><Link href={`/clients/${c.id}/edit`} className="link">Connect paid media</Link></Empty>}<p className="mt-4 text-xs text-slate-500">Platforms can attribute the same purchase. These purchase counts and values are not combined into store sales or profit.</p></Card>}
-    <div className="grid gap-6 xl:grid-cols-2">
-      <Card title="Your next actions"><div className="space-y-3 text-sm"><Link href="/reports" className="flex items-center justify-between rounded-xl bg-slate-50 p-3"><span>Reports to review</span><Badge tone="indigo">{drafts.n}</Badge></Link>{show("social")&&<Link href="/social" className="flex items-center justify-between rounded-xl bg-slate-50 p-3"><span>Scheduled posts</span><Badge>{scheduled.n}</Badge></Link>}{show("seo")&&<Link href="/seo/performance" className="btn w-full">Explore search performance →</Link>}{show("analytics")&&<p className="text-xs text-slate-500">{num(ga.sessions)} website sessions in the selected period.</p>}</div></Card>
-      {show("alerts")&&<Card title="Performance alerts" actions={<Link href="/dashboard?tab=alerts" className="link text-xs">View all</Link>}>{issues.length?<ul className="space-y-3">{issues.map(a=><li key={a.id} className="text-sm text-slate-600">{a.message}</li>)}</ul>:<Empty title="No open alerts">Your performance checks are clear.</Empty>}</Card>}
+    {show("alerts")&&issues.length>0&&<Card title="Needs a look" actions={<Link href="/dashboard?tab=alerts" className="link text-xs">All alerts</Link>} className="mb-6"><ul className="space-y-3">{issues.slice(0,2).map(a=><li key={a.id} className="text-sm text-slate-700">{a.message}</li>)}</ul></Card>}
+    <div className="fold-list">
+      {show("paid_ads")&&<Fold title="Sales from ads" hint={channels.length?`${ratio(ads.purchaseRevenue,ads.spend)} return on ad spend`:"No ad accounts connected"}>{channels.length?<><div className="table-wrap"><table className="table"><thead><tr><th>Platform</th><th className="num">Spend</th><th className="num">Orders</th><th className="num">Sales</th><th className="num">Cost per order</th><th className="num">Return</th></tr></thead><tbody>{channels.map(({source,totals:t})=><tr key={source}><td>{source==="meta"?"Meta Ads":"Google Ads"}</td><td className="num">{m(t.spend)}</td><td className="num">{num(t.purchases,1)}</td><td className="num">{m(t.purchaseRevenue)}</td><td className="num">{m(purchaseStats(t).cpa)}</td><td className="num">{ratio(t.purchaseRevenue,t.spend)}</td></tr>)}</tbody></table></div><p className="mt-3 text-xs text-slate-500">These are the platforms&apos; own counts. Both can claim the same order, so they don&apos;t add up to website sales.</p></>:<Link href={`/clients/${c.id}/edit`} className="link text-sm">Connect an ad account</Link>}</Fold>}
+      <Fold title="About these numbers" hint={`Last sync ${prettyDate(c.lastSyncedAt)}`}><p className="text-sm text-slate-600">Website sales come from Google Analytics, after tracked refunds. {num(ga.sessions)} website sessions in this period{stats.purchaseRate===null?"":`, and ${pct(stats.purchaseRate)} of them ended in an order`}. Sales are {ratio(ga.purchaseRevenue,ads.spend)} ad spend. Delivered orders, stock and profit need a store connection.</p></Fold>
     </div>
   </>;
 }
