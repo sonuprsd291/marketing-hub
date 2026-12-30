@@ -110,6 +110,8 @@ const SEVERITY_SHARE: Record<string, number> = { high: 0.15, medium: 0.05, low: 
 /** Every piece of work for one client, merged and ranked. */
 export function buildQueue(input: {
   clientId: string; pages: PageStat[]; issues: QueueIssue[]; ideas: QueueIdea[]; busy: Busy[];
+  /** Pages Google could not take on an earlier day because its daily limit was used up. */
+  askAgain?: number;
   notIndexed: number; articlesThisWeek: number; searchConsole: boolean;
   /** Pages changed in the last four weeks: nothing that would rewrite them is listed until their result can be read. */
   frozen?: { url: string; freezeUntil: string }[];
@@ -225,6 +227,13 @@ export function buildQueue(input: {
   });
   if (wait.length > WAIT_EACH) items.push(waiting("waiting", `Waiting for Google: ${wait.length} new pages`, `They went live in the last four weeks and are not in Google yet. Leave them alone and look again from ${niceDay(wait[0].review)}.`, null));
   else for (const f of wait) items.push(waiting(`waiting:${pageId(f.url)}`, `Waiting for Google: ${pagePath(f.url)}`, `New since ${niceDay(f.since)}. ${f.checked ? "Google has not added it yet, which is normal for a new page." : unknown} Leave it alone and look again on ${niceDay(f.review)}.`, f.url));
+  if (input.askAgain) items.push({
+    key: "ask-again", clientId, kind: "index", page: null,
+    title: `Ask Google again to index ${input.askAgain} page${input.askAgain === 1 ? "" : "s"}`,
+    why: "Google's daily limit was used up last time. It allows new requests today.",
+    gain: Math.min(input.askAgain * 3, 60), estimate: false, priority: "high",
+    action: { type: "link", href: `${q("/seo/indexing")}#sop-indexing` }, actionLabel: "Open today's list", tool: { label: "Indexing", href: q("/seo/indexing") },
+  });
   if (input.notIndexed > 0) items.push({
     key: "index", clientId, kind: "index", page: null,
     title: `${input.notIndexed} page${input.notIndexed === 1 ? " is" : "s are"} not in Google`,
@@ -286,8 +295,8 @@ export function buildQueue(input: {
 
 /** Today's list is never longer than this. */
 export const TODAY_MAX = 5;
-/** What to do today: the most valuable jobs, in the queue's order. An item that only says "wait for Google" is not a job. */
-export const todayList = <T extends QueueItem>(items: T[], max = TODAY_MAX): T[] => items.filter((i) => !/^waiting(?::|$)/.test(i.key)).slice(0, max);
+/** What to do today: pages promised for today, then the most valuable jobs in the queue's order. An item that only says "wait for Google" is not a job. */
+export const todayList = <T extends QueueItem>(items: T[], max = TODAY_MAX): T[] => { const due = (i: T) => i.key === "ask-again"; return [...items.filter(due), ...items.filter((i) => !due(i) && !/^waiting(?::|$)/.test(i.key))].slice(0, max); };
 
 /** "~40 more clicks a month" for real estimates; otherwise the priority. */
 export const gainText = (i: Pick<QueueItem, "gain" | "estimate" | "priority">) =>
