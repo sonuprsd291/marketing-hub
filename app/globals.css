@@ -1314,6 +1314,28 @@ textarea.input{min-height:0;line-height:1.5}
 @media (max-width:1023px){.workspace-bar{display:none}}
 
 /* ── One Reports area ── */
+.report-new{position:relative}
+.report-new>summary{list-style:none;cursor:pointer}
+.report-new>summary::-webkit-details-marker{display:none}
+.report-new-body{position:absolute;right:0;top:calc(100% + 8px);z-index:30;display:grid;gap:12px;width:300px;max-width:calc(100vw - 32px);padding:16px;border:1px solid #e3e4ed;border-radius:14px;background:#fff;box-shadow:0 10px 30px #13192c1f}
+.report-row{display:flex;align-items:center;gap:14px;padding:12px 16px;border-top:1px solid #f3f4f8}
+.report-row:first-child{border-top:0}
+a.report-row:hover{background:#fafbfe}
+.report-row-main{flex:1;min-width:0}
+.report-row-main strong{display:block;font-size:14px;font-weight:600;color:var(--ink)}
+.report-row-main small{display:block;margin-top:2px;font-size:12.5px;color:var(--muted)}
+.report-row-main small.is-bad{color:#be123c}
+.report-row-side{flex:none;font-size:12.5px;color:var(--muted);text-align:right}
+.report-send{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px;margin-bottom:16px;padding:16px 20px;border:1px solid #c7d5ff;border-radius:14px;background:#f0f4ff}
+.report-send.is-sent{border-color:#a7e3c4;background:#effbf4}
+.report-send.is-warn{border-color:#fcd9a0;background:#fffaf0}
+.report-send strong{display:block;font-size:15px;font-weight:600;color:var(--ink)}
+.report-send p{margin-top:2px;font-size:13px;color:#4b515d;overflow-wrap:anywhere}
+.report-send p.is-bad{color:#be123c}
+.report-send-actions{display:flex;flex-wrap:wrap;gap:8px}
+.report-frame{display:block;width:100%;height:900px;border:0}
+.report-sheet{overflow:hidden;border:1px solid #e6e8f0;border-radius:14px;background:#f3f4f6}
+@media (max-width:639px){.report-new,.report-new>summary{width:100%}.report-new-body{left:0;right:auto;width:100%}.report-row{flex-wrap:wrap;gap:8px 14px}.report-row-side:not(.btn-primary){width:100%;text-align:left}.report-send-actions,.report-send-actions form,.report-send-actions .btn-primary{width:100%}}
 .reports-nav{display:flex;gap:4px;width:max-content;max-width:100%;overflow-x:auto;scrollbar-width:none;margin-bottom:20px;padding:4px;border-radius:12px;background:#eceff5}
 .reports-nav::-webkit-scrollbar{display:none}
 .reports-nav a{padding:7px 14px;border-radius:9px;font-size:13.5px;font-weight:550;color:var(--muted);white-space:nowrap}
@@ -2763,3 +2785,66 @@ html:has(.login-bg){background:#080b1c}
   .branch-table .table-stack tbody td:first-child{grid-column:1/-1}
   .branch-table .table-stack tbody td:not(:first-child)::before{content:attr(data-label);display:block;font-size:12px;color:var(--muted)}
 }
+
+/* ═══ Calm pages: one thing first, a few numbers, details behind a click ═══ */
+.today-grid{align-items:stretch}
+.today-first{display:flex;flex-direction:column;align-items:flex-start;min-height:236px;padding:28px 30px;border-radius:18px;color:#fff;background:linear-gradient(125deg,#0d1a52 0%,#1746ff 100%);box-shadow:0 14px 34px #1746ff2e}
+.tone-urgent .today-first-label{padding:4px 11px 4px 9px;margin:-2px 0 0 -2px;border-radius:999px;background:#ffe4e8;color:#a3102f}
+.today-first.is-clear{background:linear-gradient(125deg,#05382b 0%,#07845c 100%);box-shadow:0 14px 34px #07845c26}
+.today-first-label{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:#ffffffd9}
+.today-first h2{margin-top:12px;font-size:27px;line-height:1.2;font-weight:650;letter-spacing:-.5px;color:#fff}
+.today-first>p:not(.today-first-label){margin-top:8px;max-width:58ch;font-size:14.5px;line-height:1.5;color:#ffffffd9;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.today-first>div{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin-top:auto;padding-top:20px}
+.today-first-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 20px;border-radius:11px;background:#fff;color:#10162b;font-size:14.5px;font-weight:650;transition:transform .15s}
+.today-first-btn:hover{transform:translateY(-1px)}
+.today-first-more{padding:10px 0;font-size:14px;font-weight:600;color:#fff;text-decoration:underline;text-decoration-color:#ffffff66;text-underline-offset:4px}
+.today-first a:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.today-mine{display:flex;flex-direction:column}
+.today-mine .today-tasks>li{display:block;padding:0}
+.today-mine .today-tasks a{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 12px;align-items:center;padding:14px 20px}
+.today-mine .today-tasks a:hover{background:#f8faff}
+.today-mine .today-task-title{font-size:14px}
+.today-mine .today-task-meta{grid-row:2}
+.today-task-due{grid-row:1/3;grid-column:2;font-size:12.5px;font-weight:600;color:var(--muted)}
+.today-task-due.is-late{color:#e11d48}
+.today-mine .today-clear{flex:1;justify-content:center}
+.today-mine .today-clear .today-link{margin:4px 0 0}
+.today-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:20px}
+.today-tile{display:grid;grid-template-columns:auto 1fr;gap:0 12px;align-items:center;align-content:start;padding:18px 20px;border:1px solid #e3e7f0;border-radius:16px;background:#fff;transition:border-color .15s,transform .15s}
+.today-tile:hover{border-color:#b9c6ef;transform:translateY(-2px)}
+.today-tile strong{font-size:28px;line-height:1;font-weight:650;letter-spacing:-.5px;color:var(--ink)}
+.today-tile>span:not(.today-icon){grid-column:1/-1;margin-top:14px;font-size:14.5px;font-weight:600;color:var(--ink)}
+.today-tile small{grid-column:1/-1;margin-top:2px;font-size:12.5px;line-height:1.4;color:var(--muted)}
+.today-tile.is-zero strong{color:#8b93a7}
+.today-tile.is-zero .today-icon{background:#f1f2f4;color:#7b8294}
+.home-results{margin-top:36px}
+.home-results>header{display:flex;align-items:baseline;gap:10px;margin-bottom:14px}
+.home-results>header h2{font-size:18px;font-weight:650;letter-spacing:-.01em;color:var(--ink)}
+.home-results>header p{font-size:13px;color:var(--muted)}
+.home-numbers{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));border:1px solid #e3e7f0;border-radius:16px;background:#fff;overflow:hidden}
+.home-numbers>div{padding:20px 22px;box-shadow:-1px 0 0 #eef0f6,0 -1px 0 #eef0f6}
+.home-numbers dt{font-size:13px;color:var(--muted)}
+.home-numbers dd{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin-top:6px;font-size:25px;font-weight:650;letter-spacing:-.5px;color:var(--ink);font-variant-numeric:tabular-nums}
+.home-numbers dd>*{font-size:12.5px;letter-spacing:0}
+.home-watch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.home-watch a{display:block;padding:18px 20px;border:1px solid #e3e7f0;border-radius:16px;background:#fff;transition:border-color .15s,transform .15s}
+.home-watch a:hover{border-color:#b9c6ef;transform:translateY(-2px)}
+.home-watch span{display:block;font-size:13px;color:var(--muted)}
+.home-watch strong{display:block;margin:4px 0 2px;font-size:18px;font-weight:650;letter-spacing:-.2px;color:#be123c}
+.today-tabs+*{margin-top:0}
+@media (max-width:1100px){.today-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:900px){.today-grid{grid-template-columns:minmax(0,1fr)}.home-watch{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:639px){.today-first{min-height:0;padding:22px 20px;border-radius:16px}.today-first h2{font-size:22px}.today-first-btn{width:100%;justify-content:center}.today-first>div{width:100%}.today-first-more{width:100%;text-align:center;padding:4px 0}.today-tiles{gap:10px;margin-top:14px}.today-tile{padding:14px}.today-tile small{display:none}.today-mine .today-tasks a{padding:12px 14px}.home-results{margin-top:28px}.home-numbers{grid-template-columns:repeat(2,minmax(0,1fr))}.home-numbers>div{padding:14px}.home-numbers dd{font-size:20px}}
+@media (prefers-reduced-motion:reduce){.today-tile:hover,.home-watch a:hover,.today-first-btn:hover{transform:none}}
+
+/* The date bar is one quiet line. "Custom dates" in the menu opens the calendar; its button shows only while custom dates are used. */
+.date-toolbar{padding:0;border:0;background:none;box-shadow:none}
+.custom-date-panel.is-quiet>summary{position:absolute;width:1px;height:1px;min-height:0;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.custom-date-panel.is-quiet:not([open]){flex:0 0 0!important;width:0;margin-left:-8px}
+.report-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;padding:14px 16px 16px}
+.report-cards .report-row,.report-cards .report-row:first-child{padding:14px 16px;border:1px solid #e6e8f0;border-radius:12px;transition:border-color .15s}
+.report-cards .report-row:hover{border-color:#b9c6ef;background:#fff}
+.report-cards .report-row>svg{color:var(--accent);flex:none}
+@media (max-width:639px){.report-cards{grid-template-columns:minmax(0,1fr);padding:10px}.report-cards .report-row{flex-wrap:nowrap}}
+@media (max-width:639px){.home-results>header p{display:none}.date-controls:has(>.dbs-select~.dbs-select)>.dbs-select{flex:1 1 calc(50% - 4px)}}
+.page-enter>:has(.report-new[open]),.section-stack>:has(.report-new[open]){position:relative;z-index:15}

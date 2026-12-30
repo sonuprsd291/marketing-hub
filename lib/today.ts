@@ -48,7 +48,7 @@ export async function todayFor(ids: string[] | null, userId: string, services: T
     unassigned: u?.n ?? 0, ideas,
   });
   // Dated work first (overdue, then soonest), undated after.
-  const myTasks = mine.sort((x, y) => taskOrder(x.t, y.t)).slice(0, 6);
+  const myTasks = mine.sort((x, y) => taskOrder(x.t, y.t)).slice(0, 3);
   const openAlerts = alertRows.reduce((n, r) => n + r.n, 0);
   return { items, myTasks, myTotal: mine.length, today, openAlerts };
 }

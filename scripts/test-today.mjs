@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { todayQueue, todaySummary, greeting, rankToday, toneOf, WEIGHT } from "../lib/today-rules.ts";
+import { todayQueue, todaySummary, todayTiles, clientsToWatch, greeting, rankToday, toneOf, WEIGHT } from "../lib/today-rules.ts";
 
 const names = { a: "Asha Foods", b: "Bright Dental", c: "Coral Homes" };
 const base = { names };
@@ -28,7 +28,7 @@ test("money and broken data first, then late work, then approvals, then optional
   });
   assert.deepEqual(items.map((i) => i.kind), ["critical-alerts", "sync", "failed-posts", "alerts", "my-overdue", "team-overdue", "ad-changes", "reviews", "reports", "unassigned", "ideas"]);
   assert.deepEqual([...new Set(items.map((i) => i.tone))], ["urgent", "work", "approve", "review"]);
-  assert.match(items[0].detail, /Latest: Spend stopped on Meta/);
+  assert.match(items[0].detail, /^Spend stopped on Meta/);
   assert.equal(items[0].href, "/dashboard?client=a&tab=alerts", "alerts open the Alerts tab for that client");
   assert.equal(items[3].title, "2 open alerts", "critical alerts are not counted twice");
 });
@@ -88,9 +88,27 @@ test("every kind has a tone that matches its weight", () => {
   assert.equal(toneOf("ideas"), "review");
 });
 
-test("the summary counts lines and how many clients they cover", () => {
-  const items = todayQueue({ ...base, alerts: [{ clientId: "a", n: 1, critical: 1 }], approvals: { website: [{ clientId: "b", n: 1 }] }, ideas: 2 });
-  assert.equal(todaySummary(items), "Across 2 clients: 1 urgent, 1 waiting on you, 1 to review when you can.");
+test("the summary says what to do in one plain sentence", () => {
+  const items = todayQueue({ ...base, alerts: [{ clientId: "a", n: 2, critical: 1 }], overdue: [{ clientId: "a", n: 1, mine: 1 }], approvals: { website: [{ clientId: "b", n: 4 }] }, ideas: 2 });
+  assert.equal(todaySummary(items), "2 things to fix, 4 to approve and 1 late task.");
+  assert.equal(todaySummary(todayQueue({ ...base, ideas: 2 })), "Nothing urgent. A few things to look at when you can.");
+});
+
+test("Home shows four counts, and each opens the page where that work is done", () => {
+  const items = todayQueue({ ...base, alerts: [{ clientId: "a", n: 2, critical: 1 }], syncs: [{ clientId: "b", sources: ["Google Ads"] }], approvals: { website: [{ clientId: "b", n: 4 }] }, ideas: 2 });
+  assert.deepEqual(todayTiles(items).map((t) => [t.label, t.n, t.text, t.href]), [
+    ["To fix", 3, "Alerts and broken connections · 2 clients", "/dashboard?show=fix"],
+    ["To approve", 4, "Drafts waiting for a yes · 1 client", "/inbox"],
+    ["Late tasks", 0, "Everything is on time", "/tasks?show=overdue&view=list"],
+    ["When you can", 2, "Ideas and unassigned tasks", "/dashboard?show=review"],
+  ]);
+  assert.equal(todayTiles(items, "a")[1].href, "/inbox?client=a");
+});
+
+test("clients to watch: only real falls, the biggest three, never small numbers", () => {
+  const row = (id, results, clicks = [0, 0]) => ({ id, name: id, result: "Leads", results, clicks });
+  const watch = clientsToWatch([row("a", [60, 100]), row("small", [1, 9]), row("ok", [95, 100]), row("b", [80, 100], [50, 400]), row("seo", [100, 100], [300, 600]), row("late", [100, 100], [80, 100]), row("c", [83, 100])]);
+  assert.deepEqual(watch.map((w) => [w.id, w.label, w.drop]), [["seo", "Google clicks", 50], ["a", "Leads", 40], ["b", "Leads", 20]]);
 });
 
 test("greeting follows the time of day", () => {
