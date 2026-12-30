@@ -20,7 +20,7 @@ import { approveChange, releaseChange, listChanges, rejectChange, reopenChange, 
 import { plannedPages } from "@/lib/planned-removals";
 import { removedOnPurpose } from "@/lib/planned-removals-rules";
 import { canPropose, proposeFromIssue, proposeRefresh } from "@/lib/onpage/proposals";
-import { ROUTE_LABEL } from "@/lib/onpage/fields";
+import { doneLine } from "@/lib/onpage/change-view";
 import { MOVED_PREFIX } from "@/lib/onpage/verify";
 import { editPlan, parsePlan, planMarkdown, type PageBlock } from "@/lib/onpage/blocks";
 
@@ -103,10 +103,8 @@ export async function approveOnpage(fd: FormData) {
     const edited = fd.get("after");
     const r = await approveChange(z.uuid().parse(field(fd, "id")), user.email, typeof edited === "string" ? edited : undefined, fd.get("acceptRules") === "1");
     msg = r.status === "failed" ? { error: `Approved, but the website refused it: ${r.error}` }
-      : r.status === "verified" ? { ok: "Approved and live. Verified on the page." }
-      : r.status === "live" ? { ok: "Approved and sent to the website. It will be verified once the page cache refreshes." }
-      : r.status === "queued" ? { ok: r.applied.prUrl ? "Approved and added to a GitHub pull request." : "Approved. It will be added to this week's GitHub pull request within 15 minutes." }
-      : { ok: `Approved as a manual task (${ROUTE_LABEL.manual}). Make the change on the website; it is marked verified when the page shows it.` };
+      // Approvals keeps this result on the page (Just approved), so no banner that disappears.
+      : /^\/(inbox|seo\/approvals)\b/.test(field(fd, "back")) ? {} : { ok: `${doneLine(r)}.` };
   } catch (e) { msg = { error: text(e) }; }
   back(fd, msg);
 }

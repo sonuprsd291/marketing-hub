@@ -10,6 +10,7 @@ import { prettyDate } from "@/lib/dates";
 import { proposeManualChange, sendIssueToApprovals } from "@/app/(app)/onpage/actions";
 import { checkOneUrl } from "@/app/(app)/seo/index-actions/actions";
 import { sendLinksToApprovals } from "@/app/(app)/seo/link-actions/actions";
+import { AddLink } from "./add-link";
 import { Card, Badge } from "./ui";
 import { SubmitButton } from "./client-widgets";
 import { Can } from "./permissions";
@@ -18,7 +19,7 @@ const TONE: Record<CheckTone, "red" | "amber" | "gray" | "green"> = { bad: "red"
 const WORD: Record<CheckTone, string> = { bad: "Fix", warn: "Check", info: "Note", ok: "OK" };
 
 /** The page workbench sections: snippet and page check, index status, links, open problems and tracked keywords. Every fix is a draft for approval. */
-export async function PageWorkbench({ c, page, here, evidence }: { c: Client; page: string; here: string; evidence: { clicks: number; impressions: number; position: number } | null }) {
+export async function PageWorkbench({ c, page, here, evidence, pages, link }: { c: Client; page: string; here: string; /** Live pages, for adding a link by hand. */ pages: string[]; link?: { words?: string; target?: string }; evidence: { clicks: number; impressions: number; position: number } | null }) {
   const w = await pageWorkbench(c, page);
   const crawl = w.index?.crawl ?? null;
   const checks = snippetChecks(page, crawl);
@@ -74,6 +75,7 @@ export async function PageWorkbench({ c, page, here, evidence }: { c: Client; pa
           </label>)}
           <Can permission="edit_content"><SubmitButton className="btn btn-sm">Send ticked links as drafts</SubmitButton></Can>
         </form>}
+      <div className="mt-4"><AddLink key={`${link?.words ?? ""}|${link?.target ?? ""}`} clientId={c.id} pages={pages} source={page} words={link?.words} target={link?.target} open={Boolean(link?.words)} back={here} /></div>
     </Card>
 
     {(issues.length > 0 || alt) && <Card title="Problems found on this page" className="pw-span">

@@ -17,6 +17,7 @@ import { Steps, withCurrent } from "@/components/steps";
 import { approveDraft, rejectDraft, approveArticle, rejectArticle } from "@/app/(app)/approvals/actions";
 import { releaseOnpage, rejectOnpage } from "@/app/(app)/onpage/actions";
 import { FIELDS, ROUTE_LABEL } from "@/lib/onpage/fields";
+import { JustApproved } from "@/components/just-approved";
 
 const TOOL: Record<ApprovalKind, string> = { article: "/seo/article-drafting", refresh: "/seo/content-refresh", ctr: "/seo/ctr-rewriter", gmb: "/local", technical: "/seo/technical", page: "/local" };
 const excerpt = (s: string, n = 600) => { const t = s.replace(/^#+\s*/gm, "").replace(/[*_`>]/g, "").replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
@@ -59,6 +60,7 @@ export async function ApprovalsView({ searchParams, base = "/seo/approvals", emb
         actions={<div className="flex gap-2"><Link href={`/settings/automation${client ? `?client=${client.id}` : ""}#how-it-works`} className="btn">How the week works</Link><Link href={`/seo/changes${client ? `?client=${client.id}` : ""}`} className="btn">History &amp; results</Link></div>} />
       <Flash sp={sp} />
       <Steps steps={steps} /></>}
+      {!google && <JustApproved rows={recent} names={names} back={back} showClient={!client} />}
       {!total && <Card className="mb-6"><Empty title="You're all caught up">Nothing is waiting. The autopilot fills this list on its scheduled day; you can also draft fixes from the SEO to-do list.</Empty></Card>}
 
       {held.length > 0 && (
@@ -79,7 +81,7 @@ export async function ApprovalsView({ searchParams, base = "/seo/approvals", emb
 
       {changes.length > 0 && (
         <Card id="website-changes" title={`Website changes (${changes.length})`} className="mb-6">
-          <p className="mb-4 text-sm text-gray-600">What is on the site now, and what replaces it. Edit the new value if needed, then approve.</p>
+          <p className="mb-4 text-sm text-gray-600">What is on the site now, and what replaces it.{changes.some((c) => c.field !== "content") && " Where there is a box, you can change the new value before you approve."}</p>
           <OnpageApprovals rows={changes} names={names} back={back} problems={changeBad} />
         </Card>
       )}

@@ -8,8 +8,13 @@ export type ImproveInput = {
   analysis: { findings: PageFinding[]; coverage: QueryCoverage[]; facts: { title: string; description: string; words: number; internalLinks: number; imagesNoAlt: number; schema: string[]; faq: boolean }; ai: { gaps: string[]; actions: string[] } | null } | null;
   openIssues: { title: string; severity: string }[];
   homepage: boolean;
+  /** Searches that belong to another page and are not linked yet. */ linkTo?: { phrase: string; page: string }[];
+  /** This page's own address in the Hub, for opening the form that adds a link. */ here?: string;
+  /** Google has not visited since the page changed. */ behind?: { changed: string; visit: string } | null; inspect?: string | null;
 };
 
+const nice = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "long", timeZone: "UTC" });
+const pathOf = (u: string) => { try { return decodeURIComponent(new URL(u).pathname); } catch { return u; } };
 const has = (s: string, k: string) => s.toLowerCase().includes(k.toLowerCase());
 
 export function improvementPlan(x: ImproveInput): ImproveStep[] {
@@ -17,6 +22,9 @@ export function improvementPlan(x: ImproveInput): ImproveStep[] {
   const tool = (path: string, extra = "") => `/seo/${path}?client=${x.clientId}${extra}`;
   const find = (area: PageFinding["area"]) => a?.findings.filter((f) => f.area === area) ?? [];
   if (!a) out.push({ id: "analyse", priority: "high", title: "Analyse the page in depth", why: ["Reads the live page: headings, word count, which searches it answers, links, images and schema, plus an AI review of content gaps.", "The steps below get more specific once the analysis is done."], action: "analyse" });
+
+  // 0. Numbers that belong to the version before the last change
+  if (x.behind) out.push({ id: "index", priority: "high", title: "Ask Google to read the new version first", why: [`Google may not have read this version yet: the page changed on ${nice(x.behind.changed)}, and Google's last recorded visit was ${nice(x.behind.visit)}.`, "The numbers below are about the old version. Ask for indexing, then judge them after Google's next visit."], action: "link", href: x.inspect ?? tool("technical"), label: x.inspect ? "Open in Search Console" : "Open Site problems" });
 
   // 1. Search snippet (title + meta)
   const snippetWhy: string[] = [];
@@ -46,7 +54,9 @@ export function improvementPlan(x: ImproveInput): ImproveStep[] {
   // 4. Internal links
   const linkWhy = find("links").map((f) => f.text);
   if (!a && (x.evidence.position >= 8 || x.evidence.prevClicks > x.evidence.clicks)) linkWhy.push("Links from related pages help Google see that this page matters.");
-  out.push({ id: "links", priority: linkWhy.length ? "medium" : "low", title: "Add internal links to and from this page", why: linkWhy.length ? linkWhy : ["Link to it from related pages with descriptive anchor text."], action: "link", href: tool("internal-links"), label: "Open Internal links" });
+const next = x.linkTo?.[0];
+  if (next && x.here) out.push({ id: "links", priority: "medium", title: `Link “${next.phrase}” to ${pathOf(next.page)}`, why: ["Your keyword map gives this search to that page, so link to it instead of covering it here.", ...linkWhy.filter((w) => !w.includes(next.phrase))], action: "link", href: `${x.here}&${new URLSearchParams({ words: next.phrase, to: next.page })}#add-link`, label: "Add this link" });
+  else out.push({ id: "links", priority: linkWhy.length ? "medium" : "low", title: "Add internal links to and from this page", why: linkWhy.length ? linkWhy : ["Link to it from related pages with descriptive anchor text."], action: "link", href: tool("internal-links"), label: "Open Internal links" });
 
   // 5. Schema / FAQ markup
   const schemaWhy = find("schema").map((f) => `${f.text} ${f.fix}`);
@@ -58,5 +68,6 @@ export function improvementPlan(x: ImproveInput): ImproveStep[] {
 
   out.push({ id: "measure", priority: "low", title: "Measure the result", why: ["After a change goes live, give Google 2–4 weeks, then compare clicks and positions."], action: "link", href: tool("changes"), label: "Open History & results" });
   const rank = { high: 0, medium: 1, low: 2 };
-  return out.sort((p, q) => (p.id === "analyse" ? -1 : q.id === "analyse" ? 1 : rank[p.priority] - rank[q.priority]));
+  const first = (s: ImproveStep) => (s.id === "index" ? 0 : s.id === "analyse" ? 1 : 2);
+  return out.sort((p, q) => first(p) - first(q) || (rank[p.priority] - rank[q.priority]));
 }

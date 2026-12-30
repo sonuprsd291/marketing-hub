@@ -8,6 +8,8 @@ import type { SeoChange } from "@/lib/db";
 import { FIELDS, ROUTE_LABEL } from "@/lib/onpage/fields";
 import { parsePlan, textOf } from "@/lib/onpage/blocks";
 import { BlocksDiff } from "@/components/refresh-blocks";
+import { ChangePair } from "@/components/change-pair";
+import { approveConfirm, approveLabel, changePairs } from "@/lib/onpage/change-view";
 import { Badge } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { approveOnpage, rejectOnpage, approveAllOnpage, rollbackOnpage, verifyOnpage, reopenOnpage, resubmitOnpage } from "@/app/(app)/onpage/actions";
@@ -43,6 +45,9 @@ function Value({ v, field }: { v: string; field: SeoChange["field"] }) {
   return <span className="break-words">{v}</span>;
 }
 
+/** The preview already shows where a link goes and its sentence, so the reason only says why. */
+const reasonText = (r: SeoChange) => r.source !== "internal_links" ? r.reason : [...new Set(r.reason.split("\n").filter((l) => /^\s*Why:/.test(l)).map((l) => l.replace(/^\s*Why:\s*/, "")))].join("\n") || r.reason.split("\n")[0];
+
 /** Draft changes waiting for approval, with an editable new value. */
 export function OnpageApprovals({ rows, names, back, problems }: { rows: SeoChange[]; names: Map<string, string>; back: string; problems?: Map<string, AdviceHit[]> }) {
   const byClient = new Map<string, SeoChange[]>();
@@ -66,7 +71,7 @@ export function OnpageApprovals({ rows, names, back, problems }: { rows: SeoChan
                   <Badge tone={r.route === "manual" ? "gray" : "indigo"}>{ROUTE_LABEL[r.route ?? "manual"]}</Badge>
                   {r.status === "failed" && <Badge tone="red">Failed last time</Badge>}
                 </div>
-                {r.reason && <p className="mt-1 whitespace-pre-wrap text-xs text-gray-500">{r.reason}</p>}
+                {r.reason && <p className="mt-1 whitespace-pre-wrap text-xs text-gray-500">{reasonText(r)}</p>}
                 {r.error && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{r.error}</p>}
                 {r.field === "alt" && r.target.src && <a href={r.target.src} target="_blank" rel="noreferrer" className="mt-2 flex items-center gap-3 text-xs text-gray-500 hover:text-blue-700">
                   {/* eslint-disable-next-line @next/next/no-img-element -- the client's own image, shown so the reviewer can check the description */}
@@ -77,7 +82,7 @@ export function OnpageApprovals({ rows, names, back, problems }: { rows: SeoChan
                     <RuleProblems hits={problems?.get(r.id)} accept />
                     <BlocksDiff plan={parsePlan(r.after)!} />
                     <div className="flex flex-wrap items-center gap-2">
-                      <SubmitButton formAction={approveOnpage} permission="publish_content" className="btn btn-sm btn-primary" pendingText="Updating…" confirm={r.route === "manual" ? undefined : "Change the text of these blocks on the live page? Images, buttons and layout stay as they are, and the old version is kept for rollback."}>{r.route === "manual" ? "Approve as manual task" : "Approve & update text"}</SubmitButton>
+                      <SubmitButton formAction={approveOnpage} permission="publish_content" className="btn btn-sm btn-primary" pendingText="Updating…" confirm={approveConfirm(r)}>{approveLabel(r)}</SubmitButton>
                       <SubmitButton formAction={rejectOnpage} className="btn btn-sm" pendingText="…" confirm="Reject this change? Nothing will change on the website. You can reopen it later from History & results.">Reject</SubmitButton>
                       {r.source === "refresh" && <Link href={`/seo/content-refresh?client=${r.clientId}`} className="btn btn-sm">Edit text</Link>}
                       <span className="text-xs text-gray-500">{ROUTE_NOTE[r.route ?? "manual"]} If the page was edited since this draft, it is refused safely.</span>
@@ -87,13 +92,15 @@ export function OnpageApprovals({ rows, names, back, problems }: { rows: SeoChan
                   <form className="mt-3 grid gap-3 md:grid-cols-2">
                     <input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={back} />
                     <RuleProblems hits={problems?.get(r.id)} accept />
+                    {changePairs(r).length > 0 ? <div className="space-y-3 md:col-span-2">{changePairs(r).map((p, n) => <ChangePair key={n} label="Paragraph" before={p.before} after={p.after} />)}</div> : <>
                     <div className="rounded-lg bg-gray-50 p-3 text-sm"><div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Now on the site</div><div className="max-h-96 overflow-auto whitespace-pre-wrap text-xs text-gray-700">{r.before || "Could not read the live page."}</div></div>
                     <div className="rounded-lg border border-blue-100 bg-blue-50/40 p-3 text-sm"><div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-blue-700">Updated page</div><div className="page-preview max-h-96 overflow-auto" dangerouslySetInnerHTML={{ __html: sanitizeHtml(r.after, { allowedTags: ["p", "h2", "h3", "h4", "ul", "ol", "li", "strong", "em", "blockquote", "a", "br", "table", "thead", "tbody", "tr", "th", "td", "span"], allowedAttributes: { a: ["href"] }, allowedSchemes: ["https"] }) }} /></div>
+                    </>}
                     <div className="flex flex-wrap items-center gap-2 md:col-span-2">
-                      <SubmitButton formAction={approveOnpage} permission="publish_content" className="btn btn-sm btn-primary" pendingText="Updating…" confirm={r.route === "manual" ? undefined : "Replace the live page text with this version? The old version is kept for rollback."}>{r.route === "manual" ? "Approve as manual task" : "Approve & update page"}</SubmitButton>
+                      <SubmitButton formAction={approveOnpage} permission="publish_content" className="btn btn-sm btn-primary" pendingText="Updating…" confirm={approveConfirm(r)}>{approveLabel(r)}</SubmitButton>
                       <SubmitButton formAction={rejectOnpage} className="btn btn-sm" pendingText="…" confirm="Reject this change? Nothing will change on the website. You can reopen it later from History & results.">Reject</SubmitButton>
                       {r.source === "refresh" && <Link href={`/seo/content-refresh?client=${r.clientId}`} className="btn btn-sm">Edit text</Link>}
-                      <span className="text-xs text-gray-500">{ROUTE_NOTE[r.route ?? "manual"]}{r.route === "manual" ? " Copy the new text into the page by hand so its design stays as it is." : ""}</span>
+                      <span className="text-xs text-gray-500">{ROUTE_NOTE[r.route ?? "manual"]}{r.route === "manual" ? r.source === "internal_links" ? " Add the link in the page editor, so the design stays as it is." : " Copy the new text into the page by hand so its design stays as it is." : ""}</span>
                     </div>
                   </form>
                 ) : (
@@ -108,7 +115,7 @@ export function OnpageApprovals({ rows, names, back, problems }: { rows: SeoChan
                       : <textarea id={`after-${r.id}`} name="after" defaultValue={r.field === "schema" ? (() => { try { return JSON.stringify(JSON.parse(r.after), null, 2); } catch { return r.after; } })() : r.after} rows={r.field === "schema" || r.field === "site_file" ? 12 : r.field === "meta" ? 3 : 2} maxLength={FIELDS[r.field].max * (r.field === "schema" ? 2 : 1)} className="input w-full font-normal" />}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 md:col-span-2">
-                    <SubmitButton formAction={approveOnpage} permission="publish_content" className="btn btn-sm btn-primary" pendingText="Sending…" confirm={r.route === "manual" ? undefined : `Approve and send this ${FIELDS[r.field].label.toLowerCase()} to the website?`}>{r.route === "manual" ? "Approve as manual task" : "Approve & go live"}</SubmitButton>
+                    <SubmitButton formAction={approveOnpage} permission="publish_content" className="btn btn-sm btn-primary" pendingText="Sending…" confirm={approveConfirm(r)}>{approveLabel(r)}</SubmitButton>
                     <SubmitButton formAction={rejectOnpage} className="btn btn-sm" pendingText="…" confirm="Reject this change? Nothing will change on the website. You can reopen it later from History & results.">Reject</SubmitButton>
                     <span className="text-xs text-gray-500">{ROUTE_NOTE[r.route ?? "manual"]}</span>
                   </div>

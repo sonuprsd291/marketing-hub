@@ -17,7 +17,7 @@ import { emailWanted } from "./notify-settings";
 import { proposeRefresh } from "./onpage/proposals";
 import { advanceChanges } from "./autopilot-advance";
 import { queueNextFixes } from "./tech-fix-queue";
-import { scanInternalLinks, sendLinks, isSent } from "./internal-links";
+import { busyLinkPages, scanInternalLinks, sendLinks, isSent } from "./internal-links";
 import { auditProducts, writeProductFixes } from "./product-seo";
 import { weeklySeoIdeas } from "./channel-plans";
 import { aiFeatureOn } from "./ai-features";
@@ -59,8 +59,8 @@ async function technicalFixes(c: Client) {
 
 /** Weekly: rescan for internal-link opportunities and send the best 5 new ones (with a keyword map, only links the map backs; per the job's approve / go-live switches). */
 async function linksWeekly(c: Client) {
-  const scan = await scanInternalLinks(c);
-  const fresh = scan.items.filter((i) => !isSent(scan, i) && (i.by !== "google" || !scan.mapped)).slice(0, 5).map((i) => i.id);
+  const scan = await scanInternalLinks(c), busy = await busyLinkPages(c.id);
+  const fresh = scan.items.filter((i) => !isSent(scan, i) && !busy(i.source) && (i.by !== "google" || !scan.mapped)).slice(0, 5).map((i) => i.id);
   if (!fresh.length) return false;
   const r = await sendLinks(c, fresh);
   await advanceChanges(c, "links", r.rows);

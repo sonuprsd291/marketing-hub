@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
-import { scanInternalLinks, sendLinks, dismissLinks } from "@/lib/internal-links";
+import { addLink, scanInternalLinks, sendLinks, dismissLinks } from "@/lib/internal-links";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const text = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.").slice(0, 300);
@@ -52,4 +52,14 @@ export async function dismissLinkIdeas(fd: FormData) {
   const c = await client(fd);
   await dismissLinks(c.id, ids(fd));
   done(c.id, { ok: "Dismissed." });
+}
+
+/** A link a person chose by hand, saved to Approvals. */
+export async function addLinkByHand(fd: FormData) {
+  await requirePermission("edit_content");
+  const c = await client(fd);
+  let msg: { ok?: string; error?: string };
+  try { const r = await addLink(c, { source: field(fd, "source"), words: field(fd, "words"), target: field(fd, "target") }); msg = { ok: r.auto ? "Link saved to Approvals. It goes live when someone approves it." : "Link saved to Approvals as a manual task." }; }
+  catch (e) { msg = { error: text(e) }; }
+  done(c.id, msg, fd);
 }
