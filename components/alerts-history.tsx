@@ -93,7 +93,7 @@ export async function AlertsHistory({ sp, client }: { sp: Awaited<SP>; client: C
       {main.length ? table(main) : <Card>
           <div><Empty title={showResolved ? "No closed alerts in these dates" : minor.length ? "Nothing needs you. Small things are listed below." : "No open alerts — everything looks healthy"} /></div>
       </Card>}
-      {minor.length > 0 && <details className="mt-3"><summary className="cursor-pointer text-sm font-medium text-gray-700">Good to know ({minor.length})</summary><p className="my-2 text-xs text-gray-600">Small things with no hurry. They are not counted in Today.</p>{table(minor)}</details>}
+      {minor.length > 0 && <details className="mt-3"><summary>Good to know ({minor.length})</summary><p className="my-2 text-xs text-gray-600">Small things with no hurry. They are not counted in Today.</p>{table(minor)}</details>}
       {!showResolved && list.length > 0 && <details className="alert-help"><summary>What do the buttons do?</summary><p><b>Resolved</b>: you fixed it. If the next check still finds it, it opens again. <b>This was us</b>: your team did it on purpose. The same thing stays quiet. <b>Put away</b>: true, but not worth doing now. It stays closed until it gets worse. Reports use your note instead of guessing.</p></details>}
     </>
   );

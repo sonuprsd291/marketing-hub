@@ -18,7 +18,6 @@ import { getSchedules, indiaNow } from "@/lib/tool-schedules";
 import { nextRun, rolling, TOOL_GROUPS, TOOLS, toolDef, type ToolId } from "@/lib/tool-schedule-rules";
 import { SETTINGS_TABS } from "@/lib/settings-navigation";
 import type { SP } from "@/lib/queries";
-import { ChevronDown } from "lucide-react";
 import { Fold, PageHeader, Flash } from "@/components/ui";
 import { RankLimitFields, ToolCard, type ToolCardProps, type ToolClient } from "@/components/tool-settings";
 
@@ -88,7 +87,7 @@ export default async function ToolsPage({ searchParams }: { searchParams: SP }) 
           // The key redraws the form with the saved values after a save.
           return <Fragment key={id}>{t.sub && <h3 className="tool-sub">{t.sub}</h3>}<ToolCard key={JSON.stringify([s, extra[id]?.clients?.map((c) => c.on), id === "rankings" && [kw.monthlyCapUsd, kw.clientCapUsd, kw.depth, kw.device, kw.otherEveryDays], id === "weekly_emails" && emails])} id={id} label={t.label} text={t.text} every={t.every} multi={t.multi} anyDay={t.anyDay} schedule={s} next={next} {...extra[id]} /></Fragment>;
         })}
-        {g.id === "content" && own.map((o) => <details key={o.title} className="tool-row"><summary><b>{o.title}</b><span className="tool-plan">{on(o.clients.filter((c) => c.note === "On").length, o.clients.length)}</span><ChevronDown size={16} aria-hidden="true" /></summary>
+        {g.id === "content" && own.map((o) => <details key={o.title} className="tool-row"><summary><b>{o.title}</b><span className="tool-plan">{on(o.clients.filter((c) => c.note === "On").length, o.clients.length)}</span></summary>
           <div className="tool-body"><p className="text-sm text-slate-500">{o.text}</p><ul className="tool-clients">{o.clients.map((c) => <li key={c.id}><span>{c.name}</span><span className="text-xs text-slate-500">{c.note}</span><Link href={c.href!} className="link ml-auto text-xs">{c.link}</Link></li>)}</ul></div></details>)}
       </div>
     </section>)}

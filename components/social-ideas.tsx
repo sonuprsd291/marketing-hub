@@ -64,7 +64,7 @@ export async function SocialIdeas({ searchParams }: { searchParams: SP }) {
           <p className="mt-1 text-sm text-slate-800"><b>Hook:</b> {d.hook}</p>
           <p className="mt-1 text-sm text-slate-600">{d.angle}</p>
           <p className="mt-1 text-xs text-slate-500"><b>Why:</b> {d.why}</p>
-          <details className="mt-2 text-sm"><summary className="cursor-pointer text-xs font-medium text-blue-700">Caption, visual and scores</summary>
+          <details className="mt-2 text-sm"><summary>Caption, visual and scores</summary>
             <p className="mt-2 whitespace-pre-line text-slate-700">{d.caption}</p>
             {d.hashtags.length > 0 && <p className="mt-1 text-xs text-slate-500">{d.hashtags.map((h) => (h.startsWith("#") ? h : `#${h}`)).join(" ")}</p>}
             <p className="mt-2 text-xs text-slate-600"><b>Visual:</b> {d.visual}</p>
@@ -79,7 +79,7 @@ export async function SocialIdeas({ searchParams }: { searchParams: SP }) {
       </div>
     </IdeaOpened></li>)}</ul> : <Card className="mb-6"><Empty title="No ideas yet">Press “Find ideas now”, or switch on weekly ideas below.</Empty></Card>}
 
-    {away.length > 0 && <details className="mb-6 rounded-xl border border-slate-200 bg-white p-4"><summary className="cursor-pointer text-sm font-medium">Archived ideas ({away.length})</summary><div className="mt-3"><ArchiveNote />
+    {away.length > 0 && <details className="mb-6 rounded-xl border border-slate-200 bg-white p-4"><summary>Archived ideas ({away.length})</summary><div className="mt-3"><ArchiveNote />
       <ul className="divide-y divide-slate-100">{away.map(({ i, d }) => <li key={i.id} className="py-3"><p className="text-sm font-semibold">{i.title}</p><p className="mt-1 text-xs text-slate-600">{d.hook}</p><PutAway id={i.id} status={i.status} data={i.data} back={back} /></li>)}</ul></div></details>}
 
     <Card id="idea-settings" title="Idea settings" className="mb-6">

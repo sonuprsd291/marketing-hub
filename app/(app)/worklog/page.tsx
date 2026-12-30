@@ -137,7 +137,7 @@ function WorkLogForm({ back, day, today, earliest, clients, tasks, clientId, ent
       <label className="block"><span className="label">Date</span><input type="date" name="day" className="input" defaultValue={day} max={today} min={earliest} required /></label>
     </div>
     <details className="text-sm" open={!!(entry?.link || entry?.taskId || task)}>
-      <summary className="cursor-pointer text-slate-500 hover:text-slate-800">Link or task (optional)</summary>
+      <summary>Link or task (optional)</summary>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <label className="block"><span className="label">Link to the work</span><input name="link" type="url" className="input" defaultValue={entry?.link ?? ""} placeholder="https://…" /></label>
         <label className="block"><span className="label">For a task</span><Select name="taskId" className="input" defaultValue={entry?.taskId ?? task?.id ?? ""} searchable><option value="">No task</option>{tasks.map((t) => <option key={t.id} value={t.id}>{t.clientName ? `${t.clientName} · ` : ""}{t.title}</option>)}</Select></label>

@@ -61,7 +61,7 @@ export default async function AutomationPage({ searchParams }: { searchParams: S
       </div>
 
       <Card title="Advanced scheduling" className="mt-6">
-        <details className="setup-details"><summary className="text-xs font-medium text-slate-600">View server and deployment configuration</summary><div className="mt-4">
+        <details className="setup-details"><summary>View server and deployment configuration</summary><div className="mt-4">
         <p className="text-sm text-gray-600">
           Jobs are triggered by calling <code className="rounded bg-gray-100 px-1">/api/cron/&lt;job&gt;</code> with your <code className="rounded bg-gray-100 px-1">CRON_SECRET</code>. On a VPS, add these lines with <code className="rounded bg-gray-100 px-1">crontab -e</code>:
         </p>

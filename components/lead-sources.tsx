@@ -192,7 +192,7 @@ async function MerchantRegister({ clientId, message }: { clientId: string; messa
   return <div className="space-y-3">
     <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
       <p><strong>Merchant Center needs a one-time sign-up.</strong> Google only answers the Hub after its Google Cloud project is registered with a Merchant Center account. {registrationStatus(registeredWith)}</p>
-      <details className="mt-1 text-xs"><summary className="cursor-pointer">Google&apos;s message</summary><p className="mt-1 break-words">{message.slice(0, 400)}</p></details>
+      <details className="mt-1 text-xs"><summary>Google&apos;s message</summary><p className="mt-1 break-words">{message.slice(0, 400)}</p></details>
     </div>
     <form action={registerMerchantCenter} className="grid gap-4 md:grid-cols-2">
       <input type="hidden" name="clientId" value={clientId} />
@@ -214,6 +214,6 @@ function GoogleError({ message, what }: { message: string; what: string }) {
       </> : <li>Enable “Merchant API” in Google Cloud → APIs & Services.</li>}
       <li>Reconnect Google in <a href="/settings?tab=connections" className="link">Settings → Connections</a> and tick every permission (Business Profile and Merchant Center were added).</li>
     </ul>
-    <details className="text-xs"><summary className="cursor-pointer">Google’s message</summary><p className="mt-1 break-words">{message.slice(0, 400)}</p></details>
+    <details className="text-xs"><summary>Google’s message</summary><p className="mt-1 break-words">{message.slice(0, 400)}</p></details>
   </div>;
 }

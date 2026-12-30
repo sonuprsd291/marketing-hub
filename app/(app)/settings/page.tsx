@@ -155,7 +155,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
               <p className="text-xs text-gray-500">Saved credentials are encrypted. Secrets are never filled back into this form.</p>
             </form>
             <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600">
-              <summary className="font-medium text-gray-800">One-time Google Cloud setup</summary>
+              <summary>One-time Google Cloud setup</summary>
               <ol className="mt-2 list-decimal space-y-2 pl-4">
                 <li>Enable Search Console API, Google Analytics Data API, Google Analytics Admin API and Google Ads API in your Google Cloud project.</li>
                 <li>Create a Web application OAuth client. Add this exact authorised redirect URI: <code className="mt-1 block break-all">{googleRedirectUri()}</code></li>
@@ -183,7 +183,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
                 <input name="token" type="password" placeholder="Paste System User access token" className="input" autoComplete="off" />
                 <SubmitButton className="btn-primary" pendingText="Testing…">Save &amp; test</SubmitButton>
               </form>
-              <details className="setup-details mt-3 rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary className="font-medium text-gray-800">How to get the token</summary>
+              <details className="setup-details mt-3 rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary>How to get the token</summary>
                 <ol className="mt-2 list-decimal space-y-1 pl-4"><li>Meta Business Settings → Users → System Users → Add (Admin).</li><li>Assign assets: each client’s ad account, Facebook Page and Instagram account (full control).</li><li>Generate new token → pick your app → never expires → tick: <code className="break-words">{META_PERMISSIONS.map(p=>p.perm).join(", ")}</code>.</li><li>Paste it above and Save &amp; test. The permission check runs automatically.</li></ol>
               </details>
             </details>
@@ -198,7 +198,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
 {tab==="connections"&&<><h2 className="conn-section-title">Optional data sources</h2><div className="grid gap-6 xl:grid-cols-2"><Card id="settings-bing" title="Bing Webmaster Tools" actions={bingOn ? <Badge tone="green">Connected</Badge> : <Badge tone="gray">Optional</Badge>}>
   <div className="space-y-3 text-sm">
     <p className="text-gray-600">Adds Bing clicks and impressions to SEO. Clients are matched by website automatically.</p>
-    <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary className="font-medium text-gray-800">How to get the key</summary><p className="mt-2">Bing Webmaster Tools → Settings → API access → API Key → Generate. Each client’s site must be verified in the same Bing account.</p></details>
+    <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary>How to get the key</summary><p className="mt-2">Bing Webmaster Tools → Settings → API access → API Key → Generate. Each client’s site must be verified in the same Bing account.</p></details>
     <form action={saveBingSettings} className="flex flex-wrap items-end gap-3"><div className="min-w-72 flex-1"><Field label="API key"><PasswordInput name="apiKey" placeholder={bingOn?"Saved. Paste a new key to replace it":"Paste API key"} /></Field></div><SubmitButton className="btn btn-primary" pendingText="Checking…">{bingOn?"Replace key":"Connect"}</SubmitButton></form>
     {bingOn&&<div className="flex gap-2"><form action={testBingSettings}><SubmitButton className="btn btn-sm" pendingText="Testing…">Test connection</SubmitButton></form><form action={removeBingSettings}><SubmitButton className="btn btn-sm" confirm="Disconnect Bing Webmaster?">Disconnect</SubmitButton></form></div>}
   </div>
@@ -210,7 +210,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
       <Field label="Location" hint="Google location ID; type another to use a city."><Select name="locationCode" aria-label="Location" allowCustom searchable defaultValue={String(kw.locationCode)}>{[...LOCATIONS, ...(LOCATIONS.some(l=>l.code===kw.locationCode)?[]:[{code:kw.locationCode,label:`Location ${kw.locationCode}`}])].map(l=><option key={l.code} value={String(l.code)}>{l.label}</option>)}</Select></Field>
       <Field label="Language"><Select name="languageCode" aria-label="Language" defaultValue={kw.languageCode}>{Object.entries(LANGUAGES).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</Select></Field>
     </div>
-    <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary className="font-medium text-gray-800">How to get DataForSEO access</summary><p className="mt-2">Sign up at dataforseo.com → Dashboard → API Access. Copy the API login and API password (not your website password). Your API login is the generated name shown there, not your email. A $50 top-up lasts a long time: one daily check of 30 results costs about $0.002 per keyword.</p></details>
+    <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary>How to get DataForSEO access</summary><p className="mt-2">Sign up at dataforseo.com → Dashboard → API Access. Copy the API login and API password (not your website password). Your API login is the generated name shown there, not your email. A $50 top-up lasts a long time: one daily check of 30 results costs about $0.002 per keyword.</p></details>
     <div className="grid gap-3 sm:grid-cols-2">
       <Field label="DataForSEO API login"><input name="dataforseoLogin" className="input" defaultValue={kw.dataforseoLogin} autoComplete="off" placeholder="API login from DataForSEO → API Access" /></Field>
       <Field label="DataForSEO API password"><PasswordInput name="dataforseoPassword" placeholder={dfsSaved?"Saved":"Paste API password"} /></Field>
@@ -223,7 +223,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
 </Card>}<Card id="settings-youtube" title="YouTube (social trends)" actions={ytOn ? <Badge tone="green">Connected</Badge> : <Badge tone="gray">Optional</Badge>}>
   <div className="space-y-3 text-sm">
     <p className="text-gray-600">Lets Social ideas see which YouTube videos in India are rising for each client’s topics. Free.</p>
-    <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary className="font-medium text-gray-800">How to get the key</summary><p className="mt-2">Google Cloud (same project as Google above) → APIs &amp; Services → Library → enable “YouTube Data API v3” → Credentials → Create credentials → API key. Restrict the key to YouTube Data API v3.</p></details>
+    <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary>How to get the key</summary><p className="mt-2">Google Cloud (same project as Google above) → APIs &amp; Services → Library → enable “YouTube Data API v3” → Credentials → Create credentials → API key. Restrict the key to YouTube Data API v3.</p></details>
     <form action={saveYoutubeSettings} className="flex flex-wrap items-end gap-3"><div className="min-w-72 flex-1"><Field label="API key"><PasswordInput name="apiKey" placeholder={ytOn?"Saved. Paste a new key to replace it":"AIza…"} /></Field></div><SubmitButton className="btn btn-primary" pendingText="Testing…">Save &amp; test</SubmitButton></form>
     {ytOn&&<form action={saveYoutubeSettings}><input type="hidden" name="remove" value="1"/><SubmitButton className="btn btn-sm" confirm="Remove the YouTube key?">Remove</SubmitButton></form>}
   </div>
@@ -231,7 +231,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   <div className="space-y-3 text-sm">
     <p className="text-gray-600">Page followers, post impressions, clicks and reactions per client, and posting to company pages from Social. Pick each client&apos;s page in Client setup → Leads &amp; listings.</p>
     {liOn&&<div className="conn-status"><span className="conn-dot is-on"/><p className="text-slate-700">Signed in · {li.name ?? "LinkedIn"}{li.refreshExpiresAt?` · renew by ${new Date(li.refreshExpiresAt).toLocaleDateString("en-IN",{dateStyle:"medium"})}`:li.expiresAt?` · expires ${new Date(li.expiresAt).toLocaleDateString("en-IN",{dateStyle:"medium"})}`:""}</p></div>}
-    <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600" open={!liApp}><summary className="font-medium text-gray-800">How to set it up (once)</summary><ol className="mt-2 list-decimal space-y-1 pl-4">
+    <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600" open={!liApp}><summary>How to set it up (once)</summary><ol className="mt-2 list-decimal space-y-1 pl-4">
       <li>linkedin.com/developers → Create app, linked to your agency&apos;s LinkedIn page.</li>
       <li>Products tab → request <strong>Community Management API</strong> (LinkedIn reviews it; it needs a registered business).</li>
       <li>Auth tab → add this redirect URL: <code className="break-all">{`${process.env.APP_URL || "http://localhost:3000"}/api/linkedin/callback`}</code></li>
@@ -265,7 +265,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
           <p className="mb-3 text-sm text-gray-600">Add Claude, Gemini, OpenAI or any OpenAI-compatible provider. Requests go to the <strong>free</strong> providers first, in priority order; <strong>paid</strong> providers are used only as a fallback when a free one is rate-limited, down or out of quota.</p>
           <form action={saveAiGlobal} className="mb-4 flex flex-wrap items-center gap-4"><label className="flex items-center gap-2 text-sm"><input type="checkbox" name="enabled" defaultChecked={ai.enabled}/> Enable AI</label><SubmitButton className="btn btn-sm" pendingText="Saving…">Save</SubmitButton><span className="text-xs text-gray-500">{aiLast?`Last answered by ${aiLast.label} (${aiLast.model}).`:"No AI request recorded yet."}</span></form>
           <div className="space-y-3">{ai.providers.map(p=><details key={p.id} className="rounded-lg border border-gray-200 p-3" open={ai.providers.length===1}>
-            <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm font-semibold">{p.label}<Badge tone={isBilled(p)?"amber":"green"}>{p.tier==="paid"?"Paid · fallback":isBilled(p)?"Paid · tried first":"Free"}</Badge><span className="text-xs font-normal text-gray-500">{p.model}</span>{!providerReady(p)&&<Badge tone="gray">Inactive</Badge>}</summary>
+            <summary>{p.label}<Badge tone={isBilled(p)?"amber":"green"}>{p.tier==="paid"?"Paid · fallback":isBilled(p)?"Paid · tried first":"Free"}</Badge><span className="text-xs font-normal text-gray-500">{p.model}</span>{!providerReady(p)&&<Badge tone="gray">Inactive</Badge>}</summary>
             <form action={saveAiProvider} className="mt-3 space-y-3"><input type="hidden" name="providerId" value={p.id}/>
               <div className="grid gap-3 sm:grid-cols-2"><Field label="Name"><input name="label" defaultValue={p.label} maxLength={40} className="input"/></Field>
               <Field label="Type"><Select name="preset" defaultValue={p.preset} className="input">{Object.entries(AI_PRESETS).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</Select></Field></div>
@@ -285,7 +285,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
               </div>
               <div className="flex flex-wrap gap-2"><SubmitButton className="btn-primary btn-sm" pendingText="Saving…">Save provider</SubmitButton><SubmitButton className="btn btn-sm" formAction={testAiProvider} pendingText="Testing…">Test</SubmitButton><SubmitButton className="btn btn-sm" formAction={loadAiModels} pendingText="Loading…">Load models</SubmitButton><SubmitButton className="btn btn-sm" formAction={removeAiProvider} pendingText="Removing…">Remove</SubmitButton></div>
             </form></details>)}</div>
-          <details className="mt-4 rounded-lg border border-dashed border-gray-300 p-3" open={ai.providers.length===0}><summary className="cursor-pointer text-sm font-semibold">+ Add a provider</summary>
+          <details className="mt-4 rounded-lg border border-dashed border-gray-300 p-3" open={ai.providers.length===0}><summary>Add a provider</summary>
             <form action={saveAiProvider} className="mt-3 space-y-3">
               <div className="grid gap-3 sm:grid-cols-2"><Field label="Provider" hint="Base URL and a starter model are filled in for you; change the model after saving with Load models."><Select name="preset" defaultValue="gemini" className="input">{Object.entries(AI_PRESETS).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</Select></Field>
               <Field label="Name (optional)"><input name="label" maxLength={40} className="input" placeholder="e.g. Gemini free"/></Field></div>

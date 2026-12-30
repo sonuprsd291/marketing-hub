@@ -1,6 +1,5 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
 import Link from "./client-link";
 import { Select } from "./select";
 import { Field } from "./ui";
@@ -40,7 +39,7 @@ export function ToolCard(p: ToolCardProps) {
   const shownDays = many ? days : days.slice(0, 1);
   const missing = on && byDay && !p.anyDay && !shownDays.length;
   const ticked = p.clients?.filter((c) => c.on).length ?? 0, switches = p.clients?.some((c) => c.on !== null);
-  return <details ref={box} id={p.id} className="tool-row"><summary><b>{p.label}</b>{p.warn && p.schedule.on && <span className="tool-warn">Needs setup</span>}<span className={p.schedule.on ? "tool-plan is-on" : "tool-plan"}>{planText(p.schedule, p.every)}</span><ChevronDown size={16} aria-hidden="true" /></summary>
+  return <details ref={box} id={p.id} className="tool-row"><summary><b>{p.label}</b>{p.warn && p.schedule.on && <span className="tool-warn">Needs setup</span>}<span className={p.schedule.on ? "tool-plan is-on" : "tool-plan"}>{planText(p.schedule, p.every)}</span></summary>
   <form action={saveTool} className="tool-body" aria-label={p.label}>
     <input type="hidden" name="tool" value={p.id} />
     <label className="notify-row tool-head"><span className="min-w-0 flex-1"><b>{on ? "On" : "Off"}</b><span>{p.text}</span></span>

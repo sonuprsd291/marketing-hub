@@ -169,7 +169,7 @@ export function AdLevelView({ data, currency, ecommerce, copyHref, standardsHref
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 px-5 py-3 text-xs text-gray-500">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
           <span className="mark mark-good">Meets the goal</span><span className="mark mark-weak">Weak</span><span>No mark: in between, or too little data</span>
-          {view !== "creatives" && <details><summary className="link cursor-pointer">How to read this</summary><ul className="mt-2 max-w-2xl list-disc space-y-1 pl-4">
+          {view !== "creatives" && <details><summary>How to read this</summary><ul className="mt-2 max-w-2xl list-disc space-y-1 pl-4">
             <li>Click a campaign to see its ad sets, and an ad set to see its ads.</li>
             <li>Point at a heading for what it means and its goal. Click it to sort.</li>
             <li>* Suggested goal: published figures disagree or are missing. Change any goal in Set standards.</li>

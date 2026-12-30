@@ -20,7 +20,6 @@ import { clientBestHour, engagementScore, type PostOutcome } from "@/lib/social-
 import { getSetting } from "@/lib/settings";
 import { shownFiles, type ShownFile } from "@/lib/post-media";
 import { indiaInput, postVersion, timePassed } from "@/lib/post-rules";
-import { ChevronDown } from "lucide-react";
 import { GoesOut, kindLabel, LiveOn, PostMedia } from "@/components/post-media";
 
 
@@ -197,7 +196,7 @@ function PostRow({ post, clientName, issues, children }: { post: SocialPost; cli
   const state = post.status === "failed" ? ["is-bad", "Failed"] : post.status === "published" ? ["", ""] : post.status === "publishing" ? ["", "Publishing"] : fixes ? ["is-warn", `${fixes} to fix`] : ["is-ok", post.status === "scheduled" ? "Scheduled" : "Ready"];
   return <details className="post-row"><summary>
     <span className="post-row-main"><b>{post.content.split("\n").find((l) => l.trim()) ?? "Post without text"}</b><span>{clientName} · {when}{kindLabel(post) ? ` · ${kindLabel(post)}` : ""}</span></span>
-    {state[1] && <span className={`post-state ${state[0]}`}>{state[1]}</span>}<ChevronDown size={16} aria-hidden="true" />
+    {state[1] && <span className={`post-state ${state[0]}`}>{state[1]}</span>}
   </summary>{children}</details>;
 }
 
@@ -219,7 +218,7 @@ function PostSection({ title, posts, here, empty, issues, slot, files }: { title
               <PostMedia post={post} files={files.get(post.id)} />
               <p className={`${post.externalRef && post.status !== "published" ? "" : "line-clamp-6 "}whitespace-pre-line break-words text-sm text-gray-700`}>{post.content}</p>
               <LiveOn post={post} />
-              {typeof post.results.visualBrief==="string"&&<details className="mt-3 rounded-lg bg-violet-50/60 p-3"><summary className="cursor-pointer text-xs font-medium text-violet-700">AI visual brief</summary><p className="mt-2 whitespace-pre-line text-xs leading-6 text-slate-600">{post.results.visualBrief}</p></details>}
+              {typeof post.results.visualBrief==="string"&&<details className="mt-3 rounded-lg bg-violet-50/60 p-3"><summary>AI visual brief</summary><p className="mt-2 whitespace-pre-line text-xs leading-6 text-slate-600">{post.results.visualBrief}</p></details>}
               {post.error && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{post.error}</p>}
               {(() => {
                 const list = issues?.get(post.id) ?? [];
@@ -229,14 +228,14 @@ function PostSection({ title, posts, here, empty, issues, slot, files }: { title
               {post.imageUrl && post.status !== "published" && <img src={post.imageUrl} alt="Post image" className="mt-2 h-24 w-24 rounded-lg border border-slate-200 object-cover" />}
               {post.status !== "published" && post.status !== "publishing" && !post.media.length && (
                 <details className="mt-2 text-xs">
-                  <summary className="cursor-pointer font-medium text-indigo-700">{post.imageUrl ? "Replace image" : "Add image"}</summary>
+                  <summary>{post.imageUrl ? "Replace image" : "Add image"}</summary>
                   <form action={uploadPostImage} className="mt-2 flex flex-wrap items-center gap-1.5">
                     <input type="hidden" name="channel" value="social"/><input type="hidden" name="clientId" value={post.clientId}/><input type="hidden" name="id" value={post.id}/><input type="hidden" name="returnTo" value={here}/>
                     <input name="file" type="file" accept="image/jpeg,image/png" required className="max-w-full text-xs file:mr-2 file:rounded-md file:border file:border-slate-200 file:bg-white file:px-2 file:py-1"/>
                     <SubmitButton className="btn btn-sm" pendingText="Uploading…">Upload</SubmitButton>
                   </form>
                   <p className="mt-1 text-slate-500">JPEG or PNG, up to 8 MB. The file is deleted automatically after the post is published.</p>
-                  <form action={setPostImage} className="mt-2 flex gap-1.5"><input type="hidden" name="channel" value="social"/><input type="hidden" name="clientId" value={post.clientId}/><input type="hidden" name="id" value={post.id}/><input type="hidden" name="returnTo" value={here}/><input name="imageUrl" type="url" required placeholder="…or paste an https:// image link" className="input py-1 text-xs"/><SubmitButton className="btn btn-sm">Use link</SubmitButton></form>
+                  <form action={setPostImage} className="mt-2 flex gap-1.5"><input type="hidden" name="channel" value="social"/><input type="hidden" name="clientId" value={post.clientId}/><input type="hidden" name="id" value={post.id}/><input type="hidden" name="returnTo" value={here}/><input name="imageUrl" type="url" required placeholder="…or paste an https:// image link" className="input py-1 text-xs"/><SubmitButton className="btn btn-sm whitespace-nowrap">Use link</SubmitButton></form>
                 </details>
               )}
               {post.status === "published" && <OutcomeLine results={post.results} />}

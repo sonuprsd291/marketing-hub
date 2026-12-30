@@ -86,7 +86,7 @@ export function AdRuleBuilder({ clientId, currency, metrics, costKey, maxPct, ha
           <Field label="Then leave it alone for (days)"><input type="number" min="1" max="60" value={cooldown} onChange={(e) => setCooldown(e.target.value)} className="input" /></Field>
         </div>
 
-        <details open={!!(rule.spec.campaign || rule.spec.name || rule.spec.exclude)}><summary className="link cursor-pointer text-sm">Limit to some {many}</summary>
+        <details open={!!(rule.spec.campaign || rule.spec.name || rule.spec.exclude)}><summary>Limit to some {many}</summary>
           <div className="mt-3 grid gap-4 sm:grid-cols-3">
             {([["campaign", "Campaign name contains"], ["name", "Item name contains"], ["exclude", "Skip names containing"]] as const).map(([k, l]) => <Field key={k} label={l}><input value={base[k]} maxLength={120} onChange={(e) => setBase({ ...base, [k]: e.target.value })} className="input" /></Field>)}
           </div>

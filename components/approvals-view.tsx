@@ -108,7 +108,7 @@ export async function ApprovalsView({ searchParams, base = "/seo/approvals", emb
                       ))}
                     </div>
                   ) : text ? (
-                    <details className="mt-2"><summary className="cursor-pointer text-xs text-blue-700">Preview</summary><p className="mt-2 whitespace-pre-wrap rounded-lg bg-gray-50 p-3 text-sm text-gray-700">{excerpt(text, 1500)}</p></details>
+                    <details className="mt-2"><summary>Preview</summary><p className="mt-2 whitespace-pre-wrap rounded-lg bg-gray-50 p-3 text-sm text-gray-700">{excerpt(text, 1500)}</p></details>
                   ) : null}
                   {i.kind !== "article" && i.kind !== "gmb" && i.kind !== "page" && <RuleProblems hits={bad} />}
                   <div className="mt-3 flex flex-wrap items-center gap-2">

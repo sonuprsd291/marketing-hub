@@ -107,10 +107,9 @@ function ClientWeek({ list, cur }: { list: { c: Client; rows: FlowRow[] }[]; cur
       </div>
 
       {off.length > 0 && (
-        <details className="group mt-4 rounded-xl border border-dashed border-slate-200">
-          <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-2.5 text-sm text-slate-600 [&::-webkit-details-marker]:hidden">
+        <details className="acc is-card mt-4">
+          <summary>
             <span>Switched off <span className="text-slate-400">· {off.length}</span></span>
-            <span className="text-xs text-slate-400 group-open:hidden">Show</span><span className="hidden text-xs text-slate-400 group-open:inline">Hide</span>
           </summary>
           <ul className="grid gap-x-6 border-t border-slate-100 px-4 py-2 sm:grid-cols-2">
             {off.map((r) => (

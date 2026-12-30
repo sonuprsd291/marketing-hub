@@ -44,7 +44,7 @@ export function RefreshBlocksDraft({ id, clientId, data, back, article }: { id: 
         )}
       </ol>
       {!!data.facts?.length && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><p className="font-semibold">Check these facts before sending</p><ul className="mt-1 list-disc space-y-1 pl-4">{data.facts.map((f, n) => <li key={n}>{f}</li>)}</ul></div>}
-      {!!data.dropped?.length && <details className="text-xs text-gray-500"><summary className="cursor-pointer">{data.dropped.length} AI suggestion{data.dropped.length === 1 ? " was" : "s were"} left out for safety</summary><ul className="mt-1 list-disc space-y-1 pl-4">{data.dropped.map((f, n) => <li key={n}>{f}</li>)}</ul></details>}
+      {!!data.dropped?.length && <details className="text-xs text-gray-500"><summary>{data.dropped.length} AI suggestion{data.dropped.length === 1 ? " was" : "s were"} left out for safety</summary><ul className="mt-1 list-disc space-y-1 pl-4">{data.dropped.map((f, n) => <li key={n}>{f}</li>)}</ul></details>}
       <div className="flex flex-wrap gap-2">
         <SubmitButton className="btn" pendingText="Saving…">Save draft</SubmitButton>
         <SubmitButton className="btn-primary" formAction={sendRefreshToApprovals} pendingText="Saving…">Update this page (via Approvals)</SubmitButton>

@@ -73,7 +73,7 @@ export async function OnpageChanges({ searchParams }: { searchParams: SP }) {
           </Card>
           <Card title="Add a change by hand">
             <details>
-              <summary className="cursor-pointer text-sm text-blue-700">New change</summary>
+              <summary>New change</summary>
               <form action={proposeManualChange} className="mt-3 space-y-2">
                 {hid}<input type="hidden" name="back" value={back} />
                 <Field label="Page URL"><input name="url" required className="input" placeholder={client.website ?? "https://"} /></Field>

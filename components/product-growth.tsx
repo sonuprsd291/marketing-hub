@@ -49,7 +49,7 @@ function ProductCard({ row: r, clientId, at, show, publish }: { row: OpenRow; cl
         <Old>{titles[0].before}</Old>
         {editable ? <><textarea name="title" rows={1} defaultValue={titles[0].after} maxLength={TITLE_MAX} required className="input mt-1.5 w-full resize-none font-medium [field-sizing:content]" aria-label={`New Shopping title for ${r.name}`} />{r.missingWords.length > 0 && <p className="mt-1.5 text-xs text-slate-500">People also search: {r.missingWords.join(", ")}</p>}</>
           : titles.slice(0, 3).map((t) => <New key={t.offerId + t.feedLabel + t.language}>{t.after}</New>)}
-        {!editable && titles.length > 3 && <details className="mt-1"><summary className="cursor-pointer text-xs text-slate-500">{titles.length - 3} more</summary>{titles.slice(3).map((t) => <New key={t.offerId + t.feedLabel + t.language}>{t.after}</New>)}</details>}
+        {!editable && titles.length > 3 && <details className="mt-1"><summary>{titles.length - 3} more</summary>{titles.slice(3).map((t) => <New key={t.offerId + t.feedLabel + t.language}>{t.after}</New>)}</details>}
         {r.titleDraft?.error && <p className="mt-1 text-red-700">{r.titleDraft.error}</p>}
       </Job></form>}
     {r.pageDrafts.length > 0 ? <form>{hidden}{r.pageDrafts.map((d) => <input key={d.id} type="hidden" name="change" value={d.id} />)}
@@ -58,7 +58,7 @@ function ProductCard({ row: r, clientId, at, show, publish }: { row: OpenRow; cl
       </Job></form>
       : has("seo") && <form>{hidden}<input type="hidden" name="product" value={r.url} /><Job label="Google text" action={<SubmitButton formAction={writePageText} className="btn" pendingText="Writing…">Write with AI</SubmitButton>}>
         <p className="text-slate-700">{r.findings.filter((f) => f.area === "seo" && f.fix === "hub").map((f) => f.text).join(" · ")}</p></Job></form>}
-    {tips.length > 0 && <details className="border-t border-slate-100 px-5 py-3 text-sm"><summary className="cursor-pointer text-slate-500">{tips.length} more {tips.length === 1 ? "tip" : "tips"}</summary><ul className="mt-2 list-disc space-y-1 pl-5 text-slate-700">{tips.map((f) => <li key={f.text}>{f.text}</li>)}</ul></details>}
+    {tips.length > 0 && <details className="border-t border-slate-100 px-5 py-3 text-sm"><summary>{tips.length} more {tips.length === 1 ? "tip" : "tips"}</summary><ul className="mt-2 list-disc space-y-1 pl-5 text-slate-700">{tips.map((f) => <li key={f.text}>{f.text}</li>)}</ul></details>}
   </li>;
 }
 

@@ -1,3 +1,4 @@
+import { Select } from "@/components/select";
 import Link from "@/components/client-link";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { ChooseClient } from "@/components/choose-client";
@@ -27,7 +28,7 @@ export async function ContentHubPage({ searchParams }: { searchParams: SP }) {
     <Card title="Ask for new content" className="mb-6">
       <form action={askForContent} className="grid gap-4 sm:grid-cols-2"><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="back" value={back} />
         <div className="sm:col-span-2"><Field label="What is it about?"><input name="topic" required maxLength={200} className="input" placeholder="e.g. Why cartons keep water fresh" /></Field></div>
-        <Field label="Kind"><select name="kind" className="input" defaultValue="reel">{HUB_KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select></Field>
+        <Field label="Kind"><Select name="kind" className="input" defaultValue="reel">{HUB_KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</Select></Field>
         <Field label="Day to post (optional)"><input type="date" name="day" className="input" /></Field>
         <div className="sm:col-span-2"><Field label="Notes (optional)"><textarea name="note" rows={3} maxLength={1000} className="input" /></Field></div>
         <div className="sm:col-span-2"><SubmitButton className="btn-primary" pendingText="Asking…">Ask Content Hub</SubmitButton></div>

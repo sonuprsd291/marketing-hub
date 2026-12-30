@@ -51,7 +51,7 @@ export async function LeadResults({ client: c, range, prev, parts = ["leads", "g
               <td className="text-right">{r.roas === null ? "—" : <Badge tone={r.roas >= 3 ? "green" : r.roas >= 1 ? "amber" : "red"}>{r.roas.toFixed(1)}×</Badge>}</td>
             </tr>)}
           </Table>
-          {leads.campaigns.length > 0 && <details className="border-t border-slate-100 px-5 py-3 text-sm"><summary className="cursor-pointer font-medium">Campaigns that brought leads · {leads.campaigns.length}</summary>
+          {leads.campaigns.length > 0 && <details className="border-t border-slate-100 px-5 py-3 text-sm"><summary>Campaigns that brought leads · {leads.campaigns.length}</summary>
             <div className="-mx-5 mt-3"><Table head={["Campaign", "Channel", "Leads", "Won", "Won value"]} align={["left", "left", "right", "right", "right"]}>
               {leads.campaigns.map((r) => <tr key={r.channel + r.campaign}><td className="max-w-[22rem] truncate" title={r.campaign}>{r.campaign}</td><td>{CHANNEL_LABEL[r.channel as Channel] ?? r.channel}</td><td className="text-right">{num(r.leads)}</td><td className="text-right">{num(r.won)}</td><td className="text-right">{m(r.wonValue)}</td></tr>)}
             </Table></div></details>}

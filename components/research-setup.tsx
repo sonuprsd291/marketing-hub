@@ -1,4 +1,5 @@
 "use client";
+import { Select } from "@/components/select";
 import { useMemo, useState } from "react";
 import { Check, X } from "lucide-react";
 import { cn, num } from "@/lib/format";
@@ -29,7 +30,7 @@ export function Setup({ clientId, view, state, ro, canProfile, ask, settle, onDo
   return <div className="res-page">
     <section><h2>What does the client sell, and where?</h2>
       {services.map((s) => <div key={s.id} className="res-svc">
-        <div className="res-svc-head"><Inline value={s.name} label="Service" placeholder="Name" className="is-title" disabled={ro} onSave={(v) => v && set(s.id, { name: v }, `“${s.name}”`)} /><select className="input" aria-label={`Type of ${s.name}`} disabled={ro} value={s.kind} onChange={(e) => set(s.id, { kind: e.target.value }, `“${s.name}”`)}>{options(SERVICE_KIND_LABEL)}</select>{!ro && <button type="button" className="map-icon" aria-label={`Remove ${s.name}`} title="Remove this service" onClick={() => ask({ op: "service", id: s.id, set: null }, `Remove “${s.name}”?`, "Remove")}><X size={15} /></button>}</div>
+        <div className="res-svc-head"><Inline value={s.name} label="Service" placeholder="Name" className="is-title" disabled={ro} onSave={(v) => v && set(s.id, { name: v }, `“${s.name}”`)} /><Select className="input" aria-label={`Type of ${s.name}`} disabled={ro} value={s.kind} onChange={(e) => set(s.id, { kind: e.target.value }, `“${s.name}”`)}>{options(SERVICE_KIND_LABEL)}</Select>{!ro && <button type="button" className="map-icon" aria-label={`Remove ${s.name}`} title="Remove this service" onClick={() => ask({ op: "service", id: s.id, set: null }, `Remove “${s.name}”?`, "Remove")}><X size={15} /></button>}</div>
         <div className="res-svc-more">{([["areas", "Areas served", "e.g. the cities you serve"], ["segments", "Who buys it", "Types of buyers"], ["alternatives", "What buyers compare it with", "Not sold by the client"]] as const).map(([k, label, hint]) => <div key={k} className="res-field"><span>{label}</span><Inline area value={s[k].join(", ")} label={`${label}: ${s.name}`} placeholder={hint} disabled={ro} onSave={(v) => set(s.id, { [k]: list(v) }, `“${s.name}”`)} /></div>)}</div>
       </div>)}
       {!services.length && <p className="res-muted">No services yet. Add each one with the short name a buyer would type.</p>}
