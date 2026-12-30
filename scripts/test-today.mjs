@@ -49,14 +49,8 @@ test("overdue work splits yours from the team's, and agency-internal tasks are l
   assert.equal(items[1].href, "/tasks?client=a&show=overdue&who=me&view=list");
 });
 
-test("a few unplanned clients get a line each; many get one line", () => {
-  const few = todayQueue({ ...base, unplanned: ["a", "b"], month: "December" });
-  assert.deepEqual(few.map((i) => [i.client, i.title, i.href]), [["Asha Foods", "December isn't planned yet", "/tasks?client=a"], ["Bright Dental", "December isn't planned yet", "/tasks?client=b"]]);
-  const many = todayQueue({ ...base, unplanned: ["a", "b", "c", "d"], month: "December" });
-  assert.equal(many.length, 1);
-  assert.equal(many[0].title, "4 clients have no plan for December");
-  assert.equal(many[0].client, "All clients");
-  assert.equal(todayQueue({ ...base, unassigned: 2 })[0].client, "All clients", "agency-wide lines are not labelled as one client");
+test("agency-wide lines are not labelled as one client", () => {
+  assert.equal(todayQueue({ ...base, unassigned: 2 })[0].client, "All clients");
 });
 
 test("one client selected: only its items, no client label, and services it doesn't buy are left out", () => {

@@ -1,7 +1,6 @@
 import "server-only";
 import { and, count, desc, eq, inArray, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { db, alerts, socialPosts, tasks, clients } from "@/lib/db";
-import { monthRange } from "@/lib/task-rules";
 import { inboxCounts } from "@/lib/inbox";
 import { taskToday } from "@/lib/tasks";
 import { OPEN_STATUSES, taskOrder } from "@/lib/task-rules";
@@ -19,8 +18,7 @@ export async function todayFor(ids: string[] | null, userId: string, services: T
   const open = inArray(tasks.status, OPEN_STATUSES);
   // All clients: internal tasks count too. One client: only that client's tasks.
   const taskScope: SQL | undefined = scopeIds ? inArray(tasks.clientId, scopeIds) : undefined;
-  const month = monthRange(undefined, today.slice(0, 7));
-  const [inbox, alertRows, failed, overdue, [u], mine, unplanned, names, syncs] = await Promise.all([
+  const [inbox, alertRows, failed, overdue, [u], mine, names, syncs] = await Promise.all([
     inboxCounts(ids).catch(() => null),
     db.select({
       clientId: alerts.clientId, n: sql<number>`count(*)::int`,
@@ -36,12 +34,6 @@ export async function todayFor(ids: string[] | null, userId: string, services: T
     db.select({ t: tasks, clientName: clients.name }).from(tasks).leftJoin(clients, eq(tasks.clientId, clients.id))
       .where(and(open, taskScope, eq(tasks.assigneeId, userId), or(lte(tasks.dueDate, shift(today, 3)), isNull(tasks.dueDate))))
       .limit(60),
-    // Active clients with nothing planned this month: the cycle starts here.
-    db.select({ id: clients.id }).from(clients).where(and(
-      or(eq(clients.active, true), isNull(clients.active)), scopeIds ? inArray(clients.id, scopeIds) : undefined,
-      // Repeating work running this month counts as planned (its due date moves on, so it may sit outside the month).
-      sql`not exists (select 1 from ${tasks} where ${tasks.clientId} = ${clients.id} and ${tasks.status} <> 'cancelled' and (${tasks.dueDate} between ${month.start} and ${month.end} or (${tasks.recurrence} <> 'none' and ${tasks.status} <> 'done' and coalesce(${tasks.endDate}, ${month.start}) >= ${month.start})))`,
-    )),
     db.select({ id: clients.id, name: clients.name }).from(clients).where(scopeIds ? inArray(clients.id, scopeIds) : undefined).orderBy(desc(clients.createdAt)),
     brokenSyncs(ids).catch(() => []),
   ]);
@@ -49,9 +41,9 @@ export async function todayFor(ids: string[] | null, userId: string, services: T
   const ideas = (inbox?.ideasPerClient ?? []).reduce((n, r) => n + r.n, 0);
   const items = todayQueue({
     names: Object.fromEntries(names.map((c) => [c.id, c.name])),
-    clientId: ids?.length === 1 ? ids[0] : null, services, month: month.label.split(" ")[0],
+    clientId: ids?.length === 1 ? ids[0] : null, services,
     syncs, alerts: alertRows, failedPosts: failed.map((f) => ({ clientId: f.clientId, n: Number(f.n) })),
-    overdue: overdue.map((o) => ({ clientId: o.clientId, n: o.n, mine: o.mine })), unplanned: unplanned.map((c) => c.id),
+    overdue: overdue.map((o) => ({ clientId: o.clientId, n: o.n, mine: o.mine })),
     approvals: b ? { "ad-changes": b["paid-changes"], website: b.website, social: b.social, reviews: b.reviews, profile: b.profile, reports: b.reports } : {},
     unassigned: u?.n ?? 0, ideas,
   });

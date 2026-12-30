@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { scheduledOn, expectedDays, missedStreak, checkUpTo, heatRow, heatRows, progressPct, repeatingForMonth, newRepeating, eachDay } from "../lib/daily-work-rules.ts";
-import { monthCycle } from "../lib/month-cycle.ts";
+import { scheduledOn, expectedDays, missedStreak, checkUpTo, heatRow, heatRows, eachDay } from "../lib/daily-work-rules.ts";
 
 // December 2026: the 1st is a Tuesday; the 5th is a Saturday.
 const weekdays = { recurrence: "daily", repeatDays: [1, 2, 3, 4, 5], startDate: "2026-12-01", endDate: null };
@@ -52,39 +51,3 @@ test("heatmap rows: expected vs logged per day", () => {
   const rows = heatRows([a, { ...b, id: "c" }], (t) => (t.id === "a" ? "x" : "y"), logs, days, "2026-12-07");
   assert.deepEqual(rows.map((x) => x.key), ["x", "y"]);
 });
-
-test("month progress counts repeating work by days", () => {
-  assert.equal(progressPct({ tasks: 10, tasksDone: 5, days: 10, daysWorked: 5 }), 50);
-  assert.equal(progressPct({ tasks: 0, tasksDone: 0, days: 4, daysWorked: 6 }), 100); // extra days don't push past 100
-  assert.equal(progressPct({ tasks: 0, tasksDone: 0, days: 0, daysWorked: 0 }), null);
-  const base = { month: "December", reportMonth: "November", planned: 0, done: 0, overdue: 0, waiting: 0, report: null };
-  // Daily link building alone is a plan, not "0 planned".
-  const [plan, work] = monthCycle({ ...base, repeating: { tasks: 2, days: 8, daysWorked: 6 } });
-  assert.equal(plan.state, "done");
-  assert.equal(plan.text, "2 repeating planned for December");
-  assert.equal(work.text, "6 of 8 days logged");
-  assert.equal(work.short, "75% done");
-  assert.equal(work.late, true);
-  const mixed = monthCycle({ ...base, planned: 4, done: 4, repeating: { tasks: 1, days: 3, daysWorked: 3 } });
-  assert.equal(mixed[0].text, "4 tasks + 1 repeating planned for December");
-  assert.equal(mixed[1].state, "done");
-  assert.equal(mixed[1].short, "On track");
-});
-
-test("planning a month adds the repeating work a client's services include", () => {
-  const rows = repeatingForMonth(["seo", "social"], "2026-12", "2026-12-05");
-  assert.deepEqual(rows.map((r) => r.title), ["Off-page outreach", "Ask customers for Google reviews"]);
-  assert.ok(!rows.some((r) => /backlinks a month|article submission/i.test(`${r.title} ${r.aMonth}`)), "no link quotas");
-  const links = rows[0];
-  assert.equal(links.startDate, "2026-12-05");
-  assert.equal(links.dueDate, "2026-12-08"); // next Tuesday
-  assert.equal(links.endDate, "2026-12-31");
-  assert.equal(links.target, 1);
-  assert.deepEqual(repeatingForMonth(["google_ads"], "2026-12", "2026-12-05"), []);
-  assert.equal(repeatingForMonth(["seo"], "2027-01", "2026-12-05")[0].startDate, "2027-01-01");
-  // Already running (same title, or same service and type): not added again.
-  assert.deepEqual(newRepeating(rows, [{ title: "off-page outreach", service: "seo", type: null }]).map((r) => r.title), ["Ask customers for Google reviews"]);
-  assert.deepEqual(newRepeating(rows, [{ title: "Ask Customers For Google Reviews", service: "seo", type: "Other" }]).map((r) => r.title), ["Off-page outreach"]);
-  assert.equal(newRepeating(rows, [{ title: "Off-page links", service: "seo", type: "Backlinks / off-page" }]).length, 1);
-});
-

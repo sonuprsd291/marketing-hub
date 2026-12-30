@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseMinutes, fmtMinutes, nextDue, isOverdue, onTime, monthRange, expandPack, TASK_PACKS, summarizeWork, taskOrder, SERVICE_KEYS, isOpen, deliverableError } from "../lib/task-rules.ts";
+import { parseMinutes, fmtMinutes, nextDue, isOverdue, onTime, monthRange, summarizeWork, taskOrder, isOpen, deliverableError } from "../lib/task-rules.ts";
 
 test("time entries accept the ways people type durations", () => {
   assert.equal(parseMinutes("45m"), 45);
@@ -39,15 +39,6 @@ test("month ranges fall back on bad input", () => {
   assert.deepEqual([m.start, m.end, m.prev, m.next, m.label], ["2026-02-01", "2026-02-28", "2026-01", "2026-03", "February 2026"]);
   assert.equal(monthRange("2026-13", "2026-11").month, "2026-11");
   assert.equal(monthRange("x'; drop", "2026-11").start, "2026-11-01");
-});
-
-test("templates expand into the chosen month with valid services", () => {
-  for (const p of TASK_PACKS) {
-    const rows = expandPack(p.key, "2026-02");
-    assert.equal(rows.length, p.items.length);
-    for (const r of rows) { assert.ok(SERVICE_KEYS.includes(r.service), r.service); assert.ok(r.dueDate >= "2026-02-01" && r.dueDate <= "2026-02-28", r.dueDate); }
-  }
-  assert.throws(() => expandPack("nope", "2026-02"));
 });
 
 test("monthly summary counts finished work, open work and time by client, service and member", () => {

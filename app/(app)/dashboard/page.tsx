@@ -10,7 +10,6 @@ import { activeClients, findClient, selectedClientId, type SP } from "@/lib/quer
 import { prettyDate, prettyRange } from "@/lib/dates";
 import { requireUser } from "@/lib/auth";
 import { TodayPanel } from "@/components/today-panel";
-import { MonthBoard } from "@/components/month-cycle-card";
 import { totalsByClient, addTotals, emptyTotals, derived, dailySeries, toChart } from "@/lib/metrics";
 import { money, num } from "@/lib/format";
 import { Card, Stat, Table, Empty, Delta, Flash } from "@/components/ui";
@@ -27,8 +26,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
   const tab = one(sp.tab) === "alerts" ? "alerts" : "now";
   const panel = <TodayPanel client={chosen ?? null} ids={chosen ? [chosen.id] : null} userId={user.userId} tab={tab} />;
   if (tab === "alerts") return <>{panel}<Flash sp={sp} /><AlertsHistory sp={sp} client={chosen ?? null} /></>;
-  const today = <>{panel}{!chosen && <MonthBoard clients={all} />}</>;
-  if (chosen && isEcommerce(chosen)) return <>{today}<EcommerceDashboard client={chosen} sp={sp} /></>;
+  if (chosen && isEcommerce(chosen)) return <>{panel}<EcommerceDashboard client={chosen} sp={sp} /></>;
   const show = (section: ReportingConfig["sections"][number]) => !chosen || reportingFor(chosen).sections.includes(section);
   const scoped = chosen ? [chosen] : [];
   const list = selected ? scoped : all;
@@ -54,7 +52,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
 
   return (
     <>
-      {today}
+      {panel}
       <Flash sp={sp} />
       <div className="home-section-head"><h2>{chosen ? `${chosen.name} performance` : "Agency performance"}</h2><p>{scoped.length ? scoped[0].name : "All active clients"} · {prettyRange(current)}</p></div>
       <DateToolbar/>

@@ -1231,33 +1231,6 @@ html:not([data-navigating]) body:has([aria-busy=true])::before{content:"";positi
   .today-card-foot{padding:12px 14px}
 }
 
-/* ═══ Month cycle: plan → work → approve → report ═══ */
-.cycle-plan{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px 18px;padding:16px 20px;border-top:1px solid #e6ecf8;background:linear-gradient(180deg,#f7f9ff,#f3f6fd)}
-.cycle-plan-title{font-size:14px;font-weight:650;color:var(--ink)}
-.cycle-plan-text{margin-top:2px;font-size:13px;color:#4b515d;max-width:70ch}
-.cycle-plan-check{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13px;color:var(--ink-2)}
-.cycle-plan-who{width:200px}
-.month-board{background:#fff;border:1px solid #e3e7f0;border-radius:16px;box-shadow:0 1px 2px #0f121805,0 8px 24px #0f121805;overflow:hidden;margin:0 0 34px}
-.month-board-hint{margin-left:auto;font-size:12.5px;color:var(--faint)}
-.month-board-row{display:grid;grid-template-columns:minmax(160px,1.3fr) repeat(4,minmax(0,1fr));gap:12px;align-items:center;padding:12px 20px;border-top:1px solid #f0f2f7;transition:background .12s}
-a.month-board-row:hover{background:#f8faff}
-.month-board-row.is-head{padding-block:9px;background:#fafbfd;font-size:12px;font-weight:600;color:var(--muted)}
-.month-board-client{display:flex;flex-direction:column;min-width:0}
-.month-board-client strong{font-size:13.5px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.month-board-client small{font-size:12px;color:var(--muted)}
-.month-board-cell{display:flex;align-items:center;gap:7px;min-width:0;font-size:12.5px;color:#4b515d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.month-board-cell i{width:8px;height:8px;flex-shrink:0;border-radius:99px;background:var(--line-strong)}
-.month-board-cell.is-done i{background:#10b981}
-.month-board-cell.is-now i{background:#f59e0b}
-.month-board-cell.is-late i{background:#e11d48}
-@media (max-width:900px){.month-board-row{grid-template-columns:1fr 1fr}.month-board-row.is-head{display:none}.month-board-client{grid-column:1/-1}}
-@media (max-width:639px){
-  .cycle-plan{padding:14px}
-  .cycle-plan-who{width:100%}
-  .cycle-plan .btn-primary{width:100%}
-  .month-board-row{padding:12px 14px}
-}
-
 /* ═══ Workspace bar, reports nav, type scale ═══ */
 
 /* ── Page header: title + one line of context. The repeated "Marketing workspace" eyebrow is gone. ── */
