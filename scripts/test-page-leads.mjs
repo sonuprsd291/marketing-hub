@@ -42,6 +42,13 @@ test('pages we worked on are listed even with no enquiries',()=>{
   assert.match(pageLeadsLine(r),/Pages we worked on with none yet: \/bowls\./);
 });
 
+test('without data for the period before nothing is compared, and no clicks are shown when Google had none for any page',()=>{
+  const r=pageLeads({source:'ga4',website:site,cur:[lead('/cups',5),lead('/lids',1)],prev:[],clicks:{cur:[],prev:[]},worked:[`${site}/cups`]});
+  assert.deepEqual(r.rows.map(x=>x.clicks),[null,null]);
+  assert.equal(pageLeadsLine(r,false),'Goal completions by landing page: /cups 5 (a page we worked on); /lids 1. Total 6, 6 of them from search.');
+  assert.equal(pageLeadsLine(r),'Goal completions by landing page: /cups 5 (previous 0, a page we worked on); /lids 1 (previous 0). Total 6 (previous 0), 6 of them from search.');
+});
+
 test('a quiet page needs enough clicks, both periods empty, and tracking that can be trusted',()=>{
   const c=clicks({'/lids':80,'/bowls':30,'/cups':90,'/old':90,'/blog/how-cups-are-made':400,'/privacy-policy':300});
   const base={source:'crm',website:site,cur:[lead('/cups',6)],prev:[lead('/old',1)],clicks:c};

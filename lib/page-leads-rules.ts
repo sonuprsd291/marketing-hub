@@ -80,12 +80,12 @@ export const hasPages = (rows: PageCount[]) => rows.some((r) => r.n > 0 && landi
 
 /**
  * The report section, or null when no enquiry can be tied to a page. `worked` = pages changed for SEO: they are listed even
- * without enquiries, so the work is judged by leads. `clicks` is null when Search Console could not be read.
+ * without enquiries, so the work is judged by leads. `clicks` is null when Search Console could not be read or has nothing for the period.
  */
 export function pageLeads(o: { source: LeadSource; website?: string | null; cur: PageCount[]; prev: PageCount[]; clicks: { cur: PageClicks[]; prev: PageClicks[] } | null; worked?: string[] }): PageLeads | null {
   const cur = tally(o.cur, o.website), prev = tally(o.prev, o.website);
   if (!cur.pages.size && !prev.pages.size) return null;
-  const now = o.clicks && clicksOf(o.clicks.cur, o.website), before = o.clicks && clicksOf(o.clicks.prev, o.website);
+  const now = o.clicks?.cur.length ? clicksOf(o.clicks.cur, o.website) : null, before = o.clicks && clicksOf(o.clicks.prev, o.website);
   const worked = new Set((o.worked ?? []).map((u) => landingPage(u, o.website)).filter((p): p is string => !!p));
   const row = (page: string): PageLeadRow => {
     const t = cur.pages.get(page);
@@ -119,11 +119,12 @@ export const noPageNote = (d: PageLeads) => !d.noPage ? null : d.source === "crm
   ? `${num(d.noPage)} of ${num(d.total)} came without a page, such as calls, WhatsApp chats or ones added by hand.`
   : `${num(d.noPage)} of ${num(d.total)} had no page recorded.`;
 
-/** The same facts for the written summary. */
-export function pageLeadsLine(d: PageLeads): string {
+/** The same facts for the written summary. Without data for the period before (`compare` false) they stand on their own. */
+export function pageLeadsLine(d: PageLeads, compare = true): string {
   const what = leadWord(d.source), best = d.rows.filter((r) => r.leads > 0).slice(0, 5), zero = d.rows.filter((r) => r.worked && !r.leads);
+  const notes = (...list: (string | false)[]) => { const said = list.filter(Boolean); return said.length ? ` (${said.join(", ")})` : ""; };
   return [
-    `${what} by landing page: ${best.length ? best.map((r) => `${r.page} ${r.leads} (previous ${r.prevLeads}${r.worked ? ", a page we worked on" : ""})`).join("; ") : "none could be tied to a page this period"}. Total ${d.total} (previous ${d.prevTotal}), ${d.search} of them from search.`,
+    `${what} by landing page: ${best.length ? best.map((r) => `${r.page} ${r.leads}${notes(compare && `previous ${r.prevLeads}`, r.worked && "a page we worked on")}`).join("; ") : "none could be tied to a page this period"}. Total ${d.total}${notes(compare && `previous ${d.prevTotal}`)}, ${d.search} of them from search.`,
     noPageNote(d) ?? "",
     zero.length ? `Pages we worked on with none yet: ${zero.map((r) => r.page).join(", ")}.` : "",
     d.quiet.length ? `Visited from Google but none in two periods: ${d.quiet.map((q) => `${q.page} (${q.clicks} clicks)`).join(", ")}.` : "",

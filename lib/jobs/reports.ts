@@ -31,6 +31,8 @@ import { aiFeatureOn } from "../ai-features";
 import { learnedContext } from "../ai-learning";
 import { toneSignals, toneBrief, clientFallback, teamFallback, type ToneSignals } from "../report-tone-rules";
 import { withoutAiNotes } from "../report-plain-rules";
+import { adSpendKnown, blank, goalsKnown, termsKnown } from "../report-data-rules";
+import { positionText } from "../seo-number-rules";
 
 export type ChannelBlock = { cur: Totals; prev: Totals };
 export type CampaignLine = { name: string; spend: number; clicks: number; impressions: number; leads: number; revenue: number; purchases?: number; purchaseRevenue?: number };
@@ -184,28 +186,34 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
   return data;
 }
 
-function emptyTotals(t: Record<string, unknown> | undefined | null): boolean {
-  if (!t) return true;
-  return Object.values(t).every((v) => typeof v !== "number" || v === 0);
-}
+/** A channel without any data, and a period before without any: the AI may turn neither into a fall, a failure or a start. */
+const noData = (label: string) => `${label}: NO DATA imported for this period (account not connected, no delivery, or sync pending). Do not describe this as zero performance, a failure, or a new campaign, and do not recommend actions for it.`;
+const NO_PREVIOUS = " Previous period: NO DATA, so make no comparison and do not call the channel new or newly launched.";
 
 /** The AI's briefing: the facts, with notes on how to use them, the Hub's own alerts and the team's reasons. For a prompt only: what a client reads without the AI is in report-plain-rules.ts. */
-function kpiLines(d: ReportData): string[] {
+export function kpiLines(d: ReportData): string[] {
   const m = (v: number) => money(v, d.client.currency);
   const lines: string[] = [];
+  /** One channel: its figures, each with the change in brackets, or what is missing. */
+  const channel = (label: string, b: ChannelBlock, say: (vs: (k: keyof Totals) => string) => string) => {
+    if (blank(b.cur)) { lines.push(noData(label)); return; }
+    const compare = !blank(b.prev);
+    lines.push(`${label}: ${say((k) => compare ? ` (${changeLabel(b.cur[k], b.prev[k])})` : "")}${compare ? "" : NO_PREVIOUS}`);
+  };
   if (d.ecommerce) {
     const e = d.ecommerce, s = purchaseStats(e.cur);
-    lines.push(`Ecommerce (GA4): ${num(e.cur.purchases)} purchases; purchase revenue ${m(e.cur.purchaseRevenue)} (${changeLabel(e.cur.purchaseRevenue,e.prev.purchaseRevenue)}); AOV ${s.aov === null ? "unavailable" : m(s.aov)}; tracked ad spend ${m(e.spend)}; revenue / tracked ad spend ${e.spend > 0 ? (e.cur.purchaseRevenue/e.spend).toFixed(2)+"x" : "unavailable"}. GA4 is tracked website activity, not store fulfilled orders or profit.`);
+    channel("Ecommerce (GA4)", e, (vs) => `${num(e.cur.purchases)} purchases; purchase revenue ${m(e.cur.purchaseRevenue)}${vs("purchaseRevenue")}; AOV ${s.aov === null ? "unavailable" : m(s.aov)}; tracked ad spend ${adSpendKnown(d).now ? m(e.spend) : "unavailable"}; revenue / tracked ad spend ${e.spend > 0 ? (e.cur.purchaseRevenue/e.spend).toFixed(2)+"x" : "unavailable"}. GA4 is tracked website activity, not store fulfilled orders or profit.`);
   }
   if (d.seo) {
-    const c = derived(d.seo.cur);
-    lines.push(
-      `Organic search: ${num(d.seo.cur.clicks)} clicks (${changeLabel(d.seo.cur.clicks, d.seo.prev.clicks)}), ${num(d.seo.cur.impressions)} impressions (${changeLabel(d.seo.cur.impressions, d.seo.prev.impressions)}), avg position ${c.position.toFixed(1)} (previously ${derived(d.seo.prev).position.toFixed(1)}).`,
-    );
+    const { cur, prev } = d.seo, at = (t: Totals) => positionText(derived(t).position, t.impressions).toLowerCase();
+    channel("Organic search", d.seo, (vs) => `${num(cur.clicks)} clicks${vs("clicks")}, ${num(cur.impressions)} impressions${vs("impressions")}, avg position ${at(cur)}${blank(prev) ? "" : ` (previously ${at(prev)})`}.`);
   }
-  if (d.seo?.keywords) {
+  const terms = d.seo && termsKnown(d.seo);
+  if (d.seo?.keywords && terms?.now) {
     const k = d.seo.keywords, page1 = k.bands.slice(0, 2), now = page1.reduce((a, b) => a + b.keywords, 0), before = page1.reduce((a, b) => a + b.prevKeywords, 0);
-    lines.push(`Keyword positions: ${num(now)} search terms on Google page one (previously ${num(before)}); ${k.enteredTop10} reached page one, ${k.leftTop10} dropped off.${k.improved.length ? ` Biggest gains: ${k.improved.slice(0, 3).map((m) => `"${m.query}" ${m.prevPosition} → ${m.position}`).join(", ")}.` : ""}${k.declined.length ? ` Biggest drops: ${k.declined.slice(0, 3).map((m) => `"${m.query}" ${m.prevPosition} → ${m.position}`).join(", ")}.` : ""}`);
+    // Without search data for the period before, every term would look like one that just reached page one.
+    if (!terms.before) lines.push(`Keyword positions: ${num(now)} search terms on Google page one.`);
+    else lines.push(`Keyword positions: ${num(now)} search terms on Google page one (previously ${num(before)}); ${k.enteredTop10} reached page one, ${k.leftTop10} dropped off.${k.improved.length ? ` Biggest gains: ${k.improved.slice(0, 3).map((m) => `"${m.query}" ${m.prevPosition} → ${m.position}`).join(", ")}.` : ""}${k.declined.length ? ` Biggest drops: ${k.declined.slice(0, 3).map((m) => `"${m.query}" ${m.prevPosition} → ${m.position}`).join(", ")}.` : ""}`);
   }
   const tg = d.seo?.targets?.filter((t) => t.main && t.position != null) ?? [];
   if (tg.length) {
@@ -217,23 +225,19 @@ function kpiLines(d: ReportData): string[] {
     lines.push(`SEO work: ${w.verified} website fixes went live and were confirmed on the site this period${w.items.length ? ` (e.g. ${w.items.slice(0, 3).map((i) => `${i.what} on ${i.page}`).join("; ")})` : ""}; ${w.inProgress} more in progress. ${w.health.scanned === false ? "The website has not been scanned yet, so give no site health score." : `Site health score ${w.health.now}/100 (${w.health.scannedBefore === false ? "no earlier score to compare with" : `was ${w.health.before}`}); ${w.health.fixed} issue${w.health.fixed === 1 ? "" : "s"} fixed, ${w.health.open} still open.`}${w.results.pages ? ` Pages fixed at least 28 days ago: ${w.results.clicks >= 0 ? "+" : ""}${w.results.clicks} clicks per 28 days across ${w.results.pages} pages.` : " Click results are measured 28 days after each fix."}`);
     if (w.sop?.done.length) lines.push(`SEO pages finished: ${w.sop.done.map((p) => `${p.page} (${p.keyword})`).join("; ")}. Next: ${w.sop.next.map((p) => p.keyword || p.page).join(", ") || "none planned"}.`);
     if (w.sop?.ai) lines.push(`AI assistants mentioned the business in ${w.sop.ai.present} of ${w.sop.ai.checks} buyer questions tested (${w.sop.ai.share}%).`);
-    if (w.bing) lines.push(`Bing: ${num(w.bing.cur.clicks)} clicks (${changeLabel(w.bing.cur.clicks, w.bing.prev.clicks)}), ${num(w.bing.cur.impressions)} impressions.`);
+    if (w.bing) { const { cur } = w.bing; channel("Bing", w.bing, (vs) => `${num(cur.clicks)} clicks${vs("clicks")}, ${num(cur.impressions)} impressions.`); }
   }
   if (d.local) lines.push(localLine(d.local));
-  if (d.pageLeads) lines.push(pageLeadsLine(d.pageLeads));
+  const goals = goalsKnown(d);
+  if (d.pageLeads && goals.now) lines.push(pageLeadsLine(d.pageLeads, goals.before));
   if (d.analytics) {
-    lines.push(
-      `Website: ${num(d.analytics.cur.sessions)} sessions (${changeLabel(d.analytics.cur.sessions, d.analytics.prev.sessions)}), ${num(d.analytics.cur.users)} users, ${num(d.analytics.cur.conversions, 1)} key events (${changeLabel(d.analytics.cur.conversions, d.analytics.prev.conversions)}).`,
-    );
+    const { cur } = d.analytics;
+    channel("Website", d.analytics, (vs) => `${num(cur.sessions)} sessions${vs("sessions")}, ${num(cur.users)} users, ${num(cur.conversions, 1)} key events${vs("conversions")}.`);
   }
   for (const [label, block] of [["Meta Ads", d.meta], ["Google Ads", d.googleAds]] as const) {
     if (!block) continue;
-    if (emptyTotals(block.cur as never)) {
-      lines.push(`${label}: NO DATA imported for this period (account not connected, no delivery, or sync pending). Do not describe this as zero performance, a failure, or a new campaign, and do not recommend actions for it.`);
-      continue;
-    }
-    if (emptyTotals(block.prev as never)) {
-      lines.push(`${label}: current period spend ${m(block.cur.spend)}, ${num(block.cur.leads, 1)} leads/conversions, CTR ${pct(derived(block.cur).ctr)}. Previous period: NO DATA, so make no comparison and do not call the channel new or newly launched.`);
+    if (blank(block.cur) || blank(block.prev)) {
+      channel(label, block, () => `current period spend ${m(block.cur.spend)}, ${num(block.cur.leads, 1)} leads/conversions, CTR ${pct(derived(block.cur).ctr)}.`);
       continue;
     }
     if (isEcommerce(d.client)) {

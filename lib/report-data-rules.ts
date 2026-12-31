@@ -1,0 +1,33 @@
+/**
+ * "No data" and 0 are two different things in a client report. Google and Meta send no rows for days without activity, so totals that
+ * are all 0 mean nothing was imported: never a fall to 0, and never something to compare with. A shop with visits and no purchases is a
+ * real 0. (Too few impressions for a position or a click rate is a third thing: see seo-number-rules.ts.)
+ * The AI's briefing, the wins and drops, the summary without the AI, and the report's cards and tables all go by these.
+ * Pure: no server imports, so scripts/test-report-no-data.mjs can load it.
+ */
+import type { ReportData } from "./jobs/reports";
+
+/** In which of the two periods a figure is known. */
+export type Known = { now: boolean; before: boolean };
+
+/** Nothing at all was recorded: "no data", never a result of 0. */
+export const blank = (t: object) => Object.values(t).every((v) => !v);
+export const known = (b: { cur: object; prev: object }): Known => ({ now: !blank(b.cur), before: !blank(b.prev) });
+
+/** Search terms by position are read from Google on their own, so figures of their own count even when the totals are missing. */
+export function termsKnown(seo: NonNullable<ReportData["seo"]>): Known {
+  const total = known(seo), own = (k: "keywords" | "prevKeywords") => !!seo.keywords?.bands.some((b) => b[k]);
+  return { now: total.now || own("keywords"), before: total.before || own("prevKeywords") };
+}
+
+/** Goals by page are counted by Google Analytics: none at all is only a real 0 when Analytics has data for that period. Enquiries in the CRM always are. */
+export function goalsKnown({ pageLeads: p, analytics: a }: Pick<ReportData, "pageLeads" | "analytics">): Known {
+  if (p?.source !== "ga4" || !a) return { now: true, before: true };
+  return { now: p.total > 0 || !blank(a.cur), before: p.prevTotal > 0 || !blank(a.prev) };
+}
+
+/** A shop's sales come from Google Analytics and its ad spend from the ad accounts, so one can be missing without the other. Ads that ran without spending are a real 0. */
+export function adSpendKnown({ ecommerce: e, meta, googleAds }: Pick<ReportData, "ecommerce" | "meta" | "googleAds">): Known {
+  const ran = (when: "cur" | "prev") => [meta, googleAds].some((b) => b && !blank(b[when]));
+  return { now: !!e?.spend || ran("cur"), before: !!e?.previousSpend || ran("prev") };
+}

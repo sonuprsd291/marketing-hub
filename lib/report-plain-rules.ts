@@ -7,11 +7,11 @@ import type { ChannelBlock, ReportData } from "./jobs/reports";
 import { isEcommerce, purchaseStats } from "./client-reporting";
 import { change, money, num, pct, plural } from "./format";
 import { leadWord } from "./page-leads-rules";
+import { blank, goalsKnown, termsKnown } from "./report-data-rules";
+import { enoughData } from "./seo-number-rules";
 
 export type Period = "week" | "month";
 const some = (n: number, word: string, many?: string) => `${num(n, 1)} ${plural(n, word, many)}`;
-/** Nothing at all was recorded: "no data", never a result of 0. The report's tables go by the same test. */
-export const blank = (t: ChannelBlock["cur"]) => Object.values(t).every((v) => !v);
 const place = (page: string) => (page === "/" ? "the home page" : page);
 
 /** " (+12.0%)" against the period before. A number that was 0 before has no percentage, so it says there was none. */
@@ -21,6 +21,7 @@ function versus(cur: number, prev: number, period: Period): string {
   return Math.abs(c) < 0.05 ? " (no change)" : ` (${c > 0 ? "+" : "−"}${Math.abs(c).toFixed(1)}%)`;
 }
 /** Also under the report's tables, so both say it the same way. `what` names the figures when only some are missing: "sales", "ad". */
+export const noNow = (period: Period, what = "") => `No ${what && `${what} `}data available for this ${period}`;
 export const noBefore = (period: Period, what = "") => `There are no ${what && `${what} `}figures from the ${period} before to compare with.`;
 export const STORE_NOTE = "Google Analytics counts these on the website, so your store's own order list can differ.";
 export const SAME_SALE = "Meta and Google can both count the same sale";
@@ -65,12 +66,12 @@ export function clientLines(d: ReportData): string[] {
   }
 
   if (d.seo) {
-    const { cur, prev, keywords: k, targets } = d.seo, at = (t: typeof cur) => (t.impressions ? (t.positionSum / t.impressions).toFixed(1) : null);
-    channel("Google search", d.seo, (vs) => `${some(cur.clicks, "click")}${vs(cur.clicks, prev.clicks)}, shown ${some(cur.impressions, "time")}${vs(cur.impressions, prev.impressions)}${at(cur) ? `, average position ${at(cur)}${at(prev) ? ` (was ${at(prev)})` : ""}` : ""}.`);
-    if (k) {
+    const { cur, prev, keywords: k, targets } = d.seo, at = (t: typeof cur) => (enoughData(t.impressions) ? (t.positionSum / t.impressions).toFixed(1) : null), terms = termsKnown(d.seo);
+    channel("Google search", d.seo, (vs) => `${some(cur.clicks, "click")}${vs(cur.clicks, prev.clicks)}, shown ${some(cur.impressions, "time")}${vs(cur.impressions, prev.impressions)}${at(cur) ? `, average position ${at(cur)}${at(prev) ? ` (was ${at(prev)})` : ""}` : ", too little data for an average position"}.`);
+    if (k && terms.now) {
       const page1 = k.bands.slice(0, 2), now = page1.reduce((n, b) => n + b.keywords, 0), was = page1.reduce((n, b) => n + b.prevKeywords, 0);
       const moves = (title: string, list: typeof k.improved) => { const known = list.filter((x) => x.position != null && x.prevPosition != null).slice(0, 3); return known.length ? ` ${title}: ${known.map((x) => `"${x.query}" from ${x.prevPosition} to ${x.position}`).join(", ")}.` : ""; };
-      if (now || was) out.push(`**Google page one:** ${some(now, "search term")}${blank(prev) ? "." : ` (${before(was)}). ${num(k.enteredTop10)} moved up to page one and ${num(k.leftTop10)} dropped off it.${moves("Biggest gains", k.improved)}${moves("Biggest drops", k.declined)}`}`);
+      if (now || was) out.push(`**Google page one:** ${some(now, "search term")}${!terms.before ? "." : ` (${before(was)}). ${num(k.enteredTop10)} moved up to page one and ${num(k.leftTop10)} dropped off it.${moves("Biggest gains", k.improved)}${moves("Biggest drops", k.declined)}`}`);
     }
     const main = (targets ?? []).filter((t) => t.main && t.position != null).slice(0, 5);
     if (main.length) out.push(`**Priority keywords:** ${main.map((t) => `"${t.keyword}" at position ${t.position!.toFixed(1)}${t.change ? ` (${t.change > 0 ? "up" : "down"} ${Math.abs(t.change).toFixed(1)})` : ""}`).join(", ")}.`);
@@ -83,7 +84,7 @@ export function clientLines(d: ReportData): string[] {
   }
   if (d.local) out.push(localNumbers(d.local, period));
 
-  if (d.pageLeads) {
+  if (d.pageLeads && goalsKnown(d).now) {
     const p = d.pageLeads, top = p.rows.filter((r) => r.leads > 0).slice(0, 3);
     out.push(`**${leadWord(p.source)} by page:** ${p.total ? num(p.total) : "none"} this ${period}${p.prevTotal ? ` (${before(p.prevTotal)})` : ""}${p.search ? `, ${num(p.search)} of them from search` : ""}.${top.length ? ` Top pages: ${top.map((r) => `${place(r.page)} (${num(r.leads)})`).join(", ")}.` : ""}`);
   }
@@ -110,7 +111,7 @@ export function clientLines(d: ReportData): string[] {
   }
   if (shop && d.meta?.cur.purchases && d.googleAds?.cur.purchases) out.push(`${SAME_SALE}, so their purchases overlap.`);
   if (d.social.published) out.push(`**Social media:** ${some(d.social.published, "post")} published.`);
-  if (missing.length) out.push(`**No data available for this ${period}:** ${missing.join(", ")}.`);
+  if (missing.length) out.push(`**${noNow(period)}:** ${missing.join(", ")}.`);
   return out;
 }
 

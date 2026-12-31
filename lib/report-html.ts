@@ -1,18 +1,19 @@
-import { NOT_SHOWING, TOO_LITTLE } from "./seo-number-rules";
+import { ctrText, enoughData, NOT_SHOWING, positionText, TOO_LITTLE } from "./seo-number-rules";
 import { isEcommerce, purchaseStats } from "./client-reporting";
 import type { ReportData, ChannelBlock, CampaignLine } from "./jobs/reports";
 import type { ReportKeywords } from "./seo-insights-math";
 import type { TargetReportRow } from "./target-keywords-math";
 import { leadNote, leadWord, noPageNote, type PageLeads } from "./page-leads-rules";
-import { blank, noBefore, SAME_SALE, STORE_NOTE, times, type Period } from "./report-plain-rules";
+import { adSpendKnown, blank, goalsKnown, known, termsKnown, type Known } from "./report-data-rules";
+import { noBefore, noNow, SAME_SALE, STORE_NOTE, times, type Period } from "./report-plain-rules";
 import { derived } from "./metrics";
 import { change, money, num, pct } from "./format";
 import { prettyRange } from "./dates";
 import type { LocalReport } from "./local-report-rules";
 
-/** Keyword positions per band and the biggest moves, for the SEO section of a client report. `known`: Google search has data for the period before. */
-function keywordsHtml(k: ReportKeywords, known: boolean) {
-  const th = 'style="color:#6b7280;font-size:11px;text-transform:uppercase;padding:4px 0"', before = known || k.bands.some((b) => b.prevKeywords);
+/** Keyword positions per band and the biggest moves, for the SEO section of a client report. `before`: Google search has data for the period before. */
+function keywordsHtml(k: ReportKeywords, before: boolean) {
+  const th = 'style="color:#6b7280;font-size:11px;text-transform:uppercase;padding:4px 0"';
   const bands = `<p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">Search terms by Google position</p>
         <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px"><tr><td ${th}>Position</td><td ${th} align="right">Search terms</td><td ${th} align="right">Before</td><td ${th} align="right">Change</td></tr>
         ${k.bands.map((b) => `<tr style="border-top:1px solid #f3f4f6"><td style="padding:7px 0">${esc(b.label)}</td><td align="right">${num(b.keywords)}</td><td align="right" style="color:#6b7280">${before ? num(b.prevKeywords) : "—"}</td><td align="right">${!before || b.keywords === b.prevKeywords ? "—" : `${b.keywords > b.prevKeywords ? "+" : ""}${num(b.keywords - b.prevKeywords)}`}</td></tr>`).join("")}
@@ -25,13 +26,13 @@ function keywordsHtml(k: ReportKeywords, known: boolean) {
 }
 
 /** Positions of the keywords we are working to rank (main ones starred), this period vs the one before. */
-function targetsHtml(rows: TargetReportRow[], known: boolean) {
+function targetsHtml(rows: TargetReportRow[], { now, before }: Known) {
   if (!rows.length) return "";
   const th = 'style="color:#6b7280;font-size:11px;text-transform:uppercase;padding:4px 0"';
   const fmt = (n: number | null, shown?: number, checked = true) => (n != null ? n.toFixed(1) : shown ? TOO_LITTLE : !checked ? "—" : shown === 0 ? NOT_SHOWING : "No position");
   return `<p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">Your target keywords</p>
         <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px"><tr><td ${th}>Keyword</td><td ${th} align="right">Before</td><td ${th} align="right">Now</td><td ${th} align="right">Change</td></tr>
-        ${rows.map((r) => `<tr style="border-top:1px solid #f3f4f6"><td style="padding:7px 8px 7px 0">${r.main ? "★ " : ""}${esc(r.keyword)}</td><td align="right" style="color:#6b7280">${fmt(r.prevPosition, r.prevImpressions, known)}</td><td align="right" style="font-weight:600${known ? "" : ";padding-left:6px"}">${fmt(r.position, r.impressions)}</td><td align="right" style="color:${r.change == null || r.change === 0 ? "#6b7280" : r.change > 0 ? "#2f6f57" : "#a34a44"}">${r.change == null || r.change === 0 ? "—" : r.change > 0 ? `+${r.change.toFixed(1)}` : `−${(-r.change).toFixed(1)}`}</td></tr>`).join("")}
+        ${rows.map((r) => `<tr style="border-top:1px solid #f3f4f6"><td style="padding:7px 8px 7px 0">${r.main ? "★ " : ""}${esc(r.keyword)}</td><td align="right" style="color:#6b7280">${fmt(r.prevPosition, r.prevImpressions, before)}</td><td align="right" style="font-weight:600${now && before ? "" : ";padding-left:6px"}">${fmt(r.position, r.impressions, now)}</td><td align="right" style="color:${r.change == null || r.change === 0 ? "#6b7280" : r.change > 0 ? "#2f6f57" : "#a34a44"}">${r.change == null || r.change === 0 ? "—" : r.change > 0 ? `+${r.change.toFixed(1)}` : `−${(-r.change).toFixed(1)}`}</td></tr>`).join("")}
         </table><p style="font-size:12px;color:#64748b;margin:6px 0">Average Google position from Search Console. ★ = priority keyword.</p>`;
 }
 
@@ -87,15 +88,15 @@ function delta(a: number, b: number, invert = false) {
 }
 
 type Row = [label: string, cur: string, prev: string, delta: string];
-/** Nothing was recorded for the period before: a dash, because a 0 or "new" would be a result nobody measured. */
-const noPrev = (rows: Row[]): Row[] => rows.map(([label, cur]) => [label, cur, "—", "—"]);
+/** Nothing was recorded for a period: a dash, because a 0, a fall to 0 or "new" would be a result nobody measured. */
+const dashed = (rows: Row[], { now, before }: Known): Row[] => rows.map(([label, c, p, d]) => [label, now ? c : "—", before ? p : "—", now && before ? d : "—"]);
 const small = (text: string) => `<p style="font-size:12px;color:#64748b;margin:8px 0 0">${esc(text)}</p>`;
 /** Room on the left, so that a long cell and its neighbour never touch on a phone. */
 const spaced = (html: string) => `<span style="padding-left:6px">${html}</span>`;
 /** "2.56 times" on one line. A longer number may break before "times", so it never makes the report wider than a phone. */
 const timesCell = (n: number | null) => (n === null ? "—" : spaced(n < 10 ? times(n).replace(" ", "&nbsp;") : times(n)));
-/** One channel. When the whole period before is empty, a note under the table says why there is nothing to compare. */
-const channelTable = (title: string, b: ChannelBlock, rows: Row[], period: Period) => blank(b.prev) ? kpiTable(title, noPrev(rows)) + small(noBefore(period)) : kpiTable(title, rows);
+/** One channel. When a whole period is empty, a note under the table says why there is nothing to show or compare. */
+const channelTable = (title: string, b: ChannelBlock, rows: Row[], period: Period) => { const has = known(b); return kpiTable(title, dashed(rows, has)) + (!has.now ? small(`${noNow(period)}.`) : !has.before ? small(noBefore(period)) : ""); };
 
 function kpiTable(title: string, rows: Row[]) {
   return `
@@ -177,16 +178,17 @@ function campaignTable(campaigns: CampaignLine[], cur: string, ecommerce = false
 }
 
 function headlineCards(d: ReportData, cur: string, ecommerce: boolean) {
-  const out: { label: string; value: string; delta: string }[] = [], NONE = "no earlier data";
-  /** `gap`: what has no data for the period before. The card then says so instead of showing a change. */
-  const add = (label: string, c: number, p: number, value: string, gap: string, invert = false) => { if (c || p) out.push({ label, value, delta: gap ? `<span style="color:#6b7280">${gap}</span>` : delta(c, p, invert) + ' <span style="color:#9ca3af">vs previous</span>' }); };
-  const gapOf = (b: ChannelBlock) => (blank(b.prev) ? NONE : "");
+  const out: { label: string; value: string; delta: string }[] = [], NONE = "no earlier data", GONE = "this period";
+  /** `gap`: what has no data. The card then says so instead of showing a change, and with nothing in this period there is no number either. */
+  const add = (label: string, c: number, p: number, value: string, gap: string, invert = false) => { if (c || p) out.push({ label, value: gap === GONE ? "No data" : value, delta: gap ? `<span style="color:#6b7280">${gap}</span>` : delta(c, p, invert) + ' <span style="color:#9ca3af">vs previous</span>' }); };
+  const gapOf = (b: ChannelBlock) => (blank(b.cur) ? GONE : blank(b.prev) ? NONE : "");
   if (ecommerce && d.ecommerce) add("Purchases", d.ecommerce.cur.purchases, d.ecommerce.prev.purchases, num(d.ecommerce.cur.purchases), gapOf(d.ecommerce));
   else {
     const blocks = [d.meta, d.googleAds].filter(Boolean) as ChannelBlock[];
     const sum = (k: "leads" | "spend", which: "cur" | "prev") => blocks.reduce((a, b) => a + b[which][k], 0);
-    // Two channels against one is no comparison either: the card names the one without earlier data.
-    const late = blocks.find((b) => blank(b.prev) && !blank(b.cur)), gap = !late ? "" : blocks.every((b) => blank(b.prev)) ? NONE : `${NONE} for ${late === d.meta ? "Meta Ads" : "Google Ads"}`;
+    // Two channels against one is no comparison either: the card names the one without data.
+    const name = (b: ChannelBlock) => (b === d.meta ? "Meta Ads" : "Google Ads"), gone = blocks.find((b) => blank(b.cur) && !blank(b.prev)), late = blocks.find((b) => blank(b.prev) && !blank(b.cur));
+    const gap = gone ? (blocks.every((b) => blank(b.cur)) ? GONE : `no data for ${name(gone)} this period`) : !late ? "" : blocks.every((b) => blank(b.prev)) ? NONE : `${NONE} for ${name(late)}`;
     if (blocks.length) add("Enquiries", sum("leads", "cur"), sum("leads", "prev"), num(sum("leads", "cur"), 1), gap);
     if (blocks.length) add("Ad spend", sum("spend", "cur"), sum("spend", "prev"), money(sum("spend", "cur"), cur), gap, true);
   }
@@ -208,9 +210,8 @@ function businessBlocks(d: ReportData) {
   if (d.ecommerce && nothing(d.ecommerce)) noData.push("Online store");
   else if (d.ecommerce) {
     const e=d.ecommerce,c=purchaseStats(e.cur),p=purchaseStats(e.prev),m=(n:number|null)=>n===null?"—":money(n,cur);
-    // Sales come from Google Analytics and spend from the ad accounts, so one can have earlier figures while the other has none.
-    const ran=(when:"cur"|"prev",spend:number)=>spend>0||[d.meta,d.googleAds].some((b)=>b&&!blank(b[when]));
-    const adsNow=ran("cur",e.spend),adsBefore=ran("prev",e.previousSpend),salesBefore=!blank(e.prev);
+    // Sales come from Google Analytics and spend from the ad accounts, so one can have figures while the other has none.
+    const sold=known(e),ads=adSpendKnown(d);
     const sales:Row[]=[
       ["Sales|what the purchases were worth",m(e.cur.purchaseRevenue),m(e.prev.purchaseRevenue),delta(e.cur.purchaseRevenue,e.prev.purchaseRevenue)],
       ["Purchases",num(e.cur.purchases),num(e.prev.purchases),delta(e.cur.purchases,e.prev.purchases)],
@@ -218,8 +219,11 @@ function businessBlocks(d: ReportData) {
     ];
     const spend:Row[]=[["Ad spend",m(e.spend),m(e.previousSpend),delta(e.spend,e.previousSpend)]];
     const compared:Row[]=[["Sales compared with ad spend|how many times the spend came back as sales",timesCell(e.spend>0?e.cur.purchaseRevenue/e.spend:null),timesCell(e.previousSpend>0?e.prev.purchaseRevenue/e.previousSpend:null),"—"]];
-    const rows=[...(salesBefore?sales:noPrev(sales)),...(adsNow||adsBefore?[...(adsBefore?spend:noPrev(spend)),...(salesBefore&&adsBefore?compared:noPrev(compared))]:[])];
-    const gap=!salesBefore?noBefore(period,adsBefore?"sales":""):adsNow&&!adsBefore?noBefore(period,"ad"):"";
+    const rows=[...dashed(sales,sold),...(ads.now||ads.before?[...dashed(spend,ads),...dashed(compared,{now:sold.now&&ads.now,before:sold.before&&ads.before})]:[])];
+    const gap=[
+      !sold.now?`${noNow(period,ads.now?"sales":"")}.`:ads.before&&!ads.now?`${noNow(period,"ad")}.`:"",
+      !sold.before?noBefore(period,ads.before?"sales":""):ads.now&&!ads.before?noBefore(period,"ad"):"",
+    ].filter(Boolean).join(" ");
     const overlap=d.meta&&!nothing(d.meta)?`${SAME_SALE}, so don't add their purchases together.`:d.googleAds&&!nothing(d.googleAds)?"Google Ads can count the same sale again, so don't add its purchases to these.":"";
     sections.push(kpiTable("Online store",rows)+(gap?small(gap):"")+`<p style="font-size:12px;color:#64748b">${[STORE_NOTE,"These are sales, not profit.",overlap].filter(Boolean).join(" ")}</p>`);
   }
@@ -230,9 +234,10 @@ function businessBlocks(d: ReportData) {
   if (d.seo) {
     const c = derived(d.seo.cur);
     const p = derived(d.seo.prev);
-    const known = !blank(d.seo.prev), empty = nothing(d.seo), title = `Organic Search (SEO) · ${prettyRange(d.seoPeriod)}`;
+    const shown = d.seo.cur.impressions, shownBefore = d.seo.prev.impressions, enough = enoughData(shown) && enoughData(shownBefore);
+    const terms = termsKnown(d.seo), empty = nothing(d.seo), title = `Organic Search (SEO) · ${prettyRange(d.seoPeriod)}`;
     // Without any totals, only the lists that do hold a figure are worth showing.
-    const { targets = [], keywords: k } = d.seo, withTargets = !empty || targets.some((t) => t.position != null || t.prevPosition != null || t.impressions || t.prevImpressions), withBands = k && (!empty || k.bands.some((b) => b.keywords || b.prevKeywords));
+    const { targets = [], keywords: k } = d.seo, withTargets = !empty || targets.some((t) => t.position != null || t.prevPosition != null || t.impressions || t.prevImpressions);
     const lists = (d.seo.topKeywords.length
       ? `<p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">Top search terms (last 28 days)</p>
         <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px">
@@ -244,19 +249,20 @@ function businessBlocks(d: ReportData) {
             )
             .join("")}
         </table>`
-      : "") + (withTargets ? targetsHtml(targets, known) : "") + (withBands ? keywordsHtml(k, known) : "");
+      : "") + (withTargets ? targetsHtml(targets, known(d.seo)) : "") + (k && terms.now ? keywordsHtml(k, terms.before) : "");
     if (empty && !lists) noData.push("Google search");
     else sections.push((empty ? H2(title) + small(`There are no totals from Google for this ${period} or the one before.`) :
       channelTable(title, d.seo, [
         ["Clicks from Google|visits from search results", num(d.seo.cur.clicks), num(d.seo.prev.clicks), delta(d.seo.cur.clicks, d.seo.prev.clicks)],
         ["Times shown on Google|how often your site appeared in search", num(d.seo.cur.impressions), num(d.seo.prev.impressions), delta(d.seo.cur.impressions, d.seo.prev.impressions)],
-        ["Click-through rate|share of searchers who clicked", pct(c.ctr), pct(p.ctr), delta(c.ctr, p.ctr)],
-        ["Average Google position|1 is the top of page one", c.position.toFixed(1), p.position.toFixed(1), delta(c.position, p.position, true)],
+        ["Click-through rate|share of searchers who clicked", ctrText(c.ctr, shown, 2), ctrText(p.ctr, shownBefore, 2), enough ? delta(c.ctr, p.ctr) : "—"],
+        ["Average Google position|1 is the top of page one", positionText(c.position, shown), positionText(p.position, shownBefore), enough ? delta(c.position, p.position, true) : "—"],
       ], period)) + lists);
   }
   if (d.local) sections.push(localHtml(d.local));
-  // Goals per page come from Google Analytics as well, so they have no "before" when it had none.
-  if (d.pageLeads) sections.push(pageLeadsHtml(d.pageLeads, d.pageLeads.source === "ga4" && !d.pageLeads.prevTotal && d.analytics && blank(d.analytics.prev) ? noBefore(period) : ""));
+  // Goals per page come from Google Analytics as well, so they have no figures when it had none.
+  const goals = goalsKnown(d);
+  if (d.pageLeads && goals.now) sections.push(pageLeadsHtml(d.pageLeads, goals.before ? "" : noBefore(period)));
   if (d.seoWork) sections.push(seoWorkHtml(d.seoWork, period, !d.work));
   if (d.analytics && nothing(d.analytics)) noData.push("Website (Google Analytics)");
   else if (d.analytics) {
