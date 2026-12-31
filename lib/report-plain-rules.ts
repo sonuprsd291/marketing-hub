@@ -8,9 +8,10 @@ import { isEcommerce, purchaseStats } from "./client-reporting";
 import { change, money, num, pct, plural } from "./format";
 import { leadWord } from "./page-leads-rules";
 
-type Period = "week" | "month";
+export type Period = "week" | "month";
 const some = (n: number, word: string, many?: string) => `${num(n, 1)} ${plural(n, word, many)}`;
-const blank = (t: ChannelBlock["cur"]) => Object.values(t).every((v) => !v);
+/** Nothing at all was recorded: "no data", never a result of 0. The report's tables go by the same test. */
+export const blank = (t: ChannelBlock["cur"]) => Object.values(t).every((v) => !v);
 const place = (page: string) => (page === "/" ? "the home page" : page);
 
 /** " (+12.0%)" against the period before. A number that was 0 before has no percentage, so it says there was none. */
@@ -19,7 +20,11 @@ function versus(cur: number, prev: number, period: Period): string {
   const c = change(cur, prev)!;
   return Math.abs(c) < 0.05 ? " (no change)" : ` (${c > 0 ? "+" : "−"}${Math.abs(c).toFixed(1)}%)`;
 }
-const noBefore = (period: Period) => ` There are no figures from the ${period} before to compare with.`;
+/** Also under the report's tables, so both say it the same way. `what` names the figures when only some are missing: "sales", "ad". */
+export const noBefore = (period: Period, what = "") => `There are no ${what && `${what} `}figures from the ${period} before to compare with.`;
+export const STORE_NOTE = "Google Analytics counts these on the website, so your store's own order list can differ.";
+export const SAME_SALE = "Meta and Google can both count the same sale";
+export const times = (n: number) => `${n.toFixed(2)} times`;
 
 function seoWork(w: NonNullable<ReportData["seoWork"]>): string {
   const s: string[] = [], are = (n: number) => (n === 1 ? "is" : "are"), do_ = (n: number) => (n === 1 ? "does" : "do");
@@ -38,24 +43,24 @@ function seoWork(w: NonNullable<ReportData["seoWork"]>): string {
 
 function localNumbers(l: NonNullable<ReportData["local"]>, period: Period): string {
   const part = (k: "calls" | "directions" | "websiteClicks" | "views", word: string) => `${some(l.cur[k], word)}${l.prev ? versus(l.cur[k], l.prev[k], period) : ""}`;
-  return `**Google Business Profile:** ${part("calls", "call")}, ${part("directions", "direction request")}, ${part("websiteClicks", "website click")} and ${part("views", "profile view")}.${l.prev ? "" : noBefore(period)} ${l.newReviews ? some(l.newReviews, "new review") : "No new reviews"}${l.newReviews || l.prevReviews ? ` (${num(l.prevReviews)} the ${period} before)` : ""}${l.rating ? `, and an overall rating of ${l.rating.avg.toFixed(1)} from ${some(l.rating.n, "review")}` : ""}.${l.days < l.wanted ? ` Google has published ${l.days} of ${l.wanted} days so far.` : ""}`;
+  return `**Google Business Profile:** ${part("calls", "call")}, ${part("directions", "direction request")}, ${part("websiteClicks", "website click")} and ${part("views", "profile view")}.${l.prev ? "" : ` ${noBefore(period)}`} ${l.newReviews ? some(l.newReviews, "new review") : "No new reviews"}${l.newReviews || l.prevReviews ? ` (${num(l.prevReviews)} the ${period} before)` : ""}${l.rating ? `, and an overall rating of ${l.rating.avg.toFixed(1)} from ${some(l.rating.n, "review")}` : ""}.${l.days < l.wanted ? ` Google has published ${l.days} of ${l.wanted} days so far.` : ""}`;
 }
 
 /** The numbers of one business, a line per subject. The work done is not repeated: the report shows it in its own box. */
 export function clientLines(d: ReportData): string[] {
   const period: Period = d.type === "weekly" ? "week" : "month", m = (v: number) => money(v, d.client.currency), out: string[] = [], missing: string[] = [];
-  const before = (n: number) => `${num(n, 1)} the ${period} before`, times = (n: number) => `${n.toFixed(2)} times`;
+  const before = (n: number) => `${num(n, 1)} the ${period} before`;
   /** One channel. Nothing recorded is "no data", never zero results, and an empty period before is never compared with. */
   const channel = (label: string, b: ChannelBlock, say: (vs: (cur: number, prev: number) => string) => string) => {
     if (blank(b.cur)) { missing.push(label); return; }
     const compare = !blank(b.prev);
-    out.push(`**${label}:** ${say(compare ? (cur, prev) => versus(cur, prev, period) : () => "")}${compare ? "" : noBefore(period)}`);
+    out.push(`**${label}:** ${say(compare ? (cur, prev) => versus(cur, prev, period) : () => "")}${compare ? "" : ` ${noBefore(period)}`}`);
   };
 
   if (d.ecommerce) {
     const { cur, prev, spend } = d.ecommerce, { aov } = purchaseStats(cur);
     channel("Online store", d.ecommerce, (vs) => cur.purchases
-      ? `${some(cur.purchases, "purchase")}${vs(cur.purchases, prev.purchases)}${cur.purchaseRevenue ? ` worth ${m(cur.purchaseRevenue)}${vs(cur.purchaseRevenue, prev.purchaseRevenue)}, ${m(aov!)} each on average${spend > 0 ? `. Sales were ${times(cur.purchaseRevenue / spend)} the ${m(spend)} spent on ads` : ""}` : ""}. Google Analytics counts these on the website, so your store's own order list can differ.`
+      ? `${some(cur.purchases, "purchase")}${vs(cur.purchases, prev.purchases)}${cur.purchaseRevenue ? ` worth ${m(cur.purchaseRevenue)}${vs(cur.purchaseRevenue, prev.purchaseRevenue)}, ${m(aov!)} each on average${spend > 0 ? `. Sales were ${times(cur.purchaseRevenue / spend)} the ${m(spend)} spent on ads` : ""}` : ""}. ${STORE_NOTE}`
       : `no purchases recorded by Google Analytics${prev.purchases ? ` (${before(prev.purchases)})` : ""}.`);
   }
 
@@ -103,7 +108,7 @@ export function clientLines(d: ReportData): string[] {
       return `${spent}, ${results}.${cur.impressions ? ` ${pct((cur.clicks / cur.impressions) * 100)} of ad views led to a click.` : ""}${cur.revenue && cur.spend ? ` Sales were ${times(cur.revenue / cur.spend)} the spend.` : ""}${top ? ` Largest campaign: ${top.name} (${m(top.spend)} spent, ${some(top.leads, "result")}).` : ""}`;
     });
   }
-  if (shop && d.meta?.cur.purchases && d.googleAds?.cur.purchases) out.push("Meta and Google can both count the same sale, so their purchases overlap.");
+  if (shop && d.meta?.cur.purchases && d.googleAds?.cur.purchases) out.push(`${SAME_SALE}, so their purchases overlap.`);
   if (d.social.published) out.push(`**Social media:** ${some(d.social.published, "post")} published.`);
   if (missing.length) out.push(`**No data available for this ${period}:** ${missing.join(", ")}.`);
   return out;
@@ -124,7 +129,7 @@ const AI_NOTES: [RegExp, string][] = [
   [/NO DATA imported for this period \([^)\n]*\)\. Do not describe this as[^.\n]*\./g, "no data available for this period."],
   [/ ?Previous period: NO DATA, so make no comparison[^.\n]*\./g, " There are no earlier figures to compare with."],
   [/ ?The website has not been scanned yet, so give no site health score\./g, ""],
-  [/Attribution may overlap other platforms; do not add platform purchases together\./g, "Meta and Google can both count the same sale."],
+  [/Attribution may overlap other platforms; do not add platform purchases together\./g, `${SAME_SALE}.`],
   [/^[ \t]*(?:[-*•][ \t]*)?Single-day automated checks flagged[^\n]*(?:\n|$)/gm, ""],
   [/[ \t]*Single-day automated checks flagged[^\n]*/g, ""],
   [/\s*— EXPLAINED BY OUR TEAM:[^|\n]*/g, ""],
