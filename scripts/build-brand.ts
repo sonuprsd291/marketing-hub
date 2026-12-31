@@ -24,6 +24,17 @@ function ico(images: { size: number; data: Buffer }[]) {
   return Buffer.concat([head, ...images.map((i) => i.data)]);
 }
 
+/** Android vector drawables for the app in android/, drawn from the same paths. */
+const vector = (dp: number, scale: number, spark: string) => `<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by scripts/build-brand.ts. Do not edit. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="${dp}dp" android:height="${dp}dp" android:viewportWidth="512" android:viewportHeight="512">
+    <group android:scaleX="${scale}" android:scaleY="${scale}" android:translateX="${(256 - 281 * scale).toFixed(1)}" android:translateY="${(256 - 223 * scale).toFixed(1)}">
+        <path android:pathData="${MARK.m}" android:strokeColor="#FFFFFF" android:strokeWidth="${MARK.mWidth}" />
+        <path android:pathData="${MARK.spark}" android:strokeColor="${spark}" android:strokeWidth="${MARK.sparkWidth}" android:strokeLineCap="round" />
+    </group>
+</vector>
+`;
+
 async function main() {
   mkdirSync("public/brand", { recursive: true });
   writeFileSync("app/icon.svg", tile());
@@ -32,6 +43,13 @@ async function main() {
   for (const size of [192, 512]) writeFileSync(`public/icon-${size}.png`, await png(tile(), size));
   writeFileSync("public/icon-maskable-512.png", await png(tile(0.64, 0), 512));
   writeFileSync("app/favicon.ico", ico(await Promise.all([16, 32, 48].map(async (size) => ({ size, data: await png(tile(0.94, 100), size) })))));
+  writeFileSync("public/icon-badge.png", await png(box(mark(1, "#fff", "#fff")), 96));
+  const res = "android/app/src/main/res/drawable";
+  mkdirSync(res, { recursive: true });
+  writeFileSync(`${res}/ic_launcher_foreground.xml`, vector(108, 0.52, BRAND.spark)); // launchers crop to the middle
+  writeFileSync(`${res}/ic_launcher_monochrome.xml`, vector(108, 0.52, "#FFFFFF"));
+  writeFileSync(`${res}/ic_notification.xml`, vector(24, 1, "#FFFFFF"));
+  writeFileSync(`${res}/ic_splash.xml`, vector(160, 1, BRAND.spark));
   const files = { "mark": tile(), "mark-blue": box(mark(1, BRAND.blue, BRAND.blue)), "mark-white": box(mark(1, "#fff", "#fff")), "logo": full(BRAND.ink, BRAND.blue), "logo-on-dark": full("#fff", BRAND.sky) };
   for (const [name, svg] of Object.entries(files)) {
     writeFileSync(`public/brand/${name}.svg`, svg);

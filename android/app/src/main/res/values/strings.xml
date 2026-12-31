@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Marketing Hub</string>
+    <string name="shortcut_approvals">Approvals</string>
+    <string name="shortcut_alerts">Alerts</string>
+    <string name="shortcut_tasks">Tasks</string>
+</resources>

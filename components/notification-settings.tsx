@@ -39,7 +39,7 @@ export function NotificationSettings({ publicKey, features, emails, emailNote, d
     checking: "Checking this device…",
     on: "You get the notifications you choose below, even when the Hub is closed.",
     off: "Get a notification on this phone or computer, even when the Hub is closed.",
-    blocked: "Notifications are blocked for this site. Allow them in your browser's site settings, then reload this page.",
+    blocked: "Notifications are blocked. Allow them in your browser's site settings, or in your phone's settings if you use the app, then reload this page.",
     ios: "On iPhone and iPad, add the Hub to your Home Screen first: open it in Safari, tap Share, then Add to Home Screen. Open it from there and come back to this page.",
     unsupported: "This browser can't show push notifications. Try Chrome, Edge, Firefox or Safari.",
   };

@@ -2948,3 +2948,10 @@ details:where(:is([class*="rounded-"],.hub-card.p-5):not(.channel-nav,.custom-da
   .index-requests .table-stack tbody td:nth-child(4){flex-basis:100%}
   .index-requests .table-stack tbody td:nth-child(5){flex-basis:100%}
 }
+
+/* ═══ Installed app: one-time offer to turn on notifications ═══ */
+.push-prompt{position:fixed;right:16px;bottom:16px;z-index:45;display:flex;gap:12px;width:min(380px,calc(100vw - 24px));padding:16px;border-radius:18px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:14px;box-shadow:0 12px 40px #0a1f7a2e}
+.push-prompt>svg{flex-shrink:0;color:var(--accent)}
+.push-prompt p{margin-top:2px;color:var(--muted)}
+.push-prompt .push-prompt-error{margin-top:8px;color:#b91c1c}
+@media (max-width:1023px){.push-prompt{right:12px;bottom:calc(76px + env(safe-area-inset-bottom))}}

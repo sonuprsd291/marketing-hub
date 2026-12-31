@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by scripts/build-brand.ts. Do not edit. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="512" android:viewportHeight="512">
+    <group android:scaleX="0.52" android:scaleY="0.52" android:translateX="109.9" android:translateY="140.0">
+        <path android:pathData="M98 412V322a62 62 0 0 1 124 0V412M222 412V236a62 62 0 0 1 124 0V412" android:strokeColor="#FFFFFF" android:strokeWidth="74" />
+        <path android:pathData="M347 104L369 54M408 161L457 133M425 242L481 248" android:strokeColor="#FFB800" android:strokeWidth="40" android:strokeLineCap="round" />
+    </group>
+</vector>

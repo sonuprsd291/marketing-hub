@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { db, alerts } from "@/lib/db";
 import { agencyName } from "@/lib/settings";
 import { AppShell } from "@/components/app-shell";
+import { PushPrompt } from "@/components/push-prompt";
 import { PushSync } from "@/components/push-sync";
 import { clientOptions, selectedClientId } from "@/lib/queries";
 import { inboxCounts } from "@/lib/inbox";
@@ -22,5 +23,5 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     storeClientIds().catch(() => new Set<string>()),
     getKeywordDataConfig().then(dataforseoReady).catch(() => false),
   ]);
-  return <><PushSync who={`${user.userId}:${user.sessionVersion}`} /><AppShell options={options.map((o) => ({ ...o, store: stores.has(o.id) }))} selected={selected} name={name} email={user.email} role={user.role} liveResults={liveResults} counts={{ "/inbox": inbox?.perClient ?? [], "/alerts": a, "/tasks": overdue, "/ideas": inbox?.ideasPerClient ?? [], "/local/profile": inbox?.byLocalPage.profile ?? [], "/local/photos": inbox?.byLocalPage.photos ?? [], "/local/posts": inbox?.byLocalPage.posts ?? [], "/local/reviews": inbox?.byTab.reviews ?? [], "/ideas/seo": inbox?.ideasByChannel.seo ?? [], "/ideas/paid": inbox?.ideasByChannel.paid ?? [], "/ideas/social": inbox?.ideasByChannel.social ?? [] }}>{children}</AppShell></>;
+  return <><PushSync who={`${user.userId}:${user.sessionVersion}`} /><AppShell options={options.map((o) => ({ ...o, store: stores.has(o.id) }))} selected={selected} name={name} email={user.email} role={user.role} liveResults={liveResults} counts={{ "/inbox": inbox?.perClient ?? [], "/alerts": a, "/tasks": overdue, "/ideas": inbox?.ideasPerClient ?? [], "/local/profile": inbox?.byLocalPage.profile ?? [], "/local/photos": inbox?.byLocalPage.photos ?? [], "/local/posts": inbox?.byLocalPage.posts ?? [], "/local/reviews": inbox?.byTab.reviews ?? [], "/ideas/seo": inbox?.ideasByChannel.seo ?? [], "/ideas/paid": inbox?.ideasByChannel.paid ?? [], "/ideas/social": inbox?.ideasByChannel.social ?? [] }}>{children}</AppShell><PushPrompt /></>;
 }

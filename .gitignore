@@ -50,3 +50,14 @@ data/*
 
 # VPS updater state
 /.update/
+
+# Android app: build output and the private signing key
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
+/android/keystore.properties
+*.jks
+*.keystore
+*.apk
+*.aab

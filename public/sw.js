@@ -8,6 +8,7 @@ self.addEventListener("push", (event) => {
   event.waitUntil(self.registration.showNotification(m.title || "Marketing Hub", {
     body: m.body || "Open the Hub to see what's new.",
     icon: "/icon-192.png",
+    badge: "/icon-badge.png",
     tag: m.tag,
     renotify: Boolean(m.tag),
     data: { url: m.url || "/dashboard" },
