@@ -1,7 +1,8 @@
 /**
  * Smaller Indian cities and towns, and other ways people write cities and states. General knowledge, the same for every
- * client. It only helps to tell a client's own places from other ones (ownPlaces in lib/seo-sop-keywords.ts), so it sets
- * the order of a pull and what a person reads together. Nothing is ever excluded or grouped by it. Pure, with no imports.
+ * client. It only helps to tell a client's own places from other ones (ownPlaces in lib/seo-sop-keywords.ts) and to find
+ * them in a text (lib/area-rules.ts), so it sets the order of a pull and what a person reads together. Nothing is ever
+ * excluded or grouped by it: it can only keep a search from being excluded. Pure, with no imports.
  *
  * “a/b” is one town with two names, the usual one first. A town in two states stands under both. Some names are also
  * something else, so they count only where they read as a place:

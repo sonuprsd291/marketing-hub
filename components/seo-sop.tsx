@@ -23,6 +23,7 @@ import { QUERY_TYPES, QUERY_TYPE_LABEL, QUERY_SOURCE_LABEL, PLACEMENT_LABEL, typ
 import { riskFor, pageNumbers, type PageNumbers, type ReleaseResult } from "@/lib/seo-safe";
 import { FREEZE_DAYS, isFrozen, pageKeyOf, releaseWindows } from "@/lib/seo-safe-rules";
 import { daysAgo, today } from "@/lib/dates";
+import { ownAreas } from "@/lib/area-rules";
 import { ASSISTANTS, ASSISTANT_LABEL, aiPrompts, afterPublishChecks, AI_CRAWLERS, type CrawlerAccess, type LlmsAudit } from "@/lib/seo-sop-site";
 import { FIELDS } from "@/lib/onpage/fields";
 import { PROFILE_FIELDS, missingProfile, type ProfileKey } from "@/lib/business-profile";
@@ -446,7 +447,7 @@ export async function SopAiSearch({ searchParams }: { searchParams: SP }) {
   const tabs = <Tabs active={tab} items={[{ key: "access", label: "Access, llms.txt & entity", href: `/seo/ai-search${q(c)}` }, { key: "visibility", label: "Monthly AI test", href: `/seo/ai-search${q(c, { tab: "visibility" })}` }]} />;
   if (tab === "visibility") {
     const h = await aiHistory(c.id);
-    const prompts = aiPrompts({ name: c.name, services: w.services.map((s) => s.name), area: w.services[0]?.areas[0] ?? null });
+    const prompts = aiPrompts({ name: c.name, services: w.services.map((s) => s.name), area: ownAreas(w.services[0]?.areas ?? [])[0] ?? null });
     return <>
       <StepHeader c={c} states={states} k="ai" back={back} extra="Ask the assistants the buyer's questions once a month and log whether the client appears and which sites they cite." />
       <Flash sp={sp} />{tabs}

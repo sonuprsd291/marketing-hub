@@ -4,12 +4,13 @@
  * suggestion: only a person's edit (lib/seo-research-edit.ts) decides. Every product, area and brand word comes from the
  * client's own services and profile. Pure (no server imports) so scripts/test-seo-research.mjs can import it.
  */
+import { clientAreas, ownAreas } from "./area-rules";
 import type { BusinessProfile } from "./business-profile";
 import { fitKey, type AiCheck } from "./seo-fit-rules";
 import { makeReader, type Reading } from "./seo-group-rules";
 import { clientRuleFor, offerMatch, profileFilter, wordKeys, type ClientRule } from "./seo-profile-rules";
 import { sumVolumes } from "./seo-number-rules";
-import { CLAIM_WORDS, EXCLUDE_REASON_LABEL, OFF_PATH, PLACES, SERP_SHOWS_LABEL, kindOf, normKw, ownPlaces, placeServed, priorityFor, splitList, type ExcludeReason, type Priority, type SerpShows, type SopIntent, type Verdict } from "./seo-sop-keywords";
+import { CLAIM_WORDS, EXCLUDE_REASON_LABEL, OFF_PATH, PLACES, SERP_SHOWS_LABEL, kindOf, normKw, outsideOf, ownPlaces, priorityFor, type ExcludeReason, type Priority, type SerpShows, type SopIntent, type Verdict } from "./seo-sop-keywords";
 
 export type Svc = { name: string; kind: string; segments: string[]; problems: string[]; alternatives: string[]; areas: string[]; pillarUrl: string | null; sort: number };
 export type Lock = "verdict" | "reason" | "intent" | "service" | "area" | "priority" | "google" | "group" | "own" | "page";
@@ -33,7 +34,6 @@ export type Group = {
   verdict: Verdict | "mixed"; /** someone still has to decide (part of) it */ open: boolean; tab: Tab; sug: Suggest; /** look at Google first */ google: boolean; by: string | null; /** the AI's current reading */ ai: AiCheck | null;
 };
 
-export const areasOf = (s: Pick<State, "services" | "profile">) => [...new Set([...Object.values(s.services).flatMap((x) => x.areas), ...splitList(s.profile.markets, 60)])];
 export const svcRows = (services: State["services"]) => Object.entries(services).sort(([, a], [, b]) => a.sort - b.sort || (a.name < b.name ? -1 : 1)).map(([id, s]) => ({ id, ...s }));
 const lowest = (p: Priority): Priority => (p === "hold" ? "low" : p);
 /** The priority a kept keyword gets when nobody chose one. */
@@ -43,9 +43,9 @@ export type Sorter = ReturnType<typeof makeSorter>;
 export const vocabularyOf = (s: Pick<State, "kws">) => Object.values(s.kws).map((k) => k.k);
 /** Everything that depends on the services, the profile and the rules, worked out once; each keyword is read once. */
 export function makeSorter(s: Pick<State, "services" | "profile" | "rules">, env: Omit<Env, "facts">, vocabulary: string[]) {
-  const services = svcRows(s.services), names = services.map((x) => x.name), areas = areasOf(s), filter = { name: env.name, website: env.website, profile: s.profile, services: names };
+  const services = svcRows(s.services), names = services.map((x) => x.name), { areas, typed } = clientAreas(s.profile.markets, Object.values(s.services)), outside = outsideOf(areas, typed), filter = { name: env.name, website: env.website, profile: s.profile, services: names };
   const reader = makeReader({ brand: env.brand, areas, services: services.map(({ id, name }) => ({ id, name })), synonyms: env.synonyms, vocabulary });
-  const rule = clientRuleFor(s.rules), profile = profileFilter(filter), matches = services.length || s.profile.offerings ? offerMatch({ ...filter, areas, segments: services.flatMap((x) => x.segments), alternatives: services.flatMap((x) => x.alternatives) }) : () => false;
+  const rule = clientRuleFor(s.rules), profile = profileFilter(filter), matches = services.length || s.profile.offerings ? offerMatch({ ...filter, areas: typed, segments: services.flatMap((x) => x.segments), alternatives: services.flatMap((x) => x.alternatives) }) : () => false;
   const offers = new Set([...names, s.profile.offerings ?? ""].flatMap(wordKeys)), proof = ` ${normKw([s.profile.compliance, s.profile.keyFacts, s.profile.differentiators].filter(Boolean).join(" "))} `, has = (text: string, w: string) => ` ${text} `.includes(` ${w} `);
   const readings = new Map<string, Reading>(), blocks = new Map<string, { reason: ExcludeReason; why: string } | null>();
   // Without the stored intent: editing the intent must not move a keyword to another group.
@@ -54,21 +54,21 @@ export function makeSorter(s: Pick<State, "services" | "profile" | "rules">, env
   const block = (k: string) => {
     let b = blocks.get(k);
     if (b === undefined) {
-      const hit = rule(k) ?? profile(k), off = hit ? undefined : OFF_PATH.find((w) => has(k, w) && !wordKeys(w).every((x) => offers.has(x))), place = hit || off || !areas.length ? undefined : PLACES.filter((p) => has(k, p)).sort((a, z) => z.length - a.length)[0];
-      b = hit ? { reason: hit.reason, why: hit.why } : off ? { reason: "not_sold", why: `“${off}” searchers want something other than buying from this business.` } : place && !placeServed(place, areas) ? { reason: "location", why: `${place[0].toUpperCase()}${place.slice(1)} isn't in the areas served.` } : null;
+      const hit = rule(k) ?? profile(k), off = hit ? undefined : OFF_PATH.find((w) => has(k, w) && !wordKeys(w).every((x) => offers.has(x))), place = hit || off ? undefined : PLACES.filter((p) => has(k, p)).sort((a, z) => z.length - a.length)[0];
+      b = hit ? { reason: hit.reason, why: hit.why } : off ? { reason: "not_sold", why: `“${off}” searchers want something other than buying from this business.` } : place && outside(place) ? { reason: "location", why: `${place[0].toUpperCase()}${place.slice(1)} isn't in the areas served.` } : null;
       blocks.set(k, b);
     }
     return b;
   };
   const claim = (k: string) => CLAIM_WORDS.find((w) => has(k, w) && !proof.includes(` ${w} `));
   /** Words worth a rule: not the client's own, not a place and not a plain buying word. */
-  const oddWords = (k: string) => { const own = new Set([...areas, ...(env.seeds ?? [])].flatMap(wordKeys)); return [...new Set(k.split(" "))].filter((w) => w.length > 2 && !/^\d/.test(w) && reader.topic(w).length > 0 && !wordKeys(w).some((x) => offers.has(x) || own.has(x))); };
+  const oddWords = (k: string) => { const own = new Set([...typed, ...(env.seeds ?? [])].flatMap(wordKeys)); return [...new Set(k.split(" "))].filter((w) => w.length > 2 && !/^\d/.test(w) && reader.topic(w).length > 0 && !wordKeys(w).some((x) => offers.has(x) || own.has(x))); };
   const trade = (k: string) => (k.match(TRADE) ?? []).some((w) => !wordKeys(w).some((x) => offers.has(x)));
   /** What rules this one keyword out. A keyword a person let through, and the client's own service in its own area, only answer to the client's “always exclude” words. */
   const ruledOut = (k: Kw, f: Facts) => (k.ok ? null : f.src.includes("area") ? rule(k.k) ?? null : block(k.k));
   /** The group a keyword belongs to. Rules are tested per keyword, so one word never condemns the searches beside it; what a person kept stays with its search. */
   const groupKey = (k: Kw, f: Facts) => { if (k.g) return k.g; const key = read(k.k).key, hit = k.v === "keep" ? null : ruledOut(k, f); return hit ? `${key}#${hit.reason}` : trade(k.k) ? `${key}#trade` : key; };
-  return { read, block, ruledOut, groupKey, /** Only the client's own “always exclude” rules. */ ruled: rule, claim, matches, oddWords, services: s.services, areas, /** Own places and other ones. Never excludes. */ places: ownPlaces(areas, [env.name, ...env.brand, ...names, s.profile.offerings ?? "", ...(env.seeds ?? [])]), /** Names the client itself. */ self: (k: string) => env.brand.some((b) => has(k, normKw(b))), key: fitKey(s.profile, services), topic: reader.topic };
+  return { read, block, ruledOut, groupKey, /** Only the client's own “always exclude” rules. */ ruled: rule, claim, matches, oddWords, services: s.services, /** A place the client serves. */ serves: (place: string) => areas.length > 0 && !outside(place), /** Own places and other ones. Never excludes. */ places: ownPlaces(areas, [env.name, ...env.brand, ...names, s.profile.offerings ?? "", ...(env.seeds ?? [])]), /** Names the client itself. */ self: (k: string) => env.brand.some((b) => has(k, normKw(b))), key: fitKey(s.profile, services), topic: reader.topic };
 }
 /** Maker, supplier and wholesale searches: other people than the ones who buy one. Never one group with them. */
 const TRADE = /\b(manufactur\w*|makers?|factory|factories|suppliers?|wholesalers?|wholesale|exporters?|traders?|vendors?|bulk)\b/g;
@@ -93,7 +93,7 @@ function judge(open: { id: string; k: Kw; f: Facts }[], decided: Kw[], all: Fact
     return v === "hold" ? needs(sug) : clear(sug);
   }
   if (went.size) return needs(say("pending", "Similar searches have different verdicts.", "rule"));
-  const priority = head.p ?? keepPriority(head.i), shows = open.map((o) => o.k.x).find(Boolean) ?? null, r = sorter.read(head.k), none = !all.some((f) => f.n || f.im), local = open.some((o) => o.f.src.includes("area") || o.k.a || (sorter.read(o.k.k).area && placeServed(sorter.read(o.k.k).area!, sorter.areas))), fits = sorter.matches(head.k) && r.serviceWords.length > 0;
+  const priority = head.p ?? keepPriority(head.i), shows = open.map((o) => o.k.x).find(Boolean) ?? null, r = sorter.read(head.k), none = !all.some((f) => f.n || f.im), local = open.some((o) => o.f.src.includes("area") || o.k.a || (sorter.read(o.k.k).area && sorter.serves(sorter.read(o.k.k).area!))), fits = sorter.matches(head.k) && r.serviceWords.length > 0;
   if (shows === "different") return clear(say("exclude", "Google shows another product or meaning.", "google", "different_meaning"));
   if (shows === "brand_list" || shows === "news") return clear(say("exclude", `Google shows ${SERP_SHOWS_LABEL[shows].toLowerCase()}, not providers.`, "google", "brand_list"));
   if (shows === "service" || shows === "product") return clear(say("keep", `Google shows ${SERP_SHOWS_LABEL[shows].toLowerCase()}.`, "google", null, priority));
@@ -178,7 +178,7 @@ export function summarise(s: State, groups: Group[], sorter: Sorter, env: Env): 
   for (const k of ks) if (k.v === "exclude") { const l = EXCLUDE_REASON_LABEL[k.r ?? "other"]; reasons.set(l, (reasons.get(l) ?? 0) + 1); }
   const norm = (a: string | null) => (a ? normKw(a) : ""), at = (svc: string | null, a: string | null) => { const id = `${svc ?? ""}|${norm(a)}`; let c = cells.get(id); if (!c) cells.set(id, (c = { groups: 0, searches: 0, waiting: 0 })); return c; };
   // A keyword answers for every service its words name, in every area they name, whatever its service and area fields say.
-  const svcs = svcRows(s.services).map((x) => ({ ...x, words: sorter.topic(x.name), partner: kindOf(x) === "distributor", places: [...new Set(x.areas)].filter((a) => !NATIONWIDE.test(normKw(a))).map((a) => ({ name: a, key: sorter.read(`${normKw(x.name)} ${normKw(a)}`).area ?? a })) }));
+  const svcs = svcRows(s.services).map((x) => ({ ...x, words: sorter.topic(x.name), partner: kindOf(x) === "distributor", places: [...new Set(ownAreas(x.areas))].filter((a) => !NATIONWIDE.test(normKw(a))).map((a) => ({ name: a, key: sorter.read(`${normKw(x.name)} ${normKw(a)}`).area ?? a })) }));
   for (const g of groups) {
     const kept = g.ids.filter((id) => s.kws[id].v === "keep"), mine = new Set<string>();
     for (const id of kept.length ? kept : g.open || g.verdict === "hold" ? [g.main] : []) {
