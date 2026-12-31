@@ -7,6 +7,7 @@
 import { keywordIntent } from "./keyword-research-math";
 import { sumVolumes } from "./seo-number-rules";
 import { sameSearch } from "./cannibalization";
+import { AREA_SHORT, PART_OF, TOWNS_IN, TOWN_NAMES, TOWN_WORDS } from "./india-towns";
 
 // ─── Vocabulary ─────────────────────────────────────────
 export type SeedGroup = "service" | "segment" | "problem" | "compare" | "other";
@@ -228,26 +229,44 @@ export function placeServed(place: string, areas: string[]): boolean {
 export const otherNames = (areas: string[]) => SAME_CITY.filter((g) => areas.some((a) => g.some((n) => hasWord(a, n)))).flat();
 /** Areas that say “everywhere”: beside a client's own places they are a catch-all, not one more place. */
 const EVERYWHERE = /(?:^| )(?:india|bharat|nationwide|worldwide|country|world)(?: |$)|^(?:national|global|international|everywhere|anywhere)$/;
-/** Every city, state and region above, longest first, so “new delhi” is read whole. */
-const NAMED = new RegExp(`(?<=^| )(?:${[...new Set([...PLACES, ...STATES, ...Object.keys(CITIES_IN), ...SAME_CITY.flat()])].filter((p) => p !== "india").sort((a, b) => b.length - a.length).join("|")})(?= |$)`, "g");
+/** Every place the Hub can tell apart, the smaller towns too: all its names, and the states, regions and big cities it lies in. Only ownPlaces reads this; excluding and grouping keep to the short lists above. */
+const NAMES = new Map([...SAME_CITY, ...TOWN_NAMES].flatMap((g) => g.map((n) => [n, g] as const))), namesOf = (p: string) => NAMES.get(p) ?? [p];
+const HOLDS = new Map<string, Set<string>>(), LIES_IN = new Map<string, Set<string>>();
+const link = (m: Map<string, Set<string>>, k: string, v: string) => m.set(k, (m.get(k) ?? new Set()).add(v));
+for (const [at, list] of [...Object.entries(CITIES_IN), ...Object.entries(TOWNS_IN)]) for (const p of list) { link(HOLDS, at, namesOf(p)[0]); link(LIES_IN, namesOf(p)[0], at); }
+/** “Hamirpur” is in two states, so serving it says nothing about either. */
+const inOneState = (p: string) => [...(LIES_IN.get(p) ?? [])].filter((r) => STATES.includes(r)).length < 2;
+const within = (p: string) => [...(LIES_IN.get(namesOf(p)[0]) ?? [])].flatMap((r) => [r, ...(STATES.includes(r) ? LIES_IN.get(r) ?? [] : [])]).flatMap(namesOf);
+/** Longest first, so “new delhi” is read whole. */
+const oneOf = (names: string[]) => `(?:${[...new Set(names)].sort((a, b) => b.length - a.length).join("|")})`;
+/** Rohtak Road is in Delhi and Rajouri Garden too: a smaller town's name in front of one of these is an address, often in another city. */
+const HERE = "(?= |$)(?! (?:(?:main )?(?:road|rd)|highway|bypass|phatak|phata|naka|chungi|gate|house|vihar|nagar|garden|hill|market|bazaa?r|colony|chowk|circle|street|marg|enclave|dham)(?: |$))";
+/** Names that also mean something else. They count only where they read as a place (lib/india-towns.ts). */
+const SOFT = new Set([...TOWN_WORDS.sold, ...TOWN_WORDS.everyday]);
+/** The places a search names: “bihar sharif” before “bihar”. */
+const NAMED = new RegExp(`(?<=^| )${oneOf(TOWN_WORDS.clear)}${HERE}|(?<=^| )${oneOf([...PLACES, ...STATES, ...Object.keys(CITIES_IN), ...SAME_CITY.flat()].filter((p) => p !== "india"))}(?= |$)|(?<=(?:^| )(?:in|at|near|from) )${oneOf([...SOFT])}${HERE}|(?<= )${oneOf(TOWN_WORDS.sold)}$|(?<=^| )${oneOf(TOWN_WORDS.sold)}(?= (?:me|mein|city|district|airport)(?: |$))`, "g");
 /**
  * Tells the client's own places from other ones. Only for the order of a pull and for sorting what a person reads: it
  * never excludes. Beside cities, “Pan India” means the cities come first; a client that lists only “India” has no other
- * place in India. A place that is part of what the client sells (its name, services, searches or offer) isn't another one.
+ * place in India. A place that is part of what the client sells (its name, services, searches or offer) isn't another
+ * one: “Assam tea”, and with “Kerala tours” the towns there that are booked by name.
  */
 export function ownPlaces(areas: string[], sells: string[] = []) {
-  const flat = (s: string) => normKw(s).replace(/-/g, " "), given = areas.map(flat).filter(Boolean), mine = given.filter((a) => !EVERYWHERE.test(a)), base = mine.length ? mine : given, texts = sells.map(flat), seen = new Map<string, "own" | "other" | "sold">();
-  const all = !mine.length && !given.some((a) => hasWord(a, "india"));
+  const flat = (s: string) => normKw(s).replace(/-/g, " "), inside = (text: string, name: string) => ` ${text} `.includes(` ${name} `) || ` ${text} `.includes(` ${name}s `);
+  const given = areas.map((a) => flat(a.replace(/\b(\w)\. ?(?=\w\b)/g, "$1"))).filter(Boolean), mine = given.filter((a) => !EVERYWHERE.test(a)), texts = sells.map(flat), seen = new Map<string, "own" | "other" | "sold" | "part">();
+  const all = !mine.length && !given.some((a) => inside(a, "india")), sold = (n: string) => texts.some((t) => inside(t, n));
+  const base = [...new Set([...(mine.length ? mine : given), ...Object.keys(AREA_SHORT).filter((s) => given.some((a) => inside(a, s))).map((s) => AREA_SHORT[s])])];
+  const served = (p: string) => { const names = namesOf(p), around = within(p); return base.some((a) => names.some((n) => inside(a, n) || inside(n, a)) || around.some((r) => inside(a, r)) || (!ABROAD.has(p) && inside(a, "india"))); };
   const read = (p: string) => {
     let r = seen.get(p);
-    if (!r) seen.set(p, (r = texts.some((t) => hasWord(t, p)) ? "sold" : placeServed(p, base) || Object.keys(CITIES_IN).some((s) => hasWord(p, s) && CITIES_IN[s].some((c) => placeServed(c, base))) ? "own" : "other"));
+    if (!r) seen.set(p, (r = namesOf(p).some(sold) || (SOFT.has(p) && within(p).some(sold)) ? "sold" : served(p) || [...HOLDS].some(([at, towns]) => namesOf(at).some((n) => inside(p, n)) && [...towns].some((t) => inOneState(t) && served(t))) ? "own" : PART_OF[p] && served(PART_OF[p]) ? "part" : "other"));
     return r;
   };
   return {
     /** A city, state or country that isn't one of the client's own. */
     other: (place: string) => { const p = flat(place); return !all && !!p && !EVERYWHERE.test(p) && read(p) === "other"; },
-    /** The place a search is about, or null when it names none. One that names an own place too is about that one. */
-    named: (keyword: string) => { const at = all ? [] : flat(keyword).match(NAMED) ?? [], own = at.find((p) => read(p) === "own"), place = own ?? at.find((p) => read(p) === "other"); return place ? { place, other: !own } : null; },
+    /** The place a search is about, or null when it names none. One that names an own place too is about that one, also when only the client's areas know it. */
+    named: (keyword: string) => { const k = flat(keyword), at = all ? [] : k.match(NAMED) ?? [], own = at.find((p) => read(p) === "own") ?? (at.length ? mine.find((a) => inside(k, a)) : undefined), place = own ?? at.find((p) => read(p) === "other"); return place ? { place, other: !own } : null; },
   };
 }
 
