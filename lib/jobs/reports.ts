@@ -31,7 +31,7 @@ import { aiFeatureOn } from "../ai-features";
 import { learnedContext } from "../ai-learning";
 import { toneSignals, toneBrief, clientFallback, teamFallback, type ToneSignals } from "../report-tone-rules";
 import { withoutAiNotes } from "../report-plain-rules";
-import { adSpendKnown, blank, goalsKnown, termsKnown } from "../report-data-rules";
+import { adSpendKnown, blank, goalsKnown, known, termsKnown } from "../report-data-rules";
 import { positionText } from "../seo-number-rules";
 
 export type ChannelBlock = { cur: Totals; prev: Totals };
@@ -134,6 +134,8 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
   }
   if (c.ga4PropertyId && show("analytics")) {
     data.analytics = { cur: await totalsFor(c.id, "ga4", current), prev: await totalsFor(c.id, "ga4", previous) };
+  } else if (data.pageLeads?.source === "ga4") {
+    data.pageLeads.known = known({ cur: await totalsFor(c.id, "ga4", current), prev: await totalsFor(c.id, "ga4", previous) });
   }
   if (c.metaAdAccountId && show("paid_ads")) {
     let campaigns: CampaignLine[] = [];
@@ -232,12 +234,19 @@ export function kpiLines(d: ReportData): string[] {
   if (d.local) lines.push(localLine(d.local));
   const goals = goalsKnown(d);
   if (d.pageLeads && goals.now) lines.push(pageLeadsLine(d.pageLeads, goals.before));
+  else if (d.pageLeads && !d.analytics) lines.push(noData("Goal completions by landing page"));
   if (d.analytics) {
     const { cur } = d.analytics;
     channel("Website", d.analytics, (vs) => `${num(cur.sessions)} sessions${vs("sessions")}, ${num(cur.users)} users, ${num(cur.conversions, 1)} key events${vs("conversions")}.`);
   }
   for (const [label, block] of [["Meta Ads", d.meta], ["Google Ads", d.googleAds]] as const) {
     if (!block) continue;
+    // A shop's ads are judged by purchases, also without earlier data: "0 leads" would read as ads that brought nothing.
+    if (isEcommerce(d.client) && blank(block.prev)) {
+      const { spend, purchases, purchaseRevenue } = block.cur, { cpa, roas } = purchaseStats(block.cur);
+      channel(label, block, () => `current period spend ${m(spend)}, ${num(purchases, 1)} attributed purchases, purchase value ${m(purchaseRevenue)}, purchase CPA ${cpa === null ? "unavailable" : m(cpa)}, purchase ROAS ${roas === null ? "unavailable" : `${roas.toFixed(2)}x`}. Attribution may overlap other platforms; do not add platform purchases together.`);
+      continue;
+    }
     if (blank(block.cur) || blank(block.prev)) {
       channel(label, block, () => `current period spend ${m(block.cur.spend)}, ${num(block.cur.leads, 1)} leads/conversions, CTR ${rate(leadStats(block.cur).ctr, pct)}.`);
       continue;

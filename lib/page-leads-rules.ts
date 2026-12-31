@@ -4,6 +4,7 @@
  * Pure (no server imports) so scripts/test-page-leads.mjs can import it.
  */
 import { num } from "./format";
+import type { Known } from "./report-data-rules";
 import { isArticle, isUtilityPage } from "./seo-safe-rules";
 
 /** One count of enquiries for a landing page. `search` = the person came from unpaid Google (or Bing) results. */
@@ -21,6 +22,8 @@ export type PageLeads = {
   noPage: number;
   /** Pages people reach from Google that brought no enquiry in this period or the one before. */
   quiet: { page: string; clicks: number }[];
+  /** For a report without a website section, which would tell: the periods Google Analytics has data for. */
+  known?: Known;
 };
 
 export const MAX_ROWS = 10, MAX_WORKED = 4, MAX_QUIET = 5;

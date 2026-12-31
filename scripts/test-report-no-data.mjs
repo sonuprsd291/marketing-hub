@@ -6,6 +6,7 @@ import { clientFallback, teamFallback, toneBrief, toneSignals } from "../lib/rep
 import { clientLines, withoutAiNotes } from "../lib/report-plain-rules.ts";
 import { renderReportHtml } from "../lib/report-html.ts";
 import { emptyTotals } from "../lib/metrics.ts";
+import { reportBlock } from "../lib/report-data-rules.ts";
 
 const t = (o = {}) => ({ ...emptyTotals(), ...o }), none = t();
 const base = (o = {}) => ({ type: "monthly", client: { name: "Acme", currency: "INR", website: null, businessType: "lead_gen" }, period: { start: "2026-11-01", end: "2026-11-30" }, previous: { start: "2026-10-01", end: "2026-10-31" }, seoPeriod: { start: "2026-11-01", end: "2026-11-30" }, social: { published: 0 }, alerts: [], ...o });
@@ -132,6 +133,35 @@ test("a handful of impressions is too little data for a position, which is not t
   assert.deepEqual(table(render(d), "Organic Search"), [["Clicks from Google", "1", "600", "−99.8%"], ["Times shown on Google", "4", "15,000", "−100.0%"], ["Click-through rate", "Too little data", "4.00%", "—"], ["Average Google position", "Too little data", "6.0", "—"]]);
   assert.equal(clientLines(d)[0], "**Google search:** 1 click (−99.8%), shown 4 times (−100.0%), too little data for an average position.");
 });
+test("Bing that went quiet stays in the report, so that all three can say there is no data", () => {
+  assert.deepEqual([reportBlock(none, search), reportBlock(search, none)], [{ cur: none, prev: search }, { cur: search, prev: none }]);
+  assert.deepEqual([reportBlock(none, none), reportBlock(null, search), reportBlock(search, null)], [undefined, undefined, undefined], "never had data, or could not be read: left out");
+  const d = base({ seoWork: { verified: 0, inProgress: 0, items: [], results: { pages: 0 }, health: { scanned: false }, bing: reportBlock(none, search) } });
+  assert.equal(kpiLines(d).at(-1), NO_DATA("Bing")); assert.equal(clientLines(d).at(-1), "**No data available for this month:** Bing search.");
+  assert.deepEqual(table(render(d), "Bing search"), [["Clicks from Bing", "—", "600", "—"], ["Times shown on Bing", "—", "15,000", "—"]]); assert.match(text(render(d)), /— 15,000 — No data available for this month\./);
+});
+test("a shop's first ads are told to the AI by their purchases, not as 0 leads", () => {
+  const sold = t({ spend: 5000, clicks: 300, impressions: 20000, purchases: 10, purchaseRevenue: 12000 }), said = (cur, prev, client = shop) => kpiLines(base({ client, googleAds: { cur, prev, campaigns: [] } })), overlap = "Attribution may overlap other platforms; do not add platform purchases together.";
+  assert.deepEqual(said(sold, none), [`Google Ads: current period spend ₹5,000, 10 attributed purchases, purchase value ₹12,000, purchase CPA ₹500, purchase ROAS 2.40x. ${overlap} ${NO_PREVIOUS}`]);
+  assert.deepEqual(said(t({ ...sold, purchases: 0, purchaseRevenue: 0 }), none), [`Google Ads: current period spend ₹5,000, 0 attributed purchases, purchase value ₹0.00, purchase CPA unavailable, purchase ROAS 0.00x. ${overlap} ${NO_PREVIOUS}`], "ads that sold nothing: a real 0");
+  assert.match(said(t({ purchases: 1, purchaseRevenue: 900 }), none)[0], /purchase CPA ₹0\.00, purchase ROAS unavailable\./, "a sale after the ads had stopped");
+  assert.deepEqual([said(none, none), said(none, sold)], [[NO_DATA("Google Ads")], [NO_DATA("Google Ads")]]);
+  assert.deepEqual(said(sold, sold), [`Google Ads: spend ₹5,000, 10 attributed purchases (previous 10), purchase value ₹12,000, purchase CPA ₹500, purchase ROAS 2.40x (previous 2.40x). ${overlap}`], "with earlier data: as it was");
+  assert.match(said(ads, none, base().client)[0], /^Google Ads: current period spend ₹5,000, 20 leads\/conversions/);
+});
+test("goals by page in a report without a website section: Analytics that sent nothing is no data there too", () => {
+  const goals = (total, prevTotal, known) => base({ pageLeads: { source: "ga4", rows: [{ page: "/first", clicks: null, leads: total, prevLeads: prevTotal, search: 0, won: 0, worked: false }], more: 0, total, prevTotal, search: 0, noPage: 0, quiet: [], known } });
+  const said = (d) => [kpiLines(d), clientLines(d), text(render(d)).match(/\d+ goal completions this period.*?search\.|No data available this period: .*?\./)?.[0]];
+  assert.deepEqual(said(goals(0, 8, { now: false, before: true })), [[NO_DATA("Goal completions by landing page")], ["**No data available for this month:** Goal completions by page."], "No data available this period: Goal completions by page."]);
+  assert.deepEqual(said(goals(9, 0, { now: true, before: false })), [["Goal completions by landing page: /first 9. Total 9, 0 of them from search."], ["**Goal completions by page:** 9 this month. Top pages: /first (9)."], "9 goal completions this period, 0 of them from search."]);
+  const REAL = [["Goal completions by landing page: none could be tied to a page this period. Total 0 (previous 8), 0 of them from search."], ["**Goal completions by page:** none this month (8 the month before)."], "0 goal completions this period (8 before), 0 of them from search."];
+  assert.deepEqual(said(goals(0, 8, { now: true, before: true })), REAL, "Analytics had visits: a real 0"); assert.deepEqual(said(goals(0, 8)), REAL, "a report saved before this was noted stays as it is");
+  assert.equal(said(goals(5, 8, { now: false, before: false }))[2], "5 goal completions this period (8 before), 0 of them from search.", "goals that were counted are known, even when the totals are missing");
+  // The website section says it itself, and what it says counts.
+  const both = { ...goals(0, 8, { now: true, before: true }), analytics: GONE.analytics };
+  assert.deepEqual(clientLines(both), ["**No data available for this month:** Website."]); assert.doesNotMatch(kpiLines(both).join() + text(render(both)), /Goal completions by/);
+});
 test("no new line for the AI can reach a client: what a saved report holds of them is cleaned", () => {
-  for (const d of [GONE, FIRST, NEVER]) assert.doesNotMatch(withoutAiNotes(kpiLines(d).map((l) => `- ${l}`).join("\n")), /NO DATA|[Dd]o not|make no/);
+  const quiet = base({ pageLeads: { ...GONE.pageLeads, known: { now: false, before: true } } }), sold = { cur: t({ ...ads, purchases: 9, purchaseRevenue: 900 }), prev: none, campaigns: [] };
+  for (const d of [GONE, FIRST, NEVER, quiet, base({ client: shop, meta: sold })]) assert.doesNotMatch(withoutAiNotes(kpiLines(d).map((l) => `- ${l}`).join("\n")), /NO DATA|[Dd]o not|make no/);
 });

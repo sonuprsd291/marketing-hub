@@ -13,6 +13,8 @@ export type Known = { now: boolean; before: boolean };
 /** Nothing at all was recorded: "no data", never a result of 0. */
 export const blank = (t: object) => Object.values(t).every((v) => !v);
 export const known = (b: { cur: object; prev: object }): Known => ({ now: !blank(b.cur), before: !blank(b.prev) });
+/** A channel's figures for the report, left out only when neither period has any: a channel that went quiet stays in, so the report can say so. */
+export const reportBlock = <T extends object>(cur: T | null, prev: T | null) => (cur && prev && !(blank(cur) && blank(prev)) ? { cur, prev } : undefined);
 
 /** Search terms by position are read from Google on their own, so figures of their own count even when the totals are missing. */
 export function termsKnown(seo: NonNullable<ReportData["seo"]>): Known {
@@ -22,8 +24,9 @@ export function termsKnown(seo: NonNullable<ReportData["seo"]>): Known {
 
 /** Goals by page are counted by Google Analytics: none at all is only a real 0 when Analytics has data for that period. Enquiries in the CRM always are. */
 export function goalsKnown({ pageLeads: p, analytics: a }: Pick<ReportData, "pageLeads" | "analytics">): Known {
-  if (p?.source !== "ga4" || !a) return { now: true, before: true };
-  return { now: p.total > 0 || !blank(a.cur), before: p.prevTotal > 0 || !blank(a.prev) };
+  const site = a ? known(a) : p?.known;
+  if (p?.source !== "ga4" || !site) return { now: true, before: true };
+  return { now: p.total > 0 || site.now, before: p.prevTotal > 0 || site.before };
 }
 
 /** A shop's sales come from Google Analytics and its ad spend from the ad accounts, so one can be missing without the other. Ads that ran without spending are a real 0. */

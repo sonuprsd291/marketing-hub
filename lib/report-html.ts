@@ -266,6 +266,7 @@ function businessBlocks(d: ReportData) {
   // Goals per page come from Google Analytics as well, so they have no figures when it had none.
   const goals = goalsKnown(d);
   if (d.pageLeads && goals.now) sections.push(pageLeadsHtml(d.pageLeads, goals.before ? "" : noBefore(period)));
+  else if (d.pageLeads && !d.analytics) noData.push("Goal completions by page");
   if (d.seoWork) sections.push(seoWorkHtml(d.seoWork, period, !d.work));
   if (d.analytics && nothing(d.analytics)) noData.push("Website (Google Analytics)");
   else if (d.analytics) {
