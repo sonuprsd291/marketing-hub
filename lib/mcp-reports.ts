@@ -8,6 +8,7 @@ import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, by, type Who } from "./mcp-write";
 import { reportPlaces } from "./report-queue";
 import { placeLabel, type ReportPlace } from "./report-queue-rules";
+import { withoutAiNotes } from "./report-plain-rules";
 
 /*
  * Client reports and alerts through the Claude connector. Nothing here emails a client: reports are saved as drafts and
@@ -30,7 +31,7 @@ async function loadReport(id: string) {
 export async function listReports(a: { client?: string; id?: string; status?: ReportPlace | "all"; limit?: number }) {
   if (a.id) {
     const { r, group } = await loadReport(a.id), place = (await reportPlaces(group.businesses.map((b) => b.id))).find((x) => x.id === r.id)?.place ?? (r.status === "sent" ? "sent" : "queue");
-    return { ...line(r, place, group.name), sentAt: r.sentAt, sentBy: r.sentBy, summary: r.summary ?? "" };
+    return { ...line(r, place, group.name), sentAt: r.sentAt, sentBy: r.sentBy, summary: withoutAiNotes(r.summary ?? "") };
   }
   const group = a.client ? await clientGroupOf(await resolveClient(a.client)) : null;
   const rows = (await reportPlaces(group ? group.businesses.map((b) => b.id) : null)).filter((r) => !a.status || a.status === "all" || r.place === a.status);
@@ -61,7 +62,7 @@ export async function updateReportSummary(w: Who, a: { id: string; summary: stri
   // Checked again as it is saved: someone may press send in between.
   const [done] = await db.update(reports).set({ summary }).where(and(eq(reports.id, r.id), ne(reports.status, "sent"))).returning({ id: reports.id });
   if (!done) throw new ToolError("This report was already sent, so its summary can't change.");
-  return { saved: true, id: r.id, client: group.name, previousSummary: r.summary ?? "", link: link(`/reports/${r.id}`), note: "Saved on the draft. Nothing was sent." };
+  return { saved: true, id: r.id, client: group.name, previousSummary: withoutAiNotes(r.summary ?? ""), link: link(`/reports/${r.id}`), note: "Saved on the draft. Nothing was sent." };
 }
 
 /** Closes an alert the way the Hub's buttons do (who and why are kept), or only saves the reason for it. */

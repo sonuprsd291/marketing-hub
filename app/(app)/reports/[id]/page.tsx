@@ -8,6 +8,7 @@ import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { requireUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { summaryHtml } from "@/lib/report-html";
+import { withoutAiNotes } from "@/lib/report-plain-rules";
 import { clientGroupOf } from "@/lib/client-group-query";
 import { PageHeader, Card, Badge, Flash } from "@/components/ui";
 import { reportPlaces, waitingReports } from "@/lib/report-queue";
@@ -81,7 +82,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
       : view === "edit" ? <Card title="Summary the client reads first">
         <form action={saveReportSummary} className="space-y-3">
           <input type="hidden" name="id" value={r.id} /><input type="hidden" name="returnTo" value={base} />
-          <textarea name="summary" aria-label="Summary" rows={18} defaultValue={r.summary ?? ""} className="input text-sm leading-relaxed" />
+          <textarea name="summary" aria-label="Summary" rows={18} defaultValue={withoutAiNotes(r.summary ?? "")} className="input text-sm leading-relaxed" />
           {FORMAT_NOTE}
           <SubmitButton className="btn-primary" pendingText="Saving…">Save and see the report</SubmitButton>
         </form>

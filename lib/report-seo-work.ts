@@ -16,7 +16,7 @@ export type SeoWorkItem = { page: string; what: string; before: string; after: s
 export type SeoWork = {
   verified: number; inProgress: number; items: SeoWorkItem[];
   results: { pages: number; compared: number; clicks: number; improved: number; worse: number; unclear: number };
-  health: { now: number; before: number; fixed: number; open: number; /** False when no website scan has ever run: then there is no score to show. */ scanned?: boolean };
+  health: { now: number; before: number; fixed: number; open: number; /** False when no website scan has ever run: then there is no score to show. */ scanned?: boolean; /** False when no website scan had found anything before this period: then `before` was never measured. */ scannedBefore?: boolean };
   bing?: { cur: Totals; prev: Totals };
   /** SEO steps (agency SOP): pages finished this period, next period's pages and the monthly AI test. */
   sop?: { done: { page: string; keyword: string; action: string }[]; next: { page: string; keyword: string; action: string }[]; ai: { checks: number; present: number; share: number; topSources: { site: string; n: number }[] } | null };
@@ -40,13 +40,14 @@ export function describeChange(field: string, before: string, after: string, tar
 
 export async function seoWorkFor(c: Client, period: Range, seoCur: Range, seoPrev: Range): Promise<SeoWork> {
   const start = startOf(period), end = endOf(period);
-  const [done, moving, measured, openIssues, atStart, fixed, bingCur, bingPrev] = await Promise.all([
+  const [done, moving, measured, openIssues, atStart, fixed, seenBefore, bingCur, bingPrev] = await Promise.all([
     db.select().from(seoChanges).where(and(eq(seoChanges.clientId, c.id), eq(seoChanges.status, "verified"), gte(seoChanges.verifiedAt, start), lt(seoChanges.verifiedAt, end))).orderBy(seoChanges.verifiedAt),
     db.select({ id: seoChanges.id }).from(seoChanges).where(and(eq(seoChanges.clientId, c.id), inArray(seoChanges.status, ["approved", "queued", "live", "manual"]))),
     db.select().from(seoChanges).where(and(eq(seoChanges.clientId, c.id), eq(seoChanges.status, "verified"), isNotNull(seoChanges.verifiedAt), gte(seoChanges.verifiedAt, new Date(start.getTime() - 180 * 86400000)))),
     db.select({ kind: seoIssues.kind, source: seoIssues.source, severity: seoIssues.severity }).from(seoIssues).where(and(eq(seoIssues.clientId, c.id), inArray(seoIssues.status, ["open", "awaiting_approval"]))),
     db.select({ kind: seoIssues.kind, source: seoIssues.source, severity: seoIssues.severity }).from(seoIssues).where(and(eq(seoIssues.clientId, c.id), ne(seoIssues.status, "ignored"), lt(seoIssues.firstSeen, start), or(isNull(seoIssues.resolvedAt), gte(seoIssues.resolvedAt, start)))),
     db.select({ id: seoIssues.id }).from(seoIssues).where(and(eq(seoIssues.clientId, c.id), eq(seoIssues.status, "fixed"), gte(seoIssues.resolvedAt, start), lt(seoIssues.resolvedAt, end))),
+    db.select({ id: seoIssues.id }).from(seoIssues).where(and(eq(seoIssues.clientId, c.id), eq(seoIssues.source, "site"), lt(seoIssues.firstSeen, start))).limit(1),
     totalsFor(c.id, "bing", seoCur).catch(() => null),
     totalsFor(c.id, "bing", seoPrev).catch(() => null),
   ]);
@@ -56,7 +57,7 @@ export async function seoWorkFor(c: Client, period: Range, seoCur: Range, seoPre
   return {
     verified: done.length, inProgress: moving.length, items,
     results: changeResults(measured),
-    health: { now: healthScore(openIssues).score, before: healthScore(atStart).score, fixed: fixed.length, open: openIssues.length, scanned: Boolean((await scanLog(c.id)).site) },
+    health: { now: healthScore(openIssues).score, before: healthScore(atStart).score, fixed: fixed.length, open: openIssues.length, scanned: Boolean((await scanLog(c.id)).site), scannedBefore: seenBefore.length > 0 },
     ...(bing ? { bing } : {}),
     ...(sop ? { sop } : {}),
   };

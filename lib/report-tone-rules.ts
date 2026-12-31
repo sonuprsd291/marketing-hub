@@ -1,5 +1,7 @@
 // Report tone: which movements the client summary leads with, which it reframes, which it leaves to the numbers table.
 // Pure logic (no server imports) so scripts/test-report-tone.mjs can import it.
+import type { ReportData } from "./jobs/reports";
+import { clientNumbers } from "./report-plain-rules";
 
 type T = { clicks: number; impressions: number; sessions: number; conversions: number; spend: number; leads: number; revenue: number; purchases: number; purchaseRevenue: number };
 type Block = { cur: T; prev: T };
@@ -70,12 +72,19 @@ export function toneBrief(t: ToneSignals): string {
   ].join("\n");
 }
 
-/** Client summary when AI is off: wins first, then the numbers, then each big drop with our next step. */
-export function clientFallback(t: ToneSignals, lines: string[], period: "week" | "month"): string {
-  const out: string[] = [];
-  if (t.wins.length) out.push(`### Wins\n${t.wins.slice(0, 4).map((s) => `- ${fmt(s)}`).join("\n")}`);
-  out.push(`### Performance summary\n${lines.map((l) => `- ${l.trim()}`).join("\n")}`);
-  if (t.major.length) out.push(`### What we're improving\n${t.major.map((s) => `- ${s.label}: we're working on this next ${period} and will report the result.`).join("\n")}`);
+/** The words the client's numbers and tables use for the same things. */
+const PLAIN = [["Organic search clicks", "Clicks from Google"], ["Organic search impressions", "Times shown on Google"], ["Website sessions", "Website visits"], ["Website key events", "Website goal completions"], ["Ads leads", "Ads enquiries"], ["cost per lead", "cost per enquiry"], ["while leads fell", "while enquiries fell"]];
+const plainLabel = (text: string) => PLAIN.reduce((s, [label, plain]) => s.replace(label, plain), text);
+
+/**
+ * Client summary when AI is off or fails: wins first, then the numbers, then each big drop with our next step. It takes the
+ * report itself, never lines written for the AI, so an instruction or an internal alert can't end up in front of a client.
+ */
+export function clientFallback(t: ToneSignals, d: ReportData): string {
+  const out: string[] = [], period = d.type === "weekly" ? "week" : "month";
+  if (t.wins.length) out.push(`### Wins\n${t.wins.slice(0, 4).map((s) => `- ${plainLabel(fmt(s))}`).join("\n")}`);
+  out.push(`### Performance summary\n${clientNumbers(d)}`);
+  if (t.major.length) out.push(`### What we're improving\n${t.major.map((s) => `- ${plainLabel(s.label)}: we're working on this next ${period} and will report the result.`).join("\n")}`);
   out.push(`### Next ${period}\n- We'll keep building on what worked above and report back next ${period}.`);
   return out.join("\n\n");
 }
