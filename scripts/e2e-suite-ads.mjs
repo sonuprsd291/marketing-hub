@@ -1,0 +1,87 @@
+/**
+ * End-to-end check of the ads key for a Business Suite against a real Postgres. No ad account is touched: the only
+ * change approved here is one the Hub refuses before it calls Meta. Needs DATABASE_URL and AUTH_SECRET.
+ *   npm run test:suite-ads
+ */
+import test, { after, before } from "node:test";
+import assert from "node:assert/strict";
+import { eq, inArray } from "drizzle-orm";
+import { db } from "../lib/db/index.ts";
+import { adChanges, campaignStats, clientIntegrations, clients, crmLeads, metricsDaily, settings } from "../lib/db/schema.ts";
+import { daysAgo } from "../lib/dates.ts";
+import { createSuiteAdsKey, removeSuiteAdsKey } from "../lib/suite-ads.ts";
+import { GET } from "../app/api/suite/ads/route.ts";
+import { POST } from "../app/api/suite/ads/changes/[id]/route.ts";
+
+if (!process.env.DATABASE_URL) { console.log("DATABASE_URL not set; skipping suite ads end-to-end test."); process.exit(0); }
+
+const NAMES = ["E2E suite ads A", "E2E suite ads B"];
+let a, b;
+const range = `start=${daysAgo(30)}&end=${daysAgo(1)}`;
+const read = async (key, q = range) => { const r = await GET(new Request(`http://hub.test/api/suite/ads?${q}`, { headers: { Authorization: `Bearer ${key}` } })); return { status: r.status, body: await r.json() }; };
+const decide = async (key, id, body) => { const r = await POST(new Request(`http://hub.test/api/suite/ads/changes/${id}`, { method: "POST", headers: { Authorization: `Bearer ${key}` }, body: JSON.stringify(body) }), { params: Promise.resolve({ id }) }); return { status: r.status, body: await r.json() }; };
+const draft = async (c, title) => (await db.insert(adChanges).values({ clientId: c.id, platform: "meta", action: "turn_on", title, target: { adId: "not-a-number" } }).returning())[0];
+const status = async (id) => (await db.query.adChanges.findFirst({ where: eq(adChanges.id, id) })).status;
+const clean = async () => { const old = await db.select({ id: clients.id }).from(clients).where(inArray(clients.name, NAMES)); for (const c of old) { await db.delete(settings).where(eq(settings.key, `suite_ads_key:${c.id}`)); await db.delete(clients).where(eq(clients.id, c.id)); } };
+
+before(async () => {
+  await clean();
+  [a, b] = await db.insert(clients).values(NAMES.map((name) => ({ name, website: "https://e2e.invalid", services: ["meta_ads"], active: true }))).returning();
+  await db.insert(metricsDaily).values([{ clientId: a.id, source: "meta", date: daysAgo(3), spend: 1000, leads: 12 }, { clientId: a.id, source: "meta", date: daysAgo(40), spend: 800 }, { clientId: b.id, source: "meta", date: daysAgo(3), spend: 77777 }]);
+  await db.insert(campaignStats).values({ clientId: a.id, platform: "meta", campaignId: "111", name: "Water", spend: 400, leads: 5 });
+  await db.insert(clientIntegrations).values({ clientId: a.id, provider: "dbs_suite", config: { url: "https://crm.invalid" } });
+  const at = (n) => new Date(`${daysAgo(n)}T12:00:00+05:30`);
+  await db.insert(crmLeads).values([
+    { clientId: a.id, origin: "dbs_suite", externalId: "1", createdAt: at(3), channel: "meta_ads", campaignId: "111" },
+    { clientId: a.id, origin: "dbs_suite", externalId: "2", createdAt: at(20), channel: "whatsapp_ads", campaign: "Water", stageType: "won", value: 5000 },
+    { clientId: a.id, origin: "dbs_suite", externalId: "3", createdAt: at(3), channel: "seo" },
+  ]);
+});
+after(clean);
+
+test("reads only the key's own client, with CRM results beside spend", async () => {
+  const key = await createSuiteAdsKey(a.id, false), hidden = await draft(b, "Other client's change");
+  const { status: s, body } = await read(key);
+  assert.equal(s, 200);
+  assert.equal(body.client, NAMES[0]);
+  assert.deepEqual(body.platforms.map((p) => [p.platform, p.spend, p.prevSpend, p.leads, p.crm]), [["meta", 1000, 800, 12, { leads: 2, won: 1, wonValue: 5000 }]]);
+  assert.deepEqual(body.platforms[0].campaignRange, { start: daysAgo(7), end: daysAgo(1) });
+  assert.deepEqual(body.campaigns.map((c) => c.crm.leads), [1], "a lead from before the campaign window is not counted against it");
+  assert.ok(!JSON.stringify(body).includes(hidden.id) && !JSON.stringify(body).includes("77777"));
+  assert.equal((await read(key, "start=x&end=y")).status, 400);
+});
+
+test("a client without a CRM link says so instead of showing zero leads", async () => {
+  assert.equal((await read(await createSuiteAdsKey(b.id, false))).body.platforms[0].crm, null);
+});
+
+test("wrong, replaced and removed keys and inactive clients are refused", async () => {
+  const old = await createSuiteAdsKey(a.id, false), key = await createSuiteAdsKey(a.id, false);
+  assert.equal((await read(old)).status, 401);
+  assert.equal((await read("nope")).status, 401);
+  // B's id with A's secret part
+  assert.equal((await read(key.replace(a.id.replaceAll("-", ""), b.id.replaceAll("-", "")))).status, 401);
+  await db.update(clients).set({ active: false }).where(eq(clients.id, a.id));
+  assert.equal((await read(key)).status, 401);
+  await db.update(clients).set({ active: true }).where(eq(clients.id, a.id));
+  assert.equal((await read(key)).status, 200);
+  await removeSuiteAdsKey(a.id);
+  assert.equal((await read(key)).status, 401);
+});
+
+test("deciding needs an approving key, the client's own change, and one that still waits", async () => {
+  const mine = await draft(a, "Turn on ad"), theirs = await draft(b, "Not yours"), ok = { decision: "reject", by: "Asha" };
+  assert.equal((await decide(await createSuiteAdsKey(a.id, false), mine.id, ok)).status, 403);
+  assert.equal(await status(mine.id), "draft");
+  const key = await createSuiteAdsKey(a.id, true);
+  assert.equal((await decide(key, theirs.id, ok)).status, 409);
+  assert.equal(await status(theirs.id), "draft");
+  assert.equal((await decide(key, mine.id, { decision: "delete", by: "Asha" })).status, 400);
+  // The Hub's own checks still run: this one has a bad ad id, so it fails before Meta is called
+  const failed = await decide(key, mine.id, { decision: "approve", by: "Asha" });
+  assert.equal(failed.body.status, "failed");
+  assert.match(failed.body.error, /Unexpected id/);
+  assert.equal((await db.query.adChanges.findFirst({ where: eq(adChanges.id, mine.id) })).approvedBy, "Business Suite · Asha");
+  assert.deepEqual((await decide(key, mine.id, ok)).body, { status: "rejected", error: null });
+  assert.equal((await decide(key, mine.id, ok)).status, 409);
+});
