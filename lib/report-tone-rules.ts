@@ -19,7 +19,8 @@ export const MAJOR_DROP = 15;
 const MIN_BASE: Record<string, number> = { clicks: 20, sessions: 50, conversions: 3, leads: 3, purchases: 3, revenue: 1, purchaseRevenue: 1, cpl: 1, calls: 10, directions: 10 };
 
 const pctChange = (cur: number, prev: number) => prev > 0 ? ((cur - prev) / prev) * 100 : null;
-const empty = (t: T | undefined) => !t || Object.values(t).every((v) => typeof v !== "number" || v === 0);
+/** Nothing was imported for the period. That is "no data", never a result of 0. */
+export const empty = (t: T | undefined) => !t || Object.values(t).every((v) => typeof v !== "number" || v === 0);
 
 function blockSignals(d: ToneData, prefix: string): { out: (Signal & { base: string })[]; combos: Signal[] } {
   const out: (Signal & { base: string })[] = [], combos: Signal[] = [];
@@ -70,13 +71,16 @@ export function toneBrief(t: ToneSignals): string {
   ].join("\n");
 }
 
-/** Client summary when AI is off: wins first, then the numbers, then each big drop with our next step. */
-export function clientFallback(t: ToneSignals, lines: string[], period: "week" | "month"): string {
-  const out: string[] = [];
+/**
+ * Client summary when AI is off or fails: wins first, then the numbers, then each big drop with our next step. The lines are
+ * the client's sentences (lib/report-client-rules.ts), never the AI's. Several businesses: each name, then its own lines.
+ */
+export function clientFallback(t: ToneSignals, lines: (string | { name: string; lines: string[] })[], period: "week" | "month"): string {
+  const out: string[] = [], bullet = (l: string) => `- ${l.trim()}`;
   if (t.wins.length) out.push(`### Wins\n${t.wins.slice(0, 4).map((s) => `- ${fmt(s)}`).join("\n")}`);
-  out.push(`### Performance summary\n${lines.map((l) => `- ${l.trim()}`).join("\n")}`);
+  out.push(`### Performance summary\n${lines.map((l) => (typeof l === "string" ? bullet(l) : `**${l.name}**\n${l.lines.map(bullet).join("\n")}\n`)).join("\n").trimEnd()}`);
   if (t.major.length) out.push(`### What we're improving\n${t.major.map((s) => `- ${s.label}: we're working on this next ${period} and will report the result.`).join("\n")}`);
-  out.push(`### Next ${period}\n- We'll keep building on what worked above and report back next ${period}.`);
+  out.push(`### Next ${period}\n- We'll ${t.wins.length ? "keep building on what worked above and " : ""}report back next ${period}.`);
   return out.join("\n\n");
 }
 

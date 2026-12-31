@@ -29,7 +29,8 @@ import { alertForReport } from "../alert-notes";
 import { friendlyEmailError } from "../email-errors";
 import { aiFeatureOn } from "../ai-features";
 import { learnedContext } from "../ai-learning";
-import { toneSignals, toneBrief, clientFallback, teamFallback, type ToneSignals } from "../report-tone-rules";
+import { toneSignals, toneBrief, teamFallback, type ToneSignals } from "../report-tone-rules";
+import { plainSummary } from "../report-client-rules";
 
 export type ChannelBlock = { cur: Totals; prev: Totals };
 export type CampaignLine = { name: string; spend: number; clicks: number; impressions: number; leads: number; revenue: number; purchases?: number; purchaseRevenue?: number };
@@ -83,7 +84,7 @@ export function reportRecipients(businesses: { reportEmails: string | null }[]):
   return [...new Set(businesses.flatMap((b) => parseEmails(b.reportEmails)))];
 }
 
-/** KPI lines for the AI and the no-AI fallback; a multi-business report lists each business under its name. */
+/** KPI lines for the AI; a multi-business report lists each business under its name. */
 export function reportLines(d: ReportData): string[] {
   if (!d.businesses?.length) return kpiLines(d);
   return d.businesses.flatMap((b) => [`${b.name}${b.website ? ` (${b.website})` : ""}:`, ...kpiLines(b.data).map((l) => `  ${l.trim()}`)]);
@@ -183,12 +184,15 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
   return data;
 }
 
-/** Plain-language KPI lines used both as AI input and as a no-AI fallback summary. */
 function emptyTotals(t: Record<string, unknown> | undefined | null): boolean {
   if (!t) return true;
   return Object.values(t).every((v) => typeof v !== "number" || v === 0);
 }
 
+/**
+ * KPI lines for the AI only: they tell it what it may not say, so they must never reach a client.
+ * What the client reads without AI is clientLines() in lib/report-client-rules.ts. A new line here needs one there too.
+ */
 export function kpiLines(d: ReportData): string[] {
   const m = (v: number) => money(v, d.client.currency);
   const lines: string[] = [];
@@ -261,11 +265,8 @@ export function kpiLines(d: ReportData): string[] {
 
 /** Client-facing summary: leads with wins, mentions each big drop once as what we're improving, leaves small dips to the numbers table. */
 async function writeSummary(c: Client, d: ReportData, t: ToneSignals): Promise<string> {
+  if (!(await aiFeatureOn("report_summary"))) return plainSummary(d);
   const lines = reportLines(d), period = d.type === "weekly" ? "week" : "month";
-  if (!(await aiFeatureOn("report_summary"))) {
-    if (d.businesses?.length) return clientFallback(t, d.businesses.map((b) => `**${b.name}**: ${kpiLines(b.data).map((l) => l.trim()).join(" ")}`), period);
-    return clientFallback(t, lines, period);
-  }
   const many = d.businesses?.length ? `The client ${d.client.name} owns ${d.businesses.length} businesses (${d.businesses.map((b) => b.name).join(", ")}); the data is listed per business. Name the business each point is about, and cover every business at least once.\n` : "";
   return aiComplete(
     `You are a senior performance-marketing strategist at an agency writing the ${d.type} report for a client.
@@ -326,7 +327,7 @@ export async function generateReport(clientId: string, type: "weekly" | "monthly
   try {
     summary = await writeSummary(c, data, tone);
   } catch (e) {
-    summary = clientFallback(tone, reportLines(data), type === "weekly" ? "week" : "month");
+    summary = plainSummary(data);
     console.error("AI summary failed", e instanceof Error ? e.message : e);
   }
   try {
