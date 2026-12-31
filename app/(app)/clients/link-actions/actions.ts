@@ -251,3 +251,24 @@ export async function saveReplyDraft(fd: FormData) {
   catch (e) { msg = { error: err(e) }; }
   done(fd, "/local?part=reviews", msg, "gbp-reviews");
 }
+
+// ── Ads key for the client's Business Suite (Ads app) ────────────────────────
+export type SuiteAdsKeyState = { key?: string; error?: string };
+/** Returned to the form instead of redirecting, so the key is shown once and never lands in an address or a log. */
+export async function makeSuiteAdsKey(_: SuiteAdsKeyState, fd: FormData): Promise<SuiteAdsKeyState> {
+  await requirePermission("manage_clients");
+  const approve = fd.get("approve") === "on";
+  if (approve) await requirePermission("publish_content");
+  try {
+    const { createSuiteAdsKey } = await import("@/lib/suite-ads");
+    const key = await createSuiteAdsKey((await client(fd)).id, approve);
+    revalidatePath("/", "layout");
+    return { key };
+  } catch (e) { return { error: `No key made. ${err(e)}` }; }
+}
+export async function stopSuiteAdsKey(fd: FormData) {
+  await requirePermission("manage_clients");
+  const c = await client(fd);
+  await (await import("@/lib/suite-ads")).removeSuiteAdsKey(c.id);
+  done(fd, edit(c.id), { ok: "Ads key removed. The Business Suite can no longer see these ads." });
+}

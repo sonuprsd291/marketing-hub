@@ -1,0 +1,51 @@
+/*
+ * Ads key for a client's DBS Business Suite: pure rules. One key opens one client's ads, nothing else.
+ * Key: dbs_ads_<client id without dashes>_<random>. Only its SHA-256 hash is stored.
+ */
+import type { LeadRow } from "./crm-attribution-math";
+
+export type SuiteAdsKey = { hash: string; approve: boolean; createdAt: string };
+export const suiteAdsSetting = (clientId: string) => `suite_ads_key:${clientId}`;
+
+export const makeKey = (clientId: string, random: string) => `dbs_ads_${clientId.replace(/-/g, "").toLowerCase()}_${random}`;
+/** The client a key says it is for, or null when it isn't an ads key. The hash decides whether to believe it. */
+export function keyClient(key: string): string | null {
+  const m = /^dbs_ads_([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})_[A-Za-z0-9_-]{32}$/.exec(key);
+  return m ? m.slice(1).join("-") : null;
+}
+export function parseKeyRecord(raw: string | null | undefined): SuiteAdsKey | null {
+  try {
+    const v = JSON.parse(raw || "null");
+    return v && typeof v.hash === "string" && /^[0-9a-f]{64}$/.test(v.hash) ? { hash: v.hash, approve: v.approve === true, createdAt: String(v.createdAt ?? "") } : null;
+  } catch { return null; }
+}
+
+export type Platform = "google_ads" | "meta";
+const PLATFORM: Record<string, Platform> = { google_ads: "google_ads", meta_ads: "meta", whatsapp_ads: "meta" };
+export type CrmCount = { leads: number; won: number; wonValue: number };
+const none = (): CrmCount => ({ leads: 0, won: 0, wonValue: 0 });
+const add = (c: CrmCount, l: Pick<LeadRow, "stageType" | "invoiced" | "value">) => { c.leads++; if (l.stageType === "won") { c.won++; c.wonValue += l.invoiced || l.value; } };
+
+export type AdLead = Pick<LeadRow, "channel" | "campaign" | "createdAt" | "stageType" | "value" | "invoiced"> & { campaignId: string | null };
+export type Window = { start: string; end: string };
+
+/** CRM leads per ad platform. Meta includes WhatsApp chats started from its ads. */
+export function crmByPlatform(leads: AdLead[]): Record<Platform, CrmCount> {
+  const out = { google_ads: none(), meta: none() };
+  for (const l of leads) { const p = PLATFORM[l.channel]; if (p) add(out[p], l); }
+  return out;
+}
+
+const lc = (s: string | null) => (s ?? "").trim().toLowerCase();
+/** CRM leads per campaign: by campaign id, else by a name only one campaign has. In the order the campaigns came. */
+export function crmByCampaign(campaigns: { platform: string; campaignId: string; name: string }[], leads: AdLead[]): CrmCount[] {
+  const out = campaigns.map(none), ids = new Map<string, number>(), names = new Map<string, number>();
+  campaigns.forEach((c, i) => { ids.set(`${c.platform}|${c.campaignId}`, i); const k = `${c.platform}|${lc(c.name)}`; names.set(k, names.has(k) ? -1 : i); });
+  for (const l of leads) {
+    const p = PLATFORM[l.channel];
+    if (!p) continue;
+    const i = ids.get(`${p}|${l.campaignId ?? ""}`) ?? ids.get(`${p}|${(l.campaign ?? "").trim()}`) ?? names.get(`${p}|${lc(l.campaign)}`) ?? -1;
+    if (i >= 0) add(out[i], l);
+  }
+  return out;
+}

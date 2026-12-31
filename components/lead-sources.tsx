@@ -18,6 +18,8 @@ import { Card, Badge, Field } from "./ui";
 import { Select } from "./select";
 import { SubmitButton } from "./client-widgets";
 import { PasswordInput } from "./password-input";
+import { SuiteAdsKey } from "./suite-ads-key";
+import { suiteAdsKeyInfo } from "@/lib/suite-ads";
 
 /**
  * Client settings → “Leads & listings”: Business Suite (CRM), IndiaMART, Google Business Profile and Merchant Center.
@@ -42,7 +44,7 @@ export async function LeadSources({ clientId, change, services, ecommerce }: { c
   const taken = pickGbp ? (await takenElsewhere(clientId)).gbp ?? new Set<string>() : new Set<string>();
   const id = <input type="hidden" name="clientId" value={clientId} />;
   const changeHref = (p: string) => `/clients/${clientId}/edit?change=${p}#lead-sources`;
-  const local = services.includes("seo");
+  const local = services.includes("seo"), adsKey = await suiteAdsKeyInfo(clientId);
 
   return (
     <div id="lead-sources" className="scroll-mt-24 space-y-6">
@@ -68,6 +70,10 @@ export async function LeadSources({ clientId, change, services, ecommerce }: { c
           </div>
         </form>
         <Meta l={suite} />
+      </Card>
+
+      <Card title="Ads in the Business Suite" actions={<Badge tone={adsKey ? "green" : "gray"}>{adsKey ? "Key active" : "No key"}</Badge>}>
+        <SuiteAdsKey clientId={clientId} saved={adsKey ? { approve: adsKey.approve, made: prettyDate(adsKey.createdAt) } : null} />
       </Card>
 
       <Card title="IndiaMART" actions={<Status l={im} />}>
