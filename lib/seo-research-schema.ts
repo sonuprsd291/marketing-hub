@@ -2,10 +2,12 @@
 import { z } from "zod";
 import { PROFILE_FIELDS } from "./business-profile";
 import { EXCLUDE_REASON_LABEL, PRIORITY_LABEL, SERP_SHOWS_LABEL, SERVICE_KIND_LABEL, SOP_INTENT_LABEL, VERDICT_LABEL } from "./seo-sop-keywords";
-import type { Edit } from "./seo-research-edit";
+import { MAX_ENTRY, type Edit } from "./seo-research-edit";
 
+/** What each part of an edit is called on the screen, to say what is wrong with it. */
+export const EDIT_BOXES: Record<string, string> = { name: "Name", areas: "Areas served", segments: "Who buys it", alternatives: "What buyers compare it with", problems: "Problems it solves", pillarUrl: "Main page", area: "Area", word: "Always exclude", k: "Keywords", kws: "Keywords", ids: "Keywords", ...Object.fromEntries(PROFILE_FIELDS.map((f) => [f.key, f.label])) };
 const keys = <T extends string>(l: Record<T, string>) => z.enum(Object.keys(l) as [T, ...T[]]);
-const id = z.uuid(), ids = z.array(id).min(1).max(20000), group = z.string().min(1).max(400), pages = z.enum(["update", "leave"]).optional(), words = z.array(z.string().max(120)).max(100);
+const id = z.uuid(), ids = z.array(id).min(1).max(20000), group = z.string().min(1).max(400), pages = z.enum(["update", "leave"]).optional(), words = z.array(z.string().max(MAX_ENTRY)).max(100);
 export const fieldsSchema = z.object({ verdict: keys(VERDICT_LABEL), reason: keys(EXCLUDE_REASON_LABEL).nullable(), intent: keys(SOP_INTENT_LABEL), service: id.nullable(), area: z.string().max(80).nullable(), priority: keys(PRIORITY_LABEL).nullable(), google: keys(SERP_SHOWS_LABEL).nullable() }).partial().strict();
 export const serviceSchema = z.object({ name: z.string().max(200), kind: keys(SERVICE_KIND_LABEL), segments: words, problems: words, alternatives: words, areas: words, pillarUrl: z.url().max(500).nullable(), sort: z.number().int() }).partial().strict();
 const one = z.discriminatedUnion("op", [

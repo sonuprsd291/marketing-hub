@@ -13,9 +13,11 @@ import * as R from "../lib/seo-research.ts";
 import { runResearchAi, testResearchAi } from "../lib/seo-research-ai.ts";
 import * as K from "../lib/mcp-research.ts";
 import * as M from "../lib/mcp-sop.ts";
+import { editSchema } from "../lib/seo-research-schema.ts";
+import { placesIn } from "../lib/area-rules.ts";
 
 if (!process.env.DATABASE_URL) { console.log("DATABASE_URL not set; skipping."); process.exit(0); }
-const NAME = "E2E research client", who = { userId: "", email: "e2e-research@example.invalid", name: "E2E", role: "admin", scope: "hub:read hub:write" }, editor = { ...who, role: "editor", email: "e2e-research-ed@example.invalid" };
+const NAME = "E2E research client", LONG = "E2E paragraph client", who = { userId: "", email: "e2e-research@example.invalid", name: "E2E", role: "admin", scope: "hub:read hub:write" }, editor = { ...who, role: "editor", email: "e2e-research-ed@example.invalid" };
 let c, svc, savedMode;
 const row = async (k) => (await db.select().from(seoKeywords).where(and(eq(seoKeywords.clientId, c.id), eq(seoKeywords.keyword, k))))[0];
 const ids = async (...ks) => Promise.all(ks.map(async (k) => (await row(k)).id));
@@ -27,7 +29,7 @@ const mode = (value) => db.insert(settings).values({ key: "claude_write_mode", v
 
 before(async () => {
   savedMode = await db.query.settings.findFirst({ where: eq(settings.key, "claude_write_mode") });
-  await db.delete(clients).where(eq(clients.name, NAME)); for (const u of [who, editor]) await db.delete(users).where(eq(users.email, u.email));
+  for (const n of [NAME, LONG]) await db.delete(clients).where(eq(clients.name, n)); for (const u of [who, editor]) await db.delete(users).where(eq(users.email, u.email));
   await mode("drafts");
   for (const u of [who, editor]) u.userId = (await db.insert(users).values({ email: u.email, name: "E2E", passwordHash: "x", role: u.role }).returning())[0].id;
   [c] = await db.insert(clients).values({ name: NAME, active: true, businessProfile: { competitors: "Zedlite", markets: "Pune, Nashik", keyFacts: "Since 1990" } }).returning();
@@ -36,7 +38,7 @@ before(async () => {
   await db.insert(seoKeywords).values([kw("desk lamp", 900), kw("desk lamps", 300), kw("lamp desk", 40), kw("zedlite desk lamp", 200), kw("lamp oil", 500, { serviceId: null }), kw("wax lamp shade", 100, { serviceId: null }), kw("wax lamp", 700, { serviceId: null }), kw("desk lamps in pune", null, { sources: ["area"], area: "pune" })]);
 });
 after(async () => {
-  if (c) await db.delete(clients).where(eq(clients.id, c.id)); for (const u of [who, editor]) await db.delete(users).where(eq(users.email, u.email));
+  if (c) await db.delete(clients).where(eq(clients.id, c.id)); await db.delete(clients).where(eq(clients.name, LONG)); for (const u of [who, editor]) await db.delete(users).where(eq(users.email, u.email));
   if (savedMode) await mode(savedMode.value); else await db.delete(settings).where(eq(settings.key, "claude_write_mode"));
 });
 
@@ -143,4 +145,15 @@ test("finishing needs every group decided; no-data area keywords may stay open; 
 test("two people at once: both edits are kept", async () => {
   const [a, b] = await ids("amber desk lamp", "brass desk lamp"); await Promise.all([edit({ op: "set", ids: [a], set: { priority: "high" } }, "A"), edit({ op: "set", ids: [b], set: { priority: "low" } }, "B")]);
   assert.deepEqual([(await row("amber desk lamp")).priority, (await row("brass desk lamp")).priority], ["high", "low"]);
+});
+
+test("the first service saves although the client's areas are written as a paragraph, on screen and through the connector", async () => {
+  const markets = "India. Main publicly listed campus: Lake Towers, Hill Road, Kothrud, Pune, Maharashtra 411038; serves Pune and nearby Maharashtra. A separate Goa training centre was confirmed for one course; use Goa for that specific location and promote only confirmed local programmes there and nowhere else on the website. Do not claim a physical campus in Mumbai or any other city.";
+  const [b] = await db.insert(clients).values({ name: LONG, active: true, businessProfile: { offerings: "Piano lessons", markets } }).returning(), areas = placesIn(markets);
+  await R.editResearch(b.id, editSchema.parse({ op: "service", id: crypto.randomUUID(), set: { name: "piano lessons", areas } }), "Asha", { clients: true });
+  const [s] = await db.select().from(seoServices).where(eq(seoServices.clientId, b.id)); assert.deepEqual([s.name, s.areas], ["piano lessons", ["India", "Pune", "Maharashtra", "Goa"]]);
+  await sop.addAreaKeywords(b); const ks = (await db.select().from(seoKeywords).where(eq(seoKeywords.clientId, b.id))).map((k) => k.keyword); assert.ok(ks.includes("piano lessons in pune")); assert.ok(ks.every((k) => / in (india|pune|maharashtra|goa)$/.test(k)), ks.join("; "));
+  await assert.rejects(K.researchEditTool(who, { client: LONG, action: "service", service: { name: "Guitar lessons", areas: ["x".repeat(130)] }, confirm: true }), /“Areas served” needs a list: one place per line/);
+  await assert.rejects(M.saveServicesTool(who, { client: LONG, services: [{ name: "Guitar lessons", segments: Array.from({ length: 21 }, (_, i) => `Buyer ${i}`) }] }), /“Who buys it” takes up to 20 entries/);
+  assert.equal((await db.select().from(seoServices).where(eq(seoServices.clientId, b.id))).length, 1, "nothing half saved");
 });

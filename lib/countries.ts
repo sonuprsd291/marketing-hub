@@ -23,15 +23,20 @@ export function countryOf(input: string | null | undefined): string | null {
 }
 let words: { code: string; re: RegExp }[] | null = null;
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** The countries a text names, in the order written. A country after “no”, “not”, “except” or “excluding” is left out. */
-export function countriesIn(text: string | null | undefined): string[] {
-  let t = text ?? "";
-  if (!t.trim()) return [];
+/** Every mention of a country in a text, in the order written: its code, where it stands and the name as typed. */
+export function countryHits(text: string): { code: string; at: number; name: string }[] {
+  let t = text;
   // Longest names first, so a name inside a longer one (Guinea in Papua New Guinea) is never read on its own.
   words ??= [...TWO.keys()].flatMap((code) => [...new Set([countryName(code), ...(ALSO[code] ?? [])])].map((n) => ({ code, n })))
     .sort((a, b) => b.n.length - a.n.length).map(({ code, n }) => ({ code, re: new RegExp(`(?<![\\p{L}\\p{N}])${esc(n)}(?![\\p{L}\\p{N}])`, n.length <= 4 && n === n.toUpperCase() ? "gu" : "giu") }));
-  const hits: { code: string; at: number }[] = [];
-  for (const { code, re } of words) t = t.replace(re, (m, at: number) => { hits.push({ code, at }); return "\u0001".repeat(m.length); });
-  const blocked = (at: number) => /\b(no|not|never|except|excluding|without)\b[^.;,\n]*$/i.test((text ?? "").slice(0, at));
-  return [...new Set(hits.sort((a, b) => a.at - b.at).filter((h) => !blocked(h.at)).map((h) => h.code))];
+  const hits: { code: string; at: number; name: string }[] = [];
+  for (const { code, re } of words) t = t.replace(re, (m, at: number) => { hits.push({ code, at, name: m }); return "\u0001".repeat(m.length); });
+  return hits.sort((a, b) => a.at - b.at);
+}
+/** The countries a text names, in the order written. A country after “no”, “not”, “except” or “excluding” is left out. */
+export function countriesIn(text: string | null | undefined): string[] {
+  const t = text ?? "";
+  if (!t.trim()) return [];
+  const blocked = (at: number) => /\b(no|not|never|except|excluding|without)\b[^.;,\n]*$/i.test(t.slice(0, at));
+  return [...new Set(countryHits(t).filter((h) => !blocked(h.at)).map((h) => h.code))];
 }

@@ -46,7 +46,7 @@ export function mainMarket(o: { markets?: string | null; place?: string | null; 
 export const marketWhy = (m: Market | null) => !m ? "Every country together: the client's profile names no country and no single country leads its searches."
   : m.from === "profile" ? `${m.name} is the main market in the client's profile.`
   : m.from === "place" ? `${m.name} is the place set for this client's Google checks.`
-  : `Most of this client's searches come from ${m.name}. Its profile names no country, so add one under Markets served to choose another.`;
+  : `Most of this client's searches come from ${m.name}. Its profile names no country, so add one under Areas served to choose another.`;
 
 // ─── Volumes ────────────────────────────────────────────
 /**

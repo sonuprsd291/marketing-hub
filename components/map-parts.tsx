@@ -20,12 +20,14 @@ export function Help({ term, children }: { term: string; children: React.ReactNo
 }
 
 /** Text you click to edit. Enter or leaving the field saves, Escape cancels. */
-export function Inline({ value, placeholder, label, onSave, className, area, lines, disabled }: { value: string; placeholder: string; label: string; onSave: (v: string) => void; className?: string; area?: boolean; /** One entry per line: Enter starts a new line, leaving the box (or Ctrl+Enter) saves. */ lines?: boolean; disabled?: boolean }) {
+export function Inline({ value, placeholder, label, onSave, className, area, lines, disabled, hint, show }: { value: string; placeholder: string; label: string; onSave: (v: string) => void; className?: string; area?: boolean; /** One entry per line: Enter starts a new line, leaving the box (or Ctrl+Enter) saves. */ lines?: boolean; disabled?: boolean; /** What to type and how, shown under the box while it is open. */ hint?: string; /** What the closed text says, when that isn't the value itself. */ show?: string }) {
+  const note = useId();
   const [edit, setEdit] = useState<string | null>(null), done = useRef(false), back = useRef<HTMLButtonElement>(null);
-  if (edit === null) return <button ref={back} type="button" disabled={disabled} className={cn("map-inline", !value && "is-empty", className)} aria-label={`${label}: ${value || placeholder}. Edit`} onClick={() => { done.current = false; setEdit(value); }}>{value || placeholder}</button>;
+  if (edit === null) return <button ref={back} type="button" disabled={disabled} className={cn("map-inline", !value && "is-empty", className)} aria-label={`${label}: ${value || placeholder}. Edit`} onClick={() => { done.current = false; setEdit(value); }}>{show || value || placeholder}</button>;
   const finish = (save: boolean, focus = false) => { if (done.current) return; done.current = true; if (save && edit.trim() !== value) onSave(edit.trim()); setEdit(null); if (focus) requestAnimationFrame(() => back.current?.focus()); };
-  const p = { autoFocus: true, value: edit, "aria-label": label, className: cn("input", className), onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setEdit(e.target.value), onBlur: () => finish(true), onKeyDown: (e: React.KeyboardEvent) => { e.stopPropagation(); if (e.key === "Enter" && !(lines ? !(e.ctrlKey || e.metaKey) : area && e.shiftKey)) { e.preventDefault(); finish(true, true); } if (e.key === "Escape") { e.preventDefault(); finish(false, true); } } };
-  return area || lines ? <textarea rows={lines ? Math.min(12, Math.max(4, edit.split("\n").length + 1)) : 2} {...p} /> : <input {...p} />;
+  const p = { autoFocus: true, value: edit, placeholder, "aria-label": label, "aria-describedby": hint ? note : undefined, className: cn("input", className), onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setEdit(e.target.value), onBlur: () => finish(true), onKeyDown: (e: React.KeyboardEvent) => { e.stopPropagation(); if (e.key === "Enter" && !(lines ? !(e.ctrlKey || e.metaKey) : area && e.shiftKey)) { e.preventDefault(); finish(true, true); } if (e.key === "Escape") { e.preventDefault(); finish(false, true); } } };
+  const box = area || lines ? <textarea rows={lines ? Math.min(12, Math.max(4, edit.split("\n").length + 1)) : 2} {...p} /> : <input {...p} />;
+  return hint ? <span className="map-inline-open">{box}<small id={note} className="field-note">{hint}</small></span> : box;
 }
 
 export function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {

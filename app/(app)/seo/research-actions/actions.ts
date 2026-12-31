@@ -10,13 +10,14 @@ import * as R from "@/lib/seo-research";
 import * as AI from "@/lib/seo-research-ai";
 import * as sop from "@/lib/seo-sop";
 import { suggestSeeds } from "@/lib/seo-keyword-ai";
-import { editSchema } from "@/lib/seo-research-schema";
+import { whatIsWrong } from "@/lib/form-text";
+import { EDIT_BOXES, editSchema } from "@/lib/seo-research-schema";
 import type { Edit } from "@/lib/seo-research-edit";
 import { PagesError, type Patch } from "@/lib/seo-research-edit";
 
 /* The research screen calls these directly and works on its own copy, so nothing here redirects. */
 type Bad = { error: string };
-const text = (e: unknown) => (e instanceof z.ZodError ? "That edit wasn't understood. Reload the page and try again." : e instanceof Error ? e.message : "Something went wrong.").slice(0, 400);
+const text = (e: unknown, sent?: unknown) => (e instanceof z.ZodError ? whatIsWrong(e, sent, EDIT_BOXES) ?? "That edit wasn't understood. Reload the page and try again." : e instanceof Error ? e.message : "Something went wrong.").slice(0, 400);
 async function start(clientId: string, perm: "edit_content" | "delete_content" = "edit_content") {
   const user = await requirePermission(perm), c = await db.query.clients.findFirst({ where: eq(clients.id, z.uuid().parse(clientId)) });
   if (!c) throw new Error("Client not found.");
@@ -31,7 +32,7 @@ export async function editResearch(clientId: string, cmd: Edit | "undo" | "redo"
     const own = typeof cmd === "string" || "backTo" in cmd, r = await R.editResearch(c.id, typeof cmd === "string" ? z.enum(["undo", "redo"]).parse(cmd) : "backTo" in cmd ? { backTo: z.number().int().parse(cmd.backTo) } : editSchema.parse(cmd), by, { clients: hasPermission(user.role, "manage_clients") });
     const { patch, ...tags } = r, behind = r.rev !== rev + 1 && !(r.rev === rev && !patch.length);
     return { ...tags, ...(own ? { patch } : {}), ...(behind ? { view: await view(c.id, user.userId) } : {}) };
-  } catch (e) { return { error: e instanceof PagesError ? "Those keywords got a page in the meantime. Try again." : text(e), view: await view(c.id, user.userId) }; }
+  } catch (e) { return { error: e instanceof PagesError ? "Those keywords got a page in the meantime. Try again." : text(e, cmd), view: await view(c.id, user.userId) }; }
 }
 export async function loadView(clientId: string): Promise<R.ResearchView | Bad> { const { c, user } = await start(clientId); try { return await view(c.id, user.userId); } catch (e) { return { error: text(e) }; } }
 export async function history(clientId: string) { const { c } = await start(clientId); return R.researchHistory(c.id); }

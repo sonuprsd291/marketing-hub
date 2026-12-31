@@ -35,6 +35,7 @@ import {
 import { sopQuestions, autocompletePrompts, parseAutocomplete, isQuestionText, asQuestion, queryType, typeCoverage, pageFacts, onPageChecks, richContentChecks, wordingHits, profileWords, qualityChecklist, answeredOnPage, type QuerySource, type Placement, type Check } from "./seo-sop-content";
 import { robotsAccess, serverText, llmsAudit, draftLlmsTxt, schemaAudit, buildSchema, organizationSchema, extractJsonLd, indexNowBody, indexNowResult, isIndexNowKey, aiVisibility, type SchemaFinding } from "./seo-sop-site";
 import { ownSeeds, seedBatches } from "./seo-seed-rules";
+import { placesIn } from "./area-rules";
 import { MAX_ADD, MAX_SKIPPED, SKIP_LABEL, canAdd, pickKeywords, serviceMatcher, type Skip, type SkipReason } from "./seo-rank-rules";
 import { plannerIdeas } from "./keyword-research";
 import { stepStates, type SopFacts, type Ticks } from "./seo-sop-steps";
@@ -88,16 +89,6 @@ export async function saveService(clientId: string, f: ServiceForm, id?: string 
   return row.id;
 }
 export const deleteService = (clientId: string, id: string) => db.delete(seoServices).where(and(eq(seoServices.id, id), eq(seoServices.clientId, clientId)));
-
-/** Services from the business profile's "What you sell" lines, as a starting point (the team edits them). Lines that list several things are left for a person. */
-export async function servicesFromProfile(c: Client) {
-  const existing = new Set((await listServices(c.id)).map((s) => normKw(s.name)));
-  const lines = splitLines(c.businessProfile?.offerings, 12).filter((l) => !isList(l) && isRealKeyword(l) && l.split(" ").length <= 8 && !existing.has(normKw(l)));
-  const segments = splitLines(c.businessProfile?.audience, 8).filter((s) => !isList(s) && s.split(" ").length <= 5).join("\n");
-  const areas = splitList(c.businessProfile?.markets, 60).filter((s) => s.split(" ").length <= 4).join("\n");
-  for (const l of lines) await saveService(c.id, { name: l, segments, problems: "", alternatives: "", areas, pillarUrl: "" });
-  return lines.length;
-}
 
 type NewKw = { keyword: string; source: KeywordSource; group?: SeedGroup; serviceId?: string | null; searches?: number | null; /** A person chose it: the profile filter leaves it alone. */ allowed?: boolean };
 /** Marks an exclusion the Hub made itself, so it can be lifted when the reason goes away. A person's own verdicts never carry it. */
@@ -764,7 +755,7 @@ export async function proposeSchema(c: Client, pageId: string) {
   const services = await listServices(c.id);
   const svc = services.find((s) => s.id === p.serviceId);
   const crumbs = [{ name: "Home", url: `${origin}/` }, ...(svc?.pillarUrl && !samePage(svc.pillarUrl, p.url) ? [{ name: svc.name, url: svc.pillarUrl }] : []), ...(p.pageType === "home" ? [] : [{ name: audit.snapshot?.h1 || p.title || p.primaryKeyword || "Page", url: p.url }])];
-  const schema = buildSchema({ pageType: p.pageType, url: p.url, name: audit.snapshot?.h1 || p.title || p.primaryKeyword || c.name, description: audit.snapshot?.meta || "", siteUrl: origin, orgName: c.name, areaServed: svc?.areas.length ? svc.areas : splitList(c.businessProfile?.markets, 6), serviceType: svc?.name, faq: audit.faq?.filter((f) => f.a).slice(0, 12), breadcrumbs: crumbs.length > 1 ? crumbs : undefined });
+  const schema = buildSchema({ pageType: p.pageType, url: p.url, name: audit.snapshot?.h1 || p.title || p.primaryKeyword || c.name, description: audit.snapshot?.meta || "", siteUrl: origin, orgName: c.name, areaServed: svc?.areas.length ? placesIn(svc.areas.join("\n"), 100) : placesIn(c.businessProfile?.markets, 6), serviceType: svc?.name, faq: audit.faq?.filter((f) => f.a).slice(0, 12), breadcrumbs: crumbs.length > 1 ? crumbs : undefined });
   if (!(schema["@graph"] as unknown[]).length) throw new Error("Nothing to add for this page type.");
   return proposeChange({ clientId: c.id, url: p.url, field: "schema", after: JSON.stringify(schema), reason: `Schema: ${p.pageType} schema matching the visible page${audit.faq?.length ? ` (FAQ ${audit.faq.length} questions, word for word)` : ""}.`, source: "sop", sourceId: p.id });
 }
