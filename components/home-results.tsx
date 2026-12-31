@@ -5,7 +5,7 @@ import { SetupNotice } from "@/components/setup-notice";
 import { isEcommerce, reportingFor } from "@/lib/client-reporting";
 import { selectedRange } from "@/lib/date-range";
 import { addTotals, emptyTotals, totalsByClient } from "@/lib/metrics";
-import { money, num } from "@/lib/format";
+import { money, num, rateCell } from "@/lib/format";
 import { clientsToWatch } from "@/lib/today-rules";
 import type { Client } from "@/lib/db";
 
@@ -23,11 +23,11 @@ export async function HomeResults({ clients, one }: { clients: Client[]; one: Cl
   const shop = Boolean(one && isEcommerce(one)), has = (s: "paid_ads" | "seo" | "analytics") => !one || reportingFor(one).sections.includes(s);
   // A mixed agency adds up leads only, as the Results tab does. Money uses the first client's currency there too.
   const res = shop ? [A.purchases, Ap.purchases] : [A.leads, Ap.leads], cur = clients[0]?.currency ?? "INR", word = shop ? "sale" : "lead";
-  const cost = (spend: number, n: number) => n > 0 ? spend / n : 0;
+  const cost = (spend: number, n: number) => n > 0 ? spend / n : null;
   const numbers = [
     has("paid_ads") && { label: "Ad spend", value: money(A.spend, cur), cur: A.spend, prev: Ap.spend },
     has("paid_ads") && { label: shop ? "Sales from ads" : "Leads from ads", value: num(res[0]), cur: res[0], prev: res[1] },
-    has("paid_ads") && { label: `Cost per ${word}`, value: res[0] > 0 ? money(cost(A.spend, res[0]), cur) : "—", cur: cost(A.spend, res[0]), prev: cost(Ap.spend, res[1]), invert: true },
+    has("paid_ads") && { label: `Cost per ${word}`, ...rateCell(cost(A.spend, res[0]), cost(Ap.spend, res[1]), (v) => money(v, cur)), invert: true },
     has("seo") && { label: "Clicks from Google", value: num(S.clicks), cur: S.clicks, prev: Sp.clicks },
     !has("paid_ads") && has("analytics") && { label: "Website visits", value: num(G.sessions), cur: G.sessions, prev: Gp.sessions },
   ].filter((x) => !!x);

@@ -3,7 +3,7 @@ import { DataCoverage } from "@/components/data-coverage";
 import { selectedRange } from "@/lib/date-range";
 import { EcommerceDashboard } from "@/components/ecommerce-dashboard";
 import { SetupNotice } from "@/components/setup-notice";
-import { isEcommerce, reportingFor, type ReportingConfig } from "@/lib/client-reporting";
+import { isEcommerce, leadStats, reportingFor, type ReportingConfig } from "@/lib/client-reporting";
 import { getSetting, getIntegration } from "@/lib/settings";
 import Link from "@/components/client-link";
 import { activeClients, findClient, selectedClientId, type SP } from "@/lib/queries";
@@ -11,8 +11,8 @@ import { prettyDate, prettyRange } from "@/lib/dates";
 import { requireUser } from "@/lib/auth";
 import { TodayPanel, todayShow, type TodayTab } from "@/components/today-panel";
 import { HomeResults } from "@/components/home-results";
-import { totalsByClient, addTotals, emptyTotals, derived, dailySeries, toChart } from "@/lib/metrics";
-import { money, num } from "@/lib/format";
+import { totalsByClient, addTotals, emptyTotals, dailySeries, toChart } from "@/lib/metrics";
+import { money, num, rateCell } from "@/lib/format";
 import { Card, Stat, Table, Empty, Delta, Flash } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
 import { groupByClient } from "@/lib/client-groups";
@@ -76,7 +76,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
           <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
 {show("paid_ads") && <Stat label="Ad spend" value={money(A.spend, cur)} cur={A.spend} prev={Ap.spend} />}
 {show("paid_ads") && <Stat label="Leads / conversions" value={num(A.leads, 1)} cur={A.leads} prev={Ap.leads} />}
-{show("paid_ads") && <Stat label="Blended CPL" value={money(derived(A).cpl, cur)} cur={derived(A).cpl} prev={derived(Ap).cpl} invert />}
+{show("paid_ads") && <Stat label="Blended CPL" {...rateCell(leadStats(A).cpl, leadStats(Ap).cpl, (v) => money(v, cur))} invert />}
 {show("seo") && <Stat label="Organic clicks" value={num(S.clicks)} cur={S.clicks} prev={Sp.clicks} hint="Latest days may be incomplete" />}
 {show("analytics") && <Stat label="Website sessions" value={num(G.sessions)} cur={G.sessions} prev={Gp.sessions} />}
           </div>

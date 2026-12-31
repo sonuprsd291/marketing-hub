@@ -4,7 +4,7 @@ import { campaignsForRange, seoForRange } from "@/lib/range-details";
 import { DateToolbar } from "@/components/date-toolbar";
 import { DataCoverage } from "@/components/data-coverage";
 import { selectedRange, rangeQuery, timestampBounds } from "@/lib/date-range";
-import { isEcommerce } from "@/lib/client-reporting";
+import { isEcommerce, leadStats } from "@/lib/client-reporting";
 import { placeLabel, placeReports, placeTone } from "@/lib/report-queue-rules";
 import { EcommerceDashboard } from "@/components/ecommerce-dashboard";
 import Link from "@/components/client-link";
@@ -16,7 +16,7 @@ import { getClientOr404, type SP } from "@/lib/queries";
 import { clientGroupOf } from "@/lib/client-group-query";
 import { prettyRange } from "@/lib/dates";
 import { totalsFor, derived, dailySeries, toChart } from "@/lib/metrics";
-import { money, num, pct } from "@/lib/format";
+import { money, num, pct, rateCell } from "@/lib/format";
 import { Fold, Card, Numbers, Badge, statusTone, Table, Empty, Flash } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
 import { CampaignTable } from "@/components/campaign-table";
@@ -100,7 +100,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
         const tiles = [
           offerAds && { label: "Ad spend", value: m(ads.spend), cur: ads.spend, prev: adsPrev.spend },
           offerAds && { label: "Leads / conv.", value: num(ads.leads, 1), cur: ads.leads, prev: adsPrev.leads },
-          offerAds && { label: "Cost per lead", value: ads.leads ? m(derived(ads).cpl) : "—", cur: derived(ads).cpl, prev: derived(adsPrev).cpl, invert: true },
+          offerAds && { label: "Cost per lead", ...rateCell(leadStats(ads).cpl, leadStats(adsPrev).cpl, m), invert: true },
           offerSeo && { label: "Organic clicks", value: num(seo.clicks), cur: seo.clicks, prev: seoPrev.clicks, hint: offerAds ? `pos ${derived(seo).position.toFixed(1)} · ~3 days behind` : "Final data, ~3 days behind" },
           offerSeo && !offerAds && { label: "Impressions", value: num(seo.impressions), cur: seo.impressions, prev: seoPrev.impressions, hint: "Times you appeared in Google" },
           offerSeo && !offerAds && { label: "Average position", value: seo.impressions ? derived(seo).position.toFixed(1) : "—", cur: derived(seo).position, prev: derived(seoPrev).position, invert: true, places: true, hint: "Lower is better" },

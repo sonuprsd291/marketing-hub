@@ -1,4 +1,4 @@
-import { isEcommerce, reportingFor, purchaseStats } from "../client-reporting";
+import { isEcommerce, leadStats, reportingFor, purchaseStats } from "../client-reporting";
 import { sendBlock } from "../report-queue-rules";
 import { and, between, desc, eq, ne, sql } from "drizzle-orm";
 import { db, clients, reports, keywordStats, socialPosts, alerts, type Client, type Report } from "../db";
@@ -193,6 +193,8 @@ const NO_PREVIOUS = " Previous period: NO DATA, so make no comparison and do not
 /** The AI's briefing: the facts, with notes on how to use them, the Hub's own alerts and the team's reasons. For a prompt only: what a client reads without the AI is in report-plain-rules.ts. */
 export function kpiLines(d: ReportData): string[] {
   const m = (v: number) => money(v, d.client.currency);
+  /** A rate with nothing to divide by is unavailable, never 0. */
+  const rate = (v: number | null, show: (n: number) => string) => v === null ? "unavailable" : show(v);
   const lines: string[] = [];
   /** One channel: its figures, each with the change in brackets, or what is missing. */
   const channel = (label: string, b: ChannelBlock, say: (vs: (k: keyof Totals) => string) => string) => {
@@ -237,7 +239,7 @@ export function kpiLines(d: ReportData): string[] {
   for (const [label, block] of [["Meta Ads", d.meta], ["Google Ads", d.googleAds]] as const) {
     if (!block) continue;
     if (blank(block.cur) || blank(block.prev)) {
-      channel(label, block, () => `current period spend ${m(block.cur.spend)}, ${num(block.cur.leads, 1)} leads/conversions, CTR ${pct(derived(block.cur).ctr)}.`);
+      channel(label, block, () => `current period spend ${m(block.cur.spend)}, ${num(block.cur.leads, 1)} leads/conversions, CTR ${rate(leadStats(block.cur).ctr, pct)}.`);
       continue;
     }
     if (isEcommerce(d.client)) {
@@ -245,10 +247,10 @@ export function kpiLines(d: ReportData): string[] {
       lines.push(`${label}: spend ${m(block.cur.spend)}, ${num(block.cur.purchases,1)} attributed purchases (previous ${num(block.prev.purchases,1)}), purchase value ${m(block.cur.purchaseRevenue)}, purchase CPA ${cur.cpa === null ? "unavailable" : m(cur.cpa)}, purchase ROAS ${cur.roas === null ? "unavailable" : cur.roas.toFixed(2)+"x"} (previous ${prev.roas === null ? "unavailable" : prev.roas.toFixed(2)+"x"}). Attribution may overlap other platforms; do not add platform purchases together.`);
       continue;
     }
-    const c = derived(block.cur);
-    const p = derived(block.prev);
+    const c = leadStats(block.cur);
+    const p = leadStats(block.prev);
     lines.push(
-      `${label}: spend ${m(block.cur.spend)} (${changeLabel(block.cur.spend, block.prev.spend)}), ${num(block.cur.leads, 1)} leads/conversions (${changeLabel(block.cur.leads, block.prev.leads)}), CPL ${m(c.cpl)} (previously ${m(p.cpl)}), CTR ${pct(c.ctr)}${block.cur.revenue ? `, ROAS ${c.roas.toFixed(2)}x` : ""}.`,
+      `${label}: spend ${m(block.cur.spend)} (${changeLabel(block.cur.spend, block.prev.spend)}), ${num(block.cur.leads, 1)} leads/conversions (${changeLabel(block.cur.leads, block.prev.leads)}), CPL ${rate(c.cpl, m)} (previously ${rate(p.cpl, m)}), CTR ${rate(c.ctr, pct)}${block.cur.revenue ? `, ROAS ${rate(c.roas, (v) => `${v.toFixed(2)}x`)}` : ""}.`,
     );
     if (block.campaigns.length) {
       const top = block.campaigns[0];

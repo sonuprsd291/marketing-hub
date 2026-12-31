@@ -39,3 +39,7 @@ export const isEcommerce = (client: {businessType?: string} | null | undefined) 
 export function purchaseStats(t: {purchases: number; purchaseRevenue: number; sessions: number; spend: number}) {
   return { aov: t.purchases > 0 ? t.purchaseRevenue / t.purchases : null, purchaseRate: t.sessions > 0 ? t.purchases / t.sessions * 100 : null, cpa: t.purchases > 0 ? t.spend / t.purchases : null, roas: t.spend > 0 ? t.purchaseRevenue / t.spend : null };
 }
+/** The rates of ads that bring enquiries. One with nothing to divide by is unknown (null): no leads is not a cost per lead of 0. */
+export function leadStats(t: {spend: number; leads: number; clicks: number; impressions: number; revenue: number}) {
+  return { cpl: t.leads > 0 ? t.spend / t.leads : null, ctr: t.impressions > 0 ? t.clicks / t.impressions * 100 : null, cpc: t.clicks > 0 ? t.spend / t.clicks : null, roas: t.spend > 0 ? t.revenue / t.spend : null };
+}

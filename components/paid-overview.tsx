@@ -12,7 +12,7 @@ import { db, clients } from "@/lib/db";
 import { activeClients, findClient, selectedClientId, type SP } from "@/lib/queries";
 import { prettyRange } from "@/lib/dates";
 import { totalsFor, totalsByClient, derived, dailySeries, toChart, emptyTotals, type Source } from "@/lib/metrics";
-import { money, num, pct } from "@/lib/format";
+import { money, num, pct, rateCell } from "@/lib/format";
 import { PageHeader, Card, Fold, Numbers, Table, Empty, Flash, Delta } from "@/components/ui";
 import { AdNextAll, AdNextCard, AdStanding, AdsByClient, AdStepCheck } from "@/components/ad-workflow";
 import { PaidThisWeek } from "@/components/paid-autopilot";
@@ -70,7 +70,7 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
           return [
             { label: "Spend", value: money(now.spend, cur), cur: now.spend, prev: was.spend },
             { label: "Leads and sales", value: num(now.n), cur: now.n, prev: was.n },
-            { label: "Cost for each", value: now.n ? money(now.spend / now.n, cur) : "—", cur: now.n ? now.spend / now.n : 0, prev: was.n ? was.spend / was.n : 0, invert: true },
+            { label: "Cost for each", ...rateCell(now.n ? now.spend / now.n : null, was.n ? was.spend / was.n : null, (v) => money(v, cur)), invert: true },
           ];
         })()} />}
         {!platform && <AdsByClient />}
@@ -137,7 +137,7 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
           })}
           {!ecommerce && <Card title={`Daily spend, leads & CPL`}>
             <TrendChart
-              data={toChart(series, chart, { spend: (t) => t.spend, leads: (t) => t.leads, cpl: (t) => (t.leads ? t.spend / t.leads : 0) })}
+              data={toChart(series, chart, { spend: (t) => t.spend, leads: (t) => t.leads, cpl: (t) => (t.leads ? t.spend / t.leads : null) })}
               series={[
                 { key: "spend", label: "Spend", color: "#1746ff", type: "bar" },
                 { key: "cpl", label: "CPL", color: "#f59e0b" },

@@ -85,11 +85,11 @@ export function addTotals(a: Totals, b: Totals): Totals {
   return out;
 }
 
+/** Rates to calculate with: 0 when there is nothing to divide by. To show or compare one, use leadStats() or purchaseStats(), where it is unknown. */
 export const derived = (t: Totals) => ({
   ctr: safeDiv(t.clicks, t.impressions) * 100,
   cpc: safeDiv(t.spend, t.clicks),
   cpl: safeDiv(t.spend, t.leads),
-  roas: safeDiv(t.revenue, t.spend),
   position: safeDiv(t.positionSum, t.impressions),
   convRate: safeDiv(t.conversions, t.sessions) * 100,
 });
@@ -116,12 +116,12 @@ type DailyRow = Awaited<ReturnType<typeof dailySeries>>[number];
 /**
  * Turn daily rows into chart points (one per day, dates without imported rows left unavailable).
  * Each field sums across all sources present for that date; `derive` can
- * compute ratios from the summed totals.
+ * compute ratios from the summed totals, with null for a day that has none.
  */
 export function toChart(
   rows: DailyRow[],
   range: Range,
-  fields: Record<string, (t: Totals) => number>,
+  fields: Record<string, (t: Totals) => number | null>,
 ) {
   const byDate = new Map<string, Totals>();
   for (const r of rows) {
@@ -131,7 +131,7 @@ export function toChart(
   for (let d = range.start; d <= range.end; d = shift(d, 1)) {
     const t = byDate.get(d) ?? emptyTotals();
     const point: Record<string, number | string | null> = { date: d.slice(5) };
-    for (const [key, fn] of Object.entries(fields)) point[key] = byDate.has(d) ? Math.round(fn(t) * 100) / 100 : null;
+    for (const [key, fn] of Object.entries(fields)) { const v = byDate.has(d) ? fn(t) : null; point[key] = v === null ? null : Math.round(v * 100) / 100; }
     points.push(point);
   }
   return points;
