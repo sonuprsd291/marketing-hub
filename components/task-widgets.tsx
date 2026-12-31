@@ -82,9 +82,10 @@ export function LinksField({ links }: { links: TaskLink[] }) {
   const set = (key: number, patch: Partial<{ url: string; label: string }>) => setRows((r) => r.map((x) => (x.key === key ? { ...x, ...patch } : x)));
   return <fieldset className="task-links">
     <legend className="label">Links to the finished work</legend>
+    <small className="field-note">One web address per row, starting with https://. The label is optional.</small>
     {rows.map((r, i) => <div key={r.key} className="task-link-row">
       <input name="linkLabel" className="input" value={r.label} onChange={(e) => set(r.key, { label: e.target.value })} maxLength={80} placeholder={`Label, e.g. Article ${i + 1}`} aria-label={`Link ${i + 1} label`} />
-      <input name="linkUrl" type="url" className="input" value={r.url} onChange={(e) => set(r.key, { url: e.target.value })} maxLength={1000} placeholder="https://… (post, doc, design, page)" aria-label={`Link ${i + 1} address`} />
+      <input name="linkUrl" type="url" className="input" value={r.url} onChange={(e) => set(r.key, { url: e.target.value })} maxLength={1000} placeholder="https://… post, doc, page" aria-label={`Link ${i + 1} address`} />
       <button type="button" className="task-link-remove" aria-label={`Remove link ${i + 1}`} title="Remove" onClick={() => setRows((all) => all.length > 1 ? all.filter((x) => x.key !== r.key) : [row()])}><X size={15} /></button>
     </div>)}
     {rows.length < MAX_TASK_LINKS && <button type="button" className="task-link-add" onClick={() => setRows((all) => [...all, row()])}><Plus size={14} /> Add another link</button>}

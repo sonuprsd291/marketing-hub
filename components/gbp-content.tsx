@@ -68,15 +68,15 @@ function PostFields({ p, at }: { p?: PostData; at?: Date | null }) {
   return <>
     <div className="grid gap-4 sm:grid-cols-2">
       <Field label="Type"><Select name="topic" defaultValue={p?.topic ?? "STANDARD"} className="input">{Object.entries(TOPICS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
-      <div className="post-extra"><Field label="Title"><input name="title" maxLength={58} defaultValue={p?.title} className="input" /></Field></div>
+      <div className="post-extra"><Field label="Title" hint="The offer or event in a few words. Up to 58 characters."><input name="title" maxLength={58} defaultValue={p?.title} className="input" /></Field></div>
       <div className="post-extra"><Field label="Starts"><input name="start" type="date" defaultValue={p?.start} className="input" /></Field></div><div className="post-extra"><Field label="Ends"><input name="end" type="date" defaultValue={p?.end} className="input" /></Field></div>
-      <div className="post-offer"><Field label="Coupon code (optional)"><input name="coupon" maxLength={58} defaultValue={p?.coupon} className="input" /></Field></div><div className="post-offer"><Field label="Terms (optional)"><input name="terms" maxLength={1000} defaultValue={p?.terms} className="input" /></Field></div>
+      <div className="post-offer"><Field label="Coupon code (optional)" hint="The code customers show or type. Up to 58 characters."><input name="coupon" maxLength={58} defaultValue={p?.coupon} className="input" /></Field></div><div className="post-offer"><Field label="Terms (optional)" hint="A sentence or two. Up to 1,000 characters."><input name="terms" maxLength={1000} defaultValue={p?.terms} className="input" /></Field></div>
     </div>
     <Field label="Text" hint="Say the main thing in the first sentence. No phone numbers: use the Call now button."><textarea name="text" required rows={p ? 7 : 5} maxLength={MAX_POST} defaultValue={p?.text} className="input" /></Field>
     <div className="grid gap-4 sm:grid-cols-2">
       <div className="post-button"><Field label="Button"><Select name="button" defaultValue={p?.button ?? "LEARN_MORE"} className="input">{Object.entries(BUTTONS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field></div>
-      <div className="post-url"><Field label="Page it opens"><input name="url" inputMode="url" defaultValue={p?.url} placeholder="https://" className="input" /></Field></div>
-      <Field label={p ? "New picture (optional)" : "Picture (optional)"}><input name="photo" type="file" accept="image/jpeg,image/png" className="input" /></Field>
+      <div className="post-url"><Field label="Page it opens" hint="One full web address, starting with https://."><input name="url" inputMode="url" defaultValue={p?.url} placeholder="https://" className="input" /></Field></div>
+      <Field label={p ? "New picture (optional)" : "Picture (optional)"} hint="A JPG or PNG, at least 250 × 250 pixels. 1200 × 900 looks good."><input name="photo" type="file" accept="image/jpeg,image/png" className="input" /></Field>
       <Field label="Post on" hint="India time. Empty means right after approval."><input name="at" type="datetime-local" defaultValue={at ? inputTime(at) : ""} className="input" /></Field>
     </div>
   </>;
@@ -113,8 +113,8 @@ export async function GbpPosts({ client: c, location, olderHref }: { client: Cli
 // ── Products ─────────────────────────────────────────────────────────────────
 function ProductForm({ c, place, p }: { c: Client; place: ProfilePlace; p?: GbpProduct }) {
   return <form action={saveProfileProduct} className="space-y-4"><Ids c={c} place={place} />{p && <input type="hidden" name="id" value={p.id} />}
-    <div className="grid gap-4 sm:grid-cols-2"><Field label="Name"><input name="name" required maxLength={58} defaultValue={p?.name} className="input" /></Field><Field label="Category"><input name="category" maxLength={58} defaultValue={p?.category} className="input" /></Field><Field label="Price (optional)"><input name="price" maxLength={40} defaultValue={p?.price} className="input" /></Field><Field label="Page it opens"><input name="link" type="url" defaultValue={p?.link} placeholder="https://" className="input" /></Field></div>
-    <Field label="Description"><textarea name="description" rows={4} maxLength={1000} defaultValue={p?.description} className="input" /></Field><Field label={p?.mediaId ? "New photo (optional)" : "Photo"}><input name="photo" type="file" accept="image/jpeg,image/png" className="input" /></Field>
+    <div className="grid gap-4 sm:grid-cols-2"><Field label="Name" hint="What a customer would call it. Up to 58 characters."><input name="name" required maxLength={58} defaultValue={p?.name} className="input" /></Field><Field label="Category" hint="A group of your own, in two or three words, such as Repairs."><input name="category" maxLength={58} defaultValue={p?.category} className="input" /></Field><Field label="Price (optional)" hint="As customers should read it, such as ₹500 or From ₹500."><input name="price" maxLength={40} defaultValue={p?.price} className="input" /></Field><Field label="Page it opens" hint="One full web address, starting with https://."><input name="link" type="url" defaultValue={p?.link} placeholder="https://" className="input" /></Field></div>
+    <Field label="Description" hint="What it is and who it is for. Up to 1,000 characters."><textarea name="description" rows={4} maxLength={1000} defaultValue={p?.description} className="input" /></Field><Field label={p?.mediaId ? "New photo (optional)" : "Photo"} hint="A JPG or PNG, at least 250 × 250 pixels. 1200 × 900 looks good."><input name="photo" type="file" accept="image/jpeg,image/png" className="input" /></Field>
     <SubmitButton permission="edit_content" className="btn-primary btn-sm" pendingText="Saving…">Save product</SubmitButton></form>;
 }
 export async function GbpProducts({ client: c, location }: { client: Client; location?: string }) {
@@ -149,7 +149,7 @@ export async function Listings({ client: c, location }: { client: Client; locati
   return <>
     <BranchBar c={c} places={branches.map((x) => ({ id: x.id, short: x.label }))} id={b.id} part="listings" badge={Object.fromEntries(branches.map((x) => [x.id, x.sites.filter((s) => s.result === "differs").length]))} />
     <Card id="listings" title={`Listed on ${n} of ${wanted.length} sites`} className="mb-6 scroll-mt-24" padded={false} actions={wrong ? <Badge tone="red">{`${wrong} with a different phone`}</Badge> : undefined}>
-      <div className="space-y-3 px-5 pt-5"><Meter done={n} of={wanted.length} tone={n === wanted.length ? "green" : "blue"} /><p className="text-sm text-slate-600">No listing yet? Create it, then paste its link here. The Hub checks that the phone number matches Google.</p></div>
+      <div className="space-y-3 px-5 pt-5"><Meter done={n} of={wanted.length} tone={n === wanted.length ? "green" : "blue"} /><p className="text-sm text-slate-600">No listing yet? Create it, then paste its full link here, starting with https://. The Hub checks that the phone number matches Google.</p></div>
       <form key={b.id} action={saveListingLinks} className="mt-4"><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="location" value={b.id} />
         <ul className="divide-y divide-slate-100 border-y border-slate-100">{b.sites.map((s) => <li key={s.id} className="grid items-center gap-x-4 gap-y-2 px-5 py-3 text-sm md:grid-cols-[13rem_minmax(0,1fr)_14rem]">
           <span className="flex items-center gap-3 font-medium text-slate-900"><Mark state={s.skip ? "none" : s.url && s.result !== "differs" ? "done" : "todo"} />{s.name}</span>

@@ -26,16 +26,16 @@ export default async function ResetPasswordPage({ params, searchParams }: { para
         ) : (
           <form action={resetPassword}>
             <h1 className="mt-1 text-xl font-semibold">Choose a new password</h1>
-            <p className="mt-2 text-sm text-slate-500">For {owner.email}. Use at least 12 characters. You&apos;ll be signed out everywhere else.</p>
+            <p className="mt-2 text-sm text-slate-500">For {owner.email}. You&apos;ll be signed out everywhere else.</p>
             {error && <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
             <input type="hidden" name="token" value={token} />
             <div className="mt-5">
               <label htmlFor="new-password" className="label">New password</label>
-              <PasswordInput id="new-password" name="password" required minLength={12} autoComplete="new-password" className="input" />
+              <PasswordInput id="new-password" name="password" required minLength={12} autoComplete="new-password" className="input" /><small className="field-note">12 to 72 characters.</small>
             </div>
             <div className="mt-3">
               <label htmlFor="confirm-password" className="label">Confirm new password</label>
-              <PasswordInput id="confirm-password" name="confirm" required minLength={12} autoComplete="new-password" className="input" />
+              <PasswordInput id="confirm-password" name="confirm" required minLength={12} autoComplete="new-password" className="input" /><small className="field-note">Type the same password again.</small>
             </div>
             <SubmitButton className="btn-primary mt-6 w-full" pendingText="Saving…">Update password</SubmitButton>
           </form>

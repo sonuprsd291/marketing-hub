@@ -15,7 +15,7 @@ export function TaskForm({ action, back, task, clients, members, clientId, me, s
   return <form action={action} className="space-y-4">
     {t && <input type="hidden" name="id" value={t.id} />}
     <input type="hidden" name="back" value={back} />
-    <label className="block"><span className="label">Task</span><input name="title" required maxLength={200} className="input" defaultValue={t?.title} placeholder="e.g. Design Diwali posts (put the number in Target)" /></label>
+    <label className="block"><span className="label">Task</span><input name="title" required maxLength={200} className="input" defaultValue={t?.title} placeholder="e.g. Design Diwali posts" /><small className="field-note">What needs doing, in one line. Put how many in Target.</small></label>
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       <label className="block"><span className="label">Client</span>
         <Select name="clientId" className="input" defaultValue={t ? t.clientId ?? "" : clientId ?? ""} searchable>
@@ -37,13 +37,13 @@ export function TaskForm({ action, back, task, clients, members, clientId, me, s
       {!t && <label className="block"><span className="label">Status</span>
         <Select name="status" className="input" defaultValue="todo">{TASK_STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</Select>
       </label>}
-      <label className="block"><span className="label">Time estimate</span><input name="estimate" className="input" defaultValue={t?.estimateMinutes ? fmtMinutes(t.estimateMinutes) : ""} placeholder="e.g. 2h or 45m" /></label>
+      <label className="block"><span className="label">Time estimate</span><input name="estimate" className="input" defaultValue={t?.estimateMinutes ? fmtMinutes(t.estimateMinutes) : ""} placeholder="e.g. 2h or 45m" /><small className="field-note">Hours and minutes: 2h, 45m or 1h 30m. Up to 24h.</small></label>
       <RepeatField {...(t ? repeatChoice(t) : {})} />
-      <label className="block"><span className="label">Target <span className="font-normal text-slate-500">(per day if it repeats)</span></span><input name="target" type="number" min={1} max={1000} step={1} className="input" defaultValue={t?.target ?? ""} placeholder="e.g. 3 backlinks" /></label>
+      <label className="block"><span className="label">Target <span className="font-normal text-slate-500">(per day if it repeats)</span></span><input name="target" type="number" min={1} max={1000} step={1} className="input" defaultValue={t?.target ?? ""} placeholder="e.g. 3" /><small className="field-note">How many to make. A whole number, 1 to 1,000.</small></label>
       <label className="block"><span className="label">Repeat until <span className="font-normal text-slate-500">(repeating work)</span></span><input type="date" name="endDate" className="input" defaultValue={t?.endDate ?? ""} /></label>
       {t?.status === "done" && <label className="block"><span className="label">Work date <span className="font-normal text-slate-500">(month it counts in)</span></span><input type="date" name="workDate" className="input" defaultValue={t.workDate ?? ""} /></label>}
     </div>
-    <label className="block"><span className="label">Details / brief</span><textarea name="description" rows={t ? 5 : 3} maxLength={5000} className="input" defaultValue={t?.description ?? ""} placeholder="What needs doing, links to the brief, references…" /></label>
+    <label className="block"><span className="label">Details / brief</span><textarea name="description" rows={t ? 5 : 3} maxLength={5000} className="input" defaultValue={t?.description ?? ""} placeholder="What needs doing, links to the brief, references…" /><small className="field-note">Everything the person needs to start. Several lines are fine.</small></label>
     <LinksField links={t ? taskLinks(t) : []} />
     <input type="hidden" name="clientVisible" value="" />
     <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="clientVisible" value="on" defaultChecked={t ? t.clientVisible : true} /> Show in the client&apos;s report</label>

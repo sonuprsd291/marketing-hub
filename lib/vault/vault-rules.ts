@@ -6,27 +6,27 @@
 import type { UserRole } from "../permissions";
 
 export type FieldKind = "text" | "url" | "secret" | "notes" | "date";
-export type FieldDef = { key: string; label: string; kind: FieldKind; placeholder?: string };
+export type FieldDef = { key: string; label: string; kind: FieldKind; placeholder?: string; /** What to type, shown under the box. */ hint: string };
 export type Sensitivity = "high" | "medium";
 export type EntryTypeDef = { id: string; label: string; sensitivity: Sensitivity; fields: FieldDef[]; hint?: string };
 
-const title: FieldDef = { key: "title", label: "Name", kind: "text", placeholder: "e.g. Main website admin" };
-const loginUrl: FieldDef = { key: "url", label: "Login page", kind: "url", placeholder: "https://example.com/wp-admin" };
-const username: FieldDef = { key: "username", label: "Username or email", kind: "text" };
-const password: FieldDef = { key: "password", label: "Password", kind: "secret" };
-const totp: FieldDef = { key: "totp", label: "2FA secret (only for shared accounts)", kind: "secret" };
-const notes: FieldDef = { key: "notes", label: "Notes", kind: "notes" };
+const title: FieldDef = { key: "title", label: "Name", kind: "text", placeholder: "e.g. Main website admin", hint: "What this login is for, so others can find it." };
+const loginUrl: FieldDef = { key: "url", label: "Login page", kind: "url", placeholder: "https://example.com/wp-admin", hint: "The page where you sign in, starting with https://." };
+const username: FieldDef = { key: "username", label: "Username or email", kind: "text", hint: "Exactly as you type it to sign in." };
+const password: FieldDef = { key: "password", label: "Password", kind: "secret", hint: "Capital letters and spaces count." };
+const totp: FieldDef = { key: "totp", label: "2FA secret (only for shared accounts)", kind: "secret", hint: "The long setup key the site shows beside its QR code, not a 6-digit code." };
+const notes: FieldDef = { key: "notes", label: "Notes", kind: "notes", hint: "Anything else needed to sign in. Locked like the password." };
 const viaInvite = "Prefer the client's invite or partner access over their own password; note which here.";
 
 export const ENTRY_TYPES: EntryTypeDef[] = [
   { id: "website", label: "Website admin", sensitivity: "high", fields: [title, loginUrl, username, password, totp, notes] },
   { id: "hosting", label: "Hosting (Hostinger, cPanel)", sensitivity: "high", fields: [title, { ...loginUrl, label: "Panel address", placeholder: "https://hpanel.hostinger.com" }, { ...username, label: "Account email" }, password, totp, notes] },
-  { id: "domain", label: "Domain registrar", sensitivity: "high", fields: [title, { ...loginUrl, label: "Registrar login page" }, { ...username, label: "Account" }, password, totp, { key: "renewal", label: "Renewal date", kind: "date" }, notes] },
-  { id: "email", label: "Email account", sensitivity: "high", fields: [title, { ...username, label: "Email address" }, password, { key: "recovery", label: "Recovery email or phone", kind: "text" }, totp, notes] },
-  { id: "google", label: "Google account (Ads, Analytics, Search Console, Business Profile, Merchant Center)", sensitivity: "medium", hint: viaInvite, fields: [title, { ...username, label: "Account email" }, { ...password, label: "Password (or leave blank: via client invite)" }, { key: "ids", label: "Account IDs", kind: "text" }, notes] },
-  { id: "meta", label: "Meta (Business Manager, Facebook Page, Instagram)", sensitivity: "medium", hint: viaInvite, fields: [title, { ...username, label: "Account" }, { ...password, label: "Password (or leave blank: via partner access)" }, { key: "ids", label: "Business and Page IDs", kind: "text" }, notes] },
+  { id: "domain", label: "Domain registrar", sensitivity: "high", fields: [title, { ...loginUrl, label: "Registrar login page" }, { ...username, label: "Account" }, password, totp, { key: "renewal", label: "Renewal date", kind: "date", hint: "When the domain must be paid for again." }, notes] },
+  { id: "email", label: "Email account", sensitivity: "high", fields: [title, { ...username, label: "Email address" }, password, { key: "recovery", label: "Recovery email or phone", kind: "text", hint: "Where the account sends its codes." }, totp, notes] },
+  { id: "google", label: "Google account (Ads, Analytics, Search Console, Business Profile, Merchant Center)", sensitivity: "medium", hint: viaInvite, fields: [title, { ...username, label: "Account email" }, { ...password, label: "Password (or leave blank: via client invite)" }, { key: "ids", label: "Account IDs", kind: "text", hint: "Separate several with commas." }, notes] },
+  { id: "meta", label: "Meta (Business Manager, Facebook Page, Instagram)", sensitivity: "medium", hint: viaInvite, fields: [title, { ...username, label: "Account" }, { ...password, label: "Password (or leave blank: via partner access)" }, { key: "ids", label: "Business and Page IDs", kind: "text", hint: "Separate several with commas." }, notes] },
   { id: "tool", label: "Other tool (Canva, IndiaMART, CRM)", sensitivity: "medium", fields: [title, loginUrl, username, password, notes] },
-  { id: "note", label: "Secure note", sensitivity: "high", hint: "Licence keys, FTP details, recovery codes.", fields: [title, { key: "notes", label: "Note", kind: "notes" }] },
+  { id: "note", label: "Secure note", sensitivity: "high", hint: "Licence keys, FTP details, recovery codes.", fields: [title, { key: "notes", label: "Note", kind: "notes", hint: "Several lines are fine. Locked like a password." }] },
 ];
 export const ENTRY_TYPE_IDS = ENTRY_TYPES.map((t) => t.id);
 export const entryType = (id: string) => ENTRY_TYPES.find((t) => t.id === id) ?? ENTRY_TYPES[ENTRY_TYPES.length - 1];

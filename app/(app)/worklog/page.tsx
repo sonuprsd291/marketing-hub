@@ -129,17 +129,17 @@ function WorkLogForm({ back, day, today, earliest, clients, tasks, clientId, ent
   return <form action={entry ? updateWorkLog : addWorkLog} className="space-y-4">
     <input type="hidden" name="back" value={back} />
     {entry && <input type="hidden" name="id" value={entry.id} />}
-    <textarea name="note" required maxLength={2000} rows={2} className="input" defaultValue={entry?.note} placeholder="e.g. Designed 3 Diwali posts, Built 5 backlinks, Client call about January plan" autoFocus={!!entry} />
-    <p className="-mt-2 text-xs text-slate-400">Don&apos;t write lead names, phone numbers or emails here.</p>
+    <textarea name="note" required maxLength={2000} rows={2} className="input" defaultValue={entry?.note} placeholder="e.g. Designed 3 Diwali posts, built 5 backlinks" autoFocus={!!entry} />
+    <small className="field-note is-row">What you did, in a line or two. Don&apos;t write lead names, phone numbers or emails here.</small>
     <div className="grid gap-3 sm:grid-cols-3">
       <label className="block"><span className="label">Client</span><Select name="clientId" className="input" defaultValue={clientId} searchable><option value="">Internal (agency)</option>{clientOptionNodes(clients)}</Select></label>
       <label className="block"><span className="label">Service</span><Select name="service" className="input" defaultValue={entry?.service ?? task?.service ?? "other"}>{TASK_SERVICES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</Select></label>
-      <label className="block"><span className="label">Date</span><input type="date" name="day" className="input" defaultValue={day} max={today} min={earliest} required /></label>
+      <label className="block"><span className="label">Date</span><input type="date" name="day" className="input" defaultValue={day} max={today} min={earliest} required /><small className="field-note">The day you did the work.</small></label>
     </div>
     <details className="text-sm" open={!!(entry?.link || entry?.taskId || task)}>
       <summary>Link or task (optional)</summary>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <label className="block"><span className="label">Link to the work</span><input name="link" type="url" className="input" defaultValue={entry?.link ?? ""} placeholder="https://…" /></label>
+        <label className="block"><span className="label">Link to the work</span><input name="link" type="url" className="input" defaultValue={entry?.link ?? ""} placeholder="https://…" /><small className="field-note">One full web address: a post, page, document or design.</small></label>
         <label className="block"><span className="label">For a task</span><Select name="taskId" className="input" defaultValue={entry?.taskId ?? task?.id ?? ""} searchable><option value="">No task</option>{tasks.map((t) => <option key={t.id} value={t.id}>{t.clientName ? `${t.clientName} · ` : ""}{t.title}</option>)}</Select></label>
       </div>
     </details>

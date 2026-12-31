@@ -35,7 +35,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: SP })
         })}</ul> : <div className="p-5"><Empty title="No messages waiting">Write one below. Nothing is sent until you approve it here.</Empty></div>}
       </Card>
       {!waiting.length && <Card title={`Write a message to @${r.creator}`} className="mb-6"><form action={writeTestMessage} className="space-y-3">
-        <Field label="Message"><textarea name="text" required maxLength={1000} rows={4} className="input" /></Field><SubmitButton className="btn btn-sm">Save for approval</SubmitButton></form></Card>}
+        <Field label="Message" hint="What the creator will read, up to 1,000 characters."><textarea name="text" required maxLength={1000} rows={4} className="input" /></Field><SubmitButton className="btn btn-sm">Save for approval</SubmitButton></form></Card>}
       <CreatorSearch c={c} month={thisMonth()} back="/review" q={query} base="/review" readOnly repliesFrom={r.creator} />
     </main>
   </div>;

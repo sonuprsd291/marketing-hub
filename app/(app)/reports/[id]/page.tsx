@@ -16,6 +16,8 @@ import { ReportFrame } from "@/components/report-frame";
 import { SubmitButton } from "@/components/client-widgets";
 import { saveReportSummary, saveTeamSummary, sendReportNow, deleteReport } from "../../actions";
 
+const FORMAT_NOTE = <small className="field-note">Start a line with <code>###</code> for a heading or <code>-</code> for a bullet. Put <code>**</code> on both sides of a word to make it bold.</small>;
+
 export default async function ReportPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
@@ -80,7 +82,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         <form action={saveReportSummary} className="space-y-3">
           <input type="hidden" name="id" value={r.id} /><input type="hidden" name="returnTo" value={base} />
           <textarea name="summary" aria-label="Summary" rows={18} defaultValue={r.summary ?? ""} className="input text-sm leading-relaxed" />
-          <p className="text-xs text-gray-500">Start a line with <code>###</code> for a heading or <code>-</code> for a bullet. Put <code>**</code> on both sides of a word to make it bold.</p>
+          {FORMAT_NOTE}
           <SubmitButton className="btn-primary" pendingText="Saving…">Save and see the report</SubmitButton>
         </form>
       </Card>
@@ -93,6 +95,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
           <form action={saveTeamSummary} className="mt-3 space-y-3">
             <input type="hidden" name="id" value={r.id} /><input type="hidden" name="returnTo" value={here} />
             <textarea name="teamSummary" aria-label="Team notes" rows={16} defaultValue={r.teamSummary ?? ""} className="input text-sm leading-relaxed" />
+            {FORMAT_NOTE}
             <SubmitButton className="btn-primary" pendingText="Saving…">Save team notes</SubmitButton>
           </form>
         </details>

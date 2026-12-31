@@ -27,10 +27,10 @@ export async function ContentHubPage({ searchParams }: { searchParams: SP }) {
     <Flash sp={sp} />
     <Card title="Ask for new content" className="mb-6">
       <form action={askForContent} className="grid gap-4 sm:grid-cols-2"><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="back" value={back} />
-        <div className="sm:col-span-2"><Field label="What is it about?"><input name="topic" required maxLength={200} className="input" placeholder="e.g. Why cartons keep water fresh" /></Field></div>
+        <div className="sm:col-span-2"><Field label="What is it about?" hint="One subject for one piece, in a few words. Up to 200 characters."><input name="topic" required maxLength={200} className="input" placeholder="e.g. How to choose a first piano" /></Field></div>
         <Field label="Kind"><Select name="kind" className="input" defaultValue="reel">{HUB_KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</Select></Field>
         <Field label="Day to post (optional)"><input type="date" name="day" className="input" /></Field>
-        <div className="sm:col-span-2"><Field label="Notes (optional)"><textarea name="note" rows={3} maxLength={1000} className="input" /></Field></div>
+        <div className="sm:col-span-2"><Field label="Notes (optional)" hint="What the writer or designer should know: facts, links, must-haves. Up to 1,000 characters."><textarea name="note" rows={3} maxLength={1000} className="input" /></Field></div>
         <div className="sm:col-span-2"><SubmitButton className="btn-primary" pendingText="Asking…">Ask Content Hub</SubmitButton></div>
       </form>
       <p className="mt-3 text-xs text-slate-500">Content Hub runs on your computer. It collects requests while it is open and puts them in its calendar. Nothing is written or posted by itself.</p>

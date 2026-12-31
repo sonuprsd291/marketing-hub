@@ -1,6 +1,7 @@
 "use server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { readForm } from "@/lib/form-text";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db, tasks, taskLogs, clients } from "@/lib/db";
@@ -10,7 +11,7 @@ import { SERVICE_KEYS, STATUS_KEYS, PRIORITY_KEYS, parseMinutes, deliverableErro
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const optional = (v: string) => (v ? v : null);
-const message = (e: unknown) => (e instanceof z.ZodError ? "Please check the form: " + e.issues.map((i) => i.path.join(".") || i.message).join(", ") : e instanceof Error ? e.message : "Something went wrong.");
+const message = (e: unknown) => (e instanceof z.ZodError ? "Something in the form was not understood. Reload the page and try again." : e instanceof Error ? e.message : "Something went wrong.");
 function back(fd: FormData, fallback = "/tasks") { const b = field(fd, "back"); return b.startsWith("/") && !b.startsWith("//") ? b : fallback; }
 function done(to: string, msg: { ok?: string; error?: string }): never {
   const u = new URL(to, "http://x");
@@ -45,7 +46,7 @@ function readFields(fd: FormData) {
   const target = parseTarget(field(fd, "target")) ?? named.target;
   const endDate = repeat.recurrence !== "none" ? optional(field(fd, "endDate")) : null;
   if (endDate) day.parse(endDate);
-  return { ...fields.parse({
+  return { ...readForm({ title: "Task", description: "Details / brief", type: "Type of work", dueDate: "Due date", estimateMinutes: "Time estimate" }, fields, {
     title: named.title, description: optional(field(fd, "description")), clientId: optional(field(fd, "clientId")),
     service: field(fd, "service") || guessService(named.title), type: optional(field(fd, "type")), priority: field(fd, "priority") || "normal",
     assigneeId: optional(field(fd, "assigneeId")), dueDate: optional(field(fd, "dueDate")), estimateMinutes: minutes,

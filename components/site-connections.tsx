@@ -68,7 +68,7 @@ export function SiteConnections({ clientId, connections, websiteType, services =
         <form action={saveSiteConnection} className="grid gap-4 md:grid-cols-2">
           <input type="hidden" name="clientId" value={clientId} />
           <input type="hidden" name="provider" value="wordpress" />
-          <Field label="Site URL">
+          <Field label="Site URL" hint="The home page address, starting with https://.">
             <input name="siteUrl" required defaultValue={wp?.siteUrl ?? ""} className="input" placeholder="https://brand.com" />
           </Field>
           <Field label="WordPress username" hint="An Editor or Administrator (Shop Manager for WooCommerce orders)">

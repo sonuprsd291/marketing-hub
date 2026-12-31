@@ -53,7 +53,7 @@ export async function AlertsHistory({ sp, client }: { sp: Awaited<SP>; client: C
             <input type="hidden" name="returnTo" value={here} />
             {!a.resolved && <><SubmitButton className="btn-primary btn-sm" name="how" value="fixed">Resolved</SubmitButton><SubmitButton className="btn btn-sm" name="how" value="ours">{REMOVAL_ALERTS.includes(a.type) ? "We removed these on purpose" : "This was us"}</SubmitButton>{a.severity !== "critical" && <SubmitButton className="btn btn-sm" name="how" value="away">Put away</SubmitButton>}</>}
             <details className="alert-card-more"><summary>{a.note ? "Edit note" : "Note and details"}</summary>
-              <div className="alert-close"><input name="note" defaultValue={a.note ?? ""} maxLength={ALERT_NOTE_MAX} aria-label="Note" placeholder={a.resolved ? "Note" : "Note, e.g. We paused the ads on purpose"} className="input" /><SubmitButton className="btn btn-sm">Save note</SubmitButton></div>
+              <div className="alert-close"><input name="note" defaultValue={a.note ?? ""} maxLength={ALERT_NOTE_MAX} aria-label="Note" placeholder={a.resolved ? "Note" : "e.g. Ads paused by us"} className="input" /><SubmitButton className="btn btn-sm">Save note</SubmitButton><small className="field-note is-row">What happened, in one line, up to {ALERT_NOTE_MAX} characters. Reports use it.</small></div>
               {!a.resolved && <p>{checkLine(a, when)}</p>}
               {e && <p><b>Likely why (AI{e.confidence === "low" ? ", unsure" : ""}):</b> {e.why} This is a suggestion for the team. Reports use only your note.</p>}
               {h.length > 0 && <ul>{h.map((x) => <li key={x.id}>{when(x.at)} · {EVENT[x.kind] ?? x.kind} · {x.by}{x.note ? `: ${x.note}` : ""}</li>)}</ul>}

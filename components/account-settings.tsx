@@ -22,7 +22,7 @@ export function AccountSettings({user}:{user:{name:string;email:string;role:User
   return <div className="account-settings">
     <Card id="settings-account" title="Profile" actions={<Badge tone="indigo">{ROLE_LABEL[user.role]}</Badge>}>
       <form action={saveOwnProfile} className="grid gap-4 md:grid-cols-2">
-        <Field label="Your name"><input name="name" required maxLength={120} defaultValue={user.name} className="input" autoComplete="name"/></Field>
+        <Field label="Your name" hint="As your team should see it."><input name="name" required maxLength={120} defaultValue={user.name} className="input" autoComplete="name"/></Field>
         <Field label="Sign-in email" hint="This is your login. Ask an owner to change it."><input readOnly value={user.email} className="input"/></Field>
         <div className="md:col-span-2"><SubmitButton permission="edit_profile" className="btn-primary">Save profile</SubmitButton></div>
       </form>
@@ -30,9 +30,9 @@ export function AccountSettings({user}:{user:{name:string;email:string;role:User
 
     <Card id="settings-security" title="Password">
       <form action={changeOwnPassword} className="grid max-w-xl gap-4">
-        <Field label="Current password"><PasswordInput name="current" required autoComplete="current-password"/></Field>
-        <Field label="New password" hint="At least 12 characters, up to 72 UTF-8 bytes."><PasswordInput name="password" required minLength={12} maxLength={72} autoComplete="new-password"/></Field>
-        <Field label="Confirm new password"><PasswordInput name="confirm" required minLength={12} maxLength={72} autoComplete="new-password"/></Field>
+        <Field label="Current password" hint="The one you sign in with now."><PasswordInput name="current" required autoComplete="current-password"/></Field>
+        <Field label="New password" hint="12 to 72 characters."><PasswordInput name="password" required minLength={12} maxLength={72} autoComplete="new-password"/></Field>
+        <Field label="Confirm new password" hint="Type the new password again."><PasswordInput name="confirm" required minLength={12} maxLength={72} autoComplete="new-password"/></Field>
         <div><SubmitButton permission="edit_profile" className="btn-primary" pendingText="Changing password…">Change password</SubmitButton></div>
       </form>
     </Card>

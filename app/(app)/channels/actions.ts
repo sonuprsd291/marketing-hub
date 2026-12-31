@@ -22,6 +22,7 @@ import { buildGmbDraft, buildRefreshDraft } from "@/lib/content-drafts";
 import { analysePage, savedPageAnalysis, withAnalysis } from "@/lib/page-analysis";
 import { editorialError } from "@/lib/editorial-policy";
 import { isGoogleReviewUrl } from "@/lib/review-rules";
+import { readBox, readForm } from "@/lib/form-text";
 const channelSchema=z.enum(["seo","paid","social"]);
 const field=(fd:FormData,key:string)=>String(fd.get(key)??"").trim();
 async function context(fd:FormData) {
@@ -40,12 +41,12 @@ function finish(fd:FormData,message:{ok?:string;error?:string}):never {
   if(message.ok)url.searchParams.set("ok",message.ok);if(message.error)url.searchParams.set("error",message.error.slice(0,350));
   revalidatePath("/","layout");redirect(url.pathname+url.search);
 }
-const errorText=(error:unknown)=>error instanceof Error?error.message:"Could not complete this action.";
+const errorText=(error:unknown)=>error instanceof z.ZodError?"Something in the form was not understood. Reload the page and try again.":error instanceof Error?error.message:"Could not complete this action.";
 export async function createChannelTask(fd:FormData) {
   await requirePermission("edit_content");
   if(field(fd,"manual")!=="on"){const {generateChannelPlan}=await import("@/lib/channel-plans");return generateChannelPlan(fd,true);}
   let message:{ok?:string;error?:string};
-  try {const {channel,c,current}=await context(fd);const title=z.string().min(1).max(180).parse(field(fd,"title")),brief=z.string().max(10000).parse(field(fd,"brief"));await db.insert(contentIdeas).values({clientId:c.id,type:"channel_task",title,brief,status:"approved",data:{channel,kind:"task",period:current}});message={ok:"Task added."};}catch(error){message={error:errorText(error)};}
+  try {const {channel,c,current}=await context(fd);const title=readBox("Task title",z.string().min(1).max(180),field(fd,"title")),brief=readBox("Task details",z.string().max(10000),field(fd,"brief"));await db.insert(contentIdeas).values({clientId:c.id,type:"channel_task",title,brief,status:"approved",data:{channel,kind:"task",period:current}});message={ok:"Task added."};}catch(error){message={error:errorText(error)};}
   finish(fd,message);
 }
 const approvedData=(d:Record<string,unknown>,more:Record<string,unknown>)=>{const n={...d,...more};delete n.backToReview;return n;};
@@ -57,7 +58,7 @@ export async function updateChannelWork(fd:FormData) {
     const idea=await db.query.contentIdeas.findFirst({where:and(eq(contentIdeas.id,id),eq(contentIdeas.clientId,c.id))});
     if(!idea||ideaChannel(idea)!==channel)throw new Error("Work item not found in this client/channel.");
     const status=z.enum(["new","approved","done","dismissed"]).parse(field(fd,"status"));
-    const owner=z.string().max(120).parse(field(fd,"owner")),due=field(fd,"due");if(due&&!validDay(due))throw new Error("Choose a valid due date.");
+    const owner=readBox("Owner",z.string().max(120),field(fd,"owner")),due=field(fd,"due");if(due&&!validDay(due))throw new Error("Choose a valid due date.");
     const start=status==="approved"&&idea.status!=="approved"&&idea.status!=="done"&&channel!=="social"&&isIdea(idea);const base:Record<string,unknown>=start?approvedData(idea.data,await acceptIdea(idea,fd.get("acceptRules")==="1")):{...idea.data};if(fd.has("owner")){base.owner=owner;base.due=due||null;}if(status==="done"&&idea.status!=="done"){base.doneAt=new Date().toISOString();delete base.outcome;}if(status!=="done"&&idea.status==="done")delete base.doneAt;if(status==="new"&&idea.status!=="new")base.restoredAt=new Date().toISOString();await db.update(contentIdeas).set({status,data:base,...(status==="new"?{lastOpenedAt:new Date()}:{})}).where(and(eq(contentIdeas.id,id),eq(contentIdeas.clientId,c.id)));
     message={ok:status==="approved"?"Added to the task queue.":`Work item marked ${status}.`};
   }catch(error){message={error:errorText(error)};}
@@ -68,7 +69,7 @@ export async function draftChannelArticle(fd:FormData) {
   let message:{ok?:string;error?:string};
   try {
     const {c,current}=await context(fd),refresh=field(fd,"kind")==="refresh";
-    const title=z.string().min(1).max(180).parse(field(fd,"title")),brief=z.string().min(10).max(18000).parse(field(fd,"brief"));
+    const title=readBox("Article title",z.string().min(1).max(180),field(fd,"title")),brief=readBox("Brief",z.string().min(10).max(18000),field(fd,"brief"));
     const keywords=field(fd,"keywords").split(",").map(x=>x.trim()).filter(Boolean).slice(0,12);
     const source=field(fd,"sourceUrl");if(source&&!z.url().refine(url=>url.startsWith("https://")).safeParse(source).success)throw new Error("Use an HTTPS source page URL.");
         const links=await internalLinkPlan(c,[title,...keywords,brief.slice(0,400)],source||undefined);
@@ -89,7 +90,7 @@ export async function saveChannelArticle(fd:FormData) {
 export async function generateChannelAdCopy(fd:FormData) {
   await requirePermission("edit_content");
   let message:{ok?:string;error?:string};
-  try {const {c}=await context(fd),bp=c.businessProfile??{},product=z.string().max(300).parse(field(fd,"product")),details=z.string().max(2000).parse(field(fd,"offer")),audience=z.string().max(2000).parse(field(fd,"audience"))||bp.audience||"",platform=z.enum(["google","meta","both"]).parse(field(fd,"platform"));
+  try {const {c}=await context(fd),bp=c.businessProfile??{},product=z.string().max(300).parse(field(fd,"product")),details=readBox("Offer or details for this ad",z.string().max(2000),field(fd,"offer")),audience=readBox("Audience",z.string().max(2000),field(fd,"audience"))||bp.audience||"",platform=z.enum(["google","meta","both"]).parse(field(fd,"platform"));
     const offer=[product,details].filter(Boolean).join(" — ")||(bp.offerings?`The brand overall: ${bp.offerings.slice(0,600)}`:"");
     if(!offer)throw new Error("Type what to advertise, or add “What you sell” in Client setup.");
     for(const p of platform==="both"?["google","meta"] as const:[platform])await generateAdCopy(c,{offer,audience,platform:p});message={ok:`${platform==="both"?"Google and Meta":platform==="google"?"Google":"Meta"} ads written. Check them below, then copy into the ad account.`};}catch(error){message={error:errorText(error)};}
@@ -104,14 +105,14 @@ export async function channelIdeaToSocial(fd:FormData) {
 export async function saveGmbProfile(fd:FormData) {
   await requirePermission("manage_clients");
   let message:{ok?:string;error?:string};
-  try {const {c}=await context(fd);const profile=z.object({name:z.string().min(1).max(180),url:z.url().refine(v=>new URL(v).protocol==="https:"),address:z.string().max(1000),phone:z.string().max(80),category:z.string().max(180),reviewUrl:z.string().max(500).refine(v=>!v||isGoogleReviewUrl(v),"The review link must be an https Google link (g.page, google.com or maps.app.goo.gl).")}).parse({name:field(fd,"name"),url:field(fd,"profileUrl"),address:field(fd,"address"),phone:field(fd,"phone"),category:field(fd,"category"),reviewUrl:field(fd,"reviewUrl")});await setSetting(`gmb_profile:${c.id}`,JSON.stringify(profile));message={ok:"Business details saved."};}catch(error){message={error:errorText(error)};}
+  try {const {c}=await context(fd);const profile=readForm({name:"Business name",url:"Google Business / Maps profile URL",address:"Public address",phone:"Public phone",category:"Primary category",reviewUrl:"Review link"},z.object({name:z.string().min(1).max(180),url:z.url({protocol:/^https$/}),address:z.string().max(1000),phone:z.string().max(80),category:z.string().max(180),reviewUrl:z.string().max(500).refine(v=>!v||isGoogleReviewUrl(v),"The review link must be an https Google link (g.page, google.com or maps.app.goo.gl).")}),{name:field(fd,"name"),url:field(fd,"profileUrl"),address:field(fd,"address"),phone:field(fd,"phone"),category:field(fd,"category"),reviewUrl:field(fd,"reviewUrl")});await setSetting(`gmb_profile:${c.id}`,JSON.stringify(profile));message={ok:"Business details saved."};}catch(error){message={error:errorText(error)};}
   finish(fd,message);
 }
 
 export async function draftGmbContent(fd:FormData) {
   await requirePermission("edit_content");
   let message:{ok?:string;error?:string};
-  try {const {c,current}=await context(fd),kind=z.enum(["post","review_reply","local_tasks","profile_boost"]).parse(field(fd,"kind")),brief=z.string().min(5).max(10000).parse(field(fd,"brief"));await buildGmbDraft(c,current,kind,brief);message={ok:"GMB draft saved for review. Publish manually in Google Business Profile."};}catch(error){message={error:errorText(error)};}
+  try {const {c,current}=await context(fd),kind=z.enum(["post","review_reply","local_tasks","profile_boost"]).parse(field(fd,"kind")),brief=readBox("Verified business facts, update or review text",z.string().min(5).max(10000),field(fd,"brief"));await buildGmbDraft(c,current,kind,brief);message={ok:"GMB draft saved for review. Publish manually in Google Business Profile."};}catch(error){message={error:errorText(error)};}
   finish(fd,message);
 }
 
@@ -222,7 +223,7 @@ export async function setPostImage(fd:FormData) {
   let message:{ok?:string;error?:string};
   try {
     const {c}=await context(fd),id=z.uuid().parse(field(fd,"id"));
-    const imageUrl=z.url().refine(v=>new URL(v).protocol==="https:","Image URL must start with https://").parse(field(fd,"imageUrl"));
+    const imageUrl=readBox("Image link",z.url({protocol:/^https$/}),field(fd,"imageUrl"));
     const post=await db.query.socialPosts.findFirst({where:and(eq(socialPosts.id,id),eq(socialPosts.clientId,c.id))});
     if(!post)throw new Error("Post not found.");
     if(post.status==="published")throw new Error("This post is already published.");

@@ -188,9 +188,9 @@ function Releases({ c, w, back }: { c: Client; w: Workbook; back: string }) {
     </Table>}
     <details className="border-t border-slate-100 px-5 py-4" open={!rows.length}><summary>Log a change made outside the Hub</summary>
       <form action={A.logOutside} className="mt-3 grid gap-2 md:grid-cols-3"><Hidden c={c} back={back} />
-        <textarea name="urls" required rows={3} placeholder="Page addresses, one per line" className={cn(input, "md:col-span-3")} />
+        <label className="text-xs text-slate-600 md:col-span-3">Pages that changed<textarea name="urls" required rows={3} placeholder={"https://example.com/page-one\nhttps://example.com/page-two"} className={input} /><small className="field-note">One full page address per line.</small></label>
         <label className="text-xs text-slate-600">Date it changed<input name="changedOn" type="date" required max={today()} min={daysAgo(365)} className={input} /></label>
-        <label className="text-xs text-slate-600 md:col-span-2">What changed and why (the client sees this in their report)<input name="reason" required maxLength={600} className={input} /></label>
+        <label className="text-xs text-slate-600 md:col-span-2">What changed and why (the client sees this in their report)<input name="reason" required maxLength={600} className={input} /><small className="field-note">One or two sentences, up to 600 characters.</small></label>
         <div><SubmitButton className="btn-primary btn-sm" pendingText="Saving…">Log the change</SubmitButton></div></form></details>
   </Card>;
 }
@@ -349,8 +349,8 @@ function PageDetail({ c, w, p, tab, sp }: { c: Client; w: Workbook; p: SeoPage; 
       <Card title="Brief" className="lg:col-span-2">
         {staleBrief(c, p) && <p className="mb-3 text-sm text-amber-800">This brief was not written from the current client profile. Rewrite it before using it.</p>}
         {ready && <form action={A.writeBrief} className="mb-4 flex flex-wrap items-end gap-2"><Hidden c={c} back={back} /><input type="hidden" name="pageId" value={p.id} />
-          <label className="min-w-72 flex-1"><span className="label">Top 3 ranking pages (from Google, one per line)</span><textarea name="competitors" rows={2} className={input} defaultValue={b.competitors?.map((x) => x.url).join("\n")} /></label>
-          <SubmitButton className="btn btn-sm" pendingText="Writing…">{b.writtenAt ? "Rewrite the brief" : "Write the brief"}</SubmitButton></form>}
+          <label className="min-w-72 flex-1"><span className="label">Top 3 ranking pages from Google</span><textarea name="competitors" rows={2} className={input} placeholder={"https://example.com/page-one\nhttps://example.org/page-two"} defaultValue={b.competitors?.map((x) => x.url).join("\n")} /><small className="field-note">One full page address per line. The first three are read.</small></label>
+          <SubmitButton className="btn btn-sm self-start mt-[26px] max-sm:mt-0" pendingText="Writing…">{b.writtenAt ? "Rewrite the brief" : "Write the brief"}</SubmitButton></form>}
         {!b.writtenAt ? <p className="text-sm text-slate-500">No brief yet.</p> : <div className="grid gap-4 text-sm md:grid-cols-2">
           {b.coverage && <div className="md:col-span-2"><h3 className="text-xs font-semibold uppercase text-slate-500">What the top pages cover</h3><p>{b.coverage}</p></div>}
           {!!b.gaps?.length && <div><h3 className="text-xs font-semibold uppercase text-slate-500">What they miss (our angle)</h3><ul className="list-disc pl-5">{b.gaps.map((g, i) => <li key={i}>{g}</li>)}</ul></div>}
@@ -381,7 +381,7 @@ function PageDetail({ c, w, p, tab, sp }: { c: Client; w: Workbook; p: SeoPage; 
           </tr>)}
         </Table></Card></form>}
       <Card title="Add questions" className="mt-5"><form action={A.addQueries} className="space-y-2"><Hidden c={c} back={back} /><input type="hidden" name="pageId" value={p.id} />
-        <textarea name="questions" rows={4} className={input} placeholder="One per line: People Also Ask, sales calls, WhatsApp chats, forums, AI answers" />
+        <textarea name="questions" rows={4} aria-label="Questions" className={input} placeholder={"How long does it take?\nWhat does it cost?"} /><small className="field-note is-row">One question per line. Look in People Also Ask, sales calls, WhatsApp chats, forums and AI answers.</small>
         <div className="flex gap-2"><Select name="source" aria-label="Where the questions come from" className="input" defaultValue="paa">{opts({ paa: "People Also Ask", sales: "Sales & support", forum: "Forums", ai: "AI assistants", competitor: "Competitor pages", manual: "Other" })}</Select><SubmitButton className="btn btn-sm">Add</SubmitButton></div></form></Card>
     </>}
 
@@ -418,17 +418,16 @@ export async function SopFacts({ searchParams }: { searchParams: SP }) {
         {!w.facts.length ? <div className="p-5"><Empty title="No client questions">Place hidden queries as “Open fact” or add one below.</Empty></div> :
           <Table head={["Question", "Page", "Status", "Answer"]}>{w.facts.map((f) => <tr key={f.id} className={f.status === "dropped" ? "text-slate-400" : undefined}>
             <td className="font-medium">{f.question}</td><td className="text-xs">{f.pageId ? pageName.get(f.pageId) : "All pages"}</td>
-            <td colSpan={2}><form action={A.saveFact} className="flex flex-wrap gap-1"><Hidden c={c} back={back} /><input type="hidden" name="id" value={f.id} />
-              <Select name="status" aria-label="Status" defaultValue={f.status} className={sel}>{opts({ open: "Open", asked: "Asked", answered: "Answered", dropped: "Dropped" })}</Select>
-              <input name="answer" defaultValue={f.answer ?? ""} placeholder="Client's answer" className={cn(sel, "min-w-48 flex-1")} />
-              <input name="sourceUrl" defaultValue={f.sourceUrl ?? ""} placeholder="Where it is published" className={cn(sel, "w-40")} />
-              <button className="btn btn-sm">Save</button></form></td>
+            <td colSpan={2}><form action={A.saveFact} className="grid min-w-60 gap-2"><Hidden c={c} back={back} /><input type="hidden" name="id" value={f.id} />
+              <div className="flex items-center justify-between gap-2"><Select name="status" aria-label="Status" defaultValue={f.status} className={sel}>{opts({ open: "Open", asked: "Asked", answered: "Answered", dropped: "Dropped" })}</Select><button className="btn btn-sm">Save</button></div>
+              <input name="answer" defaultValue={f.answer ?? ""} placeholder="The answer, in their words" aria-label="Client's answer" className="input" />
+              <input name="sourceUrl" type="url" defaultValue={f.sourceUrl ?? ""} placeholder="https:// proof page (optional)" aria-label="Page that shows it" className="input" /></form></td>
           </tr>)}</Table>}
       </Card>
       <div className="space-y-5">
         <Card title="Message to the client"><textarea readOnly rows={10} className={cn(input, "text-xs")} value={msg} />
           <form action={A.markAllAsked} className="mt-2"><Hidden c={c} back={back} /><SubmitButton className="btn btn-sm">Mark all as asked</SubmitButton></form></Card>
-        <Card title="Add a fact"><form action={A.addFact} className="space-y-2"><Hidden c={c} back={back} /><input name="question" required placeholder="e.g. What is your minimum order quantity?" className={input} />
+        <Card title="Add a fact"><form action={A.addFact} className="space-y-2"><Hidden c={c} back={back} /><label className="block"><span className="label">Question for the client</span><input name="question" required placeholder="e.g. How long is one lesson?" className={input} /><small className="field-note">One question they can answer with a fact.</small></label>
           <Select name="pageId" aria-label="Page" className={input} defaultValue=""><option value="">All pages</option>{w.pages.map((p) => <option key={p.id} value={p.id}>{pageName.get(p.id)}</option>)}</Select><SubmitButton className="btn btn-sm">Add</SubmitButton></form></Card>
       </div>
     </div>
@@ -453,11 +452,11 @@ export async function SopAiSearch({ searchParams }: { searchParams: SP }) {
       <Flash sp={sp} />{tabs}
       <div className="grid gap-5 lg:grid-cols-3">
         <Card title="Log a check" className="lg:col-span-1"><form action={A.logAiCheck} className="space-y-2"><Hidden c={c} back={back} />
-          <input name="prompt" required list="sop-prompts" placeholder="The question you asked" className={input} /><datalist id="sop-prompts">{prompts.map((p) => <option key={p} value={p} />)}</datalist>
+          <label className="block"><span className="label">The question you asked</span><input name="prompt" required maxLength={300} list="sop-prompts" className={input} /><small className="field-note">Word for word. Suggestions are listed below.</small></label><datalist id="sop-prompts">{prompts.map((p) => <option key={p} value={p} />)}</datalist>
           <Select name="assistant" aria-label="Assistant" className={input}>{ASSISTANTS.map((x) => <option key={x} value={x}>{ASSISTANT_LABEL[x]}</option>)}</Select>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="present" value="1" /> {c.name} was mentioned</label>
-          <textarea name="said" rows={2} placeholder="What it said about the client (short)" className={input} />
-          <textarea name="sources" rows={2} placeholder="Sites it cited, one per line" className={input} />
+          <label className="block"><span className="label">What it said about the client</span><textarea name="said" rows={2} maxLength={1000} className={input} /><small className="field-note">A line or two, copied from the answer.</small></label>
+          <label className="block"><span className="label">Websites it cited</span><textarea name="sources" rows={2} placeholder={"example.com\nexample.org"} className={input} /><small className="field-note">One per line, up to 15.</small></label>
           <SubmitButton className="btn-primary btn-sm">Log</SubmitButton></form>
           <p className="mt-3 text-xs text-slate-500">Suggested questions: {prompts.join(" · ")}</p></Card>
         <Card title="By month" className="lg:col-span-2" padded={false}>{!h.months.length ? <div className="p-5"><Empty title="No checks yet" /></div> :
@@ -479,11 +478,11 @@ export async function SopAiSearch({ searchParams }: { searchParams: SP }) {
       <Card title="/llms.txt" className="lg:col-span-2">
         <p className="text-sm">{!llms!.read ? "Not known." : llms!.ok ? "✓ The live file describes the business and its pages." : llms!.exists ? "The live file could say more." : "Not found."} <span className="text-xs text-slate-500">{llms!.note}</span></p>
         <form action={A.proposeLlms} className="mt-3 space-y-2"><Hidden c={c} back={back} />
-          <textarea name="body" rows={8} className={cn(input, "font-mono text-xs")} placeholder="Leave empty to draft it from the Keyword Review: the business in one line, key facts, and every buyer page with one line each." />
+          <textarea name="body" rows={8} className={cn(input, "font-mono text-xs")} aria-label="Text of /llms.txt" placeholder={"# Business name\n> The business in one line"} /><small className="field-note is-row">Leave it empty and the Hub drafts it from the Keyword Review: the business in one line, key facts, and every buyer page with one line each. Or paste the whole file.</small>
           <SubmitButton className="btn-primary btn-sm" pendingText="Drafting…">Draft /llms.txt for approval</SubmitButton>
           <p className="text-xs text-slate-500">{platform === "wordpress" ? "After approval it goes live through the DBS WordPress plugin (1.7.0 or later)." : platform === null ? "After approval it goes live through the website connection, or is listed as a file to upload by hand." : "After approval the file is listed as a manual task: upload it as /llms.txt."}</p></form></Card>
       <Card title="One entity: Organization schema" className="lg:col-span-2"><form action={A.proposeOrganization} className="space-y-2"><Hidden c={c} back={back} />
-        <textarea name="sameAs" rows={4} className={input} defaultValue={a.sameAs.join("\n")} placeholder="Every official profile, one per line: Google Business Profile, LinkedIn, Facebook, Instagram, IndiaMART, YouTube" />
+        <textarea name="sameAs" rows={4} className={input} defaultValue={a.sameAs.join("\n")} aria-label="Official profiles" placeholder={"https://www.linkedin.com/company/example\nhttps://www.instagram.com/example"} /><small className="field-note is-row">One full web address per line, for every official profile: Google Business Profile, LinkedIn, Facebook, Instagram, IndiaMART, YouTube.</small>
         <SubmitButton className="btn btn-sm" pendingText="Drafting…">Draft Organization schema</SubmitButton></form></Card>
     </div>}
   </>;

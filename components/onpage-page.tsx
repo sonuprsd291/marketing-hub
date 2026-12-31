@@ -76,11 +76,11 @@ export async function OnpageChanges({ searchParams }: { searchParams: SP }) {
               <summary>New change</summary>
               <form action={proposeManualChange} className="mt-3 space-y-2">
                 {hid}<input type="hidden" name="back" value={back} />
-                <Field label="Page URL"><input name="url" required className="input" placeholder={client.website ?? "https://"} /></Field>
+                <Field label="Page URL" hint="The full address of one page on the client's website."><input name="url" required className="input" placeholder={client.website ?? "https://"} /></Field>
                 <Field label="What to change"><Select name="field" className="input">{(["title", "meta", "h1", "alt", "canonical", "noindex", "og_title", "og_description", "schema", "redirect"] as const).map((f) => <option key={f} value={f}>{FIELDS[f].label}</option>)}</Select></Field>
-                <Field label="New value" hint="For a redirect: the page to send visitors to. For indexing: index or noindex."><textarea name="after" required rows={2} className="input" /></Field>
-                <Field label="Image address (alt text only)"><input name="src" className="input" /></Field>
-                <Field label="Reason"><input name="reason" className="input" /></Field>
+                <Field label="New value" hint="The full new text. For a redirect: the page to send visitors to. For indexing: index or noindex."><textarea name="after" required rows={2} className="input" /></Field>
+                <Field label="Image address (alt text only)" hint="The full address of the picture. Leave it empty for other changes."><input name="src" className="input" /></Field>
+                <Field label="Reason" hint="Why it is worth changing, in one line. The approver reads it."><input name="reason" className="input" /></Field>
                 <label className="flex items-start gap-2 text-xs text-gray-600"><input type="checkbox" name="acceptRisk" value="1" className="mt-0.5" />Redirects only: save it even if the old page loses clicks or rankings. Leave empty to check first.</label>
                 <SubmitButton className="btn btn-sm btn-primary" pendingText="Saving…">Save for approval</SubmitButton>
               </form>

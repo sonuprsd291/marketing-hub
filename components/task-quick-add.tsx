@@ -17,7 +17,7 @@ export function TaskQuickAdd({ action, back, clients, members, clientId, service
   return <form action={action} className="task-add-form">
     <input type="hidden" name="back" value={back} />
     <div className={`task-quick${clientId ? " is-scoped" : ""}`}>
-      <input name="title" required maxLength={200} className="input task-quick-title" placeholder="Add a task, e.g. Design 6 Diwali posts" aria-label="New task" autoComplete="off" autoFocus={autoFocus} />
+      <input name="title" required maxLength={200} className="input task-quick-title" placeholder="Add a task, e.g. Diwali posts" aria-label="New task" autoComplete="off" autoFocus={autoFocus} />
       {!clientId && <div className="task-quick-client">{clientField}</div>}
       <input type="date" name="dueDate" className="input task-quick-due" defaultValue={dueDate ?? ""} aria-label="Due date" title="Due date" />
       <SubmitButton className="btn-primary" pendingText="Adding…"><Plus size={14} /> Add</SubmitButton>
@@ -36,9 +36,9 @@ export function TaskQuickAdd({ action, back, clients, members, clientId, service
             <Select name="priority" className="input" defaultValue="normal">{TASK_PRIORITIES.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</Select>
           </label>
           {current && <TypeField key={current} service={current} saved={savedTypes} />}
-          <label className="block"><span className="label">Time estimate</span><input name="estimate" className="input" placeholder="e.g. 2h or 45m" /></label>
+          <label className="block"><span className="label">Time estimate</span><input name="estimate" className="input" placeholder="e.g. 2h or 45m" /><small className="field-note">Hours and minutes: 2h, 45m or 1h 30m. Up to 24h.</small></label>
         </div>
-        <label className="block"><span className="label">Details / brief</span><textarea name="description" rows={3} maxLength={5000} className="input" placeholder="What needs doing, links to the brief, references…" /></label>
+        <label className="block"><span className="label">Details / brief</span><textarea name="description" rows={3} maxLength={5000} className="input" placeholder="What needs doing, links to the brief, references…" /><small className="field-note">Everything the person needs to start. Several lines are fine.</small></label>
         <LinksField links={[]} />
         <input type="hidden" name="clientVisible" value="" />
         <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="clientVisible" value="on" defaultChecked /> Show in the client&apos;s report</label>

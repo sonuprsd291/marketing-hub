@@ -29,6 +29,7 @@ export function RefreshBlocksDraft({ id, clientId, data, back, article }: { id: 
     <form action={saveRefreshBlocks} className="space-y-3">
       <input type="hidden" name="id" value={id} /><input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="back" value={back} /><input type="hidden" name="blocksForm" value="1" />
       <PageKind plan={plan} />
+      <small className="field-note">Edit the words only. Leave anything between &lt; and &gt; as it is: it holds the links and the layout.</small>
       <ol className="space-y-3">
         {plan.edits.map((e) => (
           <li key={e.id} className="rounded-lg border border-gray-200 p-3">

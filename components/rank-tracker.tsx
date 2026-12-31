@@ -194,8 +194,9 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
           <SubmitButton className="btn btn-sm rank-danger" formAction={untrackTicked} pendingText="Removing…" confirm="Stop tracking the ticked keywords? Their history is deleted.">Stop tracking</SubmitButton>
         </form>
         {group && group !== "_none" && <form action={renameGroup} className="rank-rename">{id}<input type="hidden" name="from" value={group} />{keep}
-          <label className="flex items-center gap-2"><span className="whitespace-nowrap">Rename group</span><input name="to" maxLength={40} className="input" style={{ width: 220 }} defaultValue={group} title="Blank removes the group; the keywords stay tracked." /></label>
+          <label className="flex items-center gap-2"><span className="whitespace-nowrap">Rename group</span><input name="to" maxLength={40} className="input" style={{ width: 220 }} defaultValue={group} /></label>
           <SubmitButton className="btn btn-sm" pendingText="Saving…">Save</SubmitButton>
+          <small className="field-note is-row">Up to 40 characters. Leave it empty to remove the group; its keywords stay tracked.</small>
         </form>}
       </div>}
     </Card>}
@@ -206,8 +207,9 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
         <form action={trackKeywords} className="space-y-3">{id}
           <h3 className="rank-panel-h">Type keywords</h3>
           <textarea name="keywords" rows={7} className="input" placeholder={"One per line, e.g.\nyour product + buyer word\nyour service + city\n\nSeveral groups at once:\nGroup name:\nfirst keyword"} />
+          <small className="field-note is-row">One keyword per line. A line ending in “:” starts a group.</small>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-3">{groupInput("Group")}<label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="main" value="1" /> Priority keywords</label></div>
-          <p className="text-xs text-slate-500">Tracked keywords steer the SEO queue, rewrites, refreshes, links and article ideas; priority ones come first. A line ending in “:” starts a group. History loads 90 days back.</p>
+          <p className="text-xs text-slate-500">Tracked keywords steer the SEO queue, rewrites, refreshes, links and article ideas; priority ones come first. History loads 90 days back.</p>
           <SubmitButton className="btn-primary" pendingText="Adding and loading 90 days…">Track keywords</SubmitButton>
         </form>
         <div>
@@ -242,7 +244,7 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
             {canManage && dfsOn && c.website && <form action={saveSerpLocation} className="flex flex-wrap items-end gap-2">{id}
               <label className="text-xs text-slate-600"><span className="block">City to check from (local businesses)</span><input name="location" className="input" style={{ width: 260 }} defaultValue={c.serpLocation ?? ""} placeholder="Mumbai,Maharashtra,India" /></label>
               <SubmitButton className="btn btn-sm" pendingText="Saving…">Save city</SubmitButton>
-              <span className="w-full text-xs text-slate-500">Google ranks local results by where the searcher is. Blank = the whole country.</span>
+              <small className="field-note is-row">City, state and country, separated by commas. Empty means the whole country.</small>
             </form>}
         </div>
       </div>

@@ -21,10 +21,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <label className="mt-5 block">
           <span className="label">Email</span>
           <input name="email" type="email" required autoComplete="email" className="input" />
-        </label>
+        <small className="field-note">The email your invitation was sent to.</small></label>
         <div className="mt-3">
           <label htmlFor="login-password" className="label">Password</label>
-          <PasswordInput id="login-password" name="password" required autoComplete="current-password" className="input" />
+          <PasswordInput id="login-password" name="password" required autoComplete="current-password" className="input" /><small className="field-note">Your Marketing Hub password, not your email password.</small>
         </div>
         <SubmitButton className="btn-primary mt-6 w-full" pendingText="Signing in…">
           Sign in

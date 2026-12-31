@@ -49,7 +49,7 @@ export function AdRuleBuilder({ clientId, currency, metrics, costKey, maxPct, ha
     <Card title={rule.id ? "Edit rule" : "New rule"}>
       <div className="grid gap-5">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label="Rule name"><input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} className="input" placeholder="e.g. Stop ads with no sales" /></Field>
+          <Field label="Rule name" hint="What it does, so your team knows it."><input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} className="input" placeholder="e.g. Stop ads with no sales" /></Field>
           <Field label="Check each"><Select aria-label="Check each" value={base.level} onChange={(e) => setBase({ ...base, level: e.target.value as RuleLevel })}>{(["campaign", "adset", "ad"] as const).map((l) => <option key={l} value={l}>{LEVEL_LABEL[l][0].replace(/^a/, "A").replace(/^c/, "C")}</option>)}</Select></Field>
           {!rule.id && <Field label="Start from a ready rule"><Select aria-label="Start from a ready rule" value="" onChange={(e) => load(e.target.value)}><option value="">Choose…</option>{starters.map((s) => <option key={s.key} value={s.key}>{s.name}</option>)}</Select></Field>}
         </div>
@@ -76,6 +76,7 @@ export function AdRuleBuilder({ clientId, currency, metrics, costKey, maxPct, ha
               <button type="button" className="link inline-flex items-center gap-1 text-xs" onClick={() => setGroups(groups.map((x, i) => (i === gi ? [...x, NEW] : x)))}><Plus size={13} />And…</button>
             </div>
           </div>)}
+          <small className="field-note">Numbers only, without ₹ or %. Days can be 1 to 60.</small>
           <button type="button" className="link inline-flex items-center gap-1 justify-self-start text-xs" onClick={() => setGroups([...groups, [NEW]])}><Plus size={13} />Or if…</button>
         </fieldset>
 
@@ -83,12 +84,12 @@ export function AdRuleBuilder({ clientId, currency, metrics, costKey, maxPct, ha
           <Field label="Then"><Select aria-label="Then" searchable={false} value={type} onChange={(e) => setBase({ ...base, action: { ...base.action, type: e.target.value as RuleActionType } })}>{(Object.entries(RULE_ACTION_LABEL) as [RuleActionType, string][]).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
           {budget && <Field label="By (%)" hint={`This client's limit is ${maxPct}% per change. Bigger changes are cut to that.`}><input type="number" min="1" max="100" value={pct} onChange={(e) => setPct(e.target.value)} className="input" /></Field>}
           {type === "task" && <Field label="Task title" hint="The item's name is added."><input value={base.action.text} maxLength={200} onChange={(e) => setBase({ ...base, action: { ...base.action, text: e.target.value } })} className="input" placeholder="e.g. Make a new creative" /></Field>}
-          <Field label="Then leave it alone for (days)"><input type="number" min="1" max="60" value={cooldown} onChange={(e) => setCooldown(e.target.value)} className="input" /></Field>
+          <Field label="Then leave it alone for (days)" hint="1 to 60 days, so the change has time to show."><input type="number" min="1" max="60" value={cooldown} onChange={(e) => setCooldown(e.target.value)} className="input" /></Field>
         </div>
 
         <details open={!!(rule.spec.campaign || rule.spec.name || rule.spec.exclude)}><summary>Limit to some {many}</summary>
           <div className="mt-3 grid gap-4 sm:grid-cols-3">
-            {([["campaign", "Campaign name contains"], ["name", "Item name contains"], ["exclude", "Skip names containing"]] as const).map(([k, l]) => <Field key={k} label={l}><input value={base[k]} maxLength={120} onChange={(e) => setBase({ ...base, [k]: e.target.value })} className="input" /></Field>)}
+            {([["campaign", "Campaign name contains", "Part of a name. Empty: every campaign."], ["name", "Item name contains", "Part of a name. Empty: every one."], ["exclude", "Skip names containing", "Part of a name. Empty: skip none."]] as const).map(([k, l, h]) => <Field key={k} label={l} hint={h}><input value={base[k]} maxLength={120} onChange={(e) => setBase({ ...base, [k]: e.target.value })} className="input" /></Field>)}
           </div>
         </details>
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={base.enough} onChange={(e) => setBase({ ...base, enough: e.target.checked })} /><span>Wait for enough data<span className="block text-xs text-gray-500">Ignores rates and costs built on a few clicks or results, for example a cost per lead from under 5 leads.</span></span></label>

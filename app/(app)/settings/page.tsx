@@ -139,7 +139,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
               <summary>Google Cloud credentials{config.clientId && config.clientSecret ? <span className="conn-more-hint">saved · {config.accountEmail}</span> : null}</summary>
               <div className="mt-3 space-y-3">
             <form action={saveGoogleCredentials} className="space-y-3"><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
-              <Field label="Agency Google email">
+              <Field label="Agency Google email" hint="The Google account the agency works with. It needs access to each client's Search Console, GA4 and Google Ads.">
                 <input name="googleAccountEmail" type="email" required defaultValue={config.accountEmail} className="input" autoComplete="off" />
               </Field>
               <Field label="OAuth client ID" hint="Google Cloud → APIs & Services → Credentials → Web application">
@@ -180,7 +180,8 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
             <details className="conn-more" open={!metaOn || metaMissing.length > 0 || undefined}>
               <summary>{metaOn ? "Replace token" : "Connect Meta"}</summary>
               <form action={saveMetaToken} className="mt-3 space-y-2"><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
-                <input name="token" type="password" placeholder="Paste System User access token" className="input" autoComplete="off" />
+                <input name="token" type="password" placeholder="Paste System User access token" aria-label="System User access token" className="input" autoComplete="off" />
+                <small className="field-note">The whole token, without spaces. It is stored encrypted. The steps to get it are below.</small>
                 <SubmitButton className="btn-primary" pendingText="Testing…">Save &amp; test</SubmitButton>
               </form>
               <details className="setup-details mt-3 rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary>How to get the token</summary>
@@ -199,21 +200,21 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   <div className="space-y-3 text-sm">
     <p className="text-gray-600">Adds Bing clicks and impressions to SEO. Clients are matched by website automatically.</p>
     <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary>How to get the key</summary><p className="mt-2">Bing Webmaster Tools → Settings → API access → API Key → Generate. Each client’s site must be verified in the same Bing account.</p></details>
-    <form action={saveBingSettings} className="flex flex-wrap items-end gap-3"><div className="min-w-72 flex-1"><Field label="API key"><PasswordInput name="apiKey" placeholder={bingOn?"Saved. Paste a new key to replace it":"Paste API key"} /></Field></div><SubmitButton className="btn btn-primary" pendingText="Checking…">{bingOn?"Replace key":"Connect"}</SubmitButton></form>
+    <form action={saveBingSettings} className="flex flex-wrap items-end gap-3"><div className="min-w-72 flex-1"><Field label="API key"><PasswordInput name="apiKey" placeholder={bingOn?"Saved. Paste a new key to replace it":"Paste API key"} /></Field></div><SubmitButton className="btn btn-primary" pendingText="Checking…">{bingOn?"Replace key":"Connect"}</SubmitButton><small className="field-note is-row">Letters and numbers only. Paste it as Bing shows it.</small></form>
     {bingOn&&<div className="flex gap-2"><form action={testBingSettings}><SubmitButton className="btn btn-sm" pendingText="Testing…">Test connection</SubmitButton></form><form action={removeBingSettings}><SubmitButton className="btn btn-sm" confirm="Disconnect Bing Webmaster?">Disconnect</SubmitButton></form></div>}
   </div>
 </Card>{kw&&<Card id="settings-keyword-data" title="Keyword data (search volume + live rankings)" actions={dfsOn ? <Badge tone="amber">DataForSEO on (paid)</Badge> : <Badge tone="green">Free sources only</Badge>}>
   <form action={saveKeywordData} className="space-y-4 text-sm">
     <p className="text-gray-600"><strong>Search volume</strong> is free from Google Ads Keyword Planner, through the Google connection above (needs Basic API access), or from an uploaded Keyword Planner file. <strong>Positions</strong> come free from Search Console. DataForSEO (paid live checks and fallback volumes) is used only while it is switched on below.</p>
     <div className="grid gap-3 sm:grid-cols-2">
-      <div className="sm:col-span-2"><Field label="Google Ads account for volumes" hint="Optional. Empty = each client's own Ads account."><input name="plannerCustomerId" className="input" defaultValue={kw.plannerCustomerId} placeholder="123-456-7890" inputMode="numeric" /></Field></div>
+      <div className="sm:col-span-2"><Field label="Google Ads account for volumes" hint="10 digits, with or without dashes. Leave empty to use each client's own Ads account."><input name="plannerCustomerId" className="input" defaultValue={kw.plannerCustomerId} placeholder="123-456-7890" inputMode="numeric" /></Field></div>
       <Field label="Location" hint="Google location ID; type another to use a city."><Select name="locationCode" aria-label="Location" allowCustom searchable defaultValue={String(kw.locationCode)}>{[...LOCATIONS, ...(LOCATIONS.some(l=>l.code===kw.locationCode)?[]:[{code:kw.locationCode,label:`Location ${kw.locationCode}`}])].map(l=><option key={l.code} value={String(l.code)}>{l.label}</option>)}</Select></Field>
       <Field label="Language"><Select name="languageCode" aria-label="Language" defaultValue={kw.languageCode}>{Object.entries(LANGUAGES).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</Select></Field>
     </div>
     <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary>How to get DataForSEO access</summary><p className="mt-2">Sign up at dataforseo.com → Dashboard → API Access. Copy the API login and API password (not your website password). Your API login is the generated name shown there, not your email. A $50 top-up lasts a long time: one daily check of 30 results costs about $0.002 per keyword.</p></details>
     <div className="grid gap-3 sm:grid-cols-2">
-      <Field label="DataForSEO API login"><input name="dataforseoLogin" className="input" defaultValue={kw.dataforseoLogin} autoComplete="off" placeholder="API login from DataForSEO → API Access" /></Field>
-      <Field label="DataForSEO API password"><PasswordInput name="dataforseoPassword" placeholder={dfsSaved?"Saved":"Paste API password"} /></Field>
+      <Field label="DataForSEO API login" hint="The login shown under DataForSEO → API Access."><input name="dataforseoLogin" className="input" defaultValue={kw.dataforseoLogin} autoComplete="off" placeholder="you@example.com" /></Field>
+      <Field label="DataForSEO API password" hint="The API password from the same page, not the one you sign in with."><PasswordInput name="dataforseoPassword" placeholder={dfsSaved?"Saved":"Paste API password"} /></Field>
       <label className="flex items-start gap-2 sm:col-span-2"><input type="checkbox" name="dataforseoOn" value="on" defaultChecked={kw.dataforseoOn} className="mt-0.5" /><span><span className="font-medium text-gray-800">Use DataForSEO (paid)</span><span className="block text-xs text-gray-500">Off = no DataForSEO calls at all: positions come from Search Console, volumes from Keyword Planner or an uploaded file. The saved login is kept.</span></span></label>
       <p className="text-xs text-gray-500 sm:col-span-2">Spending limits, how many results to read and when to check are in <a href="/settings/tools#rankings" className="link">Tools &amp; schedules → Keyword ranking check</a>.{kwSpent&&` ${usd(kwSpent.costUsd)} of ${usd(kw.monthlyCapUsd)} used this month.`}</p>
     </div>
@@ -224,7 +225,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   <div className="space-y-3 text-sm">
     <p className="text-gray-600">Lets Social ideas see which YouTube videos in India are rising for each client’s topics. Free.</p>
     <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary>How to get the key</summary><p className="mt-2">Google Cloud (same project as Google above) → APIs &amp; Services → Library → enable “YouTube Data API v3” → Credentials → Create credentials → API key. Restrict the key to YouTube Data API v3.</p></details>
-    <form action={saveYoutubeSettings} className="flex flex-wrap items-end gap-3"><div className="min-w-72 flex-1"><Field label="API key"><PasswordInput name="apiKey" placeholder={ytOn?"Saved. Paste a new key to replace it":"AIza…"} /></Field></div><SubmitButton className="btn btn-primary" pendingText="Testing…">Save &amp; test</SubmitButton></form>
+    <form action={saveYoutubeSettings} className="flex flex-wrap items-end gap-3"><div className="min-w-72 flex-1"><Field label="API key"><PasswordInput name="apiKey" placeholder={ytOn?"Saved. Paste a new key to replace it":"AIza…"} /></Field></div><SubmitButton className="btn btn-primary" pendingText="Testing…">Save &amp; test</SubmitButton><small className="field-note is-row">One long key that starts with AIza.</small></form>
     {ytOn&&<form action={saveYoutubeSettings}><input type="hidden" name="remove" value="1"/><SubmitButton className="btn btn-sm" confirm="Remove the YouTube key?">Remove</SubmitButton></form>}
   </div>
 </Card><Card id="linkedin" title="LinkedIn (company pages)" actions={liOn ? <Badge tone="green">Connected</Badge> : <Badge tone="gray">Optional</Badge>}>
@@ -237,7 +238,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
       <li>Auth tab → add this redirect URL: <code className="break-all">{`${process.env.APP_URL || "http://localhost:3000"}/api/linkedin/callback`}</code></li>
       <li>Paste the Client ID and Client Secret below, save, then Connect with a LinkedIn account that is an admin of the client pages.</li>
     </ol></details>
-    <form action={saveLinkedinApp} className="grid gap-3 sm:grid-cols-2"><Field label="Client ID"><input name="clientId" defaultValue={li.clientId ?? ""} className="input" autoComplete="off"/></Field><Field label="Client Secret"><PasswordInput name="clientSecret" placeholder={liApp?"Saved. Paste a new one to replace it":""} autoComplete="new-password"/></Field><div className="sm:col-span-2"><SubmitButton permission="manage_settings" className="btn">Save app</SubmitButton></div></form>
+    <form action={saveLinkedinApp} className="grid gap-3 sm:grid-cols-2"><Field label="Client ID" hint="From the Auth tab of your LinkedIn app."><input name="clientId" defaultValue={li.clientId ?? ""} className="input" autoComplete="off"/></Field><Field label="Client Secret" hint="From the same tab. It is stored encrypted."><PasswordInput name="clientSecret" placeholder={liApp?"Saved. Paste a new one to replace it":""} autoComplete="new-password"/></Field><div className="sm:col-span-2"><SubmitButton permission="manage_settings" className="btn">Save app</SubmitButton></div></form>
     <div className="flex flex-wrap gap-2">{liApp&&<a href="/api/linkedin/connect" className="btn btn-primary">{liOn?"Reconnect LinkedIn":"Connect LinkedIn"}</a>}{liOn&&<form action={disconnectLinkedin}><SubmitButton permission="manage_settings" className="btn" confirm="Sign out of LinkedIn? Syncing and LinkedIn posts stop until you reconnect.">Sign out</SubmitButton></form>}</div>
   </div>
 </Card></div></>}
@@ -267,15 +268,15 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
           <div className="space-y-3">{ai.providers.map(p=><details key={p.id} className="rounded-lg border border-gray-200 p-3" open={ai.providers.length===1}>
             <summary>{p.label}<Badge tone={isBilled(p)?"amber":"green"}>{p.tier==="paid"?"Paid · fallback":isBilled(p)?"Paid · tried first":"Free"}</Badge><span className="text-xs font-normal text-gray-500">{p.model}</span>{!providerReady(p)&&<Badge tone="gray">Inactive</Badge>}</summary>
             <form action={saveAiProvider} className="mt-3 space-y-3"><input type="hidden" name="providerId" value={p.id}/>
-              <div className="grid gap-3 sm:grid-cols-2"><Field label="Name"><input name="label" defaultValue={p.label} maxLength={40} className="input"/></Field>
-              <Field label="Type"><Select name="preset" defaultValue={p.preset} className="input">{Object.entries(AI_PRESETS).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</Select></Field></div>
-              <div><label htmlFor={`key-${p.id}`} className="label">API key</label><PasswordInput id={`key-${p.id}`} name="apiKey" autoComplete="new-password" placeholder={p.apiKey?"Key saved — leave blank to keep":"Paste the API key"}/></div>
-              <Field label="API base URL"><input name="baseUrl" type="url" defaultValue={p.baseUrl} className="input"/></Field>
+              <div className="grid gap-3 sm:grid-cols-2"><Field label="Name" hint="What the Hub calls this provider. Up to 40 characters."><input name="label" defaultValue={p.label} maxLength={40} className="input"/></Field>
+              <Field label="Type" hint="The company that runs the AI."><Select name="preset" defaultValue={p.preset} className="input">{Object.entries(AI_PRESETS).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</Select></Field></div>
+              <div><label htmlFor={`key-${p.id}`} className="label">API key</label><PasswordInput id={`key-${p.id}`} name="apiKey" autoComplete="new-password" placeholder={p.apiKey?"Key saved. Leave blank to keep it":"Paste the API key"}/><small className="field-note">The whole key from the provider&apos;s website. It is stored encrypted.</small></div>
+              <Field label="API base URL" hint="Starts with https://. Keep what is filled in, unless the provider gave you another address."><input name="baseUrl" type="url" defaultValue={p.baseUrl} className="input"/></Field>
               <Field label="Model" hint={aiModels[p.id]?.length?`${aiModels[p.id].length} models loaded. Click to search the list, or type a name and choose “Use”.`:"Press “Load models” to list what this key can use, or type the exact model name and choose “Use”."}><Select aria-label={`Model for ${p.label}`} name="model" required searchable allowCustom defaultValue={p.model}>{[...new Set([p.model,...(aiModels[p.id]??[])])].filter(Boolean).map(m=>{const c=p.preset==="anthropic"?claudePrice(m):null;return <option key={m} value={m}>{c?`${m} · $${c.in} in / $${c.out} out`:m}</option>;})}</Select></Field>
               <Field label="Light model (optional)" hint="A cheaper model on the same key for small jobs: alert explanations, review replies and AI lessons. Blank = use the main model."><input name="lightModel" defaultValue={p.lightModel??""} placeholder={p.preset==="anthropic"?"e.g. claude-haiku-5-5":p.preset==="openai"?"e.g. gpt-4o-mini":"Leave blank"} maxLength={120} className="input"/></Field>
               <div className="grid gap-3 sm:grid-cols-3"><Field label="Cost"><Select name="tier" defaultValue={p.tier} className="input"><option value="free">Free (tried first)</option><option value="paid">Paid (fallback only)</option></Select></Field>
               <Field label="Priority" hint="Lower is tried first."><input type="number" name="priority" min={1} max={99} defaultValue={p.priority} className="input"/></Field>
-              <label className="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" name="enabled" defaultChecked={p.enabled}/> Enabled</label></div>
+              <label className="flex items-center gap-2 self-start text-sm sm:mt-[35px]"><input type="checkbox" name="enabled" defaultChecked={p.enabled}/> Enabled</label></div>
               <div className="rounded-lg bg-gray-50 p-3"><p className="mb-2 text-xs font-semibold text-gray-600">Billing {isBilled(p)?"":"(only used if you mark this provider Paid)"}</p>{aiAuto[p.id]&&p.priceIn==null&&<p className="mb-2 text-xs text-emerald-700">{p.preset==="anthropic"?"Anthropic’s list prices are filled in automatically. Claude has no free plan, so its cost and cap count even when it is tried first.":"Prices are filled in automatically from the public model price list (updated daily)."} Type your own only if your rate is different.</p>}<div className="grid gap-3 sm:grid-cols-3">
                 <Field label="Input price" hint={aiAuto[p.id]?`US$ per 1M tokens. Blank = automatic (${aiAuto[p.id]!.in} for ${p.model})`:"US$ per 1M tokens, from the provider's pricing page"}><input name="priceIn" type="number" step="0.0001" min={0} defaultValue={p.priceIn??""} placeholder={aiAuto[p.id]?`Auto: ${aiAuto[p.id]!.in}`:""} className="input"/></Field>
                 <Field label="Output price" hint={aiAuto[p.id]?`Blank = automatic (${aiAuto[p.id]!.out})`:"US$ per 1M tokens"}><input name="priceOut" type="number" step="0.0001" min={0} defaultValue={p.priceOut??""} placeholder={aiAuto[p.id]?`Auto: ${aiAuto[p.id]!.out}`:""} className="input"/></Field>
@@ -288,9 +289,9 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
           <details className="mt-4 rounded-lg border border-dashed border-gray-300 p-3" open={ai.providers.length===0}><summary>Add a provider</summary>
             <form action={saveAiProvider} className="mt-3 space-y-3">
               <div className="grid gap-3 sm:grid-cols-2"><Field label="Provider" hint="Base URL and a starter model are filled in for you; change the model after saving with Load models."><Select name="preset" defaultValue="gemini" className="input">{Object.entries(AI_PRESETS).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</Select></Field>
-              <Field label="Name (optional)"><input name="label" maxLength={40} className="input" placeholder="e.g. Gemini free"/></Field></div>
-              <div><label htmlFor="key-new" className="label">API key</label><PasswordInput id="key-new" name="apiKey" autoComplete="new-password" placeholder="Paste the API key"/></div>
-              <div className="grid gap-3 sm:grid-cols-2"><Field label="API base URL (custom only)"><input name="baseUrl" type="url" className="input" placeholder="Leave blank for the provider default"/></Field><Field label="Model (optional)"><input name="model" className="input" placeholder="Leave blank for the starter model"/></Field></div>
+              <Field label="Name (optional)" hint="What the Hub calls this provider. Leave blank to use the provider's own name."><input name="label" maxLength={40} className="input" placeholder="e.g. Gemini free"/></Field></div>
+              <div><label htmlFor="key-new" className="label">API key</label><PasswordInput id="key-new" name="apiKey" autoComplete="new-password" placeholder="Paste the API key"/><small className="field-note">The whole key from the provider&apos;s website. It is stored encrypted.</small></div>
+              <div className="grid gap-3 sm:grid-cols-2"><Field label="API base URL (custom only)" hint="Only for a provider that isn't in the list. Starts with https://."><input name="baseUrl" type="url" className="input" placeholder="Blank: provider default"/></Field><Field label="Model (optional)" hint="The exact model name, as the provider writes it."><input name="model" className="input" placeholder="Blank: starter model"/></Field></div>
               <div className="grid gap-3 sm:grid-cols-2"><Field label="Cost"><Select name="tier" defaultValue="" className="input"><option value="">Provider default (Claude and OpenAI are paid)</option><option value="free">Free (tried first)</option><option value="paid">Paid (fallback only)</option></Select></Field><Field label="Priority" hint="Lower is tried first."><input type="number" name="priority" min={1} max={99} defaultValue={ai.providers.length+1} className="input"/></Field></div>
               <SubmitButton className="btn-primary" pendingText="Saving…">Add provider</SubmitButton>
             </form></details>
@@ -313,17 +314,17 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
           <form action={saveEmailSettings} className="space-y-3"><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="emailEnabled" defaultChecked={email.enabled} /> Enable email delivery</label>
             <div className="grid grid-cols-3 gap-3">
-              <div className="col-span-2"><Field label="SMTP host"><input name="smtpHost" defaultValue={email.host} placeholder="smtp.gmail.com" className="input" /></Field></div>
-              <Field label="Port"><input name="smtpPort" type="number" min={1} max={65535} required defaultValue={email.port} className="input" /></Field>
+              <div className="col-span-2"><Field label="SMTP host" hint="Your email provider's outgoing mail server. For Gmail: smtp.gmail.com."><input name="smtpHost" defaultValue={email.host} placeholder="smtp.gmail.com" className="input" /></Field></div>
+              <Field label="Port" hint="587, or 465 for SSL."><input name="smtpPort" type="number" min={1} max={65535} required defaultValue={email.port} className="input" /></Field>
             </div>
-            <Field label="SMTP username"><input name="smtpUser" defaultValue={email.user} placeholder="you@youragency.com" autoComplete="off" className="input" /></Field>
+            <Field label="SMTP username" hint="Usually the full email address."><input name="smtpUser" defaultValue={email.user} placeholder="you@youragency.com" autoComplete="off" className="input" /></Field>
             <div><label htmlFor="smtp-password" className="label">SMTP password / app password</label>
-              <PasswordInput id="smtp-password" name="smtpPassword" autoComplete="new-password" placeholder={email.password ? "Password saved — leave blank to keep" : "Paste SMTP password or app password"} />
+              <PasswordInput id="smtp-password" name="smtpPassword" autoComplete="new-password" placeholder={email.password ? "Password saved. Leave blank to keep it" : "Paste the password"} />
+              <small className="field-note">For Gmail, an app password, not the one you sign in with.</small>
             </div>
             <Field label="From name and email" hint="Example: Your Agency <reports@youragency.com>">
               <input name="smtpFrom" defaultValue={email.from} className="input" />
             </Field>
-            <p className="text-xs text-gray-500">Use port 465 for SSL or 587 for STARTTLS. For Gmail, use smtp.gmail.com, port 587 and an app password.</p>
             <SubmitButton className="btn-primary" pendingText="Saving…">Save email settings</SubmitButton>
           </form>
           {emailReady(email) && <div className="mt-3 space-y-3">
@@ -331,6 +332,7 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
             <form action={sendTestEmail} className="flex flex-wrap items-end gap-2"><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
               <Field label="Test email recipient"><input name="to" type="email" required defaultValue={user.email} className="input" /></Field>
               <SubmitButton className="btn" pendingText="Sending…">Send test email</SubmitButton>
+              <small className="field-note is-row">One email address. The test is sent there now.</small>
             </form>
           </div>}
           <p className="mt-3 text-xs text-gray-500">Your password is encrypted. Leave it blank to keep it. Tests use saved settings.</p>
@@ -338,14 +340,14 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
 </div>}
 {tab==="general"&&<>      <Card id="settings-agency" title="Agency" className="mt-6">
         <form action={saveAgencySettings} className="grid gap-4 md:grid-cols-3"><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
-          <Field label="Agency name" hint="Shown on reports and in the app">
+          <Field label="Agency name" hint="Shown on client reports, in emails and in the app.">
             <input name="agencyName" defaultValue={s[SETTING_KEYS.agencyName] ?? ""} className="input" />
           </Field>
-          <Field label="Alert digest email" hint="Where daily alerts are sent">
+          <Field label="Alert digest email" hint="One address. Daily alerts are sent there.">
             <input name="alertEmail" type="email" defaultValue={s[SETTING_KEYS.alertEmail] ?? ""} className="input" />
           </Field>
-          <Field label="Report footer">
-            <input name="reportFooter" defaultValue={s[SETTING_KEYS.reportFooter] ?? ""} className="input" placeholder="Questions? WhatsApp us at +91…" />
+          <Field label="Report footer" hint="One line at the end of every client report.">
+            <input name="reportFooter" defaultValue={s[SETTING_KEYS.reportFooter] ?? ""} className="input" placeholder="WhatsApp us: +91…" />
           </Field>
           <div className="md:col-span-3">
             <SubmitButton className="btn-primary">Save</SubmitButton>

@@ -9,4 +9,4 @@ export function isRole(role:unknown):role is UserRole{return typeof role==="stri
 export function hasPermission(role:unknown,permission:Permission) {return (isRole(role)&&permission==="edit_profile")||role==="owner"||role==="admin"||(role==="editor"&&editorPermissions.includes(permission));}
 export function canAssignRole(actor:UserRole,role:UserRole) {return role!=="owner"&&(actor==="owner"||(actor==="admin"&&["editor","viewer"].includes(role)));}
 export function canManageMember(actor:{id:string;role:UserRole},target:{id:string;role:UserRole}) {return actor.id!==target.id&&target.role!=="owner"&&(actor.role==="owner"||(actor.role==="admin"&&["editor","viewer"].includes(target.role)));}
-export function validatePassword(password:string) {if(password.length<12||new TextEncoder().encode(password).length>72)throw new Error("Use a password of at least 12 characters and no more than 72 UTF-8 bytes.");}
+export function validatePassword(password:string) {if(password.length<12||new TextEncoder().encode(password).length>72)throw new Error("Use a password of 12 to 72 characters. Letters outside English count as 2 to 4 each.");}

@@ -20,7 +20,7 @@ export async function LocalPages({ client: c }: { client: Client }) {
 
   const write = (o: { location?: string; city?: string }, again = false) => <Can permission="edit_content"><Reveal className="mt-3" primary={!again} label={again ? "Write it again" : "Write a page"}><form action={writeLocalPage} className="space-y-3 rounded-xl border border-slate-200 p-4">
     <input type="hidden" name="clientId" value={c.id} />{o.location && <input type="hidden" name="location" value={o.location} />}{o.city && <input type="hidden" name="city" value={o.city} />}
-    <Field label={o.city ? "What do you really do in this city?" : "What is special about this branch?"}><textarea name="notes" rows={3} maxLength={3000} required={!!o.city} minLength={o.city ? 40 : undefined} className="input" placeholder={o.city ? "Jobs done there, areas covered, pickup or visits, how fast" : "Landmarks, parking, team, brands handled, common repairs"} /></Field>
+    <Field label={o.city ? "What do you really do in this city?" : "What is special about this branch?"} hint={o.city ? "True facts, one per line. At least 40 characters." : "True facts, one per line. Leave it empty if there is nothing special."}><textarea name="notes" rows={3} maxLength={3000} required={!!o.city} minLength={o.city ? 40 : undefined} className="input" placeholder={o.city ? "Jobs done there, areas covered, pickup or visits, how fast" : "Landmarks, parking, team, brands handled, common repairs"} /></Field>
     <p className="text-xs text-slate-500">{o.city ? "Needed: a page without real local facts is a copy, and Google treats copies as spam." : "Address, phone, hours and the map link come from the Google profile."}</p>
     <SubmitButton permission="edit_content" className="btn-primary btn-sm" pendingText="Writing, about a minute…"><Sparkles size={14} aria-hidden /> Write it with AI</SubmitButton></form></Reveal></Can>;
 
@@ -32,11 +32,11 @@ export async function LocalPages({ client: c }: { client: Client }) {
       {d.photos?.length > 0 && <p className="mt-1 text-sm text-slate-600">Photos to take: {d.photos.join("; ")}.</p>}
       <Reveal className="mt-3" label="Read and edit"><form action={saveLocalPage} className="space-y-3">
         <input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="id" value={i.id} />
-        <Field label="Page title"><input name="title" required maxLength={180} defaultValue={i.title} className="input" /></Field>
-        <Field label="Page text"><textarea name="article" required rows={16} defaultValue={d.article} className="input" /></Field>
+        <Field label="Page title" hint="Up to 180 characters."><input name="title" required maxLength={180} defaultValue={i.title} className="input" /></Field>
+        <Field label="Page text" hint="Plain text. ## starts a heading, - a bullet, and ** goes on both sides of a bold word."><textarea name="article" required rows={16} defaultValue={d.article} className="input" /></Field>
         {d.details && <div className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700"><p className="mb-1 text-xs font-medium text-slate-500">Added below the text, from the Google profile</p><p className="whitespace-pre-line break-words">{d.details.replace(/[#*]+ ?/g, "").replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1")}</p></div>}
-        <Field label="Title in Google"><input name="seoTitle" maxLength={90} defaultValue={d.seoTitle} className="input" /></Field>
-        <Field label="Description in Google"><textarea name="metaDescription" rows={2} maxLength={200} defaultValue={d.metaDescription} className="input" /></Field>
+        <Field label="Title in Google" hint="Best under 60 characters."><input name="seoTitle" maxLength={90} defaultValue={d.seoTitle} className="input" /></Field>
+        <Field label="Description in Google" hint="A sentence or two. Best under 155 characters."><textarea name="metaDescription" rows={2} maxLength={200} defaultValue={d.metaDescription} className="input" /></Field>
         <SubmitButton permission="edit_content" className="btn btn-sm" pendingText="Saving…">Save changes</SubmitButton></form></Reveal>
       <div className="mt-4 flex flex-wrap gap-2">
         <form action={approveDraft}>{hid}<SubmitButton permission="publish_content" className="btn-primary btn-sm" pendingText="Sending…">Send as website draft</SubmitButton></form>
