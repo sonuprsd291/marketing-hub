@@ -40,6 +40,9 @@ test("near me and city searches, with the page that ranks and a fair comparison"
   assert.deepEqual(r.fair.cur, range(30, 3)); assert.equal(r.fair.days, 28);
   assert.deepEqual(r.groups.map((g) => [g.place, g.clicks, g.position, g.before, g.page]), [["", 4, 6, 9, "https://care.example/"], ["Pune", 1, 12, null, "https://care.example/"]]);
   assert.deepEqual(r.unseen, ["Delhi", "Uttam Nagar"]); assert.equal(r.groups[1].hasPage, true, "no sitemap read yet, so nothing is claimed about missing pages");
+  assert.equal(r.compared, true); assert.deepEqual(r.groups.map((g) => g.prevClicks), [1, 0]);
+  const early = await localSearches(c, range(30, 1), range(100, 71)); // only 2 of those days are stored
+  assert.equal(early.compared, false); assert.deepEqual(early.groups.map((g) => [g.clicks, g.prevClicks]), [[4, null], [1, null]]);
   assert.equal((await localSearches(other, range(30, 1), range(60, 31))).fair, null);
 });
 test("the report section compares equal days and splits branches", async () => {

@@ -30,6 +30,11 @@ test("groups: averages by views, the page that ranks, and the place's own page w
   assert.equal(groupSearches([row("laptop pune", 1, 9, 4)], [], places, [`${site}/`]).groups[0].hasPage, false); assert.equal(groupSearches([row("laptop pune", 1, 9, 4)], [], places, []).groups[0].hasPage, true);
   assert.equal(blr.better, null); assert.equal(blr.close, 0, "three views say nothing about a position");
 });
+test("clicks before are unknown, not 0, when too few days before are stored", () => {
+  const before = (compared) => groupSearches([row("open in acme town", 4, 50, 4), row("open near me", 3, 50, 4, { prevClicks: 1 })], [], placeWords(["Acme Town"]), [], compared).groups.map((g) => [g.clicks, g.prevClicks]);
+  assert.deepEqual(before(true), [[3, 1], [4, 0]], "with the days stored, none before is a real 0");
+  assert.deepEqual(before(false), [[3, null], [4, null]]);
+});
 test("late Google days shorten both periods, so they never look like a drop", () => {
   const cur = { start: "2026-12-01", end: "2026-12-31" }, prev = { start: "2026-11-01", end: "2026-11-30" };
   assert.deepEqual(fairRanges(cur, prev, "2026-12-28"), { cur: { start: "2026-12-01", end: "2026-12-28" }, prev: { start: "2026-11-01", end: "2026-11-28" }, days: 28, wanted: 31 });

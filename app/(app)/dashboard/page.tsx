@@ -11,10 +11,11 @@ import { prettyDate, prettyRange } from "@/lib/dates";
 import { requireUser } from "@/lib/auth";
 import { TodayPanel, todayShow, type TodayTab } from "@/components/today-panel";
 import { HomeResults } from "@/components/home-results";
-import { totalsByClient, addTotals, emptyTotals, dailySeries, toChart } from "@/lib/metrics";
-import { num } from "@/lib/format";
-import { known } from "@/lib/report-data-rules";
-import { adCells, countCell, searchCells } from "@/lib/screen-number-rules";
+import { sentByClient, dailySeries, toChart, type Totals } from "@/lib/metrics";
+import { cn, money, num } from "@/lib/format";
+import { clientCells, emptyNote, type SourceCells } from "@/lib/screen-number-rules";
+import { offers, offersAds } from "@/lib/client-services";
+import type { Client } from "@/lib/db";
 import { Card, Stat, Table, Empty, Delta, Flash } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
 import { groupByClient } from "@/lib/client-groups";
@@ -39,22 +40,11 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
   const { current, previous } = selectedRange(sp);
   const chartRange = current;
 
-  const [adsCur, adsPrev, seoCur, seoPrev, gaCur, gaPrev, series] =
-    await Promise.all([
-      totalsByClient(["meta", "google_ads"], current, ids),
-      totalsByClient(["meta", "google_ads"], previous, ids),
-      totalsByClient("gsc", current, ids),
-      totalsByClient("gsc", previous, ids),
-      totalsByClient("ga4", current, ids),
-      totalsByClient("ga4", previous, ids),
-      dailySeries(scoped.length ? scoped[0].id : null, ["meta", "google_ads"], chartRange, ids),
-    ]);
+  const [sent, series] = await Promise.all([sentByClient(ids, current, previous), dailySeries(scoped.length ? scoped[0].id : null, ["meta", "google_ads"], chartRange, ids)]);
 
-  const sum = (m: Map<string, ReturnType<typeof emptyTotals>>) => [...m.values()].reduce(addTotals, emptyTotals());
-  const A = sum(adsCur), Ap = sum(adsPrev), S = sum(seoCur), Sp = sum(seoPrev), G = sum(gaCur), Gp = sum(gaPrev);
+  const { paid, search, site } = clientCells(list, sent);
   // Mixed-currency agencies: totals use the first client's currency as display currency.
-  const cur = list[0]?.currency ?? "INR";
-  const paid = adCells(A, Ap, false, cur), search = searchCells(S, Sp), site = known({ cur: G, prev: Gp });
+  const spend = (t: Totals) => t.spend, leads = (t: Totals) => t.leads, m = (v: number) => money(v, list[0]?.currency ?? "INR");
 
   return (
     <>
@@ -77,11 +67,11 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
       ) : (
         <>
           <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
-{show("paid_ads") && <Stat label="Ad spend" {...paid.spend} hasData={paid.has.now} />}
-{show("paid_ads") && <Stat label="Leads / conversions" {...paid.results} hasData={paid.has.now} />}
-{show("paid_ads") && <Stat label="Blended CPL" {...paid.cost} hasData={paid.has.now} invert />}
-{show("seo") && <Stat label="Organic clicks" {...search.clicks} hasData={search.has.now} hint="Latest days may be incomplete" />}
-{show("analytics") && <Stat label="Website sessions" {...countCell(site, G.sessions, Gp.sessions, num)} hasData={site.now} />}
+{show("paid_ads") && <Stat label="Ad spend" {...paid.count(spend, m)} hasData hint={paid.hint} />}
+{show("paid_ads") && <Stat label="Leads / conversions" {...paid.count(leads, (v) => num(v, 1))} hasData hint={paid.hint} />}
+{show("paid_ads") && <Stat label="Blended CPL" {...paid.per(spend, leads, m)} hasData hint={paid.hint} invert />}
+{show("seo") && <Stat label="Organic clicks" {...search.count((t) => t.clicks, num)} hasData hint={search.has.now ? [search.note, "Latest days may be incomplete"].filter(Boolean).join(" · ") : search.hint} />}
+{show("analytics") && <Stat label="Website sessions" {...site.count((t) => t.sessions, num)} hasData hint={site.hint} />}
           </div>
 
           {show("paid_ads") && <div className="mt-6">
@@ -100,28 +90,16 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
             <Table head={["Client", "Ad spend", "Results", "Cost / result", "Organic clicks", "Sessions", "Last sync"]} align={["left", "right", "right", "right", "right", "right", "right"]}>
               {groupByClient(list).flatMap((group) => {
                 const many = group.businesses.length > 1;
-                // The numbers on one line: of one business, or of several added up.
-                const cells = (ids: string[], shop: boolean, currency: string, className = "text-right tabular-nums") => {
-                  const pick = (m: Map<string, ReturnType<typeof emptyTotals>>) => ids.map((id) => m.get(id) ?? emptyTotals()).reduce(addTotals, emptyTotals());
-                  const ad = adCells(pick(adsCur), pick(adsPrev), shop, currency), { clicks } = searchCells(pick(seoCur), pick(seoPrev)), g = pick(gaCur), gp = pick(gaPrev), visits = countCell(known({ cur: g, prev: gp }), g.sessions, gp.sessions, num);
-                  return <>
-                    <td className={className}>{ad.spend.value} <Delta cur={ad.spend.cur} prev={ad.spend.prev} /></td>
-                    <td className={className}>{ad.results.value} {ad.has.now && <span className="text-[10px] text-slate-400">{shop ? "purchases" : "leads / conv."}</span>} <Delta cur={ad.results.cur} prev={ad.results.prev} /></td>
-                    <td className={className}>{ad.cost.value}</td>
-                    <td className={className}>{clicks.value} <Delta cur={clicks.cur} prev={clicks.prev} /></td>
-                    <td className={className}>{visits.value} <Delta cur={visits.cur} prev={visits.prev} /></td>
-                  </>;
-                };
                 // A client with several businesses: one total line, then each business underneath.
                 const total = many ? <tr key={`group:${group.name}`} className="bg-slate-50/70">
                   <td className="font-semibold">{group.name} <span className="ml-1 text-[10px] font-normal text-slate-400">{group.businesses.length} businesses</span></td>
-                  {cells(group.businesses.map((b) => b.id), group.businesses.every(isEcommerce), group.businesses[0].currency, "text-right tabular-nums font-medium")}
+                  <LineCells of={clientCells(group.businesses, sent)} businesses={group.businesses} className="font-medium" />
                   <td></td>
                 </tr> : null;
                 return [total, ...group.businesses.map((c) => (
                   <tr key={c.id} className="hover:bg-gray-50">
                     <td style={many ? { paddingLeft: "2.25rem" } : undefined}><Link href={`/clients/${c.id}`} className="font-medium hover:text-indigo-600">{c.name}</Link></td>
-                    {cells([c.id], isEcommerce(c), c.currency)}
+                    <LineCells of={clientCells([c], sent)} businesses={[c]} />
                     <td className="text-right text-xs text-gray-500">{prettyDate(c.lastSyncedAt)}</td>
                   </tr>
                 ))];
@@ -135,3 +113,17 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
   );
 }
 
+/** The figures of one line in the table: one client, or the businesses of a client together. A dash says why it is one, unless the client doesn't have that service. */
+function LineCells({ of: { paid, search, site }, businesses, className }: { of: ReturnType<typeof clientCells>; businesses: Client[]; className?: string }) {
+  const shop = businesses.every(isEcommerce), results = (t: Totals) => (shop ? t.purchases : t.leads), spend = (t: Totals) => t.spend, m = (v: number) => money(v, businesses[0].currency);
+  const td = cn("text-right tabular-nums", className), small = (text: string) => <span className="whitespace-nowrap text-[10px] text-slate-400">{text}</span>;
+  const why = (s: SourceCells, sold = true) => { const note = sold && emptyNote(s.has.now, s.linked, "No data"); return note ? small(note) : null; };
+  const cell = ({ value, cur, prev }: ReturnType<SourceCells["count"]>, note: React.ReactNode) => <td className={td}>{value} {note} <Delta cur={cur} prev={prev} /></td>;
+  return <>
+    {cell(paid.count(spend, m), why(paid, businesses.some(offersAds)))}
+    {cell(paid.count(results, (v) => num(v, 1)), paid.has.now && small(shop ? "purchases" : "leads / conv."))}
+    <td className={td}>{paid.per(spend, results, m).value}</td>
+    {cell(search.count((t) => t.clicks, num), why(search, businesses.some((c) => offers(c, "seo"))))}
+    {cell(site.count((t) => t.sessions, num), why(site))}
+  </>;
+}

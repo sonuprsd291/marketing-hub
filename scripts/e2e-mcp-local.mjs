@@ -52,7 +52,8 @@ test("a viewer, a read-only connection and a switched-off agency can't draft", a
 test("reading: profile, searches, pages, and a clear answer without a profile", async () => {
   const p = await L.profileDetails(c, { location: "Vadodara" });
   assert.equal(p.locationId, "102"); assert.match(p.complete, /^\d+ of \d+$/); assert.ok(p.stillToDo.length); assert.equal(p.otherLocations.length, 1);
-  const s = await L.searches(c, {}); assert.deepEqual(s.places.map((x) => [x.place, x.clicks, x.position]), [["Near me", 4, 6]]);
+  const s = await L.searches(c, {}); assert.deepEqual(s.places.map((x) => [x.place, x.clicks, x.clicksBefore, x.position]), [["Near me", 4, 0, 6]]); assert.match(s.note, /compared with equally many days before/);
+  const long = await L.searches(c, { days: 60 }); assert.deepEqual(long.places.map((x) => [x.clicks, x.clicksBefore]), [[4, null]], "10 of the 60 days before are stored"); assert.match(long.note, /not known, which is not 0/);
   const g = await L.pagesAndListings(c); assert.equal(g.branches.length, 2); assert.equal(g.listings[0].sites[0].status, "No link saved"); assert.match(g.branches[0].status, /Unknown/);
   await assert.rejects(L.profileDetails(empty, {}), /No Google Business Profile/); await assert.rejects(L.competitors(empty), /no Google Business Profile/); await assert.rejects(L.searches(empty, {}), /Search Console/);
 });

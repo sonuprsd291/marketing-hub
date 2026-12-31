@@ -36,7 +36,8 @@ export async function seoForRange(client:Client,current:Range,previous:Range) {
       // This site's own non-brand CTR by position: the benchmark for the low-CTR check.
       const terms=clientBrandTerms(client);
       const ctrCurve=siteCtrCurve(keywords,q=>terms.length>0&&isBranded(q,terms));
-      return {keywords,pages,ctrCurve};
+      // Without any row for the period before, “0 clicks before” is unknown, not 0.
+      return {keywords,pages,ctrCurve,hasPrevious:prevK.length>0||prevP.length>0};
     });
     // Target keywords (tracked in Rankings) go first in each list, main ones before the rest; applied outside the cache so a change shows at once.
     const [targets,advice]=await Promise.all([targetKeywords(client.id),adviceOf(client.id)]);
@@ -45,7 +46,7 @@ export async function seoForRange(client:Client,current:Range,previous:Range) {
     const remind=<T extends {query:string}>(k:T)=>({...k,rules:advice.remind(k.query),approvedPage:advice.pageFor(k.query)});
     const kwFirst=<T extends {query:string}>(xs:T[])=>targetsFirst(xs,k=>targetLevel(k.query,targets));
     const pageFirst=<T extends {page:string}>(xs:T[])=>targetsFirst(xs,p=>pageLevel(p.page,targets));
-    const {keywords,pages,ctrCurve}=result;
-    return {data:{keywords,pages,ctrCurve,targets,quickWins:kwFirst(keywords.filter(k=>seoChecks.quickWin(k)&&fits(k))).slice(0,SEO_RULES.quickWin.limit).map(remind),striking:kwFirst(keywords.filter(k=>seoChecks.striking(k)&&fits(k))).slice(0,SEO_RULES.striking.limit).map(remind),ctrFixes:pageFirst(pages.filter(p=>seoChecks.ctr(p,ctrCurve))).slice(0,SEO_RULES.ctr.limit),declining:pageFirst(pages.filter(seoChecks.declining).sort((a,b)=>(b.prevClicks-b.clicks)-(a.prevClicks-a.clicks))).slice(0,SEO_RULES.declining.limit),rules:{note:advice.known.profile||advice.known.keywords?null:NO_RULES,leftOut:keywords.filter(k=>(seoChecks.quickWin(k)||seoChecks.striking(k))&&!fits(k)).length}},error:null};
+    const {keywords,pages,ctrCurve,hasPrevious}=result;
+    return {data:{keywords,pages,ctrCurve,hasPrevious,targets,quickWins:kwFirst(keywords.filter(k=>seoChecks.quickWin(k)&&fits(k))).slice(0,SEO_RULES.quickWin.limit).map(remind),striking:kwFirst(keywords.filter(k=>seoChecks.striking(k)&&fits(k))).slice(0,SEO_RULES.striking.limit).map(remind),ctrFixes:pageFirst(pages.filter(p=>seoChecks.ctr(p,ctrCurve))).slice(0,SEO_RULES.ctr.limit),declining:pageFirst(pages.filter(seoChecks.declining).sort((a,b)=>(b.prevClicks-b.clicks)-(a.prevClicks-a.clicks))).slice(0,SEO_RULES.declining.limit),rules:{note:advice.known.profile||advice.known.keywords?null:NO_RULES,leftOut:keywords.filter(k=>(seoChecks.quickWin(k)||seoChecks.striking(k))&&!fits(k)).length}},error:null};
   }catch{return {data:null,error:"Search Console detail tables are unavailable for these dates. Daily totals remain based on imported history. Check access or try again."};}
 }

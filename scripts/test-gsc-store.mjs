@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  daysToLoad, toFacts, countryCode, deviceCode, keywordList, finish, withMissing, competingPages, rangeCoverage, explorerParams, appearanceName, countryName, shiftDay, GSC_STORE,
+  daysToLoad, toFacts, countryCode, deviceCode, keywordList, finish, withMissing, competingPages, rangeCoverage, notCompared, explorerParams, appearanceName, countryName, shiftDay, GSC_STORE,
 } from "../lib/gsc-store-math.ts";
 
 test("days to load: newest final day first, back to the 16-month edge, skipping stored days", () => {
@@ -58,6 +58,12 @@ test("competing pages: only searches with 2+ pages above the impression floor, b
 test("range coverage counts stored days", () => {
   assert.deepEqual(rangeCoverage("2026-12-01", "2026-12-03", new Set(["2026-12-01", "2026-12-03"])), { days: 3, loaded: 2, complete: false });
   assert.equal(rangeCoverage("2026-12-01", "2026-12-01", new Set(["2026-12-01"])).complete, true);
+});
+test("too few days stored before: nothing is compared, and it says why", () => {
+  assert.equal(notCompared({ days: 28, loaded: 28 }), null);
+  assert.equal(notCompared({ days: 28, loaded: 23 }), null, "a few late days change little");
+  assert.equal(notCompared({ days: 28, loaded: 22 }), "Only 22 of the 28 days before are stored, so nothing is compared.");
+  assert.equal(notCompared({ days: 28, loaded: 0 }), "Only 0 of the 28 days before are stored, so nothing is compared.");
 });
 
 test("explorer URL params: safe defaults, keyword list switches to search + page, bad values ignored", () => {

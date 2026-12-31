@@ -8,7 +8,7 @@ export async function DataCoverage({clientIds,range,sources}:{clientIds:string[]
   if(!clientIds.length)return null;
   const entries=await sourceEntries(clientIds,range,sources),many=clientIds.length>1,name=(e:(typeof entries)[number])=>`${many?`${e.client} · `:""}${e.label}`;
   const days=differenceInCalendarDays(parseISO(range.end),parseISO(range.start))+1;
-  if(!entries.length)return <div className="data-coverage has-problems"><p className="coverage-line"><span className="coverage-dot"/><strong>Data sources</strong><span className="coverage-warning">None connected yet</span></p></div>;
+  if(!entries.length)return <div className="data-coverage has-problems"><p className="coverage-line"><span className="coverage-dot"/><strong>Data sources</strong> <span className="coverage-warning">None connected yet</span></p></div>;
   // Normal reporting lag is not a problem; a failed sync or days of silence is.
   const problems=entries.filter(e=>e.state.alert||e.state.kind==="error"),off=entries.filter(e=>e.state.kind==="not_connected"),fresh=entries.filter(e=>e.state.kind==="collecting"),ok=entries.filter(e=>e.state.kind==="ok");
   const parts=[

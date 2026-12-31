@@ -34,6 +34,13 @@ test('searches and news', () => {
   assert.deepEqual(items, [{ title: 'Water prices rise', source: 'The Hindu' }]);
 });
 
+test('nothing is rising when Google has nothing for the period before', () => {
+  const rising = (rows) => risingQueries(rows).rising.map((q) => q.query), now = [{ query: 'a', clicks: 20, prevClicks: 0, impressions: 500 }, { query: 'b', clicks: 9, prevClicks: 0, impressions: 90 }];
+  assert.deepEqual(rising(now), []);
+  assert.deepEqual(rising([...now, { query: 'c', clicks: 1, prevClicks: 0, prevPosition: 8, impressions: 50 }]), ['a', 'b'], 'another search was shown before, so 0 clicks is a real 0');
+  assert.deepEqual(rising([...now, { query: 'c', clicks: 1, prevClicks: 3, impressions: 50 }]), ['a', 'b']);
+});
+
 test('idea scoring and dates', () => {
   assert.equal(ideaScore(cleanScores({ relevance: 5, trend: 5, hook: 5, shareability: 5, proof: 5, effort: 1 })), 100);
   assert.equal(ideaScore(cleanScores({ relevance: 5, trend: 5, hook: 5, shareability: 5, proof: 5, effort: 5 })), 80);

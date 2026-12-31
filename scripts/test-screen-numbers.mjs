@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { adCells, countCell, emptyNote, searchCells } from "../lib/screen-number-rules.ts";
+import { adCells, clientCells, countCell, emptyNote, searchCells, sumCells } from "../lib/screen-number-rules.ts";
 import { derived, emptyTotals } from "../lib/metrics.ts";
 import { num } from "../lib/format.ts";
 
@@ -82,6 +82,31 @@ test("ads: a real 0 stays 0, and a rate with nothing to divide by is a dash", ()
 
 test("under a dash: not connected, or no data in this period", () => {
   assert.deepEqual([emptyNote(true), emptyNote(true, false), emptyNote(false), emptyNote(false, true), emptyNote(false, false)], [undefined, undefined, "No data in this period", "No data in this period", "Not connected"]);
+  assert.deepEqual([emptyNote(true, true, "No data"), emptyNote(false, true, "No data"), emptyNote(false, false, "No data")], [undefined, "No data", "Not connected"], "shorter words for a table");
+});
+test("several accounts as one figure: all of this period counts, and the change is only over the ones with data in both", () => {
+  const both = { cur: ads({ spend: 800, leads: 8 }), prev: ads({ spend: 1000, leads: 10 }) }, stopped = { prev: ads({ spend: 5000, leads: 50 }) }, started = { cur: ads({ spend: 3000, leads: 20 }) }, silent = { cur: NONE, prev: NONE };
+  const sum = (...entries) => { const s = sumCells(entries.map((e) => [e].flat()), "accounts"); return [s.has, s.count((x) => x.spend, num), s.per((x) => x.spend, (x) => x.leads, num), s.note]; };
+  const cell = (value, cur, prev) => ({ value, cur, prev }), yes = { now: true, before: true };
+  assert.deepEqual(sum(both), [yes, cell("800", 800, 1000), cell("100", 100, 100), undefined]);
+  assert.deepEqual(sum(both, stopped, started, silent), [yes, cell("3,800", 800, 1000), cell("136", 100, 100), "1 of 3 accounts compared"], "one that sent nothing in either period is not counted");
+  assert.deepEqual(sum(stopped, started), [yes, cell("3,000"), cell("150"), undefined], "one that started is not compared with another that stopped");
+  assert.deepEqual(sum(stopped), [{ now: false, before: true }, cell("—"), cell("—"), undefined]);
+  assert.deepEqual(sum(started), [{ now: true, before: false }, cell("3,000"), cell("150"), undefined]);
+  assert.deepEqual(sum(), [{ now: false, before: false }, cell("—"), cell("—"), undefined]);
+  // Two accounts of one client are one entry: added up first, as on the client's own page.
+  assert.deepEqual(sum([both, stopped]), [yes, cell("800", 800, 6000), cell("100", 100, 100), undefined]);
+  const free = { cur: ads({ spend: 800, leads: 0 }), prev: ads({ spend: 1000, leads: 0 }) };
+  assert.deepEqual(sum(free), [yes, cell("800", 800, 1000), cell("—"), undefined], "no leads: a dash, not a cost of 0");
+});
+test("clients together: account by account, with the reason when there is none", () => {
+  const linked = { gscSiteUrl: "sc-domain:acme.test", ga4PropertyId: null, metaAdAccountId: "1", googleAdsCustomerId: "1" }, sent = (cur, prev) => ({ cur: new Map(Object.entries(cur)), prev: new Map(Object.entries(prev)) }), none = sent({}, {});
+  const d = { meta: sent({ a: ads(), b: ads() }, { a: ads(), b: ads() }), google: sent({ a: ads() }, { a: ads(), b: ads() }), gsc: sent({ a: NOW }, { a: BEFORE, b: BEFORE }), ga4: none };
+  const spend = (cells) => cells.paid.count((x) => x.spend, num), one = clientCells([{ id: "b", ...linked }], d), all = clientCells([{ id: "a", ...linked }, { id: "b", ...linked }], d);
+  assert.deepEqual([spend(all), all.paid.hint], [{ value: "72,900", cur: 72900, prev: 72900 }, "3 of 4 accounts compared"]);
+  assert.deepEqual([all.search.count((x) => x.clicks, num), all.search.hint], [{ value: "540", cur: 540, prev: 510 }, "1 of 2 clients compared"]);
+  assert.deepEqual([spend(one), one.paid.hint], [{ value: "24,300", cur: 24300, prev: 48600 }, undefined], "one client's Meta and Google are added up first");
+  assert.deepEqual([one.search.hint, one.site.hint], ["No data in this period", "Not connected"]);
 });
 test("a count such as visits or key events: a dash without data, 0 when there were none", () => {
   const cell = (now, before, has) => countCell(has, now, before, num);

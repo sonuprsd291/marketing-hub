@@ -45,9 +45,10 @@ const SHOP = { businessType: "ecommerce" }, sold = (spend, purchases, purchaseRe
 
 const metrics = (figures) => {
   const totalsFor = async (id, source, period) => [source].flat().flatMap((s) => figures[id]?.[s]?.[period] ?? []).reduce(addTotals, emptyTotals());
-  return { addTotals, emptyTotals, totalsFor, dailySeries: async () => [], toChart: () => [],
-    // Like the database: a client without rows is not in the list.
-    totalsByClient: async (source, period, ids) => new Map((await Promise.all(ids.map(async (id) => [id, await totalsFor(id, source, period)]))).filter(([, x]) => !dataRules.blank(x))) };
+  // Like the database: a client without rows is not in the list.
+  const byClient = async (source, period, ids) => new Map((await Promise.all(ids.map(async (id) => [id, await totalsFor(id, source, period)]))).filter(([, x]) => !dataRules.blank(x)));
+  const both = async (source, ids) => ({ cur: await byClient(source, "now", ids), prev: await byClient(source, "before", ids) });
+  return { totalsFor, byClient, dailySeries: async () => [], toChart: () => [], sentByClient: async (ids) => ({ meta: await both("meta", ids), google: await both("google_ads", ids), gsc: await both("gsc", ids), ga4: await both("ga4", ids) }) };
 };
 const queries = (clients) => ({ activeClients: async () => clients, findClient: async (id) => clients.find((c) => c.id === id), selectedClientId: async (sp) => sp.client, one: (v) => v });
 
@@ -57,7 +58,7 @@ async function home(clients, figures, sp = {}) {
   const { default: Page } = load("app/(app)/dashboard/page.tsx", { ...parts,
     "@/components/home-results": load("components/home-results.tsx", { ...parts, "lucide-react": { ArrowRight: nothing }, "@/lib/today-rules": todayRules }), "@/lib/client-groups": groups, "@/lib/queries": queries(clients),
     "@/components/date-toolbar": { DateToolbar: nothing }, "@/components/data-coverage": { DataCoverage: nothing }, "@/components/ecommerce-dashboard": { EcommerceDashboard: nothing }, "@/components/today-panel": { TodayPanel: nothing, todayShow: nothing }, "@/components/alerts-history": { AlertsHistory: nothing }, "@/components/charts": { TrendChart: nothing },
-    "@/lib/settings": { getSetting: async () => null, getIntegration: async () => null }, "@/lib/auth": { requireUser: async () => ({ userId: "1" }) },
+    "@/lib/client-services": services, "@/lib/settings": { getSetting: async () => null, getIntegration: async () => null }, "@/lib/auth": { requireUser: async () => ({ userId: "1" }) },
   });
   return (await seen(await Page({ searchParams: Promise.resolve(sp) }))).replace(/^Last 30 days compared with the 30 days before See all results /, "");
 }
@@ -107,15 +108,59 @@ test("Home, Results tab: the table by client, also for a client with several bus
   const page = await home(clients, { Both: FULL, Stopped: only("before"), New: only("now"), Zeros: ZEROS, Shop: shop, "Shop stopped": only("before", shop), "X east": FULL, "X west": only("before") }, RESULTS);
   const row = (name, next) => page.split(/ Last sync /)[1].split(`${name} `)[1].split(` today`)[0].split(next ?? "\n")[0].trim(), busy = "₹18,000 ↓20.0% bad 240 leads / conv. ↓20.0% bad ₹75.00 600 ↓20.0% bad 2,400 ↓20.0% bad";
   assert.equal(row("Both"), busy);
-  assert.equal(row("Stopped"), "— — — — —");
+  assert.equal(row("Stopped"), "— No data — — — No data — No data");
   assert.equal(row("New"), "₹18,000 240 leads / conv. ₹75.00 600 2,400");
   assert.equal(row("Zeros"), "₹4,000 ±0% 0 leads / conv. ±0% — 0 ±0% 2,400 ±0%");
-  assert.equal(row("Shop"), "₹6,000 ↓20.0% bad 120 purchases ↓20.0% bad ₹50.00 — —");
-  assert.equal(row("Shop stopped"), "— — — — —");
-  // The total adds up whatever there is; the business without data shows a dash under it.
-  assert.equal(row("Group 2 businesses", "X east"), "₹18,000 ↓60.0% bad 240 leads / conv. ↓60.0% bad ₹75.00 600 ↓60.0% bad 2,400 ↓60.0% bad");
+  assert.equal(row("Shop"), "₹6,000 ↓20.0% bad 120 purchases ↓20.0% bad ₹50.00 — No data — No data");
+  assert.equal(row("Shop stopped"), "— No data — — — No data — No data");
+  // The total adds up whatever there is, but only the business with data in both periods is compared; the other shows a dash under it.
+  assert.equal(row("Group 2 businesses", "X east"), busy);
   assert.equal(row("X east"), busy);
-  assert.equal(row("X west"), "— — — — —");
+  assert.equal(row("X west"), "— No data — — — No data — No data");
+});
+test("Home, Results tab: not connected is not the same as no data, and a service the client doesn't have says neither", async () => {
+  const off = "— Not connected", none = { gscSiteUrl: null, ga4PropertyId: null, metaAdAccountId: null, googleAdsCustomerId: null };
+  const cards = async (o, figures = {}) => (await home([client("a", o)], { a: figures }, { ...RESULTS, client: "a" })).replace(/ Ad spend & leads .*/, "");
+  assert.equal(await cards(none), `Ad spend ${off} Leads / conversions ${off} Blended CPL ${off} Organic clicks ${off} Website sessions ${off}`);
+  assert.equal(await cards({ services: ["seo"], ga4PropertyId: null }, only("before")), `Organic clicks ${GONE} Website sessions ${off}`, "it goes by what is connected now, also with data from before");
+  assert.equal(await cards({ services: ["google_ads"], googleAdsCustomerId: null }), `Ad spend ${off} Leads / conversions ${off} Blended CPL ${off} Website sessions ${GONE}`, "an account of a service the client doesn't have is not a connection");
+  const page = await home([client("Off", none), client("Seo", { services: ["seo"], metaAdAccountId: null, googleAdsCustomerId: null }), client("Ads", { services: ["meta_ads"], gscSiteUrl: null })], { Seo: FULL.gsc && { gsc: FULL.gsc, ga4: FULL.ga4 }, Ads: { meta: FULL.meta, ga4: FULL.ga4 } }, RESULTS);
+  const row = (name) => page.split(/ Last sync /)[1].split(`${name} `)[1].split(" today")[0].trim();
+  assert.equal(row("Off"), "— Not connected — — — Not connected — Not connected");
+  assert.equal(row("Seo"), "— — — 600 ↓20.0% bad 2,400 ↓20.0% bad");
+  assert.equal(row("Ads"), "₹4,000 ↓20.0% bad 60 leads / conv. ↓20.0% bad ₹66.67 — 2,400 ↓20.0% bad");
+});
+
+// ─── All clients together ───────────────────────────────
+/** One with data in both periods, one that stopped, a new one, and one whose Google Ads stopped while Meta ran on. Every account that can be compared fell by 20%. */
+const MIXED = { Both: FULL, Stopped: only("before"), New: only("now"), Half: { ...FULL, google_ads: only("before", FULL).google_ads } }, everyone = (figures) => Object.keys(figures).map((name) => client(name));
+const COMPARED = { ads: "3 of 8 accounts compared", clients: "2 of 4 clients compared" };
+test("Home, all clients: the change compares only the accounts with data in both periods, and says how many", async () => {
+  const total = async (figures) => (await home(everyone(figures), figures)).split(" Falling the most")[0];
+  assert.equal(await total(MIXED), four(`₹40,000 ↓20.0% bad ${COMPARED.ads}`, `540 ↓20.0% bad ${COMPARED.ads}`, `₹74.07 ±0% ${COMPARED.ads}`, `1,800 ↓20.0% bad ${COMPARED.clients}`));
+  assert.equal(await total({ A: FULL, B: FULL }), four("₹36,000 ↓20.0% bad", "480 ↓20.0% bad", "₹75.00 ±0%", "1,200 ↓20.0% bad"), "nothing missing: no note");
+  assert.equal(await total({ A: FULL, B: {} }), four("₹18,000 ↓20.0% bad", "240 ↓20.0% bad", "₹75.00 ±0%", "600 ↓20.0% bad"), "a client without data in either period changes nothing");
+  assert.equal(await total({ A: only("before"), B: only("before") }), four(GONE, GONE, GONE, GONE));
+  assert.equal(await total({ A: only("now"), B: only("now") }), four("₹36,000", "480", "₹75.00", "1,200"), "nothing before: no change, and not called new");
+  assert.equal(await total({ A: only("now"), B: only("before") }), four("₹18,000", "240", "₹75.00", "600"), "one that started is not compared with another that stopped");
+  assert.equal(await total({ A: ZEROS, B: ZEROS }), four("₹8,000 ±0%", "0 ±0%", "—", "0 ±0%"), "real zeros");
+});
+test("Home, Results tab: all clients by the same rule", async () => {
+  const cards = async (figures) => (await home(everyone(figures), figures, RESULTS)).replace(/ Ad spend & leads .*/, "");
+  assert.equal(await cards(MIXED), `Ad spend ₹40,000 ↓20.0% bad ${COMPARED.ads} Leads / conversions 540 ↓20.0% bad ${COMPARED.ads} Blended CPL ₹74.07 ±0% ${COMPARED.ads} Organic clicks 1,800 ↓20.0% bad ${COMPARED.clients} · Latest days may be incomplete Website sessions 7,200 ↓20.0% bad ${COMPARED.clients}`);
+});
+test("Ads overview, all accounts by the same rule: leads and a shop's sales together", async () => {
+  const shop = { meta: { now: sold(6000, 120, 90000), before: sold(7500, 150, 120000) } };
+  const strip = async (clients, figures) => {
+    const { PaidOverview } = load("components/paid-overview.tsx", { react: { Suspense: inside }, "drizzle-orm": { or: nothing, isNotNull: nothing }, "@/lib/db": { db: { select: () => ({ from: () => ({ where: async () => clients }) }) }, clients: {} }, "@/lib/metrics": { ...metrics(figures), emptyTotals, totalsByClient: async (source, period) => metrics(figures).byClient(source, period, clients.map((c) => c.id)) },
+      "@/components/ui": { ...ui, Fold: nothing }, "@/lib/queries": { ...queries(clients), selectedClientId: async () => null }, "@/lib/range-details": {}, "@/lib/date-range": { selectedRange: () => ({ current: "now", previous: "before" }), rangeQuery: () => "" },
+      ...Object.fromEntries(["meta-ad-level", "date-toolbar", "data-coverage", "paid-data-gaps", "ad-workflow", "paid-autopilot", "charts", "campaign-table"].map((name) => [`@/components/${name}`, new Proxy({}, { get: () => nothing })])) });
+    return /Spend .*? Leads and sales .*? Cost for each .*/.exec(await seen(await PaidOverview({ searchParams: Promise.resolve({}) })))[0];
+  };
+  const meta = { googleAdsCustomerId: null };
+  assert.equal(await strip([client("Both"), client("Stopped"), client("New"), client("Half")], MIXED), `Spend ₹40,000 ↓20.0% bad ${COMPARED.ads} Leads and sales 540 ↓20.0% bad ${COMPARED.ads} Cost for each ₹74.07 ±0% ${COMPARED.ads}`);
+  assert.equal(await strip([client("Lead", meta), client("Shop", { ...SHOP, ...meta })], { Lead: { meta: FULL.meta }, Shop: shop }), "Spend ₹10,000 ↓20.0% bad Leads and sales 180 ↓20.0% bad Cost for each ₹55.56 ±0%");
+  assert.equal(await strip([client("Stopped", meta)], { Stopped: { meta: { before: FULL.meta.before } } }), `Spend ${GONE} Leads and sales ${GONE} Cost for each ${GONE}`);
 });
 
 // ─── Leads & sales, and the cards it shares with the client and LinkedIn pages ───

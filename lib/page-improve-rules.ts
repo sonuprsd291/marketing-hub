@@ -4,7 +4,7 @@ import type { PageFinding, QueryCoverage } from "./page-analysis-rules";
 export type ImproveStep = { id: string; priority: "high" | "medium" | "low"; title: string; why: string[]; action: "analyse" | "refresh" | "link"; href?: string; label?: string };
 export type ImproveInput = {
   clientId: string; page: string; keyword?: string; keywordPosition?: number | null; keywordChange?: number | null;
-  evidence: { clicks: number; prevClicks: number; impressions: number; ctr: number; position: number; ctrFix: boolean; reasons: string[]; suggestions: string[] };
+  evidence: { clicks: number; prevClicks: number | null; impressions: number; ctr: number; position: number; ctrFix: boolean; reasons: string[]; suggestions: string[] };
   analysis: { findings: PageFinding[]; coverage: QueryCoverage[]; facts: { title: string; description: string; words: number; internalLinks: number; imagesNoAlt: number; schema: string[]; faq: boolean }; ai: { gaps: string[]; actions: string[] } | null } | null;
   openIssues: { title: string; severity: string }[];
   homepage: boolean;
@@ -48,12 +48,13 @@ export function improvementPlan(x: ImproveInput): ImproveStep[] {
   // 3. Content: gaps, missing searches, thin copy, FAQ, outdated
   const contentWhy = [...find("content").map((f) => f.text), ...find("structure").map((f) => f.text), ...(a?.ai?.gaps ?? []).slice(0, 4)];
   if (!a) contentWhy.push(...x.evidence.suggestions.filter((s) => !/CTR Rewriter|internal links/i.test(s)).slice(0, 4));
-  if (x.evidence.prevClicks > x.evidence.clicks * 1.3 && x.evidence.prevClicks >= 10) contentWhy.push(`Clicks fell from ${x.evidence.prevClicks} to ${x.evidence.clicks}: check for outdated details.`);
+  const before = x.evidence.prevClicks ?? 0; // not known: no fall
+  if (before > x.evidence.clicks * 1.3 && before >= 10) contentWhy.push(`Clicks fell from ${before} to ${x.evidence.clicks}: check for outdated details.`);
   out.push({ id: "content", priority: contentWhy.length >= 2 ? "high" : contentWhy.length ? "medium" : "low", title: "Refresh the content", why: contentWhy.length ? contentWhy : ["No content gaps found. Refresh only if the offer or details have changed."], action: "refresh" });
 
   // 4. Internal links
   const linkWhy = find("links").map((f) => f.text);
-  if (!a && (x.evidence.position >= 8 || x.evidence.prevClicks > x.evidence.clicks)) linkWhy.push("Links from related pages help Google see that this page matters.");
+  if (!a && (x.evidence.position >= 8 || before > x.evidence.clicks)) linkWhy.push("Links from related pages help Google see that this page matters.");
 const next = x.linkTo?.[0];
   if (next && x.here) out.push({ id: "links", priority: "medium", title: `Link “${next.phrase}” to ${pathOf(next.page)}`, why: ["Your keyword map gives this search to that page, so link to it instead of covering it here.", ...linkWhy.filter((w) => !w.includes(next.phrase))], action: "link", href: `${x.here}&${new URLSearchParams({ words: next.phrase, to: next.page })}#add-link`, label: "Add this link" });
   else out.push({ id: "links", priority: linkWhy.length ? "medium" : "low", title: "Add internal links to and from this page", why: linkWhy.length ? linkWhy : ["Link to it from related pages with descriptive anchor text."], action: "link", href: tool("internal-links"), label: "Open Internal links" });

@@ -7,6 +7,7 @@ import { metaCampaignOfAds } from "./integrations/meta";
 import { campaignsForRange } from "./range-details";
 import { totalsFor } from "./metrics";
 import { daysAgo, type Range } from "./dates";
+import { blank } from "./report-data-rules";
 import { breakEvenPerOrder, byCampaignProfit, byProduct, costsReady, parseCosts, totals, type ProfitCosts, type StoreOrderFacts } from "./store-profit-math";
 
 /** Shopify only shows apps the last 60 days of orders. Older orders already saved here stay. */
@@ -71,7 +72,7 @@ export async function profitFor(c: Client, range: Range) {
   ]);
   const total = totals(orders, costs);
   return {
-    total, costs, spend: ads.spend, claimed: ads.purchases, ready: costsReady(total, costs), breakEven: breakEvenPerOrder(total),
+    total, costs, spend: ads.spend, /** Whether the ad accounts sent data for these dates: without it the spend is unknown, not 0. */ adsKnown: !blank(ads), claimed: ads.purchases, ready: costsReady(total, costs), breakEven: breakEvenPerOrder(total),
     cod: totals(orders.filter((o) => o.payment === "cod"), costs), prepaid: totals(orders.filter((o) => o.payment === "prepaid"), costs),
     campaigns: byCampaignProfit(orders, live.rows, refs, costs), products: byProduct(orders, costs), errors: live.errors, firstDay: first?.day ?? null,
   };
@@ -80,5 +81,5 @@ export async function profitFor(c: Client, range: Range) {
 export async function profitTotals(c: Client, range: Range) {
   const [orders, costs, ads] = await Promise.all([ordersIn(c.id, range), getProfitCosts(c.id), totalsFor(c.id, ["meta", "google_ads"], range)]);
   const total = totals(orders, costs);
-  return { total, spend: ads.spend, ready: costsReady(total, costs) };
+  return { total, spend: ads.spend, adsKnown: !blank(ads), ready: costsReady(total, costs) };
 }

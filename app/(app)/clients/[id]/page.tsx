@@ -1,5 +1,5 @@
 import {Can} from "@/components/permissions";
-import { servicesOf } from "@/lib/client-services";
+import { adsLinked, servicesOf } from "@/lib/client-services";
 import { campaignsForRange, seoForRange } from "@/lib/range-details";
 import { DateToolbar } from "@/components/date-toolbar";
 import { DataCoverage } from "@/components/data-coverage";
@@ -67,7 +67,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
   const scan = scanText(await scanLog(c.id), new Date(nowMs()));
   const campaigns=campaignDetail.rows, keywords=seoDetail?.data?.keywords.slice().sort((a,b)=>b.clicks-a.clicks).slice(0,10)??[];
   const sv = servicesOf(c), offerSeo = sv.includes("seo"), offerAds = sv.includes("google_ads") || sv.includes("meta_ads"), offerSocial = sv.includes("social");
-  const hasAds = offerAds && Boolean((sv.includes("meta_ads") && c.metaAdAccountId) || (sv.includes("google_ads") && c.googleAdsCustomerId));
+  const hasAds = adsLinked(c);
   const nothingConnected = !(offerSeo && c.gscSiteUrl) && !c.ga4PropertyId && !hasAds;
 
   const profileGaps = missingProfile(c.businessProfile), profileDone = profileProgress(c.businessProfile);

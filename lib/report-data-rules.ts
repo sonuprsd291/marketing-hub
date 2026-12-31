@@ -34,3 +34,7 @@ export function adSpendKnown({ ecommerce: e, meta, googleAds }: Pick<ReportData,
   const ran = (when: "cur" | "prev") => [meta, googleAds].some((b) => b && !blank(b[when]));
   return { now: !!e?.spend || ran("cur"), before: !!e?.previousSpend || ran("prev") };
 }
+
+/** For the AI: a channel without any data, and a period before without any. It may turn neither into a fall, a failure or a start. AI_NOTES in report-plain-rules.ts keeps both from a client. */
+export const noData = (label: string) => `${label}: NO DATA imported for this period (account not connected, no delivery, or sync pending). Do not describe this as zero performance, a failure, or a new campaign, and do not recommend actions for it.`;
+export const NO_PREVIOUS = " Previous period: NO DATA, so make no comparison and do not call the channel new or newly launched.";

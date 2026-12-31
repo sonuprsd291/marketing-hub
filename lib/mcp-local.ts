@@ -60,7 +60,7 @@ export const searches = (c: Client, a: { days?: number; start?: string; end?: st
       ...(g.better ? { problem: `Google shows another page than the one about ${g.place}: ${g.better}` } : !g.hasPage ? { problem: `The website has no page for ${g.place}.` } : {}),
       top: g.searches.map((x) => ({ search: x.query, clicks: x.clicks, timesShown: x.impressions, position: r1(x.position), positionBefore: r1(x.before), page: x.page })),
     })),
-    notShownFor: s.unseen, link: link(c, "searches"), note: "Website results in Google Search only, not the map. Days Google has data for, compared with equally many days before.",
+    notShownFor: s.unseen, link: link(c, "searches"), note: `Website results in Google Search only, not the map. ${s.compared ? "Days Google has data for, compared with equally many days before." : "Too few of the days before are stored to compare clicks: clicksBefore is not known, which is not 0."}`,
   };
 });
 

@@ -69,17 +69,17 @@ export async function GET(req: Request) {
       rows = d.snapshot.flatMap((k) => k.results.map((r) => [k.keyword, k.searches, r.position, r.domain, r.url ?? null]));
     } else {
       if (!client.gscSiteUrl) return new Response("Search Console is not connected for this client", { status: 400 });
-      const d = await seoInsights(client, current, previous);
+      const d = await seoInsights(client, current, previous), { searches, pages } = d.known; // a period without data leaves its cells empty
       if (type === "queries") {
         const prev = new Map(d.rows.prevQueries.map((r) => [r.key, r]));
         head = ["Search term", "Clicks", "Impressions", "CTR %", "Position", "Previous clicks", "Previous position", "Intent", "Brand"];
         rows = [...d.rows.queries].sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions).map((r) => {
           const p = prev.get(r.key);
-          return [r.key, r.clicks, r.impressions, r.impressions ? Math.round((r.clicks / r.impressions) * 10000) / 100 : 0, Math.round(r.position * 10) / 10, p?.clicks ?? 0, p ? Math.round(p.position * 10) / 10 : null, intentOf(r.key, d.brand, d.vocab), isBranded(r.key, d.brand) ? "yes" : "no"];
+          return [r.key, r.clicks, r.impressions, r.impressions ? Math.round((r.clicks / r.impressions) * 10000) / 100 : 0, Math.round(r.position * 10) / 10, p?.clicks ?? (searches.before ? 0 : null), p ? Math.round(p.position * 10) / 10 : null, intentOf(r.key, d.brand, d.vocab), isBranded(r.key, d.brand) ? "yes" : "no"];
         });
       } else if (type === "pages") {
         head = ["Page", "Clicks", "Previous clicks", "Impressions", "Position", "Keywords", "Keywords on page one", "Top keyword", "Top keyword position"];
-        rows = topPages(d.rows.pages, d.rows.prevPages, d.rows.pageQueries, 25000).map((p) => [p.page, p.clicks, p.prevClicks, p.impressions, p.position, p.keywords, p.top10, p.topKeyword, p.topKeywordPosition]);
+        rows = topPages(d.rows.pages, d.rows.prevPages, d.rows.pageQueries, 25000).map((p) => [p.page, p.clicks, pages.before ? p.prevClicks : null, p.impressions, p.position, p.keywords, p.top10, p.topKeyword, p.topKeywordPosition]);
       } else if (type === "cannibalization") {
         head = ["Search term", "Action", "Why", "Total impressions", "Page", "Share of impressions %", "Position", "Clicks"];
         const ACTION = { fine: "No action", merge: "Merge", sharpen: "Sharpen" } as const;
@@ -87,7 +87,7 @@ export async function GET(req: Request) {
       } else {
         const list = keywordMovers(d.rows.queries, d.rows.prevQueries, { limit: 25000 })[type.slice(7) as "improved" | "declined" | "gained" | "lost"];
         head = ["Search term", "Position", "Previous position", "Change", "Clicks", "Previous clicks", "Impressions", "Previous impressions"];
-        rows = list.map((m) => [m.query, m.position, m.prevPosition, m.change, m.clicks, m.prevClicks, m.impressions, m.prevImpressions]);
+        rows = searches.now && searches.before ? list.map((m) => [m.query, m.position, m.prevPosition, m.change, m.clicks, m.prevClicks, m.impressions, m.prevImpressions]) : [];
       }
     }
   } catch {

@@ -59,6 +59,8 @@ export async function seoInsights(client: Client, cur: Range, prev: Range) {
   const ranking = rows.queries.filter((r) => r.impressions > 0);
   return {
     rows,
+    /** Which of the two periods Google has data for. It can hide every search of a small site and still list its pages. `positions`: at least one search showed often enough for a position. */
+    known: { searches: { now: rows.queries.length > 0, before: rows.prevQueries.length > 0 }, positions: { now: rows.queries.some((r) => enoughData(r.impressions)), before: rows.prevQueries.some((r) => enoughData(r.impressions)) }, pages: { now: rows.pages.length > 0, before: rows.prevPages.length > 0 } },
     redirects: redirectTargets(checked), // pages the Hub's page check saw redirect (Search Console may still report the old address)
     brand,
     vocab,

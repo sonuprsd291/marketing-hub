@@ -171,6 +171,8 @@ export async function SearchData({ searchParams }: { searchParams: SP }) {
   const d = await exploreGsc(c, { start, end, groupBy: p.groupBy, queries: p.keywords.length ? p.keywords : undefined, queryContains: p.q || undefined, pageContains: p.page || undefined, country: p.country, device: p.device, appearance: p.appearance || undefined, sort: p.sort, limit: PAGE, offset: p.offset, compare: p.compare });
   const sortLink = (k: ExplorerParams["sort"], label: string) => <Link href={`/seo/search-data?${query(p, c.id, { sort: k === "clicks" ? null : k, offset: null })}`} className={p.sort === k ? "font-semibold text-indigo-700" : "hover:text-slate-800"}>{label}{p.sort === k && <SortArrow dir="down" />}</Link>;
   const missing = d.rows.filter((r) => "found" in r && r.found === false).length;
+  // By day, or with too little stored for the period before, no row is "new".
+  const compare = !!d.previous && !d.notCompared;
   const INTENT_NAME = new Map<string, { label: string; hint: string }>(INTENTS.map((x) => [x.key, x]));
   const byQuery = p.groupBy.includes("query"), showShare = p.groupBy.length === 1 && byQuery && !p.country && !p.device && !p.page && !p.appearance;
   const days = Math.round((Date.parse(end) - Date.parse(start)) / 86400000) + 1;
@@ -182,6 +184,7 @@ export async function SearchData({ searchParams }: { searchParams: SP }) {
     {p.appearance && <p className="mb-3 text-sm">Only pages that showed with <strong>{appearanceName(p.appearance)}</strong>. <Link href={`/seo/search-data?${query(p, c.id, { appearance: null, offset: null })}`} className="link">Show all</Link></p>}
     <p className="mb-3 text-sm text-slate-600"><strong className="text-slate-900">{num(d.sums.clicks)}</strong> clicks and <strong className="text-slate-900">{num(d.sums.impressions)}</strong> impressions in {d.total === 1 ? "this row" : `these ${num(d.total)} rows`}.{d.hidden && (d.hidden.clicks > 0 || d.hidden.impressions > 0) ? ` The site had ${num(d.hidden.total.clicks)} clicks in all: Google hides the searches behind ${d.hidden.clicks}% of clicks and ${d.hidden.impressions}% of impressions, so searches never add up to the total.` : ""}</p>
     {!d.coverage.complete && <p className="mb-3 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">Only {d.coverage.loaded} of the {d.coverage.days} days in this range are stored so far; totals are partial.</p>}
+    {d.notCompared && <p className="mb-3 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">{d.notCompared}</p>}
     <Card title={`${num(d.total)} ${d.total === 1 ? "row" : "rows"} · ${prettyDate(start)} to ${prettyDate(end)}${p.country ? ` · ${countryName(p.country)}` : ""}${p.device ? ` · ${DEVICE[p.device]}` : ""}`} padded={false}
       actions={<span className="text-xs text-slate-500">Sort: {sortLink("clicks", "Clicks")} · {sortLink("impressions", "Impressions")} · {sortLink("ctr", "CTR")} · {sortLink("position", "Position")}{byQuery && <> · {sortLink("volume", "Searches / mo")}</>}</span>}>
       {!d.rows.length ? <p className="p-5 text-sm text-slate-500">Nothing matches these filters.</p> :
@@ -190,10 +193,10 @@ export async function SearchData({ searchParams }: { searchParams: SP }) {
             const prev = "previous" in r ? r.previous : undefined, none = "found" in r && r.found === false;
             return <tr key={i} className={none ? "bg-slate-50 text-slate-400" : undefined}>
               {p.groupBy.map((g) => <td key={g} className={g === "query" ? "font-medium" : undefined}>{cell(g, r[g])}{none && g === "query" && <span className="ml-2 text-xs">no impressions</span>}{g === "query" && !none && "intent" in r && r.intent && <span className="ml-2 align-middle" title={INTENT_NAME.get(r.intent)?.hint}><Badge tone={r.intent === "brand" ? "blue" : r.intent === "other" ? "gray" : "green"}>{INTENT_NAME.get(r.intent)?.label ?? r.intent}</Badge></span>}</td>)}
-              <td className="text-right tabular-nums">{num(r.clicks)}{p.compare && !none && <Change cur={r.clicks} prev={prev?.clicks} />}</td>
-              <td className="text-right tabular-nums">{num(r.impressions)}{p.compare && !none && <Change cur={r.impressions} prev={prev?.impressions} />}</td>
+              <td className="text-right tabular-nums">{num(r.clicks)}{compare && !none && <Change cur={r.clicks} prev={prev?.clicks} />}</td>
+              <td className="text-right tabular-nums">{num(r.impressions)}{compare && !none && <Change cur={r.impressions} prev={prev?.impressions} />}</td>
               <td className="text-right tabular-nums">{none ? "—" : ctrText(r.ctr, r.impressions)}</td>
-              <td className="text-right tabular-nums">{positionText(r.position, r.impressions)}{p.compare && !none && r.position !== null && enoughData(r.impressions) && enoughData(prev?.impressions) && <Change cur={r.position} prev={prev?.position} lowerBetter />}</td>
+              <td className="text-right tabular-nums">{positionText(r.position, r.impressions)}{compare && !none && r.position !== null && enoughData(r.impressions) && enoughData(prev?.impressions) && <Change cur={r.position} prev={prev?.position} lowerBetter />}</td>
               {byQuery && <td className="text-right tabular-nums" title={r.volume === null && r.query && looked.has(r.query) ? "Google has too few searches to give a number" : undefined}>{volumeLabel(r.volume)}</td>}
               {showShare && <td className="text-right tabular-nums">{share(r.impressions, r.volume)}</td>}
             </tr>;
