@@ -2,10 +2,9 @@
  * "Near me" and city searches from Search Console, grouped by place, with the page that ranks. Pure: no server imports, so scripts/test-local-growth.mjs can load it.
  */
 import { pagesNaming } from "./local-pages-rules";
+import { SAME_CITY } from "./seo-sop-keywords";
 
 export const NEAR_ME = ["near me", "near by me", "nearby", "near by", "nearest", "closest", "close to me", "around me", "in my area", "mere paas", "mere pass", "aas paas", "मेरे पास", "मेरे नजदीक", "आस पास"];
-/** Cities people still search by an older or shorter name. */
-const ALSO: string[][] = [["delhi", "new delhi"], ["bangalore", "bengaluru"], ["gurgaon", "gurugram"], ["mumbai", "bombay"], ["kolkata", "calcutta"], ["chennai", "madras"], ["mysore", "mysuru"], ["mangalore", "mangaluru"], ["vadodara", "baroda"], ["prayagraj", "allahabad"], ["varanasi", "banaras"], ["kochi", "cochin"], ["thiruvananthapuram", "trivandrum"], ["visakhapatnam", "vizag"], ["pondicherry", "puducherry"]];
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 const has = (query: string, word: string) => ` ${query} `.includes(` ${word} `);
 
@@ -14,7 +13,7 @@ export type Place = { name: string; words: string[] };
 export function placeWords(names: string[]): Place[] {
   const out = new Map<string, Place>();
   for (const name of names) {
-    const n = norm(name), words = ALSO.find((a) => a.includes(n)) ?? [n];
+    const n = norm(name), words = SAME_CITY.find((a) => a.includes(n)) ?? [n];
     if (n.length >= 3 && !out.has(words[0])) out.set(words[0], { name: name.trim(), words });
   }
   return [...out.values()].slice(0, 60);

@@ -1,7 +1,7 @@
 import "server-only";
 /** Keyword research on one screen (steps 1–2): reads the list, saves every edit at once, and keeps a history that can be undone. */
 import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
-import { db, clients, seoKeywords, seoMaps, seoPages, seoResearch, seoResearchSteps, seoServices, type Client, type SeoKeyword } from "./db";
+import { db, clients, seoKeywords, seoMaps, seoPages, seoResearch, seoResearchSteps, seoServices, seoWorkflow, type Client, type SeoKeyword } from "./db";
 import { aiReady } from "./keyword-research";
 import { applyProfile, autoExcluded, lastClear, liveEvidence, listRuns, listServices, ownSeedsOf, workflowRow, refreshKeywordData } from "./seo-sop";
 import { day, pageOne } from "./seo-google-check-rules";
@@ -29,15 +29,15 @@ const factsOf = (r: Row, live: Awaited<ReturnType<typeof liveEvidence>>): Facts 
 async function read(tx: Tx | typeof db, id: string) {
   const [c] = await tx.select().from(clients).where(eq(clients.id, id));
   if (!c) throw new Error("Client not found.");
-  const services = await tx.select().from(seoServices).where(eq(seoServices.clientId, id)).orderBy(asc(seoServices.sort), asc(seoServices.createdAt)), rows = await tx.select().from(seoKeywords).where(eq(seoKeywords.clientId, id)), [res] = await tx.select().from(seoResearch).where(eq(seoResearch.clientId, id)), [map] = await tx.select({ s: seoMaps.synonyms }).from(seoMaps).where(eq(seoMaps.clientId, id));
+  const services = await tx.select().from(seoServices).where(eq(seoServices.clientId, id)).orderBy(asc(seoServices.sort), asc(seoServices.createdAt)), rows = await tx.select().from(seoKeywords).where(eq(seoKeywords.clientId, id)), [res] = await tx.select().from(seoResearch).where(eq(seoResearch.clientId, id)), [map] = await tx.select({ s: seoMaps.synonyms }).from(seoMaps).where(eq(seoMaps.clientId, id)), [wf] = await tx.select({ audits: seoWorkflow.audits }).from(seoWorkflow).where(eq(seoWorkflow.clientId, id));
   const removed = (res?.removed ?? {}) as unknown as Record<string, Row>;
   const state: State = { kws: Object.fromEntries(rows.map((r) => [r.id, toKw(r)])), groups: res?.groups ?? {}, removed: Object.fromEntries(Object.entries(removed).map(([k, r]) => [k, toKw(r)])), rules: c.keywordRules, profile: c.businessProfile ?? {},
     services: Object.fromEntries(services.map((s) => [s.id, { name: s.name, kind: s.kind, segments: s.segments, problems: s.problems, alternatives: s.alternatives, areas: s.areas, pillarUrl: s.pillarUrl, sort: s.sort }])) };
-  return { c, rows, removed, res, state, synonyms: map?.s.sets ?? [] };
+  return { c, rows, removed, res, state, synonyms: map?.s.sets ?? [], seeds: wf ? ownSeedsOf(wf) : [] };
 }
 function envFor(d: Awaited<ReturnType<typeof read>>, live: Awaited<ReturnType<typeof liveEvidence>>): Env {
   let host = ""; try { host = new URL(d.c.website ?? "").hostname.replace(/^www\./, "").split(".")[0]; } catch {}
-  return { name: d.c.name, website: d.c.website, brand: [d.c.name, host, ...(d.c.brandSearch?.terms ?? [])].filter(Boolean), synonyms: d.synonyms, facts: Object.fromEntries([...d.rows, ...Object.values(d.removed)].map((r) => [r.id, factsOf(r, live)])) };
+  return { name: d.c.name, website: d.c.website, brand: [d.c.name, host, ...(d.c.brandSearch?.terms ?? [])].filter(Boolean), synonyms: d.synonyms, seeds: d.seeds, facts: Object.fromEntries([...d.rows, ...Object.values(d.removed)].map((r) => [r.id, factsOf(r, live)])) };
 }
 /** The list, sorted, for the server's own work (AI, finishing, the connector). */
 export async function readResearch(clientId: string) {

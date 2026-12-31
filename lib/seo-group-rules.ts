@@ -5,7 +5,7 @@
  * Pure (no server imports) so scripts/test-seo-map-rules.mjs can import it.
  */
 import { sumVolumes } from "./seo-number-rules";
-import { DEALER, PLACES, normKw, singular } from "./seo-sop-keywords";
+import { DEALER, PLACES, SAME_CITY, normKw, singular } from "./seo-sop-keywords";
 
 export type SearchKind = "brand" | "buy" | "list" | "question" | "partner";
 export const KIND_LABEL: Record<SearchKind, string> = { brand: "brand name", buy: "buying", list: "“best” and comparison", question: "question", partner: "partner and dealer" };
@@ -32,7 +32,8 @@ const UNIT = set("ml l lt ltr litre liter kg g gm gram cm mm m inch in ft feet f
 const COMPANY = /\b(pvt|private|ltd|limited|llp|inc|llc|co|company|corp|corporation|the)\b/g;
 const BRAND_EXTRA = set("contact number phone address login website official review rating owner email location timing hour customer care photo career about");
 const COUNTRIES = set("india usa uk uae australia canada singapore nepal bangladesh pakistan china");
-const SAME_PLACE: Record<string, string> = { "new delhi": "delhi", gurugram: "gurgaon", bengaluru: "bangalore" };
+/** A city's other name → its usual one. */
+const SAME_PLACE: Record<string, string> = Object.fromEntries(SAME_CITY.flatMap(([usual, ...rest]) => rest.map((n) => [n, usual])));
 const SPELLING: Record<string, string> = { colour: "color", grey: "gray", jewellery: "jewelry", jewelery: "jewelry", tyre: "tire", centre: "center", aluminium: "aluminum", customised: "custom", customized: "custom", customise: "custom", customize: "custom", personalised: "custom", personalized: "custom", bespoke: "custom", branded: "custom", printed: "custom", logo: "custom", fibre: "fiber", mould: "mold" };
 
 const plain = (s: string) => normKw(s.normalize("NFD").replace(/\p{M}+/gu, (m) => (/[̀-ͯ]/.test(m) ? "" : m)).replace(/[-_/.&+|:,]+/g, " ")).replace(/(^| )and(?= |$)/g, " ").replace(/\s+/g, " ").trim();
@@ -64,7 +65,8 @@ export function makeReader(ctx: GroupContext) {
   const served = [...new Set(ctx.areas.map((a) => plain(a).replace(/^(pan|all over|across) /, "")).filter((a) => a && a.split(" ").length <= 3).map(place))];
   // One city served: naming it changes nothing, so its pages are simply the service pages.
   const only = served.length === 1 && !COUNTRIES.has(served[0]) ? served[0] : null;
-  const areaRe = phrases([...served, ...PLACES, ...Object.keys(SAME_PLACE)].filter((p) => p !== "india"))!;
+  // The other name of a city served is that area too. Of a city that isn't, it may be part of a product, so it stays a word.
+  const areaRe = phrases([...served, ...PLACES, ...Object.keys(SAME_PLACE).filter((n) => served.includes(SAME_PLACE[n]))].filter((p) => p !== "india"))!;
   const brands = ctx.brand.map((b) => plain(b).replace(COMPANY, " ").replace(/\s+/g, " ").trim()).filter((b) => b.length > 2 && !tokens(b).every((w) => own.has(w) || BUY.has(w)));
   // “Northfield Industrial Valves” is also searched as “northfield”: the first word, when the rest only says what is sold.
   for (const b of [...brands]) { const [first, ...rest] = b.split(" "); if (first.length >= 5 && !tokens(first).some((w) => own.has(w)) && !PLACES.includes(first) && rest.some((r) => tokens(r).some((w) => own.has(w)))) brands.push(first); }

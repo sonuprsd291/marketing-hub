@@ -216,6 +216,13 @@ export function bulkSet(s: State, ids: string[], set: Fields): { edit: Edit; ids
   const open = ids.filter((id) => s.kws[id]?.v === "pending"), free = ids.filter((id) => !s.kws[id]?.l.includes("own")), to = open.length ? open : free.length ? free : ids;
   return { edit: { op: "set", ids: to, set, ...(open.length ? { undecided: true } : {}) }, ids: to, stay: ids.filter((id) => !to.includes(id)) };
 }
+/** Excludes groups in one edit, each for its own reason. The same rules for what stays as bulkSet. */
+export function excludeEdit(s: State, groups: { ids: string[]; reason: ExcludeReason }[]): { edit: Edit; ids: string[]; reasons: ExcludeReason[] } {
+  const { edit, ids } = bulkSet(s, groups.flatMap((g) => g.ids), { verdict: "exclude" }), take = new Set(ids), by = new Map<ExcludeReason, string[]>();
+  for (const g of groups) { const own = g.ids.filter((id) => take.has(id)), l = by.get(g.reason); if (!own.length) continue; if (l) l.push(...own); else by.set(g.reason, own); }
+  const edits = [...by].map(([reason, ids]): Edit => ({ ...edit, op: "set", ids, set: { verdict: "exclude", reason } }));
+  return { edit: edits.length === 1 ? edits[0] : { op: "batch", edits, label: `Exclude ${n(groups.length, "group")}` }, ids, reasons: [...by.keys()] };
+}
 /** What a bulk button really does: “145 undecided keywords, 20 kept stay”. */
 export function bulkSays(s: State, ids: string[]): string {
   const open = ids.filter((id) => s.kws[id].v === "pending").length, stay = ids.filter((id) => s.kws[id].v !== "pending"), kept = stay.every((id) => s.kws[id].v === "keep");

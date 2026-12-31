@@ -7,12 +7,44 @@ const svc = (id, name, extra = {}) => ({ id, name, segments: [], problems: [], a
 const services = [svc("a", "Laptop repair"), svc("b", "Office chair")], match = serviceMatcher(services), free = { blocked: () => null };
 const i = (keyword, searches) => ({ keyword, searches });
 
-test("match to the services comes before searches, and the limit is shared across services", () => {
+const names = (rows) => rows.map((k) => k.keyword), why = (r, reason) => names(r.skipped.filter((k) => k.reason === reason));
+
+test("every service has its own queue, and the queues take turns", () => {
   const big = Array.from({ length: 50 }, (_, n) => i(`laptop repair ${"abcdefghij"[n % 10]}${n}x`, 9000 - n)), r = pickKeywords([{ serviceId: "a", ideas: [...big, i("cricket score", 900000)] }, { serviceId: "b", ideas: [i("office chairs", 10), i("chair for office", 20)] }], match, { ...free, max: 6, loose: 6 });
-  assert.equal(r.picked.length, 6); assert.deepEqual(r.picked.filter((k) => k.serviceId === "b").map((k) => k.keyword), ["chair for office", "office chairs"]);
-  assert.ok(!r.picked.some((k) => k.keyword === "cricket score")); assert.equal(r.skipped.find((k) => k.keyword === "cricket score").reason, "no_match");
-  assert.equal(r.skipped.filter((k) => k.reason === "over_limit").length, 46);
-  assert.equal(r.picked.length + r.blocked.length + r.skipped.length, 53, "nothing disappears without a reason");
+  assert.deepEqual(names(r.picked), ["laptop repair a0x", "chair for office", "laptop repair b1x", "office chairs", "laptop repair c2x", "laptop repair d3x"]);
+  assert.deepEqual(why(r, "no_match"), ["cricket score"], "searches never make up for a missing match");
+  assert.equal(why(r, "over_limit").length, 46); assert.equal(r.picked.length + r.blocked.length + r.skipped.length, 53, "nothing disappears without a reason");
+});
+
+test("inside a queue the most searched come first, and wider searches never crowd out the exact ones", () => {
+  // A narrow product: few people search for it by name, very many for something near it.
+  const m = serviceMatcher([svc("p", "Bamboo bottle")]), exact = Array.from({ length: 30 }, (_, n) => i(`bamboo bottle e${n}x`, 10 + n)), wide = Array.from({ length: 300 }, (_, n) => i(`steel bottle w${n}x`, 5000 + n));
+  const r = pickKeywords([{ serviceId: "p", ideas: [...wide, ...exact] }], m, { ...free, max: 100 }), got = names(r.picked);
+  assert.equal(got.filter((k) => k.startsWith("bamboo")).length, 30); assert.deepEqual(got.slice(0, 4), ["bamboo bottle e29x", "steel bottle w299x", "bamboo bottle e28x", "steel bottle w298x"]);
+  assert.deepEqual(names(r.picked.slice(60)).map((k) => Number(k.match(/w(\d+)x/)[1])), Array.from({ length: 40 }, (_, n) => 269 - n), "then the wider ones by searches");
+});
+
+test("each search the team typed is a queue of its own, unless it only says more about one that is there", () => {
+  const m = serviceMatcher(services, ["standing desk", "standing desk with drawers", "desk", "laptop repair for schools"]), t = (k) => m(k).topic;
+  assert.equal(t("standing desk with drawers"), t("standing desk")); assert.notEqual(t("standing desk"), t("oak desk"), "one short word doesn't swallow a longer search"); assert.equal(m("standing desk").serviceId, null);
+  assert.deepEqual([t("laptop repair for schools"), m("laptop repair for schools").serviceId], ["a", "a"], "more about a service: the same queue");
+  const ideas = [...Array.from({ length: 40 }, (_, n) => i(`laptop repair k${n}z`, 900)), ...Array.from({ length: 40 }, (_, n) => i(`standing desk k${n}z`, 20))], r = pickKeywords([{ serviceId: null, ideas }], m, { ...free, max: 20 });
+  assert.equal(r.picked.filter((k) => k.topic === "a").length, 10); assert.equal(r.picked.filter((k) => k.topic === t("standing desk")).length, 10, "a search without a service gets as many turns");
+});
+
+test("a word that several topics use decides nothing: those searches come after the topics", () => {
+  const m = serviceMatcher([svc("a", "Laptop repair"), svc("b", "Printer repair"), svc("c", "Tablet repair")]), wide = Array.from({ length: 30 }, (_, n) => i(`bicycle repair k${n}z`, 90000)), own = ["laptop battery", "printer toner", "tablet screen"].flatMap((w) => Array.from({ length: 4 }, (_, n) => i(`${w} k${n}z`, 20)));
+  assert.deepEqual(["laptop battery", "printer toner", "tablet screen"].map((k) => m(k, "a").serviceId), ["a", "b", "c"]); assert.equal(m("bicycle repair", "b").serviceId, "b", "it keeps the service it was found for");
+  const r = pickKeywords([{ serviceId: "a", ideas: [...wide, ...own] }], m, { ...free, max: 15 });
+  assert.equal(r.picked.slice(0, 12).filter((k) => k.keyword.includes("bicycle")).length, 0); assert.equal(r.picked.slice(12).filter((k) => k.keyword.includes("bicycle")).length, 3); assert.equal(why(r, "over_limit").length, 27);
+});
+
+test("keywords naming another place come after all the others, and say so when no place is left", () => {
+  const near = Array.from({ length: 8 }, (_, n) => i(`laptop repair k${n}z`, 10)), far = [i("laptop repair in lucknow", 9000), i("office chair in lucknow", 8000), i("cricket in lucknow", 7000)], o = { ...free, loose: 1, away: (k) => k.includes("lucknow") };
+  const full = pickKeywords([{ serviceId: "a", ideas: [...far, ...near] }], match, { ...o, max: 6 });
+  assert.ok(full.picked.every((k) => !k.keyword.includes("lucknow"))); assert.deepEqual([why(full, "over_limit").length, why(full, "place"), why(full, "no_match")], [2, ["laptop repair in lucknow", "office chair in lucknow"], ["cricket in lucknow"]]); assert.ok(canAdd("place"));
+  const room = pickKeywords([{ serviceId: "a", ideas: [...far, ...near] }], match, { ...o, max: 20 });
+  assert.deepEqual(names(room.picked).slice(8), ["laptop repair in lucknow", "office chair in lucknow"], "with places left they are added, last");
 });
 
 test("the order Google answers in changes nothing", () => {
@@ -50,7 +82,7 @@ test("a local phrase without searches is never suggested for exclusion; an allow
   assert.equal(suggestVerdict(k("used laptop repair", { searches: 50 }), ctx).verdict, "exclude"); assert.notEqual(suggestVerdict(k("used laptop repair", { searches: 50, allowed: true }), ctx).verdict, "exclude");
 });
 
-test("keywords already in the sheet use no place: every pull brings the next best", () => {
+test("keywords already in the sheet use no place: every pull brings the next in line", () => {
   const ideas = Array.from({ length: 25 }, (_, n) => i(`laptop repair k${n}z`, 100 - n)), have = new Set(), counts = [];
   for (let run = 0; run < 4; run++) {
     const r = pickKeywords([{ serviceId: "a", ideas }], match, { ...free, max: 10, known: (k) => have.has(k) });

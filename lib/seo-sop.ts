@@ -14,7 +14,7 @@ import { pageName } from "./seo-map-edit";
 import { RULED_LABEL } from "./seo-research-rules";
 import { clientRuleFor, profileFilter, readAvoid, offerMatch, competitorBrands, profileKey, reviewState, type ProfileBlock, type ProfileReview } from "./seo-profile-rules";
 import {
-  db, serpResults, seoServices, seoKeywords, seoKeywordBackups, seoKeywordRuns, seoResearch, type SeoKeywordRun, seoPages, seoHiddenQueries, seoOpenFacts, aiVisibilityChecks, seoWorkflow, seoChanges,
+  db, clients, serpResults, seoServices, seoKeywords, seoKeywordBackups, seoKeywordRuns, seoResearch, type SeoKeywordRun, seoPages, seoHiddenQueries, seoOpenFacts, aiVisibilityChecks, seoWorkflow, seoChanges,
   keywordResearch, rankKeywords, gscFacts, indexStatus,
   type Client, type SeoKeyword, type SeoService, type SeoHiddenQuery, type SeoPage,
 } from "./db";
@@ -29,7 +29,7 @@ import { addKeywords, setKeywordTarget, removeKeywords } from "./rank-tracker";
 import { proposeChange } from "./onpage/changes";
 import { daysAgo } from "./dates";
 import {
-  seedKeywords, areaPhrases, sopIntent, suggestVerdict, cannibalisation, rankGroupName, splitList, splitLines, factLines, isList, isRealKeyword, emptySeed, normKw, shouldUntrack, groupVariants, SERVICE_KIND_LABEL,
+  seedKeywords, areaPhrases, sopIntent, suggestVerdict, ownPlaces, cannibalisation, rankGroupName, splitList, splitLines, factLines, isList, isRealKeyword, emptySeed, normKw, shouldUntrack, groupVariants, SERVICE_KIND_LABEL,
   type SopIntent, type Verdict, type Priority, type SerpShows, type SeedGroup, type KeywordSource, type VerdictSuggestion,
 } from "./seo-sop-keywords";
 import { sopQuestions, autocompletePrompts, parseAutocomplete, isQuestionText, asQuestion, queryType, typeCoverage, pageFacts, onPageChecks, richContentChecks, wordingHits, profileWords, qualityChecklist, answeredOnPage, type QuerySource, type Placement, type Check } from "./seo-sop-content";
@@ -152,7 +152,8 @@ async function addLines(c: Client, raw: string | null | undefined, max: number, 
 // ─── What each run did ──────────────────────────────────
 export type RunReport = Omit<SeoKeywordRun, "clientId" | "skipped" | "at">;
 const tally = (rows: Skip[]) => { const out: Partial<Record<SkipReason, number>> = {}; for (const r of rows) out[r.reason] = (out[r.reason] ?? 0) + 1; return out; };
-const bySkip = (rows: Skip[]) => [...rows].sort((a, b) => ORDER.indexOf(a.reason) - ORDER.indexOf(b.reason));
+/** One reason after the other, most searched first. */
+const bySkip = (rows: Skip[]) => [...rows].sort((a, b) => ORDER.indexOf(a.reason) - ORDER.indexOf(b.reason) || (b.searches ?? -1) - (a.searches ?? -1));
 const ORDER = Object.keys(SKIP_LABEL) as SkipReason[];
 /** Keeps the last run of a source: counts, reasons and the skipped keywords themselves. */
 async function saveRun(clientId: string, source: KeywordSource, r: Added, note: string | null = null): Promise<RunReport> {
@@ -163,11 +164,14 @@ async function saveRun(clientId: string, source: KeywordSource, r: Added, note: 
 }
 /** The last run of every source, without the skipped keywords. */
 export const listRuns = (clientId: string) => db.select({ source: seoKeywordRuns.source, found: seoKeywordRuns.found, added: seoKeywordRuns.added, excluded: seoKeywordRuns.excluded, already: seoKeywordRuns.already, reasons: seoKeywordRuns.reasons, note: seoKeywordRuns.note, at: seoKeywordRuns.at }).from(seoKeywordRuns).where(eq(seoKeywordRuns.clientId, clientId)).orderBy(desc(seoKeywordRuns.found), asc(seoKeywordRuns.source));
-/** Skipped keywords of every source's last run (or one source, or one reason), without those added since. */
+/** The client's own places, told from other ones. What it sells, or searches for on purpose, may name a place too. */
+const placesFor = (c: Client, services: SeoService[], wf: { audits: unknown }) => ownPlaces([...services.flatMap((s) => s.areas), ...splitList(c.businessProfile?.markets, 60)], [c.name, ...(c.brandSearch?.terms ?? []), c.businessProfile?.offerings ?? "", ...services.map((s) => s.name), ...ownSeedsOf(wf)]);
+/** Skipped keywords of every source's last run (or one source, or one reason), without those added since. Which of them name another place follows today's areas, for older runs too. */
 export async function skippedKeywords(clientId: string, o: { source?: string; reason?: string } = {}) {
-  const runs = await db.select().from(seoKeywordRuns).where(and(eq(seoKeywordRuns.clientId, clientId), o.source ? eq(seoKeywordRuns.source, o.source) : undefined));
-  const have = new Set((await db.select({ k: seoKeywords.keyword }).from(seoKeywords).where(eq(seoKeywords.clientId, clientId))).map((r) => r.k)), seen = new Set<string>();
-  return runs.sort((a, b) => b.found - a.found).flatMap((r) => r.skipped.map((s) => ({ ...s, source: r.source as KeywordSource }))).filter((s) => (!o.reason || s.reason === o.reason) && !have.has(s.keyword) && !seen.has(s.keyword) && !!seen.add(s.keyword));
+  const [[c], services, wf, runs, sheet] = await Promise.all([db.select().from(clients).where(eq(clients.id, clientId)), listServices(clientId), workflowRow(clientId),
+    db.select().from(seoKeywordRuns).where(and(eq(seoKeywordRuns.clientId, clientId), o.source ? eq(seoKeywordRuns.source, o.source) : undefined)), db.select({ k: seoKeywords.keyword }).from(seoKeywords).where(eq(seoKeywords.clientId, clientId))]);
+  const places = placesFor(c, services, wf), have = new Set(sheet.map((r) => r.k)), seen = new Set<string>(), today = (s: Skip): Skip => (s.reason === "over_limit" || s.reason === "place" ? { ...s, reason: places.named(s.keyword)?.other ? "place" : "over_limit" } : s);
+  return runs.sort((a, b) => b.found - a.found).flatMap((r) => bySkip(r.skipped.map(today)).map((s) => ({ ...s, source: r.source as KeywordSource }))).filter((s) => (!o.reason || s.reason === o.reason) && !have.has(s.keyword) && !seen.has(s.keyword) && !!seen.add(s.keyword));
 }
 /** Adds skipped keywords a person picked (or all with one reason). The profile filter leaves them alone from then on. */
 export async function addSkipped(c: Client, o: { keywords?: string[]; source?: string; reason?: string }) {
@@ -182,11 +186,11 @@ export async function addAreaKeywords(c: Client) {
   const rows = areaPhrases(await listServices(c.id));
   return rows.length ? saveRun(c.id, "area", await upsertKeywords(c, rows.map((r) => ({ keyword: r.keyword, source: "area", serviceId: r.serviceId, group: "service" })))) : null;
 }
-/** Ranks what a source found by the client's services, adds the best and reports the rest. */
+/** Queues what a source found by the client's services and searches, adds the first ones and reports the rest. */
 async function takeFound(c: Client, source: KeywordSource, lists: { serviceId: string | null; ideas: { keyword: string; searches: number | null }[] }[], o: { note?: string | null; low?: SkipReason; min?: number; loose?: number; /** What `searches` holds isn't a search volume. */ noVolume?: boolean; keepOld?: boolean } = {}) {
-  const [services, wf] = await Promise.all([listServices(c.id), workflowRow(c.id)]), block = blockOf(c, services);
+  const [services, wf] = await Promise.all([listServices(c.id), workflowRow(c.id)]), block = blockOf(c, services), places = placesFor(c, services, wf);
   const have = new Set((await db.select({ k: seoKeywords.keyword }).from(seoKeywords).where(eq(seoKeywords.clientId, c.id))).map((r) => r.k)), gone = await removedKeywords(c.id);
-  const p = pickKeywords(lists, serviceMatcher(services, ownSeedsOf(wf)), { blocked: (k) => block(k)?.why ?? null, low: o.low, min: o.min, loose: o.loose, known: (k) => have.has(k) || gone.has(k) });
+  const p = pickKeywords(lists, serviceMatcher(services, ownSeedsOf(wf)), { blocked: (k) => block(k)?.why ?? null, low: o.low, min: o.min, loose: o.loose, away: (k) => !!places.named(k)?.other, known: (k) => have.has(k) || gone.has(k) });
   // A keyword already in the sheet stays there whatever its rank today; it only gets fresh numbers.
   const out = p.skipped, take = [...p.picked, ...p.blocked, ...p.known];
   const r = await upsertKeywords(c, take.map((k) => ({ keyword: k.keyword, source, serviceId: k.serviceId, ...(o.noVolume ? {} : { searches: k.searches }) })));

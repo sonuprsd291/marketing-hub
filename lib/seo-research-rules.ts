@@ -2,14 +2,14 @@
  * Keyword research (steps 1–2): sorts a client's keywords into groups and says which are clear and which need a person.
  * The browser, the server and the Claude connector all use these rules, so they can't disagree. Everything here is a
  * suggestion: only a person's edit (lib/seo-research-edit.ts) decides. Every product, area and brand word comes from the
- * client's own services and profile. Pure (no server imports) so scripts/test-seo-research-rules.mjs can import it.
+ * client's own services and profile. Pure (no server imports) so scripts/test-seo-research.mjs can import it.
  */
 import type { BusinessProfile } from "./business-profile";
 import { fitKey, type AiCheck } from "./seo-fit-rules";
 import { makeReader, type Reading } from "./seo-group-rules";
 import { clientRuleFor, offerMatch, profileFilter, wordKeys, type ClientRule } from "./seo-profile-rules";
 import { sumVolumes } from "./seo-number-rules";
-import { CLAIM_WORDS, EXCLUDE_REASON_LABEL, OFF_PATH, PLACES, SERP_SHOWS_LABEL, kindOf, normKw, placeServed, priorityFor, splitList, type ExcludeReason, type Priority, type SerpShows, type SopIntent, type Verdict } from "./seo-sop-keywords";
+import { CLAIM_WORDS, EXCLUDE_REASON_LABEL, OFF_PATH, PLACES, SERP_SHOWS_LABEL, kindOf, normKw, ownPlaces, placeServed, priorityFor, splitList, type ExcludeReason, type Priority, type SerpShows, type SopIntent, type Verdict } from "./seo-sop-keywords";
 
 export type Svc = { name: string; kind: string; segments: string[]; problems: string[]; alternatives: string[]; areas: string[]; pillarUrl: string | null; sort: number };
 export type Lock = "verdict" | "reason" | "intent" | "service" | "area" | "priority" | "google" | "group" | "own" | "page";
@@ -22,7 +22,7 @@ export type Kw = {
 export type State = { kws: Record<string, Kw>; groups: Record<string, { name?: string; main?: string }>; removed: Record<string, Kw>; services: Record<string, Svc>; profile: BusinessProfile; rules: ClientRule[] };
 /** What nobody edits: Google's numbers and the AI's reading. */
 export type Facts = { n: number | null; /** same key = Google shares one figure between them */ vk?: string | null; known: boolean; im: number; pos: number | null; src: string[]; ai: AiCheck | null; live: { shows: SerpShows; date: string } | null; /** why the site counts as on page one */ one: string | null };
-export type Env = { name: string; website: string | null; brand: string[]; synonyms: string[][]; facts: Record<string, Facts> };
+export type Env = { name: string; website: string | null; brand: string[]; synonyms: string[][]; /** the team's own searches */ seeds?: string[]; facts: Record<string, Facts> };
 export const NO_FACTS: Facts = { n: null, known: false, im: 0, pos: null, src: ["manual"], ai: null, live: null, one: null };
 
 export type Suggest = { v: Verdict; r: ExcludeReason | null; p: Priority | null; why: string; from: "rule" | "google" | "ai" | "hub" };
@@ -62,13 +62,13 @@ export function makeSorter(s: Pick<State, "services" | "profile" | "rules">, env
   };
   const claim = (k: string) => CLAIM_WORDS.find((w) => has(k, w) && !proof.includes(` ${w} `));
   /** Words worth a rule: not the client's own, not a place and not a plain buying word. */
-  const oddWords = (k: string) => { const own = new Set(areas.flatMap(wordKeys)); return [...new Set(k.split(" "))].filter((w) => w.length > 2 && !/^\d/.test(w) && reader.topic(w).length > 0 && !wordKeys(w).some((x) => offers.has(x) || own.has(x))); };
+  const oddWords = (k: string) => { const own = new Set([...areas, ...(env.seeds ?? [])].flatMap(wordKeys)); return [...new Set(k.split(" "))].filter((w) => w.length > 2 && !/^\d/.test(w) && reader.topic(w).length > 0 && !wordKeys(w).some((x) => offers.has(x) || own.has(x))); };
   const trade = (k: string) => (k.match(TRADE) ?? []).some((w) => !wordKeys(w).some((x) => offers.has(x)));
   /** What rules this one keyword out. A keyword a person let through, and the client's own service in its own area, only answer to the client's “always exclude” words. */
   const ruledOut = (k: Kw, f: Facts) => (k.ok ? null : f.src.includes("area") ? rule(k.k) ?? null : block(k.k));
   /** The group a keyword belongs to. Rules are tested per keyword, so one word never condemns the searches beside it; what a person kept stays with its search. */
   const groupKey = (k: Kw, f: Facts) => { if (k.g) return k.g; const key = read(k.k).key, hit = k.v === "keep" ? null : ruledOut(k, f); return hit ? `${key}#${hit.reason}` : trade(k.k) ? `${key}#trade` : key; };
-  return { read, block, ruledOut, groupKey, /** Only the client's own “always exclude” rules. */ ruled: rule, claim, matches, oddWords, services: s.services, areas, key: fitKey(s.profile, services), topic: reader.topic };
+  return { read, block, ruledOut, groupKey, /** Only the client's own “always exclude” rules. */ ruled: rule, claim, matches, oddWords, services: s.services, areas, /** Own places and other ones. Never excludes. */ places: ownPlaces(areas, [env.name, ...env.brand, ...names, s.profile.offerings ?? "", ...(env.seeds ?? [])]), /** Names the client itself. */ self: (k: string) => env.brand.some((b) => has(k, normKw(b))), key: fitKey(s.profile, services), topic: reader.topic };
 }
 /** Maker, supplier and wholesale searches: other people than the ones who buy one. Never one group with them. */
 const TRADE = /\b(manufactur\w*|makers?|factory|factories|suppliers?|wholesalers?|wholesale|exporters?|traders?|vendors?|bulk)\b/g;
@@ -143,6 +143,25 @@ export function byRule(s: State, groups: Group[], env: Env, sorter: Sorter): Set
   return out;
 }
 export const isLeft = (g: Group) => g.open && g.tab !== "nodata";
+/** Why a group in “Needs you” waits, so the team can read and decide each kind together. It suggests no verdict. */
+export type Need = "place" | "business" | "other";
+export const NEED_LABEL: Record<Need, string> = { place: "Names another city or state", business: "Wants another business", other: "Everything else" };
+/** A person's area and intent first, then the words, then the AI's reading. */
+export function needOf(g: Group, s: State, sorter: Sorter): Need {
+  const k = s.kws[g.main], at = k.a === null ? sorter.places.named(k.k) : null, intent = k.l.includes("intent") ? k.i : g.ai?.intent ?? k.i;
+  if (k.a !== null ? sorter.places.other(k.a) : at ? at.other : g.sug.r === "location" || (g.area !== null && sorter.places.other(g.area))) return "place";
+  return g.sug.r === "competitor" || (intent === "navigational" && !sorter.self(k.k)) ? "business" : "other";
+}
+/** Words to offer as “always exclude” after a group is excluded. For another place that is its name, never an ordinary word beside it. */
+export function ruleWords(g: Group, s: State, sorter: Sorter): string[] {
+  const k = s.kws[g.main].k, at = sorter.places.named(k), area = normKw(g.area ?? ""), place = at ? (at.other ? at.place : "") : area && sorter.places.other(area) && ` ${k} `.includes(` ${area} `) ? area : "";
+  return place ? [place] : sorter.oddWords(k);
+}
+/** The reason a group gets when a person excludes it. They can change it right after. */
+export function excludeFor(g: Group, s: State, sorter: Sorter): ExcludeReason {
+  const r = g.sug.r === "no_volume" ? null : g.sug.r, need = g.tab !== "needs" && r ? "other" : needOf(g, s, sorter);
+  return need === "place" ? "location" : need === "business" ? "competitor" : r ?? "not_sold";
+}
 /** What a decided keyword would be if the rules had their way, or null. Shown beside a person's verdict, never applied. */
 export const ruleSays = (k: Kw, sorter: Sorter) => (k.v === "keep" || k.v === "hold") && !k.ok ? sorter.block(k.k) : null;
 

@@ -61,6 +61,11 @@ test("local service: one page per area, and near me belongs to the service", () 
   assert.equal(same(local, ["laptop screen replacement", "laptop screen replacement cost"]), "s:/services/laptop-screen-replacement");
   assert.equal(same(local, ["data recovery", "hard disk data recovery"]), "s:/data-recovery"); assert.equal(local.on("laptop battery replacement"), null); assert.equal(local.r.state.hints["laptop battery replacement"].kind, "check"); assert.equal(local.on("fixright"), "s:/");
 });
+test("a city people write by two names is one area; where it isn't served, its other name stays a word", () => {
+  const reader = (...areas) => makeReader({ brand: ["Acme"], areas, services: [svc("Laptop repair", "service")], vocabulary: ["laptop repair"] }), key = (r, k) => r.read(k).key;
+  for (const area of ["Vadodara", "Baroda"]) { const r = reader(area, "Pune"); assert.equal(key(r, "laptop repair in baroda"), key(r, "vadodara laptop repair")); assert.ok(r.served.includes(r.read("laptop repair baroda").area), area); }
+  const r = reader("Pune", "Nashik"); assert.equal(r.read("laptop repair in gurugram").area, "gurgaon"); assert.equal(r.read("madras check laptop bag").area, null, "a product word");
+});
 test("B2B: page fit beats Search Console, dealers get the dealer page, states get their own page", () => {
   assert.equal(same(b2b, ["ball valve", "ball valves manufacturer", "ball valve 50 mm", "ball valve price", "industrial ball valve supplier", "ball valve for steam"]), "s:/products/ball-valves");
   assert.equal(same(b2b, ["gate valve", "gate valve exporters"]), "s:/products/gate-valves");

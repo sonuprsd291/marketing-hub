@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makeSorter, sortKeywords, vocabularyOf, isLeft, summarise, aiQueue, pickExamples, scoreAi, NO_FACTS } from "../lib/seo-research-rules.ts";
-import { applyEdit, playPatch, PagesError, previewEdit, acceptEdit, bulkSays, bulkSet, toCsv, planImport, emptyKw } from "../lib/seo-research-edit.ts";
+import { makeSorter, sortKeywords, vocabularyOf, isLeft, needOf, excludeFor, ruleWords, summarise, aiQueue, pickExamples, scoreAi, NO_FACTS } from "../lib/seo-research-rules.ts";
+import { applyEdit, playPatch, PagesError, previewEdit, acceptEdit, bulkSays, bulkSet, excludeEdit, toCsv, planImport, emptyKw } from "../lib/seo-research-edit.ts";
 import { sopIntent, normKw } from "../lib/seo-sop-keywords.ts";
 
 const who = { by: "Asha", at: "2026-12-23T10:00:00.000Z" };
@@ -43,6 +43,38 @@ test("AI: sure goes to the clear tabs, not sure goes to Needs you, a rule always
   assert.deepEqual([0, 1, 2, 3, 4, 5].map(tab), ["keep", "exclude", "needs", "exclude", "needs", "needs"]);
   assert.deepEqual(aiQueue(m.state, groups, m.env, sorter).map((g) => g.main), ["k5"], "only new or changed ones are sent");
   for (const k of Object.values(m.state.kws)) assert.equal(k.v, "pending", "AI never sets a verdict");
+});
+
+/** Sells in Pune and Nashik first, and anywhere in India. */
+const nation = { services: { s1: svc("Desk lamp", { areas: ["Pune", "Nashik", "Pan India"] }) } };
+test("“Needs you” says why: another place, another business, or everything else", () => {
+  const m = make([["reading light in chennai", 900], ["reading light bihar", 800], ["reading light in pune", 700], ["reading light pune to chennai", 600], ["reading light", 500], ["orbit light house", 400], ["reading light near dimapur", 300], ["zebra lamps orbit", 200], ["orbit reading light", 150]], nation), key = sort(m).sorter.key, put = (i, x) => { m.env.facts[`k${i}`].ai = ai(key, { sure: false, ...x }); };
+  const need = (s = m.state) => { const { groups, sorter } = sort(m, s); return Object.keys(m.state.kws).map((id) => { const g = of(groups, id); assert.equal(g.tab, "needs", m.state.kws[id].k); return needOf(g, s, sorter); }); };
+  assert.deepEqual(need(), ["place", "place", "other", "other", "other", "other", "other", "other", "other"], "without the AI: the places the Hub knows");
+  put(5, { intent: "navigational" }); put(6, { area: "dimapur" }); put(7, { intent: "navigational" }); put(8, { verdict: "exclude", reason: "competitor" });
+  assert.deepEqual(need(), ["place", "place", "other", "other", "other", "business", "place", "other", "business"], "the AI knows more places and names; the client's own name is no other business");
+  // What a person set wins over the words and the AI.
+  const set = (s, id, set) => applyEdit(s, { op: "set", ids: [id], set }, m.env, who).state, mine = set(set(set(set(m.state, "k0", { area: "" }), "k4", { area: "Chennai" }), "k5", { intent: "commercial" }), "k6", { area: "Pune" });
+  assert.deepEqual(need(mine), ["other", "place", "other", "other", "place", "other", "other", "other", "business"]);
+  m.env.seeds = ["reading light in chennai"]; assert.equal(need()[0], "other", "a place the team searches for on purpose isn't another place");
+});
+
+test("“always exclude” offers the other place, not the ordinary words beside it, and never a word the team searches for", () => {
+  const m = make([["reading light bihar", 900], ["reading light near dimapur", 800], ["garden bench", 700], ["reading light in pune", 600]], nation); m.env.facts.k1.ai = ai(sort(m).sorter.key, { sure: false, area: "dimapur" });
+  const words = () => { const { groups, sorter } = sort(m); return ["k0", "k1", "k2", "k3"].map((id) => ruleWords(of(groups, id), m.state, sorter)); };
+  assert.deepEqual(words(), [["bihar"], ["dimapur"], ["garden", "bench"], ["reading", "light"]]); m.env.seeds = ["reading light", "bench"]; assert.deepEqual(words().slice(2), [["garden"], []]);
+});
+
+test("excluding groups together gives each its own reason, in one step to undo", () => {
+  const m = make([["reading light in chennai", 900], ["reading lights in chennai", 800], ["orbit light house", 400], ["garden bench", 300], ["reading light in bihar", 200], ["garden stool", 100, { v: "keep", l: ["verdict"] }]], nation), key = sort(m).sorter.key; m.env.facts.k2.ai = ai(key, { sure: false, intent: "navigational" }); m.env.facts.k3.ai = ai(key, { sure: false, verdict: "exclude", reason: "different_meaning" });
+  const { groups, sorter } = sort(m), take = (...ids) => ids.map((id) => of(groups, id)).map((g) => ({ ids: g.ids, reason: excludeFor(g, m.state, sorter) })), out = excludeEdit(m.state, take("k0", "k2", "k3", "k4")), a = applyEdit(m.state, out.edit, m.env, who);
+  assert.deepEqual(["k0", "k1", "k2", "k3", "k4"].map((id) => [a.state.kws[id].v, a.state.kws[id].r]), [["exclude", "location"], ["exclude", "location"], ["exclude", "competitor"], ["exclude", "different_meaning"], ["exclude", "location"]]);
+  assert.equal(a.label, "Exclude 4 groups"); assert.deepEqual(out.reasons.sort(), ["competitor", "different_meaning", "location"]); assert.deepEqual(playPatch(a.state, a.patch, true), m.state);
+  const one = excludeEdit(m.state, take("k0", "k4")); assert.deepEqual([one.edit.op, one.reasons], ["set", ["location"]], "one reason: a plain edit");
+  // What someone decided stays, on screen and when the button's request arrives late.
+  const all = excludeEdit(m.state, [...take("k0"), { ids: ["k5"], reason: "not_sold" }]); assert.deepEqual(all.ids, ["k0", "k1"]);
+  const later = applyEdit(m.state, { op: "set", ids: ["k2"], set: { verdict: "keep" } }, m.env, who).state, late = applyEdit(later, out.edit, m.env, who).state; assert.deepEqual([late.kws.k2.v, late.kws.k3.v], ["keep", "exclude"]);
+  const plain = make([["garden bench", 300]]), p = sort(plain); assert.equal(excludeFor(p.groups[0], plain.state, p.sorter), "not_sold", "no reason known: the usual one");
 });
 
 test("a verdict on a group, an own verdict for one keyword, undo and redo", () => {
