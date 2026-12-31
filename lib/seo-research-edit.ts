@@ -3,14 +3,17 @@
  * once, the server applies the same edit again and saves it. Each edit returns a patch, so anything can be undone.
  * Pure (no server imports) so scripts/test-seo-research-edit.mjs can import it.
  */
+import { placesIn } from "./area-rules";
 import { PROFILE_FIELDS, type BusinessProfile, type ProfileKey } from "./business-profile";
 import { readCells } from "./seo-map-edit";
 import { clientRuleFor, wordKeys } from "./seo-profile-rules";
-import { EXCLUDE_REASON_LABEL, PRIORITY_LABEL, SERP_SHOWS_LABEL, SERVICE_KIND_LABEL, SOP_INTENT_LABEL, VERDICT_LABEL, isList, isRealKeyword, normKw, sopIntent, splitLines, splitList, type ExcludeReason, type Priority, type SerpShows, type SopIntent, type Verdict } from "./seo-sop-keywords";
+import { EXCLUDE_REASON_LABEL, PRIORITY_LABEL, SERP_SHOWS_LABEL, SERVICE_KIND_LABEL, SOP_INTENT_LABEL, VERDICT_LABEL, isList, isRealKeyword, normKw, sopIntent, splitLines, type ExcludeReason, type Priority, type SerpShows, type SopIntent, type Verdict } from "./seo-sop-keywords";
 import { NO_FACTS, TAB_LABEL, keepPriority, makeSorter, ruleSays, sortKeywords, vocabularyOf, whereOf, type Env, type Group, type Kw, type Lock, type State, type Svc } from "./seo-research-rules";
 
 export type Fields = { verdict?: Verdict; reason?: ExcludeReason | null; intent?: SopIntent; service?: string | null; area?: string | null; priority?: Priority | null; google?: SerpShows | null };
 export type Field = keyof Fields | "group";
+/** The longest one entry of a service's lists may be. */
+export const MAX_ENTRY = 120;
 export const FIELD_LABEL: Record<Field, string> = { verdict: "Verdict", reason: "Reason", intent: "Intent", service: "Service", area: "Area", priority: "Priority", google: "Google shows", group: "Group" };
 /** What happens to keywords that already have a page when they stop being kept. Never decided without asking. */
 export type Pages = "update" | "leave";
@@ -125,10 +128,16 @@ function run(d: Draft, e: Edit, w: Who, env: Env): string {
     case "service": {
       const all = part(d, "services"), old = all[e.id];
       if (!e.set) { if (!old) return "Nothing to remove"; delete all[e.id]; for (const [id, k] of Object.entries(s.kws)) if (k.s === e.id) part(d, "kws")[id] = { ...k, s: null }; return `Remove the service “${old.name}”`; }
-      const name = (e.set.name ?? old?.name ?? "").replace(/\s+/g, " ").trim().slice(0, 120), list = (v: string[] | undefined, was: string[] | undefined, max: number) => (v ? [...new Set(v.map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean))].slice(0, max) : was ?? []);
+      const name = (e.set.name ?? old?.name ?? "").replace(/\s+/g, " ").trim().slice(0, 120), list = (v: string[] | undefined, was: string[] | undefined, max: number, box: string, one: string, fits = MAX_ENTRY) => {
+        if (!v) return was ?? [];
+        const all = [...new Set(v.map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean))], long = all.find((x) => x.length > fits);
+        if (long) throw new Error(`“${box}” needs a list: one ${one} per line. This is too long for one ${one}: “${long.slice(0, 60)}…”`);
+        if (all.length > max) throw new Error(`“${box}” takes up to ${max} entries. This has ${all.length}.`);
+        return all;
+      };
       if (!name || isList(name)) throw new Error("Give the service one short name buyers would type, without commas.");
       if (Object.entries(all).some(([id, x]) => id !== e.id && normKw(x.name) === normKw(name))) throw new Error(`“${name}” is on the list already.`);
-      all[e.id] = { name, kind: pick(SERVICE_KIND_LABEL, e.set.kind ?? old?.kind ?? "auto", "service type"), segments: list(e.set.segments, old?.segments, 20), problems: list(e.set.problems, old?.problems, 20), alternatives: list(e.set.alternatives, old?.alternatives, 10), areas: list(e.set.areas, old?.areas, 100), pillarUrl: e.set.pillarUrl !== undefined ? e.set.pillarUrl : old?.pillarUrl ?? null, sort: old?.sort ?? Math.max(-1, ...Object.values(all).map((x) => x.sort)) + 1 };
+      all[e.id] = { name, kind: pick(SERVICE_KIND_LABEL, e.set.kind ?? old?.kind ?? "auto", "service type"), segments: list(e.set.segments, old?.segments, 20, "Who buys it", "type of buyer"), problems: list(e.set.problems, old?.problems, 20, "Problems it solves", "problem", 160), alternatives: list(e.set.alternatives, old?.alternatives, 10, "What buyers compare it with", "thing"), areas: list(e.set.areas, old?.areas, 100, "Areas served", "place"), pillarUrl: e.set.pillarUrl !== undefined ? e.set.pillarUrl : old?.pillarUrl ?? null, sort: old?.sort ?? Math.max(-1, ...Object.values(all).map((x) => x.sort)) + 1 };
       return old ? `Change the service “${name}”` : `Add the service “${name}”`;
     }
     case "batch": { const labels = e.edits.map((x) => run(d, x, w, env)); return e.label ?? (labels.length === 1 ? labels[0] : `${labels[0] ?? "Nothing"}${labels.length > 1 ? ` and ${labels.length - 1} more` : ""}`); }
@@ -267,6 +276,6 @@ const svcNames = (s: State): [string, string][] => Object.entries(s.services).ma
 export type { BusinessProfile };
 /** Services from the profile's “What you sell” lines that aren't on the list yet. Lines that name several things are left for a person. */
 export function servicesFrom(s: State, newId: () => string): Edit | null {
-  const have = new Set(Object.values(s.services).map((x) => normKw(x.name))), lines = splitLines(s.profile.offerings, 12).filter((l) => !isList(l) && isRealKeyword(l) && l.split(" ").length <= 8 && !have.has(normKw(l))), segments = splitLines(s.profile.audience, 8).filter((x) => !isList(x) && x.split(" ").length <= 5), areas = splitList(s.profile.markets, 60).filter((x) => x.split(" ").length <= 4);
+  const have = new Set(Object.values(s.services).map((x) => normKw(x.name))), lines = splitLines(s.profile.offerings, 12).filter((l) => !isList(l) && isRealKeyword(l) && l.split(" ").length <= 8 && !have.has(normKw(l))), segments = splitLines(s.profile.audience, 8).filter((x) => !isList(x) && x.split(" ").length <= 5), areas = placesIn(s.profile.markets);
   return lines.length ? { op: "batch", edits: lines.map((name) => ({ op: "service", id: newId(), set: { name, segments, areas } })), label: `Add ${n(lines.length, "service")} from the profile` } : null;
 }

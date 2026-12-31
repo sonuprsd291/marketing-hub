@@ -12,20 +12,20 @@ export const metadata = { title: "Client onboarding", robots: { index: false, fo
 
 /** Client-facing wording for the marketing profile questions. */
 const ASK: Record<ProfileKey, { q: string; help: string; required?: boolean }> = {
-  offerings: { q: "What do you sell?", help: "Your products or services, in your own words. Include sizes, packages or formats.", required: true },
-  audience: { q: "Who are your ideal customers?", help: "Who buys from you and who decides. Be as specific as you can.", required: true },
-  markets: { q: "Where do you sell or serve?", help: "Cities, states or countries. Mention anywhere you don't serve." },
-  differentiators: { q: "Why do customers choose you?", help: "What makes you better or different from others." },
-  painPoints: { q: "What problems do you solve for customers?", help: "What frustrates them before they find you." },
-  keyFacts: { q: "Key facts and numbers", help: "Years in business, minimum orders, delivery times, sizes: facts we can quote." },
-  compliance: { q: "Certifications or licences", help: "Anything official we may mention, and any rules your industry must follow." },
-  pricing: { q: "Pricing and positioning", help: "Budget, mid-range or premium? May we show prices publicly?" },
-  conversion: { q: "What should a customer do next?", help: "For example: request a quote, WhatsApp you, call, book, or buy online." },
-  keywords: { q: "What would customers search for to find you?", help: "A few searches, one per line." },
-  competitors: { q: "Who are your main competitors?", help: "Names or websites." },
-  languages: { q: "Which languages should we write in?", help: "For example: English for the website, Hindi or Hinglish for social media." },
-  antiOffer: { q: "What do you never sell?", help: "Products or services people might expect from you but you do not offer. We use this to skip the wrong searches." },
-  avoid: { q: "Anything we must never say or do?", help: "Claims to avoid, topics, words, comparisons." },
+  offerings: { q: "What do you sell?", help: "One product or service per line, in your own words. Include sizes, packages or formats.", required: true },
+  audience: { q: "Who are your ideal customers?", help: "One type of customer per line: who buys from you and who decides.", required: true },
+  markets: { q: "Where do you sell or serve?", help: "One place per line: a city, state or country. Only place names, no sentences." },
+  differentiators: { q: "Why do customers choose you?", help: "One reason per line: what makes you better or different from others." },
+  painPoints: { q: "What problems do you solve for customers?", help: "One problem per line: what frustrates them before they find you." },
+  keyFacts: { q: "Key facts and numbers", help: "One fact per line that we can quote: years in business, minimum order, delivery time, sizes." },
+  compliance: { q: "Certifications or licences", help: "One per line: anything official we may mention, and any rules your industry must follow." },
+  pricing: { q: "Pricing and positioning", help: "A sentence or two: budget, mid-range or premium, and whether we may show prices." },
+  conversion: { q: "What should a customer do next?", help: "One sentence. For example: request a quote, WhatsApp you, call, book, or buy online." },
+  keywords: { q: "What would customers search for to find you?", help: "One search per line, the way a customer would type it." },
+  competitors: { q: "Who are your main competitors?", help: "One name or website per line." },
+  languages: { q: "Which languages should we write in?", help: "Each language and where to use it. For example: English for the website, Hinglish for social media." },
+  antiOffer: { q: "What do you never sell?", help: "One per line: products or services people might expect from you but you don't offer. We skip searches for these." },
+  avoid: { q: "Anything we must never say or do?", help: "One claim, topic, word or comparison per line." },
 };
 
 const input = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100";

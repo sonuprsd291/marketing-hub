@@ -5,6 +5,8 @@
  * Google treats many near-copies that only swap the city name as doorway pages (spam), so a draft too close to another page is refused.
  */
 import { slug } from "./gbp-profile-rules";
+import { placesIn } from "./area-rules";
+import { STATES } from "./seo-sop-keywords";
 
 export type BranchIn = { location: string; label: string; address: string; website: string | null; /** What the link answered when last read. */ status: number | null };
 export type BranchPage = { location: string; label: string; city: string; state: "linked" | "exists" | "shared" | "missing"; page: string | null };
@@ -39,15 +41,11 @@ export function branchPages(branches: BranchIn[], pages: string[], site: string 
   });
 }
 
-const BROAD = new Set(("india usa uk uae canada australia worldwide global export international national nationwide local online all pan-india across-india no-export asia europe " +
-  "andhra-pradesh arunachal-pradesh assam bihar chhattisgarh goa gujarat haryana himachal-pradesh jharkhand karnataka kerala madhya-pradesh maharashtra manipur meghalaya mizoram nagaland odisha punjab rajasthan sikkim tamil-nadu telangana tripura uttar-pradesh uttarakhand west-bengal").split(" "));
-/** Cities the client says it serves (service areas and "Markets served"), without countries, states and the branches' own cities. */
+const BROAD = new Set(["india", "usa", "uk", "uae", "canada", "australia", "worldwide", "global", "export", "international", "national", "nationwide", "local", "online", "all", "pan-india", "across-india", "no-export", "asia", "europe", ...STATES.map(slug)]);
+/** Cities the client says it serves (its services' areas and its own), without countries, states and the branches' own cities. */
 export function servedCities(texts: string[], branchCities: string[]): string[] {
   const own = new Set(branchCities.map(slug)), out = new Map<string, string>();
-  for (const t of texts.flatMap((x) => x.split(/[,;\n/•()]|\band\b|&/i))) {
-    const name = t.replace(/\s+/g, " ").replace(/[.:]+$/, "").trim(), s = slug(name);
-    if (s.length >= 3 && name.length <= 30 && name.split(" ").length <= 3 && /^[\p{L}\p{M} .'-]+$/u.test(name) && !/^(no|not|only|serves?|we)\b/i.test(name) && !BROAD.has(s) && !own.has(s) && !out.has(s)) out.set(s, name);
-  }
+  for (const name of texts.flatMap((t) => placesIn(t))) { const s = slug(name); if (s.length >= 3 && name.length <= 30 && name.split(" ").length <= 3 && !BROAD.has(s) && !own.has(s) && !out.has(s)) out.set(s, name); }
   return [...out.values()].slice(0, 40);
 }
 /** Below this many impressions in 90 days a city page has no visible demand. */

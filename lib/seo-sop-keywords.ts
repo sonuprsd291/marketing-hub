@@ -114,7 +114,7 @@ export function areaPhrases(services: (ServiceInput & { id: string })[]): { keyw
   };
   const out: { keyword: string; serviceId: string; area: string }[] = [], seen = new Set<string>(), count = new Map<string, number>();
   const add = (keyword: string, serviceId: string, area: string) => { if (seen.has(keyword)) return; seen.add(keyword); out.push({ keyword, serviceId, area }); count.set(normKw(area), (count.get(normKw(area)) ?? 0) + 1); };
-  const usable = services.filter((s) => normKw(s.name) && !isList(s.name) && isRealKeyword(s.name)).map((s) => ({ s, areas: s.areas.filter((a) => normKw(a)) }));
+  const usable = services.filter((s) => normKw(s.name) && !isList(s.name) && isRealKeyword(s.name)).map((s) => ({ s, areas: s.areas.filter(seedable) }));
   for (const { s, areas } of usable) for (const a of areas) add(phrases(s, a)[0], s.id, a);
   for (const i of [1, 2]) for (const { s, areas } of usable) if (areas.length <= AREAS_WITH_EXTRAS) for (const a of areas) if ((count.get(normKw(a)) ?? 0) < PHRASES_PER_AREA) add(phrases(s, a)[i], s.id, a);
   return out;
@@ -187,10 +187,13 @@ export const CLAIM_WORDS = ["certified", "certification", "iso", "approved", "aw
 /** Cities and countries buyers type, to spot areas a business doesn't serve. */
 export const PLACES = ["india", "usa", "uk", "uae", "dubai", "australia", "canada", "singapore", "nepal", "bangladesh", "sri lanka", "pakistan", "china", "delhi", "new delhi", "noida", "gurgaon", "gurugram", "faridabad", "ghaziabad", "mumbai", "navi mumbai", "thane", "pune", "bangalore", "bengaluru", "hyderabad", "chennai", "kolkata", "ahmedabad", "surat", "vadodara", "rajkot", "jaipur", "lucknow", "kanpur", "chandigarh", "ludhiana", "amritsar", "indore", "bhopal", "nagpur", "patna", "ranchi", "bhubaneswar", "guwahati", "kochi", "coimbatore", "madurai", "visakhapatnam", "vijayawada", "mysore", "mangalore", "goa", "dehradun", "agra", "varanasi", "meerut", "jodhpur", "udaipur", "raipur", "siliguri", "jammu", "srinagar"];
 
+/** Indian states, next to the cities above. */
+export const STATES = ["andhra pradesh", "arunachal pradesh", "assam", "bihar", "chhattisgarh", "goa", "gujarat", "haryana", "himachal pradesh", "jharkhand", "karnataka", "kerala", "madhya pradesh", "maharashtra", "manipur", "meghalaya", "mizoram", "nagaland", "odisha", "punjab", "rajasthan", "sikkim", "tamil nadu", "telangana", "tripura", "uttar pradesh", "uttarakhand", "west bengal"];
+
 export type VerdictContext = {
   /** What the client profile rules out: never sold, never said, competitor brands (profileFilter). */
   block: (keyword: string) => { reason: ExcludeReason; why: string } | null;
-  /** Markets served: cities, states or countries. Empty = no location check. */
+  /** Areas served: cities, states or countries. Empty = no location check. */
   areas: string[];
   /** Profile text that proves claims (certifications, key facts). */
   proof: string;

@@ -20,7 +20,7 @@ import { Pull, Setup } from "./research-setup";
 
 type Stage = "setup" | "pull" | "decide" | "google" | "finish";
 type ListTab = Tab | "skipped";
-type Open = { kind: "preview"; edit: Edit; title: string; apply: string } | { kind: "pages"; edit: Edit; hits: PageHit[] } | { kind: "bulk" | "add" | "import" | "test" | "keys" } | { kind: "history"; rows: Awaited<ReturnType<typeof A.history>> } | { kind: "move"; ids: string[] } | { kind: "clear"; what: "undecided" | "excluded" | "all" } | { kind: "hold" | "untrack" } | null;
+type Open = { kind: "preview"; edit: Edit; title: string; apply: string; note?: string; done?: () => void } | { kind: "pages"; edit: Edit; hits: PageHit[] } | { kind: "bulk" | "add" | "import" | "test" | "keys" } | { kind: "history"; rows: Awaited<ReturnType<typeof A.history>> } | { kind: "move"; ids: string[] } | { kind: "clear"; what: "undecided" | "excluded" | "all" } | { kind: "hold" | "untrack" } | null;
 type Say = { text: string; bad?: boolean; undo?: boolean; more?: { label: string; run: () => void } } | null;
 type Cut = { ids: string[]; reason: ExcludeReason; words: string[]; name: string };
 const STAGES: [Stage, string][] = [["setup", "Set up"], ["pull", "Pull keywords"], ["decide", "Decide"], ["google", "Check on Google"], ["finish", "Finish"]];
@@ -94,7 +94,7 @@ export function KeywordResearch({ clientId, name, me, view: first, start }: { cl
   const step = (d: "undo" | "redo") => { if (!ro && (d === "undo" ? tags.undo : tags.redo)) { setCut(null); void send(d); } };
   const settle = useCallback(() => queue.current, []);
   const busyWith = async <T,>(label: string, job: () => Promise<T | { error: string }>): Promise<T | null> => { setWork(label); await queue.current; try { const r = await job(); if (r && typeof r === "object" && "error" in r) { setSay({ text: (r as { error: string }).error, bad: true }); return null; } return r as T; } catch { setSay({ text: "The Hub didn't answer in time. Nothing was lost; try again.", bad: true }); return null; } finally { setWork(null); } };
-  const ask = (e: Edit, title: string, apply: string) => setOpen({ kind: "preview", edit: e, title, apply });
+  const ask = (e: Edit, title: string, apply: string, more?: { note?: string; done?: () => void }) => setOpen({ kind: "preview", edit: e, title, apply, ...more });
 
   useEffect(() => { const f = (e: BeforeUnloadEvent) => { if (waiting.current) e.preventDefault(); }; window.addEventListener("beforeunload", f); return () => window.removeEventListener("beforeunload", f); }, []);
   useEffect(() => { if (!say || say.bad) return; const t = setTimeout(() => setSay(null), 9000); return () => clearTimeout(t); }, [say]);
@@ -266,7 +266,7 @@ export function KeywordResearch({ clientId, name, me, view: first, start }: { cl
       <footer className="res-foot">{!ro && (sum.left ? <><button type="button" className="btn-primary" onClick={() => { toStage("decide"); }}>Decide the {num(sum.left)} left</button><button type="button" className="btn" onClick={() => setOpen({ kind: "hold" })}>Hold the {num(sum.left)} left</button></> : <button type="button" className="btn-primary" disabled={!!work || !sum.kept} onClick={() => void approve()}>Approve and go to page map</button>)}<span className="res-muted">{view.approved ? `Last approved by ${view.approved.by}, ${when(view.approved.at)}. ` : ""}You can still change and undo everything afterwards.</span></footer>
     </div>}
 
-    {open?.kind === "preview" && <Preview state={state} env={env} edit={open.edit} title={open.title} apply={open.apply} onClose={() => setOpen(null)} onApply={() => { const e = open.edit; setOpen(null); if (edit(e)) setCut(null); }} />}
+    {open?.kind === "preview" && <Preview state={state} env={env} edit={open.edit} title={open.title} apply={open.apply} note={open.note} onClose={() => setOpen(null)} onApply={() => { const { edit: e, done } = open; setOpen(null); if (edit(e)) { setCut(null); done?.(); } }} />}
     {open?.kind === "pages" && <PagesDialog hits={open.hits} names={view.pages} onClose={() => setOpen(null)} onPick={(pages) => { const e = open.edit; setOpen(null); edit({ ...e, pages }); }} />}
     {open?.kind === "bulk" && <BulkDialog state={state} groups={groups} ticked={ticked.size ? chosen : []} shown={stage === "decide" || onGoogle ? shown : groups} onClose={() => setOpen(null)} onApply={(e) => { setOpen(null); if (edit(e)) setTicked(new Set()); }} />}
     {open?.kind === "add" && <AddDialog onClose={() => setOpen(null)} onApply={add} />}

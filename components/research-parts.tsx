@@ -16,10 +16,10 @@ export const options = <T extends string>(l: Record<T, string>, skip: string[] =
 export const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
 
 /** What a change of the rules, services or profile does, before it is applied. */
-export function Preview({ state, env, edit, title, apply, onClose, onApply }: { state: State; env: Env; edit: Edit; title: string; apply: string; onClose: () => void; onApply: () => void }) {
+export function Preview({ state, env, edit, title, apply, note, onClose, onApply }: { state: State; env: Env; edit: Edit; title: string; apply: string; /** Something else to check first. */ note?: string; onClose: () => void; onApply: () => void }) {
   const r = useMemo(() => { try { return previewEdit(state, edit, env); } catch (e) { return { error: e instanceof Error ? e.message : "That didn't work." }; } }, [state, edit, env]);
   if ("error" in r) return <Dialog title={title} onClose={onClose}><p>{r.error}</p><footer><button type="button" className="btn" data-first onClick={onClose}>Close</button></footer></Dialog>;
-  return <Dialog title={title} onClose={onClose} wide><p>{r.changed.length ? <><b>{plural(r.changed.length, "keyword")}</b> {r.changed.length === 1 ? "moves" : "move"}:</> : "No keyword on the list changes. New ones will follow it."}</p>
+  return <Dialog title={title} onClose={onClose} wide>{note && <p>{note}</p>}<p>{r.changed.length ? <><b>{plural(r.changed.length, "keyword")}</b> {r.changed.length === 1 ? "moves" : "move"}:</> : "No keyword on the list changes. New ones will follow it."}</p>
     {r.changed.length > 0 && <ul className="res-effects">{r.changed.slice(0, 200).map((c) => <li key={c.id}><b>{c.keyword}</b><span>{c.from} → {c.to}</span></li>)}{r.changed.length > 200 && <li>and {num(r.changed.length - 200)} more</li>}</ul>}
     {r.stays.length > 0 && <><p><b>{plural(r.stays.length, "keyword")}</b> decided by a person {r.stays.length === 1 ? "stays" : "stay"} as {r.stays.length === 1 ? "it is" : "they are"}. The new rule shows beside {r.stays.length === 1 ? "it" : "them"}.</p><ul className="res-effects">{r.stays.slice(0, 50).map((s) => <li key={s.keyword}><b>{s.keyword}</b><span>stays on {s.verdict}</span></li>)}</ul></>}
     <footer><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn-primary" data-first onClick={onApply}>{apply}</button></footer></Dialog>;
