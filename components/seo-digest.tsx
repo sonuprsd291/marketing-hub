@@ -7,7 +7,9 @@ import Link from "./client-link";
 const LABEL: Record<string, string> = { improved: "Improved", worse: "Got worse", no_change: "No clear change", not_enough_data: "Too little data" };
 const TONE: Record<string, string> = { improved: "trend-good", worse: "trend-bad", no_change: "text-slate-600", not_enough_data: "text-slate-500" };
 
-type Outcome = { verdict: string; before: { clicks: number; ctr: number }; after: { clicks: number; ctr: number } };
+type Numbers = { clicks: number; impressions: number; ctr: number };
+type Outcome = { verdict: string; before: Numbers; after: Numbers };
+const ctrOf = (n: Numbers) => (n.impressions ? `${n.ctr.toFixed(2)}%` : "—");
 
 /** What changed and what it did: shipped work, measured results and what is waiting for approval. */
 export async function SeoDigest({ clientId }: { clientId?: string }) {
@@ -33,7 +35,7 @@ export async function SeoDigest({ clientId }: { clientId?: string }) {
           {measured.map((r) => { const d = r.data as { outcome: Outcome; outcome28?: Outcome }; const o = d.outcome28 ?? d.outcome; const days = d.outcome28 ? 28 : 14; return (
             <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <span className="truncate">{r.title}</span>
-              <span className={TONE[o.verdict] ?? ""}>{LABEL[o.verdict] ?? o.verdict} ({days}d) · clicks {o.before.clicks} → {o.after.clicks} · CTR {o.before.ctr.toFixed(2)}% → {o.after.ctr.toFixed(2)}%</span>
+              <span className={TONE[o.verdict] ?? ""}>{LABEL[o.verdict] ?? o.verdict} ({days}d) · clicks {o.before.clicks} → {o.after.clicks} · CTR {ctrOf(o.before)} → {ctrOf(o.after)}</span>
             </li>); })}
         </ul>
       )}

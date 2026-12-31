@@ -15,8 +15,9 @@ import { db, alerts, reports, socialPosts, seoIssues, seoChanges } from "@/lib/d
 import { getClientOr404, type SP } from "@/lib/queries";
 import { clientGroupOf } from "@/lib/client-group-query";
 import { prettyRange } from "@/lib/dates";
-import { totalsFor, derived, dailySeries, toChart } from "@/lib/metrics";
+import { totalsFor, dailySeries, toChart } from "@/lib/metrics";
 import { money, num, pct, rateCell } from "@/lib/format";
+import { searchRates } from "@/lib/seo-number-rules";
 import { Fold, Card, Numbers, Badge, statusTone, Table, Empty, Flash } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
 import { CampaignTable } from "@/components/campaign-table";
@@ -97,16 +98,17 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
 
       {(() => {
         // With no paid media, the SEO and website numbers get the room instead of leaving gaps.
+        const now = searchRates(seo), was = searchRates(seoPrev), place = (v: number) => v.toFixed(1);
         const tiles = [
           offerAds && { label: "Ad spend", value: m(ads.spend), cur: ads.spend, prev: adsPrev.spend },
           offerAds && { label: "Leads / conv.", value: num(ads.leads, 1), cur: ads.leads, prev: adsPrev.leads },
           offerAds && { label: "Cost per lead", ...rateCell(leadStats(ads).cpl, leadStats(adsPrev).cpl, m), invert: true },
-          offerSeo && { label: "Organic clicks", value: num(seo.clicks), cur: seo.clicks, prev: seoPrev.clicks, hint: offerAds ? `pos ${derived(seo).position.toFixed(1)} · ~3 days behind` : "Final data, ~3 days behind" },
+          offerSeo && { label: "Organic clicks", value: num(seo.clicks), cur: seo.clicks, prev: seoPrev.clicks, hint: offerAds && now.position !== null ? `pos ${place(now.position)} · ~3 days behind` : "Final data, ~3 days behind" },
           offerSeo && !offerAds && { label: "Impressions", value: num(seo.impressions), cur: seo.impressions, prev: seoPrev.impressions, hint: "Times you appeared in Google" },
-          offerSeo && !offerAds && { label: "Average position", value: seo.impressions ? derived(seo).position.toFixed(1) : "—", cur: derived(seo).position, prev: derived(seoPrev).position, invert: true, places: true, hint: "Lower is better" },
-          offerSeo && !offerAds && { label: "Search CTR", value: seo.impressions ? pct(derived(seo).ctr) : "—", cur: derived(seo).ctr, prev: derived(seoPrev).ctr, hint: "Clicks ÷ impressions" },
+          offerSeo && !offerAds && { label: "Average position", ...rateCell(now.position, was.position, place), invert: true, places: true, hint: "Lower is better" },
+          offerSeo && !offerAds && { label: "Search CTR", ...rateCell(now.ctr, was.ctr, pct), hint: "Clicks ÷ impressions" },
           { label: "Sessions", value: num(ga.sessions), cur: ga.sessions, prev: gaPrev.sessions, hint: offerAds ? `${num(ga.conversions, 1)} key events` : `${num(ga.users)} users` },
-          !offerAds && { label: "Key events", value: num(ga.conversions, 1), cur: ga.conversions, prev: gaPrev.conversions, hint: ga.sessions ? `${pct(derived(ga).convRate)} of sessions` : "Set up key events in GA4" },
+          !offerAds && { label: "Key events", value: num(ga.conversions, 1), cur: ga.conversions, prev: gaPrev.conversions, hint: ga.sessions ? `${pct((ga.conversions / ga.sessions) * 100)} of sessions` : "Set up key events in GA4" },
         ];
         return <Numbers cells={tiles} />;
       })()}

@@ -593,7 +593,7 @@ export async function refreshPages(c: Client, a: { days?: number; start?: string
   const saved = await Promise.all(items.map((i) => savedPageAnalysis(c.id, i.page).catch(() => null)));
   return {
     client: c.name, period: { start: r.start, end: r.end, comparedWith: { start: r.prevStart, end: r.prevEnd } }, notice: notice ?? null,
-    pages: items.map((i, n) => ({ page: i.page, clicks: i.clicks, prevClicks: i.prevClicks, impressions: i.impressions, ctrPct: r2(i.ctr), position: r2(i.position), reasons: i.reasons, suggestions: i.suggestions, topQueries: i.queries.map((q) => ({ query: q.query, clicks: q.clicks, impressions: q.impressions, position: r2(q.position) })), analysed: saved[n] ? { at: saved[n]!.at, score: saved[n]!.score } : null })),
+    pages: items.map((i, n) => ({ page: i.page, clicks: i.clicks, prevClicks: i.prevClicks, impressions: i.impressions, ctrPct: i.impressions ? r2(i.ctr) : null, position: i.impressions ? r2(i.position) : null, reasons: i.reasons, suggestions: i.suggestions, topQueries: i.queries.map((q) => ({ query: q.query, clicks: q.clicks, impressions: q.impressions, position: r2(q.position) })), analysed: saved[n] ? { at: saved[n]!.at, score: saved[n]!.score } : null })),
     note: "Use page_analysis to read a saved analysis, or analyse_page (write access) to analyse a page now.",
   };
 }

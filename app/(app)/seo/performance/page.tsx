@@ -8,12 +8,13 @@ import { isNotNull } from "drizzle-orm";
 import { db, clients } from "@/lib/db";
 import { activeClients, findClient, selectedClientId, type SP } from "@/lib/queries";
 import { prettyRange } from "@/lib/dates";
-import { totalsFor, totalsByClient, derived, dailySeries, toChart, emptyTotals } from "@/lib/metrics";
+import { totalsFor, totalsByClient, dailySeries, toChart, emptyTotals } from "@/lib/metrics";
 import { seoForRange } from "@/lib/range-details";
 import { benchmarkCtr } from "@/lib/ctr-benchmark";
 import { targetTag, pageLevel, type TargetKeyword, type TargetLevel } from "@/lib/target-keywords-math";
 import { hiddenShare } from "@/lib/gsc-sync-math";
-import { num, pct } from "@/lib/format";
+import { num, orDash, pct, rateCell } from "@/lib/format";
+import { searchRates } from "@/lib/seo-number-rules";
 import { PageHeader, Card, Stat, Table, Empty, Flash, Delta } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
 import { BingPanel } from "@/components/bing-panel";
@@ -23,6 +24,7 @@ import type { Range } from "@/lib/dates";
 import type { Totals } from "@/lib/metrics";
 
 const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, "") || "/";
+const place = (v: number) => v.toFixed(1);
 
 export default async function SeoPerformancePage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
@@ -54,13 +56,14 @@ export default async function SeoPerformancePage({ searchParams }: { searchParam
               {list.map((c) => {
                 const t = c7.get(c.id) ?? emptyTotals();
                 const p = p7.get(c.id) ?? emptyTotals();
+                const now = searchRates(t), was = searchRates(p);
                 return (
                   <tr key={c.id} className="hover:bg-gray-50">
                     <td><Link href={`/seo/performance?client=${c.id}`} className="font-medium hover:text-indigo-600">{c.name}</Link></td>
                     <td className="text-right tabular-nums">{num(t.clicks)} <Delta cur={t.clicks} prev={p.clicks} /></td>
                     <td className="text-right tabular-nums">{num(t.impressions)} <Delta cur={t.impressions} prev={p.impressions} /></td>
-                    <td className="text-right tabular-nums">{pct(derived(t).ctr)}</td>
-                    <td className="text-right tabular-nums">{derived(t).position.toFixed(1)} <Delta cur={derived(t).position} prev={derived(p).position} invert places /></td>
+                    <td className="text-right tabular-nums">{orDash(now.ctr, pct)}</td>
+                    <td className="text-right tabular-nums">{orDash(now.position, place)} {now.position !== null && was.position !== null && <Delta cur={now.position} prev={was.position} invert places />}</td>
                   </tr>
                 );
               })}
@@ -85,6 +88,7 @@ export default async function SeoPerformancePage({ searchParams }: { searchParam
   const fields = { clicks: (x: Totals) => x.clicks, impressions: (x: Totals) => x.impressions };
   const chartData = alignComparison(toChart(series, chart, fields), toChart(prevSeries, prev, fields), ["clicks", "impressions"]);
   const compareName = compareKey === "year" ? "last year" : prettyRange(prev);
+  const now = searchRates(t), was = searchRates(p), none = t.impressions || p.impressions ? undefined : "No data in this period";
 
   return (
     <>
@@ -97,8 +101,8 @@ export default async function SeoPerformancePage({ searchParams }: { searchParam
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <Stat label="Clicks" value={num(t.clicks)} cur={t.clicks} prev={p.clicks} />
             <Stat label="Impressions" value={num(t.impressions)} cur={t.impressions} prev={p.impressions} />
-            <Stat label="CTR" value={pct(derived(t).ctr)} cur={derived(t).ctr} prev={derived(p).ctr} />
-            <Stat label="Avg position" value={derived(t).position.toFixed(1)} cur={derived(t).position} prev={derived(p).position} invert places />
+            <Stat label="CTR" {...rateCell(now.ctr, was.ctr, pct)} hint={none} />
+            <Stat label="Avg position" {...rateCell(now.position, was.position, place)} invert places hint={none} />
           </div>
 
           <Card
