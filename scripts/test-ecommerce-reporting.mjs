@@ -48,7 +48,7 @@ test('ecommerce report shows purchase KPIs without CPL and remains compatible wi
   const cur={...emptyTotals(),purchases:10,purchaseRevenue:10000,spend:2000,leads:90,sessions:500};
   const data={type:'weekly',client:{name:'Test D2C',currency:'INR',website:null,businessType:'ecommerce'},period:{start:'2026-11-01',end:'2026-11-07'},previous:{start:'2026-10-25',end:'2026-10-31'},seoPeriod:{start:'2026-11-01',end:'2026-11-07'},ecommerce:{cur,prev:emptyTotals(),spend:2000,previousSpend:0},meta:{cur,prev:emptyTotals(),campaigns:[]},social:{published:0},alerts:[]};
   const html=renderReportHtml({agency:'Agency',footer:null,data,summary:'',clientName:'Test D2C'});
-  assert.ok(html.includes('Online store'));assert.ok(html.includes('Sales compared with spend'));assert.ok(html.includes('5.00&nbsp;times'));assert.ok(!html.includes('Cost per lead'));assert.ok(!html.includes('Infinity'));assert.ok(!html.includes('NaN'));
+  assert.ok(html.includes('Online store'));assert.ok(html.includes('Sales compared with spend'));assert.ok(html.includes('5.00 times'));assert.ok(!html.includes('Cost per lead'));assert.ok(!html.includes('Infinity'));assert.ok(!html.includes('NaN'));
   assert.ok(!/ROAS|CPA|GA4|attribut/i.test(html),'words a shop owner can use');assert.ok(!html.includes('₹0.00')&&!html.includes('>new<'),'no earlier data is not a 0');
   delete data.ecommerce;delete data.client.businessType;const old=renderReportHtml({agency:'Agency',footer:null,data,summary:'',clientName:'Old report'});assert.ok(old.includes('Cost per lead'));
 });

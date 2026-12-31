@@ -15,9 +15,9 @@ const report = (cur, prev) => ({ type: "monthly", client: { name: "Acme", curren
 /** One platform's table as { label: [this period, previous, change] }. A change shown in green reads "good …", in red "bad …". */
 const table = (d, platform) => {
   const html = renderReportHtml({ agency: "DBS", footer: null, data: d, summary: "", clientName: "Acme" });
-  const part = html.split("<h2").slice(1).find((s) => s.split("</h2>")[0].includes(platform)).split("</table>")[0];
+  const part = html.split("<h2").slice(1).find((s) => s.split("</h2>")[0].includes(platform)).split("\n  </table>")[0];
   const text = (cell) => cell.replace(/<div.*?<\/div>/gs, "").replace(/<span style="color:#2f6f57[^>]*>/g, "good ").replace(/<span style="color:#a34a44[^>]*>/g, "bad ").replace(/<[^>]+>/g, "").trim();
-  return Object.fromEntries([...part.matchAll(/<tr.*?<\/tr>/gs)].slice(1).map(([row]) => { const [label, ...cells] = [...row.matchAll(/<td.*?<\/td>/gs)].map(([cell]) => text(cell)); return [label, cells]; }));
+  return Object.fromEntries(part.split("border-top:1px solid #f3f4f6").slice(1).map((row) => { const [label, ...cells] = [...row.split("</tr>")[0].matchAll(/<td[^>]*>((?:(?!<td|<table).)*?)<\/td>/gs)].map(([, cell]) => text(cell)); return [label, cells]; }));
 };
 /** What the AI hears about each platform, without the platform's name. */
 const heard = (d) => PLATFORMS.map((p) => { const line = kpiLines(d).find((l) => l.startsWith(`${p}: `)); return line.slice(p.length + 2); });
