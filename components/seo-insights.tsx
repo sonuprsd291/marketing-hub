@@ -60,7 +60,7 @@ async function Insights({ client, cur, prev, tab, sp }: { client: Client; cur: R
     <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
       <Stat label="Keywords ranking" value={num(d.totals.keywords)} cur={d.totals.keywords} prev={d.totals.prevKeywords} hint="with at least 1 impression" />
       <Stat label="Keywords on page one" value={num(d.totals.top10)} cur={d.totals.top10} prev={d.totals.prevTop10} hint={`${d.movers.enteredTop10} new · ${d.movers.leftTop10} dropped off · ${MIN_IMPRESSIONS}+ impressions only`} />
-      <Stat label="Brand share of clicks" value={pct(totalClicks ? (brand.clicks / totalClicks) * 100 : 0, 0)} hint={`${num(totalClicks - brand.clicks)} non-brand clicks${d.hidden?.clicks ? ` · of the searches Google lists; it hides ${d.hidden.clicks}% of clicks` : ""}`} />
+      <Stat label="Brand share of clicks" value={totalClicks ? pct((brand.clicks / totalClicks) * 100, 0) : "—"} hint={`${num(totalClicks - brand.clicks)} non-brand clicks${d.hidden?.clicks ? ` · of the searches Google lists; it hides ${d.hidden.clicks}% of clicks` : ""}`} />
       {d.value.keywords
         ? <Stat label="Est. traffic value" value={money(d.value.value, client.currency)} hint={`What these clicks would cost as ads · ${pct(d.value.coverage * 100, 0)} of clicks priced`} />
         : <Stat label="Pages getting clicks" value={num(d.totals.pages)} hint="Add search volumes in Rankings for traffic value" />}
