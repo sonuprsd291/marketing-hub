@@ -7,6 +7,8 @@ import ts from "typescript";
 import { createRequire } from "node:module";
 import * as reporting from "../lib/client-reporting.ts";
 import * as format from "../lib/format.ts";
+import * as storeMath from "../lib/gsc-store-math.ts";
+import * as insightsMath from "../lib/seo-insights-math.ts";
 import { emptyTotals } from "../lib/metrics.ts";
 import { NO_FACTS, impactOf } from "../lib/idea-queue-rules.ts";
 
@@ -16,7 +18,7 @@ const anything = new Proxy(function () {}, { get: (_, key) => (key === Symbol.to
 /** Runs one file with these stand-ins; every other import of the app's own code does nothing. */
 const load = (file, mocks) => {
   const code = ts.transpileModule(read(file), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText, exports = {};
-  vm.runInNewContext(code, { exports, require: (id) => (id in mocks ? mocks[id] : /^(\.|@\/|server-only)/.test(id) ? anything : require(id)), URL, Date, Promise, Set, Map, Error, Intl, console, process });
+  vm.runInNewContext(code, { exports, require: (id) => (id in mocks ? mocks[id] : /^(\.|@\/|server-only)/.test(id) ? anything : require(id)), URL, Date, Promise, Set, Map, Error, Intl, Response, console, process });
   return exports;
 };
 /** The words in a rendered element, and its table rows as lists of cells. */
@@ -28,6 +30,17 @@ test("campaigns without views show a dash for click rate, those without clicks 0
   const row = (name, o) => ({ id: name, name, platform: "meta", status: "ACTIVE", ...emptyTotals(), ...o });
   const rows = all(CampaignTable({ currency: "INR", rows: [row("Busy", { spend: 900, clicks: 30, impressions: 2000 }), row("Not clicked", { spend: 50, impressions: 700 }), row("Not shown", {})] }), "tr").map((tr) => all(tr, "td").map(words));
   assert.deepEqual(rows.map((cells) => [cells[0], cells[4]]), [["Busy", "1.50%"], ["Not clicked", "0.00%"], ["Not shown", "—"]]);
+});
+
+test("keyword download: the CTR of a search Google never showed is empty, without clicks it is 0", async () => {
+  const keywords = ["glass jar", "not clicked", "never shown"], row = (query, clicks) => ({ query, clicks, impressions: 40, ctr: clicks * 2.5, position: 6 });
+  const { GET } = load("app/api/seo/export/route.ts", {
+    "@/lib/auth": { getSession: async () => ({}) }, "@/lib/queries": { findClient: async () => ({ id: "c1", name: "Acme" }) }, "@/lib/date-range": { selectedRange: () => ({ current: {}, previous: {} }) },
+    "@/lib/gsc-store": { storeStatus: async () => ({ last: "2026-11-30" }), exploreGsc: async () => ({ total: 3, rows: storeMath.withMissing(keywords, [row(keywords[0], 2), row(keywords[1], 0)]) }) },
+    "@/lib/gsc-store-math": storeMath, "@/lib/seo-insights-math": insightsMath,
+  });
+  const csv = await (await GET({ url: `https://hub.example/api/seo/export?type=search-data&client=c1&by=query&keywords=${encodeURIComponent(keywords.join(","))}` })).text();
+  assert.deepEqual(csv.trim().split(/\r?\n/).map((line) => line.split(",").slice(0, 5).join(" | ")), ["Search term | Clicks | Impressions | CTR % | Position", "glass jar | 2 | 40 | 5 | 6", "not clicked | 0 | 40 | 0 | 6", "never shown | 0 | 0 |  | "]);
 });
 
 test("ad copy: the AI hears n/a for a click rate or cost per click that does not exist", async () => {
