@@ -1,0 +1,100 @@
+/** The numbers on the SEO, client and ads screens. "No data", "Not connected", "Too little data" and 0 are four different results: none is shown as another, and only two real figures are compared. (The same rules in the client report: test-report-no-data.mjs.) */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { adCells, countCell, emptyNote, searchCells } from "../lib/screen-number-rules.ts";
+import { derived, emptyTotals } from "../lib/metrics.ts";
+import { num } from "../lib/format.ts";
+
+const root = fileURLToPath(new URL("..", import.meta.url)), read = (file) => readFileSync(`${root}/${file}`, "utf8");
+/** The real components as the browser gets them. The tests run with React's server build, which cannot draw, so this happens in a process of its own. */
+const html = (...list) => JSON.parse(execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+  import { createElement } from "react"; import { renderToStaticMarkup } from "react-dom/server"; import * as ui from "./components/ui.tsx";
+  console.log(JSON.stringify(JSON.parse(process.argv[1]).map(([name, props]) => renderToStaticMarkup(createElement(ui[name], props)))));`, JSON.stringify(list)], { cwd: root, encoding: "utf8" }));
+/** The same as a person reads it: "540 ↑5.9% good". */
+const draw = (...list) => html(...list).map((h) => h.replace(/<span class="trend trend-(good|bad)"[^>]*>.*?<path d="(M3 9 )?.*?<\/svg>([^<]*)<\/span>/g, (_, tone, up, by) => ` ${up ? "↑" : "↓"}${by} ${tone} `).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
+
+const t = (o = {}) => ({ ...emptyTotals(), ...o }), NONE = t();
+const search = (clicks, impressions, position) => t({ clicks, impressions, positionSum: impressions * position });
+const NOW = search(540, 13500, 8.3), BEFORE = search(510, 13500, 9.1), FEW = search(1, 9, 3), GONE = "— No data in this period";
+
+const SEARCH = {
+  "data in both periods": [NOW, BEFORE, ["540 ↑5.9% good", "13,500 ±0%", "4.00% ↑5.9% good", "8.3 ↑0.8 good"]],
+  "no data in this period": [NONE, BEFORE, [GONE, GONE, GONE, GONE]],
+  "no data in the period before": [NOW, NONE, ["540", "13,500", "4.00%", "8.3"]],
+  "no data in either": [NONE, NONE, [GONE, GONE, GONE, GONE]],
+  "too little data in this period": [FEW, BEFORE, ["1 ↓99.8% bad", "9 ↓99.9% bad", "Too little data", "Too little data"]],
+  "too little data in the period before": [NOW, FEW, ["540 ↑53900.0% good", "13,500 ↑149900.0% good", "4.00%", "8.3"]],
+  "10 impressions, which is enough": [search(1, 10, 3), search(1, 10, 4), ["1 ±0%", "10 ±0%", "10.00% ±0%", "3.0 ↑1.0 good"]],
+  "seen but never clicked, a real 0": [search(0, 1080, 32), search(0, 1050, 35), ["0 ±0%", "1,080 ↑2.9% good", "0.00% ±0%", "32.0 ↑3.0 good"]],
+};
+const tiles = Object.values(SEARCH).flatMap(([now, before]) => {
+  const s = searchCells(now, before);
+  return [s.clicks, s.impressions, s.ctr, { ...s.position, invert: true, places: true }].map((cell) => ["Stat", { label: "", ...cell, hasData: s.has.now }]);
+});
+const drawn = draw(...tiles);
+Object.entries(SEARCH).forEach(([name, [, , want]], i) => test(`search clicks, impressions, click rate and position: ${name}`, () => assert.deepEqual(drawn.slice(i * 4, i * 4 + 4), want)));
+
+test("the position in the line under the clicks is never 0.0", () => {
+  assert.equal(searchCells(NOW, NONE).positionNote, "pos 8.3");
+  assert.equal(searchCells(FEW, NOW).positionNote, "Too little data for a position");
+  assert.doesNotMatch(searchCells(NONE, NOW).positionNote, /\d/);
+});
+
+test("a change needs two figures, and 0 is not a position", () => {
+  assert.deepEqual(draw(["Delta", {}], ["Delta", { prev: 5 }], ["Delta", { cur: 5 }], ["Delta", { cur: 0, prev: 8.3, places: true }], ["Delta", { cur: 8.3, prev: 0, places: true }]), ["", "", "", "", ""]);
+  assert.deepEqual(draw(["Delta", { cur: 8.3, prev: 8.34, places: true }], ["Delta", { cur: 9.1, prev: 8.3, places: true }], ["Delta", { cur: 0, prev: 5 }], ["Delta", { cur: 5, prev: 0 }], ["Delta", { cur: 0, prev: 0 }]), ["no change", "↓0.8 bad", "↓100.0% bad", "new", "±0%"]);
+});
+test("a card says whether there is data when it is told, and works as before when it is not", () => {
+  const card = (o) => ["Stat", { label: "", value: "0", cur: 0, prev: 0, ...o }];
+  assert.deepEqual(draw(card(), card({ hasData: true }), card({ hasData: false }), card({ prev: 5 }), card({ prev: 5, hasData: false })), [GONE, "0 ±0%", GONE, "0 ↓100.0% bad", GONE]);
+});
+test("words in place of a figure wrap in a card, so a narrow phone does not cut them off; a figure stays on one line", () => {
+  const [words, figure] = html(["Stat", { label: "", value: searchCells(FEW, NOW).ctr.value }], ["Stat", { label: "", value: "₹24,300" }]);
+  assert.match(words, /class="stat-value whitespace-normal!">Too little data</);
+  assert.match(figure, /class="stat-value">₹24,300</);
+});
+
+const ads = (o = {}) => t({ spend: 24300, impressions: 243000, clicks: 3510, leads: 108, purchases: 81, ...o }), LAST = ads({ spend: 24000, leads: 150, purchases: 120 });
+/** One ad account: the strip on its own page, and its click rate and cost per click in the table of all accounts. */
+const account = (now, before, shop = false) => {
+  const a = adCells(now, before, shop, "INR"), hint = emptyNote(a.has.now);
+  return [...draw(["Numbers", { cells: [{ label: "Spend", ...a.spend, hint }, { label: "Results", ...a.results, hint }, { label: "Cost", value: a.cost.value, hint: hint ?? a.ratesNote }] }]), a.ctr, a.cpc];
+};
+test("ads: an account without data shows dashes, never ₹0.00, and is compared with nothing", () => {
+  const none = [`Spend ${GONE} Results ${GONE} Cost ${GONE}`, "—", "—"];
+  for (const before of [LAST, NONE]) for (const shop of [false, true]) assert.deepEqual(account(NONE, before, shop), none);
+  assert.deepEqual(account(ads(), NONE), ["Spend ₹24,300 Results 108 Cost ₹225 Click rate 1.44% · ₹6.92 a click", "1.44%", "₹6.92"]);
+});
+test("ads: with data in both periods a lead account and a shop read as before", () => {
+  assert.deepEqual(account(ads(), LAST), ["Spend ₹24,300 ↑1.3% good Results 108 ↓28.0% bad Cost ₹225 Click rate 1.44% · ₹6.92 a click", "1.44%", "₹6.92"]);
+  assert.deepEqual(account(ads(), LAST, true), ["Spend ₹24,300 ↑1.3% good Results 81 ↓32.5% bad Cost ₹300 Click rate 1.44% · ₹6.92 a click", "1.44%", "₹6.92"]);
+});
+test("ads: a real 0 stays 0, and a rate with nothing to divide by is a dash", () => {
+  // Shown but not clicked: the click rate is 0, and a click has no cost.
+  assert.deepEqual(account(ads({ clicks: 0, leads: 0 }), LAST), ["Spend ₹24,300 ↑1.3% good Results 0 ↓100.0% bad Cost — Click rate 0.00%", "0.00%", "—"]);
+  // Leads counted after the ads stopped: nothing was shown, so there is no click rate either.
+  assert.deepEqual(account(t({ leads: 2 }), LAST), ["Spend ₹0.00 ↓100.0% bad Results 2 ↓98.7% bad Cost ₹0.00", "—", "—"]);
+  assert.deepEqual([adCells(ads({ leads: 0 }), LAST, false, "INR").cost, adCells(ads(), ads({ leads: 0 }), false, "INR").cost], [{ value: "—", cur: undefined, prev: 160 }, { value: "₹225", cur: 225, prev: undefined }]);
+});
+
+test("under a dash: not connected, or no data in this period", () => {
+  assert.deepEqual([emptyNote(true), emptyNote(true, false), emptyNote(false), emptyNote(false, true), emptyNote(false, false)], [undefined, undefined, "No data in this period", "No data in this period", "Not connected"]);
+});
+test("a count such as visits or key events: a dash without data, 0 when there were none", () => {
+  const cell = (now, before, has) => countCell(has, now, before, num);
+  assert.deepEqual(cell(0, 54, { now: false, before: true }), { value: "—", cur: undefined, prev: 54 });
+  assert.deepEqual(cell(0, 54, { now: true, before: true }), { value: "0", cur: 0, prev: 54 });
+  assert.deepEqual(cell(54, 0, { now: true, before: false }), { value: "54", cur: 54, prev: undefined });
+});
+
+test("the three screens take these numbers from here; derived() is for calculating and stays 0 without data", () => {
+  assert.deepEqual(derived(NONE), { ctr: 0, cpc: 0, cpl: 0, position: 0, convRate: 0 });
+  // Except derived(ga): the share of visits with a key event, shown only when there are visits.
+  for (const file of ["app/(app)/seo/performance/page.tsx", "app/(app)/clients/[id]/page.tsx", "components/paid-overview.tsx"]) assert.doesNotMatch(read(file), /derived\((?!ga\))/, file);
+  const cards = read("app/(app)/seo/performance/page.tsx").match(/<Stat [^>]+>/g);
+  assert.equal(cards.length, 4);
+  for (const card of cards) assert.match(card, / hasData=\{s\.has\.now\}/);
+});

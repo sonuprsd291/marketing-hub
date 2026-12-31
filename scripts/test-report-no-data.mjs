@@ -29,10 +29,10 @@ const text = (html) => html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").rep
 /** The table under a heading: a row per number, as [label, this period, previous, change]. */
 const table = (html, title) => {
   const part = html.split("<h2").slice(1).find((s) => s.split("</h2>")[0].includes(title));
-  return part && [...part.split("</table>")[0].matchAll(/<tr.*?<\/tr>/gs)].slice(1).map(([row]) => [...row.matchAll(/<td.*?<\/td>/gs)].map(([cell]) => text(cell.replace(/<div.*?<\/div>/gs, ""))));
+  return part && part.split("\n  </table>")[0].split("border-top:1px solid #f3f4f6").slice(1).map((row) => [...row.split("</tr>")[0].matchAll(/<td[^>]*>((?:(?!<td|<table).)*?)<\/td>/gs)].map(([, cell]) => text(cell.replace(/<div.*?<\/div>/gs, ""))));
 };
 /** The cards at the top, as [label, number, note]. */
-const cards = (html) => [...(html.split('class="kpi-cards"')[1]?.split("</table>")[0] ?? "").matchAll(/<td.*?<\/td>/gs)].map(([cell]) => [...cell.matchAll(/<div.*?<\/div>/gs)].map(([line]) => text(line)));
+const cards = (html) => [...(html.split('class="cards kpi-cards"')[1]?.split("</table>")[0] ?? "").matchAll(/<td.*?<\/td>/gs)].map(([cell]) => [...cell.matchAll(/<div.*?<\/div>/gs)].map(([line]) => text(line)));
 
 const NO_DATA = (label) => `${label}: NO DATA imported for this period (account not connected, no delivery, or sync pending). Do not describe this as zero performance, a failure, or a new campaign, and do not recommend actions for it.`;
 const NO_PREVIOUS = "Previous period: NO DATA, so make no comparison and do not call the channel new or newly launched.";

@@ -4,6 +4,7 @@ import { bingSites, matchSite, bingQueries, bingPages } from "@/lib/integrations
 import type { Client } from "@/lib/db";
 import type { Range } from "@/lib/dates";
 import { num } from "@/lib/format";
+import { searchCells } from "@/lib/screen-number-rules";
 import { db, indexStatus } from "@/lib/db";
 import { and, eq, sql } from "drizzle-orm";
 import { Card, Stat, Table } from "@/components/ui";
@@ -23,14 +24,14 @@ export async function BingPanel({ client, cur, prev }: { client: Client; cur: Ra
     [queries, pages] = await Promise.all([bingQueries(key, site.url, cur.start), bingPages(key, site.url, cur.start)]);
   } catch { note = "Bing query details could not be loaded right now."; }
   if (!c.clicks && !c.impressions && !queries.length && !note) return null;
-  const head = (label: string) => [label, "Clicks", "Impr.", "Pos."];
+  const head = (label: string) => [label, "Clicks", "Impr.", "Pos."], s = searchCells(c, p);
   const align = ["left", "right", "right", "right"] as ("left" | "right")[];
   return (
     <section className="mt-6">
       <h2 className="mb-3 text-sm font-semibold text-gray-900">Bing search</h2>
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-        <Stat label="Bing clicks" value={num(c.clicks)} cur={c.clicks} prev={p.clicks} />
-        <Stat label="Bing impressions" value={num(c.impressions)} cur={c.impressions} prev={p.impressions} />
+        <Stat label="Bing clicks" {...s.clicks} hasData={s.has.now} />
+        <Stat label="Bing impressions" {...s.impressions} hasData={s.has.now} />
       </div>
       {note && <p className="mt-2 text-xs text-gray-500">{note}</p>}
       {(queries.length > 0 || pages.length > 0) && <div className="mt-4 grid gap-6 xl:grid-cols-2">

@@ -1,4 +1,4 @@
-/** The client report's tables: no earlier data is never shown as 0 or "new", a shop reads plain words, and "Enquiries by page" fits a phone. */
+/** What the client report's tables say: no earlier data is never shown as 0 or "new", and a shop reads plain words. (How they look on a phone and in the PDF: test-report-layout.mjs.) */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { renderReportHtml } from "../lib/report-html.ts";
@@ -13,9 +13,9 @@ const times = (s, part) => s.split(part).length - 1;
 /** One part of the report, from its heading to the next one. */
 const section = (h, title) => { const hit = h.split("<h2 ").find((p) => text(`<h2 ${p}`).startsWith(title)); assert.ok(hit, `no "${title}" in the report`); return `<h2 ${hit}`; };
 /** The lines of its tables as plain cells, without the small explanations under a label. */
-const rows = (s) => s.split('<tr style="border-top:1px solid #f3f4f6"').slice(1).map((r) => [...r.split(/^><td[^>]*><table/.test(r) ? "</tr></table></td></tr>" : "</tr>")[0].matchAll(/<td[^>]*>((?:(?!<t[dr]|<table).)*?)<\/td>/gs)].map(([, c]) => text(c.replace(/<div.*?<\/div>/gs, ""))));
+const rows = (s) => s.split("border-top:1px solid #f3f4f6").slice(1).map((r) => [...r.split("</tr>")[0].matchAll(/<td[^>]*>((?:(?!<td|<table).)*?)<\/td>/gs)].map(([, c]) => text(c.replace(/<div.*?<\/div>/gs, ""))));
 /** The headline cards: { label: [value, what is said about the change] }. */
-const cards = (h) => Object.fromEntries([...(h.match(/<table class="kpi-cards".*?<\/table>/s)?.[0] ?? "").matchAll(/<td[^>]*><div[^>]*>(.*?)<\/div><div[^>]*>(.*?)<\/div><div[^>]*>(.*?)<\/div><\/td>/gs)].map((m) => [text(m[1]), [text(m[2]), text(m[3])]]));
+const cards = (h) => Object.fromEntries([...(h.match(/<table class="cards kpi-cards".*?<\/table>/s)?.[0] ?? "").matchAll(/<td[^>]*><div[^>]*>(.*?)<\/div><div[^>]*>(.*?)<\/div><div[^>]*>(.*?)<\/div><\/td>/gs)].map((m) => [text(m[1]), [text(m[2]), text(m[3])]]));
 
 const ads = t({ spend: 5000, clicks: 120, impressions: 9000, leads: 12 }), search = t({ clicks: 150, impressions: 7900, positionSum: 7900 * 12.3 }), site = t({ sessions: 900, users: 700, conversions: 40, revenue: 800 });
 const work = (bing) => ({ verified: 0, inProgress: 0, items: [], results: { pages: 0, compared: 0, clicks: 0, improved: 0, worse: 0, unclear: 0 }, health: { now: 80, before: 80, fixed: 0, open: 0, scanned: true, scannedBefore: true }, bing });
@@ -89,7 +89,7 @@ test("the lists under Google search follow the same rule", () => {
   assert.deepEqual(last(first), ["1–3", "4", "—", "—"]); assert.doesNotMatch(first, /reached page one/, "4 terms on page one are not 4 that moved up");
   assert.deepEqual(last(seo(t(), { targets: [target()] })), ["★ main term", "—", "4.2", "—"]);
   assert.deepEqual(last(seo(t(), { targets: [target({ impressions: undefined, prevImpressions: undefined })] })), ["★ main term", "—", "4.2", "—"], "saved before impressions were kept");
-  assert.match(seo(t(), { targets: [target({ position: null })] }), /—<\/td><td align="right" style="font-weight:600;padding-left:6px">Too little data/, "on a phone the dash never touches it");
+  assert.deepEqual(last(seo(t(), { targets: [target({ position: null })] })), ["★ main term", "—", "Too little data", "—"]);
   // An earlier figure of its own is shown even when the totals are missing.
   assert.deepEqual(last(seo(t(), { keywords: bands(4, 3) })), ["1–3", "4", "3", "+1"]);
   assert.deepEqual(last(seo(t(), { targets: [target({ prevPosition: 6.1, change: 1.9, prevImpressions: 80 })] })), ["★ main term", "6.1", "4.2", "+1.9"]);
@@ -142,8 +142,6 @@ test("a shop's tables use plain words, the same ones as its summary", () => {
   assert.doesNotMatch(text(h), /ROAS|return on ad spend|CPA|GA4|attribut|fulfil|tracked|\d\.\d\dx/i);
   assert.deepEqual(rows(section(h, "Meta Ads")), [["Spend", "₹28,000", "₹26,000", "+7.7%"], ["Purchases", "61", "49", "+24.5%"], ["Sales", "₹70,280", "₹54,080", "+30.0%"], ["Cost per purchase", "₹459", "₹531", "−13.5%"], ["Sales compared with spend", "2.51 times", "2.08 times", "+20.7%"], ["Campaign one", "₹18,000", "2,000", "40", "₹450"]]);
   assert.match(text(h), /Clicks Purchases Cost per purchase Campaign one/);
-  assert.match(h, /padding-left:6px">2\.51&nbsp;times<.*?padding-left:6px">2\.08&nbsp;times<.*?padding-left:6px"><span[^>]*>\+20\.7%/s, "on a phone the three never touch");
-  assert.match(html({ client: shop, meta: { cur: t({ spend: 1000, purchases: 9, purchaseRevenue: 25600 }), prev: t(), campaigns: [] } }), />25\.60 times</, "a long one can take two lines");
   for (const words of ["Online store", STORE_NOTE, SAME_SALE, "2.17 times", "2.51 times", "2.08 times"]) { assert.ok(text(h).includes(words), `table: ${words}`); assert.ok(lines.includes(words), `summary: ${words}`); }
   // The guide at the end still explains the term where another business' tables can show it.
   const group = (...list) => text(html({ businesses: list.map((d, i) => ({ id: String(i), name: `Business ${i}`, website: null, data: d })) }));
@@ -153,26 +151,4 @@ test("a shop's tables use plain words, the same ones as its summary", () => {
   assert.match(note({ meta: block }), /These are sales, not profit\. Meta and Google can both count the same sale, so don't add their purchases together\./);
   assert.match(note({ googleAds: block }), /not profit\. Google Ads can count the same sale again, so don't add its purchases to these\./);
   assert.match(note({}), /not profit\.(?! (Meta|Google))/);
-});
-
-test("\"Enquiries by page\" fits a 390px phone with every column, by width alone", () => {
-  const PHONE = 390 - 2 * 12 - 2 * 28, COMPUTER = 640 - 2 * 28;
-  const list = [page({ page: "/", clicks: 1204, leads: 38, prevLeads: 29, search: 21, won: 6 }), page({ page: `/${"long_address".repeat(8)}`, clicks: 412, worked: true, won: 1 })];
-  for (const [columns, change] of [[["Google clicks", "Enquiries", "Before", "From search", "Won"], {}], [["Google clicks", "Enquiries", "Before", "From search"], { won: 0 }], [["Enquiries", "Before", "From search", "Won"], { clicks: null }]]) {
-    const s = section(html({ pageLeads: pages(list.map((r) => ({ ...r, ...change })), { quiet: [{ page: "/about", clicks: 118 }] }) }), "Enquiries by page");
-    // Each line is the page and its numbers in two tables: beside each other on a computer, below each other where they don't fit.
-    const halves = [...s.matchAll(/<table align="(left|right)" width="100%"[^>]*style="max-width:(\d+)px;[^"]*table-layout:fixed;[^>]*><tr[^>]*>(.*?)<\/tr><\/table>/gs)].map(([, side, max, cells]) => ({ side, max: +max, cells: [...cells.matchAll(/<td[^>]*>(.*?)<\/td>/gs)].map((c) => text(c[1])) }));
-    assert.deepEqual(halves.map((x) => x.side), ["left", "right", "left", "right", "left", "right"]);
-    assert.deepEqual([halves[0].cells, halves[1].cells], [["Page"], columns]);
-    for (let i = 0; i < halves.length; i += 2) {
-      assert.ok(halves[i].max + halves[i + 1].max <= COMPUTER, "side by side on a computer"); assert.ok(halves[i + 1].max <= PHONE, "the numbers fit a phone");
-      assert.equal(halves[i + 1].cells.length, columns.length); assert.equal(halves[i + 1].max, halves[1].max, "the numbers stay under their headings");
-    }
-    assert.equal(halves[2].cells[0], "Home page"); assert.equal(halves[3].cells[columns.indexOf("Enquiries")], "38"); assert.match(halves[4].cells[0], /we worked on this$/);
-    assert.equal(times(s, "word-break:break-all"), 3, "an address without spaces wraps"); assert.match(s, /word-break:break-word">\/about/);
-    assert.doesNotMatch(s, /class=/, "nothing depends on the style sheet: email apps drop its phone rules");
-  }
-  // Three numbers fit beside the page: one table, as it was.
-  const three = section(html({ pageLeads: pages([page()]) }), "Enquiries by page");
-  assert.deepEqual(rows(three), [["/services/first", "12", "9", "7"]]); assert.equal(times(three, "<table"), 1);
 });

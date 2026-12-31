@@ -4,7 +4,7 @@ import { campaignsForRange, seoForRange } from "@/lib/range-details";
 import { DateToolbar } from "@/components/date-toolbar";
 import { DataCoverage } from "@/components/data-coverage";
 import { selectedRange, rangeQuery, timestampBounds } from "@/lib/date-range";
-import { isEcommerce, leadStats } from "@/lib/client-reporting";
+import { isEcommerce } from "@/lib/client-reporting";
 import { placeLabel, placeReports, placeTone } from "@/lib/report-queue-rules";
 import { EcommerceDashboard } from "@/components/ecommerce-dashboard";
 import Link from "@/components/client-link";
@@ -15,9 +15,10 @@ import { db, alerts, reports, socialPosts, seoIssues, seoChanges } from "@/lib/d
 import { getClientOr404, type SP } from "@/lib/queries";
 import { clientGroupOf } from "@/lib/client-group-query";
 import { prettyRange } from "@/lib/dates";
-import { totalsFor, dailySeries, toChart } from "@/lib/metrics";
-import { money, num, pct, rateCell } from "@/lib/format";
-import { searchRates } from "@/lib/seo-number-rules";
+import { totalsFor, derived, dailySeries, toChart } from "@/lib/metrics";
+import { num, pct } from "@/lib/format";
+import { known } from "@/lib/report-data-rules";
+import { adCells, countCell, emptyNote, searchCells } from "@/lib/screen-number-rules";
 import { Fold, Card, Numbers, Badge, statusTone, Table, Empty, Flash } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
 import { CampaignTable } from "@/components/campaign-table";
@@ -65,7 +66,6 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
 
   const scan = scanText(await scanLog(c.id), new Date(nowMs()));
   const campaigns=campaignDetail.rows, keywords=seoDetail?.data?.keywords.slice().sort((a,b)=>b.clicks-a.clicks).slice(0,10)??[];
-  const m = (v: number) => money(v, c.currency);
   const sv = servicesOf(c), offerSeo = sv.includes("seo"), offerAds = sv.includes("google_ads") || sv.includes("meta_ads"), offerSocial = sv.includes("social");
   const hasAds = offerAds && Boolean((sv.includes("meta_ads") && c.metaAdAccountId) || (sv.includes("google_ads") && c.googleAdsCustomerId));
   const nothingConnected = !(offerSeo && c.gscSiteUrl) && !c.ga4PropertyId && !hasAds;
@@ -97,18 +97,20 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
       )}
 
       {(() => {
+        const paid = adCells(ads, adsPrev, false, c.currency), search = searchCells(seo, seoPrev), site = known({ cur: ga, prev: gaPrev });
+        // Why a tile shows a dash, in place of its usual hint.
+        const noAds = emptyNote(paid.has.now, hasAds), noSearch = emptyNote(search.has.now, !!c.gscSiteUrl), noSite = emptyNote(site.now, !!c.ga4PropertyId);
         // With no paid media, the SEO and website numbers get the room instead of leaving gaps.
-        const now = searchRates(seo), was = searchRates(seoPrev), place = (v: number) => v.toFixed(1);
         const tiles = [
-          offerAds && { label: "Ad spend", value: m(ads.spend), cur: ads.spend, prev: adsPrev.spend },
-          offerAds && { label: "Leads / conv.", value: num(ads.leads, 1), cur: ads.leads, prev: adsPrev.leads },
-          offerAds && { label: "Cost per lead", ...rateCell(leadStats(ads).cpl, leadStats(adsPrev).cpl, m), invert: true },
-          offerSeo && { label: "Organic clicks", value: num(seo.clicks), cur: seo.clicks, prev: seoPrev.clicks, hint: offerAds && now.position !== null ? `pos ${place(now.position)} · ~3 days behind` : "Final data, ~3 days behind" },
-          offerSeo && !offerAds && { label: "Impressions", value: num(seo.impressions), cur: seo.impressions, prev: seoPrev.impressions, hint: "Times you appeared in Google" },
-          offerSeo && !offerAds && { label: "Average position", ...rateCell(now.position, was.position, place), invert: true, places: true, hint: "Lower is better" },
-          offerSeo && !offerAds && { label: "Search CTR", ...rateCell(now.ctr, was.ctr, pct), hint: "Clicks ÷ impressions" },
-          { label: "Sessions", value: num(ga.sessions), cur: ga.sessions, prev: gaPrev.sessions, hint: offerAds ? `${num(ga.conversions, 1)} key events` : `${num(ga.users)} users` },
-          !offerAds && { label: "Key events", value: num(ga.conversions, 1), cur: ga.conversions, prev: gaPrev.conversions, hint: ga.sessions ? `${pct((ga.conversions / ga.sessions) * 100)} of sessions` : "Set up key events in GA4" },
+          offerAds && { label: "Ad spend", ...paid.spend, hint: noAds },
+          offerAds && { label: "Leads / conv.", ...paid.results, hint: noAds },
+          offerAds && { label: "Cost per lead", ...paid.cost, invert: true, hint: noAds },
+          offerSeo && { label: "Organic clicks", ...search.clicks, hint: noSearch ?? (offerAds ? `${search.positionNote} · ~3 days behind` : "Final data, ~3 days behind") },
+          offerSeo && !offerAds && { label: "Impressions", ...search.impressions, hint: noSearch ?? "Times you appeared in Google" },
+          offerSeo && !offerAds && { label: "Average position", ...search.position, invert: true, places: true, hint: noSearch ?? "Lower is better" },
+          offerSeo && !offerAds && { label: "Search CTR", ...search.ctr, hint: noSearch ?? "Clicks ÷ impressions" },
+          { label: "Sessions", ...countCell(site, ga.sessions, gaPrev.sessions, num), hint: noSite ?? (offerAds ? `${num(ga.conversions, 1)} key events` : `${num(ga.users)} users`) },
+          !offerAds && { label: "Key events", ...countCell(site, ga.conversions, gaPrev.conversions, (v) => num(v, 1)), hint: noSite ?? (ga.sessions > 0 && `${pct(derived(ga).convRate)} of sessions`) },
         ];
         return <Numbers cells={tiles} />;
       })()}

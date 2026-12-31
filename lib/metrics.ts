@@ -85,11 +85,13 @@ export function addTotals(a: Totals, b: Totals): Totals {
   return out;
 }
 
-/** Rates to calculate with: 0 when there is nothing to divide by. To show or compare one, use leadStats(), purchaseStats() or searchRates(), where it is unknown. */
+/** Rates to calculate with: 0 when there is nothing to divide by. To show or compare one, use leadStats() or purchaseStats(), where it is unknown. */
 export const derived = (t: Totals) => ({
   ctr: safeDiv(t.clicks, t.impressions) * 100,
+  cpc: safeDiv(t.spend, t.clicks),
   cpl: safeDiv(t.spend, t.leads),
   position: safeDiv(t.positionSum, t.impressions),
+  convRate: safeDiv(t.conversions, t.sessions) * 100,
 });
 
 export async function dailySeries(clientId: string | null, sources: Source[], range: Range, clientIds?: string[]) {

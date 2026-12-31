@@ -5,14 +5,16 @@ import { DateToolbar } from "@/components/date-toolbar";
 import { DataCoverage } from "@/components/data-coverage";
 import { PaidDataGaps } from "@/components/paid-data-gaps";
 import { selectedRange, rangeQuery } from "@/lib/date-range";
-import { isEcommerce, leadStats } from "@/lib/client-reporting";
+import { isEcommerce } from "@/lib/client-reporting";
 import Link from "@/components/client-link";
 import { or, isNotNull } from "drizzle-orm";
 import { db, clients } from "@/lib/db";
 import { activeClients, findClient, selectedClientId, type SP } from "@/lib/queries";
 import { prettyRange } from "@/lib/dates";
 import { totalsFor, totalsByClient, dailySeries, toChart, emptyTotals, type Source } from "@/lib/metrics";
-import { money, num, orDash, pct, rateCell } from "@/lib/format";
+import { money, num, rateCell } from "@/lib/format";
+import { blank } from "@/lib/report-data-rules";
+import { adCells, countCell, emptyNote } from "@/lib/screen-number-rules";
 import { PageHeader, Card, Fold, Numbers, Table, Empty, Flash, Delta } from "@/components/ui";
 import { AdNextAll, AdNextCard, AdStanding, AdsByClient, AdStepCheck } from "@/components/ad-workflow";
 import { PaidThisWeek } from "@/components/paid-autopilot";
@@ -67,10 +69,12 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
         {header}
         {!platform && rows.length > 0 && <Numbers className="mb-6" cells={(() => {
           const sum = (k: "t" | "p") => rows.reduce((o, r) => ({ spend: o.spend + r[k].spend, n: o.n + (isEcommerce(r.c) ? r[k].purchases : r[k].leads) }), { spend: 0, n: 0 }), now = sum("t"), was = sum("p"), cur = rows[0].c.currency;
+          // One account with data is enough for a total.
+          const has = { now: rows.some((r) => !blank(r.t)), before: rows.some((r) => !blank(r.p)) }, hint = emptyNote(has.now);
           return [
-            { label: "Spend", value: money(now.spend, cur), cur: now.spend, prev: was.spend },
-            { label: "Leads and sales", value: num(now.n), cur: now.n, prev: was.n },
-            { label: "Cost for each", ...rateCell(now.n ? now.spend / now.n : null, was.n ? was.spend / was.n : null, (v) => money(v, cur)), invert: true },
+            { label: "Spend", ...countCell(has, now.spend, was.spend, (v) => money(v, cur)), hint },
+            { label: "Leads and sales", ...countCell(has, now.n, was.n, num), hint },
+            { label: "Cost for each", ...rateCell(now.n ? now.spend / now.n : null, was.n ? was.spend / was.n : null, (v) => money(v, cur)), invert: true, hint },
           ];
         })()} />}
         {!platform && <AdsByClient />}
@@ -78,18 +82,16 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
           {rows.length ? (
             <Table head={["Client", "Platform", "Spend", "Results", "Cost / result", "CTR", "CPC", "ROAS"]} align={["left", "left", "right", "right", "right", "right", "right", "right"]}>
               {rows.map(({ c, src, label, t, p }) => {
-                const d = leadStats(t);
-                const results=isEcommerce(c)?t.purchases:t.leads;
-                const oldResults=isEcommerce(c)?p.purchases:p.leads;
+                const a = adCells(t, p, isEcommerce(c), c.currency);
                 return (
                   <tr key={c.id + src} className="hover:bg-gray-50">
                     <td><Link href={`/ads?client=${c.id}&${rangeQuery(sp)}`} className="font-medium hover:text-indigo-600">{c.name}</Link></td>
                     <td className="text-gray-600">{label}</td>
-                    <td className="text-right tabular-nums">{money(t.spend, c.currency)} <Delta cur={t.spend} prev={p.spend} /></td>
-                    <td className="text-right tabular-nums">{num(results, 1)} <span className="text-[10px] text-slate-400">{isEcommerce(c)?"purchases":"leads / conv."}</span> <Delta cur={results} prev={oldResults} /></td>
-                    <td className="text-right tabular-nums">{results ? money(t.spend/results, c.currency) : "—"}</td>
-                    <td className="text-right tabular-nums">{orDash(d.ctr, pct)}</td>
-                    <td className="text-right tabular-nums">{orDash(d.cpc, (v) => money(v, c.currency))}</td>
+                    <td className="text-right tabular-nums">{a.spend.value} <Delta cur={a.spend.cur} prev={a.spend.prev} /></td>
+                    <td className="text-right tabular-nums">{a.results.value} {a.has.now && <span className="text-[10px] text-slate-400">{isEcommerce(c)?"purchases":"leads / conv."}</span>} <Delta cur={a.results.cur} prev={a.results.prev} /></td>
+                    <td className="text-right tabular-nums">{a.cost.value}</td>
+                    <td className="text-right tabular-nums">{a.ctr}</td>
+                    <td className="text-right tabular-nums">{a.cpc}</td>
                     <td className="text-right tabular-nums">{t.spend && (isEcommerce(c)?t.purchaseRevenue:t.revenue) > 0 ? `${((isEcommerce(c)?t.purchaseRevenue:t.revenue)/t.spend).toFixed(2)}x` : "—"}</td>
                   </tr>
                 );
@@ -122,14 +124,14 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
       ) : (
         <>
           {blocks.map(({ s, t, p }) => {
-            const d = leadStats(t);
+            const a = adCells(t, p, ecommerce, client.currency), hint = emptyNote(a.has.now);
             return (
               <div key={s} className="mb-6">
                 <h2 className="mb-3 text-sm font-semibold text-gray-700">{s === "meta" ? "Meta Ads" : "Google Ads"}</h2>
                 <Numbers cells={[
-                  { label: "Spend", value: m(t.spend), cur: t.spend, prev: p.spend },
-                  { label: ecommerce ? "Sales from ads" : "Leads", value: num(ecommerce ? t.purchases : t.leads, 1), cur: ecommerce ? t.purchases : t.leads, prev: ecommerce ? p.purchases : p.leads },
-                  { label: ecommerce ? "Cost per sale" : "Cost per lead", value: ecommerce ? (t.purchases ? m(t.spend / t.purchases) : "—") : orDash(d.cpl, m), hint: [d.ctr !== null && `Click rate ${pct(d.ctr)}`, d.cpc !== null && `${m(d.cpc)} a click`].filter(Boolean).join(" · ") },
+                  { label: "Spend", ...a.spend, hint },
+                  { label: ecommerce ? "Sales from ads" : "Leads", ...a.results, hint },
+                  { label: ecommerce ? "Cost per sale" : "Cost per lead", value: a.cost.value, hint: hint ?? a.ratesNote },
                   t.spend > 0 && (ecommerce ? t.purchaseRevenue : t.revenue) > 0 && { label: "Return on ad spend", value: `${((ecommerce ? t.purchaseRevenue : t.revenue) / t.spend).toFixed(2)}x`, hint: `${m(ecommerce ? t.purchaseRevenue : t.revenue)} in sales` },
                 ]} />
               </div>

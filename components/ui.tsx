@@ -71,11 +71,14 @@ export function Numbers({ cells, className }: { cells: (NumberCell | false | nul
   </div>)}</dl>;
 }
 
-export function Delta({ cur, prev, invert = false, places = false }: { cur: number; prev: number; invert?: boolean; places?: boolean }) {
+/** The change since the period before. Nothing when either figure is missing (undefined): a period without data is not a 0. */
+export function Delta({ cur, prev, invert = false, places = false }: { cur?: number; prev?: number; invert?: boolean; places?: boolean }) {
+  if (cur === undefined || prev === undefined) return null;
   if (places) {
-    // Google position: show places moved, not a percentage. Lower is better, so a smaller number is "up".
+    // Google position: show places moved, not a percentage. Lower is better, so a smaller number is "up". 0 is not a position: the site did not show.
+    if (!cur || !prev) return null;
     const d = Math.round((prev - cur) * 10) / 10;
-    if (!prev || Math.abs(d) < 0.1) return <span className="text-xs text-gray-400">no change</span>;
+    if (Math.abs(d) < 0.1) return <span className="text-xs text-gray-400">no change</span>;
     return <Trend dir={d > 0 ? "up" : "down"} good={d > 0} title={`${d > 0 ? "Up" : "Down"} ${Math.abs(d)} place${Math.abs(d) === 1 ? "" : "s"}`}>{Math.abs(d).toFixed(1)}</Trend>;
   }
   const c = change(cur, prev);
@@ -95,6 +98,7 @@ export function Stat({
   hint,
   href,
   active,
+  hasData,
 }: {
   label: string;
   value: React.ReactNode;
@@ -107,11 +111,15 @@ export function Stat({
   /** Makes the whole card a link (e.g. a filter). */
   href?: string;
   active?: boolean;
+  /** Whether this period has data. Left out, 0 in both periods is taken for no data, so pass it where that can be a real 0. */
+  hasData?: boolean;
 }) {
-  const noData = cur === 0 && prev === 0;
+  const noData = hasData === undefined ? cur === 0 && prev === 0 : !hasData;
+  // Words in place of a figure ("Too little data") wrap on a narrow phone instead of being cut off.
+  const words = typeof value === "string" && !/\d/.test(value);
   const body = <>
     <div className="stat-label">{label}<ArrowUpRight size={14} aria-hidden="true" /></div>
-    <div className="stat-value">{noData ? "—" : value}</div>
+    <div className={cn("stat-value", words && "whitespace-normal!")}>{noData ? "—" : value}</div>
     <div className="mt-1 flex flex-wrap items-center gap-2">
       {noData && <span className="text-xs text-gray-400">No data in this period</span>}
       {!noData && cur !== undefined && prev !== undefined && <Delta cur={cur} prev={prev} invert={invert} places={places} />}

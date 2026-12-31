@@ -10,8 +10,6 @@ export const enoughData = (impressions: number | null | undefined) => (impressio
 export const positionText = (position: number | null | undefined, impressions: number | null | undefined) =>
   !impressions || position === null || position === undefined || !(position > 0) ? "—" : enoughData(impressions) ? position.toFixed(1) : TOO_LITTLE;
 export const ctrText = (ctr: number, impressions: number, digits = 1) => (!impressions ? "—" : enoughData(impressions) ? `${ctr.toFixed(digits)}%` : TOO_LITTLE);
-/** Click rate (%) and average position of a period. Never shown on Google: both are unknown (null), not a 0 that reads as places gained. */
-export const searchRates = (t: { clicks: number; impressions: number; positionSum: number }) => ({ ctr: t.impressions > 0 ? (t.clicks / t.impressions) * 100 : null, position: t.impressions > 0 ? t.positionSum / t.impressions : null });
 const RATES = ["position", "ctr", "ctrPct"] as const;
 /**
  * For the connector: in every row with its own impressions, a position or rate from under 10 of them is taken out and
