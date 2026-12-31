@@ -1,5 +1,5 @@
 import { ctrText, enoughData, NOT_SHOWING, positionText, TOO_LITTLE } from "./seo-number-rules";
-import { isEcommerce, purchaseStats } from "./client-reporting";
+import { isEcommerce, leadStats, purchaseStats } from "./client-reporting";
 import type { ReportData, ChannelBlock, CampaignLine } from "./jobs/reports";
 import type { ReportKeywords } from "./seo-insights-math";
 import type { TargetReportRow } from "./target-keywords-math";
@@ -143,20 +143,23 @@ function adsRows(b: ChannelBlock, cur: string, ecommerce = false): Row[] {
       ["Sales compared with spend|how many times the spend came back as sales",timesCell(c.roas),timesCell(p.roas),c.roas !== null && p.roas !== null ? spaced(delta(c.roas,p.roas)) : "—"],
     ];
   }
-  const c = derived(b.cur);
-  const p = derived(b.prev);
+  const c = leadStats(b.cur);
+  const p = leadStats(b.prev);
   const m = (v: number) => money(v, cur);
+  // An unknown rate shows a dash and is compared with nothing: as a 0 it would read as a cost that fell 100%.
+  const rate = (label: string, now: number | null, before: number | null, show: (v: number) => string, invert = false): Row =>
+    [label, now === null ? "—" : show(now), before === null ? "—" : show(before), now === null || before === null ? "—" : delta(now, before, invert)];
   const rows: Row[] = [
     ["Spend", m(b.cur.spend), m(b.prev.spend), delta(b.cur.spend, b.prev.spend)],
     ["Enquiries / conversions|people who contacted or signed up", num(b.cur.leads, 1), num(b.prev.leads, 1), delta(b.cur.leads, b.prev.leads)],
-    ["Cost per lead|what each enquiry costs us", m(c.cpl), m(p.cpl), delta(c.cpl, p.cpl, true)],
+    rate("Cost per lead|what each enquiry costs us", c.cpl, p.cpl, m, true),
     ["Clicks", num(b.cur.clicks), num(b.prev.clicks), delta(b.cur.clicks, b.prev.clicks)],
-    ["Click-through rate|share of people who saw the ad and clicked", pct(c.ctr), pct(p.ctr), delta(c.ctr, p.ctr)],
-    ["Cost per click|what each visit to your site costs", m(c.cpc), m(p.cpc), delta(c.cpc, p.cpc, true)],
+    rate("Click-through rate|share of people who saw the ad and clicked", c.ctr, p.ctr, pct),
+    rate("Cost per click|what each visit to your site costs", c.cpc, p.cpc, m, true),
   ];
   if (b.cur.revenue || b.prev.revenue) {
     rows.push(["Revenue", m(b.cur.revenue), m(b.prev.revenue), delta(b.cur.revenue, b.prev.revenue)]);
-    rows.push(["Return on ad spend|revenue earned for every 1 spent", `${c.roas.toFixed(2)}x`, `${p.roas.toFixed(2)}x`, delta(c.roas, p.roas)]);
+    rows.push(rate("Return on ad spend|revenue earned for every 1 spent", c.roas, p.roas, (v) => `${v.toFixed(2)}x`));
   }
   return rows;
 }

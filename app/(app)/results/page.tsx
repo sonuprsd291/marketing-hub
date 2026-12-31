@@ -5,9 +5,10 @@ import { LeadResults } from "@/components/lead-results";
 import { PageHeader, Card, Stat, Empty, Flash } from "@/components/ui";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { selectedRange } from "@/lib/date-range";
-import { totalsFor, derived } from "@/lib/metrics";
+import { totalsFor } from "@/lib/metrics";
+import { leadStats } from "@/lib/client-reporting";
 import { servicesOf } from "@/lib/client-services";
-import { money, num } from "@/lib/format";
+import { money, num, rateCell } from "@/lib/format";
 import { prettyRange } from "@/lib/dates";
 
 /** What the client pays for: leads and sales (Business Suite, IndiaMART), Google Business Profile calls, ad conversions and Merchant Center. */
@@ -29,7 +30,7 @@ export default async function ResultsPage({ searchParams }: { searchParams: SP }
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
         <Stat label="Ad spend" value={m(ads.spend)} cur={ads.spend} prev={adsPrev.spend} />
         <Stat label="Leads / conversions" value={num(ads.leads, 1)} cur={ads.leads} prev={adsPrev.leads} />
-        <Stat label="Cost per lead" value={ads.leads ? m(derived(ads).cpl) : "—"} cur={derived(ads).cpl} prev={derived(adsPrev).cpl} invert />
+        <Stat label="Cost per lead" {...rateCell(leadStats(ads).cpl, leadStats(adsPrev).cpl, m)} invert />
         <Stat label="Purchases" value={num(ads.purchases, 1)} cur={ads.purchases} prev={adsPrev.purchases} />
         <Stat label="Purchase value" value={m(ads.purchaseRevenue)} cur={ads.purchaseRevenue} prev={adsPrev.purchaseRevenue} hint={ads.spend && ads.purchaseRevenue ? `Return ${(ads.purchaseRevenue / ads.spend).toFixed(1)}×` : undefined} />
       </div>

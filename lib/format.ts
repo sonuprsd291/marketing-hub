@@ -27,6 +27,9 @@ export function changeLabel(a: number, b: number) {
   return `${c >= 0 ? "+" : ""}${c.toFixed(1)}%`;
 }
 
+/** A tile for a rate that can be unknown (null): a dash, and a change only when both periods have a figure. */
+export const rateCell = (now: number | null, before: number | null, show: (v: number) => string) => ({ value: now === null ? "—" : show(now), cur: now ?? undefined, prev: before ?? undefined });
+
 export function cn(...classes: (string | false | null | undefined)[]) {
   return classes.filter(Boolean).join(" ");
 }
