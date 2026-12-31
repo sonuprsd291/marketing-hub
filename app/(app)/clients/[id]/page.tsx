@@ -25,6 +25,7 @@ import { SetupNotice } from "@/components/setup-notice";
 import { LeadResults } from "@/components/lead-results";
 import { AiLessonsCard } from "@/components/ai-lessons-card";
 import { missingProfile, profileProgress } from "@/lib/business-profile";
+import { searchCells } from "@/lib/seo-number-rules";
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000);
 
@@ -96,15 +97,16 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
       )}
 
       {(() => {
+        const { ctr, position } = searchCells(seo, seoPrev);
         // With no paid media, the SEO and website numbers get the room instead of leaving gaps.
         const tiles = [
           offerAds && { label: "Ad spend", value: m(ads.spend), cur: ads.spend, prev: adsPrev.spend },
           offerAds && { label: "Leads / conv.", value: num(ads.leads, 1), cur: ads.leads, prev: adsPrev.leads },
           offerAds && { label: "Cost per lead", ...rateCell(leadStats(ads).cpl, leadStats(adsPrev).cpl, m), invert: true },
-          offerSeo && { label: "Organic clicks", value: num(seo.clicks), cur: seo.clicks, prev: seoPrev.clicks, hint: offerAds ? `pos ${derived(seo).position.toFixed(1)} · ~3 days behind` : "Final data, ~3 days behind" },
+          offerSeo && { label: "Organic clicks", value: num(seo.clicks), cur: seo.clicks, prev: seoPrev.clicks, hint: offerAds ? `pos ${position.value.toLowerCase()} · ~3 days behind` : "Final data, ~3 days behind" },
           offerSeo && !offerAds && { label: "Impressions", value: num(seo.impressions), cur: seo.impressions, prev: seoPrev.impressions, hint: "Times you appeared in Google" },
-          offerSeo && !offerAds && { label: "Average position", value: seo.impressions ? derived(seo).position.toFixed(1) : "—", cur: derived(seo).position, prev: derived(seoPrev).position, invert: true, places: true, hint: "Lower is better" },
-          offerSeo && !offerAds && { label: "Search CTR", value: seo.impressions ? pct(derived(seo).ctr) : "—", cur: derived(seo).ctr, prev: derived(seoPrev).ctr, hint: "Clicks ÷ impressions" },
+          offerSeo && !offerAds && { label: "Average position", ...position, invert: true, places: true, hint: "Lower is better" },
+          offerSeo && !offerAds && { label: "Search CTR", ...ctr, hint: "Clicks ÷ impressions" },
           { label: "Sessions", value: num(ga.sessions), cur: ga.sessions, prev: gaPrev.sessions, hint: offerAds ? `${num(ga.conversions, 1)} key events` : `${num(ga.users)} users` },
           !offerAds && { label: "Key events", value: num(ga.conversions, 1), cur: ga.conversions, prev: gaPrev.conversions, hint: ga.sessions ? `${pct(derived(ga).convRate)} of sessions` : "Set up key events in GA4" },
         ];

@@ -66,12 +66,14 @@ export type NumberCell = { label: string; value: React.ReactNode; cur?: number; 
 export function Numbers({ cells, className }: { cells: (NumberCell | false | null | undefined)[]; className?: string }) {
   return <dl className={cn("home-numbers", className)}>{cells.filter((c): c is NumberCell => !!c).map((c) => <div key={c.label}>
     <dt>{c.href ? <Link href={c.href} className="hover:underline">{c.label}</Link> : c.label}</dt>
-    <dd>{c.value} {c.cur !== undefined && c.prev !== undefined && <Delta cur={c.cur} prev={c.prev} invert={c.invert} places={c.places} />}</dd>
+    <dd>{c.value} <Delta cur={c.cur} prev={c.prev} invert={c.invert} places={c.places} /></dd>
     {c.hint && <dd className="number-hint">{c.hint}</dd>}
   </div>)}</dl>;
 }
 
-export function Delta({ cur, prev, invert = false, places = false }: { cur: number; prev: number; invert?: boolean; places?: boolean }) {
+/** The change since the period before. A period without a figure is left out (undefined), and then there is no change to show. */
+export function Delta({ cur, prev, invert = false, places = false }: { cur?: number; prev?: number; invert?: boolean; places?: boolean }) {
+  if (cur === undefined || prev === undefined) return null;
   if (places) {
     // Google position: show places moved, not a percentage. Lower is better, so a smaller number is "up".
     const d = Math.round((prev - cur) * 10) / 10;
@@ -95,6 +97,7 @@ export function Stat({
   hint,
   href,
   active,
+  noData = cur === 0 && prev === 0,
 }: {
   label: string;
   value: React.ReactNode;
@@ -107,14 +110,15 @@ export function Stat({
   /** Makes the whole card a link (e.g. a filter). */
   href?: string;
   active?: boolean;
+  /** Nothing was recorded. 0 in both periods is taken as that, unless the page knows it is a real 0. */
+  noData?: boolean;
 }) {
-  const noData = cur === 0 && prev === 0;
   const body = <>
     <div className="stat-label">{label}<ArrowUpRight size={14} aria-hidden="true" /></div>
     <div className="stat-value">{noData ? "—" : value}</div>
     <div className="mt-1 flex flex-wrap items-center gap-2">
       {noData && <span className="text-xs text-gray-400">No data in this period</span>}
-      {!noData && cur !== undefined && prev !== undefined && <Delta cur={cur} prev={prev} invert={invert} places={places} />}
+      {!noData && <Delta cur={cur} prev={prev} invert={invert} places={places} />}
       {hint && !noData && <span className="text-xs text-gray-400">{hint}</span>}
     </div>
   </>;

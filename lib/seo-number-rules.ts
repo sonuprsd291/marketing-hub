@@ -10,6 +10,19 @@ export const enoughData = (impressions: number | null | undefined) => (impressio
 export const positionText = (position: number | null | undefined, impressions: number | null | undefined) =>
   !impressions || position === null || position === undefined || !(position > 0) ? "—" : enoughData(impressions) ? position.toFixed(1) : TOO_LITTLE;
 export const ctrText = (ctr: number, impressions: number, digits = 1) => (!impressions ? "—" : enoughData(impressions) ? `${ctr.toFixed(digits)}%` : TOO_LITTLE);
+type SiteTotals = Omit<DayTotals, "date">;
+/**
+ * A site's click rate and average position for a tile: the texts above, and a change only when both periods have enough data. A site
+ * that wasn't shown has no position: as a 0 it would read as a move to the very top. Shown but never clicked is a real 0%.
+ */
+export function searchCells(now: SiteTotals, before: SiteTotals) {
+  const ctr = (t: SiteTotals) => (t.clicks / t.impressions) * 100, position = (t: SiteTotals) => t.positionSum / t.impressions || undefined;
+  const compared = (rate: typeof position, t: SiteTotals) => (enoughData(t.impressions) ? rate(t) : undefined);
+  return {
+    ctr: { value: ctrText(ctr(now), now.impressions, 2), cur: compared(ctr, now), prev: compared(ctr, before) },
+    position: { value: positionText(position(now), now.impressions), cur: compared(position, now), prev: compared(position, before) },
+  };
+}
 const RATES = ["position", "ctr", "ctrPct"] as const;
 /**
  * For the connector: in every row with its own impressions, a position or rate from under 10 of them is taken out and

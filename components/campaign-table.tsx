@@ -1,5 +1,6 @@
 import type { campaignStats } from "@/lib/db";
-import { money, num, pct, safeDiv } from "@/lib/format";
+import { leadStats } from "@/lib/client-reporting";
+import { money, num, pct, rateText, safeDiv } from "@/lib/format";
 import { Table, Badge } from "./ui";
 
 type Row = Omit<typeof campaignStats.$inferSelect,"id"|"clientId"|"syncedAt"> & {id:string|number};
@@ -20,7 +21,7 @@ export function CampaignTable({ rows, currency, ecommerce = false }: { rows: Row
             <td><Badge tone={r.platform === "meta" ? "indigo" : "blue"}>{r.platform === "meta" ? "Meta" : "Google"}</Badge></td>
             <td className="text-right tabular-nums">{money(r.spend, currency)}</td>
             <td className="text-right tabular-nums">{num(r.clicks)}</td>
-            <td className="text-right tabular-nums">{pct(safeDiv(r.clicks, r.impressions) * 100)}</td>
+            <td className="text-right tabular-nums">{rateText(leadStats(r).ctr, pct)}</td>
             <td className="text-right tabular-nums">{num(results, 1)}</td>
             <td className="text-right tabular-nums">{results ? money(cpl, currency) : "—"}</td>
             <td>

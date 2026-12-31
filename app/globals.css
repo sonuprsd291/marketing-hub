@@ -1744,7 +1744,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   .stat-card:before{left:14px;width:36px}
   .stat-label{font-size:12px!important;line-height:1.3;align-items:flex-start}
   .stat-label svg{width:13px;height:13px}
-  .stat-value{font-size:22px!important;margin:8px 0 2px!important;letter-spacing:-.6px!important}
+  .stat-value{white-space:normal;font-size:22px!important;margin:8px 0 2px!important;letter-spacing:-.6px!important}
   .stat-card>div:last-child:empty{display:none}
   .grid>.stat-card:last-child:nth-child(odd){grid-column:1/-1}
   .grid:has(>.stat-card){gap:10px!important;margin-bottom:16px}

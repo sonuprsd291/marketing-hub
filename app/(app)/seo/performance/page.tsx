@@ -8,11 +8,12 @@ import { isNotNull } from "drizzle-orm";
 import { db, clients } from "@/lib/db";
 import { activeClients, findClient, selectedClientId, type SP } from "@/lib/queries";
 import { prettyRange } from "@/lib/dates";
-import { totalsFor, totalsByClient, derived, dailySeries, toChart, emptyTotals } from "@/lib/metrics";
+import { totalsFor, totalsByClient, dailySeries, toChart, emptyTotals } from "@/lib/metrics";
 import { seoForRange } from "@/lib/range-details";
 import { benchmarkCtr } from "@/lib/ctr-benchmark";
 import { targetTag, pageLevel, type TargetKeyword, type TargetLevel } from "@/lib/target-keywords-math";
 import { hiddenShare } from "@/lib/gsc-sync-math";
+import { searchCells } from "@/lib/seo-number-rules";
 import { num, pct } from "@/lib/format";
 import { PageHeader, Card, Stat, Table, Empty, Flash, Delta } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
@@ -54,13 +55,14 @@ export default async function SeoPerformancePage({ searchParams }: { searchParam
               {list.map((c) => {
                 const t = c7.get(c.id) ?? emptyTotals();
                 const p = p7.get(c.id) ?? emptyTotals();
+                const { ctr, position } = searchCells(t, p);
                 return (
                   <tr key={c.id} className="hover:bg-gray-50">
                     <td><Link href={`/seo/performance?client=${c.id}`} className="font-medium hover:text-indigo-600">{c.name}</Link></td>
                     <td className="text-right tabular-nums">{num(t.clicks)} <Delta cur={t.clicks} prev={p.clicks} /></td>
                     <td className="text-right tabular-nums">{num(t.impressions)} <Delta cur={t.impressions} prev={p.impressions} /></td>
-                    <td className="text-right tabular-nums">{pct(derived(t).ctr)}</td>
-                    <td className="text-right tabular-nums">{derived(t).position.toFixed(1)} <Delta cur={derived(t).position} prev={derived(p).position} invert places /></td>
+                    <td className="text-right tabular-nums">{ctr.value}</td>
+                    <td className="text-right tabular-nums">{position.value} <Delta cur={position.cur} prev={position.prev} invert places /></td>
                   </tr>
                 );
               })}
@@ -85,6 +87,7 @@ export default async function SeoPerformancePage({ searchParams }: { searchParam
   const fields = { clicks: (x: Totals) => x.clicks, impressions: (x: Totals) => x.impressions };
   const chartData = alignComparison(toChart(series, chart, fields), toChart(prevSeries, prev, fields), ["clicks", "impressions"]);
   const compareName = compareKey === "year" ? "last year" : prettyRange(prev);
+  const { ctr, position } = searchCells(t, p), noData = !t.impressions && !p.impressions;
 
   return (
     <>
@@ -95,10 +98,10 @@ export default async function SeoPerformancePage({ searchParams }: { searchParam
       ) : (
         <>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <Stat label="Clicks" value={num(t.clicks)} cur={t.clicks} prev={p.clicks} />
+            <Stat label="Clicks" value={num(t.clicks)} cur={t.clicks} prev={p.clicks} noData={noData} />
             <Stat label="Impressions" value={num(t.impressions)} cur={t.impressions} prev={p.impressions} />
-            <Stat label="CTR" value={pct(derived(t).ctr)} cur={derived(t).ctr} prev={derived(p).ctr} />
-            <Stat label="Avg position" value={derived(t).position.toFixed(1)} cur={derived(t).position} prev={derived(p).position} invert places />
+            <Stat label="CTR" {...ctr} noData={noData} />
+            <Stat label="Avg position" {...position} invert places noData={noData} />
           </div>
 
           <Card
