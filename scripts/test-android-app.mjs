@@ -37,6 +37,10 @@ test('the app can ask for and show notifications', () => {
   const xml = read('android/app/src/main/AndroidManifest.xml');
   for (const part of ['android.permission.POST_NOTIFICATIONS', 'trusted.NotificationPermissionRequestActivity', 'trusted.DelegationService', 'trusted.SMALL_ICON']) assert.ok(xml.includes(part), part);
 });
+test('every activity the browser helper starts by itself is declared, or the app crashes on launch', () => {
+  const xml = read('android/app/src/main/AndroidManifest.xml');
+  for (const name of ['LauncherActivity', 'ManageDataLauncherActivity', 'FocusActivity', 'NotificationPermissionRequestActivity']) assert.match(xml, new RegExp(`<activity\\s+android:name="com\\.google\\.androidbrowserhelper\\.trusted\\.${name}"`), name);
+});
 test('the signing key can not be committed by accident', () => {
   const ignored = read('.gitignore');
   for (const line of ['/android/keystore.properties', '*.jks', '*.keystore']) assert.ok(ignored.includes(line), line);
