@@ -37,7 +37,7 @@ test("a town counts wherever it stands, unless its name means something else too
   each(f, ["patiala suit", "panipat blankets", "davangere benne dosa near me", "tirunelveli halwa", "shimla mirch price", "manali trip cost"], null);
   // Everyday words and names: only after “in”.
   each(f, ["clay cups in gaya", "cafe near anand", "shops at pali"], true);
-  each(f, ["laptop kharab ho gaya", "pani puri near me", "anand sweets", "easy mandla art", "12th ke baad clay course", "clay cups gaya"], null);
+  each(f, ["laptop kharab ho gaya", "pani puri near me", "anand sweets", "easy mandla art", "charlie munger books", "12th ke baad clay course", "clay cups gaya"], null);
 });
 
 test("an address named after a town isn't that town", () => {
