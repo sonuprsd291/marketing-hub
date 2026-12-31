@@ -49,8 +49,8 @@ export async function SocialIdeas({ searchParams }: { searchParams: SP }) {
     <Card id="social-ideas" title="Find ideas" className="mb-6">
       <ul className="mb-4 flex flex-wrap gap-2">{sources.map(([l, on, hint]) => <li key={l} title={hint} className={`rounded-full border px-3 py-1 text-xs ${on ? "border-green-200 bg-green-50 text-green-800" : "border-slate-200 bg-slate-50 text-slate-500"}`}>{on ? "✓" : "○"} {l}<span className="ml-1 text-[11px] opacity-75">· {hint}</span></li>)}</ul>
       <form action={findSocialIdeas} className="flex flex-wrap items-end gap-3"><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="back" value={back} />
-        <div className="min-w-64 flex-1"><Field label="Focus (optional)"><input name="focus" className="input" placeholder="e.g. summer hydration, new 1 L bottle, Diwali gifting" /></Field></div>
-        <SubmitButton className="btn-primary" pendingText="Reading trends and writing ideas… (about a minute)">Find ideas now</SubmitButton></form>
+        <div className="min-w-64 flex-1"><Field label="Focus (optional)" hint="What the ideas should be about, in a few words. Empty: the whole client profile."><input name="focus" className="input" placeholder="e.g. a new course, a Diwali offer" /></Field></div>
+        <SubmitButton className="btn-primary self-start mt-[26px] max-sm:mt-0" pendingText="Reading trends and writing ideas… (about a minute)">Find ideas now</SubmitButton></form>
       <p className="mt-2 text-xs text-slate-500">{settings.weekly ? when === "Off" ? "Social ideas are off for all clients in Settings → Tools & schedules." : `Runs by itself ${when.charAt(0).toLowerCase()}${when.slice(1)} IST (${settings.perWeek} ideas).` : "Weekly ideas are off: switch them on below."} Ideas never post by themselves: “Add to calendar” makes a draft you approve.</p>
     </Card>
 
@@ -84,10 +84,10 @@ export async function SocialIdeas({ searchParams }: { searchParams: SP }) {
 
     <Card id="idea-settings" title="Idea settings" className="mb-6">
       <form action={saveSocialTrendSettings} className="grid gap-4 sm:grid-cols-2"><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="back" value={back} />
-        <Field label="Competitor Instagram accounts"><textarea name="competitors" rows={4} className="input" defaultValue={settings.competitors.map((h) => `@${h}`).join("\n")} placeholder={"@brandone\n@brandtwo"} /><span className="mt-1 block text-xs text-slate-500">Up to 10 public Business or Creator accounts. Their posts that did 2× their usual are used as patterns.</span></Field>
-        <Field label="Topics and keywords to watch"><textarea name="keywords" rows={4} className="input" defaultValue={settings.keywords.join("\n")} placeholder={"packaged drinking water\nalkaline water\nhydration"} /><span className="mt-1 block text-xs text-slate-500">Up to 5. Used for YouTube and news. Blank uses the client’s industry and first product.</span></Field>
+        <Field label="Competitor Instagram accounts" hint="One @username per line, up to 10. Only public Business or Creator accounts work. Their posts that did 2× their usual are used as patterns."><textarea name="competitors" rows={4} className="input" defaultValue={settings.competitors.map((h) => `@${h}`).join("\n")} placeholder={"@brandone\n@brandtwo"} /></Field>
+        <Field label="Topics and keywords to watch" hint="One per line, up to 5. Used for YouTube and news. Empty: the client’s industry and first product."><textarea name="keywords" rows={4} className="input" defaultValue={settings.keywords.join("\n")} placeholder={"learning the piano\nmusic practice tips"} /></Field>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="weekly" defaultChecked={settings.weekly} /> Find new ideas automatically</label>
-        <Field label="Ideas per week"><input type="number" name="perWeek" min={3} max={10} defaultValue={settings.perWeek} className="input w-24" /></Field>
+        <Field label="Ideas per week" hint="A number from 3 to 10."><input type="number" name="perWeek" min={3} max={10} defaultValue={settings.perWeek} className="input w-24" /></Field>
         <div className="sm:col-span-2"><SubmitButton className="btn btn-sm btn-primary" pendingText="Saving…">Save idea settings</SubmitButton></div>
       </form>
     </Card>

@@ -29,6 +29,7 @@ export function ReviewAsk({ link, business, qrSvg, posterHref }: { link: string;
             </div>
           </div>
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} maxLength={1000} className="input" aria-label="Review request message" />
+          <small className="field-note">Replace {"{name}"} with the customer&apos;s name.</small>
           {problems.length > 0 && <ul className="mt-2 space-y-1 rounded-lg bg-red-50 p-2 text-xs text-red-800" role="alert">{problems.map((p) => <li key={p}>⚠ {p}</li>)}</ul>}
           {missingLink && <p className="mt-2 text-xs text-amber-700">The message no longer contains the review link.</p>}
           <div className="mt-2 flex flex-wrap gap-2">
@@ -37,7 +38,7 @@ export function ReviewAsk({ link, business, qrSvg, posterHref }: { link: string;
               : <span className="btn btn-sm cursor-not-allowed opacity-50" aria-disabled="true"><MessageCircle size={12} /> Send on WhatsApp</span>}
             <CopyText text={text} label="Copy message" />
           </div>
-          <p className="mt-2 text-xs text-slate-500">Replace {"{name}"} with the customer&apos;s name. Ask everyone, not only happy customers, and never offer anything in return: Google can suspend the profile.</p>
+          <p className="mt-2 text-xs text-slate-500">Ask everyone, not only happy customers, and never offer anything in return: Google can suspend the profile.</p>
         </div>
       </div>
       {qrSvg && <div className="flex flex-col items-center gap-2">

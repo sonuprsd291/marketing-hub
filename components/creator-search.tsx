@@ -31,11 +31,11 @@ export async function CreatorSearch({ c, month, back, q, base = "/social/creator
   return <>
     <Card title="Find creators" className="mb-6">
       <form action={base} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><input type="hidden" name="client" value={c.id} /><input type="hidden" name="month" value={month} /><input type="hidden" name="find" value="1" />
-        <Field label="Topic or keyword"><input name="q" defaultValue={q.q ?? ""} maxLength={100} placeholder="natural skincare" className="input" /></Field>
+        <Field label="Topic or keyword" hint="A few words about what they post."><input name="q" defaultValue={q.q ?? ""} maxLength={100} placeholder="learning music" className="input" /></Field>
         <Field label="Interest"><Select name="interest" defaultValue={q.interest ?? ""} className="input"><option value="">Any</option>{CREATOR_INTERESTS.map((i) => <option key={i} value={i}>{words(i)}</option>)}</Select></Field>
-        <Field label="Country code"><input name="country" defaultValue={country ?? ""} maxLength={2} className="input" /></Field>
-        <Field label="Followers from"><input name="min" type="number" min="0" defaultValue={q.min ?? ""} className="input" /></Field>
-        <Field label="Followers to"><input name="max" type="number" min="1" defaultValue={q.max ?? ""} className="input" /></Field>
+        <Field label="Country code" hint="Two letters, such as IN."><input name="country" defaultValue={country ?? ""} maxLength={2} className="input" /></Field>
+        <Field label="Followers from" hint="The fewest. A number, such as 10000."><input name="min" type="number" min="0" defaultValue={q.min ?? ""} className="input" /></Field>
+        <Field label="Followers to" hint="The most. A number, such as 100000."><input name="max" type="number" min="1" defaultValue={q.max ?? ""} className="input" /></Field>
         <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-5"><button className="btn-primary btn-sm">Search</button><Link href={link({ find: undefined, replies: "1" })} className="btn btn-sm">Check replies</Link></div>
       </form>
       {found?.error && <div className="mt-4"><Problem text={found.error} /></div>}

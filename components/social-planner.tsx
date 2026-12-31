@@ -110,20 +110,20 @@ export async function SocialPlanner({ searchParams, mode }: { searchParams: SP; 
             {editing && <PostMedia post={editing} files={(await shownFiles([editing])).get(editing.id)} />}
             <input type="hidden" name="returnTo" value={here} />
             <ClientField options={options} clientId={client?.id} value={defaultClient} />
-            <Field label="Post text">
+            <Field label="Post text" hint="What people will read, hashtags included. Instagram allows 2,200 characters.">
               <textarea name="content" rows={6} required defaultValue={editing?.content} className="input" placeholder="Hook line…" />
             </Field>
             <div className="grid gap-3 md:grid-cols-2">
-              {!editing?.media.length && <Field label="Image URL" hint="Public https URL. Required for Instagram.">
+              {!editing?.media.length && <Field label="Image URL" hint="The full address of a picture anyone can open, starting with https://. Instagram needs one.">
                 <input name="imageUrl" type="url" defaultValue={editing?.imageUrl ?? ""} className="input" />
               </Field>}
-              <Field label="Link (optional)">
+              <Field label="Link (optional)" hint="One page to send people to, starting with https://. Instagram leaves it out.">
                 <input name="link" type="url" defaultValue={editing?.link ?? ""} className="input" />
               </Field>
             </div>
             <div className="grid gap-3 md:grid-cols-2">
               <PlatformChecks selected={editing?.platforms ?? ["facebook"]} />
-              <Field label="Publish at (India time)">
+              <Field label="Publish at (India time)" hint="Needed to schedule. Leave it empty for a draft or to publish now.">
                 <input name="scheduledAt" type="datetime-local" defaultValue={planned(editing?.scheduledAt ?? null)} className="input" />
               </Field>
             </div>
@@ -145,12 +145,12 @@ export async function SocialPlanner({ searchParams, mode }: { searchParams: SP; 
               <Field label="Repurpose a URL" hint="Blog post, product page, case study — AI reads it and writes posts.">
                 <input name="url" type="url" className="input" placeholder="https://client.com/blog/new-article" />
               </Field>
-              <Field label="…or describe a topic / campaign">
-                <textarea name="topic" rows={3} className="input" placeholder="Diwali offer: 20% off all moisturisers until 5 Nov" />
+              <Field label="…or describe a topic / campaign" hint="A sentence or two: the offer, event or message, with dates.">
+                <textarea name="topic" rows={3} className="input" placeholder="Diwali offer: 20% off every course until 5 Nov" />
               </Field>
               <div className="grid gap-3 md:grid-cols-2">
                 <PlatformChecks selected={["facebook", "instagram"]} />
-                <Field label="How many posts">
+                <Field label="How many posts" hint="A number from 1 to 10.">
                   <input name="count" type="number" min={1} max={10} defaultValue={5} className="input" />
                 </Field>
               </div>
@@ -235,7 +235,7 @@ function PostSection({ title, posts, here, empty, issues, slot, files }: { title
                     <SubmitButton className="btn btn-sm" pendingText="Uploading…">Upload</SubmitButton>
                   </form>
                   <p className="mt-1 text-slate-500">JPEG or PNG, up to 8 MB. The file is deleted automatically after the post is published.</p>
-                  <form action={setPostImage} className="mt-2 flex gap-1.5"><input type="hidden" name="channel" value="social"/><input type="hidden" name="clientId" value={post.clientId}/><input type="hidden" name="id" value={post.id}/><input type="hidden" name="returnTo" value={here}/><input name="imageUrl" type="url" required placeholder="…or paste an https:// image link" className="input py-1 text-xs"/><SubmitButton className="btn btn-sm whitespace-nowrap">Use link</SubmitButton></form>
+                  <form action={setPostImage} className="mt-2 flex gap-1.5"><input type="hidden" name="channel" value="social"/><input type="hidden" name="clientId" value={post.clientId}/><input type="hidden" name="id" value={post.id}/><input type="hidden" name="returnTo" value={here}/><input name="imageUrl" type="url" required placeholder="https:// image link" aria-label="Image link" className="input py-1 text-xs"/><SubmitButton className="btn btn-sm whitespace-nowrap">Use link</SubmitButton></form>
                 </details>
               )}
               {post.status === "published" && <OutcomeLine results={post.results} />}

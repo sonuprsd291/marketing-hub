@@ -1,5 +1,5 @@
 /** What a refused form or edit got wrong, in plain words: which box, and what fits in it. Pure, so the tests can load it. */
-type Issue = { code?: string; path: PropertyKey[]; origin?: string; maximum?: number | bigint; minimum?: number | bigint; format?: string; errors?: Issue[][] };
+type Issue = { code?: string; message?: string; path: PropertyKey[]; origin?: string; maximum?: number | bigint; minimum?: number | bigint; format?: string; errors?: Issue[][] };
 
 /** A choice between shapes lists what each one missed. The shape that was meant is the one read furthest. */
 const read = (issues: Issue[]): Issue[] => issues.flatMap((i) => (i.errors?.length ? read(i.errors.flat()).map((x) => ({ ...x, path: [...i.path, ...x.path] })) : [i]));
@@ -18,7 +18,23 @@ export function whatIsWrong(error: { issues: unknown[] }, input: unknown, boxes:
     if (i.code === "too_small" && i.origin === "array") return `Add at least ${min === 1 ? "one entry" : `${min} entries`} to “${box}”.`;
     if (i.code === "too_small") return `“${box}” has to be ${min.toLocaleString("en-IN")} or more.`;
     if (i.code === "invalid_format") return i.format === "email" ? `“${box}” needs an email address, such as name@example.com.` : i.format === "url" ? `“${box}” needs a full web address, starting with https://.` : `“${box}” isn't written the way the Hub needs it.`;
+    if (i.code === "custom" && i.message && i.message !== "Invalid input") return i.message;
     if (i.code === "invalid_type") return v === undefined || v === null || v === "" ? `Fill in “${box}”.` : `“${box}” isn't written the way the Hub needs it.`;
   }
   return null;
+}
+
+/** Something the person typed doesn't fit. The message is written for them, so it can be shown as it is. */
+export class BoxProblem extends Error {}
+type Reads<T> = { safeParse: (v: unknown) => { success: true; data: T } | { success: false; error: { issues: unknown[] } } };
+/** Reads a form, or says which box is wrong. `boxes` names each typed box as the person sees it. */
+export function readForm<T>(boxes: Record<string, string>, schema: Reads<T>, input: unknown): T {
+  const r = schema.safeParse(input); if (r.success) return r.data;
+  throw new BoxProblem(whatIsWrong(r.error, input, boxes) ?? "Something in the form was not understood. Reload the page and try again.");
+}
+/** The same for one box. */
+export function readBox<T>(box: string, schema: Reads<T>, value: unknown): T {
+  const r = schema.safeParse(value); if (r.success) return r.data;
+  const issues = (r.error.issues as Issue[]).map((i) => ({ ...i, path: ["box", ...i.path] }));
+  throw new BoxProblem(whatIsWrong({ issues }, { box: value }, { box }) ?? `“${box}” isn't written the way the Hub needs it.`);
 }

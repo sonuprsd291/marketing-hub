@@ -10,7 +10,7 @@ import * as R from "@/lib/seo-research";
 import * as AI from "@/lib/seo-research-ai";
 import * as sop from "@/lib/seo-sop";
 import { suggestSeeds } from "@/lib/seo-keyword-ai";
-import { whatIsWrong } from "@/lib/form-text";
+import { readBox, whatIsWrong } from "@/lib/form-text";
 import { EDIT_BOXES, editSchema } from "@/lib/seo-research-schema";
 import type { Edit } from "@/lib/seo-research-edit";
 import { PagesError, type Patch } from "@/lib/seo-research-edit";
@@ -52,7 +52,7 @@ export async function pull(clientId: string, source: PullSource): Promise<PullRe
 }
 export async function confirmSetup(clientId: string, seeds: { own: string; off: string[] }): Promise<{ ok: true } | Bad> {
   const { c, by } = await start(clientId);
-  try { await sop.saveOwnSeeds(c.id, z.string().max(8000).parse(seeds.own)); await R.saveResearch(c.id, { seedsOff: z.array(z.string().max(120)).max(2000).parse(seeds.off), confirmed: { by, at: new Date().toISOString() } }); return { ok: true }; } catch (e) { return { error: text(e) }; }
+  try { await sop.saveOwnSeeds(c.id, readBox("Your own searches", z.string().max(8000), seeds.own)); await R.saveResearch(c.id, { seedsOff: z.array(z.string().max(120)).max(2000).parse(seeds.off), confirmed: { by, at: new Date().toISOString() } }); return { ok: true }; } catch (e) { return { error: text(e) }; }
 }
 export async function aiSeeds(clientId: string): Promise<{ own: string[] } | Bad> { const { c } = await start(clientId); try { await suggestSeeds(c); return { own: sop.ownSeedsOf(await sop.workflowRow(c.id)) }; } catch (e) { return { error: text(e) }; } }
 export type SkippedRow = { keyword: string; searches: number | null; impressions: number | null; reason: string; why: string | null; source: string };

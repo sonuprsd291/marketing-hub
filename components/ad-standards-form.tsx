@@ -19,6 +19,7 @@ export function AdStandardsForm({ clientId, scope, who, currency, agency, saved 
       setProblem(p); if (p) e.preventDefault();
     }}>
       {hidden}
+      <small className="field-note mb-4">Numbers only, in the unit shown beside each name.</small>
       <div className="grid items-start gap-5 xl:grid-cols-2">
         {groups.map((g) => <Card key={g} title={GROUP_LABEL[g]}>
           <div className="divide-y divide-gray-100">

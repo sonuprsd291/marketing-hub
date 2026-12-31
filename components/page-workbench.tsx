@@ -32,6 +32,7 @@ export async function PageWorkbench({ c, page, here, evidence, pages, link }: { 
     <form action={proposeManualChange} className="mt-2 space-y-2">
       {hidden}<input type="hidden" name="field" value={field} /><input type="hidden" name="reason" value="Page workbench" />{known[field] ? <input type="hidden" name="current" value={known[field]} /> : null}
       {field === "meta" ? <textarea name="after" defaultValue={current[field]} maxLength={FIELDS[field].max} rows={3} className="input w-full text-sm" required /> : <input name="after" defaultValue={current[field]} maxLength={FIELDS[field].max} className="input w-full text-sm" required />}
+      <small className="field-note is-row">{field === "canonical" ? "One full page address." : `The full new text, up to ${FIELDS[field].max} characters.`}</small>
       <div className="flex flex-wrap items-center gap-2"><SubmitButton className="btn btn-sm">Save as draft</SubmitButton>
         {(field === "title" || field === "meta") && <Link href={`/seo/ctr-rewriter?${new URLSearchParams({ client: c.id, page })}`} className="text-xs text-blue-700">Or get 3 AI options from your searches <OutArrow /></Link>}
         <span className="text-xs text-slate-500">Goes to Approvals. Nothing changes on the site until someone approves it.</span></div>

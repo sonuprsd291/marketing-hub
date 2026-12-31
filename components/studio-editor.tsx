@@ -177,7 +177,7 @@ export function StudioEditor({ id, clientId, kind, aiReady, social, initial }: {
               <textarea rows={3} maxLength={STUDIO_LIMITS.brief} value={draft.brief} onChange={(e) => patch({ brief: e.target.value })} className="input" placeholder="e.g. Free samples for new bakery customers this month" />
             </Field>
             <div className="flex flex-wrap items-center gap-3">
-              {video && <label className="flex items-center gap-2 text-sm text-slate-600">Scenes <input type="number" min={2} max={MAX_SCENES} value={count} onChange={(e) => setCount(Number(e.target.value))} className="input w-20 py-1.5" /></label>}
+              {video && <label className="flex items-center gap-2 text-sm text-slate-600">Scenes <input type="number" min={2} max={MAX_SCENES} value={count} onChange={(e) => setCount(Number(e.target.value))} className="input w-20 py-1.5" /><small className="field-note mt-0!">2 to {MAX_SCENES}</small></label>}
               <button type="button" onClick={write} disabled={!aiReady || draft.brief.trim().length < 5} className="btn-primary">{busy === "write" ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}{busy === "write" ? "Writing…" : "Write with AI"}</button>
               <span className="text-xs text-slate-500">{aiReady ? "Or type the words yourself below." : "Connect AI in Settings to use this. You can still type the words yourself below."}</span>
             </div>
@@ -193,15 +193,15 @@ export function StudioEditor({ id, clientId, kind, aiReady, social, initial }: {
                 <button type="button" className="icon-button" aria-label={`Move scene ${i + 1} down`} disabled={i === design.scenes.length - 1} onClick={() => move(i, 1)}><ChevronDown size={16} /></button>
                 <button type="button" className="icon-button" aria-label={`Remove scene ${i + 1}`} disabled={design.scenes.length === 1} onClick={() => { patchDesign({ scenes: design.scenes.filter((_, n) => n !== i) }); setActive(Math.max(0, i - 1)); }}><Trash2 size={15} /></button>
               </div>}
-              <Field label="Headline"><textarea rows={2} maxLength={STUDIO_LIMITS.headline} value={s.headline} onChange={(e) => patchScene(i, { headline: e.target.value })} className="input" /></Field>
-              <Field label="Smaller text (optional)"><textarea rows={2} maxLength={STUDIO_LIMITS.sub} value={s.sub} onChange={(e) => patchScene(i, { sub: e.target.value })} className="input" /></Field>
+              <Field label="Headline" hint="The big words on the picture. Up to 120 characters; fewer look better."><textarea rows={2} maxLength={STUDIO_LIMITS.headline} value={s.headline} onChange={(e) => patchScene(i, { headline: e.target.value })} className="input" /></Field>
+              <Field label="Smaller text (optional)" hint="One short line under the headline. Up to 220 characters."><textarea rows={2} maxLength={STUDIO_LIMITS.sub} value={s.sub} onChange={(e) => patchScene(i, { sub: e.target.value })} className="input" /></Field>
               <div className="flex flex-wrap items-center gap-3">
                 <PictureButton label={s.photoId ? "Change photo" : "Add photo"} onPick={(f) => upload(f, (photoId) => patchScene(i, { photoId }))} />
                 {s.photoId && <button type="button" className="btn btn-sm" onClick={() => patchScene(i, { photoId: null })}><X size={14} />Remove photo</button>}
                 {video && <label className="ml-auto flex items-center gap-2 text-xs text-slate-600">Seconds <input type="range" min={MIN_SECONDS} max={MAX_SECONDS} step={0.5} value={s.seconds} onChange={(e) => patchScene(i, { seconds: Number(e.target.value) })} /><span className="w-7 tabular-nums">{s.seconds}</span></label>}
               </div>
             </div>)}
-            <Field label={video ? "Button text on the last scene (optional)" : "Button text (optional)"}><input value={design.cta} maxLength={STUDIO_LIMITS.cta} onFocus={() => setActive(design.scenes.length - 1)} onChange={(e) => patchDesign({ cta: e.target.value })} className="input" placeholder="e.g. Get a quote" /></Field>
+            <Field label={video ? "Button text on the last scene (optional)" : "Button text (optional)"} hint="What people should do, in two to four words. Up to 40 characters."><input value={design.cta} maxLength={STUDIO_LIMITS.cta} onFocus={() => setActive(design.scenes.length - 1)} onChange={(e) => patchDesign({ cta: e.target.value })} className="input" placeholder="e.g. Get a quote" /></Field>
           </div>
         </Card>
 
@@ -240,7 +240,7 @@ export function StudioEditor({ id, clientId, kind, aiReady, social, initial }: {
             <button type="button" className="btn btn-sm" disabled={busy === "record"} onClick={() => setPlaying((p) => !p)}>{playing ? <Pause size={14} /> : <Play size={14} />}{playing ? "Stop" : "Play"}</button>
             <span>{playing ? "Playing" : `Scene ${current + 1} of ${design.scenes.length}`} · {seconds} sec</span>
           </div>}
-          <Field label="Name"><input value={draft.title} disabled={locked} maxLength={STUDIO_LIMITS.title} onChange={(e) => patch({ title: e.target.value })} className="input" placeholder={video ? "Untitled video" : "Untitled graphic"} /></Field>
+          <Field label="Name" hint="For your team only. Up to 120 characters."><input value={draft.title} disabled={locked} maxLength={STUDIO_LIMITS.title} onChange={(e) => patch({ title: e.target.value })} className="input" placeholder={video ? "Untitled video" : "Untitled graphic"} /></Field>
           <div className="grid gap-2">
             <button type="button" className="btn-primary" disabled={locked || (!dirty && !!id)} onClick={() => run("save", async () => { opened(await save(), "Saved."); return { tone: "ok", text: "Saved." }; })}>{busy === "save" && <Loader2 size={16} className="animate-spin" />}{dirty || !id ? "Save" : "Saved"}</button>
             {video ? progress !== null

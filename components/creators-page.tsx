@@ -60,18 +60,18 @@ export async function CreatorsPage({ searchParams }: { searchParams: SP }) {
           <form action={updateCreator} className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <input type="hidden" name="clientId" value={x.clientId} /><input type="hidden" name="username" value={x.username} /><input type="hidden" name="month" value={x.month} /><input type="hidden" name="back" value={back} />
             <Field label="Stage"><Select name="stage" defaultValue={x.stage} className="input">{COLLAB_STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}</Select></Field>
-            <Field label={`Fee (${cur || "INR"})`} hint="0 = products only"><input name="fee" type="number" min="0" step="any" defaultValue={x.fee ?? ""} className="input" /></Field>
+            <Field label={`Fee (${cur || "INR"})`} hint="Numbers only. 0 means products only."><input name="fee" type="number" min="0" step="any" defaultValue={x.fee ?? ""} className="input" /></Field>
             <Field label="Reel goes live"><input name="reel_date" type="date" defaultValue={x.reelDate ?? ""} className="input" /></Field>
             <Field label="Ad permission"><Select name="ad_permission" defaultValue={x.adPermission} className="input">{AD_PERMISSIONS.map((s) => <option key={s} value={s}>{AD_LABEL[s]}</option>)}</Select></Field>
-            <Field label="What they make"><input name="deliverables" maxLength={300} defaultValue={x.deliverables ?? ""} className="input" /></Field>
-            <Field label="Draft reel link"><input name="draft_url" type="url" defaultValue={x.draftUrl ?? ""} className="input" /></Field>
-            <Field label="Live reel link"><input name="post_url" type="url" defaultValue={x.postUrl ?? ""} className="input" /></Field>
+            <Field label="What they make" hint="For example 1 reel and 3 stories. Up to 300 characters."><input name="deliverables" maxLength={300} defaultValue={x.deliverables ?? ""} className="input" /></Field>
+            <Field label="Draft reel link" hint="Where the draft can be watched. One full web address, starting with https://."><input name="draft_url" type="url" defaultValue={x.draftUrl ?? ""} className="input" /></Field>
+            <Field label="Live reel link" hint="The reel on Instagram. One full web address, starting with https://."><input name="post_url" type="url" defaultValue={x.postUrl ?? ""} className="input" /></Field>
             <Field label="Note" hint="No phone numbers or emails"><input name="note" maxLength={1000} defaultValue={x.note ?? ""} className="input" /></Field>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="paid" defaultChecked={x.paid} /> Creator paid</label>
             <div className="sm:col-span-2 lg:col-span-3"><SubmitButton className="btn-primary btn-sm">Save</SubmitButton></div>
           </form>
           <form action={draftCreatorMessage} className="mt-4 space-y-2"><input type="hidden" name="clientId" value={x.clientId} /><input type="hidden" name="username" value={x.username} /><input type="hidden" name="back" value={back} />
-            <Field label="Message"><textarea name="text" required maxLength={1000} rows={4} className="input" /></Field><SubmitButton className="btn btn-sm">Save for approval</SubmitButton></form>
+            <Field label="Message" hint="What the creator will read. Up to 1,000 characters."><textarea name="text" required maxLength={1000} rows={4} className="input" /></Field><SubmitButton className="btn btn-sm">Save for approval</SubmitButton></form>
         </details>
       </li>)}</ul> : <div className="p-5"><Empty title={`No creators planned for ${monthName(month)}`}>{c ? "Add usernames below, or ask Claude to find creators and save them here." : "Pick a client to add creators."}</Empty></div>}
     </Card>
@@ -79,6 +79,6 @@ export async function CreatorsPage({ searchParams }: { searchParams: SP }) {
     {c && <CreatorSearch c={c} month={month} back={back} q={query} />}
 
     {c && <Card title="Add creators by username"><form action={addCreators} className="space-y-3"><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="month" value={month} /><input type="hidden" name="back" value={back} />
-      <Field label="Instagram usernames or profile links" hint="One per line or separated by commas"><textarea name="usernames" required rows={3} className="input" /></Field><SubmitButton className="btn-primary btn-sm">Add to {monthName(month)}</SubmitButton></form></Card>}
+      <Field label="Instagram usernames or profile links" hint="One per line or separated by commas"><textarea name="usernames" required rows={3} className="input" placeholder={"@creatorone\nhttps://www.instagram.com/creatortwo"} /></Field><SubmitButton className="btn-primary btn-sm">Add to {monthName(month)}</SubmitButton></form></Card>}
   </>;
 }

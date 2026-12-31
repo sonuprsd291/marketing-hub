@@ -234,7 +234,7 @@ export function Field({ label, hint, children }: { label: string; hint?: React.R
     <label className="block">
       <span className="label">{label}</span>
       {children}
-      {hint && <span className="mt-1 block text-xs text-gray-400">{hint}</span>}
+      {hint && <span className="field-note">{hint}</span>}
     </label>
   );
 }

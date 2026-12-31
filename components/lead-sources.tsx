@@ -57,7 +57,7 @@ export async function LeadSources({ clientId, change, services, ecommerce }: { c
         <p className="mb-4 text-sm text-gray-600">This client&apos;s own Business Suite (each client runs its own copy). Shows which campaign, ad, keyword or WhatsApp ad brought each lead, and which became paying customers. If the key option is missing there, update that Suite first (Settings → Updates).</p>
         <form action={saveSuiteLink} className="grid gap-4 md:grid-cols-2">
           {id}
-          <Field label="This client's Business Suite address"><input name="url" required defaultValue={suite?.config.url ?? ""} className="input" placeholder="https://crm.clientname.com" /></Field>
+          <Field label="This client's Business Suite address" hint="The address the client opens to sign in, starting with https://."><input name="url" required defaultValue={suite?.config.url ?? ""} className="input" placeholder="https://crm.clientname.com" /></Field>
           <Field label="Marketing Hub key" hint={suite ? "Leave blank to keep the saved one" : <>In that Suite, an admin opens CRM → Settings → Website &amp; tracking → Marketing Hub → Create key. Read-only, starts with dbs_mh_</>}>
             <PasswordInput name="token" autoComplete="new-password" className="input" placeholder="dbs_mh_…" />
           </Field>

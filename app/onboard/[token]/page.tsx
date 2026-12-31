@@ -62,33 +62,33 @@ export default async function OnboardPage({ params, searchParams }: { params: Pr
       {sp.error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{sp.error}</p>}
       <Section n={1} title="About your business" desc="The basics and the best person to contact.">
         <div className="grid gap-5 sm:grid-cols-2">
-          <Q label="Business / brand name" req><input name="name" required defaultValue={val("name", c.name)} className={input} /></Q>
-          <Q label="Website"><input name="website" defaultValue={val("website", c.website)} placeholder="https://yourbrand.com" className={input} /></Q>
-          <Q label="What is your website built on?"><Select name="websiteType" defaultValue={val("websiteType", c.websiteType)} className={input}><option value="">Not sure</option>{WEBSITE_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label === "Custom" ? "Custom-built / other" : t.label}</option>)}</Select></Q>
-          <Q label="Industry"><input name="industry" defaultValue={val("industry", c.industry)} placeholder="e.g. Packaging, skincare, education" className={input} /></Q>
-          <Q label="Your name" req><input name="contactName" required defaultValue={val("contactName", c.contactName)} className={input} /></Q>
-          <Q label="Email for reports" help="Separate several with commas."><input name="contactEmail" defaultValue={val("contactEmail", c.reportEmails)} className={input} /></Q>
+          <Q label="Business / brand name" help="The name customers know you by." req><input name="name" required defaultValue={val("name", c.name)} className={input} /></Q>
+          <Q label="Website" help="Your home page. Leave it empty if you have none yet."><input name="website" defaultValue={val("website", c.website)} placeholder="https://yourbrand.com" className={input} /></Q>
+          <Q label="What is your website built on?" help="Pick “Not sure” if you don’t know."><Select name="websiteType" defaultValue={val("websiteType", c.websiteType)} className={input}><option value="">Not sure</option>{WEBSITE_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label === "Custom" ? "Custom-built / other" : t.label}</option>)}</Select></Q>
+          <Q label="Industry" help="What your business does, in a few words."><input name="industry" defaultValue={val("industry", c.industry)} placeholder="e.g. Education, retail, healthcare" className={input} /></Q>
+          <Q label="Your name" help="The person we should contact." req><input name="contactName" required defaultValue={val("contactName", c.contactName)} className={input} /></Q>
+          <Q label="Email for reports" help="Where we send your reports. Separate several with commas."><input name="contactEmail" defaultValue={val("contactEmail", c.reportEmails)} className={input} /></Q>
         </div>
       </Section>
       <Section n={2} title="Your offer and customers" desc="We only write about what you tell us here, so the more specific, the better.">
         {fields.map((f) => <Q key={f.key} label={ASK[f.key].q} help={ASK[f.key].help} req={ASK[f.key].required}><textarea name={`profile_${f.key}`} required={ASK[f.key].required} rows={f.rows >= 3 ? 4 : 2} maxLength={1200} defaultValue={prof(f.key)} placeholder={f.placeholder} className={input} /></Q>)}
-        <Q label="How should your brand sound?" help="For example: friendly and simple, expert and formal, playful."><textarea name="brandVoice" rows={2} maxLength={1200} defaultValue={val("brandVoice", c.brandVoice)} className={input} /></Q>
-        <Q label="What do you want marketing to achieve?" help="More enquiries, online sales, a new market, brand awareness…"><textarea name="goals" rows={3} maxLength={1200} defaultValue={val("goals", c.goals)} className={input} /></Q>
+        <Q label="How should your brand sound?" help="A few words or a sentence. For example: friendly and simple, expert and formal, playful."><textarea name="brandVoice" rows={2} maxLength={1200} defaultValue={val("brandVoice", c.brandVoice)} className={input} /></Q>
+        <Q label="What do you want marketing to achieve?" help="One goal per line, the most important first. For example: more enquiries, online sales, a new market."><textarea name="goals" rows={3} maxLength={1200} defaultValue={val("goals", c.goals)} className={input} /></Q>
       </Section>
       <Section n={3} title="Account access" desc="So we can measure results and make approved changes. Tick what you’ve done; we’ll help with the rest.">
         <div className="space-y-3">{access.filter((a) => a[3]).map(([id, label, how]) => <label key={id} className="flex gap-3 rounded-xl border border-slate-200 p-4 has-[:checked]:border-emerald-300 has-[:checked]:bg-emerald-50/50"><input type="checkbox" name="accessGiven" value={id} defaultChecked={given.has(id)} className="mt-1 size-4 accent-emerald-600" /><span><span className="block text-sm font-medium">{label}</span><span className="mt-0.5 block text-xs text-slate-500">{how}</span></span></label>)}</div>
         <details className="rounded-xl bg-slate-50 p-4" open={Boolean(prev && Object.keys(prev.access ?? {}).length)}><summary>I know my account IDs (optional)</summary><div className="mt-4 grid gap-4 sm:grid-cols-2">
-          {seo && <Q label="Search Console property"><input name="gscSiteUrl" defaultValue={acc("gscSiteUrl", c.gscSiteUrl)} placeholder="sc-domain:yourbrand.com" className={input} /></Q>}
-          <Q label="GA4 property ID"><input name="ga4PropertyId" defaultValue={acc("ga4PropertyId", c.ga4PropertyId)} placeholder="123456789" className={input} /></Q>
-          {gads && <Q label="Google Ads customer ID"><input name="googleAdsCustomerId" defaultValue={acc("googleAdsCustomerId", c.googleAdsCustomerId)} placeholder="123-456-7890" className={input} /></Q>}
-          {meta && <Q label="Meta ad account ID"><input name="metaAdAccountId" defaultValue={acc("metaAdAccountId", c.metaAdAccountId)} placeholder="act_…" className={input} /></Q>}
-          {(meta || social) && <Q label="Facebook Page ID or link"><input name="facebookPageId" defaultValue={acc("facebookPageId", c.facebookPageId)} className={input} /></Q>}
-          {(meta || social) && <Q label="Instagram handle or ID"><input name="instagramAccountId" defaultValue={acc("instagramAccountId", c.instagramAccountId)} className={input} /></Q>}
+          {seo && <Q label="Search Console property" help="Exactly as Search Console shows it."><input name="gscSiteUrl" defaultValue={acc("gscSiteUrl", c.gscSiteUrl)} placeholder="sc-domain:yourbrand.com" className={input} /></Q>}
+          <Q label="GA4 property ID" help="Numbers only. In Google Analytics: Admin → Property details."><input name="ga4PropertyId" defaultValue={acc("ga4PropertyId", c.ga4PropertyId)} placeholder="123456789" className={input} /></Q>
+          {gads && <Q label="Google Ads customer ID" help="10 digits, at the top right of Google Ads."><input name="googleAdsCustomerId" defaultValue={acc("googleAdsCustomerId", c.googleAdsCustomerId)} placeholder="123-456-7890" className={input} /></Q>}
+          {meta && <Q label="Meta ad account ID" help="The number after act= in the Ads Manager address."><input name="metaAdAccountId" defaultValue={acc("metaAdAccountId", c.metaAdAccountId)} placeholder="act_…" className={input} /></Q>}
+          {(meta || social) && <Q label="Facebook Page ID or link" help="The page’s web address, or its number."><input name="facebookPageId" placeholder="facebook.com/yourbrand" defaultValue={acc("facebookPageId", c.facebookPageId)} className={input} /></Q>}
+          {(meta || social) && <Q label="Instagram handle or ID" help="Your @name, or the account number."><input name="instagramAccountId" placeholder="@yourbrand" defaultValue={acc("instagramAccountId", c.instagramAccountId)} className={input} /></Q>}
         </div></details>
         <p className="text-xs text-slate-500">Please never send passwords in this form. We’ll arrange logins with you directly.</p>
       </Section>
       <Section n={4} title="Anything else?" desc="Upcoming launches, seasonal peaks, things that worked or didn't.">
-        <textarea name="notes" rows={4} maxLength={2000} defaultValue={prev?.notes ?? ""} className={input} />
+        <div><textarea name="notes" rows={4} maxLength={2000} aria-label="Anything else?" defaultValue={prev?.notes ?? ""} className={input} /><small className="field-note">One point per line, in your own words. Leave it empty if there is nothing.</small></div>
       </Section>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200"><p className="text-xs text-slate-500">You can reopen this link later to update your answers.</p><button type="submit" className="btn-primary">Send to {agency}</button></div>
     </form>,

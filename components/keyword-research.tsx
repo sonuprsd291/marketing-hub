@@ -64,8 +64,8 @@ export async function KeywordResearchPage({ searchParams }: { searchParams: SP }
         <form action={startResearch} className="space-y-4">
           {id}
           <label className="block"><span className="label">Goal</span>
-            <input name="goal" className="input" maxLength={300} defaultValue={goal} placeholder="e.g. More bulk-order enquiries for paper cups from Delhi NCR" />
-            <span className="mt-1 block text-xs text-slate-500">One line: the product, service, market or customer to grow. Long profile goals are shortened by AI; the full goals still guide the plan.</span></label>
+            <input name="goal" className="input" maxLength={300} defaultValue={goal} placeholder="e.g. More piano lesson bookings" />
+            <small className="field-note">One line: the product, service, market or customer to grow. Long profile goals are shortened by AI; the full goals still guide the plan.</small></label>
           <ul className="grid gap-2 sm:grid-cols-2">{uses.map((u) => <li key={u.label} className="flex gap-2 text-sm">
             <span aria-hidden="true" className={u.ok === true ? "text-emerald-600" : u.ok === "partial" ? "text-amber-600" : "text-slate-300"}>{u.ok === true ? "✓" : u.ok === "partial" ? "!" : "○"}</span>
             <span><span className="font-medium text-slate-800">{u.label}</span> <span className="text-slate-500">· {u.text}</span></span>
@@ -75,10 +75,10 @@ export async function KeywordResearchPage({ searchParams }: { searchParams: SP }
             <p className="mt-2 text-xs text-slate-500">Leave empty and the Hub picks up to {MAX_SEEDS} seeds: the site&apos;s best commercial Search Console queries that fit the goal, plus what the business profile says it sells.</p>
             <div className="mt-3 grid gap-4 md:grid-cols-2">
               <label className="block"><span className="label">Seed keywords <span className="font-normal text-slate-400">(one per line)</span></span>
-                <textarea name="seeds" rows={4} className="input" defaultValue={typedSeeds} placeholder={"paper cups manufacturer\npaper cup price"} /></label>
+                <textarea name="seeds" rows={4} className="input" defaultValue={typedSeeds} placeholder={"piano lessons near me\npiano lesson price"} /><small className="field-note">Short searches, the way a customer types them.</small></label>
               <div className="space-y-3">
                 <label className="block"><span className="label">Or a page to read <span className="font-normal text-slate-400">(yours or a competitor&apos;s)</span></span>
-                  <input name="url" className="input" defaultValue={typedUrl} placeholder={c.website ?? "https://example.com/page"} /></label>
+                  <input name="url" className="input" defaultValue={typedUrl} placeholder={c.website ?? "https://example.com/page"} /><small className="field-note">One full page address.</small></label>
                 <div className="grid grid-cols-2 gap-3">
                   <label className="block"><span className="label">Country</span><Select name="locationCode" className="input" defaultValue={String(research?.locationCode ?? src.cfg.locationCode)}>{LOCATIONS.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</Select></label>
                   <label className="block"><span className="label">Language</span><Select name="languageCode" className="input" defaultValue={research?.languageCode ?? src.cfg.languageCode}>{Object.entries(LANGUAGES).map(([k, l]) => <option key={k} value={k}>{l.label}</option>)}</Select></label>
@@ -172,8 +172,8 @@ function Plan({ c, research, rows, ai }: { c: { id: string; name: string }; rese
   const byKey = new Map(rows.map((r) => [r.keyword, r]));
   const rebuild = <form action={rebuildPlan} className="flex flex-wrap items-end gap-3">
     <input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="researchId" value={research.id} />
-    <label className="block min-w-[260px] flex-1"><span className="label">Goal</span><input name="goal" className="input" maxLength={300} defaultValue={research.goal ?? ""} /></label>
-    <SubmitButton className={s ? "btn" : "btn-primary"} pendingText="Planning… up to a minute" blockedReason={ai ? undefined : "Add an AI provider in Settings first"}>{s ? "↻ Rebuild plan" : "Build the plan"}</SubmitButton>
+    <label className="block min-w-[260px] flex-1"><span className="label">Goal</span><input name="goal" className="input" maxLength={300} defaultValue={research.goal ?? ""} /><small className="field-note">One line: the product, service, market or customer to grow.</small></label>
+    <SubmitButton className={`${s ? "btn" : "btn-primary"} self-start mt-[26px] max-sm:mt-0`} pendingText="Planning… up to a minute" blockedReason={ai ? undefined : "Add an AI provider in Settings first"}>{s ? "↻ Rebuild plan" : "Build the plan"}</SubmitButton>
   </form>;
   if (!s) return <Card title="Plan">
     <p className="mb-4 text-sm text-slate-600">{ai ? "The plan wasn't built for this research. Build it now." : "The plan needs an AI provider (Settings → Connections). Meanwhile, the Keywords and Pages tabs show everything found."} The AI sets aside keywords {c.name} can&apos;t serve, groups the rest by intent, gives each group one page (the page that already ranks in Search Console, or a new one) and puts commercial pages first.</p>

@@ -15,8 +15,8 @@ export function ReviewLoginForm({ clients, current }: { clients: { id: string; n
     {state.password && <div className="invite-result" role="status"><p className="mb-2 font-semibold">Review login ready</p><p className="mb-3 text-xs text-slate-500">Copy the password now. It is shown only once.</p><p className="mb-1">Email: <code>{state.email}</code></p><p className="mb-3">Password: <code>{state.password}</code></p><CopyText text={state.password} label="Copy password" /></div>}
     <details open={!current || undefined}><summary>{current ? "Make a new one (ends the current login)" : "Create the login"}</summary>
       <form action={action} className="mt-3 grid gap-4 md:grid-cols-3">
-        <Field label="Email" hint="Not one a team member uses"><input name="email" type="email" required autoComplete="off" className="input" placeholder="meta-review@youragency.com" /></Field>
-        <Field label="Client"><Select name="clientId" required defaultValue="" className="input"><option value="" disabled>Choose a client</option>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
+        <Field label="Email" hint="Not one a team member uses"><input name="email" type="email" required autoComplete="off" className="input" placeholder="review@agency.com" /></Field>
+        <Field label="Client" hint="The only client this login can see."><Select name="clientId" required defaultValue="" className="input"><option value="" disabled>Choose a client</option>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
         <Field label="Test creator" hint="Your own Instagram account"><input name="creator" required autoComplete="off" className="input" placeholder="username" /></Field>
         <div><SubmitButton permission="manage_team" className="btn-primary" pendingText="Creating…">Create login</SubmitButton></div>
       </form></details>

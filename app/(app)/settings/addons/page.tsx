@@ -60,11 +60,11 @@ export default async function AddonsPage({ searchParams }: { searchParams: SP })
         </div>
         <details className="mt-4 border-t border-slate-100 pt-3">
           <summary>Upload a new version or delete</summary>
-          <form action={replaceAddon} className="mt-3 grid items-end gap-4 md:grid-cols-[140px_minmax(0,1fr)_auto]">
+          <form action={replaceAddon} className="mt-3 grid items-start gap-4 md:grid-cols-[140px_minmax(0,1fr)_auto]">
             <input type="hidden" name="id" value={a.id} />
-            <Field label="New version"><input name="version" required maxLength={20} className="input" placeholder="1.2.0" /></Field>
+            <Field label="New version" hint="Numbers and dots."><input name="version" required maxLength={20} className="input" placeholder="1.2.0" /></Field>
             <Field label="File"><AddonFileInput /></Field>
-            <SubmitButton permission="manage_settings" className="btn" pendingText="Uploading…">Replace file</SubmitButton>
+            <SubmitButton permission="manage_settings" className="btn md:mt-[26px]" pendingText="Uploading…">Replace file</SubmitButton>
           </form>
           <p className="mt-2 text-xs text-slate-500">The old file is replaced. Websites that already have it are not updated on their own.</p>
           <form action={deleteAddon} className="mt-3"><input type="hidden" name="id" value={a.id} /><SubmitButton permission="manage_settings" className="btn-danger btn-sm" confirm={`Delete ${a.name} from the Hub? Websites that already have it keep it.`}>Delete</SubmitButton></form>
@@ -73,11 +73,11 @@ export default async function AddonsPage({ searchParams }: { searchParams: SP })
 
       <Card title="Add a plugin or add-on">
         <form action={addAddon} className="grid gap-4 md:grid-cols-2">
-          <Field label="Name"><input name="name" required maxLength={80} className="input" /></Field>
+          <Field label="Name" hint="What the team sees in this list. Up to 80 characters."><input name="name" required maxLength={80} className="input" /></Field>
           <Field label="Used in"><Select name="kind" defaultValue="wordpress" className="input">{Object.entries(ADDON_KINDS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</Select></Field>
-          <Field label="Version"><input name="version" required maxLength={20} className="input" placeholder="1.0.0" /></Field>
+          <Field label="Version" hint="Numbers and dots, for example 1.0.0."><input name="version" required maxLength={20} className="input" placeholder="1.0.0" /></Field>
           <Field label="File" hint=".zip, .js, .gs, .txt or .json, up to 9 MB. Don’t include passwords or API keys."><AddonFileInput /></Field>
-          <div className="md:col-span-2"><Field label="What it does and how to install it (optional)"><textarea name="description" rows={3} maxLength={500} className="input" /></Field></div>
+          <div className="md:col-span-2"><Field label="What it does and how to install it (optional)" hint="A few short lines for the team, up to 500 characters."><textarea name="description" rows={3} maxLength={500} className="input" /></Field></div>
           <div className="md:col-span-2"><SubmitButton permission="manage_settings" className="btn-primary" pendingText="Uploading…">Add</SubmitButton></div>
         </form>
       </Card>

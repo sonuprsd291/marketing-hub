@@ -14,6 +14,12 @@ import { Badge } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
 import { approveOnpage, rejectOnpage, approveAllOnpage, rollbackOnpage, verifyOnpage, reopenOnpage, resubmitOnpage } from "@/app/(app)/onpage/actions";
 
+/** What to type when a waiting change is edited, where "the new text" would not say it. */
+const EDIT_NOTE: Partial<Record<string, string>> = {
+  redirect: "The page to send visitors to: one full address.", canonical: "One full page address.",
+  schema: "Structured data. Change only the words between the quotes.", site_file: "The whole file, exactly as it should read.",
+};
+
 const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, "") || "/";
 export const STATUS: Record<SeoChange["status"], { label: string; tone: "gray" | "green" | "red" | "amber" | "blue" | "indigo" }> = {
   draft: { label: "Waiting for approval", tone: "amber" },
@@ -113,6 +119,7 @@ export function OnpageApprovals({ rows, names, back, problems }: { rows: SeoChan
                     {r.field === "noindex"
                       ? <Select id={`after-${r.id}`} name="after" defaultValue={r.after} className="input"><option value="index">index</option><option value="noindex">noindex</option></Select>
                       : <textarea id={`after-${r.id}`} name="after" defaultValue={r.field === "schema" ? (() => { try { return JSON.stringify(JSON.parse(r.after), null, 2); } catch { return r.after; } })() : r.after} rows={r.field === "schema" || r.field === "site_file" ? 12 : r.field === "meta" ? 3 : 2} maxLength={FIELDS[r.field].max * (r.field === "schema" ? 2 : 1)} className="input w-full font-normal" />}
+                    {r.field !== "noindex" && <small className="field-note">{EDIT_NOTE[r.field] ?? "The full new text, not only the part that changes."}</small>}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 md:col-span-2">
                     <SubmitButton formAction={approveOnpage} permission="publish_content" className="btn btn-sm btn-primary" pendingText="Sending…" confirm={approveConfirm(r)}>{approveLabel(r)}</SubmitButton>

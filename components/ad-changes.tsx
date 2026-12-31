@@ -81,7 +81,7 @@ const NOTE: Record<AdAction, string> = {
 /** Per-client limits and switches for ad-account changes. */
 export async function PaidLimitsPanel({ client: c, back }: { client: Client; back: string }) {
   const l = await getPaidLimits(c.id);
-  const n = (name: keyof typeof l, label: string, hint: string, max: number) => <label className="text-sm"><span className="block font-medium text-slate-800">{label}</span><input type="number" name={name} min={0} max={max} defaultValue={Number(l[name])} className="input mt-1 w-28" /><span className="mt-1 block text-xs text-gray-500">{hint}</span></label>;
+  const n = (name: keyof typeof l, label: string, hint: string, max: number) => <label className="text-sm"><span className="block font-medium text-slate-800">{label}</span><input type="number" name={name} min={0} max={max} defaultValue={Number(l[name])} className="input mt-1 w-28" /><small className="field-note">{hint}</small></label>;
   return <Card id="paid-limits" title="Paid limits & switches" className="mt-6">
     <p className="mb-3 text-sm text-slate-600">What the paid autopilot may change in {c.name}’s ad accounts. With both switches off a change waits in <Link href={`/ads/changes?client=${c.id}`} className="link">Ad changes</Link> for you. <b>Auto-approve</b>: approved, one click to apply. <b>Auto go-live</b>: applied by itself (still within these limits, logged, and undoable).</p>
     <form action={savePaidLimitsAction} className="rounded-xl border border-gray-200 bg-white p-4">

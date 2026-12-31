@@ -15,7 +15,7 @@ export function CreatorLoginCard({ login }: { login: Awaited<ReturnType<typeof c
       {on && <div className="conn-status"><span className={`conn-dot ${login.state === "ok" && !missing.length ? "is-on" : "is-warn"}`} /><div className="min-w-0"><p className="font-medium text-slate-900">Connected as {login.name ?? "Facebook user"}</p><p className="text-xs text-slate-500">{login.state === "ended" ? `Ended ${until}. Add a new login below.` : until ? `Works until ${until}` : "No end date"}{missing.length > 0 && <> · missing <code className="break-words">{missing.join(", ")}</code></>}</p></div></div>}
       <details className="conn-more" open={login.state !== "ok" || undefined}><summary>{on ? "Replace login" : "Add login"}</summary>
         <form action={saveCreatorLoginToken} className="mt-3 space-y-2"><input type="hidden" name="returnTo" value={back} />
-          <input name="token" type="password" placeholder="Paste the extended user token" aria-label="Creator login token" className="input" autoComplete="off" />
+          <input name="token" type="password" placeholder="Paste the extended user token" aria-label="Creator login token" className="input" autoComplete="off" /><small className="field-note">One long line of letters and numbers. The steps are under “How to get it”.</small>
           <SubmitButton className="btn-primary" pendingText="Checking…">Check &amp; save</SubmitButton></form>
         <details className="setup-details mt-3 rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary>How to get it</summary>
           <ol className="mt-2 list-decimal space-y-1 pl-4">

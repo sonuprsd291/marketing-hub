@@ -74,7 +74,7 @@ function Setup({ userId, onDone }: { userId: string; onDone: (u: Unlocked) => vo
     <form onSubmit={create} className="max-w-xl space-y-4 text-sm">
       <p className="text-slate-600">Choose a vault passphrase. It is separate from your Hub password and never leaves this browser, so the Hub can&apos;t reset it. A few unrelated words work well, for example &quot;lamp river cotton seventy&quot;.</p>
       <Field label="Vault passphrase" hint="At least 14 characters."><input className="input" type="password" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} /></Field>
-      <Field label="Type it again"><input className="input" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} /></Field>
+      <Field label="Type it again" hint="The same passphrase."><input className="input" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} /></Field>
       {error && <p role="alert" className="text-red-700">{error}</p>}
       <button className="btn btn-primary" disabled={busy}>{busy ? "Creating keys…" : "Create vault"}</button>
     </form>
@@ -117,14 +117,14 @@ function UnlockForm({ userId, member, onUnlock }: { userId: string; member: Memb
     <form onSubmit={recover} className="max-w-xl space-y-4 text-sm">
       <Field label="Recovery key" hint="From the printed recovery kit. Dashes and spaces don't matter."><textarea className="input font-mono" rows={2} autoComplete="off" spellCheck={false} value={recovery} onChange={(e) => setRecovery(e.target.value)} /></Field>
       <Field label="New vault passphrase" hint="At least 14 characters."><input className="input" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} /></Field>
-      <Field label="Type it again"><input className="input" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} /></Field>
+      <Field label="Type it again" hint="The same passphrase."><input className="input" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} /></Field>
       {error && <p role="alert" className="text-red-700">{error}</p>}
       <div className="flex gap-2"><button className="btn btn-primary" disabled={busy}>{busy ? "Checking…" : "Reset passphrase and unlock"}</button><button type="button" className="btn" onClick={() => { setMode("pass"); setError(null); }}>Back</button></div>
     </form>
   </Card>;
   return <Card title={<span className="inline-flex items-center gap-2"><Lock size={15} /> The vault is locked</span>}>
     <form onSubmit={open} className="max-w-md space-y-4 text-sm">
-      <Field label="Vault passphrase"><input className="input" type="password" autoComplete="off" autoFocus value={pass} onChange={(e) => setPass(e.target.value)} /></Field>
+      <Field label="Vault passphrase" hint="The one chosen for the vault, not your Hub password."><input className="input" type="password" autoComplete="off" autoFocus value={pass} onChange={(e) => setPass(e.target.value)} /></Field>
       {error && <p role="alert" className="text-red-700">{error}</p>}
       <div className="flex flex-wrap items-center gap-3"><button className="btn btn-primary" disabled={busy || !pass}>{busy ? "Unlocking…" : "Unlock"}</button><button type="button" className="text-indigo-600 hover:underline" onClick={() => { setMode("recover"); setError(null); }}>Forgot your passphrase?</button></div>
     </form>
@@ -163,7 +163,7 @@ function OpenVault({ me, state, member, onLock }: { me: Unlocked; state: VaultSt
 
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center gap-2">
-      <label className="relative min-w-[240px] flex-1"><span className="sr-only">Search all logins</span><Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input className="input" style={{ paddingLeft: 36 }} placeholder="Search every client: name, site or username" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" /></label>
+      <label className="relative min-w-[240px] flex-1"><span className="sr-only">Search all logins</span><Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input className="input" style={{ paddingLeft: 36 }} placeholder="Search name, site or username" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" /></label>
       <button className="btn btn-primary" disabled={!state.folders.length} title={state.folders.length ? undefined : "Add a folder first"} onClick={() => setPanel({ entry: null })}><Plus size={15} /> Add login</button>
       <button className="btn" onClick={() => setPanel("folder")}><FolderPlus size={15} /> Add folder</button>
       <button className="btn" onClick={() => setPanel(panel === "activity" ? null : "activity")}><History size={15} /> Activity</button>
@@ -280,11 +280,11 @@ function EntryForm({ entry, folders, keys, defaultFolder, onDone, onCancel }: { 
     <form onSubmit={save} className="grid max-w-3xl gap-4 text-sm sm:grid-cols-2">
       <Field label="Folder">{entry ? <input className="input" disabled value={folderLabel(folders.find((f) => f.id === folderId) ?? { name: "" })} /> : <Select className="input" value={folderId} onChange={(e) => setFolderId(e.target.value)}>{folders.map((f) => <option key={f.id} value={f.id}>{folderLabel(f)}</option>)}</Select>}</Field>
       <Field label="Type" hint={t.hint}><Select className="input" value={type} onChange={(e) => setType(e.target.value)}>{ENTRY_TYPES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</Select></Field>
-      {t.fields.map((d) => <div key={d.key} className={d.kind === "notes" || d.key === "title" ? "sm:col-span-2" : d.key === "password" ? "flex items-end gap-2" : ""}><div className="min-w-0 flex-1"><Field label={d.label}>
+      {t.fields.map((d) => <div key={d.key} className={d.kind === "notes" || d.key === "title" ? "sm:col-span-2" : d.key === "password" ? "flex items-start gap-2" : ""}><div className="min-w-0 flex-1"><Field label={d.label} hint={d.hint}>
         {d.kind === "notes" ? <textarea className="input" rows={t.id === "note" ? 6 : 3} spellCheck={false} value={values[d.key] ?? ""} onChange={(e) => set(d.key, e.target.value)} />
           : d.kind === "secret" ? <input className="input font-mono" type={showSecrets ? "text" : "password"} autoComplete="new-password" spellCheck={false} value={values[d.key] ?? ""} onChange={(e) => set(d.key, e.target.value)} />
           : <input className="input" type={d.kind === "date" ? "date" : d.kind === "url" ? "url" : "text"} autoComplete="off" spellCheck={false} placeholder={d.placeholder} value={values[d.key] ?? ""} onChange={(e) => set(d.key, e.target.value)} />}
-      </Field></div>{d.key === "password" && <button type="button" className="btn shrink-0" title="Make a strong random password" onClick={() => { set("password", generatePassword(20)); setShowSecrets(true); }}><Dices size={14} /> Generate</button>}</div>)}
+      </Field></div>{d.key === "password" && <button type="button" className="btn mt-[26px] shrink-0" title="Make a strong random password" onClick={() => { set("password", generatePassword(20)); setShowSecrets(true); }}><Dices size={14} /> Generate</button>}</div>)}
       <label className="flex items-center gap-2 sm:col-span-2"><input type="checkbox" checked={showSecrets} onChange={(e) => setShowSecrets(e.target.checked)} /> Show passwords while editing</label>
       {error && <p role="alert" className="text-red-700 sm:col-span-2">{error}</p>}
       <div className="flex gap-2 sm:col-span-2"><button className="btn btn-primary" disabled={busy}>{busy ? "Encrypting…" : "Save login"}</button><button type="button" className="btn" onClick={onCancel}>Cancel</button></div>
@@ -315,7 +315,7 @@ function FolderForm({ me, state, onDone, onCancel }: { me: Unlocked; state: Vaul
   return <Card title="Add a folder">
     <form onSubmit={create} className="grid max-w-2xl gap-4 text-sm sm:grid-cols-2">
       <Field label="Client" hint="One folder per client. Pick “Other” for the agency's own logins."><Select className="input" value={clientId} onChange={(e) => setClientId(e.target.value)}>{free.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}<option value="">Other (not a client)</option></Select></Field>
-      {!clientId && <Field label="Folder name"><input className="input" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Agency accounts" /></Field>}
+      {!clientId && <Field label="Folder name" hint="A short name, up to 120 characters."><input className="input" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Agency accounts" /></Field>}
       {error && <p role="alert" className="text-red-700 sm:col-span-2">{error}</p>}
       <div className="flex gap-2 sm:col-span-2"><button className="btn btn-primary" disabled={busy}>{busy ? "Adding…" : "Add folder"}</button><button type="button" className="btn" onClick={onCancel}>Cancel</button></div>
     </form>
@@ -340,9 +340,9 @@ function PassphraseForm({ userId, member, onDone, onCancel }: { userId: string; 
   return <Card title="Change vault passphrase">
     <form onSubmit={save} className="max-w-xl space-y-4 text-sm">
       <p className="text-slate-500">Last changed {prettyDate(member.passphraseChangedAt)}.</p>
-      <Field label="Current passphrase"><input className="input" type="password" autoComplete="off" value={current} onChange={(e) => setCurrent(e.target.value)} /></Field>
+      <Field label="Current passphrase" hint="The one you unlock the vault with now."><input className="input" type="password" autoComplete="off" value={current} onChange={(e) => setCurrent(e.target.value)} /></Field>
       <Field label="New passphrase" hint="At least 14 characters."><input className="input" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} /></Field>
-      <Field label="Type it again"><input className="input" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} /></Field>
+      <Field label="Type it again" hint="The same passphrase."><input className="input" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} /></Field>
       {error && <p role="alert" className="text-red-700">{error}</p>}
       <div className="flex gap-2"><button className="btn btn-primary" disabled={busy}>{busy ? "Saving…" : "Change passphrase"}</button><button type="button" className="btn" onClick={onCancel}>Cancel</button></div>
     </form>

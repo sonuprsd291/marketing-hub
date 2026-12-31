@@ -47,7 +47,7 @@ function ProductCard({ row: r, clientId, at, show, publish }: { row: OpenRow; cl
         {(publish || !waiting) && <SubmitButton formAction={acceptTitle} className="btn-primary" pendingText="Sending…">{publish ? "Use new title" : "Send for approval"}</SubmitButton>}
         {waiting && <SubmitButton formAction={dropTitle} className="btn" pendingText="…">Drop</SubmitButton>}</>}>
         <Old>{titles[0].before}</Old>
-        {editable ? <><textarea name="title" rows={1} defaultValue={titles[0].after} maxLength={TITLE_MAX} required className="input mt-1.5 w-full resize-none font-medium [field-sizing:content]" aria-label={`New Shopping title for ${r.name}`} />{r.missingWords.length > 0 && <p className="mt-1.5 text-xs text-slate-500">People also search: {r.missingWords.join(", ")}</p>}</>
+        {editable ? <><textarea name="title" rows={1} defaultValue={titles[0].after} maxLength={TITLE_MAX} required className="input mt-1.5 w-full resize-none font-medium [field-sizing:content]" aria-label={`New Shopping title for ${r.name}`} /><small className="field-note">Up to {TITLE_MAX} characters, the most important words first.</small>{r.missingWords.length > 0 && <p className="mt-1.5 text-xs text-slate-500">People also search: {r.missingWords.join(", ")}</p>}</>
           : titles.slice(0, 3).map((t) => <New key={t.offerId + t.feedLabel + t.language}>{t.after}</New>)}
         {!editable && titles.length > 3 && <details className="mt-1"><summary>{titles.length - 3} more</summary>{titles.slice(3).map((t) => <New key={t.offerId + t.feedLabel + t.language}>{t.after}</New>)}</details>}
         {r.titleDraft?.error && <p className="mt-1 text-red-700">{r.titleDraft.error}</p>}

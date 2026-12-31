@@ -23,7 +23,7 @@ export default async function ForgotPasswordPage({ searchParams }: { searchParam
             <label className="mt-5 block">
               <span className="label">Email</span>
               <input name="email" type="email" required autoComplete="email" className="input" />
-            </label>
+            <small className="field-note">The one you sign in to the Hub with.</small></label>
             <SubmitButton className="btn-primary mt-6 w-full" pendingText="Sending…">Send reset link</SubmitButton>
           </>
         )}

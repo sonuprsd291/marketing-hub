@@ -80,15 +80,15 @@ export async function SearchData({ searchParams }: { searchParams: SP }) {
       {p.view === "searches" && <>
         <Field label="Keyword list (optional)" hint="One per line. Every keyword comes back, with “no impressions” where Google never showed the site."><textarea name="keywords" rows={4} defaultValue={p.keywords.join("\n")} className="input" placeholder={"one search per line\nanother search"} /></Field>
         <div className="space-y-4">
-          <Field label="Search contains"><input name="q" defaultValue={p.q} className="input" /></Field>
-          <Field label="Page contains"><input name="page" defaultValue={p.page} className="input" placeholder="/blog/" /></Field>
+          <Field label="Search contains" hint="A word or part of a search."><input name="q" defaultValue={p.q} className="input" /></Field>
+          <Field label="Page contains" hint="Part of the page address."><input name="page" defaultValue={p.page} className="input" placeholder="/blog/" /></Field>
         </div>
         <fieldset className="lg:col-span-2"><legend className="label">Show one row per</legend>
           <div className="flex flex-wrap gap-3 text-sm">{GROUPS.map((g) => <label key={g} className="flex items-center gap-1.5"><input type="checkbox" name="by" value={g} defaultChecked={p.groupBy.includes(g)} /> {LABEL[g]}</label>)}</div>
           <label className="mt-3 flex items-center gap-1.5 text-sm"><input type="checkbox" name="compare" value="1" defaultChecked={p.compare} /> Compare with the period before</label>
         </fieldset>
       </>}
-      {(p.view === "competing" || p.view === "volumes") && <Field label="Search contains"><input name="q" defaultValue={p.q} className="input" /></Field>}
+      {(p.view === "competing" || p.view === "volumes") && <Field label="Search contains" hint="A word or part of a search."><input name="q" defaultValue={p.q} className="input" /></Field>}
       {p.view === "volumes" && <label className="flex items-center gap-1.5 self-end pb-2 text-sm lg:col-span-3"><input type="checkbox" name="unseen" value="1" defaultChecked={p.unseen} /> Only searches the site never showed for</label>}
       <div className="flex flex-wrap items-end gap-2 lg:col-span-4">
         <button className="btn-primary">Show</button>

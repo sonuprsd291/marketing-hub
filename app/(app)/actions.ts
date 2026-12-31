@@ -37,6 +37,7 @@ import { aiComplete } from "@/lib/ai";
 import { hasPermission } from "@/lib/permissions";
 import { articleToHtml } from "@/lib/article-html";
 import { cleanAlertNote } from "@/lib/alert-notes";
+import { whatIsWrong } from "@/lib/form-text";
 
 // ─── helpers ────────────────────────────────────────────
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -266,7 +267,7 @@ export async function savePost(fd: FormData) {
     link: str(fd, "link"),
     scheduledAt: scheduled ? fromIndiaInput(scheduled) : null,
   });
-  if (!parsed.success) back(fd, "/social", { error: parsed.error.issues[0].message });
+  if (!parsed.success) back(fd, "/social", { error: whatIsWrong(parsed.error, null, { imageUrl: "Image URL", link: "Link" }) ?? parsed.error.issues[0].message });
   const v = parsed.data!;
   if (intent === "schedule" && !v.scheduledAt) back(fd, "/social", { error: "Pick a date/time to schedule" });
   if (intent === "schedule" && timePassed(v.scheduledAt!)) back(fd, "/social", { error: "That time is in the past. Pick a new date and time." });

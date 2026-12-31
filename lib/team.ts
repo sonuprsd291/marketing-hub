@@ -3,6 +3,7 @@ import { randomBytes, createHash } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
+import { readBox } from "@/lib/form-text";
 import { db, users, teamInvites } from "./db";
 import { canAssignRole, canManageMember, hasPermission, validatePassword, type UserRole } from "./permissions";
 export const inviteHash=(token:string)=>createHash("sha256").update(token).digest("hex");
@@ -11,7 +12,7 @@ const emailSchema=z.email().transform(v=>v.trim().toLowerCase());
 type Transaction=Parameters<Parameters<typeof db.transaction>[0]>[0];
 async function actor(tx:Transaction,id:string){const [user]=await tx.select().from(users).where(eq(users.id,id)).for("update");if(!user?.active||!hasPermission(user.role,"manage_team"))throw new Error("You do not have permission to manage the team.");return user;}
 export async function inviteMember(actorId:string,input:{email:string;name:string;role:UserRole}) {
-  const email=emailSchema.parse(input.email.trim()),name=z.string().trim().max(120).parse(input.name);
+  const email=readBox("Work email",emailSchema,input.email.trim()),name=readBox("Full name",z.string().trim().max(120),input.name);
   const token=randomBytes(32).toString("hex"),expiresAt=new Date(Date.now()+7*86400000);
   await db.transaction(async tx=>{
     const manager=await actor(tx,actorId);if(!canAssignRole(manager.role,input.role))throw new Error("You cannot invite someone with this role.");
