@@ -5,7 +5,9 @@ import { SetupNotice } from "@/components/setup-notice";
 import { isEcommerce, reportingFor } from "@/lib/client-reporting";
 import { selectedRange } from "@/lib/date-range";
 import { addTotals, emptyTotals, totalsByClient } from "@/lib/metrics";
-import { money, num, rateCell } from "@/lib/format";
+import { num } from "@/lib/format";
+import { known } from "@/lib/report-data-rules";
+import { adCells, countCell, emptyNote, searchCells } from "@/lib/screen-number-rules";
 import { clientsToWatch } from "@/lib/today-rules";
 import type { Client } from "@/lib/db";
 
@@ -23,17 +25,19 @@ export async function HomeResults({ clients, one }: { clients: Client[]; one: Cl
   const shop = Boolean(one && isEcommerce(one)), has = (s: "paid_ads" | "seo" | "analytics") => !one || reportingFor(one).sections.includes(s);
   // A mixed agency adds up leads only, as the Results tab does. Money uses the first client's currency there too.
   const res = shop ? [A.purchases, Ap.purchases] : [A.leads, Ap.leads], cur = clients[0]?.currency ?? "INR", word = shop ? "sale" : "lead";
-  const cost = (spend: number, n: number) => n > 0 ? spend / n : null;
+  const paid = adCells(A, Ap, shop, cur), search = searchCells(S, Sp), site = known({ cur: G, prev: Gp });
+  // Why a number shows a dash. One connected client is enough for a total.
+  const noAds = emptyNote(paid.has.now, clients.some((c) => c.metaAdAccountId || c.googleAdsCustomerId)), noSearch = emptyNote(search.has.now, clients.some((c) => c.gscSiteUrl)), noSite = emptyNote(site.now, clients.some((c) => c.ga4PropertyId));
   const numbers = [
-    has("paid_ads") && { label: "Ad spend", value: money(A.spend, cur), cur: A.spend, prev: Ap.spend },
-    has("paid_ads") && { label: shop ? "Sales from ads" : "Leads from ads", value: num(res[0]), cur: res[0], prev: res[1] },
-    has("paid_ads") && { label: `Cost per ${word}`, ...rateCell(cost(A.spend, res[0]), cost(Ap.spend, res[1]), (v) => money(v, cur)), invert: true },
-    has("seo") && { label: "Clicks from Google", value: num(S.clicks), cur: S.clicks, prev: Sp.clicks },
-    !has("paid_ads") && has("analytics") && { label: "Website visits", value: num(G.sessions), cur: G.sessions, prev: Gp.sessions },
+    has("paid_ads") && { label: "Ad spend", ...paid.spend, hint: noAds },
+    has("paid_ads") && { label: shop ? "Sales from ads" : "Leads from ads", ...countCell(paid.has, res[0], res[1], num), hint: noAds },
+    has("paid_ads") && { label: `Cost per ${word}`, ...paid.cost, invert: true, hint: noAds },
+    has("seo") && { label: "Clicks from Google", ...search.clicks, hint: noSearch },
+    !has("paid_ads") && has("analytics") && { label: "Website visits", ...countCell(site, G.sessions, Gp.sessions, num), hint: noSite },
   ].filter((x) => !!x);
   const watch = one ? [] : clientsToWatch(clients.map((c) => {
-    const e = isEcommerce(c), a = get(ads, c.id), b = get(oldAds, c.id);
-    return { id: c.id, name: c.name, result: e ? "Sales from ads" : "Leads from ads", results: e ? [a.purchases, b.purchases] : [a.leads, b.leads], clicks: [get(seo, c.id).clicks, get(oldSeo, c.id).clicks] };
+    const e = isEcommerce(c), { results } = adCells(get(ads, c.id), get(oldAds, c.id), e, c.currency), { clicks } = searchCells(get(seo, c.id), get(oldSeo, c.id));
+    return { id: c.id, name: c.name, result: e ? "Sales from ads" : "Leads from ads", results: [results.cur, results.prev], clicks: [clicks.cur, clicks.prev] };
   }));
   const more = `/dashboard?${one ? `client=${one.id}&` : ""}tab=numbers`;
   return <>

@@ -6,9 +6,10 @@ import { PageHeader, Card, Stat, Empty, Flash } from "@/components/ui";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { selectedRange } from "@/lib/date-range";
 import { totalsFor } from "@/lib/metrics";
-import { leadStats } from "@/lib/client-reporting";
+import { isEcommerce } from "@/lib/client-reporting";
 import { servicesOf } from "@/lib/client-services";
-import { money, num, rateCell } from "@/lib/format";
+import { money, num } from "@/lib/format";
+import { adCells, countCell } from "@/lib/screen-number-rules";
 import { prettyRange } from "@/lib/dates";
 
 /** What the client pays for: leads and sales (Business Suite, IndiaMART), Google Business Profile calls, ad conversions and Merchant Center. */
@@ -21,18 +22,20 @@ export default async function ResultsPage({ searchParams }: { searchParams: SP }
   const sv = servicesOf(c), offerAds = sv.includes("google_ads") || sv.includes("meta_ads");
   const hasAds = offerAds && Boolean((sv.includes("meta_ads") && c.metaAdAccountId) || (sv.includes("google_ads") && c.googleAdsCustomerId));
   const [ads, adsPrev] = hasAds ? await Promise.all([totalsFor(c.id, ["meta", "google_ads"], current), totalsFor(c.id, ["meta", "google_ads"], previous)]) : [null, null];
-  const m = (v: number) => money(v, c.currency);
+  const paid = ads && adsPrev && adCells(ads, adsPrev, false, c.currency), shop = isEcommerce(c);
+  // With ad data, 0 is real for what this client is after: purchases for a shop, leads for the others. The rest is often not tracked, so there 0 in both periods stays a dash.
+  const counted = (key: "leads" | "purchases" | "purchaseRevenue", own = false) => Boolean(paid?.has.now && (own || ads?.[key] || adsPrev?.[key]));
   return <>
     <PageHeader title={title} description={`${c.name} · ${description}`} />
     <DateToolbar />
     <Flash sp={sp} />
-    {ads && adsPrev && <Card title={`Ad conversions · ${prettyRange(current)}`} actions={<Link href={`/ads?client=${c.id}`} className="link text-xs">Ads overview</Link>}>
+    {paid && <Card title={`Ad conversions · ${prettyRange(current)}`} actions={<Link href={`/ads?client=${c.id}`} className="link text-xs">Ads overview</Link>}>
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <Stat label="Ad spend" value={m(ads.spend)} cur={ads.spend} prev={adsPrev.spend} />
-        <Stat label="Leads / conversions" value={num(ads.leads, 1)} cur={ads.leads} prev={adsPrev.leads} />
-        <Stat label="Cost per lead" {...rateCell(leadStats(ads).cpl, leadStats(adsPrev).cpl, m)} invert />
-        <Stat label="Purchases" value={num(ads.purchases, 1)} cur={ads.purchases} prev={adsPrev.purchases} />
-        <Stat label="Purchase value" value={m(ads.purchaseRevenue)} cur={ads.purchaseRevenue} prev={adsPrev.purchaseRevenue} hint={ads.spend && ads.purchaseRevenue ? `Return ${(ads.purchaseRevenue / ads.spend).toFixed(1)}×` : undefined} />
+        <Stat label="Ad spend" {...paid.spend} hasData={paid.has.now} />
+        <Stat label="Leads / conversions" {...paid.results} hasData={counted("leads", !shop)} />
+        <Stat label="Cost per lead" {...paid.cost} hasData={paid.has.now} invert />
+        <Stat label="Purchases" {...countCell(paid.has, ads.purchases, adsPrev.purchases, (v) => num(v, 1))} hasData={counted("purchases", shop)} />
+        <Stat label="Purchase value" {...countCell(paid.has, ads.purchaseRevenue, adsPrev.purchaseRevenue, (v) => money(v, c.currency))} hasData={counted("purchaseRevenue")} hint={ads.spend && ads.purchaseRevenue ? `Return ${(ads.purchaseRevenue / ads.spend).toFixed(1)}×` : undefined} />
       </div>
       <p className="mt-3 text-xs text-slate-500">As reported by Meta and Google Ads. Leads that reached the CRM are counted below, by channel.</p>
     </Card>}

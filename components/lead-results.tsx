@@ -9,10 +9,16 @@ import { linkedinSummary } from "@/lib/linkedin";
 import { CHANNEL_LABEL, type Channel } from "@/lib/crm-attribution-math";
 import { money, num } from "@/lib/format";
 import { prettyRange } from "@/lib/dates";
+import { known, type Known } from "@/lib/report-data-rules";
+import { countCell } from "@/lib/screen-number-rules";
 import { Card, Stat, Table, Badge } from "./ui";
 
 type Range = { start: string; end: string };
 const rate = (v: number | null) => (v === null ? "—" : `${Math.round(v * 100)}%`);
+/** A count with its change: with data 0 is a real 0, and a period without data shows a dash and is compared with nothing. */
+const count = (has: Known, now: number, before: number) => ({ ...countCell(has, now, before, num), hasData: has.now });
+/** These two count the days that sent data, so a period with days and nothing on them is a real 0. */
+const byDays = (s: { cur: { days: number }; old: { days: number } }): Known => ({ now: s.cur.days > 0, before: s.old.days > 0 });
 
 /**
  * Client dashboard: results from Business Suite / IndiaMART (leads → sales by channel), Google Business Profile and Merchant Center.
@@ -62,17 +68,17 @@ export async function LeadResults({ client: c, range, prev, parts = ["leads", "g
       {(gbp || merchant) && <div className="grid gap-6 xl:grid-cols-2">
         {gbp && <Card title={`Google Business Profile · ${prettyRange(range)}`} actions={<Link href={`/local?client=${c.id}&part=reviews`} className="link text-xs">Reviews & replies</Link>}>
           {!gbp.cur.days ? <p className="text-sm text-slate-500">No data for these dates yet. Google publishes it 2–3 days late.</p> : <div className="grid grid-cols-2 gap-4">
-            <Stat label="Calls" value={num(gbp.cur.calls)} cur={gbp.cur.calls} prev={gbp.old.calls} />
-            <Stat label="Website clicks" value={num(gbp.cur.websiteClicks)} cur={gbp.cur.websiteClicks} prev={gbp.old.websiteClicks} />
-            <Stat label="Directions" value={num(gbp.cur.directions)} cur={gbp.cur.directions} prev={gbp.old.directions} />
-            <Stat label="Profile views" value={num(gbp.cur.views)} cur={gbp.cur.views} prev={gbp.old.views} hint={`${num(gbp.cur.searchViews)} Search · ${num(gbp.cur.mapsViews)} Maps`} />
+            <Stat label="Calls" {...count(byDays(gbp), gbp.cur.calls, gbp.old.calls)} />
+            <Stat label="Website clicks" {...count(byDays(gbp), gbp.cur.websiteClicks, gbp.old.websiteClicks)} />
+            <Stat label="Directions" {...count(byDays(gbp), gbp.cur.directions, gbp.old.directions)} />
+            <Stat label="Profile views" {...count(byDays(gbp), gbp.cur.views, gbp.old.views)} hint={`${num(gbp.cur.searchViews)} Search · ${num(gbp.cur.mapsViews)} Maps`} />
           </div>}
           <p className="mt-4 text-sm">{gbp.rating.n ? <>Rating <strong>{(gbp.rating.avg ?? 0).toFixed(1)}★</strong> from {num(gbp.rating.n)} reviews · {gbp.newReviews} new in these dates{gbp.waiting.length ? <> · <Link href={`/local?client=${c.id}&part=reviews#gbp-reviews`} className="link">{gbp.waiting.length}{gbp.waiting.length === 10 ? "+" : ""} waiting for a reply</Link></> : " · all replied"}</> : "No reviews yet."}</p>
         </Card>}
         {merchant && <Card title={`Merchant Center · ${prettyRange(range)}`}>
           <div className="grid grid-cols-2 gap-4">
-            <Stat label="Shopping clicks" value={num(merchant.cur.clicks)} cur={merchant.cur.clicks} prev={merchant.old.clicks} hint={`${num(merchant.cur.adClicks)} ads · ${num(merchant.cur.freeClicks)} free listings`} />
-            <Stat label="Impressions" value={num(merchant.cur.impressions)} cur={merchant.cur.impressions} prev={merchant.old.impressions} />
+            <Stat label="Shopping clicks" {...count(known({ cur: merchant.cur, prev: merchant.old }), merchant.cur.clicks, merchant.old.clicks)} hint={`${num(merchant.cur.adClicks)} ads · ${num(merchant.cur.freeClicks)} free listings`} />
+            <Stat label="Impressions" {...count(known({ cur: merchant.cur, prev: merchant.old }), merchant.cur.impressions, merchant.old.impressions)} />
           </div>
           <div className="mt-4 flex flex-wrap gap-2 text-xs">{Object.entries(merchant.statuses).map(([s, n]) => <Badge key={s} tone={s === "ELIGIBLE" ? "green" : s === "NOT_ELIGIBLE_OR_DISAPPROVED" ? "red" : "amber"}>{STATUS_LABEL[s] ?? s}: {num(n)}</Badge>)}</div>
           {merchant.issues.length > 0 && <div className="mt-4"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Problems to fix</p>
@@ -83,9 +89,9 @@ export async function LeadResults({ client: c, range, prev, parts = ["leads", "g
 
       {linkedin && li && <Card title={`LinkedIn · ${li.config.name} · ${prettyRange(range)}`} actions={li.config.followers ? <span className="text-xs text-slate-500">{num(Number(li.config.followers))} followers</span> : undefined}>
         {!linkedin.cur.days ? <p className="text-sm text-slate-500">No LinkedIn data for these dates yet.</p> : <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <Stat label="Impressions" value={num(linkedin.cur.impressions)} cur={linkedin.cur.impressions} prev={linkedin.old.impressions} />
-          <Stat label="Clicks" value={num(linkedin.cur.clicks)} cur={linkedin.cur.clicks} prev={linkedin.old.clicks} />
-          <Stat label="Reactions & comments" value={num(linkedin.cur.likes + linkedin.cur.comments)} cur={linkedin.cur.likes + linkedin.cur.comments} prev={linkedin.old.likes + linkedin.old.comments} hint={`${num(linkedin.cur.shares)} reposts`} />
+          <Stat label="Impressions" {...count(byDays(linkedin), linkedin.cur.impressions, linkedin.old.impressions)} />
+          <Stat label="Clicks" {...count(byDays(linkedin), linkedin.cur.clicks, linkedin.old.clicks)} />
+          <Stat label="Reactions & comments" {...count(byDays(linkedin), linkedin.cur.likes + linkedin.cur.comments, linkedin.old.likes + linkedin.old.comments)} hint={`${num(linkedin.cur.shares)} reposts`} />
           <Stat label="Engagement rate" value={linkedin.engagementRate === null ? "—" : `${(linkedin.engagementRate * 100).toFixed(1)}%`} cur={linkedin.engagementRate ?? undefined} prev={linkedin.prevEngagementRate ?? undefined} hint="Clicks, reactions, comments, reposts ÷ impressions" />
         </div>}
       </Card>}
