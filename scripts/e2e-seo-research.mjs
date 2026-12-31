@@ -14,6 +14,8 @@ import { runResearchAi, testResearchAi } from "../lib/seo-research-ai.ts";
 import * as K from "../lib/mcp-research.ts";
 import * as M from "../lib/mcp-sop.ts";
 import { editSchema } from "../lib/seo-research-schema.ts";
+import { excludeEdit } from "../lib/seo-research-edit.ts";
+import { excludeFor, needOf } from "../lib/seo-research-rules.ts";
 import { placesIn } from "../lib/area-rules.ts";
 
 if (!process.env.DATABASE_URL) { console.log("DATABASE_URL not set; skipping."); process.exit(0); }
@@ -121,6 +123,19 @@ test("bulk exclude through the connector keeps what a person kept, and every pla
   for (const x of [a, b]) assert.deepEqual([x.kept, x.excluded, x.onHold, x.undecided, x.ofWhichExcludedByRuleNotConfirmed, x.noSearchData], [screen.kept, screen.excluded, screen.held, screen.undecided, screen.byRule, screen.noData]);
   assert.deepEqual([facts.pending, facts.pendingByRule], [screen.undecided, screen.byRule]); assert.equal(screen.kept + screen.excluded + screen.held + screen.undecided + screen.noData, total);
   const l = await M.keywordList(c, { contains: "hook brass", verdict: "pending" }); assert.equal(l.keywords[0].verdict, "Excluded by rule, not confirmed"); assert.equal((await M.keywordList(c, { contains: "hook brass", verdict: "exclude" })).total, 0);
+});
+
+test("“Needs you” by reason: one count everywhere, and each reason kept when groups are excluded together", async () => {
+  await db.insert(seoKeywords).values(["hall light bihar", "hall light kerala", "hall light", "orbit light house"].map((keyword, i) => ({ clientId: c.id, keyword, searches: 90 - i, volumeKnown: true, sources: ["research"], intent: i === 3 ? "navigational" : "transactional" })));
+  const all = await K.researchTool(c, {}), list = async (because) => (await K.researchTool(c, { because, limit: 300 })), far = await list("place"), other = await list("business"), rest = await list("other");
+  assert.deepEqual(all.counts.needsYouBecause, { "Names another city or state": far.paging.total, "Wants another business": other.paging.total, "Everything else": rest.paging.total }); assert.equal(far.paging.total + other.paging.total + rest.paging.total, all.counts.needsYou);
+  assert.deepEqual(far.groups.map((g) => g.mainKeyword).sort(), ["hall light bihar", "hall light kerala"]); assert.ok(far.groups.every((g) => g.list === "Needs you" && g.needsYouBecause === "Names another city or state")); assert.ok(other.groups.some((g) => g.mainKeyword === "orbit light house")); assert.ok(rest.groups.some((g) => g.mainKeyword === "hall light"));
+  assert.equal((await K.researchTool(c, { because: "place", list: "done" })).paging.total, 0);
+
+  const d = await R.readResearch(c.id), pool = d.groups.filter((g) => g.tab === "needs" && needOf(g, d.state, d.sorter) !== "other"), out = excludeEdit(d.state, pool.map((g) => ({ ids: g.ids, reason: excludeFor(g, d.state, d.sorter) }))), before = await shot();
+  const r = await edit(editSchema.parse(JSON.parse(JSON.stringify(out.edit)))); assert.match(r.label, new RegExp(`Exclude ${pool.length} groups`));
+  assert.deepEqual([(await row("hall light bihar")).excludeReason, (await row("orbit light house")).excludeReason, (await row("hall light")).verdict], ["location", "competitor", "pending"]); assert.deepEqual((await K.researchTool(c, {})).counts.needsYouBecause, { "Names another city or state": 0, "Wants another business": 0, "Everything else": rest.paging.total });
+  await edit("undo"); assert.equal(await shot(), before, "one step to undo");
 });
 
 test("AI: no verdicts, a rule beats it, the test finds wrong sure excludes", async () => {

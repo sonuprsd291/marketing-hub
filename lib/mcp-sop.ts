@@ -6,7 +6,7 @@ import { db, clients, seoKeywords, type Client } from "./db";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
 import { workbook, sopFacts, addQueries, logAiCheck, listServices, saveOwnSeeds, ownSeedsOf, workflowRow, clearSheet, clearCount, undoClear, CLEAR_LABEL, applyProfile, profileTerms, type ClearScope, findPlannerKeywords, importKeywords, expandAutocomplete, refreshKeywordData, readPage, writeBrief, collectQueries, healthCheck, auditAiAccess, profileState, type PageAudit, type Brief, type RunReport, listRuns, skippedKeywords, autoExcluded } from "./seo-sop";
-import { SKIP_LABEL, type SkipReason } from "./seo-rank-rules";
+import { MAX_ADD, SKIP_LABEL, type SkipReason } from "./seo-rank-rules";
 import { stepStates, currentStep, countText, type Ticks } from "./seo-sop-steps";
 import { seedBatches } from "./seo-seed-rules";
 import { bumpRev, editResearch, readResearch } from "./seo-research";
@@ -163,7 +163,7 @@ export async function keywordList(c: Client, a: { list?: "sheet" | "skipped"; ve
   const source = a.source === "planner" ? "research" : a.source === "typed" ? "manual" : a.source;
   if (a.list === "skipped") {
     const rows = (await skippedKeywords(c.id, { source })).filter((k) => (!text || k.keyword.includes(text)) && (!svc || k.serviceId === svc.id));
-    return { ...page(rows, (k) => ({ keyword: k.keyword, searches: k.source === "gsc" ? null : k.searches, ...(k.source === "gsc" ? { impressions: k.searches } : {}), service: k.serviceId ? nameOf.get(k.serviceId) ?? null : null, foundIn: SOURCE_LABEL[k.source], skippedBecause: k.why ?? SKIP_LABEL[k.reason] })), lastRuns: (await listRuns(c.id)).map((r) => ({ source: SOURCE_LABEL[r.source as KeywordSource] ?? r.source, at: r.at, ...runOut(r) })), note: "From each source's last run. A person can add them in SEO → Keyword research → Skipped keywords." };
+    return { ...page(rows, (k) => ({ keyword: k.keyword, searches: k.source === "gsc" ? null : k.searches, ...(k.source === "gsc" ? { impressions: k.searches } : {}), service: k.serviceId ? nameOf.get(k.serviceId) ?? null : null, foundIn: SOURCE_LABEL[k.source], skippedBecause: k.why ?? SKIP_LABEL[k.reason] })), lastRuns: (await listRuns(c.id)).map((r) => ({ source: SOURCE_LABEL[r.source as KeywordSource] ?? r.source, at: r.at, ...runOut(r) })), note: `From each source's last run. “${SKIP_LABEL.over_limit}”: nothing is wrong with them, the run was full; the next pull adds the next ${MAX_ADD}, the services and own searches taking turns, most searched first. Ones naming another city or state come after all the others. A person can add any of them in SEO → Keyword research → Skipped.` };
   }
   const rows = (await db.select().from(seoKeywords).where(eq(seoKeywords.clientId, c.id)).orderBy(sql`${seoKeywords.searches} desc nulls last`, asc(seoKeywords.keyword)))
     .filter((k) => (!a.verdict || (autoExcluded(k) ? "pending" : k.verdict) === a.verdict) && (!source || k.sources.includes(source)) && (!svc || k.serviceId === svc.id) && (!text || k.keyword.includes(text)));

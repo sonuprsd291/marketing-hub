@@ -4,7 +4,7 @@
  * profile needs a person's check before page briefs. Pure (no server imports) so scripts/test-seo-profile-rules.mjs can import it.
  */
 import { PROFILE_FIELDS, type BusinessProfile } from "./business-profile";
-import { PLACES, isRealKeyword, normKw, singular, type ExcludeReason } from "./seo-sop-keywords";
+import { PLACES, isRealKeyword, normKw, otherNames, singular, type ExcludeReason } from "./seo-sop-keywords";
 
 // ─── Terms from the profile ─────────────────────────────
 const plain = (s: string) => normKw(s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[-–—+&]/g, " "));
@@ -118,7 +118,7 @@ export function readAvoid(f: Pick<FilterInput, "profile" | "services">) {
 export function offerMatch(f: FilterInput & { areas: string[]; segments: string[]; alternatives: string[] }): (keyword: string) => boolean {
   const names = new Set(f.services.flatMap(wordsOf)), other = new Set(f.alternatives.flatMap(wordsOf)), offers = new Set(offerLines(f).flatMap(wordsOf).filter((w) => !PLAIN_WORDS.has(w)));
   const known = new Set([...offers, ...wordsOf(f.profile?.keywords ?? "")].filter((w) => names.has(w) || !other.has(w)));
-  for (const w of [...f.areas, ...f.segments, ...PLACES, f.name].flatMap(wordsOf)) known.add(w);
+  for (const w of [...f.areas, ...otherNames(f.areas), ...f.segments, ...PLACES, f.name].flatMap(wordsOf)) known.add(w);
   return (keyword) => { const kw = wordsOf(keyword); return kw.some((w) => offers.has(w)) && kw.every((w) => known.has(w) || PLAIN_WORDS.has(w) || !isRealKeyword(w)); };
 }
 

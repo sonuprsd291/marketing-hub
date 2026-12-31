@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { profileFilter } from "../lib/seo-profile-rules.ts";
-import { coreOf, seedKeywords, sopIntent, pageTypeFor, suggestVerdict, priorityFor, shouldUntrack, clusterKeywords, decideAction, cannibalisation, rankGroupName, workOrderKey, splitList, splitLines, factLines, isList, isRealKeyword, emptySeed, notSeedable, googleSearchUrl } from "../lib/seo-sop-keywords.ts";
+import { SAME_CITY, ownPlaces, placeServed, coreOf, seedKeywords, sopIntent, pageTypeFor, suggestVerdict, priorityFor, shouldUntrack, clusterKeywords, decideAction, cannibalisation, rankGroupName, workOrderKey, splitList, splitLines, factLines, isList, isRealKeyword, emptySeed, notSeedable, googleSearchUrl } from "../lib/seo-sop-keywords.ts";
 
 const svc = { name: "Paper Cups", segments: ["hotels", "offices"], problems: ["disposable cups for tea stall"], alternatives: ["plastic cups"], areas: ["Delhi", "Noida"] };
 
@@ -56,6 +56,25 @@ test("a client who serves India keeps searches that name an Indian city", () => 
   }
   assert.equal(suggestVerdict(k("paper cups supplier in pune", { serpShows: "service" }), { ...ctx, areas: ["India"] }).verdict, "keep");
   assert.equal(suggestVerdict(k("paper cups in pune"), { ...ctx, areas: ["Delhi"] }).reason, "location", "a city client still drops other cities");
+});
+
+test("a city's two names are one place, and a state or “Delhi NCR” covers its cities", () => {
+  const says = (city, ...areas) => suggestVerdict(k(`paper cups in ${city}`), { ...ctx, areas }).reason;
+  for (const [a, b] of [["gurgaon", "Gurugram"], ["gurugram", "Gurgaon"], ["bangalore", "Bengaluru"], ["bengaluru", "Bangalore"], ["mumbai", "Bombay"], ["new delhi", "Delhi"], ["vadodara", "Baroda"]]) assert.equal(says(a, b), null, `${a} is ${b}`);
+  assert.deepEqual([says("noida", "Delhi NCR"), says("gurugram", "Delhi-NCR"), says("faridabad", "Haryana"), says("kochi", "Kerala"), says("dubai", "UAE")], [null, null, null, null, null]);
+  assert.deepEqual([says("pune", "Gurugram"), says("delhi", "Haryana"), says("chennai", "Kerala"), says("usa", "India")], ["location", "location", "location", "location"], "other cities still are");
+  for (const names of SAME_CITY) for (const a of names) for (const b of names) assert.ok(placeServed(a, [b]), `${a} is ${b}`);
+});
+
+test("own places and other ones: for the order of a pull and for sorting what a person reads", () => {
+  const other = (areas, keyword, sells) => ownPlaces(areas, sells).named(keyword)?.other ?? null;
+  const metro = ["Delhi", "Gurugram", "Pan-India"];
+  assert.deepEqual(["cups in mumbai", "cups bihar", "cups noida", "cups dubai", "cups baroda"].map((x) => other(metro, x)), Array(5).fill(true), "“Pan-India” beside cities means the cities come first");
+  assert.deepEqual(["cups gurgaon", "cups in new delhi", "delhi to mumbai cups", "cups haryana"].map((x) => other(metro, x)), Array(4).fill(false)); assert.equal(other(metro, "paper cups"), null); assert.equal(other(metro, "cups in india"), null);
+  assert.deepEqual([other(["India"], "cups in pune"), other(["India"], "cups bihar"), other(["India"], "cups dubai")], [false, false, true], "serves all of India: no place in India is another one");
+  for (const everywhere of [[], ["Worldwide"], ["All over the world"]]) assert.equal(other(everywhere, "cups in pune"), null, String(everywhere));
+  assert.equal(other(["Delhi"], "assam tea"), true); assert.equal(other(["Delhi"], "assam tea", ["Assam tea"]), null, "a place in what the client sells is no place"); assert.equal(other(["Delhi"], "assam tea in pune", ["Assam tea"]), true);
+  const p = ownPlaces(metro); assert.deepEqual([p.other("Patna"), p.other("gurgaon"), p.other("Pan India"), p.other("")], [true, false, false, false]);
 });
 
 test("keeps buyer keywords once Google has been checked, with priority by intent", () => {

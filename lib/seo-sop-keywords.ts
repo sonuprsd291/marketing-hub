@@ -189,6 +189,14 @@ export const PLACES = ["india", "usa", "uk", "uae", "dubai", "australia", "canad
 
 /** Indian states, next to the cities above. */
 export const STATES = ["andhra pradesh", "arunachal pradesh", "assam", "bihar", "chhattisgarh", "goa", "gujarat", "haryana", "himachal pradesh", "jharkhand", "karnataka", "kerala", "madhya pradesh", "maharashtra", "manipur", "meghalaya", "mizoram", "nagaland", "odisha", "punjab", "rajasthan", "sikkim", "tamil nadu", "telangana", "tripura", "uttar pradesh", "uttarakhand", "west bengal"];
+/** Cities people write by two names, the usual one first. In the areas served, one name stands for both. */
+export const SAME_CITY: string[][] = [["delhi", "new delhi"], ["bangalore", "bengaluru"], ["gurgaon", "gurugram"], ["mumbai", "bombay"], ["kolkata", "calcutta"], ["chennai", "madras"], ["mysore", "mysuru"], ["mangalore", "mangaluru"], ["vadodara", "baroda"], ["prayagraj", "allahabad"], ["varanasi", "banaras"], ["kochi", "cochin"], ["thiruvananthapuram", "trivandrum"], ["visakhapatnam", "vizag"], ["pondicherry", "puducherry"]];
+/** The state or region the cities above lie in, so “Haryana” or “Delhi NCR” in the areas served covers its cities. */
+export const CITIES_IN: Record<string, string[]> = {
+  ncr: ["delhi", "noida", "gurgaon", "faridabad", "ghaziabad"], haryana: ["gurgaon", "faridabad", "chandigarh"], punjab: ["ludhiana", "amritsar", "chandigarh"], "uttar pradesh": ["noida", "ghaziabad", "lucknow", "kanpur", "agra", "varanasi", "meerut", "prayagraj"], uttarakhand: ["dehradun"], kashmir: ["jammu", "srinagar"],
+  rajasthan: ["jaipur", "jodhpur", "udaipur"], gujarat: ["ahmedabad", "surat", "vadodara", "rajkot"], maharashtra: ["mumbai", "navi mumbai", "thane", "pune", "nagpur"], "madhya pradesh": ["indore", "bhopal"], chhattisgarh: ["raipur"], bihar: ["patna"], jharkhand: ["ranchi"], odisha: ["bhubaneswar"], "west bengal": ["kolkata", "siliguri"], assam: ["guwahati"],
+  telangana: ["hyderabad"], "andhra pradesh": ["visakhapatnam", "vijayawada"], karnataka: ["bangalore", "mysore", "mangalore"], "tamil nadu": ["chennai", "coimbatore", "madurai"], kerala: ["kochi", "thiruvananthapuram"], uae: ["dubai"],
+};
 
 export type VerdictContext = {
   /** What the client profile rules out: never sold, never said, competitor brands (profileFilter). */
@@ -211,8 +219,37 @@ export type VerdictSuggestion = { verdict: Verdict; reason: ExcludeReason | null
 
 /** The places in PLACES outside India; every other one is India or a city in it. */
 const ABROAD = new Set(["usa", "uk", "uae", "dubai", "australia", "canada", "singapore", "nepal", "bangladesh", "sri lanka", "pakistan", "china"]);
-/** Areas the business serves include this place. "India" (also "Pan-India") covers every Indian city; a state covers its cities only when they are listed. */
-export const placeServed = (place: string, areas: string[]) => areas.some((a) => hasWord(a, place) || hasWord(place, a) || (!ABROAD.has(place) && hasWord(a.replace(/-/g, " "), "india")));
+/** Areas the business serves include this place, by either of its names. “India” (also “Pan-India”) covers every Indian city, a state or “Delhi NCR” the cities in it. */
+export function placeServed(place: string, areas: string[]): boolean {
+  const names = SAME_CITY.find((g) => g.includes(place)) ?? [place], within = Object.keys(CITIES_IN).filter((s) => CITIES_IN[s].some((c) => names.includes(c)));
+  return areas.map((a) => a.replace(/-/g, " ")).some((a) => names.some((n) => hasWord(a, n) || hasWord(n, a)) || within.some((s) => hasWord(a, s)) || (!ABROAD.has(place) && hasWord(a, "india")));
+}
+/** The other names of the cities in the areas served: “Vadodara” is also searched as “baroda”. */
+export const otherNames = (areas: string[]) => SAME_CITY.filter((g) => areas.some((a) => g.some((n) => hasWord(a, n)))).flat();
+/** Areas that say “everywhere”: beside a client's own places they are a catch-all, not one more place. */
+const EVERYWHERE = /(?:^| )(?:india|bharat|nationwide|worldwide|country|world)(?: |$)|^(?:national|global|international|everywhere|anywhere)$/;
+/** Every city, state and region above, longest first, so “new delhi” is read whole. */
+const NAMED = new RegExp(`(?<=^| )(?:${[...new Set([...PLACES, ...STATES, ...Object.keys(CITIES_IN), ...SAME_CITY.flat()])].filter((p) => p !== "india").sort((a, b) => b.length - a.length).join("|")})(?= |$)`, "g");
+/**
+ * Tells the client's own places from other ones. Only for the order of a pull and for sorting what a person reads: it
+ * never excludes. Beside cities, “Pan India” means the cities come first; a client that lists only “India” has no other
+ * place in India. A place that is part of what the client sells (its name, services, searches or offer) isn't another one.
+ */
+export function ownPlaces(areas: string[], sells: string[] = []) {
+  const flat = (s: string) => normKw(s).replace(/-/g, " "), given = areas.map(flat).filter(Boolean), mine = given.filter((a) => !EVERYWHERE.test(a)), base = mine.length ? mine : given, texts = sells.map(flat), seen = new Map<string, "own" | "other" | "sold">();
+  const all = !mine.length && !given.some((a) => hasWord(a, "india"));
+  const read = (p: string) => {
+    let r = seen.get(p);
+    if (!r) seen.set(p, (r = texts.some((t) => hasWord(t, p)) ? "sold" : placeServed(p, base) || Object.keys(CITIES_IN).some((s) => hasWord(p, s) && CITIES_IN[s].some((c) => placeServed(c, base))) ? "own" : "other"));
+    return r;
+  };
+  return {
+    /** A city, state or country that isn't one of the client's own. */
+    other: (place: string) => { const p = flat(place); return !all && !!p && !EVERYWHERE.test(p) && read(p) === "other"; },
+    /** The place a search is about, or null when it names none. One that names an own place too is about that one. */
+    named: (keyword: string) => { const at = all ? [] : flat(keyword).match(NAMED) ?? [], own = at.find((p) => read(p) === "own"), place = own ?? at.find((p) => read(p) === "other"); return place ? { place, other: !own } : null; },
+  };
+}
 
 /**
  * SOP step 2: Keep, Exclude or Hold, with the reason. Judged by the client profile, the words and the areas served,

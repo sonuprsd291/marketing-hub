@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { mock, reset } from "./fixtures/keyword-data-mock.mjs";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "../lib/db/index.ts";
-import { clients, settings, integrations, seoKeywords, users } from "../lib/db/schema.ts";
+import { clients, settings, integrations, seoKeywordRuns, seoKeywords, users } from "../lib/db/schema.ts";
 import { saveKeywordDataConfig } from "../lib/keyword-data-config.ts";
 import { KEYWORD_DATA_DEFAULTS } from "../lib/keyword-data-math.ts";
 import { MAX_ADD } from "../lib/seo-rank-rules.ts";
@@ -28,7 +28,7 @@ const CASES = [
 const saved = {}, owner = { userId: "", email: "e2e-keywords@example.invalid", name: "E2E", role: "admin", scope: "hub:read hub:write" };
 const setMode = (value) => db.insert(settings).values({ key: "claude_write_mode", value }).onConflictDoUpdate({ target: settings.key, set: { value } });
 const sheet = (id) => db.select().from(seoKeywords).where(eq(seoKeywords.clientId, id));
-const names = CASES.map((x) => x.name);
+const TURNS = "E2E queues", names = [...CASES.map((x) => x.name), TURNS];
 /** 1,500 ideas for the first service, 30 for the others, unrelated searches with huge volumes, and unsearched ones. The second run shuffles order and volumes. */
 let turn = 0;
 const ideas = (x) => (seeds) => {
@@ -105,6 +105,34 @@ for (const x of CASES) test(`${x.name}: Step 1 twice, nothing that qualifies dis
   const local = await M.keywordList(c, { source: "area", contains: x.local }); assert.ok(local.keywords.some((k) => k.keyword === x.local && k.searches === "No search data"));
   const sk = await M.keywordList(c, { list: "skipped", limit: 5 }); assert.equal(sk.keywords.length, 5); assert.ok(sk.keywords.every((k) => k.skippedBecause) && sk.lastRuns.length >= 2);
   assert.equal(mock.calls.filter((q) => q.host === "dataforseo").length, 0, "never the paid source");
+});
+
+test("every service and own search takes its turn, most searched first, other cities last; the next pull goes on where this one stopped", async () => {
+  const [made] = await db.insert(clients).values({ name: TURNS, active: true, businessProfile: { markets: "Pan India" } }).returning(), id = made.id, c = made;
+  const svc = await sop.saveService(id, { name: "Pottery class", kind: "service", areas: "Delhi\nGurugram" }); await sop.saveOwnSeeds(id, "clay workshop");
+  const make = (n, text, from) => Array.from({ length: n }, (_, i) => [text(i), from - i]);
+  const near = [...make(900, (i) => `pottery class e${i}q`, 9000), ...make(880, (i) => `clay workshop e${i}q`, 1000), ...make(20, (i) => `pottery class gurgaon e${i}q`, 40)], far = make(300, (i) => `pottery class in ${["mumbai", "bihar", "baroda"][i % 3]} e${i}q`, 90000);
+  mock.ideas = () => [...far, ...near]; reset();
+  const sheetNow = async () => new Set((await sheet(id)).map((k) => k.keyword)), count = (s, text) => [...s].filter((k) => /e\d+q$/.test(k) && k.startsWith(text)).length, isFar = (k) => /in (mumbai|bihar|baroda) e/.test(k);
+
+  const r1 = await sop.findPlannerKeywords(c, null), one = await sheetNow();
+  assert.deepEqual([count(one, "pottery class"), count(one, "clay workshop")], [500, 500], "a small topic gets as many turns as a big one"); assert.ok(one.has("pottery class e0q") && one.has("clay workshop e499q") && !one.has("clay workshop e500q"), "most searched first");
+  assert.ok(![...one].some(isFar)); assert.deepEqual([r1.reasons.over_limit, r1.reasons.place], [800, 300]);
+  const list = await sop.skippedKeywords(id, { source: "research" }); assert.deepEqual([...new Set(list.map((s) => s.reason))], ["over_limit", "place"]);
+  for (const reason of ["over_limit", "place"]) { const n = list.filter((s) => s.reason === reason).map((s) => s.searches); assert.deepEqual(n, [...n].sort((a, b) => b - a), reason); }
+
+  // A run saved before other cities had their own reason, and areas that change later: the list follows today's areas.
+  const [run] = await db.select().from(seoKeywordRuns).where(eq(seoKeywordRuns.clientId, id)).then((l) => l.filter((x) => x.source === "research"));
+  await db.update(seoKeywordRuns).set({ skipped: run.skipped.map((s) => (s.reason === "place" ? { ...s, reason: "over_limit" } : s)) }).where(eq(seoKeywordRuns.clientId, id));
+  const place = async () => (await sop.skippedKeywords(id, { reason: "place" })).length; assert.equal(await place(), 300);
+  await sop.saveService(id, { name: "Pottery class", areas: "Delhi\nGurugram\nBombay" }, svc); assert.equal(await place(), 200, "Bombay is Mumbai"); await sop.saveService(id, { name: "Pottery class", areas: "Delhi\nGurugram" }, svc);
+  const sk = await M.keywordList(c, { list: "skipped", limit: 500, offset: 600 }); assert.deepEqual([...new Set(sk.keywords.map((k) => k.skippedBecause))], ["Next in line", "Names another city or state"]); assert.match(sk.note, /Next in line/);
+
+  // The next pull: what was left near, then the other cities, still by searches. The third one ends it.
+  const r2 = await sop.findPlannerKeywords(c, null), two = await sheetNow(); assert.equal(near.every(([k]) => two.has(k)), true); assert.deepEqual([[...two].filter(isFar).length, r2.reasons.over_limit ?? 0, r2.reasons.place], [200, 0, 100]); assert.ok(two.has(far[199][0]) && !two.has(far[200][0]));
+  const r3 = await sop.findPlannerKeywords(c, null), three = await sheetNow(); assert.equal(far.every(([k]) => three.has(k)), true); assert.equal(r3.reasons.place ?? 0, 0);
+  // “Gurgaon” is the Gurugram the client serves: nothing suggests to exclude it.
+  const { groups, state } = await R.readResearch(id), g = groups.find((x) => x.ids.some((i) => state.kws[i].k === "pottery class gurgaon e0q")); assert.notEqual(g.tab, "exclude"); assert.equal(g.area, "gurgaon");
 });
 
 test("saving a service through the connector keeps the fields that weren't sent", async () => {
