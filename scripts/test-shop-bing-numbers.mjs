@@ -83,7 +83,7 @@ async function bing(now, before) {
   const query = { from: () => query, where: async () => [] };
   const { BingPanel } = load("components/bing-panel.tsx", {
     "@/components/ui": ui, "drizzle-orm": { and: nothing, eq: nothing, sql: nothing }, "@/lib/db": { db: { select: () => query }, indexStatus: {} }, "@/lib/service-config": { getBingKey: async () => "key" }, "@/lib/metrics": metrics({ bing: { now, before } }),
-    "@/lib/integrations/bing": { bingSites: async () => [], matchSite: () => ({ url: "https://acme.test" }), bingQueries: async () => [{ key: "cups", clicks: 2, impressions: 40, position: 4 }], bingPages: async () => [] },
+    "@/lib/integrations/bing": { bingSites: async () => [], matchSite: () => ({ url: "https://acme.test" }), bingQueries: async () => [{ key: "a search", clicks: 2, impressions: 40, position: 4 }], bingPages: async () => [] },
   });
   return (await seen(element(BingPanel, { client: { id: "1", website: "https://acme.test" }, cur: "now", prev: "before" }))).match(/Bing search (.*?) Top Bing queries/)[1];
 }
