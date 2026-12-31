@@ -87,7 +87,7 @@ export function clientLines(d: ReportData): string[] {
   if (d.pageLeads && goalsKnown(d).now) {
     const p = d.pageLeads, top = p.rows.filter((r) => r.leads > 0).slice(0, 3);
     out.push(`**${leadWord(p.source)} by page:** ${p.total ? num(p.total) : "none"} this ${period}${p.prevTotal ? ` (${before(p.prevTotal)})` : ""}${p.search ? `, ${num(p.search)} of them from search` : ""}.${top.length ? ` Top pages: ${top.map((r) => `${place(r.page)} (${num(r.leads)})`).join(", ")}.` : ""}`);
-  }
+  } else if (d.pageLeads && !d.analytics) missing.push("Goal completions by page"); // Without a website section, nothing else says so.
 
   if (d.analytics) {
     const { cur, prev } = d.analytics;

@@ -10,6 +10,7 @@ import { FIELDS } from "./onpage/fields";
 import { parsePlan, textOf } from "./onpage/blocks";
 import { healthScore, changeResults } from "./onpage/scores";
 import { totalsFor, type Totals } from "./metrics";
+import { reportBlock } from "./report-data-rules";
 import type { Range } from "./dates";
 
 export type SeoWorkItem = { page: string; what: string; before: string; after: string };
@@ -53,7 +54,7 @@ export async function seoWorkFor(c: Client, period: Range, seoCur: Range, seoPre
   ]);
   const sop = await sopWork(c.id, start, end, done.filter((ch) => ch.source === "sop").map((ch) => ch.sourceId)).catch(() => null);
   const items = done.slice(-12).map((ch) => ({ page: path(ch.url), ...describeChange(ch.field, ch.before, ch.after, ch.target) }));
-  const bing = bingCur && (bingCur.clicks || bingCur.impressions) && bingPrev ? { cur: bingCur, prev: bingPrev } : undefined;
+  const bing = reportBlock(bingCur, bingPrev);
   return {
     verified: done.length, inProgress: moving.length, items,
     results: changeResults(measured),
