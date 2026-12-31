@@ -76,7 +76,7 @@ const report = (l) => ({ type: "monthly", client: { name: "Acme", currency: "INR
 const html = (l) => renderReportHtml({ agency: "DBS", footer: null, summary: "", clientName: "Acme", data: report(l) });
 test("the report shows the profile, each branch and the month's searches", () => {
   const h = html(local({ branches: [{ label: "Delhi <b>", cur: n(50, 30), prev: n(30, 30), newReviews: 5, rating: 4.9 }, { label: "Pune", cur: n(10, 10), prev: null, newReviews: 2, rating: null }], searches: { month: "2026-11", lists: [{ label: "Delhi", rows: [{ keyword: "laptop repair <x>", people: "under 15" }] }] } }));
-  for (const t of [/Google Business Profile · 1 Nov/, /\+50\.0%/, /Delhi &lt;b&gt;/, /was 30/, /find you in November 2026/, /laptop repair &lt;x&gt;/, /under 15/, /4\.8★ from 320 reviews/]) assert.match(h, t);
+  for (const t of [/Google Business Profile · 1 Nov/, /\+50\.0%/, /Delhi &lt;b&gt;/, /was\u00a030/, /find you in November 2026/, /laptop repair &lt;x&gt;/, /under 15/, /4\.8★ from 320 reviews/]) assert.match(h, t);
   assert.doesNotMatch(renderReportHtml({ agency: "DBS", footer: null, summary: "", clientName: "Acme", data: report(undefined) }), /Google Business Profile/);
 });
 test("no earlier data means no comparison, and late days are said out loud", () => {
