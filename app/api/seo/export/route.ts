@@ -58,7 +58,7 @@ export async function GET(req: Request) {
           const d = await exploreGsc(client, { start, end, groupBy: p.groupBy, queries: p.keywords.length ? p.keywords : undefined, queryContains: p.q || undefined, pageContains: p.page || undefined, country: p.country, device: p.device, appearance: p.appearance || undefined, sort: p.sort, limit: GSC_STORE.maxLimit, offset, compare: p.compare });
           rows.push(...d.rows.map((r) => {
             const prev = "previous" in r ? r.previous : null, found = "found" in r ? r.found : true;
-            return [...p.groupBy.map((g) => r[g] ?? ""), r.clicks, r.impressions, r.ctr, r.position, ...(p.compare ? [prev?.clicks ?? null, prev?.impressions ?? null, prev?.position ?? null] : []), ...(p.keywords.length ? [found ? "yes" : "no impressions"] : []), ...(p.groupBy.includes("query") ? [("intent" in r && r.intent) || "", r.volume ?? null] : [])];
+            return [...p.groupBy.map((g) => r[g] ?? ""), r.clicks, r.impressions, r.impressions ? r.ctr : null, r.position, ...(p.compare ? [prev?.clicks ?? null, prev?.impressions ?? null, prev?.position ?? null] : []), ...(p.keywords.length ? [found ? "yes" : "no impressions"] : []), ...(p.groupBy.includes("query") ? [("intent" in r && r.intent) || "", r.volume ?? null] : [])];
           }));
           if (offset + GSC_STORE.maxLimit >= d.total) break;
         }

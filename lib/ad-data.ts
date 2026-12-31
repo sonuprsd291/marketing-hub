@@ -1,7 +1,7 @@
 import "server-only";
 import type { Client } from "./db";
 import { buildReportData, type ReportData, type CampaignLine } from "./jobs/reports";
-import { derived } from "./metrics";
+import { leadStats } from "./client-reporting";
 import { money, num, pct } from "./format";
 
 const cpl = (c: CampaignLine) => (c.leads > 0 ? c.spend / c.leads : null);
@@ -15,8 +15,8 @@ export async function adDataFacts(c: Client, platform: "meta" | "google"): Promi
   const lines: string[] = [];
   const m = (v: number) => money(v, c.currency);
   if (b?.cur.spend) {
-    const t = derived(b.cur);
-    lines.push(`${platform === "google" ? "Google" : "Meta"} Ads, ${d.period.start} to ${d.period.end}: spend ${m(b.cur.spend)}, ${num(b.cur.leads, 1)} leads/conversions, cost per lead ${b.cur.leads ? m(t.cpl) : "n/a"}, click-through rate ${pct(t.ctr)}, cost per click ${m(t.cpc)}.`);
+    const t = leadStats(b.cur), rate = (v: number | null, show: (v: number) => string) => (v === null ? "n/a" : show(v));
+    lines.push(`${platform === "google" ? "Google" : "Meta"} Ads, ${d.period.start} to ${d.period.end}: spend ${m(b.cur.spend)}, ${num(b.cur.leads, 1)} leads/conversions, cost per lead ${rate(t.cpl, m)}, click-through rate ${rate(t.ctr, pct)}, cost per click ${rate(t.cpc, m)}.`);
     const ranked = [...b.campaigns].filter((x) => x.spend > 0);
     const best = ranked.filter((x) => cpl(x) !== null).sort((a, z) => cpl(a)! - cpl(z)!)[0];
     const worst = ranked.sort((a, z) => (cpl(z) ?? Infinity) - (cpl(a) ?? Infinity))[0];

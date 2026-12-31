@@ -71,6 +71,14 @@ test('analysis still saves the checks when AI fails, and explains an unreachable
   await assert.rejects(load('lib/page-analysis.ts',m).analysePage({id:'c1'},{start:'a',end:'b'},{...item,page:'https://evil.example/'}),/other site/);
 });
 
+test('the AI is not told that a page Google never showed is at position 0', async () => {
+  const asked=[],{m}=mocks({'./ai':{brandContext:()=>'',aiJson:async(_,text)=>{asked.push(text);return {};}}}),api=load('lib/page-analysis.ts',m),on={start:'2026-11-01',end:'2026-11-28'};
+  await api.analysePage({id:'c1'},on,{...item,clicks:0,impressions:0,ctr:0,position:0,queries:[]});
+  await api.analysePage({id:'c1'},on,item);
+  assert.match(asked[0],/2026-11-28: 0 clicks \(was 9\), 0 impressions\.\n/);
+  assert.match(asked[1],/2026-11-28: 4 clicks \(was 9\), 300 impressions, CTR 1\.3%, position 7\.5\.\n/);
+});
+
 test('no word-count, H2-count, link-count or FAQPage schema findings (not ranking factors)', () => {
   const o = outlinePage(html, 'https://brand.example/');
   const f = pageFindings(o, [], 'service');
