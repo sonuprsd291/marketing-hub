@@ -1,4 +1,4 @@
-/** A linked account that sent nothing: the AI, the list of drops and the report itself say "no data", never a fall to 0. A real 0 stays a 0. */
+/** A linked account that sent nothing: the AI, the list of drops and the report itself say "no data", never a fall to 0. A real 0 stays a 0. (No data for the period before, in the report's tables: test-report-tables.mjs.) */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { kpiLines } from "../lib/jobs/reports.ts";
@@ -24,7 +24,7 @@ const parts = (now, before) => ({
 });
 const GONE = base(parts(0, 1)), FIRST = base(parts(1, 0)), NEVER = base(parts(0, 0)), FULL = base(parts(1, 1));
 const render = (d) => renderReportHtml({ agency: "DBS", footer: null, data: d, summary: "", clientName: "Acme" });
-const text = (html) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+const text = (html) => html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 /** The table under a heading: a row per number, as [label, this period, previous, change]. */
 const table = (html, title) => {
   const part = html.split("<h2").slice(1).find((s) => s.split("</h2>")[0].includes(title));
@@ -81,42 +81,45 @@ test("the report says there is no data and shows dashes, not a fall to 0", () =>
   assert.deepEqual(cards(html), [["Google clicks", "No data", "this period"], ["Website visits", "No data", "this period"]]);
   assert.deepEqual(table(html, "Organic Search"), [["Clicks from Google", "—", "600", "—"], ["Times shown on Google", "—", "15,000", "—"], ["Click-through rate", "—", "4.00%", "—"], ["Average Google position", "—", "6.0", "—"]]);
   assert.deepEqual(table(html, "Website (Google Analytics)"), [["Website visits", "—", "1,800", "—"], ["Visitors", "—", "1,500", "—"], ["Goal completions", "—", "60", "—"]]);
-  // What the ads cost is known without Analytics.
-  assert.deepEqual(table(html, "Ecommerce"), [["Purchase revenue", "—", "₹36,000", "—"], ["Purchases", "—", "40", "—"], ["Average order value", "—", "₹900", "—"], ["Tracked ad spend", "₹5,000", "₹4,000", "+25.0%"], ["Revenue / tracked ad spend", "—", "9.00x", "—"]]);
-  assert.equal(html.match(/No data available this period\./g).length, 3, "one note per table");
+  assert.equal(html.split("No data available for this month.").length - 1, 2, "one note under each table");
   assert.match(text(html), /★ steel pots 6\.1 — —/);
-  assert.doesNotMatch(text(html), /100\.0%|Not showing|dropped off|Search terms by Google position|Goal completions by page/);
+  assert.doesNotMatch(text(html), /100\.0%|₹0|Not showing|dropped off|Search terms by Google position|Goal completions by page/);
+  assert.match(render({ ...GONE, type: "weekly" }), /No data available for this week\./);
+  // The same words as the summary written without the AI.
+  assert.equal(clientLines(GONE).at(-1), "**No data available for this month:** Online store, Google search, Website.");
+});
+test("online store: sales and ad spend can each be missing, and only those become a dash", () => {
+  const store = (o) => { const html = render({ ...GONE, client: shop, ...o }); return [table(html, "Online store").map((r) => r.slice(1)), text(html.split("Online store")[1]).match(/(?:No |There are no )[^.]*\./g)]; };
+  assert.deepEqual(store({}), [[["—", "₹36,000", "—"], ["—", "40", "—"], ["—", "₹900", "—"], ["₹5,000", "₹4,000", "+25.0%"], ["—", "9.00 times", "—"]], ["No sales data available for this month.", "No data available for this month.", "No data available for this month."]]);
   assert.deepEqual(cards(render({ ...GONE, client: shop }))[0], ["Purchases", "No data", "this period"]);
+  const spent = (spend, previousSpend, cur = site) => store({ ecommerce: { cur, prev: site, spend, previousSpend } });
+  assert.deepEqual(spent(0, 4000)[0].slice(2), [["₹900", "₹900", "+0.0%"], ["—", "₹4,000", "—"], ["—", "9.00 times", "—"]]); assert.equal(spent(0, 4000)[1][0], "No ad data available for this month.");
+  assert.deepEqual(spent(0, 4000, none)[0].slice(3), [["—", "₹4,000", "—"], ["—", "9.00 times", "—"]]); assert.equal(spent(0, 4000, none)[1][0], "No data available for this month.");
+  assert.deepEqual(spent(5000, 0, none)[1].slice(0, 2), ["No sales data available for this month.", "There are no ad figures from the month before to compare with."]);
 });
-test("with nothing before, the report shows a dash instead of 0 and \"new\"", () => {
-  const html = render(FIRST);
-  assert.deepEqual(cards(html), [["Google clicks", "600", "— vs previous"], ["Website visits", "1,800", "— vs previous"]]);
-  assert.deepEqual(table(html, "Organic Search"), [["Clicks from Google", "600", "—", "—"], ["Times shown on Google", "15,000", "—", "—"], ["Click-through rate", "4.00%", "—", "—"], ["Average Google position", "6.0", "—", "—"]]);
-  assert.equal(html.match(/No data available for the previous period, so there is nothing to compare with\./g).length, 3);
-  assert.match(text(html), /★ steel pots — 5\.2 —/); assert.match(text(html), /1–3 1 — — 4–10 2 — —/); assert.match(text(html), /9 goal completions this period, 5 of them from search\. .*\/pots 9 — 5 /);
-  assert.doesNotMatch(text(html), /\bnew\b|Not showing|reached page one|Biggest ranking gains|\(0 before\)/);
-});
-test("no data in either period: no table, only a line at the end, the way it is for ads", () => {
-  const html = render({ ...NEVER, meta: { cur: none, prev: none, campaigns: [] } });
-  assert.match(text(html), /No data available this period: Ecommerce \(Google Analytics\), Meta Ads \(Facebook &amp; Instagram\), Organic Search \(SEO\), Website \(Google Analytics\)\./);
-  assert.deepEqual(cards(html), []); for (const title of ["Ecommerce", "Meta Ads", "Organic Search", "Website"]) assert.equal(table(html, title), undefined, title);
-});
-test("ads with one empty period follow the same rule, and a sum is only compared like for like", () => {
-  const more = t({ ...ads, spend: 6000, leads: 30 }), html = render(base({ meta: { cur: none, prev: ads, campaigns: [] }, googleAds: { cur: more, prev: ads, campaigns: [] } }));
+test("ads with nothing this period follow the same rule, and a sum is only compared like for like", () => {
+  const more = t({ ...ads, spend: 6000, leads: 30 }), block = (cur, prev) => ({ cur, prev, campaigns: [] }), html = render(base({ meta: block(none, ads), googleAds: block(more, ads) }));
   assert.deepEqual(table(html, "Meta Ads")[0], ["Spend", "—", "₹5,000", "—"]); assert.deepEqual(table(html, "Google Ads")[0], ["Spend", "₹6,000", "₹5,000", "+20.0%"]);
-  assert.deepEqual(cards(html), [["Enquiries", "30", "— vs previous"], ["Ad spend", "₹6,000", "— vs previous"]], "without Meta the total would seem to have fallen");
-  assert.deepEqual(cards(render(base({ meta: { cur: more, prev: ads, campaigns: [] }, googleAds: { cur: none, prev: none, campaigns: [] } })))[0], ["Enquiries", "30", "+50.0% vs previous"]);
+  assert.deepEqual(cards(html), [["Enquiries", "30", "no data for Meta Ads this period"], ["Ad spend", "₹6,000", "no data for Meta Ads this period"]], "without Meta the total would seem to have fallen");
+  assert.deepEqual(cards(render(base({ meta: block(more, ads), googleAds: block(none, ads) })))[0][2], "no data for Google Ads this period");
+  assert.deepEqual(cards(render(base({ meta: block(none, ads), googleAds: block(none, none) }))), [["Enquiries", "No data", "this period"], ["Ad spend", "No data", "this period"]]);
+  assert.deepEqual(cards(render(base({ meta: block(more, ads), googleAds: block(none, none) })))[0], ["Enquiries", "30", "+50.0% vs previous"], "an ad account that never ran is no gap");
+});
+test("search terms read from Google on their own count, even when the totals are missing", () => {
+  const seo = (now, before, cur, prev) => ({ ...GONE.seo, cur, prev, keywords: { bands: [{ label: "1–3", keywords: now, prevKeywords: before }], enteredTop10: 1, leftTop10: 0, improved: [], declined: [] } });
+  const said = (d) => [kpiLines(d).find((l) => /^Keyword/.test(l)), clientLines(d).find((l) => /page one/.test(l)), text(render(d)).match(/1–3 .*? (?=Average|SEO|Plain|\d+ search|$)/)?.[0].trim()];
+  assert.deepEqual(said(base({ seo: seo(4, 0, none, search) })), ["Keyword positions: 4 search terms on Google page one (previously 0); 1 reached page one, 0 dropped off.", "**Google page one:** 4 search terms (0 the month before). 1 moved up to page one and 0 dropped off it.", "1–3 4 0 +4"]);
+  assert.deepEqual(said(base({ seo: seo(4, 3, search, none) })), ["Keyword positions: 4 search terms on Google page one (previously 3); 1 reached page one, 0 dropped off.", "**Google page one:** 4 search terms (3 the month before). 1 moved up to page one and 0 dropped off it.", "1–3 4 3 +1"]);
+  assert.deepEqual(said(base({ seo: seo(0, 3, none, search) })), [undefined, undefined, undefined], "terms that nobody could read have not dropped off");
 });
 test("visits without a purchase are a real 0: the fall is shown, counted and told to the AI", () => {
   const d = base({ client: shop, ecommerce: { cur: t({ sessions: 900, users: 700 }), prev: site, spend: 0, previousSpend: 0 } }), html = render(d);
   assert.deepEqual(cards(html), [["Purchases", "0", "−100.0% vs previous"]]);
-  assert.deepEqual(table(html, "Ecommerce").slice(0, 2), [["Purchase revenue", "₹0.00", "₹36,000", "−100.0%"], ["Purchases", "0", "40", "−100.0%"]]);
-  // No ad account sent anything, so what was spent is unknown and not ₹0.
-  assert.deepEqual(table(html, "Ecommerce")[3], ["Tracked ad spend", "—", "—", "—"]);
+  assert.deepEqual(table(html, "Online store").slice(0, 2), [["Sales", "₹0.00", "₹36,000", "−100.0%"], ["Purchases", "0", "40", "−100.0%"]]);
   assert.deepEqual(toneSignals(d).major.map((s) => s.label), ["Purchases", "Purchase revenue"]);
-  assert.match(kpiLines(d)[0], /^Ecommerce \(GA4\): 0 purchases; purchase revenue ₹0\.00 \(-100\.0%\); AOV unavailable; tracked ad spend unavailable;/);
-  // The first purchases ever, in a shop that had visits before: that is new.
-  assert.deepEqual(table(render({ ...d, ecommerce: { ...d.ecommerce, cur: site, prev: t({ sessions: 900 }) } }), "Ecommerce")[1], ["Purchases", "40", "0", "new"]);
+  assert.match(kpiLines(d)[0], /^Ecommerce \(GA4\): 0 purchases; purchase revenue ₹0\.00 \(-100\.0%\); AOV unavailable; tracked ad spend unavailable;/, "no ad account sent anything, so the spend is unknown");
+  // Ads that ran without spending are a real 0 as well.
+  assert.match(kpiLines({ ...d, meta: { cur: t({ impressions: 40 }), prev: ads, campaigns: [] } })[0], /tracked ad spend ₹0\.00; revenue \/ tracked ad spend unavailable/);
   // Analytics had visits and no goals: also real, page by page too.
   const quiet = base({ ...parts(0, 1), analytics: { cur: t({ sessions: 900 }), prev: site } });
   assert.match(text(render(quiet)), /0 goal completions this period \(8 before\)/); assert.match(kpiLines(quiet).join("\n"), /Total 0 \(previous 8\)/);

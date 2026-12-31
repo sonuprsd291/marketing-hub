@@ -105,7 +105,7 @@ test("without the AI, or when it fails, the client reads plain numbers: no notes
     const [{ id }] = (await R.listReports({ client: SOLO, status: "queue" })).reports;
     const [row] = await db.update(reports).set({ summary: old }).where(eq(reports.id, id)).returning();
     const html = await reportHtml(row, solo);
-    assert.match(html, /Meta Ads: no data available for this period\./); assert.match(html, /Website \(Google Analytics\)<\/h2>\s*<p[^>]*>No data available this period\./);
+    assert.match(html, /Meta Ads: no data available for this period\./); assert.match(html, /Website \(Google Analytics\)<\/h2>(?:(?!<h2).)*No data available for this week\./s);
     for (const text of [html, (await R.listReports({ id })).summary]) { assert.doesNotMatch(text, /NO DATA|Do not describe|automated checks/); assert.ok(!text.includes(REASON) && !text.includes(ALERT)); }
     assert.equal((await db.query.reports.findFirst({ where: eq(reports.id, id) })).summary, old);
   } finally {

@@ -1,7 +1,7 @@
 // Report tone: which movements the client summary leads with, which it reframes, which it leaves to the numbers table.
 // Pure logic (no server imports) so scripts/test-report-tone.mjs can import it.
 import type { ReportData } from "./jobs/reports";
-import { empty } from "./report-data-rules";
+import { blank } from "./report-data-rules";
 import { clientNumbers } from "./report-plain-rules";
 
 type T = { clicks: number; impressions: number; sessions: number; conversions: number; spend: number; leads: number; revenue: number; purchases: number; purchaseRevenue: number };
@@ -23,7 +23,7 @@ const MIN_BASE: Record<string, number> = { clicks: 20, sessions: 50, conversions
 
 const pctChange = (cur: number, prev: number) => prev > 0 ? ((cur - prev) / prev) * 100 : null;
 /** Without data in one of the two periods there is nothing to compare: never a win, a dip or a drop. */
-const comparable = (b: Block | undefined): b is Block => !!b && !empty(b.cur) && !empty(b.prev);
+const comparable = (b: Block | undefined): b is Block => !!b && !blank(b.cur) && !blank(b.prev);
 
 function blockSignals(d: ToneData, prefix: string): { out: (Signal & { base: string })[]; combos: Signal[] } {
   const out: (Signal & { base: string })[] = [], combos: Signal[] = [];

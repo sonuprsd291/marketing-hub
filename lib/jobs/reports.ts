@@ -31,7 +31,7 @@ import { aiFeatureOn } from "../ai-features";
 import { learnedContext } from "../ai-learning";
 import { toneSignals, toneBrief, clientFallback, teamFallback, type ToneSignals } from "../report-tone-rules";
 import { withoutAiNotes } from "../report-plain-rules";
-import { empty, goalsKnown } from "../report-data-rules";
+import { adSpendKnown, blank, goalsKnown, termsKnown } from "../report-data-rules";
 import { positionText } from "../seo-number-rules";
 
 export type ChannelBlock = { cur: Totals; prev: Totals };
@@ -196,22 +196,23 @@ export function kpiLines(d: ReportData): string[] {
   const lines: string[] = [];
   /** One channel: its figures, each with the change in brackets, or what is missing. */
   const channel = (label: string, b: ChannelBlock, say: (vs: (k: keyof Totals) => string) => string) => {
-    if (empty(b.cur)) { lines.push(noData(label)); return; }
-    const compare = !empty(b.prev);
+    if (blank(b.cur)) { lines.push(noData(label)); return; }
+    const compare = !blank(b.prev);
     lines.push(`${label}: ${say((k) => compare ? ` (${changeLabel(b.cur[k], b.prev[k])})` : "")}${compare ? "" : NO_PREVIOUS}`);
   };
   if (d.ecommerce) {
     const e = d.ecommerce, s = purchaseStats(e.cur);
-    channel("Ecommerce (GA4)", e, (vs) => `${num(e.cur.purchases)} purchases; purchase revenue ${m(e.cur.purchaseRevenue)}${vs("purchaseRevenue")}; AOV ${s.aov === null ? "unavailable" : m(s.aov)}; tracked ad spend ${e.spend > 0 ? m(e.spend) : "unavailable"}; revenue / tracked ad spend ${e.spend > 0 ? (e.cur.purchaseRevenue/e.spend).toFixed(2)+"x" : "unavailable"}. GA4 is tracked website activity, not store fulfilled orders or profit.`);
+    channel("Ecommerce (GA4)", e, (vs) => `${num(e.cur.purchases)} purchases; purchase revenue ${m(e.cur.purchaseRevenue)}${vs("purchaseRevenue")}; AOV ${s.aov === null ? "unavailable" : m(s.aov)}; tracked ad spend ${adSpendKnown(d).now ? m(e.spend) : "unavailable"}; revenue / tracked ad spend ${e.spend > 0 ? (e.cur.purchaseRevenue/e.spend).toFixed(2)+"x" : "unavailable"}. GA4 is tracked website activity, not store fulfilled orders or profit.`);
   }
   if (d.seo) {
     const { cur, prev } = d.seo, at = (t: Totals) => positionText(derived(t).position, t.impressions).toLowerCase();
-    channel("Organic search", d.seo, (vs) => `${num(cur.clicks)} clicks${vs("clicks")}, ${num(cur.impressions)} impressions${vs("impressions")}, avg position ${at(cur)}${empty(prev) ? "" : ` (previously ${at(prev)})`}.`);
+    channel("Organic search", d.seo, (vs) => `${num(cur.clicks)} clicks${vs("clicks")}, ${num(cur.impressions)} impressions${vs("impressions")}, avg position ${at(cur)}${blank(prev) ? "" : ` (previously ${at(prev)})`}.`);
   }
-  if (d.seo?.keywords && !empty(d.seo.cur)) {
+  const terms = d.seo && termsKnown(d.seo);
+  if (d.seo?.keywords && terms?.now) {
     const k = d.seo.keywords, page1 = k.bands.slice(0, 2), now = page1.reduce((a, b) => a + b.keywords, 0), before = page1.reduce((a, b) => a + b.prevKeywords, 0);
     // Without search data for the period before, every term would look like one that just reached page one.
-    if (empty(d.seo.prev)) lines.push(`Keyword positions: ${num(now)} search terms on Google page one.`);
+    if (!terms.before) lines.push(`Keyword positions: ${num(now)} search terms on Google page one.`);
     else lines.push(`Keyword positions: ${num(now)} search terms on Google page one (previously ${num(before)}); ${k.enteredTop10} reached page one, ${k.leftTop10} dropped off.${k.improved.length ? ` Biggest gains: ${k.improved.slice(0, 3).map((m) => `"${m.query}" ${m.prevPosition} → ${m.position}`).join(", ")}.` : ""}${k.declined.length ? ` Biggest drops: ${k.declined.slice(0, 3).map((m) => `"${m.query}" ${m.prevPosition} → ${m.position}`).join(", ")}.` : ""}`);
   }
   const tg = d.seo?.targets?.filter((t) => t.main && t.position != null) ?? [];
@@ -235,7 +236,7 @@ export function kpiLines(d: ReportData): string[] {
   }
   for (const [label, block] of [["Meta Ads", d.meta], ["Google Ads", d.googleAds]] as const) {
     if (!block) continue;
-    if (empty(block.cur) || empty(block.prev)) {
+    if (blank(block.cur) || blank(block.prev)) {
       channel(label, block, () => `current period spend ${m(block.cur.spend)}, ${num(block.cur.leads, 1)} leads/conversions, CTR ${pct(derived(block.cur).ctr)}.`);
       continue;
     }
