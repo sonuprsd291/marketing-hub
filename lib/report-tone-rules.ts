@@ -1,6 +1,7 @@
 // Report tone: which movements the client summary leads with, which it reframes, which it leaves to the numbers table.
 // Pure logic (no server imports) so scripts/test-report-tone.mjs can import it.
 import type { ReportData } from "./jobs/reports";
+import { empty } from "./report-data-rules";
 import { clientNumbers } from "./report-plain-rules";
 
 type T = { clicks: number; impressions: number; sessions: number; conversions: number; spend: number; leads: number; revenue: number; purchases: number; purchaseRevenue: number };
@@ -21,7 +22,8 @@ export const MAJOR_DROP = 15;
 const MIN_BASE: Record<string, number> = { clicks: 20, sessions: 50, conversions: 3, leads: 3, purchases: 3, revenue: 1, purchaseRevenue: 1, cpl: 1, calls: 10, directions: 10 };
 
 const pctChange = (cur: number, prev: number) => prev > 0 ? ((cur - prev) / prev) * 100 : null;
-const empty = (t: T | undefined) => !t || Object.values(t).every((v) => typeof v !== "number" || v === 0);
+/** Without data in one of the two periods there is nothing to compare: never a win, a dip or a drop. */
+const comparable = (b: Block | undefined): b is Block => !!b && !empty(b.cur) && !empty(b.prev);
 
 function blockSignals(d: ToneData, prefix: string): { out: (Signal & { base: string })[]; combos: Signal[] } {
   const out: (Signal & { base: string })[] = [], combos: Signal[] = [];
@@ -31,12 +33,12 @@ function blockSignals(d: ToneData, prefix: string): { out: (Signal & { base: str
     out.push({ label: prefix + label, base, cur, prev, change: c, key, lowerIsBetter });
   };
   const ecom = d.client.businessType === "ecommerce";
-  if (d.seo) { add("Organic search clicks", "clicks", d.seo.cur.clicks, d.seo.prev.clicks, true); add("Organic search impressions", "impressions", d.seo.cur.impressions, d.seo.prev.impressions, false); }
+  if (comparable(d.seo)) { add("Organic search clicks", "clicks", d.seo.cur.clicks, d.seo.prev.clicks, true); add("Organic search impressions", "impressions", d.seo.cur.impressions, d.seo.prev.impressions, false); }
   if (d.local?.prev) { const { cur, prev } = d.local; add("Calls from the Google profile", "calls", cur.calls, prev.calls, true); add("Direction requests from the Google profile", "directions", cur.directions, prev.directions, true); add("Website clicks from the Google profile", "websiteClicks", cur.websiteClicks, prev.websiteClicks, false); }
-  if (d.analytics) { add("Website sessions", "sessions", d.analytics.cur.sessions, d.analytics.prev.sessions, false); add("Website key events", "conversions", d.analytics.cur.conversions, d.analytics.prev.conversions, true); }
-  if (d.ecommerce) { add("Purchases", "purchases", d.ecommerce.cur.purchases, d.ecommerce.prev.purchases, true); add("Purchase revenue", "purchaseRevenue", d.ecommerce.cur.purchaseRevenue, d.ecommerce.prev.purchaseRevenue, true); }
+  if (comparable(d.analytics)) { add("Website sessions", "sessions", d.analytics.cur.sessions, d.analytics.prev.sessions, false); add("Website key events", "conversions", d.analytics.cur.conversions, d.analytics.prev.conversions, true); }
+  if (comparable(d.ecommerce)) { add("Purchases", "purchases", d.ecommerce.cur.purchases, d.ecommerce.prev.purchases, true); add("Purchase revenue", "purchaseRevenue", d.ecommerce.cur.purchaseRevenue, d.ecommerce.prev.purchaseRevenue, true); }
   for (const [name, b] of [["Meta Ads", d.meta], ["Google Ads", d.googleAds]] as const) {
-    if (!b || empty(b.cur) || empty(b.prev)) continue; // no data is never a drop
+    if (!comparable(b)) continue;
     if (ecom) { add(`${name} purchases`, "purchases", b.cur.purchases, b.prev.purchases, true); add(`${name} purchase value`, "purchaseRevenue", b.cur.purchaseRevenue, b.prev.purchaseRevenue, true); continue; }
     add(`${name} leads`, "leads", b.cur.leads, b.prev.leads, true);
     if (b.cur.leads > 0 && b.prev.leads > 0) add(`${name} cost per lead`, "cpl", b.cur.spend / b.cur.leads, b.prev.spend / b.prev.leads, true, true);
@@ -92,7 +94,7 @@ export function clientFallback(t: ToneSignals, d: ReportData): string {
 /** Team-only brief when AI is off: every metric that got worse, biggest first. Never sent to the client. */
 export function teamFallback(t: ToneSignals): string {
   const bad = [...t.major, ...t.minor];
-  if (!bad.length) return "### Team view\n- Nothing got worse this period.";
+  if (!bad.length) return "### Team view\n- Nothing got worse in the figures we have for this period.";
   return [
     "### Big drops (the client report mentions these once, as what we're improving)",
     ...(t.major.length ? t.major.map((s) => `- ${fmt(s)}`) : ["- None"]),

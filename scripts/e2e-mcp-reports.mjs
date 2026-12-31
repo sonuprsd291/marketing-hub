@@ -69,24 +69,26 @@ test("without the AI, or when it fails, the client reads plain numbers: no notes
   const ai = http.createServer((req, res) => { let b = ""; req.on("data", (d) => (b += d)); req.on("end", () => { asked.push(JSON.parse(b).messages.map((m) => m.content).join("\n")); res.statusCode = answer ? 200 : 400; res.setHeader("content-type", "application/json"); res.end(JSON.stringify(answer ? { choices: [{ message: { content: answer }, finish_reason: "stop" }], usage: {} } : { error: { message: "no credit" } })); }); });
   await new Promise((r) => ai.listen(0, "127.0.0.1", r));
   await db.delete(clients).where(eq(clients.name, SOLO)); await db.delete(settings).where(eq(settings.key, "ai_features"));
-  const [solo] = await db.insert(clients).values({ name: SOLO, website: "https://e2e-reports.invalid", gscSiteUrl: "sc-domain:e2e-reports.invalid", metaAdAccountId: "1", googleAdsCustomerId: "1" }).returning();
+  const [solo] = await db.insert(clients).values({ name: SOLO, website: "https://e2e-reports.invalid", gscSiteUrl: "sc-domain:e2e-reports.invalid", ga4PropertyId: "1", metaAdAccountId: "1", googleAdsCustomerId: "1" }).returning();
   const make = async () => (await R.createReportTool(w, { client: SOLO, type: "weekly", replace: true })).summary;
   try {
     const day = (source, n, o) => ({ clientId: solo.id, source, date: ago(n), ...o });
-    await db.insert(metricsDaily).values([...Array.from({ length: 24 }, (_, i) => day("gsc", i + 1, { clicks: 10, impressions: 100, positionSum: 500 })), ...[1, 2, 3].map((n) => day("google_ads", n, { spend: 100, leads: 1, clicks: 5, impressions: 500 }))]);
+    await db.insert(metricsDaily).values([...Array.from({ length: 24 }, (_, i) => day("gsc", i + 1, { clicks: 10, impressions: 100, positionSum: 500 })), ...[1, 2, 3].map((n) => day("google_ads", n, { spend: 100, leads: 1, clicks: 5, impressions: 500 })), ...[9, 10, 11, 12].map((n) => day("ga4", n, { sessions: 40, users: 30, conversions: 2 }))]);
     await db.insert(alerts).values({ clientId: solo.id, type: "e2e", severity: "critical", message: ALERT, day: ago(1), note: REASON });
 
     process.env.AI_API_KEY = ""; const off = await make();
     assert.equal(asked.length, 0);
     assert.match(off, /- \*\*Google search:\*\* 70 clicks \(no change\), shown 700 times \(no change\), average position 5\.0 \(was 5\.0\)\./);
     assert.match(off, /- \*\*Google Ads:\*\* ₹300 spent, 3 enquiries at ₹100 each\. 1\.00% of ad views led to a click\. There are no figures from the week before to compare with\./);
-    assert.match(off, /- \*\*No data available for this week:\*\* Meta Ads\./);
+    // Analytics sent numbers the week before and nothing since: missing, not a fall to 0.
+    assert.match(off, /- \*\*No data available for this week:\*\* Website, Meta Ads\./); assert.doesNotMatch(off, /What we're improving|100\.0%/);
     assert.doesNotMatch(off, /NO DATA|do not|make no|give no|EXPLAINED|automated check/);
     assert.ok(!off.includes(REASON) && !off.includes(ALERT));
 
     Object.assign(process.env, { AI_API_KEY: "test", AI_BASE_URL: `http://127.0.0.1:${ai.address().port}/v1`, AI_MODEL: "test" });
     assert.equal(await make(), off, "a failed AI call gives the same text as no AI");
     const brief = asked.find((q) => /Tone plan/.test(q));
+    assert.match(brief, /\nWebsite: NO DATA imported/); assert.match(brief, /MENTION EACH OF THESE ONCE.*: none\.\n/);
     assert.match(brief, /Meta Ads: NO DATA imported/); assert.ok(brief.includes(`${ALERT} — EXPLAINED BY OUR TEAM: ${REASON}`), "the AI still gets its notes");
     answer = "### Summary\nA steady week."; assert.equal(await make(), answer, "and what it writes is used as it is");
     answer = " "; assert.equal(await make(), off, "an empty answer is a failed one: the report never goes out without a summary");
@@ -103,7 +105,7 @@ test("without the AI, or when it fails, the client reads plain numbers: no notes
     const [{ id }] = (await R.listReports({ client: SOLO, status: "queue" })).reports;
     const [row] = await db.update(reports).set({ summary: old }).where(eq(reports.id, id)).returning();
     const html = await reportHtml(row, solo);
-    assert.match(html, /Meta Ads: no data available for this period\./);
+    assert.match(html, /Meta Ads: no data available for this period\./); assert.match(html, /Website \(Google Analytics\)<\/h2>\s*<p[^>]*>No data available this period\./);
     for (const text of [html, (await R.listReports({ id })).summary]) { assert.doesNotMatch(text, /NO DATA|Do not describe|automated checks/); assert.ok(!text.includes(REASON) && !text.includes(ALERT)); }
     assert.equal((await db.query.reports.findFirst({ where: eq(reports.id, id) })).summary, old);
   } finally {

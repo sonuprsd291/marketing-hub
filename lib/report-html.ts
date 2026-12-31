@@ -1,36 +1,39 @@
-import { NOT_SHOWING, TOO_LITTLE } from "./seo-number-rules";
+import { ctrText, enoughData, NOT_SHOWING, positionText, TOO_LITTLE } from "./seo-number-rules";
 import { isEcommerce, purchaseStats } from "./client-reporting";
 import type { ReportData, ChannelBlock, CampaignLine } from "./jobs/reports";
 import type { ReportKeywords } from "./seo-insights-math";
 import type { TargetReportRow } from "./target-keywords-math";
 import { leadNote, leadWord, noPageNote, type PageLeads } from "./page-leads-rules";
-import { derived } from "./metrics";
+import { empty, goalsKnown } from "./report-data-rules";
+import { derived, type Totals } from "./metrics";
 import { change, money, num, pct } from "./format";
 import { prettyRange } from "./dates";
 import type { LocalReport } from "./local-report-rules";
 
-/** Keyword positions per band and the biggest moves, for the SEO section of a client report. */
-function keywordsHtml(k: ReportKeywords) {
+/** Keyword positions per band and the biggest moves, for the SEO section of a client report. Without data for the period before (`compare` false) nothing has moved. */
+function keywordsHtml(k: ReportKeywords, compare: boolean) {
   const th = 'style="color:#6b7280;font-size:11px;text-transform:uppercase;padding:4px 0"';
   const bands = `<p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">Search terms by Google position</p>
         <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px"><tr><td ${th}>Position</td><td ${th} align="right">Search terms</td><td ${th} align="right">Before</td><td ${th} align="right">Change</td></tr>
-        ${k.bands.map((b) => `<tr style="border-top:1px solid #f3f4f6"><td style="padding:7px 0">${esc(b.label)}</td><td align="right">${num(b.keywords)}</td><td align="right" style="color:#6b7280">${num(b.prevKeywords)}</td><td align="right">${b.keywords === b.prevKeywords ? "—" : `${b.keywords > b.prevKeywords ? "+" : ""}${num(b.keywords - b.prevKeywords)}`}</td></tr>`).join("")}
-        </table><p style="font-size:12px;color:#64748b;margin:6px 0">${num(k.enteredTop10)} search terms reached page one of Google; ${num(k.leftTop10)} dropped off it.</p>`;
+        ${k.bands.map((b) => `<tr style="border-top:1px solid #f3f4f6"><td style="padding:7px 0">${esc(b.label)}</td><td align="right">${num(b.keywords)}</td><td align="right" style="color:#6b7280">${compare ? num(b.prevKeywords) : "—"}</td><td align="right">${!compare || b.keywords === b.prevKeywords ? "—" : `${b.keywords > b.prevKeywords ? "+" : ""}${num(b.keywords - b.prevKeywords)}`}</td></tr>`).join("")}
+        </table>`;
+  if (!compare) return bands;
+  const crossed = `<p style="font-size:12px;color:#64748b;margin:6px 0">${num(k.enteredTop10)} search terms reached page one of Google; ${num(k.leftTop10)} dropped off it.</p>`;
   const moves = (title: string, list: ReportKeywords["improved"], color: string) => !list.length ? "" : `<p style="margin:14px 0 6px;font-size:13px;color:#374151;font-weight:600">${title}</p>
         <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px"><tr><td ${th}>Search term</td><td ${th} align="right">Before</td><td ${th} align="right">Now</td></tr>
         ${list.map((m) => `<tr style="border-top:1px solid #f3f4f6"><td style="padding:7px 8px 7px 0">${esc(m.query)}</td><td align="right" style="color:#6b7280">${m.prevPosition ?? "—"}</td><td align="right" style="color:${color};font-weight:600">${m.position ?? "—"}</td></tr>`).join("")}
         </table>`;
-  return bands + moves("Biggest ranking gains", k.improved, "#047857") + moves("Biggest ranking drops", k.declined, "#b91c1c");
+  return bands + crossed + moves("Biggest ranking gains", k.improved, "#047857") + moves("Biggest ranking drops", k.declined, "#b91c1c");
 }
 
-/** Positions of the keywords we are working to rank (main ones starred), this period vs the one before. */
-function targetsHtml(rows: TargetReportRow[]) {
+/** Positions of the keywords we are working to rank (main ones starred), this period vs the one before. Without any search data a keyword is not "not showing": nobody knows. */
+function targetsHtml(rows: TargetReportRow[], { cur, prev }: ChannelBlock) {
   if (!rows.length) return "";
   const th = 'style="color:#6b7280;font-size:11px;text-transform:uppercase;padding:4px 0"';
-  const fmt = (n: number | null, shown?: number) => (n != null ? n.toFixed(1) : shown ? TOO_LITTLE : shown === 0 ? NOT_SHOWING : "No position");
+  const fmt = (n: number | null, shown: number | undefined, t: Totals) => (n != null ? n.toFixed(1) : shown ? TOO_LITTLE : empty(t) ? "—" : shown === 0 ? NOT_SHOWING : "No position");
   return `<p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">Your target keywords</p>
         <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px"><tr><td ${th}>Keyword</td><td ${th} align="right">Before</td><td ${th} align="right">Now</td><td ${th} align="right">Change</td></tr>
-        ${rows.map((r) => `<tr style="border-top:1px solid #f3f4f6"><td style="padding:7px 8px 7px 0">${r.main ? "★ " : ""}${esc(r.keyword)}</td><td align="right" style="color:#6b7280">${fmt(r.prevPosition, r.prevImpressions)}</td><td align="right" style="font-weight:600">${fmt(r.position, r.impressions)}</td><td align="right" style="color:${r.change == null || r.change === 0 ? "#6b7280" : r.change > 0 ? "#2f6f57" : "#a34a44"}">${r.change == null || r.change === 0 ? "—" : r.change > 0 ? `+${r.change.toFixed(1)}` : `−${(-r.change).toFixed(1)}`}</td></tr>`).join("")}
+        ${rows.map((r) => `<tr style="border-top:1px solid #f3f4f6"><td style="padding:7px 8px 7px 0">${r.main ? "★ " : ""}${esc(r.keyword)}</td><td align="right" style="color:#6b7280">${fmt(r.prevPosition, r.prevImpressions, prev)}</td><td align="right" style="font-weight:600">${fmt(r.position, r.impressions, cur)}</td><td align="right" style="color:${r.change == null || r.change === 0 ? "#6b7280" : r.change > 0 ? "#2f6f57" : "#a34a44"}">${r.change == null || r.change === 0 ? "—" : r.change > 0 ? `+${r.change.toFixed(1)}` : `−${(-r.change).toFixed(1)}`}</td></tr>`).join("")}
         </table><p style="font-size:12px;color:#64748b;margin:6px 0">Average Google position from Search Console. ★ = priority keyword.</p>`;
 }
 
@@ -87,9 +90,16 @@ function delta(a: number, b: number, invert = false) {
 
 type Row = [label: string, cur: string, prev: string, delta: string];
 
-function kpiTable(title: string, rows: Row[]) {
+/** A period without data shows dashes, never zeros, and nothing is compared with it. */
+const dashed = (b: ChannelBlock, rows: Row[]): Row[] => { const now = !empty(b.cur), before = !empty(b.prev); return rows.map(([label, c, p, d]) => [label, now ? c : "—", before ? p : "—", now && before ? d : "—"]); };
+const gapNote = (b: ChannelBlock) => empty(b.cur) ? "No data available this period." : empty(b.prev) ? "No data available for the previous period, so there is nothing to compare with." : "";
+/** The table of one channel. */
+const channelTable = (title: string, b: ChannelBlock, rows: Row[]) => kpiTable(title, dashed(b, rows), gapNote(b));
+
+function kpiTable(title: string, rows: Row[], note = "") {
   return `
-  <h2 style="font-size:16px;margin:28px 0 10px;color:#111827;border-bottom:2px solid #e5e7eb;padding-bottom:6px">${esc(title)}</h2>
+  <h2 style="font-size:16px;margin:28px 0 10px;color:#111827;border-bottom:2px solid #e5e7eb;padding-bottom:6px">${esc(title)}</h2>${note ? `
+  <p style="margin:0 0 6px;font-size:13px;color:#6b7280">${esc(note)}</p>` : ""}
   <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px">
     <tr style="color:#6b7280;font-size:12px;text-transform:uppercase;letter-spacing:.04em">
       <td style="padding:6px 0"></td><td align="right">This period</td><td align="right">Previous</td><td align="right">Change</td>
@@ -167,18 +177,23 @@ function campaignTable(campaigns: CampaignLine[], cur: string, ecommerce = false
 }
 
 function headlineCards(d: ReportData, cur: string, ecommerce: boolean) {
-  const out: { label: string; value: string; delta: string }[] = [];
-  const add = (label: string, c: number, p: number, value: string, invert = false) => { if (c || p) out.push({ label, value, delta: delta(c, p, invert) + ' <span style="color:#9ca3af">vs previous</span>' }); };
-  if (ecommerce && d.ecommerce) add("Purchases", d.ecommerce.cur.purchases, d.ecommerce.prev.purchases, num(d.ecommerce.cur.purchases));
+  const out: { label: string; value: string; delta: string }[] = [], small = (t: string) => `<span style="color:#9ca3af">${t}</span>`;
+  const add = (label: string, value: string, change: string) => out.push({ label, value, delta: `${change} ${small("vs previous")}` });
+  /** One number over its channels. Compared only when the same channels have data in both periods: a missing one is no fall and no gain. */
+  const sum = (label: string, blocks: (ChannelBlock | undefined)[], k: keyof Totals, show: (n: number) => string, invert = false) => {
+    const list = blocks.filter((b): b is ChannelBlock => !!b), [now, before] = (["cur", "prev"] as const).map((p) => list.reduce((n, b) => n + b[p][k], 0));
+    if (!now && !before) return;
+    if (list.every((b) => empty(b.cur))) out.push({ label, value: "No data", delta: small("this period") });
+    else add(label, show(now), list.every((b) => empty(b.cur) === empty(b.prev)) ? delta(now, before, invert) : "—");
+  };
+  if (ecommerce && d.ecommerce) sum("Purchases", [d.ecommerce], "purchases", num);
   else {
-    const blocks = [d.meta, d.googleAds].filter(Boolean) as ChannelBlock[];
-    const sum = (k: "leads" | "spend", which: "cur" | "prev") => blocks.reduce((a, b) => a + b[which][k], 0);
-    if (blocks.length) add("Enquiries", sum("leads", "cur"), sum("leads", "prev"), num(sum("leads", "cur"), 1));
-    if (blocks.length) add("Ad spend", sum("spend", "cur"), sum("spend", "prev"), money(sum("spend", "cur"), cur), true);
+    sum("Enquiries", [d.meta, d.googleAds], "leads", (n) => num(n, 1));
+    sum("Ad spend", [d.meta, d.googleAds], "spend", (n) => money(n, cur), true);
   }
-  if (d.seo) add("Google clicks", d.seo.cur.clicks, d.seo.prev.clicks, num(d.seo.cur.clicks));
-  if (d.analytics) add("Website visits", d.analytics.cur.sessions, d.analytics.prev.sessions, num(d.analytics.cur.sessions));
-  if (d.local?.prev) add("Calls from Google Maps & Search", d.local.cur.calls, d.local.prev.calls, num(d.local.cur.calls));
+  sum("Google clicks", [d.seo], "clicks", num);
+  sum("Website visits", [d.analytics], "sessions", num);
+  if (d.local?.prev && (d.local.cur.calls || d.local.prev.calls)) add("Calls from Google Maps & Search", num(d.local.cur.calls), delta(d.local.cur.calls, d.local.prev.calls));
   return out.slice(0, 4);
 }
 
@@ -189,31 +204,35 @@ function businessBlocks(d: ReportData) {
   if (!d.work && d.workDone) sections.push(workDoneHtml(d.workDone));
 
   const ecommerce = isEcommerce(d.client);
-  if (d.ecommerce) {
+  const noData: string[] = [];
+  /** A channel without data in either period gets no table: it is named at the end of the report. */
+  const has = <B extends ChannelBlock>(b: B | undefined, name: string): b is B => {
+    if (b && empty(b.cur) && empty(b.prev)) { noData.push(name); return false; }
+    return !!b;
+  };
+  if (has(d.ecommerce, "Ecommerce (Google Analytics)")) {
     const e=d.ecommerce,c=purchaseStats(e.cur),p=purchaseStats(e.prev),m=(n:number|null)=>n===null?"—":money(n,cur);
     sections.push(kpiTable("Ecommerce · GA4 purchase measurement",[
-      ["Purchase revenue",m(e.cur.purchaseRevenue),m(e.prev.purchaseRevenue),delta(e.cur.purchaseRevenue,e.prev.purchaseRevenue)],
-      ["Purchases",num(e.cur.purchases),num(e.prev.purchases),delta(e.cur.purchases,e.prev.purchases)],
-      ["Average order value",m(c.aov),m(p.aov),c.aov!==null&&p.aov!==null?delta(c.aov,p.aov):"—"],
-      ["Tracked ad spend",m(e.spend),m(e.previousSpend),delta(e.spend,e.previousSpend)],
-      ["Revenue / tracked ad spend",e.spend>0?(e.cur.purchaseRevenue/e.spend).toFixed(2)+"x":"—",e.previousSpend>0?(e.prev.purchaseRevenue/e.previousSpend).toFixed(2)+"x":"—","—"],
-    ])+'<p style="font-size:12px;color:#64748b">GA4 tracked purchases are not fulfilled store orders or profit. Ad platform attribution can overlap; channel purchases must not be added together.</p>');
+      ...dashed(e,[
+        ["Purchase revenue",m(e.cur.purchaseRevenue),m(e.prev.purchaseRevenue),delta(e.cur.purchaseRevenue,e.prev.purchaseRevenue)],
+        ["Purchases",num(e.cur.purchases),num(e.prev.purchases),delta(e.cur.purchases,e.prev.purchases)],
+        ["Average order value",m(c.aov),m(p.aov),c.aov!==null&&p.aov!==null?delta(c.aov,p.aov):"—"],
+      ]),
+      // The spend comes from the ad accounts, so it has its own gaps: they send nothing for a period without ads.
+      ["Tracked ad spend",m(e.spend||null),m(e.previousSpend||null),e.spend&&e.previousSpend?delta(e.spend,e.previousSpend):"—"],
+      ...dashed(e,[["Revenue / tracked ad spend",e.spend>0?(e.cur.purchaseRevenue/e.spend).toFixed(2)+"x":"—",e.previousSpend>0?(e.prev.purchaseRevenue/e.previousSpend).toFixed(2)+"x":"—","—"]]),
+    ],gapNote(e))+'<p style="font-size:12px;color:#64748b">GA4 tracked purchases are not fulfilled store orders or profit. Ad platform attribution can overlap; channel purchases must not be added together.</p>');
   }
-  const blank = (b?: ChannelBlock) => !b || [b.cur, b.prev].every((t) => !t.spend && !t.clicks && !t.impressions && !t.leads && !t.purchases);
-  const noData: string[] = [];
-  if (d.meta && blank(d.meta)) noData.push("Meta Ads (Facebook & Instagram)");
-  if (d.googleAds && blank(d.googleAds)) noData.push("Google Ads");
-  if (d.meta && !blank(d.meta)) sections.push(kpiTable("Meta Ads (Facebook & Instagram)", adsRows(d.meta, cur, ecommerce)) + campaignTable(d.meta.campaigns, cur, ecommerce));
-  if (d.googleAds && !blank(d.googleAds)) sections.push(kpiTable("Google Ads", adsRows(d.googleAds, cur, ecommerce)) + campaignTable(d.googleAds.campaigns, cur, ecommerce));
-  if (d.seo) {
-    const c = derived(d.seo.cur);
-    const p = derived(d.seo.prev);
+  if (has(d.meta, "Meta Ads (Facebook & Instagram)")) sections.push(channelTable("Meta Ads (Facebook & Instagram)", d.meta, adsRows(d.meta, cur, ecommerce)) + campaignTable(d.meta.campaigns, cur, ecommerce));
+  if (has(d.googleAds, "Google Ads")) sections.push(channelTable("Google Ads", d.googleAds, adsRows(d.googleAds, cur, ecommerce)) + campaignTable(d.googleAds.campaigns, cur, ecommerce));
+  if (has(d.seo, "Organic Search (SEO)")) {
+    const { cur: now, prev: before } = d.seo, c = derived(now), p = derived(before), enough = enoughData(now.impressions) && enoughData(before.impressions);
     sections.push(
-      kpiTable(`Organic Search (SEO) · ${prettyRange(d.seoPeriod)}`, [
-        ["Clicks from Google|visits from search results", num(d.seo.cur.clicks), num(d.seo.prev.clicks), delta(d.seo.cur.clicks, d.seo.prev.clicks)],
-        ["Times shown on Google|how often your site appeared in search", num(d.seo.cur.impressions), num(d.seo.prev.impressions), delta(d.seo.cur.impressions, d.seo.prev.impressions)],
-        ["Click-through rate|share of searchers who clicked", pct(c.ctr), pct(p.ctr), delta(c.ctr, p.ctr)],
-        ["Average Google position|1 is the top of page one", c.position.toFixed(1), p.position.toFixed(1), delta(c.position, p.position, true)],
+      channelTable(`Organic Search (SEO) · ${prettyRange(d.seoPeriod)}`, d.seo, [
+        ["Clicks from Google|visits from search results", num(now.clicks), num(before.clicks), delta(now.clicks, before.clicks)],
+        ["Times shown on Google|how often your site appeared in search", num(now.impressions), num(before.impressions), delta(now.impressions, before.impressions)],
+        ["Click-through rate|share of searchers who clicked", ctrText(c.ctr, now.impressions, 2), ctrText(p.ctr, before.impressions, 2), enough ? delta(c.ctr, p.ctr) : "—"],
+        ["Average Google position|1 is the top of page one", positionText(c.position, now.impressions), positionText(p.position, before.impressions), enough ? delta(c.position, p.position, true) : "—"],
       ]) +
         (d.seo.topKeywords.length
           ? `<p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">Top search terms (last 28 days)</p>
@@ -227,16 +246,17 @@ function businessBlocks(d: ReportData) {
             .join("")}
         </table>`
           : "") +
-        (d.seo.targets?.length ? targetsHtml(d.seo.targets) : "") + (d.seo.keywords ? keywordsHtml(d.seo.keywords) : ""),
+        (d.seo.targets?.length ? targetsHtml(d.seo.targets, d.seo) : "") + (d.seo.keywords && !empty(now) ? keywordsHtml(d.seo.keywords, !empty(before)) : ""),
     );
   }
   if (d.local) sections.push(localHtml(d.local));
-  if (d.pageLeads) sections.push(pageLeadsHtml(d.pageLeads));
+  const goals = goalsKnown(d);
+  if (d.pageLeads && goals.now) sections.push(pageLeadsHtml(d.pageLeads, goals.before));
   if (d.seoWork) sections.push(seoWorkHtml(d.seoWork, !d.work));
-  if (d.analytics) {
+  if (has(d.analytics, "Website (Google Analytics)")) {
     const a = d.analytics;
     sections.push(
-      kpiTable("Website (Google Analytics)", [
+      channelTable("Website (Google Analytics)", a, [
         ["Website visits|sessions", num(a.cur.sessions), num(a.prev.sessions), delta(a.cur.sessions, a.prev.sessions)],
         ["Visitors|unique people", num(a.cur.users), num(a.prev.users), delta(a.cur.users, a.prev.users)],
         ["Goal completions|calls, forms, purchases and similar", num(a.cur.conversions, 1), num(a.prev.conversions, 1), delta(a.cur.conversions, a.prev.conversions)],
@@ -299,15 +319,15 @@ export function renderReportHtml(opts: {
 </table></td></tr></table></body></html>`;
 }
 
-/** Client report: which pages bring enquiries, and which are visited without bringing any. */
-function pageLeadsHtml(p: PageLeads) {
+/** Client report: which pages bring enquiries, and which are visited without bringing any. `compare` is false when the period before has no data. */
+function pageLeadsHtml(p: PageLeads, compare: boolean) {
   const word = leadWord(p.source), clicks = p.rows.some((r) => r.clicks !== null), won = p.source === "crm" && p.rows.some((r) => r.won);
   const muted = 'style="color:#6b7280"', gap = noPageNote(p);
-  const rows = p.rows.map((r) => `<tr style="border-top:1px solid #f3f4f6"><td style="padding:7px 8px 7px 0;word-break:break-all">${esc(r.page === "/" ? "Home page" : r.page)}${r.worked ? ` <span style="display:inline-block;padding:1px 7px;border-radius:999px;background:#eef2ff;color:#3730a3;font-size:11px;white-space:nowrap">we worked on this</span>` : ""}</td>${clicks ? `<td align="right">${num(r.clicks ?? 0)}</td>` : ""}<td align="right"><strong>${num(r.leads)}</strong></td><td align="right" ${muted}>${num(r.prevLeads)}</td><td align="right">${num(r.search)}</td>${won ? `<td align="right">${num(r.won)}</td>` : ""}</tr>`).join("");
+  const rows = p.rows.map((r) => `<tr style="border-top:1px solid #f3f4f6"><td style="padding:7px 8px 7px 0;word-break:break-all">${esc(r.page === "/" ? "Home page" : r.page)}${r.worked ? ` <span style="display:inline-block;padding:1px 7px;border-radius:999px;background:#eef2ff;color:#3730a3;font-size:11px;white-space:nowrap">we worked on this</span>` : ""}</td>${clicks ? `<td align="right">${num(r.clicks ?? 0)}</td>` : ""}<td align="right"><strong>${num(r.leads)}</strong></td><td align="right" ${muted}>${compare ? num(r.prevLeads) : "—"}</td><td align="right">${num(r.search)}</td>${won ? `<td align="right">${num(r.won)}</td>` : ""}</tr>`).join("");
   const quiet = p.quiet.length ? `<p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">Visited from Google, no ${word.toLowerCase()} yet</p>
   <p style="margin:0 0 6px;font-size:13px">${p.quiet.map((q) => `${esc(q.page === "/" ? "Home page" : q.page)} <span ${muted}>(${num(q.clicks)} clicks)</span>`).join(" · ")}</p><p style="font-size:12px;color:#64748b;margin:0">These brought none in this period or the one before, so they are the first to improve.</p>` : "";
   return `${H2(`${word} by page`)}
-  <p style="margin:0 0 8px"><strong>${num(p.total)}</strong> ${word.toLowerCase()} this period (${num(p.prevTotal)} before), <strong>${num(p.search)}</strong> of them from search.</p>
+  <p style="margin:0 0 8px"><strong>${num(p.total)}</strong> ${word.toLowerCase()} this period${compare ? ` (${num(p.prevTotal)} before)` : ""}, <strong>${num(p.search)}</strong> of them from search.</p>
   <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px">
     <tr style="color:#6b7280;font-size:11px;text-transform:uppercase"><td style="padding:4px 0">Page</td>${clicks ? '<td align="right">Google clicks</td>' : ""}<td align="right">${p.source === "crm" ? "Enquiries" : "Goals"}</td><td align="right">Before</td><td align="right">From search</td>${won ? '<td align="right">Won</td>' : ""}</tr>
     ${rows}
@@ -329,7 +349,7 @@ function seoWorkHtml(w: NonNullable<ReportData["seoWork"]>, withItems = true) {
       <tr style="color:#6b7280;font-size:11px;text-transform:uppercase"><td style="padding:4px 0">Page</td><td>Change</td><td>Now reads</td></tr>
       ${w.items.map((i) => `<tr style="border-top:1px solid #f3f4f6" valign="top"><td style="padding:7px 8px 7px 0;color:#374151;word-break:break-all">${esc(i.page)}</td><td style="padding:7px 8px 7px 0">${esc(i.what)}${i.before ? `<div style="font-size:11px;color:#9ca3af">${i.what === "Page text improved" ? esc(i.before) : `was: ${esc(i.before)}`}</div>` : ""}</td><td style="padding:7px 0">${esc(i.after)}</td></tr>`).join("")}
     </table>${w.verified > w.items.length ? `<p style="font-size:12px;color:#9ca3af;margin:6px 0 0">and ${w.verified - w.items.length} more.</p>` : ""}` : `<p style="margin:14px 0 0;font-size:13px;color:#6b7280">No website changes went live this period${w.inProgress ? `; ${w.inProgress} are in progress` : ""}.</p>`;
-  const bing = w.bing ? kpiTable("Bing search", [
+  const bing = w.bing ? channelTable("Bing search", w.bing, [
     ["Clicks from Bing", num(w.bing.cur.clicks), num(w.bing.prev.clicks), delta(w.bing.cur.clicks, w.bing.prev.clicks)],
     ["Times shown on Bing", num(w.bing.cur.impressions), num(w.bing.prev.impressions), delta(w.bing.cur.impressions, w.bing.prev.impressions)],
   ]) : "";
