@@ -37,6 +37,7 @@ import { aiComplete } from "@/lib/ai";
 import { hasPermission } from "@/lib/permissions";
 import { articleToHtml } from "@/lib/article-html";
 import { cleanAlertNote } from "@/lib/alert-notes";
+import { withoutAiNotes } from "@/lib/report-plain-rules";
 import { whatIsWrong } from "@/lib/form-text";
 
 // ─── helpers ────────────────────────────────────────────
@@ -210,10 +211,11 @@ export async function saveReportSummary(fd: FormData) {
   await requirePermission("edit_content");
   const id = str(fd, "id")!;
   const before = await db.query.reports.findFirst({ where: eq(reports.id, id) });
-  const summary = String(fd.get("summary") ?? "");
+  // The browser sends Windows line ends, which would make a summary saved as it was look edited.
+  const summary = String(fd.get("summary") ?? "").replace(/\r\n/g, "\n"), shown = withoutAiNotes(before?.summary ?? "");
   await db.update(reports).set({ summary }).where(eq(reports.id, id));
   // The first edit of the AI summary teaches later reports how this client's team writes.
-  if (before?.summary && before.summary.trim() !== summary.trim() && before.status === "draft") await (await import("@/lib/ai-learning")).recordFeedback({ clientId: before.clientId, feature: "report_summary", outcome: "edited", aiText: before.summary, finalText: summary });
+  if (before && shown.trim() && shown.trim() !== summary.trim() && before.status === "draft") await (await import("@/lib/ai-learning")).recordFeedback({ clientId: before.clientId, feature: "report_summary", outcome: "edited", aiText: shown, finalText: summary });
   back(fd, `/reports/${id}`, { ok: "Summary saved" });
 }
 

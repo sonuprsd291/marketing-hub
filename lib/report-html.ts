@@ -321,7 +321,7 @@ function seoWorkHtml(w: NonNullable<ReportData["seoWork"]>, withItems = true) {
   // A site nobody scanned has no score: 100/100 would be a made-up number. (Reports saved before this was noted keep theirs.)
   const noScan = w.health.scanned === false;
   const healthDelta = w.health.now - w.health.before;
-  const healthNote = healthDelta ? `<span style="color:${healthDelta > 0 ? "#2f6f57" : "#a34a44"};font-weight:500">${healthDelta > 0 ? "+" : "−"}${Math.abs(healthDelta)}</span> from ${w.health.before}` : `same as before`;
+  const healthNote = w.health.scannedBefore === false ? "no earlier score to compare with" : healthDelta ? `<span style="color:${healthDelta > 0 ? "#2f6f57" : "#a34a44"};font-weight:500">${healthDelta > 0 ? "+" : "−"}${Math.abs(healthDelta)}</span> from ${w.health.before}` : `same as before`;
   const resultValue = w.results.pages ? `${w.results.improved} up · ${w.results.worse} down` : "—";
   const resultNote = w.results.pages ? `of ${w.results.pages} fixed page${w.results.pages === 1 ? "" : "s"}, compared with the rest of the site${w.results.compared ? ` (${w.results.clicks >= 0 ? "+" : ""}${num(w.results.clicks)} clicks vs trend)` : ""}` : "measured 5 weeks after each fix, against the whole site";
   const items = !withItems ? "" : w.items.length ? `<p style="margin:16px 0 6px;font-size:13px;color:#374151;font-weight:600">Changes made on the website</p>

@@ -30,6 +30,7 @@ import { friendlyEmailError } from "../email-errors";
 import { aiFeatureOn } from "../ai-features";
 import { learnedContext } from "../ai-learning";
 import { toneSignals, toneBrief, clientFallback, teamFallback, type ToneSignals } from "../report-tone-rules";
+import { withoutAiNotes } from "../report-plain-rules";
 
 export type ChannelBlock = { cur: Totals; prev: Totals };
 export type CampaignLine = { name: string; spend: number; clicks: number; impressions: number; leads: number; revenue: number; purchases?: number; purchaseRevenue?: number };
@@ -83,8 +84,8 @@ export function reportRecipients(businesses: { reportEmails: string | null }[]):
   return [...new Set(businesses.flatMap((b) => parseEmails(b.reportEmails)))];
 }
 
-/** KPI lines for the AI and the no-AI fallback; a multi-business report lists each business under its name. */
-export function reportLines(d: ReportData): string[] {
+/** The AI's briefing (see kpiLines); a multi-business report lists each business under its name. */
+function reportLines(d: ReportData): string[] {
   if (!d.businesses?.length) return kpiLines(d);
   return d.businesses.flatMap((b) => [`${b.name}${b.website ? ` (${b.website})` : ""}:`, ...kpiLines(b.data).map((l) => `  ${l.trim()}`)]);
 }
@@ -183,13 +184,13 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
   return data;
 }
 
-/** Plain-language KPI lines used both as AI input and as a no-AI fallback summary. */
 function emptyTotals(t: Record<string, unknown> | undefined | null): boolean {
   if (!t) return true;
   return Object.values(t).every((v) => typeof v !== "number" || v === 0);
 }
 
-export function kpiLines(d: ReportData): string[] {
+/** The AI's briefing: the facts, with notes on how to use them, the Hub's own alerts and the team's reasons. For a prompt only: what a client reads without the AI is in report-plain-rules.ts. */
+function kpiLines(d: ReportData): string[] {
   const m = (v: number) => money(v, d.client.currency);
   const lines: string[] = [];
   if (d.ecommerce) {
@@ -213,7 +214,7 @@ export function kpiLines(d: ReportData): string[] {
   }
   if (d.seoWork) {
     const w = d.seoWork;
-    lines.push(`SEO work: ${w.verified} website fixes went live and were confirmed on the site this period${w.items.length ? ` (e.g. ${w.items.slice(0, 3).map((i) => `${i.what} on ${i.page}`).join("; ")})` : ""}; ${w.inProgress} more in progress. ${w.health.scanned === false ? "The website has not been scanned yet, so give no site health score." : `Site health score ${w.health.now}/100 (was ${w.health.before}); ${w.health.fixed} issue${w.health.fixed === 1 ? "" : "s"} fixed, ${w.health.open} still open.`}${w.results.pages ? ` Pages fixed at least 28 days ago: ${w.results.clicks >= 0 ? "+" : ""}${w.results.clicks} clicks per 28 days across ${w.results.pages} pages.` : " Click results are measured 28 days after each fix."}`);
+    lines.push(`SEO work: ${w.verified} website fixes went live and were confirmed on the site this period${w.items.length ? ` (e.g. ${w.items.slice(0, 3).map((i) => `${i.what} on ${i.page}`).join("; ")})` : ""}; ${w.inProgress} more in progress. ${w.health.scanned === false ? "The website has not been scanned yet, so give no site health score." : `Site health score ${w.health.now}/100 (${w.health.scannedBefore === false ? "no earlier score to compare with" : `was ${w.health.before}`}); ${w.health.fixed} issue${w.health.fixed === 1 ? "" : "s"} fixed, ${w.health.open} still open.`}${w.results.pages ? ` Pages fixed at least 28 days ago: ${w.results.clicks >= 0 ? "+" : ""}${w.results.clicks} clicks per 28 days across ${w.results.pages} pages.` : " Click results are measured 28 days after each fix."}`);
     if (w.sop?.done.length) lines.push(`SEO pages finished: ${w.sop.done.map((p) => `${p.page} (${p.keyword})`).join("; ")}. Next: ${w.sop.next.map((p) => p.keyword || p.page).join(", ") || "none planned"}.`);
     if (w.sop?.ai) lines.push(`AI assistants mentioned the business in ${w.sop.ai.present} of ${w.sop.ai.checks} buyer questions tested (${w.sop.ai.share}%).`);
     if (w.bing) lines.push(`Bing: ${num(w.bing.cur.clicks)} clicks (${changeLabel(w.bing.cur.clicks, w.bing.prev.clicks)}), ${num(w.bing.cur.impressions)} impressions.`);
@@ -261,11 +262,8 @@ export function kpiLines(d: ReportData): string[] {
 
 /** Client-facing summary: leads with wins, mentions each big drop once as what we're improving, leaves small dips to the numbers table. */
 async function writeSummary(c: Client, d: ReportData, t: ToneSignals): Promise<string> {
-  const lines = reportLines(d), period = d.type === "weekly" ? "week" : "month";
-  if (!(await aiFeatureOn("report_summary"))) {
-    if (d.businesses?.length) return clientFallback(t, d.businesses.map((b) => `**${b.name}**: ${kpiLines(b.data).map((l) => l.trim()).join(" ")}`), period);
-    return clientFallback(t, lines, period);
-  }
+  if (!(await aiFeatureOn("report_summary"))) return clientFallback(t, d);
+  const period = d.type === "weekly" ? "week" : "month";
   const many = d.businesses?.length ? `The client ${d.client.name} owns ${d.businesses.length} businesses (${d.businesses.map((b) => b.name).join(", ")}); the data is listed per business. Name the business each point is about, and cover every business at least once.\n` : "";
   return aiComplete(
     `You are a senior performance-marketing strategist at an agency writing the ${d.type} report for a client.
@@ -281,7 +279,7 @@ Format in Markdown with exactly these sections:
 ### What we're improving (one bullet per item in the "mention" list; omit this section only when that list is "none")
 ### Next ${period} (3-5 concrete action bullets)
 No preamble, no sign-off. Under 280 words.`,
-    `${brandContext(c)}\nReporting period: ${prettyRange(d.period)} (compared with ${prettyRange(d.previous)})\n\nData:\n${lines.join("\n")}${await learnedContext(c.id, "report_summary")}`,
+    `${brandContext(c)}\nReporting period: ${prettyRange(d.period)} (compared with ${prettyRange(d.previous)})\n\nData:\n${reportLines(d).join("\n")}${await learnedContext(c.id, "report_summary")}`,
     { maxTokens: 900 },
   );
 }
@@ -324,13 +322,13 @@ export async function generateReport(clientId: string, type: "weekly" | "monthly
   const tone = toneSignals(data);
   let summary: string, teamSummary: string;
   try {
-    summary = await writeSummary(c, data, tone);
+    summary = (await writeSummary(c, data, tone)).trim() || clientFallback(tone, data);
   } catch (e) {
-    summary = clientFallback(tone, reportLines(data), type === "weekly" ? "week" : "month");
+    summary = clientFallback(tone, data);
     console.error("AI summary failed", e instanceof Error ? e.message : e);
   }
   try {
-    teamSummary = await writeTeamSummary(c, data, tone);
+    teamSummary = (await writeTeamSummary(c, data, tone)).trim() || teamFallback(tone);
   } catch (e) {
     teamSummary = teamFallback(tone);
     console.error("AI team summary failed", e instanceof Error ? e.message : e);
@@ -356,7 +354,7 @@ export async function reportHtml(r: Report, c: Client) {
     agency: await agencyName(),
     footer: await getSetting(SETTING_KEYS.reportFooter),
     data: await withSearches(r.data as ReportData, r.clientId),
-    summary: r.summary ?? "",
+    summary: withoutAiNotes(r.summary ?? ""),
     clientName: (r.data as ReportData).client?.name || c.name,
   });
 }

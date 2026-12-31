@@ -1,11 +1,13 @@
 /** Connector report and alert tools against a real Postgres. Sends nothing; removes what it makes. npm run test:mcp-reports */
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
+import http from "node:http";
 import { eq } from "drizzle-orm";
 import { db } from "../lib/db/index.ts";
-import { alertEvents, alerts, clients, reports, settings } from "../lib/db/schema.ts";
+import { alertEvents, alerts, clients, metricsDaily, reports, seoIssues, settings } from "../lib/db/schema.ts";
 import * as R from "../lib/mcp-reports.ts";
 import { openAlerts } from "../lib/mcp-tools.ts";
+import { reportHtml } from "../lib/jobs/reports.ts";
 
 if (!process.env.DATABASE_URL) { console.log("DATABASE_URL not set; skipping connector report test."); process.exit(0); }
 const NAME = "E2E connector reports", TWO = `${NAME} two`;
@@ -58,4 +60,54 @@ test("save a reason, close an alert once, and keep who closed it", async () => {
   assert.deepEqual([row.resolved, row.closedHow, row.closedBy, row.quiet, row.note], [true, "ours", "Claude · E2E", true, "Site was down"]);
   assert.equal((await db.select().from(alertEvents).where(eq(alertEvents.alertId, a.id))).length, 1);
   await assert.rejects(R.updateAlert(w, { id: a.id, action: "resolved" }), /already closed/);
+});
+
+test("without the AI, or when it fails, the client reads plain numbers: no notes to the AI, no alerts, no team reasons", async () => {
+  const SOLO = `${NAME} solo`, REASON = "The owner asked us to pause", ALERT = "Meta Ads spend fell 100%", ago = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+  const asked = [], env = { ...process.env }, toggles = await db.query.settings.findFirst({ where: eq(settings.key, "ai_features") });
+  let answer = null;
+  const ai = http.createServer((req, res) => { let b = ""; req.on("data", (d) => (b += d)); req.on("end", () => { asked.push(JSON.parse(b).messages.map((m) => m.content).join("\n")); res.statusCode = answer ? 200 : 400; res.setHeader("content-type", "application/json"); res.end(JSON.stringify(answer ? { choices: [{ message: { content: answer }, finish_reason: "stop" }], usage: {} } : { error: { message: "no credit" } })); }); });
+  await new Promise((r) => ai.listen(0, "127.0.0.1", r));
+  await db.delete(clients).where(eq(clients.name, SOLO)); await db.delete(settings).where(eq(settings.key, "ai_features"));
+  const [solo] = await db.insert(clients).values({ name: SOLO, website: "https://e2e-reports.invalid", gscSiteUrl: "sc-domain:e2e-reports.invalid", metaAdAccountId: "1", googleAdsCustomerId: "1" }).returning();
+  const make = async () => (await R.createReportTool(w, { client: SOLO, type: "weekly", replace: true })).summary;
+  try {
+    const day = (source, n, o) => ({ clientId: solo.id, source, date: ago(n), ...o });
+    await db.insert(metricsDaily).values([...Array.from({ length: 24 }, (_, i) => day("gsc", i + 1, { clicks: 10, impressions: 100, positionSum: 500 })), ...[1, 2, 3].map((n) => day("google_ads", n, { spend: 100, leads: 1, clicks: 5, impressions: 500 }))]);
+    await db.insert(alerts).values({ clientId: solo.id, type: "e2e", severity: "critical", message: ALERT, day: ago(1), note: REASON });
+
+    process.env.AI_API_KEY = ""; const off = await make();
+    assert.equal(asked.length, 0);
+    assert.match(off, /- \*\*Google search:\*\* 70 clicks \(no change\), shown 700 times \(no change\), average position 5\.0 \(was 5\.0\)\./);
+    assert.match(off, /- \*\*Google Ads:\*\* ₹300 spent, 3 enquiries at ₹100 each\. 1\.00% of ad views led to a click\. There are no figures from the week before to compare with\./);
+    assert.match(off, /- \*\*No data available for this week:\*\* Meta Ads\./);
+    assert.doesNotMatch(off, /NO DATA|do not|make no|give no|EXPLAINED|automated check/);
+    assert.ok(!off.includes(REASON) && !off.includes(ALERT));
+
+    Object.assign(process.env, { AI_API_KEY: "test", AI_BASE_URL: `http://127.0.0.1:${ai.address().port}/v1`, AI_MODEL: "test" });
+    assert.equal(await make(), off, "a failed AI call gives the same text as no AI");
+    const brief = asked.find((q) => /Tone plan/.test(q));
+    assert.match(brief, /Meta Ads: NO DATA imported/); assert.ok(brief.includes(`${ALERT} — EXPLAINED BY OUR TEAM: ${REASON}`), "the AI still gets its notes");
+    answer = "### Summary\nA steady week."; assert.equal(await make(), answer, "and what it writes is used as it is");
+    answer = " "; assert.equal(await make(), off, "an empty answer is a failed one: the report never goes out without a summary");
+    assert.ok((await db.query.reports.findFirst({ where: eq(reports.clientId, solo.id), orderBy: (r, { desc }) => desc(r.createdAt) })).teamSummary.length > 20);
+
+    // First scanned in this period: a score with nothing to compare it with. Scanned before it: with the score of that time.
+    const [issue] = await db.insert(seoIssues).values({ clientId: solo.id, source: "site", kind: "title_missing", severity: "high", url: "https://e2e-reports.invalid/", title: "x", firstSeen: new Date() }).returning();
+    assert.match(await make(), /Site health score: \d+ out of 100, with 0 issues fixed and 1 still open\./);
+    await db.update(seoIssues).set({ firstSeen: new Date(Date.now() - 40 * 86400000) }).where(eq(seoIssues.id, issue.id));
+    assert.match(await make(), /Site health score: (\d+) out of 100 \(was \1\), with 0 issues fixed and 1 still open\./);
+
+    // A report saved before this rule: clean wherever it is read, untouched where it is stored.
+    const old = `### Performance summary\n- Meta Ads: NO DATA imported for this period (account not connected, no delivery, or sync pending). Do not describe this as zero performance, a failure, or a new campaign, and do not recommend actions for it.\n- Single-day automated checks flagged (daily figures): ${ALERT} — EXPLAINED BY OUR TEAM: ${REASON}`;
+    const [{ id }] = (await R.listReports({ client: SOLO, status: "queue" })).reports;
+    const [row] = await db.update(reports).set({ summary: old }).where(eq(reports.id, id)).returning();
+    const html = await reportHtml(row, solo);
+    assert.match(html, /Meta Ads: no data available for this period\./);
+    for (const text of [html, (await R.listReports({ id })).summary]) { assert.doesNotMatch(text, /NO DATA|Do not describe|automated checks/); assert.ok(!text.includes(REASON) && !text.includes(ALERT)); }
+    assert.equal((await db.query.reports.findFirst({ where: eq(reports.id, id) })).summary, old);
+  } finally {
+    ai.close(); for (const k of ["AI_API_KEY", "AI_BASE_URL", "AI_MODEL"]) if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k];
+    await db.delete(clients).where(eq(clients.id, solo.id)); if (toggles) await db.insert(settings).values(toggles).onConflictDoNothing();
+  }
 });

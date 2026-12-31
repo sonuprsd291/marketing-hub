@@ -52,11 +52,11 @@ test('multi-business reports name the business on every signal',()=>{
 });
 
 test('the no-AI client summary leads with wins and lists big drops only as what we are improving',()=>{
-  const s=toneSignals(base({seo:{cur:t({clicks:150,impressions:7900}),prev:t({clicks:100,impressions:8000}),topKeywords:[]},googleAds:{cur:t({spend:1000,leads:10}),prev:t({spend:1000,leads:20}),campaigns:[]}}));
-  const md=clientFallback(s,['Organic search: 150 clicks.'],'week');
+  const d=base({seo:{cur:t({clicks:150,impressions:7900}),prev:t({clicks:100,impressions:8000}),topKeywords:[]},googleAds:{cur:t({spend:1000,leads:10}),prev:t({spend:1000,leads:20}),campaigns:[]}});
+  const s=toneSignals(d),md=clientFallback(s,d);
   assert.ok(md.indexOf('### Wins')<md.indexOf("### What we're improving"));
-  assert.match(md,/Organic search clicks \+50\.0%/);
-  assert.match(md,/Google Ads leads: we're working on this next week/);
+  assert.match(md,/Clicks from Google \+50\.0%/);
+  assert.match(md,/Google Ads enquiries: we're working on this next week/);
   assert.doesNotMatch(md,/impressions −/,'the small impressions dip is not called out');
 });
 
