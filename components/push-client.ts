@@ -7,7 +7,7 @@ const bytes = (key: string) => Uint8Array.from(atob(key.replace(/-/g, "+").repla
 
 /** Asks for permission (must follow a tap), subscribes this browser and saves it. Throws with a message to show. */
 export async function turnOnPush(publicKey: string) {
-  if ((await Notification.requestPermission()) !== "granted") throw new Error("Notifications are blocked for this site. Allow them in your browser's site settings, then try again.");
+  if ((await Notification.requestPermission()) !== "granted") throw new Error("Notifications are blocked. Allow them in your browser's site settings, or in your phone's settings if you use the app, then try again.");
   await navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });
   const reg = await navigator.serviceWorker.ready;
   await (await reg.pushManager.getSubscription())?.unsubscribe(); // an old one may use other keys

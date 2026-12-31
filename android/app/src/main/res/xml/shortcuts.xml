@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="approvals" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/shortcut_approvals">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.marketingwithdbs.hub"
+            android:targetClass="com.google.androidbrowserhelper.trusted.ShortcutTrampolineActivity"
+            android:data="https://app.marketingwithdbs.com/inbox" />
+    </shortcut>
+    <shortcut android:shortcutId="alerts" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/shortcut_alerts">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.marketingwithdbs.hub"
+            android:targetClass="com.google.androidbrowserhelper.trusted.ShortcutTrampolineActivity"
+            android:data="https://app.marketingwithdbs.com/dashboard?tab=alerts" />
+    </shortcut>
+    <shortcut android:shortcutId="tasks" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/shortcut_tasks">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.marketingwithdbs.hub"
+            android:targetClass="com.google.androidbrowserhelper.trusted.ShortcutTrampolineActivity"
+            android:data="https://app.marketingwithdbs.com/tasks" />
+    </shortcut>
+</shortcuts>

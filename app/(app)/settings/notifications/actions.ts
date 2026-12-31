@@ -7,7 +7,7 @@ import { requirePermission } from "@/lib/auth";
 import { db, users } from "@/lib/db";
 import { deviceLabel, isNotifyEmail, isNotifyFeature, isPushService } from "@/lib/notify-rules";
 import { saveEmailSwitch } from "@/lib/notify-settings";
-import { activeDevices, removeDevice, saveDevice, sendTo } from "@/lib/push";
+import { activeDevices, pushKeys, removeDevice, saveDevice, sendTo } from "@/lib/push";
 import { PUSH_COOKIE } from "@/lib/push-cookie";
 
 type Result = { ok: true } | { ok: false; error: string };
@@ -25,6 +25,12 @@ export async function setEmailFeature(id: string, on: boolean): Promise<Result> 
   if (!isNotifyEmail(id)) return { ok: false, error: "Unknown email." };
   await saveEmailSwitch(id, on === true);
   return { ok: true };
+}
+
+/** The key a browser needs to subscribe; null when it can't be read. */
+export async function pushPublicKey(): Promise<string | null> {
+  await requirePermission("edit_profile");
+  return pushKeys().then((k) => k.publicKey, () => null);
 }
 
 /** Called when push is turned on, and again after each sign-in so the device follows the person using it. */
