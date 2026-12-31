@@ -53,8 +53,9 @@ export function serviceMatcher(services: { id: string; name: string; kind?: stri
     let score = 0;
     for (const t of topics) {
       const hit = t.words.filter((w) => kw.has(w)).length; if (!hit) continue;
-      const every = hit === t.words.length || (t.dealer && dealer), sum = every ? t.full : t.words.reduce((n, w, i) => n + (kw.has(w) ? t.weights[i] : 0), 0), cur = by.get(t.key) ?? { id: t.id, sum: 0, share: 0 };
-      score = Math.max(score, every ? 3 : hit * 2 >= t.words.length ? 2 : 1); by.set(t.key, { id: t.id, sum: Math.max(cur.sum, sum), share: Math.max(cur.share, sum / t.full) });
+      // For a business that wants dealers any dealer search is a full match, but the words decide which of its services it is for.
+      const every = hit === t.words.length || (t.dealer && dealer), sum = t.words.reduce((n, w, i) => n + (kw.has(w) ? t.weights[i] : 0), 0), cur = by.get(t.key) ?? { id: t.id, sum: 0, share: 0 };
+      score = Math.max(score, every ? 3 : hit * 2 >= t.words.length ? 2 : 1); by.set(t.key, { id: t.id, sum: Math.max(cur.sum, sum), share: Math.max(cur.share, every ? 1 : sum / t.full) });
     }
     const near = (a: number, b: number) => Math.abs(a - b) < 1e-9, all = [...by].map(([key, t]) => ({ key, ...t })).sort((a, b) => (near(a.sum, b.sum) ? 0 : b.sum - a.sum) || (near(a.share, b.share) ? 0 : b.share - a.share) || Number(b.id !== null && b.id === askedFor) - Number(a.id !== null && a.id === askedFor)), best = all.find((t) => t.share > 0.5 - 1e-9);
     return best ? { serviceId: best.id, score, topic: best.key } : { serviceId: askedFor ?? all[0]?.id ?? null, score, topic: SHARED };

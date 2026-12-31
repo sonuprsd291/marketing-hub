@@ -65,6 +65,8 @@ test("a keyword goes to the service it matches; a business that wants dealers ge
   assert.equal(match("office chairs near me", "a").serviceId, "b"); assert.equal(match("repairing laptops").score, 3); assert.equal(match("cricket").score, 0);
   const m = serviceMatcher([svc("d", "Herbal soap distributorship")]);
   assert.equal(m("soap dealership").score, 3); assert.equal(m("herbal soap").score, 3); assert.equal(m("soap agency in pune").score, 3); assert.equal(m("car dealership").score, 0);
+  const two = serviceMatcher([svc("s", "Herbal soap distributorship"), svc("c", "Bamboo herbal candle distributorship")]), to = (k, asked) => two(k, asked).serviceId;
+  assert.deepEqual([to("herbal candle dealers in pune", "s"), to("herbal soap agency", "c"), to("candle franchise", "s")], ["c", "s", "c"], "the words say which of two dealer services it is for"); assert.equal(to("herbal dealership", "c"), "c", "on a tie the one it was found for");
 });
 
 test("every service gets its main phrase in every area; extras stop at a few per area", () => {
