@@ -3,7 +3,9 @@
  * An enquiry belongs to the page the person landed on first. Counts only: no names, phones or emails.
  * Pure (no server imports) so scripts/test-page-leads.mjs can import it.
  */
+import { prettyDate, type Range } from "./dates";
 import { num } from "./format";
+import { unreadDays, type ReadDays } from "./read-days-rules";
 import type { Known } from "./report-data-rules";
 import { isArticle, isUtilityPage } from "./seo-safe-rules";
 
@@ -22,8 +24,10 @@ export type PageLeads = {
   noPage: number;
   /** Pages people reach from Google that brought no enquiry in this period or the one before. */
   quiet: { page: string; clicks: number }[];
-  /** For a report without a website section, which would tell: the periods Google Analytics has data for. */
+  /** The periods there is data for. Google Analytics: only for a report without a website section, which would tell. The CRM: only when a period was not read at all. */
   known?: Known;
+  /** Which enquiries can be missing, when the CRM was not read to the end of the period ("Enquiries after 20 Dec 2026 can be missing"). Nothing is compared then. */
+  missing?: string;
 };
 
 export const MAX_ROWS = 10, MAX_WORKED = 4, MAX_QUIET = 5;
@@ -112,6 +116,16 @@ export function pageLeads(o: { source: LeadSource; website?: string | null; cur:
   return { source: o.source, rows: [...top, ...extra], more: all.filter((r) => r.leads > 0 && !listed.has(r.page)).length, total: cur.total, prevTotal: prev.total, search: cur.search, noPage: cur.noPage, quiet };
 }
 
+/**
+ * Enquiries from the CRM for days nobody read are unknown, not none. `read`: the days of each lead source that was read; `suite`: the one that knows the pages.
+ * A page is not called quiet then either: its enquiries may be among the missing ones.
+ */
+export function withReadDays(d: PageLeads, r: { cur: Range; prev: Range }, read: ReadDays[], suite: ReadDays | undefined): PageLeads {
+  const seen = (range: Range, n: number) => n > 0 || (!!suite && !unreadDays(range, suite).none), known = { now: seen(r.cur, d.total), before: seen(r.prev, d.prevTotal) };
+  const to = read.map((x) => x.to).sort()[0], late = !!to && unreadDays(r.cur, { from: null, to }).late;
+  return { ...d, ...(known.now && known.before ? {} : { known }), ...(late ? { missing: `Enquiries after ${prettyDate(to)} can be missing`, quiet: [] } : {}) };
+}
+
 /** What is being counted, in words a client understands. */
 export const leadWord = (s: LeadSource) => (s === "crm" ? "Enquiries" : "Goal completions");
 export const leadNote = (s: LeadSource) => s === "crm"
@@ -122,8 +136,9 @@ export const noPageNote = (d: PageLeads) => !d.noPage ? null : d.source === "crm
   ? `${num(d.noPage)} of ${num(d.total)} came without a page, such as calls, WhatsApp chats or ones added by hand.`
   : `${num(d.noPage)} of ${num(d.total)} had no page recorded.`;
 
-/** The same facts for the written summary. Without data for the period before (`compare` false) they stand on their own. */
-export function pageLeadsLine(d: PageLeads, compare = true): string {
+/** The same facts for the written summary. Without data for the period before (`compared` false), or with enquiries missing, they stand on their own. */
+export function pageLeadsLine(d: PageLeads, compared = true): string {
+  const compare = compared && !d.missing;
   const what = leadWord(d.source), best = d.rows.filter((r) => r.leads > 0).slice(0, 5), zero = d.rows.filter((r) => r.worked && !r.leads);
   const notes = (...list: (string | false)[]) => { const said = list.filter(Boolean); return said.length ? ` (${said.join(", ")})` : ""; };
   return [
@@ -131,5 +146,6 @@ export function pageLeadsLine(d: PageLeads, compare = true): string {
     noPageNote(d) ?? "",
     zero.length ? `Pages we worked on with none yet: ${zero.map((r) => r.page).join(", ")}.` : "",
     d.quiet.length ? `Visited from Google but none in two periods: ${d.quiet.map((q) => `${q.page} (${q.clicks} clicks)`).join(", ")}.` : "",
+    d.missing ? `${d.missing}: unknown, not 0.` : "",
   ].filter(Boolean).join(" ");
 }

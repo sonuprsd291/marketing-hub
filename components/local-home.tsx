@@ -6,7 +6,7 @@ import { gbpSummary, gbpWaiting } from "@/lib/gbp";
 import { gbpCheckReport } from "@/lib/gbp-check";
 import { itemsOf } from "@/lib/gbp-items";
 import { profileChanges, profilePlaces } from "@/lib/gbp-profile";
-import { locationId } from "@/lib/gbp-locations-rules";
+import { locationId, reviewsUnread } from "@/lib/gbp-locations-rules";
 import { localNext } from "@/lib/local-parts";
 import type { Range } from "@/lib/dates";
 import { TrendChart } from "./charts";
@@ -33,10 +33,10 @@ export async function LocalHome({ client: c, range, prev, here, href, location }
   return <>
     {next && <NextStepCard title={next.title} action={<Link href={`${href(next.part)}${next.loc ? `&loc=${next.loc}` : ""}${next.edit ? `&edit=${next.edit}` : ""}${next.hash ? `#${next.hash}` : ""}`} className="btn-primary">{next.action} →</Link>}>{next.text}</NextStepCard>}
     <DateToolbar defaultDays={30} description="2–3 days behind" />
-    <GbpNumbers client={c} range={range} s={s} lastError={link.lastError} here={here} href={href}>
+    <GbpNumbers client={c} range={range} s={s} lastError={link.lastError} unread={reviewsUnread(link)} here={here} href={href}>
       {days.length >= 7 && <div className="mt-6"><p className="mb-2 text-xs text-slate-500">Calls, directions and website clicks per day</p><TrendChart height={180} data={days.map((d) => ({ date: d.date.slice(5), actions: d.actions }))} series={[{ key: "actions", label: "Customer actions", color: "#1746ff" }]} /></div>}
     </GbpNumbers>
-    <GbpBranches s={s} fixes={new Map(branches.flatMap((b) => (b.result ? [[b.location, b.result.findings.filter((f) => f.severity === "fix").length] as const] : [])))} fixHref={(l) => `${href("overview")}&loc=${locationId(l)}#gbp-check`} />
+    <GbpBranches s={s} synced={!!link.lastSyncAt} fixes={new Map(branches.flatMap((b) => (b.result ? [[b.location, b.result.findings.filter((f) => f.severity === "fix").length] as const] : [])))} fixHref={(l) => `${href("overview")}&loc=${locationId(l)}#gbp-check`} />
     <GbpCheck client={c} branches={branches} places={places} location={location} profileHref={href("profile")} branchHref={(id) => `${href("overview")}&loc=${id}#gbp-check`} />
   </>;
 }

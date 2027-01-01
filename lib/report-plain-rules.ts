@@ -42,9 +42,15 @@ function seoWork(w: NonNullable<ReportData["seoWork"]>): string {
   return s.join(" ");
 }
 
+/** New reviews and the rating. Reviews nobody read are unknown: the line says which, and compares nothing. */
+function reviewNumbers(l: NonNullable<ReportData["local"]>, period: Period): string {
+  const rated = l.rating ? `overall rating of ${l.rating.avg.toFixed(1)} from ${some(l.rating.n, "review")}` : "", gap = l.reviewsMissing ? `${l.reviewsMissing}.` : "";
+  if (l.newReviews === null) return [gap, rated && `The profile has an ${rated}.`].filter(Boolean).join(" ");
+  return `${l.newReviews ? some(l.newReviews, "new review") : "No new reviews"}${!gap && (l.newReviews || l.prevReviews) ? ` (${num(l.prevReviews ?? 0)} the ${period} before)` : ""}${rated ? `, and an ${rated}` : ""}.${gap ? ` ${gap}` : ""}`;
+}
 function localNumbers(l: NonNullable<ReportData["local"]>, period: Period): string {
   const part = (k: "calls" | "directions" | "websiteClicks" | "views", word: string) => `${some(l.cur[k], word)}${l.prev ? versus(l.cur[k], l.prev[k], period) : ""}`;
-  return `**Google Business Profile:** ${part("calls", "call")}, ${part("directions", "direction request")}, ${part("websiteClicks", "website click")} and ${part("views", "profile view")}.${l.prev ? "" : ` ${noBefore(period)}`} ${l.newReviews ? some(l.newReviews, "new review") : "No new reviews"}${l.newReviews || l.prevReviews ? ` (${num(l.prevReviews)} the ${period} before)` : ""}${l.rating ? `, and an overall rating of ${l.rating.avg.toFixed(1)} from ${some(l.rating.n, "review")}` : ""}.${l.days < l.wanted ? ` Google has published ${l.days} of ${l.wanted} days so far.` : ""}`;
+  return `**Google Business Profile:** ${part("calls", "call")}, ${part("directions", "direction request")}, ${part("websiteClicks", "website click")} and ${part("views", "profile view")}.${l.prev ? "" : ` ${noBefore(period)}`} ${reviewNumbers(l, period)}${l.days < l.wanted ? ` Google has published ${l.days} of ${l.wanted} days so far.` : ""}`;
 }
 
 /** The numbers of one business, a line per subject. The work done is not repeated: the report shows it in its own box. */
@@ -86,8 +92,8 @@ export function clientLines(d: ReportData): string[] {
 
   if (d.pageLeads && goalsKnown(d).now) {
     const p = d.pageLeads, top = p.rows.filter((r) => r.leads > 0).slice(0, 3);
-    out.push(`**${leadWord(p.source)} by page:** ${p.total ? num(p.total) : "none"} this ${period}${p.prevTotal ? ` (${before(p.prevTotal)})` : ""}${p.search ? `, ${num(p.search)} of them from search` : ""}.${top.length ? ` Top pages: ${top.map((r) => `${place(r.page)} (${num(r.leads)})`).join(", ")}.` : ""}`);
-  } else if (d.pageLeads && !d.analytics) missing.push("Goal completions by page"); // Without a website section, nothing else says so.
+    out.push(`**${leadWord(p.source)} by page:** ${p.total ? num(p.total) : "none"} this ${period}${p.prevTotal && !p.missing ? ` (${before(p.prevTotal)})` : ""}${p.search ? `, ${num(p.search)} of them from search` : ""}.${top.length ? ` Top pages: ${top.map((r) => `${place(r.page)} (${num(r.leads)})`).join(", ")}.` : ""}${p.missing ? ` ${p.missing}.` : ""}`);
+  } else if (d.pageLeads && (d.pageLeads.source === "crm" || !d.analytics)) missing.push(`${leadWord(d.pageLeads.source)} by page`); // Without a website section, nothing else says so for Analytics.
 
   if (d.analytics) {
     const { cur, prev } = d.analytics;

@@ -133,12 +133,13 @@ function kpiTable(title: string, rows: Row[]) {
 function localHtml(l: LocalReport) {
   const row = (label: string, k: "calls" | "directions" | "websiteClicks" | "views"): Row => [label, num(l.cur[k]), l.prev ? num(l.prev[k]) : "—", l.prev ? delta(l.cur[k], l.prev[k]) : "—"];
   const was = (now: number, old: number | undefined) => `${num(now)}${old === undefined ? "" : `<div style="font-size:11px;color:#9ca3af">was\u00a0${num(old)}</div>`}`;
+  const many = (n: number | null) => n === null ? "—" : num(n);
   const table = kpiTable(`Google Business Profile · ${prettyRange(l.period)}`, [
     row("Calls|from your listing on Google Maps and Search", "calls"), row("Direction requests|people who asked for the way to you", "directions"), row("Website clicks", "websiteClicks"), row("Profile views", "views"),
-    [`New reviews${l.newAverage !== null ? `|${l.newAverage.toFixed(1)}★ on average` : ""}`, num(l.newReviews), num(l.prevReviews), l.newReviews === l.prevReviews ? "—" : delta(l.newReviews, l.prevReviews)],
+    [`New reviews${l.newAverage !== null ? `|${l.newAverage.toFixed(1)}★ on average` : ""}`, many(l.newReviews), many(l.prevReviews), l.reviewsMissing || l.newReviews === null || l.prevReviews === null || l.newReviews === l.prevReviews ? "—" : delta(l.newReviews, l.prevReviews)],
   ]);
-  const notes = [l.rating ? `Overall rating: ${l.rating.avg.toFixed(1)}★ from ${num(l.rating.n)} reviews.` : "", l.days < l.wanted ? `Google has published ${l.days} of ${l.wanted} days so far${l.prev ? "; they are compared with the same number of days before" : ""}. Reviews cover the whole period.` : ""].filter(Boolean).join(" ");
-  const branches = l.branches.length < 2 ? "" : `${sub("Each branch")}${numberTable(["20%", "27%", 0, "18%"], 310, ["Branch", "Calls", "Directions", "New reviews", "Rating"], l.branches.map((b) => [esc(b.label), was(b.cur.calls, b.prev?.calls), was(b.cur.directions, b.prev?.directions), num(b.newReviews), b.rating === null ? "—" : `${b.rating.toFixed(1)}★`]), { top: true })}`;
+  const notes = [l.rating ? `Overall rating: ${l.rating.avg.toFixed(1)}★ from ${num(l.rating.n)} reviews.` : "", l.days < l.wanted ? `Google has published ${l.days} of ${l.wanted} days so far${l.prev ? "; they are compared with the same number of days before" : ""}.${l.reviewsMissing ? "" : " Reviews cover the whole period."}` : "", l.reviewsMissing ? `${l.reviewsMissing}.` : ""].filter(Boolean).join(" ");
+  const branches = l.branches.length < 2 ? "" : `${sub("Each branch")}${numberTable(["20%", "27%", 0, "18%"], 310, ["Branch", "Calls", "Directions", "New reviews", "Rating"], l.branches.map((b) => [esc(b.label), was(b.cur.calls, b.prev?.calls), was(b.cur.directions, b.prev?.directions), many(b.newReviews), b.rating === null ? "—" : `${b.rating.toFixed(1)}★`]), { top: true })}`;
   const month = l.searches ? new Date(`${l.searches.month}-01T00:00:00Z`).toLocaleString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }) : "";
   const searches = !l.searches?.lists.length ? "" : `${sub(`What people searched to find you in ${month}`)}${l.searches.lists.map((s) => `<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px;margin-bottom:10px">${heads(s.label || "Search", "People")}${s.rows.map((r) => `<tr style="border-top:1px solid #f3f4f6"><td style="padding:7px 0;${WRAP}">${esc(r.keyword)}</td><td align="right" style="padding-left:8px">${esc(r.people)}</td></tr>`).join("")}</table>`).join("")}`;
   return `${table}${notes ? `<p style="font-size:12px;color:#64748b;margin:8px 0 0">${esc(notes)}</p>` : ""}${branches}${searches}`;
@@ -274,10 +275,10 @@ function businessBlocks(d: ReportData) {
       ], period)) + lists);
   }
   if (d.local) sections.push(localHtml(d.local));
-  // Goals per page come from Google Analytics as well, so they have no figures when it had none.
+  // Goals per page come from Google Analytics as well, so they have no figures when it had none. Nor do enquiries when the CRM was not read.
   const goals = goalsKnown(d);
   if (d.pageLeads && goals.now) sections.push(pageLeadsHtml(d.pageLeads, goals.before ? "" : noBefore(period)));
-  else if (d.pageLeads && !d.analytics) noData.push("Goal completions by page");
+  else if (d.pageLeads && (d.pageLeads.source === "crm" || !d.analytics)) noData.push(`${leadWord(d.pageLeads.source)} by page`);
   if (d.seoWork) sections.push(seoWorkHtml(d.seoWork, period, !d.work));
   if (d.analytics && nothing(d.analytics)) noData.push("Website (Google Analytics)");
   else if (d.analytics) {
@@ -363,7 +364,7 @@ function pageLeadsHtml(p: PageLeads, none: string) {
   const quiet = p.quiet.length ? `${sub(`Visited from Google, no ${word.toLowerCase()} yet`)}
   <p style="margin:0 0 6px;font-size:13px;word-break:break-word">${p.quiet.map((q) => `${esc(q.page === "/" ? "Home page" : q.page)} <span ${muted}>(${num(q.clicks)} clicks)</span>`).join(" · ")}</p><p style="font-size:12px;color:#64748b;margin:0">These brought none in this period${none ? "" : " or the one before"}, so they are the first to improve.</p>` : "";
   return `${H2(`${word} by page`)}
-  <p style="margin:0 0 8px;${KEEP}"><strong>${num(p.total)}</strong> ${word.toLowerCase()} this period${none ? "" : ` (${num(p.prevTotal)} before)`}, <strong>${num(p.search)}</strong> of them from search.</p>
+  <p style="margin:0 0 8px;${KEEP}"><strong>${num(p.total)}</strong> ${word.toLowerCase()} this period${none ? "" : ` (${num(p.prevTotal)} before)`}, <strong>${num(p.search)}</strong> of them from search.${p.missing ? ` ${p.missing}.` : ""}</p>
   ${table}${p.more ? `<p style="font-size:12px;color:#9ca3af;margin:6px 0 0">and ${num(p.more)} more page${p.more === 1 ? "" : "s"}.</p>` : ""}
   <p style="font-size:12px;color:#64748b;margin:8px 0 0">${[leadNote(p.source), gap, none].filter(Boolean).join(" ")}</p>${quiet}`;
 }

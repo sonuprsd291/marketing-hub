@@ -521,14 +521,14 @@ export async function orderProfit(c: Client, a: { days?: number; start?: string;
 
 export async function googleBusiness(c: Client, a: { days?: number; start?: string; end?: string }) {
   const { gbpReviewFlow, gbpSummary } = await import("./gbp");
-  const { getLink } = await import("./client-integrations"), { reviewsRead } = await import("./gbp-locations-rules");
+  const { getLink } = await import("./client-integrations"), { reviewsUnread } = await import("./gbp-locations-rules");
   const link = await getLink(c.id, "gbp");
   if (!link?.config.location) throw new ToolError(`${c.name} has no Google Business Profile linked (Client setup → Leads & listings).`);
   const r = range(a);
   const s = await gbpSummary(c.id, r, { start: r.prevStart, end: r.prevEnd });
   // Days with data and no calls are a real 0. Without any day the figures are unknown.
   const two = (cur: typeof s.cur, old: typeof s.cur) => { const has = { now: cur.days > 0, before: old.days > 0 }; return { has, out: periods(cur, old, has, periodNote(has, link) ?? daysNote(cur.days, old.days)) }; };
-  const { has, out } = two(s.cur, s.old), read = s.lifetime.n > 0 || reviewsRead(link);
+  const { has, out } = two(s.cur, s.old), unread = reviewsUnread(link), read = s.lifetime.n > 0 || !unread;
   // Reviews that came in after the last good read are missing: counted to today, they would read as reviews that stopped.
   const at = link.lastSyncAt, to = at && { from: null, to: day(at) }, gap = to && readGap("Reviews are", r, to), yesterday = day(new Date(Date.now() - 86400000)), late = !!to && to.to < yesterday, flow = late ? await gbpReviewFlow(c.id, at!) : s.flow;
   return {
@@ -536,7 +536,7 @@ export async function googleBusiness(c: Client, a: { days?: number; start?: stri
     ...out,
     change: changeIn(s.cur, s.old, has, ["calls", "websiteClicks", "directions", "views"]),
     rating: read ? { average: s.lifetime.avg === null ? null : r2(s.lifetime.avg), reviews: s.lifetime.n, source: s.lifetime.fromGoogle ? "Google lifetime figures" : "average of synced reviews", syncedAtOrBelow3Stars: s.rating.low, newInRange: gap?.none ? null : s.newReviews, ...dataNote(gap?.note && withFailure(gap.note, link)) }
-      : { average: null, reviews: null, ...dataNote(withFailure("No reviews have been read: unknown, not 0.", link)) },
+      : { average: null, reviews: null, ...dataNote(withFailure(`${unread}: unknown, not 0.`, link)) },
     reviewFlow: !read ? null : { ...(late ? { countedTo: to.to } : {}), last30Days: flow.last30, last90Days: flow.last90, previous90Days: flow.prev90, daysSinceLastReview: flow.daysSinceLast, usualDaysBetween: flow.typicalGap, status: flow.status, summary: flow.message, perMonth: flow.months },
     waitingForReply: !read ? null : s.waiting.map((w) => ({ rating: w.rating, reviewer: w.reviewer, comment: (w.comment ?? "").slice(0, 500), date: w.createdAt.toISOString().slice(0, 10), hasDraft: !!w.draft, ...(w.branch ? { location: w.branch } : {}) })),
     ...(s.branches.length ? { locations: s.branches.map((b) => ({ location: b.label, address: b.address, ...two(b.cur, b.old).out, rating: b.rating === null ? null : r2(b.rating), reviews: b.reviews || (link.lastSyncAt && !b.error ? 0 : null), ...(b.error ? { problem: b.error } : {}) })) } : {}),
@@ -846,8 +846,13 @@ export async function competingPagesTool(c: Client, a: StoreArgs & { query?: str
 
 /** Rich results and other search appearances (review stars, FAQ, video…) and the pages that earned them. */
 export async function searchAppearanceTool(c: Client, a: StoreArgs) {
-  const { searchAppearances } = await import("./gsc-store");
+  const { richDays, searchAppearances } = await import("./gsc-store");
   const r = await storeRange(c, a);
-  const types = await searchAppearances(c, { start: r.start, end: r.end });
-  return { client: c.name, range: { start: r.start, end: r.end }, appearances: noChance(types), note: types.length ? "total = Google's figures for that appearance; pages = pages that showed with it." : r.store.appearance ? "No rich results or special appearances in this range." : "Rich results have not been read from Search Console yet: unknown, not none.", storeNote: storeNote(r.store) };
+  const [types, read] = await Promise.all([searchAppearances(c, { start: r.start, end: r.end }), richDays(c.id, r.start, r.end)]), left = r.days - read;
+  // Only the days rich results were read for can say there were none.
+  const part = left > 0 && `; the other ${left} of these ${r.days} days ${left === 1 ? "is" : "are"} unknown, not none.`;
+  const note = types.length ? `total = Google's figures for that appearance; pages = pages that showed with it.${part ? ` Rich results were read for ${read} days${part}` : ""}`
+    : !r.store.appearance ? "Rich results have not been read from Search Console yet: unknown, not none." : !read ? "Rich results were not read for these dates: unknown, not none."
+    : part ? `No rich results or special appearances on the ${read} days that were read${part}` : "No rich results or special appearances in this range.";
+  return { client: c.name, range: { start: r.start, end: r.end }, appearances: noChance(types), note, storeNote: storeNote(r.store) };
 }

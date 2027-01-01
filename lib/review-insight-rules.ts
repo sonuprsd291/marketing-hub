@@ -50,7 +50,7 @@ export const praiseNotes = (d: ReviewInsightsData | null) => (!d?.praise.length 
 // ── Competitor notes ─────────────────────────────────────────────────────────
 export const MAX_COMPETITORS = 3;
 export type Check = { month: string; rating: number; reviews: number; checkedAt: Date };
-export type Gap = { now: Check | null; ratingGap: number | null; reviewGap: number | null; gained: { theirs: number; mine: number; since: Date } | null; text: string };
+export type Gap = { now: Check | null; ratingGap: number | null; reviewGap: number | null; gained: { theirs: number; mine: number | null; since: Date } | null; text: string };
 
 export function cleanFigures(rating: string, reviews: string): { rating: number; reviews: number } | null {
   if (!rating.trim() && !reviews.trim()) return null;
@@ -69,17 +69,17 @@ export function cleanMapsUrl(v: string): string {
   throw new Error("Paste the competitor's Google Maps link, or leave it empty.");
 }
 
-/** How far ahead or behind the client is. `myReviews` are the dates of the client's own reviews. */
-export function competitorGap(mine: { avg: number; n: number } | null, checks: Check[], myReviews: Date[]): Gap {
+/** How far ahead or behind the client is. `mine`: null = not read, without `avg` = read and no reviews yet. `myReviews` are the dates of the client's own reviews, `read` when they were last read in full (null = never). Without one, and not read up to a day before the newest figures: unknown, not 0. */
+export function competitorGap(mine: { avg: number | null; n: number } | null, checks: Check[], myReviews: Date[], read: Date | null): Gap {
   const [now, before] = [...checks].sort((a, b) => b.month.localeCompare(a.month));
   if (!now) return { now: null, ratingGap: null, reviewGap: null, gained: null, text: "No figures yet." };
-  const gained = before ? { theirs: now.reviews - before.reviews, mine: myReviews.filter((d) => d > before.checkedAt && d <= now.checkedAt).length, since: before.checkedAt } : null;
+  const gained = before ? { theirs: now.reviews - before.reviews, mine: myReviews.filter((d) => d > before.checkedAt && d <= now.checkedAt).length || (read && +read >= +now.checkedAt - 86400000 ? 0 : null), since: before.checkedAt } : null;
   if (!mine) return { now, ratingGap: null, reviewGap: null, gained, text: "Your own rating hasn't loaded from Google yet." };
-  const ratingGap = Math.round((Math.round(mine.avg * 10) / 10 - now.rating) * 10) / 10, reviewGap = mine.n - now.reviews;
+  const ratingGap = mine.avg === null ? null : Math.round((Math.round(mine.avg * 10) / 10 - now.rating) * 10) / 10, reviewGap = mine.n - now.reviews;
   const n = Math.abs(reviewGap).toLocaleString("en-IN"), s = Math.abs(reviewGap) === 1 ? "" : "s";
   const text = [
     reviewGap < 0 ? `${n} review${s} behind` : reviewGap > 0 ? `${n} review${s} ahead` : "Same number of reviews",
-    ratingGap < 0 ? `${Math.abs(ratingGap).toFixed(1)}★ lower` : ratingGap > 0 ? `${ratingGap.toFixed(1)}★ higher` : "same rating",
-  ].join(", ");
+    ratingGap === null ? "" : ratingGap < 0 ? `${Math.abs(ratingGap).toFixed(1)}★ lower` : ratingGap > 0 ? `${ratingGap.toFixed(1)}★ higher` : "same rating",
+  ].filter(Boolean).join(", ");
   return { now, ratingGap, reviewGap, gained, text: `${text}.` };
 }

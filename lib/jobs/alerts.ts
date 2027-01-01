@@ -10,6 +10,7 @@ import { safeFetch } from "../safe-fetch";
 import { robotsOutage } from "../tech-rules";
 import { getLink } from "../client-integrations";
 import { gbpReviewFlow } from "../gbp";
+import { reviewsBehind } from "../gbp-locations-rules";
 import { adLoss, lossAlert, worstCampaign, LOSS_DAYS, LOSS_MIN_SPEND } from "../ad-loss-rules";
 import { offers as buys } from "../client-services";
 import { campaignStats } from "../db";
@@ -185,12 +186,13 @@ export async function checkAlerts(c: Client, rows: Map<string, AlertRow> = new M
   const sources = await sourceEntries([c.id]).catch(() => null);
   if (sources) { const quiet = sourceAlert(sources.filter((s) => (s.source !== "meta" || metaOn) && (s.source !== "google_ads" || gadsOn))); if (quiet) out.push(quiet); else gone("source_no_data", true, "Every source this client's services need is sending data."); }
   out.push(...await siteHealthAlerts(c, { rows, read, res }).catch(() => []));
-  const gbp = await getLink(c.id, "gbp").then((l) => Boolean(l?.config.location), () => null);
+  const profile = await getLink(c.id, "gbp").catch(() => undefined), gbp = profile === undefined ? null : Boolean(profile?.config.location);
   if (gbp) {
     const edits = await outsideEdits(c.id).catch(() => null);
     if (edits?.length) out.push({ type: "gbp_profile_changed", severity: "warning", message: `The Google profile changed outside the Hub: ${edits.map((e) => `${e.label ? `${e.label}: ` : ""}${e.changes.map((x) => x.what.toLowerCase()).join(", ")}`).join("; ")}. Check that it is right in Local → Profile.` });
     else gone("gbp_profile_changed", !!edits, "Someone checked the change, or it was put back.");
-    const flow = await gbpReviewFlow(c.id).catch(() => null);
+    // Counted to the last full sync, as on Get more reviews: days nobody read are not days without a review.
+    const flow = await gbpReviewFlow(c.id, reviewsBehind(profile!) ? profile!.lastSyncAt! : undefined).catch(() => null);
     if (flow?.status === "stalled") out.push({ type: "gbp_reviews_stalled", severity: "warning", message: `Google reviews: ${flow.message}` });
     if (flow?.status === "slowing") out.push({ type: "gbp_reviews_slowing", severity: "info", message: `Google reviews are slowing: ${flow.message}` });
     else gone("gbp_reviews_slowing", !!flow && flow.status !== "none" && read.has("google_business"), flow?.status === "stalled" ? "Reviews have now stopped; there is a newer alert for that." : "Google reviews are back to a usual pace.");

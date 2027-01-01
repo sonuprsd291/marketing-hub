@@ -1,14 +1,16 @@
 import { OutArrow } from "./move-arrow";
 import Link from "@/components/client-link";
-import type { Client } from "@/lib/db";
+import type { Client, ClientIntegration } from "@/lib/db";
 import { linksOf } from "@/lib/client-integrations";
-import { crmResults } from "@/lib/crm-sync";
+import { crmResults, leadDays } from "@/lib/crm-sync";
 import { gbpSummary } from "@/lib/gbp";
+import { reviewsBehind, reviewsUnread } from "@/lib/gbp-locations-rules";
 import { merchantSummary, STATUS_LABEL, issueLabel } from "@/lib/merchant";
 import { linkedinSummary } from "@/lib/linkedin";
 import { CHANNEL_LABEL, type Channel } from "@/lib/crm-attribution-math";
 import { money, num } from "@/lib/format";
-import { prettyRange } from "@/lib/dates";
+import { prettyDate, prettyRange } from "@/lib/dates";
+import { missingLeads, unreadDays } from "@/lib/read-days-rules";
 import { known, type Known } from "@/lib/report-data-rules";
 import { countCell } from "@/lib/screen-number-rules";
 import { Card, Stat, Table, Badge } from "./ui";
@@ -19,6 +21,12 @@ const rate = (v: number | null) => (v === null ? "—" : `${Math.round(v * 100)}
 const count = (has: Known, now: number, before: number) => ({ ...countCell(has, now, before, num), hasData: has.now });
 /** These two count the days that sent data, so a period with days and nothing on them is a real 0. */
 const byDays = (s: { cur: { days: number }; old: { days: number } }): Known => ({ now: s.cur.days > 0, before: s.old.days > 0 });
+
+/** The leads nobody read for these dates: what is missing, source by source, and whether any day was read at all. Only then can there be none. */
+async function leadGaps(links: ClientIntegration[], range: Range) {
+  const days = await leadDays(links), all = links.map((l) => ({ l, read: days.find((d) => d.link === l) ?? null })), gap = all.map(({ read }) => (read ? unreadDays(range, read) : { late: true, none: true }));
+  return { unread: gap.every((g) => g.none), check: gap.some((g) => g.late), text: all.flatMap(({ l, read }) => missingLeads(l.provider === "indiamart" ? "IndiaMART" : "The Business Suite", range, read, !!l.lastError) ?? []).join(" ") };
+}
 
 /**
  * Client dashboard: results from Business Suite / IndiaMART (leads → sales by channel), Google Business Profile and Merchant Center.
@@ -31,18 +39,21 @@ export async function LeadResults({ client: c, range, prev, parts = ["leads", "g
   const has = new Set(links.map((l) => l.provider).filter((p) => want.has(p)));
   const crm = has.has("dbs_suite") || has.has("indiamart");
   if (!crm && !has.has("gbp") && !has.has("merchant") && !has.has("linkedin")) return <>{empty}</>;
-  const li = links.find((l) => l.provider === "linkedin");
-  const [leads, gbp, merchant, linkedin] = await Promise.all([
+  const li = links.find((l) => l.provider === "linkedin"), profile = links.find((l) => l.provider === "gbp"), behind = profile && reviewsBehind(profile, range);
+  const [leads, gaps, gbp, merchant, linkedin] = await Promise.all([
     crm ? crmResults(c.id, range) : null,
+    crm ? leadGaps((["dbs_suite", "indiamart"] as const).flatMap((p) => links.find((l) => l.provider === p) ?? []), range) : null,
     has.has("gbp") ? gbpSummary(c.id, range, prev) : null,
     has.has("merchant") ? merchantSummary(c.id, range, prev) : null,
     has.has("linkedin") && li?.config.orgId ? linkedinSummary(c.id, range, prev) : null,
   ]);
   const m = (v: number) => money(v, c.currency);
+  const missing = gaps?.text && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{gaps.text}{gaps.check && <> <Link href={`/clients/${c.id}/edit#lead-sources`} className="link">Check the connection</Link></>}</p>;
   return (
     <div className="mt-6 space-y-6">
       {leads && <Card title={`Leads & sales · ${prettyRange(range)}`} padded={false} actions={<span className="text-xs text-slate-500">{has.has("dbs_suite") ? "From the Business Suite" : "From IndiaMART"}{has.has("dbs_suite") && has.has("indiamart") ? " + IndiaMART" : ""}</span>}>
-        {!leads.total.leads ? <p className="p-5 text-sm text-slate-500">No leads came in during these dates.</p> : <>
+        {!leads.total.leads ? <div className="space-y-3 p-5 text-sm text-slate-500">{!gaps?.unread && <p>No leads came in {missing ? "on the days that were read" : "during these dates"}.</p>}{missing}</div> : <>
+          {missing && <div className="px-5 pt-5">{missing}</div>}
           <div className="grid grid-cols-2 gap-4 p-5 lg:grid-cols-4">
             <Stat label="Leads" value={num(leads.total.leads)} hint={`${num(leads.total.open)} still open`} />
             <Stat label="Won" value={num(leads.total.won)} hint={`Win rate ${rate(leads.total.winRate)}`} />
@@ -73,7 +84,7 @@ export async function LeadResults({ client: c, range, prev, parts = ["leads", "g
             <Stat label="Directions" {...count(byDays(gbp), gbp.cur.directions, gbp.old.directions)} />
             <Stat label="Profile views" {...count(byDays(gbp), gbp.cur.views, gbp.old.views)} hint={`${num(gbp.cur.searchViews)} Search · ${num(gbp.cur.mapsViews)} Maps`} />
           </div>}
-          <p className="mt-4 text-sm">{gbp.rating.n ? <>Rating <strong>{(gbp.rating.avg ?? 0).toFixed(1)}★</strong> from {num(gbp.rating.n)} reviews · {gbp.newReviews} new in these dates{gbp.waiting.length ? <> · <Link href={`/local?client=${c.id}&part=reviews#gbp-reviews`} className="link">{gbp.waiting.length}{gbp.waiting.length === 10 ? "+" : ""} waiting for a reply</Link></> : " · all replied"}</> : "No reviews yet."}</p>
+          <p className="mt-4 text-sm">{gbp.rating.n ? <>Rating <strong>{(gbp.rating.avg ?? 0).toFixed(1)}★</strong> from {num(gbp.rating.n)} reviews{(gbp.newReviews > 0 || !behind) && <> · {gbp.newReviews} new in these dates</>}{behind && <> · last full sync {prettyDate(behind)}</>}{gbp.waiting.length ? <> · <Link href={`/local?client=${c.id}&part=reviews#gbp-reviews`} className="link">{gbp.waiting.length}{gbp.waiting.length === 10 ? "+" : ""} waiting for a reply</Link></> : " · all replied"}</> : `${(profile && reviewsUnread(profile)) ?? (behind ? `No reviews up to ${prettyDate(behind)}, the last full sync` : "No reviews yet")}.`}</p>
         </Card>}
         {merchant && <Card title={`Merchant Center · ${prettyRange(range)}`}>
           <div className="grid grid-cols-2 gap-4">

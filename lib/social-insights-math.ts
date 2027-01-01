@@ -55,7 +55,9 @@ export const hookOf = (caption: string) => caption.split(/\n|(?<=[.!?])\s/)[0]?.
 export function whatWorksText(posts: MediaStat[], n = 6) {
   const s = scorePosts(posts).filter((p) => p.format !== "story").sort((a, b) => b.times - a.times);
   if (s.length < 4) return "";
-  const line = (p: Scored) => `- ${p.platform} ${p.format}, ${p.times}× usual (${p.views != null ? `${p.views} views` : p.reach != null ? `${p.reach} reach` : `${engagement(p)} engagement`}, ${p.saves ?? 0} saves, ${p.shares ?? 0} shares): “${hookOf(p.caption)}”`;
+  // Meta gives no saves for Facebook, and now and then no figure at all: then it is left out, because 0 would read as a post nobody saved.
+  const figures = (p: Scored) => [p.views != null ? `${p.views} views` : p.reach != null ? `${p.reach} reach` : `${engagement(p)} engagement`, p.saves != null && `${p.saves} saves`, p.shares != null && `${p.shares} shares`].filter(Boolean).join(", ");
+  const line = (p: Scored) => `- ${p.platform} ${p.format}, ${p.times}× usual (${figures(p)}): “${hookOf(p.caption)}”`;
   const f = formatStats(posts).slice(0, 4).map((r) => `${r.platform} ${r.format}: ${r.vsUsual}× usual over ${r.posts} posts`).join("; ");
   const slots = bestSlots(posts);
   return [`Best posts:`, ...s.slice(0, n).map(line), `Weakest posts:`, ...s.slice(-Math.min(n, 4)).map(line), `Formats: ${f}`,

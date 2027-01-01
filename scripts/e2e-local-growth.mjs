@@ -5,14 +5,15 @@
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "../lib/db/index.ts";
-import { clients, gbpChecks, gbpDaily, gbpInsights, gbpReviews, gscFactDays, gscFacts, localCompetitorChecks, localCompetitors, tasks, users } from "../lib/db/schema.ts";
+import { clientIntegrations, clients, crmLeads, gbpChecks, gbpDaily, gbpInsights, gbpReviews, gscFactDays, gscFacts, localCompetitorChecks, localCompetitors, tasks, users } from "../lib/db/schema.ts";
 import { saveLink } from "../lib/client-integrations.ts";
-import { daysAgo } from "../lib/dates.ts";
+import { daysAgo, prettyDate } from "../lib/dates.ts";
 import { configOf } from "../lib/gbp-locations-rules.ts";
 import { addCompetitor, addComplaintTask, competitorNotes, customerNotes, localReport, localSearches, readReviews, removeCompetitor, reportSearches, reviewInsights, saveFigures, tidyInsights } from "../lib/local-growth.ts";
 import { buildReportData, reportHtml } from "../lib/jobs/reports.ts";
+import { pageLeadsFor } from "../lib/page-leads.ts";
 
 const NAME = "E2E local growth", loc = (id) => `accounts/9/locations/${id}`, range = (a, b) => ({ start: daysAgo(a), end: daysAgo(b) });
 let c, other, user, ai, asked = [];
@@ -51,6 +52,38 @@ test("the report section compares equal days and splits branches", async () => {
   assert.equal(l.newReviews, 7); assert.equal(l.rating.n, 360); assert.deepEqual(l.branches.map((b) => [b.cur.calls, b.newReviews]), [[56, 6], [56, 1]]);
   assert.equal(await localReport(other, range(30, 1), range(60, 31)), undefined);
   const data = await buildReportData(c, "weekly"); assert.equal(data.local.days, 7); assert.equal(data.local.period.end, daysAgo(4));
+});
+const day = (n) => new Date(Date.now() - n * 86400000), utcDay = (n) => prettyDate(day(n).toISOString().slice(0, 10));
+const linkAs = async (provider, config, state) => { await saveLink(other.id, provider, config); await db.update(clientIntegrations).set({ lastError: null, ...state }).where(and(eq(clientIntegrations.clientId, other.id), eq(clientIntegrations.provider, provider))); };
+test("reviews nobody read are unknown in the report, not 0", async () => {
+  const place = (id, o) => ({ location: loc(id), title: "Acme", address: "", ...o }), DOWN = { lastError: "No access." };
+  const said = async (places, state) => { await linkAs("gbp", configOf(places), state); const l = await localReport(other, range(30, 1), range(60, 31)); return [l.newReviews, l.prevReviews, l.reviewsMissing, l.branches.map((b) => b.newReviews)]; };
+  await db.insert(gbpDaily).values(["3", "4"].flatMap((l) => Array.from({ length: 70 }, (_, i) => ({ clientId: other.id, location: l, date: daysAgo(i + 3), views: 10, calls: 1, websiteClicks: 1, directions: 1 }))));
+  try {
+    assert.deepEqual(await said([place("3", { error: "No access." })], { lastSyncAt: null, ...DOWN }), [null, null, "Reviews could not be read", []], "calls and views load, the reviews do not");
+    assert.deepEqual(await said([place("3", { reviewCount: "0" })], { lastSyncAt: day(0) }), [0, 0, undefined, []], "read, and there were none");
+    assert.deepEqual(await said([place("3", { reviewCount: "1" })], { lastSyncAt: day(12), ...DOWN }), [null, 0, `Reviews after ${utcDay(12)} can be missing`, []]);
+    await db.insert(gbpReviews).values({ name: `${loc("3")}/reviews/x`, clientId: other.id, rating: 4, createdAt: day(20) });
+    assert.deepEqual(await said([place("3", { reviewCount: "1" })], { lastSyncAt: day(12), ...DOWN }), [1, 0, `Reviews after ${utcDay(12)} can be missing`, []]);
+    assert.deepEqual(await said([place("3", { reviewCount: "1" }), place("4", { error: "No access." })], { lastSyncAt: day(0) }), [1, null, "Reviews could not be read for 1 of 2 branches", [1, null]], "none before is not known either");
+    const [x] = (await addCompetitor(other.id, "3", "Rival", "", { rating: 4.6, reviews: 500 }), (await competitorNotes(other.id)).branches[0].rows);
+    await db.insert(localCompetitorChecks).values({ competitorId: x.id, month: "2020-01", rating: 4.5, reviews: 450, checkedAt: day(10) });
+    const mine = async (o, state) => { await linkAs("gbp", configOf([place("3", o)]), state); const b = (await competitorNotes(other.id)).branches[0]; return [b.own, b.rows[0].gap.gained.mine]; }, one = { avg: 4, n: 1 };
+    assert.deepEqual([await mine({ reviewCount: "1", rating: "4.00" }, { lastSyncAt: day(0) }), await mine({ reviewCount: "1", rating: "4.00" }, { lastSyncAt: day(5), ...DOWN })], [[one, 0], [one, null]], "no new review since the last figures, read and not read");
+    assert.deepEqual([await mine({ reviewCount: "0" }, { lastSyncAt: day(0) }), await mine({}, { lastSyncAt: day(0) }), await mine({ error: "No access." }, { lastSyncAt: null, ...DOWN })], [[{ avg: null, n: 0 }, 0], [{ avg: null, n: 0 }, 0], [null, null]], "read and none yet is 0 reviews");
+  } finally { for (const t of [gbpReviews, gbpDaily, localCompetitors, clientIntegrations]) await db.delete(t).where(eq(t.clientId, other.id)); }
+});
+test("enquiries by page: days the Business Suite was not read are missing, not without enquiries", async () => {
+  const lead = (d) => ({ clientId: other.id, origin: "dbs_suite", externalId: `e2e-${d}`, createdAt: day(d), channel: "seo", stageType: "open", landingPath: "/page" });
+  const said = async (state) => { await linkAs("dbs_suite", { url: "https://suite.invalid" }, state); const p = await pageLeadsFor(other, range(30, 1), range(60, 31)); return [p.total, p.prevTotal, p.known, p.missing]; };
+  await db.insert(crmLeads).values([35, 40, 50].map(lead));
+  try {
+    assert.deepEqual(await said({ lastSyncAt: day(0) }), [0, 3, undefined, undefined], "read, and there were none");
+    assert.deepEqual(await said({ lastSyncAt: day(12), lastError: "No access." }), [0, 3, undefined, `Enquiries after ${utcDay(12)} can be missing`]);
+    assert.deepEqual((await said({ lastSyncAt: day(34), lastError: "No access." }))[2], { now: false, before: true });
+    await db.insert(crmLeads).values(lead(20));
+    assert.deepEqual(await said({ lastSyncAt: day(12) }), [1, 3, undefined, `Enquiries after ${utcDay(12)} can be missing`]);
+  } finally { for (const t of [crmLeads, clientIntegrations]) await db.delete(t).where(eq(t.clientId, other.id)); }
 });
 test("the month's searches appear when a report is shown and are never saved in it", async () => {
   const month = daysAgo(40).slice(0, 7), period = { start: `${month}-01`, end: `${month}-28` };

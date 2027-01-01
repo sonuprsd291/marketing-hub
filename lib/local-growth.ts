@@ -1,11 +1,12 @@
 import "server-only";
 import { and, asc, between, desc, eq, gte, inArray, lt, lte, max, ne, sql } from "drizzle-orm";
 import { aiJson, brandContext } from "./ai";
+import { getLink } from "./client-integrations";
 import { daysAgo } from "./dates";
 import { db, gbpChecks, gbpInsights, gbpReviews, gscFactDays, gscFacts, gbpDaily, localCompetitorChecks, localCompetitors, seoServices, tasks, type Client } from "./db";
 import { countLabel } from "./gbp-check-rules";
 import { gbpSummary } from "./gbp";
-import { lifetimeRating, locationId, reviewLocation } from "./gbp-locations-rules";
+import { configOf, lifetimeRating, locationId, reviewLocation, reviewsBehind, reviewsMissing, reviewsUnread } from "./gbp-locations-rules";
 import { profilePlaces } from "./gbp-profile";
 import { linkedReview } from "./gbp-scope";
 import { wholePage } from "./gsc-page-sql";
@@ -24,20 +25,21 @@ const DAY = 86400000;
 // ── Report ───────────────────────────────────────────────────────────────────
 /** Profile numbers for a client report. Undefined without a linked profile or without any figures yet. */
 export async function localReport(c: Client, period: Range, previous: Range): Promise<LocalReport | undefined> {
-  const places = await profilePlaces(c.id);
-  if (!places.length) return undefined;
+  const [places, link] = await Promise.all([profilePlaces(c.id), getLink(c.id, "gbp")]);
+  if (!places.length || !link) return undefined;
   const [last] = await db.select({ day: max(gbpDaily.date) }).from(gbpDaily).where(and(eq(gbpDaily.clientId, c.id), inArray(gbpDaily.location, places.map((p) => p.id)), lte(gbpDaily.date, period.end)));
   const fair = fairRanges(period, previous, last?.day ?? null);
   if (!fair) return undefined;
   const reviewsIn = (r: Range) => db.select({ name: gbpReviews.name, rating: gbpReviews.rating }).from(gbpReviews).where(and(eq(gbpReviews.clientId, c.id), linkedReview, gte(gbpReviews.createdAt, new Date(`${r.start}T00:00:00+05:30`)), lt(gbpReviews.createdAt, new Date(Date.parse(`${r.end}T00:00:00+05:30`) + DAY))));
-  // Reviews arrive without a delay, so they cover the whole period.
+  // Reviews arrive without a delay, so they cover the whole period, up to the last day they were read. None at all is only a result when they were.
   const [s, now, before] = await Promise.all([gbpSummary(c.id, fair.cur, fair.prev), reviewsIn(period), reviewsIn(previous)]);
   const pick = ({ views, calls, websiteClicks, directions, days }: typeof s.cur) => ({ views, calls, websiteClicks, directions, days });
+  const missing = reviewsMissing(link, period), late = !link.lastSyncAt || !!reviewsBehind(link, period);
   return {
     period, days: fair.days, wanted: fair.wanted, cur: pick(s.cur), prev: comparable(s.old, s.cur) ? pick(s.old) : null,
-    newReviews: now.length, prevReviews: before.length, newAverage: now.length ? now.reduce((n, r) => n + r.rating, 0) / now.length : null,
+    newReviews: now.length || (missing ? null : 0), prevReviews: before.length || (reviewsMissing(link, previous) ? null : 0), ...(missing ? { reviewsMissing: missing } : {}), newAverage: now.length ? now.reduce((n, r) => n + r.rating, 0) / now.length : null,
     rating: s.lifetime.avg !== null && s.lifetime.n ? { avg: s.lifetime.avg, n: s.lifetime.n } : null,
-    branches: s.branches.filter((b) => b.cur.days).map((b) => ({ label: b.label, cur: pick(b.cur), prev: comparable(b.old, b.cur) ? pick(b.old) : null, newReviews: now.filter((r) => reviewLocation(r.name) === b.location).length, rating: b.rating })),
+    branches: s.branches.filter((b) => b.cur.days).map((b) => ({ label: b.label, cur: pick(b.cur), prev: comparable(b.old, b.cur) ? pick(b.old) : null, newReviews: now.filter((r) => reviewLocation(r.name) === b.location).length || (late || b.error ? null : 0), rating: b.rating })),
   };
 }
 /** The top searches per branch for a report's month, while the Hub still holds them. */
@@ -117,13 +119,13 @@ export async function addComplaintTask(c: Client, theme: string, by: string) {
 
 // ── Competitor notes ─────────────────────────────────────────────────────────
 export async function competitorNotes(clientId: string) {
-  const [places, list] = await Promise.all([profilePlaces(clientId), db.select().from(localCompetitors).where(eq(localCompetitors.clientId, clientId)).orderBy(asc(localCompetitors.createdAt))]);
+  const [link, places, list] = await Promise.all([getLink(clientId, "gbp"), profilePlaces(clientId), db.select().from(localCompetitors).where(eq(localCompetitors.clientId, clientId)).orderBy(asc(localCompetitors.createdAt))]);
   const [checks, mine] = list.length ? await Promise.all([db.select().from(localCompetitorChecks).where(inArray(localCompetitorChecks.competitorId, list.map((x) => x.id))), db.select({ name: gbpReviews.name, at: gbpReviews.createdAt }).from(gbpReviews).where(and(eq(gbpReviews.clientId, clientId), linkedReview))]) : [[], []];
   const month = daysAgo(0).slice(0, 7);
   return {
     month, branches: places.map((p) => {
-      const own = lifetimeRating([p]), dates = mine.filter((r) => reviewLocation(r.name) === p.location).map((r) => r.at);
-      const rows = list.filter((x) => x.location === locationId(p.location)).map((x) => ({ ...x, gap: competitorGap(own, checks.filter((k) => k.competitorId === x.id), dates) }));
+      const own = lifetimeRating([p]) ?? (link && !reviewsUnread({ ...link, config: configOf([p]) }) ? { avg: null, n: 0 } : null), dates = mine.filter((r) => reviewLocation(r.name) === p.location).map((r) => r.at);
+      const rows = list.filter((x) => x.location === locationId(p.location)).map((x) => ({ ...x, gap: competitorGap(own, checks.filter((k) => k.competitorId === x.id), dates, p.error ? null : link?.lastSyncAt ?? null) }));
       return { id: p.id, label: p.label, short: p.short, own, rows, due: rows.some((r) => r.gap.now?.month !== month), full: rows.length >= MAX_COMPETITORS };
     }),
   };
