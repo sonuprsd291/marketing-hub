@@ -11,6 +11,8 @@ export const GSC_STORE = {
   dayRowLimit: 50000,
   /** Explorer page size cap (the connector pages past it with offset). */
   maxLimit: 5000,
+  /** Days per run whose rich results are asked for again. With a run every 15 minutes, all 16 months take about a day. */
+  richDaysPerRun: 5,
 } as const;
 
 const DAY = 86400000;
@@ -52,6 +54,12 @@ export function totalRanges(days: string[], maxDays = 31, max = 6): { start: str
     else break;
   }
   return out;
+}
+
+/** Stored days whose rich results were not read, to ask Google for again in one run: newest first, and only days it still keeps. */
+export function richDaysToFill(today: string, unread: string[], max: number = GSC_STORE.richDaysPerRun): string[] {
+  const edge = shiftDay(today, -GSC_STORE.keepDays);
+  return unread.filter((d) => d >= edge).sort().reverse().slice(0, max);
 }
 
 /** Whether an answer can use Google's own page totals: whole pages (or pages per day), with nothing that splits a page's traffic by search, country or device. */
