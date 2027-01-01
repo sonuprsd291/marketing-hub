@@ -198,9 +198,9 @@ const daysBack = (n) => new Date(Date.now() - n * 86400000), iso = (d) => d.toIS
 const PLACE = { location: "accounts/1/locations/1", title: "Acme" }, UNREAD = "Reviews have not been read yet: unknown, not 0.";
 /** Two branches, one of which Google refuses. */
 const HALF = (reviewCount) => ({ locations: JSON.stringify([{ ...PLACE, reviewCount }, { location: "accounts/1/locations/2", title: "Acme Two", error: "No access." }]) });
-async function profile({ cur = UNSEEN, old = UNSEEN, lifetime = { avg: 4.6, n: 80, fromGoogle: true }, branches = [], lastSyncAt = new Date(), lastError = null, config, range = NOW } = {}) {
+async function profile({ cur = UNSEEN, old = UNSEEN, lifetime = { avg: 4.6, n: 80, fromGoogle: true }, branches = [], waiting = [], lastSyncAt = new Date(), lastError = null, config, range = NOW } = {}) {
   const flow = { last30: 3, last90: 9, prev90: 8, daysSinceLast: 4, typicalGap: 9, status: "steady", message: "3 in the last 30 days.", months: [] }, link = { config: { ...PLACE, ...config }, lastSyncAt, lastError };
-  const gbp = { gbpSummary: async () => ({ cur, old, lifetime, rating: { low: 2 }, newReviews: 3, waiting: [], flow, branches }), gbpReviewFlow: async (_, at) => ({ ...flow, message: `Counted to ${iso(at)}.` }) };
+  const gbp = { gbpSummary: async () => ({ cur, old, lifetime, rating: { low: 2 }, newReviews: 3, waiting, flow, branches }), gbpReviewFlow: async (_, at) => ({ ...flow, message: `Counted to ${iso(at)}.` }) };
   return keep(await connector({ "lib/gbp.ts": gbp, "lib/client-integrations.ts": { getLink: async () => link } }).googleBusiness(client(), range));
 }
 test("Google profile: no data is not 0 calls and a fall of 100%", async () => {
@@ -228,6 +228,29 @@ test("Google profile: reviews nobody read are not 0 reviews", async () => {
   assert.equal(out.rating.newInRange, null, "not one day of the range was read");
   const two = await profile({ branches: [{ label: "Acme One", address: "", cur: seen(28, 4, 0, 0, 9), old: UNSEEN, rating: null, reviews: 0, error: null }, { label: "Acme Two", address: "", cur: UNSEEN, old: UNSEEN, rating: null, reviews: 0, error: "No access." }] });
   assert.deepEqual(two.locations.map((l) => [l.current?.calls ?? null, l.previous, l.dataNote, l.reviews]), [[4, null, rules.NO_BEFORE, 0], [null, null, rules.NO_DATA, null]]);
+});
+
+// Made up: a review signed with a name and full of contact details.
+const SIGNED = { name: "locations/1/reviews/1", rating: 2, reviewer: "Asha Rao", comment: "Nobody called me back.\nAsha Rao, +91 98765 43210, asha@mail.test https://mail.test/asha", createdAt: new Date("2026-11-20T09:00:00Z"), draft: null, branch: null };
+const UNSIGNED = "Nobody called me back. [name], [phone], [email] [link]", PERSONAL = /Asha|Rao|98765|43210|mail\.test/;
+test("Google profile: a waiting review leaves without the reviewer's name, phone number, email or link", async () => {
+  const waiting = async (...reviews) => (await profile({ waiting: reviews.map((r) => ({ ...SIGNED, ...r })) })).waitingForReply;
+  assert.deepEqual(await waiting({}, { rating: 4, draft: "Thank you, Asha.", branch: "Acme One" }), [
+    { rating: 2, comment: UNSIGNED, date: "2026-11-20", hasDraft: false }, { rating: 4, comment: UNSIGNED, date: "2026-11-20", hasDraft: true, location: "Acme One" },
+  ]);
+  assert.deepEqual((await waiting({ reviewer: null, comment: "Call 98765 43210" }, { comment: null })).map((r) => r.comment), ["Call [phone]", ""], "an anonymous review, and one with stars only");
+  const [number, name, long] = (await waiting({ comment: `${"a".repeat(492)} +91 98765 43210` }, { comment: `${"a".repeat(493)} Asha Rao` }, { comment: "a".repeat(900) })).map((r) => r.comment);
+  assert.deepEqual([number, name, long], [`${"a".repeat(492)} [phone]`, `${"a".repeat(493)} [name]`, "a".repeat(500)], "cut at 500 after cleaning, so half a number or name never stays");
+});
+test("local reviews and work done leave the reviewer's name out too", async () => {
+  const local = await connector({ "lib/client-integrations.ts": { getLink: async () => ({ config: PLACE, lastSyncAt: new Date(), lastError: null }) } }, { "lib/gbp.ts": { gbpWaiting: async () => [SIGNED] }, "lib/local-growth.ts": { reviewInsights: async () => ({ data: null, at: null, written: 0, added: 0 }) } }, "lib/mcp-local.ts").reviews(client());
+  assert.equal(local.waitingForReply[0].review, UNSIGNED, "the same text as in the Google profile tool");
+  const answered = { "lib/db/index.ts": database({ gbp_reviews: [{ ...SIGNED, rating: 5, reply: "Thank you, Asha! Please come again.", repliedAt: new Date("2026-11-21T09:00:00Z") }] }) };
+  const done = await connector(answered).workDone(client(), NOW);
+  assert.deepEqual([done.total, done.summary, done.groups], [1, ["1 review answered"], [{ group: "Google reviews answered", items: [{ day: "2026-11-21", what: "Replied to a 5-star review", detail: "Thank you, [name]! Please come again." }] }]]);
+  for (const answer of [local, done]) assert.doesNotMatch(JSON.stringify(answer), PERSONAL);
+  const [{ items: [inReport] }] = (await connector(answered, {}, "lib/report-work.ts").allWorkFor("1", NOW)).groups;
+  assert.deepEqual([inReport.what, inReport.detail], ["Replied to a 5-star review from Asha Rao", "Thank you, Asha! Please come again."], "the client's own report stays as it was");
 });
 
 const sold = (clicks, impressions) => ({ clicks, impressions, adClicks: 0, freeClicks: clicks, conversions: 0, conversionValue: 0 });
