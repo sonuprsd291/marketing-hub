@@ -3,14 +3,20 @@
  *
  * AI only sorts reviews into themes. The counts, branches and quotes are worked out here from the reviews themselves, so they can't be made up.
  */
+import { hideName } from "./mcp-local-rules";
+
 export type Theme = { theme: string; count: number; quote: string; /** The branch most of them are about, when it stands out. */ branch: string | null; fix?: string };
 export type ReviewInsightsData = { read: number; praise: Theme[]; complaints: Theme[]; phrases: string[] };
-export type ReviewIn = { rating: number; comment: string; branch: string | null };
+export type ReviewIn = { rating: number; comment: string; /** Only used to take the name out of the text: see reviewText. */ reviewer: string | null; branch: string | null };
 
 export const INSIGHTS = { keepDays: 30, months: 12, recent: 150, low: 50, min: 5 } as const;
 
-/** Review text as the AI sees it: no phone numbers, emails or links. */
-export const cleanReview = (t: string) => t.replace(/\S+@\S+\.\S+/g, "[email]").replace(/https?:\/\/\S+|www\.\S+/gi, "[link]").replace(/\+?\d[\d\s().-]{7,}\d/g, "[phone]").replace(/\s+/g, " ").trim().slice(0, 700);
+/** Cut between words: half a name at the end would not be recognised. */
+const cut = (t: string, max: number) => (t.length > max ? t.slice(0, max).replace(/\s\S*$/, "") : t);
+/** Review text without phone numbers, emails or links. */
+export const cleanReview = (t: string) => cut(t.replace(/\S+@\S+\.\S+/g, "[email]").replace(/https?:\/\/\S+|www\.\S+/gi, "[link]").replace(/\+?\d[\d\s().-]{7,}\d/g, "[phone]").replace(/\s+/g, " ").trim(), 700);
+/** Review text as AI reads it and a quote shows it: without the reviewer's name too. Cleaned first: a name with digits or a dot in it would break up a phone number or an email address, which is then not recognised. */
+export const reviewText = (r: Pick<ReviewIn, "comment" | "reviewer">) => hideName(cleanReview(r.comment), r.reviewer);
 const plain = (t: string) => t.toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 const words = (v: unknown, max: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
@@ -35,11 +41,12 @@ function themes(raw: unknown, reviews: ReviewIn[], complaint: boolean): Theme[] 
     const by = new Map<string, number>();
     for (const h of hits) if (h.branch) by.set(h.branch, (by.get(h.branch) ?? 0) + 1);
     const [top] = [...by].sort((a, b) => b[1] - a[1]);
-    return [{ theme, count: hits.length, quote: quoteFor(x.quote, hits.map((h) => cleanReview(h.comment))), branch: many && top && hits.length > 1 && top[1] / hits.length >= 0.6 ? top[0] : null, ...(complaint ? { fix: words(x.fix, 220) } : {}) }];
+    return [{ theme, count: hits.length, quote: quoteFor(x.quote, hits.map(reviewText)), branch: many && top && hits.length > 1 && top[1] / hits.length >= 0.6 ? top[0] : null, ...(complaint ? { fix: words(x.fix, 220) } : {}) }];
   }).sort((a, b) => b.count - a.count).slice(0, complaint ? 5 : 6);
 }
 
 export function insightsFrom(out: { praise?: unknown; complaints?: unknown; phrases?: unknown }, reviews: ReviewIn[]): ReviewInsightsData {
+  // Checked against the reviews as written: [name] or [phone] is the Hub's word, never a customer's phrase.
   const texts = reviews.map((r) => ` ${plain(r.comment)} `);
   const phrases = [...new Set((Array.isArray(out.phrases) ? out.phrases : []).map((p) => plain(words(p, 50))))].filter((p) => p.length >= 4 && !/\d{5}/.test(p) && texts.filter((t) => t.includes(` ${p} `)).length >= 2).slice(0, 8);
   return { read: reviews.length, praise: themes(out.praise, reviews, false), complaints: themes(out.complaints, reviews, true), phrases };
