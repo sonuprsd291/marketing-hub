@@ -13,7 +13,7 @@ import { saveLink } from "../lib/client-integrations.ts";
 import { daysAgo } from "../lib/dates.ts";
 import { configOf } from "../lib/gbp-locations-rules.ts";
 import * as L from "../lib/mcp-local.ts";
-import { approvals } from "../lib/mcp-tools.ts";
+import { approvals, googleBusiness, workDone } from "../lib/mcp-tools.ts";
 import { saveIntegration } from "../lib/settings.ts";
 
 const NAME = "E2E connector local", w = { userId: "", email: "e2e@example.invalid", name: "E2E", role: "editor", scope: "hub:read hub:write" };
@@ -32,7 +32,7 @@ before(async () => {
   for (const n of [NAME, "E2E no profile"]) await db.delete(clients).where(eq(clients.name, n));
   [c, empty] = await db.insert(clients).values([{ name: NAME, active: true, website: "https://laptopcare.example", gscSiteUrl: "sc-domain:laptopcare.example" }, { name: "E2E no profile", active: true }]).returning();
   await saveLink(c.id, "gbp", configOf(["101", "102"].map(place)));
-  await db.insert(gbpReviews).values([[2, "Nobody called me back, my number is 98765 43210", "Asha Rao"], ...Array.from({ length: 5 }, () => [5, "Really same day repair, thanks", "Ravi"])].map(([rating, comment, reviewer], i) => ({ name: `${name(i ? "101" : "102")}/reviews/${i}`, clientId: c.id, rating, comment, reviewer, reply: i > 1 ? "Thanks" : null, createdAt: new Date(Date.now() - (i + 1) * 864e5) })));
+  await db.insert(gbpReviews).values([[2, "Nobody called me back, my number is 98765 43210", "Asha Rao"], ...Array.from({ length: 5 }, () => [5, "Really same day repair, thanks", "Ravi"])].map(([rating, comment, reviewer], i) => ({ name: `${name(i ? "101" : "102")}/reviews/${i}`, clientId: c.id, rating, comment, reviewer, reply: i > 1 ? "Thanks, Ravi" : null, repliedAt: i > 1 ? new Date() : null, createdAt: new Date(Date.now() - (i + 1) * 864e5) })));
   await db.insert(gscFacts).values(["", "https://laptopcare.example/"].map((page) => ({ clientId: c.id, date: daysAgo(5), query: "laptop repair near me", page, clicks: 4, impressions: 50, positionSum: 300 })));
   await db.insert(gscFactDays).values(Array.from({ length: 70 }, (_, i) => ({ clientId: c.id, date: daysAgo(i + 3) })));
   await setMode("drafts");
@@ -67,7 +67,9 @@ test("reviews come without names, phones or emails, in every answer", async () =
   await assert.rejects(L.draftReply(w, { client: "E2E no profile", review: r.waitingForReply[0].id, text: "Hi there" }), /isn't waiting/, "another client's review");
   reply = () => JSON.stringify({ praise: [{ theme: "Same day repair", reviews: [2, 3], quote: "same day repair" }], complaints: [], phrases: [] });
   assert.equal((await L.readReviewThemes(w, { client: NAME })).praise[0].theme, "Same day repair");
-  assert.doesNotMatch(JSON.stringify([await L.reviews(c), d, await L.drafts(c)]), /Asha|Ravi|98765/);
+  const g = await googleBusiness(c, {}), done = await workDone(c, {});
+  assert.equal(g.waitingForReply[0].comment, "Nobody called me back, my number is [phone]"); assert.deepEqual(done.groups.map((x) => [x.group, x.items.length, x.items[0].what, x.items[0].detail]), [["Google reviews answered", 4, "Replied to a 5-star review", "Thanks, [name]"]]);
+  assert.doesNotMatch(JSON.stringify([await L.reviews(c), d, await L.drafts(c), g, done]), /Asha|Ravi|98765/);
 });
 test("drafts wait for a person, and Google gets nothing", async () => {
   await assert.rejects(L.draftPosts(w, { client: NAME, text: TEXT }), /Say which location/);

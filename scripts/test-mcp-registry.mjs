@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 
 // Guards the connector's tool list: read tools are open to every connection; anything that changes data sits behind the write gate.
 const src = readFileSync(new URL("../app/api/mcp/route.ts", import.meta.url), "utf8");
@@ -31,5 +31,9 @@ test("local tools only draft: none of them can approve, post or send", () => {
   for (const t of local) { assert.ok(t.at < approveGate, t.name); assert.equal(t.annotations, "DRAFT", t.name); }
   const lib = readFileSync(new URL("../lib/mcp-local.ts", import.meta.url), "utf8");
   assert.doesNotMatch(lib, /\b(approveItem|approveProfileChange|postReviewReply|gbpUpdate\w*|gbpAddPost|gbpAddPhoto|gbpReply|removeFromGoogle)\b/);
-  assert.doesNotMatch(lib, /reviewer: /, "reviewer names stay in the Hub");
+});
+test("no connector tool has a field for the reviewer's name", () => {
+  const lib = new URL("../lib/", import.meta.url), files = readdirSync(lib).filter((f) => /^mcp-.*\.ts$/.test(f));
+  assert.ok(files.includes("mcp-tools.ts") && files.includes("mcp-local.ts"));
+  for (const f of files) assert.doesNotMatch(readFileSync(new URL(f, lib), "utf8"), /\breviewer:/, `${f}: reviewer names stay in the Hub`);
 });

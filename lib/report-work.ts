@@ -3,6 +3,7 @@ import { and, asc, between, eq, gte, inArray, isNotNull, lt, sql } from "drizzle
 import { db, tasks, taskLogs, seoChanges, adChanges, socialPosts, gbpReviews, contentIdeas, seoReleases } from "./db";
 import { localDay } from "./editorial-policy";
 import { describeChange } from "./report-seo-work";
+import { hideName } from "./mcp-local-rules";
 import { ACTION_LABEL } from "./paid-limits";
 import { serviceLabel, taskLinks, recurrenceLabel, countLabel } from "./task-rules";
 import { doneIn } from "./tasks";
@@ -17,9 +18,9 @@ const PLATFORM: Record<string, string> = { meta: "Meta Ads", google_ads: "Google
 /**
  * Everything done for one client in the period: tasks finished and daily work logged by the team, plus what went live
  * through the Hub (website changes, title/meta fixes, ad changes, social posts, review replies) and page changes logged by hand. Each query is independent;
- * one failing source must not drop the rest.
+ * one failing source must not drop the rest. The Claude connector asks for it without `names`: who wrote a review stays in the Hub.
  */
-export async function allWorkFor(clientId: string, period: Range): Promise<AllWork | undefined> {
+export async function allWorkFor(clientId: string, period: Range, { names = true }: { names?: boolean } = {}): Promise<AllWork | undefined> {
   const start = ist(period.start), end = ist(period.end, true);
   const visible = and(eq(tasks.clientId, clientId), eq(tasks.clientVisible, true));
   const safe = async <T,>(p: Promise<T>, empty: T) => { try { return await p; } catch { return empty; } };
@@ -54,7 +55,7 @@ export async function allWorkFor(clientId: string, period: Range): Promise<AllWo
     ],
     ads: ads.map((a) => ({ day: day(a.appliedAt!), what: `${ACTION_LABEL[a.action] ?? a.title} · ${PLATFORM[a.platform] ?? a.platform}`, detail: shorten(a.title === ACTION_LABEL[a.action] ? a.reason : a.title, 160) || undefined })),
     social: posts.map((p) => ({ day: day(p.publishedAt!), what: `${p.platforms.map((x) => PLATFORM[x] ?? x).join(" + ")} post`, detail: shorten(p.content, 140), links: p.link ? [{ url: p.link, label: "view" }] : [] })),
-    reviews: reviews.map((r) => ({ day: day(r.repliedAt!), what: `Replied to a ${r.rating}-star review${r.reviewer ? ` from ${r.reviewer}` : ""}`, detail: shorten(r.reply ?? "", 160) })),
+    reviews: reviews.map((r) => ({ day: day(r.repliedAt!), what: `Replied to a ${r.rating}-star review${names && r.reviewer ? ` from ${r.reviewer}` : ""}`, detail: shorten(names ? r.reply ?? "" : hideName(r.reply ?? "", r.reviewer), 160) })),
   };
   return shapeWork(raw);
 }

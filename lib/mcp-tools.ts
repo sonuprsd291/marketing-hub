@@ -11,6 +11,8 @@ import { isEcommerce } from "./client-reporting";
 import { SOURCE_LABEL, type Source } from "./metrics";
 import { NOT_READ, NO_BEFORE, changeIn, changePct, clickShare, dataNote, daysNote, hide, periodNote, periods, readGap, unknown, withFailure } from "./mcp-number-rules";
 import { blank, known } from "./report-data-rules";
+import { hideName } from "./mcp-local-rules";
+import { cleanReview } from "./review-insight-rules";
 import { countryCode, deviceCode } from "./gsc-store-math";
 import { volumesFor, livePositions } from "./keyword-data";
 import { MIN_IMPRESSIONS, NOT_SHOWING, TOO_LITTLE, enoughData, noChance } from "./seo-number-rules";
@@ -538,7 +540,8 @@ export async function googleBusiness(c: Client, a: { days?: number; start?: stri
     rating: read ? { average: s.lifetime.avg === null ? null : r2(s.lifetime.avg), reviews: s.lifetime.n, source: s.lifetime.fromGoogle ? "Google lifetime figures" : "average of synced reviews", syncedAtOrBelow3Stars: s.rating.low, newInRange: gap?.none ? null : s.newReviews, ...dataNote(gap?.note && withFailure(gap.note, link)) }
       : { average: null, reviews: null, ...dataNote(withFailure(`${unread}: unknown, not 0.`, link)) },
     reviewFlow: !read ? null : { ...(late ? { countedTo: to.to } : {}), last30Days: flow.last30, last90Days: flow.last90, previous90Days: flow.prev90, daysSinceLastReview: flow.daysSinceLast, usualDaysBetween: flow.typicalGap, status: flow.status, summary: flow.message, perMonth: flow.months },
-    waitingForReply: !read ? null : s.waiting.map((w) => ({ rating: w.rating, reviewer: w.reviewer, comment: (w.comment ?? "").slice(0, 500), date: w.createdAt.toISOString().slice(0, 10), hasDraft: !!w.draft, ...(w.branch ? { location: w.branch } : {}) })),
+    // As in local_reviews, the name and contact details stay in the Hub. Cut last: half a phone number would not be recognised.
+    waitingForReply: !read ? null : s.waiting.map((w) => ({ rating: w.rating, comment: hideName(cleanReview(w.comment ?? ""), w.reviewer).slice(0, 500), date: w.createdAt.toISOString().slice(0, 10), hasDraft: !!w.draft, ...(w.branch ? { location: w.branch } : {}) })),
     ...(s.branches.length ? { locations: s.branches.map((b) => ({ location: b.label, address: b.address, ...two(b.cur, b.old).out, rating: b.rating === null ? null : r2(b.rating), reviews: b.reviews || (link.lastSyncAt && !b.error ? 0 : null), ...(b.error ? { problem: b.error } : {}) })) } : {}),
   };
 }
@@ -627,9 +630,9 @@ export async function workDone(c: Client, a: { days?: number; start?: string; en
   // Work logged today counts: without explicit dates the range ends today (India time), not yesterday.
   const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
   const r = a.start && a.end ? range(a) : (() => { const n = Math.min(Math.max(Math.round(a.days ?? 30), 1), 365); return { start: day(new Date(Date.parse(today) - (n - 1) * 86400000)), end: today }; })();
-  const w = await allWorkFor(c.id, { start: r.start, end: r.end });
+  const w = await allWorkFor(c.id, { start: r.start, end: r.end }, { names: false });
   if (!w) return { client: c.name, range: { start: r.start, end: r.end }, total: 0, note: "Nothing recorded as done in this period (client-visible tasks, work logs, live website/ad changes, page changes logged by hand, published posts, review replies)." };
-  return { client: c.name, range: { start: r.start, end: r.end }, total: w.total, summary: w.brief.map((b) => b.label), groups: w.groups.map((g) => ({ group: g.label, items: g.items })), note: "Same list the client report shows under work done. Only tasks marked visible to the client are included." };
+  return { client: c.name, range: { start: r.start, end: r.end }, total: w.total, summary: w.brief.map((b) => b.label), groups: w.groups.map((g) => ({ group: g.label, items: g.items })), note: "Same list the client report shows under work done, without reviewer names. Only tasks marked visible to the client are included." };
 }
 
 /** The Home "Needs you" queue: ranked items needing a person, plus the caller's own tasks due within 3 days. */
