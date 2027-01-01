@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { missingLeads, unreadDays } from "../lib/read-days-rules.ts";
-import { prettyDate } from "../lib/dates.ts";
+import { daysAgo, prettyDate } from "../lib/dates.ts";
 import { configOf, reviewsBehind, reviewsLate, reviewsMissing, reviewsUnread } from "../lib/gbp-locations-rules.ts";
 
 const NOV = { start: "2026-11-01", end: "2026-11-30" }, DEC = { start: "2026-12-01", end: "2026-12-31" }, TODAY = "2026-12-10";
@@ -51,7 +51,7 @@ test("no reviews is a result only once every branch was read", () => {
 test("newer reviews can be missing when the last full sync is old or a branch did not load", () => {
   const late = (...args) => reviewsLate(link(...args)), old = `Last full sync: ${prettyDate(day(6))}. Newer reviews can be missing`;
   assert.equal(late([place(1, READ)], at(0)), null);
-  assert.equal(late([place(1, { ...READ, ...FAILED })], at(1), "No access."), null, "yesterday's sync is the one from every morning");
+  assert.equal(late([place(1, { ...READ, ...FAILED })], new Date(`${daysAgo(1)}T01:30:00Z`), "No access."), null, "yesterday's sync is the one from every morning, 7:00 in India");
   assert.equal(late([place(1, { ...READ, ...FAILED })], at(6), "No access."), old);
   assert.equal(late([place(1, READ), place(2, FAILED)], at(6)), old);
   assert.equal(late([place(1, READ), place(2, { ...READ, ...FAILED })], at(0)), "1 of 2 branches did not load fully. Newer reviews can be missing");
