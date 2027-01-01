@@ -32,8 +32,8 @@ test("the sentence about leads that are missing", () => {
   assert.equal(said({ from: "2026-11-08", to: "2026-11-20" }, true), "IndiaMART is read from 8 Nov 2026 to 20 Nov 2026, so its leads on other days are missing here. The latest try failed.");
 });
 
-/** The daily sync (07:00 in India) of n days ago. Counted back in hours it would be a day out between midnight and 05:30. */
-const at = (n) => new Date(`${daysAgo(n)}T01:30:00Z`), place = (n, o) => ({ location: `accounts/1/locations/${n}`, title: `Branch ${n}`, address: "", ...o });
+// The sync of that morning, by India's calendar like the rules, so the hour the tests run at makes no difference.
+const at = (n) => new Date(`${daysAgo(n)}T02:00:00Z`), place = (n, o) => ({ location: `accounts/1/locations/${n}`, title: `Branch ${n}`, address: "", ...o });
 const link = (places, lastSyncAt, lastError = null) => ({ config: configOf(places), lastSyncAt, lastError });
 const READ = { reviewCount: "12", rating: "4.6" }, NONE = { reviewCount: "0" }, FAILED = { error: "No access." };
 test("no reviews is a result only once every branch was read", () => {
