@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { missingLeads, unreadDays } from "../lib/read-days-rules.ts";
-import { prettyDate } from "../lib/dates.ts";
+import { indiaDay, prettyDate } from "../lib/dates.ts";
 import { configOf, reviewsBehind, reviewsLate, reviewsMissing, reviewsUnread } from "../lib/gbp-locations-rules.ts";
 
 const NOV = { start: "2026-11-01", end: "2026-11-30" }, DEC = { start: "2026-12-01", end: "2026-12-31" }, TODAY = "2026-12-10";
@@ -32,7 +32,7 @@ test("the sentence about leads that are missing", () => {
   assert.equal(said({ from: "2026-11-08", to: "2026-11-20" }, true), "IndiaMART is read from 8 Nov 2026 to 20 Nov 2026, so its leads on other days are missing here. The latest try failed.");
 });
 
-const at = (n) => new Date(Date.now() - n * 86400000), day = (n) => at(n).toISOString().slice(0, 10), place = (n, o) => ({ location: `accounts/1/locations/${n}`, title: `Branch ${n}`, address: "", ...o });
+const at = (n) => new Date(Date.now() - n * 86400000), day = (n) => indiaDay(at(n)), place = (n, o) => ({ location: `accounts/1/locations/${n}`, title: `Branch ${n}`, address: "", ...o });
 const link = (places, lastSyncAt, lastError = null) => ({ config: configOf(places), lastSyncAt, lastError });
 const READ = { reviewCount: "12", rating: "4.6" }, NONE = { reviewCount: "0" }, FAILED = { error: "No access." };
 test("no reviews is a result only once every branch was read", () => {
@@ -58,6 +58,8 @@ test("newer reviews can be missing when the last full sync is old or a branch di
   assert.equal(late([place(1)], null), null, "never read: reviewsUnread says so");
   const behind = (to, r) => reviewsBehind({ lastSyncAt: to && new Date(`${to}T02:00:00Z`) }, r);
   assert.deepEqual([behind("2026-11-20", NOV), behind("2026-10-20", NOV), behind("2026-11-30", NOV), behind("2026-12-09", NOV), behind(null, NOV)], ["2026-11-20", "2026-10-20", null, null, null]);
+  // 1:00 am on 30 November in India is still the 29th in UTC.
+  assert.equal(reviewsBehind({ lastSyncAt: new Date("2026-11-29T19:30:00Z") }, NOV), null);
 });
 test("a client report names the reviews that can be missing, and only for its own days", () => {
   const missing = (places, to, lastError = null) => reviewsMissing(link(places, to && new Date(`${to}T02:00:00Z`), lastError), NOV), BROKEN = { ...READ, ...FAILED };

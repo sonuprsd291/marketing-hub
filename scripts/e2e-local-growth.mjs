@@ -62,9 +62,9 @@ test("reviews nobody read are unknown in the report, not 0", async () => {
   try {
     assert.deepEqual(await said([place("3", { error: "No access." })], { lastSyncAt: null, ...DOWN }), [null, null, "Reviews could not be read", []], "calls and views load, the reviews do not");
     assert.deepEqual(await said([place("3", { reviewCount: "0" })], { lastSyncAt: day(0) }), [0, 0, undefined, []], "read, and there were none");
-    assert.deepEqual(await said([place("3", { reviewCount: "1" })], { lastSyncAt: day(12), ...DOWN }), [null, 0, `Reviews after ${utcDay(12)} can be missing`, []]);
+    assert.deepEqual(await said([place("3", { reviewCount: "1" })], { lastSyncAt: day(12), ...DOWN }), [null, 0, `Reviews after ${prettyDate(daysAgo(12))} can be missing`, []]);
     await db.insert(gbpReviews).values({ name: `${loc("3")}/reviews/x`, clientId: other.id, rating: 4, createdAt: day(20) });
-    assert.deepEqual(await said([place("3", { reviewCount: "1" })], { lastSyncAt: day(12), ...DOWN }), [1, 0, `Reviews after ${utcDay(12)} can be missing`, []]);
+    assert.deepEqual(await said([place("3", { reviewCount: "1" })], { lastSyncAt: day(12), ...DOWN }), [1, 0, `Reviews after ${prettyDate(daysAgo(12))} can be missing`, []]);
     assert.deepEqual(await said([place("3", { reviewCount: "1" }), place("4", { error: "No access." })], { lastSyncAt: day(0) }), [1, null, "Reviews could not be read for 1 of 2 branches", [1, null]], "none before is not known either");
     const [x] = (await addCompetitor(other.id, "3", "Rival", "", { rating: 4.6, reviews: 500 }), (await competitorNotes(other.id)).branches[0].rows);
     await db.insert(localCompetitorChecks).values({ competitorId: x.id, month: "2020-01", rating: 4.5, reviews: 450, checkedAt: day(10) });

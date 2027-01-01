@@ -457,7 +457,7 @@ const reviewed = (profile, { dates = [], waiting = [], target = null } = {}) => 
   "lib/gbp.ts": { gbpWaiting: async () => waiting, clientReviewLink: async () => ({ link: null, business: "Acme" }), branchReviewLinks: async () => [], gbpReviewFlow: async (_, at = new Date()) => hub({})("lib/review-rules.ts").reviewFlow(dates, at) },
   "lib/local-growth.ts": { reviewInsights: async () => ({ data: null, at: null, written: dates.length, added: 0, taskTitles: new Set() }) },
 } }));
-const ago = (n) => new Date(Date.now() - n * 86400000), dayAgo = (n) => hub({})("lib/dates.ts").prettyDate(ago(n).toISOString().slice(0, 10)), stopped = (n) => ({ lastSyncAt: ago(n), ...FAILED }), OVERVIEW = "See Overview";
+const ago = (n) => new Date(Date.now() - n * 86400000), dayAgo = (n) => hub({})("lib/dates.ts").prettyDate(hub({})("lib/dates.ts").daysAgo(n)), stopped = (n) => ({ lastSyncAt: ago(n), ...FAILED }), OVERVIEW = "See Overview";
 test("Local → Reviews: nothing waits for a reply only once the reviews were read", async () => {
   const page = async (profile, o) => seen(element(reviewed(profile, o)("components/gbp-live.tsx").GbpReviews, { client: client(), here: "" }));
   const review = { name: "1", reviewer: null, rating: 5, comment: "", createdAt: ago(20), draft: null, branch: null }, replied = "Every review has a reply Get more reviews", late = `Last full sync: ${dayAgo(6)}. Newer reviews can be missing. ${OVERVIEW}`;
