@@ -45,8 +45,13 @@ export async function upsertDaily(clientId: string, source: Source, rows: DailyR
   }
 }
 
-type Tx = Pick<typeof db, "insert">;
-async function insertChunks<T extends Record<string, unknown>>(table: Parameters<typeof db.insert>[0], rows: T[], tx: Tx = db) {
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+/**
+ * For tables whose rows are replaced as a whole. Two syncs of one client can overlap ("Sync now" during the daily job), so the lock comes first:
+ * the second sync waits, then sees the first one's rows and replaces them instead of adding its own to them.
+ */
+const locked = (clientId: string, work: (tx: Tx) => Promise<void>) => db.transaction(async (tx) => { await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`sync:${clientId}`}))`); await work(tx); });
+async function insertChunks<T extends Record<string, unknown>>(table: Parameters<typeof db.insert>[0], rows: T[], tx: Tx) {
   for (let i = 0; i < rows.length; i += 300) {
     const chunk = rows.slice(i, i + 300);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -105,7 +110,7 @@ export async function syncGsc(c: Client) {
   }
 
   // Replace the snapshot in one transaction, so a failed insert never leaves the client with no keywords.
-  await db.transaction(async (tx) => {
+  await locked(c.id, async (tx) => {
     await tx.delete(keywordStats).where(eq(keywordStats.clientId, c.id));
     await tx.delete(pageStats).where(eq(pageStats.clientId, c.id));
     await insertChunks(keywordStats, mergePeriods(qCur, qPrev).map(({ key, ...r }) => ({ clientId: c.id, query: key, ...r })), tx);
@@ -171,6 +176,13 @@ export async function syncGa4(c: Client) {
   return `${rows.length} days`;
 }
 
+type Campaign = Omit<typeof campaignStats.$inferInsert, "id" | "clientId" | "platform" | "syncedAt">;
+/** Replaces one platform's campaigns in one transaction, so a failed insert never leaves the client without campaigns. */
+const replaceCampaigns = (clientId: string, platform: "meta" | "google_ads", rows: Campaign[]) => locked(clientId, async (tx) => {
+  await tx.delete(campaignStats).where(and(eq(campaignStats.clientId, clientId), eq(campaignStats.platform, platform)));
+  await insertChunks(campaignStats, rows.map((r) => ({ clientId, platform, ...r })), tx);
+});
+
 export async function syncMeta(c: Client) {
   if (!c.metaAdAccountId) return null;
   const daily = await metaDailyInsights(c.metaAdAccountId, daysAgo(HISTORY_DAYS), daysAgo(1));
@@ -190,12 +202,10 @@ export async function syncMeta(c: Client) {
     })),
   );
   const campaigns = await metaCampaignInsights(c.metaAdAccountId, daysAgo(7), daysAgo(1));
-  await db.delete(campaignStats).where(and(eq(campaignStats.clientId, c.id), eq(campaignStats.platform, "meta")));
-  await insertChunks(
-    campaignStats,
+  await replaceCampaigns(
+    c.id,
+    "meta",
     campaigns.map((r) => ({
-      clientId: c.id,
-      platform: "meta",
       campaignId: r.campaignId,
       name: r.name,
       status: r.status,
@@ -260,12 +270,10 @@ export async function syncGoogleAds(c: Client) {
     }),
   );
   const campaigns = await googleAdsCampaigns(c.googleAdsCustomerId, daysAgo(7), daysAgo(1));
-  await db.delete(campaignStats).where(and(eq(campaignStats.clientId, c.id), eq(campaignStats.platform, "google_ads")));
-  await insertChunks(
-    campaignStats,
+  await replaceCampaigns(
+    c.id,
+    "google_ads",
     campaigns.map((r) => ({
-      clientId: c.id,
-      platform: "google_ads",
       campaignId: r.campaignId,
       name: r.name,
       status: r.status,
