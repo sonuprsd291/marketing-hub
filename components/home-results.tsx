@@ -18,11 +18,11 @@ export async function HomeResults({ clients, one }: { clients: Client[]; one: Cl
   // A mixed agency adds up leads only, as the Results tab does. Money uses the first client's currency there too.
   const spend = (t: Totals) => t.spend, resultsOf = (e: boolean) => (t: Totals) => (e ? t.purchases : t.leads), clicks = (t: Totals) => t.clicks, m = (v: number) => money(v, clients[0]?.currency ?? "INR");
   const numbers = [
-    has("paid_ads") && { label: "Ad spend", ...paid.count(spend, m), hint: paid.hint },
-    has("paid_ads") && { label: shop ? "Sales from ads" : "Leads from ads", ...paid.count(resultsOf(shop), num), hint: paid.hint },
-    has("paid_ads") && { label: `Cost per ${shop ? "sale" : "lead"}`, ...paid.per(spend, resultsOf(shop), m), invert: true, hint: paid.hint },
-    has("seo") && { label: "Clicks from Google", ...search.count(clicks, num), hint: search.hint },
-    !has("paid_ads") && has("analytics") && { label: "Website visits", ...site.count((t) => t.sessions, num), hint: site.hint },
+    has("paid_ads") && { label: "Ad spend", ...paid.count(spend, m) },
+    has("paid_ads") && { label: shop ? "Sales from ads" : "Leads from ads", ...paid.count(resultsOf(shop), num) },
+    has("paid_ads") && { label: `Cost per ${shop ? "sale" : "lead"}`, ...paid.per(spend, resultsOf(shop), m), invert: true },
+    has("seo") && { label: "Clicks from Google", ...search.count(clicks, num) },
+    !has("paid_ads") && has("analytics") && { label: "Website visits", ...site.count((t) => t.sessions, num) },
   ].filter((x) => !!x);
   const watch = one ? [] : clientsToWatch(clients.map((c) => {
     const e = isEcommerce(c), own = clientCells([c], sent), results = own.paid.count(resultsOf(e), num), google = own.search.count(clicks, num);

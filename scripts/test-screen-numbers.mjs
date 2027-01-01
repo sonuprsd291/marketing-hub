@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { adCells, clientCells, countCell, emptyNote, searchCells, sumCells } from "../lib/screen-number-rules.ts";
-import { derived, emptyTotals } from "../lib/metrics.ts";
+import { adCells, clientCells, countCell, emptyNote, gapNote, searchCells, sumCells } from "../lib/screen-number-rules.ts";
+import { addTotals, derived, emptyTotals } from "../lib/metrics.ts";
 import { num } from "../lib/format.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url)), read = (file) => readFileSync(`${root}/${file}`, "utf8");
@@ -77,7 +77,7 @@ test("ads: a real 0 stays 0, and a rate with nothing to divide by is a dash", ()
   assert.deepEqual(account(ads({ clicks: 0, leads: 0 }), LAST), ["Spend ₹24,300 ↑1.3% good Results 0 ↓100.0% bad Cost — Click rate 0.00%", "0.00%", "—"]);
   // Leads counted after the ads stopped: nothing was shown, so there is no click rate either.
   assert.deepEqual(account(t({ leads: 2 }), LAST), ["Spend ₹0.00 ↓100.0% bad Results 2 ↓98.7% bad Cost ₹0.00", "—", "—"]);
-  assert.deepEqual([adCells(ads({ leads: 0 }), LAST, false, "INR").cost, adCells(ads(), ads({ leads: 0 }), false, "INR").cost], [{ value: "—", cur: undefined, prev: 160 }, { value: "₹225", cur: 225, prev: undefined }]);
+  assert.deepEqual([adCells(ads({ leads: 0 }), LAST, false, "INR").cost, adCells(ads(), ads({ leads: 0 }), false, "INR").cost], [{ value: "—", cur: undefined, prev: 160, hint: undefined }, { value: "₹225", cur: 225, prev: undefined, hint: undefined }]);
 });
 
 test("under a dash: not connected, or no data in this period", () => {
@@ -94,8 +94,12 @@ test("several accounts as one figure: all of this period counts, and the change 
   assert.deepEqual(sum(stopped), [{ now: false, before: true }, cell("—"), cell("—"), undefined]);
   assert.deepEqual(sum(started), [{ now: true, before: false }, cell("3,000"), cell("150"), undefined]);
   assert.deepEqual(sum(), [{ now: false, before: false }, cell("—"), cell("—"), undefined]);
-  // Two accounts of one client are one entry: added up first, as on the client's own page.
-  assert.deepEqual(sum([both, stopped]), [yes, cell("800", 800, 6000), cell("100", 100, 100), undefined]);
+  // Two accounts of one client are one entry, compared as a whole or not at all.
+  assert.deepEqual(sum([both, both]), [yes, cell("1,600", 1600, 2000), cell("100", 100, 100), undefined]);
+  assert.deepEqual(sum([both, stopped]), [yes, cell("800"), cell("100"), undefined], "800 against 6,000 would read as a fall");
+  assert.deepEqual(sum([both, started]), [yes, cell("3,800"), cell("136"), undefined], "3,800 against 1,000 would read as growth");
+  assert.deepEqual(sum([both, silent]), [yes, cell("800", 800, 1000), cell("100", 100, 100), undefined], "an account that never ran is no gap");
+  assert.deepEqual(sum([both, stopped], both), [yes, cell("1,600", 800, 1000), cell("100", 100, 100), "1 of 2 accounts compared"]);
   const free = { cur: ads({ spend: 800, leads: 0 }), prev: ads({ spend: 1000, leads: 0 }) };
   assert.deepEqual(sum(free), [yes, cell("800", 800, 1000), cell("—"), undefined], "no leads: a dash, not a cost of 0");
 });
@@ -103,10 +107,38 @@ test("clients together: account by account, with the reason when there is none",
   const linked = { gscSiteUrl: "sc-domain:acme.test", ga4PropertyId: null, metaAdAccountId: "1", googleAdsCustomerId: "1" }, sent = (cur, prev) => ({ cur: new Map(Object.entries(cur)), prev: new Map(Object.entries(prev)) }), none = sent({}, {});
   const d = { meta: sent({ a: ads(), b: ads() }, { a: ads(), b: ads() }), google: sent({ a: ads() }, { a: ads(), b: ads() }), gsc: sent({ a: NOW }, { a: BEFORE, b: BEFORE }), ga4: none };
   const spend = (cells) => cells.paid.count((x) => x.spend, num), one = clientCells([{ id: "b", ...linked }], d), all = clientCells([{ id: "a", ...linked }, { id: "b", ...linked }], d);
-  assert.deepEqual([spend(all), all.paid.hint], [{ value: "72,900", cur: 72900, prev: 72900 }, "3 of 4 accounts compared"]);
-  assert.deepEqual([all.search.count((x) => x.clicks, num), all.search.hint], [{ value: "540", cur: 540, prev: 510 }, "1 of 2 clients compared"]);
-  assert.deepEqual([spend(one), one.paid.hint], [{ value: "24,300", cur: 24300, prev: 48600 }, undefined], "one client's Meta and Google are added up first");
-  assert.deepEqual([one.search.hint, one.site.hint], ["No data in this period", "Not connected"]);
+  const under = (s) => [s.count((x) => x.sessions, num).hint, s.short];
+  assert.deepEqual(spend(all), { value: "72,900", cur: 72900, prev: 72900, hint: "3 of 4 accounts compared" });
+  assert.deepEqual(all.search.count((x) => x.clicks, num), { value: "540", cur: 540, prev: 510, hint: "1 of 2 clients compared" });
+  assert.deepEqual([all.paid.short, all.search.short, all.site.short], [undefined, undefined, "Not connected"], "a total in the table says nothing more");
+  assert.deepEqual([spend(one), one.paid.short], [{ value: "24,300", cur: undefined, prev: undefined, hint: "No data for Google Ads in this period" }, "No data for Google Ads"], "one client's Meta and Google are compared as a whole");
+  assert.deepEqual([under(one.search), under(one.site)], [["No data in this period", "No data"], ["Not connected", "Not connected"]]);
+  assert.deepEqual(under(clientCells([{ id: "b", ...linked, googleAdsCustomerId: null }], d).paid), ["Google Ads not connected", "Google Ads not connected"]);
+  assert.deepEqual(under(clientCells([{ id: "a", ...linked }], d).paid), [undefined, undefined]);
+});
+test("one client's Meta and Google Ads: without one of them in a period there is no change, and the channel is named", () => {
+  const now = ads(), ran = { cur: now, prev: LAST }, card = (meta, google, shop = false) => {
+    const each = [{ name: "Meta Ads", ...meta }, { name: "Google Ads", ...google }], add = (when) => each.reduce((sum, c) => addTotals(sum, c[when] ?? NONE), NONE), a = adCells(add("cur"), add("prev"), shop, "INR", each);
+    return draw(["Numbers", { cells: [{ label: "|", ...a.spend }, { label: "|", ...a.results }, { label: "|", ...a.cost, invert: true }] }])[0].split("| ").slice(1).map((cell) => cell.trim());
+  };
+  const three = (note, ...numbers) => numbers.map((n) => `${n}${note && ` ${note}`}`), alone = ["₹24,300", "108", "₹225"];
+  assert.deepEqual(card(ran, ran), ["₹48,600 ↑1.3% good", "216 ↓28.0% bad", "₹225 ↑40.6% bad"]);
+  assert.deepEqual(card(ran, { prev: LAST }), three("No data for Google Ads in this period", ...alone), "no fall");
+  assert.deepEqual(card({ prev: LAST }, ran), three("No data for Meta Ads in this period", ...alone));
+  assert.deepEqual(card(ran, { prev: LAST, linked: false }), three("Google Ads not connected", ...alone));
+  assert.deepEqual(card(ran, { cur: now }), three("No earlier data for Google Ads", "₹48,600", "216", "₹225"), "no growth");
+  assert.deepEqual(card({ cur: now }, { prev: LAST }), three("No data for Google Ads in this period", ...alone), "the one that stopped is named, not the one that started");
+  assert.deepEqual(card(ran, { prev: LAST }, true), three("No data for Google Ads in this period", "₹24,300", "81", "₹300"), "a shop");
+  // An account that never ran is no gap, and neither is a real 0.
+  assert.deepEqual(card(ran, {}), ["₹24,300 ↑1.3% good", "108 ↓28.0% bad", "₹225 ↑40.6% bad"]);
+  assert.deepEqual(card(ran, { cur: t({ impressions: 40 }), prev: LAST }), ["₹24,300 ↓49.4% bad", "108 ↓64.0% bad", "₹225 ↑40.6% bad"], "ads that were shown and cost nothing");
+  // Nobody asked in this period: that is why there is no cost, not the account without data.
+  const quiet = ads({ leads: 0 });
+  assert.deepEqual(card({ cur: quiet, prev: LAST }, { prev: LAST }), ["₹24,300 No data for Google Ads in this period", "0 No data for Google Ads in this period", "—"]);
+  // A period without any data says so itself.
+  assert.deepEqual(card({ prev: LAST }, { prev: LAST }), [GONE, GONE, GONE]);
+  assert.deepEqual(card({ cur: now }, { cur: now }), ["₹48,600", "216", "₹225"]);
+  assert.deepEqual([gapNote([]), gapNote([{ name: "Meta Ads", prev: LAST }]), gapNote([{ name: "Meta Ads", cur: now }])], [undefined, undefined, undefined], "one channel on its own");
 });
 test("a count such as visits or key events: a dash without data, 0 when there were none", () => {
   const cell = (now, before, has) => countCell(has, now, before, num);

@@ -91,9 +91,9 @@ export async function profitFor(c: Client, range: Range) {
     campaigns: byCampaignProfit(orders, live.rows, refs, costs), products: byProduct(orders, costs), errors: live.errors, firstDay: first?.day ?? null,
   };
 }
-/** The headline numbers only, for the comparison period (no ad platform calls). */
+/** The store's headline numbers only, for the comparison period. */
 export async function profitTotals(c: Client, range: Range) {
-  const [orders, costs, ads] = await Promise.all([ordersIn(c.id, range), getProfitCosts(c.id), totalsFor(c.id, ["meta", "google_ads"], range)]);
+  const [orders, costs] = await Promise.all([ordersIn(c.id, range), getProfitCosts(c.id)]);
   const total = totals(orders, costs);
-  return { total, spend: ads.spend, adsKnown: !blank(ads), ready: costsReady(total, costs) };
+  return { total, ready: costsReady(total, costs) };
 }

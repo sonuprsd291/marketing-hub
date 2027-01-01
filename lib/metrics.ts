@@ -1,5 +1,5 @@
 import { and, between, eq, inArray, sql, asc } from "drizzle-orm";
-import { db, metricsDaily } from "./db";
+import { db, metricsDaily, type Client } from "./db";
 import { shift, type Range } from "./dates";
 import { safeDiv } from "./format";
 
@@ -77,6 +77,20 @@ export async function totalsByClient(source: Source | Source[], range: Range, cl
 
 export async function totalsFor(clientId: string, source: Source | Source[], range: Range): Promise<Totals> {
   return (await totalsByClient(source, range, [clientId])).get(clientId) ?? emptyTotals();
+}
+
+/**
+ * What one client's sources sent, now and before: added up, and `each` on its own. A sum of Meta and Google Ads can only be compared when both have data in both periods,
+ * so adCells() in screen-number-rules.ts asks for each. `read`: for a test, which brings its own figures.
+ */
+export async function sentFor(c: Pick<Client, "id" | "metaAdAccountId" | "googleAdsCustomerId">, sources: Source[], current: Range, previous: Range, read = totalsFor) {
+  const account: Partial<Record<Source, string | null>> = { meta: c.metaAdAccountId, google_ads: c.googleAdsCustomerId };
+  const each = await Promise.all(sources.map(async (source) => {
+    const [cur, prev] = await Promise.all([read(c.id, source, current), read(c.id, source, previous)]);
+    return { source, name: SOURCE_LABEL[source], linked: !(source in account) || !!account[source], cur, prev };
+  }));
+  const sum = (when: "cur" | "prev") => each.reduce((t, s) => addTotals(t, s[when]), emptyTotals());
+  return { cur: sum("cur"), prev: sum("prev"), each };
 }
 
 /** Ads, Google search and website visits by client, now and before: what Home and its Results tab show. */

@@ -67,11 +67,11 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
       ) : (
         <>
           <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
-{show("paid_ads") && <Stat label="Ad spend" {...paid.count(spend, m)} hasData hint={paid.hint} />}
-{show("paid_ads") && <Stat label="Leads / conversions" {...paid.count(leads, (v) => num(v, 1))} hasData hint={paid.hint} />}
-{show("paid_ads") && <Stat label="Blended CPL" {...paid.per(spend, leads, m)} hasData hint={paid.hint} invert />}
-{show("seo") && <Stat label="Organic clicks" {...search.count((t) => t.clicks, num)} hasData hint={search.has.now ? [search.note, "Latest days may be incomplete"].filter(Boolean).join(" · ") : search.hint} />}
-{show("analytics") && <Stat label="Website sessions" {...site.count((t) => t.sessions, num)} hasData hint={site.hint} />}
+{show("paid_ads") && <Stat label="Ad spend" {...paid.count(spend, m)} hasData />}
+{show("paid_ads") && <Stat label="Leads / conversions" {...paid.count(leads, (v) => num(v, 1))} hasData />}
+{show("paid_ads") && <Stat label="Blended CPL" {...paid.per(spend, leads, m)} hasData invert />}
+{show("seo") && <Stat label="Organic clicks" {...search.count((t) => t.clicks, num)} hasData hint={emptyNote(search.has.now, search.linked) ?? [search.note, "Latest days may be incomplete"].filter(Boolean).join(" · ")} />}
+{show("analytics") && <Stat label="Website sessions" {...site.count((t) => t.sessions, num)} hasData />}
           </div>
 
           {show("paid_ads") && <div className="mt-6">
@@ -113,11 +113,11 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
   );
 }
 
-/** The figures of one line in the table: one client, or the businesses of a client together. A dash says why it is one, unless the client doesn't have that service. */
+/** The figures of one line in the table: one client, or the businesses of a client together. A dash or a missing change says why, unless the client doesn't have that service. */
 function LineCells({ of: { paid, search, site }, businesses, className }: { of: ReturnType<typeof clientCells>; businesses: Client[]; className?: string }) {
   const shop = businesses.every(isEcommerce), results = (t: Totals) => (shop ? t.purchases : t.leads), spend = (t: Totals) => t.spend, m = (v: number) => money(v, businesses[0].currency);
   const td = cn("text-right tabular-nums", className), small = (text: string) => <span className="whitespace-nowrap text-[10px] text-slate-400">{text}</span>;
-  const why = (s: SourceCells, sold = true) => { const note = sold && emptyNote(s.has.now, s.linked, "No data"); return note ? small(note) : null; };
+  const why = (s: SourceCells, sold = true) => (sold && s.short ? small(s.short) : null);
   const cell = ({ value, cur, prev }: ReturnType<SourceCells["count"]>, note: React.ReactNode) => <td className={td}>{value} {note} <Delta cur={cur} prev={prev} /></td>;
   return <>
     {cell(paid.count(spend, m), why(paid, businesses.some(offersAds)))}

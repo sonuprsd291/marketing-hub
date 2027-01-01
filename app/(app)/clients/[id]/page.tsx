@@ -15,10 +15,11 @@ import { db, alerts, reports, socialPosts, seoIssues, seoChanges } from "@/lib/d
 import { getClientOr404, type SP } from "@/lib/queries";
 import { clientGroupOf } from "@/lib/client-group-query";
 import { prettyRange } from "@/lib/dates";
-import { totalsFor, derived, dailySeries, toChart } from "@/lib/metrics";
+import { totalsFor, sentFor, derived, dailySeries, toChart } from "@/lib/metrics";
 import { num, pct } from "@/lib/format";
 import { known } from "@/lib/report-data-rules";
 import { adCells, countCell, emptyNote, searchCells } from "@/lib/screen-number-rules";
+import { ctrText, positionText } from "@/lib/seo-number-rules";
 import { Fold, Card, Numbers, Badge, statusTone, Table, Empty, Flash } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
 import { CampaignTable } from "@/components/campaign-table";
@@ -41,10 +42,9 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
 
   const count = (q: Promise<{ n: number }[]>) => q.then((r) => r[0]?.n ?? 0).catch(() => 0);
   const monthAgo = daysAgo(30);
-  const [ads, adsPrev, seo, seoPrev, ga, gaPrev, adsSeries, seoSeries, campaignDetail, seoDetail, openAlerts, recentReports, upcoming, gaSeries, toApprove, openIssues, highIssues, verified] =
+  const [ads, seo, seoPrev, ga, gaPrev, adsSeries, seoSeries, campaignDetail, seoDetail, openAlerts, recentReports, upcoming, gaSeries, toApprove, openIssues, highIssues, verified] =
     await Promise.all([
-      totalsFor(c.id, ["meta", "google_ads"], current),
-      totalsFor(c.id, ["meta", "google_ads"], previous),
+      sentFor(c, ["meta", "google_ads"], current, previous),
       totalsFor(c.id, "gsc", current),
       totalsFor(c.id, "gsc", previous),
       totalsFor(c.id, "ga4", current),
@@ -97,14 +97,14 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
       )}
 
       {(() => {
-        const paid = adCells(ads, adsPrev, false, c.currency), search = searchCells(seo, seoPrev), site = known({ cur: ga, prev: gaPrev });
+        const paid = adCells(ads.cur, ads.prev, false, c.currency, ads.each, hasAds), search = searchCells(seo, seoPrev), site = known({ cur: ga, prev: gaPrev });
         // Why a tile shows a dash, in place of its usual hint.
-        const noAds = emptyNote(paid.has.now, hasAds), noSearch = emptyNote(search.has.now, !!c.gscSiteUrl), noSite = emptyNote(site.now, !!c.ga4PropertyId);
+        const noSearch = emptyNote(search.has.now, !!c.gscSiteUrl), noSite = emptyNote(site.now, !!c.ga4PropertyId);
         // With no paid media, the SEO and website numbers get the room instead of leaving gaps.
         const tiles = [
-          offerAds && { label: "Ad spend", ...paid.spend, hint: noAds },
-          offerAds && { label: "Leads / conv.", ...paid.results, hint: noAds },
-          offerAds && { label: "Cost per lead", ...paid.cost, invert: true, hint: noAds },
+          offerAds && { label: "Ad spend", ...paid.spend },
+          offerAds && { label: "Leads / conv.", ...paid.results },
+          offerAds && { label: "Cost per lead", ...paid.cost, invert: true },
           offerSeo && { label: "Organic clicks", ...search.clicks, hint: noSearch ?? (offerAds ? `${search.positionNote} · ~3 days behind` : "Final data, ~3 days behind") },
           offerSeo && !offerAds && { label: "Impressions", ...search.impressions, hint: noSearch ?? "Times you appeared in Google" },
           offerSeo && !offerAds && { label: "Average position", ...search.position, invert: true, places: true, hint: noSearch ?? "Lower is better" },
@@ -197,8 +197,8 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
                     <td className="max-w-xs truncate">{k.query}</td>
                     <td className="text-right tabular-nums">{num(k.clicks)}</td>
                     <td className="text-right tabular-nums">{num(k.impressions)}</td>
-                    <td className="text-right tabular-nums">{pct(k.ctr)}</td>
-                    <td className="text-right tabular-nums">{k.position.toFixed(1)}</td>
+                    <td className="text-right tabular-nums">{ctrText(k.ctr, k.impressions, 2)}</td>
+                    <td className="text-right tabular-nums">{positionText(k.position, k.impressions)}</td>
                   </tr>
                 ))}
               </Table>

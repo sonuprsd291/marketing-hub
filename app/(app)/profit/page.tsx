@@ -9,7 +9,8 @@ import { profitFor, profitTotals, storeOf } from "@/lib/store-orders";
 import type { ProfitTotals } from "@/lib/store-profit-math";
 import { adsLinked } from "@/lib/client-services";
 import { money, num } from "@/lib/format";
-import { countCell, emptyNote } from "@/lib/screen-number-rules";
+import { sentFor } from "@/lib/metrics";
+import { adCells, countCell } from "@/lib/screen-number-rules";
 import { prettyDate, prettyRange } from "@/lib/dates";
 import { loadOrdersAction, saveCostsAction } from "./actions";
 
@@ -25,7 +26,7 @@ export default async function ProfitPage({ searchParams }: { searchParams: SP })
   const header = <><PageHeader title={title} description={`${c.name} · ${description}`} /></>;
   if (!(await storeOf(c.id))) return <>{header}<Flash sp={sp} /><Card><Empty title="No store connected">Connect Shopify or WooCommerce with order sync on in <Link href={`/clients/${c.id}/edit#site-connections`} className="link">Client setup</Link>.</Empty></Card></>;
   const { current, previous } = selectedRange(sp), query = rangeQuery(sp).toString();
-  const [x, p] = await Promise.all([profitFor(c, current), profitTotals(c, previous)]);
+  const [x, p, ads] = await Promise.all([profitFor(c, current), profitTotals(c, previous), sentFor(c, ["meta", "google_ads"], current, previous)]), paid = adCells(ads.cur, ads.prev, true, c.currency, ads.each, adsLinked(c));
   const m = (v: number) => Math.abs(v) < 0.005 ? money(0, c.currency).replace(/\.0+$/, "") : `${v <= -0.005 ? "−" : ""}${money(Math.abs(v), c.currency)}`;
   const t = x.total, profit = t.contribution - x.spend, compare = Boolean(x.firstDay && x.firstDay <= previous.start), left = x.adsKnown ? "Profit after ads" : "Profit before ad spend";
   const hidden = <><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="query" value={query} /></>;
@@ -47,7 +48,7 @@ export default async function ProfitPage({ searchParams }: { searchParams: SP })
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
         <Stat label={left} value={x.ready ? <span className={profit < 0 ? "trend-bad" : "trend-good"}>{m(profit)}</span> : "—"} hint={x.ready ? "Delivered orders only" : "Needs your costs"} />
         <Stat label="Delivered sales" value={m(t.sales)} {...(compare ? { cur: t.sales, prev: p.total.sales } : {})} hasData hint={x.spend ? `${(t.sales / x.spend).toFixed(1)}× ad spend` : undefined} />
-        <Stat label="Ad spend" {...countCell({ now: x.adsKnown, before: p.adsKnown }, x.spend, p.spend, m)} invert hasData hint={emptyNote(x.adsKnown, adsLinked(c))} />
+        <Stat label="Ad spend" {...countCell(paid.has, x.spend, ads.prev.spend, m)} invert hasData hint={paid.spend.hint} />
         <Stat label="Orders placed" value={num(t.orders)} {...(compare ? { cur: t.orders, prev: p.total.orders } : {})} hasData hint={`${num(t.delivered)} delivered`} />
         <Stat label="Came back" value={rate(t.returnRate)} hint={`${num(t.returned)} of ${num(t.delivered + t.returned)} finished orders`} />
         <Stat label="Still on the way" value={num(t.pending)} hint={`${m(t.pendingValue)} not counted yet`} />

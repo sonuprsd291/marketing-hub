@@ -4,7 +4,7 @@ import type { ReportData, ChannelBlock, CampaignLine } from "./jobs/reports";
 import type { ReportKeywords } from "./seo-insights-math";
 import type { TargetReportRow } from "./target-keywords-math";
 import { leadNote, leadWord, noPageNote, type PageLeads } from "./page-leads-rules";
-import { adSpendKnown, blank, goalsKnown, known, termsKnown, type Known } from "./report-data-rules";
+import { adSpendKnown, blank, channelGap, goalsKnown, known, termsKnown, type Known } from "./report-data-rules";
 import { noBefore, noNow, SAME_SALE, STORE_NOTE, times, type Period } from "./report-plain-rules";
 import { derived } from "./metrics";
 import { change, money, num, pct } from "./format";
@@ -186,6 +186,9 @@ function campaignTable(campaigns: CampaignLine[], cur: string, ecommerce = false
   ${numberTable([...cols], room, ["Campaign", "Spend", "Clicks", ecommerce ? "Purchases" : "Results", ecommerce ? "Cost per purchase" : "Cost/result"], campaigns.map((c) => [esc(c.name), money(c.spend, cur), num(c.clicks), num(result(c), 1), result(c) ? money(c.spend / result(c), cur) : "—"]))}`;
 }
 
+/** The ad channels of a report, by name. */
+const adChannels = (d: ReportData) => [d.meta && { name: "Meta Ads", ...d.meta }, d.googleAds && { name: "Google Ads", ...d.googleAds }].filter((b) => !!b);
+
 function headlineCards(d: ReportData, cur: string, ecommerce: boolean) {
   const out: { label: string; value: string; delta: string }[] = [], NONE = "no earlier data", GONE = "this period";
   /** `gap`: what has no data. The card then says so instead of showing a change, and with nothing in this period there is no number either. */
@@ -193,11 +196,10 @@ function headlineCards(d: ReportData, cur: string, ecommerce: boolean) {
   const gapOf = (b: ChannelBlock) => (blank(b.cur) ? GONE : blank(b.prev) ? NONE : "");
   if (ecommerce && d.ecommerce) add("Purchases", d.ecommerce.cur.purchases, d.ecommerce.prev.purchases, num(d.ecommerce.cur.purchases), gapOf(d.ecommerce));
   else {
-    const blocks = [d.meta, d.googleAds].filter(Boolean) as ChannelBlock[];
+    const blocks = adChannels(d);
     const sum = (k: "leads" | "spend", which: "cur" | "prev") => blocks.reduce((a, b) => a + b[which][k], 0);
     // Two channels against one is no comparison either: the card names the one without data.
-    const name = (b: ChannelBlock) => (b === d.meta ? "Meta Ads" : "Google Ads"), gone = blocks.find((b) => blank(b.cur) && !blank(b.prev)), late = blocks.find((b) => blank(b.prev) && !blank(b.cur));
-    const gap = gone ? (blocks.every((b) => blank(b.cur)) ? GONE : `no data for ${name(gone)} this period`) : !late ? "" : blocks.every((b) => blank(b.prev)) ? NONE : `${NONE} for ${name(late)}`;
+    const odd = channelGap(blocks), gap = blocks.every((b) => blank(b.cur)) ? GONE : blocks.every((b) => blank(b.prev)) ? NONE : !odd ? "" : odd.missing === "now" ? `no data for ${odd.channel.name} this period` : `${NONE} for ${odd.channel.name}`;
     if (blocks.length) add("Enquiries", sum("leads", "cur"), sum("leads", "prev"), num(sum("leads", "cur"), 1), gap);
     if (blocks.length) add("Ad spend", sum("spend", "cur"), sum("spend", "prev"), money(sum("spend", "cur"), cur), gap, true);
   }
@@ -230,17 +232,20 @@ function businessBlocks(d: ReportData) {
     const e=d.ecommerce,c=purchaseStats(e.cur),p=purchaseStats(e.prev),m=(n:number|null)=>n===null?"—":money(n,cur);
     // Sales come from Google Analytics and spend from the ad accounts, so one can have figures while the other has none.
     const sold=known(e),ads=adSpendKnown(d);
+    // With data from only one of the two ad accounts in a period, the spend would seem to rise or fall.
+    const odd=channelGap(e.ads??adChannels(d));
     const sales:Row[]=[
       ["Sales|what the purchases were worth",m(e.cur.purchaseRevenue),m(e.prev.purchaseRevenue),delta(e.cur.purchaseRevenue,e.prev.purchaseRevenue)],
       ["Purchases",num(e.cur.purchases),num(e.prev.purchases),delta(e.cur.purchases,e.prev.purchases)],
       ["Average order value",m(c.aov),m(p.aov),c.aov!==null&&p.aov!==null?delta(c.aov,p.aov):"—"],
     ];
-    const spend:Row[]=[["Ad spend",m(e.spend),m(e.previousSpend),delta(e.spend,e.previousSpend)]];
+    const spend:Row[]=[["Ad spend",m(e.spend),m(e.previousSpend),odd?"—":delta(e.spend,e.previousSpend)]];
     const compared:Row[]=[["Sales compared with ad spend|how many times the spend came back as sales",timesCell(e.spend>0?e.cur.purchaseRevenue/e.spend:null),timesCell(e.previousSpend>0?e.prev.purchaseRevenue/e.previousSpend:null),"—"]];
     const rows=[...dashed(sales,sold),...(ads.now||ads.before?[...dashed(spend,ads),...dashed(compared,{now:sold.now&&ads.now,before:sold.before&&ads.before})]:[])];
     const gap=[
       !sold.now?`${noNow(period,ads.now?"sales":"")}.`:ads.before&&!ads.now?`${noNow(period,"ad")}.`:"",
       !sold.before?noBefore(period,ads.before?"sales":""):ads.now&&!ads.before?noBefore(period,"ad"):"",
+      !odd?"":odd.missing==="now"?`${noNow(period,odd.channel.name)}.`:noBefore(period,odd.channel.name),
     ].filter(Boolean).join(" ");
     const overlap=d.meta&&!nothing(d.meta)?`${SAME_SALE}, so don't add their purchases together.`:d.googleAds&&!nothing(d.googleAds)?"Google Ads can count the same sale again, so don't add its purchases to these.":"";
     sections.push(kpiTable("Online store",rows)+(gap?small(gap):"")+`<p style="font-size:12px;color:#64748b">${[STORE_NOTE,"These are sales, not profit.",overlap].filter(Boolean).join(" ")}</p>`);

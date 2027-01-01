@@ -98,6 +98,26 @@ test("online store: sales and ad spend can each be missing, and only those becom
   assert.deepEqual(spent(0, 4000, none)[0].slice(3), [["—", "₹4,000", "—"], ["—", "9.00 times", "—"]]); assert.equal(spent(0, 4000, none)[1][0], "No data available for this month.");
   assert.deepEqual(spent(5000, 0, none)[1].slice(0, 2), ["No sales data available for this month.", "There are no ad figures from the month before to compare with."]);
 });
+test("online store: with data from only one of Meta and Google Ads in a period, ad spend has no change and the report names the other", () => {
+  const spent = (spend) => t({ ...ads, spend }), one = spent(5000), half = [["₹5,000", "₹8,000", "—"]], sum = (list, when) => list.reduce((n, b) => n + b[when].spend, 0);
+  /** What the report says about ad spend, from the accounts in its ads section or, with that section left out, from the ones noted with the sales. */
+  const said = (meta, google, noted, type = "monthly") => {
+    const list = [{ name: "Meta Ads", ...meta }, google && { name: "Google Ads", ...google }].filter(Boolean), block = (b) => b && { ...b, campaigns: [] };
+    const html = render(base({ type, client: shop, ecommerce: { cur: site, prev: site, spend: sum(list, "cur"), previousSpend: sum(list, "prev"), ...(noted && { ads: list }) }, ...(!noted && { meta: block(meta), googleAds: block(google) }) }));
+    return [table(html, "Online store").filter(([label]) => label === "Ad spend").map((row) => row.slice(1)), text(html.split("Online store")[1].split("<h2")[0]).match(/(?:No |There are no )[^.]*\./g)];
+  };
+  const ran = { cur: one, prev: spent(4000) }, stopped = { cur: none, prev: spent(4000) }, started = { cur: one, prev: none }, before = "There are no Google Ads figures from the month before to compare with.";
+  for (const noted of [true, false]) {
+    assert.deepEqual(said(ran, stopped, noted), [half, ["No Google Ads data available for this month."]]);
+    assert.deepEqual(said(ran, started, noted), [[["₹10,000", "₹4,000", "—"]], [before]]);
+    assert.deepEqual(said(stopped, started, noted), [[["₹5,000", "₹4,000", "—"]], ["No Meta Ads data available for this month."]], "the one that stopped is named");
+    assert.deepEqual(said(ran, ran, noted), [[["₹10,000", "₹8,000", "+25.0%"]], null]);
+    assert.deepEqual(said(ran, { cur: none, prev: none }, noted), [[["₹5,000", "₹4,000", "+25.0%"]], null], "an account that never ran is no gap");
+    assert.deepEqual(said(ran, undefined, noted), [[["₹5,000", "₹4,000", "+25.0%"]], null], "one account");
+    assert.deepEqual(said(stopped, stopped, noted), [[["—", "₹8,000", "—"]], ["No ad data available for this month."]], "both stopped: said once, for ads together");
+  }
+  assert.deepEqual(said(ran, stopped, true, "weekly")[1], ["No Google Ads data available for this week."]);
+});
 test("ads with nothing this period follow the same rule, and a sum is only compared like for like", () => {
   const more = t({ ...ads, spend: 6000, leads: 30 }), block = (cur, prev) => ({ cur, prev, campaigns: [] }), html = render(base({ meta: block(none, ads), googleAds: block(more, ads) }));
   assert.deepEqual(table(html, "Meta Ads")[0], ["Spend", "—", "₹5,000", "—"]); assert.deepEqual(table(html, "Google Ads")[0], ["Spend", "₹6,000", "₹5,000", "+20.0%"]);
