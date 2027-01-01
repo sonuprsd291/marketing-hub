@@ -7,7 +7,7 @@ import { requirePermission } from "@/lib/auth";
 import { today } from "@/lib/dates";
 import { db, clients, contentIdeas } from "@/lib/db";
 import { acceptOutsideEdits } from "@/lib/gbp-check";
-import { approveItem, deleteProduct, discardItem, draftItem, markProduct, productToGoogle, removeFromGoogle, savePhoto, savePost, saveProduct, writePosts, writeProducts } from "@/lib/gbp-items";
+import { approveItem, deleteProduct, discardItem, draftItem, markProduct, productToGoogle, removeFromGoogle, savePhoto, savePost, saveProduct, setPostImage, writePosts, writeProducts } from "@/lib/gbp-items";
 import { LISTING_SITES, PHOTO_CATEGORIES, cleanPost, cleanProduct, whenOf, type PhotoCategory, type PostData } from "@/lib/gbp-items-rules";
 import { profileKeywordPlan } from "@/lib/gbp-keywords";
 import { saveListings } from "@/lib/gbp-listings";
@@ -195,6 +195,18 @@ export async function updatePost(fd: FormData) {
   await requirePermission("edit_content");
   let msg: Msg = { ok: "Post saved." };
   try { const c = await client(fd), data = postFrom(fd), at = whenOf(f(fd, "at")); await savePost(c.id, z.uuid().parse(f(fd, "id")), data, at, await savePhoto(c.id, fd.get("photo"))); } catch (e) { msg = err(e); }
+  done(fd, "posts", msg, "waiting");
+}
+/** The image of one post: a new file, or none. */
+export async function changePostImage(fd: FormData) {
+  await requirePermission("edit_content");
+  let msg: Msg;
+  try {
+    const c = await client(fd), remove = f(fd, "remove") === "1", mediaId = remove ? null : await savePhoto(c.id, fd.get("photo"));
+    if (!remove && !mediaId) throw new Error("Choose an image first.");
+    await setPostImage(c.id, z.uuid().parse(f(fd, "id")), mediaId);
+    msg = { ok: remove ? "Image removed." : "Image saved. Approve the post to send it." };
+  } catch (e) { msg = err(e); }
   done(fd, "posts", msg, "waiting");
 }
 export async function planPosts(fd: FormData) {
