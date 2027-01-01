@@ -5,7 +5,7 @@ import ts from "typescript";
 
 /**
  * Every box a person types in says what to type and how: one per line, a number, a full web address.
- * The note sits under the box: `hint` on Field and Inline, `help` on the client form's Q, or a `field-note`.
+ * The note sits under the box: `hint` on Field, SettingRow and Inline, `help` on the client form's Q, or a `field-note`.
  * One `field-note` can explain a whole list of the same boxes, such as a row for each day.
  * A search, a filter, or a one-line box in a toolbar or table (no label above it) may say it inside the box instead.
  */
@@ -26,7 +26,7 @@ const LISTS = [
 ];
 
 const files = (dir) => readdirSync(new URL(`../${dir}/`, import.meta.url), { recursive: true }).map((f) => `${dir}/${String(f).replaceAll("\\", "/")}`).filter((f) => f.endsWith(".tsx"));
-const TYPED = new Set(["text", "email", "url", "number", "password", "tel", "search"]), HOLDS = new Set(["Field", "Q", "Cost", "label"]);
+const TYPED = new Set(["text", "email", "url", "number", "password", "tel", "search"]), HOLDS = new Set(["Field", "SettingRow", "Q", "Cost", "label"]);
 const openOf = (n) => (ts.isJsxElement(n) ? n.openingElement : ts.isJsxSelfClosingElement(n) ? n : null);
 const attrs = (tag) => new Map(tag.attributes.properties.filter((p) => ts.isJsxAttribute(p)).map((p) => [p.name.getText(), p.initializer ? p.initializer.getText().replace(/^\{?["'`]?|["'`]?\}?$/g, "") : "true"]));
 const isNote = (n) => { const t = openOf(n); return !!t && (/\bfield-note\b/.test(attrs(t).get("className") ?? "") || /^[A-Z_]*NOTE$/.test(t.tagName.getText())); };

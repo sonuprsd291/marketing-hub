@@ -13,7 +13,7 @@ function done(msg: { ok?: string; error?: string }): never {
   if (msg.ok) p.set("ok", msg.ok);
   if (msg.error) p.set("error", msg.error.slice(0, 300));
   revalidatePath("/settings");
-  redirect(`/settings?${p}`);
+  redirect(`/settings?${p}#settings-bing`);
 }
 async function summary(key: string) {
   const [sites, list] = await Promise.all([bingSites(key), db.select().from(clients).where(eq(clients.active, true))]);

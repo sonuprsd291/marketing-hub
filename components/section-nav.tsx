@@ -44,7 +44,8 @@ function useSectionSwitch(ids: string[], on: boolean, onChange: (id: string) => 
     const current = () => idFromHash(list) ?? list.find((x) => document.getElementById(x)) ?? list[0];
     show(current(), false);
     if (idFromHash(list)) requestAnimationFrame(() => show(current(), true));
-    const onHash = () => { const id = idFromHash(list); if (id) show(id, true); };
+    // No hash at all (the browser's Back button) means the first section again.
+    const onHash = () => { const id = idFromHash(list) ?? (hashId() ? null : list[0]); if (id) show(id, true); };
     // A required field in a hidden section: open that section before the browser points at the field.
     const onInvalid = (e: Event) => {
       const t = e.target as HTMLElement;
@@ -64,6 +65,16 @@ function useSectionSwitch(ids: string[], on: boolean, onChange: (id: string) => 
 /** Switches sections for links that are already on the page (e.g. overview tiles). Renders nothing. */
 export function SectionSwitch({ ids }: { ids: string[] }) {
   useSectionSwitch(ids, true, noop);
+  const key = ids.join(",");
+  // The link that was clicked is now hidden, so keyboard and screen-reader users continue from the new section's title.
+  useEffect(() => {
+    const onHash = () => {
+      const open = key.split(",").map((id) => document.getElementById(id)).find((el) => el && !el.hasAttribute(HIDDEN));
+      if (document.activeElement === document.body) (open?.matches('[tabindex="-1"]') ? open : open?.querySelector<HTMLElement>('[tabindex="-1"]'))?.focus({ preventScroll: true });
+    };
+    addEventListener("hashchange", onHash);
+    return () => removeEventListener("hashchange", onHash);
+  }, [key]);
   return null;
 }
 const noop = () => {};
