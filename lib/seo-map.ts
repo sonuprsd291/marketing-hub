@@ -11,11 +11,12 @@ import { aiReady } from "./keyword-research";
 import { listServices } from "./seo-sop";
 import { frozenPages, pageFacts, redirectRisks, siteIndex } from "./seo-safe";
 import { pageKeyOf } from "./seo-safe-rules";
+import { clientAreas } from "./area-rules";
 import { groupSearches, makeReader, cleanSynonyms, size, SYNONYM_SYSTEM, type GroupContext } from "./seo-group-rules";
 import { askText, makeJudge, newAsks, planMap, readAnswers, SAME_PAGE_SYSTEM, tooManyNew, totalLine, type MapKeyword, type PlanInput, type SiteRow, type Verdicts } from "./seo-map-rules";
 import { applyEdit, byPage, diffStates, emptyState, needsSave, notBuilt, pageName, playPatch, reconcile, rowOrder, saveSet, type Edit, type Env, type MapPage, type MapState, type SaveSet, type SitePageRow, type Step } from "./seo-map-edit";
 import { daysAgo } from "./dates";
-import { SOP_INTENT_LABEL, normKw, splitList, type PageAction, type PageStatus, type PageType, type Priority, type SopIntent } from "./seo-sop-keywords";
+import { SOP_INTENT_LABEL, normKw, type PageAction, type PageStatus, type PageType, type Priority, type SopIntent } from "./seo-sop-keywords";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const HISTORY = 60, VERSIONS = 20;
@@ -69,7 +70,7 @@ async function keywordRows(clientId: string): Promise<MapKeyword[]> {
 const envOf = ({ all: site, live }: { all: SiteRow[]; live: Set<string> }, kws: MapKeyword[]): Env => { const sizes = new Map(kws.map((k) => [k.keyword, size(k)])); return { site: new Map(site.map((s) => [s.id, { id: s.id, url: s.url, title: s.title }])), size: (k) => sizes.get(k) ?? 0, ...(live.size ? { live } : {}) }; };
 export function groupContext(c: Client, services: { id: string; name: string; areas: string[] }[], vocabulary: string[], synonyms: string[][]): GroupContext {
   let host = ""; try { host = new URL(c.website ?? "").hostname.replace(/^www\./, "").split(".")[0]; } catch {}
-  return { brand: [c.name, host], areas: [...new Set([...services.flatMap((s) => s.areas), ...splitList(c.businessProfile?.markets)])], services, vocabulary, synonyms };
+  return { brand: [c.name, host], areas: clientAreas(c.businessProfile?.markets, services).areas, services, vocabulary, synonyms };
 }
 const tags = (d: Draft): { rev: number; undo: string | null; redo: string | null } => ({ rev: d.rev, undo: d.history[d.pos - 1]?.label ?? null, redo: d.history[d.pos]?.label ?? null });
 

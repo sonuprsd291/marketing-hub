@@ -3,7 +3,7 @@
  * once, the server applies the same edit again and saves it. Each edit returns a patch, so anything can be undone.
  * Pure (no server imports) so scripts/test-seo-research-edit.mjs can import it.
  */
-import { placesIn } from "./area-rules";
+import { startAreas } from "./area-rules";
 import { PROFILE_FIELDS, type BusinessProfile, type ProfileKey } from "./business-profile";
 import { readCells } from "./seo-map-edit";
 import { clientRuleFor, wordKeys } from "./seo-profile-rules";
@@ -283,6 +283,6 @@ const svcNames = (s: State): [string, string][] => Object.entries(s.services).ma
 export type { BusinessProfile };
 /** Services from the profile's “What you sell” lines that aren't on the list yet. Lines that name several things are left for a person. */
 export function servicesFrom(s: State, newId: () => string): Edit | null {
-  const have = new Set(Object.values(s.services).map((x) => normKw(x.name))), lines = splitLines(s.profile.offerings, 12).filter((l) => !isList(l) && isRealKeyword(l) && l.split(" ").length <= 8 && !have.has(normKw(l))), segments = splitLines(s.profile.audience, 8).filter((x) => !isList(x) && x.split(" ").length <= 5), areas = placesIn(s.profile.markets);
+  const have = new Set(Object.values(s.services).map((x) => normKw(x.name))), lines = splitLines(s.profile.offerings, 12).filter((l) => !isList(l) && isRealKeyword(l) && l.split(" ").length <= 8 && !have.has(normKw(l))), segments = splitLines(s.profile.audience, 8).filter((x) => !isList(x) && x.split(" ").length <= 5), areas = startAreas(s.profile.markets);
   return lines.length ? { op: "batch", edits: lines.map((name) => ({ op: "service", id: newId(), set: { name, segments, areas } })), label: `Add ${n(lines.length, "service")} from the profile` } : null;
 }

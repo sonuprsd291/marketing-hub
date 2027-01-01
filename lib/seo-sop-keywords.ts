@@ -204,6 +204,8 @@ export type VerdictContext = {
   block: (keyword: string) => { reason: ExcludeReason; why: string } | null;
   /** Areas served: cities, states or countries. Empty = no location check. */
   areas: string[];
+  /** Places outside them (outsideOf). Worked out from the areas when it isn't given. */
+  outside?: (place: string) => boolean;
   /** Profile text that proves claims (certifications, key facts). */
   proof: string;
   /** Every word is something the client offers or a plain search word. False = the Hub can't be sure it fits. */
@@ -225,11 +227,20 @@ export function placeServed(place: string, areas: string[]): boolean {
   const names = SAME_CITY.find((g) => g.includes(place)) ?? [place], within = Object.keys(CITIES_IN).filter((s) => CITIES_IN[s].some((c) => names.includes(c)));
   return areas.map((a) => a.replace(/-/g, " ")).some((a) => names.some((n) => hasWord(a, n) || hasWord(n, a)) || within.some((s) => hasWord(a, s)) || (!ABROAD.has(place) && hasWord(a, "india")));
 }
+/**
+ * The places a client's areas don't cover, for the rule that excludes. One is only outside when neither the short lists
+ * nor the wide one (towns, regions, “UP”) finds it served, so a doubt never excludes. `typed` is the text the areas were
+ * read from: a place it names is never ruled out either.
+ */
+export function outsideOf(areas: string[], typed: string[] = areas): (place: string) => boolean {
+  let wide: ReturnType<typeof ownPlaces> | null = null;
+  return (place) => areas.length > 0 && !placeServed(place, areas) && !placeServed(place, typed) && !(wide ??= ownPlaces(areas)).covers(place);
+}
 /** The other names of the cities in the areas served: “Vadodara” is also searched as “baroda”. */
 export const otherNames = (areas: string[]) => SAME_CITY.filter((g) => areas.some((a) => g.some((n) => hasWord(a, n)))).flat();
 /** Areas that say “everywhere”: beside a client's own places they are a catch-all, not one more place. */
-const EVERYWHERE = /(?:^| )(?:india|bharat|nationwide|worldwide|country|world)(?: |$)|^(?:national|global|international|everywhere|anywhere)$/;
-/** Every place the Hub can tell apart, the smaller towns too: all its names, and the states, regions and big cities it lies in. Only ownPlaces reads this; excluding and grouping keep to the short lists above. */
+const EVERYWHERE = /(?:^| )(?:india|bharat|nationwide|worldwide|country|world)(?: |$)|^(?:national|global|international|everywhere|anywhere)$/, /* not “World Trade Park” */ WORLDWIDE = /(?:^| )(?:worldwide|(?:the|whole|entire|all over|across|around) world)(?: |$)|^(?:world|global|international|everywhere|anywhere)$/;
+/** Every place the Hub can tell apart, the smaller towns too: all its names, and the states, regions and big cities it lies in. Only ownPlaces reads this. It can keep a search from being excluded, never exclude one: that and grouping go by the short lists above. */
 const NAMES = new Map([...SAME_CITY, ...TOWN_NAMES].flatMap((g) => g.map((n) => [n, g] as const))), namesOf = (p: string) => NAMES.get(p) ?? [p];
 const HOLDS = new Map<string, Set<string>>(), LIES_IN = new Map<string, Set<string>>();
 const link = (m: Map<string, Set<string>>, k: string, v: string) => m.set(k, (m.get(k) ?? new Set()).add(v));
@@ -245,17 +256,23 @@ const HERE = "(?= |$)(?! (?:(?:main )?(?:road|rd)|highway|bypass|phatak|phata|na
 const SOFT = new Set([...TOWN_WORDS.sold, ...TOWN_WORDS.everyday]);
 /** The places a search names: “bihar sharif” before “bihar”. */
 const NAMED = new RegExp(`(?<=^| )${oneOf(TOWN_WORDS.clear)}${HERE}|(?<=^| )${oneOf([...PLACES, ...STATES, ...Object.keys(CITIES_IN), ...SAME_CITY.flat()].filter((p) => p !== "india"))}(?= |$)|(?<=(?:^| )(?:in|at|near|from) )${oneOf([...SOFT])}${HERE}|(?<= )${oneOf(TOWN_WORDS.sold)}$|(?<=^| )${oneOf(TOWN_WORDS.sold)}(?= (?:me|mein|city|district|airport)(?: |$))`, "g");
+const INDIAN = new RegExp(`(?<=^| )${oneOf([...PLACES, ...STATES, ...Object.keys(CITIES_IN), ...SAME_CITY.flat(), ...Object.keys(TOWNS_IN), ...TOWN_NAMES.flat(), ...Object.values(TOWN_WORDS).flat(), ...Object.keys(AREA_SHORT)].filter((p) => p !== "india" && !ABROAD.has(p)))}(?= |$)`);
+const flat = (s: string) => normKw(s).replace(/-/g, " "), areaText = (a: string) => flat(a.replace(/\b(\w)\. ?(?=\w\b)/g, "$1")).replace(/\bbharat\b/g, "india");
+/** An area that names a city, town, state or region the Hub knows to lie in India. */
+export const inIndia = (area: string) => INDIAN.test(areaText(area));
 /**
- * Tells the client's own places from other ones. Only for the order of a pull and for sorting what a person reads: it
- * never excludes. Beside cities, “Pan India” means the cities come first; a client that lists only “India” has no other
- * place in India. A place that is part of what the client sells (its name, services, searches or offer) isn't another
- * one: “Assam tea”, and with “Kerala tours” the towns there that are booked by name.
+ * Tells the client's own places from other ones, for the order of a pull and for sorting what a person reads. It never
+ * excludes. Beside cities, “Pan India” means the cities come first; a client that lists only “India”, also with other
+ * countries or with words that name no place, has no other place in India. A place that is part of what the client sells
+ * (its name, services, searches or offer) isn't another one: “Assam tea”, and with “Kerala tours” the towns there that
+ * are booked by name.
  */
 export function ownPlaces(areas: string[], sells: string[] = []) {
-  const flat = (s: string) => normKw(s).replace(/-/g, " "), inside = (text: string, name: string) => ` ${text} `.includes(` ${name} `) || ` ${text} `.includes(` ${name}s `);
-  const given = areas.map((a) => flat(a.replace(/\b(\w)\. ?(?=\w\b)/g, "$1"))).filter(Boolean), mine = given.filter((a) => !EVERYWHERE.test(a)), texts = sells.map(flat), seen = new Map<string, "own" | "other" | "sold" | "part">();
-  const all = !mine.length && !given.some((a) => inside(a, "india")), sold = (n: string) => texts.some((t) => inside(t, n));
-  const base = [...new Set([...(mine.length ? mine : given), ...Object.keys(AREA_SHORT).filter((s) => given.some((a) => inside(a, s))).map((s) => AREA_SHORT[s])])];
+  const inside = (text: string, name: string) => ` ${text} `.includes(` ${name} `) || ` ${text} `.includes(` ${name}s `);
+  const given = areas.map(areaText).filter(Boolean), open = given.filter((a) => EVERYWHERE.test(a)), world = open.some((a) => WORLDWIDE.test(a)), nation = open.some((a) => !inside(a, "world")), mine = given.filter((a) => !EVERYWHERE.test(a)), texts = sells.map(flat), seen = new Map<string, "own" | "other" | "sold" | "part">();
+  // Only a place in India narrows “India”: with “India, UAE” both are served in full.
+  const first = !open.length || mine.some((a) => INDIAN.test(a)), all = !given.length || (!first && (world || !open.some((a) => inside(a, "india")))), sold = (n: string) => texts.some((t) => inside(t, n));
+  const base = [...new Set([...(first ? mine : given), ...Object.keys(AREA_SHORT).filter((s) => given.some((a) => inside(a, s))).map((s) => AREA_SHORT[s])])];
   const served = (p: string) => { const names = namesOf(p), around = within(p); return base.some((a) => names.some((n) => inside(a, n) || inside(n, a)) || around.some((r) => inside(a, r)) || (!ABROAD.has(p) && inside(a, "india"))); };
   const read = (p: string) => {
     let r = seen.get(p);
@@ -265,6 +282,8 @@ export function ownPlaces(areas: string[], sells: string[] = []) {
   return {
     /** A city, state or country that isn't one of the client's own. */
     other: (place: string) => { const p = flat(place); return !all && !!p && !EVERYWHERE.test(p) && read(p) === "other"; },
+    /** Some area covers this place, a catch-all too. */
+    covers: (place: string) => { const p = flat(place); return all || world || (nation && !ABROAD.has(p)) || read(p) !== "other"; },
     /** The place a search is about, or null when it names none. One that names an own place too is about that one, also when only the client's areas know it. */
     named: (keyword: string) => { const k = flat(keyword), at = all ? [] : k.match(NAMED) ?? [], own = at.find((p) => read(p) === "own") ?? (at.length ? mine.find((a) => inside(k, a)) : undefined), place = own ?? at.find((p) => read(p) === "other"); return place ? { place, other: !own } : null; },
   };
@@ -283,7 +302,7 @@ export function suggestVerdict(k: KeywordFacts, ctx: VerdictContext): VerdictSug
   const off = OFF_PATH.find((w) => hasWord(kw, w));
   if (off && !cleared) return ex("not_sold", `“${off}” searchers want something other than the service.`);
   const place = PLACES.filter((p) => hasWord(kw, p)).sort((a, b) => b.length - a.length)[0];
-  if (place && !cleared && ctx.areas.length && !placeServed(place, ctx.areas)) return ex("location", `${place[0].toUpperCase()}${place.slice(1)} isn't in the areas served.`);
+  if (place && !cleared && (ctx.outside ?? outsideOf(ctx.areas))(place)) return ex("location", `${place[0].toUpperCase()}${place.slice(1)} isn't in the areas served.`);
   const claim = CLAIM_WORDS.find((w) => hasWord(kw, w));
   if (claim && !cleared && !hasWord(ctx.proof, claim)) return ex("unprovable_claim", `Needs the claim “${claim}”, which the profile doesn't prove.`);
   if (k.fit?.fit === "no" && !cleared) return ex(k.fit.reason ?? "not_sold", `AI: ${k.fit.why || "doesn't fit the client profile."}`);

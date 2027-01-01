@@ -2,6 +2,7 @@
  * Seeds are only what the Hub asks Google Keyword Planner about; they are never keywords in the sheet. Keyword
  * Planner's answers are. Pure (no server imports) so scripts/test-seo-seeds.mjs can import it.
  */
+import { withAreas } from "./area-rules";
 import { SEED_GROUPS, isList, isRealKeyword, normKw, seedKeywords, splitLines, type Seed, type ServiceInput } from "./seo-sop-keywords";
 
 /** Keyword Planner takes at most 20 seeds in one request. */
@@ -30,7 +31,7 @@ export function seedBatches(services: (ServiceInput & { id: string })[], own: st
   const no = new Set(off); own = own.filter((s) => !no.has(s));
   const all: SeedBatch[] = [];
   for (let i = 0; i < own.length; i += SEEDS_PER_REQUEST) all.push({ label: "Your own seeds", serviceId: null, seeds: own.slice(i, i + SEEDS_PER_REQUEST) });
-  const lists = services.map((s) => ({ s, seeds: requestSeeds(seedKeywords(s)).filter((x) => !no.has(x)) }));
+  const lists = withAreas(services).map((s) => ({ s, seeds: requestSeeds(seedKeywords(s)).filter((x) => !no.has(x)) }));
   for (let i = 0; lists.some((l) => i < l.seeds.length); i += SEEDS_PER_REQUEST) for (const { s, seeds } of lists) if (i < seeds.length) all.push({ label: s.name, serviceId: s.id, seeds: seeds.slice(i, i + SEEDS_PER_REQUEST) });
   return { batches: all.slice(0, MAX_SEED_REQUESTS), left: [...new Set(all.slice(MAX_SEED_REQUESTS).map((b) => b.label))] };
 }

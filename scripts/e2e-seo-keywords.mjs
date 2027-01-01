@@ -126,6 +126,9 @@ test("every service and own search takes its turn, most searched first, other ci
   await db.update(seoKeywordRuns).set({ skipped: run.skipped.map((s) => (s.reason === "place" ? { ...s, reason: "over_limit" } : s)) }).where(eq(seoKeywordRuns.clientId, id));
   const place = async () => (await sop.skippedKeywords(id, { reason: "place" })).length; assert.equal(await place(), 300);
   await sop.saveService(id, { name: "Pottery class", areas: "Delhi\nGurugram\nBombay" }, svc); assert.equal(await place(), 200, "Bombay is Mumbai"); await sop.saveService(id, { name: "Pottery class", areas: "Delhi\nGurugram" }, svc);
+  // Areas written as a sentence: all of India is served, so no Indian city is another one.
+  await sop.saveService(id, { name: "Pottery class", areas: "" }, svc); const markets = async (m) => { await db.update(clients).set({ businessProfile: { markets: m } }).where(eq(clients.id, id)); return place(); };
+  assert.equal(await markets("All India delivery; 4 own studios plus 6 partner towns."), 0); assert.equal(await markets("Studios in Delhi and Gurugram, online across India"), 300, "own places named in the sentence still come first"); await markets("Pan India"); await sop.saveService(id, { name: "Pottery class", areas: "Delhi\nGurugram" }, svc);
   const sk = await M.keywordList(c, { list: "skipped", limit: 500, offset: 600 }); assert.deepEqual([...new Set(sk.keywords.map((k) => k.skippedBecause))], ["Next in line", "Names another city or state"]); assert.match(sk.note, /Next in line/);
 
   // The next pull: what was left near, then the other cities, still by searches. The third one ends it.

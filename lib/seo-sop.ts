@@ -29,13 +29,13 @@ import { addKeywords, setKeywordTarget, removeKeywords } from "./rank-tracker";
 import { proposeChange } from "./onpage/changes";
 import { daysAgo } from "./dates";
 import {
-  seedKeywords, areaPhrases, sopIntent, suggestVerdict, ownPlaces, cannibalisation, rankGroupName, splitList, splitLines, factLines, isList, isRealKeyword, emptySeed, normKw, shouldUntrack, groupVariants, SERVICE_KIND_LABEL,
+  seedKeywords, areaPhrases, sopIntent, suggestVerdict, outsideOf, ownPlaces, cannibalisation, rankGroupName, splitList, splitLines, factLines, isList, isRealKeyword, emptySeed, normKw, shouldUntrack, groupVariants, SERVICE_KIND_LABEL,
   type SopIntent, type Verdict, type Priority, type SerpShows, type SeedGroup, type KeywordSource, type VerdictSuggestion,
 } from "./seo-sop-keywords";
 import { sopQuestions, autocompletePrompts, parseAutocomplete, isQuestionText, asQuestion, queryType, typeCoverage, pageFacts, onPageChecks, richContentChecks, wordingHits, profileWords, qualityChecklist, answeredOnPage, type QuerySource, type Placement, type Check } from "./seo-sop-content";
 import { robotsAccess, serverText, llmsAudit, draftLlmsTxt, schemaAudit, buildSchema, organizationSchema, extractJsonLd, indexNowBody, indexNowResult, isIndexNowKey, aiVisibility, type SchemaFinding } from "./seo-sop-site";
 import { ownSeeds, seedBatches } from "./seo-seed-rules";
-import { placesIn } from "./area-rules";
+import { clientAreas, placesIn, withAreas } from "./area-rules";
 import { MAX_ADD, MAX_SKIPPED, SKIP_LABEL, canAdd, pickKeywords, serviceMatcher, type Skip, type SkipReason } from "./seo-rank-rules";
 import { plannerIdeas } from "./keyword-research";
 import { stepStates, type SopFacts, type Ticks } from "./seo-sop-steps";
@@ -165,7 +165,7 @@ async function saveRun(clientId: string, source: KeywordSource, r: Added, note: 
 /** The last run of every source, without the skipped keywords. */
 export const listRuns = (clientId: string) => db.select({ source: seoKeywordRuns.source, found: seoKeywordRuns.found, added: seoKeywordRuns.added, excluded: seoKeywordRuns.excluded, already: seoKeywordRuns.already, reasons: seoKeywordRuns.reasons, note: seoKeywordRuns.note, at: seoKeywordRuns.at }).from(seoKeywordRuns).where(eq(seoKeywordRuns.clientId, clientId)).orderBy(desc(seoKeywordRuns.found), asc(seoKeywordRuns.source));
 /** The client's own places, told from other ones. What it sells, or searches for on purpose, may name a place too. */
-const placesFor = (c: Client, services: SeoService[], wf: { audits: unknown }) => ownPlaces([...services.flatMap((s) => s.areas), ...splitList(c.businessProfile?.markets, 60)], [c.name, ...(c.brandSearch?.terms ?? []), c.businessProfile?.offerings ?? "", ...services.map((s) => s.name), ...ownSeedsOf(wf)]);
+const placesFor = (c: Client, services: SeoService[], wf: { audits: unknown }) => ownPlaces(clientAreas(c.businessProfile?.markets, services).areas, [c.name, ...(c.brandSearch?.terms ?? []), c.businessProfile?.offerings ?? "", ...services.map((s) => s.name), ...ownSeedsOf(wf)]);
 /** Skipped keywords of every source's last run (or one source, or one reason), without those added since. Which of them name another place follows today's areas, for older runs too. */
 export async function skippedKeywords(clientId: string, o: { source?: string; reason?: string } = {}) {
   const [[c], services, wf, runs, sheet] = await Promise.all([db.select().from(clients).where(eq(clients.id, clientId)), listServices(clientId), workflowRow(clientId),
@@ -183,7 +183,7 @@ export async function addSkipped(c: Client, o: { keywords?: string[]; source?: s
 }
 /** The client's main service in each of its areas, with or without searches. */
 export async function addAreaKeywords(c: Client) {
-  const rows = areaPhrases(await listServices(c.id));
+  const rows = areaPhrases(withAreas(await listServices(c.id)));
   return rows.length ? saveRun(c.id, "area", await upsertKeywords(c, rows.map((r) => ({ keyword: r.keyword, source: "area", serviceId: r.serviceId, group: "service" })))) : null;
 }
 /** Queues what a source found by the client's services and searches, adds the first ones and reports the rest. */
@@ -340,11 +340,11 @@ async function gscTotals(clientId: string, keywords: string[]) {
 
 // ─── Step 2: verdicts ───────────────────────────────────
 export function verdictContext(c: Client, services: SeoService[]) {
-  const p = c.businessProfile ?? {}, areas = [...splitList(p.markets, 60), ...services.flatMap((s) => s.areas)];
+  const p = c.businessProfile ?? {}, { areas, typed } = clientAreas(p.markets, services);
   return {
     block: blockOf(c, services), fitKey: fitKey(c.businessProfile, services),
-    matches: services.length || p.offerings ? offerMatch({ ...filterInput(c, services), areas, segments: services.flatMap((s) => s.segments), alternatives: services.flatMap((s) => s.alternatives) }) : undefined,
-    areas,
+    matches: services.length || p.offerings ? offerMatch({ ...filterInput(c, services), areas: typed, segments: services.flatMap((s) => s.segments), alternatives: services.flatMap((s) => s.alternatives) }) : undefined,
+    areas, outside: outsideOf(areas, typed),
     proof: [p.compliance, p.keyFacts, p.differentiators].filter(Boolean).join("\n"),
   };
 }
@@ -493,7 +493,7 @@ export async function sopFacts(c: Client, w: Workbook): Promise<SopFacts> {
   const read = pages.filter((p) => (p.audit as PageAudit)?.readAt), check = (p: SeoPage) => (p.audit as PageAudit).rich, words = (xs: typeof ks) => names(xs.map((k) => k.keyword));
   const left: Record<string, string[]> = {
     "research.services": names(services.filter((s) => !s.segments.length).map((s) => s.name)),
-    "research.seeds": names(services.filter((s) => new Set(seedKeywords(s).map((x) => x.group)).size < 3).map((s) => s.name)),
+    "research.seeds": names(withAreas(services).filter((s) => new Set(seedKeywords(s).map((x) => x.group)).size < 3).map((s) => s.name)),
     "research.data": words(ks.filter((k) => !k.volumeKnown && !(k.impressions > 0))),
     "filter.serp": approved ? [] : names(groupVariants(ks).filter((_, i) => google[i] === "due").map((g) => g.head.keyword)),
     "filter.excluded": words(ks.filter((k) => k.verdict === "exclude" && !k.excludeReason)), "filter.priority": words(kept.filter((k) => !k.priority)),
@@ -508,7 +508,7 @@ export async function sopFacts(c: Client, w: Workbook): Promise<SopFacts> {
     left, excluded: ks.filter((k) => k.verdict === "exclude").length, kept: kept.length, questions: queries.filter((q) => q.placement !== "not_relevant" && q.placement !== "open_fact").length,
     platform: platformOf(c.websiteType),
     services: services.length, servicesWithSegments: services.filter((s) => s.segments.length > 0).length,
-    seedGroupsPerService: services.map((s) => new Set(seedKeywords(s).map((x) => x.group)).size), plannerKeywords: ks.filter((k) => k.sources.includes("research")).length,
+    seedGroupsPerService: withAreas(services).map((s) => new Set(seedKeywords(s).map((x) => x.group)).size), plannerKeywords: ks.filter((k) => k.sources.includes("research")).length,
     keywords: ks.length, sources: new Set(ks.flatMap((k) => k.sources).filter((s) => s !== "seed" && s !== "area")).size, withData: ks.filter((k) => k.volumeKnown || k.impressions > 0).length,
     // Finished by a person on the research screen: a look at Google that was left out was left out on purpose.
     googleDue: approved ? 0 : google.filter((g) => g === "due").length, googleDone: google.filter((g) => g === "done").length,
