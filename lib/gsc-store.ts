@@ -8,7 +8,7 @@ import { daysAgo } from "./dates";
 import { protectMerges } from "./seo-safe";
 import { clientBrandTerms, cannibalization, intentOf, productVocab } from "./seo-insights-math";
 import {
-  GSC_STORE, daysToLoad, toFacts, finish, withMissing, competingPages, appearanceName, rangeCoverage, notCompared, shiftDay, toPageDays, totalRanges, wantsPageTotals,
+  GSC_STORE, daysToLoad, toFacts, finish, withMissing, competingPages, appearanceName, rangeCoverage, notCompared, shiftDay, toPageDays, totalRanges, richDaysToFill, wantsPageTotals,
   type ApiRow, type FactRow, type Group, type ExplorerRow, type ExplorerSort,
 } from "./gsc-store-math";
 import { shareSeen } from "./keyword-volume-import";
@@ -26,6 +26,20 @@ async function insertChunks(table: typeof gscFacts | typeof gscAppearance | type
 
 const ROW_CAP = 100000;
 
+/** Rich results (search appearances) of one day, ready to store: Google's total per type and the pages that showed with it. Throws when Google refuses any part, so no rows always means "none" and never "not read". */
+async function richRows(c: Client, date: string) {
+  const site = c.gscSiteUrl!, range = { startDate: date, endDate: date };
+  const rows: Record<string, unknown>[] = [];
+  const types = await gscQuery(site, { ...range, dimensions: ["searchAppearance"], rowLimit: 100 });
+  for (const t of types) {
+    const code = t.keys[0];
+    const pages = await gscQuery(site, { ...range, dimensions: ["page"], rowLimit: 25000, dimensionFilterGroups: [{ groupType: "and", filters: [{ dimension: "searchAppearance", operator: "equals", expression: code }] }] });
+    rows.push({ clientId: c.id, date, appearance: code, page: "", clicks: t.clicks, impressions: t.impressions, positionSum: t.position * t.impressions });
+    for (const p of foldSections(pages, 0)) rows.push({ clientId: c.id, date, appearance: code, page: p.keys[0], clicks: p.clicks, impressions: p.impressions, positionSum: p.position * p.impressions });
+  }
+  return rows;
+}
+
 /** Loads one day (query rows, page rows, search appearances). Returns null when Google has no final data for it yet. */
 export async function loadGscDay(c: Client, date: string): Promise<{ queryRows: number; pageRows: number } | null> {
   const site = c.gscSiteUrl!;
@@ -35,17 +49,8 @@ export async function loadGscDay(c: Client, date: string): Promise<{ queryRows: 
   // Not final yet (Google returns nothing for days it is still counting): try again on a later run.
   if (!qRows.length && !pRows.length && date >= daysAgo(6)) return null;
 
-  let appearanceOk = true;
-  const appearance: Record<string, unknown>[] = [];
-  try {
-    const types = await gscQuery(site, { ...range, dimensions: ["searchAppearance"], rowLimit: 100 });
-    for (const t of types) {
-      const code = t.keys[0];
-      const pages = await gscQuery(site, { ...range, dimensions: ["page"], rowLimit: 25000, dimensionFilterGroups: [{ groupType: "and", filters: [{ dimension: "searchAppearance", operator: "equals", expression: code }] }] }).catch(() => null);
-      appearance.push({ clientId: c.id, date, appearance: code, page: "", clicks: t.clicks, impressions: t.impressions, positionSum: t.position * t.impressions });
-      for (const p of foldSections(pages ?? [], 0)) appearance.push({ clientId: c.id, date, appearance: code, page: p.keys[0], clicks: p.clicks, impressions: p.impressions, positionSum: p.position * p.impressions });
-    }
-  } catch { appearanceOk = false; }
+  // Google can refuse only this part: the rest of the day is kept, and fillRichResults asks for it again later.
+  const rich = await richRows(c, date).catch(() => null);
 
   const facts = [...toFacts(date, qRows as ApiRow[], false), ...toFacts(date, pRows as ApiRow[], true)].map((f: FactRow) => ({ clientId: c.id, ...f }));
   const capped = qRows.length >= GSC_STORE.dayRowLimit || pRows.length >= GSC_STORE.dayRowLimit;
@@ -55,8 +60,8 @@ export async function loadGscDay(c: Client, date: string): Promise<{ queryRows: 
     await insertChunks(gscFacts, facts, tx);
     await tx.delete(gscPageDays).where(and(eq(gscPageDays.clientId, c.id), eq(gscPageDays.date, date)));
     await insertChunks(gscPageDays, toPageDays(totals as ApiRow[]).map((p) => ({ clientId: c.id, ...p })), tx);
-    if (appearance.length) await insertChunks(gscAppearance, appearance, tx);
-    const day = { queryRows: qRows.length, pageRows: pRows.length, capped, appearance: appearanceOk, pageTotals: true, loadedAt: new Date() };
+    await insertChunks(gscAppearance, rich ?? [], tx);
+    const day = { queryRows: qRows.length, pageRows: pRows.length, capped, appearance: rich !== null, pageTotals: true, loadedAt: new Date() };
     await tx.insert(gscFactDays).values({ clientId: c.id, date, ...day }).onConflictDoUpdate({ target: [gscFactDays.clientId, gscFactDays.date], set: day });
   });
   return { queryRows: qRows.length, pageRows: pRows.length };
@@ -87,6 +92,27 @@ export async function fillPageTotals(c: Client, budgetMs: number) {
   return done;
 }
 
+/** Days stored while Google refused their rich results: asks for that part again, a few days per run. Stops at the first refusal, so a site that always refuses costs one request per run, not one per day. */
+export async function fillRichResults(c: Client, budgetMs: number) {
+  if (!c.gscSiteUrl) return 0;
+  const started = Date.now();
+  const unread = (await db.select({ date: gscFactDays.date }).from(gscFactDays).where(and(eq(gscFactDays.clientId, c.id), eq(gscFactDays.appearance, false)))).map((r) => r.date);
+  let done = 0;
+  for (const date of richDaysToFill(daysAgo(0), unread)) {
+    if (Date.now() - started > budgetMs) break;
+    const rows = await richRows(c, date).catch(() => null);
+    if (!rows) break;
+    await db.transaction(async (tx) => {
+      // The day itself first: it stays locked until its rows are in, so the daily sync and the 15-minute job can't both add them.
+      await tx.update(gscFactDays).set({ appearance: true }).where(and(eq(gscFactDays.clientId, c.id), eq(gscFactDays.date, date)));
+      await tx.delete(gscAppearance).where(and(eq(gscAppearance.clientId, c.id), eq(gscAppearance.date, date)));
+      await insertChunks(gscAppearance, rows, tx);
+    });
+    done++;
+  }
+  return done;
+}
+
 /** Loads the newest missing days for one client within a time budget. */
 export async function fillGsc(c: Client, maxDays: number, budgetMs: number) {
   if (!c.gscSiteUrl) return 0;
@@ -98,6 +124,8 @@ export async function fillGsc(c: Client, maxDays: number, budgetMs: number) {
     if (Date.now() - started > budgetMs) break;
     if (await loadGscDay(c, d)) done++;
   }
+  // Last, and with a third of the time at most, so new days come first: this client's, and those of the clients after it.
+  await fillRichResults(c, Math.min(budgetMs / 3, budgetMs - (Date.now() - started)));
   return done;
 }
 
