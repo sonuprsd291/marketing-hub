@@ -38,6 +38,8 @@ export function readGap(what: string, r: { start: string; end: string }, read: {
 
 /** Change in percent, one decimal. Null from 0: there is no percentage then. */
 export const changePct = (a: number, b: number) => (b ? Math.round(((a - b) / b) * 1000) / 10 : null);
+/** A share of clicks, null without any clicks to take it of: hiddenShare(), breakdown() and trafficValue() give 0 there, to calculate with. A real 0 stays 0. */
+export const clickShare = (share: number, clicks: number) => (clicks > 0 ? share : null);
 /** The change in these figures, only between two periods that both have data. */
 export const changeIn = <T extends object, K extends keyof T & string>(cur: T, old: T, has: Known, keys: readonly K[]) =>
   (has.now && has.before ? Object.fromEntries(keys.map((k) => [k, changePct(Number(cur[k]), Number(old[k]))])) as Record<K, number | null> : null);

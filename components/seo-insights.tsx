@@ -59,6 +59,11 @@ async function Insights({ client, cur, prev, tab, sp }: { client: Client; cur: R
   const brand = d.brandSplit.find((s) => s.key === "brand")!, totalClicks = d.brandSplit.reduce((a, s) => a + s.clicks, 0);
   const list = d.movers[tab], all = one(sp.all), spots = d.ctr.filter((p) => p.impressions > 0);
   const { searches, pages, positions } = d.known, both = searches.now && searches.before, count = (now: number, before: number) => countCell(searches, now, before, num);
+  // Without clicks there is nothing to take a share of, so these words stay out. A real 0% stays.
+  const siteClicks = d.hidden?.siteClicks ?? 0, clickNote = [
+    positions.now && totalClicks > 0 && `${num(d.distribution.slice(0, 2).reduce((a, b) => a + b.clicks, 0))} of ${num(totalClicks)} listed clicks come from page-one keywords.`,
+    d.hidden && siteClicks > 0 && `The site had ${num(siteClicks)} clicks in all; Google hides the searches behind ${d.hidden.clicks}% of them.`,
+  ].filter(Boolean).join(" ");
   const missing = both ? null : `Google lists no searches for ${[!searches.now && prettyRange(cur), !searches.before && prettyRange(prev)].filter(Boolean).join(" or ")}`;
   return <>
     {missing && <p role="note" className="mt-6 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{missing}, so there is nothing to compare.</p>}
@@ -83,7 +88,7 @@ async function Insights({ client, cur, prev, tab, sp }: { client: Client; cur: R
           <Count {...count(b.keywords, b.prevKeywords)} />
         </li>)}
           <li className="grid grid-cols-[56px_1fr_120px] items-center gap-3 border-t border-slate-100 pt-3 text-sm text-slate-500"><span className="col-span-2">{TOO_LITTLE}: under {MIN_IMPRESSIONS} impressions, so no position</span><Count {...count(d.few.keywords, d.few.prev)} /></li></ul>
-        {searches.now && (positions.now || d.hidden) && <p className="mt-4 text-xs text-slate-500">{positions.now && `${num(d.distribution.slice(0, 2).reduce((a, b) => a + b.clicks, 0))} of ${num(d.distribution.reduce((a, b) => a + b.clicks, d.few.clicks))} listed clicks come from page-one keywords. `}{d.hidden && `The site had ${num(d.hidden.siteClicks)} clicks in all; Google hides the searches behind ${d.hidden.clicks}% of them.`}</p>}
+        {searches.now && clickNote && <p className="mt-4 text-xs text-slate-500">{clickNote}</p>}
       </Card>
 
       <Card title="Search intent" actions={<span className="text-xs text-slate-400">Why people search</span>}>
@@ -164,7 +169,7 @@ async function Insights({ client, cur, prev, tab, sp }: { client: Client; cur: R
       <Card title="Devices" padded={false}><BreakdownTable rows={d.devices} known={pages} name={deviceName} /></Card>
       <Card title="Countries" padded={false}><BreakdownTable rows={d.countries} known={pages} name={countryName} /></Card>
     </div>
-    <p className="mt-4 text-xs text-slate-400">{d.hidden ? `Google hides rare searches for privacy: ${d.hidden.clicks}% of clicks and ${d.hidden.impressions}% of impressions here have no search named, so keyword totals stay below the site and page totals.` : "Google hides rare searches for privacy, so keyword totals stay below the site and page totals."} Competitors and share of voice: <Link href={`/seo/competitors?client=${client.id}`} className="link">Competitors</Link>.</p>
+    <p className="mt-4 text-xs text-slate-400">{d.hidden ? `Google hides rare searches for privacy: ${siteClicks > 0 ? `${d.hidden.clicks}% of clicks and ` : ""}${d.hidden.impressions}% of impressions here have no search named, so keyword totals stay below the site and page totals.` : "Google hides rare searches for privacy, so keyword totals stay below the site and page totals."} Competitors and share of voice: <Link href={`/seo/competitors?client=${client.id}`} className="link">Competitors</Link>.</p>
   </>;
 }
 

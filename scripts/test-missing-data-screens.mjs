@@ -281,6 +281,34 @@ test("The CSV of Keyword insights: a cell that is not known stays empty", async 
   for (const type of ["movers-gained", "movers-lost", "movers-declined"]) for (const [now, before] of [[SHOWN, {}], [{}, LAST]]) assert.deepEqual(await rows(now, before, type), [], type);
 });
 
+// ─── The share of clicks Google hides ───────────────────
+/** Keyword insights for a site with 1,200 impressions: the number of searches with too few of them and the line under it, and the last line of the page. */
+async function hiddenLines(clicks, cups, plates) {
+  const figures = { gsc: { now: search(clicks, 1200, 5) } }, query = [["acme cups", ...cups, 5], ["paper plates", ...plates, 12]];
+  const page = await seen(element(hub({ ...insight({ query }, {}), "lib/metrics.ts": totals(figures) })("components/seo-insights.tsx").SeoInsightsPage, { searchParams: DATES }));
+  return [between(page, "so no position", "Search intent"), /Google hides rare searches for privacy: (.*?) here have no search named, so keyword totals stay below the site and page totals\. /.exec(page)?.[1]];
+}
+/** Search data for the same site, from the real store: what it says above the table. */
+async function hiddenSentence(clicks, listed) {
+  const row = { query: "acme cups", page: "https://acme.test/cups", country: "ind", volume: null, clicks: listed, impressions: 800, positionSum: 4000, total: 1, allClicks: listed, allImpressions: 800 };
+  const rows = { gsc_facts: [row], gsc_fact_days: [{ days: 60, first: BEFORE.start, last: NOW.end, capped: 0, date: NOW.end }], metrics_daily: [{ clicks, impressions: 1200 }] };
+  const { SearchData } = hub(edges(client(), { rows, standIns: { "lib/keyword-data.ts": { volumesFor: async () => new Map() } } }))("components/search-data.tsx");
+  return / clicks and 800 impressions in this row\. (.*?), so searches never add up to the total\. /.exec(await seen(element(SearchData, { searchParams: { from: NOW.start, to: NOW.end } })))?.[1];
+}
+const onPageOne = "30 of 40 listed clicks come from page-one keywords.", inAll = (clicks, pct) => `The site had ${clicks} clicks in all; Google hides the searches behind ${pct}% of them.`;
+for (const [name, clicks, [cups, plates], note, share, sentence] of [
+  ["no clicks", 0, [0, 0], "0", "33% of impressions", "Google hides the searches behind 33% of impressions"],
+  ["none hidden, a real 0%", 40, [30, 10], `0 ${onPageOne} ${inAll(40, 0)}`, "0% of clicks and 33% of impressions", "The site had 40 clicks in all: Google hides the searches behind 0% of clicks and 33% of impressions"],
+  ["some hidden", 50, [30, 10], `0 ${onPageOne} ${inAll(50, 20)}`, "20% of clicks and 33% of impressions", "The site had 50 clicks in all: Google hides the searches behind 20% of clicks and 33% of impressions"],
+  ["all hidden", 12, [0, 0], `0 ${inAll(12, 100)}`, "100% of clicks and 33% of impressions", "The site had 12 clicks in all: Google hides the searches behind 100% of clicks and 33% of impressions"],
+]) {
+  test(`Keyword insights, clicks Google hides: ${name}`, async () => assert.deepEqual(await hiddenLines(clicks, [cups, 500], [plates, 300]), [note, share]));
+  test(`Search data, clicks Google hides: ${name}`, async () => assert.equal(await hiddenSentence(clicks, cups + plates), sentence));
+}
+test("Keyword insights, clicks Google hides: no clicks, and too few impressions for any position", async () => {
+  assert.deepEqual(await hiddenLines(0, [0, 9], [0, 4]), ["2", "99% of impressions"], "no empty line, and no 0 in its place");
+});
+
 // ─── Search performance ─────────────────────────────────
 test("Search performance: without data for a period nothing is new, and nothing is called fine", async () => {
   const cards = async (now, before) => {
