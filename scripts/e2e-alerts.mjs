@@ -128,6 +128,17 @@ test("ads the client doesn't buy raise nothing and close what was open; a long s
   assert.equal((await runAlerts(seoOnly, new Set(["meta"]))).length, 0); assert.ok((await one("meta_stopped")).resolved);
   assert.ok((await runAlerts(c, new Set(["meta"]))).some((x) => x.type === "meta_stopped"), "a client who buys them is still warned");
 });
+test("reviews have stopped only if they were read: days after the last full sync are not days without a review", async () => {
+  const { clientIntegrations, gbpReviews } = await import("../lib/db/index.ts"), at = (n) => new Date(Date.now() - n * 86400000), place = "accounts/1/locations/1", TYPE = "gbp_reviews_stalled";
+  await db.delete(metricsDaily).where(eq(metricsDaily.clientId, c.id)); await db.delete(alerts).where(eq(alerts.clientId, c.id));
+  const synced = (lastSyncAt, lastError = null) => db.update(clientIntegrations).set({ lastSyncAt, lastError }).where(eq(clientIntegrations.clientId, c.id)), raised = async () => (await runAlerts(c, new Set(["google_business"]))).some((x) => x.type === TYPE);
+  await db.insert(clientIntegrations).values({ clientId: c.id, provider: "gbp", config: { location: place, title: "Acme", address: "", reviewCount: "12" } });
+  await db.insert(gbpReviews).values(Array.from({ length: 12 }, (_, i) => ({ name: `${place}/reviews/zz-${i}`, clientId: c.id, rating: 5, createdAt: at(46 + i * 7) })));
+  try {
+    await synced(at(45), "No access."); assert.ok(!(await raised()), "one a week until the sync stopped"); assert.equal(await count(TYPE), 0);
+    await synced(at(0)); assert.ok(await raised(), "read to today, and they did stop"); assert.match((await one(TYPE)).message, /No new review for 46 days/);
+  } finally { for (const t of [gbpReviews, clientIntegrations, alerts]) await db.delete(t).where(eq(t.clientId, c.id)); }
+});
 test("a planned clean-up on a real-looking site: calm wording, spam left out, only wanted pages named", async () => {
   const { indexStatus, siteConnections, gscFactDays, gscPageDays } = await import("../lib/db/index.ts"), { seal } = await import("../lib/secret-box.ts"), dns = (await import("node:dns/promises")).default;
   await db.delete(alerts).where(eq(alerts.clientId, c.id)); await db.update(clients).set({ website: "https://zz-site.com" }).where(eq(clients.id, c.id)); const site = { ...c, metaAdAccountId: null, website: "https://zz-site.com" };

@@ -2,10 +2,12 @@ import "server-only";
 import { and, eq, gte, lte, sql } from "drizzle-orm";
 import { db, crmLeads, seoReleases, type Client } from "./db";
 import type { Range } from "./dates";
+import { linksOf } from "./client-integrations";
 import { isEcommerce } from "./client-reporting";
+import { leadDays } from "./crm-sync";
 import { ga4PageEvents, gscQuery } from "./integrations/google";
 import { foldSections } from "./gsc-sync-math";
-import { hasPages, isEnquiryEvent, pageLeads, type PageCount, type PageLeads } from "./page-leads-rules";
+import { hasPages, isEnquiryEvent, pageLeads, withReadDays, type PageCount, type PageLeads } from "./page-leads-rules";
 
 /** Enquiries in the CRM per landing page: counts only. Same dates and rules as the Leads & sales page. */
 async function crmCounts(clientId: string, r: Range): Promise<PageCount[]> {
@@ -37,5 +39,8 @@ export async function pageLeadsFor(c: Client, cur: Range, prev: Range): Promise<
     site ? Promise.all([pageClicks(site, cur), pageClicks(site, prev)]).then(([a, b]) => ({ cur: a, prev: b })).catch(() => null) : null,
     workedPages(c.id, prev.start, cur.end),
   ]);
-  return pageLeads({ source: useCrm ? "crm" : "ga4", website: c.website, cur: counts[0], prev: counts[1], clicks, worked }) ?? undefined;
+  const found = pageLeads({ source: useCrm ? "crm" : "ga4", website: c.website, cur: counts[0], prev: counts[1], clicks, worked });
+  if (!found || !useCrm) return found ?? undefined;
+  const read = await leadDays((await linksOf(c.id)).filter((l) => l.provider === "dbs_suite" || l.provider === "indiamart"));
+  return withReadDays(found, { cur, prev }, read, read.find((x) => x.link.provider === "dbs_suite"));
 }

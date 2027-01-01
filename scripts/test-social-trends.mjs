@@ -11,7 +11,11 @@ test('what works: compares posts with the usual result', () => {
   const s = scorePosts(posts);
   assert.equal(s.find((p) => p.views === 4000).times, 2);
   assert.equal(formatStats(posts)[0].format, 'reel');
-  assert.match(whatWorksText(posts), /instagram reel, 2× usual/);
+  assert.match(whatWorksText(posts), /instagram reel, 2× usual \(4000 views, 3 saves, 2 shares\): /);
+  const figures = (extra) => /2× usual \((.*?)\)/.exec(whatWorksText([post('reel', 4000, '2026-11-02T13:30:00Z', extra), ...posts.slice(1)]))[1];
+  assert.equal(figures({ saves: null }), '4000 views, 2 shares', 'Meta gave no figure for saves: not a post nobody saved');
+  assert.equal(figures({ saves: null, shares: null }), '4000 views');
+  assert.equal(figures({ saves: 0, shares: 0 }), '4000 views, 0 saves, 0 shares', 'a real 0');
   assert.equal(hookOf('First line.\nSecond'), 'First line.');
   const many = Array.from({ length: 9 }, (_, i) => post('image', i < 3 ? 3000 : 1000, `2026-11-${String(2 + (i % 3) * 7).padStart(2, '0')}T${i < 3 ? '13' : '04'}:30:00Z`));
   assert.ok(bestSlots(many).hours.length >= 1);

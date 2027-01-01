@@ -326,6 +326,11 @@ export async function searchAppearances(c: Pick<Client, "id">, o: { start: strin
     .sort((a, b) => (b.total?.impressions ?? 0) - (a.total?.impressions ?? 0));
 }
 
+/** For how many days of a range rich results were read: Google can give the searches of a day and refuse this part. Only those days can say there were none. */
+export async function richDays(clientId: string, start: string, end: string) {
+  const [r] = await db.select({ n: sql<number>`count(*) filter (where ${gscFactDays.appearance})::int` }).from(gscFactDays).where(and(eq(gscFactDays.clientId, clientId), gte(gscFactDays.date, start), lte(gscFactDays.date, end)));
+  return r.n;
+}
 /** Was any of the last days read from Search Console? Only then is a search or a page without impressions a real 0. */
 export const searchRead = async (clientId: string, days = 90) => ((await storeStatus(clientId)).last ?? "") >= daysAgo(days);
 /** What is stored for a client: days loaded, oldest and newest day, capped days. */

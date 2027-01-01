@@ -195,8 +195,11 @@ test("the days ads, leads and orders were read for", async () => {
 // ─── Google profile, Merchant Center, LinkedIn ──────────
 const seen = (days, calls, directions, websiteClicks, views) => ({ days, calls, directions, websiteClicks, views }), UNSEEN = seen(0, 0, 0, 0, 0);
 const daysBack = (n) => new Date(Date.now() - n * 86400000), iso = (d) => d.toISOString().slice(0, 10);
+const PLACE = { location: "accounts/1/locations/1", title: "Acme" }, UNREAD = "Reviews have not been read yet: unknown, not 0.";
+/** Two branches, one of which Google refuses. */
+const HALF = (reviewCount) => ({ locations: JSON.stringify([{ ...PLACE, reviewCount }, { location: "accounts/1/locations/2", title: "Acme Two", error: "No access." }]) });
 async function profile({ cur = UNSEEN, old = UNSEEN, lifetime = { avg: 4.6, n: 80, fromGoogle: true }, branches = [], lastSyncAt = new Date(), lastError = null, config, range = NOW } = {}) {
-  const flow = { last30: 3, last90: 9, prev90: 8, daysSinceLast: 4, typicalGap: 9, status: "steady", message: "3 in the last 30 days.", months: [] }, link = { config: { location: "locations/1", title: "Acme", ...config }, lastSyncAt, lastError };
+  const flow = { last30: 3, last90: 9, prev90: 8, daysSinceLast: 4, typicalGap: 9, status: "steady", message: "3 in the last 30 days.", months: [] }, link = { config: { ...PLACE, ...config }, lastSyncAt, lastError };
   const gbp = { gbpSummary: async () => ({ cur, old, lifetime, rating: { low: 2 }, newReviews: 3, waiting: [], flow, branches }), gbpReviewFlow: async (_, at) => ({ ...flow, message: `Counted to ${iso(at)}.` }) };
   return keep(await connector({ "lib/gbp.ts": gbp, "lib/client-integrations.ts": { getLink: async () => link } }).googleBusiness(client(), range));
 }
@@ -212,8 +215,10 @@ test("Google profile: no data is not 0 calls and a fall of 100%", async () => {
 });
 test("Google profile: reviews nobody read are not 0 reviews", async () => {
   const none = { avg: null, n: 0, fromGoogle: false }, never = await profile({ lifetime: none, lastSyncAt: null }), failed = await profile({ lifetime: none, lastSyncAt: null, lastError: "Sign in again." });
-  assert.deepEqual([never.dataNote, never.rating, never.reviewFlow, never.waitingForReply], [rules.NOT_READ, { average: null, reviews: null, dataNote: "No reviews have been read: unknown, not 0." }, null, null]);
-  assert.equal(failed.rating.dataNote, "No reviews have been read: unknown, not 0. The latest sync failed.");
+  assert.deepEqual([never.dataNote, never.rating, never.reviewFlow, never.waitingForReply], [rules.NOT_READ, { average: null, reviews: null, dataNote: UNREAD }, null, null]);
+  assert.equal(failed.rating.dataNote, "Reviews could not be read: unknown, not 0. The latest sync failed.");
+  const half = await profile({ lifetime: none, config: HALF("0") });
+  assert.deepEqual([half.rating.reviews, half.waitingForReply, half.rating.dataNote], [null, null, "Reviews could not be read for 1 of 2 branches: unknown, not 0."], "the other branch has none");
   const empty = await profile({ lifetime: none });
   assert.deepEqual([empty.rating.average, empty.rating.reviews, empty.waitingForReply], [null, 0, []], "read, and there are none");
   const fresh = await profile(), behind = await profile({ lastSyncAt: new Date("2026-11-10T02:00:00Z"), lastError: "Sign in again." }), out = await profile({ lastSyncAt: new Date("2026-10-20T02:00:00Z") });
@@ -377,8 +382,12 @@ test("volumes, competing pages and rich results", async () => {
   const two = { query: "a search", impressions: 64, pages: [{ page: "https://acme.test/a", clicks: 2, impressions: 60, position: 6 }, { page: "https://acme.test/b", clicks: 0, impressions: 4, position: 31 }] };
   const competing = keep(await connector({}, store({ competingSearches: async () => ({ total: 1, offset: 0, limit: 200, searches: [two] }) })).competingPagesTool(client(), NOW));
   assert.deepEqual(competing.searches[0].pages.map((p) => [p.clicks, p.position, p.dataNote]), [[2, 6, undefined], [0, null, "Too little data"]]);
-  const rich = async (appearance) => { const { note } = await connector({}, store({ storeStatus: async () => ({ ...stored, appearance }), searchAppearances: async () => [] })).searchAppearanceTool(client(), NOW); SAID.add(note); return note; };
-  assert.deepEqual([await rich(130), await rich(0)], ["No rich results or special appearances in this range.", "Rich results have not been read from Search Console yet: unknown, not none."]);
+  const rich = async (appearance, read = 30, found = []) => { const { note } = await connector({}, store({ storeStatus: async () => ({ ...stored, appearance }), searchAppearances: async () => found, richDays: async () => read })).searchAppearanceTool(client(), NOW); SAID.add(note); return note; };
+  assert.deepEqual([await rich(130), await rich(0, 0)], ["No rich results or special appearances in this range.", "Rich results have not been read from Search Console yet: unknown, not none."]);
+  assert.equal(await rich(130, 0), "Rich results were not read for these dates: unknown, not none.");
+  assert.equal(await rich(130, 10), "No rich results or special appearances on the 10 days that were read; the other 20 of these 30 days are unknown, not none.");
+  const stars = [{ code: "REVIEW_SNIPPET", name: "Review snippet", total: null, pages: [], pageCount: 0 }], total = "total = Google's figures for that appearance; pages = pages that showed with it.";
+  assert.deepEqual([await rich(130, 30, stars), await rich(130, 29, stars)], [total, `${total} Rich results were read for 29 days; the other 1 of these 30 days is unknown, not none.`]);
 });
 
 test("index list: a page nobody saw in search has 0 impressions only when Search Console was read", async () => {
@@ -427,12 +436,18 @@ test("refresh list and page facts: nothing to show says why", async () => {
 
 // ─── Local, products, keyword sheet and map ─────────────
 test("local reviews and cities: unread is not none", async () => {
-  const reviews = async (link, waiting = []) => { const x = keep(await connector({ "lib/client-integrations.ts": { getLink: async () => link && { config: { location: "locations/1" }, lastSyncAt: new Date(), lastError: null, ...link } } }, { "lib/gbp.ts": { gbpWaiting: async () => waiting }, "lib/local-growth.ts": { reviewInsights: async () => ({ data: null, at: null, written: 0, added: 0 }) } }, "lib/mcp-local.ts").reviews(client())); return [x.waitingForReply, x.dataNote]; };
+  const reviews = async (link, waiting = []) => { const x = keep(await connector({ "lib/client-integrations.ts": { getLink: async () => link && { config: PLACE, lastSyncAt: new Date(), lastError: null, ...link } } }, { "lib/gbp.ts": { gbpWaiting: async () => waiting }, "lib/local-growth.ts": { reviewInsights: async () => ({ data: null, at: null, written: 0, added: 0 }) } }, "lib/mcp-local.ts").reviews(client())); return [x.waitingForReply, x.dataNote]; };
   assert.deepEqual(await reviews({}), [[], undefined], "read, and every review has its reply");
-  assert.deepEqual(await reviews({ lastSyncAt: null }), [null, "No reviews have been read: unknown, not 0."]);
-  assert.deepEqual(await reviews({ lastSyncAt: null, lastError: "Sign in again." }), [null, "No reviews have been read: unknown, not 0. The latest sync failed."]);
+  assert.deepEqual(await reviews({ lastSyncAt: null }), [null, UNREAD]);
+  assert.deepEqual(await reviews({ lastSyncAt: null, lastError: "Sign in again." }), [null, "Reviews could not be read: unknown, not 0. The latest sync failed."]);
+  const half = { config: { ...PLACE, ...HALF("12") } }, refusedOne = "Reviews could not be read for 1 of 2 branches: unknown, not 0.", waiting = [{ name: "1", rating: 5, comment: "", reviewer: null, createdAt: new Date("2026-11-20T00:00:00Z"), branch: "Acme", draft: null }];
+  assert.deepEqual(await reviews(half), [null, refusedOne], "one branch has a reply to every review, the other is not known");
+  const [list, note] = await reviews(half, waiting); assert.deepEqual([list.length, note], [1, refusedOne]);
+  assert.equal((await reviews({ lastSyncAt: null }, waiting))[1], undefined, "stored before the profile was linked again");
   assert.deepEqual(await reviews({ lastSyncAt: new Date("2026-11-10T02:00:00Z") }), [[], "Reviews are read up to 2026-11-10: later days are missing, not 0."]);
   await refused(reviews(null), /no Google Business Profile linked/);
+  const rival = async (mine, own = null) => { const gap = { now: { month: "2026-12", rating: 4.6, reviews: 510 }, gained: { theirs: 30, mine, since: new Date("2026-11-05T00:00:00Z") }, text: "" }; const x = keep(await connector({}, { "lib/local-growth.ts": { competitorNotes: async () => ({ month: "2026-12", branches: [{ label: "Acme", id: "1", own, due: false, rows: [{ name: "Rival", mapsUrl: "", gap }] }] }) } }, "lib/mcp-local.ts").competitors(client())); return [x.locations[0].own, x.locations[0].competitors[0].newReviews.yours, x.dataNote]; };
+  assert.deepEqual([await rival(0, { avg: null, n: 0 }), await rival(null)], [[{ rating: null, reviews: 0 }, 0, undefined], [null, null, "The client's own new reviews were not read for all of these days: unknown, not 0."]]);
   const cities = async (read, list = []) => keep(await connector({}, { "lib/local-pages.ts": { localPagesReport: async () => ({ pagesKnown: true, branches: [], cities: list }) }, "lib/gbp-listings.ts": { listingsOf: async () => [] }, ...store({ searchRead: async () => read }) }, "lib/mcp-local.ts").pagesAndListings(client())).dataNote;
   assert.deepEqual([await cities(true), await cities(false), await cities(false, [{ city: "Acme Town", page: null, searches: 40, draft: null }])], [undefined, "No Search Console data for the last 90 days, so the cities people search for are unknown.", undefined]);
 });

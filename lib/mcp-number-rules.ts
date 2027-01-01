@@ -5,6 +5,7 @@
  * These notes are for Claude. One of them can end up in a report's summary, so AI_NOTES in report-plain-rules.ts turns each into what a client may read.
  * Pure: no server imports, so scripts/test-mcp-numbers.mjs can load it.
  */
+import { unreadDays, type ReadDays } from "./read-days-rules";
 import type { Known } from "./report-data-rules";
 
 export const NO_BEFORE = "No data for the period before, so nothing is compared: not growth from 0.";
@@ -26,14 +27,11 @@ export function periodNote(has: Known, link?: LinkState): string | undefined {
 export const daysNote = (now: number, before: number) =>
   Math.min(now, before) < Math.max(now, before) * 0.9 ? `This period has data for ${now} ${now === 1 ? "day" : "days"}, the one before for ${before}: missing days can explain part of a change.` : undefined;
 
-/**
- * Leads, orders and reviews have no row for a day without any, so only the days they were read for can say 0. `from`: the first of those days (null = all of
- * the past), `to`: the day of the last good read. `none`: not one day of the range was read. Days still to come are not missing.
- */
-export function readGap(what: string, r: { start: string; end: string }, read: { from: string | null; to: string }, today = new Date().toISOString().slice(0, 10)) {
-  const end = r.end > today && r.start <= today ? today : r.end, early = !!read.from && r.start < read.from, late = end > read.to;
+/** Leads, orders and reviews have no row for a day without any, so only the days they were read for can say 0. `none`: not one day of the range was read. */
+export function readGap(what: string, r: { start: string; end: string }, read: ReadDays, today?: string) {
+  const { early, late, none } = unreadDays(r, read, today);
   const note = early && late ? `${what} read from ${read.from} to ${read.to}: other days are missing, not 0.` : early ? `${what} read from ${read.from} on: earlier days are missing, not 0.` : late ? `${what} read up to ${read.to}: later days are missing, not 0.` : undefined;
-  return { none: (!!read.from && r.end < read.from) || r.start > read.to, note };
+  return { none, note };
 }
 
 /** Change in percent, one decimal. Null from 0: there is no percentage then. */

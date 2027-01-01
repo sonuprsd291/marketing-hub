@@ -32,11 +32,11 @@ export function termsKnown(seo: NonNullable<ReportData["seo"]>): Known {
   return { now: total.now || own("keywords"), before: total.before || own("prevKeywords") };
 }
 
-/** Goals by page are counted by Google Analytics: none at all is only a real 0 when Analytics has data for that period. Enquiries in the CRM always are. */
+/** Goals by page are counted by Google Analytics: none at all is only a real 0 when Analytics has data for that period. For enquiries in the CRM, when it was read for it (withReadDays in page-leads-rules.ts). */
 export function goalsKnown({ pageLeads: p, analytics: a }: Pick<ReportData, "pageLeads" | "analytics">): Known {
-  const site = a ? known(a) : p?.known;
-  if (p?.source !== "ga4" || !site) return { now: true, before: true };
-  return { now: p.total > 0 || site.now, before: p.prevTotal > 0 || site.before };
+  const has = p?.source === "ga4" && a ? known(a) : p?.known;
+  if (!p || !has) return { now: true, before: true };
+  return { now: p.total > 0 || has.now, before: p.prevTotal > 0 || has.before };
 }
 
 /** A shop's sales come from Google Analytics and its ad spend from the ad accounts, so one can be missing without the other. Ads that ran without spending are a real 0. */

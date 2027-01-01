@@ -13,7 +13,7 @@ import { changeLabel, money, num, pct } from "../format";
 import { renderReportHtml } from "../report-html";
 import { seoWorkFor, type SeoWork } from "../report-seo-work";
 import { pageLeadsFor } from "../page-leads";
-import { pageLeadsLine, type PageLeads } from "../page-leads-rules";
+import { leadWord, pageLeadsLine, type PageLeads } from "../page-leads-rules";
 import { reportKeywords } from "../seo-insights";
 import { reportTargets } from "../target-keywords";
 import type { TargetReportRow } from "../target-keywords-math";
@@ -230,7 +230,7 @@ export function kpiLines(d: ReportData): string[] {
   if (d.local) lines.push(localLine(d.local));
   const goals = goalsKnown(d);
   if (d.pageLeads && goals.now) lines.push(pageLeadsLine(d.pageLeads, goals.before));
-  else if (d.pageLeads && !d.analytics) lines.push(noData("Goal completions by landing page"));
+  else if (d.pageLeads && (d.pageLeads.source === "crm" || !d.analytics)) lines.push(noData(`${leadWord(d.pageLeads.source)} by landing page`));
   if (d.analytics) {
     const { cur } = d.analytics;
     channel("Website", d.analytics, (vs) => `${num(cur.sessions)} sessions${vs("sessions")}, ${num(cur.users)} users, ${num(cur.conversions, 1)} key events${vs("conversions")}.`);

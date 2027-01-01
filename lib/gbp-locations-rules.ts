@@ -5,6 +5,9 @@
  * Pure: no server imports, so scripts/test-gbp-locations.mjs can load it.
  */
 
+import { daysAgo, prettyDate, type Range } from "./dates";
+import { unreadDays } from "./read-days-rules";
+
 export type GbpPlace = {
   /** accounts/{a}/locations/{l} */
   location: string; title: string; address: string;
@@ -85,8 +88,29 @@ export function placeLabels(places: GbpPlace[]): Map<string, string> {
   return new Map(places.map((p) => { const n = names.get(p.location); return [p.location, places.length > 1 && n ? `${p.title} · ${n}` : p.title]; }));
 }
 
-/** "No reviews" is a result only once every location was read, which the daily sync does. Before that it is unknown, not 0. */
-export const reviewsRead = (link: { config: Config; lastSyncAt: Date | null }) => { const places = placesOf(link.config); return places.some((p) => p.reviewCount) || (!!link.lastSyncAt && places.every((p) => !p.error)); };
+type ReviewLink = { config: Config; lastSyncAt: Date | null; lastError: string | null };
+/** "No reviews" is a result only once every location was read, which the daily sync does. Before that it is unknown, not 0, and this says why. Null once they were read. */
+export function reviewsUnread(link: ReviewLink): string | null {
+  const places = placesOf(link.config), unread = places.filter((p) => !p.reviewCount && (p.error || !link.lastSyncAt));
+  if (places.length && !unread.length) return null;
+  return unread.length < places.length ? `Reviews could not be read for ${unread.length} of ${places.length} branches` : unread.some((p) => p.error) || link.lastError ? "Reviews could not be read" : "Reviews have not been read yet";
+}
+/** The day of the last full sync, when some of these days (yesterday, if not given) came after it. Null when the sync is up to date. */
+export function reviewsBehind(link: Pick<ReviewLink, "lastSyncAt">, r: Range = { start: daysAgo(1), end: daysAgo(1) }): string | null {
+  const to = link.lastSyncAt?.toISOString().slice(0, 10);
+  return to && unreadDays(r, { from: null, to }).late ? to : null;
+}
+/** Why newer reviews can be missing from a list or a count: the last full sync is too old, or a branch did not load. Null when they are all here. */
+export function reviewsLate(link: ReviewLink): string | null {
+  const day = reviewsBehind(link), places = placesOf(link.config), failed = places.filter((p) => p.error).length;
+  return day ? `Last full sync: ${prettyDate(day)}. Newer reviews can be missing` : failed && places.length > 1 ? `${failed} of ${places.length} branches did not load fully. Newer reviews can be missing` : null;
+}
+
+/** The same for the days of a client report, in words the client can read. Null when every location was read to the end of them. */
+export function reviewsMissing(link: ReviewLink, r: Range): string | null {
+  const day = reviewsBehind(link, r), places = placesOf(link.config), failed = places.filter((p) => p.error).length;
+  return reviewsUnread(link) ?? (day ? `Reviews after ${prettyDate(day)} can be missing` : failed && places.length > 1 ? `Newer reviews can be missing for ${failed} of ${places.length} branches` : null);
+}
 
 /** Google's lifetime rating over all locations, weighted by how many reviews each has. */
 export function lifetimeRating(places: Pick<GbpPlace, "rating" | "reviewCount">[]): { avg: number; n: number } | null {

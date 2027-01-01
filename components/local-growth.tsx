@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { ThumbsDown, ThumbsUp, TriangleAlert } from "lucide-react";
 import Link from "@/components/client-link";
 import type { Client } from "@/lib/db";
+import { getLink } from "@/lib/client-integrations";
+import { reviewsUnread } from "@/lib/gbp-locations-rules";
 import { addLocalCompetitor, complaintToTask, readReviewThemes, removeLocalCompetitor, saveCompetitorFigures } from "@/app/(app)/local/profile-actions/actions";
 import { competitorNotes, complaintTask, localSearches, reviewInsights } from "@/lib/local-growth";
 import { prettyDate, prettyRange } from "@/lib/dates";
@@ -44,7 +46,10 @@ export async function LocalSearches({ client: c, range, prev, pagesHref }: { cli
 
 /** Local → What customers say: what they praise and complain about. Read by AI only when someone asks. */
 export async function ReviewInsights({ client: c }: { client: Client }) {
-  const r = await reviewInsights(c.id), d = r.data;
+  const [r, gbp] = await Promise.all([reviewInsights(c.id), getLink(c.id, "gbp")]), d = r.data;
+  if (!d && !gbp?.config.location) return <NotLinked c={c} />;
+  const unread = !d && !r.written && reviewsUnread(gbp!);
+  if (unread) return <Card className="mb-6"><p className="text-sm text-slate-600">{unread}. <Link href="/local" className="link">See Overview</Link></p></Card>;
   if (!d && r.written < INSIGHTS.min) return <Card className="mb-6"><p className="text-sm text-slate-600">{r.written ? `Only ${num(r.written)} written review${r.written === 1 ? "" : "s"} in the last year. ` : "No written reviews in the last year. "}At least {INSIGHTS.min} are needed to see a pattern. <Link href="/local?part=growth" className="link">Get more reviews</Link></p></Card>;
   const id = <input type="hidden" name="clientId" value={c.id} />;
   const read = <Can permission="edit_content"><form action={readReviewThemes}>{id}<SubmitButton permission="edit_content" className={d ? "btn btn-sm" : "btn-primary btn-sm"} pendingText="Reading, about a minute…">{d ? "Read again" : "Read the reviews with AI"}</SubmitButton></form></Can>;
@@ -76,7 +81,7 @@ export async function LocalCompetitors({ client: c, location }: { client: Client
   const line = (key: string, name: ReactNode, rating: number | null, reviews: number | null, note: ReactNode, own = false) => <li key={key} className={`grid items-center gap-x-6 gap-y-2 px-5 py-4 text-sm sm:grid-cols-[minmax(0,1fr)_4rem_minmax(0,16rem)] ${own ? "bg-blue-50/50" : ""}`}>
     <div className="min-w-0"><p className="font-semibold text-slate-900">{name}</p>{note}</div>
     <p className="text-base font-semibold tabular-nums text-slate-900">{rating === null ? "—" : `${rating.toFixed(1)}★`}</p>
-    <div><p className="mb-1.5 tabular-nums text-slate-700">{reviews === null ? "Not entered yet" : `${num(reviews)} reviews`}</p><div className="meter bg-slate-200/70!" aria-hidden><div className={own ? "bg-blue-600" : "bg-slate-400"} style={{ width: `${((reviews ?? 0) / top) * 100}%` }} /></div></div></li>;
+    <div><p className="mb-1.5 tabular-nums text-slate-700">{reviews === null ? (own ? "Not read yet" : "Not entered yet") : `${num(reviews)} reviews`}</p><div className="meter bg-slate-200/70!" aria-hidden><div className={own ? "bg-blue-600" : "bg-slate-400"} style={{ width: `${((reviews ?? 0) / top) * 100}%` }} /></div></div></li>;
   const figures = <form key={b.id} action={saveCompetitorFigures}>{ids}<ul className="space-y-3">{b.rows.map((x) => { const now = x.gap.now?.month === r.month ? x.gap.now : null; return <li key={x.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm"><input type="hidden" name="id" value={x.id} /><span className="min-w-0 flex-1 basis-full sm:basis-40"><span className="font-medium text-slate-900">{x.name}</span> <a href={mapsLink(x)} target="_blank" rel="noreferrer" className="link whitespace-nowrap">See on Maps <OutArrow /></a></span><label className="flex items-center gap-2 text-slate-600">Rating<input name={`rating:${x.id}`} inputMode="decimal" defaultValue={now?.rating ?? ""} placeholder={String(x.gap.now?.rating ?? "4.6")} className="input w-20!" /></label><label className="flex items-center gap-2 text-slate-600">Reviews<input name={`reviews:${x.id}`} inputMode="numeric" defaultValue={now?.reviews ?? ""} placeholder={String(x.gap.now?.reviews ?? "320")} className="input w-24!" /></label></li>; })}</ul>
     <small className="field-note">Rating from 1 to 5, and the number of reviews, both as Google Maps shows them.</small>
     <SubmitButton permission="edit_content" className="btn-primary btn-sm mt-4" pendingText="Saving…">Save {month} figures</SubmitButton></form>;
@@ -90,7 +95,7 @@ export async function LocalCompetitors({ client: c, location }: { client: Client
       {b.due && <Can permission="edit_content"><section className="approvals"><header><div><h2>Enter {month} figures</h2><p>Copy them from Google Maps. Takes a minute.</p></div></header><div className="p-5">{figures}</div></section></Can>}
       <Card title="Rating and reviews" id="competitors" className="mb-6 scroll-mt-24" padded={false}><ul className="divide-y divide-slate-100">
         {line("own", c.name, b.own?.avg ?? null, b.own?.n ?? null, <p className="text-slate-500">You</p>, true)}
-        {b.rows.map((x) => line(x.id, <a href={mapsLink(x)} target="_blank" rel="noreferrer" className="hover:underline">{x.name} <OutArrow /></a>, x.gap.now?.rating ?? null, x.gap.now?.reviews ?? null, <><p className={(x.gap.reviewGap ?? 0) < 0 || (x.gap.ratingGap ?? 0) < 0 ? "text-amber-800" : "text-slate-600"}>{x.gap.reviewGap !== null && "You: "}{x.gap.text}</p>{x.gap.now && <p className="text-xs text-slate-500">{x.gap.gained ? `${x.gap.gained.theirs > 0 ? "+" : ""}${num(x.gap.gained.theirs)} reviews since ${dayOf(x.gap.gained.since)}, you +${num(x.gap.gained.mine)}` : `Entered ${dayOf(x.gap.now.checkedAt)}`}</p>}</>))}
+        {b.rows.map((x) => line(x.id, <a href={mapsLink(x)} target="_blank" rel="noreferrer" className="hover:underline">{x.name} <OutArrow /></a>, x.gap.now?.rating ?? null, x.gap.now?.reviews ?? null, <><p className={(x.gap.reviewGap ?? 0) < 0 || (x.gap.ratingGap ?? 0) < 0 ? "text-amber-800" : "text-slate-600"}>{x.gap.reviewGap !== null && "You: "}{x.gap.text}</p>{x.gap.now && <p className="text-xs text-slate-500">{x.gap.gained ? `${x.gap.gained.theirs > 0 ? "+" : ""}${num(x.gap.gained.theirs)} reviews since ${dayOf(x.gap.gained.since)}, ${x.gap.gained.mine === null ? "yours were not read" : `you +${num(x.gap.gained.mine)}`}` : `Entered ${dayOf(x.gap.now.checkedAt)}`}</p>}</>))}
       </ul></Card>
       <Can permission="edit_content"><div className="mb-6 flex flex-wrap items-start gap-2">{!b.full && <Reveal label="Add a competitor"><Card>{add}</Card></Reveal>}{!b.due && <Reveal label={`Correct ${month} figures`}><Card>{figures}</Card></Reveal>}
         <Reveal label="Remove a competitor"><Card><div className="flex flex-wrap gap-2">{b.rows.map((x) => <form key={x.id} action={removeLocalCompetitor}>{ids}<input type="hidden" name="id" value={x.id} /><SubmitButton permission="edit_content" className="btn btn-sm" pendingText="…" confirm={`Remove ${x.name} and its past figures?`}>Remove {x.name}</SubmitButton></form>)}</div></Card></Reveal></div></Can>

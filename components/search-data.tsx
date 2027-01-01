@@ -5,7 +5,7 @@ import { ChooseClient } from "@/components/choose-client";
 import { PageHeader, Card, Table, Empty, Badge, Tabs, Field, Flash } from "@/components/ui";
 import { Select } from "@/components/select";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
-import { exploreGsc, competingSearches, searchAppearances, storeStatus, volumeView } from "@/lib/gsc-store";
+import { exploreGsc, competingSearches, richDays, searchAppearances, storeStatus, volumeView } from "@/lib/gsc-store";
 import { explorerParams, shiftDay, countryName, appearanceName, GROUPS, type ExplorerParams, type Group } from "@/lib/gsc-store-math";
 import { num } from "@/lib/format";
 import { ctrText, enoughData, positionText } from "@/lib/seo-number-rules";
@@ -52,7 +52,7 @@ export async function SearchData({ searchParams }: { searchParams: SP }) {
 
   const st = await storeStatus(c.id);
   const p = explorerParams(sp as Record<string, string | string[] | undefined>);
-  const end = p.end ?? st.last ?? shiftDay(new Date().toISOString().slice(0, 10), -3), start = p.start ?? shiftDay(end, -27);
+  const end = p.end ?? st.last ?? shiftDay(new Date().toISOString().slice(0, 10), -3), start = p.start ?? shiftDay(end, -27), days = Math.round((Date.parse(end) - Date.parse(start)) / 86400000) + 1;
   const csv = `/api/seo/export?${query(p, c.id, { type: p.view === "searches" ? "search-data" : p.view, from: start, to: end, offset: null })}`;
   const header = <PageHeader title={title} description={`${c.name} · ${blurb}`} actions={st.days ? <a href={csv} className="btn btn-sm" download>Export CSV</a> : undefined} />;
   const status = <p className="mb-4 text-xs text-slate-500">
@@ -154,9 +154,11 @@ export async function SearchData({ searchParams }: { searchParams: SP }) {
   }
 
   if (p.view === "appearance") {
-    const types = await searchAppearances(c, { start, end, pagesPerType: 25 });
+    const [types, read] = await Promise.all([searchAppearances(c, { start, end, pagesPerType: 25 }), richDays(c.id, start, end)]), part = read < days;
     return <>{header}{status}<Flash sp={sp} /><Tabs items={tabs} active="appearance" />{filters}
-      {!types.length ? <Card><Empty title="No rich results in these dates">Google showed no review stars, FAQ, product, video or other special results for this site between {prettyDate(start)} and {prettyDate(end)}.</Empty></Card> :
+      {types.length > 0 && part && <p className="mb-3 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">Rich results were read for {read} of the {days} days in this range; totals are partial.</p>}
+      {!types.length ? <Card>{!read ? <Empty title="Rich results were not read for these dates">It is not known whether Google showed any.</Empty>
+        : <Empty title={part ? "No rich results on the days that were read" : "No rich results in these dates"}>Google showed no review stars, FAQ, product, video or other special results for this site {part ? `on the ${read} of ${days} days that were read` : `between ${prettyDate(start)} and ${prettyDate(end)}`}.</Empty>}</Card> :
         <div className="space-y-5">{types.map((t) => <Card key={t.code} title={t.name} actions={<Link href={`/seo/search-data?${query(p, c.id, { view: "searches", appearance: t.code, by: "query,page", offset: null })}`} className="link text-xs">Searches with {t.name.toLowerCase()} →</Link>} padded={false}>
           <div className="grid grid-cols-2 gap-4 p-5 sm:grid-cols-4">
             {[["Clicks", num(t.total?.clicks ?? 0)], ["Impressions", num(t.total?.impressions ?? 0)], ["CTR", ctrText(t.total?.ctr ?? 0, t.total?.impressions ?? 0)], ["Pages", num(t.pageCount)]].map(([k, v]) => <div key={k}><div className="text-xs text-slate-500">{k}</div><div className="text-lg font-semibold">{v}</div></div>)}
@@ -175,7 +177,6 @@ export async function SearchData({ searchParams }: { searchParams: SP }) {
   const compare = !!d.previous && !d.notCompared;
   const INTENT_NAME = new Map<string, { label: string; hint: string }>(INTENTS.map((x) => [x.key, x]));
   const byQuery = p.groupBy.includes("query"), showShare = p.groupBy.length === 1 && byQuery && !p.country && !p.device && !p.page && !p.appearance;
-  const days = Math.round((Date.parse(end) - Date.parse(start)) / 86400000) + 1;
   const share = (impressions: number, volume: number | null | undefined) => { const v = shareSeen(impressions, days, volume); return v === null ? "—" : `${v}%`; };
   // Keywords never looked up (a stored row with no number means Google has too few searches to say).
   const looked = p.keywords.length ? await volumesFor(c.id, p.keywords) : new Map();

@@ -70,9 +70,14 @@ test("competitor figures and links are checked", () => {
 });
 test("the gap: who leads, and who grew faster since the last entry", () => {
   const c = (month, day, rating, n) => ({ month, rating, reviews: n, checkedAt: new Date(`${month}-${day}T06:00:00Z`) });
-  const g = competitorGap({ avg: 4.84, n: 320 }, [c("2026-11", "05", 4.6, 480), c("2026-12", "05", 4.6, 510)], ["2026-11-04", "2026-11-20", "2026-12-01", "2026-12-20"].map((d) => new Date(d)));
+  const g = competitorGap({ avg: 4.84, n: 320 }, [c("2026-11", "05", 4.6, 480), c("2026-12", "05", 4.6, 510)], ["2026-11-04", "2026-11-20", "2026-12-01", "2026-12-20"].map((d) => new Date(d)), new Date("2026-12-05T01:30:00Z"));
   assert.equal(g.text, "190 reviews behind, 0.2★ higher."); assert.deepEqual([g.gained.theirs, g.gained.mine], [30, 2]);
-  assert.equal(competitorGap(null, [c("2026-12", "05", 4.6, 510)], []).reviewGap, null); assert.equal(competitorGap({ avg: 5, n: 1 }, [], []).now, null);
+  assert.equal(competitorGap(null, [c("2026-12", "05", 4.6, 510)], [], null).reviewGap, null); assert.equal(competitorGap({ avg: 5, n: 1 }, [], [], null).now, null);
+  // Read and no reviews yet: the gap in reviews, and no rating to compare.
+  assert.deepEqual([{ avg: null, n: 0 }, null].map((mine) => { const x = competitorGap(mine, [c("2026-12", "05", 4.6, 510)], [], null); return [x.reviewGap, x.ratingGap, x.text]; }), [[-510, null, "510 reviews behind."], [null, null, "Your own rating hasn't loaded from Google yet."]]);
+  // No new review of our own is a result only when they were read up to the newest figures.
+  const mine = (read) => competitorGap({ avg: 4.84, n: 320 }, [c("2026-11", "05", 4.6, 480), c("2026-12", "05", 4.6, 510)], [], read && new Date(read)).gained.mine;
+  assert.deepEqual([mine("2026-12-05T01:30:00Z"), mine("2026-12-04T07:00:00Z"), mine("2026-12-20T01:30:00Z"), mine("2026-12-01T01:30:00Z"), mine(null)], [0, 0, 0, null, null]);
 });
 
 const n = (calls, directions, days = 28) => ({ views: 900, calls, websiteClicks: 20, directions, days });

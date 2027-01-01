@@ -14,7 +14,9 @@ import { getTableName, isTable } from "drizzle-orm";
 import { adviceStub } from "./fixtures/advice-stub.mjs";
 import * as schema from "../lib/db/schema.ts";
 import * as metricsFile from "../lib/metrics.ts";
-import { withoutAiNotes } from "../lib/report-plain-rules.ts";
+import { kpiLines } from "../lib/jobs/reports.ts";
+import { renderReportHtml } from "../lib/report-html.ts";
+import { clientLines, withoutAiNotes } from "../lib/report-plain-rules.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url)), packages = createRequire(import.meta.url), compiled = new Map();
 const nothing = () => null, inside = ({ children }) => children, element = (type, props) => ({ type, props });
@@ -56,9 +58,10 @@ const between = (page, from, to) => page.split(`${from} `)[1].split(` ${to}`)[0]
 
 // ─── Where the figures come from ────────────────────────
 const NOW = { start: "2026-11-01", end: "2026-11-30" }, BEFORE = { start: "2026-10-02", end: "2026-10-31" }, isNow = (day) => day >= NOW.start, DATES = { range: "custom", ...NOW };
-/** Answers every question about a table with these rows. */
+/** Answers every question about a table with these rows, or with the next list a function gives. */
 const database = (rows = {}) => {
-  const answer = (found) => new Proxy({}, { get: (_, name) => (name === "then" ? (ok, no) => Promise.resolve(found).then(ok, no) : (table) => answer(name === "from" && isTable(table) ? rows[getTableName(table)] ?? [] : found)) });
+  const of = (table) => { const list = rows[getTableName(table)] ?? []; return typeof list === "function" ? list() : list; };
+  const answer = (found) => new Proxy({}, { get: (_, name) => (name === "then" ? (ok, no) => Promise.resolve(found).then(ok, no) : (table) => answer(name === "from" && isTable(table) ? of(table) : found)) });
   return { ...schema, db: answer([]) };
 };
 const client = (o) => ({ id: "1", name: "Acme", currency: "INR", active: true, website: "https://acme.test", gscSiteUrl: "sc-domain:acme.test", ga4PropertyId: "1", metaAdAccountId: "1", googleAdsCustomerId: "1", ...o });
@@ -137,10 +140,10 @@ test("Ads report: with data from only one of Meta and Google Ads in a period, th
 });
 
 // ─── Orders & profit ────────────────────────────────────
-/** Two orders of ₹2,000 in each period, loaded from 1 Oct; half of what is sold is product cost. */
-async function profit(figures, { client: o, sp = DATES, outcome = "delivered" } = {}) {
-  const c = client({ businessType: "ecommerce", ...o }), order = (n) => ({ externalId: `${n}`, day: "2026-10-01", createdAt: new Date("2026-11-05T00:00:00Z"), outcome, payment: "prepaid", total: 2000, net: 2000, channel: "Direct", campaign: null, adRefs: [], items: [{ key: "a", title: "Item", qty: 1, sales: 2000 }] });
-  const { default: Page } = hub(edges(c, { figures, rows: { store_orders: [order(1), order(2)] }, standIns: { "lib/settings.ts": { ...settings, getSetting: async (key) => (key.startsWith("profit_costs") ? JSON.stringify({ saved: true, productPct: 50 }) : null) }, "lib/site-connections.ts": { getConnections: async () => [{ provider: "shopify", syncOrders: true }] }, "lib/range-details.ts": { campaignsForRange: async () => ({ rows: [], errors: [] }) }, "lib/integrations/meta.ts": {} } }))("app/(app)/profit/page.tsx");
+/** Two orders of ₹2,000 in each period, loaded from 1 Oct; half of what is sold is product cost. `read`: the day of the last good read, when it was written down. */
+async function profit(figures, { client: o, sp = DATES, outcome = "delivered", orders = 2, read } = {}) {
+  const c = client({ businessType: "ecommerce", ...o }), order = (_, n) => ({ externalId: `${n}`, day: "2026-10-01", first: "2026-10-01", last: "2026-10-01", createdAt: new Date("2026-11-05T00:00:00Z"), outcome, payment: "prepaid", total: 2000, net: 2000, channel: "Direct", campaign: null, adRefs: [], items: [{ key: "a", title: "Item", qty: 1, sales: 2000 }] });
+  const { default: Page } = hub(edges(c, { figures, rows: { store_orders: Array.from({ length: orders }, order) }, standIns: { "lib/settings.ts": { ...settings, getSetting: async (key) => (key.startsWith("profit_costs") ? JSON.stringify({ saved: true, productPct: 50 }) : key === "data_history:1:store_orders" && read ? JSON.stringify({ lastSuccess: `${read}T02:00:00.000Z` }) : null) }, "lib/site-connections.ts": { getConnections: async () => [{ provider: "shopify", syncOrders: true }] }, "lib/range-details.ts": { campaignsForRange: async () => ({ rows: [], errors: [] }) }, "lib/integrations/meta.ts": {} } }))("app/(app)/profit/page.tsx");
   return seen(await Page({ searchParams: sp }));
 }
 test("Orders & profit: ad spend that is unknown is not ₹0", async () => {
@@ -163,6 +166,21 @@ test("Orders & profit: nothing delivered yet is a real ₹0, and dates without a
   assert.match(await profit({ meta: { now: ads(), before: ads() } }, { outcome: "open" }), / Delivered sales ₹0 ±0% .* Orders placed 2 ±0% 0 delivered .* Still on the way 2 ₹4,000 not counted yet/);
   const early = await profit({ meta: { now: ads(), before: ads() } }, { sp: { range: "custom", start: "2026-08-01", end: "2026-08-31" } });
   assert.match(early, /ads\. No orders loaded for these dates Orders are loaded from 1 Oct 2026\. Choose later dates\.$/);
+});
+test("Orders & profit: a store that was read and had no orders is not a store nobody read, and days after the last read are missing", async () => {
+  const page = async (o, figures = { meta: { now: ads(), before: ads({ spend: 5000 }) } }) => (await profit(figures, o)).split("what is left after ads. ")[1], ALL = "Orders are loaded ";
+  assert.match(await page({ orders: 0 }), /^Orders not loaded yet They load by themselves every morning\./);
+  const none = await page({ orders: 0, read: "2026-12-05" });
+  assert.match(none, / Profit after ads −₹4,000 .* Delivered sales ₹0 .* Orders placed 0 0 delivered /, "read, and nobody ordered: a real 0");
+  assert.doesNotMatch(none, RegExp(ALL)); assert.doesNotMatch(none, /Orders placed 0 (↓|±)/, "the days before were not read, so nothing is compared");
+  assert.match(none, / No orders in these dates\. /, "the spend is above, only its campaigns are not there");
+  assert.match(await page({ orders: 0, read: "2026-12-05" }, { meta: { now: t({ impressions: 90 }) } }), / No orders or ad spend in these dates\. /);
+  const late = await page({ read: "2026-11-20" });
+  assert.match(late, RegExp(`^(Result .* )?${ALL}up to 20 Nov 2026\\. Later days in this range are missing, but their ad spend is counted\\. `)); assert.doesNotMatch(late, /Orders placed 2 (↑|↓|±)/, "a part of the days is not compared with all of them before");
+  assert.match(await page({ read: "2026-11-20", client: { metaAdAccountId: null, googleAdsCustomerId: null } }, {}), RegExp(`${ALL}up to 20 Nov 2026\\. Later days in this range are missing\\. `));
+  assert.match(await page({ read: "2026-12-05" }), /Orders placed 2 ±0% /);
+  assert.equal(await page({ read: "2026-10-20" }), "No orders loaded for these dates Orders are loaded up to 20 Oct 2026. Load the days since then to see these dates. Load latest orders");
+  assert.match(await page({ read: "2026-11-20", sp: { range: "custom", start: "2026-09-01", end: "2026-11-30" } }), RegExp(`${ALL}from 22 Sep 2026 to 20 Nov 2026\\. Other days in this range are missing, but their ad spend is counted\\. `));
 });
 
 // ─── Weekly email about ads ─────────────────────────────
@@ -363,4 +381,157 @@ test("Ads set-up: connected without any data yet is not ₹0, and not the same a
 test("Data sources: nothing connected reads as two words, not one", async () => {
   const { DataCoverage } = hub({ "lib/source-state.ts": { sourceEntries: async () => [] } })("components/data-coverage.tsx");
   assert.equal(await seen(element(DataCoverage, { clientIds: ["1"], range: NOW })), "Data sources None connected yet");
+});
+
+// ─── Days nobody read ───────────────────────────────────
+/** A source linked on 20 Oct. `read`: the day of its last good sync, null before the first one. */
+const link = (provider, read, o) => ({ provider, clientId: "1", config: provider === "gbp" ? { location: "accounts/1/locations/1" } : {}, createdAt: new Date("2026-10-20T00:00:00Z"), lastSyncAt: read ? new Date(`${read}T02:00:00Z`) : null, lastError: null, ...o });
+const linked = (...links) => ({ "lib/client-integrations.ts": { linksOf: async () => links, getLink: async (_, provider) => links.find((l) => l.provider === provider) } });
+const FAILED = { lastError: "Sign in again." }, CHECK = "Check the connection", TODAY = new Date().toISOString().slice(0, 10);
+/** Two branches, one of which Google refuses. */
+const HALF = { config: { location: "accounts/1/locations/1", locations: JSON.stringify([{ location: "accounts/1/locations/1", title: "One", reviewCount: "0" }, { location: "accounts/1/locations/2", title: "Two", error: "No access." }]) } };
+
+test("Leads & sales: days nobody read are missing, and only the days that were read can say that no leads came in", async () => {
+  const lead = { origin: "dbs_suite", at: "2026-10-25", channel: "google_ads", campaign: null, createdAt: new Date("2026-11-05T00:00:00Z"), stageType: "open", value: 0, invoiced: 0, paid: 0 };
+  const card = async (links, leads = []) => (await seen(element(hub(edges(client(), { rows: { crm_leads: leads }, standIns: linked(...links) }))("components/lead-results.tsx").LeadResults, { client: client(), range: NOW, prev: BEFORE }))).replace(/^Leads & sales · 1 Nov – 30 Nov 2026 From [^.]*?(?=No leads|The Business|IndiaMART (is|has|could)|Leads )/, "");
+  const none = "No leads came in during these dates.", some = "No leads came in on the days that were read.", upTo = (day) => `The Business Suite is read up to ${day}, so its later leads are missing here.`;
+  assert.equal(await card([link("dbs_suite", "2026-12-05")]), none);
+  assert.equal(await card([link("dbs_suite", "2026-12-05", FAILED)]), none, "the latest try failed, and every one of these days was read before");
+  assert.equal(await card([link("dbs_suite", null)]), `The Business Suite has not been read yet, so its leads are missing here. ${CHECK}`);
+  assert.equal(await card([link("dbs_suite", null, FAILED)]), `The Business Suite could not be read, so its leads are missing here. ${CHECK}`);
+  assert.equal(await card([link("dbs_suite", "2026-10-31")]), `${upTo("31 Oct 2026")} ${CHECK}`, "not one of these days was read");
+  assert.equal(await card([link("dbs_suite", "2026-11-20", FAILED)]), `${some} ${upTo("20 Nov 2026")} The latest try failed. ${CHECK}`);
+  assert.equal(await card([link("indiamart", "2026-12-05", { createdAt: new Date("2026-11-15T00:00:00Z") })]), `${some} IndiaMART is read from 8 Nov 2026 on, so its earlier leads are missing here.`, "nothing is wrong with the connection");
+  assert.equal(await card([link("indiamart", "2026-12-05", { config: { pulledTo: "2026-11-20T00:00:00Z" } })]), `${some} IndiaMART is read up to 20 Nov 2026, so its later leads are missing here. ${CHECK}`, "it is read a week at a time and can be behind its last call");
+  assert.equal(await card([link("dbs_suite", "2026-12-05"), link("indiamart", null)]), `${some} IndiaMART has not been read yet, so its leads are missing here. ${CHECK}`);
+  assert.match(await card([link("dbs_suite", "2026-12-05")], [lead]), /^Leads 1 1 still open /);
+  assert.match(await card([link("dbs_suite", "2026-11-20")], [lead]), RegExp(`^${upTo("20 Nov 2026")} ${CHECK} Leads 1 1 still open `), "the leads that are there, and what is missing");
+});
+
+test("Reviews on Leads & sales and on a client's page: unread is not none, and no new review is said only up to the last full sync", async () => {
+  const line = async (profile, n = 0, newReviews = 0) => {
+    const gbp = { gbpSummary: async () => ({ cur: NONE, old: NONE, rating: { avg: n ? 4.5 : null, n }, newReviews, waiting: [] }) }, text = await seen(element(hub(edges(client(), { standIns: { ...linked(profile), "lib/gbp.ts": gbp } }))("components/lead-results.tsx").LeadResults, { client: client(), range: NOW, prev: BEFORE }));
+    return text.split("2–3 days late. ")[1];
+  };
+  assert.equal(await line(link("gbp", null)), "Reviews have not been read yet.");
+  assert.equal(await line(link("gbp", null, FAILED)), "Reviews could not be read.");
+  assert.equal(await line(link("gbp", "2026-12-05", HALF)), "Reviews could not be read for 1 of 2 branches.");
+  assert.equal(await line(link("gbp", "2026-12-05")), "No reviews yet.");
+  assert.equal(await line(link("gbp", "2026-11-20")), "No reviews up to 20 Nov 2026, the last full sync.");
+  const rated = (rest) => `Rating 4.5★ from 25 reviews · ${rest} · all replied`;
+  assert.equal(await line(link("gbp", "2026-12-05"), 25), rated("0 new in these dates"));
+  assert.equal(await line(link("gbp", "2026-11-20"), 25), rated("last full sync 20 Nov 2026"));
+  assert.equal(await line(link("gbp", "2026-11-20"), 25, 2), rated("2 new in these dates · last full sync 20 Nov 2026"));
+});
+
+const reviewed = (profile, { dates = [], waiting = [], target = null } = {}) => hub(edges(client(), { standIns: {
+  ...linked(profile), "lib/settings.ts": { ...settings, getSetting: async () => target }, "lib/gbp-profile.ts": { profilePlaces: async () => [] }, "components/review-ask.tsx": every(nothing),
+  "lib/gbp.ts": { gbpWaiting: async () => waiting, clientReviewLink: async () => ({ link: null, business: "Acme" }), branchReviewLinks: async () => [], gbpReviewFlow: async (_, at = new Date()) => hub({})("lib/review-rules.ts").reviewFlow(dates, at) },
+  "lib/local-growth.ts": { reviewInsights: async () => ({ data: null, at: null, written: dates.length, added: 0, taskTitles: new Set() }) },
+} }));
+const ago = (n) => new Date(Date.now() - n * 86400000), dayAgo = (n) => hub({})("lib/dates.ts").prettyDate(ago(n).toISOString().slice(0, 10)), stopped = (n) => ({ lastSyncAt: ago(n), ...FAILED }), OVERVIEW = "See Overview";
+test("Local → Reviews: nothing waits for a reply only once the reviews were read", async () => {
+  const page = async (profile, o) => seen(element(reviewed(profile, o)("components/gbp-live.tsx").GbpReviews, { client: client(), here: "" }));
+  const review = { name: "1", reviewer: null, rating: 5, comment: "", createdAt: ago(20), draft: null, branch: null }, replied = "Every review has a reply Get more reviews", late = `Last full sync: ${dayAgo(6)}. Newer reviews can be missing. ${OVERVIEW}`;
+  assert.equal(await page(link("gbp", TODAY)), replied);
+  assert.equal(await page(link("gbp", null)), `Reviews have not been read yet ${OVERVIEW}`);
+  assert.equal(await page(link("gbp", null, FAILED)), `Reviews could not be read ${OVERVIEW}`);
+  assert.equal(await page(link("gbp", TODAY, HALF)), `Reviews could not be read for 1 of 2 branches ${OVERVIEW}`);
+  assert.equal(await page(link("gbp", TODAY, stopped(6))), `${late} ${replied}`);
+  assert.match(await page(link("gbp", TODAY), { waiting: [review] }), /^1 review without a reply A Anonymous /);
+  assert.match(await page(link("gbp", TODAY, stopped(6)), { waiting: [review] }), RegExp(`^1 review without a reply ${late} A Anonymous `));
+  assert.match(await page(link("gbp", TODAY, HALF), { waiting: [review] }), RegExp(`^1 review without a reply 1 of 2 branches did not load fully\\. Newer reviews can be missing\\. ${OVERVIEW} A Anonymous `));
+});
+test("Local → Get more reviews: days after the last full sync are not days without a review", async () => {
+  const card = async (profile, o) => (await seen(element(reviewed(profile, o)("components/gbp-live.tsx").ReviewGrowth, { client: client() }))).split(" How reviews arrive ")[1];
+  // One a week, until the sync stopped 45 days ago.
+  const weekly = Array.from({ length: 12 }, (_, i) => ago(46 + i * 7));
+  assert.equal(await card(link("gbp", null)), `Reviews have not been read yet. ${OVERVIEW}`);
+  assert.equal(await card(link("gbp", null, FAILED)), `Reviews could not be read. ${OVERVIEW}`);
+  assert.match(await card(link("gbp", TODAY)), /^No reviews yet No Google reviews yet\. Start sending the review link to every customer\. Last 30 days 0 Last review None yet /, "read, and there are none");
+  assert.match(await card(link("gbp", TODAY), { dates: weekly, target: "10" }), /^Stalled No new review for 46 days .* Last 30 days 0 Last review 46 days ago .* 0 of 10 this month /, "read to today, and they did stop");
+  const behind = await card(link("gbp", TODAY, stopped(45)), { dates: weekly, target: "10" });
+  assert.match(behind, RegExp(`^(Growing|Steady) Last full sync: ${dayAgo(45)}\\. Newer reviews can be missing, so this counts up to that day\\. ${OVERVIEW} .* 30 days to ${dayAgo(45)} 5 Last review read 46 days ago Usual gap 7 days `));
+  assert.doesNotMatch(behind, /Stalled|No new review|this month/, "and a target for this month can't be judged");
+});
+test("Local → What customers say: no written reviews is a result only once they were read", async () => {
+  const page = async (profile, o) => seen(element(reviewed(profile, o)("components/local-growth.tsx").ReviewInsights, { client: client() }));
+  assert.equal(await page(link("gbp", null)), `Reviews have not been read yet. ${OVERVIEW}`);
+  assert.match(await page(link("gbp", TODAY)), /^No written reviews in the last year\. At least 5 are needed /);
+  assert.match(await page(link("gbp", TODAY, HALF), { dates: [ago(9)] }), /^Only 1 written review in the last year\. /);
+  assert.match(await page(link("gbp", null, { config: {} })), /^Connect the Google Business Profile /, "not connected is not the same as none");
+});
+test("Local → Overview: the rating says why there are no reviews", async () => {
+  const load = hub({ ...edges(client()), "lib/gbp.ts": {}, "lib/gbp-profile.ts": {}, "lib/client-integrations.ts": {} })("components/gbp-live.tsx");
+  const tile = async (unread, n = 0) => / Rating (.*?) Google has not /.exec(await seen(element(load.GbpNumbers, { client: client(), range: NOW, s: { cur: NONE, old: NONE, branches: [], lifetime: { avg: n ? 4.6 : null, n, fromGoogle: n > 0 } }, lastError: null, unread, here: "", href: () => "" })))[1];
+  assert.deepEqual([await tile(null), await tile("Reviews have not been read yet"), await tile("Reviews could not be read for 1 of 3 branches", 80)], ["— 0 reviews synced", "— Reviews have not been read yet", "4.6★ 80 reviews"]);
+  const row = (label, reviews, error = null) => ({ location: label, label, mapsUri: null, error, rating: reviews ? 4.5 : null, reviews, cur: NONE, old: NONE });
+  const counts = async (synced) => [...(await seen(element(load.GbpBranches, { s: { branches: [row("Busy", 9), row("New", 0), row("Refused", 0, "No access."), row("Late", 7, "No access.")] }, synced, fixes: new Map(), fixHref: () => "" }))).matchAll(/ (?:—|4\.5★) \((.*?)\)/g)].map((m) => m[1]);
+  assert.deepEqual([await counts(true), await counts(false)], [["9", "0", "not read", "7"], ["9", "not read", "not read", "7"]]);
+});
+
+test("Local → Competitors: our own reviews and new reviews are only 0 when they were read", async () => {
+  const page = async (mine, own = null) => { const row = { id: "1", name: "Rival", mapsUrl: "", gap: { now: { month: "2026-12", rating: 4.6, reviews: 510, checkedAt: new Date("2026-12-05T06:00:00Z") }, ratingGap: null, reviewGap: null, gained: { theirs: 30, mine, since: new Date("2026-11-05T06:00:00Z") }, text: "Your own rating hasn't loaded from Google yet." } };
+    return seen(element(hub(edges(client(), { standIns: { ...linked(), "lib/local-growth.ts": { competitorNotes: async () => ({ month: "2026-12", branches: [{ id: "1", label: "Acme", short: "Acme", own, rows: [row], due: false, full: false }] }) } } }))("components/local-growth.tsx").LocalCompetitors, { client: client() })); };
+  assert.match(await page(0), /\+30 reviews since 5 Nov[^,]*, you \+0 /); assert.match(await page(null), /\+30 reviews since 5 Nov[^,]*, yours were not read /);
+  const mine = async (own) => / You (.*?) Rival /.exec(await page(0, own))[1]; assert.deepEqual([await mine({ avg: 4.6, n: 320 }), await mine({ avg: null, n: 0 }), await mine(null)], ["4.6★ 320 reviews", "— 0 reviews", "— Not read yet"]);
+});
+
+/** The client's report for November with one part: what its page says under that title (or that there is no data), the client's summary, and the lines the AI gets. */
+const clientReport = (title, parts) => {
+  const d = { type: "monthly", client: client(), period: NOW, previous: BEFORE, seoPeriod: NOW, social: { published: 0 }, alerts: [], ...parts }, html = renderReportHtml({ agency: "Agency", footer: null, data: d, summary: "", clientName: "Acme" });
+  const plain = html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " "), none = /No data available this period: [^.]*\./.exec(plain)?.[0];
+  for (const line of kpiLines(d)) assert.doesNotMatch(withoutAiNotes(line), /unknown, not|NO DATA|[Dd]o not/, "a client never reads a note to the AI");
+  return { page: none ?? plain.split(title)[1].split(/ Plain| Prepared/)[0].trim(), client: clientLines(d).join(" "), ai: kpiLines(d).join(" ") };
+};
+test("The client report: reviews nobody read are unknown, and nothing is compared with them", async () => {
+  const busy = { views: 900, calls: 60, websiteClicks: 20, directions: 40, days: 30 }, star = { name: "accounts/1/locations/1/reviews/1", rating: 5 };
+  const said = async (profile, now = [], before = now, branches = []) => {
+    const lists = [now, before], rows = { gbp_daily: [{ day: NOW.end }], gbp_reviews: () => lists.shift() };
+    const { localReport } = hub(edges(client(), { rows, standIns: { ...linked(profile), "lib/gbp-profile.ts": { profilePlaces: async () => [{ id: "1", label: "Acme" }] }, "lib/gbp.ts": { gbpSummary: async () => ({ cur: busy, old: busy, lifetime: { avg: null, n: 0 }, branches }) } } }))("lib/local-growth.ts");
+    const local = await localReport(client(), NOW, BEFORE), x = clientReport("Google Business Profile", { local });
+    return [/New reviews (.*)$/.exec(x.page)[1].trim(), x.client.split("profile views (no change). ")[1], /; ([^;]*?new reviews.*)$/.exec(x.ai)[1], local.branches.map((b) => b.newReviews)];
+  };
+  assert.deepEqual(await said(link("gbp", "2026-12-05")), ["0 0 —", "No new reviews.", "0 new reviews (previously 0).", []], "read, and there were none");
+  assert.deepEqual(await said(link("gbp", "2026-12-05"), [star], [star, star]), ["5.0★ on average 1 2 −50.0%", "1 new review (2 the month before).", "1 new reviews (previously 2).", []]);
+  // Google can refuse the reviews while it gives calls and views.
+  const refused = { config: { location: "accounts/1/locations/1", error: "No access." }, ...FAILED };
+  assert.deepEqual(await said(link("gbp", null, refused)), ["— — — Reviews could not be read.", "Reviews could not be read.", "new reviews unknown. Reviews could not be read: unknown, not 0.", []]);
+  const late = "Reviews after 20 Nov 2026 can be missing";
+  assert.deepEqual(await said(link("gbp", "2026-11-20", FAILED), [], [star]), [`— 1 — ${late}.`, `${late}.`, `new reviews unknown. ${late}: unknown, not 0.`, []]);
+  assert.deepEqual(await said(link("gbp", "2026-11-20", FAILED), [star], [star, star]), [`5.0★ on average 1 2 — ${late}.`, `1 new review. ${late}.`, `1 new reviews. ${late}: unknown, not 0.`, []], "the one that was read, and no fall");
+  const branch = (n, error = null) => ({ location: `accounts/1/locations/${n}`, label: `Branch ${n}`, rating: null, error, cur: busy, old: busy });
+  const [, text, , counts] = await said(link("gbp", "2026-12-05", HALF), [], [], [branch(1), branch(2, "No access.")]);
+  assert.deepEqual([text, counts], ["Reviews could not be read for 1 of 2 branches.", [0, null]], "0 for the branch that was read");
+});
+test("The client report: enquiries nobody read are not a month without enquiries", async () => {
+  const lead = (n) => ({ page: "/page", channel: "seo", n, won: 0 });
+  const said = async (links, now, before) => {
+    const lists = [[lead(now)], [lead(before)], [{ origin: "dbs_suite", at: "2026-01-05" }]], rows = { crm_leads: () => lists.shift() };
+    const pageLeads = await hub(edges(client(), { rows, standIns: linked(...links) }))("lib/page-leads.ts").pageLeadsFor(client({ gscSiteUrl: null }), NOW, BEFORE), x = clientReport("Enquiries by page", { pageLeads });
+    return [x.page.split(" Page ")[0], x.client, x.ai];
+  };
+  const suite = (read, o) => link("dbs_suite", read, o), line = "Enquiries by landing page: ";
+  assert.deepEqual(await said([suite("2026-12-05")], 6, 9), ["6 enquiries this period (9 before), 6 of them from search.", "**Enquiries by page:** 6 this month (9 the month before), 6 of them from search. Top pages: /page (6).", `${line}/page 6 (previous 9). Total 6 (previous 9), 6 of them from search.`]);
+  assert.match((await said([suite("2026-12-05")], 0, 9))[0], /^0 enquiries this period \(9 before\)/, "read, and there were none");
+  const late = "Enquiries after 20 Nov 2026 can be missing";
+  assert.deepEqual(await said([suite("2026-11-20", FAILED)], 6, 9), [`6 enquiries this period (9 before), 6 of them from search. ${late}.`, `**Enquiries by page:** 6 this month, 6 of them from search. Top pages: /page (6). ${late}.`, `${line}/page 6. Total 6, 6 of them from search. ${late}: unknown, not 0.`]);
+  for (const links of [[suite("2026-10-31", FAILED)], [suite(null)], []]) {
+    const [page, text, ai] = await said(links, 0, 9);
+    assert.deepEqual([page, text], ["No data available this period: Enquiries by page.", "**No data available for this month:** Enquiries by page."], "not read, or not connected any more"); assert.match(ai, RegExp(`^${line}NO DATA imported for this period `));
+  }
+});
+
+test("Search data → Rich results: none is a result only for the days they were read for", async () => {
+  const page = async (read, types = []) => {
+    const store = { storeStatus: async () => ({ days: 60, target: 486, first: BEFORE.start, last: NOW.end, complete: true, capped: 0, appearance: read }), exploreGsc: async () => ({ rows: [] }), searchAppearances: async () => types, richDays: async () => read };
+    const { SearchData } = hub(edges(client(), { standIns: { "lib/gsc-store.ts": store } }))("components/search-data.tsx");
+    return seen(element(SearchData, { searchParams: { view: "appearance", from: NOW.start, to: NOW.end } }));
+  };
+  const text = async (read) => /(No rich results|Rich results were not read).*$/.exec(await page(read))[0], none = "Google showed no review stars, FAQ, product, video or other special results for this site";
+  assert.equal(await text(30), `No rich results in these dates ${none} between 1 Nov 2026 and 30 Nov 2026.`);
+  assert.equal(await text(10), `No rich results on the days that were read ${none} on the 10 of 30 days that were read.`);
+  assert.equal(await text(0), "Rich results were not read for these dates It is not known whether Google showed any.");
+  const stars = [{ code: "REVIEW_SNIPPET", name: "Review snippet", total: { clicks: 4, impressions: 90, ctr: 4.4, position: 5 }, pages: [], pageCount: 0 }], partial = /Rich results were read for 10 of the 30 days in this range; totals are partial\./;
+  assert.match(await page(10, stars), partial); assert.doesNotMatch(await page(30, stars), /totals are partial/);
 });

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
-const {landingPage,isEnquiryEvent,hasPages,pageLeads,pageLeadsLine,MAX_ROWS}=require('../lib/page-leads-rules.ts');
+const {landingPage,isEnquiryEvent,hasPages,pageLeads,pageLeadsLine,withReadDays,MAX_ROWS}=require('../lib/page-leads-rules.ts');
 const {renderReportHtml}=require('../lib/report-html.ts');
 
 const site='https://www.example.com';
@@ -56,6 +56,20 @@ test('a quiet page needs enough clicks, both periods empty, and tracking that ca
   assert.deepEqual(pageLeads({...base,cur:[lead('/cups',6),lead(null,20)]}).quiet,[],'most enquiries have no page');
   assert.deepEqual(pageLeads({...base,cur:[lead('/cups',2)]}).quiet,[],'too few enquiries to judge');
   assert.deepEqual(pageLeads({...base,clicks:null}).quiet,[]);
+});
+
+test('enquiries for days the CRM was not read are missing, not none',()=>{
+  const r={cur:{start:'2026-11-01',end:'2026-11-30'},prev:{start:'2026-10-02',end:'2026-10-31'}},to=(day)=>({from:null,to:day});
+  const counted=(cur,prev)=>pageLeads({source:'crm',website:site,cur:cur?[lead('/a',cur)]:[],prev:prev?[lead('/a',prev)]:[],clicks:clicks({'/b':120})});
+  const read=(d,suite,other=[])=>{const x=withReadDays(d,r,[suite,...other].filter(Boolean),suite);return [x.known,x.missing,x.quiet.length];};
+  assert.deepEqual(read(counted(6,4),to('2026-11-30')),[undefined,undefined,1]);
+  assert.deepEqual(read(counted(0,6),to('2026-12-01')),[undefined,undefined,1],'read, and there were none');
+  assert.deepEqual(read(counted(6,4),to('2026-11-20')),[undefined,'Enquiries after 20 Nov 2026 can be missing',0],'a page is not called quiet on days nobody read');
+  assert.deepEqual(read(counted(0,6),to('2026-10-31'))[0],{now:false,before:true},'not one day of the period was read');
+  assert.deepEqual(read(counted(6,0),{from:'2026-11-01',to:'2026-12-01'})[0],{now:true,before:false});
+  assert.deepEqual(read(counted(0,6),undefined),[{now:false,before:true},undefined,1],'the CRM is not connected any more');
+  assert.deepEqual(read(counted(6,4),to('2026-12-01'),[to('2026-11-25')])[1],'Enquiries after 25 Nov 2026 can be missing','IndiaMART is part of the total');
+  assert.equal(pageLeadsLine(withReadDays(counted(6,4),r,[to('2026-11-20')],to('2026-11-20'))),'Enquiries by landing page: /a 6. Total 6, 6 of them from search. Enquiries after 20 Nov 2026 can be missing: unknown, not 0.','and nothing is compared');
 });
 
 test('long lists are cut and say so',()=>{
