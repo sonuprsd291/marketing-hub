@@ -20,7 +20,7 @@ import { asHidden } from "./seo-sop";
 import { frozenPages, logOutsideChange } from "./seo-safe";
 import { spamState, SPAM_SAYS } from "./spam-rules";
 import { RULED_LABEL, statusCounts, summarise } from "./seo-research-rules";
-import { sumVolumes } from "./seo-number-rules";
+import { TOO_LITTLE, enoughData, sumVolumes } from "./seo-number-rules";
 import { pageKeyOf } from "./seo-safe-rules";
 
 /*
@@ -29,13 +29,15 @@ import { pageKeyOf } from "./seo-safe-rules";
  * keywords from free sources, the Keyword Review, page briefs, site checks). Nothing here changes a website.
  */
 
+/** Impressions are a real 0 only when Search Console was read in the 90 days the sheet covers. */
+const seen = async (c: Client, rows: { impressions: number }[]) => rows.some((r) => r.impressions) || (await (await import("./gsc-store")).searchRead(c.id));
 const pageLabel = (p: { url: string | null; primaryKeyword: string | null }) => p.url ?? `(new page) ${p.primaryKeyword ?? ""}`;
 
 /** Where the client is in the 12 steps, and the Keyword Review (one row per page). */
 export async function keywordReview(c: Client, a: { pending?: boolean; limit?: number; offset?: number }) {
   const w = await workbook(c.id);
   const states = stepStates(await sopFacts(c, w), w.wf.ticks as Ticks), cur = currentStep(states);
-  const research = await readResearch(c.id), { kws } = research.state, row = (g: (typeof research.groups)[number]) => ({ keyword: kws[g.main].k, searches: g.hasNumbers ? g.searches : null, impressions: g.impressions, intent: g.intent, ...(g.ids.length > 1 ? { sameSearch: g.ids.filter((id) => id !== g.main).map((id) => kws[id].k) } : {}) });
+  const research = await readResearch(c.id), { kws } = research.state, read = await seen(c, research.groups), row = (g: (typeof research.groups)[number]) => ({ keyword: kws[g.main].k, searches: g.hasNumbers ? g.searches : null, impressions: read ? g.impressions : null, intent: g.intent, ...(g.ids.length > 1 ? { sameSearch: g.ids.filter((id) => id !== g.main).map((id) => kws[id].k) } : {}) });
   const limit = Math.min(a.limit ?? 100, 500), offset = a.offset ?? 0, cut = <T,>(xs: T[]) => xs.slice(offset, offset + limit);
   const due = research.groups.filter((g) => g.google), ready = research.groups.filter((g) => g.open && !g.google), most = Math.max(w.pages.length, a.pending ? due.length : 0, a.pending ? ready.length : 0);
   const frozen = await frozenPages(c.id);
@@ -53,7 +55,7 @@ export async function keywordReview(c: Client, a: { pending?: boolean; limit?: n
     } : {}),
     review: cut(w.pages).map((p) => {
       const ks = w.keywords.filter((k) => k.pageId === p.id);
-      return { id: p.id, pillar: p.pillar, page: pageLabel(p), primary: p.primaryKeyword, primaryIs: p.primaryKeyword ? mainKeywordLabel({ approved: !!p.approvedAt }) : null, intent: p.intent, supporting: ks.filter((k) => k.keyword !== p.primaryKeyword).map((k) => k.keyword), volume: sumVolumes(ks), action: p.action, note: p.note, status: p.status, ...(p.url && frozen.has(pageKeyOf(p.url)) ? { frozenUntil: frozen.get(pageKeyOf(p.url))!.freezeUntil } : {}) };
+      return { id: p.id, pillar: p.pillar, page: pageLabel(p), primary: p.primaryKeyword, primaryIs: p.primaryKeyword ? mainKeywordLabel({ approved: !!p.approvedAt }) : null, intent: p.intent, supporting: ks.filter((k) => k.keyword !== p.primaryKeyword).map((k) => k.keyword), volume: ks.some((k) => k.searches !== null) ? sumVolumes(ks) : null, action: p.action, note: p.note, status: p.status, ...(p.url && frozen.has(pageKeyOf(p.url)) ? { frozenUntil: frozen.get(pageKeyOf(p.url))!.freezeUntil } : {}) };
     }),
     rules: ["Leave pages with frozenUntil alone until that date: they changed recently and their result can't be read yet.", "Never redirect a page that has clicks or a top-20 ranking: keep it and link it to the main page."],
   };
@@ -167,7 +169,8 @@ export async function keywordList(c: Client, a: { list?: "sheet" | "skipped"; ve
   }
   const rows = (await db.select().from(seoKeywords).where(eq(seoKeywords.clientId, c.id)).orderBy(sql`${seoKeywords.searches} desc nulls last`, asc(seoKeywords.keyword)))
     .filter((k) => (!a.verdict || (autoExcluded(k) ? "pending" : k.verdict) === a.verdict) && (!source || k.sources.includes(source)) && (!svc || k.serviceId === svc.id) && (!text || k.keyword.includes(text)));
-  return page(rows, (k) => ({ keyword: k.keyword, searches: k.searches ?? (k.volumeKnown || k.sources.includes("area") ? "No search data" : null), impressions: k.impressions, position: k.position, service: k.serviceId ? nameOf.get(k.serviceId) ?? null : null, foundIn: k.sources.map((s) => SOURCE_LABEL[s as KeywordSource] ?? s), intent: k.intent, verdict: autoExcluded(k) ? RULED_LABEL : VERDICT_LABEL[k.verdict as Verdict], ...(k.excludeReason ? { reason: EXCLUDE_REASON_LABEL[k.excludeReason as ExcludeReason] } : {}), priority: k.priority, ...(k.note ? { note: k.note } : {}), ...(autoExcluded(k) ? { undo: "set_keyword_verdict with verdict: pending" } : {}), onPage: Boolean(k.pageId) }));
+  const read = await seen(c, rows);
+  return page(rows, (k) => ({ keyword: k.keyword, searches: k.searches ?? (k.volumeKnown || k.sources.includes("area") ? "No search data" : null), impressions: read ? k.impressions : null, position: enoughData(k.impressions) ? k.position : null, ...(k.impressions && !enoughData(k.impressions) ? { positionNote: TOO_LITTLE } : {}), service: k.serviceId ? nameOf.get(k.serviceId) ?? null : null, foundIn: k.sources.map((s) => SOURCE_LABEL[s as KeywordSource] ?? s), intent: k.intent, verdict: autoExcluded(k) ? RULED_LABEL : VERDICT_LABEL[k.verdict as Verdict], ...(k.excludeReason ? { reason: EXCLUDE_REASON_LABEL[k.excludeReason as ExcludeReason] } : {}), priority: k.priority, ...(k.note ? { note: k.note } : {}), ...(autoExcluded(k) ? { undo: "set_keyword_verdict with verdict: pending" } : {}), onPage: Boolean(k.pageId) }));
 }
 
 /** Clears keywords from the sheet. The first call only counts; the last clear can be undone. */

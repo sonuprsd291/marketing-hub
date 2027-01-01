@@ -1,4 +1,4 @@
-import { recordSourceSync } from "../data-history";
+import { HISTORY_DAYS, recordSourceSync } from "../data-history";
 import { dailyRankCheck } from "../rank-tracker";
 import { syncStoreOrders } from "../site-connections";
 import { syncOrderFacts } from "../store-orders";
@@ -16,8 +16,6 @@ import { getBingKey } from "../service-config";
 import { bingSites, matchSite, bingTraffic } from "../integrations/bing";
 import { metaDailyInsights, metaCampaignInsights } from "../integrations/meta";
 import type { Source } from "../metrics";
-
-const HISTORY_DAYS = 60;
 
 type DailyRow = Partial<Omit<typeof metricsDaily.$inferInsert, "clientId" | "source">> & { date: string };
 

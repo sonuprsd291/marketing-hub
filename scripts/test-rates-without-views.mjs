@@ -9,6 +9,8 @@ import * as reporting from "../lib/client-reporting.ts";
 import * as format from "../lib/format.ts";
 import * as storeMath from "../lib/gsc-store-math.ts";
 import * as insightsMath from "../lib/seo-insights-math.ts";
+import * as connectorNotes from "../lib/mcp-number-rules.ts";
+import * as seoNumbers from "../lib/seo-number-rules.ts";
 import { emptyTotals } from "../lib/metrics.ts";
 import { NO_FACTS, impactOf } from "../lib/idea-queue-rules.ts";
 
@@ -71,7 +73,7 @@ test("page refresh: the AI is not told that an unseen page is at position 0", as
 
 test("connector: a page asked for by hand that Google did not show has no position", async () => {
   const ask = async (item) => {
-    const { refreshPages } = load("lib/mcp-tools.ts", { "./refresh-candidates": { pageEvidence: async () => item }, "./page-analysis": { savedPageAnalysis: async () => null }, "./ctr-rewriter": { clientPage: (_, url) => url } });
+    const { refreshPages } = load("lib/mcp-tools.ts", { "./mcp-number-rules": connectorNotes, "./seo-number-rules": seoNumbers, "./refresh-candidates": { pageEvidence: async () => item }, "./page-analysis": { savedPageAnalysis: async () => null }, "./ctr-rewriter": { clientPage: (_, url) => url } });
     const { clicks, impressions, ctrPct, position } = (await refreshPages({ id: "c1", name: "Acme" }, { page: item.page })).pages[0];
     return { clicks, impressions, ctrPct, position };
   };

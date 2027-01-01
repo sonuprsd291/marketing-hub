@@ -85,6 +85,9 @@ export function placeLabels(places: GbpPlace[]): Map<string, string> {
   return new Map(places.map((p) => { const n = names.get(p.location); return [p.location, places.length > 1 && n ? `${p.title} · ${n}` : p.title]; }));
 }
 
+/** "No reviews" is a result only once every location was read, which the daily sync does. Before that it is unknown, not 0. */
+export const reviewsRead = (link: { config: Config; lastSyncAt: Date | null }) => { const places = placesOf(link.config); return places.some((p) => p.reviewCount) || (!!link.lastSyncAt && places.every((p) => !p.error)); };
+
 /** Google's lifetime rating over all locations, weighted by how many reviews each has. */
 export function lifetimeRating(places: Pick<GbpPlace, "rating" | "reviewCount">[]): { avg: number; n: number } | null {
   let n = 0, sum = 0;

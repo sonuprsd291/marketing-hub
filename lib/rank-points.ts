@@ -10,7 +10,7 @@ import type { RankPoint } from "./rank-math";
 
 type MarketClient = Pick<Client, "id" | "businessProfile" | "serpLocation">;
 /** market null = every country together. `end` = the newest day stored: "this week" ends there. */
-export type RankBasis = { market: Market | null; label: string; why: string; end: string; connected: boolean };
+export type RankBasis = { market: Market | null; label: string; why: string; end: string; connected: boolean; /** Any day read in the last month or so. Without one, no impressions is unknown, not “not showing”. */ read: boolean };
 const ONE = (n: number) => Math.round(n * 10) / 10;
 
 export async function marketOf(c: MarketClient): Promise<Market | null> {
@@ -29,10 +29,10 @@ export async function rankBasis(clientId: string): Promise<RankBasis> {
   const connected = Boolean(c?.gscSiteUrl);
   if (c && (days?.n ?? 0) >= 21) {
     const market = await marketOf(c);
-    return { market, label: market?.name ?? "All countries", why: marketWhy(market), end: days.end ?? last, connected };
+    return { market, label: market?.name ?? "All countries", why: marketWhy(market), end: days.end ?? last, connected, read: true };
   }
   const [h] = await db.select({ end: sql<string | null>`max(${rankHistory.date})::text` }).from(rankHistory).where(and(gte(rankHistory.date, daysAgo(45)), sql`${rankHistory.keywordId} in (select id from rank_keywords where client_id = ${clientId})`));
-  return { market: null, label: "All countries", why: "Every country together, until a month of full Search Console data is stored. Then positions switch to the client's main market.", end: h?.end && h.end < last ? h.end : last, connected };
+  return { market: null, label: "All countries", why: "Every country together, until a month of full Search Console data is stored. Then positions switch to the client's main market.", end: h?.end && h.end < last ? h.end : last, connected, read: Boolean(days?.n || h?.end) };
 }
 
 /** Daily positions of these keywords on that basis, oldest first. */

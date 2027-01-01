@@ -27,7 +27,7 @@ function declineReason(p:PageRow,site:{clicks:number;prevClicks:number}){
  return {siteWide:cause.siteWide,text:cause.siteWide?`${base}, but the rest of the site fell ${Math.abs(cause.restChange??0)}% too.`:`${base}.`};
 }
 /** Evidence-only: every reason and suggestion below is derived from the supplied Search Console numbers. */
-export async function refreshCandidates(c:Client,current:Range,previous:Range,limit=10):Promise<{items:RefreshCandidate[];error:string|null;notice?:string|null}>{
+export async function refreshCandidates(c:Client,current:Range,previous:Range,limit=10):Promise<{items:RefreshCandidate[];error:string|null;notice?:string|null;/** Google has no page of this site for these dates: then an empty list does not mean every page is fine. */noData?:boolean}>{
  if(!c.gscSiteUrl)return {items:[],error:'Connect Search Console to find pages that need a refresh.'};
  const anomaly=await clientImpressionAnomaly(c.id).catch(()=>null);
  const r=await seoForRange(c,current,previous);
@@ -62,7 +62,7 @@ export async function refreshCandidates(c:Client,current:Range,previous:Range,li
   try{clientPage(c,p.page);}catch{return [];}
   return [candidate(p,reasons,score,{ctrFix,decl,siteWide,striking,brand,best,owners,hasPrevious:r.data.hasPrevious},byPage.get(p.page)??[])];
  });
- return {items,error:null,notice:anomaly?.spike?anomaly.note:null};
+ return {items,error:null,notice:anomaly?.spike?anomaly.note:null,noData:!r.data.pages.length};
 }
 type Flags={ctrFix:boolean;decl:boolean;siteWide:boolean;striking:boolean;hasPrevious:boolean;brand:string[];best?:Map<string,BetterPage>;owners?:PhraseOwner[]};
 type Seen=RefreshQuery&{excluded?:boolean};

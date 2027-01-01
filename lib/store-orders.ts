@@ -2,11 +2,12 @@ import "server-only";
 import { and, asc, eq, gte, lte, sql } from "drizzle-orm";
 import { db, storeOrders, siteConnections, type Client } from "./db";
 import { getSetting, setSetting } from "./settings";
+import { historyKey, parseHistory } from "./data-history";
 import { getConnections, publicView, shopifyFor, wordpressFor } from "./site-connections";
 import { metaCampaignOfAds } from "./integrations/meta";
 import { campaignsForRange } from "./range-details";
 import { totalsFor } from "./metrics";
-import { daysAgo, type Range } from "./dates";
+import { daysAgo, shift, type Range } from "./dates";
 import { blank } from "./report-data-rules";
 import { breakEvenPerOrder, byCampaignProfit, byProduct, costsReady, parseCosts, totals, type ProfitCosts, type StoreOrderFacts } from "./store-profit-math";
 
@@ -62,6 +63,19 @@ async function saveCampaignRefs(c: Client, orders: StoreOrderFacts[]) {
 
 async function ordersIn(clientId: string, range: Range): Promise<StoreOrderFacts[]> {
   return db.select().from(storeOrders).where(and(eq(storeOrders.clientId, clientId), gte(storeOrders.day, range.start), lte(storeOrders.day, range.end))).orderBy(asc(storeOrders.createdAt));
+}
+
+/** The days orders were read for: every read loads the window again and older orders stay. Outside them orders are missing, so none there is not a real 0. Null before the first read. */
+export async function orderDays(clientId: string): Promise<{ from: string; to: string } | null> {
+  const [[stored], history] = await Promise.all([
+    db.select({ first: sql<string | null>`min(${storeOrders.day})`, last: sql<string | null>`max(${storeOrders.day})` }).from(storeOrders).where(eq(storeOrders.clientId, clientId)),
+    getSetting(historyKey(clientId, "store_orders")).then(parseHistory),
+  ]);
+  const at = history.lastSuccess?.slice(0, 10), first = stored?.first ?? null, last = stored?.last ?? null;
+  // Orders from before reads were written down: nothing says when the last one was.
+  if (!at) return first ? { from: first, to: daysAgo(0) } : null;
+  const back = shift(at, -WINDOW_DAYS);
+  return { from: first && first < back ? first : back, to: last && last > at ? last : at };
 }
 
 /** Everything the Orders & profit page shows for one client and date range. */
