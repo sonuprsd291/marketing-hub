@@ -119,8 +119,8 @@ export async function syncGsc(c: Client) {
   await db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } });
 
   const archived = await archiveGscMonths(c).catch(() => 0);
-  // Newest days of the full store (query × page × country × device); the 15-minute job fills the rest of the 16 months.
-  const filled = await fillGsc(c, 5, 60000).catch(() => 0);
+  // Newest days of the full store (query × page × country × device), and days that are stored twice; the 15-minute job fills the rest of the 16 months.
+  const filled = await fillGsc(c, 5, 60000, true).catch(() => 0);
   return `${daily.length} days, ${qCur.length} keywords, ${pCur.length} pages, ${hidden.clicks}% of clicks from hidden searches${archived ? `, ${archived} month${archived === 1 ? "" : "s"} archived` : ""}${filled ? `, ${filled} day${filled === 1 ? "" : "s"} of full data loaded` : ""}`;
 }
 

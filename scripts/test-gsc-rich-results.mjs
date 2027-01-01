@@ -5,19 +5,8 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import vm from "node:vm";
-import ts from "typescript";
-import { getTableColumns, getTableName } from "drizzle-orm";
-import { PgDialect } from "drizzle-orm/pg-core";
-import * as schema from "../lib/db/schema.ts";
-import * as pageSql from "../lib/gsc-page-sql.ts";
-import * as storeMath from "../lib/gsc-store-math.ts";
-import * as syncMath from "../lib/gsc-sync-math.ts";
-
-const { richDaysToFill, shiftDay, GSC_STORE } = storeMath;
-const TODAY = "2026-12-14", back = (n) => shiftDay(TODAY, -n);
+import { richDaysToFill, GSC_STORE } from "../lib/gsc-store-math.ts";
+import { TODAY, CLIENT, PAGE, RICH_ROWS, back, day, store } from "./fixtures/gsc-store-mock.mjs";
 
 test("which days are asked for again: the newest first, a few per run, and only days Google still keeps", () => {
   const unread = [9, 3, 300, 5, 4, 12, 40].map(back), given = [...unread];
@@ -28,64 +17,7 @@ test("which days are asked for again: the newest first, a few per run, and only 
   assert.deepEqual(richDaysToFill(TODAY, []), []);
 });
 
-// ─── The store, with stand-ins for the database and for Google ──
-const packages = createRequire(import.meta.url), dialect = new PgDialect(), FILE = "lib/gsc-store.ts";
-const { outputText } = ts.transpileModule(readFileSync(new URL(`../${FILE}`, import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
-const compiled = vm.runInThisContext(`(function (exports, require, Date) {${outputText}\n})`, { filename: FILE });
-
-/** The rows a condition means, read from the SQL the code makes: a client, a day or a flag it forgets changes the result. */
-function matching(table, where) {
-  const { sql, params } = dialect.sqlToQuery(where), columns = Object.entries(getTableColumns(table));
-  const checks = sql.replace(/^\(|\)$/g, "").split(" and ").map((part) => {
-    const [, name, sign, list] = part.match(/^"\w+"\."(\w+)" (=|>=|in) \(?([$\d, ]+)\)?$/), [key] = columns.find(([, column]) => column.name === name), values = list.split(", ").map((n) => params[n.slice(1) - 1]);
-    return (row) => (sign === ">=" ? row[key] >= values[0] : values.includes(row[key]));
-  });
-  return (row) => checks.every((ok) => ok(row));
-}
-/** Tables as lists of rows. Only a transaction can write, and `writes` keeps the order. */
-function database(tables, writes) {
-  const rows = (table) => (tables[getTableName(table)] ??= []);
-  const tx = {
-    delete: (table) => ({ where: async (w) => { const gone = matching(table, w); tables[getTableName(table)] = rows(table).filter((r) => !gone(r)); } }),
-    update: (table) => ({ set: (values) => ({ where: async (w) => { for (const r of rows(table).filter(matching(table, w))) Object.assign(r, values); } }) }),
-    insert: (table) => ({ values: (list) => { const add = () => void rows(table).push(...[list].flat()); return { then: (ok) => ok(add()), onConflictDoUpdate: async () => add() }; } }),
-  };
-  const noted = new Proxy(tx, { get: (_, verb) => (table) => { writes.push(`${verb} ${getTableName(table)}`); return tx[verb](table); } });
-  return { select: () => ({ from: (table) => ({ where: async (w) => rows(table).filter(matching(table, w)) }) }), transaction: (work) => work(noted) };
-}
-
-const CLIENT = { id: "1", gscSiteUrl: "sc-domain:acme.test" }, PAGE = "https://acme.test/a", OTHER = "https://acme.test/b";
-const figures = (keys, clicks, impressions, position) => ({ keys, clicks, impressions, ctr: clicks / impressions, position });
-/** What Google says about a day with rich results: a total per type, and its pages. */
-const RICH = {
-  REVIEW_SNIPPET: { total: figures(["REVIEW_SNIPPET"], 2, 40, 5), pages: [figures([OTHER], 2, 40, 5)] },
-  VIDEO: { total: figures(["VIDEO"], 5, 100, 4), pages: [figures([PAGE], 3, 60, 3), figures([`${PAGE}#part`], 1, 20, 6), figures([OTHER], 1, 20, 5)] },
-};
-const RICH_ROWS = [["REVIEW_SNIPPET", "", 2, 40, 200], ["REVIEW_SNIPPET", OTHER, 2, 40, 200], ["VIDEO", "", 5, 100, 400], ["VIDEO", PAGE, 4, 80, 300], ["VIDEO", OTHER, 1, 20, 100]];
-const day = (n, appearance, o) => ({ clientId: "1", date: back(n), appearance, pageTotals: true, ...o });
 const stored = (n, o) => ({ clientId: "1", date: back(n), appearance: "VIDEO", page: PAGE, clicks: 1, impressions: 9, positionSum: 9, ...o });
-
-/** The real store on TODAY. `rich` lists the days with rich results, as days back. Every request to Google takes a second, and `refuses` decides which ones fail. */
-function store({ days = [], rows = [], rich = [] }) {
-  let now = 0;
-  class Clock extends Date { static now() { return now; } }
-  const tables = { gsc_fact_days: days, gsc_appearance: rows }, withRich = new Set(rich.map(back)), s = { asked: [], writes: [], refuses: () => false };
-  const gscQuery = async (_, { startDate: date, dimensions, dimensionFilterGroups: only }) => {
-    const type = only?.[0].filters[0].expression, part = type ?? dimensions.join(), types = withRich.has(date) ? RICH : {};
-    s.asked.push(`${date} ${part}`);
-    now += 1000;
-    if (s.refuses(part, date)) throw new Error("Google refused.");
-    if (type) return types[type].pages;
-    if (part === "searchAppearance") return Object.values(types).map((x) => x.total);
-    return [figures(dimensions.map((d) => ({ query: "a search", page: PAGE, country: "ind", device: "MOBILE", date })[d]), 1, 10, 5)];
-  };
-  const standIns = { "server-only": {}, "./db": { ...schema, db: database(tables, s.writes) }, "./integrations/google": { gscQuery }, "./dates": { daysAgo: back }, "./gsc-page-sql": pageSql, "./gsc-store-math": storeMath, "./gsc-sync-math": syncMath, "./keyword-volume-import": {}, "./seo-insights-math": {}, "./seo-safe": {} };
-  compiled(s, (id) => standIns[id] ?? packages(id), Clock);
-  s.tables = tables;
-  s.unread = () => tables.gsc_fact_days.filter((d) => !d.appearance).map((d) => d.date);
-  s.rows = (n, clientId = "1") => tables.gsc_appearance.filter((r) => r.clientId === clientId && r.date === back(n)).map((r) => [r.appearance, r.page, r.clicks, r.impressions, r.positionSum]);
-  return s;
-}
 const parts = (n, ...names) => names.map((name) => `${back(n)} ${name}`), ALL_RICH = ["searchAppearance", "REVIEW_SNIPPET", "VIDEO"];
 
 test("a day stored without rich results gets them later, and only they are asked for", async () => {
