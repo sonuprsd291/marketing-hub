@@ -124,7 +124,7 @@ export function clientNumbers(d: ReportData): string {
 /**
  * Until the end of 2026 a summary written without the AI could hold lines from the AI's briefing. Reports saved with them can still be
  * opened and sent, so a summary goes through here wherever it is read. Each note becomes what the client should read; the Hub's own
- * alerts, with the team's reasons, go.
+ * alerts, with the team's reasons, go. The connector's notes (mcp-number-rules.ts) are here too: Claude can write a summary from its figures.
  */
 const AI_NOTES: [RegExp, string][] = [
   [/NO DATA imported for this period \([^)\n]*\)\. Do not describe this as[^.\n]*\./g, "no data available for this period."],
@@ -134,5 +134,15 @@ const AI_NOTES: [RegExp, string][] = [
   [/^[ \t]*(?:[-*•][ \t]*)?Single-day automated checks flagged[^\n]*(?:\n|$)/gm, ""],
   [/[ \t]*Single-day automated checks flagged[^\n]*/g, ""],
   [/\s*— EXPLAINED BY OUR TEAM:[^|\n]*/g, ""],
+  [/No data for the period before, so nothing is compared: not growth from 0\./g, "There are no earlier figures to compare with."],
+  [/No data in this period(?:, so nothing is compared: not a fall to 0| or the one before: unknown, not 0)\./g, "No data available for this period."],
+  [/Connected, but not read yet: unknown, not 0\./g, "No data available yet."],
+  [/This period has data for \d+ days?, the one before for \d+: missing days can explain part of a change\./g, "Some days have no figures, which can explain part of a change."],
+  [/[A-Z][\w’' ]*? are read (?:from|up to) [\d-]+(?: to [\d-]+| on)?: (?:other|earlier|later) days are missing, not 0\./g, "Some days have no figures, which can explain part of a change."],
+  [/ ?The latest sync failed\./g, ""],
+  [/(No ads ran in this period), so nothing is compared\./g, "$1."],
+  [/(: (?:ad spend is )?unknown, not (?:0|none)|, so profitBeforeAds is given instead of profitAfterAds|, so there is no paidTotal)(?=[.,])/g, ""],
+  [/: clicksBefore is not known, which is not 0\./g, "."],
+  [/ unknown, not (?:0|none)\./g, " unknown."],
 ];
 export const withoutAiNotes = (summary: string) => AI_NOTES.reduce((text, [note, plain]) => text.replace(note, plain), summary);

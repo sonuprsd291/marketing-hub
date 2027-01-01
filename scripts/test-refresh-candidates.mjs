@@ -11,6 +11,11 @@ test('refresh candidates explain why from evidence, skip healthy and other-site 
  assert.equal(r.items.length,1);const i=r.items[0];assert.equal(i.page,'https://brand.example/losing');
  assert.ok(i.reasons.some(x=>x.includes('fell from 50 to 10')));assert.ok(i.reasons.some(x=>x.includes('CTR is')));assert.ok(i.ctrFix);
  assert.ok(i.suggestions.some(x=>x.includes('best honey')&&x.includes('11.2')));assert.ok(i.suggestions.some(x=>x.includes('CTR Rewriter')));
+ assert.equal(r.noData,false);
+});
+test('no page at all in Search Console is told apart from every page being fine',async()=>{
+ const list=async pages=>load('lib/refresh-candidates.ts',{...mocks(),'./range-details':{seoForRange:async()=>({data:{pages}})}}).refreshCandidates(client,{start:'2026-10-01',end:'2026-10-28'},{start:'2026-09-01',end:'2026-09-28'});
+ const none=await list([]),fine=await list(pages.slice(1,2));assert.deepEqual([none.items.length,none.noData,fine.items.length,fine.noData],[0,true,0,false]);
 });
 test('a page changed in the last four weeks stays out of the refresh list',async()=>{
  const api=load('lib/refresh-candidates.ts',mocks(['brand.example/losing']));

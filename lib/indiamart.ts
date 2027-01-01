@@ -14,7 +14,7 @@ import { isRecent, noteNew } from "./notify-settings";
  */
 
 const MIN_GAP_MS = 10 * 60_000; // IndiaMART blocks keys called more than once every 5 minutes
-const FIRST_PULL_DAYS = 7;
+export const FIRST_PULL_DAYS = 7;
 
 /** Sends one enquiry to the Business Suite's inbound lead API. */
 async function forward(base: string, inboundKey: string, l: IndiamartLead) {

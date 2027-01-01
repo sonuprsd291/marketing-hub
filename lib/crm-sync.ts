@@ -55,6 +55,19 @@ export async function syncSuiteLeads(c: Client): Promise<string | null> {
   }
 }
 
+/** The days each lead source was read for. Outside them leads are missing, so none there is not a real 0. Sources that were never read are left out. */
+export async function leadDays(links: ClientIntegration[]) {
+  const read = links.filter((l) => l.lastSyncAt), day = (d: Date) => d.toISOString().slice(0, 10);
+  if (!read.length) return [];
+  const { FIRST_PULL_DAYS } = await import("./indiamart");
+  const first = await db.select({ origin: crmLeads.origin, at: sql<string>`min(${crmLeads.createdAt} at time zone 'UTC')::date::text` }).from(crmLeads).where(eq(crmLeads.clientId, read[0].clientId)).groupBy(crmLeads.origin);
+  return read.map((link) => {
+    const back = day(new Date(+link.createdAt - (link.provider === "indiamart" ? FIRST_PULL_DAYS : WINDOW_DAYS) * 86400000)), old = first.find((x) => x.origin === link.provider)?.at;
+    // IndiaMART is read a week at a time, so it can be behind its last call.
+    return { link, from: old && old < back ? old : back, to: link.config.pulledTo ? day(new Date(link.config.pulledTo)) : day(link.lastSyncAt!) };
+  });
+}
+
 export type CrmResults = Awaited<ReturnType<typeof crmResults>>;
 
 /** Lead → sale results for a date range (by the date each lead came in). */
