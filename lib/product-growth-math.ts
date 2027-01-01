@@ -1,5 +1,6 @@
 /** Shopping + SEO checks for one product. Pure: no server imports, so it can be unit-tested. */
 import { money, num } from "./format";
+import { enoughData } from "./seo-number-rules";
 
 /** One Merchant Center item. A product page can have several (sizes, colours, countries). */
 export type Offer = {
@@ -80,7 +81,7 @@ export function productFindings(offers: Offer[], seo: SeoSide | null, avgCost: n
   else if (limited) add("shopping", `Limited in Shopping${of(limited)}${problems ? `: ${problems}` : ""}`);
   const ads = sumAds(offers);
   if (ads && ads.conversions < 0.5 && (avgCost ? ads.spend >= avgCost * 1.5 : ads.clicks >= 40)) add("ads", `${money(ads.spend, currency)} spent on Shopping ads, no sales in 30 days`);
-  if (ads && ads.conversions >= 2 && seo && (seo.position === null || seo.position > 10)) add("seo", `Sells through ads, but ${seo.position === null ? "gets no views in free Google results" : `sits at position ${seo.position} in free Google results`}. Improve this page first`, "person");
+  if (ads && ads.conversions >= 2 && seo && (seo.position === null || seo.position > 10)) add("seo", `Sells through ads, but ${seo.position === null ? "gets no views in free Google results" : enoughData(seo.impressions) ? `sits at position ${seo.position} in free Google results` : `was seen only ${seo.impressions === 1 ? "once" : `${seo.impressions} times`} in free Google results`}. Improve this page first`, "person");
   if (n((o) => hasPromo(o.title))) add("shopping", "Offer text in the Shopping title (Google does not allow it)", "hub");
   if (n((o) => isShouting(o.title))) add("shopping", "Shopping title in ALL CAPS", "hub");
   if (n((o) => !!o.brand && !has(o.title, o.brand))) add("shopping", "Brand missing from the Shopping title", "hub");

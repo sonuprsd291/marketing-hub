@@ -4,7 +4,7 @@
  */
 import { isLowCtr } from "./ctr-benchmark";
 import { parseVolumes, parseDfsVolumes, type PlannerMetrics, type DfsVolumeResult, type Volume } from "./keyword-data-math";
-import { sumVolumes } from "./seo-number-rules";
+import { enoughData, sumVolumes, TOO_LITTLE } from "./seo-number-rules";
 import { normKeyword, parseKeywords } from "./rank-math";
 
 export const MAX_SEEDS = 10;
@@ -140,11 +140,11 @@ export function trendChange(trend: number[]): number | null {
 }
 
 // ─── Table rows ─────────────────────────────────────────
-export type IdeaRow = Idea & { brand: Brand; brandName: string | null; length: KeywordLength; goalFit: boolean; gsc: GscInfo | null; gscStatus: GscStatus; page: string | null; impressions: number; estimated: boolean; intent: Intent; commercial: boolean; question: boolean; words: number; position: number | null; clicks: number; tracked: boolean; score: number; standing: string; change: number | null };
+export type IdeaRow = Idea & { brand: Brand; brandName: string | null; length: KeywordLength; goalFit: boolean; gsc: GscInfo | null; gscStatus: GscStatus; page: string | null; impressions: number; estimated: boolean; intent: Intent; commercial: boolean; question: boolean; words: number; /** Null without `gsc`: not ranking. Null with it: seen, but too rarely for a position. */ position: number | null; clicks: number; tracked: boolean; score: number; standing: string; change: number | null };
 
 /** Search Console data for one keyword: full (query × page, from the search) or totals only (older searches). */
-export type GscLike = { position: number; clicks: number; impressions?: number; ctr?: number; page?: string | null; pages?: GscPage[] };
-const asGsc = (g: GscLike | undefined): GscInfo | null => g && g.position > 0 ? { clicks: g.clicks, impressions: g.impressions ?? 0, position: g.position, ctr: g.ctr ?? 0, page: g.page ?? null, pages: g.pages ?? [] } : null;
+export type GscLike = { position: number; clicks: number; impressions: number; ctr?: number; page?: string | null; pages?: GscPage[] };
+const asGsc = (g: GscLike | undefined): GscInfo | null => g && g.position > 0 ? { clicks: g.clicks, impressions: g.impressions, position: g.position, ctr: g.ctr ?? 0, page: g.page ?? null, pages: g.pages ?? [] } : null;
 
 /**
  * Adds intent, commercial flag, the client's Search Console position, page and status, whether it's tracked and the opportunity score.
@@ -154,15 +154,16 @@ export function ideaRows(ideas: Idea[], gscMap: Map<string, GscLike>, tracked: S
   return ideas.map((i) => {
     const b = brandOf(i.keyword, brands);
     const intent = keywordIntent(i.keyword), gsc = asGsc(gscMap.get(i.keyword));
-    const position = gsc ? Math.round(gsc.position * 10) / 10 : null;
+    const position = gsc && enoughData(gsc.impressions) ? Math.round(gsc.position * 10) / 10 : null;
     const commercial = isCommercial({ ...i, intent });
-    const est = searchesOrEstimate(i.searches, gsc), goalFit = fitsGoal(i.keyword, goal);
+    // Totals without pages cover 28 days, not the 90 an estimate is worked out from.
+    const est = searchesOrEstimate(i.searches, gsc?.pages.length ? gsc : null), goalFit = fitsGoal(i.keyword, goal);
     // Goal-matching keywords get a quarter more: the research is for that goal.
     // Another company's brand: people want that brand, not the client, so half the opportunity.
     const score = Math.min(100, Math.round(opportunityScore({ searches: est, intent, position, commercial }) * (goalFit ? 1.25 : 1) * (b.brand === "competitor" ? 0.5 : 1)));
     return { ...i, brand: b.brand, brandName: b.name, length: keywordLength(i.keyword), goalFit, gsc, gscStatus: gscStatus(gsc), page: gsc?.page ?? null, impressions: gsc?.impressions ?? 0, estimated: i.searches === null && est !== null,
       intent, commercial, question: isQuestion(i.keyword), words: i.keyword.split(" ").length, position, clicks: gsc?.clicks ?? 0, tracked: tracked.has(i.keyword),
-      score, standing: standing(position).label, change: trendChange(i.trend) };
+      score, standing: gsc && position === null ? "Too little data for a position" : standing(position).label, change: trendChange(i.trend) };
   });
 }
 
@@ -206,11 +207,14 @@ export function topicWords(rows: Pick<Idea, "keyword">[], seeds: string[], max =
 }
 const STOP = ["the", "and", "for", "with", "from", "you", "your", "are", "how", "what", "why", "when", "where", "which", "who", "can", "does", "near", "best", "top", "in", "of", "to", "is", "a", "an", "on", "me", "my", "vs", "or"];
 
+/** A keyword's position for a list: the figure, “Too little data”, or null when the site doesn't show for it. */
+export const positionOf = (r: Pick<IdeaRow, "position" | "gsc">) => r.position ?? (r.gsc ? TOO_LITTLE : null);
+
 /** CSV of the rows shown, ready for a spreadsheet. */
 export function ideasCsv(rows: IdeaRow[], currency: string): string {
   const esc = (v: unknown) => { const s = v === null || v === undefined ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const head = ["Keyword", "Monthly searches", "Intent", "Commercial", "Brand", "Opportunity", "Your position", "Tracked", "Ad competition", `Low bid (${currency})`, `High bid (${currency})`, "12-month change %"];
-  return [head, ...rows.map((r) => [r.keyword, r.searches, INTENT_LABEL[r.intent], r.commercial ? "yes" : "no", r.brandName ?? BRAND_LABEL[r.brand], r.score, r.position, r.tracked ? "yes" : "no", r.competition, r.lowBid, r.highBid, r.change === null ? "" : Math.round(r.change * 100)])]
+  return [head, ...rows.map((r) => [r.keyword, r.searches, INTENT_LABEL[r.intent], r.commercial ? "yes" : "no", r.brandName ?? BRAND_LABEL[r.brand], r.score, positionOf(r), r.tracked ? "yes" : "no", r.competition, r.lowBid, r.highBid, r.change === null ? "" : Math.round(r.change * 100)])]
     .map((line) => line.map(esc).join(",")).join("\n");
 }
 
@@ -313,7 +317,7 @@ export function cleanStrategy(raw: unknown, ideas: Idea[], site: string | null, 
  */
 export function ideasForAi(rows: IdeaRow[], max = 250): IdeaRow[] {
   const top = sortIdeas(rows.filter((r) => r.searches), "score", true, true);
-  const ranked = sortIdeas(rows.filter((r) => r.position !== null), "score", true, true);
+  const ranked = sortIdeas(rows.filter((r) => r.gsc), "score", true, true);
   const all = [...new Map([...ranked, ...top].map((r) => [r.keyword, r])).values()];
   const com = all.filter((r) => r.commercial), rest = all.filter((r) => !r.commercial);
   // Non-commercial: a quarter of the room, or more only when there aren't enough commercial keywords to fill it.
@@ -374,6 +378,7 @@ export function gscExtraQueries(gsc: Map<string, GscInfo>, have: Set<string>, ma
 /** What Search Console says about a keyword for this site. */
 export function gscStatus(g: GscInfo | null | undefined): GscStatus {
   if (!g || !g.impressions) return "none";
+  if (!enoughData(g.impressions)) return "showing";
   // More than one page is normal; it is a "split" only when no page clearly wins (top page under 60% of impressions, or off page one).
   if (g.position <= 3) return "winning";
   const real = g.pages.filter((p) => p.impressions >= 10 && p.impressions >= g.impressions * 0.15);

@@ -8,6 +8,7 @@ import { getSetting } from "./settings";
 import { readPageMarkdown } from "./page-reader";
 import type { RefreshCandidate } from "./refresh-candidates";
 import type { Range } from "./dates";
+import { enoughData } from "./seo-number-rules";
 import { getConnection } from "./site-connections";
 import { wpPageStructure } from "./onpage/changes";
 import { cleanPlan, pageTypeOf, planMarkdown, TYPE_RULES, PAGE_TYPE_LABEL, BUILDER_LABEL, type AiBlocksOutput, type PageStructure } from "./onpage/blocks";
@@ -40,7 +41,7 @@ export async function buildGmbDraft(c: Client, current: Range, kind: GmbKind, br
 export async function buildRefreshDraft(c: Client, current: Range, item: RefreshCandidate, extra: Record<string, unknown> = {}) {
   let live: { title: string; text: string };
   try { live = await readPageMarkdown(c, item.page); } catch { throw new Error("The live page could not be read. Paste its current copy in the form below instead."); }
-    const evidence=`Search Console, ${current.start} to ${current.end}: ${item.clicks} clicks${item.prevClicks===null?"":` (previous period ${item.prevClicks})`}, ${item.impressions} impressions${item.impressions?`, CTR ${item.ctr.toFixed(1)}%, average position ${item.position.toFixed(1)}`:""}.\nWhy this page needs a refresh:\n${item.reasons.map(r=>`- ${r}`).join("\n")}\nSearch queries:\n${item.queries.map(q=>`- ${q.query}: position ${q.position.toFixed(1)}, ${q.impressions} impressions, ${q.clicks} clicks`).join("\n")}\nImprovements to apply:\n${item.suggestions.map(x=>`- ${x}`).join("\n")}`;
+    const evidence=`Search Console, ${current.start} to ${current.end}: ${item.clicks} clicks${item.prevClicks===null?"":` (previous period ${item.prevClicks})`}, ${item.impressions} impressions${!item.impressions?"":enoughData(item.impressions)?`, CTR ${item.ctr.toFixed(1)}%, average position ${item.position.toFixed(1)}`:" (too little data for a CTR or a position)"}.\nWhy this page needs a refresh:\n${item.reasons.map(r=>`- ${r}`).join("\n")}\nSearch queries:\n${item.queries.map(q=>`- ${q.query}: ${enoughData(q.impressions)?`position ${q.position.toFixed(1)}`:"too little data for a position"}, ${q.impressions} impressions, ${q.clicks} clicks`).join("\n")}\nImprovements to apply:\n${item.suggestions.map(x=>`- ${x}`).join("\n")}`;
   const links = await internalLinkPlan(c, [live.title, ...item.queries.slice(0, 8).map(q => q.query)], item.page);
   // WordPress with plugin 1.3: edit the page's own text blocks in place, so its design stays exactly as it is.
   const wp = await getConnection(c.id, "wordpress").catch(() => null);

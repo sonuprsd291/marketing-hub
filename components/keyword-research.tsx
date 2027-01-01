@@ -113,23 +113,23 @@ export async function KeywordResearchPage({ searchParams }: { searchParams: SP }
 
 function Report({ c, research, rows, view, ai }: { c: { id: string; name: string }; research: KeywordResearch; rows: IdeaRow[]; view: "plan" | "keywords" | "pages"; ai: boolean }) {
   const com = rows.filter((r) => r.commercial), hasGsc = rows.some((r) => r.gsc);
-  const pages = pageMap(rows);
+  const pages = pageMap(rows); // empty for research saved without pages (a keyword pull): which page ranks is then not known
   const tiles: { label: string; value: number; sub: string; tone?: string }[] = [
     { label: "Commercial keywords", value: com.length, sub: `${sum(com)} searches / mo · the priority`, tone: "border-emerald-200 bg-emerald-50/40" },
     ...(research.goal ? [{ label: "Match the goal", value: rows.filter((r) => r.goalFit).length, sub: `${rows.filter((r) => r.goalFit && r.commercial).length} commercial` }] : []),
     ...(hasGsc ? [
-      { label: "Already ranking", value: rows.filter((r) => r.gsc).length, sub: `on ${pages.length} page${pages.length === 1 ? "" : "s"} (Search Console)` },
+      { label: "Already ranking", value: rows.filter((r) => r.gsc).length, sub: pages.length ? `on ${pages.length} page${pages.length === 1 ? "" : "s"} (Search Console)` : "in Search Console" },
       { label: "Quick wins", value: rows.filter((r) => r.gscStatus === "quick_win" || r.gscStatus === "low_ctr").length, sub: "positions 4–20 or low CTR" },
-      { label: "Split across pages", value: rows.filter((r) => r.gscStatus === "split").length, sub: "pages competing with each other" },
+      ...(pages.length ? [{ label: "Split across pages", value: rows.filter((r) => r.gscStatus === "split").length, sub: "pages competing with each other" }] : []),
     ] : []),
-    { label: "Commercial, no page yet", value: com.filter((r) => !r.page).length, sub: "need a new or better page" },
+    { label: "Commercial, no page yet", value: com.filter((r) => !r.gsc).length, sub: "need a new or better page" },
   ];
   const tab = (key: string, label: string) => <Link href={`/seo/keywords?${new URLSearchParams({ client: c.id, r: research.id, view: key })}`} aria-current={view === key ? "page" : undefined} className={`btn btn-sm ${view === key ? "btn-primary" : ""}`}>{label}</Link>;
   const origins: [string, keyof typeof SEED_ORIGIN_LABEL][] = Object.keys(research.seedOrigin ?? {}).length ? Object.entries(research.seedOrigin) : research.seeds.map((k) => [k, "you"]);
   return <section className="mt-8">
     <div className="mb-2 flex flex-wrap items-center gap-3">
       <h2 className="text-lg font-semibold text-slate-900">{research.goal || research.seeds.join(", ") || research.url}</h2>
-      <div className="ml-auto flex gap-2">{tab("plan", research.strategy ? "Plan" : "Plan (not built)")}{tab("keywords", `Keywords (${rows.length})`)}{hasGsc && tab("pages", `Pages (${pages.length})`)}</div>
+      <div className="ml-auto flex gap-2">{tab("plan", research.strategy ? "Plan" : "Plan (not built)")}{tab("keywords", `Keywords (${rows.length})`)}{hasGsc && tab("pages", pages.length ? `Pages (${pages.length})` : "Pages")}</div>
     </div>
     <p className="mb-4 text-sm text-slate-500">
       {rows.length} keywords · {research.source === "search_console" ? "Search Console" : research.source.startsWith("dataforseo") ? "DataForSEO" : "Google Keyword Planner"}{research.gsc && research.source !== "search_console" ? " + Search Console" : ""} · {LOCATIONS.find((l) => l.code === research.locationCode)?.label ?? research.locationCode} · {dateTime(research.createdAt)}
@@ -147,17 +147,18 @@ function Report({ c, research, rows, view, ai }: { c: { id: string; name: string
 /** Which page Google shows for which keywords (Search Console), plus commercial keywords with no page yet. */
 function PageMapView({ rows }: { rows: IdeaRow[] }) {
   const groups = pageMap(rows), byKey = new Map(rows.map((r) => [r.keyword, r]));
-  const gaps = rows.filter((r) => r.commercial && !r.page && (r.searches ?? 0) > 0).sort((a, b) => b.score - a.score).slice(0, 40);
+  const gaps = rows.filter((r) => r.commercial && !r.gsc && (r.searches ?? 0) > 0).sort((a, b) => b.score - a.score).slice(0, 40);
   return <div className="space-y-6">
     <Card title="Page map" padded={false}>
       <p className="px-5 pt-4 text-sm text-slate-600">From Search Console, last {GSC_DAYS} days: the page Google shows most for each keyword. Green = commercial, amber = split with another page. One page should own one topic.</p>
+      {!groups.length && rows.some((r) => r.gsc) && <p className="px-5 py-4 text-sm text-slate-600">This research was saved without pages. Start a new one to see which page ranks for which keyword.</p>}
       <ul className="divide-y divide-slate-100">{groups.map((g) => <li key={g.page} className="px-5 py-4">
         <div className="flex flex-wrap items-center gap-2">
           <a href={g.page} target="_blank" rel="noreferrer" className="font-medium text-blue-700">{path(g.page)}</a>
           <span className="text-xs text-slate-500">{g.keywords.length} keyword{g.keywords.length === 1 ? "" : "s"} · {g.clicks} clicks · {g.impressions} impressions · {g.commercial} commercial</span>
           {g.split > 0 && <Badge tone="amber">{g.split} split</Badge>}
         </div>
-        <div className="mt-2 flex flex-wrap gap-1.5">{g.keywords.slice(0, 40).map((k) => { const r = byKey.get(k)!; return <span key={k} title={GSC_HELP[r.gscStatus]} className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs ${r.gscStatus === "split" ? "bg-amber-50 text-amber-900" : r.commercial ? "bg-emerald-50 text-emerald-900" : "bg-slate-100 text-slate-700"}`}>{k}<span className="opacity-60">#{Math.round(r.position ?? 0)}</span></span>; })}</div>
+        <div className="mt-2 flex flex-wrap gap-1.5">{g.keywords.slice(0, 40).map((k) => { const r = byKey.get(k)!; return <span key={k} title={GSC_HELP[r.gscStatus]} className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs ${r.gscStatus === "split" ? "bg-amber-50 text-amber-900" : r.commercial ? "bg-emerald-50 text-emerald-900" : "bg-slate-100 text-slate-700"}`}>{k}<span className="opacity-60">{r.position === null ? "too little data" : `#${Math.round(r.position)}`}</span></span>; })}</div>
       </li>)}</ul>
     </Card>
     {gaps.length > 0 && <Card title={`Commercial keywords with no page · ${gaps.length}`}>
@@ -179,7 +180,7 @@ function Plan({ c, research, rows, ai }: { c: { id: string; name: string }; rese
     <p className="mb-4 text-sm text-slate-600">{ai ? "The plan wasn't built for this research. Build it now." : "The plan needs an AI provider (Settings → Connections). Meanwhile, the Keywords and Pages tabs show everything found."} The AI sets aside keywords {c.name} can&apos;t serve, groups the rest by intent, gives each group one page (the page that already ranks in Search Console, or a new one) and puts commercial pages first.</p>
     {rebuild}
   </Card>;
-  const chip = (k: string) => { const r = byKey.get(k); return <span key={k} title={r ? GSC_HELP[r.gscStatus] : undefined} className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs ${r?.goalFit ? "bg-blue-50 text-blue-900" : "bg-slate-100 text-slate-700"}`}>{k}<span className="text-slate-400">{volumeLabel(r?.searches)}</span>{r?.position ? <span className="text-blue-700">#{Math.round(r.position)}</span> : null}</span>; };
+  const chip = (k: string) => { const r = byKey.get(k); return <span key={k} title={r ? GSC_HELP[r.gscStatus] : undefined} className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs ${r?.goalFit ? "bg-blue-50 text-blue-900" : "bg-slate-100 text-slate-700"}`}>{k}<span className="text-slate-400">{volumeLabel(r?.searches)}</span>{r?.position ? <span className="text-blue-700">#{Math.round(r.position)}</span> : r?.gsc ? <span className="text-slate-400">position: too little data</span> : null}</span>; };
   return <div className="space-y-6">
     <Card title="Strategy" actions={<span className="text-xs text-slate-500">Built {dateTime(new Date(s.createdAt))}</span>}>
       <p className="whitespace-pre-line text-sm leading-relaxed text-slate-700">{s.summary}</p>

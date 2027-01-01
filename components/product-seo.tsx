@@ -3,6 +3,7 @@ import { ChooseClient } from "@/components/choose-client";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { loadProductAudit } from "@/lib/product-seo";
 import { prettyDate } from "@/lib/dates";
+import { enoughData } from "@/lib/seo-number-rules";
 import { PageHeader, Card, Empty, Flash, Badge } from "./ui";
 import Link from "@/components/client-link";
 import { getLink } from "@/lib/client-integrations";
@@ -47,7 +48,7 @@ export async function ProductSeo({ searchParams }: { searchParams: SP }) {
                 <td className="max-w-[240px] whitespace-normal"><a href={r.url} target="_blank" rel="noreferrer" className="link font-medium">{r.h1 || path(r.url)}</a></td>
                 <td className="whitespace-normal"><div className="flex max-w-[320px] flex-wrap gap-1">{r.issues.map((x) => <Badge key={x} tone="amber">{x}</Badge>)}</div></td>
                 <td className="max-w-[280px] truncate text-slate-600" title={r.title}>{r.title || <em className="text-slate-400">none</em>}</td>
-                <td className="text-slate-600">{r.impressions ? `${r.impressions} impr. · pos ${r.position}` : "—"}</td>
+                <td className="text-slate-600">{r.impressions ? `${r.impressions} impr. · ${enoughData(r.impressions) ? `pos ${r.position}` : "too little data"}` : "—"}</td>
               </tr>)}</tbody></table></div></Card>}
           <p className="mt-3 text-xs text-slate-500">Ticked products (up to 15 per batch) get a new title, meta description and alt text for images without one. Nothing changes on the store until you approve it in Approvals; Shopify and WooCommerce (DBS SEO Connector) changes go live automatically after approval.</p>
         </form>}

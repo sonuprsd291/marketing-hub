@@ -2,6 +2,7 @@
 import { Select } from "@/components/select";
 import {useState} from 'react';
 import {MAIN_KEYWORD,SUGGESTED_KEYWORD,type TargetChoice} from '@/lib/page-keyword-rules';
+import {enoughData} from '@/lib/seo-number-rules';
 
 const CUSTOM=-1;
 /** Pick the keyword the snippet must be written around. A keyword the Keyword Review gave to another page can't be picked. One where another page only ranks higher can: nobody has decided it yet, so the form explains that. */
@@ -12,7 +13,7 @@ export function CtrTargetKeyword({options,start}:{options:TargetChoice[];start:n
  return <div className="space-y-2">
   <label className="block"><span className="label">Target keyword</span>
    {options.length>0&&<Select className="input" value={choice} onChange={e=>setChoice(Number(e.target.value))} aria-label="Target keyword">
-    {options.map((o,i)=><option key={o.query} value={i} disabled={!!o.blocked}>{o.elsewhere||o.blocked?'⚠ ':''}{o.query}{o.own?` · ${o.own==='main'?MAIN_KEYWORD:SUGGESTED_KEYWORD}`:''}{o.impressions>0?` · ${o.impressions.toLocaleString()} impressions · pos ${o.position.toFixed(1)}`:' · not seen in Search Console for this page'}{o.blocked?' · can’t be used here':o.elsewhere?' · another page ranks higher':''}</option>)}
+    {options.map((o,i)=><option key={o.query} value={i} disabled={!!o.blocked}>{o.elsewhere||o.blocked?'⚠ ':''}{o.query}{o.own?` · ${o.own==='main'?MAIN_KEYWORD:SUGGESTED_KEYWORD}`:''}{o.impressions>0?` · ${o.impressions.toLocaleString()} impressions · ${enoughData(o.impressions)?`pos ${o.position.toFixed(1)}`:'too little data'}`:' · not seen in Search Console for this page'}{o.blocked?' · can’t be used here':o.elsewhere?` · another page ranks ${enoughData(o.impressions)?'higher':'for it'}`:''}</option>)}
     <option value={CUSTOM}>Type my own keyword…</option>
    </Select>}
    {picked?<input type="hidden" name="targetKeyword" value={picked.query}/>:<input name="targetKeyword" required minLength={2} maxLength={80} className={`input ${options.length?'mt-2':''}`} value={custom} onChange={e=>setCustom(e.target.value)} placeholder="e.g. piano lessons for beginners"/>}

@@ -263,7 +263,7 @@ function businessBlocks(d: ReportData) {
     // Without any totals, only the lists that do hold a figure are worth showing.
     const { targets = [], keywords: k } = d.seo, withTargets = !empty || targets.some((t) => t.position != null || t.prevPosition != null || t.impressions || t.prevImpressions);
     const lists = (d.seo.topKeywords.length
-      ? sub("Top search terms (last 28 days)") + numberTable([0, "35%", "24%"], 280, ["Search term", "Clicks", "Impressions", "Position"], d.seo.topKeywords.map((k) => [esc(k.query), num(k.clicks), num(k.impressions), k.position.toFixed(1)]))
+      ? sub("Top search terms (last 28 days)") + numberTable([0, "35%", "24%"], 280, ["Search term", "Clicks", "Impressions", "Position"], d.seo.topKeywords.map((k) => [esc(k.query), num(k.clicks), num(k.impressions), positionText(k.position, k.impressions)]))
       : "") + (withTargets ? targetsHtml(targets, known(d.seo)) : "") + (k && terms.now ? keywordsHtml(k, terms.before) : "");
     if (empty && !lists) noData.push("Google search");
     else sections.push((empty ? H2(title) + small(`There are no totals from Google for this ${period} or the one before.`) :

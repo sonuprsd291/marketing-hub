@@ -67,7 +67,7 @@ export function impactOf(i: Pick<SavedIdea, "type" | "keywords" | "data">, facts
   if (page && area !== "article") {
     if (!p || p.impressions < MIN_IMPRESSIONS && p.prevClicks < MIN_IMPRESSIONS) return UNKNOWN;
     const seen = `The page was seen ${n(p.impressions)} times`;
-    if (area === "title") { const g = p.impressions * Math.max(0, benchmarkCtr(p.position) - p.ctr) / 100; return { level: level(g), score: g, why: `${seen} and clicked ${n(p.clicks)} times${p.impressions ? `, at position ${p.position.toFixed(1)}` : ""}` }; }
+    if (area === "title") { const g = p.impressions * Math.max(0, benchmarkCtr(p.position) - p.ctr) / 100; return { level: level(g), score: g, why: `${seen} and clicked ${n(p.clicks)} times${p.impressions >= MIN_IMPRESSIONS ? `, at position ${p.position.toFixed(1)}` : ""}` }; }
     const lost = p.prevClicks - p.clicks;
     if (area === "content" && lost > 0) return { level: level(lost), score: lost, why: `The page lost ${n(lost)} clicks (${n(p.prevClicks)} to ${n(p.clicks)})` };
     const g = area === "content" && p.position >= 8 && p.position <= 20 ? p.impressions * 0.04 : p.clicks * 0.1;

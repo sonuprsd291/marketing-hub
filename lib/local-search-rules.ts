@@ -2,6 +2,7 @@
  * "Near me" and city searches from Search Console, grouped by place, with the page that ranks. Pure: no server imports, so scripts/test-local-growth.mjs can load it.
  */
 import { pagesNaming } from "./local-pages-rules";
+import { enoughData } from "./seo-number-rules";
 import { SAME_CITY } from "./seo-sop-keywords";
 
 export const NEAR_ME = ["near me", "near by me", "nearby", "near by", "nearest", "closest", "close to me", "around me", "in my area", "mere paas", "mere pass", "aas paas", "मेरे पास", "मेरे नजदीक", "आस पास"];
@@ -40,8 +41,6 @@ export type SearchGroup = {
   better: string | null; /** False only when the site's pages are known and none is about this place. */ hasPage: boolean;
 };
 const avg = (sum: number, n: number) => (n ? Math.round((sum / n) * 10) / 10 : null);
-/** Averages from fewer views than this jump around, so no change is shown. */
-const MIN_VIEWS = 5;
 const top = (rows: PageOf[]) => { const m = new Map<string, { c: number; i: number }>(); for (const r of rows) { const x = m.get(r.page) ?? { c: 0, i: 0 }; m.set(r.page, { c: x.c + r.clicks, i: x.i + r.impressions }); } return [...m].sort((a, b) => b[1].c - a[1].c || b[1].i - a[1].i)[0]?.[0] ?? null; };
 const path = (u: string) => { try { return new URL(u).pathname.replace(/\/+$/, "").toLowerCase(); } catch { return u; } };
 
@@ -54,13 +53,13 @@ export function groupSearches(rows: SearchRow[], pages: PageOf[], places: Place[
     const now = list.filter((r) => r.impressions > 0);
     if (!now.length) return [];
     const sum = (k: Exclude<keyof SearchRow, "query">) => list.reduce((n, r) => n + r[k], 0);
-    const searches = now.map((r) => ({ query: r.query, clicks: r.clicks, impressions: r.impressions, position: avg(r.positionSum, r.impressions)!, before: r.impressions >= MIN_VIEWS && r.prevImpressions >= MIN_VIEWS ? avg(r.prevPositionSum, r.prevImpressions) : null, page: top(pageRows.get(r.query) ?? []) })).sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions || a.query.localeCompare(b.query));
+    const searches = now.map((r) => ({ query: r.query, clicks: r.clicks, impressions: r.impressions, position: avg(r.positionSum, r.impressions)!, before: enoughData(r.impressions) && enoughData(r.prevImpressions) ? avg(r.prevPositionSum, r.prevImpressions) : null, page: top(pageRows.get(r.query) ?? []) })).sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions || a.query.localeCompare(b.query));
     const page = top(now.flatMap((r) => pageRows.get(r.query) ?? [])), p = places.find((x) => x.name === place);
     // A page that ranks counts even when the sitemap leaves it out.
     const known = [...new Set([...sitePages, ...searches.flatMap((s) => s.page ?? [])])], own = p ? [...new Set(p.words.flatMap((w) => pagesNaming(w, known)))] : [];
     return [{
-      place, clicks: sum("clicks"), prevClicks: compared ? sum("prevClicks") : null, impressions: sum("impressions"), position: avg(sum("positionSum"), sum("impressions"))!, before: sum("prevImpressions") >= MIN_VIEWS ? avg(sum("prevPositionSum"), sum("prevImpressions")) : null,
-      close: searches.filter((s) => s.position > 3 && s.position <= 20 && s.impressions >= MIN_VIEWS).length, total: searches.length, searches: searches.slice(0, show), page,
+      place, clicks: sum("clicks"), prevClicks: compared ? sum("prevClicks") : null, impressions: sum("impressions"), position: avg(sum("positionSum"), sum("impressions"))!, before: enoughData(sum("impressions")) && enoughData(sum("prevImpressions")) ? avg(sum("prevPositionSum"), sum("prevImpressions")) : null,
+      close: searches.filter((s) => s.position > 3 && s.position <= 20 && enoughData(s.impressions)).length, total: searches.length, searches: searches.slice(0, show), page,
       better: own.length && page && !own.some((o) => path(o) === path(page)) ? own[0] : null, hasPage: !p || !sitePages.length || own.length > 0,
     }];
   }).sort((a, b) => Number(!!a.place) - Number(!!b.place) || b.clicks - a.clicks || b.impressions - a.impressions);

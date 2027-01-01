@@ -21,6 +21,7 @@ import { draftLocalPage, localPagesReport } from "./local-pages";
 import { cleanFigures, cleanMapsUrl, cleanReview, type ReviewInsightsData } from "./review-insight-rules";
 import { addServices, hideName, pickPlace } from "./mcp-local-rules";
 import { dataNote, readGap, withFailure } from "./mcp-number-rules";
+import { enoughData, TOO_LITTLE } from "./seo-number-rules";
 
 /** Local SEO for the Claude connector. Everything here reads, or saves a draft or a note in the Hub: nothing reaches Google or a website without a person's approval. */
 
@@ -56,13 +57,14 @@ export const profileDetails = (c: Client, a: { location?: string }) => plain(asy
 export const searches = (c: Client, a: { days?: number; start?: string; end?: string }) => plain(async () => {
   if (!c.gscSiteUrl) throw new ToolError(`${c.name} has no Search Console connected (Client setup).`);
   const r = range(a), s = await localSearches(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }), r1 = (n: number | null) => (n === null ? null : Math.round(n * 10) / 10);
+  const ranks = (x: { impressions: number; position: number; before: number | null }) => (enoughData(x.impressions) ? { position: r1(x.position), positionBefore: r1(x.before) } : { position: null, positionBefore: null, positionNote: TOO_LITTLE });
   if (!s.fair) return { client: c.name, searches: [], latestDay: s.lastDay, note: "No Search Console data for these dates yet." };
   return {
     client: c.name, range: s.fair.cur, previousRange: s.fair.prev,
     places: s.groups.map((g) => ({
-      place: g.place || "Near me", clicks: g.clicks, clicksBefore: g.prevClicks, timesShown: g.impressions, position: r1(g.position), positionBefore: r1(g.before), searches: g.total, closeToTop3: g.close, rankingPage: g.page,
+      place: g.place || "Near me", clicks: g.clicks, clicksBefore: g.prevClicks, timesShown: g.impressions, ...ranks(g), searches: g.total, closeToTop3: g.close, rankingPage: g.page,
       ...(g.better ? { problem: `Google shows another page than the one about ${g.place}: ${g.better}` } : !g.hasPage ? { problem: `The website has no page for ${g.place}.` } : {}),
-      top: g.searches.map((x) => ({ search: x.query, clicks: x.clicks, timesShown: x.impressions, position: r1(x.position), positionBefore: r1(x.before), page: x.page })),
+      top: g.searches.map((x) => ({ search: x.query, clicks: x.clicks, timesShown: x.impressions, ...ranks(x), page: x.page })),
     })),
     notShownFor: s.unseen, link: link(c, "searches"), note: `Website results in Google Search only, not the map. ${s.compared ? "Days Google has data for, compared with equally many days before." : "Too few of the days before are stored to compare clicks: clicksBefore is not known, which is not 0."}`,
   };

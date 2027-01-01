@@ -12,11 +12,11 @@ import { pageTotalsFor } from "./page-totals";
 import { crawlVerdict } from "./crawl-math";
 import { isPageUrl } from "./index-coverage-math";
 import { judgeDetail, type PageStats, type Judgement } from "./seo-outcome-math";
-import { compareSearches, freezeBlock, indexSite, isFrozen, pageKeyOf, redirectRisk, releaseWindows, urlVariants, FREEZE_DAYS, FREEZE_FIELDS, GSC_DELAY, type PageSearch, type RedirectRisk, type SiteIndex } from "./seo-safe-rules";
+import { freezeBlock, indexSite, isFrozen, pageKeyOf, redirectRisk, releaseWindows, urlVariants, FREEZE_DAYS, FREEZE_FIELDS, GSC_DELAY, PAGE_SEARCHES, type PageSearch, type RedirectRisk, type SiteIndex } from "./seo-safe-rules";
 
 type Win = { start: string; end: string };
 export type PageNumbers = PageStats & Win & { searches: PageSearch[] };
-export type ReleaseResult = { after: PageNumbers; verdict: Judgement["verdict"]; expected: number; note: string | null; searches: ReturnType<typeof compareSearches>; at: string };
+export type ReleaseResult = { after: PageNumbers; verdict: Judgement["verdict"]; expected: number; note: string | null; at: string };
 
 // ─── The site's own pages ───────────────────────────────
 /** Working pages of the site (sitemap, plus pages Google shows), with title and H1 from the last page check. Reads the sitemap once if it was never read. */
@@ -92,7 +92,7 @@ export async function pageNumbers(clientId: string, url: string, w: Win): Promis
   return {
     ...w, clicks, impressions, ctr: impressions ? Math.round((clicks / impressions) * 10000) / 100 : 0,
     position: impressions ? Math.round((sum("positionSum") / impressions) * 10) / 10 : 0,
-    searches: rows.filter((r) => r.query).sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions).slice(0, 25),
+    searches: rows.filter((r) => r.query).sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions).slice(0, PAGE_SEARCHES),
   };
 }
 /** The whole site, from Google's site totals (hidden searches included), as the page numbers are. */
@@ -188,7 +188,7 @@ export async function compareReleases(limit = 60): Promise<number> {
       if (!before || !after) continue; // data not loaded yet: try again tomorrow
       const [siteBefore, siteAfter] = await Promise.all([siteNumbers(r.clientId, w.before), siteNumbers(r.clientId, w.after)]);
       const j = judgeDetail("refresh", before, after, { before: siteBefore, after: siteAfter });
-      const result: ReleaseResult = { after, verdict: j.verdict, expected: j.expected, note: j.note ?? null, searches: compareSearches(before.searches, after.searches), at: new Date().toISOString() };
+      const result: ReleaseResult = { after, verdict: j.verdict, expected: j.expected, note: j.note ?? null, at: new Date().toISOString() };
       await db.update(seoReleases).set({ baseline: before, result }).where(eq(seoReleases.id, r.id));
       n++;
     } catch { /* one page's failure must not stop the others */ }
