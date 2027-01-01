@@ -29,7 +29,7 @@ before(async () => {
   [c, other] = await db.insert(clients).values([{ name: NAME, active: true, website: "https://care.example" }, { name: `${NAME} 2`, active: true }]).returning();
   await saveLink(c.id, "gbp", configOf([{ location: loc("1"), title: "Care", address: "1 Road, Uttam Nagar, Delhi, Delhi", rating: "4.80", reviewCount: "320" }, { location: loc("2"), title: "Care", address: "2 Lane, Pune, Maharashtra", rating: "4.50", reviewCount: "40" }]));
   for (let d = 3; d <= 80; d++) await db.insert(gbpDaily).values(["1", "2"].map((l) => ({ clientId: c.id, location: l, date: daysAgo(d), views: 10, calls: d <= 32 ? 2 : 1, websiteClicks: 1, directions: 1 })));
-  await db.insert(gbpReviews).values([[5, "Really same day repair, thanks"], [5, "Got same day repair in Delhi"], [5, "same day repair again, call 98765 43210"], [5, "Kind staff and fair price"], [4, "Good work on my Dell"], [2, "Sent messages, no reply for a week"], [5, null]].map(([rating, comment], i) => ({ name: `${loc(i === 5 ? "2" : "1")}/reviews/${i}`, clientId: c.id, reviewer: `Person ${i} Surname`, rating, comment, createdAt: new Date(Date.now() - (i + 2) * 86400000) })));
+  await db.insert(gbpReviews).values([[5, "Really same day repair, thanks"], [5, "Got same day repair in Delhi"], [5, "same day repair again, call 98765 43210"], [5, "Kind staff and fair price"], [4, "Good work on my Dell"], [2, "Sent messages, no reply for a week. Surname"], [5, null]].map(([rating, comment], i) => ({ name: `${loc(i === 5 ? "2" : "1")}/reviews/${i}`, clientId: c.id, reviewer: `Person ${i} Surname`, rating, comment, createdAt: new Date(Date.now() - (i + 2) * 86400000) })));
   const f = (d, query, page, clicks, impressions, position) => ({ clientId: c.id, date: daysAgo(d), query, page, clicks, impressions, positionSum: position * impressions });
   await db.insert(gscFacts).values([f(5, "laptop repair near me", "", 4, 50, 6), f(5, "laptop repair near me", "https://care.example/#top", 4, 50, 6), f(35, "laptop repair near me", "", 1, 50, 9), f(6, "laptop repair pune", "", 1, 20, 12), f(6, "laptop repair pune", "https://care.example/", 1, 20, 12), f(6, "laptop repair", "", 9, 90, 3)]);
   await db.insert(gscFactDays).values(Array.from({ length: 70 }, (_, i) => ({ clientId: c.id, date: daysAgo(i + 3) })));
@@ -98,14 +98,19 @@ test("reviews are sorted by AI without names or numbers, and counted by the Hub"
   assert.equal((await reviewInsights(c.id)).written, 6);
   const d = await readReviews(c);
   assert.doesNotMatch(asked.at(-1), /Surname|98765/);
-  assert.equal(d.praise[0].count, 3); assert.notEqual(d.praise[0].quote, "invented words here"); assert.equal(d.complaints[0].quote, "Sent messages, no reply for a week", "too short to quote: the whole review instead");
+  assert.equal(d.praise[0].count, 3); assert.notEqual(d.praise[0].quote, "invented words here"); assert.equal(d.complaints[0].quote, "Sent messages, no reply for a week. [name]", "too short to quote: the whole review instead, without the name it is signed with");
   assert.match(await customerNotes(c.id), /Same day repair/); assert.equal(await customerNotes(other.id), "");
   await assert.rejects(readReviews(other), /At least 5/);
+  // Themes saved before names were left out: clean wherever they are read, untouched where they are stored.
+  const old = { read: d.read, praise: d.praise, complaints: [{ ...d.complaints[0], quote: "no reply for a week. Surname" }], phrases: d.phrases };
+  await db.update(gbpInsights).set({ data: old }).where(eq(gbpInsights.clientId, c.id));
+  assert.equal((await reviewInsights(c.id)).data.complaints[0].quote, "no reply for a week. [name]");
+  assert.deepEqual((await db.select().from(gbpInsights).where(eq(gbpInsights.clientId, c.id)))[0].data, old);
 });
 test("a complaint becomes one internal task", async () => {
   await addComplaintTask(c, "Slow replies", user.id); await assert.rejects(addComplaintTask(c, "Slow replies", user.id), /already/); await assert.rejects(addComplaintTask(c, "Nope", user.id));
   const [t, ...rest] = await db.select().from(tasks).where(eq(tasks.clientId, c.id));
-  assert.equal(rest.length, 0); assert.equal(t.clientVisible, false); assert.match(t.description, /Answer within an hour/);
+  assert.equal(rest.length, 0); assert.equal(t.clientVisible, false); assert.match(t.description, /“no reply for a week\. \[name\]”\n\nIdea: Answer within an hour/);
 });
 test("themes are dropped after 30 days", async () => {
   await db.update(gbpInsights).set({ createdAt: new Date(Date.now() - 31 * 86400000) }).where(eq(gbpInsights.clientId, c.id));

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
-const {outsideWork,shapeWork,workSentence,shorten,WORK_GROUPS,MAX_LOG_ITEMS}=require('../lib/report-work-rules.ts');
+const {outsideWork,replyLine,shapeWork,workSentence,shorten,WORK_GROUPS,MAX_LOG_ITEMS}=require('../lib/report-work-rules.ts');
 const {renderReportHtml}=require('../lib/report-html.ts');
 
 const raw={
@@ -51,6 +51,15 @@ test('report shows a brief near the top and the full log at the end',()=>{
   assert.ok(!html.includes('Old style'),'old-style task table is replaced by the full log');
   const old=renderReportHtml({agency:'DBS',footer:null,data:{...data,work:undefined},summary:'',clientName:'Acme'});
   assert.ok(old.includes('Old style'),'reports stored before this change still render their task list');
+});
+
+test('only the client\'s own report says who wrote a review: the AI that writes the summary is not told',()=>{
+  const line=(day,rating,reviewer)=>({day:`2026-11-${day}`,what:replyLine(rating,reviewer),detail:'Thank you!'});
+  const work=shapeWork({tasks:[{day:'2026-11-02',what:'Call list from the fair (SEO)'}],reviews:[line('05',5,'Asha Rao'),line('04',1,'Vik from\nAcme'),line('03',4,null)]});
+  assert.equal(workSentence(work),'Work done by the agency this period: 1 task completed (e.g. Call list from the fair (SEO)); 3 reviews answered (e.g. Replied to a 5-star review; Replied to a 1-star review).');
+  const period={start:'2026-11-01',end:'2026-11-30'},html=renderReportHtml({agency:'DBS',footer:null,summary:'All good.',clientName:'Acme',data:{type:'monthly',client:{name:'Acme',currency:'INR',website:null},period,previous:period,seoPeriod:period,social:{published:0},alerts:[],work}});
+  const [brief,log]=html.split('All good.');
+  for(const part of [brief,log])assert.match(part,/Replied to a 5-star review from Asha Rao/);
 });
 
 test('work logged outside the Hub is one line per change, with every page and the reason',()=>{

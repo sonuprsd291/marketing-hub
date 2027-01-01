@@ -7,7 +7,7 @@ import { hideName } from "./mcp-local-rules";
 import { ACTION_LABEL } from "./paid-limits";
 import { serviceLabel, taskLinks, recurrenceLabel, countLabel } from "./task-rules";
 import { doneIn } from "./tasks";
-import { outsideWork, shapeWork, shorten, type WorkItem, type AllWork } from "./report-work-rules";
+import { outsideWork, replyLine, shapeWork, shorten, type WorkItem, type AllWork } from "./report-work-rules";
 import type { Range } from "./dates";
 
 const ist = (d: string, end = false) => new Date(`${d}T${end ? "23:59:59.999" : "00:00:00"}+05:30`);
@@ -55,7 +55,7 @@ export async function allWorkFor(clientId: string, period: Range, { names = true
     ],
     ads: ads.map((a) => ({ day: day(a.appliedAt!), what: `${ACTION_LABEL[a.action] ?? a.title} · ${PLATFORM[a.platform] ?? a.platform}`, detail: shorten(a.title === ACTION_LABEL[a.action] ? a.reason : a.title, 160) || undefined })),
     social: posts.map((p) => ({ day: day(p.publishedAt!), what: `${p.platforms.map((x) => PLATFORM[x] ?? x).join(" + ")} post`, detail: shorten(p.content, 140), links: p.link ? [{ url: p.link, label: "view" }] : [] })),
-    reviews: reviews.map((r) => ({ day: day(r.repliedAt!), what: `Replied to a ${r.rating}-star review${names && r.reviewer ? ` from ${r.reviewer}` : ""}`, detail: shorten(names ? r.reply ?? "" : hideName(r.reply ?? "", r.reviewer), 160) })),
+    reviews: reviews.map((r) => ({ day: day(r.repliedAt!), what: replyLine(r.rating, names ? r.reviewer : null), detail: shorten(names ? r.reply ?? "" : hideName(r.reply ?? "", r.reviewer), 160) })),
   };
   return shapeWork(raw);
 }

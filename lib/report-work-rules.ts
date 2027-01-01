@@ -45,10 +45,14 @@ export function shapeWork(raw: Record<string, WorkItem[]>): AllWork | undefined 
   return total ? { total, brief, groups } : undefined;
 }
 
-/** One sentence for the AI summary and the no-AI fallback. */
+/** The line for an answered review. Only the client's own report says who wrote it. */
+export const replyLine = (rating: number, reviewer: string | null) => `Replied to a ${rating}-star review${reviewer ? ` from ${reviewer}` : ""}`;
+const withoutReviewer = (line: string) => line.replace(/^(Replied to a \d-star review) from [\s\S]+$/, "$1");
+
+/** One sentence for the AI's briefing. It doesn't say who wrote a review: the summary the AI writes also leaves the Hub through the Claude connector. */
 export function workSentence(w: AllWork | undefined): string | null {
   if (!w) return null;
-  return `Work done by the agency this period: ${w.brief.map((b) => `${b.label}${b.examples.length ? ` (e.g. ${b.examples.join("; ")})` : ""}`).join("; ")}.`;
+  return `Work done by the agency this period: ${w.brief.map((b) => `${b.label}${b.examples.length ? ` (e.g. ${b.examples.map(withoutReviewer).join("; ")})` : ""}`).join("; ")}.`;
 }
 
 /** Work logged by hand (GitHub, WordPress, a developer): pages changed on one day for one reason are one line. */

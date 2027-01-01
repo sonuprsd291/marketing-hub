@@ -11,8 +11,7 @@ import { isEcommerce } from "./client-reporting";
 import { SOURCE_LABEL, type Source } from "./metrics";
 import { NOT_READ, NO_BEFORE, changeIn, changePct, clickShare, dataNote, daysNote, hide, periodNote, periods, readGap, unknown, withFailure } from "./mcp-number-rules";
 import { blank, known } from "./report-data-rules";
-import { hideName } from "./mcp-local-rules";
-import { cleanReview } from "./review-insight-rules";
+import { reviewText } from "./review-insight-rules";
 import { countryCode, deviceCode } from "./gsc-store-math";
 import { volumesFor, livePositions } from "./keyword-data";
 import { MIN_IMPRESSIONS, NOT_SHOWING, TOO_LITTLE, enoughData, noChance } from "./seo-number-rules";
@@ -541,7 +540,7 @@ export async function googleBusiness(c: Client, a: { days?: number; start?: stri
       : { average: null, reviews: null, ...dataNote(withFailure(`${unread}: unknown, not 0.`, link)) },
     reviewFlow: !read ? null : { ...(late ? { countedTo: to.to } : {}), last30Days: flow.last30, last90Days: flow.last90, previous90Days: flow.prev90, daysSinceLastReview: flow.daysSinceLast, usualDaysBetween: flow.typicalGap, status: flow.status, summary: flow.message, perMonth: flow.months },
     // As in local_reviews, the name and contact details stay in the Hub. Cut last: half a phone number would not be recognised.
-    waitingForReply: !read ? null : s.waiting.map((w) => ({ rating: w.rating, comment: hideName(cleanReview(w.comment ?? ""), w.reviewer).slice(0, 500), date: w.createdAt.toISOString().slice(0, 10), hasDraft: !!w.draft, ...(w.branch ? { location: w.branch } : {}) })),
+    waitingForReply: !read ? null : s.waiting.map((w) => ({ rating: w.rating, comment: reviewText(w).slice(0, 500), date: w.createdAt.toISOString().slice(0, 10), hasDraft: !!w.draft, ...(w.branch ? { location: w.branch } : {}) })),
     ...(s.branches.length ? { locations: s.branches.map((b) => ({ location: b.label, address: b.address, ...two(b.cur, b.old).out, rating: b.rating === null ? null : r2(b.rating), reviews: b.reviews || (link.lastSyncAt && !b.error ? 0 : null), ...(b.error ? { problem: b.error } : {}) })) } : {}),
   };
 }

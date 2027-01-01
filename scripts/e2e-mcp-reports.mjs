@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { eq } from "drizzle-orm";
 import { db } from "../lib/db/index.ts";
-import { alertEvents, alerts, clients, metricsDaily, reports, seoIssues, settings } from "../lib/db/schema.ts";
+import { alertEvents, alerts, clients, gbpReviews, metricsDaily, reports, seoIssues, settings } from "../lib/db/schema.ts";
 import * as R from "../lib/mcp-reports.ts";
 import { openAlerts } from "../lib/mcp-tools.ts";
 import { reportHtml } from "../lib/jobs/reports.ts";
@@ -75,6 +75,7 @@ test("without the AI, or when it fails, the client reads plain numbers: no notes
     const day = (source, n, o) => ({ clientId: solo.id, source, date: ago(n), ...o });
     await db.insert(metricsDaily).values([...Array.from({ length: 24 }, (_, i) => day("gsc", i + 1, { clicks: 10, impressions: 100, positionSum: 500 })), ...[1, 2, 3].map((n) => day("google_ads", n, { spend: 100, leads: 1, clicks: 5, impressions: 500 })), ...[9, 10, 11, 12].map((n) => day("ga4", n, { sessions: 40, users: 30, conversions: 2 })), ...[11, 12, 13].map((n) => day("bing", n, { clicks: 3, impressions: 90 }))]);
     await db.insert(alerts).values({ clientId: solo.id, type: "e2e", severity: "critical", message: ALERT, day: ago(1), note: REASON });
+    await db.insert(gbpReviews).values({ name: "e2e-mcp-reports/reviews/1", clientId: solo.id, reviewer: "Asha Rao", rating: 5, comment: "Kind people", reply: "Thank you, Asha!", repliedAt: new Date(Date.now() - 2 * 86400000), createdAt: new Date(Date.now() - 3 * 86400000) });
 
     process.env.AI_API_KEY = ""; const off = await make();
     assert.equal(asked.length, 0);
@@ -90,6 +91,7 @@ test("without the AI, or when it fails, the client reads plain numbers: no notes
     const brief = asked.find((q) => /Tone plan/.test(q));
     assert.match(brief, /\nWebsite: NO DATA imported/); assert.match(brief, /\nBing: NO DATA imported/); assert.match(brief, /MENTION EACH OF THESE ONCE.*: none\.\n/);
     assert.match(brief, /Meta Ads: NO DATA imported/); assert.ok(brief.includes(`${ALERT} — EXPLAINED BY OUR TEAM: ${REASON}`), "the AI still gets its notes");
+    assert.match(brief, /1 review answered \(e\.g\. Replied to a 5-star review\)\./); for (const q of asked) assert.doesNotMatch(q, /Asha|Rao/, "nothing the AI writes can name a reviewer");
     answer = "### Summary\nA steady week."; assert.equal(await make(), answer, "and what it writes is used as it is");
     answer = " "; assert.equal(await make(), off, "an empty answer is a failed one: the report never goes out without a summary");
     assert.ok((await db.query.reports.findFirst({ where: eq(reports.clientId, solo.id), orderBy: (r, { desc }) => desc(r.createdAt) })).teamSummary.length > 20);
@@ -104,7 +106,7 @@ test("without the AI, or when it fails, the client reads plain numbers: no notes
     const old = `### Performance summary\n- Meta Ads: NO DATA imported for this period (account not connected, no delivery, or sync pending). Do not describe this as zero performance, a failure, or a new campaign, and do not recommend actions for it.\n- Single-day automated checks flagged (daily figures): ${ALERT} — EXPLAINED BY OUR TEAM: ${REASON}`;
     const [{ id }] = (await R.listReports({ client: SOLO, status: "queue" })).reports;
     const [row] = await db.update(reports).set({ summary: old }).where(eq(reports.id, id)).returning();
-    const html = await reportHtml(row, solo);
+    const html = await reportHtml(row, solo); assert.match(html, /Replied to a 5-star review from Asha Rao/, "the client's own report does");
     assert.match(html, /Meta Ads: no data available for this period\./); assert.match(html, /Website \(Google Analytics\)<\/h2>(?:(?!<h2).)*No data available for this week\./s); assert.match(html, /Bing search<\/h2>(?:(?!<h2).)*No data available for this week\./s);
     for (const text of [html, (await R.listReports({ id })).summary]) { assert.doesNotMatch(text, /NO DATA|Do not describe|automated checks/); assert.ok(!text.includes(REASON) && !text.includes(ALERT)); }
     assert.equal((await db.query.reports.findFirst({ where: eq(reports.id, id) })).summary, old);
