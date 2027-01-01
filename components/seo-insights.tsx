@@ -67,7 +67,7 @@ async function Insights({ client, cur, prev, tab, sp }: { client: Client; cur: R
       <Stat label="Keywords on page one" {...countCell(positions, d.totals.top10, d.totals.prevTop10, num)} {...(!positions.now && { value: TOO_LITTLE })} hasData={searches.now} hint={!positions.now ? `No search had ${MIN_IMPRESSIONS}+ impressions` : `${positions.before ? `${d.movers.enteredTop10} new · ${d.movers.leftTop10} dropped off · ` : ""}${MIN_IMPRESSIONS}+ impressions only`} />
       <Stat label="Brand share of clicks" value={totalClicks ? pct((brand.clicks / totalClicks) * 100, 0) : "—"} hasData={searches.now || !!d.hidden} hint={`${num(totalClicks - brand.clicks)} non-brand clicks${d.hidden?.clicks ? ` · of the searches Google lists; it hides ${d.hidden.clicks}% of clicks` : ""}`} />
       {d.value.keywords
-        ? <Stat label="Est. traffic value" value={money(d.value.value, client.currency)} hint={`What these clicks would cost as ads · ${pct(d.value.coverage * 100, 0)} of clicks priced`} />
+        ? <Stat label="Est. traffic value" value={money(d.value.value, client.currency)} hint={`What these clicks would cost as ads${totalClicks ? ` · ${pct(d.value.coverage * 100, 0)} of clicks priced` : ""}`} />
         : <Stat label="Pages getting clicks" value={num(d.totals.pages)} hasData={pages.now} hint="Add search volumes in Rankings for traffic value" />}
     </div>
 
@@ -221,11 +221,12 @@ function MoverTable({ rows, tab }: { rows: Mover[]; tab: MoverTab }) {
 
 function BreakdownTable({ rows, known, name }: { rows: Breakdown[]; known: Known; name: (k: string) => string }) {
   if (!rows.length) return <div className="p-5"><Empty title="No data for these dates" /></div>;
+  const clicked = rows.some((r) => r.clicks > 0); // most clicks first, so none in these rows is none at all
   return <Table head={["", "Clicks", "Share", "CTR", "Pos."]} align={["left", "right", "right", "right", "right"]}>
     {rows.map((r) => <tr key={r.key}>
       <td>{name(r.key)}</td>
       <td className="whitespace-nowrap text-right tabular-nums">{num(r.clicks)} <Delta cur={r.clicks} prev={known.before ? r.prevClicks : undefined} /></td>
-      <td className="text-right tabular-nums">{pct(r.share * 100, 0)}</td>
+      <td className="text-right tabular-nums">{clicked ? pct(r.share * 100, 0) : "—"}</td>
       <td className="text-right tabular-nums">{ctrText(r.ctr, r.impressions)}</td>
       <td className="text-right tabular-nums">{positionText(r.position, r.impressions)}</td>
     </tr>)}

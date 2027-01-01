@@ -37,10 +37,11 @@ import {CtrTargetKeyword} from './ctr-target-keyword';
 import {completedCtrPages} from '@/lib/ctr-done';
 import {keywordOptions,pageKey,progress} from '@/lib/ctr-helpers';
 import {seoEditHint} from '@/lib/website-type';
+import {ctrText,positionText} from '@/lib/seo-number-rules';
 type Variant={title:string;description:string;angle:string;reason:string};
 type Metrics={clicks:number;impressions:number;ctr:number;position:number};
 type Outcome={before:Metrics;after:Metrics;days:number;verdict:string;basis?:'ctr'|'clicks';expected?:number;note?:string|null};
-const fmt=(m:Metrics)=>`${m.impressions.toLocaleString()} impressions · ${m.clicks} clicks${m.impressions?` · ${m.ctr.toFixed(2)}% CTR · position ${m.position.toFixed(1)}`:''}`;
+const fmt=(m:Metrics)=>`${m.impressions.toLocaleString()} impressions · ${m.clicks} clicks · CTR ${ctrText(m.ctr,m.impressions,2)} · position ${positionText(m.position,m.impressions)}`;
 const VERDICT:Record<string,{label:string;tone:'green'|'red'|'gray'|'amber'}>={improved:{label:'Improved',tone:'green'},worse:{label:'Worse',tone:'red'},no_change:{label:'No clear change',tone:'gray'},not_enough_data:{label:'Not enough data',tone:'amber'}};
 export async function CtrRewriter({searchParams}:{searchParams:SP}){
  const sp=await searchParams,c=await findClient(await selectedClientId(sp));
