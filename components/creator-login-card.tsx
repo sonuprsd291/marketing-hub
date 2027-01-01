@@ -1,15 +1,22 @@
-import { Badge, Card } from "./ui";
+import { ConnPanel, type ConnState } from "./conn-panel";
 import { SubmitButton } from "./client-widgets";
 import { prettyDate } from "@/lib/dates";
 import { CREATOR_LOGIN_PERMISSIONS } from "@/lib/creator-login-rules";
 import type { creatorLogin } from "@/lib/creator-login";
 import { disconnect, saveCreatorLoginToken } from "@/app/(app)/actions";
 
+/** The same status in the overview and on the connection's own page. */
+export function creatorLoginStatus(login: Awaited<ReturnType<typeof creatorLogin>> | null): { state: ConnState; label: string } {
+  if (!login || login.state === "none") return { state: "idle", label: "Not set up" };
+  if (login.state !== "ok") return { state: "warn", label: login.state === "ended" ? "Ended" : "Ends soon" };
+  return login.scopes && CREATOR_LOGIN_PERMISSIONS.some((p) => !login.scopes!.includes(p)) ? { state: "warn", label: "Permissions missing" } : { state: "on", label: "Connected" };
+}
+
 /** Settings → Connections: the Facebook login used only for creator search and messages. */
 export function CreatorLoginCard({ login }: { login: Awaited<ReturnType<typeof creatorLogin>> }) {
   const on = login.state !== "none", back = "/settings?tab=connections#settings-creators", missing = login.scopes ? CREATOR_LOGIN_PERMISSIONS.filter((p) => !login.scopes!.includes(p)) : [];
   const until = login.expires ? prettyDate(login.expires.toISOString().slice(0, 10)) : null;
-  return <Card id="settings-creators" title="Creator login" actions={login.state === "ok" ? <Badge tone="green">Connected</Badge> : on ? <Badge tone="amber">{login.state === "ended" ? "Ended" : "Ends soon"}</Badge> : <Badge tone="gray">Optional</Badge>}>
+  return <ConnPanel id="settings-creators" service="creators" title="Creator login" {...creatorLoginStatus(login)}>
     <div className="space-y-4 text-sm">
       <p className="text-gray-600">Used only for creator search, messages and replies. Meta doesn’t offer these on the System User token, so they need a person’s Facebook login. Ads and posts keep using the Meta connection.</p>
       {on && <div className="conn-status"><span className={`conn-dot ${login.state === "ok" && !missing.length ? "is-on" : "is-warn"}`} /><div className="min-w-0"><p className="font-medium text-slate-900">Connected as {login.name ?? "Facebook user"}</p><p className="text-xs text-slate-500">{login.state === "ended" ? `Ended ${until}. Add a new login below.` : until ? `Works until ${until}` : "No end date"}{missing.length > 0 && <> · missing <code className="break-words">{missing.join(", ")}</code></>}</p></div></div>}
@@ -27,5 +34,5 @@ export function CreatorLoginCard({ login }: { login: Awaited<ReturnType<typeof c
       </details>
       {on && <form action={disconnect}><input type="hidden" name="returnTo" value={back} /><input type="hidden" name="provider" value="meta_creators" /><SubmitButton className="btn btn-sm" confirm="Remove the creator login? Creator search and sending from the Hub stop working.">Remove</SubmitButton></form>}
     </div>
-  </Card>;
+  </ConnPanel>;
 }

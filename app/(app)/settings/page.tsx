@@ -1,4 +1,4 @@
-import { CreatorLoginCard } from "@/components/creator-login-card";
+import { CreatorLoginCard, creatorLoginStatus } from "@/components/creator-login-card";
 import { creatorLogin } from "@/lib/creator-login";
 import { claudePrice } from "@/lib/ai-anthropic-shared";
 import { isBilled } from "@/lib/ai-usage-shared";
@@ -22,8 +22,9 @@ import { missingGoogleScopes, storedGranted } from "@/lib/google-scopes";
 import { googleAssets, metaAssets } from "@/lib/asset-discovery";
 import { requireUser } from "@/lib/auth";
 import type { SP } from "@/lib/queries";
-import { PageHeader, Card, Badge, Flash, Field, Table } from "@/components/ui";
+import { PageHeader, Card, Badge, Flash, Field, Empty } from "@/components/ui";
 import { SubmitButton } from "@/components/client-widgets";
+import { SettingRow, SwitchRow } from "@/components/setting-row";
 import {updateNow} from "./update-actions";
 import {readUpdateStatus,readUpdateProgress} from "@/lib/updates";
 import {isActive} from "@/lib/update-progress";
@@ -57,6 +58,9 @@ import {AdsWriteCard} from "@/components/ads-write-card";
 import {SETTINGS_TABS,settingsTab} from "@/lib/settings-navigation";
 import {AutomationParts} from "@/components/automation-parts";
 import {SectionSwitch} from "@/components/section-nav";
+import {CONN_HOME,ConnPanel,ConnRow,type Conn} from "@/components/conn-panel";
+import {AccountsBrowser} from "@/components/accounts-browser";
+import {siteRow,type AccountList} from "@/lib/account-lists";
 export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const user=await requireUser(),sp=await searchParams,nextHeaders=await getHeaders();
   const manager=hasPermission(user.role,"manage_settings");
@@ -110,21 +114,43 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
   const aiAuto:Record<string,{in:number;out:number}|null>=ai?Object.fromEntries(await Promise.all(ai.providers.map(async p=>[p.id,await autoPrice(p).catch(()=>null)]))):{};
   const [assets,metaDiscovery]=await Promise.all([tab==="connections"?googleAssets(Boolean(sp.refresh)):null,tab==="connections"?metaAssets(Boolean(sp.refresh)):null]);
   const adAccounts=metaDiscovery?.adAccounts??{},pages=metaDiscovery?.pages??{};
+  const accountLists:AccountList[]=[
+    ...(assets?[
+      {key:"gsc",label:"Search Console",rows:assets.sites.map(siteRow),empty:"No websites found. Check that this Google account has access to them in Search Console."},
+      {key:"ga4",label:"Analytics",rows:assets.properties.map(x=>({name:x.name,id:x.id,detail:x.account})),empty:"No Analytics properties found. Turn on the Analytics Admin API and check that this Google account has access."},
+      {key:"gads",label:"Google Ads",rows:assets.ads.map(x=>({name:x.name,id:x.id,detail:[x.manager?"Manager account":"",x.currency].filter(Boolean).join(" · ")})),empty:"No Google Ads accounts found. The Cloud project needs Explorer access or higher. If you use a manager account, add its ID under Google."},
+    ]:[]),
+    ...(adAccounts.data||adAccounts.error?[{key:"meta",label:"Meta Ads",rows:(adAccounts.data??[]).map(a=>({name:a.name,id:a.account_id,detail:a.currency})),error:adAccounts.error,empty:"No Meta ad accounts found. Assign them to the System User in Meta Business Settings."}]:[]),
+    ...(pages.data||pages.error?[{key:"pages",label:"Pages & Instagram",rows:(pages.data??[]).map(p=>({name:p.name,id:p.id,detail:p.instagram_business_account?(p.instagram_business_account.username?`@${p.instagram_business_account.username}`:`Instagram ${p.instagram_business_account.id}`):"No Instagram"})),error:pages.error,empty:"No Facebook Pages found. Assign them to the System User in Meta Business Settings."}]:[]),
+  ];
+  const plural=(n:number,one:string,many=`${one}s`)=>`${n} ${n===1?one:many}`,lacking=(n:number)=>`${plural(n,"permission")} missing`;
+  const connGroups:{title:string;text:string;big?:boolean;items:Conn[]}[]=tab!=="connections"?[]:[
+    {title:"Main accounts",text:"One login each for all clients.",big:true,items:[
+      {href:"#settings-google",service:"google",name:"Google",text:googleOn?`Signed in as ${google?.accountLabel??"your Google account"}`:"Search Console, Analytics, Google Ads, Business Profile and Merchant Center",state:googleOn?(googleMissing.length?"warn":"on"):"off",label:googleOn?(googleMissing.length?lacking(googleMissing.length):"Connected"):"Not connected",facts:assets?[plural(assets.sites.length,"website"),plural(assets.properties.length,"Analytics property","Analytics properties"),plural(assets.ads.length,"ad account")]:undefined},
+      {href:"#settings-meta",service:"meta",name:"Meta",text:metaOn?`Connected as ${meta?.accountLabel??"Meta"}`:"Meta Ads, Facebook Pages and Instagram",state:metaOn?(metaMissing.length||metaPerms?.error?"warn":"on"):"off",label:metaOn?(metaPerms?.error?"Check the token":metaMissing.length?lacking(metaMissing.length):"Connected"):"Not connected",facts:metaOn&&(adAccounts.data||pages.data)?[...(adAccounts.data?[plural(adAccounts.data.length,"ad account")]:[]),...(pages.data?[plural(pages.data.length,"Page")]:[])]:undefined},
+    ]},
+    {title:"Extra data",text:"Optional. Each one adds more to reports and ideas.",items:[
+      {href:"#settings-bing",service:"bing",name:"Bing",text:"Clicks and impressions from Bing search",state:bingOn?"on":"idle",label:bingOn?"Connected":"Not set up"},
+      {href:"#settings-keyword-data",service:"keywords",name:"Keyword data",text:"Search volumes and live Google positions",state:dfsOn||kw?.plannerCustomerId?"on":"idle",label:dfsOn?"DataForSEO on (paid)":kw?.plannerCustomerId?"Volumes on":"Free sources only"},
+      {href:"#settings-youtube",service:"youtube",name:"YouTube",text:"Rising videos for social ideas",state:ytOn?"on":"idle",label:ytOn?"Connected":"Not set up"},
+      {href:"#linkedin",service:"linkedin",name:"LinkedIn",text:"Company page results and posting",state:liOn?"on":"idle",label:liOn?"Connected":"Not set up"},
+      {href:"#settings-creators",service:"creators",name:"Creator login",text:"Creator search, messages and replies",...creatorLoginStatus(creators)},
+    ]},
+    {title:"Access",text:"What your logins can open, and who can use the Hub’s data.",items:[
+      {href:"#accounts",service:"accounts",name:"Accounts you can use",text:"Websites, ad accounts and Pages your logins can open",state:"idle",label:accountLists.length?`${accountLists.reduce((n,l)=>n+l.rows.length,0)} found`:"None yet"},
+      {href:"#ads-write",service:"ads-write",name:"Ads write access",text:"Check if approved ad changes can be applied",state:"idle",label:"Check"},
+      {href:"#settings-claude",service:"claude",name:"Claude connector",text:"Use the Hub’s data in any Claude chat",state:claudeConns.length?"on":"idle",label:claudeConns.length?`${claudeConns.length} connected`:"Not connected"},
+    ]},
+  ];
+  const conns=connGroups.flatMap(g=>g.items),fixes=conns.filter(c=>c.state==="warn");
+  const head=(href:string)=>{const c=conns.find(x=>x.href===href)!;return {service:c.service,state:c.state,label:c.label};};
   return <div className={`settings-page${tab==="connections"&&config?" conn-switch":""}`}><PageHeader title={selected.label} description={selected.description}/><Flash sp={sp}/>
-{tab==="connections"&&config&&<nav aria-label="Connections overview" className="conn-overview">{([
-  ["#settings-google","Google","Search Console · GA4 · Ads · Business Profile · Merchant",googleOn?(googleMissing.length?"warn":"on"):"off",googleOn?(googleMissing.length?`${googleMissing.length} permission${googleMissing.length===1?"":"s"} missing`:"Connected"):"Not connected"],
-  ["#settings-meta","Meta","Ads · Pages · Instagram",metaOn?(metaMissing.length?"warn":"on"):"off",metaOn?(metaMissing.length?`${metaMissing.length} permission${metaMissing.length===1?"":"s"} missing`:"Connected"):"Not connected"],
-  ["#settings-creators","Creator login","Creator search · Messages",creators?.state==="ok"?"on":creators?.state==="none"?"idle":"warn",creators?.state==="ok"?"Connected":creators?.state==="ended"?"Ended":creators?.state==="ending"?"Ends soon":"Optional"],
-  ["#settings-bing","Bing","Webmaster Tools",bingOn?"on":"idle",bingOn?"Connected":"Optional"],
-  ["#settings-keyword-data","Keyword data","Search volume · Live rankings",dfsOn||kw?.plannerCustomerId?"on":"idle",dfsOn?"Connected":kw?.plannerCustomerId?"Volumes on":"Optional"],
-  ["#settings-youtube","YouTube","Social trends",ytOn?"on":"idle",ytOn?"Connected":"Optional"],
-  ["#linkedin","LinkedIn","Company pages",liOn?"on":"idle",liOn?"Connected":"Optional"],
-  ["#settings-claude","Claude","Connector (MCP)",claudeConns.length?"on":"idle",claudeConns.length?`${claudeConns.length} connected`:"Not connected"],
-  ["#ads-write","Ads write","Apply approved ad changes","idle","Setup"],
-  ["#accounts","Accounts","Properties, ad accounts & Pages","idle",googleOn||metaOn?"View":"None yet"],
-] as const).map(([href,name,sub,state,label])=><a key={href} href={href} className="conn-tile"><span className={`conn-dot ${state==="on"?"is-on":state==="warn"?"is-warn":state==="off"?"is-off":""}`}/><span className="min-w-0 flex-1"><span className="flex items-center justify-between gap-2"><b>{name}</b><span className={`conn-tile-state ${state}`}>{label}</span></span><span className="block truncate text-xs text-slate-500">{sub}</span></span></a>)}</nav>}
-{tab==="connections"&&config&&<SectionSwitch ids={["settings-google","settings-meta","settings-creators","settings-bing","settings-keyword-data","settings-youtube","linkedin","settings-claude","ads-write","accounts"]}/>}
-{tab==="connections"&&config&&<div className="grid gap-6 xl:grid-cols-2">        <Card id="settings-google" title="Google" actions={googleOn ? (googleMissing.length ? <Badge tone="amber">{googleMissing.length} permission{googleMissing.length===1?"":"s"} missing</Badge> : <Badge tone="green">Connected</Badge>) : <Badge tone="amber">Not connected</Badge>}>
+{tab==="connections"&&config&&<SectionSwitch ids={[CONN_HOME,"settings-google","settings-meta","settings-creators","settings-bing","settings-keyword-data","settings-youtube","linkedin","settings-claude","ads-write","accounts"]}/>}
+{tab==="connections"&&config&&<div id={CONN_HOME} className="conn-home" tabIndex={-1}>
+  {fixes.length>0&&<section className="conn-fixes" aria-labelledby="conn-fixes"><h2 id="conn-fixes">{fixes.length===1?"1 connection needs you":`${fixes.length} connections need you`}</h2><ul>{fixes.map(c=><li key={c.href}><span><b>{c.name}</b> · {c.label}</span><a href={c.href} className="btn btn-sm">Fix<span className="sr-only"> {c.name}</span></a></li>)}</ul></section>}
+  {connGroups.map(g=><section key={g.title} className="conn-group"><header><h2>{g.title}</h2><p>{g.text}</p></header><div className={g.big?"conn-cards":"conn-list hub-card"}>{g.items.map(c=><ConnRow key={c.href} conn={c} big={g.big}/>)}</div></section>)}
+</div>}
+{tab==="connections"&&config&&<>        <ConnPanel id="settings-google" {...head("#settings-google")} title="Google">
           <div className="space-y-4 text-sm">
             <p className="text-gray-600">Search Console, Analytics (GA4), Google Ads, Business Profile and Merchant Center for all clients, through one agency Google account.{googleOn && !googleChecked && " Connected before December 2026? Reconnect once so the Hub can check every permission and allow Business Profile and Merchant Center."}</p>
             {googleOn ? <div className="conn-status"><span className={`conn-dot ${googleMissing.length?"is-warn":"is-on"}`}/><div className="min-w-0"><p className="font-medium text-slate-900">Signed in as {google?.accountLabel ?? "Google account"}</p><p className="text-xs text-slate-500">{assets ? `${assets.sites.length} Search Console sites · ${assets.properties.length} GA4 properties · ${assets.ads.length} Google Ads accounts` : "Choose properties per client below."}</p></div></div>
@@ -133,12 +159,12 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
             {config.clientId && config.clientSecret && <div className="flex flex-wrap gap-2">
               <a href="/api/google/connect" className={googleOn ? "btn" : "btn-primary"}>{googleOn ? "Reconnect" : `Connect ${config.accountEmail || "Google"}`}</a>
               {googleOn && <a href="/settings?tab=connections&refresh=1#accounts" className="btn">Refresh accounts</a>}
-              {googleOn && <form action={disconnect}><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/><input type="hidden" name="provider" value="google" /><SubmitButton className="btn" confirm="Disconnect Google? Syncing stops for all clients.">Disconnect</SubmitButton></form>}
+              {googleOn && <form action={disconnect}><input type="hidden" name="returnTo" value="/settings?tab=connections#settings-google"/><input type="hidden" name="provider" value="google" /><SubmitButton className="btn" confirm="Disconnect Google? Syncing stops for all clients.">Disconnect</SubmitButton></form>}
             </div>}
             <details className="conn-more" open={!(config.clientId && config.clientSecret) || undefined}>
               <summary>Google Cloud credentials{config.clientId && config.clientSecret ? <span className="conn-more-hint">saved · {config.accountEmail}</span> : null}</summary>
               <div className="mt-3 space-y-3">
-            <form action={saveGoogleCredentials} className="space-y-3"><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
+            <form action={saveGoogleCredentials} className="space-y-3"><input type="hidden" name="returnTo" value="/settings?tab=connections#settings-google"/>
               <Field label="Agency Google email" hint="The Google account the agency works with. It needs access to each client's Search Console, GA4 and Google Ads.">
                 <input name="googleAccountEmail" type="email" required defaultValue={config.accountEmail} className="input" autoComplete="off" />
               </Field>
@@ -168,18 +194,18 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
               </div>
             </details>
           </div>
-        </Card>
+        </ConnPanel>
 
-        <Card id="settings-meta" title="Meta" actions={metaOn ? (metaMissing.length ? <Badge tone="amber">{metaMissing.length} permission{metaMissing.length===1?"":"s"} missing</Badge> : <Badge tone="green">Connected</Badge>) : <Badge tone="amber">Not connected</Badge>}>
+        <ConnPanel id="settings-meta" {...head("#settings-meta")} title="Meta">
           <div className="space-y-4 text-sm">
             <p className="text-gray-600">Meta Ads, Facebook Pages and Instagram for all clients, through one System User token.</p>
-            {metaOn ? <div className="conn-status"><span className={`conn-dot ${metaMissing.length||metaPerms?.error?"is-warn":"is-on"}`}/><div className="min-w-0"><p className="font-medium text-slate-900">Connected as {meta?.accountLabel ?? "Meta"}</p><p className="text-xs text-slate-500">{metaPerms?.error ? metaPerms.error : metaPerms?.granted ? `${META_PERMISSIONS.length-metaMissing.length} of ${META_PERMISSIONS.length} permissions${metaPerms.expires?` · token expires ${prettyDate(metaPerms.expires.toISOString().slice(0,10))}`:" · token does not expire"}` : "Permissions could not be listed."} · {Object.keys(adAccounts).length} ad accounts · {Object.keys(pages).length} Pages</p></div></div>
+            {metaOn ? <div className="conn-status"><span className={`conn-dot ${metaMissing.length||metaPerms?.error?"is-warn":"is-on"}`}/><div className="min-w-0"><p className="font-medium text-slate-900">Connected as {meta?.accountLabel ?? "Meta"}</p><p className="text-xs text-slate-500">{metaPerms?.error ? metaPerms.error : metaPerms?.granted ? `${META_PERMISSIONS.length-metaMissing.length} of ${META_PERMISSIONS.length} permissions${metaPerms.expires?` · token expires ${prettyDate(metaPerms.expires.toISOString().slice(0,10))}`:" · token does not expire"}` : "Permissions could not be listed."} · {plural(adAccounts.data?.length??0,"ad account")} · {plural(pages.data?.length??0,"Page")}</p></div></div>
               : <div className="conn-status"><span className="conn-dot"/><p className="text-slate-700">Paste a System User token to connect. See “How to get the token” below.</p></div>}
             {metaOn && metaMissing.length > 0 && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3"><p className="mb-1 font-medium text-amber-900">Missing permissions</p><ul className="space-y-1 text-xs text-amber-900">{metaMissing.map(p=><li key={p.perm}><code>{p.perm}</code> · {p.feature} won’t work.</li>)}</ul><p className="mt-2 text-xs text-amber-800">Generate a new token with these ticked and paste it below.</p></div>}
             {metaOn && metaPerms?.granted && <details className="conn-more"><summary>All permissions<span className="conn-more-hint">what each one powers</span></summary><ul className="mt-2 space-y-1">{META_PERMISSIONS.map(p=>{const ok=metaPerms.granted!.has(p.perm);return <li key={p.perm} className="flex items-start gap-2 text-xs"><span className={ok?"text-green-700":"font-semibold text-red-700"}>{ok?"✓":"✗"}</span><span className="min-w-0"><code className={ok?"text-slate-700":"text-red-700"}>{p.perm}</code> <span className="text-slate-500">· {p.feature}</span></span></li>;})}</ul></details>}
             <details className="conn-more" open={!metaOn || metaMissing.length > 0 || undefined}>
               <summary>{metaOn ? "Replace token" : "Connect Meta"}</summary>
-              <form action={saveMetaToken} className="mt-3 space-y-2"><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
+              <form action={saveMetaToken} className="mt-3 space-y-2"><input type="hidden" name="returnTo" value="/settings?tab=connections#settings-meta"/>
                 <input name="token" type="password" placeholder="Paste System User access token" aria-label="System User access token" className="input" autoComplete="off" />
                 <small className="field-note">The whole token, without spaces. It is stored encrypted. The steps to get it are below.</small>
                 <SubmitButton className="btn-primary" pendingText="Testing…">Save &amp; test</SubmitButton>
@@ -188,22 +214,19 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
                 <ol className="mt-2 list-decimal space-y-1 pl-4"><li>Meta Business Settings → Users → System Users → Add (Admin).</li><li>Assign assets: each client’s ad account, Facebook Page and Instagram account (full control).</li><li>Generate new token → pick your app → never expires → tick: <code className="break-words">{META_PERMISSIONS.map(p=>p.perm).join(", ")}</code>.</li><li>Paste it above and Save &amp; test. The permission check runs automatically.</li></ol>
               </details>
             </details>
-            {meta?.accessToken && <form action={disconnect}><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/><input type="hidden" name="provider" value="meta" /><SubmitButton className="btn btn-sm" confirm="Disconnect Meta? Ads, Pages and Instagram stop syncing for all clients.">Disconnect</SubmitButton></form>}
+            {meta?.accessToken && <form action={disconnect}><input type="hidden" name="returnTo" value="/settings?tab=connections#settings-meta"/><input type="hidden" name="provider" value="meta" /><SubmitButton className="btn btn-sm" confirm="Disconnect Meta? Ads, Pages and Instagram stop syncing for all clients.">Disconnect</SubmitButton></form>}
           </div>
-        </Card>
+        </ConnPanel>
 
         {creators&&<CreatorLoginCard login={creators}/>}
-
-</div>}
-
-{tab==="connections"&&<><h2 className="conn-section-title">Optional data sources</h2><div className="grid gap-6 xl:grid-cols-2"><Card id="settings-bing" title="Bing Webmaster Tools" actions={bingOn ? <Badge tone="green">Connected</Badge> : <Badge tone="gray">Optional</Badge>}>
+<ConnPanel id="settings-bing" {...head("#settings-bing")} title="Bing Webmaster Tools">
   <div className="space-y-3 text-sm">
     <p className="text-gray-600">Adds Bing clicks and impressions to SEO. Clients are matched by website automatically.</p>
     <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary>How to get the key</summary><p className="mt-2">Bing Webmaster Tools → Settings → API access → API Key → Generate. Each client’s site must be verified in the same Bing account.</p></details>
     <form action={saveBingSettings} className="flex flex-wrap items-end gap-3"><div className="min-w-72 flex-1"><Field label="API key"><PasswordInput name="apiKey" placeholder={bingOn?"Saved. Paste a new key to replace it":"Paste API key"} /></Field></div><SubmitButton className="btn btn-primary" pendingText="Checking…">{bingOn?"Replace key":"Connect"}</SubmitButton><small className="field-note is-row">Letters and numbers only. Paste it as Bing shows it.</small></form>
     {bingOn&&<div className="flex gap-2"><form action={testBingSettings}><SubmitButton className="btn btn-sm" pendingText="Testing…">Test connection</SubmitButton></form><form action={removeBingSettings}><SubmitButton className="btn btn-sm" confirm="Disconnect Bing Webmaster?">Disconnect</SubmitButton></form></div>}
   </div>
-</Card>{kw&&<Card id="settings-keyword-data" title="Keyword data (search volume + live rankings)" actions={dfsOn ? <Badge tone="amber">DataForSEO on (paid)</Badge> : <Badge tone="green">Free sources only</Badge>}>
+</ConnPanel>{kw&&<ConnPanel id="settings-keyword-data" {...head("#settings-keyword-data")} title="Keyword data">
   <form action={saveKeywordData} className="space-y-4 text-sm">
     <p className="text-gray-600"><strong>Search volume</strong> is free from Google Ads Keyword Planner, through the Google connection above (needs Basic API access), or from an uploaded Keyword Planner file. <strong>Positions</strong> come free from Search Console. DataForSEO (paid live checks and fallback volumes) is used only while it is switched on below.</p>
     <div className="grid gap-3 sm:grid-cols-2">
@@ -221,14 +244,14 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
     <SubmitButton className="btn btn-primary" pendingText="Saving…">Save</SubmitButton>
   </form>
   {dfsSaved&&<div className="mt-3 flex gap-2"><form action={testDataforseo}><SubmitButton className="btn btn-sm" pendingText="Testing…">Test DataForSEO</SubmitButton></form><form action={removeDataforseo}><SubmitButton className="btn btn-sm" confirm="Remove DataForSEO? Live position checks stop for every client.">Remove DataForSEO</SubmitButton></form></div>}
-</Card>}<Card id="settings-youtube" title="YouTube (social trends)" actions={ytOn ? <Badge tone="green">Connected</Badge> : <Badge tone="gray">Optional</Badge>}>
+</ConnPanel>}<ConnPanel id="settings-youtube" {...head("#settings-youtube")} title="YouTube">
   <div className="space-y-3 text-sm">
     <p className="text-gray-600">Lets Social ideas see which YouTube videos in India are rising for each client’s topics. Free.</p>
     <details className="setup-details rounded-lg bg-gray-50 p-3 text-xs text-gray-600"><summary>How to get the key</summary><p className="mt-2">Google Cloud (same project as Google above) → APIs &amp; Services → Library → enable “YouTube Data API v3” → Credentials → Create credentials → API key. Restrict the key to YouTube Data API v3.</p></details>
     <form action={saveYoutubeSettings} className="flex flex-wrap items-end gap-3"><div className="min-w-72 flex-1"><Field label="API key"><PasswordInput name="apiKey" placeholder={ytOn?"Saved. Paste a new key to replace it":"AIza…"} /></Field></div><SubmitButton className="btn btn-primary" pendingText="Testing…">Save &amp; test</SubmitButton><small className="field-note is-row">One long key that starts with AIza.</small></form>
     {ytOn&&<form action={saveYoutubeSettings}><input type="hidden" name="remove" value="1"/><SubmitButton className="btn btn-sm" confirm="Remove the YouTube key?">Remove</SubmitButton></form>}
   </div>
-</Card><Card id="linkedin" title="LinkedIn (company pages)" actions={liOn ? <Badge tone="green">Connected</Badge> : <Badge tone="gray">Optional</Badge>}>
+</ConnPanel><ConnPanel id="linkedin" {...head("#linkedin")} title="LinkedIn">
   <div className="space-y-3 text-sm">
     <p className="text-gray-600">Page followers, post impressions, clicks and reactions per client, and posting to company pages from Social. Pick each client&apos;s page in Client setup → Leads &amp; listings.</p>
     {liOn&&<div className="conn-status"><span className="conn-dot is-on"/><p className="text-slate-700">Signed in · {li.name ?? "LinkedIn"}{li.refreshExpiresAt?` · renew by ${new Date(li.refreshExpiresAt).toLocaleDateString("en-IN",{dateStyle:"medium"})}`:li.expiresAt?` · expires ${new Date(li.expiresAt).toLocaleDateString("en-IN",{dateStyle:"medium"})}`:""}</p></div>}
@@ -241,9 +264,8 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
     <form action={saveLinkedinApp} className="grid gap-3 sm:grid-cols-2"><Field label="Client ID" hint="From the Auth tab of your LinkedIn app."><input name="clientId" defaultValue={li.clientId ?? ""} className="input" autoComplete="off"/></Field><Field label="Client Secret" hint="From the same tab. It is stored encrypted."><PasswordInput name="clientSecret" placeholder={liApp?"Saved. Paste a new one to replace it":""} autoComplete="new-password"/></Field><div className="sm:col-span-2"><SubmitButton permission="manage_settings" className="btn">Save app</SubmitButton></div></form>
     <div className="flex flex-wrap gap-2">{liApp&&<a href="/api/linkedin/connect" className="btn btn-primary">{liOn?"Reconnect LinkedIn":"Connect LinkedIn"}</a>}{liOn&&<form action={disconnectLinkedin}><SubmitButton permission="manage_settings" className="btn" confirm="Sign out of LinkedIn? Syncing and LinkedIn posts stop until you reconnect.">Sign out</SubmitButton></form>}</div>
   </div>
-</Card></div></>}
-{tab==="connections"&&<h2 className="conn-section-title">Claude</h2>}
-{tab==="connections"&&<Card id="settings-claude" title="Claude connector (MCP)" actions={claudeConns.length?<Badge tone="green">{claudeConns.length} connected</Badge>:<Badge tone="gray">Not connected</Badge>}>
+</ConnPanel></>}
+{tab==="connections"&&<ConnPanel id="settings-claude" {...head("#settings-claude")} title="Claude connector">
   <div className="space-y-3 text-sm">
     <p className="text-gray-600">Use this Hub’s clients, results, SEO, paid and social data in any Claude chat. Each person signs in with their own Hub account; their role applies.</p>
     {(!hubBase.startsWith("https://")||!process.env.APP_URL)&&<p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-800">{!hubBase.startsWith("https://")?"Claude needs this Hub on HTTPS with a public domain. ":""}{!process.env.APP_URL?"Set APP_URL in the server’s .env to this Hub’s public address (e.g. https://hub.youragency.com) so sign-in always points to the right place.":""}</p>}
@@ -260,11 +282,11 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
     </form>
     <details className="conn-more"><summary>Self-hosting notes</summary><p className="mt-2 text-xs text-gray-500">The address above is this server’s own (from APP_URL), so every self-hosted Hub has its own connector. Claude connects from Anthropic’s servers (IP range 160.79.104.0/21): if this server has a firewall or IP allow-list, allow that range for /api/mcp, /api/oauth and /.well-known.</p></details>
   </div>
-</Card>}
+</ConnPanel>}
 
 {tab==="ai"&&ai&&<div className="settings-form-panel">        <Card id="settings-ai" title="AI providers" actions={ai.enabled&&ai.providers.some(providerReady) ? <Badge tone="green">{ai.providers.filter(providerReady).length} active</Badge> : <Badge tone="amber">Off</Badge>}>
           <p className="mb-3 text-sm text-gray-600">Add Claude, Gemini, OpenAI or any OpenAI-compatible provider. Requests go to the <strong>free</strong> providers first, in priority order; <strong>paid</strong> providers are used only as a fallback when a free one is rate-limited, down or out of quota.</p>
-          <form action={saveAiGlobal} className="mb-4 flex flex-wrap items-center gap-4"><label className="flex items-center gap-2 text-sm"><input type="checkbox" name="enabled" defaultChecked={ai.enabled}/> Enable AI</label><SubmitButton className="btn btn-sm" pendingText="Saving…">Save</SubmitButton><span className="text-xs text-gray-500">{aiLast?`Last answered by ${aiLast.label} (${aiLast.model}).`:"No AI request recorded yet."}</span></form>
+          <form action={saveAiGlobal} className="setting-box"><SwitchRow name="enabled" defaultChecked={ai.enabled} label="Use AI in the Hub" hint={aiLast?`Last answered by ${aiLast.label} (${aiLast.model}).`:"No AI request recorded yet."}/><SubmitButton className="btn btn-sm" pendingText="Saving…">Save</SubmitButton></form>
           <div className="space-y-3">{ai.providers.map(p=><details key={p.id} className="rounded-lg border border-gray-200 p-3" open={ai.providers.length===1}>
             <summary>{p.label}<Badge tone={isBilled(p)?"amber":"green"}>{p.tier==="paid"?"Paid · fallback":isBilled(p)?"Paid · tried first":"Free"}</Badge><span className="text-xs font-normal text-gray-500">{p.model}</span>{!providerReady(p)&&<Badge tone="gray">Inactive</Badge>}</summary>
             <form action={saveAiProvider} className="mt-3 space-y-3"><input type="hidden" name="providerId" value={p.id}/>
@@ -299,9 +321,9 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
           <p className="mt-3 text-xs text-gray-500">API keys are encrypted and never shown again. A provider that fails is skipped for a minute. Free tiers are rate-limited, and a paid provider is charged per use, so check its balance. Models listed by “Load models” come from the provider itself.</p>
         </Card>
         <Card id="settings-ai-features" title="AI features">
-          <p className="mb-3 text-sm text-gray-600">These run on their own and use AI credit. Untick one to stop it. Features you start by clicking a button are always available once AI is connected.</p>
+          <p className="mb-3 text-sm text-gray-600">These run on their own and use AI credit. Switch one off to stop it. Features you start by clicking a button are always available once AI is connected.</p>
           <form action={saveAiFeatures} className="space-y-3">
-            {AI_FEATURES.map(f=><label key={f.id} className="flex items-start gap-3 text-sm"><input type="checkbox" name="feature" value={f.id} defaultChecked={featureOn(aiToggles,f.id)} className="mt-1"/><span><span className="font-medium text-gray-900">{f.label}</span> <span className="text-xs text-gray-500">· {f.where}</span><span className="block text-gray-600">{f.unlocks}</span></span></label>)}
+            <ul className="notify-list">{AI_FEATURES.map(f=><li key={f.id}><SwitchRow name="feature" value={f.id} defaultChecked={featureOn(aiToggles,f.id)} label={f.label} meta={f.where} hint={f.unlocks}/></li>)}</ul>
             {!(ai.enabled&&ai.providers.some(providerReady))&&<p className="text-xs text-amber-700">No AI provider is active, so none of these run yet.</p>}
             <SubmitButton className="btn" pendingText="Saving…">Save AI features</SubmitButton>
           </form>
@@ -309,97 +331,42 @@ export default async function SettingsPage({searchParams}:{searchParams:SP}) {
         <AiUsageCard providers={ai.providers} period={typeof sp.usage==="string"?sp.usage:undefined}/>
 
 </div>}
-        {tab==="email"&&email&&<div className="settings-form-panel">        <Card id="settings-email" title="Email delivery" actions={emailReady(email) ? <Badge tone="green">Configured</Badge> : <Badge tone="amber">Off</Badge>}>
-          <p className="mb-4 text-sm text-gray-600">Set the email account used for client reports and your alert digest.</p>
-          <form action={saveEmailSettings} className="space-y-3"><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="emailEnabled" defaultChecked={email.enabled} /> Enable email delivery</label>
-            <div className="grid grid-cols-3 gap-3">
-              <div className="col-span-2"><Field label="SMTP host" hint="Your email provider's outgoing mail server. For Gmail: smtp.gmail.com."><input name="smtpHost" defaultValue={email.host} placeholder="smtp.gmail.com" className="input" /></Field></div>
-              <Field label="Port" hint="587, or 465 for SSL."><input name="smtpPort" type="number" min={1} max={65535} required defaultValue={email.port} className="input" /></Field>
-            </div>
-            <Field label="SMTP username" hint="Usually the full email address."><input name="smtpUser" defaultValue={email.user} placeholder="you@youragency.com" autoComplete="off" className="input" /></Field>
-            <div><label htmlFor="smtp-password" className="label">SMTP password / app password</label>
-              <PasswordInput id="smtp-password" name="smtpPassword" autoComplete="new-password" placeholder={email.password ? "Password saved. Leave blank to keep it" : "Paste the password"} />
-              <small className="field-note">For Gmail, an app password, not the one you sign in with.</small>
-            </div>
-            <Field label="From name and email" hint="Example: Your Agency <reports@youragency.com>">
-              <input name="smtpFrom" defaultValue={email.from} className="input" />
-            </Field>
-            <SubmitButton className="btn-primary" pendingText="Saving…">Save email settings</SubmitButton>
-          </form>
-          {emailReady(email) && <div className="mt-3 space-y-3">
-            <form action={testEmailConnection}><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/><SubmitButton className="btn" pendingText="Testing…">Test SMTP connection</SubmitButton></form>
-            <form action={sendTestEmail} className="flex flex-wrap items-end gap-2"><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
-              <Field label="Test email recipient"><input name="to" type="email" required defaultValue={user.email} className="input" /></Field>
-              <SubmitButton className="btn" pendingText="Sending…">Send test email</SubmitButton>
-              <small className="field-note is-row">One email address. The test is sent there now.</small>
-            </form>
-          </div>}
-          <p className="mt-3 text-xs text-gray-500">Your password is encrypted. Leave it blank to keep it. Tests use saved settings.</p>
-        </Card>
+        {tab==="email"&&email&&<div className="settings-form-panel">
+  <Card id="settings-email" title="Email server" actions={emailReady(email) ? <Badge tone="green">Ready to send</Badge> : <Badge tone="amber">{email.enabled?"Not finished":"Off"}</Badge>} padded={false}>
+    <form action={saveEmailSettings} className="setting-form"><input type="hidden" name="returnTo" value="/settings?tab=email"/>
+      <div className="setting-switch"><SwitchRow name="emailEnabled" defaultChecked={email.enabled} label="Send email" hint="Client reports and your alert digest go out from this account."/></div>
+      <SettingRow label="Server" hint="Your email provider’s outgoing (SMTP) server."><input name="smtpHost" defaultValue={email.host} placeholder="smtp.gmail.com" className="input" /></SettingRow>
+      <SettingRow label="Port" hint="587, or 465 for SSL."><input name="smtpPort" type="number" min={1} max={65535} required defaultValue={email.port} className="input is-short" /></SettingRow>
+      <SettingRow label="Username" hint="Usually the full email address."><input name="smtpUser" defaultValue={email.user} placeholder="you@youragency.com" autoComplete="off" className="input" /></SettingRow>
+      <SettingRow label="Password" hint="For Gmail, use an app password, not the one you sign in with. It is stored encrypted." htmlFor="smtp-password"><PasswordInput id="smtp-password" name="smtpPassword" autoComplete="new-password" placeholder={email.password ? "Saved. Leave blank to keep it" : "Paste the password"} /></SettingRow>
+      <SettingRow label="From" hint="The name and address people see."><input name="smtpFrom" defaultValue={email.from} placeholder="Your Agency <reports@youragency.com>" className="input" /></SettingRow>
+      <footer className="setting-foot"><SubmitButton className="btn-primary" pendingText="Saving…">Save email settings</SubmitButton></footer>
+    </form>
+  </Card>
+  {emailReady(email) && <Card id="settings-email-test" title="Check that it works">
+    <form action={sendTestEmail} className="flex flex-wrap items-end gap-2"><input type="hidden" name="returnTo" value="/settings?tab=email"/>
+      <div className="min-w-60 flex-1"><Field label="Send a test email to"><input name="to" type="email" required defaultValue={user.email} className="input" /></Field></div>
+      <SubmitButton className="btn" pendingText="Sending…">Send test email</SubmitButton>
+      <SubmitButton className="btn" formAction={testEmailConnection} pendingText="Testing…">Only test the connection</SubmitButton>
+    </form>
+    <p className="field-note">Tests use the saved settings, so save your changes first.</p>
+  </Card>}
 </div>}
-{tab==="general"&&<>      <Card id="settings-agency" title="Agency" className="mt-6">
-        <form action={saveAgencySettings} className="grid gap-4 md:grid-cols-3"><input type="hidden" name="returnTo" value={`/settings?tab=${tab}`}/>
-          <Field label="Agency name" hint="Shown on client reports, in emails and in the app.">
-            <input name="agencyName" defaultValue={s[SETTING_KEYS.agencyName] ?? ""} className="input" />
-          </Field>
-          <Field label="Alert digest email" hint="One address. Daily alerts are sent there.">
-            <input name="alertEmail" type="email" defaultValue={s[SETTING_KEYS.alertEmail] ?? ""} className="input" />
-          </Field>
-          <Field label="Report footer" hint="One line at the end of every client report.">
-            <input name="reportFooter" defaultValue={s[SETTING_KEYS.reportFooter] ?? ""} className="input" placeholder="WhatsApp us: +91…" />
-          </Field>
-          <div className="md:col-span-3">
-            <SubmitButton className="btn-primary">Save</SubmitButton>
-          </div>
-        </form>
-      </Card>
-
-</>}
+{tab==="general"&&<div className="settings-form-panel">
+  <Card id="settings-agency" title="Agency" padded={false}>
+    <form action={saveAgencySettings} className="setting-form"><input type="hidden" name="returnTo" value="/settings?tab=general"/>
+      <SettingRow label="Agency name" hint="Shown on client reports, in emails and in the app."><input name="agencyName" defaultValue={s[SETTING_KEYS.agencyName] ?? ""} className="input" /></SettingRow>
+      <SettingRow label="Alert digest email" hint="One address. Daily alerts are sent there."><input name="alertEmail" type="email" defaultValue={s[SETTING_KEYS.alertEmail] ?? ""} placeholder="alerts@youragency.com" className="input" /></SettingRow>
+      <SettingRow label="Report footer" hint="One line at the end of every client report."><input name="reportFooter" defaultValue={s[SETTING_KEYS.reportFooter] ?? ""} className="input" placeholder="WhatsApp us: +91…" /></SettingRow>
+      <footer className="setting-foot"><SubmitButton className="btn-primary" pendingText="Saving…">Save changes</SubmitButton></footer>
+    </form>
+  </Card>
+</div>}
 {tab==="connections"&&<AdsWriteCard/>}
-{tab==="connections"&&<section id="accounts" className="scroll-mt-24"><h2 className="mt-8 mb-3 text-sm font-semibold text-slate-900">Connected accounts</h2><div className="settings-account-note"><p>Account lists are cached for 5 minutes. Refresh to check newly granted access.</p><a href="/settings?tab=connections&refresh=1#accounts" className="btn">Refresh accounts ↻</a></div>      <div id="settings-accounts" className="section-anchor"/>
-      {assets && <>
-        {assets.errors.length > 0 && <Card title="Google connection checks" className="mt-6">
-          <ul className="list-disc space-y-2 pl-4 text-sm text-amber-700">{assets.errors.map(e => <li key={e}>{e}</li>)}</ul>
-          <p className="mt-3 text-xs text-gray-500">Other channels remain available. Check API access or reconnect Google if permissions have changed.</p>
-        </Card>}
-        <Card title="Search Console properties" className="mt-6" padded={false}>
-          <Table head={["Property", "Permission"]}>{assets.sites.map(x => <tr key={x.siteUrl}><td className="font-mono text-xs">{x.siteUrl}</td><td>{x.permissionLevel}</td></tr>)}</Table>
-          {!assets.sites.length && <p className="p-5 text-sm text-gray-500">No properties loaded. Check access and connection messages above.</p>}
-        </Card>
-        <Card title="GA4 properties" className="mt-6" padded={false}>
-          <Table head={["Property", "Property ID", "Analytics account"]}>{assets.properties.map(x => <tr key={x.id}><td>{x.name}</td><td className="font-mono text-xs">{x.id}</td><td>{x.account}</td></tr>)}</Table>
-          {!assets.properties.length && <p className="p-5 text-sm text-gray-500">No properties loaded. Enable Analytics Admin API and check this Google account has property access.</p>}
-        </Card>
-        <Card title="Google Ads accounts" className="mt-6" padded={false}>
-          <Table head={["Account", "Customer ID", "Currency", "Type"]}>{assets.ads.map(x => <tr key={x.id}><td>{x.name}</td><td className="font-mono text-xs">{x.id}</td><td>{x.currency}</td><td>{x.manager ? "Manager" : "Client"}</td></tr>)}</Table>
-          {!assets.ads.length && <p className="p-5 text-sm text-gray-500">No accounts loaded. Check this Cloud project has Explorer access or higher for Google Ads, and enter the manager account ID above if needed.</p>}
-        </Card>
-        <p className="mt-3 text-sm text-gray-600">Open Clients → Add client or Edit to choose from these properties and accounts.</p>
-      </>}
-      {(adAccounts.data || adAccounts.error) && (
-        <Card title="Meta ad accounts" className="mt-6" padded={false}>
-          {adAccounts.error ? <p className="p-5 text-sm text-red-600">{adAccounts.error}</p> : (
-            <Table head={["Name", "Ad account ID", "Currency"]}>
-              {adAccounts.data!.map((a) => <tr key={a.id}><td>{a.name}</td><td className="font-mono text-xs">{a.account_id}</td><td className="text-xs">{a.currency}</td></tr>)}
-            </Table>
-          )}
-        </Card>
-      )}
-      {(pages.data || pages.error) && (
-        <Card title="Facebook Pages & Instagram accounts" className="mt-6" padded={false}>
-          {pages.error ? <p className="p-5 text-sm text-red-600">{pages.error}</p> : (
-            <Table head={["Page", "Page ID", "Instagram account ID"]}>
-              {pages.data!.map((p) => (
-                <tr key={p.id}>
-                  <td>{p.name}</td>
-                  <td className="font-mono text-xs">{p.id}</td>
-                  <td className="font-mono text-xs">{p.instagram_business_account ? `${p.instagram_business_account.id}${p.instagram_business_account.username ? ` (@${p.instagram_business_account.username})` : ""}` : "—"}</td>
-                </tr>
-              ))}
-            </Table>
-          )}
-        </Card>
-      )}</section>}
+{tab==="connections"&&<ConnPanel id="accounts" service="accounts" title="Accounts you can use" bare>
+  <div id="settings-accounts" className="conn-note"><p>Everything your connected logins can open. Choose which ones belong to a client on that client’s setup page. The lists are checked every 5 minutes.</p><a href="/settings?tab=connections&refresh=1#accounts" className="btn">Refresh now</a></div>
+  {assets&&assets.errors.length>0&&<div className="conn-warn"><b>Google could not load everything</b><ul>{assets.errors.map(e=><li key={e}>{e}</li>)}</ul><p>The other lists still work. Check API access, or reconnect Google if permissions have changed.</p></div>}
+  {accountLists.length?<AccountsBrowser lists={accountLists}/>:<Empty title="No accounts yet">Connect Google or Meta first. Their accounts then show here.</Empty>}
+</ConnPanel>}
 </div>;
 }

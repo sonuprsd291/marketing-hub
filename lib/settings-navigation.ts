@@ -1,6 +1,6 @@
 export const SETTINGS_TABS=[
  {id:"general",label:"Agency details",description:"Agency identity, report branding and alert delivery preferences."},
- {id:"connections",label:"Connections",description:"Google, Meta and Bing connections, and the properties, ad accounts and social profiles they give you access to. Website and store credentials stay on each client’s settings page."},
+ {id:"connections",label:"Connections",description:"The logins the Hub uses for every client. Website and store logins are on each client’s own setup page."},
  {id:"ai",label:"AI provider",description:"Choose the provider and model used for AI writing and analysis."},
  {id:"tools",label:"Tools & schedules",description:"Every tool that runs on its own: switch it on or off, choose how often and on which day, and set its limits."},
  {id:"rules",label:"Automation",description:"What runs on its own for each client, what every check and alert looks for, and when the jobs run."},
