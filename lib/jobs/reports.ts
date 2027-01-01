@@ -3,7 +3,7 @@ import { sendBlock } from "../report-queue-rules";
 import { and, between, desc, eq, ne, sql } from "drizzle-orm";
 import { db, clients, reports, keywordStats, socialPosts, alerts, type Client, type Report } from "../db";
 import { lastMonth, lastNDays, lagRange, type Range, prettyRange } from "../dates";
-import { totalsFor, derived, type Totals } from "../metrics";
+import { totalsFor, sentFor, derived, type Totals } from "../metrics";
 import { metaCampaignInsights } from "../integrations/meta";
 import { googleAdsCampaigns } from "./sync";
 import { aiComplete, brandContext } from "../ai";
@@ -51,7 +51,7 @@ export type ReportData = {
   /** Calls, directions and reviews from the linked Google Business Profile. */
   local?: LocalReport;
   analytics?: ChannelBlock;
-  ecommerce?: ChannelBlock & {spend: number; previousSpend: number};
+  ecommerce?: ChannelBlock & {spend: number; previousSpend: number; /** The ad accounts behind the spend. Not in older reports. */ ads?: (ChannelBlock & {name: string})[]};
   meta?: ChannelBlock & { campaigns: CampaignLine[] };
   googleAds?: ChannelBlock & { campaigns: CampaignLine[] };
   social: { published: number; included?: boolean };
@@ -164,8 +164,8 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
 
   if (show("ecommerce") && c.ga4PropertyId) {
     const sources = [c.metaAdAccountId && "meta", c.googleAdsCustomerId && "google_ads"].filter(Boolean) as ("meta" | "google_ads")[];
-    const [cur, prev, ad, oldAd] = await Promise.all([totalsFor(c.id,"ga4",current), totalsFor(c.id,"ga4",previous), totalsFor(c.id,sources,current), totalsFor(c.id,sources,previous)]);
-    data.ecommerce = {cur, prev, spend:ad.spend, previousSpend:oldAd.spend};
+    const [cur, prev, ad] = await Promise.all([totalsFor(c.id,"ga4",current), totalsFor(c.id,"ga4",previous), sentFor(c,sources,current,previous)]);
+    data.ecommerce = {cur, prev, spend:ad.cur.spend, previousSpend:ad.prev.spend, ads:ad.each};
   }
   const start = new Date(current.start + "T00:00:00");
   const end = new Date(current.end + "T23:59:59");

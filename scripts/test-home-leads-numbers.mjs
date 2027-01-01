@@ -8,7 +8,7 @@ import * as groups from "../lib/client-groups.ts";
 import * as reporting from "../lib/client-reporting.ts";
 import * as services from "../lib/client-services.ts";
 import * as format from "../lib/format.ts";
-import { addTotals, emptyTotals } from "../lib/metrics.ts";
+import { addTotals, emptyTotals, sentFor } from "../lib/metrics.ts";
 import * as dataRules from "../lib/report-data-rules.ts";
 import * as screenRules from "../lib/screen-number-rules.ts";
 import * as todayRules from "../lib/today-rules.ts";
@@ -40,6 +40,9 @@ const FULL = { meta: { now: ads(4000, 60), before: ads(5000, 75) }, google_ads: 
 const only = (when, of = FULL) => Object.fromEntries(Object.entries(of).map(([source, f]) => [source, { [when]: f[when] }]));
 /** Ads ran and the site was seen and visited, but nobody asked, clicked or bought: every one of these is a real 0. */
 const ZEROS = { meta: { now: ads(4000, 0), before: ads(4000, 0) }, gsc: { now: search(0), before: search(0) }, ga4: { now: site(2400), before: site(2400) } };
+/** Meta ran in both periods, Google Ads in only one of them. */
+const STOPPED = { ...FULL, google_ads: { before: FULL.google_ads.before } }, STARTED = { ...FULL, google_ads: { now: FULL.google_ads.now } };
+const NOTE = { stopped: "No data for Google Ads in this period", started: "No earlier data for Google Ads", off: "Google Ads not connected" }, OFF = { googleAdsCustomerId: null };
 const linked = { gscSiteUrl: "sc-domain:acme.test", ga4PropertyId: "1", metaAdAccountId: "1", googleAdsCustomerId: "1" }, client = (id, o) => ({ id, name: id, currency: "INR", ...linked, ...o });
 const SHOP = { businessType: "ecommerce" }, sold = (spend, purchases, purchaseRevenue) => ads(spend, 0, { purchases, purchaseRevenue });
 
@@ -48,7 +51,7 @@ const metrics = (figures) => {
   // Like the database: a client without rows is not in the list.
   const byClient = async (source, period, ids) => new Map((await Promise.all(ids.map(async (id) => [id, await totalsFor(id, source, period)]))).filter(([, x]) => !dataRules.blank(x)));
   const both = async (source, ids) => ({ cur: await byClient(source, "now", ids), prev: await byClient(source, "before", ids) });
-  return { totalsFor, byClient, dailySeries: async () => [], toChart: () => [], sentByClient: async (ids) => ({ meta: await both("meta", ids), google: await both("google_ads", ids), gsc: await both("gsc", ids), ga4: await both("ga4", ids) }) };
+  return { totalsFor, sentFor: (...args) => sentFor(...args, totalsFor), byClient, dailySeries: async () => [], toChart: () => [], sentByClient: async (ids) => ({ meta: await both("meta", ids), google: await both("google_ads", ids), gsc: await both("gsc", ids), ga4: await both("ga4", ids) }) };
 };
 const queries = (clients) => ({ activeClients: async () => clients, findClient: async (id) => clients.find((c) => c.id === id), selectedClientId: async (sp) => sp.client, one: (v) => v });
 
@@ -73,6 +76,15 @@ test("Home, one client: no data is a dash that says so, never ₹0.00 and never 
   assert.equal(await one(ZEROS), four("₹4,000 ±0%", "0 ±0%", "—", "0 ±0%"), "real zeros");
   assert.equal(await one({ ...FULL, gsc: { before: FULL.gsc.before } }), four("₹18,000 ↓20.0% bad", "240 ↓20.0% bad", "₹75.00 ±0%", GONE), "one source without the others");
 });
+test("Home, one client: with data from only one of Meta and Google Ads in a period, the other is named in place of a rise or fall", async () => {
+  const noted = (note, search, ...v) => four(...v.map((x) => `${x} ${note}`), search), search = "600 ↓20.0% bad";
+  assert.equal(await one(STOPPED), noted(NOTE.stopped, search, "₹4,000", "60", "₹66.67"));
+  assert.equal(await one(STARTED), noted(NOTE.started, search, "₹18,000", "240", "₹75.00"));
+  assert.equal(await one(STOPPED, OFF), noted(NOTE.off, search, "₹4,000", "60", "₹66.67"));
+  assert.equal(await one({ ...STOPPED, meta: { now: ads(4000, 0), before: FULL.meta.before } }), four(`₹4,000 ${NOTE.stopped}`, `0 ${NOTE.stopped}`, "—", search), "no leads, so no cost: the account without data is not why");
+  assert.equal(await one({ meta: FULL.meta }), four("₹4,000 ↓20.0% bad", "60 ↓20.0% bad", "₹66.67 ±0%", GONE), "an account that never ran is no gap");
+  assert.equal(await one({ ...FULL, google_ads: { now: ads(0, 0), before: FULL.google_ads.before } }), four("₹4,000 ↓82.2% bad", "60 ↓80.0% bad", "₹66.67 ↓11.1% good", search), "ads that were shown and cost nothing: a real 0");
+});
 test("Home, one client: an account that is not connected says so", async () => {
   const off = "— Not connected";
   assert.equal(await one({}, { metaAdAccountId: null, googleAdsCustomerId: null, gscSiteUrl: null }), four(off, off, off, off));
@@ -87,9 +99,9 @@ test("Home, a shop: sales from ads by the same rule", async () => {
   assert.equal(await one(only("before", figures), SHOP), `Ad spend ${GONE} Sales from ads ${GONE} Cost per sale ${GONE} Clicks from Google ${GONE}`);
 });
 test("Home, all clients: falling the most is for real falls, not for data that is missing", async () => {
-  const clients = ["Both", "Stopped", "New", "No leads now"].map((name) => client(name)), figures = { Both: FULL, Stopped: only("before"), New: only("now"), "No leads now": { meta: { now: ads(4000, 0), before: ads(4000, 150) } } };
+  const figures = { Both: FULL, Stopped: only("before"), New: only("now"), "No leads now": { meta: { now: ads(4000, 0), before: ads(4000, 150) } }, "Google stopped": { meta: FULL.meta, google_ads: STOPPED.google_ads } }, clients = Object.keys(figures).map((name) => client(name));
   const [total, falling] = (await home(clients, figures)).split(" Falling the most worth a look this week ");
-  assert.match(total, /^Ad spend ₹40,000 .* Leads from ads 480 /);
+  assert.match(total, /^Ad spend ₹44,000 .* Leads from ads 540 /);
   assert.equal(falling, "No leads now Leads from ads down 100% 0 now, 150 before Both Leads from ads down 20% 240 now, 300 before");
 });
 
@@ -101,6 +113,7 @@ test("Home, Results tab: the cards for one client", async () => {
   for (const none of [only("before"), {}]) assert.equal(await cards(none), five(GONE, GONE, GONE, GONE, GONE));
   assert.equal(await cards(only("now")), five("₹18,000", "240", "₹75.00", "600", "2,400"));
   assert.equal(await cards(ZEROS), five("₹4,000 ±0%", "0 ±0%", "—", "0 ±0%", "2,400 ±0%"));
+  for (const [figures, note, ...v] of [[STOPPED, NOTE.stopped, "₹4,000", "60", "₹66.67"], [STARTED, NOTE.started, "₹18,000", "240", "₹75.00"]]) assert.equal(await cards(figures), five(...v.map((x) => `${x} ${note}`), "600 ↓20.0% bad", "2,400 ↓20.0% bad"), note);
 });
 test("Home, Results tab: the table by client, also for a client with several businesses and for a shop", async () => {
   const group = { clientGroup: "Group" }, clients = [client("Both"), client("Stopped"), client("New"), client("Zeros"), client("Shop", SHOP), client("Shop stopped", SHOP), client("X east", group), client("X west", group)];
@@ -117,6 +130,15 @@ test("Home, Results tab: the table by client, also for a client with several bus
   assert.equal(row("Group 2 businesses", "X east"), busy);
   assert.equal(row("X east"), busy);
   assert.equal(row("X west"), "— No data — — — No data — No data");
+});
+test("Home, Results tab: the table names the ad account behind a missing change, and a client with several businesses is compared account by account", async () => {
+  const group = { clientGroup: "Group" }, figures = { Stopped: STOPPED, Started: STARTED, Off: STOPPED, "X east": FULL, "X west": STOPPED }, clients = [client("Stopped"), client("Started"), client("Off", OFF), client("X east", group), client("X west", group)];
+  const page = await home(clients, figures, RESULTS), row = (name, next) => page.split(/ Last sync /)[1].split(`${name} `)[1].split(` today`)[0].split(next ?? "\n")[0].trim(), rest = "600 ↓20.0% bad 2,400 ↓20.0% bad";
+  assert.equal(row("Stopped"), `₹4,000 No data for Google Ads 60 leads / conv. ₹66.67 ${rest}`);
+  assert.equal(row("Started"), `₹18,000 No earlier data for Google Ads 240 leads / conv. ₹75.00 ${rest}`);
+  assert.equal(row("Off"), `₹4,000 Google Ads not connected 60 leads / conv. ₹66.67 ${rest}`);
+  assert.equal(row("Group 2 businesses", "X east"), "₹22,000 ↓20.0% bad 300 leads / conv. ↓20.0% bad ₹73.33 1,200 ↓20.0% bad 4,800 ↓20.0% bad");
+  assert.equal(row("X west"), `₹4,000 No data for Google Ads 60 leads / conv. ₹66.67 ${rest}`);
 });
 test("Home, Results tab: not connected is not the same as no data, and a service the client doesn't have says neither", async () => {
   const off = "— Not connected", none = { gscSiteUrl: null, ga4PropertyId: null, metaAdAccountId: null, googleAdsCustomerId: null };
@@ -181,6 +203,14 @@ test("Leads & sales: ads without data are dashes, never ₹0.00 and never a fall
   assert.equal(await leads(FULL), paid("₹18,000 ↓20.0% bad", "240 ↓20.0% bad", "₹75.00 ±0%", GONE, GONE));
   for (const none of [only("before"), {}]) for (const o of [{}, SHOP]) assert.equal(await leads(none, o), paid(GONE, GONE, GONE, GONE, GONE));
   assert.equal(await leads(only("now")), paid("₹18,000", "240", "₹75.00", GONE, GONE));
+});
+test("Leads & sales: with data from only one of Meta and Google Ads in a period, the other is named in place of a rise or fall", async () => {
+  const with_ = (note, ...v) => paid(...v.map((x) => `${x} ${note}`), GONE, GONE);
+  assert.equal(await leads(STOPPED), with_(NOTE.stopped, "₹4,000", "60", "₹66.67"));
+  assert.equal(await leads(STARTED), with_(NOTE.started, "₹18,000", "240", "₹75.00"));
+  assert.equal(await leads(STOPPED, OFF), with_(NOTE.off, "₹4,000", "60", "₹66.67"));
+  const shop = { meta: { now: sold(6000, 120, 90000), before: sold(7500, 150, 120000) }, google_ads: { before: sold(7500, 150, 120000) } }, note = NOTE.stopped;
+  assert.equal(await leads(shop, SHOP), paid(`₹6,000 ${note}`, GONE, "—", `120 ${note}`, `₹90,000 ${note} · Return 15.0×`), "a shop");
 });
 test("Leads & sales: 0 is real for what the client is after, and a dash for what may not be tracked", async () => {
   assert.equal(await leads(ZEROS), paid("₹4,000 ±0%", "0 ±0%", "—", GONE, GONE), "a lead client");

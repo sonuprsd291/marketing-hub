@@ -6,14 +6,15 @@ import vm from "node:vm";
 import ts from "typescript";
 import * as reporting from "../lib/client-reporting.ts";
 import * as format from "../lib/format.ts";
-import { emptyTotals } from "../lib/metrics.ts";
+import { addTotals, emptyTotals, sentFor } from "../lib/metrics.ts";
 import * as dataRules from "../lib/report-data-rules.ts";
 import * as screenRules from "../lib/screen-number-rules.ts";
+import * as seoRules from "../lib/seo-number-rules.ts";
 
 const element = (type, props) => ({ type, props }), nothing = () => null, inside = ({ children }) => children;
 /** The real file, with stand-ins only for what it reads from the database, draws as a chart or links to. */
 function load(file, imports) {
-  const exports = {}, known = { "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: inside }, "@/lib/format": format, "@/lib/report-data-rules": dataRules, "@/lib/screen-number-rules": screenRules, ...imports };
+  const exports = {}, known = { "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: inside }, "@/lib/format": format, "@/lib/report-data-rules": dataRules, "@/lib/screen-number-rules": screenRules, "@/lib/seo-number-rules": seoRules, ...imports };
   const code = ts.transpileModule(readFileSync(new URL(`../${file}`, import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
   vm.runInNewContext(code, { exports, require: (id) => { if (id in known) return known[id]; throw Error(`Unexpected import ${id}`); } });
   return exports;
@@ -32,10 +33,10 @@ const ui = load("components/ui.tsx", { "./move-arrow": { Trend: ({ dir, good, ch
 
 const t = (o = {}) => ({ ...emptyTotals(), ...o }), NONE = t(), GONE = "— No data in this period";
 /** Figures by source and period, as lib/metrics.ts adds them up. */
-const metrics = (figures) => ({
-  totalsFor: async (_, source, period) => [source].flat().map((s) => figures[s]?.[period] ?? NONE).reduce((sum, x) => Object.fromEntries(Object.keys(sum).map((k) => [k, sum[k] + x[k]])), t()),
-  dailySeries: async () => [], toChart: () => [],
-});
+const metrics = (figures) => {
+  const totalsFor = async (_, source, period) => [source].flat().map((s) => figures[s]?.[period] ?? NONE).reduce(addTotals, t());
+  return { totalsFor, sentFor: (...args) => sentFor(...args, totalsFor), dailySeries: async () => [], toChart: () => [] };
+};
 
 // ─── A shop's client page ───────────────────────────────
 const SHOP = { id: "1", name: "Acme", currency: "INR", businessType: "ecommerce", ga4PropertyId: "1", metaAdAccountId: "1", googleAdsCustomerId: "1" };
@@ -74,24 +75,36 @@ test("shop: visits without an order, and ads without a sale, are real zeros", as
 });
 test("shop: the website can have data without the ads, and one ad account without the other", async () => {
   assert.deepEqual(await shop({ ga4: SITE, meta: { before: META.before } }), { tiles: `${TILES} Ad spend ${GONE}`, ads: "No data in this period | Meta Ads No data in this period — — — — — Google Ads No data in this period — — — — —", about: VISITS });
-  assert.equal((await shop({ ga4: SITE, meta: META, google_ads: { before: GOOGLE.before } })).ads, "2.50x return on ad spend | Meta Ads ₹36,000 60 ₹90,000 ₹600 2.50x Google Ads No data in this period — — — — —");
+  const stopped = { ga4: SITE, meta: META, google_ads: { before: GOOGLE.before } }, { tiles, ads } = await shop(stopped);
+  assert.equal(ads, "2.50x return on ad spend | Meta Ads ₹36,000 60 ₹90,000 ₹600 2.50x Google Ads No data in this period — — — — —");
+  assert.equal(tiles, `${TILES} Ad spend ₹36,000 No data for Google Ads in this period`, "₹36,000 against ₹50,000 would read as a fall");
+  assert.equal((await shop({ ga4: SITE, meta: META, google_ads: { now: GOOGLE.now } })).tiles, `${TILES} Ad spend ₹60,000 No earlier data for Google Ads`);
+  assert.equal((await shop(stopped, { ...SHOP, googleAdsCustomerId: null })).tiles, `${TILES} Ad spend ₹36,000 ↑20.0% good`, "the page is about the connected accounts only");
   assert.deepEqual(await shop({ ga4: SITE }, { ...SHOP, metaAdAccountId: null, googleAdsCustomerId: null }), { tiles: TILES, ads: "No ad accounts connected Connect an ad account", about: VISITS });
 });
 
 // ─── Bing ───────────────────────────────────────────────
-async function bing(now, before) {
+async function bing(now, before, rows = { queries: [["a search", 2, 40, 4]], pages: [] }) {
+  const list = (found) => async () => found.map(([key, clicks, impressions, position]) => ({ key, clicks, impressions, position }));
   const query = { from: () => query, where: async () => [] };
   const { BingPanel } = load("components/bing-panel.tsx", {
     "@/components/ui": ui, "drizzle-orm": { and: nothing, eq: nothing, sql: nothing }, "@/lib/db": { db: { select: () => query }, indexStatus: {} }, "@/lib/service-config": { getBingKey: async () => "key" }, "@/lib/metrics": metrics({ bing: { now, before } }),
-    "@/lib/integrations/bing": { bingSites: async () => [], matchSite: () => ({ url: "https://acme.test" }), bingQueries: async () => [{ key: "a search", clicks: 2, impressions: 40, position: 4 }], bingPages: async () => [] },
+    "@/lib/integrations/bing": { bingSites: async () => [], matchSite: () => ({ url: "https://acme.test" }), bingQueries: list(rows.queries), bingPages: list(rows.pages) },
   });
-  return (await seen(element(BingPanel, { client: { id: "1", website: "https://acme.test" }, cur: "now", prev: "before" }))).match(/Bing search (.*?) Top Bing queries/)[1];
+  const [, tiles, tables] = (await seen(element(BingPanel, { client: { id: "1", website: "https://acme.test" }, cur: "now", prev: "before" }))).match(/Bing search (.*?) (Top Bing queries .*)/);
+  return { tiles, tables };
 }
 test("Bing: no data is a dash, a missing earlier period leaves out the change, and a real 0 stays 0", async () => {
   const s = (clicks, impressions) => t({ clicks, impressions }), now = s(60, 1500), before = s(50, 1200), none = `Bing clicks ${GONE} Bing impressions ${GONE}`;
-  assert.equal(await bing(now, before), "Bing clicks 60 ↑20.0% good Bing impressions 1,500 ↑25.0% good");
-  assert.equal(await bing(NONE, before), none);
-  assert.equal(await bing(NONE, NONE), none);
-  assert.equal(await bing(now, NONE), "Bing clicks 60 Bing impressions 1,500");
-  assert.equal(await bing(s(0, 40), s(0, 30)), "Bing clicks 0 ±0% Bing impressions 40 ↑33.3% good");
+  const tiles = async (...periods) => (await bing(...periods)).tiles;
+  assert.equal(await tiles(now, before), "Bing clicks 60 ↑20.0% good Bing impressions 1,500 ↑25.0% good");
+  assert.equal(await tiles(NONE, before), none);
+  assert.equal(await tiles(NONE, NONE), none);
+  assert.equal(await tiles(now, NONE), "Bing clicks 60 Bing impressions 1,500");
+  assert.equal(await tiles(s(0, 40), s(0, 30)), "Bing clicks 0 ±0% Bing impressions 40 ↑33.3% good");
+});
+test("Bing, its tables: under 10 impressions is too little data for a position", async () => {
+  const rows = (...names) => names.map((name, i) => [name, 2, [40, 10, 9][i], [4, 3, 1][i]]), now = t({ clicks: 6, impressions: 59 });
+  const { tables } = await bing(now, now, { queries: [...rows("steady", "ten", "rare"), ["unplaced", 0, 40, 0]], pages: rows("https://acme.test/steady", "https://acme.test/ten", "https://acme.test/rare") });
+  assert.match(tables, /steady 2 40 4\.0 ten 2 10 3\.0 rare 2 9 Too little data unplaced 0 40 — .* \/steady 2 40 4\.0 \/ten 2 10 3\.0 \/rare 2 9 Too little data/);
 });

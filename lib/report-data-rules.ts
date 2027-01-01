@@ -13,6 +13,16 @@ export type Known = { now: boolean; before: boolean };
 /** Nothing at all was recorded: "no data", never a result of 0. */
 export const blank = (t: object) => Object.values(t).every((v) => !v);
 export const known = (b: { cur: object; prev: object }): Known => ({ now: !blank(b.cur), before: !blank(b.prev) });
+/**
+ * Channels added up, such as one client's Meta and Google Ads: the one with data in only one of the two periods. Because of it the sum would seem to
+ * rise or fall, so it is named in place of the change. One that stopped goes before one that started. Null without one, and when a whole period is empty.
+ */
+export function channelGap<C extends { cur?: object; prev?: object }>(channels: C[]): { channel: C; missing: keyof Known } | null {
+  const sent = (t?: object) => !!t && !blank(t);
+  if (!channels.some((c) => sent(c.cur)) || !channels.some((c) => sent(c.prev))) return null;
+  const stopped = channels.find((c) => !sent(c.cur) && sent(c.prev)), started = channels.find((c) => sent(c.cur) && !sent(c.prev));
+  return stopped ? { channel: stopped, missing: "now" } : started ? { channel: started, missing: "before" } : null;
+}
 /** A channel's figures for the report, left out only when neither period has any: a channel that went quiet stays in, so the report can say so. */
 export const reportBlock = <T extends object>(cur: T | null, prev: T | null) => (cur && prev && !(blank(cur) && blank(prev)) ? { cur, prev } : undefined);
 

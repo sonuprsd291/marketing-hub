@@ -15,6 +15,7 @@ import { targetTag, pageLevel, type TargetKeyword, type TargetLevel } from "@/li
 import { hiddenShare } from "@/lib/gsc-sync-math";
 import { num, pct } from "@/lib/format";
 import { searchCells } from "@/lib/screen-number-rules";
+import { ctrText, enoughData, positionText } from "@/lib/seo-number-rules";
 import { PageHeader, Card, Stat, Table, Empty, Flash, Delta } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
 import { BingPanel } from "@/components/bing-panel";
@@ -149,10 +150,10 @@ function KwTable({ rows, hint, targets }: { rows: { id: number; query: string; c
             <td className="min-w-[9rem] break-words" title={k.query}>{k.query}{(() => { const t = targetTag(k.query, targets); return t ? <TargetTag level={t.level} variant={t.variant} keyword={t.keyword} /> : null; })()}{k.approvedPage && <div className="text-xs text-gray-500">Approved page: {path(k.approvedPage)}</div>}{k.rules?.map((r) => <div key={r} className="text-xs text-amber-800">{r}</div>)}</td>
             <td className="text-right tabular-nums">{num(k.clicks)}</td>
             <td className="text-right tabular-nums">{num(k.impressions)}</td>
-            <td className="text-right tabular-nums">{pct(k.ctr)}</td>
+            <td className="text-right tabular-nums">{ctrText(k.ctr, k.impressions, 2)}</td>
             <td className="whitespace-nowrap text-right tabular-nums">
-              {k.position.toFixed(1)}
-              {k.prevPosition ? <div className="text-xs"><Delta cur={k.position} prev={k.prevPosition} invert places /></div> : null}
+              {positionText(k.position, k.impressions)}
+              {k.prevPosition && enoughData(k.impressions) ? <div className="text-xs"><Delta cur={k.position} prev={k.prevPosition} invert places /></div> : null}
             </td>
           </tr>
         ))}
@@ -223,8 +224,8 @@ async function GscDetail({ client, cur, prev, siteClicks, siteImpressions }: { c
                     <td className="min-w-[9rem] break-all" title={r.page}>{path(r.page)}<TargetTag level={pageLevel(r.page, opp.targets)} /></td>
                     <td className="whitespace-nowrap text-right tabular-nums">{num(r.clicks)}<div className="text-xs"><Delta cur={r.clicks} prev={opp.hasPrevious ? r.prevClicks : undefined} /></div></td>
                     <td className="text-right tabular-nums">{num(r.impressions)}</td>
-                    <td className="text-right tabular-nums">{pct(r.ctr)}</td>
-                    <td className="text-right tabular-nums">{r.position.toFixed(1)}</td>
+                    <td className="text-right tabular-nums">{ctrText(r.ctr, r.impressions, 2)}</td>
+                    <td className="text-right tabular-nums">{positionText(r.position, r.impressions)}</td>
                   </tr>
                 ))}
               </Table>
