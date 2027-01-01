@@ -14,6 +14,7 @@ import { getTableName, isTable } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import * as schema from "../lib/db/schema.ts";
 import * as metricsFile from "../lib/metrics.ts";
+import { hiddenShare } from "../lib/gsc-sync-math.ts";
 import * as rules from "../lib/mcp-number-rules.ts";
 import { withoutAiNotes } from "../lib/report-plain-rules.ts";
 import { adviceStub } from "./fixtures/advice-stub.mjs";
@@ -66,7 +67,7 @@ const stored = { first: "2026-08-01", last: "2026-12-08", days: 130, target: 480
 
 // ─── The rules ──────────────────────────────────────────
 test("a missing figure or change says why", () => {
-  const { NO_BEFORE, NO_NOW, NO_DATA, NOT_READ, periodNote, daysNote, changePct, changeIn, periods, unknown, hide, dataNote } = rules;
+  const { NO_BEFORE, NO_NOW, NO_DATA, NOT_READ, periodNote, daysNote, changePct, clickShare, changeIn, periods, unknown, hide, dataNote } = rules;
   const day = new Date("2026-12-10"), read = { lastSyncAt: day, lastError: null }, never = { lastSyncAt: null, lastError: null }, failed = { lastSyncAt: null, lastError: "Sign in again." }, broken = { lastSyncAt: day, lastError: "Sign in again." };
   const both = { now: true, before: true }, first = { now: true, before: false }, gone = { now: false, before: true }, none = { now: false, before: false };
   assert.deepEqual([read, never, failed, broken].map((link) => periodNote(both, link)), [undefined, undefined, undefined, undefined], "nothing is missing");
@@ -77,6 +78,7 @@ test("a missing figure or change says why", () => {
   assert.equal(daysNote(1, 30), "This period has data for 1 day, the one before for 30: missing days can explain part of a change.");
   assert.equal(daysNote(30, 20), "This period has data for 30 days, the one before for 20: missing days can explain part of a change.");
   assert.deepEqual([changePct(150, 100), changePct(0, 100), changePct(0, 0), changePct(5, 0)], [50, -100, null, null]);
+  assert.deepEqual([clickShare(0, 0), clickShare(0, 40), clickShare(20, 50)], [null, 0, 20], "no clicks to take a share of, a real 0, and a share");
   const cur = { calls: 0, views: 30 }, old = { calls: 4, views: 20 };
   assert.deepEqual(periods(cur, old, both), { current: cur, previous: old });
   assert.deepEqual(periods(cur, old, gone), { current: null, previous: old, dataNote: NO_NOW });
@@ -422,6 +424,33 @@ test("keyword insights: a period without searches moved nothing", async () => {
   assert.deepEqual([gone.keywords, gone.top10, gone.moved, gone.pages, gone.bands.some(Boolean), gone.dataNote], [[null, 1], [null, 1], null, [], false, rules.NO_NOW]);
   assert.deepEqual([pages.pages, pages.dataNote], [[[9, 9, null]], `Searches: ${rules.NO_NOW}`], "Google hides the searches of a small site and still lists its pages");
   assert.deepEqual([few.keywords, few.top10, few.dataNote.endsWith("Too little data for a position: no search had 10 impressions.")], [[1, 1], [null, 1], true]);
+});
+
+test("a share of clicks is unknown without any clicks, and a real 0 stays", async () => {
+  // Google lists two searches, with 800 of the site's 1,200 impressions; the second has a saved ad bid. Every click came from a phone in the last country.
+  const shares = async (clicks, [cups, plates], countries = ["ind", "usa"]) => {
+    const total = { clicks, impressions: 1200 }, seen = { clicks: cups + plates, impressions: 800 }, row = (key, clicks, impressions) => ({ keys: [key], clicks, impressions, ctr: clicks / impressions, position: 5 });
+    const rows = { query: [row("acme cups", cups, 500), row("paper plates", plates, 300)], device: [row("DESKTOP", 0, 200), row("MOBILE", clicks, 1000)], country: countries.map((code) => row(code, code === countries.at(-1) ? clicks : 0, 100)) };
+    const standIns = {
+      "lib/db/index.ts": database({ keyword_volumes: [{ keyword: "paper plates", lowBid: 10, highBid: 30 }] }), "lib/integrations/google.ts": { gscQuery: async (_, q) => rows[q.dimensions.join()] ?? [] },
+      "lib/asset-memo.ts": { memoAssets: (_, read) => read() }, "lib/metrics.ts": { ...metricsFile, totalsFor: async () => ({ ...metricsFile.emptyTotals(), ...total }) },
+    };
+    const tools = connector(standIns, store({ exploreGsc: async () => found([], { hidden: { ...hiddenShare(total, [seen]), total, seen } }) }));
+    const insights = keep(await tools.seoInsightsTool(client(), NOW)), performance = keep(await tools.seo(client(), NOW)), { hidden } = keep(await tools.searchData(client(), NOW));
+    return {
+      hidden: [...[insights, performance].map((x) => [x.hiddenByGoogle.clicksPct, x.hiddenByGoogle.impressionsPct]), [hidden.clicks, hidden.impressions]],
+      priced: insights.trafficValue.pricedShareOfClicks, devices: insights.devices.map((x) => x.share), countries: insights.countries.map((x) => x.share),
+    };
+  };
+  const hidden = (pct) => [[pct, 33], [pct, 33], [pct, 33]], places = { devices: [1, 0], countries: [1, 0] };
+  assert.deepEqual(await shares(0, [0, 0]), { hidden: hidden(null), priced: null, devices: [null, null], countries: [null, null] });
+  assert.deepEqual(await shares(40, [30, 10]), { hidden: hidden(0), priced: 0.25, ...places }, "none hidden, and a device and a country without a click: real zeros");
+  assert.deepEqual(await shares(50, [30, 10]), { hidden: hidden(20), priced: 0.25, ...places });
+  assert.deepEqual(await shares(12, [0, 0]), { hidden: hidden(100), priced: null, ...places }, "all hidden: no listed click to price");
+  assert.deepEqual(await shares(40, [40, 0]), { hidden: hidden(0), priced: 0, ...places }, "no click on the search with a bid: a real 0");
+  const twelve = ["ind", "usa", "gbr", "are", "sgp", "aus", "can", "deu", "fra", "nld", "nzl", "zaf"];
+  assert.deepEqual((await shares(1, [1, 0], twelve)).countries, [1, ...Array(9).fill(0)], "only ten are listed: the one with the click always is");
+  assert.deepEqual((await shares(0, [0, 0], twelve)).countries, Array(10).fill(null));
 });
 
 test("refresh list and page facts: nothing to show says why", async () => {

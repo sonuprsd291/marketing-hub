@@ -9,7 +9,7 @@ import { db, indexStatus, sitemapFiles, clients, siteConnections, metricsDaily, 
 import { adsLinked, offers, offersAds, servicesLabel, servicesOf } from "./client-services";
 import { isEcommerce } from "./client-reporting";
 import { SOURCE_LABEL, type Source } from "./metrics";
-import { NOT_READ, NO_BEFORE, changeIn, changePct, dataNote, daysNote, hide, periodNote, periods, readGap, unknown, withFailure } from "./mcp-number-rules";
+import { NOT_READ, NO_BEFORE, changeIn, changePct, clickShare, dataNote, daysNote, hide, periodNote, periods, readGap, unknown, withFailure } from "./mcp-number-rules";
 import { blank, known } from "./report-data-rules";
 import { countryCode, deviceCode } from "./gsc-store-math";
 import { volumesFor, livePositions } from "./keyword-data";
@@ -190,7 +190,7 @@ export async function seo(c: Client, a: StoreArgs & { limit?: number; offset?: n
     const byClicks = [...q].sort((x, y) => y.clicks - x.clicks || y.impressions - x.impressions);
     return {
       client: c.name, window: `Search Console ${r.start} to ${r.end} vs the ${r.days} days before${f.country ? `, country ${f.country.toUpperCase()}` : ""}${f.device ? `, ${f.device.toLowerCase()}` : ""}`, ...(compared ? {} : { notCompared: qs.notCompared }),
-      totals: { searches: qs.total, pages: ps.total, pageClicks: ps.sums.clicks, siteClicks: qs.hidden?.total.clicks ?? null }, hiddenByGoogle: qs.hidden ? { clicksPct: qs.hidden.clicks, impressionsPct: qs.hidden.impressions, meaning: "Share of the site's clicks and impressions whose searches Google hides, so topQueries never adds up to siteClicks." } : null, pageTotals: ps.note, coverage: qs.coverage, storeNote: storeNote(r.store),
+      totals: { searches: qs.total, pages: ps.total, pageClicks: ps.sums.clicks, siteClicks: qs.hidden?.total.clicks ?? null }, hiddenByGoogle: qs.hidden ? { clicksPct: clickShare(qs.hidden.clicks, qs.hidden.total.clicks), impressionsPct: qs.hidden.impressions, meaning: "Share of the site's clicks and impressions whose searches Google hides, so topQueries never adds up to siteClicks." } : null, pageTotals: ps.note, coverage: qs.coverage, storeNote: storeNote(r.store),
       clientRules,
       topQueries: noChance(byClicks.slice(offset, offset + limit)), nextOffset: offset + limit < byClicks.length ? offset + limit : null,
       nearPageOne: q.filter((x) => x.position >= 8 && x.position <= 20 && x.impressions >= 30 && fits(x)).sort((x, y) => y.impressions - x.impressions).slice(0, Math.max(15, limit)).map(ruled),
@@ -713,18 +713,21 @@ export async function seoInsightsTool(c: Client, a: { days?: number; start?: str
   const shown = <T,>(v: T) => (searches.now ? v : null), moves = <T,>(v: T) => (both ? v : null);
   const split = (l: typeof d.intent) => noChance(l.map((x) => hide(hide(x, ["keywords", "clicks", "impressions", "ctr", "position"], searches.now), ["prevClicks", "prevImpressions"], searches.before)));
   const before = <T extends { prevClicks: number }>(l: T[]) => l.map((x) => hide(x, ["prevClicks"], pages.before));
+  const clicksOf = (l: { clicks: number }[]) => l.reduce((n, x) => n + x.clicks, 0);
+  // Only the ten with the most clicks are listed: none in these is none at all.
+  const places = (l: typeof d.devices) => noChance(before(l).map((x) => ({ ...x, share: clickShare(x.share, clicksOf(l)) })));
   const mv = (l: typeof d.movers.improved) => moves(l.slice(0, n).map((m) => ({ query: m.query, position: m.position, previous: m.prevPosition, change: m.change, clicks: m.clicks, prevClicks: m.prevClicks, impressions: m.impressions || m.prevImpressions })));
   return {
     client: c.name, period: { start: r.start, end: r.end }, previous: { start: r.prevStart, end: r.prevEnd },
     note: "Search Console (final data, about 3 days behind). Each list shows up to `limit` rows; `listed` has the full counts. redirectsTo = the Hub's page check saw this address redirect (Search Console still reports the old one). change > 0 = moved up. Intent and brand are rule-based labels. trafficValue = clicks × average top-of-page bid, only for keywords with a saved bid, in the client's currency.",
     ...dataNote(...(said[0] === said[1] ? [said[0]] : [said[0] && `Searches: ${said[0]}`, said[1] && `Pages, devices and countries: ${said[1]}`]), searches.now && !positions.now && `${TOO_LITTLE} for a position: no search had ${MIN_IMPRESSIONS} impressions.`),
-    totals: { keywords: shown(d.totals.keywords), prevKeywords: searches.before ? d.totals.prevKeywords : null, top10: positions.now ? d.totals.top10 : null, prevTop10: positions.before ? d.totals.prevTop10 : null, pages: pages.now ? d.totals.pages : null, pageClicks: pages.now ? d.pageClicks : null, siteClicks: d.hidden?.siteClicks ?? null }, hiddenByGoogle: d.hidden ? { clicksPct: d.hidden.clicks, impressionsPct: d.hidden.impressions } : null, tooLittleData: { keywords: shown(d.few.keywords), previous: searches.before ? d.few.prev : null, clicks: shown(d.few.clicks), meaning: "Under 10 impressions: no position, in no band and not on page one." }, positionBands: d.distribution.map((b) => ({ band: b.label, keywords: shown(b.keywords), previous: searches.before ? b.prevKeywords : null, clicks: shown(b.clicks) })),
+    totals: { keywords: shown(d.totals.keywords), prevKeywords: searches.before ? d.totals.prevKeywords : null, top10: positions.now ? d.totals.top10 : null, prevTop10: positions.before ? d.totals.prevTop10 : null, pages: pages.now ? d.totals.pages : null, pageClicks: pages.now ? d.pageClicks : null, siteClicks: d.hidden?.siteClicks ?? null }, hiddenByGoogle: d.hidden ? { clicksPct: clickShare(d.hidden.clicks, d.hidden.siteClicks), impressionsPct: d.hidden.impressions } : null, tooLittleData: { keywords: shown(d.few.keywords), previous: searches.before ? d.few.prev : null, clicks: shown(d.few.clicks), meaning: "Under 10 impressions: no position, in no band and not on page one." }, positionBands: d.distribution.map((b) => ({ band: b.label, keywords: shown(b.keywords), previous: searches.before ? b.prevKeywords : null, clicks: shown(b.clicks) })),
     movers: { counts: moves(d.movers.counts), enteredPageOne: moves(d.movers.enteredTop10), leftPageOne: moves(d.movers.leftTop10), improved: mv(d.movers.improved), declined: mv(d.movers.declined), newKeywords: mv(d.movers.gained), lostKeywords: mv(d.movers.lost) },
     brandTerms: d.brand, brandSplit: split(d.brandSplit), intent: split(d.intent), ctrByPosition: d.ctr.filter((p) => enoughData(p.impressions)),
-    trafficValue: d.value.keywords ? { value: d.value.value, currency: c.currency, pricedShareOfClicks: d.value.coverage } : null,
+    trafficValue: d.value.keywords ? { value: d.value.value, currency: c.currency, pricedShareOfClicks: clickShare(d.value.coverage, clicksOf(d.rows.queries)) } : null,
     listed: { limit: n, topPages: d.topPages.length, competingPages: shown(competing.length), improved: moves(d.movers.improved.length), declined: moves(d.movers.declined.length), newKeywords: moves(d.movers.gained.length), lostKeywords: moves(d.movers.lost.length) },
     topPages: noChance(before(d.topPages.slice(0, n)).map((p) => ({ ...hide(p, ["keywords", "top10"], searches.now), ...moved(p.page) }))),
-    competingPages: shown(competing.slice(0, n).map((x) => ({ ...x, pages: x.pages.map((p) => ({ ...p, ...moved(p.page) })) }))), competingPagesFine: shown(d.cannibalization.filter((c) => c.action === "fine").length), devices: noChance(before(d.devices)), countries: noChance(before(d.countries)),
+    competingPages: shown(competing.slice(0, n).map((x) => ({ ...x, pages: x.pages.map((p) => ({ ...p, ...moved(p.page) })) }))), competingPagesFine: shown(d.cannibalization.filter((c) => c.action === "fine").length), devices: places(d.devices), countries: places(d.countries),
   };
 }
 
@@ -795,7 +798,7 @@ export async function searchData(c: Client, a: SearchDataArgs) {
   const more = out.offset + out.rows.filter((x) => (x as { found?: boolean }).found !== false).length < out.total;
   // A row that did not show before had 0. With too few days stored before, that is unknown.
   const rows = noChance(!out.previous ? out.rows : out.rows.map((x) => ({ ...x, previous: out.notCompared ? null : x.previous ?? { clicks: 0, impressions: 0 } })));
-  const base = { client: c.name, ...out, rows, note: `${out.note} Under 10 impressions a row has no position or CTR (dataNote).`, filters: { country: f.country, device: f.device, appearance: a.appearance ?? null }, nextOffset: more ? out.offset + out.limit : null, storeNote: storeNote(r.store) };
+  const base = { client: c.name, ...out, hidden: out.hidden && { ...out.hidden, clicks: clickShare(out.hidden.clicks, out.hidden.total.clicks) }, rows, note: `${out.note} Under 10 impressions a row has no position or CTR (dataNote).`, filters: { country: f.country, device: f.device, appearance: a.appearance ?? null }, nextOffset: more ? out.offset + out.limit : null, storeNote: storeNote(r.store) };
   if (a.fresh && c.gscSiteUrl) Object.assign(base, { freshDays: await freshGsc(c, groupBy, a) });
   if (a.format !== "csv") return base;
   const { exportCsv } = await import("./channel-navigation");
