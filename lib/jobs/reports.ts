@@ -31,7 +31,7 @@ import { aiFeatureOn } from "../ai-features";
 import { learnedContext } from "../ai-learning";
 import { toneSignals, toneBrief, clientFallback, teamFallback, type ToneSignals } from "../report-tone-rules";
 import { withoutAiNotes } from "../report-plain-rules";
-import { adSpendKnown, blank, goalsKnown, known, termsKnown } from "../report-data-rules";
+import { adSpendKnown, blank, goalsKnown, known, NO_PREVIOUS, noData, termsKnown } from "../report-data-rules";
 import { positionText } from "../seo-number-rules";
 
 export type ChannelBlock = { cur: Totals; prev: Totals };
@@ -187,10 +187,6 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
   data.work = await allWorkFor(c.id, current).catch(() => undefined);
   return data;
 }
-
-/** A channel without any data, and a period before without any: the AI may turn neither into a fall, a failure or a start. */
-const noData = (label: string) => `${label}: NO DATA imported for this period (account not connected, no delivery, or sync pending). Do not describe this as zero performance, a failure, or a new campaign, and do not recommend actions for it.`;
-const NO_PREVIOUS = " Previous period: NO DATA, so make no comparison and do not call the channel new or newly launched.";
 
 /** The AI's briefing: the facts, with notes on how to use them, the Hub's own alerts and the team's reasons. For a prompt only: what a client reads without the AI is in report-plain-rules.ts. */
 export function kpiLines(d: ReportData): string[] {

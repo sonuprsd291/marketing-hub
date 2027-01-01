@@ -33,7 +33,7 @@ export type PageOf = { query: string; page: string; clicks: number; impressions:
 export type LocalSearch = { query: string; clicks: number; impressions: number; position: number; before: number | null; page: string | null };
 export type SearchGroup = {
   /** Empty for "near me". */
-  place: string; clicks: number; prevClicks: number; impressions: number; position: number; before: number | null;
+  place: string; clicks: number; /** Null when too few days before are stored to compare. */ prevClicks: number | null; impressions: number; position: number; before: number | null;
   /** Searches at positions 4 to 20: a push away from the top. */
   close: number; total: number; searches: LocalSearch[]; page: string | null;
   /** The site's own page for this place, when a different page is the one that ranks. */
@@ -45,7 +45,8 @@ const MIN_VIEWS = 5;
 const top = (rows: PageOf[]) => { const m = new Map<string, { c: number; i: number }>(); for (const r of rows) { const x = m.get(r.page) ?? { c: 0, i: 0 }; m.set(r.page, { c: x.c + r.clicks, i: x.i + r.impressions }); } return [...m].sort((a, b) => b[1].c - a[1].c || b[1].i - a[1].i)[0]?.[0] ?? null; };
 const path = (u: string) => { try { return new URL(u).pathname.replace(/\/+$/, "").toLowerCase(); } catch { return u; } };
 
-export function groupSearches(rows: SearchRow[], pages: PageOf[], places: Place[], sitePages: string[], show = 10): { groups: SearchGroup[]; unseen: string[] } {
+/** `compared`: enough days before are stored. Without them the clicks before are unknown, and every place would look like it is growing. */
+export function groupSearches(rows: SearchRow[], pages: PageOf[], places: Place[], sitePages: string[], compared = true, show = 10): { groups: SearchGroup[]; unseen: string[] } {
   const by = new Map<string, SearchRow[]>(), pageRows = new Map<string, PageOf[]>();
   for (const r of rows) { const k = placeOfSearch(r.query, places); if (k !== null) by.set(k, [...(by.get(k) ?? []), r]); }
   for (const p of pages) pageRows.set(p.query, [...(pageRows.get(p.query) ?? []), p]);
@@ -58,7 +59,7 @@ export function groupSearches(rows: SearchRow[], pages: PageOf[], places: Place[
     // A page that ranks counts even when the sitemap leaves it out.
     const known = [...new Set([...sitePages, ...searches.flatMap((s) => s.page ?? [])])], own = p ? [...new Set(p.words.flatMap((w) => pagesNaming(w, known)))] : [];
     return [{
-      place, clicks: sum("clicks"), prevClicks: sum("prevClicks"), impressions: sum("impressions"), position: avg(sum("positionSum"), sum("impressions"))!, before: sum("prevImpressions") >= MIN_VIEWS ? avg(sum("prevPositionSum"), sum("prevImpressions")) : null,
+      place, clicks: sum("clicks"), prevClicks: compared ? sum("prevClicks") : null, impressions: sum("impressions"), position: avg(sum("positionSum"), sum("impressions"))!, before: sum("prevImpressions") >= MIN_VIEWS ? avg(sum("prevPositionSum"), sum("prevImpressions")) : null,
       close: searches.filter((s) => s.position > 3 && s.position <= 20 && s.impressions >= MIN_VIEWS).length, total: searches.length, searches: searches.slice(0, show), page,
       better: own.length && page && !own.some((o) => path(o) === path(page)) ? own[0] : null, hasPage: !p || !sitePages.length || own.length > 0,
     }];

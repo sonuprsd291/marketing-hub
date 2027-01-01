@@ -8,7 +8,7 @@ import { daysAgo } from "./dates";
 import { protectMerges } from "./seo-safe";
 import { clientBrandTerms, cannibalization, intentOf, productVocab } from "./seo-insights-math";
 import {
-  GSC_STORE, daysToLoad, toFacts, finish, withMissing, competingPages, appearanceName, rangeCoverage, shiftDay, toPageDays, totalRanges, wantsPageTotals,
+  GSC_STORE, daysToLoad, toFacts, finish, withMissing, competingPages, appearanceName, rangeCoverage, notCompared, shiftDay, toPageDays, totalRanges, wantsPageTotals,
   type ApiRow, type FactRow, type Group, type ExplorerRow, type ExplorerSort,
 } from "./gsc-store-math";
 import { shareSeen } from "./keyword-volume-import";
@@ -247,7 +247,7 @@ export async function exploreGsc(c: LabelClient, o: ExploreOptions) {
   }
   const coverage = rangeCoverage(o.start, o.end, loaded);
   return {
-    range: { start: o.start, end: o.end }, previous, level: cur.pageLevel ? "page" as const : "query" as const, total: cur.total, sums: cur.sums, offset, limit, rows, coverage, hidden,
+    range: { start: o.start, end: o.end }, previous, notCompared: previous && notCompared(rangeCoverage(previous.start, previous.end, loaded)), level: cur.pageLevel ? "page" as const : "query" as const, total: cur.total, sums: cur.sums, offset, limit, rows, coverage, hidden,
     note: useTotals ? "Google's own totals per page, including searches it hides for privacy."
       : whole ? `Added up from the searches Google lists, so hidden searches are missing and totals are too low. Google's own page totals are still loading for ${missing} day${missing === 1 ? "" : "s"}.`
       : cur.pageLevel

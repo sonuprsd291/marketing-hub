@@ -7,8 +7,10 @@ import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { rangeQuery, selectedRange } from "@/lib/date-range";
 import { profitFor, profitTotals, storeOf } from "@/lib/store-orders";
 import type { ProfitTotals } from "@/lib/store-profit-math";
+import { adsLinked } from "@/lib/client-services";
 import { money, num } from "@/lib/format";
-import { prettyRange } from "@/lib/dates";
+import { countCell, emptyNote } from "@/lib/screen-number-rules";
+import { prettyDate, prettyRange } from "@/lib/dates";
 import { loadOrdersAction, saveCostsAction } from "./actions";
 
 const rate = (v: number | null) => (v === null ? "—" : `${Math.round(v * 100)}%`);
@@ -25,10 +27,12 @@ export default async function ProfitPage({ searchParams }: { searchParams: SP })
   const { current, previous } = selectedRange(sp), query = rangeQuery(sp).toString();
   const [x, p] = await Promise.all([profitFor(c, current), profitTotals(c, previous)]);
   const m = (v: number) => Math.abs(v) < 0.005 ? money(0, c.currency).replace(/\.0+$/, "") : `${v <= -0.005 ? "−" : ""}${money(Math.abs(v), c.currency)}`;
-  const t = x.total, profit = t.contribution - x.spend, compare = Boolean(x.firstDay && x.firstDay <= previous.start);
+  const t = x.total, profit = t.contribution - x.spend, compare = Boolean(x.firstDay && x.firstDay <= previous.start), left = x.adsKnown ? "Profit after ads" : "Profit before ad spend";
   const hidden = <><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="query" value={query} /></>;
   const reload = <form action={loadOrdersAction}>{hidden}<SubmitButton permission="sync_data" pendingText="Loading orders…">Load latest orders</SubmitButton></form>;
   if (!x.firstDay) return <>{header}<Flash sp={sp} /><Card><Empty title="Orders not loaded yet"><p className="mb-4">They load by themselves every morning. Load the last 60 days now to see them straight away.</p><div className="flex justify-center">{reload}</div></Empty></Card></>;
+  // Without any order loaded for these dates, their ad spend alone would read as a loss.
+  if (current.end < x.firstDay) return <>{header}<DateToolbar /><Flash sp={sp} /><Card><Empty title="No orders loaded for these dates">Orders are loaded from {prettyDate(x.firstDay)}. Choose later dates.</Empty></Card></>;
   const spendPerOrder = t.orders ? x.spend / t.orders : 0;
   const cell = (r: ProfitTotals) => <><td className="text-right">{num(r.orders)}</td><td className="text-right">{num(r.delivered)}</td><td className="text-right">{num(r.returned)} {r.returnRate !== null && <Badge tone={rateTone(r.returnRate)}>{rate(r.returnRate)}</Badge>}</td><td className="text-right">{num(r.cancelled)}</td><td className="text-right">{num(r.pending)}</td><td className="text-right">{m(r.sales)}</td></>;
   return <>
@@ -41,10 +45,10 @@ export default async function ProfitPage({ searchParams }: { searchParams: SP })
     {current.start < x.firstDay && <p className="mb-4 text-xs text-slate-500">Orders are loaded from {x.firstDay}. Earlier days in this range are missing, but their ad spend is counted.</p>}
     <Card title={`Result · ${prettyRange(current)}`} actions={reload}>
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
-        <Stat label="Profit after ads" value={x.ready ? <span className={profit < 0 ? "trend-bad" : "trend-good"}>{m(profit)}</span> : "—"} hint={x.ready ? "Delivered orders only" : "Needs your costs"} />
-        <Stat label="Delivered sales" value={m(t.sales)} {...(compare ? { cur: t.sales, prev: p.total.sales } : {})} hint={x.spend ? `${(t.sales / x.spend).toFixed(1)}× ad spend` : undefined} />
-        <Stat label="Ad spend" value={m(x.spend)} cur={x.spend} prev={p.spend} invert />
-        <Stat label="Orders placed" value={num(t.orders)} {...(compare ? { cur: t.orders, prev: p.total.orders } : {})} hint={`${num(t.delivered)} delivered`} />
+        <Stat label={left} value={x.ready ? <span className={profit < 0 ? "trend-bad" : "trend-good"}>{m(profit)}</span> : "—"} hint={x.ready ? "Delivered orders only" : "Needs your costs"} />
+        <Stat label="Delivered sales" value={m(t.sales)} {...(compare ? { cur: t.sales, prev: p.total.sales } : {})} hasData hint={x.spend ? `${(t.sales / x.spend).toFixed(1)}× ad spend` : undefined} />
+        <Stat label="Ad spend" {...countCell({ now: x.adsKnown, before: p.adsKnown }, x.spend, p.spend, m)} invert hasData hint={emptyNote(x.adsKnown, adsLinked(c))} />
+        <Stat label="Orders placed" value={num(t.orders)} {...(compare ? { cur: t.orders, prev: p.total.orders } : {})} hasData hint={`${num(t.delivered)} delivered`} />
         <Stat label="Came back" value={rate(t.returnRate)} hint={`${num(t.returned)} of ${num(t.delivered + t.returned)} finished orders`} />
         <Stat label="Still on the way" value={num(t.pending)} hint={`${m(t.pendingValue)} not counted yet`} />
       </div>
@@ -57,7 +61,7 @@ export default async function ProfitPage({ searchParams }: { searchParams: SP })
     <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
       {x.ready && <Card title="Where the money goes"><dl className="space-y-3 text-sm">
         {([["Delivered sales", t.sales], ["GST", -t.gst], ["Product cost", -t.product], ["Courier and packing, returns included", -t.courier], ["Payment and COD fees", -t.fees], ["Ad spend", -x.spend]] as [string, number][]).filter(([, v], i) => i === 0 || v !== 0).map(([l, v]) => <div key={l} className="flex justify-between gap-4"><dt className="text-slate-600">{l}</dt><dd className="whitespace-nowrap">{m(v)}</dd></div>)}
-        <div className="flex justify-between gap-4 border-t border-slate-200 pt-3 font-semibold"><dt>Profit after ads</dt><dd className="whitespace-nowrap">{m(profit)}</dd></div>
+        <div className="flex justify-between gap-4 border-t border-slate-200 pt-3 font-semibold"><dt>{left}</dt><dd className="whitespace-nowrap">{m(profit)}</dd></div>
       </dl></Card>}
       <Card title="Cash on delivery vs prepaid" padded={false} className={x.ready ? "" : "xl:col-span-2"}><Table head={["Payment", "Orders", "Delivered", "Came back", "Cancelled", "On the way", "Sales"]} align={["left", "right", "right", "right", "right", "right", "right"]}>
         <tr><td className="whitespace-nowrap font-medium">COD</td>{cell(x.cod)}</tr>

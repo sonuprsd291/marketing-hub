@@ -10,6 +10,7 @@ import { getSetting } from "@/lib/settings";
 import { saveReviewTarget } from "@/app/(app)/local/profile-actions/actions";
 import { ReviewAsk } from "./review-ask";
 import { num } from "@/lib/format";
+import { countCell } from "@/lib/screen-number-rules";
 import { prettyRange } from "@/lib/dates";
 import { draftReply, postReply, saveReplyDraft, syncClientLink } from "@/app/(app)/clients/link-actions/actions";
 import { profilePlaces } from "@/lib/gbp-profile";
@@ -24,18 +25,18 @@ type Summary = Awaited<ReturnType<typeof gbpSummary>>;
 /** Local → Overview: the live numbers, with the daily chart below them. */
 export function GbpNumbers({ client: c, range, s, lastError, here, href, children }: { client: Client; here: string; range: { start: string; end: string }; s: Summary; lastError: string | null; /** Address of another Local page. */ href: (part: string) => string; children?: ReactNode }) {
   const notLoaded = s.branches.filter((b) => b.error).length;
-  // With data for these dates, none at all is a real 0, not "no data".
-  const before = (k: "calls" | "websiteClicks" | "directions") => (s.cur.days && !s.cur[k] && !s.old[k] ? undefined : s.old[k]);
+  // With days of data, none at all is a real 0. Without them it is "no data", and nothing to compare with.
+  const has = { now: s.cur.days > 0, before: s.old.days > 0 }, tile = (k: "calls" | "websiteClicks" | "directions") => ({ ...countCell(has, s.cur[k], s.old[k], num), hasData: has.now });
   return <Card title={`How the Google profile is going · ${prettyRange(range)}`} className="mb-6" actions={<div className="flex flex-wrap items-center gap-2">{lastError ? <Badge tone="red">Sync error</Badge> : notLoaded ? <Badge tone="amber">{`${notLoaded} not fully loaded`}</Badge> : null}
     <Can permission="sync_data"><form action={syncClientLink}><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="provider" value="gbp" /><input type="hidden" name="returnTo" value={here} /><SubmitButton permission="sync_data" className="btn btn-sm" pendingText="Updating…">Update now</SubmitButton></form></Can></div>}>
     {lastError && <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{lastError}</p>}
     <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-      <Stat label="Calls" value={num(s.cur.calls)} cur={s.cur.calls} prev={before("calls")} />
-      <Stat label="Directions" value={num(s.cur.directions)} cur={s.cur.directions} prev={before("directions")} />
-      <Stat label="Website clicks" value={num(s.cur.websiteClicks)} cur={s.cur.websiteClicks} prev={before("websiteClicks")} />
+      <Stat label="Calls" {...tile("calls")} />
+      <Stat label="Directions" {...tile("directions")} />
+      <Stat label="Website clicks" {...tile("websiteClicks")} />
       <Stat label="Rating" href={href("growth")} value={s.lifetime.n ? `${(s.lifetime.avg ?? 0).toFixed(1)}★` : "—"} hint={`${num(s.lifetime.n)} review${s.lifetime.n === 1 ? "" : "s"}${s.lifetime.fromGoogle ? "" : " synced"}`} />
     </div>
-    <p className="mt-4 text-sm text-slate-600">Seen {num(s.cur.views)} times: {num(s.cur.searchViews)} on Google Search, {num(s.cur.mapsViews)} on Maps{s.old.views > 0 && `. It was ${num(s.old.views)} before`}.</p>
+    <p className="mt-4 text-sm text-slate-600">{has.now ? <>Seen {num(s.cur.views)} times: {num(s.cur.searchViews)} on Google Search, {num(s.cur.mapsViews)} on Maps{s.old.views > 0 && `. It was ${num(s.old.views)} before`}.</> : <>Google has not sent any data for these dates. It publishes these numbers a few days late.{s.old.views > 0 && ` Before, the profile was seen ${num(s.old.views)} times.`}</>}</p>
     {children}
   </Card>;
 }
@@ -45,7 +46,7 @@ export function GbpBranches({ s, fixes, fixHref }: { s: Summary; /** Things to f
   if (!s.branches.length) return null;
   return <Card title="Your branches" className="branch-table mb-6" padded={false}><Table stack head={["Branch", "Calls", "Directions", "Website clicks", "Rating", "Profile"]} align={["left", "right", "right", "right", "right", "right"]}>{s.branches.map((b) => { const n = fixes.get(b.location); return <tr key={b.location}>
     <td data-label="Branch"><span className="font-medium text-slate-900">{b.mapsUri ? <a href={b.mapsUri} target="_blank" rel="noreferrer" className="hover:underline">{b.label}</a> : b.label}</span>{b.error && <span className="block max-w-md break-words text-xs text-red-700">Not fully loaded: {b.error}</span>}</td>
-    {(["calls", "directions", "websiteClicks"] as const).map((k, i) => <td key={k} data-label={["Calls", "Directions", "Website clicks"][i]} className="text-right tabular-nums">{b.cur.days ? num(b.cur[k]) : "—"}{b.cur.days > 0 && <span className="ml-1.5 text-xs text-slate-500">was {num(b.old[k])}</span>}</td>)}
+    {(["calls", "directions", "websiteClicks"] as const).map((k, i) => <td key={k} data-label={["Calls", "Directions", "Website clicks"][i]} className="text-right tabular-nums">{b.cur.days ? num(b.cur[k]) : "—"}{b.old.days > 0 && <span className="ml-1.5 text-xs text-slate-500">was {num(b.old[k])}</span>}</td>)}
     <td data-label="Rating" className="whitespace-nowrap text-right tabular-nums">{b.rating === null ? "—" : `${b.rating.toFixed(1)}★`} <span className="text-xs text-slate-500">({num(b.reviews)})</span></td>
     <td data-label="Profile" className="text-right">{n === undefined ? <span className="text-slate-500">Not checked</span> : <Link href={fixHref(b.location)} className={n ? "link" : "text-emerald-700 hover:underline"}>{n ? `${n} to fix` : "Good"}</Link>}</td>
   </tr>; })}</Table></Card>;

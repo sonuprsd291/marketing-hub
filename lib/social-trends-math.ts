@@ -28,10 +28,11 @@ export function upcomingDays(calendar: Day[], now: Date, days: number): Day[] {
   return all.filter((d) => d.date >= start && d.date <= end).sort((a, b) => a.date.localeCompare(b.date)).filter((d) => { const k = `${d.date}|${d.name.toLowerCase().replace(/[^a-z]/g, "")}`; if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
-type Q = { query: string; clicks: number; prevClicks: number; impressions: number };
-/** Searches that grew (≥ 5 clicks and at least 1.5× before) and question searches (how/what/why…). */
+type Q = { query: string; clicks: number; prevClicks: number; prevPosition?: number | null; impressions: number };
+/** Searches that grew (≥ 5 clicks and at least 1.5× before) and question searches (how/what/why…). Nothing is rising when Google has nothing for the period before. */
 export function risingQueries(rows: Q[]) {
-  const rising = rows.filter((r) => r.clicks >= 5 && r.clicks >= 1.5 * Math.max(1, r.prevClicks)).sort((a, b) => (b.clicks - b.prevClicks) - (a.clicks - a.prevClicks)).slice(0, 8);
+  const before = rows.some((r) => r.prevClicks > 0 || r.prevPosition);
+  const rising = !before ? [] : rows.filter((r) => r.clicks >= 5 && r.clicks >= 1.5 * Math.max(1, r.prevClicks)).sort((a, b) => (b.clicks - b.prevClicks) - (a.clicks - a.prevClicks)).slice(0, 8);
   const questions = rows.filter((r) => /^(how|what|why|which|when|where|is|are|can|does|do|should|best)\b/i.test(r.query)).sort((a, b) => b.impressions - a.impressions).slice(0, 8);
   return { rising, questions };
 }

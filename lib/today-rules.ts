@@ -135,16 +135,16 @@ export function todayTiles(items: TodayItem[], clientId: string | null = null): 
   ];
 }
 
-export type WatchInput = { id: string; name: string; result: string; results: [number, number]; clicks: [number, number] };
+/** [now, before], undefined where that period has no data. */
+type Pair = [number | undefined, number | undefined];
+export type WatchInput = { id: string; name: string; result: string; results: Pair; clicks: Pair };
 export type WatchCard = { id: string; name: string; label: string; drop: number; now: number; before: number };
-/** The few clients whose results or Google clicks fell the most. Small numbers swing on their own, so they never count. Clicks need a bigger fall: Google's last days arrive late. */
+/** The few clients whose results or Google clicks fell the most. Small numbers swing on their own, so they never count, and a period without data is not a fall. Clicks need a bigger fall: Google's last days arrive late. */
 export function clientsToWatch(rows: WatchInput[], limit = 3): WatchCard[] {
-  const fall = ([now, before]: [number, number], min: number, least: number) => before >= min && (before - now) / before >= least ? Math.round((before - now) / before * 100) : 0;
+  const fall = (label: string, [now, before = 0]: Pair, min: number, least: number) => now !== undefined && before >= min && (before - now) / before >= least ? { label, drop: Math.round((before - now) / before * 100), now, before } : null;
   return rows.flatMap((r) => {
-    const a = { label: r.result, drop: fall(r.results, 20, .15), now: r.results[0], before: r.results[1] };
-    const b = { label: "Google clicks", drop: fall(r.clicks, 100, .25), now: r.clicks[0], before: r.clicks[1] };
-    const w = a.drop ? a : b;
-    return w.drop ? [{ id: r.id, name: r.name, ...w }] : [];
+    const w = fall(r.result, r.results, 20, .15) ?? fall("Google clicks", r.clicks, 100, .25);
+    return w ? [{ id: r.id, name: r.name, ...w }] : [];
   }).sort((x, y) => y.drop - x.drop || x.name.localeCompare(y.name)).slice(0, limit);
 }
 

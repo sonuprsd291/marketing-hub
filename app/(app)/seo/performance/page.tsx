@@ -171,6 +171,8 @@ async function GscDetail({ client, cur, prev, siteClicks, siteImpressions }: { c
   if (detail?.error) return <p role="status" className="mt-6 rounded-lg bg-amber-50 p-4 text-xs text-amber-800">{detail.error}</p>;
   if (!detail?.data) return null;
   const opp = detail.data;
+  // Nothing to look at is not "no problems found".
+  if (!opp.keywords.length && !opp.pages.length) return <Card className="mt-6"><Empty title="No searches or pages for these dates">Google has nothing for {prettyRange(cur)}. Its data is about 3 days behind.</Empty></Card>;
   const hidden = hiddenShare({ clicks: siteClicks, impressions: siteImpressions }, opp.keywords);
   return (
     <div className="mt-6 grid gap-6 xl:grid-cols-2">
@@ -208,7 +210,7 @@ async function GscDetail({ client, cur, prev, siteClicks, siteImpressions }: { c
                     </tr>
                   ))}
                 </Table>
-              ) : <p className="p-5 text-sm text-gray-500">No pages are declining significantly.</p>}
+              ) : <p className="p-5 text-sm text-gray-500">{opp.hasPrevious ? "No pages are declining significantly." : `Google has nothing for ${prettyRange(prev)}, so there is nothing to compare.`}</p>}
             </Card>
             <Card title="Top queries · selected dates" padded={false}>
               {hidden.clicks >= 5 && <p className="px-5 pt-4 text-xs text-gray-500">{hidden.clicks}% of clicks came from searches Google does not list (hidden for privacy or too rare). Query lists and keyword tools only see the rest.</p>}
@@ -219,7 +221,7 @@ async function GscDetail({ client, cur, prev, siteClicks, siteImpressions }: { c
                 {opp.pages.slice().sort((a, b) => b.clicks - a.clicks).slice(0, 25).map((r) => (
                   <tr key={r.id}>
                     <td className="min-w-[9rem] break-all" title={r.page}>{path(r.page)}<TargetTag level={pageLevel(r.page, opp.targets)} /></td>
-                    <td className="whitespace-nowrap text-right tabular-nums">{num(r.clicks)}<div className="text-xs"><Delta cur={r.clicks} prev={r.prevClicks} /></div></td>
+                    <td className="whitespace-nowrap text-right tabular-nums">{num(r.clicks)}<div className="text-xs"><Delta cur={r.clicks} prev={opp.hasPrevious ? r.prevClicks : undefined} /></div></td>
                     <td className="text-right tabular-nums">{num(r.impressions)}</td>
                     <td className="text-right tabular-nums">{pct(r.ctr)}</td>
                     <td className="text-right tabular-nums">{r.position.toFixed(1)}</td>

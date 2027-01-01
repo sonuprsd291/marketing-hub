@@ -109,6 +109,9 @@ test("clients to watch: only real falls, the biggest three, never small numbers"
   const row = (id, results, clicks = [0, 0]) => ({ id, name: id, result: "Leads", results, clicks });
   const watch = clientsToWatch([row("a", [60, 100]), row("small", [1, 9]), row("ok", [95, 100]), row("b", [80, 100], [50, 400]), row("seo", [100, 100], [300, 600]), row("late", [100, 100], [80, 100]), row("c", [83, 100])]);
   assert.deepEqual(watch.map((w) => [w.id, w.label, w.drop]), [["seo", "Google clicks", 50], ["a", "Leads", 40], ["b", "Leads", 20]]);
+  // Missing data is not a fall, and does not hide a real one next to it. A real 0 is.
+  const NONE = undefined, some = clientsToWatch([row("stopped", [NONE, 100], [NONE, 400]), row("new", [100, NONE], [400, NONE]), row("clicks", [NONE, 100], [100, 400]), row("zero", [0, 100])]);
+  assert.deepEqual(some, [{ id: "zero", name: "zero", label: "Leads", drop: 100, now: 0, before: 100 }, { id: "clicks", name: "clicks", label: "Google clicks", drop: 75, now: 100, before: 400 }]);
 });
 
 test("greeting follows the time of day", () => {

@@ -70,6 +70,8 @@ export type DayTotals = { date: string; clicks: number; impressions: number; pos
 const back = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) - n * 86400000).toISOString().slice(0, 10);
 type Period = { start: string; end: string };
 export type RangeTotals = { end: string; clicks: number; impressions: number; /** The part that can fairly be compared with the period before; null when none can. */ compare: { clicks: number; impressions: number; prevClicks: number; prevImpressions: number } | null };
+/** Enough days of a period are stored to compare it with another. One with gaps would make the other look better than it was. */
+export const enoughDays = (stored: number, days: number) => stored >= Math.ceil(days * 0.8);
 const span = (p: Period) => Math.round((Date.parse(p.end) - Date.parse(p.start)) / 86400000) + 1;
 /**
  * Totals for the chosen dates of one site. Google is about three days behind, so the figures stop at its newest day, and
@@ -83,7 +85,7 @@ export function rangeTotals(rows: DayTotals[], current: Period, previous: Period
   if (all.length < Math.ceil(days * 0.6)) return null;
   const prevEnd = span(current) === span(previous) ? back(previous.end, span({ start: end, end: current.end }) - 1) : previous.end, prev = pick(previous.start, prevEnd);
   const sum = (l: DayTotals[], k: "clicks" | "impressions") => l.reduce((n, r) => n + r[k], 0), clicks = sum(all, "clicks"), impressions = sum(all, "impressions"), prevClicks = sum(prev, "clicks");
-  const fair = all.length >= Math.ceil(days * 0.8) && prev.length >= Math.ceil(span({ start: previous.start, end: prevEnd }) * 0.8) && prevClicks >= MIN_IMPRESSIONS;
+  const fair = enoughDays(all.length, days) && enoughDays(prev.length, span({ start: previous.start, end: prevEnd })) && prevClicks >= MIN_IMPRESSIONS;
   return { end, clicks, impressions, compare: fair ? { clicks, impressions, prevClicks, prevImpressions: sum(prev, "impressions") } : null };
 }
 /** Several sites added up. Only the ones that can be compared count towards the change. */

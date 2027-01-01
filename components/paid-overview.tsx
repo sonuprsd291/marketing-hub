@@ -11,10 +11,9 @@ import { or, isNotNull } from "drizzle-orm";
 import { db, clients } from "@/lib/db";
 import { activeClients, findClient, selectedClientId, type SP } from "@/lib/queries";
 import { prettyRange } from "@/lib/dates";
-import { totalsFor, totalsByClient, dailySeries, toChart, emptyTotals, type Source } from "@/lib/metrics";
-import { money, num, rateCell } from "@/lib/format";
-import { blank } from "@/lib/report-data-rules";
-import { adCells, countCell, emptyNote } from "@/lib/screen-number-rules";
+import { totalsFor, totalsByClient, dailySeries, toChart, emptyTotals, type Source, type Totals } from "@/lib/metrics";
+import { money, num } from "@/lib/format";
+import { adCells, emptyNote, sumCells } from "@/lib/screen-number-rules";
 import { PageHeader, Card, Fold, Numbers, Table, Empty, Flash, Delta } from "@/components/ui";
 import { AdNextAll, AdNextCard, AdStanding, AdsByClient, AdStepCheck } from "@/components/ad-workflow";
 import { PaidThisWeek } from "@/components/paid-autopilot";
@@ -68,13 +67,13 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
       <>
         {header}
         {!platform && rows.length > 0 && <Numbers className="mb-6" cells={(() => {
-          const sum = (k: "t" | "p") => rows.reduce((o, r) => ({ spend: o.spend + r[k].spend, n: o.n + (isEcommerce(r.c) ? r[k].purchases : r[k].leads) }), { spend: 0, n: 0 }), now = sum("t"), was = sum("p"), cur = rows[0].c.currency;
-          // One account with data is enough for a total.
-          const has = { now: rows.some((r) => !blank(r.t)), before: rows.some((r) => !blank(r.p)) }, hint = emptyNote(has.now);
+          // One account with data is enough for a total. The change covers the accounts with data in both periods, as on Home.
+          const all = sumCells(rows.map((r) => [{ shop: isEcommerce(r.c), cur: r.t, prev: r.p }]), "accounts"), hint = emptyNote(all.has.now) ?? all.note;
+          const spend = (t: Totals) => t.spend, results = (t: Totals, r: { shop: boolean }) => (r.shop ? t.purchases : t.leads), m = (v: number) => money(v, rows[0].c.currency);
           return [
-            { label: "Spend", ...countCell(has, now.spend, was.spend, (v) => money(v, cur)), hint },
-            { label: "Leads and sales", ...countCell(has, now.n, was.n, num), hint },
-            { label: "Cost for each", ...rateCell(now.n ? now.spend / now.n : null, was.n ? was.spend / was.n : null, (v) => money(v, cur)), invert: true, hint },
+            { label: "Spend", ...all.count(spend, m), hint },
+            { label: "Leads and sales", ...all.count(results, num), hint },
+            { label: "Cost for each", ...all.per(spend, results, m), invert: true, hint },
           ];
         })()} />}
         {!platform && <AdsByClient />}

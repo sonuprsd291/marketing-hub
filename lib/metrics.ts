@@ -79,6 +79,13 @@ export async function totalsFor(clientId: string, source: Source | Source[], ran
   return (await totalsByClient(source, range, [clientId])).get(clientId) ?? emptyTotals();
 }
 
+/** Ads, Google search and website visits by client, now and before: what Home and its Results tab show. */
+export async function sentByClient(ids: string[], current: Range, previous: Range) {
+  const of = async (source: Source) => { const [cur, prev] = await Promise.all([totalsByClient(source, current, ids), totalsByClient(source, previous, ids)]); return { cur, prev }; };
+  const [meta, google, gsc, ga4] = await Promise.all([of("meta"), of("google_ads"), of("gsc"), of("ga4")]);
+  return { meta, google, gsc, ga4 };
+}
+
 export function addTotals(a: Totals, b: Totals): Totals {
   const out = emptyTotals();
   for (const k of Object.keys(out) as (keyof Totals)[]) out[k] = a[k] + b[k];

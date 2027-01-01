@@ -1,5 +1,6 @@
 /** Pure helpers for the full Search Console store and explorer (no server imports, so scripts/test-gsc-store.mjs can load it). */
 import { countryOf } from "./countries";
+import { enoughDays } from "./seo-number-rules";
 
 export const GSC_STORE = {
   /** Google keeps 16 months; 486 days covers it with a day to spare. */
@@ -121,6 +122,8 @@ export function rangeCoverage(start: string, end: string, loaded: Set<string>) {
   for (let d = start; d <= end; d = shiftDay(d, 1)) { days++; if (loaded.has(d)) have++; if (days > 800) break; }
   return { days, loaded: have, complete: days > 0 && have === days };
 }
+/** Why nothing can be compared with the period before: too few of its days are stored. Then a row without earlier figures is not new. Null when it can. */
+export const notCompared = (before: { days: number; loaded: number }) => (enoughDays(before.loaded, before.days) ? null : `Only ${before.loaded} of the ${before.days} days before are stored, so nothing is compared.`);
 
 export type ExplorerView = "searches" | "competing" | "appearance" | "volumes";
 export type ExplorerSort = "clicks" | "impressions" | "ctr" | "position" | "volume";

@@ -18,6 +18,9 @@ export function servicesOf(c: { services?: unknown } | null | undefined): Servic
 }
 export const offers = (c: { services?: unknown } | null | undefined, s: ServiceId) => servicesOf(c).includes(s);
 export const offersAds = (c: { services?: unknown } | null | undefined) => offers(c, "google_ads") || offers(c, "meta_ads");
+/** Is an ad account linked for a service this client has? Without one its missing ad numbers mean “not connected”, not “no data”. */
+export const adsLinked = (c: { services?: unknown; metaAdAccountId?: string | null; googleAdsCustomerId?: string | null }) =>
+  Boolean((offers(c, "meta_ads") && c.metaAdAccountId) || (offers(c, "google_ads") && c.googleAdsCustomerId));
 
 /** Is a dashboard channel (and optionally one of its pages) part of this client's services? */
 export function channelOffered(services: ServiceId[], channel: "seo" | "paid" | "social", slug = ""): boolean {

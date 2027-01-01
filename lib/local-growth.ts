@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gte, inArray, lt, lte, max, ne, sql } from "drizzle-orm";
+import { and, asc, between, desc, eq, gte, inArray, lt, lte, max, ne, sql } from "drizzle-orm";
 import { aiJson, brandContext } from "./ai";
 import { daysAgo } from "./dates";
 import { db, gbpChecks, gbpInsights, gbpReviews, gscFactDays, gscFacts, gbpDaily, localCompetitorChecks, localCompetitors, seoServices, tasks, type Client } from "./db";
@@ -14,6 +14,7 @@ import { comparable, searchMonthFits, type LocalReport } from "./local-report-ru
 import { NEAR_ME, fairRanges, groupSearches, placeWords, type PageOf, type SearchRow } from "./local-search-rules";
 import { pageList } from "./page-list";
 import { INSIGHTS, MAX_COMPETITORS, cleanReview, competitorGap, insightsFrom, praiseNotes, type ReviewIn } from "./review-insight-rules";
+import { enoughDays } from "./seo-number-rules";
 
 /** Local SEO results: the report section, city searches, what reviews say, and competitor notes. Nothing here changes Google or the website. */
 
@@ -54,17 +55,19 @@ export async function localSearches(c: Client, cur: Range, prev: Range) {
   const [places, list, services, [last]] = await Promise.all([profilePlaces(c.id), pageList(c.id), db.select({ areas: seoServices.areas }).from(seoServices).where(eq(seoServices.clientId, c.id)), db.select({ day: max(gscFactDays.date) }).from(gscFactDays).where(and(eq(gscFactDays.clientId, c.id), lte(gscFactDays.date, cur.end)))]);
   const cities = places.map((p) => cityOf(p.address)), wanted = placeWords([...cities, ...places.map((p) => areaOf(p.address)), ...servedCities([...services.flatMap((s) => s.areas), c.businessProfile?.markets ?? ""], cities)].filter(Boolean));
   const fair = fairRanges(cur, prev, last?.day ?? null), known = { places: wanted.length, lastDay: last?.day ?? null, fair };
-  if (!fair) return { ...known, groups: [], unseen: [] };
+  if (!fair) return { ...known, compared: false, groups: [], unseen: [] };
   const local = sql`(${sql.join([...NEAR_ME, ...wanted.flatMap((p) => p.words)].map((w) => sql`(' ' || ${gscFacts.query} || ' ') like ${`% ${w} %`}`), sql` or `)})`;
   const inNow = sql`${gscFacts.date} between ${fair.cur.start} and ${fair.cur.end}`, inOld = sql`${gscFacts.date} between ${fair.prev.start} and ${fair.prev.end}`;
   const sum = (col: typeof gscFacts.clicks | typeof gscFacts.impressions | typeof gscFacts.positionSum, when: typeof inNow) => sql<number>`coalesce(sum(${col}) filter (where ${when}), 0)::float`;
-  const [rows, pages] = await Promise.all([
+  const [[old], rows, pages] = await Promise.all([
+    db.select({ days: sql<number>`count(*)::int` }).from(gscFactDays).where(and(eq(gscFactDays.clientId, c.id), between(gscFactDays.date, fair.prev.start, fair.prev.end))),
     db.select({ query: gscFacts.query, clicks: sum(gscFacts.clicks, inNow), impressions: sum(gscFacts.impressions, inNow), positionSum: sum(gscFacts.positionSum, inNow), prevClicks: sum(gscFacts.clicks, inOld), prevImpressions: sum(gscFacts.impressions, inOld), prevPositionSum: sum(gscFacts.positionSum, inOld) })
       .from(gscFacts).where(and(eq(gscFacts.clientId, c.id), eq(gscFacts.page, ""), sql`(${inNow} or ${inOld})`, local)).groupBy(gscFacts.query) as Promise<SearchRow[]>,
     db.select({ query: gscFacts.query, page: wholePage(gscFacts.page), clicks: sql<number>`sum(${gscFacts.clicks})::int`, impressions: sql<number>`sum(${gscFacts.impressions})::int` })
       .from(gscFacts).where(and(eq(gscFacts.clientId, c.id), ne(gscFacts.page, ""), inNow, local)).groupBy(gscFacts.query, wholePage(gscFacts.page)) as Promise<PageOf[]>,
   ]);
-  return { ...known, ...groupSearches(rows, pages, wanted, list.pages) };
+  const compared = enoughDays(old.days, (Date.parse(fair.prev.end) - Date.parse(fair.prev.start)) / DAY + 1);
+  return { ...known, compared, ...groupSearches(rows, pages, wanted, list.pages, compared) };
 }
 
 // ── What reviews say ─────────────────────────────────────────────────────────

@@ -4,36 +4,29 @@ import { Numbers } from "@/components/ui";
 import { SetupNotice } from "@/components/setup-notice";
 import { isEcommerce, reportingFor } from "@/lib/client-reporting";
 import { selectedRange } from "@/lib/date-range";
-import { addTotals, emptyTotals, totalsByClient } from "@/lib/metrics";
-import { money, num, rateCell } from "@/lib/format";
+import { sentByClient, type Totals } from "@/lib/metrics";
+import { money, num } from "@/lib/format";
+import { clientCells } from "@/lib/screen-number-rules";
 import { clientsToWatch } from "@/lib/today-rules";
 import type { Client } from "@/lib/db";
 
 /** Lower half of Home: four numbers for the last 30 days and, across clients, the few that are falling. */
 export async function HomeResults({ clients, one }: { clients: Client[]; one: Client | null }) {
   const { current, previous } = selectedRange({}), ids = clients.map((c) => c.id);
-  const [ads, oldAds, seo, oldSeo, ga, oldGa] = await Promise.all([
-    totalsByClient(["meta", "google_ads"], current, ids), totalsByClient(["meta", "google_ads"], previous, ids),
-    totalsByClient("gsc", current, ids), totalsByClient("gsc", previous, ids),
-    totalsByClient("ga4", current, ids), totalsByClient("ga4", previous, ids),
-  ]);
-  const get = (m: Map<string, ReturnType<typeof emptyTotals>>, id: string) => m.get(id) ?? emptyTotals();
-  const sum = (m: Map<string, ReturnType<typeof emptyTotals>>) => [...m.values()].reduce(addTotals, emptyTotals());
-  const A = sum(ads), Ap = sum(oldAds), S = sum(seo), Sp = sum(oldSeo), G = sum(ga), Gp = sum(oldGa);
+  const sent = await sentByClient(ids, current, previous), { paid, search, site } = clientCells(clients, sent);
   const shop = Boolean(one && isEcommerce(one)), has = (s: "paid_ads" | "seo" | "analytics") => !one || reportingFor(one).sections.includes(s);
   // A mixed agency adds up leads only, as the Results tab does. Money uses the first client's currency there too.
-  const res = shop ? [A.purchases, Ap.purchases] : [A.leads, Ap.leads], cur = clients[0]?.currency ?? "INR", word = shop ? "sale" : "lead";
-  const cost = (spend: number, n: number) => n > 0 ? spend / n : null;
+  const spend = (t: Totals) => t.spend, resultsOf = (e: boolean) => (t: Totals) => (e ? t.purchases : t.leads), clicks = (t: Totals) => t.clicks, m = (v: number) => money(v, clients[0]?.currency ?? "INR");
   const numbers = [
-    has("paid_ads") && { label: "Ad spend", value: money(A.spend, cur), cur: A.spend, prev: Ap.spend },
-    has("paid_ads") && { label: shop ? "Sales from ads" : "Leads from ads", value: num(res[0]), cur: res[0], prev: res[1] },
-    has("paid_ads") && { label: `Cost per ${word}`, ...rateCell(cost(A.spend, res[0]), cost(Ap.spend, res[1]), (v) => money(v, cur)), invert: true },
-    has("seo") && { label: "Clicks from Google", value: num(S.clicks), cur: S.clicks, prev: Sp.clicks },
-    !has("paid_ads") && has("analytics") && { label: "Website visits", value: num(G.sessions), cur: G.sessions, prev: Gp.sessions },
+    has("paid_ads") && { label: "Ad spend", ...paid.count(spend, m), hint: paid.hint },
+    has("paid_ads") && { label: shop ? "Sales from ads" : "Leads from ads", ...paid.count(resultsOf(shop), num), hint: paid.hint },
+    has("paid_ads") && { label: `Cost per ${shop ? "sale" : "lead"}`, ...paid.per(spend, resultsOf(shop), m), invert: true, hint: paid.hint },
+    has("seo") && { label: "Clicks from Google", ...search.count(clicks, num), hint: search.hint },
+    !has("paid_ads") && has("analytics") && { label: "Website visits", ...site.count((t) => t.sessions, num), hint: site.hint },
   ].filter((x) => !!x);
   const watch = one ? [] : clientsToWatch(clients.map((c) => {
-    const e = isEcommerce(c), a = get(ads, c.id), b = get(oldAds, c.id);
-    return { id: c.id, name: c.name, result: e ? "Sales from ads" : "Leads from ads", results: e ? [a.purchases, b.purchases] : [a.leads, b.leads], clicks: [get(seo, c.id).clicks, get(oldSeo, c.id).clicks] };
+    const e = isEcommerce(c), own = clientCells([c], sent), results = own.paid.count(resultsOf(e), num), google = own.search.count(clicks, num);
+    return { id: c.id, name: c.name, result: e ? "Sales from ads" : "Leads from ads", results: [results.cur, results.prev], clicks: [google.cur, google.prev] };
   }));
   const more = `/dashboard?${one ? `client=${one.id}&` : ""}tab=numbers`;
   return <>
