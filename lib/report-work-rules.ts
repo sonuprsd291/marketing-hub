@@ -24,6 +24,7 @@ export const WORK_GROUPS: { key: string; label: string; unit: [string, string] }
   { key: "tasks", label: "Tasks completed", unit: ["task completed", "tasks completed"] },
   { key: "ongoing", label: "Ongoing work logged", unit: ["day of ongoing work", "days of ongoing work"] },
   { key: "website", label: "Website changes made live", unit: ["website change", "website changes"] },
+  { key: "links", label: "Links built on other websites", unit: ["link built", "links built"] },
   { key: "ads", label: "Ad account changes", unit: ["ad change", "ad changes"] },
   { key: "social", label: "Social posts published", unit: ["post published", "posts published"] },
   { key: "reviews", label: "Google reviews answered", unit: ["review answered", "reviews answered"] },

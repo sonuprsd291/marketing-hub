@@ -1739,6 +1739,51 @@ export const seoWorkflow = pgTable("seo_workflow", {
 });
 export type SeoWorkflow = typeof seoWorkflow.$inferSelect;
 
+/** Off-page: one row per site to get a link from (todo), then the link itself once built. No contact details. */
+export const offpageLinks = pgTable("offpage_links", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  /** The site, without www. */
+  domain: text("domain").notNull(),
+  type: text("type").$type<import("../offpage-rules").SiteType>().notNull(),
+  status: text("status").$type<import("../offpage-rules").OffpageStatus>().notNull().default("todo"),
+  /** found = picked by the Hub; added = by a person; logged = read from links the team logged earlier (never in client reports). */
+  source: text("source").$type<"found" | "added" | "logged">().notNull().default("found"),
+  /** Why this site, in one line. */
+  why: text("why"),
+  /** Its page that ranks for the client's keyword. */
+  foundUrl: text("found_url"),
+  /** The client's keyword it ranks for: the topic of the article. */
+  keyword: text("keyword"),
+  score: integer("score").notNull().default(0),
+  targetUrl: text("target_url"),
+  anchor: text("anchor"),
+  anchorKind: text("anchor_kind").$type<import("../offpage-rules").AnchorKind>(),
+  draft: jsonb("draft").$type<import("../offpage-rules").OffpageDraft>(),
+  skipReason: text("skip_reason").$type<import("../offpage-rules").SkipReason>(),
+  /** The page that holds the link. */
+  liveUrl: text("live_url"),
+  /** Day it was built (IST). */
+  builtOn: date("built_on", { mode: "string" }),
+  builtBy: uuid("built_by").references(() => users.id, { onDelete: "set null" }),
+  /** The repeating task it was logged on. Null = the client report lists it under links built. */
+  taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+  state: text("state").$type<import("../offpage-rules").LinkState>(),
+  nofollow: boolean("nofollow").notNull().default(false),
+  noindex: boolean("noindex").notNull().default(false),
+  /** Checks in a row that did not find the link. */
+  misses: integer("misses").notNull().default(0),
+  checkedAt: timestamp("checked_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  check("offpage_status_valid", sql`${t.status} in ('todo','built','skipped')`),
+  uniqueIndex("offpage_one_job").on(t.clientId, t.domain).where(sql`${t.status} = 'todo'`),
+  uniqueIndex("offpage_live_url").on(t.clientId, t.liveUrl),
+  index("offpage_client").on(t.clientId, t.status), index("offpage_domain").on(t.domain), index("offpage_checked").on(t.checkedAt),
+]);
+export type OffpageLink = typeof offpageLinks.$inferSelect;
+
 // ─── Creator collaborations (Instagram creators: public username and deal only, no phone, email or address) ───
 export const creatorCollabs = pgTable("creator_collabs", {
   id: uuid("id").primaryKey().defaultRandom(),

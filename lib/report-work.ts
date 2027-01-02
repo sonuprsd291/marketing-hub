@@ -1,6 +1,6 @@
 import "server-only";
-import { and, asc, between, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
-import { db, tasks, taskLogs, seoChanges, adChanges, socialPosts, gbpReviews, contentIdeas, seoReleases } from "./db";
+import { and, asc, between, eq, gte, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
+import { db, tasks, taskLogs, seoChanges, adChanges, socialPosts, gbpReviews, contentIdeas, seoReleases, offpageLinks } from "./db";
 import { localDay } from "./editorial-policy";
 import { describeChange } from "./report-seo-work";
 import { namelessReply } from "./reply-name-rules";
@@ -24,7 +24,7 @@ export async function allWorkFor(clientId: string, period: Range, { names = true
   const start = ist(period.start), end = ist(period.end, true);
   const visible = and(eq(tasks.clientId, clientId), eq(tasks.clientVisible, true));
   const safe = async <T,>(p: Promise<T>, empty: T) => { try { return await p; } catch { return empty; } };
-  const [done, entries, site, fixes, ads, posts, reviews, outside] = await Promise.all([
+  const [done, entries, site, fixes, ads, posts, reviews, outside, links] = await Promise.all([
     safe(db.select().from(tasks).where(and(visible, doneIn(period))), []),
     safe(db.select({ task: tasks, day: taskLogs.day, note: taskLogs.note, links: taskLogs.links, doneCount: taskLogs.doneCount, target: taskLogs.target }).from(taskLogs).innerJoin(tasks, eq(taskLogs.taskId, tasks.id))
       // Skipped and blocked days are internal: the client sees only days with work done.
@@ -36,6 +36,8 @@ export async function allWorkFor(clientId: string, period: Range, { names = true
     safe(db.select().from(gbpReviews).where(and(eq(gbpReviews.clientId, clientId), isNotNull(gbpReviews.reply), isNotNull(gbpReviews.repliedAt), gte(gbpReviews.repliedAt, start), lt(gbpReviews.repliedAt, end))), []),
     // Page changes made outside the Hub and logged by hand (Keyword Review, or the connector).
     safe(db.select({ url: seoReleases.url, changedOn: seoReleases.changedOn, note: seoReleases.note }).from(seoReleases).where(and(eq(seoReleases.clientId, clientId), eq(seoReleases.source, "outside"), between(seoReleases.changedOn, period.start, period.end))).orderBy(asc(seoReleases.url)), []),
+    // Links built from the Off-page list. Those logged on a repeating task are already in that task's line; lost ones are left out.
+    safe(db.select({ domain: offpageLinks.domain, day: offpageLinks.builtOn, url: offpageLinks.liveUrl, target: offpageLinks.targetUrl }).from(offpageLinks).where(and(eq(offpageLinks.clientId, clientId), eq(offpageLinks.status, "built"), ne(offpageLinks.source, "logged"), isNull(offpageLinks.taskId), sql`coalesce(${offpageLinks.state}, '') not in ('missing','gone')`, between(offpageLinks.builtOn, period.start, period.end))), []),
   ]);
 
   // Links logged in work entries on a finished task are part of that task's deliverables.
@@ -53,6 +55,7 @@ export async function allWorkFor(clientId: string, period: Range, { names = true
       ...fixes.map((f) => { const d = f.data as { page?: string; applied?: { at: string; after?: { title?: string } } }; return { day: day(d.applied!.at), what: `SEO title and description updated on ${path(d.page ?? "/")}`, detail: d.applied?.after?.title ? shorten(d.applied.after.title) : undefined }; }),
       ...outsideWork(outside),
     ],
+    links: links.map((l) => ({ day: l.day!, what: `Link on ${l.domain}`, detail: l.target ? `To ${path(l.target)}` : undefined, links: l.url ? [{ url: l.url, label: "view" }] : [] })),
     ads: ads.map((a) => ({ day: day(a.appliedAt!), what: `${ACTION_LABEL[a.action] ?? a.title} · ${PLATFORM[a.platform] ?? a.platform}`, detail: shorten(a.title === ACTION_LABEL[a.action] ? a.reason : a.title, 160) || undefined })),
     social: posts.map((p) => ({ day: day(p.publishedAt!), what: `${p.platforms.map((x) => PLATFORM[x] ?? x).join(" + ")} post`, detail: shorten(p.content, 140), links: p.link ? [{ url: p.link, label: "view" }] : [] })),
     reviews: reviews.map((r) => ({ day: day(r.repliedAt!), what: answeredReview(r.rating, names ? r.reviewer : null), detail: shorten(names ? r.reply ?? "" : namelessReply(r.reply ?? "", r.reviewer), 160) })),

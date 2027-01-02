@@ -22,7 +22,7 @@ test('shapeWork drops empty groups, sorts newest first and counts in plain words
   assert.equal(w.brief[1].label,'1 day of ongoing work');
   assert.deepEqual(w.brief[0].examples,['Rank audit (SEO)','Diwali posts (Social media)']);
   assert.equal(shapeWork({tasks:[],ads:[]}),undefined);
-  assert.equal(WORK_GROUPS.length,6);
+  assert.equal(WORK_GROUPS.length,7);
 });
 test('the full log is capped per group but the brief keeps the real count',()=>{
   const many=Array.from({length:MAX_LOG_ITEMS+5},(_,i)=>({day:`2026-11-${String((i%28)+1).padStart(2,'0')}`,what:`Change ${i}`}));
