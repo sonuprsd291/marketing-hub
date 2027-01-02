@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db, clientIntegrations, type ClientIntegration, type ExtraProvider } from "./db";
-import { isNewSource } from "./client-integrations-rules";
+import { isNewSource, SOURCE } from "./client-integrations-rules";
 import { seal, open } from "./secret-box";
 
 /*
@@ -57,13 +57,13 @@ export async function removeLink(clientId: string, provider: ExtraProvider) {
 }
 
 /**
- * How a sync went. `read`: the link as that sync found it. Another address can be saved meanwhile, and this says nothing about that one, so nothing is noted then.
- * The first good read also sets `createdAt`, because the days read are counted back from it (leadDays).
+ * How a sync went. `read`: the link as that sync found it. Another address, account or page can be saved meanwhile, and this says nothing about that one, so
+ * nothing is noted then. The first good read also sets `createdAt`, because the days read are counted back from it (leadDays, linkDays).
  */
 export async function markLinkSync(clientId: string, provider: ExtraProvider, error: string | null, read?: ClientIntegration) {
-  const first = read && !read.lastSyncAt ? { createdAt: new Date() } : {};
+  const first = read && !read.lastSyncAt ? { createdAt: new Date() } : {}, key = SOURCE[provider];
   await db.update(clientIntegrations).set(error ? { lastError: error.slice(0, 500) } : { lastSyncAt: new Date(), lastError: null, ...first })
-    .where(and(eq(clientIntegrations.clientId, clientId), eq(clientIntegrations.provider, provider), read ? sql`${clientIntegrations.config}->>'url' = ${read.config.url}` : undefined));
+    .where(and(eq(clientIntegrations.clientId, clientId), eq(clientIntegrations.provider, provider), read && key ? sql`${clientIntegrations.config}->>${key}::text = ${read.config[key]}` : undefined));
 }
 
 export type PublicLink = { provider: ExtraProvider; config: Record<string, string>; hasSecret: boolean; lastSyncAt: Date | null; lastError: string | null };

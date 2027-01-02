@@ -293,8 +293,8 @@ test("report summaries: the AI is not told who wrote an answered review, and the
 });
 
 const sold = (clicks, impressions) => ({ clicks, impressions, adClicks: 0, freeClicks: clicks, conversions: 0, conversionValue: 0 });
-async function merchant({ cur = sold(0, 0), old = sold(0, 0), statuses = {}, issues = [], lastSyncAt = new Date(), lastError = null } = {}) {
-  const standIns = { "lib/merchant.ts": { merchantSummary: async () => ({ cur, old, statuses, issues, problemProducts: [] }), STATUS_LABEL: { ok: "Showing" }, issueLabel: (code) => code }, "lib/client-integrations.ts": { getLink: async () => ({ config: { accountId: "1", name: "Acme" }, lastSyncAt, lastError }) } };
+async function merchant({ cur = sold(0, 0), old = sold(0, 0), statuses = {}, issues = [], lastSyncAt = new Date(), lastError = null, read = lastSyncAt && ALL_READ } = {}) {
+  const standIns = { "lib/merchant.ts": { merchantSummary: async () => ({ cur, old, read, statuses, issues, problemProducts: [] }), STATUS_LABEL: { ok: "Showing" }, issueLabel: (code) => code }, "lib/client-integrations.ts": { getLink: async () => ({ config: { accountId: "1", name: "Acme" }, lastSyncAt, lastError }) } };
   const { current, previous, change, dataNote, products, problems, worstAffected } = keep(await connector(standIns).merchantCenter(client(SHOP), NOW));
   return { current, previous, change, dataNote, products, problems, worstAffected };
 }
@@ -307,11 +307,23 @@ test("Merchant Center: no data is not 0 clicks, and products nobody read are not
   assert.deepEqual(await merchant({ lastSyncAt: null }), { current: null, previous: null, change: null, dataNote: rules.NOT_READ, products: null, problems: null, worstAffected: null });
   assert.deepEqual(await merchant({ lastError: "Sign in again." }), { current: null, previous: null, change: null, dataNote: `${rules.NO_DATA} The latest sync failed.`, products: {}, problems: [], worstAffected: [] }, "read before, and there were none");
 });
+test("Merchant Center: days nobody read are named, and are not days without a click", async () => {
+  const note = async (o) => (await merchant({ cur: sold(30, 900), ...o })).dataNote, missing = (days) => `Merchant Center figures are read ${days} are missing, not 0.`, two = { old: sold(20, 600) }, FAILED = { lastError: "Sign in again." };
+  const since = { read: { from: "2026-10-20", to: "2026-12-09" } }, late = { read: { from: "2026-09-02", to: "2026-11-20" } };
+  assert.equal(await note({ ...two, ...since }), missing("from 2026-10-20 on: earlier days"), "the period before was read in part: its missing days are not growth");
+  assert.equal(await note({ ...two, ...since, ...FAILED }), `${missing("from 2026-10-20 on: earlier days")} The latest sync failed.`);
+  assert.equal(await note(since), rules.NO_BEFORE, "nothing to compare with, and all of this period was read");
+  assert.equal(await note({ read: { from: "2026-11-10", to: "2026-12-09" } }), `${rules.NO_BEFORE} ${missing("from 2026-11-10 on: earlier days")}`);
+  assert.equal(await note({ ...two, ...late }), missing("up to 2026-11-20: later days"));
+  assert.equal(await note({ cur: sold(0, 0), ...two, read: { from: "2026-09-02", to: "2026-10-25" }, ...FAILED }), `${rules.NO_NOW} The latest sync failed. ${missing("up to 2026-10-25: later days")}`, "the failed sync is named once");
+  const again = await merchant({ cur: sold(30, 900), ...late, lastSyncAt: null, ...FAILED });
+  assert.deepEqual([again.current, again.products, again.problems, again.dataNote], [sold(30, 900), null, null, `${rules.NO_BEFORE} ${missing("up to 2026-11-20: later days")} The latest sync failed.`], "linked again and not read since: its own days stay, its products are unknown");
+});
 
 test("LinkedIn: no data is not 0 impressions", async () => {
   const at = (days, impressions, clicks) => ({ days, impressions, clicks, likes: 0, comments: 0, shares: 0 }), NONE = at(0, 0, 0);
-  const page = async (cur, old, lastSyncAt = new Date()) => {
-    const standIns = { "lib/linkedin.ts": { linkedinSummary: async () => ({ cur, old, engagementRate: cur.impressions ? cur.clicks / cur.impressions : null, prevEngagementRate: old.impressions ? old.clicks / old.impressions : null }) }, "lib/client-integrations.ts": { getLink: async () => ({ config: { orgId: "1", name: "Acme" }, lastSyncAt, lastError: null }) } };
+  const page = async (cur, old, lastSyncAt = new Date(), read = lastSyncAt && ALL_READ) => {
+    const standIns = { "lib/linkedin.ts": { linkedinSummary: async () => ({ cur, old, read, engagementRate: cur.impressions ? cur.clicks / cur.impressions : null, prevEngagementRate: old.impressions ? old.clicks / old.impressions : null }) }, "lib/client-integrations.ts": { getLink: async () => ({ config: { orgId: "1", name: "Acme" }, lastSyncAt, lastError: null }) } };
     const { current, previous, change, dataNote, engagementRatePct } = keep(await connector(standIns).linkedinPage(client(), NOW));
     return [current, previous, change, dataNote, engagementRatePct];
   };
@@ -321,6 +333,10 @@ test("LinkedIn: no data is not 0 impressions", async () => {
   assert.deepEqual(await page(busy, NONE), [busy, null, null, rules.NO_BEFORE, 5]);
   assert.deepEqual(await page(NONE, NONE, null), [null, null, null, rules.NOT_READ, null]);
   assert.deepEqual(await page(at(30, 0, 0), last), [at(30, 0, 0), last, { impressions: -100, clicks: -100 }, undefined, null], "every day read, nobody saw it: a real 0");
+  const note = async (...args) => (await page(...args))[3], short = at(20, 300, 10), days = "This period has data for 30 days, the one before for 20: missing days can explain part of a change.";
+  assert.equal(await note(busy, short), days, "LinkedIn sent fewer days");
+  assert.equal(await note(busy, short, new Date(), { from: "2026-10-12", to: "2026-12-09" }), "LinkedIn figures are read from 2026-10-12 on: earlier days are missing, not 0.", "the Hub read fewer days, said once");
+  assert.equal(await note(busy, NONE, new Date(), { from: "2026-11-10", to: "2026-12-09" }), `${rules.NO_BEFORE} LinkedIn figures are read from 2026-11-10 on: earlier days are missing, not 0.`);
 });
 
 // ─── Leads and orders ───────────────────────────────────
@@ -547,6 +563,9 @@ test("products: ad spend without sales is unknown until the ads are read", async
   const read = await products(true);
   assert.deepEqual([read.totals.adSpendWithoutSales, (await products(false)).totals.adSpendWithoutSales], [0, null]);
   assert.deepEqual(read.productsToImprove[0].freeGoogle28d, { clicks: 0, impressions: 4, position: null, dataNote: "Too little data" });
+  assert.equal(read.productsToImprove[0].shopping30d, null, "the product status was not read, and its views come with it");
+  offer.status = "ELIGIBLE";
+  assert.deepEqual((await products(true)).productsToImprove[0].shopping30d, { clicks: 0, impressions: 0 }, "read: a real 0");
 });
 
 test("keyword sheet, review and map: no figure is not 0 searches or impressions", async () => {

@@ -42,6 +42,7 @@ test('shopping and SEO inform each other', () => {
   const sells = offer({ ads: { spend: 100, clicks: 20, conversions: 4, value: 900 } });
   assert.match(texts(productFindings([sells], seo({ position: 18 }), 25)), /Sells through ads, but sits at position 18/);
   assert.match(texts(productFindings([offer({ impressions: 0 })], seo({ clicks: 50 }), null)), /no views in Shopping/);
+  assert.doesNotMatch(texts(productFindings([offer({ status: null, clicks: 0, impressions: 0 })], seo({ clicks: 50 }), null)), /no views in Shopping/, 'a product nobody read has unknown views, not 0');
   assert.equal(productFindings([offer()], seo({ issues: ['No meta description'] }), null)[0].fix, 'hub');
 });
 test('blocked products come first', () => {

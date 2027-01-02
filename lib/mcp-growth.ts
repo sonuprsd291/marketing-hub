@@ -2,7 +2,7 @@ import "server-only";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
 import { checkGrowth, draftGrowth, filterCounts, loadGrowth, openRows, type GrowthCheck } from "./product-growth";
-import { sumAds } from "./product-growth-math";
+import { offersRead, sumAds } from "./product-growth-math";
 import { isConfigured } from "./settings";
 import { noChance } from "./seo-number-rules";
 import type { Client } from "./db";
@@ -20,7 +20,7 @@ async function view(c: Client, g: GrowthCheck, limit: number) {
       return {
         url: r.url, product: r.name, shoppingTitle: r.offers[0].title, items: r.offers.length,
         findings: r.findings.map((f) => ({ area: f.area, problem: f.text, hubCanDraft: f.fix === "hub" })),
-        shopping30d: { clicks: r.offers.reduce((s, o) => s + o.clicks, 0), impressions: r.offers.reduce((s, o) => s + o.impressions, 0) },
+        shopping30d: offersRead(r.offers) ? { clicks: r.offers.reduce((s, o) => s + o.clicks, 0), impressions: r.offers.reduce((s, o) => s + o.impressions, 0) } : null,
         shoppingAds30d: ads && { spend: r2(ads.spend), sales: r2(ads.conversions), salesValue: r2(ads.value) },
         freeGoogle28d: r.seo && noChance({ clicks: r.seo.clicks, impressions: r.seo.impressions, position: r.seo.position }), searchesNotInTitle: r.missingWords, waitingForApproval: [...(r.titleDraft ? ["Shopping title"] : []), ...(r.pageDrafts.length ? ["page text"] : [])],
       };

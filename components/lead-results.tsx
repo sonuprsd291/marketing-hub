@@ -9,8 +9,8 @@ import { merchantSummary, STATUS_LABEL, issueLabel } from "@/lib/merchant";
 import { linkedinSummary } from "@/lib/linkedin";
 import { CHANNEL_LABEL, type Channel } from "@/lib/crm-attribution-math";
 import { money, num } from "@/lib/format";
-import { prettyDate, prettyRange } from "@/lib/dates";
-import { missingLeads, unreadDays } from "@/lib/read-days-rules";
+import { daysAgo, prettyDate, prettyRange } from "@/lib/dates";
+import { missingLeads, sameDays, unreadDays, type ReadDays } from "@/lib/read-days-rules";
 import { known, type Known } from "@/lib/report-data-rules";
 import { countCell } from "@/lib/screen-number-rules";
 import { Card, Stat, Table, Badge } from "./ui";
@@ -28,6 +28,13 @@ async function leadGaps(links: ClientIntegration[], range: Range) {
   return { unread: gap.every((g) => g.none), check: gap.some((g) => g.late), text: all.flatMap(({ l, read }) => missingLeads(l.provider === "indiamart" ? "IndiaMART" : "The Business Suite", range, read, !!l.lastError) ?? []).join(" ") };
 }
 
+/** The same for Merchant Center or LinkedIn. `same`: nearly as many days were read in both periods, so they can be compared. Yesterday is read this morning, so until then only the days before it can be missing. */
+function figureGaps(name: string, link: ClientIntegration | undefined, read: ReadDays | null | undefined, range: Range, prev: Range) {
+  const last = daysAgo(2), gap = read ? unreadDays(range, read, last) : { late: true, none: true };
+  return { unread: gap.none, check: gap.late, same: sameDays(range, prev, read ?? null), text: missingLeads(name, range, read ?? null, !!link?.lastError, last, "figures") };
+}
+const Missing = ({ clientId, gaps }: { clientId: string; gaps: { text: string | null; check: boolean } }) => <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{gaps.text}{gaps.check && <> <Link href={`/clients/${clientId}/edit#lead-sources`} className="link">Check the connection</Link></>}</p>;
+
 /**
  * Client dashboard: results from Business Suite / IndiaMART (leads → sales by channel), Google Business Profile and Merchant Center.
  * Renders nothing for connections the client doesn't have.
@@ -39,16 +46,19 @@ export async function LeadResults({ client: c, range, prev, parts = ["leads", "g
   const has = new Set(links.map((l) => l.provider).filter((p) => want.has(p)));
   const crm = has.has("dbs_suite") || has.has("indiamart");
   if (!crm && !has.has("gbp") && !has.has("merchant") && !has.has("linkedin")) return <>{empty}</>;
-  const li = links.find((l) => l.provider === "linkedin"), profile = links.find((l) => l.provider === "gbp"), behind = profile && reviewsBehind(profile, range);
+  const li = links.find((l) => l.provider === "linkedin"), shop = links.find((l) => l.provider === "merchant"), profile = links.find((l) => l.provider === "gbp"), behind = profile && reviewsBehind(profile, range);
   const [leads, gaps, gbp, merchant, linkedin] = await Promise.all([
     crm ? crmResults(c.id, range) : null,
     crm ? leadGaps((["dbs_suite", "indiamart"] as const).flatMap((p) => links.find((l) => l.provider === p) ?? []), range) : null,
     has.has("gbp") ? gbpSummary(c.id, range, prev) : null,
-    has.has("merchant") ? merchantSummary(c.id, range, prev) : null,
-    has.has("linkedin") && li?.config.orgId ? linkedinSummary(c.id, range, prev) : null,
+    has.has("merchant") && shop?.config.accountId ? merchantSummary(shop, range, prev) : null,
+    has.has("linkedin") && li?.config.orgId ? linkedinSummary(li, range, prev) : null,
   ]);
   const m = (v: number) => money(v, c.currency);
-  const missing = gaps?.text && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{gaps.text}{gaps.check && <> <Link href={`/clients/${c.id}/edit#lead-sources`} className="link">Check the connection</Link></>}</p>;
+  const missing = gaps?.text && <Missing clientId={c.id} gaps={gaps} />;
+  const shopGaps = figureGaps("Merchant Center", shop, merchant?.read, range, prev), liGaps = figureGaps("LinkedIn", li, linkedin?.read, range, prev);
+  const sent = merchant && known({ cur: merchant.cur, prev: merchant.old }), shopHas: Known = { now: !!sent?.now, before: !!sent?.before && shopGaps.same };
+  const posts = linkedin && byDays(linkedin), liHas: Known = { now: !!posts?.now, before: !!posts?.before && liGaps.same };
   return (
     <div className="mt-6 space-y-6">
       {leads && <Card title={`Leads & sales · ${prettyRange(range)}`} padded={false} actions={<span className="text-xs text-slate-500">{has.has("dbs_suite") ? "From the Business Suite" : "From IndiaMART"}{has.has("dbs_suite") && has.has("indiamart") ? " + IndiaMART" : ""}</span>}>
@@ -87,10 +97,11 @@ export async function LeadResults({ client: c, range, prev, parts = ["leads", "g
           <p className="mt-4 text-sm">{gbp.rating.n ? <>Rating <strong>{(gbp.rating.avg ?? 0).toFixed(1)}★</strong> from {num(gbp.rating.n)} reviews{(gbp.newReviews > 0 || !behind) && <> · {gbp.newReviews} new in these dates</>}{behind && <> · last full sync {prettyDate(behind)}</>}{gbp.waiting.length ? <> · <Link href={`/local?client=${c.id}&part=reviews#gbp-reviews`} className="link">{gbp.waiting.length}{gbp.waiting.length === 10 ? "+" : ""} waiting for a reply</Link></> : " · all replied"}</> : `${(profile && reviewsUnread(profile)) ?? (behind ? `No reviews up to ${prettyDate(behind)}, the last full sync` : "No reviews yet")}.`}</p>
         </Card>}
         {merchant && <Card title={`Merchant Center · ${prettyRange(range)}`}>
-          <div className="grid grid-cols-2 gap-4">
-            <Stat label="Shopping clicks" {...count(known({ cur: merchant.cur, prev: merchant.old }), merchant.cur.clicks, merchant.old.clicks)} hint={`${num(merchant.cur.adClicks)} ads · ${num(merchant.cur.freeClicks)} free listings`} />
-            <Stat label="Impressions" {...count(known({ cur: merchant.cur, prev: merchant.old }), merchant.cur.impressions, merchant.old.impressions)} />
-          </div>
+          {shopGaps.text && <Missing clientId={c.id} gaps={shopGaps} />}
+          {!shopGaps.unread && <div className={`grid grid-cols-2 gap-4${shopGaps.text ? " mt-4" : ""}`}>
+            <Stat label="Shopping clicks" {...count(shopHas, merchant.cur.clicks, merchant.old.clicks)} hint={`${num(merchant.cur.adClicks)} ads · ${num(merchant.cur.freeClicks)} free listings`} />
+            <Stat label="Impressions" {...count(shopHas, merchant.cur.impressions, merchant.old.impressions)} />
+          </div>}
           <div className="mt-4 flex flex-wrap gap-2 text-xs">{Object.entries(merchant.statuses).map(([s, n]) => <Badge key={s} tone={s === "ELIGIBLE" ? "green" : s === "NOT_ELIGIBLE_OR_DISAPPROVED" ? "red" : "amber"}>{STATUS_LABEL[s] ?? s}: {num(n)}</Badge>)}</div>
           {merchant.issues.length > 0 && <div className="mt-4"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Problems to fix</p>
             <ul className="mt-1 space-y-1 text-sm">{merchant.issues.slice(0, 6).map((i) => <li key={i.code} className="flex justify-between gap-3"><span>{i.severity === "DISAPPROVED" ? "⛔ " : "⚠️ "}{issueLabel(i.code)}</span><span className="text-slate-500">{num(i.products)} product{i.products === 1 ? "" : "s"}</span></li>)}</ul>
@@ -99,11 +110,12 @@ export async function LeadResults({ client: c, range, prev, parts = ["leads", "g
       </div>}
 
       {linkedin && li && <Card title={`LinkedIn · ${li.config.name} · ${prettyRange(range)}`} actions={li.config.followers ? <span className="text-xs text-slate-500">{num(Number(li.config.followers))} followers</span> : undefined}>
-        {!linkedin.cur.days ? <p className="text-sm text-slate-500">No LinkedIn data for these dates yet.</p> : <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <Stat label="Impressions" {...count(byDays(linkedin), linkedin.cur.impressions, linkedin.old.impressions)} />
-          <Stat label="Clicks" {...count(byDays(linkedin), linkedin.cur.clicks, linkedin.old.clicks)} />
-          <Stat label="Reactions & comments" {...count(byDays(linkedin), linkedin.cur.likes + linkedin.cur.comments, linkedin.old.likes + linkedin.old.comments)} hint={`${num(linkedin.cur.shares)} reposts`} />
-          <Stat label="Engagement rate" value={linkedin.engagementRate === null ? "—" : `${(linkedin.engagementRate * 100).toFixed(1)}%`} cur={linkedin.engagementRate ?? undefined} prev={linkedin.prevEngagementRate ?? undefined} hint="Clicks, reactions, comments, reposts ÷ impressions" />
+        {liGaps.text && <Missing clientId={c.id} gaps={liGaps} />}
+        {!linkedin.cur.days ? !liGaps.text && <p className="text-sm text-slate-500">No LinkedIn data for these dates yet.</p> : <div className={`grid grid-cols-2 gap-4 lg:grid-cols-4${liGaps.text ? " mt-4" : ""}`}>
+          <Stat label="Impressions" {...count(liHas, linkedin.cur.impressions, linkedin.old.impressions)} />
+          <Stat label="Clicks" {...count(liHas, linkedin.cur.clicks, linkedin.old.clicks)} />
+          <Stat label="Reactions & comments" {...count(liHas, linkedin.cur.likes + linkedin.cur.comments, linkedin.old.likes + linkedin.old.comments)} hint={`${num(linkedin.cur.shares)} reposts`} />
+          <Stat label="Engagement rate" value={linkedin.engagementRate === null ? "—" : `${(linkedin.engagementRate * 100).toFixed(1)}%`} cur={linkedin.engagementRate ?? undefined} prev={(liHas.before ? linkedin.prevEngagementRate : null) ?? undefined} hint="Clicks, reactions, comments, reposts ÷ impressions" />
         </div>}
       </Card>}
     </div>

@@ -9,8 +9,9 @@ import { db, indexStatus, sitemapFiles, clients, siteConnections, metricsDaily, 
 import { adsLinked, offers, offersAds, servicesLabel, servicesOf } from "./client-services";
 import { isEcommerce } from "./client-reporting";
 import { SOURCE_LABEL, type Source } from "./metrics";
-import { NOT_READ, NO_BEFORE, changeIn, changePct, clickShare, dataNote, daysNote, hide, periodNote, periods, readGap, unknown, withFailure } from "./mcp-number-rules";
-import { blank, known } from "./report-data-rules";
+import { NOT_READ, NO_BEFORE, changeIn, changePct, clickShare, dataNote, daysNote, hide, periodNote, periods, readGap, unknown, withFailure, type LinkState } from "./mcp-number-rules";
+import type { ReadDays } from "./read-days-rules";
+import { blank, known, type Known } from "./report-data-rules";
 import { hideName } from "./mcp-local-rules";
 import { cleanReview } from "./review-insight-rules";
 import { countryCode, deviceCode } from "./gsc-store-math";
@@ -590,17 +591,23 @@ export async function localMapRanking(c: Client, a: { location?: string; search?
   };
 }
 
+/** Which days of a Merchant Center account or LinkedIn page nobody read, also in the period before when there is one to compare with. The sources send no row for a day without views. */
+const figuresGap = (what: string, link: LinkState, r: ReturnType<typeof range>, has: Known, read: ReadDays | null) => {
+  const note = read && readGap(`${what} figures are`, { start: has.before ? r.prevStart : r.start, end: r.end }, read).note;
+  return note && (has.now ? withFailure(note, link) : note);
+};
+
 export async function merchantCenter(c: Client, a: { days?: number; start?: string; end?: string }) {
   const { merchantSummary, STATUS_LABEL, issueLabel } = await import("./merchant");
   const { getLink } = await import("./client-integrations");
   const link = await getLink(c.id, "merchant");
   if (!link?.config.accountId) throw new ToolError(`${c.name} has no Merchant Center linked (Client setup → Leads & listings).`);
   const r = range(a);
-  const s = await merchantSummary(c.id, r, { start: r.prevStart, end: r.prevEnd });
-  const has = known({ cur: s.cur, prev: s.old }), productsRead = !!link.lastSyncAt || Object.keys(s.statuses).length > 0;
+  const s = await merchantSummary(link, r, { start: r.prevStart, end: r.prevEnd });
+  const has = known({ cur: s.cur, prev: s.old }), productsRead = !!link.lastSyncAt;
   return {
     client: c.name, account: link.config.name, range: { start: r.start, end: r.end },
-    ...periods(s.cur, s.old, has, periodNote(has, link)), change: changeIn(s.cur, s.old, has, ["clicks", "impressions"]),
+    ...periods(s.cur, s.old, has, ""), ...dataNote(periodNote(has, link), figuresGap("Merchant Center", link, r, has, s.read)), change: changeIn(s.cur, s.old, has, ["clicks", "impressions"]),
     products: !productsRead ? null : Object.fromEntries(Object.entries(s.statuses).map(([k, v]) => [STATUS_LABEL[k] ?? k, v])),
     problems: !productsRead ? null : s.issues.slice(0, 15).map((i) => ({ problem: issueLabel(i.code), blocksProduct: i.severity === "DISAPPROVED", products: i.products })),
     worstAffected: !productsRead ? null : s.problemProducts.slice(0, 10).map((p) => ({ offerId: p.offerId, title: p.title, status: STATUS_LABEL[p.status ?? ""] ?? p.status, clicks30d: p.clicks30, issues: p.issues.map((i) => issueLabel(i.code)) })),
@@ -613,10 +620,10 @@ export async function linkedinPage(c: Client, a: { days?: number; start?: string
   const link = await getLink(c.id, "linkedin");
   if (!link?.config.orgId) throw new ToolError(`${c.name} has no LinkedIn page linked (Client setup → Leads & listings).`);
   const r = range(a);
-  const s = await linkedinSummary(c.id, r, { start: r.prevStart, end: r.prevEnd }), has = { now: s.cur.days > 0, before: s.old.days > 0 };
+  const s = await linkedinSummary(link, r, { start: r.prevStart, end: r.prevEnd }), has = { now: s.cur.days > 0, before: s.old.days > 0 };
   return {
     client: c.name, page: link.config.name, followers: link.config.followers ? Number(link.config.followers) : null, range: { start: r.start, end: r.end },
-    ...periods(s.cur, s.old, has, periodNote(has, link) ?? daysNote(s.cur.days, s.old.days)), change: changeIn(s.cur, s.old, has, ["impressions", "clicks"]),
+    ...periods(s.cur, s.old, has, ""), ...dataNote(periodNote(has, link), figuresGap("LinkedIn", link, r, has, s.read) ?? (has.now && has.before && daysNote(s.cur.days, s.old.days))), change: changeIn(s.cur, s.old, has, ["impressions", "clicks"]),
     engagementRatePct: s.engagementRate === null ? null : r2(s.engagementRate * 100), previousEngagementRatePct: s.prevEngagementRate === null ? null : r2(s.prevEngagementRate * 100),
   };
 }

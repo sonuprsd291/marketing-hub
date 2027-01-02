@@ -2,7 +2,7 @@
 import { money, num } from "./format";
 import { enoughData } from "./seo-number-rules";
 
-/** One Merchant Center item. A product page can have several (sizes, colours, countries). */
+/** One Merchant Center item. A product page can have several (sizes, colours, countries). Without a `status` it was not read, and its clicks and views of 0 are unknown. */
 export type Offer = {
   offerId: string; language: string; feedLabel: string; dataSource: string;
   title: string; description: string; link: string;
@@ -71,6 +71,8 @@ export function sumAds(offers: Offer[]): AdNumbers | null {
   return a.length ? a.reduce((s, x) => ({ spend: s.spend + x.spend, clicks: s.clicks + x.clicks, conversions: s.conversions + x.conversions, value: s.value + x.value }), { spend: 0, clicks: 0, conversions: 0, value: 0 }) : null;
 }
 
+export const offersRead = (offers: Pick<Offer, "status">[]) => offers.some((o) => o.status);
+
 /** Everything worth doing for one product, most urgent first. */
 export function productFindings(offers: Offer[], seo: SeoSide | null, avgCost: number | null, currency = "INR"): Finding[] {
   const out: Finding[] = [], add = (area: Finding["area"], text: string, fix: Finding["fix"] = "person") => out.push({ area, text, fix });
@@ -90,7 +92,7 @@ export function productFindings(offers: Offer[], seo: SeoSide | null, avgCost: n
   if (n((o) => !o.gtin)) add("shopping", "No barcode number (GTIN) in the product data. Add it if the product has one");
   if (n((o) => o.description.length < 150)) add("shopping", "Product description missing or very short");
   if (seo) for (const i of seo.issues) add("seo", i, "hub");
-  if (seo && seo.clicks >= 10 && offers.every((o) => !o.impressions) && !blocked) add("shopping", `${num(seo.clicks)} free Google clicks, but no views in Shopping`);
+  if (seo && seo.clicks >= 10 && offersRead(offers) && offers.every((o) => !o.impressions) && !blocked) add("shopping", `${num(seo.clicks)} free Google clicks, but no views in Shopping`);
   return out;
 }
 

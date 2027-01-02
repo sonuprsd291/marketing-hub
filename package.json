@@ -30,6 +30,7 @@
     "test:local-growth": "node --env-file-if-exists=.env --conditions=react-server --import ./scripts/fixtures/next-stubs.mjs --import tsx --test --test-force-exit scripts/e2e-local-growth.mjs",
     "test:mcp-local": "node --env-file-if-exists=.env --conditions=react-server --import ./scripts/fixtures/next-stubs.mjs --import tsx --test --test-force-exit scripts/e2e-mcp-local.mjs",
     "test:gbp-locations": "node --env-file-if-exists=.env --conditions=react-server --import ./scripts/fixtures/next-stubs.mjs --import tsx --test --test-force-exit scripts/e2e-gbp-locations.mjs",
+    "test:linked-accounts": "node --env-file-if-exists=.env --conditions=react-server --import ./scripts/fixtures/next-stubs.mjs --import tsx --test --test-force-exit scripts/e2e-linked-accounts.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node scripts/migrate.mjs",
     "db:push": "drizzle-kit push",

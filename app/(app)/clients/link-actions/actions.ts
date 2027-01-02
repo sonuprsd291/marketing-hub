@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { db, clients, gbpReviews, type ExtraProvider } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { getLink, removeLink, saveLink, updateLinkConfig } from "@/lib/client-integrations";
+import { pageSettings } from "@/lib/client-integrations-rules";
 import { normalizeSuiteUrl, testSuite } from "@/lib/integrations/dbs-suite";
 import { suiteSecrets, syncSuiteLeads } from "@/lib/crm-sync";
 import { pullIndiamart } from "@/lib/indiamart";
@@ -172,7 +173,7 @@ export async function saveLinkedinLink(fd: FormData) {
     const c = await client(fd); id = c.id;
     const org = (await linkedinOrganizations()).find((o) => o.id === f(fd, "orgId"));
     if (!org) throw new Error("Pick a page from the list.");
-    await saveLink(c.id, "linkedin", { orgId: org.id, name: org.name, ...(org.vanity ? { vanity: org.vanity } : {}) });
+    await saveLink(c.id, "linkedin", pageSettings(org, (await getLink(c.id, "linkedin"))?.config));
     const synced = await syncLinkedin(c).catch((e) => `first sync failed: ${err(e)}`);
     msg = { ok: `LinkedIn page linked: ${org.name}. ${synced ?? ""}` };
   } catch (e) { msg = { error: `Not saved. ${err(e)}` }; }

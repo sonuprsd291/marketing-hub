@@ -7,6 +7,7 @@ import ts from "typescript";
 import * as groups from "../lib/client-groups.ts";
 import * as reporting from "../lib/client-reporting.ts";
 import * as services from "../lib/client-services.ts";
+import * as dates from "../lib/dates.ts";
 import * as format from "../lib/format.ts";
 import * as places from "../lib/gbp-locations-rules.ts";
 import { addTotals, emptyTotals, sentFor } from "../lib/metrics.ts";
@@ -191,9 +192,10 @@ test("Ads overview, all accounts by the same rule: leads and a shop's sales toge
 // ─── Leads & sales, and the cards it shares with the client and LinkedIn pages ───
 const days = (n, o) => ({ days: n, ...o }), profile = (n, calls, views) => days(n, { calls, websiteClicks: calls, directions: calls, views, searchViews: views, mapsViews: 0 });
 const shopping = (clicks, impressions) => ({ clicks, impressions, adClicks: clicks, freeClicks: 0, conversions: 0, conversionValue: 0 }), posts = (n, clicks, impressions) => days(n, { impressions, clicks, likes: clicks, comments: 0, shares: 0 });
-const cards = (extra) => load("components/lead-results.tsx", {
-  "./move-arrow": { OutArrow: nothing }, "./ui": ui, "@/lib/client-integrations": { linksOf: async () => Object.keys(extra).map((provider) => ({ provider, config: { orgId: "1", name: "Acme", location: "accounts/1/locations/1" }, lastSyncAt: new Date(), lastError: null })) }, "@/lib/crm-sync": {}, "@/lib/crm-attribution-math": {}, "@/lib/gbp-locations-rules": places, "@/lib/read-days-rules": readDays,
-  "@/lib/gbp": { gbpSummary: async () => ({ ...extra.gbp, rating: { n: 0 }, waiting: [] }) }, "@/lib/merchant": { merchantSummary: async () => ({ ...extra.merchant, statuses: {}, issues: [] }) }, "@/lib/linkedin": { linkedinSummary: async () => ({ ...extra.linkedin, engagementRate: null, prevEngagementRate: null }) },
+const ALL = { from: null, to: "9999-12-31" };
+const cards = (extra, link) => load("components/lead-results.tsx", {
+  "./move-arrow": { OutArrow: nothing }, "./ui": ui, "@/lib/client-integrations": { linksOf: async () => Object.keys(extra).map((provider) => ({ provider, config: { orgId: "1", accountId: "1", name: "Acme", location: "accounts/1/locations/1" }, lastSyncAt: new Date(), lastError: null, ...link })) }, "@/lib/dates": { ...dates, prettyRange: () => "these dates" }, "@/lib/crm-sync": {}, "@/lib/crm-attribution-math": {}, "@/lib/gbp-locations-rules": places, "@/lib/read-days-rules": readDays,
+  "@/lib/gbp": { gbpSummary: async () => ({ ...extra.gbp, rating: { n: 0 }, waiting: [] }) }, "@/lib/merchant": { merchantSummary: async () => ({ read: ALL, statuses: {}, ...extra.merchant, issues: [] }), STATUS_LABEL: {} }, "@/lib/linkedin": { linkedinSummary: async () => ({ read: ALL, engagementRate: null, prevEngagementRate: null, ...extra.linkedin }) },
 });
 async function leads(figures, o, extra = {}) {
   const { default: Page } = load("app/(app)/results/page.tsx", { "@/components/ui": ui, "@/components/lead-results": cards(extra), "@/components/choose-client": { ChooseClient: nothing }, "@/components/date-toolbar": { DateToolbar: nothing }, "@/lib/client-services": services, "@/lib/queries": queries([client("a", o)]), "@/lib/metrics": metrics({ a: figures }) });
@@ -221,12 +223,31 @@ test("Leads & sales: 0 is real for what the client is after, and a dash for what
   assert.equal(await leads({ meta: { now: ads(4000, 0), before: ads(4000, 80) } }), paid("₹4,000 ±0%", "0 ↓100.0% bad", "—", GONE, GONE), "leads that fell to 0");
   assert.equal(await leads({ meta: { now: sold(6000, 0, 0), before: sold(6000, 120, 90000) } }), paid("₹6,000 ±0%", "0 ±0%", "—", "0 ↓100.0% bad", "₹0.00 ↓100.0% bad"), "sales that fell to 0");
 });
+const NOV = { start: "2026-11-01", end: "2026-11-30" }, OCT = { start: "2026-10-02", end: "2026-10-31" };
+const see = async (extra, link) => (await seen(element(cards(extra, link).LeadResults, { client: client("a"), range: NOV, prev: OCT }))).replaceAll(" · these dates", "").replace(/ Reviews & replies| No reviews yet\.| Clicks, reactions, comments, reposts ÷ impressions/g, "");
 test("Business Profile, Merchant Center and LinkedIn: the same rule on every page that shows them", async () => {
-  const see = async (extra) => (await seen(element(cards(extra).LeadResults, { client: client("a"), range: "now", prev: "before" }))).replaceAll(" · these dates", "").replace(/ Reviews & replies| No reviews yet\.| Clicks, reactions, comments, reposts ÷ impressions/g, "");
   const now = { gbp: profile(30, 120, 1200), merchant: shopping(240, 12000), linkedin: posts(30, 120, 6000) }, none = { gbp: profile(0, 0, 0), merchant: shopping(0, 0), linkedin: posts(0, 0, 0) }, zero = { gbp: profile(30, 0, 0), merchant: shopping(0, 12000), linkedin: posts(30, 0, 6000) };
   const both = (cur, old) => see(Object.fromEntries(Object.keys(cur).map((k) => [k, { cur: cur[k], old: old[k] }])));
   assert.equal(await both(now, none), "Google Business Profile Calls 120 Website clicks 120 Directions 120 Profile views 1,200 1,200 Search · 0 Maps Merchant Center Shopping clicks 240 240 ads · 0 free listings Impressions 12,000 LinkedIn · Acme Impressions 6,000 Clicks 120 Reactions & comments 120 0 reposts Engagement rate —", "nothing before: not called new");
   assert.equal(await both(zero, zero), "Google Business Profile Calls 0 ±0% Website clicks 0 ±0% Directions 0 ±0% Profile views 0 ±0% 0 Search · 0 Maps Merchant Center Shopping clicks 0 ±0% 0 ads · 0 free listings Impressions 12,000 ±0% LinkedIn · Acme Impressions 6,000 ±0% Clicks 0 ±0% Reactions & comments 0 ±0% 0 reposts Engagement rate —", "real zeros");
   assert.equal(await both(none, now), `Google Business Profile No data for these dates yet. Google publishes it 2–3 days late. Merchant Center Shopping clicks ${GONE} Impressions ${GONE} LinkedIn · Acme No LinkedIn data for these dates yet.`);
   assert.match(await both(zero, now), /Calls 0 ↓100\.0% bad .* Shopping clicks 0 ↓100\.0% bad .* Clicks 0 ↓100\.0% bad/, "a real fall to 0");
+});
+test("Merchant Center and LinkedIn: days nobody read are missing, not 0, and are compared with nothing", async () => {
+  const shop = (o, link) => see({ merchant: { cur: shopping(240, 12000), old: shopping(120, 6000), ...o } }, link), page = (o, link) => see({ linkedin: { cur: posts(30, 120, 6000), old: posts(20, 60, 3000), engagementRate: 0.04, prevEngagementRate: 0.02, ...o } }, link);
+  const CHECK = " Check the connection", FAILED = { lastError: "No access." }, NEVER = { lastSyncAt: null }, none = { cur: shopping(0, 0), old: shopping(0, 0), read: null }, empty = { cur: posts(0, 0, 0), old: posts(0, 0, 0), read: null, engagementRate: null, prevEngagementRate: null };
+  assert.equal(await shop(none, NEVER), `Merchant Center Merchant Center has not been read yet, so its figures are missing here.${CHECK}`);
+  assert.equal(await shop(none, { ...NEVER, ...FAILED }), `Merchant Center Merchant Center could not be read, so its figures are missing here.${CHECK}`);
+  assert.equal(await page(empty, { ...NEVER, ...FAILED }), `LinkedIn · Acme LinkedIn could not be read, so its figures are missing here.${CHECK}`);
+
+  const since = (from) => ({ read: { from, to: "2026-12-09" } }), clicks = (up = "") => `Shopping clicks 240${up} 240 ads · 0 free listings Impressions 12,000${up}`;
+  assert.equal(await shop(since("2026-10-02")), `Merchant Center ${clicks(" ↑100.0% good")}`, "both periods were read");
+  assert.equal(await shop(since("2026-10-17")), `Merchant Center ${clicks()}`, "half of the period before was read: not growth");
+  assert.equal(await shop(since("2026-11-08")), `Merchant Center Merchant Center is read from 8 Nov 2026 on, so its earlier figures are missing here. ${clicks()}`);
+  assert.equal(await page(since("2026-10-12")), "LinkedIn · Acme Impressions 6,000 Clicks 120 Reactions & comments 120 0 reposts Engagement rate 4.0%");
+  assert.equal(await page({ old: posts(30, 60, 3000), ...since("2026-10-02") }), "LinkedIn · Acme Impressions 6,000 ↑100.0% good Clicks 120 ↑100.0% good Reactions & comments 120 ↑100.0% good 0 reposts Engagement rate 4.0% ↑100.0% good");
+
+  const stopped = { from: "2026-09-02", to: "2026-11-20" };
+  assert.equal(await shop({ read: stopped }, FAILED), `Merchant Center Merchant Center is read up to 20 Nov 2026, so its later figures are missing here. The latest try failed.${CHECK} ${clicks()}`, "the days since then are not a fall");
+  assert.equal(await shop({ ...none, read: { from: "2026-08-01", to: "2026-10-20" } }), `Merchant Center Merchant Center is read up to 20 Oct 2026, so its later figures are missing here.${CHECK}`, "not one day of these dates");
 });

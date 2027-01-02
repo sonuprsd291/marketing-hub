@@ -4,11 +4,15 @@
  */
 import type { ExtraProvider } from "./db";
 
-/** The setting that says where a link reads from. Only the Business Suite: the other links would need more than new dates for another account. */
-const SOURCE: Partial<Record<ExtraProvider, string>> = { dbs_suite: "url" };
+/** The setting that says where a link reads from. An IndiaMART key doesn't say whose account it opens, and a Google profile keeps its figures and reviews per location. */
+export const SOURCE: Partial<Record<ExtraProvider, string>> = { dbs_suite: "url", merchant: "accountId", linkedin: "orgId" };
 
-/** `was`: the saved settings, none for a first link. A CRM that only moved to a new domain can't be told from another CRM, so every new address counts; a new key or label doesn't. */
+/** `was`: the saved settings, none for a first link. A CRM that only moved to a new domain can't be told from another CRM, so every new address counts; a new key, label or name doesn't. */
 export function isNewSource(provider: ExtraProvider, was: Record<string, string> | undefined, now: Record<string, string>): boolean {
   const key = SOURCE[provider];
   return !!key && !!was && was[key] !== now[key];
 }
+
+/** The settings for a LinkedIn page picked from the list. The same page again keeps its followers, also when the sync that follows fails. */
+export const pageSettings = (org: { id: string; name: string; vanity: string | null }, was?: Record<string, string>): Record<string, string> =>
+  ({ ...(was?.orgId === org.id ? was : {}), orgId: org.id, name: org.name, ...(org.vanity ? { vanity: org.vanity } : {}) });

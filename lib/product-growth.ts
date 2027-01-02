@@ -22,8 +22,13 @@ const key = (id: string) => `product_growth:${id}`;
 const KEEP = 300;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 200);
 
-export async function loadGrowth(clientId: string): Promise<GrowthCheck | null> {
+async function savedGrowth(clientId: string): Promise<GrowthCheck | null> {
   try { const v = JSON.parse((await getSetting(key(clientId))) ?? "null"); return v && Array.isArray(v.rows) ? v : null; } catch { return null; }
+}
+/** The last check. One made for another Merchant Center account than the one linked now doesn't count: its products and clicks are not this one's. */
+export async function loadGrowth(clientId: string): Promise<GrowthCheck | null> {
+  const g = await savedGrowth(clientId), linked = g && (await getLink(clientId, "merchant"))?.config.accountId;
+  return linked && linked !== g.account ? null : g;
 }
 
 /** Shopping ad results per item for the last 30 days. Google Ads writes item ids in lower case. */
@@ -45,15 +50,17 @@ export async function checkGrowth(c: Client): Promise<GrowthCheck> {
   const account = (await getLink(c.id, "merchant"))?.config.accountId;
   if (!account) throw new Error("Connect Google Merchant Center first (Client setup → Leads & listings).");
   const notes: string[] = [];
+  let failed = "";
   const [found, ads, seo] = await Promise.all([
     merchantOffers(account),
     c.googleAdsCustomerId ? adsByItem(c).catch((e) => { notes.push(`Shopping ad spend could not be read: ${message(e)}`); return null; }) : null,
     auditProducts(c).catch((e) => { notes.push(`Product pages could not be checked: ${message(e)}`); return null; }),
-    syncMerchant(c).catch((e) => { notes.push(`Product status may be old: ${message(e)}`); }),
+    syncMerchant(c).catch((e) => { failed = message(e); }),
   ]);
   if (!found.length) throw new Error("Merchant Center has no online products for this account yet.");
   if (!c.googleAdsCustomerId) notes.push("Google Ads is not linked, so ad spend per product is not shown.");
-  const state = new Map((await db.select().from(merchantProducts).where(eq(merchantProducts.clientId, c.id))).map((p) => [p.offerId, p]));
+  const state = new Map((await db.select().from(merchantProducts).where(and(eq(merchantProducts.clientId, c.id), eq(merchantProducts.accountId, account)))).map((p) => [p.offerId, p]));
+  if (failed) notes.push(`${state.size ? "Product status may be old" : "Product status and Shopping views could not be read"}: ${failed}`);
   // The same item sold in two countries shares one id and one ad figure, so its spend is counted on the first only.
   const counted = new Set<string>(), groups = new Map<string, Offer[]>();
   for (const o of found) {
@@ -98,7 +105,7 @@ async function draftTitle(c: Client, g: GrowthCheck, r: GrowthRow, items: TitleC
     reason: `${why}.\nUsed in Shopping ads and free listings. It goes into a separate Merchant Center feed made by the Hub (“DBS Marketing Hub titles”), so the store itself does not change.`, target: { key: r.url, url: r.url, name: r.name, account: g.account, items } });
 }
 async function currentCheck(c: Client) {
-  const g = await loadGrowth(c.id);
+  const g = await savedGrowth(c.id);
   if (!g) throw new Error("Check the products first.");
   if ((await getLink(c.id, "merchant"))?.config.accountId !== g.account) throw new Error("Another Merchant Center account is linked now. Check the products again.");
   return g;
