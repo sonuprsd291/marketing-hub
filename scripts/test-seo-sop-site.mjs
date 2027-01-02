@@ -36,8 +36,9 @@ test("schema audit: duplicates, placeholders, fake ratings, FAQ word for word, e
   assert.equal(extractJsonLd(page).nodes.length, 4);
   const a = schemaAudit(page, { url: "https://a.in/cups", pageType: "service", visibleFaq: [{ q: "What is the MOQ?", a: "500 cups. Delivered in 3 days." }] });
   const t = a.findings.map((f) => f.text).join("\n");
-  assert.match(t, /not valid JSON/); assert.match(t, /different Organization/); assert.match(t, /Placeholder/); assert.match(t, /aggregateRating/);
-  assert.match(t, /Product without offers/); assert.match(t, /1 FAQPage question is not on the page/); assert.match(t, /Missing Service/);
+  assert.match(t, /code is broken/); assert.match(t, /2 different businesses \(Acme, Acme Pvt\)/); assert.match(t, /sample text/); assert.match(t, /gives the product 5 stars, and the page doesn't show that/);
+  assert.match(t, /One question in it is not on the page \(“Old question\?”\)/); assert.doesNotMatch(t, /answer in it differs/, "a shorter answer that stands on the page is fine"); assert.doesNotMatch(t, /No label for the service/, "a page that describes a product needs no second label"); assert.match(t, /No label for breadcrumbs/);
+  assert.match(schemaAudit(`<script type="application/ld+json">{"@type":"Product","name":"Cups"}</script>`, { url: "https://a.in/cups", pageType: "product", visibleFaq: [] }).findings.map((f) => f.text).join(), /product without a price/);
   assert.equal(a.findings[0].severity, "high");
 });
 

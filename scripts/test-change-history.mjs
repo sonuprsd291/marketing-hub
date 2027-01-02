@@ -46,6 +46,13 @@ test("work that became a website change is not listed a second time, and one res
   const l = lines(twin, [i, alone]); assert.equal(l.length, 2); assert.equal(filterLines(l, "improved").length, 1); assert.deepEqual(l.map((x) => [x.state, x.what]), [["live", "SEO title and meta description"], ["done", "Page text"]]);
   const no = lines([change({ status: "rejected", sourceId: i.id })], [i]); assert.deepEqual(no.map((x) => [x.state, !!x.result]).sort(), [["done", true], ["rejected", false]], "a rejected copy says nothing about the work that was done");
 });
+test("a title the Hub wrote into Shopify itself is live until it is undone; only work nobody sent from here is by hand", () => {
+  const sent = idea({ data: { doneAt: undefined, applied: { at: ago(3).toISOString() }, outcome: result("improved") } }), back = idea({ data: { page: B, applied: { at: ago(9).toISOString(), undoneAt: ago(1).toISOString() }, outcome: result("worse") } });
+  const l = lines([], [sent, back, idea({ data: { page: `${B}x` } })]), by = (i) => l.find((x) => x.id === i.id);
+  assert.deepEqual([by(sent).state, by(sent).at.toISOString(), by(sent).result.verdict], ["live", ago(3).toISOString(), "improved"]);
+  assert.deepEqual([by(back).state, by(back).at.toISOString(), by(back).result, by(back).due], ["undone", ago(1).toISOString(), null, null], "the old title is back, so nothing is measured any more");
+  assert.deepEqual(["open", "live", "undone"].map((f) => filterLines(l, f).length), [0, 2, 1]);
+});
 test("the first result: 38 days after a change, 24 after a rewrite, never for what clicks can't judge or without Search Console", () => {
   const due = (c, i = [], no) => lines(c, i, no)[0].due?.toISOString().slice(0, 10) ?? null, on = (d) => new Date(ago(10).getTime() + d * DAY).toISOString().slice(0, 10), i = idea();
   assert.equal(due([change()]), on(38)); assert.equal(due([change({ sourceId: i.id })], [i]), on(24)); assert.equal(due([change({ field: "noindex" })]), null); assert.equal(due([change({ field: "og_title" })]), null);
@@ -57,8 +64,8 @@ test("two results on one line: what needs a decision is said first", () => {
 });
 test("filters: the groups hold every line once, and earlier addresses still work", () => {
   const l = lines([change(), change({ url: B, status: "failed" }), change({ url: B, status: "rejected" }), change({ url: B, status: "rolled_back", rolledBackAt: ago(2) }), change({ status: "manual", route: "manual", field: "h1" }), change({ status: "approved", field: "alt" }), change({ status: "live", appliedAt: ago(3), field: "meta" })], [idea({ data: { page: B } })]);
-  assert.equal(filterLines(l, "needs").length, 3); assert.equal(filterLines(l, "live").length, 3); assert.equal(filterLines(l, "undone").length, 2); assert.equal(filterLines(l, "all").length, l.length);
-  assert.deepEqual(["done", "active", "waiting", "improved", "", undefined, "nonsense", "constructor"].map(filterOf), ["live", "needs", "needs", "improved", "all", "all", "all", "all"]);
+  const sizes = ["open", "live", "undone"].map((f) => filterLines(l, f).length); assert.deepEqual(sizes, [4, 2, 2]); assert.equal(filterLines(l, "all").length, 8);
+  assert.deepEqual(["done", "active", "waiting", "improved", "", undefined, "nonsense", "constructor"].map(filterOf), ["live", "open", "open", "improved", "all", "all", "all", "all"]);
 });
 test("the one next step: what stands still first, bad news only while it is news", () => {
   const f = (...c) => nextNeed(lines(c), NOW), failed = change({ status: "failed" }), held = change({ url: B, status: "approved", applied: { held: true } }), hand = change({ status: "manual", route: "manual", field: "h1" }), lost = (d, more = {}) => change({ applied: { outcome28: result("worse", ago(d)) }, ...more });
@@ -125,7 +132,7 @@ test("weekly e-mail: what needs you, what went live, what it brought; a client w
   const day = (d) => new Date(Date.now() - d * DAY), now = (more) => change({ approvedAt: day(3), appliedAt: day(3), verifiedAt: day(3), ...more });
   const l = historyLines([now(), now({ url: B, field: "h1", status: "failed" }), now({ url: B, field: "title", appliedAt: day(45), verifiedAt: day(45), applied: { outcome28: result("improved", day(1)) } })], []), m = await email({ lines: l, drafts: { [C]: 2 }, ideas: [{ id: C, n: 1 }] });
   const t = m.html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-  assert.match(t, /Garden &amp; Co 2 changes wait for your approval 1 approved change needs you : didn't go live \(1\) Went live: SEO title of \/hedges\/ Results: SEO title of \/lawns\/: improved, 40 → 90 clicks in 28 days 1 new idea in /); assert.ok(!t.includes("Quiet")); assert.match(m.html, /href="https:\/\/hub\.example\/seo\/changes\?status=needs&amp;client=/);
+  assert.match(t, /Garden &amp; Co 2 changes wait for your approval 1 approved change needs you : didn't go live \(1\) Went live: SEO title of \/hedges\/ Results: SEO title of \/lawns\/: improved, 40 → 90 clicks in 28 days 1 new idea in /); assert.ok(!t.includes("Quiet")); assert.match(m.html, /href="https:\/\/hub\.example\/seo\/changes\?status=open&amp;client=/);
   assert.equal(await email({}), null, "a quiet week sends nothing");
 });
 

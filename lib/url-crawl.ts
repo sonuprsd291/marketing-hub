@@ -1,6 +1,7 @@
 import "server-only";
 import { extract } from "./tech-rules";
 import { resolvePublicUrl, pinnedFetch } from "./safe-fetch";
+import { hiddenLinks } from "./hack-check-rules";
 import type { CrawlFacts, CrawlHop } from "./crawl-math";
 
 const UA = { "user-agent": "MarketingHubAudit/1.0 (+index coverage check)", accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5" };
@@ -49,6 +50,7 @@ export async function crawlUrl(url: string, timeoutMs = 15_000): Promise<CrawlFa
         title: (e?.title ?? "").slice(0, 300), description: (e?.description ?? "").slice(0, 400), h1: (e?.h1[0] ?? "").slice(0, 300), h1Count: e?.h1.length ?? 0,
         canonical: canonical.slice(0, 500), robots: robots.slice(0, 200), noindex: /noindex|\bnone\b/.test(robots),
         words: e?.words ?? 0, textHash: e?.textHash ?? "", sketch: e?.sketch ?? [], ms: Date.now() - started, bytes, error: "",
+        ...(text ? { hiddenLinks: hiddenLinks(text, current) } : {}),
       };
     }
     return { ...empty(current, hops, "Too many redirects (more than 5).", Date.now() - started), status: hops.at(-1)?.status ?? 0 };

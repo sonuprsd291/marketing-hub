@@ -8,9 +8,11 @@ import { requirePermission } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { approveAdChange, rejectAdChange } from "@/lib/ad-actions";
 import { approveChange, rejectChange } from "@/lib/onpage/changes";
+import { siteAnswer } from "@/lib/onpage/live-rules";
 import { isConfigured } from "@/lib/settings";
 import { checkGrowth, draftGrowth, draftShownTitle } from "@/lib/product-growth";
 import { draftMessage, FILTERS } from "@/lib/product-growth-math";
+import { SEO_PAGE } from "@/lib/seo-pages";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const text = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.").slice(0, 300);
@@ -84,8 +86,9 @@ export async function acceptPageText(fd: FormData) {
     for (const r of await pageDrafts(c.id, fd)) {
       try { const x = await approveChange(r.id, u.email); if (x.status === "failed") failed.push(x.error ?? "The website refused it"); else if (x.status === "live" || x.status === "verified") live++; else other++; } catch (e) { failed.push(text(e)); }
     }
-    const good = [live && `${live} change${live === 1 ? "" : "s"} live on the website.`, other && `${other} approved, not live yet: see SEO changes.`].filter(Boolean).join(" ");
-    msg = failed.length ? { error: `${good} Not applied: ${[...new Set(failed)].slice(0, 2).join("; ")}`.trim() } : good ? { ok: good } : { error: "Nothing was waiting." };
+    const good = [live && `${live} change${live === 1 ? "" : "s"} live on the website.`, other && `${other} approved, not live yet: see ${SEO_PAGE.changes}.`].filter(Boolean).join(" ");
+    const why = [...new Set(failed.map(siteAnswer))].slice(0, 2).join(" ");
+    msg = failed.length ? { error: `${good} ${/^Not /.test(why) ? "" : "Not applied: "}${why}`.trim() } : good ? { ok: good } : { error: "Nothing was waiting." };
   } catch (e) { msg = { error: text(e) }; }
   done(c.id, msg, fd);
 }

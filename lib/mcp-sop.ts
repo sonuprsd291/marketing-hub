@@ -5,7 +5,7 @@ import { asc, eq, sql } from "drizzle-orm";
 import { db, clients, seoKeywords, type Client } from "./db";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
-import { workbook, sopFacts, addQueries, logAiCheck, listServices, saveOwnSeeds, ownSeedsOf, workflowRow, clearSheet, clearCount, undoClear, CLEAR_LABEL, applyProfile, profileTerms, type ClearScope, findPlannerKeywords, importKeywords, expandAutocomplete, refreshKeywordData, readPage, writeBrief, collectQueries, healthCheck, auditAiAccess, profileState, type PageAudit, type Brief, type RunReport, listRuns, skippedKeywords, autoExcluded } from "./seo-sop";
+import { workbook, sopFacts, addQueries, logAiCheck, listServices, saveOwnSeeds, ownSeedsOf, workflowRow, clearSheet, clearCount, undoClear, CLEAR_LABEL, applyProfile, profileTerms, type ClearScope, findPlannerKeywords, importKeywords, expandAutocomplete, refreshKeywordData, readPage, writeBrief, collectQueries, auditAiAccess, profileState, type PageAudit, type Brief, type RunReport, listRuns, skippedKeywords, autoExcluded } from "./seo-sop";
 import { MAX_ADD, SKIP_LABEL, type SkipReason } from "./seo-rank-rules";
 import { stepStates, currentStep, countText, type Ticks } from "./seo-sop-steps";
 import { seedBatches } from "./seo-seed-rules";
@@ -18,10 +18,14 @@ import { typeCoverage, passed } from "./seo-sop-content";
 import { ASSISTANT_LABEL } from "./seo-sop-site";
 import { asHidden } from "./seo-sop";
 import { frozenPages, logOutsideChange } from "./seo-safe";
+import { healthCheck } from "./hack-check";
+import { healthSays } from "./hack-check-rules";
 import { spamState, SPAM_SAYS } from "./spam-rules";
 import { RULED_LABEL, statusCounts, summarise } from "./seo-research-rules";
 import { TOO_LITTLE, enoughData, sumVolumes } from "./seo-number-rules";
 import { pageKeyOf } from "./seo-safe-rules";
+import { isUnanswered, questionsMessage, questionState } from "./client-question-rules";
+import { indiaDay } from "./dates";
 
 /*
  * The SEO steps (agency SOP) through the Claude connector. Read tools show the workbook; write tools only record
@@ -78,14 +82,15 @@ export async function pageBrief(c: Client, a: { page: string }) {
     hiddenQueries: qs.map((q) => ({ question: q.question, type: q.type, source: q.source, placement: q.placement, answeredOnPage: q.answered })),
     queryTypes: typeCoverage(qs.map(asHidden)).map((t) => ({ type: t.label, status: t.status })),
     checks: { onPage: sum(au.onpage), richContent: sum(au.rich), quality: sum(au.quality), schema: au.schema ?? null, wording: au.wording ?? [] },
-    rule: "Never invent facts, prices, numbers or certifications. Missing facts go to the client as open facts.",
+    rule: "Never invent facts, prices, numbers or certifications. Missing facts go to the client as client questions.",
   };
 }
 
 export async function openFacts(c: Client) {
   const w = await workbook(c.id);
   const page = new Map(w.pages.map((p) => [p.id, pageLabel(p)]));
-  return { client: c.name, facts: w.facts.map((f) => ({ question: f.question, status: f.status, answer: f.answer, page: f.pageId ? page.get(f.pageId) : "all pages", publishedAt: f.sourceUrl })) };
+  const open = w.facts.filter(isUnanswered).reverse();
+  return { client: c.name, facts: w.facts.map((f) => ({ question: f.question, status: questionState(f), answer: f.answer, page: f.pageId ? page.get(f.pageId) : "all pages", askedOn: f.askedAt ? indiaDay(f.askedAt) : null, publishedAt: f.sourceUrl })), messageForClient: open.length ? questionsMessage(c, open) : null };
 }
 
 // ─── Write: research only (no website changes) ──────────
@@ -95,7 +100,7 @@ export async function addHiddenQueries(w: Who, a: { client: string; page: string
   const brief = await pageBrief(c, { page: a.page });
   const src = ["paa", "autocomplete", "ai", "competitor", "sales", "forum", "manual"].includes(a.source ?? "") ? a.source! : "manual";
   const n = await addQueries(c, brief.id, a.questions.map((q) => ({ question: q, source: src as "manual" })));
-  return { client: c.name, page: brief.page, added: n, note: "Place each question (H2, FAQ, open fact or not relevant) in SEO → Pages → Briefs." };
+  return { client: c.name, page: brief.page, added: n, note: "Place each question (H2, FAQ, ask the client or not relevant) in SEO → Pages → Buyer questions." };
 }
 
 export async function logAiCheckTool(w: Who, a: { client: string; prompt: string; assistant: string; mentioned: boolean; said?: string; sources?: string[] }) {
@@ -234,9 +239,10 @@ export async function siteCheckTool(w: Who, a: { client: string }) {
   let ai: Awaited<ReturnType<typeof auditAiAccess>> | { error: string };
   try { ai = await auditAiAccess(c); } catch (e) { ai = { error: msg(e) }; }
   return {
-    client: c.name,
+    client: c.name, result: healthSays(health),
     spam: spam.pages ? { state: SPAM_SAYS[spamState(spam)], pagesLookedAt: spam.pages, liveSpamPages: spam.live.slice(0, 20), removedWaitingForGoogle: spam.removed.slice(0, 20), pleaseCheck: spam.check.slice(0, 20), cleanTheWordsKeepThePage: spam.cleanWords, searchesWithSpamWords: spam.searches.slice(0, 10), sources: spam.sources, suspiciousPagesNotOpened: spam.notOpened } : { state: SPAM_SAYS.nothing_to_check, sources: spam.sources },
-    hiddenLinks: health.pagesRead ? { pages: health.hiddenPages, pagesRead: health.pagesRead } : "Not checked: no Keyword Review page has been read yet.",
+    hiddenLinks: health.pagesRead ? { leadsTo: health.hidden!.slice(0, 20).map((x) => ({ website: x.host, pages: x.n, examples: x.pages.slice(0, 5) })), pagesRead: health.pagesRead, pagesKnown: health.pagesKnown } : "Not checked yet: no page has been read for them.",
+    markedAsFine: health.fine.length || undefined,
     ai: "error" in ai ? ai : { checkedAt: ai.at, robots: ai.robotsStatus === 0 || ai.robotsStatus >= 500 ? "Couldn't be read" : ai.robots, serverText: ai.serverText, llms: ai.llms, homeStatus: ai.homeStatus },
     manual: stepStates(await sopFacts(c, await workbook(c.id)), {}).find((s) => s.step.key === "health")!.items.filter((i) => i.manual && !i.unchecked).map((i) => i.label),
   };

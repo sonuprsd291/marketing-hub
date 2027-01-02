@@ -6,7 +6,7 @@ import { getWriteMode, hasWrite } from "./oauth";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { generateSocialIdeas, ideaToPost, SOCIAL_IDEA } from "./social-ideas";
 import { generateAdCopy } from "./jobs/content";
-import { approveChange, rejectChange, releaseChange } from "./onpage/changes";
+import { approveChange, PageChanged, rejectChange, releaseChange } from "./onpage/changes";
 import { approveAdChange, rejectAdChange } from "./ad-actions";
 import { guessKind, indiaTime, kindProblem } from "./post-rules";
 import { checkedFiles, createUpload, FileProblem } from "./post-media";
@@ -177,7 +177,10 @@ export async function decideWebsiteChange(w: Who, a: { id: string; decision: "ap
     if (a.decision === "reject") { await rejectChange(ch.id, by(w)); return { id: ch.id, status: "rejected" }; }
     const r = ch.status === "approved" && ch.applied.held ? await releaseChange(ch.id, by(w)) : await approveChange(ch.id, by(w));
     return { id: ch.id, url: ch.url, field: ch.field, status: r?.status ?? "approved", error: r?.error ?? null };
-  } catch (e) { throw new ToolError(e instanceof Error ? e.message : "Could not update the change."); }
+  } catch (e) {
+    if (e instanceof PageChanged) throw new ToolError(`${e.message} Show both texts to the person you work for and approve only if they say so.`);
+    throw new ToolError(e instanceof Error ? e.message : "Could not update the change.");
+  }
 }
 
 export async function decideAdChange(w: Who, a: { id: string; decision: "approve" | "reject" }) {

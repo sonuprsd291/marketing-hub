@@ -126,7 +126,7 @@ export const spamAddress = (url: string, own: string) => { const o = ownWords(ow
 export const spamWordsIn = (query: string, own: string) => strongIn(query, ownWords(own));
 
 // ─── The whole site ─────────────────────────────────────
-export type SpamPageRow = Pick<SpamVerdict, "url" | "why" | "status" | "impressions">;
+export type SpamPageRow = Pick<SpamVerdict, "url" | "why" | "status" | "impressions" | "foreign">;
 export type SpamResult = {
   v: 2; at: string;
   /** Pages looked at. 0 means nothing was checked, which is not a pass. */
@@ -138,7 +138,7 @@ export type SpamResult = {
 };
 export function spamResult(pages: SpamPage[], c: SpamClient, x: Pick<SpamResult, "at" | "sources" | "opened" | "notOpened" | "searches">): SpamResult {
   const all = pages.map((p) => judgePage(p, c)).sort((a, b) => b.impressions - a.impressions);
-  const of = (g: SpamGroup) => all.filter((v) => v.group === g).map(({ url, why, status, impressions }) => ({ url, why, status, impressions }));
+  const of = (g: SpamGroup) => all.filter((v) => v.group === g).map(({ url, why, status, impressions, foreign }) => ({ url, why, status, impressions, ...(foreign ? { foreign } : {}) }));
   return { v: 2, pages: pages.length, ...x, live: of("live"), removed: of("removed"), check: of("check"), cleanWords: of("clean_words"), foreign: all.filter((v) => v.foreign).length };
 }
 

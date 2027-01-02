@@ -2782,7 +2782,7 @@ html:has(.login-bg){background:#080b1c}
 .client-card-text strong,.client-card-text small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .client-card-text strong{font-size:15px;font-weight:650;color:var(--ink)}
 .client-card-text small{margin-top:2px;font-size:12.5px;color:var(--muted)}
-@media (max-width:639px){.fold>summary{padding:14px}.fold-body{padding:14px}.next-step{padding:18px}.next-step h2{font-size:18px}.next-step .btn-primary{width:100%;justify-content:center}.client-cards{gap:10px}.client-card{padding:14px}.alert-card{padding:14px}}
+@media (max-width:639px){.fold>summary{padding:14px}.fold-body{padding:14px}.next-step{padding:18px}.next-step h2{font-size:18px}.next-step>div:first-child{flex-basis:100%}.next-step>div:last-child,.next-step form{width:100%}.next-step :is(.btn-primary,.btn){width:100%;justify-content:center}.client-cards{gap:10px}.client-card{padding:14px}.alert-card{padding:14px}}
 @media (prefers-reduced-motion:reduce){.client-card:hover{transform:none}}
 
 /* ═══ Content calendar: one line per post, opened on click ═══ */

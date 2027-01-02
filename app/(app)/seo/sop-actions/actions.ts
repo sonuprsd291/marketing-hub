@@ -3,26 +3,38 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { db, clients } from "@/lib/db";
+import { db, clients, seoPages } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { type PageList } from "@/lib/page-address";
 import { pageList } from "@/lib/page-list";
 import { syncSitemapPages } from "@/lib/index-coverage";
 import * as sop from "@/lib/seo-sop";
+import * as questions from "@/lib/client-questions";
+import { isUnanswered } from "@/lib/client-question-rules";
 import { isRequestMark, type RequestMark } from "@/lib/index-request-rules";
 import { endFreeze as endPageFreeze, logOutsideChange } from "@/lib/seo-safe";
 import { settleChanges } from "@/lib/page-changes";
 import { SOP_STEPS } from "@/lib/seo-sop-steps";
 import { PLACEMENT_LABEL, QUERY_TYPE_LABEL, type Placement } from "@/lib/seo-sop-content";
 import { ASSISTANT_LABEL } from "@/lib/seo-sop-site";
-import { spamState, SPAM_SAYS } from "@/lib/spam-rules";
+import { healthCheck as checkHealth, markFine } from "@/lib/hack-check";
+import { healthSays, isFineKey } from "@/lib/hack-check-rules";
+import { inWords, toDraft } from "@/lib/schema-plan";
 
 const f = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.").slice(0, 400);
 const oneOf = <T extends string>(labels: Record<T, string>, v: string): T | null => (v in labels ? (v as T) : null);
 const ids = (fd: FormData, k = "ids") => fd.getAll(k).map(String).filter((x) => z.uuid().safeParse(x).success).slice(0, 2000);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
+/** How many drafts one click writes, how many pages are open at the same moment, and how long one click may take. */
+const AT_ONCE = 30, SIDE_BY_SIDE = 4, LONGEST = 180_000;
+/** Works through a list, a few at a time. One that fails doesn't stop the others; what the time doesn't allow is left for the next click. */
+async function fewAtATime<T, R>(list: T[], work: (x: T) => Promise<R>, stop = Date.now() + LONGEST) {
+  const out: ({ ok: true; value: R } | { ok: false; error: string })[] = []; let next = 0;
+  const worker = async () => { while (next < list.length && Date.now() < stop) { const i = next++; try { out[i] = { ok: true, value: await work(list[i]) }; } catch (e) { out[i] = { ok: false, error: errText(e) }; } } };
+  await Promise.all(Array.from({ length: SIDE_BY_SIDE }, worker));
+  return out;
+}
 
 /** Where to go back to: only an SEO page of the Hub. */
 function back(fd: FormData) {
@@ -38,6 +50,7 @@ function done(fd: FormData, clientId: string, msg: { ok?: string; error?: string
   revalidatePath(url.pathname);
   redirect(`${url.pathname}?${url.searchParams}${f(fd, "hash") ? `#${f(fd, "hash").replace(/[^a-z0-9-]/gi, "")}` : ""}`);
 }
+const pageIds = async (clientId: string) => new Set((await db.select({ id: seoPages.id }).from(seoPages).where(eq(seoPages.clientId, clientId))).map((p) => p.id));
 async function clientOf(fd: FormData) {
   const c = await db.query.clients.findFirst({ where: eq(clients.id, z.uuid().parse(f(fd, "clientId"))) });
   if (!c) throw new Error("Client not found.");
@@ -58,7 +71,7 @@ export async function tickItem(fd: FormData) {
     const key = f(fd, "key"), [step, item] = key.split(".");
     if (!SOP_STEPS.some((s) => s.key === step && s.checklist.some((i) => i.key === item))) throw new Error("Unknown checklist item.");
     await sop.setTick(c.id, key, f(fd, "on") === "1", u.name);
-    return f(fd, "on") === "1" ? "Ticked." : "Unticked.";
+    return f(fd, "on") === "1" ? "Saved as checked." : "Open again.";
   });
 }
 
@@ -95,19 +108,25 @@ export async function syncRanks(fd: FormData) {
 }
 
 // ─── Site check, pages, briefs, queries, facts ──────────
-export async function healthCheck(fd: FormData) {
-  await run(fd, async (c) => { const r = await sop.healthCheck(c); return `${SPAM_SAYS[spamState(r.spam)]}${r.hiddenLinks ? ` ${plural(r.hiddenLinks, "page")} with hidden links.` : ""}`; });
+export async function healthCheck(fd: FormData) { await run(fd, async (c) => healthSays(await checkHealth(c))); }
+/** A page or link the check lists is the client's own: not listed again, unless something else is found there. */
+export async function markHealthFine(fd: FormData) {
+  await run(fd, async (c, u) => {
+    const key = f(fd, "key"), on = f(fd, "on") === "1";
+    if (!isFineKey(key)) throw new Error("This one is not on the list any more. Open the page again.");
+    await markFine(c.id, key, f(fd, "why"), u.name, on);
+    return on ? "Marked as fine. It won't be listed again unless something else is found there." : "It is checked again from now on.";
+  });
 }
 export async function readPage(fd: FormData) {
   await run(fd, async (c) => { const a = await sop.readPage(c, z.uuid().parse(f(fd, "pageId"))); return a.error ? `Could not read the page: ${a.error}` : `Page read (HTTP ${a.http}). Checks updated.`; });
 }
+/** The pages read longest ago, or never, come first. */
 export async function readAllPages(fd: FormData) {
   await run(fd, async (c) => {
-    const w = await sop.workbook(c.id);
-    const todo = w.pages.filter((p) => p.url).sort((a, b) => String((a.audit as sop.PageAudit).readAt ?? "").localeCompare(String((b.audit as sop.PageAudit).readAt ?? ""))).slice(0, 15);
-    let ok = 0;
-    for (const p of todo) { const a = await sop.readPage(c, p.id); if (!a.error) ok++; }
-    return `${plural(ok, "page")} read and checked${todo.length > ok ? `, ${todo.length - ok} could not be read` : ""}.`;
+    const at = (p: { audit: unknown }) => String((p.audit as sop.PageAudit).readAt ?? ""), all = (await sop.workbook(c.id)).pages.filter((p) => p.url).sort((a, b) => at(a).localeCompare(at(b)));
+    const r = await fewAtATime(all, (p) => sop.readPage(c, p.id)), ok = r.filter((x) => x.ok && !x.value.error).length;
+    return `${plural(ok, "page")} read and checked${r.length > ok ? `, ${r.length - ok} could not be read` : ""}${all.length > r.length ? `. ${plural(all.length - r.length, "page")} left: press again to go on` : ""}.`;
   });
 }
 /** A person has read the client profile and says it is right. Needed before briefs are written from it. */
@@ -122,7 +141,7 @@ export async function writeBrief(fd: FormData) {
   });
 }
 export async function collectQueries(fd: FormData) {
-  await run(fd, async (c) => `${plural(await sop.collectQueries(c, z.uuid().parse(f(fd, "pageId"))), "question")} added from free sources. Place each one: H2, FAQ, open fact or not relevant.`);
+  await run(fd, async (c) => `${plural(await sop.collectQueries(c, z.uuid().parse(f(fd, "pageId"))), "question")} added from free sources. Place each one: a section, the FAQ, ask the client, or not relevant.`);
 }
 export async function addQueries(fd: FormData) {
   await run(fd, async (c) => {
@@ -143,23 +162,28 @@ export async function saveQueries(fd: FormData) {
     return n ? `${plural(n, "question")} saved.` : "Nothing changed.";
   });
 }
-export async function addFact(fd: FormData) {
-  await run(fd, async (c) => { const p = f(fd, "pageId"); await sop.addFact(c.id, f(fd, "question"), z.uuid().safeParse(p).success ? p : null); return "Open fact added."; });
+// ─── Client questions ───────────────────────────────────
+export async function addQuestion(fd: FormData) {
+  await run(fd, async (c) => { const p = f(fd, "pageId"); await questions.addQuestion(c.id, f(fd, "question"), (await pageIds(c.id)).has(p) ? p : null); return "Question added."; });
 }
-export async function saveFact(fd: FormData) {
+/** Saves every answer and change on the screen in one go; a button on a row can also leave its question out, or ask it after all. */
+export async function saveQuestions(fd: FormData) {
   await run(fd, async (c) => {
-    const status = f(fd, "status"), src = f(fd, "sourceUrl");
-    await sop.setFact(c.id, z.uuid().parse(f(fd, "id")), { status: ["open", "asked", "answered", "dropped"].includes(status) ? status : undefined, answer: fd.has("answer") ? f(fd, "answer") : undefined, sourceUrl: fd.has("sourceUrl") ? (/^https?:\/\//.test(src) ? src.slice(0, 500) : null) : undefined });
-    return "Fact saved.";
+    const rows = new Map((await questions.clientQuestions(c.id)).map((q) => [q.id, q])), own = await pageIds(c.id), drop = f(fd, "drop"), restore = f(fd, "restore");
+    const text = (k: string) => (fd.has(k) ? f(fd, k) : undefined);
+    let answers = 0, changed = 0;
+    for (const id of new Set([...ids(fd, "row"), drop, restore])) {
+      const q = rows.get(id), page = text(`p_${id}`);
+      if (!q) continue;
+      const r = await questions.saveQuestion(c.id, q, { question: text(`q_${id}`), pageId: page === undefined ? undefined : own.has(page) ? page : null, answer: text(`a_${id}`), sourceUrl: text(`u_${id}`), drop: id === drop, restore: id === restore });
+      if (r.answered) answers++; else if (r.changed) changed++;
+    }
+    const left = (await questions.clientQuestions(c.id)).filter(isUnanswered).length, said = [answers ? `${plural(answers, "answer")} saved.` : "", drop ? "Question left out." : restore ? "The question is back on the list." : changed && !answers ? "Saved." : ""].filter(Boolean);
+    return said.length ? [...said, left ? `${plural(left, "question")} still ${left === 1 ? "needs" : "need"} an answer.` : "Nothing is left to ask."].join(" ") : "Nothing changed.";
   });
 }
-export async function markAllAsked(fd: FormData) {
-  await run(fd, async (c) => {
-    const w = await sop.workbook(c.id);
-    const open = w.facts.filter((x) => x.status === "open");
-    for (const x of open) await sop.setFact(c.id, x.id, { status: "asked" });
-    return `${plural(open.length, "fact")} marked as asked.`;
-  });
+export async function markQuestionsAsked(fd: FormData) {
+  await run(fd, async (c) => { const n = await questions.markAsked(c.id); return n ? `${plural(n, "question")} marked as asked today.` : "No question is open."; });
 }
 
 // ─── Drafts for approval (nothing goes live here) ───────
@@ -167,7 +191,20 @@ export async function proposeOnPage(fd: FormData) {
   await run(fd, async (c) => { const made = await sop.proposeOnPage(c, z.uuid().parse(f(fd, "pageId"))); return made.length ? `Drafted: ${made.join(", ")}. They wait for approval in Approvals → Website.` : "The page already matches; nothing drafted."; });
 }
 export async function proposeSchema(fd: FormData) {
-  await run(fd, async (c) => { await sop.proposeSchema(c, z.uuid().parse(f(fd, "pageId"))); return "Schema drafted. Test it in Google's Rich Results Test after approval."; });
+  await run(fd, async (c) => { const r = await sop.proposeSchema(c, z.uuid().parse(f(fd, "pageId"))); return r ? `Labels for ${inWords(r.adds)} are drafted. They wait for your approval.` : "The page was read again. There is nothing new to draft for it."; });
+}
+/** One click for every page with missing labels. Each page is read again first; all of it waits for approval. */
+export async function proposeAllSchema(fd: FormData) {
+  await run(fd, async (c) => {
+    const todo = (await sop.pageLabels(c, await sop.workbook(c.id))).filter(toDraft);
+    const r = await fewAtATime(todo.slice(0, AT_ONCE), (x) => sop.proposeSchema(c, x.page.id)), made = r.filter((x) => x.ok && x.value).length, none = r.filter((x) => x.ok && !x.value).length, failed = r.flatMap((x) => (x.ok ? [] : [x.error]));
+    if (!made && failed.length) throw new Error(failed[0]);
+    return `${made ? `Labels drafted for ${plural(made, "page")}. They wait for your approval.` : "Nothing new was drafted."}${none ? ` ${plural(none, "page")} had nothing new to draft.` : ""}${failed.length ? ` ${plural(failed.length, "page")} left out: ${failed[0]}` : ""}${todo.length > r.length ? ` ${plural(todo.length - r.length, "page")} left: press again to go on.` : ""}`;
+  });
+}
+/** Ratings in the labels are no longer listed as wrong: a person says real customers wrote the reviews. */
+export async function markReviewsReal(fd: FormData) {
+  await run(fd, async (c, u) => { const on = f(fd, "on") === "1"; await sop.saveAudit(c.id, "realReviews", on ? { at: new Date().toISOString(), by: u.name } : null); return on ? "Saved. Ratings are no longer listed as wrong for this client." : "Ratings are checked again."; });
 }
 export async function auditAi(fd: FormData) {
   await run(fd, async (c) => { await sop.auditAiAccess(c); return "AI access checked: robots.txt, home page and /llms.txt."; });
@@ -176,7 +213,7 @@ export async function proposeLlms(fd: FormData) {
   await run(fd, async (c) => { await sop.proposeLlms(c, f(fd, "body").slice(0, 100000)); return "/llms.txt drafted. It waits for approval; the old file is kept for undo."; });
 }
 export async function proposeOrganization(fd: FormData) {
-  await run(fd, async (c) => { await sop.proposeOrganization(c, f(fd, "sameAs").split(/\s+/)); return "Organization schema drafted for the home page."; });
+  await run(fd, async (c) => { await sop.proposeOrganization(c, f(fd, "sameAs").split(/\s+/)); return "The label for the business is drafted for the home page. It waits for your approval."; });
 }
 export async function logAiCheck(fd: FormData) {
   await run(fd, async (c, u) => {

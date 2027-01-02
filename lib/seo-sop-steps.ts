@@ -26,8 +26,8 @@ export const SOP_STEPS: SopStep[] = [
   ] },
   { key: "health", n: "4", title: SEO_PAGE["site-check"], output: "No hack, spam pages or hidden links before pages are edited", href: "/seo/site-check", act: "Run the site check", checklist: [
     { key: "spam", label: "No spam pages in search or the sitemap" }, { key: "hidden_links", label: "No hidden links in page content" },
-    { key: "plugins", label: "Admin users and plugins checked (no unknown admins, no nulled plugins)", manual: true },
-    { key: "files", label: "Uploads, mu-plugins and themes checked over FTP for planted PHP", manual: true },
+    { key: "plugins", label: "Admin users and plugins checked: nobody unknown, nothing nobody installed", manual: true },
+    { key: "files", label: "Website files checked: no PHP files in uploads, nothing unknown in mu-plugins and themes", manual: true },
   ] },
   { key: "ai", n: "5", title: SEO_PAGE["ai-search"], output: "Content that AI assistants can read, trust and quote", href: "/seo/ai-search", act: "Check AI search access", checklist: [
     { key: "robots", label: "robots.txt allows the AI crawlers" }, { key: "server_html", label: "Full text is in the server HTML" },
@@ -40,8 +40,8 @@ export const SOP_STEPS: SopStep[] = [
     { key: "proposed", label: "Current → Proposed sent for approval" }, { key: "menu", label: "Menu links every new buyer page", manual: true },
   ] },
   { key: "queries", n: "7", title: "Buyer questions", output: "Every question behind the keyword listed and answered on the page", href: "/seo/briefs?tab=queries", act: "Answer buyer questions", checklist: [
-    { key: "four_sources", label: "Hidden query list built from at least four sources" }, { key: "types", label: "Every query type covered or marked not relevant" },
-    { key: "answered", label: "Every query answered on the page or asked to the client" },
+    { key: "four_sources", label: "Questions collected from at least four sources" }, { key: "types", label: "Every type of question covered or marked not relevant" },
+    { key: "answered", label: "Every question answered on the page or asked to the client" },
   ] },
   { key: "rich", n: "8", title: "Page content", output: "Complete, specific, scannable page", href: "/seo/briefs?tab=content", act: "Fix page content", checklist: [
     { key: "structure", label: "Service pages follow the 10-part structure" }, { key: "wording", label: "No off-offer wording or unproven claims" },
@@ -83,8 +83,8 @@ export type SopFacts = {
 /** Site safety checks in the words of the platform. The keys, and so the ticks, stay the same. */
 const PLATFORM_LABEL: Record<Platform, Record<string, string>> = {
   wordpress: {},
-  shopify: { "health.plugins": "Staff accounts and apps checked (no unknown staff, no apps nobody uses)", "health.files": "Theme code checked for scripts and links nobody added" },
-  other: { "health.plugins": "Admin users and extensions checked (no unknown admins)", "health.files": "Website files checked for code nobody added" },
+  shopify: { "health.plugins": "Staff accounts and apps checked: nobody unknown, no app nobody uses", "health.files": "Theme code checked for scripts and links nobody added" },
+  other: { "health.plugins": "Admin users and extensions checked: nobody unknown", "health.files": "Website files checked for code nobody added" },
 };
 export type Ticks = Record<string, { at: string; by: string }>;
 export type ItemState = { key: string; label: string; done: boolean; manual: boolean; detail: string; /** Counted from the list itself: a tick can't say it is done while something is left. */ counted?: boolean; /** The Hub answers this one itself, but has not looked yet. */ unchecked?: boolean; /** What is still open: how many, and their names when known. An item can be done with a few left. */ left?: { n: number; names: string[] } };
@@ -142,7 +142,7 @@ export function autoCheck(step: StepKey, key: string, f: SopFacts): [boolean, st
     case "map.gaps": return [f.pages > 0, `${f.gaps} new page${f.gaps === 1 ? "" : "s"} to create`];
     case "map.tracking": return [enough(k, f), `${f.pagesTracked} of ${f.pages} pages tracked as a rank group`];
     case "health.spam": return f.spamPages === null ? undefined : [f.spamPages === 0 && !f.spamToCheck, f.spamPages ? `${f.spamPages} spam page${f.spamPages === 1 ? "" : "s"} on the site` : f.spamToCheck ? `No spam found; ${f.spamToCheck} page${f.spamToCheck === 1 ? "" : "s"} to look at` : "None found"];
-    case "health.hidden_links": return f.hiddenLinks === null ? undefined : [f.hiddenLinks === 0, f.hiddenLinks ? `${f.hiddenLinks} pages with hidden links` : "None found"];
+    case "health.hidden_links": return f.hiddenLinks === null ? undefined : [f.hiddenLinks === 0, f.hiddenLinks ? `${f.hiddenLinks} page${f.hiddenLinks === 1 ? "" : "s"} with hidden links` : "None found"];
     case "pages.briefs": return [enough(k, f), `${f.briefs} of ${f.pages} pages have a brief`];
     case "pages.dump": return [f.pages > 0 && enough(k, f, true), `${f.pagesRead} of ${f.pages - f.gaps} existing pages read`];
     case "pages.proposed": return [f.proposed > 0, `${f.proposed} change${f.proposed === 1 ? "" : "s"} sent for approval`];

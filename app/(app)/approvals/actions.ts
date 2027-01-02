@@ -10,7 +10,6 @@ import { requirePermission } from "@/lib/auth";
 import { getConnections, sendArticle, sendPageDraft } from "@/lib/site-connections";
 import { assertPageReady, localPageText } from "@/lib/local-pages";
 import { articleToHtml } from "@/lib/article-html";
-import { saveAutopilot, getAutopilot } from "@/lib/seo-autopilot";
 import { submitSitemapToGoogle, submitUrlsToBing } from "@/lib/tech-fix";
 import { seoIssues } from "@/lib/db";
 import { inArray } from "drizzle-orm";
@@ -119,22 +118,6 @@ export async function rejectDraft(fd: FormData) {
     const kind = idea && idea.status === "new" ? approvalKind(idea) : null;
     if (idea && (kind === "article" || kind === "gmb")) await recordFeedback({ clientId: idea.clientId, feature: kind === "article" ? "article" : "gmb_post", outcome: "rejected", aiText: `${idea.title}\n${String(idea.data.article ?? idea.data.body ?? idea.brief ?? "")}`.slice(0, 1500), note: field(fd, "reason") || null });
     msg = { ok: "Draft dismissed." };
-  } catch (e) { msg = { error: text(e) }; }
-  done(msg);
-}
-
-export async function saveAutopilotSettings(fd: FormData) {
-  await requirePermission("run_automation");
-  setBack(fd);
-  let msg: { ok?: string; error?: string };
-  try {
-    const clientId = z.uuid().parse(field(fd, "clientId"));
-    const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId) });
-    if (!c) throw new Error("Client not found.");
-    const prev = await getAutopilot(clientId);
-    const next = { refresh: fd.get("refresh") === "on", gmb: fd.get("gmb") === "on", technical: fd.get("technical") === "on" };
-    await saveAutopilot(clientId, { ...prev, ...next });
-    msg = { ok: `Autopilot saved for ${c.name}. Drafts will wait here for your approval.` };
   } catch (e) { msg = { error: text(e) }; }
   done(msg);
 }

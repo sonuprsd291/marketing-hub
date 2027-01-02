@@ -1,5 +1,6 @@
 import "server-only";
 import { staleIdeas } from "./idea-queue";
+import { inIdeaList } from "./idea-queue-rules";
 import { plannedPages } from "./planned-removals";
 import { removedOnPurpose } from "./planned-removals-rules";
 import { ideaProblems, loadAdvice } from "@/lib/advice";
@@ -30,9 +31,9 @@ export async function articlesThisWeek(ids: string[]): Promise<Map<string, numbe
 }
 
 /** The SEO to-do list for these clients, one item per page, high priority first. */
-export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem & { clientName: string })[]; onTheWay: number; /** Pages left out because they changed recently. */ frozen: { clientId: string; url: string; freezeUntil: string }[] }> {
+export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem & { clientName: string })[]; /** Ideas somebody said yes to. */ started: number; /** Pages left out because they changed recently. */ frozen: { clientId: string; url: string; freezeUntil: string }[] }> {
   const ids = clients.map((c) => c.id);
-  if (!ids.length) return { items: [], onTheWay: 0, frozen: [] };
+  if (!ids.length) return { items: [], started: 0, frozen: [] };
   const [pages, issues, ideas, changes, started, site, map, articles, queries, frozen] = await Promise.all([
     db.select().from(pageStats).where(inArray(pageStats.clientId, ids)),
     db.select({ id: seoIssues.id, clientId: seoIssues.clientId, url: seoIssues.url, kind: seoIssues.kind, source: seoIssues.source, severity: seoIssues.severity, title: seoIssues.title, detail: seoIssues.detail }).from(seoIssues).where(and(inArray(seoIssues.clientId, ids), eq(seoIssues.status, "open"))),
@@ -72,6 +73,5 @@ export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem &
       const own = (i.jobs ?? [i]).every((j) => j.kind === "problem" || j.kind === "index") ? [] : advice.get(c.id)?.remind(i.mainKeyword ?? i.suggestedKeyword ?? i.target?.keyword ?? i.title) ?? [];
       return { ...i, ...(own.length ? { rules: own } : {}), clientName: c.name }; });
   }).sort(queueOrder);
-  // "On the way": drafted, approved or queued, not yet live.
-  return { items, onTheWay: changes.filter((x) => ["draft", "approved", "queued"].includes(x.status)).length + started.length, frozen };
+  return { items, started: started.filter(inIdeaList).length, frozen };
 }

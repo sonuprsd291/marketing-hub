@@ -71,98 +71,151 @@ export function draftLlmsTxt(o: { name: string; summary: string; facts: string[]
 
 // ─── Step 9: schema ─────────────────────────────────────
 export type SchemaNode = Record<string, unknown> & { "@type"?: unknown };
-const types = (n: SchemaNode) => (Array.isArray(n["@type"]) ? n["@type"] : [n["@type"]]).map(String).filter((t) => t && t !== "undefined");
-/** Every JSON-LD node on the page (arrays and @graph flattened). Broken blocks are counted, not thrown. */
+export const types = (n: SchemaNode) => (Array.isArray(n["@type"]) ? n["@type"] : [n["@type"]]).map(String).filter((t) => t && t !== "undefined");
+/** Who prints a block: plugins give theirs a class of their own. The Hub's WordPress plugin keeps one block per page. */
+export const HUB = "the Hub";
+const PRINTED_BY: [RegExp, string][] = [[/\bdbs-seo-schema\b/, HUB], [/\byoast-schema-graph\b/, "Yoast SEO"], [/\brank-math-schema/, "Rank Math"], [/\baioseo-schema\b/, "All in One SEO"], [/\bsaswp-/, "Schema & Structured Data for WP"]];
+export type SchemaBlock = { by: string | null; text: string; nodes: SchemaNode[]; broken: boolean };
+/** Every block of JSON-LD on the page (arrays and @graph flattened). A broken one is marked, not thrown. */
+export function schemaBlocks(html: string): SchemaBlock[] {
+  return [...html.matchAll(/<script([^>]+application\/ld\+json[^>]*)>([\s\S]*?)<\/script>/gi)].map((m) => {
+    const nodes: SchemaNode[] = [], text = m[2].trim();
+    const walk = (v: unknown) => {
+      if (Array.isArray(v)) { v.forEach(walk); return; }
+      if (!v || typeof v !== "object") return;
+      const o = v as SchemaNode;
+      if (Array.isArray(o["@graph"])) (o["@graph"] as unknown[]).forEach(walk);
+      if (o["@type"]) nodes.push(o);
+    };
+    let broken = false;
+    try { walk(JSON.parse(text)); } catch { broken = true; }
+    return { by: PRINTED_BY.find(([re]) => re.test(m[1]))?.[1] ?? null, text, nodes, broken };
+  });
+}
 export function extractJsonLd(html: string): { nodes: SchemaNode[]; broken: number; blocks: number } {
-  const nodes: SchemaNode[] = [];
-  let broken = 0, blocks = 0;
-  const walk = (v: unknown) => {
-    if (Array.isArray(v)) { v.forEach(walk); return; }
-    if (!v || typeof v !== "object") return;
-    const o = v as SchemaNode;
-    if (Array.isArray(o["@graph"])) (o["@graph"] as unknown[]).forEach(walk);
-    if (o["@type"]) nodes.push(o);
+  const all = schemaBlocks(html);
+  return { nodes: all.flatMap((b) => b.nodes), broken: all.filter((b) => b.broken).length, blocks: all.length };
+}
+/** Parts of a longer label, never one by themselves. */
+const PARTS = ["Question", "Answer", "ListItem", "ImageObject", "PostalAddress", "Offer", "AggregateRating", "Rating", "SearchAction", "EntryPoint", "ReadAction", "PropertyValueSpecification", "ContactPoint"];
+/** Every kind of label on the page, however it is written: JSON-LD (also as the main part of a page), microdata or RDFa. */
+export function schemaTypesOn(html: string): string[] {
+  const found: string[] = [], inside = (n: SchemaNode) => {
+    found.push(...types(n));
+    for (const k of ["mainEntity", "mainEntityOfPage", "breadcrumb", "about"]) for (const v of [n[k]].flat()) if (v && typeof v === "object") inside(v as SchemaNode);
   };
-  for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
-    blocks++;
-    try { walk(JSON.parse(m[1].trim())); } catch { broken++; }
-  }
-  return { nodes, broken, blocks };
+  schemaBlocks(html).forEach((b) => b.nodes.forEach(inside));
+  const tags = html.replace(/<(script|style|template)\b[\s\S]*?<\/\1>/gi, " ");
+  for (const m of tags.matchAll(/\bitemtype\s*=\s*["']([^"']+)["']/gi)) for (const t of m[1].split(/\s+/)) { const k = /^https?:\/\/schema\.org\/(\w+)$/i.exec(t)?.[1]; if (k) found.push(k); }
+  if (/schema\.org/i.test(tags)) for (const m of tags.matchAll(/\btypeof\s*=\s*["']([^"']+)["']/gi)) for (const t of m[1].split(/\s+/)) { const k = /^(?:schema:|https?:\/\/schema\.org\/)?([A-Z]\w+)$/.exec(t)?.[1]; if (k) found.push(k); }
+  return [...new Set(found)].filter((t) => !PARTS.includes(t));
 }
 
 /** Business types that are a LocalBusiness to Google, for city and branch pages. */
 const LOCAL = ["LocalBusiness", "ProfessionalService", "Store", "Restaurant", "Hotel", "LodgingBusiness", "FoodEstablishment", "HealthAndBeautyBusiness", "HomeAndConstructionBusiness", "LegalService", "FinancialService", "RealEstateAgent", "TravelAgency", "MedicalBusiness", "MedicalClinic", "Dentist", "AutoRepair", "ElectronicsStore"];
 const ORG = ["Organization", "LocalBusiness", "Corporation", "OnlineStore", "Store", "ProfessionalService"];
-export const EXPECTED_SCHEMA: Record<string, string[]> = {
-  home: ["WebPage|WebSite", "Organization|LocalBusiness"], service: ["Service", "BreadcrumbList"], location: ["Service|LocalBusiness", "BreadcrumbList"],
-  product: ["Product", "BreadcrumbList"], category: ["BreadcrumbList"], blog: ["BlogPosting|Article", "BreadcrumbList"], comparison: ["BreadcrumbList"],
-  faq: ["FAQPage"], about: ["Organization|LocalBusiness"], contact: [], other: [],
+export const isLocal = (t: string) => LOCAL.includes(t);
+const isBusiness = (t: string) => ORG.includes(t) || isLocal(t);
+/** What each label says, in words. */
+export const LABEL: Record<string, string> = { BreadcrumbList: "breadcrumbs", Service: "the service", BlogPosting: "the article", WebPage: "the page", FAQPage: "questions and answers", Product: "the product", Organization: "the business" };
+type Need = { type: string; /** Another label that says the same. */ has: (t: string) => boolean; /** The Hub can write it from the page. The rest needs something only the website has. */ hub: boolean };
+const need = (type: string, same: string[] | ((t: string) => boolean), hub = true): Need => ({ type, has: (t) => t === type || (Array.isArray(same) ? same.includes(t) : same(t)), hub });
+const CRUMBS = need("BreadcrumbList", []), FAQ = need("FAQPage", []);
+const NEEDS: Record<string, Need[]> = {
+  home: [need("WebPage", ["WebSite"]), need("Organization", isBusiness, false)], service: [need("Service", ["Product", "ProductGroup"]), CRUMBS], location: [need("Service", isLocal), CRUMBS],
+  product: [need("Product", ["ProductGroup"], false), CRUMBS], category: [CRUMBS], blog: [need("BlogPosting", ["Article", "NewsArticle", "TechArticle"]), CRUMBS], comparison: [CRUMBS], faq: [FAQ],
 };
-export type SchemaFinding = { severity: "high" | "medium" | "low"; text: string };
+/** Fewer visible questions than this are not worth a label. */
+const MIN_FAQ = 3;
+/** The labels a page of this kind should have and doesn't. `faqs`: questions a visitor sees with their answer. */
+export function missingLabels(pageType: string, have: string[], faqs: number): { type: string; hub: boolean }[] {
+  const needs = [...(NEEDS[pageType] ?? []), ...(pageType !== "faq" && faqs >= MIN_FAQ ? [FAQ] : [])];
+  return needs.filter((n) => !have.some(n.has)).map(({ type, hub }) => ({ type, hub: hub && (type !== "FAQPage" || faqs > 0) }));
+}
+
+export type FindingKind = "broken" | "business" | "sample" | "rating" | "price" | "address" | "faq" | "domain" | "lost" | "missing";
+export type SchemaFinding = { severity: "high" | "medium" | "low"; text: string; /** Not on results saved before January 2027. */ kind?: FindingKind; /** Who prints it, when that is known. */ from?: string };
 /** Letters and digits only, so links, bold text, quote styles and spacing inside an answer don't read as a different answer. */
 const bare = (s: unknown) => dec(dec(String(s ?? "")).replace(/<[^>]+>/g, " ")).normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
 const pageText = (html: string) => html.replace(/<!--[\s\S]*?-->/g, " ").replace(/<(head|script|style|noscript|template|svg)\b[\s\S]*?<\/\1>/gi, " ");
+const few = (n: number, one: string, many: string) => (n === 1 ? `One ${one}` : `${n} ${many}`), quote = (v: unknown) => `“${dec(String(v ?? "")).replace(/\s+/g, " ").trim().slice(0, 80)}”`;
+const asNode = (v: unknown) => ([v].flat().find((x) => x && typeof x === "object") ?? {}) as SchemaNode;
 
-/** SOP step 9 rules: one Organization, no placeholders, no fake ratings, FAQ word for word, right URLs, expected types. */
+/** Questions in a label that the page doesn't ask, and answers that are not the page's own. */
+export function faqAgainstPage(node: SchemaNode, html: string, visible: { q: string; a: string }[]) {
+  const qs = [node.mainEntity].flat().filter(Boolean) as SchemaNode[];
+  const shown = [bare(pageText(html)), ...visible.flatMap((x) => [bare(x.q), bare(x.a)])], onPage = (v: unknown) => { const b = bare(v); return b.length > 0 && shown.some((t) => t.includes(b)); };
+  return { gone: qs.filter((q) => !onPage(q.name)), differs: qs.filter((q) => onPage(q.name) && !onPage(asNode(q.acceptedAnswer).text)) };
+}
+/** Whether a visitor sees the rating a label gives: its number, how many gave it, and a word or star for it. */
+function ratingShown(r: SchemaNode, seen: string) {
+  const has = (v: unknown) => { const t = String(v ?? "").trim().replace(/^(\d+)\.0+$/, "$1"); return !!t && new RegExp(`(?<![\\d.,])${t.replace(/[.,]/g, "[.,]")}(?:[.,]0)?(?![\\d]|[.,]\\d)`).test(seen); };
+  const n = r.reviewCount ?? r.ratingCount;
+  return has(r.ratingValue) && (n === undefined || has(n) || has(Number(n).toLocaleString("en-IN"))) && /review|rating|rated|stars?\b|★|⭐/i.test(seen);
+}
+const WHAT = (t: string[]) => (t.some((x) => x.startsWith("Product")) ? "product" : t.includes("Service") ? "service" : "business");
+
+/** SOP step 9 rules: one business, no sample text, no rating nobody sees, questions word for word, the right addresses, and the labels this kind of page needs. */
 export function schemaAudit(html: string, o: { url: string; pageType: string; visibleFaq: { q: string; a: string }[] }): { types: string[]; findings: SchemaFinding[] } {
-  const { nodes, broken } = extractJsonLd(html);
-  const f: SchemaFinding[] = [];
-  const all = nodes.flatMap(types);
-  if (broken) f.push({ severity: "high", text: `${broken} structured-data block${broken === 1 ? " is" : "s are"} not valid JSON.` });
-  const orgs = nodes.filter((n) => types(n).some((t) => ORG.includes(t)));
-  // A city page may describe its branch as well as the one site-wide Organization.
-  const orgKeys = new Set(orgs.filter((n) => o.pageType !== "location" || !types(n).some((t) => LOCAL.includes(t))).map((n) => String(n["@id"] ?? n.name ?? "")));
-  if (orgKeys.size > 1) f.push({ severity: "high", text: `${orgKeys.size} different Organization nodes (${[...orgKeys].slice(0, 3).join(", ")}). Keep one with a single #organization @id.` });
-  const raw = html.match(/<script[^>]+application\/ld\+json[^>]*>[\s\S]*?<\/script>/gi)?.join(" ") ?? "";
-  if (/REPLACE_WITH|YOUR_|example\.com|lorem ipsum|\{\{/i.test(raw)) f.push({ severity: "high", text: "Placeholder text in the schema (REPLACE_WITH, YOUR_…, example.com)." });
-  for (const n of nodes) {
-    const t = types(n);
-    if ((n.aggregateRating || n.review) && t.some((x) => ["Product", "Service", ...ORG].includes(x))) f.push({ severity: "high", text: `${t[0]} has ${n.aggregateRating ? "aggregateRating" : "reviews"}: remove it unless it comes from real, visible reviews.` });
-    if (t.includes("Product") && !n.offers) f.push({ severity: "medium", text: "Product without offers: add real offers or leave Product schema out." });
+  const blocks = schemaBlocks(html), f: SchemaFinding[] = [], all = schemaTypesOn(html);
+  const add = (severity: SchemaFinding["severity"], kind: FindingKind, text: string, by?: string | null) => { if (!f.some((x) => x.text === text)) f.push({ severity, kind, text, ...(by ? { from: by } : {}) }); };
+  for (const b of blocks) if (b.broken) add("high", "broken", "Its code is broken, so Google can't read it.", b.by);
+  const nodes = blocks.flatMap((b) => b.nodes.map((n) => ({ n, t: types(n), by: b.by })));
+  // A city page may describe its branch as well as the one site-wide business.
+  const names = new Map(nodes.filter((x) => x.t.some((t) => ORG.includes(t)) && (o.pageType !== "location" || !x.t.some(isLocal))).map((x) => [String(x.n["@id"] ?? x.n.name ?? ""), String(x.n.name ?? x.n["@id"] ?? "")]));
+  if (names.size > 1) add("high", "business", `It names ${names.size} different businesses (${[...names.values()].slice(0, 3).join(", ")}). Google should see one.`);
+  const sample = blocks.find((b) => /REPLACE_WITH|YOUR_|example\.com|lorem ipsum|\{\{/i.test(b.text));
+  if (sample) add("high", "sample", "It still holds sample text, such as REPLACE_WITH or example.com.", sample.by);
+  const seen = dec(pageText(html).replace(/<[^>]+>/g, " ")), words = bare(seen);
+  for (const { n, t, by } of nodes) {
+    if (t.some((x) => ["Product", "ProductGroup", "Service", ...ORG].includes(x))) {
+      const r = asNode(n.aggregateRating), one = asNode(n.review), count = r.reviewCount ?? r.ratingCount;
+      if (n.aggregateRating && !ratingShown(r, seen)) add("high", "rating", `It gives the ${WHAT(t)} ${r.ratingValue ? `${r.ratingValue} stars` : "a rating"}${count ? ` from ${count} reviews` : ""}, and the page doesn't show that.`, by);
+      else if (!n.aggregateRating && n.review && !(bare(one.reviewBody).length > 20 && words.includes(bare(one.reviewBody).slice(0, 60)))) add("high", "rating", `It gives the ${WHAT(t)} reviews that the page doesn't show.`, by);
+    }
+    if (t.includes("Product") && !n.offers && !n.aggregateRating && !n.review) add("medium", "price", "It marks a product without a price, so Google can't show it as one.", by);
     if (t.some((x) => ["BlogPosting", "Article", "WebPage"].includes(x))) {
       const u = String(n.url ?? n.mainEntityOfPage ?? "");
-      if (u && /^https?:/.test(u) && u.replace(/\/+$/, "") !== o.url.replace(/[?#].*$/, "").replace(/\/+$/, "")) f.push({ severity: "medium", text: `${t[0]} points to another URL (${u}).` });
+      if (u && /^https?:/.test(u) && u.replace(/\/+$/, "") !== o.url.replace(/[?#].*$/, "").replace(/\/+$/, "")) add("medium", "address", `It says the page's address is ${u}.`, by);
     }
     if (t.includes("FAQPage")) {
-      const qs = (Array.isArray(n.mainEntity) ? n.mainEntity : [n.mainEntity]).filter(Boolean) as SchemaNode[];
-      const shown = [bare(pageText(html)), ...o.visibleFaq.flatMap((x) => [bare(x.q), bare(x.a)])], onPage = (v: unknown) => { const b = bare(v); return b.length > 0 && shown.some((t) => t.includes(b)); };
-      const missing = qs.filter((q) => !onPage(q.name));
-      const differs = qs.filter((q) => onPage(q.name) && !onPage((q.acceptedAnswer as SchemaNode | undefined)?.text));
-      if (missing.length) f.push({ severity: "high", text: `${missing.length} FAQPage question${missing.length === 1 ? " is" : "s are"} not on the page word for word (e.g. “${String(missing[0].name ?? "").slice(0, 80)}”).` });
-      if (differs.length) f.push({ severity: "medium", text: `${differs.length} FAQPage answer${differs.length === 1 ? " differs" : "s differ"} from the visible answer (e.g. “${dec(String(differs[0].name ?? "")).slice(0, 80)}”).` });
+      const { gone, differs } = faqAgainstPage(n, html, o.visibleFaq);
+      if (gone.length) add("high", "faq", `${few(gone.length, "question in it is", "questions in it are")} not on the page (${quote(gone[0].name)}).`, by);
+      if (differs.length) add("medium", "faq", `${few(differs.length, "answer in it differs", "answers in it differ")} from the page (${quote(differs[0].name)}).`, by);
     }
     const id = String(n["@id"] ?? "");
-    if (id.startsWith("http")) { try { if (new URL(id).host.replace(/^www\./, "") !== new URL(o.url).host.replace(/^www\./, "")) f.push({ severity: "medium", text: `@id on another domain: ${id}` }); } catch { /* not a URL */ } }
+    if (id.startsWith("http")) { try { if (new URL(id).host.replace(/^www\./, "") !== new URL(o.url).host.replace(/^www\./, "")) add("medium", "domain", `It points to another website: ${new URL(id).host}.`, by); } catch { /* not a URL */ } }
   }
-  if (o.visibleFaq.length >= 3 && !all.includes("FAQPage")) f.push({ severity: "low", text: "The page has a visible FAQ but no FAQPage schema." });
-  for (const need of EXPECTED_SCHEMA[o.pageType] ?? []) if (!need.split("|").some((t) => all.includes(t) || (t === "LocalBusiness" && all.some((x) => LOCAL.includes(x))))) f.push({ severity: "medium", text: `Missing ${need.replace("|", " or ")} schema for a ${o.pageType} page.` });
+  for (const m of missingLabels(o.pageType, all, o.visibleFaq.filter((x) => x.a).length)) f.push({ severity: m.type === "FAQPage" ? "low" : "medium", kind: "missing", text: `No label for ${LABEL[m.type]} (${m.type}).` });
   const rank = { high: 0, medium: 1, low: 2 };
-  return { types: [...new Set(all)], findings: f.sort((a, b) => rank[a.severity] - rank[b.severity]) };
+  return { types: all, findings: f.sort((a, b) => rank[a.severity] - rank[b.severity]) };
 }
 
 export type SchemaInput = {
   pageType: string; url: string; name: string; description: string; siteUrl: string; orgName: string;
   areaServed?: string[]; serviceType?: string; faq?: { q: string; a: string }[];
   breadcrumbs?: { name: string; url: string }[]; author?: string | null; datePublished?: string | null; dateModified?: string | null; image?: string | null;
+  /** The @id of the business the page already names, so nothing new has to be named. */
+  businessId?: string | null;
 };
 /** JSON-LD built only from facts on the page and in the profile (no ratings, prices or awards). Referenced to one Organization @id. */
 export function buildSchema(s: SchemaInput): Record<string, unknown> {
-  const site = s.siteUrl.replace(/\/+$/, ""), org = { "@id": `${site}/#organization` };
+  const site = s.siteUrl.replace(/\/+$/, ""), org = s.businessId ? { "@id": s.businessId } : { "@type": "Organization", "@id": `${site}/#organization`, name: s.orgName }, about = s.description.trim() ? { description: s.description } : {};
   const graph: Record<string, unknown>[] = [];
   if (s.breadcrumbs?.length) graph.push({ "@type": "BreadcrumbList", "@id": `${s.url}#breadcrumb`, itemListElement: s.breadcrumbs.map((b, i) => ({ "@type": "ListItem", position: i + 1, name: b.name, item: b.url })) });
-  if (s.pageType === "service" || s.pageType === "location") graph.push({ "@type": "Service", "@id": `${s.url}#service`, name: s.name, description: s.description, provider: org, ...(s.areaServed?.length ? { areaServed: s.areaServed } : {}), ...(s.serviceType ? { serviceType: s.serviceType } : {}), url: s.url });
-  if (s.pageType === "blog") graph.push({ "@type": "BlogPosting", "@id": `${s.url}#article`, headline: s.name, description: s.description, mainEntityOfPage: s.url, publisher: org, ...(s.author ? { author: { "@type": "Person", name: s.author } } : { author: org }), ...(s.datePublished ? { datePublished: s.datePublished } : {}), ...(s.dateModified ? { dateModified: s.dateModified } : {}), ...(s.image ? { image: s.image } : {}) });
+  if (s.pageType === "service" || s.pageType === "location") graph.push({ "@type": "Service", "@id": `${s.url}#service`, name: s.name, ...about, provider: org, ...(s.areaServed?.length ? { areaServed: s.areaServed } : {}), ...(s.serviceType ? { serviceType: s.serviceType } : {}), url: s.url });
+  if (s.pageType === "blog") graph.push({ "@type": "BlogPosting", "@id": `${s.url}#article`, headline: s.name, ...about, mainEntityOfPage: s.url, publisher: org, ...(s.author ? { author: { "@type": "Person", name: s.author } } : { author: org }), ...(s.datePublished ? { datePublished: s.datePublished } : {}), ...(s.dateModified ? { dateModified: s.dateModified } : {}), ...(s.image ? { image: s.image } : {}) });
   if (s.pageType === "home") graph.push({ "@type": "WebPage", "@id": `${s.url}#webpage`, url: s.url, name: s.name, about: org, isPartOf: { "@id": `${site}/#website` } });
   if (s.faq?.length) graph.push({ "@type": "FAQPage", "@id": `${s.url}#faq`, mainEntity: s.faq.map((x) => ({ "@type": "Question", name: x.q, acceptedAnswer: { "@type": "Answer", text: x.a } })) });
   return { "@context": "https://schema.org", "@graph": graph };
 }
 
 /** The one site-wide Organization node (SOP: one @id, logo, contact, address, sameAs to every profile). */
-export function organizationSchema(o: { siteUrl: string; name: string; logo?: string | null; phone?: string | null; email?: string | null; address?: string | null; sameAs: string[]; local?: boolean }) {
+export function organizationSchema(o: { siteUrl: string; name: string; /** The @id the site already uses for it. */ id?: string | null; logo?: string | null; phone?: string | null; email?: string | null; address?: string | null; sameAs: string[]; local?: boolean }) {
   const site = o.siteUrl.replace(/\/+$/, "");
   return { "@context": "https://schema.org", "@graph": [
-    { "@type": o.local ? "LocalBusiness" : "Organization", "@id": `${site}/#organization`, name: o.name, url: `${site}/`, ...(o.logo ? { logo: o.logo } : {}), ...(o.phone ? { telephone: o.phone } : {}), ...(o.email ? { email: o.email } : {}), ...(o.address ? { address: o.address } : {}), ...(o.sameAs.length ? { sameAs: o.sameAs } : {}) },
-    { "@type": "WebSite", "@id": `${site}/#website`, url: `${site}/`, name: o.name, publisher: { "@id": `${site}/#organization` } },
+    { "@type": o.local ? "LocalBusiness" : "Organization", "@id": o.id || `${site}/#organization`, name: o.name, url: `${site}/`, ...(o.logo ? { logo: o.logo } : {}), ...(o.phone ? { telephone: o.phone } : {}), ...(o.email ? { email: o.email } : {}), ...(o.address ? { address: o.address } : {}), ...(o.sameAs.length ? { sameAs: o.sameAs } : {}) },
+    { "@type": "WebSite", "@id": `${site}/#website`, url: `${site}/`, name: o.name, publisher: { "@id": o.id || `${site}/#organization` } },
   ] };
 }
 

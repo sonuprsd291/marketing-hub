@@ -25,6 +25,8 @@ export type ImpactFacts = {
 };
 export const NO_FACTS: ImpactFacts = { pages: new Map(), searches: new Map() };
 
+/** What Search ideas lists once somebody has decided on it: finished texts have their own pages. */
+export const inIdeaList = (i: Pick<SavedIdea, "type" | "data">) => !["article", "refresh", "gmb", "ctr_rewrite"].includes(String(i.data.kind)) && i.type !== "ad_copy";
 /** Finished drafts and tool output are saved in the same table; they are work waiting for approval, not ideas. */
 export const DRAFT_KINDS = ["article", "refresh", "gmb", "ctr_rewrite", "task"];
 export const DRAFT_TYPES = ["ad_copy", "gmb_draft", "ctr_rewrite", "channel_task", "technical_report"];

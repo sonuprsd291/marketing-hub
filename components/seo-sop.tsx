@@ -11,7 +11,7 @@ import { Can } from "@/components/permissions";
 import { findClient, selectedClientId, type SP } from "@/lib/queries";
 import { num, cn } from "@/lib/format";
 import type { Client, SeoPage, SeoRelease } from "@/lib/db";
-import { workbook, sopFacts, inspectUrl, indexRows, aiHistory, SHEET_TABS, type Workbook, type PageAudit, type Brief, type IndexingState, type HealthResult, savedLlms, asHidden, profileState, profileClashes } from "@/lib/seo-sop";
+import { workbook, sopFacts, inspectUrl, indexRows, aiHistory, SHEET_TABS, type Workbook, type PageAudit, type Brief, type IndexingState, savedLlms, asHidden, profileState, profileClashes } from "@/lib/seo-sop";
 import { platformOf } from "@/lib/website-type";
 import { REQUEST_LABEL, REQUEST_LISTS, requestList } from "@/lib/index-request-rules";
 import { stepStates, currentStep, phaseStates, nextAction, countText, BRIEF_TAB_STEP as TAB_STEP, type StepState, type StepKey, type SopStep, type Ticks } from "@/lib/seo-sop-steps";
@@ -34,15 +34,14 @@ import { loadMap } from "@/lib/seo-map";
 import { loadResearch } from "@/lib/seo-research";
 import { KeywordResearch } from "@/components/research-screen";
 import { requireUser } from "@/lib/auth";
-import { isSpamResult, spamState, SPAM_SAYS, type SpamPageRow } from "@/lib/spam-rules";
 import { KeywordMap } from "@/components/keyword-map";
 import { enoughData, positionText, sumVolumes } from "@/lib/seo-number-rules";
+import { answersSince, isUnanswered } from "@/lib/client-question-rules";
 import * as A from "@/app/(app)/seo/sop-actions/actions";
 
 type Sp = Record<string, string | string[] | undefined>;
 const s1 = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 const short = (u: string | null | undefined) => { if (!u) return ""; try { const x = new URL(u); return x.pathname === "/" ? x.hostname : decodeURIComponent(x.pathname); } catch { return u; } };
-const decoded = (u: string) => { try { return decodeURI(u); } catch { return u; } };
 const opts = <T extends string>(labels: Record<T, string>, empty?: string) => <>{empty !== undefined && <option value="">{empty}</option>}{(Object.entries(labels) as [T, string][]).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</>;
 const q = (c: Client, extra: Record<string, string> = {}) => `?${new URLSearchParams({ client: c.id, ...extra })}`;
 const sel = "inline-select";
@@ -132,7 +131,7 @@ export async function SopBoard({ searchParams }: { searchParams: SP }) {
       </div>
     </section>)}
     <Card title="The SEO sheet" className="mt-6">
-      <p className="mb-3 text-sm text-slate-600">{num(w.keywords.length)} keywords · {num(w.keywords.filter((k) => k.verdict === "keep").length)} kept · {num(w.pages.length)} pages in the Keyword Review · {num(w.facts.filter((f) => f.status !== "answered" && f.status !== "dropped").length)} client questions open. Download a tab and paste it into the client&apos;s Google Sheet.</p>
+      <p className="mb-3 text-sm text-slate-600">{num(w.keywords.length)} keywords · {num(w.keywords.filter((k) => k.verdict === "keep").length)} kept · {num(w.pages.length)} pages in the Keyword Review · {num(w.facts.filter(isUnanswered).length)} client questions open. Download a tab and paste it into the client&apos;s Google Sheet.</p>
       <div className="flex flex-wrap gap-2">{(Object.entries(SHEET_TABS) as [string, string][]).map(([k, v]) => <a key={k} href={`/api/seo/sop-export${q(c, { tab: k })}`} className="btn btn-sm" download>{v}</a>)}</div>
     </Card>
   </>;
@@ -196,43 +195,6 @@ function Releases({ c, w, back }: { c: Client; w: Workbook; back: string }) {
   </Card>;
 }
 
-// ─── Step 4: site health and security ───────────
-export async function SopSiteCheck({ searchParams }: { searchParams: SP }) {
-  const sp = await searchParams;
-  const d = await load(sp);
-  if (!d) return pick("Site health check", "/seo/site-check", "The site check is per client.");
-  const { c, w, states } = d, back = "/seo/site-check";
-  const h = (w.wf.audits as Record<string, Partial<HealthResult> | undefined>).health, r = isSpamResult(h?.spam) ? h.spam : null, state = spamState(r);
-  const pages = (list: SpamPageRow[]) => <ul className="space-y-2.5 text-xs">{list.slice(0, 40).map((p) => <li key={p.url}><a href={p.url} target="_blank" rel="noreferrer nofollow" className="break-all font-medium text-slate-800 hover:underline">{decoded(p.url)}</a><span className="mt-0.5 block text-slate-500">{p.why}{p.impressions ? ` Seen ${num(p.impressions)} times in Google in 28 days.` : ""}</span></li>)}{list.length > 40 && <li className="text-slate-500">And {num(list.length - 40)} more.</li>}</ul>;
-  const source = r && [
-    `Looked at ${num(r.pages)} page${r.pages === 1 ? "" : "s"}${r.opened ? ` and opened ${num(r.opened)}` : ""}.`,
-    r.notOpened ? `${num(r.notOpened)} more look unusual but were not opened this time.` : "",
-    r.sources.search === "off" ? "Search Console is not connected, so pages only Google knows can't be seen." : r.sources.search === "none" ? "Search Console has no data yet." : "",
-    r.sources.newest === "failed" ? "Google's newest 3 days could not be read." : "",
-    r.sources.sitemap === "none" ? "No sitemap pages are known." : "",
-  ].filter(Boolean).join(" ");
-  return <>
-    <StepHeader c={c} states={states} k="health" back={back} extra="Clean up first: changing pages on a hacked or broken site wastes the work."
-      actions={<><form action={A.healthCheck}><Hidden c={c} back={back} /><SubmitButton className="btn-primary btn-sm" pendingText="Checking…">Run the check</SubmitButton></form><Link href={`/seo/technical?client=${c.id}`} className="btn btn-sm">Site problems scan →</Link></>} />
-    <Flash sp={sp} />
-    {!r ? <Card><Empty title="Not checked yet">The check runs every day by itself. It looks at each page&apos;s own address, title and text for spam, and at hidden links on the pages in your Keyword Review.</Empty></Card>
-      : <div className="space-y-5">
-        <div className={cn("rounded-xl border px-4 py-3 text-sm", state === "spam" ? "border-red-200 bg-red-50 text-red-900" : state === "clear" ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-200 bg-amber-50 text-amber-900")}>
-          <p className="font-semibold">{SPAM_SAYS[state]}</p><p className="mt-0.5 text-xs opacity-80">{source} Checked {r.at.slice(0, 16).replace("T", " ")} UTC.</p>
-        </div>
-        {r.pages > 0 && <div className="grid gap-5 lg:grid-cols-2">
-          {r.live.length > 0 && <Card title={`Spam pages still live (${r.live.length})`}>{pages(r.live)}<p className="mt-3 text-xs text-slate-500">Open one to be sure. Then remove them so they answer 410, take them out of the sitemap, and check admin users and recently added plugins or apps.</p></Card>}
-          {r.cleanWords.length > 0 && <Card title={`Your pages with spam words in them (${r.cleanWords.length})`}>{pages(r.cleanWords)}<p className="mt-3 text-xs text-slate-500">Keep these pages. Clean the title or heading, then look for how the words got in.</p></Card>}
-          {r.check.length > 0 && <Card title={`Please check (${r.check.length})`}>{pages(r.check)}<p className="mt-3 text-xs text-slate-500">The Hub isn&apos;t sure about these. They may be genuine, so look before changing anything.</p></Card>}
-          {r.removed.length > 0 && <Card title={`Removed, waiting for Google (${r.removed.length})`}>{pages(r.removed)}<p className="mt-3 text-xs text-slate-500">Nothing left to fix on the site. Google drops removed pages by itself, usually within weeks.</p></Card>}
-          <Card title="Hidden links">{h?.hiddenPages?.length ? <ul className="space-y-1 text-xs">{h.hiddenPages.map((u) => <li key={u} className="break-all text-red-700">{u}</li>)}</ul> : h?.pagesRead ? <p className="text-sm text-emerald-700">None found on {h.pagesRead} page{h.pagesRead === 1 ? "" : "s"} read.</p> : <p className="text-sm text-slate-500">Not checked: no Keyword Review page has been read yet. Read them in Pages first.</p>}</Card>
-          {r.searches.length > 0 && <Card title={`Searches with spam words (${r.searches.length})`}><ul className="space-y-1 text-xs text-slate-700">{r.searches.map((x) => <li key={x}>{x}</li>)}</ul><p className="mt-3 text-xs text-slate-500">For information. Google showed the site for these; that alone doesn&apos;t make a page spam.</p></Card>}
-        </div>}
-        <p className="text-xs text-slate-500">Also tick the manual items above: updates, admin users, backups and the security plugin or app.</p>
-      </div>}
-  </>;
-}
-
 // ─── Steps 6–9: briefs, buyer questions, page content, on-page ───
 function Checks({ list, empty = "Read the live page to run the checks." }: { list?: Check[]; empty?: string }) {
   if (!list?.length) return <p className="text-sm text-slate-500">{empty}</p>;
@@ -256,7 +218,7 @@ export async function SopBriefs({ searchParams }: { searchParams: SP }) {
   const frozen = frozenOf(w), todo = ordered.filter((x) => !frozen(x)), waiting = ordered.filter((x) => frozen(x));
   return <>
     <StepHeader c={c} states={states} k={TAB_STEP[tab]} back={back} extra="Work order: home, then service pages, location and category pages, then supporting articles."
-      actions={<form action={A.readAllPages}><Hidden c={c} back={back} /><SubmitButton className="btn btn-sm" pendingText="Reading pages…">Read & check 15 pages</SubmitButton></form>} />
+      actions={<form action={A.readAllPages}><Hidden c={c} back={back} /><SubmitButton className="btn btn-sm" pendingText="Reading pages…">Read all pages again</SubmitButton></form>} />
     <Flash sp={sp} />
     <Tabs active={tab} items={BRIEF_TABS.map(([k, l]) => ({ key: k, label: l, href: `/seo/briefs${q(c, { tab: k })}` }))} />
     {tab === "brief" && ordered.length > 0 && <ProfileCheck c={c} w={w} back={back} />}
@@ -319,7 +281,7 @@ function PageDetail({ c, w, p, tab, sp }: { c: Client; w: Workbook; p: SeoPage; 
   const back = `/seo/briefs?page=${p.id}&tab=${tab}`;
   const a = p.audit as PageAudit, b = p.brief as Brief, ks = w.keywords.filter((k) => k.pageId === p.id);
   const qs = w.queries.filter((x) => x.pageId === p.id), cov = typeCoverage(qs.map(asHidden));
-  const facts = w.facts.filter((f) => (f.pageId === p.id || !f.pageId) && (f.status === "open" || f.status === "asked"));
+  const facts = w.facts.filter((f) => (f.pageId === p.id || !f.pageId) && isUnanswered(f)), news = answersSince(w.facts, p);
   const drafts = w.changes.filter((ch) => ch.sourceId === p.id);
   const fz = frozenOf(w)(p), ready = profileState(c, w.wf).ok;
   const act = (action: (fd: FormData) => Promise<void>, label: string, pending: string, primary = false) => <form action={action}><Hidden c={c} back={back} /><input type="hidden" name="pageId" value={p.id} /><SubmitButton className={primary ? "btn-primary btn-sm" : "btn btn-sm"} pendingText={pending}>{label}</SubmitButton></form>;
@@ -349,6 +311,7 @@ function PageDetail({ c, w, p, tab, sp }: { c: Client; w: Workbook; p: SeoPage; 
       <Card title="Keywords on this page"><ul className="space-y-1 text-sm">{ks.map((k) => <li key={k.id} className="flex justify-between gap-2"><span>{k.role === "primary" ? <strong>{k.keyword}</strong> : k.keyword}</span><span className="text-xs tabular-nums text-slate-500">{k.volumeKnown ? `${num(k.searches ?? 0)}/mo` : ""}</span></li>)}</ul></Card>
       <Card title="Brief" className="lg:col-span-2">
         {staleBrief(c, p) && <p className="mb-3 text-sm text-amber-800">This brief was not written from the current client profile. Rewrite it before using it.</p>}
+        {news.length > 0 && <p className="mb-3 text-sm text-amber-800">The client answered {news.length === 1 ? "a question" : `${news.length} questions`} about this page after the brief was written. Rewrite it to use {news.length === 1 ? "the answer" : "the answers"}.</p>}
         {ready && <form action={A.writeBrief} className="mb-4 flex flex-wrap items-end gap-2"><Hidden c={c} back={back} /><input type="hidden" name="pageId" value={p.id} />
           <label className="min-w-72 flex-1"><span className="label">Top 3 ranking pages from Google</span><textarea name="competitors" rows={2} className={input} placeholder={"https://example.com/page-one\nhttps://example.org/page-two"} defaultValue={b.competitors?.map((x) => x.url).join("\n")} /><small className="field-note">One full page address per line. The first three are read.</small></label>
           <SubmitButton className="btn btn-sm self-start mt-[26px] max-sm:mt-0" pendingText="Writing…">{b.writtenAt ? "Rewrite the brief" : "Write the brief"}</SubmitButton></form>}
@@ -358,7 +321,7 @@ function PageDetail({ c, w, p, tab, sp }: { c: Client; w: Workbook; p: SeoPage; 
           {!!b.outline?.length && <div><h3 className="text-xs font-semibold uppercase text-slate-500">Outline</h3><ol className="list-decimal pl-5">{b.outline.map((g, i) => <li key={i}>{g}</li>)}</ol></div>}
           {b.competitors?.map((x) => <div key={x.url}><h3 className="break-all text-xs font-semibold text-slate-500">{short(x.url)}</h3>{x.error ? <p className="text-xs text-red-600">{x.error}</p> : <ul className="list-disc pl-5 text-xs text-slate-600">{x.headings.slice(0, 12).map((h, i) => <li key={i}>{h}</li>)}</ul>}</div>)}
           <div><h3 className="text-xs font-semibold uppercase text-slate-500">Facts we have</h3><ul className="list-disc pl-5 text-xs">{b.factsAvailable?.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
-          <div><h3 className="text-xs font-semibold uppercase text-slate-500">Facts missing (ask the client)</h3>{b.factsMissing?.length ? <ul className="list-disc pl-5 text-xs text-amber-800">{b.factsMissing.map((x, i) => <li key={i}>{x}</li>)}</ul> : <p className="text-xs text-slate-500">None open.</p>}<Link href={`/seo/facts?client=${c.id}`} className="link text-xs">Open facts →</Link></div>
+          <div><h3 className="text-xs font-semibold uppercase text-slate-500">Facts missing (ask the client)</h3>{b.factsMissing?.length ? <ul className="list-disc pl-5 text-xs text-amber-800">{b.factsMissing.map((x, i) => <li key={i}>{x}</li>)}</ul> : <p className="text-xs text-slate-500">None open.</p>}<Link href={`/seo/facts?client=${c.id}`} className="link text-xs">{SEO_PAGE.facts} →</Link></div>
           <div><h3 className="text-xs font-semibold uppercase text-slate-500">Link to</h3><ul className="text-xs">{b.linksTo?.map((x) => <li key={x}>{short(x)}</li>)}</ul></div>
           <div><h3 className="text-xs font-semibold uppercase text-slate-500">Get links from</h3><ul className="text-xs">{b.linksFrom?.map((x) => <li key={x}>{short(x)}</li>)}</ul></div>
           <div><h3 className="text-xs font-semibold uppercase text-slate-500">Call to action</h3><p className="text-xs">{b.cta}</p></div>
@@ -390,7 +353,7 @@ function PageDetail({ c, w, p, tab, sp }: { c: Client; w: Workbook; p: SeoPage; 
       <Card title="Page content checks">{<Checks list={a.rich} />}</Card>
       <Card title="Quality check before publishing">{<Checks list={a.quality} />}</Card>
       {!!a.wording?.length && <Card title="Wording to fix" className="lg:col-span-2"><ul className="space-y-1 text-sm">{a.wording.map((x, i) => <li key={i}><Badge tone={x.kind === "claim" ? "amber" : "red"}>{x.kind === "off_offer" ? "Not sold" : x.kind === "banned" ? "Never say" : "Needs proof"}</Badge> <strong>{x.word}</strong> <span className="text-xs text-slate-500">…{x.excerpt}…</span></li>)}</ul></Card>}
-      {facts.length > 0 && <Card title="Questions for the client" className="lg:col-span-2"><ul className="list-disc pl-5 text-sm text-amber-800">{facts.map((f) => <li key={f.id}>{f.question}</li>)}</ul><p className="mt-2 text-xs text-slate-500">Never fill these in yourself. Ask the client once, in bulk, from <Link href={`/seo/facts?client=${c.id}`} className="link">Open facts</Link>.</p></Card>}
+      {facts.length > 0 && <Card title="Questions for the client" className="lg:col-span-2"><ul className="list-disc pl-5 text-sm text-amber-800">{facts.map((f) => <li key={f.id}>{f.question}</li>)}</ul><p className="mt-2 text-xs text-slate-500">Never fill these in yourself. Ask the client once, in one message, from <Link href={`/seo/facts?client=${c.id}`} className="link">{SEO_PAGE.facts}</Link>.</p></Card>}
     </div>}
 
     {tab === "onpage" && <div className="grid gap-5 lg:grid-cols-2">
@@ -399,39 +362,6 @@ function PageDetail({ c, w, p, tab, sp }: { c: Client; w: Workbook; p: SeoPage; 
       <Card title="Current → Proposed">{drafts.length ? <ul className="space-y-3 text-sm">{drafts.map((d) => <li key={d.id}><Badge tone={d.status === "draft" ? "amber" : ["live", "verified"].includes(d.status) ? "green" : "gray"}>{d.status}</Badge> <span className="text-xs text-slate-500">{FIELDS[d.field].label}</span><span className="block text-xs text-slate-500">Now: {d.field === "schema" ? (d.before ? "earlier schema" : "—") : d.before.slice(0, 200) || "—"}</span><span className="block text-xs text-slate-900">New: {d.field === "schema" ? "new schema" : d.after.slice(0, 200)}</span></li>)}</ul> : <p className="text-sm text-slate-500">No drafts yet. “Draft title, meta & H1” writes them from the live page; they wait in Approvals → Website with before → after.</p>}
         <Link href={`/inbox?tab=website&client=${c.id}`} className="link mt-3 inline-block text-sm">Approvals →</Link></Card>
     </div>}
-  </>;
-}
-
-// ─── Open facts ─────────────────────────────────────────
-export async function SopFacts({ searchParams }: { searchParams: SP }) {
-  const sp = await searchParams;
-  const d = await load(sp);
-  if (!d) return pick("Client questions", "/seo/facts", "Facts only the client can confirm, per client.");
-  const { c, w, states } = d, back = "/seo/facts";
-  const open = w.facts.filter((f) => f.status === "open" || f.status === "asked");
-  const pageName = new Map(w.pages.map((p) => [p.id, p.primaryKeyword ?? short(p.url)]));
-  const msg = [`Hi ${c.contactName || c.name} team,`, "", "To finish the website pages we are working on, we need a few facts from you. We only publish what you confirm, so please answer what you can:", "", ...open.map((f, i) => `${i + 1}. ${f.question}`), "", "Thank you!"].join("\n");
-  return <>
-    <StepHeader c={c} states={states} k="queries" title={SEO_PAGE.facts} back={back} note="Facts only the client can confirm." extra="Facts only the client can confirm. Never fill them in yourself; ask once, in bulk." />
-    <Flash sp={sp} />
-    <div className="grid gap-5 lg:grid-cols-3">
-      <Card title={`Client questions (${open.length})`} className="lg:col-span-2" padded={false}>
-        {!w.facts.length ? <div className="p-5"><Empty title="No client questions">Place hidden queries as “Open fact” or add one below.</Empty></div> :
-          <Table head={["Question", "Page", "Status", "Answer"]}>{w.facts.map((f) => <tr key={f.id} className={f.status === "dropped" ? "text-slate-400" : undefined}>
-            <td className="font-medium">{f.question}</td><td className="text-xs">{f.pageId ? pageName.get(f.pageId) : "All pages"}</td>
-            <td colSpan={2}><form action={A.saveFact} className="grid min-w-60 gap-2"><Hidden c={c} back={back} /><input type="hidden" name="id" value={f.id} />
-              <div className="flex items-center justify-between gap-2"><Select name="status" aria-label="Status" defaultValue={f.status} className={sel}>{opts({ open: "Open", asked: "Asked", answered: "Answered", dropped: "Dropped" })}</Select><button className="btn btn-sm">Save</button></div>
-              <input name="answer" defaultValue={f.answer ?? ""} placeholder="The answer, in their words" aria-label="Client's answer" className="input" />
-              <input name="sourceUrl" type="url" defaultValue={f.sourceUrl ?? ""} placeholder="https:// proof page (optional)" aria-label="Page that shows it" className="input" /></form></td>
-          </tr>)}</Table>}
-      </Card>
-      <div className="space-y-5">
-        <Card title="Message to the client"><textarea readOnly rows={10} className={cn(input, "text-xs")} value={msg} />
-          <form action={A.markAllAsked} className="mt-2"><Hidden c={c} back={back} /><SubmitButton className="btn btn-sm">Mark all as asked</SubmitButton></form></Card>
-        <Card title="Add a fact"><form action={A.addFact} className="space-y-2"><Hidden c={c} back={back} /><label className="block"><span className="label">Question for the client</span><input name="question" required placeholder="e.g. How long is one lesson?" className={input} /><small className="field-note">One question they can answer with a fact.</small></label>
-          <Select name="pageId" aria-label="Page" className={input} defaultValue=""><option value="">All pages</option>{w.pages.map((p) => <option key={p.id} value={p.id}>{pageName.get(p.id)}</option>)}</Select><SubmitButton className="btn btn-sm">Add</SubmitButton></form></Card>
-      </div>
-    </div>
   </>;
 }
 
@@ -486,29 +416,6 @@ export async function SopAiSearch({ searchParams }: { searchParams: SP }) {
         <textarea name="sameAs" rows={4} className={input} defaultValue={a.sameAs.join("\n")} aria-label="Official profiles" placeholder={"https://www.linkedin.com/company/example\nhttps://www.instagram.com/example"} /><small className="field-note is-row">One full web address per line, for every official profile: Google Business Profile, LinkedIn, Facebook, Instagram, IndiaMART, YouTube.</small>
         <SubmitButton className="btn btn-sm" pendingText="Drafting…">Draft Organization schema</SubmitButton></form></Card>
     </div>}
-  </>;
-}
-
-// ─── Step 10: schema ─────────────────────────────────────
-export async function SopSchema({ searchParams }: { searchParams: SP }) {
-  const sp = await searchParams;
-  const d = await load(sp);
-  if (!d) return pick("Schema", "/seo/schema", "Schema checks are per client.");
-  const { c, w, states } = d, back = "/seo/schema";
-  const live = w.pages.filter((p) => p.url);
-  return <>
-    <StepHeader c={c} states={states} k="schema" back={back} extra="Only mark up what is visible on the page: no ratings, prices or awards that aren't there. FAQ schema must match the visible FAQ word for word."
-      actions={<form action={A.readAllPages}><Hidden c={c} back={back} /><SubmitButton className="btn btn-sm" pendingText="Reading pages…">Check 15 pages</SubmitButton></form>} />
-    <Flash sp={sp} />
-    <Card padded={false}>{!live.length ? <div className="p-5"><Empty title="No live pages in the Keyword Review yet" /></div> :
-      <Table head={["Page", "Type", "Schema found", "Findings", ""]}>{live.map((p) => {
-        const s = (p.audit as PageAudit).schema;
-        return <tr key={p.id}><td className="max-w-[240px] break-all text-xs">{short(p.url)}</td><td className="text-xs">{PAGE_TYPE_LABEL[p.pageType as PageType]}</td>
-          <td className="text-xs">{s ? s.types.join(", ") || "None" : <span className="text-slate-400">Not read</span>}</td>
-          <td className="text-xs">{s?.findings.length ? <ul className="space-y-0.5">{s.findings.map((f, i) => <li key={i} className={f.severity === "high" ? "text-red-700" : f.severity === "medium" ? "text-amber-700" : "text-slate-500"}>{f.text}</li>)}</ul> : s ? <span className="text-emerald-700">OK</span> : ""}</td>
-          <td className="whitespace-nowrap"><form action={A.proposeSchema}><Hidden c={c} back={back} /><input type="hidden" name="pageId" value={p.id} /><SubmitButton className="btn btn-sm" pendingText="Drafting…">Draft schema</SubmitButton></form></td></tr>;
-      })}</Table>}</Card>
-    <p className="mt-3 text-xs text-slate-500">After approval, test each page in Google&apos;s Rich Results Test and the Schema Markup Validator, then tick the checklist.</p>
   </>;
 }
 

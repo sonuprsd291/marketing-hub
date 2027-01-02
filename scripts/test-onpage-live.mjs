@@ -23,7 +23,7 @@ function hub(changes, { avoid = "", page = { title: "Hedges", meta: "We cut hedg
   const wordpressFor = () => ({ dbsApply: async ({ url, field, value }) => { if (site.refuse) throw new Error(site.refuse); site.sent++; const p = site.pages[key(url)], name = field === "noindex" ? "robots" : field, before = p[name] ?? ""; if (!site.stuck) p[name] = value; return { before, object: {}, engine: "yoast" }; } });
   const rules = adviceFor({ name: "Garden", website: null, profile: { avoid }, services: [], rules: [], keywords: [] });
   const api = load("lib/onpage/changes.ts", {
-    ...Object.fromEntries(["fields", "verify", "live-rules", "code-edit", "blocks"].map((f) => [`./${f}`, real(`lib/onpage/${f}.ts`)])), ...Object.fromEntries(["advice-rules", "ai-learning-rules", "tech-rules", "shopify-scopes", "seo-sop-site"].map((f) => [`../${f}`, real(`lib/${f}.ts`)])),
+    ...Object.fromEntries(["fields", "verify", "live-rules", "code-edit", "blocks"].map((f) => [`./${f}`, real(`lib/onpage/${f}.ts`)])), ...Object.fromEntries(["advice-rules", "ai-learning-rules", "tech-rules", "shopify-scopes", "seo-sop-site", "schema-plan"].map((f) => [`../${f}`, real(`lib/${f}.ts`)])),
     "drizzle-orm": mem.orm, "../db": { db: mem.db, ...mem.columns }, "../advice": { adviceOf: async () => rules }, "../ai-learning": { recordFeedback: async (f) => learnt.push(f) }, "../sitemap": { sitemapList: () => [], fetchSitemapUrls: async () => [] },
     "../wp-plugin": {}, "../tech-fix": { submitUrlsToBing: async () => {}, submitSitemapToGoogle: async () => {} }, "../settings": { getSetting: async () => null, setSetting: async () => {} }, "../safe-fetch": { safeFetch },
     "../site-connections": { getConnection: async (id, kind) => (id === WP && kind === "wordpress" ? { id: "c", siteUrl: "https://garden.example" } : null), publicView: () => ({ data: { dbsPlugin: { version: "9.0.0", engine: "yoast" } } }), wordpressFor, shopifyFor: () => ({}), refreshWpPlugin: async () => null, refreshShopifyScopes: async () => null },
@@ -140,6 +140,14 @@ test("back to Approvals: not while a newer one for the same spot waits, and not 
 test("a draft that is written anew waits since now", async () => {
   const d = change(), h = hub([d]), r = await h.proposeChange({ clientId: WP, url: PAGE, field: "title", after: "Hedges cut in a day", source: "manual" });
   assert.equal(r.id, d.id); assert.equal(h.rows.length, 1); assert.ok(Date.now() - r.createdAt < 5000); assert.equal(r.before, "Hedges");
+});
+test("structured data typed by hand: only the Hub's own block is replaced, and nothing in it is lost", async () => {
+  const ld = (v, cls) => `<script type="application/ld+json"${cls ? ` class="${cls}"` : ""}>${JSON.stringify(v)}</script>`, crumbs = { "@type": "BreadcrumbList" }, kinds = (r) => JSON.parse(r.after)["@graph"].map((x) => x["@type"]);
+  const h = hub([], { page: { title: "Hedges", body: ld({ "@type": "Organization" }) + ld({ "@context": "https://schema.org", "@graph": [crumbs] }, "dbs-seo-schema") } }), typed = JSON.stringify({ "@context": "https://schema.org", "@type": "VideoObject", name: "Tour" });
+  const r = await h.proposeChange({ clientId: WP, url: PAGE, field: "schema", after: typed }); assert.deepEqual(kinds(r), ["BreadcrumbList", "VideoObject"]); assert.match(r.before, /BreadcrumbList/); assert.doesNotMatch(r.before, /Organization/, "the theme's own label isn't shown as replaced");
+  const again = await h.proposeChange({ clientId: WP, url: PAGE, field: "schema", after: JSON.stringify({ "@type": "Service" }) }); assert.equal(again.id, r.id); assert.deepEqual(kinds(again), ["BreadcrumbList", "VideoObject", "Service"], "the draft that waited is kept as well");
+  await assert.rejects(h.proposeChange({ clientId: WP, url: PAGE, field: "schema", after: JSON.stringify({ "@type": "Organization" }) }), /already has exactly this structured data/);
+  const was = hub([live({ field: "schema", after: JSON.stringify({ "@graph": [crumbs] }) })]), next = await was.proposeChange({ clientId: WP, url: PAGE, field: "schema", after: typed }); assert.deepEqual(kinds(next), ["BreadcrumbList", "VideoObject"], "also when the page shows an older copy of itself");
 });
 test("the page is gone: said in words, without a code", async () => {
   const d = live({ status: "live" }), h = hub([d]); delete h.site.pages[PAGE];

@@ -91,11 +91,12 @@ export function approveLabel(r: Pick<SeoChange, "field" | "before" | "after" | "
   if (r.field === "content") { const { kind, n } = contentKind(r); return `Approve and ${{ link: `add link${s(n)}`, "link-change": `change link${s(n)}`, "link-remove": `remove link${s(n)}`, format: "update formatting", text: "update text" }[kind]}`; }
   if (r.field === "redirect") return "Approve and add redirect";
   if (r.field === "noindex") return "Approve and change indexing";
-  return `Approve and ${r.before ? "update" : "add"} ${low(FIELDS[r.field].label.replace(/ \(.*\)$/, ""))}`;
+  return `Approve and ${r.before && r.field !== "schema" ? "update" : "add"} ${low(FIELDS[r.field].label.replace(/ \(.*\)$/, ""))}`;
 }
 /** What to confirm before it goes to the website. */
 export function approveConfirm(r: Pick<SeoChange, "field" | "before" | "after" | "source" | "route">): string | undefined {
   if (r.route === "manual" || !r.route) return undefined;
+  if (r.field === "schema") return "Add this structured data to the live page? What the theme and other plugins print stays, and you can undo it.";
   if (r.field !== "content") return `Send this ${low(FIELDS[r.field].label)} to the website?`;
   const { kind, n } = contentKind(r);
   return kind === "link" ? `Add ${n === 1 ? "this link" : `these ${n} links`} on the live page? The words and layout stay as they are, and you can undo it.` : kind === "text" ? "Change the text of these blocks on the live page? Images, buttons and layout stay as they are, and you can undo it." : "Make this change on the live page? The words and layout stay as they are, and you can undo it.";

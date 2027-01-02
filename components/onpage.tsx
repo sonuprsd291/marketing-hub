@@ -63,8 +63,8 @@ function EditBoxes({ r }: { r: SeoChange }) {
     : <><textarea id={id} name="after" defaultValue={pretty(typed ?? r.after)} rows={code ? 12 : r.field === "meta" ? 3 : 2} maxLength={FIELDS[r.field].max * (r.field === "schema" ? 2 : 1)} className="input w-full" />
       <small className="field-note">{EDIT_NOTE[r.field] ?? `The whole ${nameOf(r.field).replace(/^(?!SEO|H1)./, (c) => c.toLowerCase())}, up to ${FIELDS[r.field].max} characters.`}</small></>;
   if (code) return <details><summary>{r.field === "schema" ? `Show the code${schemaKinds(r.after).length ? `: ${schemaKinds(r.after).join(", ")}` : ""}` : "Show the file"}</summary><div className="space-y-2">
-    {r.before && <div className="change-box"><div className="change-side">Now on the site</div><Value v={r.before} field={r.field} /></div>}
-    <div className="change-box is-new"><label className="change-side block" htmlFor={id}>New</label>{box}</div></div></details>;
+    {r.before && <div className="change-box"><div className="change-side">Now on the {r.field === "schema" ? "page" : "site"}</div><Value v={r.before} field={r.field} /></div>}
+    <div className="change-box is-new"><label className="change-side block" htmlFor={id}>New</label>{box}{r.field === "schema" && <p className="change-notes">What the theme and other plugins print stays on the page.</p>}</div></div></details>;
   return <div className="grid gap-2 md:grid-cols-2">
     <div className="change-box"><div className="change-side">{r.field === "redirect" ? "Old address" : "Now on the page"}</div>{r.field === "redirect" ? <span className="break-all">{pageFor(r)}</span> : <Value v={r.before} field={r.field} />}
       {!!r.applied.pageChangedAt && <p className="change-notes is-alert">Someone changed this after the draft was written. Approving replaces it.</p>}</div>
@@ -78,9 +78,10 @@ function TextBoxes({ r }: { r: SeoChange }) {
   const plan = parsePlan(r.after), pairs = changePairs(r);
   if (plan) return <BlocksDiff plan={plan} />;
   if (pairs.length) return <div className="space-y-3">{pairs.map((p, n) => <ChangePair key={n} label="Paragraph" before={p.before} after={p.after} />)}</div>;
+  const text = (html: string) => <div className="page-preview max-h-96 overflow-auto" dangerouslySetInnerHTML={{ __html: sanitizeHtml(html, { allowedTags: ["p", "h2", "h3", "h4", "ul", "ol", "li", "strong", "em", "blockquote", "a", "br", "table", "thead", "tbody", "tr", "th", "td", "span"], allowedAttributes: { a: ["href"] }, allowedSchemes: ["https"] }) }} />;
   return <div className="grid gap-2 md:grid-cols-2">
-    <div className="change-box"><div className="change-side">Now on the page</div><div className="max-h-96 overflow-auto whitespace-pre-wrap">{r.before || "Could not read the live page."}</div></div>
-    <div className="change-box is-new"><div className="change-side">New</div><div className="page-preview max-h-96 overflow-auto" dangerouslySetInnerHTML={{ __html: sanitizeHtml(r.after, { allowedTags: ["p", "h2", "h3", "h4", "ul", "ol", "li", "strong", "em", "blockquote", "a", "br", "table", "thead", "tbody", "tr", "th", "td", "span"], allowedAttributes: { a: ["href"] }, allowedSchemes: ["https"] }) }} /></div>
+    <div className="change-box"><div className="change-side">Now on the page</div>{/<[a-z][^>]*>/i.test(r.before) ? text(r.before) : <div className="max-h-96 overflow-auto whitespace-pre-wrap">{r.before || "Could not read the live page."}</div>}</div>
+    <div className="change-box is-new"><div className="change-side">New</div>{text(r.after)}</div>
   </div>;
 }
 

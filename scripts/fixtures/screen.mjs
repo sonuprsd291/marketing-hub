@@ -31,3 +31,16 @@ const raw = (n) => (n === null || n === undefined || typeof n === "boolean" || n
 export const words = (n) => raw(n).replace(/\s+/g, " ").trim();
 export const all = (n, match) => (Array.isArray(n) ? n.flatMap((x) => all(x, match)) : n && typeof n === "object" && n !== anything ? [...((typeof match === "function" ? match(n) : n.type === match) ? [n] : []), ...all(n.props?.children, match)] : []);
 export const texts = (n, match) => all(n, match).map(words);
+
+// ─── The Hub's own building blocks, as plain words ──────
+const Button = ({ children, permission = "edit_content", formAction, name, value, confirm }) => el("button", { children, permission, formAction, name, value, confirm });
+const ui = {
+  PageHeader: ({ title, description, actions }) => el("h1", { children: [title, " ", description, " ", actions] }), Flash: () => null, Badge: ({ children }) => el("span", { children: [" ", children, " "] }), Empty: ({ title, children }) => el("div", { children: [title, ". ", children] }), Tabs: ({ items, active }) => el("nav", { children: items.map((i) => el("a", { href: i.href, children: `${i.label}${i.key === active ? "*" : ""} ` })) }),
+  Card: ({ title, actions, children, id }) => el("section", { id, children: [title && el("h2", { children: title }), actions, children] }), Field: ({ label, hint, children }) => el("label", { children: [label, " ", children, " ", hint] }), Delta: () => null,
+  NextStepCard: ({ label = "Do this next", title, children, action }) => el("div", { role: "next", children: [label, ": ", title, ". ", children, " ", action] }), Numbers: ({ cells }) => el("dl", { children: cells.filter(Boolean).map((c) => el("div", { children: [c.label, " ", c.value, c.hint && ` (${c.hint})`] })) }),
+  Fold: ({ title, hint, children, id, open }) => el("details", { id, open, children: [el("summary", { children: [title, hint && " | ", hint] }), children] }),
+  Table: ({ head, children }) => el("table", { children: [head.map((h) => el("th", { children: h })), children] }),
+};
+const link = { default: ({ href, children, ...more }) => el("a", { href, children, ...more }) }, widgets = { SubmitButton: Button }, select = { Select: ({ children, ...more }) => el("select", { children, ...more }) }, can = { Can: ({ children }) => children, useAllowed: () => true };
+/** Stand-ins for what every screen is made of, under both ways the files import them. */
+export const parts = Object.fromEntries([["ui", ui], ["client-link", link], ["client-widgets", widgets], ["select", select], ["permissions", can], ["open-fold", { OpenFold: () => null }], ["choose-client", { ChooseClient: ({ why }) => el("div", { children: ["Pick a client. ", why] }) }], ["move-arrow", { OutArrow: () => "↗" }], ["channel-tools", { CopyText: ({ label = "Copy", text }) => el("button", { children: label, text }) }]].flatMap(([f, x]) => [[`./${f}`, x], [`@/components/${f}`, x]]));

@@ -14,8 +14,11 @@ import {SeoQueuePage} from "@/components/seo-queue";
 import {SeoInsightsPage} from "@/components/seo-insights";
 import {SeoCompetitors} from "@/components/seo-competitors";
 import {SearchData} from "@/components/search-data";
-import {SopBoard,SopResearch,SopReview,SopSiteCheck,SopBriefs,SopFacts,SopAiSearch,SopSchema,SopIndexing} from "@/components/seo-sop";
+import {SopBoard,SopResearch,SopReview,SopBriefs,SopAiSearch,SopIndexing} from "@/components/seo-sop";
 
+import {ClientQuestions} from "@/components/client-questions";
+import {SiteHealth} from "@/components/hack-check";
+import {PageLabels} from "@/components/page-labels";
 import {SeoFind} from "@/components/seo-find";
 import {websiteApprovalsRedirect,movedHref} from "@/lib/workspace-nav";
 import {ContentHub} from "@/components/content-hub";
@@ -45,11 +48,11 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  if(section==="find")return <SeoFind searchParams={searchParams}/>;
  if(section==="services"||section==="sheet")return <SopResearch section={section} searchParams={searchParams}/>;
  if(section==="review")return <SopReview searchParams={searchParams}/>;
- if(section==="site-check")return <SopSiteCheck searchParams={searchParams}/>;
+ if(section==="site-check")return <SiteHealth searchParams={searchParams}/>;
  if(section==="briefs")return <SopBriefs searchParams={searchParams}/>;
- if(section==="facts")return <SopFacts searchParams={searchParams}/>;
+ if(section==="facts")return <ClientQuestions searchParams={searchParams}/>;
  if(section==="ai-search")return <SopAiSearch searchParams={searchParams}/>;
- if(section==="schema")return <SopSchema searchParams={searchParams}/>;
+ if(section==="schema")return <PageLabels searchParams={searchParams}/>;
  if(section==="missing-images")return <MissingImages searchParams={searchParams}/>;
  if(section==="changes")return <ChangeHistory searchParams={searchParams}/>;
  if(section==="approvals")redirect(websiteApprovalsRedirect(await searchParams));

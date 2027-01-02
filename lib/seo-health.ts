@@ -36,7 +36,7 @@ export async function siteHealthAlerts(c: Client, { rows: known, read, res }: Ct
   const safe = async <T,>(f: () => Promise<T>) => f().catch(() => null);
 
   // The same check, and the same saved result, as SEO → Health & security.
-  const spam = await safe(async () => (await (await import("./seo-sop")).healthCheck(c)).spam);
+  const spam = await safe(async () => (await (await import("./hack-check")).healthCheck(c)).spam);
 
   await safe(async () => {
     const files = await db.select().from(sitemapFiles).where(eq(sitemapFiles.clientId, c.id));

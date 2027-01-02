@@ -26,7 +26,7 @@ export async function emailSeoDigest(): Promise<boolean> {
     const w = weekOf(lines.filter((l) => l.clientId === c.id), since), wait = drafts.get(c.id) ?? 0, look = ideas.get(c.id) ?? 0, states = [...new Set(w.needs.map((l) => l.state))];
     const items = [
       wait && link(`/inbox?tab=website&client=${c.id}`, `${wait} ${wait === 1 ? "change waits" : "changes wait"} for your approval`),
-      w.needs.length && `${link(`/seo/changes?status=needs&client=${c.id}`, `${w.needs.length} approved ${w.needs.length === 1 ? "change needs" : "changes need"} you`)}: ${states.map((s) => `${STATE[s].label.toLowerCase()} (${w.needs.filter((l) => l.state === s).length})`).join(", ")}`,
+      w.needs.length && `${link(`/seo/changes?status=open&client=${c.id}`, `${w.needs.length} approved ${w.needs.length === 1 ? "change needs" : "changes need"} you`)}: ${states.map((s) => `${STATE[s].label.toLowerCase()} (${w.needs.filter((l) => l.state === s).length})`).join(", ")}`,
       w.live.length && `Went live: ${some(w.live.map(nameOf))}`,
       w.results.length && `Results: ${some(w.results.map((l) => `${nameOf(l)}: ${l.result!.label.toLowerCase()}, ${l.result!.text}`))}`,
       look && link(`/seo/opportunities?client=${c.id}`, `${look} new ${look === 1 ? "idea" : "ideas"} in ${SEO_PAGE.opportunities}`),

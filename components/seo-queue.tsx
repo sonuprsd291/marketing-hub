@@ -9,6 +9,7 @@ import { ArrowRight } from "lucide-react";
 import { db, clients } from "@/lib/db";
 import { findClient, selectedClientId, one, type SP } from "@/lib/queries";
 import { servicesOf, channelOffered } from "@/lib/client-services";
+import { notLiveYet } from "@/lib/change-history";
 import { inboxCounts } from "@/lib/inbox";
 import { seoQueue } from "@/lib/seo-queue";
 import { changedPages, type ChangedPage } from "@/lib/page-changes";
@@ -28,7 +29,7 @@ export async function SeoQueuePage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const client = await findClient(await selectedClientId(sp));
   const list = client ? [client] : (await db.select().from(clients).where(eq(clients.active, true))).filter((c) => channelOffered(servicesOf(c), "seo"));
-  const [{ items, onTheWay, frozen }, inbox, changed] = await Promise.all([seoQueue(list), inboxCounts(list.map((c) => c.id)), changedPages(list.map((c) => c.id))]);
+  const ids = list.map((c) => c.id), [{ items, started, frozen }, inbox, changed, approved] = await Promise.all([seoQueue(list), inboxCounts(ids), changedPages(ids), notLiveYet(ids)]);
   const kind = (one(sp.kind) ?? "") as QueueKind | "";
   const shown = kind && QUEUE_TABS.includes(kind) ? items.filter((i) => hasKind(i, kind)) : items;
   const all = one(sp.all) === "1";
@@ -49,7 +50,8 @@ export async function SeoQueuePage({ searchParams }: { searchParams: SP }) {
       { label: "For today", value: todays.length },
       { label: "Later", value: later, href: `${href("")}${client ? "&" : ""}all=1` },
       { label: "Waiting for your approval", value: waiting, href: "/inbox?tab=website" },
-      { label: "On the way", value: onTheWay, href: "/seo/changes" },
+      { label: "Approved, not live yet", value: approved, href: "/seo/changes?status=open" },
+      started > 0 && { label: "Ideas being worked on", value: started, href: "/seo/opportunities?state=approved" },
     ]} />
     {noGsc && <div className="queue-banner is-setup">Search Console isn&apos;t connected, so only site problems and articles can be listed. {client && <Link href={`/clients/${client.id}/edit#channels`} className="font-semibold underline">Connect it in Client setup</Link>}</div>}
     {frozen.length > 0 && (client

@@ -94,29 +94,31 @@ export function historyLines(changes: HistoryChange[], ideas: HistoryIdea[], noC
     l.due = !l.result && (l.state === "live" || l.state === "checking") && l.changes.some((c) => canMeasure(c.field)) && !noClicks.has(l.clientId) ? after(l.at, l.ideas.length ? WAIT.idea : WAIT.change) : null;
   }
   const alone = ideas.filter((i) => !covered.has(i.id)).map((i): Line => {
-    const at = date(i.data.doneAt) ?? date(i.data.appliedAt) ?? i.createdAt, result = measuredResult(i.data);
-    return { id: i.id, clientId: i.clientId, page: ideaPage(i), what: i.type === "refresh" ? "Page text" : "SEO title and meta description", state: "done", at, changes: [], ideas: [i], result, due: !result && ideaPage(i) && !noClicks.has(i.clientId) ? after(at, WAIT.idea) : null };
+    // A title the Hub wrote into Shopify itself is live, or undone; everything else here was made by hand.
+    const shop = i.data.applied as { at?: string; undoneAt?: string } | undefined, undone = date(shop?.undoneAt), state: State = undone ? "undone" : shop ? "live" : "done";
+    const at = undone ?? date(i.data.doneAt) ?? date(i.data.appliedAt) ?? date(shop?.at) ?? i.createdAt, result = undone ? null : measuredResult(i.data);
+    return { id: i.id, clientId: i.clientId, page: ideaPage(i), what: i.type === "refresh" ? "Page text" : "SEO title and meta description", state, at, changes: [], ideas: [i], result, due: !undone && !result && ideaPage(i) && !noClicks.has(i.clientId) ? after(at, WAIT.idea) : null };
   });
   return [...lines.values(), ...alone].sort((a, b) => b.at.getTime() - a.at.getTime());
 }
 
 // ─── Filters ────────────────────────────────────────────
-export const FILTERS = { all: "All", needs: "Needs you", live: "Live", undone: "Undone or rejected", improved: "Improved", worse: "Got worse", same: "No clear change", little: "Too little data", later: "Not measured yet" } as const;
+export const FILTERS = { all: "All", open: "Not live yet", live: "Live", undone: "Undone or rejected", improved: "Improved", worse: "Got worse", same: "No clear change", little: "Too little data", later: "Not measured yet" } as const;
 export type Filter = keyof typeof FILTERS;
 const OF: Record<Filter, (l: Line) => boolean> = {
-  all: () => true, needs: (l) => !!STATE[l.state].needs, live: (l) => ["live", "checking", "not_seen", "done"].includes(l.state), undone: (l) => ["undone", "rejected", "replaced"].includes(l.state),
+  all: () => true, open: (l) => l.state === "waiting" || !!STATE[l.state].needs, live: (l) => ["live", "checking", "done"].includes(l.state), undone: (l) => ["undone", "rejected", "replaced"].includes(l.state),
   improved: (l) => l.result?.verdict === "improved", worse: (l) => l.result?.verdict === "worse", same: (l) => l.result?.verdict === "no_change", little: (l) => l.result?.verdict === "not_enough_data", later: (l) => !!l.due,
 };
 export const filterLines = (lines: Line[], f: Filter) => lines.filter(OF[f]);
 /** The address says what to show; the earlier names still open the matching list. */
-const EARLIER = new Map<string | undefined, Filter>([["active", "needs"], ["waiting", "needs"], ["done", "live"]]);
+const EARLIER = new Map<string | undefined, Filter>([["active", "open"], ["waiting", "open"], ["done", "live"]]);
 export const filterOf = (v: string | undefined): Filter => EARLIER.get(v) ?? (v && Object.hasOwn(FILTERS, v) ? (v as Filter) : "all");
 
 /** What belongs in the weekly e-mail: put on the website since then, judged since then, and waiting for somebody. */
 export const weekOf = (lines: Line[], since: number) => ({
   live: lines.filter((l) => ["live", "checking", "done"].includes(l.state) && l.at.getTime() >= since),
   results: lines.filter((l) => l.state !== "undone" && l.result && l.result.verdict !== "not_enough_data" && Date.parse(l.result.at ?? "") >= since),
-  needs: filterLines(lines, "needs"),
+  needs: lines.filter((l) => STATE[l.state].needs),
 });
 
 // ─── The one next step ──────────────────────────────────

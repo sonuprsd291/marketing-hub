@@ -4,7 +4,7 @@ import { changeHits } from "../advice-rules";
 import { recordFeedback } from "../ai-learning";
 import { outcomeOf } from "../ai-learning-rules";
 import { fetchSitemapUrls, sitemapList } from "../sitemap";
-import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, clients, seoChanges, contentIdeas, seoIssues, siteConnections, seoWorkflow, seoPages, type Client, type SeoChange, type ChangeField, type ChangeRoute } from "../db";
 import { pluginVersion, updateUrl } from "../wp-plugin";
 import { submitUrlsToBing, submitSitemapToGoogle } from "../tech-fix";
@@ -20,6 +20,7 @@ import { readTarball, locate, applyEdit, type Edit } from "./code-edit";
 import { parsePlan, pluginPayload, rebasePlan, type PageStructure } from "./blocks";
 import { getRepo, repoClient } from "./repos";
 import { indexNowBody, indexNowResult, isIndexNowKey } from "../seo-sop-site";
+import { hubBlock, hubsOwn, keepLabels } from "../schema-plan";
 import { freezeReason, recordRelease, riskFor, undoRelease } from "../seo-safe";
 
 const OPEN: SeoChange["status"][] = ["draft", "approved", "queued", "manual", "failed"];
@@ -126,6 +127,12 @@ async function redirectGuard(clientId: string, from: string, to: string) {
   return risk.level === "none" ? null : { risk, advice: `${risk.text} Keep the page and link it to ${new URL(to, from).pathname} instead.` };
 }
 
+/** The Hub's own structured data for a page, waiting or live. The website keeps one block per page, so the next one has to hold it too. A page can still show an older copy of itself. */
+export async function hubSchema(clientId: string, url: string): Promise<string | null> {
+  const key = changeKey(url, "schema"), rows = await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, clientId), eq(seoChanges.field, "schema"))).orderBy(desc(seoChanges.createdAt));
+  return hubsOwn(rows.filter((r) => changeKey(r.url, r.field, r.target) === key));
+}
+
 /** Saves a proposed change as a draft (nothing touches the website). Repeated proposals for the same spot update the open draft. */
 export async function proposeChange(p: Proposal) {
   const c = await db.query.clients.findFirst({ where: eq(clients.id, p.clientId) });
@@ -134,12 +141,17 @@ export async function proposeChange(p: Proposal) {
   if (p.field === "alt" && !target.src) throw new Error("Alt text needs the image address.");
   if (p.field === "redirect") target.from = target.from ?? url;
   if (p.field === "site_file" && !isSiteFilePath(target.path ?? "")) throw new Error("Only /llms.txt or an IndexNow key file can be published.");
-  const after = cleanValue(p.field, p.after);
+  let after = cleanValue(p.field, p.after);
   let before = p.before;
   let moved: string | null = null;
   if (before === undefined && p.field !== "redirect" && p.field !== "content") {
     const page = await fetchPage(url).catch(() => null);
-    if (page) { before = extractField(page.html, p.field, target) ?? ""; moved = page.moved; }
+    // Labels of the theme and other plugins stay on the page: only the Hub's own block is replaced.
+    if (page) { before = p.field === "schema" ? hubBlock(page.html) : extractField(page.html, p.field, target) ?? ""; moved = page.moved; }
+    if (p.field === "schema") {
+      if (page && isLive(page.html, "schema", after)) throw new Error("The page already has exactly this structured data.");
+      after = cleanValue("schema", keepLabels(after, (await hubSchema(c.id, url)) ?? before ?? ""));
+    }
   } else if (needsPage(p.field)) moved = await movedNow(url);
   if (moved && needsPage(p.field)) throw new Error(`Not saved. ${movedRefusal(url, moved)}`);
   // Page unreachable right now: use the value from the last page check, so the preview and undo are not blank.
