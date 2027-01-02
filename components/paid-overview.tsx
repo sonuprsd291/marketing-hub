@@ -146,9 +146,9 @@ export async function PaidOverview({ searchParams, platform }: { searchParams: S
               ]}
             />
           </Card>}
-          {platform !== "meta" && <Fold title="Campaigns" hint={campaigns.length ? `${campaigns.length} · ${prettyRange(current)}` : "None to show for these dates"} open={!!platform} className="mt-6" padded={false}>
+          {platform !== "meta" && <Fold title="Campaigns" hint={campaigns.length ? `${campaigns.length} · ${prettyRange(current)}` : campaignDetail.errors.length ? "Unavailable right now" : "None to show for these dates"} open={!!platform} className="mt-6" padded={false}>
             {campaignDetail.errors.map(error=><p key={error} role="status" className="px-5 py-3 text-xs text-amber-700">{error}</p>)}
-            {campaigns.length ? <CampaignTable rows={campaigns} currency={client.currency} ecommerce={ecommerce} /> : <p className="p-5 text-sm text-gray-500">No campaign data yet — sync this client.</p>}
+            {campaigns.length ? <CampaignTable rows={campaigns} currency={client.currency} ecommerce={ecommerce} /> : !campaignDetail.errors.length && <p className="p-5 text-sm text-gray-500">No campaigns to show for these dates.</p>}
           </Fold>}
           {platform === "meta" && <Suspense key={`${client.id}:${current.start}:${current.end}`} fallback={<Card title="Campaigns, ad sets and ads" className="mt-6"><p role="status" className="text-sm text-gray-500">Loading campaigns and ads from Meta…</p></Card>}><MetaAdLevel client={client} range={current} /></Suspense>}
         </>

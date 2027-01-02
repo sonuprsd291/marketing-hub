@@ -5,8 +5,8 @@ import { AD_PHASES, AD_STEPS, adAuto, adHref, adNext, adPhaseRow, adPhaseStates,
 import { channelPage } from "../lib/channel-navigation.ts";
 
 const TODAY = "2026-12-23"; // a Wednesday
-const on = { offered: true, connected: true, spend30: 20000, results30: 100, spend7: 5000, results7: 25, spend3: 2000, limit: 500, last: "22 Dec", stale: false };
-const none = { ...on, spend30: 0, results30: 0, spend7: 0, results7: 0, spend3: 0, last: null }, off = { ...none, offered: false, connected: false };
+const on = { offered: true, connected: true, data30: true, spend30: 20000, results30: 100, spend7: 5000, results7: 25, spend3: 2000, limit: 500, last: "22 Dec", stale: false };
+const none = { ...on, data30: false, spend30: 0, results30: 0, spend7: 0, results7: 0, spend3: 0, last: null }, off = { ...none, offered: false, connected: false };
 const good = { meta: on, google: on, currency: "INR", ecommerce: false, budget: 50000, projected: 50000, daysGone: 22, goal: 150, ownGoal: false, missingProfile: 0, copy: 2, alerts: 0, changes: 0, ideas: 0, rules: 1, report: "sent", reportMonth: "November" };
 const f = (x = {}) => ({ ...good, ...x }), tick = (at = "2026-12-22T06:00:00Z", more = {}) => ({ at, by: "Asha", ...more });
 const everything = Object.fromEntries(AD_STEPS.flatMap((s) => s.items.map((i) => [i.id, tick()])));
@@ -45,6 +45,12 @@ test("problems come first and say how to fix them", () => {
   assert.match(item(s, "meta.cost").detail, /₹1,400 per lead \(limit ₹500\)/); assert.match(item(s, "check.pace").detail, /140%/); assert.match(item(s, "check.pace").how, /Lower the budget/);
   assert.equal(adPhaseStates(s)[2].open.id, "meta.cost");
   assert.equal(adNext(states({ meta: { ...on, results30: 0 }, google: { ...on, results30: 0 } }), 1)[0].item.id, "setup.tracking");
+});
+test("leads can't be checked yet: nothing connected, no data and no spend are three different reasons", () => {
+  const why = (meta, google) => adAuto("setup.tracking", f({ meta, google })).detail.replace(/, so nothing to check yet$/, "");
+  assert.equal(why({ ...none, connected: false }, off), "No ad account connected");
+  assert.equal(why(none, off), "No ad data in the last 30 days"); assert.equal(why({ ...none, last: "12 Nov" }, none), "No ad data in the last 30 days", "the latest data is older");
+  assert.equal(why({ ...none, last: "22 Dec", data30: true }, none), "No ad spend in the last 30 days", "data arrived and nothing was spent");
 });
 test("a new client follows the steps; weekly checks wait until ads run", () => {
   const s = states({ meta: { ...none, connected: false }, google: off, budget: null, missingProfile: 5, copy: 0, rules: 0, report: null });

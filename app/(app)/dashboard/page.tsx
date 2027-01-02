@@ -93,7 +93,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
                 // A client with several businesses: one total line, then each business underneath.
                 const total = many ? <tr key={`group:${group.name}`} className="bg-slate-50/70">
                   <td className="font-semibold">{group.name} <span className="ml-1 text-[10px] font-normal text-slate-400">{group.businesses.length} businesses</span></td>
-                  <LineCells of={clientCells(group.businesses, sent)} businesses={group.businesses} className="font-medium" />
+                  <LineCells of={clientCells(group.businesses, sent, "businesses")} businesses={group.businesses} className="font-medium" />
                   <td></td>
                 </tr> : null;
                 return [total, ...group.businesses.map((c) => (
@@ -113,15 +113,16 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
   );
 }
 
-/** The figures of one line in the table: one client, or the businesses of a client together. A dash or a missing change says why, unless the client doesn't have that service. */
+/** The figures of one line in the table: one client, or the businesses of a client together. A dash or a missing change says why, unless the client doesn't have that service, and a total says how many accounts or businesses its change compares. */
 function LineCells({ of: { paid, search, site }, businesses, className }: { of: ReturnType<typeof clientCells>; businesses: Client[]; className?: string }) {
   const shop = businesses.every(isEcommerce), results = (t: Totals) => (shop ? t.purchases : t.leads), spend = (t: Totals) => t.spend, m = (v: number) => money(v, businesses[0].currency);
   const td = cn("text-right tabular-nums", className), small = (text: string) => <span className="whitespace-nowrap text-[10px] text-slate-400">{text}</span>;
-  const why = (s: SourceCells, sold = true) => (sold && s.short ? small(s.short) : null);
-  const cell = ({ value, cur, prev }: ReturnType<SourceCells["count"]>, note: React.ReactNode) => <td className={td}>{value} {note} <Delta cur={cur} prev={prev} /></td>;
+  // How many a total compares goes on its own line, which may wrap: three of them side by side would make the table wider than a laptop screen.
+  const why = (s: SourceCells, sold = true) => (!sold || !s.short ? null : s.has.now && businesses.length > 1 ? <div className="text-[10px] text-slate-400">{s.short}</div> : small(s.short));
+  const cell = ({ value, cur, prev }: ReturnType<SourceCells["count"]>, note?: React.ReactNode, label?: React.ReactNode) => <td className={td}>{value} {label} <Delta cur={cur} prev={prev} /> {note}</td>;
   return <>
     {cell(paid.count(spend, m), why(paid, businesses.some(offersAds)))}
-    {cell(paid.count(results, (v) => num(v, 1)), paid.has.now && small(shop ? "purchases" : "leads / conv."))}
+    {cell(paid.count(results, (v) => num(v, 1)), null, paid.has.now && small(shop ? "purchases" : "leads / conv."))}
     <td className={td}>{paid.per(spend, results, m).value}</td>
     {cell(search.count((t) => t.clicks, num), why(search, businesses.some((c) => offers(c, "seo"))))}
     {cell(site.count((t) => t.sessions, num), why(site))}

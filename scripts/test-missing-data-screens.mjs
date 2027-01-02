@@ -107,11 +107,12 @@ test("Google profile, by branch: the same rule", async () => {
 
 // ─── The channel reports ────────────────────────────────
 const search = (clicks, impressions, position) => t({ clicks, impressions, positionSum: impressions * position }), ads = (o) => t({ spend: 4000, impressions: 90000, clicks: 1500, leads: 40, ...o });
-async function report(channel, now, before, o, google_ads = {}) {
+async function reportPage(channel, now, before, o, google_ads = {}) {
   const source = channel === "seo" ? "gsc" : "meta", c = client(o);
   const { ChannelReports } = hub(edges(c, { figures: { [source]: { now, before }, google_ads }, standIns: { "components/ad-workflow.tsx": every(nothing) } }))("components/channel-reports.tsx");
-  return /imported daily data (.*?) Performance over/.exec(await seen(element(ChannelReports, { channel, searchParams: DATES })))[1];
+  return seen(element(ChannelReports, { channel, searchParams: DATES }));
 }
+const report = async (...args) => /imported daily data (.*?) Performance over/.exec(await reportPage(...args))[1];
 test("SEO report: no data, too little data and 0 are three different results", async () => {
   const last = search(510, 13500, 9.1), cards = (clicks, seen, ctr, position) => `Organic clicks ${clicks} Impressions ${seen} CTR ${ctr} Average position ${position}`;
   assert.equal(await report("seo", search(540, 13500, 8.3), last), cards("540 ↑5.9% good", "13,500 ±0%", "4.00%", "8.3"));
@@ -128,6 +129,16 @@ test("Ads report: the same rule, and no return of 0.00x for a client whose sales
   assert.equal(await report("paid", t(), ads()), cards(EMPTY, EMPTY, EMPTY, EMPTY));
   assert.equal(await shop(ads({ purchases: 20, purchaseRevenue: 16000 })), "Ad spend ₹4,000 ±0% Attributed purchases 20 Purchase CPA ₹200 Platform purchase ROAS 4.00x");
   assert.equal(await shop(ads()), "Ad spend ₹4,000 ±0% Attributed purchases 0 Purchase CPA — Platform purchase ROAS 0.00x", "a shop that sold nothing through ads");
+});
+test("SEO and Ads report: nothing connected is not the same as no data for these dates", async () => {
+  const card = async (channel, o, now) => /imported daily data (.*?) (Latest Search Console|Platform attribution)/.exec(await reportPage(channel, now, undefined, o))[1];
+  const late = "No imported data for this report period Choose covered dates or sync this client.", off = { metaAdAccountId: null, googleAdsCustomerId: null };
+  assert.equal(await card("seo"), late);
+  assert.equal(await card("seo", { gscSiteUrl: null }), "Acme has no Search Console property Add one");
+  assert.equal(await card("paid"), late);
+  assert.equal(await card("paid", { googleAdsCustomerId: null }), late, "one of the two accounts is enough");
+  assert.equal(await card("paid", off), "Acme has no ad accounts Connect Meta or Google Ads");
+  assert.match(await card("seo", { gscSiteUrl: null }, search(540, 13500, 8.3)), /^Organic clicks 540 /, "days stored while it was connected still show");
 });
 /** Google Ads beside Meta, with data in only one of the two periods: the sum is compared with nothing, and the account is named. */
 const ONE_SIDED = { stopped: { before: ads() }, started: { now: ads() } }, NOTE = { stopped: "No data for Google Ads in this period", started: "No earlier data for Google Ads" };
@@ -357,12 +368,13 @@ test("Search performance, its tables: under 10 impressions is too little data fo
   assert.deepEqual(lines(page, "Quick wins — positions 4–7", "Striking distance"), { steady: "9.00% 5.2 ↑0.9 good", "rare before": "2.00% 6.0" }, "9 impressions before: not up 22 places");
   assert.deepEqual(lines(page, "Top pages · selected dates", "Next step"), RATES);
 });
+/** A client's own page. `standIns`: what answers in place of Google and Meta. */
+async function clientPage(figures, o, found = SEARCHES, standIns = {}) {
+  const c = client(o), { default: Page } = hub(edges(c, { ...found, figures, standIns: { ...found.standIns, "lib/queries.ts": { getClientOr404: async () => c }, ...Object.fromEntries(["client-header", "setup-notice", "lead-results", "ai-lessons-card"].map((part) => [`components/${part}.tsx`, every(nothing)])), ...standIns } }))("app/(app)/clients/[id]/page.tsx");
+  return seen(await Page({ params: Promise.resolve({ id: "1" }), searchParams: DATES }));
+}
 test("A client's own page: the same for its top search terms, and for a sum with data from only one of Meta and Google Ads", async () => {
-  const see = async (figures, o) => {
-    const c = client(o), { default: Page } = hub(edges(c, { ...SEARCHES, figures, standIns: { ...SEARCHES.standIns, "lib/queries.ts": { getClientOr404: async () => c }, ...Object.fromEntries(["client-header", "setup-notice", "lead-results", "ai-lessons-card"].map((part) => [`components/${part}.tsx`, every(nothing)])) } }))("app/(app)/clients/[id]/page.tsx");
-    return seen(await Page({ params: Promise.resolve({ id: "1" }), searchParams: DATES }));
-  };
-  const meta = { now: ads(), before: ads({ spend: 5000 }) }, tiles = async (google_ads, o) => / (Ad spend .*?) Organic clicks /.exec(await see({ meta, google_ads }, o))[1], three = (...v) => `Ad spend ${v[0]} Leads / conv. ${v[1]} Cost per lead ${v[2]}`;
+  const see = clientPage, meta = { now: ads(), before: ads({ spend: 5000 }) }, tiles = async (google_ads, o) => / (Ad spend .*?) Organic clicks /.exec(await see({ meta, google_ads }, o))[1], three = (...v) => `Ad spend ${v[0]} Leads / conv. ${v[1]} Cost per lead ${v[2]}`;
   assert.deepEqual(lines(await see({}), "Top search terms", "Recent reports"), RATES);
   assert.equal(await tiles({ now: ads(), before: ads({ spend: 5000 }) }), three("₹8,000 ↓20.0% bad", "80 ±0%", "₹100 ↓20.0% good"));
   assert.equal(await tiles(ONE_SIDED.stopped), three(...["₹4,000", "40", "₹100"].map((x) => `${x} ${NOTE.stopped}`)));
@@ -370,6 +382,24 @@ test("A client's own page: the same for its top search terms, and for a sum with
   assert.equal(await tiles(ONE_SIDED.stopped, { googleAdsCustomerId: null }), three(...["₹4,000", "40", "₹100"].map((x) => `${x} Google Ads not connected`)));
   assert.match(await see({ meta: { before: ads() } }), / Ad spend — No data in this period Leads \/ conv\. — No data in this period Cost per lead — No data in this period /);
   assert.match(await see({}, { metaAdAccountId: null, googleAdsCustomerId: null }), / Ad spend — Not connected Leads \/ conv\. — Not connected Cost per lead — Not connected /);
+});
+
+/** Google and Meta can't be read. */
+const no = async () => { throw Error("no access"); }, UNREAD = { "lib/integrations/google.ts": { gscQuery: no }, "lib/integrations/meta.ts": { metaCampaignInsights: no }, "lib/jobs/sync.ts": { googleAdsCampaigns: no } };
+test("A client's own page: lists that were read and are empty don't ask for a sync, and a list nobody could read is not called empty", async () => {
+  const lists = async (...args) => / (Campaigns .*?) Recent reports /.exec(await clientPage({}, {}, ...args))[1], failed = "Unavailable right now";
+  assert.equal(await lists(seo({}, {})), "Campaigns None to show for these dates No campaigns to show for these dates. Top search terms None listed Google lists no searches for 1 Nov – 30 Nov 2026.");
+  assert.equal(await lists(seo({}, {}), UNREAD), `Campaigns ${failed} Google Ads and Meta Ads campaign details are unavailable for these dates. Check connections Top search terms ${failed} Search terms for these dates are unavailable right now. Check connections`);
+  assert.match(await lists(), /Top search terms Most clicks: steady /);
+});
+test("Ads overview, one client: the same for its campaigns", async () => {
+  const campaigns = async (standIns) => {
+    const found = seo({}, {}), parts = ["ad-workflow", "paid-autopilot", "paid-data-gaps", "meta-ad-level"].map((part) => [`components/${part}.tsx`, every(nothing)]);
+    return / (Campaigns .*?) Where the work stands /.exec(await seen(element(hub(edges(client(), { ...found, standIns: { ...found.standIns, ...Object.fromEntries(parts), ...standIns } }))("components/paid-overview.tsx").PaidOverview, { searchParams: DATES })))[1];
+  };
+  const off = (name) => `${name} campaign details are unavailable for this period. Check the connection or try again.`;
+  assert.equal(await campaigns(), "Campaigns None to show for these dates No campaigns to show for these dates.");
+  assert.equal(await campaigns(UNREAD), `Campaigns Unavailable right now ${off("Meta Ads")} ${off("Google Ads")}`);
 });
 
 // ─── Search data and local searches ─────────────────────
@@ -398,12 +428,13 @@ test("Local searches: the same rule", async () => {
 
 // ─── Ads set-up and the line about data sources ─────────
 test("Ads set-up: connected without any data yet is not ₹0, and not the same as not connected", async () => {
-  const platform = (o) => ({ offered: true, connected: true, limit: null, spend30: 4000, results30: 40, spend7: 900, results7: 9, spend3: 300, last: "30 Nov", stale: false, ...o }), none = { last: null, spend30: 0, results30: 0 };
+  const platform = (o) => ({ offered: true, connected: true, limit: null, data30: true, spend30: 4000, results30: 40, spend7: 900, results7: 9, spend3: 300, last: "30 Nov", stale: false, ...o }), none = { last: null, data30: false, spend30: 0, results30: 0 };
   const rows = async (meta, google) => {
     const facts = { meta: platform(meta), google: platform(google), currency: "INR", ecommerce: false }, { AdSetupPage } = hub(edges(client(), { standIns: { "lib/ad-workflow.ts": { adWorkflowFor: async () => new Map([["1", { states: [], facts }]]) } } }))("components/ad-workflow.tsx");
     return between(await seen(element(AdSetupPage, { searchParams: {} })), "Leads, 30 days", "Monthly budget");
   };
   assert.equal(await rows({}, none), "Meta Ads Working 30 Nov ₹4,000 40 Google Ads No data yet – – –");
+  assert.equal(await rows({}, { ...none, last: "20 Oct" }), "Meta Ads Working 30 Nov ₹4,000 40 Google Ads No data in 30 days 20 Oct – –", "the latest data is older: no spend of ₹0.00");
   assert.equal(await rows({ spend30: 0, results30: 0 }, { ...none, connected: false }), "Meta Ads No spend yet 30 Nov ₹0.00 0 Google Ads Connect Google Ads – – –", "data arrives and nothing was spent: a real 0");
 });
 test("Data sources: nothing connected reads as two words, not one", async () => {

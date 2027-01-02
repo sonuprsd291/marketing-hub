@@ -118,9 +118,9 @@ test("Home, Results tab: the cards for one client", async () => {
   for (const [figures, note, ...v] of [[STOPPED, NOTE.stopped, "₹4,000", "60", "₹66.67"], [STARTED, NOTE.started, "₹18,000", "240", "₹75.00"]]) assert.equal(await cards(figures), five(...v.map((x) => `${x} ${note}`), "600 ↓20.0% bad", "2,400 ↓20.0% bad"), note);
 });
 test("Home, Results tab: the table by client, also for a client with several businesses and for a shop", async () => {
-  const group = { clientGroup: "Group" }, clients = [client("Both"), client("Stopped"), client("New"), client("Zeros"), client("Shop", SHOP), client("Shop stopped", SHOP), client("X east", group), client("X west", group)];
+  const group = { clientGroup: "Group" }, full = { clientGroup: "Full" }, clients = [client("Both"), client("Stopped"), client("New"), client("Zeros"), client("Shop", SHOP), client("Shop stopped", SHOP), client("X east", group), client("X west", group), client("Y east", full), client("Y west", full)];
   const shop = { meta: { now: sold(6000, 120, 90000), before: sold(7500, 150, 120000) } };
-  const page = await home(clients, { Both: FULL, Stopped: only("before"), New: only("now"), Zeros: ZEROS, Shop: shop, "Shop stopped": only("before", shop), "X east": FULL, "X west": only("before") }, RESULTS);
+  const page = await home(clients, { Both: FULL, Stopped: only("before"), New: only("now"), Zeros: ZEROS, Shop: shop, "Shop stopped": only("before", shop), "X east": FULL, "X west": only("before"), "Y east": FULL, "Y west": FULL }, RESULTS);
   const row = (name, next) => page.split(/ Last sync /)[1].split(`${name} `)[1].split(` today`)[0].split(next ?? "\n")[0].trim(), busy = "₹18,000 ↓20.0% bad 240 leads / conv. ↓20.0% bad ₹75.00 600 ↓20.0% bad 2,400 ↓20.0% bad";
   assert.equal(row("Both"), busy);
   assert.equal(row("Stopped"), "— No data — — — No data — No data");
@@ -128,8 +128,9 @@ test("Home, Results tab: the table by client, also for a client with several bus
   assert.equal(row("Zeros"), "₹4,000 ±0% 0 leads / conv. ±0% — 0 ±0% 2,400 ±0%");
   assert.equal(row("Shop"), "₹6,000 ↓20.0% bad 120 purchases ↓20.0% bad ₹50.00 — No data — No data");
   assert.equal(row("Shop stopped"), "— No data — — — No data — No data");
-  // The total adds up whatever there is, but only the business with data in both periods is compared; the other shows a dash under it.
-  assert.equal(row("Group 2 businesses", "X east"), busy);
+  // The total adds up whatever there is, but only the business with data in both periods is compared, and the line says so.
+  assert.equal(row("Group 2 businesses", "X east"), "₹18,000 ↓20.0% bad 2 of 4 accounts compared 240 leads / conv. ↓20.0% bad ₹75.00 600 ↓20.0% bad 1 of 2 businesses compared 2,400 ↓20.0% bad 1 of 2 businesses compared");
+  assert.equal(row("Full 2 businesses", "Y east"), "₹36,000 ↓20.0% bad 480 leads / conv. ↓20.0% bad ₹75.00 1,200 ↓20.0% bad 4,800 ↓20.0% bad", "all of them compared: nothing to add");
   assert.equal(row("X east"), busy);
   assert.equal(row("X west"), "— No data — — — No data — No data");
 });
@@ -139,7 +140,7 @@ test("Home, Results tab: the table names the ad account behind a missing change,
   assert.equal(row("Stopped"), `₹4,000 No data for Google Ads 60 leads / conv. ₹66.67 ${rest}`);
   assert.equal(row("Started"), `₹18,000 No earlier data for Google Ads 240 leads / conv. ₹75.00 ${rest}`);
   assert.equal(row("Off"), `₹4,000 Google Ads not connected 60 leads / conv. ₹66.67 ${rest}`);
-  assert.equal(row("Group 2 businesses", "X east"), "₹22,000 ↓20.0% bad 300 leads / conv. ↓20.0% bad ₹73.33 1,200 ↓20.0% bad 4,800 ↓20.0% bad");
+  assert.equal(row("Group 2 businesses", "X east"), "₹22,000 ↓20.0% bad 3 of 4 accounts compared 300 leads / conv. ↓20.0% bad ₹73.33 1,200 ↓20.0% bad 4,800 ↓20.0% bad");
   assert.equal(row("X west"), `₹4,000 No data for Google Ads 60 leads / conv. ₹66.67 ${rest}`);
 });
 test("Home, Results tab: not connected is not the same as no data, and a service the client doesn't have says neither", async () => {

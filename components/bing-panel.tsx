@@ -12,7 +12,7 @@ import { Card, Stat, Table } from "@/components/ui";
 
 const path = (u: string) => u.replace(/^https?:\/\/[^/]+/, "") || "/";
 
-/** Bing Webmaster clicks, impressions and top queries/pages for one client. Hidden when Bing is not connected for this client. */
+/** Bing Webmaster clicks, impressions and top queries/pages for one client. Hidden only when Bing is not connected for this client: with nothing for these dates, the tiles say so. */
 export async function BingPanel({ client, cur, prev }: { client: Client; cur: Range; prev: Range }) {
   const key = await getBingKey();
   if (!key || !client.website) return null;
@@ -24,7 +24,6 @@ export async function BingPanel({ client, cur, prev }: { client: Client; cur: Ra
     if (!site) return null;
     [queries, pages] = await Promise.all([bingQueries(key, site.url, cur.start), bingPages(key, site.url, cur.start)]);
   } catch { note = "Bing query details could not be loaded right now."; }
-  if (!c.clicks && !c.impressions && !queries.length && !note) return null;
   const head = (label: string) => [label, "Clicks", "Impr.", "Pos."], s = searchCells(c, p);
   const align = ["left", "right", "right", "right"] as ("left" | "right")[];
   return (
