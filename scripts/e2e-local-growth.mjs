@@ -83,6 +83,7 @@ test("enquiries by page: days the Business Suite was not read are missing, not w
     assert.deepEqual((await said({ lastSyncAt: day(34), lastError: "No access." }))[2], { now: false, before: true });
     await db.insert(crmLeads).values(lead(20));
     assert.deepEqual(await said({ lastSyncAt: day(12) }), [1, 3, undefined, `Enquiries after ${utcDay(12)} can be missing`]);
+    assert.deepEqual(await said({ lastSyncAt: null, lastError: "No access." }), [1, 3, undefined, "Some enquiries can be missing"], "never read: these are from the address it had before");
   } finally { for (const t of [crmLeads, clientIntegrations]) await db.delete(t).where(eq(t.clientId, other.id)); }
 });
 test("the month's searches appear when a report is shown and are never saved in it", async () => {

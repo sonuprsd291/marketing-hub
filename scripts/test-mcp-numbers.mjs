@@ -201,6 +201,7 @@ test("the days ads, leads and orders were read for", async () => {
   const leads = async (links, first = []) => (await connector({ "lib/db/index.ts": database({ crm_leads: first }) }, {}, "lib/crm-sync.ts").leadDays(links)).map(({ from, to }) => [from, to]);
   assert.deepEqual(await leads([link(), link({ provider: "indiamart" })]), [["2025-10-27", "2026-12-10"], ["2026-11-24", "2026-12-10"]], "the Business Suite goes 400 days back, IndiaMART 7");
   assert.deepEqual(await leads([link({ provider: "indiamart", config: { pulledTo: "2026-12-05T10:00:00Z" } })], [{ origin: "indiamart", at: "2026-11-02" }]), [["2026-11-02", "2026-12-05"]], "IndiaMART can be behind its last call");
+  assert.deepEqual(await leads([link()], [{ origin: "dbs_suite", at: "2025-01-15" }]), [["2025-10-27", "2026-12-10"]], "an older lead can be from the address the Business Suite had before");
   assert.deepEqual(await leads([link({ lastSyncAt: null })]), []);
 
   const orders = (first, last, lastSuccess) => connector({ "lib/db/index.ts": database({ store_orders: [{ first, last }] }), "lib/settings.ts": { getSetting: async (key) => (key === "data_history:1:store_orders" && lastSuccess ? JSON.stringify({ lastSuccess }) : null) } }, {}, "lib/store-orders.ts").orderDays("1");

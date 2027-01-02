@@ -41,6 +41,6 @@ export async function pageLeadsFor(c: Client, cur: Range, prev: Range): Promise<
   ]);
   const found = pageLeads({ source: useCrm ? "crm" : "ga4", website: c.website, cur: counts[0], prev: counts[1], clicks, worked });
   if (!found || !useCrm) return found ?? undefined;
-  const read = await leadDays((await linksOf(c.id)).filter((l) => l.provider === "dbs_suite" || l.provider === "indiamart"));
-  return withReadDays(found, { cur, prev }, read, read.find((x) => x.link.provider === "dbs_suite"));
+  const links = (await linksOf(c.id)).filter((l) => l.provider === "dbs_suite" || l.provider === "indiamart"), read = await leadDays(links);
+  return withReadDays(found, { cur, prev }, links.map((l) => read.find((x) => x.link === l) ?? null), read.find((x) => x.link.provider === "dbs_suite"));
 }

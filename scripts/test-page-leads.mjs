@@ -69,6 +69,10 @@ test('enquiries for days the CRM was not read are missing, not none',()=>{
   assert.deepEqual(read(counted(6,0),{from:'2026-11-01',to:'2026-12-01'})[0],{now:true,before:false});
   assert.deepEqual(read(counted(0,6),undefined),[{now:false,before:true},undefined,1],'the CRM is not connected any more');
   assert.deepEqual(read(counted(6,4),to('2026-12-01'),[to('2026-11-25')])[1],'Enquiries after 25 Nov 2026 can be missing','IndiaMART is part of the total');
+  const never=(d,...other)=>{const x=withReadDays(d,r,[null,...other],undefined);return [x.known,x.missing,x.quiet.length];};
+  assert.deepEqual(never(counted(6,4)),[undefined,'Some enquiries can be missing',0],'linked and never read: these are from the address it had before');
+  assert.deepEqual(never(counted(0,6),to('2026-11-25')),[{now:false,before:true},'Some enquiries can be missing',0],'IndiaMART was read, the Business Suite was not');
+  assert.equal(pageLeadsLine(withReadDays(counted(6,4),r,[null],undefined)),'Enquiries by landing page: /a 6. Total 6, 6 of them from search. Some enquiries can be missing: unknown, not 0.');
   assert.equal(pageLeadsLine(withReadDays(counted(6,4),r,[to('2026-11-20')],to('2026-11-20'))),'Enquiries by landing page: /a 6. Total 6, 6 of them from search. Enquiries after 20 Nov 2026 can be missing: unknown, not 0.','and nothing is compared');
 });
 
