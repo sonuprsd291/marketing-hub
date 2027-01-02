@@ -45,14 +45,15 @@ export function shapeWork(raw: Record<string, WorkItem[]>): AllWork | undefined 
   return total ? { total, brief, groups } : undefined;
 }
 
-/** The line for an answered review. Only the client's own report says who wrote it. */
-export const replyLine = (rating: number, reviewer: string | null) => `Replied to a ${rating}-star review${reviewer ? ` from ${reviewer}` : ""}`;
-const withoutReviewer = (line: string) => line.replace(/^(Replied to a \d-star review) from [\s\S]+$/, "$1");
+/** An answered review in the work list. Only the client's own report says who wrote it, on purpose. */
+export const answeredReview = (rating: number, reviewer: string | null) => `Replied to a ${rating}-star review${reviewer ? ` from ${reviewer}` : ""}`;
+/** The same line without the name. */
+const unnamed = (what: string) => what.replace(/^(Replied to a \d-star review) from [\s\S]*$/, "$1");
 
-/** One sentence for the AI's briefing. It doesn't say who wrote a review: the summary the AI writes also leaves the Hub through the Claude connector. */
+/** One sentence for the AI summary. It leaves out who wrote a review, so the summary can't repeat it. */
 export function workSentence(w: AllWork | undefined): string | null {
   if (!w) return null;
-  return `Work done by the agency this period: ${w.brief.map((b) => `${b.label}${b.examples.length ? ` (e.g. ${b.examples.map(withoutReviewer).join("; ")})` : ""}`).join("; ")}.`;
+  return `Work done by the agency this period: ${w.brief.map((b) => `${b.label}${b.examples.length ? ` (e.g. ${b.examples.map(unnamed).join("; ")})` : ""}`).join("; ")}.`;
 }
 
 /** Work logged by hand (GitHub, WordPress, a developer): pages changed on one day for one reason are one line. */

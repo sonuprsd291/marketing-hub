@@ -6,17 +6,17 @@
 import { hideName } from "./mcp-local-rules";
 
 export type Theme = { theme: string; count: number; quote: string; /** The branch most of them are about, when it stands out. */ branch: string | null; fix?: string };
-export type ReviewInsightsData = { read: number; praise: Theme[]; complaints: Theme[]; phrases: string[]; /** The quotes were saved without the names of people who sign their review. Themes saved earlier need `hideSigned`. */ nameless?: true };
-/** `reviewer` is only here to be taken out of the text. */
-export type ReviewIn = { rating: number; comment: string; reviewer: string | null; branch: string | null };
-type Written = { comment: string | null; reviewer: string | null };
+export type ReviewInsightsData = { read: number; praise: Theme[]; complaints: Theme[]; phrases: string[]; /** Names were taken out of the quotes before they were saved. When this is missing, hideSigned does it. */ nameless?: true };
+export type ReviewIn = { rating: number; comment: string; /** Only used to take the name out of the text: see reviewText. */ reviewer: string | null; branch: string | null };
 
 export const INSIGHTS = { keepDays: 30, months: 12, recent: 150, low: 50, min: 5 } as const;
 
-/** No phone numbers, emails or links. */
-export const cleanReview = (t: string) => t.replace(/\S+@\S+\.\S+/g, "[email]").replace(/https?:\/\/\S+|www\.\S+/gi, "[link]").replace(/\+?\d[\d\s().-]{7,}\d/g, "[phone]").replace(/\s+/g, " ").trim().slice(0, 700);
-/** Review text as the AI, a quote and the Claude connector get it: no contact details, and no name when the writer signs it. */
-export const reviewText = (r: Written) => hideName(cleanReview(r.comment ?? ""), r.reviewer);
+/** Cut between words: half a name at the end would not be recognised. */
+const cut = (t: string, max: number) => (t.length > max ? t.slice(0, max).replace(/\s\S*$/, "") : t);
+/** Review text without phone numbers, emails or links. */
+export const cleanReview = (t: string) => cut(t.replace(/\S+@\S+\.\S+/g, "[email]").replace(/https?:\/\/\S+|www\.\S+/gi, "[link]").replace(/\+?\d[\d\s().-]{7,}\d/g, "[phone]").replace(/\s+/g, " ").trim(), 700);
+/** Review text as AI reads it and a quote shows it: without the reviewer's name too. Cleaned first: a name with digits or a dot in it would break up a phone number or an email address, which is then not recognised. */
+export const reviewText = (r: Pick<ReviewIn, "comment" | "reviewer">) => hideName(cleanReview(r.comment), r.reviewer);
 const plain = (t: string) => t.toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 const words = (v: unknown, max: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
@@ -46,12 +46,13 @@ function themes(raw: unknown, reviews: ReviewIn[], complaint: boolean): Theme[] 
 }
 
 export function insightsFrom(out: { praise?: unknown; complaints?: unknown; phrases?: unknown }, reviews: ReviewIn[]): ReviewInsightsData {
+  // Checked against the reviews as written: [name] or [phone] is the Hub's word, never a customer's phrase.
   const texts = reviews.map((r) => ` ${plain(r.comment)} `);
   const phrases = [...new Set((Array.isArray(out.phrases) ? out.phrases : []).map((p) => plain(words(p, 50))))].filter((p) => p.length >= 4 && !/\d{5}/.test(p) && texts.filter((t) => t.includes(` ${p} `)).length >= 2).slice(0, 8);
   return { read: reviews.length, praise: themes(out.praise, reviews, false), complaints: themes(out.complaints, reviews, true), phrases, nameless: true };
 }
-/** For themes saved before names were left out of the quotes (they are dropped after 30 days): each quote loses the name of whoever wrote the review it comes from. */
-export function hideSigned(d: ReviewInsightsData, reviews: Written[]): ReviewInsightsData {
+/** Quotes saved before names were taken out: each loses the name of whoever wrote the review it comes from. Not needed once those themes are gone (INSIGHTS.keepDays). */
+export function hideSigned(d: ReviewInsightsData, reviews: { comment: string | null; reviewer: string | null }[]): ReviewInsightsData {
   const texts = reviews.map((r) => ({ by: r.reviewer, text: cleanReview(r.comment ?? "") }));
   const hide = (t: Theme) => ({ ...t, quote: texts.filter((r) => r.text.includes(t.quote.replace(/…$/, ""))).reduce((q, r) => hideName(q, r.by), t.quote) });
   return { ...d, praise: d.praise.map(hide), complaints: d.complaints.map(hide) };

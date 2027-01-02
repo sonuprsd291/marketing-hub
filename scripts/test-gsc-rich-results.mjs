@@ -1,6 +1,7 @@
 /**
  * Google can give the searches of a day and refuse its rich results. The day is then stored without them and asked for again later (fillRichResults in
  * lib/gsc-store.ts). "Not read" and "none" are two different results: a day counts as read only once Google answered every part of it.
+ * Also here, with the same stand-ins: every load locks its day before it replaces the day's rows.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -36,8 +37,8 @@ const compiled = vm.runInThisContext(`(function (exports, require, Date) {${outp
 function matching(table, where) {
   const { sql, params } = dialect.sqlToQuery(where), columns = Object.entries(getTableColumns(table));
   const checks = sql.replace(/^\(|\)$/g, "").split(" and ").map((part) => {
-    const [, name, sign, n] = part.match(/^"\w+"\."(\w+)" (=|>=) \$(\d+)$/), [key] = columns.find(([, column]) => column.name === name), value = params[n - 1];
-    return (row) => (sign === "=" ? row[key] === value : row[key] >= value);
+    const [, name, sign, list] = part.match(/^"\w+"\."(\w+)" (=|>=|in) \(?([$\d, ]+)\)?$/), [key] = columns.find(([, column]) => column.name === name), values = list.split(", ").map((n) => params[n.slice(1) - 1]);
+    return (row) => (sign === ">=" ? row[key] >= values[0] : values.includes(row[key]));
   });
   return (row) => checks.every((ok) => ok(row));
 }
@@ -80,6 +81,7 @@ function store({ days = [], rows = [], rich = [] }) {
   };
   const standIns = { "server-only": {}, "./db": { ...schema, db: database(tables, s.writes) }, "./integrations/google": { gscQuery }, "./dates": { daysAgo: back }, "./gsc-page-sql": pageSql, "./gsc-store-math": storeMath, "./gsc-sync-math": syncMath, "./keyword-volume-import": {}, "./seo-insights-math": {}, "./seo-safe": {} };
   compiled(s, (id) => standIns[id] ?? packages(id), Clock);
+  s.tables = tables;
   s.unread = () => tables.gsc_fact_days.filter((d) => !d.appearance).map((d) => d.date);
   s.rows = (n, clientId = "1") => tables.gsc_appearance.filter((r) => r.clientId === clientId && r.date === back(n)).map((r) => [r.appearance, r.page, r.clicks, r.impressions, r.positionSum]);
   return s;
@@ -149,4 +151,23 @@ test("a long list of unread days is worked off a few per run", async () => {
   assert.deepEqual([await s.fillRichResults(CLIENT, 60000), s.unread()], [5, [8, GSC_STORE.keepDays + 1].map(back)]);
   assert.deepEqual([await s.fillRichResults(CLIENT, 60000), await s.fillRichResults(CLIENT, 60000)], [1, 0], "Google no longer keeps the oldest one");
   assert.deepEqual([s.asked.length, s.unread()], [6, [back(GSC_STORE.keepDays + 1)]]);
+});
+
+// ─── Two jobs on one day: the daily sync and the 15-minute job both start at 07:00 and pick the same missing days ──
+const ofDay = (s, table, n) => s.tables[table].filter((r) => r.date === back(n)).length;
+
+test("a day is locked before its rows are replaced, so two jobs that load it at once can't both add them", async () => {
+  const s = store({ rich: [3] }), tables = ["gsc_facts", "gsc_page_days", "gsc_appearance"];
+  for (const table of tables) s.tables[table] = [stored(3), stored(4)];
+  await s.loadGscDay(CLIENT, back(3));
+  assert.equal(s.writes[0], "insert gsc_fact_days");
+  assert.deepEqual(tables.map((table) => [ofDay(s, table, 3), ofDay(s, table, 4)]), [[2, 1], [1, 1], [RICH_ROWS.length, 1]], "what was there is gone, and other days stay as they are");
+});
+
+test("days that get their page totals later are locked first too", async () => {
+  const s = store({ days: [day(3, true), day(4, true, { pageTotals: false })] });
+  s.tables.gsc_page_days = [stored(3), stored(4), stored(4)];
+  assert.equal(await s.fillPageTotals(CLIENT, 60000), 1);
+  assert.equal(s.writes[0], "update gsc_fact_days");
+  assert.deepEqual([ofDay(s, "gsc_page_days", 3), ofDay(s, "gsc_page_days", 4), s.tables.gsc_fact_days.every((d) => d.pageTotals)], [1, 1, true]);
 });

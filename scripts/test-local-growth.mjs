@@ -61,18 +61,22 @@ test("phone numbers, emails and links never reach the AI", () => {
   assert.equal(cleanReview("Call +91 98765-43210 or a.b@c.in, see https://x.example/y"), "Call [phone] or [email] see [link]");
   assert.equal(cleanReview("Paid 2500 in 2026"), "Paid 2500 in 2026");
 });
-test("someone who signs their own review is not named in a quote", () => {
-  const by = (reviewer, rating, comment) => ({ reviewer, rating, comment, branch: null }), signed = [by("Asha Rao", 5, "Kind and quick. Thanks, Asha\nRao 98765 43210"), by("Vik", 4, "Kind people, and Asha was patient"), by("Meera", 1, "Nobody answered for a week, Meera")];
-  assert.deepEqual(signed.map(reviewText), ["Kind and quick. Thanks, [name] [phone]", "Kind people, and Asha was patient", "Nobody answered for a week, [name]"], "only the writer's own name: the Hub can't tell who else is meant");
-  assert.deepEqual([by(null, 5, "Thanks, Asha"), by("Asha", 5, null)].map(reviewText), ["Thanks, Asha", ""], "an anonymous review, and one with stars only");
-  const d = insightsFrom({ praise: [{ theme: "Kind people", reviews: [1, 2], quote: "Kind and quick. Thanks, [name]" }], complaints: [{ theme: "No answer", reviews: [3], quote: "Made up by the AI", fix: "Answer the same day." }] }, signed), quotes = (x) => [...x.praise, ...x.complaints].map((t) => t.quote);
-  assert.deepEqual(quotes(d), ["Kind and quick. Thanks, [name]", "Nobody answered for a week, [name]"]);
-  // Saved before names were left out: part of a review, a whole one, one cut short, and one whose review is gone.
-  const theme = (quote) => ({ theme: "Kind people", count: 2, quote, branch: null }), old = { read: 3, praise: ["Thanks, Asha Rao", "Kind people, and Asha was patient", "Kind and quick. Thanks, Asha…"].map(theme), complaints: [{ ...theme("Nobody answered for a week, Meera"), fix: "Answer the same day." }, theme("Never again, Dev")], phrases: ["kind people"] };
-  const now = hideSigned(old, signed);
-  assert.deepEqual(quotes(now), ["Thanks, [name]", "Kind people, and Asha was patient", "Kind and quick. Thanks, [name]…", "Nobody answered for a week, [name]", "Never again, Dev"]);
-  assert.deepEqual({ ...now, praise: old.praise, complaints: old.complaints }, old); assert.deepEqual(now.complaints[0], { ...old.complaints[0], quote: "Nobody answered for a week, [name]" }, "nothing but the quote changes");
-  assert.deepEqual(hideSigned(d, []), d);
+test("a quote saved before names were taken out loses the name of who wrote that review", () => {
+  const reviews = [["Kind and quick. Thanks, Asha\nRao 98765 43210", "Asha Rao"], ["Kind people, and Asha was patient", "Vik"], ["Nobody answered for a week, Meera", "Meera"], ["Thanks, Asha", null], [null, "Ila"]].map(([comment, reviewer]) => ({ comment, reviewer }));
+  const theme = (quote) => ({ theme: "Kind people", count: 2, quote, branch: null }), saved = { read: 4, praise: ["Thanks, Asha Rao", "Kind people, and Asha was patient", "Kind and quick. Thanks, Asha…"].map(theme), complaints: [{ ...theme("Nobody answered for a week, Meera"), fix: "Answer the same day." }], phrases: ["kind people"] };
+  const now = hideSigned(saved, reviews), rest = (d) => JSON.stringify(d, (k, v) => (k === "quote" ? undefined : v));
+  assert.deepEqual([...now.praise, ...now.complaints].map((t) => t.quote), ["Thanks, [name]", "Kind people, and Asha was patient", "Kind and quick. Thanks, [name]…", "Nobody answered for a week, [name]"], "part of a review, someone else's name, cut short, and a whole one");
+  assert.equal(rest(now), rest(saved), "nothing but the quotes changes"); assert.deepEqual(hideSigned(now, reviews), now);
+});
+test("who wrote a review stays out of the text AI reads and out of every quote", () => {
+  const signed = (comment, reviewer) => ({ rating: 5, comment, reviewer, branch: null }), many = "word ".repeat(139);
+  assert.equal(reviewText(signed("Same day repair, thanks.\nAsha Rao, asha@mail.test +91 98765 43210", "Asha Rao")), "Same day repair, thanks. [name], [email] [phone]");
+  assert.equal(reviewText(signed("Call 98 765 43210 or asha@mail.test", "Asha 765 mail.test")), "Call [phone] or [email]", "cleaned first: this name would break up the number and the address");
+  assert.equal(reviewText(signed(`${many}so Asha Rao`, "Asha Rao")), `${many}so`, "a long review is cut between words, so half a name never stays");
+  assert.equal(reviewText(signed("Thanks, Asha", null)), "Thanks, Asha");
+  const d = insightsFrom({ praise: [{ theme: "Same day repair", reviews: [1, 2], quote: "Same day repair, thanks. Ravi" }], phrases: ["thanks [name]", "same day repair"] }, [signed("Same day repair, thanks. Ravi", "Ravi"), signed("Really same day repair, thanks Asha", "Asha")]);
+  assert.equal(d.praise[0].quote, "Same day repair, thanks. [name]", "also when the quote that came back has the name");
+  assert.deepEqual(d.phrases, ["same day repair"], "a placeholder is never a phrase customers use");
 });
 
 test("competitor figures and links are checked", () => {

@@ -65,11 +65,12 @@ test("reviews come without names, phones or emails, in every answer", async () =
   assert.equal((await db.query.gbpReviews.findFirst({ where: eq(gbpReviews.name, r.waitingForReply[0].id) })).draft, "Sorry about this, Asha. Please call us.");
   await assert.rejects(L.draftReply(w, { client: NAME, review: r.waitingForReply[0].id, text: "Hi [name]" }), /without \[name\]/);
   await assert.rejects(L.draftReply(w, { client: "E2E no profile", review: r.waitingForReply[0].id, text: "Hi there" }), /isn't waiting/, "another client's review");
-  reply = () => JSON.stringify({ praise: [{ theme: "Same day repair", reviews: [2, 3], quote: "repair, thanks. [name]" }], complaints: [], phrases: [] });
-  const read = await L.readReviewThemes(w, { client: NAME }); assert.deepEqual([read.praise[0].theme, read.praise[0].quote], ["Same day repair", "repair, thanks. [name]"]);
+  // The AI quotes a review word for word, as it was given to it.
+  reply = (asked) => JSON.stringify({ praise: [{ theme: "Same day repair", reviews: [2, 3], quote: asked.match(/Really same day[^\\"]*/)[0] }], complaints: [], phrases: [] });
+  assert.deepEqual((await L.readReviewThemes(w, { client: NAME })).praise.map((t) => [t.theme, t.quote]), [["Same day repair", "Really same day repair, thanks. [name]"]]);
   const g = await googleBusiness(c, {}), done = await workDone(c, {});
   assert.equal(g.waitingForReply[0].comment, "Nobody called me back, my number is [phone]"); assert.deepEqual(done.groups.map((x) => [x.group, x.items.length, x.items[0].what, x.items[0].detail]), [["Google reviews answered", 4, "Replied to a 5-star review", "Thanks, [name]"]]);
-  assert.doesNotMatch(JSON.stringify([await L.reviews(c), d, read, await L.drafts(c), g, done]), /Asha|Ravi|98765/);
+  assert.doesNotMatch(JSON.stringify([await L.reviews(c), d, await L.drafts(c), g, done]), /Asha|Ravi|98765/);
 });
 test("drafts wait for a person, and Google gets nothing", async () => {
   await assert.rejects(L.draftPosts(w, { client: NAME, text: TEXT }), /Say which location/);

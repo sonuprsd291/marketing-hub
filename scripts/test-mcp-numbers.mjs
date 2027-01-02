@@ -15,7 +15,9 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import * as schema from "../lib/db/schema.ts";
 import * as metricsFile from "../lib/metrics.ts";
 import { hiddenShare } from "../lib/gsc-sync-math.ts";
+import { kpiLines } from "../lib/jobs/reports.ts";
 import * as rules from "../lib/mcp-number-rules.ts";
+import { renderReportHtml } from "../lib/report-html.ts";
 import { withoutAiNotes } from "../lib/report-plain-rules.ts";
 import { adviceStub } from "./fixtures/advice-stub.mjs";
 
@@ -235,6 +237,7 @@ test("Google profile: reviews nobody read are not 0 reviews", async () => {
 // Made up: a review signed with a name and full of contact details.
 const SIGNED = { name: "locations/1/reviews/1", rating: 2, reviewer: "Asha Rao", comment: "Nobody called me back.\nAsha Rao, +91 98765 43210, asha@mail.test https://mail.test/asha", createdAt: new Date("2026-11-20T09:00:00Z"), draft: null, branch: null };
 const UNSIGNED = "Nobody called me back. [name], [phone], [email] [link]", PERSONAL = /Asha|Rao|98765|43210|mail\.test/;
+const ANSWERED = { "lib/db/index.ts": database({ gbp_reviews: [{ ...SIGNED, rating: 5, reply: "Thank you, Asha! Please come again.", repliedAt: new Date("2026-11-21T09:00:00Z") }] }) };
 test("Google profile: a waiting review leaves without the reviewer's name, phone number, email or link", async () => {
   const waiting = async (...reviews) => (await profile({ waiting: reviews.map((r) => ({ ...SIGNED, ...r })) })).waitingForReply;
   assert.deepEqual(await waiting({}, { rating: 4, draft: "Thank you, Asha.", branch: "Acme One" }), [
@@ -247,34 +250,36 @@ test("Google profile: a waiting review leaves without the reviewer's name, phone
 test("local reviews and work done leave the reviewer's name out too", async () => {
   const local = await connector({ "lib/client-integrations.ts": { getLink: async () => ({ config: PLACE, lastSyncAt: new Date(), lastError: null }) } }, { "lib/gbp.ts": { gbpWaiting: async () => [SIGNED] }, "lib/local-growth.ts": { reviewInsights: async () => ({ data: null, at: null, written: 0, added: 0 }) } }, "lib/mcp-local.ts").reviews(client());
   assert.equal(local.waitingForReply[0].review, UNSIGNED, "the same text as in the Google profile tool");
-  const answered = { "lib/db/index.ts": database({ gbp_reviews: [{ ...SIGNED, rating: 5, reply: "Thank you, Asha! Please come again.", repliedAt: new Date("2026-11-21T09:00:00Z") }] }) };
-  const done = await connector(answered).workDone(client(), NOW);
+  const done = await connector(ANSWERED).workDone(client(), NOW);
   assert.deepEqual([done.total, done.summary, done.groups], [1, ["1 review answered"], [{ group: "Google reviews answered", items: [{ day: "2026-11-21", what: "Replied to a 5-star review", detail: "Thank you, [name]! Please come again." }] }]]);
   for (const answer of [local, done]) assert.doesNotMatch(JSON.stringify(answer), PERSONAL);
-  const [{ items: [inReport] }] = (await connector(answered, {}, "lib/report-work.ts").allWorkFor("1", NOW)).groups;
+  const [{ items: [inReport] }] = (await connector(ANSWERED, {}, "lib/report-work.ts").allWorkFor("1", NOW)).groups;
   assert.deepEqual([inReport.what, inReport.detail], ["Replied to a 5-star review from Asha Rao", "Thank you, Asha! Please come again."], "the client's own report stays as it was");
 });
-test("review themes: someone who signs their own review is not named, to the AI or in a quote", async () => {
-  const said = [SIGNED, ...["Vik", "Meera", "Dev", "Ila"].map((reviewer, i) => ({ ...SIGNED, name: `locations/1/reviews/${i + 2}`, rating: 5, reviewer, comment: `Kind people. Thanks, ${reviewer}` }))], asked = [];
-  const columns = (q) => said.map((r) => Object.fromEntries(q.fields.map((f) => [f, f === "n" ? said.length : r[f]])));
-  const aiJson = async (_, text) => { asked.push(text); return { praise: [{ theme: "Kind people", reviews: [2, 3], quote: "Kind people. Thanks, [name]" }], complaints: [{ theme: "No call back", reviews: [1], quote: "In no review at all", fix: "Call back the same day." }] }; };
-  const load = (file, data) => connector({ "lib/db/index.ts": database({ gbp_reviews: columns, gbp_insights: data ? [{ data, createdAt: new Date() }] : [] }), "lib/ai.ts": { aiJson, brandContext: () => "Acme" }, "lib/client-integrations.ts": { getLink: async () => ({ config: PLACE, lastSyncAt: new Date(), lastError: null }) } }, { "lib/gbp-profile.ts": { profilePlaces: async () => [] }, "lib/gbp.ts": { gbpWaiting: async () => [] } }, file);
-  const read = await load("lib/local-growth.ts").readReviews(client()), quotes = (d) => [...d.praise, ...d.complaints].map((t) => t.quote);
-  assert.equal(asked[0].split("Reviews:\n")[1].split("\n")[0], `1. [2/5] ${UNSIGNED}`); assert.doesNotMatch(asked[0], /Vik|Meera|Dev|Ila|Asha|98765/);
-  assert.deepEqual(quotes(read), ["Kind people. Thanks, [name]", UNSIGNED], "the AI's own pick, and the whole review when its quote is made up");
-  // Saved before names were left out of the quotes.
-  const old = { read: read.read, praise: [{ ...read.praise[0], quote: "Thanks, Vik" }], complaints: [{ ...read.complaints[0], quote: "Nobody called me back. Asha Rao," }], phrases: read.phrases };
-  for (const [saved, want] of [[read, quotes(read)], [old, ["Thanks, [name]", "Nobody called me back. [name],"]]]) {
-    const { whatCustomersSay } = await load("lib/mcp-local.ts", saved).reviews(client());
-    assert.deepEqual(quotes(whatCustomersSay), want); assert.equal(whatCustomersSay.nameless, undefined);
-  }
+test("themes in reviews: neither the AI nor a quote gets the name of who wrote one", async () => {
+  // Five signed reviews, and an AI that copies the first one word for word, as it is asked to.
+  const rows = Array.from({ length: 5 }, (_, i) => ({ ...SIGNED, name: `${PLACE.location}/reviews/${i}` })), asked = [];
+  const aiJson = async (system, user) => { asked.push(system, user); return { complaints: [{ theme: "No call back", reviews: [1, 2], quote: user.match(/^1\. \[2\/5\] (.*)$/m)[1], fix: "Call back the same day." }] }; };
+  const standIns = { "lib/db/index.ts": database({ gbp_reviews: ({ fields }) => rows.map((r) => Object.fromEntries(fields.map((f) => [f, r[f]]))) }), "lib/ai.ts": { aiJson, brandContext: () => "Brand: Acme" }, "lib/gbp-profile.ts": { profilePlaces: async () => [{ location: PLACE.location, label: "Acme" }] } };
+  const read = await connector(standIns, {}, "lib/local-growth.ts").readReviews(client());
+  assert.deepEqual(read.complaints.map((t) => [t.count, t.quote]), [[2, UNSIGNED]]);
+  assert.equal(asked.length, 2); assert.doesNotMatch(JSON.stringify([asked, read]), PERSONAL);
 });
-test("a report's AI is not told who wrote a review, so its summary can't name them", async () => {
-  const replied = (reviewer, rating, day) => ({ ...SIGNED, reviewer, rating, reply: `Thank you, ${reviewer}!`, repliedAt: new Date(`2026-11-${day}T09:00:00Z`) });
-  const work = await connector({ "lib/db/index.ts": database({ gbp_reviews: [replied("Asha Rao", 5, 21), replied("Vik\nfrom Acme", 2, 20), replied(null, 4, 19)] }) }, {}, "lib/report-work.ts").allWorkFor("1", NOW);
-  assert.deepEqual(work.brief[0].examples, ["Replied to a 5-star review from Asha Rao", "Replied to a 2-star review from Vik\nfrom Acme"], "the client's own report names them");
-  const { kpiLines } = connector({}, {}, "lib/jobs/reports.ts"), facts = kpiLines({ client: client(), social: { published: 0 }, alerts: [], work });
-  assert.deepEqual(facts, ["Work done by the agency this period: 3 reviews answered (e.g. Replied to a 5-star review; Replied to a 2-star review)."]);
+test("quotes saved with a name, before names were taken out, leave without it", async () => {
+  const said = [SIGNED, { ...SIGNED, name: "locations/1/reviews/2", rating: 5, reviewer: "Vik", comment: "Kind people. Thanks, Vik" }], loaded = [];
+  const reviews = ({ fields }) => { loaded.push(...fields); return said.map((r) => Object.fromEntries(fields.map((f) => [f, f === "n" ? said.length : r[f]]))); };
+  const answer = async (data) => (await connector({ "lib/db/index.ts": database({ gbp_reviews: reviews, gbp_insights: [{ data, createdAt: new Date() }] }), "lib/client-integrations.ts": { getLink: async () => ({ config: PLACE, lastSyncAt: new Date(), lastError: null }) } }, { "lib/gbp.ts": { gbpWaiting: async () => [] } }, "lib/mcp-local.ts").reviews(client())).whatCustomersSay;
+  const theme = (quote) => ({ theme: "Kind people", count: 2, quote, branch: null }), quotes = (d) => [...d.praise, ...d.complaints].map((t) => t.quote), saved = { read: 5, praise: [theme("Thanks, Vik")], complaints: [theme("Nobody called me back. Asha Rao,")], phrases: [] };
+  assert.deepEqual(quotes(await answer(saved)), ["Thanks, [name]", "Nobody called me back. [name],"]); assert.ok(loaded.includes("reviewer"));
+  loaded.length = 0; const now = await answer({ ...saved, praise: [theme("Thanks, [name]")], complaints: [], nameless: true });
+  assert.deepEqual(quotes(now), ["Thanks, [name]"]); assert.ok(!loaded.includes("reviewer"), "saved without names: nothing to look up"); assert.equal(now.nameless, undefined);
+});
+test("report summaries: the AI is not told who wrote an answered review, and the client's own report still says it", async () => {
+  const work = await connector(ANSWERED, {}, "lib/report-work.ts").allWorkFor("1", NOW);
+  const data = { type: "monthly", client: { name: "Acme", currency: "INR", website: null }, period: NOW, previous: BEFORE, seoPeriod: NOW, social: { published: 0 }, alerts: [], work }, facts = kpiLines(data).join("\n");
+  assert.match(facts, /1 review answered \(e\.g\. Replied to a 5-star review\)\./); assert.doesNotMatch(facts, PERSONAL);
+  const html = renderReportHtml({ agency: "DBS", footer: null, data, summary: "", clientName: "Acme" });
+  assert.equal(html.split("Replied to a 5-star review from Asha Rao").length - 1, 2, "in the short list at the top and in the full list");
 });
 
 const sold = (clicks, impressions) => ({ clicks, impressions, adClicks: 0, freeClicks: clicks, conversions: 0, conversionValue: 0 });
