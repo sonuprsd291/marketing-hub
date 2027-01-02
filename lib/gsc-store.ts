@@ -8,7 +8,7 @@ import { daysAgo } from "./dates";
 import { protectMerges } from "./seo-safe";
 import { clientBrandTerms, cannibalization, intentOf, productVocab } from "./seo-insights-math";
 import {
-  GSC_STORE, daysToLoad, toFacts, finish, withMissing, competingPages, appearanceName, rangeCoverage, notCompared, shiftDay, toPageDays, totalRanges, richDaysToFill, wantsPageTotals,
+  GSC_STORE, daysToLoad, toFacts, finish, withMissing, competingPages, appearanceName, rangeCoverage, notCompared, shiftDay, toPageDays, totalRanges, richDaysToFill, storedTwice, wantsPageTotals,
   type ApiRow, type FactRow, type Group, type ExplorerRow, type ExplorerSort,
 } from "./gsc-store-math";
 import { shareSeen } from "./keyword-volume-import";
@@ -40,14 +40,14 @@ async function richRows(c: Client, date: string) {
   return rows;
 }
 
-/** Loads one day (query rows, page rows, search appearances). Returns null when Google has no final data for it yet. */
-export async function loadGscDay(c: Client, date: string): Promise<{ queryRows: number; pageRows: number } | null> {
+/** Loads one day (query rows, page rows, search appearances). Returns null when Google has no final data for it yet, or nothing at all for a day that is already `stored`. */
+export async function loadGscDay(c: Client, date: string, stored = false): Promise<{ queryRows: number; pageRows: number } | null> {
   const site = c.gscSiteUrl!;
   const range = { startDate: date, endDate: date };
   const all = (dimensions: string[]) => pageThrough((startRow, rowLimit) => gscQuery(site, { ...range, dimensions, rowLimit, startRow }), ROW_CAP);
   const [qRows, pRows, totals] = await Promise.all([all(["query", "country", "device"]), all(["query", "page", "country", "device"]).then((r) => foldSections(r, 1)), all(["date", "page"]).then((r) => foldSections(r, 1))]);
-  // Not final yet (Google returns nothing for days it is still counting): try again on a later run.
-  if (!qRows.length && !pRows.length && date >= daysAgo(6)) return null;
+  // Not final yet (Google returns nothing for days it is still counting): try again on a later run. An empty answer never wipes a stored day.
+  if (!qRows.length && !pRows.length && (stored || date >= daysAgo(6))) return null;
 
   // Google can refuse only this part: the rest of the day is kept, and fillRichResults asks for it again later.
   const rich = await richRows(c, date).catch(() => null);
@@ -115,16 +115,29 @@ export async function fillRichResults(c: Client, budgetMs: number) {
   return done;
 }
 
-/** Loads the newest missing days for one client within a time budget. */
-export async function fillGsc(c: Client, maxDays: number, budgetMs: number) {
+/** Days that two jobs stored twice, from before a day was locked while it is saved. */
+async function doubledDays(clientId: string) {
+  const rows = sql<number>`count(*)::int`;
+  const [days, facts, totals] = await Promise.all([
+    db.select({ date: gscFactDays.date, queryRows: gscFactDays.queryRows, pageRows: gscFactDays.pageRows }).from(gscFactDays).where(eq(gscFactDays.clientId, clientId)),
+    db.select({ date: gscFacts.date, rows }).from(gscFacts).where(eq(gscFacts.clientId, clientId)).groupBy(gscFacts.date),
+    db.select({ date: gscPageDays.date, rows, pages: sql<number>`count(distinct ${gscPageDays.page})::int` }).from(gscPageDays).where(eq(gscPageDays.clientId, clientId)).groupBy(gscPageDays.date),
+  ]);
+  return storedTwice(days, facts, totals);
+}
+
+/** Loads the newest missing days for one client within a time budget. `recheck` (the daily sync) counts a day that is stored twice as missing, so it is loaded again and its rows replaced. */
+export async function fillGsc(c: Client, maxDays: number, budgetMs: number, recheck = false) {
   if (!c.gscSiteUrl) return 0;
   const started = Date.now();
-  const todo = daysToLoad(daysAgo(0), await loadedDays(c.id), maxDays);
+  const loaded = await loadedDays(c.id), twice = recheck ? await doubledDays(c.id) : [];
+  for (const d of twice) loaded.delete(d);
+  const todo = daysToLoad(daysAgo(0), loaded, maxDays);
   let done = 0;
   await fillPageTotals(c, budgetMs / 3);
   for (const d of todo) {
     if (Date.now() - started > budgetMs) break;
-    if (await loadGscDay(c, d)) done++;
+    if (await loadGscDay(c, d, twice.includes(d))) done++;
   }
   // Last, and with a third of the time at most, so new days come first: this client's, and those of the clients after it.
   await fillRichResults(c, Math.min(budgetMs / 3, budgetMs - (Date.now() - started)));

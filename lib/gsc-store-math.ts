@@ -62,6 +62,15 @@ export function richDaysToFill(today: string, unread: string[], max: number = GS
   return unread.filter((d) => d >= edge).sort().reverse().slice(0, max);
 }
 
+/**
+ * Days whose rows are stored twice. A load notes down how many rows it adds (query rows + page rows), so a day that holds more has a second copy.
+ * Page totals have no such note, but a page has one row a day: about twice as many rows as pages is a second copy.
+ */
+export function storedTwice(days: { date: string; queryRows: number; pageRows: number }[], facts: { date: string; rows: number }[], totals: { date: string; rows: number; pages: number }[]): string[] {
+  const held = new Map(facts.map((f) => [f.date, f.rows])), totalsTwice = new Set(totals.filter((t) => t.rows >= t.pages * 1.5).map((t) => t.date));
+  return days.filter((d) => (held.get(d.date) ?? 0) > d.queryRows + d.pageRows || totalsTwice.has(d.date)).map((d) => d.date);
+}
+
 /** Whether an answer can use Google's own page totals: whole pages (or pages per day), with nothing that splits a page's traffic by search, country or device. */
 export const wantsPageTotals = (o: { groupBy: readonly Group[]; queries?: unknown[]; queryContains?: string; country?: string | null; device?: string | null }) =>
   o.groupBy.includes("page") && o.groupBy.every((g) => g === "page" || g === "date") && !o.queries?.length && !o.queryContains && !o.country && !o.device;
