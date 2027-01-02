@@ -111,7 +111,7 @@ async function serpSnapshot(clientId: string, asOf: string, maxAgeDays: number):
   const vol = await volumesFor(clientId, kws.map((k) => k.keyword));
   return kws.filter((k) => latest.has(k.id)).map((k) => ({
     keyword: k.keyword,
-    searches: vol.get(k.keyword)?.searches ?? null,
+    searches: vol.get(k.keyword)?.searches ?? null, date: latest.get(k.id),
     results: rows.filter((r) => r.keywordId === k.id && r.date === latest.get(k.id)).map((r) => ({ domain: r.domain, position: r.position, url: r.url })).sort((a, b) => a.position - b.position),
   }));
 }
@@ -124,9 +124,12 @@ export async function competitorInsights(client: Pick<Client, "id" | "website">)
   const [latest, before] = await Promise.all([serpSnapshot(client.id, now, 14), serpSnapshot(client.id, weekAgo, 14)]);
   const sov = shareOfVoice(latest, host), prevSov = shareOfVoice(before, host, { limit: 500 });
   const prevShare = new Map(prevSov.competitors.map((c) => [c.domain, c.share]));
+  const read = latest.map((k) => k.date!).sort();
   return {
     host,
     keywords: latest.length,
+    /** The days the results were read on, from the oldest to the newest. */
+    checked: read.length ? { start: read[0], end: read.at(-1)! } : null,
     competitors: sov.competitors.map((c) => ({ ...c, prevShare: before.length ? prevShare.get(c.domain) ?? 0 : null })),
     client: sov.client,
     prevClientShare: before.length ? prevSov.client?.share ?? 0 : null,

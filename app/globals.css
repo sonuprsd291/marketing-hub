@@ -2904,7 +2904,7 @@ details:where(:is([class*="rounded-"],.hub-card.p-5):not(.channel-nav,.custom-da
 .done-line+.done-line{border-top:1px solid var(--line)}
 .done-line>svg{flex:none;color:#12804a}
 .done-line.is-waiting>svg{color:#a16207}
-.add-link{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));align-items:start;padding:4px 20px 20px}
+.add-link{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));align-items:start;padding:16px 20px 20px}
 .add-link label{display:block;margin-bottom:6px;font-size:12px;font-weight:500;color:var(--muted)}
 .add-link>button{justify-self:start}
 @media (min-width:640px){.add-link>button{margin-top:24px}}

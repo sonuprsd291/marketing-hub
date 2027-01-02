@@ -5,6 +5,7 @@
 import { clientAreas, readAreas } from "./area-rules";
 import { countriesIn } from "./countries";
 import { count, num, pct, plural } from "./format";
+import { SEO_PAGE } from "./seo-pages";
 import { inIndia } from "./seo-sop-keywords";
 import type { Band, Breakdown, Cannibal, Mover, PageQueryRow, Split } from "./seo-insights-math";
 
@@ -15,6 +16,9 @@ export function mainPages(rows: PageQueryRow[]): Shown {
   for (const r of rows) { const x = out.get(r.query); if (!x || r.impressions > x.impressions || (r.impressions === x.impressions && r.clicks > x.clicks)) out.set(r.query, r); }
   return out;
 }
+
+/** Why a search is not this client's, in a few words. Null when nothing speaks against it. */
+export const ruleText = (hit: { kind: string } | null | undefined) => (hit ? (hit.kind === "excluded" ? `Excluded in ${SEO_PAGE.review}` : "Ruled out by the client profile") : null);
 
 /** A search that moved, with the page to open for it. */
 export type MovedSearch = Mover & { page: string | null; /** The page Google showed before, when it now shows another one. */ was: string | null; /** Why it is no loss for this client. */ rule: string | null };

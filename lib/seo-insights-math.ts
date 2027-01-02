@@ -324,7 +324,7 @@ export function serpDomains(items: SerpOrganic[] | null | undefined, depth = 20)
   return [...best.values()].sort((a, b) => a.position - b.position);
 }
 
-export type SerpKeyword = { keyword: string; searches: number | null; results: { domain: string; position: number; url?: string | null }[] };
+export type SerpKeyword = { keyword: string; searches: number | null; /** The day Google was read. */ date?: string; results: { domain: string; position: number; url?: string | null }[] };
 export type Competitor = { domain: string; share: number; clicks: number; keywords: number; top3: number; top10: number; avgPosition: number; isClient: boolean };
 /** A domain belongs to the client when it is the client's host or a subdomain of it. */
 export const sameSite = (domain: string, host: string) => !!host && (domain === host || domain.endsWith(`.${host}`));

@@ -13,7 +13,7 @@ import { MIN_IMPRESSIONS, TOO_LITTLE, ctrText, enoughData, positionText } from "
 import { seoInsights } from "@/lib/seo-insights";
 import { adviceOf } from "@/lib/advice";
 import { countCell, fairNote } from "@/lib/screen-number-rules";
-import { firstLook, mainPages, movedHint, notServed, pagesHint, placesHint, standHint, wantedHint, withPages, type MovedSearch } from "@/lib/insight-view-rules";
+import { firstLook, mainPages, movedHint, notServed, pagesHint, placesHint, ruleText, standHint, wantedHint, withPages, type MovedSearch } from "@/lib/insight-view-rules";
 import type { Known } from "@/lib/report-data-rules";
 import { INTENTS, countryName, deviceName, type Band, type Breakdown, type Split } from "@/lib/seo-insights-math";
 import type { Client } from "@/lib/db";
@@ -53,8 +53,7 @@ async function Insights({ client, cur, prev, sp }: { client: Client; cur: Range;
   try { d = await seoInsights(client, cur, prev); }
   catch { return <p role="status" className="mt-6 rounded-lg bg-amber-50 p-4 text-sm text-amber-800">Search Console could not be read for these dates. Check the connection in Client setup or try again.</p>; }
   const advice = await adviceOf(client.id), { searches, pages, positions } = d.known, both = searches.now && searches.before, { current, previous } = d.dates;
-  /** Why a search is not this client's, in a few words. */
-  const rule = (query: string) => { const hit = advice?.keyword(query); return hit ? (hit.kind === "excluded" ? `Excluded in ${SEO_PAGE.review}` : "Ruled out by the client profile") : null; };
+  const rule = (query: string) => ruleText(advice?.keyword(query));
   const now = mainPages(d.rows.pageQueries), before = mainPages(d.rows.prevPageQueries), moved = Object.fromEntries(LISTS.map((l) => [l.key, withPages(d.movers[l.key], now, before, rule)])) as Record<(typeof LISTS)[number]["key"], MovedSearch[]>;
   const rivals = d.cannibalization.filter((c) => c.action !== "fine"), fine = d.cannibalization.length - rivals.length, look = both ? firstLook({ declined: moved.declined, lost: moved.lost, competing: rivals, rule }) : searches.now ? firstLook({ declined: [], lost: [], competing: rivals, rule }) : null;
   const range = Object.fromEntries(rangeQuery(sp)), all = one(sp.all);
