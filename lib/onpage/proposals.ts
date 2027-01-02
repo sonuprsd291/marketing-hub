@@ -133,7 +133,7 @@ export async function proposeRefresh(ideaId: string) {
   const idea = await db.query.contentIdeas.findFirst({ where: eq(contentIdeas.id, ideaId) });
   if (!idea || idea.type !== "refresh") throw new Error("This refresh draft was not found.");
   const url = String(idea.data.sourceUrl ?? "");
-  if (!/^https?:\/\//.test(url)) throw new Error("This draft has no page address. Refresh it from Content Refresh.");
+  if (!/^https?:\/\//.test(url)) throw new Error("This text has no page address, so it can't be sent. Write it again from “Refresh another page”.");
   const head = `Content refresh: ${(idea.brief ?? "").split("\n")[0].slice(0, 300)}`;
   const bd = idea.data.blocks as BlockDraft | undefined;
   let ch;

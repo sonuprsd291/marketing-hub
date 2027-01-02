@@ -4,7 +4,6 @@
  */
 import { parsePlan } from "./onpage/blocks";
 
-export const NO_DRAFT = "Not written yet. This is only the brief.";
 /** Shortest text worth sending for approval; the same limit applies when it is sent. */
 export const MIN_DRAFT = 200;
 const flat = (s: unknown) => String(s ?? "").replace(/[\s*_#>`-]+/g, " ").trim().toLowerCase();

@@ -30,12 +30,11 @@ import { metaMe } from "@/lib/integrations/meta";
 import { getGoogleConfig, saveGoogleConfig } from "@/lib/google-config";
 import { CLIENT_COOKIE } from "@/lib/queries";
 import { sitemapList, sameSite } from "@/lib/sitemap";
-import { saveConnection, removeConnection, sendArticle, getConnection, refreshShopifyScopes } from "@/lib/site-connections";
+import { saveConnection, removeConnection, getConnection, refreshShopifyScopes } from "@/lib/site-connections";
 import { sendEmail, verifyEmailConnection } from "@/lib/email";
 import { getAiConfig, getEmailConfig, saveAiConfig, saveEmailConfig } from "@/lib/service-config";
 import { aiComplete } from "@/lib/ai";
 import { hasPermission } from "@/lib/permissions";
-import { articleToHtml } from "@/lib/article-html";
 import { cleanAlertNote } from "@/lib/alert-notes";
 import { withoutAiNotes } from "@/lib/report-plain-rules";
 import { whatIsWrong } from "@/lib/form-text";
@@ -698,34 +697,4 @@ export async function checkShopifyScopes(fd: FormData) {
   try { const s = await refreshShopifyScopes(conn!); msg = { ok: `Permissions checked: ${s.length} scopes granted.` }; }
   catch (e) { msg = { error: `Shopify didn't return the permissions: ${e instanceof Error ? e.message.slice(0, 200) : "unknown error"}` }; }
   back(fd, `/clients/${clientId}/edit#site-connections`, msg);
-}
-
-/** Send a content idea to the client's website as a DRAFT (never published live from here). */
-export async function sendIdeaToSite(fd: FormData) {
-  await requirePermission("edit_content");
-  const provider = str(fd, "site") === "shopify" ? "shopify" : "wordpress";
-  const idea = await db.query.contentIdeas.findFirst({ where: eq(contentIdeas.id, str(fd, "id")!) });
-  if (!idea) back(fd, "/seo/opportunities", { error: "Idea not found" });
-  let msg: { ok?: string; error?: string };
-  try {
-    const fullArticle=String(fd.get("article")??idea!.data.article??"");
-    const body=fullArticle||idea!.brief||"";
-    const title=String(fd.get("title")??idea!.title).slice(0,180);
-    const keywords = idea!.keywords.length ? `\n\nTarget keywords: ${idea!.keywords.join(", ")}` : "";
-    const res = await sendArticle(idea!.clientId, provider, {
-      title,
-      html: articleToHtml(fullArticle?body:`${body}${keywords}`),
-      summary: body.slice(0,280),
-      tags: idea!.keywords,
-      publish: false,
-    });
-    await db
-      .update(contentIdeas)
-      .set({ title, status: "approved", data: { ...(idea!.data ?? {}), ...(fd.get("article")?{article:String(fd.get("article"))}:{}), sentTo: { provider, ...res, at: new Date().toISOString() } } })
-      .where(eq(contentIdeas.id, idea!.id));
-    msg = { ok: `Draft created in ${provider === "shopify" ? "Shopify" : "WordPress"} — review and publish it there. ${res.seo}` };
-  } catch (e) {
-    msg = { error: errMsg(e) };
-  }
-  back(fd, "/seo/opportunities", msg);
 }

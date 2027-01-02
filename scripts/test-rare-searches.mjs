@@ -17,6 +17,8 @@ import { emptyTotals } from "../lib/metrics.ts";
 import { renderReportHtml } from "../lib/report-html.ts";
 import { groupSearches, placeWords } from "../lib/local-search-rules.ts";
 import { productFindings } from "../lib/product-growth-math.ts";
+import * as listRules from "../lib/refresh-list-rules.ts";
+import * as ideaRules from "../lib/idea-queue-rules.ts";
 import { NO_FACTS, impactOf } from "../lib/idea-queue-rules.ts";
 import { ideasForSource, linkTargets, linkWhy } from "../lib/internal-links-math.ts";
 import { bridge } from "../lib/paid-math.ts";
@@ -87,8 +89,8 @@ test("local searches: screen and connector say so in place of a position", async
 // ─── One page's searches ────────────────────────────────
 test("page analysis: the page's own searches", async () => {
   const facts = { words: 1, headings: 1, internalLinks: 1, imagesNoAlt: 0, images: 0, title: "", h1: "", description: "", schema: [], faq: false };
-  const { PageAnalysisPanel } = load("components/page-analysis-panel.tsx", { "@/lib/page-analysis": { analysisEdits: () => [] }, "@/lib/dates": { prettyDate: () => "" }, "./ui": { Badge: "b", Table: "table" } });
-  const rows = cells(await draw(PageAnalysisPanel({ a: { at: "", score: 1, facts, ai: null, findings: [], outline: [], coverage: ROWS.map((q) => ({ ...q, status: "strong" })) } })));
+  const { PageAnalysisBody } = load("components/page-analysis-panel.tsx", { "@/lib/page-analysis": { analysisEdits: () => [] }, "@/lib/dates": { prettyDate: () => "" }, "./ui": { Badge: "b", Table: "table" } });
+  const rows = cells(await draw(PageAnalysisBody({ a: { at: "", score: 1, facts, ai: null, findings: [], outline: [], coverage: ROWS.map((q) => ({ ...q, status: "strong" })) } })));
   assert.deepEqual(rows.map((c) => c.slice(0, 3)), [["seen often", "8.2", "400"], ["seen ten times", "12.0", "10"], ["seen six times", "Too little data", "6"], ["never seen", "—", "0"]]);
 });
 test("title rewriter: the keywords to choose from", async () => {
@@ -101,15 +103,17 @@ test("title rewriter: the keywords to choose from", async () => {
   ]);
 });
 const candidate = (x, queries = []) => ({ page: `https://acme.example/${x.query.replaceAll(" ", "-")}`, prevClicks: 90, reasons: ["Clicks fell"], suggestions: [], ctrFix: false, queries, ...x });
+const nothingSaved = { select: () => nothingSaved, from: () => nothingSaved, where: () => nothingSaved, orderBy: () => nothingSaved, limit: async () => [] };
 test("pages to refresh: the page and its searches", async () => {
-  const { ChannelWorkbench } = load("components/channel-workbench.tsx", {
-    "@/lib/queries": { findClient: async () => acme, selectedClientId: async () => "c1", clientOptions: async () => [], one: (v) => v }, "@/lib/date-range": { selectedRange: () => ({ current: {}, previous: {} }), rangeQuery: () => [] },
-    "@/lib/refresh-candidates": { refreshCandidates: async () => ({ items: [candidate(OFTEN, ROWS.slice(0, 3)), candidate(JUST), candidate(RARE)] }) }, "@/lib/seo-pages": { SEO_PAGE: {} }, "@/lib/client-services": { servicesOf: () => [] },
-    "@/lib/settings": { getSetting: async () => null, isConfigured: { ai: async () => true } }, "./page-analysis-panel": { EditTicks: "ul" },
+  const { RefreshPages } = load("components/refresh-pages.tsx", {
+    "@/lib/db": { db: nothingSaved, contentIdeas: {}, seoChanges: {} }, "@/lib/queries": { findClient: async () => acme, selectedClientId: async () => "c1", one: (v) => v }, "@/lib/date-range": { selectedRange: () => ({ current: {}, previous: {} }), rangeQuery: () => [] },
+    "@/lib/refresh-candidates": { refreshCandidates: async () => ({ items: [candidate(OFTEN, ROWS.slice(0, 3)), candidate(JUST), candidate(RARE)].map((i) => ({ ...i, why: "fell" })), dates: null }) },
+    "@/lib/refresh-list-rules": listRules, "@/lib/idea-queue-rules": ideaRules, "@/lib/seo-safe-rules": safeRules, "@/lib/page-workbench-rules": { pagePath: (p) => p }, "@/lib/refresh-dismissed": { dismissedPages: async () => new Set() }, "@/lib/internal-links": { linkPages: async () => [] },
+    "@/lib/page-analysis": { savedPageAnalysis: async () => null }, "@/lib/advice": { ideaProblems: async () => new Map() }, "@/lib/seo-pages": { SEO_PAGE: {} }, "@/lib/settings": { isConfigured: { ai: async () => true } },
   });
-  const screen = await draw(ChannelWorkbench({ channel: "seo", mode: "content-refresh", searchParams: {} })), about = (type, word) => texts(screen, type).filter((t) => t.includes(word) && t.length < 120);
-  assert.deepEqual(about("p", "CTR "), ["30 clicks (was 90) · 400 impressions · CTR 7.5% · position 8.2", "0 clicks (was 90) · 10 impressions · CTR 0.0% · position 12.0", "1 clicks (was 90) · 6 impressions · CTR Too little data · position Too little data"]);
-  assert.deepEqual(about("li", "position"), ["seen often · position 8.2 · 400 impressions · 30 clicks", "seen ten times · position 12.0 · 10 impressions · 0 clicks", "seen six times · position Too little data · 6 impressions · 1 clicks"]);
+  const screen = await draw(RefreshPages({ searchParams: {} }));
+  assert.deepEqual(texts(screen, "p").filter((t) => t.includes(" · Open the page")).map((t) => t.split(" · Open the page")[0]), ["30 clicks (was 90) · shown 400 times · click rate 7.5% · position 8.2", "0 clicks (was 90) · shown 10 times · click rate 0.0% · position 12.0", "1 click (was 90) · shown 6 times · too little data for a click rate or a position"]);
+  assert.deepEqual(cells(screen), [["seen often", "30", "400", "8.2"], ["seen ten times", "0", "10", "12.0"], ["seen six times", "1", "6", "Too little data"]]);
 });
 test("refresh draft: its evidence", async () => {
   const brief = async (item) => {

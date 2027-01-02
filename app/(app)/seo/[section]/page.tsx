@@ -2,6 +2,7 @@ import {CtrRewriter} from "@/components/ctr-rewriter";
 import {RankTracker} from "@/components/rank-tracker";
 import {PageImprover} from "@/components/page-improver";
 import {PagesList} from "@/components/pages-list";
+import {RefreshPages} from "@/components/refresh-pages";
 import {InternalLinks} from "@/components/internal-links";
 import {OffPage} from "@/components/off-page";
 import {ProductSeo} from "@/components/product-seo";
@@ -37,6 +38,7 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  if(section==="off-page")return <OffPage searchParams={searchParams}/>;
  if(section==="products")return <ProductSeo searchParams={searchParams}/>;
  if(section==="article-drafting")return <ArticleWorkspace searchParams={searchParams}/>;
+ if(section==="content-refresh")return <RefreshPages searchParams={searchParams}/>;
  if(section==="technical")return <TechnicalSeo searchParams={searchParams}/>;
  if(section==="indexing")return <><IndexCoverage searchParams={searchParams}/><SopIndexing searchParams={searchParams}/></>;
  if(section==="steps")return <SopBoard searchParams={searchParams}/>;
@@ -56,6 +58,6 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  if(section==="keywords")redirect(movedHref("/seo/services",{client:(await searchParams).client}));
  if(section==="reports")redirect(movedHref("/seo/performance",await searchParams));
  if(section==="content")return <ContentHub searchParams={searchParams}/>;
- if(!["opportunities", "tasks", "article-drafting", "content-refresh"].includes(section))notFound();
- return <ChannelWorkbench channel="seo" mode={section as "opportunities"|"tasks"|"article-drafting"|"content-refresh"} searchParams={searchParams}/>;
+ if(!["opportunities","tasks"].includes(section))notFound();
+ return <ChannelWorkbench channel="seo" mode={section as "opportunities"|"tasks"} searchParams={searchParams}/>;
 }

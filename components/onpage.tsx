@@ -90,7 +90,7 @@ export function OnpageApprovals({ rows, names, back, problems }: { rows: SeoChan
                     <div className="flex flex-wrap items-center gap-2">
                       <SubmitButton formAction={approveOnpage} permission="publish_content" className="btn btn-sm btn-primary" pendingText="Updating…" confirm={approveConfirm(r)}>{approveLabel(r)}</SubmitButton>
                       <SubmitButton formAction={rejectOnpage} className="btn btn-sm" pendingText="…" confirm="Reject this change? Nothing will change on the website. You can reopen it later from History & results.">Reject</SubmitButton>
-                      {r.source === "refresh" && <Link href={`/seo/content-refresh?client=${r.clientId}`} className="btn btn-sm">Edit text</Link>}
+                      {r.source === "refresh" && <Link href={`/seo/content-refresh?client=${r.clientId}${r.sourceId ? `#refresh-${r.sourceId}` : ""}`} className="btn btn-sm">Edit text</Link>}
                       <span className="text-xs text-gray-500">{ROUTE_NOTE[r.route ?? "manual"]} If the page was edited since this draft, it is refused safely.</span>
                     </div>
                   </form>
@@ -105,7 +105,7 @@ export function OnpageApprovals({ rows, names, back, problems }: { rows: SeoChan
                     <div className="flex flex-wrap items-center gap-2 md:col-span-2">
                       <SubmitButton formAction={approveOnpage} permission="publish_content" className="btn btn-sm btn-primary" pendingText="Updating…" confirm={approveConfirm(r)}>{approveLabel(r)}</SubmitButton>
                       <SubmitButton formAction={rejectOnpage} className="btn btn-sm" pendingText="…" confirm="Reject this change? Nothing will change on the website. You can reopen it later from History & results.">Reject</SubmitButton>
-                      {r.source === "refresh" && <Link href={`/seo/content-refresh?client=${r.clientId}`} className="btn btn-sm">Edit text</Link>}
+                      {r.source === "refresh" && <Link href={`/seo/content-refresh?client=${r.clientId}${r.sourceId ? `#refresh-${r.sourceId}` : ""}`} className="btn btn-sm">Edit text</Link>}
                       <span className="text-xs text-gray-500">{ROUTE_NOTE[r.route ?? "manual"]}{r.route === "manual" ? r.source === "internal_links" ? " Add the link in the page editor, so the design stays as it is." : " Copy the new text into the page by hand so its design stays as it is." : ""}</span>
                     </div>
                   </form>

@@ -10,6 +10,8 @@ import { getSetting, setSetting, SETTING_KEYS, isConfigured, agencyName } from "
 import { localDay, shiftDay, editorialError } from "./editorial-policy";
 import { toolRunDue } from "./tool-schedules";
 import { refreshCandidates } from "./refresh-candidates";
+import { dismissedPages } from "./refresh-dismissed";
+import { worthRefreshing } from "./refresh-list-rules";
 import { buildRefreshDraft, buildGmbDraft } from "./content-drafts";
 import { auditSite, auditGoogle, auditBing, inspectionPages } from "./tech-audit";
 import { sendEmail } from "./email";
@@ -84,10 +86,11 @@ async function refreshWeekly(c: Client, day: string, week: string) {
   const since = new Date(Date.now() - 60 * 86400000);
   const recent = await db.select({ data: contentIdeas.data }).from(contentIdeas).where(and(eq(contentIdeas.clientId, c.id), eq(contentIdeas.type, "refresh"), gte(contentIdeas.createdAt, since)));
   const skip = new Set(recent.map((r) => String(r.data.sourceUrl ?? "")));
-  try { const v = JSON.parse((await getSetting(`refresh_dismissed:${c.id}`)) ?? "[]"); if (Array.isArray(v)) for (const p of v) skip.add(String(p)); } catch { /* ignore */ }
-  const { items, error } = await refreshCandidates(c, current, previous, 12);
+  for (const p of await dismissedPages(c.id)) skip.add(p);
+  const { items, error } = await refreshCandidates(c, current, previous, 12, skip);
   if (error && !items.length) throw new Error(error);
-  const item = items.find((i) => !skip.has(i.page));
+  // Only where new text can help: a page that needs a better title, or fell with the whole site, is left alone.
+  const item = items.find(worthRefreshing);
   if (!item) return false;
   const idea = await buildRefreshDraft(c, current, item, { automation: true, autopilotWeek: week, autopilotKind: "refresh" });
   // Goes straight to Approvals as an update of the existing page; if that fails the draft stays in Content Refresh.

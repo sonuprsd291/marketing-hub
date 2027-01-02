@@ -34,14 +34,9 @@ import { DateToolbar } from "./date-toolbar";
 import { PageAnalysisBody, analysisLine } from "./page-analysis-panel";
 import { ChangesFold, ChecksFold, GoogleFold, LinksFold, ProblemsFold, TrackedFold } from "./page-workbench";
 import { OpenFold } from "./open-fold";
+import { Why } from "./why";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : "Search Console could not be read.");
-/** Why a step is there: three reasons, the rest behind a click. */
-const Why = ({ list }: { list: string[] }) => <>
-  {list.length === 1 ? <p className="why-one">{list[0]}</p> : <ul className="why">{list.slice(0, 3).map((w) => <li key={w}>{w}</li>)}</ul>}
-  {list.length > 3 && <details className="why-more"><summary>{list.length - 3} more</summary><ul className="why">{list.slice(3).map((w) => <li key={w}>{w}</li>)}</ul></details>}
-</>;
-
 /** Search › Pages › Page workbench: one page, what to do for it next, and everything known about it behind a click. Every fix is saved as a draft for approval. */
 export async function PageImprover({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams, c = await findClient(await selectedClientId(sp));
@@ -72,7 +67,7 @@ export async function PageImprover({ searchParams }: { searchParams: SP }) {
   });
   const fields = <><input type="hidden" name="channel" value="seo" /><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="returnTo" value={here} /><input type="hidden" name="range" value="custom" /><input type="hidden" name="start" value={current.start} /><input type="hidden" name="end" value={current.end} /><input type="hidden" name="page" value={page} /><input type="hidden" name="any" value="1" /><input type="hidden" name="keyword" value={keyword} /></>;
   const analyse = (text: string, className: string) => <form action={analyseRefreshPage}>{fields}<SubmitButton className={className} pendingText="Reading the page… (up to 2 min)">{text}</SubmitButton></form>;
-  const refresh = (className: string, form?: string) => <form action={createRefreshDraft} id={form}>{fields}{form && <input type="hidden" name="choose" value="1" />}<input type="hidden" name="kind" value="refresh" /><SubmitButton className={className} pendingText="Writing the draft… (up to 2 min)">Write a refreshed draft</SubmitButton></form>;
+  const refresh = (className: string, form?: string) => <form action={createRefreshDraft} id={form}>{fields}{form && <input type="hidden" name="choose" value="1" />}<input type="hidden" name="kind" value="refresh" /><SubmitButton className={className} pendingText="Writing the new text… (up to 2 min)">Write the new text</SubmitButton></form>;
   const go = (s: ImproveStep, className: string) => s.action === "analyse" ? analyse(analysis ? "Analyse again" : "Analyse page", className) : s.action === "refresh" ? (analysis ? <a href="#page-analysis" className={className}>Choose the edits</a> : refresh(className))
     : s.href!.startsWith("#") ? <a href={s.href} className={className}>{s.label}</a> : <Link href={s.href!} className={className} {...(s.href!.startsWith("https:") ? { target: "_blank", rel: "noreferrer" } : {})}>{s.label} <OutArrow /></Link>;
   const [first, ...rest] = steps, seen = ev ? ev.seen ?? ev.queries : [], answers = new Map<string, QueryCoverage>((analysis?.coverage ?? []).map((q) => [q.query.toLowerCase(), q])), usual = ev && usualRate(ev);

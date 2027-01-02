@@ -236,6 +236,7 @@ export async function sendRefreshToApprovals(fd: FormData) {
     }
     await proposeRefresh(idea.id);
     msg = { ok: "Saved to Approvals as an update to the existing page. Nothing changes on the website until you approve it." };
+    fd.set("back", field(fd, "back").split("#")[0]); // sent: to the top, where the next step is
   } catch (e) { msg = { error: text(e) }; }
   back(fd, msg, `/seo/content-refresh${clientId ? `?client=${clientId}` : ""}`);
 }

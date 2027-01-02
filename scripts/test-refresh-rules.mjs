@@ -80,7 +80,7 @@ const every = ROWS("boiler repair", ...PAGES.map((p) => [p, 30]));
 test("a near-me search is answered with the branch's own details, never sent to the page of another city", () => {
   const rows = [...every, ...ROWS("boiler repair near me", ["boiler-repair-noida", 14], ["boiler-repair-pune", 5])];
   const s = advice("boiler-repair-noida", [q("boiler repair near me", 14, 100)], rows);
-  assert.ok(s.some((x) => /^“boiler repair near me” is a local search\. Near the top, show this branch's address, the areas covered, opening hours and a phone number \(position 14\.0, 100 impressions\)\.$/.test(x)), s.join("\n"));
+  assert.ok(s.some((x) => /^“boiler repair near me” is a local search\. Near the top, show this branch's address, the areas covered, opening hours and a phone number \(position 14\.0, shown 100 times\)\.$/.test(x)), s.join("\n"));
   assert.ok(!s.some((x) => /pune|better served/i.test(x)), s.join("\n"));
   const article = refreshSuggestions({ page: "https://fix.test/blog/when-to-service-a-boiler", queries: [q("boiler repair near me", 14, 100)], ctrFix: false, decl: false, striking: false });
   assert.ok(!article.some((x) => /address/.test(x)), "an article has no branch");

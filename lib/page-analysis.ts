@@ -63,8 +63,8 @@ Output JSON only: {"summary":"2 sentences on the page's biggest problem and oppo
   return result;
 }
 
-/** The edits the analysis recommends, one line each, so a person can choose. */
-export const analysisEdits = (a: PageAnalysis | null, suggestions: string[] = []): string[] => editList([...suggestions.filter((s) => !alreadyDone(s, a?.coverage ?? [])), ...(a?.ai?.actions ?? [])], (a?.findings ?? []).filter((f) => f.severity !== "low" && f.area !== "schema" && f.area !== "media").map((f) => `${f.text} ${f.fix}`));
+/** The edits the analysis recommends for the text, one line each, so a person can choose. Title, description, schema and images are changed elsewhere. */
+export const analysisEdits = (a: PageAnalysis | null, suggestions: string[] = []): string[] => editList([...suggestions.filter((s) => !alreadyDone(s, a?.coverage ?? [])), ...(a?.ai?.actions ?? [])], (a?.findings ?? []).filter((f) => f.severity !== "low" && !["search", "schema", "media"].includes(f.area)).map((f) => `${f.text} ${f.fix}`));
 /** The candidate's suggestions plus what the analysis found, for the refresh draft. With `picked`, only the edits a person ticked. */
 export function withAnalysis(item: RefreshCandidate, a: PageAnalysis | null, picked?: string[]): RefreshCandidate {
   const all = analysisEdits(a, item.suggestions), chosen = picked ? all.filter((x) => picked.includes(x)) : all;

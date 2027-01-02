@@ -57,6 +57,14 @@ export function judgeDetail(type: string, before: PageStats, after: PageStats, s
 }
 export const judgeOutcome = (type: string, before: PageStats, after: PageStats, site?: SitePeriods | null): Verdict => judgeDetail(type, before, after, site).verdict;
 
+export const VERDICT_TEXT: Record<Verdict, string> = { improved: "Improved", worse: "Got worse", no_change: "No clear change", not_enough_data: "Too little data to judge" };
+/** The newest measurement of a piece of finished work (28 days when it is there, else 14), ready to show. Null until it is measured. */
+export function measuredResult(d: Record<string, unknown>): { verdict: Verdict; days: number; before: PageStats; after: PageStats; label: string; text: string } | null {
+  const o = (d.outcome28 ?? d.outcome) as { verdict?: Verdict; before?: PageStats; after?: PageStats } | undefined, days = d.outcome28 ? 28 : 14;
+  if (!o?.before || !o.after || !o.verdict || !(o.verdict in VERDICT_TEXT)) return null;
+  return { verdict: o.verdict, days, before: o.before, after: o.after, label: VERDICT_TEXT[o.verdict], text: `${o.before.clicks} → ${o.after.clicks} clicks in ${days} days` };
+}
+
 /**
  * Windows of `days` before the change and `days` after it, skipping `gap` days after the change while Google picks it up.
  * Null until the after window plus Search Console's 3-day lag has passed.

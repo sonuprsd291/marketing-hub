@@ -17,7 +17,7 @@ const EXPLAINED = {
 };
 /** Boxes that take a list, and the word that says how to separate it. */
 const LISTS = [
-  ["components/ctr-rewriter.tsx", "keywords", /comma/], ["components/article-workspace.tsx", "keywords", /comma/], ["components/channel-workbench.tsx", "keywords", /comma/],
+  ["components/ctr-rewriter.tsx", "keywords", /comma/], ["components/article-workspace.tsx", "keywords", /comma/], ["components/refresh-pages.tsx", "keywords", /comma/],
   ["components/seo-sop.tsx", "urls", /per line/], ["components/seo-sop.tsx", "competitors", /per line/], ["components/seo-sop.tsx", "questions", /per line/], ["components/seo-sop.tsx", "sources", /per line/], ["components/seo-sop.tsx", "sameAs", /per line/],
   ["components/technical-seo.tsx", "pages", /per line/], ["components/search-data.tsx", "keywords", /per line/], ["components/rank-tracker.tsx", "keywords", /per line/],
   ["components/research-parts.tsx", "Keywords, one per line", /per line/], ["components/map-ranking.tsx", "keywords", /per line/], ["components/gbp-profile.tsx", "services", /per line/], ["components/local-pages.tsx", "notes", /per line/],

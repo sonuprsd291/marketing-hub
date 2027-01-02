@@ -1,5 +1,6 @@
 // Pure rules for content refresh suggestions (no server imports, so tests can load it directly).
 import { sameSearch } from "./cannibalization";
+import { num } from "./format";
 import { betterPage, isNearMe, isPlacePage, otherPlace, pageKind, siteTopics, type RankedPage, type SiteTopics } from "./page-topic-rules";
 import { isBranded } from "./seo-insights-math";
 import { targetsForPage, targetTag, type TargetKeyword } from "./target-keywords-math";
@@ -59,7 +60,7 @@ export function pageTarget(page: string, targets: TargetKeyword[], queries: { qu
 
 const short = (u: string) => u.replace(/^https?:\/\/[^/]+/, "") || "/";
 const nice = (place: string) => place.replace(/(?<!\p{L})\p{L}/gu, (c) => c.toUpperCase());
-const at = (q: RefreshQuery) => `position ${q.position.toFixed(1)}, ${q.impressions} impressions`;
+const at = (q: RefreshQuery) => `position ${q.position.toFixed(1)}, shown ${num(q.impressions)} times`;
 
 /**
  * What to change on the page. Evidence only: every line comes from the supplied Search Console rows.

@@ -1,40 +1,31 @@
-import { Badge } from "./ui";
 import { ChangePair } from "./change-pair";
 import { changeView } from "@/lib/onpage/change-view";
 import { SubmitButton } from "./client-widgets";
 import { CopyText } from "./channel-tools";
 import { saveRefreshBlocks, sendRefreshToApprovals } from "@/app/(app)/onpage/actions";
-import { BLOCK_LABEL, BUILDER_LABEL, PAGE_TYPE_LABEL, parsePlan, textOf, type BlocksPlan, type PageBlock } from "@/lib/onpage/blocks";
+import { BLOCK_LABEL, parsePlan, textOf, type BlocksPlan, type PageBlock } from "@/lib/onpage/blocks";
 
 type BlockDraft = { plan: unknown; structure: { builder: string; kept: number; blocks: PageBlock[] }; changeLog?: string[]; facts?: string[]; dropped?: string[] };
 
-const tag = (e: { kind: string; level?: number }) => e.kind === "heading" ? `H${e.level ?? 2}` : BLOCK_LABEL[e.kind as keyof typeof BLOCK_LABEL] ?? e.kind;
+const tag = (e: { kind: string; level?: number }) => e.kind === "heading" ? (e.level === 1 ? "Main heading" : (e.level ?? 2) === 2 ? "Heading" : "Smaller heading") : BLOCK_LABEL[e.kind as keyof typeof BLOCK_LABEL] ?? e.kind;
 
-/** What the page is and what stays untouched. */
-export function PageKind({ plan }: { plan: BlocksPlan }) {
-  return (
-    <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600">
-      <Badge tone="indigo">{PAGE_TYPE_LABEL[plan.pageType]}</Badge>
-      <Badge tone="gray">{BUILDER_LABEL[plan.builder] ?? plan.builder}</Badge>
-      <span>{plan.edits.length} of {plan.total} text blocks changed{plan.insert ? " · 1 new section" : ""} · images, buttons and layout{plan.kept ? ` (${plan.kept} items)` : ""} stay exactly as they are.</span>
-    </div>
-  );
-}
+/** How much changes, and what stays untouched. */
+const Scope = ({ plan }: { plan: BlocksPlan }) => <p className="text-sm text-slate-600">{plan.edits.length} of {plan.total} texts on the page change{plan.insert ? ", and there is 1 new section" : ""}. Images, buttons and layout stay as they are.</p>;
 
-/** Content Refresh draft: edit each changed block; everything else on the page is left alone. */
-export function RefreshBlocksDraft({ id, clientId, data, back, article }: { id: string; clientId: string; data: BlockDraft; back: string; article: string }) {
+/** A new text on Pages to refresh: edit each changed block; everything else on the page is left alone. */
+export function RefreshBlocksDraft({ id, clientId, data, back, article, sent }: { id: string; clientId: string; data: BlockDraft; back: string; article: string; /** It was sent before. */ sent?: boolean }) {
   const plan = parsePlan(data.plan);
   if (!plan) return null;
   return (
     <form action={saveRefreshBlocks} className="space-y-3">
       <input type="hidden" name="id" value={id} /><input type="hidden" name="clientId" value={clientId} /><input type="hidden" name="back" value={back} /><input type="hidden" name="blocksForm" value="1" />
-      <PageKind plan={plan} />
+      <Scope plan={plan} />
       <small className="field-note">Edit the words only. Leave anything between &lt; and &gt; as it is: it holds the links and the layout.</small>
       <ol className="space-y-3">
         {plan.edits.map((e) => (
           <li key={e.id} className="rounded-lg border border-gray-200 p-3">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><span className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{tag(e)}</span><label className="flex items-center gap-1 text-xs text-gray-600"><input type="checkbox" name={`skip:${e.id}`} /> Keep as is</label></div>
-            <p className="mb-2 rounded bg-gray-50 px-2 py-1 text-xs text-gray-500 line-through decoration-gray-300">{textOf(e.before)}</p>
+            <p className="mb-2 rounded bg-gray-50 px-2 py-1 text-xs text-gray-600"><span className="font-semibold">Now:</span> {textOf(e.before)}</p>
             <textarea name={`edit:${e.id}`} defaultValue={e.html} rows={e.kind === "heading" ? 2 : Math.min(8, Math.max(3, Math.ceil(e.html.length / 90)))} className="input text-sm" aria-label={`New text for ${tag(e)}`} />
             {e.why && <p className="mt-1 text-[11px] text-gray-500">Why: {e.why}</p>}
           </li>
@@ -49,11 +40,10 @@ export function RefreshBlocksDraft({ id, clientId, data, back, article }: { id: 
       {!!data.facts?.length && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><p className="font-semibold">Check these facts before sending</p><ul className="mt-1 list-disc space-y-1 pl-4">{data.facts.map((f, n) => <li key={n}>{f}</li>)}</ul></div>}
       {!!data.dropped?.length && <details className="text-xs text-gray-500"><summary>{data.dropped.length} AI suggestion{data.dropped.length === 1 ? " was" : "s were"} left out for safety</summary><ul className="mt-1 list-disc space-y-1 pl-4">{data.dropped.map((f, n) => <li key={n}>{f}</li>)}</ul></details>}
       <div className="flex flex-wrap gap-2">
-        <SubmitButton className="btn" pendingText="Saving…">Save draft</SubmitButton>
-        <SubmitButton className="btn-primary" formAction={sendRefreshToApprovals} pendingText="Saving…">Update this page (via Approvals)</SubmitButton>
-        <CopyText text={article} label="Copy page text" />
+        <SubmitButton className="btn-primary" formAction={sendRefreshToApprovals} pendingText="Saving…">{sent ? "Send again" : "Send to Approvals"}</SubmitButton>
+        <SubmitButton className="btn" pendingText="Saving…">Save only</SubmitButton>
+        <CopyText text={article} label="Copy text" />
       </div>
-      <p className="text-[10px] text-gray-500">Edit the text only; keep any &lt;a href&gt; links. Nothing changes on the website until you approve it in To approve.</p>
     </form>
   );
 }
@@ -63,7 +53,7 @@ export function BlocksDiff({ plan }: { plan: BlocksPlan }) {
   const quiet = !plan.insert && plan.edits.every((e) => changeView(e.before, e.html).sameText);
   return (
     <div className="space-y-2">
-      {quiet ? <p className="text-xs text-gray-500">The words, images and layout stay exactly as they are.</p> : <PageKind plan={plan} />}
+      {quiet ? <p className="text-xs text-gray-500">The words, images and layout stay exactly as they are.</p> : <Scope plan={plan} />}
       <ol className="max-h-[32rem] space-y-3 overflow-auto">
         {plan.edits.map((e) => <li key={e.id}><ChangePair label={tag(e)} before={e.before} after={e.html} /></li>)}
         {plan.insert && (

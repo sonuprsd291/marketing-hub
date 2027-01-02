@@ -145,5 +145,7 @@ export function restoredData(data: Record<string, unknown>, status: string, now 
 
 /** An approved idea nobody has built on yet. One that already became a draft, a change or a post is checked there. */
 export const canGoBack = (i: Pick<SavedIdea, "type" | "data" | "status">) => i.status === "approved" && isIdea(i) && channelOf(i) !== "social" && !["changeId", "sentTo", "sentToApprovalsAt", "selected", "applied", "appliedAt", "doneAt", "asked", "blocks"].some((k) => i.data[k]);
+/** Sent on, applied or finished. Kept with its result: "Delete all" never takes it, and no list offers it again. */
+export const isFinished = (i: Pick<SavedIdea, "data"> & { status: string }) => i.status === "done" || ["changeId", "sentTo", "sentToApprovalsAt", "applied", "appliedAt", "doneAt", "outcome", "outcome28", "paidOutcome"].some((k) => i.data[k]);
 /** What is saved when an approved idea goes back to review. Its days start again, so it is not put away before a person has seen it. */
 export const backToReview = (why: string, now: Date) => ({ backToReview: { at: now.toISOString(), why: why.slice(0, 400) }, restoredAt: now.toISOString() });
