@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db, clientIntegrations, type ClientIntegration, type ExtraProvider } from "./db";
-import { isNewSource } from "./client-integrations-rules";
+import { SOURCE, isNewSource, withNotes } from "./client-integrations-rules";
 import { seal, open } from "./secret-box";
 
 /*
@@ -30,11 +30,11 @@ export function secretOf(row: ClientIntegration): string | null {
 }
 
 /** Save config (and the secret when one is given; a blank secret keeps the saved one). A link that now points to another source counts as not read yet. */
-export async function saveLink(clientId: string, provider: ExtraProvider, config: Record<string, string>, secret?: string | null) {
+export async function saveLink(clientId: string, provider: ExtraProvider, settings: Record<string, string>, secret?: string | null) {
   const sealed = secret ? seal(PURPOSE, secret) : undefined;
   await db.transaction(async (tx) => {
     const [old] = await tx.select().from(clientIntegrations).where(and(eq(clientIntegrations.clientId, clientId), eq(clientIntegrations.provider, provider))).for("update");
-    const startOver = isNewSource(provider, old?.config, config) ? { lastSyncAt: null, createdAt: new Date() } : {};
+    const config = withNotes(provider, old?.config, settings), startOver = isNewSource(provider, old?.config, config) ? { lastSyncAt: null, createdAt: new Date() } : {};
     await tx.insert(clientIntegrations).values({ clientId, provider, config, secret: sealed ?? null, lastError: null })
       .onConflictDoUpdate({ target: [clientIntegrations.clientId, clientIntegrations.provider], set: { config, lastError: null, ...startOver, ...(sealed ? { secret: sealed } : {}) } });
   });
@@ -57,13 +57,13 @@ export async function removeLink(clientId: string, provider: ExtraProvider) {
 }
 
 /**
- * How a sync went. `read`: the link as that sync found it. Another address can be saved meanwhile, and this says nothing about that one, so nothing is noted then.
- * The first good read also sets `createdAt`, because the days read are counted back from it (leadDays).
+ * How a sync went. `read`: the link as that sync found it. Another address, account or page can be saved meanwhile, and this says nothing about that one, so nothing is noted then.
+ * The first good read also sets `createdAt`, because the days read are counted back from it (leadDays). `start`: from where instead (linkStart).
  */
-export async function markLinkSync(clientId: string, provider: ExtraProvider, error: string | null, read?: ClientIntegration) {
-  const first = read && !read.lastSyncAt ? { createdAt: new Date() } : {};
+export async function markLinkSync(clientId: string, provider: ExtraProvider, error: string | null, read?: ClientIntegration, start?: Date) {
+  const first = start || (read && !read.lastSyncAt) ? { createdAt: start ?? new Date() } : {}, key = SOURCE[provider];
   await db.update(clientIntegrations).set(error ? { lastError: error.slice(0, 500) } : { lastSyncAt: new Date(), lastError: null, ...first })
-    .where(and(eq(clientIntegrations.clientId, clientId), eq(clientIntegrations.provider, provider), read ? sql`${clientIntegrations.config}->>'url' = ${read.config.url}` : undefined));
+    .where(and(eq(clientIntegrations.clientId, clientId), eq(clientIntegrations.provider, provider), read && key ? sql`${clientIntegrations.config}->>${key}::text = ${read.config[key]}` : undefined));
 }
 
 export type PublicLink = { provider: ExtraProvider; config: Record<string, string>; hasSecret: boolean; lastSyncAt: Date | null; lastError: string | null };

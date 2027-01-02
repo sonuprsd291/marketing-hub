@@ -5,12 +5,13 @@ import { adviceOf, changeProblems, ideaProblems } from "./advice";
 import { NO_RULES } from "./advice-rules";
 import { and, desc, eq, gte, inArray, lte, ne, sql, asc } from "drizzle-orm";
 import { checkLine } from "./alert-recheck-rules";
-import { db, indexStatus, sitemapFiles, clients, siteConnections, metricsDaily, keywordStats, pageStats, campaignStats, alerts, seoChanges, adChanges, socialPosts, contentIdeas, rankKeywords, socialMedia, gbpChanges, gbpItems, type Client } from "./db";
+import { db, indexStatus, sitemapFiles, clients, siteConnections, metricsDaily, keywordStats, pageStats, campaignStats, alerts, seoChanges, adChanges, socialPosts, contentIdeas, rankKeywords, socialMedia, gbpChanges, gbpItems, type Client, type ClientIntegration } from "./db";
 import { adsLinked, offers, offersAds, servicesLabel, servicesOf } from "./client-services";
 import { isEcommerce } from "./client-reporting";
 import { SOURCE_LABEL, type Source } from "./metrics";
 import { NOT_READ, NO_BEFORE, changeIn, changePct, clickShare, dataNote, daysNote, hide, periodNote, periods, readGap, unknown, withFailure } from "./mcp-number-rules";
-import { blank, known } from "./report-data-rules";
+import { linkDays } from "./read-days-rules";
+import { blank, known, type Known } from "./report-data-rules";
 import { hideName } from "./mcp-local-rules";
 import { cleanReview } from "./review-insight-rules";
 import { countryCode, deviceCode } from "./gsc-store-math";
@@ -590,17 +591,22 @@ export async function localMapRanking(c: Client, a: { location?: string; search?
   };
 }
 
+/** The two periods of a linked account. Days it was not read for would pass as a fall or as growth, so they are named and nothing is compared then. */
+function linkedPeriods<T extends object, K extends keyof T & string>(what: string, s: { cur: T; old: T }, has: Known, link: ClientIntegration, r: ReturnType<typeof range>, keys: readonly K[], other?: string) {
+  const read = linkDays(link), why = periodNote(has, link), gap = read && readGap(`${what} figures are`, { start: r.prevStart, end: r.end }, read).note;
+  return { ...periods(s.cur, s.old, has, dataNote(why, gap ? (has.now ? withFailure(gap, link) : gap) : !why && other).dataNote), change: changeIn(s.cur, s.old, { ...has, before: has.before && !gap }, keys) };
+}
+
 export async function merchantCenter(c: Client, a: { days?: number; start?: string; end?: string }) {
   const { merchantSummary, STATUS_LABEL, issueLabel } = await import("./merchant");
   const { getLink } = await import("./client-integrations");
   const link = await getLink(c.id, "merchant");
   if (!link?.config.accountId) throw new ToolError(`${c.name} has no Merchant Center linked (Client setup → Leads & listings).`);
   const r = range(a);
-  const s = await merchantSummary(c.id, r, { start: r.prevStart, end: r.prevEnd });
-  const has = known({ cur: s.cur, prev: s.old }), productsRead = !!link.lastSyncAt || Object.keys(s.statuses).length > 0;
+  const s = await merchantSummary(link, r, { start: r.prevStart, end: r.prevEnd }), productsRead = !!link.lastSyncAt;
   return {
     client: c.name, account: link.config.name, range: { start: r.start, end: r.end },
-    ...periods(s.cur, s.old, has, periodNote(has, link)), change: changeIn(s.cur, s.old, has, ["clicks", "impressions"]),
+    ...linkedPeriods("Merchant Center", s, known({ cur: s.cur, prev: s.old }), link, r, ["clicks", "impressions"]),
     products: !productsRead ? null : Object.fromEntries(Object.entries(s.statuses).map(([k, v]) => [STATUS_LABEL[k] ?? k, v])),
     problems: !productsRead ? null : s.issues.slice(0, 15).map((i) => ({ problem: issueLabel(i.code), blocksProduct: i.severity === "DISAPPROVED", products: i.products })),
     worstAffected: !productsRead ? null : s.problemProducts.slice(0, 10).map((p) => ({ offerId: p.offerId, title: p.title, status: STATUS_LABEL[p.status ?? ""] ?? p.status, clicks30d: p.clicks30, issues: p.issues.map((i) => issueLabel(i.code)) })),
@@ -613,10 +619,10 @@ export async function linkedinPage(c: Client, a: { days?: number; start?: string
   const link = await getLink(c.id, "linkedin");
   if (!link?.config.orgId) throw new ToolError(`${c.name} has no LinkedIn page linked (Client setup → Leads & listings).`);
   const r = range(a);
-  const s = await linkedinSummary(c.id, r, { start: r.prevStart, end: r.prevEnd }), has = { now: s.cur.days > 0, before: s.old.days > 0 };
+  const s = await linkedinSummary(link, r, { start: r.prevStart, end: r.prevEnd }), has = { now: s.cur.days > 0, before: s.old.days > 0 };
   return {
     client: c.name, page: link.config.name, followers: link.config.followers ? Number(link.config.followers) : null, range: { start: r.start, end: r.end },
-    ...periods(s.cur, s.old, has, periodNote(has, link) ?? daysNote(s.cur.days, s.old.days)), change: changeIn(s.cur, s.old, has, ["impressions", "clicks"]),
+    ...linkedPeriods("LinkedIn", s, has, link, r, ["impressions", "clicks"], daysNote(s.cur.days, s.old.days)),
     engagementRatePct: s.engagementRate === null ? null : r2(s.engagementRate * 100), previousEngagementRatePct: s.prevEngagementRate === null ? null : r2(s.prevEngagementRate * 100),
   };
 }

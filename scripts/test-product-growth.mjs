@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shoppingTitle, titleChanges, missingSearches, productFindings, averageCostPerSale, growthScore, linkedOrder, lastSent, draftMessage, openFindings, approvedTitles, FILTERS, hasPromo, isShouting } from '../lib/product-growth-math.ts';
+import { shoppingTitle, titleChanges, missingSearches, productFindings, averageCostPerSale, growthScore, linkedOrder, lastSent, draftMessage, openFindings, approvedTitles, filterCounts, isUnread, FILTERS, hasPromo, isShouting } from '../lib/product-growth-math.ts';
 import { parseLimits, weeklyCap, DEFAULT_LIMITS } from '../lib/paid-limits.ts';
 
 const offer = (o = {}) => ({ offerId: 'a1', language: 'en', feedLabel: 'IN', dataSource: 'accounts/1/dataSources/2', title: 'Acme Whey Isolate 1kg', description: 'x'.repeat(200), link: 'https://s.in/products/whey', brand: 'Acme', color: '', size: '', material: '', gtin: true, image: '', status: 'ELIGIBLE', issues: [], clicks: 5, impressions: 100, ads: null, ...o });
@@ -42,12 +42,22 @@ test('shopping and SEO inform each other', () => {
   const sells = offer({ ads: { spend: 100, clicks: 20, conversions: 4, value: 900 } });
   assert.match(texts(productFindings([sells], seo({ position: 18 }), 25)), /Sells through ads, but sits at position 18/);
   assert.match(texts(productFindings([offer({ impressions: 0 })], seo({ clicks: 50 }), null)), /no views in Shopping/);
+  assert.doesNotMatch(texts(productFindings([offer({ clicks: null, impressions: null })], seo({ clicks: 50 }), null)), /no views in Shopping/, "the linked account was not read yet: unknown, not none");
   assert.equal(productFindings([offer()], seo({ issues: ['No meta description'] }), null)[0].fix, 'hub');
 });
 test('blocked products come first', () => {
   const row = (o, s = null) => { const offers = [offer(o)]; return { offers, seo: s, findings: productFindings(offers, s, null) }; };
   assert.ok(growthScore(row({ status: 'NOT_ELIGIBLE_OR_DISAPPROVED' })) > growthScore(row({ gtin: false })));
   assert.equal(growthScore(row({})), 0);
+  assert.equal(growthScore(row({ gtin: false, clicks: null, impressions: null })), growthScore(row({ gtin: false, clicks: 0, impressions: 0 })), "unknown views count for nothing in the order");
+});
+test('which products are not showing is unknown until the linked account was read, and the rest is counted', () => {
+  const row = (o) => { const offers = [offer(o)]; return { offers, findings: productFindings(offers, null, null) }; }, count = (rows) => { const { all, blocked, titles } = filterCounts(rows); return [all, blocked, titles]; };
+  const title = { title: 'WHEY ISOLATE 1KG TUB' }, unread = { status: null, clicks: null, impressions: null };
+  assert.deepEqual(count([row({ status: 'NOT_ELIGIBLE_OR_DISAPPROVED' }), row(title), row({})]), [2, 1, 1]);
+  assert.deepEqual(count([row(title), row({ clicks: 0, impressions: 0 })]), [1, 0, 1], 'read, and every product shows: a real 0');
+  assert.deepEqual(count([row({ ...title, ...unread }), row(unread)]), [1, null, 1]);
+  assert.deepEqual([isUnread([row(unread)]), isUnread([row({ clicks: 0 })]), isUnread([])], [true, false, false]);
 });
 test('linking the Hub feed keeps the existing order and the store feed', () => {
   const hub = 'accounts/1/dataSources/9', other = { supplementalDataSourceName: 'accounts/1/dataSources/5' };

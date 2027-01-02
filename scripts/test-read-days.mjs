@@ -1,7 +1,7 @@
-/** Leads, orders and reviews have no row for a day without any, so only the days they were read for can say "none" (lib/read-days-rules.ts, and for reviews lib/gbp-locations-rules.ts). */
+/** Leads, orders, reviews and Shopping figures have no row for a day without any, so only the days they were read for can say "none" (lib/read-days-rules.ts, and for reviews lib/gbp-locations-rules.ts). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { missingLeads, unreadDays } from "../lib/read-days-rules.ts";
+import { linkDays, linkStart, missingDays, missingLeads, unreadDays } from "../lib/read-days-rules.ts";
 import { daysAgo, prettyDate } from "../lib/dates.ts";
 import { configOf, reviewsBehind, reviewsLate, reviewsMissing, reviewsUnread } from "../lib/gbp-locations-rules.ts";
 
@@ -30,6 +30,33 @@ test("the sentence about leads that are missing", () => {
   assert.equal(said({ from: null, to: "2026-11-20" }), "IndiaMART is read up to 20 Nov 2026, so its later leads are missing here.");
   assert.equal(said({ from: null, to: "2026-11-20" }, true), "IndiaMART is read up to 20 Nov 2026, so its later leads are missing here. The latest try failed.");
   assert.equal(said({ from: "2026-11-08", to: "2026-11-20" }, true), "IndiaMART is read from 8 Nov 2026 to 20 Nov 2026, so its leads on other days are missing here. The latest try failed.");
+});
+
+test("the same sentence about the figures of an account or page", () => {
+  const said = (read, failed = false) => missingDays("LinkedIn", "figures", NOV, read, failed, TODAY);
+  assert.equal(said(null), "LinkedIn has not been read yet, so its figures are missing here.");
+  assert.equal(said(null, true), "LinkedIn could not be read, so its figures are missing here.");
+  assert.equal(said({ from: "2026-11-08", to: "2026-12-09" }), "LinkedIn is read from 8 Nov 2026 on, so its earlier figures are missing here.");
+  assert.equal(said({ from: null, to: "2026-11-20" }, true), "LinkedIn is read up to 20 Nov 2026, so its later figures are missing here. The latest try failed.");
+  assert.equal(said({ from: "2026-11-01", to: "2026-12-09" }), null);
+});
+
+test("the days an account or page was read for: 90 before its first good read, and none before that read", () => {
+  const on = (day, time = "02:00") => new Date(`${day}T${time}:00Z`), days = (createdAt, lastSyncAt) => linkDays({ createdAt, lastSyncAt });
+  const after = (had, now) => days(linkStart(had, now), now);
+  assert.equal(days(on("2026-12-10"), null), null, "linked, and not read since");
+  const first = after(null, on("2026-12-10"));
+  assert.deepEqual(first, { from: "2026-09-11", to: "2026-12-10" }, "a first link, or another account");
+  const next = after(first, on("2026-12-11"));
+  assert.deepEqual(next, { from: "2026-09-11", to: "2026-12-11" }, "read again the next day: nothing read before is lost");
+  assert.deepEqual(after(next, on("2026-12-11", "15:30")), next, "and again that day");
+  // Linked before, then another one, then the same again: what was read of it then, and where that ended
+  const again = on("2027-06-30"), window = { from: "2027-04-01", to: "2027-06-30" };
+  assert.deepEqual(after(null, again), window);
+  assert.deepEqual(after({ from: "2026-09-11", to: "2027-06-28" }, again), { ...window, from: "2026-09-11" }, "away for a day: its history counts");
+  assert.deepEqual(after({ from: "2026-09-11", to: "2027-04-01" }, again), { ...window, from: "2026-09-11" }, "both reads meet on that day");
+  assert.deepEqual(after({ from: "2026-09-11", to: "2027-03-31" }, again), window, "nobody can say that the days between were read");
+  assert.deepEqual(after({ from: "2027-06-20", to: "2027-06-28" }, again), window, "less than this read covers");
 });
 
 // The sync of that morning, by India's calendar like the rules, so the hour the tests run at makes no difference.
