@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fairRanges, groupSearches, placeOfSearch, placeWords } from "../lib/local-search-rules.ts";
-import { cleanFigures, cleanMapsUrl, cleanReview, competitorGap, insightsFrom, praiseNotes, reviewText } from "../lib/review-insight-rules.ts";
+import { cleanFigures, cleanMapsUrl, cleanReview, competitorGap, hideSigned, insightsFrom, praiseNotes, reviewText } from "../lib/review-insight-rules.ts";
 import { comparable, localLine, searchMonthFits } from "../lib/local-report-rules.ts";
 import { renderReportHtml } from "../lib/report-html.ts";
 import { toneSignals } from "../lib/report-tone-rules.ts";
@@ -55,11 +55,18 @@ test("counts, branches and quotes come from the reviews, not from the AI", () =>
   assert.deepEqual(d.complaints, [{ theme: "Slow call backs", count: 1, quote: "nobody called back", branch: null, fix: "Call within an hour." }]);
   assert.deepEqual(d.phrases, ["same day screen replacement"]);
   assert.match(praiseNotes(d), /never quote a review/); assert.equal(praiseNotes(null), "");
-  assert.deepEqual(insightsFrom({ praise: "nonsense", complaints: null }, reviews), { read: 4, praise: [], complaints: [], phrases: [] });
+  assert.deepEqual(insightsFrom({ praise: "nonsense", complaints: null }, reviews), { read: 4, praise: [], complaints: [], phrases: [], nameless: true });
 });
 test("phone numbers, emails and links never reach the AI", () => {
   assert.equal(cleanReview("Call +91 98765-43210 or a.b@c.in, see https://x.example/y"), "Call [phone] or [email] see [link]");
   assert.equal(cleanReview("Paid 2500 in 2026"), "Paid 2500 in 2026");
+});
+test("a quote saved before names were taken out loses the name of who wrote that review", () => {
+  const reviews = [["Kind and quick. Thanks, Asha\nRao 98765 43210", "Asha Rao"], ["Kind people, and Asha was patient", "Vik"], ["Nobody answered for a week, Meera", "Meera"], ["Thanks, Asha", null], [null, "Ila"]].map(([comment, reviewer]) => ({ comment, reviewer }));
+  const theme = (quote) => ({ theme: "Kind people", count: 2, quote, branch: null }), saved = { read: 4, praise: ["Thanks, Asha Rao", "Kind people, and Asha was patient", "Kind and quick. Thanks, Asha…"].map(theme), complaints: [{ ...theme("Nobody answered for a week, Meera"), fix: "Answer the same day." }], phrases: ["kind people"] };
+  const now = hideSigned(saved, reviews), rest = (d) => JSON.stringify(d, (k, v) => (k === "quote" ? undefined : v));
+  assert.deepEqual([...now.praise, ...now.complaints].map((t) => t.quote), ["Thanks, [name]", "Kind people, and Asha was patient", "Kind and quick. Thanks, [name]…", "Nobody answered for a week, [name]"], "part of a review, someone else's name, cut short, and a whole one");
+  assert.equal(rest(now), rest(saved), "nothing but the quotes changes"); assert.deepEqual(hideSigned(now, reviews), now);
 });
 test("who wrote a review stays out of the text AI reads and out of every quote", () => {
   const signed = (comment, reviewer) => ({ rating: 5, comment, reviewer, branch: null }), many = "word ".repeat(139);

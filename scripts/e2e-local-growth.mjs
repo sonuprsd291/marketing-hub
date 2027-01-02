@@ -100,13 +100,18 @@ test("reviews are sorted by AI without names or numbers, and counted by the Hub"
   assert.doesNotMatch(asked.at(-1), /Surname|98765/);
   assert.equal(d.praise[0].count, 3); assert.notEqual(d.praise[0].quote, "invented words here"); assert.equal(d.complaints[0].quote, "Sent messages, no reply for a week. [name]", "too short to quote: the whole review instead, without who signed it");
   assert.doesNotMatch(JSON.stringify((await reviewInsights(c.id)).data), /Surname|98765/, "nor in what is saved");
+  // Saved before names were taken out: clean wherever it is read, untouched where it is stored.
+  const old = { read: d.read, praise: d.praise, complaints: [{ ...d.complaints[0], quote: "no reply for a week. Surname" }], phrases: d.phrases };
+  await db.update(gbpInsights).set({ data: old }).where(eq(gbpInsights.clientId, c.id));
+  assert.equal((await reviewInsights(c.id)).data.complaints[0].quote, "no reply for a week. [name]");
+  assert.deepEqual((await db.select().from(gbpInsights).where(eq(gbpInsights.clientId, c.id)))[0].data, old);
   assert.match(await customerNotes(c.id), /Same day repair/); assert.equal(await customerNotes(other.id), "");
   await assert.rejects(readReviews(other), /At least 5/);
 });
 test("a complaint becomes one internal task", async () => {
   await addComplaintTask(c, "Slow replies", user.id); await assert.rejects(addComplaintTask(c, "Slow replies", user.id), /already/); await assert.rejects(addComplaintTask(c, "Nope", user.id));
   const [t, ...rest] = await db.select().from(tasks).where(eq(tasks.clientId, c.id));
-  assert.equal(rest.length, 0); assert.equal(t.clientVisible, false); assert.match(t.description, /Answer within an hour/);
+  assert.equal(rest.length, 0); assert.equal(t.clientVisible, false); assert.match(t.description, /“no reply for a week\. \[name\]”\n\nIdea: Answer within an hour/);
 });
 test("themes are dropped after 30 days", async () => {
   await db.update(gbpInsights).set({ createdAt: new Date(Date.now() - 31 * 86400000) }).where(eq(gbpInsights.clientId, c.id));

@@ -265,6 +265,15 @@ test("themes in reviews: neither the AI nor a quote gets the name of who wrote o
   assert.deepEqual(read.complaints.map((t) => [t.count, t.quote]), [[2, UNSIGNED]]);
   assert.equal(asked.length, 2); assert.doesNotMatch(JSON.stringify([asked, read]), PERSONAL);
 });
+test("quotes saved with a name, before names were taken out, leave without it", async () => {
+  const said = [SIGNED, { ...SIGNED, name: "locations/1/reviews/2", rating: 5, reviewer: "Vik", comment: "Kind people. Thanks, Vik" }], loaded = [];
+  const reviews = ({ fields }) => { loaded.push(...fields); return said.map((r) => Object.fromEntries(fields.map((f) => [f, f === "n" ? said.length : r[f]]))); };
+  const answer = async (data) => (await connector({ "lib/db/index.ts": database({ gbp_reviews: reviews, gbp_insights: [{ data, createdAt: new Date() }] }), "lib/client-integrations.ts": { getLink: async () => ({ config: PLACE, lastSyncAt: new Date(), lastError: null }) } }, { "lib/gbp.ts": { gbpWaiting: async () => [] } }, "lib/mcp-local.ts").reviews(client())).whatCustomersSay;
+  const theme = (quote) => ({ theme: "Kind people", count: 2, quote, branch: null }), quotes = (d) => [...d.praise, ...d.complaints].map((t) => t.quote), saved = { read: 5, praise: [theme("Thanks, Vik")], complaints: [theme("Nobody called me back. Asha Rao,")], phrases: [] };
+  assert.deepEqual(quotes(await answer(saved)), ["Thanks, [name]", "Nobody called me back. [name],"]); assert.ok(loaded.includes("reviewer"));
+  loaded.length = 0; const now = await answer({ ...saved, praise: [theme("Thanks, [name]")], complaints: [], nameless: true });
+  assert.deepEqual(quotes(now), ["Thanks, [name]"]); assert.ok(!loaded.includes("reviewer"), "saved without names: nothing to look up"); assert.equal(now.nameless, undefined);
+});
 test("report summaries: the AI is not told who wrote an answered review, and the client's own report still says it", async () => {
   const work = await connector(ANSWERED, {}, "lib/report-work.ts").allWorkFor("1", NOW);
   const data = { type: "monthly", client: { name: "Acme", currency: "INR", website: null }, period: NOW, previous: BEFORE, seoPeriod: NOW, social: { published: 0 }, alerts: [], work }, facts = kpiLines(data).join("\n");

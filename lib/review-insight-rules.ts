@@ -6,7 +6,7 @@
 import { hideName } from "./mcp-local-rules";
 
 export type Theme = { theme: string; count: number; quote: string; /** The branch most of them are about, when it stands out. */ branch: string | null; fix?: string };
-export type ReviewInsightsData = { read: number; praise: Theme[]; complaints: Theme[]; phrases: string[] };
+export type ReviewInsightsData = { read: number; praise: Theme[]; complaints: Theme[]; phrases: string[]; /** Names were taken out of the quotes before they were saved. When this is missing, hideSigned does it. */ nameless?: true };
 export type ReviewIn = { rating: number; comment: string; /** Only used to take the name out of the text: see reviewText. */ reviewer: string | null; branch: string | null };
 
 export const INSIGHTS = { keepDays: 30, months: 12, recent: 150, low: 50, min: 5 } as const;
@@ -49,7 +49,13 @@ export function insightsFrom(out: { praise?: unknown; complaints?: unknown; phra
   // Checked against the reviews as written: [name] or [phone] is the Hub's word, never a customer's phrase.
   const texts = reviews.map((r) => ` ${plain(r.comment)} `);
   const phrases = [...new Set((Array.isArray(out.phrases) ? out.phrases : []).map((p) => plain(words(p, 50))))].filter((p) => p.length >= 4 && !/\d{5}/.test(p) && texts.filter((t) => t.includes(` ${p} `)).length >= 2).slice(0, 8);
-  return { read: reviews.length, praise: themes(out.praise, reviews, false), complaints: themes(out.complaints, reviews, true), phrases };
+  return { read: reviews.length, praise: themes(out.praise, reviews, false), complaints: themes(out.complaints, reviews, true), phrases, nameless: true };
+}
+/** Quotes saved before names were taken out: each loses the name of whoever wrote the review it comes from. Not needed once those themes are gone (INSIGHTS.keepDays). */
+export function hideSigned(d: ReviewInsightsData, reviews: { comment: string | null; reviewer: string | null }[]): ReviewInsightsData {
+  const texts = reviews.map((r) => ({ by: r.reviewer, text: cleanReview(r.comment ?? "") }));
+  const hide = (t: Theme) => ({ ...t, quote: texts.filter((r) => r.text.includes(t.quote.replace(/…$/, ""))).reduce((q, r) => hideName(q, r.by), t.quote) });
+  return { ...d, praise: d.praise.map(hide), complaints: d.complaints.map(hide) };
 }
 /** What AI writers are told: topics to write about, never proof to quote. */
 export const praiseNotes = (d: ReviewInsightsData | null) => (!d?.praise.length ? "" : `\nWhat customers often praise in their reviews (use it to choose what to write about; never quote a review, name a customer, state a rating or turn it into a promise): ${d.praise.map((p) => p.theme).join("; ")}`);
