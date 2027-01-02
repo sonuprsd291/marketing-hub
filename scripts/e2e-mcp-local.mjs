@@ -32,7 +32,7 @@ before(async () => {
   for (const n of [NAME, "E2E no profile"]) await db.delete(clients).where(eq(clients.name, n));
   [c, empty] = await db.insert(clients).values([{ name: NAME, active: true, website: "https://laptopcare.example", gscSiteUrl: "sc-domain:laptopcare.example" }, { name: "E2E no profile", active: true }]).returning();
   await saveLink(c.id, "gbp", configOf(["101", "102"].map(place)));
-  await db.insert(gbpReviews).values([[2, "Nobody called me back, my number is 98765 43210", "Asha Rao"], ...Array.from({ length: 5 }, () => [5, "Really same day repair, thanks", "Ravi"])].map(([rating, comment, reviewer], i) => ({ name: `${name(i ? "101" : "102")}/reviews/${i}`, clientId: c.id, rating, comment, reviewer, reply: i > 1 ? "Thanks, Ravi" : null, repliedAt: i > 1 ? new Date() : null, createdAt: new Date(Date.now() - (i + 1) * 864e5) })));
+  await db.insert(gbpReviews).values([[2, "Nobody called me back, my number is 98765 43210", "Asha Rao"], ...Array.from({ length: 5 }, () => [5, "Really same day repair, thanks. Ravi", "Ravi"])].map(([rating, comment, reviewer], i) => ({ name: `${name(i ? "101" : "102")}/reviews/${i}`, clientId: c.id, rating, comment, reviewer, reply: i > 1 ? "Thanks, Ravi" : null, repliedAt: i > 1 ? new Date() : null, createdAt: new Date(Date.now() - (i + 1) * 864e5) })));
   await db.insert(gscFacts).values(["", "https://laptopcare.example/"].map((page) => ({ clientId: c.id, date: daysAgo(5), query: "laptop repair near me", page, clicks: 4, impressions: 50, positionSum: 300 })));
   await db.insert(gscFactDays).values(Array.from({ length: 70 }, (_, i) => ({ clientId: c.id, date: daysAgo(i + 3) })));
   await setMode("drafts");
@@ -65,8 +65,9 @@ test("reviews come without names, phones or emails, in every answer", async () =
   assert.equal((await db.query.gbpReviews.findFirst({ where: eq(gbpReviews.name, r.waitingForReply[0].id) })).draft, "Sorry about this, Asha. Please call us.");
   await assert.rejects(L.draftReply(w, { client: NAME, review: r.waitingForReply[0].id, text: "Hi [name]" }), /without \[name\]/);
   await assert.rejects(L.draftReply(w, { client: "E2E no profile", review: r.waitingForReply[0].id, text: "Hi there" }), /isn't waiting/, "another client's review");
-  reply = () => JSON.stringify({ praise: [{ theme: "Same day repair", reviews: [2, 3], quote: "same day repair" }], complaints: [], phrases: [] });
-  assert.equal((await L.readReviewThemes(w, { client: NAME })).praise[0].theme, "Same day repair");
+  // The AI quotes a review word for word, as it was given to it.
+  reply = (asked) => JSON.stringify({ praise: [{ theme: "Same day repair", reviews: [2, 3], quote: asked.match(/Really same day[^\\"]*/)[0] }], complaints: [], phrases: [] });
+  assert.deepEqual((await L.readReviewThemes(w, { client: NAME })).praise.map((t) => [t.theme, t.quote]), [["Same day repair", "Really same day repair, thanks. [name]"]]);
   const g = await googleBusiness(c, {}), done = await workDone(c, {});
   assert.equal(g.waitingForReply[0].comment, "Nobody called me back, my number is [phone]"); assert.deepEqual(done.groups.map((x) => [x.group, x.items.length, x.items[0].what, x.items[0].detail]), [["Google reviews answered", 4, "Replied to a 5-star review", "Thanks, [name]"]]);
   assert.doesNotMatch(JSON.stringify([await L.reviews(c), d, await L.drafts(c), g, done]), /Asha|Ravi|98765/);

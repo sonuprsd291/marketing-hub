@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fairRanges, groupSearches, placeOfSearch, placeWords } from "../lib/local-search-rules.ts";
-import { cleanFigures, cleanMapsUrl, cleanReview, competitorGap, insightsFrom, praiseNotes } from "../lib/review-insight-rules.ts";
+import { cleanFigures, cleanMapsUrl, cleanReview, competitorGap, insightsFrom, praiseNotes, reviewText } from "../lib/review-insight-rules.ts";
 import { comparable, localLine, searchMonthFits } from "../lib/local-report-rules.ts";
 import { renderReportHtml } from "../lib/report-html.ts";
 import { toneSignals } from "../lib/report-tone-rules.ts";
@@ -60,6 +60,16 @@ test("counts, branches and quotes come from the reviews, not from the AI", () =>
 test("phone numbers, emails and links never reach the AI", () => {
   assert.equal(cleanReview("Call +91 98765-43210 or a.b@c.in, see https://x.example/y"), "Call [phone] or [email] see [link]");
   assert.equal(cleanReview("Paid 2500 in 2026"), "Paid 2500 in 2026");
+});
+test("who wrote a review stays out of the text AI reads and out of every quote", () => {
+  const signed = (comment, reviewer) => ({ rating: 5, comment, reviewer, branch: null }), many = "word ".repeat(139);
+  assert.equal(reviewText(signed("Same day repair, thanks.\nAsha Rao, asha@mail.test +91 98765 43210", "Asha Rao")), "Same day repair, thanks. [name], [email] [phone]");
+  assert.equal(reviewText(signed("Call 98 765 43210 or asha@mail.test", "Asha 765 mail.test")), "Call [phone] or [email]", "cleaned first: this name would break up the number and the address");
+  assert.equal(reviewText(signed(`${many}so Asha Rao`, "Asha Rao")), `${many}so`, "a long review is cut between words, so half a name never stays");
+  assert.equal(reviewText(signed("Thanks, Asha", null)), "Thanks, Asha");
+  const d = insightsFrom({ praise: [{ theme: "Same day repair", reviews: [1, 2], quote: "Same day repair, thanks. Ravi" }], phrases: ["thanks [name]", "same day repair"] }, [signed("Same day repair, thanks. Ravi", "Ravi"), signed("Really same day repair, thanks Asha", "Asha")]);
+  assert.equal(d.praise[0].quote, "Same day repair, thanks. [name]", "also when the quote that came back has the name");
+  assert.deepEqual(d.phrases, ["same day repair"], "a placeholder is never a phrase customers use");
 });
 
 test("competitor figures and links are checked", () => {

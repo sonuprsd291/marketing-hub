@@ -15,7 +15,9 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import * as schema from "../lib/db/schema.ts";
 import * as metricsFile from "../lib/metrics.ts";
 import { hiddenShare } from "../lib/gsc-sync-math.ts";
+import { kpiLines } from "../lib/jobs/reports.ts";
 import * as rules from "../lib/mcp-number-rules.ts";
+import { renderReportHtml } from "../lib/report-html.ts";
 import { withoutAiNotes } from "../lib/report-plain-rules.ts";
 import { adviceStub } from "./fixtures/advice-stub.mjs";
 
@@ -235,6 +237,7 @@ test("Google profile: reviews nobody read are not 0 reviews", async () => {
 // Made up: a review signed with a name and full of contact details.
 const SIGNED = { name: "locations/1/reviews/1", rating: 2, reviewer: "Asha Rao", comment: "Nobody called me back.\nAsha Rao, +91 98765 43210, asha@mail.test https://mail.test/asha", createdAt: new Date("2026-11-20T09:00:00Z"), draft: null, branch: null };
 const UNSIGNED = "Nobody called me back. [name], [phone], [email] [link]", PERSONAL = /Asha|Rao|98765|43210|mail\.test/;
+const ANSWERED = { "lib/db/index.ts": database({ gbp_reviews: [{ ...SIGNED, rating: 5, reply: "Thank you, Asha! Please come again.", repliedAt: new Date("2026-11-21T09:00:00Z") }] }) };
 test("Google profile: a waiting review leaves without the reviewer's name, phone number, email or link", async () => {
   const waiting = async (...reviews) => (await profile({ waiting: reviews.map((r) => ({ ...SIGNED, ...r })) })).waitingForReply;
   assert.deepEqual(await waiting({}, { rating: 4, draft: "Thank you, Asha.", branch: "Acme One" }), [
@@ -247,12 +250,27 @@ test("Google profile: a waiting review leaves without the reviewer's name, phone
 test("local reviews and work done leave the reviewer's name out too", async () => {
   const local = await connector({ "lib/client-integrations.ts": { getLink: async () => ({ config: PLACE, lastSyncAt: new Date(), lastError: null }) } }, { "lib/gbp.ts": { gbpWaiting: async () => [SIGNED] }, "lib/local-growth.ts": { reviewInsights: async () => ({ data: null, at: null, written: 0, added: 0 }) } }, "lib/mcp-local.ts").reviews(client());
   assert.equal(local.waitingForReply[0].review, UNSIGNED, "the same text as in the Google profile tool");
-  const answered = { "lib/db/index.ts": database({ gbp_reviews: [{ ...SIGNED, rating: 5, reply: "Thank you, Asha! Please come again.", repliedAt: new Date("2026-11-21T09:00:00Z") }] }) };
-  const done = await connector(answered).workDone(client(), NOW);
+  const done = await connector(ANSWERED).workDone(client(), NOW);
   assert.deepEqual([done.total, done.summary, done.groups], [1, ["1 review answered"], [{ group: "Google reviews answered", items: [{ day: "2026-11-21", what: "Replied to a 5-star review", detail: "Thank you, [name]! Please come again." }] }]]);
   for (const answer of [local, done]) assert.doesNotMatch(JSON.stringify(answer), PERSONAL);
-  const [{ items: [inReport] }] = (await connector(answered, {}, "lib/report-work.ts").allWorkFor("1", NOW)).groups;
+  const [{ items: [inReport] }] = (await connector(ANSWERED, {}, "lib/report-work.ts").allWorkFor("1", NOW)).groups;
   assert.deepEqual([inReport.what, inReport.detail], ["Replied to a 5-star review from Asha Rao", "Thank you, Asha! Please come again."], "the client's own report stays as it was");
+});
+test("themes in reviews: neither the AI nor a quote gets the name of who wrote one", async () => {
+  // Five signed reviews, and an AI that copies the first one word for word, as it is asked to.
+  const rows = Array.from({ length: 5 }, (_, i) => ({ ...SIGNED, name: `${PLACE.location}/reviews/${i}` })), asked = [];
+  const aiJson = async (system, user) => { asked.push(system, user); return { complaints: [{ theme: "No call back", reviews: [1, 2], quote: user.match(/^1\. \[2\/5\] (.*)$/m)[1], fix: "Call back the same day." }] }; };
+  const standIns = { "lib/db/index.ts": database({ gbp_reviews: ({ fields }) => rows.map((r) => Object.fromEntries(fields.map((f) => [f, r[f]]))) }), "lib/ai.ts": { aiJson, brandContext: () => "Brand: Acme" }, "lib/gbp-profile.ts": { profilePlaces: async () => [{ location: PLACE.location, label: "Acme" }] } };
+  const read = await connector(standIns, {}, "lib/local-growth.ts").readReviews(client());
+  assert.deepEqual(read.complaints.map((t) => [t.count, t.quote]), [[2, UNSIGNED]]);
+  assert.equal(asked.length, 2); assert.doesNotMatch(JSON.stringify([asked, read]), PERSONAL);
+});
+test("report summaries: the AI is not told who wrote an answered review, and the client's own report still says it", async () => {
+  const work = await connector(ANSWERED, {}, "lib/report-work.ts").allWorkFor("1", NOW);
+  const data = { type: "monthly", client: { name: "Acme", currency: "INR", website: null }, period: NOW, previous: BEFORE, seoPeriod: NOW, social: { published: 0 }, alerts: [], work }, facts = kpiLines(data).join("\n");
+  assert.match(facts, /1 review answered \(e\.g\. Replied to a 5-star review\)\./); assert.doesNotMatch(facts, PERSONAL);
+  const html = renderReportHtml({ agency: "DBS", footer: null, data, summary: "", clientName: "Acme" });
+  assert.equal(html.split("Replied to a 5-star review from Asha Rao").length - 1, 2, "in the short list at the top and in the full list");
 });
 
 const sold = (clicks, impressions) => ({ clicks, impressions, adClicks: 0, freeClicks: clicks, conversions: 0, conversionValue: 0 });

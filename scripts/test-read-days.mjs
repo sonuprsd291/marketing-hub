@@ -52,7 +52,7 @@ test("no reviews is a result only once every branch was read", () => {
 test("newer reviews can be missing when the last full sync is old or a branch did not load", () => {
   const late = (...args) => reviewsLate(link(...args)), old = `Last full sync: ${prettyDate(daysAgo(6))}. Newer reviews can be missing`;
   assert.equal(late([place(1, READ)], at(0)), null);
-  assert.equal(late([place(1, { ...READ, ...FAILED })], at(1), "No access."), null, "yesterday's sync is the one from every morning");
+  assert.equal(late([place(1, { ...READ, ...FAILED })], new Date(`${daysAgo(1)}T02:00:00Z`), "No access."), null, "yesterday's sync is the one from every morning");
   assert.equal(late([place(1, { ...READ, ...FAILED })], at(6), "No access."), old);
   assert.equal(late([place(1, READ), place(2, FAILED)], at(6)), old);
   assert.equal(late([place(1, READ), place(2, { ...READ, ...FAILED })], at(0)), "1 of 2 branches did not load fully. Newer reviews can be missing");
