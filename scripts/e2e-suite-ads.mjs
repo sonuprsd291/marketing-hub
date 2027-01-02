@@ -5,11 +5,16 @@
  */
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
+import dns from "node:dns/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "../lib/db/index.ts";
 import { adChanges, campaignStats, clientIntegrations, clients, crmLeads, metricsDaily, settings } from "../lib/db/schema.ts";
 import { daysAgo } from "../lib/dates.ts";
-import { markLinkSync, removeLink, saveLink } from "../lib/client-integrations.ts";
+import { getLink, markLinkSync, removeLink, saveLink } from "../lib/client-integrations.ts";
+import { leadDays, suiteSecrets, syncSuiteLeads } from "../lib/crm-sync.ts";
+import { leadResults } from "../lib/mcp-tools.ts";
+import { sourceEntries } from "../lib/source-state.ts";
 import { createSuiteAdsKey, removeSuiteAdsKey } from "../lib/suite-ads.ts";
 import { GET } from "../app/api/suite/ads/route.ts";
 import { POST } from "../app/api/suite/ads/changes/[id]/route.ts";
@@ -83,8 +88,70 @@ test("whether the CRM was read, for the days asked for and for the campaigns' ow
   assert.deepEqual(await crm(30, 15), [["all", daysAgo(10)], ["none", daysAgo(10)]]);
   await db.update(campaignStats).set({ syncedAt: new Date(`${daysAgo(12)}T12:00:00+05:30`) }).where(eq(campaignStats.clientId, c.id));
   assert.deepEqual(await crm(7, 1), [["none", daysAgo(10)], ["all", daysAgo(10)]], "campaigns synced before the CRM stopped answering");
+  await markLinkSync(c.id, "dbs_suite", null);
+  assert.deepEqual((await crm()).map(([days]) => days), ["all", "all"], "read again");
+  await saveLink(c.id, "dbs_suite", { url: "https://new.crm.invalid" }, JSON.stringify({ token: "dbs_mh_test", inboundKey: null }));
+  assert.deepEqual(await crm(), [["none", null], ["none", null]], "another address: what was read came from the old one");
+  await markLinkSync(c.id, "dbs_suite", "Sign in again.");
+  assert.deepEqual(await crm(), [["none", null], ["none", null]], "and the first read of the new one failed");
   await removeLink(c.id, "dbs_suite");
   assert.deepEqual(await crm(), [null, null], "no longer linked");
+});
+
+test("a Business Suite with another address counts as never read until that one was read", async () => {
+  const OLD = "https://crm.invalid", NEW = "https://new.crm.invalid", at = (n) => new Date(Date.now() - n * 86400000), key = await createSuiteAdsKey(c.id, false);
+  const lead = (id, n) => ({ id, createdAt: at(n).toISOString(), stageChangedAt: null, source: "meta", formName: null, stage: { name: "New", type: "open" }, value: 0, utm: {}, ad: {}, clicks: {}, landingPath: null, invoiced: 0, paid: 0 });
+  const feed = { [OLD]: [lead("1", 20), lead("2", 3)], [NEW]: [lead("3", 10)] }, since = {}, down = new Set([NEW]);
+  let meanwhile = null;
+  const save = (url, token, label) => saveLink(c.id, "dbs_suite", { url, ...(label ? { label } : {}) }, JSON.stringify({ token, inboundKey: null }));
+  const link = () => getLink(c.id, "dbs_suite"), dates = async () => { const l = await link(); return [l.createdAt, l.lastSyncAt]; };
+  const stored = async () => (await db.select({ id: crmLeads.externalId }).from(crmLeads).where(eq(crmLeads.clientId, c.id))).map((l) => l.id).sort().join();
+  /** What the ads answer says about Meta's CRM leads on these days. */
+  const crm = async (from, to) => { const p = (await read(key, `start=${daysAgo(from)}&end=${daysAgo(to)}`)).body.platforms[0]; return [p.crm.leads, p.crmDays]; };
+  // The name lookup and the two CRMs are answered here, so nothing leaves the machine.
+  const real = globalThis.fetch, lookup = dns.lookup;
+  dns.lookup = async () => [{ address: "93.184.216.34", family: 4 }]; syncBuiltinESMExports();
+  globalThis.fetch = async (url) => {
+    const { origin, searchParams } = new URL(url); since[origin] = searchParams.get("since"); await meanwhile?.();
+    return down.has(origin) ? Response.json({ error: "Sign in again." }, { status: 401 }) : Response.json({ currency: "INR", stages: [], leads: feed[origin], next: null });
+  };
+  try {
+    await save(OLD, "dbs_mh_one");
+    assert.equal(await syncSuiteLeads(c), "2 leads, 0 won");
+    // Linked 200 days ago and read every day since: a lead from before the last 400 days is still stored
+    await db.update(clientIntegrations).set({ createdAt: at(200), lastSyncAt: at(1) }).where(eq(clientIntegrations.clientId, c.id));
+    await db.insert(crmLeads).values({ clientId: c.id, origin: "dbs_suite", externalId: "0", createdAt: at(590), channel: "meta_ads" });
+    const before = await dates();
+    await save(OLD, "dbs_mh_two");
+    assert.deepEqual([await dates(), suiteSecrets(await link()).token], [before, "dbs_mh_two"], "the same address with a new key");
+    await save(OLD, "dbs_mh_two", "Sales");
+    assert.deepEqual([await dates(), (await link()).config.label], [before, "Sales"], "the same address with a new label");
+    assert.equal((await crm(30, 2))[1].read, "all");
+
+    // The new address is saved while the old one is being read: that read says nothing about the new one
+    const old = await link(); meanwhile = () => save(NEW, "dbs_mh_new");
+    assert.match(await syncSuiteLeads(c), /nothing was stored/);
+    meanwhile = null; await markLinkSync(c.id, "dbs_suite", "No access.", old);
+    assert.deepEqual([(await link()).lastSyncAt, (await link()).lastError, await stored()], [null, null, "0,1,2"]);
+
+    await assert.rejects(syncSuiteLeads(c), /Sign in again/);
+    assert.deepEqual([(await link()).lastSyncAt, await leadDays([await link()]), await stored()], [null, [], "0,1,2"], "the first read failed, and the old address's leads stay stored");
+    assert.deepEqual(await crm(30, 2), [2, { read: "some", from: null, to: null }], "those leads are known, and are not the new one's complete result");
+    assert.deepEqual(await crm(430, 380), [0, { read: "none", from: null, to: null }]);
+    assert.equal((await leadResults(c, { start: daysAgo(30), end: daysAgo(2) })).dataNote, "The Business Suite has not been read yet, so its leads are missing. The latest sync failed.");
+    const { state } = (await sourceEntries([c.id])).find((x) => x.source === "dbs_suite");
+    assert.deepEqual([state.kind, state.alert], ["error", false], "linked today: no alert about 200 days without data");
+
+    // Read for the first time 5 days after the change, and 400 days back from there
+    down.clear(); await db.update(clientIntegrations).set({ createdAt: at(5) }).where(eq(clientIntegrations.clientId, c.id));
+    assert.equal(await syncSuiteLeads(c), "1 leads, 0 won");
+    const [leads, days] = await crm(30, 2);
+    assert.deepEqual([leads, days.read, days.from], [1, "all", since[NEW]], "the first day is the one the new address was asked from");
+    assert.equal((await crm(560, 500))[1].read, "none", "the old address was read for these days, the new one was not");
+    assert.deepEqual([(await crm(600, 580)).map((x) => x.read ?? x), await stored()], [[1, "some"], "0,3"], "an older lead stays");
+    const [first] = await dates(); await syncSuiteLeads(c);
+    assert.deepEqual((await dates())[0], first, "later reads don't move the first day");
+  } finally { globalThis.fetch = real; dns.lookup = lookup; syncBuiltinESMExports(); await removeLink(c.id, "dbs_suite"); }
 });
 
 test("a period without ad data is marked, and its figures stay numbers", async () => {

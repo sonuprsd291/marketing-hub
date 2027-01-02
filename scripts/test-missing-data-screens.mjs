@@ -468,6 +468,7 @@ test("Leads & sales: days nobody read are missing, and only the days that were r
   assert.equal(await card([link("dbs_suite", "2026-12-05"), link("indiamart", null)]), `${some} IndiaMART has not been read yet, so its leads are missing here. ${CHECK}`);
   assert.match(await card([link("dbs_suite", "2026-12-05")], [lead]), /^Leads 1 1 still open /);
   assert.match(await card([link("dbs_suite", "2026-11-20")], [lead]), RegExp(`^${upTo("20 Nov 2026")} ${CHECK} Leads 1 1 still open `), "the leads that are there, and what is missing");
+  assert.match(await card([link("dbs_suite", null, FAILED)], [lead]), RegExp(`^The Business Suite could not be read, so its leads are missing here. ${CHECK} Leads 1 1 still open `), "leads kept from the address it had before");
 });
 
 test("Reviews on Leads & sales and on a client's page: unread is not none, and no new review is said only up to the last full sync", async () => {

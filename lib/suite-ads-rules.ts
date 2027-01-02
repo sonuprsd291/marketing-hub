@@ -59,7 +59,7 @@ export type CrmDays = { read: "all" | "some" | "none"; from: string | null; to: 
 /**
  * One CRM count, and whether the CRM was read for the days it covers: the days asked for, or a campaign's own. The count stays a number, as in platformFigures().
  * Null means that no CRM is linked, and nothing else. With one, `crmDays.read` says what the count is worth. "all": it is complete, so 0 is a real 0. "some": leads can be
- * missing. "none": unknown, not 0. Leads stored from days this link was not read for (a CRM that was linked again) are known all the same, so that is "some".
+ * missing. "none": unknown, not 0. Leads stored from days this link was not read for (a CRM that was linked again, or at another address) are known all the same, so that is "some".
  */
 export function crmFigures(count: CrmCount, range: Window, crm: CrmLink | null, today?: string): { crm: CrmCount | null; crmDays: CrmDays | null } {
   if (!crm) return { crm: null, crmDays: null };
