@@ -3,6 +3,8 @@
  * Key: dbs_ads_<client id without dashes>_<random>. Only its SHA-256 hash is stored.
  */
 import type { LeadRow } from "./crm-attribution-math";
+import type { Totals } from "./metrics";
+import { known } from "./report-data-rules";
 
 export type SuiteAdsKey = { hash: string; approve: boolean; createdAt: string };
 export const suiteAdsSetting = (clientId: string) => `suite_ads_key:${clientId}`;
@@ -34,6 +36,18 @@ export function crmByPlatform(leads: AdLead[]): Record<Platform, CrmCount> {
   const out = { google_ads: none(), meta: none() };
   for (const l of leads) { const p = PLATFORM[l.channel]; if (p) add(out[p], l); }
   return out;
+}
+
+export const r2 = (n: number) => Math.round(n * 100) / 100;
+/**
+ * One platform's figures, or null when there is nothing to show: no data in either period and no campaigns. They stay numbers, because the Suite is an app of its own
+ * that may expect them. `hasData` (this period) and `hadData` (the one before) tell it when a 0 means "no data" and is not to be shown or compared
+ * (report-data-rules.ts). Ads that were shown without spend or leads are data: their 0 is real.
+ */
+export function platformFigures(now: Totals, prev: Totals, campaigns: number) {
+  const { now: hasData, before: hadData } = known({ cur: now, prev });
+  if (!hasData && !hadData && !campaigns) return null;
+  return { spend: r2(now.spend), prevSpend: r2(prev.spend), clicks: now.clicks, impressions: now.impressions, leads: r2(now.leads), hasData, hadData };
 }
 
 const lc = (s: string | null) => (s ?? "").trim().toLowerCase();

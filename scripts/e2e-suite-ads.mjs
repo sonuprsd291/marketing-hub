@@ -44,7 +44,7 @@ test("reads only the key's own client, with CRM results beside spend", async () 
   const { status: s, body } = await read(key);
   assert.equal(s, 200);
   assert.equal(body.client, NAMES[0]);
-  assert.deepEqual(body.platforms.map((p) => [p.platform, p.spend, p.prevSpend, p.leads, p.crm]), [["meta", 1000, 800, 12, { leads: 2, won: 1, wonValue: 5000 }]]);
+  assert.deepEqual(body.platforms.map((p) => [p.platform, p.spend, p.prevSpend, p.leads, p.hasData, p.hadData, p.crm]), [["meta", 1000, 800, 12, true, true, { leads: 2, won: 1, wonValue: 5000 }]]);
   assert.deepEqual(body.platforms[0].campaignRange, { start: daysAgo(7), end: daysAgo(1) });
   assert.deepEqual(body.campaigns.map((c) => c.crm.leads), [1], "a lead from before the campaign window is not counted against it");
   assert.ok(!JSON.stringify(body).includes(hidden.id) && !JSON.stringify(body).includes("77777"));
@@ -53,6 +53,19 @@ test("reads only the key's own client, with CRM results beside spend", async () 
 
 test("a client without a CRM link says so instead of showing zero leads", async () => {
   assert.equal((await read(await createSuiteAdsKey(b.id, false))).body.platforms[0].crm, null);
+});
+
+test("a period without ad data is marked, and its figures stay numbers", async () => {
+  const key = await createSuiteAdsKey(a.id, false);
+  const meta = async (from, to) => { const p = (await read(key, `start=${daysAgo(from)}&end=${daysAgo(to)}`)).body.platforms.find((x) => x.platform === "meta"); return [p.hasData, p.hadData, p.spend, p.prevSpend, p.clicks, p.impressions, p.leads]; };
+  // The account sent data 3 and 40 days ago
+  assert.deepEqual(await meta(30, 10), [false, true, 0, 800, 0, 0, 0], "none now");
+  assert.deepEqual(await meta(5, 1), [true, false, 1000, 0, 0, 0, 12], "none before");
+  assert.deepEqual(await meta(20, 15), [false, false, 0, 0, 0, 0, 0], "in neither: listed for its campaigns");
+  // Shown without spend or leads, and no campaigns: a real 0, not an account without data
+  await db.insert(metricsDaily).values({ clientId: b.id, source: "google_ads", date: daysAgo(3), impressions: 40 });
+  const google = (await read(await createSuiteAdsKey(b.id, false))).body.platforms.find((p) => p.platform === "google_ads");
+  assert.deepEqual([google?.hasData, google?.hadData, google?.spend, google?.leads, google?.impressions], [true, false, 0, 0, 40]);
 });
 
 test("wrong, replaced and removed keys and inactive clients are refused", async () => {
