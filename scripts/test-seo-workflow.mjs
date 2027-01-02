@@ -35,7 +35,7 @@ test("every Search page belongs to exactly one group: To do or one of the four p
   assert.deepEqual(SEARCH_GROUPS.map((g) => g.label), ["To do", "Keywords", "Site setup", "Pages", "Go live"]);
   const cases = { "/seo/services": "keywords", "/seo/sheet": "keywords", "/seo/review": "keywords", "/seo/rankings": "keywords", "/seo/keywords": "keywords", "/seo/insights": "keywords", "/seo/search-data": "keywords", "/seo/competitors": "keywords",
     "/seo/site-check": "site", "/seo/technical": "site", "/seo/ai-search": "site",
-    "/seo/briefs": "pages", "/seo/facts": "todo", "/seo/queue": "todo", "/seo/page-improve": "todo", "/seo/pages": "pages", "/seo/content-refresh": "pages", "/seo/internal-links": "pages", "/seo/missing-images": "site", "/seo/products": "pages", "/seo/content": "pages", "/seo/article-drafting": "pages", "/seo/ctr-rewriter": "pages", "/seo/schema": "pages",
+    "/seo/briefs": "pages", "/seo/facts": "todo", "/seo/off-page": "todo", "/seo/queue": "todo", "/seo/page-improve": "todo", "/seo/pages": "pages", "/seo/content-refresh": "pages", "/seo/internal-links": "pages", "/seo/missing-images": "site", "/seo/products": "pages", "/seo/content": "pages", "/seo/article-drafting": "pages", "/seo/ctr-rewriter": "pages", "/seo/schema": "pages",
     "/seo/indexing": "live", "/seo/performance": "live", "/seo/changes": "live", "/seo/reports": "live" };
   for (const [path, group] of Object.entries(cases)) assert.equal(searchGroupOf(path)?.group, group, path);
   assert.equal(searchGroupOf("/seo"), null, "the overview belongs to no group");

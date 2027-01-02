@@ -141,7 +141,9 @@ async function finishTurn(t: Task, userId: string | null, by: string): Promise<s
   const today = taskToday();
   const { due, finished } = nextTurn(t, today);
   await db.transaction(async (tx) => {
-    await tx.insert(taskLogs).values({ taskId: t.id, userId, kind: "work", day: today, outcome: "done" });
+    // Links built from the Off-page list already opened today's entry: close that one instead of adding a second.
+    const [open] = await tx.update(taskLogs).set({ outcome: "done" }).where(and(eq(taskLogs.taskId, t.id), eq(taskLogs.kind, "work"), eq(taskLogs.day, today), sql`jsonb_array_length(${taskLogs.links}) > 0`)).returning({ id: taskLogs.id });
+    if (!open) await tx.insert(taskLogs).values({ taskId: t.id, userId, kind: "work", day: today, outcome: "done" });
     await tx.update(tasks).set(finished ? { status: "done", completedAt: new Date(), workDate: t.endDate ?? today, updatedAt: new Date() } : { status: "todo", dueDate: due, updatedAt: new Date() }).where(eq(tasks.id, t.id));
     await tx.insert(taskLogs).values({ taskId: t.id, userId, kind: "status", note: finished ? `Done; last turn, repeating work finished${by}` : `Done for ${today}; next ${due}${by}` });
   });

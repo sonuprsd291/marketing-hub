@@ -8,6 +8,7 @@ export function classifyFeature(system: string, user: string): string {
   if (/agency's keyword sheet|seed searches for Google/i.test(s)) return "Keyword checks";
   if (/Google Business Profile|local SEO specialist/i.test(s)) return "Google Business";
   if (/technical SEO engineer|alt text|ONE H1/i.test(s)) return "SEO fixes";
+  if (/off-page SEO writer/i.test(s)) return "Off-page links";
   if (/SEO snippet editor/i.test(s)) return "Titles & descriptions";
   if (/editorial strategist|content writer/i.test(s)) return "Articles";
   if (/ad copy|Google Search|Meta \(Facebook/i.test(s)) return "Ad copy";
