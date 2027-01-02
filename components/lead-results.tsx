@@ -24,8 +24,8 @@ const byDays = (s: { cur: { days: number }; old: { days: number } }): Known => (
 
 /** The leads nobody read for these dates: what is missing, source by source, and whether any day was read at all. Only then can there be none. */
 async function leadGaps(links: ClientIntegration[], range: Range) {
-  const days = await leadDays(links), all = links.map((l) => ({ l, read: days.find((d) => d.link === l) ?? null })), gap = all.map(({ read }) => (read ? unreadDays(range, read) : { late: true, none: true }));
-  return { unread: gap.every((g) => g.none), check: gap.some((g) => g.late), text: all.flatMap(({ l, read }) => missingLeads(l.provider === "indiamart" ? "IndiaMART" : "The Business Suite", range, read, !!l.lastError) ?? []).join(" ") };
+  const days = await leadDays(links), all = links.map((l) => ({ l, read: days.find((d) => d.link === l) ?? null })).map((x) => ({ ...x, ...(x.read ? unreadDays(range, x.read) : { late: true, none: true, gap: undefined }) }));
+  return { unread: all.every((x) => x.none), check: all.some((x) => x.late || (x.gap && x.l.lastError)), text: all.flatMap(({ l, read }) => missingLeads(l.provider === "indiamart" ? "IndiaMART" : "The Business Suite", range, read, !!l.lastError) ?? []).join(" ") };
 }
 
 /** What was not read of the linked account or page for these dates. `has`: the change shows only between two periods that were each read completely. */

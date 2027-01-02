@@ -123,7 +123,7 @@ export function pageLeads(o: { source: LeadSource; website?: string | null; cur:
 export function withReadDays(d: PageLeads, r: { cur: Range; prev: Range }, read: (ReadDays | null)[], suite: ReadDays | undefined): PageLeads {
   const seen = (range: Range, n: number) => n > 0 || (!!suite && !unreadDays(range, suite).none), known = { now: seen(r.cur, d.total), before: seen(r.prev, d.prevTotal) };
   const to = read.flatMap((x) => x?.to ?? []).sort()[0], late = !!to && unreadDays(r.cur, { from: null, to }).late;
-  const missing = read.includes(null) ? "Some enquiries can be missing" : late ? `Enquiries after ${prettyDate(to)} can be missing` : null;
+  const missing = read.some((x) => !x || unreadDays(r.cur, x).gap) ? "Some enquiries can be missing" : late ? `Enquiries after ${prettyDate(to)} can be missing` : null;
   return { ...d, ...(known.now && known.before ? {} : { known }), ...(missing ? { missing, quiet: [] } : {}) };
 }
 

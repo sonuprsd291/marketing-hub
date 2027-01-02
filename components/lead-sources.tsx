@@ -14,10 +14,12 @@ import { linkedinOrganizations, type LinkedinOrg } from "@/lib/integrations/link
 import { getLinkedinConfig } from "@/lib/service-config";
 import { takenElsewhere } from "@/lib/client-auto-link";
 import { placesOf, type GbpPlace } from "@/lib/gbp-locations-rules";
+import { missedDays, readTo } from "@/lib/indiamart-rules";
 import { Card, Badge, Field } from "./ui";
 import { Select } from "./select";
 import { SubmitButton } from "./client-widgets";
 import { PasswordInput } from "./password-input";
+import { IndiamartKey } from "./indiamart-key";
 import { SuiteAdsKey } from "./suite-ads-key";
 import { suiteAdsKeyInfo } from "@/lib/suite-ads";
 
@@ -45,6 +47,7 @@ export async function LeadSources({ clientId, change, services, ecommerce }: { c
   const id = <input type="hidden" name="clientId" value={clientId} />;
   const changeHref = (p: string) => `/clients/${clientId}/edit?change=${p}#lead-sources`;
   const local = services.includes("seo"), adsKey = await suiteAdsKeyInfo(clientId);
+  const upTo = im && readTo(im.config), missed = im && missedDays(im.config, new Date());
 
   return (
     <div id="lead-sources" className="scroll-mt-24 space-y-6">
@@ -80,20 +83,21 @@ export async function LeadSources({ clientId, change, services, ecommerce }: { c
         <p className="mb-4 text-sm text-gray-600">New enquiries every 15 minutes. With the Business Suite inbound key saved above, each enquiry is created as a lead there (name, phone, product and message).</p>
         <form action={saveIndiamartLink} className="grid gap-4 md:grid-cols-2">
           {id}
-          <Field label="CRM key" hint={im ? "Leave blank to keep the saved one" : "IndiaMART Lead Manager → Import/Export Leads → CRM key (also emailed to the account owner)"}>
-            <PasswordInput name="key" autoComplete="new-password" className="input" />
-          </Field>
-          <label className="flex items-center gap-2 self-end pb-2 text-sm">
-            <input type="checkbox" name="forward" defaultChecked={im ? im.config.forward !== "0" : true} className="size-4 rounded border-gray-300" />
-            Send each enquiry to the Business Suite{!suiteInbound && " (works once its inbound key is saved above)"}
-          </label>
+          {/* A saved key clears the field: keyAt is another one then. */}
+          <IndiamartKey key={im?.config.keyAt ?? "none"} linked={!!im}>
+            <label className="flex items-center gap-2 self-end pb-2 text-sm">
+              <input type="checkbox" name="forward" defaultChecked={im ? im.config.forward !== "0" : true} className="size-4 rounded border-gray-300" />
+              Send each enquiry to the Business Suite{!suiteInbound && " (works once its inbound key is saved above)"}
+            </label>
+          </IndiamartKey>
           <div className="flex flex-wrap gap-2 md:col-span-2">
             <SubmitButton permission="manage_clients" className="btn-primary" pendingText="Testing…">{im ? "Save" : "Connect IndiaMART"}</SubmitButton>
             {im && <SubmitButton formAction={pullIndiamartNow} permission="sync_data" className="btn" pendingText="Asking IndiaMART…">Get new enquiries now</SubmitButton>}
             {im && <SubmitButton permission="manage_clients" formAction={removeClientLink} name="provider" value="indiamart" className="btn" confirm="Disconnect IndiaMART? Enquiries already counted stay.">Disconnect</SubmitButton>}
           </div>
         </form>
-        {im?.config.pulledTo && <p className="mt-3 text-xs text-gray-500">Enquiries up to {prettyDate(im.config.pulledTo)}</p>}
+        {upTo && <p className="mt-3 text-xs text-gray-500">Enquiries up to {prettyDate(upTo)}</p>}
+        {missed && <p className="mt-3 text-xs text-gray-500">Not read yet: {prettyDate(missed.from)} to {prettyDate(missed.to)}. The Hub reads these from {prettyDate(missed.readable)} on, a week at a time. IndiaMART holds them back for 24 hours after a new key.</p>}
         {im?.lastError && <p className="mt-2 rounded bg-red-50 px-2 py-1 text-xs text-red-700">{im.lastError}</p>}
       </Card>
 

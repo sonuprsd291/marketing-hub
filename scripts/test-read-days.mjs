@@ -20,6 +20,15 @@ test("which days of a range were not read", () => {
   assert.equal(gaps(DEC, null, "2026-12-09"), "late");
 });
 
+test("days in between that were not read", () => {
+  const gaps = (from, to, gap, r = NOV) => { const x = unreadDays(r, { from, to, gap }, TODAY); return [x.early && "early", x.late && "late", x.gap && "gap", x.none && "none"].filter(Boolean).join(); }, MID = { from: "2026-11-10", to: "2026-11-20" };
+  assert.equal(gaps(null, TODAY, MID), "gap");
+  assert.equal(gaps("2026-11-05", "2026-11-25", MID), "early,late,gap");
+  for (const [start, end, said] of [["2026-11-01", "2026-11-09", ""], ["2026-11-21", "2026-11-30", ""], ["2026-11-01", "2026-11-10", "gap"], ["2026-11-20", "2026-11-30", "gap"], ["2026-11-10", "2026-11-20", "gap,none"], ["2026-11-12", "2026-11-12", "gap,none"]]) assert.equal(gaps(null, TODAY, MID, { start, end }), said, `${start} to ${end}`);
+  assert.equal(gaps("2026-11-10", TODAY, { from: "2026-11-01", to: "2026-11-20" }, { start: "2026-11-01", end: "2026-11-20" }), "early,gap,none", "every day that could be read lies in it");
+  assert.equal(gaps(null, TODAY, { from: "2026-11-25", to: TODAY }, DEC), "gap,none", "days still to come are not read either");
+});
+
 test("the sentence about leads that are missing", () => {
   const said = (read, failed = false, r = NOV) => missingLeads("IndiaMART", r, read, failed, TODAY);
   assert.equal(said(null), "IndiaMART has not been read yet, so its leads are missing here.");
@@ -30,6 +39,11 @@ test("the sentence about leads that are missing", () => {
   assert.equal(said({ from: null, to: "2026-11-20" }), "IndiaMART is read up to 20 Nov 2026, so its later leads are missing here.");
   assert.equal(said({ from: null, to: "2026-11-20" }, true), "IndiaMART is read up to 20 Nov 2026, so its later leads are missing here. The latest try failed.");
   assert.equal(said({ from: "2026-11-08", to: "2026-11-20" }, true), "IndiaMART is read from 8 Nov 2026 to 20 Nov 2026, so its leads on other days are missing here. The latest try failed.");
+  const MID = { from: "2026-11-10", to: "2026-11-20" };
+  assert.equal(said({ from: null, to: TODAY, gap: MID }), "IndiaMART is not fully read from 10 Nov 2026 to 20 Nov 2026, so leads from then can be missing here.");
+  assert.equal(said({ from: null, to: TODAY, gap: { from: "2026-11-10", to: "2026-11-10" } }, true), "IndiaMART is not fully read on 10 Nov 2026, so leads from then can be missing here. The latest try failed.");
+  assert.equal(said({ from: "2026-11-08", to: TODAY, gap: MID }), "IndiaMART is read from 8 Nov 2026 on, so its earlier leads are missing here. Those from 10 Nov 2026 to 20 Nov 2026 can be missing too.");
+  assert.equal(said({ from: null, to: TODAY, gap: { from: "2026-10-01", to: "2026-10-31" } }, true), null, "not in this range");
 });
 
 test("the same sentence about the figures of an account or page", () => {

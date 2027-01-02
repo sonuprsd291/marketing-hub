@@ -69,6 +69,9 @@ test('enquiries for days the CRM was not read are missing, not none',()=>{
   assert.deepEqual(read(counted(6,0),{from:'2026-11-01',to:'2026-12-01'})[0],{now:true,before:false});
   assert.deepEqual(read(counted(0,6),undefined),[{now:false,before:true},undefined,1],'the CRM is not connected any more');
   assert.deepEqual(read(counted(6,4),to('2026-12-01'),[to('2026-11-25')])[1],'Enquiries after 25 Nov 2026 can be missing','IndiaMART is part of the total');
+  const week=(from,end)=>({from:null,to:'2026-12-01',gap:{from,to:end}});
+  assert.deepEqual(read(counted(6,4),to('2026-12-01'),[week('2026-11-10','2026-11-20')]).slice(1),['Some enquiries can be missing',0],'IndiaMART missed some days in between');
+  assert.deepEqual(read(counted(6,4),to('2026-12-01'),[week('2026-10-10','2026-10-20')]).slice(1),[undefined,1],'not in this period');
   const never=(d,...other)=>{const x=withReadDays(d,r,[null,...other],undefined);return [x.known,x.missing,x.quiet.length];};
   assert.deepEqual(never(counted(6,4)),[undefined,'Some enquiries can be missing',0],'linked and never read: these are from the address it had before');
   assert.deepEqual(never(counted(0,6),to('2026-11-25')),[{now:false,before:true},'Some enquiries can be missing',0],'IndiaMART was read, the Business Suite was not');

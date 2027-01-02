@@ -1102,7 +1102,7 @@ export const clientIntegrations = pgTable("client_integrations", {
   /** The last good sync. Null = never read, also when the link was changed to another address, account or page since (lib/client-integrations-rules.ts) */
   lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
   lastError: text("last_error"),
-  /** When the link was made. For a Business Suite, Merchant Center and LinkedIn: when it was last changed to another one, and from the first good read on the time of that read. Earlier when the same account or page was linked and read before (linkStart) */
+  /** When the link was made. For a Business Suite, Merchant Center and LinkedIn: when it was last changed to another one, and from the first good read on the time of that read. Earlier when the same account or page was linked and read before (linkStart). For IndiaMART: when this account was linked */
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.clientId, t.provider] })]);
 export type ClientIntegration = typeof clientIntegrations.$inferSelect;
