@@ -1,3 +1,4 @@
+import { altAudit, imageKey } from "./alt-text";
 /** Product SEO checks. Pure: no server imports, so it can be unit-tested. */
 
 export type ProductImage = { src: string; alt: string };
@@ -29,14 +30,14 @@ export function readProduct(url: string, html: string): ProductPage {
   const meta = dec(metaTag ? attr(metaTag, "content") ?? "" : "").replace(/\s+/g, " ").trim();
   const h1 = dec((/<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(html)?.[1] ?? "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
   const body = html.replace(/<(header|footer|nav|script|style|noscript)\b[\s\S]*?<\/\1>/gi, " ");
-  const seen = new Set<string>(), images: ProductImage[] = [];
+  const seen = new Set<string>(), { alts } = altAudit(body), images: ProductImage[] = [];
   for (const m of body.matchAll(/<img\b[^>]*>/gi)) {
     const src = attr(m[0], "src") ?? attr(m[0], "data-src") ?? "";
     if (!src || src.startsWith("data:") || /\.svg(\?|$)|logo|icon|sprite|pixel|badge|payment|flag/i.test(src)) continue;
-    const k = src.replace(/^https?:/, "").replace(/[?#].*$/, "").replace(/_(\d+x\d*|\d*x\d+)(?=\.)/, "");
-    if (seen.has(k)) continue;
+    const k = imageKey(src);
+    if (seen.has(k) || !alts.has(k)) continue; // not in alts: hidden, a tracking pixel or decoration
     seen.add(k);
-    images.push({ src: src.startsWith("//") ? `https:${src}` : src, alt: dec(attr(m[0], "alt") ?? "").trim() });
+    images.push({ src: src.startsWith("//") ? `https:${src}` : src, alt: dec(alts.get(k) ?? "").trim() });
     if (images.length >= 8) break;
   }
   return { url, title, meta, h1, images };

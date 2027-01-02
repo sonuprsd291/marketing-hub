@@ -3,10 +3,13 @@ import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { db, seoIssues, pageStats, type Client } from "./db";
 import { fetchSitemapUrls } from "./sitemap";
 import { isPageUrl } from "./index-coverage-math";
-import { analyzePage, crawlOrder, duplicates, extract, inspectOrder, robotsIssues, robotsOutage, sameCanonical, themeImages, pageImageUrls, type Found } from "./tech-rules";
+import { imageKey, altIssues, analyzePage, crawlOrder, duplicates, extract, inspectOrder, robotsIssues, robotsOutage, sameCanonical, pageImageUrls, type Found } from "./tech-rules";
 import { gscInspect, gscSitemaps } from "./integrations/google";
 import { getBingKey } from "./service-config";
 import { bingSites, matchSite, bingCrawlIssues } from "./integrations/bing";
+import { isRateLimited, scanPace, type ScanPace } from "./scan-pace";
+import type { PagePhoto } from "./alt-text";
+import { getConnection, shopifyFor } from "./site-connections";
 import { assertPublicUrl, safeFetch } from "./safe-fetch";
 import { recordScan } from "./scan-log";
 import { probeMissingPage } from "./missing-page-check";
@@ -21,7 +24,7 @@ async function fetchPage(url: string, origin: string) {
   let current = url, hops = 0;
   for (; hops <= 5; hops++) {
     let res: Response;
-    try { await assertPublicUrl(current); res = await fetch(current, { redirect: "manual", headers: UA, signal: AbortSignal.timeout(12000), cache: "no-store" }); } catch { return { status: 0, hops, finalUrl: current, html: "", headerNoindex: false }; }
+    try { await assertPublicUrl(current); res = await fetch(current, { redirect: "manual", headers: UA, signal: AbortSignal.timeout(12000), cache: "no-store" }); } catch { return { status: 0, hops, finalUrl: current, html: "", headerNoindex: false, retryAfter: null }; }
     if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
       const next = new URL(res.headers.get("location")!, current).toString();
       if (!sameOrigin(next, origin) || !/^https?:/.test(next)) return { status: 200, hops: hops + 1, finalUrl: next, html: "", headerNoindex: false };
@@ -29,16 +32,37 @@ async function fetchPage(url: string, origin: string) {
     }
     const type = res.headers.get("content-type") ?? "";
     const html = res.ok && /html/i.test(type) ? (await res.text()).slice(0, 600000) : "";
-    return { status: res.status, hops, finalUrl: current, html, headerNoindex: /noindex/i.test(res.headers.get("x-robots-tag") ?? "") };
+    return { status: res.status, hops, finalUrl: current, html, retryAfter: res.headers.get("retry-after"), headerNoindex: /noindex/i.test(res.headers.get("x-robots-tag") ?? "") };
   }
   return { status: 200, hops, finalUrl: current, html: "", headerNoindex: false };
+}
+
+/**
+ * Reads a page for the audit without blaming it for the scan: "too many requests" slows the whole scan down and the page is tried again,
+ * and any other error must happen twice, a few seconds apart, before it counts.
+ */
+async function fetchSure(url: string, origin: string, pace: ScanPace, recheck: () => boolean) {
+  for (let again = true; ;) {
+    await pace.turn();
+    const p = await fetchPage(url, origin);
+    if (isRateLimited(p.status)) { if (pace.refused("retryAfter" in p ? p.retryAfter : null)) continue; return p; }
+    if (!again || (p.status && p.status < 400) || !recheck()) return p;
+    again = false;
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+}
+
+/** Images (by imageKey) whose alt text is saved in the client's Shopify store. Empty without a connected store. */
+async function savedAlts(c: Client): Promise<Set<string>> {
+  const conn = await getConnection(c.id, "shopify");
+  return new Set(conn ? (await shopifyFor(conn).savedImageAlts()).map(imageKey) : []);
 }
 
 type Row = { source: "site" | "gsc" | "bing"; kind: string; severity: string; url: string; title: string; detail: Record<string, unknown> };
 const row = (source: Row["source"], url: string, f: Found): Row => ({ source, kind: f.kind, severity: f.severity, url, title: f.title, detail: f.detail ?? {} });
 
 /** Stores what was found; anything of this source seen before and not found now is marked fixed (verified by the rescan). */
-async function save(clientId: string, source: Row["source"], rows: Row[], scope: (url: string) => boolean, started: Date) {
+async function save(clientId: string, source: Row["source"], rows: Row[], scope: (issue: { url: string; kind: string; detail: unknown }) => boolean, started: Date) {
   for (let i = 0; i < rows.length; i += 100) {
     const chunk = rows.slice(i, i + 100).map((r) => ({ clientId, ...r }));
     if (!chunk.length) continue;
@@ -47,8 +71,8 @@ async function save(clientId: string, source: Row["source"], rows: Row[], scope:
       set: { severity: sql`excluded.severity`, title: sql`excluded.title`, detail: sql`excluded.detail`, lastSeen: new Date(), status: sql`case when ${seoIssues.status} in ('fixed') then 'open' else ${seoIssues.status} end`, resolvedAt: sql`case when ${seoIssues.status} = 'fixed' then null else ${seoIssues.resolvedAt} end` },
     });
   }
-  const stale = await db.select({ id: seoIssues.id, url: seoIssues.url }).from(seoIssues).where(and(eq(seoIssues.clientId, clientId), eq(seoIssues.source, source), inArray(seoIssues.status, ["open", "awaiting_approval"]), lt(seoIssues.lastSeen, started)));
-  const ids = stale.filter((s) => scope(s.url)).map((s) => s.id);
+  const stale = await db.select({ id: seoIssues.id, url: seoIssues.url, kind: seoIssues.kind, detail: seoIssues.detail }).from(seoIssues).where(and(eq(seoIssues.clientId, clientId), eq(seoIssues.source, source), inArray(seoIssues.status, ["open", "awaiting_approval"]), lt(seoIssues.lastSeen, started)));
+  const ids = stale.filter((s) => scope(s)).map((s) => s.id);
   if (ids.length) await db.update(seoIssues).set({ status: "fixed", resolvedAt: new Date() }).where(inArray(seoIssues.id, ids));
   return ids.length;
 }
@@ -96,6 +120,10 @@ export async function inspectionPages(c: Client, limit = 50): Promise<string[]> 
   return inspectOrder(new URL(c.website).origin + "/", stats, high.map((h) => h.url), limit);
 }
 
+/** Site problems judged without reading the page they are filed under (the homepage). */
+const SITE_KINDS = ["not_https", "robots_server_error", "robots_missing", "robots_blocks_all", "sitemap_missing", "missing_pages_hidden"];
+const ACROSS_PAGES = ["theme_images_no_alt", "alt_not_shown"];
+
 export type AuditResult = { pages: number; found: number; fixed: number; notes: string[] };
 
 /** Crawls the client's sitemap (up to 120 pages) and applies the technical rules. Read-only: nothing on the website is changed. */
@@ -117,16 +145,18 @@ export async function auditSite(c: Client): Promise<AuditResult> {
   const rows: Row[] = robotsIssues(robots, sitemapUrls.length > 0, origin.startsWith("https://"), robotsRes ? robotsRes.status : 0).map((f) => row("site", origin + "/", f));
   const probe = await probeMissingPage(c, true).catch(() => null);
   if (probeUnreliable(probe)) rows.push(row("site", origin + "/", { kind: "missing_pages_hidden", severity: "medium", title: "Missing pages don't answer 404", detail: { tested: probe!.url, status: probe!.status, finalUrl: probe!.finalUrl, note: probeText(probe) } }));
-  const facts: { url: string; title: string; description: string; noAlt: string[] }[] = [];
+  const facts: { url: string; title: string; description: string; total: number; noAlt: PagePhoto[] }[] = [];
   const pageImages = new Map<string, string[]>();
-  let next = 0;
+  const pace = scanPace(), refused = new Set<string>();
+  let next = 0, rechecks = 40;
   await Promise.all(Array.from({ length: 5 }, async () => {
     while (next < urls.length) {
       const url = urls[next++];
-      const p = await fetchPage(url, origin);
+      const p = await fetchSure(url, origin, pace, () => rechecks-- > 0);
+      if (isRateLimited(p.status)) { refused.add(url); continue; }
       for (const f of analyzePage({ url, ...p })) rows.push(row("site", url, f));
       // A page that redirects shows another page, so its title and images are not its own.
-      if (p.html && (!p.hops || sameCanonical(p.finalUrl || url, url))) { const e = extract(p.html); facts.push({ url, title: e.title, description: e.description, noAlt: e.noAltSrcs }); pageImages.set(url, pageImageUrls(p.html, url)); }
+      if (p.html && (!p.hops || sameCanonical(p.finalUrl || url, url))) { const e = extract(p.html); facts.push({ url, title: e.title, description: e.description, total: e.imagesTotal, noAlt: e.noAltPhotos }); pageImages.set(url, pageImageUrls(p.html, url)); }
     }
   }));
   for (const d of duplicates(facts)) rows.push(row("site", d.url, d.found));
@@ -136,25 +166,23 @@ export async function auditSite(c: Client): Promise<AuditResult> {
     const gone = imgs.filter((u) => missing.has(u));
     if (gone.length) rows.push(row("site", url, { kind: "broken_images", severity: "high", title: `${gone.length} image${gone.length === 1 ? " is" : "s are"} missing (file not found)`, detail: { images: gone.slice(0, 20) } }));
   }
-  // Theme images (same image without alt on many pages): one site-wide issue; per-page issues keep only the page's own images.
-  const theme = themeImages(facts);
-  if (theme.size) {
-    const own = new Map(facts.map((f) => [f.url, f.noAlt.filter((k) => !theme.has(k)).length]));
-    for (let i = rows.length - 1; i >= 0; i--) {
-      const r = rows[i];
-      if (r.kind !== "images_no_alt" || !own.has(r.url)) continue;
-      const n = own.get(r.url)!;
-      if (!n) { rows.splice(i, 1); continue; }
-      const total = Number((r.detail as { total?: number }).total ?? n);
-      rows[i] = { ...r, title: `${n} of ${total} images have no alt text (plus ${theme.size} theme image${theme.size === 1 ? "" : "s"})`, detail: { ...r.detail, missing: n, theme: theme.size } };
-    }
-    rows.push(row("site", origin + "/", { kind: "theme_images_no_alt", severity: "low", title: `${theme.size} theme image${theme.size === 1 ? "" : "s"} without alt text, repeated on ${Math.max(...[...theme].map((k) => facts.filter((f) => f.noAlt.includes(k)).length))} pages`, detail: { images: [...theme].slice(0, 30) } }));
-  }
+  // Alt text is judged over all pages together: theme images once for the site, and alt text Shopify holds but the theme leaves out on its own.
+  const saved = facts.some((f) => f.noAlt.length) ? await savedAlts(c).catch((e) => { notes.push(`Couldn't read the alt text saved in Shopify (${e instanceof Error ? e.message.slice(0, 100) : "no answer"}), so images that have it may be listed as missing.`); return new Set<string>(); }) : new Set<string>();
+  const read = new Set(facts.map((f) => f.url)), issues = rows.filter((r) => r.kind !== "images_no_alt" || !read.has(r.url));
+  rows.splice(0, rows.length, ...issues, ...altIssues(facts, saved, origin + "/").map((i) => row("site", i.url, i.found)));
+  if (refused.size) notes.push(`${refused.size} page${refused.size === 1 ? " was" : "s were"} not checked: the website asked the Hub to slow down. That is not a problem with the page${refused.size === 1 ? "" : "s"}. Scan again later to read ${refused.size === 1 ? "it" : "them"}.`);
   if (sitemapUrls.length > MAX_PAGES) notes.push(`Checked ${MAX_PAGES} of ${sitemapUrls.length} sitemap pages: ${ranked ? `the ${ranked} Google shows most first, then` : ""} the rest in sitemap order.`);
   const scanned = new Set(urls);
-  const fixed = await save(c.id, "site", rows, (u) => u === "" || scanned.has(u) || u === origin + "/", started);
-  await recordScan(c.id, "site", { pages: urls.length, found: rows.length });
-  return { pages: urls.length, found: rows.length, fixed, notes };
+  const fixed = await save(c.id, "site", rows, ({ url: u, kind, detail }) => {
+    // An earlier "too many requests" was never a problem with the page.
+    if (kind === "server_error" && isRateLimited((detail as { status?: number } | null)?.status)) return true;
+    // Problems seen across pages are only gone when every page was read.
+    if (ACROSS_PAGES.includes(kind) && refused.size) return false;
+    if (refused.has(u)) return u === origin + "/" && SITE_KINDS.includes(kind);
+    return u === "" || scanned.has(u) || u === origin + "/";
+  }, started);
+  await recordScan(c.id, "site", { pages: urls.length - refused.size, found: rows.length });
+  return { pages: urls.length - refused.size, found: rows.length, fixed, notes };
 }
 
 /** Google Search Console: sitemap problems plus URL Inspection on the pages most worth checking. */
@@ -173,7 +201,7 @@ export async function auditGoogle(c: Client, pages: string[], limit = 50): Promi
       else if (r.googleCanonical && r.userCanonical && !sameCanonical(r.googleCanonical, r.userCanonical)) rows.push(row("gsc", url, { kind: "gsc_canonical_differs", severity: "medium", title: `Google chose ${r.googleCanonical} instead of the declared ${r.userCanonical}`, detail: r as unknown as Record<string, unknown> }));
     } catch (e) { notes.push(e instanceof Error ? e.message.slice(0, 120) : "Inspection failed."); break; }
   }
-  const fixed = await save(c.id, "gsc", rows, (u) => u === "" || u.includes("sitemap") || checked.includes(u), started);
+  const fixed = await save(c.id, "gsc", rows, ({ url: u }) => u === "" || u.includes("sitemap") || checked.includes(u), started);
   // Google refusing every page is not a finished scan.
   if (checked.length || !pages.length) await recordScan(c.id, "gsc", { pages: checked.length, found: rows.length });
   return { pages: checked.length, found: rows.length, fixed, notes };

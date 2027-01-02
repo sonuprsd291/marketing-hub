@@ -10,7 +10,7 @@ import {aiJson,brandContext} from './ai';
 import {seoForRange} from './range-details';
 import {articleToHtml} from './article-html';
 import {sendArticle} from './site-connections';
-import {ARTICLE_MIN_CHARS,CONTENT_STANDARD,articleDraft,articleOutput,articleQuality,unfilledMarkers,automationDue,internalUrls,localDay,monday,restrictLinks,shiftDay,scheduledInstant,editorialError} from './editorial-policy';
+import {ARTICLE_MIN_CHARS,CONTENT_STANDARD,articleDraft,articleLength,articleOutput,articleQuality,unfilledMarkers,automationDue,internalUrls,localDay,monday,restrictLinks,shiftDay,scheduledInstant,editorialError} from './editorial-policy';
 import {runCtrAutomation} from './ctr-automation';
 import {gscQuery} from './integrations/google';
 import {allowedIdeas,articleProblems} from './advice';
@@ -75,18 +75,19 @@ export async function generateEditorial(id:string,clientId:string){
  const candidates=rankLinkCandidates([...sitemapUrls,...inventory.articles.map(a=>a.url)],c.website??'',[entry.title,...entry.keywords,entry.brief??''],30);
  evidence.urls=internalUrls([...candidates,...evidence.urls],c.website??'');
  const linkChoices=evidence.urls.map(url=>({url,about:tokens(decodeURIComponent(new URL(url).pathname)).join(' ')||'home'}));
- const input={business:brandContext(c)+(await learnedContext(c.id,"article")),businessType:c.businessType,title:entry.title,primaryKeyword:entry.keywords[0]??null,keywords:entry.keywords,brief:entry.brief,internalLinkChoices:linkChoices,evidence:entry.data.evidence};
+ const target=articleLength(entry.data.length);
+ const input={targetWords:target,business:brandContext(c)+(await learnedContext(c.id,"article")),businessType:c.businessType,title:entry.title,primaryKeyword:entry.keywords[0]??null,keywords:entry.keywords,brief:entry.brief,internalLinkChoices:linkChoices,evidence:entry.data.evidence};
  const began=Date.now();
  let result=articleDraft.parse(await aiJson(ARTICLE_PROMPT,JSON.stringify(input),7000,{timeoutMs:240000,jsonSchema:z.toJSONSchema(articleOutput)}));
- let quality=articleQuality(result.article),revised=false;
- // One corrective pass when the draft is short, thin or generic. Skipped when the first call was slow (to stay inside the cron time budget), unless the draft is too short to save at all.
+ let quality=articleQuality(result.article,target),revised=false;
+ // Up to three corrective passes while the draft is short, thin or generic: many models stop near 650 words however long the brief asks for. None starts once 110 seconds are used (to stay inside the cron time budget), unless the draft is too short to save at all.
  const unusable=()=>result.article.trim().length<ARTICLE_MIN_CHARS;
- if(quality.blocking&&(Date.now()-began<110000||unusable())){
+ for(let pass=0;pass<3&&quality.blocking&&(Date.now()-began<110000||(pass===0&&unusable()));pass++){
  try{
  const second=articleDraft.parse(await aiJson(ARTICLE_PROMPT,JSON.stringify({...input,revise:{problems:quality.problems,previousArticle:result.article}}),7000,{timeoutMs:150000,jsonSchema:z.toJSONSchema(articleOutput)}));
- const q2=articleQuality(second.article);
- if((unusable()&&second.article.trim().length>=ARTICLE_MIN_CHARS)||(q2.problems.length<=quality.problems.length&&q2.words>=quality.words)){result=second;quality=q2;revised=true;}
- }catch{/* keep the first draft; the checks below still show its problems */}
+ const q2=articleQuality(second.article,target);
+ if((unusable()&&second.article.trim().length>=ARTICLE_MIN_CHARS)||(q2.problems.length<=quality.problems.length&&q2.words>=quality.words)){const grew=q2.words>quality.words,better=q2.problems.length<quality.problems.length;result=second;quality=q2;revised=true;if(unusable()||(!grew&&!better))break;}else break;
+ }catch{break;/* keep the last good draft; the checks below still show its problems */}
  }
  if(unusable())throw new Error('ARTICLE_TOO_SHORT');
 

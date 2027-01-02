@@ -34,6 +34,12 @@ test('GA4 requests ecommerce purchases separately from generic key events',async
   }}});
   const [row]=await api.ga4Daily('123','2026-11-01','2026-11-15');assert.equal(row.purchases,10);assert.equal(row.keyEvents,35);assert.equal(row.purchaseRevenue,10000);
 });
+test('a report asks GA4 for one total of the period, not days to add up',async()=>{
+  const sent=[];const api=load('lib/integrations/google.ts',{'../google-scopes':load('lib/google-scopes.ts',{}),'../google-config':{getGoogleConfig:async()=>({})},'../settings':{getIntegration:async()=>({refreshToken:'refresh',accessToken:'test',expiresAt:new Date(Date.now()+60000)}),saveIntegration:async()=>{}},'./http':{jsonFetch:async(_s,_u,o)=>{sent.push(o.json);return sent.length===1?{rows:[{metricValues:[348685,250000,35,11000,10,10000].map(n=>({value:String(n)}))}]}:{};}}});
+  assert.deepEqual({...await api.ga4Totals('123','2026-12-01','2026-12-31')},{sessions:348685,users:250000,conversions:35,revenue:11000,purchases:10,purchaseRevenue:10000});
+  assert.equal(sent[0].dimensions,undefined);
+  assert.equal((await api.ga4Totals('123','2026-11-01','2026-11-30')).sessions,0);
+});
 test('Google purchase import filters conversion categories and aggregates purchase actions',async()=>{
   const api=load('lib/jobs/sync.ts',{'drizzle-orm':{},'../db':{},'../gsc-sync-math':{},'../gsc-store':{fillGsc:async()=>0},'../dates':{},'../integrations/meta':{},'../data-history':{recordSourceSync:async()=>{}},'../rank-tracker':{dailyRankCheck:async()=>null},'../service-config':{getBingKey:async()=>''},'../integrations/bing':{},'../site-connections':{syncStoreOrders:async()=>null},'../crm-sync':{syncSuiteLeads:async()=>null},'../store-orders':{syncOrderFacts:async()=>null},'../gbp':{syncGbp:async()=>null},'../merchant':{syncMerchant:async()=>null},'../linkedin':{syncLinkedin:async()=>null},'../integrations/google':{
     googleAdsSearch:async(_id,q)=>{assert.ok(q.includes("segments.conversion_action_category = 'PURCHASE'"));assert.ok(q.split("FROM")[0].includes("segments.conversion_action_category"));return [{segments:{date:'2026-11-15'},metrics:{conversions:2,conversionsValue:200}},{segments:{date:'2026-11-15'},metrics:{conversions:3,conversionsValue:600}}];},adsMetrics:m=>({conversions:m.conversions,revenue:m.conversionsValue})

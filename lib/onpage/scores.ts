@@ -8,7 +8,7 @@ const WEIGHT: Record<string, number> = { high: 12, medium: 6, low: 2 };
 export const KIND_WEIGHT: Record<string, number> = {
   robots_server_error: 40, robots_blocks_all: 40, not_https: 20, server_error: 15, noindex: 15, http_error: 10, gsc_not_indexed: 10,
   sitemap_missing: 8, gsc_no_sitemap: 8, gsc_sitemap_errors: 6,
-  title_long: 1, title_short: 1, meta_long: 1, multiple_h1: 1, missing_canonical: 1, images_no_alt: 1, theme_images_no_alt: 1, redirect_in_sitemap: 1, robots_missing: 0,
+  title_long: 1, title_short: 1, meta_long: 1, multiple_h1: 1, missing_canonical: 1, images_no_alt: 1, theme_images_no_alt: 1, alt_not_shown: 1, redirect_in_sitemap: 1, robots_missing: 0,
 };
 const weightOf = (kind: string, sev: string) => KIND_WEIGHT[kind] ?? WEIGHT[sev] ?? 2;
 

@@ -4,6 +4,7 @@
  */
 
 import { normPage } from "./idea-dedupe";
+import { isRateLimited } from "./scan-pace";
 import { sentHome } from "./missing-page-rules";
 import type { PageCopy, PageChange } from "./page-change-rules";
 
@@ -49,6 +50,8 @@ export function urlKey(raw: string): string {
 /** One verdict per checked page, most serious first. */
 export function crawlVerdict(url: string, c: CrawlFacts | null | undefined): CrawlVerdict | null {
   if (!c) return null;
+  // "Too many requests": the site refused the Hub's speed, which says nothing about the page.
+  if (isRateLimited(c.status)) return "unreachable";
   if (c.hops.length) return c.error || !c.status || c.status >= 400 ? "redirect_broken" : sentHome(url, c.finalUrl) ? "redirect_home" : "redirect";
   if (!c.status || c.error) return "unreachable";
   if (c.status >= 500) return "server_error";

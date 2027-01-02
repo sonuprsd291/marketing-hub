@@ -1,6 +1,6 @@
 import "server-only";
 import { writtenDraft } from "@/lib/draft-rules";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db, seoIssues, contentIdeas, clients } from "../db";
 import { articleToHtml } from "../article-html";
@@ -62,8 +62,9 @@ export async function proposeFromIssue(issueId: string) {
       // with the page context. 3) No model can see images: a meaningful file name, marked as a guess to check.
       // Never the heading above it or a text-only AI guess: same words on many images reads as keyword stuffing.
       // Theme images (logo, icons…) are a separate site-wide issue: fixed once in the media library, not per page.
-      const themeRow = await db.query.seoIssues.findFirst({ where: and(eq(seoIssues.clientId, c.id), eq(seoIssues.kind, "theme_images_no_alt")) });
-      const theme = new Set(((themeRow?.detail as { images?: string[] } | undefined)?.images ?? []));
+      // Images whose alt text is already saved in Shopify need the theme fixed, not new words.
+      const shared = await db.select({ detail: seoIssues.detail }).from(seoIssues).where(and(eq(seoIssues.clientId, c.id), inArray(seoIssues.kind, ["theme_images_no_alt", "alt_not_shown"]), inArray(seoIssues.status, ["open", "awaiting_approval", "ignored"])));
+      const theme = new Set(shared.flatMap((r) => (r.detail as { images?: string[] } | null)?.images ?? []));
       const imgs = imagesWithoutAlt(html, issue.url, 40).filter((i) => !theme.has(imageKey(i.src))).slice(0, 30);
       if (!imgs.length) throw new Error("No images without alt text were found on the live page. Rescan to refresh this issue.");
       const alts = new Map<string, { alt: string; how: string }>();

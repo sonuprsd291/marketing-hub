@@ -1,3 +1,5 @@
+import { altAudit, imageKey, type PagePhoto } from "./alt-text";
+import { isRateLimited } from "./scan-pace";
 import { contentText } from "./content-text";
 import { textSketch } from "./page-change-rules";
 import { sentHome } from "./missing-page-rules";
@@ -11,9 +13,7 @@ const text = (html: string) => html.replace(/<(script|style|noscript|svg)[\s\S]*
 const dec = (v: string) => v.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/\s+/g, " ").trim();
 const attr = (tag: string, name: string) => new RegExp(`${name}\\s*=\\s*("([^"]*)"|'([^']*)')`, "i").exec(tag)?.slice(2, 4).find((x) => x !== undefined);
 
-const noAlt = (t: string) => { const a = attr(t, "alt"); return a === undefined || (a.trim() === "" && !/role\s*=\s*["']presentation/i.test(t)); };
-/** Same image whatever size or CDN query: host-less path without size suffix. */
-export const imageKey = (src: string) => src.replace(/^https?:\/\/[^/]+/i, "").replace(/[?#].*$/, "").replace(/-\d{2,4}x\d{2,4}(?=\.\w+$)/, "").toLowerCase();
+export { imageKey };
 
 /**
  * Images without alt text that appear on many pages (logo, icons, footer, "related posts" thumbnails) come from the theme.
@@ -24,6 +24,37 @@ export function themeImages(pages: { url: string; noAlt: string[] }[], minShare 
   for (const p of pages) for (const k of new Set(p.noAlt)) count.set(k, (count.get(k) ?? 0) + 1);
   const need = Math.max(minPages, Math.ceil(pages.length * minShare));
   return new Set([...count].filter(([, n]) => n >= need).map(([k]) => k));
+}
+
+/** An image the Hub names in an issue: its full address, and on how many pages and where it was seen. */
+export type IssueImage = { src: string; pages: number; example: string };
+/**
+ * Alt text problems of a whole scan. Images whose alt text is saved in the shop (`saved`) but left out by the theme are a theme problem, so they
+ * are told apart from images without any; images repeated on many pages are reported once. Every issue names its images.
+ */
+export function altIssues(pages: { url: string; total: number; noAlt: PagePhoto[] }[], saved: Set<string>, home: string): { url: string; found: Found }[] {
+  const own = pages.map((p) => ({ ...p, noAlt: p.noAlt.filter((i) => !saved.has(i.key)) }));
+  const theme = themeImages(own.map((p) => ({ url: p.url, noAlt: p.noAlt.map((i) => i.key) })));
+  const list = (from: typeof pages, want: (key: string) => boolean) => {
+    const by = new Map<string, IssueImage>();
+    for (const p of from) for (const i of p.noAlt) {
+      if (!want(i.key)) continue;
+      const old = by.get(i.key); let src = i.src;
+      if (old) { old.pages++; continue; }
+      try { src = new URL(i.src, p.url).toString(); } catch { /* keep as written */ }
+      by.set(i.key, { src, pages: 1, example: p.url });
+    }
+    return [...by].sort((a, b) => b[1].pages - a[1].pages);
+  };
+  const s = (n: number) => `${n} image${n === 1 ? "" : "s"}`, out: { url: string; found: Found }[] = [];
+  for (const p of own) {
+    const mine = list([p], (k) => !theme.has(k)), shared = p.noAlt.filter((i) => theme.has(i.key)).length;
+    if (mine.length) out.push({ url: p.url, found: { kind: "images_no_alt", severity: "low", title: `${mine.length} of ${p.total} images have no alt text${shared ? ` (plus ${shared} theme image${shared === 1 ? "" : "s"})` : ""}`, detail: { missing: mine.length, total: p.total, theme: shared, files: mine.slice(0, 30).map(([, f]) => f) } } });
+  }
+  const t = list(own, (k) => theme.has(k)), hidden = list(pages, (k) => saved.has(k));
+  if (t.length) out.push({ url: home, found: { kind: "theme_images_no_alt", severity: "low", title: `${t.length} theme image${t.length === 1 ? "" : "s"} without alt text, repeated on ${t[0][1].pages} pages`, detail: { images: t.map(([k]) => k), files: t.slice(0, 60).map(([, f]) => f) } } });
+  if (hidden.length) out.push({ url: home, found: { kind: "alt_not_shown", severity: "low", title: `${s(hidden.length)} with alt text saved in Shopify that the theme leaves out`, detail: { images: hidden.map(([k]) => k), files: hidden.slice(0, 60).map(([, f]) => f) } } });
+  return out;
 }
 
 /** The page's own content, without header, footer, menus, sidebars and forms (see content-text.ts for how the block is chosen). */
@@ -51,12 +82,11 @@ export function extract(html: string) {
   const metas = [...head.matchAll(/<meta\b[^>]*>/gi)].map((m) => m[0]);
   const meta = (name: string) => { const t = metas.find((m) => attr(m, "name")?.toLowerCase() === name); return t ? dec(attr(t, "content") ?? "") : ""; };
   const canonical = (() => { const l = [...head.matchAll(/<link\b[^>]*>/gi)].map((m) => m[0]).find((t) => attr(t, "rel")?.toLowerCase().split(/\s+/).includes("canonical")); return l ? dec(attr(l, "href") ?? "") : ""; })();
-  const imgs = [...html.matchAll(/<img\b[^>]*>/gi)].map((m) => m[0]);
+  const photos = altAudit(html);
   return {
     title, description: meta("description"), robots: meta("robots").toLowerCase(), canonical,
     h1: [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)].map((m) => dec(text(m[1]))).filter(Boolean),
-    imagesTotal: imgs.length, imagesNoAlt: imgs.filter(noAlt).length,
-    noAltSrcs: [...new Set(imgs.filter(noAlt).map((t) => imageKey(attr(t, "data-src") || attr(t, "src") || "")).filter(Boolean))],
+    imagesTotal: photos.total, imagesNoAlt: photos.missing.length, noAltPhotos: photos.missing, noAltSrcs: photos.missing.map((p) => p.key),
     ...(() => { const t = contentText(html); return { words: t.words, textHash: t.hash, sketch: textSketch(t.text) }; })(),
     mixed: insecureResources(html).length > 0,
     appShell: appShell(html),
@@ -113,6 +143,8 @@ export function redirectableIssue(kind: string, detail: Record<string, unknown> 
 export function analyzePage(p: PageFacts): Found[] {
   const out: Found[] = [];
   if (isGoneStatus(p.status)) return [{ kind: "http_error", severity: "high", title: `Page returns HTTP ${p.status} (not found)`, detail: { status: p.status } }];
+  // "Too many requests" is about the speed of the scan, not the page: visitors and Google still open it.
+  if (isRateLimited(p.status)) return [];
   // Timeouts, 5xx and access errors are temporary to Google: fix the server, never redirect the page away.
   if (p.status >= 400 || p.status === 0) return [{ kind: "server_error", severity: "high", title: p.status ? `Page returns HTTP ${p.status}` : "Page could not be reached (timeout or connection error)", detail: { status: p.status } }];
   if (p.hops && sentHome(p.url, p.finalUrl || p.url)) return [{ kind: "redirect_to_home", severity: "medium", title: "Sent to the homepage: the page probably no longer exists", detail: { finalUrl: p.finalUrl } }]; // What it shows is the homepage, checked under its own address.
@@ -188,6 +220,7 @@ export const KIND_ADVICE: Record<string, string> = {
   canonical_invalid: "Fix the canonical tag so it holds this page's full https:// address.",
   gsc_canonical_differs: "Google ignored the declared canonical. Check for near-duplicate pages, internal links and sitemap entries that point at the address Google chose, and make them agree.",
   images_no_alt: "Add short descriptive alt text to meaningful images.",
+  alt_not_shown: "Nothing to write: these product images already have alt text in Shopify. The theme prints them without it in at least one place (often product cards, thumbnails or sliders), so Google doesn't see it there. Ask the developer to output the image's alt text in that theme section.",
   theme_images_no_alt: "These images come from the theme (header, footer, sidebar or related-post blocks) and appear on many pages. Set their alt text once, where the theme or template is edited. One change fixes every page.",
   thin_content: "Check the page shows its text without JavaScript. If it really has almost nothing, add what buyers need to know, or merge it into a related page.",
   mixed_content: "Load the listed files over https:// (or from your own site). Links to other http:// sites are fine.",
@@ -220,7 +253,7 @@ export const KIND_LABEL: Record<string, string> = {
   http_error: "Pages not found (404 / 410)", server_error: "Pages down or erroring (5xx / timeouts)", redirect_chain: "Redirect chains", redirect_to_home: "Pages sent to the homepage", missing_pages_hidden: "Missing pages don't answer 404", redirect_in_sitemap: "Sitemap lists URLs that redirect",
   noindex: "Pages blocked from search (noindex)", missing_title: "Missing title tag", title_long: "Title too long", title_short: "Title too short",
   missing_meta: "Missing meta description", meta_long: "Meta description too long", missing_h1: "Missing H1 heading", multiple_h1: "More than one H1 heading",
-  missing_canonical: "No canonical tag", canonical_mismatch: "Canonical points to another page", canonical_other_site: "Canonical points to another website", canonical_insecure: "Canonical uses http://", canonical_invalid: "Invalid canonical tag", images_no_alt: "Images without alt text", theme_images_no_alt: "Theme images without alt text (on every page)",
+  missing_canonical: "No canonical tag", canonical_mismatch: "Canonical points to another page", canonical_other_site: "Canonical points to another website", canonical_insecure: "Canonical uses http://", canonical_invalid: "Invalid canonical tag", images_no_alt: "Images without alt text", theme_images_no_alt: "Theme images without alt text (on every page)", alt_not_shown: "Alt text saved but not shown by the theme",
   thin_content: "Pages with almost no text (under 50 words)", mixed_content: "Insecure (http) resources on HTTPS pages", duplicate_title: "Duplicate titles",
   broken_images: "Missing images (file not found)", duplicate_meta: "Duplicate meta descriptions", robots_missing: "No robots.txt (fine)", robots_server_error: "robots.txt erroring: Google stops crawling", js_rendered: "Text added by JavaScript", robots_blocks_all: "robots.txt blocks the whole site",
   sitemap_missing: "No XML sitemap", not_https: "Site not on HTTPS", gsc_no_sitemap: "No sitemap in Search Console", gsc_sitemap_errors: "Sitemap errors in Search Console",
