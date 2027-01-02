@@ -3,11 +3,12 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, desc, eq, gte, inArray, lt } from "drizzle-orm";
 import { db, adChanges, campaignStats, clients, crmLeads, type AdChange, type Client } from "./db";
 import { approveAdChange, rejectAdChange } from "./ad-actions";
-import { linksOf } from "./client-integrations";
+import { getLink } from "./client-integrations";
+import { leadDays } from "./crm-sync";
 import { shift } from "./dates";
 import { totalsFor } from "./metrics";
 import { getSetting, setSetting } from "./settings";
-import { crmByCampaign, crmByPlatform, keyClient, makeKey, parseKeyRecord, platformFigures, r2, suiteAdsSetting, type AdLead, type Platform, type Window } from "./suite-ads-rules";
+import { crmByCampaign, crmByPlatform, crmFigures, keyClient, makeKey, parseKeyRecord, platformFigures, r2, suiteAdsSetting, type AdLead, type CrmLink, type Platform, type Window } from "./suite-ads-rules";
 
 /*
  * What a client's Business Suite (Ads app) may read and decide with its ads key: that client's Google and Meta spend,
@@ -45,27 +46,34 @@ const leadsIn = (clientId: string, w: Window): Promise<AdLead[]> => db
   .from(crmLeads).where(and(eq(crmLeads.clientId, clientId), eq(crmLeads.forwarded, false), inArray(crmLeads.channel, ["google_ads", "meta_ads", "whatsapp_ads"]),
     gte(crmLeads.createdAt, new Date(`${w.start}T00:00:00+05:30`)), lt(crmLeads.createdAt, new Date(+new Date(`${w.end}T00:00:00+05:30`) + DAY))));
 
+/** The client's linked CRM, or null without one. Only the days it was read for: the address and the key in the link stay here. */
+async function crmLink(clientId: string): Promise<CrmLink | null> {
+  const link = await getLink(clientId, "dbs_suite");
+  if (!link) return null;
+  const [read] = await leadDays([link]);
+  return { days: read ? { from: read.from, to: read.to } : null };
+}
+
 export async function suiteAds(c: Client, range: Window, approve: boolean) {
   const days = Math.round((+new Date(range.end) - +new Date(range.start)) / DAY) + 1;
   const before = { start: shift(range.start, -days), end: shift(range.start, -1) };
-  const [links, leads, stats, waiting, recent, ...totals] = await Promise.all([
-    linksOf(c.id), leadsIn(c.id, range),
+  const [crm, leads, stats, waiting, recent, ...totals] = await Promise.all([
+    crmLink(c.id), leadsIn(c.id, range),
     db.select().from(campaignStats).where(and(eq(campaignStats.clientId, c.id), inArray(campaignStats.platform, PLATFORMS))).orderBy(desc(campaignStats.spend)).limit(200),
     db.select().from(adChanges).where(and(eq(adChanges.clientId, c.id), inArray(adChanges.status, ["draft", "approved", "failed"]))).orderBy(desc(adChanges.createdAt)).limit(50),
     db.select().from(adChanges).where(and(eq(adChanges.clientId, c.id), inArray(adChanges.status, ["live", "rejected", "rolled_back"]))).orderBy(desc(adChanges.createdAt)).limit(10),
     ...PLATFORMS.map(async (p) => ({ p, now: await totalsFor(c.id, p, range), prev: await totalsFor(c.id, p, before) })),
   ]);
-  const hasCrm = links.some((l) => l.provider === "dbs_suite"), counts = crmByPlatform(leads);
-  const platforms = [], campaigns = [];
+  const counts = crmByPlatform(leads), platforms = [], campaigns = [];
   for (const { p, now, prev } of totals) {
     const rows = stats.filter((s) => s.platform === p), figures = platformFigures(now, prev, rows.length);
     if (!figures) continue;
     // Campaign figures cover the 7 days before the last sync (lib/jobs/sync.ts), whatever period was asked for
     const synced = rows[0] ? new Date(+rows[0].syncedAt + 330 * 60000).toISOString().slice(0, 10) : null;
     const campaignRange = synced ? { start: shift(synced, -7), end: shift(synced, -1) } : range;
-    platforms.push({ platform: p, ...figures, campaignRange, crm: hasCrm ? counts[p] : null });
-    const crm = hasCrm && rows.length ? crmByCampaign(rows, await leadsIn(c.id, campaignRange)) : null;
-    campaigns.push(...rows.map((x, i) => ({ id: x.campaignId, platform: p, name: x.name, status: x.status, spend: r2(x.spend), clicks: x.clicks, leads: r2(x.leads), crm: crm ? crm[i] : null })));
+    platforms.push({ platform: p, ...figures, campaignRange, ...crmFigures(counts[p], range, crm) });
+    const perCampaign = crmByCampaign(rows, crm && rows.length ? await leadsIn(c.id, campaignRange) : []);
+    campaigns.push(...rows.map((x, i) => ({ id: x.campaignId, platform: p, name: x.name, status: x.status, spend: r2(x.spend), clicks: x.clicks, leads: r2(x.leads), ...crmFigures(perCampaign[i], campaignRange, crm) })));
   }
   return {
     clientId: c.id, client: c.name, currency: c.currency || "INR", range, canApprove: approve,
