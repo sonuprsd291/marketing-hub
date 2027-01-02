@@ -196,6 +196,21 @@ export function shopifyClient(c: ShopifyCreds) {
       );
       if (d.metafieldsSet.userErrors.length) throw new Error(d.metafieldsSet.userErrors.map((e) => e.message).join("; "));
     },
+    /** Addresses of product images that have alt text saved, in up to 400 products. Throws only when nothing could be read. */
+    async savedImageAlts(budgetMs = 40_000) {
+      const out: string[] = [], until = Date.now() + budgetMs;
+      let after: string | null = null;
+      for (let i = 0; i < 40 && Date.now() < until; i++) {
+        try {
+          const d: { products: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: { media: { nodes: { alt: string | null; image?: { url: string } | null }[] } }[] } } = await gql(
+            `query($after:String){ products(first:10, after:$after, query:"status:active"){ pageInfo{ hasNextPage endCursor } nodes{ media(first:25){ nodes{ alt ... on MediaImage{ image{ url } } } } } } }`, { after });
+          for (const p of d.products.nodes) for (const m of p.media.nodes) if (m.alt?.trim() && m.image?.url) out.push(m.image.url);
+          if (!d.products.pageInfo.hasNextPage) break;
+          after = d.products.pageInfo.endCursor;
+        } catch (e) { if (!i) throw e; break; }
+      }
+      return out;
+    },
     /** Images of one product with their alt text. */
     async productImages(productId: string) {
       const d = await gql<{ product: { media: { nodes: { id: string; alt: string | null; image?: { url: string } | null }[] } } | null }>(

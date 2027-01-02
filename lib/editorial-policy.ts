@@ -41,7 +41,7 @@ TRUTH: use only verified facts from the brief and business profile; general, wid
 
 INTERNAL LINKS: from internalLinkChoices pick 4-6 pages that are genuinely relevant and link to them with descriptive, natural keyword anchor text (2-5 words describing the destination, never "click here" or the bare URL), placed in the sentence where the reader would want that page. Use each URL at most once, spread across sections, not in the first sentence or in headings. Use the exact URL given. Never invent URLs; link fewer if few are relevant. No images, raw HTML or external links.
 
-LENGTH: as long as the search needs and no longer. A full guide is often 900-2,000 words; a narrow question can be 500. Never pad to reach a length: every sentence must add information. seoTitle-type fields: 50-60 characters with the primary keyword near the start.`;
+LENGTH: as long as the search needs and no longer. A full guide is often 900-2,000 words; a narrow question can be 500. When the input gives targetWords, write about that many words (never under 90% of it) by answering more of the reader's real sub-questions in more depth. Never pad to reach a length: every sentence must add information. seoTitle-type fields: 50-60 characters with the primary keyword near the start.`;
 export function internalUrls(urls:string[],website:string){
  let host:string;try{host=new URL(website).hostname.replace(/^www\./,'');}catch{return [];}
  return [...new Set(urls.filter(value=>{try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&u.hostname.replace(/^www\./,'')===host;}catch{return false;}}))].slice(0,40);
@@ -66,28 +66,37 @@ const FILLER=/\b(leverag(?:e|es|ing)|ensur(?:e|es|ing)|crucial|essential for|nav
 export function specificCount(article:string){
  return (article.replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/^#{1,6}\s.*$/gm,'').match(/\b\d[\d,.]*\b/g)??[]).length;
 }
+/** Article lengths a person can choose, in words. */
+export const ARTICLE_LENGTHS=[{words:800,label:'Short answer · about 800 words'},{words:1500,label:'Standard · about 1,500 words'},{words:2500,label:'Long guide · about 2,500 words'}] as const;
+export const ARTICLE_WORDS=1500;
+/** The chosen length, or the standard one when none (or an unknown one) is saved. */
+export const articleLength=(value:unknown):number=>ARTICLE_LENGTHS.find(l=>l.words===Number(value))?.words??ARTICLE_WORDS;
+/** Below 85% of the chosen length an article is sent back to be finished. */
+export const shortestFor=(target:number)=>Math.round(target*.85);
 /** Filler that makes an article read as generic. Table rows that only rate High/Medium/Low count as filler too. */
-export function articleQuality(article:string){
+export function articleQuality(article:string,target=0){
  const words=article.split(/\s+/).filter(Boolean).length;
  const filler=[...new Set((article.match(FILLER)??[]).map(v=>v.toLowerCase()))],fillerCount=(article.match(FILLER)??[]).length;
  const rows=article.split('\n').filter(l=>/^\|.+\|\s*$/.test(l)&&!/^\|[\s:|-]+\|\s*$/.test(l));
  const ratingOnly=rows.length>=3&&rows.slice(1).filter(r=>/\|\s*(high|medium|low)\s*\|/i.test(r)).length>=Math.ceil((rows.length-1)/2);
  const numbers=specificCount(article);
  const problems:string[]=[];
- const short=article.length<ARTICLE_TARGET_CHARS||words<400;
- if(short)problems.push(`Only ${words} words; the draft looks cut off. Finish answering the search with specifics (numbers, ranges, steps, named standards), not padding.`);
+ const cut=article.length<ARTICLE_TARGET_CHARS||words<400,short=cut||words<shortestFor(target);
+ if(target&&short)problems.push(`Only ${words} words; the article must be about ${target}. Keep everything that works and add about ${target-words} words: new H2/H3 sections for sub-questions not answered yet, and more depth in the thin ones (steps, ranges, worked examples, mistakes to avoid). Do not repeat or pad.`);
+ else if(short)problems.push(`Only ${words} words; the draft looks cut off. Finish answering the search with specifics (numbers, ranges, steps, named standards), not padding.`);
  if(fillerCount>=5)problems.push(`Generic filler wording (${filler.slice(0,6).join(', ')}); rewrite those sentences with concrete facts.`);
  if(ratingOnly)problems.push('The table only rates items High/Medium/Low; replace it with real values such as typical ranges, minimums, lead times or specifications.');
  return {words,filler,fillerCount,ratingOnly,numbers,short,problems,blocking:short||fillerCount>=8||ratingOnly};
 }
 /** Fact markers the AI left for a person to fill ([VERIFY …], [ADD: …]). An article with any of them must not reach the website. */
 export function unfilledMarkers(article:string){return [...new Set(article.match(/\[(?:VERIFY|ADD\b)[^\]\n]{0,200}\]/gi)??[])];}
-export function articleChecks(article:string,keyword:string,metaDescription:string){
+export function articleChecks(article:string,keyword:string,metaDescription:string,target=0){
  const links=new Set([...article.matchAll(/\[[^\]]+\]\((https:\/\/[^)\s]+)/g)].map(m=>m[1])).size;
  const opening=article.trim().split(/\n\s*\n/)[0]??'';
- // Checks that matter for the reader and Google. Length, table, FAQ and number counts are not ranking factors and are not checked.
+ // Checks that matter for the reader and Google. Length is checked only against the length the person chose; table, FAQ and number counts are not ranking factors and are not checked.
  return [
   {label:'Answers the search in the opening',pass:!!opening&&!/^#/.test(opening)&&opening.split(/\s+/).length<=90},
+  ...(target?[{label:`At least ${shortestFor(target).toLocaleString('en-IN')} words`,pass:articleQuality(article).words>=shortestFor(target)}]:[]),
   {label:'Clear section headings',pass:/^##\s/m.test(article)},
   {label:'Specific headings (no generic ones)',pass:genericHeadings(article).length===0},
   {label:'Primary keyword in copy',pass:!!keyword&&keywordFits(article,keyword)},

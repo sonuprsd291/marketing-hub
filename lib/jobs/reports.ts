@@ -2,8 +2,9 @@ import { isEcommerce, leadStats, reportingFor, purchaseStats } from "../client-r
 import { sendBlock } from "../report-queue-rules";
 import { and, between, desc, eq, ne, sql } from "drizzle-orm";
 import { db, clients, reports, keywordStats, socialPosts, alerts, type Client, type Report } from "../db";
-import { lastMonth, lastNDays, lagRange, type Range, prettyRange } from "../dates";
-import { totalsFor, sentFor, derived, type Totals } from "../metrics";
+import { ga4FinalFrom, today, lastMonth, lastNDays, lagRange, type Range, prettyRange } from "../dates";
+import { ga4Totals } from "../integrations/google";
+import { emptyTotals, totalsFor, sentFor, derived, type Totals } from "../metrics";
 import { metaCampaignInsights } from "../integrations/meta";
 import { googleAdsCampaigns } from "./sync";
 import { aiComplete, brandContext } from "../ai";
@@ -44,6 +45,8 @@ export type ReportData = {
   previous: Range;
   seoPeriod: Range;
   seo?: ChannelBlock & { topKeywords: { query: string; clicks: number; impressions: number; position: number }[]; keywords?: ReportKeywords; targets?: TargetReportRow[] };
+  /** Google Analytics was still counting the last days of the period when this was made: its figures are final from this day. */
+  ga4FinalFrom?: string;
   /** What the agency changed on the website this period and what it achieved (SEO clients only). */
   seoWork?: SeoWork;
   /** Monthly reports: enquiries per landing page, so pages are judged by leads. Counts only, never who enquired. */
@@ -92,6 +95,21 @@ function reportLines(d: ReportData): string[] {
   return d.businesses.flatMap((b) => [`${b.name}${b.website ? ` (${b.website})` : ""}:`, ...kpiLines(b.data).map((l) => `  ${l.trim()}`)]);
 }
 
+/**
+ * Google Analytics for both periods, read now: Google keeps adding visits to a day for up to two days, so the figures saved by the morning
+ * sync run behind what the client sees in Analytics. The saved days are used only when Google can't be read.
+ */
+async function ga4Block(c: Client, current: Range, previous: Range): Promise<ChannelBlock> {
+  try {
+    const [cur, prev] = await Promise.all([current, previous].map((r) => ga4Totals(c.ga4PropertyId!, r.start, r.end)));
+    return { cur: { ...emptyTotals(), ...cur }, prev: { ...emptyTotals(), ...prev } };
+  } catch (e) {
+    console.error("Google Analytics totals not read, saved days used:", e instanceof Error ? e.message : e);
+    const [cur, prev] = await Promise.all([totalsFor(c.id, "ga4", current), totalsFor(c.id, "ga4", previous)]);
+    return { cur, prev };
+  }
+}
+
 export async function buildReportData(c: Client, type: "weekly" | "monthly"): Promise<ReportData> {
   const config = reportingFor(c);
   const show = (section: typeof config.sections[number]) => config.sections.includes(section);
@@ -132,10 +150,13 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
     // The report still goes out if Analytics can't be read.
     data.pageLeads = await pageLeadsFor(c, current, previous).catch((e) => { console.error("Enquiries per page skipped:", e instanceof Error ? e.message : e); return undefined; });
   }
+  let read: Promise<ChannelBlock> | undefined;
+  const visits = () => (read ??= ga4Block(c, current, previous));
+  if (c.ga4PropertyId && (show("analytics") || show("ecommerce")) && today() < ga4FinalFrom(current.end)) data.ga4FinalFrom = ga4FinalFrom(current.end);
   if (c.ga4PropertyId && show("analytics")) {
-    data.analytics = { cur: await totalsFor(c.id, "ga4", current), prev: await totalsFor(c.id, "ga4", previous) };
+    data.analytics = await visits();
   } else if (data.pageLeads?.source === "ga4") {
-    data.pageLeads.known = known({ cur: await totalsFor(c.id, "ga4", current), prev: await totalsFor(c.id, "ga4", previous) });
+    data.pageLeads.known = known(await visits());
   }
   if (c.metaAdAccountId && show("paid_ads")) {
     let campaigns: CampaignLine[] = [];
@@ -164,7 +185,7 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
 
   if (show("ecommerce") && c.ga4PropertyId) {
     const sources = [c.metaAdAccountId && "meta", c.googleAdsCustomerId && "google_ads"].filter(Boolean) as ("meta" | "google_ads")[];
-    const [cur, prev, ad] = await Promise.all([totalsFor(c.id,"ga4",current), totalsFor(c.id,"ga4",previous), sentFor(c,sources,current,previous)]);
+    const [{ cur, prev }, ad] = await Promise.all([visits(), sentFor(c,sources,current,previous)]);
     data.ecommerce = {cur, prev, spend:ad.cur.spend, previousSpend:ad.prev.spend, ads:ad.each};
   }
   const start = new Date(current.start + "T00:00:00");

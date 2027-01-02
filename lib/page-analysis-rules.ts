@@ -1,4 +1,5 @@
 /** Pure on-page checks for one page against its Search Console queries. No server imports: tested in scripts/test-page-analysis.mjs. */
+import { altAudit } from "./alt-text";
 import { contentPart } from "./content-text";
 export type PageQuery = { query: string; clicks: number; impressions: number; position: number; /** The client's keyword decisions or rules leave this search out. */ excluded?: boolean };
 export type PageOutline = { title: string; description: string; h1: string[]; headings: { level: number; text: string }[]; words: number; text: string; internalLinks: number; externalLinks: number; imagesTotal: number; imagesNoAlt: number; schemaTypes: string[]; hasFaq: boolean; canonical: string; robots: string; /** Links in the page's own content to pages of the same site. */ pageLinks: { text: string; href: string }[]; /** Table rows with cells, and how many of them hold a link. */ tableRows: { rows: number; linked: number }; /** The day the page says it was last changed. */ modified: string | null };
@@ -27,12 +28,11 @@ export function outlinePage(html: string, pageUrl: string): PageOutline {
   const self = host(pageUrl);
   let internalLinks = 0, externalLinks = 0; const links: PageOutline["pageLinks"] = [];
   for (const m of body.matchAll(/(<a\b[^>]*>)([\s\S]*?)(?=<\/a>|<a\b|$)/gi)) { const href = attr(m[1], "href"); if (!href || /^(#|mailto:|tel:|javascript:)/i.test(href)) continue; try { const u = new URL(href, pageUrl); if (host(u.toString()) === self) { internalLinks++; if (links.length < 300) links.push({ text: strip(m[2]).slice(0, 120), href: u.toString() }); } else externalLinks++; } catch { /* skip */ } }
-  const imgs = [...body.matchAll(/<img\b[^>]*>/gi)].map((m) => m[0]);
-  const imagesNoAlt = imgs.filter((t) => !(attr(t, "alt") ?? "").trim()).length;
+  const photos = altAudit(body);
   const rows = [...body.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map((m) => m[1]).filter((r) => /<td\b/i.test(r));
   const metaProp = metas.find((m) => /^(article:modified_time|og:updated_time)$/i.test(attr(m, "property") ?? "")), stamp = (metaProp && attr(metaProp, "content")) || /"dateModified"\s*:\s*"([^"]+)"/.exec(html)?.[1] || "";
   const hasFaq = schemaTypes.has("FAQPage") || headings.some((h) => /\b(faq|frequently asked)/i.test(h.text)) || headings.filter((h) => h.level >= 2 && h.text.trim().endsWith("?")).length >= 3;
-  return { title: dec(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1] ?? "").replace(/\s+/g, " ").trim(), description: meta("description"), h1, headings, words: text.split(/\s+/).filter(Boolean).length, text: text.slice(0, 16000), internalLinks, externalLinks, imagesTotal: imgs.length, imagesNoAlt, schemaTypes: [...schemaTypes].slice(0, 20), hasFaq, canonical: canonTag ? attr(canonTag, "href") ?? "" : "", robots: meta("robots").toLowerCase(), pageLinks: links, tableRows: { rows: rows.length, linked: rows.filter((r) => /<a\b[^>]*\bhref/i.test(r)).length }, modified: /^\d{4}-\d{2}-\d{2}/.test(stamp) ? stamp.slice(0, 10) : null };
+  return { title: dec(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1] ?? "").replace(/\s+/g, " ").trim(), description: meta("description"), h1, headings, words: text.split(/\s+/).filter(Boolean).length, text: text.slice(0, 16000), internalLinks, externalLinks, imagesTotal: photos.total, imagesNoAlt: photos.missing.length, schemaTypes: [...schemaTypes].slice(0, 20), hasFaq, canonical: canonTag ? attr(canonTag, "href") ?? "" : "", robots: meta("robots").toLowerCase(), pageLinks: links, tableRows: { rows: rows.length, linked: rows.filter((r) => /<a\b[^>]*\bhref/i.test(r)).length }, modified: /^\d{4}-\d{2}-\d{2}/.test(stamp) ? stamp.slice(0, 10) : null };
 }
 
 const STOP = new Set(["the", "a", "an", "of", "for", "in", "on", "to", "and", "or", "with", "near", "me", "best", "is", "are", "what", "how", "in", "by"]);

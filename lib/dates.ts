@@ -42,6 +42,9 @@ export const lagRange = (r: Range, lag = GSC_LAG_DAYS): Range => ({
   end: shift(r.end, -lag),
 });
 
+/** Google Analytics takes up to 48 hours to finish a day: the first day a period ending on `end` is final. */
+export const ga4FinalFrom = (end: string) => shift(end, 3);
+
 export const prettyRange = (r: Range) =>
   `${format(parseISO(r.start), "d MMM")} – ${format(parseISO(r.end), "d MMM yyyy")}`;
 

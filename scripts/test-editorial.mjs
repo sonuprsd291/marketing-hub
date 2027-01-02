@@ -85,11 +85,24 @@ test('a cut-off draft between 1,200 and 2,500 characters is retried and saved if
  const saved=await h.service.generateEditorial(entry.id,'client-a');
  assert.equal(h.counts().aiCalls,3);assert.equal(saved.status,'review');assert.equal(saved.data.quality.revised,false);assert.ok(saved.data.quality.problems.length>0);
 });
-test('a complete ~600-word answer is saved as is: length follows the search, not a template',async()=>{
+test('a ~600-word draft is sent back for the chosen length, and kept with a note when the AI adds nothing',async()=>{
  const answer=('Minimum order is 500 units with a 2 week lead time. ').repeat(60);
- const h=harness({drafts:[answer]});const [entry]=await h.service.discoverEditorial(h.store.clients[0],'2026-11-16','Business goal');
+ const h=harness({drafts:[answer,answer]});const [entry]=await h.service.discoverEditorial(h.store.clients[0],'2026-11-16','Business goal');
  const saved=await h.service.generateEditorial(entry.id,'client-a');
- assert.equal(h.counts().aiCalls,2);assert.equal(saved.status,'review');assert.equal(saved.data.quality.problems.length,0);
+ assert.equal(h.counts().aiCalls,3);assert.equal(saved.status,'review');assert.equal(h.prompts[1].targetWords,1500);
+ assert.match(saved.data.quality.problems[0],/Only 660 words; the article must be about 1500/);
+});
+test('a draft that keeps growing is extended until it reaches the length',async()=>{
+ const line='Minimum order is 500 units with a 2 week lead time. ';
+ const h=harness({drafts:[line.repeat(60),line.repeat(90),line.repeat(130)]});const [entry]=await h.service.discoverEditorial(h.store.clients[0],'2026-11-16','Business goal');
+ const saved=await h.service.generateEditorial(entry.id,'client-a');
+ assert.equal(h.counts().aiCalls,4);assert.ok(saved.article.split(/\s+/).length>=1275);assert.equal(saved.data.quality.problems.length,0);
+});
+test('a short answer chosen on purpose is not stretched',async()=>{
+ const h=harness({drafts:['Minimum order is 500 units with a 2 week lead time. '.repeat(70)]});const [entry]=await h.service.discoverEditorial(h.store.clients[0],'2026-11-16','Business goal');
+ h.store.entries[0].data.length=800;
+ const saved=await h.service.generateEditorial(entry.id,'client-a');
+ assert.equal(h.counts().aiCalls,2);assert.equal(h.prompts[1].targetWords,800);assert.equal(saved.data.quality.problems.length,0);
 });
 test('a topic an existing page already ranks for is skipped and routed to that page',async()=>{
  const h=harness({covered:true});const rows=await h.service.discoverEditorial(h.store.clients[0],'2026-11-16','Business goal');

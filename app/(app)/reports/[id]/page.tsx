@@ -38,7 +38,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   const latest = place === "not_sent" ? places.find((x) => x.type === r.type) : null;
   const waiting = (await waitingReports(null)).filter((x) => x.id !== r.id), next = r.status === "sent" ? waiting[0] : null;
   const d = r.data as Partial<ReportData>;
-  const name = d.client?.name || c.name;
+  const name = d.client?.name || c.name, finalFrom = [d, ...(d.businesses ?? []).map((b) => b.data)].map((x) => x.ga4FinalFrom).find(Boolean);
   const html = await reportHtml(r, c);
   const to = reportRecipients(group.businesses);
   const base = `/reports/${r.id}?client=${r.clientId}`;
@@ -62,6 +62,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         {!to.length ? <p>No email address is saved for this client&apos;s reports. <a className="link" href={`/clients/${r.clientId}/edit`}>Add one in client settings</a>.</p>
           : !ready ? <p>Email isn&apos;t set up yet. <a className="link" href="/settings?tab=connections">Add your email details in Settings</a>.</p>
           : <p>{sent ? `To ${r.sentTo}` : `Goes to ${to.join(", ")}`}</p>}
+        {!sent && finalFrom && <p>Google Analytics was still counting the last days of this period when this report was made, so its website visits can be lower than Analytics shows. For final figures, create the report again on or after {prettyDate(finalFrom)}.</p>}
         {latest && <p><a className="link" href={`/reports/${latest.id}?client=${latest.clientId}`}>Open the latest one</a> ({prettyRange({ start: latest.periodStart, end: latest.periodEnd })}).</p>}
       </div>
       <div className="report-send-actions">

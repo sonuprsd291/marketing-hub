@@ -47,7 +47,8 @@ test("only gone pages (404/410) can become redirects; timeouts and 5xx are serve
   const { redirectableIssue, isGoneStatus } = await import("../lib/tech-rules.ts");
   const at = (status) => analyzePage({ url: "https://a.com/x", status, hops: 0, finalUrl: "", html: "" });
   assert.deepEqual(kinds(at(410)), ["http_error"]);
-  for (const s of [0, 500, 503, 403, 429]) assert.deepEqual(kinds(at(s)), ["server_error"], String(s));
+  assert.deepEqual(at(429), []); // the scan was too fast: not a problem with the page
+  for (const s of [0, 500, 503, 403]) assert.deepEqual(kinds(at(s)), ["server_error"], String(s));
   assert.ok(isGoneStatus(404) && isGoneStatus(410) && !isGoneStatus(500) && !isGoneStatus(0));
   assert.ok(redirectableIssue("http_error", { status: 404 }));
   assert.ok(!redirectableIssue("http_error", { status: 503 }), "legacy 5xx issues are not redirected");

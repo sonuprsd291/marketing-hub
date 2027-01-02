@@ -59,8 +59,8 @@ test('a link is added inside plain text only, never inside an existing link', ()
 });
 test('product pages are found and their search listings checked', () => {
   assert.deepEqual(productUrls(['https://s.com/products/a-b?variant=1', 'https://s.com/collections/x/products/a-b', 'https://w.com/product/kit', 'https://w.com/blog/x']), ['https://s.com/products/a-b', 'https://w.com/product/kit/']);
-  const p = readProduct('u', '<head><title>Rose Soap</title></head><body><header><img src="/logo.png"></header><h1>Rose <span>Soap</span></h1><img src="https://cdn/rose_400x.jpg"><img src="https://cdn/rose.jpg" alt="x"><img src="/i/back.jpg" alt="Back"></body>');
-  assert.equal(p.h1, 'Rose Soap'); assert.equal(p.images.length, 2); assert.equal(p.images[0].alt, '');
+  const p = readProduct('u', '<head><title>Rose Soap</title></head><body><header><img src="/logo.png"></header><h1>Rose <span>Soap</span></h1><img src="https://cdn/rose_400x.jpg"><img src="https://cdn/rose.jpg" alt="x"><img src="/i/back.jpg"></body>');
+  assert.equal(p.h1, 'Rose Soap'); assert.equal(p.images.length, 2); assert.equal(p.images[0].alt, 'x'); // the same photo in another size has it
   const issues = productIssues(p, [p, { ...p, url: 'v' }]);
   assert.ok(issues.includes('Title very short')); assert.ok(issues.includes('No meta description')); assert.ok(issues.includes('Same title as another product')); assert.ok(issues.includes('1 image without alt text'));
 });

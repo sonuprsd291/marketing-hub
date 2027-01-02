@@ -24,28 +24,64 @@ export function altFromFilename(src: string): string | null {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** An opening img tag, whole even when an attribute holds ">" (alt="Steel > plastic"). */
+const IMG = /<img\b(?:"[^"]*"|'[^']*'|[^'">])*>/gi;
+/** A tag's attributes by lower-case name, quoted or not; one without a value is "". data-alt is never read as alt. */
+function attrs(tag: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of tag.replace(/^<\w+/, "").matchAll(/([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g)) { const k = m[1].toLowerCase(); if (!out.has(k)) out.set(k, m[2] ?? m[3] ?? m[4] ?? ""); }
+  return out;
+}
+/** Markup nobody sees: comments, scripts, styles and templates can hold img tags too. */
+const shown = (html: string) => html.replace(/<!--[\s\S]*?-->/g, " ").replace(/<(script|style|template)\b[\s\S]*?<\/\1>/gi, " ");
+
+/** Same photo whatever its size, host or CDN query: host-less path without the WordPress or Shopify size suffix. */
+export const imageKey = (src: string) => src.replace(/^(https?:)?\/\/[^/]+/i, "").replace(/[?#].*$/, "").replace(/^\/(?:cdn\/shop|s\/files(?:\/\d+)+)(?=\/)/i, "")
+  .replace(/-\d{2,4}x\d{2,4}(?=\.\w+$)/, "").replace(/_(?:\d+x\d*|x\d+|\{width\}x(?:\{height\})?|pico|icon|thumb|small|compact|medium|large|grande|master)(?:_crop_\w+)?(?:@\dx)?(?=\.\w+$)/i, "").toLowerCase();
+
+/** The address of the picture itself; lazy-load placeholders (data:) are passed over. "" when the tag names none. */
+function imageSrc(a: Map<string, string>): string {
+  const first = (v?: string) => v?.trim().split(/\s+/)[0];
+  const all = [a.get("data-src"), a.get("data-lazy-src"), a.get("src"), first(a.get("srcset")), first(a.get("data-srcset"))].map((v) => (v ?? "").trim().replace(/&amp;/g, "&")).filter((v) => v && !/^data:/i.test(v));
+  return all.find((v) => !v.includes("{")) ?? all[0]?.replace(/\{width\}/g, "600").replace(/x\{height\}/g, "x") ?? "";
+}
+/** Tracking pixels, hidden copies and images marked as decoration need no alt text. */
+const needsNoAlt = (a: Map<string, string>) => /^(presentation|none)$/i.test(a.get("role") ?? "") || a.get("aria-hidden") === "true" || a.has("hidden") || /display\s*:\s*none/i.test(a.get("style") ?? "") || [a.get("width"), a.get("height")].some((v) => /^[01](px)?$/.test(v ?? ""));
+
+export type PagePhoto = { key: string; src: string };
+/**
+ * The photos on a page (`alts`: each with its alt text, "" without) and which have no alt text. Each photo counts once: a gallery prints it as slide, thumbnail and zoom copy, and
+ * one of them with alt text is enough for Google to know what it shows.
+ */
+export function altAudit(html: string): { total: number; missing: PagePhoto[]; alts: Map<string, string> } {
+  const photos = new Map<string, { src: string; alt: string }>();
+  for (const [tag] of shown(html).matchAll(IMG)) {
+    const a = attrs(tag), src = imageSrc(a);
+    if (!src || needsNoAlt(a)) continue;
+    const key = imageKey(src), old = photos.get(key);
+    photos.set(key, { src: old?.src ?? src, alt: old?.alt || (a.get("alt") ?? "").trim() });
+  }
+  return { total: photos.size, missing: [...photos].filter(([, p]) => !p.alt).map(([key, p]) => ({ key, src: p.src })), alts: new Map([...photos].map(([key, p]) => [key, p.alt])) };
+}
+
 export type ImageInfo = { src: string; title: string; caption: string; heading: string; near: string };
 
-const attr = (tag: string, name: string) => { const m = new RegExp(`\\b${name}\\s*=\\s*("([^"]*)"|'([^']*)')`, "i").exec(tag); return m ? (m[2] ?? m[3] ?? "") : ""; };
 const plain = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&#8217;|&rsquo;/g, "’").replace(/\s+/g, " ").trim();
 
 /** Every image without alt text, with the clues around it: title attribute, caption, nearest heading above and nearby text. */
 export function imagesWithoutAlt(html: string, pageUrl: string, max = 30): ImageInfo[] {
-  const out: ImageInfo[] = [], seen = new Set<string>();
-  for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
-    const tag = m[0];
-    if (/\balt\s*=\s*["'][^"']*\S[^"']*["']/i.test(tag)) continue;
-    const raw = attr(tag, "data-src") || attr(tag, "src");
-    if (!raw || raw.startsWith("data:")) continue;
+  html = shown(html);
+  const out: ImageInfo[] = [], left = new Set(altAudit(html).missing.map((p) => p.key));
+  for (const m of html.matchAll(IMG)) {
+    const tag = m[0], a = attrs(tag), raw = imageSrc(a);
+    if (!raw || needsNoAlt(a) || !left.delete(imageKey(raw))) continue;
     let src: string;
     try { src = new URL(raw, pageUrl).toString(); } catch { continue; }
-    if (seen.has(src)) continue;
-    seen.add(src);
     const at = m.index ?? 0, before = html.slice(Math.max(0, at - 4000), at), after = html.slice(at, at + 1500);
     const heading = plain([...before.matchAll(/<h[1-4]\b[^>]*>([\s\S]*?)<\/h[1-4]>/gi)].pop()?.[1] ?? "");
     const caption = plain(/<figcaption\b[^>]*>([\s\S]*?)<\/figcaption>/i.exec(after)?.[1] ?? "");
     const near = plain(after.replace(/<img\b[^>]*>/i, "").replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")).slice(0, 160);
-    out.push({ src, title: attr(tag, "title").trim(), caption, heading, near });
+    out.push({ src, title: (a.get("title") ?? "").trim(), caption, heading, near });
     if (out.length >= max) break;
   }
   return out;

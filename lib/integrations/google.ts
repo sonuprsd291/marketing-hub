@@ -188,6 +188,17 @@ export async function ga4Daily(propertyId: string, startDate: string, endDate: s
   });
 }
 
+/** One total for the whole period, as Google Analytics shows it. Adding up days counts a visitor once per day they came. */
+export async function ga4Totals(propertyId: string, startDate: string, endDate: string) {
+  const id = propertyId.replace(/^properties\//, "");
+  const res = await gget<Ga4Response>("ga4", `https://analyticsdata.googleapis.com/v1beta/properties/${id}:runReport`, {
+    method: "POST",
+    json: { dateRanges: [{ startDate, endDate }], metrics: [{ name: "sessions" }, { name: "totalUsers" }, { name: "keyEvents" }, { name: "totalRevenue" }, { name: "ecommercePurchases" }, { name: "purchaseRevenue" }] },
+  });
+  const [sessions = 0, users = 0, conversions = 0, revenue = 0, purchases = 0, purchaseRevenue = 0] = (res.rows?.[0]?.metricValues ?? []).map((m) => Number(m.value) || 0);
+  return { sessions, users, conversions, revenue, purchases, purchaseRevenue };
+}
+
 /** Key events per landing page (address without its query), channel and event name. Rows without a key event are left out by Google. */
 export async function ga4PageEvents(propertyId: string, startDate: string, endDate: string) {
   const id = propertyId.replace(/^properties\//, "");

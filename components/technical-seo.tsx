@@ -6,7 +6,7 @@ import { db, seoIssues, type SeoIssue } from "@/lib/db";
 import { findClient, one, selectedClientId, type SP } from "@/lib/queries";
 import { getConnections } from "@/lib/site-connections";
 import { getBingKey } from "@/lib/service-config";
-import { kindAdvice, KIND_LABEL } from "@/lib/tech-rules";
+import { kindAdvice, KIND_LABEL, type IssueImage } from "@/lib/tech-rules";
 import { batchWait, FIX_BATCH, nextBatch } from "@/lib/fix-batch-rules";
 import { plannedRemovals } from "@/lib/planned-removals";
 import { PLANNED_ADVICE, plannedCheck, plannedLabel, removedOnPurpose } from "@/lib/planned-removals-rules";
@@ -27,6 +27,24 @@ import { seoChanges } from "@/lib/db";
 const SOURCE = { site: "Website", gsc: "Google", bing: "Bing" } as const;
 const tone = { high: "red", medium: "amber", low: "gray" } as const;
 const path = (u: string) => (u.replace(/^https?:\/\/[^/]+/, "") || "/");
+
+/** The images an issue is about: a small preview, the full address to open, and where it was seen. */
+function IssueImages({ detail, perPage }: { detail: unknown; perPage: boolean }) {
+  const d = (detail ?? {}) as { files?: IssueImage[]; images?: string[] }, files = d.files ?? [], old = files.length ? [] : d.images ?? [];
+  if (!files.length && !old.length) return null;
+  return <details className="mt-1 text-xs" open={!perPage}>
+    <summary className="cursor-pointer text-gray-600">{perPage ? "Show the images" : "The images"}</summary>
+    <ul className="mt-2 space-y-2">
+      {files.map((f) => <li key={f.src} className="flex items-start gap-2">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={f.src} alt="" width={40} height={40} loading="lazy" referrerPolicy="no-referrer" className="h-10 w-10 shrink-0 rounded border border-gray-200 bg-gray-50 object-contain" />
+        <span className="min-w-0"><a href={f.src} target="_blank" rel="noreferrer" className="link break-all">{f.src}</a>{!perPage && <span className="block text-gray-500">On {f.pages} page{f.pages === 1 ? "" : "s"}, for example <a href={f.example} target="_blank" rel="noreferrer" className="link break-all">{path(f.example)}</a></span>}</span>
+      </li>)}
+      {old.map((k) => <li key={k} className="break-all text-gray-600">{k}</li>)}
+    </ul>
+    {old.length > 0 && <p className="mt-1 text-gray-500">Scan again to see full addresses and previews.</p>}
+  </details>;
+}
 
 /** The time now (module level so render stays pure). */
 const nowMs = () => Date.now();
@@ -110,7 +128,7 @@ export async function TechnicalSeo({ searchParams }: { searchParams: SP }) {
                   return (
                     <li key={i.id} className="py-3 text-sm">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0"><span className="break-all font-medium">{i.url ? path(i.url) : "Whole site"}</span> {i.status === "open" && fix.rejectedAt && <Badge tone="gray">last fix rejected</Badge>} {i.status === "awaiting_approval" && <Badge tone="amber">{(i.fix as { proposed?: unknown }).proposed ? "in Approvals" : "applied · rescan to verify"}</Badge>}<p className="text-xs text-gray-500">{i.title}</p>{["http_error", "redirect_to_home"].includes(kind) && planned(i.url) && <p className="text-xs text-gray-700">{PLANNED_ADVICE}</p>}{kind === "broken_images" && <ul className="mt-1 space-y-0.5 text-xs text-red-700">{((i.detail as { images?: string[] })?.images ?? []).slice(0, 6).map((u) => <li key={u} className="break-all">{u.replace(/^https?:\/\/[^/]+/, "")}</li>)}</ul>}{kind === "mixed_content" && <ul className="mt-1 space-y-0.5 text-xs text-amber-800">{((i.detail as { files?: string[] })?.files ?? []).slice(0, 6).map((u) => <li key={u} className="break-all">{u}</li>)}</ul>}</div>
+                        <div className="min-w-0"><span className="break-all font-medium">{i.url ? path(i.url) : "Whole site"}</span> {i.status === "open" && fix.rejectedAt && <Badge tone="gray">last fix rejected</Badge>} {i.status === "awaiting_approval" && <Badge tone="amber">{(i.fix as { proposed?: unknown }).proposed ? "in Approvals" : "applied · rescan to verify"}</Badge>}<p className="text-xs text-gray-500">{i.title}</p>{["http_error", "redirect_to_home"].includes(kind) && planned(i.url) && <p className="text-xs text-gray-700">{PLANNED_ADVICE}</p>}{kind === "broken_images" && <ul className="mt-1 space-y-0.5 text-xs text-red-700">{((i.detail as { images?: string[] })?.images ?? []).slice(0, 6).map((u) => <li key={u} className="break-all">{u.replace(/^https?:\/\/[^/]+/, "")}</li>)}</ul>}{["images_no_alt", "theme_images_no_alt", "alt_not_shown"].includes(kind) && <IssueImages detail={i.detail} perPage={kind === "images_no_alt"} />}{kind === "mixed_content" && <ul className="mt-1 space-y-0.5 text-xs text-amber-800">{((i.detail as { files?: string[] })?.files ?? []).slice(0, 6).map((u) => <li key={u} className="break-all">{u}</li>)}</ul>}</div>
                         <div className="flex flex-wrap items-center gap-1.5">
                           {canPropose(i) && i.status === "open" && <form action={sendIssueToApprovals}><input type="hidden" name="id" value={i.id} /><input type="hidden" name="back" value={`/seo/technical?client=${client.id}`} /><SubmitButton className="btn btn-sm btn-primary" pendingText="Writing fix…">Send to approvals</SubmitButton></form>}
                           {/* A fix plan only where the automation cannot do the fix itself. */}

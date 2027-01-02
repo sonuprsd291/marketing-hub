@@ -1,6 +1,7 @@
 import "server-only";
 import { extract } from "./tech-rules";
 import { resolvePublicUrl, pinnedFetch } from "./safe-fetch";
+import { isRateLimited, retryAfterMs } from "./scan-pace";
 import type { CrawlFacts, CrawlHop } from "./crawl-math";
 
 const UA = { "user-agent": "MarketingHubAudit/1.0 (+index coverage check)", accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5" };
@@ -24,11 +25,17 @@ const empty = (url: string, hops: CrawlHop[], error: string, ms: number): CrawlF
  */
 export async function crawlUrl(url: string, timeoutMs = 15_000): Promise<CrawlFacts> {
   const started = Date.now(), hops: CrawlHop[] = [];
-  let current = url;
+  let current = url, waited = false;
   try {
     for (let i = 0; i <= MAX_HOPS; i++) {
       const { url: u, address } = await resolvePublicUrl(current);
       const res = await pinnedFetch(u, address, { headers: UA, signal: AbortSignal.timeout(timeoutMs) });
+      // Asked too fast: wait as long as the site asks (at most 10 seconds) and try this address once more.
+      if (isRateLimited(res.status) && !waited) {
+        waited = true;
+        const wait = Math.min(10_000, Math.max(1_000, retryAfterMs(res.headers.get("retry-after")) ?? 4_000));
+        if (Date.now() - started + wait < timeoutMs) { res.body?.cancel().catch(() => {}); await new Promise((r) => setTimeout(r, wait)); i--; continue; }
+      }
       const location = res.headers.get("location");
       if (res.status >= 300 && res.status < 400 && location) {
         res.body?.cancel().catch(() => {});
