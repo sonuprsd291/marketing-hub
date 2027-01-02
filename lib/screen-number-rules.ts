@@ -9,7 +9,8 @@ import { adsLinked } from "./client-services";
 import { money, num, orDash, pct, rateCell, safeDiv } from "./format";
 import type { Totals } from "./metrics";
 import { blank, channelGap, known, type Known } from "./report-data-rules";
-import { ctrText, enoughData, positionText } from "./seo-number-rules";
+import { prettyDate, prettyRange, type Range } from "./dates";
+import { ctrText, enoughData, positionText, type FairDates, type RangeTotals } from "./seo-number-rules";
 
 /** A count or an amount: known in each period that has data, also when it is 0. */
 export const countCell = (has: Known, now: number, before: number, show: (v: number) => string) => rateCell(has.now ? now : null, has.before ? before : null, show);
@@ -81,11 +82,12 @@ export function clientCells(clients: Linked[], d: Record<"meta" | "google" | "gs
   };
 }
 
+type Searches = Pick<Totals, "clicks" | "impressions" | "positionSum">;
 /** Search Console, two periods. A position or click rate from under 10 impressions is chance: “Too little data”, and nothing to compare with. */
-export function searchCells(t: Totals, p: Totals) {
+export function searchCells(t: Searches, p: Searches) {
   const has = known({ cur: t, prev: p }), fair = enoughData(t.impressions) && enoughData(p.impressions);
-  const ctr = (x: Totals) => safeDiv(x.clicks, x.impressions) * 100, position = (x: Totals) => safeDiv(x.positionSum, x.impressions);
-  const rate = (of: (x: Totals) => number, value: string) => ({ value, cur: fair ? of(t) : undefined, prev: fair ? of(p) : undefined });
+  const ctr = (x: Searches) => safeDiv(x.clicks, x.impressions) * 100, position = (x: Searches) => safeDiv(x.positionSum, x.impressions);
+  const rate = (of: (x: Searches) => number, value: string) => ({ value, cur: fair ? of(t) : undefined, prev: fair ? of(p) : undefined });
   return {
     has,
     clicks: countCell(has, t.clicks, p.clicks, num),
@@ -96,6 +98,24 @@ export function searchCells(t: Totals, p: Totals) {
     positionNote: enoughData(t.impressions) ? `pos ${position(t).toFixed(1)}` : "Too little data for a position",
   };
 }
+
+/** searchCells() for one site from searchTotals(), so the change is only over days that can be compared. `until`: how far Google's figures go, when that is before the chosen end. */
+export function googleCells(t: RangeTotals | undefined, chosen: Range) {
+  const none = { clicks: 0, impressions: 0, positionSum: 0 }, c = t?.compare;
+  return { ...searchCells(t ?? none, c ? { clicks: c.prevClicks, impressions: c.prevImpressions, positionSum: c.prevPositionSum } : none), until: t && t.end < chosen.end ? t.end : null, compared: !!c };
+}
+/** The four numbers of a site in Google search, for the strip on top of a page. `some`: a few days did arrive, only too few for a total. */
+export function searchTiles(s: ReturnType<typeof googleCells>, some = false) {
+  const hint = s.has.now ? undefined : some ? "Too few days have arrived yet" : emptyNote(false);
+  return [
+    { label: "Clicks", ...s.clicks, hint },
+    { label: "Times shown in Google", ...s.impressions, hint },
+    { label: "Click rate", ...s.ctr, hint },
+    { label: "Average position", ...s.position, invert: true, places: true, hint },
+  ];
+}
+/** In one line, which days are compared when Google is behind. Null when the chosen dates are complete. */
+export const fairNote = (d: FairDates, source = "Google") => (d.until ? `${source} has sent figures up to ${prettyDate(d.until)}, so ${prettyRange(d.current)} is compared with ${prettyRange(d.previous)}.` : null);
 
 /**
  * Ads, two periods. `shop`: the results are purchases, not leads. `each`: the accounts behind a sum, from sentFor(). When one of them has no data in one

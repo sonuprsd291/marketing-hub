@@ -7,6 +7,7 @@ import { gscQuery } from "./integrations/google";
 import { foldSections, hiddenShare, pageThrough } from "./gsc-sync-math";
 import { totalsFor } from "./metrics";
 import { enoughData } from "./seo-number-rules";
+import { searchDates } from "./search-dates";
 import { memoAssets } from "./asset-memo";
 import { volumesFor } from "./keyword-data";
 import { normKeyword } from "./rank-math";
@@ -48,7 +49,8 @@ async function bidsFor(clientId: string): Promise<Map<string, Bid>> {
 }
 
 /** Every keyword report for one client and period. Throws when Search Console can't be read. */
-export async function seoInsights(client: Client, cur: Range, prev: Range) {
+export async function seoInsights(client: Client, chosen: Range, before: Range) {
+  const dates = await searchDates(client.id, chosen, before), { current: cur, previous: prev } = dates;
   const [rows, bids, tracked, checked] = await Promise.all([insightRows(client, cur, prev), bidsFor(client.id), db.select({ k: rankKeywords.keyword }).from(rankKeywords).where(and(eq(rankKeywords.clientId, client.id), trackedNow)),
     db.select({ url: indexStatus.url, crawl: indexStatus.crawl }).from(indexStatus).where(and(eq(indexStatus.clientId, client.id), sql`${indexStatus.crawl} is not null`))]);
   const brand = clientBrandTerms(client);
@@ -58,6 +60,8 @@ export async function seoInsights(client: Client, cur: Range, prev: Range) {
   const vocab = productVocab([client.businessProfile?.offerings, client.businessProfile?.keywords, ...tracked.map((t) => t.k)], rows.pages.slice(0, 500).map((p) => p.key), brand);
   const ranking = rows.queries.filter((r) => r.impressions > 0);
   return {
+    /** The days these figures cover. */
+    dates,
     rows,
     /** Which of the two periods Google has data for. It can hide every search of a small site and still list its pages. `positions`: at least one search showed often enough for a position. */
     known: { searches: { now: rows.queries.length > 0, before: rows.prevQueries.length > 0 }, positions: { now: rows.queries.some((r) => enoughData(r.impressions)), before: rows.prevQueries.some((r) => enoughData(r.impressions)) }, pages: { now: rows.pages.length > 0, before: rows.prevPages.length > 0 } },

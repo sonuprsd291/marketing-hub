@@ -19,7 +19,7 @@ const EXPLAINED = {
 const LISTS = [
   ["components/ctr-rewriter.tsx", "keywords", /comma/], ["components/article-workspace.tsx", "keywords", /comma/], ["components/channel-workbench.tsx", "keywords", /comma/],
   ["components/seo-sop.tsx", "urls", /per line/], ["components/seo-sop.tsx", "competitors", /per line/], ["components/seo-sop.tsx", "questions", /per line/], ["components/seo-sop.tsx", "sources", /per line/], ["components/seo-sop.tsx", "sameAs", /per line/],
-  ["components/technical-seo.tsx", "pages", /per line/], ["components/search-data.tsx", "keywords", /per line/], ["components/rank-tracker.tsx", "keywords", /per line/], ["components/keyword-research.tsx", "seeds", /per line/],
+  ["components/technical-seo.tsx", "pages", /per line/], ["components/search-data.tsx", "keywords", /per line/], ["components/rank-tracker.tsx", "keywords", /per line/],
   ["components/research-parts.tsx", "Keywords, one per line", /per line/], ["components/map-ranking.tsx", "keywords", /per line/], ["components/gbp-profile.tsx", "services", /per line/], ["components/local-pages.tsx", "notes", /per line/],
   ["components/social-ideas.tsx", "competitors", /per line/], ["components/social-ideas.tsx", "keywords", /per line/], ["components/creators-page.tsx", "usernames", /per line/],
   ["components/client-onboarding.tsx", "sitemapUrl", /per line/], ["components/client-onboarding.tsx", "goals", /per line/], ["components/client-onboarding.tsx", "brandTerms", /per line/], ["components/client-onboarding.tsx", "notBrand", /per line/],

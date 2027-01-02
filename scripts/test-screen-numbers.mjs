@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { adCells, clientCells, countCell, emptyNote, gapNote, searchCells, sumCells } from "../lib/screen-number-rules.ts";
+import { adCells, clientCells, countCell, emptyNote, gapNote, searchCells, sumCells, googleCells, searchTiles, fairNote } from "../lib/screen-number-rules.ts";
 import { addTotals, derived, emptyTotals } from "../lib/metrics.ts";
 import { num } from "../lib/format.ts";
 
@@ -152,7 +152,28 @@ test("the three screens take these numbers from here; derived() is for calculati
   assert.deepEqual(derived(NONE), { ctr: 0, cpc: 0, cpl: 0, position: 0, convRate: 0 });
   // Except derived(ga): the share of visits with a key event, shown only when there are visits.
   for (const file of ["app/(app)/seo/performance/page.tsx", "app/(app)/clients/[id]/page.tsx", "components/paid-overview.tsx"]) assert.doesNotMatch(read(file), /derived\((?!ga\))/, file);
-  const cards = read("app/(app)/seo/performance/page.tsx").match(/<Stat [^>]+>/g);
-  assert.equal(cards.length, 4);
-  for (const card of cards) assert.match(card, / hasData=\{s\.has\.now\}/);
+  assert.match(read("app/(app)/seo/performance/page.tsx"), /searchTiles\(googleCells\(/, "its four numbers, each with the reason when there is none");
+});
+
+// ─── Google's figures, compared day for day ─────────────
+const CHOSEN = { start: "2026-12-03", end: "2027-01-01" }, sums = (clicks, impressions, positionSum) => ({ clicks, impressions, positionSum });
+const gone = (c) => [c.value, c.cur, c.prev];
+test("Google's figures: the change is only over days that can be compared, and a page says up to which day they go", () => {
+  const t = { end: "2026-12-31", ...sums(95, 2000, 12000), compare: { ...sums(95, 2000, 12000), prevClicks: 84, prevImpressions: 1900, prevPositionSum: 11400 } }, s = googleCells(t, CHOSEN);
+  assert.deepEqual([gone(s.clicks), s.until, s.compared], [["95", 95, 84], "2026-12-31", true]);
+  assert.equal(s.position.prev, 6);
+  const alone = googleCells({ ...t, end: CHOSEN.end, compare: null }, CHOSEN);
+  assert.deepEqual([gone(alone.clicks), alone.until, alone.compared], [["95", 95, undefined], null, false], "nothing to compare with is no growth");
+});
+test("Google's figures: none yet, too few days and a real 0 are three different results", () => {
+  const tiles = (t, some) => searchTiles(googleCells(t, CHOSEN), some).map((x) => [x.value, x.hint]);
+  assert.deepEqual(tiles(undefined, false), Array(4).fill(["—", "No data in this period"]));
+  assert.deepEqual(tiles(undefined, true), Array(4).fill(["—", "Too few days have arrived yet"]));
+  assert.deepEqual(tiles({ end: CHOSEN.end, ...sums(0, 40, 400), compare: null }), [["0", undefined], ["40", undefined], ["0.00%", undefined], ["10.0", undefined]]);
+  assert.deepEqual(searchTiles(googleCells(undefined, CHOSEN)).map((x) => x.label), ["Clicks", "Times shown in Google", "Click rate", "Average position"]);
+});
+test("one line says which days are compared, and only when Google is behind", () => {
+  assert.equal(fairNote({ current: CHOSEN, previous: CHOSEN, until: null }), null);
+  assert.equal(fairNote({ current: { start: "2026-12-26", end: "2026-12-31" }, previous: { start: "2026-12-19", end: "2026-12-24" }, until: "2026-12-31" }), "Google has sent figures up to 31 Dec 2026, so 26 Dec – 31 Dec 2026 is compared with 19 Dec – 24 Dec 2026.");
+  assert.match(fairNote({ current: CHOSEN, previous: CHOSEN, until: "2026-12-31" }, "Bing"), /^Bing has sent figures up to /);
 });

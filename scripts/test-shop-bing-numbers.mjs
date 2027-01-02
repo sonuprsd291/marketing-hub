@@ -89,31 +89,36 @@ test("shop: the ad accounts are in the Hub's own table: one without its styles s
 });
 
 // ─── Bing ───────────────────────────────────────────────
+/** What lib/search-dates.ts answers: nothing for a client without figures in this period, and no comparison without any before. */
+const searches = (now, before) => ({
+  searchDates: async (_, current, previous) => ({ current, previous, until: null }),
+  searchTotals: async ([id]) => new Map(now === NONE ? [] : [[id, { end: "now", clicks: now.clicks, impressions: now.impressions, positionSum: now.positionSum, compare: before === NONE ? null : { clicks: now.clicks, impressions: now.impressions, positionSum: now.positionSum, prevClicks: before.clicks, prevImpressions: before.impressions, prevPositionSum: before.positionSum } }]]),
+});
 /** `o.key` and `o.site` left empty: Bing is not set up, or doesn't know this website. */
 async function bingPart(now, before, rows, o = {}) {
   const list = (found) => async () => found.map(([key, clicks, impressions, position]) => ({ key, clicks, impressions, position }));
   const query = { from: () => query, where: async () => [] };
   const { BingPanel } = load("components/bing-panel.tsx", {
-    "@/components/ui": ui, "drizzle-orm": { and: nothing, eq: nothing, sql: nothing }, "@/lib/db": { db: { select: () => query }, indexStatus: {} }, "@/lib/service-config": { getBingKey: async () => ("key" in o ? o.key : "key") }, "@/lib/metrics": metrics({ bing: { now, before } }),
+    "@/components/ui": ui, "drizzle-orm": { and: nothing, eq: nothing, sql: nothing }, "@/lib/db": { db: { select: () => query }, indexStatus: {} }, "@/lib/service-config": { getBingKey: async () => ("key" in o ? o.key : "key") }, "@/lib/search-dates": searches(now, before),
     "@/lib/integrations/bing": { bingSites: async () => [], matchSite: () => ("site" in o ? o.site : { url: "https://acme.test" }), bingQueries: list(rows.queries), bingPages: list(rows.pages) },
   });
-  return seen(element(BingPanel, { client: { id: "1", website: "https://acme.test" }, cur: "now", prev: "before" }));
+  return seen(element(BingPanel, { client: { id: "1", website: "https://acme.test" }, cur: { start: "a", end: "now" }, prev: { start: "b", end: "before" } }));
 }
 async function bing(now, before, rows = { queries: [["a search", 2, 40, 4]], pages: [] }) {
-  const [, tiles, tables] = (await bingPart(now, before, rows)).match(/Bing search (.*?) (Top Bing queries .*)/);
+  const [, tiles, tables] = (await bingPart(now, before, rows)).match(/^Bing .*?(Clicks from Bing .*?) (Top searches in Bing .*)/);
   return { tiles, tables };
 }
 test("Bing: no data is a dash, a missing earlier period leaves out the change, and a real 0 stays 0", async () => {
-  const s = (clicks, impressions) => t({ clicks, impressions }), now = s(60, 1500), before = s(50, 1200), none = `Bing clicks ${GONE} Bing impressions ${GONE}`;
+  const s = (clicks, impressions) => t({ clicks, impressions }), now = s(60, 1500), before = s(50, 1200), none = `Clicks from Bing ${GONE} Times shown in Bing ${GONE}`;
   const tiles = async (...periods) => (await bing(...periods)).tiles;
-  assert.equal(await tiles(now, before), "Bing clicks 60 ↑20.0% good Bing impressions 1,500 ↑25.0% good");
+  assert.equal(await tiles(now, before), "Clicks from Bing 60 ↑20.0% good Times shown in Bing 1,500 ↑25.0% good");
   assert.equal(await tiles(NONE, before), none);
   assert.equal(await tiles(NONE, NONE), none);
-  assert.equal(await tiles(now, NONE), "Bing clicks 60 Bing impressions 1,500");
-  assert.equal(await tiles(s(0, 40), s(0, 30)), "Bing clicks 0 ±0% Bing impressions 40 ↑33.3% good");
+  assert.equal(await tiles(now, NONE), "Clicks from Bing 60 Times shown in Bing 1,500");
+  assert.equal(await tiles(s(0, 40), s(0, 30)), "Clicks from Bing 0 ±0% Times shown in Bing 40 ↑33.3% good");
 });
 test("Bing: a website it knows but sent nothing for says no data, and only without a connection is the part left out", async () => {
-  const before = t({ clicks: 50, impressions: 1200 }), none = { queries: [], pages: [] }, dashes = `Bing search Bing clicks ${GONE} Bing impressions ${GONE}`;
+  const before = t({ clicks: 50, impressions: 1200 }), none = { queries: [], pages: [] }, dashes = `Bing No data in this period Clicks from Bing ${GONE} Times shown in Bing ${GONE}`;
   for (const earlier of [before, NONE]) assert.equal(await bingPart(NONE, earlier, none), dashes);
   assert.equal(await bingPart(NONE, before, none, { key: null }), "");
   assert.equal(await bingPart(NONE, before, none, { site: null }), "");

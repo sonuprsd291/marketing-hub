@@ -6,7 +6,6 @@ export type WorkspaceTab = { key: WorkspaceTabKey; label: string; href: string; 
 /** Report pages that live under a channel or Tasks but belong to the Reports area. */
 export const REPORT_TABS = [
   { key: "client", label: "Client reports", href: "/reports" },
-  { key: "seo", label: "SEO report", href: "/seo/reports", service: "seo" },
   { key: "ads", label: "Ads report", href: "/ads/reports", service: "paid" },
   { key: "work", label: "Work report", href: "/tasks/report" },
 ] as const;
@@ -14,7 +13,6 @@ export type ReportTabKey = typeof REPORT_TABS[number]["key"];
 
 export function reportTabOf(path: string): ReportTabKey | null {
   if (path === "/reports" || path.startsWith("/reports/")) return "client";
-  if (path === "/seo/reports") return "seo";
   if (path === "/ads/reports") return "ads";
   if (path === "/tasks/report") return "work";
   return null;

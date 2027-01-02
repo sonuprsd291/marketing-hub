@@ -6,15 +6,18 @@ import { loadLinkScan } from "@/lib/internal-links";
 import { rankTable } from "@/lib/rank-tracker";
 import { pageTotalsFor } from "@/lib/page-totals";
 import { shiftDay } from "@/lib/gsc-store-math";
+import { searchDates } from "@/lib/search-dates";
+import type { FairDates } from "@/lib/seo-number-rules";
 import { pageOrder, type PageRow } from "@/lib/page-workbench-rules";
 
-export type PageListInfo = { rows: PageRow[]; total: number; /** Clicks on every page in these dates, before the search box. */ clicks: number; range: Win; /** store = Google's page totals; partial = searches added up while totals load; snapshot = the last 28-day sync; none = nothing read yet. */ source: "store" | "partial" | "snapshot" | "none"; days: number; last: string | null };
+export type PageListInfo = { rows: PageRow[]; total: number; /** Clicks on every page in these dates, before the search box. */ clicks: number; range: Win; /** store = Google's page totals; partial = searches added up while totals load; snapshot = the last 28-day sync; none = nothing read yet. */ source: "store" | "partial" | "snapshot" | "none"; /** The days that are compared; null for the snapshot, which has its own. */ dates: FairDates | null };
 type Win = { start: string; end: string };
 /** Every page the Hub knows for a client (from the page check list and Search Console), with what is wrong and what is waiting. DB only. */
 export async function pageList(clientId: string, cur: Win, prev: Win, opts: { q?: string; limit?: number } = {}): Promise<PageListInfo> {
+  const dates = await searchDates(clientId, cur, prev);
   const [idx, now, before, issues, waiting] = await Promise.all([
     db.select({ url: indexStatus.url, state: indexStatus.state, crawl: indexStatus.crawl }).from(indexStatus).where(eq(indexStatus.clientId, clientId)),
-    pageTotalsFor(clientId, cur), pageTotalsFor(clientId, prev),
+    pageTotalsFor(clientId, dates.current), pageTotalsFor(clientId, dates.previous),
     db.select({ url: seoIssues.url, n: count() }).from(seoIssues).where(and(eq(seoIssues.clientId, clientId), eq(seoIssues.status, "open"))).groupBy(seoIssues.url),
     db.select({ url: seoChanges.url, n: count() }).from(seoChanges).where(and(eq(seoChanges.clientId, clientId), inArray(seoChanges.status, ["draft", "manual"]))).groupBy(seoChanges.url),
   ]);
@@ -37,7 +40,7 @@ export async function pageList(clientId: string, cur: Win, prev: Win, opts: { q?
   for (const w of waiting) if (w.url) row(w.url).waiting += Number(w.n);
   const q = opts.q?.trim().toLowerCase(), clicks = [...rows.values()].reduce((n, r) => n + r.clicks, 0);
   const all = [...rows.values()].filter((r) => !q || r.url.toLowerCase().includes(q)).sort(pageOrder);
-  return { rows: all.slice(0, opts.limit ?? 200), total: all.length, clicks, range, source, days: now.days, last: now.last };
+  return { rows: all.slice(0, opts.limit ?? 200), total: all.length, clicks, range, source, dates: source === "snapshot" ? null : dates };
 }
 
 /** What the Hub holds for one page beyond Search Console: page check, index status, open problems, link ideas and tracked keywords. DB only. */

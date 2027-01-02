@@ -9,12 +9,10 @@ import * as dates from "../lib/dates.ts";
 import * as format from "../lib/format.ts";
 import * as seoNumbers from "../lib/seo-number-rules.ts";
 import * as safeRules from "../lib/seo-safe-rules.ts";
-import * as research from "../lib/keyword-research-math.ts";
 import * as keywordRules from "../lib/page-keyword-rules.ts";
 import * as connectorNotes from "../lib/mcp-number-rules.ts";
 import * as findRules from "../lib/seo-find-rules.ts";
 import * as sopKeywords from "../lib/seo-sop-keywords.ts";
-import { normKeyword } from "../lib/rank-math.ts";
 import { emptyTotals } from "../lib/metrics.ts";
 import { renderReportHtml } from "../lib/report-html.ts";
 import { groupSearches, placeWords } from "../lib/local-search-rules.ts";
@@ -172,68 +170,8 @@ test("products: the table, and what sells through ads", async () => {
   assert.equal(says(0, null), "Sells through ads, but gets no views in free Google results. Improve this page first");
 });
 
-// ─── Keyword research ───────────────────────────────────
-const idea = (keyword, searches = 1000) => ({ keyword, searches, competition: null, competitionIndex: null, lowBid: null, highBid: null, trend: [] });
-const PAGE = "https://acme.example/parts", gsc = (r) => ({ clicks: r.clicks, impressions: r.impressions, position: r.position, ctr: r.ctr, page: PAGE, pages: [{ page: PAGE, clicks: r.clicks, impressions: r.impressions, position: r.position }] });
-const LOW = { query: "seen nine times", clicks: 0, impressions: 9, ctr: 0, position: 44 };
-const shownFor = new Map([OFTEN, JUST, RARE, LOW].map((r) => [r.query, gsc(r)])), ideas = [...shownFor.keys(), "not ranking"].map((k) => idea(k)), by = (rows) => Object.fromEntries(rows.map((r) => [r.keyword, r]));
-test("keyword research: a rare search is neither winning nor ranking low, and keeps its place in the plan", () => {
-  const rows = research.ideaRows(ideas, shownFor, new Set()), r = by(rows);
-  assert.deepEqual(rows.map((x) => research.positionOf(x)), [8.2, 12, "Too little data", "Too little data", null]);
-  assert.deepEqual(rows.map((x) => x.gscStatus), ["quick_win", "showing", "showing", "showing", "none"]);
-  assert.deepEqual(rows.map((x) => x.standing), ["Page 1: push into top 3", "Page 2: quick win", "Too little data for a position", "Too little data for a position", "Not ranking: needs a page"]);
-  assert.equal(r[RARE.query].score, r["not ranking"].score); // not “already top 3”, which scores lowest
-  assert.equal(research.gscStatus(gsc({ ...RARE, impressions: 10 })), "winning");
-  assert.equal(research.gscStatus(gsc({ ...LOW, impressions: 10 })), "low");
-  // Sorted by position, unknown ones come last either way.
-  for (const desc of [false, true]) assert.deepEqual(new Set(research.sortIdeas(rows, "position", desc).slice(2).map((x) => x.keyword)), new Set([RARE.query, LOW.query, "not ranking"]));
-  assert.deepEqual(research.ideasCsv(rows, "INR").split("\n").slice(1).map((l) => l.split(",")[6]), ["8.2", "12", "Too little data", "Too little data", ""]);
-  // What Google already shows the site for still reaches the plan first.
-  assert.deepEqual(research.ideasForAi([...rows].reverse(), 4).map((x) => x.keyword).sort(), [...shownFor.keys()].sort());
-  assert.equal(r[RARE.query].page, PAGE);
-});
-test("keyword research: table, page map and plan", async () => {
-  const rows = research.ideaRows(ideas, shownFor, new Set()), stats = { "@/lib/keyword-research-math": research };
-  const { KeywordTable } = load("components/keyword-research-table.tsx", { ...stats, "./permissions": { useAllowed: () => true }, "@/lib/keyword-data-math": { volumeLabel: String }, "./ui": { Badge: "b" } });
-  const table = await draw(KeywordTable({ rows, clientId: "c1", researchId: "r1", seeds: [], currency: "INR", goal: false })), line = Object.fromEntries([...all(table, "tr")].slice(1).map((tr) => { const td = [...all(tr, "td")]; return [words(td[1]), [words(td[6]), td[6].props.title, words(td[7])]]; }));
-  assert.deepEqual(line, {
-    "seen often": ["8.2", "400 impressions · 30 clicks · CTR 7.5%", "/partsQuick win"], "seen ten times": ["12", "10 impressions · 0 clicks · CTR 0%", "/partsShowing"],
-    "seen six times": ["Too little data", "6 impressions · 1 clicks · CTR Too little data", "/partsShowing"], "seen nine times": ["Too little data", "9 impressions · 0 clicks · CTR Too little data", "/partsShowing"], "not ranking": ["—", undefined, "Not showing"],
-  });
-  const { PageMapView, Plan } = load("components/keyword-research.tsx", { ...stats, "@/lib/keyword-data-math": { volumeLabel: (n) => ` ${n} ` }, "./ui": { Card: "section", Badge: "b" } }, ["PageMapView", "Plan"]);
-  const chips = (n) => texts(n, "span").filter((t) => /^(seen|not ranking)/.test(t));
-  assert.deepEqual(chips(await draw(PageMapView({ rows }))), ["seen often#8", "seen ten times#12", "seen six timestoo little data", "seen nine timestoo little data"]);
-  const cluster = { name: "Parts", intent: "buy", pageType: "product", priority: 1, why: "", page: null, action: "new", keywords: ideas.map((i) => i.keyword), split: [], searches: 0 };
-  const plan = await draw(Plan({ c: acme, ai: true, rows, research: { id: "r1", goal: "", strategy: { createdAt: 0, summary: "", profileMissing: [], clusters: [cluster], quickWins: [], skipped: [], gaps: [] } } }));
-  assert.deepEqual(chips(plan), ["seen often 1000 #8", "seen ten times 1000 #12", "seen six times 1000 position: too little data", "seen nine times 1000 position: too little data", "not ranking 1000 "]);
-});
-test("keyword research saved without pages: which page ranks is not known, which is not 0", async () => {
-  const { Report, PageMapView } = load("components/keyword-research.tsx", { "@/lib/keyword-research-math": research, "@/lib/keyword-data-math": { volumeLabel: (n) => ` ${n} `, LOCATIONS: [] }, "./ui": { Card: "section", Badge: "b" } }, ["Report", "PageMapView"]);
-  const made = (pages) => research.ideaRows(ideas.map((i) => ({ ...i, highBid: 20 })), pages ? shownFor : new Map([...shownFor].map(([k, g]) => [k, { ...g, page: null, pages: [] }])), new Set()), saved = { id: "r1", goal: "", seeds: [], source: "google_ads", createdAt: 0, strategy: null };
-  const report = async (pages) => { const n = await draw(Report({ c: acme, research: saved, rows: made(pages), view: "pages", ai: true })); return { tiles: [...all(n, "div")].filter((d) => /^stat-card/.test(d.props.className)).map(words), text: words(n) }; };
-  const known = await report(true), unknown = await report(false);
-  assert.deepEqual(known.tiles.slice(1), ["Already ranking4on 1 page (Search Console)", "Quick wins1positions 4–20 or low CTR", "Split across pages0pages competing with each other", "Commercial, no page yet1need a new or better page"]);
-  assert.deepEqual(unknown.tiles.slice(1), ["Already ranking4in Search Console", "Quick wins1positions 4–20 or low CTR", "Commercial, no page yet1need a new or better page"]);
-  assert.match(known.text, /Pages \(1\)/); assert.doesNotMatch(known.text, /saved without pages/);
-  assert.doesNotMatch(unknown.text, /Pages \(/); assert.match(unknown.text, /This research was saved without pages\./);
-  // “The site doesn't show for these yet” lists only keywords it really doesn't show for.
-  for (const pages of [true, false]) assert.deepEqual(texts(await draw(PageMapView({ rows: made(pages) })), "section").at(-1).split("new pages.")[1].trim(), "not ranking 1000");
-});
-test("keyword research: a search saved without pages reads its views too, and the AI is told when there are too few", async () => {
-  const saved = [OFTEN, JUST, RARE].map((r) => ({ ...r, ctr: r.ctr + 0.0123 })), table = (name) => ({ name }), asked = [];
-  const { researchRows, buildStrategy } = load("lib/keyword-research.ts", {
-    "./db": { keywordStats: table("stats"), rankKeywords: table("tracked"), pageStats: table("pages"), db: { select: (cols) => ({ from: (t) => ({ where: () => { const rows = t.name === "stats" ? saved.map((r) => Object.fromEntries(Object.keys(cols).map((k) => [k, r[k]]))) : []; return Object.assign(Promise.resolve(rows), { orderBy: () => ({ limit: async () => [] }) }); } }) }) } },
-    "./keyword-research-math": { ...research, cleanStrategy: () => ({}) }, "./rank-math": { normKeyword }, "./business-profile": { missingProfile: () => [] }, "./ai": { brandContext: () => "", aiJson: async (_, text) => { asked.push(text); return {}; } },
-  });
-  const old = { ideas: [...ideas, idea(OFTEN.query + " x", null)], gsc: null, goal: null, strategy: null, seeds: [] }, rows = await researchRows(acme, old), r = by(rows);
-  assert.deepEqual(rows.slice(0, 3).map((x) => [research.positionOf(x), x.gscStatus, x.gsc.impressions, x.gsc.ctr]), [[8.2, "quick_win", 400, 7.5], [12, "showing", 10, 0], ["Too little data", "showing", 6, 16.7]]);
-  assert.equal(r["not ranking"].gscStatus, "none");
-  // Four weeks of views are not the 90 days an estimate is worked out from.
-  assert.equal(by(await researchRows(acme, { ...old, ideas: [idea(OFTEN.query, null)] }))[OFTEN.query].estimated, false);
-  await buildStrategy(acme, old).catch(() => {});
-  const told = Object.fromEntries(asked[0].split("\n").filter((l) => / \| (commercial|informational) \| /.test(l)).map((l) => { const c = l.split(" | "); return [c[0], c[6]]; }));
-  assert.deepEqual(told, { "seen often": "8.2", "seen ten times": "12", "seen six times": "too little data", "seen nine times": "-", "not ranking": "-" });
-});
+// ─── Find a keyword ─────────────────────────────────────
+const PAGE = "https://acme.example/parts", LOW = { query: "seen nine times", clicks: 0, impressions: 9, ctr: 0, position: 44 };
 test("find a keyword: too few views, not found, not checked and not connected are four answers", async () => {
   const k = (r) => ({ id: r.query, keyword: r.query, impressions: r.impressions, position: r.impressions ? r.position : null, verdict: "keep", pageId: null, gscPage: null }), tracked = (r, o) => ({ keyword: r.query, current: null, impressions: 0, ...o });
   const find = async ({ keywords = [], ranks = [], read = true, client = acme }) => {

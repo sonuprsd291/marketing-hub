@@ -5,6 +5,7 @@
 import { expectedCtr } from "./opportunity-rules";
 import { MIN_IMPRESSIONS, enoughData } from "./seo-number-rules";
 import { redirectRisk } from "./seo-safe-rules";
+import { overlap, ownWords, pageKind, siteTopics, isElsewhere, otherPlace, type PageKind, type SiteTopics } from "./page-topic-rules";
 
 /** One Search Console row for a single dimension (query, page, device or country). */
 export type DimRow = { key: string; clicks: number; impressions: number; position: number };
@@ -206,18 +207,7 @@ export function topPages(pages: DimRow[], prevPages: DimRow[], pq: PageQueryRow[
 }
 
 // ─── Cannibalization ────────────────────────────────────
-/** What kind of page a URL is, from its path. Used to tell "same job" overlaps (merge) from "different jobs" (sharpen). */
-export type PageKind = "home" | "article" | "product" | "category" | "page";
-export function pageKind(url: string): PageKind {
-  let path = url;
-  try { path = new URL(url).pathname; } catch { /* already a path */ }
-  path = path.toLowerCase().replace(/\/+$/, "");
-  if (!path || path === "/") return "home";
-  if (/\/(blog|news|articles?|guides?|posts?|insights|resources|learn)(\/|$)|\/\d{4}\/\d{2}\//.test(path)) return "article";
-  if (/\/(products?|p|shop|item|buy)\//.test(path)) return "product";
-  if (/\/(category|categories|collections?|c)\/|\/(product-category|shop)$/.test(path)) return "category";
-  return "page";
-}
+export { pageKind, type PageKind } from "./page-topic-rules";
 const KIND_NAME: Record<PageKind, string> = { home: "home page", article: "article", product: "product page", category: "category page", page: "service or info page" };
 const aKind = (k: PageKind) => k === "home" ? "the home page" : `${/^[aeiou]/.test(KIND_NAME[k]) ? "an" : "a"} ${KIND_NAME[k]}`;
 
@@ -226,20 +216,24 @@ export type OverlapAction = "fine" | "merge" | "sharpen";
 export type Cannibal = {
   query: string; impressions: number; clicks: number;
   pages: { page: string; impressions: number; clicks: number; position: number; share: number }[];
-  action: OverlapAction; reason: string; harm: string[];
+  action: OverlapAction; reason: string; harm: string[]; /** The page that would go in a merge. */ weaker: string | null;
 };
 const shortPath = (u: string) => { try { return new URL(u).pathname || "/"; } catch { return u; } };
+const city = (p: string) => p.replace(/(?<!\p{L})\p{L}/gu, (c) => c.toUpperCase());
 /**
  * Searches where two or more of the site's pages each take a real share of Google's impressions (10%+, top 30).
  * More than one page is not a problem on its own (Google's Mueller: not "just because it's more than 1"): an overlap needs
  * action only when it shows harm — no page on page one, Google switching which page it shows, or a split with no clear main page.
  * Then: same kind of page → merge into the stronger one; different kinds (article vs product) → sharpen each page's focus.
+ * Pages for different places don't compete for a search that names none (“… near me”): Google shows people the nearest. Pages for two brands or
+ * products are never merged into each other. `site`: what every page is about; left out, it is read from the rows.
  */
-export function cannibalization(pq: PageQueryRow[], o: { minImpressions?: number; minShare?: number; limit?: number; brand?: string[]; prev?: PageQueryRow[] } = {}): Cannibal[] {
+export function cannibalization(pq: PageQueryRow[], o: { minImpressions?: number; minShare?: number; limit?: number; brand?: string[]; prev?: PageQueryRow[]; site?: SiteTopics } = {}): Cannibal[] {
   const minImpressions = o.minImpressions ?? 50, minShare = o.minShare ?? 0.1, limit = o.limit ?? 30, brand = o.brand ?? [];
-  const group = (rows: PageQueryRow[]) => { const m = new Map<string, PageQueryRow[]>(); for (const r of rows) m.set(r.query, [...(m.get(r.query) ?? []), r]); return m; };
+  const group = (rows: PageQueryRow[]) => { const m = new Map<string, PageQueryRow[]>(); for (const r of rows) { const l = m.get(r.query); if (l) l.push(r); else m.set(r.query, [r]); } return m; };
   const by = group(pq), prevBy = group(o.prev ?? []), byPage = new Map<string, PageQueryRow[]>();
   for (const r of pq) { const l = byPage.get(r.page); if (l) l.push(r); else byPage.set(r.page, [r]); }
+  const site = o.site ?? siteTopics(byPage.keys());
   const out: Cannibal[] = [];
   for (const [query, rows] of by) {
     const impressions = rows.reduce((a, r) => a + r.impressions, 0);
@@ -248,26 +242,33 @@ export function cannibalization(pq: PageQueryRow[], o: { minImpressions?: number
       .sort((a, b) => b.impressions - a.impressions)
       .map((r) => ({ page: r.page, impressions: r.impressions, clicks: r.clicks, position: r1(r.position), share: r2(r.impressions / impressions) }));
     if (pages.length < 2) continue;
-    const clicks = rows.reduce((a, r) => a + r.clicks, 0), top = pages[0], best = Math.min(...pages.map((p) => p.position));
+    const top = pages[0], add = (action: OverlapAction, reason: string, harm: string[] = [], weaker: string | null = null) => out.push({ query, impressions, clicks: rows.reduce((a, r) => a + r.clicks, 0), pages, action, reason, harm, weaker });
+    if (isBranded(query, brand)) { add("fine", "Brand search: several of your pages showing is normal."); continue; }
+    // The page Google shows most is for another place than the one searched for.
+    if (isElsewhere(query, top.page, site)) {
+      const right = otherPlace(query, top.page, pages, site);
+      if (right?.page) add("sharpen", `This search is about ${city(right.place)}, and ${shortPath(right.page)} is the page for it. Link ${shortPath(top.page)} to it with this search as the link text, and leave ${city(right.place)} out of the other pages.`, ["Google mostly shows a page for another place."]);
+      else add("fine", `None of your pages is for ${city(right?.place ?? "this place")}, so there is nothing to merge.`);
+      continue;
+    }
+    const others = pages.slice(1).map((p) => ({ ...p, is: overlap(query, top.page, p.page, site) })), fight = others.filter((p) => p.is === "rivals" || p.is === "own_topic");
+    if (!fight.length) { add("fine", others.some((p) => p.is === "own_place") ? "These pages are for different places, and Google shows people the one near them. Nothing to merge." : "The page for this place leads; nothing to do."); continue; }
+    const set = [top, ...fight], seen = set.reduce((a, p) => a + p.impressions, 0), clicks = (set.length === pages.length ? rows : set).reduce((a, r) => a + r.clicks, 0), best = Math.min(...set.map((p) => p.position)), share = set.length === pages.length ? top.share : top.impressions / seen;
     const prevTop = (prevBy.get(query) ?? []).sort((a, b) => b.impressions - a.impressions)[0];
     const harm: string[] = [];
     if (best > 10) harm.push("None of these pages is on Google's first page.");
-    if (prevTop && prevTop.impressions >= 20 && shortPath(prevTop.page) !== shortPath(top.page) && pages.some((p) => shortPath(p.page) === shortPath(prevTop.page)))
+    if (prevTop && prevTop.impressions >= 20 && shortPath(prevTop.page) !== shortPath(top.page) && set.some((p) => shortPath(p.page) === shortPath(prevTop.page)))
       harm.push(`Google switched the page it shows most (was ${shortPath(prevTop.page)}).`);
-    const clear = best <= 3 && (top.share >= 0.7 || (clicks >= 5 && top.clicks / clicks >= 0.8));
-    if (top.share < 0.6 && best > 3) harm.push("Impressions are split with no clear main page.");
-    let action: OverlapAction, reason: string;
-    if (isBranded(query, brand)) { action = "fine"; reason = "Brand search: several of your pages showing is normal."; harm.length = 0; }
-    else if (!harm.length || (clear && !harm.some((h) => h.startsWith("Google switched")))) { action = "fine"; reason = "Google has a clear favourite page; nothing to do."; harm.length = 0; }
-    else {
-      const [k1, k2] = [pageKind(top.page), pageKind(pages[1].page)];
-      // A page that still earns clicks or top-20 rankings, for this or any other search, is never redirected away.
-      const risk = redirectRisk((byPage.get(pages[1].page) ?? []), true);
-      if (k1 === k2 && k1 !== "home" && risk.level === "loses") { action = "sharpen"; reason = `Keep both and link ${shortPath(pages[1].page)} to ${shortPath(top.page)}, with a different main search for each. A redirect${risk.clicks ? ` could lose ${risk.clicks} click${risk.clicks === 1 ? "" : "s"}` : ""}${risk.searches.length ? `${risk.clicks ? " and" : " could lose"} ${risk.searches.length} top-20 ranking${risk.searches.length === 1 ? "" : "s"}` : ""}.`; }
-      else if (k1 === k2 && k1 !== "home") { action = "merge"; reason = `Both are ${KIND_NAME[k1]}s for the same search. ${shortPath(pages[1].page)} has no clicks or top-20 rankings to lose: combine the useful parts into ${shortPath(top.page)}, then redirect it there.`; }
-      else { action = "sharpen"; reason = `These pages do different jobs: ${shortPath(top.page)} is ${aKind(k1)}, ${shortPath(pages[1].page)} is ${aKind(k2)}. Keep both: make each clearly about its own search, and link ${shortPath(pages[1].page)} to ${shortPath(top.page)} with this search as the link text.`; }
-    }
-    out.push({ query, impressions, clicks, pages, action, reason, harm });
+    const clear = best <= 3 && (share >= 0.7 || (clicks >= 5 && top.clicks / clicks >= 0.8));
+    if (share < 0.6 && best > 3) harm.push("Impressions are split with no clear main page.");
+    if (!harm.length || (clear && !harm.some((h) => h.startsWith("Google switched")))) { add("fine", "Google has a clear favourite page; nothing to do."); continue; }
+    const second = fight[0], [k1, k2] = [pageKind(top.page), pageKind(second.page)], a = shortPath(top.page), b = shortPath(second.page);
+    // A page that still earns clicks or top-20 rankings, for this or any other search, is never redirected away.
+    const risk = redirectRisk((byPage.get(second.page) ?? []), true);
+    if (second.is === "own_topic") add("sharpen", `Keep both: ${a} is about ${ownWords(top.page, second.page, site).join(" ")}, ${b} about ${ownWords(second.page, top.page, site).join(" ")}, and this search names neither. Link both to the page that covers this search as a whole.`, harm);
+    else if (k1 === k2 && k1 !== "home" && risk.level === "loses") add("sharpen", `Keep both and link ${b} to ${a}, with a different main search for each. A redirect${risk.clicks ? ` could lose ${risk.clicks} click${risk.clicks === 1 ? "" : "s"}` : ""}${risk.searches.length ? `${risk.clicks ? " and" : " could lose"} ${risk.searches.length} top-20 ranking${risk.searches.length === 1 ? "" : "s"}` : ""}.`, harm);
+    else if (k1 === k2 && k1 !== "home") add("merge", `Both are ${KIND_NAME[k1]}s for the same search. ${b} has no clicks or top-20 rankings to lose: combine the useful parts into ${a}, then redirect it there.`, harm, second.page);
+    else add("sharpen", `These pages do different jobs: ${a} is ${aKind(k1)}, ${b} is ${aKind(k2)}. Keep both: make each clearly about its own search, and link ${b} to ${a} with this search as the link text.`, harm);
   }
   // Searches that need action first, then by impressions.
   return out.sort((a, b) => Number(a.action === "fine") - Number(b.action === "fine") || b.impressions - a.impressions).slice(0, limit);

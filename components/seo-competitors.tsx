@@ -25,11 +25,11 @@ export async function SeoCompetitors({ searchParams }: { searchParams: SP }) {
   if (!c) return <><PageHeader title={title} description="Who else ranks on Google for your keywords, and your share of the clicks." /><ChooseClient path="/seo/competitors" why="Competitors are read from one client's tracked keywords." /></>;
   const [d, cfg] = await Promise.all([competitorInsights(c), getKeywordDataConfig()]);
   const header = <PageHeader title={title} description={`${c.name} · Real Google results for your tracked keywords (DataForSEO, ${cfg.locationCode === 2356 ? "India" : `location ${cfg.locationCode}`}). Share of voice = your part of the clicks all top-20 results get, by search volume.`}
-    actions={<a href={`/api/seo/export?${new URLSearchParams({ client: c.id, type: "competitors" })}`} className="btn btn-sm" download>Export CSV</a>} />;
+    actions={d.keywords ? <a href={`/api/seo/export?${new URLSearchParams({ client: c.id, type: "competitors" })}`} className="btn btn-sm" download>Export CSV</a> : undefined} />;
 
   if (!d.keywords) return <>{header}
     <Card><Empty title="No live Google results yet">
-      {!dataforseoReady(cfg) ? <>Live results come from DataForSEO, which is paid and switched off. Add competitors to the business profile and tag what Google shows for each keyword in <Link href={`/seo/sheet?client=${c.id}`} className="link">SEO steps → Keyword sheet</Link> instead (free). You can switch DataForSEO back on in <Link href="/settings?tab=connections#settings-keyword-data" className="link">Settings → Connections → Keyword data</Link>.</>
+      {!dataforseoReady(cfg) ? <>This page needs live Google results from DataForSEO, which is paid and switched off. Free instead: note what Google shows for each keyword in <Link href={`/seo/sheet?client=${c.id}`} className="link">Keyword research</Link>. DataForSEO is switched on in <Link href="/settings?tab=connections#settings-keyword-data" className="link">Settings → Connections</Link>.</>
         : !c.serpTracking ? <>Turn on <strong>Live Google positions</strong> in <Link href={`/seo/rankings?client=${c.id}`} className="link">Rankings</Link>. Competitors come from the same checks, at no extra cost.</>
         : <>Live checks are on. Competitors appear after the next check is collected (within a day). Make sure keywords are tracked in <Link href={`/seo/rankings?client=${c.id}`} className="link">Rankings</Link>.</>}
     </Empty></Card>

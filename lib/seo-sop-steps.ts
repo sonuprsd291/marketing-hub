@@ -60,7 +60,7 @@ export const SOP_STEPS: SopStep[] = [
     { key: "submitted", label: "Every new or changed page submitted (IndexNow + URL Inspection)" }, { key: "indexed", label: "Mapped pages indexed (“URL is on Google”)" },
     { key: "no_404", label: "No mapped URL returns 404" }, { key: "monthly", label: "Pages report reviewed this month; robots.txt and sitemap still correct", manual: true },
   ] },
-  { key: "results", n: "12", title: SEO_PAGE.reports, output: "Clicks, keyword movement by page, pages done, leads, indexing fixes, AI check, next month's pages", href: "/seo/reports", act: "Send the monthly report", checklist: [{ key: "report", label: "Monthly report sent", manual: true }] },
+  { key: "results", n: "12", title: "Client reports", output: "Clicks, keyword movement by page, pages done, leads, indexing fixes, AI check, next month's pages", href: "/reports", act: "Send the monthly report", checklist: [{ key: "report", label: "Monthly report sent", manual: true }] },
 ];
 
 /** Numbers the Hub can see for one client, used to tick checklist items itself. */

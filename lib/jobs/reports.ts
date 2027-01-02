@@ -32,7 +32,9 @@ import { learnedContext } from "../ai-learning";
 import { toneSignals, toneBrief, clientFallback, teamFallback, type ToneSignals } from "../report-tone-rules";
 import { withoutAiNotes } from "../report-plain-rules";
 import { adSpendKnown, blank, goalsKnown, known, NO_PREVIOUS, noData, termsKnown } from "../report-data-rules";
-import { positionText } from "../seo-number-rules";
+import { positionText, type FairDates } from "../seo-number-rules";
+import { searchDates } from "../search-dates";
+import { fairNote } from "../screen-number-rules";
 
 export type ChannelBlock = { cur: Totals; prev: Totals };
 export type CampaignLine = { name: string; spend: number; clicks: number; impressions: number; leads: number; revenue: number; purchases?: number; purchaseRevenue?: number };
@@ -43,6 +45,8 @@ export type ReportData = {
   period: Range;
   previous: Range;
   seoPeriod: Range;
+  /** The days of Google search that are compared. Google is days behind, so a report made right after the month ends stops at the last day it had sent. Not in older reports. */
+  seoDates?: FairDates;
   seo?: ChannelBlock & { topKeywords: { query: string; clicks: number; impressions: number; position: number }[]; keywords?: ReportKeywords; targets?: TargetReportRow[] };
   /** What the agency changed on the website this period and what it achieved (SEO clients only). */
   seoWork?: SeoWork;
@@ -96,8 +100,7 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
   const config = reportingFor(c);
   const show = (section: typeof config.sections[number]) => config.sections.includes(section);
   const { current, previous } = type === "weekly" ? lastNDays(7) : lastMonth();
-  const seoCur = type === "weekly" ? lagRange(current) : current;
-  const seoPrev = type === "weekly" ? lagRange(previous) : previous;
+  const lag = (r: Range) => (type === "weekly" ? lagRange(r) : r), seoDates = await searchDates(c.id, lag(current), lag(previous)), { current: seoCur, previous: seoPrev } = seoDates;
 
   const data: ReportData = {
     type,
@@ -105,6 +108,7 @@ export async function buildReportData(c: Client, type: "weekly" | "monthly"): Pr
     period: current,
     previous,
     seoPeriod: seoCur,
+    ...(c.gscSiteUrl && show("seo") ? { seoDates } : {}),
     social: { published: 0, included: show("social") },
     alerts: [],
   };
@@ -206,7 +210,7 @@ export function kpiLines(d: ReportData): string[] {
   }
   if (d.seo) {
     const { cur, prev } = d.seo, at = (t: Totals) => positionText(derived(t).position, t.impressions).toLowerCase();
-    channel("Organic search", d.seo, (vs) => `${num(cur.clicks)} clicks${vs("clicks")}, ${num(cur.impressions)} impressions${vs("impressions")}, avg position ${at(cur)}${blank(prev) ? "" : ` (previously ${at(prev)})`}.`);
+    channel("Organic search", d.seo, (vs) => `${num(cur.clicks)} clicks${vs("clicks")}, ${num(cur.impressions)} impressions${vs("impressions")}, avg position ${at(cur)}${blank(prev) ? "" : ` (previously ${at(prev)})`}.${d.seoDates?.until ? ` ${fairNote(d.seoDates)}` : ""}`);
   }
   const terms = d.seo && termsKnown(d.seo);
   if (d.seo?.keywords && terms?.now) {

@@ -9,8 +9,7 @@ import { requestList, type RequestMarks } from "./index-request-rules";
 import { db, pageStats, keywordStats, seoIssues, seoChanges, contentIdeas, indexStatus, editorialEntries, seoReleases, seoPages, type Client } from "@/lib/db";
 import { channelCondition } from "@/lib/channel-data";
 import { canPropose } from "@/lib/onpage/proposals";
-import { siteCtrCurve, type QueryRow } from "@/lib/ctr-benchmark";
-import { clientBrandTerms, isBranded } from "@/lib/seo-insights-math";
+import { siteRates } from "@/lib/ctr-benchmark";
 import { today } from "@/lib/dates";
 import { localDay, monday } from "@/lib/editorial-policy";
 import { newPages } from "@/lib/new-page-rules";
@@ -29,9 +28,6 @@ export async function articlesThisWeek(ids: string[]): Promise<Map<string, numbe
     .groupBy(editorialEntries.clientId).catch(() => []);
   return new Map(rows.map((r) => [r.clientId, Number(r.n)]));
 }
-
-/** This client's non-brand CTR by position, from the stored Search Console queries. */
-const curveFor = (c: Client, rows: QueryRow[]) => { const terms = clientBrandTerms(c); return rows.length ? siteCtrCurve(rows, (q) => terms.length > 0 && isBranded(q, terms)) : null; };
 
 /** The SEO to-do list for these clients, one item per page, high priority first. */
 export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem & { clientName: string })[]; onTheWay: number; /** Pages left out because they changed recently. */ frozen: { clientId: string; url: string; freezeUntil: string }[] }> {
@@ -64,7 +60,7 @@ export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem &
       shown: ownPages.filter((p) => p.impressions > 0).map((p) => p.page), today: today(),
     }), waiting = new Set(fresh.map((f) => pageKeyOf(f.url)));
     return buildQueue({
-      clientId: c.id, searchConsole: Boolean(c.gscSiteUrl), ctrCurve: curveFor(c, queries.filter((k) => k.clientId === c.id)),
+      clientId: c.id, searchConsole: Boolean(c.gscSiteUrl), rates: siteRates(ownPages),
       pages: ownPages, fresh, mainKeywords: rows.flatMap((r) => (r.keyword ? [{ url: r.url!, keyword: r.keyword, approved: !!r.approvedAt }] : [])),
       issues: issues.filter((i) => i.clientId === c.id && !((i.kind === "http_error" || i.kind === "bing_crawl_issue") && removedOnPurpose(i, planned.get(c.id)!))).map((i) => ({ ...i, proposable: canPropose(i) })),
       ideas: ideas.filter((i) => i.clientId === c.id && !broken.has(i.id) && !stale.has(i.id)).map((i) => ({ id: i.id, type: i.type, title: i.title, brief: i.brief, page: pageOf(i.data), tool: toolOf(i.data) })),

@@ -11,11 +11,11 @@ import { summaryHtml } from "@/lib/report-html";
 import { withoutAiNotes } from "@/lib/report-plain-rules";
 import { clientGroupOf } from "@/lib/client-group-query";
 import { PageHeader, Card, Badge, Flash } from "@/components/ui";
-import { reportPlaces, waitingReports } from "@/lib/report-queue";
+import { completeNow, reportPlaces, waitingReports } from "@/lib/report-queue";
 import { placeLabel, placeTone } from "@/lib/report-queue-rules";
 import { ReportFrame } from "@/components/report-frame";
 import { SubmitButton } from "@/components/client-widgets";
-import { saveReportSummary, saveTeamSummary, sendReportNow, deleteReport } from "../../actions";
+import { createReport, saveReportSummary, saveTeamSummary, sendReportNow, deleteReport } from "../../actions";
 
 const FORMAT_NOTE = <small className="field-note">Start a line with <code>###</code> for a heading or <code>-</code> for a bullet. Put <code>**</code> on both sides of a word to make it bold.</small>;
 
@@ -36,6 +36,8 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   const group = await clientGroupOf(c);
   const places = await reportPlaces(group.businesses.map((b) => b.id)), place = places.find((x) => x.id === r.id)?.place ?? "queue";
   const latest = place === "not_sent" ? places.find((x) => x.type === r.type) : null;
+  // Made on the 1st, a monthly report misses the last days of the month: Google sends them two to three days later.
+  const again = place === "queue" && team && await completeNow(r, group.businesses);
   const waiting = (await waitingReports(null)).filter((x) => x.id !== r.id), next = r.status === "sent" ? waiting[0] : null;
   const d = r.data as Partial<ReportData>;
   const name = d.client?.name || c.name;
@@ -73,6 +75,9 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         </form>}
       </div>
     </section>
+
+    {again && <div role="note" className="setup-notice"><span><strong>Google has sent the rest of the month.</strong> This report was made before that, so its search figures stop a few days early. Make it again before you send it. The summary is written new too.</span>
+      <form action={createReport}><input type="hidden" name="clientId" value={r.clientId} /><input type="hidden" name="type" value="monthly" /><input type="hidden" name="returnTo" value={base} /><SubmitButton permission="generate_reports" className="btn-primary btn-sm" pendingText="Making the report…">Make it again</SubmitButton></form></div>}
 
     {tabs.length > 1 && <nav className="task-chips mb-4" aria-label="Report views">
       {tabs.map(([v, label]) => <a key={v} href={v === "client" ? base : `${base}&view=${v}`} aria-current={view === v ? "page" : undefined} className={`task-chip${view === v ? " is-active" : ""}`}>{label}</a>)}

@@ -1,17 +1,18 @@
 import 'server-only';
 import {targetWeight} from './target-keywords-math';
-import {bestPages,declineCause,pageTarget,refreshSuggestions,type BetterPage,type RefreshQuery} from './refresh-rules';
+import {declineCause,pageTarget,refreshSuggestions,siteSearches,type RefreshQuery,type SiteSearches} from './refresh-rules';
 import {clientBrandTerms} from './seo-insights-math';
 import type {Client} from './db';
 import type {Range} from './dates';
 import {seoForRange} from './range-details';
+import type {FairDates} from './seo-number-rules';
 import {gscQuery} from './integrations/google';
 import {adviceOf} from './advice';
 import {phraseOwners} from './phrase-owners';
-import {ownerLookup,type PhraseOwner} from './page-advice-rules';
-import {seoChecks} from './opportunity-rules';
+import {ownedHere,ownerLookup,type PhraseOwner} from './page-advice-rules';
+import {canJudge,seoChecks} from './opportunity-rules';
 import {pushGoal} from './seo-queue-rules';
-import {benchmarkCtr} from './ctr-benchmark';
+import {benchmarkCtr,lowRateText,type SiteRates} from './ctr-benchmark';
 import {clientPage} from './ctr-rewriter';
 import {clientImpressionAnomaly} from './seo-anomaly-db';
 import {frozenPages} from './seo-safe';
@@ -19,7 +20,6 @@ import {pageKeyOf} from './seo-safe-rules';
 
 export type {RefreshQuery} from './refresh-rules';
 export type RefreshCandidate={page:string;clicks:number;/** Null when Google has nothing for the period before. */prevClicks:number|null;impressions:number;ctr:number;position:number;score:number;reasons:string[];suggestions:string[];queries:RefreshQuery[];/** Every search the page shows for, also ones the client leaves out. */seen?:(RefreshQuery&{excluded?:boolean})[];/** Searches the keyword map gives to another page. */linkTo?:{phrase:string;page:string}[];ctrFix:boolean};
-const pct=(n:number)=>`${Math.round(n*10)/10}%`;
 type PageRow={page:string;clicks:number;prevClicks:number;impressions:number;ctr:number;position:number};
 const siteTotals=(pages:PageRow[])=>pages.reduce((a,p)=>({clicks:a.clicks+p.clicks,prevClicks:a.prevClicks+p.prevClicks}),{clicks:0,prevClicks:0});
 function declineReason(p:PageRow,site:{clicks:number;prevClicks:number}){
@@ -27,7 +27,7 @@ function declineReason(p:PageRow,site:{clicks:number;prevClicks:number}){
  return {siteWide:cause.siteWide,text:cause.siteWide?`${base}, but the rest of the site fell ${Math.abs(cause.restChange??0)}% too.`:`${base}.`};
 }
 /** Evidence-only: every reason and suggestion below is derived from the supplied Search Console numbers. */
-export async function refreshCandidates(c:Client,current:Range,previous:Range,limit=10):Promise<{items:RefreshCandidate[];error:string|null;notice?:string|null;/** Google has no page of this site for these dates: then an empty list does not mean every page is fine. */noData?:boolean}>{
+export async function refreshCandidates(c:Client,current:Range,previous:Range,limit=10):Promise<{items:RefreshCandidate[];error:string|null;notice?:string|null;/** Google has no page of this site for these dates: then an empty list does not mean every page is fine. */noData?:boolean;/** The days the figures are for: Google sends the last ones late. */dates?:FairDates;/** Pages with enough data to be judged at all. */judged?:number}>{
  if(!c.gscSiteUrl)return {items:[],error:'Connect Search Console to find pages that need a refresh.'};
  const anomaly=await clientImpressionAnomaly(c.id).catch(()=>null);
  const r=await seoForRange(c,current,previous);
@@ -37,20 +37,20 @@ export async function refreshCandidates(c:Client,current:Range,previous:Range,li
  const frozen=await frozenPages(c.id).catch(()=>new Map<string,unknown>());
  const flagged=r.data.pages.filter(p=>!frozen.has(pageKeyOf(p.page))).map(p=>{
   const reasons:string[]=[];let score=0,siteWide=false;
-  const decl=seoChecks.declining(p),ctr=!anomaly?.spike&&seoChecks.ctr(p,r?.data?.ctrCurve),striking=p.position>=8&&p.position<=20&&p.impressions>=30,quick=p.position>3&&p.position<8&&p.impressions>=100;
+  const decl=seoChecks.declining(p),ctr=!anomaly?.spike&&seoChecks.ctr(p,r.data.rates),striking=p.position>=8&&p.position<=20&&p.impressions>=30,quick=p.position>3&&p.position<8&&p.impressions>=100;
   // A drop the whole site shares (season, Google update) is noted but weighs little: rewriting this page will not fix it.
   if(decl){const d=declineReason(p,site);siteWide=d.siteWide;score+=(p.prevClicks-p.clicks)*(siteWide?0.5:3);reasons.push(d.text);}
-  if(ctr){const exp=benchmarkCtr(p.position,r.data.ctrCurve);score+=p.impressions*Math.max(0,exp-p.ctr)/100;reasons.push(`CTR is ${pct(p.ctr)} at average position ${p.position.toFixed(1)}; this site's non-brand searches at that position get about ${pct(exp)}.`);}
+  if(ctr){const exp=benchmarkCtr(p.position,r.data.rates,p.page);score+=p.impressions*Math.max(0,exp-p.ctr)/100;reasons.push(lowRateText(p,exp));}
   if(striking){score+=p.impressions*0.05;reasons.push(`Average position ${p.position.toFixed(1)} with ${p.impressions} impressions: answering its searches better could move it ${pushGoal(p.position)}.`);}
   if(quick){score+=p.impressions*0.03;reasons.push(`Position ${p.position.toFixed(1)} with ${p.impressions} impressions: just below the top three, where most clicks go.`);}
   return {p,reasons,score,ctrFix:ctr,decl,siteWide,striking};
  }).filter(x=>x.reasons.length);
- let byPage=new Map<string,Seen[]>(),best=new Map<string,BetterPage>();
+ let byPage=new Map<string,Seen[]>(),best:SiteSearches|undefined;
  if(flagged.length){try{
-  const rows=await gscQuery(c.gscSiteUrl,{startDate:current.start,endDate:current.end,dimensions:['page','query'],rowLimit:5000});
+  const {current:now}=r.data.dates,rows=await gscQuery(c.gscSiteUrl,{startDate:now.start,endDate:now.end,dimensions:['page','query'],rowLimit:5000});
   const advice=await adviceOf(c.id);
   for(const row of rows){const list=byPage.get(row.keys[0])??[];list.push({query:row.keys[1],clicks:row.clicks,impressions:row.impressions,position:row.position,ctr:row.ctr*100,...(advice.keyword(row.keys[1])?{excluded:true}:{})});byPage.set(row.keys[0],list);}
-  best=bestPages(rows.map(row=>({page:row.keys[0],query:row.keys[1],impressions:row.impressions,position:row.position})));
+  best=siteSearches(rows.map(row=>({page:row.keys[0],query:row.keys[1],impressions:row.impressions,position:row.position})));
  }catch{byPage=new Map();}}
  // A page that holds a target keyword (as its ranking page, or by its own searches) counts more (main ×3, tracked ×1.5) and says so.
  const picked=flagged.map(x=>{
@@ -62,9 +62,9 @@ export async function refreshCandidates(c:Client,current:Range,previous:Range,li
   try{clientPage(c,p.page);}catch{return [];}
   return [candidate(p,reasons,score,{ctrFix,decl,siteWide,striking,brand,best,owners,hasPrevious:r.data.hasPrevious},byPage.get(p.page)??[])];
  });
- return {items,error:null,notice:anomaly?.spike?anomaly.note:null,noData:!r.data.pages.length};
+ return {items,error:null,notice:anomaly?.spike?anomaly.note:null,noData:!r.data.pages.length,dates:r.data.dates,judged:canJudge.refresh(r.data.pages)};
 }
-type Flags={ctrFix:boolean;decl:boolean;siteWide:boolean;striking:boolean;hasPrevious:boolean;brand:string[];best?:Map<string,BetterPage>;owners?:PhraseOwner[]};
+type Flags={ctrFix:boolean;decl:boolean;siteWide:boolean;striking:boolean;hasPrevious:boolean;brand:string[];best?:SiteSearches;owners?:PhraseOwner[]};
 type Seen=RefreshQuery&{excluded?:boolean};
 const kept=(rows:Seen[])=>rows.filter(q=>!q.excluded);
 function candidate(p:PageRow,reasons:string[],score:number,f:Flags,all:Seen[],keyword?:string):RefreshCandidate{
@@ -72,12 +72,12 @@ function candidate(p:PageRow,reasons:string[],score:number,f:Flags,all:Seen[],ke
   const owner=ownerLookup(f.owners??[],p.page),usable=kept(sorted),queries:RefreshQuery[]=usable.slice(0,8);
   const kw=keyword?.trim().toLowerCase();
   if(kw&&!queries.some(q=>q.query.toLowerCase()===kw)){const hit=sorted.find(q=>q.query.toLowerCase()===kw);if(hit)queries.push(hit);}
-  const suggestions=refreshSuggestions({page:p.page,queries,best:f.best,brand:f.brand,ctrFix:f.ctrFix,decl:f.decl,siteWide:f.siteWide,striking:f.striking,owner});
+  const suggestions=refreshSuggestions({page:p.page,queries,best:f.best,brand:f.brand,ctrFix:f.ctrFix,decl:f.decl,siteWide:f.siteWide,striking:f.striking,owner,mine:ownedHere(f.owners??[],p.page)});
   const linkTo=usable.slice(0,25).flatMap(q=>{const to=owner(q.query);return to?[{phrase:q.query,page:to}]:[];}).filter((x,i,l)=>l.findIndex(y=>y.page===x.page)===i).slice(0,3);
   return {page:p.page,clicks:p.clicks,prevClicks:f.hasPrevious?p.prevClicks:null,impressions:p.impressions,ctr:p.ctr,position:p.position,score,reasons,suggestions,queries,seen:sorted.slice(0,15),linkTo,ctrFix:f.ctrFix};
 }
 /** Evidence for any one page on the client's site (flagged or not), e.g. from Rankings › Improve this page. */
-export async function pageEvidence(c:Client,current:Range,previous:Range,page:string,keyword?:string):Promise<RefreshCandidate>{
+export async function pageEvidence(c:Client,current:Range,previous:Range,page:string,keyword?:string):Promise<RefreshCandidate&{rates:SiteRates;dates:FairDates}>{
  clientPage(c,page);
  if(!c.gscSiteUrl)throw new Error('Connect Search Console to analyse this page.');
  const anomaly=await clientImpressionAnomaly(c.id).catch(()=>null);
@@ -85,17 +85,19 @@ export async function pageEvidence(c:Client,current:Range,previous:Range,page:st
  // Unread is not 0 clicks: without Google's answer there is no evidence to show or to give the AI.
  if(!r?.data)throw new Error(r?.error??'Search Console data is unavailable for these dates.');
  // The list holds pages shown in this period, so for one that wasn't the clicks before are not known here.
- const listed=r.data.pages.find(x=>x.page===page),p=listed??{page,clicks:0,prevClicks:0,impressions:0,ctr:0,position:0};
+ // Typed without its last slash, or with www, it is still the page Google lists.
+ const listed=r.data.pages.find(x=>x.page===page)??r.data.pages.find(x=>pageKeyOf(x.page)===pageKeyOf(page)),p=listed??{page,clicks:0,prevClicks:0,impressions:0,ctr:0,position:0};
  const reasons:string[]=[];let siteWide=false;
- const decl=p.impressions>0&&seoChecks.declining(p),ctr=p.impressions>0&&!anomaly?.spike&&seoChecks.ctr(p,r.data.ctrCurve),striking=p.position>=8&&p.position<=20&&p.impressions>=30;
+ const decl=p.impressions>0&&seoChecks.declining(p),ctr=p.impressions>0&&!anomaly?.spike&&seoChecks.ctr(p,r.data.rates),striking=p.position>=8&&p.position<=20&&p.impressions>=30;
  if(decl){const d=declineReason(p,siteTotals(r.data.pages));siteWide=d.siteWide;reasons.push(d.text);}
- if(ctr)reasons.push(`CTR is ${pct(p.ctr)} at average position ${p.position.toFixed(1)}; this site's non-brand searches at that position get about ${pct(benchmarkCtr(p.position,r.data.ctrCurve))}.`);
+ if(ctr)reasons.push(lowRateText(p,benchmarkCtr(p.position,r.data.rates,p.page)));
  if(striking)reasons.push(`Average position ${p.position.toFixed(1)} with ${p.impressions} impressions: the next goal is to get it ${pushGoal(p.position)}.`);
  let rows:Seen[]=[];
  const [advice,{owners}]=await Promise.all([adviceOf(c.id),phraseOwners(c.id).catch(()=>({owners:[]}))]);
- try{rows=(await gscQuery(c.gscSiteUrl,{startDate:current.start,endDate:current.end,dimensions:['query'],rowLimit:250,dimensionFilterGroups:[{groupType:'and',filters:[{dimension:'page',operator:'equals',expression:page}]}]})).map(row=>({query:row.keys[0],clicks:row.clicks,impressions:row.impressions,position:row.position,ctr:row.ctr*100,...(advice.keyword(row.keys[0])?{excluded:true}:{})}));}catch{rows=[];}
+ const {current:now}=r.data.dates;
+ try{rows=(await gscQuery(c.gscSiteUrl,{startDate:now.start,endDate:now.end,dimensions:['query'],rowLimit:250,dimensionFilterGroups:[{groupType:'and',filters:[{dimension:'page',operator:'equals',expression:p.page}]}]})).map(row=>({query:row.keys[0],clicks:row.clicks,impressions:row.impressions,position:row.position,ctr:row.ctr*100,...(advice.keyword(row.keys[0])?{excluded:true}:{})}));}catch{rows=[];}
  // Which of its searches another page ranks clearly better for, so they are linked to, not added here.
- let best:Map<string,BetterPage>|undefined;
- if(rows.some(q=>q.position>8&&q.impressions>=10)){try{best=bestPages((await gscQuery(c.gscSiteUrl,{startDate:current.start,endDate:current.end,dimensions:['page','query'],rowLimit:5000})).map(row=>({page:row.keys[0],query:row.keys[1],impressions:row.impressions,position:row.position})));}catch{best=undefined;}}
- return candidate(p,reasons,0,{ctrFix:ctr,decl,siteWide,striking,hasPrevious:!!listed&&r.data.hasPrevious,brand:clientBrandTerms(c),best,owners},rows,keyword);
+ let best:SiteSearches|undefined;
+ if(rows.some(q=>q.impressions>=10)){try{best=siteSearches((await gscQuery(c.gscSiteUrl,{startDate:now.start,endDate:now.end,dimensions:['page','query'],rowLimit:5000})).map(row=>({page:row.keys[0],query:row.keys[1],impressions:row.impressions,position:row.position})));}catch{best=undefined;}}
+ return {...candidate(p,reasons,0,{ctrFix:ctr,decl,siteWide,striking,hasPrevious:!!listed&&r.data.hasPrevious,brand:clientBrandTerms(c),best,owners},rows,keyword),rates:r.data.rates,dates:r.data.dates};
 }

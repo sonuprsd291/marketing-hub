@@ -17,8 +17,7 @@ import { freshIdeas } from "../idea-dedupe";
 export const MAX_OPEN_IDEAS = 15;
 
 import { seoChecks, SEO_RULES, LEGACY_SEO_PROMPT } from "../opportunity-rules";
-import { siteCtrCurve, benchmarkCtr } from "../ctr-benchmark";
-import { clientBrandTerms, isBranded } from "../seo-insights-math";
+import { siteRates, benchmarkCtr } from "../ctr-benchmark";
 import { frozenPages } from "../seo-safe";
 import { pageKeyOf } from "../seo-safe-rules";
 import { targetKeywords } from "../target-keywords";
@@ -28,22 +27,20 @@ import { pushGoal } from "../seo-queue-rules";
 export {expectedCtr} from "../opportunity-rules";
 
 export async function seoOpportunities(clientId: string) {
-  const [keywords, pages, client] = await Promise.all([
+  const [keywords, pages] = await Promise.all([
     db.select().from(keywordStats).where(eq(keywordStats.clientId, clientId)).orderBy(desc(keywordStats.impressions)),
     db.select().from(pageStats).where(eq(pageStats.clientId, clientId)).orderBy(desc(pageStats.impressions)),
-    db.query.clients.findFirst({ where: eq(clients.id, clientId) }),
   ]);
-  const terms = client ? clientBrandTerms(client) : [];
-  const curve = siteCtrCurve(keywords, (q) => terms.length > 0 && isBranded(q, terms));
+  const rates = siteRates(pages);
   // Target keywords first (main, then tracked), each list otherwise in its usual order.
   const targets = await targetKeywords(clientId), advice = await adviceOf(clientId), fits = (k: { query: string }) => !advice?.keyword(k.query);
   const kwFirst = <T extends { query: string }>(xs: T[]) => targetsFirst(xs, (k) => targetLevel(k.query, targets));
   const pageFirst = <T extends { page: string }>(xs: T[]) => targetsFirst(xs, (p) => pageLevel(p.page, targets));
-  const ctrFixes = pageFirst(pages.filter((p) => seoChecks.ctr(p, curve))).slice(0, SEO_RULES.ctr.limit);
+  const ctrFixes = pageFirst(pages.filter((p) => seoChecks.ctr(p, rates))).slice(0, SEO_RULES.ctr.limit);
   const striking = kwFirst(keywords.filter((k) => seoChecks.striking(k) && fits(k))).slice(0, SEO_RULES.striking.limit);
   const declining = pageFirst(pages.filter(seoChecks.declining).sort((a, b) => b.prevClicks - b.clicks - (a.prevClicks - a.clicks))).slice(0, SEO_RULES.declining.limit);
   const quickWins = kwFirst(keywords.filter((k) => seoChecks.quickWin(k) && fits(k))).slice(0, SEO_RULES.quickWin.limit);
-  return { keywords, pages, ctrFixes, striking, declining, quickWins, curve, targets };
+  return { keywords, pages, ctrFixes, striking, declining, quickWins, rates, targets };
 }
 
 type AiIdeas = {
@@ -61,7 +58,7 @@ export async function generateContentIdeas(clientId: string, opts: { weekly?: bo
   const plan = opts.weekly ? mondayIdeaPlan(await weeklySwitches(c)) : { run: true, ctr: true, refresh: true, articles: true };
   if (!plan.run) return 0;
   const anomaly = await clientImpressionAnomaly(c.id).catch(() => null);
-  const { ctrFixes: allCtr, striking: allStriking, declining: allDeclining, curve, targets } = await seoOpportunities(c.id);
+  const { ctrFixes: allCtr, striking: allStriking, declining: allDeclining, rates, targets } = await seoOpportunities(c.id);
   // Pages changed in the last four weeks wait until their result can be read.
   const frozen = await frozenPages(c.id), open = (p: { page: string }) => !frozen.has(pageKeyOf(p.page));
   const rawCtr = plan.ctr ? allCtr.filter(open) : [], striking = plan.articles ? allStriking : [], declining = plan.refresh ? allDeclining.filter(open) : [];
@@ -92,7 +89,7 @@ ${declining.map((p) => `${p.page} | ${p.clicks} | ${p.prevClicks}`).join("\n") |
         page: p.page,
         title: "Rewrite title tag to be more compelling",
         metaDescription: "Add a benefit-led meta description with a clear call to action.",
-        reason: `Position ${p.position.toFixed(1)} but CTR only ${p.ctr.toFixed(2)}% (this site's non-brand searches at that position get ~${benchmarkCtr(p.position, curve)}%).`,
+        reason: `Position ${p.position.toFixed(1)} but CTR only ${p.ctr.toFixed(2)}% (about ${benchmarkCtr(p.position, rates, p.page)}% can be expected at that position).`,
       })),
       blogIdeas: striking.slice(0, 5).map((k) => ({
         title: `Create/expand content for “${k.query}”`,

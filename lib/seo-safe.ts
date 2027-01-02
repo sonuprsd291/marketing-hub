@@ -75,10 +75,10 @@ export async function redirectRisks(clientId: string, urls: string[]): Promise<M
 export const riskFor = async (clientId: string, url: string) => (await redirectRisks(clientId, [url])).get(pageKeyOf(url))!;
 
 /** Overlap advice is built from the rows on screen (one range, maybe one search). Before it says “Merge”, the weaker page is checked on everything it earned in 90 days. */
-export async function protectMerges<T extends { action: string; reason: string; pages: { page: string }[] }>(clientId: string, list: T[]): Promise<T[]> {
-  const risks = await redirectRisks(clientId, list.filter((x) => x.action === "merge").map((x) => x.pages[1].page));
+export async function protectMerges<T extends { action: string; reason: string; weaker: string | null }>(clientId: string, list: T[]): Promise<T[]> {
+  const risks = await redirectRisks(clientId, list.flatMap((x) => (x.action === "merge" && x.weaker ? [x.weaker] : [])));
   return list.map((x) => {
-    const risk = x.action === "merge" ? risks.get(pageKeyOf(x.pages[1].page)) : null;
+    const risk = x.action === "merge" && x.weaker ? risks.get(pageKeyOf(x.weaker)) : null;
     return !risk || risk.level === "none" ? x : { ...x, action: "sharpen", reason: `Keep both and link the weaker page to the main one, with a different main search for each. ${risk.level === "loses" ? `A redirect: ${risk.text.replace("Would", "would")}` : risk.text}` } as T;
   });
 }

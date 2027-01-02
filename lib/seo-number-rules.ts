@@ -69,31 +69,51 @@ export function sumVolumes(rows: { searches: number | null | undefined; volumeKe
 export type DayTotals = { date: string; clicks: number; impressions: number; positionSum: number };
 const back = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) - n * 86400000).toISOString().slice(0, 10);
 type Period = { start: string; end: string };
-export type RangeTotals = { end: string; clicks: number; impressions: number; /** The part that can fairly be compared with the period before; null when none can. */ compare: { clicks: number; impressions: number; prevClicks: number; prevImpressions: number } | null };
+const span = (p: Period) => Math.round((Date.parse(p.end) - Date.parse(p.start)) / 86400000) + 1;
+/** Google sends a day's figures two to three days later. A day still empty this long after a good sync had none: that is a real 0. */
+export const LATE_DAYS = 5;
+/** Two months differ by up to three days, so a period about as long as the other is still "the same period, earlier". */
+const ABOUT = 3;
+/** Up to which day a source has sent its figures: its newest day with any, or LATE_DAYS before the last good sync when the site had none since. */
+export const sentUntil = (newest: string | null | undefined, lastSync: string | null | undefined): string | null => {
+  const read = lastSync ? back(lastSync, LATE_DAYS) : null;
+  return newest && read ? (newest > read ? newest : read) : newest ?? null;
+};
+export type FairDates = { current: Period; previous: Period; /** The last day with figures, when the chosen dates go on after it. */ until: string | null };
+/**
+ * The days two periods can fairly be compared on. Google is two to three days behind, so the chosen dates stop at the last day it sent, and the period before
+ * keeps as many days: otherwise every recent range would look like a drop. Dates of quite another length were picked on purpose and stay whole.
+ */
+export function fairDates(until: string | null | undefined, current: Period, previous: Period): FairDates {
+  if (!until || until >= current.end || until < current.start) return { current, previous, until: null };
+  const now = { start: current.start, end: until };
+  if (Math.abs(span(current) - span(previous)) > ABOUT) return { current: now, previous, until };
+  const end = back(previous.start, 1 - span(now));
+  return { current: now, previous: { start: previous.start, end: end < previous.end ? end : previous.end }, until };
+}
+type Sums = { clicks: number; impressions: number; positionSum: number };
+export type RangeTotals = Sums & { end: string; /** The part that can fairly be compared with the period before; null when none can. */ compare: { clicks: number; impressions: number; positionSum: number; prevClicks: number; prevImpressions: number; prevPositionSum: number } | null };
 /** Enough days of a period are stored to compare it with another. One with gaps would make the other look better than it was. */
 export const enoughDays = (stored: number, days: number) => stored >= Math.ceil(days * 0.8);
-const span = (p: Period) => Math.round((Date.parse(p.end) - Date.parse(p.start)) / 86400000) + 1;
-/**
- * Totals for the chosen dates of one site. Google is about three days behind, so the figures stop at its newest day, and
- * a period of the same length before is cut by the same days: otherwise every recent range would look like a drop.
- * Null when most days have no data.
- */
-export function rangeTotals(rows: DayTotals[], current: Period, previous: Period): RangeTotals | null {
-  const pick = (a: string, b: string) => rows.filter((r) => r.date >= a && r.date <= b), all = pick(current.start, current.end);
-  if (!all.length) return null;
-  const end = all.reduce((a, r) => (r.date > a ? r.date : a), ""), days = span({ start: current.start, end });
-  if (all.length < Math.ceil(days * 0.6)) return null;
-  const prevEnd = span(current) === span(previous) ? back(previous.end, span({ start: end, end: current.end }) - 1) : previous.end, prev = pick(previous.start, prevEnd);
-  const sum = (l: DayTotals[], k: "clicks" | "impressions") => l.reduce((n, r) => n + r[k], 0), clicks = sum(all, "clicks"), impressions = sum(all, "impressions"), prevClicks = sum(prev, "clicks");
-  const fair = enoughDays(all.length, days) && enoughDays(prev.length, span({ start: previous.start, end: prevEnd })) && prevClicks >= MIN_IMPRESSIONS;
-  return { end, clicks, impressions, compare: fair ? { clicks, impressions, prevClicks, prevImpressions: sum(prev, "impressions") } : null };
+/** Totals for the chosen dates of one site, on the days that can be compared (fairDates). `sent`: see sentUntil(). Null when most days have no data. */
+export function rangeTotals(rows: DayTotals[], current: Period, previous: Period, sent?: string | null): RangeTotals | null {
+  const pick = (p: Period) => rows.filter((r) => r.date >= p.start && r.date <= p.end), stored = pick(current);
+  if (!stored.length) return null;
+  const newest = stored.reduce((a, r) => (r.date > a ? r.date : a), ""), read = !sent ? newest : sent < current.end ? sent : current.end, end = read > newest ? read : newest;
+  const fair = fairDates(end, current, previous), all = pick(fair.current), prev = pick(fair.previous), days = span(fair.current);
+  // The days after the newest one that Google did send, without anything in them: read, and really 0.
+  const known = all.length + span({ start: newest, end }) - 1;
+  if (known < Math.ceil(days * 0.6)) return null;
+  const sum = (l: DayTotals[], k: keyof Sums) => l.reduce((n, r) => n + r[k], 0), now = { clicks: sum(all, "clicks"), impressions: sum(all, "impressions"), positionSum: sum(all, "positionSum") }, prevClicks = sum(prev, "clicks");
+  const ok = enoughDays(known, days) && enoughDays(prev.length, span(fair.previous)) && prevClicks >= MIN_IMPRESSIONS;
+  return { end, ...now, compare: ok ? { ...now, prevClicks, prevImpressions: sum(prev, "impressions"), prevPositionSum: sum(prev, "positionSum") } : null };
 }
 /** Several sites added up. Only the ones that can be compared count towards the change. */
 export function addRangeTotals(list: (RangeTotals | null)[]): RangeTotals | null {
   const t = list.filter((x): x is RangeTotals => !!x), c = t.flatMap((x) => x.compare ?? []);
   if (!t.length) return null;
-  const sum = (k: "clicks" | "impressions" | "prevClicks" | "prevImpressions") => c.reduce((n, x) => n + x[k], 0);
-  return { end: t.reduce((a, x) => (x.end > a ? x.end : a), ""), clicks: t.reduce((n, x) => n + x.clicks, 0), impressions: t.reduce((n, x) => n + x.impressions, 0), compare: c.length ? { clicks: sum("clicks"), impressions: sum("impressions"), prevClicks: sum("prevClicks"), prevImpressions: sum("prevImpressions") } : null };
+  const sum = (k: keyof NonNullable<RangeTotals["compare"]>) => c.reduce((n, x) => n + x[k], 0), all = (k: keyof Sums) => t.reduce((n, x) => n + x[k], 0);
+  return { end: t.reduce((a, x) => (x.end > a ? x.end : a), ""), clicks: all("clicks"), impressions: all("impressions"), positionSum: all("positionSum"), compare: c.length ? { clicks: sum("clicks"), impressions: sum("impressions"), positionSum: sum("positionSum"), prevClicks: sum("prevClicks"), prevImpressions: sum("prevImpressions"), prevPositionSum: sum("prevPositionSum") } : null };
 }
 /** Alerts about search traffic: these go on top of the SEO overview, whatever their age. */
 export const TRAFFIC_ALERTS = ["seo_clicks_drop", "rank_drop", "site_down", "robots_server_error"] as const;

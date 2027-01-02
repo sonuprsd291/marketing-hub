@@ -1,6 +1,6 @@
 import {notFound,redirect} from "next/navigation";
 import {ChannelWorkbench} from "@/components/channel-workbench";
-import {ChannelReports} from "@/components/channel-reports";
+import {AdsReport} from "@/components/ads-report";
 import {findClient,selectedClientId,type SP} from "@/lib/queries";
 import Link from "@/components/client-link";
 import {PaidOverview} from "@/components/paid-overview";
@@ -19,7 +19,7 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  if(section==="setup")return <AdSetupPage searchParams={searchParams}/>;
  if(section==="rules")return <AdRulesPage searchParams={searchParams}/>;
  if(section==="standards")return <AdStandardsPage searchParams={searchParams}/>;
- if(section==="reports")return <ChannelReports channel="paid" searchParams={searchParams}/>;
+ if(section==="reports")return <AdsReport searchParams={searchParams}/>;
  if(section==="shopping")return <ShoppingPage searchParams={searchParams}/>;
  if(!["opportunities", "tasks", "ad-copy"].includes(section))notFound();
  const view=<ChannelWorkbench channel="paid" mode={section as "opportunities"|"tasks"|"ad-copy"} searchParams={searchParams}/>;

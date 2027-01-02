@@ -12,7 +12,6 @@ import {SeoQueuePage} from "@/components/seo-queue";
 import {SeoInsightsPage} from "@/components/seo-insights";
 import {SeoCompetitors} from "@/components/seo-competitors";
 import {SearchData} from "@/components/search-data";
-import {KeywordResearchPage} from "@/components/keyword-research";
 import {SopBoard,SopResearch,SopReview,SopSiteCheck,SopBriefs,SopFacts,SopAiSearch,SopSchema,SopIndexing} from "@/components/seo-sop";
 
 import {SeoFind} from "@/components/seo-find";
@@ -21,7 +20,6 @@ import {ContentHub} from "@/components/content-hub";
 import {ArticleWorkspace} from "@/components/article-workspace";
 import {notFound,redirect} from "next/navigation";
 import {ChannelWorkbench} from "@/components/channel-workbench";
-import {ChannelReports} from "@/components/channel-reports";
 import type {SP} from "@/lib/queries";
 export const maxDuration=600;
 export default async function ChannelSection({params,searchParams}:{params:Promise<{section:string}>;searchParams:SP}) {
@@ -31,7 +29,6 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  if(section==="page-improve")return <PageImprover searchParams={searchParams}/>;
  if(section==="pages")return <PagesList searchParams={searchParams}/>;
  if(section==="rankings")return <RankTracker searchParams={searchParams}/>;
- if(section==="keywords")return <KeywordResearchPage searchParams={searchParams}/>;
  if(section==="insights")return <SeoInsightsPage searchParams={searchParams}/>;
  if(section==="search-data")return <SearchData searchParams={searchParams}/>;
  if(section==="competitors")return <SeoCompetitors searchParams={searchParams}/>;
@@ -53,8 +50,10 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  if(section==="changes")return <OnpageChanges searchParams={searchParams}/>;
  if(section==="approvals")redirect(websiteApprovalsRedirect(await searchParams));
  if(section==="gmb")redirect(movedHref("/local",await searchParams));
+ // Keyword ideas is part of Keyword research; the SEO report is part of Clicks from Google.
+ if(section==="keywords")redirect(movedHref("/seo/services",{client:(await searchParams).client}));
+ if(section==="reports")redirect(movedHref("/seo/performance",await searchParams));
  if(section==="content")return <ContentHub searchParams={searchParams}/>;
- if(section==="reports")return <ChannelReports channel="seo" searchParams={searchParams}/>;
  if(!["opportunities", "tasks", "article-drafting", "content-refresh"].includes(section))notFound();
  return <ChannelWorkbench channel="seo" mode={section as "opportunities"|"tasks"|"article-drafting"|"content-refresh"} searchParams={searchParams}/>;
 }

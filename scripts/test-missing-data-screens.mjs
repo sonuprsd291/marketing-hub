@@ -74,13 +74,23 @@ const totals = (figures, now = (range) => isNow(range.start)) => {
   const dailySeries = async (_, sources, range) => sources.flatMap((source) => { const x = figures[source]?.[isNow(range.start) ? "now" : "before"]; return x ? [{ date: range.start, source, ...x }] : []; });
   return { ...metricsFile, totalsFor, sentFor: (...args) => metricsFile.sentFor(...args, totalsFor), dailySeries };
 };
+/** The totals of Search Console and Bing by lib/search-dates.ts, from the same figures; every day has been sent. */
+const searchFigures = (figures) => {
+  const sum = (source, range) => { const x = figures[source]?.[isNow(range.start) ? "now" : "before"]; return x && (x.impressions || x.clicks) ? { clicks: x.clicks, impressions: x.impressions, positionSum: x.positionSum } : null; };
+  const searchDates = async (_, current, previous) => ({ current, previous, until: null });
+  const searchTotals = async (ids, current, previous, source = "gsc") => {
+    const now = sum(source, current), before = sum(source, previous);
+    return new Map(now ? ids.map((id) => [id, { end: current.end, ...now, compare: before ? { ...now, prevClicks: before.clicks, prevImpressions: before.impressions, prevPositionSum: before.positionSum } : null }]) : []);
+  };
+  return { searchDates, searchTotals };
+};
 /** Search Console: { query, page, "query,page" } rows of [name, clicks, impressions, position] for each period. */
 const google = (now, before) => async (_, q) => ((isNow(q.startDate) ? now : before)[q.dimensions.join()] ?? []).map(([keys, clicks, impressions, position]) => ({ keys: [keys].flat(), clicks, impressions, ctr: clicks / impressions, position }));
 const settings = { getSetting: async () => null, setSetting: async () => {}, getIntegration: async () => null, SETTING_KEYS: {}, isConfigured: { smtp: async () => true }, agencyName: async () => "Agency" };
 const edges = (c, o = {}) => ({
   "lib/db/index.ts": database(o.rows), "lib/metrics.ts": totals(o.figures ?? {}), "lib/settings.ts": settings, "lib/auth.ts": { getSession: async () => ({ userId: "1" }), requireUser: async () => ({ userId: "1" }) },
   "lib/queries.ts": { findClient: async () => c, selectedClientId: async () => c.id, activeClients: async () => [c], one: (v) => v }, "lib/asset-memo.ts": { memoAssets: (_, read) => read() },
-  "lib/integrations/google.ts": { gscQuery: google(o.now ?? {}, o.before ?? {}) }, "components/data-coverage.tsx": every(nothing),
+  "lib/integrations/google.ts": { gscQuery: google(o.now ?? {}, o.before ?? {}) }, "components/data-coverage.tsx": every(nothing), "lib/search-dates.ts": searchFigures(o.figures ?? {}),
   "components/move-arrow.tsx": { ...every(nothing), Trend: ({ dir, good, children }) => [dir === "up" ? "↑" : "↓", children, good ? " good" : " bad"], OutArrow: nothing, SortArrow: nothing }, ...o.standIns,
 });
 const EMPTY = "— No data in this period";
@@ -107,45 +117,33 @@ test("Google profile, by branch: the same rule", async () => {
   assert.deepEqual([...text.matchAll(/(Both|Late|New|Quiet|Empty) (.*?) 4\.5★/g)].map((m) => [m[1], m[2]]), [["Both", "40 was 50 60 was 60 24 was 20"], ["Late", "— was 50 — was 60 — was 20"], ["New", "40 60 24"], ["Quiet", "0 was 0 0 was 0 0 was 0"], ["Empty", "— — —"]]);
 });
 
-// ─── The channel reports ────────────────────────────────
+// ─── The Ads report ────────────────────────────────
 const search = (clicks, impressions, position) => t({ clicks, impressions, positionSum: impressions * position }), ads = (o) => t({ spend: 4000, impressions: 90000, clicks: 1500, leads: 40, ...o });
-async function reportPage(channel, now, before, o, google_ads = {}) {
-  const source = channel === "seo" ? "gsc" : "meta", c = client(o);
-  const { ChannelReports } = hub(edges(c, { figures: { [source]: { now, before }, google_ads }, standIns: { "components/ad-workflow.tsx": every(nothing) } }))("components/channel-reports.tsx");
-  return seen(element(ChannelReports, { channel, searchParams: DATES }));
+async function reportPage(now, before, o, google_ads = {}) {
+  const { AdsReport } = hub(edges(client(o), { figures: { meta: { now, before }, google_ads }, standIns: { "components/ad-workflow.tsx": every(nothing) } }))("components/ads-report.tsx");
+  return seen(element(AdsReport, { searchParams: DATES }));
 }
 const report = async (...args) => /imported daily data (.*?) Performance over/.exec(await reportPage(...args))[1];
-test("SEO report: no data, too little data and 0 are three different results", async () => {
-  const last = search(510, 13500, 9.1), cards = (clicks, seen, ctr, position) => `Organic clicks ${clicks} Impressions ${seen} CTR ${ctr} Average position ${position}`;
-  assert.equal(await report("seo", search(540, 13500, 8.3), last), cards("540 ↑5.9% good", "13,500 ±0%", "4.00%", "8.3"));
-  assert.equal(await report("seo", search(540, 13500, 8.3)), cards("540", "13,500", "4.00%", "8.3"));
-  assert.equal(await report("seo", search(1, 9, 3), last), cards("1 ↓99.8% bad", "9 ↓99.9% bad", "Too little data", "Too little data"));
-  assert.equal(await report("seo", search(0, 1080, 32), search(0, 1080, 32)), cards("0 ±0%", "1,080 ±0%", "0.00%", "32.0"), "real zeros");
-  assert.equal(await report("seo", t(), last), cards(EMPTY, EMPTY, EMPTY, EMPTY));
-});
-test("Ads report: the same rule, and no return of 0.00x for a client whose sales are not tracked", async () => {
-  const cards = (spend, results, cost, roas) => `Ad spend ${spend} Leads / conversions ${results} Cost per lead ${cost} Platform purchase ROAS ${roas}`, shop = (now) => report("paid", now, ads(), { businessType: "ecommerce" });
-  assert.equal(await report("paid", ads(), ads({ spend: 5000 })), cards("₹4,000 ↓20.0% bad", "40", "₹100", "—"));
-  assert.equal(await report("paid", ads()), cards("₹4,000", "40", "₹100", "—"));
-  assert.equal(await report("paid", ads({ leads: 0 }), ads()), cards("₹4,000 ±0%", "0", "—", "—"), "ads ran and nobody asked: a real 0, and no cost per lead");
-  assert.equal(await report("paid", t(), ads()), cards(EMPTY, EMPTY, EMPTY, EMPTY));
+test("Ads report: no data is not 0, and no return of 0.00x for a client whose sales are not tracked", async () => {
+  const cards = (spend, results, cost, roas) => `Ad spend ${spend} Leads / conversions ${results} Cost per lead ${cost} Platform purchase ROAS ${roas}`, shop = (now) => report(now, ads(), { businessType: "ecommerce" });
+  assert.equal(await report(ads(), ads({ spend: 5000 })), cards("₹4,000 ↓20.0% bad", "40", "₹100", "—"));
+  assert.equal(await report(ads()), cards("₹4,000", "40", "₹100", "—"));
+  assert.equal(await report(ads({ leads: 0 }), ads()), cards("₹4,000 ±0%", "0", "—", "—"), "ads ran and nobody asked: a real 0, and no cost per lead");
+  assert.equal(await report(t(), ads()), cards(EMPTY, EMPTY, EMPTY, EMPTY));
   assert.equal(await shop(ads({ purchases: 20, purchaseRevenue: 16000 })), "Ad spend ₹4,000 ±0% Attributed purchases 20 Purchase CPA ₹200 Platform purchase ROAS 4.00x");
   assert.equal(await shop(ads()), "Ad spend ₹4,000 ±0% Attributed purchases 0 Purchase CPA — Platform purchase ROAS 0.00x", "a shop that sold nothing through ads");
 });
-test("SEO and Ads report: nothing connected is not the same as no data for these dates", async () => {
-  const card = async (channel, o, now) => /imported daily data (.*?) (Latest Search Console|Platform attribution)/.exec(await reportPage(channel, now, undefined, o))[1];
+test("Ads report: nothing connected is not the same as no data for these dates", async () => {
+  const card = async (o) => /imported daily data (.*?) Platform attribution/.exec(await reportPage(undefined, undefined, o))[1];
   const late = "No imported data for this report period Choose covered dates or sync this client.", off = { metaAdAccountId: null, googleAdsCustomerId: null };
-  assert.equal(await card("seo"), late);
-  assert.equal(await card("seo", { gscSiteUrl: null }), "Acme has no Search Console property Add one");
-  assert.equal(await card("paid"), late);
-  assert.equal(await card("paid", { googleAdsCustomerId: null }), late, "one of the two accounts is enough");
-  assert.equal(await card("paid", off), "Acme has no ad accounts Connect Meta or Google Ads");
-  assert.match(await card("seo", { gscSiteUrl: null }, search(540, 13500, 8.3)), /^Organic clicks 540 /, "days stored while it was connected still show");
+  assert.equal(await card(), late);
+  assert.equal(await card({ googleAdsCustomerId: null }), late, "one of the two accounts is enough");
+  assert.equal(await card(off), "Acme has no ad accounts Connect Meta or Google Ads");
 });
 /** Google Ads beside Meta, with data in only one of the two periods: the sum is compared with nothing, and the account is named. */
 const ONE_SIDED = { stopped: { before: ads() }, started: { now: ads() } }, NOTE = { stopped: "No data for Google Ads in this period", started: "No earlier data for Google Ads" };
 test("Ads report: with data from only one of Meta and Google Ads in a period, the other is named in place of a rise or fall", async () => {
-  const cards = async (google, o) => report("paid", ads(), ads({ spend: 5000 }), o, google), rest = (spend, leads) => `${spend} Leads / conversions ${leads} Cost per lead ₹100 Platform purchase ROAS —`;
+  const cards = async (google, o) => report(ads(), ads({ spend: 5000 }), o, google), rest = (spend, leads) => `${spend} Leads / conversions ${leads} Cost per lead ₹100 Platform purchase ROAS —`;
   assert.equal(await cards(ONE_SIDED.stopped), `Ad spend ${rest(`₹4,000 ${NOTE.stopped}`, 40)}`);
   assert.equal(await cards(ONE_SIDED.started), `Ad spend ${rest(`₹8,000 ${NOTE.started}`, 80)}`);
   assert.equal(await cards({ now: ads(), before: ads({ spend: 5000 }) }), `Ad spend ${rest("₹8,000 ↓20.0% bad", 80)}`);
@@ -340,18 +338,18 @@ test("Keyword insights, clicks Google hides: no clicks, and too few impressions 
   assert.deepEqual(await hiddenLines(0, [0, 9], [0, 4]), ["2", "99% of impressions"], "no empty line, and no 0 in its place");
 });
 
-// ─── Search performance ─────────────────────────────────
-test("Search performance: without data for a period nothing is new, and nothing is called fine", async () => {
-  const cards = async (now, before) => {
+// ─── Clicks from Google ─────────────────────────────────
+test("Clicks from Google: without data for a period nothing is new, and nothing is called fine", async () => {
+  const page = async (now, before) => {
     const o = seo(now, before), Page = hub(edges(client(), { ...o, standIns: { ...o.standIns, "components/bing-panel.tsx": every(nothing) } }))("app/(app)/seo/performance/page.tsx").default;
-    return (await seen(await Page({ searchParams: DATES }))).split(" Clicks & impressions ")[1];
+    return seen(await Page({ searchParams: DATES }));
   };
-  const full = await cards(TERMS(40, 2000, 5), TERMS(60, 2000, 4)), first = await cards(TERMS(40, 2000, 5), {}), steady = await cards(TERMS(40, 2000, 5), TERMS(40, 2000, 5)), stopped = await cards({}, TERMS(60, 2000, 4));
-  const falling = (page) => between(page, "Pages to refresh", "Top queries"), top = (page) => /Top pages · selected dates Page Clicks Impr\. CTR Pos\. (.*?) Next step/.exec(page)[1];
-  assert.equal(falling(full), "Page Clicks now Before Change /page 40 60 ↓33.3% bad"); assert.equal(top(full), "/page 40 ↓33.3% bad 2,000 2.00% 5.0");
-  assert.equal(falling(steady), "No pages are declining significantly."); assert.equal(top(steady), "/page 40 ±0% 2,000 2.00% 5.0");
-  assert.equal(falling(first), "Google has nothing for 2 Oct – 31 Oct 2026, so there is nothing to compare."); assert.equal(top(first), "/page 40 2,000 2.00% 5.0");
-  assert.match(stopped, / No searches or pages for these dates Google has nothing for 1 Nov – 30 Nov 2026\. Its data is about 3 days behind\. Next step/); assert.doesNotMatch(stopped, /No obvious CTR problems|declining/);
+  const full = await page(TERMS(40, 2000, 5), TERMS(60, 2000, 4)), first = await page(TERMS(40, 2000, 5), {}), steady = await page(TERMS(40, 2000, 5), TERMS(40, 2000, 5)), stopped = await page({}, TERMS(60, 2000, 4));
+  const top = (text) => / Top pages .*? Position (\/page .*)$/.exec(text)[1];
+  assert.match(full, / Pages losing clicks 1 page · most: \/page, 60 to 40 .* Page Clicks before Clicks now Change \/page 60 40 ↓33\.3% bad /); assert.equal(top(full), "/page 40 ↓33.3% bad 2,000 2.00% 5.0");
+  assert.match(steady, / Checked, nothing found: pages losing clicks/); assert.doesNotMatch(steady, / Pages losing clicks /); assert.equal(top(steady), "/page 40 ±0% 2,000 2.00% 5.0");
+  assert.match(first, / Too little data to judge: pages losing clicks \(needs 20 clicks in the period before\)\./); assert.doesNotMatch(first, /nothing found: pages losing/); assert.equal(top(first), "/page 40 2,000 2.00% 5.0");
+  assert.match(stopped, / No searches or pages for these dates Google lists nothing for 1 Nov – 30 Nov 2026\./); assert.doesNotMatch(stopped, /nothing found|Worth improving|Too little data to judge/);
 });
 
 // ─── The keyword and page tables ────────────────────────
@@ -364,12 +362,12 @@ const lines = (page, from, to) => {
   return Object.fromEntries([...between(page, from, to).matchAll(RegExp(`${name} [\\d,]+(?: [↑↓±][\\d.]+%(?: good| bad)?| new)? [\\d,]+ (.*?)(?= /?${name} |$)`, "g"))].map((m) => [m[1].replaceAll("-", " "), m[2]]));
 };
 const FEW = "Too little data Too little data", RATES = { steady: "9.00% 5.2", "rare now": FEW, "rare before": "2.00% 6.0", "exactly ten": "10.00% 8.0", "never clicked": "0.00% 15.0", "first seen": "2.50% 9.5" };
-test("Search performance, its tables: under 10 impressions is too little data for a click rate or a position, and nothing is compared with one", async () => {
+test("Clicks from Google, its tables: under 10 impressions is too little data for a click rate or a position, and nothing is compared with one", async () => {
   const Page = hub(edges(client(), { ...SEARCHES, standIns: { ...SEARCHES.standIns, "components/bing-panel.tsx": every(nothing) } }))("app/(app)/seo/performance/page.tsx").default, few = [], page = await seen(await Page({ searchParams: DATES }), (text, className) => text.includes("Too little data") && few.push(className));
   assert.ok(few.length && !few.some((c) => c.includes("whitespace-nowrap")), "the words may wrap: on one line they push the position out of the card on a laptop");
-  assert.deepEqual(lines(page, "Top queries · selected dates", "Top pages"), { ...RATES, steady: "9.00% 5.2 ↑0.9 good", "exactly ten": "10.00% 8.0 ↑1.0 good", "never clicked": "0.00% 15.0 ↑2.0 good" });
-  assert.deepEqual(lines(page, "Quick wins — positions 4–7", "Striking distance"), { steady: "9.00% 5.2 ↑0.9 good", "rare before": "2.00% 6.0" }, "9 impressions before: not up 22 places");
-  assert.deepEqual(lines(page, "Top pages · selected dates", "Next step"), RATES);
+  assert.deepEqual(lines(page, "Top searches", "Top pages"), { ...RATES, steady: "9.00% 5.2 ↑0.9 good", "exactly ten": "10.00% 8.0 ↑1.0 good", "never clicked": "0.00% 15.0 ↑2.0 good" });
+  assert.deepEqual(lines(page, "Close to the top 3", "Next in line"), { steady: "9.00% 5.2 ↑0.9 good", "rare before": "2.00% 6.0" }, "9 impressions before: not up 22 places");
+  assert.deepEqual(lines(`${page} end`, "Top pages", "end"), RATES);
 });
 /** A client's own page. `standIns`: what answers in place of Google and Meta. */
 async function clientPage(figures, o, found = SEARCHES, standIns = {}) {
@@ -377,7 +375,7 @@ async function clientPage(figures, o, found = SEARCHES, standIns = {}) {
   return seen(await Page({ params: Promise.resolve({ id: "1" }), searchParams: DATES }));
 }
 test("A client's own page: the same for its top search terms, and for a sum with data from only one of Meta and Google Ads", async () => {
-  const see = clientPage, meta = { now: ads(), before: ads({ spend: 5000 }) }, tiles = async (google_ads, o) => / (Ad spend .*?) Organic clicks /.exec(await see({ meta, google_ads }, o))[1], three = (...v) => `Ad spend ${v[0]} Leads / conv. ${v[1]} Cost per lead ${v[2]}`;
+  const see = clientPage, meta = { now: ads(), before: ads({ spend: 5000 }) }, tiles = async (google_ads, o) => / (Ad spend .*?) Clicks from Google /.exec(await see({ meta, google_ads }, o))[1], three = (...v) => `Ad spend ${v[0]} Leads / conv. ${v[1]} Cost per lead ${v[2]}`;
   assert.deepEqual(lines(await see({}), "Top search terms", "Recent reports"), RATES);
   assert.equal(await tiles({ now: ads(), before: ads({ spend: 5000 }) }), three("₹8,000 ↓20.0% bad", "80 ±0%", "₹100 ↓20.0% good"));
   assert.equal(await tiles(ONE_SIDED.stopped), three(...["₹4,000", "40", "₹100"].map((x) => `${x} ${NOTE.stopped}`)));

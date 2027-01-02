@@ -185,3 +185,10 @@ test("no new line for the AI can reach a client: what a saved report holds of th
   const quiet = base({ pageLeads: { ...GONE.pageLeads, known: { now: false, before: true } } }), sold = { cur: t({ ...ads, purchases: 9, purchaseRevenue: 900 }), prev: none, campaigns: [] };
   for (const d of [GONE, FIRST, NEVER, quiet, base({ client: shop, meta: sold })]) assert.doesNotMatch(withoutAiNotes(kpiLines(d).map((l) => `- ${l}`).join("\n")), /NO DATA|[Dd]o not|make no/);
 });
+
+test("a report made while Google is behind names the days it compares, for the client and for the AI", () => {
+  const line = "Google has sent figures up to 28 Nov 2026, so 1 Nov – 28 Nov 2026 is compared with 1 Oct – 28 Oct 2026.", late = { ...FULL, seoDates: { current: { start: "2026-11-01", end: "2026-11-28" }, previous: { start: "2026-10-01", end: "2026-10-28" }, until: "2026-11-28" } };
+  const told = (d) => kpiLines(d).find((l) => l.startsWith("Organic search")), shown = (d) => text(render(d));
+  assert.ok(shown(late).includes(line)); assert.ok(told(late).endsWith(line));
+  for (const d of [FULL, { ...FULL, seoDates: { ...late.seoDates, until: null } }]) { assert.doesNotMatch(shown(d), /has sent figures up to/); assert.doesNotMatch(told(d), /has sent figures up to/); }
+});

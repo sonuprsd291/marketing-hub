@@ -10,6 +10,7 @@ import { liveHistory } from "./keyword-data";
 import { liveDrop } from "./keyword-data-math";
 import { dailyRanks, keywordRegexes, normKeyword, summarise, isBigDrop, bucketOf, type RankSummary, type GroupedKeyword } from "./rank-math";
 import { ownPages, serpCompetitors, RANK_WINDOW_DAYS, type OwnPage, type Competitor } from "./rank-insight-math";
+import { fight, siteTopics } from "./page-topic-rules";
 import { countryName } from "./gsc-store-math";
 import { NOT_SHOWING } from "./seo-number-rules";
 import { emptyChecked } from "./alert-recheck-rules";
@@ -147,8 +148,9 @@ export async function rankExtras(c: Pick<Client, "id" | "website">, kws: { id: s
     db.select({ query: gscFacts.query, country: gscFacts.country, ...sums }).from(gscFacts).where(and(inRange, eq(gscFacts.page, ""))).groupBy(gscFacts.query, gscFacts.country),
     db.select().from(serpResults).where(and(inArray(serpResults.keywordId, ids), sql`(${serpResults.keywordId}, ${serpResults.date}) in (select keyword_id, max(date) from serp_results where keyword_id in (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)}) group by keyword_id)`)),
   ]);
+  const site = siteTopics(pageRows.map((r) => r.page));
   for (const k of kws) {
-    const own = ownPages(pageRows.filter((r) => r.query === k.keyword));
+    const own = ownPages(pageRows.filter((r) => r.query === k.keyword), (a, b) => fight(k.keyword, a, b, site));
     const countries = countryRows.filter((r) => r.query === k.keyword && r.impressions > 0).sort((a, b) => b.impressions - a.impressions).slice(0, 5)
       .map((r) => ({ country: r.country, name: countryName(r.country), clicks: r.clicks, impressions: r.impressions, position: Math.round((r.positionSum / r.impressions) * 10) / 10 }));
     const serp = serpRows.filter((r) => r.keywordId === k.id);

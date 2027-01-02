@@ -143,6 +143,14 @@ function planNote(c: Client, need: "paid" | "social") {
 export async function performance(c: Client, a: { days?: number; start?: string; end?: string }) {
   const r = range(a), shop = isEcommerce(c), label = (s: string) => SOURCE_LABEL[s as Source];
   const [now, prev, ads, adsBoth] = await Promise.all([totals(c.id, r.start, r.end), totals(c.id, r.prevStart, r.prevEnd), adReads(c, r), adReads(c, { start: r.prevStart, end: r.end })]);
+  // Google and Bing are days behind: they are compared with as many days before as they have sent, like on every screen.
+  const { searchDates } = await import("./search-dates"), { fairNote } = await import("./screen-number-rules"), notes: Record<string, string | null> = {};
+  for (const [s, name] of [["gsc", "Google"], ["bing", "Bing"]] as const) {
+    if (!now[s]) continue;
+    const d = await searchDates(c.id, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }, s);
+    notes[s] = fairNote(d, name);
+    if (d.until && prev[s]) { const same = (await totals(c.id, d.previous.start, d.previous.end))[s]; if (same) prev[s] = same; else delete prev[s]; }
+  }
   const wanted = [{ id: "gsc", on: c.gscSiteUrl, plan: offers(c, "seo") }, { id: "ga4", on: c.ga4PropertyId, plan: offers(c, "seo") || offersAds(c) }, { id: "meta", on: c.metaAdAccountId, plan: offers(c, "meta_ads") }, { id: "google_ads", on: c.googleAdsCustomerId, plan: offers(c, "google_ads") }].filter((s) => s.plan);
   const store = await (await import("./store-orders")).storeOf(c.id);
   const connected = [...wanted.filter((s) => s.on).map((s) => s.id), ...(store ? [store.source] : [])], notConnected = wanted.filter((s) => !s.on).map((s) => label(s.id));
@@ -153,7 +161,7 @@ export async function performance(c: Client, a: { days?: number; start?: string;
     const cur = shape(s, now[s], shop), few = now[s].impressions > 0 && !enoughData(now[s].impressions) && !isAds(s);
     const change = before ? Object.fromEntries(Object.entries(cur).map(([k, v]) => { const b = before[k]; return [k, typeof v === "number" && typeof b === "number" ? changePct(v, b) : null]; })) : null;
     // A site or a store without a row for the day has not been read. For ads the day of the last read tells.
-    return [s, { ...cur, changePct: change, daysWithData: now[s].daysWithData, ...dataNote(periodNote(has), isAds(s) ? (before ? adsBoth : ads).note(s) : before && daysNote(now[s].daysWithData, prev[s].daysWithData), few && `${TOO_LITTLE} for a click rate or position.`) }];
+    return [s, { ...cur, changePct: change, daysWithData: now[s].daysWithData, ...dataNote(periodNote(has), before && notes[s], isAds(s) ? (before ? adsBoth : ads).note(s) : before && daysNote(now[s].daysWithData, prev[s].daysWithData), few && `${TOO_LITTLE} for a click rate or position.`) }];
   }));
   const ran = AD_PLATFORMS.filter((s) => sent(s, now[s])), silent = connected.filter((s) => isAds(s) && !ran.includes(s)), unsure = silent.filter((s) => !ads.idle(s)), paid = ran.map((s) => now[s]);
   const spend = paid.reduce((n, x) => n + x.spend, 0), leads = paid.reduce((n, x) => n + x.leads, 0), bought = paid.reduce((n, x) => n + x.purchases, 0), sold = paid.reduce((n, x) => n + x.purchaseRevenue, 0);
@@ -164,7 +172,7 @@ export async function performance(c: Client, a: { days?: number; start?: string;
     : { ...unknown(total), ...dataNote(silent.length ? "No ad data in this period: unknown, not 0." : "No ad account is connected: unknown, not 0.") };
   const plan = { services: servicesLabel(servicesOf(c)), ...(offersAds(c) ? {} : { paidAds: `Not part of this client's plan${paidTotal ? "" : ", so there is no paidTotal"}.` }) };
   return { client: c.name, currency: c.currency || "INR", plan, period: { start: r.start, end: r.end, comparedWith: { start: r.prevStart, end: r.prevEnd } },
-    paidTotal, sources, ...(notConnected.length ? { notConnected } : {}), note: "gsc = Google Search Console, ga4 = Google Analytics, meta / google_ads = ad platforms, shopify / woocommerce = the store's own orders. Latest 2–3 days of Search Console data may be incomplete." };
+    paidTotal, sources, ...(notConnected.length ? { notConnected } : {}), note: "gsc = Google Search Console, ga4 = Google Analytics, meta / google_ads = ad platforms, shopify / woocommerce = the store's own orders. Search Console and Bing are two to three days behind: then dataNote says which days are compared." };
 }
 
 /** Search Console queries and pages (last 28 days, with the previous 28) plus easy wins. */
@@ -657,15 +665,15 @@ const plain = async <T,>(p: Promise<T>) => { try { return await p; } catch (e) {
 /** Pages whose Search Console numbers say they need a content refresh, with reasons, suggestions and their queries. */
 export async function refreshPages(c: Client, a: { days?: number; start?: string; end?: string; limit?: number; page?: string; keyword?: string }) {
   const { refreshCandidates, pageEvidence } = await import("./refresh-candidates");
-  const { savedPageAnalysis } = await import("./page-analysis");
+  const { savedPageAnalysis } = await import("./page-analysis"), { fairNote } = await import("./screen-number-rules");
   const r = range({ days: a.days ?? 28, start: a.start, end: a.end });
   // One page on request, whether or not it made the list.
   const one = a.page?.trim() ? await plain(pageUrl(c, a.page).then((u) => pageEvidence(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }, u, a.keyword?.trim().slice(0, 200) || undefined))) : null;
-  const { items, error, notice, noData } = one ? { items: [one], error: null, notice: null, noData: false } : await plain(refreshCandidates(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }, Math.min(Math.max(a.limit ?? 10, 1), 25)));
+  const { items, error, notice, noData, dates } = one ? { items: [one], error: null, notice: null, noData: false, dates: one.dates } : await plain(refreshCandidates(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }, Math.min(Math.max(a.limit ?? 10, 1), 25)));
   if (error) throw new ToolError(error);
   const saved = await Promise.all(items.map((i) => savedPageAnalysis(c.id, i.page).catch(() => null)));
   return {
-    client: c.name, period: { start: r.start, end: r.end, comparedWith: { start: r.prevStart, end: r.prevEnd } }, notice: notice ?? null, ...dataNote(noData && "Search Console has no pages for these dates, so none could be judged."),
+    client: c.name, period: { ...(dates?.current ?? { start: r.start, end: r.end }), comparedWith: dates?.previous ?? { start: r.prevStart, end: r.prevEnd } }, notice: notice ?? null, ...dataNote(noData && "Search Console has no pages for these dates, so none could be judged.", dates && fairNote(dates)),
     pages: items.map((i, n) => noChance({ page: i.page, clicks: i.clicks, prevClicks: i.prevClicks, impressions: i.impressions, ctrPct: r2(i.ctr), position: r2(i.position), reasons: i.reasons, suggestions: i.suggestions, topQueries: i.queries.map((q) => ({ query: q.query, clicks: q.clicks, impressions: q.impressions, position: r2(q.position) })), analysed: saved[n] ? { at: saved[n]!.at, score: saved[n]!.score } : null })),
     note: "Use page_analysis to read a saved analysis, or analyse_page (write access) to analyse a page now.",
   };
@@ -704,7 +712,7 @@ async function liveFacts(c: Client, url: string) {
 /** Keyword reports (Keyword insights page): position bands, movers, intent, brand split, competing pages, top pages, devices and countries. */
 export async function seoInsightsTool(c: Client, a: { days?: number; start?: string; end?: string; limit?: number }) {
   if (!c.gscSiteUrl) throw new ToolError(`${c.name} has no Search Console property connected.`);
-  const r = range(a);
+  const r = range(a), { fairNote } = await import("./screen-number-rules");
   let d: Awaited<ReturnType<typeof seoInsights>>;
   try { d = await seoInsights(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }); }
   catch { throw new ToolError("Search Console could not be read for these dates. Try again shortly."); }
@@ -721,9 +729,9 @@ export async function seoInsightsTool(c: Client, a: { days?: number; start?: str
   const places = (l: typeof d.devices) => noChance(before(l).map((x) => ({ ...x, share: clickShare(x.share, clicksOf(l)) })));
   const mv = (l: typeof d.movers.improved) => moves(l.slice(0, n).map((m) => ({ query: m.query, position: m.position, previous: m.prevPosition, change: m.change, clicks: m.clicks, prevClicks: m.prevClicks, impressions: m.impressions || m.prevImpressions })));
   return {
-    client: c.name, period: { start: r.start, end: r.end }, previous: { start: r.prevStart, end: r.prevEnd },
-    note: "Search Console (final data, about 3 days behind). Each list shows up to `limit` rows; `listed` has the full counts. redirectsTo = the Hub's page check saw this address redirect (Search Console still reports the old one). change > 0 = moved up. Intent and brand are rule-based labels. trafficValue = clicks × average top-of-page bid, only for keywords with a saved bid, in the client's currency.",
-    ...dataNote(...(said[0] === said[1] ? [said[0]] : [said[0] && `Searches: ${said[0]}`, said[1] && `Pages, devices and countries: ${said[1]}`]), searches.now && !positions.now && `${TOO_LITTLE} for a position: no search had ${MIN_IMPRESSIONS} impressions.`),
+    client: c.name, period: d.dates.current, previous: d.dates.previous,
+    note: "Search Console (two to three days behind). Each list shows up to `limit` rows; `listed` has the full counts. redirectsTo = the Hub's page check saw this address redirect (Search Console still reports the old one). change > 0 = moved up. Intent and brand are rule-based labels. trafficValue = clicks × average top-of-page bid, only for keywords with a saved bid, in the client's currency.",
+    ...dataNote(...(said[0] === said[1] ? [said[0]] : [said[0] && `Searches: ${said[0]}`, said[1] && `Pages, devices and countries: ${said[1]}`]), searches.now && !positions.now && `${TOO_LITTLE} for a position: no search had ${MIN_IMPRESSIONS} impressions.`, searches.before && fairNote(d.dates)),
     totals: { keywords: shown(d.totals.keywords), prevKeywords: searches.before ? d.totals.prevKeywords : null, top10: positions.now ? d.totals.top10 : null, prevTop10: positions.before ? d.totals.prevTop10 : null, pages: pages.now ? d.totals.pages : null, pageClicks: pages.now ? d.pageClicks : null, siteClicks: d.hidden?.siteClicks ?? null }, hiddenByGoogle: d.hidden ? { clicksPct: clickShare(d.hidden.clicks, d.hidden.siteClicks), impressionsPct: d.hidden.impressions } : null, tooLittleData: { keywords: shown(d.few.keywords), previous: searches.before ? d.few.prev : null, clicks: shown(d.few.clicks), meaning: "Under 10 impressions: no position, in no band and not on page one." }, positionBands: d.distribution.map((b) => ({ band: b.label, keywords: shown(b.keywords), previous: searches.before ? b.prevKeywords : null, clicks: shown(b.clicks) })),
     movers: { counts: moves(d.movers.counts), enteredPageOne: moves(d.movers.enteredTop10), leftPageOne: moves(d.movers.leftTop10), improved: mv(d.movers.improved), declined: mv(d.movers.declined), newKeywords: mv(d.movers.gained), lostKeywords: mv(d.movers.lost) },
     brandTerms: d.brand, brandSplit: split(d.brandSplit), intent: split(d.intent), ctrByPosition: d.ctr.filter((p) => enoughData(p.impressions)),

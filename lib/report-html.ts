@@ -9,6 +9,7 @@ import { noBefore, noNow, SAME_SALE, STORE_NOTE, times, type Period } from "./re
 import { derived } from "./metrics";
 import { change, money, num, pct } from "./format";
 import { prettyRange } from "./dates";
+import { fairNote } from "./screen-number-rules";
 import type { LocalReport } from "./local-report-rules";
 
 const GREY = "color:#6b7280", HEAD = `${GREY};font-size:11px;text-transform:uppercase`, WRAP = "word-break:break-word";
@@ -272,7 +273,7 @@ function businessBlocks(d: ReportData) {
         ["Times shown on Google|how often your site appeared in search", num(d.seo.cur.impressions), num(d.seo.prev.impressions), delta(d.seo.cur.impressions, d.seo.prev.impressions)],
         ["Click-through rate|share of searchers who clicked", ctrText(c.ctr, shown, 2), ctrText(p.ctr, shownBefore, 2), enough ? delta(c.ctr, p.ctr) : "—"],
         ["Average Google position|1 is the top of page one", positionText(c.position, shown), positionText(p.position, shownBefore), enough ? delta(c.position, p.position, true) : "—"],
-      ], period)) + lists);
+      ], period) + (d.seoDates?.until ? small(fairNote(d.seoDates)!) : "")) + lists);
   }
   if (d.local) sections.push(localHtml(d.local));
   // Goals per page come from Google Analytics as well, so they have no figures when it had none. Nor do enquiries when the CRM was not read.

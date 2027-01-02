@@ -47,7 +47,7 @@ export function improvementPlan(x: ImproveInput): ImproveStep[] {
 
   // 3. Content: gaps, missing searches, thin copy, FAQ, outdated
   const contentWhy = [...find("content").map((f) => f.text), ...find("structure").map((f) => f.text), ...(a?.ai?.gaps ?? []).slice(0, 4)];
-  if (!a) contentWhy.push(...x.evidence.suggestions.filter((s) => !/CTR Rewriter|internal links/i.test(s)).slice(0, 4));
+  if (!a) contentWhy.push(...x.evidence.suggestions.filter((s) => !/new Google title|internal links/i.test(s)).slice(0, 4));
   const before = x.evidence.prevClicks ?? 0; // not known: no fall
   if (before > x.evidence.clicks * 1.3 && before >= 10) contentWhy.push(`Clicks fell from ${before} to ${x.evidence.clicks}: check for outdated details.`);
   out.push({ id: "content", priority: contentWhy.length >= 2 ? "high" : contentWhy.length ? "medium" : "low", title: "Refresh the content", why: contentWhy.length ? contentWhy : ["No content gaps found. Refresh only if the offer or details have changed."], action: "refresh" });

@@ -6,10 +6,10 @@ export const CHANNELS: { key: Channel; label: string; root: string; description:
     // The menu groups Search by what you work on (lib/seo-workflow.ts SEARCH_GROUPS): each group opens its first page; its other pages are in the row below.
     {slug:"",label:"Overview",match:["steps","find"]},
     {slug:"queue",label:SEO_PAGE.queue,menu:"To do",match:["facts","page-improve"]},
-    {slug:"services",label:SEO_PAGE.services,menu:"Keywords",match:["sheet","review","keywords","search-data","rankings","insights","competitors"]},
+    {slug:"services",label:SEO_PAGE.services,menu:"Keywords",match:["sheet","review","search-data","rankings","insights","competitors"]},
     {slug:"site-check",label:SEO_PAGE["site-check"],menu:"Site setup",match:["ai-search","technical","missing-images"]},
     {slug:"briefs",label:SEO_PAGE.briefs,menu:"Pages",match:["schema","pages","ctr-rewriter","content-refresh","internal-links","products","content","article-drafting"]},
-    {slug:"indexing",label:SEO_PAGE.indexing,menu:"Go live",match:["performance","changes","reports"]},
+    {slug:"indexing",label:SEO_PAGE.indexing,menu:"Go live",match:["performance","changes"]},
     ...(Object.entries(SEO_PAGE).filter(([slug])=>!["queue","services","site-check","briefs","indexing"].includes(slug)).map(([slug,label])=>({slug,label,hidden:true}))),
   ]},
   { key:"paid", label:"Ads", root:"/ads", description:"Paid media performance and creative operations.", items:[

@@ -4,7 +4,7 @@
  * (titles are cut at roughly 580px, about 60 characters), not ranking rules: Google rewrites many titles anyway.
  */
 import type { CrawlFacts } from "./crawl-math";
-import { benchmarkCtr, type CtrCurve } from "./ctr-benchmark";
+import { benchmarkCtr, isLowCtr, lowRateText, type SiteRates } from "./ctr-benchmark";
 
 export type CheckTone = "ok" | "warn" | "bad" | "info";
 /** fix: which draft the workbench can prepare for it. */
@@ -42,14 +42,12 @@ export function snippetChecks(url: string, f: CrawlFacts | null | undefined): Pa
   return out;
 }
 
-/** Click-through versus what the position usually gets (the site's own curve when known). Null when there is too little data to say. */
-export function ctrCheck(p: { clicks: number; impressions: number; position: number } | null, curve?: CtrCurve | null): PageCheck | null {
+/** How often the page is clicked against what can be expected at its position: the same rule as every list of pages with a low click rate. Null when there is too little data to say. */
+export function ctrCheck(p: { clicks: number; impressions: number; position: number; page?: string } | null, rates?: SiteRates | null): PageCheck | null {
   if (!p || p.impressions < 100 || !p.position) return null;
-  const ctr = (p.clicks / p.impressions) * 100, typical = benchmarkCtr(p.position, curve);
-  const ratio = typical ? ctr / typical : 1;
-  const text = `${ctr.toFixed(1)}% at position ${p.position.toFixed(1)}; pages at that position usually get about ${typical.toFixed(1)}%.`;
-  if (p.position > 10) return { key: "ctr", label: "Click-through", tone: "info", text: `${text} Rank first: past page one, the title matters less.` };
-  return ratio < 0.6 ? { key: "ctr", label: "Click-through", tone: "warn", text: `${text} A clearer title and description may earn more clicks: draft them below.` } : { key: "ctr", label: "Click-through", tone: "ok", text };
+  const ctr = (p.clicks / p.impressions) * 100, text = lowRateText({ ctr, position: p.position }, benchmarkCtr(p.position, rates, p.page)), c = { key: "ctr", label: "Click rate" };
+  if (p.position > 10) return { ...c, tone: "info", text: `${text} Move up first: past page one, the title matters less.` };
+  return isLowCtr({ ...p, ctr }, rates) ? { ...c, tone: "warn", text: `${text} A clearer title and description may earn more clicks: draft them below.` } : { ...c, tone: "ok", text };
 }
 
 export type PageRow = { url: string; clicks: number; impressions: number; position: number; prevClicks: number; google: string | null; verdict: string | null; issues: number; waiting: number };

@@ -18,13 +18,13 @@ test("one menu: the agency part first, then the client's sections in work order"
 test("every page lights up exactly one place in the menu", () => {
   const client = {
     [`/clients/${id}`]: "overview", [`/clients/${id}/edit`]: "setup", "/results": "results", "/profit": "profit", "/local": "local",
-    "/seo": "seo", "/seo/technical": "seo", "/seo/indexing": "seo", "/seo/approvals": null, "/seo/reports": null,
+    "/seo": "seo", "/seo/technical": "seo", "/seo/indexing": "seo", "/seo/approvals": null,
     "/seo/opportunities": "ideas", "/ads/opportunities": "ideas", "/social/opportunities": "ideas", "/ideas": "ideas",
     "/ads": "ads", "/ads/google": "ads", "/ads/shopping": "ads", "/ads/reports": null, "/social/calendar": "social", "/social/linkedin": "social",
     "/content": "content", "/content/new": "content", "/content/abc": "content", "/tasks": null, "/inbox": null, "/dashboard": null,
   };
   for (const [path, key] of Object.entries(client)) assert.equal(clientSectionOf(path, id), key, path);
-  const agency = { "/dashboard": "/dashboard", "/inbox": "/inbox", "/seo/approvals": "/inbox", "/approvals": "/inbox", "/tasks": "/tasks", "/tasks/abc": "/tasks", "/worklog": "/tasks", "/tasks/report": "/reports", "/reports/abc": "/reports", "/seo/reports": "/reports", "/alerts": "/dashboard", "/clients": "/clients", "/clients/new": "/clients", [`/clients/${id}`]: null, "/settings/team": "/settings", "/seo": null, "/local": null };
+  const agency = { "/dashboard": "/dashboard", "/inbox": "/inbox", "/seo/approvals": "/inbox", "/approvals": "/inbox", "/tasks": "/tasks", "/tasks/abc": "/tasks", "/worklog": "/tasks", "/tasks/report": "/reports", "/reports/abc": "/reports", "/ads/reports": "/reports", "/alerts": "/dashboard", "/clients": "/clients", "/clients/new": "/clients", [`/clients/${id}`]: null, "/settings/team": "/settings", "/seo": null, "/local": null };
   for (const [path, href] of Object.entries(agency)) assert.equal(agencySectionOf(path), href, path);
   for (const path of [...Object.keys(client), ...Object.keys(agency)]) assert.ok(!(clientSectionOf(path, id) && agencySectionOf(path)), `${path} lights up twice`);
 });
@@ -45,7 +45,7 @@ test("moved pages keep the client and any message", () => {
 });
 
 test("report pages form one Reports area", () => {
-  assert.deepEqual(REPORT_TABS.map((t) => t.key), ["client", "seo", "ads", "work"]);
+  assert.deepEqual(REPORT_TABS.map((t) => t.key), ["client", "ads", "work"]);
   assert.equal(reportTabOf("/reports/xyz"), "client");
   assert.equal(reportTabOf("/tasks/report"), "work");
   assert.equal(reportTabOf("/tasks/abc"), null);
