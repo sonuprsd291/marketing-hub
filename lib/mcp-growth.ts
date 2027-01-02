@@ -1,8 +1,9 @@
 import "server-only";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { allowChange, type Who } from "./mcp-write";
-import { checkGrowth, draftGrowth, filterCounts, loadGrowth, openRows, type GrowthCheck } from "./product-growth";
-import { sumAds } from "./product-growth-math";
+import { getLink } from "./client-integrations";
+import { checkGrowth, draftGrowth, loadGrowth, openRows, type GrowthCheck } from "./product-growth";
+import { filterCounts, isUnread, sumAds } from "./product-growth-math";
 import { isConfigured } from "./settings";
 import { noChance } from "./seo-number-rules";
 import type { Client } from "./db";
@@ -20,7 +21,7 @@ async function view(c: Client, g: GrowthCheck, limit: number) {
       return {
         url: r.url, product: r.name, shoppingTitle: r.offers[0].title, items: r.offers.length,
         findings: r.findings.map((f) => ({ area: f.area, problem: f.text, hubCanDraft: f.fix === "hub" })),
-        shopping30d: { clicks: r.offers.reduce((s, o) => s + o.clicks, 0), impressions: r.offers.reduce((s, o) => s + o.impressions, 0) },
+        shopping30d: isUnread([r]) ? null : { clicks: r.offers.reduce((s, o) => s + (o.clicks ?? 0), 0), impressions: r.offers.reduce((s, o) => s + (o.impressions ?? 0), 0) },
         shoppingAds30d: ads && { spend: r2(ads.spend), sales: r2(ads.conversions), salesValue: r2(ads.value) },
         freeGoogle28d: r.seo && noChance({ clicks: r.seo.clicks, impressions: r.seo.impressions, position: r.seo.position }), searchesNotInTitle: r.missingWords, waitingForApproval: [...(r.titleDraft ? ["Shopping title"] : []), ...(r.pageDrafts.length ? ["page text"] : [])],
       };
@@ -32,7 +33,7 @@ async function view(c: Client, g: GrowthCheck, limit: number) {
 
 export async function productsToImprove(c: Client, limit = 20) {
   const g = await loadGrowth(c.id);
-  if (!g) throw new ToolError(`${c.name}'s products have not been checked yet. Use check_products, or press Check products in Ads → Shopping.`);
+  if (!g) throw new ToolError((await getLink(c.id, "merchant"))?.config.accountId ? `${c.name}'s products have not been checked yet. Use check_products, or press Check products in Ads → Shopping.` : `${c.name} has no Merchant Center linked (Client setup → Leads & listings).`);
   return view(c, g, limit);
 }
 

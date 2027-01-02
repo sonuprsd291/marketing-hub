@@ -29,9 +29,10 @@ export const daysNote = (now: number, before: number) =>
 
 /** Leads, orders and reviews have no row for a day without any, so only the days they were read for can say 0. `none`: not one day of the range was read. */
 export function readGap(what: string, r: { start: string; end: string }, read: ReadDays, today?: string) {
-  const { early, late, none } = unreadDays(r, read, today);
-  const note = early && late ? `${what} read from ${read.from} to ${read.to}: other days are missing, not 0.` : early ? `${what} read from ${read.from} on: earlier days are missing, not 0.` : late ? `${what} read up to ${read.to}: later days are missing, not 0.` : undefined;
-  return { none, note };
+  const { early, late, none, gap } = unreadDays(r, read, today);
+  const ends = early && late ? `${what} read from ${read.from} to ${read.to}: other days are missing, not 0.` : early ? `${what} read from ${read.from} on: earlier days are missing, not 0.` : late ? `${what} read up to ${read.to}: later days are missing, not 0.` : undefined;
+  const between = gap && `${what} not fully read from ${gap.from} to ${gap.to}: those days are missing, not 0.`;
+  return { none, note: [ends, between].filter(Boolean).join(" ") || undefined };
 }
 
 /** Change in percent, one decimal. Null from 0: there is no percentage then. */

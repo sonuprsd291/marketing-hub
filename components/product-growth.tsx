@@ -2,8 +2,8 @@ import Link from "@/components/client-link";
 import type { Client } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
-import { filterCounts, loadGrowth, openRows, type OpenRow } from "@/lib/product-growth";
-import { FILTERS, isUrgent, titleChanges, TITLE_MAX, type Filter, type TitleChange } from "@/lib/product-growth-math";
+import { loadGrowth, openRows, type OpenRow } from "@/lib/product-growth";
+import { FILTERS, filterCounts, isUrgent, titleChanges, TITLE_MAX, type Filter, type TitleChange } from "@/lib/product-growth-math";
 import { prettyDate } from "@/lib/dates";
 import { num } from "@/lib/format";
 import { Card, Empty } from "./ui";
@@ -70,12 +70,12 @@ export async function ProductGrowth({ client: c, show, limit }: { client: Client
   const href = (f: Filter, n?: number) => `/ads/shopping?${new URLSearchParams({ client: c.id, ...(f === "all" ? {} : { show: f }), ...(n ? { limit: String(n) } : {}) })}`;
   const unwritten = list.slice(0, limit).filter((r) => !r.pageDrafts.length && r.findings.some((f) => f.area === "seo" && f.fix === "hub")).slice(0, 15);
   return <div id="improve-products">
-    <nav aria-label="Show products" className="task-chips">{FILTERS.filter((f) => f.key === "all" || f.key === show || counts[f.key]).map((f) => <Link key={f.key} href={href(f.key)} aria-current={f.key === show ? "page" : undefined} className={`task-chip${f.key === show ? " is-active" : ""}${f.key === "blocked" || f.key === "spend" ? " is-bad" : ""}`}>{f.label} <span>{num(counts[f.key])}</span></Link>)}</nav>
+    <nav aria-label="Show products" className="task-chips">{FILTERS.filter((f) => f.key === "all" || f.key === show || counts[f.key]).map((f) => <Link key={f.key} href={href(f.key)} aria-current={f.key === show ? "page" : undefined} className={`task-chip${f.key === show ? " is-active" : ""}${f.key === "blocked" || f.key === "spend" ? " is-bad" : ""}`}>{f.label} <span>{counts[f.key] === null ? "–" : num(counts[f.key]!)}</span></Link>)}</nav>
     <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-slate-500">Most urgent first · checked {prettyDate(g.at)}</p>
       {show === "pages" && unwritten.length > 1 && <form><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="show" value={show} />{unwritten.map((r) => <input key={r.url} type="hidden" name="product" value={r.url} />)}<SubmitButton formAction={writePageText} className="btn btn-sm" pendingText="Writing… up to 2 minutes">Write all {unwritten.length} with AI</SubmitButton></form>}</div>
     {g.notes.map((n) => <p key={n} className="mt-1 text-xs text-amber-800">{n}</p>)}
     {list.length ? <ul className="mt-4 grid gap-4">{list.slice(0, limit).map((r) => <ProductCard key={r.url} row={r} clientId={c.id} at={g.at} show={show} publish={hasPermission(user.role, "publish_content")} />)}</ul>
-      : <Card className="mt-4"><Empty title="Nothing left to do here">{show === "all" ? "All products read well. Check again next week." : <Link href={href("all")} className="link">See all products</Link>}</Empty></Card>}
+      : <Card className="mt-4"><Empty title={counts[show] === null ? "Not read yet" : "Nothing left to do here"}>{show === "all" ? "All products read well. Check again next week." : <Link href={href("all")} className="link">See all products</Link>}</Empty></Card>}
     {list.length > limit && <div className="mt-5 text-center"><Link href={href(show, limit + PAGE)} scroll={false} className="btn">Show {Math.min(PAGE, list.length - limit)} more of {num(list.length - limit)}</Link></div>}
   </div>;
 }

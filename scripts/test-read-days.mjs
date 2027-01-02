@@ -1,7 +1,7 @@
-/** Leads, orders and reviews have no row for a day without any, so only the days they were read for can say "none" (lib/read-days-rules.ts, and for reviews lib/gbp-locations-rules.ts). */
+/** Leads, orders, reviews and Shopping figures have no row for a day without any, so only the days they were read for can say "none" (lib/read-days-rules.ts, and for reviews lib/gbp-locations-rules.ts). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { missingLeads, unreadDays } from "../lib/read-days-rules.ts";
+import { linkDays, linkStart, missingDays, missingLeads, unreadDays } from "../lib/read-days-rules.ts";
 import { daysAgo, prettyDate } from "../lib/dates.ts";
 import { configOf, reviewsBehind, reviewsLate, reviewsMissing, reviewsUnread } from "../lib/gbp-locations-rules.ts";
 
@@ -20,6 +20,15 @@ test("which days of a range were not read", () => {
   assert.equal(gaps(DEC, null, "2026-12-09"), "late");
 });
 
+test("days in between that were not read", () => {
+  const gaps = (from, to, gap, r = NOV) => { const x = unreadDays(r, { from, to, gap }, TODAY); return [x.early && "early", x.late && "late", x.gap && "gap", x.none && "none"].filter(Boolean).join(); }, MID = { from: "2026-11-10", to: "2026-11-20" };
+  assert.equal(gaps(null, TODAY, MID), "gap");
+  assert.equal(gaps("2026-11-05", "2026-11-25", MID), "early,late,gap");
+  for (const [start, end, said] of [["2026-11-01", "2026-11-09", ""], ["2026-11-21", "2026-11-30", ""], ["2026-11-01", "2026-11-10", "gap"], ["2026-11-20", "2026-11-30", "gap"], ["2026-11-10", "2026-11-20", "gap,none"], ["2026-11-12", "2026-11-12", "gap,none"]]) assert.equal(gaps(null, TODAY, MID, { start, end }), said, `${start} to ${end}`);
+  assert.equal(gaps("2026-11-10", TODAY, { from: "2026-11-01", to: "2026-11-20" }, { start: "2026-11-01", end: "2026-11-20" }), "early,gap,none", "every day that could be read lies in it");
+  assert.equal(gaps(null, TODAY, { from: "2026-11-25", to: TODAY }, DEC), "gap,none", "days still to come are not read either");
+});
+
 test("the sentence about leads that are missing", () => {
   const said = (read, failed = false, r = NOV) => missingLeads("IndiaMART", r, read, failed, TODAY);
   assert.equal(said(null), "IndiaMART has not been read yet, so its leads are missing here.");
@@ -30,6 +39,38 @@ test("the sentence about leads that are missing", () => {
   assert.equal(said({ from: null, to: "2026-11-20" }), "IndiaMART is read up to 20 Nov 2026, so its later leads are missing here.");
   assert.equal(said({ from: null, to: "2026-11-20" }, true), "IndiaMART is read up to 20 Nov 2026, so its later leads are missing here. The latest try failed.");
   assert.equal(said({ from: "2026-11-08", to: "2026-11-20" }, true), "IndiaMART is read from 8 Nov 2026 to 20 Nov 2026, so its leads on other days are missing here. The latest try failed.");
+  const MID = { from: "2026-11-10", to: "2026-11-20" };
+  assert.equal(said({ from: null, to: TODAY, gap: MID }), "IndiaMART is not fully read from 10 Nov 2026 to 20 Nov 2026, so leads from then can be missing here.");
+  assert.equal(said({ from: null, to: TODAY, gap: { from: "2026-11-10", to: "2026-11-10" } }, true), "IndiaMART is not fully read on 10 Nov 2026, so leads from then can be missing here. The latest try failed.");
+  assert.equal(said({ from: "2026-11-08", to: TODAY, gap: MID }), "IndiaMART is read from 8 Nov 2026 on, so its earlier leads are missing here. Those from 10 Nov 2026 to 20 Nov 2026 can be missing too.");
+  assert.equal(said({ from: null, to: TODAY, gap: { from: "2026-10-01", to: "2026-10-31" } }, true), null, "not in this range");
+});
+
+test("the same sentence about the figures of an account or page", () => {
+  const said = (read, failed = false) => missingDays("LinkedIn", "figures", NOV, read, failed, TODAY);
+  assert.equal(said(null), "LinkedIn has not been read yet, so its figures are missing here.");
+  assert.equal(said(null, true), "LinkedIn could not be read, so its figures are missing here.");
+  assert.equal(said({ from: "2026-11-08", to: "2026-12-09" }), "LinkedIn is read from 8 Nov 2026 on, so its earlier figures are missing here.");
+  assert.equal(said({ from: null, to: "2026-11-20" }, true), "LinkedIn is read up to 20 Nov 2026, so its later figures are missing here. The latest try failed.");
+  assert.equal(said({ from: "2026-11-01", to: "2026-12-09" }), null);
+});
+
+test("the days an account or page was read for: 90 before its first good read, and none before that read", () => {
+  const on = (day, time = "02:00") => new Date(`${day}T${time}:00Z`), days = (createdAt, lastSyncAt) => linkDays({ createdAt, lastSyncAt });
+  const after = (had, now) => days(linkStart(had, now), now);
+  assert.equal(days(on("2026-12-10"), null), null, "linked, and not read since");
+  const first = after(null, on("2026-12-10"));
+  assert.deepEqual(first, { from: "2026-09-11", to: "2026-12-10" }, "a first link, or another account");
+  const next = after(first, on("2026-12-11"));
+  assert.deepEqual(next, { from: "2026-09-11", to: "2026-12-11" }, "read again the next day: nothing read before is lost");
+  assert.deepEqual(after(next, on("2026-12-11", "15:30")), next, "and again that day");
+  // Linked before, then another one, then the same again: what was read of it then, and where that ended
+  const again = on("2027-06-30"), window = { from: "2027-04-01", to: "2027-06-30" };
+  assert.deepEqual(after(null, again), window);
+  assert.deepEqual(after({ from: "2026-09-11", to: "2027-06-28" }, again), { ...window, from: "2026-09-11" }, "away for a day: its history counts");
+  assert.deepEqual(after({ from: "2026-09-11", to: "2027-04-01" }, again), { ...window, from: "2026-09-11" }, "both reads meet on that day");
+  assert.deepEqual(after({ from: "2026-09-11", to: "2027-03-31" }, again), window, "nobody can say that the days between were read");
+  assert.deepEqual(after({ from: "2027-06-20", to: "2027-06-28" }, again), window, "less than this read covers");
 });
 
 // The sync of that morning, by India's calendar like the rules, so the hour the tests run at makes no difference.

@@ -192,7 +192,7 @@ test("Ads overview, all accounts by the same rule: leads and a shop's sales toge
 const days = (n, o) => ({ days: n, ...o }), profile = (n, calls, views) => days(n, { calls, websiteClicks: calls, directions: calls, views, searchViews: views, mapsViews: 0 });
 const shopping = (clicks, impressions) => ({ clicks, impressions, adClicks: clicks, freeClicks: 0, conversions: 0, conversionValue: 0 }), posts = (n, clicks, impressions) => days(n, { impressions, clicks, likes: clicks, comments: 0, shares: 0 });
 const cards = (extra) => load("components/lead-results.tsx", {
-  "./move-arrow": { OutArrow: nothing }, "./ui": ui, "@/lib/client-integrations": { linksOf: async () => Object.keys(extra).map((provider) => ({ provider, config: { orgId: "1", name: "Acme", location: "accounts/1/locations/1" }, lastSyncAt: new Date(), lastError: null })) }, "@/lib/crm-sync": {}, "@/lib/crm-attribution-math": {}, "@/lib/gbp-locations-rules": places, "@/lib/read-days-rules": readDays,
+  "./move-arrow": { OutArrow: nothing }, "./ui": ui, "@/lib/client-integrations": { linksOf: async () => Object.keys(extra).map((provider) => ({ provider, config: { orgId: "1", name: "Acme", location: "accounts/1/locations/1" }, createdAt: new Date(0), lastSyncAt: new Date(), lastError: null })) }, "@/lib/crm-sync": {}, "@/lib/crm-attribution-math": {}, "@/lib/gbp-locations-rules": places, "@/lib/read-days-rules": readDays,
   "@/lib/gbp": { gbpSummary: async () => ({ ...extra.gbp, rating: { n: 0 }, waiting: [] }) }, "@/lib/merchant": { merchantSummary: async () => ({ ...extra.merchant, statuses: {}, issues: [] }) }, "@/lib/linkedin": { linkedinSummary: async () => ({ ...extra.linkedin, engagementRate: null, prevEngagementRate: null }) },
 });
 async function leads(figures, o, extra = {}) {

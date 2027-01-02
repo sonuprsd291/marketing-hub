@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db, clientIntegrations, type ClientIntegration, type ExtraProvider } from "./db";
-import { isNewSource } from "./client-integrations-rules";
+import { SOURCE, isNewSource, withNotes } from "./client-integrations-rules";
 import { seal, open } from "./secret-box";
 
 /*
@@ -29,27 +29,37 @@ export function secretOf(row: ClientIntegration): string | null {
   return row.secret ? open(PURPOSE, row.secret) : null;
 }
 
-/** Save config (and the secret when one is given; a blank secret keeps the saved one). A link that now points to another source counts as not read yet. */
-export async function saveLink(clientId: string, provider: ExtraProvider, config: Record<string, string>, secret?: string | null) {
+type Config = Record<string, string>;
+
+/**
+ * Save config (and the secret when one is given; a blank secret keeps the saved one). A link that now points to another source counts as not read yet.
+ * `settings`: the config, or what makes it from the saved one (row locked; undefined for a first link). Returns the config as it was saved.
+ */
+export async function saveLink(clientId: string, provider: ExtraProvider, settings: Config | ((was: Config | undefined) => Config), secret?: string | null): Promise<Config> {
   const sealed = secret ? seal(PURPOSE, secret) : undefined;
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     const [old] = await tx.select().from(clientIntegrations).where(and(eq(clientIntegrations.clientId, clientId), eq(clientIntegrations.provider, provider))).for("update");
-    const startOver = isNewSource(provider, old?.config, config) ? { lastSyncAt: null, createdAt: new Date() } : {};
+    const config = withNotes(provider, old?.config, typeof settings === "function" ? settings(old?.config) : settings), startOver = isNewSource(provider, old?.config, config) ? { lastSyncAt: null, createdAt: new Date() } : {};
     await tx.insert(clientIntegrations).values({ clientId, provider, config, secret: sealed ?? null, lastError: null })
       .onConflictDoUpdate({ target: [clientIntegrations.clientId, clientIntegrations.provider], set: { config, lastError: null, ...startOver, ...(sealed ? { secret: sealed } : {}) } });
+    return config;
   });
 }
 
-/** Change the saved config from its current value (row locked, so two changes can't overwrite each other). Leaves the secret and last error alone; null when not linked. */
-export async function updateLinkConfig(clientId: string, provider: ExtraProvider, change: (config: Record<string, string>) => Record<string, string>) {
+/** Change a link from its current row (locked, so two changes can't overwrite each other). `change` returns what to set, or null to leave it all. Null when nothing was set, also when not linked. */
+export async function changeLink(clientId: string, provider: ExtraProvider, change: (row: ClientIntegration) => Partial<Pick<ClientIntegration, "config" | "lastSyncAt" | "lastError">> | null): Promise<ClientIntegration | null> {
   const where = and(eq(clientIntegrations.clientId, clientId), eq(clientIntegrations.provider, provider));
   return db.transaction(async (tx) => {
-    const [row] = await tx.select().from(clientIntegrations).where(where).for("update");
-    if (!row) return null;
-    const config = change(row.config);
-    await tx.update(clientIntegrations).set({ config }).where(where);
-    return config;
+    const [row] = await tx.select().from(clientIntegrations).where(where).for("update"), set = row ? change(row) : null;
+    if (!set) return null;
+    await tx.update(clientIntegrations).set(set).where(where);
+    return { ...row, ...set };
   });
+}
+
+/** Change only the saved config, the same way. Leaves the secret and last error alone; null when not linked. */
+export async function updateLinkConfig(clientId: string, provider: ExtraProvider, change: (config: Config) => Config): Promise<Config | null> {
+  return (await changeLink(clientId, provider, (row) => ({ config: change(row.config) })))?.config ?? null;
 }
 
 export async function removeLink(clientId: string, provider: ExtraProvider) {
@@ -57,13 +67,13 @@ export async function removeLink(clientId: string, provider: ExtraProvider) {
 }
 
 /**
- * How a sync went. `read`: the link as that sync found it. Another address can be saved meanwhile, and this says nothing about that one, so nothing is noted then.
- * The first good read also sets `createdAt`, because the days read are counted back from it (leadDays).
+ * How a sync went. `read`: the link as that sync found it. Another address, account or page can be saved meanwhile, and this says nothing about that one, so nothing is noted then.
+ * The first good read also sets `createdAt`, because the days read are counted back from it (leadDays). `start`: from where instead (linkStart).
  */
-export async function markLinkSync(clientId: string, provider: ExtraProvider, error: string | null, read?: ClientIntegration) {
-  const first = read && !read.lastSyncAt ? { createdAt: new Date() } : {};
+export async function markLinkSync(clientId: string, provider: ExtraProvider, error: string | null, read?: ClientIntegration, start?: Date) {
+  const first = start || (read && !read.lastSyncAt) ? { createdAt: start ?? new Date() } : {}, key = SOURCE[provider];
   await db.update(clientIntegrations).set(error ? { lastError: error.slice(0, 500) } : { lastSyncAt: new Date(), lastError: null, ...first })
-    .where(and(eq(clientIntegrations.clientId, clientId), eq(clientIntegrations.provider, provider), read ? sql`${clientIntegrations.config}->>'url' = ${read.config.url}` : undefined));
+    .where(and(eq(clientIntegrations.clientId, clientId), eq(clientIntegrations.provider, provider), read && key ? sql`${clientIntegrations.config}->>${key}::text = ${read.config[key]}` : undefined));
 }
 
 export type PublicLink = { provider: ExtraProvider; config: Record<string, string>; hasSecret: boolean; lastSyncAt: Date | null; lastError: string | null };

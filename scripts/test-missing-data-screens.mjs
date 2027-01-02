@@ -464,9 +464,37 @@ test("Leads & sales: days nobody read are missing, and only the days that were r
   assert.equal(await card([link("indiamart", "2026-12-05", { createdAt: new Date("2026-11-15T00:00:00Z") })]), `${some} IndiaMART is read from 8 Nov 2026 on, so its earlier leads are missing here.`, "nothing is wrong with the connection");
   assert.equal(await card([link("indiamart", "2026-12-05", { config: { pulledTo: "2026-11-20T00:00:00Z" } })]), `${some} IndiaMART is read up to 20 Nov 2026, so its later leads are missing here. ${CHECK}`, "it is read a week at a time and can be behind its last call");
   assert.equal(await card([link("dbs_suite", "2026-12-05"), link("indiamart", null)]), `${some} IndiaMART has not been read yet, so its leads are missing here. ${CHECK}`);
+  // A new IndiaMART key on 25 November (lib/indiamart-rules.ts)
+  const key = "2026-11-25T05:00:00.000Z", renewed = (gapFrom, o) => link("indiamart", "2026-12-05", { config: { keyAt: key, pulledTo: "2026-12-05T02:00:00.000Z", gapFrom }, ...o }), between = (day) => `IndiaMART is not fully read from ${day} to 25 Nov 2026, so leads from then can be missing here.`;
+  assert.equal(await card([renewed("2026-11-10T05:00:00.000Z")]), `${some} ${between("10 Nov 2026")}`, "the old key stopped on the 10th, and the days between follow later");
+  assert.equal(await card([renewed("2026-11-10T05:00:00.000Z", FAILED)]), `${some} ${between("10 Nov 2026")} The latest try failed. ${CHECK}`);
+  assert.equal(await card([link("indiamart", "2026-11-10", { config: { keyAt: key, pulledTo: key, gapFrom: "2026-11-10T05:00:00.000Z" }, ...FAILED })]), `${some} IndiaMART is read up to 10 Nov 2026, so its later leads are missing here. The latest try failed. ${CHECK}`, "the first read with the new key failed");
+  assert.equal(await card([link("indiamart", "2026-12-05", { config: { keyAt: key, accountAt: key, pulledTo: "2026-12-05T02:00:00.000Z", readFrom: "2026-11-18T05:01:00.000Z", gapFrom: "2026-11-18T05:01:00.000Z" } })]), `${some} IndiaMART is read from 25 Nov 2026 on, so its earlier leads are missing here. Those on 25 Nov 2026 can be missing too.`);
+  assert.equal(await card([link("indiamart", null, { config: { keyAt: key, accountAt: key, pulledTo: key, readFrom: "2026-11-18T05:01:00.000Z", gapFrom: "2026-11-18T05:01:00.000Z" }, ...FAILED })]), `IndiaMART could not be read, so its leads are missing here. ${CHECK}`, "another account, and its first read failed");
   assert.match(await card([link("dbs_suite", "2026-12-05")], [lead]), /^Leads 1 1 still open /);
   assert.match(await card([link("dbs_suite", "2026-11-20")], [lead]), RegExp(`^${upTo("20 Nov 2026")} ${CHECK} Leads 1 1 still open `), "the leads that are there, and what is missing");
   assert.match(await card([link("dbs_suite", null, FAILED)], [lead]), RegExp(`^The Business Suite could not be read, so its leads are missing here. ${CHECK} Leads 1 1 still open `), "leads kept from the address it had before");
+});
+
+test("Merchant Center and LinkedIn on Leads & sales: an account or page nobody read shows no figures, and days that were not read are named", async () => {
+  const sold = (clicks, impressions) => ({ clicks, impressions, adClicks: 0, freeClicks: clicks, conversions: 0, conversionValue: 0 }), posted = (days, clicks, impressions) => ({ days, impressions, clicks, likes: 0, comments: 0, shares: 0 });
+  const see = async (l, standIns) => (await seen(element(hub(edges(client(), { standIns: { ...linked(l), ...standIns } }))("components/lead-results.tsx").LeadResults, { client: client(), range: NOW, prev: BEFORE }))).replace(" 1 Nov – 30 Nov 2026", "");
+  const shop = (read, o = {}, cur = sold(40, 1000), old = sold(50, 800), statuses = { ELIGIBLE: 12 }) => see(link("merchant", read, { config: { accountId: "1", name: "Acme" }, ...o }), { "lib/merchant.ts": { merchantSummary: async () => ({ cur, old, statuses, issues: [], problemProducts: [] }), STATUS_LABEL: { ELIGIBLE: "Showing" }, issueLabel: (x) => x } });
+  const page = (read, o = {}, cur = posted(30, 40, 1000), old = posted(30, 50, 800), rates = [0.04, 0.05]) => see(link("linkedin", read, { config: { orgId: "1", name: "Acme" }, ...o }), { "lib/linkedin.ts": { linkedinSummary: async () => ({ cur, old, engagementRate: rates[0], prevEngagementRate: rates[1] }) } });
+  const NONE = [sold(0, 0), sold(0, 0), {}], QUIET = [posted(0, 0, 0), posted(0, 0, 0), [null, null]], rate = "Clicks, reactions, comments, reposts ÷ impressions";
+  assert.equal(await shop("2026-12-05"), "Merchant Center · Shopping clicks 40 ↓20.0% bad 0 ads · 40 free listings Impressions 1,000 ↑25.0% good Showing: 12");
+  assert.equal(await shop(null, {}, ...NONE), `Merchant Center · Merchant Center has not been read yet, so its figures are missing here. ${CHECK}`, "no figure, no dash that says there was no data, and not 0 products");
+  assert.equal(await shop(null, FAILED, ...NONE), `Merchant Center · Merchant Center could not be read, so its figures are missing here. ${CHECK}`);
+  assert.equal(await shop("2026-12-05", {}, ...NONE), `Merchant Center · Shopping clicks ${EMPTY} Impressions ${EMPTY}`, "read, and nothing came");
+  // Linked on 10 February and on 20 January: a first read goes 90 days back, to 12 November and to 22 October.
+  assert.equal(await shop("2027-02-10", { createdAt: new Date("2027-02-10T00:00:00Z") }), "Merchant Center · Merchant Center is read from 12 Nov 2026 on, so its earlier figures are missing here. Shopping clicks 40 0 ads · 40 free listings Impressions 1,000 Showing: 12", "nothing is wrong with the connection, and half a period is compared with nothing");
+  assert.equal(await shop("2027-01-20", { createdAt: new Date("2027-01-20T00:00:00Z") }), "Merchant Center · Shopping clicks 40 0 ads · 40 free listings Impressions 1,000 Showing: 12", "these dates were read, the ones before only in part: no change");
+  assert.equal(await shop("2026-11-20", FAILED), `Merchant Center · Merchant Center is read up to 20 Nov 2026, so its later figures are missing here. The latest try failed. ${CHECK} Shopping clicks 40 0 ads · 40 free listings Impressions 1,000 Showing: 12`);
+  assert.equal(await page("2026-12-05"), `LinkedIn · Acme · Impressions 1,000 ↑25.0% good Clicks 40 ↓20.0% bad Reactions & comments 0 ±0% 0 reposts Engagement rate 4.0% ↓20.0% bad ${rate}`);
+  assert.equal(await page(null, {}, ...QUIET), `LinkedIn · Acme · LinkedIn has not been read yet, so its figures are missing here. ${CHECK}`);
+  assert.equal(await page(null, FAILED, ...QUIET), `LinkedIn · Acme · LinkedIn could not be read, so its figures are missing here. ${CHECK}`);
+  assert.equal(await page("2026-12-05", {}, ...QUIET), "LinkedIn · Acme · No LinkedIn data for these dates yet.");
+  assert.equal(await page("2027-01-20", { createdAt: new Date("2027-01-20T00:00:00Z") }), `LinkedIn · Acme · Impressions 1,000 Clicks 40 Reactions & comments 0 0 reposts Engagement rate 4.0% ${rate}`, "the rate is compared with nothing either");
 });
 
 test("Reviews on Leads & sales and on a client's page: unread is not none, and no new review is said only up to the last full sync", async () => {

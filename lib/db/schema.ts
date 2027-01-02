@@ -1099,10 +1099,10 @@ export const clientIntegrations = pgTable("client_integrations", {
   config: jsonb("config").$type<Record<string, string>>().notNull().default({}),
   /** Encrypted (lib/secret-box) API key or token; null for providers that use the agency's Google/LinkedIn sign-in */
   secret: text("secret"),
-  /** The last good sync. Null = never read, also for a Business Suite whose address was changed since (lib/client-integrations-rules.ts) */
+  /** The last good sync. Null = never read, also when the link was changed to another address, account or page since (lib/client-integrations-rules.ts) */
   lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
   lastError: text("last_error"),
-  /** When the link was made. For a Business Suite: when its address was last changed, and from the first good read on the time of that read */
+  /** When the link was made. For a Business Suite, Merchant Center and LinkedIn: when it was last changed to another one, and from the first good read on the time of that read. Earlier when the same account or page was linked and read before (linkStart). For IndiaMART: when this account was linked */
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.clientId, t.provider] })]);
 export type ClientIntegration = typeof clientIntegrations.$inferSelect;
@@ -1322,9 +1322,11 @@ export const mapSpots = pgTable("map_spots", {
   top: jsonb("top").$type<MapPlace[]>().notNull().default([]),
 }, (t) => [primaryKey({ columns: [t.scanId, t.point] })]);
 
-/** Google Merchant Center: daily Shopping results and the latest product status snapshot. */
+/** Google Merchant Center: daily Shopping results and the latest product status snapshot, each with the account it is from. Only the rows of the account linked now are shown. */
 export const merchantDaily = pgTable("merchant_daily", {
   clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  /** Empty = read before the account was kept: from which one is unknown, so these rows are not shown */
+  accountId: text("account_id").notNull().default(""),
   date: date("date").notNull(),
   clicks: integer("clicks").notNull().default(0),
   impressions: integer("impressions").notNull().default(0),
@@ -1332,10 +1334,12 @@ export const merchantDaily = pgTable("merchant_daily", {
   freeClicks: integer("free_clicks").notNull().default(0),
   conversions: doublePrecision("conversions").notNull().default(0),
   conversionValue: doublePrecision("conversion_value").notNull().default(0),
-}, (t) => [primaryKey({ columns: [t.clientId, t.date] })]);
+}, (t) => [primaryKey({ columns: [t.clientId, t.accountId, t.date] })]);
 
 export const merchantProducts = pgTable("merchant_products", {
   clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  /** As in merchant_daily */
+  accountId: text("account_id").notNull().default(""),
   offerId: text("offer_id").notNull(),
   title: text("title"),
   /** ELIGIBLE | ELIGIBLE_LIMITED | PENDING | NOT_ELIGIBLE_OR_DISAPPROVED */
@@ -1346,12 +1350,14 @@ export const merchantProducts = pgTable("merchant_products", {
   impressions30: integer("impressions_30").notNull().default(0),
   issues: jsonb("issues").$type<{ code: string; attribute?: string; severity: string; resolution?: string }[]>().notNull().default([]),
   fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [primaryKey({ columns: [t.clientId, t.offerId] })]);
+}, (t) => [primaryKey({ columns: [t.clientId, t.accountId, t.offerId] })]);
 export type MerchantProduct = typeof merchantProducts.$inferSelect;
 
-/** LinkedIn company page: daily totals for the page's posts. */
+/** LinkedIn company page: daily totals for the page's posts, with the page they are from. Only the rows of the page linked now are shown. */
 export const linkedinDaily = pgTable("linkedin_daily", {
   clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  /** Empty = read before the page was kept: from which one is unknown, so these rows are not shown */
+  orgId: text("org_id").notNull().default(""),
   date: date("date").notNull(),
   impressions: integer("impressions").notNull().default(0),
   uniqueImpressions: integer("unique_impressions").notNull().default(0),
@@ -1359,7 +1365,7 @@ export const linkedinDaily = pgTable("linkedin_daily", {
   likes: integer("likes").notNull().default(0),
   comments: integer("comments").notNull().default(0),
   shares: integer("shares").notNull().default(0),
-}, (t) => [primaryKey({ columns: [t.clientId, t.date] })]);
+}, (t) => [primaryKey({ columns: [t.clientId, t.orgId, t.date] })]);
 
 // ─── Tasks: the agency's work for each client (tracked for progress and monthly reporting) ───
 export const tasks = pgTable("tasks", {

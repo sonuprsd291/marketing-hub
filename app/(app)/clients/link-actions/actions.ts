@@ -8,8 +8,7 @@ import { requirePermission } from "@/lib/auth";
 import { getLink, removeLink, saveLink, updateLinkConfig } from "@/lib/client-integrations";
 import { normalizeSuiteUrl, testSuite } from "@/lib/integrations/dbs-suite";
 import { suiteSecrets, syncSuiteLeads } from "@/lib/crm-sync";
-import { pullIndiamart } from "@/lib/indiamart";
-import { indiamartLeads } from "@/lib/integrations/indiamart";
+import { pullIndiamart, saveIndiamart } from "@/lib/indiamart";
 import { syncGbp, draftReviewReply, postReviewReply } from "@/lib/gbp";
 import { gbpListLocations } from "@/lib/integrations/google-business";
 import { MAX_LOCATIONS, configOf, pickPlaces, placeLabels, placesOf, withMain } from "@/lib/gbp-locations-rules";
@@ -71,21 +70,8 @@ export async function saveSuiteLink(fd: FormData) {
 export async function saveIndiamartLink(fd: FormData) {
   await requirePermission("manage_clients");
   let msg: Msg, id = f(fd, "clientId");
-  try {
-    const c = await client(fd); id = c.id;
-    const old = await getLink(c.id, "indiamart");
-    const key = f(fd, "key");
-    const config: Record<string, string> = { ...(old?.config ?? {}), forward: fd.get("forward") === "on" ? "1" : "0" };
-    if (key) {
-      if (key.length < 16 || key.length > 200) throw new Error("That doesn't look like an IndiaMART CRM key.");
-      // One small test call (also counts towards IndiaMART's 5-minute limit)
-      await indiamartLeads(key, new Date(Date.now() - 3600_000), new Date());
-      config.lastCall = new Date().toISOString();
-      delete config.pulledTo;
-    } else if (!old) throw new Error("Paste the IndiaMART CRM key.");
-    await saveLink(c.id, "indiamart", config, key || null);
-    msg = { ok: key ? "IndiaMART connected. Enquiries from the last 7 days arrive within 15 minutes, then new ones every 15 minutes." : "IndiaMART settings saved." };
-  } catch (e) { msg = { error: `Not saved. ${err(e)}` }; }
+  try { const c = await client(fd); id = c.id; msg = { ok: await saveIndiamart(c.id, f(fd, "key"), f(fd, "account"), fd.get("forward") === "on") }; }
+  catch (e) { msg = { error: `Not saved. ${err(e)}` }; }
   done(fd, edit(id), msg);
 }
 
@@ -138,9 +124,11 @@ export async function saveMerchantLink(fd: FormData) {
     if (!/^\d{4,20}$/.test(accountId)) throw new Error("Pick a Merchant Center account.");
     const acc = (await merchantListAccounts().catch(() => [])).find((a) => a.id === accountId);
     await merchantCheckAccess(accountId); // registers the project the first time
-    await saveLink(c.id, "merchant", { accountId, name: acc?.name ?? accountId });
+    // The same account again keeps its name when Google's list could not be read
+    const was = (await getLink(c.id, "merchant"))?.config, name = acc?.name ?? (was?.accountId === accountId ? was.name : accountId);
+    await saveLink(c.id, "merchant", { accountId, name });
     const synced = await syncMerchant(c).catch((e) => `first sync failed: ${err(e)}`);
-    msg = { ok: `Merchant Center linked: ${acc?.name ?? accountId}. ${synced ?? ""}` };
+    msg = { ok: `Merchant Center linked: ${name}. ${synced ?? ""}` };
   } catch (e) { msg = { error: `Not saved. ${err(e)}` }; }
   done(fd, edit(id), msg);
 }
