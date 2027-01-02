@@ -59,6 +59,8 @@ test("newer reviews can be missing when the last full sync is old or a branch di
   assert.equal(late([place(1)], null), null, "never read: reviewsUnread says so");
   const behind = (to, r) => reviewsBehind({ lastSyncAt: to && new Date(`${to}T02:00:00Z`) }, r);
   assert.deepEqual([behind("2026-11-20", NOV), behind("2026-10-20", NOV), behind("2026-11-30", NOV), behind("2026-12-09", NOV), behind(null, NOV)], ["2026-11-20", "2026-10-20", null, null, null]);
+  // 1:00 am on 30 November in India is still the 29th in UTC.
+  assert.equal(reviewsBehind({ lastSyncAt: new Date("2026-11-29T19:30:00Z") }, NOV), null);
 });
 test("a client report names the reviews that can be missing, and only for its own days", () => {
   const missing = (places, to, lastError = null) => reviewsMissing(link(places, to && new Date(`${to}T02:00:00Z`), lastError), NOV), BROKEN = { ...READ, ...FAILED };

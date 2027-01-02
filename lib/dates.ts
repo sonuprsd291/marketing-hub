@@ -6,6 +6,8 @@ export const ymd = (d: Date) => format(d, "yyyy-MM-dd");
 const IST_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" });
 /** Today's date in India time, as yyyy-MM-dd. */
 export const today = () => IST_DAY.format(new Date());
+/** The India date a moment falls on, as yyyy-MM-dd. */
+export const indiaDay = (d: Date) => IST_DAY.format(d);
 /** Noon today (India date): a safe Date for month arithmetic in any time zone. */
 export const todayDate = () => parseISO(`${today()}T12:00:00`);
 export const daysAgo = (n: number) => ymd(subDays(todayDate(), n));

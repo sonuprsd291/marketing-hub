@@ -82,6 +82,11 @@ export async function savePost(clientId: string, id: string, data: PostData, at:
   const r = await db.update(gbpItems).set({ data, scheduledAt: at, error: null, ...(mediaId ? { mediaId } : {}) }).where(and(own(clientId, id), eq(gbpItems.kind, "post"), eq(gbpItems.status, "draft"))).returning({ id: gbpItems.id });
   if (!r.length) throw new Error("This draft is no longer waiting.");
 }
+/** Adds, changes or (with null) removes a post's image. An approved post goes back to the approval list: what was approved has changed. */
+export async function setPostImage(clientId: string, id: string, mediaId: string | null) {
+  const r = await db.update(gbpItems).set({ mediaId, status: "draft", approvedBy: null, error: null }).where(and(own(clientId, id), eq(gbpItems.kind, "post"), inArray(gbpItems.status, ["draft", "approved"]))).returning({ id: gbpItems.id });
+  if (!r.length) throw new Error("This post is no longer waiting, so its image can't change here.");
+}
 /** Drafts and posts planned for later: nothing on Google changes. */
 export const discardItem = (clientId: string, id: string) => db.delete(gbpItems).where(and(own(clientId, id), inArray(gbpItems.status, ["draft", "approved"])));
 

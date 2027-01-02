@@ -13,7 +13,7 @@ import { saveLink } from "../lib/client-integrations.ts";
 import { syncGbp } from "../lib/gbp.ts";
 import { acceptOutsideEdits, outsideEdits } from "../lib/gbp-check.ts";
 import { configOf } from "../lib/gbp-locations-rules.ts";
-import { approveItem, discardItem, draftItem, itemsOf, markProduct, productToGoogle, productsOf, publishDueItems, removeFromGoogle, savePhoto, writePosts } from "../lib/gbp-items.ts";
+import { approveItem, discardItem, draftItem, itemsOf, markProduct, productToGoogle, productsOf, publishDueItems, removeFromGoogle, savePhoto, setPostImage, writePosts } from "../lib/gbp-items.ts";
 import { cleanPost } from "../lib/gbp-items-rules.ts";
 import { optimiseProfile, profileReport } from "../lib/gbp-optimise.ts";
 import { approveProfileChange, draftAttributes, profileChanges, profilePlaces, undoProfileChange } from "../lib/gbp-profile.ts";
@@ -72,6 +72,20 @@ test("an approved post waits for its time; a refusal returns it to the list with
   await approveItem(c.id, again.id, "o");
   assert.equal((await publishDueItems(new Date(Date.now() + 2 * 86400000))).sent, 1); assert.equal(posts["101"].length, 2);
 });
+test("a post's image: added, changed and removed; an approved post has to be approved again", async () => {
+  const one = await savePhoto(c.id, png(7)), two = await savePhoto(c.id, png(8)), at = new Date(Date.now() + 5 * 86400000);
+  await draftItem(c, ["101"], "post", post({ text: "A post that gets an image." }), { at });
+  const find = async () => { const all = await itemsOf(c.id, "post"); return [...all.waiting, ...all.planned].find((x) => x.data.text === "A post that gets an image."); };
+  const { id } = await find();
+  await setPostImage(c.id, id, one); assert.equal((await find()).mediaId, one);
+  await approveItem(c.id, id, "o@example.com"); assert.equal((await find()).status, "approved");
+  await setPostImage(c.id, id, two);
+  const back = await find(); assert.equal(back.status, "draft"); assert.equal(back.approvedBy, null); assert.equal(back.mediaId, two); assert.equal(back.scheduledAt.getTime(), at.getTime());
+  await setPostImage(c.id, id, null); assert.equal((await find()).mediaId, null);
+  await assert.rejects(setPostImage("00000000-0000-4000-8000-000000000000", id, one), /no longer waiting/);
+  await discardItem(c.id, id);
+});
+
 test("a send that was cut off is never repeated by itself", async () => {
   await db.insert(gbpItems).values({ clientId: c.id, location: "101", kind: "post", data: post(), status: "sending", sentAt: new Date(Date.now() - 3600000) });
   const n = posts["101"].length; await publishDueItems();

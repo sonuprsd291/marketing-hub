@@ -5,7 +5,7 @@
  * Pure: no server imports, so scripts/test-gbp-locations.mjs can load it.
  */
 
-import { daysAgo, prettyDate, type Range } from "./dates";
+import { daysAgo, indiaDay, prettyDate, type Range } from "./dates";
 import { unreadDays } from "./read-days-rules";
 
 export type GbpPlace = {
@@ -97,7 +97,7 @@ export function reviewsUnread(link: ReviewLink): string | null {
 }
 /** The day of the last full sync, when some of these days (yesterday, if not given) came after it. Null when the sync is up to date. */
 export function reviewsBehind(link: Pick<ReviewLink, "lastSyncAt">, r: Range = { start: daysAgo(1), end: daysAgo(1) }): string | null {
-  const to = link.lastSyncAt?.toISOString().slice(0, 10);
+  const to = link.lastSyncAt && indiaDay(link.lastSyncAt);
   return to && unreadDays(r, { from: null, to }).late ? to : null;
 }
 /** Why newer reviews can be missing from a list or a count: the last full sync is too old, or a branch did not load. Null when they are all here. */
