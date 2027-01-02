@@ -151,9 +151,9 @@ function KwTable({ rows, hint, targets }: { rows: { id: number; query: string; c
             <td className="text-right tabular-nums">{num(k.clicks)}</td>
             <td className="text-right tabular-nums">{num(k.impressions)}</td>
             <td className="text-right tabular-nums">{ctrText(k.ctr, k.impressions, 2)}</td>
-            <td className="whitespace-nowrap text-right tabular-nums">
+            <td className="text-right tabular-nums">
               {positionText(k.position, k.impressions)}
-              {k.prevPosition && enoughData(k.impressions) ? <div className="text-xs"><Delta cur={k.position} prev={k.prevPosition} invert places /></div> : null}
+              {k.prevPosition && enoughData(k.impressions) ? <div className="whitespace-nowrap text-xs"><Delta cur={k.position} prev={k.prevPosition} invert places /></div> : null}
             </td>
           </tr>
         ))}

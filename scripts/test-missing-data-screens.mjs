@@ -43,13 +43,15 @@ function hub(standIns) {
   };
   return load;
 }
-/** What a person reads, as one line: "540 ↑5.9% good". */
-async function seen(node) {
+/** What a person reads, as one line: "540 ↑5.9% good". `cell` hears of every table cell: its text and its classes. */
+async function seen(node, cell = nothing) {
   const text = async (n) => {
     if (n === null || n === undefined || typeof n === "boolean") return "";
     if (Array.isArray(n)) return (await Promise.all(n.map(text))).join("");
     if (typeof n !== "object") return String(n);
-    return typeof n.type === "function" ? text(await n.type(n.props)) : ` ${await text(n.props.children)} `;
+    if (typeof n.type === "function") return text(await n.type(n.props));
+    const inner = await text(n.props.children); if (n.type === "td") cell(inner, n.props.className ?? "");
+    return ` ${inner} `;
   };
   return (await text(node)).replace(/\s+/g, " ").trim();
 }
@@ -363,7 +365,8 @@ const lines = (page, from, to) => {
 };
 const FEW = "Too little data Too little data", RATES = { steady: "9.00% 5.2", "rare now": FEW, "rare before": "2.00% 6.0", "exactly ten": "10.00% 8.0", "never clicked": "0.00% 15.0", "first seen": "2.50% 9.5" };
 test("Search performance, its tables: under 10 impressions is too little data for a click rate or a position, and nothing is compared with one", async () => {
-  const Page = hub(edges(client(), { ...SEARCHES, standIns: { ...SEARCHES.standIns, "components/bing-panel.tsx": every(nothing) } }))("app/(app)/seo/performance/page.tsx").default, page = await seen(await Page({ searchParams: DATES }));
+  const Page = hub(edges(client(), { ...SEARCHES, standIns: { ...SEARCHES.standIns, "components/bing-panel.tsx": every(nothing) } }))("app/(app)/seo/performance/page.tsx").default, few = [], page = await seen(await Page({ searchParams: DATES }), (text, className) => text.includes("Too little data") && few.push(className));
+  assert.ok(few.length && !few.some((c) => c.includes("whitespace-nowrap")), "the words may wrap: on one line they push the position out of the card on a laptop");
   assert.deepEqual(lines(page, "Top queries · selected dates", "Top pages"), { ...RATES, steady: "9.00% 5.2 ↑0.9 good", "exactly ten": "10.00% 8.0 ↑1.0 good", "never clicked": "0.00% 15.0 ↑2.0 good" });
   assert.deepEqual(lines(page, "Quick wins — positions 4–7", "Striking distance"), { steady: "9.00% 5.2 ↑0.9 good", "rare before": "2.00% 6.0" }, "9 impressions before: not up 22 places");
   assert.deepEqual(lines(page, "Top pages · selected dates", "Next step"), RATES);
