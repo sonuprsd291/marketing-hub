@@ -58,31 +58,17 @@ export async function proposeFromIssue(issueId: string) {
         `${brandContext(c)}${await learnedContext(c.id, "website_copy")}\nURL: ${issue.url}\nTitle: ${title}\nCurrent H1: ${current || "(none)"}\nPage text: ${text}`, 300));
       ids.push((await proposeChange({ ...base, field: "h1", after: h1, before: current, reason: issue.title })).id);
     } else {
-      // 1) What a person already wrote: caption or a real title. 2) The rest: a vision model looks at the picture itself,
-      // with the page context. 3) No model can see images: a meaningful file name, marked as a guess to check.
-      // Never the heading above it or a text-only AI guess: same words on many images reads as keyword stuffing.
       // Theme images (logo, icons…) are a separate site-wide issue: fixed once in the media library, not per page.
       const themeRow = await db.query.seoIssues.findFirst({ where: and(eq(seoIssues.clientId, c.id), eq(seoIssues.kind, "theme_images_no_alt")) });
       const theme = new Set(((themeRow?.detail as { images?: string[] } | undefined)?.images ?? []));
       const imgs = imagesWithoutAlt(html, issue.url, 40).filter((i) => !theme.has(imageKey(i.src))).slice(0, 30);
       if (!imgs.length) throw new Error("No images without alt text were found on the live page. Rescan to refresh this issue.");
-      const alts = new Map<string, { alt: string; how: string }>();
-      for (const i of imgs) { const h = humanAlt(i); if (h) alts.set(i.src, h); }
-      const rest = imgs.filter((i) => !alts.has(i.src));
-      const seen = await describeImages(c, title, issue.url, rest);
-      let decorative = 0;
-      for (const i of rest) {
-        const v = seen.get(i.src);
-        if (v === "") { decorative++; continue; }
-        if (v) { alts.set(i.src, { alt: v, how: "described by AI from the picture itself; check it matches" }); continue; }
-        const f = altFromFilename(i.src);
-        if (f) alts.set(i.src, { alt: f, how: "guessed from its file name (no AI could see the image); open the image and check it" });
-      }
+      const { alts, decorative } = await altTexts(c, { title, url: issue.url }, imgs);
       for (const [src, a] of alts) {
-        try { ids.push((await proposeChange({ ...base, field: "alt", after: a.alt, before: "", target: { src }, reason: `Image has no alt text. Suggested ${a.how}.` })).id); } catch { /* skip one bad image */ }
+        try { ids.push((await proposeChange({ ...base, field: "alt", after: a.alt, before: "", target: { src }, reason: `This image has no text. ${a.how}` })).id); } catch { /* skip one bad image */ }
       }
-      const left = imgs.length - alts.size - decorative;
-      if (!ids.length) throw new Error(decorative === imgs.length ? "These images look decorative (patterns, icons, dividers): they need no alt text." : `${left} image${left === 1 ? "" : "s"} could not be described: the AI provider cannot see images and the file names say nothing. Describe ${left === 1 ? "it" : "them"} by hand, or add a vision-capable model in Settings → AI.`);
+      const left = imgs.length - alts.size - decorative.length;
+      if (!ids.length) throw new Error(decorative.length === imgs.length ? "These images look decorative (patterns, icons, dividers): they need no alt text." : `${left} image${left === 1 ? "" : "s"} could not be described: the AI provider cannot see images and the file names say nothing. Describe ${left === 1 ? "it" : "them"} by hand, or add a vision-capable model in Settings → AI.`);
     }
   } else if (CANON.includes(issue.kind)) {
     const self = issue.kind === "canonical_insecure" ? issue.url.replace(/^http:/, "https:") : issue.url;
@@ -95,6 +81,26 @@ export async function proposeFromIssue(issueId: string) {
   }
   await db.update(seoIssues).set({ status: "awaiting_approval", fix: { ...issue.fix, proposed: { at: new Date().toISOString(), changeIds: ids } } }).where(eq(seoIssues.id, issue.id));
   return ids.length;
+}
+
+export type AltTexts = { alts: Map<string, { alt: string; how: string }>; /** Pictures that are only decoration: they need no text. */ decorative: string[] };
+/**
+ * A text for each picture. 1) What a person already wrote: caption or a real title. 2) The rest: a vision model looks at the picture itself,
+ * with the page context. 3) No model can see images: a meaningful file name, marked as a guess to check.
+ * Never the heading above it or a text-only AI guess: same words on many images reads as keyword stuffing.
+ */
+export async function altTexts(c: { name: string }, page: { title: string; url: string }, imgs: ImageInfo[]): Promise<AltTexts> {
+  const alts: AltTexts["alts"] = new Map(), decorative: string[] = [];
+  for (const i of imgs) { const h = humanAlt(i); if (h) alts.set(i.src, h); }
+  const rest = imgs.filter((i) => !alts.has(i.src)), seen = await describeImages(c, page.title, page.url, rest);
+  for (const i of rest) {
+    const v = seen.get(i.src);
+    if (v === "") { decorative.push(i.src); continue; }
+    if (v) { alts.set(i.src, { alt: v, how: "The AI described it from the picture itself; check that it matches." }); continue; }
+    const f = altFromFilename(i.src);
+    if (f) alts.set(i.src, { alt: f, how: "No AI could see the picture, so this is a guess from its file name; open the image and check it." });
+  }
+  return { alts, decorative };
 }
 
 /**

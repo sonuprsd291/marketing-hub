@@ -162,16 +162,16 @@ test("page changes: the table and the “Safe change” box", async () => {
 });
 
 // ─── Products ───────────────────────────────────────────
-test("products: the table, and what sells through ads", async () => {
-  const audit = { at: "", checked: 4, total: 4, rows: ROWS.map((r) => ({ ...r, url: `https://acme.example/${r.query}`, h1: r.query, title: "T", issues: ["Title too long"] })) };
-  const { ProductSeo } = load("components/product-seo.tsx", { "@/lib/queries": { findClient: async () => acme, selectedClientId: async () => "c1" }, "@/lib/seo-pages": { SEO_PAGE: {} }, "@/lib/product-seo": { loadProductAudit: async () => audit }, "./steps": { withCurrent: (s) => s }, "./ui": { Card: "section", Badge: "b" } });
-  assert.deepEqual(cells(await draw(ProductSeo({ searchParams: {} }))).slice(1).map((c) => c[4]), ["400 impr. · pos 8.24", "10 impr. · pos 12", "6 impr. · too little data", "—"]);
+test("products: how often each one was seen, and what sells through ads", async () => {
+  const math = require("../lib/product-seo-math.ts"), rows = ROWS.map((r) => ({ url: `https://acme.example/products/${encodeURIComponent(r.query)}`, h1: r.query, title: "T", meta: "", images: [], queries: [], readAt: new Date().toISOString() })), seen = new Map(ROWS.map((r, i) => [math.productKey(rows[i].url), { impressions: r.impressions, clicks: r.clicks, position: r.impressions ? r.position : null }]));
+  assert.deepEqual(math.productList(rows, [], new Map(), seen).map((p) => math.seenText(p.seen)), ["Seen 400 times in Google in 4 weeks, 30 clicks", "Seen 10 times in Google in 4 weeks, 0 clicks", "Seen 6 times in Google in 4 weeks, 1 click", "Not seen in Google in the last 4 weeks"]);
   const offer = { offerId: "a1", title: "Acme part", description: "x".repeat(200), link: "", brand: "Acme", color: "", size: "", material: "", gtin: true, image: "", status: "ELIGIBLE", issues: [], clicks: 5, impressions: 100, ads: { spend: 100, clicks: 20, conversions: 4, value: 900 } };
   const says = (impressions, position) => productFindings([offer], { issues: [], impressions, clicks: 0, position, queries: [] }, 25).map((f) => f.text).find((t) => t.startsWith("Sells through ads"));
   assert.equal(says(10, 18), "Sells through ads, but sits at position 18 in free Google results. Improve this page first");
   assert.equal(says(6, 18), "Sells through ads, but was seen only 6 times in free Google results. Improve this page first");
   assert.equal(says(1, 18), "Sells through ads, but was seen only once in free Google results. Improve this page first");
   assert.equal(says(0, null), "Sells through ads, but gets no views in free Google results. Improve this page first");
+  assert.equal(says(null, null), undefined, "unknown figures are no reason to say it isn't seen");
 });
 
 // ─── Find a keyword ─────────────────────────────────────

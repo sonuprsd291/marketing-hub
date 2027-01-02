@@ -2789,6 +2789,13 @@ details:where(:is([class*="rounded-"],.hub-card.p-5):not(.channel-nav,.custom-da
 .tick-head{display:flex;align-items:center;gap:12px;font-size:14px;cursor:pointer}
 .tick-head>span:first-of-type{flex:1;min-width:0}
 .tick-n{flex:none;font-size:12px;color:var(--muted)}
+/* A row to tick: what it is on the left, what is behind a click on the right and, once open, below it. */
+.pick-row{position:relative;padding:12px 20px;font-size:14px;line-height:1.45}
+.pick-row>label{display:flex;align-items:flex-start;gap:12px;cursor:pointer}
+.pick-row>label>input{margin-top:3px}
+.pick-row>details{margin-left:28px}
+.pick-row>details[open]{padding-bottom:6px}
+@media (min-width:640px){.pick-row>label{padding-right:150px}.pick-row>details>summary{position:absolute;top:10px;right:16px}.pick-row>details[open]{margin-top:10px}}
 .link-group{border-top:1px solid var(--line);padding:16px 20px}
 .link-group:first-child{border-top:0}
 .link-group>details{margin:8px 0 0 28px}

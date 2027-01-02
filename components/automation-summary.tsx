@@ -8,7 +8,7 @@ import { ACTION_LABEL, ALLOWED } from "@/lib/paid-limits";
 import { AUTO_JOBS, modeName } from "@/lib/seo-autopilot-policy";
 import type { AdAction } from "@/lib/db";
 
-const JOB: Record<string, string> = { technical: "Technical", ctr: "CTR rewrites", refresh: "Refresh", articles: "Articles", links: "Internal links", products: "Product SEO" };
+const JOB: Record<string, string> = { technical: "Technical", ctr: "CTR rewrites", refresh: "Refresh", articles: "Articles", links: "Internal links", products: "Product pages" };
 const MODE = { review: ["Drafts", "bg-slate-100 text-slate-700"], approve: ["Auto-approve", "bg-blue-50 text-blue-700"], live: ["Auto go-live", "bg-green-50 text-green-700"] } as const;
 const Pill = ({ m }: { m: keyof typeof MODE }) => <span className={`ml-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${MODE[m][1]}`}>{MODE[m][0]}</span>;
 const Off = () => <span className="text-slate-400">Off</span>;

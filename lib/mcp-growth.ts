@@ -23,7 +23,7 @@ async function view(c: Client, g: GrowthCheck, limit: number) {
         findings: r.findings.map((f) => ({ area: f.area, problem: f.text, hubCanDraft: f.fix === "hub" })),
         shopping30d: isUnread([r]) ? null : { clicks: r.offers.reduce((s, o) => s + (o.clicks ?? 0), 0), impressions: r.offers.reduce((s, o) => s + (o.impressions ?? 0), 0) },
         shoppingAds30d: ads && { spend: r2(ads.spend), sales: r2(ads.conversions), salesValue: r2(ads.value) },
-        freeGoogle28d: r.seo && noChance({ clicks: r.seo.clicks, impressions: r.seo.impressions, position: r.seo.position }), searchesNotInTitle: r.missingWords, waitingForApproval: [...(r.titleDraft ? ["Shopping title"] : []), ...(r.pageDrafts.length ? ["page text"] : [])],
+        freeGoogle28d: r.seo?.impressions == null ? null : noChance({ clicks: r.seo.clicks ?? 0, impressions: r.seo.impressions, position: r.seo.position }), searchesNotInTitle: r.missingWords, waitingForApproval: [...(r.titleDraft ? ["Shopping title"] : []), ...(r.pageDrafts.length ? ["page text"] : [])],
       };
     }),
     more: Math.max(0, todo.length - limit),

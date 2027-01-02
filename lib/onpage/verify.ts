@@ -39,7 +39,7 @@ export function extractField(html: string, field: ChangeField, target: Record<st
     case "noindex": { const r = metaBy(head, "name", "robots"); return r !== null && /noindex/i.test(r) ? "noindex" : "index"; }
     case "alt": {
       const key = imageKey(target.src ?? "");
-      const tag = [...html.matchAll(/<img\b[^>]*>/gi)].map((m) => m[0]).find((t) => imageKey(attr(t, "src") ?? attr(t, "data-src") ?? "") === key);
+      const tag = [...html.matchAll(/<img\b[^>]*>/gi)].map((m) => m[0]).find((t) => [attr(t, "src"), attr(t, "data-src")].some((src) => !!src && imageKey(src) === key));
       return tag ? attr(tag, "alt") ?? "" : null;
     }
     case "site_file": return html.trim() && !/^\s*<(!doctype|html)/i.test(html) ? html : null;
@@ -95,7 +95,11 @@ export function isLive(html: string, field: ChangeField, after: string, target: 
   if (field === "canonical") return canonUrl(cur) === canonUrl(after);
   if (field === "noindex") return cur === after;
   if (field === "h1") return norm(cur).includes(norm(after));
-  return norm(cur) === norm(after);
+  const now = norm(cur), want = norm(after);
+  if (now === want || field !== "title") return now === want;
+  // Many shop themes print the shop's name after every title, so the page shows the new title plus that.
+  const shop = norm(metaBy(html.split(/<\/head>/i)[0], "property", "og:site_name") ?? "");
+  return !!shop && ["|", "–", "—", "-", "·", "•"].some((sep) => now === `${want} ${sep} ${shop}`);
 }
 
 /** A robot check that answers like a page: its title is not the page's own. */
@@ -111,6 +115,8 @@ const address = (u: string) => {
 };
 /** A sign-in, password or maintenance page stands in front of the whole site; the page itself has not moved. */
 const WALL = /^(\/[a-z]{2}(-[a-z]{2})?)?\/(password|login|signin|sign-in|wp-login\.php|account\/login|maintenance|coming-soon)$/;
+/** The page couldn't be seen: the website asked for a password or a sign-in, or is closed for maintenance. */
+export const behindWall = (requested: string, final: string | null | undefined) => { try { return !!final && WALL.test(address(final).path) && !WALL.test(address(requested).path); } catch { return false; } };
 
 /**
  * The page an address now redirects to, or null when it is still served in its own place. http/https, www, a trailing
@@ -120,7 +126,7 @@ export function movedTo(requested: string, final: string | null | undefined): st
   if (!final) return null;
   try {
     const from = address(requested), to = address(final);
-    if (WALL.test(to.path) && !WALL.test(from.path)) return null;
+    if (behindWall(requested, final)) return null;
     const sameHost = from.host === to.host || from.host.endsWith(".myshopify.com");
     const samePath = from.path === to.path || (to.path.endsWith(from.path) && /^\/[a-z]{2}(-[a-z]{2})?$/.test(to.path.slice(0, to.path.length - from.path.length)));
     if (sameHost && samePath) return null;

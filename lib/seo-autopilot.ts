@@ -20,7 +20,8 @@ import { proposeRefresh } from "./onpage/proposals";
 import { advanceChanges } from "./autopilot-advance";
 import { queueNextFixes } from "./tech-fix-queue";
 import { busyLinkPages, scanInternalLinks, sendLinks, isSent } from "./internal-links";
-import { auditProducts, writeProductFixes } from "./product-seo";
+import { auditProducts, productView, writeProductFixes } from "./product-seo";
+import { offered } from "./product-seo-math";
 import { weeklySeoIdeas } from "./channel-plans";
 import { aiFeatureOn } from "./ai-features";
 import { AUTOPILOT_TZ, autopilotKey, parseAutopilot, failMarkerKey, digestMarkerKey, GMB_WEEKLY_BRIEF, approvalKind, APPROVAL_LABEL, type AutopilotConfig, type ApprovalKind } from "./seo-autopilot-policy";
@@ -69,11 +70,11 @@ async function linksWeekly(c: Client) {
   return r.rows.length > 0;
 }
 
-/** Weekly (Shopify / WooCommerce): recheck products and write fixes for the 10 busiest products with problems. */
-async function productsWeekly(c: Client) {
+/** Weekly (Shopify / WooCommerce): reads the next products in turn and writes new texts for the 10 most seen ones that need them. What a person rejected lately isn't offered again. */
+export async function productsWeekly(c: Client) {
   if (!["shopify", "woocommerce"].includes(c.websiteType ?? "")) return false;
-  const audit = await auditProducts(c, 40); // smaller weekly batch keeps one worker run short
-  const todo = audit.rows.filter((r) => r.issues.length && !r.sentAt).slice(0, 10).map((r) => r.url);
+  await auditProducts(c, { most: 40, seconds: 60 }); // a smaller batch keeps one worker run short
+  const todo = offered((await productView(c))?.list ?? []).slice(0, 10).map((p) => p.row.url);
   if (!todo.length) return false;
   const r = await writeProductFixes(c, todo);
   await advanceChanges(c, "products", r.rows);
