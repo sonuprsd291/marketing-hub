@@ -4,12 +4,13 @@
  */
 import { decode, movedTo } from "./onpage/verify";
 import { sentHome } from "./missing-page-rules";
+import { enoughData } from "./seo-number-rules";
 import { isArticle, isUtilityPage } from "./seo-safe-rules";
 import { sentenceAt } from "./sentence";
 import { aboutBan, brandFinder, type BrandFinder } from "./link-topic";
 
 export type PQ = { query: string; page: string; impressions: number; clicks: number; position: number };
-export type LinkTarget = { page: string; anchors: string[]; position: number; impressions: number; score: number; level?: "main" | "tracked"; by?: LinkBasis; /** The page's own main keyword. */ main?: string; /** A page that sells, not an article. */ sells?: boolean };
+export type LinkTarget = { page: string; anchors: string[]; /** The best one; 0 = not known, or seen too little. */ position: number; impressions: number; score: number; level?: "main" | "tracked"; by?: LinkBasis; /** The page's own main keyword. */ main?: string; /** A page that sells, not an article. */ sells?: boolean };
 /** Who chose the target: the approved keyword map, the page set in Rankings, or only what Google shows today. */
 export type LinkBasis = "map" | "rankings" | "google";
 export type LinkIdea = { id: string; source: string; target: string; /** The words as written on the page. */ anchor: string; snippet: string; /** Where the words start in the snippet. */ at: number; by: LinkBasis; sells: boolean; why: string; position: number | null; impressions: number; score: number; /** The words are in an article, not on a product or location page. */ article?: boolean };
@@ -23,6 +24,8 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Whole-word, case-insensitive match that tolerates any whitespace between words. */
 export const phraseRe = (phrase: string, flags = "i") => new RegExp(`(^|[^\\p{L}\\p{M}\\p{N}])(${phrase.trim().split(/\s+/).map(esc).join("\\s+")})(?=$|[^\\p{L}\\p{M}\\p{N}])`, `${flags}u`);
 
+/** The best position so far. One from under 10 impressions is chance and doesn't count. */
+const better = (best: number, r: PQ) => (!enoughData(r.impressions) ? best : best ? Math.min(best, r.position) : r.position);
 /**
  * Pages worth pointing links at: Google already shows them for a query at positions 4–30 (links can push them up),
  * with the query as the natural link text. Brand-only queries and single words are skipped.
@@ -39,10 +42,10 @@ export function linkTargets(rows: PQ[], brand: string, maxTargets = 25, level: (
     if (lv ? r.position < 1.5 || r.position > 50 || r.impressions < 1 : r.position < 4 || r.position > 30 || r.impressions < 20) continue;
     if (words(q) < 2 || words(q) > 6 || q.length < 8 || q.length > 60) continue;
     if (brandWords.length && brandWords.every((w) => q.includes(w))) continue;
-    const t = by.get(r.page) ?? { page: r.page, anchors: [], position: r.position, impressions: 0, score: 0 };
+    const t = by.get(r.page) ?? { page: r.page, anchors: [], position: 0, impressions: 0, score: 0 };
     if (lv) t.anchors.unshift(q); else if (t.anchors.length < 4) t.anchors.push(q);
     t.anchors = t.anchors.slice(0, 4);
-    t.impressions += r.impressions; t.position = Math.min(t.position, r.position); t.score += r.impressions * (31 - Math.min(r.position, 30)) * weight;
+    t.impressions += r.impressions; t.position = better(t.position, r); t.score += r.impressions * (31 - Math.min(r.position, 30)) * weight;
     if (lv && (t.level === undefined || lv === "main")) t.level = lv;
     by.set(r.page, t);
   }
@@ -183,7 +186,7 @@ const usable = (q: string) => words(q) >= 2 && words(q) <= 6 && q.length >= 8 &&
 export function linkWhy(t: LinkTarget, phrase: string): string {
   if (t.by === "map") return t.main && sameWords(t.main, phrase) ? "Main page for this keyword in your keyword map" : `Your keyword map gives this phrase to this page${t.main ? ` (main keyword “${t.main}”)` : ""}`;
   if (t.by === "rankings") return "The page you set for this keyword in Rankings";
-  return `No page in your keyword map has this phrase. Google shows this page for it (position ${Math.round(t.position * 10) / 10})`;
+  return `No page in your keyword map has this phrase. Google shows this page for it${t.position ? ` (position ${Math.round(t.position * 10) / 10})` : ""}`;
 }
 
 export type SourcePage = { url: string; paras: string[]; links: string[]; /** Its own main keyword, never linked away. */ own?: string | null; article?: boolean; /** Another brand this page is about. */ about?: string | null };
@@ -293,7 +296,7 @@ export async function findLinks(i: ScanInput): Promise<ScanResult> {
     if (o.main && !t.main) t.main = o.phrase;
     t.sells ||= o.sells;
     if (usable(o.phrase)) t.anchors.push(o.phrase);
-    const r = byQuery.get(o.phrase); if (r && samePage(r.page, o.page)) { t.impressions += r.impressions; t.position = t.position ? Math.min(t.position, r.position) : r.position; }
+    const r = byQuery.get(o.phrase); if (r && samePage(r.page, o.page)) { t.impressions += r.impressions; t.position = better(t.position, r); }
     t.score = t.impressions; targets.set(key, t);
   }
   const free = linkTargets(rows.filter((r) => !taken.has(flatPhrase(r.query)) && readable(r.page)), i.brand, 25, level);

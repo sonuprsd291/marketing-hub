@@ -75,5 +75,5 @@ test("one page under every spelling of its address", () => {
   assert.notEqual(pageKeyOf("https://x.com/a"), pageKeyOf("https://x.com/b"));
   assert.ok(urlVariants("https://x.com/hotels").includes("https://www.x.com/hotels/"));
   assert.ok(urlVariants("https://x.com").includes("https://x.com/"));
-  assert.deepEqual(compareSearches([{ query: "a", clicks: 1, impressions: 9, position: 6 }, { query: "b", clicks: 5, impressions: 9, position: 7 }], [{ query: "b", clicks: 1, impressions: 4, position: 31 }]), [{ query: "b", before: 7, after: 31 }, { query: "a", before: 6, after: null }]);
+  assert.deepEqual(compareSearches([{ query: "a", clicks: 1, impressions: 90, position: 6 }, { query: "b", clicks: 5, impressions: 90, position: 7 }], [{ query: "b", clicks: 1, impressions: 40, position: 31 }]), [{ query: "b", move: "7.0 → 31.0" }, { query: "a", move: "6.0 → not shown" }]);
 });

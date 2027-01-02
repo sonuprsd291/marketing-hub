@@ -151,11 +151,11 @@ export async function getResearch(clientId: string, id?: string | null) {
 export async function researchRows(c: Client, research: Pick<KeywordResearch, "ideas" | "gsc" | "goal" | "strategy">): Promise<IdeaRow[]> {
   const clientId = c.id, ideas = research.ideas, keys = ideas.map((i) => i.keyword);
   const [gsc, tracked] = keys.length ? await Promise.all([
-    db.select({ query: keywordStats.query, position: keywordStats.position, clicks: keywordStats.clicks }).from(keywordStats).where(and(eq(keywordStats.clientId, clientId), inArray(keywordStats.query, keys))),
+    db.select({ query: keywordStats.query, position: keywordStats.position, clicks: keywordStats.clicks, impressions: keywordStats.impressions, ctr: keywordStats.ctr }).from(keywordStats).where(and(eq(keywordStats.clientId, clientId), inArray(keywordStats.query, keys))),
     db.select({ k: rankKeywords.keyword }).from(rankKeywords).where(and(eq(rankKeywords.clientId, clientId), inArray(rankKeywords.keyword, keys))),
   ]) : [[], []];
   const g = new Map<string, GscLike>(research.gsc ? Object.entries(research.gsc) : []);
-  if (!research.gsc) for (const r of gsc) { const k = normKeyword(r.query), prev = g.get(k); if (!prev || r.clicks > prev.clicks) g.set(k, { position: r.position, clicks: r.clicks }); }
+  if (!research.gsc) for (const r of gsc) { const k = normKeyword(r.query), prev = g.get(k); if (!prev || r.clicks > prev.clicks) g.set(k, { position: r.position, clicks: r.clicks, impressions: r.impressions, ctr: Math.round(r.ctr * 10) / 10 }); }
   return ideaRows(ideas, g, new Set(tracked.map((t) => t.k)), goalTerms(research.goal), researchBrands(c, research));
 }
 /** Own brand (name, website) and other brands (profile competitors, plus brands the AI spotted when it built the plan). */
@@ -213,7 +213,7 @@ export async function buildStrategy(c: Client, research: KeywordResearch): Promi
   const rows = ideasForAi(await researchRows(c, research));
   if (!rows.length) throw new Error("This search has no keywords with search volume to plan with. Try broader seeds.");
   const path = (u: string | null) => u ? u.replace(/^https?:\/\/[^/]+/, "") || "/" : "-";
-  const list = rows.map((r) => `${r.keyword} | ${r.searches ?? (r.estimated ? `~${searchesOrEstimate(null, r.gsc)}` : "?")} | ${r.intent} | ${r.commercial ? "commercial" : "informational"} | ${r.goalFit ? "goal" : "-"} | ${r.brand === "own" ? "own" : r.brand === "competitor" ? `other: ${r.brandName}` : "-"} | ${r.position ?? "-"} | ${path(r.page)} | ${GSC_LABEL[r.gscStatus]}${r.tracked ? " | tracked" : ""}`).join("\n");
+  const list = rows.map((r) => `${r.keyword} | ${r.searches ?? (r.estimated ? `~${searchesOrEstimate(null, r.gsc)}` : "?")} | ${r.intent} | ${r.commercial ? "commercial" : "informational"} | ${r.goalFit ? "goal" : "-"} | ${r.brand === "own" ? "own" : r.brand === "competitor" ? `other: ${r.brandName}` : "-"} | ${r.position ?? (r.gsc ? "too little data" : "-")} | ${path(r.page)} | ${GSC_LABEL[r.gscStatus]}${r.tracked ? " | tracked" : ""}`).join("\n");
   const pages = await db.select({ page: pageStats.page, clicks: pageStats.clicks, impressions: pageStats.impressions }).from(pageStats).where(eq(pageStats.clientId, c.id)).orderBy(desc(pageStats.impressions)).limit(50);
   const raw = await aiJson<unknown>(
     `You are a senior SEO strategist. Turn keyword research into a practical plan for this business. COMMERCIAL KEYWORDS ARE THE PRIORITY: the plan exists to bring enquiries and sales, so pages for buying, local and comparing searches come first, and informational content only supports them. Use ONLY keywords from the list, spelled exactly as given; never invent keywords or numbers.

@@ -85,7 +85,7 @@ test("trend change compares last 3 months with the same months a year back", () 
 
 test("rows, filters and sorting", () => {
   const rows = ideaRows([idea("paper cup price", 1900), idea("how to make paper cups", 300), idea("paper cups near me", 50), idea("paper cups", null)],
-    new Map([["paper cup price", { position: 2.04, clicks: 40 }]]), new Set(["paper cups"]));
+    new Map([["paper cup price", { position: 2.04, clicks: 40, impressions: 600 }]]), new Set(["paper cups"]));
   assert.equal(rows[0].position, 2);
   assert.equal(rows[3].tracked, true);
   assert.deepEqual(filterIdeas(rows, { include: "cup price" }).map((r) => r.keyword), ["paper cup price"]);
@@ -149,7 +149,7 @@ test("AI strategy keeps only real keywords, once each, and only the client's own
 });
 
 test("ideas for the AI: everything ranked plus the best opportunities, capped", () => {
-  const rows = ideaRows([idea("a b", 10), idea("c d", null), idea("e f", 5000)], new Map([["c d", { position: 8, clicks: 1 }]]), new Set());
+  const rows = ideaRows([idea("a b", 10), idea("c d", null), idea("e f", 5000)], new Map([["c d", { position: 8, clicks: 1, impressions: 30 }]]), new Set());
   const out = ideasForAi(rows, 2).map((r) => r.keyword);
   assert.deepEqual(out, ["c d", "e f"]);
 });

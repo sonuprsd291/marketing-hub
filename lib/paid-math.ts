@@ -1,4 +1,5 @@
 /** Paid ads weekly checks. Pure: no server imports, so it can be unit-tested. */
+import { enoughData } from "./seo-number-rules";
 
 export type Finding = { type: "pacing" | "cpl" | "no_leads" | "ctr" | "fatigue" | "negatives" | "keywords" | "organic_overlap" | "seo_topic"; severity: "high" | "medium" | "low"; title: string; brief: string; data?: Record<string, unknown> };
 type Totals = { spend: number; leads: number; clicks: number; impressions: number };
@@ -56,14 +57,14 @@ export function searchTermFindings(rows: TermRow[], currency = "INR"): Finding[]
   return out;
 }
 
-export type OrganicRow = { query: string; position: number; clicks: number };
+export type OrganicRow = { query: string; position: number; clicks: number; impressions: number };
 /**
  * SEO ↔ paid. Paid terms where the site already ranks top 3 organically → test lower bids there.
  * Converting paid terms where the site doesn't rank organically → SEO article topics.
  */
 export function bridge(terms: TermRow[], organic: OrganicRow[], currency = "INR"): Finding[] {
   const org = new Map(organic.map((o) => [o.query.toLowerCase().trim(), o]));
-  const overlap = terms.filter((t) => { const o = org.get(t.term.toLowerCase()); return o && o.position <= 3 && o.clicks >= 5 && t.cost >= 200; }).sort((a, b) => b.cost - a.cost).slice(0, 8);
+  const overlap = terms.filter((t) => { const o = org.get(t.term.toLowerCase()); return o && enoughData(o.impressions) && o.position <= 3 && o.clicks >= 5 && t.cost >= 200; }).sort((a, b) => b.cost - a.cost).slice(0, 8);
   const topics = terms.filter((t) => { const o = org.get(t.term.toLowerCase()); return t.conversions >= 1 && (!o || o.position > 20); }).sort((a, b) => b.conversions - a.conversions).slice(0, 5);
   const out: Finding[] = [];
   if (overlap.length) out.push({ type: "organic_overlap", severity: "low", title: `Already top 3 on Google for ${overlap.length} paid term${overlap.length === 1 ? "" : "s"}: test lower bids`, brief: overlap.map((t) => `- “${t.term}”: organic position ${org.get(t.term.toLowerCase())!.position.toFixed(1)}, paid ${money(t.cost, currency)} this period`).join("\n") });

@@ -30,7 +30,7 @@ test('search terms: negatives for spend without conversions, keywords for conver
 });
 test('SEO bridge: top-3 organic overlap and converting terms with no organic ranking', () => {
   const terms = [{ term: 'gable top carton', status: 'NONE', clicks: 10, cost: 800, conversions: 0, campaign: 'S' }, { term: 'water carton price', status: 'NONE', clicks: 10, cost: 800, conversions: 2, campaign: 'S' }];
-  const f = bridge(terms, [{ query: 'gable top carton', position: 2, clicks: 40 }]);
+  const f = bridge(terms, [{ query: 'gable top carton', position: 2, clicks: 40, impressions: 500 }]);
   assert.deepEqual(f.map((x) => x.type), ['organic_overlap', 'seo_topic']);
   assert.equal(f[1].data.keyword, 'water carton price');
 });

@@ -7,10 +7,11 @@ import { useAllowed } from "./permissions";
 import { trackResearchKeywords, planArticle } from "@/app/(app)/seo/keyword-actions/actions";
 import { volumeLabel } from "@/lib/keyword-data-math";
 import {
-  filterIdeas, sortIdeas, topicWords, ideasCsv, articleTitle, cpcOf, parseFilterText, searchesOrEstimate, GSC_DAYS,
+  filterIdeas, sortIdeas, topicWords, ideasCsv, articleTitle, cpcOf, parseFilterText, positionOf, searchesOrEstimate, GSC_DAYS,
   INTENT_LABEL, INTENT_HELP, GSC_LABEL, GSC_HELP, BRAND_LABEL, BRAND_HELP, LENGTH_LABEL, LENGTH_HELP,
   type IdeaRow, type IdeaSort, type Intent, type GscStatus, type Brand, type KeywordLength,
 } from "@/lib/keyword-research-math";
+import { enoughData, TOO_LITTLE } from "@/lib/seo-number-rules";
 
 const INTENTS: Intent[] = ["buy", "local", "compare", "learn", "general"];
 const BRANDS: Brand[] = ["none", "own", "competitor"];
@@ -115,7 +116,7 @@ export function KeywordTable({ rows, clientId, researchId, seeds, currency, goal
         <td className="text-right tabular-nums">{r.estimated ? <span title="Estimated from Search Console impressions" className="text-slate-500">~{volumeLabel(searchesOrEstimate(null, r.gsc))}</span> : volumeLabel(r.searches)}</td>
         <td className="whitespace-nowrap text-right"><Spark trend={r.trend} />{r.change !== null && Math.abs(r.change) >= 0.1 && <span className="ml-1"><Trend dir={r.change > 0 ? "up" : "down"} good={r.change > 0}>{Math.min(999, Math.round(Math.abs(r.change) * 100))}%</Trend></span>}</td>
         <td className="text-right" title={r.standing}><span className="inline-flex items-center gap-1.5"><span className="block h-1.5 w-12 rounded bg-slate-100"><span className={`block h-1.5 rounded ${r.commercial ? "bg-emerald-500" : "bg-slate-400"}`} style={{ width: `${r.score}%` }} /></span><span className="w-6 tabular-nums">{r.score}</span></span></td>
-        {hasGsc && <td className="text-right tabular-nums" title={r.gsc ? `${r.gsc.impressions} impressions · ${r.gsc.clicks} clicks · CTR ${r.gsc.ctr}%` : undefined}>{r.position ?? <span className="text-slate-400">—</span>}</td>}
+        {hasGsc && <td className="text-right tabular-nums" title={r.gsc ? `${r.gsc.impressions} impressions · ${r.gsc.clicks} clicks · CTR ${enoughData(r.gsc.impressions) ? `${r.gsc.ctr}%` : TOO_LITTLE}` : undefined}>{positionOf(r) ?? <span className="text-slate-400">—</span>}</td>}
         {hasGsc && <td className="max-w-[260px]">{r.page ? <a href={r.page} target="_blank" rel="noreferrer" className="block truncate text-xs text-blue-700" title={r.gsc && r.gsc.pages.length > 1 ? r.gsc.pages.map((p) => `${path(p.page)} (${p.impressions} impr.)`).join("\n") : r.page}>{path(r.page)}</a> : null}
           <span title={GSC_HELP[r.gscStatus]}><Badge tone={GSC_TONE[r.gscStatus]}>{GSC_LABEL[r.gscStatus]}</Badge></span></td>}
         <td className="whitespace-nowrap text-right tabular-nums text-slate-600" title={[r.lowBid !== null && r.highBid !== null ? `${money(r.lowBid)} – ${money(r.highBid)}` : "", r.competition ? `Ad competition: ${r.competition}` : ""].filter(Boolean).join(" · ") || undefined}>{money(cpcOf(r))}</td>

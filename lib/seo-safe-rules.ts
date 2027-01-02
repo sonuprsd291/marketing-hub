@@ -4,6 +4,7 @@
  * Pure (no server imports) so scripts/test-seo-safe-rules.mjs can import it.
  */
 import { PLACES, coreOf, type SopIntent } from "./seo-sop-keywords";
+import { positionText, TOO_LITTLE } from "./seo-number-rules";
 import { pageKind } from "./serp-mix-rules";
 
 // ─── 1. Existing pages first ────────────────────────────
@@ -143,8 +144,12 @@ export function freezeBlock(r: FreezeRow | null | undefined, field: string, befo
   return `This page changed on ${nice(r.changedOn)} and is frozen until ${nice(r.freezeUntil)}, so its result can be read. If this can't wait, end the freeze in the Keyword Review first.`;
 }
 const nice = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-/** The same searches before and after, biggest first. Position null = Google didn't show the page for it. */
+/** A page's numbers keep this many of its searches, biggest first. */
+export const PAGE_SEARCHES = 25;
+/** “8.0 → 6.1”. Too few views on both sides is said once. */
+export const moveText = (before: string, after: string) => (before === TOO_LITTLE && after === TOO_LITTLE ? TOO_LITTLE : `${before} → ${after}`);
+/** The same searches before and after, biggest first. One missing from a full list may still have been shown, so it is only called “not shown” when the list holds them all. */
 export function compareSearches(before: PageSearch[], after: PageSearch[], limit = 5) {
-  const now = new Map(after.map((r) => [r.query, r]));
-  return [...before].sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions).slice(0, limit).map((b) => ({ query: b.query, before: b.position, after: now.get(b.query)?.position ?? null }));
+  const now = new Map(after.map((r) => [r.query, r])), missing = after.length < PAGE_SEARCHES ? "not shown" : `not in the top ${PAGE_SEARCHES}`;
+  return [...before].sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions).slice(0, limit).map((b) => { const a = now.get(b.query); return { query: b.query, move: moveText(positionText(b.position, b.impressions), a ? positionText(a.position, a.impressions) : missing) }; });
 }

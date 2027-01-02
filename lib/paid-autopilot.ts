@@ -63,7 +63,7 @@ export async function runPaidChecks(c: Client, week: string, platform: Platform,
     if (cfg.searchTerms) findings.push(...searchTermFindings(terms, cur));
   }
   if (cfg.seoBridge && terms.length) {
-    const organic = await db.select({ query: keywordStats.query, position: keywordStats.position, clicks: keywordStats.clicks }).from(keywordStats).where(eq(keywordStats.clientId, c.id));
+    const organic = await db.select({ query: keywordStats.query, position: keywordStats.position, clicks: keywordStats.clicks, impressions: keywordStats.impressions }).from(keywordStats).where(eq(keywordStats.clientId, c.id));
     findings.push(...bridge(terms, organic, cur));
   }
   // Skip anything already waiting from the last 3 weeks with the same title.

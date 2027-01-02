@@ -21,7 +21,7 @@ import {
 } from "@/lib/seo-sop-keywords";
 import { QUERY_TYPES, QUERY_TYPE_LABEL, QUERY_SOURCE_LABEL, PLACEMENT_LABEL, typeCoverage, passed, type Check, type QuerySource } from "@/lib/seo-sop-content";
 import { riskFor, pageNumbers, type PageNumbers, type ReleaseResult } from "@/lib/seo-safe";
-import { FREEZE_DAYS, isFrozen, pageKeyOf, releaseWindows } from "@/lib/seo-safe-rules";
+import { compareSearches, FREEZE_DAYS, isFrozen, moveText, pageKeyOf, releaseWindows } from "@/lib/seo-safe-rules";
 import { daysAgo, today } from "@/lib/dates";
 import { ownAreas } from "@/lib/area-rules";
 import { ASSISTANTS, ASSISTANT_LABEL, aiPrompts, afterPublishChecks, AI_CRAWLERS, type CrawlerAccess, type LlmsAudit } from "@/lib/seo-sop-site";
@@ -36,7 +36,7 @@ import { KeywordResearch } from "@/components/research-screen";
 import { requireUser } from "@/lib/auth";
 import { isSpamResult, spamState, SPAM_SAYS, type SpamPageRow } from "@/lib/spam-rules";
 import { KeywordMap } from "@/components/keyword-map";
-import { sumVolumes } from "@/lib/seo-number-rules";
+import { enoughData, positionText, sumVolumes } from "@/lib/seo-number-rules";
 import * as A from "@/app/(app)/seo/sop-actions/actions";
 
 type Sp = Record<string, string | string[] | undefined>;
@@ -173,7 +173,7 @@ function Releases({ c, w, back }: { c: Client; w: Workbook; back: string }) {
   const rows = w.releases.filter((r) => r.result || !r.endedAt);
   const state = (r: SeoRelease) => {
     const x = r.result as ReleaseResult | null;
-    if (x) return <><Badge tone={VERDICT_BADGE[x.verdict][0]}>{VERDICT_BADGE[x.verdict][1]}</Badge>{x.searches.map((s) => <span key={s.query} className="block text-[11px] text-slate-500">{s.query}: {s.before.toFixed(1)} → {s.after === null ? "not shown" : s.after.toFixed(1)}</span>)}</>;
+    if (x) return <><Badge tone={VERDICT_BADGE[x.verdict][0]}>{VERDICT_BADGE[x.verdict][1]}</Badge>{compareSearches((r.baseline as PageNumbers).searches, x.after.searches).map((s) => <span key={s.query} className="block text-[11px] text-slate-500">{s.query}: {s.move}</span>)}</>;
     return isFrozen(r, today()) ? <Badge tone="blue">Frozen until {niceDay(r.freezeUntil)}</Badge> : <span className="text-xs text-slate-500">Comparing once Search Console has the data (from {niceDay(releaseWindows(r.changedOn).readyOn)})</span>;
   };
   return <Card title="Changed pages" padded={false} className="mt-5">
@@ -182,7 +182,7 @@ function Releases({ c, w, back }: { c: Client; w: Workbook; back: string }) {
       {rows.slice(0, 60).map((r) => { const b = r.baseline as PageNumbers | null, x = (r.result as ReleaseResult | null)?.after; return <tr key={r.id} className="align-top">
         <td className="max-w-[260px]"><a href={r.url} target="_blank" rel="noreferrer" className="link break-all text-xs">{short(r.url)}</a>{r.note && <span className="block text-[11px] text-slate-500">{r.note}</span>}</td>
         <td className="text-xs">{niceDay(r.changedOn)}<span className="block text-slate-400">{r.source === "outside" ? "Outside the Hub" : "Through the Hub"}{r.by ? ` · ${r.by}` : ""}</span></td>
-        <td className="text-right tabular-nums">{b ? num(b.clicks) : "—"}{x ? ` → ${num(x.clicks)}` : ""}</td><td className="text-right tabular-nums">{b?.impressions ? b.position.toFixed(1) : "—"}{x ? ` → ${x.impressions ? x.position.toFixed(1) : "—"}` : ""}</td>
+        <td className="text-right tabular-nums">{b ? num(b.clicks) : "—"}{x ? ` → ${num(x.clicks)}` : ""}</td><td className="text-right tabular-nums">{x ? moveText(positionText(b?.position, b?.impressions), positionText(x.position, x.impressions)) : positionText(b?.position, b?.impressions)}</td>
         <td>{state(r)}</td>
         <td>{isFrozen(r, today()) && <form action={A.endFreeze}><Hidden c={c} back={back} /><input type="hidden" name="id" value={r.id} /><SubmitButton className="btn btn-sm" confirm="End the freeze? This change can't be compared afterwards.">End freeze</SubmitButton></form>}</td>
       </tr>; })}
@@ -305,7 +305,7 @@ async function SafeChange({ c, p, w, drafts }: { c: Client; p: SeoPage; w: Workb
   const [base, risk] = await Promise.all([open ? open.baseline as PageNumbers | null : pageNumbers(c.id, p.url!, win), riskFor(c.id, p.url!)]);
   const waiting = drafts.filter((d) => d.status === "draft").length;
   const rows: [string, React.ReactNode][] = [
-    ["Before", base ? `${num(base.clicks)} clicks, ${num(base.impressions)} impressions${base.impressions ? `, average position ${base.position.toFixed(1)}` : ""} (${niceDay(base.start)} to ${niceDay(base.end)}). ${open ? "Saved." : "Saved when the change goes live."}` : "Not enough Search Console data stored for these four weeks."],
+    ["Before", base ? `${num(base.clicks)} clicks, ${num(base.impressions)} impressions${base.impressions ? `, ${enoughData(base.impressions) ? `average position ${base.position.toFixed(1)}` : "too little data for a position"}` : ""} (${niceDay(base.start)} to ${niceDay(base.end)}). ${open ? "Saved." : "Saved when the change goes live."}` : "Not enough Search Console data stored for these four weeks."],
     ["At stake", risk.level === "loses" ? <>{num(risk.clicks)} clicks in 90 days{risk.searches.length ? <> and these rankings: {risk.searches.slice(0, 5).map((s) => `${s.query} (${s.position.toFixed(1)})`).join(", ")}{risk.searches.length > 5 ? ` and ${risk.searches.length - 5} more` : ""}. Keep these words in the title, H1 and text.</> : "."}</> : risk.level === "none" ? "Nothing: no clicks and no top-20 rankings in 90 days." : risk.text],
     ["Preview", waiting ? `${waiting} draft${waiting === 1 ? "" : "s"} below, now and new side by side.` : "No drafts waiting."],
     ["Publish", <Link key="a" href={`/inbox?tab=website&client=${c.id}`} className="link">Approve in Approvals</Link>],

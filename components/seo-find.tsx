@@ -11,6 +11,8 @@ import { seoQueue } from "@/lib/seo-queue";
 import { rankTable } from "@/lib/rank-tracker";
 import { frozenLookup, pageKeyOf } from "@/lib/seo-safe-rules";
 import { findScore, nextForKeyword } from "@/lib/seo-find-rules";
+import { enoughData, TOO_LITTLE } from "@/lib/seo-number-rules";
+import { searchRead } from "@/lib/gsc-store";
 
 const LIMIT = 30;
 const short = (u: string) => { try { const x = new URL(u); return x.pathname === "/" ? x.hostname : decodeURIComponent(x.pathname); } catch { return u; } };
@@ -37,6 +39,8 @@ export async function SeoFind({ searchParams }: { searchParams: SP }) {
   const urls = [...new Set(shown.flatMap((h) => (h.k?.pageId ? [pages.get(h.k.pageId)?.url ?? ""] : [])).filter(Boolean))];
   const [queue, index] = shown.length ? await Promise.all([seoQueue([c]), indexRows(c.id, urls)]) : [{ items: [], frozen: [] }, []];
   const research = shown.length ? await readResearch(c.id) : null, groupOf = new Map(research?.groups.flatMap((g) => g.ids.map((id) => [id, g] as const))), frozenUntil = frozenLookup(queue.frozen), state = new Map(index.map((r) => [r.url, r.state]));
+  // Nothing found is a result only once Search Console has been read.
+  const read = [...w.keywords, ...ranks].some((x) => x.impressions) || await searchRead(c.id), unseen = read ? "Not found" : c.gscSiteUrl ? "Not checked yet" : "Not connected";
   const same = (a: string | null, b: string | null) => Boolean(a && b) && pageKeyOf(a!) === pageKeyOf(b!);
 
   return <>
@@ -44,7 +48,7 @@ export async function SeoFind({ searchParams }: { searchParams: SP }) {
     {form}
     {!shown.length ? <Card><Empty title="No keyword or page matches">Check the spelling, or <Link href={`/seo/services?client=${c.id}&add=1`} className="link">add it as a keyword</Link>.</Empty></Card> : <ul className="kw-find">
       {shown.map(({ keyword, k, url, volume }) => {
-        const r = tracked.get(keyword.toLowerCase()), p = k?.pageId ? pages.get(k.pageId) ?? null : null, position = r?.current ?? k?.position ?? null;
+        const r = tracked.get(keyword.toLowerCase()), p = k?.pageId ? pages.get(k.pageId) ?? null : null, position = r?.current ?? (enoughData(k?.impressions) ? k!.position : null);
         const g = k ? groupOf.get(k.id) : undefined, hint = k?.verdict === "pending" && g && g.sug.v !== "pending" ? g.sug : null, ix = p?.url ? state.get(p.url) : undefined;
         const next = nextForKeyword(keyword, {
           inSheet: Boolean(k), verdict: k?.verdict ?? "", googleDue: Boolean(g?.google),
@@ -60,7 +64,7 @@ export async function SeoFind({ searchParams }: { searchParams: SP }) {
           <div className="kw-find-top"><h2>{keyword}</h2>{k && <Badge tone={TONE[k.verdict] ?? "gray"}>{VERDICT_LABEL[k.verdict as keyof typeof VERDICT_LABEL]}{k.verdict === "keep" && k.priority ? ` · ${PRIORITY_LABEL[k.priority as keyof typeof PRIORITY_LABEL]}` : ""}</Badge>}</div>
           <dl>
             <div><dt>Volume</dt><dd>{volume === null ? "—" : num(volume)}</dd></div>
-            <div><dt>Position</dt><dd>{position ? position.toFixed(1) : "Not found"}</dd></div>
+            <div><dt>Position</dt><dd>{position ? position.toFixed(1) : r?.impressions || k?.impressions ? TOO_LITTLE : unseen}</dd></div>
             <div className="is-page"><dt>Page</dt><dd>{pageUrl ? <a href={pageUrl} target="_blank" rel="noreferrer" className="link">{short(pageUrl)}</a> : p ? "New page, not written yet" : "None"}{!p && pageUrl && <span> (ranking now)</span>}</dd></div>
           </dl>
           <p className={`kw-next is-${next.tone}`}><strong>Next:</strong> <span>{next.text}</span>{next.href && <Link href={`${next.href.replace(/(#.*)?$/, "")}${next.href.includes("?") ? "&" : "?"}client=${c.id}${/#.*$/.exec(next.href)?.[0] ?? ""}`} className="btn btn-sm">{next.label}</Link>}</p>
