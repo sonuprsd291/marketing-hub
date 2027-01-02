@@ -138,9 +138,11 @@ export async function saveMerchantLink(fd: FormData) {
     if (!/^\d{4,20}$/.test(accountId)) throw new Error("Pick a Merchant Center account.");
     const acc = (await merchantListAccounts().catch(() => [])).find((a) => a.id === accountId);
     await merchantCheckAccess(accountId); // registers the project the first time
-    await saveLink(c.id, "merchant", { accountId, name: acc?.name ?? accountId });
+    // The same account again keeps its name when Google's list could not be read
+    const was = (await getLink(c.id, "merchant"))?.config, name = acc?.name ?? (was?.accountId === accountId ? was.name : accountId);
+    await saveLink(c.id, "merchant", { accountId, name });
     const synced = await syncMerchant(c).catch((e) => `first sync failed: ${err(e)}`);
-    msg = { ok: `Merchant Center linked: ${acc?.name ?? accountId}. ${synced ?? ""}` };
+    msg = { ok: `Merchant Center linked: ${name}. ${synced ?? ""}` };
   } catch (e) { msg = { error: `Not saved. ${err(e)}` }; }
   done(fd, edit(id), msg);
 }

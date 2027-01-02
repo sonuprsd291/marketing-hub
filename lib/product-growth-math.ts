@@ -7,7 +7,9 @@ export type Offer = {
   offerId: string; language: string; feedLabel: string; dataSource: string;
   title: string; description: string; link: string;
   brand: string; color: string; size: string; material: string; gtin: boolean; image: string;
-  status: string | null; issues: string[]; clicks: number; impressions: number;
+  status: string | null; issues: string[];
+  /** In Shopping, last 30 days. Null when the account was never read. */
+  clicks: number | null; impressions: number | null;
   /** Shopping ads, last 30 days. Null when Google Ads is not linked or could not be read. */
   ads: AdNumbers | null;
 };
@@ -90,14 +92,14 @@ export function productFindings(offers: Offer[], seo: SeoSide | null, avgCost: n
   if (n((o) => !o.gtin)) add("shopping", "No barcode number (GTIN) in the product data. Add it if the product has one");
   if (n((o) => o.description.length < 150)) add("shopping", "Product description missing or very short");
   if (seo) for (const i of seo.issues) add("seo", i, "hub");
-  if (seo && seo.clicks >= 10 && offers.every((o) => !o.impressions) && !blocked) add("shopping", `${num(seo.clicks)} free Google clicks, but no views in Shopping`);
+  if (seo && seo.clicks >= 10 && offers.every((o) => o.impressions === 0) && !blocked) add("shopping", `${num(seo.clicks)} free Google clicks, but no views in Shopping`);
   return out;
 }
 
 /** Products to do first: blocked or wasting money, then the ones most people see. */
 export function growthScore(r: Pick<GrowthRow, "offers" | "seo" | "findings">): number {
   if (!r.findings.length) return 0;
-  const seen = r.offers.reduce((s, o) => s + o.impressions, 0) + (r.seo?.impressions ?? 0), spend = sumAds(r.offers)?.spend ?? 0;
+  const seen = r.offers.reduce((s, o) => s + (o.impressions ?? 0), 0) + (r.seo?.impressions ?? 0), spend = sumAds(r.offers)?.spend ?? 0;
   const urgent = r.findings.some((f) => f.area === "ads" || /^Not showing/.test(f.text)) ? 3 : 1;
   return Math.round((1 + Math.log10(1 + seen) + Math.log10(1 + spend)) * urgent * 100 + r.findings.length);
 }
@@ -114,6 +116,10 @@ export const FILTERS: { key: Filter; label: string; test: (r: Pick<GrowthRow, "f
   { key: "titles", label: "Shopping title", test: (r) => r.findings.some((f) => f.area === "shopping" && f.fix === "hub") },
   { key: "pages", label: "Google text", test: (r) => r.findings.some((f) => f.area === "seo" && f.fix === "hub") },
 ];
+/** Nobody read the linked account yet: which products are showing and their Shopping clicks are unknown, not none. */
+export const isUnread = (rows: Pick<GrowthRow, "offers">[]) => rows.some((r) => r.offers.some((o) => o.clicks === null));
+/** How many products each filter holds. Null for the products that are not showing when that is unknown. */
+export const filterCounts = (rows: GrowthRow[]) => Object.fromEntries(FILTERS.map((f) => [f.key, f.key === "blocked" && isUnread(rows) ? null : rows.filter(f.test).length])) as Record<Filter, number | null>;
 /** The two problems that cost sales or money now; everything else a person can do is a smaller tip. */
 export const isUrgent = (f: Finding) => blocked(f) || f.area === "ads";
 

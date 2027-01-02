@@ -10,7 +10,7 @@ import { issueLabel, syncMerchant } from "./merchant";
 import { samePage } from "./internal-links-math";
 import { auditProducts, writeProductFixes } from "./product-seo";
 import { proposeAdChange } from "./ad-actions";
-import { approvedTitles, averageCostPerSale, growthScore, missingSearches, openFindings, productFindings, titleChanges, FILTERS, MAX_OFFERS, type AdNumbers, type GrowthRow, type Offer, type SeoSide, type TitleChange } from "./product-growth-math";
+import { approvedTitles, averageCostPerSale, growthScore, missingSearches, openFindings, productFindings, titleChanges, MAX_OFFERS, type AdNumbers, type GrowthRow, type Offer, type SeoSide, type TitleChange } from "./product-growth-math";
 
 /*
  * Shopping and SEO for each product in one list: Merchant Center data, Shopping ad spend and Google search data joined on the
@@ -22,8 +22,13 @@ const key = (id: string) => `product_growth:${id}`;
 const KEEP = 300;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 200);
 
-export async function loadGrowth(clientId: string): Promise<GrowthCheck | null> {
+async function savedCheck(clientId: string): Promise<GrowthCheck | null> {
   try { const v = JSON.parse((await getSetting(key(clientId))) ?? "null"); return v && Array.isArray(v.rows) ? v : null; } catch { return null; }
+}
+/** The last check of the Merchant Center account that is linked now. A check of another one says nothing about its products, so then they count as not checked. */
+export async function loadGrowth(clientId: string): Promise<GrowthCheck | null> {
+  const [g, link] = await Promise.all([savedCheck(clientId), getLink(clientId, "merchant")]);
+  return g && g.account === link?.config.accountId ? g : null;
 }
 
 /** Shopping ad results per item for the last 30 days. Google Ads writes item ids in lower case. */
@@ -42,25 +47,26 @@ async function adsByItem(c: Client): Promise<Map<string, AdNumbers>> {
 const pageKey = (u: string) => u.replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/^https?:\/\/(www\.)?/i, "").toLowerCase();
 
 export async function checkGrowth(c: Client): Promise<GrowthCheck> {
-  const account = (await getLink(c.id, "merchant"))?.config.accountId;
-  if (!account) throw new Error("Connect Google Merchant Center first (Client setup → Leads & listings).");
+  const link = await getLink(c.id, "merchant"), account = link?.config.accountId;
+  if (!link || !account) throw new Error("Connect Google Merchant Center first (Client setup → Leads & listings).");
   const notes: string[] = [];
-  const [found, ads, seo] = await Promise.all([
+  const [found, ads, seo, synced] = await Promise.all([
     merchantOffers(account),
     c.googleAdsCustomerId ? adsByItem(c).catch((e) => { notes.push(`Shopping ad spend could not be read: ${message(e)}`); return null; }) : null,
     auditProducts(c).catch((e) => { notes.push(`Product pages could not be checked: ${message(e)}`); return null; }),
-    syncMerchant(c).catch((e) => { notes.push(`Product status may be old: ${message(e)}`); }),
+    syncMerchant(c).then(() => true, (e) => { notes.push(`${link.lastSyncAt ? "Product status may be old" : "Product status and Shopping clicks could not be read"}: ${message(e)}`); return false; }),
   ]);
   if (!found.length) throw new Error("Merchant Center has no online products for this account yet.");
   if (!c.googleAdsCustomerId) notes.push("Google Ads is not linked, so ad spend per product is not shown.");
-  const state = new Map((await db.select().from(merchantProducts).where(eq(merchantProducts.clientId, c.id))).map((p) => [p.offerId, p]));
+  // Until the account was read once, its status and clicks are unknown, not 0.
+  const read = synced || !!link.lastSyncAt, state = new Map((read ? await db.select().from(merchantProducts).where(and(eq(merchantProducts.clientId, c.id), eq(merchantProducts.accountId, account))) : []).map((p) => [p.offerId, p]));
   // The same item sold in two countries shares one id and one ad figure, so its spend is counted on the first only.
   const counted = new Set<string>(), groups = new Map<string, Offer[]>();
   for (const o of found) {
     if (!/^https?:\/\//i.test(o.link)) continue;
     const s = state.get(o.offerId), first = !counted.has(o.offerId);
     counted.add(o.offerId);
-    const offer: Offer = { ...o, description: o.description.slice(0, 200), status: s?.status ?? null, issues: [...new Set((s?.issues ?? []).map((i) => issueLabel(i.code)))].slice(0, 5), clicks: first ? s?.clicks30 ?? 0 : 0, impressions: first ? s?.impressions30 ?? 0 : 0, ads: ads ? (first && ads.get(o.offerId.toLowerCase())) || { spend: 0, clicks: 0, conversions: 0, value: 0 } : null };
+    const offer: Offer = { ...o, description: o.description.slice(0, 200), status: s?.status ?? null, issues: [...new Set((s?.issues ?? []).map((i) => issueLabel(i.code)))].slice(0, 5), clicks: !read ? null : first ? s?.clicks30 ?? 0 : 0, impressions: !read ? null : first ? s?.impressions30 ?? 0 : 0, ads: ads ? (first && ads.get(o.offerId.toLowerCase())) || { spend: 0, clicks: 0, conversions: 0, value: 0 } : null };
     const k = pageKey(o.link);
     groups.set(k, [...(groups.get(k) ?? []), offer]);
   }
@@ -98,7 +104,7 @@ async function draftTitle(c: Client, g: GrowthCheck, r: GrowthRow, items: TitleC
     reason: `${why}.\nUsed in Shopping ads and free listings. It goes into a separate Merchant Center feed made by the Hub (“DBS Marketing Hub titles”), so the store itself does not change.`, target: { key: r.url, url: r.url, name: r.name, account: g.account, items } });
 }
 async function currentCheck(c: Client) {
-  const g = await loadGrowth(c.id);
+  const g = await savedCheck(c.id);
   if (!g) throw new Error("Check the products first.");
   if ((await getLink(c.id, "merchant"))?.config.accountId !== g.account) throw new Error("Another Merchant Center account is linked now. Check the products again.");
   return g;
@@ -138,6 +144,3 @@ export async function draftGrowth(c: Client, picks: GrowthPick[], aiReady: boole
   }
   return out;
 }
-
-/** How many products each filter holds. */
-export const filterCounts = (rows: GrowthRow[]) => Object.fromEntries(FILTERS.map((f) => [f.key, rows.filter(f.test).length]));
