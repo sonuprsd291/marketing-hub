@@ -1,56 +1,93 @@
 import { SEO_PAGE } from "@/lib/seo-pages";
-import { ChooseClient } from "@/components/choose-client";
-import { findClient, selectedClientId, type SP } from "@/lib/queries";
-import { loadProductAudit } from "@/lib/product-seo";
-import { prettyDate } from "@/lib/dates";
-import { enoughData } from "@/lib/seo-number-rules";
-import { PageHeader, Card, Empty, Flash, Badge } from "./ui";
-import Link from "@/components/client-link";
+import { STATE, whatChanged } from "@/lib/change-history-rules";
 import { getLink } from "@/lib/client-integrations";
-import { SubmitButton } from "./client-widgets";
-import { Steps, withCurrent } from "./steps";
+import { indiaDay, prettyDate } from "@/lib/dates";
+import { num, plural } from "@/lib/format";
+import { productView } from "@/lib/product-seo";
+import { AT_ONCE, inGroup, offered, seenText, type Product, type Sent } from "@/lib/product-seo-math";
+import { findClient, selectedClientId, type SP } from "@/lib/queries";
+import { isConfigured } from "@/lib/settings";
 import { checkProducts, fixProducts } from "@/app/(app)/seo/product-actions/actions";
+import { ChooseClient } from "./choose-client";
+import Link from "./client-link";
+import { SubmitButton } from "./client-widgets";
+import { Can } from "./permissions";
+import { Card, Flash, Fold, NextStepCard, PageHeader } from "./ui";
 
-const path = (u: string) => { try { return decodeURIComponent(new URL(u).pathname); } catch { return u; } };
+/** How many rows a list shows before the rest waits behind a click, and how many products one click writes for. */
+const SHOWN = 10, FIRST = 10, READS = 300, LINE = "flex flex-wrap items-start justify-between gap-x-6 gap-y-1 px-5 py-3 text-sm";
+const day = (d: string | Date) => prettyDate(indiaDay(new Date(d))), products = (n: number) => `${num(n)} ${plural(n, "product")}`;
+const state = (s: Sent) => `${whatChanged(s.changes)}: ${s.state === "draft" ? "waits for approval since" : `${STATE[s.state].label.toLowerCase()}, ${STATE[s.state].since}`} ${day(s.at)}`;
 
-/** SEO > Product SEO: fix product titles, descriptions and image alt text in approved batches. */
-export async function ProductSeo({ searchParams }: { searchParams: SP }) {
-  const sp = await searchParams;
-  const c = await findClient(await selectedClientId(sp));
-  if (!c) return <><PageHeader title={SEO_PAGE.products} description="Better search listings for every product, in batches you approve." /><ChooseClient path="/seo/products" why="Product pages are improved on one store at a time." /></>;
-  const [audit, merchant] = await Promise.all([loadProductAudit(c.id), getLink(c.id, "merchant")]);
-  const todo = audit?.rows.filter((r) => r.issues.length && !r.sentAt) ?? [];
-  const sent = audit?.rows.filter((r) => r.sentAt).length ?? 0;
-  const id = <input type="hidden" name="clientId" value={c.id} />;
-  const steps = withCurrent([
-    { title: "Check products", text: "Reads each product page" },
-    { title: "Pick a batch", text: "Up to 15 at a time", count: todo.length },
-    { title: "Approve", text: "Before → after in Approvals", href: `/inbox?tab=website&client=${c.id}` },
-    { title: "Live & results", text: "Checked on the page, clicks later", href: `/seo/changes?client=${c.id}` },
-  ], [Boolean(audit), Boolean(audit) && todo.length === 0, false, false]);
+/** Ten rows, and the rest behind one click. */
+function Rows({ list, className, children }: { list: Product[]; className: string; children: (p: Product) => React.ReactNode }) {
+  const rest = list.slice(SHOWN), row = (p: Product) => <li key={p.row.url} className={className}>{children(p)}</li>;
+  return <><ul className="divide-y divide-slate-100">{list.slice(0, SHOWN).map(row)}</ul>{rest.length > 0 && <details className="more-lines"><summary>Show {num(rest.length)} more</summary><ul className="divide-y divide-slate-100">{rest.map(row)}</ul></details>}</>;
+}
+/** One product there is nothing to tick for: what happened to it, and where to look. */
+function Line({ p, clientId, children }: { p: Product; clientId: string; children: React.ReactNode }) {
+  return <><div className="min-w-[15rem] flex-1 break-words"><strong className="font-semibold text-slate-900">{p.name}</strong>{children}</div><Links p={p} clientId={clientId} /></>;
+}
+function Links({ p, clientId }: { p: Product; clientId: string }) {
+  return <p className="flex flex-wrap gap-x-4 gap-y-1"><a href={p.row.url} target="_blank" rel="noreferrer" className="link">Open the page ↗</a><Link href={`/seo/page-improve?${new URLSearchParams({ client: clientId, page: p.row.url })}`} className="link">Everything about it</Link></p>;
+}
+/** One product to improve: what is wrong, how many people see it, and its texts as they are now behind a click. */
+function Row({ p, clientId }: { p: Product; clientId: string }) {
+  const seen = seenText(p.seen), texts = [["Title", p.row.title], ["Description", p.row.meta], ["People find it with", p.row.queries.join(", ")]].filter(([l, t]) => t || l !== "People find it with");
   return <>
-    <PageHeader title={SEO_PAGE.products} description={`${c.name} · New SEO titles, meta descriptions and image alt text for product pages, busiest in Google first. Written by AI from the page and your client profile, then approved by you.`}
-      actions={<form action={checkProducts}>{id}<SubmitButton className={audit ? "btn" : "btn-primary"} pendingText="Reading product pages…">{audit ? "Check again" : "Check products"}</SubmitButton></form>} />
+    <label><input type="checkbox" name="product" value={p.row.url} /><span className="min-w-0 flex-1 break-words">
+      <strong className="font-semibold text-slate-900">{p.name}</strong>
+      <span className="block text-slate-700">{p.open.map((x) => x.text).join(" · ")}</span>
+      {seen && <span className="block text-xs text-slate-500">{seen}</span>}
+      {p.note && <span className="block text-xs text-slate-500">{p.note}</span>}
+      {p.sent.map((s) => <span key={s.state} className="block text-xs text-slate-500">{state(s)}</span>)}
+    </span></label>
+    <details><summary>Its texts now</summary><div className="grid gap-2">{texts.map(([l, t]) => <p key={l} className="break-words"><span className="text-slate-500">{l}: </span>{t || "none"}</p>)}<Links p={p} clientId={clientId} /></div></details>
+  </>;
+}
+
+/** SEO > Pages > Product pages: every product in the sitemap is read in turn, and new texts are written where something is wrong with them. */
+export async function ProductSeo({ searchParams }: { searchParams: SP }) {
+  const sp = await searchParams, c = await findClient(await selectedClientId(sp)), title = SEO_PAGE.products, what = "better titles, descriptions and image texts for a shop's products in Google.";
+  if (!c) return <><PageHeader title={title} description={what[0].toUpperCase() + what.slice(1)} /><ChooseClient path="/seo/products" why="Product pages are read on one shop at a time." /></>;
+  const [v, merchant, ai] = await Promise.all([productView(c), getLink(c.id, "merchant"), isConfigured.ai()]);
+  const list = v?.list ?? [], fix = inGroup(list, "fix"), way = inGroup(list, "way"), shut = inGroup(list, "shut"), fine = inGroup(list, "fine"), first = ai ? offered(list).slice(0, FIRST) : [];
+  const waits = list.filter((p) => p.sent.some((s) => s.state === "draft" || s.state === "failed")), sent = way.some((p) => p.sent.some((x) => x.state !== "draft" && x.state !== "failed")), unread = v?.unread ?? 0, batch = Math.min(unread, READS), approvals = `/inbox?tab=website&client=${c.id}`;
+  const id = <input type="hidden" name="clientId" value={c.id} />;
+  const read = (className: string, label: string) => <Can permission="edit_content"><form action={checkProducts}>{id}<SubmitButton className={className} pendingText="Reading… up to 2 minutes">{label}</SubmitButton></form></Can>;
+  const step = !c.website ? "website" : !v ? "start" : waits.length ? "approve" : first.length ? "write" : unread ? "read" : null;
+  const parts = [[fix.length, "to improve"], [way.length, "sent or live lately"], [fine.length, "fine"], [shut.length, "can't be read"], [unread, "not read yet"]] as const;
+
+  return <>
+    <PageHeader title={title} description={`${c.name} · ${what}`} actions={v && step !== "read" && c.website ? read("btn", unread ? `Read ${num(batch)} more` : "Read again") : undefined} />
     <Flash sp={sp} />
-    <Steps steps={steps} />
-    {merchant?.config.accountId && <p className="mb-4 text-sm text-slate-600">This store is also in Merchant Center. <Link href={`/ads/shopping?client=${c.id}#improve-products`} className="link">Improve Shopping and SEO together</Link></p>}
-    {!audit ? <Card><Empty title="No check yet">Press <strong>Check products</strong>. It finds product pages in the sitemap, reads up to 80 of them and changes nothing.</Empty></Card>
-      : <form>{id}
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm text-slate-500">Checked {prettyDate(audit.at)} · {audit.checked} of {audit.total} products · {todo.length} to fix · {sent} sent</p>
-            <SubmitButton formAction={fixProducts} className="btn-primary" pendingText="Writing… up to 2 minutes" blockedReason={todo.length ? undefined : "Nothing to fix"}>Write fixes for ticked</SubmitButton>
-          </div>
-          {!todo.length ? <Card><Empty title="All checked products look good">Every product page read has a fitting title, description and image alt text, or was already sent for approval.</Empty></Card>
-            : <Card padded={false}><div className="overflow-x-auto"><table className="rank-table">
-              <thead><tr><th /><th>Product</th><th>What&apos;s wrong</th><th>Current title</th><th>Google · 28 days</th></tr></thead>
-              <tbody>{todo.map((r, i) => <tr key={r.url}>
-                <td><input type="checkbox" name="product" value={r.url} defaultChecked={i < 10} aria-label={`Fix ${r.h1 || path(r.url)}`} /></td>
-                <td className="max-w-[240px] whitespace-normal"><a href={r.url} target="_blank" rel="noreferrer" className="link font-medium">{r.h1 || path(r.url)}</a></td>
-                <td className="whitespace-normal"><div className="flex max-w-[320px] flex-wrap gap-1">{r.issues.map((x) => <Badge key={x} tone="amber">{x}</Badge>)}</div></td>
-                <td className="max-w-[280px] truncate text-slate-600" title={r.title}>{r.title || <em className="text-slate-400">none</em>}</td>
-                <td className="text-slate-600">{r.impressions ? `${r.impressions} impr. · ${enoughData(r.impressions) ? `pos ${r.position}` : "too little data"}` : "—"}</td>
-              </tr>)}</tbody></table></div></Card>}
-          <p className="mt-3 text-xs text-slate-500">Ticked products (up to 15 per batch) get a new title, meta description and alt text for images without one. Nothing changes on the store until you approve it in Approvals; Shopify and WooCommerce (DBS SEO Connector) changes go live automatically after approval.</p>
-        </form>}
+    {!ai && <div role="note" className="setup-notice"><span><strong>The AI isn&apos;t set up</strong>, so the Hub shows what is wrong but can&apos;t write new texts.</span><Link href="/settings?tab=ai">Set it up</Link></div>}
+    {!c.gscSiteUrl && <div role="note" className="setup-notice"><span><strong>Search Console isn&apos;t connected</strong>, so the Hub doesn&apos;t know which products people see most.</span><Link href={`/clients/${c.id}/edit#channels`}>Connect it</Link></div>}
+
+    {step === "website" ? <NextStepCard title="Add the shop's website" action={<Link href={`/clients/${c.id}/edit`} className="btn-primary">Open client setup</Link>}>The Hub finds the products in its sitemap.</NextStepCard>
+      : step === "start" ? <NextStepCard title="Read the product pages" action={read("btn-primary", "Read product pages")}>The Hub finds every product in the sitemap, reads its page and lists what needs a better text. It changes nothing.</NextStepCard>
+      : step === "approve" ? <NextStepCard title={`New texts for ${products(waits.length)} wait for approval`} action={<Link href={approvals} className="btn-primary">Open Approvals</Link>}>{offered(list).length ? `After that, ${products(offered(list).length)} can get new texts.` : "Nothing else needs a new text now."}</NextStepCard>
+      : step === "write" ? <NextStepCard title={`Write new texts for ${first.length === 1 ? "1 product" : v!.google === "known" ? `the ${first.length} products people see most` : products(first.length)}`} action={<Can permission="edit_content"><form action={fixProducts}>{id}{first.map((p) => <input key={p.row.url} type="hidden" name="product" value={p.row.url} />)}<SubmitButton className="btn-primary" pendingText="Writing… up to 3 minutes">Write new texts</SubmitButton></form></Can>}>
+          {first.slice(0, 3).map((p) => p.name).join(", ")}{first.length > 3 ? ` and ${num(first.length - 3)} more` : ""}. Only what is wrong gets a new text, and nothing changes on the website until you approve it.</NextStepCard>
+      : step === "read" ? <NextStepCard title={`Read ${batch === unread ? "the last" : "the next"} ${products(batch)}`} action={read("btn-primary", "Read them")}>{num(list.length)} of {num(v!.total)} are read so far.</NextStepCard>
+      : <NextStepCard label="Nothing to do now" title={fix.length ? "No product is waiting for a new text" : "Every product has the texts it needs"}>{fix.length ? ai ? `${products(fix.length)} on the list had a text rejected, or the AI couldn't write one. Tick them to try again.` : "Set up the AI to write the new texts." : "Read the pages again after you add products or change them on the website."}</NextStepCard>}
+
+    {fix.length > 0 && <form className="mt-6">{id}
+      <Card padded={false} title={`${products(fix.length)} to improve`} actions={ai && <Can permission="edit_content"><span className="flex items-center gap-3">{fix.length > AT_ONCE && <span className="text-xs text-slate-500 max-sm:hidden">Up to {AT_ONCE} at a time</span>}<SubmitButton formAction={fixProducts} className="btn btn-sm" pendingText="Writing… up to 3 minutes">Write for ticked</SubmitButton></span></Can>}>
+        <Rows list={fix} className="pick-row">{(p) => <Row p={p} clientId={c.id} />}</Rows>
+      </Card>
+    </form>}
+
+    {v && <>
+      <div className="fold-list">
+        {way.length > 0 && <Fold id="way" title="Sent or live lately" hint={products(way.length)} padded={false}>
+          <Rows list={way} className={LINE}>{(p) => <Line p={p} clientId={c.id}>{p.sent.map((x) => <span key={x.state} className="block text-slate-600">{state(x)}</span>)}{p.wait && <span className="block text-slate-600">{p.wait}</span>}</Line>}</Rows>
+          {sent && <p className="border-t border-slate-100 px-5 py-3 text-sm">Where they stand and what they brought: <Link href={`/seo/changes?client=${c.id}`} className="link">{SEO_PAGE.changes}</Link></p>}
+        </Fold>}
+        {shut.length > 0 && <Fold id="shut" title="Can't be read" hint={products(shut.length)} padded={false}><Rows list={shut} className={LINE}>{(p) => <Line p={p} clientId={c.id}><span className="block text-slate-600">{p.row.shut}</span></Line>}</Rows></Fold>}
+      </div>
+      <p className="mt-4 text-sm text-slate-600">{products(v.total)} in the sitemap: {parts.filter(([n]) => n).map(([n, t]) => `${num(n)} ${t}`).join(" · ")}. Last read on {day(v.at)}.{v.google === "empty" && " Google has sent no figures for this website yet."}</p>
+    </>}
+    {merchant?.config.accountId && <p className="mt-2 text-sm text-slate-600">This shop is in Merchant Center too. <Link href={`/ads/shopping?client=${c.id}#improve-products`} className="link">Improve its products for Shopping</Link></p>}
   </>;
 }

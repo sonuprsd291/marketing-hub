@@ -41,11 +41,11 @@ const texts = (html, pageType = "service") => schemaAudit(html, { url, pageType,
 test("FAQ match: links, bold, quotes and several paragraphs are the same answer", () => {
   const html = wrap(faqLd([["What's the MOQ?", "It's set by size. See our contact page. We reply within a day."], ["Do you print logos?", "Yes – on four panels."], ["Is it safe?", "Yes, it is food grade."]]),
     `<h3>What&#8217;s the MOQ?</h3><p>It&rsquo;s set by <strong>size</strong>. See our <a href="/contact/">contact page</a>.</p><p>We reply within a day.</p><button>Do you print logos?</button><div>Yes &ndash; on four panels.</div><div class="q">Is it safe?</div><div>Yes, it is food grade.</div>`);
-  assert.doesNotMatch(texts(html), /FAQPage/);
+  assert.doesNotMatch(texts(html), /in it|FAQPage/);
 });
 test("FAQ match: a missing question and a changed answer are still found", () => {
   const t = texts(wrap(faqLd([["What is the MOQ?", "It is 500 cartons."], ["Old question?", "Gone."]]), "<h3>What is the MOQ?</h3><p>It is 1,000 cartons.</p>"));
-  assert.match(t, /1 FAQPage question is not on the page/); assert.match(t, /1 FAQPage answer differs from the visible answer \(e\.g\. “What is the MOQ\?”\)/);
+  assert.match(t, /One question in it is not on the page/); assert.match(t, /One answer in it differs from the page \(“What is the MOQ\?”\)/);
 });
 test("FAQ count: each question once, sections are not FAQ, more than 12 is a note", () => {
   const qs = Array.from({ length: 14 }, (_, i) => `<h3>Question number ${i}?</h3><p>Answer ${i}.</p>`).join("");
@@ -61,8 +61,8 @@ test("city pages: Service or LocalBusiness is right, and a branch is not a secon
   const org = { "@type": "Organization", "@id": "https://acme.in/#organization" }, crumb = { "@type": "BreadcrumbList" };
   assert.equal(texts(wrap(ld([org, crumb, { "@type": "Service" }]), ""), "location"), "");
   assert.equal(texts(wrap(ld([org, crumb, { "@type": "LocalBusiness", "@id": "https://acme.in/kochi/#branch" }]), ""), "location"), "");
-  assert.match(texts(wrap(ld([org, crumb]), ""), "location"), /Missing Service or LocalBusiness schema for a location page/);
-  assert.match(texts(wrap(ld([org, { "@type": "Organization", name: "Other" }, crumb, { "@type": "Service" }]), ""), "location"), /2 different Organization/);
+  assert.match(texts(wrap(ld([org, crumb]), ""), "location"), /No label for the service \(Service\)/);
+  assert.match(texts(wrap(ld([org, { "@type": "Organization", name: "Other" }, crumb, { "@type": "Service" }]), ""), "location"), /2 different businesses/);
   const built = buildSchema({ pageType: "location", url, name: "n", description: "d", siteUrl: "https://acme.in", orgName: "Acme", breadcrumbs: [{ name: "Home", url: "https://acme.in/" }] });
   assert.equal(texts(wrap(ld(built["@graph"]), ""), "location"), "", "the Hub's own city schema passes its own check");
 });

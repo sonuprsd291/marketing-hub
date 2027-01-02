@@ -7,15 +7,17 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db, clients, contentIdeas } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
-import { getConnections, sendArticle, sendPageDraft } from "@/lib/site-connections";
+import { Unconfirmed, getConnections, sendArticle, sendPageDraft } from "@/lib/site-connections";
+import { openFactsText } from "@/lib/article-view-rules";
+import { NOT_CONFIRMED, notSentText } from "@/lib/editorial";
 import { assertPageReady, localPageText } from "@/lib/local-pages";
 import { articleToHtml } from "@/lib/article-html";
-import { saveAutopilot, getAutopilot } from "@/lib/seo-autopilot";
 import { submitSitemapToGoogle, submitUrlsToBing } from "@/lib/tech-fix";
 import { seoIssues } from "@/lib/db";
 import { inArray } from "drizzle-orm";
 import { sitemapList } from "@/lib/sitemap";
 import { approvalKind } from "@/lib/seo-autopilot-policy";
+import { SEO_PAGE } from "@/lib/seo-pages";
 import { proposeRefresh } from "@/lib/onpage/proposals";
 import { proposeChange } from "@/lib/onpage/changes";
 import { editorialEntries } from "@/lib/db";
@@ -64,17 +66,17 @@ export async function approveDraft(fd: FormData) {
     }
     if (kind === "refresh") {
       await proposeRefresh(idea.id);
-      done({ ok: "The refreshed page is now in On-page changes above, with before and after. Approve it there to update the live page." });
+      done({ ok: "It is in Website changes above now, with before and after. Approve it there to put it live." });
     }
     if (kind === "ctr") {
       const v = ((idea.data.variants ?? []) as { title: string; description: string }[])[Number(field(fd, "variant") || 0)];
-      if (!v) throw new Error("This rewrite has no options. Open the CTR Rewriter to create them.");
+      if (!v) throw new Error("This rewrite has no options. Open Titles & descriptions to write them.");
       const page = String(idea.data.page ?? "");
       let n = 0; const notes: string[] = [];
-      for (const [f, value] of [["title", v.title], ["meta", v.description]] as const) { try { await proposeChange({ clientId: idea.clientId, url: page, field: f, after: value, reason: `CTR Rewriter: chosen option for “${String(idea.data.targetKeyword ?? "")}”.`, source: "ctr", sourceId: idea.id }); n++; } catch (e) { notes.push(text(e)); } }
+      for (const [f, value] of [["title", v.title], ["meta", v.description]] as const) { try { await proposeChange({ clientId: idea.clientId, url: page, field: f, after: value, reason: `Chosen in Approvals${idea.data.targetKeyword ? ` for “${String(idea.data.targetKeyword)}”` : ""}.`, source: "ctr", sourceId: idea.id }); n++; } catch (e) { notes.push(text(e)); } }
       if (!n) throw new Error(notes[0] ?? "Nothing to send.");
       await db.update(contentIdeas).set({ status: "approved", data: { ...idea.data, selected: { ...v, index: Number(field(fd, "variant") || 0), reviewedAt: new Date().toISOString() }, sentToApprovalsAt: new Date().toISOString() } }).where(eq(contentIdeas.id, idea.id));
-      done({ ok: "The new title and description are in On-page changes above. Approve them there to put them live." });
+      done({ ok: "The new title and description are in Website changes above. Approve them there to put them live." });
     }
     let sentTo: Record<string, unknown> | undefined;
     if (kind === "article") {
@@ -103,7 +105,7 @@ export async function approveDraft(fd: FormData) {
     }
     await db.update(contentIdeas).set({ status: "approved", data: { ...idea.data, approvedAt: new Date().toISOString(), ...(sentTo ? { sentTo } : {}) } }).where(and(eq(contentIdeas.id, id), eq(contentIdeas.status, "new")));
     if (kind === "article" || kind === "gmb") await recordFeedback({ clientId: idea.clientId, feature: kind === "article" ? "article" : "gmb_post", outcome: "approved", aiText: `${idea.title}\n${String(idea.data.article ?? idea.data.body ?? idea.brief ?? "")}`.slice(0, 1500) });
-    msg = { ok: kind === "technical" ? `Approved${consoleNote ? `: ${consoleNote}` : ""}. Open Technical to work through the open issues.` : sentTo ? "Approved. A draft was created on the website. Review and publish it there." : "Approved. Copy the posts into Google Business Profile to publish them." };
+    msg = { ok: kind === "technical" ? `Approved${consoleNote ? `: ${consoleNote}` : ""}. Open ${SEO_PAGE.technical} to work through the open issues.` : sentTo ? "Approved. A draft was created on the website. Review and publish it there." : "Approved. Copy the posts into Google Business Profile to publish them." };
   } catch (e) { if (e instanceof Error && e.message.startsWith("NEXT_REDIRECT")) throw e; msg = { error: text(e) }; }
   done(msg);
 }
@@ -123,22 +125,6 @@ export async function rejectDraft(fd: FormData) {
   done(msg);
 }
 
-export async function saveAutopilotSettings(fd: FormData) {
-  await requirePermission("run_automation");
-  setBack(fd);
-  let msg: { ok?: string; error?: string };
-  try {
-    const clientId = z.uuid().parse(field(fd, "clientId"));
-    const c = await db.query.clients.findFirst({ where: eq(clients.id, clientId) });
-    if (!c) throw new Error("Client not found.");
-    const prev = await getAutopilot(clientId);
-    const next = { refresh: fd.get("refresh") === "on", gmb: fd.get("gmb") === "on", technical: fd.get("technical") === "on" };
-    await saveAutopilot(clientId, { ...prev, ...next });
-    msg = { ok: `Autopilot saved for ${c.name}. Drafts will wait here for your approval.` };
-  } catch (e) { msg = { error: text(e) }; }
-  done(msg);
-}
-
 /** New article: approve to publish it on the website (or send it as a website draft). */
 export async function approveArticle(fd: FormData) {
   await requirePermission("publish_content");
@@ -148,21 +134,25 @@ export async function approveArticle(fd: FormData) {
     const id = z.uuid().parse(field(fd, "id")), publish = field(fd, "publish") === "1";
     const entry = await db.query.editorialEntries.findFirst({ where: eq(editorialEntries.id, id) });
     if (!entry || entry.status !== "review" || !entry.article.trim()) throw new Error("This article is no longer waiting for approval.");
+    const open = openFactsText(entry);
+    if (open) throw new Error(`Not sent. ${open}`);
     const broken = fd.get("acceptRules") === "1" ? null : (await articleProblems([entry])).get(entry.id);
     if (broken) throw new Error(`Not sent: this breaks the client's rules. ${broken[0].text} Change the article, or tick “Approve anyway”.`);
     const conns = (await getConnections(entry.clientId)).filter((c) => c.provider === "wordpress" || c.provider === "shopify");
     const conn = conns.find((c) => c.provider === entry.provider) ?? conns.find((c) => c.provider === "wordpress") ?? conns[0];
-    if (!conn) throw new Error("Connect this client's WordPress or Shopify site first (Clients > Edit).");
+    if (!conn) throw new Error("This client's website is not connected. Connect it in the client settings, or copy the article from New articles.");
     const provider = conn.provider === "shopify" ? "shopify" : "wordpress";
     const [claimed] = await db.update(editorialEntries).set({ status: "delivering", updatedAt: new Date() }).where(and(eq(editorialEntries.id, id), eq(editorialEntries.status, "review"))).returning();
     if (!claimed) throw new Error("This article is already being sent.");
     try {
       const res = await sendArticle(entry.clientId, provider, { title: entry.title, html: articleToHtml(entry.article), summary: String(entry.data.metaDescription ?? ""), seoTitle: String(entry.data.seoTitle ?? ""), metaDescription: String(entry.data.metaDescription ?? ""), slug: String(entry.data.slug ?? ""), tags: entry.keywords, publish, blogId: entry.blogId ?? undefined, brief: entry.brief });
       await db.update(editorialEntries).set({ status: "delivered", provider, error: null, data: { ...entry.data, remote: { ...res, provider, published: publish, at: new Date().toISOString() } }, updatedAt: new Date() }).where(eq(editorialEntries.id, id));
-      msg = { ok: `${publish ? "Approved and published on the website." : "Approved and created as a website draft. Publish it from the website when ready."} ${res.seo}` };
+      msg = { ok: `${publish ? "Approved and published on the website." : "Approved and sent to the website as a draft. Publish it there when it is ready."} ${res.seo}` };
     } catch (e) {
-      await db.update(editorialEntries).set({ status: "review", error: text(e), updatedAt: new Date() }).where(eq(editorialEntries.id, id));
-      throw e;
+      // Nobody can know whether it arrived: somebody looks first, otherwise a second click makes a second copy.
+      const lost = e instanceof Unconfirmed, why = lost ? NOT_CONFIRMED : notSentText(e);
+      await db.update(editorialEntries).set({ status: lost ? "needs_review" : "review", error: why, updatedAt: new Date() }).where(eq(editorialEntries.id, id));
+      throw new Error(lost ? "The website did not confirm that it got this article. Look there first, then say in New articles whether it arrived." : why);
     }
   } catch (e) { msg = { error: text(e) }; }
   done(msg);
@@ -173,5 +163,5 @@ export async function rejectArticle(fd: FormData) {
   setBack(fd);
   const id = z.uuid().parse(field(fd, "id"));
   const [row] = await db.update(editorialEntries).set({ status: "archived", updatedAt: new Date() }).where(and(eq(editorialEntries.id, id), eq(editorialEntries.status, "review"))).returning();
-  done(row ? { ok: "Article archived. Nothing was sent to the website." } : { error: "This article is no longer waiting for approval." });
+  done(row ? { ok: "Put away. Nothing was sent to the website. You can bring it back in New articles." } : { error: "This article is no longer waiting for approval." });
 }

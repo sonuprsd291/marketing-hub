@@ -2,7 +2,7 @@
  * Saved ideas: one card per piece of work, best first, and old ones put away.
  * Pure (no server imports) so scripts/test-idea-queue.mjs can import it. Data loading is in lib/idea-queue.ts.
  */
-import { benchmarkCtr } from "./ctr-benchmark";
+import { benchmarkCtr, type SiteRates } from "./ctr-benchmark";
 import { normPage, normTitle } from "./idea-dedupe";
 import { ideaArea } from "./seo-queue-rules";
 import { variantKey } from "./seo-sop-keywords";
@@ -22,9 +22,12 @@ export type Impact = { level: "high" | "medium" | "low" | "unknown"; score: numb
 export type ImpactFacts = {
   pages: Map<string, { clicks: number; impressions: number; ctr: number; position: number; prevClicks: number }>; // by normPage
   searches: Map<string, { monthly: number | null; impressions: number }>;                                          // by lower-case keyword
+  rates?: SiteRates; // how often the client's pages are clicked, so a title isn't blamed for what all its pages get
 };
 export const NO_FACTS: ImpactFacts = { pages: new Map(), searches: new Map() };
 
+/** What Search ideas lists once somebody has decided on it: finished texts have their own pages. */
+export const inIdeaList = (i: Pick<SavedIdea, "type" | "data">) => !["article", "refresh", "gmb", "ctr_rewrite"].includes(String(i.data.kind)) && i.type !== "ad_copy";
 /** Finished drafts and tool output are saved in the same table; they are work waiting for approval, not ideas. */
 export const DRAFT_KINDS = ["article", "refresh", "gmb", "ctr_rewrite", "task"];
 export const DRAFT_TYPES = ["ad_copy", "gmb_draft", "ctr_rewrite", "channel_task", "technical_report"];
@@ -67,7 +70,7 @@ export function impactOf(i: Pick<SavedIdea, "type" | "keywords" | "data">, facts
   if (page && area !== "article") {
     if (!p || p.impressions < MIN_IMPRESSIONS && p.prevClicks < MIN_IMPRESSIONS) return UNKNOWN;
     const seen = `The page was seen ${n(p.impressions)} times`;
-    if (area === "title") { const g = p.impressions * Math.max(0, benchmarkCtr(p.position) - p.ctr) / 100; return { level: level(g), score: g, why: `${seen} and clicked ${n(p.clicks)} times${p.impressions >= MIN_IMPRESSIONS ? `, at position ${p.position.toFixed(1)}` : ""}` }; }
+    if (area === "title") { const g = p.impressions * Math.max(0, benchmarkCtr(p.position, facts.rates, page) - p.ctr) / 100; return { level: level(g), score: g, why: `${seen} and clicked ${n(p.clicks)} times${p.impressions >= MIN_IMPRESSIONS ? `, at position ${p.position.toFixed(1)}` : ""}` }; }
     const lost = p.prevClicks - p.clicks;
     if (area === "content" && lost > 0) return { level: level(lost), score: lost, why: `The page lost ${n(lost)} clicks (${n(p.prevClicks)} to ${n(p.clicks)})` };
     const g = area === "content" && p.position >= 8 && p.position <= 20 ? p.impressions * 0.04 : p.clicks * 0.1;
@@ -145,5 +148,7 @@ export function restoredData(data: Record<string, unknown>, status: string, now 
 
 /** An approved idea nobody has built on yet. One that already became a draft, a change or a post is checked there. */
 export const canGoBack = (i: Pick<SavedIdea, "type" | "data" | "status">) => i.status === "approved" && isIdea(i) && channelOf(i) !== "social" && !["changeId", "sentTo", "sentToApprovalsAt", "selected", "applied", "appliedAt", "doneAt", "asked", "blocks"].some((k) => i.data[k]);
+/** Sent on, applied or finished. Kept with its result: "Delete all" never takes it, and no list offers it again. */
+export const isFinished = (i: Pick<SavedIdea, "data"> & { status: string }) => i.status === "done" || ["changeId", "sentTo", "sentToApprovalsAt", "applied", "appliedAt", "doneAt", "outcome", "outcome28", "paidOutcome"].some((k) => i.data[k]);
 /** What is saved when an approved idea goes back to review. Its days start again, so it is not put away before a person has seen it. */
 export const backToReview = (why: string, now: Date) => ({ backToReview: { at: now.toISOString(), why: why.slice(0, 400) }, restoredAt: now.toISOString() });

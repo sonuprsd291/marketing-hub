@@ -1,10 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import ts from "typescript";
-const src = ts.transpileModule(readFileSync(new URL("../lib/seo-outcome-math.ts", import.meta.url), "utf8"), { compilerOptions: { module: "commonjs", target: "es2020" } }).outputText;
-const m = { exports: {} }; new Function("module", "exports", src)(m, m.exports);
-const { judgeOutcome, judgeDetail, outcomeWindows } = m.exports;
+import { judgeDetail, judgeOutcome, outcomeWindows } from "../lib/seo-outcome-math.ts";
 const s = (clicks, impressions, ctr, position = 8) => ({ clicks, impressions, ctr, position });
 test("ctr fix judged on CTR when the ranking held", () => {
   assert.equal(judgeOutcome("ctr_fix", s(30, 3000, 1), s(60, 3000, 2)), "improved");

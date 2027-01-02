@@ -22,6 +22,8 @@ export type CrawlFacts = {
   textHash?: string;
   /** Fingerprints of the text, to see whether the page was rewritten (page-change-rules). */
   sketch?: string[];
+  /** Other websites it links to where no visitor can see it (hack-check-rules). Missing = the page was not read for them. */
+  hiddenLinks?: string[];
   /** The page as the Hub last saved it, and what is different now. */
   saved?: PageCopy; changed?: PageChange;
   error: string;

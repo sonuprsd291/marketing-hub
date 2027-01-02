@@ -2,6 +2,7 @@ import { and, between, eq, inArray, sql, asc } from "drizzle-orm";
 import { db, metricsDaily, type Client } from "./db";
 import { shift, type Range } from "./dates";
 import { safeDiv } from "./format";
+import { searchTotals } from "./search-dates";
 
 export type Source = "gsc" | "ga4" | "meta" | "google_ads" | "bing" | "shopify" | "woocommerce";
 export const SOURCE_LABEL: Record<Source, string> = {
@@ -96,7 +97,15 @@ export async function sentFor(c: Pick<Client, "id" | "metaAdAccountId" | "google
 /** Ads, Google search and website visits by client, now and before: what Home and its Results tab show. */
 export async function sentByClient(ids: string[], current: Range, previous: Range) {
   const of = async (source: Source) => { const [cur, prev] = await Promise.all([totalsByClient(source, current, ids), totalsByClient(source, previous, ids)]); return { cur, prev }; };
-  const [meta, google, gsc, ga4] = await Promise.all([of("meta"), of("google_ads"), of("gsc"), of("ga4")]);
+  // Google's search figures come late: only days that can be compared count, and a client without them has nothing before.
+  const search = async () => {
+    const list = [...(await searchTotals(ids, current, previous)).entries()];
+    return {
+      cur: new Map(list.map(([id, t]) => [id, { ...emptyTotals(), clicks: t.clicks, impressions: t.impressions, positionSum: t.positionSum }])),
+      prev: new Map(list.flatMap(([id, { compare: c }]) => (c ? [[id, { ...emptyTotals(), clicks: c.prevClicks, impressions: c.prevImpressions, positionSum: c.prevPositionSum }] as const] : []))),
+    };
+  };
+  const [meta, google, gsc, ga4] = await Promise.all([of("meta"), of("google_ads"), search(), of("ga4")]);
   return { meta, google, gsc, ga4 };
 }
 

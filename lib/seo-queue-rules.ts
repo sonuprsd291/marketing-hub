@@ -3,7 +3,7 @@
  * Pure (no server imports) so scripts/test-seo-queue.mjs can import it. Data loading is in lib/seo-queue.ts.
  */
 import { seoChecks } from "./opportunity-rules";
-import { benchmarkCtr, type CtrCurve } from "./ctr-benchmark";
+import { benchmarkCtr, type SiteRates } from "./ctr-benchmark";
 import { frozenLookup, issueWaits } from "./seo-safe-rules";
 import type { NewPage } from "./new-page-rules";
 import { pageKeywordLookup, type PageKeywordRow } from "./page-keyword-rules";
@@ -120,7 +120,7 @@ export function buildQueue(input: {
   /** Pages with a keyword in the Keyword Review. Left out = the review was not read. */
   mainKeywords?: PageKeywordRow[];
   /** This site's non-brand CTR by position; the generic curve is used without it. */
-  ctrCurve?: CtrCurve | null;
+  rates?: SiteRates | null;
   /** Tracked keywords (targets) with their Search Console numbers when known. */
   targets?: (TargetKeyword & { position?: number | null; impressions?: number })[];
 }): QueueItem[] {
@@ -162,14 +162,14 @@ export function buildQueue(input: {
   // 2. Weak titles: seen in Google but rarely clicked for their position.
   const ideaFor = (page: string | null, area: IdeaArea) => input.ideas.find((i) => ideaArea(i) === area && i.page && pagePath(i.page) === pagePath(page));
   for (const p of input.pages) {
-    if (waits(p.page) || !seoChecks.ctr(p, input.ctrCurve) || isBusy(p.page, "title") || taken.has(`${pagePath(p.page)}|title`)) continue;
-    const exp = benchmarkCtr(p.position, input.ctrCurve), gain = (p.impressions * Math.max(0, exp - p.ctr)) / 100;
+    if (waits(p.page) || !seoChecks.ctr(p, input.rates) || isBusy(p.page, "title") || taken.has(`${pagePath(p.page)}|title`)) continue;
+    const exp = benchmarkCtr(p.position, input.rates, p.page), gain = (p.impressions * Math.max(0, exp - p.ctr)) / 100;
     const idea = ideaFor(p.page, "title");
     taken.add(`${pagePath(p.page)}|title`);
     items.push({
       key: `title:${pagePath(p.page)}`, clientId, kind: "title", page: p.page,
       title: `Rewrite the Google title for ${pagePath(p.page)}`,
-      why: `Seen ${p.impressions.toLocaleString("en-IN")} times, clicked ${pct(p.ctr)}. This site's non-brand searches at position ${p.position.toFixed(1)} get about ${pct(exp)}.`,
+      why: `Seen ${p.impressions.toLocaleString("en-IN")} times, clicked ${pct(p.ctr)}. About ${pct(exp)} can be expected at position ${p.position.toFixed(1)}.`,
       gain, estimate: false, priority: priorityOf(gain), // ranks the list only: a fixed CTR curve cannot predict real extra clicks
       action: idea ? { type: "work-idea", ideaId: idea.id } : { type: "link", href: q(`/seo/ctr-rewriter?page=${encodeURIComponent(p.page)}`) },
       actionLabel: "Write new title", tool: { label: "Titles & descriptions", href: q("/seo/ctr-rewriter") }, ideaId: idea?.id,

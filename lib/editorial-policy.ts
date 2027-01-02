@@ -3,14 +3,14 @@ import {addDays,format,parseISO,startOfWeek} from 'date-fns';
 import {z} from 'zod';
 import {keywordFits} from './ctr-helpers';
 export const WEEKDAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-export function zone(value:string){try{new Intl.DateTimeFormat('en',{timeZone:value});return value;}catch{throw new Error('Choose a valid IANA timezone, for example Asia/Kolkata.');}}
+export function zone(value:string){try{new Intl.DateTimeFormat('en',{timeZone:value});return value;}catch{throw new Error('Choose a time zone from the list.');}}
 export const localDay=(now:Date,tz:string)=>formatInTimeZone(now,zone(tz),'yyyy-MM-dd');
 export const shiftDay=(day:string,n:number)=>format(addDays(parseISO(day),n),'yyyy-MM-dd');
 export const monday=(day:string)=>format(startOfWeek(parseISO(day),{weekStartsOn:1}),'yyyy-MM-dd');
 export function scheduledInstant(day:string,time:string,tz:string){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||format(parseISO(day),'yyyy-MM-dd')!==day||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))throw new Error('Choose a valid date and time.');
  const result=fromZonedTime(`${day}T${time}:00`,zone(tz));
- if(formatInTimeZone(result,tz,'yyyy-MM-dd HH:mm')!==`${day} ${time}`)throw new Error('This time does not exist in this timezone. Choose another time.');
+ if(formatInTimeZone(result,tz,'yyyy-MM-dd HH:mm')!==`${day} ${time}`)throw new Error('This time does not exist on that day, because the clocks change. Choose another time.');
  return result;
 }
 export function automationDue(now:Date,config:{timezone:string;time:string;days:number[];enabledAt:Date}){
@@ -97,19 +97,22 @@ export function articleChecks(article:string,keyword:string,metaDescription:stri
   {label:'No facts left to verify',pass:unfilledMarkers(article).length===0},
  ];
 }
+/** How the answer starts when nothing better is known, so a tool can say in its own words what wasn't made. */
+export const AI_STOPPED='The AI could not finish.';
 /** Safe user-facing diagnostics: never include provider response bodies, keys or prompts. */
 export function editorialError(error:unknown){
  const e=error as {name?:string;message?:string};
- if(e?.message==='DUPLICATE_CHECK_INCOMPLETE')return 'The published-article or search-intent check is incomplete. Refresh the website inventory and retry the duplicate check before creating a new article.';
- if(e?.message==='ALL_TOPICS_COVERED')return 'Every topic idea this week already has a page ranking for it. Improve those pages instead (SEO → Pages), or add a topic manually.';
- if(e?.message==='EXISTING_ARTICLE_OVERLAP')return 'This article uses an existing published title or substantially copies published text. Change the title or rewrite the copied sections; related subjects and shared keywords are allowed.';
- if(e?.message==='ARTICLE_TOO_SHORT')return 'The AI wrote an article that was too short, even after a second attempt. Try again, add more detail to the brief, or choose a stronger model in Settings → AI.';
- if(e?.name==='TimeoutError'||e?.name==='AbortError')return 'The AI model took too long to respond. Try again, or choose a faster model in Settings → AI.';
- if(e?.message==='AI_OUTPUT_TRUNCATED')return 'The AI response stopped before it was complete. Try again with a shorter brief, or choose a model with a larger output limit.';
- if(e?.name==='SyntaxError'||e?.name==='ZodError')return 'The AI returned an unexpected response format. Please retry; if it continues, choose a model that supports structured JSON output in Settings → AI.';
- if(e?.message?.startsWith('AI is not configured'))return 'AI is not configured. Set an enabled model and API credentials in Settings → AI.';
- if(e?.message?.startsWith('AI request failed: 401')||e?.message?.startsWith('AI request failed: 403'))return 'The AI provider rejected the credentials. Check Settings → AI.';
- if(e?.message?.startsWith('AI request failed: 429'))return 'The AI provider is rate limiting requests. Wait a moment and try again.';
- if(e?.message==='fetch failed')return 'The AI service could not be reached. Check that your local AI server is running, or verify the endpoint in Settings → AI.';
- return 'Topic discovery could not finish. Your saved work is unchanged. Retry, or check the AI connection in Settings → AI.';
+ if(e?.message==='ALL_TOPICS_COVERED')return 'This website already has a page ranking for every topic the AI found. Improve those pages instead, or add your own topic.';
+ if(e?.message==='NO_TOPIC_ALLOWED')return 'Every topic the AI found breaks a rule of this client. Say in “What the articles should help with” what to write about, or add your own topic.';
+ if(e?.message==='ARTICLE_BUSY')return 'This article is being written, planned or already sent. Reload the page to see where it stands.';
+ if(e?.message==='EXISTING_ARTICLE_OVERLAP')return 'The website already has an article with this title, or with mostly the same text. Change the title or the copied parts, or improve that article instead.';
+ if(e?.message==='ARTICLE_TOO_SHORT')return 'The AI wrote an article that was too short, even after a second attempt. Try again, add more facts to the topic, or choose a stronger model in Settings → AI.';
+ if(e?.message==='WRITING_EXPIRED'||e?.name==='TimeoutError'||e?.name==='AbortError')return 'The AI took too long to answer. Try again, or choose a faster model in Settings → AI.';
+ if(e?.message==='AI_OUTPUT_TRUNCATED')return 'The AI stopped before its answer was complete. Try again with a shorter brief, or choose another model in Settings → AI.';
+ if(e?.name==='SyntaxError'||e?.name==='ZodError')return 'The AI gave an answer the Hub could not read. Try again. If it happens again, choose another model in Settings → AI.';
+ if(e?.message?.startsWith('AI is not configured'))return 'The AI is not set up yet. Add a provider in Settings → AI.';
+ if(e?.message?.startsWith('AI request failed: 401')||e?.message?.startsWith('AI request failed: 403'))return 'The AI provider refused the key. Check it in Settings → AI.';
+ if(e?.message?.startsWith('AI request failed: 429'))return 'The AI provider got too many requests. Wait a minute and try again.';
+ if(e?.message==='fetch failed')return 'The AI could not be reached. Try again in a minute, or check Settings → AI.';
+ return AI_STOPPED+' What you saved is unchanged. Try again, or check Settings → AI.';
 }

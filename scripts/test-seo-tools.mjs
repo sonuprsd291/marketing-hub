@@ -62,7 +62,8 @@ test('product pages are found and their search listings checked', () => {
   const p = readProduct('u', '<head><title>Rose Soap</title></head><body><header><img src="/logo.png"></header><h1>Rose <span>Soap</span></h1><img src="https://cdn/rose_400x.jpg"><img src="https://cdn/rose.jpg" alt="x"><img src="/i/back.jpg" alt="Back"></body>');
   assert.equal(p.h1, 'Rose Soap'); assert.equal(p.images.length, 2); assert.equal(p.images[0].alt, '');
   const issues = productIssues(p, [p, { ...p, url: 'v' }]);
-  assert.ok(issues.includes('Title very short')); assert.ok(issues.includes('No meta description')); assert.ok(issues.includes('Same title as another product')); assert.ok(issues.includes('1 image without alt text'));
+  assert.deepEqual(issues, ['Title very short', 'Same title as “Rose Soap”', 'No description']); // the same picture on both pages belongs to neither
+  assert.ok(productIssues(p, [p]).includes('1 image without a text'));
 });
 
 import { altFromFilename, imagesWithoutAlt, altWithoutAi, humanAlt, cleanAlt, stuffedAlt, visionReady } from '../lib/alt-text.ts';
@@ -90,8 +91,8 @@ test('images without alt keep their clues: caption first, then title, then file 
 test('a title attribute that is just the file name is not a description', () => {
   const base = { src: 'https://s.com/u/a.jpg', caption: '', heading: '', near: '' };
   assert.equal(humanAlt({ ...base, title: 'gable-top-carton-500ml' }), null);
-  assert.deepEqual(humanAlt({ ...base, title: 'Filling line at our Pune plant' }), { alt: 'Filling line at our Pune plant', how: 'from its title' });
-  assert.deepEqual(humanAlt({ ...base, title: 'x', caption: 'Branded 500 ml carton' }), { alt: 'Branded 500 ml carton', how: 'from its caption' });
+  assert.deepEqual(humanAlt({ ...base, title: 'Filling line at our Pune plant' }), { alt: 'Filling line at our Pune plant', how: 'The new one is its own title.' });
+  assert.deepEqual(humanAlt({ ...base, title: 'x', caption: 'Branded 500 ml carton' }), { alt: 'Branded 500 ml carton', how: 'The new one is its caption.' });
 });
 test('AI alt text is tidied; keyword lists are refused; decorative stays empty', () => {
   assert.equal(cleanAlt('"Image of a white 500 ml gable top carton on a wooden table"'), 'A white 500 ml gable top carton on a wooden table');

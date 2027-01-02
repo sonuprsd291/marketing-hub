@@ -8,7 +8,7 @@ import { adsMetrics, googleAdsSearch } from "./integrations/google";
 import { merchantOffers } from "./integrations/google-merchant";
 import { issueLabel, syncMerchant } from "./merchant";
 import { samePage } from "./internal-links-math";
-import { auditProducts, writeProductFixes } from "./product-seo";
+import { auditProducts, productView, writeProductFixes } from "./product-seo";
 import { proposeAdChange } from "./ad-actions";
 import { approvedTitles, averageCostPerSale, growthScore, missingSearches, openFindings, productFindings, titleChanges, MAX_OFFERS, type AdNumbers, type GrowthRow, type Offer, type SeoSide, type TitleChange } from "./product-growth-math";
 
@@ -53,7 +53,7 @@ export async function checkGrowth(c: Client): Promise<GrowthCheck> {
   const [found, ads, seo, synced] = await Promise.all([
     merchantOffers(account),
     c.googleAdsCustomerId ? adsByItem(c).catch((e) => { notes.push(`Shopping ad spend could not be read: ${message(e)}`); return null; }) : null,
-    auditProducts(c).catch((e) => { notes.push(`Product pages could not be checked: ${message(e)}`); return null; }),
+    auditProducts(c, { most: 80, seconds: 60 }).then(() => {}, (e) => { notes.push(`Product pages could not be read: ${message(e)}`); }).then(() => productView(c)),
     syncMerchant(c).then(() => true, (e) => { notes.push(`${link.lastSyncAt ? "Product status may be old" : "Product status and Shopping clicks could not be read"}: ${message(e)}`); return false; }),
   ]);
   if (!found.length) throw new Error("Merchant Center has no online products for this account yet.");
@@ -70,10 +70,10 @@ export async function checkGrowth(c: Client): Promise<GrowthCheck> {
     const k = pageKey(o.link);
     groups.set(k, [...(groups.get(k) ?? []), offer]);
   }
-  const averageCost = averageCostPerSale([...groups.values()].flat()), pages = new Map((seo?.rows ?? []).map((r) => [pageKey(r.url), r]));
+  const averageCost = averageCostPerSale([...groups.values()].flat()), pages = new Map((seo?.list ?? []).map((p) => [pageKey(p.row.url), p]));
   const rows = [...groups].map(([k, offers]) => {
-    const p = pages.get(k), side: SeoSide | null = p ? { issues: p.issues, impressions: p.impressions, clicks: p.clicks, position: p.position, queries: p.queries } : null;
-    const row = { url: p?.url ?? offers[0].link.replace(/[?#].*$/, ""), name: p?.h1 || offers[0].title, offers: offers.slice(0, MAX_OFFERS), seo: side, findings: productFindings(offers, side, averageCost, c.currency || "INR"), missingWords: missingSearches(offers.map((o) => o.title).join(" "), side?.queries ?? []), score: 0 };
+    const p = pages.get(k), side: SeoSide | null = p && !p.row.shut ? { issues: p.problems.map((x) => x.text), impressions: p.seen?.impressions ?? null, clicks: p.seen?.clicks ?? null, position: p.seen?.position ?? null, queries: p.row.queries } : null;
+    const row = { url: p?.row.url ?? offers[0].link.replace(/[?#].*$/, ""), name: p?.row.h1 || offers[0].title, offers: offers.slice(0, MAX_OFFERS), seo: side, findings: productFindings(offers, side, averageCost, c.currency || "INR"), missingWords: missingSearches(offers.map((o) => o.title).join(" "), side?.queries ?? []), score: 0 };
     return { ...row, score: growthScore(row) };
   }).sort((a, b) => b.score - a.score);
   const big = rows.filter((r) => groups.get(pageKey(r.url))!.length > MAX_OFFERS).length;
@@ -139,7 +139,7 @@ export async function draftGrowth(c: Client, picks: GrowthPick[], aiReady: boole
     try {
       const x = await writeProductFixes(c, pages);
       out.seo = x.made;
-      if (x.failed.length) out.notes.push(`${x.failed.length} page${x.failed.length === 1 ? "" : "s"} got no AI answer; try again.`);
+      for (const l of x.left) out.notes.push(`${l.name}: ${l.why}`);
     } catch (e) { out.notes.push(`Page text was not written: ${message(e)}`); }
   }
   return out;

@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { SEO_PAGE } from "../lib/seo-pages.ts";
 import { CHANNELS } from "../lib/channel-navigation.ts";
-import { SEARCH_GROUPS, groupRow, searchGroupOf, toolSteps } from "../lib/seo-workflow.ts";
+import { SEARCH_GROUPS, groupRow, toolSteps } from "../lib/seo-workflow.ts";
 import { PHASES, SOP_STEPS } from "../lib/seo-sop-steps.ts";
 import { findScore, nextForKeyword } from "../lib/seo-find-rules.ts";
 
@@ -14,7 +15,14 @@ test("one name per page: no name is used for two pages, and the menu uses the sa
   for (const i of items) assert.equal(i.label, SEO_PAGE[i.slug], i.slug);
   for (const g of SEARCH_GROUPS) for (const t of g.tools) if (SEO_PAGE[t.slug]) assert.equal(t.label, SEO_PAGE[t.slug], t.slug);
   assert.equal(SEO_PAGE.services, "Keyword research");
-  assert.equal(SEO_PAGE.keywords, "Keyword ideas");
+});
+test("names that pages had before are gone from every screen, e-mail and connector text", () => {
+  const files = ["app", "components", "lib"].flatMap((dir) => readdirSync(new URL(`../${dir}/`, import.meta.url), { recursive: true }).filter((f) => /\.tsx?$/.test(f)).map((f) => `${dir}/${f}`));
+  assert.ok(files.length > 300);
+  const old = /Open Inbox|CTR rewrites?\b|SEO report\b|Keyword ideas\b|"Technical SEO"|close to page one/, comment = /^\s*(?:\/\/|\/?\*)/;
+  const left = files.flatMap((f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8").split("\n").filter((line) => !comment.test(line) && old.test(line)).map((line) => `${f}: ${line.match(old)[0]}`));
+  assert.deepEqual(left, []);
+  assert.equal(SEARCH_GROUPS.flatMap((g) => g.tools).find((t) => t.slug === "approvals").label, "Approvals");
 });
 
 const row = (o) => SEARCH_GROUPS.flatMap((g) => groupRow(g, o).map((t) => t.slug));
@@ -22,7 +30,7 @@ test("no SEO tool is hidden: each one is in the menu, or on this short list with
   const notInMenu = {
     steps: "opened from the overview", find: "the search box in the bar", opportunities: "in the Ideas area",
     sheet: "part of Keyword research", "page-improve": "opened from a job or a page", "article-drafting": "opened from New articles",
-    keywords: "opened from Keyword research", competitors: "only while DataForSEO is on", products: "only for online stores",
+    competitors: "only while DataForSEO is on", products: "only for online stores",
   };
   const site = row({ websiteType: "wordpress" });
   assert.deepEqual(Object.keys(SEO_PAGE).filter((s) => !site.includes(s)).sort(), Object.keys(notInMenu).sort());
@@ -31,7 +39,7 @@ test("no SEO tool is hidden: each one is in the menu, or on this short list with
 });
 test("a page that is not in the row shows there while it is open", () => {
   const keywords = SEARCH_GROUPS.find((g) => g.key === "keywords");
-  for (const open of ["keywords", "competitors"]) assert.ok(groupRow(keywords, { open }).some((t) => t.slug === open), open);
+  assert.ok(groupRow(keywords, { open: "competitors" }).some((t) => t.slug === "competitors"));
 });
 test("the menu has no numbers in it", () => {
   for (const g of SEARCH_GROUPS) for (const label of [g.label, ...g.tools.map((t) => t.label)]) assert.doesNotMatch(label, /\d/);
@@ -40,7 +48,7 @@ test("the menu has no numbers in it", () => {
 test("every step of the SEO process opens from one page of its own phase, in order", () => {
   const steps = SEARCH_GROUPS.flatMap((g) => g.tools.flatMap(toolSteps));
   assert.deepEqual(steps, SOP_STEPS.map((s) => s.key));
-  for (const p of PHASES) for (const k of p.steps) assert.equal(searchGroupOf(SOP_STEPS.find((s) => s.key === k).href.split("?")[0])?.group, p.key, k);
+  for (const p of PHASES) for (const k of p.steps) assert.equal(SEARCH_GROUPS.find((g) => g.tools.some((t) => toolSteps(t).includes(k))).key, p.key, k);
 });
 
 const facts = { inSheet: true, verdict: "keep", reason: null, googleDue: false, suggestion: null, page: { id: "p1", url: "https://a.example/cups", hasBrief: true, live: true, indexed: true }, frozenUntil: null, waiting: 0, todo: null };

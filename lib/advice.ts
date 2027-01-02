@@ -18,12 +18,14 @@ export async function loadAdvice(ids: string[]): Promise<Map<string, Advice>> {
 }
 export const adviceOf = async (clientId: string) => (await loadAdvice([clientId])).get(clientId)!;
 
-/** Ideas this client's own rules allow. */
-export async function allowedIdeas<T extends IdeaLike>(clientId: string, rows: T[]): Promise<T[]> {
-  if (!rows.length) return rows;
+/** Each idea with the first rule of this client it breaks, or null. */
+export async function checkedIdeas<T extends IdeaLike>(clientId: string, rows: T[]): Promise<{ row: T; why: string | null }[]> {
+  if (!rows.length) return [];
   const a = await adviceOf(clientId);
-  return rows.filter((r) => !a.check(ideaSuggestion(r)).length);
+  return rows.map((row) => ({ row, why: a.check(ideaSuggestion(row))[0]?.text ?? null }));
 }
+/** Ideas this client's own rules allow. */
+export const allowedIdeas = async <T extends IdeaLike>(clientId: string, rows: T[]): Promise<T[]> => (await checkedIdeas(clientId, rows)).filter((x) => !x.why).map((x) => x.row);
 
 /** A written article against the client's rules. An article is always a page of its own. */
 export const articleSuggestion = (e: { title: string; article?: string | null; brief?: string | null; keywords: string[]; data: Record<string, unknown> }) => ({
@@ -32,7 +34,7 @@ export const articleSuggestion = (e: { title: string; article?: string | null; b
 type ArticleRow = Parameters<typeof articleSuggestion>[0] & { id: string; clientId: string };
 export async function articleProblems(rows: ArticleRow[]): Promise<Map<string, AdviceHit[]>> {
   const all = await loadAdvice(rows.map((r) => r.clientId));
-  return new Map(rows.map((r) => [r.id, r.data.rulesAccepted ? [] : all.get(r.clientId)?.check(articleSuggestion(r)) ?? []] as const).filter(([, h]) => h.length));
+  return new Map(rows.map((r) => [r.id, (all.get(r.clientId)?.check(articleSuggestion(r)) ?? []).filter((h) => !accepted(r.data).has(hitKey(h)))] as const).filter(([, h]) => h.length));
 }
 
 /** A rule a person looked at and accepted for one idea. Only that one: a rule added later is raised again. */

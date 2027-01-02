@@ -128,3 +128,9 @@ test('each search gets one edit: a finding is dropped only when all its searches
   const list=advicePage.editList(["Link “boxed water” to /boxed-aqua/.","Add an FAQ for 'drinking water box'."],["“Boxed water” belongs to /boxed-aqua/, and this page doesn't link there.","2 searches are not answered: “drinking water box”, “वाटर बॉक्स”.","The page has no H1. It's worth adding."]);
   assert.deepEqual(list.slice(2),["2 searches are not answered: “drinking water box”, “वाटर बॉक्स”.","The page has no H1. It's worth adding."]);
 });
+test("advice from the numbers is dropped once the page is read and turns out to follow it",async()=>{
+  const {alreadyDone}=await import("../lib/page-analysis-rules.ts"),q=(o)=>[{query:"Tree pruning",position:12,impressions:900,inTitle:false,inH1:false,inHeadings:false,inBody:true,status:"partial",...o}];
+  const cover="Cover “tree pruning” in a heading or the opening lines, only if the page really offers it (position 12.0, 900 impressions).",more="Strengthen the opening and headings around “tree pruning”, where the page already ranks (position 5.0).";
+  assert.equal(alreadyDone(cover,q({})),false);assert.equal(alreadyDone(cover,q({inH1:true})),true);assert.equal(alreadyDone(cover,[]),false);
+  assert.equal(alreadyDone(more,q({inH1:true})),false);assert.equal(alreadyDone(more,q({status:"strong"})),true);assert.equal(alreadyDone("Add internal links to this page.",q({status:"strong"})),false);
+});

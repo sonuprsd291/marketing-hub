@@ -54,9 +54,9 @@ export function imagesWithoutAlt(html: string, pageUrl: string, max = 30): Image
 /** Alt text a person already wrote for the image: its caption, then its title attribute. */
 export function humanAlt(i: ImageInfo): { alt: string; how: string } | null {
   const ok = (s: string) => s.length >= 5 && s.length <= 125 && /[a-z]{3,}/i.test(s);
-  if (ok(i.caption)) return { alt: i.caption, how: "from its caption" };
+  if (ok(i.caption)) return { alt: i.caption, how: "The new one is its caption." };
   // WordPress copies the file name into the title ("blue-widget-500ml"): that is a file name, not a description.
-  if (ok(i.title) && !/^(img|image|dsc)[-_ ]?\d+/i.test(i.title) && !/^[\w.]+([-_][\w.]+)+$/.test(i.title)) return { alt: i.title, how: "from its title" };
+  if (ok(i.title) && !/^(img|image|dsc)[-_ ]?\d+/i.test(i.title) && !/^[\w.]+([-_][\w.]+)+$/.test(i.title)) return { alt: i.title, how: "The new one is its own title." };
   return null;
 }
 

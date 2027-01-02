@@ -6,7 +6,7 @@ import { getWriteMode, hasWrite } from "./oauth";
 import { ToolError, resolveClient } from "./mcp-tools";
 import { generateSocialIdeas, ideaToPost, SOCIAL_IDEA } from "./social-ideas";
 import { generateAdCopy } from "./jobs/content";
-import { approveChange, rejectChange, releaseChange } from "./onpage/changes";
+import { approveChange, PageChanged, rejectChange, releaseChange } from "./onpage/changes";
 import { approveAdChange, rejectAdChange } from "./ad-actions";
 import { guessKind, indiaTime, kindProblem } from "./post-rules";
 import { checkedFiles, createUpload, FileProblem } from "./post-media";
@@ -177,7 +177,10 @@ export async function decideWebsiteChange(w: Who, a: { id: string; decision: "ap
     if (a.decision === "reject") { await rejectChange(ch.id, by(w)); return { id: ch.id, status: "rejected" }; }
     const r = ch.status === "approved" && ch.applied.held ? await releaseChange(ch.id, by(w)) : await approveChange(ch.id, by(w));
     return { id: ch.id, url: ch.url, field: ch.field, status: r?.status ?? "approved", error: r?.error ?? null };
-  } catch (e) { throw new ToolError(e instanceof Error ? e.message : "Could not update the change."); }
+  } catch (e) {
+    if (e instanceof PageChanged) throw new ToolError(`${e.message} Show both texts to the person you work for and approve only if they say so.`);
+    throw new ToolError(e instanceof Error ? e.message : "Could not update the change.");
+  }
 }
 
 export async function decideAdChange(w: Who, a: { id: string; decision: "approve" | "reject" }) {
@@ -202,14 +205,14 @@ export async function approveSocialPost(w: Who, a: { id: string; date?: string; 
 export async function analysePageNow(w: Who, a: { client: string; page: string; keyword?: string; days?: number }) {
   await allowChange(w, "drafts", "edit_content");
   const c = await resolveClient(a.client);
-  const { range, pageUrl } = await import("./mcp-tools");
+  const { range, knownPage } = await import("./mcp-tools");
   const { pageEvidence } = await import("./refresh-candidates");
   const { analysePage } = await import("./page-analysis");
-  const r = range({ days: a.days ?? 28 }), url = await pageUrl(c, a.page);
+  const r = range({ days: a.days ?? 28 }), url = await knownPage(c, a.page);
   try {
     const item = await pageEvidence(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }, url, a.keyword?.trim().slice(0, 200) || undefined);
     const result = await analysePage(c, { start: r.start, end: r.end }, item);
-    return { client: c.name, saved: "SEO → Refresh (used by the next refresh draft for this page)", ...result };
+    return { client: c.name, saved: "Page workbench (used by the next refresh draft for this page)", ...result };
   } catch (e) {
     throw new ToolError(e instanceof Error && !["TimeoutError", "AbortError"].includes(e.name) && e.message !== "fetch failed" ? e.message : "The page could not be read in time. Try again.");
   }

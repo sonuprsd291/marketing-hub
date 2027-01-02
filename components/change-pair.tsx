@@ -8,14 +8,14 @@ function Words({ segs, side, cut }: { segs: Seg[]; side: "now" | "new"; cut: boo
   })}{cut && " …"}</p>;
 }
 
-/** Now and new, side by side. Marks what the words alone don't show: a new link and the address it opens, a changed address, bold. */
-export function ChangePair({ label, before, after }: { label: string; before: string; after: string }) {
+/** Now and new (or before and after), side by side. Marks what the words alone don't show: a new link and the address it opens, a changed address, bold. */
+export function ChangePair({ label, before, after, sides = ["Now", "New"] }: { label: string; before: string; after: string; sides?: [string, string] }) {
   const v = changeView(before, after);
   return <div>
     <div className="change-label">{label}{v.cut && <span> · only the sentence that changes</span>}</div>
     <div className="grid gap-2 md:grid-cols-2">
-      <div className="change-box"><div className="change-side">Now</div><Words segs={v.now} side="now" cut={v.cut} /></div>
-      <div className="change-box is-new"><div className="change-side">New</div><Words segs={v.next} side="new" cut={v.cut} />
+      <div className="change-box"><div className="change-side">{sides[0]}</div><Words segs={v.now} side="now" cut={v.cut} /></div>
+      <div className="change-box is-new"><div className="change-side">{sides[1]}</div><Words segs={v.next} side="new" cut={v.cut} />
         {v.notes.length > 0 && <ul className="change-notes">{v.notes.map((n, i) => <li key={i}>
           {n.kind === "format" ? <>“{n.words}” is {n.look}</>
             : n.kind === "link-removed" ? <>“{n.words}” no longer opens <span className="break-all">{show(n.was!)}</span></>

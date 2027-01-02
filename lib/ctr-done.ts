@@ -1,5 +1,5 @@
 import 'server-only';
-import {and,eq,gte,inArray} from 'drizzle-orm';
+import {and,eq,inArray,sql} from 'drizzle-orm';
 import {db,contentIdeas,seoChanges,pageStats} from './db';
 import {pageKey,titleChangeBlock,TITLE_COOLDOWN_DAYS} from './ctr-helpers';
 import {frozenPages} from './seo-safe';
@@ -16,7 +16,7 @@ export async function completedCtrPages(clientId:string){
 export async function titleGuard(clientId:string,now=new Date()){
  const since=new Date(now.getTime()-TITLE_COOLDOWN_DAYS*86400000);
  const [changes,stats,releases]=await Promise.all([
-  db.select({url:seoChanges.url}).from(seoChanges).where(and(eq(seoChanges.clientId,clientId),inArray(seoChanges.field,['title','meta']),inArray(seoChanges.status,['approved','queued','live','verified']),gte(seoChanges.createdAt,since))),
+  db.select({url:seoChanges.url}).from(seoChanges).where(and(eq(seoChanges.clientId,clientId),inArray(seoChanges.field,['title','meta']),inArray(seoChanges.status,['approved','queued','live','verified']),sql`coalesce(${seoChanges.appliedAt},${seoChanges.approvedAt},${seoChanges.createdAt}) >= ${since}`)),
   db.select({page:pageStats.page,clicks:pageStats.clicks}).from(pageStats).where(eq(pageStats.clientId,clientId)),
   frozenPages(clientId),
  ]);

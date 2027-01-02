@@ -37,13 +37,13 @@ export function coveredQueries(rows: PageQuery[], maxPosition = COVERAGE_MAX_POS
 
 const samePage = (a: string, b: string) => a.replace(/\/$/, "") === b.replace(/\/$/, "");
 
-/** Top search queries of one page, plus other pages of the same site that also rank for those queries. */
-export function pageQueryOverview(rows: PageQuery[], page: string, minImpressions = 50) {
+/** Top search queries of one page, plus other pages of the same site that also rank for those queries. `rival`: whether two pages can stand in each other's way for a search. */
+export function pageQueryOverview(rows: PageQuery[], page: string, minImpressions = 50, rival: (query: string, a: string, b: string) => boolean = () => true) {
   const mine = rows.filter((r) => samePage(r.page, page)).sort((a, b) => b.impressions - a.impressions);
   const topQueries = mine.slice(0, 3).map((r) => r.query);
   const competing: { query: string; page: string; position: number; myPosition: number }[] = [];
   for (const m of mine.filter((r) => r.impressions >= minImpressions).slice(0, 10)) {
-    const other = rows.filter((r) => !samePage(r.page, page) && r.query === m.query && r.impressions >= 30 && r.position <= m.position + 3).sort((a, b) => a.position - b.position)[0];
+    const other = rows.filter((r) => !samePage(r.page, page) && r.query === m.query && r.impressions >= 30 && r.position <= m.position + 3 && rival(m.query, page, r.page)).sort((a, b) => a.position - b.position)[0];
     if (other) competing.push({ query: m.query, page: other.page, position: other.position, myPosition: m.position });
   }
   return { topQueries, competing: competing.slice(0, 3) };

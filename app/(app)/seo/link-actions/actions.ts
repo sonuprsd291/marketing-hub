@@ -5,7 +5,9 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db, clients } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
-import { addLink, scanInternalLinks, sendLinks, dismissLinks } from "@/lib/internal-links";
+import { addLink, bringBackLinks, dismissLinks, linkChanges, scanInternalLinks, sendLinks } from "@/lib/internal-links";
+import { placeOf, readText } from "@/lib/link-view-rules";
+import { num, plural } from "@/lib/format";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const text = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.").slice(0, 300);
@@ -31,7 +33,7 @@ export async function scanLinks(fd: FormData) {
   await requirePermission("edit_content");
   const c = await client(fd);
   let msg: { ok?: string; error?: string };
-  try { const s = await scanInternalLinks(c); msg = { ok: `Checked ${s.checked} pages · ${s.items.length} link opportunit${s.items.length === 1 ? "y" : "ies"} found.` }; }
+  try { const s = await scanInternalLinks(c), changes = await linkChanges(c.id), open = s.items.filter((i) => placeOf(i, s, changes) === "open").length; msg = { ok: readText(s.checked, open, s.items.length - open) }; }
   catch (e) { msg = { error: text(e) }; }
   done(c.id, msg);
 }
@@ -42,7 +44,8 @@ export async function sendLinksToApprovals(fd: FormData) {
   let msg: { ok?: string; error?: string };
   try {
     const r = await sendLinks(c, ids(fd));
-    msg = { ok: `Sent to To approve: ${r.auto ? `${r.auto} page${r.auto === 1 ? "" : "s"} that go live through the plugin` : ""}${r.auto && r.manual ? " and " : ""}${r.manual ? `${r.manual} manual task${r.manual === 1 ? "" : "s"}` : ""}.${r.notes.length ? ` ${r.notes[0]}` : ""}` };
+    const sent = [r.auto && `new links on ${num(r.auto)} ${plural(r.auto, "page")}`, r.manual && `${num(r.manual)} ${plural(r.manual, "task")} to add by hand`].filter(Boolean).join(" and ");
+    msg = { ok: [`Sent to Approvals: ${sent}.`, r.left ? `${num(r.left)} ${plural(r.left, "link")} stayed on the list: the words are not in a paragraph the Hub can change.` : "", r.notes[0]].filter(Boolean).join(" ") };
   } catch (e) { msg = { error: text(e) }; }
   done(c.id, msg, fd);
 }
@@ -50,8 +53,20 @@ export async function sendLinksToApprovals(fd: FormData) {
 export async function dismissLinkIdeas(fd: FormData) {
   await requirePermission("edit_content");
   const c = await client(fd);
-  await dismissLinks(c.id, ids(fd));
-  done(c.id, { ok: "Dismissed." });
+  let msg: { ok?: string; error?: string };
+  try { const n = await dismissLinks(c.id, ids(fd)); msg = { ok: `${num(n)} ${plural(n, "link")} dismissed. You can bring ${n === 1 ? "it" : "them"} back at the bottom of this page.` }; }
+  catch (e) { msg = { error: text(e) }; }
+  done(c.id, msg);
+}
+
+/** A dismissed, rejected or undone link goes back on the list. */
+export async function bringBackLinkIdeas(fd: FormData) {
+  await requirePermission("edit_content");
+  const c = await client(fd);
+  let msg: { ok?: string; error?: string };
+  try { const n = await bringBackLinks(c.id, ids(fd)); msg = { ok: `${num(n)} ${plural(n, "link")} back on the list.` }; }
+  catch (e) { msg = { error: text(e) }; }
+  done(c.id, msg);
 }
 
 /** A link a person chose by hand, saved to Approvals. */

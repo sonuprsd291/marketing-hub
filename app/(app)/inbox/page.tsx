@@ -42,9 +42,9 @@ export default async function InboxPage({ searchParams }: { searchParams: SP }) 
     {group.sections.length > 1 && <nav aria-label={group.label} className="inbox-tabs">
       {group.sections.map((s) => <Link key={s.tab} href={q(s.tab)} aria-current={s === current ? "page" : undefined} className={s === current ? "is-active" : ""}><span>{s.label}</span>{s.n > 0 && <span className="inbox-count">{s.n}</span>}</Link>)}
     </nav>}
-    {tab === "profile" && <ApprovalsView searchParams={searchParams} base="/inbox" embedded only="google" />}
+    {tab === "profile" && <ApprovalsView searchParams={searchParams} only="google" />}
     {tab === "website"
-      ? <ApprovalsView searchParams={searchParams} base="/inbox" embedded only="website" />
+      ? <ApprovalsView searchParams={searchParams} only="website" />
       : tab === "paid-changes" ? <AdChangesView clientId={client?.id ?? null} back={q("paid-changes")} embedded />
       : tab === "social" ? <SocialDraftsList clientIds={client ? [client.id] : null} back={q("social")} ideas={socialIdeas} ideasHref={`/social/opportunities${client ? `?client=${client.id}` : ""}`} />
       : tab === "reports" ? <ReportDraftsList clientIds={client ? [client.id] : null} />

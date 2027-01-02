@@ -40,9 +40,9 @@ test("no data, nothing to compare with and zero are three different things", () 
 test("rankings: page one, the moves that are known, and the priority keywords", () => {
   const k = { bands: [{ label: "1–3", keywords: 4, prevKeywords: 2 }, { label: "4–10", keywords: 30, prevKeywords: 28 }, { label: "11–20", keywords: 90, prevKeywords: 80 }], enteredTop10: 6, leftTop10: 2, improved: [{ query: "new one", position: 5, prevPosition: null, change: null }, { query: "red pots", position: 8.3, prevPosition: 12, change: 3.7 }], declined: [] };
   const lines = clientLines(base({ seo: { cur: t({ clicks: 1, impressions: 10, positionSum: 50 }), prev: t({ clicks: 1, impressions: 10, positionSum: 50 }), topKeywords: [], keywords: k, targets: [{ keyword: "blue pots", main: true, position: 3.2, prevPosition: 4.3, change: 1.1 }, { keyword: "not ranking", main: true, position: null, prevPosition: null, change: null }, { keyword: "side", main: false, position: 2, prevPosition: 2, change: 0 }] } }));
-  assert.equal(lines[1], '**Google page one:** 34 search terms (30 the week before). 6 moved up to page one and 2 dropped off it. Biggest gains: "red pots" from 12 to 8.3.');
+  assert.equal(lines[1], '**Google page one:** 34 search terms (30 the week before). 6 reached page one and 2 dropped off it. Biggest gains: "red pots" from 12 to 8.3.');
   assert.equal(lines[2], '**Priority keywords:** "blue pots" at position 3.2 (up 1.1).');
-  // Nothing to compare with: 34 terms on page one, not "34 moved up to page one".
+  // Nothing to compare with: 34 terms on page one, not "34 reached page one".
   const first = clientLines(base({ seo: { cur: t({ clicks: 1, impressions: 10, positionSum: 50 }), prev: t(), topKeywords: [], keywords: { ...k, bands: k.bands.map((b) => ({ ...b, prevKeywords: 0 })), enteredTop10: 34, leftTop10: 0 } } }));
   assert.equal(first[1], "**Google page one:** 34 search terms.");
 });

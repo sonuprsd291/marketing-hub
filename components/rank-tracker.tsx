@@ -5,12 +5,13 @@ import { MoveArrow } from "./move-arrow";
 import { ChooseClient } from "@/components/choose-client";
 import { findClient, selectedClientId, one, type SP } from "@/lib/queries";
 import { pausedKeywords } from "@/lib/tracked-keywords";
-import { rankTable, suggestKeywords, rankExtras, MAX_KEYWORDS, type RankExtra, type TrackedKeyword } from "@/lib/rank-tracker";
+import { clickRates, rankTable, suggestKeywords, rankExtras, MAX_KEYWORDS, type RankExtra, type TrackedKeyword } from "@/lib/rank-tracker";
 import { rankBasis, windowStart, type RankBasis } from "@/lib/rank-points";
 import { MIN_IMPRESSIONS, NOT_SHOWING, TOO_LITTLE, ctrText, enoughData, positionText, sumVolumes } from "@/lib/seo-number-rules";
 import { ctrCheck, toBeat, RANK_WINDOW_DAYS, type CtrCheck } from "@/lib/rank-insight-math";
 import { serpMix, intentCheck, directoryShare } from "@/lib/serp-mix-rules";
 import { keywordKind } from "@/lib/keyword-data-math";
+import { lowRateText } from "@/lib/ctr-benchmark";
 import { bucketOf, sparkPath, groupStats, groupSections, byGroupOrder, BUCKET_LABEL, targetCheck, groupTarget, suggestGroup, type Bucket } from "@/lib/rank-math";
 import { GroupToggle, GroupTick, GroupsOpenAll, GroupOrder, GroupHandle, TickedCount, OpenPanel } from "@/components/rank-group-controls";
 import { PageHeader, Card, Empty, Flash, Badge } from "./ui";
@@ -39,10 +40,10 @@ export async function RankTracker({ searchParams }: { searchParams: SP }) {
   if (!c) return <><PageHeader title={SEO_PAGE.rankings} description="Daily Google position for the keywords each client cares about." /><ChooseClient path="/seo/rankings" why="Keyword positions are tracked for one client at a time." /></>;
   const basis = await rankBasis(c.id);
   const [plan, rows, ideas, user, cfg, paused] = await Promise.all([getSchedule("rankings"), rankTable(c.id, basis), suggestKeywords(c.id), requireUser(), getKeywordDataConfig(), pausedKeywords(c.id)]);
-  const [vol, live, spent, history, extras] = await Promise.all([volumesFor(c.id, [...rows.map((r) => r.keyword), ...ideas.map((k) => k.keyword)]), livePositions(rows.map((r) => r.id)), spentThisMonth(), liveHistory(rows.map((r) => r.id), daysAgo(95)), rankExtras(c, rows)]);
+  const [vol, live, spent, history, extras, rates] = await Promise.all([volumesFor(c.id, [...rows.map((r) => r.keyword), ...ideas.map((k) => k.keyword)]), livePositions(rows.map((r) => r.id)), spentThisMonth(), liveHistory(rows.map((r) => r.id), daysAgo(95)), rankExtras(c, rows), clickRates(c.id)]);
   const advice = await adviceOf(c.id);
   const ctrFrom = windowStart(basis, RANK_WINDOW_DAYS);
-  const ctrs = new Map(rows.map((r) => [r.id, ctrCheck(r.points, ctrFrom, r.current)]));
+  const ctrs = new Map(rows.map((r) => [r.id, ctrCheck(r.points, ctrFrom, r.current, rates, r.page)]));
   const canManage = hasPermission(user.role, "manage_clients"), dfsOn = dataforseoReady(cfg), volOn = Boolean(cfg.plannerCustomerId || c.googleAdsCustomerId || dfsOn);
   const showLive = c.serpTracking || live.size > 0;
   const liveCell = (id: string) => {
@@ -266,7 +267,7 @@ function RankCell({ r, connected }: { r: TrackedKeyword; connected: boolean }) {
 function CtrCell({ x }: { x: CtrCheck }) {
   if (x.status === "none") return <span className="text-slate-300">—</span>;
   const tone = x.status === "low" ? "text-red-700" : x.status === "high" ? "text-emerald-700" : x.status === "few" || x.status === "moved" ? "text-slate-400" : "text-slate-700";
-  const tip = x.status === "few" ? "Too few impressions to judge." : x.status === "moved" ? `The position moved too much in these ${RANK_WINDOW_DAYS} days to judge the clicks.` : x.typical === null ? undefined : `Typical at position ${x.position}: about ${x.typical}%. ${x.clicks} clicks from ${x.impressions} impressions.`;
+  const tip = x.status === "few" ? "Too few impressions to judge." : x.status === "moved" ? `The position moved too much in these ${RANK_WINDOW_DAYS} days to judge the clicks.` : x.typical === null ? undefined : x.status === "low" ? lowRateText({ ctr: x.ctr, position: x.position! }, x.typical) : `${x.clicks} clicks, seen ${x.impressions} times. About ${x.typical}% can be expected at position ${x.position}.`;
   return <span className={`tabular-nums ${tone}`} title={tip}>{enoughData(x.impressions) ? `${x.ctr}%` : TOO_LITTLE}{x.status === "low" ? <MoveArrow dir="down" className="ml-1" /> : x.status === "high" ? <MoveArrow dir="up" className="ml-1" /> : null}</span>;
 }
 
@@ -285,7 +286,7 @@ function KeywordExtras({ basis, keyword, x, ctr, clientId }: { basis: RankBasis;
       {!x?.countries.length ? <p className="p-5 text-sm text-slate-500">No impressions in the last {RANK_WINDOW_DAYS} days.</p> : <>
         <div className="overflow-x-auto"><table className="rank-table"><thead><tr><th>Country</th><th>Position</th><th>Impressions</th><th>Clicks</th></tr></thead>
           <tbody>{x.countries.map((r) => <tr key={r.country}><td>{r.name}{r.country === basis.market?.code && <Badge tone="green">Main position</Badge>}</td><td>{enoughData(r.impressions) ? <span className={`rank-pos rank-${bucketOf(r.position)}`}>{r.position}</span> : <span className="text-xs text-slate-500">{TOO_LITTLE}</span>}</td><td>{r.impressions}</td><td>{r.clicks}</td></tr>)}</tbody></table></div>
-        <p className="p-4 text-xs text-slate-600">{basis.market ? `The main position is ${basis.label}, last 7 days.` : "The main position covers every country, last 7 days."} CTR {ctrText(ctr.ctr, ctr.impressions)}{ctr.typical !== null ? ` against a typical ${ctr.typical}% at position ${ctr.position}` : ""}.</p>
+        <p className="p-4 text-xs text-slate-600">{basis.market ? `The main position is ${basis.label}, last 7 days.` : "The main position covers every country, last 7 days."} Click rate {ctrText(ctr.ctr, ctr.impressions)}{ctr.typical !== null ? `; about ${ctr.typical}% can be expected at position ${ctr.position}` : ""}.</p>
       </>}
     </Card>
     <Card title={`Who ranks${x?.serpDate ? ` · live check ${x.serpDate}` : ""}`} padded={false}>

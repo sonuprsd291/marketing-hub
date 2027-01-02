@@ -24,7 +24,7 @@ export const QUERY_TYPE_LABEL = Object.fromEntries(QUERY_TYPES.map((q) => [q.key
 export type QuerySource = "paa" | "autocomplete" | "gsc" | "ai" | "competitor" | "sales" | "forum" | "sop" | "manual";
 export const QUERY_SOURCE_LABEL: Record<QuerySource, string> = { paa: "People Also Ask", autocomplete: "Google autocomplete", gsc: "Search Console", ai: "AI assistants", competitor: "Competitor pages", sales: "Sales & support", forum: "Forums & reviews", sop: "SOP checklist", manual: "Typed" };
 export type Placement = "todo" | "h2" | "faq" | "open_fact" | "not_relevant";
-export const PLACEMENT_LABEL: Record<Placement, string> = { todo: "To place", h2: "H2 section", faq: "FAQ", open_fact: "Open fact (ask client)", not_relevant: "Not relevant" };
+export const PLACEMENT_LABEL: Record<Placement, string> = { todo: "To place", h2: "H2 section", faq: "FAQ", open_fact: "Ask the client", not_relevant: "Not relevant" };
 
 /** The question type, from its words. */
 export function queryType(q: string): QueryType {
@@ -201,7 +201,7 @@ export function richContentChecks(f: PageFacts, o: { primary: string; pageType: 
   return [
     c("answer_open", "Answer-first opening", !o.primary || mentions(f.first100, o.primary), "The first one or two sentences say what it is, who it is for and the main benefit"),
     c("key_facts", isBlog ? "FACTS paragraph about the business" : "Key facts block (4–6 facts)", f.lists + f.tables > 0, `${f.lists} lists, ${f.tables} tables on the page`),
-    c("sections", "A section per hidden query (H2 each)", f.sections.filter((s) => s.level === 2).length >= 4, `${f.sections.filter((s) => s.level === 2).length} H2 sections`),
+    c("sections", "A section for each buyer question (H2 each)", f.sections.filter((s) => s.level === 2).length >= 4, `${f.sections.filter((s) => s.level === 2).length} H2 sections`),
     c("answer_first", "Sections open with a 40–60 word answer", af.sections > 0 && af.good / af.sections >= 0.6, af.sections ? `${af.good} of ${af.sections} sections open with a short self-contained answer` : "No H2 sections", "should"),
     c("how", isBlog ? "“Order / get started” section linking to the service" : "How it works / how to order (numbered steps)", isBlog ? linksTo(o.pillarUrl) : f.sections.some((s) => /\b(how (it works|to order|we work)|process|steps)\b/i.test(s.heading)), isBlog ? (linksTo(o.pillarUrl) ? "Links to the service page" : "No link to the service page") : "A section with the ordering steps"),
     c("compare", "Comparison table against the alternatives", f.tables > 0 || f.sections.some((s) => /\b(vs|compare|comparison|difference)\b/i.test(s.heading)), `${f.tables} tables`, isBlog ? "should" : "must"),
@@ -252,7 +252,7 @@ export function qualityChecklist(q: QualityInput): Check[] {
   const ok = (k: string) => rich.find((r) => r.key === k)?.ok ?? false;
   return [
     c("keyword", "Primary keyword in title, H1, first 100 words and one H2", !!f && !!kw && inAll.every(Boolean), !f ? "Page not read yet" : !kw ? "No primary keyword" : `${inAll.filter(Boolean).length} of 4 places`),
-    c("queries", "Every hidden query answered or logged as an open fact", live.length > 0 && open.length === 0, live.length ? `${open.length} of ${live.length} still unanswered` : "No hidden queries listed yet"),
+    c("queries", "Every buyer question answered on the page or asked to the client", live.length > 0 && open.length === 0, live.length ? `${open.length} of ${live.length} still unanswered` : "No buyer questions listed yet"),
     c("wording", "No invented facts, banned claims or off-offer wording", !!f && q.wording.length === 0, !f ? "Page not read yet" : q.wording.length ? q.wording.slice(0, 4).map((w) => `“${w.word}”`).join(", ") : "Nothing found"),
     c("answer_first", "Answer-first opening and key facts block", !!f && ok("answer_open") && ok("key_facts"), !f ? "Page not read yet" : `${ok("answer_open") ? "opening ok" : "opening misses the keyword"}, ${ok("key_facts") ? "facts block found" : "no facts list or table"}`),
     c("links", "Internal links to pillar, related pages and contact", !!f && ok("pillar_link") && f.links.length >= 3, f ? `${f.links.length} internal links${ok("pillar_link") ? "" : "; pillar or contact link missing"}` : "Page not read yet"),

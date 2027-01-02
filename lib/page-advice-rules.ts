@@ -3,11 +3,12 @@ import { addressOf, normText, type PageOutline } from "./page-analysis-rules";
 
 export type PhraseOwner = { phrase: string; page: string };
 const key = (s: string) => normText(s).split(" ").filter(Boolean).map((w) => (w.length > 3 ? w.replace(/s$/, "") : w)).sort().join(" ");
-/** The other page a search belongs to, or null when it is free or this page's own. The first owner of a phrase wins. */
-export function ownerLookup(owners: PhraseOwner[], page: string) {
-  const by = new Map<string, string>(); for (const o of owners) { const k = key(o.phrase); if (k && !by.has(k)) by.set(k, o.page); }
-  return (query: string): string | null => { const p = by.get(key(query)); return p && addressOf(p) !== addressOf(page) ? p : null; };
-}
+/** The page a search is given to. The first owner of a phrase wins. */
+function firstOwner(owners: PhraseOwner[]) { const by = new Map<string, string>(); for (const o of owners) { const k = key(o.phrase); if (k && !by.has(k)) by.set(k, o.page); } return (query: string) => by.get(key(query)) ?? null; }
+/** The other page a search belongs to, or null when it is free or this page's own. */
+export function ownerLookup(owners: PhraseOwner[], page: string) { const of = firstOwner(owners); return (query: string): string | null => { const p = of(query); return p && addressOf(p) !== addressOf(page) ? p : null; }; }
+/** The search is given to this very page. */
+export function ownedHere(owners: PhraseOwner[], page: string) { const of = firstOwner(owners); return (query: string): boolean => { const p = of(query); return !!p && addressOf(p) === addressOf(page); }; }
 export const pathOf = (u: string) => { try { return decodeURIComponent(new URL(u).pathname); } catch { return u; } };
 export const linkEdit = (phrase: string, page: string) => `Link “${phrase}” to ${pathOf(page)} instead of covering it here: your keyword map gives it to that page.`;
 

@@ -3,15 +3,13 @@ import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db, clients, alerts, seoChanges, type Client, type SeoChange } from "./db";
 import { getSetting } from "./settings";
 import { AUTO_UNDO_DAYS, autopilotKey, modeName, parseAutopilot, shouldAutoUndo, type AutoJob } from "./seo-autopilot-policy";
-import { approveChange, holdChange, rollbackChange } from "./onpage/changes";
+import { approveChange, AUTOPILOT as BY, holdChange, NewerLive, rollbackChange } from "./onpage/changes";
 import { outcomeWindows } from "./seo-outcome-math";
 import { changePages, pagesStats, siteTotals } from "./seo-outcomes";
 import { today } from "./dates";
 
-const BY = "Autopilot";
-
 /**
- * After a weekly job drafts website changes: leave them in To approve (review), approve them and hold for Go live (approve),
+ * After a weekly job drafts website changes: leave them in Approvals (review), approve them and hold for Go live (approve),
  * or send them live now (live). Changes that went live this way are marked so the traffic check can undo them.
  */
 export async function advanceChanges(c: Pick<Client, "id">, job: AutoJob, rows: (SeoChange | null | undefined)[]) {
@@ -50,11 +48,12 @@ export async function autoUndoCheck(limit = 30) {
       const pages = changePages(ch);
       const [before, after, siteBefore, siteAfter] = await Promise.all([pagesStats(c.gscSiteUrl, pages, w.before), pagesStats(c.gscSiteUrl, pages, w.after), siteTotals(c.gscSiteUrl, w.before), siteTotals(c.gscSiteUrl, w.after)]);
       const drop = shouldAutoUndo(before, after, { before: siteBefore.clicks, after: siteAfter.clicks });
-      let result = drop ? "undone" : "kept";
+      let result = drop ? "undone" : "kept", why = "";
       if (drop) {
-        try { await rollbackChange(ch.id); undone++; }
-        catch (e) { result = `undo failed: ${e instanceof Error ? e.message.slice(0, 120) : "error"}`; }
-        await db.insert(alerts).values({ clientId: c.id, type: `auto_undo:${ch.id.slice(0, 8)}`, severity: "warning", day: today(), message: `${result === "undone" ? "Undid" : "Could not undo"} an automatic ${ch.field} change on ${ch.url}: clicks fell from ${before.clicks} to ${after.clicks} in the ${AUTO_UNDO_DAYS} days after it went live (counting from a week after), well below the rest of the site.${result === "undone" ? "" : " Check History & results."}` }).onConflictDoNothing();
+        try { await rollbackChange(ch.id, BY); undone++; }
+        catch (e) { why = e instanceof Error ? e.message : "The website refused it."; result = e instanceof NewerLive ? "replaced by a newer change" : `undo failed: ${why.slice(0, 200)}`; }
+        // Text that is no longer on the page can't be what costs the clicks now: nothing to undo, nothing to report.
+        if (!result.startsWith("replaced")) await db.insert(alerts).values({ clientId: c.id, type: `auto_undo:${ch.id.slice(0, 8)}`, severity: "warning", day: today(), message: `${result === "undone" ? "Undid" : "Could not undo"} an automatic ${ch.field} change on ${ch.url}: clicks fell from ${before.clicks} to ${after.clicks} in the ${AUTO_UNDO_DAYS} days after it went live (counting from a week after), well below the rest of the site.${why && ` ${why}`}` }).onConflictDoNothing();
       }
       const fresh = await db.query.seoChanges.findFirst({ where: eq(seoChanges.id, ch.id) });
       await db.update(seoChanges).set({ applied: { ...(fresh?.applied ?? ch.applied), autoCheck: { at: new Date().toISOString(), result, before, after } } }).where(eq(seoChanges.id, ch.id));

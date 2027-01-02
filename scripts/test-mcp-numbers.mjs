@@ -17,6 +17,7 @@ import * as metricsFile from "../lib/metrics.ts";
 import { hiddenShare } from "../lib/gsc-sync-math.ts";
 import { kpiLines } from "../lib/jobs/reports.ts";
 import * as rules from "../lib/mcp-number-rules.ts";
+import { fairDates } from "../lib/seo-number-rules.ts";
 import { renderReportHtml } from "../lib/report-html.ts";
 import { withoutAiNotes } from "../lib/report-plain-rules.ts";
 import { adviceStub } from "./fixtures/advice-stub.mjs";
@@ -114,8 +115,10 @@ const SEARCH = sums("gsc", { clicks: 80, impressions: 1000, positionSum: 6000 })
 const ADS = sums("meta", { spend: 3000, impressions: 10000, clicks: 200, leads: 12 }), ADS_BEFORE = sums("meta", { spend: 2000, impressions: 8000, clicks: 100, leads: 10 });
 const searchBefore = { clicks: 40, impressions: 800, ctrPct: 5, avgPosition: 8 }, adsBefore = { spend: 2000, impressions: 8000, clicks: 100, ctrPct: 1.25, cpc: 20, leads: 10, costPerLead: 200, purchases: 0, purchaseRevenue: 0, roas: null };
 const silent = (dataNote, previous) => ({ ...(previous ? { previous } : {}), changePct: null, daysWithData: 0, dataNote });
-async function performance({ now = [], before = [], read, store, ...o } = {}) {
-  const tools = connector({ "lib/db/index.ts": database({ metrics_daily: (q) => (q.values.includes(NOW.start) ? now : before) }), ...readDays(read), "lib/store-orders.ts": { storeOf: async () => (store ? { source: store } : null) } });
+/** Up to which day Google or Bing has sent figures ({ gsc: "2026-11-27" }); every day when left out. */
+const sentUpTo = (until = {}) => ({ "lib/search-dates.ts": { searchDates: async (_, current, previous, source = "gsc") => fairDates(until[source], current, previous) } });
+async function performance({ now = [], before = [], read, store, until, cut = [], ...o } = {}) {
+  const tools = connector({ "lib/db/index.ts": database({ metrics_daily: (q) => (q.values.includes(NOW.start) ? now : q.values.includes(BEFORE.end) ? before : cut) }), ...readDays(read), ...sentUpTo(until), "lib/store-orders.ts": { storeOf: async () => (store ? { source: store } : null) } });
   const { paidTotal, sources, notConnected, plan } = keep(await tools.performance(client(o), NOW));
   return { paidTotal, sources, notConnected, plan };
 }
@@ -139,6 +142,17 @@ test("performance: a period that sent nothing is not a fall, and the first one i
   assert.deepEqual(never.sources, { gsc: silent(rules.NOT_READ), meta: silent(rules.NOT_READ) });
   for (const x of [gone, none, never]) assert.deepEqual(x.paidTotal, { spend: null, leads: null, costPerLead: null, dataNote: "No ad data in this period: unknown, not 0." });
   assert.deepEqual((await performance({ before: [sums("meta", {})] })).sources.meta, silent(rules.NO_DATA), "rows with nothing but zeros are no data");
+});
+
+test("performance: while Google is behind, it is compared with as many days before as it has sent", async () => {
+  const same = sums("gsc", { clicks: 36, impressions: 720, positionSum: 5760 }, 27), now = [{ ...SEARCH, daysWithData: 27 }, ADS], before = [SEARCH_BEFORE, ADS_BEFORE];
+  const late = await performance({ now, before, cut: [same, ADS_BEFORE], until: { gsc: "2026-11-27" }, read: { meta: ALL_READ } });
+  assert.deepEqual([late.sources.gsc.clicks, late.sources.gsc.changePct.clicks, late.sources.gsc.dataNote], [80, 122.2, "Google has sent figures up to 27 Nov 2026, so 1 Nov – 27 Nov 2026 is compared with 2 Oct – 28 Oct 2026."]);
+  assert.deepEqual([late.sources.meta.changePct.spend, late.sources.meta.dataNote], [50, undefined], "the ads were read up to the last day");
+  const nothing = await performance({ now, before, until: { gsc: "2026-11-27" }, read: { meta: ALL_READ } });
+  assert.deepEqual([nothing.sources.gsc.changePct, nothing.sources.gsc.dataNote], [null, rules.NO_BEFORE], "nothing on those days before: no change, and no days named");
+  const bing = await performance({ now: [sums("bing", { clicks: 5, impressions: 100 })], before: [sums("bing", { clicks: 9, impressions: 90 })], cut: [sums("bing", { clicks: 4, impressions: 80 }, 27)], until: { bing: "2026-11-27" } });
+  assert.deepEqual([bing.sources.bing.changePct.clicks, bing.sources.bing.dataNote.slice(0, 37)], [25, "Bing has sent figures up to 27 Nov 20"]);
 });
 
 test("performance: ads that did not run are a real 0 only when every day was read", async () => {

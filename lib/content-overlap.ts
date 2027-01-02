@@ -4,7 +4,8 @@ export function plainText(html:string){return html.replace(/<(script|style)\b[^>
 const stop=new Set('a an the and or of to for in on with your our how what why is are best guide complete ultimate tips article'.split(' '));
 export function terms(value:string){return plainText(value).toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}\s]/gu,' ').split(/\s+/).filter(w=>w.length>2&&!stop.has(w)).map(w=>w.length>5&&w.endsWith('ies')?w.slice(0,-3)+'y':w.length>4&&w.endsWith('s')?w.slice(0,-1):w);}
 export const DUPLICATE_POLICY_VERSION='exact-title-or-copied-text-v2';
-const canonical=(s:string)=>plainText(s).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,' ').replace(/\s+/g,' ').trim();
+/** A title without its signs and capitals, to see whether two are the same. */
+export const titleKey=(s:string)=>plainText(s).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,' ').replace(/\s+/g,' ').trim();
 function similarity(a:Set<string>,b:Set<string>){const common=[...a].filter(w=>b.has(w)).length;return common/Math.max(1,a.size+b.size-common);}
 function shingles(text:string){const words=plainText(text).toLowerCase().split(/\s+/);return new Set(words.slice(0,-4).map((_,i)=>words.slice(i,i+5).join(' ')));}
 export type ContentMatch={title:string;url:string;level:'duplicate'|'overlap';reason:string;score:number};
@@ -12,11 +13,11 @@ export function contentMatches(title:string,_keywords:string[],article:string,pu
  const titleTerms=new Set(terms(title)),body=article.split(/\s+/).length>=100?shingles(article):null;
  return published.flatMap<ContentMatch>(p=>{
  const pt=new Set(terms(p.title)),score=similarity(titleTerms,pt);
- const exact=canonical(title).length>0&&canonical(title)===canonical(p.title);
+ const exact=titleKey(title).length>0&&titleKey(title)===titleKey(p.title);
  let copied=0;if(body&&p.body.split(/\s+/).length>=100){const other=shingles(p.body);copied=[...body].filter(s=>other.has(s)).length/Math.max(1,body.size);}
 
- if(exact||copied>=.8)return [{title:p.title,url:p.url,level:'duplicate' as const,reason:copied>=.8?'Substantial matching article text':'Same published title',score:Math.max(score,copied)}];
- if(score>=.65&&[...titleTerms].filter(w=>pt.has(w)).length>=4)return [{title:p.title,url:p.url,level:'overlap' as const,reason:'Related reading only — this does not prevent a new article',score:score}];
+ if(exact||copied>=.8)return [{title:p.title,url:p.url,level:'duplicate' as const,reason:copied>=.8?'Mostly the same text':'Same title',score:Math.max(score,copied)}];
+ if(score>=.65&&[...titleTerms].filter(w=>pt.has(w)).length>=4)return [{title:p.title,url:p.url,level:'overlap' as const,reason:'A similar subject',score:score}];
  return [];
  }).sort((a,b)=>(a.level==='duplicate'?0:1)-(b.level==='duplicate'?0:1)||b.score-a.score).slice(0,5);
 }

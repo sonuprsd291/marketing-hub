@@ -56,13 +56,13 @@ async function get(url: string): Promise<string | null> {
   } catch { return null; }
 }
 
-/** All page URLs from the site's sitemap (follows sitemap indexes, capped). Cached for 6 hours. Empty when none is found. */
-export async function fetchSitemapUrls(website: string, sitemapUrl?: string | null): Promise<string[]> {
+/** All page URLs from the site's sitemap (follows sitemap indexes, capped). Cached for 6 hours, unless `fresh`. Empty when none is found. */
+export async function fetchSitemapUrls(website: string, sitemapUrl?: string | null, fresh = false): Promise<string[]> {
   let origin: string;
   try { origin = new URL(website).origin; } catch { return []; }
   const listed = sitemapList(sitemapUrl), key = `${origin}|${listed.join(" ")}`;
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < 6 * 3600_000) return hit.urls;
+  if (hit && !fresh && Date.now() - hit.at < 6 * 3600_000) return hit.urls;
   const roots = new Set<string>(listed);
   if (!listed.length) { roots.add(`${origin}/sitemap.xml`); roots.add(`${origin}/sitemap_index.xml`); }
   if (!listed.length) { const robots = await get(`${origin}/robots.txt`); for (const m of robots?.matchAll(/^\s*sitemap:\s*(\S+)/gim) ?? []) roots.add(m[1]); }

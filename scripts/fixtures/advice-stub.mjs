@@ -9,7 +9,7 @@ export const adviceStub = (client = {}) => {
   const out = {
     "./advice-rules": rules, "./spam-rules": spam, "./page-keyword-rules": pageKw, "./page-keywords": { pageKeywords: async () => pageKw.pageKeywordLookup([]) },
     "./phrase-owners": { phraseOwners: async () => ({ owners: [], mapped: false }) }, "./page-advice-rules": advicePage,
-    "./advice": { acceptIdea: async (i, ok) => { if (a.check(rules.ideaSuggestion(i)).length && !ok) throw new Error("Not approved"); return {}; }, adviceOf: async () => a, allowedIdeas: async (_id, rows) => rows.filter((r) => !a.check(rules.ideaSuggestion(r)).length), ideaProblems: problems((r) => a.check(rules.ideaSuggestion(r))), articleProblems: problems((r) => a.check({ title: r.title, text: r.article, keywords: r.keywords, newPage: true })) },
+    "./advice": { acceptIdea: async (i, ok) => { if (a.check(rules.ideaSuggestion(i)).length && !ok) throw new Error("Not approved"); return {}; }, adviceOf: async () => a, checkedIdeas: async (_id, rows) => rows.map((row) => ({ row, why: a.check(rules.ideaSuggestion(row))[0]?.text ?? null })), allowedIdeas: async (_id, rows) => rows.filter((r) => !a.check(rules.ideaSuggestion(r)).length), ideaProblems: problems((r) => a.check(rules.ideaSuggestion(r))), articleProblems: problems((r) => a.check({ title: r.title, text: r.article, keywords: r.keywords, newPage: true })) },
   };
   return { ...out, "@/lib/advice": out["./advice"], "@/lib/advice-rules": rules };
 };

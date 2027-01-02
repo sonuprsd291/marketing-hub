@@ -129,8 +129,8 @@ test("ads with nothing this period follow the same rule, and a sum is only compa
 test("search terms read from Google on their own count, even when the totals are missing", () => {
   const seo = (now, before, cur, prev) => ({ ...GONE.seo, cur, prev, keywords: { bands: [{ label: "1–3", keywords: now, prevKeywords: before }], enteredTop10: 1, leftTop10: 0, improved: [], declined: [] } });
   const said = (d) => [kpiLines(d).find((l) => /^Keyword/.test(l)), clientLines(d).find((l) => /page one/.test(l)), text(render(d)).match(/1–3 .*? (?=Average|SEO|Plain|\d+ search|$)/)?.[0].trim()];
-  assert.deepEqual(said(base({ seo: seo(4, 0, none, search) })), ["Keyword positions: 4 search terms on Google page one (previously 0); 1 reached page one, 0 dropped off.", "**Google page one:** 4 search terms (0 the month before). 1 moved up to page one and 0 dropped off it.", "1–3 4 0 +4"]);
-  assert.deepEqual(said(base({ seo: seo(4, 3, search, none) })), ["Keyword positions: 4 search terms on Google page one (previously 3); 1 reached page one, 0 dropped off.", "**Google page one:** 4 search terms (3 the month before). 1 moved up to page one and 0 dropped off it.", "1–3 4 3 +1"]);
+  assert.deepEqual(said(base({ seo: seo(4, 0, none, search) })), ["Keyword positions: 4 search terms on Google page one (previously 0); 1 reached page one, 0 dropped off.", "**Google page one:** 4 search terms (0 the month before). 1 reached page one and 0 dropped off it.", "1–3 4 0 +4"]);
+  assert.deepEqual(said(base({ seo: seo(4, 3, search, none) })), ["Keyword positions: 4 search terms on Google page one (previously 3); 1 reached page one, 0 dropped off.", "**Google page one:** 4 search terms (3 the month before). 1 reached page one and 0 dropped off it.", "1–3 4 3 +1"]);
   assert.deepEqual(said(base({ seo: seo(0, 3, none, search) })), [undefined, undefined, undefined], "terms that nobody could read have not dropped off");
 });
 test("visits without a purchase are a real 0: the fall is shown, counted and told to the AI", () => {
@@ -184,4 +184,11 @@ test("goals by page in a report without a website section: Analytics that sent n
 test("no new line for the AI can reach a client: what a saved report holds of them is cleaned", () => {
   const quiet = base({ pageLeads: { ...GONE.pageLeads, known: { now: false, before: true } } }), sold = { cur: t({ ...ads, purchases: 9, purchaseRevenue: 900 }), prev: none, campaigns: [] };
   for (const d of [GONE, FIRST, NEVER, quiet, base({ client: shop, meta: sold })]) assert.doesNotMatch(withoutAiNotes(kpiLines(d).map((l) => `- ${l}`).join("\n")), /NO DATA|[Dd]o not|make no/);
+});
+
+test("a report made while Google is behind names the days it compares, for the client and for the AI", () => {
+  const line = "Google has sent figures up to 28 Nov 2026, so 1 Nov – 28 Nov 2026 is compared with 1 Oct – 28 Oct 2026.", late = { ...FULL, seoDates: { current: { start: "2026-11-01", end: "2026-11-28" }, previous: { start: "2026-10-01", end: "2026-10-28" }, until: "2026-11-28" } };
+  const told = (d) => kpiLines(d).find((l) => l.startsWith("Organic search")), shown = (d) => text(render(d));
+  assert.ok(shown(late).includes(line)); assert.ok(told(late).endsWith(line));
+  for (const d of [FULL, { ...FULL, seoDates: { ...late.seoDates, until: null } }]) { assert.doesNotMatch(shown(d), /has sent figures up to/); assert.doesNotMatch(told(d), /has sent figures up to/); }
 });

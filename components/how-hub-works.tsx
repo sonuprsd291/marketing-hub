@@ -7,7 +7,7 @@ import type { Client } from "@/lib/db";
 const STEPS = [
   { icon: Database, when: "Daily · 07:00", title: "Data comes in", body: "Google, Meta, Bing, store, leads and listings sync for every client.", link: "Sync history", href: "/settings/automation?job=daily#runs" },
   { icon: CalendarClock, when: "Weekly · on its day", title: "Tasks are made", body: "Reports, ideas and fixes are built from that saved data.", link: "Weekly runs", href: "/settings/automation?job=weekly#runs" },
-  { icon: BadgeCheck, when: "Any time", title: "You approve", body: "Nothing changes on a site or ad account without approval.", link: "Open Inbox", href: "/inbox" },
+  { icon: BadgeCheck, when: "Any time", title: "You approve", body: "Nothing changes on a site or ad account without approval.", link: "Open Approvals", href: "/inbox" },
   { icon: Rocket, when: "Within 15 min", title: "Live, then measured", body: "Checked on the live page; results tracked for 28 days.", link: "History & results", href: "/seo/changes" },
 ] as const;
 

@@ -10,6 +10,7 @@ import { FIELDS } from "./onpage/fields";
 import { parsePlan, textOf } from "./onpage/blocks";
 import { healthScore, changeResults } from "./onpage/scores";
 import { totalsFor, type Totals } from "./metrics";
+import { searchDates } from "./search-dates";
 import { reportBlock } from "./report-data-rules";
 import type { Range } from "./dates";
 
@@ -40,7 +41,7 @@ export function describeChange(field: string, before: string, after: string, tar
 }
 
 export async function seoWorkFor(c: Client, period: Range, seoCur: Range, seoPrev: Range): Promise<SeoWork> {
-  const start = startOf(period), end = endOf(period);
+  const start = startOf(period), end = endOf(period), bingDates = await searchDates(c.id, seoCur, seoPrev, "bing");
   const [done, moving, measured, openIssues, atStart, fixed, seenBefore, bingCur, bingPrev] = await Promise.all([
     db.select().from(seoChanges).where(and(eq(seoChanges.clientId, c.id), eq(seoChanges.status, "verified"), gte(seoChanges.verifiedAt, start), lt(seoChanges.verifiedAt, end))).orderBy(seoChanges.verifiedAt),
     db.select({ id: seoChanges.id }).from(seoChanges).where(and(eq(seoChanges.clientId, c.id), inArray(seoChanges.status, ["approved", "queued", "live", "manual"]))),
@@ -49,8 +50,8 @@ export async function seoWorkFor(c: Client, period: Range, seoCur: Range, seoPre
     db.select({ kind: seoIssues.kind, source: seoIssues.source, severity: seoIssues.severity }).from(seoIssues).where(and(eq(seoIssues.clientId, c.id), ne(seoIssues.status, "ignored"), lt(seoIssues.firstSeen, start), or(isNull(seoIssues.resolvedAt), gte(seoIssues.resolvedAt, start)))),
     db.select({ id: seoIssues.id }).from(seoIssues).where(and(eq(seoIssues.clientId, c.id), eq(seoIssues.status, "fixed"), gte(seoIssues.resolvedAt, start), lt(seoIssues.resolvedAt, end))),
     db.select({ id: seoIssues.id }).from(seoIssues).where(and(eq(seoIssues.clientId, c.id), eq(seoIssues.source, "site"), lt(seoIssues.firstSeen, start))).limit(1),
-    totalsFor(c.id, "bing", seoCur).catch(() => null),
-    totalsFor(c.id, "bing", seoPrev).catch(() => null),
+    totalsFor(c.id, "bing", bingDates.current).catch(() => null),
+    totalsFor(c.id, "bing", bingDates.previous).catch(() => null),
   ]);
   const sop = await sopWork(c.id, start, end, done.filter((ch) => ch.source === "sop").map((ch) => ch.sourceId)).catch(() => null);
   const items = done.slice(-12).map((ch) => ({ page: path(ch.url), ...describeChange(ch.field, ch.before, ch.after, ch.target) }));

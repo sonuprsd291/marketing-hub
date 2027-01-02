@@ -258,6 +258,10 @@ const SOFT = new Set([...TOWN_WORDS.sold, ...TOWN_WORDS.everyday]);
 const NAMED = new RegExp(`(?<=^| )${oneOf(TOWN_WORDS.clear)}${HERE}|(?<=^| )${oneOf([...PLACES, ...STATES, ...Object.keys(CITIES_IN), ...SAME_CITY.flat()].filter((p) => p !== "india"))}(?= |$)|(?<=(?:^| )(?:in|at|near|from) )${oneOf([...SOFT])}${HERE}|(?<= )${oneOf(TOWN_WORDS.sold)}$|(?<=^| )${oneOf(TOWN_WORDS.sold)}(?= (?:me|mein|city|district|airport)(?: |$))`, "g");
 const INDIAN = new RegExp(`(?<=^| )${oneOf([...PLACES, ...STATES, ...Object.keys(CITIES_IN), ...SAME_CITY.flat(), ...Object.keys(TOWNS_IN), ...TOWN_NAMES.flat(), ...Object.values(TOWN_WORDS).flat(), ...Object.keys(AREA_SHORT)].filter((p) => p !== "india" && !ABROAD.has(p)))}(?= |$)`);
 const flat = (s: string) => normKw(s).replace(/-/g, " "), areaText = (a: string) => flat(a.replace(/\b(\w)\. ?(?=\w\b)/g, "$1")).replace(/\bbharat\b/g, "india");
+/** The places a text names, by their usual names, and the text without them. */
+export function readPlaces(text: string): { places: string[]; rest: string } { const t = flat(text); return { places: [...new Set((t.match(NAMED) ?? []).map((p) => namesOf(p)[0]))], rest: t.replace(NAMED, " ") }; }
+/** Two places that are the same, or one that lies in the other. */
+export const placesMeet = (a: string, b: string) => a === b || within(a).includes(b) || within(b).includes(a);
 /** An area that names a city, town, state or region the Hub knows to lie in India. */
 export const inIndia = (area: string) => INDIAN.test(areaText(area));
 /**

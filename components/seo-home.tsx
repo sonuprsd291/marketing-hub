@@ -5,7 +5,8 @@ import { inboxCounts } from "@/lib/inbox";
 import { seoQueue } from "@/lib/seo-queue";
 import { KIND_LABEL, gainText, todayList } from "@/lib/seo-queue-rules";
 import { prettyDate, prettyRange, today, type Range } from "@/lib/dates";
-import { TRAFFIC_ALERTS, addRangeTotals, rangeTotals } from "@/lib/seo-number-rules";
+import { TRAFFIC_ALERTS, addRangeTotals } from "@/lib/seo-number-rules";
+import { searchTotals } from "@/lib/search-dates";
 import { num } from "@/lib/format";
 import { seoNextStep } from "@/lib/seo-workflow";
 import { phaseStates, type StepState } from "@/lib/seo-sop-steps";
@@ -31,17 +32,18 @@ export async function SeoHome({ clients, states, range, dates }: { clients: Clie
   if (!ids.length) return dates;
   const one = clients.length === 1 ? clients[0] : null;
   const connected = clients.filter((c) => c.gscSiteUrl).map((c) => c.id);
-  const [logs, inbox, queue, days, index, ranks, releases] = await Promise.all([
+  const [logs, inbox, queue, days, totals, index, ranks, releases] = await Promise.all([
     scanLogs(ids),
     inboxCounts(ids),
     seoQueue(clients),
-    connected.length ? db.select({ clientId: metricsDaily.clientId, date: metricsDaily.date, clicks: metricsDaily.clicks, impressions: metricsDaily.impressions, positionSum: metricsDaily.positionSum }).from(metricsDaily).where(and(eq(metricsDaily.source, "gsc"), inArray(metricsDaily.clientId, connected), gte(metricsDaily.date, range.previous.start < range.current.start ? range.previous.start : range.current.start))) : [],
+    connected.length ? db.select({ clientId: metricsDaily.clientId, date: metricsDaily.date, clicks: metricsDaily.clicks }).from(metricsDaily).where(and(eq(metricsDaily.source, "gsc"), inArray(metricsDaily.clientId, connected), gte(metricsDaily.date, range.previous.start < range.current.start ? range.previous.start : range.current.start))) : [],
+    searchTotals(connected, range.current, range.previous),
     one ? db.select({ state: indexStatus.state }).from(indexStatus).where(and(eq(indexStatus.clientId, one.id), or(eq(indexStatus.inSitemap, true), ne(indexStatus.origin, "sitemap")))) : [],
     one?.gscSiteUrl ? rankTable(one.id) : [],
     one ? db.select().from(seoReleases).where(eq(seoReleases.clientId, one.id)).orderBy(desc(seoReleases.changedOn), desc(seoReleases.createdAt)).limit(5) : [],
   ]);
   const now = new Date(nowMs()), scans = new Map(ids.map((id) => [id, scanText(logs.get(id)!, now)])), everScanned = [...scans.values()].some((s) => s.scanned);
-  const total = addRangeTotals(connected.map((id) => rangeTotals(days.filter((d) => d.clientId === id), range.current, range.previous))), fair = total?.compare ?? null;
+  const total = addRangeTotals([...totals.values()]), fair = total?.compare ?? null;
   const toApprove = inbox.counts.website;
   const items = queue.items, high = items.filter((i) => i.priority === "high").length;
   const queueHref = (clientId: string) => `/seo/queue${one ? "" : `?client=${clientId}`}`;

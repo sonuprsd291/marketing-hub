@@ -1,5 +1,6 @@
 import "server-only";
 import { staleIdeas } from "./idea-queue";
+import { inIdeaList } from "./idea-queue-rules";
 import { plannedPages } from "./planned-removals";
 import { removedOnPurpose } from "./planned-removals-rules";
 import { ideaProblems, loadAdvice } from "@/lib/advice";
@@ -9,8 +10,7 @@ import { requestList, type RequestMarks } from "./index-request-rules";
 import { db, pageStats, keywordStats, seoIssues, seoChanges, contentIdeas, indexStatus, editorialEntries, seoReleases, seoPages, type Client } from "@/lib/db";
 import { channelCondition } from "@/lib/channel-data";
 import { canPropose } from "@/lib/onpage/proposals";
-import { siteCtrCurve, type QueryRow } from "@/lib/ctr-benchmark";
-import { clientBrandTerms, isBranded } from "@/lib/seo-insights-math";
+import { siteRates } from "@/lib/ctr-benchmark";
 import { today } from "@/lib/dates";
 import { localDay, monday } from "@/lib/editorial-policy";
 import { newPages } from "@/lib/new-page-rules";
@@ -30,13 +30,10 @@ export async function articlesThisWeek(ids: string[]): Promise<Map<string, numbe
   return new Map(rows.map((r) => [r.clientId, Number(r.n)]));
 }
 
-/** This client's non-brand CTR by position, from the stored Search Console queries. */
-const curveFor = (c: Client, rows: QueryRow[]) => { const terms = clientBrandTerms(c); return rows.length ? siteCtrCurve(rows, (q) => terms.length > 0 && isBranded(q, terms)) : null; };
-
 /** The SEO to-do list for these clients, one item per page, high priority first. */
-export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem & { clientName: string })[]; onTheWay: number; /** Pages left out because they changed recently. */ frozen: { clientId: string; url: string; freezeUntil: string }[] }> {
+export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem & { clientName: string })[]; /** Ideas somebody said yes to. */ started: number; /** Pages left out because they changed recently. */ frozen: { clientId: string; url: string; freezeUntil: string }[] }> {
   const ids = clients.map((c) => c.id);
-  if (!ids.length) return { items: [], onTheWay: 0, frozen: [] };
+  if (!ids.length) return { items: [], started: 0, frozen: [] };
   const [pages, issues, ideas, changes, started, site, map, articles, queries, frozen] = await Promise.all([
     db.select().from(pageStats).where(inArray(pageStats.clientId, ids)),
     db.select({ id: seoIssues.id, clientId: seoIssues.clientId, url: seoIssues.url, kind: seoIssues.kind, source: seoIssues.source, severity: seoIssues.severity, title: seoIssues.title, detail: seoIssues.detail }).from(seoIssues).where(and(inArray(seoIssues.clientId, ids), eq(seoIssues.status, "open"))),
@@ -64,7 +61,7 @@ export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem &
       shown: ownPages.filter((p) => p.impressions > 0).map((p) => p.page), today: today(),
     }), waiting = new Set(fresh.map((f) => pageKeyOf(f.url)));
     return buildQueue({
-      clientId: c.id, searchConsole: Boolean(c.gscSiteUrl), ctrCurve: curveFor(c, queries.filter((k) => k.clientId === c.id)),
+      clientId: c.id, searchConsole: Boolean(c.gscSiteUrl), rates: siteRates(ownPages),
       pages: ownPages, fresh, mainKeywords: rows.flatMap((r) => (r.keyword ? [{ url: r.url!, keyword: r.keyword, approved: !!r.approvedAt }] : [])),
       issues: issues.filter((i) => i.clientId === c.id && !((i.kind === "http_error" || i.kind === "bing_crawl_issue") && removedOnPurpose(i, planned.get(c.id)!))).map((i) => ({ ...i, proposable: canPropose(i) })),
       ideas: ideas.filter((i) => i.clientId === c.id && !broken.has(i.id) && !stale.has(i.id)).map((i) => ({ id: i.id, type: i.type, title: i.title, brief: i.brief, page: pageOf(i.data), tool: toolOf(i.data) })),
@@ -76,6 +73,5 @@ export async function seoQueue(clients: Client[]): Promise<{ items: (QueueItem &
       const own = (i.jobs ?? [i]).every((j) => j.kind === "problem" || j.kind === "index") ? [] : advice.get(c.id)?.remind(i.mainKeyword ?? i.suggestedKeyword ?? i.target?.keyword ?? i.title) ?? [];
       return { ...i, ...(own.length ? { rules: own } : {}), clientName: c.name }; });
   }).sort(queueOrder);
-  // "On the way": drafted, approved or queued, not yet live.
-  return { items, onTheWay: changes.filter((x) => ["draft", "approved", "queued"].includes(x.status)).length + started.length, frozen };
+  return { items, started: started.filter(inIdeaList).length, frozen };
 }

@@ -1,3 +1,5 @@
+import { ctrText } from "./seo-number-rules";
+
 export type PageStats = { clicks: number; impressions: number; ctr: number; position: number };
 export type Verdict = "improved" | "worse" | "no_change" | "not_enough_data";
 
@@ -57,6 +59,21 @@ export function judgeDetail(type: string, before: PageStats, after: PageStats, s
 }
 export const judgeOutcome = (type: string, before: PageStats, after: PageStats, site?: SitePeriods | null): Verdict => judgeDetail(type, before, after, site).verdict;
 
+export const VERDICT_TEXT: Record<Verdict, string> = { improved: "Improved", worse: "Got worse", no_change: "No clear change", not_enough_data: "Too little data to judge" };
+export type Measured = { verdict: Verdict; days: number; before: PageStats; after: PageStats; label: string; /** The numbers it was judged on. */ text: string; /** Against the rest of the site, when that says more than the numbers. */ more: string | null; at: string | null };
+/** The newest measurement of a piece of finished work (28 days when it is there, else 14), ready to show. Null until it is measured. */
+export function measuredResult(d: Record<string, unknown>): Measured | null {
+  const o = (d.outcome28 ?? d.outcome) as { verdict?: Verdict; before?: PageStats; after?: PageStats; basis?: string; expected?: number | null; note?: string | null; measuredAt?: string } | undefined, days = d.outcome28 ? 28 : 14;
+  if (!o?.before || !o.after || !o.verdict || !(o.verdict in VERDICT_TEXT)) return null;
+  const rate = (p: PageStats) => ctrText(p.ctr, p.impressions ?? 0, 2), clicks = `${o.before.clicks} → ${o.after.clicks} clicks in ${days} days`, gap = Math.round(o.after.clicks - (o.expected ?? o.after.clicks));
+  return {
+    verdict: o.verdict, days, before: o.before, after: o.after, label: VERDICT_TEXT[o.verdict], at: o.measuredAt ?? null,
+    // A new title is judged on the click rate: clicks also move with how often Google shows the page.
+    text: o.basis === "ctr" ? `click rate ${rate(o.before)} → ${rate(o.after)}, ${clicks}` : clicks,
+    more: [o.note, o.basis === "clicks" && gap && (o.verdict === "improved" || o.verdict === "worse") ? `About ${Math.abs(gap)} ${gap > 0 ? "more" : "fewer"} than if the page had moved like the rest of the site.` : null].filter(Boolean).join(" ") || null,
+  };
+}
+
 /**
  * Windows of `days` before the change and `days` after it, skipping `gap` days after the change while Google picks it up.
  * Null until the after window plus Search Console's 3-day lag has passed.
@@ -68,6 +85,9 @@ export function outcomeWindows(doneAt: string, now = new Date(), days = 28, gap 
   if (now.getTime() < d.getTime() + (gap + days + 3) * 86400000) return null; // window + Search Console lag
   return { before: { start: day(-days), end: day(-1) }, after: { start: day(gap + 1), end: day(gap + days) } };
 }
+
+/** What search clicks can judge. A share title, a file or a page taken out of Google has no before and after in Search Console. */
+export const canMeasure = (field: string) => !["og_title", "og_description", "site_file", "noindex"].includes(field);
 
 export type PaidTotals = { spend: number; leads: number; clicks: number; impressions: number; revenue: number };
 /** Paid change verdict: cost per result (lower is better) when both sides have enough results, else not enough data. */

@@ -14,7 +14,6 @@ export const SEO_STAGES: SeoStage[] = [
   { key: "check", label: "Check", text: "How the site is doing in Google, and what to target next: clicks, keyword research, rankings, competitors and which pages are indexed.", tools: [
     { slug: "performance", label: SEO_PAGE.performance },
     { slug: "search-data", label: SEO_PAGE["search-data"] },
-    { slug: "keywords", label: SEO_PAGE.keywords },
     { slug: "insights", label: SEO_PAGE.insights },
     { slug: "rankings", label: SEO_PAGE.rankings },
     { slug: "competitors", label: SEO_PAGE.competitors },
@@ -45,13 +44,13 @@ export const SEO_STAGES: SeoStage[] = [
  */
 export type SearchGroupKey = "todo" | PhaseKey;
 export type SearchGroup = { key: SearchGroupKey; label: string; text: string; tools: SearchTool[] };
-/** `linked`: reached from another page, so it is in the row only while it is open. `live`: the same, unless DataForSEO is on (it only shows live Google results). */
-export type SearchTool = SeoTool & { linked?: true; live?: true };
+/** `live`: only shows live Google results, so it is in the row while DataForSEO is on, or while it is open. */
+export type SearchTool = SeoTool & { live?: true };
 export const SEARCH_GROUPS: SearchGroup[] = [
   { key: "todo", label: "To do", text: "Everything waiting on a person: jobs, links to build, approvals and questions for the client.", tools: [
     { slug: "queue", label: SEO_PAGE.queue, also: ["page-improve"] },
     { slug: "off-page", label: SEO_PAGE["off-page"] },
-    { slug: "approvals", label: "Waiting for approval", href: "/inbox?tab=website" },
+    { slug: "approvals", label: "Approvals", href: "/inbox?tab=website" },
     { slug: "facts", label: SEO_PAGE.facts },
   ] },
   { key: "keywords", label: "Keywords", text: "Find keywords from free sources, keep the buyer ones, give each one page.", tools: [
@@ -60,7 +59,6 @@ export const SEARCH_GROUPS: SearchGroup[] = [
     { slug: "rankings", label: SEO_PAGE.rankings },
     { slug: "search-data", label: SEO_PAGE["search-data"] },
     { slug: "insights", label: SEO_PAGE.insights },
-    { slug: "keywords", label: SEO_PAGE.keywords, linked: true },
     { slug: "competitors", label: SEO_PAGE.competitors, live: true },
   ] },
   { key: "site", label: "Site setup", text: "No hack or spam, site problems fixed, AI assistants can read the site.", tools: [
@@ -79,21 +77,21 @@ export const SEARCH_GROUPS: SearchGroup[] = [
     { slug: "content", label: SEO_PAGE.content, also: ["article-drafting"] },
     { slug: "products", label: SEO_PAGE.products, store: true },
   ] },
-  { key: "live", label: "Go live", text: "Indexing, the report, clicks from Google, what each change achieved.", tools: [
+  { key: "live", label: "Go live", text: "Indexing, clicks from Google, what each change achieved, and the client's monthly report.", tools: [
     { slug: "indexing", label: SEO_PAGE.indexing },
-    { slug: "reports", label: SEO_PAGE.reports },
     { slug: "performance", label: SEO_PAGE.performance },
     { slug: "changes", label: SEO_PAGE.changes },
+    { slug: "reports", label: "Client reports", href: "/reports" },
   ] },
 ];
 
 /** The steps worked on at a page: Keyword research holds steps 1–2, Page briefs steps 6–9 (its tabs). Empty for a page that is not a step. */
-export const toolSteps = (t: SeoTool): StepKey[] => SOP_STEPS.filter((s) => [t.slug, ...(t.also ?? [])].includes(s.href.split("?")[0].replace("/seo/", ""))).map((s) => s.key);
+export const toolSteps = (t: SeoTool): StepKey[] => SOP_STEPS.filter((s) => [toolHref(t), ...(t.also ?? []).map((a) => `/seo/${a}`)].includes(s.href.split("?")[0])).map((s) => s.key);
 
 /** The second row: every page of the group. `open` is the page being looked at, which is always shown. */
 export function groupRow(g: SearchGroup, o: { websiteType?: string | null; clientChosen?: boolean; liveResults?: boolean; open?: string | null } = {}): SearchTool[] {
   const { websiteType, clientChosen = true, liveResults = false, open } = o, tools = groupTools(g, websiteType, clientChosen) as SearchTool[];
-  return g.tools.filter((t) => t.slug === open || (tools.includes(t) && !t.linked && (!t.live || liveResults)));
+  return g.tools.filter((t) => t.slug === open || (tools.includes(t) && (!t.live || liveResults)));
 }
 
 /** The group and page a Search path belongs to (Overview and ideas belong to none). */

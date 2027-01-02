@@ -15,8 +15,10 @@ const KEYWORDS: Record<string, string> = {
   "/social/opportunities": "ideas suggestions ai inbox",
   "/content": "content studio graphic image poster creative design video reel story create",
   "/seo/content": "article studio blog write draft content create",
+  "/seo/services": "keyword ideas keyword planner seeds services",
+  "/seo/performance": "seo report search console clicks impressions ctr bing export csv print pdf",
   "/seo/rankings": "rank tracker keyword position serp google ranking",
-  "/seo/insights": "keyword insights semrush ahrefs organic keywords position distribution winners losers movers lost new intent brand cannibalization top pages traffic value export csv",
+  "/seo/insights": "keyword insights semrush ahrefs organic keywords position distribution winners losers movers dropped lost new intent brand cannibalization competing pages top pages countries devices traffic value export csv",
   "/seo/competitors": "competitors share of voice visibility keyword gap serp rivals semrush ahrefs",
   "/seo/internal-links": "internal linking links anchor",
   "/seo/products": "product seo shopify woocommerce titles descriptions alt store",
@@ -35,7 +37,7 @@ const KEYWORDS: Record<string, string> = {
   "/dashboard?tab=alerts": "alerts warnings problems spend drop",
 };
 
-export function CommandMenu({ clients }: { clients: { id: string; name: string }[] }) {
+export function CommandMenu({ clients, liveResults }: { clients: { id: string; name: string }[]; /** DataForSEO is on, so Competitors has something to show. */ liveResults: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -55,7 +57,7 @@ export function CommandMenu({ clients }: { clients: { id: string; name: string }
   // Words people type that aren't in the page name ("approve" → Inbox and Reports, "ideas" → the AI inboxes).
   const words = (href: string, label: string) => `${label} ${KEYWORDS[href] ?? ""}`;
   const manageTeam=useAllowed("manage_team");
-  const routes = NAV.filter(item => ((item.href!=="/settings/team"&&item.href!=="/settings/addons")||manageTeam)&&match(words(item.href,item.label)));
+  const routes = NAV.filter(item => ((item.href!=="/settings/team"&&item.href!=="/settings/addons")||manageTeam)&&(liveResults||item.href!=="/seo/competitors")&&match(words(item.href,item.label)));
   const matches = clients.filter(client => match(client.name));
   return <>
     <button onClick={open} className="command-trigger" aria-label="Search pages and clients"><Search size={16}/><span>Jump to…</span><kbd>⌘ K</kbd></button>

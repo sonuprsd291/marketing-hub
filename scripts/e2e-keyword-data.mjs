@@ -50,7 +50,7 @@ after(async () => {
 });
 
 test("settings are saved encrypted and read back cleaned", async () => {
-  await saveKeywordDataConfig({ ...KEYWORD_DATA_DEFAULTS, dataforseoLogin: LOGIN, dataforseoPassword: PASSWORD, monthlyCapUsd: 5, depth: 30 });
+  await saveKeywordDataConfig({ ...KEYWORD_DATA_DEFAULTS, dataforseoOn: true, dataforseoLogin: LOGIN, dataforseoPassword: PASSWORD, monthlyCapUsd: 5, depth: 30 });
   const raw = (await db.query.settings.findFirst({ where: eq(settings.key, "keyword_data_config") })).value;
   assert.match(raw, /^v1:/);
   assert.doesNotMatch(raw, new RegExp(`${PASSWORD}|${LOGIN}`));

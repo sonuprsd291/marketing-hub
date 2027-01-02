@@ -14,11 +14,12 @@ import { scanText } from "@/lib/scan-rules";
 import { db, alerts, reports, socialPosts, seoIssues, seoChanges } from "@/lib/db";
 import { getClientOr404, type SP } from "@/lib/queries";
 import { clientGroupOf } from "@/lib/client-group-query";
-import { prettyRange } from "@/lib/dates";
+import { prettyDate, prettyRange } from "@/lib/dates";
 import { totalsFor, sentFor, derived, dailySeries, toChart } from "@/lib/metrics";
 import { num, pct } from "@/lib/format";
 import { known } from "@/lib/report-data-rules";
-import { adCells, countCell, emptyNote, searchCells } from "@/lib/screen-number-rules";
+import { adCells, countCell, emptyNote, googleCells } from "@/lib/screen-number-rules";
+import { searchTotals } from "@/lib/search-dates";
 import { ctrText, positionText } from "@/lib/seo-number-rules";
 import { Fold, Card, Numbers, Badge, statusTone, Table, Empty, Flash } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
@@ -42,11 +43,10 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
 
   const count = (q: Promise<{ n: number }[]>) => q.then((r) => r[0]?.n ?? 0).catch(() => 0);
   const monthAgo = daysAgo(30);
-  const [ads, seo, seoPrev, ga, gaPrev, adsSeries, seoSeries, campaignDetail, seoDetail, openAlerts, recentReports, upcoming, gaSeries, toApprove, openIssues, highIssues, verified] =
+  const [ads, seo, ga, gaPrev, adsSeries, seoSeries, campaignDetail, seoDetail, openAlerts, recentReports, upcoming, gaSeries, toApprove, openIssues, highIssues, verified] =
     await Promise.all([
       sentFor(c, ["meta", "google_ads"], current, previous),
-      totalsFor(c.id, "gsc", current),
-      totalsFor(c.id, "gsc", previous),
+      searchTotals([c.id], current, previous),
       totalsFor(c.id, "ga4", current),
       totalsFor(c.id, "ga4", previous),
       dailySeries(c.id, ["meta", "google_ads"], chart),
@@ -97,7 +97,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
       )}
 
       {(() => {
-        const paid = adCells(ads.cur, ads.prev, false, c.currency, ads.each, hasAds), search = searchCells(seo, seoPrev), site = known({ cur: ga, prev: gaPrev });
+        const paid = adCells(ads.cur, ads.prev, false, c.currency, ads.each, hasAds), search = googleCells(seo.get(c.id), current), site = known({ cur: ga, prev: gaPrev }), until = search.until && `to ${prettyDate(search.until)}`;
         // Why a tile shows a dash, in place of its usual hint.
         const noSearch = emptyNote(search.has.now, !!c.gscSiteUrl), noSite = emptyNote(site.now, !!c.ga4PropertyId);
         // With no paid media, the SEO and website numbers get the room instead of leaving gaps.
@@ -105,10 +105,10 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
           offerAds && { label: "Ad spend", ...paid.spend },
           offerAds && { label: "Leads / conv.", ...paid.results },
           offerAds && { label: "Cost per lead", ...paid.cost, invert: true },
-          offerSeo && { label: "Organic clicks", ...search.clicks, hint: noSearch ?? (offerAds ? `${search.positionNote} · ~3 days behind` : "Final data, ~3 days behind") },
-          offerSeo && !offerAds && { label: "Impressions", ...search.impressions, hint: noSearch ?? "Times you appeared in Google" },
+          offerSeo && { label: "Clicks from Google", ...search.clicks, hint: noSearch ?? ([offerAds && search.positionNote, until].filter(Boolean).join(" · ") || undefined) },
+          offerSeo && !offerAds && { label: "Times shown in Google", ...search.impressions, hint: noSearch ?? until ?? undefined },
           offerSeo && !offerAds && { label: "Average position", ...search.position, invert: true, places: true, hint: noSearch ?? "Lower is better" },
-          offerSeo && !offerAds && { label: "Search CTR", ...search.ctr, hint: noSearch ?? "Clicks ÷ impressions" },
+          offerSeo && !offerAds && { label: "Click rate", ...search.ctr, hint: noSearch ?? "Clicks ÷ times shown" },
           { label: "Sessions", ...countCell(site, ga.sessions, gaPrev.sessions, num), hint: noSite ?? (offerAds ? `${num(ga.conversions, 1)} key events` : `${num(ga.users)} users`) },
           !offerAds && { label: "Key events", ...countCell(site, ga.conversions, gaPrev.conversions, (v) => num(v, 1)), hint: noSite ?? (ga.sessions > 0 && `${pct(derived(ga).convRate)} of sessions`) },
         ];
@@ -130,7 +130,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
           </Card>
         )}
         {offerSeo && c.gscSiteUrl && (
-          <Card className={!hasAds && !c.ga4PropertyId ? "xl:col-span-2" : undefined} title={`Organic search · ${prettyRange(current)}`} actions={<Link href={`/seo/performance?client=${c.id}`} className="link text-xs">Search performance</Link>}>
+          <Card className={!hasAds && !c.ga4PropertyId ? "xl:col-span-2" : undefined} title={`Organic search · ${prettyRange(current)}`} actions={<Link href={`/seo/performance?client=${c.id}`} className="link text-xs">Clicks from Google</Link>}>
             <TrendChart
               data={toChart(seoSeries, chart, { clicks: (t) => t.clicks, impressions: (t) => t.impressions })}
               series={[

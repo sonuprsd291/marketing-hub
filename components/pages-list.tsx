@@ -4,7 +4,8 @@ import { ChooseClient } from "@/components/choose-client";
 import { findClient, selectedClientId, one, type SP } from "@/lib/queries";
 import { pageList } from "@/lib/page-workbench";
 import { selectedRange, rangeQuery } from "@/lib/date-range";
-import { prettyDate, prettyRange } from "@/lib/dates";
+import { prettyRange } from "@/lib/dates";
+import { fairNote } from "@/lib/screen-number-rules";
 import { positionText } from "@/lib/seo-number-rules";
 import { DateToolbar } from "./date-toolbar";
 import { pagePath, rowProblem, type CheckTone } from "@/lib/page-workbench-rules";
@@ -21,7 +22,7 @@ export async function PagesList({ searchParams }: { searchParams: SP }) {
   if (!c) return <>{head}<ChooseClient path="/seo/pages" why="Pages are listed for one website at a time." /></>;
   const q = (one(sp.q) ?? "").slice(0, 200);
   const { current, previous } = selectedRange(sp), range = Object.fromEntries(rangeQuery(sp));
-  const { rows, total, clicks, range: shown, source, last } = await pageList(c.id, current, previous, { q, limit: 300 });
+  const { rows, total, clicks, range: shown, source, dates } = await pageList(c.id, current, previous, { q, limit: 300 });
   const known = source !== "none", why = c.gscSiteUrl ? "No Search Console data stored for these dates" : "Search Console not connected";
   const open = (url: string) => `/seo/page-improve?${new URLSearchParams({ client: c.id, page: url })}`;
   return <>
@@ -35,8 +36,9 @@ export async function PagesList({ searchParams }: { searchParams: SP }) {
       <input type="hidden" name="client" value={c.id} />{Object.entries(range).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
       <input name="q" defaultValue={q} placeholder="Find a page, e.g. /blog" className="input min-w-[16rem] flex-1 text-sm" aria-label="Find a page" />
       <button className="btn">Find</button>
-      <span className="text-xs text-slate-500">{q ? `${total} matching` : `${total} pages`}{total > rows.length ? ` · showing ${rows.length}` : ""}{known ? ` · ${num(clicks)} clicks on all pages, ${prettyRange(shown)}${last && last < shown.end ? ` (Google's data runs to ${prettyDate(last)})` : ""}` : ""}</span>
+      <span className="text-xs text-slate-500">{q ? `${total} matching` : `${total} pages`}{total > rows.length ? ` · showing ${rows.length}` : ""}{known ? ` · ${num(clicks)} clicks on all pages, ${prettyRange(shown)}` : ""}</span>
     </form>
+    {known && dates?.until && <p className="mb-3 text-xs text-slate-500">{fairNote(dates)}</p>}
     <Card padded={false} className="pages-list">
       {rows.length ? <Table stack head={["Page", "Clicks", "Impressions", "Position", "Status", "Waiting", ""]} align={["left", "right", "right", "right", "left", "right", "right"]}>
         {rows.map((r) => { const p = rowProblem(r), change = r.clicks - r.prevClicks; return <tr key={r.url}>

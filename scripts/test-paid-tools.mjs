@@ -1,10 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import ts from "typescript";
-const load = (f) => { const src = ts.transpileModule(readFileSync(new URL(`../lib/${f}`, import.meta.url), "utf8"), { compilerOptions: { module: "commonjs", target: "es2020" } }).outputText; const m = { exports: {} }; new Function("module", "exports", src)(m, m.exports); return m.exports; };
 import { checkAdCopy } from "../lib/ad-copy-check.ts";
-const { judgePaid } = load("seo-outcome-math.ts");
+import { judgePaid } from "../lib/seo-outcome-math.ts";
 test("ad copy limits and risky claims", () => {
   assert.equal(checkAdCopy({ headlines: ["Short headline"] }, "google").length, 0);
   assert.equal(checkAdCopy({ headlines: ["x".repeat(31)] }, "google")[0].problem.includes("max 30"), true);

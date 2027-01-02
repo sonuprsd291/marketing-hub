@@ -3,7 +3,7 @@
 export const AUTO_JOBS = ["technical", "ctr", "refresh", "articles", "links", "products"] as const;
 export type AutoJob = (typeof AUTO_JOBS)[number];
 export type JobMode = { approve: boolean; live: boolean };
-/** review = waits in To approve (default) · approve = approved automatically, you press Go live · live = goes live by itself. */
+/** review = waits in Approvals (default) · approve = approved automatically, you press Go live · live = goes live by itself. */
 export type ModeName = "review" | "approve" | "live";
 export type AutopilotConfig = { refresh: boolean; gmb: boolean; technical: boolean; links: boolean; products: boolean; ideas: boolean; modes: Record<AutoJob, JobMode> };
 const NO_MODES = Object.fromEntries(AUTO_JOBS.map((j) => [j, { approve: false, live: false }])) as Record<AutoJob, JobMode>;
@@ -38,7 +38,7 @@ export const failMarkerKey = (clientId: string, kind: string, week: string) => `
 export const digestMarkerKey = (week: string) => `seo_autopilot_digest:${week}`;
 export const GMB_WEEKLY_BRIEF = "Write this week's Google Business posts for the business using only the saved profile. Cover one helpful local tip, one service highlight and one trust-building update. Use [ADD: ...] for any fact that is missing.";
 export type ApprovalKind = "article" | "refresh" | "ctr" | "gmb" | "technical" | "page";
-export const APPROVAL_LABEL: Record<ApprovalKind, string> = { article: "New article", refresh: "Content refresh", ctr: "CTR rewrite", gmb: "Google Business", technical: "Technical scan", page: "Local page" };
+export const APPROVAL_LABEL: Record<ApprovalKind, string> = { article: "New article", refresh: "New text for a page", ctr: "New title and description", gmb: "Google Business", technical: "Site scan", page: "Local page" };
 export function approvalKind(idea: { type: string; data?: Record<string, unknown> | null }): ApprovalKind | null {
   const k = String(idea.data?.kind ?? idea.type);
   if (k === "refresh" || idea.type === "refresh") return "refresh";

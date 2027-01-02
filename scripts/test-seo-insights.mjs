@@ -25,9 +25,17 @@ test("movers: improved, declined, new, lost and page-one crossings", () => {
   assert.deepEqual(m.gained.map((x) => x.query), ["fresh"]);
   assert.deepEqual(m.lost.map((x) => x.query), ["gone"]);
   assert.equal(m.lost[0].position, null);
-  assert.equal(m.enteredTop10, 1, "up entered page one");
+  assert.equal(m.enteredTop10, 2, "up entered page one, fresh came in on it");
   assert.equal(m.leftTop10, 2, "down left page one, gone was lost from page one");
+  const pageOne = (rows, prev) => positionDistribution(rows, prev).slice(0, 2).reduce((n, b) => [n[0] + b.keywords, n[1] + b.prevKeywords], [0, 0]), [now, before] = pageOne(cur, prev);
+  assert.equal(now - before, m.enteredTop10 - m.leftTop10, "the two explain the whole difference a person sees");
   assert.equal(m.counts.improved, 1);
+});
+
+test("movers: what is worth most clicks comes first, also for new and lost searches", () => {
+  const m = keywordMovers([row("4 to 9", 9, 100), row("11 to 20", 20, 100), row("40 to 22", 22, 5000), row("21 to 12", 12, 400)], [row("4 to 9", 4, 100), row("11 to 20", 11, 100), row("40 to 22", 40, 5000), row("21 to 12", 21, 400)]);
+  assert.deepEqual([m.declined, m.improved].map((l) => l.map((x) => x.query)), [["4 to 9", "11 to 20"], ["21 to 12", "40 to 22"]]);
+  const only = [row("seen a lot", 30, 900, 0), row("clicked", 6, 60, 9)]; assert.deepEqual([keywordMovers(only, []).gained, keywordMovers([], only).lost].map((l) => l.map((x) => x.query)), [["clicked", "seen a lot"], ["clicked", "seen a lot"]]);
 });
 
 test("movers rank by traffic effect, not just places moved", () => {

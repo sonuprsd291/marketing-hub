@@ -42,7 +42,7 @@ test("pages belong to their step in the menu", () => {
   assert.equal(stepOf("/seo/briefs"), "pages");
   assert.equal(stepOf("/seo/briefs", "queries"), "queries");
   assert.equal(stepOf("/seo/briefs", "onpage"), "onpage");
-  assert.equal(stepOf("/seo/keywords"), null, "Keyword ideas belongs to no step");
+  assert.equal(stepOf("/seo/insights"), null, "Keyword insights belongs to no step");
   assert.equal(stepOf("/seo/review"), "map");
   assert.equal(stepOf("/seo/ai-search"), "ai");
   assert.equal(stepOf("/seo/schema"), "schema");

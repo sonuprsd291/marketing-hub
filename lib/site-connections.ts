@@ -8,10 +8,12 @@ import { seal, open, sealedWith } from "./secret-box";
 import { keyFields } from "./site-health-rules";
 import { shopifyClient, normalizeShop } from "./integrations/shopify";
 import { wordpressClient, normalizeSite } from "./integrations/wordpress";
+import { noClearAnswer } from "./integrations/http";
 import { daysAgo, shift } from "./dates";
 import { upsertDaily } from "./jobs/sync";
 
 const PURPOSE = "site-connection";
+export const SEO_SET = "The title and description for Google are set.";
 
 export async function getConnections(clientId: string) {
   return db.select().from(siteConnections).where(eq(siteConnections.clientId, clientId));
@@ -144,7 +146,20 @@ export async function syncStoreOrders(c: Client, source: "shopify" | "woocommerc
   }
 }
 
-/** Send an article to the client's site as a draft (or live when publish = true). */
+/** The website never said whether it made the article. It may be there, and sending it again could make a second one. */
+export class Unconfirmed extends Error {
+  name = "Unconfirmed";
+  constructor() { super("The website did not confirm that it got this article. Look there for a draft before you send it again."); }
+}
+const confirmed = async <T extends { id?: unknown }>(work: Promise<T>): Promise<T> => {
+  let made: T;
+  try { made = await work; } catch (e) { throw noClearAnswer(e) ? new Unconfirmed() : e; }
+  // A page instead of an answer, for example from a security plugin.
+  if (!made?.id) throw new Unconfirmed();
+  return made;
+};
+
+/** Send an article to the client's site as a draft (or live when publish = true). Throws `Unconfirmed` when nobody can know whether it arrived. */
 export async function sendArticle(
   clientId: string,
   provider: SiteProvider,
@@ -155,29 +170,29 @@ export async function sendArticle(
   const {review}=await checkArticle(c,{title:article.title,keywords:article.tags??[],brief:article.brief??"",article:article.html},article.duplicateReview);
   try{assertArticleClear(review);}catch(e){throw new Error(editorialError(e));}
   const conn = await getConnection(clientId, provider);
-  if (!conn) throw new Error(`This client has no ${provider === "shopify" ? "Shopify" : "WordPress"} connection.`);
+  if (!conn) throw new Error(`This client's ${provider === "shopify" ? "Shopify" : "WordPress"} website is not connected any more.`);
   const seo = articleSeo(article);
   if (provider === "wordpress") {
     const wp = wordpressFor(conn), site = normalizeSite(conn.siteUrl);
-    const post = await wp.createPost({ title: article.title, html: article.html, excerpt: seo.metaDescription, slug: seo.slug, publish: article.publish });
+    const post = await confirmed(wp.createPost({ title: article.title, html: article.html, excerpt: seo.metaDescription, slug: seo.slug, publish: article.publish }));
     // SEO title and meta description go into the site's SEO plugin (Rank Math, Yoast…) through the DBS SEO Connector.
     // ?p=<id> finds the post even while it is a draft without a public address.
     let note = "";
     if (publicView(conn).data.dbsPlugin) {
       const failed: string[] = [];
       for (const [field, value] of [["title", seo.seoTitle], ["meta", seo.metaDescription]] as const) {
-        await wp.dbsApply({ url: `${site}/?p=${post.id}`, field, value }).catch((e: unknown) => failed.push(`${field === "title" ? "SEO title" : "meta description"} (${e instanceof Error ? e.message.slice(0, 120) : "error"})`));
+        await wp.dbsApply({ url: `${site}/?p=${post.id}`, field, value }).catch(() => failed.push(field === "title" ? "title" : "description"));
       }
-      note = failed.length ? `Not set: ${failed.join("; ")}. Add it in the post's SEO box.` : "SEO title and meta description set.";
-    } else note = "SEO title and meta description need the DBS SEO Connector plugin; add them in the post's SEO box.";
+      note = failed.length ? `The ${failed.join(" and the ")} for Google could not be set there. Add ${failed.length > 1 ? "them" : "it"} in the SEO box of the post.` : SEO_SET;
+    } else note = "The title and description for Google are not set there. Add them in the SEO box of the post, or install the DBS SEO Connector plugin.";
     return { id: String(post.id), url: `${site}/wp-admin/post.php?post=${post.id}&action=edit`, status: post.status, seo: note };
   }
   const blogs = publicView(conn).data.blogs;
   const blog = article.blogId ? blogs?.find(b=>b.id===article.blogId) : blogs?.[0];
-  if (!blog) throw new Error("No blog found on this Shopify store — create one under Online Store → Blog posts, then re-save the connection.");
-  const a = await shopifyFor(conn).createArticle({ blogId: blog.id, ...article, summary: article.summary || seo.metaDescription, ...seo });
+  if (!blog) throw new Error("This shop has no blog the Hub knows. Make one in Shopify under Online Store → Blog posts, then save the connection again.");
+  const a = await confirmed(shopifyFor(conn).createArticle({ blogId: blog.id, ...article, summary: article.summary || seo.metaDescription, ...seo }));
   const numericId = a.id.split("/").pop();
-  return { id: a.id, url: `https://${conn.siteUrl}/admin/articles/${numericId}`, status: article.publish ? "published" : "draft", seo: "SEO title and meta description set." };
+  return { id: a.id, url: `https://${conn.siteUrl}/admin/articles/${numericId}`, status: article.publish ? "published" : "draft", seo: SEO_SET };
 }
 
 /** Re-reads the Shopify token's scopes and stores them on the connection. */

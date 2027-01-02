@@ -38,6 +38,13 @@ export function reportSections<T extends { type: string; periodEnd: string }>(ro
   return [...out.values()].filter((s) => s.rows.length);
 }
 
+/**
+ * A monthly report made before Google had sent the whole month. Newer reports know it (`until`: the last day Google had sent, null when all of them);
+ * in older ones it shows in the day they were made, because Google is at least two days behind.
+ */
+export const madeEarly = (r: { type: string; periodEnd: string; /** Day in India. */ madeOn: string; until?: (string | null | undefined)[] }) =>
+  r.type === "monthly" && (r.until?.some((u) => u !== undefined) ? r.until.some(Boolean) : Date.parse(r.madeOn) - Date.parse(r.periodEnd) <= 2 * 86400000);
+
 /** Why a report may not be emailed now, or null. A report is only ever sent because a named person pressed send. */
 export function sendBlock(r: { status: string; sentBy?: string | null }, o: { by: string; resend: boolean }): string | null {
   if (!o.by.trim()) return "A report is sent only when a person approves it.";

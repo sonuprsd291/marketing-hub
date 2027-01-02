@@ -14,7 +14,8 @@ export type Offer = {
   ads: AdNumbers | null;
 };
 export type AdNumbers = { spend: number; clicks: number; conversions: number; value: number };
-export type SeoSide = { issues: string[]; impressions: number; clicks: number; position: number | null; queries: string[] };
+/** In Google search, last 28 complete days. Null while Google's figures are unknown, which is not 0. */
+export type SeoSide = { issues: string[]; impressions: number | null; clicks: number | null; position: number | null; queries: string[] };
 /** `fix`: the Hub can draft it, or a person has to do it (in the store, Merchant Center or Google Ads). */
 export type Finding = { area: "shopping" | "ads" | "seo"; text: string; fix: "hub" | "person" };
 export type GrowthRow = { url: string; name: string; offers: Offer[]; seo: SeoSide | null; findings: Finding[]; missingWords: string[]; score: number };
@@ -83,7 +84,7 @@ export function productFindings(offers: Offer[], seo: SeoSide | null, avgCost: n
   else if (limited) add("shopping", `Limited in Shopping${of(limited)}${problems ? `: ${problems}` : ""}`);
   const ads = sumAds(offers);
   if (ads && ads.conversions < 0.5 && (avgCost ? ads.spend >= avgCost * 1.5 : ads.clicks >= 40)) add("ads", `${money(ads.spend, currency)} spent on Shopping ads, no sales in 30 days`);
-  if (ads && ads.conversions >= 2 && seo && (seo.position === null || seo.position > 10)) add("seo", `Sells through ads, but ${seo.position === null ? "gets no views in free Google results" : enoughData(seo.impressions) ? `sits at position ${seo.position} in free Google results` : `was seen only ${seo.impressions === 1 ? "once" : `${seo.impressions} times`} in free Google results`}. Improve this page first`, "person");
+  if (ads && ads.conversions >= 2 && seo && seo.impressions !== null && (seo.position === null || seo.position > 10)) add("seo", `Sells through ads, but ${seo.position === null ? "gets no views in free Google results" : enoughData(seo.impressions) ? `sits at position ${seo.position} in free Google results` : `was seen only ${seo.impressions === 1 ? "once" : `${seo.impressions} times`} in free Google results`}. Improve this page first`, "person");
   if (n((o) => hasPromo(o.title))) add("shopping", "Offer text in the Shopping title (Google does not allow it)", "hub");
   if (n((o) => isShouting(o.title))) add("shopping", "Shopping title in ALL CAPS", "hub");
   if (n((o) => !!o.brand && !has(o.title, o.brand))) add("shopping", "Brand missing from the Shopping title", "hub");
@@ -92,7 +93,7 @@ export function productFindings(offers: Offer[], seo: SeoSide | null, avgCost: n
   if (n((o) => !o.gtin)) add("shopping", "No barcode number (GTIN) in the product data. Add it if the product has one");
   if (n((o) => o.description.length < 150)) add("shopping", "Product description missing or very short");
   if (seo) for (const i of seo.issues) add("seo", i, "hub");
-  if (seo && seo.clicks >= 10 && offers.every((o) => o.impressions === 0) && !blocked) add("shopping", `${num(seo.clicks)} free Google clicks, but no views in Shopping`);
+  if (seo?.clicks && seo.clicks >= 10 && offers.every((o) => o.impressions === 0) && !blocked) add("shopping", `${num(seo.clicks)} free Google clicks, but no views in Shopping`);
   return out;
 }
 
@@ -147,5 +148,5 @@ export const lastSent = (live: { items: SentTitle[] }[], k: string): string | nu
 export function draftMessage(r: { products: number; shopping: number; seo: number; notes: string[] }): { ok?: string; error?: string } {
   const notes = r.notes.slice(0, 3).join(" ");
   if (!r.shopping && !r.seo) return { error: `Nothing drafted. ${notes || "The Hub has no title or page fix for these products. Add words to a title, or fix the listed problems in the store or Merchant Center."}` };
-  return { ok: `To approve: ${r.shopping} Shopping title${r.shopping === 1 ? "" : "s"}, ${r.seo} page fix${r.seo === 1 ? "" : "es"}.${notes ? ` ${notes}` : ""}` };
+  return { ok: `Waiting for approval: ${r.shopping} Shopping title${r.shopping === 1 ? "" : "s"}, ${r.seo} page fix${r.seo === 1 ? "" : "es"}.${notes ? ` ${notes}` : ""}` };
 }

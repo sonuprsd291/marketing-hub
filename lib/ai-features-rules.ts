@@ -9,7 +9,7 @@ export const AI_FEATURES = [
   { id: "report_summary", label: "Report summaries", unlocks: "Reports open with a written summary: wins, what we're improving and next steps.", where: "Reports" },
   { id: "seo_ideas", label: "Weekly SEO ideas", unlocks: "Weekly title, article and refresh ideas written from Search Console data.", where: "SEO → Ideas" },
   { id: "paid_ideas", label: "Weekly paid-ads ideas", unlocks: "Weekly paid-ads opportunities written from campaign data.", where: "Ads → Ideas" },
-  { id: "product_seo", label: "Weekly product SEO", unlocks: "Weekly product title and description drafts for online stores.", where: "SEO → Products" },
+  { id: "product_seo", label: "Weekly product pages", unlocks: "Weekly product title and description drafts for online stores.", where: "SEO → Product pages" },
 ] as const;
 
 export type AiFeatureId = typeof AI_FEATURES[number]["id"];

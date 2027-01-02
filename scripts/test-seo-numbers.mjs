@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { MIN_IMPRESSIONS, positionText, ctrText, noChance, mainMarket, marketWhy, sumVolumes, rangeTotals, addRangeTotals, TOO_LITTLE } from "../lib/seo-number-rules.ts";
+import { MIN_IMPRESSIONS, positionText, ctrText, noChance, mainMarket, marketWhy, sumVolumes, rangeTotals, addRangeTotals, fairDates, sentUntil, LATE_DAYS, TOO_LITTLE } from "../lib/seo-number-rules.ts";
 import { countriesIn, countryName, countryOf } from "../lib/countries.ts";
 import { volumeKey } from "../lib/volume-key.ts";
 import { summarise, bucketOf, isBigDrop } from "../lib/rank-math.ts";
@@ -82,11 +82,37 @@ test("the chosen dates stop at Google's newest day, and the period before is cut
   const day = (n) => new Date(Date.UTC(2026, 11, 26 - n)).toISOString().slice(0, 10), current = { start: day(29), end: day(0) }, previous = { start: day(59), end: day(30) };
   const rows = Array.from({ length: 57 }, (_, i) => ({ date: day(i + 3), clicks: 10, impressions: 100, positionSum: 500 })); // nothing for the last three days
   const t = rangeTotals(rows, current, previous);
-  assert.equal(t.end, day(3)); assert.equal(t.clicks, 270); assert.deepEqual(t.compare, { clicks: 270, impressions: 2700, prevClicks: 270, prevImpressions: 2700 }, "steady traffic is not a drop");
+  assert.equal(t.end, day(3)); assert.equal(t.clicks, 270); assert.deepEqual(t.compare, { clicks: 270, impressions: 2700, positionSum: 13500, prevClicks: 270, prevImpressions: 2700, prevPositionSum: 13500 }, "steady traffic is not a drop");
   assert.equal(rangeTotals([], current, previous), null); assert.equal(rangeTotals(rows.slice(0, 4).concat(rows.slice(24)), current, previous), null, "most days missing");
   assert.equal(rangeTotals(rows.slice(0, 27), current, previous).compare, null, "nothing before to compare with");
   assert.equal(rangeTotals(rows.map((r) => ({ ...r, clicks: 0 })), current, previous).compare, null, "too few clicks before");
   assert.equal(rangeTotals(rows, current, { start: day(36), end: day(30) }).compare.prevClicks, 70, "compare dates of another length are used whole");
   const alone = rangeTotals(rows.slice(0, 27), current, previous), sum = addRangeTotals([t, null, alone]);
   assert.equal(sum.clicks, 540); assert.equal(sum.compare.clicks, 270, "a site without a past is not counted as growth"); assert.equal(addRangeTotals([null]), null);
+});
+test("fair dates: a period Google has not finished is compared with as many days before it", () => {
+  const cur = { start: "2026-12-26", end: "2027-01-01" }, prev = { start: "2026-12-19", end: "2026-12-25" };
+  assert.deepEqual(fairDates("2026-12-31", cur, prev), { current: { start: "2026-12-26", end: "2026-12-31" }, previous: { start: "2026-12-19", end: "2026-12-24" }, until: "2026-12-31" });
+  assert.deepEqual(fairDates("2027-01-01", cur, prev), { current: cur, previous: prev, until: null }, "all there");
+  for (const until of [null, undefined, "2026-12-20"]) assert.deepEqual(fairDates(until, cur, prev), { current: cur, previous: prev, until: null }, "nothing of this period yet: nothing to cut it to");
+});
+test("fair dates: a month and the month before are the same period although one is longer; dates of another length were chosen on purpose", () => {
+  const dec = { start: "2026-12-01", end: "2026-12-31" }, nov = { start: "2026-11-01", end: "2026-11-30" }, feb = { start: "2026-02-01", end: "2026-02-28" }, jan = { start: "2026-01-01", end: "2026-01-31" };
+  assert.deepEqual(fairDates("2026-12-29", dec, nov).previous, { start: "2026-11-01", end: "2026-11-29" });
+  assert.deepEqual(fairDates("2026-12-30", dec, nov).previous, nov, "never past its own end");
+  assert.deepEqual(fairDates("2026-02-25", feb, jan).previous, { start: "2026-01-01", end: "2026-01-25" });
+  assert.deepEqual(fairDates("2026-12-29", dec, { start: "2026-11-24", end: "2026-11-30" }), { current: { start: "2026-12-01", end: "2026-12-29" }, previous: { start: "2026-11-24", end: "2026-11-30" }, until: "2026-12-29" });
+});
+test("up to which day Google has sent figures: a site nobody searched for since still counts as read", () => {
+  assert.equal(sentUntil("2026-12-31", "2027-01-02"), "2026-12-31", "its newest day with figures");
+  assert.equal(sentUntil("2026-12-10", "2027-01-02"), "2026-12-28", `no views since: read until ${LATE_DAYS} days before the last sync`);
+  assert.equal(sentUntil("2026-12-10", null), "2026-12-10", "never synced since as far as we know: only what is there");
+  assert.equal(sentUntil(null, "2027-01-02"), null, "nothing ever arrived: unknown, not 0");
+});
+test("days without any view at the end of a period are a real 0, once Google has had time to send them", () => {
+  const date = (n) => new Date(Date.UTC(2026, 11, 31 - n)).toISOString().slice(0, 10), cur = { start: date(29), end: date(0) }, prev = { start: date(59), end: date(30) };
+  const rows = Array.from({ length: 50 }, (_, i) => ({ date: date(i + 10), clicks: 5, impressions: 50, positionSum: 250 })); // no views in the last ten days
+  const t = rangeTotals(rows, cur, prev, date(0));
+  assert.deepEqual([t.end, t.clicks, t.compare.clicks, t.compare.prevClicks], [date(0), 100, 100, 150], "the fall is real, so it is shown");
+  assert.deepEqual([rangeTotals(rows, cur, prev).compare.clicks, rangeTotals(rows, cur, prev).compare.prevClicks], [100, 100], "not known to be read: only the days that are there");
 });

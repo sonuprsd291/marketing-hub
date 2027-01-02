@@ -14,7 +14,7 @@ const SOURCE: Record<string, { label: string; href: string }> = {
   ctr: { label: "Snippet rewrites", href: "/seo/ctr-rewriter" },
   refresh: { label: "Page refresh", href: "/seo/content-refresh" },
   internal_links: { label: "Internal links", href: "/seo/internal-links" },
-  product_seo: { label: "Product SEO", href: "/seo/products" },
+  product_seo: { label: "Product pages", href: "/seo/products" },
 };
 
 /** What the autopilot and tools did for one client since Monday: drafted, approved, live, undone, plus ranking movement. */

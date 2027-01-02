@@ -22,7 +22,7 @@ export async function analysisFacts(client:Client,channel:Channel,current:Range,
     if(!d.keywords.length&&!d.pages.length)throw new Error("No Search Console detail data is available for these dates. Choose a covered period or sync the client.");
     // "0 clicks before" on every row would read as growth from nothing when Google has no data for that period.
     const rows=<T extends {prevClicks:number}>(list:T[])=>d.hasPrevious?list:list.map(r=>({...r,prevClicks:null}));
-    return {period:current,previous,...(d.hasPrevious?{}:{limitations:[NO_PREVIOUS.trim()]}),quickWins:rows(d.quickWins),strikingDistance:rows(d.striking),lowCtr:rows(d.ctrFixes),declining:d.declining,topKeywords:rows(d.keywords.slice(0,20)),topPages:rows(d.pages.slice(0,10))};
+    return {period:d.dates.current,previous:d.dates.previous,...(d.hasPrevious?{}:{limitations:[NO_PREVIOUS.trim()]}),quickWins:rows(d.quickWins),strikingDistance:rows(d.striking),lowCtr:rows(d.ctrFixes),declining:d.declining,topKeywords:rows(d.keywords.slice(0,20)),topPages:rows(d.pages.slice(0,10))};
   }
   if(channel==="paid") {
     const sources=[client.metaAdAccountId&&"meta",client.googleAdsCustomerId&&"google_ads"].filter(Boolean) as ("meta"|"google_ads")[];

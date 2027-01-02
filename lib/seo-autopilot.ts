@@ -10,6 +10,8 @@ import { getSetting, setSetting, SETTING_KEYS, isConfigured, agencyName } from "
 import { localDay, shiftDay, editorialError } from "./editorial-policy";
 import { toolRunDue } from "./tool-schedules";
 import { refreshCandidates } from "./refresh-candidates";
+import { dismissedPages } from "./refresh-dismissed";
+import { worthRefreshing } from "./refresh-list-rules";
 import { buildRefreshDraft, buildGmbDraft } from "./content-drafts";
 import { auditSite, auditGoogle, auditBing, inspectionPages } from "./tech-audit";
 import { sendEmail } from "./email";
@@ -18,7 +20,8 @@ import { proposeRefresh } from "./onpage/proposals";
 import { advanceChanges } from "./autopilot-advance";
 import { queueNextFixes } from "./tech-fix-queue";
 import { busyLinkPages, scanInternalLinks, sendLinks, isSent } from "./internal-links";
-import { auditProducts, writeProductFixes } from "./product-seo";
+import { auditProducts, productView, writeProductFixes } from "./product-seo";
+import { offered } from "./product-seo-math";
 import { weeklySeoIdeas } from "./channel-plans";
 import { aiFeatureOn } from "./ai-features";
 import { AUTOPILOT_TZ, autopilotKey, parseAutopilot, failMarkerKey, digestMarkerKey, GMB_WEEKLY_BRIEF, approvalKind, APPROVAL_LABEL, type AutopilotConfig, type ApprovalKind } from "./seo-autopilot-policy";
@@ -67,11 +70,11 @@ async function linksWeekly(c: Client) {
   return r.rows.length > 0;
 }
 
-/** Weekly (Shopify / WooCommerce): recheck products and write fixes for the 10 busiest products with problems. */
-async function productsWeekly(c: Client) {
+/** Weekly (Shopify / WooCommerce): reads the next products in turn and writes new texts for the 10 most seen ones that need them. What a person rejected lately isn't offered again. */
+export async function productsWeekly(c: Client) {
   if (!["shopify", "woocommerce"].includes(c.websiteType ?? "")) return false;
-  const audit = await auditProducts(c, 40); // smaller weekly batch keeps one worker run short
-  const todo = audit.rows.filter((r) => r.issues.length && !r.sentAt).slice(0, 10).map((r) => r.url);
+  await auditProducts(c, { most: 40, seconds: 60 }); // a smaller batch keeps one worker run short
+  const todo = offered((await productView(c))?.list ?? []).slice(0, 10).map((p) => p.row.url);
   if (!todo.length) return false;
   const r = await writeProductFixes(c, todo);
   await advanceChanges(c, "products", r.rows);
@@ -84,10 +87,11 @@ async function refreshWeekly(c: Client, day: string, week: string) {
   const since = new Date(Date.now() - 60 * 86400000);
   const recent = await db.select({ data: contentIdeas.data }).from(contentIdeas).where(and(eq(contentIdeas.clientId, c.id), eq(contentIdeas.type, "refresh"), gte(contentIdeas.createdAt, since)));
   const skip = new Set(recent.map((r) => String(r.data.sourceUrl ?? "")));
-  try { const v = JSON.parse((await getSetting(`refresh_dismissed:${c.id}`)) ?? "[]"); if (Array.isArray(v)) for (const p of v) skip.add(String(p)); } catch { /* ignore */ }
-  const { items, error } = await refreshCandidates(c, current, previous, 12);
+  for (const p of await dismissedPages(c.id)) skip.add(p);
+  const { items, error } = await refreshCandidates(c, current, previous, 12, skip);
   if (error && !items.length) throw new Error(error);
-  const item = items.find((i) => !skip.has(i.page));
+  // Only where new text can help: a page that needs a better title, or fell with the whole site, is left alone.
+  const item = items.find(worthRefreshing);
   if (!item) return false;
   const idea = await buildRefreshDraft(c, current, item, { automation: true, autopilotWeek: week, autopilotKind: "refresh" });
   // Goes straight to Approvals as an update of the existing page; if that fails the draft stays in Content Refresh.

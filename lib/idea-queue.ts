@@ -1,6 +1,7 @@
 import "server-only";
 import { and, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { movedOrGone } from "./crawl-math";
+import { siteRates } from "./ctr-benchmark";
 import { db, contentIdeas, indexStatus, keywordStats, keywordVolumes, pageStats } from "./db";
 import { ideaProblems } from "./advice";
 import { normPage } from "./idea-dedupe";
@@ -26,6 +27,7 @@ export async function impactFacts(ideas: Pick<SavedIdea, "clientId" | "keywords"
     words.length ? db.select().from(keywordStats).where(and(inArray(keywordStats.clientId, ids), inArray(sql`lower(${keywordStats.query})`, words))) : [],
     words.length ? db.select({ clientId: keywordVolumes.clientId, keyword: keywordVolumes.keyword, searches: keywordVolumes.searches }).from(keywordVolumes).where(and(inArray(keywordVolumes.clientId, ids), inArray(sql`lower(${keywordVolumes.keyword})`, words))) : [],
   ]);
+  for (const id of ids) out.get(id)!.rates = siteRates(pages.filter((p) => p.clientId === id));
   for (const p of pages) { const m = out.get(p.clientId)!.pages, k = normPage(p.page), had = m.get(k); if (!had || had.impressions < p.impressions) m.set(k, p); }
   for (const v of volumes) out.get(v.clientId)!.searches.set(v.keyword.toLowerCase(), { monthly: v.searches, impressions: 0 });
   for (const s of seen) { const m = out.get(s.clientId)!.searches, k = s.query.toLowerCase(); m.set(k, { monthly: m.get(k)?.monthly ?? null, impressions: s.impressions }); }

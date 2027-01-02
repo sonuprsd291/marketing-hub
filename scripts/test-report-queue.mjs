@@ -1,9 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { placeLabel, placeReports, reportSections, reportTab, sendBlock } from "../lib/report-queue-rules.ts";
+import vm from "node:vm";
+import ts from "typescript";
+import * as dates from "../lib/dates.ts";
+import * as queueRules from "../lib/report-queue-rules.ts";
 import { hasPermission } from "../lib/permissions.ts";
 
+const { madeEarly, placeLabel, placeReports, reportSections, reportTab, sendBlock } = queueRules;
 const r = (id, periodEnd, status = "draft", o = {}) => ({ id, client: "Shop", type: "weekly", periodEnd, createdAt: new Date(`${periodEnd}T09:00:00Z`), status, ...o });
 const read = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
 
@@ -45,4 +49,31 @@ test("the queue is split into monthly and weekly; other lists go by month", () =
   assert.deepEqual(show("queue"), [["Monthly reports", ["m"]], ["Weekly reports", ["w", "w0"]]]);
   assert.deepEqual(show("sent"), [["December 2026", ["w"]], ["November 2026", ["m", "w0"]]]);
   assert.deepEqual(reportSections([], "queue"), []);
+});
+
+test("a monthly report made before Google had sent the whole month is known, in old reports too", () => {
+  const early = (madeOn, until, type = "monthly") => madeEarly({ type, periodEnd: "2026-12-31", madeOn, until });
+  assert.deepEqual(["2027-01-01", "2027-01-02", "2027-01-03", "2027-01-20"].map((d) => early(d)), [true, true, false, false], "older reports: by the day they were made");
+  assert.deepEqual([early("2027-01-20", ["2026-12-30"]), early("2027-01-01", [null])], [true, false], "newer ones know how far Google had come");
+  assert.equal(early("2027-01-20", [undefined, null, "2026-12-29"]), true, "one business of the client is enough");
+  assert.equal(early("2027-01-01", ["2026-12-30"], "weekly"), false, "a weekly report uses days that are complete");
+});
+test("“Make it again” is offered only for last month's unsent report, once Google has sent every day of every site", async () => {
+  const { current } = dates.lastMonth(), exports = {}, sent = {};
+  const code = ts.transpileModule(read("lib/report-queue.ts"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  vm.runInNewContext(code, { exports, Date, Map, require: (id) => ({ "./dates": dates, "./report-queue-rules": queueRules, "./client-groups": {}, "./search-dates": { sentDays: async (ids) => new Map(ids.flatMap((i) => (sent[i] ? [[i, sent[i]]] : []))) } })[id] ?? {} });
+  const site = (id, on = true) => ({ id, gscSiteUrl: on ? `https://${id}.example/` : null }), early = { seoDates: { current, previous: current, until: "2026-01-01" } };
+  const made = (o) => ({ type: "monthly", status: "draft", periodStart: current.start, periodEnd: current.end, createdAt: new Date(), data: early, ...o }), ask = (o, sites = [site("a")]) => exports.completeNow(made(o), sites);
+  sent.a = current.end.slice(0, 8) + "15";
+  assert.equal(await ask(), false, "Google has not sent the rest yet");
+  sent.a = current.end;
+  assert.equal(await ask(), true);
+  assert.equal(await ask({ data: { seoDates: { ...early.seoDates, until: null } } }), false, "made with the whole month");
+  assert.equal(await ask({ status: "sent" }), false, "what a client received stays as it was");
+  assert.equal(await ask({ periodStart: "2026-01-01", periodEnd: "2026-01-31" }), false, "an older month can't be made again");
+  assert.equal(await ask({}, [site("a", false)]), false, "no Search Console");
+  sent.b = current.end.slice(0, 8) + "15";
+  assert.equal(await ask({ data: { businesses: [{ data: early }, { data: early }] } }, [site("a"), site("b")]), false, "the second business is not complete yet");
+  sent.b = current.end;
+  assert.equal(await ask({ data: { businesses: [{ data: early }, { data: early }] } }, [site("a"), site("b")]), true);
 });

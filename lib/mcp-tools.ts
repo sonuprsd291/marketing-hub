@@ -18,6 +18,7 @@ import { countryCode, deviceCode } from "./gsc-store-math";
 import { volumesFor, livePositions } from "./keyword-data";
 import { MIN_IMPRESSIONS, NOT_SHOWING, TOO_LITTLE, enoughData, noChance } from "./seo-number-rules";
 import { seoInsights, competitorInsights } from "./seo-insights";
+import { mainPages, withPages } from "./insight-view-rules";
 import { redirectOf } from "./crawl-math";
 import { volumeState, volumeCell } from "./keyword-data-math";
 import { REASONS, summarize, sitemapProblems, type Reason } from "./index-coverage-math";
@@ -144,6 +145,14 @@ function planNote(c: Client, need: "paid" | "social") {
 export async function performance(c: Client, a: { days?: number; start?: string; end?: string }) {
   const r = range(a), shop = isEcommerce(c), label = (s: string) => SOURCE_LABEL[s as Source];
   const [now, prev, ads, adsBoth] = await Promise.all([totals(c.id, r.start, r.end), totals(c.id, r.prevStart, r.prevEnd), adReads(c, r), adReads(c, { start: r.prevStart, end: r.end })]);
+  // Google and Bing are days behind: they are compared with as many days before as they have sent, like on every screen.
+  const { searchDates } = await import("./search-dates"), { fairNote } = await import("./screen-number-rules"), notes: Record<string, string | null> = {};
+  for (const [s, name] of [["gsc", "Google"], ["bing", "Bing"]] as const) {
+    if (!now[s]) continue;
+    const d = await searchDates(c.id, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }, s);
+    notes[s] = fairNote(d, name);
+    if (d.until && prev[s]) { const same = (await totals(c.id, d.previous.start, d.previous.end))[s]; if (same) prev[s] = same; else delete prev[s]; }
+  }
   const wanted = [{ id: "gsc", on: c.gscSiteUrl, plan: offers(c, "seo") }, { id: "ga4", on: c.ga4PropertyId, plan: offers(c, "seo") || offersAds(c) }, { id: "meta", on: c.metaAdAccountId, plan: offers(c, "meta_ads") }, { id: "google_ads", on: c.googleAdsCustomerId, plan: offers(c, "google_ads") }].filter((s) => s.plan);
   const store = await (await import("./store-orders")).storeOf(c.id);
   const connected = [...wanted.filter((s) => s.on).map((s) => s.id), ...(store ? [store.source] : [])], notConnected = wanted.filter((s) => !s.on).map((s) => label(s.id));
@@ -154,7 +163,7 @@ export async function performance(c: Client, a: { days?: number; start?: string;
     const cur = shape(s, now[s], shop), few = now[s].impressions > 0 && !enoughData(now[s].impressions) && !isAds(s);
     const change = before ? Object.fromEntries(Object.entries(cur).map(([k, v]) => { const b = before[k]; return [k, typeof v === "number" && typeof b === "number" ? changePct(v, b) : null]; })) : null;
     // A site or a store without a row for the day has not been read. For ads the day of the last read tells.
-    return [s, { ...cur, changePct: change, daysWithData: now[s].daysWithData, ...dataNote(periodNote(has), isAds(s) ? (before ? adsBoth : ads).note(s) : before && daysNote(now[s].daysWithData, prev[s].daysWithData), few && `${TOO_LITTLE} for a click rate or position.`) }];
+    return [s, { ...cur, changePct: change, daysWithData: now[s].daysWithData, ...dataNote(periodNote(has), before && notes[s], isAds(s) ? (before ? adsBoth : ads).note(s) : before && daysNote(now[s].daysWithData, prev[s].daysWithData), few && `${TOO_LITTLE} for a click rate or position.`) }];
   }));
   const ran = AD_PLATFORMS.filter((s) => sent(s, now[s])), silent = connected.filter((s) => isAds(s) && !ran.includes(s)), unsure = silent.filter((s) => !ads.idle(s)), paid = ran.map((s) => now[s]);
   const spend = paid.reduce((n, x) => n + x.spend, 0), leads = paid.reduce((n, x) => n + x.leads, 0), bought = paid.reduce((n, x) => n + x.purchases, 0), sold = paid.reduce((n, x) => n + x.purchaseRevenue, 0);
@@ -165,7 +174,7 @@ export async function performance(c: Client, a: { days?: number; start?: string;
     : { ...unknown(total), ...dataNote(silent.length ? "No ad data in this period: unknown, not 0." : "No ad account is connected: unknown, not 0.") };
   const plan = { services: servicesLabel(servicesOf(c)), ...(offersAds(c) ? {} : { paidAds: `Not part of this client's plan${paidTotal ? "" : ", so there is no paidTotal"}.` }) };
   return { client: c.name, currency: c.currency || "INR", plan, period: { start: r.start, end: r.end, comparedWith: { start: r.prevStart, end: r.prevEnd } },
-    paidTotal, sources, ...(notConnected.length ? { notConnected } : {}), note: "gsc = Google Search Console, ga4 = Google Analytics, meta / google_ads = ad platforms, shopify / woocommerce = the store's own orders. Latest 2–3 days of Search Console data may be incomplete." };
+    paidTotal, sources, ...(notConnected.length ? { notConnected } : {}), note: "gsc = Google Search Console, ga4 = Google Analytics, meta / google_ads = ad platforms, shopify / woocommerce = the store's own orders. Search Console and Bing are two to three days behind: then dataNote says which days are compared." };
 }
 
 /** Search Console queries and pages (last 28 days, with the previous 28) plus easy wins. */
@@ -227,7 +236,7 @@ export async function seo(c: Client, a: StoreArgs & { limit?: number; offset?: n
 
 /** Tracked keywords with latest position and change over ~30 days. */
 export async function rankings(c: Client, a: { keywords?: string[]; group?: string; details?: boolean } = {}) {
-  const { rankExtras } = await import("./rank-tracker");
+  const { rankExtras, clickRates } = await import("./rank-tracker");
   const { ctrCheck, toBeat, RANK_WINDOW_DAYS } = await import("./rank-insight-math");
   const { normKeyword, targetCheck } = await import("./rank-math");
   const { serpMix, intentCheck, directoryShare } = await import("./serp-mix-rules");
@@ -240,15 +249,15 @@ export async function rankings(c: Client, a: { keywords?: string[]; group?: stri
   const { rankBasis, rankPoints, windowStart } = await import("./rank-points");
   const { summarise } = await import("./rank-math");
   const basis = await rankBasis(c.id), points = await rankPoints(c.id, kws, windowStart(basis, 40), basis);
-  const [vol, live, extra] = await Promise.all([volumesFor(c.id, kws.map((k) => k.keyword)), livePositions(kws.map((k) => k.id)), rankExtras(c, kws)]);
+  const [vol, live, extra, rates] = await Promise.all([volumesFor(c.id, kws.map((k) => k.keyword)), livePositions(kws.map((k) => k.id)), rankExtras(c, kws), clickRates(c.id)]);
   const from = windowStart(basis, RANK_WINDOW_DAYS);
   const details = a.details ?? kws.length <= 25;
   const groupNames = [...new Set(kws.map((k) => k.groupName ?? ""))];
   const directories = groupNames.map((g) => ({ group: g || null, ...directoryShare(kws.filter((k) => (k.groupName ?? "") === g).map((k) => extra.get(k.id)?.serp ?? [])) })).filter((g) => g.withDirectory);
-  return { client: c.name, mainPosition: { market: basis.label, why: basis.why, window: "the last 7 days with data, the site's best page", upTo: basis.end }, directories, note: `position = the main position (see mainPosition), the same one the Hub shows; byCountry, topCountry and livePosition are other readings, never the main one. Under 10 impressions there is no position: positionNote says “Too little data”, or “Not showing” after 7 days without an impression. “No recent Search Console data” and “Search Console not connected” mean unknown, not that the site doesn't show. searchKind = buyer (ready to buy or enquire), research or mixed, from the words. intent = whether the site's page type fits what Google shows (mismatch = e.g. a blog post where Google shows suppliers; directories = 4+ directory listings on page one). directories = per group, how much of page one IndiaMART, Justdial, TradeIndia and similar take (from live checks). These tracked keywords are the client's targets; main = true marks the most important ones (listed first). Search Console is about 2 days behind. topCountry = where most impressions come from; byCountry (in details) splits it. ctr/typicalCtr/ctrStatus cover the last ${RANK_WINDOW_DAYS} days (low = clearly below what the position usually gets). ownPages = every page of the site that showed (competingPages = 2+ pages each take 10%+ of impressions). targetPage = the page meant to rank; pageCheck: wrong_page = Google shows another page, split = several pages share the search. livePosition = a real Google results page (DataForSEO); competitors = who ranks on the latest live check. Details (pages, countries, competitors) are included for up to 25 keywords unless details is set.${details ? "" : " Pass details: true or fewer keywords for pages, countries and competitors."}`, keywords: kws.map((k) => {
+  return { client: c.name, mainPosition: { market: basis.label, why: basis.why, window: "the last 7 days with data, the site's best page", upTo: basis.end }, directories, note: `position = the main position (see mainPosition), the same one the Hub shows; byCountry, topCountry and livePosition are other readings, never the main one. Under 10 impressions there is no position: positionNote says “Too little data”, or “Not showing” after 7 days without an impression. “No recent Search Console data” and “Search Console not connected” mean unknown, not that the site doesn't show. searchKind = buyer (ready to buy or enquire), research or mixed, from the words. intent = whether the site's page type fits what Google shows (mismatch = e.g. a blog post where Google shows suppliers; directories = 4+ directory listings on page one). directories = per group, how much of page one IndiaMART, Justdial, TradeIndia and similar take (from live checks). These tracked keywords are the client's targets; main = true marks the most important ones (listed first). Search Console is about 2 days behind. topCountry = where most impressions come from; byCountry (in details) splits it. ctr/typicalCtr/ctrStatus cover the last ${RANK_WINDOW_DAYS} days (low = clearly below what can be expected at the position, given how often the site's other pages are clicked). ownPages = every page of the site that showed (competingPages = 2+ pages each take 10%+ of impressions). targetPage = the page meant to rank; pageCheck: wrong_page = Google shows another page, split = several pages share the search. livePosition = a real Google results page (DataForSEO); competitors = who ranks on the latest live check. Details (pages, countries, competitors) are included for up to 25 keywords unless details is set.${details ? "" : " Pass details: true or fewer keywords for pages, countries and competitors."}`, keywords: kws.map((k) => {
     const h = points.get(k.id) ?? [], now = summarise(h, basis.end), before = summarise(h, windowStart(basis, 31)), v = vol.get(k.keyword), l = live.get(k.id), x = extra.get(k.id);
     // Without any day read, no impressions is unknown, not 0.
-    const ctr = ctrCheck(h, from, now.current), counted = ctr.impressions > 0 || (basis.connected && basis.read);
+    const ctr = ctrCheck(h, from, now.current, rates, now.page), counted = ctr.impressions > 0 || (basis.connected && basis.read);
     const tc = targetCheck(k.targetUrl, now.page, x?.competing ?? false);
     const mix = serpMix(x?.serp ?? []), ic = intentCheck(mix, k.targetUrl ?? now.page);
     return { keyword: k.keyword, priority: k.main, group: k.groupName ?? null, searchKind: keywordKind(k.keyword), intent: ic.status, ...(ic.status === "mismatch" || ic.status === "directories" ? { intentNote: ic.text } : {}), directoriesOnPageOne: mix.directories, targetPage: k.targetUrl ?? null, pageCheck: tc.status, pageCheckNote: tc.status === "ok" || tc.status === "no_target" ? undefined : tc.text, position: now.current, ...(now.current === null ? { positionNote: !basis.connected ? "Search Console not connected" : !basis.read ? "No recent Search Console data" : now.state === "few" ? TOO_LITTLE : NOT_SHOWING } : {}), date: h.at(-1)?.date ?? null, page: now.page, change30d: now.current !== null && before.current !== null ? r2(before.current - now.current) : null,
@@ -663,15 +672,15 @@ const plain = async <T,>(p: Promise<T>) => { try { return await p; } catch (e) {
 /** Pages whose Search Console numbers say they need a content refresh, with reasons, suggestions and their queries. */
 export async function refreshPages(c: Client, a: { days?: number; start?: string; end?: string; limit?: number; page?: string; keyword?: string }) {
   const { refreshCandidates, pageEvidence } = await import("./refresh-candidates");
-  const { savedPageAnalysis } = await import("./page-analysis");
+  const { savedPageAnalysis } = await import("./page-analysis"), { fairNote } = await import("./screen-number-rules");
   const r = range({ days: a.days ?? 28, start: a.start, end: a.end });
   // One page on request, whether or not it made the list.
-  const one = a.page?.trim() ? await plain(pageUrl(c, a.page).then((u) => pageEvidence(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }, u, a.keyword?.trim().slice(0, 200) || undefined))) : null;
-  const { items, error, notice, noData } = one ? { items: [one], error: null, notice: null, noData: false } : await plain(refreshCandidates(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }, Math.min(Math.max(a.limit ?? 10, 1), 25)));
+  const one = a.page?.trim() ? await plain(knownPage(c, a.page).then((u) => pageEvidence(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }, u, a.keyword?.trim().slice(0, 200) || undefined))) : null;
+  const { items, error, notice, noData, dates } = one ? { items: [one], error: null, notice: null, noData: false, dates: one.dates } : await plain(refreshCandidates(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }, Math.min(Math.max(a.limit ?? 10, 1), 25)));
   if (error) throw new ToolError(error);
   const saved = await Promise.all(items.map((i) => savedPageAnalysis(c.id, i.page).catch(() => null)));
   return {
-    client: c.name, period: { start: r.start, end: r.end, comparedWith: { start: r.prevStart, end: r.prevEnd } }, notice: notice ?? null, ...dataNote(noData && "Search Console has no pages for these dates, so none could be judged."),
+    client: c.name, period: { ...(dates?.current ?? { start: r.start, end: r.end }), comparedWith: dates?.previous ?? { start: r.prevStart, end: r.prevEnd } }, notice: notice ?? null, ...dataNote(noData && "Search Console has no pages for these dates, so none could be judged.", dates && fairNote(dates)),
     pages: items.map((i, n) => noChance({ page: i.page, clicks: i.clicks, prevClicks: i.prevClicks, impressions: i.impressions, ctrPct: r2(i.ctr), position: r2(i.position), reasons: i.reasons, suggestions: i.suggestions, topQueries: i.queries.map((q) => ({ query: q.query, clicks: q.clicks, impressions: q.impressions, position: r2(q.position) })), analysed: saved[n] ? { at: saved[n]!.at, score: saved[n]!.score } : null })),
     note: "Use page_analysis to read a saved analysis, or analyse_page (write access) to analyse a page now.",
   };
@@ -680,10 +689,10 @@ export async function refreshPages(c: Client, a: { days?: number; start?: string
 /** The last saved in-depth analysis of one page (score, facts, query coverage, findings, AI content gaps). */
 export async function pageAnalysis(c: Client, page: string) {
   const { savedPageAnalysis } = await import("./page-analysis");
-  const url = await pageUrl(c, page);
-  const a = (await savedPageAnalysis(c.id, page)) ?? (url !== page ? await savedPageAnalysis(c.id, url) : null);
+  const url = await knownPage(c, page);
+  const a = (await savedPageAnalysis(c.id, url)) ?? (url !== page ? await savedPageAnalysis(c.id, page) : null);
   const facts = await liveFacts(c, url);
-  if (!a) return { client: c.name, page: url, analysed: false, ...facts, note: "No saved in-depth analysis yet. Below is what the Hub already knows (index status, its own page check, Search Console). Run analyse_page (write access) or SEO → Refresh for the full analysis." };
+  if (!a) return { client: c.name, page: url, analysed: false, ...facts, note: "No saved in-depth analysis yet. Below is what the Hub already knows (index status, its own page check, Search Console). Run analyse_page (write access), or press Analyse page in the Page workbench, for the full analysis." };
   return { client: c.name, analysed: true, ...a, ...facts };
 }
 
@@ -693,6 +702,9 @@ export async function pageUrl(c: Client, value: string): Promise<string> {
   const v = value.trim();
   try { return clientPage(c, v.startsWith("/") && c.website ? new URL(v, c.website).toString() : v); } catch (e) { throw new ToolError(e instanceof Error ? e.message : "Not a page on this client's website."); }
 }
+
+/** The same for reading: typed without its last slash or with www, a page the Hub knows is still found. */
+export const knownPage = async (c: Client, value: string) => (await import("./page-workbench")).knownAddress(c.id, await pageUrl(c, value));
 
 /** What the Hub already holds for one page: Google/Bing index status, its own fetch of the page and Search Console numbers (28 days). */
 async function liveFacts(c: Client, url: string) {
@@ -710,7 +722,7 @@ async function liveFacts(c: Client, url: string) {
 /** Keyword reports (Keyword insights page): position bands, movers, intent, brand split, competing pages, top pages, devices and countries. */
 export async function seoInsightsTool(c: Client, a: { days?: number; start?: string; end?: string; limit?: number }) {
   if (!c.gscSiteUrl) throw new ToolError(`${c.name} has no Search Console property connected.`);
-  const r = range(a);
+  const r = range(a), { fairNote } = await import("./screen-number-rules");
   let d: Awaited<ReturnType<typeof seoInsights>>;
   try { d = await seoInsights(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }); }
   catch { throw new ToolError("Search Console could not be read for these dates. Try again shortly."); }
@@ -725,11 +737,12 @@ export async function seoInsightsTool(c: Client, a: { days?: number; start?: str
   const clicksOf = (l: { clicks: number }[]) => l.reduce((n, x) => n + x.clicks, 0);
   // Only the ten with the most clicks are listed: none in these is none at all.
   const places = (l: typeof d.devices) => noChance(before(l).map((x) => ({ ...x, share: clickShare(x.share, clicksOf(l)) })));
-  const mv = (l: typeof d.movers.improved) => moves(l.slice(0, n).map((m) => ({ query: m.query, position: m.position, previous: m.prevPosition, change: m.change, clicks: m.clicks, prevClicks: m.prevClicks, impressions: m.impressions || m.prevImpressions })));
+  const now = mainPages(d.rows.pageQueries), then = mainPages(d.rows.prevPageQueries);
+  const mv = (l: typeof d.movers.improved) => moves(withPages(l.slice(0, n), now, then, () => null).map((m) => ({ query: m.query, page: m.page, ...(m.was ? { pageBefore: m.was } : {}), position: m.position, previous: m.prevPosition, change: m.change, clicks: m.clicks, prevClicks: m.prevClicks, impressions: m.impressions || m.prevImpressions })));
   return {
-    client: c.name, period: { start: r.start, end: r.end }, previous: { start: r.prevStart, end: r.prevEnd },
-    note: "Search Console (final data, about 3 days behind). Each list shows up to `limit` rows; `listed` has the full counts. redirectsTo = the Hub's page check saw this address redirect (Search Console still reports the old one). change > 0 = moved up. Intent and brand are rule-based labels. trafficValue = clicks × average top-of-page bid, only for keywords with a saved bid, in the client's currency.",
-    ...dataNote(...(said[0] === said[1] ? [said[0]] : [said[0] && `Searches: ${said[0]}`, said[1] && `Pages, devices and countries: ${said[1]}`]), searches.now && !positions.now && `${TOO_LITTLE} for a position: no search had ${MIN_IMPRESSIONS} impressions.`),
+    client: c.name, period: d.dates.current, previous: d.dates.previous,
+    note: "Search Console (two to three days behind). Each list shows up to `limit` rows; `listed` has the full counts. redirectsTo = the Hub's page check saw this address redirect (Search Console still reports the old one). change > 0 = moved up. page = the page Google shows most for a search, pageBefore = the one it showed before. ctrByPosition.expected = what can be expected at that position, going by this site's own pages. Intent and brand are rule-based labels. trafficValue = clicks × average top-of-page bid, only for keywords with a saved bid, in the client's currency.",
+    ...dataNote(...(said[0] === said[1] ? [said[0]] : [said[0] && `Searches: ${said[0]}`, said[1] && `Pages, devices and countries: ${said[1]}`]), searches.now && !positions.now && `${TOO_LITTLE} for a position: no search had ${MIN_IMPRESSIONS} impressions.`, searches.before && fairNote(d.dates)),
     totals: { keywords: shown(d.totals.keywords), prevKeywords: searches.before ? d.totals.prevKeywords : null, top10: positions.now ? d.totals.top10 : null, prevTop10: positions.before ? d.totals.prevTop10 : null, pages: pages.now ? d.totals.pages : null, pageClicks: pages.now ? d.pageClicks : null, siteClicks: d.hidden?.siteClicks ?? null }, hiddenByGoogle: d.hidden ? { clicksPct: clickShare(d.hidden.clicks, d.hidden.siteClicks), impressionsPct: d.hidden.impressions } : null, tooLittleData: { keywords: shown(d.few.keywords), previous: searches.before ? d.few.prev : null, clicks: shown(d.few.clicks), meaning: "Under 10 impressions: no position, in no band and not on page one." }, positionBands: d.distribution.map((b) => ({ band: b.label, keywords: shown(b.keywords), previous: searches.before ? b.prevKeywords : null, clicks: shown(b.clicks) })),
     movers: { counts: moves(d.movers.counts), enteredPageOne: moves(d.movers.enteredTop10), leftPageOne: moves(d.movers.leftTop10), improved: mv(d.movers.improved), declined: mv(d.movers.declined), newKeywords: mv(d.movers.gained), lostKeywords: mv(d.movers.lost) },
     brandTerms: d.brand, brandSplit: split(d.brandSplit), intent: split(d.intent), ctrByPosition: d.ctr.filter((p) => enoughData(p.impressions)),

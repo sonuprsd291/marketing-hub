@@ -19,26 +19,30 @@ import {
   type Client, type SeoKeyword, type SeoService, type SeoHiddenQuery, type SeoPage,
 } from "./db";
 import { safeFetch } from "./safe-fetch";
-import { findSpam } from "./spam-check";
-import { isSpamResult, type SpamResult } from "./spam-rules";
+import { hiddenLinks, pagesWithHidden, savedHealth } from "./hack-check-rules";
 import { aiJson, brandContext } from "./ai";
 import { aiReady } from "./keyword-research";
 import { learnedContext } from "./ai-learning";
 import { livePositions, lookupVolumes } from "./keyword-data";
 import { addKeywords, setKeywordTarget, removeKeywords } from "./rank-tracker";
-import { proposeChange } from "./onpage/changes";
+import { hubSchema, proposeChange } from "./onpage/changes";
 import { daysAgo } from "./dates";
 import {
   seedKeywords, areaPhrases, sopIntent, suggestVerdict, outsideOf, ownPlaces, cannibalisation, rankGroupName, splitList, splitLines, factLines, isList, isRealKeyword, emptySeed, normKw, shouldUntrack, groupVariants, SERVICE_KIND_LABEL,
   type SopIntent, type Verdict, type Priority, type SerpShows, type SeedGroup, type KeywordSource, type VerdictSuggestion,
 } from "./seo-sop-keywords";
 import { sopQuestions, autocompletePrompts, parseAutocomplete, isQuestionText, asQuestion, queryType, typeCoverage, pageFacts, onPageChecks, richContentChecks, wordingHits, profileWords, qualityChecklist, answeredOnPage, type QuerySource, type Placement, type Check } from "./seo-sop-content";
-import { robotsAccess, serverText, llmsAudit, draftLlmsTxt, schemaAudit, buildSchema, organizationSchema, extractJsonLd, indexNowBody, indexNowResult, isIndexNowKey, aiVisibility, type SchemaFinding } from "./seo-sop-site";
+import { robotsAccess, serverText, llmsAudit, draftLlmsTxt, schemaAudit, extractJsonLd, indexNowBody, indexNowResult, isIndexNowKey, aiVisibility, type SchemaFinding, type SchemaInput } from "./seo-sop-site";
+import { businessPlan, inWords, labelRows, schemaPlan, wrongIn } from "./schema-plan";
+import { changeKey } from "./onpage/fields";
+import { pagePath } from "./page-workbench-rules";
 import { ownSeeds, seedBatches } from "./seo-seed-rules";
 import { clientAreas, placesIn, withAreas } from "./area-rules";
 import { MAX_ADD, MAX_SKIPPED, SKIP_LABEL, canAdd, pickKeywords, serviceMatcher, type Skip, type SkipReason } from "./seo-rank-rules";
 import { plannerIdeas } from "./keyword-research";
 import { stepStates, type SopFacts, type Ticks } from "./seo-sop-steps";
+import { answersFor, isUnanswered, questionState } from "./client-question-rules";
+import { SEO_PAGE } from "./seo-pages";
 import { day, googleCheck, pageOne, showsFromResults, LIVE_RESULT_DAYS, type LiveEvidence } from "./seo-google-check-rules";
 import { sumVolumes } from "./seo-number-rules";
 import { volumeKey } from "./volume-key";
@@ -477,7 +481,7 @@ export async function workbook(clientId: string) {
 /** What the Hub can see about each SOP step, for the checklists. */
 export async function sopFacts(c: Client, w: Workbook): Promise<SopFacts> {
   const { services, keywords: ks, pages, queries, wf, tracked, aiChecks, changes } = w;
-  const a = wf.audits as Record<string, Record<string, unknown> | undefined>;
+  const a = wf.audits as Record<string, Record<string, unknown> | undefined>, health = savedHealth(wf.audits as Record<string, unknown>);
   const kept = ks.filter((k) => k.verdict === "keep");
   const ctx = verdictContext(c, services), google = groupVariants(ks).map((g) => googleCheckOf(g.head, ctx, w.live));
   const approved = Boolean((await db.select({ a: seoResearch.approved }).from(seoResearch).where(eq(seoResearch.clientId, c.id)))[0]?.a);
@@ -519,8 +523,8 @@ export async function sopFacts(c: Client, w: Workbook): Promise<SopFacts> {
     gaps: pages.filter((p) => !p.url).length, pages: pages.length,
     pagesTracked: pages.filter((p) => ks.some((k) => k.pageId === p.id && trackedSet.has(k.keyword))).length,
     // Nothing looked at is "not checked", never "none found".
-    spamPages: isSpamResult(a.health?.spam) && a.health.spam.pages ? a.health.spam.live.length + a.health.spam.cleanWords.length : null, spamToCheck: isSpamResult(a.health?.spam) ? a.health.spam.check.length : 0,
-    hiddenLinks: typeof a.health?.hiddenLinks === "number" && a.health.pagesRead ? a.health.hiddenLinks as number : null,
+    spamPages: health?.spam.pages ? health.spam.live.length + health.spam.cleanWords.length : null, spamToCheck: health?.spam.check.length ?? 0,
+    hiddenLinks: health ? pagesWithHidden(health) : null,
     briefs: pages.filter((p) => (p.brief as { writtenAt?: string }).writtenAt).length, pagesRead: audits.length,
     proposed: changes.length,
     querySourcesPerPage: perPage.map((qs) => new Set(qs.map((q) => q.source)).size).filter((_, i) => pages[i].status !== "todo" || perPage[i].length),
@@ -539,9 +543,9 @@ export async function sopFacts(c: Client, w: Workbook): Promise<SopFacts> {
     duplicateH1: audits.length ? audits.filter((x) => x.onpage?.find((o) => o.key === "h1_one")?.ok === false).length : null,
     broken: audits.length ? audits.filter((x) => x.http !== 200).length : null,
     httpsOk: audits.length ? audits.every((x) => (x.finalUrl ?? "").startsWith("https://")) : null,
-    schemaErrors: audits.length ? audits.reduce((s, x) => s + (x.schema?.findings.filter((f) => f.severity === "high").length ?? 0), 0) : null,
+    schemaErrors: audits.length ? audits.reduce((s, x) => s + wrongIn(x.schema?.findings ?? [], Boolean(a.realReviews)).filter((f) => f.severity === "high").length, 0) : null,
     schemaPagesChecked: audits.filter((x) => x.schema).length,
-    faqMismatch: audits.length ? audits.filter((x) => x.schema?.findings.some((f) => /FAQPage/.test(f.text) && f.severity !== "low")).length : null,
+    faqMismatch: audits.length ? audits.filter((x) => wrongIn(x.schema?.findings ?? [], true).some((f) => f.kind === "faq")).length : null,
     submitted: pages.filter((p) => p.url && ((p.indexing as IndexingState).indexnowAt || (p.indexing as IndexingState).inspectedAt)).length,
     mappedLive: pages.filter((p) => p.url && (p.audit as PageAudit).http === 200).length,
     mappedIndexed: pages.filter((p) => p.url && idx.some((i) => samePage(i.url, p.url) && i.state === "indexed")).length,
@@ -558,32 +562,30 @@ export type PageAudit = {
   readAt?: string; http?: number; finalUrl?: string; error?: string;
   snapshot?: { title: string; meta: string; h1: string; firstLine: string; words: number; headings: string[] };
   onpage?: Check[]; rich?: Check[]; quality?: Check[]; wording?: { word: string; kind: string; excerpt: string }[];
-  schema?: { types: string[]; findings: SchemaFinding[] }; faq?: { q: string; a: string }[]; hiddenLinks?: number;
+  schema?: { types: string[]; findings: SchemaFinding[]; /** Labels the Hub can add. */ adds?: string[] }; faq?: { q: string; a: string }[]; hidden?: string[];
 };
 export type IndexingState = RequestMarks & { indexnowAt?: string; indexnow?: string; publishedAt?: string };
 export const asHidden = (q: SeoHiddenQuery) => ({ question: q.question, type: q.type as ReturnType<typeof queryType>, source: q.source as QuerySource, placement: q.placement as Placement, answered: q.answered });
 
 async function fetchHtml(url: string) {
-  const res = await safeFetch(url, { headers: UA, signal: AbortSignal.timeout(20000) });
+  const res = await safeFetch(url, { headers: { ...UA, "cache-control": "no-cache" }, signal: AbortSignal.timeout(20000) });
   return { status: res.status, finalUrl: res.url || url, html: res.status < 400 ? (await res.text()).slice(0, 3_000_000) : "" };
-}
-/** Hidden or off-screen links in the content (hacked-site check). */
-function hiddenLinks(html: string) {
-  return [...html.matchAll(/<(div|span|p)\b[^>]*style\s*=\s*["'][^"']*(display\s*:\s*none|visibility\s*:\s*hidden|left\s*:\s*-\d{3,}px|font-size\s*:\s*0)[^"']*["'][^>]*>([\s\S]{0,3000}?)<\/\1>/gi)].filter((m) => /<a\b[^>]*href\s*=\s*["']https?:/i.test(m[3])).length;
 }
 
 /** Reads the live page (a read-only backup of what is there now) and runs the on-page, content, schema and quality checks. */
 /** `keep`: when the page can't be read, leave the last good result in place. */
-export async function readPage(c: Client, pageId: string, o: { keep?: boolean } = {}) {
+export const readPage = async (c: Client, pageId: string, o: { keep?: boolean } = {}) => (await readLive(c, pageId, o)).audit;
+async function readLive(c: Client, pageId: string, o: { keep?: boolean } = {}): Promise<{ audit: PageAudit; html: string }> {
   const p = await getPage(c.id, pageId);
   if (!p.url) throw new Error("This page doesn't exist yet: write it from the brief, then add its URL.");
-  const [services, queries, changes] = await Promise.all([
+  const [services, queries, changes, c0] = await Promise.all([
     listServices(c.id), db.select().from(seoHiddenQueries).where(eq(seoHiddenQueries.pageId, p.id)),
-    db.select().from(seoChanges).where(and(eq(seoChanges.clientId, c.id), eq(seoChanges.sourceId, p.id))),
+    db.select().from(seoChanges).where(and(eq(seoChanges.clientId, c.id), eq(seoChanges.sourceId, p.id))), workflowRow(c.id),
   ]);
-  let audit: PageAudit = { readAt: now().toISOString() };
+  let audit: PageAudit = { readAt: now().toISOString() }, html = "";
   try {
     const r = await fetchHtml(p.url);
+    html = r.html;
     audit = { ...audit, http: r.status, finalUrl: r.finalUrl };
     if (r.html) {
       const f = pageFacts(r.html, p.url), primary = p.primaryKeyword ?? "";
@@ -591,7 +593,7 @@ export async function readPage(c: Client, pageId: string, o: { keep?: boolean } 
       const contactUrl = f.links.find((l) => /contact/i.test(l)) ?? `${originOf(c) ?? ""}/contact/`;
       const prof = c.businessProfile ?? {};
       const wording = wordingHits(f.text, { offOffer: profileWords(prof.antiOffer), banned: profileWords(prof.avoid), proof: [prof.compliance, prof.keyFacts, prof.differentiators].join(" ") });
-      const schema = schemaAudit(r.html, { url: p.url, pageType: p.pageType, visibleFaq: f.faq });
+      const schema = { ...schemaAudit(r.html, { url: p.url, pageType: p.pageType, visibleFaq: f.faq }), adds: schemaPlan(r.html, labelInput(c, { ...p, url: p.url }, services, { h1: f.h1[0] ?? "", meta: f.description, faq: f.faq })).adds };
       // Mark the questions the live page already answers.
       for (const q of queries) { const ans = answeredOnPage(q.question, f); if (ans !== q.answered) await db.update(seoHiddenQueries).set({ answered: ans }).where(eq(seoHiddenQueries.id, q.id)); q.answered = ans; }
       const approved = changes.some((x) => ["approved", "live", "verified", "queued"].includes(x.status));
@@ -599,14 +601,14 @@ export async function readPage(c: Client, pageId: string, o: { keep?: boolean } 
         ...audit,
         snapshot: { title: f.title, meta: f.description, h1: f.h1[0] ?? "", firstLine: f.first100.split(/(?<=[.!?])\s/)[0]?.slice(0, 300) ?? "", words: f.words, headings: f.headings.map((h) => `${"#".repeat(h.level)} ${h.text}`).slice(0, 40) },
         onpage: onPageChecks(f, primary), rich: richContentChecks(f, { primary, pageType: p.pageType, pillarUrl, contactUrl }),
-        wording, schema, faq: f.faq.slice(0, 20), hiddenLinks: hiddenLinks(r.html),
-        quality: qualityChecklist({ facts: f, primary, pageType: p.pageType, hiddenQueries: queries.map(asHidden), wording, schemaOk: !schema.findings.some((x) => x.severity === "high"), changesApproved: approved, backupTaken: approved, live: { http200: r.status === 200, indexingSubmitted: Boolean((p.indexing as IndexingState).indexnowAt || (p.indexing as IndexingState).inspectedAt) }, pillarUrl, contactUrl }),
+        wording, schema, faq: f.faq.slice(0, 20), hidden: hiddenLinks(r.html, p.url),
+        quality: qualityChecklist({ facts: f, primary, pageType: p.pageType, hiddenQueries: queries.map(asHidden), wording, schemaOk: !wrongIn(schema.findings, Boolean(c0.audits.realReviews)).some((x) => x.severity === "high"), changesApproved: approved, backupTaken: approved, live: { http200: r.status === 200, indexingSubmitted: Boolean((p.indexing as IndexingState).indexnowAt || (p.indexing as IndexingState).inspectedAt) }, pillarUrl, contactUrl }),
       };
     }
   } catch (e) { audit = { ...audit, error: errText(e) }; }
-  if (o.keep && !audit.snapshot) return p.audit as PageAudit;
+  if (o.keep && !audit.snapshot) return { audit: p.audit as PageAudit, html };
   await db.update(seoPages).set({ audit, updatedAt: now() }).where(eq(seoPages.id, p.id));
-  return audit;
+  return { audit, html };
 }
 
 // ─── Step 4: the brief ──────────────────────────────────
@@ -646,8 +648,9 @@ export async function writeBrief(c: Client, pageId: string, competitorUrls: stri
     catch (e) { competitors.push({ url: u, title: "", headings: [], error: errText(e) }); }
   }
   const prof = c.businessProfile ?? {};
-  const factsAvailable = [...factLines(prof.keyFacts, 12), ...facts.filter((f) => f.status === "answered" && f.answer).map((f) => `${f.question} ${f.answer}`)].slice(0, 20);
-  const factsMissing = facts.filter((f) => f.status === "open" || f.status === "asked").filter((f) => !f.pageId || f.pageId === p.id).map((f) => f.question).slice(0, 20);
+  const known = answersFor(facts, p.id, (id) => { const x = pages.find((y) => y.id === id); return x?.url ? pathOf(x.url) : x?.primaryKeyword ?? "another page"; });
+  const factsAvailable = [...known.own, ...factLines(prof.keyFacts, 12), ...known.others].slice(0, 25);
+  const factsMissing = facts.filter(isUnanswered).filter((f) => !f.pageId || f.pageId === p.id).map((f) => f.question).slice(0, 20);
   const pillarUrl = services.find((s) => s.id === p.serviceId)?.pillarUrl ?? pages.find((x) => x.pageType === "service" && x.pillar === p.pillar && x.id !== p.id)?.url ?? null;
   const related = pages.filter((x) => x.id !== p.id && x.url && x.pillar && x.pillar === p.pillar).map((x) => x.url!).slice(0, 6);
   const origin = originOf(c) ?? "";
@@ -667,7 +670,7 @@ export async function writeBrief(c: Client, pageId: string, competitorUrls: stri
   return brief;
 }
 
-// ─── Step 5: hidden queries and open facts ──────────────
+// ─── Step 5: hidden queries ─────────────────────────────
 /** Builds the question list from free sources: the SOP checklist, Google autocomplete, Search Console and competitor headings (and AI when set up). */
 export async function collectQueries(c: Client, pageId: string) {
   const p = await getPage(c.id, pageId);
@@ -708,23 +711,6 @@ export async function setQuery(clientId: string, id: string, p: { placement?: Pl
 }
 export const deleteQuery = (clientId: string, id: string) => db.delete(seoHiddenQueries).where(and(eq(seoHiddenQueries.id, id), eq(seoHiddenQueries.clientId, clientId)));
 
-export async function addFact(clientId: string, question: string, pageId: string | null) {
-  const q = question.replace(/\s+/g, " ").trim().slice(0, 300);
-  if (q.length < 5) throw new Error("Write the fact you need from the client as a question.");
-  await db.insert(seoOpenFacts).values({ clientId, question: q, pageId });
-}
-export async function setFact(clientId: string, id: string, p: { status?: string; answer?: string | null; sourceUrl?: string | null }) {
-  const set: Partial<typeof seoOpenFacts.$inferInsert> = {};
-  if (p.answer !== undefined) { set.answer = p.answer?.slice(0, 1000) || null; if (p.answer) { set.status = "answered"; set.answeredAt = now(); } }
-  if (p.sourceUrl !== undefined) set.sourceUrl = p.sourceUrl;
-  if (p.status) { set.status = p.status; if (p.status === "asked") set.askedAt = now(); }
-  await db.update(seoOpenFacts).set(set).where(and(eq(seoOpenFacts.id, id), eq(seoOpenFacts.clientId, clientId)));
-}
-/** One message asking the client every open fact at once (SOP: ask once in bulk; never fill them in yourself). */
-export function factsRequest(c: Pick<Client, "name" | "contactName">, open: { question: string }[]) {
-  return [`Hi ${c.contactName || c.name} team,`, "", "To finish the website pages we are working on, we need a few facts from you. We only publish what you confirm, so please answer what you can:", "", ...open.map((f, i) => `${i + 1}. ${f.question}`), "", "If something should not be published (for example prices), just say so.", "", "Thank you!"].join("\n");
-}
-
 // ─── Proposals (Current → Proposed), all drafts for approval ────
 /** Title, meta and H1 aimed at the mapped keyword, written from the live page (never from memory). */
 export async function proposeOnPage(c: Client, pageId: string) {
@@ -743,25 +729,37 @@ export async function proposeOnPage(c: Client, pageId: string) {
   for (const [field, before, after] of [["title", s.title, r.title], ["meta", s.meta, r.meta], ["h1", s.h1, r.h1]] as const) {
     const v = String(after ?? "").trim();
     if (!v || v === before) continue;
-    try { await proposeChange({ clientId: c.id, url: p.url, field, after: v, before, reason: `SEO SOP · ${p.primaryKeyword}: ${String(r.why ?? "aimed at the mapped keyword").slice(0, 300)}`, source: "sop", sourceId: p.id }); made.push(field); } catch { /* same as live */ }
+    try { await proposeChange({ clientId: c.id, url: p.url, field, after: v, before, reason: `${p.primaryKeyword}: ${String(r.why ?? "aimed at the page's own keyword").slice(0, 300)}`, source: "sop", sourceId: p.id }); made.push(field); } catch { /* same as live */ }
   }
   if (made.length) await db.update(seoPages).set({ status: "review", updatedAt: now() }).where(eq(seoPages.id, p.id));
   return made;
 }
 
-/** Schema for the page built from its visible FAQ and the profile (no ratings, prices or awards), as a draft. */
+/** What the labels of a page are written from: the page itself and the client's own services. */
+function labelInput(c: Client, p: Pick<SeoPage, "pageType" | "title" | "primaryKeyword" | "serviceId"> & { url: string }, services: Workbook["services"], on: { h1: string; meta: string; faq: { q: string; a: string }[] }): SchemaInput {
+  const origin = originOf(c) ?? new URL(p.url).origin, svc = services.find((s) => s.id === p.serviceId), name = on.h1 || p.title || p.primaryKeyword || c.name;
+  const crumbs = p.pageType === "home" ? [] : [{ name: "Home", url: `${origin}/` }, ...(svc?.pillarUrl && !samePage(svc.pillarUrl, p.url) ? [{ name: svc.name, url: svc.pillarUrl }] : []), { name, url: p.url }];
+  return { pageType: p.pageType, url: p.url, name, description: on.meta, siteUrl: origin, orgName: c.name, areaServed: svc?.areas.length ? placesIn(svc.areas.join("\n"), 100) : placesIn(c.businessProfile?.markets, 6), serviceType: svc?.name, faq: on.faq.filter((f) => f.a).slice(0, 12), breadcrumbs: crumbs.length ? crumbs : undefined };
+}
+/** The pages of the Keyword Review with the labels they have, lack and wait for. */
+export async function pageLabels(c: Client, w: Pick<Workbook, "pages" | "wf">) {
+  const changes = await db.select({ id: seoChanges.id, url: seoChanges.url, status: seoChanges.status, route: seoChanges.route, after: seoChanges.after, appliedAt: seoChanges.appliedAt, verifiedAt: seoChanges.verifiedAt }).from(seoChanges).where(and(eq(seoChanges.clientId, c.id), eq(seoChanges.field, "schema"))).orderBy(desc(seoChanges.createdAt));
+  const key = (url: string) => changeKey(url, "schema"), of = new Map<string, typeof changes>();
+  for (const r of changes) of.set(key(r.url), [...(of.get(key(r.url)) ?? []), r]);
+  return labelRows(w.pages.flatMap((p) => (p.url ? [{ id: p.id, url: p.url, pageType: p.pageType, audit: p.audit as PageAudit }] : [])), (p) => of.get(key(p.url)) ?? [], Boolean(w.wf.audits.realReviews));
+}
+/** The labels a page lacks, read from the live page right now (no ratings, prices or awards), as a draft. What the page or the Hub already has stays. Null: nothing new to draft. */
 export async function proposeSchema(c: Client, pageId: string) {
   const p = await getPage(c.id, pageId);
-  if (!p.url) throw new Error("Create the page first.");
-  const origin = originOf(c);
-  if (!origin) throw new Error("Set the client's website first.");
-  const audit = (p.audit as PageAudit).readAt ? p.audit as PageAudit : await readPage(c, pageId);
-  const services = await listServices(c.id);
-  const svc = services.find((s) => s.id === p.serviceId);
-  const crumbs = [{ name: "Home", url: `${origin}/` }, ...(svc?.pillarUrl && !samePage(svc.pillarUrl, p.url) ? [{ name: svc.name, url: svc.pillarUrl }] : []), ...(p.pageType === "home" ? [] : [{ name: audit.snapshot?.h1 || p.title || p.primaryKeyword || "Page", url: p.url }])];
-  const schema = buildSchema({ pageType: p.pageType, url: p.url, name: audit.snapshot?.h1 || p.title || p.primaryKeyword || c.name, description: audit.snapshot?.meta || "", siteUrl: origin, orgName: c.name, areaServed: svc?.areas.length ? placesIn(svc.areas.join("\n"), 100) : placesIn(c.businessProfile?.markets, 6), serviceType: svc?.name, faq: audit.faq?.filter((f) => f.a).slice(0, 12), breadcrumbs: crumbs.length > 1 ? crumbs : undefined });
-  if (!(schema["@graph"] as unknown[]).length) throw new Error("Nothing to add for this page type.");
-  return proposeChange({ clientId: c.id, url: p.url, field: "schema", after: JSON.stringify(schema), reason: `Schema: ${p.pageType} schema matching the visible page${audit.faq?.length ? ` (FAQ ${audit.faq.length} questions, word for word)` : ""}.`, source: "sop", sourceId: p.id });
+  if (!p.url) throw new Error("This page doesn't exist yet: write it from the brief, then add its URL.");
+  if (!originOf(c)) throw new Error("Set the client's website first.");
+  const [{ audit, html }, services, before] = await Promise.all([readLive(c, pageId, { keep: true }), listServices(c.id), hubSchema(c.id, p.url)]);
+  if (!html || !audit.snapshot) throw new Error(`${pagePath(p.url)} could not be read, so nothing was drafted. Try again when the page opens.`);
+  const s = audit.snapshot, plan = schemaPlan(html, labelInput(c, { ...p, url: p.url }, services, { h1: s.h1, meta: s.meta, faq: audit.faq ?? [] }), before);
+  if (!plan.after) return null;
+  const has = (audit.schema?.types ?? []).slice(0, 6);
+  const change = await proposeChange({ clientId: c.id, url: p.url, field: "schema", before: plan.before, after: plan.after, reason: `Adds labels for ${inWords(plan.adds)}, written from what the page says.\n${has.length ? `The labels the page already has stay: ${has.join(", ")}.` : "The page has no labels yet."}`, source: "sop", sourceId: p.id });
+  return { change, adds: plan.adds };
 }
 
 // ─── Step 7: AI search ──────────────────────────────────
@@ -796,12 +794,14 @@ export async function proposeLlms(c: Client, body?: string) {
   const before = audit.exists ? live.body.slice(0, 200_000) : "";
   return proposeChange({ clientId: c.id, url: `${origin}/llms.txt`, field: "site_file", target: { path: "/llms.txt" }, after: text, before, reason: "AI search: /llms.txt listing the buyer pages with one line each. The old file stays as the undo.", source: "sop" });
 }
-/** The one site-wide Organization node, as a draft schema change on the home page. */
+/** The one business, as a draft for the home page. Labels the Hub added there before stay in it. */
 export async function proposeOrganization(c: Client, sameAs: string[]) {
   const origin = originOf(c);
   if (!origin) throw new Error("Set the client's website first.");
-  const schema = organizationSchema({ siteUrl: origin, name: c.name, sameAs: sameAs.filter((u) => /^https?:\/\//.test(u)).slice(0, 12), local: c.businessType === "local_service" });
-  return proposeChange({ clientId: c.id, url: `${origin}/`, field: "schema", after: JSON.stringify(schema), reason: "AI search: one Organization node with a single #organization @id and sameAs links to every profile. Remove other Organization snippets (theme, header/footer) after a backup.", source: "sop" });
+  const [home, before] = await Promise.all([liveFile(`${origin}/`), hubSchema(c.id, `${origin}/`)]);
+  if (home.status !== 200) throw new Error(`The home page could not be read${home.status ? ` (HTTP ${home.status})` : ""}, so nothing was drafted. Try again when it opens.`);
+  const plan = businessPlan(home.body, { siteUrl: origin, name: c.name, sameAs: sameAs.filter((u) => /^https?:\/\//.test(u)).slice(0, 12), local: c.businessType === "local_service" }, before);
+  return proposeChange({ clientId: c.id, url: `${origin}/`, field: "schema", before: plan.before, after: plan.after, reason: "Adds the label for the business, with links to its official profiles.\nIf the theme or another plugin prints a business label of its own, switch that one off after this is live.", source: "sop" });
 }
 export async function logAiCheck(clientId: string, userId: string | null, p: { prompt: string; assistant: string; present: boolean; said: string; sources: string }) {
   const prompt = p.prompt.trim().slice(0, 300);
@@ -815,15 +815,6 @@ export async function aiHistory(clientId: string) {
 }
 
 // ─── Site health (before step 4) ────────────────────────
-export type HealthResult = { at: string; spam: SpamResult; hiddenLinks: number; hiddenPages: string[]; pagesRead: number };
-/** Spam pages (one judgement for the alert, the screen and the connector), plus hidden links found on mapped pages. Saves the result. */
-export async function healthCheck(c: Client): Promise<HealthResult> {
-  const [spam, pages] = await Promise.all([findSpam(c), db.select({ url: seoPages.url, audit: seoPages.audit }).from(seoPages).where(eq(seoPages.clientId, c.id))]);
-  const read = pages.filter((p) => p.url && (p.audit as PageAudit).readAt), hidden = read.filter((p) => ((p.audit as PageAudit).hiddenLinks ?? 0) > 0).map((p) => p.url!);
-  const result: HealthResult = { at: now().toISOString(), spam, hiddenLinks: hidden.length, hiddenPages: hidden, pagesRead: read.length };
-  await saveAudit(c.id, "health", result);
-  return result;
-}
 
 // ─── Step 10: IndexNow ──────────────────────────────────
 /** Makes the client's IndexNow key and drafts its key file for approval (the file must be live before submitting). */
@@ -865,7 +856,7 @@ export async function indexRows(clientId: string, urls: string[]) {
 const rowName = (p: Workbook["pages"][number]) => pageName({ name: p.title, named: p.named, main: p.primaryKeyword, url: p.url });
 // ─── Exports (one SEO sheet per client) ─────────────────
 export type SheetTab = "review" | "map" | "seed" | "buyer" | "excluded" | "facts" | "changes";
-export const SHEET_TABS: Record<SheetTab, string> = { review: "Keyword Review", map: "Keyword Map", seed: "Seed Research", buyer: "Buyer Keywords", excluded: "Excluded Keywords", facts: "Open facts", changes: "Change log" };
+export const SHEET_TABS: Record<SheetTab, string> = { review: "Keyword Review", map: "Keyword Map", seed: "Seed Research", buyer: "Buyer Keywords", excluded: "Excluded Keywords", facts: SEO_PAGE.facts, changes: "Change log" };
 export async function sheetRows(clientId: string, tab: SheetTab): Promise<{ head: string[]; rows: (string | number | null)[][] }> {
   const w = await workbook(clientId);
   const pageOf = new Map(w.pages.map((p) => [p.id, p]));
@@ -874,7 +865,7 @@ export async function sheetRows(clientId: string, tab: SheetTab): Promise<{ head
   if (tab === "map") return { head: ["Pillar", "Cluster", "Page", "Keyword", "Role", "Volume", "Intent", "Priority"], rows: w.keywords.filter((k) => k.pageId).map((k) => { const p = pageOf.get(k.pageId!); return [p?.pillar ?? "", p?.cluster ?? "", p ? p.url ?? rowName(p) : "", k.keyword, k.role, k.searches, k.intent, k.priority]; }) };
   if (tab === "excluded") return { head: ["Keyword", "Volume", "Reason", "Note", "Status"], rows: w.keywords.filter((k) => k.verdict === "exclude").map((k) => [k.keyword, k.searches, k.excludeReason, k.note, autoExcluded(k) ? RULED_LABEL : "Excluded"]) };
   if (tab === "buyer") return { head: ["Page", "URL", "Keyword", "Role", "Intent", "Priority"], rows: w.keywords.filter((k) => k.verdict === "keep").map((k) => { const p = k.pageId ? pageOf.get(k.pageId) : null; return [p ? rowName(p) : "", p?.url ?? "", k.keyword, k.role ?? "", k.intent, k.priority ?? "Hold"]; }) };
-  if (tab === "facts") return { head: ["Question", "Status", "Answer", "Source page"], rows: w.facts.map((f) => [f.question, f.status, f.answer, f.sourceUrl]) };
+  if (tab === "facts") return { head: ["Question", "Status", "Answer", "Source page"], rows: w.facts.map((f) => [f.question, questionState(f), f.answer, f.sourceUrl]) };
   if (tab === "changes") {
     const rows = await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, clientId), inArray(seoChanges.status, ["live", "verified", "rolled_back", "approved", "queued"]))).orderBy(desc(seoChanges.createdAt)).limit(500);
     return { head: ["Date", "URL", "Change", "Approved by", "Backup", "Verified live", "Indexing submitted"], rows: rows.map((r) => [(r.appliedAt ?? r.approvedAt ?? r.createdAt).toISOString().slice(0, 10), r.url, `${r.field}: ${r.after.slice(0, 120)}`, r.approvedBy, r.before || r.applied.before ? "Yes (previous value kept)" : "", r.verifiedAt ? r.verifiedAt.toISOString().slice(0, 10) : "", (r.applied as { indexing?: { at?: string } }).indexing?.at?.slice(0, 10) ?? ""]) };
