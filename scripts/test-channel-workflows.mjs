@@ -46,6 +46,12 @@ test('accepting an opportunity creates approved work; completion keeps assignmen
  await redirected(()=>h.api.updateChannelWork(h.form({id:ID,status:'approved'})));assert.equal(h.updated[0].status,'approved');
  await redirected(()=>h.api.updateChannelWork(h.form({id:ID,status:'done',owner:'Editor',due:'2026-12-01'})));assert.equal(h.updated[1].data.owner,'Editor');assert.equal(h.updated[1].data.due,'2026-12-01');assert.equal(h.updated[1].data.channel,'seo');
 });
+test('work finished a second time is measured afresh; saving finished work again keeps its results',async()=>{
+ const old={outcome:{verdict:'improved'},outcome28:{verdict:'improved'},paidOutcome:{verdict:'improved'}},first='2026-11-01T09:00:00.000Z';
+ const save=async(status,data)=>{const h=harness({idea:{id:ID,clientId:A,type:'channel_task',status,data:{channel:'paid',owner:'Editor',...old,...data}}});await redirected(()=>h.api.updateChannelWork(h.form({id:ID,channel:'paid',returnTo:'/ads/tasks',status:'done'})));return h.updated[0].data;};
+ const again=await save('approved',{});assert.deepEqual(Object.keys(again).sort(),['channel','doneAt','owner']);assert.ok(again.doneAt>first);
+ const same=await save('done',{doneAt:first});assert.deepEqual({...same},{channel:'paid',owner:'Editor',...old,doneAt:first});
+});
 test('article generation saves editable text as a draft and never calls publishing',async()=>{
  const h=harness();await redirected(()=>h.api.draftChannelArticle(h.form({returnTo:'/seo/article-drafting',kind:'article',title:'A useful article',brief:'Verified facts and a concrete editorial brief.',keywords:'care, routine'})));
  assert.equal(h.inserted.length,1);assert.equal(h.inserted[0].status,'new');assert.equal(h.inserted[0].data.article,'A complete draft with verified facts.');assert.equal(h.inserted[0].data.channel,'seo');
