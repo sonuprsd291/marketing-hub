@@ -4,9 +4,11 @@ import { db, clientIntegrations, crmLeads, metricsDaily, type Client } from "./d
 import { getLink, markLinkSync, secretOf } from "./client-integrations";
 import type { ClientIntegration } from "./db";
 import { suiteLeads } from "./integrations/dbs-suite";
+import { FIRST_PULL_DAYS, indiamartDays } from "./indiamart-rules";
 import { isQualified } from "./lead-quality-math";
 import { channelOf, campaignOf, byChannel, byCampaign, funnel, type LeadRow } from "./crm-attribution-math";
 import { isRecent, noteNew } from "./notify-settings";
+import type { ReadDays } from "./read-days-rules";
 
 /** The Business Suite link keeps two secrets: the read token (lead feed) and, optionally, the inbound key (to send IndiaMART enquiries in). */
 export function suiteSecrets(link: ClientIntegration): { token: string | null; inboundKey: string | null } {
@@ -64,14 +66,13 @@ export async function syncSuiteLeads(c: Client): Promise<string | null> {
 export async function leadDays(links: ClientIntegration[]) {
   const read = links.filter((l) => l.lastSyncAt), day = (d: Date) => d.toISOString().slice(0, 10);
   if (!read.length) return [];
-  const { FIRST_PULL_DAYS } = await import("./indiamart");
   const first = await db.select({ origin: crmLeads.origin, at: sql<string>`min(${crmLeads.createdAt} at time zone 'UTC')::date::text` }).from(crmLeads).where(eq(crmLeads.clientId, read[0].clientId)).groupBy(crmLeads.origin);
-  return read.map((link) => {
-    const indiamart = link.provider === "indiamart", back = day(new Date(+link.createdAt - (indiamart ? FIRST_PULL_DAYS : WINDOW_DAYS) * 86400000));
+  return read.flatMap((link): (ReadDays & { link: ClientIntegration })[] => {
+    const indiamart = link.provider === "indiamart", back = day(new Date(+link.createdAt - (indiamart ? FIRST_PULL_DAYS : WINDOW_DAYS) * 86400000)), to = day(link.lastSyncAt!);
     // Older leads from a Business Suite can be from the address it had before, so they don't say that this one was read back then.
-    const old = indiamart && first.find((x) => x.origin === link.provider)?.at;
-    // IndiaMART is read a week at a time, so it can be behind its last call.
-    return { link, from: old && old < back ? old : back, to: link.config.pulledTo ? day(new Date(link.config.pulledTo)) : day(link.lastSyncAt!) };
+    if (!indiamart) return [{ link, from: back, to }];
+    const old = first.find((x) => x.origin === link.provider)?.at, days = indiamartDays(link.config, { from: old && old < back ? old : back, to });
+    return days ? [{ link, ...days }] : [];
   });
 }
 

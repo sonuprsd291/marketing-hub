@@ -4,8 +4,11 @@
  */
 import type { ExtraProvider } from "./db";
 
-/** The setting that says where a link reads from. Not IndiaMART, where a new key is usually for the same account, nor Google Business Profile, whose locations share one sync date. */
-export const SOURCE: Partial<Record<ExtraProvider, string>> = { dbs_suite: "url", merchant: "accountId", linkedin: "orgId" };
+/**
+ * The setting that says where a link reads from. An IndiaMART key doesn't say whose account it is for, so the form asks, and another account gets another date there
+ * (formSettings in indiamart-rules.ts). Not Google Business Profile, whose locations share one sync date.
+ */
+export const SOURCE: Partial<Record<ExtraProvider, string>> = { dbs_suite: "url", indiamart: "accountAt", merchant: "accountId", linkedin: "orgId" };
 /** What a sync notes in the settings. It belongs to the source it was read from. */
 const NOTED: Partial<Record<ExtraProvider, string[]>> = { linkedin: ["followers", "followersAt"] };
 

@@ -103,6 +103,9 @@ test("only a day that was read can say 0", () => {
   assert.deepEqual(gap("2026-11-01", "2026-11-30", "2026-11-10", "2026-11-20"), { none: false, note: "Orders are read from 2026-11-10 to 2026-11-20: other days are missing, not 0." });
   assert.deepEqual([gap("2026-11-11", "2026-11-30", "2026-10-01", "2026-11-10"), gap("2026-10-01", "2026-11-09", "2026-11-10", "2026-12-19")], [{ none: true, note: late }, { none: true, note: early }], "not one day was read");
   assert.equal(gap("2027-01-01", "2027-01-31", "2026-10-01", "2026-12-20").none, true);
+  const between = (start, end, from) => rules.readGap("Orders are", { start, end }, { from, to: "2026-12-20", gap: { from: "2026-11-10", to: "2026-11-20" } }, "2026-12-20"), some = "Orders are not fully read from 2026-11-10 to 2026-11-20: those days are missing, not 0.";
+  assert.deepEqual([between("2026-11-01", "2026-11-30", null), between("2026-11-12", "2026-11-15", null), between("2026-12-01", "2026-12-20", null)], [{ none: false, note: some }, { none: true, note: some }, fine]);
+  assert.deepEqual(between("2026-11-01", "2026-11-30", "2026-11-05"), { none: false, note: `Orders are read from 2026-11-05 on: earlier days are missing, not 0. ${some}` });
 });
 
 // ─── Performance summary ────────────────────────────────
@@ -189,6 +192,15 @@ test("the days ads, leads and orders were read for", async () => {
   assert.deepEqual(await leads([link({ provider: "indiamart", config: { pulledTo: "2026-12-05T10:00:00Z" } })], [{ origin: "indiamart", at: "2026-11-02" }]), [["2026-11-02", "2026-12-05"]], "IndiaMART can be behind its last call");
   assert.deepEqual(await leads([link()], [{ origin: "dbs_suite", at: "2025-01-15" }]), [["2025-10-27", "2026-12-10"]], "an older lead can be from the address the Business Suite had before");
   assert.deepEqual(await leads([link({ lastSyncAt: null })]), []);
+  // A new IndiaMART key (lib/indiamart-rules.ts). Renewed on 5 December; the old one was read until 2 November.
+  const im = async (config, o) => (await connector({ "lib/db/index.ts": database({ crm_leads: [{ origin: "indiamart", at: "2026-06-02" }] }) }, {}, "lib/crm-sync.ts").leadDays([link({ provider: "indiamart", config, ...o })])).map(({ from, to, gap }) => ({ from, to, gap }))[0];
+  const key = "2026-12-05T10:00:00.000Z", old = "2026-11-02T10:00:00.000Z", first = "2026-11-28T10:01:00.000Z", now = "2026-12-10T02:00:00.000Z";
+  assert.deepEqual(await im({ keyAt: key, pulledTo: key, gapFrom: old }), { from: "2026-06-02", to: "2026-11-02", gap: undefined }, "not read yet with the new key");
+  assert.deepEqual(await im({ keyAt: key, pulledTo: now, gapFrom: old }), { from: "2026-06-02", to: "2026-12-10", gap: { from: "2026-11-02", to: "2026-12-05" } });
+  assert.deepEqual(await im({ keyAt: key, pulledTo: now }), { from: "2026-06-02", to: "2026-12-10", gap: undefined }, "every day was read since");
+  assert.deepEqual(await im({ keyAt: key, accountAt: key, pulledTo: now, readFrom: first, gapFrom: first }), { from: "2026-12-05", to: "2026-12-10", gap: { from: "2026-12-05", to: "2026-12-05" } }, "a first key, or one of another account: the stored leads say nothing about it");
+  assert.deepEqual(await im({ keyAt: key, accountAt: key, pulledTo: now, readFrom: first }), { from: "2026-11-29", to: "2026-12-10", gap: undefined });
+  assert.equal(await im({ keyAt: key, accountAt: key, pulledTo: key, readFrom: first, gapFrom: first }), undefined);
 
   const orders = (first, last, lastSuccess) => connector({ "lib/db/index.ts": database({ store_orders: [{ first, last }] }), "lib/settings.ts": { getSetting: async (key) => (key === "data_history:1:store_orders" && lastSuccess ? JSON.stringify({ lastSuccess }) : null) } }, {}, "lib/store-orders.ts").orderDays("1");
   assert.equal(await orders(null, null), null, "never read");
@@ -361,6 +373,11 @@ test("leads: none is a real 0 only for days the source was read", async () => {
   const joined = { provider: "indiamart", createdAt: new Date("2026-11-27") };
   assert.equal((await leads({ total: funnel(2), links: [joined] })).dataNote, "IndiaMART's leads are read from 2026-11-20 on: earlier days are missing, not 0.");
   assert.deepEqual((await leads({ links: [{ ...joined, createdAt: new Date("2026-12-09") }] })).total, UNKNOWN_LEADS);
+  const renewed = (gapFrom, o) => ({ provider: "indiamart", config: { keyAt: "2026-12-05T10:00:00.000Z", pulledTo: "2026-12-10T02:00:00.000Z", gapFrom }, ...o }), between = (day) => `IndiaMART's leads are not fully read from ${day} to 2026-12-05: those days are missing, not 0.`;
+  assert.deepEqual(await leads({ links: [renewed("2026-11-20T10:00:00.000Z")] }), { total: funnel(0), dataNote: between("2026-11-20"), channels: [] }, "none on the days that were read");
+  assert.deepEqual(await leads({ links: [renewed("2026-10-15T10:00:00.000Z", { lastError: "Not now." })] }), { total: UNKNOWN_LEADS, dataNote: `${between("2026-10-15")} The latest sync failed.`, channels: [] }, "not one of these days was read with either key");
+  const unread = { keyAt: "2026-12-05T10:00:00.000Z", pulledTo: "2026-12-05T10:00:00.000Z", readFrom: "2026-11-28T10:01:00.000Z", gapFrom: "2026-11-28T10:01:00.000Z" };
+  assert.equal((await leads({ total: funnel(3), links: [{ provider: "indiamart", config: unread }] })).dataNote, "IndiaMART has not been read yet, so its leads are missing.", "the last sync was with another key");
   await refused(leads({ links: [] }), /no Business Suite or IndiaMART connected/);
 });
 test("leads: a channel without ad spend says why", async () => {
@@ -623,6 +640,7 @@ test("a client never reads one of these notes as it is", () => {
   assert.ok(written.length > 15, `${written.length} sentences found`);
   for (const text of written) assert.doesNotMatch(withoutAiNotes(text), forClaude, text);
   assert.equal(withoutAiNotes(`- Calls: ${rules.NO_BEFORE}\n- Ads: ${rules.NO_NOW} The latest sync failed.\n- Leads: Meta Ads figures are read from 2026-10-20 to 2026-11-10: other days are missing, not 0.`), "- Calls: There are no earlier figures to compare with.\n- Ads: No data available for this period.\n- Leads: Some days have no figures, which can explain part of a change.");
+  assert.equal(withoutAiNotes("- Leads: IndiaMART's leads are read from 2026-10-20 on: earlier days are missing, not 0. IndiaMART's leads are not fully read from 2026-11-01 to 2026-11-10: those days are missing, not 0. The latest sync failed."), "- Leads: Some days have no figures, which can explain part of a change.", "two notes about the same leads are one for the client");
   assert.equal(withoutAiNotes("No ads ran in this period, so nothing is compared."), "No ads ran in this period.");
   assert.equal(withoutAiNotes("Calls fell from 50 to 40. Ad spend was ₹3,000."), "Calls fell from 50 to 40. Ad spend was ₹3,000.", "an ordinary line stays as it is");
 });

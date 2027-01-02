@@ -482,7 +482,7 @@ export async function leadResults(c: Client, a: { days?: number; start?: string;
   const r = range(a), name = (l: (typeof links)[number]) => (l.provider === "indiamart" ? "IndiaMART" : "The Business Suite");
   const [x, read, ads] = await Promise.all([crmResults(c.id, r), leadDays(links), adReads(c, r)]);
   // No leads is a real 0 only for days a source was read for.
-  const gaps = read.map((d) => ({ link: d.link, ...readGap(`${name(d.link)}'s leads are`, r, d) })), unread = links.filter((l) => !l.lastSyncAt), known = x.total.leads > 0 || gaps.some((g) => !g.none);
+  const gaps = read.map((d) => ({ link: d.link, ...readGap(`${name(d.link)}'s leads are`, r, d) })), unread = links.filter((l) => !read.some((d) => d.link === l)), known = x.total.leads > 0 || gaps.some((g) => !g.none);
   const platform = (ch: { channel: string }) => PAID_PLATFORM[ch.channel as keyof typeof PAID_PLATFORM], split = x.channels.filter((ch) => platform(ch) === "meta").length > 1;
   const spendNote = (ch: (typeof x.channels)[number]) => {
     const p = platform(ch), why = !p ? undefined : ch.spend !== null ? ads.note(p) : split && p === "meta" ? "Meta's spend can't be split between its two kinds of leads." : !adAccount(c, p) ? "The ad account is not connected: unknown, not 0." : ads.idle(p) ? "No ads ran in this period." : "No ad data in this period: unknown, not 0.";

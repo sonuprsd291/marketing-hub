@@ -5,21 +5,25 @@
  */
 import { prettyDate, type Range } from "./dates";
 
-/** The first day that was read (null = all of the past) and the day of the last good read. */
-export type ReadDays = { from: string | null; to: string };
+/** The first day that was read (null = all of the past) and the day of the last good read. `gap`: days in between that were not read, or only in part. */
+export type ReadDays = { from: string | null; to: string; gap?: { from: string; to: string } };
 
-/** Which days of a range were not read: the first ones, the last ones, or (`none`) all of them. Days still to come are not missing. */
+/** Which days of a range were not read: the first ones, the last ones, some in between (`gap`), or (`none`) all of them. Days still to come are not missing. */
 export function unreadDays(r: Range, read: ReadDays, today = new Date().toISOString().slice(0, 10)) {
-  const end = r.end > today && r.start <= today ? today : r.end;
-  return { early: !!read.from && r.start < read.from, late: end > read.to, none: (!!read.from && r.end < read.from) || r.start > read.to };
+  const end = r.end > today && r.start <= today ? today : r.end, { from, to } = read;
+  const gap = read.gap && read.gap.from <= end && read.gap.to >= r.start ? read.gap : undefined;
+  const all = !!gap && gap.from <= (from && from > r.start ? from : r.start) && gap.to >= (to < end ? to : end);
+  return { early: !!from && r.start < from, late: end > to, gap, none: (!!from && r.end < from) || r.start > to || all };
 }
 
-/** Which `what` (leads, figures) of one source is missing from a range, in one sentence. Null when it was read for every day. `read`: null = never; `failed`: the latest try went wrong. */
+/** Which `what` (leads, figures) of one source is missing from a range, in a sentence or two. Null when it was read for every day. `read`: null = never; `failed`: the latest try went wrong. */
 export function missingDays(source: string, what: string, r: Range, read: ReadDays | null, failed: boolean, today?: string) {
   if (!read) return `${source} ${failed ? "could not be read" : "has not been read yet"}, so its ${what} are missing here.`;
-  const { early, late } = unreadDays(r, read, today), tried = late && failed ? " The latest try failed." : "";
-  if (early && late) return `${source} is read from ${prettyDate(read.from)} to ${prettyDate(read.to)}, so its ${what} on other days are missing here.${tried}`;
-  return early ? `${source} is read from ${prettyDate(read.from)} on, so its earlier ${what} are missing here.` : late ? `${source} is read up to ${prettyDate(read.to)}, so its later ${what} are missing here.${tried}` : null;
+  const { early, late, gap } = unreadDays(r, read, today), then = gap && (gap.from === gap.to ? `on ${prettyDate(gap.from)}` : `from ${prettyDate(gap.from)} to ${prettyDate(gap.to)}`);
+  const ends = early && late ? `${source} is read from ${prettyDate(read.from)} to ${prettyDate(read.to)}, so its ${what} on other days are missing here.`
+    : early ? `${source} is read from ${prettyDate(read.from)} on, so its earlier ${what} are missing here.` : late ? `${source} is read up to ${prettyDate(read.to)}, so its later ${what} are missing here.` : null;
+  const between = then && (ends ? `Those ${then} can be missing too.` : `${source} is not fully read ${then}, so ${what} from then can be missing here.`);
+  return [ends, between, (late || gap) && failed && "The latest try failed."].filter(Boolean).join(" ") || null;
 }
 export const missingLeads = (source: string, r: Range, read: ReadDays | null, failed: boolean, today?: string) => missingDays(source, "leads", r, read, failed, today);
 

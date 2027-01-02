@@ -1,4 +1,4 @@
-/** When a saved link starts over as not read yet (lib/client-integrations-rules.ts). Saving it is tested on a real Postgres in e2e-suite-ads.mjs and e2e-link-source.mjs. */
+/** When a saved link starts over as not read yet (lib/client-integrations-rules.ts). Saving it is tested on a real Postgres in e2e-suite-ads.mjs, e2e-link-source.mjs and e2e-indiamart.mjs. */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { isNewSource, withNotes } from "../lib/client-integrations-rules.ts";
@@ -38,6 +38,13 @@ test("the followers stay with the page they were read from", () => {
   // What a person leaves out of the other settings is meant to go
   assert.deepEqual(withNotes("dbs_suite", { ...CRM, label: "Sales" }, CRM), CRM);
   assert.deepEqual(withNotes("merchant", { accountId: "1001", name: "One" }, { accountId: "1001", name: "New name" }), { accountId: "1001", name: "New name" });
+});
+
+test("an IndiaMART link starts over only for another account (formSettings in lib/indiamart-rules.ts)", () => {
+  const first = { accountAt: "2026-06-01T10:00:00Z", keyAt: "2026-06-01T10:00:00Z" };
+  assert.equal(isNewSource("indiamart", first, { accountAt: "2026-12-01T10:00:00Z", keyAt: "2026-12-01T10:00:00Z" }), true);
+  assert.equal(isNewSource("indiamart", first, { ...first, keyAt: "2026-12-01T10:00:00Z" }), false, "a renewed key");
+  assert.equal(isNewSource("indiamart", { forward: "1" }, { forward: "1", keyAt: "2026-12-01T10:00:00Z" }), false, "a renewed key of a link from before this was kept");
 });
 
 test("a sync that saves its own settings doesn't start its link over", () => {
