@@ -26,7 +26,7 @@ export type PageLeads = {
   quiet: { page: string; clicks: number }[];
   /** The periods there is data for. Google Analytics: only for a report without a website section, which would tell. The CRM: only when a period was not read at all. */
   known?: Known;
-  /** Which enquiries can be missing, when the CRM was not read to the end of the period ("Enquiries after 20 Dec 2026 can be missing"). Nothing is compared then. */
+  /** Which enquiries can be missing, when the CRM was not read to the end of the period ("Enquiries after 20 Dec 2026 can be missing") or not at all. Nothing is compared then. */
   missing?: string;
 };
 
@@ -117,13 +117,14 @@ export function pageLeads(o: { source: LeadSource; website?: string | null; cur:
 }
 
 /**
- * Enquiries from the CRM for days nobody read are unknown, not none. `read`: the days of each lead source that was read; `suite`: the one that knows the pages.
+ * Enquiries from the CRM for days nobody read are unknown, not none. `read`: the days each linked lead source was read for, null = never; `suite`: the one that knows the pages.
  * A page is not called quiet then either: its enquiries may be among the missing ones.
  */
-export function withReadDays(d: PageLeads, r: { cur: Range; prev: Range }, read: ReadDays[], suite: ReadDays | undefined): PageLeads {
+export function withReadDays(d: PageLeads, r: { cur: Range; prev: Range }, read: (ReadDays | null)[], suite: ReadDays | undefined): PageLeads {
   const seen = (range: Range, n: number) => n > 0 || (!!suite && !unreadDays(range, suite).none), known = { now: seen(r.cur, d.total), before: seen(r.prev, d.prevTotal) };
-  const to = read.map((x) => x.to).sort()[0], late = !!to && unreadDays(r.cur, { from: null, to }).late;
-  return { ...d, ...(known.now && known.before ? {} : { known }), ...(late ? { missing: `Enquiries after ${prettyDate(to)} can be missing`, quiet: [] } : {}) };
+  const to = read.flatMap((x) => x?.to ?? []).sort()[0], late = !!to && unreadDays(r.cur, { from: null, to }).late;
+  const missing = read.includes(null) ? "Some enquiries can be missing" : late ? `Enquiries after ${prettyDate(to)} can be missing` : null;
+  return { ...d, ...(known.now && known.before ? {} : { known }), ...(missing ? { missing, quiet: [] } : {}) };
 }
 
 /** What is being counted, in words a client understands. */

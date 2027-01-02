@@ -1,6 +1,6 @@
 import "server-only";
 import { and, eq, gte, lte, inArray, sql } from "drizzle-orm";
-import { db, crmLeads, metricsDaily, type Client } from "./db";
+import { db, clientIntegrations, crmLeads, metricsDaily, type Client } from "./db";
 import { getLink, markLinkSync, secretOf } from "./client-integrations";
 import type { ClientIntegration } from "./db";
 import { suiteLeads } from "./integrations/dbs-suite";
@@ -40,17 +40,22 @@ export async function syncSuiteLeads(c: Client): Promise<string | null> {
     // Counted before the window is replaced. IndiaMART enquiries the Hub sent on were already counted when they arrived.
     const known = new Set((await db.select({ id: crmLeads.externalId }).from(crmLeads).where(and(eq(crmLeads.clientId, c.id), eq(crmLeads.origin, "dbs_suite")))).map((r) => r.id)), viaHub = Boolean(await getLink(c.id, "indiamart"));
     const fresh = rows.filter((r) => !known.has(r.externalId) && isRecent(r.createdAt) && !(viaHub && r.channel === "indiamart")).length;
-    await db.transaction(async (tx) => {
+    const stored = await db.transaction(async (tx) => {
+      // Another address can be saved while this one is being read. These leads are not the new one's, so they replace nothing then.
+      const [now] = await tx.select().from(clientIntegrations).where(and(eq(clientIntegrations.clientId, c.id), eq(clientIntegrations.provider, "dbs_suite"))).for("update");
+      if (now?.config.url !== base) return false;
       // Replace the whole window, so leads deleted or merged in the CRM disappear here too.
       await tx.delete(crmLeads).where(and(eq(crmLeads.clientId, c.id), eq(crmLeads.origin, "dbs_suite"), gte(crmLeads.createdAt, new Date(since))));
       for (let i = 0; i < rows.length; i += 300) if (rows.slice(i, i + 300).length) await tx.insert(crmLeads).values(rows.slice(i, i + 300)).onConflictDoNothing();
+      return true;
     });
+    if (!stored) return "the link was changed during this sync, so nothing was stored";
     await noteNew(c.id, "lead", fresh);
-    await markLinkSync(c.id, "dbs_suite", null);
+    await markLinkSync(c.id, "dbs_suite", null, link);
     const won = rows.filter((r) => r.stageType === "won").length;
     return `${rows.length} leads, ${won} won`;
   } catch (e) {
-    await markLinkSync(c.id, "dbs_suite", e instanceof Error ? e.message : String(e));
+    await markLinkSync(c.id, "dbs_suite", e instanceof Error ? e.message : String(e), link);
     throw e;
   }
 }
@@ -62,7 +67,9 @@ export async function leadDays(links: ClientIntegration[]) {
   const { FIRST_PULL_DAYS } = await import("./indiamart");
   const first = await db.select({ origin: crmLeads.origin, at: sql<string>`min(${crmLeads.createdAt} at time zone 'UTC')::date::text` }).from(crmLeads).where(eq(crmLeads.clientId, read[0].clientId)).groupBy(crmLeads.origin);
   return read.map((link) => {
-    const back = day(new Date(+link.createdAt - (link.provider === "indiamart" ? FIRST_PULL_DAYS : WINDOW_DAYS) * 86400000)), old = first.find((x) => x.origin === link.provider)?.at;
+    const indiamart = link.provider === "indiamart", back = day(new Date(+link.createdAt - (indiamart ? FIRST_PULL_DAYS : WINDOW_DAYS) * 86400000));
+    // Older leads from a Business Suite can be from the address it had before, so they don't say that this one was read back then.
+    const old = indiamart && first.find((x) => x.origin === link.provider)?.at;
     // IndiaMART is read a week at a time, so it can be behind its last call.
     return { link, from: old && old < back ? old : back, to: link.config.pulledTo ? day(new Date(link.config.pulledTo)) : day(link.lastSyncAt!) };
   });

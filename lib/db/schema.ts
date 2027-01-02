@@ -1099,8 +1099,10 @@ export const clientIntegrations = pgTable("client_integrations", {
   config: jsonb("config").$type<Record<string, string>>().notNull().default({}),
   /** Encrypted (lib/secret-box) API key or token; null for providers that use the agency's Google/LinkedIn sign-in */
   secret: text("secret"),
+  /** The last good sync. Null = never read, also for a Business Suite whose address was changed since (lib/client-integrations-rules.ts) */
   lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
   lastError: text("last_error"),
+  /** When the link was made. For a Business Suite: when its address was last changed, and from the first good read on the time of that read */
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.clientId, t.provider] })]);
 export type ClientIntegration = typeof clientIntegrations.$inferSelect;
