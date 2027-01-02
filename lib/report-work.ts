@@ -3,7 +3,7 @@ import { and, asc, between, eq, gte, inArray, isNotNull, lt, sql } from "drizzle
 import { db, tasks, taskLogs, seoChanges, adChanges, socialPosts, gbpReviews, contentIdeas, seoReleases } from "./db";
 import { localDay } from "./editorial-policy";
 import { describeChange } from "./report-seo-work";
-import { hideName } from "./mcp-local-rules";
+import { namelessReply } from "./reply-name-rules";
 import { ACTION_LABEL } from "./paid-limits";
 import { serviceLabel, taskLinks, recurrenceLabel, countLabel } from "./task-rules";
 import { doneIn } from "./tasks";
@@ -55,7 +55,7 @@ export async function allWorkFor(clientId: string, period: Range, { names = true
     ],
     ads: ads.map((a) => ({ day: day(a.appliedAt!), what: `${ACTION_LABEL[a.action] ?? a.title} · ${PLATFORM[a.platform] ?? a.platform}`, detail: shorten(a.title === ACTION_LABEL[a.action] ? a.reason : a.title, 160) || undefined })),
     social: posts.map((p) => ({ day: day(p.publishedAt!), what: `${p.platforms.map((x) => PLATFORM[x] ?? x).join(" + ")} post`, detail: shorten(p.content, 140), links: p.link ? [{ url: p.link, label: "view" }] : [] })),
-    reviews: reviews.map((r) => ({ day: day(r.repliedAt!), what: answeredReview(r.rating, names ? r.reviewer : null), detail: shorten(names ? r.reply ?? "" : hideName(r.reply ?? "", r.reviewer), 160) })),
+    reviews: reviews.map((r) => ({ day: day(r.repliedAt!), what: answeredReview(r.rating, names ? r.reviewer : null), detail: shorten(names ? r.reply ?? "" : namelessReply(r.reply ?? "", r.reviewer), 160) })),
   };
   return shapeWork(raw);
 }

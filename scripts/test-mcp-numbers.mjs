@@ -256,6 +256,15 @@ test("local reviews and work done leave the reviewer's name out too", async () =
   const [{ items: [inReport] }] = (await connector(ANSWERED, {}, "lib/report-work.ts").allWorkFor("1", NOW)).groups;
   assert.deepEqual([inReport.what, inReport.detail], ["Replied to a 5-star review from Asha Rao", "Thank you, Asha! Please come again."], "the client's own report stays as it was");
 });
+test("a reply that spells the name another way than the account leaves without it, posted or drafted", async () => {
+  const reply = "Dear Aasha Raau, sorry about this. Please call us.", left = "Dear [name], sorry about this. Please call us.", detail = (work) => work.groups[0].items[0].detail;
+  const posted = { "lib/db/index.ts": database({ gbp_reviews: [{ ...SIGNED, reply, repliedAt: new Date("2026-11-21T09:00:00Z") }] }) };
+  assert.equal(detail(await connector(posted).workDone(client(), NOW)), left);
+  assert.equal(detail(await connector(posted, {}, "lib/report-work.ts").allWorkFor("1", NOW)), reply, "the client's own report stays as it was");
+  const waiting = { "lib/db/index.ts": { ...schema, db: { query: { gbpReviews: { findFirst: async () => SIGNED } } } }, "lib/mcp-write.ts": { allowChange: async () => {} } };
+  const drafted = await connector(waiting, { "lib/mcp-tools.ts": { resolveClient: async () => client() }, "lib/gbp.ts": { draftReviewReply: async () => reply } }, "lib/mcp-local.ts").draftReply({}, { client: "Acme", review: SIGNED.name });
+  assert.equal(drafted.reply, left);
+});
 test("themes in reviews: neither the AI nor a quote gets the name of who wrote one", async () => {
   // Five signed reviews, and an AI that copies the first one word for word, as it is asked to.
   const rows = Array.from({ length: 5 }, (_, i) => ({ ...SIGNED, name: `${PLACE.location}/reviews/${i}` })), asked = [];

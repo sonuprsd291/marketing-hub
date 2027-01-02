@@ -21,6 +21,7 @@ import { draftLocalPage, localPagesReport } from "./local-pages";
 import { cleanFigures, cleanMapsUrl, cleanReview, type ReviewInsightsData } from "./review-insight-rules";
 import { addServices, hideName, pickPlace } from "./mcp-local-rules";
 import { dataNote, readGap, withFailure } from "./mcp-number-rules";
+import { namelessReply } from "./reply-name-rules";
 import { enoughData, TOO_LITTLE } from "./seo-number-rules";
 
 /** Local SEO for the Claude connector. Everything here reads, or saves a draft or a note in the Hub: nothing reaches Google or a website without a person's approval. */
@@ -166,7 +167,7 @@ export const draftReply = (w: Who, a: { client: string; review: string; text?: s
   if (reply && /\[name\]/i.test(reply)) throw new ToolError("Write the reply without [name]: the Hub doesn't fill in names.");
   if (reply) await db.update(gbpReviews).set({ draft: reply, draftedBy: "ai" }).where(eq(gbpReviews.name, review.name));
   else reply = await draftReviewReply(c, review);
-  return { client: c.name, rating: review.rating, reply: hideName(reply, review.reviewer), link: `${link(c, "reviews")}#gbp-reviews`, note: "A draft in the Hub: a person checks it and posts it. [name] stands for the reviewer's name, which stays in the Hub." };
+  return { client: c.name, rating: review.rating, reply: namelessReply(reply, review.reviewer), link: `${link(c, "reviews")}#gbp-reviews`, note: "A draft in the Hub: a person checks it and posts it. [name] stands for the reviewer's name, which stays in the Hub." };
 });
 
 export const draftPage = (w: Who, a: { client: string; location?: string; city?: string; notes?: string }) => drafting(w, a.client, async (c) => {
