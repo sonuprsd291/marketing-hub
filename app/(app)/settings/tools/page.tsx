@@ -17,6 +17,7 @@ import { getSetting, isConfigured, SETTING_KEYS } from "@/lib/settings";
 import { getSchedules, indiaNow } from "@/lib/tool-schedules";
 import { nextRun, rolling, TOOL_GROUPS, TOOLS, toolDef, type ToolId } from "@/lib/tool-schedule-rules";
 import { SETTINGS_TABS } from "@/lib/settings-navigation";
+import { SEO_PAGE } from "@/lib/seo-pages";
 import type { SP } from "@/lib/queries";
 import { Fold, PageHeader, Flash } from "@/components/ui";
 import { RankLimitFields, ToolCard, type ToolCardProps, type ToolClient } from "@/components/tool-settings";
@@ -50,7 +51,7 @@ export default async function ToolsPage({ searchParams }: { searchParams: SP }) 
     },
     volumes: { links: [{ href: "/settings?tab=connections#settings-keyword-data", label: "Source, country and language" }] },
     site_scan: { links: [{ href: "/seo/technical", label: "Scan results" }] },
-    index_coverage: { links: [{ href: "/seo/technical", label: "Technical SEO" }] },
+    index_coverage: { links: [{ href: "/seo/technical", label: SEO_PAGE.technical }] },
     seo_autopilot: {
       clientsLabel: on(autopilots.filter((a) => a.technical || a.refresh || a.links || a.products || a.ideas || a.gmb).length, seo.length),
       clients: seo.map((c, i) => { const a = autopilots[i], n = [a.technical, a.refresh, a.links, a.products, a.ideas, a.gmb].filter(Boolean).length; return { id: c.id, name: c.name, on: null, note: n ? `${n} of 6 jobs on` : "Off", href: `/clients/${c.id}/edit#autopilot`, link: "Jobs and approval" }; }),

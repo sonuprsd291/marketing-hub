@@ -97,7 +97,7 @@ export async function PageImprover({ searchParams }: { searchParams: SP }) {
       {seen.length > 0 && <Fold title="Searches it shows for" hint={`${seen.length} · first: “${seen[0].query}”`}>
         <div className="num-stack"><Table stack head={["Search", "Clicks", "Times shown", "Position", ...(analysis ? ["On the page"] : [])]} align={["left", "right", "right", "right", "left"]}>{seen.map((q) => <tr key={q.query}>
           <td><Link href={`${whole}&${new URLSearchParams({ keyword: q.query })}`} className="link">{q.query}</Link></td>
-          <td data-label="Clicks" className="text-right tabular-nums">{num(q.clicks)}</td><td data-label="Times shown" className="text-right tabular-nums">{num(q.impressions)}</td><td data-label="Position" className="text-right tabular-nums">{positionText(q.position, q.impressions)}</td>
+          <td data-label="Clicks" className="text-right tabular-nums">{num(q.clicks)}</td><td data-label="Shown" className="text-right tabular-nums">{num(q.impressions)}</td><td data-label="Position" className="text-right tabular-nums">{positionText(q.position, q.impressions)}</td>
           {analysis && <td data-label="On the page">{on(q)}</td>}
         </tr>)}</Table></div>
         <p className="mt-3 text-xs text-slate-500">{prettyRange(ev!.dates.current)}. Choose a search to see what this page needs for it.</p>

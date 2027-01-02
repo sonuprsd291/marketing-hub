@@ -39,6 +39,7 @@ export default async function SeoPerformancePage({ searchParams }: { searchParam
       <>
         <PageHeader title={SEO_PAGE.performance} description="Every client's clicks from Google search. Open one to see its searches, its pages and what to improve." />
         <DateToolbar description="Google search" />
+        <DataCoverage quiet clientIds={list.map((c) => c.id)} range={cur} sources={["gsc"]} />
         <Flash sp={sp} />
         <Card padded={false}>
           {rows.length ? (
@@ -48,7 +49,7 @@ export default async function SeoPerformancePage({ searchParams }: { searchParam
                   <tr key={c.id} className="hover:bg-gray-50">
                     <td><Link href={`/seo/performance?client=${c.id}`} className="font-medium hover:text-indigo-600">{c.name}</Link></td>
                     <td data-label="Clicks" className="text-right tabular-nums">{s.clicks.value} <Delta cur={s.clicks.cur} prev={s.clicks.prev} /></td>
-                    <td data-label="Times shown" className="text-right tabular-nums">{s.impressions.value} <Delta cur={s.impressions.cur} prev={s.impressions.prev} /></td>
+                    <td data-label="Shown" className="text-right tabular-nums">{s.impressions.value} <Delta cur={s.impressions.cur} prev={s.impressions.prev} /></td>
                     <td data-label="Click rate" className="text-right tabular-nums">{s.ctr.value}</td>
                     <td data-label="Position" className="text-right tabular-nums">{s.position.value} <Delta cur={s.position.cur} prev={s.position.prev} invert places /></td>
                   </tr>
@@ -94,7 +95,7 @@ export default async function SeoPerformancePage({ searchParams }: { searchParam
         actions={series.length > 0 ? <ReportTools rows={csv} name={`google-clicks-${dates.current.start}-${dates.current.end}`} /> : undefined}
       />
       <DateToolbar description="Google search" />
-      <DataCoverage clientIds={[client.id]} range={cur} sources={["gsc"]} />
+      <DataCoverage quiet clientIds={[client.id]} range={cur} sources={["gsc"]} />
       <Flash sp={sp} />
       <Card title={`How Google search is going · ${prettyRange(dates.current)}`}>
         <Numbers className="is-plain" cells={searchTiles(googleCells(t, cur), series.length > 0)} />
@@ -141,7 +142,7 @@ function SearchTable({ rows, targets }: { rows: Search[]; targets: TargetKeyword
             <tr key={k.id}>
               <td className="min-w-[9rem] break-words">{k.query}{tag && <TargetTag level={tag.level} variant={tag.variant} keyword={tag.keyword} />}{k.approvedPage && <div className="text-xs text-gray-500">Approved page: <Link href={workbench(k.approvedPage)} className="link">{path(k.approvedPage)}</Link></div>}{k.rules?.map((r) => <div key={r} className="text-xs text-amber-800">{r}</div>)}</td>
               <td data-label="Clicks" className="text-right tabular-nums">{num(k.clicks)}</td>
-              <td data-label="Times shown" className="text-right tabular-nums">{num(k.impressions)}</td>
+              <td data-label="Shown" className="text-right tabular-nums">{num(k.impressions)}</td>
               <td data-label="Click rate" className="text-right tabular-nums">{ctrText(k.ctr, k.impressions, 2)}</td>
               <td data-label="Position" className="text-right tabular-nums">
                 {positionText(k.position, k.impressions)}
@@ -192,7 +193,7 @@ async function GscDetail({ client, cur, prev, siteClicks, siteImpressions }: { c
           {low && <Fold padded={false} title="Seen often, clicked too little" hint={`${many(found.ctrFixes, "page", "pages")} · first: ${path(low.page)}, ${pct(low.ctr)} click rate`}>
             <FoldIntro action={<Link href="/seo/ctr-rewriter" className="btn btn-sm">Write new titles <OutArrow /></Link>}>A better Google title and description can win these clicks.{more(opp.ctrFixes.length, found.ctrFixes)}</FoldIntro>
             <div className="num-stack"><Table stack head={["Page", "Position", "Times shown", "Click rate", "Expected"]} align={["left", "right", "right", "right", "right"]}>
-              {opp.ctrFixes.map((r) => <tr key={r.id}><PageCell page={r.page} targets={targets} /><td data-label="Position" className="text-right tabular-nums">{r.position.toFixed(1)}</td><td data-label="Times shown" className="text-right tabular-nums">{num(r.impressions)}</td><td data-label="Click rate" className="text-right tabular-nums text-red-600">{pct(r.ctr)}</td><td data-label="Expected" className="text-right tabular-nums" title={`To be expected at this position: ${EXPECTED_RATE}.`}>{benchmarkCtr(r.position, opp.rates, r.page).toFixed(1)}%</td></tr>)}
+              {opp.ctrFixes.map((r) => <tr key={r.id}><PageCell page={r.page} targets={targets} /><td data-label="Position" className="text-right tabular-nums">{r.position.toFixed(1)}</td><td data-label="Shown" className="text-right tabular-nums">{num(r.impressions)}</td><td data-label="Click rate" className="text-right tabular-nums text-red-600">{pct(r.ctr)}</td><td data-label="Expected" className="text-right tabular-nums" title={`To be expected at this position: ${EXPECTED_RATE}.`}>{benchmarkCtr(r.position, opp.rates, r.page).toFixed(1)}%</td></tr>)}
             </Table></div>
           </Fold>}
           {near && <Fold padded={false} title="Close to the top 3" hint={`${many(found.quickWins, "search", "searches")} at positions 4 to 7 · first: “${near.query}”`}>
@@ -218,7 +219,7 @@ async function GscDetail({ client, cur, prev, siteClicks, siteImpressions }: { c
           <div className="num-stack"><Table stack head={["Page", "Clicks", "Times shown", "Click rate", "Position"]} align={["left", "right", "right", "right", "right"]}>
             {best(opp.pages).map((r) => <tr key={r.id}><PageCell page={r.page} targets={targets} />
               <td data-label="Clicks" className="whitespace-nowrap text-right tabular-nums">{num(r.clicks)}<div className="text-xs"><Delta cur={r.clicks} prev={opp.hasPrevious ? r.prevClicks : undefined} /></div></td>
-              <td data-label="Times shown" className="text-right tabular-nums">{num(r.impressions)}</td>
+              <td data-label="Shown" className="text-right tabular-nums">{num(r.impressions)}</td>
               <td data-label="Click rate" className="text-right tabular-nums">{ctrText(r.ctr, r.impressions, 2)}</td>
               <td data-label="Position" className="text-right tabular-nums">{positionText(r.position, r.impressions)}</td></tr>)}
           </Table></div>

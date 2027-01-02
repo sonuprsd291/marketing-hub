@@ -35,7 +35,7 @@ export function PageAnalysisBody({ a, form, suggestions = [], behind = true, sea
     </div></details>}
     {searches && a.coverage.length > 0 && <details><summary>Does it answer its searches? · {a.coverage.length}</summary><div className="num-stack"><Table stack head={["Search", "Position", "Times shown", "On the page"]} align={["left", "right", "right", "left"]}>{a.coverage.map((q) => <tr key={q.query}>
       <td>{q.query}{q.owner ? <span className="block text-xs text-slate-500">Belongs to {pagePath(q.owner)}</span> : q.excluded ? <span className="block text-xs text-slate-500">Left out in your keyword decisions</span> : null}</td>
-      <td data-label="Position" className="text-right tabular-nums">{positionText(q.position, q.impressions)}</td><td data-label="Times shown" className="text-right tabular-nums">{q.impressions}</td>
+      <td data-label="Position" className="text-right tabular-nums">{positionText(q.position, q.impressions)}</td><td data-label="Shown" className="text-right tabular-nums">{q.impressions}</td>
       <td data-label="On the page">{q.owner ? <Badge tone={q.linked ? "green" : "amber"}>{q.linked ? "Linked" : "Link to it"}</Badge> : <Badge tone={coverageWord(q).tone}>{coverageWord(q).text}</Badge>}</td>
     </tr>)}</Table></div></details>}
     <details><summary>The page as it was read</summary><div className="space-y-3">

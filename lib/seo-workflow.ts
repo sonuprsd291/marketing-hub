@@ -50,7 +50,7 @@ export const SEARCH_GROUPS: SearchGroup[] = [
   { key: "todo", label: "To do", text: "Everything waiting on a person: jobs, links to build, approvals and questions for the client.", tools: [
     { slug: "queue", label: SEO_PAGE.queue, also: ["page-improve"] },
     { slug: "off-page", label: SEO_PAGE["off-page"] },
-    { slug: "approvals", label: "Waiting for approval", href: "/inbox?tab=website" },
+    { slug: "approvals", label: "Approvals", href: "/inbox?tab=website" },
     { slug: "facts", label: SEO_PAGE.facts },
   ] },
   { key: "keywords", label: "Keywords", text: "Find keywords from free sources, keep the buyer ones, give each one page.", tools: [

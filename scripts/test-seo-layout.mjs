@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { SEO_PAGE } from "../lib/seo-pages.ts";
 import { CHANNELS } from "../lib/channel-navigation.ts";
 import { SEARCH_GROUPS, groupRow, toolSteps } from "../lib/seo-workflow.ts";
@@ -14,6 +15,14 @@ test("one name per page: no name is used for two pages, and the menu uses the sa
   for (const i of items) assert.equal(i.label, SEO_PAGE[i.slug], i.slug);
   for (const g of SEARCH_GROUPS) for (const t of g.tools) if (SEO_PAGE[t.slug]) assert.equal(t.label, SEO_PAGE[t.slug], t.slug);
   assert.equal(SEO_PAGE.services, "Keyword research");
+});
+test("names that pages had before are gone from every screen, e-mail and connector text", () => {
+  const files = ["app", "components", "lib"].flatMap((dir) => readdirSync(new URL(`../${dir}/`, import.meta.url), { recursive: true }).filter((f) => /\.tsx?$/.test(f)).map((f) => `${dir}/${f}`));
+  assert.ok(files.length > 300);
+  const old = /Open Inbox|CTR rewrites?\b|SEO report\b|Keyword ideas\b|"Technical SEO"|close to page one/, comment = /^\s*(?:\/\/|\/?\*)/;
+  const left = files.flatMap((f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8").split("\n").filter((line) => !comment.test(line) && old.test(line)).map((line) => `${f}: ${line.match(old)[0]}`));
+  assert.deepEqual(left, []);
+  assert.equal(SEARCH_GROUPS.flatMap((g) => g.tools).find((t) => t.slug === "approvals").label, "Approvals");
 });
 
 const row = (o) => SEARCH_GROUPS.flatMap((g) => groupRow(g, o).map((t) => t.slug));

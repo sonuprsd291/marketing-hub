@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { siteRates } from "../lib/ctr-benchmark.ts";
 import { ctrCheck, ownPages, serpCompetitors, toBeat } from "../lib/rank-insight-math.ts";
 
 const days = (n, f) => Array.from({ length: n }, (_, i) => ({ date: `2026-11-${String(i + 1).padStart(2, "0")}`, ...f(i) }));
@@ -15,6 +16,13 @@ test("CTR over the window against the typical rate for the position", () => {
   assert.equal(ctrCheck([], "2026-11-01", 3).status, "none");
   const old = ctrCheck(days(28, (i) => ({ clicks: i < 20 ? 0 : 5, impressions: 40, position: 3 })), "2026-11-21", 3);
   assert.equal(old.impressions, 320, "days before the window are left out");
+});
+
+test("a keyword is measured by the same rule as a page: what the site's other pages get counts too", () => {
+  const pages = Array.from({ length: 6 }, (_, i) => ({ page: `https://a.example/p${i}`, clicks: 20, impressions: 1000, position: 3 })), rates = siteRates(pages), at = (clicks, page) => ctrCheck(days(28, () => ({ clicks, impressions: 50, position: 3 })), "2026-11-01", 3, rates, page);
+  assert.equal(ctrCheck(days(28, () => ({ clicks: 1, impressions: 50, position: 3 })), "2026-11-01", 3).status, "low", "by the general figure alone");
+  assert.deepEqual([at(1, "https://a.example/p1").status, at(1, "https://a.example/p1").typical], ["typical", 3.7], "nearly all pages of this site get about 2%, so this one is no exception");
+  assert.equal(at(0, "https://a.example/p1/").status, "low");
 });
 
 test("own pages: shares, position, and when two pages compete", () => {

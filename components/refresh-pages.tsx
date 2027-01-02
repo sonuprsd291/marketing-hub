@@ -77,7 +77,7 @@ function PageJob({ c, here, hidden, job }: Forms & { job: Job }) {
     {job.outdated && <p className="text-amber-700">The last analysis is from before the change of {prettyDate(job.outdated)}, so analyse it again.</p>}
     {analysis ? <PageAnalysisBody a={analysis} form={form} suggestions={own}>{write}</PageAnalysisBody> : own.length > 0 && <div><h4 className="mb-2 font-semibold">Edits for the new text. Untick what you don&apos;t want.</h4><EditTicks form={form} edits={own} /></div>}
     {!analysis?.coverage.length && !!item?.queries.length && <details><summary>Its searches · {item.queries.length}</summary><div className="num-stack"><Table stack head={["Search", "Clicks", "Times shown", "Position"]} align={["left", "right", "right", "right"]}>{item.queries.map((q) => <tr key={q.query}>
-      <td>{q.query}</td><td data-label="Clicks" className="text-right tabular-nums">{num(q.clicks)}</td><td data-label="Times shown" className="text-right tabular-nums">{num(q.impressions)}</td><td data-label="Position" className="text-right tabular-nums">{positionText(q.position, q.impressions)}</td>
+      <td>{q.query}</td><td data-label="Clicks" className="text-right tabular-nums">{num(q.clicks)}</td><td data-label="Shown" className="text-right tabular-nums">{num(q.impressions)}</td><td data-label="Position" className="text-right tabular-nums">{positionText(q.position, q.impressions)}</td>
     </tr>)}</Table></div></details>}
     <Can permission="edit_content"><div className="flex flex-wrap items-center gap-2">
       <form action={analyseRefreshPage}>{fields}<input type="hidden" name="stay" value="1" /><SubmitButton className={analysis ? "btn btn-sm" : "btn-primary"} pendingText={READING}>{analysis ? "Analyse again" : "Analyse page"}</SubmitButton></form>

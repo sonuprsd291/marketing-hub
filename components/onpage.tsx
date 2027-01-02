@@ -126,7 +126,7 @@ export function OnpageApprovals({ rows, names, drafts, back, problems, limit = P
         <div className="change-stack">{p.rows.map((r) => <Waiting key={r.id} r={r} back={back} hits={problems?.get(r.id)} main={main} />)}</div>
       </Card>)}</div>
     </div>; })}
-    {left > 0 && <p className="text-center"><Link href={more(limit + PAGES)} scroll={false} className="btn">Show {Math.min(PAGES, left)} more {left === 1 ? "page" : "pages"} ({left} left)</Link></p>}
+    {left > 0 && <p className="text-center"><Link href={more(limit + PAGES)} scroll={false} className="btn">{left > PAGES ? `Show ${PAGES} more pages (${left} left)` : left === 1 ? "Show the last page" : `Show the other ${left} pages`}</Link></p>}
   </section>;
 }
 

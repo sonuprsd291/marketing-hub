@@ -1,7 +1,8 @@
 import "server-only";
 import { wholePage } from "./gsc-page-sql";
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import { db, clients, rankKeywords, rankHistory, keywordStats, alerts, gscFacts, serpResults, type Client } from "./db";
+import { db, clients, rankKeywords, rankHistory, keywordStats, alerts, gscFacts, pageStats, serpResults, type Client } from "./db";
+import { siteRates } from "./ctr-benchmark";
 import { gscQuery } from "./integrations/google";
 import { adviceOf } from "./advice";
 import { daysAgo, today } from "./dates";
@@ -19,6 +20,8 @@ import { rankDropCheck } from "./rank-drop-rules";
 import { rankBasis, rankPoints, type RankBasis } from "./rank-points";
 
 export const MAX_KEYWORDS = 500;
+/** How often this site's pages are clicked for their position, from the last 28 days. */
+export const clickRates = async (clientId: string) => siteRates(await db.select({ page: pageStats.page, clicks: pageStats.clicks, impressions: pageStats.impressions, position: pageStats.position }).from(pageStats).where(eq(pageStats.clientId, clientId)));
 
 /** Pulls daily Google positions for this client's tracked keywords from Search Console and stores them. */
 export async function syncRanks(c: Pick<Client, "id" | "gscSiteUrl">, days = 10, only?: string[]) {

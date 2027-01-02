@@ -25,7 +25,7 @@ export async function pageList(clientId: string, cur: Win, prev: Win, opts: { q?
   ]);
   const rows = new Map<string, PageRow>();
   const row = (url: string) => { const k = urlKey(url); let r = rows.get(k); if (!r) rows.set(k, r = { url, clicks: 0, impressions: 0, position: 0, prevClicks: 0, google: null, verdict: null, issues: 0, waiting: 0 }); return r; };
-  let source: PageListInfo["source"] = now.days ? now.exact ? "store" : "partial" : "none", range = cur;
+  let source: PageListInfo["source"] = now.days ? now.exact ? "store" : "partial" : "none", range: Win = dates.current;
   if (now.days) {
     // Addresses that differ only in capitals or a #part are one page: they add up.
     const pos = new Map<PageRow, number>();

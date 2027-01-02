@@ -1830,7 +1830,8 @@ input[type=checkbox],input[type=radio]{accent-color:#1746ff}
   .hub-sidebar{box-shadow:0 20px 60px rgb(2 8 23 / .45)}
 }
 @keyframes tab-pop{0%{transform:scale(.82)}60%{transform:scale(1.1)}100%{transform:none}}
-@media print{.hub-workspace{margin:0;background:#fff}}
+/* On paper nothing fades in (an opened box would print empty), and a chart shrinks to the sheet. */
+@media print{.hub-workspace{margin:0;background:#fff}*,*:before,*:after{animation:none!important;transition:none!important}.skip-link{display:none}.recharts-responsive-container>div,.recharts-wrapper,.recharts-wrapper>.recharts-surface{width:100%!important;height:auto!important}.recharts-legend-wrapper{position:static!important;width:100%!important}}
 /* Phones: period and comparison pickers each take a half row, their date buttons wrap under them */
 @media (max-width:639px){
   .date-controls{flex-wrap:wrap}

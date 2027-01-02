@@ -92,7 +92,7 @@ test("screen: what needs a look is said on the card", async () => {
 test("screen: a long list shows 20 pages, then more, and the button for all still says all", async () => {
   const rows = Array.from({ length: 47 }, (_, i) => change({ url: `${SITE}/p${i}/` })), s = await listed(rows), t = words(s);
   assert.equal(all(s, "h2").length, 21); assert.match(t, /Approve all \(47\)/); assert.match(t, /Show 20 more pages \(27 left\)/); assert.ok(all(s, "a").some((a) => a.props.href === "/inbox?n=40"));
-  assert.match(words(await listed(rows, { limit: 40 })), /Show 7 more pages \(7 left\)/); assert.doesNotMatch(words(await listed(rows, { limit: 60 })), /more page/);
+  assert.match(words(await listed(rows, { limit: 40 })), /Show the other 7 pages/); assert.doesNotMatch(words(await listed(rows, { limit: 60 })), /more page/);
 });
 test("screen: approved by the autopilot, for a website the Hub can send to and for one it can't", async () => {
   const held = (r, k = 8) => Array.from({ length: k }, (_, i) => change({ ...r, url: `${SITE}/h${i}/`, status: "approved", applied: { held: true } })), show = (rows) => draw(el(screen.HeldChanges, { rows, names, back: "/inbox" }));

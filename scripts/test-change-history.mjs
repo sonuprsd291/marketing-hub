@@ -174,6 +174,6 @@ test("screen: no Search Console is not “no result yet”", async () => {
   const t = words(await screen([fresh()], { client: { id: C, name: "Garden", gscSiteUrl: null, website: null } })); assert.match(t, /No results yet for Garden\. Search Console shows/); assert.doesNotMatch(t, /Not measured yet|first result/i);
 });
 test("screen: opens on everything, 30 lines at first", async () => {
-  const many = Array.from({ length: 70 }, (_, i) => fresh({ url: `${A}${i}/` })), s = await screen(many); assert.equal(all(s, (x) => x.type === "details" && x.props.id?.startsWith("h-")).length, 30); assert.match(words(s), /Show 30 older \(40 left\)/); assert.match(words(await screen(many, { sp: { n: "60" } })), /Show 10 older \(10 left\)/);
+  const many = Array.from({ length: 70 }, (_, i) => fresh({ url: `${A}${i}/` })), s = await screen(many); assert.equal(all(s, (x) => x.type === "details" && x.props.id?.startsWith("h-")).length, 30); assert.match(words(s), /Show 30 older \(40 left\)/); assert.match(words(await screen(many, { sp: { n: "60" } })), /Show the other 10/);
   assert.match(words(await screen([])), /No changes yet A change is listed here once it is approved/); assert.match(words(await screen([fresh()], { sp: { status: "undone" } })), /Nothing here Show everything/);
 });

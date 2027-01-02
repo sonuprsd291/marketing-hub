@@ -26,7 +26,7 @@ export async function BingPanel({ client, cur, prev }: { client: Client; cur: Ra
   } catch { failed = true; }
   const s = googleCells(totals.get(client.id), cur), none = emptyNote(s.has.now), note = fairNote(dates, "Bing");
   const list = (label: string, rows: typeof queries, show: (k: string) => string) => <div className="num-stack"><Table stack head={[label, "Clicks", "Times shown", "Position"]} align={["left", "right", "right", "right"]}>
-    {rows.slice(0, 15).map((r) => <tr key={r.key}><td className="break-words">{show(r.key)}</td><td data-label="Clicks" className="text-right tabular-nums">{num(r.clicks)}</td><td data-label="Times shown" className="text-right tabular-nums">{num(r.impressions)}</td><td data-label="Position" className="text-right tabular-nums">{positionText(r.position, r.impressions)}</td></tr>)}
+    {rows.slice(0, 15).map((r) => <tr key={r.key}><td className="break-words">{show(r.key)}</td><td data-label="Clicks" className="text-right tabular-nums">{num(r.clicks)}</td><td data-label="Shown" className="text-right tabular-nums">{num(r.impressions)}</td><td data-label="Position" className="text-right tabular-nums">{positionText(r.position, r.impressions)}</td></tr>)}
   </Table></div>;
   return (
     <div className="fold-list !mt-2.5">

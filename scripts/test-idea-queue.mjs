@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { NO_FACTS, impactOf, isIdea, rankIdeas, restoredData, tidyPlan, topPerClient, staleReason } from "../lib/idea-queue-rules.ts";
 import { movedOrGone } from "../lib/crawl-math.ts";
+import { siteRates } from "../lib/ctr-benchmark.ts";
+import { normPage } from "../lib/idea-dedupe.ts";
 
 const now = new Date("2026-12-24T07:00:00Z"), ago = (d) => new Date(now.getTime() - d * 86400000);
 let k = 0;
@@ -76,6 +78,11 @@ test("ranked by the client's own numbers; no numbers is said, not guessed, and c
   assert.deepEqual(r.slice(3).map((i) => i.impact.level), ["unknown", "unknown"]);
   assert.match(r.find((i) => i.title === "Care").impact.why, /About 900 searches/, "close variants are not added up");
   assert.equal(impactOf(idea("x", { type: "social_idea", data: { channel: "social", score: 80 } }), NO_FACTS).level, "high");
+});
+test("a title is not blamed for what all pages of the site get", () => {
+  const p = { clicks: 24, impressions: 1200, ctr: 2, position: 3, prevClicks: 24 }, one = idea("x", { type: "channel_opportunity", keywords: [], data: { channel: "seo", tool: "ctr", page: "https://a.example/one" } }), key = normPage("https://a.example/one");
+  const rates = siteRates(Array.from({ length: 6 }, (_, i) => ({ page: `https://a.example/p${i}`, clicks: 20, impressions: 1000, position: 3 })));
+  const alone = impactOf(one, { ...NO_FACTS, pages: new Map([[key, p]]) }), site = impactOf(one, { ...NO_FACTS, pages: new Map([[key, p]]), rates }); assert.ok(alone.score > 100); assert.ok(site.score < 25, String(site.score));
 });
 test("top 5 for each client", () => {
   const many = ["a", "b"].flatMap((c) => Array.from({ length: c === "a" ? 7 : 2 }, (_, i) => idea(`${c}${i}`, { clientId: c })));

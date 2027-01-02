@@ -17,6 +17,7 @@ import { seoIssues } from "@/lib/db";
 import { inArray } from "drizzle-orm";
 import { sitemapList } from "@/lib/sitemap";
 import { approvalKind } from "@/lib/seo-autopilot-policy";
+import { SEO_PAGE } from "@/lib/seo-pages";
 import { proposeRefresh } from "@/lib/onpage/proposals";
 import { proposeChange } from "@/lib/onpage/changes";
 import { editorialEntries } from "@/lib/db";
@@ -104,7 +105,7 @@ export async function approveDraft(fd: FormData) {
     }
     await db.update(contentIdeas).set({ status: "approved", data: { ...idea.data, approvedAt: new Date().toISOString(), ...(sentTo ? { sentTo } : {}) } }).where(and(eq(contentIdeas.id, id), eq(contentIdeas.status, "new")));
     if (kind === "article" || kind === "gmb") await recordFeedback({ clientId: idea.clientId, feature: kind === "article" ? "article" : "gmb_post", outcome: "approved", aiText: `${idea.title}\n${String(idea.data.article ?? idea.data.body ?? idea.brief ?? "")}`.slice(0, 1500) });
-    msg = { ok: kind === "technical" ? `Approved${consoleNote ? `: ${consoleNote}` : ""}. Open Technical to work through the open issues.` : sentTo ? "Approved. A draft was created on the website. Review and publish it there." : "Approved. Copy the posts into Google Business Profile to publish them." };
+    msg = { ok: kind === "technical" ? `Approved${consoleNote ? `: ${consoleNote}` : ""}. Open ${SEO_PAGE.technical} to work through the open issues.` : sentTo ? "Approved. A draft was created on the website. Review and publish it there." : "Approved. Copy the posts into Google Business Profile to publish them." };
   } catch (e) { if (e instanceof Error && e.message.startsWith("NEXT_REDIRECT")) throw e; msg = { error: text(e) }; }
   done(msg);
 }
