@@ -5,7 +5,7 @@ import { db, adChanges, campaignStats, clients, crmLeads, type AdChange, type Cl
 import { approveAdChange, rejectAdChange } from "./ad-actions";
 import { linksOf } from "./client-integrations";
 import { shift } from "./dates";
-import { sentFor } from "./metrics";
+import { totalsFor } from "./metrics";
 import { getSetting, setSetting } from "./settings";
 import { crmByCampaign, crmByPlatform, keyClient, makeKey, parseKeyRecord, platformFigures, r2, suiteAdsSetting, type AdLead, type Platform, type Window } from "./suite-ads-rules";
 
@@ -48,29 +48,30 @@ const leadsIn = (clientId: string, w: Window): Promise<AdLead[]> => db
 export async function suiteAds(c: Client, range: Window, approve: boolean) {
   const days = Math.round((+new Date(range.end) - +new Date(range.start)) / DAY) + 1;
   const before = { start: shift(range.start, -days), end: shift(range.start, -1) };
-  const [links, leads, stats, waiting, recent, ads] = await Promise.all([
+  const [links, leads, stats, waiting, recent, ...totals] = await Promise.all([
     linksOf(c.id), leadsIn(c.id, range),
     db.select().from(campaignStats).where(and(eq(campaignStats.clientId, c.id), inArray(campaignStats.platform, PLATFORMS))).orderBy(desc(campaignStats.spend)).limit(200),
     db.select().from(adChanges).where(and(eq(adChanges.clientId, c.id), inArray(adChanges.status, ["draft", "approved", "failed"]))).orderBy(desc(adChanges.createdAt)).limit(50),
     db.select().from(adChanges).where(and(eq(adChanges.clientId, c.id), inArray(adChanges.status, ["live", "rejected", "rolled_back"]))).orderBy(desc(adChanges.createdAt)).limit(10),
-    sentFor(c, PLATFORMS, range, before),
+    ...PLATFORMS.map(async (p) => ({ p, now: await totalsFor(c.id, p, range), prev: await totalsFor(c.id, p, before) })),
   ]);
   const hasCrm = links.some((l) => l.provider === "dbs_suite"), counts = crmByPlatform(leads);
   const platforms = [], campaigns = [];
-  for (const { source, cur, prev, linked } of ads.each) {
-    const p = source as Platform, rows = stats.filter((s) => s.platform === p), figures = platformFigures(cur, prev, rows.length);
+  for (const { p, now, prev } of totals) {
+    const rows = stats.filter((s) => s.platform === p), figures = platformFigures(now, prev, rows.length);
     if (!figures) continue;
     // Campaign figures cover the 7 days before the last sync (lib/jobs/sync.ts), whatever period was asked for
     const synced = rows[0] ? new Date(+rows[0].syncedAt + 330 * 60000).toISOString().slice(0, 10) : null;
     const campaignRange = synced ? { start: shift(synced, -7), end: shift(synced, -1) } : range;
-    // `connected` says why there is no data: no ad account is linked, or the one that is sent nothing
-    platforms.push({ platform: p, connected: linked, ...figures, campaignRange, crm: hasCrm ? counts[p] : null });
+    platforms.push({ platform: p, ...figures, campaignRange, crm: hasCrm ? counts[p] : null });
     const crm = hasCrm && rows.length ? crmByCampaign(rows, await leadsIn(c.id, campaignRange)) : null;
     campaigns.push(...rows.map((x, i) => ({ id: x.campaignId, platform: p, name: x.name, status: x.status, spend: r2(x.spend), clicks: x.clicks, leads: r2(x.leads), crm: crm ? crm[i] : null })));
   }
   return {
     clientId: c.id, client: c.name, currency: c.currency || "INR", range, canApprove: approve,
     syncedAt: stats.reduce<Date | null>((d, s) => (!d || s.syncedAt > d ? s.syncedAt : d), null),
+    // Tells "not connected" from "no data", also for a platform that is left out of `platforms`
+    connected: { google_ads: !!c.googleAdsCustomerId, meta: !!c.metaAdAccountId } satisfies Record<Platform, boolean>,
     platforms, campaigns, waiting: waiting.map(shape), recent: recent.map(shape),
   };
 }
