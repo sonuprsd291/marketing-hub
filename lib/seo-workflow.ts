@@ -25,6 +25,7 @@ export const SEO_STAGES: SeoStage[] = [
     { slug: "ctr-rewriter", label: SEO_PAGE["ctr-rewriter"], tool: true },
     { slug: "content-refresh", label: SEO_PAGE["content-refresh"], tool: true },
     { slug: "internal-links", label: SEO_PAGE["internal-links"], tool: true },
+    { slug: "off-page", label: SEO_PAGE["off-page"], tool: true },
     { slug: "products", label: SEO_PAGE.products, store: true, tool: true },
     { slug: "content", label: SEO_PAGE.content, also: ["article-drafting"], tool: true },
   ] },
@@ -46,8 +47,9 @@ export type SearchGroup = { key: SearchGroupKey; label: string; text: string; to
 /** `live`: only shows live Google results, so it is in the row while DataForSEO is on, or while it is open. */
 export type SearchTool = SeoTool & { live?: true };
 export const SEARCH_GROUPS: SearchGroup[] = [
-  { key: "todo", label: "To do", text: "Everything waiting on a person: jobs, approvals and questions for the client.", tools: [
+  { key: "todo", label: "To do", text: "Everything waiting on a person: jobs, links to build, approvals and questions for the client.", tools: [
     { slug: "queue", label: SEO_PAGE.queue, also: ["page-improve"] },
+    { slug: "off-page", label: SEO_PAGE["off-page"] },
     { slug: "approvals", label: "Waiting for approval", href: "/inbox?tab=website" },
     { slug: "facts", label: SEO_PAGE.facts },
   ] },

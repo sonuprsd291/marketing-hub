@@ -3,6 +3,7 @@ import {RankTracker} from "@/components/rank-tracker";
 import {PageImprover} from "@/components/page-improver";
 import {PagesList} from "@/components/pages-list";
 import {InternalLinks} from "@/components/internal-links";
+import {OffPage} from "@/components/off-page";
 import {ProductSeo} from "@/components/product-seo";
 import {TechnicalSeo} from "@/components/technical-seo";
 import {IndexCoverage} from "@/components/index-coverage";
@@ -33,6 +34,7 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  if(section==="search-data")return <SearchData searchParams={searchParams}/>;
  if(section==="competitors")return <SeoCompetitors searchParams={searchParams}/>;
  if(section==="internal-links")return <InternalLinks searchParams={searchParams}/>;
+ if(section==="off-page")return <OffPage searchParams={searchParams}/>;
  if(section==="products")return <ProductSeo searchParams={searchParams}/>;
  if(section==="article-drafting")return <ArticleWorkspace searchParams={searchParams}/>;
  if(section==="technical")return <TechnicalSeo searchParams={searchParams}/>;

@@ -5,7 +5,7 @@ export const CHANNELS: { key: Channel; label: string; root: string; description:
   { key:"seo", label:"SEO", root:"/seo", description:"Google search: keywords, pages, site health, content and results.", items:[
     // The menu groups Search by what you work on (lib/seo-workflow.ts SEARCH_GROUPS): each group opens its first page; its other pages are in the row below.
     {slug:"",label:"Overview",match:["steps","find"]},
-    {slug:"queue",label:SEO_PAGE.queue,menu:"To do",match:["facts","page-improve"]},
+    {slug:"queue",label:SEO_PAGE.queue,menu:"To do",match:["facts","page-improve","off-page"]},
     {slug:"services",label:SEO_PAGE.services,menu:"Keywords",match:["sheet","review","search-data","rankings","insights","competitors"]},
     {slug:"site-check",label:SEO_PAGE["site-check"],menu:"Site setup",match:["ai-search","technical","missing-images"]},
     {slug:"briefs",label:SEO_PAGE.briefs,menu:"Pages",match:["schema","pages","ctr-rewriter","content-refresh","internal-links","products","content","article-drafting"]},

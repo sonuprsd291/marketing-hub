@@ -7,7 +7,7 @@ export const SEO_PAGE = {
   services: "Keyword research", sheet: "Keyword decisions", review: "Keyword Review", rankings: "Rankings", "search-data": "Search terms", insights: "Keyword insights", competitors: "Competitors",
   "site-check": "Health & security", "ai-search": "AI search", technical: "Site problems",
   briefs: "Page briefs", facts: "Client questions", "ctr-rewriter": "Titles & descriptions", schema: "Schema", queue: "To-do list", pages: "All pages", "page-improve": "Page workbench", "content-refresh": "Pages to refresh",
-  "internal-links": "Internal links", "missing-images": "Missing images", products: "Product pages", content: "New articles", "article-drafting": "New articles",
+  "internal-links": "Internal links", "missing-images": "Missing images", "off-page": "Off-page links", products: "Product pages", content: "New articles", "article-drafting": "New articles",
   indexing: "Indexing", performance: "Clicks from Google", changes: "History & results", opportunities: "Search ideas",
 } as const;
 export type SeoPageSlug = keyof typeof SEO_PAGE;
