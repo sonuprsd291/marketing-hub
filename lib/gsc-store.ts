@@ -55,14 +55,15 @@ export async function loadGscDay(c: Client, date: string): Promise<{ queryRows: 
   const facts = [...toFacts(date, qRows as ApiRow[], false), ...toFacts(date, pRows as ApiRow[], true)].map((f: FactRow) => ({ clientId: c.id, ...f }));
   const capped = qRows.length >= GSC_STORE.dayRowLimit || pRows.length >= GSC_STORE.dayRowLimit;
   await db.transaction(async (tx) => {
+    // The day itself first: it stays locked until its rows are in, so the daily sync and the 15-minute job can't both add them.
+    const day = { queryRows: qRows.length, pageRows: pRows.length, capped, appearance: rich !== null, pageTotals: true, loadedAt: new Date() };
+    await tx.insert(gscFactDays).values({ clientId: c.id, date, ...day }).onConflictDoUpdate({ target: [gscFactDays.clientId, gscFactDays.date], set: day });
     await tx.delete(gscFacts).where(and(eq(gscFacts.clientId, c.id), eq(gscFacts.date, date)));
     await tx.delete(gscAppearance).where(and(eq(gscAppearance.clientId, c.id), eq(gscAppearance.date, date)));
     await insertChunks(gscFacts, facts, tx);
     await tx.delete(gscPageDays).where(and(eq(gscPageDays.clientId, c.id), eq(gscPageDays.date, date)));
     await insertChunks(gscPageDays, toPageDays(totals as ApiRow[]).map((p) => ({ clientId: c.id, ...p })), tx);
     await insertChunks(gscAppearance, rich ?? [], tx);
-    const day = { queryRows: qRows.length, pageRows: pRows.length, capped, appearance: rich !== null, pageTotals: true, loadedAt: new Date() };
-    await tx.insert(gscFactDays).values({ clientId: c.id, date, ...day }).onConflictDoUpdate({ target: [gscFactDays.clientId, gscFactDays.date], set: day });
   });
   return { queryRows: qRows.length, pageRows: pRows.length };
 }
@@ -83,9 +84,10 @@ export async function fillPageTotals(c: Client, budgetMs: number) {
     const rows = await pageThrough((startRow, rowLimit) => gscQuery(c.gscSiteUrl!, { startDate: r.start, endDate: r.end, dimensions: ["date", "page"], rowLimit, startRow }), ROW_CAP * 10);
     const days = new Set(r.days), keep = toPageDays(foldSections(rows, 1) as ApiRow[]).filter((p) => days.has(p.date));
     await db.transaction(async (tx) => {
+      // The days themselves first, for the same reason as in loadGscDay.
+      await tx.update(gscFactDays).set({ pageTotals: true }).where(and(eq(gscFactDays.clientId, c.id), inArray(gscFactDays.date, r.days)));
       await tx.delete(gscPageDays).where(and(eq(gscPageDays.clientId, c.id), inArray(gscPageDays.date, r.days)));
       await insertChunks(gscPageDays, keep.map((p) => ({ clientId: c.id, ...p })), tx);
-      await tx.update(gscFactDays).set({ pageTotals: true }).where(and(eq(gscFactDays.clientId, c.id), inArray(gscFactDays.date, r.days)));
     });
     done += r.days.length;
   }
