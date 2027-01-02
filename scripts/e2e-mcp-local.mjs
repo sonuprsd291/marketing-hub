@@ -63,6 +63,8 @@ test("reviews come without names, phones or emails, in every answer", async () =
   const d = await L.draftReply(w, { client: NAME, review: r.waitingForReply[0].id });
   assert.equal(d.reply, "Sorry about this, [name]. Please call us.");
   assert.equal((await db.query.gbpReviews.findFirst({ where: eq(gbpReviews.name, r.waitingForReply[0].id) })).draft, "Sorry about this, Asha. Please call us.");
+  const own = await L.draftReply(w, { client: NAME, review: r.waitingForReply[0].id, text: "Dear Aasha, please call us." });
+  assert.equal(own.reply, "Dear [name], please call us.", "another spelling than the account's"); assert.equal((await db.query.gbpReviews.findFirst({ where: eq(gbpReviews.name, r.waitingForReply[0].id) })).draft, "Dear Aasha, please call us.", "the draft itself keeps it");
   await assert.rejects(L.draftReply(w, { client: NAME, review: r.waitingForReply[0].id, text: "Hi [name]" }), /without \[name\]/);
   await assert.rejects(L.draftReply(w, { client: "E2E no profile", review: r.waitingForReply[0].id, text: "Hi there" }), /isn't waiting/, "another client's review");
   // The AI quotes a review word for word, as it was given to it.
