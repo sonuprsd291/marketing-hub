@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { missingLeads, unreadDays } from "../lib/read-days-rules.ts";
-import { prettyDate } from "../lib/dates.ts";
+import { daysAgo, prettyDate } from "../lib/dates.ts";
 import { configOf, reviewsBehind, reviewsLate, reviewsMissing, reviewsUnread } from "../lib/gbp-locations-rules.ts";
 
 const NOV = { start: "2026-11-01", end: "2026-11-30" }, DEC = { start: "2026-12-01", end: "2026-12-31" }, TODAY = "2026-12-10";
@@ -32,7 +32,8 @@ test("the sentence about leads that are missing", () => {
   assert.equal(said({ from: "2026-11-08", to: "2026-11-20" }, true), "IndiaMART is read from 8 Nov 2026 to 20 Nov 2026, so its leads on other days are missing here. The latest try failed.");
 });
 
-const at = (n) => new Date(Date.now() - n * 86400000), day = (n) => at(n).toISOString().slice(0, 10), place = (n, o) => ({ location: `accounts/1/locations/${n}`, title: `Branch ${n}`, address: "", ...o });
+// The sync of that morning, by India's calendar like the rules, so the hour the tests run at makes no difference.
+const at = (n) => new Date(`${daysAgo(n)}T02:00:00Z`), place = (n, o) => ({ location: `accounts/1/locations/${n}`, title: `Branch ${n}`, address: "", ...o });
 const link = (places, lastSyncAt, lastError = null) => ({ config: configOf(places), lastSyncAt, lastError });
 const READ = { reviewCount: "12", rating: "4.6" }, NONE = { reviewCount: "0" }, FAILED = { error: "No access." };
 test("no reviews is a result only once every branch was read", () => {
@@ -49,7 +50,7 @@ test("no reviews is a result only once every branch was read", () => {
   assert.equal(reviewsUnread({ config: { location: "no location" }, lastSyncAt: at(0), lastError: null }), "Reviews have not been read yet", "nothing in the link can be read");
 });
 test("newer reviews can be missing when the last full sync is old or a branch did not load", () => {
-  const late = (...args) => reviewsLate(link(...args)), old = `Last full sync: ${prettyDate(day(6))}. Newer reviews can be missing`;
+  const late = (...args) => reviewsLate(link(...args)), old = `Last full sync: ${prettyDate(daysAgo(6))}. Newer reviews can be missing`;
   assert.equal(late([place(1, READ)], at(0)), null);
   assert.equal(late([place(1, { ...READ, ...FAILED })], at(1), "No access."), null, "yesterday's sync is the one from every morning");
   assert.equal(late([place(1, { ...READ, ...FAILED })], at(6), "No access."), old);
